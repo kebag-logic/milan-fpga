@@ -1,0 +1,331 @@
+rev 9675311ab0a19bd32f1a521faa5b1c81319527a4 tree bfb48fce7a7fb895c40f9f225f49ba228823734d
+== tokens removed by 5ab111e376d53a7a96d7bed117ba327da93c41b6..9675311ab0a19bd32f1a521faa5b1c81319527a4 that are absent from added lines: 4
+<removed-1> (len 16) hits-in-tree=0
+<removed-2> (len 12) hits-in-tree=0
+<removed-3> (len 8) hits-in-tree=0
+<removed-4> (len 16) hits-in-tree=0
+== EUI-64 shaped identities (xxxxxxFFFExxxxxx)
+docs/history/v1/BENCH_FIRSTLIGHT.md:30:S=0A G=02*xxxxxx P=02*xxxxxx F=01 D=000002A3 O=00000000 R=0020 C=0000 Q=0000 E=0000 T=0019
+docs/history/v1/BENCH_FIRSTLIGHT.md:32:S=1F G=02*xxxxxx P=02*xxxxxx F=01 D=000002AD O=00000000 R=0074 C=0000 Q=0000 E=0000 T=0058
+docs/history/v1/BENCH_FIRSTLIGHT.md:39:| G = P = 02*xxxxxx | GM + parent adopted from the STM32's real Announce (its MAC as EUI-64) | **announce receive + adopt WORKS** |
+docs/history/v1/BENCH_GRANDMASTER.md:24:S=04 G=02*xxxxxx P=02*xxxxxx A=00* F=01 D=2C6 ...
+docs/history/v1/BENCH_GRANDMASTER.md:39:S=04 G=02* P=02* A=00* F=03 ...
+docs/history/v1/prototype/BENCH_ASCAPABLE.md:26:S=03 G=02*xxxxxx P=02*xxxxxx A=00* F=05 D=2FD ...
+docs/history/v1/prototype/BENCH_ASCAPABLE.md:58:S=04 G=02* P=02* F=07 T=+20/s from here
+docs/history/v1/prototype/BENCH_OPERATIONS.md:52:S=1A G=xxxxxxFFFExxxxxx P=xxxxxxFFFExxxxxx A=00* F=0D
+tb/tsngen/run_tsngen.py:28:OUR_CID = 0x02*
+tb/tsngen/tsngen_main.cpp:34:static const uint64_t OUR_CID = 0x02*ull;
+tb/tsngen/tsngen_main.cpp:164:    u64f(0x00*ull); u16(1);
+tb/verilator/engine/sim_main.cpp:318:constexpr uint64_t OUR_CID = 0x02*ull;
+tb/verilator/engine/sim_main.cpp:319:constexpr uint64_t PEER_CID = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:1302:      path.push_back(0x00*ull + i);
+tb/verilator/engine/sim_main.cpp:1514:      std::vector<uint64_t> path = {0x00*ull};
+tb/verilator/engine/sim_main.cpp:2241:    const uint64_t STRANGER = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2508:      f.u64(0xAA*ull);
+tb/verilator/engine/sim_main.cpp:2510:      f.u16(0x0008); f.u16(8); f.u64(0xAA*ull);
+tb/verilator/engine/sim_main.cpp:2532:    Frame f = ptp(0xB, 11, 0, 0x0008, 30, 0x00*ull);
+tb/verilator/engine/sim_main.cpp:2633:    const uint64_t PEER2 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2637:    const uint64_t GM_R = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2692:    const uint64_t GMQ = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2693:    const uint64_t SRCQ = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2708:    adopt_control("half-identity control A", 23, 0x00*ull, 1,
+tb/verilator/engine/sim_main.cpp:2710:                  {0x00*ull, OUR_CID ^ 1ull}, 6700000);
+tb/verilator/engine/sim_main.cpp:2711:    adopt_control("half-identity control B", 25, 0x00*ull, 1,
+tb/verilator/engine/sim_main.cpp:2713:                  {0x00*ull, OUR_CID ^ (1ull << 40)}, 6900000);
+tb/verilator/engine/sim_main.cpp:2720:                  0x00*ull, 0,
+tb/verilator/engine/sim_main.cpp:2721:                  0x00*ull, {}, 7100000);
+tb/verilator/engine/sim_main.cpp:2729:    const uint64_t GM_D = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2732:    const uint64_t GM_M = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2733:    const uint64_t B1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2734:    const uint64_t B2 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2735:    const uint64_t B3 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2736:    const uint64_t SRC_M = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2740:    const uint64_t GM_7 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2747:    const uint64_t GM_8 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2754:    const uint64_t GM_0 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2758:    const uint64_t GM_E = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2801:    const uint64_t GM_T = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2802:    const uint64_t T1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2805:    const uint64_t GM_L = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2806:    const uint64_t L1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2807:    const uint64_t L2 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2869:    const uint64_t G1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2870:    const uint64_t G1_B = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2871:    const uint64_t G1_S = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2872:    const uint64_t G2 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2873:    const uint64_t G2_S = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2874:    const uint64_t G2_X = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2947:    GMID = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2948:    const uint64_t PATH_A1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2949:    const uint64_t PATH_A2 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2969:    WORSE_GM = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2970:    WORSE_SRC = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:2971:    PATH_B1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:3027:      PATH_DEEP.push_back(0x00*ull + k);
+tb/verilator/engine/sim_main.cpp:3039:    PATH_C1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:3147:    const uint64_t PATH_U1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:3174:        GMID, 0x00*ull, 0x00*ull,
+tb/verilator/engine/sim_main.cpp:3175:        0x00*ull, 0x00*ull,
+tb/verilator/engine/sim_main.cpp:3176:        0x00*ull, 0x00*ull, PEER_CID};
+tb/verilator/engine/sim_main.cpp:3191:        GMID, 0x00*ull, 0x00*ull,
+tb/verilator/engine/sim_main.cpp:3192:        0x00*ull, 0x00*ull,
+tb/verilator/engine/sim_main.cpp:3193:        0x00*ull, 0x00*ull, PEER_CID};
+tb/verilator/engine/sim_main.cpp:3278:    const uint64_t XHEAD = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:3329:    const uint64_t Q_A1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:3330:    const uint64_t Q_A2 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:3331:    Q_C1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:3380:      const uint64_t Q_D1 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4200:    const uint64_t IMPOSTOR = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4238:      announce(41, 100, GMID, 1, 0x00*ull);
+tb/verilator/engine/sim_main.cpp:4244:      const uint64_t SRC5 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4263:    Frame a = ptp(0xB, 60, 0, 0x0008, 42, 0x00*ull);
+tb/verilator/engine/sim_main.cpp:4267:    a.u64(0x00*ull);
+tb/verilator/engine/sim_main.cpp:4269:    a.u16(0x0008); a.u16(8); a.u64(0x00*ull);
+tb/verilator/engine/sim_main.cpp:4270:    Frame sy = ptp(0x0, 0x7778, 0, 0x0208, 10, 0x00*ull);
+tb/verilator/engine/sim_main.cpp:4278:           0x00*ull);
+tb/verilator/engine/sim_main.cpp:4289:    const uint64_t SRC5 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4290:    const uint64_t GM_B = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4291:    const uint64_t GM_C = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4320:    const uint64_t SRC5 = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4330:      {"failover, -50 us", 0x00*ull, 0x00*ull,
+tb/verilator/engine/sim_main.cpp:4332:      {"failover, +150 us", 0x00*ull, 0x00*ull,
+tb/verilator/engine/sim_main.cpp:4386:    enqueue_announce(42, 250, 0xAA*ull, 0, 0x00*ull,
+tb/verilator/engine/sim_main.cpp:4387:                     {0xAA*ull}, 5000000);
+tb/verilator/engine/sim_main.cpp:4486:    NEWGM = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4487:    NEWSRC = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4521:    const uint64_t GMC = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4527:      Frame a = ptp(0xB, 72, 0, 0x0008, 42, 0x00*ull);
+tb/verilator/engine/sim_main.cpp:4541:             0x00*ull);
+tb/verilator/engine/sim_main.cpp:4846:    const uint64_t WGM = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:4899:    const uint64_t WGM = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5672:    const uint64_t GMA = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5673:    const uint64_t HOPA = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5674:    const uint64_t SRCA = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5675:    const uint64_t GMB = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5676:    const uint64_t SRCB = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5677:    const uint64_t GMC = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5750:    const uint64_t GMD = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5751:    const uint64_t HOPD = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5752:    const uint64_t SRCD = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5753:    const uint64_t GME = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5754:    const uint64_t SRCE = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5853:  static constexpr uint64_t GMS = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5854:  static constexpr uint64_t SRCS = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5977:    const uint64_t GME = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:5978:    const uint64_t SRCE = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6164:    const uint64_t GM_I = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6165:    const uint64_t SRC_I = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6170:    const uint64_t GM_H = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6171:    const uint64_t HEAD_H = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6172:    const uint64_t SRC_H = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6303:    const uint64_t GML = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6645:    const uint64_t GP = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:6646:    const uint64_t SP = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:7494:  static constexpr uint64_t P100_GM = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:7495:  static constexpr uint64_t P100_SRC = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:8163:  static constexpr uint64_t P107_GM = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:8164:  static constexpr uint64_t P107_SRC = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:8418:  static constexpr uint64_t P109_GM = 0x00*ull;
+tb/verilator/engine/sim_main.cpp:8419:  static constexpr uint64_t P109_SRC = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:30:constexpr uint64_t LOCAL_CID = 0x02*ull;
+tb/verilator/parser/sim_main.cpp:133:constexpr uint64_t AGM = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:134:constexpr uint64_t ASRC = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:343:    h.corr = 0; h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:351:    f.u64(0x00*ull);                    // gmIdentity
+tb/verilator/parser/sim_main.cpp:355:    f.u64(0x00*ull);
+tb/verilator/parser/sim_main.cpp:366:    expect_eq("ann w9 gmid", bank[9], 0x00*ull);
+tb/verilator/parser/sim_main.cpp:370:    expect_eq("ann w16 pt0", bank[16], 0x00*ull);
+tb/verilator/parser/sim_main.cpp:576:                       : duplicate == 1 ? 0x00*ull : LOCAL_CID;
+tb/verilator/parser/sim_main.cpp:674:  constexpr uint64_t AHOP = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:718:  constexpr uint64_t XHEAD = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:788:    h.corr = 0x00*ull; h.srcid = 0xAA*ull;
+tb/verilator/parser/sim_main.cpp:805:    Hdr h; h.mtype = 0x8; h.seq = 0x0102; h.srcid = 0xAA*ull;
+tb/verilator/parser/sim_main.cpp:858:  Hdr h; h.mtype = 0x8; h.seq = seq; h.srcid = 0xAA*ull;
+tb/verilator/parser/sim_main.cpp:900:  Hdr h; h.mtype = 0x8; h.seq = 0x9800; h.srcid = 0xAA*ull;
+tb/verilator/parser/sim_main.cpp:1018:    h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1091:    h.srcid = 0xAA*ull; h.srcpn = 1; h.logint = 0xFD;
+tb/verilator/parser/sim_main.cpp:1103:    h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1108:    f.u64(0x00*ull);
+tb/verilator/parser/sim_main.cpp:1119:    h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1130:    Hdr h; h.mtype = 0x2; h.seq = 0x0C02; h.srcid = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:1141:    h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1151:    h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1163:    h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1176:  Hdr h; h.mtype = 0x8; h.seq = seq; h.srcid = 0xAA*ull;
+tb/verilator/parser/sim_main.cpp:1216:    Hdr h; h.mtype = 0x8; h.seq = 0x0F44; h.srcid = 0xAA*ull;
+tb/verilator/parser/sim_main.cpp:1306:    h.srcid = 0x00*ull; h.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1361:      h.srcid = 0xAA*ull; h.srcpn = 1; h.logint = 0xFD;
+tb/verilator/parser/sim_main.cpp:1394:    Hdr h; h.mtype = 0x2; h.seq = 0x0E22; h.srcid = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:1405:    Hdr h; h.mtype = 0x2; h.seq = 0x0E2C; h.srcid = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:1417:    Hdr h; h.mtype = 0x2; h.seq = 0x0E35; h.srcid = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:1429:    Hdr h; h.mtype = 0x2; h.seq = 0x0E36; h.srcid = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:1458:    h.srcid = 0xAA*ull; h.srcpn = 1; h.logint = 0xFD;
+tb/verilator/parser/sim_main.cpp:1472:    Hdr h; h.mtype = 0x2; h.seq = 0x0E54; h.srcid = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:1516:    g.srcid = 0xAA*ull; g.srcpn = 1; g.logint = 0xFD;
+tb/verilator/parser/sim_main.cpp:1581:  hs.srcid = 0xAA*ull; hs.srcpn = 1; hs.logint = 0xFD;
+tb/verilator/parser/sim_main.cpp:1584:  Hdr hq; hq.mtype = 0x2; hq.seq = 0x3502; hq.srcid = 0x00*ull;
+tb/verilator/parser/sim_main.cpp:1589:  hr.srcid = 0x00*ull; hr.srcpn = 2;
+tb/verilator/parser/sim_main.cpp:1610:  h.srcid = 0xAA*ull | (s << 8) | s;
+== colon MAC / OUI shapes
+docs/history/v1/BENCH_FIRSTLIGHT.md:16:line) against a gPTP-enabled STM32 (ST OUI <oui-or-mac>) on a direct
+== dash MAC shapes
+(none)
+== RFC1918 / link-local / ULA addresses
+docs/GLOSSARY.md:16:| asCapable | Port verdict that peer-delay exchanges with the neighbour work | 10.2.4.1, 11.2.2 |
+docs/GLOSSARY.md:20:| gmPresent | True when the grandmaster's priority1 is below 255 | 10.3.12.1.4 g) |
+docs/GLOSSARY.md:22:| pathTrace | Clock identities from grandmaster to this system | 10.3.8.21 |
+docs/GLOSSARY.md:24:| portEnabled | MAC operational and administratively enabled, as one level | 10.2.4.11 |
+docs/GLOSSARY.md:26:| syncReceiptTimeout | Interval after which a silent Sync source ages | 10.6.3.1, Milan Table 4.2 |
+docs/GLOSSARY.md:27:| thisClock | Clock identity of this time-aware system | 10.2.3.22 |
+docs/INTEGRATION.md:227:| `port_enabled_i` | Input | Carries 802.1AS-2011 portEnabled (10.2.4.11) |
+docs/INTEGRATION.md:527:802.1AS-2020 10.1.2.1 defines that ClockMaster.
+docs/INTEGRATION.md:529:Its clause 10.2.4.14 states the same.
+docs/INTEGRATION.md:690:802.1AS-2011 clause 10.3.10.2.1 defines it.
+docs/INTEGRATION.md:726:802.1AS-2011 10.3.12.1.4 i) requires it.
+docs/INTEGRATION.md:756:802.1AS-2011 10.3.12.1.4 g) defines it.
+docs/INTEGRATION.md:998:They follow 10.2.8.2.1 j) to l).
+docs/history/v1/PROJECT_STATUS.md:89:10.3.10.2.1 qualifyAnnounce now runs ahead of BTCA and of every write
+docs/history/v1/PROJECT_STATUS.md:94:distinguished by 10.3.10.2.1(d) and 10.3.13.2.1(f) publishes an honest raw
+docs/history/v1/RESOURCE_VALIDATION.md:217:octets 2..3, ahead of every message-bank write (10.5.2.2.4 counts the
+docs/history/v1/RESOURCE_VALIDATION.md:282:path trace moved the grandmaster. The fix is 802.1AS-2011 10.3.10.2.1
+docs/history/v1/RESOURCE_VALIDATION.md:827:zero, as the absent case in 10.3.10.2.1(d) and 10.3.13.2.1(f) requires, rather
+docs/history/v1/prototype/ARCHITECTURE.md:295:| `announceReceiptTimeout` | 3 × 1 s | 10.6.3.2 |
+docs/history/v1/prototype/ARCHITECTURE.md:296:| `syncReceiptTimeout` | 3 × 125 ms | 10.6.3.1 |
+docs/history/v1/prototype/BENCH_OPERATIONS.md:119:| `Y<8 hex>` | `delayAsymmetry`, signed ns (802.1AS-2011 10.2.4.5) | 0 |
+docs/history/v1/prototype/BENCH_TAP_WIRETRUTH.md:44:  un-participated the port (F=00, pdelay-only — 10.2.4.1 doing its
+docs/history/v1/prototype/BENCH_TAP_WIRETRUTH.md:147:engine's new `cfg_asym_i` — 802.1AS-2011 10.2.4.5, applied in the
+docs/history/v1/prototype/FSM_CONFORMANCE.md:42:| **PortSyncSyncReceive** (10.2.7) / **SiteSyncSync** (10.2.6) / **ClockSlaveSync** (10.2.8) | the chain that turns a received sync into `syncReceiptTime` and drives the local clock | **Consolidated into one path** (`prog_rx_followup`): a single port means SiteSync's "select one port" is the identity function and the PortSync↔SiteSync hand-off carries no information a second port could change. Computes `offset = t2ₗₒcₐₗ − (preciseOrigin + correctionField + meanLinkDelay + delayAsymmetry)` (10.2.12 / 10.2.4.5) and steers the PHC | `pub offset ±`, `servo pi #1/#2`, `asym+/- offset`, closed-loop convergence; hardware: −0.3 ns mean / 3.3 ns σ vs an AVB switch GM |
+docs/history/v1/prototype/FSM_CONFORMANCE.md:44:| **syncReceiptTimeout** (10.2.4.2 / 10.6.3.1) | `syncReceiptTimeoutTime` expiry → the master is aged out | timer slot 4, armed on adopt and re-armed by every paired Sync+FU; expiry → `L_SRTO` → become-master | `srto became master`; mutation `syncrto 375→3750` caught; observed live against a sync-less peer |
+docs/history/v1/prototype/FSM_CONFORMANCE.md:60:| **asCapable computation** (10.2.4.1 with 11.2.13's conditions) | TRUE requires a complete, single-responder pdelay exchange with `neighborPropDelay ≤ neighborPropDelayThresh`; FALSE on multiple responders, `lostResponses > allowedLostResponses`, or threshold breach; a FALSE port stops participating in time transfer | the ladder at the end of `prog_tmr` judges the PREVIOUS interval once per cadence (`S_PDRSPN`, `S_GOTFU`, `S_LOST`, threshold with a sign-aware clamp for near-zero links); TRUE arms the announce watch (admission to the BMCA), FALSE clears role/flags/cadences | `asCap risen`, `thresh: asCap fell`, `multi: asCap fell`, `lost: asCap fell`, `incapable: TX quiet`, `negclamp asCap holds`, `negfault*`; mutations `thresh`, `lostmax`, `multi detect` caught |
+docs/history/v1/prototype/FSM_CONFORMANCE.md:73:- **gmPresent/gmRateRatio propagation** (10.2.9.2) and
+docs/history/v1/prototype/INTEGRATION_GUIDE.md:307:* `cfg_asym_i` — `delayAsymmetry` (10.2.4.5), signed ns. **Only the
+docs/history/v1/prototype/IP_BLOCKS.md:102:each per-type body into fixed bank words, and walks the 10.5.3.3 path
+docs/history/v1/prototype/IP_BLOCKS.md:107:*not ours*: EtherType ≠ 0x88F7, `transportSpecific` ≠ 1 (10.5.2.2.1),
+docs/history/v1/prototype/IP_BLOCKS.md:108:`versionPTP` ≠ 2 (10.5.2.2.4), and `domainNumber` ≠ 0 — gPTP is a
+docs/history/v1/prototype/IP_BLOCKS.md:224:Table 4.1); slot 2 `announceReceiptTimeout` (3 s, 10.6.3.2); slot 3
+docs/history/v1/prototype/IP_BLOCKS.md:225:Announce TX (1 s); slot 4 `syncReceiptTimeout` (375 ms, 10.6.3.1).
+docs/history/v1/prototype/IP_BLOCKS.md:290:10.2.4.5): a per-port managed object, and **only the slave side of a
+docs/history/v1/prototype/MGMT_INTERFACE.md:39:| 0 | `gmPresent` | Announce adopt (BTCA), become-master | asCapable FALSE transition | 10.3.8.21 gmPresent |
+docs/history/v1/prototype/MGMT_INTERFACE.md:41:| 2 | `asCapable` | pdelay ladder: exactly one Resp+FU AND neighborPropDelay ≤ 800 ns | multi-responder, lostResponses > 3, threshold breach | 10.2.4.1 / 11.2.13; thresh 11.2.15.3; allowedLost 11.5.3 |
+docs/history/v1/prototype/MGMT_INTERFACE.md:42:| 3 | `syncOk` | each valid Sync+Follow_Up pair processed as slave | sync receipt timeout (375 ms, 10.6.3.1), role change | the honest `tu`-bit source Milan wants (a servo fact, not a fabric guess) |
+docs/history/v1/prototype/MGMT_INTERFACE.md:54:| `cfg_asym_i[63:0]` | in | delayAsymmetry for this link, signed ns (802.1AS-2011 10.2.4.5: `t_ms = meanLinkDelay + delayAsymmetry`). A per-port managed object — a CSR in the parent integration; on the bench, the UART tuner (`bench_uart_tune`, command `Y<8 hex>`). µcode reads it through gather sel 2 in the Follow_Up offset path; ONLY the slave side of a link may compensate, or corrections double. |
+docs/history/v1/prototype/RESOURCE_VALIDATION.md:106:`cfg_asym_i` management input (802.1AS-2011 10.2.4.5, read by µcode
+docs/history/v1/testing/ENGINE_TEST_RECORD.md:45:| 8c..8m | 802.1AS-2011 10.3.10.2.1 qualifyAnnounce: a priority1-1 Announce from our own clockIdentity (a), with stepsRemoved 255, 0x0100 or 0xFFFF (b: the 16-bit field, not its low byte), or with our identity in its path trace (c: the second hop, the eighth retained hop, the tenth of twelve beyond the public cap, the FIRST hop of two with a bridge behind us, the only hop) is refused ahead of every write: GM, parent, flags and the raw published vector hold. The twelve-hop case is the first nonzero PathTrace after reset and proves the deferred count belongs to that event while the parser's complete-wire loop bit sees identities beyond retained word 23. The first-hop shape is the ordinary loop of our own Announce returned through a bridge |
+docs/history/v1/testing/ENGINE_TEST_RECORD.md:46:| 8h, 8k, 8l, 8n | controls adopt the maximum 179-identity PathTrace allowed by the declared untagged Ethernet payload, proving every identity was checked before the first eight publish; two smaller valid sequences whose head equals GM while their source and a later hop differ from ours in one 32-bit half only prove the compares are 64 bits wide; a fixed competing Announce without PathTrace adopts with honest raw count zero and all tails zero (10.3.10.2.1(d), 10.3.13.2.1(f)); each announcer's degrade hands mastership straight back (10.3.5) |
+docs/history/v1/testing/PARSER_TEST_RECORD.md:19:10.5.3.3. A fixed 64-octet Announce without PathTrace dispatches with word 12
+docs/history/v1/testing/PARSER_TEST_RECORD.md:20:count/loop zero as 10.3.10.2.1(d) and 10.3.13.2.1(f) require. The bounded
+hdl/top/KL_gptp_engine.sv:110:    //! portEnabled (802.1AS-2011 10.2.4.11): MAC_Operational and the port
+hdl/top/KL_gptp_engine.sv:134:    //! pathTrace (802.1AS-2011 10.3.8.21) as entries 0..7: entry k in bits
+hdl/top/KL_gptp_engine.sv:137:    //! received, its head included, plus thisClock (10.3.10.2.1 d), #85,
+hdl/top/KL_gptp_engine.sv:139:    //! or a departed peer: {thisClock} (10.3.12.1.1, 10.3.12.1.4 i), #82).
+hdl/top/KL_gptp_engine.sv:208:  //! then a grandmaster is always present (802.1AS-2020 10.3.13.2.4 g).
+hdl/top/KL_gptp_engine.sv:465:  //! The watch is timer slot 2. 802.1AS-2011 10.3.9.1 makes its interval
+hdl/top/KL_gptp_engine.sv:466:  //! announceReceiptTimeout (3, 10.6.3.2) times the announceInterval of
+hdl/top/KL_gptp_engine.sv:887:  //! 802.1AS-2011 10.3.10.2.1 d): a present path trace TLV's pathSequence is
+hdl/top/KL_gptp_engine.sv:894:  //! {thisClock} after reset or mastership (10.3.12.1.1, 10.3.12.1.4 i)),
+hdl/top/KL_gptp_engine.sv:919:  //! (802.1AS-2011 10.2.8.2.1 j) to l), 11.4.4.3.7 to 11.4.4.3.9), read
+hdl/top/KL_gptp_engine.sv:1090:      //! 802.1AS-2020 10.3.13.2.4 b), i): no port vector, so thisClock is
+hdl/top/KL_gptp_engine.sv:1226:              //! {thisClock} (nonzero; 10.3.12.1.4 i)). The handler has no
+hdl/ucode/gen_gptp_ucode.py:8:a ClockSource runs on its LocalClock (802.1AS-2020 10.1.2.1, 10.2.4.14), so
+hdl/ucode/gen_gptp_ucode.py:13:scaledLastGmFreqChange the engine sends (10.2.8.2.1 l), 11.4.4.3.9). The
+hdl/ucode/gen_gptp_ucode.py:27:    10.2.8.2.1 j) to l), 11.4.4.3.7 to 11.4.4.3.9) is the engine's, read
+hdl/ucode/gen_gptp_ucode.py:35:    times the received interval (10.3.9.1). The engine scales BTCA's
+hdl/ucode/gen_gptp_ucode.py:49:FPGA-gPTP #94, portEnabled (802.1AS-2011 10.2.4.11: MAC_Operational and the
+hdl/ucode/gen_gptp_ucode.py:79:    4, 3 x 125 ms, 10.6.3.1 and Milan v1.2 Table 4.2) is restarted by
+hdl/ucode/gen_gptp_ucode.py:83:    FALSE under a priority1 255 grandmaster (10.2.3.13, 10.3.12.1.4 g), so
+hdl/ucode/gen_gptp_ucode.py:111:its own grandmaster with the path {thisClock} (802.1AS-2020 10.3.13.2.4 b,
+hdl/ucode/gen_gptp_ucode.py:125:gmPresent is TRUE when gmPriority's priority1 is below 255 (10.3.13.2.4 g).
+hdl/ucode/gen_gptp_ucode.py:157:10.3.10.2.1 (qualifyAnnounce) disqualifies still moved the grandmaster.
+hdl/ucode/gen_gptp_ucode.py:171:    its N may differ from stepsRemoved+1 (10.5.3.3.4 states that only as a
+hdl/ucode/gen_gptp_ucode.py:270:  * asCapable gates consumption (10.2.4.1): a fall while slave stops
+hdl/ucode/gen_gptp_ucode.py:322:  * The asCapable ladder (802.1AS-2011 10.2.4.1 with the Milan v1.2
+hdl/ucode/gen_gptp_ucode.py:510:# ---- 802.1AS-2011 10.3.10.2.1 qualifyAnnounce -----------------------------
+hdl/ucode/gen_gptp_ucode.py:557:# priority1 below 255 (802.1AS-2020 10.3.13.2.4 g). The engine ORs it into
+hdl/ucode/gen_gptp_ucode.py:585:# (802.1AS-2011 10.2.3.13, 10.3.12.1.4 g). A vector's priority1 and the top
+hdl/ucode/gen_gptp_ucode.py:715:# list and keeps the common 10.5.2.2.6 value.
+hdl/ucode/gen_gptp_ucode.py:1027:    # steer on a link whose delay verdict is dead (802.1AS-2011 10.2.4.1).
+hdl/ucode/gen_gptp_ucode.py:1185:    """Announce receipt (entry 128): 10.3.10.2.1 qualifyAnnounce runs ahead
+hdl/ucode/gen_gptp_ucode.py:1192:    # ---- 10.3.10.2.1 qualifyAnnounce, ahead of every write -----------
+hdl/ucode/gen_gptp_ucode.py:2380:    A priority1 255 grandmaster leaves gmPresent FALSE (10.3.12.1.4 g), so
+hdl/ucode/gen_gptp_ucode.py:2448:    # (802.1AS-2011 10.2.8.2.1 i), 11.4.4.3.6)
+hdl/ucode/gen_gptp_ucode.py:2451:    # (10.2.8.2.1 j) to l), 11.4.4.3.7 to 11.4.4.3.9), as the engine set
+hdl/ucpu/gptp_ucpu_pkg.sv:72:                            // the bank hops with it (10.3.10.2.1 c)
+hdl/wire/KL_gptp_rx_parser.sv:24://                (10.5.2.2.4 / 11.4.2.2: the octet count of header,
+hdl/wire/KL_gptp_rx_parser.sv:39://                Announce may omit Path Trace. 802.1AS-2011 10.3.10.2.1 d)
+hdl/wire/KL_gptp_rx_parser.sv:43://                aligned and wholly contained. 10.3.10.2.1 a) to c) are
+hdl/wire/KL_gptp_rx_parser.sv:46://                (10.5.3.3.4 states that relation only as a NOTE), and
+hdl/wire/KL_gptp_rx_parser.sv:153:  //! The COMPLETE set a gPTP port carries: Table 10-5 (10.5.2.2.2) names
+hdl/wire/KL_gptp_rx_parser.sv:176:  //! 10.5.2.2.5 carries that value in every message. IEEE 1588-2008 9.5.1
+hdl/wire/KL_gptp_rx_parser.sv:300:  //! the same minimum as a messageLength bound: 10.5.2.2.4 / 11.4.2.2
+hdl/wire/KL_gptp_rx_parser.sv:335:  //! framing rule and is singular in an Announce. 802.1AS-2011 10.3.10.2.1
+hdl/wire/KL_gptp_rx_parser.sv:338:  //! 10.5.3.3.4) and a first entry other than grandmasterIdentity all qualify.
+hdl/wire/KL_gptp_rx_parser.sv:642:                    //! 10.3.10.2.1 d) makes pathTrace {thisClock} from it.
+tb/tsngen/run_tsngen.py:78:# flags field of 10.5.2.2.6 for the five Ethernet messages of 11.4.1:
+tb/tsngen/run_tsngen.py:270:        that fails 10.3.10.2.1 qualification changes nothing and the previous
+tb/tsngen/run_tsngen.py:326:    # value is >= 255 for ~99.6% of seeds and 10.3.10.2.1 refuses those,
+tb/verilator/engine/mutants.py:489:    # -- every self publication carries gmPresent (10.3.13.2.4 g) ----------
+tb/verilator/engine/p100_mutants.py:6:mastership (802.1AS-2011 10.2.8.2.1 j) to l), 10.2.9, 11.4.4.3), times the
+tb/verilator/engine/p100_mutants.py:7:announce receipt watch from the received logMessageInterval (10.3.9.1),
+tb/verilator/engine/p100_mutants.py:96:    # ---- #100: the announce receipt watch (10.3.9.1, Figure 10-13) ---------
+tb/verilator/engine/p107_mutants.py:7:10.1.2.1, 10.2.4.14). BECOME's PHC word-3 write carries rate 0 in its
+tb/verilator/engine/path_mutants.py:84:    # #88: 802.1AS-2020 10.3.13.2.4 f) 5)'s rule, which appends thisClock
+tb/verilator/engine/port_mutants.py:5:FPGA-gPTP #94 gives the engine portEnabled (802.1AS-2011 10.2.4.11). Its
+tb/verilator/engine/sim_main.cpp:25://         with no other flag (802.1AS-2020 10.3.13.2.4 b, g, i)
+tb/verilator/engine/sim_main.cpp:65://  8c..8m 802.1AS-2011 10.3.10.2.1 qualifyAnnounce: a better Announce
+tb/verilator/engine/sim_main.cpp:78://         thisClock appended (802.1AS-2011 10.3.10.2.1 d): a directly
+tb/verilator/engine/sim_main.cpp:86://         (a NOTE to 802.1AS-2011 10.5.3.3.4), or whose path is not headed
+tb/verilator/engine/sim_main.cpp:91://         (802.1AS-2011 10.3.10.2.1 d): a better grandmaster G2 without a
+tb/verilator/engine/sim_main.cpp:168://         Announce keeps the common 10.5.2.2.6 ptpTimescale (#64)
+tb/verilator/engine/sim_main.cpp:224://         falls for 1.2 s (802.1AS-2011 10.2.4.11). Nothing is sent while
+tb/verilator/engine/sim_main.cpp:248://         (802.1AS-2011 10.2.8.2.1 j) to l), 11.4.4.3): gmTimeBaseIndicator
+tb/verilator/engine/sim_main.cpp:254://         (10.3.9.1): logMessageInterval 1 ages at 6 s, -1 at 1.5 s
+tb/verilator/engine/sim_main.cpp:280://         within 0.2 ppm (802.1AS-2020 10.1.2.1, 10.2.4.14)
+tb/verilator/engine/sim_main.cpp:301:// (10.3.13.2.4 g). Its checks print with a "p1 255 " prefix.
+tb/verilator/engine/sim_main.cpp:523:  //! grandmaster-capable (802.1AS-2020 10.3.13.2.4 g)
+tb/verilator/engine/sim_main.cpp:565:    // (802.1AS-2011 10.5.2.2.11), 0 for the 1 s these peers announce at,
+tb/verilator/engine/sim_main.cpp:566:    // and the engine times its receipt watch from it (10.3.9.1, #100).
+tb/verilator/engine/sim_main.cpp:1297:    // 802.1AS-2011 10.5.3.3.4: N=stepsRemoved+1. These BTCA helpers use a
+tb/verilator/engine/sim_main.cpp:1318:  // (802.1AS-2011 10.5.3.3: tlvType 0x0008, one clockIdentity per hop);
+tb/verilator/engine/sim_main.cpp:1379:  //! 802.1AS-2011 10.3.10.2.1 d) states it: the received pathSequence, its
+tb/verilator/engine/sim_main.cpp:1404:    // and Table 11-4, which override the common flags field of 10.5.2.2.6:
+tb/verilator/engine/sim_main.cpp:1544:  // 802.1AS-2020 10.3.13.2.4 b): with no port vector, gmPriority is the
+tb/verilator/engine/sim_main.cpp:2621:  // ---- 8c..8m: 802.1AS-2011 10.3.10.2.1 qualifyAnnounce -----------------
+tb/verilator/engine/sim_main.cpp:2715:    // 802.1AS-2011 10.3.10.2.1 d) then writes no pathTrace, so the
+tb/verilator/engine/sim_main.cpp:2716:    // {thisClock} mastership left stays (10.3.12.1.4 i), #87): it must not
+tb/verilator/engine/sim_main.cpp:2793:  //! 802.1AS-2011 10.3.10.2.1 disqualifies an Announce only by its a) to c);
+tb/verilator/engine/sim_main.cpp:2794:  //! N = stepsRemoved+1 is a NOTE to 10.5.3.3.4, and d) copies pathSequence
+tb/verilator/engine/sim_main.cpp:2862:  //! 802.1AS-2011 10.3.10.2.1 d) writes pathTrace only from a present path
+tb/verilator/engine/sim_main.cpp:2867:  //! degrades and the mastership commit carries {thisClock} (10.3.12.1.4 i).
+tb/verilator/engine/sim_main.cpp:3114:  // 802.1AS-2011 10.3.10.2.1 d) writes no pathTrace, so the selected path
+tb/verilator/engine/sim_main.cpp:3275:    // 802.1AS-2011 10.3.10.2.1 d) copies the sequence as received, so the
+tb/verilator/engine/sim_main.cpp:3756:  //! 10.6.3.1; Milan v1.2 Table 4.2), in 2 MHz cycles
+tb/verilator/engine/sim_main.cpp:4844:    // #87: after the reset pathTrace is {thisClock} (10.3.12.1.1), and a
+tb/verilator/engine/sim_main.cpp:5661:  // (802.1AS-2020 10.3.13.2.4 f 5). A warm reset taken while A is elected
+tb/verilator/engine/sim_main.cpp:5670:  // (10.3.13.2.4 b, i). Both self publications carry gmPresent (g)
+tb/verilator/engine/sim_main.cpp:5742:  // self publication that is not master: gmPresent (10.3.13.2.4 g), with
+tb/verilator/engine/sim_main.cpp:6177:  // ---- #94: portEnabled (802.1AS-2011 10.2.4.11) -------------------------
+tb/verilator/engine/sim_main.cpp:6298:  // no Sync, Announce, Pdelay_Req or response (802.1AS-2011 10.2.4.11,
+tb/verilator/engine/sim_main.cpp:6517:  // starts (802.1AS-2011 10.2.4.11). No egress claim is stranded: on the
+tb/verilator/engine/sim_main.cpp:6635:  // (802.1AS-2011 10.2.3.13, 10.3.12.1.4 g), and 10.3.11 ages on a sync
+tb/verilator/engine/sim_main.cpp:6679:  // 10.2.3.13), so 10.3.11 ages nothing on a sync receipt timeout and the
+tb/verilator/engine/sim_main.cpp:7477:  // 802.1AS-2011 10.2.8.2.1 j) to l), 10.2.9 and 11.4.4.3: the Follow_Up
+tb/verilator/engine/sim_main.cpp:7478:  // information TLV of this plane's mastership; 10.3.9.1: the announce
+tb/verilator/engine/sim_main.cpp:7618:  // 802.1AS-2011 10.2.8.2.1 j) to l) fill a grandmaster's Follow_Up from
+tb/verilator/engine/sim_main.cpp:7815:  // 802.1AS-2011 10.3.9.1: announceReceiptTimeout (3, 10.6.3.2) times the
+tb/verilator/engine/sim_main.cpp:8308:  // 10.1.2.1, 10.2.4.14), so a plane that takes the role leaves the rate it
+tb/verilator/engine/sim_main.cpp:8358:  // 802.1AS-2011 10.2.2.3.12 and 10.2.3.6: as grandmaster, lastGmFreqChange
+tb/verilator/parser/mutants.py:33:10.3.10.2.1 does not allow. One reports grandmasterIdentity in place of the
+tb/verilator/parser/mutants.py:36:fabricate the TLV's presence, which 10.3.10.2.1 d) needs to tell an empty
+tb/verilator/parser/sim_main.cpp:32://! 802.1AS-2011 10.3.10.2.1 d) copies only a present TLV to pathTrace.
+tb/verilator/parser/sim_main.cpp:377:// absent, with count zero (#87). If a declared suffix is present, 10.5.3.3
+tb/verilator/parser/sim_main.cpp:667:// 802.1AS-2011 10.5.3.3.4 gives N = stepsRemoved+1 only as a NOTE, and
+tb/verilator/parser/sim_main.cpp:668:// 10.3.10.2.1 disqualifies an Announce only by its a) to c). A complete
+tb/verilator/parser/sim_main.cpp:710:// 802.1AS-2011 10.3.10.2.1 a) to c) are the only disqualifying rules, and
+tb/verilator/parser/sim_main.cpp:1197:// 11.4.4.3.5) and 11.4.4.2.2 places first; 10.5.2.2.4 counts exactly
+== serial options and serial-shaped tokens
+bench/arty/build.sh:34:echo "load (SRAM):  openFPGALoader -b arty --ftdi-serial <ARTY_SERIAL> bench_arty.bit"
+docs/history/v1/BENCH_FIRSTLIGHT.md:21:Load: `openFPGALoader -b arty --ftdi-serial <serial> bench_arty.bit`;
+== tap / switch / host product-name shapes
+(none)
+== RFC1918 hits that are not 802.1AS clause numbers (10.x.y[.z] outside a clause context)
+(none)

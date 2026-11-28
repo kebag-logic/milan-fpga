@@ -1,0 +1,28 @@
+# git diff --raw base..head
+:100644 100644 da46382 59e08c2 M	docs/history/v1/BENCH_FIRSTLIGHT.md
+:100644 100644 4b87382 585f90d M	docs/history/v1/BENCH_GRANDMASTER.md
+:100644 100644 d8e579c b3f15f2 M	docs/history/v1/prototype/BENCH_ASCAPABLE.md
+:100644 100644 f7aebf8 a05ba3d M	docs/history/v1/prototype/BENCH_OPERATIONS.md
+:100644 100644 34a03d6 4a16539 M	docs/history/v1/prototype/BENCH_TAP_WIRETRUTH.md
+# git diff --raw prior..head
+:100644 100644 9058ade 59e08c2 M	docs/history/v1/BENCH_FIRSTLIGHT.md
+:100644 100644 4b87382 585f90d M	docs/history/v1/BENCH_GRANDMASTER.md
+:100644 100644 d8e579c b3f15f2 M	docs/history/v1/prototype/BENCH_ASCAPABLE.md
+:100644 100644 f7aebf8 a05ba3d M	docs/history/v1/prototype/BENCH_OPERATIONS.md
+:100644 100644 34a03d6 4a16539 M	docs/history/v1/prototype/BENCH_TAP_WIRETRUTH.md
+# subtree ids base / head
+hdl 48cb05252bc4cb23dd269cea3272fd70e815d37d 48cb05252bc4cb23dd269cea3272fd70e815d37d SAME
+tb 7bc305f048a94b4137ab80fe90e38ac3e30a281c 7bc305f048a94b4137ab80fe90e38ac3e30a281c SAME
+bench d176bcf0c619559e356d2931b53d4908772ce60f d176bcf0c619559e356d2931b53d4908772ce60f SAME
+syn ae1d026c3f0474e5cc82d604b4b87880ded15ab7 ae1d026c3f0474e5cc82d604b4b87880ded15ab7 SAME
+scripts 4d23fbfd3cba08583b954df7b0a01cb18ae0139e 4d23fbfd3cba08583b954df7b0a01cb18ae0139e SAME
+docs/diagrams f4b324db75b7edc385841f5b6b8a298639fb1c76 f4b324db75b7edc385841f5b6b8a298639fb1c76 SAME
+Makefile 26f80bceea761874c47048da6c8ea42795a381de 26f80bceea761874c47048da6c8ea42795a381de SAME
+README.md e346451690c81824697c4a6c9842ff4c87a929f8 e346451690c81824697c4a6c9842ff4c87a929f8 SAME
+docs/README.md 89027bcfaa6480e252ad055955c749c10436cb94 89027bcfaa6480e252ad055955c749c10436cb94 SAME
+# gitlinks at head: 0
+# commit messages base..head
+9675311ab0a19bd32f1a521faa5b1c81319527a4 Redact the bench devices' unit identities from the history notes
+
+e3fde4489655b1f7771cdfdf114485d237a86b75 Remove bench-specific names from documentation
+
