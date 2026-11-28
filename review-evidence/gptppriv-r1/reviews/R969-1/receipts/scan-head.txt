@@ -1,0 +1,43 @@
+### previous probe serial (OLD_SERIAL)
+
+### ftdi-serial arguments
+bench/arty/build.sh:34:echo "load (SRAM):  openFPGALoader -b arty --ftdi-serial <ARTY_SERIAL> bench_arty.bit"
+docs/history/v1/BENCH_FIRSTLIGHT.md:21:Load: `openFPGALoader -b arty --ftdi-serial <serial> bench_arty.bit`;
+
+### RFC1918/link-local IPv4
+
+### 10.x.y.z in non-Markdown, non-source files
+
+### IPv6 ULA/link-local
+
+### tap/switch/probe product names
+
+### bench host names and private paths
+
+### colon/dash MAC addresses and OUIs
+docs/history/v1/BENCH_FIRSTLIGHT.md:16:line) against a gPTP-enabled STM32 (ST OUI 00:80:E1) on a direct
+docs/history/v1/RESOURCE_VALIDATION.md:219:{0x0003, 28, 00-80-C2, 1} (11.4.4.3.2 to 11.4.4.3.5) or the frame is
+docs/history/v1/prototype/BENCH_TAP_WIRETRUTH.md:180:The AVB switch (<bench-unit-id>, p1=246) took the domain, the clean
+hdl/wire/KL_gptp_rx_parser.sv:185:  //! 11.4.4.3.2), lengthField 28 (11.4.4.3.3), organizationId 00-80-C2
+tb/verilator/engine/sim_main.cpp:578:  // 0x3, lengthField 28, organizationId 00-80-C2, organizationSubType 1,
+tb/verilator/parser/mutants.py:325:     ("fu tlvType 0x0008 drop: no event", "fu orgId 00-1B-19 drop: no event",
+tb/verilator/parser/mutants.py:377:      "#98 no information TLV: no event", "fu orgId 00-1B-19 drop: no event",
+tb/verilator/parser/mutants.py:387:    # accepts a longer 00-80-C2/1 TLV.
+tb/verilator/parser/sim_main.cpp:840://! 802.1AS-2011 Table 11-10 with organizationId 00-80-C2 and
+tb/verilator/parser/sim_main.cpp:877://! 00-80-C2 TLV of subtype 2 carrying other values, and a 30-octet
+tb/verilator/parser/sim_main.cpp:878://! extension of OUI 12-34-00 whose octets 6..11 read 00-80-C2 00-00-01,
+tb/verilator/parser/sim_main.cpp:957:// even though a walk that forgot it would land on that TLV. A 00-80-C2/1
+tb/verilator/parser/sim_main.cpp:1196:// organizationId 00-80-C2, organizationSubType 1: 11.4.4.3.2 to
+tb/verilator/parser/sim_main.cpp:1206:// lengthField 27, organizationId 00-1B-19, organizationSubType 2),
+tb/verilator/parser/sim_main.cpp:1250:    {"fu orgId 00-1B-19 drop", 0x0003, 28, 0x001B19, 1},
+
+### EUI-64 clock identities (xxxxxxFFFExxxxxx)
+docs/history/v1/BENCH_FIRSTLIGHT.md:30:S=0A G=0280E1FFFExxxxxx P=0280E1FFFExxxxxx F=01 D=000002A3 O=00000000 R=0020 C=0000 Q=0000 E=0000 T=0019
+docs/history/v1/BENCH_FIRSTLIGHT.md:32:S=1F G=0280E1FFFExxxxxx P=0280E1FFFExxxxxx F=01 D=000002AD O=00000000 R=0074 C=0000 Q=0000 E=0000 T=0058
+docs/history/v1/BENCH_FIRSTLIGHT.md:37:| G = P = 0280E1FFFExxxxxx | GM + parent adopted from the STM32's real Announce (its MAC as EUI-64) | **announce receive + adopt WORKS** |
+docs/history/v1/BENCH_GRANDMASTER.md:24:S=04 G=0280E1FFFExxxxxx P=0280E1FFFExxxxxx A=0025F8F8FE436AF8 F=01 D=2C6 ...
+docs/history/v1/BENCH_GRANDMASTER.md:37:S=04 G=02A1B2FFFEC3D4E5 P=02A1B2FFFEC3D4E5 A=0025F8F8FE436AF8 F=03 ...
+docs/history/v1/prototype/BENCH_ASCAPABLE.md:26:S=03 G=0280E1FFFExxxxxx P=0280E1FFFExxxxxx A=0025F8F8FE436AF8 F=05 D=2FD ...
+docs/history/v1/prototype/BENCH_ASCAPABLE.md:56:S=04 G=02A1B2FFFEC3D4E5 P=02A1B2FFFEC3D4E5 F=07 T=+20/s from here
+docs/history/v1/prototype/BENCH_OPERATIONS.md:52:S=1A G=<bench-unit-id> P=<bench-unit-id> A=0000F6F820436AF8 F=0D
+
