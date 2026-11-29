@@ -436,6 +436,15 @@ Its own 100 Mb/s pair applies there.
 Those 100 Mb/s latencies are not measured yet.
 They default to zero.
 
+At 100 Mb/s gPTP is uncalibrated (#583).
+The pair stays zero until a measurement sets it.
+
+No estimate stands in for one.
+Through an inline tap, asCapable fails at 100 Mb/s.
+
+The tap's own delay passes the 800 ns bound there.
+Without a tap, asCapable is expected but not yet shown.
+
 ### The board's own latency corrections
 
 Two per-board constants correct what the digital terms cannot reach.

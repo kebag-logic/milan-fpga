@@ -54,6 +54,9 @@ This is a prototype limitation, not a stricter reading.
 
 Its split firmware advertises both, full duplex only.
 
+gPTP at 100 Mb/s is uncalibrated (#583).
+See the [gPTP plane](../design/GPTP_PLANE.md#one-bus-at-both-speeds) for asCapable through a tap.
+
 | Clause | The clause allows | The board does | Why |
 |---|---|---|---|
 | IEEE 802.1BA-2011 6.5 d) | Any medium of 100 Mb/s or more in an AVB domain | 100BASE-TX and 1000BASE-T, full duplex | The MAC runs at both |

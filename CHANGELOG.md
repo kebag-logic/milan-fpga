@@ -106,6 +106,9 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - SRP admits at the published rate.
 - The gPTP plane takes the 100 Mb/s shape there.
 - Its 100 Mb/s latencies are not measured yet.
+- So gPTP at 100 Mb/s is uncalibrated (#583).
+- Through an inline tap it is not asCapable.
+- Without a tap, asCapable is expected, not yet shown.
 - A MASTER-SLAVE fault flips the PHY's port type.
 - An inline tap's port faulted the default type.
 - `milan_phy` prints the PHY's registers and a reason.
