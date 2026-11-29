@@ -229,6 +229,8 @@ OUTSIDE = {
     "sw/firmware/ctrl/test/ctrl_image_runtime.py": "compiles the bare-metal runtime from picolibc's and "
                                                    "compiler-rt's sources outside the checkout, no firmware or stack "
                                                    "source",
+    "sw/firmware/ctrl/test/check_rv32_flags.py": "reads the builders' source for RV32 target and stack-protector "
+                                                 "flags spelled outside ctrl_build (#723); it compiles nothing",
     "sw/firmware/ctrl/test/test_ctrl_firmware_shards.py": "proves the control gate's four-job dispatch (#716) with "
                                                           "every arm and campaign a stand-in; it compiles nothing",
     "sw/mailbox/gen_mailbox.py": "writes the mailbox contract; it compiles nothing",

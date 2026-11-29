@@ -4,6 +4,13 @@
 
 No source or installed package is modified. The manifest records each compiled
 source, included dependency, command and archive for independent reproduction.
+The target and code-generation flags are ctrl_build.RV32_FLAGS' (#723): with
+the pinned SDK, which enables the stack protector by default, a runtime built
+without its -fno-stack-protector does not link.
+
+Usage:
+    python3 sw/firmware/ctrl/test/ctrl_image_runtime.py --picolibc "$PICOLIBC" \\
+      --compiler-rt "$COMPILER_RT" --litex-software "$LITEX_SOFTWARE" --output "$RUNTIME"
 """
 from __future__ import annotations
 import argparse
@@ -11,8 +18,23 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
-from ctrl_build import Refusal
+from ctrl_build import RV32_FLAGS, Refusal
 import fw_rv32
+
+#: What the runtime's sources need beyond the target: no position independence, no common symbols, a
+#: section per function and object, no builtin substitution (a memcpy must not compile to a call to
+#: itself), no startfiles, and dependency files for the manifest.
+RUNTIME_FLAGS = ("-fno-pie", "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin",
+                 "-nostdlib", "-MMD")
+
+
+def code_generation(flags: tuple[str, ...]) -> list[str]:
+    """`flags` without what holds only the firmware's own sources: its warnings (-W..., -pedantic), its
+    language standard (-std=), its macros (-D...) and its stack report (-fstack-usage). Picolibc and
+    compiler-rt are third-party C written to none of those. Every other flag, the target and the
+    code generation among them, reaches the runtime unchanged."""
+    return [flag for flag in flags
+            if not (flag.startswith(("-W", "-std=", "-D")) or flag in ("-pedantic", "-fstack-usage"))]
 
 
 def main() -> int:
@@ -33,9 +55,7 @@ def main() -> int:
     lite = args.litex_software.resolve()
     config = lite / "libc/picolibc-minimal.h"
     (out / "picolibc.h").write_bytes(config.read_bytes())
-    flags = ["-march=rv32i", "-mabi=ilp32", "-Os", "-ffreestanding", "-fno-pie",
-             "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin",
-             "-nostdlib", "-MMD", "-I" + str(out), "-I" + str(pico / "libc/include"),
+    flags = [*code_generation(RV32_FLAGS), *RUNTIME_FLAGS, "-I" + str(out), "-I" + str(pico / "libc/include"),
              "-include", str(out / "picolibc.h")]
     helpers = ("umodsi3 udivsi3 divsi3 modsi3 lshrdi3 muldi3 divdi3 ashldi3 ashrdi3 "
                "udivmoddi4 clzsi2 ctzsi2 clzdi2 ctzdi2 udivdi3 umoddi3 moddi3 ucmpdi2").split()
