@@ -26,16 +26,19 @@
 // a peer's master-slave fault stay link down. Registers are read in the
 // release's order, both of each pair before either is judged.
 //
-// THE ADVERTISEMENT (#840), the release's PHY init: the MAC runs at 1 Gb/s
-// only, so a PHY with 1000BASE-T full duplex ability (the extended status,
-// 22.2.4.4.3, behind BMSR's extended capability) advertises 1000BASE-T full
-// duplex alone: register 9 keeps its MASTER-SLAVE bits and advertises full
-// duplex (Table 40-3), register 4 drops 10BASE-T, 100BASE-TX and 100BASE-T4
-// and the reserved bit 14 (Table 28B-1, Table 28-2), then register 0 enables
-// and restarts autonegotiation with reset and isolate clear (22.2.4.1), as
-// 28.2.4.1.3 asks after a change. A partner without 1000BASE-T then gets no
-// link, published down, rather than a 100 Mb/s link the MAC is silent on. A
-// PHY without that ability is a 10/100 PHY and is never written. It is done
+// THE ADVERTISEMENT (#840, #1032), the release's PHY init: a PHY with
+// 1000BASE-T full duplex ability (the extended status, 22.2.4.4.3, behind
+// BMSR's extended capability) advertises 1000BASE-T full duplex, and
+// 100BASE-TX full duplex beside it where the MAC runs at 100 Mb/s too (THE
+// SPEEDS, the bus's mac_100): register 9 keeps its manual MASTER-SLAVE bits,
+// writes THE PREFERENCE's port type and advertises full duplex (Table 40-3),
+// register 4 drops 10BASE-T, 100BASE-TX half duplex, 100BASE-T4 and the
+// reserved bit 14 and keeps 100BASE-TX full duplex only under THE SPEEDS
+// (Table 28B-1, Table 28-2), then register 0 enables and restarts
+// autonegotiation with reset and isolate clear (22.2.4.1), as 28.2.4.1.3 asks
+// after a change. A partner with neither mode then gets no link, published
+// down, and a 1000 Mb/s-only MAC is never given a 100 Mb/s link it is silent
+// on. A PHY without that ability is a 10/100 PHY and is never written. It is done
 // in the poll's first frames after its first BMSR read, before the current
 // state is resolved, as the release's (so a link the PHY formed before the
 // restart is never published), at boot and again after every link loss,
@@ -57,6 +60,21 @@
 // advertisement is THE OUTCOME's, below; a PHY that never takes a write is
 // restarted at each try.
 //
+// THE PREFERENCE (#1032). MASTER-SLAVE resolution (IEEE 802.3 40.5.1.2)
+// decides by manual configuration first, then by port type, a multiport
+// device (9.10 set) MASTER against a single-port one, and only between two of
+// one type by their random seeds; a configuration fault (10.15) restarts the
+// negotiation. On the bench the board's RTL8211E, single-port by default,
+// faulted against an inline tap's port, then dropped its own 1000BASE-T
+// advertisement for seconds at a time, and resolved 1000BASE-T at every try
+// once multiport. So the advertisement writes 9.10 as THE PREFERENCE: the
+// PHY's own port type, as register 9 first reads, until a poll reads a
+// configuration fault on a link down (register 10 after the current BMSR,
+// one frame, on a PHY the advertisement is for); each such fault flips it and
+// owes the advertisement with its restart, counted (ms_faults, saturating), so
+// a partner of either port type resolves within one more negotiation. Manual
+// configuration (9.12, 9.11) is kept as read.
+//
 // THE LINK BEFORE THE FIRST POLL (#972). Where this poll owns the word, the
 // split placement with an MDIO pair, milan_mac_link_status resets to link
 // down (milan_soc.py's MilanMAC, sw/litex/mac_link_status.py), and arming
@@ -71,6 +89,12 @@
 // MDIO pair has no owner here and publishes nothing: its word resets to link
 // up, the only link such a board has, as the all-fabric placement's does.
 // An unacknowledged read writes nothing; the next poll retries.
+//
+// THE SPEEDS (#1032). The link resolves to the highest mode the pages share
+// (Annex 28B.3): 1000BASE-T full duplex, else 100BASE-TX full duplex under
+// THE SPEEDS, else none. THE OUTCOME below judges a negotiation at the
+// partner's base page where 100BASE-TX full duplex is advertised: a link up
+// in a mode other than the two is an earlier negotiation.
 //
 // THE OUTCOME. The restart's own write is never read back: its bit clears
 // itself (22.2.4.1.7), so a restart the PHY dropped leaves the negotiation
@@ -165,6 +189,9 @@ struct ctrl_plat_phy_bus {
 	uintptr_t mdio_w;       // [0] MDC, [1] the output enable, [2] the driven MDIO bit
 	uintptr_t mdio_r;       // [0] the MDIO pin
 	uintptr_t link_status;  // [0] link up, [2:1] speed (0 10, 1 100, 2 1000 Mb/s), [3] full duplex
+	// THE SPEEDS (#1032): nonzero where the MAC runs at 100 Mb/s as well as 1000 (csr.csv's milan_mac_100m constant,
+	// ctrl_plat_gen.py), so 100BASE-TX full duplex is advertised beside 1000BASE-T full duplex; 0, 1000 Mb/s alone
+	uint32_t mac_100;
 };
 
 // mdio_w's fields.
@@ -202,8 +229,11 @@ struct ctrl_plat_phy_bus {
 // THE ADVERTISEMENT's fields: register 4's 10BASE-T, 100BASE-TX and 100BASE-T4 bits (5 to 9) and its reserved
 // bit 14; register 9's MASTER-SLAVE bits (12 to 10) and its 1000BASE-T full and half duplex.
 #define CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT 0x03e0u
+#define CTRL_PLAT_PHY_ANAR_100_FULL 0x0100u   // Table 28B-1: A3, 100BASE-TX full duplex
 #define CTRL_PLAT_PHY_ANAR_RESERVED 0x4000u
 #define CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE 0x1c00u
+#define CTRL_PLAT_PHY_GCTRL_MANUAL 0x1800u      // 9.12 manual MASTER-SLAVE configuration, 9.11 its value
+#define CTRL_PLAT_PHY_GCTRL_PORT_TYPE 0x0400u   // 9.10: multiport (prefers MASTER), else single-port
 #define CTRL_PLAT_PHY_GCTRL_1000_FULL 0x0200u
 #define CTRL_PLAT_PHY_GCTRL_1000_HALF 0x0100u
 #define CTRL_PLAT_PHY_GSTAT_FAULT 0x8000u
@@ -229,6 +259,8 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_ADV_RENEGOTIATE 0x2u
 #define CTRL_PLAT_PHY_ADV_NONE 0x4u
 #define CTRL_PLAT_PHY_ADDRESSES 32u
+// THE PREFERENCE before register 9 was first read: the port type is then the PHY's own.
+#define CTRL_PLAT_PHY_PORT_UNREAD 0xffu
 // A half period's least length, as the reciprocal of a time: 1 / 200 ns (the file's head, THE BIT).
 #define CTRL_PLAT_PHY_HALF_HZ 5000000u
 // The turns arming times (THE BIT): long against the clock's microsecond, short beside the boot.
@@ -245,6 +277,13 @@ struct ctrl_plat_phy_bus {
 // read-back step (0.77 ms, nvm_store.h), so a step call that carries a frame and an idle store step is lighter than
 // one that carries a save's flash step, which the CPU budget harness measures in every pass class THE STEP enters.
 #define CTRL_PLAT_PHY_STEP_US 155u
+
+// THE READOUT (#1032): the registers a dump reads, in its order (ctrl_plat_phy_dump_regs): the Clause-22 control,
+// identifier, advertisement, partner, expansion, 1000BASE-T and extended status registers (0, 2 to 6, 9, 10, 15) and
+// the board PHY's vendor registers 16, 17, 19, 24, 27 and 31 (the RTL8211E's PHYCR, PHYSR, INSR, RXERC, LDPSR and
+// PAGSEL), raw. BMSR (1) is the poll's own read, never the dump's: its link status latches low (22.2.4.2.13), and a
+// read outside the poll would take a loss the poll publishes.
+#define CTRL_PLAT_PHY_DUMP_REGS 15u
 
 // Where a poll is: idle, or the frame it takes next.
 enum ctrl_plat_phy_stage {
@@ -267,7 +306,8 @@ enum ctrl_plat_phy_stage {
 	CTRL_PLAT_PHY_ADV_SET_LOCAL,    // write 4: no 10/100, no reserved bit
 	CTRL_PLAT_PHY_ADV_RESTART,      // write 0: autonegotiation enabled and restarted
 	CTRL_PLAT_PHY_ADV_CHECK_LOCAL,  // read 4 back
-	CTRL_PLAT_PHY_ADV_CHECK_GIG     // read 9 back: verified, or owed again
+	CTRL_PLAT_PHY_ADV_CHECK_GIG,    // read 9 back: verified, or owed again
+	CTRL_PLAT_PHY_FAULT             // THE PREFERENCE: the 1000BASE-T status on a link down
 };
 
 struct ctrl_plat_phy {
@@ -281,6 +321,8 @@ struct ctrl_plat_phy {
 	uint8_t adv;            // THE ADVERTISEMENT: 0 verified, else CTRL_PLAT_PHY_ADV_* (owed, or not the PHY's)
 	uint8_t resume;         // the stage the poll takes after the advertisement
 	uint16_t renegotiations;   // THE OUTCOME's restarts owed, saturating
+	uint8_t multiport;      // THE PREFERENCE: register 9.10 written, 0 or CTRL_PLAT_PHY_PORT_UNREAD until 9 is read
+	uint8_t ms_faults;      // MASTER-SLAVE configuration faults read on a link down, saturating
 	uint32_t spin;          // the turns of a half period
 	uint32_t started;       // the clock as the last poll took its first frame, in microseconds
 	uint32_t published;     // the word last published by a poll
@@ -288,7 +330,30 @@ struct ctrl_plat_phy {
 	int32_t local;          // the first of a pair, read before the second; register 4 for the advertisement
 	int32_t gig;            // register 9 as read for the advertisement
 	int32_t control;        // register 0 as read for the advertisement
+	uint8_t dump;           // THE READOUT: 0 none owed, else 1 + the index of the register it reads next
+	uint32_t dumps;         // dumps completed
+	uint32_t dumped_at;     // the clock as the last dump completed, microseconds
+	int32_t dumped[CTRL_PLAT_PHY_DUMP_REGS];   // the last dump, ctrl_plat_phy_dump_regs's order; -1 unacknowledged
 };
+
+// THE READOUT's registers, CTRL_PLAT_PHY_DUMP_REGS of them.
+extern const uint8_t ctrl_plat_phy_dump_regs[CTRL_PLAT_PHY_DUMP_REGS];
+
+// Owe a dump: its frames are THE STEP's, one a call, between polls; `dumps` counts it once complete. An unarmed poll
+// owes none.
+void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy);
+
+// THE REASON (#1032): why the link is what it is, from the last dump and the poll's own BMSR, one word:
+//   UP        the poll published the link up
+//   NOPHY     no PHY answered PHYID1 at the address under test
+//   FORCED    BMCR does not negotiate: autonegotiation off, isolate or reset (22.2.4.1)
+//   SILENT    negotiation incomplete and no link partner seen negotiating (ANER's 6.0 clear, 28.2.4.1.6)
+//   PAGES     negotiation incomplete with a partner that negotiates (28.2.3)
+//   MSFAULT   a MASTER-SLAVE configuration fault (10.15, 40.5.1.2)
+//   NOCOMMON  negotiation complete, no full-duplex mode shared with the partner's pages (5, 10; 28B.3)
+//   TRAINING  negotiation complete on 1000BASE-T and no link: a receiver not OK (10.13, 10.12; 40.4.2.4)
+//   DOWN      none of these: the link is coming up, or a register was unacknowledged
+const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy);
 
 // Arm the poll on `bus`: called once the CSR window passed its identity check, so nothing touches the MDIO pins
 // of a fabric that failed it. It publishes link down first (THE LINK BEFORE THE FIRST POLL). A bus with no MDIO pair

@@ -100,9 +100,21 @@ def elaborate_shipping(config: str, port: str, output: Path, placement: str | No
                         if line.strip() and not line.lstrip().startswith("#")]
             hooks = [line for line in commands if line.startswith("milan_eth_constraints ")]
             assert len(hooks) == 1, f"shipping Ethernet hook missing or duplicated: {hooks}"
-            eth = f"eth_clocks{int(port[1:]) - 1}_rx"
+            # #1032: the AX7101's GMII/MII PHY clocks its transmit domain by TX_CLK too under MII, so
+            # the hook bounds both pads' clocks as Ethernet clocks
+            index = int(port[1:]) - 1
+            eth = f"[list eth_clocks{index}_rx eth_clocks{index}_tx]"
             assert hooks[0].startswith(
                 f"milan_eth_constraints {eth} [list {' '.join(clocks)}] [list "), hooks[0]
+            assert (f"set_clock_groups -logically_exclusive -group [get_clocks -of_objects "
+                    f"[get_ports eth_clocks{index}_rx]] -group [get_clocks -of_objects "
+                    f"[get_ports eth_clocks{index}_tx]]") in xdc, \
+                "the two transmit-domain clocks are not declared exclusive"
+            assert ("set_property CLOCK_DEDICATED_ROUTE FALSE "
+                    "[get_nets -of_objects [get_pins eth_tx_bufgctrl/I1]]") in xdc, \
+                "TX_CLK's route to the transmit clock select is not declared"
+            assert f"create_clock -name eth_clocks{index}_tx -period 40.0" in xdc, "TX_CLK has no period"
+
             synth = next(i for i, line in enumerate(commands) if line.startswith("synth_design "))
             optimize = next(i for i, line in enumerate(commands) if line.startswith("opt_design "))
             assert synth < commands.index(hooks[0]) < optimize, "shipping hook outside pre-optimize"

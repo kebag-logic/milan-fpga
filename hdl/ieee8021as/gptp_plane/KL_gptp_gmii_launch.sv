@@ -137,6 +137,11 @@ module KL_gptp_gmii_launch #(
     parameter int unsigned ETH_CYC_PER_OCTET_P = 1,
     //! the only cycle distance a whole frame can produce
     parameter int unsigned TXTS_DELTA_EXP_P = 45,
+    //! 1: the MAC runs GMII and MII on one bus by the resolved speed (#1032),
+    //! and `mii_i` says which: one transmit clock an octet under GMII, two
+    //! under MII, so the expected distance doubles under MII. 0: the shape
+    //! the two parameters above state, and `mii_i` is not read
+    parameter bit          MII_SWITCH_P     = 1'b0,
     parameter int unsigned TXTS_DELTA_W_P   = 8,
     parameter int unsigned TXTS_OIDX_W_P    = 12,
     parameter int unsigned TXTS_GEN_W_P     = 4,
@@ -148,6 +153,9 @@ module KL_gptp_gmii_launch #(
     // ---- transmit domain (the MAC's eth_tx clock and its reset) ----------
     input  wire eth_clk_i,   //! the MAC transmit clock the pads launch on
     input  wire eth_rst_n,   //! synchronous active-low reset, `eth_clk_i`;
+    //! MII_SWITCH_P: the bus runs MII (100 Mb/s), synchronised to
+    //! `eth_clk_i`; it changes only while the MAC holds this domain in reset
+    input  wire mii_i,
                              //! the reset that clears the LiteEth transmit
                              //! side. `eth_rst` also clears the PHY transmit
                              //! stage on GMII and does not reach it on MII
@@ -202,6 +210,11 @@ module KL_gptp_gmii_launch #(
   localparam int unsigned REC_W_C = 1 + TXTS_OIDX_W_P + TXTS_GEN_W_P + 4 + 16
                                   + TXTS_DELTA_W_P + 1;
   localparam logic [TXTS_DELTA_W_P-1:0] DELTA_MAX_C = '1;
+  //! the expected distance in force: MII_SWITCH_P doubles the GMII one under
+  //! MII, two transmit clocks an octet
+  logic [TXTS_DELTA_W_P-1:0] delta_exp_w;
+  assign delta_exp_w = (MII_SWITCH_P && mii_i) ? TXTS_DELTA_W_P'(2 * TXTS_DELTA_EXP_P)
+                                               : TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P);
 
   // ---- elaboration contract ---------------------------------------------
   //! ONE format string per $error: later arguments print as values.
@@ -209,10 +222,14 @@ module KL_gptp_gmii_launch #(
   begin : g_refuse_delta
     $error("KL_gptp_gmii_launch: TXTS_DELTA_EXP_P=%0d is not (TAG_OCTET_LO_P-REF_OCTET_P)*ETH_CYC_PER_OCTET_P=%0d. The expected cycle distance IS the octet distance in clocks on a whole frame; a literal that does not derive from the two indices would let a fragmented frame produce a plausible timestamp.",
            TXTS_DELTA_EXP_P, (TAG_OCTET_LO_P - REF_OCTET_P) * ETH_CYC_PER_OCTET_P);
-  end else if (TXTS_DELTA_EXP_P >= (1 << TXTS_DELTA_W_P) - 1)
+  end else if ((MII_SWITCH_P ? 2 * TXTS_DELTA_EXP_P : TXTS_DELTA_EXP_P) >= (1 << TXTS_DELTA_W_P) - 1)
   begin : g_refuse_delta_width
     $error("KL_gptp_gmii_launch: TXTS_DELTA_W_P=%0d cannot carry TXTS_DELTA_EXP_P=%0d below its saturation value, so a saturated count would be indistinguishable from the expected one.",
            TXTS_DELTA_W_P, TXTS_DELTA_EXP_P);
+  end else if (MII_SWITCH_P && ETH_CYC_PER_OCTET_P != 1)
+  begin : g_refuse_switch
+    $error("KL_gptp_gmii_launch: MII_SWITCH_P switches a GMII bus (ETH_CYC_PER_OCTET_P=1) to MII and back; ETH_CYC_PER_OCTET_P=%0d is a fixed MII shape already.",
+           ETH_CYC_PER_OCTET_P);
   end else if (GAP_CLOSE_CYC_P < 1 || GAP_CLOSE_CYC_P > 11)
   begin : g_refuse_gap
     $error("KL_gptp_gmii_launch: GAP_CLOSE_CYC_P=%0d is outside 1..11. At or above the twelve-octet legal inter-frame gap a real frame boundary would be read as a fragment inside one frame.",
@@ -323,7 +340,7 @@ module KL_gptp_gmii_launch #(
   logic [REC_W_C-1:0] frame_rec_w;
   assign frame_rec_w = {1'b0,                       //! kind: frame
                         oidx_r, gen_r, type_r, seq_r, delta_r,
-                        (delta_r != TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P))};
+                        (delta_r != delta_exp_w)};
   logic [REC_W_C-1:0] abort_rec_w;
   assign abort_rec_w = {1'b0,                       //! kind: frame
                         oidx_r, gen_r, type_r, seq_r, delta_r, 1'b1};

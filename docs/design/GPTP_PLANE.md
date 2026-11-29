@@ -416,6 +416,26 @@ No committed test holds those figures.
 That distance belongs to `INGRESS_LAT_NS_P`, below.
 The Arty still declares zero.
 
+#### One bus at both speeds
+
+The AX7101 runs GMII and MII on one bus (#1032).
+
+The published speed selects the shape.
+
+`MII_SWITCH_P` arms the switch in the observer and the plane.
+
+The GMII parameters then state the 1 Gb/s shape.
+
+At 100 Mb/s the expected distance doubles.
+The digital correction becomes the MII column's.
+
+Its own 100 Mb/s pair applies there.
+
+`GPTP_LAT` publishes the pair in force.
+
+Those 100 Mb/s latencies are not measured yet.
+They default to zero.
+
 ### The board's own latency corrections
 
 Two per-board constants correct what the digital terms cannot reach.

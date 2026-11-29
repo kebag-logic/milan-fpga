@@ -41,7 +41,9 @@ WRAP = HERE / "gptp_txts_wrap.sv"
 #: restored. Removing them makes the next `make` rebuild rather than a direct
 #: run of a stale binary report false failures.
 CONTROL_BINARIES = (HERE / "obj_dir" / "Vgptp_txts_sim",
-                    HERE / "obj_mii" / "Vgptp_txts_sim")
+                    HERE / "obj_mii" / "Vgptp_txts_sim",
+                    HERE / "obj_sw1g" / "Vgptp_txts_sim",
+                    HERE / "obj_sw100" / "Vgptp_txts_sim")
 
 #: The record carries the EXPECTED distance instead of the one the observer
 #: measured, which is how a fragmented frame earns a plausible timestamp instead
@@ -49,11 +51,10 @@ CONTROL_BINARIES = (HERE / "obj_dir" / "Vgptp_txts_sim",
 #: on GMII and 90 on MII, so a refusal read against the wrong one cannot fail.
 DELTA_FORCED_OLD = (
     "                        oidx_r, gen_r, type_r, seq_r, delta_r,\n"
-    "                        (delta_r != TXTS_DELTA_W_P'"
-    "(TXTS_DELTA_EXP_P))};")
+    "                        (delta_r != delta_exp_w)};")
 DELTA_FORCED_NEW = (
     "                        oidx_r, gen_r, type_r, seq_r,\n"
-    "                        TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P),\n"
+    "                        delta_exp_w,\n"
     "                        1'b0};  // MUTATION: forced, not measured")
 
 #: The 10/100 shape's controls (issue #829), each run on the MII build. The first
@@ -94,7 +95,7 @@ MII_MUTATIONS = [
         #: does not see: only the load on the first symbol reaches back that far
         "mii_history_guard_short_of_the_window",
         PLANE / "KL_gptp_txret.sv",
-        "RECON_NEED_CYC_C = TXTS_CORR_NS_P / DP_TICK_NS_P + 15;",
+        "RECON_NEED_CYC_C = TXTS_CORR_MAX_NS_C / DP_TICK_NS_P + 15;",
         "RECON_NEED_CYC_C = 170;  // MUTATION",
         "phc window, first symbol: that frame's own result is an explicit loss",
     ),
@@ -102,8 +103,8 @@ MII_MUTATIONS = [
         #: one cycle short of what the document states, 202 where 203 is needed
         "mii_history_guard_just_below_its_need",
         PLANE / "KL_gptp_txret.sv",
-        "RECON_NEED_CYC_C = TXTS_CORR_NS_P / DP_TICK_NS_P + 15;",
-        "RECON_NEED_CYC_C = TXTS_CORR_NS_P / DP_TICK_NS_P + 14;  // MUTATION",
+        "RECON_NEED_CYC_C = TXTS_CORR_MAX_NS_C / DP_TICK_NS_P + 15;",
+        "RECON_NEED_CYC_C = TXTS_CORR_MAX_NS_C / DP_TICK_NS_P + 14;  // MUTATION",
         "phc window, first symbol: the guard reloaded to the interval and its "
         "margin",
     ),
@@ -113,6 +114,34 @@ MII_MUTATIONS = [
         DELTA_FORCED_OLD,
         DELTA_FORCED_NEW,
         "fragment: the observer refused it, by measurement",
+    ),
+]
+
+#: The AX7101's one bus at both speeds (#1032), each run on the switching build: the
+#: speed switch skipped in the plane, so its 100 Mb/s reconstruction expects the
+#: GMII distance and subtracts the GMII correction; and skipped in the observer,
+#: so it refuses every whole MII frame as a fragment.
+SWITCH_MUTATIONS = [
+    (
+        "switch_plane_not_switched",
+        PLANE / "KL_gptp_txret.sv",
+        "  assign mii_w       = MII_SWITCH_P && mii_i;",
+        "  assign mii_w       = 1'b0;  // MUTATION",
+        "launch: an isolated exchange completes",
+    ),
+    (
+        "switch_observer_not_switched",
+        PLANE / "KL_gptp_gmii_launch.sv",
+        "  assign delta_exp_w = (MII_SWITCH_P && mii_i) ?",
+        "  assign delta_exp_w = (1'b0 /* MUTATION */) ?",
+        "launch: an isolated exchange completes",
+    ),
+    (
+        "switch_mii_correction_term_dropped",
+        PLANE / "KL_gptp_txret.sv",
+        "      (2 * TXTS_DELTA_EXP_P + OBS_LAT_E_CYC_P + 1) * MII_TICK_NS_C",
+        "      (2 * TXTS_DELTA_EXP_P + OBS_LAT_E_CYC_P) * MII_TICK_NS_C  // MUTATION",
+        "bias: the mean error is within 1.754 ns of zero",
     ),
 ]
 
@@ -216,7 +245,8 @@ def main() -> int:
     args = parser.parse_args()
 
     controls = ([("run", *control) for control in MUTATIONS] +
-                [("run-mii", *control) for control in MII_MUTATIONS])
+                [("run-mii", *control) for control in MII_MUTATIONS] +
+                [("run-switch-100", *control) for control in SWITCH_MUTATIONS])
     if args.list:
         for _target, name, path, _old, _new, expect in controls:
             print(f"{name:40s} {path.relative_to(REPO)}  -> {expect}")
