@@ -18236,10 +18236,11 @@ def test_reboot_egress_statement() -> None:
     stated = eb.reboot_mac_statement(cfg)
     #: 564 beats of buffering at 8 octets, 61 frames at 84 octets of
     #: framing, one envelope frame on the line (docs/design/REBOOT_RESET.md)
+    #: #1032: the AX7101's MAC also runs at 100 Mb/s, its slowest rate, and states the plane's switch with it
     assert stated == {"REBOOT_MAC_TX_OCTETS_P": 564 * 8 + 61 * 84 + 2020,
-                      "REBOOT_MAC_MIN_MBPS_P": 1000}, f"gate 1f: {stated}"
+                      "REBOOT_MAC_MIN_MBPS_P": 100, "GPTP_MII_SWITCH_P": 1}, f"gate 1f: {stated}"
     print("  [gate 1f] MilanMAC states its transmit side from the depths its "
-          "FIFOs are built with (11,656 octets at 1,000 Mb/s on the AX7101), "
+          "FIFOs are built with (11,656 octets at 100 Mb/s on the AX7101), "
           "and flips its reset-less frame-end toggle in eth_tx on phy.sink's "
           "last octet; the no-MAC stub ties the toggle off")
 

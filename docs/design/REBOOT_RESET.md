@@ -127,7 +127,7 @@ Instance to bind exactly what it states, and gate 1f holds the FIFOs to the name
 crossing and stages (34) at 8 octets. It adds, for every frame those beats can belong to (61: one per beat outside
 `tx_sf`, its 8 frame slots and 2 more inside it), padding to 60 octets, the FCS, the preamble and start delimiter,
 and the gap: 84 octets. Last comes one maximum envelope frame on the line, 2,020 octets. The total is 11,656 octets
-(IEEE 802.3-2022 3.2.1, 3.2.2, Table 4-2). `LiteEthPHYGMII` runs at 1 Gb/s only, so the AX7101's bound is 2 ms;
+(IEEE 802.3-2022 3.2.1, 3.2.2, Table 4-2). The AX7101's MAC runs at 1000 and 100 Mb/s (#1032, `milan_gmii_mii.py`), so it states 100 Mb/s, and its bound is still 2 ms;
 `LiteEthPHYMII` runs at 10 or 100 Mb/s, so the Arty's is 11 ms. A MAC that states nothing gets the datapath's
 default, 32,768 octets at 10 Mb/s, and 28 ms.
 
