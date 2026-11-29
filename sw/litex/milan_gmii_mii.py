@@ -36,7 +36,7 @@ from liteeth.phy.mii import LiteEthPHYMIIRX
 class MilanPHYGMIIMIICRG(LiteXModule):
     """LiteEthPHYGMIICRG with the transmit clock selected by `mii`: RX_CLK under GMII, TX_CLK under MII."""
 
-    def __init__(self, clock_pads, pads, mii, with_hw_init_reset=True, tx_clk_invert=False, ext_reset=None):
+    def __init__(self, clock_pads, pads, mii, tx_clk_invert=False, ext_reset=None):
         self._reset = CSRStorage(description="PHY reset.")
         self.cd_eth_rx = ClockDomain()
         self.cd_eth_tx = ClockDomain()
@@ -51,11 +51,9 @@ class MilanPHYGMIIMIICRG(LiteXModule):
                                   i_S0=~mii, i_S1=mii, i_CE0=1, i_CE1=1, i_IGNORE0=1, i_IGNORE1=1,
                                   o_O=ClockSignal("eth_tx"))
         self.reset = reset = Signal()
-        if with_hw_init_reset:
-            self.hw_reset = LiteEthPHYHWReset()
-            self.comb += reset.eq(self._reset.storage | self.hw_reset.reset)
-        else:
-            self.comb += reset.eq(self._reset.storage)
+        # LiteEthPHYGMIICRG's with_hw_init_reset=True, the only form the AX7101 builds
+        self.hw_reset = LiteEthPHYHWReset()
+        self.comb += reset.eq(self._reset.storage | self.hw_reset.reset)
         if hasattr(pads, "rst_n"):
             self.comb += pads.rst_n.eq(~reset)
         eth_reset = reset
@@ -131,8 +129,8 @@ class MilanPHYGMIIMII(LiteXModule):
     tx_clk_freq = 125e6
     rx_clk_freq = 125e6
 
-    def __init__(self, clock_pads, pads, mii, with_hw_init_reset=True, tx_clk_invert=False, ext_reset=None):
-        self.crg = MilanPHYGMIIMIICRG(clock_pads, pads, mii, with_hw_init_reset, tx_clk_invert, ext_reset)
+    def __init__(self, clock_pads, pads, mii, tx_clk_invert=False, ext_reset=None):
+        self.crg = MilanPHYGMIIMIICRG(clock_pads, pads, mii, tx_clk_invert, ext_reset)
         mii_tx = Signal()
         mii_rx = Signal()
         self.specials += [MultiReg(mii, mii_tx, "eth_tx"), MultiReg(mii, mii_rx, "eth_rx")]

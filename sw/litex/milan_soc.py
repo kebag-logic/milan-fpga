@@ -1723,8 +1723,7 @@ class MilanMAC(LiteXModule):
             self.phy = LiteEthPHYMII(clk_pads, pads, with_hw_init_reset=True)
         elif phy_model == "gmii_mii":
             from milan_gmii_mii import MilanPHYGMIIMII
-            self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, with_hw_init_reset=True,
-                                       tx_clk_invert=gtx_tx_invert,
+            self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, tx_clk_invert=gtx_tx_invert,
                                        ext_reset=self.eth_rst | self.mode_rst)
         else:
             # The AX7101 RTL8211E is strapped for **GMII** (8-bit SDR), per the Alinx
