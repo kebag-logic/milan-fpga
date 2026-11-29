@@ -65,6 +65,8 @@ IMG_GPTP_1, IMG_GPTP_2 = 1_104, 2_152
 #: its point PRODUCT_GPTP (the gPTP adapter a member, CTRL_PLAT_GPTP; #884).
 PLAT_1X1_1, PLAT_1X1_2, PLAT_8X8_1, PLAT_8X8_2 = 18_240, 20_032, 19_264, 22_080
 PRODUCT_GPTP, PLAT_8X8_1_GPTP = "platform-8x8-one-interface-gptp", 20_416
+#: the 8x8 two-interface image built --with-gptp, a PTP block an interface (#962, design (a)), and its ctrl_plat
+PLATFORM_GPTP, PLAT_8X8_2_GPTP = "platform-8x8-two-interfaces-gptp", 24_256
 
 
 class Case(NamedTuple):
@@ -83,7 +85,8 @@ class Case(NamedTuple):
 OWN = {FIXTURE: Case(STAGE_8X8, 2, None, 62.5), PLATFORM: Case(STAGE_8X8, None, PLAT_8X8_2, 65.5),
        PRODUCT: Case(STAGE_8X8, None, PLAT_8X8_1, 61.0), FIXTURE1: Case(STAGE_8X8, 1, None, 58.5),
        GPTP1: Case(STAGE_8X8, 1, None, 61.5, IMG_GPTP_1), GPTP2: Case(STAGE_8X8, 2, None, 66.5, IMG_GPTP_2),
-       PRODUCT_GPTP: Case(STAGE_8X8, None, PLAT_8X8_1_GPTP, 64.5)}
+       PRODUCT_GPTP: Case(STAGE_8X8, None, PLAT_8X8_1_GPTP, 64.5),
+       PLATFORM_GPTP: Case(STAGE_8X8, None, PLAT_8X8_2_GPTP, 69.0)}
 #: What the ledger must hold for each: the symbols that make an image that point, and its tiles.
 HELD = {FIXTURE: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16)), 62.5),
         PLATFORM: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_2)), 65.5),
@@ -91,7 +94,8 @@ HELD = {FIXTURE: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 1
         FIXTURE1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8)), 58.5),
         GPTP1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8), ("image_gptp", IMG_GPTP_1)), 61.5),
         GPTP2: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16), ("image_gptp", IMG_GPTP_2)), 66.5),
-        PRODUCT_GPTP: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1_GPTP)), 64.5)}
+        PRODUCT_GPTP: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1_GPTP)), 64.5),
+        PLATFORM_GPTP: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_2_GPTP)), 69.0)}
 #: (what, override, image), each refused by `budget`: the point half a tile past its tiles, its image's other
 #: points at its tiles and within the budget, the other override's image, an image carrying one of its two
 #: symbols, and names the ledger does not hold.
@@ -146,6 +150,11 @@ REFUSED = (
     ("an image with the point's ctrl_plat and the 1x1 stage at 64.5", PRODUCT_GPTP,
      Case(STAGE_1X1, None, PLAT_8X8_1_GPTP, 64.5)),
     ("the size fixture's 8x8 one-interface gPTP image at 64.5", PRODUCT_GPTP, OWN[GPTP1]._replace(tiles=64.5)),
+    ("its own image at 69.5 RAMB36, half a tile past its 69.0", PLATFORM_GPTP,
+     OWN[PLATFORM_GPTP]._replace(tiles=69.5)),
+    ("the platform's 8x8 two-interface image without gPTP at 69.0", PLATFORM_GPTP,
+     OWN[PLATFORM]._replace(tiles=69.0)),
+    ("the platform's 8x8 one-interface gPTP image at 69.0", PLATFORM_GPTP, OWN[PRODUCT_GPTP]._replace(tiles=69.0)),
 )
 
 
@@ -199,7 +208,7 @@ def product_facts(write: Callable[[Case], Path], build: Callable[[Path], object]
         yield (isinstance(got, ctrl_memory.Refusal) and got.rule == "budget",
                f"the product SoC build refuses the {PRODUCT} point's image {what} ({got})")
     # a SoC built --sw-gptp plans its gPTP image at that image's own entry, before the size fixture's (#884)
-    for name in (GPTP1, GPTP2, PRODUCT_GPTP):
+    for name in (GPTP1, GPTP2, PRODUCT_GPTP, PLATFORM_GPTP):
         own = OWN[name]
         got = build(write(own))
         yield ((getattr(got, "ledgered", None), getattr(got, "tiles", None)) == (name, own.tiles),
@@ -240,7 +249,10 @@ def planted() -> list[tuple[str, dict[str, ctrl_memory.Ledgered]]]:
              ("the two-interface gPTP entry at 67.0 RAMB36", GPTP2, {"tiles": 67.0}),
              ("the product gPTP entry at the product image's ctrl_plat", PRODUCT_GPTP,
               {"symbols": (stage, ("ctrl_plat", PLAT_8X8_1))}),
-             ("the product gPTP entry at 65.0 RAMB36", PRODUCT_GPTP, {"tiles": 65.0}))
+             ("the product gPTP entry at 65.0 RAMB36", PRODUCT_GPTP, {"tiles": 65.0}),
+             ("the two-interface platform gPTP entry at the two-interface image's ctrl_plat", PLATFORM_GPTP,
+              {"symbols": (stage, ("ctrl_plat", PLAT_8X8_2))}),
+             ("the two-interface platform gPTP entry at 69.5 RAMB36", PLATFORM_GPTP, {"tiles": 69.5}))
     return [(what, {**held, name: dataclasses.replace(held[name], **change)}) for what, name, change in edits]
 
 

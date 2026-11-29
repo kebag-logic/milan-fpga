@@ -286,6 +286,14 @@ LEDGERED: dict[str, Ledgered] = {
                                               "over 60.5 before dev-soft-core-optimisation 287bf06f), "
                                               "accepted as debt owed to the cold-code-to-flash work (S14) or a "
                                               "second hart's own memory; fit and timing gate"),
+    "platform-8x8-two-interfaces-gptp": Ledgered("target platform's 8x8, two interfaces, gPTP in firmware",
+                                                 ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 24_256)), 69.0,
+                                                 "#884's ruling of 2026-11-21, item 4, at the shapes that ship two "
+                                                 "interfaces (#962, design (a)): the two gPTP ports' 3.5 RAMB36 over "
+                                                 "the 65.5 of the platform's 8x8 two-interface entry, 160,536 B of "
+                                                 "rom and 120,016 B of sram, ctrl_plat at its measured 24,256 B, "
+                                                 "accepted as debt owed to the cold-code-to-flash work (S14) or a "
+                                                 "second hart's own memory; fit and timing gate"),
     "platform-8x8-one-interface-gptp": Ledgered("target platform's 8x8, one interface, gPTP in firmware",
                                                 ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 20_416)), 64.5,
                                                 "#884's ruling of 2026-11-21, item 4: the gPTP port's 3.5 RAMB36 "
