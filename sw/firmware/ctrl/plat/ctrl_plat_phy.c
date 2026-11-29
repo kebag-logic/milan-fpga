@@ -87,7 +87,8 @@ static uint32_t up(uint32_t speed, uint32_t full)
 	return CTRL_PLAT_PHY_LINK_UP | speed << CTRL_PLAT_PHY_SPEED_LSB | (full != 0u ? CTRL_PLAT_PHY_FULL_DUPLEX : 0u);
 }
 
-// The highest mode the advertisement and the link partner's ability share (22.2.4.3), or link down.
+// The highest mode the advertisement and the link partner's ability share (22.2.4.3, Annex 28B.3's priority), or
+// link down.
 static uint32_t common_mode(uint32_t common)
 {
 	if ((common & CTRL_PLAT_PHY_AN_100_FULL) != 0u) {
@@ -109,10 +110,18 @@ static const uint8_t regs[] = {0u, CTRL_PLAT_PHY_PHYID1, CTRL_PLAT_PHY_BMSR, CTR
 			       CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_BMCR,
 			       CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL};
 
-// THE ADVERTISEMENT held by registers 4 and 9 as read: no 10/100 mode, 1000BASE-T full duplex and not half.
-static bool gigabit_only(uint32_t anar, uint32_t gctrl)
+// Register 4's modes below 1000 Mb/s THE ADVERTISEMENT holds: 100BASE-TX full duplex where the MAC runs at 100 Mb/s
+// (THE SPEEDS), else none.
+static uint32_t below(const struct ctrl_plat_phy *phy)
 {
-	return (anar & CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT) == 0u &&
+	return phy->bus.mac_100 != 0u ? CTRL_PLAT_PHY_ANAR_100_FULL : 0u;
+}
+
+// THE ADVERTISEMENT held by registers 4 and 9 as read: register 4's modes below 1000 Mb/s those THE SPEEDS name,
+// 1000BASE-T full duplex and not half.
+static bool advertised(const struct ctrl_plat_phy *phy, uint32_t anar, uint32_t gctrl)
+{
+	return (anar & CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT) == below(phy) &&
 	       (gctrl & (CTRL_PLAT_PHY_GCTRL_1000_FULL | CTRL_PLAT_PHY_GCTRL_1000_HALF)) == CTRL_PLAT_PHY_GCTRL_1000_FULL;
 }
 
@@ -161,7 +170,7 @@ static void take(struct ctrl_plat_phy *phy)
 			stage == CTRL_PLAT_PHY_ADV_SET_GIG ?
 				((uint32_t)phy->gig & CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE) | CTRL_PLAT_PHY_GCTRL_1000_FULL :
 			stage == CTRL_PLAT_PHY_ADV_SET_LOCAL ?
-				(uint32_t)phy->local & ~(CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT | CTRL_PLAT_PHY_ANAR_RESERVED) :
+				((uint32_t)phy->local & ~(CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT | CTRL_PLAT_PHY_ANAR_RESERVED)) | below(phy) :
 				((uint32_t)phy->control | CTRL_PLAT_PHY_BMCR_AN_ENABLE | CTRL_PLAT_PHY_BMCR_AN_RESTART) &
 					~(CTRL_PLAT_PHY_BMCR_RESET | CTRL_PLAT_PHY_BMCR_ISOLATE);
 		lo = CTRL_PLAT_PHY_WRITE_OP << 28 | at | CTRL_PLAT_PHY_WRITE_TA << 16 | data;
@@ -255,7 +264,7 @@ static void take(struct ctrl_plat_phy *phy)
 		// after a loss, is written and not restarted, so the boot forms the link once (#972) and a restart's own
 		// latched loss never restarts again; a forced, isolated or resetting PHY is restarted (#840)
 		if ((phy->adv & CTRL_PLAT_PHY_ADV_RENEGOTIATE) == 0u && negotiating((uint32_t)phy->control) &&
-		    gigabit_only((uint32_t)phy->local, (uint32_t)phy->gig)) {
+		    advertised(phy, (uint32_t)phy->local, (uint32_t)phy->gig)) {
 			next = CTRL_PLAT_PHY_ADV_CHECK_LOCAL;
 		}
 		break;
@@ -267,7 +276,7 @@ static void take(struct ctrl_plat_phy *phy)
 		break;
 	case CTRL_PLAT_PHY_ADV_CHECK_GIG:
 		// verified: the read-back holds the advertisement; else it stays owed
-		if (phy->local >= 0 && v >= 0 && gigabit_only((uint32_t)phy->local, u)) {
+		if (phy->local >= 0 && v >= 0 && advertised(phy, (uint32_t)phy->local, u)) {
 			phy->adv = 0u;
 		}
 		next = phy->resume;
@@ -281,9 +290,10 @@ static void take(struct ctrl_plat_phy *phy)
 			       CTRL_PLAT_PHY_LOCAL;
 			status = next != CTRL_PLAT_PHY_IDLE ? 0u :
 				 up(CTRL_PLAT_PHY_SPEED_1000, common & CTRL_PLAT_PHY_G_1000_FULL);
-			// THE OUTCOME: no 1000BASE-T mode negotiated, the advertisement verified, is the negotiation before
-			// a restart the PHY dropped: negotiated again by the next poll, counted
-			if (next != CTRL_PLAT_PHY_IDLE && phy->adv == 0u) {
+			// THE OUTCOME: no 1000BASE-T mode negotiated, the advertisement verified and none below 1000 Mb/s in
+			// it, is the negotiation before a restart the PHY dropped: negotiated again by the next poll, counted;
+			// with 100BASE-TX full duplex in it, the partner's base page decides (PEER)
+			if (next != CTRL_PLAT_PHY_IDLE && phy->adv == 0u && below(phy) == 0u) {
 				owed = true;
 			}
 		}
@@ -292,6 +302,13 @@ static void take(struct ctrl_plat_phy *phy)
 	default:   // CTRL_PLAT_PHY_PEER
 		next = CTRL_PLAT_PHY_IDLE;
 		status = phy->local < 0 || v < 0 ? 0u : common_mode((uint32_t)phy->local & u);
+		// THE OUTCOME where the advertisement holds a mode below 1000 Mb/s: a link that is not the one mode it names,
+		// 100BASE-TX full duplex, the advertisement verified, is a negotiation before it: published down,
+		// negotiated again by the next poll, counted
+		if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {
+			status = 0u;
+			owed = true;
+		}
 		break;
 	}
 	// THE ADVERTISEMENT where it is owed, after the poll's first BMSR read (a PHY without BMSR's extended capability
@@ -350,6 +367,44 @@ static void dump_frame(struct ctrl_plat_phy *phy, uint32_t now)
 		phy->dumped_at = now;
 		++phy->dumps;
 	}
+}
+
+// THE REASON's registers, by their index in the dump
+enum { DUMP_BMCR = 0, DUMP_ANAR = 3, DUMP_ANLPAR = 4, DUMP_ANER = 5, DUMP_GCTRL = 6, DUMP_GSTAT = 7 };
+_Static_assert(DUMP_GSTAT < CTRL_PLAT_PHY_DUMP_REGS, "THE REASON reads the dump's first eight registers");
+
+const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy)
+{
+	const int32_t *d = phy->dumped;
+	const uint32_t bmsr = (uint32_t)phy->bmsr;
+	if ((phy->published & CTRL_PLAT_PHY_LINK_UP) != 0u) {
+		return "UP";
+	}
+	if (!phy->found) {
+		return "NOPHY";
+	}
+	for (unsigned k = 0; k <= DUMP_GSTAT; ++k) {
+		if (d[k] < 0) {
+			return "DOWN";
+		}
+	}
+	if (phy->bmsr < 0) {
+		return "DOWN";
+	}
+	if (!negotiating((uint32_t)d[DUMP_BMCR])) {
+		return "FORCED";
+	}
+	if ((bmsr & CTRL_PLAT_PHY_BMSR_AN_DONE) == 0u) {
+		return ((uint32_t)d[DUMP_ANER] & 1u) == 0u ? "SILENT" : "PAGES";
+	}
+	if (((uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u) {
+		return "MSFAULT";
+	}
+	const bool gig = ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_FULL) != 0u;
+	if (!gig && ((uint32_t)d[DUMP_ANAR] & (uint32_t)d[DUMP_ANLPAR] & below(phy)) == 0u) {
+		return "NOCOMMON";
+	}
+	return gig && ((uint32_t)d[DUMP_GSTAT] & 0x3000u) != 0x3000u ? "TRAINING" : "DOWN";
 }
 
 bool ctrl_plat_phy_step(struct ctrl_plat_phy *phy, int32_t room)

@@ -165,6 +165,9 @@ struct ctrl_plat_phy_bus {
 	uintptr_t mdio_w;       // [0] MDC, [1] the output enable, [2] the driven MDIO bit
 	uintptr_t mdio_r;       // [0] the MDIO pin
 	uintptr_t link_status;  // [0] link up, [2:1] speed (0 10, 1 100, 2 1000 Mb/s), [3] full duplex
+	// THE SPEEDS (#1032): nonzero where the MAC runs at 100 Mb/s as well as 1000 (csr.csv's milan_mac_100m constant,
+	// ctrl_plat_gen.py), so 100BASE-TX full duplex is advertised beside 1000BASE-T full duplex; 0, 1000 Mb/s alone
+	uint32_t mac_100;
 };
 
 // mdio_w's fields.
@@ -202,6 +205,7 @@ struct ctrl_plat_phy_bus {
 // THE ADVERTISEMENT's fields: register 4's 10BASE-T, 100BASE-TX and 100BASE-T4 bits (5 to 9) and its reserved
 // bit 14; register 9's MASTER-SLAVE bits (12 to 10) and its 1000BASE-T full and half duplex.
 #define CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT 0x03e0u
+#define CTRL_PLAT_PHY_ANAR_100_FULL 0x0100u   // Table 28B-1: A3, 100BASE-TX full duplex
 #define CTRL_PLAT_PHY_ANAR_RESERVED 0x4000u
 #define CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE 0x1c00u
 #define CTRL_PLAT_PHY_GCTRL_1000_FULL 0x0200u
@@ -307,6 +311,18 @@ extern const uint8_t ctrl_plat_phy_dump_regs[CTRL_PLAT_PHY_DUMP_REGS];
 // Owe a dump: its frames are THE STEP's, one a call, between polls; `dumps` counts it once complete. An unarmed poll
 // owes none.
 void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy);
+
+// THE REASON (#1032): why the link is what it is, from the last dump and the poll's own BMSR, one word:
+//   UP        the poll published the link up
+//   NOPHY     no PHY answered PHYID1 at the address under test
+//   FORCED    BMCR does not negotiate: autonegotiation off, isolate or reset (22.2.4.1)
+//   SILENT    negotiation incomplete and no link partner seen negotiating (ANER's 6.0 clear, 28.2.4.1.6)
+//   PAGES     negotiation incomplete with a partner that negotiates (28.2.3)
+//   MSFAULT   a MASTER-SLAVE configuration fault (10.15, 40.5.1.2)
+//   NOCOMMON  negotiation complete, no full-duplex mode shared with the partner's pages (5, 10; 28B.3)
+//   TRAINING  negotiation complete on 1000BASE-T and no link: a receiver not OK (10.13, 10.12; 40.4.2.4)
+//   DOWN      none of these: the link is coming up, or a register was unacknowledged
+const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy);
 
 // Arm the poll on `bus`: called once the CSR window passed its identity check, so nothing touches the MDIO pins
 // of a fabric that failed it. It publishes link down first (THE LINK BEFORE THE FIRST POLL). A bus with no MDIO pair

@@ -424,6 +424,8 @@ static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line
 	ctrl_plat_console_hex(c, phy->published, 8u);
 	ctrl_plat_console_puts(c, " US=");
 	ctrl_plat_console_hex(c, phy->dumped_at, 8u);
+	ctrl_plat_console_puts(c, " WHY=");
+	ctrl_plat_console_puts(c, ctrl_plat_phy_reason(phy));
 	ctrl_plat_console_puts(c, "\r\n");
 	for (unsigned k = 0; k < CTRL_PLAT_PHY_DUMP_REGS; ++k) {
 		const unsigned r = ctrl_plat_phy_dump_regs[k];
@@ -551,6 +553,18 @@ static void depart(struct ctrl_plat *p)
 	}
 }
 
+// THE SPEEDS (#1032): SRP's bandwidth admission (IEEE 802.1Q 35.2.4) at the rate of the link the PHY poll last
+// published up: 100 Mb/s at 100BASE-TX, else the configuration's. A speed change always passes through a published
+// loss, which SRP takes as a link change and declares again from, at the new rate, before the link is up.
+static void link_rate(struct ctrl_plat *p)
+{
+	const uint32_t word = p->phy.published;
+	if ((word & CTRL_PLAT_PHY_LINK_UP) != 0u) {
+		p->srp.config.link_rate_bps = (word >> CTRL_PLAT_PHY_SPEED_LSB & 3u) == CTRL_PLAT_PHY_SPEED_100 ?
+						      100000000u : p->env->link_rate_bps;
+	}
+}
+
 void ctrl_plat_step(void)
 {
 	if (ctrl_plat.stage != CTRL_PLAT_READY) {
@@ -562,6 +576,7 @@ void ctrl_plat_step(void)
 	} else if (aecp_reboot_due(&ctrl_plat.aecp.core)) {
 		ctrl_plat.reboot = 1u;
 	} else {
+		link_rate(&ctrl_plat);
 		ctrl_loop_step(&ctrl_plat.app.loop);
 	}
 }

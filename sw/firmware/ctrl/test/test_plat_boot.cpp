@@ -125,6 +125,10 @@
 //       (#665's ruling of 2026-11-17)
 //   L6  a probe that always misses owes a frame in every call, and the save
 //       is still durable within its stated worst case (nvm_store.h)
+//   L7  THE SPEEDS (#1032): SRP's admission (IEEE 802.1Q 35.2.4) runs at the
+//       rate of the link the poll published up, 100 Mb/s at 100BASE-TX and
+//       the configuration's at 1000BASE-T, and back again; a link down keeps
+//       the last rate
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -1265,7 +1269,7 @@ TEST_F(Boot, B24GetAsPathAnswersTheDatapathsSequence) {
 
 // ---- the PHY poll (#919) ---------------------------------------------------
 
-constexpr ctrl_plat_phy_bus kPhyBus = {0xf0002004u, 0xf0002008u, 0xf000201cu};
+constexpr ctrl_plat_phy_bus kPhyBus = {0xf0002004u, 0xf0002008u, 0xf000201cu, 0u};
 constexpr std::uint32_t kGigFull = 13u;
 constexpr unsigned kPollMs = CTRL_PLAT_PHY_POLL_US / 1000u;
 // The first poll's frames after ready, the boot's advertisement's nine among them (#840), one a step
@@ -1625,6 +1629,34 @@ TEST_F(Phy, L6AProbeThatAlwaysMissesLeavesTheSaveItsWorstCase) {
         << "L6 the save is durable within its stated worst case, CTRL_LOOP_STEP_AGE + 1 centiseconds a step "
            "(nvm_store.h)";
     EXPECT_GT(peer.frames.size(), frames + took / 10000u) << "L6 the probe takes the calls the store's steps leave";
+}
+
+TEST_F(Phy, L7SrpAdmitsAtThePublishedRate) {
+    constexpr ctrl_plat_phy_bus kPhyBus100 = {0xf0002004u, 0xf0002008u, 0xf000201cu, 1u};
+    env.phy = kPhyBus100;
+    peer.negotiates = true;
+    peer.restart_drops = true;
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    run(kFirstPollMs + 2u * kPollMs);
+    ASSERT_EQ(peer.word, kGigFull);
+    EXPECT_EQ(ctrl_plat.srp.config.link_rate_bps, env.link_rate_bps) << "L7 1000BASE-T: the configuration's rate";
+    // the partner drops 1000BASE-T: 100BASE-TX full duplex
+    peer.regs[10] = 0x0000u;
+    peer.negotiate();
+    peer.latched_down = true;
+    run(3u * kPollMs);
+    ASSERT_EQ(peer.word, 11u) << "the poll publishes 100BASE-TX full duplex";
+    EXPECT_EQ(ctrl_plat.srp.config.link_rate_bps, 100000000u) << "L7 100BASE-TX: 100 Mb/s";
+    peer.link(false);
+    run(2u * kPollMs);
+    EXPECT_EQ(ctrl_plat.srp.config.link_rate_bps, 100000000u) << "L7 a link down keeps the last rate";
+    peer.regs[10] = 0x0800u;
+    peer.negotiate();
+    peer.latched_down = true;
+    run(3u * kPollMs);
+    ASSERT_EQ(peer.word, kGigFull);
+    EXPECT_EQ(ctrl_plat.srp.config.link_rate_bps, env.link_rate_bps) << "L7 back at 1000BASE-T";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
 }  // namespace

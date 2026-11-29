@@ -145,14 +145,15 @@ static bool is(const struct ctrl_plat_console *c, const char *command)
 	return n == c->len && command[n] == '\0';
 }
 
-// the line starts with command
+// the line starts with command: each of the command's bytes the line's, up to its terminator
 static bool starts(const struct ctrl_plat_console *c, const char *command)
 {
-	unsigned n = 0;
-	while (n < c->len && command[n] != '\0' && command[n] == c->line[n]) {
-		++n;
+	for (unsigned n = 0; command[n] != '\0'; ++n) {
+		if (n == c->len || c->line[n] != command[n]) {
+			return false;
+		}
 	}
-	return command[n] == '\0';
+	return true;
 }
 
 static void run(struct ctrl_plat_console *c)
