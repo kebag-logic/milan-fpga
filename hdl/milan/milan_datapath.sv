@@ -2559,8 +2559,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     end
   end
 
-  //! #1032: the plane's MII shape in force, the synchronised speed at 100 Mb/s
-  assign gptp_mii_w = GPTP_MII_SWITCH_P && (speed_sync != 2'd2);
+  //! #1032: the plane's MII shape in force: the speed of the last link the
+  //! firmware published up, held while it is published down (a down word's
+  //! speed field reads 0), as the MAC holds its mode (MilanMAC's THE MODE);
+  //! GMII from reset, so GPTP_LAT reads the 1 Gb/s pair until a 100 Mb/s link
+  logic gptp_mii_r;
+  always_ff @(posedge axis_clk) begin : gptp_mii_hold
+    if (!axis_resetn)   gptp_mii_r <= 1'b0;
+    else if (i_link_up) gptp_mii_r <= (speed_sync != 2'd2);
+  end
+  assign gptp_mii_w = GPTP_MII_SWITCH_P && gptp_mii_r;
 
   //! Link-status change detector (for IRQ / stats), on the synchronised speed.
   logic [1:0] speed_q;
