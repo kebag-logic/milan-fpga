@@ -58,13 +58,18 @@ make -C tb/verilator/milan_dp run SIM_JOBS=1 VERILATOR_JOBS=8
 make -C tb/verilator/milan_dp run SIM_JOBS=2 VERILATOR_JOBS=8
 python3 tb/verilator/milan_dp/test_sim_pool.py
 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
+python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py --list
+python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py --control make-copy-normal-drain
 ```
 
 The runner tests use real processes with controlled shared writes.
 They cover exclusion, independent overlap, order, failures and descendant cleanup.
 They also check frame serialization, complete output and Makefile inventory.
 Backpressure controls execute both direct and actual Makefile paths.
-They cover blocked copies, final flushes, signals, and exit races.
+The Makefile path runs the actual `run` recipe with `MAKE=true`.
+Its sub-make lines, the prefix suites and the builds, become no-ops.
+Its runner and `render_mutants.py` lines run unchanged.
+The controls cover blocked copies, final flushes, signals, and exit races.
 Their consumer stays blocked until shutdown and reaping are observed.
 Normal draining checks binary output against the complete ordered transcript.
 Runner diagnostics contribute no checks to `suite_tally.py`.
