@@ -1,0 +1,8 @@
+control: <tmp>/truncated.pcap: frame at octet 122 is truncated; skipped
+import_pcap self-test: tags, addresses, short, pcapng and truncated cases pass
+I1-individual-destination-kept UNCHECKED (self-test passed)
+I2-no-dedup UNCHECKED (self-test passed)
+I3-nanosecond-magics-dropped UNCHECKED (self-test passed)
+I4-linktype-unchecked UNCHECKED (self-test passed)
+I5-acmp-to-wrong-harness CAUGHT: import_pcap self-test failed: a truncated last frame is skipped and the earlier one kept
+I6-record-header-truncation-raises UNCHECKED (self-test passed)

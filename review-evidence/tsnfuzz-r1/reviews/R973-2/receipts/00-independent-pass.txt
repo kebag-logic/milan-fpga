@@ -1,0 +1,10 @@
+Independent pass over bf02d81..4090be7, written before reading any prior review finding.
+UTC 2026-11-29T22:32:22+00:00
+N1 run_job.sh add_seeds copies by name: a regenerated seed with new content under an existing name never reaches the corpus (probe A).
+N2 run_job.sh classifies by any artifact newer than its marker in the shared per-harness directory: a concurrent job's crash- file turns an interrupted job into a finding (probe B).
+N3 run_job.sh checkout guard compares realpath of FUZZ_WORK with the logical pwd of the checkout: a symlinked checkout path lets FUZZ_WORK land inside it (probe C).
+N4 import_pcap.py docstring: --self-test "checks every rule above"; five of six planted rule breaks pass it (probe I1-I6).
+N5 acmp_fake.c check_sent_addresses checks the EtherType against the core's ACMP_ETHERTYPE, unlike ADP and MAAP (AVTP_ETHERTYPE); a wrong core constant passes (probe V1 vs V2).
+N6 pdu_layout.h MAAP_VERSION_LENGTH is defined and never used; maap_version of sent MAAPDUs is unchecked (probe V3).
+N7 fuzz_acmp_adp.c header lists only timers, polls and SRP events as the other records; the player also plays send refusals, lock, source validity and stream start (wording).
+Verified as claimed: owed-bound seed declines exactly two binds (receipt 05); build -Werror clean; seeds replay 0; 8-job cold concurrent campaign exit 0.
