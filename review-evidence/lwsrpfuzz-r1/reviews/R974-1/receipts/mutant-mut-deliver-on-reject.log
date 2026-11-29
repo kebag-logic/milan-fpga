@@ -1,0 +1,6 @@
+INFO: Seed: 1
+#11	INITED cov: 98 ft: 159 corp: 6/354b exec/s: 0 rss: 45Mb
+fuzz invariant broken: a rejected MRPDU delivers nothing
+==557114== ERROR: libFuzzer: deadly signal
+SUMMARY: libFuzzer: deadly signal
+artifact_prefix='$PACKET/scratch/mutants/mut-deliver-on-reject/artifacts/'; Test unit written to $PACKET/scratch/mutants/mut-deliver-on-reject/artifacts/crash-5609a7576d2a178f058ec9a8699fb7df08fefba4

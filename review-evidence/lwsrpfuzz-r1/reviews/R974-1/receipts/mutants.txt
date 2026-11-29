@@ -1,0 +1,5 @@
+deliver-on-reject rc=77 detected=yes expected='a rejected MRPDU delivers nothing' first-report='fuzz invariant broken: a rejected MRPDU delivers nothing'
+destroy-leak rc=77 detected=yes expected='destroy frees every allocation' first-report='fuzz invariant broken: destroy frees every allocation'
+oob-read rc=1 detected=yes expected='heap-buffer-overflow' first-report='==557265==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b3d685e14b9 at pc 0x559eec008fc2 bp 0x7fffbaadc5f0 sp 0x7fffbaadc5e8'
+rx-while-retained rc=77 detected=yes expected='a port holding a refused PDU refuses receive' first-report='fuzz invariant broken: a port holding a refused PDU refuses receive'
+send-overlong rc=77 detected=yes expected='sent MRPDU' first-report='fuzz invariant broken: sent MRPDU fits its buffer'

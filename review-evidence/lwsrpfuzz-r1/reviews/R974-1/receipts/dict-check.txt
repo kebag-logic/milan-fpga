@@ -1,0 +1,9 @@
+three_new = 0x00 -> New New New
+three_joinin_mt_mt = 0x40 -> JoinIn Mt Mt
+three_in_mt_mt = 0x76 -> JoinMt JoinIn Mt
+three_joinmt_mt_mt = 0x88 -> JoinMt Mt Mt
+three_mt_mt_mt = 0xac -> Mt Mt Mt
+three_lv_mt_mt = 0xd0 -> Lv Mt Mt
+three_largest = 0xd7 -> Lv Lv Lv
+three_reserved = 0xd8 -> reserved(6) New New
+In Mt Mt encodes as 0x64

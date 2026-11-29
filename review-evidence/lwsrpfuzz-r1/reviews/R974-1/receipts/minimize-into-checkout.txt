@@ -1,0 +1,9 @@
+# doc/fuzzing.md line 89 minimize command, run from the root of a disposable export of the head (cwd = repository root, as the doc instructs)
+command: $MUTANT_BUILD/fuzz_msrp -minimize_crash=1 -runs=100000 $ARTIFACT (rx-while-retained mutant reproducer)
+untracked files in the tree afterwards: 17
+?? minimized-from-04f86c915ad6720aaf6a0b2964b8c8bb6573565b
+?? minimized-from-05730f5ebcbae430446d3b47f994b2e20ee62a80
+?? minimized-from-1a43cdaefcc0dbc5ee482034476550629d1fb603
+?? minimized-from-1d8d127626c3f85616ab7b8d7b66cd7e19e2c7b2
+?? minimized-from-2fa266ce10feed884c5434add34c9fb8f6966639
+...

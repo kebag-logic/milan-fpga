@@ -1,0 +1,6 @@
+INFO: Seed: 1
+#5	INITED cov: 268 ft: 383 corp: 4/205b exec/s: 0 rss: 42Mb
+fuzz invariant broken: sent MRPDU fits its buffer
+==557112== ERROR: libFuzzer: deadly signal
+SUMMARY: libFuzzer: deadly signal
+artifact_prefix='$PACKET/scratch/mutants/mut-send-overlong/artifacts/'; Test unit written to $PACKET/scratch/mutants/mut-send-overlong/artifacts/crash-a1255630169ecd990e209c6399a0238db55ef1fc

@@ -1,0 +1,17 @@
+Dictionary: 25 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 102
+INFO: Loaded 1 modules   (1354 inline 8-bit counters): 1354 [0x56282db8e730, 0x56282db8ec7a), 
+INFO: Loaded 1 PC tables (1354 PCs): 1354 [0x56282db8ec80,0x56282db94120), 
+INFO:        5 files found in $PACKET/scratch/campaign/fuzzwork/corpus/default-msrp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 5 min: 71b max: 397b total: 766b rss: 45Mb
+#6	INITED cov: 352 ft: 566 corp: 5/766b exec/s: 0 rss: 46Mb
+	NEW_FUNC[1/2]: 0x56282db15378 in mrp_tick $CLONE/src/core/mrp_mad.c:1361
+	NEW_FUNC[2/2]: 0x56282db21e68 in shlan_timer_tick $CLONE/src/ports/timer.c:28
+#8	NEW    cov: 363 ft: 638 corp: 6/928b lim: 397 exec/s: 0 rss: 46Mb L: 162/397 MS: 2 ChangeBinInt-CrossOver-
+[... middle elided ...]
+"\377\377" # Uses: 11
+"\0013" # Uses: 7
+###### End of recommended dictionary. ######
+Done 366196 runs in 241 second(s)

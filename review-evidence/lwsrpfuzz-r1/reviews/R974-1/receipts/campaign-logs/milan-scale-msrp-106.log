@@ -1,0 +1,17 @@
+Dictionary: 25 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 106
+INFO: Loaded 1 modules   (1579 inline 8-bit counters): 1579 [0x56298d943e80, 0x56298d9444ab), 
+INFO: Loaded 1 PC tables (1579 PCs): 1579 [0x56298d9444b0,0x56298d94a760), 
+INFO:        5 files found in $PACKET/scratch/campaign/fuzzwork/corpus/milan-scale-msrp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 5 min: 71b max: 397b total: 766b rss: 46Mb
+#6	INITED cov: 390 ft: 618 corp: 5/766b exec/s: 0 rss: 46Mb
+#9	NEW    cov: 394 ft: 673 corp: 6/922b lim: 397 exec/s: 0 rss: 46Mb L: 156/397 MS: 3 ChangeByte-ShuffleBytes-ChangeBit-
+#10	NEW    cov: 397 ft: 701 corp: 7/993b lim: 397 exec/s: 0 rss: 46Mb L: 71/397 MS: 1 ChangeBinInt-
+#11	NEW    cov: 398 ft: 720 corp: 8/1150b lim: 397 exec/s: 0 rss: 46Mb L: 157/397 MS: 1 InsertByte-
+[... middle elided ...]
+"\000\001\031\000\036\000\001*" # Uses: 11
+"\000d" # Uses: 4
+###### End of recommended dictionary. ######
+Done 435205 runs in 241 second(s)

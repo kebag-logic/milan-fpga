@@ -1,0 +1,17 @@
+Dictionary: 25 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 104
+INFO: Loaded 1 modules   (1159 inline 8-bit counters): 1159 [0x55b1df27b180, 0x55b1df27b607), 
+INFO: Loaded 1 PC tables (1159 PCs): 1159 [0x55b1df27b608,0x55b1df27fe78), 
+INFO:        4 files found in $PACKET/scratch/campaign/fuzzwork/corpus/default-mmrp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 4 min: 27b max: 113b total: 205b rss: 44Mb
+#5	INITED cov: 268 ft: 383 corp: 4/205b exec/s: 0 rss: 44Mb
+#7	NEW    cov: 273 ft: 425 corp: 5/243b lim: 113 exec/s: 0 rss: 44Mb L: 38/113 MS: 2 ManualDict-ShuffleBytes- DE: "\320"-
+#8	NEW    cov: 278 ft: 433 corp: 6/281b lim: 113 exec/s: 0 rss: 44Mb L: 38/113 MS: 1 ChangeBinInt-
+#9	NEW    cov: 278 ft: 459 corp: 7/309b lim: 113 exec/s: 0 rss: 44Mb L: 28/113 MS: 1 InsertByte-
+[... middle elided ...]
+"\377\377MMMT" # Uses: 1
+"\377\377{\304c\351\002\376" # Uses: 1
+###### End of recommended dictionary. ######
+Done 505979 runs in 241 second(s)

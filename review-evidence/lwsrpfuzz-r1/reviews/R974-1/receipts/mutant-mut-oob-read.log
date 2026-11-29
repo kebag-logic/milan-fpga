@@ -1,0 +1,5 @@
+INFO: Seed: 1
+#11	INITED cov: 100 ft: 170 corp: 6/354b exec/s: 0 rss: 44Mb
+==557265==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b3d685e14b9 at pc 0x559eec008fc2 bp 0x7fffbaadc5f0 sp 0x7fffbaadc5e8
+SUMMARY: AddressSanitizer: heap-buffer-overflow $PACKET/scratch/mutants/mut-oob-read/src/core/mrp_pdu.c:195:50 in parse_pass
+artifact_prefix='$PACKET/scratch/mutants/mut-oob-read/artifacts/'; Test unit written to $PACKET/scratch/mutants/mut-oob-read/artifacts/crash-b8b22a42a0620ac1d85b2a9d717e078eadc6dd95

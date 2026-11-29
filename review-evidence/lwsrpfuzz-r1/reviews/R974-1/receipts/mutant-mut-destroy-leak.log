@@ -1,0 +1,5 @@
+INFO: Seed: 1
+fuzz invariant broken: destroy frees every allocation
+==557104== ERROR: libFuzzer: deadly signal
+SUMMARY: libFuzzer: deadly signal
+artifact_prefix='$PACKET/scratch/mutants/mut-destroy-leak/artifacts/'; Test unit written to $PACKET/scratch/mutants/mut-destroy-leak/artifacts/crash-128c4edb53e0c97415b309bf401a6b2c3540509b

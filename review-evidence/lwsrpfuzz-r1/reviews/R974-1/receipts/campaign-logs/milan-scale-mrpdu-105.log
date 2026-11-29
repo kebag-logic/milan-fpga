@@ -1,0 +1,17 @@
+Dictionary: 25 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 105
+INFO: Loaded 1 modules   (1514 inline 8-bit counters): 1514 [0x56325032d070, 0x56325032d65a), 
+INFO: Loaded 1 PC tables (1514 PCs): 1514 [0x56325032d660,0x563250333500), 
+INFO:       10 files found in $PACKET/scratch/campaign/fuzzwork/corpus/milan-scale-mrpdu
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 10 min: 25b max: 154b total: 550b rss: 43Mb
+#11	INITED cov: 102 ft: 172 corp: 6/354b exec/s: 0 rss: 46Mb
+#12	NEW    cov: 107 ft: 204 corp: 7/380b lim: 154 exec/s: 0 rss: 46Mb L: 26/154 MS: 1 ManualDict- DE: "@"-
+#17	NEW    cov: 107 ft: 236 corp: 8/497b lim: 154 exec/s: 0 rss: 46Mb L: 117/154 MS: 5 ManualDict-InsertRepeatedBytes-InsertByte-EraseBytes-InsertRepeatedBytes- DE: "\000\001"-
+#18	NEW    cov: 112 ft: 245 corp: 9/532b lim: 154 exec/s: 0 rss: 46Mb L: 35/154 MS: 1 PersAutoDict- DE: "\000\001"-
+[... middle elided ...]
+"\001\000\000'" # Uses: 918
+"\377\372" # Uses: 38
+###### End of recommended dictionary. ######
+Done 2474249 runs in 241 second(s)

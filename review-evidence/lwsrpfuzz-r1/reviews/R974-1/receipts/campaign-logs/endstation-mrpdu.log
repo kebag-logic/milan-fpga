@@ -1,0 +1,17 @@
+Dictionary: 25 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 201
+INFO: Loaded 1 modules   (1631 inline 8-bit counters): 1631 [0x55dbacd26680, 0x55dbacd26cdf), 
+INFO: Loaded 1 PC tables (1631 PCs): 1631 [0x55dbacd26ce0,0x55dbacd2d2d0), 
+INFO:       10 files found in $PACKET/scratch/campaign/endstation/corpus/mrpdu
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 10 min: 25b max: 154b total: 550b rss: 42Mb
+#11	INITED cov: 104 ft: 178 corp: 6/354b exec/s: 0 rss: 47Mb
+#12	NEW    cov: 104 ft: 183 corp: 7/508b lim: 154 exec/s: 0 rss: 47Mb L: 154/154 MS: 1 CopyPart-
+#13	NEW    cov: 109 ft: 213 corp: 8/542b lim: 154 exec/s: 0 rss: 47Mb L: 34/154 MS: 1 InsertByte-
+#14	NEW    cov: 109 ft: 231 corp: 9/593b lim: 154 exec/s: 0 rss: 47Mb L: 51/154 MS: 1 CopyPart-
+[... middle elided ...]
+"\001\000}\265\016\312\202\253" # Uses: 152
+"\001\000|\025\016\037t\027" # Uses: 156
+###### End of recommended dictionary. ######
+Done 2635393 runs in 241 second(s)

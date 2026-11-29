@@ -1,0 +1,12 @@
+-- The C compiler identification is GNU 16.2.1
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/gcc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+CMake Error at CMakeLists.txt:18 (message):
+  The harnesses need Clang's libFuzzer: configure with
+  -DCMAKE_C_COMPILER=clang
+
+
+-- Configuring incomplete, errors occurred!

@@ -1,0 +1,16 @@
+== rx-while-retained replay
+fuzz invariant broken: a port holding a refused PDU refuses receive
+SUMMARY: libFuzzer: deadly signal
+rc=77
+== rx-while-retained minimize
+rc=0 orig=403 min=240
+fuzz invariant broken: a port holding a refused PDU refuses receive
+== oob-read replay
+==648524==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7c0d155e00f9 at pc 0x555e055b4fc2 bp 0x7ffcf8cc2490 sp 0x7ffcf8cc2488
+SUMMARY: AddressSanitizer: heap-buffer-overflow $PACKET/scratch/mutants/mut-oob-read/src/core/mrp_pdu.c:195:50 in parse_pass
+rc=1
+== oob-read minimize
+rc=0 orig=10 min=7
+SUMMARY: AddressSanitizer: heap-buffer-overflow $PACKET/scratch/mutants/mut-oob-read/src/core/mrp_pdu.c:195:50 in parse_pass
+== same input on the unmutated head build
+head rc=0

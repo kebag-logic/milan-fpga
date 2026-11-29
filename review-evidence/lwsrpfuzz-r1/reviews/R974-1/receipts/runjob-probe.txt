@@ -1,0 +1,25 @@
+== argument checks (expected rc=2 each)
+no arguments rc=2
+seed 0 rc=2
+seconds 1x rc=2
+harness acmp rc=2
+build milan rc=2
+no FUZZ_WORK rc=2
+args FUZZ_WORK created: no
+== A: capture imported before the first job, on a fresh FUZZ_WORK
+import_pcap: 2 distinct MRPDUs written
+run_job mvrp rc=0
+run_job mmrp rc=1
+stderr of mmrp: cp: cannot stat '$PACKET/scratch/runjob/import-first/seeds/mmrp/*': No such file or directory
+seed dirs: mrpdu msrp mvrp 
+generated seeds present: 0 (make_seeds writes received-NN and exchange)
+== B: one job, then a capture import, then a second job
+first run_job mvrp rc=0
+import_pcap: 2 distinct MRPDUs written
+second run_job mvrp rc=0
+imported seed capture-55b04ca2a3e4 did NOT reach the corpus (290 corpus files)
+== C: a job stopped by SIGTERM, then restarted with the same seed
+stopped job rc=72
+restarted job rc=0
+corpus files kept across the stop: 348; log lines of seed 4 now: 95
+artifacts after stop and restart: 0

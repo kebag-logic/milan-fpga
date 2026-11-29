@@ -1,0 +1,17 @@
+Dictionary: 25 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 201
+INFO: Loaded 1 modules   (1696 inline 8-bit counters): 1696 [0x555f80dd3490, 0x555f80dd3b30), 
+INFO: Loaded 1 PC tables (1696 PCs): 1696 [0x555f80dd3b30,0x555f80dda530), 
+INFO:        5 files found in $PACKET/scratch/campaign/endstation/corpus/msrp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 5 min: 71b max: 397b total: 766b rss: 44Mb
+#6	INITED cov: 399 ft: 632 corp: 5/766b exec/s: 0 rss: 46Mb
+#7	NEW    cov: 399 ft: 654 corp: 6/1163b lim: 397 exec/s: 0 rss: 46Mb L: 397/397 MS: 1 ChangeBit-
+	NEW_FUNC[1/3]: 0x555f80d4bb28 in make_value $CLONE/fuzz/fuzz_msrp.c:52
+	NEW_FUNC[2/3]: 0x555f80d4c618 in make_talker $CLONE/fuzz/fuzz_msrp.c:41
+[... middle elided ...]
+"$\000\000\000\000\000\000\000" # Uses: 1
+"\002\315\000\377\376\000\000\001" # Uses: 0
+###### End of recommended dictionary. ######
+Done 471395 runs in 241 second(s)

@@ -1,0 +1,6 @@
+INFO: Seed: 1
+#6	INITED cov: 352 ft: 566 corp: 5/766b exec/s: 0 rss: 47Mb
+fuzz invariant broken: a port holding a refused PDU refuses receive
+==557063== ERROR: libFuzzer: deadly signal
+SUMMARY: libFuzzer: deadly signal
+artifact_prefix='$PACKET/scratch/mutants/mut-rx-while-retained/artifacts/'; Test unit written to $PACKET/scratch/mutants/mut-rx-while-retained/artifacts/crash-2fa266ce10feed884c5434add34c9fb8f6966639

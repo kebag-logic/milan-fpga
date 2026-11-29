@@ -1,0 +1,6 @@
+le-usec-mixed: rc=0 last='import_pcap: 2 distinct MRPDUs written' files=['mrpdu/capture-55b04ca2a3e4', 'mrpdu/capture-67325a1d3ecc', 'msrp/capture-67325a1d3ecc', 'mvrp/capture-55b04ca2a3e4']
+be-nsec: rc=0 last='import_pcap: 2 distinct MRPDUs written' files=['mrpdu/capture-55b04ca2a3e4', 'mrpdu/capture-67325a1d3ecc', 'msrp/capture-67325a1d3ecc', 'mvrp/capture-55b04ca2a3e4']
+pcapng: rc=1 last='$PACKET/scratch/pcap/pcapng/in.pcap: not a classic pcap file (pcapng is not read)' files=[]
+short-header: rc=1 last='struct.error: unpack requires a buffer of 4 bytes' files=[]
+truncated-last: rc=0 last='import_pcap: 2 distinct MRPDUs written' files=['mrpdu/capture-5c5be140d1d5', 'mrpdu/capture-67325a1d3ecc', 'msrp/capture-67325a1d3ecc', 'mvrp/capture-5c5be140d1d5']
+same-pdu-two-ethertypes: rc=0 last='import_pcap: 2 distinct MRPDUs written' files=['mmrp/capture-55b04ca2a3e4', 'mrpdu/capture-55b04ca2a3e4', 'mvrp/capture-55b04ca2a3e4']
