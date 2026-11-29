@@ -39,6 +39,13 @@
 // stamp to the port as the LocalClock itself, so its peer delay runs on a clock no servo moves. The same runs and
 // checks apply, and three more: every converted ingress stamp equals the stage's time on its stamp edge, no
 // anchor is skipped and no stamp refused.
+//
+// Built with -DGPTP_SW_DP (make dp, #962 round 2) the fabric is tb_gptp_sw_dp.sv: the PRODUCT datapath at two
+// interfaces (milan_datapath, CTRL_SPLIT_P, GPTP_SW_EN_P, N_IF_P = 2) with a launch observer on each MAC's GMII
+// stream, design (a)'s PHC and timestamp unit an interface as the split SoC builds them. The servo's writes are the
+// platform HAL's own (ctrl_plat_csr.c on ctrl_plat_csr_ptp_block of the port) as AXI-lite writes into milan_csr;
+// the firmware's frames enter the datapath's control ports and leave on its MAC transmit streams, which the bench
+// serialises onto GMII. The same runs and checks apply.
 
 #include <array>
 #include <cmath>
@@ -59,6 +66,9 @@ extern "C" {
 #include "ctrl_loop.h"
 #include "gptp_mbx.h"
 #include "mbx_model.h"
+#ifdef GPTP_SW_DP
+#include "ctrl_plat_csr.h"
+#endif
 #ifdef GPTP_SW_LCLK
 #include "lclk_conv.h"
 void __real_gptp_port_ts(struct gptp_port *p, bool tx, unsigned msg_type, uint16_t seq, uint64_t ns, bool ok);
@@ -213,6 +223,11 @@ struct Lane {
 	unsigned refused = 0;                  // frames the gptp channel refused or held (its admission, #917)
 	std::vector<unsigned> handed;          // event messages the tap handed out: 1 each
 	unsigned notices[8] = {};              // the AECP owner's change notices, by event bit
+#ifdef GPTP_SW_DP
+	std::deque<std::pair<uint8_t, bool>> ctl_tx;   // the firmware's frames into the datapath's control port
+	Bytes mac_tx;                          // the frame leaving on the datapath's MAC transmit stream
+	unsigned mac_tx_frames = 0;
+#endif
 #ifdef GPTP_SW_LCLK
 	struct lclk_conv conv {};              // the firmware's segments of this interface's stage
 	std::map<uint64_t, uint64_t> beat0;    // each received frame's first beat: the LocalClock -> the stage's time
@@ -240,6 +255,16 @@ struct Bench {
 	std::deque<CsrWrite> csr;
 	uint64_t edges = 0;
 	uint64_t csr_lat = 0;
+#ifdef GPTP_SW_DP
+	// the CSR writes the platform HAL makes, one AXI-lite write at a time, in order
+	struct AxiWrite { uint32_t addr; uint32_t data; };
+	std::deque<AxiWrite> axi;
+	std::vector<std::pair<unsigned, Bytes>> launches;   // frames out of the datapath, not yet on GMII
+	bool axi_aw = false;   // the address taken
+	bool axi_w = false;    // the data taken
+	unsigned axi_writes = 0;
+	static Bench *the_dp;
+#endif
 	std::array<Lane, kIf> lane;
 	unsigned ms = 0;
 
@@ -251,7 +276,12 @@ struct Bench {
 	static void adjfine(void *ctx, unsigned i, int32_t addend)
 	{
 		Bench *b = static_cast<Bench *>(ctx);
+#ifdef GPTP_SW_DP
+		(void)b;
+		ctrl_plat_csr_ptp_rate(ctrl_plat_csr_ptp_block(0u, i), addend);
+#else
 		b->csr.push_back({b->edges + b->csr_lat, i, false, addend});
+#endif
 #ifdef GPTP_SW_LCLK
 		lclk_conv_wrote_rate(&b->lane[i].conv, addend);
 #endif
@@ -259,7 +289,12 @@ struct Bench {
 	static void step(void *ctx, unsigned i, int64_t delta)
 	{
 		Bench *b = static_cast<Bench *>(ctx);
+#ifdef GPTP_SW_DP
+		(void)b;
+		ctrl_plat_csr_ptp_step(ctrl_plat_csr_ptp_block(0u, i), delta);
+#else
 		b->csr.push_back({b->edges + b->csr_lat, i, true, delta});
+#endif
 #ifdef GPTP_SW_LCLK
 		lclk_conv_wrote_step(&b->lane[i].conv);
 #endif
@@ -288,6 +323,26 @@ struct Bench {
 
 	void edge_dp()
 	{
+#ifdef GPTP_SW_DP
+		// the CSR's AXI-lite write port: the head write's address and data held until each is taken
+		if (!axi.empty()) {
+			t.s_axi_awaddr = uint16_t(axi.front().addr);
+			t.s_axi_wdata = axi.front().data;
+			t.s_axi_awvalid = !axi_aw;
+			t.s_axi_wvalid = !axi_w;
+		} else {
+			t.s_axi_awvalid = 0;
+			t.s_axi_wvalid = 0;
+		}
+		t.s_axi_bready = 1;
+		// the firmware's bytes into each control port
+		for (unsigned i = 0; i < kIf; i++) {
+			Lane &l = lane[i];
+			put(t.ctl_tx_valid_i, i, 1, !l.ctl_tx.empty());
+			put(t.ctl_tx_data_i, 8 * i, 8, l.ctl_tx.empty() ? 0u : l.ctl_tx.front().first);
+			put(t.ctl_tx_last_i, i, 1, !l.ctl_tx.empty() && l.ctl_tx.front().second);
+		}
+#else
 		while (!csr.empty() && csr.front().at <= edges) {
 			const CsrWrite w = csr.front();
 			csr.pop_front();
@@ -298,6 +353,7 @@ struct Bench {
 				put(t.phc_adj_i, 32 * w.i, 32, uint32_t(w.v));
 			}
 		}
+#endif
 		edges++;
 		for (unsigned i = 0; i < kIf; i++) {
 			Lane &l = lane[i];
@@ -323,7 +379,9 @@ struct Bench {
 				put(t.rx_tvalid_i, i, 1, 0);
 				put(t.rx_tlast_i, i, 1, 0);
 			}
+#ifndef GPTP_SW_DP
 			put(t.phc_adjust_i, i, 1, l.adjust_hold > 0);
+#endif
 			put(t.s_rx_ready_i, i, 1, 1);
 		}
 		// the control taps' bytes are taken on this edge
@@ -348,10 +406,52 @@ struct Bench {
 			byte[i] = uint8_t(get(t.s_rx_data_o, 8 * i, 8));
 			last[i] = get(t.s_rx_last_o, i, 1);
 		}
+#ifdef GPTP_SW_DP
+		const bool aw_took = t.s_axi_awvalid && t.s_axi_awready;
+		const bool w_took = t.s_axi_wvalid && t.s_axi_wready;
+		bool ctl_took[kIf];
+		bool beat[kIf];
+		uint64_t beat_data[kIf];
+		unsigned beat_keep[kIf];
+		bool beat_last[kIf];
+		for (unsigned i = 0; i < kIf; i++) {
+			ctl_took[i] = get(t.ctl_tx_valid_i, i, 1) && get(t.ctl_tx_ready_o, i, 1);
+			beat[i] = get(t.mac_tx_tvalid_o, i, 1);   // the MAC takes every beat
+			beat_data[i] = get(t.mac_tx_tdata_o, 64 * i, 64);
+			beat_keep[i] = unsigned(get(t.mac_tx_tkeep_o, 8 * i, 8));
+			beat_last[i] = get(t.mac_tx_tlast_o, i, 1);
+		}
+#endif
 		t.dp_clk_i = 1;
 		t.eval();
 		t.dp_clk_i = 0;
 		t.eval();
+#ifdef GPTP_SW_DP
+		axi_aw = axi_aw || aw_took;
+		axi_w = axi_w || w_took;
+		if (!axi.empty() && axi_aw && axi_w) {
+			axi.pop_front();
+			axi_aw = axi_w = false;
+			axi_writes++;
+		}
+		for (unsigned i = 0; i < kIf; i++) {
+			Lane &l = lane[i];
+			if (ctl_took[i])
+				l.ctl_tx.pop_front();
+			if (beat[i]) {
+				for (unsigned k = 0; k < 8; k++)
+					if (beat_keep[i] & (1u << k))
+						l.mac_tx.push_back(uint8_t(beat_data[i] >> (8 * k)));
+				if (beat_last[i]) {
+					// onto the MAC's GMII stream as it leaves the datapath, launched once the loop has the next
+					// eth edge after this instant (run_until): from inside this edge it may be one behind
+					launches.push_back({i, l.mac_tx});
+					l.mac_tx.clear();
+					l.mac_tx_frames++;
+				}
+			}
+		}
+#endif
 		for (unsigned i = 0; i < kIf; i++) {
 			Lane &l = lane[i];
 			if (l.adjust_hold > 0)
@@ -454,6 +554,11 @@ struct Bench {
 			} else if (!eth) {
 				next_eth = now_ps - (now_ps % (8 * kPs)) + 8 * kPs;
 			}
+#ifdef GPTP_SW_DP
+			for (const auto &f : launches)
+				launch(f.first, f.second);
+			launches.clear();
+#endif
 			service();
 		}
 	}
@@ -488,8 +593,15 @@ struct Bench {
 		// the firmware's frames, from the mailbox's transmit merge to each interface's wire
 		while (tx_seen < model.tx_sent) {
 			const struct mbx_model_tx *tx = mbx_model_tx_frame(&model, tx_seen++);
+#ifdef GPTP_SW_DP
+			// into the datapath's control port of its interface: it leaves on that MAC
+			if (tx->interface < kIf)
+				for (size_t k = 0; k < tx->len; k++)
+					lane[tx->interface].ctl_tx.push_back({tx->bytes[k], k + 1 == tx->len});
+#else
 			if (tx->interface < kIf)
 				launch(tx->interface, Bytes(tx->bytes, tx->bytes + tx->len));
+#endif
 		}
 	}
 
@@ -637,6 +749,13 @@ struct Bench {
 	void start()
 	{
 		csr_lat = csr_lat_all;
+#ifdef GPTP_SW_DP
+		the_dp = this;
+		// the station MAC, both halves, as the platform's policy writes them first: the transmit gate opens on them
+		// (milan_datapath's #839 gate); the PTP blocks keep their reset, the nominal increment
+		axi.push_back({0x108u, 0x92000001u});
+		axi.push_back({0x10Cu, 0x001Bu});
+#endif
 		t.dp_rst_n = 0;
 		t.eth_rst_n = 0;
 		for (int k = 0; k < 8; k++) {
@@ -682,12 +801,29 @@ struct Bench {
 	static Bench *the_bench;
 #endif
 };
+#ifdef GPTP_SW_DP
+Bench *Bench::the_dp = nullptr;
+#endif
 #ifdef GPTP_SW_LCLK
 Bench *Bench::the_bench = nullptr;
 bool pd_on_lc = false;   // LCLK_PD=1: a Pdelay stamp reaches the port as the LocalClock itself
 #endif
 
 }  // namespace
+
+#ifdef GPTP_SW_DP
+// the platform's CSR window (ctrl_plat_io.h), at base 0: each write an AXI-lite write of milan_csr, in order. The
+// HAL makes no read: the PHC's rate is the bench's configured clock.
+extern "C" void ctrl_plat_io_write32(uintptr_t address, uint32_t value)
+{
+	Bench::the_dp->axi.push_back({uint32_t(address), value});
+}
+extern "C" uint32_t ctrl_plat_io_read32(uintptr_t address)
+{
+	(void)address;
+	return 0;
+}
+#endif
 
 #ifdef GPTP_SW_LCLK
 // THE FIRMWARE'S CONVERSION, at the one call the adapter makes with a stamp (gptp_mbx.c, both directions): a
@@ -733,6 +869,10 @@ void record(Bench &b, const char *run)
 		std::printf("  [ RECORD %s if%u ] pdelay %d ns, NRR-1 %.3f ppm, steps %u, egress stamps lost %u (port) %u "
 			    "(unit), pairs used %u", run, i, p.pd.delay_ns, double(p.pd.nrr_q32) * 1e6 / 4294967296.0,
 			    p.ctr.steps, p.ctr.ts_lost, unsigned(get(b.t.ts_lost_o, 16 * i, 16)), p.ctr.sync_used);
+#ifdef GPTP_SW_DP
+		std::printf(", frames out of the datapath's MAC stream %u, CSR writes %u", b.lane[i].mac_tx_frames,
+			    b.axi_writes);
+#endif
 #ifdef GPTP_SW_LCLK
 		const struct lclk_conv &c = b.lane[i].conv;
 		std::printf(", anchors %u, skipped %u, refused %u, converted %u (%u on an older segment), ingress checked %u "
@@ -995,6 +1135,8 @@ int main(int argc, char **argv)
 	pd_on_lc = std::getenv("LCLK_PD") != nullptr && std::string(std::getenv("LCLK_PD")) == "1";
 	std::printf("== fabric: one LocalClock and a rate and offset stage an interface (design (b), prototype); "
 		    "Pdelay on the LocalClock: %s ==\n", pd_on_lc ? "yes" : "no");
+#elif defined(GPTP_SW_DP)
+	std::printf("== fabric: the product datapath at two interfaces (milan_datapath N_IF_P = 2, design (a)) ==\n");
 #else
 	std::printf("== fabric: a PHC and a timestamp unit an interface (design (a)) ==\n");
 #endif

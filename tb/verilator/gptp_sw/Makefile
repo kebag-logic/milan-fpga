@@ -90,7 +90,39 @@ lclk-unit: $(LMDIR)/fw/lclk_conv.o
 	  -LDFLAGS "$(abspath $(LMDIR)/fw/lclk_conv.o)" -o Vstage
 	$(LMDIR)/unit/Vstage
 
-clean:
-	rm -rf obj_dir obj_mut_* obj_lclk
+# #962 round 2: the two-interface closed loop on the PRODUCT datapath (tb_gptp_sw_dp.sv): milan_datapath at two
+# interfaces, its file list the RTL source-list gate's own closure (scripts/check_rtl_source_lists.py --files), the
+# platform's PTP HAL (plat/ctrl_plat_csr.c) linked in. `make dp-run RUN=slave` runs it.
+DPMDIR ?= ./obj_dp
+# DP_EXCLUDE/DP_EXTRA: dp_mutants.py swaps one closure file for its planted copy
+DP_EXCLUDE ?=
+DP_EXTRA ?=
+DP_FILES = $(filter-out $(DP_EXCLUDE),$(addprefix $(ROOT)/,$(shell python3 -B $(ROOT)/scripts/check_rtl_source_lists.py \
+             --files))) $(DP_EXTRA)
+DP_INC = -I$(ROOT)/hdl/common -I$(ROOT)/hdl/common/csr -I$(ROOT)/hdl/common/eth_event_counter \
+         -I$(ROOT)/configs/generated/endstation_ax7101_8x8
+DP_RTL = $(HDL)/common/cdc_handshake.sv $(HDL)/common/cdc_pulse.sv $(HDL)/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv \
+         tb_gptp_sw_dp.sv
+DP_VFLAGS = $(filter-out -Werror-PINMISSING -Wall,$(VFLAGS)) -Wno-PINMISSING -Wno-lint -Wno-style
+DP_FW_OBJ = $(FW_OBJ) $(DPMDIR)/fw/ctrl_plat_csr.o
 
-.PHONY: all build run mutants clean stack-pin lclk lclk-run lclk-unit
+$(DPMDIR)/fw/ctrl_plat_csr.o: $(FW)/plat/ctrl_plat_csr.c $(FW)/plat/ctrl_plat_csr.h
+	@mkdir -p $(DPMDIR)/fw
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic -DCTRL_PLAT_GPTP -I$(abspath $(FW))/plat \
+	  -c $(abspath $(FW))/plat/ctrl_plat_csr.c -o $@
+
+dp: $(DP_FW_OBJ)
+	$(VERILATOR) $(DP_VFLAGS) -CFLAGS "-Wall -Wextra -DGPTP_SW_DP -I$(abspath $(FW))/plat" \
+	  --top-module tb_gptp_sw_dp --prefix Vtb_gptp_sw --Mdir $(DPMDIR) $(DP_INC) $(DP_FILES) $(DP_RTL) sim_main.cpp \
+	  -LDFLAGS "$(abspath $(DP_FW_OBJ))" -o Vtb_gptp_sw
+
+dp-run: dp
+	$(DPMDIR)/Vtb_gptp_sw $(RUN)
+
+dp-mutants:
+	python3 -B dp_mutants.py
+
+clean:
+	rm -rf obj_dir obj_mut_* obj_lclk obj_dp
+
+.PHONY: all build run mutants clean stack-pin lclk lclk-run lclk-unit dp dp-run dp-mutants
