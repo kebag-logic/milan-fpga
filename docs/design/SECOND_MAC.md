@@ -56,6 +56,7 @@ That is sv2v, then a flattened `synth_xilinx -family xc7`.
 |---|---|---|
 | Yosys | 0.66, the [pinned version](../../syn/yosys/README.md#tooling) | `ec566d8fbb0d24e09ce7ab4e86c55c7169f24097d90611ee354b446925f36b5b` |
 | sv2v | v0.0.12, the pinned version | `b29952bc8f400ca90207507db0ff6763263e03d3eec711da80338430ed636b9b` |
+| Note | Yosys is the host's packaged 0.66, not the CI-built binary; the version matches the pin | The rows were measured at `f70ab5ed` |
 
 Each sketch prices its CSR face alike.
 Each is a plain register file.
