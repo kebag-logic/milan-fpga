@@ -8,12 +8,12 @@ Every frame must reach it whole, in its interface's order, tagged with its inter
 frames interleaved, and nothing under valid may change before the byte is taken. Transmit: random frames, each
 for a random interface, must each reach that interface whole, and the other none of it. Three planted copies of
 the class (the grant not held back, the grant ended at every byte, transmit's ready from the wrong interface) must
-each fail. Exit 0 = PASS.
+each fail, each a subclass overriding one of the class's three decisions. Exit 0 = PASS.
 """
 from __future__ import annotations
 
-import inspect
 import random
+from collections.abc import Iterator
 import sys
 from pathlib import Path
 
@@ -38,7 +38,8 @@ def receive(cls: type, seed: int) -> list[str]:
     got: list[tuple[int, list[int]]] = []
     findings: list[str] = []
 
-    def source(i: int):
+    def source(i: int) -> Iterator[object]:
+        """Interface i's frames, a byte at a time, with random gaps."""
         ep = dut.rx[i]
         for f in sent[i]:
             for k, b in enumerate(f):
@@ -54,7 +55,8 @@ def receive(cls: type, seed: int) -> list[str]:
             yield ep.valid.eq(0)
         yield ep.valid.eq(0)
 
-    def sink():
+    def sink() -> Iterator[object]:
+        """KL_mbx's side: takes bytes when it pleases, and checks each frame as it arrives."""
         cur: list[int] = []
         cur_if = None
         held = None
@@ -102,7 +104,8 @@ def transmit(cls: type, seed: int) -> list[str]:
     got: list[list[list[int]]] = [[], []]
     findings: list[str] = []
 
-    def source():
+    def source() -> Iterator[object]:
+        """KL_mbx's transmit side: each frame for its interface."""
         for iface, f in sent:
             yield dut.t_if.eq(iface)
             for k, b in enumerate(f):
@@ -115,7 +118,8 @@ def transmit(cls: type, seed: int) -> list[str]:
             yield dut.t_valid.eq(0)
         yield dut.t_valid.eq(0)
 
-    def sink(i: int):
+    def sink(i: int) -> Iterator[object]:
+        """Interface i's transmit side: takes bytes when it pleases."""
         ep = dut.tx[i]
         cur: list[int] = []
         idle = 0
@@ -140,24 +144,32 @@ def transmit(cls: type, seed: int) -> list[str]:
     return findings
 
 
-def planted(old: str, new: str) -> type:
-    """CtrlFrameMux with one text of its source replaced, defined where the original is."""
-    src = inspect.getsource(milan_soc.CtrlFrameMux)
-    if src.count(old) != 1:
-        raise SystemExit(f"REFUSED: the planted text is in CtrlFrameMux {src.count(old)} times, not once")
-    space = dict(vars(milan_soc))
-    exec(compile(src.replace(old, new), "<planted CtrlFrameMux>", "exec"), space)
-    return space["CtrlFrameMux"]
+class GrantNotHeld(milan_soc.CtrlFrameMux):
+    """Planted: KL_mbx sees a byte before its interface is granted."""
+
+    def _presented(self, locked: object, valid: object) -> object:
+        """Every waiting byte at once."""
+        return valid
 
 
-MUTANTS = (
-    ("the grant not held back", "self.m_valid.eq(locked & Mux(cur, src[1].valid, src[0].valid))",
-     "self.m_valid.eq(Mux(cur, src[1].valid, src[0].valid))", receive),
-    ("the grant ended at every byte", ".Elif(self.m_valid & self.m_ready & self.m_last,",
-     ".Elif(self.m_valid & self.m_ready,", receive),
-    ("transmit's ready from the wrong interface", "Mux(self.t_if, self.tx[1].ready, self.tx[0].ready)",
-     "Mux(self.t_if, self.tx[0].ready, self.tx[1].ready)", transmit),
-)
+class GrantPerByte(milan_soc.CtrlFrameMux):
+    """Planted: the grant ends with every byte taken, not the frame's last."""
+
+    def _released(self) -> object:
+        """Any byte taken."""
+        return self.m_valid & self.m_ready
+
+
+class TxReadySwapped(milan_soc.CtrlFrameMux):
+    """Planted: transmit's ready is the other interface's."""
+
+    def _tx_ready(self) -> object:
+        """The interface `t_if` does not name."""
+        return milan_soc.Mux(self.t_if, self.tx[0].ready, self.tx[1].ready)
+
+
+MUTANTS = (("the grant not held back", GrantNotHeld, receive), ("the grant ended at every byte", GrantPerByte, receive),
+           ("transmit's ready from the wrong interface", TxReadySwapped, transmit))
 
 
 def main() -> int:
@@ -169,8 +181,8 @@ def main() -> int:
             print(f"  [{'ok  ' if not found else 'FAIL'}] {half.__name__}, seed {seed}"
                   + ("" if not found else ": " + "; ".join(found[:3])))
             failures += bool(found)
-    for what, old, new, half in MUTANTS:
-        found = half(planted(old, new), 962)
+    for what, cls, half in MUTANTS:
+        found = half(cls, 962)
         print(f"  [{'ok  ' if found else 'FAIL'}] planted: {what} "
               + (f"is caught ({found[0]})" if found else "SURVIVED"))
         failures += not found

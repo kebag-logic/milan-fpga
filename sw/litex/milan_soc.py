@@ -3303,7 +3303,7 @@ class CtrlFrameMux(LiteXModule):
         src = self.rx
         cur, locked, last_if = self.m_if, Signal(), Signal()
         self.comb += [
-            self.m_valid.eq(locked & Mux(cur, src[1].valid, src[0].valid)),
+            self.m_valid.eq(self._presented(locked, Mux(cur, src[1].valid, src[0].valid))),
             self.m_data.eq(Mux(cur, src[1].data, src[0].data)),
             self.m_last.eq(Mux(cur, src[1].last, src[0].last)),
             src[0].ready.eq(locked & ~cur & self.m_ready), src[1].ready.eq(locked & cur & self.m_ready),
@@ -3311,13 +3311,26 @@ class CtrlFrameMux(LiteXModule):
         self.sync += If(~locked,
                         If(src[0].valid | src[1].valid,
                            cur.eq(Mux(src[0].valid & src[1].valid, ~last_if, src[1].valid)), locked.eq(1))
-                     ).Elif(self.m_valid & self.m_ready & self.m_last, locked.eq(0), last_if.eq(cur))
+                     ).Elif(self._released(), locked.eq(0), last_if.eq(cur))
         self.comb += [
             self.tx[0].valid.eq(self.t_valid & ~self.t_if), self.tx[1].valid.eq(self.t_valid & self.t_if),
             self.tx[0].data.eq(self.t_data), self.tx[1].data.eq(self.t_data),
             self.tx[0].last.eq(self.t_last), self.tx[1].last.eq(self.t_last),
-            self.t_ready.eq(Mux(self.t_if, self.tx[1].ready, self.tx[0].ready)),
+            self.t_ready.eq(self._tx_ready()),
         ]
+
+    # The three decisions, each its own method so test_ctrl_frame_mux.py can plant a defect in one by a subclass.
+    def _presented(self, locked: Signal, valid: object) -> object:
+        """KL_mbx sees the granted interface's byte only once it is granted."""
+        return locked & valid
+
+    def _released(self) -> object:
+        """The grant ends with the frame's last byte, taken."""
+        return self.m_valid & self.m_ready & self.m_last
+
+    def _tx_ready(self) -> object:
+        """Transmit's ready is the interface's that `t_if` names."""
+        return Mux(self.t_if, self.tx[1].ready, self.tx[0].ready)
 
 
 class CtrlMailbox(LiteXModule):
@@ -5368,7 +5381,7 @@ def main() -> None:
                    # #962: the mailbox's two-interface variant goes where the Builder puts the gateware (its
                    # output directory, or build/<platform> as LiteX defaults it), never the tree
                    ctrl_interfaces=args.ctrl_interfaces,
-                   ctrl_variant_dir=(Path(os.path.abspath(args.output_dir or os.path.join("build", platform.name)))
+                   ctrl_variant_dir=(Path(args.output_dir or Path("build", platform.name)).absolute()
                                      / "gateware" / "mbx_variant" if args.ctrl_interfaces == 2 else None),
                    with_fpu=args.with_fpu, extra_scala_args=args.scala_args,
                    software_profile=args.software_profile,
