@@ -46,7 +46,8 @@ for spec in "${tops[@]}"; do
   top="${spec%%|*}"
   read -r -a srcs <<< "${spec#*|}"
   if ! sv2v --top="$top" -I"$C" "${srcs[@]}" > "$OUT/$top.v" 2> "$OUT/$top.sv2v.err"; then
-    printf '%-20s sv2v FAIL: %s\n' "$top" "$(head -1 "$OUT/$top.sv2v.err")"; status=1; continue
+    reason=$(head -1 "$OUT/$top.sv2v.err")
+    printf '%-20s sv2v FAIL: %s\n' "$top" "$reason"; status=1; continue
   fi
   if ! python3 -I "$R/syn/yosys/enforce_elaboration.py" "$OUT/$top.v"; then
     printf '%-20s elaboration guard FAIL\n' "$top"; status=1; continue
