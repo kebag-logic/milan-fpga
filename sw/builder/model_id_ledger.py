@@ -239,6 +239,7 @@ def planted(name: str, edit: Callable[[bytearray, dict[tuple[int, int], tuple[in
         [dict, dict], bytes]:
     """A packer whose image of config `name` `edit` changes in place, given each descriptor's offset and length."""
     def image(cfg: dict, overlay: dict) -> bytes:
+        """The packed descriptors of `cfg`, edited where `cfg` is config `name`."""
         blob = bytearray(eb._entity_model_image(cfg, overlay)["aem_desc.bin"])
         if Path(str(cfg.get("source", ""))).stem == name:
             edit(blob, places(bytes(blob)))
@@ -249,6 +250,7 @@ def planted(name: str, edit: Callable[[bytearray, dict[tuple[int, int], tuple[in
 def flip(kind: int, at: int) -> Callable[[bytearray, dict], None]:
     """An edit that inverts one octet of the first descriptor of `kind`."""
     def edit(blob: bytearray, where: dict) -> None:
+        """Invert octet `at` of `kind`'s first descriptor in `blob`, located by `where`."""
         offset, _ = where[kind, 0]
         blob[offset + at] ^= 0xFF
     return edit
