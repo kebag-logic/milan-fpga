@@ -55,7 +55,8 @@
 // message: egress, the instant its first octet after the delimiter is on GMII (launch's sof, the instant the peer's
 // link starts from); ingress, its arrival (the peer's departure plus the link). Each run prints, an interface, a
 // direction and a message type, the stamp's error against that instant: mean, least, most, count (#962 round 2's
-// 4 ns turnaround).
+// 4 ns turnaround). GPTP_SW_LAUNCH_SHIFT=k (any build) starts every frame of the firmware k eth clocks later on GMII,
+// the instant it is held to moved with it: the stamps' error at each phase of the eth clock against the datapath's.
 
 #include <array>
 #include <cmath>
@@ -224,6 +225,7 @@ struct Peer {
 
 struct Pending { long double t_ns; Bytes f; };   // a frame on a link, arriving at t_ns of the bench
 uint64_t csr_lat_all = 0;   // GPTP_SW_CSR_LAT: every bench's PHC write latency, in datapath edges
+unsigned launch_shift = 0;  // GPTP_SW_LAUNCH_SHIFT: eth clocks of idle before each frame of the firmware on GMII
 
 // one interface's fabric drive, peer and link
 struct Lane {
@@ -574,6 +576,8 @@ struct Bench {
 	{
 		Lane &l = lane[i];
 		// octet 0 is presented on the (queued + 8)th eth edge from the next one: the observer's reference octet
+		for (unsigned k = 0; k < launch_shift; k++)
+			l.gmii.push_back(-1);
 		long double sof = (long double)next_eth / kPs + 8.0L * (l.gmii.size() + 8);
 		for (int k = 0; k < 7; k++)
 			l.gmii.push_back(0x55);
@@ -1014,8 +1018,10 @@ struct Lock {
 	double lock = 0;
 	double worst = 0;
 	double rms = 0;   // after the lock, the record beside the checks
-	double mean = 0;  // after the lock: the steady offset
+	double mean = 0;  // after the lock, its convergence tail with it
+	double steady = 0; // the last 4 s of the trace (t >= kSteadyS): the steady offset, the same window every run
 };
+constexpr double kSteadyS = 6.0;
 Lock lock_of(const std::vector<std::pair<double, double>> &trace)
 {
 	Lock r;
@@ -1032,6 +1038,13 @@ Lock lock_of(const std::vector<std::pair<double, double>> &trace)
 		}
 	r.rms = n ? std::sqrt(r.rms / n) : 0;
 	r.mean = n ? r.mean / n : 0;
+	unsigned m = 0;
+	for (auto &p : trace)
+		if (p.first >= kSteadyS - 1e-9) {
+			r.steady += p.second;
+			m++;
+		}
+	r.steady = m ? r.steady / m : 0;
 	return r;
 }
 
@@ -1078,8 +1091,8 @@ void run_slave()
 		const Lock l = lock_of(trace[i]);
 		const struct gptp_port &p = b.g.port[i];
 		const std::string at = "SLAVE if" + std::to_string(i) + " ";
-		std::printf("  [ RECORD SLAVE if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns\n", i, l.lock,
-			    l.worst, l.rms, l.mean);
+		std::printf("  [ RECORD SLAVE if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns, "
+			    "steady %+.2f ns\n", i, l.lock, l.worst, l.rms, l.mean, l.steady);
 		std::printf("[ SLAVE if%u ] role %d, asCapable %d, GM %016llx, steps %u, lock (PHC within 100 ns of its GM) "
 			    "%.1f s, then worst |offset| %.1f ns; pdelay %d ns\n", i, int(gptp_port_role(&p)), int(p.pub.as_capable),
 			    static_cast<unsigned long long>(p.pub.gm_id), p.ctr.steps, l.lock, l.worst, p.pub.pdelay_ns);
@@ -1171,8 +1184,8 @@ void run_master()
 		const struct gptp_port &p = b.g.port[i];
 		const Peer &peer = b.lane[i].peer;
 		const std::string at = "MASTER if" + std::to_string(i) + " ";
-		std::printf("  [ RECORD MASTER if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns\n", i, l.lock,
-			    l.worst, l.rms, l.mean);
+		std::printf("  [ RECORD MASTER if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns, "
+			    "steady %+.2f ns\n", i, l.lock, l.worst, l.rms, l.mean, l.steady);
 		std::printf("[ MASTER if%u ] role %d, asCapable %d, GM %016llx, peer slave pairs %zu, lock (peer within 100 ns "
 			    "of the PHC) %.1f s, then worst |offset| %.1f ns; peer's link delay %.1f ns\n", i,
 			    int(gptp_port_role(&p)), int(p.pub.as_capable), static_cast<unsigned long long>(p.pub.gm_id),
@@ -1210,8 +1223,8 @@ void run_flood()
 	}
 	const Lock l = lock_of(trace);
 	const Lane &ln = b.lane[0];
-	std::printf("  [ RECORD FLOOD if0 ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns\n", l.lock, l.worst,
-		    l.rms, l.mean);
+	std::printf("  [ RECORD FLOOD if0 ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns, "
+		    "steady %+.2f ns\n", l.lock, l.worst, l.rms, l.mean, l.steady);
 	std::printf("[ FLOOD ] 32 Pdelay_Req every 200 ms from 2.5 s: event messages handed out %zu, committed at once %u, "
 		    "refused or held frames %u, received stamped %u, unstamped %u, egress records lost %u; lock %.1f s, "
 		    "then worst |offset| %.1f ns\n", ln.handed.size(), ln.admitted_event, ln.refused, b.g.rx_stamped,
@@ -1245,6 +1258,8 @@ int main(int argc, char **argv)
 	Verilated::commandArgs(argc, argv);
 	std::string only = argc > 1 && argv[1][0] != '+' ? argv[1] : "";
 	csr_lat_all = std::getenv("GPTP_SW_CSR_LAT") ? std::strtoull(std::getenv("GPTP_SW_CSR_LAT"), nullptr, 10) : 0;
+	launch_shift = std::getenv("GPTP_SW_LAUNCH_SHIFT") ?
+			       unsigned(std::strtoul(std::getenv("GPTP_SW_LAUNCH_SHIFT"), nullptr, 10)) : 0u;
 	std::printf("== PHC writes land %llu datapath edges after the firmware makes them ==\n",
 		    static_cast<unsigned long long>(csr_lat_all));
 #ifdef GPTP_SW_LCLK
