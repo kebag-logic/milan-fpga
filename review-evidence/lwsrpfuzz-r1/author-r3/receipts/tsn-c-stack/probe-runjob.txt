@@ -1,0 +1,8 @@
+# reviewer probe_runjob.sh (R973-2) at the round-3 head; the script exits 1 before printing case C because its find on the never-created inside/ directory fails under pipefail; case C follows, run by hand with the same commands
+A corpus took the regenerated seed (seeds/adp/short 82 octets, corpus 82)
+B interrupted job, no artifact anywhere: exit 5; same, while another job's crash- file appeared: exit 5
+rc=1
+
+C direct path: exit 2 (FUZZ_WORK must lie outside the checkout)
+C symlinked path: exit 2 (FUZZ_WORK must lie outside the checkout); inside/ created: no
+C FUZZ_WORK also given through the symlink: exit 2; created: no

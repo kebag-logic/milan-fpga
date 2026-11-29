@@ -1,0 +1,11 @@
+stag-not-stripped KILLED: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+source-kept KILLED: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+group-destination-replaced KILLED: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+record-op-wrong KILLED: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+record-length-wrong KILLED: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+adp-not-to-acmp_adp KILLED: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+record-cut-wrong KILLED: import_pcap self-test failed: a long frame is cut to one record
+other-ethertype-kept KILLED: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+be-usec-magic-dropped KILLED: import_pcap self-test failed: the usec > capture gives each distinct frame's seeds exactly
+short-check-dropped KILLED: struct.error: unpack requires a buffer of 4 bytes
+truncated-frame-written KILLED: import_pcap self-test failed: the cut-frame capture keeps the frame before the truncation

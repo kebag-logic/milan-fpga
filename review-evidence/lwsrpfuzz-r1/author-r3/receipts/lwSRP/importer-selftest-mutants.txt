@@ -1,0 +1,9 @@
+unmutated rc=0 :: import_pcap self-test: four formats, tags, EtherTypes, repeats, seed contents, refusals and truncations pass
+nsec-magic-dropped rc=1 KILLED :: import_pcap self-test failed: the nsec < capture gives each distinct MRPDU's seeds exactly
+linktype-unchecked rc=1 KILLED :: import_pcap self-test failed: the not-ethernet file is refused by name
+dedupe-dropped rc=1 KILLED :: import_pcap self-test failed: the usec < capture gives each distinct MRPDU's seeds exactly
+record-op-wrong rc=1 KILLED :: import_pcap self-test failed: the usec < capture gives each distinct MRPDU's seeds exactly
+mrpdu-app-octet-wrong rc=1 KILLED :: import_pcap self-test failed: the usec < capture gives each distinct MRPDU's seeds exactly
+record-len-wrong rc=1 KILLED :: import_pcap self-test failed: the usec < capture gives each distinct MRPDU's seeds exactly
+msrp-written-as-mvrp rc=1 KILLED :: import_pcap self-test failed: the usec < capture gives each distinct MRPDU's seeds exactly
+ctag-not-stripped rc=1 KILLED :: import_pcap self-test failed: the usec < capture gives each distinct MRPDU's seeds exactly
