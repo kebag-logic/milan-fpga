@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - AX7101 at 100 Mb/s](#unreleased---ax7101-at-100-mbs)** -- And MASTER-SLAVE recovers.
 - **[Unreleased - pins 3ce71b76 and a795471c](#unreleased---pins-3ce71b76-and-a795471c)** -- Negative link delay; long ENTITY_DISCOVER.
 - **[Unreleased - gPTP pin 1213ac5b](#unreleased---gptp-pin-1213ac5b)** -- A new master announces at once.
 - **[Unreleased - ADP's draw per link-up](#unreleased---adps-draw-per-link-up)** -- Each samples afresh.
@@ -63,6 +64,21 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - AX7101 at 100 Mb/s
+
+- #1032: the AX7101 links at 100 or 1000 Mb/s.
+- Both are full duplex; half duplex never links.
+- At 100 Mb/s its GMII bus runs MII.
+- The published speed switches it, behind a reset window.
+- The datapath sees no link until the switch ends.
+- SRP admits at the published rate.
+- The gPTP plane takes the 100 Mb/s shape there.
+- Its 100 Mb/s latencies are not measured yet.
+- A MASTER-SLAVE fault flips the PHY's port type.
+- An inline tap's port faulted the default type.
+- `milan_phy` prints the PHY's registers and a reason.
+- The 8x8 images ledger half a tile more.
 
 ## Unreleased - pins 3ce71b76 and a795471c
 

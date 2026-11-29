@@ -26,16 +26,19 @@
 // a peer's master-slave fault stay link down. Registers are read in the
 // release's order, both of each pair before either is judged.
 //
-// THE ADVERTISEMENT (#840), the release's PHY init: the MAC runs at 1 Gb/s
-// only, so a PHY with 1000BASE-T full duplex ability (the extended status,
-// 22.2.4.4.3, behind BMSR's extended capability) advertises 1000BASE-T full
-// duplex alone: register 9 keeps its MASTER-SLAVE bits and advertises full
-// duplex (Table 40-3), register 4 drops 10BASE-T, 100BASE-TX and 100BASE-T4
-// and the reserved bit 14 (Table 28B-1, Table 28-2), then register 0 enables
-// and restarts autonegotiation with reset and isolate clear (22.2.4.1), as
-// 28.2.4.1.3 asks after a change. A partner without 1000BASE-T then gets no
-// link, published down, rather than a 100 Mb/s link the MAC is silent on. A
-// PHY without that ability is a 10/100 PHY and is never written. It is done
+// THE ADVERTISEMENT (#840, #1032), the release's PHY init: a PHY with
+// 1000BASE-T full duplex ability (the extended status, 22.2.4.4.3, behind
+// BMSR's extended capability) advertises 1000BASE-T full duplex, and
+// 100BASE-TX full duplex beside it where the MAC runs at 100 Mb/s too (THE
+// SPEEDS, the bus's mac_100): register 9 keeps its manual MASTER-SLAVE bits,
+// writes THE PREFERENCE's port type and advertises full duplex (Table 40-3),
+// register 4 drops 10BASE-T, 100BASE-TX half duplex, 100BASE-T4 and the
+// reserved bit 14 and keeps 100BASE-TX full duplex only under THE SPEEDS
+// (Table 28B-1, Table 28-2), then register 0 enables and restarts
+// autonegotiation with reset and isolate clear (22.2.4.1), as 28.2.4.1.3 asks
+// after a change. A partner with neither mode then gets no link, published
+// down, and a 1000 Mb/s-only MAC is never given a 100 Mb/s link it is silent
+// on. A PHY without that ability is a 10/100 PHY and is never written. It is done
 // in the poll's first frames after its first BMSR read, before the current
 // state is resolved, as the release's (so a link the PHY formed before the
 // restart is never published), at boot and again after every link loss,
@@ -86,6 +89,12 @@
 // MDIO pair has no owner here and publishes nothing: its word resets to link
 // up, the only link such a board has, as the all-fabric placement's does.
 // An unacknowledged read writes nothing; the next poll retries.
+//
+// THE SPEEDS (#1032). The link resolves to the highest mode the pages share
+// (Annex 28B.3): 1000BASE-T full duplex, else 100BASE-TX full duplex under
+// THE SPEEDS, else none. THE OUTCOME below judges a negotiation at the
+// partner's base page where 100BASE-TX full duplex is advertised: a link up
+// in a mode other than the two is an earlier negotiation.
 //
 // THE OUTCOME. The restart's own write is never read back: its bit clears
 // itself (22.2.4.1.7), so a restart the PHY dropped leaves the negotiation
