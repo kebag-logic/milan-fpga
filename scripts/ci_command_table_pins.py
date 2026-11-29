@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Kebag Logic
+# SPDX-License-Identifier: CERN-OHL-W-2.0
+"""List, re-pin and drop the CI command table's script digests (#838).
+
+ci/image/command-table.json declares each reviewed script a workflow reaches with
+the SHA-256 of its bytes. ci_tool_inventory.py --check refuses a script whose
+bytes no longer match ("changed declared script"). A digest is a review record,
+not a cache: re-pin a script only after reading its change and finding that its
+declared class and reason still hold. This tool then writes the digest with the
+table's own digest function (ci_command_table.sha256) and serializer, so no pin
+is edited by hand. A row whose script is gone is dropped the same way.
+
+Input: the table and the scripts it names, under --root (the checkout by default).
+Output: --list prints one STALE or MISSING line per row and exits 1 if there is any;
+--repin and --drop rewrite the table and print what they changed.
+
+Usage:
+    python3 scripts/ci_command_table_pins.py --list
+    python3 scripts/ci_command_table_pins.py --repin sw/builder/endstation_builder.py ...
+    python3 scripts/ci_command_table_pins.py --drop tb/verilator/render_setpoint/mutants.py
+    python3 scripts/ci_command_table_pins.py --selftest
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from ci_command_table import TABLE, sha256
+from ci_tool_inventory import serialized
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def drifted(root: Path) -> tuple[list[str], list[str]]:
+    """The declared scripts whose bytes changed, and those that no longer exist."""
+    scripts = json.loads((root / TABLE).read_text())["scripts"]
+    stale = [name for name in sorted(scripts)
+             if (root / name).is_file() and scripts[name]["sha256"] != sha256(root / name)]
+    missing = [name for name in sorted(scripts) if not (root / name).is_file()]
+    return stale, missing
+
+
+def rewrite(root: Path, repin: list[str], drop: list[str]) -> list[str]:
+    """Re-pin `repin` at their bytes and remove `drop`; refuse a name the table does not
+    declare, a re-pin of a missing script and a drop of one that exists."""
+    table = json.loads((root / TABLE).read_text())
+    scripts = table["scripts"]
+    changes = []
+    for name in repin:
+        if name not in scripts or not (root / name).is_file():
+            raise ValueError(f"cannot re-pin {name!r}: not a declared script that exists")
+        scripts[name]["sha256"] = sha256(root / name)
+        changes.append(f"re-pinned {name}")
+    for name in drop:
+        if name not in scripts or (root / name).exists():
+            raise ValueError(f"cannot drop {name!r}: not a declared script that is gone")
+        del scripts[name]
+        changes.append(f"dropped {name}")
+    (root / TABLE).write_text(serialized(table))
+    return changes
+
+
+def selftest() -> int:
+    """A stale row, a missing row and both refusals, on a two-script table in a scratch root."""
+    with tempfile.TemporaryDirectory(prefix="command-table-pins-") as scratch:
+        root = Path(scratch)
+        (root / TABLE).parent.mkdir(parents=True)
+        (root / "kept.py").write_text("print('before')\n")
+        row = {"class": "reviewed non-installing", "reason": "fixture"}
+        (root / TABLE).write_text(serialized({"scripts": {
+            "kept.py": {**row, "sha256": sha256(root / "kept.py")},
+            "gone.py": {**row, "sha256": "0" * 64}}}))
+        (root / "kept.py").write_text("print('after')\n")
+        checks = [("a changed script is stale and a deleted one missing",
+                   drifted(root) == (["kept.py"], ["gone.py"]))]
+        for what, repin, drop in (("re-pinning a missing script", ["gone.py"], []),
+                                  ("dropping a script that exists", [], ["kept.py"])):
+            try:
+                rewrite(root, repin, drop)
+                checks.append((f"{what} is refused", False))
+            except ValueError:
+                checks.append((f"{what} is refused", True))
+        rewrite(root, ["kept.py"], ["gone.py"])
+        checks.append(("after --repin and --drop nothing has drifted", drifted(root) == ([], [])))
+        checks.append(("the table is written by its own serializer",
+                       (root / TABLE).read_text() == serialized(json.loads((root / TABLE).read_text()))))
+    for what, passed in checks:
+        print(f"[{'PASS' if passed else 'FAIL'}] {what}")
+    failed = sum(not passed for _what, passed in checks)
+    print(f"selftest: {failed} arm(s) failed")
+    return 1 if failed else 0
+
+
+def main() -> int:
+    """Run the selected mode."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--list", action="store_true", help="print every stale and missing row")
+    modes.add_argument("--repin", nargs="+", metavar="PATH", help="re-pin these rows at their bytes")
+    modes.add_argument("--drop", nargs="+", metavar="PATH", help="remove these rows of scripts that are gone")
+    modes.add_argument("--selftest", action="store_true", help="prove each mode and refusal on a fixture")
+    args = parser.parse_args()
+    if args.selftest:
+        return selftest()
+    if args.list:
+        stale, missing = drifted(args.root)
+        for name in stale:
+            print(f"STALE: {name}")
+        for name in missing:
+            print(f"MISSING: {name}")
+        print(f"command table: {len(stale)} stale, {len(missing)} missing")
+        return 1 if stale or missing else 0
+    try:
+        changes = rewrite(args.root, args.repin or [], args.drop or [])
+    except ValueError as error:
+        print(f"REFUSED: {error}", file=sys.stderr)
+        return 2
+    print("\n".join(changes))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

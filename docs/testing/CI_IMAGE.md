@@ -198,6 +198,13 @@ Background statements, alternate workflow shells and interpreter overrides refus
 Make defaults respect exported environment values and command-line overrides.
 Unexported shell assignments remain outside Make's environment.
 
+A script digest in the table is a review record.
+`ci_tool_inventory.py --check` refuses a declared script whose bytes changed.
+Read the change first, and confirm the declared class and reason still hold.
+Then re-pin it with [`ci_command_table_pins.py`](../../scripts/ci_command_table_pins.py), never by hand.
+`--list` names every stale and missing row, whether or not a workflow reaches it.
+`--repin PATH...` and `--drop PATH...` rewrite rows through the table's own digest and serializer.
+
 ### Differential census
 
 The accepted language is a closed census of construct shapes.
