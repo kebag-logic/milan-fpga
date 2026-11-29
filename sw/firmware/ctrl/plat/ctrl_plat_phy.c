@@ -40,6 +40,7 @@ void ctrl_plat_phy_arm(struct ctrl_plat_phy *phy, const struct ctrl_plat_phy_bus
 	// where the PHY does not hold it
 	ctrl_plat_io_write32(bus->link_status, 0u);
 	phy->adv = CTRL_PLAT_PHY_ADV_OWED;
+	phy->multiport = CTRL_PLAT_PHY_PORT_UNREAD;
 	// THE BIT: CYCLES_HALF turns, or one where a timed run of more than TIMED_ONE us (at least TIMED_ONE, less the
 	// clock's resolution) shows a turn alone holds 200 ns
 	phy->spin = CYCLES_HALF;
@@ -108,7 +109,8 @@ static const uint8_t regs[] = {0u, CTRL_PLAT_PHY_PHYID1, CTRL_PLAT_PHY_BMSR, CTR
 			       CTRL_PLAT_PHY_ESTAT, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_GSTAT, CTRL_PLAT_PHY_ANAR,
 			       CTRL_PLAT_PHY_ANLPAR, CTRL_PLAT_PHY_ESTAT, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL,
 			       CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_BMCR,
-			       CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL};
+			       CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_GSTAT};
+_Static_assert(sizeof regs == CTRL_PLAT_PHY_FAULT + 1u, "a register for every stage");
 
 // Register 4's modes below 1000 Mb/s THE ADVERTISEMENT holds: 100BASE-TX full duplex where the MAC runs at 100 Mb/s
 // (THE SPEEDS), else none.
@@ -117,12 +119,20 @@ static uint32_t below(const struct ctrl_plat_phy *phy)
 	return phy->bus.mac_100 != 0u ? CTRL_PLAT_PHY_ANAR_100_FULL : 0u;
 }
 
+// Register 9.10 THE PREFERENCE writes: the port type it holds, the PHY's own until 9 is first read.
+static uint32_t port_type(const struct ctrl_plat_phy *phy, uint32_t gctrl)
+{
+	return phy->multiport == CTRL_PLAT_PHY_PORT_UNREAD ? gctrl & CTRL_PLAT_PHY_GCTRL_PORT_TYPE :
+	       phy->multiport != 0u ? CTRL_PLAT_PHY_GCTRL_PORT_TYPE : 0u;
+}
+
 // THE ADVERTISEMENT held by registers 4 and 9 as read: register 4's modes below 1000 Mb/s those THE SPEEDS name,
-// 1000BASE-T full duplex and not half.
+// 1000BASE-T full duplex and not half, and THE PREFERENCE's port type.
 static bool advertised(const struct ctrl_plat_phy *phy, uint32_t anar, uint32_t gctrl)
 {
 	return (anar & CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT) == below(phy) &&
-	       (gctrl & (CTRL_PLAT_PHY_GCTRL_1000_FULL | CTRL_PLAT_PHY_GCTRL_1000_HALF)) == CTRL_PLAT_PHY_GCTRL_1000_FULL;
+	       (gctrl & (CTRL_PLAT_PHY_GCTRL_1000_FULL | CTRL_PLAT_PHY_GCTRL_1000_HALF)) == CTRL_PLAT_PHY_GCTRL_1000_FULL &&
+	       (gctrl & CTRL_PLAT_PHY_GCTRL_PORT_TYPE) == port_type(phy, gctrl);
 }
 
 // BMCR (22.2.4.1) as THE ADVERTISEMENT's restart leaves it: autonegotiation enabled (0.12), not in reset (0.15), not
@@ -168,7 +178,8 @@ static void take(struct ctrl_plat_phy *phy)
 	if (stage - CTRL_PLAT_PHY_ADV_SET_GIG <= CTRL_PLAT_PHY_ADV_RESTART - CTRL_PLAT_PHY_ADV_SET_GIG) {
 		const uint32_t data =
 			stage == CTRL_PLAT_PHY_ADV_SET_GIG ?
-				((uint32_t)phy->gig & CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE) | CTRL_PLAT_PHY_GCTRL_1000_FULL :
+				((uint32_t)phy->gig & CTRL_PLAT_PHY_GCTRL_MANUAL) | port_type(phy, (uint32_t)phy->gig) |
+					CTRL_PLAT_PHY_GCTRL_1000_FULL :
 			stage == CTRL_PLAT_PHY_ADV_SET_LOCAL ?
 				((uint32_t)phy->local & ~(CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT | CTRL_PLAT_PHY_ANAR_RESERVED)) | below(phy) :
 				((uint32_t)phy->control | CTRL_PLAT_PHY_BMCR_AN_ENABLE | CTRL_PLAT_PHY_BMCR_AN_RESTART) &
@@ -206,8 +217,24 @@ static void take(struct ctrl_plat_phy *phy)
 			}
 		}
 		phy->bmsr = v;
-		// link down, all ones or unacknowledged (u at least 0xffff) is the poll's end, link down
+		// link down, all ones or unacknowledged (u at least 0xffff) is the poll's end, link down; a link down on a
+		// PHY THE ADVERTISEMENT is for reads the 1000BASE-T status first (THE PREFERENCE)
 		next = (u & CTRL_PLAT_PHY_BMSR_LINK) == 0u || u >= 0xffffu ? CTRL_PLAT_PHY_IDLE : CTRL_PLAT_PHY_CONTROL;
+		if (next == CTRL_PLAT_PHY_IDLE && u < 0xffffu && phy->adv != CTRL_PLAT_PHY_ADV_NONE) {
+			next = CTRL_PLAT_PHY_FAULT;
+		}
+		break;
+	case CTRL_PLAT_PHY_FAULT:
+		// THE PREFERENCE: a MASTER-SLAVE configuration fault (10.15, 40.5.1.2) flips the port type and owes the
+		// advertisement with its restart, counted
+		next = CTRL_PLAT_PHY_IDLE;
+		if (v >= 0 && (u & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u && phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD) {
+			phy->multiport ^= 1u;
+			if (phy->ms_faults != 0xffu) {
+				++phy->ms_faults;
+			}
+			owed = true;
+		}
 		break;
 	case CTRL_PLAT_PHY_CONTROL: {
 		// BMCR (22.2.4.1): on a PHY THE ADVERTISEMENT is for, a forced mode, an isolated or a resetting PHY is link
@@ -247,6 +274,10 @@ static void take(struct ctrl_plat_phy *phy)
 		break;
 	case CTRL_PLAT_PHY_ADV_GIG:
 		phy->gig = v;
+		// THE PREFERENCE starts at the PHY's own port type
+		if (v >= 0 && phy->multiport == CTRL_PLAT_PHY_PORT_UNREAD) {
+			phy->multiport = (u & CTRL_PLAT_PHY_GCTRL_PORT_TYPE) != 0u ? 1u : 0u;
+		}
 		break;
 	case CTRL_PLAT_PHY_ADV_CONTROL:
 		// a register unacknowledged writes nothing: the next poll retries

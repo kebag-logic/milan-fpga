@@ -96,6 +96,12 @@
 //       poll, counted; a 100BASE-TX full duplex or 1000BASE-T link owes none
 //   P27 THE REASON names why the link is what it is, from a dump: UP, NOPHY,
 //       FORCED, SILENT, PAGES, MSFAULT, NOCOMMON and TRAINING
+//   P29 THE PREFERENCE (#1032; IEEE 802.3 40.5.1.2): register 9.10 starts as
+//       the PHY's own port type; a MASTER-SLAVE configuration fault (10.15)
+//       read on a link down, after the current BMSR, flips it, writes it and
+//       restarts negotiation, counted; a second fault flips it back; a link
+//       down without a fault writes nothing; manual configuration is kept;
+//       a 10/100 PHY is never read for it
 //   P28 THE READOUT: a dump reads its fifteen registers in order, Clause-22
 //       reads only and never BMSR, one frame a call, between polls, a poll
 //       due first; it completes once, counted, with each value read, and an
@@ -1235,6 +1241,75 @@ TEST_F(PlatPhy, P28TheReadoutReadsItsRegistersBetweenPolls) {
     EXPECT_EQ(peer.frames[at].reg, CTRL_PLAT_PHY_BMSR) << "P28 a poll due takes its frame before a dump's";
     (void)poll(now);
     EXPECT_EQ(phy.dumps, 2u) << "P28 the dump completes after the poll";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P29AMasterSlaveFaultFlipsThePortType) {
+    peer.fault_latches = true;
+    peer.regs[9] = 0x1200u;   // manual configuration, SLAVE, the PHY's single-port type
+    found();
+    EXPECT_EQ(peer.regs[9] & 0x1c00u, 0x1000u) << "P29 the PHY's own port type and its manual configuration kept";
+    peer.regs[9] = 0x0200u;
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    next();
+    const std::size_t frames = peer.frames.size();
+    next();
+    auto regs = regs_since(frames);
+    EXPECT_EQ(regs, (std::vector<unsigned>{1, 1, 10})) << "P29 a link down reads 10 after the current BMSR";
+    EXPECT_TRUE(writes_since(frames).empty()) << "P29 a link down without a fault writes nothing";
+    // a configuration fault
+    const unsigned restarts = peer.restarts;
+    const std::uint16_t renegotiations = phy.renegotiations;
+    peer.regs[10] = 0x8000u;
+    next();
+    EXPECT_EQ(phy.ms_faults, 1u) << "P29 the fault counted";
+    next();
+    EXPECT_EQ(peer.regs[9] & 0x0400u, 0x0400u) << "P29 a configuration fault on a link down flips the port type to multiport";
+    EXPECT_EQ(peer.regs[9] & 0x0300u, 0x0200u) << "P29 1000BASE-T full duplex still advertised";
+    EXPECT_EQ(peer.restarts, restarts + 1u) << "P29 and negotiation restarts with it";
+    EXPECT_EQ(phy.renegotiations, renegotiations + 1u) << "P29 the restart counted";
+    const unsigned held = peer.restarts;
+    next();
+    next();
+    EXPECT_EQ(peer.restarts, held) << "P29 the flipped port type is verified and held";
+    EXPECT_EQ(peer.regs[9] & 0x0400u, 0x0400u) << "P29 the flipped port type is verified and held";
+    // a second fault flips it back
+    peer.regs[10] = 0x8000u;
+    next();
+    next();
+    EXPECT_EQ(peer.regs[9] & 0x0400u, 0u) << "P29 a second fault flips it back to single-port";
+    EXPECT_EQ(phy.ms_faults, 2u) << "P29 the second fault counted";
+    // a lost advertisement after a flip is written with the preference, not the PHY's reset value
+    peer.regs[10] = 0x8000u;
+    next();
+    next();
+    ASSERT_EQ(peer.regs[9] & 0x0400u, 0x0400u) << "the third fault flipped it to multiport again";
+    peer.regs[10] = 0x0c00u;   // the partner's 1000BASE-T ability, as found() left it
+    peer.link(true);
+    next();
+    ASSERT_EQ(peer.word, kGigFull) << "the link up at 1000BASE-T, nothing owed";
+    peer.regs[9] = 0x0200u;   // the PHY loses the port type alone, behind a loss
+    peer.link(false);
+    peer.latched_down = true;
+    const unsigned before = peer.restarts;
+    next();
+    EXPECT_EQ(peer.regs[9] & 0x0700u, 0x0600u) << "P29 the flipped port type is verified and held";
+    EXPECT_EQ(peer.restarts, before + 1u)
+        << "P29 the flipped port type is verified and held: a PHY that lost it is restarted, so it is in force";
+    // a 10/100 PHY is never read for it
+    peer.gigabit(7u);
+    peer.regs[1] = 0x0024u;
+    peer.regs[15] = 0u;
+    arm_again();
+    (void)poll(now);
+    peer.link(false);
+    peer.latched_down = true;
+    const std::size_t at = peer.frames.size();
+    next();
+    next();
+    for (const unsigned r : regs_since(at)) EXPECT_NE(r, 10u) << "P29 a 10/100 PHY is never read for the fault";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 

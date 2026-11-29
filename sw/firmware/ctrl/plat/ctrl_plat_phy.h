@@ -57,6 +57,21 @@
 // advertisement is THE OUTCOME's, below; a PHY that never takes a write is
 // restarted at each try.
 //
+// THE PREFERENCE (#1032). MASTER-SLAVE resolution (IEEE 802.3 40.5.1.2)
+// decides by manual configuration first, then by port type, a multiport
+// device (9.10 set) MASTER against a single-port one, and only between two of
+// one type by their random seeds; a configuration fault (10.15) restarts the
+// negotiation. On the bench the board's RTL8211E, single-port by default,
+// faulted against an inline tap's port, then dropped its own 1000BASE-T
+// advertisement for seconds at a time, and resolved 1000BASE-T at every try
+// once multiport. So the advertisement writes 9.10 as THE PREFERENCE: the
+// PHY's own port type, as register 9 first reads, until a poll reads a
+// configuration fault on a link down (register 10 after the current BMSR,
+// one frame, on a PHY the advertisement is for); each such fault flips it and
+// owes the advertisement with its restart, counted (ms_faults, saturating), so
+// a partner of either port type resolves within one more negotiation. Manual
+// configuration (9.12, 9.11) is kept as read.
+//
 // THE LINK BEFORE THE FIRST POLL (#972). Where this poll owns the word, the
 // split placement with an MDIO pair, milan_mac_link_status resets to link
 // down (milan_soc.py's MilanMAC, sw/litex/mac_link_status.py), and arming
@@ -208,6 +223,8 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_ANAR_100_FULL 0x0100u   // Table 28B-1: A3, 100BASE-TX full duplex
 #define CTRL_PLAT_PHY_ANAR_RESERVED 0x4000u
 #define CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE 0x1c00u
+#define CTRL_PLAT_PHY_GCTRL_MANUAL 0x1800u      // 9.12 manual MASTER-SLAVE configuration, 9.11 its value
+#define CTRL_PLAT_PHY_GCTRL_PORT_TYPE 0x0400u   // 9.10: multiport (prefers MASTER), else single-port
 #define CTRL_PLAT_PHY_GCTRL_1000_FULL 0x0200u
 #define CTRL_PLAT_PHY_GCTRL_1000_HALF 0x0100u
 #define CTRL_PLAT_PHY_GSTAT_FAULT 0x8000u
@@ -233,6 +250,8 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_ADV_RENEGOTIATE 0x2u
 #define CTRL_PLAT_PHY_ADV_NONE 0x4u
 #define CTRL_PLAT_PHY_ADDRESSES 32u
+// THE PREFERENCE before register 9 was first read: the port type is then the PHY's own.
+#define CTRL_PLAT_PHY_PORT_UNREAD 0xffu
 // A half period's least length, as the reciprocal of a time: 1 / 200 ns (the file's head, THE BIT).
 #define CTRL_PLAT_PHY_HALF_HZ 5000000u
 // The turns arming times (THE BIT): long against the clock's microsecond, short beside the boot.
@@ -278,7 +297,8 @@ enum ctrl_plat_phy_stage {
 	CTRL_PLAT_PHY_ADV_SET_LOCAL,    // write 4: no 10/100, no reserved bit
 	CTRL_PLAT_PHY_ADV_RESTART,      // write 0: autonegotiation enabled and restarted
 	CTRL_PLAT_PHY_ADV_CHECK_LOCAL,  // read 4 back
-	CTRL_PLAT_PHY_ADV_CHECK_GIG     // read 9 back: verified, or owed again
+	CTRL_PLAT_PHY_ADV_CHECK_GIG,    // read 9 back: verified, or owed again
+	CTRL_PLAT_PHY_FAULT             // THE PREFERENCE: the 1000BASE-T status on a link down
 };
 
 struct ctrl_plat_phy {
@@ -292,6 +312,8 @@ struct ctrl_plat_phy {
 	uint8_t adv;            // THE ADVERTISEMENT: 0 verified, else CTRL_PLAT_PHY_ADV_* (owed, or not the PHY's)
 	uint8_t resume;         // the stage the poll takes after the advertisement
 	uint16_t renegotiations;   // THE OUTCOME's restarts owed, saturating
+	uint8_t multiport;      // THE PREFERENCE: register 9.10 written, 0 or CTRL_PLAT_PHY_PORT_UNREAD until 9 is read
+	uint8_t ms_faults;      // MASTER-SLAVE configuration faults read on a link down, saturating
 	uint32_t spin;          // the turns of a half period
 	uint32_t started;       // the clock as the last poll took its first frame, in microseconds
 	uint32_t published;     // the word last published by a poll

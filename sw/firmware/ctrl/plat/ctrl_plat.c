@@ -375,9 +375,10 @@ static bool compose(struct ctrl_plat *p)
 }
 
 // THE PHY READOUT (#1032): milan_phy owes the poll a dump, then prints it once complete, with the poll's own state
-// and its last BMSR: the address and whether a PHY answered there, the advertisement's state and the restarts THE
-// OUTCOME owed, the published link word, and the clock at the dump, microseconds. A register that was not
-// acknowledged prints as ----. An unarmed poll has no PHY to read.
+// and its last BMSR: the address and whether a PHY answered there, the advertisement's state, the restarts owed
+// (THE OUTCOME's and THE PREFERENCE's), the MASTER-SLAVE faults read and the port type preferred (01 multiport, ff
+// the PHY's own before register 9 is read), the published link word, the clock at the dump, microseconds, and THE
+// REASON. A register that was not acknowledged prints as ----. An unarmed poll has no PHY to read.
 static void reg(struct ctrl_plat_console *c, unsigned r, int32_t v, const char *sep)
 {
 	ctrl_plat_console_puts(c, "R");
@@ -420,6 +421,10 @@ static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line
 	ctrl_plat_console_hex(c, phy->adv, 2u);
 	ctrl_plat_console_puts(c, " RENEG=");
 	ctrl_plat_console_hex(c, phy->renegotiations, 4u);
+	ctrl_plat_console_puts(c, " MSF=");
+	ctrl_plat_console_hex(c, phy->ms_faults, 2u);
+	ctrl_plat_console_puts(c, " MP=");
+	ctrl_plat_console_hex(c, phy->multiport, 2u);
 	ctrl_plat_console_puts(c, " LINK=");
 	ctrl_plat_console_hex(c, phy->published, 8u);
 	ctrl_plat_console_puts(c, " US=");

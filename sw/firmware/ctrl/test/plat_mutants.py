@@ -449,7 +449,8 @@ def phy_mutants(mutant: type) -> tuple:
 
 #: THE ADVERTISEMENT's writes and decisions (#840 on the split, #919), as ctrl_plat_phy.c's take() holds them.
 ANAR_MASK = "(uint32_t)phy->local & ~(CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT | CTRL_PLAT_PHY_ANAR_RESERVED)"
-GCTRL_SET = "((uint32_t)phy->gig & CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE) | CTRL_PLAT_PHY_GCTRL_1000_FULL :"
+GCTRL_SET = ("((uint32_t)phy->gig & CTRL_PLAT_PHY_GCTRL_MANUAL) | port_type(phy, (uint32_t)phy->gig) |\n"
+             "\t\t\t\t\tCTRL_PLAT_PHY_GCTRL_1000_FULL :")
 RESTART_BITS = "| CTRL_PLAT_PHY_BMCR_AN_ENABLE | CTRL_PLAT_PHY_BMCR_AN_RESTART) &"
 HELD = ("(phy->adv & CTRL_PLAT_PHY_ADV_RENEGOTIATE) == 0u && negotiating((uint32_t)phy->control) &&\n"
         "\t\t    advertised(phy, (uint32_t)phy->local, (uint32_t)phy->gig)")
@@ -518,7 +519,7 @@ def advertisement_mutants(mutant: type) -> tuple:
         m("plat-phy-master-slave-dropped", PHY, GCTRL_SET, GCTRL_SET.replace("(uint32_t)phy->gig &", "0u &"),
           "platboot1", P11, "P11 MASTER-SLAVE kept"),
         m("plat-phy-test-mode-kept", PHY, GCTRL_SET,
-          GCTRL_SET.replace("CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE)", "(CTRL_PLAT_PHY_GCTRL_MASTER_SLAVE | 0xe000u))"),
+          GCTRL_SET.replace("CTRL_PLAT_PHY_GCTRL_MANUAL)", "(CTRL_PLAT_PHY_GCTRL_MANUAL | 0xe000u))"),
           "platboot1", P11, "P11 the test mode cleared"),
         m("plat-phy-not-restarted", PHY, RESTART_BITS, RESTART_BITS.replace(" | CTRL_PLAT_PHY_BMCR_AN_RESTART", ""),
           "platboot1", P11, "P11 autonegotiation restarted"),
@@ -610,6 +611,9 @@ P25 = "PlatPhy.P25TheSpeedsResolveTheHighestCommonMode"
 P26 = "PlatPhy.P26TheOutcomeWith100BaseTxAdvertised"
 P27 = "PlatPhy.P27TheReasonNamesTheLink"
 P28 = "PlatPhy.P28TheReadoutReadsItsRegistersBetweenPolls"
+P29 = "PlatPhy.P29AMasterSlaveFaultFlipsThePortType"
+FAULT_READ = ("\t\tif (next == CTRL_PLAT_PHY_IDLE && u < 0xffffu && phy->adv != CTRL_PLAT_PHY_ADV_NONE) {\n"
+              "\t\t\tnext = CTRL_PLAT_PHY_FAULT;\n\t\t}\n")
 
 
 def speeds_mutants(mutant: type) -> tuple:
@@ -620,7 +624,8 @@ def speeds_mutants(mutant: type) -> tuple:
     return (
         m("plat-phy-100fd-not-advertised", PHY, SET_LOCAL_100, SET_LOCAL_100.replace(" | below(phy) :", " :"),
           "platboot1", P24, "P24 100BASE-TX full duplex alone below 1000 Mb/s"),
-        m("plat-phy-1000fd-not-advertised", PHY, GCTRL_SET, GCTRL_SET.replace(" | CTRL_PLAT_PHY_GCTRL_1000_FULL :", " :"),
+        m("plat-phy-1000fd-not-advertised", PHY, GCTRL_SET,
+          GCTRL_SET.replace(" |\n\t\t\t\t\tCTRL_PLAT_PHY_GCTRL_1000_FULL :", " :"),
           "platboot1", P24, "P24 1000BASE-T full duplex and not half",
           also=(("platboot1", P11, "P11 1000BASE-T full duplex advertised"),)),
         m("plat-phy-100hd-advertised", PHY, BELOW,
@@ -649,6 +654,19 @@ def speeds_mutants(mutant: type) -> tuple:
           "P27 MSFAULT"),
         m("plat-srp-rate-fixed", PLAT, RATE, "\t\t(void)word;\n", "platboot1", "Phy.L7SrpAdmitsAtThePublishedRate",
           "L7 100BASE-TX: 100 Mb/s"),
+        # THE PREFERENCE (#1032): the fault never read, never flipped, never restarted; the port type not written
+        m("plat-phy-fault-unread", PHY, FAULT_READ, "", "platboot1", P29,
+          "P29 a configuration fault on a link down flips the port type to multiport"),
+        m("plat-phy-fault-not-flipped", PHY, "\t\t\tphy->multiport ^= 1u;\n", "", "platboot1", P29,
+          "P29 a configuration fault on a link down flips the port type to multiport"),
+        m("plat-phy-fault-not-restarted", PHY, "\t\t\t\t++phy->ms_faults;\n\t\t\t}\n\t\t\towed = true;\n",
+          "\t\t\t\t++phy->ms_faults;\n\t\t\t}\n", "platboot1", P29, "P29 and negotiation restarts with it"),
+        m("plat-phy-port-type-unwritten", PHY, " | port_type(phy, (uint32_t)phy->gig) |", " |", "platboot1", P29,
+          "P29 a configuration fault on a link down flips the port type to multiport",
+          also=(("platboot1", P11, "P11 MASTER-SLAVE kept"),)),
+        m("plat-phy-port-type-unverified", PHY,
+          " &&\n\t       (gctrl & CTRL_PLAT_PHY_GCTRL_PORT_TYPE) == port_type(phy, gctrl);", ";", "platboot1", P29,
+          "P29 the flipped port type is verified and held"),
     )
 
 

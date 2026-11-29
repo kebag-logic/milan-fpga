@@ -394,7 +394,7 @@ LEDGERED: dict[str, Ledgered] = {
                                             "ctrl_plat at its measured 22,016 B, by the same rule: debt of 9.0 "
                                             "RAMB36 owed to the hybrid XIP lane's issue; and 65.5 with the PHY "
                                             "poll's register readout and its 100BASE-TX full duplex advertisement "
-                                            "(#1032), 149,180 B of rom and 117,824 B of sram, its sram a granule "
+                                            "(#1032), 149,452 B of rom and 117,824 B of sram, its sram a granule "
                                             "past the 65.0 it held, ctrl_plat at its measured 22,080 B, by the "
                                             "same rule: debt of 9.5 RAMB36 owed to the hybrid XIP lane's issue"),
     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
@@ -448,7 +448,7 @@ LEDGERED: dict[str, Ledgered] = {
                                            "holds, and 100,224 B of sram, ctrl_plat at its measured 19,264 B, by "
                                            "the same rule: ROM debt of 5.0 RAMB36 owed to the hybrid XIP lane's "
                                            "issue; and 61.5 with the PHY poll's register readout and its "
-                                           "100BASE-TX full duplex advertisement (#1032), 149,580 B of rom, 76 B "
+                                           "100BASE-TX full duplex advertisement (#1032), 149,852 B of rom, 348 B "
                                            "past the 149,504 B 61.0 holds, and 100,288 B of sram, ctrl_plat at its "
                                            "measured 19,328 B, by the same rule: ROM debt of 5.5 RAMB36 owed to "
                                            "the hybrid XIP lane's issue"),

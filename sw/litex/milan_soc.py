@@ -1805,6 +1805,14 @@ class MilanMAC(LiteXModule):
                 "set_clock_groups -logically_exclusive "
                 "-group [get_clocks -of_objects [get_ports eth_clocks%d_rx]] "
                 "-group [get_clocks -of_objects [get_ports eth_clocks%d_tx]]" % (phy_index, phy_index))
+            # The board puts RXC and TXC in opposite halves of the die, and one BUFGCTRL reaches
+            # clock-capable pins of its own half alone (UG472, the clock placer's
+            # rule_gclkio_bufg). RXC, 125 MHz under GMII, keeps the dedicated route; TXC, 25 MHz
+            # and only under MII, reaches the select through the fabric, its delay timed by STA
+            # like any other route of that clock.
+            platform.toolchain.additional_xdc_commands.add(
+                "set_property CLOCK_DEDICATED_ROUTE FALSE "
+                "[get_nets -of_objects [get_pins eth_tx_bufgctrl/I1]]")
         # MII keeps its legacy asynchronous clock groups. GMII's bounded
         # exceptions are installed by the SoC using its actual CRG signals;
         # hand-written generated-clock names silently dropped them (#607).
