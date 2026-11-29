@@ -16,7 +16,9 @@ RTL = $(HDL)/ieee8021as/ptp_timestamp/timestamp_counter.sv $(HDL)/common/cdc_han
       $(HDL)/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv $(HDL)/ieee8021as/gptp_tsu/KL_gptp_tsu.sv \
       $(HDL)/milan/KL_ctrl_split.sv $(ROOT)/third_party/verilog-axis/rtl/axis_fifo.v tb_gptp_sw.sv
 # the mailbox driver from a copy of its directory holding the two-interface contract (gen_mailbox.py
-# --variant-interfaces 2): its own quoted include of mbx_contract.h finds that one, not the tracked one-interface header
+# --variant-interfaces 2): its own quoted include of mbx_contract.h finds that one, not the tracked one-interface header.
+# MBX_IF is that count: make dp DP_IF=1 sets it to 1, the one-interface contract (one MDIR and DPMDIR a count)
+MBX_IF ?= 2
 MBX = $(GEN)/mbx
 FW_SRC = $(FW)/gptp/gptp.c $(FW)/gptp/gptp_mbx.c $(FW)/loop/ctrl_loop.c $(MBX)/mbx.c $(FW)/host/mbx_model.c \
          $(FW)/host/mbx_plat_host.c
@@ -45,7 +47,7 @@ all: run
 # or an old driver: the copy is the bench's, not the tree's
 $(MBX)/mbx_contract.h: $(ROOT)/sw/mailbox/mailbox.yaml $(wildcard $(ROOT)/sw/mailbox/*.py) \
                        $(wildcard $(FW)/mbx/*.c $(FW)/mbx/*.h)
-	python3 -B $(ROOT)/sw/mailbox/gen_mailbox.py --variant-interfaces 2 --out $(GEN)
+	python3 -B $(ROOT)/sw/mailbox/gen_mailbox.py --variant-interfaces $(MBX_IF) --out $(GEN)
 	rm -rf $(MBX) && cp -r $(abspath $(FW))/mbx $(MBX) && cp $(GEN)/mbx_contract.h $(MBX)/mbx_contract.h
 
 # the firmware is C11: built by the C compiler, as the firmware gates build it, and linked into the bench
@@ -60,8 +62,8 @@ stack-pin:
 $(FW_OBJ) build: | stack-pin
 
 build: $(FW_OBJ)
-	$(VERILATOR) $(VFLAGS) --top-module tb_gptp_sw --Mdir $(MDIR) -I$(HDL)/common $(RTL) sim_main.cpp \
-	  -LDFLAGS "$(abspath $(FW_OBJ))" -o Vtb_gptp_sw
+	$(VERILATOR) $(VFLAGS) $(if $(STAMPS),-CFLAGS "-Wall -Wextra $(STAMP_CFLAGS)") --top-module tb_gptp_sw --Mdir $(MDIR) \
+	  -I$(HDL)/common $(RTL) sim_main.cpp -LDFLAGS "$(abspath $(FW_OBJ)) $(STAMP_LDFLAGS)" -o Vtb_gptp_sw
 
 run: build
 	$(MDIR)/Vtb_gptp_sw $(RUN)
@@ -90,9 +92,14 @@ lclk-unit: $(LMDIR)/fw/lclk_conv.o
 	  -LDFLAGS "$(abspath $(LMDIR)/fw/lclk_conv.o)" -o Vstage
 	$(LMDIR)/unit/Vstage
 
-# #962 round 2: the two-interface closed loop on the PRODUCT datapath (tb_gptp_sw_dp.sv): milan_datapath at two
-# interfaces, its file list the RTL source-list gate's own closure (scripts/check_rtl_source_lists.py --files), the
-# platform's PTP HAL (plat/ctrl_plat_csr.c) linked in. `make dp-run RUN=slave` runs it.
+# #962 round 2: the closed loop on the PRODUCT datapath (tb_gptp_sw_dp.sv): milan_datapath at DP_IF interfaces (2,
+# the two-interface shapes; 1, the one-interface datapath, interface 0's reference), its file list the RTL
+# source-list gate's own closure (scripts/check_rtl_source_lists.py --files), the platform's PTP HAL
+# (plat/ctrl_plat_csr.c) linked in. `make dp-run RUN=slave` runs it; DP_IF=1 wants its own MDIR and DPMDIR.
+DP_IF ?= 2
+ifneq ($(filter dp dp-run,$(MAKECMDGOALS)),)
+MBX_IF = $(DP_IF)
+endif
 DPMDIR ?= ./obj_dp
 # DP_EXCLUDE/DP_EXTRA: dp_mutants.py swaps one closure file for its planted copy
 DP_EXCLUDE ?=
@@ -105,6 +112,10 @@ DP_RTL = $(HDL)/common/cdc_handshake.sv $(HDL)/common/cdc_pulse.sv $(HDL)/ieee80
          tb_gptp_sw_dp.sv
 DP_VFLAGS = $(filter-out -Werror-PINMISSING -Wall,$(VFLAGS)) -Wno-PINMISSING -Wno-lint -Wno-style
 DP_FW_OBJ = $(FW_OBJ) $(DPMDIR)/fw/ctrl_plat_csr.o
+# STAMPS=1: the stamp census (sim_main.cpp, GPTP_SW_STAMPS), in `build` or `dp`; one MDIR or DPMDIR a setting
+STAMP_CFLAGS = $(if $(STAMPS),-DGPTP_SW_STAMPS)
+STAMP_LDFLAGS = $(if $(STAMPS),-Wl$(comma)--wrap=gptp_port_ts)
+comma := ,
 
 $(DPMDIR)/fw/ctrl_plat_csr.o: $(FW)/plat/ctrl_plat_csr.c $(FW)/plat/ctrl_plat_csr.h
 	@mkdir -p $(DPMDIR)/fw
@@ -112,9 +123,9 @@ $(DPMDIR)/fw/ctrl_plat_csr.o: $(FW)/plat/ctrl_plat_csr.c $(FW)/plat/ctrl_plat_cs
 	  -c $(abspath $(FW))/plat/ctrl_plat_csr.c -o $@
 
 dp: $(DP_FW_OBJ)
-	$(VERILATOR) $(DP_VFLAGS) -CFLAGS "-Wall -Wextra -DGPTP_SW_DP -I$(abspath $(FW))/plat" \
-	  --top-module tb_gptp_sw_dp --prefix Vtb_gptp_sw --Mdir $(DPMDIR) $(DP_INC) $(DP_FILES) $(DP_RTL) sim_main.cpp \
-	  -LDFLAGS "$(abspath $(DP_FW_OBJ))" -o Vtb_gptp_sw
+	$(VERILATOR) $(DP_VFLAGS) -CFLAGS "-Wall -Wextra -DGPTP_SW_DP -DGPTP_SW_DP_IF=$(DP_IF) $(STAMP_CFLAGS) -I$(abspath $(FW))/plat" \
+	  -GN_IF=$(DP_IF) --top-module tb_gptp_sw_dp --prefix Vtb_gptp_sw --Mdir $(DPMDIR) $(DP_INC) $(DP_FILES) $(DP_RTL) sim_main.cpp \
+	  -LDFLAGS "$(abspath $(DP_FW_OBJ)) $(STAMP_LDFLAGS)" -o Vtb_gptp_sw
 
 dp-run: dp
 	$(DPMDIR)/Vtb_gptp_sw $(RUN)
