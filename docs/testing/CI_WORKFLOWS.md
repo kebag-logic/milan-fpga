@@ -209,6 +209,8 @@ They run on every pull request, documentation-only ones included:
   A run that reaches its bound fails as `NO VERDICT`, naming the test or control.
   The bound guards a hang and decides no verdict: 1800 s for `test_sim_pool.py` and 300 s for each control.
   On a host loaded past its 96 CPUs, `test_sim_pool.py` took 53 to 301 s and the slowest control 3.4 s.
+- `RV32 builder flag gate` (#723) runs `sw/firmware/ctrl/test/check_rv32_flags.py` and its `--selftest`.
+  A firmware builder that spells its own RV32 target or stack-protector flag fails without a stated reason.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.

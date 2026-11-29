@@ -511,6 +511,15 @@ jobs:
       - name: Datapath leg runner tests
         run: scripts/run_sim_pool_tests.sh
 
+      # RV32 builder flag gate (#723): the firmware's RV32 builders take their
+      # target and stack-protector flags from ctrl_build.RV32_FLAGS. A builder
+      # spelling its own without a stated reason fails by name; the self-test
+      # plants each finding.
+      - name: RV32 builder flag gate
+        run: |
+          python3 sw/firmware/ctrl/test/check_rv32_flags.py
+          python3 sw/firmware/ctrl/test/check_rv32_flags.py --selftest
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
