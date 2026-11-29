@@ -133,7 +133,7 @@ SWITCH_MUTATIONS = [
         "switch_observer_not_switched",
         PLANE / "KL_gptp_gmii_launch.sv",
         "  assign delta_exp_w = (MII_SWITCH_P && mii_i) ?",
-        "  assign delta_exp_w = (1'b0) ?  // MUTATION",
+        "  assign delta_exp_w = (1'b0 /* MUTATION */) ?",
         "launch: an isolated exchange completes",
     ),
     (
