@@ -287,13 +287,13 @@ LEDGERED: dict[str, Ledgered] = {
                                               "accepted as debt owed to the cold-code-to-flash work (S14) or a "
                                               "second hart's own memory; fit and timing gate"),
     "platform-8x8-one-interface-gptp": Ledgered("target platform's 8x8, one interface, gPTP in firmware",
-                                                ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 20_416)), 64.5,
+                                                ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 20_480)), 64.5,
                                                 "#884's ruling of 2026-11-21, item 4: the gPTP port's 3.5 RAMB36 "
-                                                "(12,648 B of rom, 1,168 B of sram) over the 61.0 of the platform's "
-                                                "8x8 one-interface entry, 160,536 B of rom and 101,392 B of sram, "
-                                                "ctrl_plat at its measured 20,416 B, accepted as debt owed to the "
-                                                "cold-code-to-flash work (S14) or a second hart's own memory; fit "
-                                                "and timing gate"),
+                                                "(12,656 B of rom, 1,232 B of sram) over the 61.0 of the platform's "
+                                                "8x8 one-interface entry, 160,544 B of rom and 101,456 B of sram, "
+                                                "ctrl_plat at its measured 20,480 B (with THE ADMISSION's fields), "
+                                                "accepted as debt owed to the cold-code-to-flash work (S14) or a "
+                                                "second hart's own memory; fit and timing gate"),
     "8x8-one-interface": Ledgered("8x8, one interface", ((STAGE_SYMBOL, 14_250), ("image_allocation", 8)),
                                   59.0, "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 57.0 since "
                                         "#584 gave each 8x8 STREAM_PORT_INPUT an AUDIO_CLUSTER (Milan v1.2 5.3.3.8): "

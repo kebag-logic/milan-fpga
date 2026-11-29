@@ -561,6 +561,7 @@ TEST_F(Driver, D12OwnMacAndMismatchOnTheModel) {
 struct LoopProbe {
     unsigned rx;
     unsigned rx_acmp;          // the records of ACMP's channel, where a test binds it
+    std::string took;          // 'D' an ADP record, 'C' an ACMP one, in the order they were taken
     unsigned rx_aecp;          // the records of AECP's channel, where a test binds it
     bool aecp_busy;            // what the AECP channel's ready reports, inverted: true holds its records
     unsigned events;
@@ -608,6 +609,7 @@ LoopProbe probe;
 
 void probe_rx(void*, const mbx_frame*) {
     probe.rx++;
+    probe.took += 'D';
 }
 void probe_event(void*, const mbx_event*) {
     probe.events++;
@@ -655,6 +657,7 @@ bool probe_step(void*, std::uint32_t deadline) {
 
 void probe_rx_acmp(void*, const mbx_frame*) {
     probe.rx_acmp++;
+    probe.took += 'C';
 }
 
 void probe_rx_aecp(void*, const mbx_frame*) {
@@ -1941,5 +1944,77 @@ TEST_F(Loop, L24ARecordFollowsOnlyTheEventsPostedBeforeIt) {
     drain(&loop_);
     loop_.drain_ch = 0u;
 }
+
+#ifdef CTRL_LOOP_ADMISSION
+// THE ADMISSION (#884's ruling of 2026-11-29 on the gPTP image's share): a channel's record with a stated cost starts
+// only while the pass's remaining share, THE SHARE's deadline read as the pass starts less the clock, holds that cost;
+// otherwise it waits, its channel's bit kept, and the next pass with room takes it. Built in the images with gPTP and
+// in this arm, not in the portable one, which tests the loop as every other image builds it.
+TEST_F(Loop, L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt) {
+    drain(&loop_);
+    ASSERT_TRUE(ctrl_loop_set_step(&loop_, probe_step, nullptr, probe_clock, nullptr));
+    drain(&loop_);
+    std::uint8_t f[82];
+    build_frame(f, sizeof f, 0x22F0, 0xFA, 2);
+    mbx_model_advance_ms(&model, MBX_CH_ADP_RATE_REFILL_MS * MBX_CH_ADP_RATE_BURST);
+    drain(&loop_);
+    constexpr std::uint32_t kCost = 400u;
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, kCost);
+    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
+    unsigned rx = probe.rx;
+    // the pass reads its deadline, then the record's admission finds the share's remainder a microsecond short
+    probe.read_steps = {0u, CTRL_LOOP_SHARE_US - kCost + 1u};
+    static_cast<void>(ctrl_loop_service(&loop_));
+    probe.read_steps.clear();
+    EXPECT_EQ(probe.rx, rx) << "L29 a record whose cost the pass's remaining share does not hold waits";
+    EXPECT_NE(loop_.rx_left & (1u << MBX_CH_ADP), 0u) << "L29 its channel's bit is kept";
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.rx, rx + 1u) << "L29 the next pass with room takes it";
+    // exactly its cost left starts it
+    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
+    rx = probe.rx;
+    probe.read_steps = {0u, CTRL_LOOP_SHARE_US - kCost};
+    static_cast<void>(ctrl_loop_service(&loop_));
+    probe.read_steps.clear();
+    EXPECT_EQ(probe.rx, rx + 1u) << "L29 a record whose cost the remaining share holds starts";
+    // the channel with a stated cost is tier 1's last: a pass that starts its rotation at it serves the others first,
+    // and reads its admission against what their takes left
+    ASSERT_TRUE(ctrl_loop_bind_rx(&loop_, MBX_CH_ACMP, probe_rx_acmp, nullptr));
+    model.filter_en |= 1u << MBX_CH_ACMP;   // bound past the open, which opens the filter of what was bound by then
+    std::uint8_t a[82];
+    build_frame(a, sizeof a, 0x22F0, 0xFC, 2);
+    std::memset(a + 16, 0, sizeof a - 16u);   // the entity the loop opened as, which the filter's terms name
+    unsigned message = 0;
+    while (message < 16u && !mbx_model_rx(&model, a, sizeof a, 0)) {
+        a[15] = static_cast<std::uint8_t>(++message);
+    }
+    ASSERT_LT(message, 16u) << "(a message the channel takes)";
+    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
+    loop_.rx_from = MBX_CH_ADP;
+    probe.took.clear();
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.took, std::string("CD")) << "L29 the other channels' records first, then the stated channel's";
+    // and its admission is read once their takes are done: the share they leave short of its cost, it waits
+    ASSERT_TRUE(mbx_model_rx(&model, a, sizeof a, 0) || mbx_model_rx(&model, a, sizeof a, 0));
+    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
+    loop_.rx_from = MBX_CH_ADP;
+    probe.took.clear();
+    probe.read_steps = {0u, CTRL_LOOP_SHARE_US - kCost + 1u};
+    static_cast<void>(ctrl_loop_service(&loop_));
+    probe.read_steps.clear();
+    EXPECT_EQ(probe.took, std::string("C")) << "L29 the stated channel's record waits on what the others' takes left";
+    drain(&loop_);
+    EXPECT_EQ(probe.took, std::string("CD")) << "L29 (the waiting record taken by a pass with room)";
+    // a channel without a stated cost is taken at its cap whatever the share has left
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, 0u);
+    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
+    rx = probe.rx;
+    probe.read_steps = {0u, CTRL_LOOP_SHARE_US};
+    static_cast<void>(ctrl_loop_service(&loop_));
+    probe.read_steps.clear();
+    EXPECT_EQ(probe.rx, rx + 1u) << "L29 a record with no stated cost is taken as any channel's";
+    drain(&loop_);
+}
+#endif
 
 }  // namespace

@@ -25,9 +25,16 @@ def arm_model(tree: Tree) -> Outcome:
     return execute("model", link(tree, "model_suite", objs))
 
 
+#: The loop as the images with gPTP in firmware build it (ctrl_loop.h THE ADMISSION): this arm tests it so, and the
+#: portable arm tests the loop as every other image builds it.
+ADMISSION = ("-DCTRL_LOOP_ADMISSION",)
+
+
 def arm_port(tree: Tree) -> Outcome:
-    """The port layer, the driver and the loop."""
-    objs = firmware(tree, PORTABLE, "port") + compile_tests(tree, ("test_port_loop.cpp",), "port/tests")
+    """The port layer, the driver and the loop, the loop with THE ADMISSION (#884)."""
+    objs = (compile_c(tree, sources(tree, PORTABLE), "port", ADMISSION) +
+            compile_c(tree, sources(tree, HOST), "port/host", ADMISSION, measured=False) +
+            compile_tests(tree, ("test_port_loop.cpp",), "port/tests", ADMISSION))
     return execute("port", link(tree, "test_port_loop", objs))
 
 

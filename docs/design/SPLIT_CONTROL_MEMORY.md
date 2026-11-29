@@ -141,7 +141,7 @@ The other three are 8x8 images with gPTP in firmware, ledgered by [#884's ruling
 | `platform-8x8-one-interface` | the target platform's, one interface | `nvm_stage` of 14,250 B, `ctrl_plat` of 19,264 B | 61.0 |
 | `8x8-one-interface-gptp` | the size fixture's, one interface, built `--with-gptp` | `nvm_stage` of 14,250 B, `image_allocation` of 8 B, `image_gptp` of 1,104 B | 62.0 |
 | `8x8-two-interfaces-gptp` | the size fixture's, built `--with-gptp` | `nvm_stage` of 14,250 B, `image_allocation` of 16 B, `image_gptp` of 2,152 B | 66.5 |
-| `platform-8x8-one-interface-gptp` | the target platform's, one interface, built `--with-gptp` (the image of an SoC built `--sw-gptp`) | `nvm_stage` of 14,250 B, `ctrl_plat` of 20,416 B | 64.5 |
+| `platform-8x8-one-interface-gptp` | the target platform's, one interface, built `--with-gptp` (the image of an SoC built `--sw-gptp`) | `nvm_stage` of 14,250 B, `ctrl_plat` of 20,480 B | 64.5 |
 
 The size fixture's entry is 58.0 RAMB36, half a tile past the 57.5 of rulings 6412739248 and 6425357821 (#665): a TX record's commit judges its own move, which adds 112 to 120 B of `rom` to every image, and with tsn-c-stack `715589c` the fixture's 8x8 image with two interfaces passes the 122,880 B of `rom` that 57.5 holds ([section 5](#5-fit)).
 The platform's entry is 60.0 RAMB36, refused at 60.5, by the owner's [decision of 2026-11-12](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6824896581) for the flip: ROM debt of 4.0 RAMB36 owed to S14 ([section 5](#5-fit)).
@@ -773,10 +773,10 @@ These are the composed images' own figures, measured, not the PRs' figures added
 | 1x1, one interface (shipping) | 132,752 / 56,928 | 46.5 | 18,240 | within 56 |
 | 1x1, two interfaces | 133,456 / 59,360 | 47.5 | 20,032 | within 56 |
 | 8x8, one interface (shipping) | 147,888 / 100,224 | 61.0 | 19,264 | at its entry's 61.0, S14's debt |
-| 8x8, one interface, gPTP in firmware | 160,544 / 101,392 | 64.5 | 20,416 | at its entry's 64.5, #884's debt |
+| 8x8, one interface, gPTP in firmware | 160,544 / 101,456 | 64.5 | 20,480 | at its entry's 64.5, #884's debt |
 | 8x8, two interfaces (largest) | 147,520 / 117,824 | 65.5 | 22,080 | at its entry's 65.5, S14's debt |
 
-gPTP in firmware adds 12,656 B of `rom` and 1,168 B of `sram` to the 8x8 one-interface platform image (the ports, the adapter and the PTP block's driver; `ctrl_plat` 1,152 B more, the adapter a member): 3.5 RAMB36, as before the merge. The size fixture's 8x8 images built `--with-gptp` plan 62.0 and 66.5 RAMB36 at most over the harness's arms (`image_gptp` 1,104 and 2,152 B), 3.0 and 4.0 over the 59.0 and 62.5 of the same arms without gPTP; the two-interface one was 3.5 over before the merge.
+gPTP in firmware adds 12,656 B of `rom` and 1,232 B of `sram` to the 8x8 one-interface platform image (the ports, the adapter and the PTP block's driver; `ctrl_plat` 1,216 B more, the adapter a member, and the loop's admission fields, which only images with gPTP compile): 3.5 RAMB36, as before the merge. The size fixture's 8x8 images built `--with-gptp` plan 62.0 and 66.5 RAMB36 at most over the harness's arms (`image_gptp` 1,104 and 2,152 B), 3.0 and 4.0 over the 59.0 and 62.5 of the same arms without gPTP; the two-interface one was 3.5 over before the merge.
 
 Before: the base image's BIOS ROM took 16 RAMB36 and its SRAM 2, measured at `e8454e27`.
 One LiteX SRAM of the whole need of that revision's largest image, 221,728 B, took 64 RAMB36.

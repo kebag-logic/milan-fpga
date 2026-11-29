@@ -236,6 +236,14 @@ MUTANTS = (
            "now = l->clock(l->clock_ctx);\n\t\t\tif ((int32_t)(stop - now) < 0) {\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n",
            "(void)most;\n\t(void)stop;\n\tfor (unsigned k = 0; k < 64u; ++k) {\n\t\tuint32_t now = 0u;\n", "port",
            "Loop.L2PerPassRxBound", "L2 a pass takes at most"),
+    # THE ADMISSION (#884): a record with a stated cost started whatever the pass's remaining share holds
+    Mutant("admission-ignored", "loop/ctrl_loop.c",
+           "\t\t\tif ((int32_t)(l->deadline - now - l->rx[ch].cost_us) < 0) {\n\t\t\t\tbreak;\n\t\t\t}\n", "", "port",
+           "Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt", "L29 a record whose cost"),
+    # THE ADMISSION's channel back in tier 1's rotation, so its admission is read before the others' takes
+    Mutant("admission-not-last", "loop/ctrl_loop.c", "#ifdef CTRL_LOOP_ADMISSION\n\t\t\t    && l->rx[ch].cost_us == 0u\n"
+           "#endif\n", "", "port", "Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt",
+           "L29 the other channels' records first"),
     Mutant("poll-owes-nothing", "adp/adp_mbx.c", "\treturn owed;\n}", "\treturn false;\n}",
            "adp", "AdpOwed.E0toE3PendingWake",
            "E1 the loop does not sleep while a frame is owed"),

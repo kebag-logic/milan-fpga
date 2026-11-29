@@ -65,7 +65,7 @@ IMG_GPTP_1, IMG_GPTP_2 = 1_104, 2_152
 #: #884); and the 8x8 one-interface image built --with-gptp,
 #: its point PRODUCT_GPTP (the gPTP adapter a member, CTRL_PLAT_GPTP; #884).
 PLAT_1X1_1, PLAT_1X1_2, PLAT_8X8_1, PLAT_8X8_2 = 18_240, 20_032, 19_264, 22_080
-PRODUCT_GPTP, PLAT_8X8_1_GPTP = "platform-8x8-one-interface-gptp", 20_416
+PRODUCT_GPTP, PLAT_8X8_1_GPTP = "platform-8x8-one-interface-gptp", 20_480
 
 
 class Case(NamedTuple):
