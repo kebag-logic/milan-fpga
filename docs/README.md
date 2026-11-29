@@ -70,6 +70,7 @@ Publish conflicts before continuing.
 | Integrate the reference SoC | [LiteX SoC](litex/LITEX_SOC.md) |
 | Understand fabric time | [Fabric gPTP plane](design/GPTP_PLANE.md) |
 | Understand gPTP in firmware (the optimisation line) | [gPTP in firmware](design/GPTP_SOFTWARE.md) |
+| Choose the second MAC's time for two interfaces | [Second MAC, round 1, awaiting a decision](design/SECOND_MAC.md) |
 | Handle grandmaster loss | [Grandmaster recovery](design/GM_LOSS_RECOVERY.md) |
 | Reset on an AECP REBOOT | [End-station reset](design/REBOOT_RESET.md) |
 | Follow a stream's media clock | [Media-clock following, implemented](design/MEDIA_CLOCK_FOLLOWING.md) |

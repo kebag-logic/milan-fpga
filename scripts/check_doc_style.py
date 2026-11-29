@@ -30,6 +30,7 @@ DOCUMENTS = (
     ROOT / "docs" / "design" / "GPTP_PLANE.md",
     ROOT / "docs" / "design" / "TIME_SYNC.md",
     ROOT / "docs" / "design" / "GM_LOSS_RECOVERY.md",
+    ROOT / "docs" / "design" / "SECOND_MAC.md",
     ROOT / "docs" / "traceability" / "ieee8021as.md",
     ROOT / "docs" / "integration" / "INTEGRATION_GUIDE.md",
     ROOT / "docs" / "litex" / "CLOCK_DOMAINS.md",

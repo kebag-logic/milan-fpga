@@ -252,7 +252,7 @@ Each peer is an independent model with its own clock, a 300 ns link and Milan's 
 ## Open items
 
 - The fabric plane stays buildable on this line for the bench's A/B (ruling item 6); its RTL is deleted only after the in-house qualification passes as slave and as grandmaster (ruling item 3). Its suites and `tb/verilator/gptp_txts`, which grades the plane's ledger, move with it.
-- The split SoC's second MAC, and with it the second PHC and timestamp unit in the product build: #962 (cross-referenced to NFR-SCOUT-05); this line keeps one MAC, and the closed loop proves the replication.
+- The split SoC's second MAC, and with it the second PHC and timestamp unit in the product build: #962 (cross-referenced to NFR-SCOUT-05); this line keeps one MAC, and the closed loop proves the replication. Round 1 compares a PHC an interface with one LocalClock and a rate stage an interface ([second MAC](SECOND_MAC.md)).
 - The publication census elaborates the split with the plane; it rules the gPTP ports (`census_split.GPTP_SW_ONLY`). A `GPTP_SW_EN_P` shape is owed before this line merges onward: the census owner rules the rows the sw build ties off, and this line supplies the row list and applies the shape (#884's ruling of 2026-11-22, item 3).
 - The rows model counts no gPTP work: `gptp/` links only into a `--with-gptp` image, and no row's image is one.
 - The bench qualification of the 802.1AS clauses is owed before this line ships.
