@@ -41,7 +41,7 @@ Milan v1.2 8.3.4 runs one gPTP time-aware end station an AVB interface, with no 
 So each AVB interface has its own PHC and its own timestamp unit, one of each a MAC ([#884's ruling of 2026-11-21](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7067495546), item 5).
 The [stream engines](MARK_II_STREAM_ENGINES.md) already plan one PHC a port.
 The closed loop builds both, a PHC, a launch observer, a timestamp unit and a control tap an interface, and locks each port to its own grandmaster ([Verification](#verification)).
-The split SoC has one MAC today, so it builds one of each; the second MAC is an [open item](#open-items).
+A one-interface split SoC builds one of each. At the shapes that ship two interfaces, `milan_soc.py --ctrl-interfaces 2` builds a second MAC with its own PHC and timestamp unit ([second MAC](SECOND_MAC.md), design (a), #962).
 
 ## The timestamp unit
 
@@ -149,7 +149,7 @@ The platform's poll table is full besides (eight of eight), so the adapter could
 
 **In the platform image.** `ctrl_plat_image.py --with-gptp` builds `plat/ctrl_plat.c` with `CTRL_PLAT_GPTP`: one port an interface, each the EUI-64 of its interface's MAC (IEEE 802.1AS-2020 8.5.2.2), bound after the saved-state store's centisecond and before the mailbox opens.
 Its PHC is the PTP block: the rate is `PTP_ADJ`'s signed addend, a step is `PTP_OFFSET`'s delta at `PTP_CMD`'s adjtime strobe, and the PHC's rate is read from `PTP_INCR`'s reset value, the true clock period, without a divide (`ctrl_plat_csr.c`).
-The datapath has one PTP block, interface 0's; a port on another interface steers none until the second MAC.
+A one-interface datapath has one PTP block, interface 0's. A two-interface one has a block an interface, the second at `0x560` (`PTP1_P`), and port i steers block i, `CTRL_PLAT_CSR_PTP_STRIDE` past the first (#962).
 This is the image an SoC built `--sw-gptp` carries. An image without the flag excludes the firmware gPTP owner.
 The shared hot-list relearn changes code layout in both image variants.
 Measured by `plat_ledger.py` before the relearn at `a6323318` and after it at `631dc544`, the plain 1x1/1if platform image's `rom` grows from 126,632 to 126,640 B and the plain 8x8/2if image's from 140,952 to 140,960 B; their `sram` and RAMB36 allocations are unchanged ([platform memory](SPLIT_CONTROL_MEMORY.md#5-fit)).
@@ -252,7 +252,7 @@ Each peer is an independent model with its own clock, a 300 ns link and Milan's 
 ## Open items
 
 - The fabric plane stays buildable on this line for the bench's A/B (ruling item 6); its RTL is deleted only after the in-house qualification passes as slave and as grandmaster (ruling item 3). Its suites and `tb/verilator/gptp_txts`, which grades the plane's ledger, move with it.
-- The split SoC's second MAC, and with it the second PHC and timestamp unit in the product build: #962 (cross-referenced to NFR-SCOUT-05); this line keeps one MAC, and the closed loop proves the replication. Round 1 compares a PHC an interface with one LocalClock and a rate stage an interface ([second MAC](SECOND_MAC.md)).
+- The split SoC's second MAC, and with it the second PHC and timestamp unit in the product build: #962 (cross-referenced to NFR-SCOUT-05). Round 1 compared a PHC an interface with one LocalClock and a rate stage an interface; design (a) was chosen and round 2 builds it for the two-interface shapes ([second MAC](SECOND_MAC.md)).
 - The publication census elaborates the split with the plane; it rules the gPTP ports (`census_split.GPTP_SW_ONLY`). A `GPTP_SW_EN_P` shape is owed before this line merges onward: the census owner rules the rows the sw build ties off, and this line supplies the row list and applies the shape (#884's ruling of 2026-11-22, item 3).
 - The rows model counts no gPTP work: `gptp/` links only into a `--with-gptp` image, and no row's image is one.
 - The bench qualification of the 802.1AS clauses is owed before this line ships.

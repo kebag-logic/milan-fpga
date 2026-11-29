@@ -537,7 +537,7 @@ class MilanNIC(LiteXModule):
                  loopback_lane=False,
                  input_loopback_lane=False,
                  render_lpf=True, optional_blocks=None,
-                 entity_gen_dir=None, ctrl_split=False, gptp_sw=False):
+                 entity_gen_dir=None, ctrl_split=False, gptp_sw=False, ctrl_interfaces=1):
         # AECP IDENTIFY control level (Milan FR-MGT-01) - wired to a board LED
         # by the SoC so a controller's "identify" visibly blinks the device.
         self.identify = Signal()
@@ -564,7 +564,8 @@ class MilanNIC(LiteXModule):
                            input_loopback_lane=input_loopback_lane,
                            render_lpf=render_lpf, optional_blocks=optional_blocks,
                            entity_gen_dir=entity_gen_dir,
-                           ctrl_split=ctrl_split)
+                           ctrl_split=ctrl_split,
+                           ctrl_interfaces=ctrl_interfaces)
 
 
 # The milan_datapath source set (ordered: packages first) for the §A.9 wrapper.
@@ -881,7 +882,8 @@ def add_milan_datapath(host: Module, platform: object,
                        render_lpf: bool = True,
                        optional_blocks: dict[str, bool] | None = None,
                        entity_gen_dir: str | None = None,
-                       ctrl_split: bool = False) -> None:
+                       ctrl_split: bool = False,
+                       ctrl_interfaces: int = 1) -> None:
     """Instantiate `milan_datapath` and add its RTL sources  -  the single place the
     wrapper is wired, reused by the board SoC (`MilanNIC`) and the sim SoC
     (`milan_sim.py`). `axil` is the AXI-Lite CSR slave. `extra_ports`
@@ -1040,6 +1042,13 @@ def add_milan_datapath(host: Module, platform: object,
         if gptp_plane or not ctrl_split:
             raise ValueError("gPTP in firmware needs the split placement and no fabric gPTP plane")
         dp_params["p_GPTP_SW_EN_P"] = 1
+    # #962: a second AVB interface (milan_datapath N_IF_P = 2; design (a), a PHC and a timestamp unit an interface),
+    # emitted only when selected, so no one-interface build's generated top .v changes
+    if ctrl_interfaces != 1:
+        if ctrl_interfaces != 2 or not (ctrl_split and gptp_sw):
+            raise ValueError("a second AVB interface needs the split placement with gPTP in firmware, and the "
+                             f"shapes ship one or two; got {ctrl_interfaces}")
+        dp_params["p_N_IF_P"] = 2
     # issue #358: emitted ONLY when non-zero, so every board that applies no
     # correction keeps a byte-identical generated top .v and no existing
     # bitstream changes by this option existing - the same additive
@@ -1433,6 +1442,12 @@ def add_milan_datapath(host: Module, platform: object,
         ports["i_i_reboot_req"] = host.reboot_req
         for f in _CTRL_SPLIT_DATAPATH_SOURCES:
             platform.add_source(str(base / f))
+        if ctrl_interfaces == 2:
+            # interface 1's ctl ports (#962), named Signals the mailbox's crossing binds; none at one interface
+            host.ctl1 = {name: Signal(width, name=name) for name, width, _out in CTRL_IF1_PORTS}
+            ports.update({f"{'o' if out else 'i'}_{name}": host.ctl1[name] for name, _w, out in CTRL_IF1_PORTS})
+            for f in _CTRL_IF1_DATAPATH_SOURCES:
+                platform.add_source(str(base / f))
     host.specials += Instance("milan_datapath", **dp_params, **ports)
     # CBS slope timing: no XDC exception needed since the sequential slope
     # engine (credit_based_shaper.sv slope_engine, 2026-07-11). The old per-
@@ -1684,7 +1699,7 @@ class MilanMAC(LiteXModule):
     validated on hardware (there is no RGMII PHY to exercise in sim). See
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
-                 gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, **_rgmii):
+                 gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, with_icap=True, **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -2227,14 +2242,17 @@ class MilanMAC(LiteXModule):
         reboot_phy_hold_sys  = Signal()
         self.specials += MultiReg(self.reboot_phy_hold, reboot_phy_hold_sys, odomain="sys")
         self.sync += If(reboot_phy_hold_sys, self.phy.crg._reset.storage.eq(1))
-        self.specials += Instance("ICAPE2",
-            p_ICAP_WIDTH = "X32",
-            i_CLK   = ClockSignal(milan_cd),
-            i_CSIB  = self.icap_csib,
-            i_RDWRB = 0,
-            i_I     = self.icap_i,
-            o_O     = Signal(32),
-        )
+        # one ICAPE2 a device: a second MAC (#962, --ctrl-interfaces 2) is built without it, the reload staying
+        # interface 0's MAC's
+        if with_icap:
+            self.specials += Instance("ICAPE2",
+                p_ICAP_WIDTH = "X32",
+                i_CLK   = ClockSignal(milan_cd),
+                i_CSIB  = self.icap_csib,
+                i_RDWRB = 0,
+                i_I     = self.icap_i,
+                o_O     = Signal(32),
+            )
 
         self.dp_ports = dict(
             o_o_mac_reinit      = self.reinit,
@@ -2976,6 +2994,9 @@ _CTRL_SPLIT_DATAPATH_SOURCES = ["hdl/milan/KL_ctrl_split.sv",
                                 # gPTP in firmware's timestamp unit (milan_datapath GPTP_SW_EN_P, #884)
                                 "hdl/ieee8021as/gptp_tsu/KL_gptp_tsu.sv"]
 _CTRL_SPLIT_MAILBOX_SOURCES = ["hdl/milan/mailbox/KL_mbx_cdc_window.sv", "hdl/milan/mailbox/KL_mbx_cdc.sv"]
+#: #962: interface 1's time and control frames (milan_datapath N_IF_P = 2), added to a two-interface build only, so
+#: every one-interface export is unchanged
+_CTRL_IF1_DATAPATH_SOURCES = ["hdl/milan/KL_ctrl_if.sv"]
 #: milan_datapath's CTRL_ENTRIES_P: the sources and sinks per interface each
 #: per-entry ctl bus carries. The contract must carry exactly this many.
 CTRL_SPLIT_ENTRIES = 16
@@ -3021,6 +3042,37 @@ CTRL_SPLIT_PORTS = (
 )
 #: a timestamp unit's record on the crossing: {EGRESS, OK, MSG_TYPE, SEQUENCE_ID, STAMP} (MBX_TS_REC_BITS_C)
 CTRL_SPLIT_TS_REC_BITS = 86
+#: #962: interface 1's ctl ports (milan_datapath N_IF_P = 2): its control frames, its link and its timestamp
+#: unit's records, the slice of the mailbox's per-interface ports a second interface reaches. No face window,
+#: publication or event of the datapath's is per interface beyond the first: the firmware's requests for
+#: interface 1's face windows time out, as the contract defines for an absent answer.
+CTRL_IF1_PORTS = (
+    ("o_ctl1_rx_valid", 1, True), ("o_ctl1_rx_data", 8, True), ("o_ctl1_rx_last", 1, True),
+    ("i_ctl1_rx_ready", 1, False),
+    ("i_ctl1_tx_valid", 1, False), ("i_ctl1_tx_data", 8, False), ("i_ctl1_tx_last", 1, False),
+    ("o_ctl1_tx_ready", 1, True), ("o_ctl1_link_up", 1, True),
+    ("o_ctl1_ts_valid", 1, True), ("o_ctl1_ts_data", CTRL_SPLIT_TS_REC_BITS, True), ("i_ctl1_ts_take", 1, False),
+)
+#: #962: a second MilanMAC's datapath ports, renamed onto interface 1's (milan_datapath N_IF_P = 2): its streams,
+#: its launch observer's records and seal, its link. Its other ports (the reload, the events, the toggles) are
+#: interface 0's MAC's alone.
+_MAC1_DP_PORTS = {
+    "o_m_axis_mac_tx_tdata": "o_m_axis_mac1_tx_tdata", "o_m_axis_mac_tx_tkeep": "o_m_axis_mac1_tx_tkeep",
+    "o_m_axis_mac_tx_tvalid": "o_m_axis_mac1_tx_tvalid", "o_m_axis_mac_tx_tlast": "o_m_axis_mac1_tx_tlast",
+    "i_m_axis_mac_tx_tready": "i_m_axis_mac1_tx_tready",
+    "i_s_axis_mac_rx_tdata": "i_s_axis_mac1_rx_tdata", "i_s_axis_mac_rx_tkeep": "i_s_axis_mac1_rx_tkeep",
+    "i_s_axis_mac_rx_tvalid": "i_s_axis_mac1_rx_tvalid", "i_s_axis_mac_rx_tlast": "i_s_axis_mac1_rx_tlast",
+    "o_s_axis_mac_rx_tready": "o_s_axis_mac1_rx_tready",
+    "i_i_gptp_txrec_valid": "i_i_gptp1_txrec_valid", "i_i_gptp_txrec_kind": "i_i_gptp1_txrec_kind",
+    "i_i_gptp_txrec_oidx": "i_i_gptp1_txrec_oidx", "i_i_gptp_txrec_gen": "i_i_gptp1_txrec_gen",
+    "i_i_gptp_txrec_type": "i_i_gptp1_txrec_type", "i_i_gptp_txrec_seq": "i_i_gptp1_txrec_seq",
+    "i_i_gptp_txrec_delta": "i_i_gptp1_txrec_delta", "i_i_gptp_txrec_abort": "i_i_gptp1_txrec_abort",
+    "o_o_gptp_txseal_req": "o_o_gptp1_txseal_req", "o_o_gptp_txseal_gen": "o_o_gptp1_txseal_gen",
+    "i_i_gptp_txseal_ack": "i_i_gptp1_txseal_ack", "i_i_link_up": "i_i_link1_up",
+}
+#: ...and its clock domains, renamed so they stand beside the first MAC's
+_MAC1_DOMAINS = {"eth_tx": "eth1_tx", "eth_rx": "eth1_rx", "macsys": "mac1sys", "maceth_tx": "mac1eth_tx",
+                 "maceth_rx": "mac1eth_rx", "macdp": "mac1dp"}
 #: KL_mbx_cdc's datapath side, port by port: the ctl port it binds
 _CTRL_CDC_DP = {
     "d_pub_da_gate_o": "i_ctl_pub_da_gate", "d_pub_licence_o": "i_ctl_pub_licence",
@@ -3231,6 +3283,43 @@ def ctrl_mailbox_face_ports(contract: object) -> dict:
     return out
 
 
+class CtrlFrameMux(LiteXModule):
+    """#962: two interfaces' control frames onto KL_mbx's one frame port, and back (the two-interface split).
+
+    Receive: one whole frame at a time. An interface with a byte waiting is granted, in turn when both wait, and its
+    bytes are presented only once it is granted, so nothing under `m_valid` changes before KL_mbx takes the byte;
+    `m_if` names the granted interface for the whole frame, and the grant ends with the frame's last byte.
+    Transmit: each byte goes to the interface `t_if` names, and `t_ready` is that interface's.
+    All in one clock domain, the mailbox's.
+    """
+
+    def __init__(self) -> None:
+        self.rx = [stream.Endpoint([("data", 8)]) for _ in range(2)]    # sinks: each interface's bytes
+        self.tx = [stream.Endpoint([("data", 8)]) for _ in range(2)]    # sources: each interface's bytes
+        self.m_valid, self.m_ready, self.m_data, self.m_last, self.m_if = (Signal(), Signal(), Signal(8),
+                                                                          Signal(), Signal())
+        self.t_valid, self.t_ready, self.t_data, self.t_last, self.t_if = (Signal(), Signal(), Signal(8),
+                                                                          Signal(), Signal())
+        src = self.rx
+        cur, locked, last_if = self.m_if, Signal(), Signal()
+        self.comb += [
+            self.m_valid.eq(locked & Mux(cur, src[1].valid, src[0].valid)),
+            self.m_data.eq(Mux(cur, src[1].data, src[0].data)),
+            self.m_last.eq(Mux(cur, src[1].last, src[0].last)),
+            src[0].ready.eq(locked & ~cur & self.m_ready), src[1].ready.eq(locked & cur & self.m_ready),
+        ]
+        self.sync += If(~locked,
+                        If(src[0].valid | src[1].valid,
+                           cur.eq(Mux(src[0].valid & src[1].valid, ~last_if, src[1].valid)), locked.eq(1))
+                     ).Elif(self.m_valid & self.m_ready & self.m_last, locked.eq(0), last_if.eq(cur))
+        self.comb += [
+            self.tx[0].valid.eq(self.t_valid & ~self.t_if), self.tx[1].valid.eq(self.t_valid & self.t_if),
+            self.tx[0].data.eq(self.t_data), self.tx[1].data.eq(self.t_data),
+            self.tx[0].last.eq(self.t_last), self.tx[1].last.eq(self.t_last),
+            self.t_ready.eq(Mux(self.t_if, self.tx[1].ready, self.tx[0].ready)),
+        ]
+
+
 class CtrlMailbox(LiteXModule):
     """--ctrl-mailbox (#665): the packet mailbox on the CPU's Wishbone bus, and the split datapath's face.
 
@@ -3318,9 +3407,10 @@ class CtrlMailbox(LiteXModule):
 
     def _split(self, contract: object, dp: object, pub: dict, face: dict, side: dict) -> None:
         """Bind KL_mbx's datapath side to the split datapath's ctl ports, in place in pub, face and side."""
-        if contract.interfaces != 1:
-            raise ValueError(f"the split placement connects one datapath interface; the contract has "
-                             f"{contract.interfaces}")
+        n_if = contract.interfaces
+        if n_if != 1 and not (n_if == 2 and hasattr(dp, "ctl1")):
+            raise ValueError(f"the split placement connects one datapath interface, or two at a two-interface "
+                             f"shape (--ctrl-interfaces 2, #962); the contract has {n_if}")
         if (contract.pub_sources, contract.pub_sinks) != (CTRL_SPLIT_ENTRIES, CTRL_SPLIT_ENTRIES):
             raise ValueError(f"milan_datapath's ctl ports carry {CTRL_SPLIT_ENTRIES} sources and sinks "
                              f"(CTRL_ENTRIES_P); the contract has {contract.pub_sources} and {contract.pub_sinks}")
@@ -3339,12 +3429,22 @@ class CtrlMailbox(LiteXModule):
             ctl["i_ctl_tx_valid"].eq(tx.dp.valid), ctl["i_ctl_tx_data"].eq(tx.dp.data),
             ctl["i_ctl_tx_last"].eq(tx.dp.last), tx.dp.ready.eq(ctl["o_ctl_tx_ready"]),
         ]
-        side.update(i_rx_valid_i=rx.sys.valid, o_rx_ready_o=rx.sys.ready, i_rx_data_i=rx.sys.data,
-                    i_rx_last_i=rx.sys.last, o_tx_valid_o=tx.sys.valid, i_tx_ready_i=tx.sys.ready,
-                    o_tx_data_o=tx.sys.data, o_tx_last_o=tx.sys.last)
+        if n_if == 1:
+            side.update(i_rx_valid_i=rx.sys.valid, o_rx_ready_o=rx.sys.ready, i_rx_data_i=rx.sys.data,
+                        i_rx_last_i=rx.sys.last, o_tx_valid_o=tx.sys.valid, i_tx_ready_i=tx.sys.ready,
+                        o_tx_data_o=tx.sys.data, o_tx_last_o=tx.sys.last)
+        else:
+            rx1, tx1 = self._split_if1_frames(dp, side, rx, tx)
         # the rest through KL_mbx_cdc: the mailbox's outputs in, its inputs out
         link, gm_p, gm_id, gm_dom = Signal(), Signal(), Signal(64), Signal(8)
-        side.update(i_link_up_i=link, i_gm_change_p_i=gm_p, i_gm_id_i=gm_id, i_gptp_domain_i=gm_dom)
+        if n_if == 1:
+            side.update(i_link_up_i=link, i_gm_change_p_i=gm_p, i_gm_id_i=gm_id, i_gptp_domain_i=gm_dom)
+        else:
+            # interface 1's link through its own crossing; its grandmaster and domain are the firmware's (gPTP in
+            # firmware), so the datapath publishes none for it
+            link1 = Signal(name="mbx_link1_up")
+            side.update(i_link_up_i=Cat(link, link1), i_gm_change_p_i=Cat(gm_p, C(0, 1)),
+                        i_gm_id_i=Cat(gm_id, C(0, 64)), i_gptp_domain_i=Cat(gm_dom, C(0, 8)))
         regs = {r.name: r for r in contract.face_registers}
         widths = {"fw_ack_p_i": 1, "ctr_chg_p_i": 1, "ctr_chg_type_i": 16, "ctr_chg_index_i": 16,
                   "avb_chg_p_i": 1, "asp_chg_p_i": 1, "amap_wr_p_i": 1, "ts_valid_i": 1,
@@ -3378,6 +3478,63 @@ class CtrlMailbox(LiteXModule):
             i_m_pub_gptp_i=pub["o_pub_gptp_o"],
             o_m_link_up_o=link, o_m_gm_change_p_o=gm_p, o_m_gm_id_o=gm_id, o_m_gptp_domain_o=gm_dom,
             **mbx, **dps)
+        if n_if == 2:
+            self._split_if1_cdc(dp, face, link1)
+
+    def _split_if1_frames(self, dp: object, side: dict, rx: object, tx: object) -> tuple[object, object]:
+        """#962: interface 1's control frames beside interface 0's, into KL_mbx's one frame port with its interface.
+
+        Each interface's bytes cross in their own async FIFO. Receive takes one whole frame at a time: an
+        interface is granted while both wait in turn, and its bytes are presented only once granted, so nothing
+        under KL_mbx's valid changes before it takes the byte; `rx_if` names the granted interface for the whole
+        frame. Transmit goes to the interface `tx_if` names."""
+        c1, milan_cd = dp.ctl1, dp.milan_cd
+        rx1 = _axis_dp_cdc(self, "ctl1_rx_cdc", [("data", 8)], milan_cd, to_datapath=False)
+        tx1 = _axis_dp_cdc(self, "ctl1_tx_cdc", [("data", 8)], milan_cd, to_datapath=True)
+        self.comb += [
+            rx1.dp.valid.eq(c1["o_ctl1_rx_valid"]), rx1.dp.data.eq(c1["o_ctl1_rx_data"]),
+            rx1.dp.last.eq(c1["o_ctl1_rx_last"]), c1["i_ctl1_rx_ready"].eq(rx1.dp.ready),
+            c1["i_ctl1_tx_valid"].eq(tx1.dp.valid), c1["i_ctl1_tx_data"].eq(tx1.dp.data),
+            c1["i_ctl1_tx_last"].eq(tx1.dp.last), tx1.dp.ready.eq(c1["o_ctl1_tx_ready"]),
+        ]
+        mux = self.ctrl_frame_mux = CtrlFrameMux()
+        self.comb += [
+            mux.rx[0].valid.eq(rx.sys.valid), mux.rx[0].data.eq(rx.sys.data), mux.rx[0].last.eq(rx.sys.last),
+            rx.sys.ready.eq(mux.rx[0].ready),
+            mux.rx[1].valid.eq(rx1.sys.valid), mux.rx[1].data.eq(rx1.sys.data), mux.rx[1].last.eq(rx1.sys.last),
+            rx1.sys.ready.eq(mux.rx[1].ready),
+            tx.sys.valid.eq(mux.tx[0].valid), tx.sys.data.eq(mux.tx[0].data), tx.sys.last.eq(mux.tx[0].last),
+            mux.tx[0].ready.eq(tx.sys.ready),
+            tx1.sys.valid.eq(mux.tx[1].valid), tx1.sys.data.eq(mux.tx[1].data), tx1.sys.last.eq(mux.tx[1].last),
+            mux.tx[1].ready.eq(tx1.sys.ready),
+        ]
+        side.update(i_rx_valid_i=mux.m_valid, o_rx_ready_o=mux.m_ready, i_rx_data_i=mux.m_data,
+                    i_rx_last_i=mux.m_last, i_rx_if_i=mux.m_if, o_tx_valid_o=mux.t_valid, i_tx_ready_i=mux.t_ready,
+                    o_tx_data_o=mux.t_data, o_tx_last_o=mux.t_last, o_tx_if_o=mux.t_if)
+        return rx1, tx1
+
+    def _split_if1_cdc(self, dp: object, face: dict, link1: Signal) -> None:
+        """#962: interface 1's link and timestamp records through a second KL_mbx_cdc, into KL_mbx's interface-1
+        slices. Every other input of that crossing is held 0 and every other output is read by nothing, so it
+        prunes to these two crossings: interface 1 has no face window, publication or event of the datapath's."""
+        c1, milan_cd = dp.ctl1, dp.milan_cd
+        ts_v0, ts_d0 = face["i_ts_valid_i"], face["i_ts_data_i"]
+        ts_v1 = Signal(name="mbx_ts1_valid")
+        ts_d1 = Signal(CTRL_SPLIT_TS_REC_BITS, name="mbx_ts1_data")
+        face["i_ts_valid_i"] = Cat(ts_v0, ts_v1)
+        face["i_ts_data_i"] = Cat(ts_d0, ts_d1)
+        held = {("i_" + p): 0 for p in (*_CTRL_CDC_MBX, *_CTRL_CDC_DP) if p.endswith("_i")}
+        held.update({f"i_m_pub_{n}_i": 0 for n in ("da_gate", "licence", "talker_decl", "src_sid", "idle_slope_bps",
+                                                  "dom_vid", "dom_prio", "dom_adopted", "bound", "sid_valid",
+                                                  "started", "sid", "gptp")})
+        held.update(i_m_fw_restore_i=0, i_m_fw_nvm_i=0)
+        held.update(i_m_ts_take_p_i=face["o_ts_take_p_o"][1], i_d_ts_valid_i=c1["o_ctl1_ts_valid"],
+                    i_d_ts_data_i=c1["o_ctl1_ts_data"], i_d_link_up_i=c1["o_ctl1_link_up"])
+        self.specials += Instance("KL_mbx_cdc", name="mbx_cdc_if1",
+            i_sys_clk_i=ClockSignal("sys"), i_sys_rst_n=~ResetSignal("sys"),
+            i_dp_clk_i=ClockSignal(milan_cd), i_dp_rst_n=~ResetSignal(milan_cd),
+            o_m_ts_valid_o=ts_v1, o_m_ts_data_o=ts_d1, o_d_ts_take_p_o=c1["i_ctl1_ts_take"], o_m_link_up_o=link1,
+            **held)
 
 
 class CtrlReboot(LiteXModule):
@@ -3406,14 +3563,35 @@ def add_ctrl_reboot(soc: SoCCore) -> Signal:
     return soc.ctrl_reboot.req.storage
 
 
-def add_ctrl_mailbox(soc: SoCCore, platform: object, sys_clk_freq: int, dp: object = None) -> None:
+def add_ctrl_mailbox(soc: SoCCore, platform: object, sys_clk_freq: int, dp: object = None,
+                     interfaces: int = 1, variant_dir: object = None) -> None:
     """Add the mailbox's sources, its Wishbone window, its CSR bank and its interrupt, the REBOOT
-    reset port, and with a split datapath `dp` the crossing to its ctl ports and its REBOOT request."""
-    for f in _CTRL_MAILBOX_SOURCES + (_CTRL_SPLIT_MAILBOX_SOURCES if dp is not None else []):
-        platform.add_source(str(REPO_ROOT / f))
+    reset port, and with a split datapath `dp` the crossing to its ctl ports and its REBOOT request.
+
+    At a two-interface shape (`interfaces` 2, #962) the mailbox is the contract's own two-interface variant:
+    sw/mailbox/gen_mailbox.py writes its package and skeleton into `variant_dir`, the build's, never the tree,
+    cross-checked, and the build compiles them in place of the tracked one-interface pair. mailbox.yaml is
+    unchanged."""
+    contract = ctrl_mailbox_contract()
+    sources = [str(REPO_ROOT / f) for f in
+               _CTRL_MAILBOX_SOURCES + (_CTRL_SPLIT_MAILBOX_SOURCES if dp is not None else [])]
+    if interfaces != 1:
+        if interfaces != 2 or dp is None or variant_dir is None:
+            raise ValueError("a two-interface mailbox needs the split datapath and a build directory for its "
+                             f"variant; got {interfaces} interfaces")
+        import gen_mailbox   # sw/mailbox, on the path ctrl_mailbox_contract() put it
+        from mailbox_model import with_interfaces
+        found = gen_mailbox.write_variant(contract, interfaces, Path(variant_dir))
+        if found:
+            raise ValueError("the two-interface mailbox variant does not cross-check: " + "; ".join(found))
+        tracked = {str(REPO_ROOT / "hdl/milan/mailbox" / n): str(Path(variant_dir) / n)
+                   for n in ("KL_mbx_pkg.sv", "KL_mbx.sv")}
+        sources = [tracked.get(f, f) for f in sources]
+        contract = with_interfaces(contract, interfaces)
+    for f in sources:
+        platform.add_source(f)
     # A NEW CSR BANK MUST NOT MOVE AN OLD ONE (the ppmem note above): pinned
     # below the observer's page, where automatic allocation reaches last.
-    contract = ctrl_mailbox_contract()
     soc.csr.add("ctrl_mbx", n=soc.csr.n_locs - 2)
     dma = add_ctrl_mailbox_dma(soc, (contract.window_bytes // 4 - 1).bit_length(), soc.csr.n_locs - 3)
     soc.ctrl_mbx = CtrlMailbox(sys_clk_freq, contract, dma, dp=dp)
@@ -3687,7 +3865,7 @@ class MilanSoC(SoCCore):
                  gptp_ingress_lat_ns=0, gptp_egress_lat_ns=0,
                  render_lpf=True, optional_blocks=None,
                  entity_gen_dir=None, ctrl_mailbox=False, ctrl_firmware=None, ctrl_cpu_cd=None,
-                 gptp_sw=False,
+                 gptp_sw=False, ctrl_interfaces=1, ctrl_variant_dir=None,
                  **kwargs):
         self._cpu_xlen = int(xlen)
         if software_profile != "baremetal":
@@ -3983,6 +4161,24 @@ class MilanSoC(SoCCore):
                     add_eth_constraints(platform, self.crg,
                                         platform.lookup_request("eth_clocks", eth_phy_index).rx)
                 dp_ports.update(self.milan_mac.dp_ports)
+                if ctrl_interfaces == 2:
+                    # #962: interface 1's MAC on the board's other port, its clock domains renamed beside the first
+                    # MAC's, without the ICAPE2 (the reload is interface 0's) and without a firmware link owner: its
+                    # link status resets up, the publication the firmware's PHY poll makes for e1 only (owed)
+                    self.milan_mac1 = ClockDomainsRenamer(_MAC1_DOMAINS)(
+                        MilanMAC(platform, data_width=_MAC_DATA_WIDTH, milan_cd=milan_cd,
+                                 gtx_tx_invert=gtx_tx_invert, phy_index=1 - eth_phy_index,
+                                 phy_model=_BOARD_PHY_MODEL[board], fw_link_owner=False, with_icap=False,
+                                 rgmii_tx_delay=rgmii_tx_delay, rgmii_rx_delay=rgmii_rx_delay))
+                    if board == "ax7101":
+                        add_eth_constraints(platform, self.crg,
+                                            platform.lookup_request("eth_clocks", 1 - eth_phy_index).rx)
+                    mac1 = self.milan_mac1.dp_ports
+                    dp_ports.update({_MAC1_DP_PORTS[k]: v for k, v in mac1.items() if k in _MAC1_DP_PORTS})
+                    # the datapath drives these of interface 0's MAC only: interface 1's MAC holds them idle
+                    m1 = self.milan_mac1
+                    self.comb += [m1.reinit.eq(0), m1.eth_rst.eq(0), m1.eth_guard.eq(0), m1.reboot_phy_hold.eq(0),
+                                  m1.icap_csib.eq(1), m1.icap_i.eq(0)]
             # audio-MMCM servo boundary: the real MMCME2_ADV DRP/PS wiring
             # (KL_mmcm_drp_servo inside milan_datapath <-> _CRG mmcm_audio)
             if hasattr(self.crg, "audio_mmcm_rst"):
@@ -4168,6 +4364,7 @@ class MilanSoC(SoCCore):
                                   # split placement, CTRL_SPLIT_P = 1
                                   ctrl_split=bool(ctrl_mailbox),
                                   gptp_sw=bool(gptp_sw),
+                                  ctrl_interfaces=int(ctrl_interfaces),
                                   milan_clk_hz=int(milan_clk_freq or sys_clk_freq),
                                   num_streams=int(num_streams),
                                   audio_if_slots=int(audio_if_slots),
@@ -4455,7 +4652,8 @@ class MilanSoC(SoCCore):
         # #665 lane F0: the packet mailbox, ONLY under --ctrl-mailbox (default
         # off, so the default build is untouched; see CtrlMailbox).
         if ctrl_mailbox:
-            add_ctrl_mailbox(self, platform, sys_clk_freq, dp=getattr(self, "milan", None))
+            add_ctrl_mailbox(self, platform, sys_clk_freq, dp=getattr(self, "milan", None),
+                             interfaces=int(ctrl_interfaces), variant_dir=ctrl_variant_dir)
 
     def add_spi_flash(self, phy: object = None, **kwargs: object) -> None:
         """LiteX's `add_spi_flash(**kwargs)`, with the #814 `SPIPHYStage` in front of the PHY.
@@ -4681,6 +4879,11 @@ def main() -> None:
                                  "decision of 2026-11-21 on #872): no fabric gPTP plane, the "
                                  "port's timestamp unit and the PHC kept in fabric. Needs "
                                  "--ctrl-mailbox")
+    ap.add_argument("--ctrl-interfaces", type=int, choices=(1, 2), default=1,
+                    help="AVB interfaces of the split placement (#962, design (a)): 2 builds the board's "
+                         "other Ethernet port as interface 1, with its own PHC and timestamp unit, and the "
+                         "mailbox's two-interface variant. Needs --ctrl-mailbox and --sw-gptp; 1 (the "
+                         "default) leaves every one-interface export unchanged")
     gptp_group.add_argument("--no-fabric-gptp", dest="fabric_gptp",
                             action="store_false",
                             help="elaborate the option-off comparison plane. "
@@ -5007,6 +5210,9 @@ def main() -> None:
         if not args.ctrl_mailbox:
             ap.error("--sw-gptp needs --ctrl-mailbox: gPTP in firmware is the split placement's")
         args.fabric_gptp = False
+    if args.ctrl_interfaces == 2 and not (args.ctrl_mailbox and getattr(args, "sw_gptp", False)):
+        ap.error("--ctrl-interfaces 2 needs --ctrl-mailbox and --sw-gptp: a second interface is gPTP in "
+                 "firmware's, a PHC and a timestamp unit an interface (#962)")
     if args.fabric_gptp is None:
         args.fabric_gptp = not args.no_milan
     if args.fabric_gptp and args.no_milan:
@@ -5159,6 +5365,11 @@ def main() -> None:
                    audio_word_bits=int(args.audio_word_bits),
                    pps=bool(args.pps),
                    eth_phy_index=(1 if args.eth_port == "e2" else 0),
+                   # #962: the mailbox's two-interface variant goes where the Builder puts the gateware (its
+                   # output directory, or build/<platform> as LiteX defaults it), never the tree
+                   ctrl_interfaces=args.ctrl_interfaces,
+                   ctrl_variant_dir=(Path(os.path.abspath(args.output_dir or os.path.join("build", platform.name)))
+                                     / "gateware" / "mbx_variant" if args.ctrl_interfaces == 2 else None),
                    with_fpu=args.with_fpu, extra_scala_args=args.scala_args,
                    software_profile=args.software_profile,
                    rgmii_tx_delay=args.rgmii_tx_delay,
