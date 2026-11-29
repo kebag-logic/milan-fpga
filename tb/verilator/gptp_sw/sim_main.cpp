@@ -30,6 +30,15 @@
 // Every offset is read from outside: each PHC's own counter against its peer's model clock at the same instant.
 //
 // Each check prints its words; the tally is the record. Exit 0 = PASS.
+//
+// Built with -DGPTP_SW_LCLK (make lclk) the fabric is tb_gptp_sw_lclk.sv instead, the PROTOTYPE of #962 round 1's
+// design (b) (docs/design/SECOND_MAC.md): one free-running LocalClock both timestamp units stamp on, and a rate
+// and offset stage an interface that the servo steers and whose time is the one read from outside. The firmware
+// is unchanged; its stamps reach the port through lclk_conv.c, linked in by --wrap at the one call the adapter
+// makes (gptp_port_ts), which is where the firmware's own conversion would sit. LCLK_PD=1 also hands every Pdelay
+// stamp to the port as the LocalClock itself, so its peer delay runs on a clock no servo moves. The same runs and
+// checks apply, and three more: every converted ingress stamp equals the stage's time on its stamp edge, no
+// anchor is skipped and no stamp refused.
 
 #include <array>
 #include <cmath>
@@ -39,6 +48,7 @@
 #include <cstring>
 #include <deque>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -49,6 +59,11 @@ extern "C" {
 #include "ctrl_loop.h"
 #include "gptp_mbx.h"
 #include "mbx_model.h"
+#ifdef GPTP_SW_LCLK
+#include "lclk_conv.h"
+void __real_gptp_port_ts(struct gptp_port *p, bool tx, unsigned msg_type, uint16_t seq, uint64_t ns, bool ok);
+void __wrap_gptp_port_ts(struct gptp_port *p, bool tx, unsigned msg_type, uint16_t seq, uint64_t ns, bool ok);
+#endif
 }
 
 namespace {
@@ -175,6 +190,7 @@ struct Peer {
 };
 
 struct Pending { long double t_ns; Bytes f; };   // a frame on a link, arriving at t_ns of the bench
+uint64_t csr_lat_all = 0;   // GPTP_SW_CSR_LAT: every bench's PHC write latency, in datapath edges
 
 // one interface's fabric drive, peer and link
 struct Lane {
@@ -197,6 +213,13 @@ struct Lane {
 	unsigned refused = 0;                  // frames the gptp channel refused or held (its admission, #917)
 	std::vector<unsigned> handed;          // event messages the tap handed out: 1 each
 	unsigned notices[8] = {};              // the AECP owner's change notices, by event bit
+#ifdef GPTP_SW_LCLK
+	struct lclk_conv conv {};              // the firmware's segments of this interface's stage
+	std::map<uint64_t, uint64_t> beat0;    // each received frame's first beat: the LocalClock -> the stage's time
+	unsigned ingress_checked = 0;          // converted ingress stamps compared with the stage
+	unsigned ingress_wrong = 0;            // and found different
+	double ingress_worst = 0;
+#endif
 };
 
 struct Bench {
@@ -211,20 +234,49 @@ struct Bench {
 	struct gptp_mbx g {};
 	unsigned tx_seen = 0;
 	unsigned late = 0;   // passes that left a published port's change for a later one (no poll, #884)
+	// the PHC writes on their way to the PHC's clock: each lands on the datapath edge `at` (GPTP_SW_CSR_LAT
+	// edges after the write; 0, the next edge, unless the run asks), in the order written
+	struct CsrWrite { uint64_t at; unsigned i; bool step; int64_t v; };
+	std::deque<CsrWrite> csr;
+	uint64_t edges = 0;
+	uint64_t csr_lat = 0;
 	std::array<Lane, kIf> lane;
 	unsigned ms = 0;
 
 	long double ns() const { return (long double)now_ps / kPs; }
 	uint64_t phc(unsigned i) { return get(t.phc_ns_o, 64 * i, 64); }
 
-	// ---- the PHC HAL: each interface's CSR PTP block, as the firmware's servo drives it (REQ-PTP-02, 03)
-	static void adjfine(void *ctx, unsigned i, int32_t addend) { put(static_cast<Bench *>(ctx)->t.phc_adj_i, 32 * i, 32, uint32_t(addend)); }
+	// ---- the PHC HAL: each interface's CSR PTP block, as the firmware's servo drives it (REQ-PTP-02, 03); built
+	// GPTP_SW_LCLK, each interface's rate stage, and the firmware's segments learn of the write
+	static void adjfine(void *ctx, unsigned i, int32_t addend)
+	{
+		Bench *b = static_cast<Bench *>(ctx);
+		b->csr.push_back({b->edges + b->csr_lat, i, false, addend});
+#ifdef GPTP_SW_LCLK
+		lclk_conv_wrote_rate(&b->lane[i].conv, addend);
+#endif
+	}
 	static void step(void *ctx, unsigned i, int64_t delta)
 	{
 		Bench *b = static_cast<Bench *>(ctx);
-		put(b->t.phc_offset_i, 64 * i, 64, uint64_t(delta));
-		b->lane[i].adjust_hold = 1;
+		b->csr.push_back({b->edges + b->csr_lat, i, true, delta});
+#ifdef GPTP_SW_LCLK
+		lclk_conv_wrote_step(&b->lane[i].conv);
+#endif
 	}
+#ifdef GPTP_SW_LCLK
+	// the stage's anchor, as the firmware reads it from the CSR: the latch, then its generation
+	static bool read_anchor(void *ctx, unsigned i, struct lclk_anchor *a)
+	{
+		Bench *b = static_cast<Bench *>(ctx);
+		a->lc = get(b->t.anc_lc_o, 64 * i, 64);
+		a->r_frac = uint32_t(get(b->t.anc_r_o, 88 * i, 24));
+		a->r_ns = int64_t(get(b->t.anc_r_o, 88 * i + 24, 64));
+		a->gen = uint8_t(get(b->t.anc_gen_o, 8 * i, 8));
+		return true;
+	}
+	uint64_t lc() { return t.lc_ns_o; }
+#endif
 	// ---- the AECP owner's change notice (ctrl_app_aecp_changed's events)
 	static void changed(void *ctx, unsigned i, unsigned events)
 	{
@@ -236,6 +288,17 @@ struct Bench {
 
 	void edge_dp()
 	{
+		while (!csr.empty() && csr.front().at <= edges) {
+			const CsrWrite w = csr.front();
+			csr.pop_front();
+			if (w.step) {
+				put(t.phc_offset_i, 64 * w.i, 64, uint64_t(w.v));
+				lane[w.i].adjust_hold = 1;
+			} else {
+				put(t.phc_adj_i, 32 * w.i, 32, uint32_t(w.v));
+			}
+		}
+		edges++;
 		for (unsigned i = 0; i < kIf; i++) {
 			Lane &l = lane[i];
 			// the receive tap: one beat of eight octets a clock while a frame is being taken
@@ -265,6 +328,18 @@ struct Bench {
 		}
 		// the control taps' bytes are taken on this edge
 		t.eval();
+#ifdef GPTP_SW_LCLK
+		// the edge a frame's first beat is accepted: the unit's ingress stamp is the LocalClock of this cycle, and
+		// the stage's time of the same cycle is what the conversion must give for it
+		for (unsigned i = 0; i < kIf; i++) {
+			Lane &l = lane[i];
+			if (l.rx_busy && l.rx_at == 0) {
+				l.beat0[lc()] = phc(i);
+				while (!l.beat0.empty() && l.beat0.begin()->first + 2000000000ull < lc())
+					l.beat0.erase(l.beat0.begin());
+			}
+		}
+#endif
 		bool took[kIf];
 		uint8_t byte[kIf];
 		bool last[kIf];
@@ -561,6 +636,7 @@ struct Bench {
 	}
 	void start()
 	{
+		csr_lat = csr_lat_all;
 		t.dp_rst_n = 0;
 		t.eth_rst_n = 0;
 		for (int k = 0; k < 8; k++) {
@@ -587,6 +663,11 @@ struct Bench {
 			cfg[i].priority2 = 248;
 			cfg[i].phc_clk_hz = 50000000u;
 		}
+#ifdef GPTP_SW_LCLK
+		for (unsigned i = 0; i < kIf; i++)
+			lclk_conv_init(&lane[i].conv, i, uint32_t(20u << 24), this, read_anchor);
+		the_bench = this;
+#endif
 		struct gptp_mbx_phc phc = {this, adjfine, step};
 		struct gptp_mbx_aecp aecp = {this, changed};
 		if (!gptp_mbx_attach(&g, &loop, cfg, &phc) || !ctrl_loop_open(&loop, 0x001B92FFFE000001ull, macs.data()))
@@ -597,22 +678,110 @@ struct Bench {
 	uint64_t link_at_ps = 0;
 	// interface i's PHC against its peer's clock now, ns: positive when the PHC is ahead
 	double offset_now(unsigned i) { return double((long double)phc(i) - lane[i].peer.at(ns())); }
+#ifdef GPTP_SW_LCLK
+	static Bench *the_bench;
+#endif
 };
+#ifdef GPTP_SW_LCLK
+Bench *Bench::the_bench = nullptr;
+bool pd_on_lc = false;   // LCLK_PD=1: a Pdelay stamp reaches the port as the LocalClock itself
+#endif
+
+}  // namespace
+
+#ifdef GPTP_SW_LCLK
+// THE FIRMWARE'S CONVERSION, at the one call the adapter makes with a stamp (gptp_mbx.c, both directions): a
+// LocalClock stamp becomes the interface's time through the segments the stage's anchors give. With LCLK_PD a
+// Pdelay stamp goes as the LocalClock itself, the port's step bookkeeping added back so that local_clock() is the
+// LocalClock exactly (gptp.c: the stamp less local_off).
+extern "C" void __wrap_gptp_port_ts(struct gptp_port *p, bool tx, unsigned msg_type, uint16_t seq, uint64_t ns,
+				    bool ok)
+{
+	Bench *b = Bench::the_bench;
+	Lane &l = b->lane[p->index];
+	if (ok) {
+		const bool pd = msg_type == GPTP_MSG_PDELAY_REQ || msg_type == GPTP_MSG_PDELAY_RESP;
+		uint64_t g = 0;
+		const bool conv = lclk_conv_time(&l.conv, ns, &g);
+		if (!tx && conv) {
+			auto it = l.beat0.find(ns);
+			if (it != l.beat0.end()) {
+				const double err = double(int64_t(g - it->second));
+				l.ingress_checked++;
+				l.ingress_wrong += err != 0;
+				l.ingress_worst = std::fmax(l.ingress_worst, std::fabs(err));
+			}
+		}
+		if (pd_on_lc && pd)
+			ns = ns + p->local_off;
+		else if (conv)
+			ns = g;
+		else
+			ok = false;   // a stamp no segment holds is no measurement
+	}
+	__real_gptp_port_ts(p, tx, msg_type, seq, ns, ok);
+}
+#endif
+
+namespace {
+
+// a run's record beside its checks, the same in both builds so the two designs compare run for run
+void record(Bench &b, const char *run)
+{
+	for (unsigned i = 0; i < kIf; i++) {
+		const struct gptp_port &p = b.g.port[i];
+		std::printf("  [ RECORD %s if%u ] pdelay %d ns, NRR-1 %.3f ppm, steps %u, egress stamps lost %u (port) %u "
+			    "(unit), pairs used %u", run, i, p.pd.delay_ns, double(p.pd.nrr_q32) * 1e6 / 4294967296.0,
+			    p.ctr.steps, p.ctr.ts_lost, unsigned(get(b.t.ts_lost_o, 16 * i, 16)), p.ctr.sync_used);
+#ifdef GPTP_SW_LCLK
+		const struct lclk_conv &c = b.lane[i].conv;
+		std::printf(", anchors %u, skipped %u, refused %u, converted %u (%u on an older segment), ingress checked %u "
+			    "wrong %u worst %.0f ns", c.anchors, c.skipped, c.refused, c.converted, c.older,
+			    b.lane[i].ingress_checked, b.lane[i].ingress_wrong, b.lane[i].ingress_worst);
+#endif
+		std::printf("\n");
+	}
+}
+
+#ifdef GPTP_SW_LCLK
+// the prototype's own checks, every run
+void check_lclk(Bench &b, const char *run)
+{
+	for (unsigned i = 0; i < kIf; i++) {
+		const Lane &l = b.lane[i];
+		if (l.handed.empty())
+			continue;   // an interface the run gave no peer
+		const std::string at = std::string(run) + " if" + std::to_string(i) + " ";
+		check(l.ingress_checked > 0 && l.ingress_wrong == 0,
+		      at + "every converted ingress stamp is the stage's time on its stamp edge", l.ingress_worst, 0);
+		check(l.conv.skipped == 0, at + "no anchor moved past before the firmware read it", l.conv.skipped, 0);
+		check(l.conv.refused == 0, at + "no stamp fell outside the segments held", l.conv.refused, 0);
+		check(get(b.t.ts_lost_o, 16 * i, 16) == 0, at + "no egress stamp lost: the LocalClock is never moved",
+		      double(get(b.t.ts_lost_o, 16 * i, 16)), 0);
+	}
+}
+#endif
 
 // a run's trace: (s, offset ns) of interface i, and its lock time (the last sample past 100 ns) and worst after it
 struct Lock {
 	double lock = 0;
 	double worst = 0;
+	double rms = 0;   // after the lock, the record beside the checks
 };
 Lock lock_of(const std::vector<std::pair<double, double>> &trace)
 {
 	Lock r;
+	unsigned n = 0;
 	for (auto &p : trace)
 		if (std::fabs(p.second) > 100.0)
 			r.lock = p.first;
 	for (auto &p : trace)
-		if (p.first > r.lock)
+		if (p.first > r.lock) {
 			r.worst = std::fmax(r.worst, std::fabs(p.second));
+			r.rms += p.second * p.second;
+			n++;
+		}
+	r.rms = n ? std::sqrt(r.rms / n) : 0;
 	return r;
 }
 
@@ -657,6 +826,8 @@ void run_slave()
 		const Lock l = lock_of(trace[i]);
 		const struct gptp_port &p = b.g.port[i];
 		const std::string at = "SLAVE if" + std::to_string(i) + " ";
+		std::printf("  [ RECORD SLAVE if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns\n", i, l.lock, l.worst,
+			    l.rms);
 		std::printf("[ SLAVE if%u ] role %d, asCapable %d, GM %016llx, steps %u, lock (PHC within 100 ns of its GM) "
 			    "%.1f s, then worst |offset| %.1f ns; pdelay %d ns\n", i, int(gptp_port_role(&p)), int(p.pub.as_capable),
 			    static_cast<unsigned long long>(p.pub.gm_id), p.ctr.steps, l.lock, l.worst, p.pub.pdelay_ns);
@@ -722,6 +893,10 @@ void run_slave()
 	      "SLAVE if1 its grandmaster silent, the port's next grandmaster is published",
 	      double(now_gm & 0xFFFFu), double(b.g.port[1].pub.gm_id & 0xFFFFu));
 	check(b.late == 0, "SLAVE the publication follows every port change in the pass that made it", b.late, 0);
+	record(b, "SLAVE");
+#ifdef GPTP_SW_LCLK
+	check_lclk(b, "SLAVE");
+#endif
 }
 
 void run_master()
@@ -741,6 +916,8 @@ void run_master()
 		const struct gptp_port &p = b.g.port[i];
 		const Peer &peer = b.lane[i].peer;
 		const std::string at = "MASTER if" + std::to_string(i) + " ";
+		std::printf("  [ RECORD MASTER if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns\n", i, l.lock, l.worst,
+			    l.rms);
 		std::printf("[ MASTER if%u ] role %d, asCapable %d, GM %016llx, peer slave pairs %zu, lock (peer within 100 ns "
 			    "of the PHC) %.1f s, then worst |offset| %.1f ns; peer's link delay %.1f ns\n", i,
 			    int(gptp_port_role(&p)), int(p.pub.as_capable), static_cast<unsigned long long>(p.pub.gm_id),
@@ -758,6 +935,10 @@ void run_master()
 		      double(kLinkNs));
 	}
 	check(b.late == 0, "MASTER the publication follows every port change in the pass that made it", b.late, 0);
+	record(b, "MASTER");
+#ifdef GPTP_SW_LCLK
+	check_lclk(b, "MASTER");
+#endif
 }
 
 void run_flood()
@@ -774,6 +955,7 @@ void run_flood()
 	}
 	const Lock l = lock_of(trace);
 	const Lane &ln = b.lane[0];
+	std::printf("  [ RECORD FLOOD if0 ] lock %.1f s, after it worst %.1f ns, rms %.1f ns\n", l.lock, l.worst, l.rms);
 	std::printf("[ FLOOD ] 32 Pdelay_Req every 200 ms from 2.5 s: event messages handed out %zu, committed at once %u, "
 		    "refused or held frames %u, received stamped %u, unstamped %u, egress records lost %u; lock %.1f s, "
 		    "then worst |offset| %.1f ns\n", ln.handed.size(), ln.admitted_event, ln.refused, b.g.rx_stamped,
@@ -794,6 +976,10 @@ void run_flood()
 	      double(get(b.t.ts_drop_o, 0, 16)), 0);
 	check(l.lock <= 8.0 && l.worst < 100.0, "FLOOD the port keeps its lock through the flood", l.worst, 100.0);
 	check(b.late == 0, "FLOOD the publication follows every port change in the pass that made it", b.late, 0);
+	record(b, "FLOOD");
+#ifdef GPTP_SW_LCLK
+	check_lclk(b, "FLOOD");
+#endif
 }
 
 }  // namespace
@@ -802,6 +988,16 @@ int main(int argc, char **argv)
 {
 	Verilated::commandArgs(argc, argv);
 	std::string only = argc > 1 && argv[1][0] != '+' ? argv[1] : "";
+	csr_lat_all = std::getenv("GPTP_SW_CSR_LAT") ? std::strtoull(std::getenv("GPTP_SW_CSR_LAT"), nullptr, 10) : 0;
+	std::printf("== PHC writes land %llu datapath edges after the firmware makes them ==\n",
+		    static_cast<unsigned long long>(csr_lat_all));
+#ifdef GPTP_SW_LCLK
+	pd_on_lc = std::getenv("LCLK_PD") != nullptr && std::string(std::getenv("LCLK_PD")) == "1";
+	std::printf("== fabric: one LocalClock and a rate and offset stage an interface (design (b), prototype); "
+		    "Pdelay on the LocalClock: %s ==\n", pd_on_lc ? "yes" : "no");
+#else
+	std::printf("== fabric: a PHC and a timestamp unit an interface (design (a)) ==\n");
+#endif
 	if (only.empty() || only == "slave")
 		run_slave();
 	if (only.empty() || only == "master")
