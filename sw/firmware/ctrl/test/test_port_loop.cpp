@@ -603,6 +603,7 @@ struct LoopProbe {
     bool settle_work;          // what THE SETTLE's client reports
     unsigned settles;          // its calls
     unsigned events_at_settle; // the events taken when it was last called
+    unsigned ready_calls;      // a channel's module asked whether it takes a record, where a test counts it
 };
 
 LoopProbe probe;
@@ -2013,6 +2014,91 @@ TEST_F(Loop, L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt) {
     static_cast<void>(ctrl_loop_service(&loop_));
     probe.read_steps.clear();
     EXPECT_EQ(probe.rx, rx + 1u) << "L29 a record with no stated cost is taken as any channel's";
+    drain(&loop_);
+}
+
+// THE ADMISSION on the other paths a stated channel can take: a cost names a channel of the table or none; with no
+// clock there is no share to read, so a stated channel's record is taken at its due as any channel's; and a stated
+// channel that is tier 1's first channel or THE DRAIN's is served by that tier, its admission read there, and not a
+// second time as tier 1's last.
+TEST_F(Loop, L29bAStatedChannelIsServedByItsOwnTier) {
+    constexpr std::uint32_t kCost = 400u;
+    const ctrl_loop before = loop_;
+    ctrl_loop_set_rx_cost(&loop_, MBX_N_CH, kCost);
+    EXPECT_EQ(std::memcmp(&before, &loop_, sizeof loop_), 0) << "L29b a channel outside the table changes nothing";
+    drain(&loop_);
+    std::uint8_t f[82];
+    build_frame(f, sizeof f, 0x22F0, 0xFA, 2);
+    const auto post = [&](unsigned n) {
+        mbx_model_advance_ms(&model, MBX_CH_ADP_RATE_REFILL_MS * MBX_CH_ADP_RATE_BURST);
+        drain(&loop_);
+        for (unsigned k = 0; k < n; ++k) {
+            ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
+        }
+    };
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, kCost);
+    post(1u);
+    unsigned rx = probe.rx;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.rx, rx + 1u) << "L29b with no clock bound a stated channel's record is taken at its due";
+    ASSERT_TRUE(ctrl_loop_set_step(&loop_, probe_step, nullptr, probe_clock, nullptr));
+    drain(&loop_);
+    // tier 1's first channel: past its cap while the share holds the cost, the admission read at the clock its take
+    // past the cap has just read; short of the cost, its first record waits
+    loop_.first_ch = MBX_CH_ADP + 1u;
+    static_assert(MBX_CH_ADP_RATE_BURST >= CTRL_LOOP_RX_PER_PASS + 2u &&
+                  CTRL_LOOP_RX_PER_PASS + 2u <= CTRL_LOOP_DRAIN_RECORDS, "the test passes the first channel's cap");
+    post(CTRL_LOOP_RX_PER_PASS + 2u);
+    rx = probe.rx;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.rx, rx + CTRL_LOOP_RX_PER_PASS + 2u) << "L29b the first channel past its cap, each record admitted";
+    post(1u);
+    rx = probe.rx;
+    probe.read_steps = {0u, CTRL_LOOP_SHARE_US - kCost + 1u};
+    static_cast<void>(ctrl_loop_service(&loop_));
+    probe.read_steps.clear();
+    EXPECT_EQ(probe.rx, rx) << "L29b the first channel's record waits while the share is short of its cost";
+    drain(&loop_);
+    EXPECT_EQ(probe.rx, rx + 1u) << "L29b (and a pass with room takes it, once)";
+    // its take ends at its empty ring, so tier 1's last does not take it again: its module is asked once for its
+    // record and once at the empty ring
+    ctrl_loop_set_rx_ready(&loop_, MBX_CH_ADP, [](void*) {
+        probe.ready_calls++;
+        return true;
+    });
+    post(1u);
+    probe.ready_calls = 0u;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.ready_calls, 2u) << "L29b the first channel is taken by its own tier alone";
+    // past its cap the admission is read at the clock the take has just read: a cost over what THE SHARE leaves once
+    // the first channel's CTRL_LOOP_DRAIN_US is spent stops the take there, with that limit itself not yet passed
+    constexpr std::uint32_t kPastDrain = CTRL_LOOP_SHARE_US - CTRL_LOOP_DRAIN_US + 1u;
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, kPastDrain);
+    post(CTRL_LOOP_RX_PER_PASS + 1u);
+    rx = probe.rx;
+    probe.read_steps.assign(CTRL_LOOP_RX_PER_PASS + 1u, 0u);   // the deadline, then the admission of each record of the cap
+    probe.read_steps.push_back(CTRL_LOOP_DRAIN_US);           // then the take's own read past the cap
+    static_cast<void>(ctrl_loop_service(&loop_));
+    probe.read_steps.clear();
+    EXPECT_EQ(probe.rx, rx + CTRL_LOOP_RX_PER_PASS) << "L29b the record past the cap waits on the take's own clock";
+    drain(&loop_);
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, kCost);
+    // THE DRAIN's channel: its slice serves it, once
+    loop_.first_ch = 0u;
+    loop_.drain_ch = MBX_CH_ADP + 1u;
+    post(1u);
+    rx = probe.rx;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.rx, rx + 1u) << "L29b THE DRAIN's channel's record is taken by its slice";
+    drain(&loop_);
+    EXPECT_EQ(probe.rx, rx + 1u) << "L29b (and by no other tier)";
+    post(1u);
+    probe.ready_calls = 0u;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.ready_calls, 2u) << "L29b THE DRAIN's channel is taken by its own tier alone";
+    ctrl_loop_set_rx_ready(&loop_, MBX_CH_ADP, nullptr);
+    loop_.drain_ch = 0u;
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, 0u);
     drain(&loop_);
 }
 #endif
