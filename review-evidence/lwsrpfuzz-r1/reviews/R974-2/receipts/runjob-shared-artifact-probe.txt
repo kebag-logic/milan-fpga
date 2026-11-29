@@ -1,0 +1,3 @@
+mmrp plant=no run_job rc=3; sanitizer or invariant reports in its log: 0
+fuzz/run_job.sh: setup failed: libFuzzer exited 72 without an artifact; see $FUZZ_WORK/logs/default-mmrp-31.log
+mvrp plant=yes run_job rc=1; sanitizer or invariant reports in its log: 0

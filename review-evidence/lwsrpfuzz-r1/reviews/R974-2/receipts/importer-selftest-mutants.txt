@@ -1,0 +1,9 @@
+unmutated rc=0 :: import_pcap self-test: tags, two EtherTypes, short, pcapng and truncated cases pass
+nsec-magic-dropped rc=0 SURVIVED :: import_pcap self-test: tags, two EtherTypes, short, pcapng and truncated cases pass
+linktype-unchecked rc=0 SURVIVED :: import_pcap self-test: tags, two EtherTypes, short, pcapng and truncated cases pass
+dedupe-dropped rc=0 SURVIVED :: import_pcap self-test: tags, two EtherTypes, short, pcapng and truncated cases pass
+record-op-wrong rc=0 SURVIVED :: import_pcap self-test: tags, two EtherTypes, short, pcapng and truncated cases pass
+mrpdu-app-octet-wrong rc=0 SURVIVED :: import_pcap self-test: tags, two EtherTypes, short, pcapng and truncated cases pass
+record-len-wrong rc=0 SURVIVED :: import_pcap self-test: tags, two EtherTypes, short, pcapng and truncated cases pass
+msrp-written-as-mvrp rc=1 KILLED :: import_pcap self-test failed: a truncated last frame is skipped and the earlier one kept
+ctag-not-stripped rc=1 KILLED :: import_pcap self-test failed: a C-tagged MVRP frame is kept

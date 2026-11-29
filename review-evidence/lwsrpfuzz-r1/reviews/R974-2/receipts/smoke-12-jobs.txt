@@ -1,0 +1,26 @@
+# 30 s smoke of every fuzz/fuzz-jobs.txt line through fuzz/run_job.sh at 2b6672b0093bc0df00a1985467e9ccb067e59141, all twelve concurrently
+rc=0 fuzz/run_job.sh mrpdu 101 30 default
+rc=0 fuzz/run_job.sh msrp 102 30 default
+rc=0 fuzz/run_job.sh mvrp 103 30 default
+rc=0 fuzz/run_job.sh mmrp 104 30 default
+rc=0 fuzz/run_job.sh mrpdu 105 30 milan-scale
+rc=0 fuzz/run_job.sh msrp 106 30 milan-scale
+rc=0 fuzz/run_job.sh mvrp 107 30 milan-scale
+rc=0 fuzz/run_job.sh mmrp 108 30 milan-scale
+rc=0 fuzz/run_job.sh mrpdu 109 30 end-station
+rc=0 fuzz/run_job.sh msrp 110 30 end-station
+rc=0 fuzz/run_job.sh mvrp 111 30 end-station
+rc=0 fuzz/run_job.sh mmrp 112 30 end-station
+artifacts written: 0
+default-mmrp-104.log Done 91416 runs
+default-mrpdu-101.log Done 336470 runs
+default-msrp-102.log Done 78048 runs
+default-mvrp-103.log Done 77885 runs
+end-station-mmrp-112.log Done 109237 runs
+end-station-mrpdu-109.log Done 263290 runs
+end-station-msrp-110.log Done 158402 runs
+end-station-mvrp-111.log Done 91689 runs
+milan-scale-mmrp-108.log Done 139405 runs
+milan-scale-mrpdu-105.log Done 326779 runs
+milan-scale-msrp-106.log Done 44135 runs
+milan-scale-mvrp-107.log Done 151223 runs

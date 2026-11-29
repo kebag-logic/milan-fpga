@@ -1,0 +1,26 @@
+# published evidence milan-fpga dc377eeccc507ff3534dce1fbfbd39ab7213fa92 review-evidence/lwsrpfuzz-r1, 19 downloaded files
+match d7a49371eb5bddf5e4347b5277a5861f27d87b53a048228bc671d9e1c1e2a743 author-r2/FINDINGS.md
+match 399aa801129fec456f04e891e745ab4dba07bf1ed94c99430ad2396d607fae79 author-r2/HANDOFF.md
+match 866a20586a9daa7a782b9dafa8a7be0da79407635e80e04c5ebd893ec472fc57 author-r2/REVIEW-READY.md
+match 6e6e29ce1f36ffe4558d2ffe53e4b75fb52d03784508592f3b3c25a7d087f868 author-r2/receipts/campaign-job-statuses.txt
+match bf13da9586109aa970fd1841812a580d9a2c58d218cdb02f113e4f0e1bf8355f author-r2/receipts/campaign-totals.txt
+match b30f8308cc9b2eac5ee7b7857c4d15c3e21e1a1a968ca654319a65b4acf53e78 author-r2/receipts/gates-lwsrp/doc-links-local.log
+match 8c14ef1dd83c68ec1f4542ad027af1a73543df8667362afd63b9dc1ce074b0f8 author-r2/receipts/gates-lwsrp/gates.txt
+match 37c89318034fb8b0f195ef2a442396fa1b84811522dc47f0420873ff184a9b09 author-r2/receipts/gates-lwsrp/unit-milan-OFF.log
+match 231d0d5fbac5ec0585c1e70ea256f91b6d969610906f4e5402734d4bc05b8fe3 author-r2/receipts/gates-lwsrp/unit-milan-ON.log
+match 43c45e131b073e3df6b8f95cc2b269513b77e3bcd74af08befb119a764607c38 author-r2/receipts/lwSRP/import-selftest.txt
+match 50733f6c881e3469d6904e996a5759422b399fb2fd5880586976181f904ad82b author-r2/receipts/lwSRP/minimize-check.txt
+match 413873d57b2250a49e890b6e65bd6c12d22a7ff7932c177f4f4d492ca2ac7738 author-r2/receipts/lwSRP/mutants.txt
+match 2708759c4f9e4a7def85b3344f4de66979706c253817cbde12f42b42a068aae0 author-r2/receipts/lwSRP/option-sets.txt
+match 0dd48a057938f999c28251367970b332f8d550f55edb959939cab1b0e1fcec24 author-r2/receipts/lwSRP/pcap-probe.txt
+match e9c02b83e6b2fe9a5adc6f43f92d30977db15171495dc8418eab837230b4c49d author-r2/receipts/lwSRP/plant-declaration-on-retained-port.txt
+match 662532a684643e033267592b29070956972a222dd5398fa513b0e231b64e06b9 author-r2/receipts/lwSRP/runjob-probe.txt
+match faab90a8472db28b4c13adb409b4f85cc7868a4b9a6bacc785631bdb7c05778c author-r2/receipts/scripts/run_lwsrp_gates.sh
+match c42fca6a442b86119b4be45c3c16a13c25afb60257e8eaae3f4f16dc2ddd29d0 author-r2/receipts/scripts/totals.py
+match c459d3e6ca74112b64f41c59e762de5f9e903aece146020b77825d67ba09a7a4 author-r2/receipts/scripts/worker.sh
+matched 19
+lwSRP campaign rows 12 executions 1847695443 all rc=0: True
+job status lines rc=0: 80 non-zero: 0
+manifest entries naming a job-log archive or round2 path: ['author/receipts/receipts-campaign-started.txt']
+evidence commit signature: false unsigned 
+hosted check runs at 2b6672b: 0; statuses: 0
