@@ -1623,6 +1623,96 @@
       },
       "notes": []
     },
+    "PTP1_CTRL": {
+      "acronym": "PTP1_CTRL",
+      "name": "PTP1 clock control",
+      "purpose": "Enables interface 1's PHC counter, as `PTP_CTRL`.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_INCR": {
+      "acronym": "PTP1_INCR",
+      "name": "PTP1 increment",
+      "purpose": "Interface 1's nominal increment per tick, Q8.24 ns.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_ADJ": {
+      "acronym": "PTP1_ADJ",
+      "name": "PTP1 fine adjustment",
+      "purpose": "Signed addend on each tick of interface 1's PHC.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_TWLO": {
+      "acronym": "PTP1_TOD_WR_LO",
+      "name": "PTP1 settime target low",
+      "purpose": "Low word of interface 1's settime target.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_TWHI": {
+      "acronym": "PTP1_TOD_WR_HI",
+      "name": "PTP1 settime target high",
+      "purpose": "High word of interface 1's settime target.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_OFLO": {
+      "acronym": "PTP1_OFFSET_LO",
+      "name": "PTP1 adjtime delta low",
+      "purpose": "Low word of interface 1's signed adjtime delta.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_OFHI": {
+      "acronym": "PTP1_OFFSET_HI",
+      "name": "PTP1 adjtime delta high",
+      "purpose": "High word of interface 1's signed adjtime delta.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_CMD": {
+      "acronym": "PTP1_CMD",
+      "name": "PTP1 command",
+      "purpose": "Settime, adjtime and snapshot strobes for interface 1's PHC.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_TRLO": {
+      "acronym": "PTP1_TOD_RD_LO",
+      "name": "PTP1 time read low",
+      "purpose": "Low word of interface 1's latched time of day.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
+    "PTP1_TRHI": {
+      "acronym": "PTP1_TOD_RD_HI",
+      "name": "PTP1 time read high",
+      "purpose": "High word of interface 1's latched time of day.",
+      "fields": {},
+      "notes": [
+        "Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0."
+      ]
+    },
     "PPS_CTRL": {
       "acronym": "PTP_PPS_CTRL",
       "name": "PPS alarm control",
@@ -4078,6 +4168,10 @@
     "0x86C": "STRMW_RSVD_86C"
   },
   "condition_words": {
+    "PTP1_P": [
+      "the build has the second PTP block (two AVB interfaces)",
+      "the build has no second PTP block (one AVB interface)"
+    ],
     "win_in_range_w": [
       "the selected stream exists",
       "the selected stream does not exist"

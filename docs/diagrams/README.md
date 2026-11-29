@@ -85,7 +85,7 @@ Its labels are checked against the RTL as it renders.
 | [`regmap/stats.json`](regmap/stats.json) | Statistics (RMON) | 3 | `regmap/stats/*.svg` |
 | [`regmap/cls.json`](regmap/cls.json) | 802.1Q classifier | 5 | `regmap/cls/*.svg` |
 | [`regmap/cbs.json`](regmap/cbs.json) | 802.1Qav CBS (per queue) | 4 | `regmap/cbs/*.svg` |
-| [`regmap/ptp.json`](regmap/ptp.json) | PTP hardware clock | 18 | `regmap/ptp/*.svg` |
+| [`regmap/ptp.json`](regmap/ptp.json) | PTP hardware clock | 28 | `regmap/ptp/*.svg` |
 | [`regmap/adp.json`](regmap/adp.json) | ADP advertiser | 18 | `regmap/adp/*.svg` |
 | [`regmap/aecp.json`](regmap/aecp.json) | AECP/ACMP status + AAF talker | 12 | `regmap/aecp/*.svg` |
 | [`regmap/lwsrp.json`](regmap/lwsrp.json) | lwSRP engine | 9 | `regmap/lwsrp/*.svg` |

@@ -133,6 +133,12 @@ module milan_csr #(
   //! PTP_PPS_WIDTH. The reader converts with the PHC frequency it already
   //! knows from PTP_INCR; nothing here mirrors a per-board constant.
   parameter int unsigned PPS_WIDTH_CYC_P = 125_000,
+  //! A SECOND PTP BLOCK (0x560..0x594), interface 1's PHC, at the shapes that ship
+  //! two AVB interfaces (#962; docs/design/SECOND_MAC.md, design (a)): one PHC an
+  //! interface (Milan v1.2 8.3.4). The same words as the first block at 0x60 past
+  //! it. 0 (every one-interface build) elaborates none of it: the addresses read 0
+  //! and writes are inert, as before.
+  parameter bit PTP1_P = 1'b0,
   //! Value returned by the read-only 32-bit VERSION register. [31:16] is the major
   //! redesign number; [15:0] is the flat, continuously increasing compliance
   //! revision. The ENTITY firmware_version renders this as major.minor.rev.
@@ -285,6 +291,17 @@ module milan_csr #(
   output wire [63:0]             o_pps_target_ns,      //! PTP_PPS_TGT_{HI,LO}: absolute target to arm, ns
   output wire                    o_pps_arm,         //! PTP_PPS_CTRL[1] W1S: load the target (1 aclk pulse)
   input  wire [63:0]             i_pps_target_rd_ns,   //! Live target published back by the PHC (PTP_PPS_RD_{LO,HI})
+  //! --- the second PTP block (0x560..0x594, PTP1_P): interface 1's PHC, the first block's words ---
+  output wire                    o_ptp1_enable,      //! PTP1_CTRL[0]
+  output wire [31:0]             o_ptp1_incr,        //! PTP1_INCR
+  output wire [31:0]             o_ptp1_adj,         //! PTP1_ADJ
+  output wire [63:0]             o_ptp1_tod_wr,      //! {PTP1_TOD_WR_HI, PTP1_TOD_WR_LO}
+  output wire [63:0]             o_ptp1_offset,      //! {PTP1_OFFSET_HI, PTP1_OFFSET_LO}
+  output wire                    o_ptp1_cmd_load,    //! PTP1_CMD[0], 1 aclk pulse
+  output wire                    o_ptp1_cmd_adjust,  //! PTP1_CMD[1], 1 aclk pulse
+  output wire                    o_ptp1_cmd_snapshot,//! PTP1_CMD[2], 1 aclk pulse
+  input  wire [63:0]             i_ptp1_tod,         //! interface 1's gettime snapshot
+  input  wire                    i_ptp1_tod_valid,   //! 1-cycle pulse: latch i_ptp1_tod into PTP1_TOD_RD
 
   // ---- ADP advertiser identity/control (IEEE 1722.1 / Milan v1.2, FR-DISC-*) ----
   output wire                    o_adp_enable,        //! ADP advertising enable (ADP_CTRL[0])
@@ -763,6 +780,10 @@ module milan_csr #(
     //! ---- 0x548 PPS alarm (#260). The first free words of the 0x5xx block ----
     A_PPS_CTRL    = 'h548, A_PPS_TGLO= 'h54C, A_PPS_TGHI = 'h550,
     A_PPS_RDLO    = 'h554, A_PPS_RDHI= 'h558, A_PPS_WIDTH= 'h55C,
+    //! ---- 0x560 the second PTP block (PTP1_P, #962): the first block's words, 0x60 past them ----
+    A_PTP1_CTRL   = 'h560, A_PTP1_INCR= 'h564, A_PTP1_ADJ = 'h568,
+    A_PTP1_TWLO   = 'h570, A_PTP1_TWHI= 'h574, A_PTP1_OFLO= 'h578, A_PTP1_OFHI = 'h57C,
+    A_PTP1_CMD    = 'h580, A_PTP1_TRLO= 'h590, A_PTP1_TRHI= 'h594,
     // ---- 0x600 ADP advertiser (IEEE 1722.1 / Milan v1.2) ----
     A_ADP_CTRL    = 'h600, A_ADP_EIDLO= 'h604, A_ADP_EIDHI= 'h608, A_ADP_MIDLO = 'h60C,
     A_ADP_MIDHI   = 'h610, A_ADP_ECAPS= 'h614, A_ADP_TALK = 'h618, A_ADP_LIST  = 'h61C,
@@ -1241,6 +1262,16 @@ module milan_csr #(
   logic ptp_load_p;                      //! PTP settime apply strobe (1 cycle)
   logic ptp_adj_p;                       //! PTP adjtime apply strobe (1 cycle)
   logic ptp_snap_p;                      //! PTP gettime snapshot strobe (1 cycle)
+//! The second PTP block (PTP1_P, #962): interface 1's PHC, the first block's
+//! words 0x60 past them. Without PTP1_P nothing writes or reads these, so they
+//! prune, and its addresses decode as before (read 0, writes inert).
+logic        ptp1_en;                  //! PTP1_CTRL[0]: interface 1's PHC enable
+logic [31:0] ptp1_incr;                //! PTP1_INCR
+logic [31:0] ptp1_adj;                 //! PTP1_ADJ
+logic [31:0] ptp1_twlo, ptp1_twhi;     //! PTP1_TOD_WR_LO/HI
+logic [31:0] ptp1_oflo, ptp1_ofhi;     //! PTP1_OFFSET_LO/HI
+logic [63:0] ptp1_tod_rd;              //! PTP1_TOD_RD: interface 1's TOD on its snapshot
+logic        ptp1_load_p, ptp1_adj_p, ptp1_snap_p;   //! PTP1_CMD strobes (1 cycle)
   logic pps_arm_p;                       //! PPS target arm strobe (1 cycle)
 
   // ADP advertiser identity/control registers (0x600 group)
@@ -1593,6 +1624,9 @@ module milan_csr #(
       //! free-run increment = the TRUE clock period (see MILAN_CLK_FREQ_HZ_P)
       ptp_ctrl <= 32'h1; ptp_incr <= PTP_INCR_RST_C; ptp_adj <= 32'h0;
       ptp_twlo <= 32'h0; ptp_twhi <= 32'h0; ptp_oflo <= 32'h0; ptp_ofhi <= 32'h0;
+      ptp1_en <= 1'b1; ptp1_incr <= PTP_INCR_RST_C; ptp1_adj <= 32'h0;
+      ptp1_twlo <= 32'h0; ptp1_twhi <= 32'h0; ptp1_oflo <= 32'h0; ptp1_ofhi <= 32'h0;
+      ptp1_tod_rd <= 64'h0;
       //! PPS resets DISABLED with a zero target: a build that elaborated the
       //! comparator must still be told to fire by software.
       pps_ctrl <= 32'h0; pps_tglo <= 32'h0; pps_tghi <= 32'h0;
@@ -1656,11 +1690,14 @@ module milan_csr #(
       //! it crosses into the PHC domain, where an X out of reset would be a
       //! target load nobody asked for.
       pps_arm_p <= 1'b0;
+      //! the second PTP block's strobes, for the same reason
+      ptp1_load_p <= 1'b0; ptp1_adj_p <= 1'b0; ptp1_snap_p <= 1'b0;
     end else begin
       // command strobes are single-cycle: default low, pulsed by writes below
       stats_snap_p <= 1'b0; stats_rst_p <= 1'b0;
       i2spb_clru_p <= 1'b0; i2spb_clro_p <= 1'b0;
       ptp_load_p <= 1'b0; ptp_adj_p <= 1'b0; ptp_snap_p <= 1'b0;
+      ptp1_load_p <= 1'b0; ptp1_adj_p <= 1'b0; ptp1_snap_p <= 1'b0;
       pps_arm_p <= 1'b0;
       adp_adv_p <= 1'b0; adp_dep_p <= 1'b0;
       tcam_wr_p <= 1'b0;
@@ -1679,6 +1716,7 @@ module milan_csr #(
       // gettime result: latch the PHC snapshot when it returns (crosses CDC
       // asynchronously to the snapshot command, REQ-PTP-03/CSR-03).
       if (i_ptp_tod_valid) ptp_tod_rd <= i_ptp_tod;
+      if (PTP1_P && i_ptp1_tod_valid) ptp1_tod_rd <= i_ptp1_tod;
 
       if (wr_fire) begin
         unique case (wr_addr)
@@ -1716,6 +1754,19 @@ module milan_csr #(
             if (s_axi_wdata[0]) ptp_load_p <= 1'b1;
             if (s_axi_wdata[1]) ptp_adj_p  <= 1'b1;
             if (s_axi_wdata[2]) ptp_snap_p <= 1'b1; // gettime; PTP_TOD_RD latched on i_ptp_tod_valid
+          end
+          //! the second PTP block (PTP1_P): the first block's words for interface 1
+          A_PTP1_CTRL: if (PTP1_P) ptp1_en   <= s_axi_wdata[0];
+          A_PTP1_INCR: if (PTP1_P) ptp1_incr <= s_axi_wdata;
+          A_PTP1_ADJ:  if (PTP1_P) ptp1_adj  <= s_axi_wdata;
+          A_PTP1_TWLO: if (PTP1_P) ptp1_twlo <= s_axi_wdata;
+          A_PTP1_TWHI: if (PTP1_P) ptp1_twhi <= s_axi_wdata;
+          A_PTP1_OFLO: if (PTP1_P) ptp1_oflo <= s_axi_wdata;
+          A_PTP1_OFHI: if (PTP1_P) ptp1_ofhi <= s_axi_wdata;
+          A_PTP1_CMD: if (PTP1_P) begin // command strobes, self-clearing (read back 0), PTP_CMD's bits
+            if (s_axi_wdata[0]) ptp1_load_p <= 1'b1;
+            if (s_axi_wdata[1]) ptp1_adj_p  <= 1'b1;
+            if (s_axi_wdata[2]) ptp1_snap_p <= 1'b1;
           end
           //! PPS: [0] is a stored enable, [1] a self-clearing arm strobe that
           //! hands PPS_TGT_{HI,LO} to the comparator. Writing both in one word
@@ -2333,6 +2384,18 @@ module milan_csr #(
       A_STATS_CAP:  live_mux = i_stats_cap;
       A_PTP_TRLO:   live_mux = ptp_tod_rd[31:0];
       A_PTP_TRHI:   live_mux = ptp_tod_rd[63:32];
+      //! the second PTP block (PTP1_P): live words; without it each address is
+      //! served as before, by the shadow, reading 0
+      A_PTP1_CTRL:  begin live_mux = PTP1_P ? {31'h0, ptp1_en} : 32'h0; live_hit = PTP1_P; end
+      A_PTP1_INCR:  begin live_mux = PTP1_P ? ptp1_incr : 32'h0;        live_hit = PTP1_P; end
+      A_PTP1_ADJ:   begin live_mux = PTP1_P ? ptp1_adj : 32'h0;         live_hit = PTP1_P; end
+      A_PTP1_TWLO:  begin live_mux = PTP1_P ? ptp1_twlo : 32'h0;        live_hit = PTP1_P; end
+      A_PTP1_TWHI:  begin live_mux = PTP1_P ? ptp1_twhi : 32'h0;        live_hit = PTP1_P; end
+      A_PTP1_OFLO:  begin live_mux = PTP1_P ? ptp1_oflo : 32'h0;        live_hit = PTP1_P; end
+      A_PTP1_OFHI:  begin live_mux = PTP1_P ? ptp1_ofhi : 32'h0;        live_hit = PTP1_P; end
+      A_PTP1_CMD:   begin live_mux = 32'h0;                             live_hit = PTP1_P; end
+      A_PTP1_TRLO:  begin live_mux = PTP1_P ? ptp1_tod_rd[31:0] : 32'h0;  live_hit = PTP1_P; end
+      A_PTP1_TRHI:  begin live_mux = PTP1_P ? ptp1_tod_rd[63:32] : 32'h0; live_hit = PTP1_P; end
       //! PPS alarm (#260). [16] is the ELABORATION fact and [0] the RUNTIME
       //! one, and they are deliberately different bits: a build that pruned
       //! the comparator reads 0 in [16] no matter what software writes to
@@ -2723,6 +2786,15 @@ module milan_csr #(
   //! option-off build cannot be talked into driving a comparator it does not
   //! have, and the CSR's own readback above reports the same AND.
   assign o_pps_enable       = pps_ctrl[0] & PPS_P;
+  //! the second PTP block's controls (PTP1_P): constant 0 without it
+  assign o_ptp1_enable       = ptp1_en & PTP1_P;
+  assign o_ptp1_incr         = PTP1_P ? ptp1_incr : 32'h0;
+  assign o_ptp1_adj          = PTP1_P ? ptp1_adj : 32'h0;
+  assign o_ptp1_tod_wr       = PTP1_P ? {ptp1_twhi, ptp1_twlo} : 64'h0;
+  assign o_ptp1_offset       = PTP1_P ? {ptp1_ofhi, ptp1_oflo} : 64'h0;
+  assign o_ptp1_cmd_load     = ptp1_load_p & PTP1_P;
+  assign o_ptp1_cmd_adjust   = ptp1_adj_p & PTP1_P;
+  assign o_ptp1_cmd_snapshot = ptp1_snap_p & PTP1_P;
   assign o_pps_target_ns       = {pps_tghi, pps_tglo};
   assign o_pps_arm          = pps_arm_p;
 
@@ -3238,6 +3310,8 @@ module milan_csr #(
 
   //! wstrb is intentionally ignored (ABI: full 32-bit writes); tie off to satisfy lint
   wire _unused_ok = &{1'b0, s_axi_wstrb};
+
+
 
 endmodule
 
