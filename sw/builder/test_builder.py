@@ -18283,6 +18283,10 @@ LAUNCH_SHAPE_MUTATIONS = (
     ('"GPTP_ETH_CYC_PER_OCTET_P": 2', '"GPTP_ETH_CYC_PER_OCTET_P": 1'),
     ('_PHY_MODEL_LAUNCH = {"gmii": {},', '_PHY_MODEL_LAUNCH = {"gmii": {"X": 1},'),
     ('_PHY_MODEL_OBSERVER = {"gmii": {},', '_PHY_MODEL_OBSERVER = {"gmii": {"X": 1},'),
+    # #1032: the AX7101's one bus at both speeds states the switch to the observer and the plane
+    ('"gmii_mii": {"p_MII_SWITCH_P": 1}', '"gmii_mii": {"p_MII_SWITCH_P": 0}'),
+    ('"gmii_mii": {"GPTP_MII_SWITCH_P": 1}', '"gmii_mii": {"GPTP_MII_SWITCH_P": 0}'),
+    ('_BOARD_PHY_MODEL = {"ax7101": "gmii_mii"', '_BOARD_PHY_MODEL = {"ax7101": "gmii"'),
 )
 
 
