@@ -628,7 +628,7 @@ ax1x1: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 # feeds the ROM generator, the -G that builds the gateware and the -D that
 # tells the harness what it is driving. The recipe is run by its path, so no
 # package on PYTHONPATH can stand in for it.
-CLOCK_RECIPE = ../nvm_capture_cpu/recipe.py
+CLOCK_RECIPE = $(CURDIR)/../nvm_capture_cpu/recipe.py
 AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' $(CLOCK_RECIPE))
 # TAKE THE STATUS, as for pp_srcs.py above: without it an unreadable recipe
 # elaborates MILAN_CLK_FREQ_HZ from an empty string.
