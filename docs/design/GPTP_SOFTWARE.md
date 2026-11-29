@@ -152,7 +152,7 @@ Its PHC is the PTP block: the rate is `PTP_ADJ`'s signed addend, a step is `PTP_
 The datapath has one PTP block, interface 0's; a port on another interface steers none until the second MAC.
 This is the image an SoC built `--sw-gptp` carries. An image without the flag excludes the firmware gPTP owner.
 The shared hot-list relearn changes code layout in both image variants.
-Measured by `plat_ledger.py` before the relearn at `a6323318` and after it at `631dc544`, the plain 1x1/1if platform image's `rom` grows from 126,632 to 126,640 B and the plain 8x8/2if image's from 140,952 to 140,960 B; their `sram` and RAMB36 allocations are unchanged ([platform memory](SPLIT_CONTROL_MEMORY.md#5-fit)).
+Measured by `plat_ledger.py` before the relearn at `a6323318` and after it at `631dc544`, the plain 1x1/1if platform image's `rom` grows from 126,632 to 126,640 B and the plain 8x8/2if image's from 140,952 to 140,960 B; their `sram` and RAMB36 allocations are unchanged ([platform memory](SPLIT_CONTROL_MEMORY.md#5-fit)). On `dev-soft-core-optimisation` `287bf06f` merged, the relearn moves them from 132,744 to 132,752 B and from 147,512 to 147,520 B, again with no tile moved.
 
 ## Memory
 
@@ -160,7 +160,7 @@ Ruling item 4 accepts the gPTP ports' memory at 8x8 and above as debt with a led
 
 | Image | Without gPTP, RAMB36 | With gPTP, RAMB36 | Ledger entry |
 |---|---:|---:|---|
-| The size fixture's 8x8, one interface (the harness's `8x8-1if`) | 58.5 | 61.5 | `8x8-one-interface-gptp` |
+| The size fixture's 8x8, one interface (the harness's `8x8-1if`) | 59.0 | 62.0 | `8x8-one-interface-gptp` |
 | The size fixture's 8x8, two interfaces (the harness's `8x8`) | 62.5 | 66.5 | `8x8-two-interfaces-gptp` |
 | The platform's 8x8, one interface (the `--sw-gptp` build's) | 61.0 | 64.5 | `platform-8x8-one-interface-gptp` |
 

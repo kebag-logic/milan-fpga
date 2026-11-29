@@ -14,8 +14,9 @@ train the size fixture's 58.0 with one and 62.0 with two, the platform's 64.5 wi
 last-octet sets of the kept list and the held table the size fixture's 58.5 with one and the platform's 65.0 with two;
 with #977's pin of tsn-c-stack f71c8870 the size fixture's 62.5 with two; with #977's delivery bound the platform's
 61.0 with one; with contract 2.5 (#884) on dev-soft-core-optimisation 287bf06f the platform's 65.5 with two
-(#884's ruling of 2026-11-29, item 2), and the gPTP images 61.5 and 66.5 (the size fixture's) and 64.5 (the
-platform's, one interface); each half a tile past its entry refused;
+(#884's ruling of 2026-11-29, item 2) and the size fixture's 59.0 with one (its declaring-outputs arm, by the same
+rule), and the gPTP images 62.0 and 66.5 (the size fixture's) and 64.5 (the platform's, one interface); each half a
+tile past its entry refused;
 before it: at 8x8 with two interfaces the size fixture's at 60.5 RAMB36 (59.0 before GET_AS_PATH's read composed
 with SRP's Talker declarations, #897, 59.5 before the map edits' commit through the EDIT window, #923, 60.0 before the
 largest legal record's cut, #665) and the target platform's at 63.5 (60.5, the
@@ -81,15 +82,15 @@ class Case(NamedTuple):
 
 #: Each ledgered point's own image, at its ledgered tiles.
 OWN = {FIXTURE: Case(STAGE_8X8, 2, None, 62.5), PLATFORM: Case(STAGE_8X8, None, PLAT_8X8_2, 65.5),
-       PRODUCT: Case(STAGE_8X8, None, PLAT_8X8_1, 61.0), FIXTURE1: Case(STAGE_8X8, 1, None, 58.5),
-       GPTP1: Case(STAGE_8X8, 1, None, 61.5, IMG_GPTP_1), GPTP2: Case(STAGE_8X8, 2, None, 66.5, IMG_GPTP_2),
+       PRODUCT: Case(STAGE_8X8, None, PLAT_8X8_1, 61.0), FIXTURE1: Case(STAGE_8X8, 1, None, 59.0),
+       GPTP1: Case(STAGE_8X8, 1, None, 62.0, IMG_GPTP_1), GPTP2: Case(STAGE_8X8, 2, None, 66.5, IMG_GPTP_2),
        PRODUCT_GPTP: Case(STAGE_8X8, None, PLAT_8X8_1_GPTP, 64.5)}
 #: What the ledger must hold for each: the symbols that make an image that point, and its tiles.
 HELD = {FIXTURE: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16)), 62.5),
         PLATFORM: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_2)), 65.5),
         PRODUCT: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1)), 61.0),
-        FIXTURE1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8)), 58.5),
-        GPTP1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8), ("image_gptp", IMG_GPTP_1)), 61.5),
+        FIXTURE1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8)), 59.0),
+        GPTP1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8), ("image_gptp", IMG_GPTP_1)), 62.0),
         GPTP2: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16), ("image_gptp", IMG_GPTP_2)), 66.5),
         PRODUCT_GPTP: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1_GPTP)), 64.5)}
 #: (what, override, image), each refused by `budget`: the point half a tile past its tiles, its image's other
@@ -120,11 +121,11 @@ REFUSED = (
      Case(STAGE_1X1, None, PLAT_8X8_1, 61.0)),
     ("an 8x8 image with no ctrl_plat at 61.0", PRODUCT, Case(STAGE_8X8, None, None, 61.0)),
     ("the size fixture's 8x8 one-interface image at 61.0", PRODUCT, Case(STAGE_8X8, 1, None, 61.0)),
-    ("its own image at 59.0 RAMB36, half a tile past its 58.5", FIXTURE1, OWN[FIXTURE1]._replace(tiles=59.0)),
-    ("the size fixture's 8x8 two-interface image at 58.5", FIXTURE1, OWN[FIXTURE]._replace(tiles=58.5)),
-    ("the size fixture's 1x1 one-interface image at 58.5", FIXTURE1, Case(STAGE_1X1, 1, None, 58.5)),
-    ("an 8x8 image with no image_allocation at 58.5", FIXTURE1, Case(STAGE_8X8, None, None, 58.5)),
-    ("the platform's 8x8 one-interface image at 58.5", FIXTURE1, OWN[PRODUCT]._replace(tiles=58.5)),
+    ("its own image at 59.5 RAMB36, half a tile past its 59.0", FIXTURE1, OWN[FIXTURE1]._replace(tiles=59.5)),
+    ("the size fixture's 8x8 two-interface image at 59.0", FIXTURE1, OWN[FIXTURE]._replace(tiles=59.0)),
+    ("the size fixture's 1x1 one-interface image at 59.0", FIXTURE1, Case(STAGE_1X1, 1, None, 59.0)),
+    ("an 8x8 image with no image_allocation at 59.0", FIXTURE1, Case(STAGE_8X8, None, None, 59.0)),
+    ("the platform's 8x8 one-interface image at 59.0", FIXTURE1, OWN[PRODUCT]._replace(tiles=59.0)),
     ("the platform's 8x8 one-interface gPTP image at 61.0", PRODUCT, OWN[PRODUCT_GPTP]._replace(tiles=61.0)),
     ("the size fixture's 8x8 two-interface image, a name the ledger does not hold", "1x1-one-interface",
      OWN[FIXTURE]),
@@ -134,10 +135,10 @@ REFUSED = (
      OWN[PLATFORM]),
     ("the platform's 1x1 one-interface image, a name the ledger does not hold", "platform-1x1-one-interface",
      Case(STAGE_1X1, None, PLAT_1X1_1, 56.5)),
-    ("its own image at 62.0 RAMB36, half a tile past its 61.5", GPTP1, OWN[GPTP1]._replace(tiles=62.0)),
-    ("the size fixture's 8x8 one-interface image without gPTP at 61.5", GPTP1, Case(STAGE_8X8, 1, None, 61.5)),
-    ("its image with an image_gptp of another size at 61.5", GPTP1, OWN[GPTP1]._replace(gptp=IMG_GPTP_1 + 64)),
-    ("the 8x8 two-interface gPTP image at 61.5", GPTP1, OWN[GPTP2]._replace(tiles=61.5)),
+    ("its own image at 62.5 RAMB36, half a tile past its 62.0", GPTP1, OWN[GPTP1]._replace(tiles=62.5)),
+    ("the size fixture's 8x8 one-interface image without gPTP at 62.0", GPTP1, Case(STAGE_8X8, 1, None, 62.0)),
+    ("its image with an image_gptp of another size at 62.0", GPTP1, OWN[GPTP1]._replace(gptp=IMG_GPTP_1 + 64)),
+    ("the 8x8 two-interface gPTP image at 62.0", GPTP1, OWN[GPTP2]._replace(tiles=62.0)),
     ("its own image at 67.0 RAMB36, half a tile past its 66.5", GPTP2, OWN[GPTP2]._replace(tiles=67.0)),
     ("the size fixture's 8x8 two-interface image without gPTP at 66.5", GPTP2, OWN[FIXTURE]._replace(tiles=66.5)),
     ("the 8x8 one-interface gPTP image at 66.5", GPTP2, OWN[GPTP1]._replace(tiles=66.5)),
@@ -224,7 +225,7 @@ def planted() -> list[tuple[str, dict[str, ctrl_memory.Ledgered]]]:
              ("the size fixture's entry without image_allocation", FIXTURE, {"symbols": (stage,)}),
              ("the size fixture's entry at the platform's 65.5", FIXTURE, {"tiles": 65.5}),
              ("the size fixture's one-interface entry without image_allocation", FIXTURE1, {"symbols": (stage,)}),
-             ("the size fixture's one-interface entry at 59.0 RAMB36", FIXTURE1, {"tiles": 59.0}),
+             ("the size fixture's one-interface entry at 59.5 RAMB36", FIXTURE1, {"tiles": 59.5}),
              ("the size fixture's one-interface entry at the two-interface allocation", FIXTURE1,
               {"symbols": (stage, ("image_allocation", 16))}),
              ("the product entry without ctrl_plat", PRODUCT, {"symbols": (stage,)}),
@@ -234,7 +235,7 @@ def planted() -> list[tuple[str, dict[str, ctrl_memory.Ledgered]]]:
              ("the product entry at the two-interface ctrl_plat", PRODUCT,
               {"symbols": (stage, ("ctrl_plat", PLAT_8X8_2))}),
              ("the one-interface gPTP entry without image_gptp", GPTP1, {"symbols": (stage, ("image_allocation", 8))}),
-             ("the one-interface gPTP entry at 62.0 RAMB36", GPTP1, {"tiles": 62.0}),
+             ("the one-interface gPTP entry at 62.5 RAMB36", GPTP1, {"tiles": 62.5}),
              ("the two-interface gPTP entry without image_gptp", GPTP2,
               {"symbols": (stage, ("image_allocation", 16))}),
              ("the two-interface gPTP entry at 67.0 RAMB36", GPTP2, {"tiles": 67.0}),
