@@ -1,0 +1,21 @@
+# Round-2 campaign: 2026-11-29T22:33:45+01:00 + 1800 s, 5 workers per configuration, through each repo's committed fuzz/run_job.sh
+# heads (tsn-c-stack, lwSRP): 98042bfe2dabe57301c975aa17c71350bf6f111a 2b6672b0093bc0df00a1985467e9ccb067e59141 
+# 'runs' counts every run_job.sh run in the logs, including the 1-second prebuild run per configuration
+# configuration                 runs  executions  exit statuses (status.txt)
+lwsrp:default-mmrp                6     8847608  {'rc=0': 5}
+lwsrp:default-mrpdu               6   586752695  {'rc=0': 5}
+lwsrp:default-msrp                6     4656356  {'rc=0': 5}
+lwsrp:default-mvrp                6     8648202  {'rc=0': 5}
+lwsrp:end-station-mmrp            6    14487517  {'rc=0': 5}
+lwsrp:end-station-mrpdu           6   615181506  {'rc=0': 5}
+lwsrp:end-station-msrp            6    16619974  {'rc=0': 5}
+lwsrp:end-station-mvrp            6    19586345  {'rc=0': 5}
+lwsrp:milan-scale-mmrp            6    10814813  {'rc=0': 5}
+lwsrp:milan-scale-mrpdu           6   539773123  {'rc=0': 5}
+lwsrp:milan-scale-msrp            6     8799663  {'rc=0': 5}
+lwsrp:milan-scale-mvrp            6    13527641  {'rc=0': 5}
+tsn:acmp                          6    53639723  {'rc=0': 5}
+tsn:acmp_adp                      6    18461377  {'rc=0': 5}
+tsn:adp                           6    93828387  {'rc=0': 5}
+tsn:maap                          6   100842741  {'rc=0': 5}
+TOTAL executions 2114467671

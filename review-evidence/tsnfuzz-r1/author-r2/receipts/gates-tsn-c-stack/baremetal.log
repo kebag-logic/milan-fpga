@@ -1,0 +1,55 @@
+[
+  {
+    "configuration": "Debug",
+    "rc": 0,
+    "elf_sha256": "f7c48a8b4624af03f59226614192173a8f835625c833fbd64745fe7ed7ce7f29",
+    "elf_bytes": 155684,
+    "core_objects": {
+      "adp.c": "f6ae3049b1926ac1235f730174136a0b85364b4ea9bd2818b76a7b5b7e144fc4",
+      "acmp.c": "a0b765d97e05e12ba429fe6a6bf8faa3834874b6397813e601e7588e0f9ec93d",
+      "maap.c": "2d1c12e9111b0e443aa5295643cc3392ed43ebd200724d9619510c9c4c2d8a04"
+    },
+    "core_imports": [
+      "__mulsi3",
+      "__umodsi3",
+      "ctrl_reentry_assert",
+      "memcpy",
+      "memset",
+      "port_assert_failed"
+    ],
+    "generated_objects": {
+      "listener": "654e53601405db4a554b7ea7fbb724931c49c0d7c0b3d2638d42c0624d12e063",
+      "talker": "4f7d8f10483aef59d7bf952b2a3a58c347635f95946cdb5c8aefadda70b1dae9",
+      "duplex": "6f45cc086a4b4bbc49e8a38b0376dc852236dab4475f73b485fcc592a29f15a7",
+      "ax7101": "997ee24f1b71f7be0747e7ceccd85f0017f67f6ed23f82148df6cd8986facfb0"
+    },
+    "unresolved_final": [],
+    "smoke": "ADP discovery and backpressure; ACMP restore and rollback; MAAP timers and range bounds; four generated entity round trips"
+  },
+  {
+    "configuration": "Release",
+    "rc": 0,
+    "elf_sha256": "c4855195ac60d90d512fe5994d44e9b6abf35ee1f4084d2a54f0c73c2329b3cf",
+    "elf_bytes": 52976,
+    "core_objects": {
+      "adp.c": "147214113a2a80030230ea55a080b2daff53cdadca5dd4985325eb49575c5a63",
+      "acmp.c": "7d9c4981054420241f81481ded9a87b3bb6338f47fbd43c19c66dc1d4548f4b7",
+      "maap.c": "e2067b00e7b5e889ce207301c5f4943bc0cd26e4c445b155e7ede8a4f9ffa1b7"
+    },
+    "core_imports": [
+      "__mulsi3",
+      "__umodsi3",
+      "ctrl_reentry_assert",
+      "memcpy",
+      "memset"
+    ],
+    "generated_objects": {
+      "listener": "a8275748d4583651d15835ccec7945d4d0859bead95a52f09714c64649227d3e",
+      "talker": "76bd8d2e03e85a94eab57583eb3be01d349cf1725ec4123164f2f88162c8ee85",
+      "duplex": "27e56e63d8b10694af9983596be3604378e610218e0817b4fe601ad03006bac5",
+      "ax7101": "ccded8c820175eecdc69226469cffc29bdb570815861fd2a0a60bd781a5dff95"
+    },
+    "unresolved_final": [],
+    "smoke": "ADP discovery and backpressure; ACMP restore and rollback; MAAP timers and range bounds; four generated entity round trips"
+  }
+]

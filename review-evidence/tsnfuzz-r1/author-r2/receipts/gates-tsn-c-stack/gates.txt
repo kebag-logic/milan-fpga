@@ -1,0 +1,34 @@
+# tsn-c-stack gates at 98042bf (validate.py gates one by one; clang-18 gates refuse Clang 23 as in round 1)
+entity-golden rc=0
+entity-controls rc=0
+boundary rc=0
+needles rc=1
+assertion-templates rc=1
+dependencies rc=1
+comments rc=1
+conditionals rc=1
+port-contracts rc=0
+acmp-cache rc=1
+registration-controls rc=0
+license rc=0
+traceability rc=0
+test-inventory rc=1
+coverage-controls rc=0
+privacy-selftest rc=0
+privacy rc=0
+gcc-configure rc=0
+gcc-build rc=0
+gcc-test rc=0
+coverage rc=0
+clang-sanitizers-configure rc=0
+clang-sanitizers-build rc=0
+clang-sanitizers-test rc=0
+static-analysis rc=0
+graphs rc=0
+baremetal rc=0
+
+# rerun at the final head 4090be743af886e0436da1b6c5b35ece80bdc9dc
+license rc=0
+privacy-selftest rc=0
+privacy rc=0
+port-contracts rc=0
