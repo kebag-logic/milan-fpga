@@ -224,6 +224,7 @@ module gptp_txts_wrap #(
   ) u_shadow (
       .clk_i            (dp_clk_i),
       .rst_n            (dp_rst_n),
+      .mii_i           (1'b0),
       .rx_tdata_i       (rx_tdata_i),
       .rx_tkeep_i       (rx_tkeep_i),
       .rx_tvalid_i      (rx_tvalid_i),
@@ -404,6 +405,7 @@ module gptp_txts_wrap #(
   ) u_launch (
       .eth_clk_i     (eth_clk_i),
       .eth_rst_n     (~maceth_tx_rst_w & ~obs_rst_i),
+      .mii_i         (1'b0),
       .gmii_tvalid_i (obs_valid_w),
       .gmii_tready_i (phy_sink_r_w),
       .gmii_tdata_i  (phy_sink_d_o),
