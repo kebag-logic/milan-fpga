@@ -281,9 +281,14 @@ class Scenario:
                 preexec_fn=signal_state)
 
     def next_start(self) -> dict:
-        """Block until the next leg announces itself. A pidfd is kept on the
-        leg when it holds, and on its descendant, which always holds: both are
-        then certainly alive, so the pid cannot have been reused."""
+        """Block until the next leg announces itself, or fail by name when the
+        runner ends first. The announcement FIFO is held open here, so a read
+        alone never sees end-of-file: a runner that exits before starting a leg
+        (a recipe that stops while make parses it) would leave it waiting forever
+        (#720). A pidfd is kept on the leg when it holds, and on its descendant,
+        which always holds: both are then certainly alive, so the pid cannot have
+        been reused."""
+        self.wait_for_announcement()
         news = json.loads(self.announcements.readline())
         alive = [news["descendant"]] if news["descendant"] is not None else []
         if news["holds"]:
@@ -291,6 +296,25 @@ class Scenario:
         for pid in alive:
             self.pidfds[pid] = os.pidfd_open(pid)
         return news
+
+    def wait_for_announcement(self) -> None:
+        """Return once an announcement can be read; fail, naming the runner's
+        status and the end of its stderr, if the runner ends with none pending.
+        An announcement is taken first even when both are ready, since a leg
+        announces before the runner can reap it."""
+        runner_fd = os.pidfd_open(self.runner.pid)
+        try:
+            poller = select.poll()
+            poller.register(self.announcements.fileno(), select.POLLIN)
+            poller.register(runner_fd, select.POLLIN)
+            ready = {fd for fd, _events in poller.poll()}
+        finally:
+            os.close(runner_fd)
+        if self.announcements.fileno() not in ready:
+            status = self.runner.wait()
+            stderr = self.stderr_path.read_text(errors="replace")[-2000:] if self.stderr_path.exists() else ""
+            raise AssertionError(f"the runner exited with status {status} before the next leg started; "
+                                 f"its stderr ends: {stderr!r}")
 
     def release(self, name: str) -> None:
         """Let one held leg or descendant carry on."""
