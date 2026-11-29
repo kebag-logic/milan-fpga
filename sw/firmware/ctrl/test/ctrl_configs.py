@@ -194,21 +194,23 @@ OUTSIDE = {
                                            "CPU budget harness's prerequisites): build.flash_map delegates map images "
                                            "to ctrl_srp_image.py; it delegates every platform compile of the "
                                            "firmware to ctrl_plat_image.py, unchanged or given a planted copy of the "
-                                           "firmware's tree outside the checkout, and the runtime to runtime_ssp.py; "
-                                           "its own compiles build the boot SoC's Verilator model",
+                                           "firmware's tree outside the checkout, and the runtime to "
+                                           "ctrl_image_runtime.py; its own compiles build the boot SoC's Verilator "
+                                           "model",
     "tb/verilator/ctrl_reboot/run.py": "the AECP REBOOT simulation (#871), which no hosted job can run (the CPU "
                                        "budget harness's prerequisites): build.flash_map delegates map images to "
                                        "ctrl_srp_image.py; through the split boot simulation's image() it delegates "
                                        "every platform compile of the firmware to ctrl_plat_image.py, unchanged or "
                                        "given a planted copy of the firmware's tree under --build-dir, outside the "
-                                       "checkout, and the runtime to runtime_ssp.py; its own compiles build the "
+                                       "checkout, and the runtime to ctrl_image_runtime.py; its own compiles build the "
                                        "REBOOT SoC's Verilator model, whose testbench reads the mailbox's register "
                                        "offsets from mbx_contract.h and compiles no firmware or stack source",
     "tb/verilator/ctrl_split_boot/plat_ledger.py": "the platform image's ledger gate (#665), which no hosted job can "
                                                    "run (the CPU budget harness's prerequisites): build.flash_map "
                                                    "delegates map images to ctrl_srp_image.py; it delegates every "
                                                    "platform compile of the firmware to ctrl_plat_image.py, unchanged, "
-                                                   "and the runtime to runtime_ssp.py; it compiles nothing itself",
+                                                   "and the runtime to ctrl_image_runtime.py; it compiles nothing "
+                                                   "itself",
     "sw/firmware/ctrl_nvm/test/nvm_mutants.py": "the saved-state store campaign's planted defects, which "
                                                 "test_ctrl_nvm.py compiles; it compiles nothing",
     "scripts/nvm_layout3.py": "reads the split placement's record space from the F1 store's nvm_layout3.h (#823); "
@@ -247,18 +249,14 @@ OUTSIDE = {
                                                  "split layout's reset entry is test_ctrl_memory.py's, and the runtime "
                                                  "archives change only the link), a control's planted copy of the "
                                                  "firmware's tree outside the checkout to the same builder, a variant "
-                                                 "arm's image to fixture_variant.py and its runtime to runtime_ssp.py, "
-                                                 "and the hybrid-XIP arm's relink of the image's objects to "
-                                                 "ctrl_srp_image.link, which compiles the split layout's reset entry "
-                                                 "from an unchanged copy and changes only the linker script; the "
-                                                 "split SoC's export, for the flash port's map, to milan_soc.py and "
-                                                 "gen_flash_port.py, and a planted copy of the saved-state store's "
-                                                 "tree to ctrl_srp_image.py; its own compiles build the test SoC's "
-                                                 "Verilator model",
-    "tb/verilator/ctrl_service_budget/runtime_ssp.py": "runs ctrl_image_runtime.py with -fno-stack-protector on its "
-                                                       "compiles (#723): the bare-metal runtime from picolibc's and "
-                                                       "compiler-rt's sources outside the checkout, no firmware or "
-                                                       "stack source",
+                                                 "arm's image to fixture_variant.py and its runtime to "
+                                                 "ctrl_image_runtime.py, and the hybrid-XIP arm's relink of the "
+                                                 "image's objects to ctrl_srp_image.link, which compiles the split "
+                                                 "layout's reset entry from an unchanged copy and changes only the "
+                                                 "linker script; the split SoC's export, for the flash port's map, to "
+                                                 "milan_soc.py and gen_flash_port.py, and a planted copy of the "
+                                                 "saved-state store's tree to ctrl_srp_image.py; its own compiles "
+                                                 "build the test SoC's Verilator model",
     "tb/verilator/ctrl_service_budget/notice_window.py": "writes the stimulus of the notice groups and reads "
                                                          "AECP_QUEUED_MS, AECP_QUEUED_FIRST_MS, AECP_RETRY_MAX_MS "
                                                          "and AECP_NOTICES_MOST from the headers; it compiles nothing",
