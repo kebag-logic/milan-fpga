@@ -196,13 +196,19 @@ It also holds each campaign job to one `--campaign-shard "${{ matrix.leg }}" COU
 matrix's leg count, and every other job to none: a COUNT above the matrix's would leave a share of the phase
 in no leg while every leg passed.
 No job's limit changed. The docs gates run on five workers: the firmware controls and both contract gates on
-`docs-gates-3`, the saved-state writer on `docs-gates-4`, each step whole with its receipt (below).
+`docs-gates-3`, the saved-state writer and the datapath leg runner tests on `docs-gates-4`, each step whole with
+its receipt (below).
 
 These `docs-check` gates hold state no other hosted job checks.
 They run on every pull request, documentation-only ones included:
 
 - `Mailbox contract freshness gate` (#922) runs `sw/mailbox/gen_mailbox.py --check --crosscheck` and
   `--selftest`, described with the docs readers below.
+- `Datapath leg runner tests` (#720) runs [`scripts/run_sim_pool_tests.sh`](../../scripts/run_sim_pool_tests.sh).
+  It runs `tb/verilator/milan_dp/test_sim_pool.py` once and each backpressure control in a process of its own.
+  A run that reaches its bound fails as `NO VERDICT`, naming the test or control.
+  The bound guards a hang and decides no verdict: 1800 s for `test_sim_pool.py` and 300 s for each control.
+  On a host loaded past its 96 CPUs, `test_sim_pool.py` took 53 to 301 s and the slowest control 3.4 s.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.

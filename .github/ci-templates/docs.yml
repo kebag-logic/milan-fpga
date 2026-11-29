@@ -502,6 +502,15 @@ jobs:
           python3 sw/mailbox/gen_mailbox.py --check --crosscheck
           python3 sw/mailbox/gen_mailbox.py --selftest
 
+      # Datapath leg runner tests (#720): sim_pool.py, the runner milan_dp's
+      # recipe hands its ordinary legs to, on real processes, and the recipe's
+      # leg inventory, so a Makefile change that drops, adds or reorders a leg
+      # fails by name. The driver bounds each control, so a hang fails as NO
+      # VERDICT instead of holding the job. Needs make and the processor
+      # submodule fetched above, which the Makefile reads at parse time.
+      - name: Datapath leg runner tests
+        run: scripts/run_sim_pool_tests.sh
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check

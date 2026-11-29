@@ -459,7 +459,7 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
-        id: gate_53
+        id: gate_54
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -1056,6 +1056,9 @@ jobs:
       - name: Saved-state writer gate
         run: python3 sw/firmware/nvm_hosttest/test_nvm_firmware.py --self-test
         id: gate_28
+      - name: Datapath leg runner tests
+        run: scripts/run_sim_pool_tests.sh
+        id: gate_53
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -1063,7 +1066,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 4 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_15
+        id: ci_step_16
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -1071,7 +1074,7 @@ jobs:
           name: gate-docs-4-${{ github.sha }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
-        id: ci_step_16
+        id: ci_step_17
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}

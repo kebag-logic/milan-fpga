@@ -60,7 +60,14 @@ python3 tb/verilator/milan_dp/test_sim_pool.py
 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py --list
 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py --control make-copy-normal-drain
+scripts/run_sim_pool_tests.sh
 ```
+
+The docs workflow's `Datapath leg runner tests` step runs `scripts/run_sim_pool_tests.sh` (#720).
+It runs each backpressure control in a process of its own, under a bound that names a hang.
+`test_sim_pool.py` writes the recipe's ordinary legs out as `LEGACY_LEGS`.
+A leg added to `ORDINARY_CASES` must be added there too, or the Makefile arm fails by name.
+A runner that ends before a leg starts fails the arm waiting for it, with the runner's status and stderr.
 
 The runner tests use real processes with controlled shared writes.
 They cover exclusion, independent overlap, order, failures and descendant cleanup.
