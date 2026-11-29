@@ -212,6 +212,7 @@ Read the change first, and confirm the declared class and reason still hold.
 Then re-pin it with [`ci_command_table_pins.py`](../../scripts/ci_command_table_pins.py), never by hand.
 `--list` names every stale and missing row, whether or not a workflow reaches it.
 `--repin PATH...` and `--drop PATH...` rewrite rows through the table's own digest and serializer.
+The docs workflow's `CI command-table digest gate` runs `--list` on every pull request (#838).
 
 `--check` does not pass at this head, and no hosted job runs it (#838).
 Three refusals stand that no table or census edit alone can lift:

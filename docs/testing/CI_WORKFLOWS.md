@@ -202,6 +202,10 @@ its receipt (below).
 These `docs-check` gates hold state no other hosted job checks.
 They run on every pull request, documentation-only ones included:
 
+- `CI command-table digest gate` (#838) runs `scripts/ci_command_table_pins.py --list` and `--selftest`
+  ([CI tools image](CI_IMAGE.md#reached-construct-census)).
+  A declared script whose bytes changed, or that is gone, fails the pull request that made it so.
+  The walker's `scripts/ci_tool_inventory.py --check` does not run in a hosted job yet (#838).
 - `Mailbox contract freshness gate` (#922) runs `sw/mailbox/gen_mailbox.py --check --crosscheck` and
   `--selftest`, described with the docs readers below.
 - `Datapath leg runner tests` (#720) runs [`scripts/run_sim_pool_tests.sh`](../../scripts/run_sim_pool_tests.sh).

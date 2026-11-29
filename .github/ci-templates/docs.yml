@@ -492,6 +492,17 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
 
+      # CI command-table digest gate (#838): ci/image/command-table.json pins each
+      # reviewed script a workflow reaches by the SHA-256 of its bytes. --list
+      # fails on every row whose script changed or is gone, so a stale digest
+      # fails the pull request that made it stale; re-pin through the same tool
+      # once the change is reviewed. The walker's own ci_tool_inventory.py --check
+      # does not run here yet: it refuses a shell form it does not model (#838).
+      - name: CI command-table digest gate
+        run: |
+          python3 scripts/ci_command_table_pins.py --list
+          python3 scripts/ci_command_table_pins.py --selftest
+
       # Mailbox contract freshness gate (#922): docs/reference/MAILBOX_CONTRACT.md
       # and the held rows of FR_NFR 3.4.1's response-margin table are generated
       # from sw/mailbox/mailbox.yaml. --check regenerates them in memory and

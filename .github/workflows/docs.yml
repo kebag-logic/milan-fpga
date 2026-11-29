@@ -433,20 +433,25 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
         id: gate_51
+      - name: CI command-table digest gate
+        run: |
+          python3 scripts/ci_command_table_pins.py --list
+          python3 scripts/ci_command_table_pins.py --selftest
+        id: gate_52
       - name: Mailbox contract freshness gate
         run: |
           python3 sw/mailbox/gen_mailbox.py --check --crosscheck
           python3 sw/mailbox/gen_mailbox.py --selftest
-        id: gate_52
+        id: gate_53
       - name: RV32 builder flag gate
         run: |
           python3 sw/firmware/ctrl/test/check_rv32_flags.py
           python3 sw/firmware/ctrl/test/check_rv32_flags.py --selftest
-        id: gate_54
+        id: gate_55
       - name: Fetch inventory dependencies
         run: |
           git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
-        id: ci_step_54
+        id: ci_step_55
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -464,7 +469,7 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
-        id: gate_55
+        id: gate_56
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -472,7 +477,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 0 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_56
+        id: ci_step_57
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -480,7 +485,7 @@ jobs:
           name: gate-docs-0-${{ github.sha }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
-        id: ci_step_57
+        id: ci_step_58
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1063,7 +1068,7 @@ jobs:
         id: gate_28
       - name: Datapath leg runner tests
         run: scripts/run_sim_pool_tests.sh
-        id: gate_53
+        id: gate_54
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
