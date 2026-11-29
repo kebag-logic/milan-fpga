@@ -1708,6 +1708,34 @@ TEST_F(Core, UnsupportedAndAcquire)
     }
 }
 
+// #891: the AEM command_type is the 15 bits after the u bit (IEEE 1722.1-2021 9.2.1.1.6). A command with bit 14 set
+// is none this entity implements, so it is NOT_IMPLEMENTED, its own command_type echoed, and never taken as the
+// command its low 14 bits name: 0x4024 is not REGISTER_UNSOLICITED_NOTIFICATION, nor 0x4000 ACQUIRE_ENTITY.
+TEST_F(Core, ACommandTypeWithBit14SetIsAnsweredAsItself)
+{
+    for(unsigned cmd:{0x4000u,0x4004u,0x4024u,0x7ff0u,0x7fffu}){
+        Bytes body={1,2,3,4,5};auto out=ask(cmd,body,1);
+        EXPECT_EQ(get(out,36,2),cmd)<<"a 15-bit command_type is echoed as received: "<<cmd;
+        EXPECT_EQ(Bytes(out.begin()+38,out.end()),body)<<"a 15-bit command_type is NOT_IMPLEMENTED with its body: "<<cmd;
+    }
+    EXPECT_EQ(a.used[0],0u)<<"0x4024 registers no controller";
+}
+
+// #891: a probe's reply is a solicited CONTROLLER_AVAILABLE response, u clear and command_type 3 in its 15 bits
+// (IEEE 1722.1-2021 9.2.1.1.5, 9.2.1.1.6); 0x4003 is another command_type's response and answers no probe.
+TEST_F(Core, AProbeReplyIsCommandType3InFifteenBits)
+{
+    register_controller();sent.clear();ms=42345;drain();ASSERT_EQ(sent.size(),1u);
+    auto reply=sent[0].second;put(reply,0,MAC,6);put(reply,6,CMAC,6);reply[15]=1;
+    ASSERT_EQ(get(reply,36,2),3u);
+    for(unsigned type:{0x4003u,0x8003u,0xc003u}){
+        auto other=reply;put(other,36,type,2);aecp_rx(&a,0,other.data(),other.size());
+        EXPECT_EQ(a.registry[0][0].probing,1u)<<"a response of command_type bits other than 3 answers no probe: "<<type;
+    }
+    EXPECT_EQ(a.ignored,3u);
+    aecp_rx(&a,0,reply.data(),reply.size());EXPECT_EQ(a.registry[0][0].probing,0u);
+}
+
 TEST_F(Core, LockQueriesAndExpiry)
 {
     Bytes b(16);auto out=ask(1,b);EXPECT_EQ(get(out,42,8),CTLR);

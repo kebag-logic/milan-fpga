@@ -458,7 +458,14 @@ OPTIONAL_BLOCKS = {
 #: its id did not, which is exactly the stale-controller-cache failure
 #: 1722.1-2021 §6.2.2.8 forbids. Bumping this number is what makes a layout
 #: change reach every id.
-AEM_LAYOUT_REV = 3
+#:
+#: 4 (#981) rotates every hash-derived id with no byte of any descriptor
+#: moved but the id. Since rev 3 the generators changed descriptors the
+#: config shape never saw (AVB_INTERFACE's length, #584's input-port
+#: clusters), so ids such as the 1x1's were served for more than one model.
+#: Gate 40 (model_id_ledger.py) now reads the emitted bytes and refuses the
+#: next such change under an unchanged id: bump this number with it.
+AEM_LAYOUT_REV = 4
 
 #: DRAM the protocol processor owns: the AEM descriptor image it serves
 #: READ_DESCRIPTOR from, plus the AECP response buffer it writes. Sized for

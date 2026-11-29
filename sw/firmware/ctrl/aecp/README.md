@@ -50,6 +50,19 @@ consolidation remains owed while
 [processor #73](https://github.com/kebag-logic/protocol-processor/issues/73)
 is open.
 
+The AEM command_type is the 15 bits after the u bit (IEEE 1722.1-2021
+9.2.1.1.6; #891). A command with bit 14 set is none this entity implements: it
+is NOT_IMPLEMENTED with its own command_type echoed, and never taken as the
+command its low 14 bits name (`Core.ACommandTypeWithBit14SetIsAnsweredAsItself`).
+Only a response with u clear and command_type 3 answers an availability probe
+(`Core.AProbeReplyIsCommandType3InFifteenBits`);
+[`aecp_header_mutants.py`](../test/aecp_header_mutants.py) plants the 14-bit
+decode at each. The all-fabric processor's
+receive validator keeps 14 bits
+(`protocol-processor/hdl/packet_engine/KL_pp_rx_validator.sv:452`, its bit 14
+kept as a `cr` flag that nothing reads), so it dispatches such a command by its
+low 14 bits; that difference is the processor's to fix.
+
 Each AVB interface has its own registration table, controller liveness timers,
 source MAC and transmit destination. Locks, entity configuration, descriptor
 values and system ID belong to the entity. Physical observations use the
