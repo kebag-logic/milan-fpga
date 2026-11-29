@@ -3,8 +3,8 @@
 
 # Second MAC: a PHC an interface, or one LocalClock
 
-This page is round 1 of [#962](https://github.com/kebag-logic/milan-fpga/issues/962).
-It measures, models and plans; it implements nothing.
+This page is [#962](https://github.com/kebag-logic/milan-fpga/issues/962)'s design note.
+Round 1 measured two designs; round 2 builds design a.
 
 Each AVB interface needs its own gPTP end station.
 [gPTP in firmware](GPTP_SOFTWARE.md) states why, by clause.
@@ -17,7 +17,8 @@ Each AVB interface needs its own gPTP end station.
 - **[Firmware, mailbox and hart load](#firmware-mailbox-and-hart-load)** -- Each design's software changes.
 - **[The prototype](#the-prototype)** -- Design b's conversion, measured.
 - **[Recommendation](#recommendation)** -- Design a, and why.
-- **[What the choice leaves open](#what-the-choice-leaves-open)** -- The work still owed.
+- **[What the choice leaves open](#what-the-choice-leaves-open)** -- The work round 1 left.
+- **[Round 2: design a, built](#round-2-design-a-built)** -- Interface 1, for two-interface shapes.
 
 ## The two designs
 
@@ -294,3 +295,63 @@ One contract would carry two stamp meanings.
 - Under design a, `ctrl_plat.c` binding port 1.
 - Fit and timing at #818's floor, in Vivado.
 - The two-interface closed loop on the product SoC.
+
+## Round 2: design a, built
+
+Design a was chosen on 2026-11-29.
+It is built for the two-interface shapes only.
+
+| Piece | Where | At one interface |
+|---|---|---|
+| Interface 1's PHC, crossing, timestamp unit and control tap | [`KL_ctrl_if.sv`](../../hdl/milan/KL_ctrl_if.sv), in `milan_datapath` at `N_IF_P` 2 | Not elaborated |
+| The second PTP block, `0x560` to `0x594` | `milan_csr.sv`, `PTP1_P`; the [register map](../reference/REGISTER_MAP.md) regenerated | Reads 0, writes inert |
+| Port i steers block i | `ctrl_plat.c`, `CTRL_PLAT_CSR_PTP_STRIDE` | The same object code |
+| A second MAC, its launch observer and tap | `milan_soc.py --ctrl-interfaces 2` | Not built |
+| The two-interface mailbox | The contract's own variant, written into the build | The tracked one |
+| The frame mux and interface 1's crossing | `CtrlFrameMux`, a second `KL_mbx_cdc` | Not built |
+| Its memory ledger entry | `platform-8x8-two-interfaces-gptp`, 69.0 RAMB36 | Unchanged |
+
+`mailbox.yaml` is unchanged.
+Its generator already defines the two-interface variant.
+
+Interface 1 carries gPTP's frames only.
+
+| Interface 1 lacks | Today |
+|---|---|
+| A firmware writer of its MAC's link status | Its link status resets up; e2's PHY poll is owed |
+| The datapath's face windows, publication and events | A firmware request for them times out, as the contract defines |
+| Media streams | The stream engines' redundancy is later work |
+
+### Round 2 evidence
+
+`make dp` runs the closed loop on the real `milan_datapath`.
+It runs two interfaces, the split, and firmware gPTP.
+
+| Run | Unit bench, round 1 and this head | Product datapath |
+|---|---|---|
+| slave if0 | 2.7 s, 93.0 ns, rms 20.1 ns | 2.7 s, 93.0 ns, rms 20.1 ns |
+| slave if1 | 2.5 s, 82.0 ns, rms 16.4 ns | 2.5 s, 82.0 ns, rms 16.4 ns |
+| master if0 | 3.4 s, 74.8 ns, rms 16.0 ns | 3.4 s, **76.8 ns, rms 17.5 ns** |
+| master if1 | 3.1 s, 96.9 ns, rms 17.9 ns | 3.1 s, 94.9 ns, **rms 18.5 ns** |
+| flood if0 | 2.9 s, 95.0 ns, rms 24.9 ns | 2.9 s, 95.0 ns, rms 24.9 ns |
+| Peer's link delay, master | 289 ns | 287 ns |
+
+Each cell: lock, worst offset after lock, rms.
+The unit bench at this head reproduces round 1.
+
+As master, both interfaces settle 2 ns further off.
+The peer then measures 2 ns less link delay.
+
+Interface 0 shows it too, on the shipped one-interface path.
+So the product datapath's path causes it, not interface 1.
+
+| Check | Result |
+|---|---|
+| One-interface outputs against `511018f5` | 0 differ; 1,325 L0, 509 L1, 83 L2 |
+| Its negative control | 4 plants, 4 flagged |
+| Yosys `milan_datapath` at one interface | 393 LUT fewer, every other cell count equal |
+| Yosys equivalence of `milan_csr` at one interface | Proven, 0 cells unproven |
+| `CtrlFrameMux` | PASS, 3 planted defects caught |
+| The memory ledger, its new point included | PASS |
+| `make dp-mutants` | PASS: baseline passes, 4 of 4 planted defects killed |
+| Vivado 8x8 two-interface fit | Not run: round 2 stopped first |
