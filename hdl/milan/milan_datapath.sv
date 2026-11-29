@@ -401,7 +401,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the mailbox contract's source and sink entries per interface
   //! (sw/mailbox/mailbox.yaml): the width of each per-entry ctl bus.
   //! milan_soc.py refuses a contract with another count.
-  parameter int CTRL_ENTRIES_P = 16
+  parameter int CTRL_ENTRIES_P = 16,
+  //! AVB interfaces (#962; docs/design/SECOND_MAC.md, design (a)). 1, every
+  //! shipped one-interface build, elaborates nothing below for interface 1 and
+  //! reads none of its ports. 2, the shapes that ship two interfaces, adds
+  //! interface 1's PHC (milan_csr's second PTP block), timestamp unit and
+  //! control tap (KL_ctrl_if), on the split placement with gPTP in firmware.
+  parameter int N_IF_P = 1
 )(
   //! ---- AECP descriptor-image READ master (to the SoC's main memory) -----
   //! The protocol processor's entity model lives in DDR3. This is its fetch
@@ -824,7 +830,45 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire        i_ctl_gptp_pub_p,
   output wire        o_ctl_ts_valid,
   output wire [85:0] o_ctl_ts_data,
-  input  wire        i_ctl_ts_take
+  input  wire        i_ctl_ts_take,
+  //! ---- interface 1 (N_IF_P = 2; #962): its MAC's streams, its launch
+  //! observer's records and seal, its link, and its mailbox side; driven 0 and
+  //! read by nothing at one interface
+  output wire [TDATA_WIDTH-1:0]   m_axis_mac1_tx_tdata,
+  output wire [TDATA_WIDTH/8-1:0] m_axis_mac1_tx_tkeep,
+  output wire                     m_axis_mac1_tx_tvalid,
+  output wire                     m_axis_mac1_tx_tlast,
+  input  wire                     m_axis_mac1_tx_tready,
+  input  wire [TDATA_WIDTH-1:0]   s_axis_mac1_rx_tdata,
+  input  wire [TDATA_WIDTH/8-1:0] s_axis_mac1_rx_tkeep,
+  input  wire                     s_axis_mac1_rx_tvalid,
+  input  wire                     s_axis_mac1_rx_tlast,
+  output wire                     s_axis_mac1_rx_tready,
+  input  wire        i_gptp1_txrec_valid,
+  input  wire        i_gptp1_txrec_kind,
+  input  wire [11:0] i_gptp1_txrec_oidx,
+  input  wire  [3:0] i_gptp1_txrec_gen,
+  input  wire  [3:0] i_gptp1_txrec_type,
+  input  wire [15:0] i_gptp1_txrec_seq,
+  input  wire  [7:0] i_gptp1_txrec_delta,
+  input  wire        i_gptp1_txrec_abort,
+  output wire        o_gptp1_txseal_req,
+  output wire  [3:0] o_gptp1_txseal_gen,
+  input  wire        i_gptp1_txseal_ack,
+  input  wire        i_link1_up,         //! interface 1's PHY link, already in axis_clk
+  output wire        o_ctl1_rx_valid,
+  output wire [7:0]  o_ctl1_rx_data,
+  output wire        o_ctl1_rx_last,
+  input  wire        i_ctl1_rx_ready,
+  input  wire        i_ctl1_tx_valid,
+  input  wire [7:0]  i_ctl1_tx_data,
+  input  wire        i_ctl1_tx_last,
+  output wire        o_ctl1_tx_ready,
+  output wire        o_ctl1_link_up,
+  output wire        o_ctl1_ts_valid,
+  output wire [85:0] o_ctl1_ts_data,
+  input  wire        i_ctl1_ts_take,
+  output wire [63:0] o_ptp1_now          //! interface 1's time, for its future consumers
 );
   // P12 (docs/fpga/FPGA_DESIGN.md section 2): the 0x800 window's LCTX/TCTX port-B
   // read/snap/write bundles and the ACMP context-table port are wired to
@@ -2848,6 +2892,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! no port for them. The 0x600 words are accepted and ignored; the ADPDU
   //! carries the processor's values. Closing that needs a port on the
   //! submodule, which is pinned.
+  //! the CSR's second PTP block (N_IF_P = 2): interface 1's PHC controls, in axis_clk
+  wire        ptp1_enable_w, ptp1_cmd_load_w, ptp1_cmd_adjust_w, ptp1_cmd_snapshot_w, ptp1_tod_rd_valid_w;
+  wire [31:0] ptp1_incr_w, ptp1_adj_w;
+  wire [63:0] ptp1_tod_wr_w, ptp1_offset_w, ptp1_tod_rd_w;
   milan_csr #(
     //! the retained 0x400 window geometry and CAP.num_queues: the package
     //! constant, not a wrapper parameter, since no queue is elaborated here
@@ -2872,6 +2920,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     //! UNSUPPORTED rather than a silent structural zero.
     .PPS_P(PPS_P),
     .PPS_WIDTH_CYC_P(PPS_WIDTH_CYC_P),
+    .PTP1_P(N_IF_P > 1),
     //! The placement selects VERSION's major and nothing else: a split image
     //! reads major 0x0003, an all-fabric one its own (#665)
     .CTRL_SPLIT_P(CTRL_SPLIT_P)
@@ -2934,6 +2983,17 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_pps_target_ns      (cfg_pps_target_ns),
     .o_pps_arm         (cfg_pps_arm),
     .i_pps_target_rd_ns   (pps_target_rd_ns),
+    // the second PTP block (0x560..0x594, N_IF_P = 2)
+    .o_ptp1_enable        (ptp1_enable_w),
+    .o_ptp1_incr          (ptp1_incr_w),
+    .o_ptp1_adj           (ptp1_adj_w),
+    .o_ptp1_tod_wr        (ptp1_tod_wr_w),
+    .o_ptp1_offset        (ptp1_offset_w),
+    .o_ptp1_cmd_load      (ptp1_cmd_load_w),
+    .o_ptp1_cmd_adjust    (ptp1_cmd_adjust_w),
+    .o_ptp1_cmd_snapshot  (ptp1_cmd_snapshot_w),
+    .i_ptp1_tod           (ptp1_tod_rd_w),
+    .i_ptp1_tod_valid     (ptp1_tod_rd_valid_w),
     // ADP advertiser identity/control (0x600 group, FR-DISC-*)
     .o_adp_enable         (cfg_adp_enable),
     .o_adp_valid_time     (),
@@ -10572,6 +10632,82 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       assign pp_maap_confl_src_w   = '0;
     end endgenerate
 
+
+
+  // ==========================================================================
+  //  Interface 1 (N_IF_P = 2, #962; docs/design/SECOND_MAC.md, design (a)):
+  //  its PHC, timestamp unit and control tap, as interface 0's in g_gptp_sw
+  // ==========================================================================
+  generate if (N_IF_P > 1) begin : g_if1
+    if (N_IF_P != 2) begin : g_if_count_check
+      $error("milan_datapath: N_IF_P = %0d; the shapes ship one or two AVB interfaces", N_IF_P);
+    end
+    if (CTRL_SPLIT_P == 0 || !GPTP_SW_EN_P) begin : g_if1_needs_sw
+      $error("milan_datapath: a second interface needs the split placement with gPTP in firmware");
+    end
+    wire [15:0] if1_ts_drop_w, if1_ts_lost_w, if1_rx_frames_w, if1_tx_frames_w;
+    wire [7:0]  if1_rx_drops_w;
+    KL_ctrl_if #(
+        .TDATA_WIDTH_P      (TDATA_WIDTH),
+        .ETH_TICK_NS_P      (GPTP_ETH_TICK_NS_P),
+        .ETH_CYC_PER_OCTET_P(GPTP_ETH_CYC_PER_OCTET_P),
+        .DP_TICK_NS_P       ((GPTP_PHC_TICK_NS_P != 0) ? GPTP_PHC_TICK_NS_P : 1_000_000_000 / MILAN_CLK_FREQ_HZ),
+        .PHC_CLK_HZ_P       (MILAN_CLK_FREQ_HZ),
+        .INGRESS_LAT_NS_P   (GPTP_INGRESS_LAT_NS_P),
+        .EGRESS_LAT_NS_P    (GPTP_EGRESS_LAT_NS_P)
+    ) u_if1 (
+        .clk_i (axis_clk), .rst_n (axis_resetn), .ts_clk_i (gtx_clk), .ts_rst_n (gtx_resetn),
+        .ptp_enable_i (ptp1_enable_w), .ptp_incr_i (ptp1_incr_w), .ptp_adj_i (ptp1_adj_w),
+        .ptp_tod_wr_i (ptp1_tod_wr_w), .ptp_offset_i (ptp1_offset_w), .ptp_cmd_load_i (ptp1_cmd_load_w),
+        .ptp_cmd_adjust_i (ptp1_cmd_adjust_w), .ptp_cmd_snapshot_i (ptp1_cmd_snapshot_w),
+        .ptp_tod_rd_o (ptp1_tod_rd_w), .ptp_tod_rd_valid_o (ptp1_tod_rd_valid_w),
+        .s_axis_rx_tdata (s_axis_mac1_rx_tdata), .s_axis_rx_tkeep (s_axis_mac1_rx_tkeep),
+        .s_axis_rx_tvalid (s_axis_mac1_rx_tvalid), .s_axis_rx_tlast (s_axis_mac1_rx_tlast),
+        .s_axis_rx_tready (s_axis_mac1_rx_tready),
+        .m_axis_tx_tdata (m_axis_mac1_tx_tdata), .m_axis_tx_tkeep (m_axis_mac1_tx_tkeep),
+        .m_axis_tx_tvalid (m_axis_mac1_tx_tvalid), .m_axis_tx_tlast (m_axis_mac1_tx_tlast),
+        .m_axis_tx_tready (m_axis_mac1_tx_tready),
+        .rec_valid_i (i_gptp1_txrec_valid), .rec_kind_i (i_gptp1_txrec_kind), .rec_oidx_i (i_gptp1_txrec_oidx),
+        .rec_gen_i (i_gptp1_txrec_gen), .rec_type_i (i_gptp1_txrec_type), .rec_seq_i (i_gptp1_txrec_seq),
+        .rec_delta_i (i_gptp1_txrec_delta), .rec_abort_i (i_gptp1_txrec_abort),
+        .seal_req_o (o_gptp1_txseal_req), .seal_gen_o (o_gptp1_txseal_gen), .seal_ack_i (i_gptp1_txseal_ack),
+        .ctl_rx_valid_o (o_ctl1_rx_valid), .ctl_rx_data_o (o_ctl1_rx_data), .ctl_rx_last_o (o_ctl1_rx_last),
+        .ctl_rx_ready_i (i_ctl1_rx_ready),
+        .ctl_tx_valid_i (i_ctl1_tx_valid), .ctl_tx_data_i (i_ctl1_tx_data), .ctl_tx_last_i (i_ctl1_tx_last),
+        .ctl_tx_ready_o (o_ctl1_tx_ready),
+        .ts_valid_o (o_ctl1_ts_valid), .ts_data_o (o_ctl1_ts_data), .ts_take_p_i (i_ctl1_ts_take),
+        .phc_ns_o (o_ptp1_now),
+        .dbg_ts_drop_o (if1_ts_drop_w), .dbg_ts_lost_o (if1_ts_lost_w), .dbg_rx_frames_o (if1_rx_frames_w),
+        .dbg_rx_drops_o (if1_rx_drops_w), .dbg_tx_frames_o (if1_tx_frames_w));
+    assign o_ctl1_link_up = i_link1_up;
+    //! the counters are read through the hierarchy by the benches; no CSR is spent on them here
+    wire unused_if1_w = ^{if1_ts_drop_w, if1_ts_lost_w, if1_rx_frames_w, if1_tx_frames_w, if1_rx_drops_w};
+  end else begin : g_if1_off
+    assign m_axis_mac1_tx_tdata  = '0;
+    assign m_axis_mac1_tx_tkeep  = '0;
+    assign m_axis_mac1_tx_tvalid = 1'b0;
+    assign m_axis_mac1_tx_tlast  = 1'b0;
+    assign s_axis_mac1_rx_tready = 1'b1;
+    assign o_gptp1_txseal_req    = 1'b0;
+    assign o_gptp1_txseal_gen    = 4'd0;
+    assign o_ctl1_rx_valid       = 1'b0;
+    assign o_ctl1_rx_data        = 8'd0;
+    assign o_ctl1_rx_last        = 1'b0;
+    assign o_ctl1_tx_ready       = 1'b0;
+    assign o_ctl1_link_up        = 1'b0;
+    assign o_ctl1_ts_valid       = 1'b0;
+    assign o_ctl1_ts_data        = '0;
+    assign o_ptp1_now            = 64'd0;
+    assign ptp1_tod_rd_w         = 64'd0;
+    assign ptp1_tod_rd_valid_w   = 1'b0;
+    wire unused_if1_w = ^{1'b0, m_axis_mac1_tx_tready, s_axis_mac1_rx_tdata, s_axis_mac1_rx_tkeep,
+                          s_axis_mac1_rx_tvalid, s_axis_mac1_rx_tlast, i_gptp1_txrec_valid, i_gptp1_txrec_kind,
+                          i_gptp1_txrec_oidx, i_gptp1_txrec_gen, i_gptp1_txrec_type, i_gptp1_txrec_seq,
+                          i_gptp1_txrec_delta, i_gptp1_txrec_abort, i_gptp1_txseal_ack, i_link1_up,
+                          i_ctl1_rx_ready, i_ctl1_tx_valid, i_ctl1_tx_data, i_ctl1_tx_last, i_ctl1_ts_take,
+                          ptp1_enable_w, ptp1_incr_w, ptp1_adj_w, ptp1_tod_wr_w, ptp1_offset_w,
+                          ptp1_cmd_load_w, ptp1_cmd_adjust_w, ptp1_cmd_snapshot_w};
+  end endgenerate
 
 endmodule
 
