@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import random
 import sys
+from collections.abc import Generator
 
 from migen import ClockDomain, Module, Record, Signal
 from migen.sim import run_simulation
@@ -39,6 +40,7 @@ FAILS: list[str] = []
 
 
 def check(ok: bool, what: str) -> None:
+    """Print `what` as a PASS or FAIL line, and keep a failure's name."""
     print(f"[{'PASS' if ok else 'FAIL'}] {what}")
     if not ok:
         FAILS.append(what)
@@ -58,11 +60,13 @@ class RxBench(Module):
 
 
 def g1() -> None:
+    """G1: the GMII receive stage matches LiteEth's cycle for cycle under random input and resets."""
     bench = RxBench()
     rng = random.Random(1032)
     mismatches = []
 
-    def stim():
+    def stim() -> Generator[object, int, None]:
+        """4000 random clocks of pads and reset, both stages' outputs compared each clock."""
         for cycle in range(4000):
             yield bench.pads.rx_dv.eq(rng.random() < 0.8)
             yield bench.pads.rx_data.eq(rng.randrange(256))
@@ -78,6 +82,8 @@ def g1() -> None:
 
 
 class TxBench(Module):
+    """The transmit stage on its own pad set."""
+
     def __init__(self) -> None:
         self.clock_domains.cd_sys = ClockDomain("sys")
         self.pads = Record([("tx_en", 1), ("tx_data", 8), ("tx_er", 1)])
@@ -93,7 +99,8 @@ def transmit(mii: int, octets: list[int]) -> tuple[list[tuple[int, int]], list[i
     taken: list[int] = []
     clock = [0]
 
-    def source():
+    def source() -> Generator[object, int, None]:
+        """Offer the frame's octets in LiteX's stream idiom, at the requested mode."""
         yield bench.mii.eq(mii)
         for _ in range(3):
             yield
@@ -110,7 +117,8 @@ def transmit(mii: int, octets: list[int]) -> tuple[list[tuple[int, int]], list[i
         for _ in range(8):
             yield
 
-    def monitor():
+    def monitor() -> Generator[object, int, None]:
+        """Sample the pads every clock and count the clocks."""
         for _ in range(4 * len(octets) + 16):
             yield
             clock[0] += 1
@@ -120,6 +128,7 @@ def transmit(mii: int, octets: list[int]) -> tuple[list[tuple[int, int]], list[i
 
 
 def g2() -> None:
+    """G2: GMII sends one octet a clock, unchanged."""
     octets = [0x55] * 7 + [0xd5, 0x01, 0x80, 0xc2, 0xa7, 0x3c]
     pads, readies = transmit(0, octets)
     sent = [d for en, d in pads if en]
@@ -128,6 +137,7 @@ def g2() -> None:
 
 
 def m1() -> None:
+    """M1: MII sends each octet as two nibbles, low first, one octet every second clock."""
     octets = [0x55] * 7 + [0xd5, 0x01, 0x80, 0xc2, 0xa7, 0x3c]
     pads, readies = transmit(1, octets)
     nibbles = [d for en, d in pads if en]
@@ -153,13 +163,15 @@ class MiiRxBench(Module):
 
 
 def m2() -> None:
+    """M2: the MII receive stage matches LiteEth's LiteEthPHYMIIRX, one capture register later."""
     bench = MiiRxBench()
     rng = random.Random(1032)
     dut: list[tuple[int, int, int]] = []
     ref: list[tuple[int, int, int]] = []
     octets: list[int] = []
 
-    def stim():
+    def stim() -> Generator[object, int, None]:
+        """40 random frames as nibble pairs with noise on RXD[7:4], sampling both stages each clock."""
         yield bench.dut.source.ready.eq(1)
         yield bench.ref.source.ready.eq(1)
         for _ in range(4):
@@ -178,7 +190,8 @@ def m2() -> None:
                 yield from sample()
             octets.extend(frame)
 
-    def sample():
+    def sample() -> Generator[object, int, None]:
+        """Record both stages' (valid, data, last) this clock."""
         for side, out in ((bench.dut.source, dut), (bench.ref.source, ref)):
             out.append(((yield side.valid), (yield side.data), (yield side.last)))
     run_simulation(bench, stim())
@@ -191,6 +204,8 @@ def m2() -> None:
 
 
 class ModeBench(Module):
+    """THE MODE on its own, at a short phase."""
+
     def __init__(self, phase: int) -> None:
         self.clock_domains.cd_sys = ClockDomain("sys")
         self.link_up = Signal()
@@ -199,20 +214,24 @@ class ModeBench(Module):
 
 
 def s1_s2() -> None:
+    """S1 and S2: a published speed change runs the three-phase reset window; a word published down keeps the mode."""
     phase = 8
     bench = ModeBench(phase)
     trace: list[tuple[int, int, int, int]] = []
 
-    def sample():
+    def sample() -> Generator[object, int, None]:
+        """Record (mii, mode_rst, mode_reinit, link_up_o) this clock."""
         d = bench.dut
         trace.append(((yield d.mii), (yield d.mode_rst), (yield d.mode_reinit), (yield d.link_up_o)))
 
-    def run(n):
+    def run(n: int) -> Generator[object, int, None]:
+        """Advance `n` clocks, sampling each."""
         for _ in range(n):
             yield
             yield from sample()
 
-    def stim():
+    def stim() -> Generator[object, int, None]:
+        """Up at 1000, down, up, 100, down, up at 100, then 1000 again."""
         yield bench.link_up.eq(1)
         yield bench.speed.eq(2)
         yield from run(4)
@@ -251,7 +270,8 @@ def s1_s2() -> None:
     if flip is not None:
         check(all(r[1] == 1 for r in change[1:flip + 1]), "S1 the Ethernet sides are in reset before the switch")
         rst_end = max(k for k, r in enumerate(change) if r[1] == 1)
-        check(sum(r[1] for r in change[flip:]) >= phase - 1, "S1 the Ethernet sides stay in reset a phase after the switch")
+        check(sum(r[1] for r in change[flip:]) >= phase - 1,
+              "S1 the Ethernet sides stay in reset a phase after the switch")
         reinit_end = max(k for k, r in enumerate(change) if r[2] == 1)
         check(reinit_end - rst_end >= phase - 1, "S1 the sys side stays held a phase after the Ethernet sides")
         up = [k for k, r in enumerate(change) if r[3] == 1]
@@ -331,10 +351,12 @@ def self_test() -> int:
 
 
 def main() -> int:
+    """Run every check, or with --self-test every plant; exit 1 on a failure."""
     if "--self-test" in sys.argv[1:]:
         return self_test()
     failed = run_all()
     print(f"test_milan_gmii_mii: {'FAIL' if failed else 'PASS'} ({len(failed)} failed)")
+    print(f"RESULT: {'FAIL' if failed else 'PASS'}")
     return 1 if failed else 0
 
 
