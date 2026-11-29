@@ -1,0 +1,164 @@
+{
+ "_about": "Gate 40 (#981): sw/builder/model_id_ledger.py. Each tracked config's entity_model_id and the SHA-256 of its descriptor structure (IEEE 1722.1-2021 6.2.2.8); ids no config may take again. --write rewrites configs and appends to retired; nothing removes a retired or reserved id.",
+ "configs": {
+  "endstation_arty_4x4": {
+   "entity_model_id": "0x001BC5D06F272F67",
+   "source": "hash",
+   "structure_sha256": "41500912546e2ba00124d569a0d95ce9b07e22a938fd5cbe1a53ab3b51549255"
+  },
+  "endstation_arty_8ch": {
+   "entity_model_id": "0x001BC5937F02FFB3",
+   "source": "hash",
+   "structure_sha256": "04847f5ec4a83bf3a7722b08997d3a890c260b396bef5146bec93d995fa3aa31"
+  },
+  "endstation_arty_current": {
+   "entity_model_id": "0x001BC50AC1000006",
+   "source": "pin",
+   "structure_sha256": "ad5806b27a2a5f93993bd6b564d03facae17f133eda3a6bb102a09c6096490fb"
+  },
+  "endstation_ax7101_1x1_tdm8": {
+   "entity_model_id": "0x001BC55164069A22",
+   "source": "hash",
+   "structure_sha256": "2d30170bef3b9d29bdeace282395b30a74d38faeb009bedc14d6f78e4861e904"
+  },
+  "endstation_ax7101_8x8": {
+   "entity_model_id": "0x001BC5ECABAAE754",
+   "source": "hash",
+   "structure_sha256": "6813aed137a16d863eda8f98099a4286c3afa994e27b61a5234d3b3a3ebb4f6d"
+  }
+ },
+ "retired": [
+  {
+   "entity_model_id": "0x001BC50AC1000001",
+   "config": "endstation_arty_current",
+   "recorded": "avdecc/aem_descriptors.py, the first deployed pin"
+  },
+  {
+   "entity_model_id": "0x001BC50AC1000002",
+   "config": "endstation_arty_current",
+   "recorded": "sw/builder/test_builder.py gate 24c, an earlier pin"
+  },
+  {
+   "entity_model_id": "0x001BC50AC1000003",
+   "config": "endstation_arty_current",
+   "recorded": "sw/builder/test_builder.py gate 24c, an earlier pin"
+  },
+  {
+   "entity_model_id": "0x001BC50AC1000004",
+   "config": "endstation_arty_current",
+   "recorded": "sw/builder/test_builder.py gate 24c, an earlier pin"
+  },
+  {
+   "entity_model_id": "0x001BC50AC1000005",
+   "config": "endstation_arty_current",
+   "recorded": "docs/reference/PP_DESCRIPTOR_OWNERSHIP.md identity table before #981"
+  },
+  {
+   "entity_model_id": "0x001BC557FC6ABBC8",
+   "config": "endstation_arty_4x4",
+   "recorded": "docs/reference/PP_DESCRIPTOR_OWNERSHIP.md identity table before #981"
+  },
+  {
+   "entity_model_id": "0x001BC507C86F4172",
+   "config": "endstation_arty_8ch",
+   "recorded": "docs/reference/PP_DESCRIPTOR_OWNERSHIP.md identity table before #981"
+  },
+  {
+   "entity_model_id": "0x001BC5C40236BA0E",
+   "config": "endstation_ax7101_1x1_tdm8",
+   "recorded": "docs/reference/PP_DESCRIPTOR_OWNERSHIP.md identity table before #981"
+  },
+  {
+   "entity_model_id": "0x001BC572F79BC5D1",
+   "config": "endstation_ax7101_8x8",
+   "recorded": "docs/reference/PP_DESCRIPTOR_OWNERSHIP.md identity table before #981"
+  },
+  {
+   "entity_model_id": "0x001BC5C1935893E1",
+   "config": "endstation_ax7101_1x1_tdm8",
+   "recorded": "scripts/docs_inventory.json D0-053 (the identity audit); #981, announced since at least 2026-10-08"
+  },
+  {
+   "entity_model_id": "0x001BC5572467AF35",
+   "config": "endstation_ax7101_8x8",
+   "recorded": "scripts/docs_inventory.json D0-053 (the identity audit)"
+  },
+  {
+   "entity_model_id": "0x001BC565E07E0DD6",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC5C42E0CEE8B",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC578CBCE5FBD",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC5A10610BAB8",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC5CB74696C1C",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC56D12DF80ED",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC59AB5D4ADE1",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC565D9B48CD0",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC5E53D97FC91",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC505328AA45F",
+   "config": "endstation_arty_4x4",
+   "recorded": "sw/builder/test_builder.py gate 24c, arty_4x4's earlier hashes"
+  },
+  {
+   "entity_model_id": "0x001BC549808B210C",
+   "config": "endstation_arty_4x4",
+   "recorded": "replaced in this ledger by --write"
+  },
+  {
+   "entity_model_id": "0x001BC55491CCAA9B",
+   "config": "endstation_arty_8ch",
+   "recorded": "replaced in this ledger by --write"
+  },
+  {
+   "entity_model_id": "0x001BC5CD179523AB",
+   "config": "endstation_ax7101_1x1_tdm8",
+   "recorded": "replaced in this ledger by --write"
+  },
+  {
+   "entity_model_id": "0x001BC5CFD464421E",
+   "config": "endstation_ax7101_8x8",
+   "recorded": "replaced in this ledger by --write"
+  }
+ ],
+ "reserved": [
+  {
+   "entity_model_id": "0x001BC50AC1000100",
+   "config": "the Linux peers' own conf",
+   "recorded": "#981"
+  }
+ ]
+}

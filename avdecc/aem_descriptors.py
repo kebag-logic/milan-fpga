@@ -441,10 +441,10 @@ def d_avb_interface(gp: dict[str, int] | None = None,
     #! following fields" - no field added here is on that list) and therefore
     #! "shall use a new unique entity_model_id".  The id is hashed from the
     #! CONFIG shape (endstation_builder.model_shape), never from these bytes,
-    #! so nothing rotates it automatically: the shapes carrying a hash-derived
-    #! id and endstation_arty_current's pinned 0x001BC50AC1000001 need the
-    #! rotation done at the config tier.  Shipping the 2013 length to keep a
-    #! stale id would be trading a cache miss for a wire defect.
+    #! so builder gate 40 (model_id_ledger.py, #981) reads these bytes and
+    #! refuses a change under an unchanged id: rotate it (AEM_LAYOUT_REV, or
+    #! the config's pin). Shipping the 2013 length to keep a stale id would be
+    #! trading a cache miss for a wire defect.
     b += be16(0)                        # number_of_controls (7.2.8: "within
                                         # this interface" - see above: none)
     b += be16(0)                        # base_control (no controls to index)

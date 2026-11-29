@@ -461,7 +461,10 @@ note on stale connections after entity_model_id changes).
 Hashing covers the fields selected by `model_shape()`.
 It does not automatically cover generator-owned descriptor fields.
 The pin override preserves an explicitly supplied identity.
-It currently performs no model-history comparison.
+Builder gate 40 compares each configuration's packed descriptors with a ledger of its identities (#981).
+It refuses a descriptor change, outside the excluded fields above, that keeps its configuration's id.
+It also refuses an id the ledger retires or reserves.
+The [identity table](reference/PP_DESCRIPTOR_OWNERSHIP.md#identity-reconciliation) lists the shipping ids.
 Zero and all-ones model identities now raise `ConfigError` (#573).
 Milan 5.3.3.1 and 5.6.2 require this validity check.
 

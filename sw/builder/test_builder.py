@@ -26753,9 +26753,12 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # then -> 0x001BC5E4438F5B7B when #629 restored the per-AAF-listener
     # INPUT_STREAM CLOCK_SOURCE in the class order (one descriptor more, a
     # three-source CLOCK_DOMAIN list); the served pin moved with it
-    # (...0005 -> ...0006).
+    # (...0005 -> ...0006),
+    # then -> 0x001BC58289B9F932 when #981 took AEM_LAYOUT_REV 3 -> 4 to
+    # rotate every hash-derived id served for more than one model; the served
+    # pin stays ...0006, since pins move by hand (gate 40 holds its bytes).
     assert eb.load_config(CONFIGS["arty_current"])["model_id"]["hash"] == \
-        "0x001BC5E4438F5B7B"
+        "0x001BC58289B9F932"
     # arty_4x4's hash has now moved THREE times, correctly every time:
     # 0x001BC565E07E0DD6 -> 0x001BC5C42E0CEE8B when the per-board routing
     # gate forced tdm8 -> i2s_philips (no header existed), ->
@@ -26787,7 +26790,9 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # resolved gptp: section for AVB_INTERFACE port_number to take, and an
     # ELEVENTH -> 0x001BC549808B210C when #629 restored the four per-listener
     # INPUT_STREAM CLOCK_SOURCE descriptors, now followed by the AAF clock
-    # meter, after the CRF source (class order D1 = L1).
+    # meter, after the CRF source (class order D1 = L1), and a TWELFTH ->
+    # 0x001BC5D06F272F67 when #981 took AEM_LAYOUT_REV 3 -> 4: no descriptor
+    # byte moved but the id, which had been served for more than one model.
     # `interface.kind`, the descriptor set and
     # the byte layout are all model-shaping, so a shape change SHOULD move a
     # hash-derived id - that is the mechanism working. What must NOT move on
@@ -26795,7 +26800,7 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # the model change that obliges it (#389 and #629 were two), never with
     # the recipe.
     assert eb.load_config(CONFIGS["arty_4x4"])["model_id"]["hash"] == \
-        "0x001BC549808B210C"
+        "0x001BC5D06F272F67"
 
 
 def test_d10_cluster_names() -> None:
@@ -30589,6 +30594,7 @@ def test_split_record_space_bounds_the_split_output() -> None:
 
 if __name__ == "__main__":
     from test_declarations import test_declaration_contracts
+    from model_id_ledger import test_model_id_follows_descriptor_bytes
     from test_input_loopback import test_input_loopback_contract
     from test_clock_contract import (
         test_baremetal_clock_contract, test_builder_clock_source, test_extra_sweep_clocks,
@@ -30720,6 +30726,7 @@ if __name__ == "__main__":
                test_descriptor_fields_name_this_device,
                test_name_count_fits_the_nvm_name_block,
                test_split_record_space_bounds_the_split_output,
+               test_model_id_follows_descriptor_bytes,
                test_input_loopback_contract)):
         print(f"{fn.__name__}:")
         before = len(SKIPPED)
