@@ -1,0 +1,17 @@
+# R973-1 mutation_probe.sh at the round-3 head, corpus root: the round-2 campaign corpora (the R973-1 reference corpus is no longer in its packet)
+M01 adp DETECTED-BY-REPLAY fuzz invariant broken: ADP port call names its own interface
+M02 adp DETECTED-BY-REPLAY fuzz invariant broken: ADP port call names its own interface
+M03 adp DETECTED-BY-REPLAY fuzz invariant broken: ADP port call names its own interface
+M04 adp DETECTED-BY-REPLAY fuzz invariant broken: sent ADPDU goes to the ADP multicast address
+M05 adp DETECTED-BY-REPLAY fuzz invariant broken: sent ADPDU comes from the entity's MAC
+M06 adp DETECTED-BY-REPLAY fuzz invariant broken: ADP port call names its own interface
+M07 adp DETECTED-BY-FUZZ ==2276425==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7c04fe8010e8 at pc 0x5561d8ab1546 bp 0x7ffd88f65cf0 sp 0x7ffd88f65ce8
+M08 maap DETECTED-BY-REPLAY fuzz invariant broken: MAAP port call names its own interface
+M09 maap DETECTED-BY-REPLAY fuzz invariant broken: MAAP port call names its own interface
+M10 acmp DETECTED-BY-REPLAY fuzz invariant broken: sent ACMPDU goes to the ACMP multicast address
+M11 acmp DETECTED-BY-REPLAY fuzz invariant broken: sent ACMPDU comes from its interface's MAC
+M12 acmp DETECTED-BY-REPLAY fuzz invariant broken: port call names the sink's interface
+M13 maap DETECTED-BY-REPLAY fuzz invariant broken: sent PROBE or ANNOUNCE goes to the MAAP multicast address
+M14 adp DETECTED-BY-REPLAY fuzz invariant broken: ADP delay at most 4 s (Milan v1.2 Table 5.50)
+M15 adp DETECTED-BY-REPLAY fuzz invariant broken: ADP startup delay at most 2 s (Milan v1.2 5.6.3.5.2)
+M16 maap DETECTED-BY-REPLAY fuzz invariant broken: MAAP probing waits in the probe window

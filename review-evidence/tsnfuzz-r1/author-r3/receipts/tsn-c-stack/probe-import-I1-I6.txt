@@ -1,0 +1,10 @@
+control: a 265-octet frame is cut to the 255 octets of one record
+/tmp/tmp0fc4m1ng/cut-frame.pcap: frame at octet 122 is truncated; skipped
+/tmp/tmp0fc4m1ng/cut-header.pcap: record header at octet 122 is truncated; skipped
+import_pcap self-test: four formats, tags, EtherTypes, subtypes, repeats, addresses, long frames, seed contents, refusals and truncations pass
+I1-individual-destination-kept CAUGHT: import_pcap self-test failed: an individual destination becomes the harness entity and the source the peer
+I2-no-dedup CAUGHT: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+I3-nanosecond-magics-dropped CAUGHT: import_pcap self-test failed: the nsec < capture gives each distinct frame's seeds exactly
+I4-linktype-unchecked CAUGHT: import_pcap self-test failed: the not-ethernet file is refused by name
+I5-acmp-to-wrong-harness CAUGHT: import_pcap self-test failed: the usec < capture gives each distinct frame's seeds exactly
+I6-record-header-truncation-raises CAUGHT: import_pcap self-test failed: the cut-header capture keeps the frame before the truncation

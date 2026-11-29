@@ -1,0 +1,20 @@
+# Round-3 campaign: 2026-11-30T00:00:10+01:00 + 600 s, 3 workers per configuration, through each repo's committed fuzz/run_job.sh
+# heads (tsn-c-stack, lwSRP): 98e0e6100077a55030e0416785581f06cea1bd56 311921e821960d4fcf6b072bf5adb93fa2373782 
+# configuration                 runs  executions  exit statuses (status.txt)
+lwsrp:default-mmrp                4     2977067  {'rc=0': 3}
+lwsrp:default-mrpdu               4   214429274  {'rc=0': 3}
+lwsrp:default-msrp                4     1059277  {'rc=0': 3}
+lwsrp:default-mvrp                4     1954012  {'rc=0': 3}
+lwsrp:end-station-mmrp            4     4355251  {'rc=0': 3}
+lwsrp:end-station-mrpdu           4   213291132  {'rc=0': 3}
+lwsrp:end-station-msrp            4     4234211  {'rc=0': 3}
+lwsrp:end-station-mvrp            4     5356116  {'rc=0': 3}
+lwsrp:milan-scale-mmrp            4     2925724  {'rc=0': 3}
+lwsrp:milan-scale-mrpdu           4   226092198  {'rc=0': 3}
+lwsrp:milan-scale-msrp            4     2776840  {'rc=0': 3}
+lwsrp:milan-scale-mvrp            4     6163072  {'rc=0': 3}
+tsn:acmp                          4    24424351  {'rc=0': 3}
+tsn:acmp_adp                      4    19511031  {'rc=0': 3}
+tsn:adp                           4    67327340  {'rc=0': 3}
+tsn:maap                          4    66873431  {'rc=0': 3}
+TOTAL executions 863750327
