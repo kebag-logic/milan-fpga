@@ -12,7 +12,7 @@ backpressure to the service budget. A new or larger miss fails the leg (#894's h
 
 The ledger is derived at 8x8/1if, the one point that has one (#894's ledger ruling, items 2 and
 3): each row's figure is the scenario's egress hold (HOLD_MS, read from scenario.py's backlog-owed group) plus the
-service behind it at its measurement (MEASURED, the largest of five images') plus 5 %, rounded up to 0.01 ms (figure).
+service behind it at its measurement (MEASURED, the largest of six images') plus 5 %, rounded up to 0.01 ms (figure).
 Section 13's table states those figures, and the self-test holds the two together and the derivation to the rule.
 The tool reads the harness's own output: a results directory's group grades (run.py's <group>.json), whose ms is the
 bus cycles' time to 10 ns, one cycle at 100 MHz, beside its run's results.json, whose refusals fail; or a run's log,
@@ -84,11 +84,16 @@ TRAIN = {'backlog.owed.if0': 64.01426, 'backlog.owed_behind0.if0': 64.20677, 'ba
 PINNED = {'backlog.owed.if0': 64.09994, 'backlog.owed_behind0.if0': 64.29245, 'backlog.owed_behind1.if0': 64.48319,
           'backlog.owed_behind2.if0': 64.67393, 'backlog.owed_behind3.if0': 64.86397,
           'backlog-owed.service.acmp.last.if0': 63.12992, 'backlog-owed.service.aecp.last.if0': 62.84763}
-#: The measurement each figure derives from, the largest of the five (#894's ruling of 2026-11-16 on the composition
-#: with #901, item 1, its ruling of 2026-11-17 on the Listener copies, and #992's ruling of 2026-11-24, item 1): the
-#: six rows that grew again on the pin's merge at its measurement, and service.aecp.last, which shrank there, at the
-#: train's.
-MEASURED = {'8x8-1if': {row: max(MERGED[row], COMPOSED[row], LISTENED[row], TRAIN[row], PINNED[row])
+#: And on the lab image that composes #1032 with #891 and #981 (da25ef15's), every row measured again by the
+#: owner-delegated ruling of 2026-11-29 for that image, ruling (A): each row 0.1 ms or so past its 287bf06f
+#: measurement, the code after #891's 24 B smaller aecp_rx moved, its growth recorded on #1005.
+LAB = {'backlog.owed.if0': 64.27676, 'backlog.owed_behind0.if0': 64.52379, 'backlog.owed_behind1.if0': 64.75580,
+       'backlog.owed_behind2.if0': 64.98152, 'backlog.owed_behind3.if0': 65.20645,
+       'backlog-owed.service.acmp.last.if0': 63.16902, 'backlog-owed.service.aecp.last.if0': 63.20388}
+#: The measurement each figure derives from, the largest of the six (#894's ruling of 2026-11-16 on the composition
+#: with #901, item 1, its ruling of 2026-11-17 on the Listener copies, #992's ruling of 2026-11-24, item 1, and the
+#: lab image's ruling (A) of 2026-11-29): every row at the lab image's measurement, the largest of each.
+MEASURED = {'8x8-1if': {row: max(MERGED[row], COMPOSED[row], LISTENED[row], TRAIN[row], PINNED[row], LAB[row])
                         for row in MERGED}}
 
 
@@ -268,33 +273,34 @@ def main(argv: list[str] | None = None) -> int:
 # ---- the self-test -----------------------------------------------------------------------------------------------
 
 #: Section 13's table of the rows the egress decides at 8x8/1if: the row, the measurement at 716a8ae7, the merged
-#: image's, the composed image's, the Listener copies' image's, the train's, the pin merge's, and the ledger figure
-#: derived from the largest of those five.
+#: image's, the composed image's, the Listener copies' image's, the train's, the pin merge's, the lab image's, and
+#: the ledger figure derived from the largest of those six.
 DOC_HEAD = ('| Row the egress decides (at 8x8/1if) | Measured at 716a8ae7, ms | '
             'Measured on #902\'s 234bc149 merged, ms | Measured on dev-soft-core 70f4056f composed, ms '
             '| Measured with the Listener copies (#930) 46cf2a7d, ms | Measured on the flip train (#988) 2509db68, ms '
-            '| Measured on the lwSRP d1bb4f4e pin merged (#992) 507bce7f, ms | Ledger, ms |')
-#: One row of that table: its name, the 716a8ae7 measurement, the five it derives from, and its figure.
-DOC_ROW = re.compile(r'^\| `([^`]+)` \| [\d.]+' + r' \| ([\d.]+)' * 5 + r' \| ([\d.]+) \|$', re.M)
+            '| Measured on the lwSRP d1bb4f4e pin merged (#992) 507bce7f, ms '
+            '| Measured on the lab composition (#1032, #891, #981) da25ef15, ms | Ledger, ms |')
+#: One row of that table: its name, the 716a8ae7 measurement, the six it derives from, and its figure.
+DOC_ROW = re.compile(r'^\| `([^`]+)` \| [\d.]+' + r' \| ([\d.]+)' * 6 + r' \| ([\d.]+) \|$', re.M)
 
 
 def doc_rows(text: str) -> list[tuple[str, ...]]:
-    """Section 13's table's rows, each its name, its five measurements and its figure."""
+    """Section 13's table's rows, each its name, its six measurements and its figure."""
     return DOC_ROW.findall(text.split(DOC_HEAD, 1)[1].split('\n\n', 1)[0])
 
 
 def doc_ledger(text: str) -> tuple[dict[str, float], dict[str, float]]:
     """Section 13's table of the rows the egress decides at 8x8/1if: each row's ledger figure and the measurement it
-    derives from, the largest of its five."""
+    derives from, the largest of its six."""
     rows = doc_rows(text)
     return {r[0]: float(r[-1]) for r in rows}, {r[0]: max(float(m) for m in r[1:-1]) for r in rows}
 
 
 def doc_measurements(text: str) -> tuple[dict[str, float], ...]:
-    """Section 13's table's five measurements of each row: the merged image's, the composed image's, the Listener
-    copies' image's, the train's and the pin merge's."""
+    """Section 13's table's six measurements of each row: the merged image's, the composed image's, the Listener
+    copies' image's, the train's, the pin merge's and the lab image's."""
     rows = doc_rows(text)
-    return tuple({r[0]: float(r[1 + k]) for r in rows} for k in range(5))
+    return tuple({r[0]: float(r[1 + k]) for r in rows} for k in range(6))
 
 
 def grade_dir(base: Path, name: str, figures: dict[str, float], extra: tuple[dict, ...] = (),
@@ -364,8 +370,8 @@ def controls(base: Path, run: Callable[[list[str]], tuple[int, str]]) -> list[tu
     out = [("the ledger is section 13's table, row for row and figure for figure", doc_figures == ledger,
             str(doc_figures)),
            ("section 13's measurement is the one the ledger derives from", measured == MEASURED[point], str(measured)),
-           ("section 13's five measurements are the five images'",
-            doc_measurements(DOC.read_text()) == (MERGED, COMPOSED, LISTENED, TRAIN, PINNED),
+           ("section 13's six measurements are the six images'",
+            doc_measurements(DOC.read_text()) == (MERGED, COMPOSED, LISTENED, TRAIN, PINNED, LAB),
             str(doc_measurements(DOC.read_text()))),
            ('each figure is the hold plus the service behind it plus 5 %, rounded up to 0.01 ms', ledger == rule,
             str(rule)),
@@ -459,6 +465,9 @@ MUTANTS = {
     "service.aecp.last at the pin merge's measurement where the train's is larger": lambda m: patch.dict(
         m.MEASURED['8x8-1if'], {row: max(m.MERGED[row], m.COMPOSED[row], m.LISTENED[row], m.PINNED[row])
                                 for row in m.MERGED}),
+    "a figure at the earlier images' measurements where the lab image's is larger": lambda m: patch.dict(
+        m.MEASURED['8x8-1if'], {row: max(m.MERGED[row], m.COMPOSED[row], m.LISTENED[row], m.TRAIN[row],
+                                         m.PINNED[row]) for row in m.MERGED}),
     "a run's refusals not read": lambda m: patch.object(m, 'run_refusals', lambda path: []),
     "a ledger row's name taken in any group": lambda m: patch.object(
         m, 'is_row', lambda p, ledger: p['probe'] in ledger),
