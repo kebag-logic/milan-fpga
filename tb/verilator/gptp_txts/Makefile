@@ -97,12 +97,16 @@ run-mii: gptp_ucode.hex model
 #: observer and plane armed to switch, once with the bus at GMII on the 8 ns
 #: clock and once at MII on the 40 ns clock (the second built as the MII
 #: harness grades a nibble bus), each in its own object directory.
-.PHONY: run-switch
-run-switch: gptp_ucode.hex model
+.PHONY: run-switch run-switch-1g run-switch-100
+run-switch: run-switch-1g run-switch-100
+
+run-switch-1g: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) --Mdir obj_sw1g -DGPTP_TXTS_SWITCH -GSWITCH_P=1 -GMII_P=0 \
 	  -CFLAGS "-DGPTP_TXTS_SWITCH -Wall -Wextra" \
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
 	./obj_sw1g/Vgptp_txts_sim
+
+run-switch-100: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) --Mdir obj_sw100 -DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -GSWITCH_P=1 -GMII_P=1 \
 	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -Wall -Wextra" \
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim

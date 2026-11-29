@@ -246,7 +246,7 @@ def main() -> int:
 
     controls = ([("run", *control) for control in MUTATIONS] +
                 [("run-mii", *control) for control in MII_MUTATIONS] +
-                [("run-switch", *control) for control in SWITCH_MUTATIONS])
+                [("run-switch-100", *control) for control in SWITCH_MUTATIONS])
     if args.list:
         for _target, name, path, _old, _new, expect in controls:
             print(f"{name:40s} {path.relative_to(REPO)}  -> {expect}")
