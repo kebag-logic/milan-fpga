@@ -48,15 +48,22 @@ static uint64_t get64(const uint8_t *a)
 // divide and the split image refuses libgcc's (#665: ctrl_srp_image.py's object
 // audit), so the port divides 64 bits only here, and only on its slow paths: a
 // wire timestamp, a completed exchange, a lock, a change of Sync interval.
+// The dividend's bits are taken most significant first by shifting it, the
+// quotient's set by shifting it, each by one bit: a 64-bit shift by a constant
+// the compiler makes of 32-bit instructions, where a shift by the loop's index
+// is a call into the runtime (__lshrdi3, __ashldi3) for each bit, per record
+// (#884's ruling of 2026-11-29, lever 3: THE SHARE at 8x8/1if).
 static uint64_t udiv64(uint64_t n, uint64_t d)
 {
 	uint64_t q = 0;
 	uint64_t r = 0;
-	for (int i = 63; i >= 0; i--) {
-		r = (r << 1) | ((n >> i) & 1u);
+	for (int i = 0; i < 64; i++) {
+		r = (r << 1) | (n >> 63);
+		n <<= 1;
+		q <<= 1;
 		if (r >= d) {
 			r -= d;
-			q |= 1ull << i;
+			q |= 1u;
 		}
 	}
 	return q;

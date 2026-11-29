@@ -271,6 +271,35 @@ TEST(GptpCodec, TimestampIsSecondsThenNanoseconds)
 	EXPECT_EQ(gptp_ts_get(at), ns) << "a timestamp does not survive its own encoding";
 }
 
+// The port's 64-bit divide (gptp.c udiv64, by one-bit shifts since #884's ruling of 2026-11-29, lever 3) against the
+// host's own: a wire timestamp's seconds and nanoseconds, and the addend of a ppm, at the edges of each dividend and
+// over a spread of them
+TEST(GptpCodec, TheDivideIsTheHostsOverEveryDividendShape)
+{
+	std::vector<uint64_t> ns = {0u, 1u, 999'999'999u, 1'000'000'000u, 1'000'000'001u, UINT32_MAX, 1ull << 32,
+				    (1ull << 48) * 1'000'000'000ull - 1u, 0x7FFF'FFFF'FFFF'FFFFull, UINT64_MAX};
+	for (uint64_t x = 0x9E37'79B9'7F4A'7C15ull, k = 0; k < 2000; k++) {
+		x ^= x << 13;
+		x ^= x >> 7;
+		x ^= x << 17;
+		ns.push_back(x >> (k % 40));
+	}
+	for (uint64_t n : ns) {
+		uint8_t at[10];
+		gptp_ts_put(at, n);
+		Bytes f(at, at + 10);
+		ASSERT_EQ(rd(f, 0, 6), (n / 1'000'000'000ull) & 0xFFFF'FFFF'FFFFull) << "seconds of " << n;
+		ASSERT_EQ(rd(f, 6, 4), n % 1'000'000'000ull) << "nanoseconds of " << n;
+	}
+	for (int32_t ppm : {0, 1, -1, 7, 199, 200, -200, 500, -500, 100000, -100000}) {
+		for (uint32_t clk : {kClk, 125'000'000u, 100'000'000u, 25'000'000u}) {   // the PHC rates a build may run
+			const uint64_t num = (uint64_t)(ppm < 0 ? -ppm : ppm) * (1ull << 24) * 1000u + clk / 2u;
+			const int32_t u = (int32_t)(num / clk);
+			ASSERT_EQ(gptp_addend_of_ppm(ppm, clk), ppm < 0 ? -u : u) << ppm << " ppm at " << clk << " Hz";
+		}
+	}
+}
+
 TEST(GptpCodec, RateEnvelopeIsTheTxretOne)
 {
 	// KL_gptp_txret's PHC_ADJ_MAX_C at 200 ppm and 50 MHz, the engine's integrator clamp
