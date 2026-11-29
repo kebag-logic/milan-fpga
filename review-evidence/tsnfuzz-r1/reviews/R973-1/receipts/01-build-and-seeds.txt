@@ -1,0 +1,24 @@
+clang: clang version 23.1.5
+cmake: cmake version 4.5.0
+head: fc3569ab6808eadccf6102c60a1a3699f6021463 tree: 157ed1bef039ea3c9aa8dd6ca48847debdc569e3
+-- Configuring done (2.3s)
+-- Generating done (0.1s)
+-- Build files have been written to: $PACKET/scratch/build
+[100%] Built target fuzz_adp
+[ 88%] Linking C executable fuzz_acmp_adp
+[ 94%] Linking C executable fuzz_acmp
+[100%] Built target fuzz_acmp_adp
+[100%] Built target fuzz_acmp
+build rc=0
+fuzz_acmp
+fuzz_acmp_adp
+fuzz_adp
+fuzz_maap
+libfuzz_cores.a
+make_seeds
+make_seeds rc=0
+adp seeds: 6
+acmp seeds: 17
+acmp_adp seeds: 5
+maap seeds: 6
+0

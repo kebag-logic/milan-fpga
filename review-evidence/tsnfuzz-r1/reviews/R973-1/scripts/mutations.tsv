@@ -1,0 +1,17 @@
+# id	harness	file	exact original text (must occur once)	replacement	what the plant does
+M01	adp	src/adp.c	a->ports->timer_start(a->ports->ctx, a->interface, delay_ms);	a->ports->timer_start(a->ports->ctx, a->interface + 1u, delay_ms);	ADP arms the timer of another interface
+M02	adp	src/adp.c	a->ports->gptp(a->ports->ctx, a->interface, &gm, &domain);	a->ports->gptp(a->ports->ctx, a->interface + 1u, &gm, &domain);	ADP samples another interface's gPTP
+M03	adp	src/adp.c	a->link_up = a->ports->link_up(a->ports->ctx, a->interface);	a->link_up = a->ports->link_up(a->ports->ctx, a->interface + 1u);	ADP reads another interface's link
+M04	adp	src/adp.c	wire_put_be(frame, ADP_MULTICAST_MAC, 6);	wire_put_be(frame, 0u, 6);	ADP sends to a zero destination MAC
+M05	adp	src/adp.c	wire_put_be(frame + 6, e->mac, 6);	wire_put_be(frame + 6, 0u, 6);	ADP sends with a zero source MAC
+M06	adp	src/adp.c	bool sent = a->ports->send(a->ports->ctx, a->interface, frame, ADP_FRAME_BYTES);	bool sent = a->ports->send(a->ports->ctx, a->interface + 1u, frame, ADP_FRAME_BYTES);	CONTROL: ADP sends on another interface
+M07	adp	src/adp.c	if (len < ADP_FRAME_BYTES || wire_be16(frame + 12) != ADP_ETHERTYPE ||	if (len < 20u || wire_be16(frame + 12) != ADP_ETHERTYPE ||	CONTROL: ADP reads past a short frame
+M08	maap	src/maap.c	m->ports->timer_start(m->ports->ctx, m->interface, m->last_delay_ms);	m->ports->timer_start(m->ports->ctx, m->interface + 1u, m->last_delay_ms);	MAAP arms the timer of another interface
+M09	maap	src/maap.c	m->ports->range(m->ports->ctx, m->interface, m->base, count, valid);	m->ports->range(m->ports->ctx, m->interface + 1u, m->base, count, valid);	MAAP publishes its range on another interface
+M10	acmp	src/acmp.c	wire_put_be(frame, ACMP_MULTICAST_MAC, 6);	wire_put_be(frame, 0u, 6);	ACMP sends to a zero destination MAC
+M11	acmp	src/acmp.c	wire_put_be(frame + 6, a->cfg.mac[interface], 6);	wire_put_be(frame + 6, a->cfg.mac[interface * 0u], 6);	ACMP sends interface 1 frames with interface 0's source MAC
+M12	acmp	src/acmp.c	a->ports->publish(a->ports->ctx, interface, sink, bound, started, stream, moved);	a->ports->publish(a->ports->ctx, interface ^ 1u, sink, bound, started, stream, moved);	CONTROL: ACMP publishes a sink on the wrong interface
+M13	maap	src/maap.c	enqueue(m, type, MAAP_MULTICAST, m->base, m->count, 0, 0);	enqueue(m, type, 0u, m->base, m->count, 0, 0);	MAAP sends PROBE and ANNOUNCE to a zero destination MAC
+M14	adp	src/adp.c	uint32_t max_ms = kind == ADP_DRAW_STARTUP ? ADP_DELAY_STARTUP_MAX_MS : ADP_DELAY_MAX_MS;	uint32_t max_ms = kind == ADP_DRAW_STARTUP ? ADP_DELAY_STARTUP_MAX_MS : 4900u;	ADP draws a delay up to 4.9 s, past the Table 5.50 4 s maximum
+M15	adp	src/adp.c	uint32_t max_ms = kind == ADP_DRAW_STARTUP ? ADP_DELAY_STARTUP_MAX_MS : ADP_DELAY_MAX_MS;	uint32_t max_ms = kind == ADP_DRAW_STARTUP ? ADP_DELAY_MAX_MS : ADP_DELAY_MAX_MS;	ADP draws the startup delay up to 4 s, past the 5.6.3.5.2 2 s maximum
+M16	maap	src/maap.c	uint32_t base = announce ? MAAP_ANNOUNCE_BASE_MS : MAAP_PROBE_BASE_MS;	uint32_t base = MAAP_ANNOUNCE_BASE_MS;	MAAP waits the announce interval between probes (B.3.4 probe window broken)

@@ -1,0 +1,15 @@
+== A: import before the first job (FUZZ_WORK fresh), then run_job acmp and adp
+import_pcap: 2 distinct control frames written
+cp: cannot stat '$PACKET/scratch/work-import-first/seeds/acmp/*': No such file or directory
+run_job acmp rc=1
+run_job adp rc=0
+seed dirs: acmp_adp adp maap 
+adp seeds: capture-5d3057bbb8a4 
+acmp corpus files: 0; artifacts acmp: 0
+== B: one job first, then import, then a second job
+run_job maap rc=0
+import_pcap: 2 distinct control frames written
+run_job maap rc=0
+imported maap seed in seeds: 1; in corpus: 0
+imported seed NOT present in corpus by content hash
+0

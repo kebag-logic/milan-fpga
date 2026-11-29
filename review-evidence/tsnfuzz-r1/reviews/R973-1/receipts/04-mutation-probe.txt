@@ -1,0 +1,13 @@
+M01 adp SURVIVED Done 378141 runs in 91 second(s)
+M02 adp SURVIVED Done 388693 runs in 91 second(s)
+M03 adp SURVIVED Done 296791 runs in 91 second(s)
+M04 adp SURVIVED Done 278976 runs in 91 second(s)
+M05 adp SURVIVED Done 333443 runs in 91 second(s)
+M06 adp DETECTED-BY-REPLAY fuzz invariant broken: ADP sends on its own interface
+M07 adp DETECTED-BY-FUZZ ==563721==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7bc6987f0885 at pc 0x5587b87f4c5c bp 0x7fff84b67230 sp 0x7fff84b67228
+M08 maap SURVIVED Done 273427 runs in 91 second(s)
+M09 maap SURVIVED Done 293231 runs in 91 second(s)
+M10 acmp SURVIVED Done 243401 runs in 91 second(s)
+M11 acmp BUILD-FAILED
+M12 acmp DETECTED-BY-REPLAY fuzz invariant broken: port call names the sink's interface
+M13 maap SURVIVED Done 299413 runs in 91 second(s)

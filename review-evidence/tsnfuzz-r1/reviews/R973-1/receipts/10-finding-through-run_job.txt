@@ -1,0 +1,7 @@
+job1 rc=1
+crash-09bd52fa5956a67c587a11789712266aa095721e
+==647496==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7c16f7fe0fb8 at pc 0x55a055a46ce6 bp 0x7fffd7773a70 sp 0x7fffd7773a68
+reproduce rc=1 heap-buffer-overflow
+== restart the same line (same seed)
+job2 rc=1
+log still names the first report: 1 ASan report(s) now in adp-1.log; artifacts now: 2

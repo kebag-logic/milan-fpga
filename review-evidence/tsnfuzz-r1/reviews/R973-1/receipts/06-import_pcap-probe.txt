@@ -1,0 +1,24 @@
+== import le-usec
+import_pcap: 2 distinct control frames written
+rc=0
+a/acmp_adp/capture-5d3057bbb8a4
+a/adp/capture-5d3057bbb8a4
+a/maap/capture-8e9ffdcb09df
+== import be-nsec
+import_pcap: 2 distinct control frames written
+rc=0
+b/acmp_adp/capture-5d3057bbb8a4
+b/adp/capture-5d3057bbb8a4
+b/maap/capture-8e9ffdcb09df
+== ADP seed bytes (VLAN dropped, MACs replaced)
+00000000: 0052 91e0 f001 0000 0200 0000 0002 22f0  .R............".
+00000010: fa00 5038 0000 0000                      ..P8....
+== same frames from both byte orders
+identical
+== short file
+       ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+struct.error: unpack requires a buffer of 4 bytes
+rc=1
+== pcapng
+$PACKET/scratch/caps/ng.pcap: not a classic pcap file (pcapng is not read)
+rc=1
