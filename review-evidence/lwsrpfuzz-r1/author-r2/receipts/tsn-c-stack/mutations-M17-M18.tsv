@@ -1,0 +1,3 @@
+# id	harness	file	old	new	what
+M17	maap	src/maap.c	enqueue(m, MAAP_MSG_DEFEND, peer, start, count, overlap, (uint16_t)(last - overlap));	enqueue(m, MAAP_MSG_DEFEND, MAAP_MULTICAST, start, count, overlap, (uint16_t)(last - overlap));	MAAP sends DEFEND to the multicast address, not to the prober
+M18	maap	src/maap.c	wire_put_be(f + 6, m->mac, 6);	wire_put_be(f + 6, 0u, 6);	MAAP sends with a zero source MAC

@@ -1,0 +1,6 @@
+le-usec-mixed: rc=0 last='import_pcap: 3 distinct MRPDUs written' files=['mmrp/capture-6e2c72c2ca74', 'mrpdu/capture-mmrp-6e2c72c2ca74', 'mrpdu/capture-msrp-67325a1d3ecc', 'mrpdu/capture-mvrp-55b04ca2a3e4', 'msrp/capture-67325a1d3ecc', 'mvrp/capture-55b04ca2a3e4']
+be-nsec: rc=0 last='import_pcap: 2 distinct MRPDUs written' files=['mrpdu/capture-msrp-67325a1d3ecc', 'mrpdu/capture-mvrp-55b04ca2a3e4', 'msrp/capture-67325a1d3ecc', 'mvrp/capture-55b04ca2a3e4']
+pcapng: rc=1 last='import_pcap: $VALIDATION_STORAGE/tsnfuzz/r2/probe-lwsrp/pcap-head/pcapng/in.pcap: not a classic pcap file (pcapng is not read)' files=[]
+short-header: rc=1 last='import_pcap: $VALIDATION_STORAGE/tsnfuzz/r2/probe-lwsrp/pcap-head/short-header/in.pcap: shorter than a pcap file header' files=[]
+truncated-last: rc=0 last='$VALIDATION_STORAGE/tsnfuzz/r2/probe-lwsrp/pcap-head/truncated-last/in.pcap: frame at octet 122 is truncated; skipped' files=['mrpdu/capture-msrp-67325a1d3ecc', 'msrp/capture-67325a1d3ecc']
+same-pdu-two-ethertypes: rc=0 last='import_pcap: 2 distinct MRPDUs written' files=['mmrp/capture-55b04ca2a3e4', 'mrpdu/capture-mmrp-55b04ca2a3e4', 'mrpdu/capture-mvrp-55b04ca2a3e4', 'mvrp/capture-55b04ca2a3e4']

@@ -1,0 +1,22 @@
+== A: capture imported before the first job, fresh FUZZ_WORK
+import_pcap: 2 distinct control frames written
+adp rc=0
+acmp (no captured ACMP frame) rc=0
+adp corpus: generated discover-all present, captured 1
+acmp corpus: generated message-06 present
+== B: one job, then an import, then a second job
+first maap rc=0
+import_pcap: 2 distinct control frames written
+second maap rc=0
+imported capture-8e9ffdcb09df in corpus: yes
+== C: same-seed restart keeps the earlier log
+restart rc=0
+runs recorded in maap-3.log: 2 (expected 2)
+== D: forced setup failure (the build directory is a file)
+rc=3 (expected 3): fuzz/run_job.sh: setup failed: build or seeding of adp, status 1
+== G: FUZZ_WORK inside the checkout
+rc=2 (expected 2), created: no: fuzz/run_job.sh: FUZZ_WORK must lie outside the checkout
+== E: forced timeout (a plant spins on a 77-octet frame)
+rc=4 (expected 4), artifacts: timeout-fd32f64f2bc1823ade912716cba82e98da85fae3 
+== F: a finding (the reviewer's M07 plant: short-frame read)
+rc=1 (expected 1), artifacts: crash-b14b3908f74026d9dbb668d8d02229aef5b17971 

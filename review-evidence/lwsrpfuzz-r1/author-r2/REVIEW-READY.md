@@ -1,0 +1,285 @@
+# A879 round 2: review findings closed, finding by finding
+
+Reviews answered:
+- R973-1 on tsn-c-stack PR #45, at head fc3569a: NEGATIVE, F1 MAJOR, F2 to F7 MINOR, R1 residue.
+- R974-1 on lwSRP PR #23, at head ccec251: NEGATIVE, F1 to F7 MINOR, R1 residue.
+
+Both branches are `fuzz-receive-paths`, local only. Nothing is pushed or posted; no comment was posted in round 1 or round 2.
+Receipts for this round are in `receipts/round2/`, and the scratch is `$VALIDATION_STORAGE/tsnfuzz/r2/`.
+The restart cut the earlier round-2 session before it changed any file, so this round started from the round-1 heads. Both working trees were clean.
+
+## tsn-c-stack (fc3569a..4090be7, 5 commits, all under fuzz/, docs/FUZZING.md and CHANGELOG.md)
+
+| Commit | Subject |
+|---|---|
+| 78acc8f | Make the fuzz fakes check every port call's interface, each sent frame's addresses and each timer's window |
+| a0a6601 | Build the fuzz seeds from shared field offsets, the shared sink layout and explained scenario counts |
+| fb04600 | Seed fuzz jobs in either order, keep each run's log and give findings, timeouts and setup failures their own exit status |
+| 98042bf | Document each harness's exact checks, the job exit statuses, timeout triage and prerequisites |
+| 4090be7 | Spell the ACMP multicast destination in the fuzz fake and narrow the oracle-value claim to the checks that make it |
+
+### F1 MAJOR: fake ports check every port call and the Ethernet addresses of sent frames
+
+**Cause:** in round 1 the fakes discarded the `interface` argument of every port except `send`, and checked no MAC address.
+
+**Fix (78acc8f, 4090be7):**
+- **Interfaces:**
+  - Every ADP port checks `interface == FUZZ_ADP_INTERFACE`: send, timer_start, timer_stop, gptp and link_up.
+  - Every MAAP port checks `interface == FUZZ_MAAP_INTERFACE`: send, timer_start, timer_stop and range.
+  - Every ACMP port that takes an interface checks `< n_interfaces`: send, timer and gptp. Admit and publish also check the sink's own interface.
+- **Addresses:** every sent frame is checked for destination and source.
+  - **ADP:** to 91:e0:f0:01:00:00 (IEEE 1722.1-2021 Table B.1), from the entity MAC.
+  - **ACMP:** to the same multicast, from `cfg.mac[interface]` of the sending interface.
+  - **MAAP:**
+    - PROBE and ANNOUNCE go to 91:e0:f0:00:ff:00 (IEEE 1722-2016 B.4, Table B.10).
+    - A DEFEND goes to a prober heard in this input: the fake remembers the source of every received frame, up to 64 distinct sources.
+    - Every frame comes from the instance MAC.
+- The destination values are spelled in the harness, not read from the core headers (`ORACLE_*`), so a wrong core constant fails its own check.
+
+**Docs:** docs/FUZZING.md and the harness headers now state exactly these checks.
+
+**Verification:** I ran the reviewer's `scripts/mutation_probe.sh` with their `scripts/mutations.tsv` and their reference corpus, 90 s per plant (`receipts/round2/tsn-c-stack/`).
+- **Results:** all of M01 to M13 are DETECTED. 15 of the 16 plants fail on corpus replay alone; M07 is caught by ASan within the fuzz run.
+- **Final head:** M10 to M12 were rerun at 4090be7, the commit that changed the ACMP destination oracle, and are all DETECTED.
+- **Two more plants of my own:**
+  - M17: DEFEND sent to the multicast address instead of the prober.
+  - M18: a zero MAAP source MAC.
+  - Both DETECTED.
+- **Controls:** with no plant, the reviewer's reference corpus and the freshly generated seeds replay with exit 0 for all four harnesses.
+
+### F2: timer-delay checks per kind
+
+**Fix (78acc8f):**
+- **ADP:** `check_delay` reads the timer the core is arming, `a->timer`, and the draw kind, `a->last_draw`, both set before the port call.
+  - The advertise timer must be exactly 5000 ms (Milan v1.2 Table 5.50).
+  - A startup delay must be at most 2000 ms (5.6.3.5.2).
+  - Any other delay must be at most 4000 ms (Table 5.50).
+- **MAAP:** while probes remain (`probe_count != 0`, set before the first probe timer, B.3.6.3), the delay must lie in the probe window, 500 to 600 ms. Once all probes are sent, it must lie in the announce window, 30000 to 32000 ms (B.3.4, Table B.8).
+- **Why MAAP keys on probe count:** `m->state` changes only after the port call (see `reserve()` and `expire()` in src/maap.c), so it cannot select the window.
+
+**Verification:** M14, M15 and M16 are DETECTED. The seeds replay with exit 0.
+
+### F3: the fuzz_acmp_adp row claimed the owed-bound check
+
+**Fix (78acc8f, 98042bf):** the docs row and the harness header now say that fuzz_acmp_adp makes the fake-port checks and sink invariants of fuzz_acmp, and that the owed-bound check applies to `acmp_rx` only.
+
+**Also, suggestion S2:** the setup now asserts that each sink is bound, names `FUZZ_TALKER_ID(sink)` and has discovery running (`check_bound`).
+
+### F4: seeding drops seeds depending on the order of steps
+
+**Fix (fb04600):**
+- **Stamp:** `run_job.sh` regenerates the seeds whenever `seeds/.generated` is older than the `make_seeds` binary. Whether `seeds/` exists no longer decides it.
+- **Every start:** each job copies, by name, every seed of `seeds/HARNESS` that the corpus lacks. So imports before or after any job reach the corpus, and a harness with no captured frame still gets its generated seeds.
+- **Importer:** `import_pcap.py` refuses a file shorter than a pcap header, or one that is not classic Ethernet pcap, with one line naming it and exit 1. It reports and skips a truncated record, and strips S-tags (0x88A8) as well as C-tags. `--self-test` covers these cases.
+
+**Verification:** `receipts/round2/tsn-c-stack/runjob-probe.txt`, my port of receipt 07 using the reviewer's `gen_pcap.py` captures.
+- **Scenario A** (import first): the adp and acmp jobs exit 0; the generated `discover-all` and `message-06` and the captured frame are all in the corpus.
+- **Scenario B** (import after a job): the imported seed reaches the corpus.
+- **Short file:** exits 1 with one line.
+
+### F5: exit statuses, restart log, prerequisites
+
+**Fix (fb04600, 98042bf):**
+- **Exit statuses:** 0 no finding; 1 finding (crash-, leak- or oom- input written); 2 usage, including a `FUZZ_WORK` inside the checkout; 3 setup failure, or libFuzzer stopped without an input; 4 timeout only.
+- **How a run is classified:** by the artifacts written during that run, against a marker file, not by libFuzzer's exit code alone.
+- **Log:** each run appends to `logs/HARNESS-SEED.log` under a `=== date harness seed seconds` header.
+- **Docs:** docs/FUZZING.md has the exit table, the triage rule (replay alone; if it runs in time it was host load; if it hangs again, it is a finding), the note that slow-unit inputs are not findings, and the full prerequisites (Bash, GNU coreutils and findutils, util-linux flock, Python 3).
+
+**Verification (runjob-probe.txt):**
+- D, forced setup failure (the build path is a file): rc 3, one message.
+- E, forced timeout (a plant spins on a 77-octet frame): rc 4 with a `timeout-` input.
+- F, the reviewer's M07 plant: rc 1 with a `crash-` input.
+- C, same-seed restart: the log holds 2 runs.
+- G, `FUZZ_WORK` inside the checkout: rc 2, and nothing is created.
+
+### F6: readability
+
+**Fix (78acc8f, a0a6601):**
+- **Hidden side effect:** `fake_of()` is now `count_port_call()`, with a comment, and `port_calls` documents its purpose in acmp_fake.h.
+- **Offsets:** one table, `fuzz/pdu_layout.h` (Ethernet, ADPDU, ACMPDU and MAAPDU offsets, `layout_mac()`), is used by the fakes, the ACMPDU encoder and the seed generator. No bare wire offset or magic EtherType, subtype or length remains in fuzz/*.c.
+- **Configuration:** the sink and source interface layout is defined once, as `FUZZ_SINK_INTERFACE()`, `FUZZ_SOURCE_INTERFACE()` and `FUZZ_ACMP_MAC()` in fuzz_ops.h, and used by both `fill_config` and make_seeds.
+- **Scenario constants**, each now with a why-comment:
+  - `SEED_OWED_BINDS = ACMP_OWED_MAX/2 + 2`: two owed frames per BIND_RX (5.5.3.5.3), so the last two binds are declined. Its loop variable is renamed `command`.
+  - `SEED_RETRY_STEPS`: a retry cycle measured in steps (Table 5.26).
+  - `SEED_EXPIRY_STEPS`, derived from `ADP_VALID_TIME × 2 s` (6.2.2.5).
+  - The stream MAC base (MAAP pool, B.4) and VLAN 2 (the 802.1Q default SR class VLAN).
+
+**Verification:** the seeds still replay with exit 0, and each intermediate commit builds.
+
+**Also, suggestion S4:** docs/FUZZING.md states that the coding standard's closed comment contract covers src/, include/, tests/ and examples/ only, and that fuzz/ files use prose headers.
+
+### F7: CHANGELOG entry
+
+**Fix (98042bf):** one Unreleased line. It names the four harnesses, the checks, the seed generator, the dictionary, the importer, `run_job.sh` with its exit statuses, `fuzz-jobs.txt` and docs/FUZZING.md. It also states that no library source, header or test changes.
+
+### R1 residue: PR body "Closes #46."
+
+**Not done:** I may not post or edit PRs, so this is left to the manager.
+
+### Suggestions not taken
+
+- **S1:** a hosted smoke job for fuzz/. This changes `.github/workflows/quality.yml`, so it needs an owner decision.
+- **S3:** stray-expiry delivery. The harnesses keep modelling a correct port; the lines it would reach stay unexecuted, as in round 1.
+
+## lwSRP (ccec251..2b6672b, 6 commits, all under fuzz/, doc/fuzzing.md and CHANGELOG.md)
+
+| Commit | Subject |
+|---|---|
+| 9dc4b35 | Build an end-station fuzz option set with one-port participants and take the scale definitions from the library build |
+| eee30c4 | Seed fuzz jobs in either order, add the end-station jobs and give findings, timeouts and setup failures their own exit status |
+| be84a29 | Correct the In, Mt, Mt ThreePackedEvents value in the MRPDU fuzz dictionary |
+| 27dfd39 | Strip S-tags, name each parser seed by its application and refuse short captures in the fuzz capture importer |
+| 47ad514 | Check that a retained port refuses declarations and state the fuzz driver's weighting, limits and issue |
+| 2b6672b | Document the fuzz option sets, job exit statuses, timeout triage and prerequisites |
+
+### F1: the campaign claim omitted two configurations
+
+**Cause:** round 1 ran six of the eight configurations, with the round-1 job script.
+
+**Fix:** this round's campaign ran all twelve lwSRP configurations (the eight of round 1, plus the four end-station ones) for 30 minutes each, with the head job script. The totals have one row per configuration; see "Round-2 campaign" below and `receipts/round2/campaign-totals.txt`.
+
+**Not done:** the PR #23 body still carries the round-1 claim. I may not edit it, so the manager should replace it with this round's twelve rows.
+
+### F2: "both option sets" undefined; end-station switches not covered
+
+**Fix (9dc4b35, eee30c4, 2b6672b):**
+- **Definition:** doc/fuzzing.md now defines the option sets in a table.
+  - default: every option off, the IEEE 802.1Q Table 10-4 profile.
+  - milan-scale: LWSRP_MILAN and LWSRP_SCALE on.
+  - Together these two are the issue's two option sets: both Registrar profiles and both scale settings.
+- **New end-station set:** LWSRP_SCALE plus the five switches of doc/tester.md, "Test the end-station switches", exactly as that command passes them.
+  - The stateful harnesses run it with one-port participants (`MRP_FUZZ_PORTS=1`), since LWSRP_ONE_PORT_MAP acts only on one-port participants.
+  - `run_job.sh` accepts `end-station`, and fuzz-jobs.txt has its four lines.
+
+**Verification:**
+- `receipts/round2/lwSRP/option-sets.txt` shows the definitions each build compiles with.
+- All three builds compile with no warning under `-Werror`.
+- The seeds replay in all twelve configurations.
+- The 30-minute campaign ran all twelve.
+
+### F3: seeding by directory existence
+
+**Fix (eee30c4):** the same design as tsn-c-stack F4: a stamp newer than `make_seeds`, a copy by name of every missing seed at each start, and no failure when a harness has no seed directory.
+
+**Verification:** the reviewer's `probes/runjob_probe.sh` (`receipts/round2/lwSRP/runjob-probe.txt`), with a capture of MSRP and MVRP frames only.
+- **Argument checks:** all six exit 2, and no FUZZ_WORK is created.
+- **Case A:** the mvrp and mmrp jobs both exit 0, and 4 generated seeds are present.
+- **Case B:** the imported seed reached the corpus.
+- **Case C:** a SIGTERM-stopped job exits 3 (stopped without an input, so not a finding). The restart exits 0 and keeps the 691-file corpus and the log.
+
+### F4: importer
+
+**Fix (27dfd39):**
+- Strips every C-tag and S-tag, stacked or not.
+- Names the mrpdu seeds `capture-APPLICATION-HASH`.
+- Refuses a short or non-classic file with one line and exit 1.
+- Reports and skips a truncated record.
+- Adds a `--self-test`, which is the importer's test.
+
+**Verification:** the reviewer's `probes/pcap_probe.py` (`receipts/round2/lwSRP/pcap-probe.txt`).
+- The S-tag case writes an `mmrp` seed.
+- The two-EtherType case writes two mrpdu files.
+- The short header exits 1 with one line.
+- The truncated last record is reported and skipped.
+- pcapng is refused.
+
+### F5: doc/fuzzing.md build, run and reproduce
+
+**Fix (2b6672b):**
+- **(a)** The minimise command writes `-exact_artifact_path` under FUZZ_WORK.
+- **(b)** The doc has the exit table and the timeout triage rule.
+- **(c)** Bash, coreutils, findutils, flock and Python 3 are listed, each linked.
+- **(d)** Clause 10.12 is added for MMRP.
+
+**Verification:**
+- (a): the doc's minimise command run from the checkout root shrank an input from 10 to 7 octets and left 0 untracked files (`minimize-check.txt`).
+- The doc checks pass: sentences, references and their self-test, and local links (gates below).
+
+### F6: dictionary token
+
+**Fix (be84a29):** `three_in_mt_mt="\x64"`. All eight ThreePacked tokens now decode, by e1·36 + e2·6 + e3, to their names.
+
+### F7: readability and traceability
+
+**Fix (47ad514, 9dc4b35):**
+- **(a)** The TICK comment now says one record advances up to 1024 cs. The LeaveAll draw is 1001 to 1499 cs (`leaveall_draw`), so one record reaches it only for the shorter draws, and two records always do.
+- **(b)** The unreachable `default:` has its own label and a why-comment.
+- **(c)** fuzz_record.h and the driver state the weighting: five operations take two nibble values each, and port 0 takes six of the 16.
+- **(d)** The fuzz CMakeLists reads the root's `set(LWSRP_SCALE_DEFINITIONS ...)` line and evaluates it, and fails configure unless exactly one such line exists. There is no copy left to drift.
+- **(e)** Every new fuzz file names `kebag-logic/lwSRP#24`.
+
+**Verification for (d):** with the root line removed, the fuzz configure exits 1 with the message (`option-sets.txt`).
+
+### R1 residue: unlinked tool and format names
+
+**Fix (2b6672b):** AddressSanitizer, UndefinedBehaviorSanitizer and "classic pcap files" are now linked.
+
+### Suggestions
+
+- **S1 (taken):** the driver checks that a port holding a refused PDU refuses local declarations. A plant that drops the `prepared_pdu` test in `mrp_mad_join` is DETECTED (`plant-declaration-on-retained-port.txt`).
+- **S3 (taken):** `n_types` is an element count.
+- **S4 (taken):** run_job.sh refuses a FUZZ_WORK inside the checkout.
+- **S5 (taken):** the importer reports truncated records.
+- **S2 (not taken):** a record decoder.
+
+**Mutant controls:** all five of the reviewer's plants are still DETECTED, each by its expected check (`mutants.txt`).
+
+## Filler queue (filler-job-donorfuzz.sh, filler-prep-donorfuzz.sh)
+
+**Kept:**
+- The interface `run_job.sh HARNESS SEED [SECONDS [BUILD]]`.
+- The log path `FUZZ_WORK/logs/NAME-SEED.log`.
+- The artifact directory `FUZZ_WORK/artifacts/NAME/`.
+- The meaning of exit 0.
+
+**Changed:**
+1. **Exit statuses:** a non-zero exit is no longer always a finding. 1 is a finding; 3 is a setup failure, or a run stopped without an input; 4 is a timeout only (triage by replay). The filler's own exit 3, "prep tree not ready", means "did not run" like run_job's 3.
+2. **Log:** it is appended per seed, so `fuzz.log` holds every run of that seed, each under a `===` header.
+3. **New lwSRP option set** `end-station`. filler-prep-donorfuzz.sh's lwSRP list should add the four lines `"mrpdu end-station" "msrp end-station" "mvrp end-station" "mmrp end-station"`. Without them, the first end-station job builds under the lock itself, which works but spends that job's time.
+4. **Seeds:** the queue's prep tags must be rebuilt at the new heads (tags `tsn-c-stack-4090be74`, `lwSRP-2b6672b0`).
+
+## Round-2 campaign
+
+**Setup:**
+- 16 configurations: tsn-c-stack's 4 harnesses, and lwSRP's 4 harnesses × default, milan-scale and end-station.
+- 30 minutes each, all at once, with 5 workers each (80 libFuzzer processes).
+- Every job ran through the committed `fuzz/run_job.sh`, at heads 98042bf and 2b6672b0.
+- Captures were imported before the first job, which exercises the F4 and F3 fix.
+- The round-1 corpora were copied in as warm starts.
+
+**Results:**
+- About **2.11 billion executions**. All **80 jobs exit 0**.
+- **No artifact of any kind:** no crash, leak, OOM, or even timeout.
+- So there is still **no real defect**: no regression test or library fix is due, and no library source changes.
+- One row per configuration, including milan-scale mrpdu and mmrp and the four end-station ones (lwSRP F1): `receipts/round2/campaign-totals.txt`.
+- Every job's exit status: `campaign-job-statuses.txt`.
+- All job logs: `campaign-job-logs.tar.zst`.
+
+**Which code ran:**
+- No tsn job restarted, so the tsn campaign ran the 98042bf build throughout. 4090be7 then only changes the ACMP destination oracle from the header constant to the same value spelled in the harness.
+- The M01-M16 probe ran at 98042bf. M10-M12, the ACMP plants, were rerun at 4090be7.
+
+## Gates at the new heads
+
+**tsn-c-stack** (`receipts/round2/gates-tsn-c-stack/`):
+- **Pass at 98042bf:** entity golden and controls, boundary, port contracts, registration controls, licence, traceability, coverage controls, privacy and its self-test, GCC build and tests, the coverage ratchet, Clang sanitizer build and tests, static analysis, graphs, and the RV32 bare-metal gate.
+- **Fail, as at base bf02d81 and in round 1:** needles, assertion templates, dependencies, comments, conditionals, acmp-cache and test-inventory. They need the pinned `clang-18`, which this host lacks, and the scripts refuse any other Clang. They read only src/, include/, tests/ and examples/, which neither round touches.
+- **Rerun at the final head 4090be7:** licence, privacy and its self-test, and port contracts all pass. Privacy covered 76 commits, including this round's commit metadata.
+- **Not run:** the 518-plant mutation campaign, for the same reason.
+
+**lwSRP** (`receipts/round2/gates-lwsrp/`, at 2b6672b0): all 19 checks pass.
+- Unit suites in both profiles: 112 tests each, 27348 and 27336 passes.
+- Behave in both profiles, plus the dry run.
+- Freestanding and embedded.
+- Doc checks: sentences, references, reference self-test, local links and graph rendering.
+- The equivalence check: 0 different PDUs.
+
+## Still open for the manager
+
+- tsn-c-stack R1: add `Closes #46.` to the PR #45 body.
+- lwSRP F1: replace the PR #23 campaign sentence with this round's twelve lwSRP rows.
+- tsn-c-stack S1: a hosted fuzz smoke job needs an owner decision.
+- Rebuild the filler prep at the new heads, and add the four lwSRP end-station lines (see "Filler queue").
+- Obtain the second independent reviews.
+
+REVIEW READY tsn-c-stack 4090be743af886e0436da1b6c5b35ece80bdc9dc lwSRP 2b6672b0093bc0df00a1985467e9ccb067e59141
