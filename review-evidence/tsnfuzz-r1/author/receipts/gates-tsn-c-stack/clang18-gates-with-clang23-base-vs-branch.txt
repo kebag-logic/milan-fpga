@@ -1,0 +1,9 @@
+needles rc=1   (base bf02d81) | (branch) needles rc=1
+assertion-templates rc=1   (base bf02d81) | (branch) assertion-templates rc=1
+dependencies rc=1   (base bf02d81) | (branch) dependencies rc=1
+comments rc=1   (base bf02d81) | (branch) comments rc=1
+conditionals rc=1   (base bf02d81) | (branch) conditionals rc=1
+acmp-cache rc=1   (base bf02d81) | (branch) acmp-cache rc=1
+test-inventory rc=1   (base bf02d81) | (branch) test-inventory rc=1
+    raise RuntimeError('comment lexing requires Clang 18')
+RuntimeError: comment lexing requires Clang 18
