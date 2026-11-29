@@ -207,6 +207,14 @@ static unsigned service_rx(struct ctrl_loop *l, unsigned ch, unsigned most, uint
 			l->rx_left &= ~(1u << ch);
 			break;
 		}
+		// every record's charge is read, and the record waits, its bit kept, while the slice holds less than it at the
+		// clock's read above and it is not alone in it
+		if (charged && k >= l->rx_cap) {
+			const unsigned charge = l->drain_charge(l->rx[ch].ctx);
+			if (!(alone && n == 0u) && (int32_t)(stop + CTRL_LOOP_SRP_UNIT_US - charge - now) < 0) {
+				break;
+			}
+		}
 #ifdef CTRL_LOOP_ADMISSION
 		// THE ADMISSION: a record with a stated cost starts only while the pass's remaining share holds it; otherwise
 		// it waits, its bit kept, for a later pass
@@ -217,14 +225,6 @@ static unsigned service_rx(struct ctrl_loop *l, unsigned ch, unsigned most, uint
 			}
 		}
 #endif
-		// every record's charge is read, and the record waits, its bit kept, while the slice holds less than it at the
-		// clock's read above and it is not alone in it
-		if (charged && k >= l->rx_cap) {
-			const unsigned charge = l->drain_charge(l->rx[ch].ctx);
-			if (!(alone && n == 0u) && (int32_t)(stop + CTRL_LOOP_SRP_UNIT_US - charge - now) < 0) {
-				break;
-			}
-		}
 		enum mbx_status st = mbx_rx_take(ch, &l->frame);
 		if (st == MBX_STATUS_EMPTY) {
 			l->rx_left &= ~(1u << ch);
