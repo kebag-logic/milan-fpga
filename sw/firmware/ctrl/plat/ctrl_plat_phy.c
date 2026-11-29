@@ -320,10 +320,36 @@ static bool due(const struct ctrl_plat_phy *phy, uint32_t now)
 	return !phy->polled || now - phy->started >= CTRL_PLAT_PHY_POLL_US;
 }
 
-// A frame is owed: a poll in progress, a poll due, or a probe that missed (an unarmed poll owes none)
+// A frame is owed: a poll in progress, a poll due, a probe that missed, or a dump (an unarmed poll owes none)
 static bool owes(const struct ctrl_plat_phy *phy)
 {
-	return phy->clock != NULL && (phy->stage != CTRL_PLAT_PHY_IDLE || due(phy, (uint32_t)phy->clock(phy->ctx)));
+	return phy->clock != NULL && (phy->stage != CTRL_PLAT_PHY_IDLE || phy->dump != 0u ||
+				      due(phy, (uint32_t)phy->clock(phy->ctx)));
+}
+
+const uint8_t ctrl_plat_phy_dump_regs[CTRL_PLAT_PHY_DUMP_REGS] = {
+	CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_PHYID1, 3u, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_ANLPAR, 6u, CTRL_PLAT_PHY_GCTRL,
+	CTRL_PLAT_PHY_GSTAT, CTRL_PLAT_PHY_ESTAT, 16u, 17u, 19u, 24u, 27u, 31u};
+
+void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy)
+{
+	if (phy->clock != NULL && phy->dump == 0u) {
+		phy->dump = 1u;
+	}
+}
+
+// THE READOUT's next frame, a read at the poll's address; the last one completes the dump
+static void dump_frame(struct ctrl_plat_phy *phy, uint32_t now)
+{
+	const uint32_t k = phy->dump - 1u;
+	const uint32_t at = ((uint32_t)phy->address << 5 | ctrl_plat_phy_dump_regs[k]) << (32u - CTRL_PLAT_PHY_COMMAND_BITS);
+	phy->dumped[k] = frame(phy, CTRL_PLAT_PHY_READ_OP << 28 | at,
+			       CTRL_PLAT_PHY_PREAMBLE_BITS + CTRL_PLAT_PHY_COMMAND_BITS);
+	phy->dump = k + 1u < CTRL_PLAT_PHY_DUMP_REGS ? (uint8_t)(k + 2u) : 0u;
+	if (phy->dump == 0u) {
+		phy->dumped_at = now;
+		++phy->dumps;
+	}
 }
 
 bool ctrl_plat_phy_step(struct ctrl_plat_phy *phy, int32_t room)
@@ -332,19 +358,24 @@ bool ctrl_plat_phy_step(struct ctrl_plat_phy *phy, int32_t room)
 		return false;
 	}
 	const uint32_t now = (uint32_t)phy->clock(phy->ctx);
-	if (phy->stage == CTRL_PLAT_PHY_IDLE && !due(phy, now)) {
+	if (phy->stage == CTRL_PLAT_PHY_IDLE && !due(phy, now) && phy->dump == 0u) {
 		return false;
 	}
-	// a frame only with its stated cost left (THE STEP); else it stays owed
+	// a frame only with its stated cost left (THE STEP); else it stays owed. A dump's frames are taken between
+	// polls, a poll due first
 	if (room >= (int32_t)CTRL_PLAT_PHY_STEP_US) {
-		if (phy->stage == CTRL_PLAT_PHY_IDLE) {
-			phy->polled = true;
-			phy->started = now;
-			phy->stage = phy->found ? CTRL_PLAT_PHY_STATUS : CTRL_PLAT_PHY_PROBE;
+		if (phy->stage == CTRL_PLAT_PHY_IDLE && !due(phy, now)) {
+			dump_frame(phy, now);
+		} else {
+			if (phy->stage == CTRL_PLAT_PHY_IDLE) {
+				phy->polled = true;
+				phy->started = now;
+				phy->stage = phy->found ? CTRL_PLAT_PHY_STATUS : CTRL_PLAT_PHY_PROBE;
+			}
+			take(phy);
 		}
-		take(phy);
 	}
-	return phy->stage != CTRL_PLAT_PHY_IDLE || due(phy, now);
+	return phy->stage != CTRL_PLAT_PHY_IDLE || phy->dump != 0u || due(phy, now);
 }
 
 // A store step from a save's phases, CAPTURE to VERIFY, touches the flash or a record; one from OFF, IDLE or HELD

@@ -246,6 +246,13 @@ struct ctrl_plat_phy_bus {
 // one that carries a save's flash step, which the CPU budget harness measures in every pass class THE STEP enters.
 #define CTRL_PLAT_PHY_STEP_US 155u
 
+// THE READOUT (#1032): the registers a dump reads, in its order (ctrl_plat_phy_dump_regs): the Clause-22 control,
+// identifier, advertisement, partner, expansion, 1000BASE-T and extended status registers (0, 2 to 6, 9, 10, 15) and
+// the board PHY's vendor registers 16, 17, 19, 24, 27 and 31 (the RTL8211E's PHYCR, PHYSR, INSR, RXERC, LDPSR and
+// PAGSEL), raw. BMSR (1) is the poll's own read, never the dump's: its link status latches low (22.2.4.2.13), and a
+// read outside the poll would take a loss the poll publishes.
+#define CTRL_PLAT_PHY_DUMP_REGS 15u
+
 // Where a poll is: idle, or the frame it takes next.
 enum ctrl_plat_phy_stage {
 	CTRL_PLAT_PHY_IDLE = 0,
@@ -288,7 +295,18 @@ struct ctrl_plat_phy {
 	int32_t local;          // the first of a pair, read before the second; register 4 for the advertisement
 	int32_t gig;            // register 9 as read for the advertisement
 	int32_t control;        // register 0 as read for the advertisement
+	uint8_t dump;           // THE READOUT: 0 none owed, else 1 + the index of the register it reads next
+	uint32_t dumps;         // dumps completed
+	uint32_t dumped_at;     // the clock as the last dump completed, microseconds
+	int32_t dumped[CTRL_PLAT_PHY_DUMP_REGS];   // the last dump, ctrl_plat_phy_dump_regs's order; -1 unacknowledged
 };
+
+// THE READOUT's registers, CTRL_PLAT_PHY_DUMP_REGS of them.
+extern const uint8_t ctrl_plat_phy_dump_regs[CTRL_PLAT_PHY_DUMP_REGS];
+
+// Owe a dump: its frames are THE STEP's, one a call, between polls; `dumps` counts it once complete. An unarmed poll
+// owes none.
+void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy);
 
 // Arm the poll on `bus`: called once the CSR window passed its identity check, so nothing touches the MDIO pins
 // of a fabric that failed it. It publishes link down first (THE LINK BEFORE THE FIRST POLL). A bus with no MDIO pair

@@ -374,6 +374,67 @@ static bool compose(struct ctrl_plat *p)
 	       ctrl_app_aecp_attach_face(&p->bridge, &p->face);
 }
 
+// THE PHY READOUT (#1032): milan_phy owes the poll a dump, then prints it once complete, with the poll's own state
+// and its last BMSR: the address and whether a PHY answered there, the advertisement's state and the restarts THE
+// OUTCOME owed, the published link word, and the clock at the dump, microseconds. A register that was not
+// acknowledged prints as ----. An unarmed poll has no PHY to read.
+static void reg(struct ctrl_plat_console *c, unsigned r, int32_t v, const char *sep)
+{
+	ctrl_plat_console_puts(c, "R");
+	ctrl_plat_console_hex(c, r, 2u);
+	ctrl_plat_console_puts(c, "=");
+	if (v < 0) {
+		ctrl_plat_console_puts(c, "----");
+	} else {
+		ctrl_plat_console_hex(c, (uint32_t)v, 4u);
+	}
+	ctrl_plat_console_puts(c, sep);
+}
+
+static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line, unsigned len)
+{
+	struct ctrl_plat *p = ctx;
+	struct ctrl_plat_phy *phy = &p->phy;
+	(void)line;
+	if (len != 9u) {
+		ctrl_plat_console_puts(c, "?\r\n");
+		return true;
+	}
+	if (phy->clock == NULL) {
+		ctrl_plat_console_puts(c, "PHY=none\r\n");
+		return true;
+	}
+	if (!p->phy_asked) {
+		p->phy_asked = true;
+		p->phy_mark = phy->dumps;
+		ctrl_plat_phy_dump(phy);
+		return false;
+	}
+	if (phy->dumps == p->phy_mark) {
+		return false;
+	}
+	p->phy_asked = false;
+	ctrl_plat_console_puts(c, "PHY AT=");
+	ctrl_plat_console_hex(c, phy->address, 2u);
+	ctrl_plat_console_puts(c, phy->found ? " FOUND=1 ADV=" : " FOUND=0 ADV=");
+	ctrl_plat_console_hex(c, phy->adv, 2u);
+	ctrl_plat_console_puts(c, " RENEG=");
+	ctrl_plat_console_hex(c, phy->renegotiations, 4u);
+	ctrl_plat_console_puts(c, " LINK=");
+	ctrl_plat_console_hex(c, phy->published, 8u);
+	ctrl_plat_console_puts(c, " US=");
+	ctrl_plat_console_hex(c, phy->dumped_at, 8u);
+	ctrl_plat_console_puts(c, "\r\n");
+	for (unsigned k = 0; k < CTRL_PLAT_PHY_DUMP_REGS; ++k) {
+		const unsigned r = ctrl_plat_phy_dump_regs[k];
+		reg(c, r, phy->dumped[k], k == 7u || k + 1u == CTRL_PLAT_PHY_DUMP_REGS ? "\r\n" : " ");
+		if (k == 0u) {
+			reg(c, CTRL_PLAT_PHY_BMSR, phy->bmsr, " ");
+		}
+	}
+	return true;
+}
+
 enum ctrl_plat_stage ctrl_plat_boot(const struct ctrl_plat_env *env)
 {
 	struct ctrl_plat *p = &ctrl_plat;
@@ -381,6 +442,8 @@ enum ctrl_plat_stage ctrl_plat_boot(const struct ctrl_plat_env *env)
 	p->env = env;
 	ctrl_plat_console_init(&p->console, &env->uart, env->csr);
 	ctrl_plat_console_puts(&p->console, CTRL_PLAT_BANNER);
+	p->console.phy = phy_readout;
+	p->console.phy_ctx = p;
 	if (!ctrl_plat_csr_identity(env->csr, &p->version)) {
 		return reach(p, CTRL_PLAT_IDENTITY, "Milan split: CSR identity mismatch; fabric remains disabled\r\n");
 	}
