@@ -1,0 +1,27 @@
+# Every fuzz-jobs.txt line, {seed}=11, 1200 s shortened to 30 s, from an empty FUZZ_WORK.
+# Lines without the FUZZ_WORK prefix: first (cold) pass, which built and seeded FUZZ_WORK.
+# Lines with the prefix: second pass on the same FUZZ_WORK (restart on the existing build and corpus).
+lwSRP: fuzz/run_job.sh mvrp 11 30 milan-scale -> rc=0
+tsn-c-stack: fuzz/run_job.sh adp 11 30 -> rc=0
+tsn-c-stack: fuzz/run_job.sh maap 11 30 -> rc=0
+tsn-c-stack: fuzz/run_job.sh acmp_adp 11 30 -> rc=0
+tsn-c-stack: fuzz/run_job.sh acmp 11 30 -> rc=0
+tsn-c-stack: FUZZ_WORK=$SCRATCH fuzz/run_job.sh acmp 11 30 -> rc=0
+tsn-c-stack: FUZZ_WORK=$SCRATCH fuzz/run_job.sh adp 11 30 -> rc=0
+tsn-c-stack: FUZZ_WORK=$SCRATCH fuzz/run_job.sh acmp_adp 11 30 -> rc=0
+tsn-c-stack: FUZZ_WORK=$SCRATCH fuzz/run_job.sh maap 11 30 -> rc=0
+lwSRP: fuzz/run_job.sh mvrp 11 30 default -> rc=0
+lwSRP: fuzz/run_job.sh msrp 11 30 default -> rc=0
+lwSRP: fuzz/run_job.sh mmrp 11 30 milan-scale -> rc=0
+lwSRP: fuzz/run_job.sh mmrp 11 30 default -> rc=0
+lwSRP: fuzz/run_job.sh mrpdu 11 30 default -> rc=0
+lwSRP: fuzz/run_job.sh mrpdu 11 30 milan-scale -> rc=0
+lwSRP: fuzz/run_job.sh msrp 11 30 milan-scale -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh msrp 11 30 milan-scale -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh msrp 11 30 default -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh mrpdu 11 30 default -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh mrpdu 11 30 milan-scale -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh mvrp 11 30 milan-scale -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh mvrp 11 30 default -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh mmrp 11 30 default -> rc=0
+lwSRP: FUZZ_WORK=$SCRATCH fuzz/run_job.sh mmrp 11 30 milan-scale -> rc=0
