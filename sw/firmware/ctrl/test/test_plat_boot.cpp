@@ -129,6 +129,12 @@
 //       rate of the link the poll published up, 100 Mb/s at 100BASE-TX and
 //       the configuration's at 1000BASE-T, and back again; a link down keeps
 //       the last rate
+//   L8  THE PHY READOUT (#1032): milan_phy prints the poll's state, then the
+//       dump's registers in their order with BMSR after BMCR, each as the
+//       PHY holds it, and ---- for one the PHY did not acknowledge
+//       (IEEE 802.3 22.2.4 for each register's meaning); only the bare
+//       command is a readout
+//   B28 an image with no PHY to poll answers milan_phy with PHY=none
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -138,6 +144,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -1657,6 +1664,52 @@ TEST_F(Phy, L7SrpAdmitsAtThePublishedRate) {
     ASSERT_EQ(peer.word, kGigFull);
     EXPECT_EQ(ctrl_plat.srp.config.link_rate_bps, env.link_rate_bps) << "L7 back at 1000BASE-T";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+// `digits` lower-case hex digits of `value`, as ctrl_plat_console_hex prints them
+std::string hex(std::uint32_t value, int digits) {
+    char text[9];
+    std::snprintf(text, sizeof text, "%0*x", digits, static_cast<unsigned>(value));
+    return text;
+}
+
+TEST_F(Phy, L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder) {
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    run(kFirstPollMs);
+    ASSERT_EQ(peer.word, kGigFull);
+    peer.nak = 27u;   // a vendor register the PHY does not acknowledge
+    const std::uint32_t dumps = ctrl_plat.phy.dumps;
+    bus().tx.clear();
+    bus().type("milan_phy\r");
+    run(20u);
+    ASSERT_EQ(ctrl_plat.phy.dumps, dumps + 1u) << "L8 milan_phy takes one dump";
+    const ctrl_plat_phy& p = ctrl_plat.phy;
+    const std::string state = "PHY AT=00 FOUND=1 ADV=00 RENEG=" + hex(p.renegotiations, 4) + " MSF=" +
+                              hex(p.ms_faults, 2) + " MP=" + hex(p.multiport, 2) + " LINK=0000000d US=" +
+                              hex(p.dumped_at, 8) + " WHY=UP\r\n";
+    const auto& r = peer.regs;
+    const auto field = [&r](unsigned n) { return "R" + hex(n, 2) + "=" + hex(r[n], 4); };
+    const std::string first = field(0) + " " + field(1) + " " + field(2) + " " + field(3) + " " + field(4) + " " +
+                              field(5) + " " + field(6) + " " + field(9) + " " + field(10) + "\r\n";
+    const std::string second = field(15) + " " + field(16) + " " + field(17) + " " + field(19) + " " + field(24) +
+                               " R1b=---- " + field(31) + "\r\n";
+    EXPECT_EQ(bus().tx, state + first + second)
+        << "L8 the poll's state, then the registers as the PHY holds them, BMSR after BMCR, GSTAT ending the first "
+           "line, and a register the PHY did not acknowledge as ----";
+    // what the readout shows, by each register's meaning (IEEE 802.3 22.2.4): the readout is the PHY's own view
+    EXPECT_NE(r[0] & 0x1000u, 0u) << "L8 R00 bit 12: auto-negotiation enabled (22.2.4.1.4)";
+    EXPECT_EQ(r[1] & 0x0024u, 0x0024u) << "L8 R01 bits 2 and 5: link up, auto-negotiation complete (22.2.4.2)";
+    EXPECT_EQ(r[4] & 0x001fu, 0x0001u) << "L8 R04's selector: IEEE 802.3 (28.2.1.2.1)";
+    EXPECT_NE(r[9] & 0x0200u, 0u) << "L8 R09 bit 9: 1000BASE-T full duplex advertised (40.5.1.1)";
+    EXPECT_EQ(ask("milan_phy x\r", 40u), "?\r\n") << "L8 a longer line is refused";
+    EXPECT_EQ(ctrl_plat.phy.dumps, dumps + 1u) << "L8 and takes no dump";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(Boot, B28WithoutAPhyTheReadoutIsNone) {
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    steps(200);   // the boot's banner and ready line leave the ring first
+    EXPECT_EQ(ask("milan_phy\r"), "PHY=none\r\n") << "B28 an unarmed poll answers PHY=none";
 }
 
 }  // namespace

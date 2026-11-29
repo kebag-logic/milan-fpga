@@ -593,7 +593,7 @@ def advertisement_mutants(mutant: type) -> tuple:
         m("plat-phy-outcome-on-unadvertised", PHY, OUTCOME,
           OUTCOME.replace("phy->adv == 0u", "(phy->adv & CTRL_PLAT_PHY_ADV_OWED) == 0u"), "platboot1",
           "PlatPhy.P18OnlyAMissingGigabitLinkOwesARestart", "P18 a PHY the advertisement is not for owes no restart"),
-    ) + bmcr_mutants(mutant) + speeds_mutants(mutant)
+    ) + bmcr_mutants(mutant) + speeds_mutants(mutant) + readout_mutants(mutant) + unread_mutants(mutant)
 
 
 #: THE SPEEDS (#1032), as ctrl_plat_phy.c holds them: register 4's write, the modes below 1000 Mb/s it names, the
@@ -688,4 +688,93 @@ def bmcr_mutants(mutant: type) -> tuple:
           also=(("platboot1", P23, "P23 the forced link a lost restart left is published down"),)),
         m("plat-phy-forced-on-unadvertised", PHY, FORCED, FORCED.replace("phy->adv != CTRL_PLAT_PHY_ADV_NONE && ", ""),
           "platboot1", P23, "P23 a PHY the advertisement is not for: the forced mode BMCR names"),
+    )
+
+
+#: THE PHY READOUT's sources (#1032): the platform's milan_phy (ctrl_plat.c, phy_readout) and the console's hook
+#: (ctrl_plat_console.c, run and starts), and the console's fixed-width hex printer they share.
+UNARMED = "\tif (phy->clock == NULL) {\n\t\tctrl_plat_console_puts(c, \"PHY=none\\r\\n\");\n\t\treturn true;\n\t}\n"
+STALE = "\tif (phy->dumps == p->phy_mark) {\n\t\treturn false;\n\t}\n"
+BMSR_AFTER_BMCR = "\t\tif (k == 0u) {\n\t\t\treg(c, CTRL_PLAT_PHY_BMSR, phy->bmsr, \" \");\n\t\t}\n"
+HOOKED = "if (c->phy != NULL && starts(c, \"milan_phy\")) {"
+L8 = "Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder"
+L8_LINES = "L8 the poll's state, then the registers as the PHY holds them"
+K8 = "Plat.K8MilanPhyLinesGoWholeToTheHookAndWaitWhileOwed"
+
+
+def readout_mutants(mutant: type) -> tuple:
+    """THE PHY READOUT (#1032), one defect a decision: the line's length, an unarmed poll, a dump not waited for, a
+    register the PHY did not acknowledge, BMSR's place and the line break; the console handing milan_phy to no hook,
+    a longer line not to the hook, a shorter one to it, an owed line dropped; and hex digits off by one."""
+    m = mutant
+    return (
+        m("plat-readout-any-length", PLAT, "\tif (len != 9u) {", "\tif (len > CTRL_PLAT_LINE_MAX) {", "platboot1", L8,
+          "L8 a longer line is refused"),
+        m("plat-readout-unarmed-waits", PLAT, UNARMED, "", "platboot1", "Boot.B28WithoutAPhyTheReadoutIsNone",
+          "B28 an unarmed poll answers PHY=none"),
+        m("plat-readout-before-the-dump", PLAT, STALE, "", "platboot1", L8, L8_LINES),
+        m("plat-readout-nak-as-a-value", PLAT, "\tif (v < 0) {", "\tif (v < -1) {", "platboot1", L8, L8_LINES),
+        m("plat-readout-without-bmsr", PLAT, BMSR_AFTER_BMCR, "", "platboot1", L8, L8_LINES),
+        m("plat-readout-one-register-line", PLAT, "k == 7u || k + 1u == CTRL_PLAT_PHY_DUMP_REGS",
+          "k + 1u == CTRL_PLAT_PHY_DUMP_REGS", "platboot1", L8, L8_LINES),
+        # the hook called with none installed: a call through NULL, caught by the crash in the test that sent it
+        m("plat-console-phy-unhooked-called", CONSOLE, HOOKED, "if (starts(c, \"milan_phy\")) {", "plat",
+          "Plat.K7MilanPhyWithoutTheHookIsRefused", "crashed on signal"),
+        m("plat-console-phy-bare-command-only", CONSOLE, HOOKED,
+          HOOKED.replace("starts(c, \"milan_phy\")", "starts(c, \"milan_phy\") && c->len == 9u"), "plat", K8,
+          "K8 a longer line that starts with milan_phy is the hook's"),
+        # starts() reading past the line's end: the stale byte a longer line left there makes milan_ph a milan_phy
+        m("plat-console-starts-past-the-line", CONSOLE, "\t\tif (n == c->len || c->line[n] != command[n]) {",
+          "\t\tif (c->line[n] != command[n]) {", "plat", K8, "K8 a shorter line is no milan_phy"),
+        m("plat-console-owed-line-dropped", CONSOLE, "\t\t\treturn;   // still owed: the line waits\n", "", "plat", K8,
+          "K8 the line waits while the readout is owed"),
+        m("plat-console-hex-high-digits", CONSOLE, "(value >> (4u * (k - 1u)))", "(value >> (4u * k))", "plat",
+          "Plat.K9HexPrintsExactlyItsLowDigits", "K9 exactly `digits` low digits"),
+    )
+
+
+#: THE PREFERENCE's fault test, the fault count and the dump's start (ctrl_plat_phy.c), each a decision on what the
+#: poll read.
+FAULT_TAKEN = ("if (v >= 0 && (u & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u && "
+               "phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD) {")
+DUMP_START = "if (phy->clock != NULL && phy->dump == 0u) {"
+P30 = "PlatPhy.P30ThePreferenceNeedsWhatItReads"
+P31 = "PlatPhy.P31TheReasonIsDownWhenARegisterIsUnreadable"
+P33 = "PlatPhy.P33TheOutcomeJudgesOnlyWhatItRead"
+P34 = "PlatPhy.P34TheReasonIsDownWhereNegotiationAgreed"
+
+
+def unread_mutants(mutant: type) -> tuple:
+    """What the PHY poll could not read (#1032), one defect a decision: a fault taken from an unacknowledged read or
+    before register 9 was read, the fault count wrapping, THE REASON judging an unread register or BMSR, a dump
+    restarted when asked again, THE OUTCOME at 100 Mb/s judging an unverified advertisement or an unread page, and
+    THE REASON misreading a negotiation that agreed."""
+    m = mutant
+    return (
+        m("plat-phy-fault-from-an-unread-status", PHY, FAULT_TAKEN, FAULT_TAKEN.replace("v >= 0 && ", ""),
+          "platboot1", P30, "P30 a fault whose status read is not acknowledged is not counted"),
+        m("plat-phy-fault-before-the-port-type", PHY, FAULT_TAKEN,
+          FAULT_TAKEN.replace(" && phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD", ""),
+          "platboot1", P30, "P30 a fault before register 9 is read flips nothing"),
+        m("plat-phy-fault-count-wraps", PHY, "if (phy->ms_faults != 0xffu) {", "if (true) {", "platboot1", P30,
+          "P30 the fault count saturates at 255"),
+        m("plat-phy-reason-reads-an-unread-dump", PHY, "\t\tif (d[k] < 0) {", "\t\tif (false) {", "platboot1", P31,
+          "P31 a register the dump could not read names no cause"),
+        m("plat-phy-reason-reads-an-unread-bmsr", PHY, "\tif (phy->bmsr < 0) {", "\tif (false) {", "platboot1", P31,
+          "P31 an unread BMSR names no cause"),
+        m("plat-phy-dump-restarted", PHY, DUMP_START, "if (phy->clock != NULL) {", "platboot1",
+          "PlatPhy.P32AReadoutAskedAgainMidDumpCompletesOnce", "P32 a dump asked for again goes on where it was"),
+        m("plat-phy-outcome-100-unverified", PHY, OUTCOME_100, OUTCOME_100.replace("phy->adv == 0u && ", ""),
+          "platboot1", P33, "P33 THE OUTCOME counts no restart on an unverified advertisement"),
+        m("plat-phy-outcome-100-unread-page", PHY, OUTCOME_100, OUTCOME_100.replace("v >= 0 && ", ""), "platboot1",
+          P33, "P33 and owes no restart"),
+        # THE REASON where negotiation agreed: 100BASE-TX full duplex in both pages read as none in common, and both
+        # 1000BASE-T receivers OK read as still training
+        m("plat-phy-reason-misses-the-100-mode", PHY, "& (uint32_t)d[DUMP_ANLPAR] & below(phy)) == 0u) {",
+          "& (uint32_t)d[DUMP_ANLPAR] & 0u) == 0u) {", "platboot1", P34,
+          "P34 100BASE-TX full duplex in both pages, the link not up"),
+        m("plat-phy-reason-ignores-the-receivers", PHY,
+          "return gig && ((uint32_t)d[DUMP_GSTAT] & 0x3000u) != 0x3000u ? \"TRAINING\" : \"DOWN\";",
+          "return gig ? \"TRAINING\" : \"DOWN\";", "platboot1", P34,
+          "P34 1000BASE-T with both receivers OK, the link not up"),
     )
