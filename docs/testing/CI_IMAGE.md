@@ -198,12 +198,33 @@ Background statements, alternate workflow shells and interpreter overrides refus
 Make defaults respect exported environment values and command-line overrides.
 Unexported shell assignments remain outside Make's environment.
 
+The census admits `exec` and `compile` beside `eval` (#838).
+Admitting a builtin admits its syntax only.
+The walker still counts each of the three as runtime execution.
+So a script calling one is refused unless the table declares it, with its reason.
+`sw/builder/endstation_builder.py` is declared.
+It executes only the arithmetic of the SoC's REBOOT egress statement.
+It checks that statement node by node first and gives it no builtins.
+
 A script digest in the table is a review record.
 `ci_tool_inventory.py --check` refuses a declared script whose bytes changed.
 Read the change first, and confirm the declared class and reason still hold.
 Then re-pin it with [`ci_command_table_pins.py`](../../scripts/ci_command_table_pins.py), never by hand.
 `--list` names every stale and missing row, whether or not a workflow reaches it.
 `--repin PATH...` and `--drop PATH...` rewrite rows through the table's own digest and serializer.
+
+`--check` does not pass at this head, and no hosted job runs it (#838).
+Three refusals stand that no table or census edit alone can lift:
+
+- `scripts/ci_suite_pieces_selftest.py` runs `bash --noprofile --norc -eo pipefail -c`, GitHub's default step shell.
+  The shell handler models only `-euo pipefail` and `-c`.
+- `tb/verilator/milan_dp/test_sim_pool.py` runs `make -n`, and the census holds no `make:option.n` shape.
+  A shape enters the census only with its fixture measured in the image.
+- `tb/verilator/milan_dp/test_sim_pool_backpressure.py` runs `make -np`, an option the make handler refuses.
+
+The last two are reached through the docs workflow's `Datapath leg runner tests` step (#720).
+Each waits for a run in the image.
+The first and third change the walker, which the differential receipt binds; the second needs its fixture measured there.
 
 ### Differential census
 

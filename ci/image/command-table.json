@@ -2271,6 +2271,9 @@
         ],
         [
           "scripts/run_all_suites.sh"
+        ],
+        [
+          "scripts/run_sim_pool_tests.sh"
         ]
       ]
     },
@@ -3036,6 +3039,15 @@
           "<runtime>",
           "-o",
           "<runtime>"
+        ],
+        [
+          "<runtime>",
+          "<runtime>",
+          "<runtime>",
+          "<runtime>",
+          "<runtime>",
+          "-o",
+          "<runtime>"
         ]
       ]
     },
@@ -3548,6 +3560,12 @@
           "third_party/verilog-axis",
           "protocol-processor",
           "gptp-processor"
+        ],
+        [
+          "ls-files",
+          "<runtime>",
+          "<runtime>",
+          "<runtime>"
         ]
       ]
     },
@@ -13479,17 +13497,17 @@
     "gptp-processor/scripts/check_docs.py": {
       "class": "reviewed non-installing",
       "reason": "Documentation validation: reads source evidence or renders diagrams with existing tools.",
-      "sha256": "f84ff9c5931ca80e84541d09dee1aa34a7f80121fdecbdee612d7d9a260b0630"
+      "sha256": "76987ef5b057a57bdfccb6986d897676b1f5300267ffdfdd93509f1de74a09e0"
     },
     "gptp-processor/scripts/check_source_evidence.py": {
       "class": "reviewed non-installing",
       "reason": "Documentation validation: reads source evidence or renders diagrams with existing tools.",
-      "sha256": "b0033dea608f9321275012b458ae81bd96c73867e91d6a4a8ed695c9d135dcf3"
+      "sha256": "e79f3b3374d552cdd6d5af38ba583b367aeb8ef46ccbf05463a6ba8dc02f6692"
     },
     "gptp-processor/scripts/generate_diagrams.py": {
       "class": "reviewed non-installing",
       "reason": "Documentation validation: reads source evidence or renders diagrams with existing tools.",
-      "sha256": "7ff6cc6ffb9b0e148c19f46d76382e4a817f2c4507549f0c5326e59207b623c4"
+      "sha256": "b9ea6b76e1e9bcdf73933f9c366115712419225fd3ab88907bd94d9a5daaacfa"
     },
     "protocol-processor/hdl/aecp/desc/gen_desc_image.py": {
       "class": "reviewed non-installing",
@@ -13499,7 +13517,7 @@
     "scripts/act_ci.py": {
       "class": "reviewed non-installing",
       "reason": "Validation self-test uses local sockets and subprocess fixtures; host orchestration installs no tools.",
-      "sha256": "b8a786cec30be9eff9f2e72c6b59e21c06d27e1f36e055a7929c3cc3b59e3ba8"
+      "sha256": "b23b1e032bd7bcbbd86a287cae118df886a412698d13cf0901160b14d1e57003"
     },
     "scripts/check_archive.py": {
       "class": "reviewed non-installing",
@@ -13509,7 +13527,7 @@
     "scripts/check_baremetal_only.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "c720ca99e5af3b49d402c1ab1b1a614812ca642975d3656145366cd342397080"
+      "sha256": "a0e91a2af76997dc9e3d9ff8bce7fb4dc00acade1f689ecb3591694b6d53df1f"
     },
     "scripts/check_deploy_shape.py": {
       "class": "reviewed non-installing",
@@ -13529,7 +13547,7 @@
     "scripts/check_entity_shape.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "cf1bbec221f4511204d99737d280f10ca4db416750c21d42cf44bed31613aed5"
+      "sha256": "5563ae6001fd933237324de97b88dede799af7244e779915b99e4330c52537ba"
     },
     "scripts/check_gptp_docs.py": {
       "class": "reviewed non-installing",
@@ -13541,10 +13559,15 @@
       "reason": "Reflection on its own or an in-tree module namespace (sys.modules, getattr, setattr) for test patching; executes and installs nothing.",
       "sha256": "50ca5b0751d8de6f4bdf68931da14ac4d162b0b8b3cc89ba26e9949f6c3af3fb"
     },
+    "scripts/check_nvm_klj3.py": {
+      "class": "reviewed non-installing",
+      "reason": "Holds the KLJ3 saved-state reference to its rules, calling the reference module's functions by name and running local generators (#823); installs nothing.",
+      "sha256": "fe9fefc731c0345bbf179cd04f1c082409111ffacd318ced079f7920f9d84384"
+    },
     "scripts/check_nvm_record_space.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "1e59ce154bdf7b30c70cf36550604b053ada24c77b32b18d25236117630c4e07"
+      "sha256": "8f6f8f6836e916e72715852033aaf7600b829aa87340cdbcc5dd3cd82ade10dc"
     },
     "scripts/check_results_fresh.py": {
       "class": "reviewed non-installing",
@@ -13574,7 +13597,7 @@
     "scripts/check_sweep_shape.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "7c756a55f3b29e47fd2a1c349ce1cf5dbbfd3b9802261fd49ac6360b5d985b0d"
+      "sha256": "4cae9d5683ea388c890062de46bd5c377da5a8a68c539f93861c000fd005ff78"
     },
     "scripts/check_todo_ownership.py": {
       "class": "reviewed non-installing",
@@ -13589,7 +13612,7 @@
     "scripts/ci_builder_legs.py": {
       "class": "reviewed non-installing",
       "reason": "Runs the builder driver's listed gates in measured legs and judges their union; invokes the local driver only; installs nothing.",
-      "sha256": "2a2f6b09b25f14462e7de74e46a2b89e8b122bc264fa067534cc7eef618fd09c"
+      "sha256": "536a84b80fe90ee0d8cea5578168b62c1295bd74b55f8b1c29118380e3cdcb54"
     },
     "scripts/ci_capture_cases_selftest.py": {
       "class": "reviewed non-installing",
@@ -13604,7 +13627,12 @@
     "scripts/ci_case_receipts_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for case receipts: local Git fixtures and the local suite driver; installs nothing.",
-      "sha256": "c0543fba6e86b2360212559ed8d35b7c106430199b32a749e97b07a157041777"
+      "sha256": "e09d198f1eb03ac64715bc1113b37740879b4765c77c74752327a3720c153c51"
+    },
+    "scripts/ci_command_table.py": {
+      "class": "reviewed non-installing",
+      "reason": "The inventory walker: classifies literal CI commands against this table, parsing shell with the pinned shfmt it runs; installs nothing.",
+      "sha256": "6bd8284c3df70cafd5d8b290431554ecaee5312169d5db1c574a82889038b50f"
     },
     "scripts/ci_fail_fast.py": {
       "class": "reviewed non-installing",
@@ -13616,10 +13644,20 @@
       "reason": "Controls for the fail-fast watcher against an in-process fake API; no network; installs nothing.",
       "sha256": "420abba6f128d2eaacafdd53962782cd728ffb8aea71e72a271acedeac0d3e16"
     },
+    "scripts/ci_fast_legs_selftest.py": {
+      "class": "reviewed non-installing",
+      "reason": "Controls for rtl-fast's divided jobs: runs the fast-leg generator and the generated failure-to-context shell on fixtures (#1008); installs nothing.",
+      "sha256": "3501b5155cedd2b726f298c588d73cc78ee5f1e4356200cd14ebc4073a944b12"
+    },
+    "scripts/ci_fast_tool_selftest.py": {
+      "class": "reviewed non-installing",
+      "reason": "Controls for rtl-fast's pinned Yosys tool job: runs the workflow generator and its checks on temporary workflows (#789); installs nothing.",
+      "sha256": "af9e0891e4c7be6fee0d8ccb0a00bbb95454cc7c82eb6845b6e9e8194c1b4ab7"
+    },
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for the generated gate workflows: runs the budget step text and local make recipes with stand-in compilers; installs nothing.",
-      "sha256": "fd73075c3f33d80dfe48e284ecd8a4a410ea49c4ab03723185f4d955040a5b2e"
+      "sha256": "3e8a5d2e2b497ec172a03f6c99d9e108bb1a6713fe087bb33e15e536c8ac68cd"
     },
     "scripts/ci_install_cache.py": {
       "class": "installer",
@@ -13657,7 +13695,12 @@
     "scripts/ci_make_cases.py": {
       "class": "reviewed non-installing",
       "reason": "Runs a suite's own make targets (ci-list, ci-receipts, exec-*) to schedule and record its cases; installs nothing.",
-      "sha256": "4191327e26c6a05222255a9f3e6c11db2e2b1d01d5413ebda505c7fd56748ed7"
+      "sha256": "8d136f2aabde18c96cebdae5a99fcb5566ca10773a38b9c86d2cd84ec1174733"
+    },
+    "scripts/ci_make_walk.py": {
+      "class": "reviewed non-installing",
+      "reason": "The inventory walker's Make reader: reads Makefiles and expands their globs, running no make or shell command; installs nothing.",
+      "sha256": "96be6c779dafdd93af5d675fcb5d103cb555e206257c95e6417c68443eabaad1"
     },
     "scripts/ci_runtime_evidence.py": {
       "class": "reviewed non-installing",
@@ -13685,7 +13728,7 @@
     "scripts/ci_scope.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "bbc369c06a61700b772a47af851d575b03e429cd71109613c47bf8902fa2b860"
+      "sha256": "964b8c7428c1a17212742d740dbc870e12f4a557452df6071743e85bf3d102de"
     },
     "scripts/ci_scope_history.py": {
       "class": "reviewed non-installing",
@@ -13697,6 +13740,16 @@
       "reason": "Runs one piece of a suite through its own driver or make target, with the receipt directory it names; installs nothing.",
       "sha256": "b53c97f4bcc09d08c90b3cb21a0ee6c8ec2f0e4bb5f7053a451f78df798d9eac"
     },
+    "scripts/ci_suite_pieces_selftest.py": {
+      "class": "reviewed non-installing",
+      "reason": "Plants omissions against the suite driver's fresh inventories and runs the generated union and preflight-binding shell on fixtures; installs nothing.",
+      "sha256": "dfab416b99187433a7157d1329f7ef4dde7256e3f1d9c37a99f67ecdd3fb4784"
+    },
+    "scripts/ci_syntax.py": {
+      "class": "reviewed non-installing",
+      "reason": "The inventory walker's syntax census: reads the builtins module's names and the parsed trees; runs nothing; installs nothing.",
+      "sha256": "f6536fc624dd3138a953a2ac7b35ddb43e7dc136982c707a291d88ebe97199dd"
+    },
     "scripts/ci_workflow_plan.py": {
       "class": "reviewed non-installing",
       "reason": "Reads the committed workflow definitions through Git to expand the run plan; reads only; installs nothing.",
@@ -13705,7 +13758,7 @@
     "scripts/ci_workflow_plan_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for the run plan: writes fixture Git objects in a scratch repository with the source commit's attribution; installs nothing.",
-      "sha256": "9efd257db3a9e414b03ee3bba9bab93706d975c4a96ae26183cece0cefe3dee8"
+      "sha256": "c1588fc317c9713450697991e11e6c438efb2823d92cf352097fcf358f6abc41"
     },
     "scripts/code_quality_scope.py": {
       "class": "reviewed non-installing",
@@ -13725,7 +13778,7 @@
     "scripts/entity_shape_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "a7069c49e07d21fb5e19a174ce6e8f89458185a90c5bbf6b0e70580a9ab1b0cd"
+      "sha256": "5542510b73e16d1c6f81363fb49cbc3278bd397af4438298708d7a1e63a2f8f1"
     },
     "scripts/gen_hdl_reference.py": {
       "class": "reviewed non-installing",
@@ -13740,7 +13793,7 @@
     "scripts/gen_register_reference.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "8909be14bdb40fa1f7cf0c89c231463d8def5871fc87a863c87cdcbfbb6037ac"
+      "sha256": "b6a85d4d61ed6559f6bd25b57ede6e751b6cd2b3025867bee6cd59baab0f4a00"
     },
     "scripts/gen_toc.py": {
       "class": "reviewed non-installing",
@@ -13762,6 +13815,16 @@
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
       "sha256": "8fd9a8755c97a1b780128978171ea1dc126c2286c238ce1c4c9c2c8bc01b64a7"
     },
+    "scripts/mutant_stage.py": {
+      "class": "reviewed non-installing",
+      "reason": "Stages each mutation driver's planted RTL at a stable per-user path under locks, so a warm compiler cache answers the model compiles (#998); runs existing tools only; installs nothing.",
+      "sha256": "a23d18198c7ed84b9c42f37da723523f89c446f9183fe4b619b0125d25cd0fe9"
+    },
+    "scripts/nvm_format_32x32.py": {
+      "class": "reviewed non-installing",
+      "reason": "Recomputes every figure of the 32x32 saved-state format page, running the checkout's builder and generators (#823); installs nothing.",
+      "sha256": "849331d17ff10f2fa34eead4fbed3a133c30ebbf88b570d3cab9246b6734cd64"
+    },
     "scripts/nvm_shape.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
@@ -13770,7 +13833,7 @@
     "scripts/owned_process.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "7f9baa96ab443ae11b70969daa7c00b78349a52839bd61d49d3d518f802f9683"
+      "sha256": "a1742055f9b81fff9f4167e12d228961d4faf4ee3a759cfa30f206832a23f395"
     },
     "scripts/png_artifact.py": {
       "class": "reviewed non-installing",
@@ -13785,12 +13848,17 @@
     "scripts/process_test_support.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "2158fd48fec71ef2f0e81afd4ca675831797377621ad0aa289fffebed16be7e7"
+      "sha256": "60d3da6ddca105721a450c7fa7564ef3ad10c70d44699f0fc0b87a441d732fac"
+    },
+    "scripts/register_selftest.py": {
+      "class": "reviewed non-installing",
+      "reason": "Planted controls for the register reference gate: loads the memory-map generator from its in-tree path and runs the gate's own --check on temporary trees (#797); installs nothing.",
+      "sha256": "ee678db9d75c318e85dd5fd4e2d4be4b4c1280fe427b8abf7913be5dc04d1241"
     },
     "scripts/run_all_suites.sh": {
       "class": "reviewed non-installing",
       "reason": "Validation driver: runtime test directories and function arguments install no tools.",
-      "sha256": "c4309d6e3fe7dddbeaad2983ec6b03275a2838d8fc0078b4162a7f5b47a957bd"
+      "sha256": "d1acd5b38dabfdb3ab0fd67b97ed44581b082f2f21bcebd062fb67cede04a875"
     },
     "scripts/run_litex_sims.sh": {
       "class": "reviewed non-installing",
@@ -13805,27 +13873,27 @@
     "scripts/suite_shards.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "bebb10ede436a2dd291bdcd2ceb396ae7a16d1597d88ae798bf6f98fa39b6bc3"
+      "sha256": "d79cff46368600b15107a0bd8a1e8e32b13e8a7ecc70cf745bc19c1b79ff6f0a"
     },
     "scripts/test_suite_cancellation.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "2a5de7dd5e07b4be00a9ee5cb5cc8b99e29cdd6189e6e4cb3c2be5cb6c1825d6"
+      "sha256": "7ca21a7755fe73c13d4beeab49ed8667817f584865c2014cf0f39d92da2714b5"
     },
     "sw/builder/endstation_builder.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "84878e539e61c1e2f1f057c63ea390ce6e707d475d1d68d4816ae917c9e3fcc6"
+      "sha256": "971e00a888bac198b4111e43016bea9d41acd7a613e51d7007b9fc6340696d47"
     },
     "sw/builder/test_builder.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "e6c3c1097eabb3836d2c40f61f25283afabe09e947fd40568e227790987745dd"
+      "sha256": "42fb7f8fb07948b120a7f0d5774ddf4e9087b3a4b0b1835c556fe468c8c1c01c"
     },
     "sw/builder/test_clock_contract.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "72b872129176fa5febce098b6c9e24721bdc21b29180addf4169745279b453da"
+      "sha256": "203aa6fe18204ab7c04d0e2cd0eb911f138d26851be818ca0f57cc47df9515d9"
     },
     "sw/builder/test_firmware_compiler.py": {
       "class": "reviewed non-installing",
@@ -13835,17 +13903,17 @@
     "sw/builder/test_timing_grade.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "93a4b2bcbe9f8c074de8a996fb2afeaa1b7b2c3fd70e19cb08a46a02340cc6a2"
+      "sha256": "654f2714ed09dc28f6729d34e7a05a1950f800b6426560dc8a8564b524ebe0e4"
     },
     "sw/firmware/ctrl/test/ctrl_arms.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "8e277a85f472f2d1d85d8ec3b4998bdd38e8c36bd7a4164fb48a8048ac95cd87"
+      "sha256": "d9266f209e3d5cf06041fe545e782095697e9f06299bbde35a43e381baa30d80"
     },
     "sw/firmware/ctrl/test/ctrl_build.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "b397c2f30d79e51729a66ee66aa4583b3b55dba5e97b5615a881a4b87a805e7d"
+      "sha256": "063868a1c9e8c4cbeb87db9054583ce6c17a8c1f2e18f88c581ce94eebefa52c"
     },
     "sw/firmware/ctrl/test/ctrl_capture.py": {
       "class": "reviewed non-installing",
@@ -13855,7 +13923,7 @@
     "sw/firmware/ctrl/test/ctrl_configs.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "489d127020c0fa1eccb67422fddb6a327d19fefde43367fe9fb21af1e68d7127"
+      "sha256": "6d83930bf6af2ab057bf3a47a5f3aae4aa55bc945c34cf61b6a0e1f9053acb28"
     },
     "sw/firmware/ctrl/test/ctrl_expand.py": {
       "class": "reviewed non-installing",
@@ -13865,7 +13933,7 @@
     "sw/firmware/ctrl/test/ctrl_image.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "2529f555d1d4cf68b76f3a21c0f230f2e861f8d8180d9fdd6430b802fe4fd180"
+      "sha256": "712b56de7e9659c2f8a295e53d0f2a908828475569e15d33938a555b6846fb3d"
     },
     "sw/firmware/ctrl/test/ctrl_reuse.py": {
       "class": "reviewed non-installing",
@@ -13875,17 +13943,22 @@
     "sw/firmware/ctrl/test/ctrl_runs.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "295a2dcedf704cdd25c9f7e8bf11c49b053f78587116d8718a26d916390dfe3a"
+      "sha256": "af5715597432b5d2fda64db637663550c9b66738f4d43de8b58c7130c2bcfa11"
+    },
+    "sw/firmware/ctrl/test/plat_trace.py": {
+      "class": "reviewed non-installing",
+      "reason": "Compiles the split platform's CSR initialisation and milan_baremetal.c's on the host with the existing gcc and compares their writes (#665); installs nothing.",
+      "sha256": "e11c6e4db7184e2ffd7accbf419d518894536cb422cfc5cc02c337fcee6abdb8"
     },
     "sw/firmware/ctrl/test/test_ctrl_firmware.py": {
       "class": "reviewed non-installing",
       "reason": "Reflection on its own or an in-tree module namespace (sys.modules, getattr, setattr) for test patching; executes and installs nothing.",
-      "sha256": "688f7b0138251c58c769bf284e8fd10fb2dd8df0cf380e4983046172b7770e1d"
+      "sha256": "b4dad2981719a66eabf39dfe04e0ac436ece3ac7fff4980dafae42f9d0c73fdf"
     },
     "sw/firmware/ctrl_nvm/test/nvm_rv32.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "093d74781688a68bd49f461fe96ef77edec2685cb605ef214a938ce81561b439"
+      "sha256": "66991f9f19ab39105c8fa4dda0007c5e0a1374f174542e327f58b1394f90e9aa"
     },
     "sw/firmware/gtest/fw_coverage.py": {
       "class": "reviewed non-installing",
@@ -13925,12 +13998,12 @@
     "sw/litex/clock_constraints.py": {
       "class": "reviewed non-installing",
       "reason": "Emit clock constraints through the installed platform toolchain; no installation.",
-      "sha256": "c23112045cd9a89ed18c45a9776d26652cd54fb2829f364f6aef67e230520c5e"
+      "sha256": "8b1e3ab20fd8797d57860e04bf817c11570be5f0ef23a6badb9fa927e77f30c5"
     },
     "sw/litex/gen_mac_tx_model.py": {
       "class": "reviewed non-installing",
       "reason": "Convert the shipping MAC through installed hardware libraries; no installation.",
-      "sha256": "79e2cb95f9e0477b485f462fd3195a494a1584562ccb99d2a7833feed2fa7c38"
+      "sha256": "32ef673e25e049fe83ed4c5b44276fa5de9a7ca948528bcc42b81e184c41bb47"
     },
     "sw/litex/iob_pack_selftest.py": {
       "class": "reviewed non-installing",
@@ -13940,7 +14013,7 @@
     "sw/litex/milan_soc.py": {
       "class": "reviewed non-installing",
       "reason": "Elaborate the SoC and run its ROM generators; no installation.",
-      "sha256": "105961e57cc90ad7a8d695cec5ff34c04782ae6bd5534e439c93facf76f25d41"
+      "sha256": "097ac7114dbae8f6aa363cdbe6fd99a7118b45ff6e45e0abf2f0920e0d40ca4e"
     },
     "sw/litex/patches/apply.sh": {
       "class": "reviewed non-installing",
@@ -13950,7 +14023,7 @@
     "sw/litex/platforms/alinx_ax7101.py": {
       "class": "reviewed non-installing",
       "reason": "Board platform definition; imports the pinned LiteX Xilinx platform and programmer classes and constructs, but never runs, a programmer; installs nothing.",
-      "sha256": "09597449c6d99b60b4495fa35e0d3b343e4be4e161367279c735f511f19099f5"
+      "sha256": "b9e4aceacabace27e56172f985eaad8d3d28feb2bdc54c7c956703759013ceb0"
     },
     "sw/litex/platforms/board_audio_routing.py": {
       "class": "reviewed non-installing",
@@ -13960,17 +14033,22 @@
     "sw/mailbox/census_elab.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "b439b3efde2bd7a019f97296c0bb005ded95031ae84233b6c05b4abaaa026a98"
+      "sha256": "069b7fccde320a0f96b703ce8254bb4d8aeacebaefc652ff8b7116b551245639"
+    },
+    "sw/mailbox/census_legs.py": {
+      "class": "reviewed non-installing",
+      "reason": "Runs the publication census's legs in a process pool over the checkout's netlists and judges their union (#1008); runs existing tools only; installs nothing.",
+      "sha256": "f54d444d226940e406f6935c6fd1f91fcf185f431f39e3c884d8947e2b346d21"
     },
     "sw/mailbox/census_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Parallel census mutation checks; no installation.",
-      "sha256": "3b2b2883176ecbc52584900ed59710d62e104f31031d1575ef127908c75d5f1d"
+      "sha256": "75183da5070c40fe1d52be02292937f49547ccb847cbf37b24362f1ff7d218b5"
     },
     "sw/mailbox/publication_census.py": {
       "class": "reviewed non-installing",
       "reason": "Parallel netlist census workers validate publication ownership; no installation.",
-      "sha256": "ce29ced654427b368c082798e76cbbf2c07bd067e5d1a5664da3a0e95c416f4c"
+      "sha256": "0ba78d59ffbca258b89802b1baf12b8c9b8bda3509cf71866cb2590844c1e106"
     },
     "syn/ooc/dp_srcs.py": {
       "class": "reviewed non-installing",
@@ -13985,22 +14063,22 @@
     "syn/ooc/pp_baseline_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "9f932e8f021e51c684e75b2a07786523442f5cc0fc03400227bcb215094c9d00"
+      "sha256": "876d6a7669e6882e994ceb683658fc7fc654fa347c9bf0ac4a26615ccf6c5d2d"
     },
     "syn/ooc/pp_placement_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "425bfc9e183372a993307295636c92bdf51adc481cda7feefed40d7ce57474cc"
+      "sha256": "2a056c6049b59ead5e2040f16440e8b7e16e15787be321a6ae94021b6363a9ec"
     },
     "syn/ooc/pp_resource_gate_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "71a4a2f221bc10ff845274a082c8a273fe28e51a3e81d284e16ab878e147fab8"
+      "sha256": "a6c1b4ee7444ac7a9a608b4ce23724de233c878af4367ad9c5435a12290a5e1a"
     },
     "syn/ooc/pp_resource_gate_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Reflection on its own or an in-tree module namespace (sys.modules, getattr, setattr) for test patching; executes and installs nothing.",
-      "sha256": "9e0ddcd0d9ec5ddd63e838b391ba9e7026d7e078e9c1c856d7dd42003035247f"
+      "sha256": "28ee9637d0f6f985a108e6825843597fde24af6f0947c0c1248f5e0ab1f2a87c"
     },
     "syn/yosys/cache_selftest.py": {
       "class": "reviewed non-installing",
@@ -14030,62 +14108,62 @@
     "syn/yosys/run.sh": {
       "class": "reviewed non-installing",
       "reason": "Validation driver: runtime test directories and function arguments install no tools.",
-      "sha256": "dafe8ae92a1f0095f37d61b7973c96b0cf769cd3f15a229fd44bc232b3dd8415"
+      "sha256": "c8a19f27e54a91d8196225cc9e142e8948173f4b503d5f8a293afc25078ae94b"
     },
     "tb/verilator/aaf/start_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "40053deeb4837909c3cfb6b52a2c5daa58efef305fab6fca01fd12b8cadad09f"
+      "sha256": "575b850f032445751aa51618cedf22d4648c3e9178612e0375d2243695dfbe4b"
     },
     "tb/verilator/aaf_clock_meter/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "1bf24e6b2f83c1c3daa22fa9e681bc11cc3b31a22f15bbade56c15972ce770aa"
+      "sha256": "dec5219a0432f42737b950b42a528f67dab2799526b3bf1901ceeceb284ff74b"
     },
     "tb/verilator/avtp_rxmon/lockstep_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "5eee4b345c3cd3a6baba38607ddce4089150143da790056bcaee0eaabd19b66c"
+      "sha256": "9b844e0997cf9efd9dc007311704d96df649c22c07bd065e04c61e6903ef1c69"
     },
     "tb/verilator/capture_coherence/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "2ec38db213e9a8050d2c0b76aef073e7361d16eb52616f9616f321aa79298cc7"
+      "sha256": "e649bb1e1706b95f37899c3988704567c0b4a6442d96e3ef7f4f1ac4d16d38c8"
     },
     "tb/verilator/chmap_capture/lockstep_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "53feec7c681708dcd3037ad40c45279ce5a6dd4b1532e8dce287cf352687161a"
+      "sha256": "e19dabb97d3094a21d3cf537de1c0300a3dd9a4ce4758293358fabfbfa043d9f"
     },
     "tb/verilator/crf_rx/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "b4f52e0156e91fa9e57a479ec51b01437d48f61f10eb317cdc049127cd878735"
+      "sha256": "8488fc8330a3e3db4d5db4cf0298f1dbb04d59f54f3e444264aba55f3e825622"
     },
     "tb/verilator/csr/lock_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "98173e54bcaf9b8be1d21f6b33b8e472ed496867c4ef0829b37a625594dee282"
+      "sha256": "5ef882809e9633f288271da18658200d708b68cd65dc308a8ce818a85a132543"
     },
     "tb/verilator/follow_ring/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "06f821c10c67e267c72f93400c056bb3f28b041120749e49231cdedc5458b8fe"
+      "sha256": "dbee99acde4f31507a5e46b15f8edf04dd856570ee737c11c277f8829be68bcc"
     },
     "tb/verilator/follow_ring/settle_control.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "07201d2d026f4e5e4e2fa2b21fc39755db0dad0da26b86e5871e5c1954be25f1"
+      "sha256": "32d0f08cead8013aff2c7a6600b8a63f5225b6d444f9237d71d857400daf6013"
     },
     "tb/verilator/follow_ring/small_pulls.py": {
       "class": "reviewed non-installing",
       "reason": "Runs existing compilers or simulation binaries for local validation; installs nothing.",
-      "sha256": "4c94e29226680eb745859a412bd94821f031d56890be1a8077b01055496f50e6"
+      "sha256": "c4b70176d96671747186ee0015d36c2c15647f63f3231b489145d6a15ecd65ef"
     },
     "tb/verilator/follow_ring/sweep.py": {
       "class": "reviewed non-installing",
       "reason": "Runs existing compilers or simulation binaries for local validation; installs nothing.",
-      "sha256": "4aa4ed5b3e7ab20fbfad3a89abb046c814d69117064121f68aeaf83d055de612"
+      "sha256": "e4885a55206b4fb361e2bddf34e7e202234700a97b1806b789e716f8643e6120"
     },
     "tb/verilator/fw_service_budget/build.py": {
       "class": "reviewed non-installing",
@@ -14100,47 +14178,47 @@
     "tb/verilator/gptp_plane/phc_step.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "ae4e9f6457d1c99c45e0734486954fed15ca5443204cd9fcce57bd083add2cbc"
+      "sha256": "9058e2ff64cbec7c1f34133694ee0faeffcd62d838652ccbbd8562a71eb5632b"
     },
     "tb/verilator/gptp_shadow/test_mutant_lifecycle.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "79d913de2057413326c8f9feee785d65b3206272022afb6bf2cb3fdb8477ee36"
+      "sha256": "c54d4de3ff21c1c2b4018cd99ad144e3aa6942896c8ed268ef33941eb1ea2e9b"
     },
     "tb/verilator/gptp_txts/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "f3034fcca946ebe304d93c6f3d103182e4cac85f09c589239155383432a29ccb"
+      "sha256": "e8506a929bb4eb2d7b94f27fcfb2779513a1d94448a83c00dcc664df8060583f"
     },
     "tb/verilator/maap/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "c148e39c803aae0f8f5ca80f20f471da4af51185a7b3dd98aa7b07f56bd1b5ed"
+      "sha256": "b7e3869b6400c3ec0d9644bac34029ce51929bf58f7fd88bbf07540a1c90590a"
     },
     "tb/verilator/mbx/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "6c36722baa3376419767e0318e4ae9e24f57a82e224e40d640c39715abf4c720"
+      "sha256": "00cad26f4c09b001ca9183f3213bfa8fdc2075fa37bbdc6eb18072fcbfcf1639"
     },
     "tb/verilator/milan_dp/crflic_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "baec486af9e8cbd0ed8b5d5c0bdfa08c868a30e93e43cba8890551803c0015d2"
+      "sha256": "1271990e6dc728c406723b39a66b57d8c1a33bdbc005486c07b35050d94dd8e7"
     },
     "tb/verilator/milan_dp/dynmap_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "ddf16502767e41752d792ebaabe529fd0a93be14a2ce4d4228762b30236009bf"
+      "sha256": "5e30374e812b88832907069d103f2dd0619e5bcd1d11eedbc48f06930879418c"
     },
     "tb/verilator/milan_dp/gsi_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "f00e64c587a16b676af583ef47f8f7ed8ba88ba20b2c10f18dfa9ddf009c2f39"
+      "sha256": "6c30e76f34fa4501bd796bda59ea4b2202bf3e6e6dfee882508b751553bc57dc"
     },
     "tb/verilator/milan_dp/render_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "fa0c62d0f95500aefc34ab9b5f04961ef8b8fe505f23e8605a178c45156bf2d9"
+      "sha256": "f248723e404ed3a89fce6b3ff5cedaa5915d4d535b16f75b2dfa3fa171ece013"
     },
     "tb/verilator/milan_dp/sim_pool.py": {
       "class": "reviewed non-installing",
@@ -14150,17 +14228,27 @@
     "tb/verilator/milan_dp/stream_counters.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "fa3629eaa90371a734b627614982f3fadb674b18f90ddc2a3fa8f8f915711dab"
+      "sha256": "ad1ca08b26c162afb00658465b250b16fa824a520f89a4c376aeb252ac04fdc5"
+    },
+    "tb/verilator/milan_dp/test_sim_pool.py": {
+      "class": "reviewed non-installing",
+      "reason": "The milan_dp leg runner's tests: run sim_pool.py on real fake-leg processes and make -n over the suite's Makefile (#720); installs nothing.",
+      "sha256": "b2116ac7f52448616e654c132f9ff5f0cd2af4f3197709708fcae52a4b0b76cc"
+    },
+    "tb/verilator/milan_dp/test_sim_pool_backpressure.py": {
+      "class": "reviewed non-installing",
+      "reason": "Cancellation controls for the milan_dp leg runner: run sim_pool.py and the suite's run recipe, its sub-makes inert, on fake legs (#720); installs nothing.",
+      "sha256": "f51bf73d2fc7728ad548651c0c54548d901167aa26cf61d832725fb6c0773ed9"
     },
     "tb/verilator/milan_dp/unb_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "a3dbab4591a86b273d361929b176fdd936598e7b89bbb951133792dc1e43db36"
+      "sha256": "d7d350601cf8d7acfff0bb75c40d2c6be6660fedf92c779efc0279cbd2e2b5e6"
     },
     "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "bdc5d03560cf6cd3494c59211eb83097571bf525845c3d43069f2c5945748330"
+      "sha256": "8738b9a94cca06ad89cefb4f13a9574cd8167896f189c5be66543772ae5cdc8b"
     },
     "tb/verilator/milan_dp_gptp/verify_abort.py": {
       "class": "reviewed non-installing",
@@ -14175,17 +14263,17 @@
     "tb/verilator/milan_dp_mclk/mclk_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "d0ef22ea72e3e261f9fc785c915b4a0f9944d57a41113215b75052b0de6e6b30"
+      "sha256": "e59c755582a13d784dece46c70ca191819d47f23608dedac37ebf9d6155db14b"
     },
     "tb/verilator/milan_dp_render/tdm8_render_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "f64a3496d20de18ecf8682b562341ee28871c8e4b6cb339eca691a02350c3663"
+      "sha256": "61b11a33849db505620895489c208b7f10d2f0fd53ba1be2dbcae0e2b15f9edd"
     },
     "tb/verilator/mmcm_servo/slew_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "f0d7ad676c06811d010ae0ef280bcb8ada549f4d91afdf567bf7801c225fab72"
+      "sha256": "d9f409bdcd443a2bec72796c77a4841555d7c7ffb2d62fed08009dde0dfb29f1"
     },
     "tb/verilator/nvm_capture_cpu/run.py": {
       "class": "reviewed non-installing",
@@ -14205,32 +14293,27 @@
     "tb/verilator/pp_shadow/pending_mutant.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "65f78dc41ef645549482cf53b76f08fb9078079a7887319d25759ad358d2d63f"
+      "sha256": "275888c1502d97ecea06b8205bf3e156b3c351124a247eac6a41d5f4bc0eb1b3"
     },
     "tb/verilator/ptp_ts/sva_campaign.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
       "sha256": "55d75894df8aa52cf2cc44ca82b885ee63531d25f372fc04f8ce43c5dce903c1"
     },
-    "tb/verilator/render_setpoint/mutants.py": {
-      "class": "reviewed non-installing",
-      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "e41eb2708844aaae19e3f1e1b2256b4ee1a7f23f0352fac94c9d9275a2b9615e"
-    },
     "tb/verilator/rx_filter/binding_mutant.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "62ae604a873eb82b030abd3897e8c75f338795c4b1175b0c22549aedf1261c62"
+      "sha256": "236b01d7e1c42ad1bde94967f843be60531fd58334602f4ec29d49b8d1ee0bb8"
     },
     "tb/verilator/tcam/mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "098c082cec8a2ee2911fdb6d58060fdada80c71e6ece9c26aeb9943c494542aa"
+      "sha256": "432e90f092d646adfeecaa5575a3fea787a04f844e51053618510936131a320f"
     },
     "tb/verilator/tkdiag/mcr_mutants.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "e5f8160b4eb2c666f23153be513420e9599fd5e3c8209cbbe242298145cefa76"
+      "sha256": "8f2fe95a17923581efcf34dd1a91a1169571b1485dbc636782c182c77333a422"
     },
     "tb/verilator/tsn_fuzz/cosim.py": {
       "class": "reviewed non-installing",
