@@ -101,7 +101,8 @@ constexpr int kBiasFrames = 200;
 //! The PHC history guard's reload, in fabric cycles: on MII the reconstructed
 //! interval, 3770 ns at 20 ns, and fifteen for the synchronisers; on GMII that
 //! sum is under the 64-cycle floor, which stands (issue #829).
-#ifdef GPTP_TXTS_MII
+#if defined(GPTP_TXTS_MII) || defined(GPTP_TXTS_SWITCH)
+//! the switching plane (#1032) holds the longer of its two shapes' guards at both speeds
 constexpr uint64_t kGuardReloadCyc = 3770 / 20 + 15;
 #else
 constexpr uint64_t kGuardReloadCyc = 64;

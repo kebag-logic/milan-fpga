@@ -71,6 +71,7 @@ SRCS_COMMON = gptp_txts_wrap.sv \
        $(GPTP_DIR)/hdl/top/KL_gptp_engine.sv
 SRCS = $(SRCS_COMMON) $(GEN_DIR)/mac_tx_chain.v
 SRCS_MII = $(SRCS_COMMON) $(GEN_DIR)/mac_tx_chain_mii.v
+SRCS_SWITCH = $(SRCS_COMMON) $(GEN_DIR)/mac_tx_chain_gmii_mii.v
 CPP  = sim_main.cpp
 
 .PHONY: all run model clean
@@ -92,6 +93,22 @@ run-mii: gptp_ucode.hex model
 	./obj_mii/Vgptp_txts_sim 25
 	./obj_mii/Vgptp_txts_sim 20
 
+#: The AX7101's one bus at both speeds (#1032): the GMII/MII chain, its
+#: observer and plane armed to switch, once with the bus at GMII on the 8 ns
+#: clock and once at MII on the 40 ns clock (the second built as the MII
+#: harness grades a nibble bus), each in its own object directory.
+.PHONY: run-switch
+run-switch: gptp_ucode.hex model
+	$(VERILATOR) $(VFLAGS) --Mdir obj_sw1g -DGPTP_TXTS_SWITCH -GSWITCH_P=1 -GMII_P=0 \
+	  -CFLAGS "-DGPTP_TXTS_SWITCH -Wall -Wextra" \
+	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
+	./obj_sw1g/Vgptp_txts_sim
+	$(VERILATOR) $(VFLAGS) --Mdir obj_sw100 -DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -GSWITCH_P=1 -GMII_P=1 \
+	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -Wall -Wextra" \
+	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
+	./obj_sw100/Vgptp_txts_sim 25
+	./obj_sw100/Vgptp_txts_sim 20
+
 #: A green suite and a suite that cannot go red look the same from outside.
 #: `mutants.py` plants one defect at a time - the observation point, each
 #: register-stage term of the correction, the measured cycle distance - and
@@ -99,7 +116,7 @@ run-mii: gptp_ucode.hex model
 #: It is part of the default target, so the evidence is produced by the
 #: same command the sweep runs.
 .PHONY: mutants
-mutants: run run-mii
+mutants: run run-mii run-switch
 	python3 mutants.py
 
 #: A STALE CONVERTED CHAIN IS A RED. The loop is only causal while this
@@ -135,4 +152,4 @@ gptp_ucode.hex: $(GPTP_DIR)/hdl/ucode/gen_gptp_ucode.py
 	python3 $< --clk-hz $(ENGINE_CLK_HZ) --cease-ms 3000 -o $@
 
 clean:
-	rm -rf obj_dir obj_mii obj_pad obj_pad_mii gptp_ucode.hex
+	rm -rf obj_dir obj_mii obj_sw1g obj_sw100 obj_pad obj_pad_mii gptp_ucode.hex

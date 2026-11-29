@@ -58,6 +58,10 @@ module gptp_txts_wrap #(
     parameter int unsigned ETH_TICK_NS_P = 8,
     //! transmit clocks one octet holds at the observer's seam
     parameter int unsigned ETH_CYC_PER_OCTET_P = 1,
+    //! #1032: the AX7101's GMII/MII chain (GPTP_TXTS_SWITCH), its plane and
+    //! observer armed to switch (SWITCH_P) and the bus at MII (MII_P)
+    parameter bit          SWITCH_P = 1'b0,
+    parameter bit          MII_P    = 1'b0,
     //! the guard's settle, scaled so a bench can afford a whole episode.
     //! Everything else about the guard is the product's.
     parameter int unsigned SETTLE_CYC_C = 1024
@@ -220,11 +224,12 @@ module gptp_txts_wrap #(
       .UCODE_HEX_P   (UCODE_HEX_P),
       .PHC_TICK_NS_P (PHC_TICK_NS_P),
       .ETH_TICK_NS_P (ETH_TICK_NS_P),
-      .ETH_CYC_PER_OCTET_P (ETH_CYC_PER_OCTET_P)
+      .ETH_CYC_PER_OCTET_P (ETH_CYC_PER_OCTET_P),
+      .MII_SWITCH_P  (SWITCH_P)
   ) u_shadow (
       .clk_i            (dp_clk_i),
       .rst_n            (dp_rst_n),
-      .mii_i           (1'b0),
+      .mii_i           (MII_P),
       .rx_tdata_i       (rx_tdata_i),
       .rx_tkeep_i       (rx_tkeep_i),
       .rx_tvalid_i      (rx_tvalid_i),
@@ -357,7 +362,12 @@ module gptp_txts_wrap #(
   logic maceth_tx_rst_w;
   logic phy_sink_r_w;
 
-`ifdef GPTP_TXTS_MII
+`ifdef GPTP_TXTS_SWITCH
+  mac_tx_chain_gmii_mii u_mac (
+      .mii            (MII_P),
+      .mode_rst       (1'b0),
+      .mode_reinit    (1'b0),
+`elsif GPTP_TXTS_MII
   mac_tx_chain_mii u_mac (
 `else
   mac_tx_chain u_mac (
@@ -401,11 +411,12 @@ module gptp_txts_wrap #(
       .TAG_OCTET_HI_P   (52),
       .TAG_OCTET_LO_P   (53),
       .ETH_CYC_PER_OCTET_P (ETH_CYC_PER_OCTET_P),
-      .TXTS_DELTA_EXP_P (45 * ETH_CYC_PER_OCTET_P)
+      .TXTS_DELTA_EXP_P (45 * ETH_CYC_PER_OCTET_P),
+      .MII_SWITCH_P     (SWITCH_P)
   ) u_launch (
       .eth_clk_i     (eth_clk_i),
       .eth_rst_n     (~maceth_tx_rst_w & ~obs_rst_i),
-      .mii_i         (1'b0),
+      .mii_i         (MII_P),
       .gmii_tvalid_i (obs_valid_w),
       .gmii_tready_i (phy_sink_r_w),
       .gmii_tdata_i  (phy_sink_d_o),
