@@ -42,6 +42,9 @@ extern "C" {
 #define CTRL_PLAT_CSR_PTP_CMD     0x520u
 #define CTRL_PLAT_CSR_TOD_RD_LO   0x530u
 #define CTRL_PLAT_CSR_TOD_RD_HI   0x534u
+// The second PTP block (milan_csr PTP1_P, the shapes that ship two AVB interfaces, #962): interface 1's PHC, the
+// first block's words at this stride past them (0x560..0x594). A one-interface datapath builds none of it.
+#define CTRL_PLAT_CSR_PTP_STRIDE  0x60u
 #define CTRL_PLAT_CSR_ADP_CTRL    0x600u
 #define CTRL_PLAT_CSR_ADP_EID_LO  0x604u
 #define CTRL_PLAT_CSR_ADP_EID_HI  0x608u
@@ -150,6 +153,13 @@ bool ctrl_plat_csr_tod(uintptr_t csr, uint64_t *ns);
 // at PTP_CMD's adjtime strobe, its two words written first.
 void ctrl_plat_csr_ptp_rate(uintptr_t csr, int32_t addend);
 void ctrl_plat_csr_ptp_step(uintptr_t csr, int64_t delta_ns);
+
+// Interface `port`'s PTP block: the window with its words at the first block's offsets (CTRL_PLAT_CSR_PTP_STRIDE),
+// for the two PTP calls above. Only a two-interface datapath has a block past the first.
+static inline uintptr_t ctrl_plat_csr_ptp_block(uintptr_t csr, unsigned port)
+{
+	return csr + (uintptr_t)port * CTRL_PLAT_CSR_PTP_STRIDE;
+}
 
 // The PHC's tick rate in Hz, from PTP_INCR's nominal period (Q8.24 ns, its
 // reset value the true clock period, milan_csr.sv); 0 when it reads 0.
