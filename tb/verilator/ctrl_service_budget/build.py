@@ -98,9 +98,11 @@ MUTATIONS = {
                       'answering-later'),
     # #665's planted age on the build: an MRPDU owed waits 300 passes before THE TRANSMIT's pass, so an MRPDU a
     # timer owes is committed past its bound, CTRL_LOOP_TX_BOUND_MS (mrpdu_grade.BUDGET_MS, 49 ms; FR_NFR.md 3.4.1).
-    'transmit-aged': ('srp/srp_mbx.c', '    return m->tx_due != 0u && !m->owed_len;\n',
-                      '    static unsigned held;\n    held = m->tx_due != 0u ? held + 1u : 0u;\n'
-                      '    return held > 300u && !m->owed_len;\n', ','.join(notice_window.names()), 'answering-later'),
+    'transmit-aged': ('srp/srp_mbx.c',
+                      '    return m->tx_owed != 0u && !m->owed_len && !m->loop->ticks_owed && !mbx_tick_pending();\n',
+                      '    static unsigned held;\n    held = m->tx_owed != 0u ? held + 1u : 0u;\n'
+                      '    return held > 300u && !m->owed_len && !m->loop->ticks_owed && !mbx_tick_pending();\n',
+                      ','.join(notice_window.names()), 'answering-later'),
     **poll_items.PLANTS, **save_window.PLANTS, **talker_notice.PLANTS, **declaring_outputs.PLANTS,
 }
 #: The controls whose finding is a pass over the per-pass share with every row within its budget, not a row's miss.
@@ -315,7 +317,9 @@ def mutated_source(out: Path, mutation: str | Plant) -> list[str]:
 #: by its name, which this harness gives only its measurement of that point: the image
 #: (ctrl_srp_image.py --ledgered-point) and the SoC plan (split_soc.ledgered_plan). The product SoC
 #: build names none (#665; docs/design/SPLIT_CONTROL_MEMORY.md section 5).
-LEDGERED_POINTS = {('endstation_ax7101_8x8', 2): '8x8-two-interfaces'}
+#: #584: the 8x8 image with one interface is a ledgered point too, since each STREAM_PORT_INPUT owns an AUDIO_CLUSTER.
+LEDGERED_POINTS = {('endstation_ax7101_8x8', 2): '8x8-two-interfaces',
+                   ('endstation_ax7101_8x8', 1): '8x8-one-interface'}
 #: A gPTP image's point at 8x8 (#884's ruling of 2026-11-21, item 4: its memory accepted as ledgered debt, so the
 #: 8x8 points are measured with gPTP in firmware); every other gPTP image is held to the budget.
 GPTP_LEDGERED_POINTS = {('endstation_ax7101_8x8', 1): '8x8-one-interface-gptp',
@@ -365,6 +369,23 @@ def firmware(out: Path, shape: str, n_if: int, mutation: str | Plant = 'none', v
     return image / 'ctrl_app.elf'
 
 
+def split_argv(argv: list[str], elf: Path) -> list[str]:
+    """`argv` without the --ctrl-mailbox and --ctrl-firmware <image> it carries, then this image's pair once.
+    A split config's own argv names the builder's platform image (#665); the harness links its own, so the
+    export names exactly one image, and the result is the all-fabric config's argv with the pair appended."""
+    kept, skip = [], False
+    for k, arg in enumerate(argv):
+        if skip or arg == '--ctrl-mailbox':
+            skip = False
+            continue
+        if arg == '--ctrl-firmware' and k + 1 == len(argv):
+            raise RuntimeError('the config argv ends in --ctrl-firmware with no image')
+        skip = arg == '--ctrl-firmware'
+        if not skip:
+            kept.append(arg)
+    return [*kept, '--ctrl-mailbox', '--ctrl-firmware', str(elf)]
+
+
 def soc_export(out: Path, shape: str, elf: Path) -> Path:
     """The split SoC as milan_soc.py exports it for the shape's config with this image
     (--ctrl-mailbox --ctrl-firmware, no software, as test_ctrl_memory.py drives it): the directory
@@ -375,10 +396,11 @@ def soc_export(out: Path, shape: str, elf: Path) -> Path:
     config = ROOT / 'configs' / (shape + '.yaml')
     with contextlib.redirect_stdout(io.StringIO()):
         eb.build(str(config))
-    argv = [*eb.emit_soc_argv(eb.load_config(str(config))), '--entity-gen-dir', str(ROOT / eb.GEN_CONFIG_DIR / shape)]
+    argv = split_argv([*eb.emit_soc_argv(eb.load_config(str(config))), '--entity-gen-dir',
+                       str(ROOT / eb.GEN_CONFIG_DIR / shape)], elf)
     soc = out / 'soc'
-    run([sys.executable, '-B', str(ROOT / 'sw/litex/milan_soc.py'), *argv, '--ctrl-mailbox', '--ctrl-firmware',
-         str(elf), '--no-compile-software', '--output-dir', str(soc)], out / 'soc.log', cwd=ROOT / 'sw/litex')
+    run([sys.executable, '-B', str(ROOT / 'sw/litex/milan_soc.py'), *argv, '--no-compile-software',
+         '--output-dir', str(soc)], out / 'soc.log', cwd=ROOT / 'sw/litex')
     return soc
 
 
@@ -772,7 +794,9 @@ def verilate(build_dir: Path, spec: dict, table: dict[str, int], jobs: int) -> N
         raise RuntimeError(f'the mailbox instances leave ports unconnected (verilate.log, PINMISSING): {missing}')
     config_header(build_dir, spec, table, observers.member_paths(native),
                   code_modules(Path(spec['elf']).with_name('ctrl_app.map')))
-    run(['make', f'-j{jobs}', '-C', str(native), '-f', 'Vsim.mk', 'Vsim'], build_dir / 'make.log')
+    # OPT_FAST: Verilator's rule for sim_main.cpp puts OPT_FAST (default -Os) after -CFLAGS, so without it the
+    # testbench compiles for size; -O3 as the model (2.5-5 % less CPU on the 8x8/1if fixture, the same output).
+    run(['make', f'-j{jobs}', '-C', str(native), '-f', 'Vsim.mk', 'Vsim', 'OPT_FAST=-O3'], build_dir / 'make.log')
 
 
 #: The source trees the image is compiled from (ctrl_srp_image.py: the control firmware and

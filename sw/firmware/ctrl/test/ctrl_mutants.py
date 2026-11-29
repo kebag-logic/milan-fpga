@@ -19,6 +19,7 @@ import shutil
 from pathlib import Path
 
 import acmp_mutants
+import adp_first_mutants
 import ctrl_arms
 import fw_gtest
 import maap_gate_mutants
@@ -83,6 +84,8 @@ TX_ROOM = ("\t\tt->tail = counter(ch_reg(ch, MBX_CH_REG_TX_TAIL));\n\t\tused = (
 #: The same with the pool bound only once the mailbox is open.
 APP_BRING_LATE = APP_BRING.removeprefix("\tshlan_port_bind_pool(&app->pool);\n") + \
     "\tshlan_port_bind_pool(&app->pool);\n"
+#: adp_rx's bound on the 11-bit control_data_length
+CDL_BOUND = "(wire_be16(frame + ADP_HEADER_BYTES + 2u) & 0x07FFu) < ADP_CONTROL_DATA_LENGTH ||"
 
 MUTANTS = (
     Mutant("reentry-guard-removed", ADP_C,
@@ -179,11 +182,6 @@ MUTANTS = (
            ("\tif (a->state != ADP_STATE_DOWN) {\n\t\t(void)send(a, ADP_MSG_ENTITY_DEPARTING, a->available_index);\n"
             "\t\ttimer_stop(a); // Milan v1.2 5.6.3.5.6 / 5.6.3.5.10\n\t\ta->available_owed = false;\n"),
            "walk", "Table551/AdpWalkCell.Graded/LINK_DOWN_x_WAITING", "LINK_DOWN x WAITING: frames committed"),
-    Mutant("gm-change-ignored", ADP_C,
-           ("\tif (a->enabled && a->state == ADP_STATE_WAITING) {\n"
-            "\t\tenter_delay(a, ADP_DRAW_DELAY);                         // Milan v1.2 5.6.3.5.7\n\t}\n"),
-           "\tif (a->enabled && a->state == ADP_STATE_WAITING) {\n\t\t(void)0;\n\t}\n",
-           "walk", "Table551/AdpWalkCell.Graded/GM_CHANGE_x_WAITING", "GM_CHANGE x WAITING"),
     Mutant("delay-ignores-link-down", ADP_C, "\tif (a->state != ADP_STATE_DOWN) {\n\t\ttimer_stop(a);",
            "\tif (a->state == ADP_STATE_WAITING) {\n\t\ttimer_stop(a);",
            "walk", "Table551/AdpWalkCell.Graded/LINK_DOWN_x_DELAY_timer_armed", "LINK_DOWN x DELAY"),
@@ -199,14 +197,6 @@ MUTANTS = (
     Mutant("advertise-period-wrong", ADP_C, "timer_start(a, ADP_TIMER_ADVERTISE, ADP_ADVERTISE_MS);",
            "timer_start(a, ADP_TIMER_ADVERTISE, ADP_ADVERTISE_MS + 1000u);",
            "walk", "Table551/AdpWalkCell.Graded/TMR_DELAY_x_DELAY_timer_armed", "TMR_DELAY x DELAY(timer armed)"),
-    Mutant("link-up-draws-startup-kind", ADP_C,
-           ("\t\tif (a->state == ADP_STATE_DOWN) {\n"
-            "\t\t\tenter_delay(a, ADP_DRAW_DELAY);                 // Milan v1.2 5.6.3.5.3\n\t\t}\n"),
-           ("\t\tif (a->state == ADP_STATE_DOWN) {\n"
-            "\t\t\tenter_delay(a, ADP_DRAW_STARTUP);               // Milan v1.2 5.6.3.5.3\n\t\t}\n"),
-           "walk", "Table551/AdpWalkCell.Graded/LINK_UP_x_DOWN", "LINK_UP x DOWN"),
-    Mutant("draw-kinds-merged", ADP_C, "kind == ADP_DRAW_STARTUP ? ADP_DELAY_STARTUP_MAX_MS : ADP_DELAY_MAX_MS",
-           "ADP_DELAY_MAX_MS", "adp", "AdpCore.A9DrawKinds", "A9 every startup draw"),
     Mutant("foreign-discover-answered", ADP_C, "if (target != 0u && target != a->entity->entity_id) {",
            "if (target == 1u) {", "adp", "AdpCore.A3toA5DiscoverAndDiscard", "A4 a foreign DISCOVER"),
     Mutant("frame-misses-config-index", ADP_C, "wire_put_be(pdu + 50, a->current_configuration_index, 2);",
@@ -241,12 +231,11 @@ MUTANTS = (
            "port", "Loop.L4TickFanOut", "L4 every centisecond"),
     # the receive loop's bound and THE TICK's cap inside it together: either alone still stops a pass at
     # CTRL_LOOP_RX_PER_PASS records (#665)
-    Mutant("rx-pass-unbounded", "loop/ctrl_loop.c",
-           "for (unsigned k = 0; k < most; ++k) {\n\t\tif (k >= l->rx_cap && (l->clock == NULL || l->rx_held || "
-           "(int32_t)(stop - l->clock(l->clock_ctx)) < 0)) {\n"
-           "\t\t\tbreak;\n\t\t}\n",
-           "(void)most;\n\t(void)stop;\n\tfor (unsigned k = 0; k < 64u; ++k) {\n", "port", "Loop.L2PerPassRxBound",
-           "L2 a pass takes at most"),
+    Mutant("rx-pass-unbounded", "loop/ctrl_loop.c", "for (unsigned k = 0; k < most; ++k) {\n\t\tuint32_t now = 0u;\n"
+           "\t\tif (k >= l->rx_cap) {\n\t\t\tif (l->clock == NULL || l->rx_held) {\n\t\t\t\tbreak;\n\t\t\t}\n\t\t\t"
+           "now = l->clock(l->clock_ctx);\n\t\t\tif ((int32_t)(stop - now) < 0) {\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n",
+           "(void)most;\n\t(void)stop;\n\tfor (unsigned k = 0; k < 64u; ++k) {\n\t\tuint32_t now = 0u;\n", "port",
+           "Loop.L2PerPassRxBound", "L2 a pass takes at most"),
     Mutant("poll-owes-nothing", "adp/adp_mbx.c", "\treturn owed;\n}", "\treturn false;\n}",
            "adp", "AdpOwed.E0toE3PendingWake",
            "E1 the loop does not sleep while a frame is owed"),
@@ -258,7 +247,7 @@ MUTANTS = (
     Mutant("rx-before-events", "loop/ctrl_loop.c",
            "\tunsigned work = service_events(l);\n\tl->backlog = false;\n",
            "\tunsigned work = 0;\n\tl->backlog = false;\n\tfor (unsigned ch = 0; ch < MBX_N_CH; ++ch) {\n"
-           "\t\tif (l->rx[ch].fn != NULL) {\n\t\t\twork += service_rx(l, ch, l->rx_cap, deadline);\n\t\t}\n\t}\n"
+           "\t\tif (l->rx[ch].fn != NULL) {\n\t\t\twork += service_rx(l, ch, l->rx_cap, deadline, false);\n\t\t}\n\t}\n"
            "\twork += service_events(l);\n", "adp", "AdpBacklog.F0toF7FullBacklogs", "F1 events first"),
     Mutant("carried-ticks-overwritten", "loop/ctrl_loop.c", "l->ticks_owed += ev.tick_count;",
            "l->ticks_owed = ev.tick_count;",
@@ -345,9 +334,8 @@ MUTANTS = (
     Mutant("rx-binds-no-function", "loop/ctrl_loop.c", "if (ch >= MBX_N_CH || fn == NULL) {",
            "if (ch >= MBX_N_CH) {", "port", "LoopBring.L9TablesRefuseNullAndOverflow",
            "L9 a channel bound to no function is refused"),
-    Mutant("seed-left-at-zero", ADP_C, "0x9E3779B9u;\n\tif (a->rng == 0u) {\n\t\ta->rng = 1u;\n\t}\n",
-           "0x9E3779B9u;\n", "adp", "AdpCore.A22GeneratorNeverStuckAtZero",
-           "A22 an entity id whose words cancel the seed constant"),
+    Mutant("seed-left-at-zero", ADP_C, "a->rng = x != 0u ? x : 1u;", "a->rng = x;",
+           "adp", "AdpCore.A22GeneratorNeverStuckAtZero", "A22 a seed that mixes to zero starts the generator at 1"),
     Mutant("enable-not-idempotent", ADP_C, "\tif (enable == a->enabled) {\n\t\treturn;\n\t}\n", "",
            "adp", "AdpCore.A23RepeatedEnableOrDisableChangesNothing",
            "A23 an enable while enabled draws and arms nothing"),
@@ -625,6 +613,7 @@ MUTANTS += mbx_dma_mutants.MUTANTS
 MUTANTS += plat_mutants.mutants(Mutant)
 MUTANTS += loop_step_mutants.mutants(Mutant)
 MUTANTS += maap_gate_mutants.MUTANTS
+MUTANTS += adp_first_mutants.MUTANTS
 MUTANTS += sink_mutants.mutants(Mutant)
 
 MUTANTS += (
@@ -636,13 +625,19 @@ MUTANTS += (
            "(frame[ADP_HEADER_BYTES + 1u] & 0x70u) != 0u ||", "false ||",
            "adp", "AdpAdapter.PinRejectsUnsupportedDiscoveryVersions",
            "malformed discovery changes only the discard count"),
-    Mutant("pin-adp-discovery-length", ADP_C,
-           "(wire_be16(frame + ADP_HEADER_BYTES + 2u) & 0x07FFu) != ADP_CONTROL_DATA_LENGTH ||",
-           "false ||", "adp", "AdpAdapter.PinRejectsWrongDiscoveryControlLength",
+    Mutant("pin-adp-discovery-length", ADP_C, CDL_BOUND, "false ||",
+           "adp", "AdpAdapter.PinRejectsShortDiscoveryControlLength",
            "malformed discovery changes only the discard count"),
-    Mutant("pin-adp-valid-discovery", ADP_C,
-           "(wire_be16(frame + ADP_HEADER_BYTES + 2u) & 0x07FFu) != ADP_CONTROL_DATA_LENGTH ||",
-           "wire_be16(frame + ADP_HEADER_BYTES + 2u) != ADP_CONTROL_DATA_LENGTH ||",
+    Mutant("pin-adp-discovery-valid-time", ADP_C, CDL_BOUND, CDL_BOUND.replace(" & 0x07FFu", ""),
+           "adp", "AdpAdapter.PinRejectsShortDiscoveryControlLength",
+           "malformed discovery changes only the discard count"),
+    Mutant("pin-adp-discovery-length-octet", ADP_C, CDL_BOUND, CDL_BOUND.replace("0x07FF", "0x00FF"),
+           "adp", "AdpAdapter.PinAcceptsLongDiscoveryThroughMailbox",
+           "a longer discovery restarts advertising through the mailbox"),
+    Mutant("pin-adp-long-discovery", ADP_C, CDL_BOUND, CDL_BOUND.replace("<", "!="),
+           "adp", "AdpAdapter.PinAcceptsLongDiscoveryThroughMailbox",
+           "a longer discovery restarts advertising through the mailbox"),
+    Mutant("pin-adp-valid-discovery", ADP_C, CDL_BOUND, CDL_BOUND.replace("<", "<="),
            "adp", "AdpAdapter.PinAcceptsCompleteDiscoveryThroughMailbox",
            "complete discovery restarts advertising through the mailbox"),
 )
@@ -659,16 +654,17 @@ PUB_BINDING_ENTRY = ("bool mbx_pub_sink_binding(unsigned interface, unsigned sin
                      "bool sid_valid)\n{\n")
 PUB_SINK_REFUSAL = "\tif (interface >= MBX_N_IF || sink >= MBX_N_PUB_SINKS) {"
 ACMP_PUB_MOVED = "if (s->bound != s->published_bound || s->started != s->published_started || moved) {"
-ACMP_FINISH = ("\tpublish(a);\n\trearm(a);\n\tadmit(a);\n\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k) {\n"
-               "\t\tif (!marked(a, k)) {\n\t\t\tcontinue;\n\t\t}\n"
-               "\t\tstruct acmp_sink *s = &a->sinks[k];\n\t\tuint8_t record[ACMP_BINDING_BYTES];\n"
-               "\t\trecord_of(s, record);\n\t\tif (!same_record(record, s->saved)) {\n"
-               "\t\t\tmemcpy(s->saved, record, ACMP_BINDING_BYTES);\n\t\t\tp_persist(a, k);\n\t\t}\n"
-               "\t\tstruct acmp_sink_view v;\n\t\tview_of(s, &v);\n"
-               "\t\tif (s->change_owed == 0u && !view_equal(&v, &s->reported)) {\n"
-               "\t\t\ts->reported = v;\n\t\t\tp_changed(a, k);\n\t\t}\n\t}\n")
+ACMP_FINISH = ("\tpublish(a);\n\trearm(a);\n\tadmit(a);\n\tuint32_t bits = 0u;\n"
+               "\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k, bits >>= 1) {\n"
+               "\t\tif (k % 32u == 0u) {\n\t\t\tbits = a->dirty[k / 32u];\n\t\t}\n"
+               "\t\tif ((bits & 1u) == 0u) {\n\t\t\tcontinue;\n\t\t}\n"
+               "\t\tstruct acmp_sink *s = &a->sinks[k];\n"
+               "\t\tif (record_moved(s)) {\n\t\t\trecord_of(s, s->saved);\n\t\t\tp_persist(a, k);\n\t\t}\n"
+               "\t\tif (s->change_owed == 0u && view_moved(s, &s->reported)) {\n"
+               "\t\t\tview_of(s, &s->reported);\n\t\t\tp_changed(a, k);\n\t\t}\n\t}\n")
 #: The walk's marks are cleared last (tsn-c-stack#32), so a publication moved behind the report still sees them.
-ACMP_FINISH_CLEAR = "\tmemset(a->dirty, 0, sizeof a->dirty);\n\ta->dirty_if = 0u;\n}"
+ACMP_FINISH_CLEAR = ("\tfor (unsigned w = 0; w < ACMP_DIRTY_WORDS; ++w) {\n\t\ta->dirty[w] = 0u;\n\t}\n"
+                     "\ta->dirty_if = 0u;\n}")
 ACMP_REBIND = "\t\ts->started = !sw;\n\t\tbind_response(a, interface, k, cmd);\n\t\treturn;"
 A31S = "AcmpCore.A31TheStartedLevelIsPublishedBeforeItIsPromised"
 B12 = "AcmpMailbox.B12TheStartedLevelIsOneBindingWriteThatKeepsTheStream"

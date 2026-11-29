@@ -13,13 +13,13 @@ block RAM the SoC builds from them. This file grades nine things:
      image is accepted and its rom contents are the bytes placed at their load addresses. Every rule in
      `ctrl_memory.RULES` has a planted defect that must be refused by that rule, among them a truncated ELF, writable
      data running in rom, a CPU with other origins and a load segment carrying fewer bytes than its sections claim.
-     The budget boundary is pinned: 56.0 RAMB36 is accepted and 56.5 refused. Each ledgered point (ctrl_memory.LEDGERED,
-     ctrl_memory_ledger.py: the 8x8 images, two-interface, the platform's one-interface, and the gPTP ones) plans its
-     60.5, 63.0, 58.5, 59.0, 64.0 or 62.0 by name, and through
+     The budget boundary is pinned: 56.0 RAMB36 is accepted and 56.5 refused. Each ledgered point (LEDGERED,
+     ctrl_memory_ledger.py: the size fixture's and the platform's 8x8 images, two interfaces then one, and the gPTP
+     ones) plans its 62.5, 65.5, 58.5, 61.0, 61.5, 66.5 or 64.5 by name, and through
      add_ctrl_memory at its own entry by its symbols (#923's ruling), and is refused without its override and half a
      tile past, through add_ctrl_memory too; add_ctrl_memory refuses an unledgered image past 56, and the product
      image with a ctrl_plat of another size. Each override is refused on every other point, on the others' images and
-     on an image with one of its two symbols. Sixteen planted ledgers, each widening an entry to another point or
+     on an image with one of its two symbols. Nineteen planted ledgers, each widening an entry to another point or
      image or past its tiles, must each turn the ledger red with its pin set aside.
   3. BANKS IN SIMULATION. The real `milan_soc.CtrlMemory`, in migen, at the largest image's sram banks (64, 32, 8, 4
      and 2 KiB). rom reads its image at the first and last word of every bank and drops a write; sram writes byte
@@ -103,9 +103,9 @@ RAM = ctrl_memory.RAM.origin
 LARGEST_NEED = 112_208
 #: The words of the power-of-two window the SoC decodes for a 224 KiB region (adr[29:16] in the export).
 WINDOW = (1 << (ctrl_memory.BUDGET_BYTES - 1).bit_length()) // 4
-#: The shipping 1x1 shape, which stages 3,454 bytes; the 8x8 shape stages 13,594 (KLJ3, #823).
+#: The shipping 1x1 shape, which stages 3,454 bytes; the 8x8 shape stages 14,250 (KLJ3, #823; #584).
 SOC_CONFIG = ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"
-STAGE_1X1, STAGE_8X8 = 3454, 13594
+STAGE_1X1, STAGE_8X8 = 3454, 14250
 PAIRING = "--ctrl-mailbox and --ctrl-firmware go together"
 MODULES = {"ctrl_memory": ctrl_memory, "milan_soc": milan_soc}
 
@@ -223,12 +223,13 @@ def image(tmp: Path, layout: Layout) -> ctrl_memory.Image:
 
 
 def ledger_elf(tmp: Path, case: ledgers.Case) -> Path:
-    """A ledger case written: the good image with seven tiles of .text more and of .bss less, still 56 RAMB36,
-    then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 64.5, half a tile past
-    the two-interface gPTP image's 64.0 (five tiles reached 63.5, the platform's 63.0 and half a tile)."""
+    """A ledger case written: the good image with eight and a half tiles of .text more and of .bss less, still 56
+    RAMB36, then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 67.0, half a
+    tile past the two-interface gPTP image's 66.5 (#884; seven tiles reached 65.5, the platform's 65.0 and half a
+    tile, #977)."""
     return elf(tmp, GOOD._replace(stage=case.stage, interfaces=case.interfaces, plat=case.plat, gptp=case.gptp,
-                                  text=GOOD.text + 14 * GRANULE,
-                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 14) * GRANULE))
+                                  text=GOOD.text + 17 * GRANULE,
+                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 17) * GRANULE))
 
 
 def soc_plan(path: Path) -> object:
@@ -338,9 +339,9 @@ def ledger_arms(problems: list[str], tmp: Path) -> None:
     point and image, an unknown name) are refusal_arms rows under `budget`.
     """
     held = {name: (p.symbols, p.tiles) for name, p in ctrl_memory.LEDGERED.items()}
-    check(problems, held == ledgers.HELD, f"the ledger holds the ruled points, the 8x8 two-interface images at 60.5 "
-                                          f"and 63.0, the platform's one-interface image at 58.5, and the gPTP "
-                                          f"images at 59.0, 64.0 and 62.0 ({held})")
+    check(problems, held == ledgers.HELD, f"the ledger holds the ruled points, the size fixture's 8x8 images at "
+                                          f"58.5 and 62.5 and the platform's at 61.0 and 65.5, with one and two "
+                                          f"interfaces, and the gPTP images at 61.5, 66.5 and 64.5 ({held})")
     for holds, what in ledgers.facts(partial(ledger_elf, tmp)):
         check(problems, holds, what)
     for holds, what in ledgers.product_facts(partial(ledger_elf, tmp), soc_plan):
@@ -612,16 +613,16 @@ SOC_ARGV: list[str] = []
 
 
 def soc_argv() -> list[str]:
-    """The shipping 1x1 config's argv from the end-station builder, its output written first."""
+    """The 1x1 config's all-fabric argv, its output written first; each case adds the split's flags (#665)."""
     if not SOC_ARGV:
         sys.path.insert(0, str(ROOT / "sw/builder"))
         try:
             import endstation_builder as eb
         except SystemExit as exc:     # the builder exits when PyYAML is absent
             raise RuntimeError(f"the end-station builder cannot load: {exc}") from exc
-        cfg = eb.load_config(str(SOC_CONFIG))
+        cfg = eb.with_placement(eb.load_config(str(SOC_CONFIG)), "all-fabric")
         with contextlib.redirect_stdout(None):
-            eb.build(str(SOC_CONFIG))
+            eb.build(str(SOC_CONFIG), placement="all-fabric")
         SOC_ARGV.extend(eb.emit_soc_argv(cfg) + ["--entity-gen-dir", str(ROOT / "configs/generated" / cfg["name"])])
     return SOC_ARGV
 

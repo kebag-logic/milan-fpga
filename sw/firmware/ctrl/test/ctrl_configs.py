@@ -98,16 +98,18 @@ class Builder:
     needs: str = ""
 
 
-#: The known set: every builder of the firmware that compiles. The hosted firmware-boundary job runs the first
-#: six through the gate's own capture (--without verilator, rtl-fast.yml), the suite builders by their
-#: --build-only: every arm's binaries and RV32 build, every shape's store binaries and RV32 build, and both
-#: gates' coverage builds, none run and no defect planted (the RV32 self-test compiles its planted header,
-#: ABI and runtime cases and runs no binary); the gate runs the stack's gate and the image builders itself on
-#: every run (ctrl_runs.owned); the last four need Verilator, and the hosted firmware-verilator job runs them
+#: The known set: every builder of the firmware that compiles. The hosted firmware-boundary-capture job runs the
+#: first six through the gate's own capture, in two legs (--without verilator --leg, ctrl_runs.LEGS,
+#: rtl-fast.yml), and firmware-boundary judges both; the suite builders run by their --build-only: every arm's
+#: binaries and RV32 build, every shape's store binaries and RV32 build, and both gates' coverage builds, none
+#: run and no defect planted (the RV32 self-test compiles its planted header, ABI and runtime cases and runs no
+#: binary); the gate runs the stack's gate and the image builders itself on
+#: every run (ctrl_runs.owned); the last five need Verilator, and the hosted firmware-verilator job runs them
 #: through the gate's own capture (--only verilator). Each runs every configuration its own list holds: the
 #: bench's default target, the differential with its self-test, the wire comparison at every reference it pins
-#: (--every); the differential and the comparison keep what they build in the run's directory, where a control
-#: replays it.
+#: (--every), the loopback harness's build at both shapes, the gPTP simulation's build target (#884); the
+#: differential and the comparison keep what they build in the run's directory, where a control replays it.
+#: Issue #998; REQ-VER-01 and REQ-VER-04.
 BUILDERS = (
     Builder("sw/firmware/gtest/fw_rv32_selftest.py",
             (("{python}", "sw/firmware/gtest/fw_rv32_selftest.py", "--require-rv32"),)),
@@ -136,6 +138,11 @@ BUILDERS = (
     Builder("sw/firmware/ctrl/test/aecp_wire.py",
             (("{python}", "sw/firmware/ctrl/test/aecp_wire.py", "--every", "--output", "{work}/aecp-wire",
               "--verilator", "{verilator}"),), "verilator"),
+    # the enabled parent loopback harness (#979): the AECP sources into libaecp.a, linked into its model
+    Builder("tb/verilator/input_loopback_dp/run.py",
+            tuple(("{python}", "tb/verilator/input_loopback_dp/run.py", "--shape", shape, "--work",
+                   "{work}/input-loopback-" + shape, "--build-only") for shape in ("1", "8")), "verilator"),
+    # the software gPTP simulation (#884): its build target compiles the firmware and timestamp-unit model
     Builder("tb/verilator/gptp_sw/Makefile",
             (("make", "-C", "tb/verilator/gptp_sw", "build", "VERILATOR={verilator}",
               "MDIR={work}/gptp-sw"),), "verilator"),
@@ -162,8 +169,12 @@ OUTSIDE = {
     "sw/litex/ctrl_memory.py": "reads linked ELF bytes and plans memory banks; it compiles nothing",
     "sw/litex/milan_soc.py": "loads a prelinked control image; its optional BIOS and milan_baremetal builds "
                             "compile no control-stack source",
+    "sw/litex/mac_link_status.py": "the MAC link-status word's reset (#972), which milan_soc.py's MilanMAC reads and "
+                                  "a harness elaborates; it compiles nothing",
     "docs/diagrams/submodule_boundaries.gen.py": "draws the submodule diagram; it compiles nothing",
     "scripts/ci_events.py": "models the CI workflows; it compiles nothing",
+    "scripts/ci_fast_legs_selftest.py": "proves the fast workflow's campaign and census legs (#1008) against the "
+                                        "driver's dispatch with every campaign stood in for; it compiles nothing",
     "scripts/ci_scope.py": "selects the CI scope from the paths a change touches; it compiles nothing",
     "sw/firmware/ctrl/adp/adp_entity.py": "writes the ADP shape header; it compiles nothing",
     "sw/firmware/ctrl/test/ctrl_mutant.py": "the campaign tables' record of one defect; it compiles nothing",
@@ -180,6 +191,8 @@ OUTSIDE = {
     "sw/firmware/ctrl/test/srp_reclaim_mutants.py": "the SRP cut's planted defects (#665's ruling of 2026-11-20, "
                                                     "item 3), which the SRP campaign (srp_mutants.py) plants; it "
                                                     "compiles nothing",
+    "sw/firmware/ctrl/test/srp_link_mutants.py": "SRP's link level's planted defects (#973), which the SRP campaign "
+                                                 "(srp_mutants.py) plants; it compiles nothing",
     "sw/firmware/ctrl/plat/ctrl_plat_gen.py": "writes the split platform's policy and bus map headers (#665 S3); it "
                                               "compiles nothing",
     "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job can run (the "
@@ -304,6 +317,8 @@ OUTSIDE = {
                                                           "compiles nothing",
     "tb/verilator/ctrl_service_budget/save_window.py": "writes the stimulus of a save's windows and names the "
                                                        "store's source whose phases it stages; it compiles nothing",
+    "tb/verilator/ctrl_service_budget/model_counts.py": "holds scenario.py's ADP model counts to the counts adp_mbx.h "
+                                                        "states, read as text; it compiles nothing",
     "tb/verilator/ctrl_service_budget/scenario.py": "writes the harness's stimulus and reads AECP_REGISTRATIONS from "
                                                     "aecp.h; it compiles nothing",
     "tb/verilator/ctrl_service_budget/selftest.py": "the harness's grader self-test; it reads AECP_REGISTRATIONS from "

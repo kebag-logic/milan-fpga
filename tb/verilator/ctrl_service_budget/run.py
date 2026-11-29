@@ -48,8 +48,8 @@ def run_group(build_dir: Path, out: Path, group: object, flash: str) -> Path:
     script.write_text(group.script())
     log = out / f'{group.name}.log'
     argv = [str(build_dir / 'native/Vsim'), str(script), flash]
-    # a group that grades the journal a cut leaves has the testbench write it at the script's end (save_burst.py)
-    env = dict(os.environ, BUDGET_JOURNAL_OUT=str(journal_of(out, group))) if group.save.get('journal') else None
+    import bind_save
+    env = bind_save.environment(group.save, journal_of(out, group))
     print('COMMAND', shlex.join(argv), flush=True)
     with log.open('w') as sink:
         subprocess.run(argv, cwd=build_dir / 'gateware', stdout=sink, stderr=subprocess.STDOUT, check=False, env=env)
@@ -62,10 +62,11 @@ def journal_of(out: Path, group: object) -> Path:
 
 
 def burst_misses(results: list[dict]) -> list[str]:
-    """Each name of a burst or a change in flight not durable within its target, or missing at the cut, and a next
-    save that waited past the first idle step (save_burst.misses), named by its group."""
+    """Each name of a burst or a change in flight not durable within its target, or missing at the cut, a next save
+    that waited past the first idle step (save_burst.misses), and a bind group's (bind_save.late), each by its group."""
+    import bind_save
     import save_burst
-    return [m for g in results if g.get('burst') for m in save_burst.misses(g['burst'], g['group'])]
+    return save_burst.late(results) + bind_save.late(results)
 
 
 def burst_lines(results: list[dict]) -> list[str]:
@@ -86,8 +87,9 @@ def burst_lines(results: list[dict]) -> list[str]:
 
 
 def print_bursts(results: list[dict]) -> None:
-    """Each burst's and change in flight's BURST line (burst_lines), as the run prints it."""
-    for line in burst_lines(results):
+    """Each burst's and change in flight's BURST line (burst_lines) and bind group's BIND line, as the run prints it."""
+    import bind_save
+    for line in burst_lines(results) + bind_save.lines(results):
         print(line)
 
 
@@ -191,14 +193,13 @@ def stated_misses(results: list[dict]) -> list[str]:
     tier-2 slice longer than CTRL_LOOP_SLICE_US (slice_grade.held, THE TIERS); each join interval outside 181.0 to
     239.0 ms, Table 4.3's JoinTime less T_egress at each end; each MRP timer's run-out whose build is late past its
     participant's transmit opportunity, or absent, or whose owner the testbench did not record at the expiry
-    (join_grade.held, mrpdu_grade.resolve); and each LeaveAll timer's
-    run-out whose LeaveAll went past its first transmit opportunity, late after it, or not at all
-    (mrpdu_grade.leave_alls)."""
+    (join_grade.held, mrpdu_grade.resolve); and each LeaveAll timer's run-out whose LeaveAll went past its first
+    transmit opportunity, late after it, or not at all (mrpdu_grade.leave_alls)."""
     import join_grade
     import poll_grade
     return ([f"{g['group']}: a {o['kind']} pass of {o['cycles']:,} CPU cycles, over its stated "
-             f"{g['passes']['stated']['limits'][o['kind']]:,}"
-             for g in results for o in g['passes'].get('stated', {}).get('over', [])] +
+             f"{o['limit'] if key == 'redeclared' else g['passes'][key]['limits'][o['kind']]:,}"
+             for key in ('stated', 'redeclared') for g in results for o in g['passes'].get(key, {}).get('over', [])] +
             [f"{g['group']}: a round of {o['notices']} notice(s) and {o['refused']} refused attempt(s), "
              f"{o['cycles']:,} CPU cycles, over its stated {o['limit']:,}"
              for g in results for o in g['passes'].get('rounds', {}).get('over', [])] +
@@ -207,13 +208,14 @@ def stated_misses(results: list[dict]) -> list[str]:
                                   "a declined ACMP offer of " if o['kind'] == poll_grade.DECLINED else
                                   "a kept ACMP command's accepted offer of " if o['kind'] == poll_grade.KEPT else
                                   f"a {o['kind']} item of ")
-             + f"{o['cycles']:,} CPU cycles, over its stated {g['passes']['polls']['limits'][o['kind']]:,}"
+             + f"{o['cycles']:,} CPU cycles, over its stated "
+               f"{o.get('limit', g['passes']['polls']['limits'][o['kind']]):,}"
              for g in results for o in g['passes'].get('polls', {}).get('over', []) if o['kind'] != poll_grade.DECLINES]
             + [f"{g['group']}: {o['cycles']} declined ACMP offers, over their bound of two a sent owed frame and one "
                f"({o['sends']} sent)" for g in results for o in g['passes'].get('polls', {}).get('over', [])
                if o['kind'] == poll_grade.DECLINES] +
             [f"{g['group']}: a tier-2 slice of {SLICE_KINDS[o['kind']]} of {o['cycles']:,} CPU cycles, over the "
-             f"stated slice {g['passes']['slices']['limit']:,}"
+             f"stated {o.get('held_as', 'slice')} {o.get('held', g['passes']['slices']['limit']):,}"
              for g in results for o in g['passes'].get('slices', {}).get('over', [])] +
             [f"{g['group']}: a join interval of {o['ms']:.3f} ms ({o['who']}), outside {join_grade.LEAST_MS} to "
              f"{join_grade.MOST_MS} ms" for g in results for o in g['passes'].get('joins', {}).get('over', [])] +
@@ -269,13 +271,13 @@ SLICE_KINDS = {'srp': "SRP's records", 'build': "THE TRANSMIT's build", 'round':
 
 
 def print_slices(results: list[dict]) -> None:
-    """The SLICES line: how many tier-2 slices the groups hold and each kind's longest, against the stated slice."""
+    """The SLICES line: the groups' tier-2 slices and each kind's longest, against the stated slice and pass alone."""
     sliced = [g['passes']['slices'] for g in results if g['passes'].get('slices', {}).get('slices')]
     if sliced:
         longest = {kind: max(s['longest'][kind] for s in sliced) for kind in SLICE_KINDS}
         print(f"SLICES {sum(s['slices'] for s in sliced)} tier-2 slices; the longest "
               + ', '.join(f"{SLICE_KINDS[kind]} {cycles:,}" for kind, cycles in longest.items())
-              + f" CPU cycles, against the stated slice {sliced[0]['limit']:,} (THE TIERS)")
+              + f" CPU cycles, against the stated slice {sliced[0]['limit']:,}, alone {sliced[0]['alone']:,}")
 
 
 def print_joins(results: list[dict]) -> None:
@@ -518,6 +520,7 @@ def share_table(results: list[dict]) -> list[str]:
 def table(results: list[dict], point: str, clock: str = '') -> str:
     """The clock, the Markdown rows of every path's worst instance, the composed windows, the
     per-pass share, then every probe, then the timeouts."""
+    import bind_save
     tally = counts(results)
     lines = [f'### {point}', '', *([f'Clock: {clock}.', ''] if clock else []),
              f"{tally['path_misses']} of {tally['paths']} paths and {tally['instance_misses']} of "
@@ -553,7 +556,7 @@ def table(results: list[dict], point: str, clock: str = '') -> str:
     lines += share_table(results)
     lines += aged_table(results)
     lines += save_table(results)
-    lines += burst_table(results)
+    lines += burst_table(results) + bind_save.table(results)
     lines += notice_table(results)
     lines += step_table(results)
     lines += ['', '| Path | Probe | CPU cycles | ms | Budget (+W) ms | Ceiling ms | Verdict | Taking pass cycles '
@@ -896,8 +899,8 @@ def main() -> int:
     """Build or reuse a point, run its groups, grade them and write the tables."""
     parser, args = arguments()
     if args.self_test:
-        import selftest
-        return selftest.main([])
+        import model_counts, selftest   # the published ADP counts against the adapter's (model_counts.py)
+        return model_counts.main() or selftest.main([])
     if not args.point or not args.build_dir:
         parser.error('--point and --build-dir are required unless --self-test')
     build_dir = args.build_dir.resolve()
@@ -905,7 +908,7 @@ def main() -> int:
         parser.error('use an external scratch build directory')
     os.environ.setdefault('PYTHONHASHSEED', '0')
     import build as builder
-    import scenario
+    import kept_grade, scenario   # kept_grade: the kept and bound groups graded together, nothing owed (#969, #977)
     import share
     shape, n_if = POINTS[args.point]
     if args.reuse_build or args.regrade:
@@ -936,7 +939,7 @@ def main() -> int:
             logs = list(pool.map(lambda g: run_group(build_dir, out, g, spec.get('flash_image') or '-'), groups))
     results, refusals, misses = graded(groups, logs, spec, out)
     refusals = absent + refusals
-    shares = share_misses(results)
+    shares = (owed := kept_grade.Disposition(results, out, spec)).shares(share_misses(results))  # #977, #969
     hz = dict(cpu_hz=spec['cpu_hz'], cpu_cd=spec.get('cpu_cd'), sys_hz=spec['sys_hz'], label=clock)
     (out / 'table.md').write_text(table(results, args.point, clock))
     record = dict(summary(args.point, spec['executable_sha256'], results, refusals, misses, shares), clock=hz)
@@ -980,9 +983,9 @@ def main() -> int:
           f"share {share.share_ms():.3f} ms ({share.share_cycles(spec['cpu_hz']):,} CPU cycles)"
           + (f", and {idle} run(s) of passes with no mailbox write" if idle else ''))
     print('CLOCK', clock)
-    stated = stated_misses(results)
-    for line in stated:
-        print('STATED', line)
+    stated = owed.stated(stated_misses(results))
+    for line in [*(f'OWED {o}' for o in owed.owed), *(f'STATED {s}' for s in stated)]:
+        print(line)
     import build as builder
     import declaring_outputs
     late += notice_misses(results, n_if) + declaring_outputs.findings(spec, out, groups)

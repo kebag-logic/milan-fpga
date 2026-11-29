@@ -160,17 +160,17 @@ Ruling item 4 accepts the gPTP ports' memory at 8x8 and above as debt with a led
 
 | Image | Without gPTP, RAMB36 | With gPTP, RAMB36 | Ledger entry |
 |---|---:|---:|---|
-| The size fixture's 8x8, one interface (the harness's `8x8-1if`) | 56.0 | 59.0 | `8x8-one-interface-gptp` |
-| The size fixture's 8x8, two interfaces (the harness's `8x8`) | 60.5 | 64.0 | `8x8-two-interfaces-gptp` |
-| The platform's 8x8, one interface (the `--sw-gptp` build's) | 58.5 | 62.0 | `platform-8x8-one-interface-gptp` |
+| The size fixture's 8x8, one interface (the harness's `8x8-1if`) | 58.5 | 61.5 | `8x8-one-interface-gptp` |
+| The size fixture's 8x8, two interfaces (the harness's `8x8`) | 62.5 | 66.5 | `8x8-two-interfaces-gptp` |
+| The platform's 8x8, one interface (the `--sw-gptp` build's) | 61.0 | 64.5 | `platform-8x8-one-interface-gptp` |
 
-A port adds about 12 KB of `rom` and 1 KB of `sram`.
+A port adds about 12 KB of `rom` and 1 KB of `sram`. The figures are measured on `dev-soft-core-optimisation` `287bf06f` merged; there the size fixture's two-interface image takes 4.0 tiles with gPTP, half a tile more than the 3.5 measured on the line's earlier base.
 
 Fit and timing at 8x8/1if, routed at `a6323318` (Vivado 2026.1, the train's recipe, the `--sw-gptp` SoC with the platform's gPTP image at 62.0 RAMB36): 38.1k LUT, 45.9k FF, 95.5 of 135 block RAM tiles and 5 DSP.
 All three placement directives meet #818's floor at every signoff corner: ExtraPostPlacementOpt, the best, at WNS +0.292 ns and WHS +0.036 ns; AltSpreadLogic_high at +0.281 ns and +0.036 ns; ExtraTimingOpt at +0.173 ns and +0.067 ns.
 The plane, routed at `40bd7738` with the same recipe (ExtraPostPlacementOpt, its image without gPTP at 58.5): 43.2k LUT, 51.3k FF, 11 DSP, the same 95.5 tiles, WNS +0.139 ns.
 So the firmware's ports cost the device 3.5 tiles of memory and save it about 5.1k LUT, 5.4k FF and 6 DSP of fabric.
-Contract 2.5 itself costs every image a little: the gptp channel's table entries and the face's answer port, 64 B of the platform's `ctrl_plat` and 200 B of `rom` at 8x8 with one interface, which re-measured that entry at 58.5.
+Contract 2.5 itself costs every image a little: the gptp channel's table entries, the TIMESTAMP event and the face's answer port. On `287bf06f` merged that is 168 to 208 B of `rom` an image and 64 B of `ctrl_plat` at the two-interface points, which re-measures the platform's 8x8 two-interface entry at 65.5 ([platform memory](SPLIT_CONTROL_MEMORY.md#3-named-refusals)).
 
 ## Why not flexPTP as it is
 

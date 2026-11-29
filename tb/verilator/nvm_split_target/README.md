@@ -99,7 +99,7 @@ After booting and raising every link, each case but the planted guard asks two q
 
 | Case | Image | Journal | Must show |
 |---|---|---|---|
-| `commit` | `capture-all` | blank | Every record of the shape is marked changed once the boot releases. SET_NAME renames the entity and BIND_RX binds sink 0 to a talker. The store captures every record from its owners and commits: one erase and the container's pages. The journal it leaves decodes, by the reference codec, with the saved name and sink 0's binding; both questions answer them. |
+| `commit` | `capture-all` | blank | SET_NAME renames the entity and BIND_RX binds sink 0 to a talker, and every record of the shape is marked changed at the first centisecond after the rename. The rename's own first-dirty window is 1,000 ms; the binding records' ends it 100 ms after the marks (DR2a, #1009), past the bind. The store captures every record from its owners and commits: one erase, at that window's end and not at the rename's, and the container's pages. The journal it leaves decodes, by the reference codec, with the saved name and sink 0's binding; both questions answer them. |
 | `valid` | fixture | the commit's | Both questions answer the saved values, the apply order is the container's, and nothing is written. |
 | `absent` | fixture | blank | No owner applies anything, the name is not a saved one, sink 0 is unbound, and nothing is written. |
 | `torn` | fixture | the commit's container in slot A; in slot B the next sequence renaming the entity, its last page never programmed | Slot A's values are applied in its order, the newer torn slot is refused, and nothing is written. |
@@ -187,7 +187,7 @@ Recorded, not bounded ([The capture's timing](#the-captures-timing)); CPU 50 MHz
 The fixed cost and the cost a byte are the least-squares line through the latch steps' CPU cycles against the payload of the record each latched.
 An idle step, which every step pays too, is mostly the flash port's 64-bit clock conversion (`ls_now_us`).
 The elapsed time is the loop's pacing, one record a 10 ms tick; the CPU time is spread over it, at most 2.641 ms in any one step.
-For comparison, the current flash writer's capture copies 13,210 bytes at 8x8 in 13.86 ms (`nvm_capture_cpu/measurements.json`), about 52 cycles a byte, holding its owners while it does.
+For comparison, the current flash writer's capture copies 13,850 bytes at 8x8 in 14.53 ms (`nvm_capture_cpu/measurements.json`, #584's census), about 52 cycles a byte, holding its owners while it does.
 
 ### The commit's steps
 
