@@ -154,11 +154,12 @@ module KL_gptp_txret #(
     //! reconstruction bit for bit.
     parameter int unsigned EGRESS_LAT_NS_P = 0,
     //! 1: the MAC runs GMII and MII on one bus by the resolved speed (#1032)
-    //! and `mii_i` says which. The parameters above state the GMII shape;
-    //! under MII the observer's octet takes two 40 ns clocks (25 MHz, IEEE
-    //! 802.3 22.2.2.1), its expected distance doubles, and the board's
-    //! 100 Mb/s egress latency replaces EGRESS_LAT_NS_P. 0: the one shape
-    //! the parameters state, and `mii_i` is not read
+    //! and `mii_i` says which. 0: the one shape the parameters state, and
+    //! `mii_i` is not read
+    // The parameters above state the GMII shape; under MII the observer's
+    // octet takes two 40 ns clocks (25 MHz, IEEE 802.3 22.2.2.1), its
+    // expected distance doubles, and the board's 100 Mb/s egress latency
+    // replaces EGRESS_LAT_NS_P.
     parameter bit          MII_SWITCH_P     = 1'b0,
     parameter int unsigned EGRESS_LAT_MII_NS_P = 0,
     //! fabric cycles between two recovery requests while a demand is

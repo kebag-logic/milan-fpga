@@ -105,11 +105,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   parameter int unsigned GPTP_INGRESS_LAT_NS_P = 0,
   parameter int unsigned GPTP_EGRESS_LAT_NS_P  = 0,
   //! THE RESOLVED SPEED'S SHAPE (#1032): 1 where the MAC runs its GMII bus
-  //! as MII at 100 Mb/s too, by the published speed (i_mac_speed). The two
-  //! GMII parameters above then state the 1 Gb/s shape, and at 100 Mb/s the
-  //! plane takes the MII shape (two 40 ns clocks an octet) and this board's
-  //! 100 Mb/s latencies below; the CSR's is_1g follows the same speed for
-  //! the shaper and the SRP gate. 0: the one shape the parameters state
+  //! as MII too, by the published speed (i_mac_speed), with this board's
+  //! MII latency pair below. 0: the one shape the parameters state
+  // The two GMII parameters above then state the 1 Gb/s shape, and at
+  // 100 Mb/s the plane takes the MII shape (two 40 ns clocks an octet) and
+  // the pair below; the CSR's is_1g follows the same speed for the shaper
+  // and the SRP gate.
   parameter bit          GPTP_MII_SWITCH_P         = 1'b0,
   parameter int unsigned GPTP_INGRESS_LAT_MII_NS_P = 0,
   parameter int unsigned GPTP_EGRESS_LAT_MII_NS_P  = 0,
