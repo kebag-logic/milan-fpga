@@ -669,14 +669,10 @@ def check_port_layout(ovl: dict[str, Any], n_listeners: int,
     for p in P_in + P_out:
         assert p["base_cluster"] == base, \
             f"port cluster blocks not contiguous: {p} (expect base {base})"
-        # #259: a port whose backing pool was retired owns ZERO clusters
-        # (the 8x8 inputs after the external audio surface left). Such a port
-        # must be fully empty-handed: dynamic map mode, no pool, so no
-        # cluster, map or template can dangle off it.
-        if p["clusters"] == 0:
-            assert p["pool"] == [] and p.get("map_mode") == "dynamic", p
-        else:
-            assert p["clusters"] >= 1
+        # #584: Milan v1.2 5.3.3.8 - every Stream Port Input and Output owns
+        # at least one AUDIO_CLUSTER. The 8x8 inputs owned zero until then.
+        assert p["clusters"] >= 1, \
+            f"a STREAM_PORT owns no AUDIO_CLUSTER (Milan 5.3.3.8): {p}"
         base += p["clusters"]
     assert dc["AUDIO_CLUSTER"] == base
     dyn = [p for p in P_in + P_out if p.get("map_mode") == "dynamic"]
@@ -19518,6 +19514,7 @@ def test_both_policies_valid() -> None:
         else:
             cm.pop("pools", None)
             cm.pop("fabric", None)
+            cm.pop("render_ports", None)   # #584: read by role-pools alone
 
     for name, (nl, nt) in (("arty_4x4", (4, 4)), ("ax7101_8x8", (8, 8))):
         for pol in eb.CLUSTER_POLICIES:
@@ -20265,19 +20262,20 @@ def test_dynamic_map_topology_reaches_shape_header() -> None:
             out.append(int(q.group(2), {"h": 16, "d": 10, "b": 2}[q.group(1)]))
         return out
 
-    # #259: the 8x8's listeners are empty-handed (0 physical),
-    # so the input face carries eight zero-cluster ports and the 1-key
-    # placeholder engine - the same retired posture the 1x1 leg below pins.
+    # #584: each of the 8x8's listeners owns ONE cluster, so the input face
+    # carries eight one-cluster ports and eight keys; port 0's key projects
+    # onto the TDM lane's first render key (the first TDM render channel,
+    # render_ports first) and the seven unrouted keys onto none.
     # The output face is the 9-cluster geometry: pilot (13'h1400) then the
     # eight fabric-disabled loopback templates, idxh = the talker's own rx
     # stream so the eight ports stay distinct.
     ax8 = eb.load_config(CONFIGS["ax7101_8x8"])
     h8 = eb.emit_adp_shape_svh(ax8, eb.emit_aem_overlay(ax8))
-    assert scalar(h8, "ADP_DMAP_IN_KEYS_C") == 1
-    assert array(h8, "ADP_DMAP_IN_PBASE_C") == [0] * 8
-    assert array(h8, "ADP_DMAP_IN_PCLS_C") == [0] * 8
-    assert array(h8, "ADP_DMAP_IN_PNMAPS_C") == [0] * 8
-    assert array(h8, "ADP_DMAP_IN_RPHYS_C") == [0]
+    assert scalar(h8, "ADP_DMAP_IN_KEYS_C") == 8
+    assert array(h8, "ADP_DMAP_IN_PBASE_C") == list(range(8))
+    assert array(h8, "ADP_DMAP_IN_PCLS_C") == [1] * 8
+    assert array(h8, "ADP_DMAP_IN_PNMAPS_C") == [1] * 8
+    assert array(h8, "ADP_DMAP_IN_RPHYS_C") == [0x40 | eb.RENDER_PHYS_LANES["tdm"][0]] + [0] * 7
     assert array(h8, "ADP_DMAP_OUT_PCLS_C") == [9] * 8
     assert array(h8, "ADP_DMAP_OUT_PCBASE_C") == list(range(0, 72, 9))
     c8 = array(h8, "ADP_DMAP_OUT_CSRC_C")
@@ -23354,14 +23352,20 @@ def _prune_contract(got, rows):
     return bad
 
 
-def _config_argv(name):
-    """(cfg, the config's OWN emitted argv, with --entity-gen-dir attached).
+def _config_argv(name, placement="all-fabric"):
+    """(cfg, the config's emitted argv at `placement`, with --entity-gen-dir attached).
+
+    The gates that run milan_soc.py on a config elaborate its all-fabric build
+    unless they ask for another placement: the AX7101 configs ship the split
+    since the flip (#665), whose argv names a platform image these
+    elaborations do not link (gate 23m gives its split cases a synthetic one),
+    and the all-fabric build stays built and gated.
 
     eb.build() writes both the generated include dir the argv points at and
     the processor-memory reservation milan_soc.py reads, so it runs first.
     """
-    cfg = eb.load_config(CONFIGS[name])
-    eb.build(CONFIGS[name], OUT)
+    cfg = eb.with_placement(eb.load_config(CONFIGS[name]), placement)
+    eb.build(CONFIGS[name], OUT, placement=placement)
     gen = ROOT / "configs/generated" / cfg["name"]
     assert gen.is_dir(), \
         f"{gen}: this config has no generated include dir"
@@ -23543,8 +23547,10 @@ def test_gptp_plane_reaches_the_instance() -> None:
     python = _litex_or_skip("gate 1e")
     if python is None:
         return
-    runs, expected = _gptp_instance_runs()
-    got = _instance_params(python, runs)
+    with tempfile.TemporaryDirectory() as elf_dir:
+        runs, expected = _gptp_instance_runs()
+        runs = _with_synthetic_firmware(runs, _synthetic_firmware(elf_dir, python))
+        got = _instance_params(python, runs)
     bad = _gptp_instance_contract(got, expected)
     assert not bad, "gate 1e:\n  " + "\n  ".join(bad)
 
@@ -23596,12 +23602,13 @@ def test_gptp_plane_instance_gate_bites() -> None:
     python = _litex_or_skip("gate 1e mutation")
     if python is None:
         return
-    runs, expected = _gptp_instance_runs()
-    cases = dict(runs)
-    for why, mutations, label in GPTP_INSTANCE_MUTATIONS:
-        got = _instance_params(python, [(label, cases[label])], mutations)
-        bad = _gptp_instance_contract(got, {label: expected[label]})
-        assert bad, f"gate 1e accepted a tree where {why}"
+    with tempfile.TemporaryDirectory() as elf_dir:
+        runs, expected = _gptp_instance_runs()
+        cases = dict(_with_synthetic_firmware(runs, _synthetic_firmware(elf_dir, python)))
+        for why, mutations, label in GPTP_INSTANCE_MUTATIONS:
+            got = _instance_params(python, [(label, cases[label])], mutations)
+            bad = _gptp_instance_contract(got, {label: expected[label]})
+            assert bad, f"gate 1e accepted a tree where {why}"
     print(f"  [gate 1e mutation] {len(GPTP_INSTANCE_MUTATIONS)}/"
           f"{len(GPTP_INSTANCE_MUTATIONS)} owner-carrier cuts rejected")
 
@@ -23906,13 +23913,19 @@ def test_clock_plan_instance_gate_bites() -> None:
 #  or a derivation that moves on either side, turns it red.
 
 
-#: gate 23m's split cases (#665): a config with control.placement:
-#: split, labelled "<config>+split". Its argv's --ctrl-firmware names a
+#: gate 23m's placement cases (#665): a config at control.placement: split,
+#: its own where it ships the split (SPLIT_SHIPPING) or labelled
+#: "<config>+split", and a split-shipping config's all-fabric build,
+#: labelled "<config>+all-fabric". A split argv's --ctrl-firmware names a
 #: synthetic image the split SoC's control memory accepts
 #: (sw/litex/test_ctrl_memory.py's GOOD layout), so the run reaches the
 #: datapath Instance with no firmware build.
 SPLIT_SUFFIX = "+split"
-SPLIT_CASES = ("ax7101_1x1_tdm8",)
+FABRIC_SUFFIX = "+all-fabric"
+#: The tracked configs that ship the split placement since the flip (#665):
+#: the two AX7101 shapes its bench gate qualified. Every other tracked
+#: config is all-fabric (gate 23n).
+SPLIT_SHIPPING = ("ax7101_1x1_tdm8", "ax7101_8x8")
 
 
 def _split_cfg(cfg):
@@ -23922,19 +23935,42 @@ def _split_cfg(cfg):
     return out
 
 
-def _case_argv(name, elf_dir, python):
-    """(cfg, argv) of a gate 23m case: a config's own, or its split variant with a synthetic firmware,
-    written by `python` (the LiteX interpreter test_ctrl_memory.py imports under)."""
-    if not name.endswith(SPLIT_SUFFIX):
-        return _config_argv(name)
-    base, _argv = _config_argv(name[:-len(SPLIT_SUFFIX)])
-    cfg = _split_cfg(base)
-    argv = eb.emit_soc_argv(cfg) + ["--entity-gen-dir", str(ROOT / "configs/generated" / cfg["name"])]
+def _synthetic_firmware(elf_dir, python):
+    """A synthetic split image the split SoC's control memory accepts (sw/litex/test_ctrl_memory.py's GOOD layout),
+    written into elf_dir by `python` (the LiteX interpreter test_ctrl_memory.py imports under): the --ctrl-firmware
+    of an elaboration that stops at the datapath Instance and links no firmware."""
     code = ("import sys; from pathlib import Path; import test_ctrl_memory as t; "
             "print(t.elf(Path(sys.argv[1]), t.GOOD))")
     made = subprocess.run([python, "-c", code, str(elf_dir)], cwd=SOC_DIR, capture_output=True, text=True,
                           check=True, env=dict(os.environ, PYTHONHASHSEED="0"))
-    argv[argv.index("--ctrl-firmware") + 1] = made.stdout.strip().splitlines()[-1]
+    return made.stdout.strip().splitlines()[-1]
+
+
+def _with_synthetic_firmware(runs, firmware):
+    """(label, argv) runs with every split argv's --ctrl-firmware naming `firmware`: the shipping launchers emit
+    the split since the flip (#665); its platform image is not built for an elaboration."""
+    out = []
+    for label, argv in runs:
+        argv = list(argv)
+        if "--ctrl-firmware" in argv:
+            argv[argv.index("--ctrl-firmware") + 1] = firmware
+        out.append((label, argv))
+    return out
+
+
+def _case_argv(name, elf_dir, python):
+    """(cfg, argv) of a gate 23m case: a config at its own placement, its all-fabric build, or its split
+    variant; a split argv names a synthetic firmware written by `python` (the LiteX interpreter
+    test_ctrl_memory.py imports under)."""
+    if name.endswith(FABRIC_SUFFIX):
+        return _config_argv(name[:-len(FABRIC_SUFFIX)], "all-fabric")
+    own = name[:-len(SPLIT_SUFFIX)] if name.endswith(SPLIT_SUFFIX) else name
+    if not name.endswith(SPLIT_SUFFIX) and own not in SPLIT_SHIPPING:
+        return _config_argv(name)
+    base, _argv = _config_argv(own, "split")
+    cfg = _split_cfg(base)
+    argv = eb.emit_soc_argv(cfg) + ["--entity-gen-dir", str(ROOT / "configs/generated" / cfg["name"])]
+    argv[argv.index("--ctrl-firmware") + 1] = _synthetic_firmware(elf_dir, python)
     return cfg, argv
 
 
@@ -23964,7 +24000,7 @@ def test_datapath_params_match_the_instance() -> None:
         return
     cfgs, runs = {}, []
     with tempfile.TemporaryDirectory() as elf_dir:
-        for name in [*CONFIGS, *(c + SPLIT_SUFFIX for c in SPLIT_CASES)]:
+        for name in [*CONFIGS, *(c + FABRIC_SUFFIX for c in SPLIT_SHIPPING)]:
             cfgs[name], argv = _case_argv(name, elf_dir, python)
             runs.append((name, argv))
         t0 = time.time()
@@ -24198,23 +24234,35 @@ def test_image_identity_gate() -> None:
 
 #  gate 23n (#665) - control.placement: ONE KEY, BOTH PLACEMENTS.
 #
-#  Every tracked config is all-fabric: it states no CTRL_SPLIT_P and emits no
-#  split flag, so its argv, fragment and shape are what they were. Its split
-#  variant differs in exactly CTRL_SPLIT_P = 1 and the trailing
+#  The configs in SPLIT_SHIPPING ship the split placement since the flip
+#  (#665); every other tracked config is all-fabric. Each config's
+#  all-fabric variant states no CTRL_SPLIT_P and emits no split flag, so its
+#  argv, fragment and shape are what they were before the flip. Its split
+#  variant differs from that in exactly CTRL_SPLIT_P = 1 and the trailing
 #  --ctrl-mailbox --ctrl-firmware <the split image>, a path under the
-#  config's own builder output. A bad value, an unknown key and a key that
-#  is not a mapping are refused by name.
+#  config's own builder output, and the config emits its own placement's
+#  variant. A bad value, an unknown key and a key that is not a mapping are
+#  refused by name.
+
+
+def _fabric_cfg(cfg):
+    """cfg with control.placement: all-fabric."""
+    out = copy.deepcopy(cfg)
+    out["control"] = {"placement": "all-fabric"}
+    return out
 
 
 def _placement_findings(builder, cfgs):
     """Every way the placement key's emission departs from the gate's contract."""
     out = []
     for name, cfg in cfgs.items():
-        params, argv = builder.datapath_params(cfg), builder.emit_soc_argv(cfg)
-        if cfg["control"] != {"placement": "all-fabric"}:
-            out.append(f"{name}: a tracked config is {cfg['control']}, not all-fabric")
+        own = "split" if name in SPLIT_SHIPPING else "all-fabric"
+        if cfg["control"] != {"placement": own}:
+            out.append(f"{name}: a tracked config is {cfg['control']}, not {own}")
+        fabric = _fabric_cfg(cfg)
+        params, argv = builder.datapath_params(fabric), builder.emit_soc_argv(fabric)
         if "CTRL_SPLIT_P" in params or {"--ctrl-mailbox", "--ctrl-firmware"} & set(argv):
-            out.append(f"{name}: an all-fabric config states the split")
+            out.append(f"{name}: its all-fabric variant states the split")
         split = _split_cfg(cfg)
         sp, sa = builder.datapath_params(split), builder.emit_soc_argv(split)
         if sp != {**params, "CTRL_SPLIT_P": 1}:
@@ -24224,14 +24272,22 @@ def _placement_findings(builder, cfgs):
             out.append(f"{name}+split: its argv differs from the config's by more than the split flags")
         if fw != f"sw/builder/out/{split['name']}/{builder.CTRL_FIRMWARE_ELF}":
             out.append(f"{name}+split: --ctrl-firmware names {fw}, not the split image under its builder output")
+        mine = (sp, sa) if own == "split" else (params, argv)
+        if (builder.datapath_params(cfg), builder.emit_soc_argv(cfg)) != mine:
+            out.append(f"{name}: the config does not emit its own placement's variant")
     return out
 
 
 def test_control_placement_key() -> None:
-    """gate 23n - control.placement: all-fabric by default, split differing in the key alone."""
+    """gate 23n - control.placement: the AX7101 configs split since the flip, the rest all-fabric, the two
+    placements differing in the key alone."""
     cfgs = {name: eb.load_config(str(path)) for name, path in CONFIGS.items()}
     bad = _placement_findings(eb, cfgs)
     assert not bad, "gate 23n:\n  " + "\n  ".join(bad)
+    # negative control: the flip reverted in one shipping config is a finding
+    reverted = {**cfgs, "ax7101_8x8": _fabric_cfg(cfgs["ax7101_8x8"])}
+    assert any("ax7101_8x8: a tracked config is {'placement': 'all-fabric'}, not split" in f
+               for f in _placement_findings(eb, reverted)), "gate 23n accepted the flip reverted at 8x8"
     doc = yaml.safe_load(CONFIGS["ax7101_1x1_tdm8"].read_text())
     with tempfile.TemporaryDirectory() as tmp:
         for value, words in (({"placement": "both"}, "control.placement 'both' is not one of all-fabric, split"),
@@ -24251,24 +24307,55 @@ def test_control_placement_key() -> None:
     fabric.ctrl_firmware_path = lambda cfg: "sw/firmware/milan_baremetal/milan_baremetal.elf"
     assert any("not the split image" in f for f in _placement_findings(fabric, cfgs)), (
         "gate 23n accepted a split key that links the fabric firmware")
-    print(f"  [gate 23n] {len(cfgs)} configs all-fabric, each split variant differing in CTRL_SPLIT_P = 1 and "
-          f"--ctrl-mailbox --ctrl-firmware <its split image> alone; 3 bad keys refused by name; a split key "
-          f"naming the fabric firmware refused")
+    print(f"  [gate 23n] {len(cfgs)} configs, {len(SPLIT_SHIPPING)} shipping the split, each split variant "
+          f"differing from its all-fabric one in CTRL_SPLIT_P = 1 and --ctrl-mailbox --ctrl-firmware <its split "
+          f"image> alone; 3 bad keys refused by name; a split key naming the fabric firmware refused; the flip "
+          f"reverted at 8x8 refused")
 
 
-#  gate 23o (#665 S9) - THE SPLIT RECIPE: A CONFIG'S OWN SHAPE, ONE KEY SET.
+#  gate 23o (#665) - THE PLACEMENT RECIPE: A CONFIG'S OWN SHAPE, ONE KEY SET.
 #
-#  `endstation_builder.py <cfg> --placement split` builds a shipped config at
-#  the split placement without editing it. Its loaded config must equal what
-#  the same file stating `control: {placement: split}` loads to (the loader is
-#  the oracle, not the recipe's own copy), every shape artifact it writes must
-#  be byte for byte the all-fabric build's, its soc_params.json must carry
-#  that loaded config's argv, and no tracked file may change: the shape
-#  include and the sweep fragment stay the all-fabric build's until the flip.
+#  `endstation_builder.py <cfg> --placement P` builds a shipped config at
+#  placement P without editing it, in both directions since the flip (the
+#  AX7101 configs state split, so their all-fabric build is the recipe). Its
+#  loaded config must equal what the same file stating `control: {placement:
+#  P}` loads to (the loader is the oracle, not the recipe's own copy), every
+#  shape artifact the two placements write must be byte for byte equal but
+#  for the ENTITY's firmware_version, which follows VERSION's major (2.96.0
+#  all-fabric, 3.96.0 split, #665) in the two artifacts that carry it and
+#  nowhere else, its soc_params.json must carry that loaded config's argv,
+#  and no tracked file may change: the recipe takes no tracked ownership.
 
 #: The shape artifacts a placement must not touch, by build() path label.
 RECIPE_SHAPE_ARTIFACTS = ("aem_overlay", "lwsrp_table", "lwsrp_svh", "csr_defaults_svh", "adp_shape_svh",
                           "platform_shape", "aem_rom_svh", "gptp_ucode", "nvm_split")
+#: The two that carry the ENTITY's firmware_version (IEEE 1722.1-2021 7.2.1 Table 7-2, offset 116), the one
+#: field the placements differ in: the overlay's JSON key, and the ROM's 64 octets.
+RECIPE_VERSION_ARTIFACTS = ("aem_overlay", "aem_rom_svh")
+
+
+def _with_version(node, old, new):
+    """Parsed JSON `node` with every firmware_version key that reads `old` set to `new`."""
+    if isinstance(node, dict):
+        return {k: new if k == "firmware_version" and v == old else _with_version(v, old, new)
+                for k, v in node.items()}
+    if isinstance(node, list):
+        return [_with_version(v, old, new) for v in node]
+    return node
+
+
+def _version_field_only(label, fabric, split, versions):
+    """Whether two placements' artifact `label` are equal but for the ENTITY's firmware_version strings
+    `versions` (all-fabric, split): the overlay's every firmware_version key, the ROM's 64-octet field."""
+    if label == "aem_overlay":
+        a, b = json.loads(fabric), json.loads(split)
+        return a != b and _with_version(a, *versions) == b
+    octets = lambda text: bytes(int(h, 16) for h in re.findall(r"8'h([0-9A-Fa-f]{2})", text))  # noqa: E731
+    a, b = octets(fabric.decode()), octets(split.decode())
+    field = lambda v: v.encode() + bytes(64 - len(v))  # noqa: E731
+    at = a.find(field(versions[0]))
+    return (at >= 0 and a.count(field(versions[0])) == 1 and len(a) == len(b)
+            and a[:at] + field(versions[1]) + a[at + 64:] == b)
 
 
 def _tracked_generated():
@@ -24279,27 +24366,37 @@ def _tracked_generated():
 
 
 def _recipe_findings(builder, name, path, tmp):
-    """Every way the split recipe of one config departs from gate 23o's contract."""
+    """Every way the placement recipe of one config, in both directions, departs from gate 23o's contract."""
     out, before = [], _tracked_generated()
     doc = yaml.safe_load(path.read_text())
-    stated = Path(tmp) / "stated" / path.name
-    stated.parent.mkdir(parents=True, exist_ok=True)
-    stated.write_text(yaml.safe_dump(dict(doc, control={"placement": "split"})))
-    want = eb.load_config(str(stated))
-    got = builder.with_placement(eb.load_config(str(path)), "split")
     drop = lambda c: {k: v for k, v in c.items() if k != "source"}  # noqa: E731
-    if drop(got) != drop(want):
-        keys = sorted(k for k in set(got) | set(want) if k != "source" and got.get(k) != want.get(k))
-        out.append(f"{name}: the recipe's config differs from the file stating the key in {keys}")
-    fabric = eb.build(str(path), str(Path(tmp) / "fabric"))
-    split = builder.build(str(path), str(Path(tmp) / "split"), placement="split")
+    built = {}
+    for placement in eb.CONTROL_PLACEMENTS:
+        stated = Path(tmp) / f"stated-{placement}" / path.name
+        stated.parent.mkdir(parents=True, exist_ok=True)
+        stated.write_text(yaml.safe_dump(dict(doc, control={"placement": placement})))
+        want = eb.load_config(str(stated))
+        got = builder.with_placement(eb.load_config(str(path)), placement)
+        if drop(got) != drop(want):
+            keys = sorted(k for k in set(got) | set(want) if k != "source" and got.get(k) != want.get(k))
+            out.append(f"{name}: the {placement} recipe's config differs from the file stating the key in {keys}")
+        built[placement] = builder.build(str(path), str(Path(tmp) / placement), placement=placement)
+        argv = json.loads(Path(built[placement]["paths"]["soc_params"]).read_text())["argv"]
+        if argv != eb.emit_soc_argv(want):
+            out.append(f"{name}: the {placement} recipe's soc_params.json argv is not the stated config's")
+    fabric, split = built["all-fabric"], built["split"]
+    rev = eb.load_config(str(path))["entity"]["firmware_rev"]
+    versions = tuple(eb.rtl_firmware_version(rev, placement) for placement in eb.CONTROL_PLACEMENTS)
     for label in RECIPE_SHAPE_ARTIFACTS:
         a, b = fabric["paths"].get(label), split["paths"].get(label)
-        if (a is None) != (b is None) or (a and Path(a).read_bytes() != Path(b).read_bytes()):
-            out.append(f"{name}: the recipe's {label} is not the all-fabric build's")
-    argv = json.loads(Path(split["paths"]["soc_params"]).read_text())["argv"]
-    if argv != eb.emit_soc_argv(want):
-        out.append(f"{name}: the recipe's soc_params.json argv is not the stated config's")
+        if (a is None) != (b is None):
+            out.append(f"{name}: the placements' {label} are not both built")
+        elif a and label in RECIPE_VERSION_ARTIFACTS:
+            if not _version_field_only(label, Path(a).read_bytes(), Path(b).read_bytes(), versions):
+                out.append(f"{name}: the placements' {label} differ in more than the firmware_version "
+                           f"{versions[0]} -> {versions[1]}")
+        elif a and Path(a).read_bytes() != Path(b).read_bytes():
+            out.append(f"{name}: the split recipe's {label} is not the all-fabric build's")
     if _tracked_generated() != before:
         out.append(f"{name}: the recipe changed a tracked file")
     return out
@@ -24313,13 +24410,15 @@ def test_placement_recipe() -> None:
             bad += _recipe_findings(eb, name, path, Path(tmp) / name)
         assert not bad, "gate 23o:\n  " + "\n  ".join(bad)
         path = CONFIGS["ax7101_1x1_tdm8"]
-        for kwargs in ({"write_rtl": True}, {"write_fragment": True}):
-            try:
-                eb.build(str(path), str(Path(tmp) / "own"), placement="split", **kwargs)
-            except eb.ConfigError as exc:
-                assert "the split recipe writes no tracked file" in str(exc), f"gate 23o: {kwargs} refused: {exc}"
-            else:
-                raise AssertionError(f"gate 23o: the split recipe took tracked ownership with {kwargs}")
+        for placement in eb.CONTROL_PLACEMENTS:
+            for kwargs in ({"write_rtl": True}, {"write_fragment": True}):
+                try:
+                    eb.build(str(path), str(Path(tmp) / "own"), placement=placement, **kwargs)
+                except eb.ConfigError as exc:
+                    assert "the placement recipe writes no tracked file" in str(exc), (
+                        f"gate 23o: {placement} {kwargs} refused: {exc}")
+                else:
+                    raise AssertionError(f"gate 23o: the {placement} recipe took tracked ownership with {kwargs}")
         try:
             eb.with_placement(eb.load_config(str(path)), "both")
         except eb.ConfigError as exc:
@@ -24329,17 +24428,33 @@ def test_placement_recipe() -> None:
         # negative controls: a recipe that also changes another key, and one that leaves the key unset
         plants = {"the recipe also changes the UART baud rate": lambda cfg, p, real=eb.with_placement: {
                       **real(cfg, p), "constraints": dict(cfg["constraints"], uart_baudrate=9600)},
-                  "the recipe leaves the placement all-fabric": lambda cfg, p: cfg}
+                  "the recipe leaves the config's own placement": lambda cfg, p: cfg}
         for why, recipe in plants.items():
             planted = types.SimpleNamespace(with_placement=recipe,
                                             build=lambda *a, recipe=recipe, **k: _planted_build(recipe, *a, **k))
             found = _recipe_findings(planted, "ax7101_1x1_tdm8", path, Path(tmp) / why.replace(" ", "-"))
             assert any("differs from the file stating the key" in f for f in found), (
                 f"gate 23o accepted a recipe in which {why}: {found}")
-    print(f"  [gate 23o] {len(CONFIGS)} configs: the split recipe loads to the config stating "
-          f"control.placement: split, writes the all-fabric build's {len(RECIPE_SHAPE_ARTIFACTS)} shape "
-          f"artifacts byte for byte and the stated argv, and changes no tracked file; --write-rtl, "
-          f"--write-fragment and an unknown placement refused by name; 2 planted recipes refused")
+        # negative controls of the version-only comparison: a difference past the firmware_version field
+        versions = ("2.96.0", "3.96.0")
+        field = lambda v: v.encode() + bytes(64 - len(v))  # noqa: E731
+        rom = lambda v, tail: "".join(f"8'h{x:02X}," for x in b"head" + field(v) + tail)  # noqa: E731
+        overlay = lambda v, n: json.dumps({"entity": {"firmware_version": v, "name": n}}).encode()  # noqa: E731
+        assert _version_field_only("aem_rom_svh", rom(versions[0], b"t").encode(), rom(versions[1], b"t").encode(),
+                                   versions), "gate 23o: the version-only ROM comparison refused the field alone"
+        assert not _version_field_only("aem_rom_svh", rom(versions[0], b"t").encode(),
+                                       rom(versions[1], b"u").encode(), versions), (
+            "gate 23o: the version-only ROM comparison accepted a byte past the field")
+        assert _version_field_only("aem_overlay", overlay(versions[0], "a"), overlay(versions[1], "a"), versions)
+        assert not _version_field_only("aem_overlay", overlay(versions[0], "a"), overlay(versions[1], "b"),
+                                       versions), "gate 23o: the version-only overlay comparison accepted a name"
+        assert not _version_field_only("aem_overlay", overlay(versions[0], "a"), overlay(versions[0], "a"),
+                                       versions), "gate 23o: the version-only overlay comparison accepted no change"
+    print(f"  [gate 23o] {len(CONFIGS)} configs: each placement recipe loads to the config stating it, writes "
+          f"the stated argv and changes no tracked file; the two placements' {len(RECIPE_SHAPE_ARTIFACTS)} shape "
+          f"artifacts byte for byte equal but for the firmware_version in {len(RECIPE_VERSION_ARTIFACTS)}; "
+          f"--write-rtl, --write-fragment and an unknown placement refused by name; 2 planted recipes and 3 "
+          f"planted artifacts refused")
 
 
 def _planted_build(recipe, config_path, outdir=None, **kwargs):
@@ -24549,13 +24664,15 @@ def test_every_recipe_elaborates() -> None:
         return
     for name in CONFIGS:                # every --entity-gen-dir a recipe names
         eb.build(CONFIGS[name], OUT)
-    cases = _recipe_cases()
     t0 = time.time()
     # The --output-dir token is left FOR _instance_params to substitute, so
     # the directory these `--build` runs are pointed at is the one it can
     # afterwards prove empty. Substituting a local temp here would put the
-    # proof out of its reach, which is the point of the token.
-    got = _instance_params(python, cases)
+    # proof out of its reach, which is the point of the token. A split
+    # recipe's platform image is the synthetic one (_with_synthetic_firmware).
+    with tempfile.TemporaryDirectory() as elf_dir:
+        cases = _with_synthetic_firmware(_recipe_cases(), _synthetic_firmware(elf_dir, python))
+        got = _instance_params(python, cases)
     bad, stale, ran = [], [], 0
     for label, argv in cases:
         verdict, detail = _classify_recipe(label, argv, got[label])
@@ -24589,10 +24706,12 @@ def test_recipe_smoke_gate_bites() -> None:
     python = _litex_or_skip("gate 23g mutation")
     if python is None:
         return
-    cases = [c for c in _recipe_cases() if c[0] not in KNOWN_UNRUNNABLE]
-    controls = [(label, _drop_flag(argv, "--entity-gen-dir", 1))
-                for label, argv in cases[:1] + cases[-1:]]
-    got = _instance_params(python, controls)
+    with tempfile.TemporaryDirectory() as elf_dir:
+        cases = _with_synthetic_firmware([c for c in _recipe_cases() if c[0] not in KNOWN_UNRUNNABLE],
+                                         _synthetic_firmware(elf_dir, python))
+        controls = [(label, _drop_flag(argv, "--entity-gen-dir", 1))
+                    for label, argv in cases[:1] + cases[-1:]]
+        got = _instance_params(python, controls)
     for label, _argv in controls:
         assert got[label].get("error") is not None, (
             f"gate 23g accepted `{label}` with --entity-gen-dir stripped - "
@@ -26019,6 +26138,21 @@ def test_front_end_routing_gate_bites() -> None:
           f"losing its pins, a kind added on one side only, and the argv "
           f"itself selecting TDM for the Arty in BOTH tree states)")
 
+def _rtl_firmware_strings():
+    """milan_csr.sv's VERSION, its (major, minor), and the firmware string each control placement derives
+    from it: a split image's major is VERSION_SPLIT_MAJOR over the same minor (#665)."""
+    csr = (ROOT / "hdl/common/csr/milan_csr.sv").read_text()
+    m = re.search(r"parameter\s+logic\s*\[31:0\]\s+VERSION\s*=\s*"
+                  r"32'h([0-9A-Fa-f_]+)", csr)
+    assert m, "milan_csr.sv has no VERSION parameter"
+    s = re.search(r"parameter\s+logic\s*\[15:0\]\s+VERSION_SPLIT_MAJOR\s*=\s*16'h([0-9A-Fa-f_]+)", csr)
+    assert s, "milan_csr.sv has no VERSION_SPLIT_MAJOR parameter"
+    v = int(m.group(1).replace("_", ""), 16)
+    major, minor = (v >> 16) & 0xFFFF, v & 0xFFFF
+    split = int(s.group(1).replace("_", ""), 16)
+    return v, major, minor, {"all-fabric": f"{major}.{minor}.0", "split": f"{split}.{minor}.0"}
+
+
 def test_firmware_version_derived_from_rtl() -> None:
     """Gate 24: the version a controller reads is the version the fabric is.
 
@@ -26031,26 +26165,26 @@ def test_firmware_version_derived_from_rtl() -> None:
     The literal is read out of the RTL here, so this gate follows a VERSION
     bump instead of pinning one - a hardcoded expectation would be the same
     second copy the gate exists to forbid."""
-    csr = (ROOT / "hdl/common/csr/milan_csr.sv").read_text()
-    m = re.search(r"parameter\s+logic\s*\[31:0\]\s+VERSION\s*=\s*"
-                  r"32'h([0-9A-Fa-f_]+)", csr)
-    assert m, "milan_csr.sv has no VERSION parameter"
-    v = int(m.group(1).replace("_", ""), 16)
-    major, minor = (v >> 16) & 0xFFFF, v & 0xFFFF
-    want = f"{major}.{minor}.0"
+    v, major, minor, wants = _rtl_firmware_strings()
 
-    # every shipped config derives it, and none of them declares it
+    # every shipped config derives it at its placement, and none of them declares it
     ids = {}
     for name, path in CONFIGS.items():
         raw = yaml.safe_load(path.read_text())["entity"]
         assert "firmware_version" not in raw, \
             f"{name}: config re-declares entity.firmware_version"
         cfg = eb.load_config(path)
+        want = wants[cfg["control"]["placement"]]
         assert cfg["entity"]["firmware_version"] == want, \
             (f"{name}: firmware_version {cfg['entity']['firmware_version']!r} "
-             f"!= {want!r} derived from VERSION 0x{v:08X}")
+             f"!= {want!r} derived from VERSION 0x{v:08X} at {cfg['control']['placement']}")
         assert cfg["entity"]["firmware_rev"] == 0
         ids[name] = cfg["entity"]["entity_model_id"]
+        # 6.2.2.8 below: the placement moves the string, never the model id
+        for placement in eb.CONTROL_PLACEMENTS:
+            at = eb.with_placement(cfg, placement)["entity"]
+            assert (at["firmware_version"], at["entity_model_id"]) == (wants[placement], ids[name]), \
+                f"{name} at {placement}: {at['firmware_version']!r}, {at['entity_model_id']}"
 
     # 1722.1-2021 6.2.2.8 EXCLUDES firmware_version from what makes an entity
     # model "changed" ("In the ENTITY descriptor: available_index,
@@ -26079,6 +26213,7 @@ def test_firmware_version_derived_from_rtl() -> None:
     import gen_aem_store as g
     for name in CONFIGS:
         cfg = eb.load_config(CONFIGS[name])
+        want = wants[cfg["control"]["placement"]]
         M = g.build_model(g.spec_from_overlay(eb.emit_aem_overlay(cfg)))
         base = next(b for (t, i, b, _l) in M["directory"] if (t, i) == (0, 0))
         fld = M["rom"][base + 116: base + 116 + 64]
@@ -26104,9 +26239,10 @@ def test_firmware_version_derived_from_rtl() -> None:
             p.unlink()
 
     print(f"  [gate 24] firmware_version DERIVED from milan_csr VERSION "
-          f"0x{major:04X}_{minor:04X} -> {want!r}: 3/3 configs derive it and "
-          f"declare none, it lands zero-padded at ENTITY+116 in all 3 ROMs "
-          f"(1722.1 7.2.1 Table 7-2), no entity_model_id moves with it "
+          f"0x{major:04X}_{minor:04X} -> {wants['all-fabric']!r} all-fabric, {wants['split']!r} split: "
+          f"{len(CONFIGS)}/{len(CONFIGS)} configs derive it at their placement and "
+          f"declare none, it lands zero-padded at ENTITY+116 in all {len(CONFIGS)} ROMs "
+          f"(1722.1 7.2.1 Table 7-2), no entity_model_id moves with it or with the placement "
           f"(6.2.2.8 exclusion; arty_current still pinned "
           f"{DEPLOYED_MODEL_ID}), firmware_rev 7 -> {major}.{minor}.7 with "
           f"the same id, 4/4 bad declarations refused")
@@ -26114,6 +26250,9 @@ def _pools_variant(base, phys, pools, mutate=None):
     def m(c: dict[str, Any]) -> None:
         """Put the role-pools policy, its pools and the physical channel
         count on the config, then apply the caller's own edit."""
+        # These capacity fixtures exercise the fabric backend's 128 NAME
+        # records, independently of the shipping split backend's larger block.
+        c["control"] = {"placement": "all-fabric"}
         c["audio_interface"]["physical_channels"] = phys
         c["audio_interface"]["cluster_mapping"] = {"policy": "role-pools",
                                                    "pools": pools}
@@ -26217,8 +26356,10 @@ def _render_lanes_pinned_to_the_rtl(dp: str) -> tuple[dict, int]:
 
 #: Gate 24a (d)'s routed capture channels: enough for a physical pool, few
 #: enough that the model's writable names fit the saved-state NAME block. Its
-#: size until #652, 16, carries 187 names, and the builder refuses it.
-_PHYSICAL_POOL_CAPTURE = 8
+#: size until #652, 16, carries 187 names, and the builder refuses it; 8
+#: carried 123 until #584 gave each input port a cluster, and 131 since, past
+#: the block's 128, so the gate takes 4 (99 names).
+_PHYSICAL_POOL_CAPTURE = 4
 
 
 def _assert_physical_pool_reappears():
@@ -26335,7 +26476,8 @@ def _assert_overwide_pool_is_refused():
     # this variant's bus is tdm32, which the crossbar's 8-key lane cannot back
     # at all - so any nonzero render count here would declare a shape the
     # fabric refuses to elaborate. The dedicated refusals are gate 24a (f), and
-    # the INPUT half is then empty, which the total below states.
+    # the INPUT half is then one unrouted cluster a port (#584), which the
+    # total below states.
     gate = "gate 24a (e)"
     p = _pools_variant("ax7101_8x8", {"capture": 16, "render": 0},
                        {"pilot": True, "loopback": 72})
@@ -26343,7 +26485,7 @@ def _assert_overwide_pool_is_refused():
         cfg = eb.load_config(p)
         overlay = eb.emit_aem_overlay(cfg)
         counts = overlay["descriptor_counts"]
-        assert counts["AUDIO_CLUSTER"] == 8*(16+1+72), counts
+        assert counts["AUDIO_CLUSTER"] == 8*1 + 8*(16+1+72), counts
         names = nvm_shape.expected_names(counts)
         _check_names_refused(p, names, gate=gate)
         _check_rom_ceiling(cfg, overlay)
@@ -26371,27 +26513,28 @@ def test_d8_role_pools() -> None:
     static AUDIO_MAP falls through to the pool that can actually source the
     stream. The AX case (a board that routes NO audio pins) is the one the
     round exists for."""
-    # (a) the AX shape as shipped since #259: 0 physical, pilot, loopback 8.
-    #     Those are the complete live fabric pools. The listeners are
-    #     therefore empty-handed: the STREAM_PORT_INPUTs
-    #     exist and stay dynamically mapped (Milan 5.3.3.9) but truthfully
-    #     own ZERO local AUDIO_CLUSTER descriptors - the retired posture,
-    #     pinned.
+    # (a) the AX shape as shipped since #584: no capture channel, the FIRST
+    #     render channel only (render: 1, render_ports: first), pilot,
+    #     loopback 8. STREAM_PORT_INPUT 0 owns that render channel's one
+    #     cluster; ports 1-7 each own one `unrouted` cluster (Milan v1.2
+    #     5.3.3.8: a cluster, not a jack), and all stay dynamically mapped
+    #     (Milan 5.3.3.9).
     r = eb.build(CONFIGS["ax7101_8x8"], OUT)
     ovl = r["overlay"]
     check_port_layout(ovl, 8, 8)
     assert ovl["cluster_policy"] == "role-pools"
     assert ovl["physical_binding"]["physical_channels"] == \
-        {"capture": 0, "render": 0}, "the AX routes no audio pins"
+        {"capture": 0, "render": 1}, "the AX renders its first TDM channel alone (#584)"
     P_in, P_out = ovl["stream_ports"]["input"], ovl["stream_ports"]["output"]
-    assert all(p["clusters"] == 0 for p in P_in), P_in         # no pool at all
-    assert all(p["pool"] == [] for p in P_in), P_in
+    assert all(p["clusters"] == 1 for p in P_in), P_in         # one each, #584
+    assert [g["role"] for p in P_in for g in p["pool"]] == ["physical"] + ["unrouted"] * 7, P_in
     assert all(p.get("map_mode") == "dynamic" for p in P_in), P_in
     assert all(p["clusters"] == 9 for p in P_out), P_out       # 1 + 8
-    assert ovl["descriptor_counts"]["AUDIO_CLUSTER"] == 8*0 + 8*9 == 72
-    assert all(g["role"] != "physical" for p in P_in + P_out for g in p["pool"]), \
-        "a board with 0 routed channels must emit NO physical clusters"
-    # (b) the primary segment: an empty-handed listener has none (#259),
+    assert ovl["descriptor_counts"]["AUDIO_CLUSTER"] == 8*1 + 8*9 == 80
+    assert all(g["role"] != "physical" for p in P_out for g in p["pool"]), \
+        "a board with 0 routed capture channels must emit NO physical talker clusters"
+    # (b) the primary segment: listener 0's is its render channel, the other
+    #     listeners' their unrouted cluster (#584),
     #     and the talkers fall through to the first pool this BUILD can
     #     actually feed (task #65). LOOPBACK is still the pool the USER
     #     asked for (2026-07-28) and it comes back the moment
@@ -26402,7 +26545,7 @@ def test_d8_role_pools() -> None:
     #     talkers are map_mode dynamic (no AUDIO_MAP descriptors), so the
     #     identity lives in the DYNAMIC engine's power-on image
     #     (AEM_ODMAP_INIT_C).
-    assert all(p["primary_role"] is None for p in P_in)
+    assert [p["primary_role"] for p in P_in] == ["physical"] + ["unrouted"] * 7, P_in
     lane = (eb.load_config(CONFIGS["ax7101_8x8"])["interface"]
             ["cluster_fabric"]["loopback_lane"])
     want = "loopback" if lane else "pilot"
@@ -26426,9 +26569,9 @@ def test_d8_role_pools() -> None:
     assert byport[0][0] == "Loopback S0 ch 0" and byport[7][0] == "Loopback S7 ch 0"
     assert len({tuple(v) for v in byport.values()}) == 8, \
         "every talker port must offer a DIFFERENT loopback source set"
-    print(f"  [gate 24a] ax7101_8x8 role-pools: 72 AUDIO_CLUSTERs "
-          f"(8x empty-handed in, #259; 8x pilot1+loopback8 out), 0 physical "
-          f"because the board routes none, talker map -> {want} (fabric lane "
+    print(f"  [gate 24a] ax7101_8x8 role-pools: 80 AUDIO_CLUSTERs "
+          f"(in: the first render channel on port 0, 7x unrouted, #584; 8x "
+          f"pilot1+loopback8 out), 0 physical talker clusters, talker map -> {want} (fabric lane "
           f"{'on' if lane else 'off'}), 8 distinct loopback sources offered")
 
     _assert_physical_pool_reappears()
@@ -26451,12 +26594,11 @@ def _assert_render_lane_bounds_the_declared_width():
     wire-accountability gate exists to name. The bound is per LANE, and the
     lane follows from the DAC's presence and the declared bus.
 
-    A NARROWER lane is refused here too. Capture and render ride one serial
-    frame and the master serializer schedules its bits off the bus frame
-    position, so a TDM render lane is the full bus width or it is pruned;
-    `render: 4` on a tdm8 bus passed every named refusal and then failed
-    inside KL_tdm_render_master on FRAME_POS_W_P, which tells a config author
-    about an internal parameter rather than about the product rule."""
+    A NARROWER lane is a master's alone (#584). Capture and render ride one
+    serial frame; since #584 KL_tdm_render_master frames the bus's slots
+    (BUS_SLOTS_P) and stores the lane's, so a master lane renders exactly its
+    declared slots, and a codec-driven (slave) lane is still the full bus
+    width or pruned, refused by name rather than inside the serializer."""
     # (base config, physical_channels): each is past its own lane's width.
     for base, phys in (("ax7101_8x8", {"capture": 16, "render": 16}),
                        ("arty_4x4", {"capture": 2, "render": 3})):
@@ -26491,27 +26633,27 @@ def _assert_render_lane_bounds_the_declared_width():
                 "count: the render crossbar has no lane to project onto")
     finally:
         p.unlink()
-    # ...and the NARROW case, which is the one that used to reach the module.
-    # `render: 4` on the shipping tdm8 bus is inside the crossbar's key lane
-    # and inside the family width, so every bound above admits it; the rule it
-    # breaks is that both directions ride ONE frame. A tdm32 bus is the same
-    # rule seen from the other side: 8 is the widest lane the crossbar has and
-    # the bus is 32 slots, so that shape backs no render lane at all.
+    # ...and the NARROW case, `render: 4` on tdm8 and `render: 8` on tdm32: a MASTER lane renders exactly its
+    # declared slots since #584 (BUS_SLOTS_P); a codec-driven (slave) lane is the full bus width or pruned.
+    from unittest.mock import patch
     for base, phys, bus in (("ax7101_1x1_tdm8", {"capture": 8, "render": 4}, 8),
                             ("ax7101_8x8", {"capture": 8, "render": 8}, 32)):
         def _narrow(c, phys=phys):
             c["audio_interface"]["physical_channels"] = phys
         p = _variant(CONFIGS[base], _narrow)
         try:
-            try:
-                eb.load_config(p)
-            except eb.ConfigError as e:
-                assert "FULL bus width" in str(e), (base, phys, str(e))
-                assert f"{bus} slots" in str(e), (base, phys, str(e))
-            else:
-                raise AssertionError(
-                    f"{base} with physical_channels {phys} must be refused: a "
-                    "master render lane is the full bus width or it is pruned")
+            narrow = eb.load_config(p)
+            assert eb.render_slots(narrow) == phys["render"], (base, phys)
+            with patch.object(eb, "tdm_bus_master", return_value=False):
+                try:
+                    eb.load_config(p)
+                except eb.ConfigError as e:
+                    assert "FULL bus width" in str(e), (base, phys, str(e))
+                    assert f"{bus} slots" in str(e), (base, phys, str(e))
+                else:
+                    raise AssertionError(
+                        f"{base} with physical_channels {phys} on a slave bus must be "
+                        "refused: a slave render lane is the full bus width or it is pruned")
         finally:
             p.unlink()
     # The POSITIVE control: every tracked config's declared render width is
@@ -26529,13 +26671,14 @@ def _assert_render_lane_bounds_the_declared_width():
         seen[name] = (lane, want, eb.render_lane_base(cfg),
                       eb.render_slots(cfg))
     assert seen["ax7101_1x1_tdm8"] == ("tdm", 8, 2, 8), seen["ax7101_1x1_tdm8"]
-    assert seen["ax7101_8x8"] == ("tdm", 0, 2, 0), seen["ax7101_8x8"]
+    assert seen["ax7101_8x8"] == ("tdm", 1, 2, 1), seen["ax7101_8x8"]   # #584
     assert seen["arty_4x4"][:3] == ("i2s", 2, 0), seen["arty_4x4"]
     assert seen["arty_4x4"][3] == 0, "a DAC lane elaborates no TDM serializer"
     print("  [gate 24a] #447 render lane: the declared width is bounded by "
           "the LANE and not the family, a shape with no render endpoint "
-          "refuses a nonzero count, a TDM lane narrower than its own bus is "
-          f"refused with the full-bus-width rule, and every tracked config sits inside "
+          "refuses a nonzero count, a master TDM lane narrower than its bus renders "
+          f"its declared slots and a slave one is refused with the full-bus-width rule, "
+          f"and every tracked config sits inside "
           f"its own lane {seen}")
 
 
@@ -26569,12 +26712,19 @@ def test_d8_role_pools_reject() -> None:
         ("unknown pool key", "ax7101_8x8",
          lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
              "pools", {"pilot": True, "tdm": 8})),
-        # every pool zero: empty-handed STREAM_PORT_INPUTs are legal since
-        # #259, but a STREAM_PORT_OUTPUT with no cluster block still is not
-        # - a talker needs a source, so the refusal stands
+        # every pool zero: a STREAM_PORT_OUTPUT with no cluster block is
+        # refused by name, STREAM_PORT_CLUSTER_MINIMUM (Milan v1.2 5.3.3.8,
+        # #584); an input port never is, it owns one unrouted cluster
         ("all pools zero", "ax7101_8x8",
          lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
              "pools", {"pilot": False, "loopback": 0})),
+        # #584: render_ports is `every` or `first`, read by role-pools alone
+        ("unknown render_ports", "ax7101_8x8",
+         lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
+             "render_ports", "some")),
+        ("render_ports under another policy", "ax7101_8x8",
+         lambda c: c["audio_interface"].__setitem__(
+             "cluster_mapping", {"policy": "cap-at-interface", "render_ports": "first"})),
         ("unknown policy", "ax7101_8x8",
          lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
              "policy", "role-pool")),
@@ -26708,6 +26858,8 @@ def test_d10_cluster_names() -> None:
                     assert c["name"].split()[-1] in cnames, c
             elif c["role"] == "virtual":
                 assert c["name"].startswith("Virtual "), c
+            elif c["role"] == "unrouted":     # #584: an input port's, by its stream
+                assert c["direction"] == "input" and c["name"] == f"Unrouted S{c['port_index']}", c
             else:
                 assert c["role"] == "physical", c
                 assert c["name"].split()[0] in eb.IFACE_LABEL.values(), c
@@ -26808,8 +26960,8 @@ def test_d10_cluster_namer_paths() -> None:
     dropping `+ n`, and a physical namer that ignores channel_names each
     moved 56, 63 and 8 real names past every builder gate. Every name the
     builder produces for the loopback-bearing ax7101_8x8 (both directions:
-    its listeners are headless, and the golden records those empty ports
-    too) and for the channel_names config ax7101_1x1_tdm8 is therefore pinned
+    since #584 its listener port 0 owns its first render channel and ports 1-7
+    one unrouted cluster each) and for the channel_names config ax7101_1x1_tdm8 is therefore pinned
     in cluster_names_golden.json, generated from the implementation that a
     replay of every cluster_names() call proved byte-identical to the
     pre-refactor chain. Each of those three mutations fails here.
@@ -26840,7 +26992,7 @@ def test_d10_cluster_namer_paths() -> None:
                        "silently named as a loopback channel")
 
     # -- every known role still has a namer, and the table IS the dispatch ---
-    assert set(eb.CLUSTER_NAMERS) == {"physical", "virtual", "pilot", "loopback"}, \
+    assert set(eb.CLUSTER_NAMERS) == {"physical", "virtual", "pilot", "loopback", "input_loopback", "unrouted"}, \
         eb.CLUSTER_NAMERS
     for direction, roles in eb.PRIMARY_ROLE_ORDER.items():
         for role in roles:
@@ -28032,7 +28184,9 @@ def test_schema_11_configs_accepted_unchanged() -> None:
             legacy = eb.load_config(old)
         finally:
             old.unlink()
-        assert eb.emit_soc_argv(legacy) == eb.emit_soc_argv(tracked), name
+        # a split argv names the config's own image by the config's name, which is the file's (#665)
+        argv = lambda c: [a.replace(eb.ctrl_firmware_path(c), "<own image>") for a in eb.emit_soc_argv(c)]  # noqa: E731
+        assert argv(legacy) == argv(tracked), name
         assert legacy["model_id"] == tracked["model_id"], name
         images = [eb._entity_model_image(c, eb.emit_aem_overlay(c))["aem_desc.bin"]
                   for c in (tracked, legacy)]
@@ -30057,7 +30211,8 @@ def _name_boundary_variant(names: int) -> Path:
     listeners, talkers, sources = _NAME_BOUNDARY_SHAPES[names]
 
     def widen(cfg: dict) -> None:
-        """Copy the one stream line per direction, numbered."""
+        """Exercise the all-fabric backend's 128-record NAME block."""
+        cfg["control"]["placement"] = "all-fabric"
         streams = cfg["streams"]
         first_in, first_out = streams["listeners"][0], streams["talkers"][0]
         streams["listeners"] = [dict(first_in, name=f"Stream In {k}") for k in range(listeners)]
@@ -30462,6 +30617,7 @@ def test_split_record_space_bounds_the_split_output() -> None:
 
 if __name__ == "__main__":
     from test_declarations import test_declaration_contracts
+    from test_input_loopback import test_input_loopback_contract
     from test_clock_contract import (
         test_baremetal_clock_contract, test_builder_clock_source, test_extra_sweep_clocks,
         test_extra_sweep_invocation, test_sim_clock, test_tap_clock_docs,
@@ -30591,7 +30747,8 @@ if __name__ == "__main__":
                test_pp_shadow_audio_unit_rates_match_config,
                test_descriptor_fields_name_this_device,
                test_name_count_fits_the_nvm_name_block,
-               test_split_record_space_bounds_the_split_output)):
+               test_split_record_space_bounds_the_split_output,
+               test_input_loopback_contract)):
         print(f"{fn.__name__}:")
         before = len(SKIPPED)
         fn()

@@ -246,17 +246,23 @@ class Ledgered:
 #: fixture's is refused at 61.0, its entry at 60.5 with the largest legal record's cut on the composed train (#665),
 #: 60.0 with the map edits' commit through the EDIT window (#923) composed
 #: on GET_AS_PATH's read and SRP's Talker declarations, 59.5 with those alone (#897), 59.0 before them, the cap #894's
-#: ruling of 2026-11-13 raised the owner's 58.5 to for the composed image. The target platform's 8x8 two-interface
-#: image is refused at 63.5, its entry at 63.0 with each AAF Stream Input's current format written into its
-#: receive-monitor context (#946) on the composed flip train, 62.5 with the StreamIDs held with their latest Talker
+#: ruling of 2026-11-13 raised the owner's 58.5 to for the composed image; its 8x8 one-interface image is refused at
+#: 58.0, its entry at 57.5 on the post-flip composition train (#956, #957, #950, #954, #948, #584, #969, #973, #972),
+#: 57.0 with each 8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584). The target platform's 8x8 two-interface image is
+#: refused at 65.0, its entry at 64.5 on the post-flip composition train, 64.0 with each 8x8 STREAM_PORT_INPUT's
+#: AUDIO_CLUSTER (#584), 63.5 with the Talkers SRP keeps for StreamIDs no binding holds (#969) on the composed flip
+#: train, 63.0 with each AAF Stream Input's current format written into its receive-monitor
+#: context (#946), 62.5 with the StreamIDs held with their latest Talker
 #: kind (#925) composed on the flip train's other changes, 62.0 with the map edits' commit (#923) before them:
 #: 60.5, the owner's decision's cap (#665), which #895's ruling of 2026-11-14 ledgers for the image with SRP's Talker
 #: declarations on the tiers, #897's ruling of 2026-11-15 takes for the image with GET_AS_PATH's read on them and the
 #: owner's decision of 2026-11-15 for AECP's REBOOT on them (#871), 61.0 with the PHY poll (#919), and 61.5 measured
 #: on the composed flip train before the commit (#665). Its 8x8 one-interface image, a product image, is refused at
-#: 58.5, its entry at 58.0 by the same rule: 56.5 with #895's declarations and the PHY poll (#919), 57.0 on the
-#: composed train before the commit, 57.5 with it, 58.0 with the largest legal record's cut and the hot list relearned
-#: on it (#665). The platform's image is linked at
+#: 60.0, its entry at 59.5 on the post-flip composition train, 59.0 with each 8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER
+#: (#584), 58.5 by the same rule with a waiting SET_STREAM_FORMAT's check made again and the source port's
+#: Asking Failed (#950, #954), and by the same rule with the Talkers SRP keeps (#969): 56.5 with #895's declarations
+#: and the PHY poll (#919), 57.0 on the composed train before the commit, 57.5 with it, 58.0 with the largest legal
+#: record's cut and the hot list relearned on it (#665). The platform's image is linked at
 #: every point with the override its point takes, against this ledger, by tb/verilator/ctrl_split_boot/plat_ledger.py,
 #: so a stale ctrl_plat size or a plan past its tiles is refused where it happens.
 #: The gPTP-in-firmware images (#884's ruling of 2026-11-21, item 4: the memory at 8x8 and above accepted as debt
@@ -267,27 +273,51 @@ class Ledgered:
 #: CTRL_PLAT_GPTP), the image of an SoC built --sw-gptp, known by its ctrl_plat, the adapter one of its members.
 LEDGERED: dict[str, Ledgered] = {
     "8x8-one-interface-gptp": Ledgered("8x8, one interface, gPTP in firmware",
-                                       ((STAGE_SYMBOL, 13_594), ("image_allocation", 8), ("image_gptp", 1_104)),
-                                       59.0, "#884's ruling of 2026-11-21, item 4: the gPTP ports' 3.0 RAMB36 (about "
-                                             "12 KB of rom, 1 KB of sram) over the 56.0 this image plans without "
-                                             "them, accepted as debt owed to the cold-code-to-flash work (S14) or a "
+                                       ((STAGE_SYMBOL, 14_250), ("image_allocation", 8), ("image_gptp", 1_104)),
+                                       61.5, "#884's ruling of 2026-11-21, item 4: the gPTP ports' 3.0 RAMB36 (about "
+                                             "12 KB of rom, 1 KB of sram) over the 58.5 this image plans without "
+                                             "them (3.0 over 56.0 before dev-soft-core-optimisation 287bf06f), "
+                                             "accepted as debt owed to the cold-code-to-flash work (S14) or a "
                                              "second hart's own memory; fit and timing gate"),
     "8x8-two-interfaces-gptp": Ledgered("8x8, two interfaces, gPTP in firmware",
-                                        ((STAGE_SYMBOL, 13_594), ("image_allocation", 16), ("image_gptp", 2_152)),
-                                        64.0, "#884's ruling of 2026-11-21, item 4: the two gPTP ports' 3.5 RAMB36 "
-                                              "over the 60.5 of the size fixture's 8x8 two-interface entry, "
+                                        ((STAGE_SYMBOL, 14_250), ("image_allocation", 16), ("image_gptp", 2_152)),
+                                        66.5, "#884's ruling of 2026-11-21, item 4: the two gPTP ports' 4.0 RAMB36 "
+                                              "over the 62.5 of the size fixture's 8x8 two-interface entry (3.5 "
+                                              "over 60.5 before dev-soft-core-optimisation 287bf06f), "
                                               "accepted as debt owed to the cold-code-to-flash work (S14) or a "
                                               "second hart's own memory; fit and timing gate"),
     "platform-8x8-one-interface-gptp": Ledgered("target platform's 8x8, one interface, gPTP in firmware",
-                                                ((STAGE_SYMBOL, 13_594), ("ctrl_plat", 20_160)), 62.0,
+                                                ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 20_416)), 64.5,
                                                 "#884's ruling of 2026-11-21, item 4: the gPTP port's 3.5 RAMB36 "
-                                                "(12,664 B of rom, 1,168 B of sram) over the 58.5 of the platform's "
-                                                "8x8 one-interface entry, 152,072 B of rom and 99,392 B of sram, "
-                                                "ctrl_plat at its measured 20,160 B, accepted as debt owed to the "
+                                                "(12,648 B of rom, 1,168 B of sram) over the 61.0 of the platform's "
+                                                "8x8 one-interface entry, 160,536 B of rom and 101,392 B of sram, "
+                                                "ctrl_plat at its measured 20,416 B, accepted as debt owed to the "
                                                 "cold-code-to-flash work (S14) or a second hart's own memory; fit "
                                                 "and timing gate"),
-    "8x8-two-interfaces": Ledgered("8x8, two interfaces", ((STAGE_SYMBOL, 13_594), ("image_allocation", 16)),
-                                   60.5, "lane S14, the hybrid XIP (#665 decision D3, rulings 6412739248 and "
+    "8x8-one-interface": Ledgered("8x8, one interface", ((STAGE_SYMBOL, 14_250), ("image_allocation", 8)),
+                                  58.5, "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 57.0 since "
+                                        "#584 gave each 8x8 STREAM_PORT_INPUT an AUDIO_CLUSTER (Milan v1.2 5.3.3.8): "
+                                        "131,368 B of rom and 98,672 B of sram, its arms up to 132,152 B of rom "
+                                        "(declaring-outputs), past the 56 it held within, by the "
+                                        "owner's rule of 2026-11-15 (#923's ruling of 2026-11-16): ROM debt of one "
+                                        "RAMB36 owed to the hybrid XIP lane's issue; 57.5 on the post-flip composition "
+                                        "train (#956, #957, "
+                                        "#950, #954, #948, #584, #969, #973, #972): its declaring-outputs arm "
+                                        "plans 133,128 B of rom and 98,848 B of sram at 57.5, the other arms and "
+                                        "plants 57.0, by the same rule: ROM debt of 1.5 RAMB36 owed to the hybrid XIP "
+                                        "lane's issue; 58.0 "
+                                        "with #977's drain charge, sink index and lwSRP's end-station options "
+                                        "composed on that train: every arm plans 136,168 to 136,952 B of rom "
+                                        "within 137,216 and 98,880 to 98,944 B of sram at 58.0, by the same "
+                                        "rule: ROM debt of 2.0 RAMB36 owed to the hybrid XIP lane's issue; 58.5 with "
+                                        "#977's last-octet sets "
+                                        "of the kept list and the held table and their copies, which #969's rule "
+                                        "of a kept record within the bound one needs: its arms plan 136,846 to "
+                                        "137,630 B of rom and 98,944 to 98,952 B of sram, answering-ports and "
+                                        "declaring-outputs past the 137,216 B 58.0 holds, by the same rule: ROM "
+                                        "debt of 2.5 RAMB36 owed to the hybrid XIP lane's issue"),
+    "8x8-two-interfaces": Ledgered("8x8, two interfaces", ((STAGE_SYMBOL, 14_250), ("image_allocation", 16)),
+                                   62.5, "lane S14, the hybrid XIP (#665 decision D3, rulings 6412739248 and "
                                          "6425357821); 58.0 since a TX record's commit judges its own move, "
                                          "+112 to 120 B an image, with tsn-c-stack 715589c; 58.5, the cap of the "
                                          "owner's decision of 2026-11-12, since the KLJ3 stage's sram takes a 56th "
@@ -295,23 +325,43 @@ LEDGERED: dict[str, Ledgered] = {
                                          "of the 58.0 allowance, one half tile, 528 B of sram past 55 granules "
                                          "(#665); 59.0 with the control loop's tiers composed on it (#894), the "
                                          "fallback of #894's ruling of 2026-11-13 on the tier-1 rows, item 2: the "
-                                         "cap raised to 59.0 as debt owed to S14, no hold; SRP's Talker "
+                                         "cap raised to 59.0 as debt owed to the hybrid XIP lane's issue, no hold; "
+                                         "SRP's Talker "
                                          "declarations plan within it (#895); 59.5 with GET_AS_PATH's read "
                                          "composed on them (#897): the CPU budget harness's arms on it, the size "
                                          "fixture with their test ports, need 127,096 to 127,416 B of rom, past "
                                          "the 126,976 B 59.0 holds, so the entry is raised to the next half tile "
-                                         "as named debt owed to S14 by the owner's decision of 2026-11-15 "
+                                         "as named debt owed to the hybrid XIP lane's issue by the owner's decision of "
+                                         "2026-11-15 "
                                          "(#665): an image past its entry raises it; 60.0 with the map edits' "
                                          "commit through the EDIT window composed on them (#923): every arm's "
                                          "fixture needs 129,920 to 130,424 B of rom, past the 129,024 B 59.5 "
                                          "holds, by the owner's rule of 2026-11-15 (#923's ruling of 2026-11-16, "
-                                         "#665's of 2026-11-17): ROM debt of 4.0 RAMB36 owed to S14; 60.5 with "
+                                         "#665's of 2026-11-17): ROM debt of 4.0 RAMB36 owed to the hybrid XIP lane's "
+                                         "issue; 60.5 with "
                                          "the largest legal record's cut on that train (#665): the harness's "
                                          "answering-ports arm needs 131,128 B of rom, 56 B past the 131,072 B "
                                          "60.0 holds, by the same rule (#665's ruling of 2026-11-17, amended): "
-                                         "ROM debt of 4.5 RAMB36 owed to S14"),
+                                         "ROM debt of 4.5 RAMB36 owed to the hybrid XIP lane's issue; 61.5 with each "
+                                         "8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584): the fixture needs 132,880 B of "
+                                         "rom and 116,064 B of sram, its arms up to 133,696 B and 116,080 B "
+                                         "(declaring-outputs; answering-ports and the saved-state harness's guard "
+                                         "probe also past 61.0), the stage 14,250 B, by the same rule: ROM debt of "
+                                         "5.5 RAMB36 owed to the hybrid XIP lane's issue; 62.0 with #977's drain "
+                                         "charge, sink index, "
+                                         "lwSRP's end-station options and the kept list's and held table's "
+                                         "last-octet sets composed on the post-flip train: its arms plan 136,386 "
+                                         "to 137,206 B of rom within 137,216 and 116,536 to 116,544 B of sram, by "
+                                         "the same rule: ROM debt of 6.0 RAMB36 owed to the hybrid XIP lane's issue; "
+                                         "62.5 with #977's pin "
+                                         "of tsn-c-stack f71c8870 (its ACMP completion cut, 512 B of rom an "
+                                         "image) and the hot list relearned on it: its arms plan 136,912 to "
+                                         "137,728 B of rom and 116,544 to 116,608 B of sram, answering-ports, "
+                                         "answering-every-port and declaring-outputs past the 137,216 B 62.0 "
+                                         "holds, by the same rule: ROM debt of 6.5 RAMB36 owed to the hybrid XIP "
+                                         "lane's issue"),
     "platform-8x8-two-interfaces": Ledgered("target platform's 8x8, two interfaces",
-                                            ((STAGE_SYMBOL, 13_594), ("ctrl_plat", 21_568)), 63.0,
+                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 22_080)), 65.5,
                                             "lane S14, the hybrid XIP (#665 decision D3: the boot and the CSR "
                                             "policy are cold code; ruling 6505997821, amending 6425357821 for this "
                                             "image); 60.0, capped at 60.5, by the owner's decision of 2026-11-12 "
@@ -328,7 +378,7 @@ LEDGERED: dict[str, Ledgered] = {
                                             "poll and its 1000BASE-T-only advertisement on that image (#919, "
                                             "#840), 652 B of rom past 60.5 and ctrl_plat 64 B more, by the "
                                             "owner's rule of 2026-11-15 (#923's ruling of 2026-11-16): ROM debt "
-                                            "of 5.0 RAMB36 owed to S14; the "
+                                            "of 5.0 RAMB36 owed to the hybrid XIP lane's issue; the "
                                             "saved-state store's name marks over layout 3's id space and its step "
                                             "a pass (#920), 296 B more rom; 61.5 measured on the composed flip train "
                                             "before the commit below (#665), 135,720 B of rom; and 62.0 with "
@@ -342,7 +392,8 @@ LEDGERED: dict[str, Ledgered] = {
                                             "granule, 61.0 at #925's head; and 62.5 with them on the composed "
                                             "train, 138,560 B of rom and 115,440 B of sram, 752 B past the 56 "
                                             "granules 62.0 held, ctrl_plat at its measured 21,504 B, by the same "
-                                            "rule: debt of 6.5 RAMB36 owed to S14; ctrl_plat 64 B more with SRP's "
+                                            "rule: debt of 6.5 RAMB36 owed to the hybrid XIP lane's issue; ctrl_plat "
+                                            "64 B more with SRP's "
                                             "record of the STREAM_OUTPUT notices (#936) on that train, 21,568 B, "
                                             "and with the largest legal record's cut and the hot list relearned "
                                             "on it (#665) its rom 139,048 B, within the 62.5; and 63.0 with each "
@@ -350,9 +401,36 @@ LEDGERED: dict[str, Ledgered] = {
                                             "context (#946) on that train, 140,008 B of rom and 115,504 B of sram, "
                                             "744 B past the 139,264 B of rom 62.5 holds beside them, ctrl_plat "
                                             "unchanged at 21,568 B, by the same rule: debt of 7.0 RAMB36 owed to "
-                                            "S14"),
+                                            "S14; 64.0 with each 8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584), "
+                                            "142,120 B of rom and 117,312 B of sram against 140,784 B and "
+                                            "115,504 B at its base, ctrl_plat unchanged, by the same rule: debt of "
+                                            "8.0 RAMB36 owed to the hybrid XIP lane's issue; and 63.5 with the Talkers "
+                                            "SRP keeps for "
+                                            "StreamIDs no binding holds (#969) on the flip train, 141,720 B of "
+                                            "rom, 408 B past the "
+                                            "141,312 B of rom 63.0 holds beside 115,760 B of sram, ctrl_plat at "
+                                            "its measured 21,824 B, by the same rule: debt of 7.5 RAMB36 owed to "
+                                            "S14; and 64.5 on the post-flip composition train (#956, #957, #950, "
+                                            "#954, #948, #584, #969, #973, #972), 143,368 B of rom and 117,632 B "
+                                            "of sram, ctrl_plat at its measured 21,888 B, by the same rule: debt "
+                                            "of 8.5 RAMB36 owed to the hybrid XIP lane's issue; still 64.5 with #977's "
+                                            "drain charge and "
+                                            "sink index composed on that train, 145,048 B of rom and 117,696 B of "
+                                            "sram, ctrl_plat at its measured 21,952 B; and 65.0 with the kept "
+                                            "list's and held table's last-octet sets (#977), 145,736 B of rom, "
+                                            "328 B past the 145,408 B 64.5 holds beside 117,760 B of sram, "
+                                            "ctrl_plat at its measured 22,016 B, by the same rule: debt of 9.0 "
+                                            "RAMB36 owed to the hybrid XIP lane's issue; and 65.5 with contract 2.5 "
+                                            "(#884: the gptp channel's table entries, the TIMESTAMP event and the "
+                                            "face's gPTP answer port) on dev-soft-core-optimisation 287bf06f, "
+                                            "147,512 B of rom and 117,824 B of sram, ctrl_plat at its measured "
+                                            "22,080 B (64 B more), by the same rule (#884's ruling of 2026-11-29, "
+                                            "item 2): debt of 9.5 RAMB36 owed to the hybrid XIP lane's issue, fit "
+                                            "and timing owed at the next 8x8/2if route; #1002 moves this entry to "
+                                            "the same figure, and whichever merges second re-measures it, the two "
+                                            "moves not stacking"),
     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
-                                           ((STAGE_SYMBOL, 13_594), ("ctrl_plat", 19_008)), 58.5,
+                                           ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_264)), 61.0,
                                            "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 56.5, "
                                            "a product image, with SRP's Talker declarations (#895) and the PHY "
                                            "poll and its 1000BASE-T-only advertisement (#919, #840), 1,132 B of "
@@ -369,14 +447,40 @@ LEDGERED: dict[str, Ledgered] = {
                                            "ctrl_plat at its measured 18,944 B; 58.0 with the largest legal "
                                            "record's cut and the hot list relearned on it on that train with "
                                            "#936 (#665), 137,472 B of rom, 256 B past the 137,216 B 57.5 holds, "
-                                           "by the same rule: ROM debt of 2.0 RAMB36 owed to S14; still 58.0 "
+                                           "by the same rule: ROM debt of 2.0 RAMB36 owed to the hybrid XIP lane's "
+                                           "issue; still 58.0 "
                                            "with each AAF Stream Input's current format written (#946), "
-                                           "138,432 B of rom, ctrl_plat unchanged, and 139,208 B of rom at "
-                                           "dev-soft-core-optimisation 59b09884; 58.5 with contract 2.5 (#884's "
-                                           "ruling of 2026-11-21, item 4: the gptp channel's table entries and the "
-                                           "face's gPTP answer port), 139,408 B of rom, 144 B past the 139,264 B "
-                                           "58.0 holds, ctrl_plat 64 B more at 19,008 B, by the same rule: ROM "
-                                           "debt of 2.5 RAMB36 owed to S14"),
+                                           "138,432 B of rom, ctrl_plat unchanged; 58.5 with a waiting "
+                                           "SET_STREAM_FORMAT's running check made again (#950) and ACMP's "
+                                           "source port's Listener Asking Failed (#954), 139,304 B of rom, 40 B "
+                                           "past the 139,264 B 58.0 holds, ctrl_plat unchanged, by the same rule: "
+                                           "ROM debt of 2.5 RAMB36 owed to the hybrid XIP lane's issue; 59.0 with each "
+                                           "8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584), 140,544 B of rom and 99,904 "
+                                           "B of sram against 139,208 B and 98,160 B at its base, the stage 14,250 B, "
+                                           "ctrl_plat unchanged, by the same rule: ROM debt of 3.0 RAMB36 owed to "
+                                           "S14; and 58.5 with the Talkers SRP keeps for StreamIDs no binding "
+                                           "holds (#969) on the flip train, 140,136 B of rom, 872 B past the "
+                                           "139,264 B 58.0 holds, and 98,288 B of sram, ctrl_plat at its "
+                                           "measured 19,072 B, by the same rule: ROM debt of 2.5 RAMB36 owed to "
+                                           "S14; and 59.5 on the post-flip composition train (#956, #957, #950, "
+                                           "#954, #948, #584, #969, #973, #972), 141,616 B of rom and 100,096 B "
+                                           "of sram, ctrl_plat at its measured 19,136 B, by the same rule: ROM "
+                                           "debt of 3.5 RAMB36 owed to the hybrid XIP lane's issue; and 60.5 with "
+                                           "#977's drain charge, "
+                                           "sink index and lwSRP's end-station options composed on that train, "
+                                           "145,448 B of rom, 1,064 B past the 144,384 B 59.5 holds, and 100,160 "
+                                           "B of sram, ctrl_plat at its measured 19,200 B, by the same rule: ROM "
+                                           "debt of 4.5 RAMB36 owed to the hybrid XIP lane's issue; still 60.5 with "
+                                           "the kept list's and "
+                                           "held table's last-octet sets (#977), 146,128 B of rom and 100,224 B "
+                                           "of sram, ctrl_plat at its measured 19,264 B; and 61.0 with #977's "
+                                           "delivery bound (one binding change or loss completion a delivery, "
+                                           "none in a pass that carries a record alone) and the hot list "
+                                           "relearned on it, 147,712 B of rom, 256 B past the 147,456 B 60.5 "
+                                           "holds, and 100,224 B of sram, ctrl_plat at its measured 19,264 B, by "
+                                           "the same rule: ROM debt of 5.0 RAMB36 owed to the hybrid XIP lane's "
+                                           "issue; still 61.0 with contract 2.5 (#884) on dev-soft-core-optimisation "
+                                           "287bf06f, 147,888 B of rom and 100,224 B of sram, ctrl_plat unchanged"),
 }
 
 

@@ -92,14 +92,19 @@ static bool locked(void *ctx, uint64_t *owner)
 }
 
 // Milan v1.2 5.5.4.1: a source's destination is valid once MAAP holds its
-// interface's range, address base + n (maap_csr.h)
+// interface's range, address base + n (maap_csr.h). Table 5.47: a Listener
+// Asking Failed is registered for its stream while SRP's registrar on its
+// interface holds a Listener for it that is not Ready or Ready Failed, the
+// registration GET_STREAM_INFO reads (ctrl_app_aecp.c, output; #943, #954)
 static void source(void *ctx, unsigned n, struct acmp_source_state *out)
 {
 	struct ctrl_plat *p = ctx;
-	const struct ctrl_plat_allocation *a = &p->allocation[p->acmp.source_interface[n]];
+	const unsigned interface = p->acmp.source_interface[n];
+	const struct ctrl_plat_allocation *a = &p->allocation[interface];
+	const struct srp_interface *srp = &p->srp.ifs[interface];
 	out->dest_mac_valid = a->valid && n < a->count;
 	out->stream = (struct acmp_stream){stream_id(p, n), a->base + n, (uint16_t)p->env->policy->sr_vid};
-	out->asking_failed = false;
+	out->asking_failed = srp->listener_present[n] && !srp->registered[n];
 }
 
 // SRP's request, persistence and change notices are the wrappers' (the SRP
@@ -127,6 +132,13 @@ static uint32_t random_value(void *ctx)
 	return mbx_now_ms();
 }
 
+// The clock of ADP's seed (adp_mbx.h, THE DRAW): the flash driver's microseconds as they are asked
+static uint32_t adp_clock(void *ctx)
+{
+	const struct ctrl_plat *p = ctx;
+	return (uint32_t)p->env->flash->now_us(p->env->flash->ctx);
+}
+
 // ---- the receive monitor's formats on the datapath CSR window (#946) -------
 //
 // The monitor judges every PDU of a stream above 0 against its context's
@@ -150,8 +162,8 @@ static uint32_t random_value(void *ctx)
 
 #define STREAM_INPUT 5u  // IEEE 1722.1-2021 Table 7-1
 
-// The face's change and applied ports this wraps, and whether the core is
-// doing a waiting change again: the applied port found it applied
+// The face's change and applied ports this wraps, and whether the core's next
+// change is a waiting one the applied port found applied
 static struct {
 	void (*changed)(void *, enum aecp_change, uint16_t, uint16_t);
 	bool (*applied)(void *);
@@ -189,8 +201,10 @@ static bool sinks_of(enum aecp_change kind, uint16_t type, uint16_t index, bool 
 }
 
 // The face's applied port, wrapped: a waiting change that would move a bound
-// input's context is not applied. Applied, the core does it again at once,
-// before any other port (aecp.c, the waiting command: the change it noted)
+// input's context is not applied. Applied, the core's next change is that
+// one, the change it noted: done again, or, refused by the checks it makes
+// again first (a SET_STREAM_FORMAT's running check), given with the values in
+// force, which its contexts hold (aecp.c, the waiting command; #950)
 static bool sink_applied(void *ctx)
 {
 	const struct aecp *core = &ctrl_plat.aecp.core;
@@ -202,7 +216,8 @@ static bool sink_applied(void *ctx)
 
 // The face's change port, wrapped: a change the core keeps, one done again or
 // one the face applied (else the core waits, the change undone), moves its
-// contexts now
+// contexts now; a waiting one refused once applied writes them at the values
+// in force
 static void sink_changed(void *ctx, enum aecp_change kind, uint16_t type, uint16_t index)
 {
 	bool redo = sinks.redo;
@@ -437,6 +452,7 @@ enum ctrl_plat_stage ctrl_plat_boot(const struct ctrl_plat_env *env)
 	if (!compose(p)) {
 		return reach(p, CTRL_PLAT_COMPOSE, "Milan split: composition refused; entity disabled\r\n");
 	}
+	adp_mbx_set_clock(adp_clock, p);
 	// The console's poll, before SRP's two. It is refused only by a full table,
 	// and ctrl_app_attach_srp below refuses unless two more slots are free, so
 	// a composition that leaves the console no slot stops at SRP, by name

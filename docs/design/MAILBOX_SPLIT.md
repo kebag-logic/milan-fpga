@@ -2,7 +2,7 @@
 # Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0)
 
 Status: **F0 implemented behind a default-off build switch.**
-The all-fabric build is unchanged and remains the shipping image.
+The all-fabric build remains available behind its placement switch.
 
 This page designs the fabric's contract with the control-plane firmware.
 The split integrates before P3.
@@ -29,9 +29,9 @@ Lane S6 adds [the placement switch](#the-placement-switch).
 The `--ctrl-mailbox` SoC connects the mailbox to it.
 
 The [placement contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines the transition and end state.
-All-fabric stays the shipping default until F2 to F5 acceptance.
+The split placement ships since the flip (#665 S13).
 
-That acceptance covers all streams, counters and the audio soak.
+All-fabric stays built and gated until the full qualification (NFR-SCOUT-02).
 
 The owner decisions of 2026-10-05 on [#640](https://github.com/kebag-logic/milan-fpga/issues/640) define the interface.
 So does the directive on [#665](https://github.com/kebag-logic/milan-fpga/issues/665).
@@ -141,7 +141,7 @@ fields sit at fixed bit positions, so its meaning never depends on the host's
 byte order. Frame bytes travel four to a ring word in little-endian lanes:
 frame byte k is ring word k/4, bits 8*(k%4)+7 down to 8*(k%4). Wire fields
 inside a frame keep network order, and the TSN stack's wire layer
-([`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/wire.h)) reads them byte by byte. A
+([`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/wire.h)) reads them byte by byte. A
 big-endian hard core reads the same values as the RISC-V.
 
 ## Rings, records and events
@@ -451,7 +451,8 @@ flowchart TB
   window base from the SoC's generated memory map (`CTRL_MBX_BASE`); the host
   implementation drives the mailbox model and counts every access.
 - **lwSRP's port layer** is provided here, with lwSRP's own prototypes, as
-  of lwSRP `08ee86e812a0eb5e1dc6cd61b494d8baf3491348` (fetched from
+  of lwSRP `d1bb4f4e5954af6dabe7f210a6bf7adbb76bdd6b`, unchanged at the pin
+  `e27b34c9231abaa862bdb73f807238b330aa4c51` (fetched from
   `https://github.com/kebag-logic/lwSRP` and checked out at that revision;
   the host test's lwSRP arm refuses another revision or an edited `src/`):
   `shlan_malloc`, `shlan_calloc` and `shlan_free` on a static block pool, and
@@ -514,7 +515,7 @@ flowchart TB
   there (`CTRL_MBX_WFI`, which also needs the SoC's `ctrl_mbx` interrupt
   source and the CPU's interrupt mask enabled) never strands an owed frame.
 - **A protocol is a ports-and-adapters module**, as lwSRP is. The ADP core
-  ([`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/adp.h), the
+  ([`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/adp.h), the
   [TSN stack's](../../third_party/tsn-c-stack) since #697) knows no mailbox: it calls a
   send port, one timer per interface, the gPTP pair, the link level and a
   seed. The mailbox adapter maps those onto the driver; a test maps them onto
@@ -533,7 +534,15 @@ One instance per AVB interface implements Milan v1.2 5.6.3 over the IEEE
 - ENTITY_AVAILABLE on its schedule: a random TMR_DELAY (0 to 2 s at startup
   with the link up, 5.6.3.5.2; 0 to 4 s otherwise), the frame, then
   TMR_ADVERTISE (5 s, 5.6.3.5.9), with available_index incremented after each
-  frame sent (IEEE 1722.1-2021 6.2.2.15; Figure 6-2, WAITING);
+  frame sent (IEEE 1722.1-2021 6.2.2.15; Figure 6-2, WAITING); the first after
+  a link-up comes within the entity's declared 6.0 s discovery time, derived
+  term by term in [FR_NFR.md](../reference/FR_NFR.md#211-the-declared-discovery-time)
+  (#970), the draw its largest term and the boot path none (#972);
+- the seed of the draw, taken afresh on each transition out of DOWN and at no
+  duplicate or disabled LINK_UP: the sum of
+  the MAC address and the platform's microsecond clock, mixed with the entity ID and the interface (`adp_mbx.h`,
+  THE DRAW; IEEE 1722.1-2021 6.2.4.2.2), so entities powered up together draw
+  apart (Milan v1.2 Table 5.49);
 - the ENTITY_DISCOVER answer for entity_id 0 or this entity, in WAITING
   (5.6.3.1, 5.6.3.5.4);
 - the re-advertise on a grandmaster change (5.6.3.5.7);
@@ -623,7 +632,7 @@ F0's advertiser checks do not establish this listener timing.
 F2 adds an opt-in [bare-metal MAAP owner](../../sw/firmware/ctrl/maap/README.md).
 Its H-MAAP tests use the FC channel and the existing AAF/CRF CSR allocation output.
 The page records Annex B coverage, per-event work and host timing assumptions.
-The shipping all-fabric placement remains unchanged.
+The all-fabric placement remains available.
 F3 composes it with ADP and ACMP in one app
 ([the composition](../../sw/firmware/ctrl/README.md#the-composition)).
 
@@ -686,7 +695,7 @@ nothing else pending:
 | TMR_DELAY expiry | 39 | ENTITY_AVAILABLE committed, TMR_ADVERTISE armed |
 | TMR_ADVERTISE expiry | 11 | TMR_DELAY armed |
 | GM_CHANGE | 11 | TMR_DELAY armed |
-| LINK_UP / LINK_DOWN | 11 / 9 | TMR_DELAY armed / timer stopped |
+| LINK_UP / LINK_DOWN | 12 / 9 | TMR_DELAY armed / timer stopped |
 | SHUTDOWN | 29 | ENTITY_DEPARTING committed |
 
 The figures are `ADP_MBX_LAT_*`, `ADP_MBX_PASS_MAX`, `ADP_MBX_EVT_ACCESSES`
@@ -712,7 +721,7 @@ the core in the [TSN stack](../../third_party/tsn-c-stack) (#697), the
 adapter and the binding owner in
 [`sw/firmware/ctrl/acmp`](../../sw/firmware/ctrl/acmp).
 
-- **The core** ([`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/acmp.h)) knows no
+- **The core** ([`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/acmp.h)) knows no
   mailbox. It implements every listener transition of Table 5.30 (5.5.3.5.1
   to 5.5.3.5.48) per sink, the talker's answers of 5.5.4, the discovery
   machine of Table 5.54 (5.6.4.5.1 to 5.6.4.5.4), the timers of Tables 5.26
@@ -1287,9 +1296,10 @@ them:
   as the processor does (`KL_srp_talker_fsm.sv`, the record capture). A Leave
   lwSRP refuses (its participant holding an MRPDU the ring refused) keeps the
   bit set and the withdrawal owed until lwSRP takes it. A
-  changed destination is declared two nominal longest LeaveAll periods, 1.5
-  LeaveAllTime each, after the Leave (IEEE 802.1Q-2018 35.2.2.8, 10.7.4.3;
-  #951); Milan v1.2 Table 4.3's further tolerance, a leavealltimer up to
+  changed destination reaches the wire within two nominal longest LeaveAll
+  periods, 1.5 LeaveAllTime each, of the Leave's request, its JoinTime and THE
+  TRANSMIT's terms counted inside them (IEEE 802.1Q-2018 35.2.2.8, 10.7.4.3;
+  #951, #956); Milan v1.2 Table 4.3's further tolerance, a leavealltimer up to
   15.5 s, is not covered. The CRF talker's C-TAG reads this level. Its
   frames leave under the licence, which needs a declaration in both
   placements; with policing off (the AAF bypass or lwSRP disabled) both
@@ -1596,8 +1606,8 @@ Both placements build from one tree, one recipe and one config file.
 
 | Placement | `control.placement` | `CTRL_SPLIT_P` | The SoC |
 |---|---|---|---|
-| all-fabric, the default until the flip | absent or `all-fabric` | 0, not emitted | no mailbox |
-| split | `split` | 1 | `--ctrl-mailbox --ctrl-firmware` |
+| all-fabric | absent or `all-fabric` | 0, not emitted | no mailbox |
+| split, the AX7101 configs' since the flip (#665 S13) | `split` | 1 | `--ctrl-mailbox --ctrl-firmware` |
 
 The builder emits the split's flags and states `CTRL_SPLIT_P` in
 `datapath_params()`. Builder gate 23m holds the SoC's binding to that
@@ -1801,13 +1811,16 @@ defects, its parallel gate and the two-placement simulation are local.
 
 ### The split image's identity
 
-Until the flip (S13) VERSION stays `0x0002_0060` in both placements, so a split
-image is identified another way (#665, decision D2):
+Since the flip (#665) a split image reads VERSION `0x0003_0060` and an all-fabric
+one `0x0002_0060`. Before it VERSION was `0x0002_0060` in both, so a split image
+is also identified another way (#665, decision D2):
 
 - **The recipe.** `endstation_builder.py <config> --placement split` builds a
   shipped config at the split placement without editing it. Its shape artifacts
-  are the all-fabric build's byte for byte, and it writes no tracked file
-  (builder gate 23o).
+  are the all-fabric build's byte for byte but for one field: the ENTITY's
+  `firmware_version` (3.96.0 against 2.96.0, from VERSION's major), in the AEM
+  overlay (`aem_overlay.json`) and the AEM ROM (`aecp_aem_rom.svh`). It writes
+  no tracked file (builder gate 23o, which holds both).
 - **The ident.** A split image's SoC ident ends in `split`, for example
   `Milan TSN SoC - VexiiRiscv RV32 1-core baremetal split`. The all-fabric
   ident is unchanged.
@@ -2112,8 +2125,8 @@ in parallel, so the entries stay in flip-flops.
 
 Contract 2.4's sixteen source entries (#799) add 1,024 bits of storage at
 one interface, `SRC_SID_LO` and `SRC_SID_HI` of each source, and their
-read-back. They were not measured with this recipe. No shipping build
-carries the mailbox: it is only in the `--ctrl-mailbox` SoC.
+read-back. They were not measured with this recipe. The mailbox is only in
+the `--ctrl-mailbox` SoC, the split placement the AX7101 builds ship since #665.
 
 The bound-talker term was measured again with this recipe on 2026-11-10 (#665
 S9), at one and at two interfaces, on the mailbox RTL of `1d6bf555`, which
