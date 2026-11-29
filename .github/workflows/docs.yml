@@ -433,10 +433,15 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
         id: gate_51
+      - name: Mailbox contract freshness gate
+        run: |
+          python3 sw/mailbox/gen_mailbox.py --check --crosscheck
+          python3 sw/mailbox/gen_mailbox.py --selftest
+        id: gate_52
       - name: Fetch inventory dependencies
         run: |
           git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
-        id: ci_step_52
+        id: ci_step_53
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -454,7 +459,7 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
-        id: gate_52
+        id: gate_53
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -462,7 +467,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 0 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_54
+        id: ci_step_55
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -470,7 +475,7 @@ jobs:
           name: gate-docs-0-${{ github.sha }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
-        id: ci_step_55
+        id: ci_step_56
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}

@@ -198,6 +198,12 @@ in no leg while every leg passed.
 No job's limit changed. The docs gates run on five workers: the firmware controls and both contract gates on
 `docs-gates-3`, the saved-state writer on `docs-gates-4`, each step whole with its receipt (below).
 
+These `docs-check` gates hold state no other hosted job checks.
+They run on every pull request, documentation-only ones included:
+
+- `Mailbox contract freshness gate` (#922) runs `sw/mailbox/gen_mailbox.py --check --crosscheck` and
+  `--selftest`, described with the docs readers below.
+
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
 Every sharded run checks the live default invocation inventory.
@@ -246,7 +252,7 @@ generates from `sw/mailbox/mailbox.yaml` and reads its constant table back
 It also compares the response-margin table of
 [FR_NFR.md 3.4.1](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing)
 with the ingress allowances and margins the contract gives (#917).
-No `docs-check` step runs it.
+The `docs-check` step `Mailbox contract freshness gate` runs it (#922).
 `sw/litex/test_ctrl_memory.py`, in the LiteX aggregate of `elaborate`,
 requires the rule table in section 3 of
 [SPLIT_CONTROL_MEMORY.md](../design/SPLIT_CONTROL_MEMORY.md) to equal

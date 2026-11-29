@@ -492,6 +492,16 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
 
+      # Mailbox contract freshness gate (#922): docs/reference/MAILBOX_CONTRACT.md
+      # and the held rows of FR_NFR 3.4.1's response-margin table are generated
+      # from sw/mailbox/mailbox.yaml. --check regenerates them in memory and
+      # fails on a difference, --crosscheck reads the constant table back name by
+      # name, and --selftest proves both checks can fail.
+      - name: Mailbox contract freshness gate
+        run: |
+          python3 sw/mailbox/gen_mailbox.py --check --crosscheck
+          python3 sw/mailbox/gen_mailbox.py --selftest
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
