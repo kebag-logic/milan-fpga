@@ -1,0 +1,12 @@
+fuzz, TERM to script: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-101.log, with no artifact
+fuzz, INT to script: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-102.log, with no artifact
+fuzz, INT to group: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-103.log, with no artifact
+fuzz, SIGINT-ignored job, INT to group: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-104.log, with no artifact
+fuzz, TERM to libFuzzer: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-105.log, with no artifact
+setup, TERM to script: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+setup, INT to group: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+case 8: setup step leader 1158996, group members: 1158996 1158997 
+setup, TERM to the setup step's group: exit 3; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: setup failed: build or seeding of default-mrpdu, status 143
+setup, INT to the setup step's group: exit 3; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: setup failed: build or seeding of default-mrpdu, status 130
+setup, SIGINT-ignored job, INT to group: the stop was lost; libFuzzer started after the lock was released
+  (then TERM to script): exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-109.log, with no artifact

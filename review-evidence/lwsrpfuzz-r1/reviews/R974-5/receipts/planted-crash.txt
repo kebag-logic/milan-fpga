@@ -1,0 +1,4 @@
+# scripts/planted_crash_probe.sh at 9f5412933d315c8a287ab0c88acf50c81052c85d (the prebuild run may already find the plant through memcmp tracing)
+prebuild run (1 s, planted harness): exit 1
+planted crash run: exit 1; artifacts: 1-START-PID-crash-HASH 2-START-PID-crash-HASH 
+clean run beside the crash inputs: exit 0

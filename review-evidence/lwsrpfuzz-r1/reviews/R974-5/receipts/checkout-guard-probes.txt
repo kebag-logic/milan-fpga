@@ -1,0 +1,5 @@
+1. second clone, default built by the checkout: exit 3: SCRATCH/other/fuzz/run_job.sh: SCRATCH/guard-w1/build-default was configured from another checkout; use one FUZZ_WORK per checkout SCRATCH/other/fuzz/run_job.sh: setup failed: build or seeding of default-mrpdu, status 1 
+2. second clone, end-station not yet built: exit 0: 
+   builds: CMAKE_HOME_DIRECTORY:INTERNAL=CHECKOUT/fuzz ; CMAKE_HOME_DIRECTORY:INTERNAL=SCRATCH/other/fuzz
+3. build configured through the symlink, absolute -S (CMAKE_HOME_DIRECTORY:INTERNAL=SCRATCH/link/fuzz): exit 3: CHECKOUT/fuzz/run_job.sh: SCRATCH/guard-w3/build-default was configured from another checkout; use one FUZZ_WORK per checkout CHECKOUT/fuzz/run_job.sh: setup failed: build or seeding of default-mrpdu, status 1 
+4. doc commands from the root entered through the symlink (CMAKE_HOME_DIRECTORY:INTERNAL=SCRATCH/link/fuzz): exit 3: CHECKOUT/fuzz/run_job.sh: SCRATCH/guard-w4/build-default was configured from another checkout; use one FUZZ_WORK per checkout CHECKOUT/fuzz/run_job.sh: setup failed: build or seeding of default-mrpdu, status 1 

@@ -1,0 +1,14 @@
+# scripts/pgid_probe.sh: set -m in a non-interactive script (Bash 5.3.20)
+--- pty, child of a non-interactive parent
+parent pgid=1205391
+script pid=1205391 pgid=1205391 tty_fg=1205391
+after set -m: script pgid=1205391 child-with-m pgid=1205399
+child-without-m pgid=1205391
+probe done
+--- pty, background job of an interactive shell
+[1] 1205414
+script pid=1205414 pgid=1205414 tty_fg=1205411
+after set -m: script pgid=1205414 child-with-m pgid=1205423
+child-without-m pgid=1205414
+probe done
+bg-rc=0

@@ -1,0 +1,8 @@
+# comment-rule scan of added lines 1086c69..9f54129 (lane labels, lanes, rounds, reviewer IDs, comment IDs)
+7:+A job started with SIGINT ignored, as a non-interactive shell starts its background jobs, ignores a SIGINT sent to the script alone.
+46:+# a background child, and the trap sends it SIGTERM: first the setup step (the
+# commit message bodies in e27b34c..9f54129
+all 24 commits checked
+# files outside fuzz/, doc/ and CHANGELOG.md changed
+none
+(both matches are the word 'background', not a round label)

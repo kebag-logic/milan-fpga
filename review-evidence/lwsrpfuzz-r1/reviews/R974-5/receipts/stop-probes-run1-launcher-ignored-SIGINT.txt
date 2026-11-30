@@ -1,0 +1,12 @@
+# First run of scripts/stop_probes.sh before its env wrappers were added: every job was a background job of the non-interactive probe, so it inherited SIGINT ignored.
+# Read the INT cases as SIGINT-ignored jobs. 'fuzz, INT to script: exit 0' and 'setup, INT to group: exit 0' are the jobs running their full 60 s after the SIGINT was lost.
+fuzz, TERM to script: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-101.log, with no artifact
+fuzz, INT to script: exit 0; left alive: []; stderr: 
+fuzz, INT to group: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-103.log, with no artifact
+fuzz, SIGINT-ignored job, INT to group: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-104.log, with no artifact
+fuzz, TERM to libFuzzer: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see FUZZ_WORK/logs/default-mrpdu-105.log, with no artifact
+setup, TERM to script: exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+setup, INT to group: exit 0; left alive: []; stderr: 
+case 8: setup step leader 1149308, group members: 1149308 1149309 
+setup, TERM to the setup step's group: exit 3; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: setup failed: build or seeding of default-mrpdu, status 143
+  (then TERM to script): exit 5; left alive: []; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
