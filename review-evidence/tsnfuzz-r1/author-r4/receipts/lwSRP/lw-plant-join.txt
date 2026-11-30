@@ -1,0 +1,6 @@
+planted: mrp_mad_join accepts a declaration on a retained port
+fuzz_msrp rc=77; fuzz invariant broken: a port holding a refused PDU refuses local declarations
+replay rc=77
+minimize rc=0
+files added to the tree: 0; 433 -> 14 octets
+rc=0
