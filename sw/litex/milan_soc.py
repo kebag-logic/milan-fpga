@@ -3497,10 +3497,8 @@ class CtrlMailbox(LiteXModule):
     def _split_if1_frames(self, dp: object, side: dict, rx: object, tx: object) -> tuple[object, object]:
         """#962: interface 1's control frames beside interface 0's, into KL_mbx's one frame port with its interface.
 
-        Each interface's bytes cross in their own async FIFO. Receive takes one whole frame at a time: an
-        interface is granted while both wait in turn, and its bytes are presented only once granted, so nothing
-        under KL_mbx's valid changes before it takes the byte; `rx_if` names the granted interface for the whole
-        frame. Transmit goes to the interface `tx_if` names."""
+        Interface 1's bytes cross in an async FIFO of their own, as interface 0's do; CtrlFrameMux then joins the
+        two onto KL_mbx's frame port (`rx_if_i`, `tx_if_o` name the interface). Returns interface 1's crossings."""
         c1, milan_cd = dp.ctl1, dp.milan_cd
         rx1 = _axis_dp_cdc(self, "ctl1_rx_cdc", [("data", 8)], milan_cd, to_datapath=False)
         tx1 = _axis_dp_cdc(self, "ctl1_tx_cdc", [("data", 8)], milan_cd, to_datapath=True)
