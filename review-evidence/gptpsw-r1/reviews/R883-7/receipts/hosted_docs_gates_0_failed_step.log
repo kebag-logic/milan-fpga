@@ -1,0 +1,52 @@
+docs-gates-0	Python idiom gate	﻿2026-11-30T00:54:37.8925711Z ##[group]Run python3 scripts/check_py_idiom.py
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8926015Z python3 scripts/check_py_idiom.py
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8926285Z python3 scripts/check_py_idiom.py --selftest
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8949815Z shell: /usr/bin/bash -e {0}
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8950047Z env:
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8950327Z   PIP_CONSTRAINT: <home-path>/work/milan-fpga/milan-fpga/ci/constraints-ci.txt
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8950649Z   CI_BUILD_JOBS: 4
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8950825Z   CI_TOOL_BUILD_JOBS: 4
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8951009Z   CI_CAMPAIGN_JOBS: 4
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8951190Z   VERILATOR_JOBS: 4
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8951354Z   SIM_JOBS: 4
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8951636Z   MAKEFLAGS: -j1 --no-print-directory
+docs-gates-0	Python idiom gate	2026-11-30T00:54:37.8951983Z ##[endgroup]
+docs-gates-0	Python idiom gate	2026-11-30T00:54:44.1928737Z FAIL: long module 18 > ratchet 10. New Python complies immediately; see Rule 12 in docs/development/CODE_QUALITY.md.
+docs-gates-0	Python idiom gate	2026-11-30T00:54:44.1929393Z FAIL: over-long line 1 > ratchet 0. New Python complies immediately; see Rule 12 in docs/development/CODE_QUALITY.md.
+docs-gates-0	Python idiom gate	2026-11-30T00:54:44.2048150Z ##[error]Process completed with exit code 1.
+docs-check	Require every gate exactly once	﻿2026-11-30T00:57:46.7892175Z ##[group]Run python3 scripts/ci_gate_receipts.py verify --workflow docs --root "$RUNNER_TEMP/gate-results" --head "$GITHUB_SHA" --output "$RUNNER_TEMP/gate-union.json"
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7893172Z python3 scripts/ci_gate_receipts.py verify --workflow docs --root "$RUNNER_TEMP/gate-results" --head "$GITHUB_SHA" --output "$RUNNER_TEMP/gate-union.json"
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7931479Z shell: /usr/bin/bash -e {0}
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7931748Z env:
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7932081Z   PIP_CONSTRAINT: <home-path>/work/milan-fpga/milan-fpga/ci/constraints-ci.txt
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7932461Z   CI_BUILD_JOBS: 4
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7932684Z   CI_TOOL_BUILD_JOBS: 4
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7932911Z   CI_CAMPAIGN_JOBS: 4
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7933132Z   VERILATOR_JOBS: 4
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7933350Z   SIM_JOBS: 4
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7933576Z   MAKEFLAGS: -j1 --no-print-directory
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7934455Z   CI_GATE_NEEDS: {
+docs-check	Require every gate exactly once	  "docs-gates-0": {
+docs-check	Require every gate exactly once	    "result": "failure",
+docs-check	Require every gate exactly once	    "outputs": {}
+docs-check	Require every gate exactly once	  },
+docs-check	Require every gate exactly once	  "docs-gates-1": {
+docs-check	Require every gate exactly once	    "result": "cancelled",
+docs-check	Require every gate exactly once	    "outputs": {}
+docs-check	Require every gate exactly once	  },
+docs-check	Require every gate exactly once	  "docs-gates-2": {
+docs-check	Require every gate exactly once	    "result": "cancelled",
+docs-check	Require every gate exactly once	    "outputs": {}
+docs-check	Require every gate exactly once	  },
+docs-check	Require every gate exactly once	  "docs-gates-3": {
+docs-check	Require every gate exactly once	    "result": "cancelled",
+docs-check	Require every gate exactly once	    "outputs": {}
+docs-check	Require every gate exactly once	  },
+docs-check	Require every gate exactly once	  "docs-gates-4": {
+docs-check	Require every gate exactly once	    "result": "cancelled",
+docs-check	Require every gate exactly once	    "outputs": {}
+docs-check	Require every gate exactly once	  }
+docs-check	Require every gate exactly once	}
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.7935533Z ##[endgroup]
+docs-check	Require every gate exactly once	2026-11-30T00:57:46.9908610Z gate evidence refused: docs-gates-3: dependent job failed, cancelled or skipped
+docs-check	Require every gate exactly once	2026-11-30T00:57:47.0014018Z ##[error]Process completed with exit code 1.

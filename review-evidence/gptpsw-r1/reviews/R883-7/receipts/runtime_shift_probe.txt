@@ -1,0 +1,10 @@
+# d2df1a3f: ~/br-milan-rv32/host/bin/riscv32-linux-gcc riscv32-linux-gcc.br_real (Buildroot 2026.05) 14.3.0
+d2df1a3f gptp/gptp.c: runtime calls ['__ashldi3', '__ashrdi3', '__lshrdi3']
+    udiv64 calls __lshrdi3
+    udiv64 calls __ashldi3
+    slave_try_pair calls __ashrdi3
+d2df1a3f gptp/gptp_mbx.c: runtime calls []
+# 40ef67f6: ~/br-milan-rv32/host/bin/riscv32-linux-gcc riscv32-linux-gcc.br_real (Buildroot 2026.05) 14.3.0
+40ef67f6 gptp/gptp.c: runtime calls ['__ashrdi3']
+    slave_try_pair calls __ashrdi3
+40ef67f6 gptp/gptp_mbx.c: runtime calls []

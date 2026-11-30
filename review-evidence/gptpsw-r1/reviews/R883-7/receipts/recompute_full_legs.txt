@@ -1,0 +1,127 @@
+## gPTP 8x8/1if at 336ed581: 125 groups, 391945 work passes, 2 over THE SHARE
+   over: 211,116 cycles = 2.111 ms in srp-register-both
+   over: 206,165 cycles = 2.062 ms in srp-register-both-owed
+   worst: 211,116 cycles = 2.111 ms in srp-register-both; gptp_mbx 75, gptp 0 cycles in it
+   gPTP cycles (gptp_mbx, gptp) in each over-group's worst pass, most: 75; [('srp-register-both-owed', 75, 0), ('srp-register-both', 75, 0)]
+   gptp record (largest gptp *.last* probe): 9.55517 ms (backlog-adp@verify-7 backlog-adp@verify-7.service.gptp.last.if0)
+   pdelay turnaround (largest pdelay_resp): 0.24406 ms (gptp-master gptp.pdelay_resp.if0)
+   row backlog-owed.service.acmp.first.if0: 1.84652 ms
+   row backlog-owed.service.acmp.last.if0: 63.15150 ms
+   row backlog-owed.service.adp.first.if0: 1.89548 ms
+   row backlog-owed.service.adp.last.if0: 3.59737 ms
+   row backlog-owed.service.aecp.first.if0: 1.88866 ms
+   row backlog-owed.service.aecp.last.if0: 63.19210 ms
+   row backlog-owed.service.gptp.first.if0: 3.56025 ms
+   row backlog-owed.service.gptp.last.if0: 4.73911 ms
+   row backlog-owed.service.maap.first.if0: 1.87810 ms
+   row backlog-owed.service.maap.last.if0: 3.58219 ms
+   row backlog-owed.service.srp.first.if0: 6.10225 ms
+   row backlog-owed.service.srp.last.if0: 9.47320 ms
+   row backlog.owed.if0: 64.37793 ms
+   row backlog.owed_behind0.if0: 64.62570 ms
+   row backlog.owed_behind1.if0: 64.87111 ms
+   row backlog.owed_behind2.if0: 65.11842 ms
+   row backlog.owed_behind3.if0: 65.36434 ms
+## gPTP 8x8/2if at 336ed581: 86 groups, 301286 work passes, 16 over THE SHARE
+   over: 436,961 cycles = 4.370 ms in srp-register-both-owed
+   over: 398,919 cycles = 3.989 ms in srp-register-both
+   over: 369,084 cycles = 3.691 ms in srp-register-burst
+   over: 341,021 cycles = 3.410 ms in srp-register-leaveall
+   over: 330,724 cycles = 3.307 ms in srp-register-burst
+   over: 320,444 cycles = 3.204 ms in srp-register-swap
+   over: 317,849 cycles = 3.178 ms in srp-register-burst
+   over: 317,268 cycles = 3.173 ms in srp-register-burst
+   over: 316,278 cycles = 3.163 ms in srp-register-burst
+   over: 307,086 cycles = 3.071 ms in srp-register-burst
+   over: 305,610 cycles = 3.056 ms in srp-register-burst
+   over: 304,674 cycles = 3.047 ms in srp-register-population
+   over: 250,286 cycles = 2.503 ms in srp-register-messages
+   over: 235,154 cycles = 2.352 ms in srp-register-burst
+   over: 214,207 cycles = 2.142 ms in srp-register-burst
+   over: 201,510 cycles = 2.015 ms in aecp-largest-notice
+   worst: 436,961 cycles = 4.370 ms in srp-register-both-owed; gptp_mbx 134, gptp 0 cycles in it
+   gPTP cycles (gptp_mbx, gptp) in each over-group's worst pass, most: 170; [('aecp-largest-notice', 0, 0), ('srp-register-both-owed', 134, 0), ('srp-register-both', 134, 0), ('srp-register-burst', 0, 0), ('srp-register-leaveall', 170, 0), ('srp-register-messages', 134, 0), ('srp-register-population', 134, 0), ('srp-register-swap', 170, 0)]
+   gptp record (largest gptp *.last* probe): 11.58121 ms (backlog-adp@blank-aged2-3 backlog-adp@blank-aged2-3.service.gptp.last.if1)
+   pdelay turnaround (largest pdelay_resp): 0.39768 ms (gptp-master gptp.pdelay_resp.if0)
+   row backlog-owed.service.acmp.first.if0: 1.98816 ms
+   row backlog-owed.service.acmp.last.if0: 63.28508 ms
+   row backlog-owed.service.adp.first.if0: 2.04286 ms
+   row backlog-owed.service.adp.last.if1: 3.70610 ms
+   row backlog-owed.service.aecp.first.if0: 2.03604 ms
+   row backlog-owed.service.aecp.last.if1: 63.33142 ms
+   row backlog-owed.service.gptp.first.if0: 1.99958 ms
+   row backlog-owed.service.gptp.last.if1: 6.16445 ms
+   row backlog-owed.service.maap.first.if0: 2.02548 ms
+   row backlog-owed.service.maap.last.if0: 3.69092 ms
+   row backlog-owed.service.srp.first.if0: 7.40726 ms
+   row backlog-owed.service.srp.last.if1: 11.83856 ms
+   row backlog.owed.if0: 64.79511 ms
+   row backlog.owed_behind0.if0: 65.08023 ms
+   row backlog.owed_behind1.if0: 65.36954 ms
+   row backlog.owed_behind2.if0: 65.65838 ms
+   row backlog.owed_behind3.if0: 65.94743 ms
+## plain 8x8/1if backlog groups: 4 groups, 1229 work passes, 0 over THE SHARE
+   worst: 179,079 cycles = 1.791 ms in backlog-owed; gptp_mbx 0, gptp 0 cycles in it
+   gptp record (largest gptp *.last* probe): 0.00000 ms ()
+   pdelay turnaround (largest pdelay_resp): 0.00000 ms ()
+   row backlog-owed.service.acmp.first.if0: 1.74514 ms
+   row backlog-owed.service.acmp.last.if0: 62.92797 ms
+   row backlog-owed.service.adp.first.if0: 1.78836 ms
+   row backlog-owed.service.adp.last.if0: 3.21234 ms
+   row backlog-owed.service.aecp.first.if0: 1.78154 ms
+   row backlog-owed.service.aecp.last.if0: 62.96283 ms
+   row backlog-owed.service.maap.first.if0: 1.77098 ms
+   row backlog-owed.service.maap.last.if0: 3.19716 ms
+   row backlog-owed.service.srp.first.if0: 4.56746 ms
+   row backlog-owed.service.srp.last.if0: 8.06112 ms
+   row backlog.owed.if0: 64.07340 ms
+   row backlog.owed_behind0.if0: 64.29531 ms
+   row backlog.owed_behind1.if0: 64.55101 ms
+   row backlog.owed_behind2.if0: 64.78121 ms
+   row backlog.owed_behind3.if0: 65.00950 ms
+## plain 8x8/1if srp groups: 3 groups, 4292 work passes, 0 over THE SHARE
+   worst: 192,107 cycles = 1.921 ms in srp-register-both; gptp_mbx 0, gptp 0 cycles in it
+   gptp record (largest gptp *.last* probe): 0.00000 ms ()
+   pdelay turnaround (largest pdelay_resp): 0.00000 ms ()
+## plain 8x8/2if groups: 12 groups, 18712 work passes, 16 over THE SHARE
+   over: 367,125 cycles = 3.671 ms in srp-register-both-owed
+   over: 355,770 cycles = 3.558 ms in srp-register-both
+   over: 328,118 cycles = 3.281 ms in srp-register-burst
+   over: 313,064 cycles = 3.131 ms in srp-register-leaveall
+   over: 299,126 cycles = 2.991 ms in srp-register-burst
+   over: 297,003 cycles = 2.970 ms in srp-register-swap
+   over: 295,067 cycles = 2.951 ms in srp-register-burst
+   over: 294,306 cycles = 2.943 ms in srp-register-burst
+   over: 294,142 cycles = 2.941 ms in srp-register-burst
+   over: 292,872 cycles = 2.929 ms in srp-register-burst
+   over: 279,277 cycles = 2.793 ms in srp-register-burst
+   over: 274,913 cycles = 2.749 ms in srp-register-population
+   over: 230,481 cycles = 2.305 ms in srp-register-messages
+   over: 210,629 cycles = 2.106 ms in srp-register-burst
+   over: 208,149 cycles = 2.081 ms in srp-register-burst
+   over: 201,587 cycles = 2.016 ms in aecp-largest-notice
+   worst: 367,125 cycles = 3.671 ms in srp-register-both-owed; gptp_mbx 0, gptp 0 cycles in it
+   gPTP cycles (gptp_mbx, gptp) in each over-group's worst pass, most: 0; [('aecp-largest-notice', 0, 0), ('srp-register-both-owed', 0, 0), ('srp-register-both', 0, 0), ('srp-register-burst', 0, 0), ('srp-register-leaveall', 0, 0), ('srp-register-messages', 0, 0), ('srp-register-population', 0, 0), ('srp-register-swap', 0, 0)]
+   gptp record (largest gptp *.last* probe): 0.00000 ms ()
+   pdelay turnaround (largest pdelay_resp): 0.00000 ms ()
+## base 287bf06f 8x8/2if groups: 8 groups, 17218 work passes, 16 over THE SHARE
+   over: 402,523 cycles = 4.025 ms in srp-register-both-owed
+   over: 361,217 cycles = 3.612 ms in srp-register-both
+   over: 350,413 cycles = 3.504 ms in srp-register-burst
+   over: 303,521 cycles = 3.035 ms in srp-register-burst
+   over: 294,045 cycles = 2.940 ms in srp-register-leaveall
+   over: 293,012 cycles = 2.930 ms in srp-register-burst
+   over: 291,608 cycles = 2.916 ms in srp-register-burst
+   over: 282,758 cycles = 2.828 ms in srp-register-population
+   over: 279,872 cycles = 2.799 ms in srp-register-burst
+   over: 279,115 cycles = 2.791 ms in srp-register-swap
+   over: 278,444 cycles = 2.784 ms in srp-register-burst
+   over: 275,324 cycles = 2.753 ms in srp-register-burst
+   over: 236,320 cycles = 2.363 ms in srp-register-burst
+   over: 232,379 cycles = 2.324 ms in srp-register-messages
+   over: 211,956 cycles = 2.120 ms in srp-register-burst
+   over: 203,969 cycles = 2.040 ms in aecp-largest-notice
+   worst: 402,523 cycles = 4.025 ms in srp-register-both-owed; gptp_mbx 0, gptp 0 cycles in it
+   gPTP cycles (gptp_mbx, gptp) in each over-group's worst pass, most: 0; [('aecp-largest-notice', 0, 0), ('srp-register-both-owed', 0, 0), ('srp-register-both', 0, 0), ('srp-register-burst', 0, 0), ('srp-register-leaveall', 0, 0), ('srp-register-messages', 0, 0), ('srp-register-population', 0, 0), ('srp-register-swap', 0, 0)]
+   gptp record (largest gptp *.last* probe): 0.00000 ms ()
+   pdelay turnaround (largest pdelay_resp): 0.00000 ms ()
