@@ -116,6 +116,11 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - A half-duplex link is a fault, never published up.
 - The poll then writes register 4 again and restarts.
 - The 8x8 images ledger half a tile more.
+- `milan_dp`'s speedswitch leg runs the switch in the datapath.
+- `GPTP_LAT` and the ingress correction follow each published speed.
+- A published link-down keeps the last link's shape.
+- Five planted defects each fail a named check.
+- The linkreset leg takes the export's switch parameters.
 - The bus-map arm runs THE SPEEDS' constant end to end.
 - The SoC's spelling, the generator, the image's bus.
 

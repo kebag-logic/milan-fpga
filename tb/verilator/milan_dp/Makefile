@@ -926,12 +926,18 @@ build-aclk: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV
 # the check to fail on each shape. Outside the hosted case inventory: run it by
 # name. Each shape takes the parameters the split SoC's export hands its
 # milan_datapath instance (milan_soc.py from the config's soc_params.json),
-# but the clock: the fabric clock is compressed to LINKRESET_CLK_HZ, the
-# gPTP plane's image generated for it (2 MHz, the gptp leg's, is too short a
-# period for the 8x8 talker's fixed delay, Milan v1.2 5.3.7.6).
+# the AX7101 MAC's at both speeds among them (#1032: REBOOT_MAC_MIN_MBPS_P 100
+# and GPTP_MII_SWITCH_P 1, builder gate 1f's statement, the MII pair at its
+# uncalibrated 0), but the clock: the fabric clock is compressed to
+# LINKRESET_CLK_HZ, the gPTP plane's image generated for it (2 MHz, the gptp
+# leg's, is too short a period for the 8x8 talker's fixed delay, Milan v1.2
+# 5.3.7.6).
 LINKRESET_PY ?= ../../../sw/litex/mac_link_status.py
+LINKRESET_INGRESS_NS = 656
+LINKRESET_EGRESS_NS = 219
 LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_CHANS_P=8 \
-  -GGPTP_INGRESS_LAT_NS_P=656 -GGPTP_EGRESS_LAT_NS_P=219 -GREBOOT_MAC_MIN_MBPS_P=1000 -GREBOOT_MAC_TX_OCTETS_P=11656
+  -GGPTP_INGRESS_LAT_NS_P=$(LINKRESET_INGRESS_NS) -GGPTP_EGRESS_LAT_NS_P=$(LINKRESET_EGRESS_NS) \
+  -GGPTP_MII_SWITCH_P=1 -GREBOOT_MAC_MIN_MBPS_P=100 -GREBOOT_MAC_TX_OCTETS_P=11656
 LINKRESET_1X1_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
   -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000
 LINKRESET_8X8_G = $(LINKRESET_COMMON_G) -GN_STREAMS=8 -GAUDIO_IF_SLOTS_P=32 -GDPROBES_P=0 -GLTAP_P=0 \
@@ -952,7 +958,7 @@ $(VERILATOR) linkreset_probes.vlt $(1) $(GPTP_ON_VFLAGS) --Mdir $(LINKRESET_MDIR
   -GCTRL_SPLIT_P=1 -GMILAN_CLK_FREQ_HZ=$(LINKRESET_CLK_HZ) -GGPTP_PHC_TICK_NS_P=8 $(4) \
   -GGPTP_UCODE_HEX_P=\"$(abspath $(LINKRESET_MDIR)_$(2)/gptp_ucode.hex)\" \
   -CFLAGS "-DLINKRESET_POINT=$(3) -DLINKRESET_CLK_HZ=$(LINKRESET_CLK_HZ)u -I$(LINKRESET_PLAT) \
-  -I$(abspath $(LINKRESET_MDIR)_$(2)/policy) -Wall -Wextra" \
+  -I$(abspath $(LINKRESET_MDIR)_$(2)/policy) -Wall -Wextra $(6)" \
   $(SRCS) sim_link_reset.cpp $(LINKRESET_PLAT)/ctrl_plat_csr.c -o Vmilan_dp_linkreset
 endef
 .PHONY: linkreset build-linkreset-1x1 build-linkreset-8x8 exec-linkreset linkreset-plants
@@ -971,6 +977,29 @@ linkreset: build-linkreset-1x1 build-linkreset-8x8
 	$(MAKE) --no-print-directory exec-linkreset
 linkreset-plants: build-linkreset-1x1 build-linkreset-8x8
 	python3 -B linkreset_plants.py --publish-ms $(LINKRESET_PUBLISH_MS) --window-ms $(LINKRESET_WINDOW_MS)
+
+# #1032: THE SPEED SWITCH (sim_link_reset.cpp --speed-switch). The 1x1 shape as
+# linkreset builds it, with the plane's MII pair at test values distinct from
+# the GMII pair (the product's is 0/0, uncalibrated), so a pair read from the
+# wrong shape, or a shape not held across a link-down, fails by name: GPTP_LAT
+# and the shadow's ingress correction after each publication of 1000 Mb/s up,
+# down, 100 Mb/s up, down, 1000 Mb/s up. speedswitch-plants plants the switch's
+# defects in place (the datapath's shape hold and pair select, the shadow's
+# ingress select and its shape input) and requires each to fail its check.
+SPEEDSWITCH_INGRESS_MII_NS = 1111
+SPEEDSWITCH_EGRESS_MII_NS = 333
+SPEEDSWITCH_G = $(LINKRESET_1X1_G) -GGPTP_INGRESS_LAT_MII_NS_P=$(SPEEDSWITCH_INGRESS_MII_NS) \
+  -GGPTP_EGRESS_LAT_MII_NS_P=$(SPEEDSWITCH_EGRESS_MII_NS)
+SPEEDSWITCH_D = -DSPEEDSWITCH_GMII_INGRESS_NS=$(LINKRESET_INGRESS_NS)u -DSPEEDSWITCH_GMII_EGRESS_NS=$(LINKRESET_EGRESS_NS)u \
+  -DSPEEDSWITCH_MII_INGRESS_NS=$(SPEEDSWITCH_INGRESS_MII_NS)u -DSPEEDSWITCH_MII_EGRESS_NS=$(SPEEDSWITCH_EGRESS_MII_NS)u
+.PHONY: speedswitch build-speedswitch speedswitch-plants
+build-speedswitch: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
+	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),speedswitch,1,$(SPEEDSWITCH_G),../../../configs/endstation_ax7101_1x1_tdm8.yaml,$(SPEEDSWITCH_D))
+speedswitch: build-speedswitch
+	@test -n "$(LINKRESET_WORD)" || { echo "speedswitch: no reset from $(LINKRESET_PY)"; exit 2; }
+	./$(LINKRESET_MDIR)_speedswitch/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --speed-switch 1
+speedswitch-plants:
+	python3 -B speedswitch_plants.py
 
 # #665: THE SPLIT PLACEMENT'S CONTROL PATH. tb_split_top composes
 # KL_mbx on its own clock, KL_mbx_cdc, two byte FIFOs and the datapath with

@@ -20,7 +20,8 @@
 // datapath's CSR window, at --boot-ms. They program the station address and
 // the fabric's media policy, as the firmware does before its PHY poll arms.
 // The firmware's publication is a write of the word, link up at 1000 Mb/s full
-// duplex as the PHY poll publishes the shipping PHY's, at --publish-ms.
+// duplex as the PHY poll publishes the shipping PHY's, at --publish-ms. The
+// word's speed field is the datapath's i_mac_speed, as MilanMAC wires it.
 //
 // The PHY's link is retained: its receive and transmit clock toggles run from
 // the first cycle, as after a reload that kept the link, so the link guard's
@@ -33,10 +34,21 @@
 //   --publish-ms 0  nothing ever publishes and no policy is written, as on a
 //                   boot refused at the CSR identity check, before the PHY poll
 //                   arms: no frame in the window
+//
+// --speed-switch 1 runs THE SPEED SWITCH (#1032) instead, on its own build
+// (speedswitch in the Makefile): the plane armed for the MII shape
+// (GPTP_MII_SWITCH_P, as the AX7101's export arms it), its MII latency pair set
+// to test values distinct from the GMII pair. The firmware publishes 1000 Mb/s
+// up, down, 100 Mb/s up, down and 1000 Mb/s up again; after each, GPTP_LAT
+// (0x7F0) reads the pair in force and the shadow's ingress correction removes
+// that pair's ingress latency, and a published link-down (its speed field 0)
+// keeps the last link's shape.
 // Probes, read only (linkreset_probes.vlt): eff_link_w, which the gPTP plane's
 // port enable and o_ctl_link_up (the mailbox's LINK level, which the split's
 // firmware MAAP, ADP and SRP follow) both are, the split building no KL_maap;
-// cfg_sw_link (LINK_CTRL[0]) and linkg_est_w (the guard's estimate).
+// cfg_sw_link (LINK_CTRL[0]) and linkg_est_w (the guard's estimate); and for
+// the speed switch the PHC the plane reads (ptp_now_w) and the shadow's
+// corrected arrival stamp (ts_arr_corr_w).
 // The MAC behind the boundary is the shared launch observer
 // (gptp_launch_observer.hpp), the SoC's KL_gptp_gmii_launch interface, without
 // which the plane never unseals. The gPTP plane's timebase is compressed as
@@ -72,6 +84,9 @@ namespace {
 constexpr std::uint32_t kLinkUp = 1u;
 constexpr std::uint32_t kFullDuplex = 1u << 3;
 constexpr std::uint32_t kPublished = 13u;   // link up, 1000 Mb/s, full duplex: the poll's word for the shipping PHY
+constexpr std::uint32_t kPublished100 = 11u;   // link up, 100 Mb/s, full duplex (ctrl_plat_phy.h's word)
+constexpr std::uint32_t kPublishedDown = 0u;   // the poll's word for a link down: its speed field reads 0
+constexpr std::uint16_t kGptpLat = 0x7F0;      // A_GPTP_LAT: {ingress, egress} ns of the pair in force
 constexpr std::uint64_t kCyclesPerMs = LINKRESET_CLK_HZ / 1000u;
 constexpr unsigned kPhcTickNs = 8;   // the PHC's advance a cycle, GPTP_PHC_TICK_NS_P in the Makefile
 
@@ -112,6 +127,7 @@ struct Bench {
         dut->i_ethact_tgl = 0;
         dut->i_link_up = link_s2;
         dut->i_full_duplex = fd_s2;
+        dut->i_mac_speed = (word >> 1) & 3u;   // the word's speed field, crossed inside the datapath (mac_speed_cdc)
         dut->m_axis_mac_tx_tready = 1;
         dut->axis_clk = 0; dut->gtx_clk = 0; dut->clk_audio_i = 0; dut->clk_tdm_i = 0; dut->i_ps_clk = 0;
         dut->eval();
@@ -213,13 +229,58 @@ extern "C" void ctrl_plat_io_write32(std::uintptr_t address, std::uint32_t value
     current->axi_write(static_cast<std::uint16_t>(address - kCsr), value);
 }
 
+//! THE SPEED SWITCH (#1032): the ingress latency the shadow removes from the PHC now, from its probes.
+std::uint64_t ingress_removed(const Vmilan_datapath* dut) {
+    const auto* r = dut->rootp;
+    return r->milan_datapath__DOT__ptp_now_w - r->milan_datapath__DOT__g_gptp_plane__DOT__u_gptp_shadow__DOT__ts_arr_corr_w;
+}
+
+//! THE SPEED SWITCH's run: each publication, then the pair GPTP_LAT reads and the ingress the shadow removes.
+int speed_switch(Bench& b, milan::tb::Checker& check) {
+#if defined(SPEEDSWITCH_GMII_INGRESS_NS) && defined(SPEEDSWITCH_MII_INGRESS_NS)
+    constexpr std::uint32_t gmii = SPEEDSWITCH_GMII_INGRESS_NS << 16 | SPEEDSWITCH_GMII_EGRESS_NS;
+    constexpr std::uint32_t mii = SPEEDSWITCH_MII_INGRESS_NS << 16 | SPEEDSWITCH_MII_EGRESS_NS;
+    struct Step {
+        std::uint32_t word;
+        bool mii;
+        const char* what;
+    };
+    const Step steps[] = {
+        {b.word, false, "from reset, before any publication: the GMII pair"},
+        {kPublished, false, "1000 Mb/s published up: the GMII pair"},
+        {kPublishedDown, false, "1000 Mb/s published down: its GMII shape held"},
+        {kPublished100, true, "100 Mb/s published up: the MII pair"},
+        {kPublishedDown, true, "100 Mb/s published down: its MII shape held"},
+        {kPublished, false, "1000 Mb/s published up again: the GMII pair"},
+    };
+    for (const Step& s : steps) {
+        b.word = s.word;
+        for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();   // the crossings settle within a millisecond
+        const std::uint32_t pair = s.mii ? mii : gmii;
+        std::printf("SPEED word %u: GPTP_LAT 0x%08x, ingress removed %llu ns\n", s.word, b.axi_read(kGptpLat),
+                    static_cast<unsigned long long>(ingress_removed(b.dut)));
+        check.hex((std::string("GPTP_LAT, ") + s.what).c_str(), b.axi_read(kGptpLat), pair);
+        check.dec((std::string("the shadow removes the ingress latency in force, ") + s.what).c_str(),
+                  ingress_removed(b.dut), pair >> 16);
+    }
+    return check.report();
+#else
+    (void)b;
+    (void)check;
+    std::printf("FAIL --speed-switch: this model is not the speedswitch build (no SPEEDSWITCH_* pairs)\n");
+    return 2;
+#endif
+}
+
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
     const std::uint32_t reset_word = static_cast<std::uint32_t>(arg(argc, argv, "--word-reset", 0x100));
     const std::uint64_t publish_ms = arg(argc, argv, "--publish-ms", 1500);
     const std::uint64_t boot_ms = arg(argc, argv, "--boot-ms", 3);
     const std::uint64_t window_ms = arg(argc, argv, "--window-ms", 1600);
-    std::string label = std::string("linkreset ") + LINKRESET_SHAPE + (publish_ms ? " published" : " refused");
+    const bool switching = arg(argc, argv, "--speed-switch", 0) != 0;
+    std::string label = std::string(switching ? "speedswitch " : "linkreset ") + LINKRESET_SHAPE +
+                        (switching ? "" : publish_ms ? " published" : " refused");
     milan::tb::Checker check{label.c_str()};
     if (reset_word > 15u) {
         std::printf("FAIL --word-reset: the word's reset (mac_link_status.py) is required\n");
@@ -232,7 +293,7 @@ int main(int argc, char** argv) {
     // configuration: every register at its initial value, the word at its reset, the crossings' flops at 0
     b.word = reset_word;
     dut->axis_resetn = 0; dut->gtx_resetn = 0;
-    dut->i_mac_speed = 2; dut->i_mmcm_locked = 1;
+    dut->i_mmcm_locked = 1;
     dut->s_axi_awvalid = 0; dut->s_axi_wvalid = 0; dut->s_axi_arvalid = 0; dut->s_axi_bready = 1; dut->s_axi_rready = 1;
     dut->s_axis_mac_rx_tvalid = 0;
     milan::tb::GptpLaunchObserver::tie_off(dut);
@@ -242,6 +303,7 @@ int main(int argc, char** argv) {
     dut->axis_resetn = 1; dut->gtx_resetn = 1;
     // the compressed timebase: the PHC at kPhcTickNs a cycle (PTP_INCR, ns in [31:24]), as the gptp leg sets it
     b.axi_write(0x504, kPhcTickNs << 24);
+    if (switching) return speed_switch(b, check);
     const std::uint64_t end = window_ms * kCyclesPerMs;
     const std::uint64_t boot_at = boot_ms * kCyclesPerMs;
     bool booted = false;
