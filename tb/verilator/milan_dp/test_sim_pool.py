@@ -292,13 +292,9 @@ class Scenario:
                 preexec_fn=signal_state)
 
     def next_start(self) -> dict:
-        """Block until the next leg announces itself, or fail by name when the
-        runner ends first. The announcement FIFO is held open here, so a read
-        alone never sees end-of-file: a runner that exits before starting a leg
-        (a recipe that stops while make parses it) would leave it waiting forever
-        (#720). A pidfd is kept on the leg when it holds, and on its descendant,
-        which always holds: both are then certainly alive, so the pid cannot have
-        been reused."""
+        """Block until the next leg announces itself, or fail by name when the runner ends first: the FIFO is
+        held open here, so a read alone never sees end-of-file (#720). A pidfd is kept on the leg when it holds,
+        and on its descendant, which always holds: both are then alive, so the pid cannot have been reused."""
         self.wait_for_announcement()
         news = json.loads(self.announcements.readline())
         alive = [news["descendant"]] if news["descendant"] is not None else []
@@ -409,12 +405,8 @@ class Scenario:
 
 
 def end_on_sigterm() -> None:
-    """Let a SIGTERM end this process through its cleanups, not past them (#720).
-
-    scripts/run_sim_pool_tests.sh bounds each run with `timeout`, which sends SIGTERM to the test's own
-    process group. A runner in a session of its own (a recipe control's make) and its legs are outside that
-    group, so they outlived a test that died at once. As SystemExit, the signal unwinds through every
-    scenario's close(), which kills the runner and, as subreaper, each process that reparented here."""
+    """Make the bound's SIGTERM a SystemExit that unwinds through every scenario's close() (#720), which ends
+    the runner and its legs: in sessions of their own, they are outside the group `timeout` signals."""
     signal.signal(signal.SIGTERM, lambda signo, _frame: sys.exit(128 + signo))
 
 

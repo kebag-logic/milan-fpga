@@ -276,8 +276,8 @@ FIXTURES = [
     # A definition of two lines used as one recipe (tb/verilator/milan_dp/Makefile): each line runs in its own shell.
     make('make-recipe-lines', ['make:recipe-lines'], 'define TWO\nzz_probe one\nzz_probe two\nendef\nall:\n\t$(TWO)\n'),
     # Under -n each expanded line's own `+` decides: the definition's forced line runs, its plain line prints (#838).
-    make('make-dry-run-recipe-lines', [], 'define TWO\nzz_probe printed-only\n+zz_probe forced\nendef\nall:\n\t$(TWO)\n',
-         run='make -n\n'),
+    make('make-dry-run-recipe-lines', [],
+         'define TWO\nzz_probe printed-only\n+zz_probe forced\nendef\nall:\n\t$(TWO)\n', run='make -n\n'),
     make('make-eval-rule', ['make:eval.text'],
          'define R\n$(1):\n\tzz_probe $(1) $(2)\nendef\nall: one\n$(eval $(call R,one,x))\n'),
     make('make-command-line-blank', ['make:option.variable.blank'], 'all:\n\t$(MAKE) -C sub X="a b"\n',

@@ -76,7 +76,8 @@ COMPILES = {
         "compiles with ctrl_srp_image.layout_flags('split'), the split image's, less the placeholder the map replaces",
     ("ctrl_srp_image.py", "link"): "assembles the split reset entry for the layout's ISA: no C is compiled",
     ("ctrl_srp_image.py", "main"):
-        "compiles with layout_flags(layout): SPLIT_RV32_FLAGS or RV32_FLAGS by the layout's ISA, then the image's sections",
+        "compiles with layout_flags(layout): SPLIT_RV32_FLAGS or RV32_FLAGS by the layout's ISA, then the image's "
+        "sections",
 }
 
 #: (module, scope) -> (the code-generation flags it spells, space-separated, and why it differs from ctrl_build).
@@ -88,20 +89,24 @@ STATED = {
         ("-fdata-sections -ffunction-sections -fno-pic -fno-pie",
          "the image's section and position flags, added to each source's own tuple"),
     ("ctrl_image.py", "LINK_FLAGS"):
-        ("-mabi=ilp32 -march=rv32i", "links the image: the target picks the ABI's libraries, and a link generates no code"),
+        ("-mabi=ilp32 -march=rv32i",
+         "links the image: the target picks the ABI's libraries, and a link generates no code"),
     ("ctrl_image.py", "compile_all"):
         ("-fno-tree-loop-distribute-patterns -mabi=ilp32 -march=rv32i",
-         "keeps the stand-ins' loops loops (never calls to themselves), and assembles image_start.S with the target alone"),
+         "keeps the stand-ins' loops loops (never calls to themselves), and assembles image_start.S with the "
+         "target alone"),
     ("ctrl_image.py", "app_parts"): ("-fno-common", "places each tentative definition in its own symbol, to size it"),
     ("ctrl_image_runtime.py", "RUNTIME_FLAGS"):
         ("-fdata-sections -ffunction-sections -fno-builtin -fno-common -fno-pie",
          "the runtime's section, position and builtin flags, added to RV32_CODE_FLAGS"),
-    ("ctrl_image_selftest.py", "ASM_FLAGS"): ("-mabi=ilp32 -march=rv32i", "assembles the self-test's start files with the target alone"),
+    ("ctrl_image_selftest.py", "ASM_FLAGS"):
+        ("-mabi=ilp32 -march=rv32i", "assembles the self-test's start files with the target alone"),
     ("ctrl_image_selftest.py", "arith_cases"): ("-O2", "a host build of the arithmetic cases' reference"),
     ("ctrl_image_selftest.py", "probe_cases"):
         ("-mabi=ilp32 -march=rv32im", "plants an RV32IM object, the foreign ISA the image audit must refuse"),
     ("ctrl_image_selftest.py", "bad_library"):
-        ("-Os -ffreestanding -mabi= -march=", "plants a library built for a foreign target, which the image audit must refuse"),
+        ("-Os -ffreestanding -mabi= -march=",
+         "plants a library built for a foreign target, which the image audit must refuse"),
     ("ctrl_srp_image.py", "layout_flags"):
         ("-fdata-sections -ffunction-sections -fno-pie", "the split and flat images' section and position flags"),
     ("ctrl_srp_image.py", "link"):
@@ -116,6 +121,7 @@ def scoped(tree: ast.Module) -> Iterator[tuple[str, ast.AST]]:
     """Every node under `tree` with its innermost scope: a function or class, or a module-level assignment."""
 
     def visit(node: ast.AST, scope: str) -> Iterator[tuple[str, ast.AST]]:
+        """Each child of `node`, then its descendants, named by the innermost scope holding it."""
         for child in ast.iter_child_nodes(node):
             inner = scope
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -159,8 +165,9 @@ def compile_findings(name: str, tree: ast.Module) -> tuple[list[str], set[str]]:
             continue
         if not any(isinstance(e, ast.Starred) and isinstance(e.value, ast.Name) and e.value.id in own
                    for e in node.elts):
-            result.append(f"COMPILE: {name}:{node.lineno} ({scope}) compiles with flags that are not one of ctrl_build's "
-                          f"{', '.join(FLAG_SOURCES)} taken whole by name; star one, or state why in COMPILES")
+            result.append(f"COMPILE: {name}:{node.lineno} ({scope}) compiles with flags that are not one of "
+                          f"ctrl_build's {', '.join(FLAG_SOURCES)} taken whole by name; star one, or state why in "
+                          "COMPILES")
     if name != SOURCE:
         for node in ast.walk(tree):
             bound = (node.id if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load)
