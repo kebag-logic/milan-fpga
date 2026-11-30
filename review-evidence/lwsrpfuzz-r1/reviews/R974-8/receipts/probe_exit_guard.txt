@@ -1,0 +1,15 @@
+== tree a44942ab0da24fd4e6ee978c36ce6c920c07f2a0 exported with git archive; bash 5.3.20(1)-release
+W0	warm-up 2 s default mrpdu job	expected 0	observed 0	as expected	
+U-ok	usage error, stderr ok	expected 2	observed 2	as expected	
+U-closed	usage error, stderr closed	expected 3	observed 3	as expected	
+U-full	usage error, stderr full	expected 3	observed 3	as expected	
+U-epipe-ign	usage error, stderr epipe-ign	expected 3	observed 3	as expected	
+U-epipe-dfl	usage error, stderr epipe-dfl	expected 3	observed -13	DIFFERS	
+E1	FUZZ_WORK is a regular file	expected 3	observed 3	as expected	mkdir: cannot create directory ‘SCRATCH/run1/plainfile’: Not a directory
+E1-closed	as E1, stderr closed	expected 3	observed 3	as expected	
+E1-epipe-ign	as E1, stderr epipe (SIGPIPE ignored)	expected 3	observed 3	as expected	
+E1-epipe	as E1, stderr epipe	expected 3	observed 141	DIFFERS	
+K5	SIGTERM while libFuzzer runs, stderr ok	expected 5	observed 5	as expected	
+K5-closed	SIGTERM while libFuzzer runs, stderr closed	expected 3	observed 3	as expected	
+K5-epipe-ign	SIGTERM while libFuzzer runs, stderr epipe (SIGPIPE ignored)	expected 3	observed 3	as expected	
+K5-epipe-dfl	SIGTERM while libFuzzer runs, stderr epipe	expected 3	observed -13	DIFFERS	

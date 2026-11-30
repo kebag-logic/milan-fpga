@@ -1,0 +1,10 @@
+T1 exit 4: status 4
+T1 exit 0: status 0
+T2 set -e false: status 3
+T2 mkdir fail: status 3
+   inner rc 1
+T3 subshell (exit 1) -> rc: status 0
+T4 trap - EXIT; exit 1: status 1
+bash: line 1: nosuch: unbound variable
+T5 unbound variable: status 3
+T6 command not found: status 127
