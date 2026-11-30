@@ -17,6 +17,12 @@ RX_CLK under GMII (LiteEth's forward) and TX_CLK under MII, through one
 BUFGCTRL whose switch does not wait for either clock (IGNORE0/1): the MAC holds
 both Ethernet domains in reset across a mode change (MilanMAC), so a glitch at
 the switch reaches no state that outlives it.
+
+Tested by test_milan_gmii_mii.py in migen's simulator: the stages against
+LiteEth's (G1, G2, M1, M2) and THE MODE's reset window and hold (S1, S2), with
+eight planted defects under --self-test; scripts/run_litex_sims.sh runs it.
+docs/design/GMII_MII_MODE.md states the mode switch, its reset order and its
+constraints.
 """
 
 from migen import Cat, ClockDomain, ClockDomainsRenamer, ClockSignal, If, Instance, Mux, Record, ResetSignal, Signal

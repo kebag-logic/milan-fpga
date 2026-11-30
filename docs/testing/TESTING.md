@@ -930,6 +930,15 @@ in the MAC reinit domain, a read port one entry ahead, `MilanMAC` without its
 storage call, and arrays that register their read address. Each must fail its
 named check.
 
+`test_milan_gmii_mii.py` (#1032) checks the AX7101's GMII/MII stages and
+THE MODE in migen's simulator
+([GMII_MII_MODE.md](../design/GMII_MII_MODE.md)). The GMII stages must equal
+LiteEth's on the same pads (G1, G2). MII sends and takes each octet as two
+nibbles, low first (M1, M2, IEEE 802.3 22.2.3). THE MODE runs its three-phase
+reset window and holds the mode across a published link-down (S1, S2).
+`--self-test` plants eight defects in a copy of `milan_gmii_mii.py`, each
+caught by its named check. `run_litex_sims.sh` runs it.
+
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a
 planted defect for every rule in `ctrl_memory.RULES` refused by that rule
