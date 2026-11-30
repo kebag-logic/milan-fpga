@@ -1,0 +1,9 @@
+HEAD 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5
+GATE check_py_idiom-selftest rc=2 0 s :: check_py_idiom.py: error: unrecognized arguments: --self-test
+GATE suite_shards-selftest rc=0 5 s :: selftest: PASS
+GATE ctrl_hot-check rc=0 0 s :: hot list: 318 entries, in the recorded order
+GATE ctrl_hot-selftest rc=0 0 s :: self-test: 0 failure(s)
+GATE test_ctrl_memory rc=0 196 s :: RESULT: PASS
+GATE test_suite_cancellation rc=0 80 s :: suite cancellation: PASS (INT/TERM boundaries, reaped identities, foreign sibling, partial logs, attributed cancellation reports, lock wait, next-suite sentinel
+GATE check_py_idiom-selftest rc=0 :: 54 checks: 54 PASS, 0 FAIL
+GATE ci_gate_workflows rc=0
