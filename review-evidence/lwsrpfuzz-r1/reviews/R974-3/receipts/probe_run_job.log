@@ -1,0 +1,16 @@
+CASE symlink-work: rc=2; inside exists: no
+CASE symlink-checkout: rc=2; inside2 exists: no
+CASE warm: rc=0
+  job 2407996 pgid 2407996
+CASE term-fuzzer: rc=5; stderr: $CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $PACKET/scratch/probe1/work/logs/default-mrpdu-21.log
+  job 2408302 pgid 2408302
+CASE term-group: rc=143; stderr: 
+  libFuzzer seed 22 still running: no
+  job 2408885 pgid 2408885
+CASE int-group: rc=5; stderr: $CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $PACKET/scratch/probe1/work/logs/default-mrpdu-23.log
+  job 2409320 pgid 2409320
+CASE foreign-crash: rc=5; stderr: $CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $PACKET/scratch/probe1/work/logs/default-mrpdu-24.log
+CASE reseed: rc=0; corpus copy of mmrp-00 restored: yes
+=== 2026-11-30T00:25:35+01:00 run_job.sh default-mrpdu seed 22 for 120 s, artifacts 22-1795994735-2408302-*
+=== 2026-11-30T00:25:42+01:00 run_job.sh default-mrpdu seed 23 for 120 s, artifacts 23-1795994742-2408885-*
+=== 2026-11-30T00:25:46+01:00 run_job.sh default-mrpdu seed 24 for 120 s, artifacts 24-1795994746-2409320-*

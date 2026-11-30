@@ -1,0 +1,5 @@
+CASE timeout-term: rc=124 (124 is timeout's own status for a timed-out command)
+=== 2026-11-30T00:26:06+01:00 run_job.sh default-mrpdu seed 31 for 120 s, artifacts 31-1795994766-2410285-*
+#1179283	REDUCE cov: 161 ft: 773 corp: 172/22Kb lim: 4096 exec/s: 51273 rss: 189Mb L: 639/3270 MS: 1 EraseBytes-
+#1179293	REDUCE cov: 161 ft: 773 corp: 172/22Kb lim: 4096 exec/s: 51273 rss: 189Mb L: 3189/3189 MS: 5 CopyPart-InsertByte-InsertByte-ManualDict-EraseBytes- DE: "\320"-
+==2410347== libFuzzer: run interrupted; exiting

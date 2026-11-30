@@ -1,0 +1,15 @@
+HEAD 6dc02c225d0b21f5dd195a03ce5c1757d4f3df20
+TREE 29ddf8f29b861e98206b61f7d04cd35982aa4427
+status-porcelain-ignored:
+?? crash-2d5198a862a4c5bed628eda466460028cadd3855
+end-status
+diff-index rc: 0
+worktree-vs-index rc: 0
+ls-files -s sha: 35647a63be31722b8b96ece9c205107fb4b906b220ce90d89531e7bd6ed24a30
+ls-tree -r sha: 8657d6e039768ab2a5b9226e12d19d9142965fad8ee4b2d20b7fde9e445f34d2
+index-vs-tree identical: yes
+gitlinks (mode 160000): 0
+fsck-objects-of-HEAD rc: 0
+after re-run:
+HEAD 6dc02c225d0b21f5dd195a03ce5c1757d4f3df20 diff-index rc 0
+note: one stray input (crash-2d5198a8..., 36 octets, written 00:29:16 by this reviewer's own LeaveAll probe, which ran without an artifact prefix) was moved out of the checkout into the unpublished scratch; the probe now passes -artifact_prefix and was rerun.

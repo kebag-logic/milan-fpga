@@ -1,0 +1,17 @@
+# Published evidence checked: kebag-logic/milan-fpga@49e7e5123b6d4f26b9bb3d80105061c0a6e54f4e review-evidence/lwsrpfuzz-r1
+evidence commit verification: unsigned
+MANIFEST.json entries: 202; signature files in tree: 0
+author-r3/REVIEW-READY.md sha256=ba1bf8a0e3573ec2b2088e81f19805b6f8b94fc6e669b9f2a1aeaf3b346db8dd manifest-match=yes
+author-r3/FINDINGS.md sha256=17beab944a0e79d5682d7e2ca16a9a55e56704cf56c4bd00416092600b5430b5 manifest-match=yes
+author-r3/receipts/campaign-job-statuses.txt sha256=4995a38bd98da71067dfb18ddc2b36658b48b4a6263d4b789d2eebf159493f20 manifest-match=yes
+author-r3/receipts/campaign-totals.txt sha256=6c31ef0db194b1ed0cfe276b411a3a6986a056bc9a5ecc3740f6a1376e760355 manifest-match=yes
+author-r3/receipts/gates-lwsrp/gates.txt sha256=73de6493083dc7db3269a61a8349f2105e487673ed6dfdef7af5b3badf520907 manifest-match=yes
+author-r3/receipts/lwSRP/importer-selftest-mutants.txt sha256=dd2f76ca4632bf4c31c0c06ea7fbb9c82fdb4a17acc955f5cde70a1c6776fecd manifest-match=yes
+author-r3/receipts/lwSRP/lw-seed-identity.txt sha256=ee9df8427c295a6594f63f9ffafdf3ecebc7205cd2dab2f619ea753dacb3b2ad manifest-match=yes
+author-r3/receipts/lwSRP/lw-shared-artifact.txt sha256=84831614899f241c6c678e6ea74229f3ca12c8a03615df05257dd16832bb9050 manifest-match=yes
+campaign-job-logs.tar.zst or receipts/round3/ paths in tree: 0
+campaign-totals heads: # heads (tsn-c-stack, lwSRP): 98e0e6100077a55030e0416785581f06cea1bd56 311921e821960d4fcf6b072bf5adb93fa2373782 
+lwSRP campaign executions (12 rows summed): 685614174
+exact-head hosted check-runs: 0; combined status: pending (0 contexts)
+PR #23 head: 6dc02c225d0b21f5dd195a03ce5c1757d4f3df20
+toolchain: clang version 23.1.5; cmake version 4.5.0; Python 3.14.10; GNU bash, version 5.3.20(1)-release (x86_64-pc-linux-gnu)
