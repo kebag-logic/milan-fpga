@@ -1,0 +1,10 @@
+make_seeds default rc=0
+make_seeds milan-scale rc=0
+make_seeds end-station rc=0
+diff default vs milan-scale:
+  identical
+diff default vs end-station:
+  identical
+default files: 23 tree-sha: 1867d0d46c281c4e
+milan-scale files: 23 tree-sha: 1867d0d46c281c4e
+end-station files: 23 tree-sha: 1867d0d46c281c4e

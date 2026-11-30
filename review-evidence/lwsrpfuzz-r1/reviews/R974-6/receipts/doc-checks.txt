@@ -1,0 +1,18 @@
+doc/tools/check_sentences.py rc=0
+  SYNTAX doc/tester.md:348: sh fence: literal machine syntax; nearby reference links require review
+  SYNTAX doc/tools/README.md:13: sh fence: literal machine syntax; nearby reference links require review
+  Sentences/fragments: 1440; over limit: 0; prose exceptions: 0
+doc/tools/check_references.py rc=0
+  SYNTAX doc/tester.md:348: sh fence: literal machine syntax; nearby reference links require review
+  SYNTAX doc/tools/README.md:13: sh fence: literal machine syntax; nearby reference links require review
+  Unlinked references: 0; prose exceptions: 0
+doc/tools/check_references.py --self-test rc=0
+  Reference self-test: 79 cases; failures: 0
+usage: check_links.py [-h] [--local-only] [--github-auth]
+
+Check local paths, local heading fragments, and unique external URLs.
+
+options:
+doc/tools/check_links.py --local-only rc=0
+  SKIP external URLs: 38; requested local-only check
+  Local links: 476; external URLs: 38; failures: 0
