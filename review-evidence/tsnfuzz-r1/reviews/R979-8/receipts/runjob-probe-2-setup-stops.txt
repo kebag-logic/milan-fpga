@@ -1,0 +1,16 @@
+PASS SIGTERM waiting for the lock: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact'
+PASS SIGINT to the group waiting for the lock: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact'
+PASS SIGTERM 0.3 s into a fresh build: status 5, survivors at exit [], 1 s later [], stderr 'make: *** [Makefile:90: all] Terminated\nCHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact', build files ['.configured', 'CMakeCache.txt', 'Makefile', 'cmake_install.cmake']
+PASS SIGTERM 0.3 s into a fresh build: no process outlives the job: []
+PASS restart after the stop at 0.3 s: status 0, stderr ''
+PASS SIGTERM 1.0 s into a fresh build: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact\nmake[2]: *** [CMakeFiles/fuzz_cores.dir/build.make:93: CMakeFiles/fuzz_cores.dirCHECKOUT/src/acmp.c.o] Terminated\nmake[1]: *** [CMakeFiles/Makefile2:102: CMakeFiles/fuzz_cores.dir/all] Terminated\nmake: *** [Makefile:91: all] Terminated', build files ['.configured', 'CMakeCache.txt', 'Makefile', 'cmake_install.cmake']
+PASS SIGTERM 1.0 s into a fresh build: no process outlives the job: []
+PASS restart after the stop at 1.0 s: status 0, stderr ''
+PASS SIGTERM 2.0 s into a fresh build: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact\nmake[2]: *** [CMakeFiles/fuzz_adp.dir/build.make:79: CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o] Terminated\nmake[1]: *** [CMakeFiles/Makefile2:134: CMakeFiles/fuzz_adp.dir/all] Terminated\nmake: *** [Makefile:91: all] Terminated', build files ['.configured', 'CMakeCache.txt', 'Makefile', 'cmake_install.cmake', 'libfuzz_cores.a']
+PASS SIGTERM 2.0 s into a fresh build: no process outlives the job: []
+PASS restart after the stop at 2.0 s: status 0, stderr ''
+PASS SIGTERM 3.5 s into a fresh build: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact\nmake[2]: *** [CMakeFiles/fuzz_maap.dir/build.make:79: CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o] Terminated\nmake[1]: *** [CMakeFiles/Makefile2:230: CMakeFiles/fuzz_maap.dir/all] Terminated\nmake: *** [Makefile:91: all] Terminated', build files ['.configured', 'CMakeCache.txt', 'Makefile', 'cmake_install.cmake', 'fuzz_acmp', 'fuzz_acmp_adp', 'fuzz_adp', 'libfuzz_cores.a']
+PASS SIGTERM 3.5 s into a fresh build: no process outlives the job: []
+PASS restart after the stop at 3.5 s: status 0, stderr ''
+14 passed, 0 failed
+rc=0

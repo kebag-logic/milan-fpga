@@ -1,0 +1,9 @@
+## A. the EXIT trap of run_job.sh:36 when an untrapped signal ends the shell
+run_job.sh line 36:trap '(($? != 1)) || exit 3' EXIT
+SIGTERM: trap saw 1; ended by signal 15
+SIGINT: trap saw 1; ended by signal 2
+SIGHUP: trap saw 1; ended by signal 1
+## B. three SIGTERMs back to back while libFuzzer runs
+signals delivered to a live job: 3
+exit 5; libFuzzer processes left: 0; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/work/logs/adp-4.log 
+rc=0

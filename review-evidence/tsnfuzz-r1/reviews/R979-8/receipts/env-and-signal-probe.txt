@@ -1,0 +1,12 @@
+## A. a leak planted in the ADP harness (the frame copy is never freed)
+caller ASAN_OPTIONS='': exit 1; artifacts by kind: 1 leak 
+caller ASAN_OPTIONS='detect_leaks=0': exit 0; artifacts by kind: none
+caller ASAN_OPTIONS='abort_on_error=1': exit 1; artifacts by kind: 1 leak 
+## B. SIGHUP to the job script while libFuzzer runs
+probe: line 1: 2884866 Hangup                     FUZZ_WORK=$1 "$2/fuzz/run_job.sh" adp 2 20 2> "$3/hup.err"
+job exit 129; libFuzzer processes of this session still running: 1
+stderr of the job: 
+libFuzzer processes left after the probe ended (they end with their own 20 s limit): 1
+## C. a coreutils tool (date) missing from PATH after a good setup
+exit 127; stderr: CHECKOUT/fuzz/run_job.sh: line 146: date: command not found 
+rc=0

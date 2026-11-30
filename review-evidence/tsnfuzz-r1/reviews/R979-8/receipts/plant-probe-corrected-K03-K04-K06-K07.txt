@@ -1,0 +1,5 @@
+K03-acmp-source-mac-of-interface-0: CAUGHT (harness acmp, expected "sent ACMPDU comes from its interface's MAC", libFuzzer status 77, first report ["fuzz invariant broken: sent ACMPDU comes from its interface's MAC"])
+K04-acmp-rx-reads-past-67-octets: CAUGHT (harness acmp, expected 'heap-buffer-overflow', libFuzzer status 1, first report ['==2661829==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b6efca2dfb3 at pc 0x5610360257e3 bp 0x7ffe2588ddc0 sp 0x7ffe2588ddb8'])
+K06-maap-defend-reports-request: CAUGHT (harness maap, expected 'DEFEND reports only addresses this instance holds', libFuzzer status 77, first report ['fuzz invariant broken: DEFEND reports only addresses this instance holds'])
+K07-acmp-adp-rx-reads-past-72-octets: SURVIVED (harness acmp_adp, expected 'heap-buffer-overflow', libFuzzer status 0, first report [])
+rc=0

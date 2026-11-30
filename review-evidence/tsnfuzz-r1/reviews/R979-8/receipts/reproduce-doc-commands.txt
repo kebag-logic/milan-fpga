@@ -1,0 +1,8 @@
+## docs/FUZZING.md 'Reproduce a finding' commands, on plant K04's crash input (build with the plant)
+$ BUILD/fuzz_acmp ARTIFACT
+status 1; ERROR: AddressSanitizer: heap-buffer-overflow
+$ BUILD/fuzz_acmp -minimize_crash=1 -runs=100000 -exact_artifact_path=WORK/minimized-acmp ARTIFACT
+status 0; input 69 octets, minimized 69 octets; 5 CRASH_MIN lines
+replay of the minimized input: status 1; ERROR: AddressSanitizer: heap-buffer-overflow
+## timeout triage sentence: a replay prints its time
+Executed SCRATCH/work/seeds/adp/lifecycle in 0 ms

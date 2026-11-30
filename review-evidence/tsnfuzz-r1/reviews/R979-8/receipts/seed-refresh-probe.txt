@@ -1,0 +1,18 @@
+## seed refresh probe on FUZZ_WORK=SCRATCH/probe1/clean (after the clean and stop cases)
+# 1. import after jobs have run
+import_pcap: 1 distinct control records written
+import status 0
+available capture-63d7146dd010 discover-all discover-other discover-self lifecycle short 
+corpus holds capture seed before next job: 0
+job status 0
+corpus holds capture seed after next job: 1; acmp_adp corpus (no job yet): 0
+# 2. a corpus copy with other content is replaced; the stamp keeps make_seeds from running again
+job status 0
+corpus copy restored from the seed
+seed file rewritten by this job: no
+# 3. a newer make_seeds regenerates
+job status 0
+seeds/adp/short size after: 83 (83 expected: 2 + 81)
+corpus copy follows
+# 4. headers in the log
+5

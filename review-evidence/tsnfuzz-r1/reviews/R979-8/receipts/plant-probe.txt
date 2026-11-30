@@ -1,0 +1,22 @@
+# Note: the K03, K04, K06 and K07 lines below come from this probe's first plant definitions, which were
+# malformed (K03 and K06 did not compile under -Werror; K04 and K07 cut only octets the core never reads).
+# scripts/plant_probe.py holds the corrected definitions; their results are in
+# plant-probe-corrected-K03-K04-K06-K07.txt and plant-probe-corrected-K07.txt. All other lines stand.
+K01-adp-source-mac: CAUGHT (harness adp, expected "sent ADPDU comes from the entity's MAC", libFuzzer status 77, first report ["fuzz invariant broken: sent ADPDU comes from the entity's MAC"])
+K02-adp-advertise-5001: CAUGHT (harness adp, expected 'ADP advertises every 5 s', libFuzzer status 77, first report ['fuzz invariant broken: ADP advertises every 5 s (Milan v1.2 Table 5.50)'])
+K03-acmp-source-mac-of-interface-0: BUILD-FAILED at cmake --build: ['make: *** [Makefile:91: all] Error 2']
+K04-acmp-rx-reads-past-69-octets: SURVIVED (harness acmp, expected 'heap-buffer-overflow', libFuzzer status 0, first report [])
+K05-maap-probe-variation-300: CAUGHT (harness maap, expected 'MAAP probing waits in the probe window', libFuzzer status 77, first report ['fuzz invariant broken: MAAP probing waits in the probe window'])
+K06-maap-defend-reports-request: BUILD-FAILED at cmake --build: ['make: *** [Makefile:91: all] Error 2']
+K07-acmp-adp-rx-reads-past-78-octets: SURVIVED (harness acmp_adp, expected 'heap-buffer-overflow', libFuzzer status 0, first report [])
+K08-acmp-multicast-constant: CAUGHT (harness acmp, expected 'sent ACMPDU goes to the ACMP multicast address', libFuzzer status 77, first report ['fuzz invariant broken: sent ACMPDU goes to the ACMP multicast address'])
+K09-acmp-ethertype-constant: CAUGHT (harness acmp, expected 'sent ACMPDU has the AVTP EtherType', libFuzzer status 77, first report ['fuzz invariant broken: sent ACMPDU has the AVTP EtherType'])
+K10-adp-control-data-length-constant: SURVIVED (harness adp, expected 'sent ADPDU has length 56', libFuzzer status 0, first report [])
+K11-acmp-subtype-constant: SURVIVED (harness acmp, expected 'sent ACMPDU has the ACMP subtype', libFuzzer status 0, first report [])
+K12-maap-subtype-literal: CAUGHT (harness maap, expected 'sent MAAPDU has the MAAP subtype', libFuzzer status 77, first report ['fuzz invariant broken: sent MAAPDU has the MAAP subtype'])
+K13-acmp-control-data-length-constant: SURVIVED (harness acmp, expected 'sent ACMPDU has length 44', libFuzzer status 0, first report [])
+K14-adp-subtype-constant: SURVIVED (harness adp, expected 'sent ADPDU has the ADP subtype', libFuzzer status 0, first report [])
+J1-finding: AS-DOCUMENTED run_job.sh status 1, expected 1; artifacts ['11-1796028917-2631262-crash-da39a3ee5e6b4b0d3255bfef95601890afd80709']; log header '=== 2026-11-30T09:55:17+01:00 run_job.sh adp seed 11 for 120 s, artifacts 11-1796028917-2631262-*'; last stderr line []
+J4-hang-on-an-81-octet-frame: AS-DOCUMENTED run_job.sh status 4, expected 4; artifacts ['11-1796028917-2631265-timeout-fa87b73fc0d23311a45c30ffc35528a93f8d2f2d']; log header '=== 2026-11-30T09:55:17+01:00 run_job.sh adp seed 11 for 120 s, artifacts 11-1796028917-2631265-*'; last stderr line []
+J3-build-failure: AS-DOCUMENTED run_job.sh status 3, expected 3; artifacts []; log header ''; last stderr line ['SCRATCH/J3-build-failure/tree/fuzz/run_job.sh: setup failed: build or seeding of adp, status 2']
+rc=0

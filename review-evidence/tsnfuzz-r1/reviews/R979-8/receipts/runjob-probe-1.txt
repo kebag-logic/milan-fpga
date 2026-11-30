@@ -1,0 +1,28 @@
+PASS usage: no arguments: status 2, stderr 'usage: FUZZ_WORK=DIR CHECKOUT/fuzz/run_job.sh adp|acmp|acmp_adp|maap SEED [SECONDS]'
+PASS usage: unknown harness: status 2, stderr 'usage: FUZZ_WORK=DIR CHECKOUT/fuzz/run_job.sh adp|acmp|acmp_adp|maap SEED [SECONDS]'
+PASS usage: seed 0: status 2, stderr 'usage: FUZZ_WORK=DIR CHECKOUT/fuzz/run_job.sh adp|acmp|acmp_adp|maap SEED [SECONDS]'
+PASS usage: seconds 0: status 2, stderr 'usage: FUZZ_WORK=DIR CHECKOUT/fuzz/run_job.sh adp|acmp|acmp_adp|maap SEED [SECONDS]'
+PASS usage: seed with a sign: status 2, stderr 'usage: FUZZ_WORK=DIR CHECKOUT/fuzz/run_job.sh adp|acmp|acmp_adp|maap SEED [SECONDS]'
+PASS usage: four arguments: status 2, stderr 'usage: FUZZ_WORK=DIR CHECKOUT/fuzz/run_job.sh adp|acmp|acmp_adp|maap SEED [SECONDS]'
+PASS usage: FUZZ_WORK inside the checkout: status 2, stderr 'CHECKOUT/fuzz/run_job.sh: FUZZ_WORK must lie outside the checkout'
+PASS usage: FUZZ_WORK is the checkout: status 2, stderr 'CHECKOUT/fuzz/run_job.sh: FUZZ_WORK must lie outside the checkout'
+PASS usage: FUZZ_WORK inside through a symlink: status 2, stderr 'CHECKOUT/fuzz/run_job.sh: FUZZ_WORK must lie outside the checkout'
+PASS usage: nothing was created inside the checkout
+PASS usage: FUZZ_WORK unset: status 2, stderr 'CHECKOUT/fuzz/run_job.sh: set FUZZ_WORK to a scratch directory'
+PASS usage: usage error with standard error closed: status 3
+PASS clean: adp: status 0, survivors [], artifacts [], stderr '', headers 1, Done lines 1
+PASS clean: acmp: status 0, survivors [], artifacts [], stderr '', headers 1, Done lines 1
+PASS clean: acmp_adp: status 0, survivors [], artifacts [], stderr '', headers 1, Done lines 1
+PASS clean: maap: status 0, survivors [], artifacts [], stderr '', headers 1, Done lines 1
+PASS clean: restart appends: status 0, headers 2
+PASS SIGTERM to the script: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/probe1/clean/logs/adp-5.log'
+PASS SIGTERM to the process group: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/probe1/clean/logs/adp-5.log'
+PASS SIGINT to the script: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/probe1/clean/logs/adp-5.log'
+PASS SIGINT to the process group: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/probe1/clean/logs/adp-5.log'
+PASS SIGINT ignored at start: the job runs on after SIGINT to the script
+PASS SIGINT ignored at start, then SIGTERM: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/probe1/clean/logs/adp-5.log'
+PASS stop beside another job's crash input: status 5, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/probe1/clean/logs/adp-5.log'
+PASS under timeout(1): status 124, survivors at exit [], 1 s later [], stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see SCRATCH/probe1/clean/logs/acmp-8.log'
+PASS set -e failure outside the classification: status 3, stderr 'mkdir: cannot create directory ‘SCRATCH/probe1/failures/logs’: File exists'
+26 passed, 0 failed
+rc=0
