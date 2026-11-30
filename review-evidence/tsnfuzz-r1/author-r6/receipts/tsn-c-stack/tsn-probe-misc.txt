@@ -1,0 +1,34 @@
+== early: SIGTERM soon after start (status counts)
+delay 0 s: 143 143 143 143 143
+delay 0.001 s: 143 143 143 143 143
+delay 0.002 s: 143 143 143 143 143
+delay 0.005 s: 143 143 143 143 143
+delay 0.01 s: 5 5 5 5 5
+delay 0.02 s: 5 5 5 5 5
+delay 0.03 s: 5 5 5 5 5
+== timeout
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+lock wait under timeout 3: status 124
+left under FUZZ_WORK: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal, with no artifact; see R6/tsn-built/logs/adp-22.log
+libFuzzer under timeout 3: status 124
+left under FUZZ_WORK: 0
+== other: a second checkout's job on this FUZZ_WORK
+status 0
+== symlink: the documented manual build from a symlinked checkout path
+CMAKE_HOME_DIRECTORY:INTERNAL=R6/misc-probe/checkout-link/fuzz
+run_job.sh through the link after the documented build: status 0
+== classify: stand-in libFuzzer
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+stand-in crash: status 1
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+stand-in timeout: status 4
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: setup failed: libFuzzer exited 1 without an artifact; see R6/misc-probe/work-classify/logs/adp-25.log
+stand-in none: status 3
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+stand-in ok: status 0

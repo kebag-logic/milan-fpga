@@ -1,0 +1,13 @@
+1a2,3
+> # Scratch copy (not committed) of R973-5's scripts/probe_importer.sh with the
+> # plant strings of M1, M2 and M6 updated from frame to record, the round-6 name.
+21,22c23,24
+< 	'M1 report before the repeat check|s.replace("            if frame[14] not in HARNESSES or frame in seen:\n                continue\n            seen.add(frame)\n            if len(whole) > RECORD_MAX:\n                print(","            if len(whole) > RECORD_MAX:\n                print(").replace("                      file=sys.stderr)\n            for harness","                      file=sys.stderr)\n            if frame[14] not in HARNESSES or frame in seen:\n                continue\n            seen.add(frame)\n            for harness")'
+< 	'M2 repeats found on the whole frame|s.replace("or frame in seen:","or whole in seen:").replace("seen.add(frame)","seen.add(whole)")'
+---
+> 	'M1 report before the repeat check|s.replace("            if record[14] not in HARNESSES or record in seen:\n                continue\n            seen.add(record)\n            if len(whole) > RECORD_MAX:\n                print(","            if len(whole) > RECORD_MAX:\n                print(").replace("                      file=sys.stderr)\n            for harness","                      file=sys.stderr)\n            if record[14] not in HARNESSES or record in seen:\n                continue\n            seen.add(record)\n            for harness")'
+> 	'M2 repeats found on the whole frame|s.replace("or record in seen:","or whole in seen:").replace("seen.add(record)","seen.add(whole)")'
+26c28
+< 	'M6 cut to 254 octets|s.replace("frame = whole[:RECORD_MAX]","frame = whole[:RECORD_MAX - 1]")'
+---
+> 	'M6 cut to 254 octets|s.replace("record = whole[:RECORD_MAX]","record = whole[:RECORD_MAX - 1]")'
