@@ -1,0 +1,6 @@
+# admission_due_probe.py at 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5: L29c's held and no-clock cases edited, in copies, to post the stated channel's whole due;
+# the port arm on the head's loop and on the loop planted with rv-cap-given-one (l->rx_cap = 1u).
+held-head-loop: rc=0 ['[  PASSED  ] 56 tests.']
+held-planted-loop: rc=1 ['Which is: "CCD"', 'Which is: "CCDD"', '[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c the stated channel is given its due where the rotation zeroed the cap', '[  PASSED  ] 55 tests.']
+no-clock-head-loop: rc=0 ['[  PASSED  ] 56 tests.']
+no-clock-planted-loop: rc=1 ['Which is: "CCD"', 'Which is: "CCDD"', '[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a record another tier-1 channel left does not hold the stated one back', '[  PASSED  ] 55 tests.']

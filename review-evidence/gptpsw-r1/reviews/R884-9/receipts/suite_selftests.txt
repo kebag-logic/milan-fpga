@@ -1,0 +1,6 @@
+# at 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5 (review clone, clean)
+scripts/suite_shards.py --selftest: rc=0 :: selftest: PASS
+sw/firmware/ctrl/test/ctrl_hot.py --check: rc=0 :: hot list: 318 entries, in the recorded order
+scripts/test_suite_cancellation.py, first run, beside five other campaigns at a host load of about 80: rc=1 :: subprocess.TimeoutExpired: Command '['bash', 'hard-HUP input [523]/scripts/run_all_suites.sh', 'hard-HUP input [523]/logs']' timed out after 60 seconds
+scripts/test_suite_cancellation.py, second run, alone: rc=0 :: suite cancellation: PASS (INT/TERM boundaries, reaped identities, foreign sibling, partial logs, attributed cancellation
+# the first run's failure is a 60 s wall-clock wait in the hard-HUP case; the delta does not touch that test or the runner it drives

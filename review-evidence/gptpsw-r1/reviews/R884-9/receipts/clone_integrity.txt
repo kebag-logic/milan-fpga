@@ -1,0 +1,20 @@
+# the review clone after every probe, 2026-11-30T10:59:24Z
+HEAD 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5
+tree 83d5c429bea872ec96792e2aedeb4a17514757d3
+detached: yes
+index against HEAD (git diff --cached --quiet): rc=0
+worktree against index (git diff --quiet): rc=0
+status lines, untracked and ignored included: 0
+tracked entries in the index: 2038; index entries (mode, blob, path) sha256 57a9d2119771db7f30c9e63417b7fbcf220bb8066b1226d8ac3ee55ccffcd227
+HEAD tree entries (mode, blob, path) sha256 57a9d2119771db7f30c9e63417b7fbcf220bb8066b1226d8ac3ee55ccffcd227
+tracked blobs re-hashed from the worktree and differing from the index: 0
+worktree file modes differing from the index: 0
+gitlinks in HEAD, and each submodule's checked-out commit:
+  external efeb541ae5fe1e078332d8462dca2fc2d9cb8db5 not initialised in this clone (as at the start)
+  gptp-processor 3ce71b768a2f6f6a5274c127080146e755d02275 checked out: match, modified files: 0
+  protocol-processor 801ef2283ec793e35a2590fc6593c90313a64041 checked out: match, modified files: 0
+  third_party/lwSRP e27b34c9231abaa862bdb73f807238b330aa4c51 checked out: match, modified files: 0
+  third_party/tsn-c-stack 5a07d9b7d87298f04b15aa28f0304ec88b0aef81 checked out: match, modified files: 0
+  third_party/verilog-axis 48ff7a7e2ef782cf778d47910cf85835c64b1bce checked out: match, modified files: 0
+# generated files the probes left in the clone, all ignored by git and all written during this review, removed before this check: 13, twice
+# added to the clone's object store: the objects of the public evidence commit 2563520ab112b7237a1adac255bd862a13d85944, fetched to read the author packet; no ref was created or moved

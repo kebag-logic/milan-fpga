@@ -1,0 +1,11 @@
+# the coverage ratchet between 140b5875f068f2d218937658536204dd20b0e118 and 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5
+140b5875f068f2d218937658536204dd20b0e118: sw/firmware/gtest/coverage.ratchet blob f35dbb0969be85cd5f3f5c0a1fde0cd443d93399, scripts/py_idiom.budget blob 008f7fd7ecb7c91a61f6b6bf3ab770e77fc3ac68
+83dbf50ffd85ec357645e6d6291b97d26b6ebeb5: sw/firmware/gtest/coverage.ratchet blob f35dbb0969be85cd5f3f5c0a1fde0cd443d93399, scripts/py_idiom.budget blob 008f7fd7ecb7c91a61f6b6bf3ab770e77fc3ac68
+files the delta changes under sw/firmware/gtest: 0
+firmware C and C++ sources the delta changes, and whether every line it adds or removes is a // comment line:
+  sw/firmware/ctrl/gptp/gptp.c: 3 changed lines, 0 of them not comment lines (comment-only)
+  sw/firmware/ctrl/gptp/gptp_mbx.c: 3 changed lines, 0 of them not comment lines (comment-only)
+  sw/firmware/ctrl/loop/ctrl_loop.c: 18 changed lines, 0 of them not comment lines (comment-only)
+  sw/firmware/ctrl/loop/ctrl_loop.h: 20 changed lines, 0 of them not comment lines (comment-only)
+  sw/firmware/ctrl/test/test_gptp.cpp: 6 changed lines, 0 of them not comment lines (comment-only)
+  sw/firmware/ctrl/test/test_port_loop.cpp: 38 changed lines, 20 of them not comment lines

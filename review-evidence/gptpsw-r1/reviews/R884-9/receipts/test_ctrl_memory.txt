@@ -1,0 +1,10 @@
+# sw/litex/test_ctrl_memory.py at 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5 (review clone, clean), run from sw/litex as scripts/run_litex_sims.sh runs it
+Python 3.14.10, from the repository root, hash seed unset: exit 0, [ok] lines 279, lines naming FAIL 0, test_ctrl_memory: 0 failure(s), RESULT: PASS
+Python 3.12.13, hash seed unset: exit 0, [ok] lines 279, lines naming FAIL 0, test_ctrl_memory: 0 failure(s), RESULT: PASS
+Python 3.12.13, PYTHONHASHSEED=1: exit 0, [ok] lines 279, lines naming FAIL 0, test_ctrl_memory: 0 failure(s), RESULT: PASS
+Python 3.12.13, PYTHONHASHSEED=2: exit 0, [ok] lines 279, lines naming FAIL 0, test_ctrl_memory: 0 failure(s), RESULT: PASS
+Python 3.12.13, PYTHONHASHSEED=3: exit 0, [ok] lines 279, lines naming FAIL 0, test_ctrl_memory: 0 failure(s), RESULT: PASS
+Python 3.12.13, PYTHONHASHSEED=4: exit 0, [ok] lines 279, lines naming FAIL 0, test_ctrl_memory: 0 failure(s), RESULT: PASS
+Python 3.12.13, hash seed unset, started from the clone with no untracked or ignored file in it: exit 0, [ok] lines 279, lines naming FAIL 0, test_ctrl_memory: 0 failure(s), RESULT: PASS
+# the test's SoC arm leaves 13 generated files, all ignored by git, in the checkout it runs from; they were removed after each run
+# both interpreters import the same local LiteX checkouts; the hosted job installs sw/litex/litex_pins.txt into a fresh Python 3.12.16 environment

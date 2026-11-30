@@ -1,0 +1,46 @@
+# hosted check runs recorded for 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5, read 2026-11-30T10:35Z; the manager owns hosted acceptance
+total 89
+     67 completed	cancelled
+      4 completed	failure
+      1 completed	skipped
+      7 completed	success
+     10 queued	null
+# completed with success, failure or skipped:
+bdd-conformance	completed	success
+changes	completed	success
+docs-check	completed	failure
+docs-check-no-git	completed	success
+docs-gates-0	completed	success
+elaborate	completed	failure
+elaborate-gates-4	completed	failure
+full-ci-gate	completed	success
+Physical gPTP (nightly and manual)	completed	skipped
+Prepare pinned Yosys	completed	success
+Union capture_coherence	completed	failure
+verilator-lint	completed	success
+# the first failure: workflow elaborate, run 46398704347, job elaborate-gates-4 (141779245957), step 'Standalone LiteX simulation aggregate, leg 2 of 3'
+2026-11-30T10:19:50.1863893Z Image: ubuntu-24.04
+2026-11-30T10:19:50.1864291Z Version: 20261122.23.1
+2026-11-30T10:21:20.1872201Z Successfully set up CPython (3.12.16)
+2026-11-30T10:22:15.6188147Z run_litex_sims selftest: 16 checks: 16 PASS, 0 FAIL
+2026-11-30T10:22:15.6188597Z RESULT: PASS
+2026-11-30T10:24:29.8492263Z FAIL     test_ctrl_memory
+2026-11-30T10:29:37.0751051Z PASS     test_soc_timing_cuts   (308s)
+2026-11-30T10:29:37.0752275Z simulations: 2   passed: 1   failed: 1   skipped: 0   timed out: 0
+2026-11-30T10:29:37.0752698Z selection: 2 of the 8-member inventory; the reconciliation covered all of it
+2026-11-30T10:29:37.0753093Z failing: test_ctrl_memory
+2026-11-30T10:29:37.2077646Z ##[error]Process completed with exit code 1.
+# its uploaded leg receipt (artifact gate-elaborate-4-17cbf2a4b69015770d20b442fccb8a89ab0251dc, litex-leg-2.json):
+{"exit":1,"head":"17cbf2a4b69015770d20b442fccb8a89ab0251dc","inventory":["test_cpu_memory_port_cdc","test_ctrl_memory","test_gmii_rx_capture","test_gptp_tx_timestamp","test_pp_boot_bus_freeze","test_pp_mem_bridge","test_retained_cdc_storage","test_soc_timing_cuts"],"leg":2,"legs":3,"results":[{"seconds":134,"simulation":"test_ctrl_memory","verdict":"FAIL"},{"seconds":308,"simulation":"test_soc_timing_cuts","verdict":"PASS"}],"schema":1,"selected":["test_ctrl_memory","test_soc_timing_cuts"],"tree":"83d5c429bea872ec96792e2aedeb4a17514757d3"}
+# the same job at the previous head 140b5875f068f2d218937658536204dd20b0e118 (run 46362669369, job 141661136831), same runner image and Python:
+2026-11-30T05:54:16.6175424Z Image: ubuntu-24.04
+2026-11-30T05:54:16.6175814Z Version: 20261122.23.1
+2026-11-30T05:55:46.0424933Z Successfully set up CPython (3.12.16)
+2026-11-30T06:05:52.8800986Z PASS     test_ctrl_memory   (278s)
+2026-11-30T06:10:54.9245238Z PASS     test_soc_timing_cuts   (302s)
+2026-11-30T06:10:54.9246782Z simulations: 2   passed: 2   failed: 0   skipped: 0   timed out: 0
+# the member's own log is written to the runner's temporary directory and is not uploaded, so the failing check is not public.
+# jobs cancelled after the first failure (fail-fast across the head): 67, among them rtl-fast, the Verilator and Yosys shards and the firmware jobs
+# workflow runs for the head, read 2026-11-30T10:51Z: elaborate 46398704347 completed cancelled; rtl-fast 46398704363 completed cancelled; docs 46398704396 completed cancelled; rtl-full 46398704449 queued
+# the other three failed jobs fail on the cancellation, not on a gate of their own: 'elaborate' and 'docs-check' at 'Require every gate exactly once', 'Union capture_coherence' at 'Require successful owners and every case exactly once'
+# the same leg in the 14 earlier elaborate runs read back to 2026-11-26: success 3, cancelled before it finished 10, failed at another step 1; none failed in a LiteX simulation

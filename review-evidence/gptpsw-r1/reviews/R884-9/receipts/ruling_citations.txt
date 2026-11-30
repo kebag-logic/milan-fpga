@@ -1,0 +1,18 @@
+# every tracked line naming a ruling of 2026-11-29 at 83dbf50ffd85ec357645e6d6291b97d26b6ebeb5 (git grep '2026-11-29', findings pages excluded), cut to 230 columns
+docs/design/GPTP_SOFTWARE.md:203:**Software gPTP needs the second hart** ([#884's ruling of 2026-11-29, 17:07](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7270139470), item 5, its option (iii); [#872](https:/
+docs/design/GPTP_SOFTWARE.md:236:- A waiting record has no aging bound, by [#884's ruling of 2026-11-29, 17:07](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7270139470), item 3, which also orders the channel s
+docs/design/SPLIT_CONTROL_MEMORY.md:176:Contract 2.5 (#884: the gptp channel's table entries, the TIMESTAMP event and the face's gPTP answer port), merged on `dev-soft-core-optimisation` `287bf06f`, adds 64 B to `ctrl_plat` at bot
+docs/design/SPLIT_CONTROL_MEMORY.md:1202:  The gPTP fixes after that learn run on its order unrelearned: [#884's ruling of 2026-11-29, 12:48](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7270139470), item 4, k
+sw/firmware/ctrl/gptp/gptp.c:55:// (#884's ruling of 2026-11-29, 12:48, item 2, its third lever: THE SHARE at
+sw/firmware/ctrl/loop/ctrl_loop.h:610:// THE ADMISSION (#884's ruling of 2026-11-29, 12:48, item 2, its first lever). A channel may state the cost of one
+sw/firmware/ctrl/loop/ctrl_loop.h:615://     of 2026-11-29, 17:07, item 3: serve-last): served only in a pass whose first channel left no record it would
+sw/firmware/ctrl/plat/ctrl_split_hot.txt:24:# with gPTP run on this order without a relearn (#884's ruling of 2026-11-29,
+sw/firmware/ctrl/test/test_gptp.cpp:274:// The port's 64-bit divide (gptp.c udiv64, by one-bit shifts since #884's ruling of 2026-11-29, 12:48, item 2, its
+sw/firmware/ctrl/test/test_port_loop.cpp:1950:// THE ADMISSION (#884's ruling of 2026-11-29, 12:48, item 2): a channel's record with a stated cost starts
+sw/litex/ctrl_memory.py:322:                                        "(139,136 B at 287bf06f), by the same rule (#884's ruling of 2026-11-29, "
+sw/litex/ctrl_memory.py:433:                                            "22,080 B (64 B more), by the same rule (#884's ruling of 2026-11-29, "
+sw/litex/ctrl_memory_ledger.py:17:(#884's ruling of 2026-11-29, 08:58, item 2) and the size fixture's 59.0 with one (its declaring-outputs arm, by the
+# lines among them without a time (08:58, 12:48 or 17:07) on the line or the next: 0
+# other tracked mentions of the three rulings by time alone:
+sw/firmware/ctrl/loop/ctrl_loop.h:624:// A waiting record has no aging bound (the 17:07 ruling, item 3): it waits while the passes before it are full, which
+sw/litex/ctrl_memory_ledger.py:18:same rule: the 12:48 ruling, item 5), and the gPTP images 62.0 and 66.5 (the size fixture's) and 64.5 (the
