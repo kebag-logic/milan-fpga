@@ -54,6 +54,8 @@ An earlier stamp uses the anchor before.
 [`measure.sh`](../../syn/ooc/sizing/second_mac/measure.sh) runs `ooc.sh`'s own program.
 That is sv2v, then a flattened `synth_xilinx -family xc7`.
 
+[`row.py`](../../syn/ooc/sizing/second_mac/row.py) parses each top's statistics.
+
 | Tool | Version | sha256 |
 |---|---|---|
 | Yosys | 0.66, the [pinned version](../../syn/yosys/README.md#tooling) | `ec566d8fbb0d24e09ce7ab4e86c55c7169f24097d90611ee354b446925f36b5b` |

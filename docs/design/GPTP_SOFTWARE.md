@@ -298,6 +298,7 @@ The loop and the adapter are built as an image with gPTP builds them (`CTRL_IMAG
 - In every run no pass leaves a port's change unpublished for a later one.
 
 `make dp` runs the same checks on `milan_datapath` itself, built as the split SoC builds it (#962).
+Its top is [`tb_gptp_sw_dp.sv`](../../tb/verilator/gptp_sw/tb_gptp_sw_dp.sv).
 The PHC writes are the platform HAL's own, as AXI-lite writes into `milan_csr`.
 `DP_IF=1` is the one-interface datapath, the reference for interface 0 at two; the two match to the digit.
 

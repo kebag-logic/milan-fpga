@@ -10,6 +10,8 @@ must print a [FAIL] line carrying the named words. A text not found once, a run 
 elsewhere fails the campaign; the unplanted build must pass `slave` first.
 
     python3 -B dp_mutants.py [--build-dir DIR] [--jobs N]
+
+Exit 0 = every defect caught by its named check; 1 = one or more not; 2 = the unplanted build failed `slave`.
 """
 from __future__ import annotations
 
