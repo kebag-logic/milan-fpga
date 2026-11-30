@@ -392,17 +392,17 @@ LEDGERED: dict[str, Ledgered] = {
                                             "list's and held table's last-octet sets (#977), 145,736 B of rom, "
                                             "328 B past the 145,408 B 64.5 holds beside 117,760 B of sram, "
                                             "ctrl_plat at its measured 22,016 B, by the same rule: debt of 9.0 "
-                                            "RAMB36 owed to the hybrid XIP lane's issue; and 65.5 with the PHY "
+                                            "RAMB36 owed to hybrid XIP work (#665 decision D3); and 65.5 with the PHY "
                                             "poll's register readout and its 100BASE-TX full duplex advertisement "
                                             "(#1032), 149,452 B of rom and 117,824 B of sram, its sram a granule "
                                             "past the 65.0 it held, ctrl_plat at its measured 22,080 B, by the "
-                                            "same rule: debt of 9.5 RAMB36 owed to the hybrid XIP (#665 "
+                                            "same rule: debt of 9.5 RAMB36 owed to hybrid XIP work (#665 "
                                             "decision D3); and 66.0 with the readout's answer while no PHY is "
                                             "found and THE FULL DUPLEX RULE (#1032, its decisions of "
                                             "2026-11-30), 149,612 B of rom, 108 B past the 149,504 B 65.5 holds "
                                             "beside 117,824 B of sram, ctrl_plat at its measured 22,080 B, by the "
-                                            "same rule: debt of 10.0 RAMB36 owed to the hybrid XIP (#665 decision "
-                                            "D3)"),
+                                            "same rule: debt of 10.0 RAMB36 owed to hybrid XIP work (#665 "
+                                            "decision D3)"),
     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_328)), 61.5,
                                            "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 56.5, "
@@ -452,12 +452,12 @@ LEDGERED: dict[str, Ledgered] = {
                                            "none in a pass that carries a record alone) and the hot list "
                                            "relearned on it, 147,712 B of rom, 256 B past the 147,456 B 60.5 "
                                            "holds, and 100,224 B of sram, ctrl_plat at its measured 19,264 B, by "
-                                           "the same rule: ROM debt of 5.0 RAMB36 owed to the hybrid XIP lane's "
-                                           "issue; and 61.5 with the PHY poll's register readout and its "
+                                           "the same rule: ROM debt of 5.0 RAMB36 owed to hybrid XIP work (#665 "
+                                           "decision D3); and 61.5 with the PHY poll's register readout and its "
                                            "100BASE-TX full duplex advertisement (#1032), 149,852 B of rom, 348 B "
                                            "past the 149,504 B 61.0 holds, and 100,288 B of sram, ctrl_plat at its "
                                            "measured 19,328 B, by the same rule: ROM debt of 5.5 RAMB36 owed to "
-                                           "the hybrid XIP (#665 decision D3)"),
+                                           "hybrid XIP work (#665 decision D3)"),
 }
 
 
