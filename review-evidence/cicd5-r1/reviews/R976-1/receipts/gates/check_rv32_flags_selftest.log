@@ -1,0 +1,6 @@
+[PASS] a builder spelling its own target flags: UNSTATED: plant.py:2 (build)
+[PASS] a module-level stack-protector flag: UNSTATED: plant.py:1 (FLAGS)
+[PASS] an f-string target flag in a method: UNSTATED: plant.py:3 (B.cc)
+[PASS] a stated scope that lost its flags: STALE: REASONS names ctrl_image.py (LINK_FLAGS)
+[PASS] prose naming a flag mid-sentence is not a flag
+selftest: 0 arm(s) failed

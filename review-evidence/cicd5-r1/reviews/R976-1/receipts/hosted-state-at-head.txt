@@ -1,0 +1,31 @@
+Hosted state at head 916f68b03d6b61778763fdd88b1faaf11b50f226 (read-only queries, reviewer R976-1)
+
+workflow runs:
+  46341735379 docs event=pull_request status=completed conclusion=cancelled attempt=1 created=2026-11-30T02:34:42Z updated=2026-11-30T02:43:07Z
+  46341735398 elaborate event=pull_request status=completed conclusion=cancelled attempt=1 created=2026-11-30T02:34:42Z updated=2026-11-30T02:42:56Z
+  46341735312 rtl-full event=pull_request status=completed conclusion=cancelled attempt=1 created=2026-11-30T02:34:42Z updated=2026-11-30T02:43:24Z
+  46341735432 rtl-fast event=pull_request status=completed conclusion=cancelled attempt=1 created=2026-11-30T02:34:42Z updated=2026-11-30T02:42:22Z
+
+check runs by conclusion: {"completed/success": 11, "completed/failure": 15, "completed/cancelled": 65, "completed/skipped": 1}
+  yosys-portability: completed/failure
+  verilator-suites: completed/failure
+  elaborate: completed/failure
+  docs-check: completed/failure
+  rtl-fast: completed/cancelled
+  full-ci-gate: completed/success
+  wire-accountability: completed/success
+  docs-gates-4: completed/cancelled
+  docs-gates-0: completed/failure
+  docs-check-no-git: completed/success
+
+docs run 46341735379, the jobs that hold this change's steps (as first queried):
+  job 141594748496 docs-gates-0: completed/failure
+    step 52 Entity shape gate: completed/failure
+    step 53 Register reference freshness gate: completed/skipped
+    step 54 CI command-table gate: completed/skipped
+    step 55 Mailbox contract freshness gate: completed/skipped
+    step 56 RV32 builder flag gate: completed/skipped
+    step 58 CI scheduling and evidence controls: completed/skipped
+  job 141594748498 docs-gates-4: completed/cancelled
+    step 16 Saved-state writer gate: completed/cancelled
+    step 17 Datapath leg runner tests: completed/skipped

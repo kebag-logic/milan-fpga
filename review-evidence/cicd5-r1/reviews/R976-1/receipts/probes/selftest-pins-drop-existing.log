@@ -1,0 +1,25 @@
+Traceback (most recent call last):
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 129, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 110, in main
+    return selftest()
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 88, in selftest
+    rewrite(root, ["kept.py"], ["gone.py"])
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 56, in rewrite
+    raise ValueError(f"cannot re-pin {name!r}: not a declared script that exists")
+ValueError: cannot re-pin 'kept.py': not a declared script that exists
+diff --git a/scripts/ci_command_table_pins.py b/scripts/ci_command_table_pins.py
+index f133e4eeed..3c4bf7735b 100755
+--- a/scripts/ci_command_table_pins.py
++++ b/scripts/ci_command_table_pins.py
+@@ -57,7 +57,7 @@ def rewrite(root: Path, repin: list[str], drop: list[str]) -> list[str]:
+         scripts[name]["sha256"] = sha256(root / name)
+         changes.append(f"re-pinned {name}")
+     for name in drop:
+-        if name not in scripts or (root / name).exists():
++        if name not in scripts:
+             raise ValueError(f"cannot drop {name!r}: not a declared script that is gone")
+         del scripts[name]
+         changes.append(f"dropped {name}")

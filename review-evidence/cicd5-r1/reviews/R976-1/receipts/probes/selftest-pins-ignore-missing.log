@@ -1,0 +1,19 @@
+[FAIL] a changed script is stale and a deleted one missing
+[PASS] re-pinning a missing script is refused
+[PASS] dropping a script that exists is refused
+[PASS] after --repin and --drop nothing has drifted
+[PASS] the table is written by its own serializer
+selftest: 1 arm(s) failed
+diff --git a/scripts/ci_command_table_pins.py b/scripts/ci_command_table_pins.py
+index f133e4eeed..d725f178fa 100755
+--- a/scripts/ci_command_table_pins.py
++++ b/scripts/ci_command_table_pins.py
+@@ -41,7 +41,7 @@ def drifted(root: Path) -> tuple[list[str], list[str]]:
+     scripts = json.loads((root / TABLE).read_text())["scripts"]
+     stale = [name for name in sorted(scripts)
+              if (root / name).is_file() and scripts[name]["sha256"] != sha256(root / name)]
+-    missing = [name for name in sorted(scripts) if not (root / name).is_file()]
++    missing = []
+     return stale, missing
+ 
+ 

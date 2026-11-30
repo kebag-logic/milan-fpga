@@ -1,0 +1,19 @@
+[PASS] a builder spelling its own target flags: UNSTATED: plant.py:2 (build)
+[PASS] a module-level stack-protector flag: UNSTATED: plant.py:1 (FLAGS)
+[PASS] an f-string target flag in a method: UNSTATED: plant.py:3 (B.cc)
+[FAIL] a stated scope that lost its flags: expected 'STALE: REASONS names ctrl_image.py (LINK_FLAGS)', got []
+[PASS] prose naming a flag mid-sentence is not a flag
+selftest: 1 arm(s) failed
+diff --git a/sw/firmware/ctrl/test/check_rv32_flags.py b/sw/firmware/ctrl/test/check_rv32_flags.py
+index a3af27a427..6f9d754624 100644
+--- a/sw/firmware/ctrl/test/check_rv32_flags.py
++++ b/sw/firmware/ctrl/test/check_rv32_flags.py
+@@ -85,7 +85,7 @@ def findings(texts: dict[str, str], reasons: dict[tuple[str, str], str]) -> list
+             if (name, scope) not in reasons:
+                 result.append(f"UNSTATED: {name}:{line} ({scope}) spells an RV32 target or stack-protector flag; "
+                               "take it from ctrl_build.RV32_FLAGS, or state why in REASONS")
+-    for name, scope in sorted(set(reasons) - seen):
++    for name, scope in sorted(set()):
+         result.append(f"STALE: REASONS names {name} ({scope}), which spells no such flag any more")
+     return result
+ 

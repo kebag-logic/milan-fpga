@@ -1,0 +1,35 @@
+Traceback (most recent call last):
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 129, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 110, in main
+    return selftest()
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 84, in selftest
+    rewrite(root, repin, drop)
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "$PROBE_COPY/scripts/ci_command_table_pins.py", line 57, in rewrite
+    scripts[name]["sha256"] = sha256(root / name)
+                              ~~~~~~^^^^^^^^^^^^^
+  File "$PROBE_COPY/scripts/ci_command_table.py", line 80, in sha256
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+                          ~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 777, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 771, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/command-table-pins-wn53fleh/gone.py'
+diff --git a/scripts/ci_command_table_pins.py b/scripts/ci_command_table_pins.py
+index f133e4eeed..03c459117a 100755
+--- a/scripts/ci_command_table_pins.py
++++ b/scripts/ci_command_table_pins.py
+@@ -52,7 +52,7 @@ def rewrite(root: Path, repin: list[str], drop: list[str]) -> list[str]:
+     scripts = table["scripts"]
+     changes = []
+     for name in repin:
+-        if name not in scripts or not (root / name).is_file():
++        if name not in scripts:
+             raise ValueError(f"cannot re-pin {name!r}: not a declared script that exists")
+         scripts[name]["sha256"] = sha256(root / name)
+         changes.append(f"re-pinned {name}")

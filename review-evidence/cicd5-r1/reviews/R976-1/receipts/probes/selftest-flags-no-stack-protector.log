@@ -1,0 +1,19 @@
+[PASS] a builder spelling its own target flags: UNSTATED: plant.py:2 (build)
+[FAIL] a module-level stack-protector flag: expected 'UNSTATED: plant.py:1 (FLAGS)', got []
+[PASS] an f-string target flag in a method: UNSTATED: plant.py:3 (B.cc)
+[PASS] a stated scope that lost its flags: STALE: REASONS names ctrl_image.py (LINK_FLAGS)
+[PASS] prose naming a flag mid-sentence is not a flag
+selftest: 1 arm(s) failed
+diff --git a/sw/firmware/ctrl/test/check_rv32_flags.py b/sw/firmware/ctrl/test/check_rv32_flags.py
+index a3af27a427..efeeffc394 100644
+--- a/sw/firmware/ctrl/test/check_rv32_flags.py
++++ b/sw/firmware/ctrl/test/check_rv32_flags.py
+@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
+ #: The flags' one source, which spells them by definition.
+ SOURCE = "ctrl_build.py"
+ #: The start of a target or stack-protector flag. An f-string's literal part ("-march=") counts.
+-FLAG = re.compile(r"-(?:march=|mabi=|f(?:no-)?stack-protector)")
++FLAG = re.compile(r"-(?:march=|mabi=)")
+ #: (module, scope) -> why that scope spells its own target flags.
+ REASONS = {
+     ("ctrl_image.py", "LINK_FLAGS"):

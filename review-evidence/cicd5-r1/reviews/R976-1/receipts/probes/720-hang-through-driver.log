@@ -1,0 +1,100 @@
+[PASS] arm_both_worker_counts_run_each_leg_once_as_the_recipe_did
+[PASS] arm_every_byte_is_replayed_in_recipe_order
+[PASS] arm_a_leg_that_finishes_first_still_prints_second
+[PASS] arm_never_more_than_two_legs_alive
+[PASS] arm_shared_group_is_exclusive_ordered_and_allows_independent_overlap
+[PASS] arm_skipped_group_members_do_not_hide_later_logs
+[PASS] arm_worker_counts_other_than_one_or_two_are_refused
+[PASS] arm_a_failing_leg_fails_the_run_and_stops_later_starts
+[PASS] arm_a_leg_killed_by_a_signal_fails_the_run
+[PASS] arm_a_leg_that_cannot_start_fails_the_run
+[PASS] arm_a_leg_that_prints_fail_and_exits_0_is_not_masked
+[PASS] arm_an_interrupt_kills_every_leg_and_what_it_spawned
+[PASS] arm_a_leg_that_exits_leaves_nothing_it_spawned
+[PASS] arm_an_interrupt_inherited_as_ignored_stays_ignored
+[PASS] arm_the_frame_dump_variable_runs_one_leg_at_a_time
+[PASS] arm_the_runner_adds_no_check_and_no_failure
+[PASS] arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs
+
+17 checks: 17 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[FAIL] make-copy-SIGINT-active: NO VERDICT within 5 s
+[FAIL] make-copy-SIGINT-repeated: NO VERDICT within 5 s
+[FAIL] make-copy-SIGINT-child-exit: NO VERDICT within 5 s
+[FAIL] make-copy-SIGTERM-active: NO VERDICT within 5 s
+[FAIL] make-copy-SIGTERM-repeated: NO VERDICT within 5 s
+[FAIL] make-copy-SIGTERM-child-exit: NO VERDICT within 5 s
+[FAIL] make-copy-normal-drain: NO VERDICT within 5 s
+[FAIL] make-flush-SIGINT-active: NO VERDICT within 5 s
+[FAIL] make-flush-SIGINT-repeated: NO VERDICT within 5 s
+[FAIL] make-flush-SIGINT-child-exit: NO VERDICT within 5 s
+[FAIL] make-flush-SIGTERM-active: NO VERDICT within 5 s
+[FAIL] make-flush-SIGTERM-repeated: NO VERDICT within 5 s
+[FAIL] make-flush-SIGTERM-child-exit: NO VERDICT within 5 s
+[FAIL] make-flush-normal-drain: NO VERDICT within 5 s
+sim_pool runner tests: 14 of 29 runs FAILED
+diff --git a/scripts/run_sim_pool_tests.sh b/scripts/run_sim_pool_tests.sh
+index aa4739cdc5..d0dc67dd85 100755
+--- a/scripts/run_sim_pool_tests.sh
++++ b/scripts/run_sim_pool_tests.sh
+@@ -32,7 +32,7 @@ set -euo pipefail
+ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ TESTS="$ROOT/tb/verilator/milan_dp"
+ ARMS_BOUND=1800
+-CONTROL_BOUND=300
++CONTROL_BOUND=5
+ 
+ failed=0
+ 
+diff --git a/tb/verilator/milan_dp/Makefile b/tb/verilator/milan_dp/Makefile
+index 7fb8bc2dc6..501f1e7353 100644
+--- a/tb/verilator/milan_dp/Makefile
++++ b/tb/verilator/milan_dp/Makefile
+@@ -628,7 +628,7 @@ ax1x1: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
+ # feeds the ROM generator, the -G that builds the gateware and the -D that
+ # tells the harness what it is driving. The recipe is run by its path, so no
+ # package on PYTHONPATH can stand in for it.
+-CLOCK_RECIPE = $(CURDIR)/../nvm_capture_cpu/recipe.py
++CLOCK_RECIPE = ../nvm_capture_cpu/recipe.py
+ AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' $(CLOCK_RECIPE))
+ # TAKE THE STATUS, as for pp_srcs.py above: without it an unreadable recipe
+ # elaborates MILAN_CLK_FREQ_HZ from an empty string.
+diff --git a/tb/verilator/milan_dp/test_sim_pool.py b/tb/verilator/milan_dp/test_sim_pool.py
+index 3408b09ef9..d2e0cfcb71 100644
+--- a/tb/verilator/milan_dp/test_sim_pool.py
++++ b/tb/verilator/milan_dp/test_sim_pool.py
+@@ -299,7 +299,6 @@ class Scenario:
+         (#720). A pidfd is kept on the leg when it holds, and on its descendant,
+         which always holds: both are then certainly alive, so the pid cannot have
+         been reused."""
+-        self.wait_for_announcement()
+         news = json.loads(self.announcements.readline())
+         alive = [news["descendant"]] if news["descendant"] is not None else []
+         if news["holds"]:

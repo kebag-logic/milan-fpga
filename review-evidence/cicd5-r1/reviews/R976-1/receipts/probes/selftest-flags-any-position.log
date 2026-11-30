@@ -1,0 +1,20 @@
+[FAIL] the checkout is not clean: ['UNSTATED: check_rv32_flags.py:4 (<module>) spells an RV32 target or stack-protector flag; take it from ctrl_build.RV32_FLAGS, or state why in REASONS', 'UNSTATED: check_rv32_flags.py:103 (selftest) spells an RV32 target or stack-protector flag; take it from ctrl_build.RV32_FLAGS, or state why in REASONS', 'UNSTATED: ctrl_image_runtime.py:3 (<module>) spells an RV32 target or stack-protector flag; take it from ctrl_build.RV32_FLAGS, or state why in REASONS']
+[PASS] a builder spelling its own target flags: UNSTATED: plant.py:2 (build)
+[PASS] a module-level stack-protector flag: UNSTATED: plant.py:1 (FLAGS)
+[PASS] an f-string target flag in a method: UNSTATED: plant.py:3 (B.cc)
+[PASS] a stated scope that lost its flags: STALE: REASONS names ctrl_image.py (LINK_FLAGS)
+[FAIL] prose naming a flag mid-sentence was read as a flag
+selftest: 2 arm(s) failed
+diff --git a/sw/firmware/ctrl/test/check_rv32_flags.py b/sw/firmware/ctrl/test/check_rv32_flags.py
+index a3af27a427..e09ca687d0 100644
+--- a/sw/firmware/ctrl/test/check_rv32_flags.py
++++ b/sw/firmware/ctrl/test/check_rv32_flags.py
+@@ -65,7 +65,7 @@ def flag_scopes(text: str) -> dict[str, int]:
+                 inner = child.name if not scope else scope + "." + child.name
+             elif not scope and isinstance(child, ast.Assign) and isinstance(child.targets[0], ast.Name):
+                 inner = child.targets[0].id
+-            if isinstance(child, ast.Constant) and isinstance(child.value, str) and FLAG.match(child.value):
++            if isinstance(child, ast.Constant) and isinstance(child.value, str) and FLAG.search(child.value):
+                 found.setdefault(scope or "<module>", child.lineno)
+             visit(child, inner)
+ 
