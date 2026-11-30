@@ -1,0 +1,105 @@
+run 46367457291	rtl-fast	pull_request	completed	cancelled	2026-11-30T06:35:46Z	head afea16b000c18b775e2a590bba392de36c05b819
+run 46367457416	elaborate	pull_request	completed	cancelled	2026-11-30T06:35:46Z	head afea16b000c18b775e2a590bba392de36c05b819
+run 46367457288	docs	pull_request	completed	cancelled	2026-11-30T06:35:46Z	head afea16b000c18b775e2a590bba392de36c05b819
+run 46367457347	rtl-full	pull_request	completed	cancelled	2026-11-30T06:35:46Z	head afea16b000c18b775e2a590bba392de36c05b819
+job 141676347545	wire-accountability	success	2026-11-30T06:42:58Z	2026-11-30T06:43:19Z
+job 141676347796	docs-gates-2	cancelled	2026-11-30T06:44:49Z	2026-11-30T06:59:14Z
+job 141676347922	docs-gates-4	failure	2026-11-30T06:46:33Z	2026-11-30T06:57:59Z
+job 141676347923	docs-check-no-git	success	2026-11-30T06:46:07Z	2026-11-30T06:46:33Z
+job 141676347927	docs-gates-3	cancelled	2026-11-30T06:47:20Z	2026-11-30T06:59:11Z
+job 141676347931	Fail fast across this head	cancelled	2026-11-30T06:46:36Z	2026-11-30T06:59:02Z
+job 141676348002	docs-gates-0	success	2026-11-30T06:47:15Z	2026-11-30T06:57:39Z
+job 141676348026	docs-gates-1	cancelled	2026-11-30T06:51:51Z	2026-11-30T06:59:16Z
+job 141685360275	docs-check	failure	2026-11-30T06:59:18Z	2026-11-30T07:00:07Z
+job 141685682204	Collect CI manifest	success	2026-11-30T07:00:09Z	2026-11-30T07:01:00Z
+job 141686062697	Cancel late CI failures	success	2026-11-30T07:01:02Z	2026-11-30T07:01:08Z
+step docs-gates-4	1	Set up job	success	2026-11-30T06:46:34Z	2026-11-30T06:46:35Z
+step docs-gates-4	2	Run actions/checkout@v4	success	2026-11-30T06:46:35Z	2026-11-30T06:47:27Z
+step docs-gates-4	3	Set CPU-derived job budgets	success	2026-11-30T06:47:27Z	2026-11-30T06:47:27Z
+step docs-gates-4	4	Cache exact Python downloads	success	2026-11-30T06:47:27Z	2026-11-30T06:47:28Z
+step docs-gates-4	5	Install the python gate dependencies	success	2026-11-30T06:47:28Z	2026-11-30T06:47:30Z
+step docs-gates-4	6	Cache the pinned Markdown renderer downloads	success	2026-11-30T06:47:30Z	2026-11-30T06:47:30Z
+step docs-gates-4	7	Install the pinned Markdown renderer	success	2026-11-30T06:47:30Z	2026-11-30T06:47:31Z
+step docs-gates-4	8	Resolve exact package downloads 4	success	2026-11-30T06:47:31Z	2026-11-30T06:47:38Z
+step docs-gates-4	9	Cache exact package downloads 4	success	2026-11-30T06:47:38Z	2026-11-30T06:47:39Z
+step docs-gates-4	10	Install diagram gate dependencies	success	2026-11-30T06:47:39Z	2026-11-30T06:47:47Z
+step docs-gates-4	11	Fetch the builder source dependencies	success	2026-11-30T06:47:47Z	2026-11-30T06:47:50Z
+step docs-gates-4	12	Cache verified sv2v archive	success	2026-11-30T06:47:50Z	2026-11-30T06:47:51Z
+step docs-gates-4	13	Install the pinned sv2v release	success	2026-11-30T06:47:51Z	2026-11-30T06:47:51Z
+step docs-gates-4	14	Cache the pinned RV32 SDK	success	2026-11-30T06:47:51Z	2026-11-30T06:47:55Z
+step docs-gates-4	15	Install and verify the pinned RV32 SDK	success	2026-11-30T06:47:55Z	2026-11-30T06:47:57Z
+step docs-gates-4	16	Saved-state writer gate	success	2026-11-30T06:47:57Z	2026-11-30T06:57:35Z
+step docs-gates-4	17	Datapath leg runner tests	failure	2026-11-30T06:57:35Z	2026-11-30T06:57:52Z
+step docs-gates-4	18	Record executed gate outcomes	success	2026-11-30T06:57:52Z	2026-11-30T06:57:53Z
+step docs-gates-4	19	Upload executed gate outcomes	success	2026-11-30T06:57:53Z	2026-11-30T06:57:54Z
+step docs-gates-4	20	Record actual job execution	success	2026-11-30T06:57:54Z	2026-11-30T06:57:54Z
+step docs-gates-4	21	Upload actual job execution	success	2026-11-30T06:57:54Z	2026-11-30T06:57:56Z
+step docs-gates-4	37	Post Cache the pinned RV32 SDK	skipped	2026-11-30T06:57:56Z	2026-11-30T06:57:56Z
+step docs-gates-4	38	Post Cache verified sv2v archive	skipped	2026-11-30T06:57:56Z	2026-11-30T06:57:56Z
+step docs-gates-4	39	Post Cache exact package downloads 4	skipped	2026-11-30T06:57:56Z	2026-11-30T06:57:56Z
+step docs-gates-4	40	Post Cache the pinned Markdown renderer downloads	skipped	2026-11-30T06:57:56Z	2026-11-30T06:57:56Z
+step docs-gates-4	41	Post Cache exact Python downloads	skipped	2026-11-30T06:57:56Z	2026-11-30T06:57:56Z
+step docs-gates-4	42	Post Run actions/checkout@v4	success	2026-11-30T06:57:56Z	2026-11-30T06:57:56Z
+step docs-gates-4	43	Complete job	success	2026-11-30T06:57:56Z	2026-11-30T06:57:56Z
+step docs-gates-0	1	Set up job	success	2026-11-30T06:47:16Z	2026-11-30T06:47:19Z
+step docs-gates-0	2	Run actions/checkout@v4	success	2026-11-30T06:47:19Z	2026-11-30T06:48:00Z
+step docs-gates-0	3	Set CPU-derived job budgets	success	2026-11-30T06:48:00Z	2026-11-30T06:48:00Z
+step docs-gates-0	4	Cache exact Python downloads	success	2026-11-30T06:48:00Z	2026-11-30T06:48:02Z
+step docs-gates-0	5	Build the validated HDL reference	success	2026-11-30T06:48:02Z	2026-11-30T06:48:07Z
+step docs-gates-0	6	Upload the HDL reference HTML	success	2026-11-30T06:48:07Z	2026-11-30T06:48:09Z
+step docs-gates-0	7	Install the python gate dependencies	success	2026-11-30T06:48:09Z	2026-11-30T06:48:10Z
+step docs-gates-0	8	Cache the pinned Markdown renderer downloads	success	2026-11-30T06:48:10Z	2026-11-30T06:48:10Z
+step docs-gates-0	9	Install the pinned Markdown renderer	success	2026-11-30T06:48:10Z	2026-11-30T06:48:12Z
+step docs-gates-0	10	Resolve exact package downloads 6	success	2026-11-30T06:48:12Z	2026-11-30T06:48:28Z
+step docs-gates-0	11	Cache exact package downloads 6	success	2026-11-30T06:48:28Z	2026-11-30T06:48:28Z
+step docs-gates-0	12	Install diagram gate dependencies	success	2026-11-30T06:48:28Z	2026-11-30T06:48:48Z
+step docs-gates-0	13	Link health, wording, dead-reference and local-info gate	success	2026-11-30T06:48:48Z	2026-11-30T06:48:56Z
+step docs-gates-0	14	Added-line em-dash gate	success	2026-11-30T06:48:56Z	2026-11-30T06:48:58Z
+step docs-gates-0	15	Concise audience documentation gate	success	2026-11-30T06:48:58Z	2026-11-30T06:48:58Z
+step docs-gates-0	16	Audience diagram no-drift gate	success	2026-11-30T06:48:58Z	2026-11-30T06:49:00Z
+step docs-gates-0	17	Product solution source-fact gate	success	2026-11-30T06:49:00Z	2026-11-30T06:49:03Z
+step docs-gates-0	18	Verified submodule documentation gate	success	2026-11-30T06:49:03Z	2026-11-30T06:49:04Z
+step docs-gates-0	19	HDL timing diagram no-drift gate	success	2026-11-30T06:49:04Z	2026-11-30T06:49:05Z
+step docs-gates-0	20	Published diagram PNG gate	success	2026-11-30T06:49:05Z	2026-11-30T06:49:10Z
+step docs-gates-0	21	Milan feature-status consistency gate	success	2026-11-30T06:49:10Z	2026-11-30T06:49:12Z
+step docs-gates-0	22	Traceability matrix no-drift gate	success	2026-11-30T06:49:12Z	2026-11-30T06:49:13Z
+step docs-gates-0	23	Fetch the builder source dependencies	success	2026-11-30T06:49:13Z	2026-11-30T06:49:15Z
+step docs-gates-0	24	Imported gPTP documentation gate	success	2026-11-30T06:49:15Z	2026-11-30T06:49:17Z
+step docs-gates-0	25	Code-quality measurement self-tests	success	2026-11-30T06:49:17Z	2026-11-30T06:49:17Z
+step docs-gates-0	26	Cache verified sv2v archive	success	2026-11-30T06:49:17Z	2026-11-30T06:49:17Z
+step docs-gates-0	27	Install the pinned sv2v release	success	2026-11-30T06:49:17Z	2026-11-30T06:49:17Z
+step docs-gates-0	28	Bare-metal scope gate	success	2026-11-30T06:49:17Z	2026-11-30T06:49:47Z
+step docs-gates-0	29	Cache the pinned RV32 SDK	success	2026-11-30T06:49:47Z	2026-11-30T06:49:52Z
+step docs-gates-0	30	Install and verify the pinned RV32 SDK	success	2026-11-30T06:49:52Z	2026-11-30T06:49:53Z
+step docs-gates-0	31	NVM record-space gate	success	2026-11-30T06:49:53Z	2026-11-30T06:50:45Z
+step docs-gates-0	32	Capture measurement census and clock gate	success	2026-11-30T06:50:45Z	2026-11-30T06:50:46Z
+step docs-gates-0	33	SoC source-list gate (Vivado would fail 40 min in without this)	success	2026-11-30T06:50:46Z	2026-11-30T06:50:48Z
+step docs-gates-0	34	RTL source-list drift gate	success	2026-11-30T06:50:48Z	2026-11-30T06:50:51Z
+step docs-gates-0	35	Boundary-unit naming ratchet	success	2026-11-30T06:50:51Z	2026-11-30T06:50:52Z
+step docs-gates-0	36	Port contract gate	success	2026-11-30T06:50:52Z	2026-11-30T06:50:58Z
+step docs-gates-0	37	Fail-fast ratchet	success	2026-11-30T06:50:58Z	2026-11-30T06:51:01Z
+step docs-gates-0	38	TODO ownership gate	success	2026-11-30T06:51:01Z	2026-11-30T06:51:05Z
+step docs-gates-0	39	Test-evidence ratchet	success	2026-11-30T06:51:05Z	2026-11-30T06:51:24Z
+step docs-gates-0	40	Mechanical hygiene ratchet	success	2026-11-30T06:51:24Z	2026-11-30T06:51:25Z
+step docs-gates-0	41	SystemVerilog idiom gate	success	2026-11-30T06:51:25Z	2026-11-30T06:51:25Z
+step docs-gates-0	42	C and C++ idiom gate	success	2026-11-30T06:51:25Z	2026-11-30T06:51:29Z
+step docs-gates-0	43	Python idiom gate	success	2026-11-30T06:51:29Z	2026-11-30T06:51:41Z
+step docs-gates-0	44	Shell idiom gate	success	2026-11-30T06:51:41Z	2026-11-30T06:51:41Z
+step docs-gates-0	45	Doc cited-path gate	success	2026-11-30T06:51:41Z	2026-11-30T06:51:41Z
+step docs-gates-0	46	Archive integrity gate	success	2026-11-30T06:51:41Z	2026-11-30T06:51:42Z
+step docs-gates-0	47	Per-page contents gate	success	2026-11-30T06:51:42Z	2026-11-30T06:51:55Z
+step docs-gates-0	48	Documentation inventory freshness gate	success	2026-11-30T06:51:55Z	2026-11-30T06:51:58Z
+step docs-gates-0	49	AEM store generator self-test	success	2026-11-30T06:51:58Z	2026-11-30T06:51:58Z
+step docs-gates-0	50	Sweep/build shape gate	success	2026-11-30T06:51:58Z	2026-11-30T06:52:12Z
+step docs-gates-0	51	Deploy shape gate	success	2026-11-30T06:52:12Z	2026-11-30T06:52:12Z
+step docs-gates-0	52	Entity shape gate	success	2026-11-30T06:52:12Z	2026-11-30T06:53:08Z
+step docs-gates-0	53	Register reference freshness gate	success	2026-11-30T06:53:08Z	2026-11-30T06:54:31Z
+step docs-gates-0	54	Mailbox contract freshness gate	success	2026-11-30T06:54:31Z	2026-11-30T06:54:35Z
+step docs-gates-0	55	RV32 builder flag gate	success	2026-11-30T06:54:35Z	2026-11-30T06:54:41Z
+step docs-gates-0	56	Fetch inventory dependencies	success	2026-11-30T06:54:41Z	2026-11-30T06:54:42Z
+step docs-gates-0	57	CI scheduling and evidence controls	success	2026-11-30T06:54:42Z	2026-11-30T06:55:15Z
+step docs-gates-0	58	CI command-table gate	success	2026-11-30T06:55:15Z	2026-11-30T06:57:30Z
+step docs-gates-0	59	Record executed gate outcomes	success	2026-11-30T06:57:30Z	2026-11-30T06:57:31Z
+step docs-gates-0	60	Upload executed gate outcomes	success	2026-11-30T06:57:31Z	2026-11-30T06:57:32Z
+step docs-gates-0	61	Record actual job execution	success	2026-11-30T06:57:32Z	2026-11-30T06:57:32Z
+step docs-gates-0	62	Upload actual job execution	success	2026-11-30T06:57:32Z	2026-11-30T06:57:33Z

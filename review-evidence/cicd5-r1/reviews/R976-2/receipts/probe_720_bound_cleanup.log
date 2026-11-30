@@ -1,0 +1,8 @@
+== head, with the planted hung leg (end_on_sigterm in place)
+timeout status: 124 (124 = the bound was reached)
+  no survivor
+== counter-probe: the same hung leg with end_on_sigterm() removed from main
+timeout status: 124 (124 = the bound was reached)
+  SURVIVOR pid 1376777 cmd make -s --no-print-directory -f Makefile run CURDIR=<checkout>/tb/v
+  SURVIVOR pid 1376805 cmd python3 sim_pool.py --jobs=2 ./obj_dir/Vmilan_dp_sim --banner ---- Milan 5.4.5 notifications and the
+  SURVIVOR pid 1376917 cmd sleep 600 

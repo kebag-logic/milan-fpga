@@ -1,0 +1,89 @@
+﻿2026-11-30T06:57:35.5894529Z ##[group]Run scripts/run_sim_pool_tests.sh
+2026-11-30T06:57:35.5894893Z ^[[36;1mscripts/run_sim_pool_tests.sh^[[0m
+2026-11-30T06:57:35.5935867Z shell: /usr/bin/bash -e {0}
+2026-11-30T06:57:35.5936130Z env:
+2026-11-30T06:57:35.5936484Z   PIP_CONSTRAINT: <home-path>/work/milan-fpga/milan-fpga/ci/constraints-ci.txt
+2026-11-30T06:57:35.5936912Z   CI_BUILD_JOBS: 4
+2026-11-30T06:57:35.5937134Z   CI_TOOL_BUILD_JOBS: 4
+2026-11-30T06:57:35.5937354Z   CI_CAMPAIGN_JOBS: 4
+2026-11-30T06:57:35.5937572Z   VERILATOR_JOBS: 4
+2026-11-30T06:57:35.5937771Z   SIM_JOBS: 4
+2026-11-30T06:57:35.5937987Z   MAKEFLAGS: -j1 --no-print-directory
+2026-11-30T06:57:35.5938262Z ##[endgroup]
+2026-11-30T06:57:42.9315380Z [PASS] arm_both_worker_counts_run_each_leg_once_as_the_recipe_did
+2026-11-30T06:57:42.9316185Z [PASS] arm_every_byte_is_replayed_in_recipe_order
+2026-11-30T06:57:42.9316818Z [PASS] arm_a_leg_that_finishes_first_still_prints_second
+2026-11-30T06:57:42.9317381Z [PASS] arm_never_more_than_two_legs_alive
+2026-11-30T06:57:42.9319730Z [PASS] arm_shared_group_is_exclusive_ordered_and_allows_independent_overlap
+2026-11-30T06:57:42.9320490Z [PASS] arm_skipped_group_members_do_not_hide_later_logs
+2026-11-30T06:57:42.9321128Z [PASS] arm_worker_counts_other_than_one_or_two_are_refused
+2026-11-30T06:57:42.9321777Z [PASS] arm_a_failing_leg_fails_the_run_and_stops_later_starts
+2026-11-30T06:57:42.9322558Z [PASS] arm_a_leg_killed_by_a_signal_fails_the_run
+2026-11-30T06:57:42.9323131Z [PASS] arm_a_leg_that_cannot_start_fails_the_run
+2026-11-30T06:57:42.9323734Z [PASS] arm_a_leg_that_prints_fail_and_exits_0_is_not_masked
+2026-11-30T06:57:42.9324444Z [PASS] arm_an_interrupt_kills_every_leg_and_what_it_spawned
+2026-11-30T06:57:42.9325079Z [PASS] arm_a_leg_that_exits_leaves_nothing_it_spawned
+2026-11-30T06:57:42.9325698Z [PASS] arm_an_interrupt_inherited_as_ignored_stays_ignored
+2026-11-30T06:57:42.9326310Z [PASS] arm_the_frame_dump_variable_runs_one_leg_at_a_time
+2026-11-30T06:57:42.9327175Z [PASS] arm_the_runner_adds_no_check_and_no_failure
+2026-11-30T06:57:42.9338426Z [FAIL] arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs: AssertionError: ['exec', 'python3', 'sim_pool.py', '--jobs=4', './obj_dir/Vmilan_dp_sim', '--banner', '---- Milan 5.4.5 notifications and the #508 GET_STREAM_INFO seam, TIMED on the compressed processor timebase ----', './obj_notify/Vmilan_dp_notify', '--banner', '---- #530 CRF talker licence and per-type LeaveAll, TIMED 
+2026-11-30T06:57:42.9350928Z 
+2026-11-30T06:57:42.9351259Z 17 checks: 16 PASS, 1 FAIL
+2026-11-30T06:57:43.1634412Z [PASS] direct-copy-SIGINT-active
+2026-11-30T06:57:43.1644556Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:43.3291145Z [PASS] direct-copy-SIGINT-repeated
+2026-11-30T06:57:43.3301245Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:43.4947621Z [PASS] direct-copy-SIGINT-child-exit
+2026-11-30T06:57:43.4957713Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:43.6608331Z [PASS] direct-copy-SIGTERM-active
+2026-11-30T06:57:43.6618149Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:43.8288351Z [PASS] direct-copy-SIGTERM-repeated
+2026-11-30T06:57:43.8298123Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:43.9947583Z [PASS] direct-copy-SIGTERM-child-exit
+2026-11-30T06:57:43.9957477Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:47.2776331Z [PASS] direct-copy-normal-drain
+2026-11-30T06:57:47.2787122Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:47.4394827Z [PASS] direct-flush-SIGINT-active
+2026-11-30T06:57:47.4404010Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:47.6007982Z [PASS] direct-flush-SIGINT-repeated
+2026-11-30T06:57:47.6017668Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:47.7621646Z [PASS] direct-flush-SIGINT-child-exit
+2026-11-30T06:57:47.7630808Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:47.9240867Z [PASS] direct-flush-SIGTERM-active
+2026-11-30T06:57:47.9250132Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:48.0861355Z [PASS] direct-flush-SIGTERM-repeated
+2026-11-30T06:57:48.0870434Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:48.2476594Z [PASS] direct-flush-SIGTERM-child-exit
+2026-11-30T06:57:48.2486524Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:48.4656360Z [PASS] direct-flush-normal-drain
+2026-11-30T06:57:48.4666649Z 1 backpressure controls: 1 PASS, 0 FAIL
+2026-11-30T06:57:48.7826040Z [FAIL] make-copy-SIGINT-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:48.7851251Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:49.1024348Z [FAIL] make-copy-SIGINT-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:49.1049355Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:49.4216650Z [FAIL] make-copy-SIGINT-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:49.4241127Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:49.7407686Z [FAIL] make-copy-SIGTERM-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:49.7432598Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:50.0581335Z [FAIL] make-copy-SIGTERM-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:50.0606576Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:50.3740586Z [FAIL] make-copy-SIGTERM-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:50.3766083Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:50.6920749Z [FAIL] make-copy-normal-drain: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:50.6946298Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:51.0150665Z [FAIL] make-flush-SIGINT-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:51.0175722Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:51.3320764Z [FAIL] make-flush-SIGINT-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:51.3344853Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:51.6512999Z [FAIL] make-flush-SIGINT-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:51.6537819Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:51.9688521Z [FAIL] make-flush-SIGTERM-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:51.9713317Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:52.2844035Z [FAIL] make-flush-SIGTERM-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:52.2868728Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:52.6002733Z [FAIL] make-flush-SIGTERM-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:52.6027062Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:52.9171151Z [FAIL] make-flush-normal-drain: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+2026-11-30T06:57:52.9195198Z 1 backpressure controls: 0 PASS, 1 FAIL
+2026-11-30T06:57:52.9298044Z sim_pool runner tests: 15 of 29 runs FAILED
+2026-11-30T06:57:52.9314969Z ##[error]Process completed with exit code 1.
