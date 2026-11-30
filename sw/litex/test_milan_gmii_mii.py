@@ -28,6 +28,8 @@ from __future__ import annotations
 import random
 import sys
 from collections.abc import Generator
+from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from migen import ClockDomain, Module, Record, Signal
 from migen.sim import run_simulation
@@ -213,77 +215,100 @@ class ModeBench(Module):
         self.submodules.dut = MilanMACMode(self.link_up, self.speed, phase)
 
 
-def s1_s2() -> None:
-    """S1 and S2: a published speed change runs the three-phase reset window; a word published down keeps the mode."""
-    phase = 8
+class ModeSample(NamedTuple):
+    """THE MODE's outputs at one clock."""
+    mii: int
+    mode_rst: int
+    mode_reinit: int
+    link_up: int
+
+
+@dataclass
+class ModeRun:
+    """A run of THE MODE: its samples, and the first sample of each published word, by the step's name."""
+    trace: list[ModeSample] = field(default_factory=list)
+    marks: dict[str, int] = field(default_factory=dict)
+
+    def span(self, step: str, skip: int = 0) -> list[ModeSample]:
+        """The samples of `step`, from its `skip`th to the next step's first."""
+        names = list(self.marks)
+        later = names[names.index(step) + 1:]
+        return self.trace[self.marks[step] + skip:self.marks[later[0]] if later else None]
+
+
+def mode_run(phase: int) -> ModeRun:
+    """THE MODE through a published sequence: 1000 Mb/s up, down, up again, 100 Mb/s up and its change, down, up at
+    100 Mb/s again, and 1000 Mb/s up, its change back. A down word's speed field reads 0, as the poll publishes it."""
     bench = ModeBench(phase)
-    trace: list[tuple[int, int, int, int]] = []
+    run = ModeRun()
+    window = 3 * phase + 6
 
-    def sample() -> Generator[object, int, None]:
-        """Record (mii, mode_rst, mode_reinit, link_up_o) this clock."""
-        d = bench.dut
-        trace.append(((yield d.mii), (yield d.mode_rst), (yield d.mode_reinit), (yield d.link_up_o)))
-
-    def run(n: int) -> Generator[object, int, None]:
-        """Advance `n` clocks, sampling each."""
-        for _ in range(n):
+    def publish(step: str, link_up: int, speed: int, clocks: int) -> Generator[object, int, None]:
+        """Publish the word, then sample `clocks` clocks of THE MODE."""
+        run.marks[step] = len(run.trace)
+        yield bench.link_up.eq(link_up)
+        yield bench.speed.eq(speed)
+        for _ in range(clocks):
             yield
-            yield from sample()
+            d = bench.dut
+            run.trace.append(ModeSample((yield d.mii), (yield d.mode_rst), (yield d.mode_reinit), (yield d.link_up_o)))
 
     def stim() -> Generator[object, int, None]:
-        """Up at 1000, down, up, 100, down, up at 100, then 1000 again."""
-        yield bench.link_up.eq(1)
-        yield bench.speed.eq(2)
-        yield from run(4)
-        gdown = len(trace)
-        yield bench.link_up.eq(0)        # published down under GMII: the word's speed field reads 0
-        yield bench.speed.eq(0)
-        yield from run(3 * phase + 6)
-        bench.gdown = (gdown, len(trace))
-        yield bench.link_up.eq(1)
-        yield bench.speed.eq(2)
-        yield from run(4)
-        start = len(trace)
-        yield bench.speed.eq(1)          # published up at 100 Mb/s
-        yield from run(3 * phase + 6)
-        yield bench.link_up.eq(0)        # published down
-        yield bench.speed.eq(0)
-        yield from run(4)
-        yield bench.link_up.eq(1)        # up at 100 again: the mode in force
-        yield bench.speed.eq(1)
-        yield from run(3)
-        back = len(trace)
-        yield bench.speed.eq(2)          # up at 1000 Mb/s
-        yield from run(3 * phase + 6)
-        bench.marks = (start, back)
-    run_simulation(bench, stim())
-    start, back = bench.marks
-    t = trace
-    g0, g1_ = bench.gdown
-    check(all(r[3] == 1 and r[0] == 0 for r in t[:g0]), "S2 a link up at the mode in force passes at once")
-    check(all(r[0] == 0 and r[1] == 0 and r[2] == 0 and r[3] == 0 for r in t[g0 + 1:g1_]),
-          "S2 a word published down keeps the mode")
-    check(all(r[3] == 1 and r[0] == 0 for r in t[g1_ + 1:start]), "S2 a link up at the mode in force passes at once")
-    change = t[start:start + 3 * phase + 6]
-    flip = next((k for k, r in enumerate(change) if r[0] == 1), None)
-    check(flip is not None, "S1 a link published up at 100 Mb/s switches the mode")
-    if flip is not None:
-        check(all(r[1] == 1 for r in change[1:flip + 1]), "S1 the Ethernet sides are in reset before the switch")
-        rst_end = max(k for k, r in enumerate(change) if r[1] == 1)
-        check(sum(r[1] for r in change[flip:]) >= phase - 1,
-              "S1 the Ethernet sides stay in reset a phase after the switch")
-        reinit_end = max(k for k, r in enumerate(change) if r[2] == 1)
-        check(reinit_end - rst_end >= phase - 1, "S1 the sys side stays held a phase after the Ethernet sides")
-        up = [k for k, r in enumerate(change) if r[3] == 1]
-        check(bool(up) and min(up) > reinit_end and all(r[3] == 0 for r in change[:reinit_end + 1]),
-              "S1 the datapath sees the link only after the change")
-    down = t[start + 3 * phase + 6:back]
-    check(all(r[0] == 1 and r[1] == 0 and r[3] == 0 for r in down[:4]), "S2 a word published down keeps the mode")
+        """The sequence, step by step."""
+        yield from publish("gig", 1, 2, 4)
+        yield from publish("gig_down", 0, 0, window)
+        yield from publish("gig_again", 1, 2, 4)
+        yield from publish("hundred", 1, 1, window)
+        yield from publish("hundred_down", 0, 0, 4)
+        yield from publish("hundred_again", 1, 1, 3)
+        yield from publish("back", 1, 2, window)
 
-    check(down[-1][3] == 1 and down[-1][1] == 0, "S2 a link up again at the mode in force passes at once")
-    ret = t[back:]
-    check(ret[-1][0] == 0 and ret[-1][3] == 1 and any(r[1] for r in ret),
+    run_simulation(bench, stim())
+    return run
+
+
+def s1(run: ModeRun, phase: int) -> None:
+    """S1: a link published up at 100 Mb/s runs the three-phase reset window, and the datapath sees it after."""
+    change = run.span("hundred")
+    flip = next((k for k, r in enumerate(change) if r.mii), None)
+    check(flip is not None, "S1 a link published up at 100 Mb/s switches the mode")
+    if flip is None:
+        return
+    check(all(r.mode_rst for r in change[1:flip + 1]), "S1 the Ethernet sides are in reset before the switch")
+    rst_end = max(k for k, r in enumerate(change) if r.mode_rst)
+    check(sum(r.mode_rst for r in change[flip:]) >= phase - 1,
+          "S1 the Ethernet sides stay in reset a phase after the switch")
+    reinit_end = max(k for k, r in enumerate(change) if r.mode_reinit)
+    check(reinit_end - rst_end >= phase - 1, "S1 the sys side stays held a phase after the Ethernet sides")
+    up = [k for k, r in enumerate(change) if r.link_up]
+    check(bool(up) and min(up) > reinit_end and not any(r.link_up for r in change[:reinit_end + 1]),
+          "S1 the datapath sees the link only after the change")
+
+
+def s2(run: ModeRun) -> None:
+    """S2: a word published down keeps the mode, a link up at the mode in force passes at once, and a link published
+    up at 1000 Mb/s switches back through the same reset."""
+    check(all(r.link_up and not r.mii for r in run.span("gig")),
+          "S2 a link up at 1000 Mb/s, the mode in force, passes at once")
+    check(all(not (r.mii or r.mode_rst or r.mode_reinit or r.link_up) for r in run.span("gig_down", skip=1)),
+          "S2 a word published down under GMII keeps the mode")
+    check(all(r.link_up and not r.mii for r in run.span("gig_again", skip=1)),
+          "S2 a link up again at 1000 Mb/s, the mode in force, passes at once")
+    check(all(r.mii and not r.mode_rst and not r.link_up for r in run.span("hundred_down")),
+          "S2 a word published down under MII keeps the mode")
+    last = run.span("hundred_again")[-1]
+    check(last.link_up and not last.mode_rst, "S2 a link up again at 100 Mb/s, the mode in force, passes at once")
+    back = run.span("back")
+    check(not back[-1].mii and back[-1].link_up and any(r.mode_rst for r in back),
           "S2 a link published up at 1000 Mb/s switches back, through the same reset")
+
+
+def s1_s2() -> None:
+    """S1 and S2 on one run of THE MODE at a short phase."""
+    phase = 8
+    run = mode_run(phase)
+    s1(run, phase)
+    s2(run)
 
 
 def run_all() -> list[str]:
@@ -307,7 +332,7 @@ PLANTS = (
     ("mode-link-ungated", "self.link_up_o.eq(link_up & (count == 0) & (want == self.mii)),",
      "self.link_up_o.eq(link_up),", "S1 the datapath sees the link only after the change"),
     ("mode-kept-down-lost", "self.comb += want.eq(Mux(link_up, speed != 2, self.mii))",
-     "self.comb += want.eq(speed != 2)", "S2 a word published down keeps the mode"),
+     "self.comb += want.eq(speed != 2)", "S2 a word published down under GMII keeps the mode"),
     ("mii-high-nibble-first", "nibble = Mux(high, sink.data[4:8], sink.data[0:4])",
      "nibble = Mux(high, sink.data[0:4], sink.data[4:8])",
      "M1 MII sends each octet as two nibbles, low first (22.2.3)"),
