@@ -1,0 +1,6 @@
+seed 2026120718
+clone $VALIDATION_STORAGE/gptp116-a881-scratch/consumer HEAD 851ae1c6b39278a0d883c11aa353d6c53598a555
+gptp-processor e03e02e10324f504b8cc9848a8cf60dc0aa4d644
+dut sha256 191cf5bd470aa9e2fa3b652c651e370c32b932664ca948ccd917ac7c6d23917c
+gptp_ucode.hex sha256 d89ed02e7eb4eacfe309c57ed54982ea0bedc80a1b949e3f17350f485da5591b
+command $VALIDATION_STORAGE/gptp116-a881-scratch/tools/run1.sh head3-2026120718 2026120718 $VALIDATION_STORAGE/gptp116-a881-scratch/consumer

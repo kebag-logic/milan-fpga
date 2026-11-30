@@ -1,0 +1,6 @@
+seed 2026120664
+clone $VALIDATION_STORAGE/gptp116-a881-scratch/consumer-pin HEAD 2427d7d7171e8ba8e1e0b06f9f8ba58a3b9fd6de
+gptp-processor 3ce71b768a2f6f6a5274c127080146e755d02275
+dut sha256 9d1236a63c645fd5ef142b213ad755ee5c2c521f10c66e33596ede7eb44af7a8
+gptp_ucode.hex sha256 d89ed02e7eb4eacfe309c57ed54982ea0bedc80a1b949e3f17350f485da5591b
+command $VALIDATION_STORAGE/gptp116-a881-scratch/tools/run1.sh pin2-2026120664 2026120664 $VALIDATION_STORAGE/gptp116-a881-scratch/consumer-pin

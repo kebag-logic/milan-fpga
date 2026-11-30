@@ -1,0 +1,8 @@
+verilator -E -P (comments stripped, blank lines and runs of whitespace folded) of every RTL file, e568493 vs e03e02e:
+IDENTICAL gptp_ucpu_pkg.sv.pp (79 lines, sha256 9a7c1c6d011263ef)
+IDENTICAL KL_gptp_engine.sv.pp (871 lines, sha256 aa6bce0f36d810dd)
+IDENTICAL KL_gptp_rx_parser.sv.pp (448 lines, sha256 38227527036ca3df)
+IDENTICAL KL_gptp_timer.sv.pp (81 lines, sha256 5433e302297168fe)
+IDENTICAL KL_gptp_tx_slot.sv.pp (107 lines, sha256 07f9d689d9304618)
+IDENTICAL KL_gptp_ucpu.sv.pp (609 lines, sha256 05689d867123db48)
+git diff -U0 e568493 e03e02e -- hdl/: non-comment changed lines = 0

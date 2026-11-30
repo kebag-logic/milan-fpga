@@ -1,0 +1,396 @@
+verilator --cc --exe --build -j 0 --top-module KL_gptp_engine -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-UNUSEDPARAM -GUCODE_HEX_P='"gptp_ucode.hex"' -GCLK_HZ_P=2000000 -CFLAGS "-std=c++17 -O2 -I$VALIDATION_STORAGE/gptp116-a881-scratch/wt-test/tb/verilator/engine -Wall -Wextra" ../../../hdl/ucpu/gptp_ucpu_pkg.sv ../../../hdl/ucpu/KL_gptp_ucpu.sv ../../../hdl/wire/KL_gptp_rx_parser.sv ../../../hdl/wire/KL_gptp_tx_slot.sv ../../../hdl/common/KL_gptp_timer.sv ../../../hdl/top/KL_gptp_engine.sv sim_main.cpp -o Vengine_sim
+make[1]: Entering directory '$VALIDATION_STORAGE/gptp116-a881-scratch/wt-test/tb/verilator/engine/obj_dir'
+ccache g++  -I.  -MMD -I/usr/share/verilator/include -I/usr/share/verilator/include/vltstd -DVERILATOR=1 -DVM_COVERAGE=0 -DVM_SC=0 -DVM_TIMING=0 -DVM_TRACE=0 -DVM_TRACE_FST=0 -DVM_TRACE_VCD=0 -DVM_TRACE_SAIF=0 -DVM_VPI=0 -faligned-new -fcf-protection=none -Wno-bool-operation -Wno-int-in-bool-context -Wno-shadow -Wno-sign-compare -Wno-subobject-linkage -Wno-tautological-compare -Wno-uninitialized -Wno-unused-but-set-parameter -Wno-unused-but-set-variable -Wno-unused-parameter -Wno-unused-variable  -DVM_PREFIX_INCLUDE="<VKL_gptp_engine.h>"   -std=c++17 -O2 -I$VALIDATION_STORAGE/gptp116-a881-scratch/wt-test/tb/verilator/engine -Wall -Wextra   -Os  -c -o sim_main.o ../sim_main.cpp
+ccache g++ -Os  -I.  -MMD -I/usr/share/verilator/include -I/usr/share/verilator/include/vltstd -DVERILATOR=1 -DVM_COVERAGE=0 -DVM_SC=0 -DVM_TIMING=0 -DVM_TRACE=0 -DVM_TRACE_FST=0 -DVM_TRACE_VCD=0 -DVM_TRACE_SAIF=0 -DVM_VPI=0 -faligned-new -fcf-protection=none -Wno-bool-operation -Wno-int-in-bool-context -Wno-shadow -Wno-sign-compare -Wno-subobject-linkage -Wno-tautological-compare -Wno-uninitialized -Wno-unused-but-set-parameter -Wno-unused-but-set-variable -Wno-unused-parameter -Wno-unused-variable  -DVM_PREFIX_INCLUDE="<VKL_gptp_engine.h>"   -std=c++17 -O2 -I$VALIDATION_STORAGE/gptp116-a881-scratch/wt-test/tb/verilator/engine -Wall -Wextra   -c -o verilated.o /usr/share/verilator/include/verilated.cpp
+ccache g++ -Os  -I.  -MMD -I/usr/share/verilator/include -I/usr/share/verilator/include/vltstd -DVERILATOR=1 -DVM_COVERAGE=0 -DVM_SC=0 -DVM_TIMING=0 -DVM_TRACE=0 -DVM_TRACE_FST=0 -DVM_TRACE_VCD=0 -DVM_TRACE_SAIF=0 -DVM_VPI=0 -faligned-new -fcf-protection=none -Wno-bool-operation -Wno-int-in-bool-context -Wno-shadow -Wno-sign-compare -Wno-subobject-linkage -Wno-tautological-compare -Wno-uninitialized -Wno-unused-but-set-parameter -Wno-unused-but-set-variable -Wno-unused-parameter -Wno-unused-variable  -DVM_PREFIX_INCLUDE="<VKL_gptp_engine.h>"   -std=c++17 -O2 -I$VALIDATION_STORAGE/gptp116-a881-scratch/wt-test/tb/verilator/engine -Wall -Wextra   -c -o verilated_threads.o /usr/share/verilator/include/verilated_threads.cpp
+python3 /usr/share/verilator/bin/verilator_includer -DVL_INCLUDE_OPT=include VKL_gptp_engine.cpp VKL_gptp_engine___024root__0.cpp VKL_gptp_engine__ConstPool__0__Slow.cpp VKL_gptp_engine___024root__Slow.cpp VKL_gptp_engine___024root__0__Slow.cpp VKL_gptp_engine__Syms__Slow.cpp > VKL_gptp_engine__ALL.cpp
+ccache g++ -Os  -I.  -MMD -I/usr/share/verilator/include -I/usr/share/verilator/include/vltstd -DVERILATOR=1 -DVM_COVERAGE=0 -DVM_SC=0 -DVM_TIMING=0 -DVM_TRACE=0 -DVM_TRACE_FST=0 -DVM_TRACE_VCD=0 -DVM_TRACE_SAIF=0 -DVM_VPI=0 -faligned-new -fcf-protection=none -Wno-bool-operation -Wno-int-in-bool-context -Wno-shadow -Wno-sign-compare -Wno-subobject-linkage -Wno-tautological-compare -Wno-uninitialized -Wno-unused-but-set-parameter -Wno-unused-but-set-variable -Wno-unused-parameter -Wno-unused-variable  -DVM_PREFIX_INCLUDE="<VKL_gptp_engine.h>"   -std=c++17 -O2 -I$VALIDATION_STORAGE/gptp116-a881-scratch/wt-test/tb/verilator/engine -Wall -Wextra   -c -o VKL_gptp_engine__ALL.o VKL_gptp_engine__ALL.cpp
+g++    sim_main.o verilated.o verilated_threads.o VKL_gptp_engine__ALL.a    -pthread -lpthread -latomic   -o Vengine_sim
+rm VKL_gptp_engine__ALL.verilator_deplist.tmp
+make[1]: Leaving directory '$VALIDATION_STORAGE/gptp116-a881-scratch/wt-test/tb/verilator/engine/obj_dir'
+- V e r i l a t i o n   R e p o r t: Verilator 5.054 2026-11-01 rev v5.054
+- Verilator: Built from 0.364 MB sources in 8 modules, into 0.463 MB in 6 C++ files needing 0.000 MB
+- Verilator: Walltime 9.214 s (elab=0.044, cvt=0.091, bld=9.006); cpu 0.157 s on 96 threads; allocated 22.906 MB
+./obj_dir/Vengine_sim
+INFO #82 cold release graded for 2400615 cycles to the first beat
+FAIL #116 67 octets: adopted      got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 octets: announcer is the parent got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 octets: no longer master got 0000000000000002 exp 0000000000000000
+FAIL #116 67 octets: raw path count got 0000000000000001 exp 0000000000000002
+FAIL #116 67 octets: raw path head got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 octets: raw path tail 1 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL #116 67 octets: the engine drops no Announce got 0000000000000002 exp 0000000000000000
+FAIL #116 68 octets: adopted      got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 68 octets: announcer is the parent got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 68 octets: no longer master got 0000000000000002 exp 0000000000000000
+FAIL #116 68 octets: raw path count got 0000000000000001 exp 0000000000000002
+FAIL #116 68 octets: raw path head got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 68 octets: raw path tail 1 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL #116 68 octets: the engine drops no Announce got 0000000000000004 exp 0000000000000002
+FAIL #116 67 and 68 octets: adopted got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 and 68 octets: announcer is the parent got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 and 68 octets: no longer master got 0000000000000002 exp 0000000000000000
+FAIL #116 67 and 68 octets: raw path count got 0000000000000001 exp 0000000000000002
+FAIL #116 67 and 68 octets: raw path head got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 and 68 octets: raw path tail 1 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL #116 67 and 68 octets: the engine drops no Announce got 0000000000000006 exp 0000000000000004
+FAIL adopted                      got 0000000000000003 exp 0000000000000001
+FAIL gm is theirs                 got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL adopt publishes complete path count got 0000000000000001 exp 0000000000000005
+FAIL adopt publishes path head    got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL adopt publishes path tail 1  got 0000000000000000 exp 001122fffe000011
+FAIL adopt publishes path tail 2  got 0000000000000000 exp 001122fffe000022
+FAIL adopt publishes path tail 3  got 0000000000000000 exp 0080e1fffe112233
+FAIL adopt appends thisClock as path tail 4 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL worse announce retains selected GM got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL worse announce retains selected parent got 02a1b2fffec3d4e5 exp 0080e1fffe112233
+FAIL worse announce reaches a commit got 0000000000000029 exp 000000000000002a
+FAIL worse announce retains path A count got 0000000000000001 exp 0000000000000005
+FAIL worse announce retains path A head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL worse announce retains path A tail 1 got 0000000000000000 exp 001122fffe000011
+FAIL worse announce retains path A tail 2 got 0000000000000000 exp 001122fffe000022
+FAIL worse announce retains path A tail 3 got 0000000000000000 exp 0080e1fffe112233
+FAIL worse announce retains path A tail 4 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL worse TLV-less announce reaches one retained-state commit got 0000000000000029 exp 000000000000002a
+FAIL worse TLV-less announce retains selected GM got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL worse TLV-less announce retains selected parent got 02a1b2fffec3d4e5 exp 0080e1fffe112233
+FAIL worse TLV-less announce retains path A count got 0000000000000001 exp 0000000000000005
+FAIL worse TLV-less announce retains path A head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL worse TLV-less announce retains path A tail 1 got 0000000000000000 exp 001122fffe000011
+FAIL worse TLV-less announce retains path A tail 2 got 0000000000000000 exp 001122fffe000022
+FAIL worse TLV-less announce retains path A tail 3 got 0000000000000000 exp 0080e1fffe112233
+FAIL worse TLV-less announce retains path A tail 4 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL deep parent path clamps to eight got 0000000000000001 exp 0000000000000008
+FAIL deep path retains its head   got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL deep path retains tail 1     got 0000000000000000 exp 00d000fffe000001
+FAIL deep path retains tail 2     got 0000000000000000 exp 00d000fffe000002
+FAIL deep path retains tail 3     got 0000000000000000 exp 00d000fffe000003
+FAIL deep path retains tail 4     got 0000000000000000 exp 00d000fffe000004
+FAIL deep path retains tail 5     got 0000000000000000 exp 00d000fffe000005
+FAIL deep path retains tail 6     got 0000000000000000 exp 00d000fffe000006
+FAIL deep path retains tail 7     got 0000000000000000 exp 00d000fffe000007
+FAIL parent refresh publishes path C count got 0000000000000001 exp 0000000000000004
+FAIL parent refresh publishes path C head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL parent refresh publishes path C tail 1 got 0000000000000000 exp 00ccd0fffe000033
+FAIL parent refresh publishes path C tail 2 got 0000000000000000 exp 0080e1fffe112233
+FAIL parent refresh appends thisClock got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL unknown-only current parent: one commit got 0000000000000029 exp 000000000000002a
+FAIL unknown-only current parent: keeps the previous count got 0000000000000001 exp 0000000000000004
+FAIL unknown-only current parent: keeps the previous head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL unknown-only current parent: keeps tail 1 got 0000000000000000 exp 00ccd0fffe000033
+FAIL unknown-only current parent: keeps tail 2 got 0000000000000000 exp 0080e1fffe112233
+FAIL unknown-only current parent: keeps tail 3 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL unknown before path current parent: one commit got 0000000000000029 exp 000000000000002a
+FAIL unknown before path current parent: count got 0000000000000001 exp 0000000000000004
+FAIL unknown before path current parent: head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL unknown before path current parent: tail 1 got 0000000000000000 exp 00ccddfffe000044
+FAIL unknown before path current parent: tail 2 got 0000000000000000 exp 0080e1fffe112233
+FAIL unknown before path current parent: tail 3 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL full path before raw empty: count eight got 0000000000000001 exp 0000000000000008
+FAIL full path before raw empty: head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL full path before raw empty: tail 1 got 0000000000000000 exp 00f800fffe000001
+FAIL full path before raw empty: tail 2 got 0000000000000000 exp 00f800fffe000002
+FAIL full path before raw empty: tail 3 got 0000000000000000 exp 00f800fffe000003
+FAIL full path before raw empty: tail 4 got 0000000000000000 exp 00f800fffe000004
+FAIL full path before raw empty: tail 5 got 0000000000000000 exp 00f800fffe000005
+FAIL full path before raw empty: tail 6 got 0000000000000000 exp 00f800fffe000006
+FAIL full path before raw empty: tail 7 got 0000000000000000 exp 0080e1fffe112233
+FAIL TLV-less current parent: one commit got 0000000000000029 exp 000000000000002a
+FAIL TLV-less current parent: GM retained got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL TLV-less current parent: parent retained got 02a1b2fffec3d4e5 exp 0080e1fffe112233
+FAIL TLV-less current parent: keeps the previous count got 0000000000000001 exp 0000000000000008
+FAIL TLV-less current parent: keeps the previous head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL TLV-less current parent: keeps tail 1 got 0000000000000000 exp 00f800fffe000001
+FAIL TLV-less current parent: keeps tail 2 got 0000000000000000 exp 00f800fffe000002
+FAIL TLV-less current parent: keeps tail 3 got 0000000000000000 exp 00f800fffe000003
+FAIL TLV-less current parent: keeps tail 4 got 0000000000000000 exp 00f800fffe000004
+FAIL TLV-less current parent: keeps tail 5 got 0000000000000000 exp 00f800fffe000005
+FAIL TLV-less current parent: keeps tail 6 got 0000000000000000 exp 00f800fffe000006
+FAIL TLV-less current parent: keeps tail 7 got 0000000000000000 exp 0080e1fffe112233
+FAIL out-of-message fake PathTrace: one commit got 0000000000000029 exp 000000000000002a
+FAIL out-of-message fake PathTrace: keeps the previous count got 0000000000000001 exp 0000000000000008
+FAIL out-of-message fake PathTrace: keeps the previous head got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL out-of-message fake PathTrace: keeps tail 1 got 0000000000000000 exp 00f800fffe000001
+FAIL out-of-message fake PathTrace: keeps tail 2 got 0000000000000000 exp 00f800fffe000002
+FAIL out-of-message fake PathTrace: keeps tail 3 got 0000000000000000 exp 00f800fffe000003
+FAIL out-of-message fake PathTrace: keeps tail 4 got 0000000000000000 exp 00f800fffe000004
+FAIL out-of-message fake PathTrace: keeps tail 5 got 0000000000000000 exp 00f800fffe000005
+FAIL out-of-message fake PathTrace: keeps tail 6 got 0000000000000000 exp 00f800fffe000006
+FAIL out-of-message fake PathTrace: keeps tail 7 got 0000000000000000 exp 0080e1fffe112233
+FAIL #88 current parent's path headed elsewhere: one commit got 0000000000000029 exp 000000000000002a
+FAIL #88 current parent's path headed elsewhere: GM retained got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL #88 current parent's path headed elsewhere: count got 0000000000000001 exp 0000000000000004
+FAIL #88 current parent's path headed elsewhere: entry 0 is the received head got 02a1b2fffec3d4e5 exp 00bad0fffe000001
+FAIL #88 current parent's path headed elsewhere: tail 1 got 0000000000000000 exp 00ccd0fffe000033
+FAIL #88 current parent's path headed elsewhere: tail 2 got 0000000000000000 exp 0080e1fffe112233
+FAIL #88 current parent's path headed elsewhere: tail 3 got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL only frozen A commits under announce overload got 0000000000000029 exp 000000000000002a
+FAIL two announce chasers counted as drops got 0000000000000014 exp 0000000000000013
+FAIL post-release C commits       got 0000000000000029 exp 000000000000002a
+FAIL post-release C GM coherent   got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL post-release C parent coherent got 02a1b2fffec3d4e5 exp 0080e1fffe112233
+FAIL post-release C count coherent got 0000000000000001 exp 0000000000000004
+FAIL post-release C head coherent got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL post-release C tail coherent got 0000000000000000 exp 00e300fffe000033
+FAIL post-release C appends thisClock got 0000000000000000 exp 02a1b2fffec3d4e5
+FAIL raw-empty overload: only frozen A commits got 0000000000000029 exp 000000000000002a
+FAIL raw-empty overload: two present chasers dropped got 0000000000000018 exp 0000000000000017
+FAIL raw-empty overload: post-release path commits got 0000000000000029 exp 000000000000002a
+FAIL raw-empty overload: post-release count got 0000000000000001 exp 0000000000000004
+FAIL raw-empty overload: post-release tail got 0000000000000000 exp 00e300fffe000033
+FAIL sync TX stopped              got 0000000000000002 exp 0000000000000000
+FAIL still slave inside the Sync receipt watch got 0000000000000003 exp 0000000000000001
+FAIL sync-ok low before sync      got 0000000000000008 exp 0000000000000000
+FAIL pub offset                   got 0000000000000000 exp 00000000000f3bff
+FAIL big offset re-bases the phc  got 0000000000000000 exp 0000000000000001
+FAIL late FU dropped              got 0000000000000000 exp 00000000000f3bff
+FAIL late FU never steers         got 000000000000000e exp 0000000000000010
+FAIL next pair lands              got 0000000000000000 exp 00000000001e7e3f
+FAIL foreign-domain pair: offset unmoved got 0000000000000000 exp 00000000001e7e3f
+FAIL foreign Sync left no pending slot got 0000000000000000 exp 00000000001e7e3f
+FAIL TLV-less Follow_Up: offset unmoved got 0000000000000000 exp 00000000001e7e3f
+FAIL cut Follow_Up: offset unmoved got 0000000000000000 exp 00000000001e7e3f
+FAIL wrong-TLV Follow_Up: offset unmoved got 0000000000000000 exp 00000000001e7e3f
+FAIL complete Follow_Up pairs with the surviving Sync got 0000000000000000 exp 00000000001e7f8c
+FAIL complete Follow_Up re-bases the phc got 0000000000000000 exp 0000000000000001
+FAIL padded Sync (60) pairs: offset got 0000000000000000 exp 00000000001e806a
+FAIL padded Sync (60) pairs: re-bases the phc got 0000000000000000 exp 0000000000000001
+FAIL padded Sync (74) pairs: offset got 0000000000000000 exp 00000000001e8226
+FAIL padded Sync (74) pairs: re-bases the phc got 0000000000000000 exp 0000000000000001
+FAIL sync flags 0200/0000: pairs and steers got 0000000000000005 exp 000000000000000f
+FAIL sync flags 0208/0008: pairs and steers got 0000000000000005 exp 000000000000000f
+FAIL sync flags 0000/0200: pairs and steers got 0000000000000005 exp 000000000000000f
+FAIL #89 Sync stops: the Announce leaves the grandmaster elected got 0000000000000003 exp 0000000000000001
+FAIL #89 Sync stops: within syncReceiptTimeout and one BMCA pass got 0000000000000000 exp 0000000000000001
+FAIL receipt timeout, same GM: re-elected after Sync recovers got 0000000000000000 exp 0000000000000001
+FAIL receipt timeout, same GM, +50 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL receipt timeout, same GM, +50 us: offset published got 0000000000000000 exp 000000000000c350
+FAIL receipt timeout, same GM, +50 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL receipt timeout, same GM: the second timeout and return got 0000000000000000 exp 0000000000000001
+FAIL receipt timeout, same GM, +150 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL receipt timeout, same GM, +150 us: offset published got 0000000000000000 exp 00000000000249f0
+FAIL receipt timeout, same GM, +150 us: step pulses got 0000000000000000 exp 0000000000000001
+FAIL receipt timeout, same GM, +150 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL receipt timeout, same GM, +150 us: one step pulse got 0000000000000000 exp 0000000000000001
+FAIL link-up +15 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up +15 us: offset published got 0000000000000000 exp 0000000000003a98
+FAIL link-up +15 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up +25 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up +25 us: offset published got 0000000000000000 exp 00000000000061a8
+FAIL link-up +25 us: step pulses  got 0000000000000000 exp 0000000000000001
+FAIL link-up +25 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up +25 us: the step writes the bare estimate got 0000000000000000 exp 00000000ffef5c21
+FAIL link-up -15 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up -15 us: offset published got 0000000000000000 exp 00000000ffffc568
+FAIL link-up -15 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up -25 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up -25 us: offset published got 0000000000000000 exp 00000000ffff9e58
+FAIL link-up -25 us: step pulses  got 0000000000000000 exp 0000000000000001
+FAIL link-up -25 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up -25 us: the step writes the bare estimate got 0000000000000000 exp 00000000fff3332e
+FAIL link-up +20 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up +20 us: offset published got 0000000000000000 exp 0000000000004e20
+FAIL link-up +20 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up -20 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up -20 us: offset published got 0000000000000000 exp 00000000ffffb1e0
+FAIL link-up -20 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up +20 us + 1 ns: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up +20 us + 1 ns: offset published got 0000000000000000 exp 0000000000004e21
+FAIL link-up +20 us + 1 ns: step pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up +20 us + 1 ns: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up +20 us + 1 ns: the step writes the bare estimate got 0000000000000000 exp 00000000fff3332f
+FAIL link-up -20 us - 1 ns: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up -20 us - 1 ns: offset published got 0000000000000000 exp 00000000ffffb1df
+FAIL link-up -20 us - 1 ns: step pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up -20 us - 1 ns: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up -20 us - 1 ns: the step writes the bare estimate got 0000000000000000 exp 00000000fff3332f
+FAIL link-up: one step pulse per probe over 20 us got 0000000000000000 exp 0000000000000004
+FAIL locked +90 us: offset published got 0000000000000000 exp 0000000000015f90
+FAIL locked +90 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked -90 us: offset published got 0000000000000000 exp 00000000fffea070
+FAIL locked -90 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked +110 us: offset published got 0000000000000000 exp 000000000001adb0
+FAIL locked +110 us: step pulses  got 0000000000000000 exp 0000000000000001
+FAIL locked +110 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked -110 us: offset published got 0000000000000000 exp 00000000fffe5250
+FAIL locked -110 us: step pulses  got 0000000000000000 exp 0000000000000001
+FAIL locked -110 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked +100 us: offset published got 0000000000000000 exp 00000000000186a0
+FAIL locked +100 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked -100 us: offset published got 0000000000000000 exp 00000000fffe7960
+FAIL locked -100 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked +100 us + 1 ns: offset published got 0000000000000000 exp 00000000000186a1
+FAIL locked +100 us + 1 ns: step pulses got 0000000000000000 exp 0000000000000001
+FAIL locked +100 us + 1 ns: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked -100 us - 1 ns: offset published got 0000000000000000 exp 00000000fffe795f
+FAIL locked -100 us - 1 ns: step pulses got 0000000000000000 exp 0000000000000001
+FAIL locked -100 us - 1 ns: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL locked: one step pulse per probe over 100 us got 0000000000000000 exp 0000000000000004
+FAIL slew addend matches the PI mirror got 0000000000000000 exp 0000000000000001
+FAIL closed loop starts unsynchronized got 0000000000000000 exp 0000000000000001
+FAIL closed loop pair 0: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL integrator survives the step got 0000000000000000 exp 0000000000000001
+FAIL closed loop pair 1: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 2: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 3: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 4: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 5: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 6: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 7: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 8: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 9: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 10: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 11: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 12: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 13: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 14: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 15: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 16: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 17: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 18: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 19: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 20: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 21: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 22: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL closed loop pair 23: addend matches the mirror got 0000000000000000 exp 00000000fffeb85f
+FAIL one re-base then lock        got 0000000000000000 exp 0000000000000001
+FAIL addend carries the master's rate got 0000000000000000 exp 0000000000000001
+FAIL slew: real jump starts the level got 0000000000000000 exp 0000000000000001
+FAIL long slew, master +90 us: every addend matches the mirror got 0000000000000030 exp 0000000000000000
+FAIL long slew, master +90 us: never more than 100 us, so never a step got 0000000000000000 exp 0000000000000001
+FAIL long slew, master +90 us: the trim rides its clamp got 0000000000000000 exp 000000000019999a
+FAIL long slew, master +90 us: several pairs on the clamp got 0000000000000000 exp 0000000000000001
+FAIL slew: real correction has one uninterrupted interval got 0000000000000000 exp 0000000000000002
+FAIL slew: real jump starts the level got 0000000000000000 exp 0000000000000001
+FAIL long slew, master -90 us: every addend matches the mirror got 0000000000000028 exp 0000000000000000
+FAIL long slew, master -90 us: never more than 100 us, so never a step got 0000000000000000 exp 0000000000000001
+FAIL long slew, master -90 us: the trim rides its clamp got 0000000000000000 exp 000000000019999a
+FAIL long slew, master -90 us: several pairs on the clamp got 0000000000000000 exp 0000000000000001
+FAIL slew: real correction has one uninterrupted interval got 0000000000000000 exp 0000000000000002
+FAIL matching FU still lands      got 0000000000000000 exp 000000000000112f
+FAIL matching FU steers as the mirror got 0000000000000000 exp 00000000fffa3731
+FAIL paired FU still lands        got 0000000000000000 exp 00000000000018ff
+FAIL paired FU steers as the mirror got 0000000000000000 exp 00000000fff70a9c
+FAIL source tiebreak switches parent got 02a1b2fffec3d4e5 exp 0011223344556677
+FAIL gm survives the switch       got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL longer path rejected         got 02a1b2fffec3d4e5 exp 0011223344556677
+FAIL shorter path wins            got 02a1b2fffec3d4e5 exp 00f1f1fffe000009
+FAIL no wrongful takeover         got 0000000000000002 exp 0000000000000000
+FAIL gm undisturbed by the race   got 02a1b2fffec3d4e5 exp 00aaccfffe010203
+FAIL parent undisturbed by the race got 02a1b2fffec3d4e5 exp 00f1f1fffe000009
+FAIL GM change: the pair before it: offset published got 0000000000000000 exp 0000000000000bb8
+FAIL GM change: the pair before it: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL GM change: new identity adopted got 02a1b2fffec3d4e5 exp 00b0b0fffe00000b
+FAIL GM change: same parent       got 02a1b2fffec3d4e5 exp 00f1f1fffe000009
+FAIL GM change: still slave       got 0000000000000003 exp 0000000000000001
+FAIL GM change, +50 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL GM change, +50 us: offset published got 0000000000000000 exp 000000000000c350
+FAIL GM change, +50 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL GM change again: new identity adopted got 02a1b2fffec3d4e5 exp 00c0c0fffe00000c
+FAIL GM change, -5 ms: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL GM change, -5 ms: offset published got 0000000000000000 exp 00000000ffb3b4c0
+FAIL GM change, -5 ms: step pulses got 0000000000000000 exp 0000000000000001
+FAIL GM change, -5 ms: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL GM change, -5 ms: one step pulse got 0000000000000000 exp 0000000000000001
+FAIL failover, -50 us: new identity adopted got 02a1b2fffec3d4e5 exp 00d0d0fffe00000d
+FAIL failover, -50 us: same parent got 02a1b2fffec3d4e5 exp 00f1f1fffe000009
+FAIL failover, -50 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL failover, -50 us: offset published got 0000000000000000 exp 00000000ffff3cb0
+FAIL failover, -50 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL failover, +150 us: new identity adopted got 02a1b2fffec3d4e5 exp 00e0e0fffe00000e
+FAIL failover, +150 us: same parent got 02a1b2fffec3d4e5 exp 00f1f1fffe000009
+FAIL failover, +150 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL failover, +150 us: offset published got 0000000000000000 exp 00000000000249f0
+FAIL failover, +150 us: step pulses got 0000000000000000 exp 0000000000000001
+FAIL failover, +150 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL failover, +150 us: one step pulse got 0000000000000000 exp 0000000000000001
+FAIL #84 takeover: the queued receipt timeout commits after it got 0000000000000000 exp 0000000000000001
+FAIL re-adopted                   got 0000000000000003 exp 0000000000000001
+FAIL return from mastership, +50 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL return from mastership, +50 us: offset published got 0000000000000000 exp 000000000000c350
+FAIL return from mastership, +50 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL uncapable pair dropped       got 0000000000000000 exp 000000000000c350
+FAIL link-up after asCapable returns, -25 us: sync-ok low before the pair got 0000000000000008 exp 0000000000000000
+FAIL link-up after asCapable returns, -25 us: offset published got 0000000000000000 exp 00000000ffff9e58
+FAIL link-up after asCapable returns, -25 us: step pulses got 0000000000000000 exp 0000000000000001
+FAIL link-up after asCapable returns, -25 us: addend pulses got 0000000000000000 exp 0000000000000001
+FAIL newcomer adopted, no ghost   got 02a1b2fffec3d4e5 exp 00beeffffe000002
+FAIL newcomer is the parent       got 02a1b2fffec3d4e5 exp 00beeffffe000001
+FAIL vector outranks identity     got 02a1b2fffec3d4e5 exp 00beeffffe000002
+FAIL torn better announce adopts  got 02a1b2fffec3d4e5 exp 00cafefffe000003
+FAIL its announcer is the parent  got 02a1b2fffec3d4e5 exp 00cafefffe000004
+FAIL warm-reset link-up: first pair: addend matches the mirror got 00000000fffced90 exp 00000000ffeb50d8
+FAIL warm-reset link-up: +25 us: addend matches the mirror got 00000000fff78d4c exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff78d4c exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff78d4c exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff77316 exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff7a0f6 exp 00000000ffe6809d
+FAIL slew: arithmetic remains the PI policy got 00000000fff78d4d exp 00000000ffe66cf4
+FAIL slew: arithmetic remains the PI policy got 00000000fff78d4d exp 00000000ffe66cf4
+FAIL slew: arithmetic remains the PI policy got 00000000fff77317 exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff7a0f7 exp 00000000ffe6809e
+FAIL slew: arithmetic remains the PI policy got 00000000fff78d4e exp 00000000ffe66cf5
+FAIL slew: arithmetic remains the PI policy got 00000000fff78d4e exp 00000000ffe66cf5
+FAIL slew: arithmetic remains the PI policy got 00000000fff77318 exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff76c47 exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff765ed exp 00000000ffe66666
+FAIL slew: arithmetic remains the PI policy got 00000000fff79411 exp 00000000ffe680e1
+FAIL slew: arithmetic remains the PI policy got 00000000fff78035 exp 00000000ffe66d05
+FAIL slew: arithmetic remains the PI policy got 00000000fff79a6c exp 00000000ffe6873c
+FAIL slew: arithmetic remains the PI policy got 00000000fff779a8 exp 00000000ffe66678
+FAIL slew: arithmetic remains the PI policy got 00000000fff79df8 exp 00000000ffe68ac8
+FAIL slew: arithmetic remains the PI policy got 00000000fff78a1c exp 00000000ffe676ec
+FAIL slew: arithmetic remains the PI policy got 00000000fff78a1c exp 00000000ffe676ec
+FAIL consumer envelope: the run wrote addends got 0000000000000000 exp 0000000000000001
+INFO #82 Pdelay loss: the fall commits flags 9, thisClock follows 1976 cycles later with flags 1
+INFO #82 Pdelay loss: mastership commits 2000550 cycles after asCapable rises
+INFO #100 TLV settled: pair 21 off -1
+INFO #100 TLV settled: pair 22 off -2
+INFO #100 TLV settled: pair 23 off 0
+INFO #100 TLV settled: pair 24 off 60
+INFO #100 TLV settled: indicator 39, scaledLastGmFreqChange -219637873, expected -219637875
+INFO #100 TLV slewing: pair 1 off -90
+INFO #100 TLV slewing: pair 2 off -14
+INFO #100 TLV slewing: pair 3 off 8
+INFO #100 TLV slewing: pair 4 off -1500
+INFO #100 TLV slewing: indicator 40, scaledLastGmFreqChange -226657565, expected -226657567
+INFO #107 TLV unfollowed: the integrator holds -864630 trim units
+INFO #107 TLV unfollowed: indicator 41, scaledLastGmFreqChange 0, expected 0
+INFO #100 logAnnounceInterval 1: aged 11999518 cycles after the Announce
+INFO #100 logAnnounceInterval -1: aged 2999518 cycles after the Announce
+INFO #106 3.0 s, a clock after the tick: master Announce 294 cycles after the next Announce's last octet
+INFO #106 3.0 s, two clocks after the tick: master Announce 294 cycles after the next Announce's last octet
+INFO #106 3.0 s, nine clocks before a tick: master Announce -1695 cycles after the next Announce's last octet
+INFO #106 3.00006 s, the lab's tie: master Announce -525 cycles after the next Announce's last octet
+INFO #106 3.0003 s: master Announce -1805 cycles after the next Announce's last octet
+INFO #106 3.0005 s: master Announce -1005 cycles after the next Announce's last octet
+INFO #106 3.001 s: master Announce -2705 cycles after the next Announce's last octet
+INFO #106 3.002 s: master Announce -3705 cycles after the next Announce's last octet
+INFO #106 3.005 s: master Announce -11405 cycles after the next Announce's last octet
+INFO #106 3.010 s: master Announce -20605 cycles after the next Announce's last octet
+INFO #106 regain: first master Announce 628 cycles after the worse Announce
+INFO #106 regain: Announce 1 leaves 1998668 cycles after the one before
+INFO #106 regain: Announce 2 leaves 2000000 cycles after the one before
+INFO #106 regain: Announce 3 leaves 2000000 cycles after the one before
+INFO #106 regain: Announce 4 leaves 2000000 cycles after the one before
+INFO #107 a grandmaster +10 ppm: master +10.000 ppm, mean trim over the last 10 s +10.0000 ppm, worst offset 1 ns
+INFO #107 a grandmaster -10 ppm: master -10.000 ppm, mean trim over the last 10 s -10.0000 ppm, worst offset 1 ns
+INFO #107 a grandmaster +100 ppm: master +100.000 ppm, mean trim over the last 10 s +100.0000 ppm, worst offset 1 ns
+INFO #107 a grandmaster -100 ppm: master -100.000 ppm, mean trim over the last 10 s -99.9999 ppm, worst offset 1 ns
+INFO #107 takeover: master +60.000 ppm, mean trim over the last 10 s +59.9999 ppm, worst offset 1 ns
+INFO #107 takeover: the mastership's rate +0 trim units (1 rate writes at the takeover)
+INFO #107 takeover: scaledLastGmFreqChange -439804752 (the integrator +200.0000 ppm), the grandmaster's own change -131941270
+INFO #107 takeover, then a grandmaster 10 ppm from this oscillator: master +10.000 ppm, mean trim over the last 10 s +10.0000 ppm, worst offset 1 ns
+INFO #107 TLV after a grandmaster +10 ppm: master +10.000 ppm, mean trim over the last 10 s +10.0002 ppm, worst offset 18 ns
+INFO #107 TLV after a grandmaster +10 ppm: the grandmaster's change -21990233, scaledLastGmFreqChange -21960590
+INFO #107 TLV after a grandmaster -10 ppm: master -10.000 ppm, mean trim over the last 10 s -9.9995 ppm, worst offset 17 ns
+INFO #107 TLV after a grandmaster -10 ppm: the grandmaster's change +21990233, scaledLastGmFreqChange 21983133
+INFO #107 TLV after a grandmaster +10 ppm again: master +10.000 ppm, mean trim over the last 10 s +9.9999 ppm, worst offset 15 ns
+INFO #107 TLV after a grandmaster +10 ppm again: the grandmaster's change -21990233, scaledLastGmFreqChange -22024815
+INFO #109 the most negative delay of the wire: computed -2147483641057561606 ns, the wire's bound -2147483649647483648 ns
+INFO #109 the most positive delay of the wire: computed 2147483649647491056 ns
+INFO #82 3137 commits graded for the self path
+INFO #84 485407550 master cycles graded, 64 handovers to a peer
+INFO #85 2809 peer commits graded for thisClock last
+2264 checks: 1935 PASS, 329 FAIL
+make: *** [Makefile:71: run] Error 1
