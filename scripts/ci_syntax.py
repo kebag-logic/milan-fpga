@@ -119,6 +119,12 @@ def shell_nodes(audit: object, value: object, where: str, context: str = 'File',
             raise Refusal(f'uncensused shell flag {kind}.{key} at {where}')
     if kind == 'FuncDecl' and conditional:
         exact_use(audit, value, where, 'conditional-function')
+    if kind == 'ParamExp' and value.get('Excl'):
+        # `${!name[@]}` and `${!name[*]}`, an array's keys, are data; any other `${!...}` reads a variable by a
+        # runtime name, so it refuses (#838).
+        parts = (value.get('Index') or {}).get('Parts', [])
+        if not (len(parts) == 1 and parts[0].get('Type') == 'Lit' and parts[0].get('Value') in ('@', '*')):
+            raise Refusal(f'uncensused shell indirect expansion at {where}')
     if kind == 'ParamExp':
         name = value['Param']['Value']
         if not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', name) and name not in audit.census['shell_special']:

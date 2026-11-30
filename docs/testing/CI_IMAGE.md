@@ -198,13 +198,14 @@ Background statements, alternate workflow shells and interpreter overrides refus
 Make defaults respect exported environment values and command-line overrides.
 Unexported shell assignments remain outside Make's environment.
 
-The census admits `exec` and `compile` beside `eval` (#838).
+The census admits `exec`, `compile` and `__import__` beside `eval` (#838).
 Admitting a builtin admits its syntax only.
-The walker still counts each of the three as runtime execution.
+The walker still counts each of the four as runtime execution.
 So a script calling one is refused unless the table declares it, with its reason.
 `sw/builder/endstation_builder.py` is declared.
 It executes only the arithmetic of the SoC's REBOOT egress statement.
 It checks that statement node by node first and gives it no builtins.
+`scripts/test_suite_cancellation.py` is declared too; it imports one module by its literal name.
 
 A script digest in the table is a review record.
 `ci_tool_inventory.py --check` refuses a declared script whose bytes changed.
@@ -212,20 +213,28 @@ Read the change first, and confirm the declared class and reason still hold.
 Then re-pin it with [`ci_command_table_pins.py`](../../scripts/ci_command_table_pins.py), never by hand.
 `--list` names every stale and missing row, whether or not a workflow reaches it.
 `--repin PATH...` and `--drop PATH...` rewrite rows through the table's own digest and serializer.
-The docs workflow's `CI command-table digest gate` runs `--list` on every pull request (#838).
+The docs workflow's `CI command-table gate` runs `--list` on every pull request (#838).
 
-`--check` does not pass at this head, and no hosted job runs it (#838).
-Three refusals stand that no table or census edit alone can lift:
+The same step runs `--check` and `ci_differential.py --check` (#838).
+So a walker, fixture or census change that no run in the image measured fails as well.
 
-- `scripts/ci_suite_pieces_selftest.py` runs `bash --noprofile --norc -eo pipefail -c`, GitHub's default step shell.
-  The shell handler models only `-euo pipefail` and `-c`.
-- `tb/verilator/milan_dp/test_sim_pool.py` runs `make -n`, and the census holds no `make:option.n` shape.
-  A shape enters the census only with its fixture measured in the image.
-- `tb/verilator/milan_dp/test_sim_pool_backpressure.py` runs `make -np`, an option the make handler refuses.
+#838 extended the walker to what the tree runs, each change with its focus fixture:
 
-The last two are reached through the docs workflow's `Datapath leg runner tests` step (#720).
-Each waits for a run in the image.
-The first and third change the walker, which the differential receipt binds; the second needs its fixture measured there.
+- GitHub's default step shell, `bash --noprofile --norc -eo pipefail -c` (`cmd-shell-github-default`).
+  Neither startup option changes what a non-interactive shell reads.
+- `bash -e SCRIPT`, as the harness runs a fixture (`cmd-shell-errexit-script`).
+- `make -n` and `make -np` (`make-dry-run`, `make-print-database`).
+  Under `-n` a `+` line and a `$(MAKE)` line still run.
+  The walker had dropped a recipe line's `+` before reading it, so it now keeps the prefix until the line runs.
+- In a Makefile: `export NAME...` (`make-export`) and a blank inside a command-line value (`make-command-line-blank`).
+- `$(eval)` of a definition holding rules (`make-eval-rule`), and a definition used as a recipe of several lines
+  (`make-recipe-lines`).
+- `unset 'name[key]'` (`bash-unset-element`) and `${!name[@]}` (`bash-parameter-indirect`).
+  `${!name}` still refuses (`bash-parameter-indirect-name`).
+
+Every earlier fixture keeps its outcome in the run in image `sha256:68331c79…`.
+Each also keeps the shapes it exercises, except the probes of the three censused builtins.
+Those are now refused by the declaration rule instead of the builtin census.
 
 ### Differential census
 
@@ -248,6 +257,8 @@ Detection shapes must refuse an undeclared program the real tool shows executing
 
 [`differential-receipt.json`](../../ci/image/differential-receipt.json) records every outcome.
 It binds the walker sources, the fixtures and the census shapes.
+The walker sources are the modules `BOUND` names in `scripts/ci_command_table.py`.
+Among them, [`ci_shell_builtins.py`](../../scripts/ci_shell_builtins.py) holds `read`, `unset` and `shift` (#838).
 Generation refuses a receipt measured at another walker.
 A shape is accepted only through its focus fixture meeting its expectation.
 Any other shape refuses by name before generation.

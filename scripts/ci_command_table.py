@@ -17,9 +17,8 @@ import shlex
 TABLE = Path('ci/image/command-table.json')
 RECEIPT = Path('ci/image/differential-receipt.json')
 #: The walker sources and fixtures a differential receipt is bound to.
-BOUND = ('ci_command_table.py', 'ci_python_walk.py', 'ci_shell_walk.py', 'ci_make_walk.py', 'ci_syntax.py',
-         'ci_tool_inventory.py',
-         'ci_differential.py', 'ci_differential_fixtures.py')
+BOUND = ('ci_command_table.py', 'ci_python_walk.py', 'ci_shell_walk.py', 'ci_shell_builtins.py', 'ci_make_walk.py',
+         'ci_syntax.py', 'ci_tool_inventory.py', 'ci_differential.py', 'ci_differential_fixtures.py')
 #: Only the differential harness walks without the census gate, to measure each fixture.
 GATE = True
 class Refusal(ValueError):
@@ -69,8 +68,9 @@ def _normpath(value: str) -> str:
 
 
 def normalize(value: str, root: Path) -> str:
-    """Replace leading path components, including compiler include operands."""
-    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+))' + re.escape(str(root)) + r'(?=/|$)'
+    """Replace leading path components, including compiler include operands and a quoted or assigned value
+    (`-GNAME="<checkout>/file"`), so no table form holds the host's checkout location (#838)."""
+    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+)|(?<==)|(?<="))' + re.escape(str(root)) + r'(?=/|$)'
     result = re.sub(pattern, lambda match: match[1] + '${CHECKOUT}', value)
     return Runtime(result) if isinstance(value, Runtime) else result
 
@@ -485,8 +485,20 @@ class Audit(PythonWalk):
         if len(rest) == 2 and rest[0] == '-n':
             self.shape('cmd:shell.syntax-check', where)
             return
-        if rest[:2] == ['-euo', 'pipefail']:
+        # GitHub's default step shell is `bash --noprofile --norc -eo pipefail {0}`. A shell run with -c is not
+        # interactive, so neither option changes what it reads at startup; -eo pipefail is errexit without nounset.
+        while rest[:1] in (['--noprofile'], ['--norc']):
+            self.shape('cmd:shell.no-startup-files', where)
+            rest = rest[1:]
+        if rest[:2] == ['-eo', 'pipefail']:
+            self.shape('cmd:shell.errexit-pipefail', where)
             rest = rest[2:]
+        elif rest[:2] == ['-euo', 'pipefail']:
+            rest = rest[2:]
+        elif rest[:1] == ['-e'] and len(rest) == 2:
+            # `bash -e SCRIPT`, as the differential harness runs each fixture: errexit, then a script.
+            self.shape('cmd:shell.errexit', where)
+            rest = rest[1:]
         if rest[:1] == ['-c'] and len(rest) == 2 and isinstance(rest[1], Runtime):
             if not self.table['scripts'].get(where.split(':')[0]):
                 raise Refusal(f'undeclared runtime shell program at {where}')

@@ -202,10 +202,13 @@ its receipt (below).
 These `docs-check` gates hold state no other hosted job checks.
 They run on every pull request, documentation-only ones included:
 
-- `CI command-table digest gate` (#838) runs `scripts/ci_command_table_pins.py --list` and `--selftest`
+- `CI command-table gate` (#838) runs `scripts/ci_tool_inventory.py --check`
   ([CI tools image](CI_IMAGE.md#reached-construct-census)).
-  A declared script whose bytes changed, or that is gone, fails the pull request that made it so.
-  The walker's `scripts/ci_tool_inventory.py --check` does not run in a hosted job yet (#838).
+  An unclassified command, an undeclared script or a stale digest fails the pull request that made it.
+  It first fetches the source lock's pinned shfmt with `ci/image/prepare_parser.py`.
+  `ci_differential.py --check` then refuses a walker change no run in the image measured.
+  `scripts/ci_command_table_pins.py --list` names any stale or missing row, reached or not.
+  Locally the whole walk took 135 s of CPU.
 - `Mailbox contract freshness gate` (#922) runs `sw/mailbox/gen_mailbox.py --check --crosscheck` and
   `--selftest`, described with the docs readers below.
 - `Datapath leg runner tests` (#720) runs [`scripts/run_sim_pool_tests.sh`](../../scripts/run_sim_pool_tests.sh).

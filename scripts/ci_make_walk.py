@@ -19,7 +19,7 @@ NO_BUILTIN_RULES = 'MAKEFLAGS += -r'
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_-]*')  # GNU Make also accepts `-` within a name.
 #: Flags make passes to a child through MAKEFLAGS that the walker reads: silent, dry run,
 #: always remake, no built-in rules and print directory. Others refuse.
-LETTERS = set('sBnrw')
+LETTERS = set('sBnprw')
 #: Variables make itself sets in a recipe's environment.
 MAKE_EXPORTS = {'MAKEFLAGS', 'MAKELEVEL', 'MFLAGS'}
 
@@ -219,17 +219,27 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
                 re.fullmatch(r'-j\$\{\w+\}', token) and dynamic(token) and not isinstance(token, Fields)):
             # A quoted runtime job count is one argument: make reads it as the count, never as options.
             audit.shape('make:option.jobs', where)
-        elif token in ('-s', '--no-print-directory', '-n', '-B'):
+        elif token in ('-s', '--no-print-directory', '-n', '-p', '-B'):
+            # -p prints the rule database and then runs as usual, so it changes no command that runs.
             audit.shape(f'make:option.{token.lstrip("-")}', where)
             letters |= {token[1]} if len(token) == 2 else set()
+        elif re.fullmatch(r'-[sBnp]{2,}', token):
+            # A bundle of flags that take no operand, as make reads `-np`: each letter as if given alone.
+            audit.shape('make:option.bundle', where)
+            for letter in token[1:]:
+                audit.shape(f'make:option.{letter}', where)
+                letters.add(letter)
         elif token.startswith('-'):
             raise Refusal(f'unsupported make option {token!r} at {where}')
         elif re.match(r'^\w+=', token):
             key, value = token.split('=', 1)
             if key in SENSITIVE or key in UNMODELLED:
                 raise Refusal(f'uncensused Make override {key!r} at {where}')
-            if not dynamic(token) and re.search(r'[$\\\s]', value):
+            if not dynamic(token) and re.search(r'[$\\]', value):
                 raise Refusal(f'unmodelled Make command-line value for {key!r} at {where}')
+            if not dynamic(token) and re.search(r'\s', value):
+                # A blank inside the value: a child make receives it whole, as the walker passes it (#838).
+                audit.shape('make:option.variable.blank', where)
             audit.shape('make:option.variable', where)
             overrides[key] = Runtime(value) if dynamic(token) else value
         else:
@@ -511,11 +521,23 @@ class Makefile:
             self.reading = False
 
     def evaluate(self, text: str, seen: frozenset[str]) -> str:
-        """`$(eval)` while make reads its makefile: the expanded text must be one literal assignment."""
+        """`$(eval)` while make reads its makefile: one literal assignment, or the lines of rules and recipes."""
         if not self.reading:
             raise Refusal(f'unmodelled Make eval outside a parse-time line at {self.where}')
         line = self.expand(text, seen)
-        if dynamic(line) or '\x01' in line or '\n' in line or not (assignment := self.classify(line)):
+        if dynamic(line) or '\x01' in line:
+            raise Refusal(f'unmodelled Make eval text {text!r} at {self.where}')
+        if '\n' in line:
+            # `$(eval $(call NAME,...))` of a definition that holds rules and recipes: make reads the expanded
+            # text as makefile lines, so the walker reads it with the same reader (#838).
+            self.shape('eval.text')
+            saved = self.line
+            try:
+                self.parse_text(line)
+            finally:
+                self.line = saved
+            return ''
+        if not (assignment := self.classify(line)):
             raise Refusal(f'unmodelled Make eval text {text!r} at {self.where}')
         if assignment[0] in SENSITIVE or assignment[0] in UNMODELLED or '$' in assignment[2]:
             raise Refusal(f'unmodelled Make eval assignment {line!r} at {self.where}')
@@ -700,13 +722,28 @@ class Makefile:
         for target in targets:
             self.target_variables.setdefault(target, {})[name] = value
 
+    def exported_names(self, words: list[str], line: str) -> bool:
+        """Whether `line` is `export NAME...`, which passes each named variable to every recipe at its value when the
+        recipe runs, wherever the line stands. `export` alone and `export NAME = value` stay refused (#838)."""
+        names = words[1:]
+        if words[0] != 'export' or not names or not all(re.fullmatch(r'[A-Za-z_]\w*', name) for name in names):
+            return False
+        if set(names) & (SENSITIVE | UNMODELLED):
+            raise Refusal(f'uncensused Make export {line!r} at {self.where}')
+        self.shape('export')
+        self.environment.update(names)
+        return True
+
     def parse(self) -> None:
-        """Classify every logical line by make's own reading; refuse non-canonical spellings."""
+        """Classify every logical line of the Makefile by make's own reading."""
+        self.parse_text(self.path.read_text())
+
+    def parse_text(self, text: str) -> None:
+        """Classify every logical line of `text` by make's own reading; refuse non-canonical spellings."""
         current = []
         definition = None
         condition_depth = 0
         body = []
-        text = self.path.read_text()
         for self.line, physical in logical_lines(text, self.relative):
             first = physical[0]
             if definition is not None:
@@ -721,10 +758,10 @@ class Makefile:
                 continue
             if first.startswith('\t') and current:
                 self.shape('recipe-line')
-                # Make expands every tab-led line of a rule, comments included.
+                # Make expands every tab-led line, comments included; prefixes stay until it runs (-n runs `+` lines).
                 recipe = '\n'.join([physical[0][1:], *(p.removeprefix('\t') for p in physical[1:])])
                 for target in current:
-                    self.rules[target][1].append((self.line, recipe.lstrip(' \t@+-')))
+                    self.rules[target][1].append((self.line, recipe))
                 continue
             joined = condensed(physical)
             line = uncommented(joined, self.where)
@@ -770,6 +807,8 @@ class Makefile:
                 self.expansion_line(stripped)
                 continue
             words = stripped.split()
+            if self.exported_names(words, stripped):
+                continue
             if words[0] in ('include', '-include', 'sinclude', 'override', 'export', 'unexport', 'undefine',
                             'private', 'vpath', 'load', '-load', 'endef'):
                 raise Refusal(f'unsupported Make construct {stripped!r} at {self.where}')
