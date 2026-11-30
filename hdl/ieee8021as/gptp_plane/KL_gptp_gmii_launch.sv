@@ -215,6 +215,9 @@ module KL_gptp_gmii_launch #(
   logic [TXTS_DELTA_W_P-1:0] delta_exp_w;
   assign delta_exp_w = (MII_SWITCH_P && mii_i) ? TXTS_DELTA_W_P'(2 * TXTS_DELTA_EXP_P)
                                                : TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P);
+  //! the largest expected distance the count must carry: MII's doubled one
+  //! where MII_SWITCH_P switches to it, else the GMII one
+  localparam int unsigned DELTA_EXP_MAX_C = MII_SWITCH_P ? 2 * TXTS_DELTA_EXP_P : TXTS_DELTA_EXP_P;
 
   // ---- elaboration contract ---------------------------------------------
   //! ONE format string per $error: later arguments print as values.
@@ -222,10 +225,10 @@ module KL_gptp_gmii_launch #(
   begin : g_refuse_delta
     $error("KL_gptp_gmii_launch: TXTS_DELTA_EXP_P=%0d is not (TAG_OCTET_LO_P-REF_OCTET_P)*ETH_CYC_PER_OCTET_P=%0d. The expected cycle distance IS the octet distance in clocks on a whole frame; a literal that does not derive from the two indices would let a fragmented frame produce a plausible timestamp.",
            TXTS_DELTA_EXP_P, (TAG_OCTET_LO_P - REF_OCTET_P) * ETH_CYC_PER_OCTET_P);
-  end else if ((MII_SWITCH_P ? 2 * TXTS_DELTA_EXP_P : TXTS_DELTA_EXP_P) >= (1 << TXTS_DELTA_W_P) - 1)
+  end else if (DELTA_EXP_MAX_C >= (1 << TXTS_DELTA_W_P) - 1)
   begin : g_refuse_delta_width
-    $error("KL_gptp_gmii_launch: TXTS_DELTA_W_P=%0d cannot carry TXTS_DELTA_EXP_P=%0d below its saturation value, so a saturated count would be indistinguishable from the expected one.",
-           TXTS_DELTA_W_P, TXTS_DELTA_EXP_P);
+    $error("KL_gptp_gmii_launch: TXTS_DELTA_W_P=%0d cannot carry the largest expected distance in force, %0d clocks (TXTS_DELTA_EXP_P=%0d, doubled under MII where MII_SWITCH_P=%0d), below its saturation value, so a saturated count would be indistinguishable from the expected one.",
+           TXTS_DELTA_W_P, DELTA_EXP_MAX_C, TXTS_DELTA_EXP_P, MII_SWITCH_P);
   end else if (MII_SWITCH_P && ETH_CYC_PER_OCTET_P != 1)
   begin : g_refuse_switch
     $error("KL_gptp_gmii_launch: MII_SWITCH_P switches a GMII bus (ETH_CYC_PER_OCTET_P=1) to MII and back; ETH_CYC_PER_OCTET_P=%0d is a fixed MII shape already.",
