@@ -916,10 +916,11 @@ class Makefile:
                 lines = recipe_lines(self.expand(recipe).replace('\x01', '$'))
                 if len(lines) > 1:
                     self.shape('recipe-lines')
-                # Under -n make prints a line instead of running it, unless it names $(MAKE) or starts with +.
-                runs = 'n' not in self.letters or re.search(r'\$[({]MAKE[)}]', recipe) or \
-                    recipe.lstrip(' \t@-').startswith('+')
+                # Under -n make prints a line instead of running it, unless the recipe line names $(MAKE) or
+                # starts with +, or the expanded line does: a definition's own `+` line runs too (#838).
+                forced = re.search(r'\$[({]MAKE[)}]', recipe) or recipe.lstrip(' \t@-').startswith('+')
                 for command in lines:
+                    runs = 'n' not in self.letters or forced or command.lstrip(' \t@-').startswith('+')
                     self.shape('recipe' if runs else 'recipe.dry-run')
                     self.audit.inspecting += not runs
                     try:

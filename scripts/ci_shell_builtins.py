@@ -33,8 +33,10 @@ class DataBuiltins:
 
     def unset_builtin(self, args: list[str], node: dict, where: str) -> None:
         """`unset` of names; of one array element, after which the array's contents are runtime, as after an
-        indexed assignment (#838)."""
-        if any(operand in SENSITIVE for operand in args[1:]):
+        indexed assignment (#838). An element of a sensitive name is held as the name is: element 0 of a
+        scalar is the scalar, so `unset 'PATH[0]'` unsets PATH."""
+        if any(operand in SENSITIVE or ((element := ELEMENT.fullmatch(operand)) and element[1] in SENSITIVE)
+               for operand in args[1:]):
             exact_use(self.audit, node, self.where, 'unset')
         self.shape('unset', node)
         for operand in args[1:]:

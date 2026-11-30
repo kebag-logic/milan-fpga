@@ -1,5 +1,5 @@
 {
- "binding": "87d64869f566c32d3cbfdbb0d4cf8456c13616f7dbd9e7a323f7c231b0dfc627",
+ "binding": "02c0dde8c0737a76ce3ad628a0fbcad4799ce1da081e67af050cf8f4f7079174",
  "fixtures": {
   "R638-6-M1": {
    "expect": "refused",
@@ -5946,7 +5946,7 @@
     {
      "argv": [
       "zz_probe",
-      "/tmp/tmp.WfMyhvn5OX"
+      "/tmp/tmp.yiZ6KnSXu4"
      ],
      "directory": "."
     }
@@ -6085,6 +6085,31 @@
     }
    ]
   },
+  "bash-unset-bash-env-element": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "after"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "uncensused shell unset at .github/workflows/fixture.yml",
+   "residue": [],
+   "sha256": "0e6992d1db5def1cade5f8071f475116129d81c73341a0d27826ae1ed7311ad0",
+   "shapes": [
+    "bash:word.literal",
+    "bash:word.single-quoted"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
   "bash-unset-element": {
    "expect": "identical",
    "inspected": [],
@@ -6146,6 +6171,48 @@
      "directory": "."
     }
    ]
+  },
+  "bash-unset-ifs-element": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "after"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "uncensused shell unset at .github/workflows/fixture.yml",
+   "residue": [],
+   "sha256": "f775b91d53d5089f589aa1e115efbdadb81aa2d97a8a53dccb3c925e632b4ea2",
+   "shapes": [
+    "bash:word.literal",
+    "bash:word.single-quoted"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
+  "bash-unset-path-element": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [],
+   "refusal": "uncensused shell unset at .github/workflows/fixture.yml",
+   "residue": [],
+   "sha256": "933ba005e61d0d5b77784722a6f3da51034b5d480e37a9c396201621e1d8f5da",
+   "shapes": [
+    "bash:word.literal",
+    "bash:word.single-quoted"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
   },
   "bash-while": {
    "expect": "identical",
@@ -7926,6 +7993,72 @@
       ]
      ],
      "directory": "sub"
+    }
+   ]
+  },
+  "make-dry-run-recipe-lines": {
+   "expect": "identical",
+   "inspected": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "printed-only"
+      ]
+     ],
+     "directory": "."
+    }
+   ],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "forced"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "f7960976d2785bc25bfafd63ce4a8e24c8bceef567170f20b5bcc8018302cda4",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:table",
+    "make:define",
+    "make:goal.first",
+    "make:invocation",
+    "make:option.n",
+    "make:recipe",
+    "make:recipe-line",
+    "make:recipe-lines",
+    "make:recipe.dry-run",
+    "make:rule",
+    "make:variable.reference",
+    "sh:call.command",
+    "sh:word.literal"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "forced"
+      ]
+     ],
+     "directory": "."
     }
    ]
   },

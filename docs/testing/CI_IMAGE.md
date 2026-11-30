@@ -226,11 +226,14 @@ So a walker, fixture or census change that no run in the image measured fails as
 - `make -n` and `make -np` (`make-dry-run`, `make-print-database`).
   Under `-n` a `+` line and a `$(MAKE)` line still run.
   The walker had dropped a recipe line's `+` before reading it, so it now keeps the prefix until the line runs.
+  Each expanded line's own `+` counts too, so a definition's `+` line runs (`make-dry-run-recipe-lines`).
 - In a Makefile: `export NAME...` (`make-export`) and a blank inside a command-line value (`make-command-line-blank`).
 - `$(eval)` of a definition holding rules (`make-eval-rule`), and a definition used as a recipe of several lines
   (`make-recipe-lines`).
 - `unset 'name[key]'` (`bash-unset-element`) and `${!name[@]}` (`bash-parameter-indirect`).
   `${!name}` still refuses (`bash-parameter-indirect-name`).
+  An element of a sensitive name needs the name's exact use: element 0 of a scalar is the scalar.
+  `unset 'PATH[0]'`, `unset 'IFS[0]'` and `unset 'BASH_ENV[0]'` refuse (`bash-unset-path-element` and the rest).
 
 Every earlier fixture keeps its outcome in the run in image `sha256:68331c79…`.
 Each also keeps the shapes it exercises, except the probes of the three censused builtins.
@@ -338,7 +341,7 @@ A simple macro's value is not expanded again.
 `$(shell)` sees make's starting environment.
 A recipe sees `MAKEFLAGS` and `MAKELEVEL` as make sets them.
 Its flags and command-line variables reach a child make only through `MAKEFLAGS`.
-Under `-n` only lines naming `$(MAKE)` or starting with `+` run.
+Under `-n` only lines naming `$(MAKE)` or starting with `+`, before or after expansion, run.
 [`make-builtins.json`](../../ci/image/make-builtins.json) records the image's built-in rules and defaults.
 [`make_builtins.py`](../../ci/image/make_builtins.py) regenerates it inside the image:
 

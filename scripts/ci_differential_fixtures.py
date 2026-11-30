@@ -60,6 +60,12 @@ FIXTURES = [
     shell('bash-parameter-indirect-name', [], 'x=zz_probe\nn=x\n${!n} hidden\n', expect='refused'),
     shell('bash-unset-element', ['bash:unset.element'],
           "declare -A m=()\nm[\"a\"]=1\nm[\"b\"]=2\nunset 'm[a]'\nfor k in \"${!m[@]}\"; do zz_probe \"$k\"; done\n"),
+    # Element 0 of a scalar is the scalar, so `unset 'PATH[0]'` unsets PATH: an element of a sensitive name
+    # needs the name's exact, reviewed use (#838). The working directory's own zz_probe would run after it.
+    *(shell(f'bash-unset-{name.lower().replace("_", "-")}-element', [], f"unset '{name}[0]'\nzz_probe after\n",
+            expect='refused', refusal='uncensused shell unset', files={'zz_probe': '#!/bin/sh\necho local\n'},
+            executable=['zz_probe'])
+      for name in ('PATH', 'IFS', 'BASH_ENV')),
     shell('bash-process-substitution', ['bash:word.process-substitution'], 'zz_probe <(echo x)\n'),
     shell('bash-arithmetic', ['bash:for.arithmetic', 'bash:word.arithmetic'],
           'for ((i = 0; i < 2; i++)); do zz_probe "$i"; done\nzz_probe $((1 + 1))\n'),
@@ -269,6 +275,9 @@ FIXTURES = [
     # $(eval $(call ...)) of a definition holding a rule (tb/verilator/tdm_render/Makefile).
     # A definition of two lines used as one recipe (tb/verilator/milan_dp/Makefile): each line runs in its own shell.
     make('make-recipe-lines', ['make:recipe-lines'], 'define TWO\nzz_probe one\nzz_probe two\nendef\nall:\n\t$(TWO)\n'),
+    # Under -n each expanded line's own `+` decides: the definition's forced line runs, its plain line prints (#838).
+    make('make-dry-run-recipe-lines', [], 'define TWO\nzz_probe printed-only\n+zz_probe forced\nendef\nall:\n\t$(TWO)\n',
+         run='make -n\n'),
     make('make-eval-rule', ['make:eval.text'],
          'define R\n$(1):\n\tzz_probe $(1) $(2)\nendef\nall: one\n$(eval $(call R,one,x))\n'),
     make('make-command-line-blank', ['make:option.variable.blank'], 'all:\n\t$(MAKE) -C sub X="a b"\n',
