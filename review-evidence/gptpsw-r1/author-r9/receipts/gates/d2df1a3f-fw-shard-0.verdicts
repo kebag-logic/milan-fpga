@@ -1,0 +1,41 @@
+# shard 0/4 at d2df1a3f: 94571 bytes, sha256 a0136fc4faf88e98f26ea53fb5dd7f34023beee99edb57193070eede18c2fdf0; verdict lines
+1054:    RESULT: PASS
+1055:    verdict: PASS (1 tests, 0 failures, exit 0)
+1058:    RESULT: PASS
+1059:    verdict: PASS (1 tests, 0 failures, exit 0)
+1062:    RESULT: PASS
+1063:    verdict: PASS (1 tests, 0 failures, exit 0)
+1066:    RESULT: PASS
+1067:    verdict: PASS (1 tests, 0 failures, exit 0)
+1070:    RESULT: PASS
+1071:    verdict: PASS (1 tests, 0 failures, exit 0)
+1074:    RESULT: PASS
+1075:    verdict: PASS (1 tests, 0 failures, exit 0)
+1078:    RESULT: PASS
+1079:    verdict: PASS (63 tests, 0 failures, exit 0)
+1082:    RESULT: PASS
+1083:    verdict: PASS (63 tests, 0 failures, exit 0)
+1091:    RESULT: PASS
+1092:    verdict: PASS (12 tests, 0 failures, exit 0)
+1094:    RESULT: PASS
+1095:    verdict: PASS (2 tests, 0 failures, exit 0)
+1098:    RESULT: PASS
+1099:    verdict: PASS (59 tests, 0 failures, exit 0)
+1102:    RESULT: PASS
+1103:    verdict: PASS (60 tests, 0 failures, exit 0)
+1108:    RESULT: PASS
+1115:    plant a write skipped: caught
+1116:    plant two writes reordered: caught
+1117:    plant a wrong word: caught
+1119:    RESULT: PASS
+1121:    [PASS] PlatMap.M1AllThreeRowsGiveTheirAddresses: M1 the PHY's three rows give their addresses (exit 0, {'CTRL_PLAT_CSR_BASE': 2415919104, 'CTRL_MBX_BASE': 2147483648, 'CTRL_PLAT_UART_RXTX': 4026535936, 'CTRL_PLAT_UART_TXFULL': 4026535940, 'CTRL_PLAT_UART_RXEMPTY': 4026535944, 'CTRL_PLAT_UART_EV_PENDING': 4026535952, 'CTRL_PLAT_REBOOT': 4026537984, 'CTRL_PLAT_PHY_MDIO_W': 4026540036, 'CTRL_PLAT_PHY_MDIO_R': 4026540040, 'CTRL_PLAT_LINK_STATUS': 4026540060})
+1122:    [PASS] PlatMap.M2NoRowsGiveZero: M2 a SoC with no MDIO gives 0 for each, the poll arms nothing (exit 0, {'CTRL_PLAT_CSR_BASE': 2415919104, 'CTRL_MBX_BASE': 2147483648, 'CTRL_PLAT_UART_RXTX': 4026535936, 'CTRL_PLAT_UART_TXFULL': 4026535940, 'CTRL_PLAT_UART_RXEMPTY': 4026535944, 'CTRL_PLAT_UART_EV_PENDING': 4026535952, 'CTRL_PLAT_REBOOT': 4026537984, 'CTRL_PLAT_PHY_MDIO_W': 0, 'CTRL_PLAT_PHY_MDIO_R': 0, 'CTRL_PLAT_LINK_STATUS': 0})
+1123:    [PASS] PlatMap.M3SomeRowsAreRefused: M3 some but not all of the PHY's rows are refused, naming milan_mac_phy_mdio_w (exit 2)
+1124:    [PASS] PlatMap.M3SomeRowsAreRefused: M3 some but not all of the PHY's rows are refused, naming milan_mac_phy_mdio_r (exit 2)
+1125:    [PASS] PlatMap.M3SomeRowsAreRefused: M3 some but not all of the PHY's rows are refused, naming milan_mac_link_status (exit 2)
+1127:    RESULT: PASS
+1130:    RESULT: PASS
+1131:    verdict: PASS (18 tests, 0 failures, exit 0)
+1134:    RESULT: PASS
+1135:    verdict: PASS (18 tests, 0 failures, exit 0)
+1136:test_ctrl_firmware: PASS

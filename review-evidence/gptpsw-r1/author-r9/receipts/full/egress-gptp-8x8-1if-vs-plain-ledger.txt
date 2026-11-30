@@ -1,0 +1,18 @@
+# 8x8-1if: the rows the egress decides against their ledger; 1161 instance(s) read (1160 measured) from 1 path(s)
+| Row the egress decides | Measured, ms | Ledger, ms | Difference, ms | Within |
+|---|---:|---:|---:|---|
+| `backlog.owed.if0` | 64.37793 | 64.31 | +0.06793 | no |
+| `backlog.owed_behind0.if0` | 64.62570 | 64.51 | +0.11570 | no |
+| `backlog.owed_behind1.if0` | 64.87111 | 64.71 | +0.16111 | no |
+| `backlog.owed_behind2.if0` | 65.11842 | 64.91 | +0.20842 | no |
+| `backlog.owed_behind3.if0` | 65.36434 | 65.11 | +0.25434 | no |
+| `backlog-owed.service.acmp.last.if0` | 63.15150 | 63.29 | -0.13850 | yes |
+| `backlog-owed.service.aecp.last.if0` | 63.19210 | 63.23 | -0.03790 | yes |
+RESULT: FAIL
+- part0: the run refused 1 (an instance not measured): aecp.get_as_path.if0: unexpected response: status SUCCESS, not the stated ENTITY_MISBEHAVING
+- aecp.get_as_path.if0 (aecp): not measured (unexpected response), so a new or larger miss is not ruled out
+- backlog.owed.if0 (backlog-owed): 64.37793 ms, over its ledger figure 64.31 ms by 0.06793 ms: a larger miss
+- backlog.owed_behind0.if0 (backlog-owed): 64.62570 ms, over its ledger figure 64.51 ms by 0.11570 ms: a larger miss
+- backlog.owed_behind1.if0 (backlog-owed): 64.87111 ms, over its ledger figure 64.71 ms by 0.16111 ms: a larger miss
+- backlog.owed_behind2.if0 (backlog-owed): 65.11842 ms, over its ledger figure 64.91 ms by 0.20842 ms: a larger miss
+- backlog.owed_behind3.if0 (backlog-owed): 65.36434 ms, over its ledger figure 65.11 ms by 0.25434 ms: a larger miss

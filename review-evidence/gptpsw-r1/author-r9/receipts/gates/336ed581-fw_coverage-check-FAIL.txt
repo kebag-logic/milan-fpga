@@ -1,0 +1,11 @@
+# fw_coverage --check at 336ed581: FAIL, ctrl_loop.c branches 263/268 under the recorded 216/216 (the admission's arcs)
+sw/firmware/ctrl/loop/ctrl_loop.c                245/245     263/268     lines 100.00 %  branches  98.13 %
+FINDING: sw/firmware/ctrl/loop/ctrl_loop.c: branches 263/268 fell below the recorded 216/216
+firmware coverage: FAIL (42 files)
+
+# the five uncovered arcs, gcov over the kept coverage builds' 36 ctrl_loop .gcda (line, count, arcs, statement)
+38 2 [2, 0] if (ch < MBX_N_CH) {
+221 639 [11, 628, 11, 0] if (l->rx[ch].cost_us != 0u && l->clock != NULL) {
+222 11 [11, 0] now = k >= l->rx_cap ? now : l->clock(l->clock_ctx);
+382 1626 [375, 1251, 7, 368, 7, 0] if (l->rx[ch].fn != NULL && l->rx[ch].cost_us != 0u && ch + 1u != l->drain_ch &&
+383 7 [7, 0] ch + 1u != l->first_ch) {

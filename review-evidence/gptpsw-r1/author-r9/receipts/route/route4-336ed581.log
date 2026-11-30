@@ -1,0 +1,17 @@
+HEAD 336ed5816d38ed0c7d2433fc4f167e00db4dbf6f start 17:09:56
+PREP endstation_ax7101_8x8 done 17:10:17
+ROUTE endstation_ax7101_8x8 ExtraPostPlacementOpt rc=0 17:42:01
+SCORE 8x8-1if ExtraPostPlacementOpt 0.073
+RESTART 19:44:45 after the 17:59 host reset
+HEAD 336ed5816d38ed0c7d2433fc4f167e00db4dbf6f start 19:44:45
+ROUTE endstation_ax7101_8x8 ExtraPostPlacementOpt kept rc=0
+SCORE 8x8-1if ExtraPostPlacementOpt 0.073
+ROUTE endstation_ax7101_8x8 AltSpreadLogic_high rc=0 20:21:16
+SCORE 8x8-1if AltSpreadLogic_high 0.192
+ROUTE endstation_ax7101_8x8 ExtraTimingOpt rc=0 21:00:08
+SCORE 8x8-1if ExtraTimingOpt 0.186
+WINNER AltSpreadLogic_high 0.192
+PREP endstation_ax7101_1x1_tdm8 done 21:00:39
+ROUTE endstation_ax7101_1x1_tdm8 AltSpreadLogic_high rc=0 21:28:13
+SCORE 1x1-1if AltSpreadLogic_high fail
+END 21:28:13

@@ -1,0 +1,472 @@
+# HANDOFF: integrating dev-soft-core-optimisation 287bf06f into PR #966 (#884)
+
+**Status: REVIEW READY at `40ef67f6` (2026-11-30 01:45 CET), under RULING-1707's own contingency.**
+The 8x8/1if full leg missed THE SHARE. RULING-1707 rules that case in advance: "option (iii) in full (PR merges with
+gPTP points reported, documented two-hart only), and the lane ends with no further lever". That is done. Software
+gPTP is documented for two harts only, and its one-hart points are reported, not held. No further lever was tried.
+
+**What tripped (the STOP condition the contingency answers):**
+- **8x8/1if:** 2 of 391,945 work passes are over 2.000 ms: 2.111 ms in `srp-register-both` and 2.062 ms in
+  `srp-register-both-owed`. Both are SRP passes; the gPTP adapter runs 75 cycles in each.
+  - The plain image's same passes at the same head take 1.921 and 1.845 ms.
+  - The gPTP image's layout makes SRP's own code (`mrp_mad`, `msrp`, `ctrl_mem`) about 19,000 cycles dearer.
+  - The admission cannot bound that. The lever matrix missed it because it ran only the backlog family and the gPTP
+    groups.
+- **8x8/1if, otherwise within:** the gPTP record is 9.555 ms (bound 10), the turnaround 0.244 ms, and the held rows
+  at most +0.355 ms above plain (cap 0.75).
+- **8x8/2if:** the gPTP record is 11.581 ms (over 10, under the 12 ms starvation check). Sixteen passes are over
+  THE SHARE, up to 4.370 ms. They are the base's: this lane's plain image has the same sixteen at the same head (up
+  to 3.671 ms), and so does `287bf06f` itself (up to 4.025 ms), on the same groups.
+
+**Found and fixed in this round:** `fw_coverage --check` refused `336ed581`. `ctrl_loop.c` had 263/268 branches:
+five arcs of the admission were untested.
+- `4a8b2004` adds test L29b (test only, no firmware byte), and `fw_coverage` passes there with 268/268.
+- Each of five planted defects, one per arc, fails L29b at the assertion naming it.
+
+**New and reported, not fixed** (each is in `GPTP_SOFTWARE.md` and the PR body):
+- **The harness refuses parts of the gPTP image's full legs:**
+  - GET_AS_PATH at both points: `answers.aecp_statuses` states ENTITY_MISBEHAVING, and the gPTP image answers
+    SUCCESS from its snapshot, as designed.
+  - At 8x8/2if, the 24 `backlog-adp@verify` windows are refused, each opened outside its save's verify phase. The
+    plain image grades the three run on it.
+  - `aecp.register_burst` at 8x8/2if fails in both images and at the base. It is the base's.
+- **The 1x1/1if route** on the 8x8 winner (AltSpreadLogic_high) is +0.023 ns, 7 ps under #818's floor. Its worst
+  path is a reset fanout into the AAF packetizer with no gPTP cell on it. **OWNER/MANAGER DECIDES** before any bench
+  window (`REPORT.md`).
+- **The bench runbook** now records that no one-hart B image is a qualified configuration (`RUNBOOK-bench.md`).
+
+**Not done, as ruled:** the held-row ledger for a gPTP point. Option (iii) reports the gPTP points; it does not
+hold them. I drafted the point in `egress_ledger.py` and then reverted it, so the tool and its README are unchanged.
+The plain point passes at this head.
+
+Commits, all local, no push; branch `884-gptp-firmware`, tree clean:
+- `511018f5`: the merge;
+- `d2df1a3f`: the relearn and its ledger;
+- `bfde88dd`: the gPTP port's 64-bit divide by one-bit shifts;
+- `e9e34621`: the admission, the stated channel served last of tier 1;
+- `336ed581`: the admission's check after THE DRAIN's charge (the measured firmware);
+- `4a8b2004`: L29b, the admission's untested arcs (test only);
+- `40ef67f6`: `GPTP_SOFTWARE.md` for option (iii) (document only).
+
+The pristine-rule pass: I re-read the fix commits' firmware as a reviewer would. I left it unchanged: the ruling
+fixes the firmware at `336ed581`, and every changed function's comment states what it does and why.
+
+## The measurement at `336ed581` (`receipts/full/`)
+
+| Full leg, built `--with-gptp` | 8x8/1if (125 groups) | 8x8/2if (110 groups) | RULING-1707 bound |
+|---|---:|---:|---|
+| Groups graded / refused instances | 125 / 1 | 86 / 29 | |
+| Passes over THE SHARE | **2** of 391,945 | **16** of 301,286 (plain: 16; base: 16) | none |
+| Worst pass | **2.111 ms** | **4.370 ms** (plain 3.671; base 4.025) | 1.96 ms at 1if; 2.000 ms |
+| gPTP record, last released | 9.555 ms | **11.581 ms** | 10 ms at 1if; 12 ms at 2if |
+| Pdelay turnaround | 0.244 ms | 0.398 ms | 10 ms (802.1AS-2020 B.2.3, "should") |
+| Held rows above plain, most | +0.355 ms | | 0.75 ms |
+
+- **Plain at the same head** (`receipts/full/plain/`): the backlog family at 8x8/1if is identical to `d2df1a3f`'s.
+  `egress_ledger --point 8x8-1if` passes on it.
+  - `srp-register-both` and `-owed` at 8x8/1if: 0 passes over, worst 1.921 / 1.845 ms.
+  - The failing 2if groups: the same 16 over and the same 3 `register_burst` refusals.
+- **Base `287bf06f`** at 8x8/2if (`receipts/full/base287-*`): the same 16 over and the same 3 refusals.
+
+## Gates at the head
+
+| Gate | Result | Receipt |
+|---|---|---|
+| fw_coverage | self-test 29/29; `--check` FAIL at `336ed581` (5 admission arcs), **PASS at `4a8b2004`** | `gates/336ed581-fw_coverage-*`, `gates/4a8b2004-fw_coverage-check.log` |
+| L29b plants | 5 of 5 caught, each by its named assertion | `levers/4a8b2004-l29b-plants.log` |
+| Firmware gate, four shards | PASS at `4a8b2004`: 4/4 rc 0, 877 of 877 mutants caught | `gates/4a8b2004-fw-shard-*` |
+| load_grade --check; egress_ledger --selftest | PASS; PASS (18 mutants) | `gates/336ed581-*` |
+| Docs gates at `40ef67f6` | inventory, paths, style, em-dash (0 findings, 591 added lines), docs_check (0 findings) | `gates/40ef67f6-docs.txt` |
+| Plain identity, plat_ledger, closed loop, unit arms | unchanged since `336ed581` (table under "Gates at the fix head") | `levers/` |
+| Routes (4) | done; `REPORT.md` | `route/*-336ed581-*` |
+
+## Scratch and units
+
+Scratch `$VALIDATION_STORAGE/gptpsw-int` is at about 8.0 GB, under the 10 GB cap. Every removal is logged in
+`disk-cleanup.log`. No unit of this lane is left running.
+
+## Superseded: the 15:45 STOP (ruled by RULING-1707)
+
+**Status then: STOP (2026-11-29 15:45 CET), under RULING-1248.**
+- **The share is met:** lever 1 (the admission) brings the gPTP image's passes under THE SHARE.
+- **The held-row STOP:** in every configuration that meets the share, a gPTP held row stands **more than 0.35 ms
+  above its plain counterpart** (+0.41 to +0.68 ms).
+- **The 10 ms STOP:** the variant that serves the admitted channel last puts **the last admitted gPTP record over
+  10 ms** at 8x8/2if (10.93 ms).
+- **The configurations that keep the held rows near the limit** leave one pass over 2.000 ms at 8x8/1if.
+
+No configuration measured meets all the conditions, so this goes back for a ruling (below).
+**ETA after a ruling:** about 6 h if the ruling picks a configuration (both full legs, the held-row ledger, the
+four routes); longer if more firmware work is ruled.
+
+Commits, all local, no push; branch `884-gptp-firmware`, tree clean:
+- `511018f5`: the merge;
+- `d2df1a3f`: the relearn and its ledger;
+- `bfde88dd`: the gPTP port's 64-bit divide by one-bit shifts (lever 3);
+- `e9e34621`: the admission, the stated channel served last of tier 1 (lever 1);
+- `336ed581`: the admission's check moved below THE DRAIN's charge, so the loop's planted defects find the lines
+  they quote. `e9e34621`'s shard 1 refused one of them; behaviour is unchanged.
+
+Both fix commits are separate from the merge and relearn, so either can be reverted alone. Plain images are
+byte-identical to `d2df1a3f`'s at the fix head: 24 size-fixture images (eight arms, three points) and 4 platform
+images (`receipts/levers/plain-identity.txt`).
+
+**Scratch:** `$VALIDATION_STORAGE/gptpsw-int` reached 11 GB during the last shard run, over its 10 GB cap, (/data has 34 GB free). The Bash
+tool denied my logged bulk removal of finished outputs, and I have not worked around it. For the manager to clear,
+all finished, their results in `receipts/`:
+- the measurement outputs `l1-out`, `l3-out`, `l3o-out`;
+- the clones under `c/`, except `c/fwc*` (the running shards) and `rt/clone`;
+- `plant`, `gid`, `pid`, `gt`, `rl/maps`, `bm`.
+
+## What each lever did (`receipts/levers/matrix.md`)
+
+All rows were measured on the same gPTP legs at 8x8/1if and 8x8/2if: the backlog family, which holds the held rows,
+plus gptp-slave and gptp-master.
+
+| Configuration | passes over 2 ms (1if / 2if) | worst pass, ms (1if / 2if) | held rows above plain, max | gPTP record service, max (1if / 2if) | turnaround, max |
+|---|---|---|---:|---|---:|
+| none (`d2df1a3f`) | 1 / 0 | 2.067 / 1.991 | +0.342 | 7.81 / 9.21 ms | 0.313 ms |
+| 1: admission, cost 400 us, in the rotation | 0 / 0 | 1.947 / 1.900 | **+0.683** | 6.70 / 9.30 | 0.385 |
+| 3: divide by one-bit shifts | **1** / 0 | 2.112 / 1.944 | **+0.461** | 6.47 / 7.89 | 0.202 |
+| 1 + 3 | **1** / 0 | 2.061 / 1.920 | +0.347 | 7.86 / 8.08 | 0.324 |
+| 1': admission, the stated channel tier 1's last | 0 / 0 | 1.850 / 1.910 | **+0.413** | 7.99 / **10.93** | 0.304 |
+| 1' + 3 (`336ed581`) | 0 / 0 | 1.838 / 1.903 | **+0.489** | 7.73 / **10.57** | 0.243 |
+
+How to read it:
+- **Lever 1** (the admission) is new. The loop did not admit records against the share: a channel's records up to its
+  cap were taken unconditionally. It is compiled only into the gPTP images (`CTRL_LOOP_ADMISSION`), with
+  `GPTP_MBX_RECORD_US` = 400 us. That is the heaviest pass's gPTP work where the port runs alone at its defined load
+  (39,859 cycles), rounded up.
+- In the rotation, the admission is read before the other tier-1 channels' unconditional dues. The trace of the
+  `d2df1a3f` worst pass (`receipts/levers/worst-pass-trace-d2df1a3f.txt`) shows two gptp records at 1.24 and 1.38 ms,
+  with ADP, ACMP and MAAP records after them. So I made the stated channel tier 1's last (1'). Its admission then
+  reads what the pass has really left. That variant protects the share, but in the heavy 2if windows gPTP is
+  starved past its 10 ms budget.
+- **Lever 2** is moot. After lever 3 no image links `__lshrdi3` or `__ashldi3`, and the plain ELFs are untouched
+  without it.
+- **Lever 3:** the variable 64-bit shifts are out of the per-record path. The divide is about 4,700 cycles cheaper,
+  and the closed loop is equivalent: 48/48, 14/14 plants, the lock table byte-identical to `511018f5`'s.
+  - Lever 3's second half, one copy fewer per gptp record, is **not** done. The record's one large copy (ring to the
+    loop's buffer, about 2,000 cycles) is the shared driver's. Removing it for gptp records only would need gPTP-only
+    driver code.
+  - With the held rows moving ±0.15 ms from layout alone, a saving that size cannot be shown to move them under
+    0.35 ms.
+- **Phase sensitivity:** the held rows and the worst pass move with code layout as much as with cost. Lever 3 alone
+  makes every record cheaper, yet raised the held rows from +0.34 to +0.46 and the worst pass from 2.067 to 2.112 ms.
+  Round 4 found the same ("the cause was phase, moved by placement").
+
+**OWNER/MANAGER DECIDES.** These are options, not choices I have made:
+- (i) Accept `336ed581`'s configuration (1'+3) with its held rows +0.49 ms above plain and the 2if gPTP record at
+  10.6 ms. That means relaxing the 0.35 ms and 10 ms conditions for the gPTP point.
+- (ii) Accept 1+3 in the rotation (`bfde88dd` plus the admission without the last-of-tier-1 order). Its held rows are
+  within, but one pass at 2.061 ms is over THE SHARE, which the ruling says does not move.
+- (iii) Rule this the "pass over 2.000 ms after all three levers" outcome, which sends software gPTP at 8x8/1if to the
+  second hart. Strictly, lever 3's copy removal is not done.
+- (iv) Rule a further lever: an aging bound for the last-served channel, or the gPTP-only zero-copy record.
+
+**Not run:** the full legs (all 125 / 110 groups), the held-row ledger for the gPTP point and the four routes. Each
+waits for the configuration to be ruled.
+
+## Gates at the fix head `336ed581`
+
+| Gate | Result | Receipt |
+|---|---|---|
+| Plain identity (28 ELFs) | identical to `d2df1a3f` | `levers/plain-identity.txt` |
+| plat_ledger --self-test | PASS, 0 findings, 9/9; the gPTP platform image's `ctrl_plat` re-pinned to its measured 20,480 B (the admission's fields), 64.5 tiles unchanged | `levers/plat_ledger-fix.log` |
+| gPTP fixture images, every arm | within their entries (62.0 at 8x8/1if, 66.5 at 8x8/2if) | `levers/gptp-fixture-arms-fit.txt` |
+| test_ctrl_memory, ctrl_hot --check | PASS | |
+| port / portable / gptp / gptp_ubsan arms | PASS: 54 / 53 / 64 / 64; the three plants caught | `levers/unit-tests.md` |
+| Closed loop (1+3 tree; the closed loop compiles the loop without the admission) | 48/48, 14/14 plants, lock table identical | `levers/closedloop-*` |
+| Docs gates (inventory, paths, style, em-dash) | PASS | |
+| Firmware gate, four shards | PASS at `336ed581`: 4/4 rc 0, 877 of 877 mutants caught (the two admission mutants among them). At `e9e34621` shard 1 refused one mutant whose needle my insertion split; fixed in `336ed581` | `gates/336ed581-fw-shard-*.verdicts`, `gates/e9e34621-fw-shard-1-refusal.txt` |
+
+## Superseded: the 11:40 STOP (ruled by RULING-1248)
+
+### The 11:40 STOP: measured (`receipts/harness/`)
+
+The CPU budget harness at `d2df1a3f`, as run.py builds by default, on the groups round 4 measured:
+- the backlog family, which carries the held rows;
+- with gPTP, `gptp-slave` and `gptp-master` (the Pdelay turnaround probe).
+
+| Row at 8x8/1if (`egress_ledger.py --point 8x8-1if`) | gPTP image, ms | plain image, ms | Ledger, ms | gPTP within |
+|---|---:|---:|---:|---|
+| `backlog.owed.if0` | 64.39860 | 64.07340 | 64.31 | no, +0.08860 |
+| `backlog.owed_behind0.if0` | 64.63743 | 64.29531 | 64.51 | no, +0.12743 |
+| `backlog.owed_behind1.if0` | 64.86936 | 64.55101 | 64.71 | no, +0.15936 |
+| `backlog.owed_behind2.if0` | 65.10120 | 64.78121 | 64.91 | no, +0.19120 |
+| `backlog.owed_behind3.if0` | 65.33335 | 65.00950 | 65.11 | no, +0.22335 |
+| `backlog-owed.service.acmp.last.if0` | 63.22726 | 62.92797 | 63.29 | yes |
+| `backlog-owed.service.aecp.last.if0` | 63.26786 | 62.96283 | 63.23 | no, +0.03786 |
+
+- The gPTP image adds 0.30 to 0.33 ms to every row. The plain image keeps 0.10 to 0.36 ms of margin under figures
+  that `egress_ledger.py` derives as the 60 ms hold plus the measured service plus 5 %.
+- At round 4's base the figures were larger (the AECP row's was 62.16 ms on another derivation), and the gPTP image
+  passed then.
+- **THE SHARE:** `backlog-owed` with gPTP, 1 pass of 988 over 2 ms, at 206,711 cycles. Without gPTP the worst is
+  179,079 and none is over. The leg's other groups have none: 1 of 5,140 passes in all at 8x8/1if, and 0 of 5,190 at 8x8/2if.
+
+**Phase analysis of that pass** (`receipts/harness/worst-pass-gptp-vs-plain-8x8-1if.txt`): 27,632 cycles more
+than the plain image's worst, which is 6,711 past the share.
+
+| Module | Cycles in the pass |
+|---|---:|
+| `gptp` | 11,227 |
+| `__lshrdi3` | 4,003 |
+| `gptp_mbx` | 3,277 |
+| `mbx`, `ctrl_mem`, `aecp`, `ctrl_loop` together (the gptp channel's records and their copies) | about 10,000 more |
+
+`__lshrdi3` (and `__ashldi3`) are the compiler runtime's 64-bit shifts, which the gPTP ports call. The relearn's
+ruled filter dropped them because only the gPTP images link them. They are runtime members, not gPTP objects, so
+`ctrl_hot.py`'s gPTP scope does not cover them. So in the gPTP image they run outside the hot list: 4,003 cycles
+in this one pass.
+
+**OWNER/MANAGER DECIDES.** These are facts for a ruling, not a choice I have made:
+- (a) give the gPTP image's held rows their own derived ledger figures (the same rule on the gPTP image's
+  measurements). Round 4's ruling was "the ledger figure does not move";
+- (b) extend the hot list's gPTP scope to the runtime members only the gPTP images link (`__lshrdi3`,
+  `__ashldi3`). That is a rule change to #665's 2026-11-18 ruling. It would recover at most about 4,000 of the
+  6,711 cycles in the worst pass, so not the share by itself;
+- (c) reduce the gPTP work in a backlog pass (the 64-bit shifts, or the gptp channel's per-record copies), which is
+  firmware work outside this integration's scope;
+- (d) the second hart (#872's plan) takes gPTP off this hart.
+
+Within bounds (not STOP):
+- the Pdelay turnaround: 0.231 and 0.230 ms at 8x8/1if, 0.269 and 0.313 ms at 8x8/2if, bound 10 ms;
+- the static load model: 0.533 at 1x1/1if (ceiling 0.70) and 0.782 at 8x8/1if (0.79). It counts no gPTP work, as
+  the design page says;
+- the plain 1x1/1if run: 0 of 1,236 passes over the share; its 7 budget misses are the known held rows.
+
+## Gates at the final head `d2df1a3f` (or carried from `511018f5` by source equivalence)
+
+| Gate | Result | Receipt |
+|---|---|---|
+| Identity, control build (ruling 1) | Not identical. The residue is 5 objects, each traced to the reviewed PR; none untraced | `identity/control-build.txt` |
+| Identity after the relearn | 31/43 objects identical. The 12 that differ are inside `mbx_contract.h`'s closure, but the closure is 15 (three objects include it and are unchanged). CSR map unchanged | `identity/after-relearn.txt` |
+| Plain gateware | Every module agrees but `milan_datapath` (logic cells identical, contract 2.5's ports added) and `KL_ctrl_split` (the trailer, gated off; equivalence 698/1,008 points proven, the rest inconclusive). Flagged | `identity/gateware-plain.txt` |
+| plat_ledger --self-test | PASS, 0 findings, 9/9 controls | `memory/plat_ledger-d2df1a3f-selftest.log` |
+| test_ctrl_memory | PASS (19 planted ledgers) | `memory/test_ctrl_memory-relearn.log` |
+| ctrl_hot --check / --self-test | PASS: 318 entries; 0 failures | `memory/ctrl_hot-*.log` |
+| Sharder self-test (28 workers), ci_* self-tests, gate workflow check | PASS | handoff log 09:25 |
+| CPU budget: gPTP 8x8/1if | **FAIL: the STOP** | `harness/` |
+| CPU budget: gPTP 8x8/2if | 0 passes over the share; turnaround within. No 2if ledger exists | `harness/` |
+| CPU budget: plain 1x1/1if, plain 8x8/1if | PASS; ledger at 8x8/1if PASS; loads 0.533 and 0.782 | `harness/` |
+| Closed loop (`511018f5`) | 48/48; flood 490 stamped, 0 unstamped, 0 lost; 14/14 plants | `gates/511018f5-closedloop-*` |
+| fw_coverage (`511018f5`) | PASS, 42 files; 29/29 planted | `gates/511018f5-fw_coverage-*` |
+| mbx, milan_dp split/split-sw, gptp_tsu, gen_mailbox (`511018f5`) | PASS (verdicts in receipts) | `gates/511018f5-*` |
+| Docs gates (docs_check, em-dash, paths, style, inventory, register reference) | PASS at `d2df1a3f` | |
+| Firmware gate, four shards | PASS: 4/4 rc 0, shard 1's mutants 875/875 caught | `gates/d2df1a3f-fw-shard-*.verdicts` |
+| Firmware boundary gate with self-test, both legs | PASS: without Verilator and Verilator only. Its figure controls confirm the README's resolved counts (206 pin controls) | `gates/d2df1a3f-boundary-*.txt` |
+| Census, five legs and union | PASS: 5/5 legs; union "0 of 57 rule(s) no arm proves" | `gates/d2df1a3f-census.log` |
+| Harness self-test | PASS: 0 failures, rc 0 | `gates/d2df1a3f-harness-selftest.txt` |
+| Routes | 1 of 8: 8x8/1if `--sw-gptp` ExtraPostPlacementOpt, WNS +0.139 ns, WHS +0.018 ns, meeting #818's floor; the other seven not run (stopped) | `route/` |
+| Runbook | written (desk); no A/B images beyond the one above | `RUNBOOK-bench.md` |
+
+Memory ledger moves at the merge, for the composition review:
+- `platform-8x8-two-interfaces` 65.0 -> 65.5 (ruling item 2);
+- `8x8-one-interface` 58.5 -> 59.0 (the same rule, contract 2.5's +176 B on its `declaring-outputs` arm). The
+  ruling did not name this one: flagged;
+- the gPTP entries 62.0 / 66.5 / 64.5, deltas +3.0 / +4.0 / +3.5. The 2if delta was 3.5 before the merge.
+
+## Resume log (after RULING-0858)
+- 09:00 Control build (ruling item 1): a clean 287bf06f clone with the contract-2.5 set swapped in. Its ELFs are
+  not identical to the merge's. The residue is five objects, each traced to the reviewed PR
+  (`receipts/identity/control-build.txt`); none is untraced.
+- 09:20 Ledger measured at the merge; plat_ledger reports 0 findings (`receipts/memory/plat_ledger-merge-511018f5-tree.log`).
+  - `platform-8x8-two-interfaces` moved to 65.5 (ruling item 2).
+  - gPTP entries: 61.5, 66.5 and 64.5. The size fixture's 2if delta is +4.0, against 3.5 at the old base.
+- 09:25 The sharder failed at 27 workers once gptp_sw, gptp_tsu and split-sw were merged (7 workers over 1,276 s).
+  I added a 28th worker, as the base's `12382bc8` did, and the sharder self-test passes.
+- 09:27 Merge committed: `511018f5`.
+- 09:35 Ledger finding 3: the size fixture's 8x8/1if `declaring-outputs` arm plans 59.0 against 58.5
+  (139,312 B of `rom`, +176 B from contract 2.5 over 287bf06f's 139,136 B). Its gPTP build plans 62.0 against 61.5.
+  This is the same class as ruling item 2; I settle it by measurement after the relearn and flag it.
+- 09:40 Slip: two `rm -rf` of my own failed scratch build directories were logged in the same command, after the
+  rm rather than before it (disk-cleanup.log entries at 09:3x).
+- 09:44 Two harness self-tests ran at once, because I wrongly took the first for dead. I stopped both by PID and
+  restarted one with its own log.
+
+- 09:58 The relearn's untraced run finished; anchors are in scratch `rl/anchors.txt`. The windows are traced as the
+  list header records them (300,000 bus cycles before the anchor, 900,000 PCs). I anchor the backlog windows as
+  #977's `hot_cut4` does, on the first record committed after the `composed` mark. aecp and swap are done
+  (900,000 PCs each); backlog and backlog-adp are running.
+- 10:08 Closed loop at `511018f5`: 48/48 checks; the flood with 490 stamped, 0 unstamped, 0 lost; 14/14 plants caught.
+- 10:10 fw_coverage at `511018f5`: PASS (42 files); its self-test reads 29 of 29 planted cases.
+- 10:10 Plain gateware (`receipts/identity/gateware-plain.txt`): the elaborated plain datapath agrees module for module
+  except `milan_datapath` and `KL_ctrl_split`.
+  - `milan_datapath` has the same cell multiset; it gains contract 2.5's five ports to `KL_mbx` and two constant-0 nets.
+  - `KL_ctrl_split` carries the contract-2.5 ingress-trailer logic, gated by `GPTP_P = 0`. Its sequential
+    equivalence proof is running.
+- 10:11 docs_check, em-dash, doc paths and style, docs inventory, register reference: PASS at `511018f5`.
+- 10:20 At `511018f5`, all passing:
+  - the mailbox suite: every bench 0 failures; its mutants 13/13, the record mover's 25/25, the crossing's 5/5;
+  - milan_dp split 148/148 and split-sw 155/155;
+  - gptp_tsu 36/36;
+  - gen_mailbox's crosscheck and self-test.
+
+  None of these suites names a file the relearn commit changes, so the results carry to `d2df1a3f`.
+- 10:23 Relearn, by the four windows:
+  - 325 functions learned; the filter over 144 link maps drops 7: the base's 5, and `__lshrdi3` and `__ashldi3`,
+    which only the gPTP images link;
+  - 318 entries listed, 24 of them gPTP's; ORDER and LINKED clean on all 144 maps;
+  - `ctrl_hot.py --check` and `--self-test` pass.
+- 10:35 Re-measured every arm after the relearn. The size fixture's 8x8/1if entry moves 58.5 -> 59.0 and its gPTP
+  entry 61.5 -> 62.0, by the owner's 11-15 rule as ruling item 2 applies it. **Flagged for the composition review:**
+  the ruling named only the platform entry. Its cause is contract 2.5's +176 B on the `declaring-outputs` arm,
+  48 B past 58.5. plat_ledger --self-test: PASS, 0 findings, 9/9 controls. test_ctrl_memory: PASS.
+- 10:40 Committed `d2df1a3f`.
+- 10:42 Post-relearn identity (`receipts/identity/after-relearn.txt`):
+  - the `-MD` relink is byte-identical, and 31 of 43 objects are identical;
+  - all 12 differing objects lie in `mbx_contract.h`'s closure. The closure is 15, not 12: three objects include
+    the header and compile byte-identically;
+  - every object is byte-identical across the relearn;
+  - the CSR maps are identical.
+- 10:46 The route prep needed `--ledgered-point` for the 8x8 images (#584); fixed. I restarted the campaign in the
+  required order (8x8/1if first), because background commands here stop at 2 h. The long jobs now run as units.
+- 10:48 **Incident.** To move my jobs into units I ran a kill loop whose second pattern also matched other lanes'
+  commands, and whose record of what it signalled went into a pipe. I stopped it within about 2 minutes.
+  - Checked afterwards: every other lane's process I had seen just before is alive, and none was in the list.
+  - The user journal shows no unit killed in that window; the one failing unit had been failing every 10 s
+    beforehand.
+  - What died was my own jobs: the census, the shards, the harness legs and the self-test. They were relaunched in
+    fresh clones.
+  - The manager may want to confirm no other lane lost a process at 10:48-10:50.
+  - The Bash tool then denied an `rm -rf` of my own partial outputs. I did not retry it; new output directories
+    are used instead (`hr-out2`, `fw-out2`, `census3`).
+- 11:03 All four harness legs ended with rc -15, an external SIGTERM, at 11:02:58. At the same moment the
+  `aecpfix` lane's harness runs ended, and it relaunched them as units at 11:04. That fits a host-level event, not
+  a result. Relaunched as unit `milan-gptpsw-a872-harness2` into `hr-out3`.
+- 11:16 `KL_ctrl_split` equivalence, plain base vs merge with `GPTP_P = 0` and both new inputs tied to 0: 698 of
+  1,008 points proven. The 310 unproven ones are all in the RX FIFO's data path and what it feeds (the serializer
+  state and the rx outputs); there the FIFO memory has no reset and the merged `tuser` memory is a bit wider.
+  Inconclusive, with no counterexample produced. So "the plain HDL diff is limited to KL_mbx*" holds for
+  `milan_csr` and every other module but `milan_datapath` and `KL_ctrl_split`:
+  - `milan_datapath`: logic cells identical; contract 2.5's ports added;
+  - `KL_ctrl_split`: contract 2.5's ingress trailer, constant-gated, its equivalence partly proven.
+
+  **Flagged for the composition review.**
+
+## Superseded: the first session's STOP (ruled by RULING-0858)
+
+## The STOP: the identity condition, and why it fails
+
+The condition I was given says that with `--sw-gptp` off, a 1x1/1if or 8x8/1if image must be byte-identical to
+287bf06f's, firmware ELFs and generated outputs both, with proof.
+
+**Measured.** I ran the same tool, `tb/verilator/ctrl_split_boot/plat_ledger.py`, in a clean clone of 287bf06f
+and in the merge tree, in the same session with the same toolchain. The receipt is
+`receipts/identity/elf-identity.txt`.
+
+| Image (`--sw-gptp` off) | 287bf06f | merge |
+|---|---|---|
+| 1x1/1if `ctrl_app.elf` | `2e3b1fe8…`, text 132,442 B | `a5ae0d32…`, text 132,614 B (+172) |
+| 8x8/1if `ctrl_app.elf` | `f36a050a…`, text 147,190 B | `c4433d8a…`, text 147,362 B (+172) |
+
+**What differs.** After `objcopy --strip-debug -R .comment`, 31 of the 43 objects are byte-identical at both
+points, so the two different checkout paths explain none of the difference. The 12 objects that differ are
+exactly the ones that include the mailbox contract: `mbx`, `ctrl_loop`, `ctrl_app`, `ctrl_plat`, the `*_mbx`
+adapters, `aecp_face`, `ctrl_app_aecp`, `ctrl_app_srp` and `ctrl_plat_members`.
+
+- `ctrl_loop.c` is source-identical to 287bf06f. Its code still differs, because every `struct mbx` offset moves
+  by 12 B (`lw s3,1768(a0)` becomes `lw s3,1780(a0)`).
+- `mbx.o` grows by 144 B of text and 18 B of bss: one more channel's tables.
+
+**The cause** is `receipts/identity/contract-witness.txt`. Contract 2.5 raises `MBX_VERSION_MINOR` from 4 to 5
+and `MBX_N_CH` from 5 to 6 (the `gptp` channel), in two places:
+- `KL_mbx_pkg.sv`, which every mailbox build compiles. `KL_mbx.sv:1144` returns that minor in the ID register.
+- `mbx_contract.h`, which every split firmware includes.
+
+The builder passes `--ctrl-mailbox` to every split SoC. So the gateware differs too, at the HDL sources: KL_mbx,
+KL_mbx_cdc, KL_mbx_evt and KL_mbx_pkg differ from 287bf06f. The LiteX `csr.csv` differs only in its timestamp
+and the order of its ISA string, so the CSR map is unchanged.
+
+**This is the PR's reviewed state, not something the merge introduced.** Three places already say so:
+- At e05f800a, `docs/design/SPLIT_CONTROL_MEMORY.md:166` states that "Contract 2.5 ... adds 64 B to `ctrl_plat`
+  at every point but 8x8 with two interfaces ... and 200 B of `rom` at 8x8 with one interface".
+- `docs/design/GPTP_SOFTWARE.md:153-155` states that the shared hot-list relearn changes the layout of plain
+  images.
+- Round 1's report said: "Every other lane's image changes when it merges contract 2.5."
+
+So the STOP condition and the PR's published state, which both reviews passed, contradict each other. Under
+AGENTS.md section 2 I am publishing that conflict instead of choosing a reading myself.
+
+**OWNER/MANAGER DECIDES.** Any of these would make the condition one this PR can meet:
+- (a) Restate it as "plain images differ from 287bf06f only by contract 2.5 and the relearned order". The proof
+  would be this object-level receipt, plus the same comparison after the relearn.
+- (b) Restate it as "byte-identical to the PR's own plain build before the merge, rebuilt on 287bf06f". That
+  compares like with like.
+- (c) Require contract 2.5 to be absent from builds without `--sw-gptp`. That is a contract and design change:
+  one YAML that generates two versions, with the publication offsets made conditional. It reopens both reviews,
+  and it would need its own Issue.
+
+## A second finding the ruling should cover: the plain 8x8/2if image passes its memory entry
+
+`receipts/memory/plat_ledger-merge-worktree.log` records the plain image (no gPTP) at the merge:
+`platform-8x8-two-interfaces` plans **65.5 RAMB36 against the 65.0 the base ledgers**. Its `ctrl_plat` is
+22,080 B against 22,016 B, and its `rom` is 147,512 B against 147,312 B.
+
+At the PR's old base, contract 2.5 fitted in this point's padding. On 287bf06f's larger `ctrl_plat` it no
+longer does. The other plain points stay within their entries but need their sizes re-pinned:
+- 1x1/1if: `ctrl_plat` unchanged at 18,240 B; tiles 46.5 at both trees.
+- 1x1/2if: `ctrl_plat` 20,032 B against 19,968 B. This is a KEY finding only; the tiles are unchanged.
+- 8x8/1if: 147,888 B of `rom` against 147,712 B; still 61.0 RAMB36.
+
+The gPTP platform image at 8x8/1if measures 160,536 B of `rom`, 101,392 B of `sram` and 64.5 RAMB36, with
+`ctrl_plat` at 20,416 B. That is 3.5 RAMB36 over the plain 61.0, the same delta ruling item 4 accepted at the
+old base.
+
+Moving `platform-8x8-two-interfaces` from 65.0 to 65.5 would follow the line's precedent: "by the same rule:
+ROM debt ... owed to S14", which is how the PR moved the product entry from 58.0 to 58.5. But it moves an
+approved bound, so I have not applied it. The pinned `ctrl_plat` sizes and the gPTP tiles in the worktree still
+hold placeholders, listed below.
+
+## Conflicts and their resolution (first session; committed in 511018f5 with the measured ledger)
+
+Seventeen files conflicted. The brief expected conflicts in `sw/mailbox/*`, `ctrl_loop.c/.h` and
+`docs/guides/gptp`; none happened, because the PR never touched `ctrl_loop` or the guides and its census files
+do not overlap the base's. The census and ctrl_loop gates owed in step 3 would still check the semantic
+interplay between them.
+
+| File | Resolution | Reason |
+|---|---|---|
+| `tb/verilator/ctrl_service_budget/build.py` | The base's `LEDGERED_POINTS` (8x8/1if ledgered since #584), plus the PR's `GPTP_LEDGERED_POINTS` | Union; the two do not depend on each other |
+| `…/scenario.py` | Imports and groups from both; `gptp_group` placed last | A plain build keeps the base's order exactly; a gPTP build keeps the PR's gPTP windows after every base window |
+| `…/selftest.py` | The base's ledgered-points check, plus the PR's `gptp_point_check` | Union. The PR's plant (`GPTP_LEDGERED_POINTS` = `LEDGERED_POINTS`) is still caught: the plain names carry no `-gptp` |
+| `…/README.md` | The base's row, plus the PR's three gPTP rows | Union |
+| `tb/verilator/milan_dp/sim_split.cpp` | `check_identity` (base), then `check_gptp` under `SPLIT_GPTP_SW` | Union |
+| `…/tb_split_top.sv` | Both parameters (`N_STREAMS_P` from #948, `GPTP_SW_P` from #884), both passed to `milan_datapath` | Union |
+| `sw/firmware/ctrl/test/ctrl_configs.py` | Both Verilator builders (input_loopback_dp, gptp_sw), so "the last five need Verilator" | Each side counted four |
+| `sw/firmware/ctrl/README.md` | Five builders named; pin controls 206 = 185 + 14 (PR) + 7 (base) | **Unverified**: `ctrl_boundary` self-test refuses a wrong count (step 3, not run) |
+| `scripts/suite_shards.py` | The base's text and figures, plus `gptp_sw` 860 s and `gptp_tsu` 120 s, both provisional. The PR's +22 s for split-sw goes on the base's milan_dp **leg 2 of 8** (145 → 167); the serial figure stays 2,819 s | split-sw is inventory index 26 of 27 in both trees, and the driver deals cases round-robin (`ci_case_receipts.partition`, `names[i::n]`): 26 mod 8 = 2, as it was 26 mod 4 = 2 |
+| `docs/diagrams/regmap/rtl_fingerprint.txt`, `docs/reference/REGISTER_MAP.md` | Regenerated by `gen_register_reference.py --write` (wavedrom 2.0.3.post3 in a scratch venv) | Generated; the PR's `--sw-gptp` field prose carried onto the base's RTL |
+| `sw/firmware/ctrl/plat/ctrl_split_hot.txt`, `ctrl_split.ld` | **287bf06f's**, for now | The learned order cannot be merged. The base's procedure now traces a **fourth window** (srp-register-swap, #977's ruling of 2026-11-27, item 3). Step 2 owes the relearn with `--with-gptp` and four windows. I kept the base's order so the identity check got the most favourable resolution available; the plain images differ even so |
+| `sw/litex/ctrl_memory.py`, `ctrl_memory_ledger.py`, `test_ctrl_memory.py` | The base's plain entries and cases; the PR's three gPTP entries re-keyed to the base's stage, `nvm_stage` 14,250 B | **Placeholders, to re-measure:** `PLAT_1X1_2` (20,032 measured), `PLAT_8X8_2` (22,080, and 65.5 tiles: needs a ruling), `PLAT_8X8_1_GPTP` (20,416 measured), the gPTP tiles (61.5 / 66.0 / 64.5 set as base + the PR's delta), `IMG_GPTP_1/2` (size fixture not yet built), the `GPTP*_TILES` tokens in `test_ctrl_memory.py`'s two messages, and the gPTP REFUSED and planted cases at lines 134-145 and 234-240 |
+| `docs/design/SPLIT_CONTROL_MEMORY.md` (4 hunks) | **Unresolved** | Carries measured figures; waits for the ledger above |
+| `docs/DOCUMENTATION_AUDIT.md` (4 hunks) | **Unresolved** | Generated; `docs_inventory.py --write` once the docs are final |
+
+Submodule pins: the PR moves none. The merge takes 287bf06f's three moved pins (gptp-processor `3ce71b76`,
+lwSRP `e27b34c9`, tsn-c-stack `5a07d9b7`) unchanged. The lane's submodule checkouts were updated to those pins,
+which changes no pin.
+
+The resolution is recorded as two diffs, `receipts/merge/resolution-vs-287bf06f.diff` and
+`resolution-vs-e05f800a.diff`. The full tree of resolved files is kept in scratch because it is over 200 KB:
+`resolved-files.tar`, 2,682,880 B, sha256 `a8da62f305a09a35…`.
+
+## Gates of the first session
+
+| Gate | Result |
+|---|---|
+| `plat_ledger.py` at 287bf06f | PASS, 4 points, 0 findings (`receipts/memory/plat_ledger-287bf06f.log`) |
+| `plat_ledger.py` at the merge worktree | FAIL, 11 findings: stale pins and placeholders as above, and the 8x8/2if tile finding (`receipts/memory/plat_ledger-merge-worktree.log`) |
+| Identity, 1x1/1if and 8x8/1if, `--sw-gptp` off | **FAIL: the STOP** (`receipts/identity/`) |
+| Steps 2-5: relearn, fw_coverage, four firmware shards, closed loop, CPU budget at 8x8/1if and 8x8/2if, touched-file gates, routes, runbook validation | NOT RUN: stopped. `RUNBOOK-bench.md` is written as a desk document and needs no image |
+
+Resources: no Vivado slot was taken. The host had no free CPU block (92 of 96 booked), so both builds ran inside
+this session's unit. /data has 36 GB free; scratch is 201 MB. Nothing was removed or moved, so there are no
+entries in `disk-cleanup.log`. Nothing was pushed or posted, and no bench, submodule pin, donor repository,
+`dev` or `dev-soft-core` was touched.
+
+
+
+(The superseded 15:45 round ended: STOP, no configuration of the ruled levers met every condition.)
+
+REVIEW READY 40ef67f61eb3ba5953a274981d2ad09f21dc3e4f

@@ -1,0 +1,41 @@
+WINDOW backlog: 218905 PCs, 219 sections, 219 new, 0 PCs in no named text section
+WINDOW backlog-adp: 316230 PCs, 216 sections, 51 new, 0 PCs in no named text section
+WINDOW aecp-largest-notice: 900000 PCs, 155 sections, 36 new, 0 PCs in no named text section
+WINDOW srp-register-swap: 900000 PCs, 178 sections, 19 new, 0 PCs in no named text section
+LIST 325 entries
+OLD 290 entries; shared 290; in order 262 of 290
+GAINED aecp_commands avb
+GAINED aecp_mbx avb
+GAINED ctrl_app_aecp avb
+GAINED aecp_face avb
+GAINED gptp_mbx on_event
+GAINED gptp_mbx on_tick
+GAINED gptp gptp_port_tick
+GAINED gptp_mbx publish
+GAINED gptp gptp_port_link
+GAINED gptp bmca
+GAINED gptp put64
+GAINED gptp pub_set_gm
+GAINED gptp pub_set_path
+GAINED gptp pub_set_flags
+GAINED gptp_mbx gptp_mbx_changes
+GAINED mrp_mad find_attr
+GAINED msrp msrp_attr_key
+GAINED mvrp mvrp_attr_key
+GAINED gptp_mbx on_rx
+GAINED gptp gptp_frame_key
+GAINED gptp gptp_port_ts
+GAINED gptp gptp_port_rx
+GAINED gptp get64
+GAINED gptp get32
+GAINED gptp stamp_take
+GAINED gptp rsp_send_resp
+GAINED gptp header
+GAINED gptp gptp_ts_put
+GAINED gptp udiv64
+GAINED libcompiler_rt.a:lshrdi3 __lshrdi3
+GAINED libcompiler_rt.a:ashldi3 __ashldi3
+GAINED gptp send
+GAINED gptp_mbx hal_send
+GAINED aecp owe
+GAINED aecp owed_drain

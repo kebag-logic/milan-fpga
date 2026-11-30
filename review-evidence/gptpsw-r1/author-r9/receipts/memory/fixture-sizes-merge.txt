@@ -1,0 +1,12 @@
+# Size fixture images at the merge worktree (= 511018f5's sources), ctrl_srp_image.py --with-aecp --layout split, 8x8, the base's hot list
+plain-if1 tiles 58.5 ledgered 8x8-one-interface rom 138528 sram 99024
+plain-if2 tiles 62.5 ledgered 8x8-two-interfaces rom 138088 sram 116624
+gptp-if1 tiles 61.5 ledgered 8x8-one-interface-gptp rom 150848 sram 100128
+gptp-if2 tiles 66.5 ledgered 8x8-two-interfaces-gptp rom 150720 sram 118816
+10000260 00000450 b image_gptp
+10000268 00000868 b image_gptp
+
+# 8x8-1if declaring-outputs arm (the harness's own build, maps-only): base 287bf06f vs merge
+<scratch>/bm/8x8-1if-declaring-outputs-plain 58.5 rom 139136 sram 98960
+<scratch>/rl/maps/8x8-1if-declaring-outputs-plain 59.0 rom 139312 sram 99040
+<scratch>/rl/maps/8x8-1if-declaring-outputs-gptp 62.0 rom 151624 sram 100128

@@ -1,0 +1,492 @@
+{
+ "group": "srp-register-swap",
+ "probes": [
+  {
+   "probe": "srp.register_swap_advertise.if0",
+   "row": "every input's Talker Advertise, bound, before the record measured",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_swap_advertise",
+    0
+   ],
+   "start_sys": 202987344,
+   "end_sys": 203231413,
+   "sys_cycles": 244069,
+   "cpu_cycles": 244069,
+   "ms": 2.44069,
+   "wait_ms": 0.0,
+   "passes": 3,
+   "ring": "srp",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 302494,
+   "bound_ms": 3.02494,
+   "bound_within_budget": true,
+   "pass_cycles": 188235,
+   "pass_instr": 41175,
+   "pass_mbx_accesses": 47,
+   "pass_fetch_share": 0.911,
+   "pass_fetch_wait_share": 0.2794,
+   "pass_regions": {
+    "rom": [
+     645,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     32,
+     15
+    ],
+    "csr": [
+     0,
+     9,
+     7
+    ]
+   },
+   "pass_modules": {
+    "ctrl_mem": 40064,
+    "srp_mbx": 31388,
+    "mrp_mad": 27298,
+    "acmp": 19787,
+    "msrp": 15473,
+    "ctrl_pool": 10089
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_swap.if0",
+   "row": "every input's Lv of the registered kind with New of the other",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_swap",
+    0
+   ],
+   "start_sys": 209987382,
+   "end_sys": 210420386,
+   "sys_cycles": 433004,
+   "cpu_cycles": 433004,
+   "ms": 4.33004,
+   "wait_ms": 0.0,
+   "passes": 4,
+   "ring": "srp",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 446323,
+   "bound_ms": 4.46323,
+   "bound_within_budget": true,
+   "pass_cycles": 320444,
+   "pass_instr": 64495,
+   "pass_mbx_accesses": 52,
+   "pass_fetch_share": 0.9174,
+   "pass_fetch_wait_share": 0.209,
+   "pass_regions": {
+    "rom": [
+     789,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     44,
+     8
+    ],
+    "csr": [
+     0,
+     12,
+     7
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 81963,
+    "ctrl_mem": 73018,
+    "srp_mbx": 61671,
+    "msrp": 26652,
+    "ctrl_pool": 17862,
+    "mrp_pdu": 11179
+   },
+   "status": "measured"
+  }
+ ],
+ "timeouts": [
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT"
+ ],
+ "passes": {
+  "count": 6755,
+  "work": 2427,
+  "idle_min": 3360,
+  "idle_max": 112565,
+  "worst": {
+   "cycles": 320444,
+   "ms": 3.20444,
+   "instr": 64495,
+   "start_sys": 210099942,
+   "modules": {
+    "aecp_mbx": 1099,
+    "ctrl_app_aecp": 3710,
+    "srp_mbx": 61671,
+    "ctrl_loop": 6156,
+    "ctrl_app_srp": 8090,
+    "mbx": 5975,
+    "aecp": 5690,
+    "acmp_mbx": 681,
+    "nvm_store": 427,
+    "nvm_flash_litespi": 707,
+    "adp_mbx": 498,
+    "adp": 650,
+    "acmp": 8655,
+    "maap_mbx": 2553,
+    "ctrl_mem": 73018,
+    "ctrl_aecp_image": 74,
+    "maap": 702,
+    "aecp_nvm": 149,
+    "aecp_face": 354,
+    "gptp_mbx": 170,
+    "timer": 866,
+    "mrp_mad": 81963,
+    "msrp": 26652,
+    "shlan_port": 893,
+    "ctrl_pool": 17862,
+    "mrp_pdu": 11179
+   }
+  },
+  "composed": null,
+  "share": {
+   "ms": 2.0,
+   "cycles": 200000,
+   "passes": 2427,
+   "over": 1,
+   "over_passes": [
+    {
+     "start_sys": 210099942,
+     "cycles": 320444
+    }
+   ],
+   "idle_over": 0,
+   "idle_longest": 112565
+  },
+  "steps": {
+   "passes": 1292,
+   "cycles": 140807,
+   "ms": 1.40807,
+   "start_sys": 210537679,
+   "store_cycles": 79332,
+   "store_ms": 0.79332,
+   "store_start_sys": 123784407
+  },
+  "stated": {
+   "heaviest": {
+    "step": 0,
+    "build": 0,
+    "build-one": 35535
+   },
+   "limits": {
+    "step": 103000,
+    "build": 199500,
+    "build-one": 121500
+   },
+   "over": []
+  },
+  "rounds": {
+   "rounds": 5612,
+   "heaviest": {
+    "0": 18867,
+    "1": 15052
+   },
+   "stated": {
+    "cold": 185,
+    "notice": 365,
+    "attempt": 34
+   },
+   "over": []
+  },
+  "redeclared": {
+   "passes": [],
+   "over": []
+  },
+  "polls": {
+   "passes": 6177,
+   "heaviest": {
+    "base": 47527,
+    "withdraw": 0,
+    "rebuild": 0,
+    "walk": 10674,
+    "reclaim": 0,
+    "retained": 0,
+    "mrpdu": 0,
+    "acmp": 0,
+    "aecp": 0,
+    "aecp_long": 0,
+    "acmp_declined": 0,
+    "record": 266018,
+    "acmp_kept": 0
+   },
+   "limits": {
+    "base": 34500,
+    "withdraw": 24500,
+    "rebuild": 69000,
+    "walk": 6000,
+    "reclaim": 3500,
+    "retained": 36500,
+    "mrpdu": 121500,
+    "acmp": 7000,
+    "aecp": 27500,
+    "aecp_long": 70000,
+    "acmp_declined": 2000,
+    "record": 36500,
+    "acmp_kept": 44000
+   },
+   "over": [
+    {
+     "kind": "base",
+     "start_sys": 203183093,
+     "cycles": 47527
+    },
+    {
+     "kind": "base",
+     "start_sys": 210384329,
+     "cycles": 35053
+    },
+    {
+     "kind": "base",
+     "start_sys": 210491826,
+     "cycles": 37547
+    },
+    {
+     "kind": "walk",
+     "start_sys": 210545959,
+     "cycles": 10674
+    },
+    {
+     "kind": "base",
+     "start_sys": 210703843,
+     "cycles": 35669
+    },
+    {
+     "kind": "walk",
+     "start_sys": 210747459,
+     "cycles": 10069
+    },
+    {
+     "kind": "walk",
+     "start_sys": 210943378,
+     "cycles": 9278
+    },
+    {
+     "kind": "walk",
+     "start_sys": 211241010,
+     "cycles": 9235
+    },
+    {
+     "kind": "walk",
+     "start_sys": 211433246,
+     "cycles": 8619
+    },
+    {
+     "kind": "record",
+     "start_sys": 203057761,
+     "cycles": 123848,
+     "limit": 36500
+    },
+    {
+     "kind": "record",
+     "start_sys": 210116478,
+     "cycles": 266018,
+     "limit": 36500
+    }
+   ],
+   "long": []
+  },
+  "slices": {
+   "slices": 5631,
+   "longest": {
+    "srp": 282884,
+    "build": 138385,
+    "round": 17110
+   },
+   "limit": 130000,
+   "alone": 130000,
+   "over": [
+    {
+     "kind": "srp",
+     "start_sys": 203043178,
+     "records": 1,
+     "cycles": 138629,
+     "held": 130000,
+     "held_as": "pass alone"
+    },
+    {
+     "kind": "srp",
+     "start_sys": 210099942,
+     "records": 1,
+     "cycles": 282884,
+     "held": 130000,
+     "held_as": "pass alone"
+    },
+    {
+     "kind": "build",
+     "start_sys": 221729235,
+     "cycles": 138385
+    }
+   ]
+  },
+  "joins": {
+   "count": 6,
+   "shortest": 186.724,
+   "longest": 190.006,
+   "over": [],
+   "runs": {
+    "released": 15,
+    "empty": 12,
+    "late": 0,
+    "absent": 0,
+    "unresolved": 0,
+    "unowned": 0
+   },
+   "failing": [],
+   "leave_all": {
+    "runs": {
+     "sent": 0,
+     "skipped": 0,
+     "late": 0,
+     "absent": 0,
+     "unresolved": 0,
+     "unowned": 0
+    },
+    "failing": []
+   }
+  }
+ },
+ "save": null,
+ "burst": null,
+ "bind": null,
+ "summary": {
+  "sys": "246543171",
+  "cpu": "246543107",
+  "passes": "6755",
+  "instr": "48384528",
+  "bus_errors": "0",
+  "traps": "0",
+  "flash_erase": "0",
+  "flash_program": "0",
+  "mbx_read": "83965/878479/7/69",
+  "mbx_write": "11453/104341/7/69",
+  "host_cycles": "96446/175219/1/2",
+  "fetch_rom": "213058/17344228/80/209",
+  "load_rom": "0/0/0/0",
+  "store_rom": "0/0/0/0",
+  "fetch_sram": "0/0/0/0",
+  "load_sram": "0/0/0/0",
+  "store_sram": "0/0/0/0",
+  "fetch_mbx": "0/0/0/0",
+  "load_mbx": "83965/878479/7/69",
+  "store_mbx": "11453/104341/7/69",
+  "fetch_flash": "0/0/0/0",
+  "load_flash": "85680/44647668/267/641",
+  "store_flash": "0/0/0/0",
+  "fetch_csr": "0/0/0/0",
+  "load_csr": "211321/1497611/7/82",
+  "store_csr": "79395/611529/7/55",
+  "fetch_other": "0/0/0/0",
+  "load_other": "0/0/0/0",
+  "store_other": "0/0/0/0"
+ },
+ "modules": {
+  "ctrl_split_start": 463419,
+  "aecp_mbx": 6688971,
+  "ctrl_app_aecp": 15981983,
+  "srp_mbx": 17507016,
+  "ctrl_loop": 21979800,
+  "ctrl_app_srp": 29476650,
+  "mbx": 8051468,
+  "aecp": 24807038,
+  "acmp_mbx": 1236770,
+  "nvm_store": 6305285,
+  "nvm_flash_litespi": 64213453,
+  "adp_mbx": 639757,
+  "adp": 2331407,
+  "acmp": 8860642,
+  "maap_mbx": 8413637,
+  "ctrl_mem": 9985466,
+  "ctrl_aecp_image": 400616,
+  "maap": 2338117,
+  "aecp_nvm": 676888,
+  "aecp_face": 2140169,
+  "mbx_plat_mmio": 58946,
+  "aecp_commands": 2227643,
+  "gptp_mbx": 227322,
+  "gptp": 156763,
+  "timer": 330000,
+  "mrp_mad": 756474,
+  "msrp": 55364,
+  "shlan_port": 2573,
+  "ctrl_pool": 47486,
+  "mvrp": 4643,
+  "mrp_pdu": 34410,
+  "aecp_maps": 44487,
+  "nvm_klj2": 5768317,
+  "ctrl_debug": 18,
+  "acmp_nvm": 2594,
+  "ctrl_app": 2251,
+  "aecp_image": 4324914,
+  "unmapped": 350
+ },
+ "code": {
+  "boot_bytes": "17344",
+  "service_bytes": "73216",
+  "service_only_bytes": "67776",
+  "aecp_mbx": "1232",
+  "ctrl_app_aecp": "1732",
+  "srp_mbx": "12320",
+  "ctrl_loop": "2848",
+  "ctrl_app_srp": "2420",
+  "mbx": "3912",
+  "aecp": "4816",
+  "acmp_mbx": "796",
+  "nvm_store": "3124",
+  "nvm_flash_litespi": "1264",
+  "adp_mbx": "648",
+  "adp": "1124",
+  "acmp": "7548",
+  "maap_mbx": "1964",
+  "ctrl_mem": "1000",
+  "ctrl_aecp_image": "564",
+  "maap": "2192",
+  "aecp_nvm": "180",
+  "aecp_face": "2444",
+  "mbx_plat_mmio": "20",
+  "aecp_commands": "2296",
+  "gptp_mbx": "1384",
+  "gptp": "2808",
+  "timer": "188",
+  "mrp_mad": "7236",
+  "msrp": "2152",
+  "shlan_port": "72",
+  "ctrl_pool": "504",
+  "mvrp": "604",
+  "mrp_pdu": "1208",
+  "aecp_maps": "984",
+  "nvm_klj2": "1348",
+  "acmp_nvm": "188",
+  "ctrl_app": "80",
+  "aecp_state": "12",
+  "rt_ashrdi3": "4"
+ }
+}

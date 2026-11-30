@@ -1,0 +1,8 @@
+HEAD 4a8b2004dc91e3988b2b58c650c9fa8497b918bf
+unplanted 0 ['[  PASSED  ] 55 tests.'] []
+bound 1 ['[  FAILED  ] Loop.L29bAStatedChannelIsServedByItsOwnTier (0 ms)', '[  PASSED  ] 54 tests.', '[  FAILED  ] 1 test, listed below:'] ['L29b a channel outside the table changes nothing', '[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b a channel outside the table changes nothing']
+no-clock-waits 1 ['[  FAILED  ] Loop.L29bAStatedChannelIsServedByItsOwnTier (0 ms)', '[  PASSED  ] 54 tests.', '[  FAILED  ] 1 test, listed below:'] ["L29b with no clock bound a stated channel's record is taken at its due", "[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b with no clock bound a stated channel's record is taken at its due"]
+stale-clock 1 ['[  FAILED  ] Loop.L29bAStatedChannelIsServedByItsOwnTier (0 ms)', '[  PASSED  ] 54 tests.', '[  FAILED  ] 1 test, listed below:'] ["L29b the record past the cap waits on the take's own clock", "[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b the record past the cap waits on the take's own clock"]
+drain-again 1 ['[  FAILED  ] Loop.L29bAStatedChannelIsServedByItsOwnTier (0 ms)', '[  PASSED  ] 54 tests.', '[  FAILED  ] 1 test, listed below:'] ["L29b THE DRAIN's channel is taken by its own tier alone", "[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b THE DRAIN's channel is taken by its own tier alone"]
+first-again 1 ['[  FAILED  ] Loop.L29bAStatedChannelIsServedByItsOwnTier (0 ms)', '[  PASSED  ] 54 tests.', '[  FAILED  ] 1 test, listed below:'] ['L29b the first channel is taken by its own tier alone', '[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b the first channel is taken by its own tier alone']
+rc=0

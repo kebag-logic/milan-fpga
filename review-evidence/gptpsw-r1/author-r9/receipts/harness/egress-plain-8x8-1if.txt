@@ -1,0 +1,11 @@
+# 8x8-1if: the rows the egress decides against their ledger; 49 instance(s) read (49 measured) from 1 path(s)
+| Row the egress decides | Measured, ms | Ledger, ms | Difference, ms | Within |
+|---|---:|---:|---:|---|
+| `backlog.owed.if0` | 64.07340 | 64.31 | -0.23660 | yes |
+| `backlog.owed_behind0.if0` | 64.29531 | 64.51 | -0.21469 | yes |
+| `backlog.owed_behind1.if0` | 64.55101 | 64.71 | -0.15899 | yes |
+| `backlog.owed_behind2.if0` | 64.78121 | 64.91 | -0.12879 | yes |
+| `backlog.owed_behind3.if0` | 65.00950 | 65.11 | -0.10050 | yes |
+| `backlog-owed.service.acmp.last.if0` | 62.92797 | 63.29 | -0.36203 | yes |
+| `backlog-owed.service.aecp.last.if0` | 62.96283 | 63.23 | -0.26717 | yes |
+RESULT: PASS: no ledger row over its figure, every one measured, no new budget miss

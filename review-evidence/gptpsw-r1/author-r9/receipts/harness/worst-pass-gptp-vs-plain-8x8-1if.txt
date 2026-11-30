@@ -1,0 +1,28 @@
+# backlog-owed at 8x8/1if, d2df1a3f: the worst work pass with gPTP in the image and without (results.json passes.worst), cycles by module
+gPTP:  206711 cycles (2.06711 ms), 36139 instructions, at sys 277363251; passes over the 2 ms share: 1 of 988 [{'start_sys': 277363251, 'cycles': 206711}]
+plain: 179079 cycles (1.79079 ms), 29879 instructions, at sys 277213986; passes over the 2 ms share: 0 of 307
+difference 27632 cycles; the share is 200,000 cycles, so the gPTP pass is 6711 over
+  gptp                   gPTP   11227  plain       0   +11227
+  rt_lshrdi3             gPTP    4003  plain       0    +4003
+  mbx                    gPTP   30240  plain   26477    +3763
+  gptp_mbx               gPTP    3277  plain       0    +3277
+  ctrl_mem               gPTP   72600  plain   69772    +2828
+  aecp                   gPTP   21161  plain   19288    +1873
+  ctrl_loop              gPTP    9163  plain    7568    +1595
+  nvm_flash_litespi      gPTP    3428  plain    2905     +523
+  srp_mbx                gPTP    2938  plain    2609     +329
+  aecp_commands          gPTP    4950  plain    4704     +246
+  acmp_mbx               gPTP    1002  plain     817     +185
+  maap_mbx               gPTP    3247  plain    3087     +160
+  rt_ashldi3             gPTP      81  plain       0      +81
+  nvm_store              gPTP    1382  plain    1370      +12
+  ctrl_app_aecp          gPTP    3717  plain    3714       +3
+  ctrl_aecp_image        gPTP     191  plain     190       +1
+  maap                   gPTP    4828  plain    4854      -26
+  aecp_nvm               gPTP      16  plain      77      -61
+  aecp_face              gPTP    1849  plain    1910      -61
+  adp_mbx                gPTP     626  plain     775     -149
+  ctrl_app_srp           gPTP    5954  plain    6168     -214
+  adp                    gPTP    1720  plain    2353     -633
+  acmp                   gPTP   16394  plain   17027     -633
+  aecp_mbx               gPTP    2717  plain    3414     -697

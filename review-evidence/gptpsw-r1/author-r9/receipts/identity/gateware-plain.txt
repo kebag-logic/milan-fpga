@@ -1,0 +1,74 @@
+# The plain gateware against 287bf06f (RULING-0858 item 1): milan_datapath elaborated as syn/yosys/run.sh --mode elaborate does
+# (sv2v over run.sh --emit's inventory, de-duplicated; read_verilog -defer; hierarchy -check -top milan_datapath with the plain SoC export's
+# instance parameters; proc; opt_clean; src attributes removed), each tree's own generated ROMs (byte-identical between the trees);
+# modules compared after renaming Yosys's automatic names (file:line + global counter) and ranking $memwr PRIORITY (tools: dp_elab.sh, il_norm.py).
+# base = 287bf06f clean clone; merge = 511018f5 lane tree. KL_mbx* are not in milan_datapath: they are the SoC's.
+
+## endstation_ax7101_1x1_tdm8: instance parameters identical but for the ROM paths: yes
+modules: base 59, merge 59; equal after normalisation: 56
+differing or unmatched:
+  $paramod$0ab4be7830676210784967685ee90d478f5d6483\KL_ctrl_split MISSING fa54e2d290454ed3
+  $paramod$7c0be602cf7e63a396f0c5238e038dd04176a190\axis_fifo MISSING 8dc73a27124b841f
+  $paramod$fce620bab033506f48a5e4f0628d5255a19f235b\axis_fifo 366813e67ce1abe7 MISSING
+  $paramod\KL_ctrl_split\TDATA_WIDTH_P=s32'00000000000000000000000001000000 7313c78b08389eca MISSING
+  \milan_datapath 6382458de4dc959c b79373e71b2c2712
+
+## endstation_ax7101_8x8: instance parameters identical but for the ROM paths: yes
+modules: base 57, merge 57; equal after normalisation: 53
+differing or unmatched:
+  $paramod$0ab4be7830676210784967685ee90d478f5d6483\KL_ctrl_split MISSING fa54e2d290454ed3
+  $paramod$7c0be602cf7e63a396f0c5238e038dd04176a190\axis_fifo MISSING 8dc73a27124b841f
+  $paramod$7f18569e78d09f65e31791f87124e332e018e2c8\KL_render_queue cd9df6055a9ecfd7 220d8b394e82bfe7
+  $paramod$fce620bab033506f48a5e4f0628d5255a19f235b\axis_fifo 366813e67ce1abe7 MISSING
+  $paramod\KL_ctrl_split\TDATA_WIDTH_P=s32'00000000000000000000000001000000 7313c78b08389eca MISSING
+  \milan_datapath ea13d98f92e06fde 52275e5ee6fc31ee
+
+## Trace of every difference
+- milan_datapath (both shapes): the cell multiset is identical (2,488 cells at 1x1/1if, 7,357 at 8x8/1if), the one difference being the
+  KL_ctrl_split instance's type, renamed by its two new parameters. Public nets only in the merge: gptp_rx_stamp_w and gptp_rx_event_w
+  (assigned '0 in the plane arm g_gptp_plane, milan_datapath.sv:9288-9289), and the five ports i_ctl_gptp_pub, i_ctl_gptp_pub_p,
+  i_ctl_ts_take, o_ctl_ts_data, o_ctl_ts_valid: contract 2.5's TIMESTAMP record and gPTP publication interface to KL_mbx
+  (MAILBOX_CONTRACT.md; GPTP_SOFTWARE.md:16, :79). No logic cell is added or removed.
+- KL_ctrl_split (and the axis_fifo it instantiates, tuser 1 -> 2 bits): contract 2.5's gptp channel ingress trailer
+  (GPTP_SOFTWARE.md:16 "The gptp channel and its ingress trailer"; KL_ctrl_split.sv's GPTP_P block). Every new path is gated by
+  GPTP_P, which the plain build gives GPTP_SW_EN_P = 0, and its two new inputs are tied to 0 there. Elaborated, the structure is
+  present; flat generic synthesis keeps the flip-flop count equal but not the gate count (117,198 vs 117,403 cells; split-*.stat).
+  Sequential equivalence of base and merge (GPTP_P = 0, the two inputs tied to 0): see the equivalence result below.
+- KL_render_queue (8x8 only): KL_render_queue.sv is byte-identical (git diff 287bf06f 511018f5 -- hdl/ieee1722/aaf/KL_render_queue.sv
+  is empty) and its parameter hash is equal; its cell-type counts are equal. The residue is the normaliser's: names that Yosys
+  orders by their line-and-counter text change first-appearance order (a permutation of $n148_Y / $n148_CMP), not logic.
+- milan_csr, the plane (KL_gptp_engine, KL_gptp_ucpu and the rest) and every other module: equal after normalisation.
+## The CSR map
+The plain SoC exports' csr.csv at 1x1/1if differ only in the generation timestamp and the ISA string's set order (contract-witness.txt).
+
+## KL_ctrl_split: sequential equivalence, base vs merge with GPTP_P = 0 and rx_stamp_i, rx_event_i tied to 0 (split_equiv.ys)
+Yosys 0.66: proc; flatten; memory -nomap; memory_map; equiv_make gold gate; equiv_simple -seq 5; equiv_induct -seq 5; equiv_status (3,896 s).
+Found 1008 unproven $equiv cells (92 groups) in equiv:
+Proved 625 previously unproven $equiv cells.
+Found 383 unproven $equiv cells in module equiv:
+Proved 73 previously unproven $equiv cells.
+Found 1008 $equiv cells in equiv:
+Found a total of 310 unproven $equiv cells.
+Unproven points by signal:
+     64 \ff_data_w
+      8 \ff_keep_w
+      1 \ff_last_w
+      1 \ff_ready_w
+      8 \rx_data_o
+     64 \rx_fifo.m_axis_tdata
+     64 \rx_fifo.m_axis_tdata_out
+     64 \rx_fifo.m_axis_tdata_pipe
+      8 \rx_fifo.m_axis_tkeep
+      8 \rx_fifo.m_axis_tkeep_out
+      8 \rx_fifo.m_axis_tkeep_pipe
+      1 \rx_fifo.m_axis_tlast
+      1 \rx_fifo.m_axis_tlast_out
+      1 \rx_fifo.m_axis_tlast_pipe
+      1 \rx_fifo.m_axis_tready
+      1 \rx_fifo.m_axis_tready_out
+      1 \rx_fifo.m_axis_tready_pipe
+      1 \rx_last_o
+      1 \rx_valid_o
+      1 \ser_busy_r
+      3 \ser_idx_r
+Reading: 698 of 1,008 equivalence points proven. Every unproven one is in the RX FIFO's data path (rx_fifo.m_axis_*) or downstream of it (the serializer's ser_busy_r and ser_idx_r, and the rx_valid_o and rx_last_o outputs): the FIFO's memory has no reset, and the merged FIFO's tuser memory is one bit wider, so induction cannot relate those states. The proof is inconclusive there, not a counterexample (none was produced). The plain build's KL_ctrl_split is therefore not proven identical in logic; by construction every new path is gated by GPTP_P = 0 with its inputs tied to 0.

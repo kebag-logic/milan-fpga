@@ -1,0 +1,1460 @@
+diff --git a/scripts/suite_shards.py b/scripts/suite_shards.py
+index 8bccc2d159..84c8e8ba8c 100644
+--- a/scripts/suite_shards.py
++++ b/scripts/suite_shards.py
+@@ -1,14 +1,15 @@
+ #!/usr/bin/env python3
+ r"""Balance the physical serial inventory and the case-partitioned CI inventory.
+ 
+-The serial sweep still discovers every Makefile and excludes only the scheduled physical gPTP suite. CI expands six
+-registered parents into driver-owned case partitions. Only leg counts and measured duration estimates are registered
+-here; the case names come from each driver, and executed receipts prove their union.
++The serial sweep still discovers every Makefile and excludes only the scheduled
++physical gPTP suite. CI expands eight registered parents into driver-owned case
++partitions. Only leg counts and measured duration estimates are registered here;
++the case names come from each driver, and executed receipts prove their union.
+ 
+-Longest-first scheduling balances eighteen regular workers of nineteen (#781, #799). The tsn-gen owner stays at
+-worker 1 and the netlist owner at worker 3. One continuous media-clock history runs alone on the final worker under
+-issue 737s explicit timing exception. Every other worker must project at most 1620 seconds including setup. The
+-older 60-percent timeout bound remains an additional gate, including for the exception.
++Longest-first scheduling balances the regular workers (#781, #799, #998); the tsn-gen owner stays at worker 1 and
++the netlist owner at worker 3. Leg A, one continuous media-clock history, runs alone on the final worker under #737's
++explicit timing exception. Every other worker must project at most CI_BUDGET_SECONDS including setup. The older
++60-percent timeout bound remains an additional gate, including for the exception.
+ 
+ New suites must enter both the discovered inventory and duration table. Until a
+ hosted window is measured, register the exact run_all_suites.sh timeout as a
+@@ -17,7 +18,7 @@ hide a new suite by omitting it from selection. A changed count or timeout is re
+ from the generated workflow, and omission, ownership, overflow and deterministic
+ selection controls must still pass.
+ 
+-    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/19
++    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/27
+     python3 scripts/suite_shards.py --measure worker.log
+     python3 scripts/suite_shards.py --selftest
+ """
+@@ -52,6 +53,9 @@ PINNED_SUITES = {"tsn_fuzz": 1, "chmap_capture": 3}
+ #: #727: no worker may be predicted above this share of its job timeout.
+ HEADROOM_PERCENT = 60
+ 
++#: Issue #998, REQ-VER-01, REQ-VER-04: 30 minutes on a runner 1.41 times as slow (CI_WORKFLOWS.md, "The #998 budget").
++CI_BUDGET_SECONDS = int(30 * 60 / 1.41)
++
+ #: The tree this file belongs to, and the three things its head arms read.
+ HERE = Path(__file__).resolve()
+ ROOT = HERE.parents[1]
+@@ -71,18 +75,18 @@ VERILATOR_JOB = "verilator-shards"
+ #: 582 s passing on worker 4/17 of pull-request run 40131149135 at 8a4fa2f9
+ #: (job 120983200812, whose suite step ran 655 s for its four suites), while
+ #: three earlier hosted windows ran past 900 s to TIMEOUT, so its variance is wide.
+-#: #799: the ruled replay set (see CI_WORKFLOWS.md), except media_phase, carries its
+-#: largest window in runs 40724689169 and 40740015218; follow_ring 1493 s, dev run 40460559108.
++#: #799: the ruled replay set (CI_WORKFLOWS.md) but media_phase carries its largest window in runs 40724689169 and
++#: 40740015218; follow_ring 1493 s, dev run 40460559108. #998 raises what its three runs exceeded (CI_WORKFLOWS.md).
+ SUITE_SECONDS = {
+-    "aaf": 75,
+-    "aaf_audio_loop": 7,
++    "aaf": 77,
++    "aaf_audio_loop": 22,
+     "aaf_clock_meter": 1055,
+     "aaf_latency_tap_bank": 16,
+-    "aaf_latency_taps": 6,
++    "aaf_latency_taps": 15,
+     "adp_tx": 12,
+     "aes3": 6,
+     "avtp_parser": 27,
+-    "avtp_rxmon": 73,
++    "avtp_rxmon": 455,
+     "avtp_stream": 11,
+     "capture_coherence": 1737,
+     "cbs": 6,
+@@ -90,7 +94,7 @@ SUITE_SECONDS = {
+     "chmap_capture": 176,
+     "chmap_render": 6,
+     "classifier": 6,
+-    "clkvalid": 16,
++    "clkvalid": 18,
+     "cls": 6,
+     "controller_rate": 9,
+     "crf_rx": 832,
+@@ -101,18 +105,20 @@ SUITE_SECONDS = {
+     "follow_ring": 1493,
+     "fw_service_budget": 2,
+     "gptp_plane": 784,
+-    "gptp_shadow": 393,
++    "gptp_shadow": 679,  # #1008: max(672, 679), runs 45735453538 and 45755846909 at gptp-processor 3ce71b76
+     "gptp_sw": 860,
+     "gptp_tables": 568,
+     "gptp_tsu": 120,
+-    "gptp_txts": 72,
+-    "i2spb": 6,
++    "gptp_txts": 107,
++    "i2spb": 15,
+     "ifg": 6,
++    "input_loopback": 300,
++    "input_loopback_dp": 300,
+     "lat_history_ring": 6,
+     "link_guard": 7,
+     "maap": 1375,
+-    "mac_rmon": 11,
+-    "mbx": 73,
++    "mac_rmon": 12,
++    "mbx": 299,
+     "media_grid_align": 255,
+     "media_nco": 17,
+     "media_phase": 1400,
+@@ -132,39 +138,42 @@ SUITE_SECONDS = {
+     "ptp_ts": 127,
+     "queues": 6,
+     "reboot_ctrl": 300,
+-    "render_queue": 93,
++    "render_queue": 126,
+     "rx_filter": 18,
+-    "shaper_core": 6,
+-    "tcam": 27,
++    "shaper_core": 7,
++    "tcam": 29,
+     "tcam_csr": 6,
+     "tdm": 7,
+-    "tdm_render": 6,
++    "tdm_render": 21,
+     "tkdiag": 28,
+-    "tsn_fuzz": 60,
++    "tsn_fuzz": 62,
+ }
+ 
+-#: Suites whose SUITE_SECONDS figure is provisional: the wall clock the
+-#: driver's suite_timeout gives a new suite, until the change's own hosted run
+-#: measures it (step 3 of the module docstring's new-suite steps): reboot_ctrl, and gptp_sw and gptp_tsu (#884).
+-PROVISIONAL_SUITES: frozenset[str] = frozenset({"gptp_sw", "gptp_tsu", "reboot_ctrl"})
++#: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
++#: until the change's own hosted run measures it (step 3 of the module docstring's new-suite steps); gptp_sw and
++#: gptp_tsu are #884's.
++PROVISIONAL_SUITES: frozenset[str] = frozenset({"gptp_sw", "gptp_tsu", "input_loopback", "input_loopback_dp",
++                                                "reboot_ctrl"})
+ 
+-#: Seconds of each worker's job outside its suite windows in the same dev run:
+-#: checkout, the Verilator cache, tsn-gen on worker 1, Yosys and sv2v on worker
+-#: 3, the ownership step and the sweep's preflight self-tests, then the tally.
+-#: #781 and #799 add three regular 45-minute workers; all 19, the dedicated last one too, carry the 122 s allowance.
+-WORKER_OVERHEAD_SECONDS = (122,) * 19
++#: Seconds of each worker's job outside its suite windows in the same dev run: checkout, the Verilator cache, tsn-gen
++#: on worker 1, Yosys and sv2v on worker 3, the ownership step and the sweep's preflight self-tests, then the tally.
++#: #781 and #799 add three regular 45-minute workers, #998 seven and #979 one (CI_BUDGET_SECONDS); all 27 carry 122 s.
++WORKER_OVERHEAD_SECONDS = (122,) * 27
+ 
+ # Physical inventory stays available to the serial gate and log ownership.
+ SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()
+-# Hosted leg windows, as SUITE_SECONDS' #799 figures. Keyed by leg index while the driver
+-# deals cases round-robin, so an inserted case re-targets them (#804). See CI_WORKFLOWS.md.
++# Hosted leg windows, as SUITE_SECONDS' figures; #998's new legs scale their old leg's by local walls (CI_WORKFLOWS.md).
++# Keyed by leg index while the driver deals cases round-robin, so an inserted case re-targets them (#804).
+ PIECE_SECONDS = {
+-    "milan_dp": (1429, 508, 347, 1307),  # #884: leg 2 and the serial figure +22 s, split-sw (its last case)
+-    "milan_dp_mclk": (988, 742, 717, 488),
+-    "capture_coherence": (1436, 1108, 695, 642),
+-    "maap": (311, 425, 317, 327),
+-    "milan_dp_render": (549, 83, 812),
++    # #884: leg 2 (split-sw, the inventory's last case, index 26, dealt round-robin) and the serial figure +22 s
++    "milan_dp": (637, 1153, 167, 220, 1019, 362, 150, 243),
++    "milan_dp_mclk": (1408, 742, 1051, 488),
++    "capture_coherence": (1095, 890, 348, 411, 421, 430, 344, 453),
++    "maap": (377, 425, 317, 327),
++    "milan_dp_render": (620, 90, 812, 240),  # leg 3, #584's ship8: a scaled local run (TESTING.md)
+     "pp_shadow": (268, 292, 337, 435),
++    "follow_ring": (589, 1075),
++    "media_phase": (489, 487, 524),
+ }
+ 
+ 
+@@ -188,7 +197,6 @@ def concrete_job_limits(workflow: str) -> tuple[int, ...] | None:
+     return tuple(workers[index] for index in range(len(workers)))
+ 
+ 
+-
+ def expand_suites(suites: list[str]) -> list[str]:
+     """Replace each registered parent by every leg, retaining all other suites."""
+     pieces = [f"{suite}__{leg}" for suite in suites if suite in PIECE_SECONDS
+@@ -345,8 +353,6 @@ def verilator_job_limits(workflow: str) -> tuple[int, int]:
+     return max(limits), len(limits)
+ 
+ 
+-
+-
+ SUITE_TIMEOUT_ARM_RE = re.compile(
+     r" +([A-Za-z0-9_]+|\*)\) +printf '%s\\n' \"\$\{SUITE_TIMEOUT:-([0-9]+)\}\" ;;")
+ 
+@@ -424,10 +430,9 @@ def headroom_problems(suites: Sequence[str], workflow: str,
+     problems += [f"worker {worker}/{workers} is predicted at {value} s, over "
+                  f"{bounds[worker]} s ({HEADROOM_PERCENT}% of timeout-minutes {limits[worker]})"
+                  for worker, value in enumerate(load) if value > bounds[worker]]
+-    # The continuous media-clock history has an explicit owner exception.
+-    # Every other worker has a stricter, absolute 27-minute scheduling budget.
+-    problems += [f"worker {worker}/{workers} exceeds the 1620 s CI budget: {value} s"
+-                 for worker, value in enumerate(load[:-len(DEDICATED_SUITES)]) if value > 1620]
++    # Leg A keeps #737's explicit owner exception; every other worker has the absolute #998 budget.
++    problems += [f"worker {worker}/{workers} exceeds the {CI_BUDGET_SECONDS} s CI budget: {value} s"
++                 for worker, value in enumerate(load[:-len(DEDICATED_SUITES)]) if value > CI_BUDGET_SECONDS]
+     return problems, load, bounds
+ 
+ 
+@@ -764,21 +769,17 @@ def planted_selftest(suites: Sequence[str], workflow: str,
+                   any(p.startswith("WORKER_OVERHEAD_SECONDS describes")
+                       for p in found))
+ 
+-    # Planted heavy durations. The dedicated suite exactly at the bound with
+-    # its worker's overhead passes and one second more does not; a balanced
+-    # suite grown past every balanced worker's spare time together must put
+-    # one of them over, wherever the rule places it.
+-    last = workers - len(DEDICATED_SUITES)
+-    dedicated = DEDICATED_SUITES[0]
+-    at = bound - WORKER_OVERHEAD_SECONDS[last]
+-    found_at, _, _ = headroom_problems(suites, workflow,
+-                                       {**SUITE_SECONDS, dedicated: at})
+-    found_over, _, _ = headroom_problems(suites, workflow,
+-                                         {**SUITE_SECONDS, dedicated: at + 1})
+-    bad += report(f"{dedicated} at {at} s puts worker {last} exactly at the "
+-                  "bound and passes", not found_at)
++    # Planted heavy durations. The dedicated suite exactly at the 60% bound of a 35-minute job (1260 s, where that
++    # bound is the tighter) passes and one second more does not; a balanced suite grown past every balanced worker's
++    # spare time together must put one of them over, wherever the rule places it.
++    last, dedicated = workers - len(DEDICATED_SUITES), DEDICATED_SUITES[0]
++    narrow, ones = with_verilator_key(workflow, "    timeout-minutes", 35), {suite: 1 for suite in suites}
++    at = bound_seconds(35) - WORKER_OVERHEAD_SECONDS[last]
++    found_at, _, _ = headroom_problems(suites, narrow, {**ones, dedicated: at})
++    found_over, _, _ = headroom_problems(suites, narrow, {**ones, dedicated: at + 1})
++    bad += report(f"{dedicated} at {at} s puts worker {last} exactly at the 35-minute bound and passes", not found_at)
+     bad += report(f"{dedicated} at {at + 1} s puts it over and is refused",
+-                  bool(found_over))
++                  any("60% of timeout-minutes 35" in problem for problem in found_over))
+     spare = sum(bound - load[worker] for worker in range(last))
+     heavy = max((suite for suite in suites
+                  if suite not in DEDICATED_SUITES and suite not in PINNED_SUITES),
+@@ -796,14 +797,16 @@ def planted_selftest(suites: Sequence[str], workflow: str,
+     # Isolate the absolute rule from the percentage rule with deliberately wide limits.
+     wide = with_verilator_key(workflow, "    timeout-minutes", 120)
+     over_budget = {suite: 1 for suite in suites}
+-    over_budget[heavy] = 1621 - WORKER_OVERHEAD_SECONDS[0]
++    over_budget[heavy] = CI_BUDGET_SECONDS + 1 - WORKER_OVERHEAD_SECONDS[0]
+     found_at, at_load, _ = headroom_problems(
+         suites, wide, {**over_budget, heavy: over_budget[heavy] - 1})
+-    bad += report("1620-second regular worker passes the absolute budget",
+-                  not found_at and max(at_load) == 1620)
++    bad += report(f"{CI_BUDGET_SECONDS}-second regular worker passes the absolute budget",
++                  not found_at and max(at_load) == CI_BUDGET_SECONDS)
+     found, _, _ = headroom_problems(suites, wide, over_budget)
+-    bad += report("1621-second regular worker is refused below its own-limit bound",
+-                  any("exceeds the 1620 s CI budget" in problem for problem in found))
++    bad += report(f"{CI_BUDGET_SECONDS + 1}-second regular worker is refused below its own-limit bound",
++                  any(f"exceeds the {CI_BUDGET_SECONDS} s CI budget" in problem for problem in found))
++    bad += report(f"the budget {CI_BUDGET_SECONDS} s is 1800 s / 1.41 rounded down, computed without the constant",
++                  CI_BUDGET_SECONDS == 1276 and 1276 * 1.41 <= 1800 < 1277 * 1.41)
+     return bad
+ 
+ 
+@@ -872,10 +875,12 @@ def head_selftest() -> int:
+     # worker over the bound, printed once on its own worker's line.
+     for problem in problems if not load else ():
+         print(f"  FAIL head: {problem}")
++    binding = [min(b, CI_BUDGET_SECONDS) if w < len(load) - len(DEDICATED_SUITES) else b  # leg A: its 60% alone
++               for w, b in enumerate(bounds)]
+     for worker, value in enumerate(load):
+-        print(f"  {'ok  ' if value <= bounds[worker] else 'FAIL'} head worker "
++        print(f"  {'ok  ' if value <= binding[worker] else 'FAIL'} head worker "
+               f"{worker}/{len(load)} predicted {value} s ({value / 60:.1f} "
+-              f"min), bound {bounds[worker]} s")
++              f"min), bound {binding[worker]} s")
+     if problems or provisional:
+         return len(problems) + len(provisional)
+ 
+diff --git a/sw/firmware/ctrl/README.md b/sw/firmware/ctrl/README.md
+index 4700b90eb0..006f1b6c53 100644
+--- a/sw/firmware/ctrl/README.md
++++ b/sw/firmware/ctrl/README.md
+@@ -62,10 +62,10 @@ core-only unit tests:
+ 
+ | Header | What it is |
+ |---|---|
+-| [`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/adp.h) | ADP advertising (Milan v1.2 5.6.3) |
+-| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/acmp.h) | Milan ACMP: the listener, the talker's answers and discovery |
+-| [`maap.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/maap.h) | MAAP allocation (IEEE 1722-2016 Annex B) |
+-| [`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/wire.h) | the big-endian wire layer |
++| [`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/adp.h) | ADP advertising (Milan v1.2 5.6.3) |
++| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/acmp.h) | Milan ACMP: the listener, the talker's answers and discovery |
++| [`maap.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/maap.h) | MAAP allocation (IEEE 1722-2016 Annex B) |
++| [`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/wire.h) | the big-endian wire layer |
+ 
+ The stack depends on nothing in this repository.
+ It includes only its own headers and the C library.
+@@ -83,7 +83,7 @@ The composed `DA_GATE` requires valid destination state and either an answered
+ probe younger than 15 seconds or a registered Listener, including Asking Failed.
+ The SRP licence remains separate. Idle service ticks refresh probe expiry.
+ Its callback and timing obligations are in its
+-[porting guide](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/docs/PORTING.md).
++[porting guide](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/docs/PORTING.md).
+ 
+ [`ctrl_boundary.py`](test/ctrl_boundary.py) holds both directions, in the builders' own compiles.
+ It judges exactly the sources a capture of the builders' compiler invocations recorded as compiled; it lists no source of its own.
+@@ -129,7 +129,7 @@ Its output and dependency options are dropped as the expansion drops them, its o
+ The recorder resolves every file the pass names while it is there, and keeps the list and the tree in the capture.
+ It then runs the compile itself, waits for it, and records its exit status with the invocation.
+ Python builders load an audit hook that names, for each compile, the builder files on the stack that started it, and records any compiler a builder runs by a path no wrapper stands on.
+-Run without `--capture`, as the hosted `firmware-boundary` and `firmware-verilator` jobs run it, the gate first runs every known builder it judges under a capture of its own, by that builder's own build commands: its builds, not its suites.
++Run without `--capture`, as the hosted `firmware-verilator` job runs it, the gate first runs every known builder it judges under a capture of its own, by that builder's own build commands: its builds, not its suites.
+ A suite builder's builds are its `--build-only` (`test_ctrl_firmware.py`, `test_ctrl_nvm.py` and `fw_coverage.py`): every binary and image its suites build, built and linked, none run and no defect planted.
+ The sixth capture builds both F5 gap-check shapes with `stream_counter_f5.py --build-only`.
+ It links the AECP core and mailbox adapter without running tests.
+@@ -155,9 +155,9 @@ So does an invocation the compiler could not expand: the expansion failed, print
+ So does a precompiled header read first that no compile in the capture made.
+ So does a compiler run by a path no wrapper stands on: one a Python builder starts, which the audit hook sees, or one a Makefile builder's recipe names, which make's own dry run shows under the capture's `PATH`.
+ Three such compilers are not seen, and no builder has one: one a shell runs by its path (a shell script's, or a command a builder runs through a shell), one a compiled helper runs by its path, and one a Python builder started with `-I` or `-E` runs by its path, since that process loads no audit hook.
+-`--without verilator` leaves out the builders that need Verilator (the mailbox bench, the MAAP differential, the AECP wire comparison and the software gPTP simulation) and names each; `firmware-boundary` has no Verilator.
+-`--only verilator` judges those four alone, under the gate's own capture, and names the others.
+-Each runs every configuration its own list holds: the bench's default target, the differential with its self-test, and the wire comparison at each processor reference it pins (`--every`, one and two interfaces).
++`--without verilator` leaves out the builders that need Verilator (the mailbox bench, the MAAP differential, the AECP wire comparison, the enabled parent loopback harness, #979, and the software gPTP simulation, #884) and names each; `firmware-boundary` has no Verilator.
++`--only verilator` judges those five alone, under the gate's own capture, and names the others.
++Each runs every configuration its own list holds: the bench's default target, the differential with its self-test, the wire comparison at each processor reference it pins (`--every`, one and two interfaces), and the loopback harness's build at both shapes (`--build-only`), which compiles the AECP sources into the library its model links.
+ The gPTP simulation's `build` target compiles its two-interface firmware and timestamp-unit model without running the scenarios.
+ The required `firmware-verilator` job runs it with the pinned Verilator from the cache.
+ The two jobs split the builders, never an invocation: each recorded compile is judged whole, in the job that ran it.
+@@ -253,7 +253,7 @@ The datapath counter targets also require it before their recipes.
+ The AECP arms, campaign and wire comparison run it too when run alone (`--stack`, the submodule by default).
+ In a Makefile builder, every target whose recipe builds against the stack has the pin check as a prerequisite, so no target run alone reaches it unpinned.
+ [`ctrl_pin.py`](test/ctrl_pin.py) reads those targets from make's own dry run and refuses one without it.
+-199 pin controls follow the boundary controls.
++206 pin controls follow the boundary controls.
+ A clean clone passes the check.
+ An edited source, test, script, CMake file or the stack's `LICENSE` is refused, and so are an edit hidden by `assume-unchanged`, an added header, a symbolic link standing in for a source, a script made executable and another revision.
+ An edited source is refused by its name when the pinned `src/` tree or the pinned commit is replaced by one holding the edit, and beside a graft file.
+@@ -303,7 +303,7 @@ The gate [below](#the-host-test) builds the stack's own core tests into the
+ `adp`, `reentry_debug`, `reentry_release`, `acmp`, `maap` and `maap_debug` binaries.
+ The coverage gate measures the stack's sources, and the campaign plants core defects into a copy of them.
+ The stack's own suite runs from the submodule, as its
+-[CI](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/.github/workflows/quality.yml)
++[CI](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/.github/workflows/quality.yml)
+ runs it, with GoogleTest and GoogleMock 1.14.0:
+ 
+ ```sh
+@@ -312,7 +312,7 @@ cmake --build <build directory> -j16
+ ctest --test-dir <build directory> --output-on-failure -j16
+ ```
+ 
+-The stack is [MIT](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/LICENSE) (Kebag Logic).
++The stack is [MIT](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/LICENSE) (Kebag Logic).
+ Its files keep their MIT identifiers inside this platform.
+ The platform's own files stay [CERN-OHL-W-2.0](../../../LICENSE).
+ lwSRP stays a separate Apache-2.0 component.
+@@ -325,7 +325,7 @@ machine), in three units, each stating its clauses in its header:
+ 
+ | Unit | What it is |
+ |---|---|
+-| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/acmp.h), [`acmp.c`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/src/acmp.c) (the TSN stack's) | the core, with no mailbox: every listener transition of Table 5.30, the talker's answers of 5.5.4, the discovery machine of Table 5.54, the timers of Tables 5.26 and 5.29, the lock, the saved binding record, and the no-callback guard of #678 |
++| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/acmp.h), [`acmp.c`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/src/acmp.c) (the TSN stack's) | the core, with no mailbox: every listener transition of Table 5.30, the talker's answers of 5.5.4, the discovery machine of Table 5.54, the timers of Tables 5.26 and 5.29, the lock, the saved binding record, and the no-callback guard of #678 |
+ | [`acmp_mbx.h`](acmp/acmp_mbx.h), [`acmp_mbx.c`](acmp/acmp_mbx.c) | the mailbox adapter: the acmp channel, one fabric timer slot per AVB interface armed at the earliest deadline of its sinks, the tap that hands the adp channel's ENTITY_AVAILABLE and ENTITY_DEPARTING to discovery and everything else to ADP, the adp channel's bound-talker table kept equal to the bindings, a command the core declines at its owed bound kept and offered again after the next accepting poll, and the service-latency figures per path |
+ | [`acmp_nvm.h`](acmp/acmp_nvm.h), [`acmp_nvm.c`](acmp/acmp_nvm.c) | the binding group on lane F1's state port (`ctrl_nvm/nvm_state.h`), every other group forwarded to the integrator's owners |
+ 
+@@ -478,7 +478,7 @@ port from the hand-rolled checks and the coverage ratchet are described in
+ | Arm | Source | What it shows |
+ |---|---|---|
+ | `model` | `model_suite.cpp` | the mailbox suite's checks, which the RTL passes through both adapters, pass on the model too |
+-| `port` | `test_port_loop.cpp` | the pool, the debug sink, the driver on the model (TX commit order across channels included, and the own MAC the filter matches with the FILTER_MISMATCH it counts), the loop's order (every interface's own MAC before a channel opens), bounds, owed work and tick slices, a TICK record taken while centiseconds are carried, and THE STEP: its binding's refusals, its client last in every pass that takes no input, given the deadline read as the pass starts, and its age limit, past which the step is the next pass's alone, before any input, counted in the centiseconds a dispatch carries (one TICK record of three ages it past the limit); and THE RETRY: its binding's refusals, its client called only in a pass that takes no input and dispatches no centisecond, after the polls and before the step, or after an aged step or a build, or in a pass of its own at its client's pace, told what the pass has left under its margin; and THE TRANSMIT: its binding's refusals, its client's pass given whole, ahead of an aged step, with the round after it; the row those passes stand in, three at most and one while an event or a record of THE DRAIN's channel waits, or while records wait and the client yields; THE DRAIN: its channel first, past `CTRL_LOOP_RX_PER_PASS`, while the pass has spent less than `CTRL_LOOP_DRAIN_US`, and a record ordered behind only the events posted before it; and THE TICK's cap, one record of a channel in a pass that dispatches a centisecond |
++| `port` | `test_port_loop.cpp` | the pool, the debug sink, the driver on the model (TX commit order across channels included, and the own MAC the filter matches with the FILTER_MISMATCH it counts), the loop's order (every interface's own MAC before a channel opens), bounds, owed work and tick slices, a TICK record taken while centiseconds are carried, and THE STEP: its binding's refusals, its client last in every pass that takes no input, given the deadline read as the pass starts, and its age limit, past which the step is the next pass's alone, before any input, counted in the centiseconds a dispatch carries (one TICK record of three ages it past the limit); and THE RETRY: its binding's refusals, its client called only in a pass that takes no input and dispatches no centisecond, after the polls and before the step, or after an aged step or a build, or in a pass of its own at its client's pace, told what the pass has left under its margin; and THE TRANSMIT: its binding's refusals, its client's pass given whole, ahead of an aged step, with the round after it; the row those passes stand in, three at most and one while an event or a record of THE DRAIN's channel waits, or while records wait and the client yields; THE DRAIN: its channel first, past `CTRL_LOOP_RX_PER_PASS`, while the pass has spent less than `CTRL_LOOP_DRAIN_US`, and a record ordered behind only the events posted before it, and each record past the unit started only while its slice holds its charge, the first of a quiet pass on the unit (#977); THE SETTLE: its binding's refusals and its client first in an ordinary pass, before its events, a pass whose settle did work starting no record alone; and THE TICK's cap, one record of a channel in a pass that dispatches a centisecond |
+ | `portable` | `test_port_loop.cpp` | portable C11 (#665: the firmware ports to a hard core): no source or header of the tree outside `test/` names a GNU attribute or built-in but [`plat/ctrl_cc.h`](plat/ctrl_cc.h), and the port arm's tests pass built with that header's portable fallback (`CTRL_CC_GNU=0`: `memcpy` for the pool's link, no `noinline`) |
+ | `unit` | `test_unit_seams.cpp`, `test_unit_driver.cpp`, `test_mmio.cpp`, `test_mmio_driver.cpp`, `test_mbx_dma_driver.cpp` | the firmware's own seams on GoogleMock: the app's composition order over the mailbox window (`mbx_hal.h`) and lwSRP's port layer (`shlan_port.h`), the entity's MAC as every interface's own MAC, the contract check field by field, the driver's refusals and bounds, a record's payload words at every length, frame alignment and across the ring's end (D15), each interface's own MAC block and the FILTER_MISMATCH read, the adapter's slot, interface and loop-room refusals, the MMIO platform over a host window, the driver built for that window with its accesses in place (M3), and the driver as the split image builds it, each payload moved by the record mover over a register model of it (`mmio_dma.h`): a record moved and released (R1), a move that ends in ERR resynchronising the ring (R2), a frame on a word moved and committed (T1), a move that ends in ERR not committed and the record after it reported lost (T2), a frame off a word taking the word loop (T3), a record's commit judging its own move and no other, so a frame off a word after a failed move is committed (T4), and the notice's fan port over it (`aecp_mbx.c`) reporting a frame its move lost for that frame, from the next fan or from fan_end, with no completion kept for it (T5), and its fan_end keeping a completion only for a walk that reached its last recipient, none after a mid-walk loss and one when the resumed walk ends (T6), and refusing a whole walk's end for a full completion queue only once its last frame is committed, the notice resumed past its last recipient sending no frame and keeping its one completion (T7) |
+ | `adp` | the stack's `tests/test_adp.cpp`, `test_adp.cpp` | the ADP core over fake ports (deferred sends, strays, discards, the two draw kinds, the available_index every DEPARTING and restart carries on the wire, an owed DEPARTING across a restart and a second SHUTDOWN, owed frames across a link loss, a GM change, a DISCOVER and a stray expiry, and the bound of two owed DEPARTINGs with the SHUTDOWNs beyond it coalesced and counted), the tag race, the latency bound of every path, an owed frame behind a full transmit ring under a HAL that sleeps, the owed DEPARTING across a restart through the mailbox, the pass an AVAILABLE behind owed DEPARTINGs is committed in, and the bound with both rings full and ticks coalesced |
+@@ -628,7 +628,9 @@ python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --captu
+ 
+ `--build-only` builds and links every arm's binaries and runs none; it plants nothing and ends `BUILT`, never `PASS`.
+ The first boundary command runs every known builder by its builds under a capture of its own first (Verilator from `VERILATOR` or `PATH`).
+-The second is the `firmware-boundary` job's: every known builder but those that need Verilator (see [CI workflows](../../../docs/testing/CI_WORKFLOWS.md)).
++The second judges every known builder but those that need Verilator, as `firmware-boundary` does (see [CI workflows](../../../docs/testing/CI_WORKFLOWS.md)).
++Those standalone builders run in firmware-boundary-capture; firmware-boundary still runs its owned image builders, the stack gate and controls, then judges the joined captures.
++`firmware-boundary-capture` runs them in two legs, each with `--leg K/2 --capture-out <capture>`, and `firmware-boundary` judges both captures, each given by `--capture` (`ctrl_runs.LEGS`, #1003).
+ The third judges a capture made of any builder's commands, each run as `ctrl_capture.py --out <capture> -- <command>`.
+ 
+ Needs host C/C++ compilers, GoogleTest, GoogleMock, and PyYAML (the
+@@ -645,9 +647,12 @@ The CI firmware step also requires the control mutation campaign.
+ 
+ Initialize `third_party/lwSRP` and `third_party/tsn-c-stack` at their recorded gitlinks before running the gate.
+ An alternate `--lwsrp` checkout must match `ctrl_arms.LWSRP_REV`, currently
+-`08ee86e812a0eb5e1dc6cd61b494d8baf3491348`, with every compiled source unchanged.
++`e27b34c9231abaa862bdb73f807238b330aa4c51`, with every compiled source unchanged.
+ Moving either pin requires a reviewed change.
+-The pin is published on public lwSRP `main`, including PR #12, PR #15 and PR #18.
++The pin is lwSRP `main` at `e27b34c9`, the squash merge of PR #22: PR #12, PR #15, PR #18 and PR #21, the optimisation line's
++`opt-exec-1` (its build options, the attribute key and buckets, the timer wheel and the merged Message build), and the
++end-station options a one-interface shape sets (#977; [the SRP adapter](srp/README.md)).
++[lwSRP PR #22](https://github.com/kebag-logic/lwSRP/pull/22) merged as `e27b34c9`; its compiled sources are the branch's.
+ Anonymous HTTPS checkout needs no repository credentials.
+ 
+ ## Linked size
+diff --git a/sw/firmware/ctrl/test/ctrl_configs.py b/sw/firmware/ctrl/test/ctrl_configs.py
+index f17eb52528..ef4fa25f31 100644
+--- a/sw/firmware/ctrl/test/ctrl_configs.py
++++ b/sw/firmware/ctrl/test/ctrl_configs.py
+@@ -98,16 +98,18 @@ class Builder:
+     needs: str = ""
+ 
+ 
+-#: The known set: every builder of the firmware that compiles. The hosted firmware-boundary job runs the first
+-#: six through the gate's own capture (--without verilator, rtl-fast.yml), the suite builders by their
+-#: --build-only: every arm's binaries and RV32 build, every shape's store binaries and RV32 build, and both
+-#: gates' coverage builds, none run and no defect planted (the RV32 self-test compiles its planted header,
+-#: ABI and runtime cases and runs no binary); the gate runs the stack's gate and the image builders itself on
+-#: every run (ctrl_runs.owned); the last four need Verilator, and the hosted firmware-verilator job runs them
++#: The known set: every builder of the firmware that compiles. The hosted firmware-boundary-capture job runs the
++#: first six through the gate's own capture, in two legs (--without verilator --leg, ctrl_runs.LEGS,
++#: rtl-fast.yml), and firmware-boundary judges both; the suite builders run by their --build-only: every arm's
++#: binaries and RV32 build, every shape's store binaries and RV32 build, and both gates' coverage builds, none
++#: run and no defect planted (the RV32 self-test compiles its planted header, ABI and runtime cases and runs no
++#: binary); the gate runs the stack's gate and the image builders itself on
++#: every run (ctrl_runs.owned); the last five need Verilator, and the hosted firmware-verilator job runs them
+ #: through the gate's own capture (--only verilator). Each runs every configuration its own list holds: the
+ #: bench's default target, the differential with its self-test, the wire comparison at every reference it pins
+-#: (--every); the differential and the comparison keep what they build in the run's directory, where a control
+-#: replays it.
++#: (--every), the loopback harness's build at both shapes, the gPTP simulation's build target (#884); the
++#: differential and the comparison keep what they build in the run's directory, where a control replays it.
++#: Issue #998; REQ-VER-01 and REQ-VER-04.
+ BUILDERS = (
+     Builder("sw/firmware/gtest/fw_rv32_selftest.py",
+             (("{python}", "sw/firmware/gtest/fw_rv32_selftest.py", "--require-rv32"),)),
+@@ -136,6 +138,11 @@ BUILDERS = (
+     Builder("sw/firmware/ctrl/test/aecp_wire.py",
+             (("{python}", "sw/firmware/ctrl/test/aecp_wire.py", "--every", "--output", "{work}/aecp-wire",
+               "--verilator", "{verilator}"),), "verilator"),
++    # the enabled parent loopback harness (#979): the AECP sources into libaecp.a, linked into its model
++    Builder("tb/verilator/input_loopback_dp/run.py",
++            tuple(("{python}", "tb/verilator/input_loopback_dp/run.py", "--shape", shape, "--work",
++                   "{work}/input-loopback-" + shape, "--build-only") for shape in ("1", "8")), "verilator"),
++    # the software gPTP simulation (#884): its build target compiles the firmware and timestamp-unit model
+     Builder("tb/verilator/gptp_sw/Makefile",
+             (("make", "-C", "tb/verilator/gptp_sw", "build", "VERILATOR={verilator}",
+               "MDIR={work}/gptp-sw"),), "verilator"),
+@@ -162,8 +169,12 @@ OUTSIDE = {
+     "sw/litex/ctrl_memory.py": "reads linked ELF bytes and plans memory banks; it compiles nothing",
+     "sw/litex/milan_soc.py": "loads a prelinked control image; its optional BIOS and milan_baremetal builds "
+                             "compile no control-stack source",
++    "sw/litex/mac_link_status.py": "the MAC link-status word's reset (#972), which milan_soc.py's MilanMAC reads and "
++                                  "a harness elaborates; it compiles nothing",
+     "docs/diagrams/submodule_boundaries.gen.py": "draws the submodule diagram; it compiles nothing",
+     "scripts/ci_events.py": "models the CI workflows; it compiles nothing",
++    "scripts/ci_fast_legs_selftest.py": "proves the fast workflow's campaign and census legs (#1008) against the "
++                                        "driver's dispatch with every campaign stood in for; it compiles nothing",
+     "scripts/ci_scope.py": "selects the CI scope from the paths a change touches; it compiles nothing",
+     "sw/firmware/ctrl/adp/adp_entity.py": "writes the ADP shape header; it compiles nothing",
+     "sw/firmware/ctrl/test/ctrl_mutant.py": "the campaign tables' record of one defect; it compiles nothing",
+@@ -180,6 +191,8 @@ OUTSIDE = {
+     "sw/firmware/ctrl/test/srp_reclaim_mutants.py": "the SRP cut's planted defects (#665's ruling of 2026-11-20, "
+                                                     "item 3), which the SRP campaign (srp_mutants.py) plants; it "
+                                                     "compiles nothing",
++    "sw/firmware/ctrl/test/srp_link_mutants.py": "SRP's link level's planted defects (#973), which the SRP campaign "
++                                                 "(srp_mutants.py) plants; it compiles nothing",
+     "sw/firmware/ctrl/plat/ctrl_plat_gen.py": "writes the split platform's policy and bus map headers (#665 S3); it "
+                                               "compiles nothing",
+     "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job can run (the "
+@@ -304,6 +317,8 @@ OUTSIDE = {
+                                                           "compiles nothing",
+     "tb/verilator/ctrl_service_budget/save_window.py": "writes the stimulus of a save's windows and names the "
+                                                        "store's source whose phases it stages; it compiles nothing",
++    "tb/verilator/ctrl_service_budget/model_counts.py": "holds scenario.py's ADP model counts to the counts adp_mbx.h "
++                                                        "states, read as text; it compiles nothing",
+     "tb/verilator/ctrl_service_budget/scenario.py": "writes the harness's stimulus and reads AECP_REGISTRATIONS from "
+                                                     "aecp.h; it compiles nothing",
+     "tb/verilator/ctrl_service_budget/selftest.py": "the harness's grader self-test; it reads AECP_REGISTRATIONS from "
+diff --git a/sw/litex/ctrl_memory.py b/sw/litex/ctrl_memory.py
+index 611e0c4454..581e27075f 100644
+--- a/sw/litex/ctrl_memory.py
++++ b/sw/litex/ctrl_memory.py
+@@ -246,17 +246,23 @@ class Ledgered:
+ #: fixture's is refused at 61.0, its entry at 60.5 with the largest legal record's cut on the composed train (#665),
+ #: 60.0 with the map edits' commit through the EDIT window (#923) composed
+ #: on GET_AS_PATH's read and SRP's Talker declarations, 59.5 with those alone (#897), 59.0 before them, the cap #894's
+-#: ruling of 2026-11-13 raised the owner's 58.5 to for the composed image. The target platform's 8x8 two-interface
+-#: image is refused at 63.5, its entry at 63.0 with each AAF Stream Input's current format written into its
+-#: receive-monitor context (#946) on the composed flip train, 62.5 with the StreamIDs held with their latest Talker
++#: ruling of 2026-11-13 raised the owner's 58.5 to for the composed image; its 8x8 one-interface image is refused at
++#: 58.0, its entry at 57.5 on the post-flip composition train (#956, #957, #950, #954, #948, #584, #969, #973, #972),
++#: 57.0 with each 8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584). The target platform's 8x8 two-interface image is
++#: refused at 65.0, its entry at 64.5 on the post-flip composition train, 64.0 with each 8x8 STREAM_PORT_INPUT's
++#: AUDIO_CLUSTER (#584), 63.5 with the Talkers SRP keeps for StreamIDs no binding holds (#969) on the composed flip
++#: train, 63.0 with each AAF Stream Input's current format written into its receive-monitor
++#: context (#946), 62.5 with the StreamIDs held with their latest Talker
+ #: kind (#925) composed on the flip train's other changes, 62.0 with the map edits' commit (#923) before them:
+ #: 60.5, the owner's decision's cap (#665), which #895's ruling of 2026-11-14 ledgers for the image with SRP's Talker
+ #: declarations on the tiers, #897's ruling of 2026-11-15 takes for the image with GET_AS_PATH's read on them and the
+ #: owner's decision of 2026-11-15 for AECP's REBOOT on them (#871), 61.0 with the PHY poll (#919), and 61.5 measured
+ #: on the composed flip train before the commit (#665). Its 8x8 one-interface image, a product image, is refused at
+-#: 58.5, its entry at 58.0 by the same rule: 56.5 with #895's declarations and the PHY poll (#919), 57.0 on the
+-#: composed train before the commit, 57.5 with it, 58.0 with the largest legal record's cut and the hot list relearned
+-#: on it (#665). The platform's image is linked at
++#: 60.0, its entry at 59.5 on the post-flip composition train, 59.0 with each 8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER
++#: (#584), 58.5 by the same rule with a waiting SET_STREAM_FORMAT's check made again and the source port's
++#: Asking Failed (#950, #954), and by the same rule with the Talkers SRP keeps (#969): 56.5 with #895's declarations
++#: and the PHY poll (#919), 57.0 on the composed train before the commit, 57.5 with it, 58.0 with the largest legal
++#: record's cut and the hot list relearned on it (#665). The platform's image is linked at
+ #: every point with the override its point takes, against this ledger, by tb/verilator/ctrl_split_boot/plat_ledger.py,
+ #: so a stale ctrl_plat size or a plan past its tiles is refused where it happens.
+ #: The gPTP-in-firmware images (#884's ruling of 2026-11-21, item 4: the memory at 8x8 and above accepted as debt
+@@ -267,27 +273,49 @@ class Ledgered:
+ #: CTRL_PLAT_GPTP), the image of an SoC built --sw-gptp, known by its ctrl_plat, the adapter one of its members.
+ LEDGERED: dict[str, Ledgered] = {
+     "8x8-one-interface-gptp": Ledgered("8x8, one interface, gPTP in firmware",
+-                                       ((STAGE_SYMBOL, 13_594), ("image_allocation", 8), ("image_gptp", 1_104)),
++                                       ((STAGE_SYMBOL, 14_250), ("image_allocation", 8), ("image_gptp", 1_104)),
+                                        59.0, "#884's ruling of 2026-11-21, item 4: the gPTP ports' 3.0 RAMB36 (about "
+                                              "12 KB of rom, 1 KB of sram) over the 56.0 this image plans without "
+                                              "them, accepted as debt owed to the cold-code-to-flash work (S14) or a "
+                                              "second hart's own memory; fit and timing gate"),
+     "8x8-two-interfaces-gptp": Ledgered("8x8, two interfaces, gPTP in firmware",
+-                                        ((STAGE_SYMBOL, 13_594), ("image_allocation", 16), ("image_gptp", 2_152)),
++                                        ((STAGE_SYMBOL, 14_250), ("image_allocation", 16), ("image_gptp", 2_152)),
+                                         64.0, "#884's ruling of 2026-11-21, item 4: the two gPTP ports' 3.5 RAMB36 "
+                                               "over the 60.5 of the size fixture's 8x8 two-interface entry, "
+                                               "accepted as debt owed to the cold-code-to-flash work (S14) or a "
+                                               "second hart's own memory; fit and timing gate"),
+     "platform-8x8-one-interface-gptp": Ledgered("target platform's 8x8, one interface, gPTP in firmware",
+-                                                ((STAGE_SYMBOL, 13_594), ("ctrl_plat", 20_160)), 62.0,
++                                                ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 20_160)), 62.0,
+                                                 "#884's ruling of 2026-11-21, item 4: the gPTP port's 3.5 RAMB36 "
+                                                 "(12,664 B of rom, 1,168 B of sram) over the 58.5 of the platform's "
+                                                 "8x8 one-interface entry, 152,072 B of rom and 99,392 B of sram, "
+                                                 "ctrl_plat at its measured 20,160 B, accepted as debt owed to the "
+                                                 "cold-code-to-flash work (S14) or a second hart's own memory; fit "
+                                                 "and timing gate"),
+-    "8x8-two-interfaces": Ledgered("8x8, two interfaces", ((STAGE_SYMBOL, 13_594), ("image_allocation", 16)),
+-                                   60.5, "lane S14, the hybrid XIP (#665 decision D3, rulings 6412739248 and "
++    "8x8-one-interface": Ledgered("8x8, one interface", ((STAGE_SYMBOL, 14_250), ("image_allocation", 8)),
++                                  58.5, "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 57.0 since "
++                                        "#584 gave each 8x8 STREAM_PORT_INPUT an AUDIO_CLUSTER (Milan v1.2 5.3.3.8): "
++                                        "131,368 B of rom and 98,672 B of sram, its arms up to 132,152 B of rom "
++                                        "(declaring-outputs), past the 56 it held within, by the "
++                                        "owner's rule of 2026-11-15 (#923's ruling of 2026-11-16): ROM debt of one "
++                                        "RAMB36 owed to the hybrid XIP lane's issue; 57.5 on the post-flip composition "
++                                        "train (#956, #957, "
++                                        "#950, #954, #948, #584, #969, #973, #972): its declaring-outputs arm "
++                                        "plans 133,128 B of rom and 98,848 B of sram at 57.5, the other arms and "
++                                        "plants 57.0, by the same rule: ROM debt of 1.5 RAMB36 owed to the hybrid XIP "
++                                        "lane's issue; 58.0 "
++                                        "with #977's drain charge, sink index and lwSRP's end-station options "
++                                        "composed on that train: every arm plans 136,168 to 136,952 B of rom "
++                                        "within 137,216 and 98,880 to 98,944 B of sram at 58.0, by the same "
++                                        "rule: ROM debt of 2.0 RAMB36 owed to the hybrid XIP lane's issue; 58.5 with "
++                                        "#977's last-octet sets "
++                                        "of the kept list and the held table and their copies, which #969's rule "
++                                        "of a kept record within the bound one needs: its arms plan 136,846 to "
++                                        "137,630 B of rom and 98,944 to 98,952 B of sram, answering-ports and "
++                                        "declaring-outputs past the 137,216 B 58.0 holds, by the same rule: ROM "
++                                        "debt of 2.5 RAMB36 owed to the hybrid XIP lane's issue"),
++    "8x8-two-interfaces": Ledgered("8x8, two interfaces", ((STAGE_SYMBOL, 14_250), ("image_allocation", 16)),
++                                   62.5, "lane S14, the hybrid XIP (#665 decision D3, rulings 6412739248 and "
+                                          "6425357821); 58.0 since a TX record's commit judges its own move, "
+                                          "+112 to 120 B an image, with tsn-c-stack 715589c; 58.5, the cap of the "
+                                          "owner's decision of 2026-11-12, since the KLJ3 stage's sram takes a 56th "
+@@ -295,23 +323,43 @@ LEDGERED: dict[str, Ledgered] = {
+                                          "of the 58.0 allowance, one half tile, 528 B of sram past 55 granules "
+                                          "(#665); 59.0 with the control loop's tiers composed on it (#894), the "
+                                          "fallback of #894's ruling of 2026-11-13 on the tier-1 rows, item 2: the "
+-                                         "cap raised to 59.0 as debt owed to S14, no hold; SRP's Talker "
++                                         "cap raised to 59.0 as debt owed to the hybrid XIP lane's issue, no hold; "
++                                         "SRP's Talker "
+                                          "declarations plan within it (#895); 59.5 with GET_AS_PATH's read "
+                                          "composed on them (#897): the CPU budget harness's arms on it, the size "
+                                          "fixture with their test ports, need 127,096 to 127,416 B of rom, past "
+                                          "the 126,976 B 59.0 holds, so the entry is raised to the next half tile "
+-                                         "as named debt owed to S14 by the owner's decision of 2026-11-15 "
++                                         "as named debt owed to the hybrid XIP lane's issue by the owner's decision of "
++                                         "2026-11-15 "
+                                          "(#665): an image past its entry raises it; 60.0 with the map edits' "
+                                          "commit through the EDIT window composed on them (#923): every arm's "
+                                          "fixture needs 129,920 to 130,424 B of rom, past the 129,024 B 59.5 "
+                                          "holds, by the owner's rule of 2026-11-15 (#923's ruling of 2026-11-16, "
+-                                         "#665's of 2026-11-17): ROM debt of 4.0 RAMB36 owed to S14; 60.5 with "
++                                         "#665's of 2026-11-17): ROM debt of 4.0 RAMB36 owed to the hybrid XIP lane's "
++                                         "issue; 60.5 with "
+                                          "the largest legal record's cut on that train (#665): the harness's "
+                                          "answering-ports arm needs 131,128 B of rom, 56 B past the 131,072 B "
+                                          "60.0 holds, by the same rule (#665's ruling of 2026-11-17, amended): "
+-                                         "ROM debt of 4.5 RAMB36 owed to S14"),
++                                         "ROM debt of 4.5 RAMB36 owed to the hybrid XIP lane's issue; 61.5 with each "
++                                         "8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584): the fixture needs 132,880 B of "
++                                         "rom and 116,064 B of sram, its arms up to 133,696 B and 116,080 B "
++                                         "(declaring-outputs; answering-ports and the saved-state harness's guard "
++                                         "probe also past 61.0), the stage 14,250 B, by the same rule: ROM debt of "
++                                         "5.5 RAMB36 owed to the hybrid XIP lane's issue; 62.0 with #977's drain "
++                                         "charge, sink index, "
++                                         "lwSRP's end-station options and the kept list's and held table's "
++                                         "last-octet sets composed on the post-flip train: its arms plan 136,386 "
++                                         "to 137,206 B of rom within 137,216 and 116,536 to 116,544 B of sram, by "
++                                         "the same rule: ROM debt of 6.0 RAMB36 owed to the hybrid XIP lane's issue; "
++                                         "62.5 with #977's pin "
++                                         "of tsn-c-stack f71c8870 (its ACMP completion cut, 512 B of rom an "
++                                         "image) and the hot list relearned on it: its arms plan 136,912 to "
++                                         "137,728 B of rom and 116,544 to 116,608 B of sram, answering-ports, "
++                                         "answering-every-port and declaring-outputs past the 137,216 B 62.0 "
++                                         "holds, by the same rule: ROM debt of 6.5 RAMB36 owed to the hybrid XIP "
++                                         "lane's issue"),
+     "platform-8x8-two-interfaces": Ledgered("target platform's 8x8, two interfaces",
+-                                            ((STAGE_SYMBOL, 13_594), ("ctrl_plat", 21_568)), 63.0,
++                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 22_016)), 65.0,
+                                             "lane S14, the hybrid XIP (#665 decision D3: the boot and the CSR "
+                                             "policy are cold code; ruling 6505997821, amending 6425357821 for this "
+                                             "image); 60.0, capped at 60.5, by the owner's decision of 2026-11-12 "
+@@ -328,7 +376,7 @@ LEDGERED: dict[str, Ledgered] = {
+                                             "poll and its 1000BASE-T-only advertisement on that image (#919, "
+                                             "#840), 652 B of rom past 60.5 and ctrl_plat 64 B more, by the "
+                                             "owner's rule of 2026-11-15 (#923's ruling of 2026-11-16): ROM debt "
+-                                            "of 5.0 RAMB36 owed to S14; the "
++                                            "of 5.0 RAMB36 owed to the hybrid XIP lane's issue; the "
+                                             "saved-state store's name marks over layout 3's id space and its step "
+                                             "a pass (#920), 296 B more rom; 61.5 measured on the composed flip train "
+                                             "before the commit below (#665), 135,720 B of rom; and 62.0 with "
+@@ -342,7 +390,8 @@ LEDGERED: dict[str, Ledgered] = {
+                                             "granule, 61.0 at #925's head; and 62.5 with them on the composed "
+                                             "train, 138,560 B of rom and 115,440 B of sram, 752 B past the 56 "
+                                             "granules 62.0 held, ctrl_plat at its measured 21,504 B, by the same "
+-                                            "rule: debt of 6.5 RAMB36 owed to S14; ctrl_plat 64 B more with SRP's "
++                                            "rule: debt of 6.5 RAMB36 owed to the hybrid XIP lane's issue; ctrl_plat "
++                                            "64 B more with SRP's "
+                                             "record of the STREAM_OUTPUT notices (#936) on that train, 21,568 B, "
+                                             "and with the largest legal record's cut and the hot list relearned "
+                                             "on it (#665) its rom 139,048 B, within the 62.5; and 63.0 with each "
+@@ -350,9 +399,28 @@ LEDGERED: dict[str, Ledgered] = {
+                                             "context (#946) on that train, 140,008 B of rom and 115,504 B of sram, "
+                                             "744 B past the 139,264 B of rom 62.5 holds beside them, ctrl_plat "
+                                             "unchanged at 21,568 B, by the same rule: debt of 7.0 RAMB36 owed to "
+-                                            "S14"),
++                                            "S14; 64.0 with each 8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584), "
++                                            "142,120 B of rom and 117,312 B of sram against 140,784 B and "
++                                            "115,504 B at its base, ctrl_plat unchanged, by the same rule: debt of "
++                                            "8.0 RAMB36 owed to the hybrid XIP lane's issue; and 63.5 with the Talkers "
++                                            "SRP keeps for "
++                                            "StreamIDs no binding holds (#969) on the flip train, 141,720 B of "
++                                            "rom, 408 B past the "
++                                            "141,312 B of rom 63.0 holds beside 115,760 B of sram, ctrl_plat at "
++                                            "its measured 21,824 B, by the same rule: debt of 7.5 RAMB36 owed to "
++                                            "S14; and 64.5 on the post-flip composition train (#956, #957, #950, "
++                                            "#954, #948, #584, #969, #973, #972), 143,368 B of rom and 117,632 B "
++                                            "of sram, ctrl_plat at its measured 21,888 B, by the same rule: debt "
++                                            "of 8.5 RAMB36 owed to the hybrid XIP lane's issue; still 64.5 with #977's "
++                                            "drain charge and "
++                                            "sink index composed on that train, 145,048 B of rom and 117,696 B of "
++                                            "sram, ctrl_plat at its measured 21,952 B; and 65.0 with the kept "
++                                            "list's and held table's last-octet sets (#977), 145,736 B of rom, "
++                                            "328 B past the 145,408 B 64.5 holds beside 117,760 B of sram, "
++                                            "ctrl_plat at its measured 22,016 B, by the same rule: debt of 9.0 "
++                                            "RAMB36 owed to the hybrid XIP lane's issue"),
+     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
+-                                           ((STAGE_SYMBOL, 13_594), ("ctrl_plat", 19_008)), 58.5,
++                                           ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_264)), 61.0,
+                                            "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 56.5, "
+                                            "a product image, with SRP's Talker declarations (#895) and the PHY "
+                                            "poll and its 1000BASE-T-only advertisement (#919, #840), 1,132 B of "
+@@ -369,14 +437,39 @@ LEDGERED: dict[str, Ledgered] = {
+                                            "ctrl_plat at its measured 18,944 B; 58.0 with the largest legal "
+                                            "record's cut and the hot list relearned on it on that train with "
+                                            "#936 (#665), 137,472 B of rom, 256 B past the 137,216 B 57.5 holds, "
+-                                           "by the same rule: ROM debt of 2.0 RAMB36 owed to S14; still 58.0 "
++                                           "by the same rule: ROM debt of 2.0 RAMB36 owed to the hybrid XIP lane's "
++                                           "issue; still 58.0 "
+                                            "with each AAF Stream Input's current format written (#946), "
+-                                           "138,432 B of rom, ctrl_plat unchanged, and 139,208 B of rom at "
+-                                           "dev-soft-core-optimisation 59b09884; 58.5 with contract 2.5 (#884's "
+-                                           "ruling of 2026-11-21, item 4: the gptp channel's table entries and the "
+-                                           "face's gPTP answer port), 139,408 B of rom, 144 B past the 139,264 B "
+-                                           "58.0 holds, ctrl_plat 64 B more at 19,008 B, by the same rule: ROM "
+-                                           "debt of 2.5 RAMB36 owed to S14"),
++                                           "138,432 B of rom, ctrl_plat unchanged; 58.5 with a waiting "
++                                           "SET_STREAM_FORMAT's running check made again (#950) and ACMP's "
++                                           "source port's Listener Asking Failed (#954), 139,304 B of rom, 40 B "
++                                           "past the 139,264 B 58.0 holds, ctrl_plat unchanged, by the same rule: "
++                                           "ROM debt of 2.5 RAMB36 owed to the hybrid XIP lane's issue; 59.0 with each "
++                                           "8x8 STREAM_PORT_INPUT's AUDIO_CLUSTER (#584), 140,544 B of rom and 99,904 "
++                                           "B of sram against 139,208 B and 98,160 B at its base, the stage 14,250 B, "
++                                           "ctrl_plat unchanged, by the same rule: ROM debt of 3.0 RAMB36 owed to "
++                                           "S14; and 58.5 with the Talkers SRP keeps for StreamIDs no binding "
++                                           "holds (#969) on the flip train, 140,136 B of rom, 872 B past the "
++                                           "139,264 B 58.0 holds, and 98,288 B of sram, ctrl_plat at its "
++                                           "measured 19,072 B, by the same rule: ROM debt of 2.5 RAMB36 owed to "
++                                           "S14; and 59.5 on the post-flip composition train (#956, #957, #950, "
++                                           "#954, #948, #584, #969, #973, #972), 141,616 B of rom and 100,096 B "
++                                           "of sram, ctrl_plat at its measured 19,136 B, by the same rule: ROM "
++                                           "debt of 3.5 RAMB36 owed to the hybrid XIP lane's issue; and 60.5 with "
++                                           "#977's drain charge, "
++                                           "sink index and lwSRP's end-station options composed on that train, "
++                                           "145,448 B of rom, 1,064 B past the 144,384 B 59.5 holds, and 100,160 "
++                                           "B of sram, ctrl_plat at its measured 19,200 B, by the same rule: ROM "
++                                           "debt of 4.5 RAMB36 owed to the hybrid XIP lane's issue; still 60.5 with "
++                                           "the kept list's and "
++                                           "held table's last-octet sets (#977), 146,128 B of rom and 100,224 B "
++                                           "of sram, ctrl_plat at its measured 19,264 B; and 61.0 with #977's "
++                                           "delivery bound (one binding change or loss completion a delivery, "
++                                           "none in a pass that carries a record alone) and the hot list "
++                                           "relearned on it, 147,712 B of rom, 256 B past the 147,456 B 60.5 "
++                                           "holds, and 100,224 B of sram, ctrl_plat at its measured 19,264 B, by "
++                                           "the same rule: ROM debt of 5.0 RAMB36 owed to the hybrid XIP lane's "
++                                           "issue"),
+ }
+ 
+ 
+diff --git a/sw/litex/ctrl_memory_ledger.py b/sw/litex/ctrl_memory_ledger.py
+index af62ce82de..91f72be05d 100644
+--- a/sw/litex/ctrl_memory_ledger.py
++++ b/sw/litex/ctrl_memory_ledger.py
+@@ -3,17 +3,28 @@
+ """The memory test's ledgered points (#665): each override's own image, the images it must refuse, the
+ planted ledgers that widen one, and the out-of-context mapper's override.
+ 
+-`ctrl_memory.LEDGERED` lets three images plan past the 56-RAMB36 budget, each only as its own point, under #665's
+-documented memory exceptions and the owner's rule of 2026-11-15 (#923's ruling of 2026-11-16): at 8x8 with two
+-interfaces the size fixture's at 60.5 RAMB36 (59.0 before GET_AS_PATH's read composed with SRP's Talker declarations,
+-#897, 59.5 before the map edits' commit through the EDIT window, #923, 60.0 before the largest legal record's cut,
+-#665) and the target platform's at 63.0 (60.5, the
++`ctrl_memory.LEDGERED` lets four images plan past the 56-RAMB36 budget, each only as its own point, under #665's
++documented memory exceptions and the owner's rule of 2026-11-15 (#923's ruling of 2026-11-16). Since #584 gave each
++8x8 STREAM_PORT_INPUT an AUDIO_CLUSTER (its eight more descriptors and names, the stage 656 B longer at 14,250 B), the
++size fixture's 8x8 images plan 57.0 with one interface, its own point since then, and 61.5 with two (its arms' most),
++the platform's 64.0 with two and 59.0 with one; on the post-flip composition train (#956, #957, #950, #954, #948,
++#584, #969, #973, #972) the size fixture's 57.5 with one (its declaring-outputs arm) and 61.5 with two, the platform's
++64.5 with two and 59.5 with one; with #977's drain charge, sink index and lwSRP's end-station options composed on that
++train the size fixture's 58.0 with one and 62.0 with two, the platform's 64.5 with two and 60.5 with one; with #977's
++last-octet sets of the kept list and the held table the size fixture's 58.5 with one and the platform's 65.0 with two;
++with #977's pin of tsn-c-stack f71c8870 the size fixture's 62.5 with two; with #977's delivery bound the platform's
++61.0 with one; each half a tile past its entry refused;
++before it: at 8x8 with two interfaces the size fixture's at 60.5 RAMB36 (59.0 before GET_AS_PATH's read composed
++with SRP's Talker declarations, #897, 59.5 before the map edits' commit through the EDIT window, #923, 60.0 before the
++largest legal record's cut, #665) and the target platform's at 63.5 (60.5, the
+ owner's decision's cap of 2026-11-12, with SRP's Talker declarations, #895, and AECP's REBOOT, #871, 61.0 with the PHY
+ poll and its advertisement, #919, 61.5 on the composed flip train, #665, 62.0 with the commit, #923, 62.5 with the
+-StreamIDs held with their latest Talker kind, #925, and 63.0 with each AAF Stream Input's format written into its
+-receive-monitor context, #946), and the
+-target platform's 8x8 image with one interface, a product image, at 58.0 (56.5 with the PHY poll, 57.0 on the composed
+-train, 57.5 with the commit, 58.0 with the largest legal record's cut and the hot list relearned on it); each is refused
++StreamIDs held with their latest Talker kind, #925, 63.0 with each AAF Stream Input's format written into its
++receive-monitor context, #946, and 63.5 with the Talkers SRP keeps for StreamIDs no binding holds, #969), and the
++target platform's 8x8 image with one interface, a product image, at 58.5 (56.5 with the PHY poll, 57.0 on the composed
++train, 57.5 with the commit, 58.0 with the largest legal record's cut and the hot list relearned on it, 58.5 with a
++waiting SET_STREAM_FORMAT's check made again and the source port's Asking Failed, #950, #954, and 58.5 with the
++Talkers SRP keeps, #969); each is refused
+ half a tile past. A measurement names its point, and the product SoC build plans an image at the point whose symbols it
+ carries (`ctrl_memory.own_point`; #665's ruling of 2026-11-17 keeps it for the composed train). A `Case` here is what
+ the ledger reads of one image. test_ctrl_memory.py writes each as an ELF, through the `write` callable every function
+@@ -38,17 +49,18 @@ from typing import NamedTuple
+ 
+ import ctrl_memory
+ 
+-STAGE_1X1, STAGE_8X8 = 3454, 13594
++STAGE_1X1, STAGE_8X8 = 3454, 14250
+ FIXTURE, PLATFORM, PRODUCT = "8x8-two-interfaces", "platform-8x8-two-interfaces", "platform-8x8-one-interface"
++#: The size fixture's 8x8 image with one interface, ledgered since #584 gave each 8x8 STREAM_PORT_INPUT a cluster.
++FIXTURE1 = "8x8-one-interface"
+ #: the size fixture's 8x8 images built --with-gptp (#884's ruling of 2026-11-21, item 4), and sizeof(struct gptp_mbx)
+ #: in each, one and two interfaces (gptp/gptp_mbx.h)
+ GPTP1, GPTP2 = "8x8-one-interface-gptp", "8x8-two-interfaces-gptp"
+ IMG_GPTP_1, IMG_GPTP_2 = 1_104, 2_152
+ #: sizeof(struct ctrl_plat) in the platform's image at each point (plat/ctrl_plat.h), as ctrl_plat_image.py links
+-#: it: 1x1 with one and two interfaces, 8x8 with one and two; each 64 B more but 8x8's two-interface one with
+-#: contract 2.5 (#884: the gptp channel's table entries and the face's gPTP answer port), and the 8x8 one-interface
+-#: image built --with-gptp, its point PRODUCT_GPTP (the gPTP adapter a member, CTRL_PLAT_GPTP).
+-PLAT_1X1_1, PLAT_1X1_2, PLAT_8X8_1, PLAT_8X8_2 = 18_112, 19_776, 19_008, 21_568
++#: it: 1x1 with one and two interfaces, 8x8 with one and two; and the 8x8 one-interface image built --with-gptp,
++#: its point PRODUCT_GPTP (the gPTP adapter a member, CTRL_PLAT_GPTP; #884).
++PLAT_1X1_1, PLAT_1X1_2, PLAT_8X8_1, PLAT_8X8_2 = 18_240, 19_968, 19_264, 22_016
+ PRODUCT_GPTP, PLAT_8X8_1_GPTP = "platform-8x8-one-interface-gptp", 20_160
+ 
+ 
+@@ -65,49 +77,56 @@ class Case(NamedTuple):
+ 
+ 
+ #: Each ledgered point's own image, at its ledgered tiles.
+-OWN = {FIXTURE: Case(STAGE_8X8, 2, None, 60.5), PLATFORM: Case(STAGE_8X8, None, PLAT_8X8_2, 63.0),
+-       PRODUCT: Case(STAGE_8X8, None, PLAT_8X8_1, 58.5), GPTP1: Case(STAGE_8X8, 1, None, 59.0, IMG_GPTP_1),
+-       GPTP2: Case(STAGE_8X8, 2, None, 64.0, IMG_GPTP_2), PRODUCT_GPTP: Case(STAGE_8X8, None, PLAT_8X8_1_GPTP, 62.0)}
++OWN = {FIXTURE: Case(STAGE_8X8, 2, None, 62.5), PLATFORM: Case(STAGE_8X8, None, PLAT_8X8_2, 65.0),
++       PRODUCT: Case(STAGE_8X8, None, PLAT_8X8_1, 61.0), FIXTURE1: Case(STAGE_8X8, 1, None, 58.5),
++       GPTP1: Case(STAGE_8X8, 1, None, 61.5, IMG_GPTP_1), GPTP2: Case(STAGE_8X8, 2, None, 66.0, IMG_GPTP_2),
++       PRODUCT_GPTP: Case(STAGE_8X8, None, PLAT_8X8_1_GPTP, 64.5)}
+ #: What the ledger must hold for each: the symbols that make an image that point, and its tiles.
+-HELD = {FIXTURE: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16)), 60.5),
+-        PLATFORM: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_2)), 63.0),
+-        PRODUCT: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1)), 58.5),
+-        GPTP1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8), ("image_gptp", IMG_GPTP_1)), 59.0),
+-        GPTP2: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16), ("image_gptp", IMG_GPTP_2)), 64.0),
+-        PRODUCT_GPTP: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1_GPTP)), 62.0)}
++HELD = {FIXTURE: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16)), 62.5),
++        PLATFORM: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_2)), 65.0),
++        PRODUCT: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1)), 61.0),
++        FIXTURE1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8)), 58.5),
++        GPTP1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8), ("image_gptp", IMG_GPTP_1)), 61.5),
++        GPTP2: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16), ("image_gptp", IMG_GPTP_2)), 66.0),
++        PRODUCT_GPTP: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1_GPTP)), 64.5)}
+ #: (what, override, image), each refused by `budget`: the point half a tile past its tiles, its image's other
+ #: points at its tiles and within the budget, the other override's image, an image carrying one of its two
+ #: symbols, and names the ledger does not hold.
+ REFUSED = (
+-    ("its own image at 61.0 RAMB36, half a tile past its 60.5", FIXTURE, OWN[FIXTURE]._replace(tiles=61.0)),
+-    ("the size fixture's 1x1 one-interface image at 60.5", FIXTURE, Case(STAGE_1X1, 1, None, 60.5)),
+-    ("the size fixture's 1x1 two-interface image at 60.5", FIXTURE, Case(STAGE_1X1, 2, None, 60.5)),
+-    ("the size fixture's 8x8 one-interface image at 60.5", FIXTURE, Case(STAGE_8X8, 1, None, 60.5)),
+-    ("an 8x8 image with no image_allocation at 60.5", FIXTURE, Case(STAGE_8X8, None, None, 60.5)),
++    ("its own image at 63.0 RAMB36, half a tile past its 62.5", FIXTURE, OWN[FIXTURE]._replace(tiles=63.0)),
++    ("the size fixture's 1x1 one-interface image at 62.5", FIXTURE, Case(STAGE_1X1, 1, None, 62.5)),
++    ("the size fixture's 1x1 two-interface image at 62.5", FIXTURE, Case(STAGE_1X1, 2, None, 62.5)),
++    ("the size fixture's 8x8 one-interface image at 62.5", FIXTURE, Case(STAGE_8X8, 1, None, 62.5)),
++    ("an 8x8 image with no image_allocation at 62.5", FIXTURE, Case(STAGE_8X8, None, None, 62.5)),
+     ("the size fixture's 1x1 one-interface image within the budget", FIXTURE, Case(STAGE_1X1, 1, None, 56.0)),
+-    ("the platform's 8x8 two-interface image at 60.5", FIXTURE, OWN[PLATFORM]._replace(tiles=60.5)),
+-    ("its own image at 63.5 RAMB36, half a tile past its 63.0", PLATFORM, OWN[PLATFORM]._replace(tiles=63.5)),
+-    ("the platform's 1x1 one-interface image at 63.0", PLATFORM, Case(STAGE_1X1, None, PLAT_1X1_1, 63.0)),
+-    ("the platform's 1x1 two-interface image at 63.0", PLATFORM, Case(STAGE_1X1, None, PLAT_1X1_2, 63.0)),
+-    ("the platform's 8x8 one-interface image at 63.0", PLATFORM, Case(STAGE_8X8, None, PLAT_8X8_1, 63.0)),
+-    ("an image with the point's ctrl_plat and the 1x1 stage at 63.0", PLATFORM,
+-     Case(STAGE_1X1, None, PLAT_8X8_2, 63.0)),
+-    ("an 8x8 image with no ctrl_plat at 63.0", PLATFORM, Case(STAGE_8X8, None, None, 63.0)),
++    ("the platform's 8x8 two-interface image at 62.5", FIXTURE, OWN[PLATFORM]._replace(tiles=62.5)),
++    ("its own image at 65.5 RAMB36, half a tile past its 65.0", PLATFORM, OWN[PLATFORM]._replace(tiles=65.5)),
++    ("the platform's 1x1 one-interface image at 65.0", PLATFORM, Case(STAGE_1X1, None, PLAT_1X1_1, 65.0)),
++    ("the platform's 1x1 two-interface image at 65.0", PLATFORM, Case(STAGE_1X1, None, PLAT_1X1_2, 65.0)),
++    ("the platform's 8x8 one-interface image at 65.0", PLATFORM, Case(STAGE_8X8, None, PLAT_8X8_1, 65.0)),
++    ("an image with the point's ctrl_plat and the 1x1 stage at 65.0", PLATFORM,
++     Case(STAGE_1X1, None, PLAT_8X8_2, 65.0)),
++    ("an 8x8 image with no ctrl_plat at 65.0", PLATFORM, Case(STAGE_8X8, None, None, 65.0)),
+     ("the platform's 1x1 one-interface image within the budget", PLATFORM, Case(STAGE_1X1, None, PLAT_1X1_1, 56.0)),
+-    ("the size fixture's 8x8 two-interface image at 63.0", PLATFORM, OWN[FIXTURE]._replace(tiles=63.0)),
+-    ("its own image at 59.0 RAMB36, half a tile past its 58.5", PRODUCT, OWN[PRODUCT]._replace(tiles=59.0)),
+-    ("the platform's 1x1 one-interface image at 58.5", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_1, 58.5)),
+-    ("the platform's 1x1 two-interface image at 58.5", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_2, 58.5)),
+-    ("the platform's 8x8 two-interface image at 58.5", PRODUCT, OWN[PLATFORM]._replace(tiles=58.5)),
+-    ("an image with the point's ctrl_plat and the 1x1 stage at 58.5", PRODUCT,
+-     Case(STAGE_1X1, None, PLAT_8X8_1, 58.5)),
+-    ("an 8x8 image with no ctrl_plat at 58.5", PRODUCT, Case(STAGE_8X8, None, None, 58.5)),
+-    ("the size fixture's 8x8 one-interface image at 58.5", PRODUCT, Case(STAGE_8X8, 1, None, 58.5)),
+-    ("the platform's 8x8 one-interface gPTP image at 58.5", PRODUCT, OWN[PRODUCT_GPTP]._replace(tiles=58.5)),
+-    ("the size fixture's 8x8 two-interface image, a name the ledger does not hold", "8x8-one-interface",
++    ("the size fixture's 8x8 two-interface image at 65.0", PLATFORM, OWN[FIXTURE]._replace(tiles=65.0)),
++    ("its own image at 61.5 RAMB36, half a tile past its 61.0", PRODUCT, OWN[PRODUCT]._replace(tiles=61.5)),
++    ("the platform's 1x1 one-interface image at 61.0", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_1, 61.0)),
++    ("the platform's 1x1 two-interface image at 61.0", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_2, 61.0)),
++    ("the platform's 8x8 two-interface image at 61.0", PRODUCT, OWN[PLATFORM]._replace(tiles=61.0)),
++    ("an image with the point's ctrl_plat and the 1x1 stage at 61.0", PRODUCT,
++     Case(STAGE_1X1, None, PLAT_8X8_1, 61.0)),
++    ("an 8x8 image with no ctrl_plat at 61.0", PRODUCT, Case(STAGE_8X8, None, None, 61.0)),
++    ("the size fixture's 8x8 one-interface image at 61.0", PRODUCT, Case(STAGE_8X8, 1, None, 61.0)),
++    ("its own image at 59.0 RAMB36, half a tile past its 58.5", FIXTURE1, OWN[FIXTURE1]._replace(tiles=59.0)),
++    ("the size fixture's 8x8 two-interface image at 58.5", FIXTURE1, OWN[FIXTURE]._replace(tiles=58.5)),
++    ("the size fixture's 1x1 one-interface image at 58.5", FIXTURE1, Case(STAGE_1X1, 1, None, 58.5)),
++    ("an 8x8 image with no image_allocation at 58.5", FIXTURE1, Case(STAGE_8X8, None, None, 58.5)),
++    ("the platform's 8x8 one-interface image at 58.5", FIXTURE1, OWN[PRODUCT]._replace(tiles=58.5)),
++    ("the platform's 8x8 one-interface gPTP image at 61.0", PRODUCT, OWN[PRODUCT_GPTP]._replace(tiles=61.0)),
++    ("the size fixture's 8x8 two-interface image, a name the ledger does not hold", "1x1-one-interface",
+      OWN[FIXTURE]),
+-    ("the image of the point it names, a name the ledger does not hold", "8x8-one-interface",
+-     Case(STAGE_8X8, 1, None, 60.5)),
++    ("the image of the point it names, a name the ledger does not hold", "1x1-one-interface",
++     Case(STAGE_1X1, 1, None, 56.5)),
+     ("the platform's 8x8 two-interface image, a name the ledger does not hold", "platform-1x1-one-interface",
+      OWN[PLATFORM]),
+     ("the platform's 1x1 one-interface image, a name the ledger does not hold", "platform-1x1-one-interface",
+@@ -198,13 +217,17 @@ def planted() -> list[tuple[str, dict[str, ctrl_memory.Ledgered]]]:
+              ("the platform's entry without ctrl_plat", PLATFORM, {"symbols": (stage,)}),
+              ("the platform's entry at the 8x8 one-interface ctrl_plat", PLATFORM,
+               {"symbols": (stage, ("ctrl_plat", PLAT_8X8_1))}),
+-             ("the platform's entry at 63.5 RAMB36", PLATFORM, {"tiles": 63.5}),
++             ("the platform's entry at 65.5 RAMB36", PLATFORM, {"tiles": 65.5}),
+              ("the size fixture's entry without image_allocation", FIXTURE, {"symbols": (stage,)}),
+-             ("the size fixture's entry at the platform's 63.0", FIXTURE, {"tiles": 63.0}),
++             ("the size fixture's entry at the platform's 65.0", FIXTURE, {"tiles": 65.0}),
++             ("the size fixture's one-interface entry without image_allocation", FIXTURE1, {"symbols": (stage,)}),
++             ("the size fixture's one-interface entry at 59.0 RAMB36", FIXTURE1, {"tiles": 59.0}),
++             ("the size fixture's one-interface entry at the two-interface allocation", FIXTURE1,
++              {"symbols": (stage, ("image_allocation", 16))}),
+              ("the product entry without ctrl_plat", PRODUCT, {"symbols": (stage,)}),
+              ("the product entry at the 1x1 one-interface ctrl_plat and stage", PRODUCT,
+               {"symbols": ((ctrl_memory.STAGE_SYMBOL, STAGE_1X1), ("ctrl_plat", PLAT_1X1_1))}),
+-             ("the product entry at 59.0 RAMB36", PRODUCT, {"tiles": 59.0}),
++             ("the product entry at 61.5 RAMB36", PRODUCT, {"tiles": 61.5}),
+              ("the product entry at the two-interface ctrl_plat", PRODUCT,
+               {"symbols": (stage, ("ctrl_plat", PLAT_8X8_2))}),
+              ("the one-interface gPTP entry without image_gptp", GPTP1, {"symbols": (stage, ("image_allocation", 8))}),
+diff --git a/sw/litex/test_ctrl_memory.py b/sw/litex/test_ctrl_memory.py
+index 9c65993a6d..0f12967826 100644
+--- a/sw/litex/test_ctrl_memory.py
++++ b/sw/litex/test_ctrl_memory.py
+@@ -13,9 +13,9 @@ block RAM the SoC builds from them. This file grades nine things:
+      image is accepted and its rom contents are the bytes placed at their load addresses. Every rule in
+      `ctrl_memory.RULES` has a planted defect that must be refused by that rule, among them a truncated ELF, writable
+      data running in rom, a CPU with other origins and a load segment carrying fewer bytes than its sections claim.
+-     The budget boundary is pinned: 56.0 RAMB36 is accepted and 56.5 refused. Each ledgered point (ctrl_memory.LEDGERED,
+-     ctrl_memory_ledger.py: the 8x8 images, two-interface, the platform's one-interface, and the gPTP ones) plans its
+-     60.5, 63.0, 58.5, 59.0, 64.0 or 62.0 by name, and through
++     The budget boundary is pinned: 56.0 RAMB36 is accepted and 56.5 refused. Each ledgered point (LEDGERED,
++     ctrl_memory_ledger.py: the size fixture's and the platform's 8x8 images, two interfaces then one, and the gPTP
++     ones) plans its 62.5, 65.0, 58.5, 61.0, GPTP1_TILES, GPTP2_TILES or PRODUCT_GPTP_TILES by name, and through
+      add_ctrl_memory at its own entry by its symbols (#923's ruling), and is refused without its override and half a
+      tile past, through add_ctrl_memory too; add_ctrl_memory refuses an unledgered image past 56, and the product
+      image with a ctrl_plat of another size. Each override is refused on every other point, on the others' images and
+@@ -103,9 +103,9 @@ RAM = ctrl_memory.RAM.origin
+ LARGEST_NEED = 112_208
+ #: The words of the power-of-two window the SoC decodes for a 224 KiB region (adr[29:16] in the export).
+ WINDOW = (1 << (ctrl_memory.BUDGET_BYTES - 1).bit_length()) // 4
+-#: The shipping 1x1 shape, which stages 3,454 bytes; the 8x8 shape stages 13,594 (KLJ3, #823).
++#: The shipping 1x1 shape, which stages 3,454 bytes; the 8x8 shape stages 14,250 (KLJ3, #823; #584).
+ SOC_CONFIG = ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"
+-STAGE_1X1, STAGE_8X8 = 3454, 13594
++STAGE_1X1, STAGE_8X8 = 3454, 14250
+ PAIRING = "--ctrl-mailbox and --ctrl-firmware go together"
+ MODULES = {"ctrl_memory": ctrl_memory, "milan_soc": milan_soc}
+ 
+@@ -223,12 +223,12 @@ def image(tmp: Path, layout: Layout) -> ctrl_memory.Image:
+ 
+ 
+ def ledger_elf(tmp: Path, case: ledgers.Case) -> Path:
+-    """A ledger case written: the good image with seven tiles of .text more and of .bss less, still 56 RAMB36,
+-    then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 64.5, half a tile past
+-    the two-interface gPTP image's 64.0 (five tiles reached 63.5, the platform's 63.0 and half a tile)."""
++    """A ledger case written: the good image with eight tiles of .text more and of .bss less, still 56 RAMB36,
++    then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 66.5, half a tile past
++    the two-interface gPTP image's 66.0 (#884; seven reached 65.5, the platform's 65.0 and half a tile, #977)."""
+     return elf(tmp, GOOD._replace(stage=case.stage, interfaces=case.interfaces, plat=case.plat, gptp=case.gptp,
+-                                  text=GOOD.text + 14 * GRANULE,
+-                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 14) * GRANULE))
++                                  text=GOOD.text + 16 * GRANULE,
++                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 16) * GRANULE))
+ 
+ 
+ def soc_plan(path: Path) -> object:
+@@ -338,9 +338,10 @@ def ledger_arms(problems: list[str], tmp: Path) -> None:
+     point and image, an unknown name) are refusal_arms rows under `budget`.
+     """
+     held = {name: (p.symbols, p.tiles) for name, p in ctrl_memory.LEDGERED.items()}
+-    check(problems, held == ledgers.HELD, f"the ledger holds the ruled points, the 8x8 two-interface images at 60.5 "
+-                                          f"and 63.0, the platform's one-interface image at 58.5, and the gPTP "
+-                                          f"images at 59.0, 64.0 and 62.0 ({held})")
++    check(problems, held == ledgers.HELD, f"the ledger holds the ruled points, the size fixture's 8x8 images at "
++                                          f"58.5 and 62.5 and the platform's at 61.0 and 65.0, with one and two "
++                                          f"interfaces, and the gPTP images at GPTP1_TILES, GPTP2_TILES and "
++                                          f"PRODUCT_GPTP_TILES ({held})")
+     for holds, what in ledgers.facts(partial(ledger_elf, tmp)):
+         check(problems, holds, what)
+     for holds, what in ledgers.product_facts(partial(ledger_elf, tmp), soc_plan):
+@@ -612,16 +613,16 @@ SOC_ARGV: list[str] = []
+ 
+ 
+ def soc_argv() -> list[str]:
+-    """The shipping 1x1 config's argv from the end-station builder, its output written first."""
++    """The 1x1 config's all-fabric argv, its output written first; each case adds the split's flags (#665)."""
+     if not SOC_ARGV:
+         sys.path.insert(0, str(ROOT / "sw/builder"))
+         try:
+             import endstation_builder as eb
+         except SystemExit as exc:     # the builder exits when PyYAML is absent
+             raise RuntimeError(f"the end-station builder cannot load: {exc}") from exc
+-        cfg = eb.load_config(str(SOC_CONFIG))
++        cfg = eb.with_placement(eb.load_config(str(SOC_CONFIG)), "all-fabric")
+         with contextlib.redirect_stdout(None):
+-            eb.build(str(SOC_CONFIG))
++            eb.build(str(SOC_CONFIG), placement="all-fabric")
+         SOC_ARGV.extend(eb.emit_soc_argv(cfg) + ["--entity-gen-dir", str(ROOT / "configs/generated" / cfg["name"])])
+     return SOC_ARGV
+ 
+diff --git a/tb/verilator/ctrl_service_budget/README.md b/tb/verilator/ctrl_service_budget/README.md
+index 52eb0bab0b..2e657c44b8 100644
+--- a/tb/verilator/ctrl_service_budget/README.md
++++ b/tb/verilator/ctrl_service_budget/README.md
+@@ -88,7 +88,7 @@ The table's per-pass share section gives each group's work passes, those over th
+ 
+ **A save in a composed window.**
+ [`save_window.py`](save_window.py)'s groups, named `backlog-adp@<phase>-<k>`, open `backlog-adp`'s window, the heaviest the harness stages, while a save of the saved-state store is in each of its flash phases (#665).
+-A SET_NAME 1.5 s into the window's 2 s wait for MAAP starts the save, and the bind the window needs is persisted and joins it, so the save's first-dirty window runs beside that wait and its capture, seal and erase, a step a pass (#920), follow the window's set-up.
++A SET_NAME 1.5 s into the window's 2 s wait for MAAP starts the save, and the bind the window needs after that wait is persisted and joins it: its binding record's 100 ms window (#1009) ends the save's first-dirty window 100 ms after the bind, and the capture, seal and erase, a step a pass (#920), follow the window's set-up.
+ Each phase starts at a flash event of that save, which the stimulus waits for (`wait flash`): the erase for the blank check, the first page program for the program phase, and 2 ms with no program after the last one for the verify.
+ `grade.save_phase` refuses a window that did not open inside its phase of the first save, read off the save's page programs in the log's `FLASHOP` lines alone, since its read-backs run in passes the log gives only as their run's longest: after the erase and before the first page, within 2 ms of a page or before a later one (an aged window's flood paces a page every other aged step, 60 ms apart), or 2 ms or more after the last one.
+ A save in flight takes a step in every pass that took no input and has room (#920; `nvm_store.c`, `nvm_store_step`), so the blank check and the verify read back 128 bytes in every such pass, about 1 ms each, and their windows open 2 ms into the phase at eight phases 0.125 ms apart; the program phase issues a page in every other pass, so its windows open at eight phases 0.25 ms apart. A window's records then hold the step off but for its age limit, as before.
+@@ -134,11 +134,43 @@ Each miss is named by its group and fails the run whatever the options record (`
+ Three planted defects (`save_window.PLANTS`) are save controls (`build.SAVE_CONTROLS`), each caught by its group's miss: `store-names-past-256-lost` (a record past the first 256 ids never reaches the store, as before #920), `store-step-only-owed` (the store steps only when a centisecond owes it, caught at 8x8/1if, where the burst is not durable within 5 s at that pace) and `store-next-save-waits` (the change in flight's next save waits for its window).
+ The capture's join has no control here: with it left out, a change behind the cursor is the next save's, which starts at the first idle step, and the burst is still durable within 5 s at both points (7 saves where the join makes 6 at 8x8/1if, the latest name 1,366.7 ms after its response), so no group's target sees it; the store's units hold it (`test_nvm_write.cpp`, `capture_joins`).
+ 
++**A binding change from its response to durable, with the part's busy times (#1009).**
++[`bind_save.py`](bind_save.py)'s groups run at the one-interface points and time a command from its response (the TX commit with its sequence_id, which must be SUCCESS) to the first durable save whose container holds the sink's binding record as the command left it.
++Milan v1.2 5.5.3.5.3 saves the binding parameters before the BIND_RX_RESPONSE and 5.3.8.3 counts the started and stopped state with them; the store captures a binding record 100 ms after its class's first change and every other record 1,000 ms after its first (DR2a), and each save writes the container whole, one erase.
++`save-bind` sends BIND_RX, STOP_STREAMING, START_STREAMING and UNBIND_RX to sink 0 of an idle store, each 1.2 s after the one before: each must be durable within 800 ms of its response, by one save of its own begun after its window, with no save in flight at its response.
++`save-bind-burst` binds and unbinds every sink in turn, 64 commands 10 ms apart: each sink's last command must be durable within the bound below, and the burst takes at most its cap of saves, one erase each, which the run reports.
++`save-bind-in-<arrival>` sends a BIND_RX during a SET_NAME's save, one group an arrival: just after the capture (`capture`, at the seal's first CRC call, `wait call`), in the seal, the erase, the blank check, the program phase and the verify, early and late in each.
++Its response must come in its arrival's phase (`bind_save.phase_of`, read off the save's CALL and FLASHOP lines), the save in flight must not hold the bind, the run must be that save and the bind's own, and the bind must be durable within the rest of one save and one save: 950 ms at 8x8/1if and 450 ms at 1x1/1if, #1009's stated bound for a bind that arrives during another save.
++A run of a bind group models the part's erase and page-program times (`BUDGET_FLASH_US`, 120 ms and 0.5 ms; `bind_save.environment` sets them for those groups alone and no other group's run has them), the log's `SUMMARY` line records them, and a run under other times is refused.
++A save is durable only when its read-backs after its last page cover every programmed byte, each counted once (`save_grade.read_back`); the testbench ends a run of reads at each erase and page program, so no line's reads come from both sides of a write, and a log whose reads span one is refused (`save_grade.in_order`).
++Every miss is named by its group and fails the run (`run.burst_misses`); the run prints a `BIND` line for each group and the table a section.
++[`selftest_bind.py`](selftest_bind.py) grades synthetic logs of each rule and [`selftest_mutants_bind.py`](selftest_mutants_bind.py) plants a defect in each, the verify's byte coverage among them.
++At the head of #1009's step 1, from each command's response to durable:
++
++| Group | 8x8/1if | 1x1/1if | Bound |
++|---|---:|---:|---:|
++| `save-bind`: BIND_RX, STOP_STREAMING, START_STREAMING, UNBIND_RX, the latest | 550.5 ms | 304.5 ms | 800 ms |
++| `save-bind-in-capture`, just after the save in flight's capture | 891.2 ms | 395.0 ms | 950 / 450 ms |
++| `save-bind-in-<arrival>`, the other nine | 552.8 to 880.3 ms | 298.5 to 392.9 ms | 950 / 450 ms |
++| `save-bind-burst`, each sink's last command, the latest | 646.4 ms | 306.5 ms | 950 / 450 ms |
++| `save-bind-burst`, its saves, one erase each | 2 | 4 | at most 3 / 4 |
++
+ **A retried notice under sustained input.**
+ [`notice_window.py`](notice_window.py)'s groups, `notice-retried-<k>`, time a change notice whose observation port does not answer and then answers.
+ The time runs from the port's answer to the notice's last recipient's commit, against its 20 ms: min(T_svc, the 24 ms notification ceiling), with no extra budget at a retry ([FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing); THE RETRY in `ctrl_loop.h`, #665).
+ Groups `notice-every-<k>` and `notice-burst-<k>` run every notice the model holds pending at once, each its own row, in the `answering-every-port` arm: 40 at 8x8/2if and 12 at 1x1/1if, the second with the composed burst 6 ms after the answer.
+ The first commit is held to `AECP_QUEUED_FIRST_MS` from its port's answer, 20 ms at 1x1/1if and 22 ms at 8x8/2if, and every row to `AECP_QUEUED_MS` (`notice_window.queued_first_ms` and `queued_ms` read them from the headers), and `run.notice_misses` fails the run on either whatever its options record.
++
++**The records that register a peer's Talkers (#977).**
++[`register_window.py`](register_window.py)'s two groups bind every STREAM_INPUT to its own stream first (BIND_RX and the talker's PROBE_TX_RESPONSE), so the receive filter keeps that StreamID's Talker declarations.
++`srp-register` then sends, on every interface, one MRPDU declaring every input's Talker Advertise, JoinIn (`srp.register_advertise`): each Registrar MT to IN, each attribute created with its indication and its observation.
++`srp-register-burst` runs, on interface 0 and on every receive channel's flood at its contract rate (`save_window.arrivals`), the fastest registering burst the MRP state machines allow: a peer's participant transmits at most three MRPDUs in any 1.5 x JoinTime (IEEE 802.1Q-2018 10.7.11), JoinTime at least 180 ms (Milan v1.2 Table 4.3), so three triples, each at least 270 ms after the one before and 1 ms ahead of one of ACMP's flood bursts, the SRP flood burst after it three records fewer.
++Each MRPDU declares every input's Talker JoinIn, Advertise and Failed alternating, so each record replaces the other kind (IEEE 802.1Q-2018 35.2.6; lwSRP's `attr_replaces`) and the replaced one leaves at once (Milan v1.2 4.2.7.2.2): every record registers every input anew; the last triple opens with the peer's LeaveAll on the kind registered then and its re-declaration of every input.
++Its probes are each triple's three records (`srp.register_burst`, each to its pass's end within T_svc, since the drain charges a registering record its registrations and it may wait for a slice that holds it), our MRPDU after the third (`srp.register_tx`, a JoinTime's wait, from the same commit: a probe's start `rxc:<channel>:<name>` names another probe's frame) and the last record of ACMP's and of AECP's next flood burst (`acmp.register_burst`, `aecp.register_burst`).
++Each SRP record's apply is held to its charge (`poll_grade.RECORD`; #977, its ruling of 2026-11-23, item 4): the unit, and for a frame of the group's own `CTRL_LOOP_SRP_REG_US` for each Talker value it can register, counted from its bytes as `srp_mbx.c`'s `rx_charge` counts them (`poll_grade.talker_values`); the k-th `srp_mbx:receive` takes SRP's k-th committed record, whose tag names the frame.
++Where a registration's re-declarations stay in THE TRANSMIT's build slice (1x1/1if, where `CTRL_LOOP_DECLARE_ALONE` is 0 and the registration cost is set), each build pass of either group that commits a Listener Message is held to its stated cost by name, a `re-declaring build` pass over it a STATED finding, and a registering group with none is refused, so the hold is never vacuous (`whole_grade.redeclared`; #977, the answer to its round 2's first question).
++With the drain's charge, THE SETTLE and, at 8x8/1if, the re-declarations in a slice of their own, no pass of either group is over THE SHARE at either point, every record is within T_svc and within its charge, and every slice is within its stated length: on round 3's image the longest SRP slice is 123,359 CPU cycles and THE TRANSMIT's build 131,717 of 147,500 at 8x8/1if, and 81,096 and 39,035 of 95,000 at 1x1/1if; the walk after a registering record, which the sink index confines to its StreamID's lane, is 681 and 408 cycles at most, within its stated 120 and 35 us ([the ruling](https://github.com/kebag-logic/milan-fpga/issues/977#issuecomment-7091882145), item 5).
++
+ **THE SHAPES** ([`shape_costs.py`](shape_costs.py); [#894's ruling on its round 7](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6867393730), item (b)).
+ `ctrl_loop.h` states tier 2's slice, THE TRANSMIT's builds, an SRP record's cost, THE RETRY's round costs (a round's cold start and a refused attempt's), and two bounds in ms, the last queued notice's (`CTRL_LOOP_QUEUED_MS`, which `AECP_QUEUED_MS` is) and THE TRANSMIT's MRPDU by every source (`CTRL_LOOP_TX_MS`), for each static shape the image builder states; `shape_costs.py` names a point whose round costs fall back to the interface count's ([#894's round 3 ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6878014227), item 1).
+ A shape is its interfaces, `MBX_N_IF`, and the talker sources and listener sinks that `srp_entity.py` writes from the configuration into the shape header every unit of an image is compiled with (`CTRL_SRP_SOURCES`, `CTRL_SRP_SINKS`).
+@@ -201,16 +233,16 @@ The testbench traces a pass's first and last firmware poll and every item ([`pol
+ [`egress_ledger.py`](egress_ledger.py) holds the rows the egress decides to their ledger ([#894's held-egress ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6871343905), item (a)).
+ `backlog-owed`'s seven rows are set by the scenario's 60 ms egress hold, which no CPU lever moves: they miss their budget at every point, and a run with `--record-budget-findings` records every miss and fails none.
+ [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) charges TX backpressure to the service budget, so they stay recorded misses, not passes, and a new or larger miss fails the leg.
+-- **The ledger** (`LEDGER`) is derived at 8x8/1if, the one point that has one, by #894's round-6 ruling: each figure is the scenario's egress hold (`HOLD_MS`, read from `scenario.py`'s `backlog-owed` group) plus the service behind it at its measurement (`MEASURED`, the larger of the merged image's and the composed image's, `MERGED` and `COMPOSED`, by [#894's ruling of 2026-11-16](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6914952893) on the composition with #901, item 1) plus 5 %, rounded up to 0.01 ms (`figure`). [Section 13](../../../docs/design/SPLIT_CONTROL_MEMORY.md#the-shapes-and-8x81if)'s table states both measurements and the figures; the self-test holds the table to the tool, row for row and figure for figure, and the derivation to the rule, computed apart.
++- **The ledger** (`LEDGER`) is derived at 8x8/1if, the one point that has one, by #894's round-6 ruling: each figure is the scenario's egress hold (`HOLD_MS`, read from `scenario.py`'s `backlog-owed` group) plus the service behind it at its measurement (`MEASURED`, the largest of five images' measurements: the merged image's and the composed image's, `MERGED` and `COMPOSED`, by [#894's ruling of 2026-11-16](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6914952893) on the composition with #901, item 1; the Listener copies' image's, `LISTENED`, by [its ruling of 2026-11-17](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6934688411); and the flip train's and the lwSRP pin merge's, `TRAIN` and `PINNED`, by [#992's ruling of 2026-11-24](https://github.com/kebag-logic/milan-fpga/pull/992#issuecomment-7146658362), item 1) plus 5 %, rounded up to 0.01 ms (`figure`). [Section 13](../../../docs/design/SPLIT_CONTROL_MEMORY.md#the-shapes-and-8x81if)'s table states the five measurements and the figures; the self-test holds the table to the tool, row for row and figure for figure, and the derivation to the rule, computed apart.
+ - **A larger miss.** A measured instance of a ledger row over its figure fails, by as little as one cycle of the bus, whatever its name; so does one never released or answered, whose time is a lower bound.
+ - **A new miss.** A budget miss of any other row fails, and so do a ledger row with no measured instance and any instance not measured.
+ - **Its inputs** are the harness's own: a results directory's group grades, whose figures are exact to 10 ns, beside its run's `results.json`, whose refusals fail (a group the harness refused has no grade of its own), or a run's log, whose `BUDGET` lines name every instance over its budget to 1 us. A row read from a log is held at the most its printed figure can be, so one printed at its ledger figure fails, and a log must end in its run's summary, with no refusal and one `BUDGET` line a budget miss.
+-- `egress_ledger.py --selftest` runs its controls in its own process and as a process of their own, whose exit status is the verdict. The unchanged ledger passes, and each row one cycle over its figure, and 36.76 ms over, exits 1 naming it. It refuses fourteen mutants, among them one that waives a ledger row by its name whatever its size, one that reads no run's refusals, a figure with no 5 % on its service, the 5 % taken on the hold too, a hold not the scenario's, and a figure at the merged image's measurement where the composed one is larger.
++- `egress_ledger.py --selftest` runs its controls in its own process and as a process of their own, whose exit status is the verdict. The unchanged ledger passes, and each row one cycle over its figure, and 36.76 ms over, exits 1 naming it. It refuses eighteen mutants, among them one that waives a ledger row by its name whatever its size, one that reads no run's refusals, a figure with no 5 % on its service, the 5 % taken on the hold too, a hold not the scenario's, a figure at the merged image's measurement where the composed one is larger, and a figure at an earlier image's measurement where the train's or the pin merge's is larger.
+ 
+ [`load_grade.py`](load_grade.py) is the long-window load of every source at its stated arrival bound (#665, the round 24 ruling, item 2): each source's rate, a contract rate or a protocol timer, its clause in the module's term list and its value read from the tree, times its stated cost, at 1x1/1if, 8x8/2if and 32x32/2if.
+ Its stated costs are `poll_grade.STATED_US`'s for the polls and `ctrl_loop.h`'s for THE TRANSMIT's builds and THE STEP at the two harness points, and its own `STATED_US` for the records, the events and a centisecond's consumers there and for every cost at 32x32/2if, measured on the 32x32 simulation shape (#859).
+ That is the column at this tree's TSN stack pin. A second, `STATED_US_DONOR`, is measured with tsn-c-stack #32 applied at the pin in a scratch build (the ACMP core walking only the sinks an entry changed), each cost stated at every point. The gate holds 1x1/1if in both columns, the pin's being the image that merges and the donor's the load the pin move owes (#665), each named in what it finds (`load_grade.COLUMNS`), and reports both.
+-A pass's own cost is no source and is reported beside the load. The ceiling is 0.70 (#665, the round 25 ruling, item 4); the gate holds it at 1x1/1if, for merge, at the pin and with tsn-c-stack #32. 32x32/2if is reported, not held: the more-compute image, #872 (decision D, #665 issuecomment-6759183115; the round 26 ruling, issuecomment-6779973927, item 6), with the compute its load with tsn-c-stack #32 would need for 0.70. A point over its ceiling fails the gate, and so does a term the load counts with no source in the term list, SRP's retries where the tree states no rule that bounds them (`RETRY_RULE`), or a column whose name is bound to another table than its own (`load_grade.unbound`: the pin's name to `STATED_US`, the donor's to `STATED_US_DONOR`, by identity), which would print each `HELD` line with the other column's load:
++A pass's own cost is no source and is reported beside the load, but for the binding changes and loss completions a registering record defers into later passes, the `deliveries` term (`load_grade.py`; its controls in `load_deliveries.py`). The ceiling is 0.70 (#665, the round 25 ruling, item 4); the gate holds it at 1x1/1if, for merge, at the pin and with tsn-c-stack #32. 32x32/2if is reported, not held: the more-compute image, #872 (decision D, #665 issuecomment-6759183115; the round 26 ruling, issuecomment-6779973927, item 6), with the compute its load with tsn-c-stack #32 would need for 0.70. A point over its ceiling fails the gate, and so does a term the load counts with no source in the term list, SRP's retries where the tree states no rule that bounds them (`RETRY_RULE`), or a column whose name is bound to another table than its own (`load_grade.unbound`: the pin's name to `STATED_US`, the donor's to `STATED_US_DONOR`, by identity), which would print each `HELD` line with the other column's load:
+ 
+ ```sh
+ python3 -B tb/verilator/ctrl_service_budget/load_grade.py --check
+@@ -231,7 +263,7 @@ In R4 SRP's records are THE DRAIN's first, so every one that arrives before the
+ A retained SRP record's retry is counted at the retry's own rule, at most one a centisecond (`srp_mbx.c`), so one before the window's first centisecond and one after each, and one a pass (`rows_grade.retained_retries`), in R4 alone: a retained record holds SRP's channel, each up to `SRP_RX_RETRY_MS`, which is SRP's storage rule and not the CPU's service, so SRP's own rows, R5 and R6, are solved with no record of theirs refused for storage and count neither that hold nor the retry (`rows_grade.RETAINED_ROWS`).
+ The fabric's datapath change records, COUNTERS_CHANGED, AVB_INFO_CHANGED, AS_PATH_CHANGED and AMAP_LIVE_WRITE, are not counted, each named with its reason (`rows_grade.EXCLUDED`): no group stages them, so no cost of theirs is stated, and the notices they mark are counted.
+ `rows_grade.rule_findings` holds these rules against the tree at every point: the retry's rule as `srp_mbx.c` states it (`load_grade.RETRY_RULE`), R4's retries and SRP records against the rules' own counts at several windows (`rows_grade.rule_windows`: under, at and over each row's bound on SRP's 2 ms refill grid; each solved row's W at the point, off it; and a microsecond either side of R4's 20 ms bound plus R4's own record, the window at which the refill at that bound is the first R4's record no longer precedes, so a window off by a record or more counts an SRP record fewer or more there), no retry in an SRP row, and every event type of the contract counted or excluded; `flip_grade.py --check` prints what it finds.
+-R4 is held to tier 1's 20 ms, R5 and R6 to SRP's 90 ms, the first queued notice to 20 ms and the last to 125 ms, these two at `aecp_mbx.h`'s `AECP_QUEUED_FIRST_MS` and `AECP_QUEUED_MS`. At 1x1/1if the last is held to 130 ms, `AECP_QUEUED_MS` there, for the built design's row, 127.31 ms by every source at the slice rule's 950 us once its notice path was restated as the owner decided on 2026-11-20 ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-7044585511), ruling item 4; the owner's bound stays 140 ms; 140 ms for 136.65 ms by [#895's ruling of 2026-11-15](https://github.com/kebag-logic/milan-fpga/issues/895#issuecomment-6892130675), item 1, before it; 135 ms on AECP's REBOOT's merge on #894's head, #871, and 130 ms on #894's head by [#894's amendment](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6862465874) to its contingent ruling's item 2): [`queued_bound.py`](queued_bound.py) derives it, the built design's row rounded up to the next 5 ms and never over 140 ms, and the flip check refuses any other statement (`queued_bound.controls`).
++R4 is held to tier 1's 20 ms, R5 and R6 to SRP's 90 ms, the first queued notice to 20 ms and the last to 125 ms, these two at `aecp_mbx.h`'s `AECP_QUEUED_FIRST_MS` and `AECP_QUEUED_MS`. At 1x1/1if the last is held to 135 ms, `AECP_QUEUED_MS` there, for the built design's row, 132.95 ms by every source at the slice rule's 950 us with its AECP notice item at 165 us ([#977's ruling of 2026-11-26](https://github.com/kebag-logic/milan-fpga/issues/977#issuecomment-7180135694), item 1; 130 ms for 127.31 ms once its notice path was restated as the owner decided on 2026-11-20, [#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-7044585511), ruling item 4; the owner's bound stays 140 ms; 140 ms for 136.65 ms by [#895's ruling of 2026-11-15](https://github.com/kebag-logic/milan-fpga/issues/895#issuecomment-6892130675), item 1, before it; 135 ms on AECP's REBOOT's merge on #894's head, #871, and 130 ms on #894's head by [#894's amendment](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6862465874) to its contingent ruling's item 2): [`queued_bound.py`](queued_bound.py) derives it, the built design's row rounded up to the next 5 ms and never over 140 ms, and the flip check refuses any other statement (`queued_bound.controls`).
+ The flip at 1x1/1if must pass the check at that point; with the built design it passes there, every row within its bound ([section 13](../../../docs/design/SPLIT_CONTROL_MEMORY.md#the-tiers)), and fails at 8x8/2if, whose rows by every source are reported, not held, by the [owner's decision of 2026-11-12](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6814835849), owed to #872; with `--design as-built` it fails at 1x1/1if at R4:
+ 
+ ```sh
+@@ -327,7 +359,7 @@ python3 -B tb/verilator/ctrl_service_budget/run.py --point 1x1 \
+ - `valid-destinations` (#895) makes the fixture's ACMP source port report each source's destination as the target platform's does: valid once MAAP holds its interface's range, at base + n (Milan v1.2 5.5.4.1).
+   Its first group, `srp-talker` ([`talker_window.py`](talker_window.py)), sends a PROBE_TX for every source once MAAP holds the ranges: each is answered SUCCESS, its DA gate opens, and SRP declares its Talker Advertise at once, the row `srp.talker_declare.s<n>` on the source's interface, from the command's commit to SRP's next frame, with a JoinTime's wait (200 ms, IEEE 802.1Q-2018 10.7.4.1), since a declaration leaves at its participant's next transmit opportunity, as the `srp` group's Domain row states. With no Listener the 15 s probe window then closes every gate, and SRP withdraws every Talker.
+   Its second group, `srp-talker-loss`, probes every source the same way, then makes each interface lose its range: a peer ANNOUNCEs it from a MAC for which `compare_MAC` is FALSE (IEEE 1722-2016 Table B.7, B.3.6.4), so MAAP restarts on a new range, its DA gate closes, and SRP withdraws that interface's Talkers, the row `srp.talker_loss` from the ANNOUNCE's commit to MAAP's new PROBE and SRP's Leave, with the same wait.
+-  The new range waits two nominal longest LeaveAll periods, about 30 s (#951), so no Advertise follows within the group.
++  The new range is declared two nominal longest LeaveAll periods less a JoinTime and THE TRANSMIT's term after the Leave's request, about 29.7 s (#951, #956), so no Advertise follows within the group.
+   Its third group, `srp-talker-held`, probes every source the same way, then sends a bridge's Listener Ready for each source's stream (the row `srp.listener_ready.s<n>`), so SRP licenses every source and each build carries every Talker declaration beside a registered Listener, the build THE SHAPES state THE TRANSMIT's costs at (#894's ruling of 2026-11-16 on its round-8 stop, item 3). It then holds a save under every receive channel at its refill rate (`save_window.loaded`), long enough that a LeaveAll timer runs out under the load at 8x8/1if (`mrpdu_grade.py`'s `leaveall` row).
+   Those declaration and withdrawal passes are given whole to THE TRANSMIT, so `whole_grade.py` holds them to its stated build cost and `share.py` to the share; arm A's fixture reports no destination, so no arm A group declares a Talker.
+ - `talker-notices` (#936) is `valid-destinations` with the face block's stream observation answering zeroed values at every attempt, as `answering-ports`' does, so a STREAM_OUTPUT's GET_STREAM_INFO notice is built at its first attempt.
+@@ -388,7 +420,8 @@ That is a CI change, outside this lane.
+   It has the split placement's caches (`milan_soc.ctrl_cpu_args`: the 16 KiB two-way fetch L1 and the coherent 8 KiB data cache), or the `--fetch-l1` selection, where `none` is the CPU cacheless on both sides.
+   The DMA port the shipping image has is kept; the split placement's record mover is its only master.
+ - **The firmware memory** is `milan_soc.add_ctrl_memory`, the split placement's, built from the linked image.
+-  At `8x8` its plan is held to the ledgered point's tiles, `ctrl_memory.LEDGERED`'s 60.5 RAMB36 (`split_soc.ledgered_plan`; 59.0 until the arms on the size fixture, with GET_AS_PATH's read composed on SRP's Talker declarations, needed 59.5, #897, then each arm's measured tiles: 60.0 with the map edits' commit, #923, and 60.5 with the largest legal record's cut on the composed train, its `answering-ports` arm 131,128 B of `rom`).
++  At `8x8` its plan is held to the ledgered point's tiles, `ctrl_memory.LEDGERED`'s 62.5 RAMB36 (`split_soc.ledgered_plan`; 59.0 until the arms on the size fixture, with GET_AS_PATH's read composed on SRP's Talker declarations, needed 59.5, #897, then each arm's measured tiles: 60.0 with the map edits' commit, #923, 60.5 with the largest legal record's cut on the composed train, its `answering-ports` arm 131,128 B of `rom`, 61.0 with the SRP drain's charge, #977, its `declaring-outputs` arm 133,688 B, then 62.0 and 62.5 with #977's later images, ROM debt owed to the hybrid XIP lane's issue).
++  At `8x8-1if` it is held to the one-interface entry's 58.5 (#977: 56.5 for the fixture's own image, 132,816 B of `rom`, and 57.0 for its arms, `declaring-outputs` 133,600 B, then 58.0 and 58.5 with #977's later images, ROM debt owed to the hybrid XIP lane's issue).
+ - **The mailbox** is this harness's own instance of `KL_mbx` behind `KL_mbx_wb`, with CtrlMailbox's hookup.
+   `KL_mbx_wb` reaches it through the split placement's record mover (`milan_soc.CtrlMailboxDma`, #665), whose CSR bank sits where the image addresses it (`ctrl_build.SPLIT_MBX_DMA_BASE`).
+   The host-port pads are `KL_mbx`'s side, so the mover's ring accesses are observed with the CPU's; the mover holds each request's fields through its answer, as `KL_mbx_wb` does.
+@@ -412,7 +445,7 @@ That is a CI change, outside this lane.
+ - **timer0** is LiteX's timer.
+ 
+ The linked image is a size fixture.
+-Its saved-state flash port is compiled against the split SoC's own map ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6493622258)): `build.flash_map` exports `milan_soc.py --ctrl-mailbox --ctrl-firmware` for the point's config, and [`gen_flash_port.py`](../../../sw/firmware/ctrl_nvm/plat/gen_flash_port.py) writes the command master's, `timer0`'s and the flash window's addresses from that export's `csr.csv` (`ctrl_srp_image.py --flash-map`).
++Its saved-state flash port is compiled against the split SoC's own map ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6493622258)): `build.flash_map` exports `milan_soc.py --ctrl-mailbox --ctrl-firmware` for the point's config, naming the point's image in place of the one a split config's argv names (`build.split_argv`), and [`gen_flash_port.py`](../../../sw/firmware/ctrl_nvm/plat/gen_flash_port.py) writes the command master's, `timer0`'s and the flash window's addresses from that export's `csr.csv` (`ctrl_srp_image.py --flash-map`).
+ The SoC places those devices from the same map, its `spiflash` bank laid out as the split SoC's, and refuses a build whose own `csr.csv` places a register the port uses, or the flash window, elsewhere (`split_soc.map_deviations`).
+ The mailbox's address is still a placeholder, read from the fixture's own sources:
+ 
+@@ -774,6 +807,45 @@ At 8x8/2if the figures are interface 0's, then interface 1's.
+ | MAAP ANNOUNCE | 1.50 (4.23) | 4.17 (8.86) / 2.90 (9.41) | 64 / 65 |
+ | MAAP conflicting PROBE -> DEFEND | 0.71 (2.02) | 1.72 (8.05) / 1.97 (8.23) | 47 / 48 |
+ 
++The Talkers SRP keeps for StreamIDs no binding holds (#969; `srp_mbx.c` `keep_talker`, `count_kept`) run in a group
++of their own, `srp-kept` ([`kept_window.py`](kept_window.py)), in arm A at every point. On every interface it
++declares every STREAM_INPUT's Talker Advertise in one MRPDU before any binding (the fixture binds none), so each is
++kept; one of them leaves, and past its leave timer a receive of one stream more than the inputs counts the kept
++again after the block's return, keeps one in the freed place and refuses the rest past the bound; the LeaveAll
++timer then runs out with the kept present: the LeaveAll itself carries none of them (its txLA! takes each, observed
++and not declared, to LO with only an optional [s], IEEE 802.1Q-2018 Table 10-3), and the next MRPDU answers it with
++In for each from LO (s, 10.7.6.5), the build that encodes the kept values (2 values at 1x1, 9 at 8x8, both
++measured); `mrpdu_grade.py`'s LeaveAll row grades the LeaveAll's owner and deadline. After a link down and up, a
++reset, every input's Talker Failed in one MRPDU is kept. Beside it on the same image, `srp-bound`
++is the bound path the base has: every input bound to its own stream through BIND_RX and the talker's
++PROBE_TX_RESPONSE, then the same MRPDU, as a bridge re-declares the bound Talkers after any LeaveAll.
++
++A record that registers more than one or two Talkers is past `CTRL_LOOP_SRP_UNIT_US`, on that bound path as for the
++kept ones. That cost was owed to [#977](https://github.com/kebag-logic/milan-fpga/issues/977) (the owner's ruling on
++#969, 2026-11-22, [amended 2026-11-23](https://github.com/kebag-logic/milan-fpga/issues/969#issuecomment-7116192252)),
++and #977 charges it: the drain charges each record the unit plus `CTRL_LOOP_SRP_REG_US` for each Talker value its
++frame carries. [`kept_grade.py`](kept_grade.py) owes nothing and holds both groups to every condition, each breach a
++finding by name: both groups' logs are present and finished (no incomplete simulation, trap or bus error); every
++probe the point makes is marked, none other, and each has its record, its dearest within its charge
++(`poll_grade.record_limits`, from the group's own tagged frames, the record its own handler's span); every kept record
++costs no more than the bound record of its own interface on the same image within the measurement rule's 5 %
++(`record_classes.rule`; kept <= bound x 1.05), that record present, printed with both figures and the margin; no work
++pass of either group is over THE SHARE, nor any idle run's longest pass; every pass of both given whole to THE
++TRANSMIT's build, and every build of one MRPDU, is within its stated cost. A tier-2 slice of THE TRANSMIT's build is a
++build of one's only where `whole_grade.held` itself classes its pass so, by the pass's start (its round idle, not an
++aged step, at most one SRP frame); with nothing owed every slice over the slice stays a failure, a build of one's, one
++whose round did work or that is an aged step's, and a pass given whole to the build. THE SHARE is read from the logs
++graded, never from a result file beside them, so a stale, empty or absent `<group>.json` neither clears nor hides it.
++`run.py` gives its STATED and SHARE lines the same grade (`kept_grade.Disposition`, which owes nothing), and one of
++the two groups graded alone is a finding. `--selftest` breaks each condition in synthetic logs at 1x1/1if, through
++`held`, `Disposition` and the standalone entry point (33 checks), and each must be the finding it names: a record over
++its charge, a record whose tagged frame carries Talker values charged them (held at that charge, one cycle more a
++finding), kept 4 % over bound holds and 6 % over breaks, kept exactly bound + 5 % (105,000 against 100,000) holds and
++one cycle more breaks, a pass of either group over THE SHARE and a build of one over its stated cost are findings,
++nothing owed, and a pass given whole to THE TRANSMIT's build over the slice, a bound build of one over it whose round
++did work or that is an aged step's, and a build of one as long as a pass given whole each keep their slice lines
++failing (`run.py`'s own STATED lines).
++
+ ### Backlog rows
+ 
+ Every backlog group's composed window carries every receive channel's admitted burst at once and fifteen grandmaster changes, alternating the interfaces.
+@@ -1292,6 +1364,7 @@ Its checks:
+ - the fixture's digest, each of its seven rows with its pass bound and the records ahead, each loaded channel's first and last record served in its window, its worst pass and its composed maximum with the window's population and its release;
+ - a planted over-budget path (the recorded BIND_RX response moved past its 20 ms budget) must miss; the window with its MAAP record's commit deleted, and with that record also left out of its declaration, must be refused by name, and so must the window against a defined load one record smaller; with SRP's release deleted, SRP must be reported never released and the window must report its load unreleased;
+ - every clock conversion; T_svc, the ceilings and each family's budget, restated in [`selftest.py`](selftest.py) so a changed value or table fails;
++- before the fixture, [`model_counts.py`](model_counts.py) holds the published model count (`accesses`, the report's model column) of every ADP probe in the build-free group sets to the adapter's counts in `adp_mbx.h`. That covers all seven ADP paths that publish one: LINK_UP, GM_CHANGE, DISCOVER, TMR_DELAY, TMR_ADVERTISE and SHUTDOWN against their `ADP_MBX_LAT_*`, and LINK_DOWN against the 9 stated in `ADP_MBX_LAT_LINK`'s comment. An ADP count on any other path is a finding. The budget image wires no clock, so LINK_UP's count is the NOW_MS fallback's 12; the wired platform's LINK_UP is 11 and is not this harness's. Each path's count planted one short must be found at every instance;
+ - an exact-budget path passes and one bus cycle more misses;
+ - each family against min(T_svc, its ceiling): an SRP instance at its 20 ms bound fits, and one cycle over it and one at 21 ms miss; an AECP instance at 22 ms and a MAAP instance at 30 ms miss T_svc within their ceilings;
+ - W plus the budget passes, one cycle more misses within W plus the ceiling, and past that it is over the ceiling; for SRP, whose budget is its ceiling, one cycle past W plus 20 ms misses both;
+@@ -1434,7 +1507,7 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
+ | tables: misses are counted per probe instance only (earlier rule) | misses are counted per path and per probe instance |
+ | tables: a control instance is its own path (earlier rule) | a control instance is its functional path |
+ | tables: a starved instance is not its path's worst | a starved instance is its path's worst |
+-| build: the 1x1 point names the ledgered override too | the ledgered point is named at 8x8 with two interfaces only, as the planner ledgers it |
++| build: the 1x1 point names the ledgered override too | the ledgered points are named at 8x8 only, two interfaces and one (#977), as the planner ledgers them |
+ | build: a gPTP image is planned at the ledgered point of an image without it | a gPTP image's ledgered point is named at 8x8 only, at each interface count, as the planner ledgers it |
+ | grade: a burst stated an interface held at one interface's | a gPTP image's defined loads at one and two interfaces, restated |
+ | scenario: a gPTP image's composed windows carry no gptp records | every composed window's stimulus is its defined load |
+diff --git a/tb/verilator/ctrl_service_budget/build.py b/tb/verilator/ctrl_service_budget/build.py
+index 4b8ecf8869..4e231cbfc5 100644
+--- a/tb/verilator/ctrl_service_budget/build.py
++++ b/tb/verilator/ctrl_service_budget/build.py
+@@ -98,9 +98,11 @@ MUTATIONS = {
+                       'answering-later'),
+     # #665's planted age on the build: an MRPDU owed waits 300 passes before THE TRANSMIT's pass, so an MRPDU a
+     # timer owes is committed past its bound, CTRL_LOOP_TX_BOUND_MS (mrpdu_grade.BUDGET_MS, 49 ms; FR_NFR.md 3.4.1).
+-    'transmit-aged': ('srp/srp_mbx.c', '    return m->tx_due != 0u && !m->owed_len;\n',
+-                      '    static unsigned held;\n    held = m->tx_due != 0u ? held + 1u : 0u;\n'
+-                      '    return held > 300u && !m->owed_len;\n', ','.join(notice_window.names()), 'answering-later'),
++    'transmit-aged': ('srp/srp_mbx.c',
++                      '    return m->tx_owed != 0u && !m->owed_len && !m->loop->ticks_owed && !mbx_tick_pending();\n',
++                      '    static unsigned held;\n    held = m->tx_owed != 0u ? held + 1u : 0u;\n'
++                      '    return held > 300u && !m->owed_len && !m->loop->ticks_owed && !mbx_tick_pending();\n',
++                      ','.join(notice_window.names()), 'answering-later'),
+     **poll_items.PLANTS, **save_window.PLANTS, **talker_notice.PLANTS, **declaring_outputs.PLANTS,
+ }
+ #: The controls whose finding is a pass over the per-pass share with every row within its budget, not a row's miss.
+@@ -315,7 +317,9 @@ def mutated_source(out: Path, mutation: str | Plant) -> list[str]:
+ #: by its name, which this harness gives only its measurement of that point: the image
+ #: (ctrl_srp_image.py --ledgered-point) and the SoC plan (split_soc.ledgered_plan). The product SoC
+ #: build names none (#665; docs/design/SPLIT_CONTROL_MEMORY.md section 5).
+-LEDGERED_POINTS = {('endstation_ax7101_8x8', 2): '8x8-two-interfaces'}
++#: #584: the 8x8 image with one interface is a ledgered point too, since each STREAM_PORT_INPUT owns an AUDIO_CLUSTER.
++LEDGERED_POINTS = {('endstation_ax7101_8x8', 2): '8x8-two-interfaces',
++                   ('endstation_ax7101_8x8', 1): '8x8-one-interface'}
+ #: A gPTP image's point at 8x8 (#884's ruling of 2026-11-21, item 4: its memory accepted as ledgered debt, so the
+ #: 8x8 points are measured with gPTP in firmware); every other gPTP image is held to the budget.
+ GPTP_LEDGERED_POINTS = {('endstation_ax7101_8x8', 1): '8x8-one-interface-gptp',
+@@ -365,6 +369,23 @@ def firmware(out: Path, shape: str, n_if: int, mutation: str | Plant = 'none', v
+     return image / 'ctrl_app.elf'
+ 
+ 
++def split_argv(argv: list[str], elf: Path) -> list[str]:
++    """`argv` without the --ctrl-mailbox and --ctrl-firmware <image> it carries, then this image's pair once.
++    A split config's own argv names the builder's platform image (#665); the harness links its own, so the
++    export names exactly one image, and the result is the all-fabric config's argv with the pair appended."""
++    kept, skip = [], False
++    for k, arg in enumerate(argv):
++        if skip or arg == '--ctrl-mailbox':
++            skip = False
++            continue
++        if arg == '--ctrl-firmware' and k + 1 == len(argv):
++            raise RuntimeError('the config argv ends in --ctrl-firmware with no image')
++        skip = arg == '--ctrl-firmware'
++        if not skip:
++            kept.append(arg)
++    return [*kept, '--ctrl-mailbox', '--ctrl-firmware', str(elf)]
++
++
+ def soc_export(out: Path, shape: str, elf: Path) -> Path:
+     """The split SoC as milan_soc.py exports it for the shape's config with this image
+     (--ctrl-mailbox --ctrl-firmware, no software, as test_ctrl_memory.py drives it): the directory
+@@ -375,10 +396,11 @@ def soc_export(out: Path, shape: str, elf: Path) -> Path:
+     config = ROOT / 'configs' / (shape + '.yaml')
+     with contextlib.redirect_stdout(io.StringIO()):
+         eb.build(str(config))
+-    argv = [*eb.emit_soc_argv(eb.load_config(str(config))), '--entity-gen-dir', str(ROOT / eb.GEN_CONFIG_DIR / shape)]
++    argv = split_argv([*eb.emit_soc_argv(eb.load_config(str(config))), '--entity-gen-dir',
++                       str(ROOT / eb.GEN_CONFIG_DIR / shape)], elf)
+     soc = out / 'soc'
+-    run([sys.executable, '-B', str(ROOT / 'sw/litex/milan_soc.py'), *argv, '--ctrl-mailbox', '--ctrl-firmware',
+-         str(elf), '--no-compile-software', '--output-dir', str(soc)], out / 'soc.log', cwd=ROOT / 'sw/litex')
++    run([sys.executable, '-B', str(ROOT / 'sw/litex/milan_soc.py'), *argv, '--no-compile-software',
++         '--output-dir', str(soc)], out / 'soc.log', cwd=ROOT / 'sw/litex')
+     return soc
+ 
+ 
+@@ -772,7 +794,9 @@ def verilate(build_dir: Path, spec: dict, table: dict[str, int], jobs: int) -> N
+         raise RuntimeError(f'the mailbox instances leave ports unconnected (verilate.log, PINMISSING): {missing}')
+     config_header(build_dir, spec, table, observers.member_paths(native),
+                   code_modules(Path(spec['elf']).with_name('ctrl_app.map')))
+-    run(['make', f'-j{jobs}', '-C', str(native), '-f', 'Vsim.mk', 'Vsim'], build_dir / 'make.log')
++    # OPT_FAST: Verilator's rule for sim_main.cpp puts OPT_FAST (default -Os) after -CFLAGS, so without it the
++    # testbench compiles for size; -O3 as the model (2.5-5 % less CPU on the 8x8/1if fixture, the same output).
++    run(['make', f'-j{jobs}', '-C', str(native), '-f', 'Vsim.mk', 'Vsim', 'OPT_FAST=-O3'], build_dir / 'make.log')
+ 
+ 
+ #: The source trees the image is compiled from (ctrl_srp_image.py: the control firmware and
+diff --git a/tb/verilator/ctrl_service_budget/scenario.py b/tb/verilator/ctrl_service_budget/scenario.py
+index 7fc110fdd6..db3164cc41 100644
+--- a/tb/verilator/ctrl_service_budget/scenario.py
++++ b/tb/verilator/ctrl_service_budget/scenario.py
+@@ -261,14 +261,14 @@ def probe_answer(interface: int, status: int = 0) -> str:
+ 
+ 
+ def advertised(g: Group, p: Point) -> None:
+-    """Links up, then each interface's startup ENTITY_AVAILABLE (TMR_DELAY 0 to 2 s, 5.6.3.5.2)."""
++    """Links up, then each interface's first ENTITY_AVAILABLE within 4.2 s (LINK_UP's TMR_DELAY, 0 to 4 s)."""
+     adp = CH['adp']
+     ifs = range(p.interfaces)
+-    g.together([(Probe(f'adp.link_up.if{i}', 'LINK_UP', 'adp', f'pad:LINK:{i}', [f'arm:{i}'], accesses=11),
++    g.together([(Probe(f'adp.link_up.if{i}', 'LINK_UP', 'adp', f'pad:LINK:{i}', [f'arm:{i}'], accesses=12),
+                  [f'link {i} 1']) for i in ifs], [f'tmr {i} 1 within {300 * MS}' for i in ifs], settle='')
+     g.together([(Probe(f'adp.tmr_delay.if{i}', 'TMR_DELAY expiry', 'adp', f'deadline:{i}',
+                        [f'tx:{adp}', f'arm:{i}'], accesses=39, expect=f'adp_available:{i}'), []) for i in ifs],
+-               [f'tx {adp} {p.interfaces} within {2200 * MS}', f'cycles {20 * MS}'])
++               [f'tx {adp} {p.interfaces} within {4200 * MS}', f'cycles {20 * MS}'])
+ 
+ 
+ def adp_groups(p: Point) -> list[Group]:
+@@ -278,26 +278,26 @@ def adp_groups(p: Point) -> list[Group]:
+     every = lambda what: [what.format(i=i) for i in ifs]
+ 
+     out = []
+-    g = Group('adp-link', sim_ms=2800)
++    g = Group('adp-link', sim_ms=4800)
+     ready(g, p, link=False)
+     advertised(g, p)
+     g.together([(Probe(f'adp.link_down.if{i}', 'LINK_DOWN', 'adp', f'pad:LINK:{i}', [f'cancel:{i}'], accesses=9),
+                  [f'link {i} 0']) for i in ifs], [f'tmr {i} 2 within {300 * MS}' for i in ifs])
+     out.append(g)
+-    g = Group('adp-gm', sim_ms=2800)
++    g = Group('adp-gm', sim_ms=4800)
+     ready(g, p, link=False)
+     advertised(g, p)
+     g.together([(Probe(f'adp.gm_change.if{i}', 'GM_CHANGE', 'adp', f'pad:GM:{i}', [f'arm:{i}'], accesses=11),
+                  [f'gm {i} 0a0b0c0dfffe0e{i:02x} 0']) for i in ifs], [f'tmr {i} 1 within {300 * MS}' for i in ifs])
+     out.append(g)
+-    g = Group('adp-discover', sim_ms=2800)
++    g = Group('adp-discover', sim_ms=4800)
+     ready(g, p, link=False)
+     advertised(g, p)
+     disc = f.adp(f.ADP_DISCOVER, 0, CTL_MAC, f.Adp(valid_time=0))
+     g.together([(Probe(f'adp.discover.if{i}', 'RCV_ADP_DISCOVER', 'adp', f'rxc:{adp}', [f'arm:{i}'], accesses=31),
+                  [f'frame {i} {disc.hex()}']) for i in ifs], [f'tmr {i} 1 within {300 * MS}' for i in ifs])
+     out.append(g)
+-    g = Group('adp-advertise', sim_ms=7800)
++    g = Group('adp-advertise', sim_ms=9800)
+     ready(g, p, link=False)
+     advertised(g, p)
+     g.together([(Probe(f'adp.tmr_advertise.if{i}', 'TMR_ADVERTISE expiry', 'adp', f'deadline:{i}', [f'arm:{i}'],
+@@ -890,7 +890,7 @@ def control_groups(p: Point) -> list[Group]:
+     """The planted over-budget control's path: RCV_ADP_DISCOVER in WAITING to its TMR_DELAY arm, made by ADP's receive
+     handler after its work. The ordinary image fits T_svc; build.py's slow-adp-rx must miss it, by name."""
+     adp = CH['adp']
+-    g = Group('control', sim_ms=2800)
++    g = Group('control', sim_ms=4800)
+     ready(g, p, link=False)
+     advertised(g, p)
+     disc = f.adp(f.ADP_DISCOVER, 0, CTL_MAC, f.Adp(valid_time=0))
+@@ -941,7 +941,7 @@ def fixture_groups(p: Point) -> list[Group]:
+     acmp, adp, aecp, srp = CH['acmp'], CH['adp'], CH['aecp'], CH['srp']
+     g = Group('fixture', sim_ms=2500)
+     ready(g, p, link=False)
+-    g.probe(Probe('fixture.link_up.if0', 'LINK_UP', 'adp', 'pad:LINK:0', ['arm:0'], accesses=11,
++    g.probe(Probe('fixture.link_up.if0', 'LINK_UP', 'adp', 'pad:LINK:0', ['arm:0'], accesses=12,
+                   path='adp.link_up'),
+             'link 0 1', wait=f'tmr 0 1 within {300 * MS}')
+     g.add(f'wait cycles {100 * MS}', 'wait quiet 3 within 2000000')
+@@ -990,11 +990,12 @@ def fixture_groups(p: Point) -> list[Group]:
+ 
+ def all_groups(p: Point, build: dict) -> list[Group]:
+     """Every group of a point's build, longest first; the shutdown-entry variant has only its own."""
+-    import gptp_group, held  # #884's gPTP groups and #917's held record: both modules import this one
++    # #884's gPTP groups, #917's held record, #969's kept Talkers, #977's registering records: each imports this module
++    import gptp_group, held, kept_window, register_window
+     if build.get('variant') == 'shutdown-entry':
+         return shutdown_groups(p)
+-    groups = [*acmp_groups(p), *adp_groups(p), *aecp_groups(p, build), *aecp_fanout_groups(p, build),
+-              *reboot_group.groups(p, build), *maap_groups(p), *srp_groups(p), *backlog_groups(p), *control_groups(p),
+-              *save_window.groups(p, build), *datapath_window.groups(p), *long_notice.groups(p, build), *held.groups(p),
+-              *gptp_group.groups(p, build)]
++    groups = [*acmp_groups(p), *adp_groups(p), *aecp_groups(p, build), *aecp_fanout_groups(p, build), *maap_groups(p),
++              *reboot_group.groups(p, build), *srp_groups(p), *kept_window.groups(p), *backlog_groups(p),
++              *control_groups(p), *save_window.groups(p, build), *datapath_window.groups(p),
++              *long_notice.groups(p, build), *held.groups(p), *register_window.groups(p), *gptp_group.groups(p, build)]
+     return sorted(groups, key=lambda g: -g.sim_ms) + (fixture_groups(p) if p.interfaces == 1 else [])
+diff --git a/tb/verilator/ctrl_service_budget/selftest.py b/tb/verilator/ctrl_service_budget/selftest.py
+index 97a22fdd21..82bfc572cf 100644
+--- a/tb/verilator/ctrl_service_budget/selftest.py
++++ b/tb/verilator/ctrl_service_budget/selftest.py
+@@ -735,16 +735,17 @@ def reuse_checks() -> list[Check]:
+ 
+ 
+ def build_checks() -> list[Check]:
+-    """The ledgered point is named at its own point only, and every labelled arm and control plant
+-    applies to the checkout's sources (each a scratch copy, never the tree)."""
+-    sys.path.insert(0, str(HERE.parents[2] / 'sw/litex'))
++    """Each ledgered point is named at its own point only, every labelled arm and control plant applies to the
++    checkout's sources (scratch copies, never the tree), and the split SoC argv names one image (#665)."""
++    sys.path[:0] = [str(HERE.parents[2] / 'sw/litex'), str(HERE.parents[2] / 'sw/builder')]
+     import ctrl_memory
++    import endstation_builder as eb
+     named = {label: build.ledgered_point(*run.POINTS[label]) for label in sorted(run.POINTS)}
+     others = {(shape, n): build.ledgered_point(shape, n) for shape, _ in run.POINTS.values() for n in (1, 2)
+               if (shape, n) not in run.POINTS.values()}
+-    out = [('the ledgered point is named at 8x8 with two interfaces only, as the planner ledgers it',
+-            named == {'1x1': None, '8x8': '8x8-two-interfaces', '8x8-1if': None} and
+-            named['8x8'] in ctrl_memory.LEDGERED and not any(others.values()), f'{named}; other points {others}'),
++    out = [('the ledgered points are named at the 8x8 points only (#584: with one interface too), as planned',
++            named == {'1x1': None, '8x8': '8x8-two-interfaces', '8x8-1if': '8x8-one-interface'} and not any(
++                others.values()) and {named['8x8'], named['8x8-1if']} <= set(ctrl_memory.LEDGERED), f'{named}{others}'),
+            gptp_point_check(build, run.POINTS, ctrl_memory.LEDGERED)]
+     with tempfile.TemporaryDirectory() as tmp:
+         failed = []
+@@ -756,6 +757,11 @@ def build_checks() -> list[Check]:
+                 failed.append(str(error))
+         out.append(("every labelled arm and control plant applies to the checkout's sources", not failed,
+                     '; '.join(failed)))
++    for cfg in (eb.load_config(str(build.ROOT / f'configs/endstation_ax7101_{s}.yaml')) for s in ('1x1_tdm8', '8x8')):
++        got, fabric = build.split_argv(eb.emit_soc_argv(cfg), Path('x.elf')), eb.emit_soc_argv(eb.with_placement(
++            cfg, 'all-fabric'))
++        out.append((f"{cfg['name']}: the split SoC argv names the harness image once, after the all-fabric argv",
++                    got == [*fabric, '--ctrl-mailbox', '--ctrl-firmware', 'x.elf'], str(got[len(fabric) - 1:])))
+     return out
+ 
+ 
+diff --git a/tb/verilator/milan_dp/sim_split.cpp b/tb/verilator/milan_dp/sim_split.cpp
+index 5445dc0414..7a151ce077 100644
+--- a/tb/verilator/milan_dp/sim_split.cpp
++++ b/tb/verilator/milan_dp/sim_split.cpp
+@@ -85,6 +85,9 @@ class Tb {
+                 aw_take_ = d_->s_axi_awvalid && d_->s_axi_awready;
+                 w_take_ = d_->s_axi_wvalid && d_->s_axi_wready;
+                 b_take_ = d_->s_axi_bvalid && d_->s_axi_bready;
++                ar_take_ = d_->s_axi_arvalid && d_->s_axi_arready;
++                r_take_ = d_->s_axi_rvalid && d_->s_axi_rready;
++                r_data_ = d_->s_axi_rdata;
+                 tx_take_ = d_->tx_tvalid && d_->tx_tready;
+                 tx_data_ = d_->tx_tdata;
+                 tx_keep_ = d_->tx_tkeep;
+@@ -109,7 +112,7 @@ class Tb {
+         d_->rx_tvalid = 0;
+         d_->tx_tready = 1;
+         d_->link_up = 1;
+-        // the CSR window is idle but for csr_wr: no request, every response taken
++        // the CSR window is idle but for csr_wr and csr_rd: no request, every response taken
+         d_->s_axi_awvalid = 0;
+         d_->s_axi_wvalid = 0;
+         d_->s_axi_arvalid = 0;
+@@ -156,6 +159,19 @@ class Tb {
+             ++fail_;
+         }
+     }
++    //! One read of the datapath's CSR window (AXI4-Lite on dp_clk); returns the word once its response is taken.
++    //! The bound covers the defaults sweep after reset, during which the window takes no read.
++    std::uint32_t csr_rd(std::uint16_t addr) {
++        d_->s_axi_araddr = addr;
++        d_->s_axi_arvalid = 1;
++        const std::uint64_t r0 = r_count_;
++        for (int i = 0; i < 2000 && r_count_ == r0; ++i) sys(1);
++        if (r_count_ == r0) {
++            std::printf("FAIL CSR read at 0x%x never answered\n", addr);
++            ++fail_;
++        }
++        return r_word_;
++    }
+ 
+     //! Queue a frame for the MAC's receive side, little lane order.
+     void mac_rx(const std::vector<std::uint8_t>& f) {
+@@ -233,6 +249,11 @@ class Tb {
+         if (aw_take_) d_->s_axi_awvalid = 0;
+         if (w_take_) d_->s_axi_wvalid = 0;
+         if (b_take_) ++b_count_;
++        if (ar_take_) d_->s_axi_arvalid = 0;
++        if (r_take_) {
++            r_word_ = r_data_;
++            ++r_count_;
++        }
+         if (tap_beat_ && !tap_q_.empty()) tap_q_.pop_front();
+         if (tap_q_.empty()) {
+             d_->tap_tvalid = 0;
+@@ -280,6 +301,11 @@ class Tb {
+     bool w_take_ = false;
+     bool b_take_ = false;
+     std::uint64_t b_count_ = 0;
++    bool ar_take_ = false;
++    bool r_take_ = false;
++    std::uint32_t r_data_ = 0;
++    std::uint32_t r_word_ = 0;
++    std::uint64_t r_count_ = 0;
+     bool tx_take_ = false;
+     bool tx_last_ = false;
+     std::uint64_t tx_data_ = 0;
+@@ -902,6 +928,16 @@ void check_dp_drops(Tb& tb) {
+                 lost);
+ }
+ 
++//! The split image's identity (#665, docs/ARCHITECTURE_HW_SW_SPLIT.md section 7): the datapath built with
++//! CTRL_SPLIT_P = 1 reads VERSION major 0x0003 over the one minor, where an all-fabric one reads 0x0002_0060
++//! (milan_dp's sim_main.cpp), and the ID word is the block's in both.
++void check_identity(Tb& tb) {
++    tb.check_eq("[ID] the split datapath's ID reads 'MILN'", tb.csr_rd(0x000), 0x4D494C4Eu);
++    const std::uint32_t version = tb.csr_rd(0x004);
++    tb.check_eq("[ID] the split datapath reads VERSION 0x0003_0060", version, 0x00030060u);
++    tb.check_eq("[ID] the split datapath reads VERSION major 0x0003 (VERSION >> 16)", version >> 16, 0x0003u);
++}
++
+ }  // namespace
+ 
+ int main(int argc, char** argv) {
+@@ -921,6 +957,7 @@ int main(int argc, char** argv) {
+     check_tap(tb);
+     check_tap_drops(tb);
+     check_dp_drops(tb);
++    check_identity(tb);
+ #ifdef SPLIT_GPTP_SW
+     check_gptp(tb);
+ #endif
+diff --git a/tb/verilator/milan_dp/tb_split_top.sv b/tb/verilator/milan_dp/tb_split_top.sv
+index a0b742d194..4c56db7697 100644
+--- a/tb/verilator/milan_dp/tb_split_top.sv
++++ b/tb/verilator/milan_dp/tb_split_top.sv
+@@ -30,6 +30,7 @@ module tb_split_top
+   import KL_mbx_pkg::*;
+ #(
+   parameter int SPLIT_P = 1,    //! the datapath's CTRL_SPLIT_P
++  parameter int N_STREAMS_P = 1, //! the datapath's N_STREAMS (#948: 8 for the twin's 8x8 fan-out leg)
+   parameter bit GPTP_SW_P = 1'b0  //! the datapath's GPTP_SW_EN_P: gPTP in firmware (make split-sw, #884)
+ ) (
+   input  wire                     sys_clk,
+@@ -350,7 +351,8 @@ module tb_split_top
+     .m_status_bad_frame(), .m_status_good_frame());
+ 
+   // ---- the split datapath ----------------------------------------------------------
+-  milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0), .GPTP_SW_EN_P(GPTP_SW_P)) u_dp (
++  milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0),
++                   .GPTP_SW_EN_P(GPTP_SW_P)) u_dp (
+     .axis_clk(dp_clk), .axis_resetn(dp_rst_n), .gtx_clk(dp_clk), .gtx_resetn(dp_rst_n),
+     .clk_audio_i(dp_clk), .clk_tdm_i(dp_clk), .i_ps_clk(dp_clk), .i_mmcm_locked(1'b1),
+     .s_axis_mac_rx_tdata(rx_tdata), .s_axis_mac_rx_tkeep(rx_tkeep), .s_axis_mac_rx_tvalid(rx_tvalid),

@@ -1,0 +1,979 @@
+{
+ "group": "maap",
+ "probes": [
+  {
+   "probe": "maap.probe1.if0",
+   "row": "first PROBE (LINK_UP)",
+   "family": "maap",
+   "interface": 0,
+   "path": [
+    "maap.probe1",
+    0
+   ],
+   "start_sys": 11902260,
+   "end_sys": 11917116,
+   "sys_cycles": 14856,
+   "cpu_cycles": 14856,
+   "ms": 0.14856,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 49513,
+   "bound_ms": 0.49513,
+   "bound_within_budget": true,
+   "pass_cycles": 49513,
+   "pass_instr": 9421,
+   "pass_mbx_accesses": 55,
+   "pass_fetch_share": 0.75,
+   "pass_fetch_wait_share": 0.3401,
+   "pass_regions": {
+    "rom": [
+     210,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     23,
+     32
+    ],
+    "csr": [
+     0,
+     9,
+     6
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5370,
+    "mbx": 4874,
+    "ctrl_loop": 4867,
+    "ctrl_app_aecp": 4156,
+    "ctrl_mem": 4154,
+    "srp_mbx": 3998
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.probe2.if0",
+   "row": "PROBE retransmission (TMR expiry)",
+   "family": "maap",
+   "interface": 0,
+   "path": [
+    "maap.probe_retransmission",
+    0
+   ],
+   "start_sys": 67500065,
+   "end_sys": 67530516,
+   "sys_cycles": 30451,
+   "cpu_cycles": 30451,
+   "ms": 0.30451,
+   "wait_ms": 0.0,
+   "passes": 2,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 67300,
+   "bound_ms": 0.673,
+   "bound_within_budget": true,
+   "pass_cycles": 38720,
+   "pass_instr": 7965,
+   "pass_mbx_accesses": 43,
+   "pass_fetch_share": 0.7101,
+   "pass_fetch_wait_share": 0.2522,
+   "pass_regions": {
+    "rom": [
+     120,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     21,
+     22
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5704,
+    "ctrl_loop": 4123,
+    "ctrl_app_aecp": 4122,
+    "mbx": 3831,
+    "maap": 3329,
+    "ctrl_mem": 2981
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.probe3.if0",
+   "row": "PROBE retransmission (TMR expiry)",
+   "family": "maap",
+   "interface": 0,
+   "path": [
+    "maap.probe_retransmission",
+    0
+   ],
+   "start_sys": 121700065,
+   "end_sys": 121711521,
+   "sys_cycles": 11456,
+   "cpu_cycles": 11456,
+   "ms": 0.11456,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 34165,
+   "bound_ms": 0.34165,
+   "bound_within_budget": true,
+   "pass_cycles": 34165,
+   "pass_instr": 7605,
+   "pass_mbx_accesses": 37,
+   "pass_fetch_share": 0.6195,
+   "pass_fetch_wait_share": 0.1634,
+   "pass_regions": {
+    "rom": [
+     70,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     16,
+     21
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5229,
+    "ctrl_app_aecp": 3984,
+    "ctrl_loop": 3583,
+    "mbx": 3263,
+    "maap": 3010,
+    "srp_mbx": 2753
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.probe4.if0",
+   "row": "last PROBE retransmission (TMR expiry)",
+   "family": "maap",
+   "interface": 0,
+   "path": [
+    "maap.probe4",
+    0
+   ],
+   "start_sys": 179000065,
+   "end_sys": 179031596,
+   "sys_cycles": 31531,
+   "cpu_cycles": 31531,
+   "ms": 0.31531,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 81606,
+   "bound_ms": 0.81606,
+   "bound_within_budget": true,
+   "pass_cycles": 39746,
+   "pass_instr": 8920,
+   "pass_mbx_accesses": 63,
+   "pass_fetch_share": 0.5868,
+   "pass_fetch_wait_share": 0.1952,
+   "pass_regions": {
+    "rom": [
+     98,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     17,
+     46
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5370,
+    "mbx": 4886,
+    "ctrl_app_aecp": 4046,
+    "maap": 3999,
+    "ctrl_loop": 3728,
+    "maap_mbx": 3471
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.announce.if0",
+   "row": "ANNOUNCE (TMR expiry)",
+   "family": "maap",
+   "interface": 0,
+   "path": [
+    "maap.announce",
+    0
+   ],
+   "start_sys": 179000065,
+   "end_sys": 179033538,
+   "sys_cycles": 33473,
+   "cpu_cycles": 33473,
+   "ms": 0.33473,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 81606,
+   "bound_ms": 0.81606,
+   "bound_within_budget": true,
+   "pass_cycles": 39746,
+   "pass_instr": 8920,
+   "pass_mbx_accesses": 63,
+   "pass_fetch_share": 0.5868,
+   "pass_fetch_wait_share": 0.1952,
+   "pass_regions": {
+    "rom": [
+     98,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     17,
+     46
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5370,
+    "mbx": 4886,
+    "ctrl_app_aecp": 4046,
+    "maap": 3999,
+    "ctrl_loop": 3728,
+    "maap_mbx": 3471
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.defend.if0",
+   "row": "conflicting PROBE -> DEFEND",
+   "family": "maap",
+   "interface": 0,
+   "path": [
+    "maap.defend",
+    0
+   ],
+   "start_sys": 179127799,
+   "end_sys": 179140741,
+   "sys_cycles": 12942,
+   "cpu_cycles": 12942,
+   "ms": 0.12942,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "maap",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 32870,
+   "bound_ms": 0.3287,
+   "bound_within_budget": true,
+   "pass_cycles": 32870,
+   "pass_instr": 7558,
+   "pass_mbx_accesses": 32,
+   "pass_fetch_share": 0.5534,
+   "pass_fetch_wait_share": 0.1363,
+   "pass_regions": {
+    "rom": [
+     57,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     13,
+     19
+    ],
+    "csr": [
+     0,
+     8,
+     6
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5229,
+    "mbx": 3594,
+    "ctrl_loop": 3473,
+    "srp_mbx": 3415,
+    "ctrl_app_aecp": 3238,
+    "maap": 2933
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.probe1.if1",
+   "row": "first PROBE (LINK_UP)",
+   "family": "maap",
+   "interface": 1,
+   "path": [
+    "maap.probe1",
+    1
+   ],
+   "start_sys": 179229822,
+   "end_sys": 179244541,
+   "sys_cycles": 14719,
+   "cpu_cycles": 14719,
+   "ms": 0.14719,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 50490,
+   "bound_ms": 0.5049,
+   "bound_within_budget": true,
+   "pass_cycles": 50490,
+   "pass_instr": 9504,
+   "pass_mbx_accesses": 55,
+   "pass_fetch_share": 0.7491,
+   "pass_fetch_wait_share": 0.3367,
+   "pass_regions": {
+    "rom": [
+     212,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     23,
+     32
+    ],
+    "csr": [
+     0,
+     10,
+     6
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5579,
+    "mbx": 4970,
+    "ctrl_loop": 4884,
+    "ctrl_app_aecp": 4428,
+    "ctrl_mem": 4219,
+    "gptp": 4013
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.probe2.if1",
+   "row": "PROBE retransmission (TMR expiry)",
+   "family": "maap",
+   "interface": 1,
+   "path": [
+    "maap.probe_retransmission",
+    1
+   ],
+   "start_sys": 234800065,
+   "end_sys": 234816109,
+   "sys_cycles": 16044,
+   "cpu_cycles": 16044,
+   "ms": 0.16044,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 62211,
+   "bound_ms": 0.62211,
+   "bound_within_budget": true,
+   "pass_cycles": 34441,
+   "pass_instr": 7694,
+   "pass_mbx_accesses": 38,
+   "pass_fetch_share": 0.6207,
+   "pass_fetch_wait_share": 0.1667,
+   "pass_regions": {
+    "rom": [
+     72,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     17,
+     21
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5229,
+    "ctrl_app_aecp": 3984,
+    "ctrl_loop": 3579,
+    "mbx": 3444,
+    "ctrl_mem": 2868,
+    "maap": 2825
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.probe3.if1",
+   "row": "PROBE retransmission (TMR expiry)",
+   "family": "maap",
+   "interface": 1,
+   "path": [
+    "maap.probe_retransmission",
+    1
+   ],
+   "start_sys": 289000065,
+   "end_sys": 289028653,
+   "sys_cycles": 28588,
+   "cpu_cycles": 28588,
+   "ms": 0.28588,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 76201,
+   "bound_ms": 0.76201,
+   "bound_within_budget": true,
+   "pass_cycles": 34021,
+   "pass_instr": 7678,
+   "pass_mbx_accesses": 37,
+   "pass_fetch_share": 0.6228,
+   "pass_fetch_wait_share": 0.1664,
+   "pass_regions": {
+    "rom": [
+     71,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     16,
+     21
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5229,
+    "ctrl_app_aecp": 3984,
+    "ctrl_loop": 3589,
+    "mbx": 3184,
+    "maap": 2799,
+    "srp_mbx": 2746
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.probe4.if1",
+   "row": "last PROBE retransmission (TMR expiry)",
+   "family": "maap",
+   "interface": 1,
+   "path": [
+    "maap.probe4",
+    1
+   ],
+   "start_sys": 346300065,
+   "end_sys": 346313015,
+   "sys_cycles": 12950,
+   "cpu_cycles": 12950,
+   "ms": 0.1295,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 40282,
+   "bound_ms": 0.40282,
+   "bound_within_budget": true,
+   "pass_cycles": 40282,
+   "pass_instr": 8989,
+   "pass_mbx_accesses": 63,
+   "pass_fetch_share": 0.6012,
+   "pass_fetch_wait_share": 0.2061,
+   "pass_regions": {
+    "rom": [
+     104,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     17,
+     46
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5370,
+    "mbx": 5009,
+    "maap": 4151,
+    "ctrl_app_aecp": 4113,
+    "ctrl_loop": 3680,
+    "maap_mbx": 3575
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.announce.if1",
+   "row": "ANNOUNCE (TMR expiry)",
+   "family": "maap",
+   "interface": 1,
+   "path": [
+    "maap.announce",
+    1
+   ],
+   "start_sys": 346300065,
+   "end_sys": 346315001,
+   "sys_cycles": 14936,
+   "cpu_cycles": 14936,
+   "ms": 0.14936,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "events",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 40282,
+   "bound_ms": 0.40282,
+   "bound_within_budget": true,
+   "pass_cycles": 40282,
+   "pass_instr": 8989,
+   "pass_mbx_accesses": 63,
+   "pass_fetch_share": 0.6012,
+   "pass_fetch_wait_share": 0.2061,
+   "pass_regions": {
+    "rom": [
+     104,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     17,
+     46
+    ],
+    "csr": [
+     0,
+     3,
+     3
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5370,
+    "mbx": 5009,
+    "maap": 4151,
+    "ctrl_app_aecp": 4113,
+    "ctrl_loop": 3680,
+    "maap_mbx": 3575
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "maap.defend.if1",
+   "row": "conflicting PROBE -> DEFEND",
+   "family": "maap",
+   "interface": 1,
+   "path": [
+    "maap.defend",
+    1
+   ],
+   "start_sys": 346410017,
+   "end_sys": 346422853,
+   "sys_cycles": 12836,
+   "cpu_cycles": 12836,
+   "ms": 0.12836,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "maap",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 50.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 32649,
+   "bound_ms": 0.32649,
+   "bound_within_budget": true,
+   "pass_cycles": 32649,
+   "pass_instr": 7618,
+   "pass_mbx_accesses": 32,
+   "pass_fetch_share": 0.5446,
+   "pass_fetch_wait_share": 0.1323,
+   "pass_regions": {
+    "rom": [
+     55,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     13,
+     19
+    ],
+    "csr": [
+     0,
+     8,
+     6
+    ]
+   },
+   "pass_modules": {
+    "ctrl_app_srp": 5229,
+    "mbx": 3529,
+    "ctrl_loop": 3332,
+    "srp_mbx": 3264,
+    "ctrl_app_aecp": 3238,
+    "maap": 2957
+   },
+   "status": "measured"
+  }
+ ],
+ "timeouts": [],
+ "passes": {
+  "count": 14645,
+  "work": 1220,
+  "idle_min": 3360,
+  "idle_max": 36415,
+  "worst": {
+   "cycles": 50490,
+   "ms": 0.5049,
+   "instr": 9504,
+   "start_sys": 179229822,
+   "modules": {
+    "aecp_mbx": 804,
+    "ctrl_app_aecp": 4428,
+    "srp_mbx": 3903,
+    "ctrl_loop": 4884,
+    "ctrl_app_srp": 5579,
+    "mbx": 4970,
+    "aecp": 2697,
+    "acmp_mbx": 601,
+    "nvm_store": 283,
+    "nvm_flash_litespi": 387,
+    "adp_mbx": 832,
+    "adp": 1403,
+    "acmp": 2816,
+    "maap_mbx": 3718,
+    "ctrl_mem": 4219,
+    "ctrl_aecp_image": 369,
+    "maap": 2967,
+    "aecp_nvm": 149,
+    "aecp_face": 255,
+    "gptp_mbx": 1213,
+    "gptp": 4013
+   }
+  },
+  "composed": null,
+  "share": {
+   "ms": 2.0,
+   "cycles": 200000,
+   "passes": 1220,
+   "over": 0,
+   "over_passes": [],
+   "idle_over": 0,
+   "idle_longest": 36415
+  },
+  "steps": {
+   "passes": 339,
+   "cycles": 39607,
+   "ms": 0.39607,
+   "start_sys": 30690356,
+   "store_cycles": 2970,
+   "store_ms": 0.0297,
+   "store_start_sys": 30690356
+  },
+  "stated": {
+   "heaviest": {
+    "step": 0,
+    "build": 0,
+    "build-one": 28846
+   },
+   "limits": {
+    "step": 103000,
+    "build": 199500,
+    "build-one": 121500
+   },
+   "over": []
+  },
+  "rounds": {
+   "rounds": 13833,
+   "heaviest": {
+    "0": 9075,
+    "1": 15052
+   },
+   "stated": {
+    "cold": 185,
+    "notice": 365,
+    "attempt": 34
+   },
+   "over": []
+  },
+  "redeclared": {
+   "passes": [],
+   "over": []
+  },
+  "polls": {
+   "passes": 14572,
+   "heaviest": {
+    "base": 25811,
+    "withdraw": 0,
+    "rebuild": 0,
+    "walk": 822,
+    "reclaim": 0,
+    "retained": 0,
+    "mrpdu": 0,
+    "acmp": 0,
+    "aecp": 0,
+    "aecp_long": 0,
+    "acmp_declined": 0,
+    "record": 0,
+    "acmp_kept": 0
+   },
+   "limits": {
+    "base": 34500,
+    "withdraw": 24500,
+    "rebuild": 69000,
+    "walk": 6000,
+    "reclaim": 3500,
+    "retained": 36500,
+    "mrpdu": 121500,
+    "acmp": 7000,
+    "aecp": 27500,
+    "aecp_long": 70000,
+    "acmp_declined": 2000,
+    "record": 36500,
+    "acmp_kept": 44000
+   },
+   "over": [],
+   "long": []
+  },
+  "slices": {
+   "slices": 13852,
+   "longest": {
+    "srp": 0,
+    "build": 28846,
+    "round": 15052
+   },
+   "limit": 130000,
+   "alone": 130000,
+   "over": []
+  },
+  "joins": {
+   "count": 5,
+   "shortest": 183.595,
+   "longest": 190.087,
+   "over": [],
+   "runs": {
+    "released": 17,
+    "empty": 12,
+    "late": 2,
+    "absent": 0,
+    "unresolved": 0,
+    "unowned": 0
+   },
+   "failing": [
+    {
+     "kind": "periodic",
+     "outcome": "late",
+     "by": "owner",
+     "who": "if1 MVRP",
+     "at_ms": 1066.148,
+     "from_ms": 1066.148,
+     "after_ms": 727.14
+    },
+    {
+     "kind": "periodic",
+     "outcome": "late",
+     "by": "owner",
+     "who": "if1 MSRP",
+     "at_ms": 1066.18,
+     "from_ms": 1066.18,
+     "after_ms": 726.848
+    }
+   ],
+   "leave_all": {
+    "runs": {
+     "sent": 0,
+     "skipped": 0,
+     "late": 0,
+     "absent": 0,
+     "unresolved": 0,
+     "unowned": 0
+    },
+    "failing": []
+   }
+  }
+ },
+ "save": null,
+ "burst": null,
+ "bind": null,
+ "summary": {
+  "sys": "346512371",
+  "cpu": "346512307",
+  "passes": "14645",
+  "instr": "86556014",
+  "bus_errors": "0",
+  "traps": "0",
+  "flash_erase": "0",
+  "flash_program": "0",
+  "mbx_read": "165671/1360408/7/69",
+  "mbx_write": "4446/54461/7/69",
+  "host_cycles": "170434/332979/1/2",
+  "fetch_rom": "68881/5658442/80/209",
+  "load_rom": "0/0/0/0",
+  "store_rom": "0/0/0/0",
+  "fetch_sram": "0/0/0/0",
+  "load_sram": "0/0/0/0",
+  "store_sram": "0/0/0/0",
+  "fetch_mbx": "0/0/0/0",
+  "load_mbx": "165671/1360408/7/69",
+  "store_mbx": "4446/54461/7/69",
+  "fetch_flash": "0/0/0/0",
+  "load_flash": "240/126460/267/641",
+  "store_flash": "0/0/0/0",
+  "fetch_csr": "0/0/0/0",
+  "load_csr": "72230/508728/7/82",
+  "store_csr": "72187/506621/7/55",
+  "fetch_other": "0/0/0/0",
+  "load_other": "0/0/0/0",
+  "store_other": "0/0/0/0"
+ },
+ "modules": {
+  "ctrl_split_start": 463419,
+  "aecp_mbx": 14021373,
+  "ctrl_app_aecp": 35238001,
+  "srp_mbx": 38670769,
+  "ctrl_loop": 45355610,
+  "ctrl_app_srp": 62702888,
+  "mbx": 13767711,
+  "aecp": 36918360,
+  "acmp_mbx": 2478870,
+  "nvm_store": 6571418,
+  "nvm_flash_litespi": 9372367,
+  "adp_mbx": 754862,
+  "adp": 5507464,
+  "acmp": 19638837,
+  "maap_mbx": 19194810,
+  "ctrl_mem": 18367751,
+  "ctrl_aecp_image": 928623,
+  "maap": 4665042,
+  "aecp_nvm": 1404105,
+  "aecp_face": 2766791,
+  "mbx_plat_mmio": 81862,
+  "aecp_commands": 678155,
+  "gptp_mbx": 188941,
+  "gptp": 149082,
+  "timer": 310577,
+  "mrp_mad": 485982,
+  "msrp": 4830,
+  "shlan_port": 765,
+  "ctrl_pool": 13042,
+  "mvrp": 4371,
+  "mrp_pdu": 22035,
+  "aecp_maps": 44487,
+  "nvm_klj2": 1411319,
+  "ctrl_debug": 18,
+  "acmp_nvm": 255,
+  "ctrl_app": 2251,
+  "aecp_image": 4324914,
+  "unmapped": 350
+ },
+ "code": {
+  "boot_bytes": "17344",
+  "service_bytes": "51840",
+  "service_only_bytes": "48832",
+  "aecp_mbx": "1208",
+  "ctrl_app_aecp": "1460",
+  "srp_mbx": "6684",
+  "ctrl_loop": "2848",
+  "ctrl_app_srp": "1740",
+  "mbx": "3520",
+  "aecp": "4624",
+  "acmp_mbx": "456",
+  "nvm_store": "568",
+  "nvm_flash_litespi": "176",
+  "adp_mbx": "648",
+  "adp": "2064",
+  "acmp": "1776",
+  "maap_mbx": "2028",
+  "ctrl_mem": "1000",
+  "ctrl_aecp_image": "556",
+  "maap": "2960",
+  "aecp_nvm": "176",
+  "aecp_face": "2080",
+  "mbx_plat_mmio": "20",
+  "aecp_commands": "1456",
+  "gptp_mbx": "1356",
+  "gptp": "2744",
+  "timer": "120",
+  "mrp_mad": "5732",
+  "msrp": "612",
+  "shlan_port": "60",
+  "ctrl_pool": "320",
+  "mvrp": "508",
+  "mrp_pdu": "1208",
+  "aecp_maps": "984",
+  "nvm_klj2": "36",
+  "ctrl_debug": "20",
+  "ctrl_app": "80",
+  "aecp_state": "12"
+ }
+}

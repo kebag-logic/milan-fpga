@@ -1,0 +1,16 @@
+# 8x8-1if: 125 group grades read from part0; results.json present
+passes over THE SHARE: 2 (STOP if > 0)
+worst pass: 211,116 cycles = 2.111 ms in srp-register-both (STOP if > 1.96 ms)
+gPTP record service, max: 9.55517 ms (backlog-adp@verify-7 backlog-adp@verify-7.service.gptp.last.if0) (STOP if > 10 ms)
+Pdelay turnaround, max: 0.24406 ms (gptp-master gptp.pdelay_resp.if0) (STOP if > 10 ms)
+refusals: 1
+- aecp.get_as_path.if0: unexpected response: status SUCCESS, not the stated ENTITY_MISBEHAVING
+budget misses and unmeasured instances: 8
+- aecp aecp.get_as_path.if0 unexpected response 0.19679 ms budget 20.0
+- backlog-owed backlog.owed.if0 measured 64.37793 ms budget 20.0
+- backlog-owed backlog.owed_behind0.if0 measured 64.62570 ms budget 20.0
+- backlog-owed backlog.owed_behind1.if0 measured 64.87111 ms budget 20.0
+- backlog-owed backlog.owed_behind2.if0 measured 65.11842 ms budget 20.0
+- backlog-owed backlog.owed_behind3.if0 measured 65.36434 ms budget 20.0
+- backlog-owed backlog-owed.service.acmp.last.if0 measured 63.15150 ms budget 20.0
+- backlog-owed backlog-owed.service.aecp.last.if0 measured 63.19210 ms budget 20.0

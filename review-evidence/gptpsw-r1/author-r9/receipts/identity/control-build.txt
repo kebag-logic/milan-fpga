@@ -1,0 +1,51 @@
+# Control build (ruling of 2026-11-29 08:58, item 1): a clean 287bf06f clone with only the contract-2.5 set swapped in
+# swapped: the four generator outputs (KL_mbx_pkg.sv, KL_mbx.sv, mbx_contract.h, MAILBOX_CONTRACT.md) and their inputs, mailbox.yaml and the generator modules
+# mailbox_model/emit/face/skeleton.py (the base's SoC identity gate reads the contract version from mailbox.yaml, and the base's model refuses the 2.5 yaml's gptp channel: 'channels.gptp: missing `burst`');
+# gen_mailbox.py --check in the control: 0 findings. Hot list and ctrl_split.ld: the base's (= the merge worktree's before the relearn).
+
+1x1-if1 base     sha256=2e3b1fe82760ac396a897684e56fc74cd4aa599f250fe008afd5f7b335ee9e60 rom-text=132442
+1x1-if1 control3 sha256=59617da63ae67a52df7d77d8f8a2389749e9fa116ac03611adb942bac1950193 rom-text=132442
+1x1-if1 merge    sha256=a5ae0d3277a2e7f8f09defd1b2f9f271624478e6d86fd927cebf919d43a72a02 rom-text=132614
+8x8-if1 base     sha256=f36a050ad88e6c662f86b4152caeff63c449b4ade6fb360f0a38a5951bdbf636 rom-text=147190
+8x8-if1 control3 sha256=7a564148c15f0c3cc803ff57ed150e12d5611ff086dc2dd3a142e449f3bc64b0 rom-text=147190
+8x8-if1 merge    sha256=c4433d8a4eb55fb80fab2b9283ff47c6bb9fbbee4a958a2405cf67f083a62e8f rom-text=147362
+
+VERDICT: control != merge at both points: the decisive part fails, so the residue is traced below.
+
+# RESIDUE: objects differing control vs merge (raw cmp; ELFs carry no debug sections or paths)
+1x1-if1: 0-mbx.o 1-ctrl_loop.o 20-ctrl_plat.o 29-aecp_face.o ctrl_plat_members.o
+8x8-if1: 0-mbx.o 1-ctrl_loop.o 20-ctrl_plat.o 29-aecp_face.o ctrl_plat_members.o
+
+# sizes at 1x1-if1 (text data bss), control -> merge
+0-mbx.o 5432 0 112 -> 5556 0 112
+1-ctrl_loop.o 3632 0 0 -> 3632 0 0
+20-ctrl_plat.o 12840 56 43951 -> 12840 56 43951
+29-aecp_face.o 5540 0 0 -> 5716 0 0
+ctrl_plat_members.o 17904 0 0 -> 17916 0 0
+
+# Trace of each residue object to the PR's hand-written sources (git diff 287bf06f -- sw/firmware/ctrl, not gptp/, test/, generated) and to a statement in the reviewed PR (docs/design/GPTP_SOFTWARE.md at e05f800a):
+0-mbx.o              mbx.c: mbx_pub_gptp() (+23 lines) and the TIMESTAMP event decode; mbx.h: struct mbx_event's ts_* fields      -> GPTP_SOFTWARE.md:16 (Contract 2.5: the TIMESTAMP event and the narrowed gPTP publication), :79, :88
+1-ctrl_loop.o        ctrl_loop.c unchanged; its stack frame holds a struct mbx_event, which the ts_* fields enlarge (mbx.h)           -> :79 (Event TIMESTAMP, value 9: sequenceId, messageType, OK, 64-bit ns)
+29-aecp_face.o       aecp_face.c/.h: aecp_face_gptp(), GET_AVB_INFO/GET_AS_PATH answered from the published snapshot when hooked     -> :102 (answered from the snapshot it published last, aecp_face_gptp), :173 (the face's answer port)
+20-ctrl_plat.o       ctrl_plat.c: all added code under #ifdef CTRL_PLAT_GPTP (off); offsets move because struct aecp_face grows (+12 B) -> :173 (Contract 2.5 itself costs every image a little: ... the face's answer port, 64 B of the platform's ctrl_plat)
+ctrl_plat_members.o  sizeof members of ctrl_plat: +12 B, the face's gptp hook (ctx, avb, path)                                      -> :173
+Untraced objects: none.
+
+# 20-ctrl_plat.o disassembly, control vs merge, first lines
+421c421
+<   98:	lbu	a5,-1844(a4) # 38cc <.L76+0x3170>
+---
+>   98:	lbu	a5,-1828(a4) # 38dc <.L76+0x3180>
+423c423
+<   a0:	lbu	a5,-1846(a4)
+---
+>   a0:	lbu	a5,-1830(a4)
+# 1-ctrl_loop.o disassembly, control vs merge, first lines
+490,503c490,503
+<    4:	addi	sp,sp,-128
+<    8:	sw	s0,120(sp)
+<    c:	sw	s2,112(sp)
+<   10:	sw	ra,124(sp)
+<   14:	sw	s1,116(sp)
+<   18:	sw	s3,108(sp)
+<   1c:	sw	s4,104(sp)

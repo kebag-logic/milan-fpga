@@ -1,0 +1,91 @@
+# 8x8: 86 group grades read from part0; results.json present
+passes over THE SHARE: 16 (STOP if > 0)
+worst pass: 436,961 cycles = 4.370 ms in srp-register-both-owed (STOP if > 2.000 ms)
+gPTP record service, max: 11.58121 ms (backlog-adp@blank-aged2-3 backlog-adp@blank-aged2-3.service.gptp.last.if1) (reported, owed to #872; STOP if > 12 ms)
+Pdelay turnaround, max: 0.39768 ms (gptp-master gptp.pdelay_resp.if0)
+refusals: 29
+- backlog-adp@verify-0: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-1: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-2: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-3: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-4: the window opened at 298908362, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-5: the window opened at 298920862, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-6: the window opened at 298933362, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-7: the window opened at 298945862, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-aged2-0: the window opened at 303662570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged2-1: the window opened at 303787945, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 7, 0 of its 1792 bytes read back before it)
+- backlog-adp@verify-aged2-2: the window opened at 303912570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged2-3: the window opened at 304037570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-aged2-4: the window opened at 304162570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged2-5: the window opened at 304287570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged2-6: the window opened at 304412570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-aged2-7: the window opened at 304537570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-aged1-0: the window opened at 302662570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged1-1: the window opened at 302787570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-aged1-2: the window opened at 302912570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-aged1-3: the window opened at 303037570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged1-4: the window opened at 303162570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged1-5: the window opened at 303287570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+- backlog-adp@verify-aged1-6: the window opened at 303412570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- backlog-adp@verify-aged1-7: the window opened at 303537570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+- aecp.register_burst.t0.if0: no start: no rxc:2 after the mark
+- aecp.register_burst.t1.if0: no start: no rxc:2 after the mark
+- aecp.register_burst.t2.if0: no start: no rxc:2 after the mark
+- aecp.get_as_path.if0: unexpected response: status SUCCESS, not the stated ENTITY_MISBEHAVING
+- aecp.get_as_path.if1: unexpected response: status SUCCESS, not the stated ENTITY_MISBEHAVING
+budget misses and unmeasured instances: 55
+- aecp aecp.get_as_path.if0 unexpected response 0.25101 ms budget 20.0
+- aecp aecp.get_as_path.if1 unexpected response 0.13108 ms budget 20.0
+- backlog-adp@blank-0 backlog-adp@blank-0.service.gptp.last.if1 measured 11.27317 ms budget 10.0
+- backlog-adp@blank-1 backlog-adp@blank-1.service.gptp.last.if1 measured 11.14817 ms budget 10.0
+- backlog-adp@blank-2 backlog-adp@blank-2.service.gptp.last.if1 measured 11.02317 ms budget 10.0
+- backlog-adp@blank-3 backlog-adp@blank-3.service.gptp.last.if1 measured 10.89817 ms budget 10.0
+- backlog-adp@blank-4 backlog-adp@blank-4.service.gptp.last.if1 measured 10.77317 ms budget 10.0
+- backlog-adp@blank-5 backlog-adp@blank-5.service.gptp.last.if1 measured 10.64817 ms budget 10.0
+- backlog-adp@blank-6 backlog-adp@blank-6.service.gptp.last.if1 measured 11.53336 ms budget 10.0
+- backlog-adp@blank-7 backlog-adp@blank-7.service.gptp.last.if1 measured 11.40836 ms budget 10.0
+- backlog-adp@blank-aged1-1 backlog-adp@blank-aged1-1.service.gptp.last.if1 measured 10.63460 ms budget 10.0
+- backlog-adp@blank-aged1-2 backlog-adp@blank-aged1-2.service.gptp.last.if1 measured 10.54826 ms budget 10.0
+- backlog-adp@blank-aged1-3 backlog-adp@blank-aged1-3.service.gptp.last.if1 measured 10.60888 ms budget 10.0
+- backlog-adp@blank-aged1-4 backlog-adp@blank-aged1-4.service.gptp.last.if1 measured 10.51488 ms budget 10.0
+- backlog-adp@blank-aged1-5 backlog-adp@blank-aged1-5.service.gptp.last.if1 measured 10.78703 ms budget 10.0
+- backlog-adp@blank-aged1-6 backlog-adp@blank-aged1-6.service.gptp.last.if1 measured 10.54925 ms budget 10.0
+- backlog-adp@blank-aged2-1 backlog-adp@blank-aged2-1.service.gptp.last.if1 measured 11.45398 ms budget 10.0
+- backlog-adp@blank-aged2-2 backlog-adp@blank-aged2-2.service.gptp.last.if1 measured 11.31251 ms budget 10.0
+- backlog-adp@blank-aged2-3 backlog-adp@blank-aged2-3.service.gptp.last.if1 measured 11.58121 ms budget 10.0
+- backlog-adp@blank-aged2-4 backlog-adp@blank-aged2-4.service.gptp.last.if1 measured 11.37338 ms budget 10.0
+- backlog-adp@blank-aged2-5 backlog-adp@blank-aged2-5.service.gptp.last.if1 measured 11.43489 ms budget 10.0
+- backlog-adp@blank-aged2-6 backlog-adp@blank-aged2-6.service.gptp.last.if1 measured 11.35804 ms budget 10.0
+- backlog-adp@blank-aged2-7 backlog-adp@blank-aged2-7.service.gptp.last.if1 measured 11.33330 ms budget 10.0
+- backlog-adp@program-0 backlog-adp@program-0.service.gptp.last.if1 measured 10.70581 ms budget 10.0
+- backlog-adp@program-1 backlog-adp@program-1.service.gptp.last.if1 measured 10.80327 ms budget 10.0
+- backlog-adp@program-2 backlog-adp@program-2.service.gptp.last.if1 measured 10.70784 ms budget 10.0
+- backlog-adp@program-3 backlog-adp@program-3.service.gptp.last.if1 measured 10.70784 ms budget 10.0
+- backlog-adp@program-4 backlog-adp@program-4.service.gptp.last.if1 measured 10.70784 ms budget 10.0
+- backlog-adp@program-5 backlog-adp@program-5.service.gptp.last.if1 measured 10.70784 ms budget 10.0
+- backlog-adp@program-6 backlog-adp@program-6.service.gptp.last.if1 measured 10.91556 ms budget 10.0
+- backlog-adp@program-7 backlog-adp@program-7.service.gptp.last.if1 measured 10.92285 ms budget 10.0
+- backlog-adp@program-aged1-1 backlog-adp@program-aged1-1.service.gptp.last.if1 measured 10.55204 ms budget 10.0
+- backlog-adp@program-aged1-2 backlog-adp@program-aged1-2.service.gptp.last.if1 measured 10.65913 ms budget 10.0
+- backlog-adp@program-aged1-3 backlog-adp@program-aged1-3.service.gptp.last.if1 measured 10.54141 ms budget 10.0
+- backlog-adp@program-aged1-4 backlog-adp@program-aged1-4.service.gptp.last.if1 measured 10.67477 ms budget 10.0
+- backlog-adp@program-aged1-5 backlog-adp@program-aged1-5.service.gptp.last.if1 measured 10.54918 ms budget 10.0
+- backlog-adp@program-aged1-6 backlog-adp@program-aged1-6.service.gptp.last.if1 measured 10.82681 ms budget 10.0
+- backlog-adp@program-aged2-1 backlog-adp@program-aged2-1.service.gptp.last.if1 measured 11.52131 ms budget 10.0
+- backlog-adp@program-aged2-2 backlog-adp@program-aged2-2.service.gptp.last.if1 measured 11.47806 ms budget 10.0
+- backlog-adp@program-aged2-3 backlog-adp@program-aged2-3.service.gptp.last.if1 measured 11.33739 ms budget 10.0
+- backlog-adp@program-aged2-4 backlog-adp@program-aged2-4.service.gptp.last.if1 measured 11.50370 ms budget 10.0
+- backlog-adp@program-aged2-5 backlog-adp@program-aged2-5.service.gptp.last.if1 measured 11.57379 ms budget 10.0
+- backlog-adp@program-aged2-6 backlog-adp@program-aged2-6.service.gptp.last.if1 measured 10.43174 ms budget 10.0
+- backlog-adp@program-aged2-7 backlog-adp@program-aged2-7.service.gptp.last.if1 measured 10.48549 ms budget 10.0
+- backlog-owed backlog.owed.if0 measured 64.79511 ms budget 20.0
+- backlog-owed backlog.owed_behind0.if0 measured 65.08023 ms budget 20.0
+- backlog-owed backlog.owed_behind1.if0 measured 65.36954 ms budget 20.0
+- backlog-owed backlog.owed_behind2.if0 measured 65.65838 ms budget 20.0
+- backlog-owed backlog.owed_behind3.if0 measured 65.94743 ms budget 20.0
+- backlog-owed backlog-owed.service.acmp.last.if0 measured 63.28508 ms budget 20.0
+- backlog-owed backlog-owed.service.aecp.last.if1 measured 63.33142 ms budget 20.0
+- backlog backlog.service.gptp.last.if1 measured 10.01299 ms budget 10.0
+- srp-register-burst aecp.register_burst.t0.if0 no start 0.00000 ms budget None
+- srp-register-burst aecp.register_burst.t1.if0 no start 0.00000 ms budget None
+- srp-register-burst aecp.register_burst.t2.if0 no start 0.00000 ms budget None

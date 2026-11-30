@@ -1,0 +1,7 @@
+HEAD d2df1a3fb034227c6bba1d3a7e3b0d69a73202cc porcelain 0
+LEG 0 rc=0 :: publication census: 6 shape(s) elaborated and classified in 505 s at --jobs 4
+LEG 1 rc=0 :: [ok] planted the frame block on another net: refused (g_sp_ctrl.ctrl_split.rx_tlast_i carries rx_axis_fabric.tvalid, not rx_axis_fabric.tlas
+LEG 2 rc=0 :: [ok] planted an entry past the shape's own read: refused (split port i_ctl_pub_da_gate bit 1 is read, past the shape's 1 source(s))
+LEG 3 rc=0 :: [ok] planted a ctl port no row names: refused (unmapped split port: i_ctl_probe (input) is in no class; name what it carries and stands for)
+LEG 4 rc=0 :: [ok] planted a class-D value the block does not carry, driven in the split: refused (pp_cd_srp_over_limit_w, the net of the wrapper's class-
+UNION rc=0 :: mutations: 0 of 57 rule(s) no arm proves

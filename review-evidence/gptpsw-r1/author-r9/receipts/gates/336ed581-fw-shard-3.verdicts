@@ -1,0 +1,10 @@
+# shard 3/4 at 336ed581: 339812 bytes, sha256 39b62234154cef31b10d12257f54a9db5158bb8048ffb2ac202e4e56b372d2c2; verdict lines
+1:HEAD 336ed5816d38ed0c7d2433fc4f167e00db4dbf6f porcelain 0
+104:[ok] admission-ceiling-ignored [endstation_ax7101_1x1_tdm8, 2 interfaces]: AdmissionUsesBandwidthAndEthernetMinimum / admitted[0]
+1144:[ok] talker-admission-change-held [endstation_ax7101_8x8, 2 interfaces]: Talker.AdmissionChangeSwapsTheTypeInPlace / a swap whose join is refused keeps the declared type
+1152:[ok] talker-swap-leaves-a-failed-only [endstation_ax7101_8x8, 2 interfaces]: Talker.AdmissionChangeSwapsTheTypeInPlace / an admission lost swaps the Advertise to Talker Failed in place
+1160:[ok] talker-refused-swap-takes-the-new-type [endstation_ax7101_8x8, 2 interfaces]: Talker.AdmissionChangeSwapsTheTypeInPlace / an admission change swaps the type in place at once
+1832:[ok] talker-admission-change-held [endstation_ax7101_1x1_tdm8, 1 interface]: Talker.AdmissionChangeSwapsTheTypeInPlace / a swap whose join is refused keeps the declared type
+1834:[ok] talker-swap-leaves-a-failed-only [endstation_ax7101_1x1_tdm8, 1 interface]: Talker.AdmissionChangeSwapsTheTypeInPlace / an admission lost swaps the Advertise to Talker Failed in place
+1836:[ok] talker-refused-swap-takes-the-new-type [endstation_ax7101_1x1_tdm8, 1 interface]: Talker.AdmissionChangeSwapsTheTypeInPlace / an admission change swaps the type in place at once
+2054:test_ctrl_firmware: PASS

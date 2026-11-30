@@ -1,0 +1,30 @@
+# After the relearn (d2df1a3f's sources; plat_ledger.py --self-test into pl-relearn), RULING-0858 item 1, third part
+# deps_check.py: the point's ctrl_plat_image.py command re-run through with_deps.py (each compile given -MD -MF), ELF compared byte for byte;
+# objects compared with 287bf06f's after objcopy --strip-debug -R .comment; the closure read from the compiler's .d files.
+
+## 1x1-if1
+ELF with -MD 425e257b875bd654 vs plat_ledger 425e257b875bd654: identical
+objects 43; identical to 287bf06f 31; differing 12
+dependency files 43; naming mbx_contract.h 15
+differing: 0-mbx.o 1-ctrl_loop.o 11-acmp_mbx.o 13-ctrl_app.o 20-ctrl_plat.o 27-aecp_mbx.o 29-aecp_face.o 30-ctrl_app_aecp.o 34-ctrl_app_srp.o 35-srp_mbx.o 8-maap_mbx.o ctrl_plat_members.o
+closure:   0-mbx.o 1-ctrl_loop.o 11-acmp_mbx.o 13-ctrl_app.o 20-ctrl_plat.o 21-ctrl_plat_main.o 22-aecp.o 27-aecp_mbx.o 29-aecp_face.o 30-ctrl_app_aecp.o 34-ctrl_app_srp.o 35-srp_mbx.o 6-adp_mbx.o 8-maap_mbx.o ctrl_plat_members.o
+RESULT: FAIL: differ-closure [] closure-differ ['21-ctrl_plat_main.o', '22-aecp.o', '6-adp_mbx.o']
+
+## 8x8-if1
+ELF with -MD f6b0f36426944da5 vs plat_ledger f6b0f36426944da5: identical
+objects 43; identical to 287bf06f 31; differing 12
+dependency files 43; naming mbx_contract.h 15
+differing: 0-mbx.o 1-ctrl_loop.o 11-acmp_mbx.o 13-ctrl_app.o 20-ctrl_plat.o 27-aecp_mbx.o 29-aecp_face.o 30-ctrl_app_aecp.o 34-ctrl_app_srp.o 35-srp_mbx.o 8-maap_mbx.o ctrl_plat_members.o
+closure:   0-mbx.o 1-ctrl_loop.o 11-acmp_mbx.o 13-ctrl_app.o 20-ctrl_plat.o 21-ctrl_plat_main.o 22-aecp.o 27-aecp_mbx.o 29-aecp_face.o 30-ctrl_app_aecp.o 34-ctrl_app_srp.o 35-srp_mbx.o 6-adp_mbx.o 8-maap_mbx.o ctrl_plat_members.o
+RESULT: FAIL: differ-closure [] closure-differ ['21-ctrl_plat_main.o', '22-aecp.o', '6-adp_mbx.o']
+
+## Reading
+- 31 of 43 objects identical at both points, as before the relearn; every object is byte-identical across the relearn itself (pl-merge2 vs pl-relearn), only the link order moves.
+- The 12 differing objects are all inside mbx_contract.h's dependency closure (differ minus closure: none).
+- The closure is 15, not 12: 21-ctrl_plat_main.o, 22-aecp.o and 6-adp_mbx.o include the header and compile byte-identically, using nothing contract 2.5 changes. The ruling's 'equal' holds as a subset, not as equality; reported as measured.
+
+## Plain ELFs after the relearn
+1x1-if1 sha256=425e257b875bd654cf61f824be1a3fb1e409a17b96f25e1834e4c6a9abd02580 text=132618
+8x8-if1 sha256=f6b0f36426944da55a46f3381ec9d54687ea1afa3e3087428331676de715e864 text=147366
+
+## CSR map: pl-base vs pl-relearn csr.csv identical at 1x1/1if and 8x8/1if but for the generation comment and the ISA string's set order.

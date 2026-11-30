@@ -1,0 +1,13 @@
+HEAD 287bf06fd940cfafd5199f67ca925ea182d9aa63 porcelain 0 point 8x8 start 23:55:46
+RUN rc=1 00:23:44 :: 8 groups graded, 3 refusals, 0 budget misses (0 of 28 probe instances, 0 of 28 paths), 16 of 17218 work passes over the per-pass share 2.000 ms (200,000 CPU cycles)
+REFUSED aecp.register_burst.t0.if0: no start: no rxc:2 after the mark
+REFUSED aecp.register_burst.t1.if0: no start: no rxc:2 after the mark
+REFUSED aecp.register_burst.t2.if0: no start: no rxc:2 after the mark
+SHARE srp-register-burst: 9 of 4045 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 350,413 (3.504 ms)
+SHARE srp-register-population: 1 of 2122 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 282,758 (2.828 ms)
+SHARE srp-register-leaveall: 1 of 2260 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 294,045 (2.940 ms)
+SHARE srp-register-swap: 1 of 2273 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 279,115 (2.791 ms)
+SHARE srp-register-both: 1 of 2131 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 361,217 (3.612 ms)
+SHARE srp-register-both-owed: 1 of 2125 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 402,523 (4.025 ms)
+SHARE srp-register-messages: 1 of 2126 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 232,379 (2.324 ms)
+SHARE aecp-largest-notice: 1 of 136 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 203,969 (2.040 ms)

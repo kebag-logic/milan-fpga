@@ -1,0 +1,298 @@
+CLOCK CPU 100 MHz on sys, the product's split CPU clock, bus 100 MHz
+
+<scratch>/full/8x8/native/Vsim <scratch>/full/8x8/part0/backlog-adp@program-1.txt -
+ <scratch>/full/8x8/native/Vsim <scratch>/full/8x8/part0/backlog-adp@verify-0.txt -
+REFUSED backlog-adp@verify-0: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-1: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-2: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-3: the window opened at 298903191, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-4: the window opened at 298908362, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-5: the window opened at 298920862, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-6: the window opened at 298933362, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-7: the window opened at 298945862, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298900040] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-0: the window opened at 303662570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-1: the window opened at 303787945, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 7, 0 of its 1792 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-2: the window opened at 303912570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-3: the window opened at 304037570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-4: the window opened at 304162570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-5: the window opened at 304287570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-6: the window opened at 304412570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-aged2-7: the window opened at 304537570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-0: the window opened at 302662570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-1: the window opened at 302787570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-2: the window opened at 302912570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-3: the window opened at 303037570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-4: the window opened at 303162570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-5: the window opened at 303287570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 5, 0 of its 1280 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-6: the window opened at 303412570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED backlog-adp@verify-aged1-7: the window opened at 303537570, outside its save's verify phase (erase at 285873295, pages programmed before it [298558362]..[298761496] of 4, 0 of its 1024 bytes read back before it)
+REFUSED aecp.register_burst.t0.if0: no start: no rxc:2 after the mark
+REFUSED aecp.register_burst.t1.if0: no start: no rxc:2 after the mark
+REFUSED aecp.register_burst.t2.if0: no start: no rxc:2 after the mark
+REFUSED aecp.get_as_path.if0: unexpected response: status SUCCESS, not the stated ENTITY_MISBEHAVING
+REFUSED aecp.get_as_path.if1: unexpected response: status SUCCESS, not the stated ENTITY_MISBEHAVING
+BUDGET backlog-adp@blank-0.service.gptp.last.if1: 11.273 ms over its budget 10 ms
+BUDGET backlog-adp@blank-1.service.gptp.last.if1: 11.148 ms over its budget 10 ms
+BUDGET backlog-adp@blank-2.service.gptp.last.if1: 11.023 ms over its budget 10 ms
+BUDGET backlog-adp@blank-3.service.gptp.last.if1: 10.898 ms over its budget 10 ms
+BUDGET backlog-adp@blank-4.service.gptp.last.if1: 10.773 ms over its budget 10 ms
+BUDGET backlog-adp@blank-5.service.gptp.last.if1: 10.648 ms over its budget 10 ms
+BUDGET backlog-adp@blank-6.service.gptp.last.if1: 11.533 ms over its budget 10 ms
+BUDGET backlog-adp@blank-7.service.gptp.last.if1: 11.408 ms over its budget 10 ms
+BUDGET backlog-adp@program-0.service.gptp.last.if1: 10.706 ms over its budget 10 ms
+BUDGET backlog-adp@program-1.service.gptp.last.if1: 10.803 ms over its budget 10 ms
+BUDGET backlog-adp@program-2.service.gptp.last.if1: 10.708 ms over its budget 10 ms
+BUDGET backlog-adp@program-3.service.gptp.last.if1: 10.708 ms over its budget 10 ms
+BUDGET backlog-adp@program-4.service.gptp.last.if1: 10.708 ms over its budget 10 ms
+BUDGET backlog-adp@program-5.service.gptp.last.if1: 10.708 ms over its budget 10 ms
+BUDGET backlog-adp@program-6.service.gptp.last.if1: 10.916 ms over its budget 10 ms
+BUDGET backlog-adp@program-7.service.gptp.last.if1: 10.923 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged2-1.service.gptp.last.if1: 11.454 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged2-2.service.gptp.last.if1: 11.313 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged2-3.service.gptp.last.if1: 11.581 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged2-4.service.gptp.last.if1: 11.373 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged2-5.service.gptp.last.if1: 11.435 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged2-6.service.gptp.last.if1: 11.358 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged2-7.service.gptp.last.if1: 11.333 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged1-1.service.gptp.last.if1: 10.635 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged1-2.service.gptp.last.if1: 10.548 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged1-3.service.gptp.last.if1: 10.609 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged1-4.service.gptp.last.if1: 10.515 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged1-5.service.gptp.last.if1: 10.787 ms over its budget 10 ms
+BUDGET backlog-adp@blank-aged1-6.service.gptp.last.if1: 10.549 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged2-1.service.gptp.last.if1: 11.521 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged2-2.service.gptp.last.if1: 11.478 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged2-3.service.gptp.last.if1: 11.337 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged2-4.service.gptp.last.if1: 11.504 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged2-5.service.gptp.last.if1: 11.574 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged2-6.service.gptp.last.if1: 10.432 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged2-7.service.gptp.last.if1: 10.485 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged1-1.service.gptp.last.if1: 10.552 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged1-2.service.gptp.last.if1: 10.659 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged1-3.service.gptp.last.if1: 10.541 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged1-4.service.gptp.last.if1: 10.675 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged1-5.service.gptp.last.if1: 10.549 ms over its budget 10 ms
+BUDGET backlog-adp@program-aged1-6.service.gptp.last.if1: 10.827 ms over its budget 10 ms
+BUDGET backlog.service.gptp.last.if1: 10.013 ms over its budget 10 ms
+BUDGET backlog.owed.if0: 64.795 ms over its budget 20 ms
+BUDGET backlog.owed_behind0.if0: 65.080 ms over its budget 20 ms
+BUDGET backlog.owed_behind1.if0: 65.370 ms over its budget 20 ms
+BUDGET backlog.owed_behind2.if0: 65.658 ms over its budget 20 ms
+BUDGET backlog.owed_behind3.if0: 65.947 ms over its budget 20 ms
+BUDGET backlog-owed.service.acmp.last.if0: 63.285 ms over its budget 20 ms
+BUDGET backlog-owed.service.aecp.last.if1: 63.331 ms over its budget 20 ms
+SHARE srp-register-burst: 9 of 4362 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 369,084 (3.691 ms)
+SHARE srp-register-population: 1 of 2329 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 304,674 (3.047 ms)
+SHARE srp-register-leaveall: 1 of 2442 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 341,021 (3.410 ms)
+SHARE srp-register-swap: 1 of 2427 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 320,444 (3.204 ms)
+SHARE srp-register-both: 1 of 2323 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 398,919 (3.989 ms)
+SHARE srp-register-both-owed: 1 of 2314 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 436,961 (4.370 ms)
+SHARE srp-register-messages: 1 of 2328 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 250,286 (2.503 ms)
+SHARE aecp-largest-notice: 1 of 364 work passes over the per-pass share 2.000 ms (200,000 CPU cycles); the longest 201,510 (2.015 ms)
+STEPS 49621 passes carry the store's step; the longest 140,807 CPU cycles (1.408 ms), srp-register-swap; the longest step 79,481 (0.795 ms), srp-register-burst
+SLICES 1064399 tier-2 slices; the longest SRP's records 379,343, THE TRANSMIT's build 235,154, THE RETRY's round 17,818 CPU cycles, against the stated slice 130,000, alone 130,000
+JOINS save-second: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 132 released, 114 empty; LeaveAll timers' run-outs by their LeaveAll: 8 sent
+JOINS srp-kept: 12 join interval(s), the shortest 186.724 ms and the longest 190.645 ms, against 181.0 to 239.0; MRP timers' run-outs: 94 released, 82 empty; LeaveAll timers' run-outs by their LeaveAll: 4 sent
+JOINS save-held: 8 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 80 released, 64 empty; LeaveAll timers' run-outs by their LeaveAll: 4 sent
+JOINS save-starved: 8 join interval(s), the shortest 186.724 ms and the longest 190.044 ms, against 181.0 to 239.0; MRP timers' run-outs: 80 released, 64 empty; LeaveAll timers' run-outs by their LeaveAll: 4 sent
+JOINS acmp-notk: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 46 released, 44 empty
+JOINS srp-bound: 10 join interval(s), the shortest 184.785 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 38 released, 34 empty
+JOINS adp-advertise: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 34 released, 32 empty
+JOINS backlog-adp@blank-0: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-1: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-2: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-3: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-4: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-5: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-6: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-7: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-0: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-1: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-2: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-3: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-4: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-5: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-6: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-7: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-0: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-1: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-2: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-3: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-4: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-5: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-6: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged2-7: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-0: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-1: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-2: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-3: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-4: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-5: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-6: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@blank-aged1-7: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-0: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-1: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-2: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-3: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-4: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-5: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-6: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged2-7: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-0: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-1: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-2: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-3: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-4: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-5: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-6: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp@program-aged1-7: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS maap: 5 join interval(s), the shortest 183.595 ms and the longest 190.087 ms, against 181.0 to 239.0; MRP timers' run-outs: 17 released, 12 empty, 2 late
+JOINS acmp-noresp: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 30 released, 24 empty
+JOINS save: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 26 released, 24 empty
+JOINS srp-register-burst: 11 join interval(s), the shortest 186.724 ms and the longest 191.769 ms, against 181.0 to 239.0; MRP timers' run-outs: 24 released, 15 empty
+JOINS adp-link: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS adp-gm: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS adp-discover: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS control: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS srp-register-leavetime: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 19 released, 16 empty
+JOINS srp: 6 join interval(s), the shortest 185.619 ms and the longest 189.895 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-adp-refill: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS backlog-owed: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 14 released, 12 empty
+JOINS srp-register-population: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 15 released, 11 empty
+JOINS srp-register-leaveall: 7 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 16 released, 11 empty
+JOINS srp-register-swap: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 15 released, 12 empty
+JOINS srp-register-lv: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 15 released, 12 empty
+JOINS srp-register-both: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 15 released, 11 empty
+JOINS srp-register-both-owed: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 15 released, 11 empty
+JOINS srp-register-messages: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 15 released, 11 empty
+JOINS acmp-disc: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 18 released, 16 empty
+JOINS srp-register: 9 join interval(s), the shortest 186.724 ms and the longest 190.404 ms, against 181.0 to 239.0; MRP timers' run-outs: 18 released, 10 empty
+JOINS aecp-fanout: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 6 released, 4 empty
+JOINS acmp-cmd: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 6 released, 4 empty
+JOINS aecp: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 6 released, 4 empty
+JOINS gptp-slave: 6 join interval(s), the shortest 185.384 ms and the longest 189.976 ms, against 181.0 to 239.0; MRP timers' run-outs: 10 released, 8 empty
+JOINS gptp-master: 6 join interval(s), the shortest 185.656 ms and the longest 190.130 ms, against 181.0 to 239.0; MRP timers' run-outs: 10 released, 8 empty
+JOINS aecp-largest-notice: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 6 released, 4 empty
+JOINS aecp-held: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 6 released, 4 empty
+JOINS datapath-events: 6 join interval(s), the shortest 186.724 ms and the longest 190.006 ms, against 181.0 to 239.0; MRP timers' run-outs: 6 released, 4 empty
+AGED 32 windows opened with the step's age at its limit or one short of it, 10 aged steps among their records; the least margin -1.581 ms, backlog-adp@blank-aged2-3.service.gptp.last.if1 at 11.581 ms
+SAVE save-second: durable 23789.633 ms after its change (stated worst case 23,830 ms, 398 steps, longest gap between flash steps 31.48 ms) within
+SAVE save-held: durable 1426.718 ms after its change (stated worst case 12,950 ms, 398 steps, longest gap between flash steps 33.212 ms) within
+SAVE save-starved: durable 12926.421 ms after its change (stated worst case 12,950 ms, 398 steps, longest gap between flash steps 32.711 ms) within
+SAVE save: durable 1358.336 ms after its change (stated worst case 12,950 ms, 398 steps, longest gap between flash steps 120.764 ms) within
+86 groups graded, 29 refusals, 50 budget misses (50 of 885 probe instances, 5 of 186 paths), 16 of 301286 work passes over the per-pass share 2.000 ms (200,000 CPU cycles)
+CLOCK CPU 100 MHz on sys, the product's split CPU clock, bus 100 MHz
+STATED srp-register-burst: a build-one pass of 235,154 CPU cycles, over its stated 121,500
+STATED srp-register-burst: a build-one pass of 214,207 CPU cycles, over its stated 121,500
+STATED srp-kept: an SRP record's apply of 119,142 CPU cycles, over its stated 36,500
+STATED srp-kept: an SRP record's apply of 129,605 CPU cycles, over its stated 36,500
+STATED srp-kept: an SRP record's apply of 60,544 CPU cycles, over its stated 36,500
+STATED srp-kept: an SRP record's apply of 60,052 CPU cycles, over its stated 36,500
+STATED srp-kept: an SRP record's apply of 137,473 CPU cycles, over its stated 36,500
+STATED srp-kept: an SRP record's apply of 125,686 CPU cycles, over its stated 36,500
+STATED srp-bound: a pass's polls base of 47,799 CPU cycles, over its stated 34,500
+STATED srp-bound: a pass's polls base of 46,064 CPU cycles, over its stated 34,500
+STATED srp-bound: an SRP record's apply of 123,497 CPU cycles, over its stated 36,500
+STATED srp-bound: an SRP record's apply of 116,838 CPU cycles, over its stated 36,500
+STATED srp-register-burst: a pass's polls base of 47,099 CPU cycles, over its stated 34,500
+STATED srp-register-burst: a pass's polls base of 48,807 CPU cycles, over its stated 34,500
+STATED srp-register-burst: a pass's polls base of 49,449 CPU cycles, over its stated 34,500
+STATED srp-register-burst: a pass's polls base of 46,811 CPU cycles, over its stated 34,500
+STATED srp-register-burst: a pass's polls base of 46,070 CPU cycles, over its stated 34,500
+STATED srp-register-burst: a pass's polls base of 49,788 CPU cycles, over its stated 34,500
+STATED srp-register-burst: a pass's polls base of 47,776 CPU cycles, over its stated 34,500
+STATED srp-register-burst: a pass's polls base of 48,526 CPU cycles, over its stated 34,500
+STATED srp-register-burst: an SRP record's apply of 132,338 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 240,812 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 253,942 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 251,604 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 256,633 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 240,564 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 125,214 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 235,609 CPU cycles, over its stated 36,500
+STATED srp-register-burst: an SRP record's apply of 251,649 CPU cycles, over its stated 36,500
+STATED srp-register-leavetime: a pass's polls base of 47,527 CPU cycles, over its stated 34,500
+STATED srp-register-leavetime: an SRP record's apply of 123,848 CPU cycles, over its stated 36,500
+STATED srp-register-leavetime: an SRP record's apply of 125,900 CPU cycles, over its stated 36,500
+STATED srp-register-population: a pass's polls base of 47,738 CPU cycles, over its stated 34,500
+STATED srp-register-population: an SRP record's apply of 239,669 CPU cycles, over its stated 36,500
+STATED srp-register-leaveall: a pass's polls base of 47,527 CPU cycles, over its stated 34,500
+STATED srp-register-leaveall: a pass's polls base of 47,799 CPU cycles, over its stated 34,500
+STATED srp-register-leaveall: an SRP record's apply of 123,848 CPU cycles, over its stated 36,500
+STATED srp-register-leaveall: an SRP record's apply of 271,805 CPU cycles, over its stated 36,500
+STATED srp-register-swap: a pass's polls base of 47,527 CPU cycles, over its stated 34,500
+STATED srp-register-swap: a pass's polls base of 35,053 CPU cycles, over its stated 34,500
+STATED srp-register-swap: a pass's polls base of 37,547 CPU cycles, over its stated 34,500
+STATED srp-register-swap: a walk item of 10,674 CPU cycles, over its stated 6,000
+STATED srp-register-swap: a pass's polls base of 35,669 CPU cycles, over its stated 34,500
+STATED srp-register-swap: a walk item of 10,069 CPU cycles, over its stated 6,000
+STATED srp-register-swap: a walk item of 9,278 CPU cycles, over its stated 6,000
+STATED srp-register-swap: a walk item of 9,235 CPU cycles, over its stated 6,000
+STATED srp-register-swap: a walk item of 8,619 CPU cycles, over its stated 6,000
+STATED srp-register-swap: an SRP record's apply of 123,848 CPU cycles, over its stated 36,500
+STATED srp-register-swap: an SRP record's apply of 266,018 CPU cycles, over its stated 36,500
+STATED srp-register-lv: a pass's polls base of 47,527 CPU cycles, over its stated 34,500
+STATED srp-register-lv: an SRP record's apply of 123,848 CPU cycles, over its stated 36,500
+STATED srp-register-lv: an SRP record's apply of 125,900 CPU cycles, over its stated 36,500
+STATED srp-register-both: a pass's polls base of 48,778 CPU cycles, over its stated 34,500
+STATED srp-register-both: an SRP record's apply of 331,539 CPU cycles, over its stated 36,500
+STATED srp-register-both-owed: a pass's polls base of 54,631 CPU cycles, over its stated 34,500
+STATED srp-register-both-owed: a pass's polls base of 39,152 CPU cycles, over its stated 34,500
+STATED srp-register-both-owed: a walk item of 9,499 CPU cycles, over its stated 6,000
+STATED srp-register-both-owed: an SRP record's apply of 331,741 CPU cycles, over its stated 36,500
+STATED srp-register-messages: a pass's polls base of 47,519 CPU cycles, over its stated 34,500
+STATED srp-register-messages: an SRP record's apply of 182,350 CPU cycles, over its stated 36,500
+STATED srp-register: a pass's polls base of 47,527 CPU cycles, over its stated 34,500
+STATED srp-register: a pass's polls base of 46,268 CPU cycles, over its stated 34,500
+STATED srp-register: an SRP record's apply of 123,848 CPU cycles, over its stated 36,500
+STATED srp-register: an SRP record's apply of 117,090 CPU cycles, over its stated 36,500
+STATED srp-kept: a tier-2 slice of SRP's records of 138,126 CPU cycles, over the stated pass alone 130,000
+STATED srp-kept: a tier-2 slice of SRP's records of 145,735 CPU cycles, over the stated pass alone 130,000
+STATED srp-kept: a tier-2 slice of SRP's records of 134,108 CPU cycles, over the stated pass alone 130,000
+STATED srp-bound: a tier-2 slice of SRP's records of 138,187 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 141,006 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 255,562 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 278,865 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of THE TRANSMIT's build of 235,154 CPU cycles, over the stated slice 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 266,780 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 320,597 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 265,643 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of THE TRANSMIT's build of 214,207 CPU cycles, over the stated slice 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 133,888 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 255,567 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of SRP's records of 266,404 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-burst: a tier-2 slice of THE TRANSMIT's build of 188,859 CPU cycles, over the stated slice 130,000
+STATED srp-register-leavetime: a tier-2 slice of SRP's records of 138,629 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-leavetime: a tier-2 slice of SRP's records of 141,720 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-population: a tier-2 slice of SRP's records of 254,450 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-leaveall: a tier-2 slice of SRP's records of 138,629 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-leaveall: a tier-2 slice of SRP's records of 290,715 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-leaveall: a tier-2 slice of THE TRANSMIT's build of 139,838 CPU cycles, over the stated slice 130,000
+STATED srp-register-swap: a tier-2 slice of SRP's records of 138,629 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-swap: a tier-2 slice of SRP's records of 282,884 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-swap: a tier-2 slice of THE TRANSMIT's build of 138,385 CPU cycles, over the stated slice 130,000
+STATED srp-register-lv: a tier-2 slice of SRP's records of 138,629 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-lv: a tier-2 slice of SRP's records of 141,720 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-both: a tier-2 slice of SRP's records of 347,234 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-both: a tier-2 slice of THE TRANSMIT's build of 173,239 CPU cycles, over the stated slice 130,000
+STATED srp-register-both-owed: a tier-2 slice of SRP's records of 379,343 CPU cycles, over the stated pass alone 130,000
+STATED srp-register-both-owed: a tier-2 slice of THE TRANSMIT's build of 173,190 CPU cycles, over the stated slice 130,000
+STATED srp-register-messages: a tier-2 slice of SRP's records of 200,688 CPU cycles, over the stated pass alone 130,000
+STATED srp-register: a tier-2 slice of SRP's records of 138,629 CPU cycles, over the stated pass alone 130,000
+STATED srp-register: a tier-2 slice of SRP's records of 130,396 CPU cycles, over the stated pass alone 130,000
+STATED maap: the periodic timer's run-out at 1066.148 ms (if1 MVRP): its owner's first frame or build 727.140 ms after the owner's transmit opportunity at 1066.148 ms, past THE TRANSMIT's 49 ms (late)
+STATED maap: the periodic timer's run-out at 1066.180 ms (if1 MSRP): its owner's first frame or build 726.848 ms after the owner's transmit opportunity at 1066.180 ms, past THE TRANSMIT's 49 ms (late)
+STATED kept_grade: srp.kept_advertise.if0: a record of 119,625 CPU cycles over its charge 36,500
+STATED kept_grade: srp.kept_advertise.if1: a record of 130,088 CPU cycles over its charge 36,500
+STATED kept_grade: srp.kept_recount.if0: a record of 61,027 CPU cycles over its charge 36,500
+STATED kept_grade: srp.kept_recount.if1: a record of 60,535 CPU cycles over its charge 36,500
+STATED kept_grade: srp.kept_failed.if0: a record of 138,047 CPU cycles over its charge 36,500
+STATED kept_grade: srp.kept_failed.if1: a record of 126,169 CPU cycles over its charge 36,500
+STATED kept_grade: srp.bound_advertise.if0: a record of 123,890 CPU cycles over its charge 36,500
+STATED kept_grade: srp.bound_advertise.if1: a record of 117,453 CPU cycles over its charge 36,500
+STATED kept_grade: srp.kept_advertise.if1: kept <= bound broken, 130,088 CPU cycles against the bound record's 117,453 past the rule's +5 % (123,325)
+STATED kept_grade: srp.kept_failed.if0: kept <= bound broken, 138,047 CPU cycles against the bound record's 123,890 past the rule's +5 % (130,084)
+STATED kept_grade: srp.kept_failed.if1: kept <= bound broken, 126,169 CPU cycles against the bound record's 117,453 past the rule's +5 % (123,325)
+END rc=1 23:26:32

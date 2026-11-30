@@ -1,0 +1,395 @@
+diff --git a/sw/firmware/ctrl/gptp/gptp.c b/sw/firmware/ctrl/gptp/gptp.c
+index bce9789aae..ef0f74df52 100644
+--- a/sw/firmware/ctrl/gptp/gptp.c
++++ b/sw/firmware/ctrl/gptp/gptp.c
+@@ -48,15 +48,22 @@ static uint64_t get64(const uint8_t *a)
+ // divide and the split image refuses libgcc's (#665: ctrl_srp_image.py's object
+ // audit), so the port divides 64 bits only here, and only on its slow paths: a
+ // wire timestamp, a completed exchange, a lock, a change of Sync interval.
++// The dividend's bits are taken most significant first by shifting it, the
++// quotient's set by shifting it, each by one bit: a 64-bit shift by a constant
++// the compiler makes of 32-bit instructions, where a shift by the loop's index
++// is a call into the runtime (__lshrdi3, __ashldi3) for each bit, per record
++// (#884's ruling of 2026-11-29, lever 3: THE SHARE at 8x8/1if).
+ static uint64_t udiv64(uint64_t n, uint64_t d)
+ {
+ 	uint64_t q = 0;
+ 	uint64_t r = 0;
+-	for (int i = 63; i >= 0; i--) {
+-		r = (r << 1) | ((n >> i) & 1u);
++	for (int i = 0; i < 64; i++) {
++		r = (r << 1) | (n >> 63);
++		n <<= 1;
++		q <<= 1;
+ 		if (r >= d) {
+ 			r -= d;
+-			q |= 1ull << i;
++			q |= 1u;
+ 		}
+ 	}
+ 	return q;
+diff --git a/sw/firmware/ctrl/gptp/gptp_mbx.c b/sw/firmware/ctrl/gptp/gptp_mbx.c
+index 34d4961985..f6c608295b 100644
+--- a/sw/firmware/ctrl/gptp/gptp_mbx.c
++++ b/sw/firmware/ctrl/gptp/gptp_mbx.c
+@@ -201,6 +201,12 @@ bool gptp_mbx_attach(struct gptp_mbx *g, struct ctrl_loop *l, const struct gptp_
+ 	the_gptp = g;
+ 	for (unsigned i = 0; i < MBX_N_IF; i++)
+ 		gptp_port_init(&g->port[i], i, &cfg[i], &hal, mbx_now_ms());
+-	return ctrl_loop_bind_rx(l, MBX_CH_GPTP, on_rx, g) && ctrl_loop_add_sink(l, on_event, g) &&
+-	       ctrl_loop_add_tick(l, on_tick);
++	if (!ctrl_loop_bind_rx(l, MBX_CH_GPTP, on_rx, g)) {
++		return false;
++	}
++#ifdef CTRL_LOOP_ADMISSION
++	// THE ADMISSION (ctrl_loop.h): a gptp record starts only while the pass's remaining share holds its stated cost
++	ctrl_loop_set_rx_cost(l, MBX_CH_GPTP, GPTP_MBX_RECORD_US);
++#endif
++	return ctrl_loop_add_sink(l, on_event, g) && ctrl_loop_add_tick(l, on_tick);
+ }
+diff --git a/sw/firmware/ctrl/gptp/gptp_mbx.h b/sw/firmware/ctrl/gptp/gptp_mbx.h
+index 4e59a3d5b0..5dbe2e5c3b 100644
+--- a/sw/firmware/ctrl/gptp/gptp_mbx.h
++++ b/sw/firmware/ctrl/gptp/gptp_mbx.h
+@@ -48,6 +48,9 @@ struct gptp_mbx_phc {
+ 	void (*step)(void *ctx, unsigned interface, int64_t delta_ns);
+ };
+ 
++// A gptp record's stated cost, in microseconds (ctrl_loop.h THE ADMISSION): an upper bound of one record's service,
++// its copy out of the ring, the port's ts and rx and a publication, as measured (MEASURED-PENDING).
++#define GPTP_MBX_RECORD_US 400u
+ // a gptp record's trailer: the frame's ingress stamp, most significant octet first; all ones: no stamp
+ #define GPTP_MBX_TRAILER 8u
+ #define GPTP_MBX_NO_STAMP UINT64_MAX
+diff --git a/sw/firmware/ctrl/loop/ctrl_loop.c b/sw/firmware/ctrl/loop/ctrl_loop.c
+index 8ef1a08ae9..f6512b120f 100644
+--- a/sw/firmware/ctrl/loop/ctrl_loop.c
++++ b/sw/firmware/ctrl/loop/ctrl_loop.c
+@@ -32,6 +32,15 @@ void ctrl_loop_set_rx_ready(struct ctrl_loop *l, unsigned ch, bool (*ready)(void
+     }
+ }
+ 
++#ifdef CTRL_LOOP_ADMISSION
++void ctrl_loop_set_rx_cost(struct ctrl_loop *l, unsigned ch, uint32_t cost_us)
++{
++	if (ch < MBX_N_CH) {
++		l->rx[ch].cost_us = cost_us;
++	}
++}
++#endif
++
+ bool ctrl_loop_add_sink(struct ctrl_loop *l, ctrl_event_fn fn, void *ctx)
+ {
+ 	if (l->n_sinks >= CTRL_LOOP_MAX_SINKS || fn == NULL) {
+@@ -198,6 +207,16 @@ static unsigned service_rx(struct ctrl_loop *l, unsigned ch, unsigned most, uint
+ 			l->rx_left &= ~(1u << ch);
+ 			break;
+ 		}
++#ifdef CTRL_LOOP_ADMISSION
++		// THE ADMISSION: a record with a stated cost starts only while the pass's remaining share holds it; otherwise
++		// it waits, its bit kept, for a later pass
++		if (l->rx[ch].cost_us != 0u && l->clock != NULL) {
++			now = k >= l->rx_cap ? now : l->clock(l->clock_ctx);
++			if ((int32_t)(l->deadline - now - l->rx[ch].cost_us) < 0) {
++				break;
++			}
++		}
++#endif
+ 		// every record's charge is read, and the record waits, its bit kept, while the slice holds less than it at the
+ 		// clock's read above and it is not alone in it
+ 		if (charged && k >= l->rx_cap) {
+@@ -278,6 +297,9 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
+ {
+ 	// THE SHARE's deadline, read as the pass starts
+ 	uint32_t deadline = l->clock != NULL ? l->clock(l->clock_ctx) + CTRL_LOOP_SHARE_US : 0u;
++#ifdef CTRL_LOOP_ADMISSION
++	l->deadline = deadline;
++#endif
+ 	// A pass given whole stands after an ordinary one, and after another only as whole_runs says, and each is one
+ 	// input's wait: THE TRANSMIT's build first, then THE STEP, then THE RETRY, which fills what the other two leave of
+ 	// the slice when it is aged. The build and the round are tier 2, a slice from the pass's start: taken after an
+@@ -325,6 +347,10 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
+ 	l->rx_left = 0u;
+ 	work += l->first_ch != 0u ? service_rx(l, l->first_ch - 1u, CTRL_LOOP_DRAIN_RECORDS, start + CTRL_LOOP_DRAIN_US,
+ 					      false) : 0u;
++#ifdef CTRL_LOOP_ADMISSION
++	const bool open = l->rx_left == 0u;   // tier 1's first channel left no record it would take
++	const unsigned due = l->rx_cap;       // a channel's due this pass (THE TICK)
++#endif
+ 	// Then, once the first channel's take left no record it would take, every other tier-1 channel's: each its due, then
+ 	// what the pass has left, a record of each channel in turn: passes given whole may stand between two, and a pass that
+ 	// takes few records would leave them waiting on the next. Each pass starts one channel on, so the channel the pass's
+@@ -332,7 +358,11 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
+ 	for (unsigned most = l->rx_cap, sweep = l->rx_left == 0u; sweep != 0u; most = 1u) {
+ 		sweep = 0u;
+ 		for (unsigned k = 0, ch = l->rx_from; k < MBX_N_CH; ++k, ch = ch + 1u < MBX_N_CH ? ch + 1u : 0u) {
+-			if (l->rx[ch].fn != NULL && ch + 1u != l->drain_ch && ch + 1u != l->first_ch) {
++			if (l->rx[ch].fn != NULL && ch + 1u != l->drain_ch && ch + 1u != l->first_ch
++#ifdef CTRL_LOOP_ADMISSION
++			    && l->rx[ch].cost_us == 0u
++#endif
++			   ) {
+ 				sweep += service_rx(l, ch, most, start + CTRL_LOOP_DRAIN_US, false);
+ 			}
+ 		}
+@@ -342,6 +372,21 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
+ 		}
+ 		l->rx_cap = 0u;
+ 	}
++#ifdef CTRL_LOOP_ADMISSION
++	// THE ADMISSION: a channel with a stated cost is tier 1's last, served once the others' takes are done, its due,
++	// each record started only while what the pass has left holds its cost (service_rx), not by the drain's clock
++	if (open) {
++		const uint32_t cap = l->rx_cap;
++		l->rx_cap = due;
++		for (unsigned ch = 0; ch < MBX_N_CH; ++ch) {
++			if (l->rx[ch].fn != NULL && l->rx[ch].cost_us != 0u && ch + 1u != l->drain_ch &&
++			    ch + 1u != l->first_ch) {
++				work += service_rx(l, ch, due, l->deadline, false);
++			}
++		}
++		l->rx_cap = cap;
++	}
++#endif
+ 	l->rx_from = (l->rx_from + 1u) % MBX_N_CH;
+ 	// Tier 2: THE DRAIN's channel (SRP's), only once tier 1's takes left no record they would take, in a slice ending
+ 	// CTRL_LOOP_SLICE_US after the pass started, each record started only while the slice holds its stated cost; with
+diff --git a/sw/firmware/ctrl/loop/ctrl_loop.h b/sw/firmware/ctrl/loop/ctrl_loop.h
+index 9d9c138a79..13e461b564 100644
+--- a/sw/firmware/ctrl/loop/ctrl_loop.h
++++ b/sw/firmware/ctrl/loop/ctrl_loop.h
+@@ -607,10 +607,26 @@ typedef unsigned (*ctrl_charge_fn)(void *ctx);
+ // THE SETTLE: true when it did work.
+ typedef bool (*ctrl_settle_fn)(void *ctx);
+ 
++// THE ADMISSION (#884's ruling of 2026-11-29 on the gPTP image's share). A channel may state the cost of one of its
++// records (ctrl_loop_set_rx_cost); it is then tier 1's last channel, out of the rotation, served once every other
++// tier-1 channel's take is done, its due (THE TICK); and while the loop has a clock, each of its records starts only
++// while the pass's remaining share, THE SHARE's deadline less the clock, holds that cost, and otherwise waits, its
++// channel's bit kept, for a later pass. Last, its admission is read against what the pass has left once the other
++// channels' work is known, not before it. Only an image built with gPTP in firmware compiles it (CTRL_IMAGE_GPTP,
++// CTRL_PLAT_GPTP, or CTRL_LOOP_ADMISSION given), so every other image is the one it was.
++#if defined(CTRL_IMAGE_GPTP) || defined(CTRL_PLAT_GPTP)
++#ifndef CTRL_LOOP_ADMISSION
++#define CTRL_LOOP_ADMISSION 1
++#endif
++#endif
++
+ struct ctrl_loop_rx {
+ 	bool (*ready)(void *ctx);
+ 	ctrl_rx_fn fn;
+ 	void *ctx;
++#ifdef CTRL_LOOP_ADMISSION
++	uint32_t cost_us;               // a record's stated cost (THE ADMISSION), 0: none
++#endif
+ };
+ 
+ struct ctrl_loop_sink {
+@@ -678,6 +694,9 @@ struct ctrl_loop {
+ 	ctrl_settle_fn settle;          // THE SETTLE's client, or NULL
+ 	void *settle_ctx;
+ 	unsigned drain_taken;           // the records THE DRAIN's channel took this pass (THE SETTLE)
++#ifdef CTRL_LOOP_ADMISSION
++	uint32_t deadline;              // this pass's THE SHARE deadline on the clock (THE ADMISSION)
++#endif
+ };
+ 
+ void ctrl_loop_init(struct ctrl_loop *l);
+@@ -685,6 +704,10 @@ void ctrl_loop_init(struct ctrl_loop *l);
+ // Bind a module. False when the table is full or the channel is unknown.
+ bool ctrl_loop_bind_rx(struct ctrl_loop *l, unsigned ch, ctrl_rx_fn fn, void *ctx);
+ void ctrl_loop_set_rx_ready(struct ctrl_loop *l, unsigned ch, bool (*ready)(void *ctx));
++#ifdef CTRL_LOOP_ADMISSION
++// State the cost of one record of a channel, in microseconds (THE ADMISSION); 0 takes its records as any channel's.
++void ctrl_loop_set_rx_cost(struct ctrl_loop *l, unsigned ch, uint32_t cost_us);
++#endif
+ bool ctrl_loop_add_sink(struct ctrl_loop *l, ctrl_event_fn fn, void *ctx);
+ bool ctrl_loop_add_tick(struct ctrl_loop *l, ctrl_tick_fn fn);
+ bool ctrl_loop_add_poll(struct ctrl_loop *l, ctrl_poll_fn fn, void *ctx);
+diff --git a/sw/firmware/ctrl/test/ctrl_arms.py b/sw/firmware/ctrl/test/ctrl_arms.py
+index 67bfdf4db5..3268c31fa1 100644
+--- a/sw/firmware/ctrl/test/ctrl_arms.py
++++ b/sw/firmware/ctrl/test/ctrl_arms.py
+@@ -25,9 +25,16 @@ def arm_model(tree: Tree) -> Outcome:
+     return execute("model", link(tree, "model_suite", objs))
+ 
+ 
++#: The loop as the images with gPTP in firmware build it (ctrl_loop.h THE ADMISSION): this arm tests it so, and the
++#: portable arm tests the loop as every other image builds it.
++ADMISSION = ("-DCTRL_LOOP_ADMISSION",)
++
++
+ def arm_port(tree: Tree) -> Outcome:
+-    """The port layer, the driver and the loop."""
+-    objs = firmware(tree, PORTABLE, "port") + compile_tests(tree, ("test_port_loop.cpp",), "port/tests")
++    """The port layer, the driver and the loop, the loop with THE ADMISSION (#884)."""
++    objs = (compile_c(tree, sources(tree, PORTABLE), "port", ADMISSION) +
++            compile_c(tree, sources(tree, HOST), "port/host", ADMISSION, measured=False) +
++            compile_tests(tree, ("test_port_loop.cpp",), "port/tests", ADMISSION))
+     return execute("port", link(tree, "test_port_loop", objs))
+ 
+ 
+diff --git a/sw/firmware/ctrl/test/ctrl_mutants.py b/sw/firmware/ctrl/test/ctrl_mutants.py
+index 3986a7010f..84257a3a15 100644
+--- a/sw/firmware/ctrl/test/ctrl_mutants.py
++++ b/sw/firmware/ctrl/test/ctrl_mutants.py
+@@ -236,6 +236,14 @@ MUTANTS = (
+            "now = l->clock(l->clock_ctx);\n\t\t\tif ((int32_t)(stop - now) < 0) {\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n",
+            "(void)most;\n\t(void)stop;\n\tfor (unsigned k = 0; k < 64u; ++k) {\n\t\tuint32_t now = 0u;\n", "port",
+            "Loop.L2PerPassRxBound", "L2 a pass takes at most"),
++    # THE ADMISSION (#884): a record with a stated cost started whatever the pass's remaining share holds
++    Mutant("admission-ignored", "loop/ctrl_loop.c",
++           "\t\t\tif ((int32_t)(l->deadline - now - l->rx[ch].cost_us) < 0) {\n\t\t\t\tbreak;\n\t\t\t}\n", "", "port",
++           "Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt", "L29 a record whose cost"),
++    # THE ADMISSION's channel back in tier 1's rotation, so its admission is read before the others' takes
++    Mutant("admission-not-last", "loop/ctrl_loop.c", "#ifdef CTRL_LOOP_ADMISSION\n\t\t\t    && l->rx[ch].cost_us == 0u\n"
++           "#endif\n", "", "port", "Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt",
++           "L29 the other channels' records first"),
+     Mutant("poll-owes-nothing", "adp/adp_mbx.c", "\treturn owed;\n}", "\treturn false;\n}",
+            "adp", "AdpOwed.E0toE3PendingWake",
+            "E1 the loop does not sleep while a frame is owed"),
+diff --git a/sw/firmware/ctrl/test/test_gptp.cpp b/sw/firmware/ctrl/test/test_gptp.cpp
+index 2951967b60..c5f74cb690 100644
+--- a/sw/firmware/ctrl/test/test_gptp.cpp
++++ b/sw/firmware/ctrl/test/test_gptp.cpp
+@@ -271,6 +271,35 @@ TEST(GptpCodec, TimestampIsSecondsThenNanoseconds)
+ 	EXPECT_EQ(gptp_ts_get(at), ns) << "a timestamp does not survive its own encoding";
+ }
+ 
++// The port's 64-bit divide (gptp.c udiv64, by one-bit shifts since #884's ruling of 2026-11-29, lever 3) against the
++// host's own: a wire timestamp's seconds and nanoseconds, and the addend of a ppm, at the edges of each dividend and
++// over a spread of them
++TEST(GptpCodec, TheDivideIsTheHostsOverEveryDividendShape)
++{
++	std::vector<uint64_t> ns = {0u, 1u, 999'999'999u, 1'000'000'000u, 1'000'000'001u, UINT32_MAX, 1ull << 32,
++				    (1ull << 48) * 1'000'000'000ull - 1u, 0x7FFF'FFFF'FFFF'FFFFull, UINT64_MAX};
++	for (uint64_t x = 0x9E37'79B9'7F4A'7C15ull, k = 0; k < 2000; k++) {
++		x ^= x << 13;
++		x ^= x >> 7;
++		x ^= x << 17;
++		ns.push_back(x >> (k % 40));
++	}
++	for (uint64_t n : ns) {
++		uint8_t at[10];
++		gptp_ts_put(at, n);
++		Bytes f(at, at + 10);
++		ASSERT_EQ(rd(f, 0, 6), (n / 1'000'000'000ull) & 0xFFFF'FFFF'FFFFull) << "seconds of " << n;
++		ASSERT_EQ(rd(f, 6, 4), n % 1'000'000'000ull) << "nanoseconds of " << n;
++	}
++	for (int32_t ppm : {0, 1, -1, 7, 199, 200, -200, 500, -500, 100000, -100000}) {
++		for (uint32_t clk : {kClk, 125'000'000u, 100'000'000u, 25'000'000u}) {   // the PHC rates a build may run
++			const uint64_t num = (uint64_t)(ppm < 0 ? -ppm : ppm) * (1ull << 24) * 1000u + clk / 2u;
++			const int32_t u = (int32_t)(num / clk);
++			ASSERT_EQ(gptp_addend_of_ppm(ppm, clk), ppm < 0 ? -u : u) << ppm << " ppm at " << clk << " Hz";
++		}
++	}
++}
++
+ TEST(GptpCodec, RateEnvelopeIsTheTxretOne)
+ {
+ 	// KL_gptp_txret's PHC_ADJ_MAX_C at 200 ppm and 50 MHz, the engine's integrator clamp
+diff --git a/sw/firmware/ctrl/test/test_port_loop.cpp b/sw/firmware/ctrl/test/test_port_loop.cpp
+index 4faa548f4d..58e019d619 100644
+--- a/sw/firmware/ctrl/test/test_port_loop.cpp
++++ b/sw/firmware/ctrl/test/test_port_loop.cpp
+@@ -561,6 +561,7 @@ TEST_F(Driver, D12OwnMacAndMismatchOnTheModel) {
+ struct LoopProbe {
+     unsigned rx;
+     unsigned rx_acmp;          // the records of ACMP's channel, where a test binds it
++    std::string took;          // 'D' an ADP record, 'C' an ACMP one, in the order they were taken
+     unsigned rx_aecp;          // the records of AECP's channel, where a test binds it
+     bool aecp_busy;            // what the AECP channel's ready reports, inverted: true holds its records
+     unsigned events;
+@@ -608,6 +609,7 @@ LoopProbe probe;
+ 
+ void probe_rx(void*, const mbx_frame*) {
+     probe.rx++;
++    probe.took += 'D';
+ }
+ void probe_event(void*, const mbx_event*) {
+     probe.events++;
+@@ -655,6 +657,7 @@ bool probe_step(void*, std::uint32_t deadline) {
+ 
+ void probe_rx_acmp(void*, const mbx_frame*) {
+     probe.rx_acmp++;
++    probe.took += 'C';
+ }
+ 
+ void probe_rx_aecp(void*, const mbx_frame*) {
+@@ -1942,4 +1945,76 @@ TEST_F(Loop, L24ARecordFollowsOnlyTheEventsPostedBeforeIt) {
+     loop_.drain_ch = 0u;
+ }
+ 
++#ifdef CTRL_LOOP_ADMISSION
++// THE ADMISSION (#884's ruling of 2026-11-29 on the gPTP image's share): a channel's record with a stated cost starts
++// only while the pass's remaining share, THE SHARE's deadline read as the pass starts less the clock, holds that cost;
++// otherwise it waits, its channel's bit kept, and the next pass with room takes it. Built in the images with gPTP and
++// in this arm, not in the portable one, which tests the loop as every other image builds it.
++TEST_F(Loop, L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt) {
++    drain(&loop_);
++    ASSERT_TRUE(ctrl_loop_set_step(&loop_, probe_step, nullptr, probe_clock, nullptr));
++    drain(&loop_);
++    std::uint8_t f[82];
++    build_frame(f, sizeof f, 0x22F0, 0xFA, 2);
++    mbx_model_advance_ms(&model, MBX_CH_ADP_RATE_REFILL_MS * MBX_CH_ADP_RATE_BURST);
++    drain(&loop_);
++    constexpr std::uint32_t kCost = 400u;
++    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, kCost);
++    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
++    unsigned rx = probe.rx;
++    // the pass reads its deadline, then the record's admission finds the share's remainder a microsecond short
++    probe.read_steps = {0u, CTRL_LOOP_SHARE_US - kCost + 1u};
++    static_cast<void>(ctrl_loop_service(&loop_));
++    probe.read_steps.clear();
++    EXPECT_EQ(probe.rx, rx) << "L29 a record whose cost the pass's remaining share does not hold waits";
++    EXPECT_NE(loop_.rx_left & (1u << MBX_CH_ADP), 0u) << "L29 its channel's bit is kept";
++    static_cast<void>(ctrl_loop_service(&loop_));
++    EXPECT_EQ(probe.rx, rx + 1u) << "L29 the next pass with room takes it";
++    // exactly its cost left starts it
++    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
++    rx = probe.rx;
++    probe.read_steps = {0u, CTRL_LOOP_SHARE_US - kCost};
++    static_cast<void>(ctrl_loop_service(&loop_));
++    probe.read_steps.clear();
++    EXPECT_EQ(probe.rx, rx + 1u) << "L29 a record whose cost the remaining share holds starts";
++    // the channel with a stated cost is tier 1's last: a pass that starts its rotation at it serves the others first,
++    // and reads its admission against what their takes left
++    ASSERT_TRUE(ctrl_loop_bind_rx(&loop_, MBX_CH_ACMP, probe_rx_acmp, nullptr));
++    model.filter_en |= 1u << MBX_CH_ACMP;   // bound past the open, which opens the filter of what was bound by then
++    std::uint8_t a[82];
++    build_frame(a, sizeof a, 0x22F0, 0xFC, 2);
++    std::memset(a + 16, 0, sizeof a - 16u);   // the entity the loop opened as, which the filter's terms name
++    unsigned message = 0;
++    while (message < 16u && !mbx_model_rx(&model, a, sizeof a, 0)) {
++        a[15] = static_cast<std::uint8_t>(++message);
++    }
++    ASSERT_LT(message, 16u) << "(a message the channel takes)";
++    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
++    loop_.rx_from = MBX_CH_ADP;
++    probe.took.clear();
++    static_cast<void>(ctrl_loop_service(&loop_));
++    EXPECT_EQ(probe.took, std::string("CD")) << "L29 the other channels' records first, then the stated channel's";
++    // and its admission is read once their takes are done: the share they leave short of its cost, it waits
++    ASSERT_TRUE(mbx_model_rx(&model, a, sizeof a, 0) || mbx_model_rx(&model, a, sizeof a, 0));
++    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
++    loop_.rx_from = MBX_CH_ADP;
++    probe.took.clear();
++    probe.read_steps = {0u, CTRL_LOOP_SHARE_US - kCost + 1u};
++    static_cast<void>(ctrl_loop_service(&loop_));
++    probe.read_steps.clear();
++    EXPECT_EQ(probe.took, std::string("C")) << "L29 the stated channel's record waits on what the others' takes left";
++    drain(&loop_);
++    EXPECT_EQ(probe.took, std::string("CD")) << "L29 (the waiting record taken by a pass with room)";
++    // a channel without a stated cost is taken at its cap whatever the share has left
++    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, 0u);
++    ASSERT_TRUE(mbx_model_rx(&model, f, sizeof f, 0));
++    rx = probe.rx;
++    probe.read_steps = {0u, CTRL_LOOP_SHARE_US};
++    static_cast<void>(ctrl_loop_service(&loop_));
++    probe.read_steps.clear();
++    EXPECT_EQ(probe.rx, rx + 1u) << "L29 a record with no stated cost is taken as any channel's";
++    drain(&loop_);
++}
++#endif
++
+ }  // namespace

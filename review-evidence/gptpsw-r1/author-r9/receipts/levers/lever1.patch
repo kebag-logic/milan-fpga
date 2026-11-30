@@ -1,0 +1,130 @@
+diff --git a/sw/firmware/ctrl/gptp/gptp_mbx.c b/sw/firmware/ctrl/gptp/gptp_mbx.c
+index 34d4961985..f6c608295b 100644
+--- a/sw/firmware/ctrl/gptp/gptp_mbx.c
++++ b/sw/firmware/ctrl/gptp/gptp_mbx.c
+@@ -201,6 +201,12 @@ bool gptp_mbx_attach(struct gptp_mbx *g, struct ctrl_loop *l, const struct gptp_
+ 	the_gptp = g;
+ 	for (unsigned i = 0; i < MBX_N_IF; i++)
+ 		gptp_port_init(&g->port[i], i, &cfg[i], &hal, mbx_now_ms());
+-	return ctrl_loop_bind_rx(l, MBX_CH_GPTP, on_rx, g) && ctrl_loop_add_sink(l, on_event, g) &&
+-	       ctrl_loop_add_tick(l, on_tick);
++	if (!ctrl_loop_bind_rx(l, MBX_CH_GPTP, on_rx, g)) {
++		return false;
++	}
++#ifdef CTRL_LOOP_ADMISSION
++	// THE ADMISSION (ctrl_loop.h): a gptp record starts only while the pass's remaining share holds its stated cost
++	ctrl_loop_set_rx_cost(l, MBX_CH_GPTP, GPTP_MBX_RECORD_US);
++#endif
++	return ctrl_loop_add_sink(l, on_event, g) && ctrl_loop_add_tick(l, on_tick);
+ }
+diff --git a/sw/firmware/ctrl/gptp/gptp_mbx.h b/sw/firmware/ctrl/gptp/gptp_mbx.h
+index 4e59a3d5b0..5dbe2e5c3b 100644
+--- a/sw/firmware/ctrl/gptp/gptp_mbx.h
++++ b/sw/firmware/ctrl/gptp/gptp_mbx.h
+@@ -48,6 +48,9 @@ struct gptp_mbx_phc {
+ 	void (*step)(void *ctx, unsigned interface, int64_t delta_ns);
+ };
+ 
++// A gptp record's stated cost, in microseconds (ctrl_loop.h THE ADMISSION): an upper bound of one record's service,
++// its copy out of the ring, the port's ts and rx and a publication, as measured (MEASURED-PENDING).
++#define GPTP_MBX_RECORD_US 400u
+ // a gptp record's trailer: the frame's ingress stamp, most significant octet first; all ones: no stamp
+ #define GPTP_MBX_TRAILER 8u
+ #define GPTP_MBX_NO_STAMP UINT64_MAX
+diff --git a/sw/firmware/ctrl/loop/ctrl_loop.c b/sw/firmware/ctrl/loop/ctrl_loop.c
+index 8ef1a08ae9..c43b9c5555 100644
+--- a/sw/firmware/ctrl/loop/ctrl_loop.c
++++ b/sw/firmware/ctrl/loop/ctrl_loop.c
+@@ -32,6 +32,15 @@ void ctrl_loop_set_rx_ready(struct ctrl_loop *l, unsigned ch, bool (*ready)(void
+     }
+ }
+ 
++#ifdef CTRL_LOOP_ADMISSION
++void ctrl_loop_set_rx_cost(struct ctrl_loop *l, unsigned ch, uint32_t cost_us)
++{
++	if (ch < MBX_N_CH) {
++		l->rx[ch].cost_us = cost_us;
++	}
++}
++#endif
++
+ bool ctrl_loop_add_sink(struct ctrl_loop *l, ctrl_event_fn fn, void *ctx)
+ {
+ 	if (l->n_sinks >= CTRL_LOOP_MAX_SINKS || fn == NULL) {
+@@ -198,6 +207,16 @@ static unsigned service_rx(struct ctrl_loop *l, unsigned ch, unsigned most, uint
+ 			l->rx_left &= ~(1u << ch);
+ 			break;
+ 		}
++#ifdef CTRL_LOOP_ADMISSION
++		// THE ADMISSION: a record with a stated cost starts only while the pass's remaining share holds it; otherwise
++		// it waits, its bit kept, for a later pass
++		if (l->rx[ch].cost_us != 0u && l->clock != NULL) {
++			now = k >= l->rx_cap ? now : l->clock(l->clock_ctx);
++			if ((int32_t)(l->deadline - now - l->rx[ch].cost_us) < 0) {
++				break;
++			}
++		}
++#endif
+ 		// every record's charge is read, and the record waits, its bit kept, while the slice holds less than it at the
+ 		// clock's read above and it is not alone in it
+ 		if (charged && k >= l->rx_cap) {
+@@ -278,6 +297,9 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
+ {
+ 	// THE SHARE's deadline, read as the pass starts
+ 	uint32_t deadline = l->clock != NULL ? l->clock(l->clock_ctx) + CTRL_LOOP_SHARE_US : 0u;
++#ifdef CTRL_LOOP_ADMISSION
++	l->deadline = deadline;
++#endif
+ 	// A pass given whole stands after an ordinary one, and after another only as whole_runs says, and each is one
+ 	// input's wait: THE TRANSMIT's build first, then THE STEP, then THE RETRY, which fills what the other two leave of
+ 	// the slice when it is aged. The build and the round are tier 2, a slice from the pass's start: taken after an
+diff --git a/sw/firmware/ctrl/loop/ctrl_loop.h b/sw/firmware/ctrl/loop/ctrl_loop.h
+index 9d9c138a79..18b4ace997 100644
+--- a/sw/firmware/ctrl/loop/ctrl_loop.h
++++ b/sw/firmware/ctrl/loop/ctrl_loop.h
+@@ -607,10 +607,24 @@ typedef unsigned (*ctrl_charge_fn)(void *ctx);
+ // THE SETTLE: true when it did work.
+ typedef bool (*ctrl_settle_fn)(void *ctx);
+ 
++// THE ADMISSION (#884's ruling of 2026-11-29 on the gPTP image's share). A channel may state the cost of one of its
++// records (ctrl_loop_set_rx_cost); while the loop has a clock, a record of it then starts only while the pass's
++// remaining share, THE SHARE's deadline less the clock, holds that cost, and otherwise waits, its channel's bit kept,
++// for a later pass. Only an image built with gPTP in firmware compiles it (CTRL_IMAGE_GPTP, CTRL_PLAT_GPTP, or
++// CTRL_LOOP_ADMISSION given), so every other image is the one it was.
++#if defined(CTRL_IMAGE_GPTP) || defined(CTRL_PLAT_GPTP)
++#ifndef CTRL_LOOP_ADMISSION
++#define CTRL_LOOP_ADMISSION 1
++#endif
++#endif
++
+ struct ctrl_loop_rx {
+ 	bool (*ready)(void *ctx);
+ 	ctrl_rx_fn fn;
+ 	void *ctx;
++#ifdef CTRL_LOOP_ADMISSION
++	uint32_t cost_us;               // a record's stated cost (THE ADMISSION), 0: none
++#endif
+ };
+ 
+ struct ctrl_loop_sink {
+@@ -678,6 +692,9 @@ struct ctrl_loop {
+ 	ctrl_settle_fn settle;          // THE SETTLE's client, or NULL
+ 	void *settle_ctx;
+ 	unsigned drain_taken;           // the records THE DRAIN's channel took this pass (THE SETTLE)
++#ifdef CTRL_LOOP_ADMISSION
++	uint32_t deadline;              // this pass's THE SHARE deadline on the clock (THE ADMISSION)
++#endif
+ };
+ 
+ void ctrl_loop_init(struct ctrl_loop *l);
+@@ -685,6 +702,10 @@ void ctrl_loop_init(struct ctrl_loop *l);
+ // Bind a module. False when the table is full or the channel is unknown.
+ bool ctrl_loop_bind_rx(struct ctrl_loop *l, unsigned ch, ctrl_rx_fn fn, void *ctx);
+ void ctrl_loop_set_rx_ready(struct ctrl_loop *l, unsigned ch, bool (*ready)(void *ctx));
++#ifdef CTRL_LOOP_ADMISSION
++// State the cost of one record of a channel, in microseconds (THE ADMISSION); 0 takes its records as any channel's.
++void ctrl_loop_set_rx_cost(struct ctrl_loop *l, unsigned ch, uint32_t cost_us);
++#endif
+ bool ctrl_loop_add_sink(struct ctrl_loop *l, ctrl_event_fn fn, void *ctx);
+ bool ctrl_loop_add_tick(struct ctrl_loop *l, ctrl_tick_fn fn);
+ bool ctrl_loop_add_poll(struct ctrl_loop *l, ctrl_poll_fn fn, void *ctx);

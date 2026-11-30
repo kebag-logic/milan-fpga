@@ -1,0 +1,4 @@
+# shard 1/4 at e9e34621 (superseded): refused, as the needle of tier1-held-by-a-module-not-ready no longer matched; fixed in 336ed581
+638:    first: [FAIL] AcmpStore.N5ARecordTheCoreRefusesKeepsItsDefault: N5 a binding record of a sink the configuration lacks is refused (nvm_state.h REFUSED), the walk goes on
+1064:    first: [FAIL] MbxDma.T7AFullCompletionQueueRefusesOnlyOnceTheLastFrameIsCommitted: T7 the last frame is committed before REFUSED, and no completion is kept
+1616:REFUSED: mutant tier1-held-by-a-module-not-ready: its fixture occurs 0 times in loop/ctrl_loop.c

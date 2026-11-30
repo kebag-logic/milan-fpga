@@ -1,0 +1,16 @@
+HEAD 511018f542eaa64d481bf10b86e46ea3b7b1e70f porcelain 0 start 09:46:27
+GATE fw_coverage-selftest rc=0 0 s :: coverage self-test: 29 of 29 planted cases read as planted
+GATE fw_coverage-check rc=0 1311 s :: firmware coverage: PASS (42 files)
+GATE census-leg0 rc=1 2 s :: census legs refused: source dependency origin differs: third_party/tsn-c-stack
+GATE census-leg1 rc=1 1 s :: census legs refused: source dependency origin differs: third_party/tsn-c-stack
+GATE census-leg2 rc=1 1 s :: census legs refused: source dependency origin differs: third_party/tsn-c-stack
+GATE census-leg3 rc=1 1 s :: census legs refused: source dependency origin differs: third_party/tsn-c-stack
+GATE census-leg4 rc=1 1 s :: census legs refused: source dependency origin differs: third_party/tsn-c-stack
+GATE census-union rc=1 1 s :: census legs refused: source dependency origin differs: third_party/tsn-c-stack
+GATE mbx rc=0 672 s :: make: Leaving directory '<scratch>/cl/clone/tb/verilator/mbx'
+GATE milan_dp-split rc=0 18 s :: make: Leaving directory '<scratch>/cl/clone/tb/verilator/milan_dp'
+GATE milan_dp-split-sw rc=0 19 s :: make: Leaving directory '<scratch>/cl/clone/tb/verilator/milan_dp'
+GATE gptp_tsu rc=0 8 s :: make: Leaving directory '<scratch>/cl/clone/tb/verilator/gptp_tsu'
+GATE gen_mailbox-crosscheck rc=0 1 s :: gen_mailbox: 0 finding(s)
+GATE gen_mailbox-selftest rc=0 7 s :: selftest: 0 arm(s) failed
+END 10:20:30

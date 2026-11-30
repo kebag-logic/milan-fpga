@@ -1,0 +1,18 @@
+# 8x8-1if: the rows the egress decides against their ledger; 59 instance(s) read (59 measured) from 1 path(s)
+| Row the egress decides | Measured, ms | Ledger, ms | Difference, ms | Within |
+|---|---:|---:|---:|---|
+| `backlog.owed.if0` | 64.61521 | 64.31 | +0.30521 | no |
+| `backlog.owed_behind0.if0` | 64.88615 | 64.51 | +0.37615 | no |
+| `backlog.owed_behind1.if0` | 65.15527 | 64.71 | +0.44527 | no |
+| `backlog.owed_behind2.if0` | 65.42364 | 64.91 | +0.51364 | no |
+| `backlog.owed_behind3.if0` | 65.69241 | 65.11 | +0.58241 | no |
+| `backlog-owed.service.acmp.last.if0` | 63.29984 | 63.29 | +0.00984 | no |
+| `backlog-owed.service.aecp.last.if0` | 63.34044 | 63.23 | +0.11044 | no |
+RESULT: FAIL
+- backlog.owed.if0 (backlog-owed): 64.61521 ms, over its ledger figure 64.31 ms by 0.30521 ms: a larger miss
+- backlog.owed_behind0.if0 (backlog-owed): 64.88615 ms, over its ledger figure 64.51 ms by 0.37615 ms: a larger miss
+- backlog.owed_behind1.if0 (backlog-owed): 65.15527 ms, over its ledger figure 64.71 ms by 0.44527 ms: a larger miss
+- backlog.owed_behind2.if0 (backlog-owed): 65.42364 ms, over its ledger figure 64.91 ms by 0.51364 ms: a larger miss
+- backlog.owed_behind3.if0 (backlog-owed): 65.69241 ms, over its ledger figure 65.11 ms by 0.58241 ms: a larger miss
+- backlog-owed.service.acmp.last.if0 (backlog-owed): 63.29984 ms, over its ledger figure 63.29 ms by 0.00984 ms: a larger miss
+- backlog-owed.service.aecp.last.if0 (backlog-owed): 63.34044 ms, over its ledger figure 63.23 ms by 0.11044 ms: a larger miss

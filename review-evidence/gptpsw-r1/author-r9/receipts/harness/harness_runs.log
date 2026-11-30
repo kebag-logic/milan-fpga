@@ -1,0 +1,10 @@
+HEAD d2df1a3fb034227c6bba1d3a7e3b0d69a73202cc porcelain 0 start 11:07:00
+LEG gptp-8x8-1if rc=0 11:32:14 :: 6 groups graded, 0 refusals, 7 budget misses (7 of 59 probe instances, 4 of 19 paths), 1 of 5140 work passes over the per-pass share 2.000 ms (200,000 CPU cycles)
+LEG plain-1x1 rc=0 11:32:23 :: 4 groups graded, 0 refusals, 7 budget misses (7 of 49 probe instances, 4 of 16 paths), 0 of 1236 work passes over the per-pass share 2.000 ms (200,000 CPU cycles)
+LEG plain-8x8-1if rc=0 11:32:39 :: 4 groups graded, 0 refusals, 7 budget misses (7 of 49 probe instances, 4 of 16 paths), 0 of 1229 work passes over the per-pass share 2.000 ms (200,000 CPU cycles)
+LEG gptp-8x8 rc=0 11:33:57 :: 6 groups graded, 0 refusals, 7 budget misses (7 of 59 probe instances, 4 of 20 paths), 0 of 5190 work passes over the per-pass share 2.000 ms (200,000 CPU cycles)
+EGRESS gptp-8x8-1if rc=1 :: - backlog-owed.service.aecp.last.if0 (backlog-owed): 63.26786 ms, over its ledger figure 63.23 ms by 0.03786 ms: a large
+EGRESS plain-8x8-1if rc=0 :: RESULT: PASS: no ledger row over its figure, every one measured, no new budget miss
+EGRESS gptp-8x8 rc=1 :: - backlog-owed.service.aecp.last.if0: no measured instance of the ledger row
+LOAD rc=0 :: RESULT: PASS
+END 11:34:01

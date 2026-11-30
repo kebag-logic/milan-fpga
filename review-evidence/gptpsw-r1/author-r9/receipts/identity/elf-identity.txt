@@ -1,0 +1,28 @@
+# Platform ELFs, --sw-gptp off, built by tb/verilator/ctrl_split_boot/plat_ledger.py (same tool, same toolchain, same session)
+# base = 287bf06f clean clone; merge = 884-gptp-firmware e05f800a + 287bf06f merged in the lane worktree (uncommitted; hot list and ctrl_split.ld = 287bf06f's)
+1x1-if1 base sha256=2e3b1fe82760ac396a897684e56fc74cd4aa599f250fe008afd5f7b335ee9e60 text=132442 data=128 bss=56800
+1x1-if1 merge sha256=a5ae0d3277a2e7f8f09defd1b2f9f271624478e6d86fd927cebf919d43a72a02 text=132614 data=128 bss=56800
+8x8-if1 base sha256=f36a050ad88e6c662f86b4152caeff63c449b4ade6fb360f0a38a5951bdbf636 text=147190 data=520 bss=99648
+8x8-if1 merge sha256=c4433d8a4eb55fb80fab2b9283ff47c6bb9fbbee4a958a2405cf67f083a62e8f text=147362 data=520 bss=99648
+
+# objects differing after riscv64-elf-objcopy --strip-debug -R .comment (all others byte-identical, so path differences are not the cause)
+1x1-if1: 12 differ: 0-mbx.o 11-acmp_mbx.o 13-ctrl_app.o 1-ctrl_loop.o 20-ctrl_plat.o 27-aecp_mbx.o 29-aecp_face.o 30-ctrl_app_aecp.o 34-ctrl_app_srp.o 35-srp_mbx.o 8-maap_mbx.o ctrl_plat_members.o (total 43)
+8x8-if1: 12 differ: 0-mbx.o 11-acmp_mbx.o 13-ctrl_app.o 1-ctrl_loop.o 20-ctrl_plat.o 27-aecp_mbx.o 29-aecp_face.o 30-ctrl_app_aecp.o 34-ctrl_app_srp.o 35-srp_mbx.o 8-maap_mbx.o ctrl_plat_members.o (total 43)
+
+# sizes of mbx.o (text data bss)
+base 5412 0 94
+merge 5556 0 112
+
+# ctrl_loop.o: sources identical to 287bf06f (git diff --quiet MERGE_HEAD -- sw/firmware/ctrl/loop: rc 0); its disassembly differs by struct mbx offsets (+12 B), MBX_N_CH 5 -> 6:
+7c7
+<    8:	lw	s3,1768(a0)
+---
+>    8:	lw	s3,1780(a0)
+21c21
+<   30:	addi	s2,s0,128
+---
+>   30:	addi	s2,s0,140
+34c34
+<   54:	lw	a5,144(s0)
+---
+>   54:	lw	a5,156(s0)

@@ -1,0 +1,1313 @@
+{
+ "group": "srp-register-burst",
+ "probes": [
+  {
+   "probe": "srp.register_burst.t0.r0.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t0.r0",
+    0
+   ],
+   "start_sys": 217256461,
+   "end_sys": 217655715,
+   "sys_cycles": 399254,
+   "cpu_cycles": 399254,
+   "ms": 3.99254,
+   "wait_ms": 0.0,
+   "passes": 6,
+   "ring": "srp",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 412623,
+   "bound_ms": 4.12623,
+   "bound_within_budget": true,
+   "pass_cycles": 116379,
+   "pass_instr": 23610,
+   "pass_mbx_accesses": 40,
+   "pass_fetch_share": 0.88,
+   "pass_fetch_wait_share": 0.2907,
+   "pass_regions": {
+    "rom": [
+     418,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     37,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "srp_mbx": 30722,
+    "mrp_mad": 24037,
+    "msrp": 13792,
+    "ctrl_mem": 11924,
+    "mrp_pdu": 5682,
+    "mbx": 5159
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t0.r1.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t0.r1",
+    0
+   ],
+   "start_sys": 217256544,
+   "end_sys": 217655715,
+   "sys_cycles": 399171,
+   "cpu_cycles": 399171,
+   "ms": 3.99171,
+   "wait_ms": 0.0,
+   "passes": 6,
+   "ring": "srp",
+   "ahead": 1,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 412623,
+   "bound_ms": 4.12623,
+   "bound_within_budget": true,
+   "pass_cycles": 116379,
+   "pass_instr": 23610,
+   "pass_mbx_accesses": 40,
+   "pass_fetch_share": 0.88,
+   "pass_fetch_wait_share": 0.2907,
+   "pass_regions": {
+    "rom": [
+     418,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     37,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "srp_mbx": 30722,
+    "mrp_mad": 24037,
+    "msrp": 13792,
+    "ctrl_mem": 11924,
+    "mrp_pdu": 5682,
+    "mbx": 5159
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t0.r2.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t0.r2",
+    0
+   ],
+   "start_sys": 217256625,
+   "end_sys": 217655715,
+   "sys_cycles": 399090,
+   "cpu_cycles": 399090,
+   "ms": 3.9909,
+   "wait_ms": 0.0,
+   "passes": 6,
+   "ring": "srp",
+   "ahead": 2,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 412623,
+   "bound_ms": 4.12623,
+   "bound_within_budget": true,
+   "pass_cycles": 116379,
+   "pass_instr": 23610,
+   "pass_mbx_accesses": 40,
+   "pass_fetch_share": 0.88,
+   "pass_fetch_wait_share": 0.2907,
+   "pass_regions": {
+    "rom": [
+     418,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     37,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "srp_mbx": 30722,
+    "mrp_mad": 24037,
+    "msrp": 13792,
+    "ctrl_mem": 11924,
+    "mrp_pdu": 5682,
+    "mbx": 5159
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_tx.t0.if0",
+   "row": "our MRPDU after a registering triple (JoinTime wait)",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_tx.t0",
+    0
+   ],
+   "start_sys": 217256625,
+   "end_sys": 225701684,
+   "sys_cycles": 8445059,
+   "cpu_cycles": 8445059,
+   "ms": 84.45059,
+   "wait_ms": 200.0,
+   "passes": 137,
+   "ring": "srp",
+   "ahead": 2,
+   "budget_ms": 220.0,
+   "ceiling_ms": 220.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 8504391,
+   "bound_ms": 85.04391,
+   "bound_within_budget": true,
+   "pass_cycles": 118452,
+   "pass_instr": 25647,
+   "pass_mbx_accesses": 11,
+   "pass_fetch_share": 0.6813,
+   "pass_fetch_wait_share": 0.0851,
+   "pass_regions": {
+    "rom": [
+     124,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     8,
+     3
+    ],
+    "csr": [
+     0,
+     43,
+     4
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 61537,
+    "ctrl_mem": 17621,
+    "srp_mbx": 15047,
+    "msrp": 8881,
+    "timer": 4663,
+    "mbx": 3640
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "acmp.register_burst.t0.if0",
+   "row": "ACMP's last record of its burst at a registering triple",
+   "family": "acmp",
+   "interface": 0,
+   "path": [
+    "acmp.register_burst.t0",
+    0
+   ],
+   "start_sys": 217357472,
+   "end_sys": 217466704,
+   "sys_cycles": 109232,
+   "cpu_cycles": 109232,
+   "ms": 1.09232,
+   "wait_ms": 0.0,
+   "passes": 1,
+   "ring": "acmp",
+   "ahead": 11,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 135656,
+   "bound_ms": 1.35656,
+   "bound_within_budget": true,
+   "pass_cycles": 135656,
+   "pass_instr": 38002,
+   "pass_mbx_accesses": 118,
+   "pass_fetch_share": 0.3687,
+   "pass_fetch_wait_share": 0.1492,
+   "pass_regions": {
+    "rom": [
+     250,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     68,
+     50
+    ],
+    "csr": [
+     0,
+     202,
+     108
+    ]
+   },
+   "pass_modules": {
+    "acmp": 58738,
+    "mbx": 24242,
+    "ctrl_loop": 17225,
+    "ctrl_mem": 8768,
+    "nvm_flash_litespi": 6421,
+    "ctrl_app_srp": 5919
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "aecp.register_burst.t0.if0",
+   "row": "AECP's last record of its burst at a registering triple",
+   "family": "aecp",
+   "interface": 0,
+   "path": [
+    "aecp.register_burst.t0",
+    0
+   ],
+   "start_sys": 221377676,
+   "end_sys": 221809141,
+   "sys_cycles": 431465,
+   "cpu_cycles": 431465,
+   "ms": 4.31465,
+   "wait_ms": 0.0,
+   "passes": 7,
+   "ring": "aecp",
+   "ahead": 15,
+   "budget_ms": 20.0,
+   "ceiling_ms": 24.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 574688,
+   "bound_ms": 5.74688,
+   "bound_within_budget": true,
+   "pass_cycles": 94559,
+   "pass_instr": 17335,
+   "pass_mbx_accesses": 84,
+   "pass_fetch_share": 0.3666,
+   "pass_fetch_wait_share": 0.1447,
+   "pass_regions": {
+    "rom": [
+     169,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     65,
+     19
+    ],
+    "csr": [
+     0,
+     147,
+     61
+    ]
+   },
+   "pass_modules": {
+    "ctrl_mem": 22455,
+    "mbx": 17863,
+    "ctrl_loop": 13402,
+    "aecp": 10768,
+    "ctrl_app_srp": 8033,
+    "nvm_flash_litespi": 4367
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t1.r0.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t1.r0",
+    0
+   ],
+   "start_sys": 247256463,
+   "end_sys": 247437074,
+   "sys_cycles": 180611,
+   "cpu_cycles": 180611,
+   "ms": 1.80611,
+   "wait_ms": 0.0,
+   "passes": 2,
+   "ring": "srp",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 284155,
+   "bound_ms": 2.84155,
+   "bound_within_budget": true,
+   "pass_cycles": 150594,
+   "pass_instr": 28274,
+   "pass_mbx_accesses": 26,
+   "pass_fetch_share": 0.9128,
+   "pass_fetch_wait_share": 0.2419,
+   "pass_regions": {
+    "rom": [
+     450,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     23,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 44745,
+    "srp_mbx": 39729,
+    "msrp": 15519,
+    "ctrl_mem": 13640,
+    "mrp_pdu": 6355,
+    "ctrl_loop": 5541
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t1.r1.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t1.r1",
+    0
+   ],
+   "start_sys": 247256544,
+   "end_sys": 247437074,
+   "sys_cycles": 180530,
+   "cpu_cycles": 180530,
+   "ms": 1.8053,
+   "wait_ms": 0.0,
+   "passes": 2,
+   "ring": "srp",
+   "ahead": 1,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 284074,
+   "bound_ms": 2.84074,
+   "bound_within_budget": true,
+   "pass_cycles": 150594,
+   "pass_instr": 28274,
+   "pass_mbx_accesses": 26,
+   "pass_fetch_share": 0.9128,
+   "pass_fetch_wait_share": 0.2419,
+   "pass_regions": {
+    "rom": [
+     450,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     23,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 44745,
+    "srp_mbx": 39729,
+    "msrp": 15519,
+    "ctrl_mem": 13640,
+    "mrp_pdu": 6355,
+    "ctrl_loop": 5541
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t1.r2.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t1.r2",
+    0
+   ],
+   "start_sys": 247256627,
+   "end_sys": 247437074,
+   "sys_cycles": 180447,
+   "cpu_cycles": 180447,
+   "ms": 1.80447,
+   "wait_ms": 0.0,
+   "passes": 2,
+   "ring": "srp",
+   "ahead": 2,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 283991,
+   "bound_ms": 2.83991,
+   "bound_within_budget": true,
+   "pass_cycles": 150594,
+   "pass_instr": 28274,
+   "pass_mbx_accesses": 26,
+   "pass_fetch_share": 0.9128,
+   "pass_fetch_wait_share": 0.2419,
+   "pass_regions": {
+    "rom": [
+     450,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     23,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 44745,
+    "srp_mbx": 39729,
+    "msrp": 15519,
+    "ctrl_mem": 13640,
+    "mrp_pdu": 6355,
+    "ctrl_loop": 5541
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_tx.t1.if0",
+   "row": "our MRPDU after a registering triple (JoinTime wait)",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_tx.t1",
+    0
+   ],
+   "start_sys": 247256627,
+   "end_sys": 263789673,
+   "sys_cycles": 16533046,
+   "cpu_cycles": 16533046,
+   "ms": 165.33046,
+   "wait_ms": 200.0,
+   "passes": 264,
+   "ring": "srp",
+   "ahead": 2,
+   "budget_ms": 220.0,
+   "ceiling_ms": 220.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 16685039,
+   "bound_ms": 166.85039,
+   "bound_within_budget": true,
+   "pass_cycles": 121643,
+   "pass_instr": 26170,
+   "pass_mbx_accesses": 12,
+   "pass_fetch_share": 0.6667,
+   "pass_fetch_wait_share": 0.0784,
+   "pass_regions": {
+    "rom": [
+     118,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     9,
+     3
+    ],
+    "csr": [
+     0,
+     43,
+     4
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 62745,
+    "ctrl_mem": 17499,
+    "srp_mbx": 15208,
+    "msrp": 9076,
+    "timer": 7195,
+    "mbx": 3688
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "acmp.register_burst.t1.if0",
+   "row": "ACMP's last record of its burst at a registering triple",
+   "family": "acmp",
+   "interface": 0,
+   "path": [
+    "acmp.register_burst.t1",
+    0
+   ],
+   "start_sys": 247357472,
+   "end_sys": 247784480,
+   "sys_cycles": 427008,
+   "cpu_cycles": 427008,
+   "ms": 4.27008,
+   "wait_ms": 0.0,
+   "passes": 5,
+   "ring": "acmp",
+   "ahead": 11,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 527064,
+   "bound_ms": 5.27064,
+   "bound_within_budget": true,
+   "pass_cycles": 133276,
+   "pass_instr": 34102,
+   "pass_mbx_accesses": 153,
+   "pass_fetch_share": 0.4548,
+   "pass_fetch_wait_share": 0.1945,
+   "pass_regions": {
+    "rom": [
+     322,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     61,
+     92
+    ],
+    "csr": [
+     0,
+     152,
+     81
+    ]
+   },
+   "pass_modules": {
+    "acmp": 45336,
+    "mbx": 25109,
+    "ctrl_loop": 13964,
+    "ctrl_mem": 11129,
+    "ctrl_app_srp": 8944,
+    "maap": 6788
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "aecp.register_burst.t1.if0",
+   "row": "AECP's last record of its burst at a registering triple",
+   "family": "aecp",
+   "interface": 0,
+   "path": [
+    "aecp.register_burst.t1",
+    0
+   ],
+   "start_sys": 253377676,
+   "end_sys": 253902614,
+   "sys_cycles": 524938,
+   "cpu_cycles": 524938,
+   "ms": 5.24938,
+   "wait_ms": 0.0,
+   "passes": 6,
+   "ring": "aecp",
+   "ahead": 15,
+   "budget_ms": 20.0,
+   "ceiling_ms": 24.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 589060,
+   "bound_ms": 5.8906,
+   "bound_within_budget": true,
+   "pass_cycles": 89557,
+   "pass_instr": 13728,
+   "pass_mbx_accesses": 56,
+   "pass_fetch_share": 0.5014,
+   "pass_fetch_wait_share": 0.1564,
+   "pass_regions": {
+    "rom": [
+     173,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     40,
+     16
+    ],
+    "csr": [
+     0,
+     93,
+     23
+    ]
+   },
+   "pass_modules": {
+    "ctrl_mem": 32985,
+    "aecp": 14913,
+    "mbx": 11222,
+    "ctrl_app_srp": 7747,
+    "ctrl_loop": 5865,
+    "ctrl_app_aecp": 2912
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t2.r0.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t2.r0",
+    0
+   ],
+   "start_sys": 277256463,
+   "end_sys": 277366607,
+   "sys_cycles": 110144,
+   "cpu_cycles": 110144,
+   "ms": 1.10144,
+   "wait_ms": 0.0,
+   "passes": 3,
+   "ring": "srp",
+   "ahead": 0,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 133672,
+   "bound_ms": 1.33672,
+   "bound_within_budget": true,
+   "pass_cycles": 105886,
+   "pass_instr": 22478,
+   "pass_mbx_accesses": 40,
+   "pass_fetch_share": 0.8652,
+   "pass_fetch_wait_share": 0.2789,
+   "pass_regions": {
+    "rom": [
+     366,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     37,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 31304,
+    "srp_mbx": 16892,
+    "msrp": 13946,
+    "ctrl_mem": 11439,
+    "mrp_pdu": 5539,
+    "mbx": 5336
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t2.r1.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t2.r1",
+    0
+   ],
+   "start_sys": 277256544,
+   "end_sys": 277366607,
+   "sys_cycles": 110063,
+   "cpu_cycles": 110063,
+   "ms": 1.10063,
+   "wait_ms": 0.0,
+   "passes": 3,
+   "ring": "srp",
+   "ahead": 1,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 133672,
+   "bound_ms": 1.33672,
+   "bound_within_budget": true,
+   "pass_cycles": 105886,
+   "pass_instr": 22478,
+   "pass_mbx_accesses": 40,
+   "pass_fetch_share": 0.8652,
+   "pass_fetch_wait_share": 0.2789,
+   "pass_regions": {
+    "rom": [
+     366,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     37,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 31304,
+    "srp_mbx": 16892,
+    "msrp": 13946,
+    "ctrl_mem": 11439,
+    "mrp_pdu": 5539,
+    "mbx": 5336
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_burst.t2.r2.if0",
+   "row": "a registering record of the burst",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_burst.t2.r2",
+    0
+   ],
+   "start_sys": 277256627,
+   "end_sys": 277366607,
+   "sys_cycles": 109980,
+   "cpu_cycles": 109980,
+   "ms": 1.0998,
+   "wait_ms": 0.0,
+   "passes": 3,
+   "ring": "srp",
+   "ahead": 2,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 133672,
+   "bound_ms": 1.33672,
+   "bound_within_budget": true,
+   "pass_cycles": 105886,
+   "pass_instr": 22478,
+   "pass_mbx_accesses": 40,
+   "pass_fetch_share": 0.8652,
+   "pass_fetch_wait_share": 0.2789,
+   "pass_regions": {
+    "rom": [
+     366,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     37,
+     3
+    ],
+    "csr": [
+     0,
+     10,
+     7
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 31304,
+    "srp_mbx": 16892,
+    "msrp": 13946,
+    "ctrl_mem": 11439,
+    "mrp_pdu": 5539,
+    "mbx": 5336
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "srp.register_tx.t2.if0",
+   "row": "our MRPDU after a registering triple (JoinTime wait)",
+   "family": "srp",
+   "interface": 0,
+   "path": [
+    "srp.register_tx.t2",
+    0
+   ],
+   "start_sys": 277256627,
+   "end_sys": 282801499,
+   "sys_cycles": 5544872,
+   "cpu_cycles": 5544872,
+   "ms": 55.44872,
+   "wait_ms": 200.0,
+   "passes": 86,
+   "ring": "srp",
+   "ahead": 2,
+   "budget_ms": 220.0,
+   "ceiling_ms": 220.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 5616351,
+   "bound_ms": 56.16351,
+   "bound_within_budget": true,
+   "pass_cycles": 121004,
+   "pass_instr": 25387,
+   "pass_mbx_accesses": 9,
+   "pass_fetch_share": 0.7583,
+   "pass_fetch_wait_share": 0.1211,
+   "pass_regions": {
+    "rom": [
+     182,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     4,
+     5
+    ],
+    "csr": [
+     0,
+     44,
+     5
+    ]
+   },
+   "pass_modules": {
+    "mrp_mad": 64479,
+    "ctrl_mem": 17286,
+    "srp_mbx": 15057,
+    "msrp": 8881,
+    "aecp": 4935,
+    "mbx": 3483
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "acmp.register_burst.t2.if0",
+   "row": "ACMP's last record of its burst at a registering triple",
+   "family": "acmp",
+   "interface": 0,
+   "path": [
+    "acmp.register_burst.t2",
+    0
+   ],
+   "start_sys": 277357472,
+   "end_sys": 277496774,
+   "sys_cycles": 139302,
+   "cpu_cycles": 139302,
+   "ms": 1.39302,
+   "wait_ms": 0.0,
+   "passes": 2,
+   "ring": "acmp",
+   "ahead": 11,
+   "budget_ms": 20.0,
+   "ceiling_ms": 20.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 261071,
+   "bound_ms": 2.61071,
+   "bound_within_budget": true,
+   "pass_cycles": 155185,
+   "pass_instr": 40602,
+   "pass_mbx_accesses": 146,
+   "pass_fetch_share": 0.3382,
+   "pass_fetch_wait_share": 0.1441,
+   "pass_regions": {
+    "rom": [
+     277,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     87,
+     59
+    ],
+    "csr": [
+     0,
+     265,
+     131
+    ]
+   },
+   "pass_modules": {
+    "acmp": 59694,
+    "mbx": 32128,
+    "ctrl_loop": 17624,
+    "ctrl_app_srp": 11433,
+    "ctrl_mem": 9141,
+    "nvm_flash_litespi": 6580
+   },
+   "status": "measured"
+  },
+  {
+   "probe": "aecp.register_burst.t2.if0",
+   "row": "AECP's last record of its burst at a registering triple",
+   "family": "aecp",
+   "interface": 0,
+   "path": [
+    "aecp.register_burst.t2",
+    0
+   ],
+   "start_sys": 277377676,
+   "end_sys": 277923127,
+   "sys_cycles": 545451,
+   "cpu_cycles": 545451,
+   "ms": 5.45451,
+   "wait_ms": 0.0,
+   "passes": 6,
+   "ring": "aecp",
+   "ahead": 15,
+   "budget_ms": 20.0,
+   "ceiling_ms": 24.0,
+   "within_budget": true,
+   "within_ceiling": true,
+   "bound_cpu_cycles": 583341,
+   "bound_ms": 5.83341,
+   "bound_within_budget": true,
+   "pass_cycles": 66012,
+   "pass_instr": 10988,
+   "pass_mbx_accesses": 43,
+   "pass_fetch_share": 0.4895,
+   "pass_fetch_wait_share": 0.143,
+   "pass_regions": {
+    "rom": [
+     116,
+     0,
+     0
+    ],
+    "mbx": [
+     0,
+     33,
+     10
+    ],
+    "csr": [
+     0,
+     62,
+     16
+    ]
+   },
+   "pass_modules": {
+    "ctrl_mem": 22403,
+    "aecp": 10879,
+    "mbx": 8451,
+    "ctrl_app_srp": 7382,
+    "ctrl_loop": 4067,
+    "srp_mbx": 2564
+   },
+   "status": "measured"
+  }
+ ],
+ "timeouts": [
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT",
+  "wait quiet TIMEOUT"
+ ],
+ "passes": {
+  "count": 10682,
+  "work": 4473,
+  "idle_min": 2707,
+  "idle_max": 116946,
+  "worst": {
+   "cycles": 170065,
+   "ms": 1.70065,
+   "instr": 23267,
+   "start_sys": 301515364,
+   "modules": {
+    "aecp_mbx": 2826,
+    "ctrl_app_aecp": 3404,
+    "srp_mbx": 3881,
+    "ctrl_loop": 5166,
+    "ctrl_app_srp": 7765,
+    "mbx": 20424,
+    "aecp": 31605,
+    "acmp_mbx": 664,
+    "nvm_store": 2227,
+    "nvm_flash_litespi": 2256,
+    "adp_mbx": 78,
+    "adp": 335,
+    "acmp": 1782,
+    "maap_mbx": 1543,
+    "ctrl_mem": 74752,
+    "ctrl_aecp_image": 63,
+    "maap": 554,
+    "aecp_nvm": 49,
+    "aecp_face": 1831,
+    "aecp_commands": 4749,
+    "gptp_mbx": 489,
+    "gptp": 829,
+    "timer": 2455,
+    "mrp_mad": 338
+   }
+  },
+  "composed": null,
+  "share": {
+   "ms": 2.0,
+   "cycles": 200000,
+   "passes": 4473,
+   "over": 0,
+   "over_passes": [],
+   "idle_over": 0,
+   "idle_longest": 116946
+  },
+  "steps": {
+   "passes": 1748,
+   "cycles": 125961,
+   "ms": 1.25961,
+   "start_sys": 241677748,
+   "store_cycles": 79683,
+   "store_ms": 0.79683,
+   "store_start_sys": 164789023
+  },
+  "stated": {
+   "heaviest": {
+    "step": 0,
+    "build": 0,
+    "build-one": 121643
+   },
+   "limits": {
+    "step": 97500,
+    "build": 179500,
+    "build-one": 147500
+   },
+   "over": []
+  },
+  "rounds": {
+   "rounds": 8690,
+   "heaviest": {
+    "0": 16851,
+    "1": 14820
+   },
+   "stated": {
+    "cold": 165,
+    "notice": 255,
+    "attempt": 25
+   },
+   "over": []
+  },
+  "redeclared": {
+   "passes": [],
+   "over": []
+  },
+  "polls": {
+   "passes": 9620,
+   "heaviest": {
+    "base": 25898,
+    "withdraw": 0,
+    "rebuild": 0,
+    "walk": 867,
+    "reclaim": 0,
+    "retained": 0,
+    "mrpdu": 0,
+    "acmp": 0,
+    "aecp": 0,
+    "aecp_long": 0,
+    "acmp_declined": 0,
+    "record": 120502,
+    "acmp_kept": 0
+   },
+   "limits": {
+    "base": 35000,
+    "withdraw": 11000,
+    "rebuild": 59000,
+    "walk": 15000,
+    "reclaim": 4000,
+    "retained": 37500,
+    "mrpdu": 147500,
+    "acmp": 8000,
+    "aecp": 14500,
+    "aecp_long": 32500,
+    "acmp_declined": 3000,
+    "record": 37500,
+    "acmp_kept": 28000
+   },
+   "over": [],
+   "long": []
+  },
+  "slices": {
+   "slices": 8797,
+   "longest": {
+    "srp": 130801,
+    "build": 121643,
+    "round": 16851
+   },
+   "limit": 147500,
+   "alone": 184000,
+   "over": []
+  },
+  "joins": {
+   "count": 8,
+   "shortest": 187.271,
+   "longest": 192.215,
+   "over": [],
+   "runs": {
+    "released": 15,
+    "empty": 7,
+    "late": 0,
+    "absent": 0,
+    "unresolved": 0,
+    "unowned": 0
+   },
+   "failing": [],
+   "leave_all": {
+    "runs": {
+     "sent": 0,
+     "skipped": 0,
+     "late": 0,
+     "absent": 0,
+     "unresolved": 0,
+     "unowned": 0
+    },
+    "failing": []
+   }
+  }
+ },
+ "save": null,
+ "burst": null,
+ "bind": null,
+ "summary": {
+  "sys": "363253471",
+  "cpu": "363253407",
+  "passes": "10682",
+  "instr": "73827586",
+  "bus_errors": "0",
+  "traps": "0",
+  "flash_erase": "0",
+  "flash_program": "0",
+  "mbx_read": "133917/1282555/7/73",
+  "mbx_write": "24708/227643/7/63",
+  "host_cycles": "209577/325872/1/2",
+  "fetch_rom": "400364/32841608/80/209",
+  "load_rom": "0/0/0/0",
+  "store_rom": "0/0/0/0",
+  "fetch_sram": "0/0/0/0",
+  "load_sram": "0/0/0/0",
+  "store_sram": "0/0/0/0",
+  "fetch_mbx": "0/0/0/0",
+  "load_mbx": "133917/1282555/7/73",
+  "store_mbx": "24708/227643/7/63",
+  "fetch_flash": "0/0/0/0",
+  "load_flash": "114160/59479077/267/618",
+  "store_flash": "0/0/0/0",
+  "fetch_csr": "0/0/0/0",
+  "load_csr": "307219/2499634/7/82",
+  "store_csr": "119864/886531/7/55",
+  "fetch_other": "0/0/0/0",
+  "load_other": "0/0/0/0",
+  "store_other": "0/0/0/0"
+ },
+ "modules": {
+  "ctrl_split_start": 384098,
+  "aecp_mbx": 5254973,
+  "ctrl_app_aecp": 19718815,
+  "srp_mbx": 15334182,
+  "ctrl_loop": 39180004,
+  "ctrl_app_srp": 48432493,
+  "mbx": 15379384,
+  "aecp": 42267259,
+  "acmp_mbx": 2244355,
+  "nvm_store": 10294767,
+  "nvm_flash_litespi": 88957345,
+  "adp_mbx": 175972,
+  "adp": 1895729,
+  "acmp": 15990741,
+  "maap_mbx": 9133944,
+  "ctrl_mem": 19139394,
+  "ctrl_aecp_image": 618759,
+  "maap": 3362375,
+  "aecp_nvm": 222820,
+  "aecp_face": 3472216,
+  "mbx_plat_mmio": 38583,
+  "aecp_commands": 4325631,
+  "gptp_mbx": 232673,
+  "gptp": 300902,
+  "timer": 507394,
+  "mrp_mad": 2491795,
+  "msrp": 688459,
+  "shlan_port": 26071,
+  "ctrl_pool": 35547,
+  "mvrp": 3692,
+  "mrp_pdu": 1560201,
+  "aecp_maps": 44985,
+  "nvm_klj2": 7200523,
+  "ctrl_debug": 18,
+  "acmp_nvm": 3343,
+  "ctrl_app": 3433,
+  "aecp_image": 4330182,
+  "unmapped": 350
+ },
+ "code": {
+  "boot_bytes": "17280",
+  "service_bytes": "75776",
+  "service_only_bytes": "70208",
+  "aecp_mbx": "1188",
+  "ctrl_app_aecp": "1812",
+  "srp_mbx": "10640",
+  "ctrl_loop": "2936",
+  "ctrl_app_srp": "2456",
+  "mbx": "3644",
+  "aecp": "6772",
+  "acmp_mbx": "824",
+  "nvm_store": "3232",
+  "nvm_flash_litespi": "1308",
+  "adp_mbx": "520",
+  "adp": "2476",
+  "acmp": "7644",
+  "maap_mbx": "1724",
+  "ctrl_mem": "960",
+  "ctrl_aecp_image": "484",
+  "maap": "2832",
+  "aecp_nvm": "256",
+  "aecp_face": "2504",
+  "mbx_plat_mmio": "20",
+  "aecp_commands": "2552",
+  "gptp_mbx": "1316",
+  "gptp": "2596",
+  "timer": "188",
+  "mrp_mad": "7436",
+  "msrp": "2372",
+  "shlan_port": "80",
+  "ctrl_pool": "504",
+  "mvrp": "616",
+  "mrp_pdu": "1216",
+  "aecp_maps": "1072",
+  "nvm_klj2": "1304",
+  "acmp_nvm": "180",
+  "ctrl_app": "72",
+  "aecp_state": "40"
+ }
+}

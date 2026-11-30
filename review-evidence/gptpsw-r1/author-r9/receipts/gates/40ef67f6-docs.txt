@@ -1,0 +1,6 @@
+HEAD 40ef67f61eb3ba5953a274981d2ad09f21dc3e4f porcelain 0
+rc=0 :: docs_inventory.py --check :: documentation inventory: OK (543 lines, docs/DOCUMENTATION_AUDIT.md is fresh)
+rc=0 :: check_doc_paths.py :: doc path gate: OK (1799 cited paths all resolve, 1 allowlisted; 10 line anchor(s) within their file)
+rc=0 :: check_doc_style.py :: documentation style: OK (25 current documents)
+rc=0 :: check_em_dash.py --base 287bf06fd940cfafd5199f67ca925ea182d9aa63 :: check_em_dash: 0 finding(s) over 591 added line(s) in 23 changed Markdown page(s), 0 mirrored label(s) exempt, arms 339/339 [287bf06f..HEAD]
+rc=0 :: docs_check.py :: docs_check: 0 finding(s) across 228 md files + 2000 scrubbed text files, scrub self-test 23/23, routing arms 4/4 [git ls-files]

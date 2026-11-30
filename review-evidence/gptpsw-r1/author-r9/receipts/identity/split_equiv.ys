@@ -1,0 +1,21 @@
+read_verilog -defer -D SYNTHESIS base-endstation_ax7101_8x8.v
+hierarchy -check -top KL_ctrl_split -chparam TDATA_WIDTH_P 64
+proc; flatten; memory -nomap; memory_map; opt_clean
+rename KL_ctrl_split gold
+design -stash gold
+read_verilog -defer -D SYNTHESIS merge-endstation_ax7101_8x8.v
+hierarchy -check -top KL_ctrl_split -chparam TDATA_WIDTH_P 64 -chparam GPTP_P 0
+proc; flatten; memory -nomap; memory_map
+connect -set rx_stamp_i 64'h0
+connect -set rx_event_i 1'b0
+delete -port KL_ctrl_split/rx_stamp_i KL_ctrl_split/rx_event_i
+opt_clean
+rename KL_ctrl_split gate
+design -stash gate
+design -copy-from gold -as gold gold
+design -copy-from gate -as gate gate
+equiv_make gold gate equiv
+hierarchy -top equiv
+equiv_simple -seq 5
+equiv_induct -seq 5
+equiv_status

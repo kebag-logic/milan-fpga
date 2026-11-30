@@ -1,0 +1,8 @@
+# shard 2/4 at d2df1a3f: 378885 bytes, sha256 90bfcad966da5e94cfa77b82a6893ad84ceb02d4fc4daf2053e9bed888d7c87c; verdict lines
+1:HEAD d2df1a3fb034227c6bba1d3a7e3b0d69a73202cc porcelain 0
+2:PASS: shard inventory rejects planted missing suite
+3:PASS: shard inventory rejects planted duplicate suite
+4:PASS: a newly discovered suite is assigned without an ownership list
+5:PASS: 2118 live invocations in exactly one shard; shard sizes [98, 876, 402, 742]
+6:PASS: nine invalid shard combinations refuse; failed normal suites still stop mutations
+1974:test_ctrl_firmware: PASS

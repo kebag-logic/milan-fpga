@@ -1,0 +1,19 @@
+# The worst pass at d2df1a3f (backlog-owed, 8x8/1if, sys 277,363,251, 206,711 cycles): 40,000 committed PCs traced from its start (trace_pass.sh)
+# Two gptp records (gptp_mbx on_rx), at +124,038 and +137,835 CPU cycles into the pass, after the AECP drain; about 13,800 cycles each.
+# One record by function (cycles between first PCs, instructions):
+   2682   1074  gptp udiv64
+   2005    600  libcompiler_rt.a:lshrdi3 __lshrdi3
+   1505    264  mbx mbx_rx_take
+   1315    271  gptp_mbx on_rx
+   1087    111  gptp gptp_port_rx
+    811    212  ctrl_mem forward
+    721    113  mbx mbx_tx_begin
+    588     42  gptp gptp_port_ts
+    547    130  ctrl_loop service_rx
+    495     56  ctrl_mem memset
+    478     68  mbx rx_word
+    466     24  gptp_mbx publish
+    440     73  gptp header
+    425     34  nvm_flash_litespi ls_now_us
+    413     43  gptp rsp_send_resp
+    376     52  mbx mbx_tx_commit

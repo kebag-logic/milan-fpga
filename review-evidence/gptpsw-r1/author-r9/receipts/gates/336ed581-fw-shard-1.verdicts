@@ -1,0 +1,7 @@
+# shard 1/4 at 336ed581: 244881 bytes, sha256 290f755fcf9c2de3c8599ad202d602812872be5ea93a34960518e20274725137; verdict lines
+1:HEAD 336ed5816d38ed0c7d2433fc4f167e00db4dbf6f porcelain 0
+85:[ok] mutant admission-ignored (port): 3 check(s) failed
+87:[ok] mutant admission-not-last (port): 1 check(s) failed
+772:    first: [FAIL] AcmpCore.A29TheAdmitPortFollowsEachSinksBoundTalker: A29 re-binding emits one admission
+1962:mutants: 877 of 877 caught
+1963:test_ctrl_firmware: PASS

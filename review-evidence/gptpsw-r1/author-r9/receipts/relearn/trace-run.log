@@ -1,0 +1,16 @@
+COMMAND <home>/litex-milan/venv/bin/python3 -B <scratch>/rl/clone/tb/verilator/ctrl_service_budget/run.py --point 1x1 --build-dir <scratch>/rl/trace-build --reuse-build --out <scratch>/rl/trace-build/part0 --groups backlog,backlog-adp,srp-register-swap,aecp-largest-notice --record-budget-findings --record-share-findings --jobs 4 --fetch-l1 split --with-gptp start 09:32:58
+CLOCK CPU 100 MHz on sys, the product's split CPU clock, bus 100 MHz
+COMMAND <scratch>/rl/trace-build/native/Vsim <scratch>/rl/trace-build/part0/backlog.txt -
+COMMAND <scratch>/rl/trace-build/native/Vsim <scratch>/rl/trace-build/part0/backlog-adp.txt -
+COMMAND <scratch>/rl/trace-build/native/Vsim <scratch>/rl/trace-build/part0/srp-register-swap.txt -
+COMMAND <scratch>/rl/trace-build/native/Vsim <scratch>/rl/trace-build/part0/aecp-largest-notice.txt -
+STEPS 849 passes carry the store's step; the longest 105,791 CPU cycles (1.058 ms), srp-register-swap; the longest step 78,447 (0.784 ms), srp-register-swap
+SLICES 59463 tier-2 slices; the longest SRP's records 81,995, THE TRANSMIT's build 32,763, THE RETRY's round 14,112 CPU cycles, against the stated slice 95,000, alone 95,000
+JOINS backlog: 3 join interval(s), the shortest 188.668 ms and the longest 189.963 ms, against 181.0 to 239.0; MRP timers' run-outs: 7 released, 6 empty
+JOINS backlog-adp: 3 join interval(s), the shortest 188.668 ms and the longest 189.963 ms, against 181.0 to 239.0; MRP timers' run-outs: 7 released, 6 empty
+JOINS srp-register-swap: 4 join interval(s), the shortest 188.668 ms and the longest 189.963 ms, against 181.0 to 239.0; MRP timers' run-outs: 6 released, 4 empty
+JOINS aecp-largest-notice: 3 join interval(s), the shortest 188.668 ms and the longest 189.963 ms, against 181.0 to 239.0; MRP timers' run-outs: 3 released, 2 empty
+4 groups graded, 0 refusals, 0 budget misses (0 of 34 probe instances, 0 of 22 paths), 0 of 2913 work passes over the per-pass share 2.000 ms (200,000 CPU cycles)
+CLOCK CPU 100 MHz on sys, the product's split CPU clock, bus 100 MHz
+END rc=0 09:57:32
+run rc=0

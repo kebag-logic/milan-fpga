@@ -1,0 +1,6 @@
+HEAD 336ed5816d38ed0c7d2433fc4f167e00db4dbf6f porcelain 0 start 23:58:29
+GATE fw_coverage-selftest rc=0 1 s :: coverage self-test: 29 of 29 planted cases read as planted
+GATE fw_coverage-check rc=1 1205 s :: firmware coverage: FAIL (42 files)
+GATE load_grade-check rc=0 1 s :: RESULT: PASS
+GATE egress_ledger-selftest rc=0 4 s :: RESULT: PASS: 18 mutants, 0 failure(s)
+END 00:18:40

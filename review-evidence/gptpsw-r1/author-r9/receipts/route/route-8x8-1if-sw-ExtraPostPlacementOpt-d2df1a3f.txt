@@ -1,0 +1,31 @@
+# route endstation_ax7101_8x8 --sw ExtraPostPlacementOpt: 2026-11-29T10:48:04+01:00 to 2026-11-29T11:24:40+01:00, rc 0
+## placed utilization (alinx_ax7101_utilization_place.rpt)
+ Slice LUTs                      39702  of    63400
+ Slice Registers                 48226  of   126800
+ Slice                           15571  of    15850
+ LUT as Memory                     748  of    19000
+ Block RAM Tile                  100.5  of      135
+ RAMB18                             33  of      270
+ DSPs                                7  of      240
+## hierarchy (utilization_hierarchical_place.rpt: instance, LUT, LUTRAM, FF, RAMB36, RAMB18)
+   alinx_ax7101                                                        39702    644   48226   84   33
+   (alinx_ax7101)                                                       1039     62    2432   68    6
+   KL_gptp_gmii_launch                                                   166      0     221    0    0
+   KL_mac_rmon_events                                                     48      0      78    0    0
+   KL_mbx                                                               5503     22    9058    1   12
+   KL_mbx_cdc                                                           6424      0    6599    0    0
+   KL_mbx_dma                                                            795      0     713    0    0
+   VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51                     3957    134    4368    6    9
+   milan_datapath                                                      21801    426   24756    9    6
+## signoff corners (WNS, WHS ns)
+Slow_85C: WNS 0.139 failing 0 WHS 0.135 failing 0
+Slow_0C: WNS 0.139 failing 0 WHS 0.135 failing 0
+Fast_85C: WNS 1.512 failing 0 WHS 0.018 failing 0
+Fast_0C: WNS 1.512 failing 0 WHS 0.018 failing 0
+## worst setup path, Slow_85C
+ Slack (MET) :             0.139ns  (required time - arrival time)
+ Source:                 FSM_onehot_socbushandler_axilite2wishbone_state_reg[1]/C
+ Destination:            KL_mbx/face_f_fmt_in_lo_r_reg[0][4][11]/CE
+ Path Group:             milansoc_crg_clkout0
+ Data Path Delay:        9.587ns  (logic 2.260ns (23.574%)  route 7.327ns (76.426%))
+ Logic Levels:           12  (LUT2=5 LUT3=2 LUT4=2 LUT5=2 LUT6=1)

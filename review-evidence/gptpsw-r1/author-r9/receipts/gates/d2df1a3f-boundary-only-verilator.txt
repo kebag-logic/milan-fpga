@@ -1,0 +1,21 @@
+# ctrl_boundary.py --require-rv32 --selftest --only verilator at d2df1a3f: 65069 bytes, sha256 1d997b0708d1c4486a6a99ba90b2e8ea35d62f65daa1f5f68348b45e56aa3e29
+330:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make build-split-sw, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+331:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make counters-f5, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+332:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make build-twin-sp, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+333:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-crflic, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+334:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make twin-fanout, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+335:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make build-split, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+336:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-maprec4, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+337:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-counters-1-frames, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+338:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-maprec8, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+339:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-ax1x1, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+340:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make build-ax1x1, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+341:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make split-mutants, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+342:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-nolpf, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+343:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make twin-maps-plants, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+344:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-notify, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+345:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make build-counters-1-frames, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+346:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make run-prune, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+347:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make build-prune, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+348:[ok] tsn-c-stack pin control, tb/verilator/milan_dp/Makefile make build-aclk, the stack's wire.h poisoned: exit 2: REFUSED: tsn-c-stack differs from the pinned 5a07d9b7: include/wire.h
+377:ctrl_boundary: PASS
