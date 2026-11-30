@@ -1,0 +1,9 @@
+prev-1071df8 A2: stopped exit 5, Makefile absent, .configured absent; restart exit 3
+prev-1071df8 A3: stopped exit 5, Makefile absent, .configured absent; restart exit 3
+prev-1071df8 A1: stopped exit 5, Makefile absent, .configured absent; restart exit 3
+prev-1071df8 A4: stopped exit 5, Makefile absent, .configured absent; restart exit 3
+prev-1071df8 T1: setup timeout exit 124, stderr 'CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact make[2]: *** [CMakeFiles/fuzz_mvrp.dir/build.make:93: CMakeFiles/fuzz_mvrp.dir/mrp_driver.c.o] Terminated make[1]: *** [CMakeFiles/Makefile2:198: CMakeFiles/fuzz_mvrp.dir/all] Terminated make: *** [Makefile:91: all] Terminated ', log files 0
+prev-1071df8 M: hand-configured build, job exit 0, .configured absent
+prev-1071df8 T2: libFuzzer timeout exit 124, log lines naming the interruption 1
+prev-1071df8 K: first job exit 0; make_seeds cut to 4096 octets, exit 3; after deleting build-default exit 0
+prev-1071df8 done

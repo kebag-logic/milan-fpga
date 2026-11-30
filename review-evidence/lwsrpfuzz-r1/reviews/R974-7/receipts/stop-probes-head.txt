@@ -1,0 +1,9 @@
+head-337a9ee T1: setup timeout exit 124, stderr 'make[2]: *** Deleting file 'fuzz_mvrp' CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact make[2]: *** [CMakeFiles/fuzz_mvrp.dir/build.make:118: fuzz_mvrp] Terminated make[1]: *** [CMakeFiles/Makefile2:198: CMakeFiles/fuzz_mvrp.dir/all] Terminated make: *** [Makefile:91: all] Terminated ', log files 0
+head-337a9ee A4: stopped exit 5, Makefile absent, .configured absent; restart exit 0
+head-337a9ee A1: stopped exit 5, Makefile absent, .configured absent; restart exit 0
+head-337a9ee A2: stopped exit 5, Makefile absent, .configured absent; restart exit 0
+head-337a9ee A3: stopped exit 5, Makefile absent, .configured absent; restart exit 0
+head-337a9ee M: hand-configured build, job exit 0, .configured present
+head-337a9ee T2: libFuzzer timeout exit 124, log lines naming the interruption 1
+head-337a9ee K: first job exit 0; make_seeds cut to 4096 octets, exit 3; after deleting build-default exit 0
+head-337a9ee done
