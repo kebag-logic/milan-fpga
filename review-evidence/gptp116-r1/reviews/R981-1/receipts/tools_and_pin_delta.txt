@@ -1,0 +1,10 @@
+verilator: Verilator 5.050 2026-07-01 rev v5.050 (scoped pinned build, wrapper sha256 905795b99e0a8803383b198b118bafcbd87d20b877e3f09c39c31ea81979e92f)
+yosys: Yosys 0.66
+sv2v: sv2v v0.0.13
+python: Python 3.14.10
+g++: g++ (GCC) 16.2.1 20260810
+head tree hdl: da81a9035da6511d69d57c8ebb3820bcca3a0d63; base a96d11ea hdl: 48cb05252bc4cb23dd269cea3272fd70e815d37d; consumer pin 3ce71b768a hdl: 48cb05252bc4cb23dd269cea3272fd70e815d37d
+pin delta under hdl/ (3ce71b768a..e5684935):
+ hdl/top/KL_gptp_engine.sv | 20 ++++++++++++++++----
+ 1 file changed, 16 insertions(+), 4 deletions(-)
+ucode generator unchanged: yes
