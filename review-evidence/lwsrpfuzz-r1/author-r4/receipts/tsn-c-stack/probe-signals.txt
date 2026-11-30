@@ -1,0 +1,12 @@
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $VALIDATION_STORAGE/tsnfuzz/r4/sig-work/logs/adp-501.log
+TERM to script pid: job rc=5 libFuzzer still running after the job ended: no
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $VALIDATION_STORAGE/tsnfuzz/r4/sig-work/logs/adp-502.log
+TERM to process group: job rc=5 libFuzzer still running after the job ended: no
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $VALIDATION_STORAGE/tsnfuzz/r4/sig-work/logs/adp-503.log
+INT to process group: job rc=5 libFuzzer still running after the job ended: no
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $VALIDATION_STORAGE/tsnfuzz/r4/sig-work/logs/adp-504.log
+TERM to libFuzzer pid only: job rc=5 libFuzzer still running after the job ended: no
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $VALIDATION_STORAGE/tsnfuzz/r4/sig-work/logs/adp-505.log
+timeout 8 run_job.sh: rc=124 libFuzzer still running: no
+$REVIEWS/tsnfuzz-r973-3-packet/scripts/probe_signals.sh: line 34: fuzzer_flag: unbound variable
+# the probe's final flag loop stops on its own unbound variable (fuzzer_flag), after all five cases printed

@@ -1,0 +1,7 @@
+$LANES/tsnfuzz/lwSRP/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see $VALIDATION_STORAGE/tsnfuzz/r4/w-timeout-term/logs/default-mrpdu-31.log
+CASE timeout-term: rc=124 (124 is timeout's own status for a timed-out command)
+=== 2026-11-30T05:17:54+01:00 run_job.sh default-mrpdu seed 31 for 120 s, artifacts 31-1796012274-2699869-*
+#1793768	REDUCE cov: 161 ft: 735 corp: 188/12172b lim: 4096 exec/s: 112110 rss: 182Mb L: 107/746 MS: 1 EraseBytes-
+#1795448	REDUCE cov: 161 ft: 735 corp: 188/12169b lim: 4096 exec/s: 112215 rss: 182Mb L: 54/746 MS: 5 PersAutoDict-EraseBytes-ChangeByte-CopyPart-CrossOver- DE: "m\002"-
+==2705348== libFuzzer: run interrupted; exiting
+rc=0

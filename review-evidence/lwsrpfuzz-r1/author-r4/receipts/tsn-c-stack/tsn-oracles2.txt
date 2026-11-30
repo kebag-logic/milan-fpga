@@ -1,0 +1,5 @@
+V3-maap-version-0 DETECTED: fuzz invariant broken: sent MAAPDU has maap_version 1 and control_data_length 16
+V4-acmp-no-resp-20s MISSED (seed replay of fuzz_acmp exited 0)
+V2-adp-ethertype DETECTED: fuzz invariant broken: sent ADPDU has the AVTP EtherType
+V1-acmp-ethertype DETECTED: fuzz invariant broken: sent ACMPDU has the AVTP EtherType
+rc=0
