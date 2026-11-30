@@ -235,6 +235,7 @@ The relearn reorders the images without gPTP too; at 8x8/1if every held row of t
 | `tb/verilator/milan_dp` (`split-sw`, the suite's last case) | The split datapath built `GPTP_SW_EN_P`: the narrowed words decoded onto the consumers' nets, the detectors off, a commit made while one crosses held whole | the bench's own |
 | `tb/verilator/mbx` (`run-cdc-pub`) | `KL_mbx_cdc`'s publication crossing at a datapath clock under and over the mailbox's: every snapshot that lands is one GEN commit's words | 5, `cdc_pub_mutants.py` |
 | `tb/verilator/gptp_sw` | The firmware at two interfaces over the mailbox model and two fabric halves; see below | 14, `gptp_sw_mutants.py` |
+| `tb/verilator/gptp_sw` (`make dp`) | The same runs on the product `milan_datapath`, at one interface (`DP_IF=1`) or two; see below | 4, `dp_mutants.py` |
 | `tb/verilator/ctrl_service_budget` | The ports' cycles on the split CPU; the turnaround; the share; at 8x8 the composed rows with the gptp burst | the harness's own |
 | `tb/verilator/ctrl_split_boot/plat_ledger.py` | The platform image with gPTP linked and planned at its entry | its nine controls |
 
@@ -248,6 +249,25 @@ Each peer is an independent model with its own clock, a 300 ns link and Milan's 
 - **master**: each port is grandmaster and its peer locks to its PHC.
 - **flood**: bursts of 32 Pdelay_Req past the channel's admission; the port keeps its lock, the excess is refused or held, and every event message delivered reaches the firmware with its own stamp.
 - In every run no pass leaves a port's change unpublished for a later one.
+
+`make dp` runs the same checks on `milan_datapath` itself, built as the split SoC builds it (#962).
+The PHC writes are the platform HAL's own, as AXI-lite writes into `milan_csr`.
+`DP_IF=1` is the one-interface datapath, the reference for interface 0 at two; the two match to the digit.
+
+`STAMPS=1` prints each stamp's error against the PHC at the bench's own instant for its message.
+`GPTP_SW_LAUNCH_SHIFT=k` starts each frame of the firmware k eth clocks later on GMII.
+
+The bench's eth and datapath clocks are exact and locked, so the crossing's sampling phase does not average.
+That phase is the ±10 ns term of the [plane's digital bound](GPTP_PLANE.md); each launch path fixes it.
+
+| Egress stamp error, ns | Sync | Pdelay_Req, Pdelay_Resp | The peer's link delay, master |
+|---|---|---|---|
+| `make` (the unit bench) | +22 | +22 | 289 ns |
+| `make dp` (the product datapath) | +22 | +26 | 287 ns |
+| The unit bench over its five launch phases | 14 to 30, mean 22 | 14 to 30, mean 22 | — |
+
+So a lock figure is a reference only on the bench that measured it.
+The bench qualification records whether the board's two clocks are locked, and if so this phase on the wire.
 
 ## Open items
 
