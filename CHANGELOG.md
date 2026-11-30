@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - gPTP pin e5684935](#unreleased---gptp-pin-e5684935)** -- A cut Announce frees its context.
 - **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
 - **[Unreleased - 15-bit command_type](#unreleased---15-bit-command_type)** -- Bit 14 is kept.
 - **[Unreleased - AX7101 at 100 Mb/s](#unreleased---ax7101-at-100-mbs)** -- And MASTER-SLAVE recovers.
@@ -66,6 +67,21 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - gPTP pin e5684935
+
+- PR #1036 adopts gPTP `e5684935`, the fix for gPTP #116.
+- It carries gPTP PRs #112, #114 and #115, not parent-visible.
+- A 67- or 68-octet Announce held the Announce context.
+- Every later Announce was then dropped until reset.
+- So BMCA never adopted a better master.
+- That breaks 802.1AS-2011 10.3.10.2.1.
+- Each captured end of frame now releases the context.
+- The ROM, the ports and the parameters are unchanged.
+- The donor's engine phase 8q grades it.
+- Its mutation arm plants the defect.
+- 104 `tsn_fuzz` seeds carry such an Announce.
+- They failed before, and now pass.
 
 ## Unreleased - model IDs follow descriptor bytes
 
