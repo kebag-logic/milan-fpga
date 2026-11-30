@@ -69,6 +69,8 @@ class Shell(DataBuiltins):
         # A new shell process starts from its exported environment alone.
         self.env = dict(audit.exported_env)
         self.exported = set(audit.exported_env)
+        # Names a `declare -A` made associative on any path walked so far (ci_shell_builtins.unset_element).
+        self.associative = set()
         self.locals = []
         self.frames = []
         # A substitution whose failure ends the shell, and a script file that has run nothing yet:
@@ -570,6 +572,8 @@ class Shell(DataBuiltins):
         # variables as they stood before it, never a local this declaration creates.
         values = [(item['Name']['Value'], self.declared_value(item, directory))
                   for item in node.get('Args', []) if item.get('Name')]
+        if '-A' in options or '-gA' in options:
+            self.associative |= {name for name, _value in values}
         for name, value in values:
             if variant == 'export':
                 self.exported.add(name)

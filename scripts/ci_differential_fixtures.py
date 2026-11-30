@@ -60,6 +60,21 @@ FIXTURES = [
     shell('bash-parameter-indirect-name', [], 'x=zz_probe\nn=x\n${!n} hidden\n', expect='refused'),
     shell('bash-unset-element', ['bash:unset.element'],
           "declare -A m=()\nm[\"a\"]=1\nm[\"b\"]=2\nunset 'm[a]'\nfor k in \"${!m[@]}\"; do zz_probe \"$k\"; done\n"),
+    # An unset subscript that could run a command refuses: a substitution in an associative key, anything but
+    # digits in an indexed one, which bash evaluates arithmetically (#838). The tree's associative form,
+    # a parameter key (scripts/run_litex_sims.sh), stays resolved.
+    shell('bash-unset-indexed-substitution', [],
+          "declare -a a=(1 2)\nunset 'a[$(zz_probe hidden >&2; echo 0)]'\nzz_probe after\n", expect='refused',
+          refusal='uncensused unset subscript'),
+    shell('bash-unset-indexed-parameter', [],
+          "declare -a a=(1 2)\nk='$(zz_probe hidden >&2; echo 0)'\nunset 'a[$k]'\nzz_probe after\n",
+          expect='refused', refusal='uncensused unset subscript'),
+    shell('bash-unset-associative-substitution', [],
+          "declare -A m=()\nm[\"x\"]=1\nunset 'm[$(zz_probe hidden)]'\nzz_probe after\n", expect='refused',
+          refusal='uncensused unset subscript'),
+    shell('bash-unset-associative-parameter', [],
+          "declare -A m=()\nm[\"a\"]=1\nm[\"b\"]=2\nt=a\nunset 'm[$t]'\n"
+          "for k in \"${!m[@]}\"; do zz_probe \"$k\"; done\n"),
     # Element 0 of a scalar is the scalar, so `unset 'PATH[0]'` unsets PATH: an element of a sensitive name
     # needs the name's exact, reviewed use (#838). The working directory's own zz_probe would run after it.
     *(shell(f'bash-unset-{name.lower().replace("_", "-")}-element', [], f"unset '{name}[0]'\nzz_probe after\n",

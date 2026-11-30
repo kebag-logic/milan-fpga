@@ -11,17 +11,20 @@ declared class and reason still hold. This tool then writes the digest with the
 table's own digest function (ci_command_table.sha256) and serializer, so no pin
 is edited by hand. A row whose script is gone is dropped the same way, and a
 row's reason is rewritten the same way: the reason states why the declared script
-is safe, so a row licensing an executing builtin names that execution (#838).
+is safe, so a row licensing an executing builtin names that execution (#838). A
+script a change adds is declared the same way, as a reviewed non-installing script
+pinned at its bytes; one that installs anything is not this tool's to declare.
 
 Input: the table and the scripts it names, under --root (the checkout by default).
 Output: --list prints one STALE or MISSING line per row and exits 1 if there is any;
---repin, --drop and --reason rewrite the table and print what they changed.
+--repin, --drop, --reason and --declare rewrite the table and print what they changed.
 
 Usage:
     python3 scripts/ci_command_table_pins.py --list
     python3 scripts/ci_command_table_pins.py --repin sw/builder/endstation_builder.py ...
     python3 scripts/ci_command_table_pins.py --drop tb/verilator/render_setpoint/mutants.py
     python3 scripts/ci_command_table_pins.py --reason scripts/test_suite_cancellation.py "Imports ..."
+    python3 scripts/ci_command_table_pins.py --declare tb/verilator/milan_dp/sim_pool_fixture.py "The ..."
     python3 scripts/ci_command_table_pins.py --selftest
 """
 
@@ -48,12 +51,19 @@ def drifted(root: Path) -> tuple[list[str], list[str]]:
     return stale, missing
 
 
-def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, str] | None = None) -> list[str]:
-    """Re-pin `repin` at their bytes, remove `drop` and set `reasons`; refuse a name the table
-    does not declare, a re-pin of a missing script, a drop of one that exists and an empty reason."""
+def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, str] | None = None,
+            declare: dict[str, str] | None = None) -> list[str]:
+    """Declare `declare`, re-pin `repin` at their bytes, remove `drop` and set `reasons`; refuse a name the
+    table does not declare (or, to declare, one it does or that is absent), a re-pin of a missing script, a
+    drop of one that exists and an empty reason."""
     table = json.loads((root / TABLE).read_text())
     scripts = table["scripts"]
     changes = []
+    for name, reason in (declare or {}).items():
+        if name in scripts or not (root / name).is_file() or not reason.strip():
+            raise ValueError(f"cannot declare {name!r}: declared already, absent, or an empty reason")
+        scripts[name] = {"class": "reviewed non-installing", "reason": reason, "sha256": sha256(root / name)}
+        changes.append(f"declared {name}")
     for name, reason in (reasons or {}).items():
         if name not in scripts or not reason.strip():
             raise ValueError(f"cannot set the reason of {name!r}: not a declared script, or an empty reason")
@@ -100,6 +110,18 @@ def selftest() -> int:
                 checks.append((f"{what} is refused", False))
             except ValueError:
                 checks.append((f"{what} is refused", True))
+        for what, declare in (("declaring a script twice", {"kept.py": "why"}),
+                              ("declaring an absent script", {"absent.py": "why"})):
+            try:
+                rewrite(root, [], [], None, declare)
+                checks.append((f"{what} is refused", False))
+            except ValueError:
+                checks.append((f"{what} is refused", True))
+        (root / "added.py").write_text("print('added')\n")
+        rewrite(root, [], [], None, {"added.py": "prints a word"})
+        checks.append(("--declare pins a new script at its bytes",
+                       json.loads((root / TABLE).read_text())["scripts"]["added.py"]
+                       == {**row, "reason": "prints a word", "sha256": sha256(root / "added.py")}))
         rewrite(root, ["kept.py"], ["gone.py"], {"kept.py": "prints a word"})
         checks.append(("after --repin and --drop nothing has drifted", drifted(root) == ([], [])))
         checks.append(("--reason rewrote the row's reason and kept its class",
@@ -124,6 +146,8 @@ def main() -> int:
     modes.add_argument("--drop", nargs="+", metavar="PATH", help="remove these rows of scripts that are gone")
     modes.add_argument("--reason", nargs=2, metavar=("PATH", "TEXT"),
                        help="set this row's reason: why the declared script is safe")
+    modes.add_argument("--declare", nargs=2, metavar=("PATH", "TEXT"),
+                       help="declare this added script, reviewed and non-installing, with TEXT as its reason")
     modes.add_argument("--selftest", action="store_true", help="prove each mode and refusal on a fixture")
     args = parser.parse_args()
     if args.selftest:
@@ -137,7 +161,8 @@ def main() -> int:
         print(f"command table: {len(stale)} stale, {len(missing)} missing")
         return 1 if stale or missing else 0
     try:
-        changes = rewrite(args.root, args.repin or [], args.drop or [], dict([args.reason]) if args.reason else None)
+        changes = rewrite(args.root, args.repin or [], args.drop or [], dict([args.reason]) if args.reason else None,
+                          dict([args.declare]) if args.declare else None)
     except ValueError as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2

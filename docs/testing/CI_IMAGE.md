@@ -216,6 +216,7 @@ Then re-pin it with [`ci_command_table_pins.py`](../../scripts/ci_command_table_
 `--list` names every stale and missing row, whether or not a workflow reaches it.
 `--repin PATH...` and `--drop PATH...` rewrite rows through the table's own digest and serializer.
 `--reason PATH TEXT` rewrites a row's reason the same way.
+`--declare PATH TEXT` declares a script a change adds, reviewed and non-installing, the same way.
 The docs workflow's `CI command-table gate` runs `--list` on every pull request (#838).
 
 The same step runs `--check` and `ci_differential.py --check` (#838).
@@ -236,6 +237,9 @@ So a walker, fixture or census change that no run in the image measured fails as
 - `unset 'name[key]'` (`bash-unset-element`) and `${!name[@]}` (`bash-parameter-indirect`).
   `${!name}` still refuses (`bash-parameter-indirect-name`).
   An element of a sensitive name needs the name's exact use: element 0 of a scalar is the scalar.
+  A subscript that could run a command refuses (`bash-unset-indexed-substitution` and three more).
+  Bash expands an associative key once, so a parameter there is data (`bash-unset-associative-parameter`).
+  It evaluates an indexed key arithmetically, so only digits are taken.
   `unset 'PATH[0]'`, `unset 'IFS[0]'` and `unset 'BASH_ENV[0]'` refuse (`bash-unset-path-element` and the rest).
 
 Every earlier fixture keeps its outcome in the run in image `sha256:68331c79…`.
