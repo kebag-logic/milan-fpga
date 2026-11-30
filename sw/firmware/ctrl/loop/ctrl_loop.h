@@ -607,20 +607,22 @@ typedef unsigned (*ctrl_charge_fn)(void *ctx);
 // THE SETTLE: true when it did work.
 typedef bool (*ctrl_settle_fn)(void *ctx);
 
-// THE ADMISSION (#884's ruling of 2026-11-29 on the gPTP image's share). A channel may state the cost of one of its
-// records (ctrl_loop_set_rx_cost). While the loop has a clock, each of its records starts only while the pass's
+// THE ADMISSION (#884's ruling of 2026-11-29, 12:48, item 2, its first lever). A channel may state the cost of one
+// of its records (ctrl_loop_set_rx_cost). While the loop has a clock, each of its records starts only while the pass's
 // remaining share, THE SHARE's deadline less the clock, holds that cost, and otherwise waits, its channel's bit kept,
 // for a later pass. Where it is served:
-//   - a channel that is neither tier 1's first nor THE DRAIN's is tier 1's last, out of the rotation: served only in
-//     a pass whose first channel left no record it would take, once every other tier-1 channel's take is done, its
-//     due (THE TICK) and no more, so its admission is read against what the pass has left once the others' work is
-//     known. Its take ends at its due with its bit kept, as any take that ends on its limit, even when that emptied
-//     its ring, so THE DRAIN's channel waits for the next pass then;
+//   - a channel that is neither tier 1's first nor THE DRAIN's is tier 1's last, out of the rotation (#884's ruling
+//     of 2026-11-29, 17:07, item 3: serve-last): served only in a pass whose first channel left no record it would
+//     take, whatever the other tier-1 channels left, once their takes are done, its due (THE TICK) and no more, so
+//     its admission is read against what the pass has left once the others' work is known. Its take ends at its due
+//     with its bit kept, as any take that ends on its limit, even when that emptied its ring, so THE DRAIN's channel
+//     waits for the next pass then. A run of such passes lasts while the stated channel holds its due a pass, so its
+//     rate bucket (mailbox.yaml) bounds THE DRAIN's wait;
 //   - tier 1's first channel or THE DRAIN's keeps its tier: that tier's take reads the admission, and tier 1's last
 //     does not serve it a second time.
 // With no clock there is no share to read: a stated channel's record is taken at its due, in the place above.
-// A waiting record has no aging bound, by the same ruling: it waits while the passes before it are full, which the
-// CPU budget harness measures (docs/design/GPTP_SOFTWARE.md). The loop takes any cost as stated and refuses none: a
+// A waiting record has no aging bound (the 17:07 ruling, item 3): it waits while the passes before it are full, which
+// the CPU budget harness measures (docs/design/GPTP_SOFTWARE.md). The loop takes any cost as stated and refuses none: a
 // cost the pass can never leave free, THE SHARE or more, would starve its channel, so each caller holds its own
 // constant under THE SHARE (gptp_mbx.h). Only an image built with gPTP in firmware compiles THE ADMISSION
 // (CTRL_IMAGE_GPTP, CTRL_PLAT_GPTP, or CTRL_LOOP_ADMISSION given), so every other image is the one it was.

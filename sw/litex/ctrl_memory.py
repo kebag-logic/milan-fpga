@@ -319,8 +319,8 @@ LEDGERED: dict[str, Ledgered] = {
                                         "2.5 (#884: the gptp channel's table entries, the TIMESTAMP event and the "
                                         "face's gPTP answer port) on dev-soft-core-optimisation 287bf06f, its "
                                         "declaring-outputs arm 139,312 B of rom, 48 B past the 139,264 B 58.5 holds "
-                                        "(139,136 B at 287bf06f), by the same rule (as #884's ruling of 2026-11-29, "
-                                        "item 2, applies it): ROM debt of 3.0 RAMB36 owed to the hybrid XIP lane's "
+                                        "(139,136 B at 287bf06f), by the same rule (#884's ruling of 2026-11-29, "
+                                        "12:48, item 5): ROM debt of 3.0 RAMB36 owed to the hybrid XIP lane's "
                                         "issue"),
     "8x8-two-interfaces": Ledgered("8x8, two interfaces", ((STAGE_SYMBOL, 14_250), ("image_allocation", 16)),
                                    62.5, "lane S14, the hybrid XIP (#665 decision D3, rulings 6412739248 and "
@@ -431,10 +431,10 @@ LEDGERED: dict[str, Ledgered] = {
                                             "face's gPTP answer port) on dev-soft-core-optimisation 287bf06f, "
                                             "147,512 B of rom and 117,824 B of sram, ctrl_plat at its measured "
                                             "22,080 B (64 B more), by the same rule (#884's ruling of 2026-11-29, "
-                                            "item 2): debt of 9.5 RAMB36 owed to the hybrid XIP lane's issue, fit "
-                                            "and timing owed at the next 8x8/2if route; #1002 moves this entry to "
-                                            "the same figure, and whichever merges second re-measures it, the two "
-                                            "moves not stacking"),
+                                            "08:58, item 2): debt of 9.5 RAMB36 owed to the hybrid XIP lane's "
+                                            "issue, fit and timing owed at the next 8x8/2if route; #1002 moves "
+                                            "this entry to the same figure, and whichever merges second re-measures "
+                                            "it, the two moves not stacking"),
     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_264)), 61.0,
                                            "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 56.5, "

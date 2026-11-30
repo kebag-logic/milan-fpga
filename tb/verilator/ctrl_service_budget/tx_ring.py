@@ -17,7 +17,7 @@ TX_RING = {n: (ch.tx_base // 4, ch.tx_words) for n, ch in enumerate(scenario.CON
 
 
 def tx_records(writes: list[tuple[int, int, int]], commits: list[tuple[int, int, int]]) -> list[tuple]:
-    """Each committed TX record's cycle, channel, interface and length, off its header word.
+    """Each committed TX record's cycle, channel, interface and frame, the frame read off its length in the header word.
 
     A TX_HEAD write commits every record between the previous head and the new one; each record's word 0 holds its
     length and interface.

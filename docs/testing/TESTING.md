@@ -957,6 +957,17 @@ Twelve of them are its CPU decode arm's (#791,
 [`ctrl_memory_decode.py`](../../sw/litex/ctrl_memory_decode.py)), which grades the
 aligned power-of-two pieces the split CPU's generator is handed and the refusals
 of a CPU whose generator may read any other region list.
+Its helpers hold the rest:
+[`ctrl_memory_bus.py`](../../sw/litex/ctrl_memory_bus.py) the Wishbone cycles
+the bank simulation presents to `milan_soc.CtrlMemory`, each returning what the
+bus answered and the data read;
+[`ctrl_memory_elf.py`](../../sw/litex/ctrl_memory_elf.py) an ELF32 writer
+independent of `ctrl_memory.read_elf`, and its byte edits;
+[`ctrl_memory_probe.py`](../../sw/litex/ctrl_memory_probe.py) the firmware
+probe its suites link; and
+[`ctrl_memory_mutant.py`](../../sw/litex/ctrl_memory_mutant.py) how a mutant is
+planted, one definition rebuilt from its own source with one edit and put in
+place for one arm.
 Its mapper arm runs [`ctrl_memory_ooc.py`](../../syn/ooc/ctrl_memory_ooc.py)'s
 `main()`: the target platform's ledgered point is refused without
 `--ledgered`, and mapped at 59.0 RAMB36 with it. The override is refused on
