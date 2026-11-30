@@ -1,0 +1,102 @@
+R982 runt gap 0 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 0 len 1 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 0 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 0 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1 len 1 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 2 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 2 len 1 | reservation after the short frame 0 | engine_drops while stalled 0 | commits 2 | pushes 2 ends 2 | safety 73 (first at cycle 22809961) double 1
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   commit 1 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 2 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 2 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 3 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 3 len 1 | reservation after the short frame 0 | engine_drops while stalled 0 | commits 2 | pushes 2 ends 2 | safety 73 (first at cycle 22809962) double 1
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   commit 1 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 3 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 3 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 4 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 4 len 1 | reservation after the short frame 0 | engine_drops while stalled 0 | commits 2 | pushes 2 ends 2 | safety 73 (first at cycle 22809963) double 1
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   commit 1 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 4 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 4 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 10 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 10 len 1 | reservation after the short frame 0 | engine_drops while stalled 0 | commits 2 | pushes 2 ends 2 | safety 73 (first at cycle 22809969) double 1
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   commit 1 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 10 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 10 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 100 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 100 len 1 | reservation after the short frame 0 | engine_drops while stalled 0 | commits 2 | pushes 2 ends 2 | safety 73 (first at cycle 22810059) double 1
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   commit 1 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 100 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 100 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1000 len 0 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1000 len 1 | reservation after the short frame 0 | engine_drops while stalled 0 | commits 2 | pushes 2 ends 2 | safety 73 (first at cycle 22810959) double 1
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   commit 1 gm 00aaccfffe010203 parent 0080e1fffe112233 count 4 head 00bad0fffe000001 tail1 00ccd0fffe000033 tail2 0080e1fffe112233
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1000 len 2 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982 runt gap 1000 len 3 | reservation after the short frame 1 | engine_drops while stalled 1 | commits 1 | pushes 1 ends 1 | safety 0 (first at cycle 0) double 0
+R982   commit 0 gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022
+R982   expected by design: reservation 1, engine_drops 1, commits 1 with gm 00aaccfffe010203 parent 0080e1fffe112233 count 5 head 00aaccfffe010203 tail1 00e100fffe000011 tail2 00e100fffe000022

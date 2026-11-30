@@ -1,0 +1,29 @@
+start 2026-11-30T09:15:21Z
+X1 the accepted event no longer cancels the countdown: rc 1; 2422 checks: 2414 PASS, 8 FAIL
+    FAIL only frozen A commits under announce overload got 000000000000003c exp 000000000000003b
+    FAIL two announce chasers counted as drops got 0000000000000001 exp 0000000000000002
+    FAIL frozen queued A count coherent got 0000000000000004 exp 0000000000000005
+    FAIL frozen queued A tail 1 coherent got 00e300fffe000033 exp 00e100fffe000011
+    FAIL frozen queued A tail 2 coherent got 0080e1fffe112233 exp 00e100fffe000022
+X2 the countdown expires without releasing: rc 1; 2325 checks: 1996 PASS, 329 FAIL
+    FAIL #116 67 octets: adopted      got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+    FAIL #116 67 octets: announcer is the parent got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+    FAIL #116 67 octets: no longer master got 0000000000000002 exp 0000000000000000
+    FAIL #116 67 octets: raw path count got 0000000000000001 exp 0000000000000002
+    FAIL #116 67 octets: raw path head got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+X3 the countdown is two clocks: rc 1; 2422 checks: 2414 PASS, 8 FAIL
+    FAIL only frozen A commits under announce overload got 000000000000003c exp 000000000000003b
+    FAIL two announce chasers counted as drops got 0000000000000001 exp 0000000000000002
+    FAIL frozen queued A count coherent got 0000000000000004 exp 0000000000000005
+    FAIL frozen queued A tail 1 coherent got 00e300fffe000033 exp 00e100fffe000011
+    FAIL frozen queued A tail 2 coherent got 0080e1fffe112233 exp 00e100fffe000022
+X4 a one-octet frame does not arm the countdown (candidate qualification): rc 0; 2422 checks: 2422 PASS, 0 FAIL
+X5 a failed push keeps the context: rc 0; 2422 checks: 2422 PASS, 0 FAIL
+X6 a frame started while the context is owned is captured: rc 1; 2422 checks: 2411 PASS, 11 FAIL
+    FAIL only frozen A commits under announce overload got 000000000000003d exp 000000000000003b
+    FAIL two announce chasers counted as drops got 0000000000000000 exp 0000000000000002
+    FAIL frozen queued A count coherent got 0000000000000004 exp 0000000000000005
+    FAIL frozen queued A tail 1 coherent got 00e300fffe000033 exp 00e100fffe000011
+    FAIL frozen queued A tail 2 coherent got 0080e1fffe112233 exp 00e100fffe000022
+rc=0
+end 2026-11-30T09:24:50Z

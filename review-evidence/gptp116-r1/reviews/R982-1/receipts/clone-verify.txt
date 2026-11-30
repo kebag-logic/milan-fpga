@@ -1,0 +1,10 @@
+# review clone verification, exact head
+HEAD e568493501787393f79383f842a6b77d4d81d133
+tree 293575934a3312defd801644ee5f17ae5a74be3b
+status --porcelain --ignored lines: 0
+worktree vs HEAD (git diff --quiet HEAD) rc 0
+index vs HEAD (git diff --cached --quiet HEAD) rc 0
+index entries (mode blob path) sha256 12fcdf3ca350d06805bbad9636a7a974013635fcd1face174c01b36610bdf0f8
+HEAD tree entries (mode blob path) sha256 12fcdf3ca350d06805bbad9636a7a974013635fcd1face174c01b36610bdf0f8
+tracked files rehashed from the worktree: 124, mismatches (bytes or mode): 0
+gitlinks (mode 160000) in HEAD: 0; .gitmodules present: no

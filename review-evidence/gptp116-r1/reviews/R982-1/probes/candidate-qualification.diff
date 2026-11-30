@@ -1,0 +1,4 @@
+343c343
+<         if (ann_frame_capture_r)
+---
+>         if (ann_frame_capture_r && !rx_sof_i)

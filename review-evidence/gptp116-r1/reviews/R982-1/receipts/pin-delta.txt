@@ -1,0 +1,26 @@
+# pin delta under hdl/: git diff --stat 3ce71b768a..e568493 -- hdl/
+ hdl/top/KL_gptp_engine.sv | 20 ++++++++++++++++----
+ 1 file changed, 16 insertions(+), 4 deletions(-)
+# files changed under hdl/:
+M	hdl/top/KL_gptp_engine.sv
+# tree ids (commit tree hdl tb)
+3ce71b768a2f6f6a5274c127080146e755d02275 274dd63e5414ca64c5bd83b9df78939c8820b47e 48cb05252bc4cb23dd269cea3272fd70e815d37d cef71522ea02fb8bdfc7b559b70978f3447df886
+a96d11eafa6e7279b9c809c89c7832f4211f0df7 bfb48fce7a7fb895c40f9f225f49ba228823734d 48cb05252bc4cb23dd269cea3272fd70e815d37d 7bc305f048a94b4137ab80fe90e38ac3e30a281c
+f368ca74b18a2947c4c00b5a506b9119ef81f70c 7593ab2a0789456b1ce60c5938feec33dd685e16 48cb05252bc4cb23dd269cea3272fd70e815d37d b437dc22eff628dc9c69dd604d0b440af4722065
+ec22901a09bf5ab07628aca354f5f3c275c12af1 9ff4a67d3a33415c67f7ae75bb4f9c8d9e320998 da81a9035da6511d69d57c8ebb3820bcca3a0d63 b437dc22eff628dc9c69dd604d0b440af4722065
+e568493501787393f79383f842a6b77d4d81d133 293575934a3312defd801644ee5f17ae5a74be3b da81a9035da6511d69d57c8ebb3820bcca3a0d63 c59ade6593b2ac7f24c0cc0d3a77efbc8ebc9773
+720267297f12da356e01cfc0f359599d6bafd524 7d354dd949169915cea9ec41943ea0053d0e08c6 da81a9035da6511d69d57c8ebb3820bcca3a0d63 b437dc22eff628dc9c69dd604d0b440af4722065
+57d9780ff591f56797f2d8f98f59a9337b0a92a5 7593ab2a0789456b1ce60c5938feec33dd685e16 48cb05252bc4cb23dd269cea3272fd70e815d37d b437dc22eff628dc9c69dd604d0b440af4722065
+cdacd5c9015cac24eb05b542b70db190f3dbe714 8163833431dbec3886f7d7408dda24b999f52ca3 da81a9035da6511d69d57c8ebb3820bcca3a0d63 c59ade6593b2ac7f24c0cc0d3a77efbc8ebc9773
+# generator and image between pin and head: diff lines = 0
+# sha256 of the tracked image at head:
+d89ed02e7eb4eacfe309c57ed54982ea0bedc80a1b949e3f17350f485da5591b  -
+# whole delta a96d11e..e568493:
+ docs/HDL_DEVELOPER.md               |  2 ++
+ docs/SOURCE_EVIDENCE.md             | 12 +++----
+ docs/TEST_DEVELOPER.md              |  2 ++
+ hdl/top/KL_gptp_engine.sv           | 20 ++++++++---
+ tb/verilator/engine/mutants.py      |  4 ++-
+ tb/verilator/engine/p116_mutants.py | 53 +++++++++++++++++++++++++++++
+ tb/verilator/engine/sim_main.cpp    | 68 +++++++++++++++++++++++++++++++++++--
+ 7 files changed, 148 insertions(+), 13 deletions(-)

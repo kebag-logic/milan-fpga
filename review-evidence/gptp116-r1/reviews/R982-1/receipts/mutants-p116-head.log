@@ -1,0 +1,15 @@
+start 2026-11-30T09:05:06Z
+selected 3 of 179 mutants
+control: pass
+FAIL #116 67 octets: adopted      got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 octets: the engine drops no Announce got 0000000000000002 exp 0000000000000000
+[PASS] mutant caught: the release countdown waits for a reserved context - breaks "#116 67 octets: adopted | #116 67 octets: the engine drops no Announce"
+FAIL #116 67 octets: adopted      got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 67 octets: the engine drops no Announce got 0000000000000002 exp 0000000000000000
+[PASS] mutant caught: the release countdown misses a reservation after its EOF - breaks "#116 67 octets: adopted | #116 67 octets: the engine drops no Announce"
+FAIL #116 68 octets: adopted      got 02a1b2fffec3d4e5 exp 00f9f9fffe000001
+FAIL #116 68 octets: the engine drops no Announce got 0000000000000002 exp 0000000000000000
+[PASS] mutant caught: the release countdown misses a reservation on its EOF clock - breaks "#116 68 octets: adopted | #116 68 octets: the engine drops no Announce"
+3 of 3 selected mutants caught
+rc=0
+end 2026-11-30T09:14:51Z
