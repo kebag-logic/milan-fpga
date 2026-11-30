@@ -1,0 +1,27 @@
+# restore proof, review clone $CLONE
+2026-11-30T07:23:12Z
+HEAD 2427d7d7171e8ba8e1e0b06f9f8ba58a3b9fd6de
+tree 5b8f04d2c4c39b2241ba83c5d03b2f3473257487
+status --porcelain --ignored lines: 3
+!! scripts/__pycache__/
+!! sw/firmware/ctrl/test/__pycache__/
+!! sw/firmware/gtest/__pycache__/
+worktree == HEAD (git diff --quiet HEAD rc 0)
+index == HEAD (git diff --cached --quiet HEAD rc 0)
+index tree written: 5b8f04d2c4c39b2241ba83c5d03b2f3473257487
+ls-files -s sha256: 04f6a1c2be5317e04059f0f41c5192db4ec450c86ce33a7de17287ce89fd2067
+ls-tree -r HEAD (mode,type-less) sha256: 04f6a1c2be5317e04059f0f41c5192db4ec450c86ce33a7de17287ce89fd2067
+worktree blob re-hash mismatches: 0
+mode mismatches: 0
+submodule gitlinks (index) vs checkouts:
+  external index=efeb541ae5fe1e078332d8462dca2fc2d9cb8db5 checkout=2427d7d7171e8ba8e1e0b06f9f8ba58a3b9fd6de dirty_lines=0
+  gptp-processor index=3ce71b768a2f6f6a5274c127080146e755d02275 checkout=3ce71b768a2f6f6a5274c127080146e755d02275 dirty_lines=0
+  protocol-processor index=801ef2283ec793e35a2590fc6593c90313a64041 checkout=801ef2283ec793e35a2590fc6593c90313a64041 dirty_lines=0
+  third_party/lwSRP index=e27b34c9231abaa862bdb73f807238b330aa4c51 checkout=e27b34c9231abaa862bdb73f807238b330aa4c51 dirty_lines=0
+  third_party/tsn-c-stack index=5a07d9b7d87298f04b15aa28f0304ec88b0aef81 checkout=5a07d9b7d87298f04b15aa28f0304ec88b0aef81 dirty_lines=0
+  third_party/verilog-axis index=48ff7a7e2ef782cf778d47910cf85835c64b1bce checkout=48ff7a7e2ef782cf778d47910cf85835c64b1bce dirty_lines=0
+
+# after removing three byte-code cache directories this review's own '--help' call created at 07:51 local (untracked, ignored)
+status --porcelain --ignored lines: 0
+HEAD 2427d7d7171e8ba8e1e0b06f9f8ba58a3b9fd6de tree 5b8f04d2c4c39b2241ba83c5d03b2f3473257487 index-tree 5b8f04d2c4c39b2241ba83c5d03b2f3473257487
+note: submodule 'external' was not initialised when the clone was handed over (git submodule status printed '-efeb541a... external' at the start); the five submodules the PR names match their gitlinks above.

@@ -1,0 +1,19 @@
+[
+ {"name": "baseline-with-reviewer-probe-tests", "edits": []},
+ {"name": "own-mutant-100-never-published",
+  "edits": [{"path": "plat/ctrl_plat_phy.c",
+             "old": "(below(phy) != 0u && status == up(CTRL_PLAT_PHY_SPEED_100, 1u));",
+             "new": "(below(phy) != 0u && status == up(CTRL_PLAT_PHY_SPEED_1000, 1u));"}]},
+ {"name": "own-mutant-preference-reset-at-each-advertisement",
+  "edits": [{"path": "plat/ctrl_plat_phy.c",
+             "old": "if (v >= 0 && phy->multiport == CTRL_PLAT_PHY_PORT_UNREAD) {",
+             "new": "if (v >= 0) {"}]},
+ {"name": "own-mutant-srp-rate-at-100-is-the-configurations",
+  "edits": [{"path": "plat/ctrl_plat.c",
+             "old": "100000000u : p->env->link_rate_bps;",
+             "new": "p->env->link_rate_bps : p->env->link_rate_bps;"}]},
+ {"name": "own-mutant-1000-half-duplex-advertised",
+  "edits": [{"path": "plat/ctrl_plat_phy.c",
+             "old": "port_type(phy, (uint32_t)phy->gig) |\n\t\t\t\t\tCTRL_PLAT_PHY_GCTRL_1000_FULL :",
+             "new": "port_type(phy, (uint32_t)phy->gig) |\n\t\t\t\t\tCTRL_PLAT_PHY_GCTRL_1000_FULL | CTRL_PLAT_PHY_GCTRL_1000_HALF :"}]}
+]

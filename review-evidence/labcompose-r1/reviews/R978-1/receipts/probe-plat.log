@@ -1,0 +1,50 @@
+[endstation_builder] WARNING: platform.mac_address 02:4b:4c:4b:4c:01 has the U/L bit set: it is locally administered, not an IEEE-assigned EUI-48, and neither are the gPTP clockIdentity and the mac-derived entity_id formed from it (IEEE 802.1AS-2011 8.5.2.2.1, IEEE 1588-2008 7.5.2.2.2, IEEE 1722.1-2021 6.2.2.7). A production build needs an address from an owned MA-L, MA-M or MA-S block (#840).
+PROBE baseline-with-reviewer-probe-tests: arm platboot1 rc=1, 4 failing check line(s)
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the dump left the latched fault for the poll
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the poll counted the fault that latched before the dump
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A and flipped the port type
+    [FAIL] PlatPhy.R978ProbeBTheReasonAfterThePollReadTheFault: R978-B THE REASON names the fault the poll counted
+[endstation_builder] WARNING: platform.mac_address 02:4b:4c:4b:4c:01 has the U/L bit set: it is locally administered, not an IEEE-assigned EUI-48, and neither are the gPTP clockIdentity and the mac-derived entity_id formed from it (IEEE 802.1AS-2011 8.5.2.2.1, IEEE 1588-2008 7.5.2.2.2, IEEE 1722.1-2021 6.2.2.7). A production build needs an address from an owned MA-L, MA-M or MA-S block (#840).
+PROBE own-mutant-100-never-published: arm platboot1 rc=1, 10 failing check line(s)
+    [FAIL] Phy.L7SrpAdmitsAtThePublishedRate: the poll publishes 100BASE-TX full duplex
+    [FAIL] PlatPhy.P25TheSpeedsResolveTheHighestCommonMode: P25 100BASE-TX full duplex where the partner has no 1000BASE-T
+    [FAIL] PlatPhy.P26TheOutcomeWith100BaseTxAdvertised: P26 100BASE-TX full duplex is the advertisement's
+    [FAIL] PlatPhy.P26TheOutcomeWith100BaseTxAdvertised: P26 a 100BASE-TX full duplex link owes no restart
+    [FAIL] PlatPhy.P33TheOutcomeJudgesOnlyWhatItRead: the advertisement verified
+    [FAIL] PlatPhy.P35AHalfDuplexLinkIsAFault: P35 the full-duplex link is published once the PHY holds the advertisement
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the dump left the latched fault for the poll
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the poll counted the fault that latched before the dump
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A and flipped the port type
+    [FAIL] PlatPhy.R978ProbeBTheReasonAfterThePollReadTheFault: R978-B THE REASON names the fault the poll counted
+[endstation_builder] WARNING: platform.mac_address 02:4b:4c:4b:4c:01 has the U/L bit set: it is locally administered, not an IEEE-assigned EUI-48, and neither are the gPTP clockIdentity and the mac-derived entity_id formed from it (IEEE 802.1AS-2011 8.5.2.2.1, IEEE 1588-2008 7.5.2.2.2, IEEE 1722.1-2021 6.2.2.7). A production build needs an address from an owned MA-L, MA-M or MA-S block (#840).
+PROBE own-mutant-preference-reset-at-each-advertisement: arm platboot1 rc=1, 8 failing check line(s)
+    [FAIL] PlatPhy.P29AMasterSlaveFaultFlipsThePortType: P29 a configuration fault on a link down flips the port type to multiport
+    [FAIL] PlatPhy.P29AMasterSlaveFaultFlipsThePortType: P29 the flipped port type is verified and held
+    [FAIL] PlatPhy.P29AMasterSlaveFaultFlipsThePortType: the third fault flipped it to multiport again
+    [FAIL] PlatPhy.P30ThePreferenceNeedsWhatItReads: P30 a fault at the count's top still flips the port type
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the dump left the latched fault for the poll
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the poll counted the fault that latched before the dump
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A and flipped the port type
+    [FAIL] PlatPhy.R978ProbeBTheReasonAfterThePollReadTheFault: R978-B THE REASON names the fault the poll counted
+[endstation_builder] WARNING: platform.mac_address 02:4b:4c:4b:4c:01 has the U/L bit set: it is locally administered, not an IEEE-assigned EUI-48, and neither are the gPTP clockIdentity and the mac-derived entity_id formed from it (IEEE 802.1AS-2011 8.5.2.2.1, IEEE 1588-2008 7.5.2.2.2, IEEE 1722.1-2021 6.2.2.7). A production build needs an address from an owned MA-L, MA-M or MA-S block (#840).
+PROBE own-mutant-srp-rate-at-100-is-the-configurations: arm platboot1 rc=1, 6 failing check line(s)
+    [FAIL] Phy.L7SrpAdmitsAtThePublishedRate: L7 100BASE-TX: 100 Mb/s
+    [FAIL] Phy.L7SrpAdmitsAtThePublishedRate: L7 a link down keeps the last rate
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the dump left the latched fault for the poll
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A the poll counted the fault that latched before the dump
+    [FAIL] PlatPhy.R978ProbeADumpBetweenPollsTakesTheLatchedFault: R978-A and flipped the port type
+    [FAIL] PlatPhy.R978ProbeBTheReasonAfterThePollReadTheFault: R978-B THE REASON names the fault the poll counted
+[endstation_builder] WARNING: platform.mac_address 02:4b:4c:4b:4c:01 has the U/L bit set: it is locally administered, not an IEEE-assigned EUI-48, and neither are the gPTP clockIdentity and the mac-derived entity_id formed from it (IEEE 802.1AS-2011 8.5.2.2.1, IEEE 1588-2008 7.5.2.2.2, IEEE 1722.1-2021 6.2.2.7). A production build needs an address from an owned MA-L, MA-M or MA-S block (#840).
+PROBE own-mutant-1000-half-duplex-advertised: arm platboot1 rc=1, 76 failing check line(s)
+    [FAIL] Phy.L7SrpAdmitsAtThePublishedRate:     Which is: 13
+    [FAIL] Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder: L8 the poll's state, then the registers as the PHY holds them, BMSR after BMCR, GSTAT ending the first line, and a register the PHY did not acknowledge as ----
+    [FAIL] PlatPhy.P3LatchedLossPublishesBothEdges: P3 the latched BMSR, then the current one
+    [FAIL] PlatPhy.P11TheBootAdvertisesGigabitOnly: P11 no 1000BASE-T half duplex advertised, first arm
+    [FAIL] PlatPhy.P11TheBootAdvertisesGigabitOnly: P11 the advertisement is written once while the link stands, first arm
+    [FAIL] PlatPhy.P11TheBootAdvertisesGigabitOnly: P11 no 1000BASE-T half duplex advertised, second arm
+    [FAIL] PlatPhy.P11TheBootAdvertisesGigabitOnly: P11 the advertisement is written once while the link stands, second arm
+    [FAIL] PlatPhy.P13ALossWritesAndVerifiesItAgain:     Which is: 13
+    [FAIL] PlatPhy.P14AResetPhyIsAdvertisedAgain: P14 the advertisement written again, both registers
+    [FAIL] PlatPhy.P14AResetPhyIsAdvertisedAgain: P14 verified, the next poll writes nothing, both registers
+    [FAIL] PlatPhy.P14AResetPhyIsAdvertisedAgain: P14 verified, the next poll restarts nothing, both registers
+    [FAIL] PlatPhy.P14AResetPhyIsAdvertisedAgain: P14 the advertisement written again, register 4 alone
