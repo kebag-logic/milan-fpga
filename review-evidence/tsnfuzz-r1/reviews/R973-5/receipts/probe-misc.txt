@@ -1,0 +1,30 @@
+== timeout
+$CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+lock wait under timeout 3: status 124
+left under FUZZ_WORK: 0
+$CHECKOUT/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $PACKET/scratch/w1/logs/adp-22.log, with no artifact
+libFuzzer under timeout 3: status 124
+left under FUZZ_WORK: 0
+== other: a second checkout's job on this FUZZ_WORK
+$PACKET/scratch/misc/other-checkout/fuzz/run_job.sh: $PACKET/scratch/w1/build was configured from another checkout; use one FUZZ_WORK per checkout
+$PACKET/scratch/misc/other-checkout/fuzz/run_job.sh: setup failed: build or seeding of adp, status 1
+status 3
+== symlink: the documented manual build from a symlinked checkout path
+CMAKE_HOME_DIRECTORY:INTERNAL=$PACKET/scratch/misc/checkout-link/fuzz
+fuzz/run_job.sh: $PACKET/scratch/misc/work-symlink/build was configured from another checkout; use one FUZZ_WORK per checkout
+fuzz/run_job.sh: setup failed: build or seeding of adp, status 1
+run_job.sh through the link after the documented build: status 3
+== classify: stand-in libFuzzer
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+stand-in crash: status 1
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+stand-in timeout: status 4
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+$CHECKOUT/fuzz/run_job.sh: setup failed: libFuzzer exited 1 without an artifact; see $PACKET/scratch/misc/work-classify/logs/adp-25.log
+stand-in none: status 3
+make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+stand-in ok: status 0

@@ -1,0 +1,17 @@
+M1 report before the repeat check: killed (import_pcap self-test failed: the cut is reported once, with the file and the frame's length)
+M2 repeats found on the whole frame: killed (import_pcap self-test failed: long frames are cut to one record)
+M3 no cut report: killed (import_pcap self-test failed: the cut is reported once, with the file and the frame's length)
+M4 report without the file name: killed (import_pcap self-test failed: the cut is reported once, with the file and the frame's length)
+M5 report a 255-octet frame too: killed (import_pcap self-test failed: a 255-octet frame is neither cut nor reported)
+M6 cut to 254 octets: killed (import_pcap self-test failed: long frames are cut to one record)
+== two long frames, one record: the reviewed importer
+$PACKET/scratch/imp/two-long.pcap: a 315-octet frame is cut to the 255 octets of one record
+import_pcap: 1 distinct control frames written
+status 0; seeds: 1
+== make_seeds path refusals
+output dir length 4093
+make_seeds: path too long: OUTPUT_DIR/adp
+directory refusal status 1
+output dir length 4080
+make_seeds: path too long: OUTPUT_DIR/adp/discover-all
+seed-file refusal status 1
