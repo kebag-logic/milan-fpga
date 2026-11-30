@@ -48,6 +48,7 @@ import frames as f
 import long_notice
 import reboot_group
 import save_window
+from aem_image import descriptor_value, map_edit
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'sw/mailbox'))
@@ -491,40 +492,6 @@ def registrations() -> int:
     import re
     text = (ROOT / 'sw/firmware/ctrl/aecp/aecp.h').read_text()
     return int(re.search(r'#define AECP_REGISTRATIONS (\d+)u', text).group(1))
-
-
-def descriptor_value(build: dict, kind: int, index: int) -> bytes:
-    """A descriptor's bytes in the image's AEM table, from its descriptor_type (aecp_image.c)."""
-    import re
-    header = Path(build['elf']).with_name('aecp_entity_gen.h').read_text()
-    body = header[header.index('aecp_entity_image[] = {'):]
-    body = body[:body.index('};')]
-    image = bytes(int(v, 0) for v in re.findall(r'0x[0-9a-fA-F]+|\b\d+\b', body.split('{', 1)[1]))
-    offset, count = int.from_bytes(image[12:16], 'big'), int.from_bytes(image[8:10], 'big')
-    for row in range(count):
-        e = image[offset + 16 * row:offset + 16 * row + 16]
-        rtype, number, length = (int.from_bytes(e[k:k + 2], 'big') for k in (2, 4, 6))
-        base, stride = int.from_bytes(e[8:12], 'big'), int.from_bytes(e[14:16], 'big')
-        for n in range(number):
-            value = image[base + n * stride:base + n * stride + length]
-            if rtype == kind and int.from_bytes(value[2:4], 'big') == index:
-                return value
-    raise KeyError(f'no descriptor {kind}:{index} in the image')
-
-
-def map_edit(build: dict, port_type: int, copies: int = 1) -> bytes | None:
-    """An ADD/REMOVE_AUDIO_MAPPINGS payload (IEEE 1722.1-2021 7.4.45.1) for the STREAM_PORT 0 of that type: `copies`
-    of its map's last default row (the live map starts with its defaults, aecp.c), or None where the map has none."""
-    import re
-    header = Path(build['elf']).with_name('aecp_entity_gen.h').read_text()
-    maps = re.findall(r'\{(\d+),(\d+),(\d+),\d+,\(rows\)\+\d+,\d+,(\d+),aecp_map_defaults\+(\d+),(\d+)\}', header)
-    _, _, _, capacity, first, number = next(m for m in maps if m[:3] == (str(port_type), '0', '0'))
-    if not int(capacity) or not int(number):
-        return None
-    defaults = header[header.index('aecp_map_defaults[] = {'):]
-    rows = re.findall(r'\{(\d+),(\d+),(\d+),(\d+)\}', defaults[:defaults.index('};')])
-    mapping = b''.join(f.be(int(v), 2) for v in rows[int(first) + int(number) - 1])
-    return f.be(port_type, 2) + f.be(0, 2) + f.be(copies, 2) + f.be(0, 2) + mapping * copies
 
 
 #: The controllers aecp_fanout_groups registers on every interface, up to the capacity.

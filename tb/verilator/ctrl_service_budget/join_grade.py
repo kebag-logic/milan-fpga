@@ -99,3 +99,20 @@ def held(log: grade.Log) -> dict:
     return dict(count=len(every), shortest=round(every[0][0], 3) if every else None,
                 longest=round(every[-1][0], 3) if every else None, over=over, runs=runs, failing=failing,
                 leave_all=leave_all)
+
+
+def print_joins(results: list[dict]) -> None:
+    """Each group's JOINS line, as run.py prints it: its join intervals' count, shortest and longest (#894's
+    contingent ruling of 2026-11-13, item 4)."""
+    for g in results:
+        j = g['passes'].get('joins') or {}
+        runs = ', '.join(f'{n} {outcome}' for outcome, n in (j.get('runs') or {}).items() if n)
+        alls = ', '.join(f'{n} {outcome}' for outcome, n in
+                         ((j.get('leave_all') or {}).get('runs') or {}).items() if n)
+        runs += f"; LeaveAll timers' run-outs by their LeaveAll: {alls}" if alls else ''
+        if j.get('count'):
+            print(f"JOINS {g['group']}: {j['count']} join interval(s), the shortest {j['shortest']:.3f} ms and the "
+                  f"longest {j['longest']:.3f} ms, against {LEAST_MS} to {MOST_MS}; MRP "
+                  f"timers' run-outs: {runs}")
+        elif runs:
+            print(f"JOINS {g['group']}: no join interval; MRP timers' run-outs: {runs}")

@@ -53,6 +53,8 @@ from selftest_polls import polls_checks  # noqa: E402
 from load_grade import ceiling_checks  # noqa: E402
 from selftest_held import held_checks  # noqa: E402
 from selftest_round import round_checks  # noqa: E402
+from tx_ring import TX_RING  # noqa: E402
+from window_stimulus import stimulus  # noqa: E402
 from selftest_share import (burst_checks, clock_checks, held_load_checks, save_checks, save_time_checks,  # noqa: E402
                             share_checks, stated_checks, step_checks)
 
@@ -119,7 +121,7 @@ def one(log: str, probe: scenario.Probe) -> dict:
 
 def tx_record(ch: int, interface: int, frame: bytes, at: int, cycle: int) -> list[str]:
     """The ring writes of one TX record at word index at, then its TX_HEAD commit."""
-    base, words = grade.TX_RING[ch]
+    base, words = TX_RING[ch]
     data = [len(frame) | interface << 16 | 2 << 28, 0]
     padded = frame + bytes(-len(frame) % 4)
     data += [int.from_bytes(padded[k:k + 4], 'little') for k in range(0, len(padded), 4)]
@@ -473,32 +475,6 @@ def window_checks() -> list[Check]:
     out.append(('a command never answered is reported, unbounded, where it may be dropped',
                 got == [('measured', True, False, False), ('measured', None, True, True), ('no end', None, None, None)],
                 str(got)))
-    return out
-
-
-def channel_of(frame: bytes) -> str:
-    """The receive channel a stimulus frame is for, from its EtherType and AVTP subtype (gptp's is 0x88F7)."""
-    ethertype = int.from_bytes(frame[12:14], 'big')
-    if ethertype in (scenario.f.ETH_MSRP, scenario.f.ETH_MVRP, 0x88F7):
-        return {0x88F7: 'gptp'}.get(ethertype, 'srp')
-    if ethertype != scenario.f.ETH_AVTP:
-        return '-'
-    return {0xFA: 'adp', 0xFB: 'aecp', 0xFC: 'acmp', 0xFE: 'maap'}[frame[14]]
-
-
-def stimulus(group: scenario.Group) -> dict[str, int]:
-    """What the group's script sends inside its composed window: records per channel, GM and LINK events."""
-    out: dict[str, int] = {}
-    inside = False
-    names = [ch.name for ch in scenario.CONTRACT.channels]
-    for step in group.steps:
-        words = step.split()
-        inside = {'mark composed': True, 'mark composed_end': False}.get(step, inside)
-        if not inside or words[0] not in ('frame', 'reply', 'gm', 'link'):
-            continue
-        name = (channel_of(bytes.fromhex(words[2])) if words[0] == 'frame' else names[int(words[2])]
-                if words[0] == 'reply' else words[0].upper())
-        out[name] = out.get(name, 0) + 1
     return out
 
 
