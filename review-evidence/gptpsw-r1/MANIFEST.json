@@ -15628,5 +15628,233 @@
     "original_sha256": "84e084a76ff088670b04df45af42a618b84b158d377b8c15a9d7683b90e3dc1d",
     "published_sha256": "84e084a76ff088670b04df45af42a618b84b158d377b8c15a9d7683b90e3dc1d",
     "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/execution.json",
+    "original_sha256": "30d80a6a1b0cff9af8c34bfabde75ba0c95be1c51d3c34ea9be45661c4609942",
+    "published_sha256": "dce628b9c167098c1c20b1bf94db04c11c1d30eab5a32e243bacd30f4575fcc0",
+    "path_redacted": true
+  },
+  {
+    "file": "reviews/R883-9/MANIFEST.sha256",
+    "original_sha256": "845f3cc95cf21c95696056b81eed7f6e9a00e54cefa540d13cd5ff1232958088",
+    "published_sha256": "845f3cc95cf21c95696056b81eed7f6e9a00e54cefa540d13cd5ff1232958088",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/REPORT.md",
+    "original_sha256": "d0a39c284b0c585de68621d0ba3761700f887f97c465918c7296c4aa48896b06",
+    "published_sha256": "d0a39c284b0c585de68621d0ba3761700f887f97c465918c7296c4aa48896b06",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/admission_probe.py",
+    "original_sha256": "d320b0530345609c6f322a0edeb725376227a32a75ff2b73beec421e6e621ed8",
+    "published_sha256": "d320b0530345609c6f322a0edeb725376227a32a75ff2b73beec421e6e621ed8",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/elf_pair.py",
+    "original_sha256": "f715618ee8ca782f3aed111bc81d97f0355d29ac619361697b18451f7c2b5345",
+    "published_sha256": "f715618ee8ca782f3aed111bc81d97f0355d29ac619361697b18451f7c2b5345",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/held_due_probe.py",
+    "original_sha256": "7115a65b361f3a2e8af0f142e84eaca776ca72901c756ef5241032bd0fa8b38c",
+    "published_sha256": "7115a65b361f3a2e8af0f142e84eaca776ca72901c756ef5241032bd0fa8b38c",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-before-first-done.log",
+    "original_sha256": "8f92e058951163dfb64035735ab759b8c9968f409ba087372cd261cd5abd6831",
+    "published_sha256": "8f92e058951163dfb64035735ab759b8c9968f409ba087372cd261cd5abd6831",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-bound.log",
+    "original_sha256": "00a839d6cbe44aa08bab8f111968cd8ac64d12aed4c71ceb410cd2ec1ae70d9e",
+    "published_sha256": "00a839d6cbe44aa08bab8f111968cd8ac64d12aed4c71ceb410cd2ec1ae70d9e",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-cap-not-given.log",
+    "original_sha256": "7e9fb1bd369f4cc94cffd36ddd80eccf19a83f9d184b08dbaa95df796ffbc45e",
+    "published_sha256": "7e9fb1bd369f4cc94cffd36ddd80eccf19a83f9d184b08dbaa95df796ffbc45e",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-cap-not-restored.log",
+    "original_sha256": "abd216adeff6c518554d7c13ba26c07e835d38b6af8405d96e90cdb3cd98beb7",
+    "published_sha256": "abd216adeff6c518554d7c13ba26c07e835d38b6af8405d96e90cdb3cd98beb7",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-drain-again.log",
+    "original_sha256": "9bfc35194866dfd24e8cfbf23492f09d7e4a8402c75edd9f7ae467264660d078",
+    "published_sha256": "9bfc35194866dfd24e8cfbf23492f09d7e4a8402c75edd9f7ae467264660d078",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-due-one.log",
+    "original_sha256": "c311076d5b8838abcffac1f86bc4d6721f5e3f35f0cebb4632f30b3cad046872",
+    "published_sha256": "c311076d5b8838abcffac1f86bc4d6721f5e3f35f0cebb4632f30b3cad046872",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-first-again.log",
+    "original_sha256": "c62b15d70b069202b5a74beb3bc63cbfb3e484bd8ae715eb35a7934088967d9d",
+    "published_sha256": "c62b15d70b069202b5a74beb3bc63cbfb3e484bd8ae715eb35a7934088967d9d",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-gated-by-rotation.log",
+    "original_sha256": "33734c03a7fefb8cac9ee77f343463415eacf74b163b684a5288b3062c365b32",
+    "published_sha256": "33734c03a7fefb8cac9ee77f343463415eacf74b163b684a5288b3062c365b32",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-ignored.log",
+    "original_sha256": "2c55b69d1958b4142a14b549c994d0a765e67863840c78b56a8ad80186712342",
+    "published_sha256": "2c55b69d1958b4142a14b549c994d0a765e67863840c78b56a8ad80186712342",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-looks-past-due.log",
+    "original_sha256": "57bfd95681a744e13d03935f6a2d8cf17a534945311b7e3cd770f15993505967",
+    "published_sha256": "57bfd95681a744e13d03935f6a2d8cf17a534945311b7e3cd770f15993505967",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-no-clock-waits.log",
+    "original_sha256": "2d86402caba388ae36719e049c1cf8723e55826e15ba65d4e29e17f0a396565b",
+    "published_sha256": "2d86402caba388ae36719e049c1cf8723e55826e15ba65d4e29e17f0a396565b",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-not-last.log",
+    "original_sha256": "8754147ddb0dbc29d80d21bed664beb550724b74949be7192ac61290259cddea",
+    "published_sha256": "8754147ddb0dbc29d80d21bed664beb550724b74949be7192ac61290259cddea",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-past-due.log",
+    "original_sha256": "74e25955976e791c57877aaee2a8c3c68de01eea8b7c60bcccbb831683eef90e",
+    "published_sha256": "74e25955976e791c57877aaee2a8c3c68de01eea8b7c60bcccbb831683eef90e",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/admission-stale-clock.log",
+    "original_sha256": "28d2759c057897c8cf21c79f48b976a9733b8203b82ea13f3c9983c24b7986e0",
+    "published_sha256": "28d2759c057897c8cf21c79f48b976a9733b8203b82ea13f3c9983c24b7986e0",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/baseline.log",
+    "original_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "published_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/rev-cap-one.log",
+    "original_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "published_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/rev-gate-both.log",
+    "original_sha256": "7e9fb1bd369f4cc94cffd36ddd80eccf19a83f9d184b08dbaa95df796ffbc45e",
+    "published_sha256": "7e9fb1bd369f4cc94cffd36ddd80eccf19a83f9d184b08dbaa95df796ffbc45e",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/rev-rx-per-pass-3.log",
+    "original_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "published_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe-logs/rev-stop-unread.log",
+    "original_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "published_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/admission-probe.txt",
+    "original_sha256": "029faad2795ab36b5425a843033da4619fc5310542a157184d7fc7d896f5916d",
+    "published_sha256": "029faad2795ab36b5425a843033da4619fc5310542a157184d7fc7d896f5916d",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/check_cpp_idiom.log",
+    "original_sha256": "7416b70851f27c1169a7f3b486eb93edabbed6a571b32e1b6edf9271c0b97717",
+    "published_sha256": "7416b70851f27c1169a7f3b486eb93edabbed6a571b32e1b6edf9271c0b97717",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/check_py_idiom.log",
+    "original_sha256": "a155decc75efee59488e3dabeb07fd0be52fc145749c21a5548bf448ee484b9f",
+    "published_sha256": "a155decc75efee59488e3dabeb07fd0be52fc145749c21a5548bf448ee484b9f",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/clone-restore.txt",
+    "original_sha256": "b41c45c04ad8cbf69d4e1fd94993f50bce25086851c6fb6fe00c402f69b08fc4",
+    "published_sha256": "b41c45c04ad8cbf69d4e1fd94993f50bce25086851c6fb6fe00c402f69b08fc4",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/docs_check.log",
+    "original_sha256": "cfc4dabfeb0c6657d0eaf8b85a2e2069b2bb3586689f6c2ae8b01ea3297c2f8e",
+    "published_sha256": "cfc4dabfeb0c6657d0eaf8b85a2e2069b2bb3586689f6c2ae8b01ea3297c2f8e",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/docs_inventory.log",
+    "original_sha256": "11bc2ceb667c8b83c60cf1d9296d5946e4504011a123c64f3bae0607d38187ac",
+    "published_sha256": "11bc2ceb667c8b83c60cf1d9296d5946e4504011a123c64f3bae0607d38187ac",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/elf-140b5875.txt",
+    "original_sha256": "3af9d846a2f8e6f22aec9fde70d3bb66baf075a9e1ba1519f0cfffcadd97af0c",
+    "published_sha256": "3af9d846a2f8e6f22aec9fde70d3bb66baf075a9e1ba1519f0cfffcadd97af0c",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/elf-83dbf50f.txt",
+    "original_sha256": "3af9d846a2f8e6f22aec9fde70d3bb66baf075a9e1ba1519f0cfffcadd97af0c",
+    "published_sha256": "3af9d846a2f8e6f22aec9fde70d3bb66baf075a9e1ba1519f0cfffcadd97af0c",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/held-due-probe-logs/head-test-cap-one.log",
+    "original_sha256": "4a886df74a26d008d0819dc6bb1a8b2fe7a1a00a8439401b510c5e988681a686",
+    "published_sha256": "4a886df74a26d008d0819dc6bb1a8b2fe7a1a00a8439401b510c5e988681a686",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/held-due-probe-logs/head-test-clean.log",
+    "original_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "published_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/held-due-probe-logs/strong-test-cap-one.log",
+    "original_sha256": "dfc8427d3caa3be4a2c3b0e73784fa369f61144d0ec3e7c73eca4cda426c48a4",
+    "published_sha256": "dfc8427d3caa3be4a2c3b0e73784fa369f61144d0ec3e7c73eca4cda426c48a4",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/held-due-probe-logs/strong-test-clean.log",
+    "original_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "published_sha256": "9ea36c4e618324c78798fb1423fac6f92a1dc95adf2a1c52bee35ec131362340",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R883-9/receipts/held-due-probe.txt",
+    "original_sha256": "ace38f96c2e5ccf9c451b2105f1bdb767212e0867f091522fbfb6a05a311f67c",
+    "published_sha256": "ace38f96c2e5ccf9c451b2105f1bdb767212e0867f091522fbfb6a05a311f67c",
+    "path_redacted": false
   }
 ]

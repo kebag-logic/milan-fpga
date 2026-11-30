@@ -1,0 +1,23 @@
+[ok] baseline: PASS-as-expected
+[ok] admission-ignored: caught | first: [FAIL] Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt: L29 a record whose cost the pass's remaining share does not hold waits
+[ok] admission-no-clock-waits: caught | first: [FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b with no clock bound a stated channel's record is taken at its due
+[ok] admission-stale-clock: caught | first: [FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b the record past the cap waits on the take's own clock
+[ok] admission-bound: caught | first: [FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b a channel outside the table changes nothing
+[ok] admission-not-last: caught | first: [FAIL] Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt: L29 the other channels' records first, then the stated channel's
+[ok] admission-before-first-done: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass whose first channel leaves records takes no stated-channel record
+[ok] admission-gated-by-rotation: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c the stated channel is given its due where the rotation zeroed the cap
+[ok] admission-cap-not-given: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c the stated channel is given its due where the rotation zeroed the cap
+[ok] admission-due-one: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass with room takes the stated channel's due, no more
+[ok] admission-past-due: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass with room takes the stated channel's due, no more
+[ok] admission-looks-past-due: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass with room takes the stated channel's due, no more
+[ok] admission-cap-not-restored: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c the rotation's cap is put back once the stated channel has taken its due
+[ok] admission-drain-again: caught | first: [FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b THE DRAIN's channel is taken by its own tier alone
+[ok] admission-first-again: caught | first: [FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b the first channel is taken by its own tier alone
+[NO] rev-cap-one: ESCAPED (rc=0, 0 fail(s))
+[ok] rev-stop-unread: PASS-as-expected
+[ok] rev-gate-both: caught | first: [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c the stated channel is given its due where the rotation zeroed the cap
+[ok] rev-rx-per-pass-3: L29c-unaffected (0 other check(s) failed)
+
+real	0m40.486s
+user	0m0.099s
+sys	0m0.029s
