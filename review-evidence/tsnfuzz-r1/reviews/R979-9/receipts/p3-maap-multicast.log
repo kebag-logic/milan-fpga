@@ -1,0 +1,82 @@
+== mutant maap-multicast: sed -i 's/^#define MAAP_MULTICAST UINT64_C(0x91e0f000ff00)/#define MAAP_MULTICAST UINT64_C(0x91e0f000ff01)/' include/maap.h
+--- /dev/fd/63	2026-11-30 10:41:15.838321880 +0100
++++ include/maap.h	2026-11-30 10:41:15.837082128 +0100
+@@ -16,7 +16,7 @@
+ 
+ #define MAAP_POOL_BASE UINT64_C(0x91e0f0000000)
+ #define MAAP_POOL_SIZE 0xfe00u                  // IEEE 1722-2016 B.4; IEEE 1722-2016 Table B.9
+-#define MAAP_MULTICAST UINT64_C(0x91e0f000ff00) // IEEE 1722-2016 B.4; IEEE 1722-2016 Table B.10
++#define MAAP_MULTICAST UINT64_C(0x91e0f000ff01) // IEEE 1722-2016 B.4; IEEE 1722-2016 Table B.10
+ #define MAAP_FRAME_BYTES 60u
+ #define MAAP_PROBE_RETRANSMITS 3u              // IEEE 1722-2016 B.3.3; IEEE 1722-2016 Table B.8
+ #define MAAP_PROBE_BASE_MS 500u
+-- The C compiler identification is Clang 23.1.5
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (0.5s)
+-- Generating done (0.0s)
+-- Build files have been written to: PACKET/scratch/p3/maap-multicast/work/build
+[  5%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/maap-multicast/tree/src/adp.c.o
+[ 11%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/maap-multicast/tree/src/acmp.c.o
+[ 16%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/maap-multicast/tree/src/maap.c.o
+[ 22%] Linking C static library libfuzz_cores.a
+[ 22%] Built target fuzz_cores
+[ 27%] Building C object CMakeFiles/fuzz_acmp.dir/fuzz_acmp.c.o
+[ 33%] Building C object CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o
+[ 38%] Building C object CMakeFiles/fuzz_acmp.dir/acmp_fake.c.o
+[ 44%] Linking C executable fuzz_adp
+[ 50%] Linking C executable fuzz_acmp
+[ 50%] Built target fuzz_adp
+[ 55%] Building C object CMakeFiles/fuzz_acmp_adp.dir/fuzz_acmp_adp.c.o
+[ 55%] Built target fuzz_acmp
+[ 61%] Building C object CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o
+[ 66%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_fake.c.o
+[ 72%] Linking C executable fuzz_maap
+[ 77%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_frame.c.o
+[ 83%] Linking C executable fuzz_acmp_adp
+[ 83%] Built target fuzz_maap
+[ 88%] Building C object CMakeFiles/make_seeds.dir/make_seeds.c.o
+[ 88%] Built target fuzz_acmp_adp
+[ 94%] Building C object CMakeFiles/make_seeds.dir/acmp_frame.c.o
+[100%] Linking C executable make_seeds
+[100%] Built target make_seeds
+== maap: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 915554101
+INFO: Loaded 1 modules   (379 inline 8-bit counters): 379 [0x56419bb126e0, 0x56419bb1285b), 
+INFO: Loaded 1 PC tables (379 PCs): 379 [0x56419bb12860,0x56419bb14010), 
+INFO:        6 files found in PACKET/scratch/p3/maap-multicast/work/seeds/maap
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+fuzz invariant broken: sent PROBE or ANNOUNCE goes to the MAAP multicast address
+==3605627== ERROR: libFuzzer: deadly signal
+    #0 0x56419ba6b6c6 in __sanitizer_print_stack_trace (PACKET/scratch/p3/maap-multicast/work/build/fuzz_maap+0x1a36c6) (BuildId: cc4614997f92b4282668dc0ca3d908e60c7c9b33)
+    #1 0x56419b946c2d in fuzzer::PrintStackTrace() fuzzer.o
+    #2 0x56419b92702d in fuzzer::Fuzzer::CrashCallback() fuzzer.o
+    #3 0x7ff62363e6ef  (/usr/lib/libc.so.6+0x3e6ef) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x7ff62369a11b  (/usr/lib/libc.so.6+0x9a11b) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #5 0x7ff62363e5cf in raise (/usr/lib/libc.so.6+0x3e5cf) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #6 0x7ff623625684 in abort (/usr/lib/libc.so.6+0x25684) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #7 0x56419baa636a in fake_send PACKET/scratch/p3/maap-multicast/tree/fuzz/fuzz_maap.c
+    #8 0x56419baa7f60 in pump PACKET/scratch/p3/maap-multicast/tree/src/maap.c:148:8
+    #9 0x56419baa741f in maap_begin PACKET/scratch/p3/maap-multicast/tree/src/maap.c:197:10
+    #10 0x56419baa4cf1 in LLVMFuzzerTestOneInput PACKET/scratch/p3/maap-multicast/tree/fuzz/fuzz_maap.c:266:8
+    #11 0x56419b928c65 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) fuzzer.o
+    #12 0x56419b92a629 in fuzzer::Fuzzer::ReadAndExecuteSeedCorpora(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #13 0x56419b92acdc in fuzzer::Fuzzer::Loop(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #14 0x56419b91744d in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) fuzzer.o
+    #15 0x56419b947817 in main (PACKET/scratch/p3/maap-multicast/work/build/fuzz_maap+0x7f817) (BuildId: cc4614997f92b4282668dc0ca3d908e60c7c9b33)
+    #16 0x7ff623627780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #17 0x7ff6236278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #18 0x56419b909534 in _start (PACKET/scratch/p3/maap-multicast/work/build/fuzz_maap+0x41534) (BuildId: cc4614997f92b4282668dc0ca3d908e60c7c9b33)
+
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 0 ; base unit: 0000000000000000000000000000000000000000
+
+
+artifact_prefix='PACKET/scratch/p3/maap-multicast/work/artifacts-maap/replay-'; Test unit written to PACKET/scratch/p3/maap-multicast/work/artifacts-maap/replay-crash-da39a3ee5e6b4b0d3255bfef95601890afd80709
+Base64: 

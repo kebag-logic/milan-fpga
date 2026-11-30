@@ -1,0 +1,132 @@
+== mutant acmp-probe-14: sed -i 's/^#define ACMP_MSG_PROBE_TX_COMMAND 0u/#define ACMP_MSG_PROBE_TX_COMMAND 14u/' include/acmp.h
+--- /dev/fd/63	2026-11-30 10:41:15.809343629 +0100
++++ include/acmp.h	2026-11-30 10:41:15.808928936 +0100
+@@ -184,7 +184,7 @@
+ #define ACMP_VALID_TIME_UNIT_MS 2000u   // IEEE 1722.1-2021 6.2.2.5
+ 
+ // IEEE 1722.1-2021 Table 8-2; Milan v1.2 5.5.2.2
+-#define ACMP_MSG_PROBE_TX_COMMAND 0u
++#define ACMP_MSG_PROBE_TX_COMMAND 14u
+ #define ACMP_MSG_PROBE_TX_RESPONSE 1u
+ #define ACMP_MSG_DISCONNECT_TX_COMMAND 2u
+ #define ACMP_MSG_DISCONNECT_TX_RESPONSE 3u
+-- The C compiler identification is Clang 23.1.5
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (0.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: PACKET/scratch/p3/acmp-probe-14/work/build
+[  5%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c.o
+[ 11%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-probe-14/tree/src/adp.c.o
+[ 16%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-probe-14/tree/src/maap.c.o
+[ 22%] Linking C static library libfuzz_cores.a
+[ 22%] Built target fuzz_cores
+[ 27%] Building C object CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o
+[ 33%] Building C object CMakeFiles/fuzz_acmp.dir/fuzz_acmp.c.o
+[ 38%] Building C object CMakeFiles/fuzz_acmp.dir/acmp_fake.c.o
+[ 44%] Linking C executable fuzz_acmp
+[ 50%] Linking C executable fuzz_adp
+[ 50%] Built target fuzz_acmp
+[ 55%] Building C object CMakeFiles/fuzz_acmp_adp.dir/fuzz_acmp_adp.c.o
+[ 55%] Built target fuzz_adp
+[ 61%] Building C object CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o
+[ 66%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_fake.c.o
+[ 72%] Linking C executable fuzz_maap
+[ 77%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_frame.c.o
+[ 77%] Built target fuzz_maap
+[ 83%] Linking C executable fuzz_acmp_adp
+[ 88%] Building C object CMakeFiles/make_seeds.dir/make_seeds.c.o
+[ 94%] Building C object CMakeFiles/make_seeds.dir/acmp_frame.c.o
+[100%] Linking C executable make_seeds
+[100%] Built target fuzz_acmp_adp
+[100%] Built target make_seeds
+== acmp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 915288472
+INFO: Loaded 1 modules   (1042 inline 8-bit counters): 1042 [0x55e23bb05f60, 0x55e23bb06372), 
+INFO: Loaded 1 PC tables (1042 PCs): 1042 [0x55e23bb06378,0x55e23bb0a498), 
+INFO:       17 files found in PACKET/scratch/p3/acmp-probe-14/work/seeds/acmp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 17 min: 72b max: 462b total: 1860b rss: 40Mb
+fuzz invariant broken: sent ACMPDU is PROBE_TX_COMMAND or a response
+==3605535== ERROR: libFuzzer: deadly signal
+    #0 0x55e23ba4c6b6 in __sanitizer_print_stack_trace (PACKET/scratch/p3/acmp-probe-14/work/build/fuzz_acmp+0x1a96b6) (BuildId: 97930af380b13ce0cd78d7a92af3930653cbd6d7)
+    #1 0x55e23b927c1d in fuzzer::PrintStackTrace() fuzzer.o
+    #2 0x55e23b90801d in fuzzer::Fuzzer::CrashCallback() fuzzer.o
+    #3 0x7fb11783e6ef  (/usr/lib/libc.so.6+0x3e6ef) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x7fb11789a11b  (/usr/lib/libc.so.6+0x9a11b) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #5 0x7fb11783e5cf in raise (/usr/lib/libc.so.6+0x3e5cf) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #6 0x7fb117825684 in abort (/usr/lib/libc.so.6+0x25684) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #7 0x55e23ba8729e in fake_send PACKET/scratch/p3/acmp-probe-14/tree/fuzz/acmp_fake.c
+    #8 0x55e23ba96897 in p_send PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:121:12
+    #9 0x55e23ba99f9c in transmit PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:315:29
+    #10 0x55e23ba9b695 in send_probe PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:802:19
+    #11 0x55e23ba8ddd3 in bind PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:943:2
+    #12 0x55e23ba8ddd3 in listener_command PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:1009:3
+    #13 0x55e23ba8aa60 in acmp_rx PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:1176:4
+    #14 0x55e23ba8607b in receive PACKET/scratch/p3/acmp-probe-14/tree/fuzz/fuzz_acmp.c:32:18
+    #15 0x55e23ba8849e in acmp_fake_play PACKET/scratch/p3/acmp-probe-14/tree/fuzz/acmp_fake.c:257:3
+    #16 0x55e23ba85dc3 in LLVMFuzzerTestOneInput PACKET/scratch/p3/acmp-probe-14/tree/fuzz/fuzz_acmp.c:46:3
+    #17 0x55e23b909c55 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) fuzzer.o
+    #18 0x55e23b909169 in fuzzer::Fuzzer::RunOne(unsigned char const*, unsigned long, bool, fuzzer::InputInfo*, bool, bool*) fuzzer.o
+    #19 0x55e23b90b81f in fuzzer::Fuzzer::ReadAndExecuteSeedCorpora(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #20 0x55e23b90bccc in fuzzer::Fuzzer::Loop(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #21 0x55e23b8f843d in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) fuzzer.o
+    #22 0x55e23b928807 in main (PACKET/scratch/p3/acmp-probe-14/work/build/fuzz_acmp+0x85807) (BuildId: 97930af380b13ce0cd78d7a92af3930653cbd6d7)
+    #23 0x7fb117827780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #24 0x7fb1178278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #25 0x55e23b8ea524 in _start (PACKET/scratch/p3/acmp-probe-14/work/build/fuzz_acmp+0x47524) (BuildId: 97930af380b13ce0cd78d7a92af3930653cbd6d7)
+
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 0 ; base unit: 0000000000000000000000000000000000000000
+0x0,0x46,0x91,0xe0,0xf0,0x1,0x0,0x0,0x2,0x0,0x0,0x0,0x0,0x2,0x22,0xf0,0xfc,0x6,0x0,0x2c,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x2,0x0,0x0,0xff,0xfe,0x0,0x0,0xc0,0x2,0x0,0x0,0xff,0xfe,0x0,0x0,0x1,0x2,0x0,0x0,0xff,0xfe,0x0,0x0,0x1,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,
+\000F\221\340\360\001\000\000\002\000\000\000\000\002\"\360\374\006\000,\000\000\000\000\000\000\000\000\002\000\000\377\376\000\000\300\002\000\000\377\376\000\000\001\002\000\000\377\376\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000
+artifact_prefix='PACKET/scratch/p3/acmp-probe-14/work/artifacts-acmp/replay-'; Test unit written to PACKET/scratch/p3/acmp-probe-14/work/artifacts-acmp/replay-crash-084559336f8f2643659affc7651f72c08c90ac63
+Base64: AEaR4PABAAACAAAAAAIi8PwGACwAAAAAAAAAAAIAAP/+AADAAgAA//4AAAECAAD//gAAAQAAAAAAAAAAAAAAAAAAAAAAAAAA
+== acmp_adp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 915410055
+INFO: Loaded 1 modules   (1093 inline 8-bit counters): 1093 [0x55e1c94390b0, 0x55e1c94394f5), 
+INFO: Loaded 1 PC tables (1093 PCs): 1093 [0x55e1c94394f8,0x55e1c943d948), 
+INFO:        5 files found in PACKET/scratch/p3/acmp-probe-14/work/seeds/acmp_adp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+fuzz invariant broken: sent ACMPDU is PROBE_TX_COMMAND or a response
+==3605572== ERROR: libFuzzer: deadly signal
+    #0 0x55e1c937e6b6 in __sanitizer_print_stack_trace (PACKET/scratch/p3/acmp-probe-14/work/build/fuzz_acmp_adp+0x1aa6b6) (BuildId: 08547480fed7fda9a71effa2352fb23d527d7bff)
+    #1 0x55e1c9259c1d in fuzzer::PrintStackTrace() fuzzer.o
+    #2 0x55e1c923a01d in fuzzer::Fuzzer::CrashCallback() fuzzer.o
+    #3 0x7f438503e6ef  (/usr/lib/libc.so.6+0x3e6ef) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x7f438509a11b  (/usr/lib/libc.so.6+0x9a11b) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #5 0x7f438503e5cf in raise (/usr/lib/libc.so.6+0x3e5cf) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #6 0x7f4385025684 in abort (/usr/lib/libc.so.6+0x25684) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #7 0x55e1c93b943e in fake_send PACKET/scratch/p3/acmp-probe-14/tree/fuzz/acmp_fake.c
+    #8 0x55e1c93c9837 in p_send PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:121:12
+    #9 0x55e1c93ccf3c in transmit PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:315:29
+    #10 0x55e1c93ce635 in send_probe PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:802:19
+    #11 0x55e1c93c0d73 in bind PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:943:2
+    #12 0x55e1c93c0d73 in listener_command PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:1009:3
+    #13 0x55e1c93bda00 in acmp_rx PACKET/scratch/p3/acmp-probe-14/tree/src/acmp.c:1176:4
+    #14 0x55e1c93b7d69 in bind_sink PACKET/scratch/p3/acmp-probe-14/tree/fuzz/fuzz_acmp_adp.c:54:15
+    #15 0x55e1c93b7d69 in LLVMFuzzerTestOneInput PACKET/scratch/p3/acmp-probe-14/tree/fuzz/fuzz_acmp_adp.c:72:3
+    #16 0x55e1c923bc55 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) fuzzer.o
+    #17 0x55e1c923d619 in fuzzer::Fuzzer::ReadAndExecuteSeedCorpora(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #18 0x55e1c923dccc in fuzzer::Fuzzer::Loop(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #19 0x55e1c922a43d in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) fuzzer.o
+    #20 0x55e1c925a807 in main (PACKET/scratch/p3/acmp-probe-14/work/build/fuzz_acmp_adp+0x86807) (BuildId: 08547480fed7fda9a71effa2352fb23d527d7bff)
+    #21 0x7f4385027780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #22 0x7f43850278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #23 0x55e1c921c524 in _start (PACKET/scratch/p3/acmp-probe-14/work/build/fuzz_acmp_adp+0x48524) (BuildId: 08547480fed7fda9a71effa2352fb23d527d7bff)
+
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 0 ; base unit: 0000000000000000000000000000000000000000
+
+
+artifact_prefix='PACKET/scratch/p3/acmp-probe-14/work/artifacts-acmp_adp/replay-'; Test unit written to PACKET/scratch/p3/acmp-probe-14/work/artifacts-acmp_adp/replay-crash-da39a3ee5e6b4b0d3255bfef95601890afd80709
+Base64: 

@@ -1,0 +1,86 @@
+== mutant maap-swap-defend-announce: sed -i 's/MAAP_MSG_PROBE = 1, MAAP_MSG_DEFEND = 2, MAAP_MSG_ANNOUNCE = 3/MAAP_MSG_PROBE = 1, MAAP_MSG_ANNOUNCE = 2, MAAP_MSG_DEFEND = 3/' include/maap.h
+--- /dev/fd/63	2026-11-30 10:41:15.855321884 +0100
++++ include/maap.h	2026-11-30 10:41:15.854321884 +0100
+@@ -27,7 +27,7 @@
+ #define MAAP_QUEUE_FRAMES 16u
+ 
+ enum maap_state { MAAP_INITIAL, MAAP_PROBE, MAAP_DEFEND };
+-enum maap_message { MAAP_MSG_PROBE = 1, MAAP_MSG_DEFEND = 2, MAAP_MSG_ANNOUNCE = 3 };
++enum maap_message { MAAP_MSG_PROBE = 1, MAAP_MSG_ANNOUNCE = 2, MAAP_MSG_DEFEND = 3 };
+ 
+ struct maap_ports {
+ 	void *ctx;
+-- The C compiler identification is Clang 23.1.5
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (0.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: PACKET/scratch/p3/maap-swap-defend-announce/work/build
+[  5%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/maap-swap-defend-announce/tree/src/acmp.c.o
+[ 11%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/maap-swap-defend-announce/tree/src/adp.c.o
+[ 16%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/maap-swap-defend-announce/tree/src/maap.c.o
+[ 22%] Linking C static library libfuzz_cores.a
+[ 22%] Built target fuzz_cores
+[ 27%] Building C object CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o
+[ 33%] Building C object CMakeFiles/fuzz_acmp.dir/fuzz_acmp.c.o
+[ 38%] Building C object CMakeFiles/fuzz_acmp.dir/acmp_fake.c.o
+[ 44%] Linking C executable fuzz_adp
+[ 50%] Linking C executable fuzz_acmp
+[ 50%] Built target fuzz_adp
+[ 50%] Built target fuzz_acmp
+[ 55%] Building C object CMakeFiles/fuzz_acmp_adp.dir/fuzz_acmp_adp.c.o
+[ 61%] Building C object CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o
+[ 66%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_fake.c.o
+[ 72%] Linking C executable fuzz_maap
+[ 77%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_frame.c.o
+[ 83%] Linking C executable fuzz_acmp_adp
+[ 83%] Built target fuzz_maap
+[ 88%] Building C object CMakeFiles/make_seeds.dir/make_seeds.c.o
+[ 88%] Built target fuzz_acmp_adp
+[ 94%] Building C object CMakeFiles/make_seeds.dir/acmp_frame.c.o
+[100%] Linking C executable make_seeds
+[100%] Built target make_seeds
+== maap: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 915601458
+INFO: Loaded 1 modules   (379 inline 8-bit counters): 379 [0x55a2611a66e0, 0x55a2611a685b), 
+INFO: Loaded 1 PC tables (379 PCs): 379 [0x55a2611a6860,0x55a2611a8010), 
+INFO:        5 files found in PACKET/scratch/p3/maap-swap-defend-announce/work/seeds/maap
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 5 min: 62b max: 89b total: 337b rss: 34Mb
+fuzz invariant broken: DEFEND goes to a prober that was heard
+==3605647== ERROR: libFuzzer: deadly signal
+    #0 0x55a2610ff6c6 in __sanitizer_print_stack_trace (PACKET/scratch/p3/maap-swap-defend-announce/work/build/fuzz_maap+0x1a36c6) (BuildId: 53f93650d9b3ec60d821847c76c2db5a61b8c74c)
+    #1 0x55a260fdac2d in fuzzer::PrintStackTrace() fuzzer.o
+    #2 0x55a260fbb02d in fuzzer::Fuzzer::CrashCallback() fuzzer.o
+    #3 0x7fb9e143e6ef  (/usr/lib/libc.so.6+0x3e6ef) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x7fb9e149a11b  (/usr/lib/libc.so.6+0x9a11b) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #5 0x7fb9e143e5cf in raise (/usr/lib/libc.so.6+0x3e5cf) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #6 0x7fb9e1425684 in abort (/usr/lib/libc.so.6+0x25684) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #7 0x55a26113a36a in fake_send PACKET/scratch/p3/maap-swap-defend-announce/tree/fuzz/fuzz_maap.c
+    #8 0x55a26113bf60 in pump PACKET/scratch/p3/maap-swap-defend-announce/tree/src/maap.c:148:8
+    #9 0x55a26113e7ea in maap_timer_expired PACKET/scratch/p3/maap-swap-defend-announce/tree/src/maap.c:317:9
+    #10 0x55a261138faf in expire_timer PACKET/scratch/p3/maap-swap-defend-announce/tree/fuzz/fuzz_maap.c:196:3
+    #11 0x55a261138faf in play PACKET/scratch/p3/maap-swap-defend-announce/tree/fuzz/fuzz_maap.c:227:3
+    #12 0x55a261138faf in LLVMFuzzerTestOneInput PACKET/scratch/p3/maap-swap-defend-announce/tree/fuzz/fuzz_maap.c:270:3
+    #13 0x55a260fbcc65 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) fuzzer.o
+    #14 0x55a260fbc179 in fuzzer::Fuzzer::RunOne(unsigned char const*, unsigned long, bool, fuzzer::InputInfo*, bool, bool*) fuzzer.o
+    #15 0x55a260fbe82f in fuzzer::Fuzzer::ReadAndExecuteSeedCorpora(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #16 0x55a260fbecdc in fuzzer::Fuzzer::Loop(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #17 0x55a260fab44d in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) fuzzer.o
+    #18 0x55a260fdb817 in main (PACKET/scratch/p3/maap-swap-defend-announce/work/build/fuzz_maap+0x7f817) (BuildId: 53f93650d9b3ec60d821847c76c2db5a61b8c74c)
+    #19 0x7fb9e1427780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #20 0x7fb9e14278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #21 0x55a260f9d534 in _start (PACKET/scratch/p3/maap-swap-defend-announce/work/build/fuzz_maap+0x41534) (BuildId: 53f93650d9b3ec60d821847c76c2db5a61b8c74c)
+
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 0 ; base unit: 0000000000000000000000000000000000000000
+0x1,0x1,0x0,0x2,0x1,0x0,0x1,0x1,0x0,0x2,0x1,0x0,0x1,0x1,0x0,0x2,0x1,0x0,0x1,0x1,0x0,0x2,0x1,0x0,0x0,0x3c,0x91,0xe0,0xf0,0x0,0xff,0x0,0x2,0x0,0x0,0x0,0x0,0x2,0x22,0xf0,0xfe,0x1,0x8,0x10,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x91,0xe0,0xf0,0x0,0x3e,0x67,0x0,0x8,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x2,0x1,0x0,
+\001\001\000\002\001\000\001\001\000\002\001\000\001\001\000\002\001\000\001\001\000\002\001\000\000<\221\340\360\000\377\000\002\000\000\000\000\002\"\360\376\001\010\020\000\000\000\000\000\000\000\000\221\340\360\000>g\000\010\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\002\001\000
+artifact_prefix='PACKET/scratch/p3/maap-swap-defend-announce/work/artifacts-maap/replay-'; Test unit written to PACKET/scratch/p3/maap-swap-defend-announce/work/artifacts-maap/replay-crash-64b33ba05027a9c307408ec39aa955bf4b1d4dbe
+Base64: AQEAAgEAAQEAAgEAAQEAAgEAAQEAAgEAADyR4PAA/wACAAAAAAIi8P4BCBAAAAAAAAAAAJHg8AA+ZwAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAQA=

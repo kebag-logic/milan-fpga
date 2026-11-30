@@ -1,0 +1,105 @@
+== mutant adp-swap-available-departing: sed -i 's/^#define ADP_MSG_ENTITY_AVAILABLE 0u/#define ADP_MSG_ENTITY_AVAILABLE 1u/;s/^#define ADP_MSG_ENTITY_DEPARTING 1u/#define ADP_MSG_ENTITY_DEPARTING 0u/' include/adp.h
+--- /dev/fd/63	2026-11-30 10:40:23.787308386 +0100
++++ include/adp.h	2026-11-30 10:40:23.784308385 +0100
+@@ -88,8 +88,8 @@
+ #define ADP_DEPARTING_OWED_MAX 2u
+ 
+ // IEEE 1722.1-2021 Table 6-1
+-#define ADP_MSG_ENTITY_AVAILABLE 0u
+-#define ADP_MSG_ENTITY_DEPARTING 1u
++#define ADP_MSG_ENTITY_AVAILABLE 1u
++#define ADP_MSG_ENTITY_DEPARTING 0u
+ #define ADP_MSG_ENTITY_DISCOVER 2u
+ 
+ // Milan v1.2 Table 5.49
+-- The C compiler identification is Clang 23.1.5
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (0.5s)
+-- Generating done (0.0s)
+-- Build files have been written to: PACKET/scratch/p3/adp-swap-available-departing/work/build
+[  5%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/adp-swap-available-departing/tree/src/adp.c.o
+[ 11%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/adp-swap-available-departing/tree/src/acmp.c.o
+[ 16%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/adp-swap-available-departing/tree/src/maap.c.o
+[ 22%] Linking C static library libfuzz_cores.a
+[ 22%] Built target fuzz_cores
+[ 27%] Building C object CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o
+[ 33%] Building C object CMakeFiles/fuzz_acmp.dir/fuzz_acmp.c.o
+[ 38%] Building C object CMakeFiles/fuzz_acmp.dir/acmp_fake.c.o
+[ 44%] Linking C executable fuzz_adp
+[ 50%] Linking C executable fuzz_acmp
+[ 50%] Built target fuzz_adp
+[ 55%] Building C object CMakeFiles/fuzz_acmp_adp.dir/fuzz_acmp_adp.c.o
+[ 61%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_fake.c.o
+[ 61%] Built target fuzz_acmp
+[ 66%] Building C object CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o
+[ 72%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_frame.c.o
+[ 77%] Linking C executable fuzz_acmp_adp
+[ 83%] Linking C executable fuzz_maap
+[ 83%] Built target fuzz_acmp_adp
+[ 83%] Built target fuzz_maap
+[ 88%] Building C object CMakeFiles/make_seeds.dir/make_seeds.c.o
+[ 94%] Building C object CMakeFiles/make_seeds.dir/acmp_frame.c.o
+[100%] Linking C executable make_seeds
+[100%] Built target make_seeds
+== adp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 863255385
+INFO: Loaded 1 modules   (328 inline 8-bit counters): 328 [0x556f5b532650, 0x556f5b532798), 
+INFO: Loaded 1 PC tables (328 PCs): 328 [0x556f5b532798,0x556f5b533c18), 
+INFO:        6 files found in PACKET/scratch/p3/adp-swap-available-departing/work/seeds/adp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 6 min: 83b max: 1044b total: 1463b rss: 34Mb
+#7	INITED cov: 101 ft: 168 corp: 6/1463b exec/s: 0 rss: 34Mb
+#7	DONE   cov: 101 ft: 168 corp: 6/1463b lim: 1044 exec/s: 0 rss: 34Mb
+Done 7 runs in 0 second(s)
+== adp: fuzz 45 s, seed 1
+Dictionary: 24 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1
+INFO: Loaded 1 modules   (328 inline 8-bit counters): 328 [0x5590a5943650, 0x5590a5943798), 
+INFO: Loaded 1 PC tables (328 PCs): 328 [0x5590a5943798,0x5590a5944c18), 
+[...]
+"[\002\000\000" # Uses: 505
+"\0078" # Uses: 528
+"\000\000}H\302\246f\307" # Uses: 442
+"+\006\272\277\270{\000\000" # Uses: 438
+"w\000\346\301(}\000\000" # Uses: 457
+"\200\0377\301\370|\000\000" # Uses: 484
+"H\317F0" # Uses: 472
+"P\001" # Uses: 450
+"\2663\325\302H}\000\000" # Uses: 460
+"\020\241" # Uses: 475
+"\001\000\000\000\000\000\0000" # Uses: 459
+"\016\010\357\006" # Uses: 454
+"5\221I\301\350|\000\000" # Uses: 404
+"T\000\000\000\000\000\000\000" # Uses: 443
+"s\305\222\301\010}\000\000" # Uses: 463
+"\001\000\011\014" # Uses: 393
+"\011\014" # Uses: 379
+"\002\000\000\000\000\000\000\000" # Uses: 387
+"\001\000{\270\277\257B " # Uses: 330
+"\321\007\000\000" # Uses: 352
+"\007\017" # Uses: 333
+"\330\001" # Uses: 339
+"\000\000\000\000\000\000\000\001" # Uses: 329
+"\001\000{\270\277\265\322N" # Uses: 339
+"\350\204\346 " # Uses: 286
+"\034\000\000\000\000\000\000\000" # Uses: 239
+"\001\000\000\002" # Uses: 273
+"\321\007" # Uses: 266
+"\377\377\004&" # Uses: 255
+"\002\000" # Uses: 284
+"\317\202>\222" # Uses: 223
+"\242\017" # Uses: 219
+"\377\377\377\377\377\377\377\374" # Uses: 200
+"\001f" # Uses: 207
+"\001\000}h\302B\030\272" # Uses: 178
+".\000\000\000\000\000\000\000" # Uses: 146
+"\001\000\006i" # Uses: 36
+"\377\377z\270\277\261N." # Uses: 3
+###### End of recommended dictionary. ######
+Done 833525 runs in 46 second(s)

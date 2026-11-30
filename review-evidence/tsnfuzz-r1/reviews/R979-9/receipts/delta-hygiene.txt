@@ -1,0 +1,93 @@
+== c86e1ba: message lines 1; files: docs/FUZZING.md fuzz/acmp_fake.c fuzz/acmp_frame.c fuzz/acmp_frame.h fuzz/fuzz_adp.c fuzz/fuzz_maap.c 
+== 2b2d82b: message lines 1; files: fuzz/acmp_fake.c 
+== 9ab6f52: message lines 1; files: docs/FUZZING.md fuzz/import_pcap.py fuzz/run_job.sh 
+== files changed e9900c6..HEAD outside fuzz/ and docs/: 0
+== files changed bf02d81..HEAD under src/ include/ tests/ examples/ scripts/ .github/: 0
+== run_job.sh delta lines that are not comments:
+(none)
+== modes:
+100644 fuzz/CMakeLists.txt
+100644 fuzz/acmp_fake.c
+100644 fuzz/acmp_fake.h
+100644 fuzz/acmp_frame.c
+100644 fuzz/acmp_frame.h
+100644 fuzz/avtp_control.dict
+100644 fuzz/fuzz-jobs.txt
+100644 fuzz/fuzz_acmp.c
+100644 fuzz/fuzz_acmp_adp.c
+100644 fuzz/fuzz_adp.c
+100644 fuzz/fuzz_maap.c
+100644 fuzz/fuzz_ops.h
+100644 fuzz/fuzz_record.h
+100755 fuzz/import_pcap.py
+100644 fuzz/make_seeds.c
+100644 fuzz/pdu_layout.h
+100755 fuzz/run_job.sh
+== labels in added lines (lane, round, reviewer, comment IDs, private paths):
+(none)
+== non-ASCII in fuzz/ and docs/FUZZING.md:
+(none)
+== grep -rn play_sink_event fuzz/ docs/:
+(none)
+== core constants still read by a sent-frame or timer-window check (fuzz_adp.c, acmp_fake.c, fuzz_maap.c):
+fuzz/fuzz_adp.c:219:		FUZZ_REQUIRE(a.departing_owed <= ADP_DEPARTING_OWED_MAX, "owed departures within their bound");
+fuzz/acmp_fake.c:223:	FUZZ_REQUIRE(a->owed_count <= ACMP_OWED_MAX, "owed frames within ACMP_OWED_MAX");
+fuzz/acmp_fake.c:226:		FUZZ_REQUIRE(s->state <= ACMP_SETTLED_RSV_OK, "sink state is a Table 5.28 state");
+fuzz/acmp_fake.c:227:		FUZZ_REQUIRE(s->bound == (s->state != ACMP_UNBOUND), "sink is UNBOUND exactly when unbound");
+fuzz/fuzz_maap.c:132:	FUZZ_REQUIRE(pdu[PDU_SUBTYPE] == MAAP_SUBTYPE, "sent MAAPDU has the MAAP subtype");
+fuzz/fuzz_maap.c:135:	FUZZ_REQUIRE(wire_be16(pdu + PDU_STATUS_LENGTH) == MAAP_VERSION_LENGTH,
+fuzz/fuzz_maap.c:248:	FUZZ_REQUIRE(m->queued <= MAAP_QUEUE_FRAMES, "queued frames within MAAP_QUEUE_FRAMES");
+fuzz/fuzz_maap.c:249:	FUZZ_REQUIRE(m->state == MAAP_INITIAL || in_pool(m->base, m->count), "held range lies in the pool");
+== oracle values beside the core's (value equality on the unplanted tree):
+fuzz/acmp_fake.c:23:#define ORACLE_ACMP_MULTICAST UINT64_C(0x91e0f0010000)
+fuzz/acmp_fake.c:25:#define ORACLE_ACMP_SUBTYPE 0xFCu
+fuzz/acmp_fake.c:28:#define ORACLE_ACMP_CONTROL_DATA_LENGTH 44u
+fuzz/acmp_fake.c:29:#define ORACLE_ACMP_FRAME_BYTES 70u
+fuzz/acmp_fake.c:31:#define ORACLE_PROBE_TX_COMMAND 0u
+fuzz/fuzz_adp.c:34:#define ORACLE_ADP_MULTICAST UINT64_C(0x91e0f0010000)
+fuzz/fuzz_adp.c:36:#define ORACLE_ADP_SUBTYPE 0xFAu
+fuzz/fuzz_adp.c:37:#define ORACLE_ADP_CONTROL_DATA_LENGTH 56u
+fuzz/fuzz_adp.c:39:#define ORACLE_ADP_FRAME_BYTES 82u
+fuzz/fuzz_adp.c:41:#define ORACLE_ENTITY_AVAILABLE 0u
+fuzz/fuzz_adp.c:42:#define ORACLE_ENTITY_DEPARTING 1u
+fuzz/fuzz_adp.c:45:#define ORACLE_ADVERTISE_MS 5000u
+fuzz/fuzz_adp.c:46:#define ORACLE_DELAY_MAX_MS 4000u
+fuzz/fuzz_adp.c:48:#define ORACLE_STARTUP_DELAY_MAX_MS 2000u
+fuzz/fuzz_maap.c:37:#define ORACLE_POOL_BASE UINT64_C(0x91e0f0000000)
+fuzz/fuzz_maap.c:38:#define ORACLE_POOL_SIZE 0xfe00u
+fuzz/fuzz_maap.c:39:#define ORACLE_MAAP_MULTICAST UINT64_C(0x91e0f000ff00)
+fuzz/fuzz_maap.c:41:#define ORACLE_PROBE_BASE_MS 500u
+fuzz/fuzz_maap.c:42:#define ORACLE_PROBE_VARIATION_MS 100u
+fuzz/fuzz_maap.c:43:#define ORACLE_ANNOUNCE_BASE_MS 30000u
+fuzz/fuzz_maap.c:44:#define ORACLE_ANNOUNCE_VARIATION_MS 2000u
+fuzz/fuzz_maap.c:46:#define ORACLE_MAAP_PROBE 1u
+fuzz/fuzz_maap.c:47:#define ORACLE_MAAP_DEFEND 2u
+fuzz/fuzz_maap.c:48:#define ORACLE_MAAP_ANNOUNCE 3u
+fuzz/fuzz_maap.c:51:#define ORACLE_MAAP_FRAME_BYTES 60u
+include/acmp.h:171:#define ACMP_SUBTYPE 0xFCu              // IEEE 1722.1-2021 8.2.1.1; IEEE 1722-2016 Table 6
+include/acmp.h:172:#define ACMP_MULTICAST_MAC 0x91E0F0010000ull // IEEE 1722.1-2021 Table B.1; IEEE 1722.1-2021 8.2.1
+include/acmp.h:175:#define ACMP_FRAME_BYTES 70u
+include/acmp.h:176:#define ACMP_CONTROL_DATA_LENGTH 44u
+include/acmp.h:187:#define ACMP_MSG_PROBE_TX_COMMAND 0u
+include/adp.h:78:#define ADP_SUBTYPE 0xFAu               // IEEE 1722.1-2021 6.2.2.1
+include/adp.h:79:#define ADP_MULTICAST_MAC 0x91E0F0010000ull // IEEE 1722.1-2021 Table B.1
+include/adp.h:82:#define ADP_FRAME_BYTES 82u
+include/adp.h:83:#define ADP_CONTROL_DATA_LENGTH 56u     // IEEE 1722.1-2021 6.2.2.6
+include/adp.h:85:#define ADP_ADVERTISE_MS 5000u          // Milan v1.2 Table 5.50
+include/adp.h:86:#define ADP_DELAY_MAX_MS 4000u          // Milan v1.2 Table 5.50
+include/adp.h:87:#define ADP_DELAY_STARTUP_MAX_MS 2000u  // Milan v1.2 5.6.3.5.2
+include/adp.h:91:#define ADP_MSG_ENTITY_AVAILABLE 0u
+include/adp.h:92:#define ADP_MSG_ENTITY_DEPARTING 1u
+include/maap.h:17:#define MAAP_POOL_BASE UINT64_C(0x91e0f0000000)
+include/maap.h:18:#define MAAP_POOL_SIZE 0xfe00u                  // IEEE 1722-2016 B.4; IEEE 1722-2016 Table B.9
+include/maap.h:19:#define MAAP_MULTICAST UINT64_C(0x91e0f000ff00) // IEEE 1722-2016 B.4; IEEE 1722-2016 Table B.10
+include/maap.h:20:#define MAAP_FRAME_BYTES 60u
+include/maap.h:21:#define MAAP_PROBE_RETRANSMITS 3u              // IEEE 1722-2016 B.3.3; IEEE 1722-2016 Table B.8
+include/maap.h:22:#define MAAP_PROBE_BASE_MS 500u
+include/maap.h:23:#define MAAP_PROBE_VARIATION_MS 100u
+include/maap.h:24:#define MAAP_ANNOUNCE_BASE_MS 30000u
+include/maap.h:25:#define MAAP_ANNOUNCE_VARIATION_MS 2000u
+include/maap.h:26:#define MAAP_SERVICE_MS 10u
+include/maap.h:27:#define MAAP_QUEUE_FRAMES 16u
+30:enum maap_message { MAAP_MSG_PROBE = 1, MAAP_MSG_DEFEND = 2, MAAP_MSG_ANNOUNCE = 3 };
+commits 34, with more than one message line: 0

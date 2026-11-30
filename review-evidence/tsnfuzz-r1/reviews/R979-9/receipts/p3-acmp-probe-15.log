@@ -1,0 +1,161 @@
+== mutant acmp-probe-15: sed -i 's/^#define ACMP_MSG_PROBE_TX_COMMAND 0u/#define ACMP_MSG_PROBE_TX_COMMAND 15u/' include/acmp.h
+--- /dev/fd/63	2026-11-30 10:41:15.823321876 +0100
++++ include/acmp.h	2026-11-30 10:41:15.820294570 +0100
+@@ -184,7 +184,7 @@
+ #define ACMP_VALID_TIME_UNIT_MS 2000u   // IEEE 1722.1-2021 6.2.2.5
+ 
+ // IEEE 1722.1-2021 Table 8-2; Milan v1.2 5.5.2.2
+-#define ACMP_MSG_PROBE_TX_COMMAND 0u
++#define ACMP_MSG_PROBE_TX_COMMAND 15u
+ #define ACMP_MSG_PROBE_TX_RESPONSE 1u
+ #define ACMP_MSG_DISCONNECT_TX_COMMAND 2u
+ #define ACMP_MSG_DISCONNECT_TX_RESPONSE 3u
+-- The C compiler identification is Clang 23.1.5
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (0.5s)
+-- Generating done (0.0s)
+-- Build files have been written to: PACKET/scratch/p3/acmp-probe-15/work/build
+[  5%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-probe-15/tree/src/adp.c.o
+[ 11%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-probe-15/tree/src/acmp.c.o
+[ 16%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-probe-15/tree/src/maap.c.o
+[ 22%] Linking C static library libfuzz_cores.a
+[ 22%] Built target fuzz_cores
+[ 27%] Building C object CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o
+[ 33%] Building C object CMakeFiles/fuzz_acmp.dir/fuzz_acmp.c.o
+[ 38%] Linking C executable fuzz_adp
+[ 44%] Building C object CMakeFiles/fuzz_acmp.dir/acmp_fake.c.o
+[ 50%] Linking C executable fuzz_acmp
+[ 50%] Built target fuzz_adp
+[ 55%] Building C object CMakeFiles/fuzz_acmp_adp.dir/fuzz_acmp_adp.c.o
+[ 61%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_fake.c.o
+[ 61%] Built target fuzz_acmp
+[ 66%] Building C object CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o
+[ 72%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_frame.c.o
+[ 77%] Linking C executable fuzz_acmp_adp
+[ 83%] Linking C executable fuzz_maap
+[ 83%] Built target fuzz_maap
+[ 83%] Built target fuzz_acmp_adp
+[ 88%] Building C object CMakeFiles/make_seeds.dir/make_seeds.c.o
+[ 94%] Building C object CMakeFiles/make_seeds.dir/acmp_frame.c.o
+[100%] Linking C executable make_seeds
+[100%] Built target make_seeds
+== acmp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 915493869
+INFO: Loaded 1 modules   (1042 inline 8-bit counters): 1042 [0x55e40d4d8f60, 0x55e40d4d9372), 
+INFO: Loaded 1 PC tables (1042 PCs): 1042 [0x55e40d4d9378,0x55e40d4dd498), 
+INFO:       17 files found in PACKET/scratch/p3/acmp-probe-15/work/seeds/acmp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 17 min: 72b max: 462b total: 1860b rss: 33Mb
+#18	INITED cov: 290 ft: 633 corp: 11/1428b exec/s: 0 rss: 36Mb
+#18	DONE   cov: 290 ft: 633 corp: 11/1428b lim: 462 exec/s: 0 rss: 36Mb
+Done 18 runs in 0 second(s)
+== acmp: fuzz 45 s, seed 1
+Dictionary: 24 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1
+INFO: Loaded 1 modules   (1042 inline 8-bit counters): 1042 [0x55d308df2f60, 0x55d308df3372), 
+INFO: Loaded 1 PC tables (1042 PCs): 1042 [0x55d308df3378,0x55d308df7498), 
+[...]
+#228050	REDUCE cov: 363 ft: 1544 corp: 281/73Kb lim: 770 exec/s: 76016 rss: 294Mb L: 513/703 MS: 2 InsertByte-EraseBytes-
+#228148	REDUCE cov: 363 ft: 1544 corp: 281/73Kb lim: 770 exec/s: 76049 rss: 294Mb L: 417/703 MS: 3 ShuffleBytes-CopyPart-EraseBytes-
+#228765	REDUCE cov: 363 ft: 1544 corp: 281/73Kb lim: 770 exec/s: 76255 rss: 294Mb L: 96/703 MS: 2 ManualDict-EraseBytes- DE: "\0008"-
+#229076	REDUCE cov: 363 ft: 1544 corp: 281/73Kb lim: 770 exec/s: 76358 rss: 295Mb L: 290/703 MS: 1 EraseBytes-
+fuzz invariant broken: sent probe names this listener
+==3605631== ERROR: libFuzzer: deadly signal
+    #0 0x55d308d396b6 in __sanitizer_print_stack_trace (PACKET/scratch/p3/acmp-probe-15/work/build/fuzz_acmp+0x1a96b6) (BuildId: 1718b0a19810c8c7181d8cbf91c00d6ad7f11b66)
+    #1 0x55d308c14c1d in fuzzer::PrintStackTrace() fuzzer.o
+    #2 0x55d308bf501d in fuzzer::Fuzzer::CrashCallback() fuzzer.o
+    #3 0x7fbc3a03e6ef  (/usr/lib/libc.so.6+0x3e6ef) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x7fbc3a09a11b  (/usr/lib/libc.so.6+0x9a11b) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #5 0x7fbc3a03e5cf in raise (/usr/lib/libc.so.6+0x3e5cf) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #6 0x7fbc3a025684 in abort (/usr/lib/libc.so.6+0x25684) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #7 0x55d308d7429e in fake_send PACKET/scratch/p3/acmp-probe-15/tree/fuzz/acmp_fake.c
+    #8 0x55d308d83897 in p_send PACKET/scratch/p3/acmp-probe-15/tree/src/acmp.c:121:12
+    #9 0x55d308d86f9c in transmit PACKET/scratch/p3/acmp-probe-15/tree/src/acmp.c:315:29
+    #10 0x55d308d79640 in respond PACKET/scratch/p3/acmp-probe-15/tree/src/acmp.c:342:8
+    #11 0x55d308d79640 in talker_command PACKET/scratch/p3/acmp-probe-15/tree/src/acmp.c:1088:3
+    #12 0x55d308d77990 in acmp_rx PACKET/scratch/p3/acmp-probe-15/tree/src/acmp.c:1161:4
+    #13 0x55d308d7307b in receive PACKET/scratch/p3/acmp-probe-15/tree/fuzz/fuzz_acmp.c:32:18
+    #14 0x55d308d7549e in acmp_fake_play PACKET/scratch/p3/acmp-probe-15/tree/fuzz/acmp_fake.c:257:3
+    #15 0x55d308d72dc3 in LLVMFuzzerTestOneInput PACKET/scratch/p3/acmp-probe-15/tree/fuzz/fuzz_acmp.c:46:3
+    #16 0x55d308bf6c55 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) fuzzer.o
+    #17 0x55d308bf6169 in fuzzer::Fuzzer::RunOne(unsigned char const*, unsigned long, bool, fuzzer::InputInfo*, bool, bool*) fuzzer.o
+    #18 0x55d308bf82e5 in fuzzer::Fuzzer::MutateAndTestOne() fuzzer.o
+    #19 0x55d308bf9065 in fuzzer::Fuzzer::Loop(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #20 0x55d308be543d in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) fuzzer.o
+    #21 0x55d308c15807 in main (PACKET/scratch/p3/acmp-probe-15/work/build/fuzz_acmp+0x85807) (BuildId: 1718b0a19810c8c7181d8cbf91c00d6ad7f11b66)
+    #22 0x7fbc3a027780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #23 0x7fbc3a0278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #24 0x55d308bd7524 in _start (PACKET/scratch/p3/acmp-probe-15/work/build/fuzz_acmp+0x47524) (BuildId: 1718b0a19810c8c7181d8cbf91c00d6ad7f11b66)
+
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 2 PersAutoDict-PersAutoDict- DE: "\377\017"-"\017\000"-; base unit: a0e0e36fa888e18663eb5347c8dc2ad39eae7995
+0x0,0x46,0x0,0x40,0xf0,0x1,0x0,0x0,0x2,0x4,0x0,0x0,0x0,0x2,0x22,0xf0,0xfc,0xf,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x48,0x0,0xc0,0x2,0x0,0x0,0xff,0xfe,0x0,0x0,0x1,0x2,0x0,0x0,0xff,0xfe,0x0,0x0,0x1,0x0,0x0,0x0,0x0,0x0,0x0,0xff,0xf,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0xff,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,
+\000F\000@\360\001\000\000\002\004\000\000\000\002\"\360\374\017\000\000\000\000\000\000\000H\000\300\002\000\000\377\376\000\000\001\002\000\000\377\376\000\000\001\000\000\000\000\000\000\377\017\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\377\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000
+artifact_prefix='PACKET/scratch/p3/acmp-probe-15/work/artifacts-acmp/fuzz-'; Test unit written to PACKET/scratch/p3/acmp-probe-15/work/artifacts-acmp/fuzz-crash-27e9ebb4f3c264ef1df5156752da17e33f350a8a
+Base64: AEYAQPABAAACBAAAAAIi8PwPAAAAAAAAAEgAwAIAAP/+AAABAgAA//4AAAEAAAAAAAD/DwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8AAAAAAAAAAAAAAAAAAAAAAAAAAA==
+== acmp_adp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 919436208
+INFO: Loaded 1 modules   (1093 inline 8-bit counters): 1093 [0x557ddbbfe0b0, 0x557ddbbfe4f5), 
+INFO: Loaded 1 PC tables (1093 PCs): 1093 [0x557ddbbfe4f8,0x557ddbc02948), 
+INFO:        5 files found in PACKET/scratch/p3/acmp-probe-15/work/seeds/acmp_adp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 5 min: 117b max: 339b total: 1473b rss: 36Mb
+#6	INITED cov: 252 ft: 338 corp: 3/795b exec/s: 0 rss: 37Mb
+#6	DONE   cov: 252 ft: 338 corp: 3/795b lim: 339 exec/s: 0 rss: 37Mb
+Done 6 runs in 0 second(s)
+== acmp_adp: fuzz 45 s, seed 1
+Dictionary: 24 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1
+INFO: Loaded 1 modules   (1093 inline 8-bit counters): 1093 [0x564b01bb70b0, 0x564b01bb74f5), 
+INFO: Loaded 1 PC tables (1093 PCs): 1093 [0x564b01bb74f8,0x564b01bbb948), 
+[...]
+"\001\000/\010" # Uses: 411
+"\001\000\000\000\000\000\000)" # Uses: 364
+"v\000\000\000" # Uses: 345
+"MeMM\366{\000\000" # Uses: 313
+"\377\377\377\377\377\377\377\023" # Uses: 308
+"\000\000\312\310" # Uses: 291
+"\002\000" # Uses: 320
+"\377\377|\226NJ\206\353" # Uses: 354
+"\000\000\000\000\000\000\000\021" # Uses: 322
+"\010\000\000\000" # Uses: 315
+"\254p\305Qv|\000\000" # Uses: 270
+"\273\006 N\206}\000\000" # Uses: 267
+"\377\377\377\377\377\377\377t" # Uses: 250
+"\377\377\377\377\377\377\377\002" # Uses: 285
+"\277J" # Uses: 254
+"\011\000\000\000" # Uses: 234
+"\035\000\000\000\000\000\000\000" # Uses: 229
+"\001\000}vN\307V\255" # Uses: 239
+"\011\352\371O\206}\000\000" # Uses: 272
+"\003\000" # Uses: 216
+"\010\351\377\377" # Uses: 217
+"\000\000}\006N\271]v" # Uses: 225
+":," # Uses: 228
+"\000\001" # Uses: 182
+"X\026\000\000" # Uses: 133
+"\252\321\374L\366{\000\000" # Uses: 120
+"\000\000}\266O\241W\246" # Uses: 126
+"\377\377|\226O\013\210\334" # Uses: 117
+"\001\000\000\000\000\000\000x" # Uses: 101
+"\027X" # Uses: 95
+")\000\000\000\000\000\000\000" # Uses: 86
+"/\007\000\000" # Uses: 66
+"\000\000\000\000\000\000\000\005" # Uses: 84
+"\001\000\000\020" # Uses: 60
+"\001\000}\006Oy\230\205" # Uses: 46
+"X\004LO&}\000\000" # Uses: 47
+"\377\017" # Uses: 51
+"\000\000\002\376" # Uses: 16
+###### End of recommended dictionary. ######
+Done 810241 runs in 46 second(s)

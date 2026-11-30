@@ -1,0 +1,83 @@
+== mutant adp-cdl: sed -i 's/^#define ADP_CONTROL_DATA_LENGTH 56u/#define ADP_CONTROL_DATA_LENGTH 57u/' include/adp.h
+--- /dev/fd/63	2026-11-30 10:40:23.776308383 +0100
++++ include/adp.h	2026-11-30 10:40:23.771308382 +0100
+@@ -80,7 +80,7 @@
+ #define ADP_HEADER_BYTES 14u
+ #define ADP_PDU_BYTES 68u               // IEEE 1722.1-2021 Figure 6-1
+ #define ADP_FRAME_BYTES 82u
+-#define ADP_CONTROL_DATA_LENGTH 56u     // IEEE 1722.1-2021 6.2.2.6
++#define ADP_CONTROL_DATA_LENGTH 57u     // IEEE 1722.1-2021 6.2.2.6
+ #define ADP_VALID_TIME 10u              // Milan v1.2 5.6.2
+ #define ADP_ADVERTISE_MS 5000u          // Milan v1.2 Table 5.50
+ #define ADP_DELAY_MAX_MS 4000u          // Milan v1.2 Table 5.50
+-- The C compiler identification is Clang 23.1.5
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (0.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: PACKET/scratch/p3/adp-cdl/work/build
+[  5%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/adp-cdl/tree/src/acmp.c.o
+[ 11%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/adp-cdl/tree/src/adp.c.o
+[ 16%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/adp-cdl/tree/src/maap.c.o
+[ 22%] Linking C static library libfuzz_cores.a
+[ 22%] Built target fuzz_cores
+[ 27%] Building C object CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o
+[ 33%] Building C object CMakeFiles/fuzz_acmp.dir/fuzz_acmp.c.o
+[ 38%] Building C object CMakeFiles/fuzz_acmp.dir/acmp_fake.c.o
+[ 44%] Linking C executable fuzz_adp
+[ 50%] Linking C executable fuzz_acmp
+[ 50%] Built target fuzz_adp
+[ 55%] Building C object CMakeFiles/fuzz_acmp_adp.dir/fuzz_acmp_adp.c.o
+[ 61%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_fake.c.o
+[ 66%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_frame.c.o
+[ 72%] Linking C executable fuzz_acmp_adp
+[ 72%] Built target fuzz_acmp_adp
+[ 77%] Building C object CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o
+[ 77%] Built target fuzz_acmp
+[ 83%] Building C object CMakeFiles/make_seeds.dir/make_seeds.c.o
+[ 88%] Building C object CMakeFiles/make_seeds.dir/acmp_frame.c.o
+[ 94%] Linking C executable fuzz_maap
+[100%] Linking C executable make_seeds
+[100%] Built target make_seeds
+[100%] Built target fuzz_maap
+== adp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 863792445
+INFO: Loaded 1 modules   (328 inline 8-bit counters): 328 [0x55e5ce94e650, 0x55e5ce94e798), 
+INFO: Loaded 1 PC tables (328 PCs): 328 [0x55e5ce94e798,0x55e5ce94fc18), 
+INFO:        6 files found in PACKET/scratch/p3/adp-cdl/work/seeds/adp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+fuzz invariant broken: sent ADPDU has length 56
+==3594143== ERROR: libFuzzer: deadly signal
+    #0 0x55e5ce8a86c6 in __sanitizer_print_stack_trace (PACKET/scratch/p3/adp-cdl/work/build/fuzz_adp+0x1a26c6) (BuildId: 1eac7d3c4134df6d04fea63a0b67f41cb04f8ea3)
+    #1 0x55e5ce783c2d in fuzzer::PrintStackTrace() fuzzer.o
+    #2 0x55e5ce76402d in fuzzer::Fuzzer::CrashCallback() fuzzer.o
+    #3 0x7f737e03e6ef  (/usr/lib/libc.so.6+0x3e6ef) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x7f737e09a11b  (/usr/lib/libc.so.6+0x9a11b) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #5 0x7f737e03e5cf in raise (/usr/lib/libc.so.6+0x3e5cf) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #6 0x7f737e025684 in abort (/usr/lib/libc.so.6+0x25684) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #7 0x55e5ce8e2d29 in fake_send PACKET/scratch/p3/adp-cdl/tree/fuzz/fuzz_adp.c
+    #8 0x55e5ce8e7b70 in send PACKET/scratch/p3/adp-cdl/tree/src/adp.c:157:14
+    #9 0x55e5ce8e6909 in advertise PACKET/scratch/p3/adp-cdl/tree/src/adp.c:183:34
+    #10 0x55e5ce8e1cf3 in expire_timer PACKET/scratch/p3/adp-cdl/tree/fuzz/fuzz_adp.c:158:3
+    #11 0x55e5ce8e1cf3 in LLVMFuzzerTestOneInput PACKET/scratch/p3/adp-cdl/tree/fuzz/fuzz_adp.c:214:2
+    #12 0x55e5ce765c65 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) fuzzer.o
+    #13 0x55e5ce767629 in fuzzer::Fuzzer::ReadAndExecuteSeedCorpora(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #14 0x55e5ce767cdc in fuzzer::Fuzzer::Loop(std::__Fuzzer::vector<fuzzer::SizedFile, std::__Fuzzer::allocator<fuzzer::SizedFile>>&) fuzzer.o
+    #15 0x55e5ce75444d in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) fuzzer.o
+    #16 0x55e5ce784817 in main (PACKET/scratch/p3/adp-cdl/work/build/fuzz_adp+0x7e817) (BuildId: 1eac7d3c4134df6d04fea63a0b67f41cb04f8ea3)
+    #17 0x7f737e027780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #18 0x7f737e0278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #19 0x55e5ce746534 in _start (PACKET/scratch/p3/adp-cdl/work/build/fuzz_adp+0x40534) (BuildId: 1eac7d3c4134df6d04fea63a0b67f41cb04f8ea3)
+
+NOTE: libFuzzer has rudimentary signal handlers.
+      Combine libFuzzer with AddressSanitizer or similar for better crash reports.
+SUMMARY: libFuzzer: deadly signal
+MS: 0 ; base unit: 0000000000000000000000000000000000000000
+
+
+artifact_prefix='PACKET/scratch/p3/adp-cdl/work/artifacts-adp/replay-'; Test unit written to PACKET/scratch/p3/adp-cdl/work/artifacts-adp/replay-crash-da39a3ee5e6b4b0d3255bfef95601890afd80709
+Base64: 

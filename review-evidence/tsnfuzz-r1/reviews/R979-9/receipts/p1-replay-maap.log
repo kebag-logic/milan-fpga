@@ -1,0 +1,10 @@
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 778107192
+INFO: Loaded 1 modules   (379 inline 8-bit counters): 379 [0x5601a2cc76e0, 0x5601a2cc785b), 
+INFO: Loaded 1 PC tables (379 PCs): 379 [0x5601a2cc7860,0x5601a2cc9010), 
+INFO:        6 files found in PACKET/scratch/p1-work/seeds/maap
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 6 min: 62b max: 89b total: 399b rss: 34Mb
+#7	INITED cov: 96 ft: 157 corp: 6/399b exec/s: 0 rss: 34Mb
+#7	DONE   cov: 96 ft: 157 corp: 6/399b lim: 89 exec/s: 0 rss: 34Mb
+Done 7 runs in 0 second(s)

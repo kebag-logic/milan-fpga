@@ -1,0 +1,161 @@
+== mutant acmp-bind-response-15: sed -i 's/^#define ACMP_MSG_BIND_RX_RESPONSE 7u/#define ACMP_MSG_BIND_RX_RESPONSE 15u/' include/acmp.h
+--- /dev/fd/63	2026-11-30 10:41:15.810186756 +0100
++++ include/acmp.h	2026-11-30 10:41:15.806321872 +0100
+@@ -191,7 +191,7 @@
+ #define ACMP_MSG_GET_TX_STATE_COMMAND 4u
+ #define ACMP_MSG_GET_TX_STATE_RESPONSE 5u
+ #define ACMP_MSG_BIND_RX_COMMAND 6u
+-#define ACMP_MSG_BIND_RX_RESPONSE 7u
++#define ACMP_MSG_BIND_RX_RESPONSE 15u
+ #define ACMP_MSG_UNBIND_RX_COMMAND 8u
+ #define ACMP_MSG_UNBIND_RX_RESPONSE 9u
+ #define ACMP_MSG_GET_RX_STATE_COMMAND 10u
+-- The C compiler identification is Clang 23.1.5
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (0.5s)
+-- Generating done (0.0s)
+-- Build files have been written to: PACKET/scratch/p3/acmp-bind-response-15/work/build
+[  5%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-bind-response-15/tree/src/adp.c.o
+[ 11%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-bind-response-15/tree/src/acmp.c.o
+[ 16%] Building C object CMakeFiles/fuzz_cores.dirPACKET/scratch/p3/acmp-bind-response-15/tree/src/maap.c.o
+[ 22%] Linking C static library libfuzz_cores.a
+[ 22%] Built target fuzz_cores
+[ 27%] Building C object CMakeFiles/fuzz_acmp.dir/fuzz_acmp.c.o
+[ 33%] Building C object CMakeFiles/fuzz_adp.dir/fuzz_adp.c.o
+[ 38%] Building C object CMakeFiles/fuzz_acmp.dir/acmp_fake.c.o
+[ 44%] Linking C executable fuzz_adp
+[ 50%] Linking C executable fuzz_acmp
+[ 50%] Built target fuzz_adp
+[ 55%] Building C object CMakeFiles/fuzz_acmp_adp.dir/fuzz_acmp_adp.c.o
+[ 55%] Built target fuzz_acmp
+[ 61%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_fake.c.o
+[ 66%] Building C object CMakeFiles/fuzz_maap.dir/fuzz_maap.c.o
+[ 72%] Linking C executable fuzz_maap
+[ 77%] Building C object CMakeFiles/fuzz_acmp_adp.dir/acmp_frame.c.o
+[ 83%] Linking C executable fuzz_acmp_adp
+[ 83%] Built target fuzz_maap
+[ 88%] Building C object CMakeFiles/make_seeds.dir/make_seeds.c.o
+[ 88%] Built target fuzz_acmp_adp
+[ 94%] Building C object CMakeFiles/make_seeds.dir/acmp_frame.c.o
+[100%] Linking C executable make_seeds
+[100%] Built target make_seeds
+== acmp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 915913462
+INFO: Loaded 1 modules   (1042 inline 8-bit counters): 1042 [0x5565139e4f60, 0x5565139e5372), 
+INFO: Loaded 1 PC tables (1042 PCs): 1042 [0x5565139e5378,0x5565139e9498), 
+INFO:       17 files found in PACKET/scratch/p3/acmp-bind-response-15/work/seeds/acmp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 17 min: 72b max: 462b total: 1860b rss: 32Mb
+#18	INITED cov: 297 ft: 640 corp: 12/1500b exec/s: 0 rss: 33Mb
+#18	DONE   cov: 297 ft: 640 corp: 12/1500b lim: 462 exec/s: 0 rss: 33Mb
+Done 18 runs in 0 second(s)
+== acmp: fuzz 45 s, seed 1
+Dictionary: 24 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1
+INFO: Loaded 1 modules   (1042 inline 8-bit counters): 1042 [0x55f6f5535f60, 0x55f6f5536372), 
+INFO: Loaded 1 PC tables (1042 PCs): 1042 [0x55f6f5536378,0x55f6f553a498), 
+[...]
+"\377\377\377\377\377\377\377\020" # Uses: 410
+"\000\000{\221,P\345T" # Uses: 411
+"\325\300c$\001}\000\000" # Uses: 361
+"v\000\000\000\000\000\000\000" # Uses: 333
+"*\002\000\000\000\000\000\000" # Uses: 340
+"\000\000}\001%\236\275>" # Uses: 321
+"E\000\000\000\000\000\000\000" # Uses: 313
+"\377\377\377\377\377\377\377\012" # Uses: 289
+"\310\224i%\201|\000\000" # Uses: 289
+"\377\377\377\001" # Uses: 290
+"\000\000\000\000\000\000\000\037" # Uses: 276
+"\230\000" # Uses: 259
+"\377\377\377\377\377\377\377\000" # Uses: 284
+"\377\377zq#\215@\220" # Uses: 267
+"\376\377\3778" # Uses: 252
+"\001\007" # Uses: 263
+"\000\000\000\000\000\000\000<" # Uses: 216
+"\376\000" # Uses: 209
+"\324\000\000\000\000\000\000\000" # Uses: 207
+"\022\000\000\000\000\000\000\000" # Uses: 188
+"\215R\210#q{\000\000" # Uses: 199
+"\001\000\000\012" # Uses: 206
+"\000\000\000\004" # Uses: 161
+"\000\026" # Uses: 145
+"\001\000}1%<\005=" # Uses: 160
+"\000\000\000\006" # Uses: 154
+"\377\376" # Uses: 110
+"\377\377z\341$o@\336" # Uses: 101
+"\001\000\000\000\000\000\000\021" # Uses: 100
+"\011\017o%\001}\000\000" # Uses: 90
+"\002\000\000\000\000\000\000\000" # Uses: 115
+"I\000\000\000" # Uses: 85
+"\377\377\377\025" # Uses: 78
+"\000\000\000\000\000\000\000\"" # Uses: 54
+"\000\000\000\000\000\000\000\001" # Uses: 49
+"\376\377\377\377" # Uses: 13
+"\\\000\000\000\000\000\000\000" # Uses: 4
+"\000\000\000\000\000\000\000t" # Uses: 2
+###### End of recommended dictionary. ######
+Done 1323808 runs in 46 second(s)
+== acmp_adp: replay generated seeds
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 962636726
+INFO: Loaded 1 modules   (1093 inline 8-bit counters): 1093 [0x55562de4a0b0, 0x55562de4a4f5), 
+INFO: Loaded 1 PC tables (1093 PCs): 1093 [0x55562de4a4f8,0x55562de4e948), 
+INFO:        5 files found in PACKET/scratch/p3/acmp-bind-response-15/work/seeds/acmp_adp
+INFO: -max_len is not provided; libFuzzer will not generate inputs larger than 4096 bytes
+INFO: seed corpus: files: 5 min: 117b max: 339b total: 1473b rss: 46Mb
+#6	INITED cov: 254 ft: 342 corp: 2/456b exec/s: 0 rss: 48Mb
+#6	DONE   cov: 254 ft: 342 corp: 2/456b lim: 339 exec/s: 0 rss: 48Mb
+Done 6 runs in 0 second(s)
+== acmp_adp: fuzz 45 s, seed 1
+Dictionary: 24 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1
+INFO: Loaded 1 modules   (1093 inline 8-bit counters): 1093 [0x558ac0fb90b0, 0x558ac0fb94f5), 
+INFO: Loaded 1 PC tables (1093 PCs): 1093 [0x558ac0fb94f8,0x558ac0fbd948), 
+[...]
+"\001\000\000\377" # Uses: 521
+"\001\004" # Uses: 523
+"\253Hs\002\252{\000\000" # Uses: 510
+"\007\000\000\000" # Uses: 528
+"\021\000\000\000" # Uses: 475
+"\377\377\377\377\377\377\377\020" # Uses: 488
+"\005\000\000\000" # Uses: 489
+"-6\327\005*|\000\000" # Uses: 468
+"\000\000\000\000\000\000\000{" # Uses: 455
+"\021\000" # Uses: 393
+"\001\005" # Uses: 443
+"\377\377z\252\002p\354\212" # Uses: 382
+"H\343\241\003*}\000\000" # Uses: 338
+"\002\000" # Uses: 328
+"\235\001\000\000" # Uses: 354
+"\004\000\000\000" # Uses: 281
+"\004\000" # Uses: 331
+"'\000\000\000\000\000\000\000" # Uses: 298
+"\376\000\000\000" # Uses: 333
+"\001\000\000\007" # Uses: 272
+"\000\001" # Uses: 281
+"\340z\242\003\032}\000\000" # Uses: 234
+",\340B\005*|\000\000" # Uses: 246
+"\006\000" # Uses: 241
+"\001\000\000\235" # Uses: 216
+"X\205\277\002\252{\000\000" # Uses: 193
+"\001\000}J\004\374E\002" # Uses: 220
+"\377\010" # Uses: 187
+"\376\377\377\377" # Uses: 224
+"\000\000}Z\003\265`~" # Uses: 152
+"\001\000\000\000\000\000\000\037" # Uses: 128
+"\022\000" # Uses: 92
+"\006\000\000\000\000\000\000\000" # Uses: 70
+"\376\377\377h" # Uses: 81
+"\001\000\000\000\000\000\000\021" # Uses: 85
+"\000\000|\332\004e\006\035" # Uses: 37
+"`\373\377\377" # Uses: 21
+"\377\377\377\377\377\377\000\037" # Uses: 13
+###### End of recommended dictionary. ######
+Done 921383 runs in 46 second(s)
