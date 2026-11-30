@@ -1,0 +1,12 @@
+TERM to script pid: job rc=143 libFuzzer still running after the job ended: yes 
+TERM to process group: job rc=143 libFuzzer still running after the job ended: no
+CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see WORK/work/logs/adp-503.log
+INT to process group: job rc=5 libFuzzer still running after the job ended: no
+CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see WORK/work/logs/adp-504.log
+TERM to libFuzzer pid only: job rc=5 libFuzzer still running after the job ended: no
+timeout 8 run_job.sh: rc=124 libFuzzer still running: no
+libFuzzer -interrupt_exitcode: unrecognized
+libFuzzer -interrupted_exitcode: unrecognized
+exit-code flags listed by -help=1: 2
+ error_exitcode
+ timeout_exitcode

@@ -1,0 +1,12 @@
+configure rc=0
+build rc=0
+build warnings: 0
+a 265-octet frame is cut to the 255 octets of one record
+TMPDIR/cut-frame.pcap: frame at octet 122 is truncated; skipped
+TMPDIR/cut-header.pcap: record header at octet 122 is truncated; skipped
+import_pcap self-test: four formats, tags, EtherTypes, subtypes, repeats, addresses, long frames, seed contents, refusals and truncations pass
+import self-test rc=0
+run_job adp rc=0 Done 1333559 runs artifacts=0
+run_job acmp rc=0 Done 1310693 runs artifacts=0
+run_job acmp_adp rc=0 Done 926505 runs artifacts=0
+run_job maap rc=0 Done 1601540 runs artifacts=0
