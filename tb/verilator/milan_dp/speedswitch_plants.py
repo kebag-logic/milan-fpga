@@ -46,13 +46,13 @@ CONTROLS = (
     # the shape taken from the wrong speed
     ("shape-inverted", DATAPATH, RULE, RULE.replace("<= 1'b1", "<= 1'bx").replace("<= 1'b0", "<= 1'b1")
      .replace("<= 1'bx", "<= 1'b0"), LAT + "1000 Mb/s published up"),
-    # the shape never following the published speed (R978-1's probe)
+    # the shape never following the published speed
     ("shape-never-follows-the-speed", DATAPATH, RULE, RULE.replace("<= 1'b1", "<= 1'b0"),
      LAT + "100 Mb/s published up"),
     # the rule before the fix: the speed sampled while the link bit is up, through two separate synchronisers
     ("shape-sampled-with-the-link", DATAPATH, RULE, "    else if (i_link_up) gptp_mii_r <= (speed_sync != 2'd2);\n",
      LAT + "1000 Mb/s down, its speed field a cycle before its link"),
-    # the shadow removing the GMII ingress latency at every speed (R977-1's probe)
+    # the shadow removing the GMII ingress latency at every speed
     ("shadow-ingress-unswitched", SHADOW,
      "phc_ns_i - ((MII_SWITCH_P && mii_i) ? 64'(INGRESS_LAT_MII_NS_P) : 64'(INGRESS_LAT_NS_P));",
      "phc_ns_i - 64'(INGRESS_LAT_NS_P);", INGRESS + "100 Mb/s published up"),

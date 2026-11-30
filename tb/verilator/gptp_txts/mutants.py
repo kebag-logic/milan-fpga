@@ -143,6 +143,14 @@ SWITCH_MUTATIONS = [
         "      (2 * TXTS_DELTA_EXP_P + OBS_LAT_E_CYC_P) * MII_TICK_NS_C  // MUTATION",
         "bias: the mean error is within 1.754 ns of zero",
     ),
+    (
+        # the 100 Mb/s egress latency never applied: the reconstruction at MII adds GMII's
+        "switch_mii_egress_unapplied",
+        PLANE / "KL_gptp_txret.sv",
+        "      longint'(TXTS_CORR_MII_NS_C) - longint'(EGRESS_LAT_MII_NS_P);",
+        "      longint'(TXTS_CORR_MII_NS_C) - longint'(EGRESS_LAT_NS_P);  // MUTATION",
+        "bias: the mean error is within 1.754 ns of zero",
+    ),
 ]
 
 #: (name, file, old text, new text, the check this must break)

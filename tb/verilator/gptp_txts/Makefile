@@ -97,18 +97,24 @@ run-mii: gptp_ucode.hex model
 #: observer and plane armed to switch, once with the bus at GMII on the 8 ns
 #: clock and once at MII on the 40 ns clock (the second built as the MII
 #: harness grades a nibble bus), each in its own object directory.
+#: The egress latency each switching run's plane adds, the AX7101's pair at
+#: each shape (configs/endstation_ax7101_*.yaml): nonzero and distinct, so the
+#: bias oracle, which subtracts the shape's, fails on the other shape's.
+SWITCH_EGRESS_NS = 219
+SWITCH_EGRESS_MII_NS = 568
+SWITCH_EGRESS_G = -GEGRESS_LAT_NS_P=$(SWITCH_EGRESS_NS) -GEGRESS_LAT_MII_NS_P=$(SWITCH_EGRESS_MII_NS)
 .PHONY: run-switch run-switch-1g run-switch-100
 run-switch: run-switch-1g run-switch-100
 
 run-switch-1g: gptp_ucode.hex model
-	$(VERILATOR) $(VFLAGS) --Mdir obj_sw1g -DGPTP_TXTS_SWITCH -GSWITCH_P=1 -GMII_P=0 \
-	  -CFLAGS "-DGPTP_TXTS_SWITCH -Wall -Wextra" \
+	$(VERILATOR) $(VFLAGS) --Mdir obj_sw1g -DGPTP_TXTS_SWITCH -GSWITCH_P=1 -GMII_P=0 $(SWITCH_EGRESS_G) \
+	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_EGRESS_NS=$(SWITCH_EGRESS_NS)u -Wall -Wextra" \
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
 	./obj_sw1g/Vgptp_txts_sim
 
 run-switch-100: gptp_ucode.hex model
-	$(VERILATOR) $(VFLAGS) --Mdir obj_sw100 -DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -GSWITCH_P=1 -GMII_P=1 \
-	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -Wall -Wextra" \
+	$(VERILATOR) $(VFLAGS) --Mdir obj_sw100 -DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -GSWITCH_P=1 -GMII_P=1 $(SWITCH_EGRESS_G) \
+	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -DGPTP_TXTS_EGRESS_NS=$(SWITCH_EGRESS_MII_NS)u -Wall -Wextra" \
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
 	./obj_sw100/Vgptp_txts_sim 25
 	./obj_sw100/Vgptp_txts_sim 20

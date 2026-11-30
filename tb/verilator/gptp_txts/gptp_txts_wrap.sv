@@ -62,6 +62,10 @@ module gptp_txts_wrap #(
     //! observer armed to switch (SWITCH_P) and the bus at MII (MII_P)
     parameter bit          SWITCH_P = 1'b0,
     parameter bit          MII_P    = 1'b0,
+    //! #1032: the egress latency the plane adds at each shape, nonzero on the
+    //! switching runs so a pair applied from the wrong shape moves the bias
+    parameter int unsigned EGRESS_LAT_NS_P     = 0,
+    parameter int unsigned EGRESS_LAT_MII_NS_P = 0,
     //! the guard's settle, scaled so a bench can afford a whole episode.
     //! Everything else about the guard is the product's.
     parameter int unsigned SETTLE_CYC_C = 1024
@@ -225,7 +229,9 @@ module gptp_txts_wrap #(
       .PHC_TICK_NS_P (PHC_TICK_NS_P),
       .ETH_TICK_NS_P (ETH_TICK_NS_P),
       .ETH_CYC_PER_OCTET_P (ETH_CYC_PER_OCTET_P),
-      .MII_SWITCH_P  (SWITCH_P)
+      .MII_SWITCH_P  (SWITCH_P),
+      .EGRESS_LAT_NS_P     (EGRESS_LAT_NS_P),
+      .EGRESS_LAT_MII_NS_P (EGRESS_LAT_MII_NS_P)
   ) u_shadow (
       .clk_i            (dp_clk_i),
       .rst_n            (dp_rst_n),
