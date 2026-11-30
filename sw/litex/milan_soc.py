@@ -1511,6 +1511,22 @@ _PHY_MODEL_LAUNCH = {"gmii": {},
                              "GPTP_ETH_CYC_PER_OCTET_P": 2},
                      # #1032: the GMII shape, and the MII shape at 100 Mb/s by the resolved speed
                      "gmii_mii": {"GPTP_MII_SWITCH_P": 1}}
+
+
+def _mii_latency_params(phy_model, mii_latency_ns):
+    """THE 100 Mb/s PAIR (#1032): the plane's latency corrections while the MAC runs MII, stated to milan_datapath
+    with the switch (GPTP_INGRESS_LAT_MII_NS_P, GPTP_EGRESS_LAT_MII_NS_P), each only when non-zero, as the 1 Gb/s
+    pair is (#358). A MAC that does not switch to MII is refused a pair: nothing would apply it."""
+    ingress, egress = (int(v) for v in mii_latency_ns)
+    if "GPTP_MII_SWITCH_P" not in _PHY_MODEL_LAUNCH[phy_model]:
+        if ingress or egress:
+            raise ValueError(f"a 100 Mb/s latency pair ({ingress}, {egress} ns) for the {phy_model} MAC, which "
+                             f"does not switch to MII")
+        return {}
+    return {name: value for name, value in (("p_GPTP_INGRESS_LAT_MII_NS_P", ingress),
+                                            ("p_GPTP_EGRESS_LAT_MII_NS_P", egress)) if value}
+
+
 #: ...and to the observer, whose expected distance is 45 octets in those clocks.
 _PHY_MODEL_OBSERVER = {"gmii": {},
                        "mii": {"p_ETH_CYC_PER_OCTET_P": 2,
@@ -1682,7 +1698,8 @@ class MilanMAC(LiteXModule):
     validated on hardware (there is no RGMII PHY to exercise in sim). See
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
-                 gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, **_rgmii):
+                 gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, mii_latency_ns=(0, 0),
+                 **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -2315,6 +2332,7 @@ class MilanMAC(LiteXModule):
             p_REBOOT_MAC_MIN_MBPS_P  = _PHY_MODEL_MIN_MBPS[phy_model],
             **{f"p_{name}": value
                for name, value in _PHY_MODEL_LAUNCH[phy_model].items()},
+            **_mii_latency_params(phy_model, mii_latency_ns),
             o_m_axis_mac_tx_tdata  = tx_dp.dp.data,  o_m_axis_mac_tx_tkeep = tx_dp.dp.keep,
             o_m_axis_mac_tx_tvalid = tx_dp.dp.valid, o_m_axis_mac_tx_tlast = tx_dp.dp.last,
             i_m_axis_mac_tx_tready = tx_dp.dp.ready,
@@ -3706,6 +3724,7 @@ class MilanSoC(SoCCore):
                  software_profile="baremetal",
                  gptp_plane=None,
                  gptp_ingress_lat_ns=0, gptp_egress_lat_ns=0,
+                 gptp_ingress_lat_mii_ns=0, gptp_egress_lat_mii_ns=0,
                  render_lpf=True, optional_blocks=None,
                  entity_gen_dir=None, ctrl_mailbox=False, ctrl_firmware=None, ctrl_cpu_cd=None,
                  **kwargs):
@@ -3991,6 +4010,7 @@ class MilanSoC(SoCCore):
                                           phy_index=eth_phy_index,
                                           phy_model=_BOARD_PHY_MODEL[board],
                                           fw_link_owner=ctrl_mailbox,
+                                          mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns),
                                           rgmii_tx_delay=rgmii_tx_delay,
                                           rgmii_rx_delay=rgmii_rx_delay)
                 if board == "ax7101":
@@ -4722,6 +4742,13 @@ def main() -> None:
                                   "Per-board physical transmit latency, on "
                                   "top of the plane's own measured register "
                                   "stages; 0..65535")
+    gptp_group2.add_argument("--gptp-ingress-lat-mii-ns", default=0, type=int,
+                             help="#1032: the ingress correction while a MAC that runs at both speeds runs MII at "
+                                  "100 Mb/s (milan_datapath GPTP_INGRESS_LAT_MII_NS_P); refused for a MAC that "
+                                  "does not switch")
+    gptp_group2.add_argument("--gptp-egress-lat-mii-ns", default=0, type=int,
+                             help="#1032: the egress correction while that MAC runs MII at 100 Mb/s "
+                                  "(milan_datapath GPTP_EGRESS_LAT_MII_NS_P)")
     # Resolve omission after parsing because --no-milan has no gPTP owner.
     ap.set_defaults(fabric_gptp=None)
     ap.add_argument("--no-render-lpf", action="store_true",
@@ -5142,6 +5169,8 @@ def main() -> None:
                    gptp_plane=args.fabric_gptp,
                    gptp_ingress_lat_ns=args.gptp_ingress_lat_ns,
                    gptp_egress_lat_ns=args.gptp_egress_lat_ns,
+                   gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,
+                   gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,
                    loopback_lane=args.loopback_lane,
                    input_loopback_lane=args.input_loopback_lane,
                    render_lpf=not args.no_render_lpf,

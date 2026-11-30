@@ -3701,8 +3701,7 @@ def model_shape(cfg: dict[str, Any]) -> dict[str, Any]:
     # safe direction for this particular mistake.
     if cfg.get("gptp") is not None:
         shape["gptp"] = {k: v for k, v in cfg["gptp"].items()
-                         if k not in ("ingress_latency_ns",
-                                      "egress_latency_ns")}
+                         if k not in GPTP_LATENCY_KEYS}
     if i["cluster_policy"] == "role-pools":
         shape["cluster_pools"] = {
             "physical": [i["physical_channels"]["capture"],
@@ -4307,6 +4306,13 @@ def _gptp_domain_key(gp_raw):
     return v
 
 
+#: THE 100 Mb/s PAIR (#1032): the latency corrections the gPTP plane applies while the MAC runs MII, on a board
+#: whose MAC runs at 100 Mb/s as well as 1000 (milan_soc.py's gmii_mii PHY model, GPTP_MII_SWITCH_P).
+GPTP_LATENCY_100M_KEYS = ("ingress_latency_100m_ns", "egress_latency_100m_ns")
+#: Every latency key. None is descriptor content (#358), so none joins the model hash or the descriptor overlay.
+GPTP_LATENCY_KEYS = ("ingress_latency_ns", "egress_latency_ns", *GPTP_LATENCY_100M_KEYS)
+
+
 def _gptp_latency_key(gp_raw, k):
     """One per-board timestamp latency correction, nanoseconds
     (issue #358).
@@ -4362,8 +4368,7 @@ def _load_gptp(cfg):
         _known_gp = {"priority1", "priority2", "clock_class",
                      "clock_accuracy", "offset_scaled_log_variance",
                      "domain", "log_sync_interval", "log_announce_interval",
-                     "log_pdelay_interval",
-                     "ingress_latency_ns", "egress_latency_ns"}
+                     "log_pdelay_interval", *GPTP_LATENCY_KEYS}
         if not isinstance(gp_raw, dict) or set(gp_raw) - _known_gp:
             raise ConfigError(f"gptp: unknown keys "
                               f"{sorted(set(gp_raw) - _known_gp)} "
@@ -4416,6 +4421,9 @@ def _load_gptp(cfg):
             log_sync_interval=_gp_pinned("log_sync_interval"),
             log_announce_interval=_gp_pinned("log_announce_interval"),
             log_pdelay_interval=_gp_pinned("log_pdelay_interval"),
+            # THE 100 Mb/s PAIR (#1032), where the config states it: whether it must is the board's PHY
+            # model's question (mii_latency_pair), which this section cannot see
+            **{k: _gptp_latency_key(gp_raw, k) for k in GPTP_LATENCY_100M_KEYS if k in gp_raw},
         )
     return gptp
 
@@ -4805,6 +4813,8 @@ def load_config(path: str) -> dict[str, Any]:
         model_lint_waivers=list(cfg.get("model_lint_waivers") or []),
     )
     validate_render_lane(out)
+    if gptp is not None:
+        mii_latency_pair(out)   # #1032: a switching MAC states its 100 Mb/s pair, another none
 
     # Per-stream layout is shared by model identity and descriptor generation.
     out["ports_in"], out["ports_out"] = _configured_cluster_layout(
@@ -5275,6 +5285,12 @@ def emit_design_opts(cfg: dict[str, Any]) -> list[str]:
                       ("--gptp-egress-lat-ns", "egress_latency_ns")):
         if cfg["gptp"][key]:
             argv += [flag, str(cfg["gptp"][key])]
+    # #1032: the 100 Mb/s pair, on a MAC that switches to MII
+    pair = mii_latency_pair(cfg)
+    for flag, param in (("--gptp-ingress-lat-mii-ns", "GPTP_INGRESS_LAT_MII_NS_P"),
+                        ("--gptp-egress-lat-mii-ns", "GPTP_EGRESS_LAT_MII_NS_P")):
+        if pair.get(param):
+            argv += [flag, str(pair[param])]
     return argv
 
 
@@ -5340,6 +5356,30 @@ def reboot_mac_statement(cfg: dict[str, Any],
             **found["_PHY_MODEL_LAUNCH"][phy]}
 
 
+def mii_latency_pair(cfg: dict[str, Any]) -> dict[str, int]:
+    """THE 100 Mb/s PAIR (#1032): the datapath parameters by which the gPTP plane corrects its timestamps while the
+    MAC runs MII, from the config's two keys, or none on a MAC that runs at 1000 Mb/s alone.
+
+    A board whose MAC switches to MII (GPTP_MII_SWITCH_P in its PHY model's launch shape, milan_soc.py's gmii_mii)
+    must state both keys: the plane applies the pair to every timestamp at 100 Mb/s, and a default zero would look
+    like a measured one (#358's rule). A board whose MAC does not switch states neither: nothing would apply it."""
+    full = {**cfg, "soc": {**cfg["soc"], "full": True}}
+    switching = bool(reboot_mac_statement(full).get("GPTP_MII_SWITCH_P", 0))
+    stated = [k for k in GPTP_LATENCY_100M_KEYS if k in (cfg.get("gptp") or {})]
+    if switching and len(stated) != len(GPTP_LATENCY_100M_KEYS):
+        missing = [k for k in GPTP_LATENCY_100M_KEYS if k not in stated]
+        raise ConfigError(f"gptp.{' and gptp.'.join(missing)} required: the {cfg['board_target']} MAC runs MII at "
+                          f"100 Mb/s (milan_soc.py's gmii_mii PHY model), where the gPTP plane applies the 100 Mb/s "
+                          f"latency pair to every timestamp, and a default zero would look like a measured one")
+    if not switching and stated:
+        raise ConfigError(f"gptp.{' and gptp.'.join(stated)} stated for the {cfg['board_target']}, whose MAC does "
+                          f"not switch to MII: nothing applies a 100 Mb/s pair there")
+    if not switching:
+        return {}
+    return {"GPTP_INGRESS_LAT_MII_NS_P": int(cfg["gptp"]["ingress_latency_100m_ns"]),
+            "GPTP_EGRESS_LAT_MII_NS_P": int(cfg["gptp"]["egress_latency_100m_ns"])}
+
+
 def datapath_params(cfg: dict[str, Any]) -> dict[str, int]:
     """The integer parameters this config's build binds on milan_datapath,
     by the names the module declares them under.
@@ -5360,6 +5400,7 @@ def datapath_params(cfg: dict[str, Any]) -> dict[str, int]:
                        ("GPTP_EGRESS_LAT_NS_P", "egress_latency_ns")):
         if cfg["gptp"][key]:
             out[param] = int(cfg["gptp"][key])
+    out.update({param: value for param, value in mii_latency_pair(cfg).items() if value})
     # The processor window of emit_platform_shape: the descriptor image at
     # its foot, the AECP response buffer in its last 4 KiB.
     base = int(plat["pp_mem_phys"])
@@ -5744,7 +5785,7 @@ def _overlay_document(cfg, parts):
         #! to be the descriptor set - where the next reader would have to
         #! work out that nothing consumes it.
         **({"gptp": {k: v for k, v in cfg["gptp"].items()
-                     if k not in ("ingress_latency_ns", "egress_latency_ns")}}
+                     if k not in GPTP_LATENCY_KEYS}}
            if cfg.get("gptp") is not None else {}),
         # schema 1.2 singleton object_names, emitted ONLY when declared so a
         # config that states none keeps a byte-identical overlay; what is

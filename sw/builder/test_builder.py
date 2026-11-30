@@ -18274,6 +18274,88 @@ def test_reboot_egress_statement_gate_bites() -> None:
           f"{len(REBOOT_EGRESS_MUTATIONS)} cuts rejected, each naming its fact")
 
 
+#: Gate 1h (#1032, THE 100 Mb/s PAIR): the wiring milan_soc.py must carry, each fragment once: the argv hands the
+#: SoC both values, the SoC hands them to the MAC, and the MAC states them to milan_datapath with the switch.
+MII_PAIR_WIRING = (
+    "                   gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,\n",
+    "                   gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,\n",
+    "                                          mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns),\n",
+    "            **_mii_latency_params(phy_model, mii_latency_ns),\n",
+    '    return {name: value for name, value in (("p_GPTP_INGRESS_LAT_MII_NS_P", ingress),\n'
+    '                                            ("p_GPTP_EGRESS_LAT_MII_NS_P", egress)) if value}\n',
+)
+#: Each cut moves one of those facts; gate 1h must name it.
+MII_PAIR_MUTATIONS = (
+    ("            **_mii_latency_params(phy_model, mii_latency_ns),\n", ""),
+    ("mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns)",
+     "mii_latency_ns=(gptp_egress_lat_mii_ns, gptp_ingress_lat_mii_ns)"),
+    ("gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,", "gptp_ingress_lat_mii_ns=0,"),
+    ('("p_GPTP_EGRESS_LAT_MII_NS_P", egress)', '("p_GPTP_EGRESS_LAT_NS_P", egress)'),
+)
+
+
+def _mii_pair_findings(soc: str) -> list[str]:
+    """Gate 1h's findings over one spelling of sw/litex/milan_soc.py."""
+    return [f"milan_soc.py does not carry {fragment.strip()!r} once" for fragment in MII_PAIR_WIRING
+            if soc.count(fragment) != 1]
+
+
+def _load_edited(name: str, edit) -> str | None:
+    """`edit` applied to a copy of configs/<name>.yaml, loaded: the refusal's words, or None when it loads."""
+    doc = yaml.safe_load((ROOT / "configs" / f"{name}.yaml").read_text())
+    edit(doc)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{name}.yaml"
+        path.write_text(yaml.safe_dump(doc))
+        try:
+            eb.load_config(str(path))
+        except eb.ConfigError as exc:
+            return str(exc)
+    return None
+
+
+def test_mii_latency_pair() -> None:
+    """Gate 1h: THE 100 Mb/s PAIR (#1032). The AX7101's MAC runs MII at 100 Mb/s, where the gPTP plane corrects
+    every timestamp by the pair its config states (gptp.ingress_latency_100m_ns, gptp.egress_latency_100m_ns).
+
+    WHY. A pair the build drops is a zero, and a zero applied at 100 Mb/s looks like a measured one: GPTP_LAT
+    reads it back as the board's, and every 100 Mb/s timestamp is wrong by the whole pair. So the builder
+    refuses a switching board that omits either key, and a board that does not switch but states one; each
+    AX7101 config's pair reaches the SoC's argv and the datapath statement; and milan_soc.py hands it, with
+    the switch, to milan_datapath. That the plane applies it is the milan_dp speedswitch leg's to show."""
+    bad = _mii_pair_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1h:\n  " + "\n  ".join(bad)
+    for name in ("endstation_ax7101_1x1_tdm8", "endstation_ax7101_8x8"):
+        cfg = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"))
+        pair = {"GPTP_INGRESS_LAT_MII_NS_P": cfg["gptp"]["ingress_latency_100m_ns"],
+                "GPTP_EGRESS_LAT_MII_NS_P": cfg["gptp"]["egress_latency_100m_ns"]}
+        assert all(pair.values()), f"gate 1h: {name} states a zero 100 Mb/s pair {pair}"
+        stated = eb.datapath_params(cfg)
+        assert all(stated.get(k) == v for k, v in pair.items()), f"gate 1h: {name} datapath statement {stated}"
+        argv = eb.emit_soc_argv(cfg)
+        for flag, value in (("--gptp-ingress-lat-mii-ns", pair["GPTP_INGRESS_LAT_MII_NS_P"]),
+                            ("--gptp-egress-lat-mii-ns", pair["GPTP_EGRESS_LAT_MII_NS_P"])):
+            assert flag in argv and argv[argv.index(flag) + 1] == str(value), f"gate 1h: {name} argv {argv}"
+    for key in eb.GPTP_LATENCY_100M_KEYS:
+        words = _load_edited("endstation_ax7101_1x1_tdm8", lambda doc, k=key: doc["gptp"].pop(k))
+        assert words is not None and key in words, f"gate 1h: an AX7101 config without {key} loaded: {words}"
+    words = _load_edited("endstation_arty_4x4", lambda doc: doc["gptp"].update(
+        {k: 100 for k in eb.GPTP_LATENCY_100M_KEYS}))
+    assert words is not None and "does not switch" in words, f"gate 1h: an Arty config with a pair loaded: {words}"
+    print("  [gate 1h] each AX7101 config states its 100 Mb/s pair (1702 / 568 ns), the argv and the datapath "
+          "statement carry it, milan_soc.py hands it to milan_datapath with the switch; a missing key and an "
+          "Arty's pair are refused")
+
+
+def test_mii_latency_pair_gate_bites() -> None:
+    """Gate 1h negative controls: every cut of the SoC's wiring turns it red."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new in MII_PAIR_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1h mutation: anchor {old!r} moved"
+        assert _mii_pair_findings(soc.replace(old, new)), f"gate 1h accepted a milan_soc.py with {old!r} as {new!r}"
+    print(f"  [gate 1h mutation] {len(MII_PAIR_MUTATIONS)}/{len(MII_PAIR_MUTATIONS)} cuts rejected")
+
+
 #: The launch shape a PHY model states (#829). GMII states nothing, so its
 #: elaboration keeps the RTL defaults, one octet per 8 ns clock; MII has to
 #: state all four, or its reconstruction is wrong by a constant.
@@ -30651,6 +30733,8 @@ if __name__ == "__main__":
                test_gptp_datapath_carries_the_launch_shape,
                test_reboot_egress_statement,
                test_reboot_egress_statement_gate_bites,
+               test_mii_latency_pair,
+               test_mii_latency_pair_gate_bites,
                test_qspi_owner_transition_completed_write_prefixes,
                test_gptp_plane_reaches_the_instance,
                test_control_placement_key, test_placement_recipe,
