@@ -1,0 +1,56 @@
+== repository checkout at e9900c6627ff99066c243fbc3fd6c3d9b976f1e9
+== A. status probe (RULING-0920): E1-E7 3, S1-S7 1 1 1 4 1 1 1, S8 S9 3, S10 5, S11 0, K0 0, K2 2, K5 K5s 5
+warm-up job: exit 0
+E1 FUZZ_WORK names a regular file: exit 3; stderr: mkdir: cannot create directory ‘ROOT/plainfile’: Not a directory
+E2 FUZZ_WORK cannot be created: exit 3; stderr: mkdir: cannot create directory ‘ROOT/closed/work’: Permission denied
+E3 job log cannot be opened: exit 3; stderr: CHECKOUT/fuzz/run_job.sh: line 147: ROOT/warm/logs/adp-4.log: Permission denied; inputs: 0
+E4 job log write finds no space: exit 3; stderr: CHECKOUT/fuzz/run_job.sh: line 147: printf: write error: No space left on device; inputs: 0
+E5 as E1, standard error unwritable: exit 3
+E6 usage error, standard error unwritable: exit 3
+E7 stop while libFuzzer runs, standard error unwritable: exit 3; inputs: 0
+K2 usage error: exit 2
+K0 clean 2 s run: exit 0
+K5 stop while libFuzzer runs: exit 5; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see ROOT/warm/logs/adp-9.log
+K5s stop during a cold setup: exit 5; stderr: make[2]: *** [CMakeFiles/fuzz_cores.dir/build.make:92: CMakeFiles/fuzz_cores.dirCHECKOUT/src/acmp.c.o] Terminated
+S1 stand-in crash input, status 77: exit 1; inputs: 1
+S2 stand-in leak input, status 77: exit 1; inputs: 1
+S3 stand-in oom input, status 71: exit 1; inputs: 1
+S4 stand-in timeout input, status 70: exit 4; inputs: 1
+S5 stand-in crash and timeout inputs, status 77: exit 1; inputs: 2
+S6 stand-in crash input, standard error unwritable: exit 1; inputs: 1
+S7 stand-in crash input, status 1: exit 1; inputs: 1
+S8 stand-in no input, status 1: exit 3; inputs: 0
+S9 stand-in no input, status 77: exit 3; inputs: 0
+S10 stand-in slow-unit input, status 72: exit 5; inputs: 1
+S11 stand-in slow-unit input, status 0: exit 0; inputs: 1
+== B. R973-7 probe_exit_status.sh (E1-E3 3, S1 5, S2 0)
+E1 FUZZ_WORK is a regular file: exit 3; stderr: mkdir: cannot create directory ‘SCRATCH/B/plainfile’: Not a directory mkdir: cannot create directory ‘SCRATCH/B/plainfile’: Not a directory mkdir: cannot create directory ‘SCRATCH/B/plainfile’: Not a directory mkdir: cannot create directory ‘SCRATCH/B/plainfile’: Not a directory 
+E2 FUZZ_WORK not writable: exit 3; stderr: mkdir: cannot create directory ‘SCRATCH/B/readonly/logs’: Permission denied mkdir: cannot create directory ‘SCRATCH/B/readonly/seeds’: Permission denied mkdir: cannot create directory ‘SCRATCH/B/readonly/corpus’: Permission denied mkdir: cannot create directory ‘SCRATCH/B/readonly/artifacts’: Permission denied 
+E3 log not writable after setup: exit 3; stderr: CMake Error: The current CMakeCache.txt directory SCRATCH/B/e3/build/CMakeCache.txt is different than the directory SCRATCH/A/warm/build where CMakeCache.txt was created. This may result in binaries being created in the wrong place. If you are not sure, reedit the CMakeCache.txt make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future make[2]: warning:  Clock skew detected.  Your build may be incomplete. SCRATCH/checkout/fuzz/run_job.sh: line 147: SCRATCH/B/e3/logs/adp-9.log: Permission denied ; artifacts of the run: 10
+S1 stand-in writes slow-unit- and exits 72: exit 5; run inputs: 11-1796027337-2146263-slow-unit-standin 21-1796027335-2144415-crash-standin 22-1796027335-2144559-leak-standin 23-1796027335-2144684-oom-standin 24-1796027335-2144814-timeout-standin 25-1796027335-2144957-crash-standin 25-1796027335-2144957-timeout-standin 26-1796027335-2145097-crash-standin 27-1796027336-2145240-crash-standin 30-1796027336-2145674-slow-unit-standin 31-1796027336-2145931-slow-unit-standin 
+S2 stand-in writes slow-unit- and exits 0: exit 0; run inputs: 11-1796027337-2146433-slow-unit-standin 21-1796027335-2144415-crash-standin 22-1796027335-2144559-leak-standin 23-1796027335-2144684-oom-standin 24-1796027335-2144814-timeout-standin 25-1796027335-2144957-crash-standin 25-1796027335-2144957-timeout-standin 26-1796027335-2145097-crash-standin 27-1796027336-2145240-crash-standin 30-1796027336-2145674-slow-unit-standin 31-1796027336-2145931-slow-unit-standin 
+== C. R973-7 probe_setup_stops.sh cache 4 (every restart 0)
+c2 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+c3 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+c4 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+c1 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+c8 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+c5 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+c6 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+c7 delay=cache stopped=5 survivors_now=0 survivors_1s=0 configured=yes restart=0
+== D. smoke: 12 concurrent 30 s jobs on one FUZZ_WORK (all 0)
+acmp seed 202: 0
+adp seed 201: 0
+acmp_adp seed 203: 0
+adp seed 205: 0
+maap seed 204: 0
+acmp seed 206: 0
+acmp_adp seed 207: 0
+adp seed 209: 0
+acmp seed 210: 0
+maap seed 208: 0
+maap seed 212: 0
+acmp_adp seed 211: 0
+== E. importer self-test
+self-test: exit 0; import_pcap self-test: four formats, tags, EtherTypes, subtypes, repeats, addresses, long frames, seed contents, reports, refusals, exit status and truncations pass
+== done
