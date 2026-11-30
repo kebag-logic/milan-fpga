@@ -336,31 +336,36 @@ Interface 1 carries gPTP's frames only.
 `make dp` runs the closed loop on the real `milan_datapath`.
 It runs two interfaces, the split, and firmware gPTP.
 
-| Run | Unit bench, round 1 and this head | Product datapath |
-|---|---|---|
-| slave if0 | 2.7 s, 93.0 ns, rms 20.1 ns | 2.7 s, 93.0 ns, rms 20.1 ns |
-| slave if1 | 2.5 s, 82.0 ns, rms 16.4 ns | 2.5 s, 82.0 ns, rms 16.4 ns |
-| master if0 | 3.4 s, 74.8 ns, rms 16.0 ns | 3.4 s, **76.8 ns, rms 17.5 ns** |
-| master if1 | 3.1 s, 96.9 ns, rms 17.9 ns | 3.1 s, 94.9 ns, **rms 18.5 ns** |
-| flood if0 | 2.9 s, 95.0 ns, rms 24.9 ns | 2.9 s, 95.0 ns, rms 24.9 ns |
-| Peer's link delay, master | 289 ns | 287 ns |
+Its reference is the same bench at one interface (`DP_IF=1`).
+That build's outputs match the base's.
 
-Each cell: lock, worst offset after lock, rms.
-The unit bench at this head reproduces round 1.
+| Run | One interface | Two interfaces, if0 | Two interfaces, if1 |
+|---|---|---|---|
+| slave | 2.7 s, 93.0 ns, rms 20.1 ns, steady +11.54 ns | the same, to the digit | 2.5 s, 82.0 ns, rms 16.4 ns, steady +10.76 ns |
+| master | 3.4 s, 76.8 ns, rms 17.5 ns, steady +11.00 ns | the same, to the digit | 3.1 s, 94.9 ns, rms 18.5 ns, steady +11.01 ns |
+| flood | 2.9 s, 95.0 ns, rms 24.9 ns | the same, to the digit | not flooded |
 
-As master, both interfaces settle 2 ns further off.
-The peer then measures 2 ns less link delay.
+Each cell: lock, worst offset after lock, rms, steady offset.
 
-Interface 0 shows it too, on the shipped one-interface path.
-So the product datapath's path causes it, not interface 1.
+Interface 1 locks within 3.5 s, under 100 ns.
+It settles within 1 ns of interface 0.
+
+The unit bench (`make`) reproduces round 1's master figures.
+They are 74.8 ns worst, rms 16.0 ns.
+
+The 2 ns between the benches is a launch phase.
+[gPTP in firmware](GPTP_SOFTWARE.md) sweeps it over five phases.
+
+The same RTL gives every value of that sweep.
+So it is no fault of the one-interface path.
 
 | Check | Result |
 |---|---|
-| One-interface outputs against `511018f5` | 0 differ; 1,325 L0, 509 L1, 83 L2 |
+| One-interface outputs against `511018f5` | 0 differ; 1,343 L0, 510 L1, 66 L2 |
 | Its negative control | 4 plants, 4 flagged |
 | Yosys `milan_datapath` at one interface | 393 LUT fewer, every other cell count equal |
 | Yosys equivalence of `milan_csr` at one interface | Proven, 0 cells unproven |
 | `CtrlFrameMux` | PASS, 3 planted defects caught |
 | The memory ledger, its new point included | PASS |
 | `make dp-mutants` | PASS: baseline passes, 4 of 4 planted defects killed |
-| Vivado 8x8 two-interface fit | Not run: round 2 stopped first |
+| Vivado 8x8 two-interface fit | Owed |
