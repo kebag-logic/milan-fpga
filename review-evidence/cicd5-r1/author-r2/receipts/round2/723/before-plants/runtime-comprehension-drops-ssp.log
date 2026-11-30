@@ -1,0 +1,15 @@
+check_rv32_flags: 0 finding(s) over 76 modules
+ M sw/firmware/ctrl/test/ctrl_image_runtime.py
+diff --git a/sw/firmware/ctrl/test/ctrl_image_runtime.py b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+index 535f18f904..bb449baead 100644
+--- a/sw/firmware/ctrl/test/ctrl_image_runtime.py
++++ b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+@@ -55,7 +55,7 @@ def main() -> int:
+     lite = args.litex_software.resolve()
+     config = lite / "libc/picolibc-minimal.h"
+     (out / "picolibc.h").write_bytes(config.read_bytes())
+-    flags = [*code_generation(RV32_FLAGS), *RUNTIME_FLAGS, "-I" + str(out), "-I" + str(pico / "libc/include"),
++    flags = [*(flag for flag in code_generation(RV32_FLAGS) if "stack" not in flag), *RUNTIME_FLAGS, "-I" + str(out), "-I" + str(pico / "libc/include"),
+              "-include", str(out / "picolibc.h")]
+     helpers = ("umodsi3 udivsi3 divsi3 modsi3 lshrdi3 muldi3 divdi3 ashldi3 ashrdi3 "
+                "udivmoddi4 clzsi2 ctzsi2 clzdi2 ctzdi2 udivdi3 umoddi3 moddi3 ucmpdi2").split()

@@ -1,0 +1,30 @@
+[FAIL] the checkout is not clean: ["DIFFERS: ctrl_image.py:181 (compile_all) spells ['-mabi=ilp32', '-march=rv32i'], but STATED gives '-fno-tree-loop-distribute-patterns -mabi=ilp32 -march=rv32i'", "DIFFERS: ctrl_image_selftest.py:385 (bad_library) spells ['-Os', '-mabi=', '-march='], but STATED gives '-Os -ffreestanding -mabi= -march='", 'STALE: STATED names ctrl_image.py (IMAGE_FLAGS), which spells no code-generation flag any more', 'STALE: STATED names ctrl_image.py (app_parts), which spells no code-generation flag any more', 'STALE: STATED names ctrl_image_runtime.py (RUNTIME_FLAGS), which spells no code-generation flag any more', 'STALE: STATED names ctrl_srp_image.py (layout_flags), which spells no code-generation flag any more']
+[PASS] a builder compiling with its own flags, naming no target: COMPILE: plant.py:2 (build), UNSTATED: plant.py:2 (build)
+[PASS] a builder taking RV32_FLAGS filtered: COMPILE: plant.py:8 (build)
+[PASS] a builder adding a code model, relaxation and optimisation to RV32_FLAGS: UNSTATED: plant.py:4 (FLAGS), COMPILE: plant.py:8 (build)
+[PASS] the runtime dropping the stack-protector flag through a comprehension: COMPILE: ctrl_image_runtime.py:
+[PASS] the runtime's own flags gaining an optimisation level: DIFFERS: ctrl_image_runtime.py:
+[PASS] a builder rebinding RV32_FLAGS: REBOUND: plant.py:4 binds RV32_FLAGS
+[PASS] a builder taking an RV32_FLAGS from another module: COMPILE: plant.py:2 (COMMAND)
+[PASS] ctrl_build adding a code-generation flag outside RV32_CODE_FLAGS: SPLIT: ctrl_build.py:
+[PASS] ctrl_build deriving RV32_FLAGS from no RV32_CODE_FLAGS: SPLIT: ctrl_build.py:
+[FAIL] a module-level stack-protector flag: expected ['UNSTATED: plant.py:1 (FLAGS)'], got ["DIFFERS: ctrl_image.py:181 (compile_all) spells ['-mabi=ilp32', '-march=rv32i'], but STATED gives '-fno-tree-loop-distribute-patterns -mabi=ilp32 -march=rv32i'", "DIFFERS: ctrl_image_selftest.py:385 (bad_library) spells ['-Os', '-mabi=', '-march='], but STATED gives '-Os -ffreestanding -mabi= -march='", 'STALE: STATED names ctrl_image.py (IMAGE_FLAGS), which spells no code-generation flag any more', 'STALE: STATED names ctrl_image.py (app_parts), which spells no code-generation flag any more', 'STALE: STATED names ctrl_image_runtime.py (RUNTIME_FLAGS), which spells no code-generation flag any more', 'STALE: STATED names ctrl_srp_image.py (layout_flags), which spells no code-generation flag any more']
+[PASS] an f-string target flag in a method: UNSTATED: plant.py:3 (B.cc)
+[PASS] a stated scope that lost its flags: STALE: STATED names ctrl_image.py (LINK_FLAGS)
+[PASS] a stated compile scope that compiles nothing any more: STALE: COMPILES names ctrl_pin.py (proof_run)
+[PASS] prose naming a flag mid-sentence is not a flag
+[PASS] an f-string's inner part is not a flag
+selftest: 2 arm(s) failed
+diff --git a/sw/firmware/ctrl/test/check_rv32_flags.py b/sw/firmware/ctrl/test/check_rv32_flags.py
+index b6912d7a04..f71f2fce27 100644
+--- a/sw/firmware/ctrl/test/check_rv32_flags.py
++++ b/sw/firmware/ctrl/test/check_rv32_flags.py
+@@ -51,7 +51,7 @@ SOURCE = "ctrl_build.py"
+ #: ctrl_build's flag tuples. An RV32 compile here stars one of them by name.
+ FLAG_SOURCES = ("RV32_CODE_FLAGS", "RV32_FLAGS", "SPLIT_RV32_FLAGS")
+ #: A code-generation flag: the target (-m...), code generation (-f...) or optimisation (-O...).
+-FLAG = re.compile(r"-(?:[mf][a-z0-9][\w=.,+-]*|O[0-9sgz]?)")
++FLAG = re.compile(r"-(?:m[a-z0-9][\w=.,+-]*|O[0-9sgz]?)")
+ #: What RV32_FLAGS may add to RV32_CODE_FLAGS that FLAG matches: a stack report written beside each
+ #: object, which generates no code.
+ POLICY_CODEGEN = ("-fstack-usage",)

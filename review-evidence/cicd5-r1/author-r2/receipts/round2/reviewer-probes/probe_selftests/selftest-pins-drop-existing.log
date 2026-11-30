@@ -1,0 +1,25 @@
+Traceback (most recent call last):
+  File "$VALIDATION_STORAGE/cicd5/probes-r2/clone/scripts/ci_command_table_pins.py", line 149, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "$VALIDATION_STORAGE/cicd5/probes-r2/clone/scripts/ci_command_table_pins.py", line 130, in main
+    return selftest()
+  File "$VALIDATION_STORAGE/cicd5/probes-r2/clone/scripts/ci_command_table_pins.py", line 103, in selftest
+    rewrite(root, ["kept.py"], ["gone.py"], {"kept.py": "prints a word"})
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "$VALIDATION_STORAGE/cicd5/probes-r2/clone/scripts/ci_command_table_pins.py", line 59, in rewrite
+    raise ValueError(f"cannot set the reason of {name!r}: not a declared script, or an empty reason")
+ValueError: cannot set the reason of 'kept.py': not a declared script, or an empty reason
+diff --git a/scripts/ci_command_table_pins.py b/scripts/ci_command_table_pins.py
+index 39043da98d..771cac493b 100755
+--- a/scripts/ci_command_table_pins.py
++++ b/scripts/ci_command_table_pins.py
+@@ -65,7 +65,7 @@ def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, st
+         scripts[name]["sha256"] = sha256(root / name)
+         changes.append(f"re-pinned {name}")
+     for name in drop:
+-        if name not in scripts or (root / name).exists():
++        if name not in scripts:
+             raise ValueError(f"cannot drop {name!r}: not a declared script that is gone")
+         del scripts[name]
+         changes.append(f"dropped {name}")

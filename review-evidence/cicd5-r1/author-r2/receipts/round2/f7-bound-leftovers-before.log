@@ -1,0 +1,61 @@
+== 8bbaf6801e: driver with both bounds at 1 s
+[FAIL] test_sim_pool.py: NO VERDICT within 1 s
+[PASS] direct-copy-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-copy-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-copy-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-copy-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-copy-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-copy-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-copy-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[FAIL] make-copy-normal-drain: NO VERDICT within 1 s
+[PASS] make-flush-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-flush-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-flush-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-flush-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-flush-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-flush-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] make-flush-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+sim_pool runner tests: 2 of 29 runs FAILED
+driver rc=1
+== processes alive 20 s later that belong to the fixtures:
+(none)

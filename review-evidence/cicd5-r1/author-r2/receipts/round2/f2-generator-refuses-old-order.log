@@ -1,0 +1,31 @@
+== the command-table gate where it stood (before the inventory fetch), with ci_tool_inventory.py named as a reader
+Traceback (most recent call last):
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 572, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 561, in main
+    expected = rendered(name, load_template(args.root, name))
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 544, in rendered
+    value = generate(name, template)
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 530, in generate
+    check_inventory_dependencies(result)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "$LANES/cicd5/scripts/ci_suite_workflows.py", line 37, in check_inventory_dependencies
+    raise ValueError(job_id + ": inventory reader lacks pinned dependency preparation")
+ValueError: docs-gates-0: inventory reader lacks pinned dependency preparation
+ci_gate_workflows --check rc=1
+Traceback (most recent call last):
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 572, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 561, in main
+    expected = rendered(name, load_template(args.root, name))
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 544, in rendered
+    value = generate(name, template)
+  File "$LANES/cicd5/scripts/ci_gate_workflows.py", line 530, in generate
+    check_inventory_dependencies(result)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "$LANES/cicd5/scripts/ci_suite_workflows.py", line 37, in check_inventory_dependencies
+    raise ValueError(job_id + ": inventory reader lacks pinned dependency preparation")
+ValueError: docs-gates-0: inventory reader lacks pinned dependency preparation
+generation rc=1

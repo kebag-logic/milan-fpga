@@ -1,0 +1,9 @@
+== 8bbaf6801e
+-- timeout 3 test_sim_pool.py: rc=124
+  survivors: 0
+   3 s later:
+  survivors: 0
+-- timeout 3 test_sim_pool_backpressure.py --control make-copy-normal-drain: rc=0
+  survivors: 0
+   3 s later:
+  survivors: 0

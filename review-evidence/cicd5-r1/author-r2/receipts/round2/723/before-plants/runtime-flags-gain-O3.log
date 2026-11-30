@@ -1,0 +1,15 @@
+check_rv32_flags: 0 finding(s) over 76 modules
+ M sw/firmware/ctrl/test/ctrl_image_runtime.py
+diff --git a/sw/firmware/ctrl/test/ctrl_image_runtime.py b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+index 535f18f904..a3bf0557d5 100644
+--- a/sw/firmware/ctrl/test/ctrl_image_runtime.py
++++ b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+@@ -24,7 +24,7 @@ import fw_rv32
+ #: What the runtime's sources need beyond the target: no position independence, no common symbols, a
+ #: section per function and object, no builtin substitution (a memcpy must not compile to a call to
+ #: itself), no startfiles, and dependency files for the manifest.
+-RUNTIME_FLAGS = ("-fno-pie", "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin",
++RUNTIME_FLAGS = ("-fno-pie", "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin", "-O3",
+                  "-nostdlib", "-MMD")
+ 
+ 

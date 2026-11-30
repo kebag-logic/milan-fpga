@@ -1,0 +1,62 @@
+COMPILE: ctrl_image_runtime.py:57 (main) compiles with flags that are not one of ctrl_build's RV32_CODE_FLAGS, RV32_FLAGS, SPLIT_RV32_FLAGS taken whole by name; star one, or state why in COMPILES
+UNSTATED: ctrl_image_runtime.py:36 (main) spells code-generation flag(s) ['-Os', '-fdata-sections', '-ffreestanding', '-ffunction-sections', '-fno-builtin', '-fno-common', '-fno-pie', '-mabi=ilp32', '-march=rv32i']; take them from ctrl_build, or state why in STATED
+STALE: STATED names ctrl_image_runtime.py (RUNTIME_FLAGS), which spells no code-generation flag any more
+check_rv32_flags: 3 finding(s) over 75 modules
+ M sw/firmware/ctrl/test/ctrl_image_runtime.py
+diff --git a/sw/firmware/ctrl/test/ctrl_image_runtime.py b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+index e3a7a97c1c..274c25bdb2 100644
+--- a/sw/firmware/ctrl/test/ctrl_image_runtime.py
++++ b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+@@ -4,14 +4,6 @@
+ 
+ No source or installed package is modified. The manifest records each compiled
+ source, included dependency, command and archive for independent reproduction.
+-The target and code-generation flags are ctrl_build.RV32_CODE_FLAGS (#723):
+-with the pinned SDK, which enables the stack protector by default, a runtime
+-built without its -fno-stack-protector does not link. The firmware's warnings,
+-language standard and macros (the rest of RV32_FLAGS) hold only its own sources.
+-
+-Usage:
+-    python3 sw/firmware/ctrl/test/ctrl_image_runtime.py --picolibc "$PICOLIBC" \\
+-      --compiler-rt "$COMPILER_RT" --litex-software "$LITEX_SOFTWARE" --output "$RUNTIME"
+ """
+ from __future__ import annotations
+ import argparse
+@@ -19,15 +11,9 @@ import hashlib
+ import json
+ import subprocess
+ from pathlib import Path
+-from ctrl_build import RV32_CODE_FLAGS, Refusal
++from ctrl_build import Refusal
+ import fw_rv32
+ 
+-#: What the runtime's sources need beyond the target: no position independence, no common symbols, a
+-#: section per function and object, no builtin substitution (a memcpy must not compile to a call to
+-#: itself), no startfiles, and dependency files for the manifest.
+-RUNTIME_FLAGS = ("-fno-pie", "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin",
+-                 "-nostdlib", "-MMD")
+-
+ 
+ def main() -> int:
+     """Compile only memory primitives and integer arithmetic helpers."""
+@@ -47,7 +33,10 @@ def main() -> int:
+     lite = args.litex_software.resolve()
+     config = lite / "libc/picolibc-minimal.h"
+     (out / "picolibc.h").write_bytes(config.read_bytes())
+-    paths = ["-I" + str(out), "-I" + str(pico / "libc/include"), "-include", str(out / "picolibc.h")]
++    flags = ["-march=rv32i", "-mabi=ilp32", "-Os", "-ffreestanding", "-fno-pie",
++             "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin",
++             "-nostdlib", "-MMD", "-I" + str(out), "-I" + str(pico / "libc/include"),
++             "-include", str(out / "picolibc.h")]
+     helpers = ("umodsi3 udivsi3 divsi3 modsi3 lshrdi3 muldi3 divdi3 ashldi3 ashrdi3 "
+                "udivmoddi4 clzsi2 ctzsi2 clzdi2 ctzdi2 udivdi3 umoddi3 moddi3 ucmpdi2").split()
+     groups = [
+@@ -65,7 +54,7 @@ def main() -> int:
+         objects = []
+         for src in sources:
+             obj = out / (src.stem + ".o")
+-            command = [cc, *RV32_CODE_FLAGS, *RUNTIME_FLAGS, *paths, *includes, "-c", str(src), "-o", str(obj)]
++            command = [cc, *flags, *includes, "-c", str(src), "-o", str(obj)]
+             subprocess.run(command, check=True)
+             commands.append(command)
+             objects.append(obj)

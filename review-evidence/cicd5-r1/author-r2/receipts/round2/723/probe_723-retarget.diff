@@ -1,0 +1,15 @@
+2c2,3
+< # Probe issue #723's fix and gate: the flag list the runtime builder derives, and
+---
+> # R976-1's probe_723.sh, retargeted at the head that removed code_generation (two steps changed,
+> # marked RETARGETED; every plant is the reviewer's). Probe issue #723's fix and gate: the flag list the runtime builder derives, and
+46c47,48
+< head = [*runtime.code_generation(RV32_FLAGS), *runtime.RUNTIME_FLAGS]
+---
+> from ctrl_build import RV32_CODE_FLAGS  # RETARGETED: the runtime takes RV32_CODE_FLAGS whole
+> head = [*RV32_CODE_FLAGS, *runtime.RUNTIME_FLAGS]
+73c75,76
+< sed -i 's|            if not (flag.startswith(("-W", "-std=", "-D")) or flag in ("-pedantic", "-fstack-usage"))\]|            if flag.startswith("-m") or flag == "-Os"]|' "$builders/ctrl_image_runtime.py"
+---
+> # RETARGETED: the same widened filter (keep only -m... and -Os), applied where the runtime now takes its flags.
+> sed -i 's|\*RV32_CODE_FLAGS, \*RUNTIME_FLAGS|*(flag for flag in RV32_CODE_FLAGS if flag.startswith("-m") or flag == "-Os"), *RUNTIME_FLAGS|' "$builders/ctrl_image_runtime.py"

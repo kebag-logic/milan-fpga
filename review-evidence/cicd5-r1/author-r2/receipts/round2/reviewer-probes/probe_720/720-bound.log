@@ -1,0 +1,60 @@
+[FAIL] test_sim_pool.py: NO VERDICT within 1 s
+[PASS] direct-copy-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[FAIL] make-copy-SIGINT-active: NO VERDICT within 1 s
+[FAIL] make-copy-SIGINT-repeated: NO VERDICT within 1 s
+[FAIL] make-copy-SIGINT-child-exit: NO VERDICT within 1 s
+[FAIL] make-copy-SIGTERM-active: NO VERDICT within 1 s
+[FAIL] make-copy-SIGTERM-repeated: NO VERDICT within 1 s
+[FAIL] make-copy-SIGTERM-child-exit: NO VERDICT within 1 s
+[FAIL] make-copy-normal-drain: NO VERDICT within 1 s
+[FAIL] make-flush-SIGINT-active: NO VERDICT within 1 s
+[FAIL] make-flush-SIGINT-repeated: NO VERDICT within 1 s
+[PASS] make-flush-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[FAIL] make-flush-SIGTERM-active: NO VERDICT within 1 s
+[FAIL] make-flush-SIGTERM-repeated: NO VERDICT within 1 s
+[FAIL] make-flush-SIGTERM-child-exit: NO VERDICT within 1 s
+[FAIL] make-flush-normal-drain: NO VERDICT within 1 s
+sim_pool runner tests: 14 of 29 runs FAILED
+diff --git a/scripts/run_sim_pool_tests.sh b/scripts/run_sim_pool_tests.sh
+index aeb94d51d2..f5183d1fc2 100755
+--- a/scripts/run_sim_pool_tests.sh
++++ b/scripts/run_sim_pool_tests.sh
+@@ -41,8 +41,8 @@ fi
+ 
+ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ TESTS="$ROOT/tb/verilator/milan_dp"
+-ARMS_BOUND=1800
+-CONTROL_BOUND=300
++ARMS_BOUND=1
++CONTROL_BOUND=1
+ 
+ failed=0
+ 

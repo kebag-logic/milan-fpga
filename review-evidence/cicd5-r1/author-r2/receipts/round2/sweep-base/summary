@@ -1,0 +1,26 @@
+head 287bf06fd940cfafd5199f67ca925ea182d9aa63
+docs-check 00 actions/checkout@v4 SKIPPED :: a uses: action
+docs-check 01 Build the validated HDL reference rc=0 3s :: Wrote: $VALIDATION_STORAGE/cicd5/sweep-r2/base/runner-temp/docs-check-01/milan-hdl-reference/index.html
+docs-check 02 Upload the HDL reference HTML SKIPPED :: a uses: action
+docs-check 03 Install the python gate dependencies rc=0 0s :: [notice] To update, run: pip install --upgrade pip
+docs-check 04 Cache the pinned Markdown renderer downloads SKIPPED :: a uses: action
+docs-check 05 Install the pinned Markdown renderer rc=0 0s :: [notice] To update, run: pip install --upgrade pip
+docs-check 06 Install diagram gate dependencies SKIPPED :: installs apt packages with sudo
+docs-check 07 Link health, wording, dead-reference and local-info gate rc=0 12s :: docs_check: 0 finding(s) across 226 md files + 1972 scrubbed text files, scrub self-test 23/23, routing arms 4/4 [git ls-files]
+docs-check 08 Added-line em-dash gate rc=0 3s :: check_em_dash: 0 finding(s) over 0 added line(s) in 0 changed Markdown page(s), 0 mirrored label(s) exempt, arms 339/339 [287bf06f..HEAD]
+docs-check 09 Concise audience documentation gate rc=0 1s :: gPTP documentation selftest: OK (30 controls)
+docs-check 10 Audience diagram no-drift gate rc=0 2s :: time-sync diagram selftest: OK (source, status, XML, raster)
+docs-check 11 Product solution source-fact gate rc=0 7s :: solution documentation selftest: OK (47 mutation controls)
+docs-check 12 Verified submodule documentation gate rc=0 2s :: submodule documentation selftest: OK (table and diagram controls)
+docs-check 13 HDL timing diagram no-drift gate rc=1 0s :: gen_wavedrom: the 'wavedrom' package is missing — python3 -m venv /tmp/wd && /tmp/wd/bin/pip install wavedrom, then run this script with /tmp/wd/bin/python3
+docs-check 14 Published diagram PNG gate rc=0 8s :: diagram PNG selftest: OK (6 rasters, 28 mutation controls)
+docs-check 15 Milan feature-status consistency gate rc=0 2s :: feature_status: 0 finding(s)
+docs-check 16 Traceability matrix no-drift gate rc=0 2s :: traceability matrix up to date (84 modules, 0 untested <= ratchet 0, 0 archived)
+docs-check 17 Fetch the builder source dependencies rc=0 0s :: 
+docs-check 18 Imported gPTP documentation gate rc=0 2s :: make: Leaving directory '$VALIDATION_STORAGE/cicd5/sweep-r2/base/clone/gptp-processor'
+docs-check 19 Code-quality measurement self-tests rc=0 0s :: 18 checks: 18 PASS, 0 FAIL
+docs-check 20 Install the pinned sv2v release SKIPPED :: installs into /usr/local/bin with sudo; the host's pinned sv2v is on PATH
+docs-check 21 Bare-metal scope gate rc=0 79s :: baremetal-only selftest: PASS (867 arm(s))
+docs-check 22 Cache the pinned RV32 SDK SKIPPED :: a uses: action
+docs-check 23 Install and verify the pinned RV32 SDK SKIPPED :: installs into the host's shared SDK tree; that tree is used as installed
+docs-check 24 Compiler-absent firmware controls rc=0 984s :: GATE 1b PASS; 1 NOT RUN; 0 actual firmware compiler invocations

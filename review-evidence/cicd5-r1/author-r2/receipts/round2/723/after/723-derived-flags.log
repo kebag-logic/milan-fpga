@@ -1,0 +1,4 @@
+head flags: ['-march=rv32i', '-mabi=ilp32', '-ffreestanding', '-fno-stack-protector', '-Os', '-fno-pie', '-fno-common', '-ffunction-sections', '-fdata-sections', '-fno-builtin', '-nostdlib', '-MMD']
+added over the base list: ['-fno-stack-protector']
+lost from the base list: []
+dropped from RV32_FLAGS: ['-DNDEBUG', '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fstack-usage', '-DCTRL_MBX_BASE=0x80000000u']

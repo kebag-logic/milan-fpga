@@ -1,0 +1,4 @@
+COMPILE: plant_unspelled.py:7 (build) compiles with flags that are not one of ctrl_build's RV32_CODE_FLAGS, RV32_FLAGS, SPLIT_RV32_FLAGS taken whole by name; star one, or state why in COMPILES
+UNSTATED: plant_unspelled.py:7 (build) spells code-generation flag(s) ['-Os']; take them from ctrl_build, or state why in STATED
+check_rv32_flags: 2 finding(s) over 76 modules
+?? sw/firmware/ctrl/test/plant_unspelled.py

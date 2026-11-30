@@ -1,0 +1,45 @@
+Exception ignored while calling deallocator <function Popen.__del__ at 0x7fd833b92e50>:
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/subprocess.py", line 1132, in __del__
+    def __del__(self, _maxsize=sys.maxsize, _warn=warnings.warn):
+  File "$VALIDATION_STORAGE/cicd5/probes-r2/clone/tb/verilator/milan_dp/test_sim_pool.py", line 417, in <lambda>
+    signal.signal(signal.SIGTERM, lambda signo, _frame: sys.exit(128 + signo))
+SystemExit: 143
+diff --git a/scripts/run_sim_pool_tests.sh b/scripts/run_sim_pool_tests.sh
+index aeb94d51d2..34d1056a86 100755
+--- a/scripts/run_sim_pool_tests.sh
++++ b/scripts/run_sim_pool_tests.sh
+@@ -42,7 +42,7 @@ fi
+ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ TESTS="$ROOT/tb/verilator/milan_dp"
+ ARMS_BOUND=1800
+-CONTROL_BOUND=300
++CONTROL_BOUND=20
+ 
+ failed=0
+ 
+diff --git a/tb/verilator/milan_dp/Makefile b/tb/verilator/milan_dp/Makefile
+index 7fb8bc2dc6..501f1e7353 100644
+--- a/tb/verilator/milan_dp/Makefile
++++ b/tb/verilator/milan_dp/Makefile
+@@ -628,7 +628,7 @@ ax1x1: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
+ # feeds the ROM generator, the -G that builds the gateware and the -D that
+ # tells the harness what it is driving. The recipe is run by its path, so no
+ # package on PYTHONPATH can stand in for it.
+-CLOCK_RECIPE = $(CURDIR)/../nvm_capture_cpu/recipe.py
++CLOCK_RECIPE = ../nvm_capture_cpu/recipe.py
+ AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' $(CLOCK_RECIPE))
+ # TAKE THE STATUS, as for pp_srcs.py above: without it an unreadable recipe
+ # elaborates MILAN_CLK_FREQ_HZ from an empty string.
+diff --git a/tb/verilator/milan_dp/test_sim_pool.py b/tb/verilator/milan_dp/test_sim_pool.py
+index 99adc9942c..c3d823886b 100644
+--- a/tb/verilator/milan_dp/test_sim_pool.py
++++ b/tb/verilator/milan_dp/test_sim_pool.py
+@@ -299,7 +299,6 @@ class Scenario:
+         (#720). A pidfd is kept on the leg when it holds, and on its descendant,
+         which always holds: both are then certainly alive, so the pid cannot have
+         been reused."""
+-        self.wait_for_announcement()
+         news = json.loads(self.announcements.readline())
+         alive = [news["descendant"]] if news["descendant"] is not None else []
+         if news["holds"]:

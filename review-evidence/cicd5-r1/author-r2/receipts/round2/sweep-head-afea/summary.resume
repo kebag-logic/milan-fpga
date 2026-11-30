@@ -1,0 +1,11 @@
+head afea16b000c18b775e2a590bba392de36c05b819
+docs-check 39 Python idiom gate rc=0 26s :: 54 checks: 54 PASS, 0 FAIL
+docs-check 40 Shell idiom gate rc=0 1s :: 48 checks: 48 PASS, 0 FAIL
+docs-check 41 CI event and SHA contract gate rc=0 531s :: selftest: PASS (2441 contract items, 6222 arms)
+docs-check 50 Entity shape gate rc=0 111s :: RESULT: PASS
+docs-check 52 Mailbox contract freshness gate rc=0 13s :: selftest: 0 arm(s) failed
+docs-check 53 Datapath leg runner tests rc=0 55s :: sim_pool runner tests: PASS (test_sim_pool.py and 28 backpressure controls)
+docs-check 54 RV32 builder flag gate rc=0 11s :: selftest: 0 arm(s) failed
+docs-check 55 CI scheduling and evidence controls rc=0 52s :: mutant stage: all controls PASS
+docs-check 56 CI command-table gate rc=0 240s :: selftest: 0 arm(s) failed
+done

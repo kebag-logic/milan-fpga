@@ -1,0 +1,3 @@
+  note cron `17 1 * * *` renders 01:17 UTC; the policy page states both
+  FAIL .github/workflows/docs.yml: job `docs-check` step 53 (`Mailbox contract freshness gate`) script is not the canonical form: line 1 must be 'python3 sw/mailbox/gen_mailbox.py --check --crosscheck' (found 'python3 sw/mailbox/gen_mailbox.py --check'); 2 line(s) expected, 2 found
+ci_events: 1 finding(s) over 2441 contract item(s)
