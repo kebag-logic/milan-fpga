@@ -492,24 +492,6 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
 
-      # CI command-table gate (#838): ci/image/command-table.json and the syntax
-      # census bound every command, construct and script a workflow reaches, and
-      # ci_tool_inventory.py --check walks them all and derives the tool inventory
-      # again, so an unclassified command, an undeclared script or a stale digest
-      # fails the pull request that made it. The walker parses shell with the
-      # checksum-pinned shfmt the source lock names (host_tools), which
-      # prepare_parser.py fetches outside the checkout. ci_differential.py --check
-      # refuses a walker, fixture or census change that no run in the CI image
-      # measured, and --list names every stale or missing row of the table.
-      - name: CI command-table gate
-        run: |
-          set -euo pipefail
-          python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"
-          CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check
-          python3 scripts/ci_differential.py --check
-          python3 scripts/ci_command_table_pins.py --list
-          python3 scripts/ci_command_table_pins.py --selftest
-
       # Mailbox contract freshness gate (#922): docs/reference/MAILBOX_CONTRACT.md
       # and the held rows of FR_NFR 3.4.1's response-margin table are generated
       # from sw/mailbox/mailbox.yaml. --check regenerates them in memory and
@@ -555,6 +537,26 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
+
+      # CI command-table gate (#838): ci/image/command-table.json and the syntax
+      # census bound every command, construct and script a workflow reaches, and
+      # ci_tool_inventory.py --check walks them all and derives the tool inventory
+      # again, so an unclassified command, an undeclared script or a stale digest
+      # fails the pull request that made it. The walker parses shell with the
+      # checksum-pinned shfmt the source lock names (host_tools), which
+      # prepare_parser.py fetches outside the checkout. ci_differential.py --check
+      # refuses a walker, fixture or census change that no run in the CI image
+      # measured, and --list names every stale or missing row of the table. It runs
+      # after the scheduling controls, behind the generator's inventory fetch
+      # (tsn-c-stack): the walk reads every suite Makefile.
+      - name: CI command-table gate
+        run: |
+          set -euo pipefail
+          python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"
+          CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check
+          python3 scripts/ci_differential.py --check
+          python3 scripts/ci_command_table_pins.py --list
+          python3 scripts/ci_command_table_pins.py --selftest
 
 
   # ==========================================================================

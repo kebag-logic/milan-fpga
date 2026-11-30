@@ -1186,15 +1186,6 @@ CARRIER_STEP_LISTS = {
              'python3 scripts/gen_register_reference.py --selftest',
              'python3 docs/diagrams/memory_map.gen.py --check',
          )},
-        {"name": "CI command-table gate",
-         "run": (
-             'set -euo pipefail',
-             'python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"',
-             'CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check',
-             'python3 scripts/ci_differential.py --check',
-             'python3 scripts/ci_command_table_pins.py --list',
-             'python3 scripts/ci_command_table_pins.py --selftest',
-         )},
         {"name": "Mailbox contract freshness gate",
          "run": (
              'python3 sw/mailbox/gen_mailbox.py --check --crosscheck',
@@ -1226,6 +1217,15 @@ CARRIER_STEP_LISTS = {
              'python3 scripts/ci_workflow_plan_selftest.py',
              'python3 scripts/ci_manifest_selftest.py',
              'python3 scripts/mutant_stage.py --selftest',
+         )},
+        {"name": "CI command-table gate",
+         "run": (
+             'set -euo pipefail',
+             'python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"',
+             'CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check',
+             'python3 scripts/ci_differential.py --check',
+             'python3 scripts/ci_command_table_pins.py --list',
+             'python3 scripts/ci_command_table_pins.py --selftest',
          )},
     ),
     (DOCS, "wire-accountability"): (

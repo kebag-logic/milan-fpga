@@ -433,29 +433,20 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
         id: gate_51
-      - name: CI command-table gate
-        run: |
-          set -euo pipefail
-          python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"
-          CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check
-          python3 scripts/ci_differential.py --check
-          python3 scripts/ci_command_table_pins.py --list
-          python3 scripts/ci_command_table_pins.py --selftest
-        id: gate_52
       - name: Mailbox contract freshness gate
         run: |
           python3 sw/mailbox/gen_mailbox.py --check --crosscheck
           python3 sw/mailbox/gen_mailbox.py --selftest
-        id: gate_53
+        id: gate_52
       - name: RV32 builder flag gate
         run: |
           python3 sw/firmware/ctrl/test/check_rv32_flags.py
           python3 sw/firmware/ctrl/test/check_rv32_flags.py --selftest
-        id: gate_55
+        id: gate_54
       - name: Fetch inventory dependencies
         run: |
           git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
-        id: ci_step_55
+        id: ci_step_54
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -473,6 +464,15 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
+        id: gate_55
+      - name: CI command-table gate
+        run: |
+          set -euo pipefail
+          python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"
+          CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check
+          python3 scripts/ci_differential.py --check
+          python3 scripts/ci_command_table_pins.py --list
+          python3 scripts/ci_command_table_pins.py --selftest
         id: gate_56
       - name: Record executed gate outcomes
         if: ${{ always() }}
@@ -1072,7 +1072,7 @@ jobs:
         id: gate_28
       - name: Datapath leg runner tests
         run: scripts/run_sim_pool_tests.sh
-        id: gate_54
+        id: gate_53
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
