@@ -593,7 +593,8 @@ def advertisement_mutants(mutant: type) -> tuple:
         m("plat-phy-outcome-on-unadvertised", PHY, OUTCOME,
           OUTCOME.replace("phy->adv == 0u", "(phy->adv & CTRL_PLAT_PHY_ADV_OWED) == 0u"), "platboot1",
           "PlatPhy.P18OnlyAMissingGigabitLinkOwesARestart", "P18 a PHY the advertisement is not for owes no restart"),
-    ) + bmcr_mutants(mutant) + speeds_mutants(mutant) + readout_mutants(mutant) + unread_mutants(mutant)
+    ) + bmcr_mutants(mutant) + speeds_mutants(mutant) + readout_mutants(mutant) + unread_mutants(mutant) + \
+        full_duplex_mutants(mutant)
 
 
 #: THE SPEEDS (#1032), as ctrl_plat_phy.c holds them: register 4's write, the modes below 1000 Mb/s it names, the
@@ -683,9 +684,10 @@ def bmcr_mutants(mutant: type) -> tuple:
           also=(("platboot1", P23, "P23 an isolated PHY is published down"),)),
         m("plat-phy-reset-negotiates", PHY, NEGOTIATING, NEGOTIATING.replace(" | CTRL_PLAT_PHY_BMCR_RESET", ""),
           "platboot1", P22, "P22 the boot's first poll restarts a PHY not negotiating, case 4"),
+        # THE FULL DUPLEX RULE also publishes P23's forced 100 Mb/s link down on its 1000 Mb/s MAC, so the forced
+        # decision's own mark is the renegotiation it counts
         m("plat-phy-forced-published", PHY, FORCED, "if (false) {", "platboot1", P23,
-          "P23 a forced mode on a PHY the advertisement is for is published down",
-          also=(("platboot1", P23, "P23 the forced link a lost restart left is published down"),)),
+          "P23 its renegotiation is counted"),
         m("plat-phy-forced-on-unadvertised", PHY, FORCED, FORCED.replace("phy->adv != CTRL_PLAT_PHY_ADV_NONE && ", ""),
           "platboot1", P23, "P23 a PHY the advertisement is not for: the forced mode BMCR names"),
     )
@@ -775,11 +777,44 @@ def unread_mutants(mutant: type) -> tuple:
           P33, "P33 and owes no restart"),
         # THE REASON where negotiation agreed: 100BASE-TX full duplex in both pages read as none in common, and both
         # 1000BASE-T receivers OK read as still training
-        m("plat-phy-reason-misses-the-100-mode", PHY, "& (uint32_t)d[DUMP_ANLPAR] & below(phy)) == 0u) {",
-          "& (uint32_t)d[DUMP_ANLPAR] & 0u) == 0u) {", "platboot1", P34,
+        m("plat-phy-reason-misses-the-100-mode", PHY, "if (!gig && (pages & below(phy)) == 0u) {",
+          "if (!gig && (pages & 0u) == 0u) {", "platboot1", P34,
           "P34 100BASE-TX full duplex in both pages, the link not up"),
         m("plat-phy-reason-ignores-the-receivers", PHY,
           "return gig && ((uint32_t)d[DUMP_GSTAT] & 0x3000u) != 0x3000u ? \"TRAINING\" : \"DOWN\";",
           "return gig ? \"TRAINING\" : \"DOWN\";", "platboot1", P34,
           "P34 1000BASE-T with both receivers OK, the link not up"),
+    )
+
+
+#: THE FULL DUPLEX RULE (ctrl_plat_phy.c, #1032): the rule, and the MAC's speeds it names.
+FULL_DUPLEX = ("\tif ((status & CTRL_PLAT_PHY_LINK_UP) != 0u && phy->adv != CTRL_PLAT_PHY_ADV_NONE && "
+               "!named(phy, status)) {\n\t\tstatus = 0u;\n"
+               "\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n\t}\n")
+NAMED_100 = "(below(phy) != 0u && status == up(CTRL_PLAT_PHY_SPEED_100, 1u))"
+HALF_1000 = " ||\n\t\t\t\t  ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_HALF) != 0u;"
+P35 = "PlatPhy.P35AHalfDuplexLinkIsAFault"
+
+
+def full_duplex_mutants(mutant: type) -> tuple:
+    """THE FULL DUPLEX RULE (the manager's ruling of 2026-11-30), one defect a decision: a half-duplex link published
+    up, refused but never negotiated again, named NOCOMMON (at 100 and at 1000 Mb/s), and a 100 Mb/s link taken on a
+    MAC that runs at 1000 Mb/s alone."""
+    m = mutant
+    return (
+        # each plant keeps named() and its parameter in use: a function or parameter left unused fails the build
+        # (-Werror), which the campaign counts an escape
+        m("plat-phy-half-duplex-published", PHY, FULL_DUPLEX,
+          FULL_DUPLEX.replace("(status & CTRL_PLAT_PHY_LINK_UP) != 0u && phy->adv != CTRL_PLAT_PHY_ADV_NONE && ",
+                              "false && "),
+          "platboot1", P35, "P35 a half-duplex link is published down, never up"),
+        m("plat-phy-half-duplex-not-negotiated-again", PHY, FULL_DUPLEX,
+          FULL_DUPLEX.replace("\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n", ""),
+          "platboot1", P35, "P35 and the advertisement is owed again with its restart"),
+        m("plat-phy-reason-half-duplex-as-nocommon", PHY, 'return half ? "HALFDUPLEX" : "NOCOMMON";',
+          'return half ? "NOCOMMON" : "NOCOMMON";', "platboot1", P35, "P35 THE REASON names it HALFDUPLEX"),
+        m("plat-phy-reason-misses-1000-half-duplex", PHY, HALF_1000, ";", "platboot1", P35,
+          "P35 a 1000BASE-T half-duplex negotiation is HALFDUPLEX"),
+        m("plat-phy-full-duplex-ignores-the-mac", PHY, NAMED_100, NAMED_100.replace("below(phy) != 0u", "phy != NULL"),
+          "platboot1", P35, "P35 a 100BASE-TX link on a 1000 Mb/s MAC is published down"),
     )

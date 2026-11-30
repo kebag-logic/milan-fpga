@@ -113,6 +113,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - An inline tap's port faulted the default type.
 - `milan_phy` prints the PHY's registers and a reason.
 - With no PHY found, it answers at once.
+- A half-duplex link is a fault, never published up.
+- The poll then writes register 4 again and restarts.
 - The 8x8 images ledger half a tile more.
 
 ## Unreleased - pins 3ce71b76 and a795471c

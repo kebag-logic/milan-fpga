@@ -350,6 +350,8 @@ void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy);
 //   SILENT    negotiation incomplete and no link partner seen negotiating (ANER's 6.0 clear, 28.2.4.1.6)
 //   PAGES     negotiation incomplete with a partner that negotiates (28.2.3)
 //   MSFAULT   a MASTER-SLAVE configuration fault (10.15, 40.5.1.2)
+//   HALFDUPLEX negotiation complete on a half-duplex mode alone: a write of the advertisement the PHY dropped
+//             (THE FULL DUPLEX RULE)
 //   NOCOMMON  negotiation complete, no full-duplex mode shared with the partner's pages (5, 10; 28B.3)
 //   TRAINING  negotiation complete on 1000BASE-T and no link: a receiver not OK (10.13, 10.12; 40.4.2.4)
 //   DOWN      none of these: the link is coming up, or a register was unacknowledged

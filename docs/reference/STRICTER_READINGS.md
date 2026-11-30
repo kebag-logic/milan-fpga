@@ -67,6 +67,8 @@ See the [gPTP plane](../design/GPTP_PLANE.md#one-bus-at-both-speeds) for asCapab
 
 A partner with neither full-duplex mode gets no link.
 
+A half-duplex result is a fault: the poll negotiates again.
+
 `MAC_STATUS` then reports the link down, so the fault is visible.
 
 The console's `milan_phy` names the reason.

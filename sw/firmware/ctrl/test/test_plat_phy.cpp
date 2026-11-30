@@ -13,9 +13,11 @@
 //   P3  a loss latched while the link was published up is published first,
 //       link down, and the second BMSR read publishes the current state in
 //       the same poll; a sustained loss publishes link down until it ends
-//   P4  the resolved mode: 1000BASE-T full and half, 100 and 10 full and
-//       half, incomplete negotiation and a master-slave fault, each the
-//       release's word (the forced modes are P23's)
+//   P4  the resolved mode: 1000BASE-T full, 100 and 10 full and half on a
+//       10/100 PHY, incomplete negotiation and a master-slave fault, each the
+//       release's word (the forced modes are P23's); 1000BASE-T half duplex,
+//       on a PHY the advertisement is for, is link down (THE FULL DUPLEX
+//       RULE, P35)
 //   P5  an unacknowledged read, a NAKed register and an all-ones BMSR are
 //       link down, never a mode
 //   P6  every frame a Clause-22 read of the release's registers in its order,
@@ -120,9 +122,17 @@
 //       1000BASE-T with both receivers OK (40.5.1.1, register 10 bits 13
 //       and 12); TRAINING only while a receiver is not OK
 //   P33 THE OUTCOME at 100 Mb/s judges only what it read: on an
-//       advertisement the PHY did not take, a mode it does not name is no
-//       restart; a partner page (register 5) not acknowledged resolves no
-//       link and owes no restart
+//       advertisement the PHY did not take, no mode in common is no restart;
+//       a partner page (register 5) not acknowledged resolves no link and
+//       owes no restart
+//   P35 THE FULL DUPLEX RULE (#1032; IEEE 802.1BA, IEEE 802.1AS-2020 clause
+//       11's full-duplex point-to-point link): the advertisement names full
+//       duplex alone, so a half-duplex link can only follow a write the PHY
+//       dropped. It is published down, THE REASON names HALFDUPLEX, and the
+//       next poll writes register 4 again and restarts negotiation; once the
+//       PHY holds the advertisement the full-duplex link is published. A
+//       100BASE-TX link on a MAC that runs at 1000 Mb/s alone is no mode the
+//       advertisement names either
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -146,7 +156,7 @@ constexpr ctrl_plat_phy_bus kBus = {0xf0002004u, 0xf0002008u, 0xf000201cu, 0u};
 // THE SPEEDS (#1032): the same bus on a MAC that runs at 100 Mb/s too
 constexpr ctrl_plat_phy_bus kBus100 = {0xf0002004u, 0xf0002008u, 0xf000201cu, 1u};
 constexpr std::int32_t kRoom = 2000;   // a call's room: THE SHARE's 2.0 ms
-constexpr std::uint32_t kGigFull = 13u, kGigHalf = 5u, kFull100 = 11u, kHalf100 = 3u, kFull10 = 9u, kHalf10 = 1u;
+constexpr std::uint32_t kGigFull = 13u, kFull100 = 11u, kHalf100 = 3u, kFull10 = 9u, kHalf10 = 1u;
 
 // The arming clock, the poll's pace: each read `step` microseconds after the last (0: a clock that stands, as F1's
 // model's does between its advances).
@@ -286,7 +296,7 @@ TEST_F(PlatPhy, P4ResolvedModesAreTheReleases) {
     peer.regs[9] = 0x0100u;   // 1000BASE-T half duplex advertised, and the partner's alone
     peer.regs[10] = 0x0400u;
     next();
-    EXPECT_EQ(peer.word, kGigHalf) << "P4 1000BASE-T half duplex";
+    EXPECT_EQ(peer.word, 0u) << "P4 1000BASE-T half duplex on a PHY the advertisement is for is link down (P35)";
     // MII: no extended status register, the PHY's own advertisement (the boot wrote the gigabit PHY's)
     peer.regs[1] = 0x0024u;
     peer.regs[4] = 0x01e1u;
@@ -1408,16 +1418,14 @@ TEST_F(PlatPhy, P32AReadoutAskedAgainMidDumpCompletesOnce) {
 
 TEST_F(PlatPhy, P33TheOutcomeJudgesOnlyWhatItRead) {
     // the PHY drops writes to register 4, so it keeps its own advertisement, every mode, and the boot's check
-    // fails; the partner offers 100BASE-TX half duplex alone (Table 28B-1 bit 7), a mode the advertisement does not
-    // name, and no 1000BASE-T
+    // fails; the partner's base page offers no mode at all, and no 1000BASE-T
     peer.ignored = 4u;
-    peer.regs[5] = 0x0081u;
+    peer.regs[5] = 0x0001u;
     peer.regs[10] = 0x0000u;
     arm(kBus100);
     (void)poll(now);
     EXPECT_NE(phy.adv, 0u) << "P33 the advertisement the PHY did not take stays unverified";
-    // THE OUTCOME does not judge this link; the word the poll publishes for it is the PHY's own negotiation, and not
-    // this check's (the composition records it for #1032's review)
+    EXPECT_EQ(peer.word, 0u) << "P33 no mode in common is no link";
     EXPECT_EQ(phy.renegotiations, 0u) << "P33 THE OUTCOME counts no restart on an unverified advertisement";
     // the PHY takes it again; then a poll whose read of the partner's base page is not acknowledged
     peer.ignored = 32u;
@@ -1465,6 +1473,56 @@ TEST_F(PlatPhy, P34TheReasonIsDownWhereNegotiationAgreed) {
         dump(*this);
         EXPECT_STREQ(ctrl_plat_phy_reason(&phy), c.why) << c.what;
     }
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+
+TEST_F(PlatPhy, P35AHalfDuplexLinkIsAFault) {
+    // P33's PHY: it drops writes to register 4 and keeps its own advertisement, every mode; the partner offers
+    // 100BASE-TX half duplex alone (Table 28B-1 bit 7) and no 1000BASE-T
+    peer.ignored = 4u;
+    peer.regs[5] = 0x0081u;
+    peer.regs[10] = 0x0000u;
+    arm(kBus100);
+    (void)poll(now);
+    EXPECT_EQ(peer.word, 0u) << "P35 a half-duplex link is published down, never up";
+    EXPECT_EQ(phy.adv, CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE)
+        << "P35 and the advertisement is owed again with its restart";
+    EXPECT_EQ(phy.renegotiations, 0u) << "P35 which THE OUTCOME's count does not take";
+    dump(*this);
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "HALFDUPLEX") << "P35 THE REASON names it HALFDUPLEX";
+    const std::size_t frames = peer.frames.size();
+    const unsigned restarts = peer.restarts;
+    next();
+    bool rewrote = false;
+    for (const phy_peer::Frame& f : writes_since(frames)) rewrote = rewrote || f.reg == 4u;
+    EXPECT_TRUE(rewrote) << "P35 the next poll writes register 4 again";
+    EXPECT_EQ(peer.restarts, restarts + 1u) << "P35 and restarts negotiation";
+    EXPECT_EQ(peer.word, 0u) << "P35 a link that stays half duplex stays down";
+    // the PHY takes the write again, and the partner offers 100BASE-TX full duplex
+    peer.ignored = 32u;
+    peer.regs[5] = 0x0101u;
+    next();
+    next();
+    EXPECT_EQ(peer.word, kFull100) << "P35 the full-duplex link is published once the PHY holds the advertisement";
+    // a MAC that runs at 1000 Mb/s alone, on a PHY that keeps its own register 4: 100BASE-TX is no mode it names
+    peer.gigabit(7u);
+    peer.ignored = 4u;
+    peer.regs[5] = 0x0101u;
+    peer.regs[10] = 0x0000u;
+    arm(kBus);
+    (void)poll(now);
+    EXPECT_EQ(peer.word, 0u) << "P35 a 100BASE-TX link on a 1000 Mb/s MAC is published down";
+    // a 1000BASE-T half-duplex negotiation, as a dropped write of register 9 leaves it, is HALFDUPLEX too: the poll
+    // may write 4 and 9, so the dump's registers are set again after it, as P27's are
+    peer.regs[1] = 0x0129u;    // negotiation complete, the link down
+    next();
+    peer.regs[0] = 0x1000u;
+    peer.regs[9] = 0x0100u;    // 1000BASE-T half duplex alone
+    peer.regs[10] = 0x0400u;   // and the partner's
+    peer.regs[5] = 0x0001u;
+    dump(*this);
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "HALFDUPLEX") << "P35 a 1000BASE-T half-duplex negotiation is HALFDUPLEX";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 

@@ -119,6 +119,14 @@ static uint32_t below(const struct ctrl_plat_phy *phy)
 	return phy->bus.mac_100 != 0u ? CTRL_PLAT_PHY_ANAR_100_FULL : 0u;
 }
 
+// THE FULL DUPLEX RULE: the modes THE ADVERTISEMENT names, the only ones the MAC runs at: 1000BASE-T full duplex,
+// and 100BASE-TX full duplex where the MAC runs at 100 Mb/s too (THE SPEEDS).
+static bool named(const struct ctrl_plat_phy *phy, uint32_t status)
+{
+	return status == up(CTRL_PLAT_PHY_SPEED_1000, 1u) ||
+	       (below(phy) != 0u && status == up(CTRL_PLAT_PHY_SPEED_100, 1u));
+}
+
 // Register 9.10 THE PREFERENCE writes: the port type it holds, the PHY's own until 9 is first read.
 static uint32_t port_type(const struct ctrl_plat_phy *phy, uint32_t gctrl)
 {
@@ -352,6 +360,15 @@ static void take(struct ctrl_plat_phy *phy)
 			next = CTRL_PLAT_PHY_ADV_ABILITY;
 		}
 	}
+	// THE FULL DUPLEX RULE (#1032): AVB runs on full duplex alone (IEEE 802.1BA; IEEE 802.1AS-2020 clause 11's
+	// full-duplex point-to-point link), so the advertisement names no other mode. On a PHY it is for, a link up in a
+	// mode it does not name, half duplex above all, can only follow a write the PHY dropped: published down, and the
+	// advertisement owed again with its restart. Not counted: `renegotiations` counts THE OUTCOME's and THE
+	// PREFERENCE's restarts, and THE REASON names this one (HALFDUPLEX)
+	if ((status & CTRL_PLAT_PHY_LINK_UP) != 0u && phy->adv != CTRL_PLAT_PHY_ADV_NONE && !named(phy, status)) {
+		status = 0u;
+		phy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;
+	}
 	if (owed) {
 		renegotiate(phy);
 	}
@@ -432,8 +449,12 @@ const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy)
 		return "MSFAULT";
 	}
 	const bool gig = ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_FULL) != 0u;
-	if (!gig && ((uint32_t)d[DUMP_ANAR] & (uint32_t)d[DUMP_ANLPAR] & below(phy)) == 0u) {
-		return "NOCOMMON";
+	const uint32_t pages = (uint32_t)d[DUMP_ANAR] & (uint32_t)d[DUMP_ANLPAR];
+	if (!gig && (pages & below(phy)) == 0u) {
+		// no mode the advertisement names in common; a half-duplex one there is THE FULL DUPLEX RULE's fault
+		const bool half = (pages & (CTRL_PLAT_PHY_AN_100_HALF | CTRL_PLAT_PHY_AN_10_HALF)) != 0u ||
+				  ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_HALF) != 0u;
+		return half ? "HALFDUPLEX" : "NOCOMMON";
 	}
 	return gig && ((uint32_t)d[DUMP_GSTAT] & 0x3000u) != 0x3000u ? "TRAINING" : "DOWN";
 }
