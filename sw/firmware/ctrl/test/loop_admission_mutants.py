@@ -74,6 +74,9 @@ def order_mutants(kind: Callable[..., T]) -> tuple[T, ...]:
         # the stated take left on the cap the rotation zeroed, so it takes nothing while records are held to it
         kind("admission-cap-not-given", LOOP_C, "\t\tl->rx_cap = due;\n", "",
              "port", L29C, "L29c the stated channel is given its due where the rotation zeroed the cap"),
+        # the stated take given a cap short of its due, so records held to it are taken one a pass
+        kind("admission-cap-short", LOOP_C, "\t\tl->rx_cap = due;\n", "\t\tl->rx_cap = 1u;\n",
+             "port", L29C, "L29c the stated channel is given its due where the rotation zeroed the cap"),
         # one record a pass in place of its due
         kind("admission-due-one", LOOP_C, TAKE, TAKE.replace("ch, due,", "ch, 1u,"),
              "port", L29C, "L29c a pass with room takes the stated channel's due"),
