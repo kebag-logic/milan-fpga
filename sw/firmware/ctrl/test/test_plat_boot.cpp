@@ -134,6 +134,9 @@
 //       PHY holds it, and ---- for one the PHY did not acknowledge
 //       (IEEE 802.3 22.2.4 for each register's meaning); only the bare
 //       command is a readout
+//   L9  THE PHY READOUT with no PHY found answers at once, FOUND=0 and
+//       WHY=NOPHY with no register (there is no PHY to read), and the console
+//       then serves the next line
 //   B28 an image with no PHY to poll answers milan_phy with PHY=none
 
 #ifndef PLAT_TEST_LINK_RESET
@@ -1703,6 +1706,23 @@ TEST_F(Phy, L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder) {
     EXPECT_NE(r[9] & 0x0200u, 0u) << "L8 R09 bit 9: 1000BASE-T full duplex advertised (40.5.1.1)";
     EXPECT_EQ(ask("milan_phy x\r", 40u), "?\r\n") << "L8 a longer line is refused";
     EXPECT_EQ(ctrl_plat.phy.dumps, dumps + 1u) << "L8 and takes no dump";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(Phy, L9TheReadoutAnswersAtOnceWithNoPhyFound) {
+    peer.acknowledge = false;   // no PHY answers PHYID1 at any address: every call owes a probe (L6)
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    run(kFirstPollMs);
+    ASSERT_FALSE(ctrl_plat.phy.found) << "no PHY found";
+    bus().tx.clear();
+    bus().type("milan_phy\rmilan_gettime\r");
+    run(20u);
+    const std::string out = bus().tx;
+    EXPECT_EQ(out.find("PHY AT="), 0u) << "L9 with no PHY found the readout answers at once";
+    EXPECT_NE(out.find(" FOUND=0 "), std::string::npos) << "L9 FOUND=0, no PHY answered PHYID1 (22.2.4.3.1)";
+    EXPECT_NE(out.find(" WHY=NOPHY\r\n"), std::string::npos) << "L9 and the reason is NOPHY";
+    EXPECT_EQ(out.find("R00="), std::string::npos) << "L9 no register is read with no PHY to read";
+    EXPECT_NE(out.find("TAI_NS="), std::string::npos) << "L9 the console then serves the next line";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 

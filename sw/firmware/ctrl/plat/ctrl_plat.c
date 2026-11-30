@@ -378,7 +378,9 @@ static bool compose(struct ctrl_plat *p)
 // and its last BMSR: the address and whether a PHY answered there, the advertisement's state, the restarts owed
 // (THE OUTCOME's and THE PREFERENCE's), the MASTER-SLAVE faults read and the port type preferred (01 multiport, ff
 // the PHY's own before register 9 is read), the published link word, the clock at the dump, microseconds, and THE
-// REASON. A register that was not acknowledged prints as ----. An unarmed poll has no PHY to read.
+// REASON. A register that was not acknowledged prints as ----. An unarmed poll has no PHY to read. With no PHY found
+// the state answers at once, with no register: a dump's frames are taken between polls, and while no PHY is found
+// every call owes a probe, so a dump would never complete and the console's line would wait for it.
 static void reg(struct ctrl_plat_console *c, unsigned r, int32_t v, const char *sep)
 {
 	ctrl_plat_console_puts(c, "R");
@@ -390,6 +392,28 @@ static void reg(struct ctrl_plat_console *c, unsigned r, int32_t v, const char *
 		ctrl_plat_console_hex(c, (uint32_t)v, 4u);
 	}
 	ctrl_plat_console_puts(c, sep);
+}
+
+// The readout's first line: the poll's state as `at`, microseconds, describes it.
+static void phy_state(struct ctrl_plat_console *c, const struct ctrl_plat_phy *phy, uint32_t at)
+{
+	ctrl_plat_console_puts(c, "PHY AT=");
+	ctrl_plat_console_hex(c, phy->address, 2u);
+	ctrl_plat_console_puts(c, phy->found ? " FOUND=1 ADV=" : " FOUND=0 ADV=");
+	ctrl_plat_console_hex(c, phy->adv, 2u);
+	ctrl_plat_console_puts(c, " RENEG=");
+	ctrl_plat_console_hex(c, phy->renegotiations, 4u);
+	ctrl_plat_console_puts(c, " MSF=");
+	ctrl_plat_console_hex(c, phy->ms_faults, 2u);
+	ctrl_plat_console_puts(c, " MP=");
+	ctrl_plat_console_hex(c, phy->multiport, 2u);
+	ctrl_plat_console_puts(c, " LINK=");
+	ctrl_plat_console_hex(c, phy->published, 8u);
+	ctrl_plat_console_puts(c, " US=");
+	ctrl_plat_console_hex(c, at, 8u);
+	ctrl_plat_console_puts(c, " WHY=");
+	ctrl_plat_console_puts(c, ctrl_plat_phy_reason(phy));
+	ctrl_plat_console_puts(c, "\r\n");
 }
 
 static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line, unsigned len)
@@ -405,6 +429,10 @@ static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line
 		ctrl_plat_console_puts(c, "PHY=none\r\n");
 		return true;
 	}
+	if (!phy->found) {
+		phy_state(c, phy, (uint32_t)phy->clock(phy->ctx));
+		return true;
+	}
 	if (!p->phy_asked) {
 		p->phy_asked = true;
 		p->phy_mark = phy->dumps;
@@ -415,23 +443,7 @@ static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line
 		return false;
 	}
 	p->phy_asked = false;
-	ctrl_plat_console_puts(c, "PHY AT=");
-	ctrl_plat_console_hex(c, phy->address, 2u);
-	ctrl_plat_console_puts(c, phy->found ? " FOUND=1 ADV=" : " FOUND=0 ADV=");
-	ctrl_plat_console_hex(c, phy->adv, 2u);
-	ctrl_plat_console_puts(c, " RENEG=");
-	ctrl_plat_console_hex(c, phy->renegotiations, 4u);
-	ctrl_plat_console_puts(c, " MSF=");
-	ctrl_plat_console_hex(c, phy->ms_faults, 2u);
-	ctrl_plat_console_puts(c, " MP=");
-	ctrl_plat_console_hex(c, phy->multiport, 2u);
-	ctrl_plat_console_puts(c, " LINK=");
-	ctrl_plat_console_hex(c, phy->published, 8u);
-	ctrl_plat_console_puts(c, " US=");
-	ctrl_plat_console_hex(c, phy->dumped_at, 8u);
-	ctrl_plat_console_puts(c, " WHY=");
-	ctrl_plat_console_puts(c, ctrl_plat_phy_reason(phy));
-	ctrl_plat_console_puts(c, "\r\n");
+	phy_state(c, phy, phy->dumped_at);
 	for (unsigned k = 0; k < CTRL_PLAT_PHY_DUMP_REGS; ++k) {
 		const unsigned r = ctrl_plat_phy_dump_regs[k];
 		reg(c, r, phy->dumped[k], k == 7u || k + 1u == CTRL_PLAT_PHY_DUMP_REGS ? "\r\n" : " ");

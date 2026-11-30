@@ -695,6 +695,7 @@ def bmcr_mutants(mutant: type) -> tuple:
 #: (ctrl_plat_console.c, run and starts), and the console's fixed-width hex printer they share.
 UNARMED = "\tif (phy->clock == NULL) {\n\t\tctrl_plat_console_puts(c, \"PHY=none\\r\\n\");\n\t\treturn true;\n\t}\n"
 STALE = "\tif (phy->dumps == p->phy_mark) {\n\t\treturn false;\n\t}\n"
+NO_PHY = "\tif (!phy->found) {\n\t\tphy_state(c, phy, (uint32_t)phy->clock(phy->ctx));\n\t\treturn true;\n\t}\n"
 BMSR_AFTER_BMCR = "\t\tif (k == 0u) {\n\t\t\treg(c, CTRL_PLAT_PHY_BMSR, phy->bmsr, \" \");\n\t\t}\n"
 HOOKED = "if (c->phy != NULL && starts(c, \"milan_phy\")) {"
 L8 = "Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder"
@@ -703,16 +704,20 @@ K8 = "Plat.K8MilanPhyLinesGoWholeToTheHookAndWaitWhileOwed"
 
 
 def readout_mutants(mutant: type) -> tuple:
-    """THE PHY READOUT (#1032), one defect a decision: the line's length, an unarmed poll, a dump not waited for, a
-    register the PHY did not acknowledge, BMSR's place and the line break; the console handing milan_phy to no hook,
-    a longer line not to the hook, a shorter one to it, an owed line dropped; and hex digits off by one."""
+    """THE PHY READOUT (#1032), one defect a decision: the line's length, an unarmed poll, no PHY found answered by a
+    dump that never completes, a dump not waited for, a register the PHY did not acknowledge, BMSR's place and the
+    line break; the console handing milan_phy to no hook, a longer line not to the hook, a shorter one to it, an owed
+    line dropped; and hex digits off by one."""
     m = mutant
     return (
         m("plat-readout-any-length", PLAT, "\tif (len != 9u) {", "\tif (len > CTRL_PLAT_LINE_MAX) {", "platboot1", L8,
           "L8 a longer line is refused"),
-        m("plat-readout-unarmed-waits", PLAT, UNARMED, "", "platboot1", "Boot.B28WithoutAPhyTheReadoutIsNone",
-          "B28 an unarmed poll answers PHY=none"),
+        # an unarmed poll's readout calls its clock, which is NULL: caught by the crash in the test that asked
+        m("plat-readout-unarmed-unchecked", PLAT, UNARMED, "", "platboot1", "Boot.B28WithoutAPhyTheReadoutIsNone",
+          "crashed on signal"),
         m("plat-readout-before-the-dump", PLAT, STALE, "", "platboot1", L8, L8_LINES),
+        m("plat-readout-no-phy-waits", PLAT, NO_PHY, "", "platboot1",
+          "Phy.L9TheReadoutAnswersAtOnceWithNoPhyFound", "L9 with no PHY found the readout answers at once"),
         m("plat-readout-nak-as-a-value", PLAT, "\tif (v < 0) {", "\tif (v < -1) {", "platboot1", L8, L8_LINES),
         m("plat-readout-without-bmsr", PLAT, BMSR_AFTER_BMCR, "", "platboot1", L8, L8_LINES),
         m("plat-readout-one-register-line", PLAT, "k == 7u || k + 1u == CTRL_PLAT_PHY_DUMP_REGS",
