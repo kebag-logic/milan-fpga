@@ -223,7 +223,11 @@ They run on every pull request, documentation-only ones included:
   On a host loaded past its 96 CPUs, `test_sim_pool.py` took 53 to 301 s and the slowest control 3.4 s.
 - `RV32 builder flag gate` (#723) runs `sw/firmware/ctrl/test/check_rv32_flags.py` and its `--selftest`.
   A compile there must take a `ctrl_build` flag tuple whole, by name, and spell no code-generation flag of its own.
-  A derived or filtered flag list, or a stated scope whose flags change, fails by name unless its reason is stated.
+  It may star only code the gate reads, and must bind no `ctrl_build` tuple name by any means.
+  A derived, filtered or imported flag list, or a stated scope whose flags change, fails by name unless its reason
+  is stated.
+  The gate holds `-m`, `-f`, `-O`, `-U`, `-specs=` and `--param` flags; `-D` macros select a source's configuration
+  and are not held.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.

@@ -588,7 +588,8 @@ The pinned SDK enables the stack protector by default. Built without
 `-fno-stack-protector`, `__umoddi3` needed `__stack_chk_guard`, and an image
 calling it did not link.
 `check_rv32_flags.py` fails any compile here that takes no `ctrl_build` flag tuple
-whole, or spells a code-generation flag, without a stated reason; the docs workflow runs it.
+whole, stars code it does not read, or spells a code-generation flag, without a stated
+reason; the docs workflow runs it. `-D` macros are a source's configuration and not held.
 Their hashes, commands, ELF sections and symbol sizes accompany the measurement.
 The fixture has no board reset entry and observes licences in static storage.
 It is size evidence, not a boot or routed-resource result.
