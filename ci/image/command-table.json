@@ -20311,17 +20311,17 @@
     },
     "scripts/test_suite_cancellation.py": {
       "class": "reviewed non-installing",
-      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
+      "reason": "Validation: the suite runner's cancellation controls on local fixtures; installs nothing. Its one __import__ imports the repository module scripts/suite_preflight_controls.py by its literal name, so no runtime value chooses the module.",
       "sha256": "7ca21a7755fe73c13d4beeab49ed8667817f584865c2014cf0f39d92da2714b5"
     },
     "sw/builder/endstation_builder.py": {
       "class": "reviewed non-installing",
-      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
+      "reason": "The end-station builder: generates and checks build inputs and invokes existing tools; installs nothing. Its one exec runs the arithmetic of the SoC's REBOOT egress statement, checked node by node first (assignments, integer arithmetic and a conditional only) and given no builtins.",
       "sha256": "971e00a888bac198b4111e43016bea9d41acd7a613e51d7007b9fc6340696d47"
     },
     "sw/builder/test_builder.py": {
       "class": "reviewed non-installing",
-      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
+      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing. Its one eval reads a C integer expression of digits, parentheses and bitwise, shift and additive operators, refused if any identifier remains, and given no builtins.",
       "sha256": "42fb7f8fb07948b120a7f0d5774ddf4e9087b3a4b0b1835c556fe468c8c1c01c"
     },
     "sw/builder/test_clock_contract.py": {

@@ -206,6 +206,8 @@ So a script calling one is refused unless the table declares it, with its reason
 It executes only the arithmetic of the SoC's REBOOT egress statement.
 It checks that statement node by node first and gives it no builtins.
 `scripts/test_suite_cancellation.py` is declared too; it imports one module by its literal name.
+`sw/builder/test_builder.py`'s `eval` reads a C integer expression with no identifier and no builtins.
+Each of the three rows' reasons states its execution and why it is safe.
 
 A script digest in the table is a review record.
 `ci_tool_inventory.py --check` refuses a declared script whose bytes changed.
@@ -213,6 +215,7 @@ Read the change first, and confirm the declared class and reason still hold.
 Then re-pin it with [`ci_command_table_pins.py`](../../scripts/ci_command_table_pins.py), never by hand.
 `--list` names every stale and missing row, whether or not a workflow reaches it.
 `--repin PATH...` and `--drop PATH...` rewrite rows through the table's own digest and serializer.
+`--reason PATH TEXT` rewrites a row's reason the same way.
 The docs workflow's `CI command-table gate` runs `--list` on every pull request (#838).
 
 The same step runs `--check` and `ci_differential.py --check` (#838).
