@@ -1,0 +1,85 @@
+0e6830099c7184821f9c81c99e504c538093c58e
+docs/DOCUMENTATION_AUDIT.md
+docs/design/SPLIT_CONTROL_MEMORY.md
+docs/diagrams/regmap/rtl_fingerprint.txt
+scripts/suite_shards.py
+sw/firmware/ctrl/README.md
+sw/firmware/ctrl/plat/ctrl_split.ld
+sw/firmware/ctrl/plat/ctrl_split_hot.txt
+sw/firmware/ctrl/test/ctrl_configs.py
+sw/litex/ctrl_memory.py
+sw/litex/ctrl_memory_ledger.py
+sw/litex/test_ctrl_memory.py
+tb/verilator/ctrl_service_budget/README.md
+tb/verilator/ctrl_service_budget/build.py
+tb/verilator/ctrl_service_budget/scenario.py
+tb/verilator/ctrl_service_budget/selftest.py
+tb/verilator/milan_dp/sim_split.cpp
+tb/verilator/milan_dp/tb_split_top.sv
+
+Auto-merging docs/DOCUMENTATION_AUDIT.md
+CONFLICT (content): Merge conflict in docs/DOCUMENTATION_AUDIT.md
+Auto-merging docs/README.md
+Auto-merging docs/design/SPLIT_CONTROL_MEMORY.md
+CONFLICT (content): Merge conflict in docs/design/SPLIT_CONTROL_MEMORY.md
+Auto-merging docs/diagrams/regmap/rtl_fingerprint.txt
+CONFLICT (content): Merge conflict in docs/diagrams/regmap/rtl_fingerprint.txt
+Auto-merging docs/reference/FR_NFR.md
+Auto-merging docs/reference/REGISTER_MAP.md
+Auto-merging docs/traceability/MODULE_MATRIX.md
+Auto-merging hdl/common/csr/milan_csr.sv
+Auto-merging hdl/milan/milan_datapath.sv
+Auto-merging scripts/measure_test_evidence.py
+Auto-merging scripts/measure_test_evidence_readers.py
+Auto-merging scripts/register_descriptions.json
+Auto-merging scripts/run_all_suites.sh
+Auto-merging scripts/suite_shards.py
+CONFLICT (content): Merge conflict in scripts/suite_shards.py
+Auto-merging sw/builder/test_builder.py
+Auto-merging sw/firmware/ctrl/README.md
+CONFLICT (content): Merge conflict in sw/firmware/ctrl/README.md
+Auto-merging sw/firmware/ctrl/mbx/mbx.c
+Auto-merging sw/firmware/ctrl/mbx/mbx.h
+Auto-merging sw/firmware/ctrl/plat/ctrl_plat.c
+Auto-merging sw/firmware/ctrl/plat/ctrl_split.ld
+CONFLICT (content): Merge conflict in sw/firmware/ctrl/plat/ctrl_split.ld
+Auto-merging sw/firmware/ctrl/plat/ctrl_split_hot.txt
+CONFLICT (content): Merge conflict in sw/firmware/ctrl/plat/ctrl_split_hot.txt
+Auto-merging sw/firmware/ctrl/test/ctrl_configs.py
+CONFLICT (content): Merge conflict in sw/firmware/ctrl/test/ctrl_configs.py
+Auto-merging sw/firmware/ctrl/test/ctrl_mutants.py
+Auto-merging sw/firmware/ctrl/test/plat_mutants.py
+Auto-merging sw/firmware/ctrl/test/test_aecp.cpp
+Auto-merging sw/firmware/ctrl/test/test_ctrl_firmware.py
+Auto-merging sw/firmware/gtest/README.md
+Auto-merging sw/firmware/gtest/coverage.ratchet
+Auto-merging sw/litex/ctrl_memory.py
+CONFLICT (content): Merge conflict in sw/litex/ctrl_memory.py
+Auto-merging sw/litex/ctrl_memory_ledger.py
+CONFLICT (content): Merge conflict in sw/litex/ctrl_memory_ledger.py
+Auto-merging sw/litex/milan_soc.py
+Auto-merging sw/litex/test_ctrl_memory.py
+CONFLICT (content): Merge conflict in sw/litex/test_ctrl_memory.py
+Auto-merging tb/verilator/ctrl_service_budget/README.md
+CONFLICT (content): Merge conflict in tb/verilator/ctrl_service_budget/README.md
+Auto-merging tb/verilator/ctrl_service_budget/build.py
+CONFLICT (content): Merge conflict in tb/verilator/ctrl_service_budget/build.py
+Auto-merging tb/verilator/ctrl_service_budget/grade.py
+Auto-merging tb/verilator/ctrl_service_budget/rows_grade.py
+Auto-merging tb/verilator/ctrl_service_budget/rows_tiers.py
+Auto-merging tb/verilator/ctrl_service_budget/run.py
+Auto-merging tb/verilator/ctrl_service_budget/scenario.py
+CONFLICT (content): Merge conflict in tb/verilator/ctrl_service_budget/scenario.py
+Auto-merging tb/verilator/ctrl_service_budget/selftest.py
+CONFLICT (content): Merge conflict in tb/verilator/ctrl_service_budget/selftest.py
+Auto-merging tb/verilator/ctrl_service_budget/selftest_mutants.py
+Auto-merging tb/verilator/ctrl_service_budget/selftest_polls.py
+Auto-merging tb/verilator/ctrl_service_budget/sim_main.cpp
+Auto-merging tb/verilator/ctrl_split_boot/README.md
+Auto-merging tb/verilator/mbx/README.md
+Auto-merging tb/verilator/milan_dp/Makefile
+Auto-merging tb/verilator/milan_dp/README.md
+Auto-merging tb/verilator/milan_dp/sim_split.cpp
+CONFLICT (content): Merge conflict in tb/verilator/milan_dp/sim_split.cpp
+Auto-merging tb/verilator/milan_dp/tb_split_top.sv
+CONFLICT (content): Merge conflict in tb/verilator/milan_dp/tb_split_top.sv

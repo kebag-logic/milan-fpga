@@ -1,0 +1,37 @@
+# Hosted check runs at 40ef67f61eb3ba5953a274981d2ad09f21dc3e4f (GitHub REST commits/<sha>/check-runs, read by the reviewer)
+total 93
+completed cancelled 66
+completed failure 15
+completed skipped 1
+completed success 11
+# executed failures, by completion time (UTC)
+00:50:25-00:54:54 docs-gates-0
+00:56:51-00:57:07 Union capture_coherence
+00:56:59-00:57:13 Union milan_dp
+00:56:58-00:57:13 Union milan_dp_mclk
+00:57:01-00:57:14 Union media_phase
+00:57:02-00:57:17 Union milan_dp_render
+00:57:00-00:57:22 Union maap
+00:57:01-00:57:23 Union pp_shadow
+00:57:00-00:57:26 Union follow_ring
+00:57:08-00:57:35 elaborate
+00:57:28-00:57:43 verilator-suites
+00:57:05-00:57:52 docs-check
+00:57:45-00:57:58 yosys-portability
+00:57:09-00:58:07 Collect CI manifest
+00:58:00-00:59:09 Collect CI manifest
+# successes
+Cancel late CI failures
+Cancel late CI failures
+Cancel late CI failures
+Cancel late CI failures
+Collect CI manifest
+Collect CI manifest
+bdd-conformance
+changes
+docs-check-no-git
+full-ci-gate
+wire-accountability
+# docs-gates-0, step "Python idiom gate" (job 141561405287), its two refusals:
+FAIL: long module 18 > ratchet 10. New Python complies immediately; see Rule 12 in docs/development/CODE_QUALITY.md.
+FAIL: over-long line 1 > ratchet 0. New Python complies immediately; see Rule 12 in docs/development/CODE_QUALITY.md.

@@ -1,0 +1,23 @@
+HEAD 40ef67f61eb3ba5953a274981d2ad09f21dc3e4f
+tree d745015075a753b2dd88e327348e3ddc8bd008bb
+status-porcelain-lines 3 (ignored outputs of the reviewer gate runs: two generated hex files and a builder output directory; removed, see the last line)
+worktree == index: yes
+index == HEAD: yes
+index entries sha256 e0c1e5ceffc79646eb71c17da8c04f798521d95210231148347f508abea5cb27
+HEAD tree entries sha256 e0c1e5ceffc79646eb71c17da8c04f798521d95210231148347f508abea5cb27
+fsck-free byte check: 2025 tracked blobs, 0 modified, 0 deleted
+gitlinks:
+160000 commit efeb541ae5fe1e078332d8462dca2fc2d9cb8db5	external
+160000 commit 3ce71b768a2f6f6a5274c127080146e755d02275	gptp-processor
+160000 commit 801ef2283ec793e35a2590fc6593c90313a64041	protocol-processor
+160000 commit e27b34c9231abaa862bdb73f807238b330aa4c51	third_party/lwSRP
+160000 commit 5a07d9b7d87298f04b15aa28f0304ec88b0aef81	third_party/tsn-c-stack
+160000 commit 48ff7a7e2ef782cf778d47910cf85835c64b1bce	third_party/verilog-axis
+submodule status:
+-efeb541ae5fe1e078332d8462dca2fc2d9cb8db5 external
+ 3ce71b768a2f6f6a5274c127080146e755d02275 gptp-processor (3ce71b768a)
+ 801ef2283ec793e35a2590fc6593c90313a64041 protocol-processor (v2.0-912-g801ef2283e)
+ e27b34c9231abaa862bdb73f807238b330aa4c51 third_party/lwSRP (heads/main)
+ 5a07d9b7d87298f04b15aa28f0304ec88b0aef81 third_party/tsn-c-stack (5a07d9b7d8)
+ 48ff7a7e2ef782cf778d47910cf85835c64b1bce third_party/verilog-axis (heads/master)
+ignored-or-untracked paths left: 0

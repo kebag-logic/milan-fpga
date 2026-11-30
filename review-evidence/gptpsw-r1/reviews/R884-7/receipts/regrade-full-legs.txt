@@ -1,0 +1,116 @@
+== 8x8-1if-grades
+groups 125; work passes 391945; over THE SHARE 2; worst 211116 cycles in srp-register-both
+  over: 211116 cycles in srp-register-both (gptp_mbx 75 cycles in it)
+  over: 206165 cycles in srp-register-both-owed (gptp_mbx 75 cycles in it)
+gptp record, last released, max 9.55517 ms (backlog-adp@verify-7.service.gptp.last.if0)
+Pdelay turnaround, max 0.24406 ms (gptp.pdelay_resp.if0)
+row backlog.owed.if0 64.37793
+row backlog.owed_behind0.if0 64.62570
+row backlog.owed_behind1.if0 64.87111
+row backlog.owed_behind2.if0 65.11842
+row backlog.owed_behind3.if0 65.36434
+row backlog-owed.service.acmp.last.if0 63.15150
+row backlog-owed.service.aecp.last.if0 63.19210
+== 8x8-grades
+groups 86; work passes 301286; over THE SHARE 16; worst 436961 cycles in srp-register-both-owed
+  over: 436961 cycles in srp-register-both-owed (gptp_mbx 134 cycles in it)
+  over: 398919 cycles in srp-register-both (gptp_mbx 134 cycles in it)
+  over: 369084 cycles in srp-register-burst
+  over: 341021 cycles in srp-register-leaveall (gptp_mbx 170 cycles in it)
+  over: 330724 cycles in srp-register-burst
+  over: 320444 cycles in srp-register-swap (gptp_mbx 170 cycles in it)
+  over: 317849 cycles in srp-register-burst
+  over: 317268 cycles in srp-register-burst
+  over: 316278 cycles in srp-register-burst
+  over: 307086 cycles in srp-register-burst
+  over: 305610 cycles in srp-register-burst
+  over: 304674 cycles in srp-register-population (gptp_mbx 134 cycles in it)
+  over: 250286 cycles in srp-register-messages (gptp_mbx 134 cycles in it)
+  over: 235154 cycles in srp-register-burst
+  over: 214207 cycles in srp-register-burst
+  over: 201510 cycles in aecp-largest-notice
+gptp record, last released, max 11.58121 ms (backlog-adp@blank-aged2-3.service.gptp.last.if1)
+Pdelay turnaround, max 0.39768 ms (gptp.pdelay_resp.if0)
+row backlog.owed.if0 64.79511
+row backlog.owed_behind0.if0 65.08023
+row backlog.owed_behind1.if0 65.36954
+row backlog.owed_behind2.if0 65.65838
+row backlog.owed_behind3.if0 65.94743
+row backlog-owed.service.acmp.last.if0 63.28508
+row backlog-owed.service.aecp.last.if0 nan
+== base287-8x8-grades
+groups 8; work passes 17218; over THE SHARE 16; worst 402523 cycles in srp-register-both-owed
+  over: 402523 cycles in srp-register-both-owed
+  over: 361217 cycles in srp-register-both
+  over: 350413 cycles in srp-register-burst
+  over: 303521 cycles in srp-register-burst
+  over: 294045 cycles in srp-register-leaveall
+  over: 293012 cycles in srp-register-burst
+  over: 291608 cycles in srp-register-burst
+  over: 282758 cycles in srp-register-population
+  over: 279872 cycles in srp-register-burst
+  over: 279115 cycles in srp-register-swap
+  over: 278444 cycles in srp-register-burst
+  over: 275324 cycles in srp-register-burst
+  over: 236320 cycles in srp-register-burst
+  over: 232379 cycles in srp-register-messages
+  over: 211956 cycles in srp-register-burst
+  over: 203969 cycles in aecp-largest-notice
+gptp record, last released, max 0.00000 ms ()
+Pdelay turnaround, max 0.00000 ms ()
+row backlog.owed.if0 nan
+row backlog.owed_behind0.if0 nan
+row backlog.owed_behind1.if0 nan
+row backlog.owed_behind2.if0 nan
+row backlog.owed_behind3.if0 nan
+row backlog-owed.service.acmp.last.if0 nan
+row backlog-owed.service.aecp.last.if0 nan
+== plain/8x8-1if-backlog-grades
+groups 4; work passes 1229; over THE SHARE 0; worst 179079 cycles in backlog-owed
+gptp record, last released, max 0.00000 ms ()
+Pdelay turnaround, max 0.00000 ms ()
+row backlog.owed.if0 64.07340
+row backlog.owed_behind0.if0 64.29531
+row backlog.owed_behind1.if0 64.55101
+row backlog.owed_behind2.if0 64.78121
+row backlog.owed_behind3.if0 65.00950
+row backlog-owed.service.acmp.last.if0 62.92797
+row backlog-owed.service.aecp.last.if0 62.96283
+== plain/8x8-1if-srp-grades
+groups 3; work passes 4292; over THE SHARE 0; worst 192107 cycles in srp-register-both
+gptp record, last released, max 0.00000 ms ()
+Pdelay turnaround, max 0.00000 ms ()
+row backlog.owed.if0 nan
+row backlog.owed_behind0.if0 nan
+row backlog.owed_behind1.if0 nan
+row backlog.owed_behind2.if0 nan
+row backlog.owed_behind3.if0 nan
+row backlog-owed.service.acmp.last.if0 nan
+row backlog-owed.service.aecp.last.if0 nan
+== plain/8x8-grades
+groups 12; work passes 18712; over THE SHARE 16; worst 367125 cycles in srp-register-both-owed
+  over: 367125 cycles in srp-register-both-owed
+  over: 355770 cycles in srp-register-both
+  over: 328118 cycles in srp-register-burst
+  over: 313064 cycles in srp-register-leaveall
+  over: 299126 cycles in srp-register-burst
+  over: 297003 cycles in srp-register-swap
+  over: 295067 cycles in srp-register-burst
+  over: 294306 cycles in srp-register-burst
+  over: 294142 cycles in srp-register-burst
+  over: 292872 cycles in srp-register-burst
+  over: 279277 cycles in srp-register-burst
+  over: 274913 cycles in srp-register-population
+  over: 230481 cycles in srp-register-messages
+  over: 210629 cycles in srp-register-burst
+  over: 208149 cycles in srp-register-burst
+  over: 201587 cycles in aecp-largest-notice
+gptp record, last released, max 0.00000 ms ()
+Pdelay turnaround, max 0.00000 ms ()
+row backlog.owed.if0 nan
+row backlog.owed_behind0.if0 nan
+row backlog.owed_behind1.if0 nan
+row backlog.owed_behind2.if0 nan
+row backlog.owed_behind3.if0 nan
+row backlog-owed.service.acmp.last.if0 nan
+row backlog-owed.service.aecp.last.if0 nan

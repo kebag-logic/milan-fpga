@@ -1,0 +1,8 @@
+[ RUN      ] Loop.ProbeDrainAfterTheStatedChannelsDue
+PROBE cost=0 adp_records=1 tick_pass=0 first_pass_took="DC" after_second_pass="DC" tier1_done_after_first=yes
+PROBE cost=0 adp_records=2 tick_pass=0 first_pass_took="DDC" after_second_pass="DDC" tier1_done_after_first=yes
+PROBE cost=0 adp_records=3 tick_pass=0 first_pass_took="DDDC" after_second_pass="DDDC" tier1_done_after_first=yes
+PROBE cost=400 adp_records=1 tick_pass=0 first_pass_took="DC" after_second_pass="DC" tier1_done_after_first=yes
+PROBE cost=400 adp_records=2 tick_pass=0 first_pass_took="DD" after_second_pass="DDC" tier1_done_after_first=no
+PROBE cost=400 adp_records=3 tick_pass=0 first_pass_took="DD" after_second_pass="DDDC" tier1_done_after_first=no
+[       OK ] Loop.ProbeDrainAfterTheStatedChannelsDue (0 ms)
