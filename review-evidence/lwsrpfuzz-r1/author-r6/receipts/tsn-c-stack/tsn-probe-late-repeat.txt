@@ -1,0 +1,8 @@
+late stop after a no-artifact exit 1 (documented 3): 5 5 5 5 5 5 5 5 5 5
+     10 $LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal, with no artifact; see WORK/logs/adp-31.log
+     10 make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+      2 make[2]: Warning: File 'fuzz_adp' has modification time 3597 s in the future
+      4 make[2]: Warning: File 'fuzz_adp' has modification time 3598 s in the future
+      4 make[2]: Warning: File 'fuzz_adp' has modification time 3599 s in the future
+exit 5: 20 of 20
+artifacts written: 0

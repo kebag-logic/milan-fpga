@@ -1,0 +1,5 @@
+1. second clone, default built by the checkout: exit 0: 
+2. second clone, end-station not yet built: exit 0: 
+   builds: CMAKE_HOME_DIRECTORY:INTERNAL=$LANES/tsnfuzz/lwSRP/fuzz ; CMAKE_HOME_DIRECTORY:INTERNAL=R6/guard-probe/other/fuzz
+3. build configured through the symlink, absolute -S (CMAKE_HOME_DIRECTORY:INTERNAL=R6/guard-probe/link/fuzz): exit 0: 
+4. doc commands from the root entered through the symlink (CMAKE_HOME_DIRECTORY:INTERNAL=R6/guard-probe/link/fuzz): exit 0: 
