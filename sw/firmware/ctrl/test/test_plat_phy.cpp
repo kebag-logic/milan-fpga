@@ -98,16 +98,16 @@
 //       poll, counted; a 100BASE-TX full duplex or 1000BASE-T link owes none
 //   P27 THE REASON names why the link is what it is, from a dump: UP, NOPHY,
 //       FORCED, SILENT, PAGES, MSFAULT, NOCOMMON and TRAINING
+//   P28 THE READOUT: a dump reads its fifteen registers in order, Clause-22
+//       reads only and never BMSR, one frame a call, between polls, a poll
+//       due first; it completes once, counted, with each value read, and an
+//       unarmed poll owes none
 //   P29 THE PREFERENCE (#1032; IEEE 802.3 40.5.1.2): register 9.10 starts as
 //       the PHY's own port type; a MASTER-SLAVE configuration fault (10.15)
 //       read on a link down, after the current BMSR, flips it, writes it and
 //       restarts negotiation, counted; a second fault flips it back; a link
 //       down without a fault writes nothing; manual configuration is kept;
 //       a 10/100 PHY is never read for it
-//   P28 THE READOUT: a dump reads its fifteen registers in order, Clause-22
-//       reads only and never BMSR, one frame a call, between polls, a poll
-//       due first; it completes once, counted, with each value read, and an
-//       unarmed poll owes none
 //   P30 THE PREFERENCE needs what it reads (IEEE 802.3 40.5.1.2): a fault
 //       whose 1000BASE-T status read is not acknowledged is neither counted
 //       nor flipped; a fault before register 9 was first read flips nothing,
@@ -117,14 +117,14 @@
 //       of its registers or the poll could not read BMSR (22.2.4.2)
 //   P32 THE READOUT asked again while a dump runs goes on where it was: one
 //       dump, each register read once
-//   P34 THE REASON is DOWN where negotiation agreed and the link is not up
-//       yet: 100BASE-TX full duplex in both pages (Annex 28B.3), or
-//       1000BASE-T with both receivers OK (40.5.1.1, register 10 bits 13
-//       and 12); TRAINING only while a receiver is not OK
 //   P33 THE OUTCOME at 100 Mb/s judges only what it read: on an
 //       advertisement the PHY did not take, no mode in common is no restart;
 //       a partner page (register 5) not acknowledged resolves no link and
 //       owes no restart
+//   P34 THE REASON is DOWN where negotiation agreed and the link is not up
+//       yet: 100BASE-TX full duplex in both pages (Annex 28B.3), or
+//       1000BASE-T with both receivers OK (40.5.1.1, register 10 bits 13
+//       and 12); TRAINING only while a receiver is not OK
 //   P35 THE FULL DUPLEX RULE (#1032; IEEE 802.1BA, IEEE 802.1AS-2020 clause
 //       11's full-duplex point-to-point link): the advertisement names full
 //       duplex alone, so a half-duplex link can only follow a write the PHY
@@ -137,6 +137,12 @@
 //       the restart drops the link it renegotiates, and the poll resolves
 //       from the BMSR read after it, so that loss is published, never the
 //       link the BMSR before the restart read
+//   P37 a MASTER-SLAVE fault a dump's read takes (10.15 latches high and
+//       clears on a read, Table 40-3) is the poll's: its next FAULT read
+//       counts it and flips the port type, once
+//   P38 a fault the poll read first: THE REASON names it MSFAULT though the
+//       dump's own read of register 10 finds it cleared, and no longer once
+//       a later FAULT read finds none
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -1228,14 +1234,16 @@ TEST_F(PlatPhy, P27TheReasonNamesTheLink) {
         {0x1000u, 0x0129u, 0x0001u, 0x0200u, 0x0800u, 0x0001u, "TRAINING"},
         {0x0140u, 0x0109u, 0x0000u, 0x0200u, 0x0000u, 0x0000u, "FORCED"},
     };
+    peer.fault_latches = true;   // 10.15 latches high and clears on a read (Table 40-3), as a PHY's does
     for (const Case& c : cases) {
-        // the poll reads BMSR; the registers it may write are set again after it, so the dump reads the case
+        // the poll reads the case's BMSR and, on a link down, its register 10 (THE PREFERENCE, P38), which it never
+        // writes; the registers it may write are set again after it, so the dump reads the case
         peer.regs[1] = c.bmsr;
+        peer.regs[10] = c.gstat;
         next();
         peer.regs[0] = c.bmcr;
         peer.regs[6] = c.aner;
         peer.regs[9] = c.gctrl;
-        peer.regs[10] = c.gstat;
         peer.regs[5] = c.anlpar;
         dump(*this);
         EXPECT_STREQ(ctrl_plat_phy_reason(&phy), c.why) << "P27 " << c.why;
@@ -1553,6 +1561,50 @@ TEST_F(PlatPhy, P36TheLinkAfterARestartIsReadAfterIt) {
     next();
     EXPECT_EQ(phy.adv, 0u) << "P36 the advertisement is verified";
     EXPECT_EQ(peer.word, kGigFull) << "P36 the link after the last restart is published";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P37AFaultADumpTakesIsThePolls) {
+    // a link down whose FAULT read finds no fault, then a fault latched between two polls
+    peer.fault_latches = true;
+    found();
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    next();
+    ASSERT_EQ(phy.ms_faults, 0u) << "P37 no fault yet";
+    const std::uint16_t port = peer.regs[9] & 0x0400u;
+    peer.regs[10] = 0x8000u;
+    dump(*this);
+    EXPECT_EQ(peer.regs[10] & 0x8000u, 0u) << "P37 the dump's read cleared the latched fault in the PHY";
+    EXPECT_EQ(phy.ms_faults, 0u) << "P37 the dump counts nothing itself";
+    next();
+    EXPECT_EQ(phy.ms_faults, 1u) << "P37 the next poll counts the fault the dump took";
+    next();
+    EXPECT_NE(peer.regs[9] & 0x0400u, port) << "P37 and flips the port type, which the poll after writes";
+    next();
+    next();
+    EXPECT_EQ(phy.ms_faults, 1u) << "P37 once: a later FAULT read finds none";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P38TheReasonNamesTheFaultThePollRead) {
+    peer.fault_latches = true;
+    found();
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    next();
+    peer.regs[1] = 0x0129u;   // negotiation complete, the link down (P27's MSFAULT case)
+    peer.regs[10] = 0x8000u;
+    next();
+    ASSERT_EQ(phy.ms_faults, 1u) << "P38 the poll read and counted the fault";
+    ASSERT_EQ(peer.regs[10] & 0x8000u, 0u) << "P38 and its read cleared it in the PHY";
+    dump(*this);
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "MSFAULT") << "P38 THE REASON names the fault the poll counted";
+    next();
+    dump(*this);
+    EXPECT_STRNE(ctrl_plat_phy_reason(&phy), "MSFAULT") << "P38 and no longer once a later FAULT read finds none";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 

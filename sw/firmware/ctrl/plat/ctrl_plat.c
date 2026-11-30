@@ -416,15 +416,10 @@ static void phy_state(struct ctrl_plat_console *c, const struct ctrl_plat_phy *p
 	ctrl_plat_console_puts(c, "\r\n");
 }
 
-static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line, unsigned len)
+static bool phy_readout(void *ctx, struct ctrl_plat_console *c)
 {
 	struct ctrl_plat *p = ctx;
 	struct ctrl_plat_phy *phy = &p->phy;
-	(void)line;
-	if (len != sizeof CTRL_PLAT_PHY_COMMAND - 1u) {
-		ctrl_plat_console_puts(c, "?\r\n");
-		return true;
-	}
 	if (phy->clock == NULL) {
 		ctrl_plat_console_puts(c, "PHY=none\r\n");
 		return true;

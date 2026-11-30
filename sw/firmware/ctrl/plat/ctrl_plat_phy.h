@@ -295,7 +295,10 @@ struct ctrl_plat_phy_bus {
 // identifier, advertisement, partner, expansion, 1000BASE-T and extended status registers (0, 2 to 6, 9, 10, 15) and
 // the board PHY's vendor registers 16, 17, 19, 24, 27 and 31 (the RTL8211E's PHYCR, PHYSR, INSR, RXERC, LDPSR and
 // PAGSEL), raw. BMSR (1) is the poll's own read, never the dump's: its link status latches low (22.2.4.2.13), and a
-// read outside the poll would take a loss the poll publishes.
+// read outside the poll would take a loss the poll publishes. Register 10's MASTER-SLAVE configuration fault (10.15)
+// latches high and clears on a read (Table 40-3), so whichever reader takes it, the poll acts on it once: a fault the
+// dump's read takes is handed to the poll's next FAULT read (fault_taken), and THE REASON names the fault the poll
+// last acted on (fault_last) as well as one the dump read itself.
 #define CTRL_PLAT_PHY_DUMP_REGS 15u
 // The dump's index of GSTAT (10), the last of the eight registers THE REASON reads and where the readout's first
 // register line ends.
@@ -339,6 +342,8 @@ struct ctrl_plat_phy {
 	uint16_t renegotiations;   // THE OUTCOME's restarts owed, saturating
 	uint8_t multiport;      // THE PREFERENCE: register 9.10 written, 0 or CTRL_PLAT_PHY_PORT_UNREAD until 9 is read
 	uint8_t ms_faults;      // MASTER-SLAVE configuration faults read on a link down, saturating
+	bool fault_taken;       // a fault the dump's read of register 10 took (10.15 clears on a read), owed to the poll
+	bool fault_last;        // the last FAULT read acted on a fault: THE REASON names it while the link stays down
 	uint32_t spin;          // the turns of a half period
 	uint32_t started;       // the clock as the last poll took its first frame, in microseconds
 	uint32_t published;     // the word last published by a poll

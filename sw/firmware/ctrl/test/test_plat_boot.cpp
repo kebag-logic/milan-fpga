@@ -1704,8 +1704,12 @@ TEST_F(Phy, L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder) {
     EXPECT_EQ(r[1] & 0x0024u, 0x0024u) << "L8 R01 bits 2 and 5: link up, auto-negotiation complete (22.2.4.2)";
     EXPECT_EQ(r[4] & 0x001fu, 0x0001u) << "L8 R04's selector: IEEE 802.3 (28.2.1.2.1)";
     EXPECT_NE(r[9] & 0x0200u, 0u) << "L8 R09 bit 9: 1000BASE-T full duplex advertised (40.5.1.1)";
+    const uint32_t refused = ctrl_plat.console.refused;
+    const uint32_t commands = ctrl_plat.console.commands;
     EXPECT_EQ(ask("milan_phy x\r", 40u), "?\r\n") << "L8 a longer line is refused";
     EXPECT_EQ(ctrl_plat.phy.dumps, dumps + 1u) << "L8 and takes no dump";
+    EXPECT_EQ(ctrl_plat.console.refused, refused + 1u) << "L8 it is counted as a refusal";
+    EXPECT_EQ(ctrl_plat.console.commands, commands) << "L8 and not as a command";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 

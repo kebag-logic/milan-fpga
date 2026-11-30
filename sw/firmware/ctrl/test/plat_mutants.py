@@ -621,6 +621,8 @@ P26 = "PlatPhy.P26TheOutcomeWith100BaseTxAdvertised"
 P27 = "PlatPhy.P27TheReasonNamesTheLink"
 P28 = "PlatPhy.P28TheReadoutReadsItsRegistersBetweenPolls"
 P29 = "PlatPhy.P29AMasterSlaveFaultFlipsThePortType"
+P37 = "PlatPhy.P37AFaultADumpTakesIsThePolls"
+P38 = "PlatPhy.P38TheReasonNamesTheFaultThePollRead"
 FAULT_READ = ("\t\tif (next == CTRL_PLAT_PHY_IDLE && u < 0xffffu && phy->adv != CTRL_PLAT_PHY_ADV_NONE) {\n"
               "\t\t\tnext = CTRL_PLAT_PHY_FAULT;\n\t\t}\n")
 
@@ -663,6 +665,19 @@ def speeds_mutants(mutant: type) -> tuple:
           "P27 MSFAULT"),
         m("plat-srp-rate-fixed", PLAT, RATE, "\t\t(void)word;\n", "platboot1", "Phy.L7SrpAdmitsAtThePublishedRate",
           "L7 100BASE-TX: 100 Mb/s"),
+        # register 10's latched fault, whichever reader takes it (#1032): the dump's handed to the poll, taken
+        # once, and THE REASON naming the fault the poll acted on until a FAULT read finds none
+        m("plat-phy-dump-fault-not-handed", PHY, "\t\tphy->fault_taken = true;\n", "", "platboot1", P37,
+          "P37 the next poll counts the fault the dump took"),
+        m("plat-phy-fault-taken-ignored", PHY, " || phy->fault_taken) &&", ") &&", "platboot1", P37,
+          "P37 the next poll counts the fault the dump took"),
+        m("plat-phy-fault-taken-kept", PHY, "\t\t\tphy->fault_taken = false;\n", "", "platboot1", P37,
+          "P37 once: a later FAULT read finds none"),
+        m("plat-phy-reason-ignores-the-polls-fault", PHY, " || phy->fault_last) {", ") {", "platboot1", P38,
+          "P38 THE REASON names the fault the poll counted"),
+        m("plat-phy-reason-fault-sticky", PHY, "\t\t\tphy->fault_last = ((u",
+          "\t\t\tif (!phy->fault_last)\n\t\t\t\tphy->fault_last = ((u", "platboot1", P38,
+          "P38 and no longer once a later FAULT read finds none"),
         # THE PREFERENCE (#1032): the fault never read, never flipped, never restarted; the port type not written
         m("plat-phy-fault-unread", PHY, FAULT_READ, "", "platboot1", P29,
           "P29 a configuration fault on a link down flips the port type to multiport"),
@@ -707,22 +722,19 @@ UNARMED = "\tif (phy->clock == NULL) {\n\t\tctrl_plat_console_puts(c, \"PHY=none
 STALE = "\tif (phy->dumps == p->phy_mark) {\n\t\treturn false;\n\t}\n"
 NO_PHY = "\tif (!phy->found) {\n\t\tphy_state(c, phy, (uint32_t)phy->clock(phy->ctx));\n\t\treturn true;\n\t}\n"
 BMSR_AFTER_BMCR = "\t\tif (k == 0u) {\n\t\t\treg(c, CTRL_PLAT_PHY_BMSR, phy->bmsr, \" \");\n\t\t}\n"
-HOOKED = "if (c->phy != NULL && starts(c, CTRL_PLAT_PHY_COMMAND)) {"
+HOOKED = "if (c->phy != NULL && is(c, CTRL_PLAT_PHY_COMMAND)) {"
 L8 = "Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder"
 L8_LINES = "L8 the poll's state, then the registers as the PHY holds them"
-K8 = "Plat.K8MilanPhyLinesGoWholeToTheHookAndWaitWhileOwed"
+K8 = "Plat.K8MilanPhyGoesToTheHookAndWaitsWhileOwed"
 
 
 def readout_mutants(mutant: type) -> tuple:
-    """THE PHY READOUT (#1032), one defect a decision: the line's length, an unarmed poll, no PHY found answered by a
-    dump that never completes, a dump not waited for, a register the PHY did not acknowledge, BMSR's place and the
-    line break; the console handing milan_phy to no hook, a longer line not to the hook, a shorter one to it, an owed
-    line dropped; and hex digits off by one."""
+    """THE PHY READOUT (#1032), one defect a decision: an unarmed poll, no PHY found answered by a dump that never
+    completes, a dump not waited for, a register the PHY did not acknowledge, BMSR's place and the line break; the
+    console handing milan_phy to no hook, a longer line to the hook, a shorter one to it, an owed line dropped; and
+    hex digits off by one."""
     m = mutant
     return (
-        m("plat-readout-any-length", PLAT, "\tif (len != sizeof CTRL_PLAT_PHY_COMMAND - 1u) {",
-          "\tif (len > CTRL_PLAT_LINE_MAX) {", "platboot1", L8,
-          "L8 a longer line is refused"),
         # an unarmed poll's readout calls its clock, which is NULL: caught by the crash in the test that asked
         m("plat-readout-unarmed-unchecked", PLAT, UNARMED, "", "platboot1", "Boot.B28WithoutAPhyTheReadoutIsNone",
           "crashed on signal"),
@@ -734,15 +746,16 @@ def readout_mutants(mutant: type) -> tuple:
         m("plat-readout-one-register-line", PLAT, "k == CTRL_PLAT_PHY_DUMP_GSTAT || k + 1u == CTRL_PLAT_PHY_DUMP_REGS",
           "k + 1u == CTRL_PLAT_PHY_DUMP_REGS", "platboot1", L8, L8_LINES),
         # the hook called with none installed: a call through NULL, caught by the crash in the test that sent it
-        m("plat-console-phy-unhooked-called", CONSOLE, HOOKED, "if (starts(c, CTRL_PLAT_PHY_COMMAND)) {", "plat",
+        m("plat-console-phy-unhooked-called", CONSOLE, HOOKED, "if (is(c, CTRL_PLAT_PHY_COMMAND)) {", "plat",
           "Plat.K7MilanPhyWithoutTheHookIsRefused", "crashed on signal"),
-        m("plat-console-phy-bare-command-only", CONSOLE, HOOKED,
-          HOOKED.replace("starts(c, CTRL_PLAT_PHY_COMMAND)", "starts(c, CTRL_PLAT_PHY_COMMAND) && c->len == 9u"),
-          "plat", K8,
-          "K8 a longer line that starts with milan_phy is the hook's"),
-        # starts() reading past the line's end: the stale byte a longer line left there makes milan_ph a milan_phy
-        m("plat-console-starts-past-the-line", CONSOLE, "\t\tif (n == c->len || c->line[n] != command[n]) {",
-          "\t\tif (c->line[n] != command[n]) {", "plat", K8, "K8 a shorter line is no milan_phy"),
+        # milan_phy matched by its prefix, as before the exact match (#1032): a longer line handed to the hook
+        m("plat-console-phy-by-prefix", CONSOLE, HOOKED,
+          HOOKED.replace("is(c, CTRL_PLAT_PHY_COMMAND)",
+                         "(is(c, CTRL_PLAT_PHY_COMMAND) || (c->len > 9u && c->line[9] == ' '))"),
+          "plat", K8, "K8 a longer line is no milan_phy"),
+        # a line that is the command's first bytes taken as the command: milan_ph a milan_phy
+        m("plat-console-is-a-prefix", CONSOLE, "\treturn n == c->len && command[n] == '\\0';",
+          "\treturn n == c->len;", "plat", K8, "K8 a shorter line is no milan_phy"),
         m("plat-console-owed-line-dropped", CONSOLE, "\t\t\treturn;   // still owed: the line waits\n", "", "plat", K8,
           "K8 the line waits while the readout is owed"),
         m("plat-console-hex-high-digits", CONSOLE, "(value >> (4u * (k - 1u)))", "(value >> (4u * k))", "plat",
@@ -752,8 +765,11 @@ def readout_mutants(mutant: type) -> tuple:
 
 #: THE PREFERENCE's fault test, the fault count and the dump's start (ctrl_plat_phy.c), each a decision on what the
 #: poll read.
-FAULT_TAKEN = ("if (v >= 0 && (u & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u && "
-               "phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD) {")
+FAULT_TAKEN = ("\t\tif (v >= 0) {\n"
+               "\t\t\tphy->fault_last = ((u & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u || phy->fault_taken) &&\n"
+               "\t\t\t\t\t  phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD;\n"
+               "\t\t\tphy->fault_taken = false;\n\t\t}\n"
+               "\t\tif (v >= 0 && phy->fault_last) {")
 DUMP_START = "if (phy->clock != NULL && phy->dump == 0u) {"
 P30 = "PlatPhy.P30ThePreferenceNeedsWhatItReads"
 P31 = "PlatPhy.P31TheReasonIsDownWhenARegisterIsUnreadable"
@@ -768,10 +784,12 @@ def unread_mutants(mutant: type) -> tuple:
     THE REASON misreading a negotiation that agreed."""
     m = mutant
     return (
-        m("plat-phy-fault-from-an-unread-status", PHY, FAULT_TAKEN, FAULT_TAKEN.replace("v >= 0 && ", ""),
+        m("plat-phy-fault-from-an-unread-status", PHY, FAULT_TAKEN,
+          FAULT_TAKEN.replace("\t\tif (v >= 0) {", "\t\tif (true) {")
+          .replace("v >= 0 && phy->fault_last", "phy->fault_last"),
           "platboot1", P30, "P30 a fault whose status read is not acknowledged is not counted"),
         m("plat-phy-fault-before-the-port-type", PHY, FAULT_TAKEN,
-          FAULT_TAKEN.replace(" && phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD", ""),
+          FAULT_TAKEN.replace(" &&\n\t\t\t\t\t  phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD;", ";"),
           "platboot1", P30, "P30 a fault before register 9 is read flips nothing"),
         m("plat-phy-fault-count-wraps", PHY, "if (phy->ms_faults != 0xffu) {", "if (true) {", "platboot1", P30,
           "P30 the fault count saturates at 255"),

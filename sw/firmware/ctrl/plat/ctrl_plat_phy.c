@@ -233,10 +233,15 @@ static void take(struct ctrl_plat_phy *phy)
 		}
 		break;
 	case CTRL_PLAT_PHY_FAULT:
-		// THE PREFERENCE: a MASTER-SLAVE configuration fault (10.15, 40.5.1.2) flips the port type and owes the
-		// advertisement with its restart, counted
+		// THE PREFERENCE: a MASTER-SLAVE configuration fault (10.15, 40.5.1.2), read here or taken by a dump's read
+		// since the last one, flips the port type and owes the advertisement with its restart, counted, once
 		next = CTRL_PLAT_PHY_IDLE;
-		if (v >= 0 && (u & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u && phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD) {
+		if (v >= 0) {
+			phy->fault_last = ((u & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u || phy->fault_taken) &&
+					  phy->multiport != CTRL_PLAT_PHY_PORT_UNREAD;
+			phy->fault_taken = false;
+		}
+		if (v >= 0 && phy->fault_last) {
 			phy->multiport ^= 1u;
 			if (phy->ms_faults != 0xffu) {
 				++phy->ms_faults;
@@ -412,6 +417,11 @@ static void dump_frame(struct ctrl_plat_phy *phy, uint32_t now)
 	const uint32_t at = ((uint32_t)phy->address << 5 | ctrl_plat_phy_dump_regs[k]) << (32u - CTRL_PLAT_PHY_COMMAND_BITS);
 	phy->dumped[k] = frame(phy, CTRL_PLAT_PHY_READ_OP << 28 | at,
 			       CTRL_PLAT_PHY_PREAMBLE_BITS + CTRL_PLAT_PHY_COMMAND_BITS);
+	// the read cleared a latched fault in the PHY: it is the poll's to act on (THE READOUT)
+	if (k == CTRL_PLAT_PHY_DUMP_GSTAT && phy->dumped[k] >= 0 &&
+	    ((uint32_t)phy->dumped[k] & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u) {
+		phy->fault_taken = true;
+	}
 	phy->dump = k + 1u < CTRL_PLAT_PHY_DUMP_REGS ? (uint8_t)(k + 2u) : 0u;
 	if (phy->dump == 0u) {
 		phy->dumped_at = now;
@@ -449,7 +459,7 @@ const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy)
 	if ((bmsr & CTRL_PLAT_PHY_BMSR_AN_DONE) == 0u) {
 		return ((uint32_t)d[DUMP_ANER] & CTRL_PLAT_PHY_ANER_PARTNER_ABLE) == 0u ? "SILENT" : "PAGES";
 	}
-	if (((uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u) {
+	if (((uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u || phy->fault_last) {
 		return "MSFAULT";
 	}
 	const bool gig = ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_FULL) != 0u;

@@ -52,12 +52,13 @@ extern "C" {
 #define CTRL_PLAT_RESPONSE_MAX 320u
 #define CTRL_PLAT_UART_EV_RX 0x2u     // EV_PENDING's RX event bit
 
-// THE PHY READOUT's hook (#1032): a line that starts with milan_phy, given
-// whole, answered by the platform, which owns the PHY poll. False while its
-// response is still owed: the line then waits for a later pass, as a line
-// waits for ring room, and no input is taken meanwhile.
+// THE PHY READOUT's hook (#1032): the line milan_phy, answered by the
+// platform, which owns the PHY poll. False while its response is still owed:
+// the line then waits for a later pass, as a line waits for ring room, and no
+// input is taken meanwhile. A longer line is no command, refused and counted
+// as any other.
 struct ctrl_plat_console;
-typedef bool (*ctrl_plat_console_phy_fn)(void *ctx, struct ctrl_plat_console *c, const char *line, unsigned len);
+typedef bool (*ctrl_plat_console_phy_fn)(void *ctx, struct ctrl_plat_console *c);
 
 // The UART's registers, by bus address.
 struct ctrl_plat_uart {
