@@ -1,0 +1,50 @@
+== repository lwSRP at ba1df5b4ebf97d238c1c1fd4f5342b0661e28a77
+== A. SIGTERM the moment the first configure saved CMakeCache.txt, then restart (8 tries)
+try 1: stopped job exit 5, Makefile absent, restart exit 0 
+try 2: stopped job exit 5, Makefile absent, restart exit 0 
+try 3: stopped job exit 5, Makefile absent, restart exit 0 
+try 4: stopped job exit 5, Makefile absent, restart exit 0 
+try 5: stopped job exit 5, Makefile absent, restart exit 0 
+try 6: stopped job exit 5, Makefile absent, restart exit 0 
+try 7: stopped job exit 5, Makefile absent, restart exit 0 
+try 8: stopped job exit 5, Makefile absent, restart exit 0 
+== B. SIGKILL the configure right after CMakeCache.txt, then restart; case R (Makefile removed by hand)
+after SIGKILL: CMakeCache.txt present, Makefile absent, .configured absent
+restart: exit 0
+case R (not a job end, not a finding): restart exit 3
+== C. timeout during setup: T1 (fresh FUZZ_WORK, during the build) and the lock-wait case
+T1: exit 124; stderr: SCRATCH/checkout/fuzz/run_job.sh: stopped by a signal during setup, with no artifact ; log files: 0
+lock wait: exit 124; stderr: SCRATCH/checkout/fuzz/run_job.sh: stopped by a signal during setup, with no artifact 
+while libFuzzer runs: exit 124; log interruption lines: 1
+== D. classification with a stand-in libFuzzer: crash -> 1, timeout -> 4
+stand-in crash: exit 1
+stand-in timeout: exit 4
+== E. smoke: 12 concurrent 30 s jobs on one FUZZ_WORK
+mrpdu seed 101: 0
+mrpdu seed 105: 0
+mvrp seed 103: 0
+mvrp seed 107: 0
+msrp seed 102: 0
+mmrp seed 104: 0
+msrp seed 106: 0
+mmrp seed 108: 0
+msrp seed 110: 0
+mrpdu seed 109: 0
+mmrp seed 112: 0
+mvrp seed 111: 0
+== F. doc tools
+check_sentences.py: rc 1     from common import ROOT, pages, plain, prose_units, syntax_exceptions ModuleNotFoundError: No module named 'common' 
+check_references.py: rc 1     from common import ROOT, pages, plain, prose_units, syntax_exceptions ModuleNotFoundError: No module named 'common' 
+check_references.py --self-test: rc 1     from common import ROOT, pages, plain, prose_units, syntax_exceptions ModuleNotFoundError: No module named 'common' 
+check_links.py: rc 1     from common import LINK, ROOT, anchors, pages, sections ModuleNotFoundError: No module named 'common' 
+== done
+== F (rerun without -I: the tools import their sibling module common.py)
+check_sentences.py: rc 1 
+check_references.py: rc 0 
+check_references.py --self-test: rc 0 
+check_links.py: rc 0 
+== F at the final head 337a9ee4a7c9ae64086b2b9fa5d6d540e86b3774 (docs-only change since the evidence head ba1df5b4:  1 file changed, 4 insertions(+), 2 deletions(-))
+check_sentences.py: rc 0
+check_references.py: rc 0
+check_references.py --self-test: rc 0
+check_links.py: rc 0
