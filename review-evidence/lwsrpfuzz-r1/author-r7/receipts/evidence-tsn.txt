@@ -1,0 +1,43 @@
+== repository tsn-c-stack at 471903f2145977ed2ab1090662a086b580769ce6
+== A. SIGTERM the moment the first configure saved CMakeCache.txt, then restart (8 tries)
+try 1: stopped job exit 5, Makefile absent, restart exit 0 
+try 2: stopped job exit 5, Makefile absent, restart exit 0 
+try 3: stopped job exit 5, Makefile absent, restart exit 0 
+try 4: stopped job exit 5, Makefile absent, restart exit 0 
+try 5: stopped job exit 5, Makefile absent, restart exit 0 
+try 6: stopped job exit 5, Makefile absent, restart exit 0 
+try 7: stopped job exit 5, Makefile absent, restart exit 0 
+try 8: stopped job exit 5, Makefile absent, restart exit 0 
+== B. SIGKILL the configure right after CMakeCache.txt, then restart; case R (Makefile removed by hand)
+after SIGKILL: CMakeCache.txt present, Makefile absent, .configured absent
+restart: exit 0
+case R (not a job end, not a finding): restart exit 3
+== C. timeout during setup: T1 (fresh FUZZ_WORK, during the build) and the lock-wait case
+T1: exit 124; stderr: make[2]: *** Deleting file 'fuzz_maap' SCRATCH/checkout/fuzz/run_job.sh: stopped by a signal during setup, with no artifact make[2]: *** [CMakeFiles/fuzz_maap.dir/build.make:102: fuzz_maap] Terminated make[1]: *** [CMakeFiles/Makefile2:230: CMakeFiles/fuzz_maap.dir/all] Terminated make: *** [Makefile:91: all] Terminated ; log files: 0
+lock wait: exit 124; stderr: SCRATCH/checkout/fuzz/run_job.sh: stopped by a signal during setup, with no artifact 
+while libFuzzer runs: exit 124; log interruption lines: 1
+== D. classification with a stand-in libFuzzer: crash -> 1, timeout -> 4
+stand-in crash: exit 1
+stand-in timeout: exit 4
+== E. smoke: 12 concurrent 30 s jobs on one FUZZ_WORK
+adp seed 101: 0
+acmp seed 102: 0
+maap seed 104: 0
+acmp_adp seed 103: 0
+maap seed 108: 0
+acmp seed 106: 0
+acmp_adp seed 107: 0
+adp seed 105: 0
+adp seed 109: 0
+acmp seed 110: 0
+acmp_adp seed 111: 0
+maap seed 112: 0
+== F. importer self-test and the count probe
+self-test: exit 0; import_pcap self-test: four formats, tags, EtherTypes, subtypes, repeats, addresses, long frames, seed contents, reports, refusals, exit status and truncations pass
+import status 0
+stdout: import_pcap: 2 distinct control records written
+stderr: SCRATCH/count.pcap: a 300-octet frame is cut to the 255 octets of one record
+seed files: ['acmp_adp', 'adp', 'maap']
+self-test status 0 import_pcap self-test: four formats, tags, EtherTypes, subtypes, repeats, addresses, long frames, seed contents, reports, refusals, exit status and truncations pass
+== done
+== final head 1cb1ca473c91cf56d73d7d411432c2b478c4d7a9; since the evidence head 471903f2:  1 file changed, 4 insertions(+), 2 deletions(-)
