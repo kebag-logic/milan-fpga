@@ -1,0 +1,6 @@
+baseline (every run): PASS ['== gptp in firmware, closed loop over the mailbox model and the timestamp units: checks: 51   failures: 0 ==', 'RESULT: PASS']
+attach-states-no-cost: caught: KILLED: [FAIL] the adapter states a gptp record's cost to the loop got=0.000 exp=400.000
+rv-cost-on-another-channel: caught: KILLED: [FAIL] the adapter states a gptp record's cost to the loop got=0.000 exp=400.000
+rv-cost-not-the-constant: caught: KILLED: [FAIL] the adapter states a gptp record's cost to the loop got=1.000 exp=400.000
+rv-cap-not-given: not caught: SURVIVED: the run passed
+rv-open-after-rotation: not caught: SURVIVED: the run passed

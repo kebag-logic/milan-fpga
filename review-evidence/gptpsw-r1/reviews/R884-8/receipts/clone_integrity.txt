@@ -1,0 +1,22 @@
+# review clone after all probes (every probe ran in scratch copies; the clone was never edited)
+HEAD 140b5875f068f2d218937658536204dd20b0e118
+tree a4c82464f947620d59e882be09bef47993c49421
+index tree a4c82464f947620d59e882be09bef47993c49421
+status --porcelain (tracked and untracked) lines: 0
+diff HEAD (bytes and modes), files: 0
+diff --cached HEAD, files: 0
+fsck of tracked blobs against the index: 0 mismatches over 2032 files
+gitlinks in HEAD:
+  efeb541ae5fe1e078332d8462dca2fc2d9cb8db5 external
+  3ce71b768a2f6f6a5274c127080146e755d02275 gptp-processor
+  801ef2283ec793e35a2590fc6593c90313a64041 protocol-processor
+  e27b34c9231abaa862bdb73f807238b330aa4c51 third_party/lwSRP
+  5a07d9b7d87298f04b15aa28f0304ec88b0aef81 third_party/tsn-c-stack
+  48ff7a7e2ef782cf778d47910cf85835c64b1bce third_party/verilog-axis
+submodule checkouts:
+  -efeb541ae5fe1e078332d8462dca2fc2d9cb8db5 external
+   3ce71b768a2f6f6a5274c127080146e755d02275 gptp-processor (3ce71b768a)
+   801ef2283ec793e35a2590fc6593c90313a64041 protocol-processor (v2.0-912-g801ef2283e)
+   e27b34c9231abaa862bdb73f807238b330aa4c51 third_party/lwSRP (heads/main)
+   5a07d9b7d87298f04b15aa28f0304ec88b0aef81 third_party/tsn-c-stack (5a07d9b7d8)
+   48ff7a7e2ef782cf778d47910cf85835c64b1bce third_party/verilog-axis (heads/master)

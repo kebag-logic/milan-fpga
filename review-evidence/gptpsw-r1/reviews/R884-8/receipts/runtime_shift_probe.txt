@@ -1,0 +1,9 @@
+# head 140b5875, RV32 objects of the harness's 1x1/1if image built with gPTP
+29-gptp.o undefined: __ashrdi3 memcmp memcpy memset 
+29-gptp.o call sites of runtime shifts:
+      1    <.L56>: __ashrdi3
+30-gptp_mbx.o undefined: ctrl_loop_add_sink ctrl_loop_add_tick ctrl_loop_bind_rx ctrl_loop_set_rx_cost gptp_frame_key gptp_port_init gptp_port_link gptp_port_rx gptp_port_tick gptp_port_ts mbx_now_ms mbx_pub_gptp mbx_tx_send memcmp memcpy memset 
+30-gptp_mbx.o call sites of runtime shifts:
+# every linked image of the head: which of the three runtime shifts its ELF defines
+24 image(s) define: [] e.g. 1x1-answering-every-port-plain:
+24 image(s) define: [__ashrdi3 ] e.g. 1x1-answering-every-port-gptp:

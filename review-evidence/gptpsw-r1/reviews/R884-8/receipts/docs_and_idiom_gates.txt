@@ -1,0 +1,19 @@
+tree 140b5875f068f2d218937658536204dd20b0e118, tracked files modified: 0
+rc=0 :: scripts/docs_inventory.py --check :: documentation inventory: OK (543 lines, docs/DOCUMENTATION_AUDIT.md is fresh)
+rc=0 :: scripts/check_doc_paths.py :: doc path gate: OK (1801 cited paths all resolve, 1 allowlisted; 10 line anchor(s) within their file)
+rc=0 :: scripts/check_doc_style.py :: documentation style: OK (25 current documents)
+rc=2 :: scripts/check_em_dash.py --base 287bf06fd940cfafd5199f67ca925ea182d9aa63 :: check_em_dash: cannot judge: the pinned Markdown renderer is not installed (html5lib); run: python3 -m pip install --require-hashes -r tools/markdown/requirements.txt
+rc=2 :: scripts/gen_toc.py --check :: gen_toc: cannot read Markdown: the pinned Markdown renderer is not installed (html5lib); run: python3 -m pip install --require-hashes -r tools/markdown/requirements.txt
+rc=2 :: scripts/gen_toc.py --verify-anchors :: gen_toc: cannot read Markdown: the pinned Markdown renderer is not installed (html5lib); run: python3 -m pip install --require-hashes -r tools/markdown/requirements.txt
+rc=0 :: scripts/docs_check.py :: docs_check: 0 finding(s) across 228 md files + 2007 scrubbed text files, scrub self-test 23/23, routing arms 4/4 [git ls-files]
+rc=0 :: scripts/check_py_idiom.py ::   over-long line: 0 <= 0
+rc=0 :: scripts/check_cpp_idiom.py ::   build without warnings: 0 <= 0
+rc=0 :: scripts/check_sh_idiom.py ::   top-heavy long script: 0 <= 0
+rc=0 :: scripts/check_sv_idiom.py :: SystemVerilog idiom gate: OK (146 first-party HDL file(s) across the superproject and both processor submodules, every one .sv/.svh; 0 generic `always`; 0 reg <= 0; 0 untyped parameter <= 0; 0 untyped localparam <= 0)
+rc=0 :: scripts/check_py_idiom.py --selftest :: 54 checks: 54 PASS, 0 FAIL
+rc=0 :: scripts/suite_shards.py --selftest :: selftest: PASS
+rc=0 :: scripts/test_suite_cancellation.py :: suite cancellation: PASS (INT/TERM boundaries, reaped identities, foreign sibling, partial logs, attributed cancellation reports, lock wait, next-suite sentinel, ordinary/masked/timeout, hard KILL/HUP stops, facility ref
+rc=0 :: scripts/check_em_dash.py --base 287bf06fd940cfafd5199f67ca925ea182d9aa63 (pinned Markdown renderer) :: check_em_dash: 0 finding(s) over 610 added line(s) in 23 changed Markdown page(s), 0 mirrored label(s) exempt, arms 339/339 [287bf06f..HEAD]
+rc=0 :: scripts/gen_toc.py --check (pinned Markdown renderer) :: TOC gate: OK (162 page(s) carry an annotated contents list, 20 below the 3-section threshold)
+rc=0 :: scripts/gen_toc.py --verify-anchors (pinned Markdown renderer) :: anchor check: 765 existing cross-page fragment links reproduced
+rc=0 :: scripts/check_doc_paths.py (pinned Markdown renderer) :: doc path gate: OK (1801 cited paths all resolve, 1 allowlisted; 10 line anchor(s) within their file)
