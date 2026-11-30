@@ -1851,11 +1851,11 @@ the inventory from the runner's `--list` and assigns each member, longest
 measured hosted time first, to the least-loaded of three legs. It passes each
 leg's names to the runner's `--only`, which runs exactly those and still
 reconciles the whole inventory. A member's measured time is its own verdict
-row in a LiteX leg on a worker of its own. The legs are derived from the leg
-receipts of run 41583428850, the first hosted run with the legs apart
-(`SECONDS`), and each must fit at `LARGEST`, each member's largest time over
-runs 41583428850, 41678609075 (attempts 1 and 3) and 41705989293 (attempts 1
-and 2). Inside the old aggregate, after a builder leg in the same job, members
+row in a LiteX leg on a worker of its own. The legs are dealt on each
+member's largest time over runs 46138388613, 46139268537 and 46156985174, the
+elaborate runs whose heads hold PR #1019 (`SECONDS` and `LARGEST` alike,
+#1008). A member's time varied up to 1.6 times between those runs, so its
+largest time balances the worst case. Inside the old aggregate, after a builder leg in the same job, members
 cost otherwise (`test_ctrl_memory` 113 seconds there, 280 alone). A member
 with no measured time, a measurement for a member the inventory lost, and a
 leg above `LEG_BUDGET`, 926 seconds, at `LARGEST` are refused, so a new
@@ -1868,11 +1868,12 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 461
-(`test_gptp_tx_timestamp`), 440 (`test_retained_cdc_storage`,
-`test_cpu_memory_port_cdc` and the three shortest) and 520 measured seconds
-(`test_ctrl_memory` and `test_soc_timing_cuts`) in run 41583428850, and 477,
-448 and 794 at `LARGEST`.
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 500
+(`test_soc_timing_cuts` and the three shortest), 506 (`test_gptp_tx_timestamp`
+and `test_cpu_memory_port_cdc`) and 524 seconds (`test_ctrl_memory` and
+`test_retained_cdc_storage`). Dealt on the October figures, the leg holding
+`test_ctrl_memory` and `test_soc_timing_cuts` took 804 seconds in run
+46156985174, and `elaborate-gates-4` 1372.
 
 The LiteX workers carry none of the four caches the builder workers share: the
 sv2v archive, the pinned pip downloads, the Scala toolchain and the generated

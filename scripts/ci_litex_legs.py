@@ -26,39 +26,26 @@ from ci_case_receipts import canonical, source_identity, validate_inventory
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = "scripts/run_litex_sims.sh"
 VERDICTS = "verdicts.tsv"
-#: Each member's hosted wall clock, in seconds, run in a LiteX leg on a worker
-#: of its own: the verdict rows of the three leg receipts of run 41583428850,
-#: the first run after the legs split. The legs are derived from these figures
-#: and kept while each fits LEG_BUDGET at LARGEST. Measured inside the old whole
-#: aggregate, after a builder leg in the same job, members cost otherwise
-#: (test_ctrl_memory 113 there, 280 alone), so those figures are not used
-#: (#737). A member the inventory holds and this table lacks is refused, so a
-#: new simulation cannot join a leg unmeasured.
+#: Each member's largest hosted wall clock, in seconds, run in a LiteX leg on a worker of its own: its verdict
+#: rows in the leg receipts of runs 46138388613, 46139268537 and 46156985174, the elaborate runs whose heads hold
+#: PR #1019 (#1008). The legs are derived from these figures and kept while each fits LEG_BUDGET at LARGEST.
+#: A member's time varied up to 1.6x between those runs, so the legs are dealt on its largest time, which
+#: balances the worst case. The October figures (#737) had test_soc_timing_cuts at 240 s; it reached 474 s, and
+#: the leg holding it with test_ctrl_memory took 804 s, so elaborate-gates-4 ran 1372 s. A member the inventory
+#: holds and this table lacks is refused, so a new simulation cannot join a leg unmeasured.
 SECONDS = {
-    "test_cpu_memory_port_cdc": 70,
-    "test_ctrl_memory": 280,
+    "test_cpu_memory_port_cdc": 43,
+    "test_ctrl_memory": 330,
     "test_gmii_rx_capture": 0,
-    "test_gptp_tx_timestamp": 461,
-    "test_pp_boot_bus_freeze": 25,
-    "test_pp_mem_bridge": 14,
-    "test_retained_cdc_storage": 331,
-    "test_soc_timing_cuts": 240,
+    "test_gptp_tx_timestamp": 463,
+    "test_pp_boot_bus_freeze": 16,
+    "test_pp_mem_bridge": 10,
+    "test_retained_cdc_storage": 194,
+    "test_soc_timing_cuts": 474,
 }
-#: Each member's largest verdict-row seconds over every hosted run with the
-#: legs apart, runs 41583428850, 41678609075 (attempts 1 and 3) and
-#: 41705989293 (attempts 1 and 2). Every
-#: bound and projection uses these; docs/testing/CI_WORKFLOWS.md states the
-#: rule a later hosted measurement follows (#737).
-LARGEST = {
-    "test_cpu_memory_port_cdc": 72,
-    "test_ctrl_memory": 284,
-    "test_gmii_rx_capture": 0,
-    "test_gptp_tx_timestamp": 477,
-    "test_pp_boot_bus_freeze": 25,
-    "test_pp_mem_bridge": 15,
-    "test_retained_cdc_storage": 336,
-    "test_soc_timing_cuts": 510,
-}
+#: Each member's largest verdict-row seconds over the same runs; every bound and projection uses these, and
+#: docs/testing/CI_WORKFLOWS.md states the rule a later hosted measurement follows (#737, #1008).
+LARGEST = dict(SECONDS)
 LEGS = 3
 #: A LiteX worker's own limit: its job's 45 minutes. The bound is this limit,
 #: not the workflow's 30 minutes, which #737 acceptance 1 keeps open (#737).
