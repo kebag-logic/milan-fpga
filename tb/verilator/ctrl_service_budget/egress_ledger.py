@@ -85,14 +85,14 @@ PINNED = {'backlog.owed.if0': 64.09994, 'backlog.owed_behind0.if0': 64.29245, 'b
           'backlog.owed_behind2.if0': 64.67393, 'backlog.owed_behind3.if0': 64.86397,
           'backlog-owed.service.acmp.last.if0': 63.12992, 'backlog-owed.service.aecp.last.if0': 62.84763}
 #: And on the lab image that composes #1032 with #891 and #981 (da25ef15's), every row measured again by the
-#: owner-delegated ruling of 2026-11-29 for that image, ruling (A): each row 0.1 ms or so past its 287bf06f
-#: measurement, the code after #891's 24 B smaller aecp_rx moved, its growth recorded on #1005.
+#: owner-delegated ruling of 2026-11-29 for that image, ruling (A), recorded on #1032: each row 0.1 ms or so past
+#: its 287bf06f measurement, the code after #891's 24 B smaller aecp_rx moved, its growth recorded on #1005.
 LAB = {'backlog.owed.if0': 64.27676, 'backlog.owed_behind0.if0': 64.52379, 'backlog.owed_behind1.if0': 64.75580,
        'backlog.owed_behind2.if0': 64.98152, 'backlog.owed_behind3.if0': 65.20645,
        'backlog-owed.service.acmp.last.if0': 63.16902, 'backlog-owed.service.aecp.last.if0': 63.20388}
 #: The measurement each figure derives from, the largest of the six (#894's ruling of 2026-11-16 on the composition
 #: with #901, item 1, its ruling of 2026-11-17 on the Listener copies, #992's ruling of 2026-11-24, item 1, and the
-#: lab image's ruling (A) of 2026-11-29): every row at the lab image's measurement, the largest of each.
+#: lab image's ruling (A) of 2026-11-29, on #1032): every row at the lab image's measurement, the largest of each.
 MEASURED = {'8x8-1if': {row: max(MERGED[row], COMPOSED[row], LISTENED[row], TRAIN[row], PINNED[row], LAB[row])
                         for row in MERGED}}
 

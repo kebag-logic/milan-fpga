@@ -39,7 +39,7 @@ SECONDS = {
     "test_ctrl_memory": 280,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 461,
-    #: #1032: measured locally (4.3 s on the lane's host), a stand-in until its first hosted leg's verdict row
+    #: #1032: measured locally (4.3 s), a stand-in until its first hosted leg's verdict row
     "test_milan_gmii_mii": 5,
     "test_pp_boot_bus_freeze": 25,
     "test_pp_mem_bridge": 14,
