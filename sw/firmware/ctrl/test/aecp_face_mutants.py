@@ -1,12 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """aecp_face_mutants.py - the AECP campaign's planted defects in GET_AS_PATH's read through the face (#897; IEEE
-1722.1-2021 7.4.41): the count at kind 2 selector 0, each entry at selector 8 by its ordinal, through its own
-interface's window, at most the core's capacity; a word with no answer fails the port; AS_PATH_CHANGED notifies the
-AVB interface that changed (Milan v1.2 Table 5.22); and SET_STREAM_FORMAT's verdict before the open, while the saved
-state is applied, judged supported alone, since its bit 1 reads the map store's reset set, and exactly 3 from the
-open on (REQUIREMENTS.md, the persisted inventory; Milan v1.2 5.3.8.1). aecp_mutants.py plants each row; every named
-check must fail on its own words."""
+1722.1-2021 7.4.41; under a firmware gPTP owner (#884), GET_AVB_INFO's gPTP fields and AS_CAPABLE come from its snapshot
+while the link flags and SR class stay the datapath's (7.4.40), and GET_AS_PATH forwards the owner's answer and refusal
+with no window read): the count at kind 2 selector 0, each entry at selector 8 by its ordinal, through its own
+interface's window, at most the core's capacity; a word with no answer fails the port; AS_PATH_CHANGED notifies the AVB
+interface that changed (Milan v1.2 Table 5.22); and SET_STREAM_FORMAT's verdict before the open, while the saved state
+is applied, judged supported alone, since its bit 1 reads the map store's reset set, and exactly 3 from the open on
+(REQUIREMENTS.md, the persisted inventory; Milan v1.2 5.3.8.1). aecp_mutants.py plants each row; every named check must
+fail on its own words."""
 
 SEQUENCE = 'Face.AsPathIsTheDatapathsSequenceThroughItsOwnWindow'
 BOUND = 'Face.AsPathCarriesItsWholeBoundAndFailsACountPastIt'

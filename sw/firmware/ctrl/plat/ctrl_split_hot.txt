@@ -5,8 +5,8 @@
 # Each function a service pass ran, in the order the passes first ran it, from
 # committed-PC traces of the CPU budget harness (tb/verilator/ctrl_service_budget)
 # on the 1x1/1if split image, arm A, built and run as run.py does by default with
-# the gPTP ports in it (--with-gptp; #884's ruling of 2026-11-22,
-# issuecomment-7084113326: their paths measured into the list), in
+# the gPTP ports in it (--with-gptp; #884's ruling of 2026-11-22: their
+# paths measured into the list), in
 # three windows, each traced from 300,000 bus cycles before its first record's
 # commit for 900,000 committed PCs (BUDGET_TRACE_AFTER, BUDGET_TRACE_PCS): the
 # groups backlog and backlog-adp, each from its first record's commit (the first
@@ -18,9 +18,11 @@
 # commit (the first after its srp.register_swap mark), its functions appended
 # after the other three windows' in the order it first ran them (#977's ruling
 # of 2026-11-27 on the delivery bound, item 3). Every function the windows ran stands
-# where they first ran it, and none is placed by hand. Each list is learned so at
-# the head it ships with; a fifth window, or a window chosen for one head, needs a
-# ruling of its own.
+# where they first ran it, and none is placed by hand. Each list is learned so on
+# the tree it serves; this one on the merge of 287bf06f. The gPTP port's fixes
+# after it (its divide, THE ADMISSION) change no image without gPTP, so the images
+# with gPTP run on this order without a relearn (#884's ruling of 2026-11-29). A
+# fifth window, or a window chosen for one head, needs a ruling of its own.
 # The list keeps a traced entry only if its section links in every image the
 # list serves (#665's ruling of 2026-11-18, item 1);
 # nothing else is dropped, added or reordered. The images it serves are the
@@ -35,8 +37,8 @@
 # Dropped: mrp_mad find_attr; the one-interface images build lwSRP's lookup buckets, whose lookup links as find_attr, and the 8x8/2if images keep find_attr.isra.0, so neither name links in every image (#977).
 # Dropped: msrp msrp_attr_key; lwSRP's bucket key (LWSRP_ATTR_KEY), which only the one-interface images build; the size fixture's 8x8/2if images lack it, in every arm (#977).
 # Dropped: mvrp mvrp_attr_key; lwSRP's bucket key (LWSRP_ATTR_KEY), which only the one-interface images build; the size fixture's 8x8/2if images lack it, in every arm (#977).
-# Dropped: libcompiler_rt.a:lshrdi3 __lshrdi3; the gPTP ports' 64-bit shifts; only the images built with gPTP link it, so the images without gPTP and every SoC plan's stand-in and mapped images lack it (#884).
-# Dropped: libcompiler_rt.a:ashldi3 __ashldi3; the gPTP ports' 64-bit shifts; only the images built with gPTP link it, so the images without gPTP and every SoC plan's stand-in and mapped images lack it (#884).
+# Dropped: libcompiler_rt.a:lshrdi3 __lshrdi3; the gPTP port's 64-bit divide's shifts when the list was learned, which only the images built with gPTP linked; the divide now shifts by one bit (gptp.c, udiv64), so no image links it (#884).
+# Dropped: libcompiler_rt.a:ashldi3 __ashldi3; the gPTP port's 64-bit divide's shifts when the list was learned, which only the images built with gPTP linked; the divide now shifts by one bit (gptp.c, udiv64), so no image links it (#884).
 # Dropped: aecp owe; the size fixture's 8x8/2if images lack it, in every arm.
 # Dropped: aecp owed_drain; the size fixture's 8x8/2if images lack it, in every arm.
 # The traces' sha256 (each window's PC lines, as the harness printed them):

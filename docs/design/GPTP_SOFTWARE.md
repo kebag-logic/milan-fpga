@@ -8,6 +8,7 @@ The owner decided it on 2026-11-21 ([#872](https://github.com/kebag-logic/milan-
 The fabric gPTP plane is removed there; the hardware timestamps and the PHC stay in fabric.
 This page is the design of [#884](https://github.com/kebag-logic/milan-fpga/issues/884) and #665 F6 on that line.
 The product line keeps the [fabric plane](GPTP_PLANE.md) until the gPTP qualification passes.
+Software gPTP is documented for two harts only: on the split's one hart its points are reported, not held ([Service bounds](#service-bounds)).
 
 ## Contents
 
@@ -197,24 +198,24 @@ Adopting flexPTP itself instead is an owner decision.
 
 NFR-SCOUT-03 requires each gPTP path to state and test its firmware service bound.
 The 10 ms bound and THE SHARE of 2.0 ms are kept by [#884's ruling of 2026-11-21](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7067495546), item 1.
-The turnaround's 10 ms is IEEE 802.1AS-2020 B.2.3's: a time-aware system's pdelay turnaround time should be less than or equal to 10 ms.
+The turnaround's 10 ms is IEEE 802.1AS-2020 B.2.3's: a time-aware system's pdelay turnaround time should be less than or equal to 10 ms (B.2.3 of the 2011 edition states it as a shall).
 
 **Software gPTP needs the second hart** ([#884](https://github.com/kebag-logic/milan-fpga/issues/884)'s ruling of 2026-11-29, 17:07, its option (iii); [#872](https://github.com/kebag-logic/milan-fpga/issues/872)).
-On the split's one hart, the image built `--with-gptp` misses THE SHARE at both points measured, so this line documents gPTP in firmware for two harts only.
+On the split's one hart, the image built `--with-gptp` misses THE SHARE at 8x8/1if and, at 8x8/2if, serves its last gptp record past 10 ms, so this line documents gPTP in firmware for two harts only.
 Its points are reported below, not held; the plain images, their rows and their ledgers are unchanged.
 - **At 8x8/1if** two work passes exceed THE SHARE, 2.111 and 2.062 ms, in `srp-register-both` and `srp-register-both-owed`.
   They are SRP passes: the gPTP adapter runs 75 cycles in each.
   The same passes of the plain image at the same head take 1.921 and 1.845 ms; the gPTP image's layout makes SRP's code (`mrp_mad`, `msrp`, `ctrl_mem`) about 19,000 cycles dearer.
-- **At 8x8/2if** the last gptp record released under the composed load is served in 11.581 ms, past 10 ms.
+- **At 8x8/2if** the last gptp record released under the composed load is served in 11.581 ms, past 10 ms: the largest over the 86 groups the leg grades. The 24 `backlog-adp@verify` windows it refuses (below) carry no gptp figure, and at 8x8/1if the leg's largest, 9.555 ms, is in that family (`backlog-adp@verify-7`).
   Sixteen passes exceed THE SHARE, up to 4.370 ms, all in the SRP registration groups and `aecp-largest-notice`.
-  The plain image at the same head exceeds it in the same sixteen passes, up to 3.671 ms, and so does dev-soft-core-optimisation `287bf06f`, up to 4.025 ms: they are the base's.
+  The plain image at the same head exceeds it in the same sixteen passes, up to 3.671 ms, and so does dev-soft-core-optimisation `287bf06f`, up to 4.025 ms: their number and groups are the base's, and the gPTP image's are up to 0.70 ms longer (4.370 against 3.671 ms).
 
 Measured at `336ed581` on the harness's full legs, every group its default arm makes, 125 at 8x8/1if and 110 at 8x8/2if:
 
 | Path | Bound | Basis | 8x8/2if | 8x8/1if |
 |---|---|---|---:|---:|
 | Pdelay_Req received to Pdelay_Resp committed | 10 ms | IEEE 802.1AS-2020 B.2.3; Milan v1.2 4.2.6.2.6 tolerates 15 ms | 0.398 ms | 0.244 ms |
-| A gptp record under the composed load, last released | 10 ms | the gptp family | **11.581 ms** | 9.555 ms |
+| A gptp record under the composed load, last released | 10 ms | the gptp family | **11.581 ms**, over the 86 graded groups | 9.555 ms |
 | Sync egress stamp to Follow_Up committed | 125 ms | followUpReceiptTimeout, Milan v1.2 Table 4.2 | one pass | one pass |
 | The worst work pass of any group | THE SHARE, 2.0 ms | `share.py` | **4.370 ms** | **2.111 ms** |
 | Work passes over THE SHARE | none | `share.py` | **16** of 301,286 | **2** of 391,945 |
@@ -228,17 +229,21 @@ An image without gPTP opens five, so every existing row is unchanged; a gPTP ima
 **THE ADMISSION** ([`ctrl_loop.h`](../../sw/firmware/ctrl/loop/ctrl_loop.h)).
 On the merge with dev-soft-core-optimisation `287bf06f`, one work pass of `backlog-owed` in the gPTP image at 8x8/1if took 2.067 ms, over THE SHARE.
 Its trace shows two gptp records after the AECP drain, about 0.14 ms each.
-- The gptp channel states the cost of one record, 400 us ([`gptp_mbx.h`](../../sw/firmware/ctrl/gptp/gptp_mbx.h), `GPTP_MBX_RECORD_US`): the heaviest pass's gPTP work where the port runs alone at its defined load, 39,859 cycles, rounded up.
-- That channel is tier 1's last. It is served once every other tier-1 channel's take is done, up to its due.
+- The gptp channel states the cost of one record, 400 us ([`gptp_mbx.h`](../../sw/firmware/ctrl/gptp/gptp_mbx.h), `GPTP_MBX_RECORD_US`). It is a measured figure, not a proven bound: the heaviest pass's gPTP work where the port runs alone at its defined load, 39,859 cycles at `d2df1a3f`, rounded up. The divide's later change only made that work cheaper.
+- The loop takes any cost as stated and refuses none. A cost of THE SHARE or more would starve its channel, so `gptp_mbx.c` holds its constant under THE SHARE by a static assertion.
+- That channel is tier 1's last, out of the rotation. It is served only in a pass whose first channel, AECP's, left no record it would take, once every other tier-1 channel's take is done, its due (THE TICK) and no more.
 - Each of its records starts only while the pass's remaining share, THE SHARE's deadline less the clock, holds that cost. Otherwise the record waits, its channel's bit kept, for a later pass.
+- A waiting record has no aging bound, by the ruling of 2026-11-29: it waits while the passes before it are full, and the full legs measure that wait (the record rows above).
+- A take of its full due ends with its channel's bit kept, as any take that ends on its limit, even when it emptied the ring. THE DRAIN's channel, SRP's, then waits for the next pass.
 - Served last, the admission reads what the pass has really left. Read in the rotation, before the other channels' unconditional dues, it let a held row stand 0.68 ms above the plain image's.
+- A stated channel that is tier 1's first or THE DRAIN's keeps its tier, whose take reads the admission. No shipped image states one; the port arm's L29b holds the rule.
 - Only an image built with gPTP compiles it (`CTRL_LOOP_ADMISSION`), so every plain image is byte-identical to the one before it.
-- The port's 64-bit divide (`gptp.c`, `udiv64`) shifts by one bit at a time, so no record calls the runtime's variable shifts (`__lshrdi3`, `__ashldi3`). That saves about 4,700 cycles a divide.
+- The port's 64-bit divide (`gptp.c`, `udiv64`) shifts by one bit at a time, so it no longer calls the runtime's variable shifts `__lshrdi3` and `__ashldi3`. That saves about 4,700 cycles a divide. One variable shift stays: the servo's interval (`servo_pair`) calls `__ashrdi3` once per Sync and Follow_Up pair.
 
 In each group's worst pass over THE SHARE, at either point, the gPTP adapter runs at most 170 cycles, so no gptp record is in it.
 The admission cannot bound those SRP passes, whose growth is the layout's.
 
-**The held rows at 8x8/1if**, reported: a gptp record that waits for a later pass delays what follows it, so the rows the egress decides stand higher with gPTP than without.
+**The held rows at 8x8/1if**, reported: a gptp record that waits for a later pass delays what follows it, and so does a take of the gptp channel's full due, which leaves THE DRAIN's channel for the next pass. So the rows the egress decides stand higher with gPTP than without.
 The plain image's rows are within its ledger ([`egress_ledger.py`](../../tb/verilator/ctrl_service_budget/egress_ledger.py)); the gPTP image's five owed rows are past it.
 
 | Row the egress decides (8x8/1if) | Plain image, ms | Built `--with-gptp`, ms | Above plain, ms | Plain ledger, ms |
@@ -262,7 +267,7 @@ The port's code had grown 196 B ahead of `gptp_mbx.c`, and its state by the Loca
 `gptp_mbx.c` was unchanged and ran in as many passes, yet its cycles over `backlog-owed`'s passes at 8x8/1if rose from 149,287 to 214,320: the cost of where that image placed it against the CPU's caches.
 That moved the phase at which the egress hold releases against the passes, and the pass that sends AECP's last record ended 0.100 ms later.
 [#884's ruling of 2026-11-22](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7084113326) kept the figure and required the hot list relearned by its recorded procedure with the gPTP ports' and adapter's paths measured into it.
-The list is learned so ([`plat/ctrl_split_hot.txt`](../../sw/firmware/ctrl/plat/ctrl_split_hot.txt)), and its 15 entries of `gptp.c` and `gptp_mbx.c` serve the images built with gPTP, which alone compile them.
+The list was learned so ([`plat/ctrl_split_hot.txt`](../../sw/firmware/ctrl/plat/ctrl_split_hot.txt)), its 15 entries of `gptp.c` and `gptp_mbx.c` then serving the images built with gPTP, which alone compile them; the merge's relearn holds 24.
 `gptp_mbx.c`'s cycles over the same passes are now 104,430, and the port's 237,926 (271,145 before).
 The relearn reorders the images without gPTP too; at 8x8/1if every held row of theirs is within its figure, the AECP row at 61.840 ms.
 
@@ -274,13 +279,15 @@ The relearn reorders the images without gPTP too; at 8x8/1if every held row of t
 | `tb/verilator/gptp_tsu` | Both stamp points, 426 ns and 3,770 ns, the guard, the seal, the egress FIFO; the trailer read where the mailbox reads it, and an 80-frame flood: 64 kept with their stamps, 16 refused | 24, `tsu_mutants.py` |
 | `tb/verilator/milan_dp` (`split-sw`, the suite's last case) | The split datapath built `GPTP_SW_EN_P`: the narrowed words decoded onto the consumers' nets, the detectors off, a commit made while one crosses held whole | the bench's own |
 | `tb/verilator/mbx` (`run-cdc-pub`) | `KL_mbx_cdc`'s publication crossing at a datapath clock under and over the mailbox's: every snapshot that lands is one GEN commit's words | 5, `cdc_pub_mutants.py` |
-| `tb/verilator/gptp_sw` | The firmware at two interfaces over the mailbox model and two fabric halves; see below | 14, `gptp_sw_mutants.py` |
+| `sw/firmware/ctrl/test/test_port_loop.cpp` (the `port` arm) | THE ADMISSION, built in as a gPTP image builds the loop: L29, L29b and L29c | 12, `loop_admission_mutants.py` |
+| `tb/verilator/gptp_sw` | The firmware at two interfaces over the mailbox model and two fabric halves, the loop built as a gPTP image builds it; see below | 15, `gptp_sw_mutants.py` |
 | `tb/verilator/ctrl_service_budget` | The ports' cycles on the split CPU; the turnaround; the share; at 8x8 the composed rows with the gptp burst | the harness's own |
 | `tb/verilator/ctrl_split_boot/plat_ledger.py` | The platform image with gPTP linked and planned at its entry | its nine controls |
 
 The closed loop runs the firmware's ports, adapter, loop and driver on the host mailbox model at two interfaces.
 Its fabric half, once an interface, is the PHC counter, the launch observer, the timestamp unit and the split's control tap, in Verilator.
 Each peer is an independent model with its own clock, a 300 ns link and Milan's intervals.
+The loop and the adapter are built as an image with gPTP builds them (`CTRL_IMAGE_GPTP`), so THE ADMISSION is compiled in and the adapter's stated cost is checked. The closed loop binds no clock, so no record waits on the share there; the `port` arm tests that.
 
 - **slave**: each port steps once and locks its own PHC to its own grandmaster within 100 ns by 8 s (about 2.5 s), and the two PHCs stand apart as their grandmasters do.
   Then the published words decode to the snapshot, GET_AVB_INFO and GET_AS_PATH answer the snapshot, and both changes were raised.
@@ -292,7 +299,7 @@ Each peer is an independent model with its own clock, a 300 ns link and Milan's 
 ## Open items
 
 - The fabric plane stays buildable on this line for the bench's A/B (ruling item 6); its RTL is deleted only after the in-house qualification passes as slave and as grandmaster (ruling item 3). Its suites and `tb/verilator/gptp_txts`, which grades the plane's ledger, move with it.
-- Software gPTP in firmware needs the second hart ([#872](https://github.com/kebag-logic/milan-fpga/issues/872)) at every point measured ([Service bounds](#service-bounds)): on one hart the image built `--with-gptp` exceeds THE SHARE at 8x8/1if in two SRP passes, and at 8x8/2if its last gptp record is served in 11.581 ms, past 10 ms. Until then its points are reported, not held, and no image built `--with-gptp` is a qualified configuration.
+- Software gPTP in firmware needs the second hart ([#872](https://github.com/kebag-logic/milan-fpga/issues/872)) at every point measured ([Service bounds](#service-bounds)): on one hart the image built `--with-gptp` exceeds THE SHARE at 8x8/1if in two SRP passes, and at 8x8/2if its last gptp record is served in 11.581 ms, past 10 ms, the largest over the 86 groups that leg grades. Until then its points are reported, not held, and no image built `--with-gptp` is a qualified configuration.
 - The harness's full legs on an image built `--with-gptp` refuse what it does not yet state for gPTP: GET_AS_PATH answered from the snapshot at both points, and the save's verify windows at 8x8/2if ([Service bounds](#service-bounds)). Both are owed with the two-hart image.
 - The split SoC's second MAC, and with it the second PHC and timestamp unit in the product build: #962 (cross-referenced to NFR-SCOUT-05); this line keeps one MAC, and the closed loop proves the replication.
 - The publication census elaborates the split with the plane; it rules the gPTP ports (`census_split.GPTP_SW_ONLY`). A `GPTP_SW_EN_P` shape is owed before this line merges onward: the census owner rules the rows the sw build ties off, and this line supplies the row list and applies the shape (#884's ruling of 2026-11-22, item 3).

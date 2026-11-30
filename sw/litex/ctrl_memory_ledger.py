@@ -3,7 +3,7 @@
 """The memory test's ledgered points (#665): each override's own image, the images it must refuse, the
 planted ledgers that widen one, and the out-of-context mapper's override.
 
-`ctrl_memory.LEDGERED` lets four images plan past the 56-RAMB36 budget, each only as its own point, under #665's
+`ctrl_memory.LEDGERED` lets seven images plan past the 56-RAMB36 budget, each only as its own point, under #665's
 documented memory exceptions and the owner's rule of 2026-11-15 (#923's ruling of 2026-11-16). Since #584 gave each
 8x8 STREAM_PORT_INPUT an AUDIO_CLUSTER (its eight more descriptors and names, the stage 656 B longer at 14,250 B), the
 size fixture's 8x8 images plan 57.0 with one interface, its own point since then, and 61.5 with two (its arms' most),

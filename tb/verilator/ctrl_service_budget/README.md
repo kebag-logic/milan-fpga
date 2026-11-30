@@ -566,7 +566,7 @@ The longest pass of the windows that released their whole load is reported besid
 
 The ceilings are 3.4.1's: ADP 200 ms, a discovery input's ACMP action and ACMP 20 ms, AECP 24 ms, a notification 24 ms, MAAP 50 ms, MRP 20 ms.
 Each path's budget is min(T_svc, its ceiling) (`grade.budget_ms`): 20 ms for every family but gptp.
-The gptp family's 10 ms is the Pdelay turnaround of IEEE 802.1AS-2011 B.2.3 itself, not a tenth of it, kept by [#884's ruling of 2026-11-21](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7067495546), item 1; only `gptp_group.py`'s probe reads it.
+The gptp family's 10 ms is the Pdelay turnaround of IEEE 802.1AS-2020 B.2.3 itself (a shall in the 2011 edition's B.2.3), not a tenth of it, kept by [#884's ruling of 2026-11-21](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7067495546), item 1; only `gptp_group.py`'s probe reads it.
 It does not enter THE SHARE (`share.EXCLUDED`), which stays the approved T_svc over ten passes, 2 ms, by the same ruling; a pass carrying gPTP work is held to that share like any other.
 A path with a normative wait W, such as SRP's JoinTime, is bounded by W plus its budget, and its ceiling by W plus the ceiling.
 A table's verdict is **fits** within the budget, **MISS T_svc** over T_svc but within a looser ceiling (AECP, a notification, MAAP, ADP), and **MISS ceiling** over the ceiling, which is the budget where it is the tighter (SRP, ACMP, a discovery input's ACMP action).

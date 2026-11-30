@@ -1231,7 +1231,7 @@ struct Net : ::testing::Test {
 };
 Net *Net::self;
 
-// A step on either side of the link, at the turnarounds 802.1AS-2011 B.2.3 allows (10 ms) and this port's
+// A step on either side of the link, at the turnarounds IEEE 802.1AS-2020 B.2.3 allows (10 ms) and this port's
 // own order (1 ms), from a TAI-scale grandmaster and from offsets of 100 ms and 1 s both ways
 TEST_F(Net, AStepAtTaiScaleKeepsAsCapableAt1msTurnaround)
 {
