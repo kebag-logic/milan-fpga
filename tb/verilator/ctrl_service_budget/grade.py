@@ -45,9 +45,9 @@ import scenario
 import shape_costs
 import share
 import whole_grade
+from tx_ring import tx_records
 from refusal import Refusal
 
-TX_RING = {n: (ch.tx_base // 4, ch.tx_words) for n, ch in enumerate(scenario.CONTRACT.channels)}
 CHANNEL = {n: ch.name for n, ch in enumerate(scenario.CONTRACT.channels)}
 EVENT = {e.value: e.name for e in scenario.CONTRACT.event_types}
 EV_TIMER = next(v for v, name in EVENT.items() if name == 'TIMER')
@@ -285,39 +285,6 @@ def parse(text: str, sys_hz: int, cpu_hz: int) -> Log:
     log.tx = tx_records(log.writes, commits)
     log.commits = commits
     return log
-
-
-def tx_records(writes: list[tuple[int, int, int]], commits: list[tuple[int, int, int]]) -> list[tuple]:
-    """Each committed TX record's cycle, channel, interface and length, off its header word.
-
-    A TX_HEAD write commits every record between the previous head and the new one; each record's word 0 holds its
-    length and interface.
-    """
-    ring: dict[int, dict[int, int]] = {ch: {} for ch in TX_RING}
-    head = {ch: 0 for ch in TX_RING}
-    out = []
-    w = 0
-    for cycle, ch, value in sorted(commits):
-        while w < len(writes) and writes[w][0] <= cycle:
-            _, word, data = writes[w]
-            for c, (base, words) in TX_RING.items():
-                if base <= word < base + words:
-                    ring[c][word - base] = data
-            w += 1
-        base, words = TX_RING[ch]
-        at = head[ch]
-        while (value - at) & 0xFFFF:
-            w0 = ring[ch].get(at % words)
-            if w0 is None:
-                raise Refusal(f'TX record header at {at} of channel {ch} was never written')
-            length, interface = w0 & 0xFFFF, (w0 >> 16) & 0xF
-            frame = bytearray()
-            for k in range((length + 3) // 4):      # little-endian lanes, byte k at bits 8k (mbx_wire.h)
-                frame += ring[ch].get((at + 2 + k) % words, 0).to_bytes(4, 'little')
-            out.append((cycle, ch, interface, bytes(frame[:length])))
-            at = (at + 2 + (length + 3) // 4) & 0xFFFF
-        head[ch] = value
-    return out
 
 
 #: GET_AS_PATH's command_type (IEEE 1722.1-2021 Table 7-126).

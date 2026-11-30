@@ -25,6 +25,7 @@ import fw_gtest
 import maap_gate_mutants
 import mbx_dma_mutants
 import plat_arms
+import loop_admission_mutants
 import loop_step_mutants
 import plat_mutants
 import sink_mutants
@@ -612,6 +613,7 @@ MUTANTS += maap_mutants(Mutant)
 MUTANTS += mbx_dma_mutants.MUTANTS
 MUTANTS += plat_mutants.mutants(Mutant)
 MUTANTS += loop_step_mutants.mutants(Mutant)
+MUTANTS += loop_admission_mutants.mutants(Mutant)
 MUTANTS += maap_gate_mutants.MUTANTS
 MUTANTS += adp_first_mutants.MUTANTS
 MUTANTS += sink_mutants.mutants(Mutant)

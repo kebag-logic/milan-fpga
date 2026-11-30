@@ -24,9 +24,13 @@ FW_SRC = $(FW)/gptp/gptp.c $(FW)/gptp/gptp_mbx.c $(FW)/loop/ctrl_loop.c $(MBX)/m
          $(FW)/host/mbx_plat_host.c
 INC = -I$(MBX) -I$(abspath $(FW))/gptp -I$(abspath $(FW))/loop -I$(abspath $(FW))/host \
       -I$(abspath $(FW))/port -I$(abspath $(STACK_DIR))/include
+# the loop and the adapter as an image with gPTP in firmware builds them (ctrl_srp_image.py's CTRL_IMAGE_GPTP): THE
+# ADMISSION compiled in (ctrl_loop.h), the gptp channel served last of tier 1 at its stated cost. The closed loop binds
+# no clock, so no record waits on the share here; the port arm's L29 to L29c test that
+IMAGE = -DCTRL_IMAGE_GPTP
 VFLAGS = --cc --exe --build -j 0 -Wall -Wno-fatal -Werror-USERERROR -Werror-PINMISSING -Wno-DECLFILENAME \
          -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-GENUNNAMED -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
-         -Wno-PROCASSINIT -CFLAGS "-std=c++17 -O2 -Wall -Wextra $(INC)"
+         -Wno-PROCASSINIT -CFLAGS "-std=c++17 -O2 -Wall -Wextra $(IMAGE) $(INC)"
 RUN ?=
 
 FW_OBJ = $(patsubst %.c,$(MDIR)/fw/%.o,$(notdir $(FW_SRC)))
@@ -54,7 +58,7 @@ $(MBX)/mbx_contract.h: $(ROOT)/sw/mailbox/mailbox.yaml $(wildcard $(ROOT)/sw/mai
 $(MDIR)/fw/%.o: $(MBX)/mbx_contract.h $(filter-out $(MBX)/%,$(FW_SRC)) $(wildcard $(FW)/*/*.h) \
                 $(wildcard $(STACK_DIR)/include/*.h)
 	@mkdir -p $(MDIR)/fw
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic $(INC) -c $(filter %/$*.c,$(abspath $(FW_SRC))) -o $@
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic $(IMAGE) $(INC) -c $(filter %/$*.c,$(abspath $(FW_SRC))) -o $@
 
 stack-pin:
 	python3 -B $(ROOT)/sw/firmware/ctrl/test/ctrl_build.py --stack-pin $(STACK_DIR)

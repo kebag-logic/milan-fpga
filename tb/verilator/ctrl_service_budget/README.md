@@ -415,6 +415,7 @@ That is a CI change, outside this lane.
 ## The test SoC
 
 [`split_soc.py`](split_soc.py) builds it; [`build.py`](build.py) links the image and compiles the model.
+[`link_map.py`](link_map.py) reads the linked image's text symbols and its link map's modules for it.
 
 - **The CPU** is MilanSoC's own VexiiRiscv path: RV32IM, one hart, on the bus clock, `sys`, 100 MHz, the split placement's clock domain (`ctrl_cpu_cd`), with no clock of its own and no crossing ("The CPU clock", above).
   It has the split placement's caches (`milan_soc.ctrl_cpu_args`: the 16 KiB two-way fetch L1 and the coherent 8 KiB data cache), or the `--fetch-l1` selection, where `none` is the CPU cacheless on both sides.
@@ -483,6 +484,7 @@ A new file here that names the firmware's tree must be listed there too, or the 
 ## Markers and grading
 
 [`scenario.py`](scenario.py) writes each group's script.
+The descriptors and audio map edits its groups send are read off the image's own AEM table ([`aem_image.py`](aem_image.py)).
 Every probe is a `mark`, its stimulus and a bounded wait.
 [`grade.py`](grade.py) reads its start and end off the log, as [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) defines them:
 
@@ -496,6 +498,7 @@ Every probe is a `mark`, its stimulus and a bounded wait.
 - A timer path starts at its armed deadline: the tick on which NOW_MS reaches it, not the record's posting.
 - The test-only SHUTDOWN input starts at the commit of `adp_mbx_set_enable`'s entry.
 - A path ends when its last required output is committed: an accepted TX_HEAD write, a TMR_CMD arm or cancel, a publication write or the record's RX_TAIL release.
+  A TX_HEAD write's records are read back off the core's ring writes ([`tx_ring.py`](tx_ring.py)), so a response is matched by what the core committed.
 - A response is matched by its sequence_id and its interface.
 - A row that ends at a response states the response it measures ([`answers.py`](answers.py), #882): an AEM, MVU or ACMP response of its command or message type, with its status (IEEE 1722.1-2021 Table 7-141 for AEM and MVU, Table 8-3 for ACMP).
   Its own response, the one answering its sequence_id, must have that type and that status, or the row is an unexpected response and the run fails.
@@ -541,6 +544,7 @@ It refuses the group unless that population is exactly the defined load, so a re
 A backlog window opens only on a drained event ring (`scenario.OPEN_WINDOW`, the native model's `wait events`), and its table gives the records held at its opening.
 Its fifteen grandmaster changes arrive 8 bus cycles apart and the source coalesces while its record waits (`mailbox.yaml`, `KL_mbx_evt.sv`), so with k records held only 16 - k + 1 of them commit: the defined load needs a ring the core has drained, which no fixed wait gives a CPU whose pass is longer than that wait.
 The self-test counts every window's stimulus against the same loads, restated, so a scenario that drops a channel from its stimulus and from its own declaration together still fails.
+It counts the stimulus off the group's own steps ([`window_stimulus.py`](window_stimulus.py)), never off what the group declares.
 
 The defined load covers the channels the image opened, not every channel the contract names (#884, contract 2.5's `gptp` channel).
 The testbench prints each `FILTER_EN` write as `OPEN <cycle> <gate>`, and `channel_gate.py` reads the image's last gate, each bit named by the contract's channel table.
@@ -562,7 +566,7 @@ The longest pass of the windows that released their whole load is reported besid
 
 The ceilings are 3.4.1's: ADP 200 ms, a discovery input's ACMP action and ACMP 20 ms, AECP 24 ms, a notification 24 ms, MAAP 50 ms, MRP 20 ms.
 Each path's budget is min(T_svc, its ceiling) (`grade.budget_ms`): 20 ms for every family but gptp.
-The gptp family's 10 ms is the Pdelay turnaround of IEEE 802.1AS-2011 B.2.3 itself, not a tenth of it, kept by [#884's ruling of 2026-11-21](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7067495546), item 1; only `gptp_group.py`'s probe reads it.
+The gptp family's 10 ms is the Pdelay turnaround of IEEE 802.1AS-2020 B.2.3 itself (a shall in the 2011 edition's B.2.3), not a tenth of it, kept by [#884's ruling of 2026-11-21](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7067495546), item 1; only `gptp_group.py`'s probe reads it.
 It does not enter THE SHARE (`share.EXCLUDED`), which stays the approved T_svc over ten passes, 2 ms, by the same ruling; a pass carrying gPTP work is held to that share like any other.
 A path with a normative wait W, such as SRP's JoinTime, is bounded by W plus its budget, and its ceiling by W plus the ceiling.
 A table's verdict is **fits** within the budget, **MISS T_svc** over T_svc but within a looser ceiling (AECP, a notification, MAAP, ADP), and **MISS ceiling** over the ceiling, which is the budget where it is the tighter (SRP, ACMP, a discovery input's ACMP action).

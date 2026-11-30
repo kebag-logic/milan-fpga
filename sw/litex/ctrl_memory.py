@@ -274,8 +274,8 @@ class Ledgered:
 LEDGERED: dict[str, Ledgered] = {
     "8x8-one-interface-gptp": Ledgered("8x8, one interface, gPTP in firmware",
                                        ((STAGE_SYMBOL, 14_250), ("image_allocation", 8), ("image_gptp", 1_104)),
-                                       61.5, "#884's ruling of 2026-11-21, item 4: the gPTP ports' 3.0 RAMB36 (about "
-                                             "12 KB of rom, 1 KB of sram) over the 58.5 this image plans without "
+                                       62.0, "#884's ruling of 2026-11-21, item 4: the gPTP ports' 3.0 RAMB36 (about "
+                                             "12 KB of rom, 1 KB of sram) over the 59.0 this image plans without "
                                              "them (3.0 over 56.0 before dev-soft-core-optimisation 287bf06f), "
                                              "accepted as debt owed to the cold-code-to-flash work (S14) or a "
                                              "second hart's own memory; fit and timing gate"),
@@ -295,15 +295,15 @@ LEDGERED: dict[str, Ledgered] = {
                                                  "accepted as debt owed to the cold-code-to-flash work (S14) or a "
                                                  "second hart's own memory; fit and timing gate"),
     "platform-8x8-one-interface-gptp": Ledgered("target platform's 8x8, one interface, gPTP in firmware",
-                                                ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 20_416)), 64.5,
+                                                ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 20_480)), 64.5,
                                                 "#884's ruling of 2026-11-21, item 4: the gPTP port's 3.5 RAMB36 "
-                                                "(12,648 B of rom, 1,168 B of sram) over the 61.0 of the platform's "
-                                                "8x8 one-interface entry, 160,536 B of rom and 101,392 B of sram, "
-                                                "ctrl_plat at its measured 20,416 B, accepted as debt owed to the "
-                                                "cold-code-to-flash work (S14) or a second hart's own memory; fit "
-                                                "and timing gate"),
+                                                "(12,656 B of rom, 1,232 B of sram) over the 61.0 of the platform's "
+                                                "8x8 one-interface entry, 160,544 B of rom and 101,456 B of sram, "
+                                                "ctrl_plat at its measured 20,480 B (with THE ADMISSION's fields), "
+                                                "accepted as debt owed to the cold-code-to-flash work (S14) or a "
+                                                "second hart's own memory; fit and timing gate"),
     "8x8-one-interface": Ledgered("8x8, one interface", ((STAGE_SYMBOL, 14_250), ("image_allocation", 8)),
-                                  58.5, "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 57.0 since "
+                                  59.0, "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 57.0 since "
                                         "#584 gave each 8x8 STREAM_PORT_INPUT an AUDIO_CLUSTER (Milan v1.2 5.3.3.8): "
                                         "131,368 B of rom and 98,672 B of sram, its arms up to 132,152 B of rom "
                                         "(declaring-outputs), past the 56 it held within, by the "
@@ -323,7 +323,13 @@ LEDGERED: dict[str, Ledgered] = {
                                         "of a kept record within the bound one needs: its arms plan 136,846 to "
                                         "137,630 B of rom and 98,944 to 98,952 B of sram, answering-ports and "
                                         "declaring-outputs past the 137,216 B 58.0 holds, by the same rule: ROM "
-                                        "debt of 2.5 RAMB36 owed to the hybrid XIP lane's issue"),
+                                        "debt of 2.5 RAMB36 owed to the hybrid XIP lane's issue; 59.0 with contract "
+                                        "2.5 (#884: the gptp channel's table entries, the TIMESTAMP event and the "
+                                        "face's gPTP answer port) on dev-soft-core-optimisation 287bf06f, its "
+                                        "declaring-outputs arm 139,312 B of rom, 48 B past the 139,264 B 58.5 holds "
+                                        "(139,136 B at 287bf06f), by the same rule (as #884's ruling of 2026-11-29, "
+                                        "item 2, applies it): ROM debt of 3.0 RAMB36 owed to the hybrid XIP lane's "
+                                        "issue"),
     "8x8-two-interfaces": Ledgered("8x8, two interfaces", ((STAGE_SYMBOL, 14_250), ("image_allocation", 16)),
                                    62.5, "lane S14, the hybrid XIP (#665 decision D3, rulings 6412739248 and "
                                          "6425357821); 58.0 since a TX record's commit judges its own move, "

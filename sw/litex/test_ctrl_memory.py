@@ -15,7 +15,7 @@ block RAM the SoC builds from them. This file grades nine things:
      data running in rom, a CPU with other origins and a load segment carrying fewer bytes than its sections claim.
      The budget boundary is pinned: 56.0 RAMB36 is accepted and 56.5 refused. Each ledgered point (LEDGERED,
      ctrl_memory_ledger.py: the size fixture's and the platform's 8x8 images, two interfaces then one, and the gPTP
-     ones) plans its 62.5, 65.5, 58.5, 61.0, 61.5, 66.5 or 64.5 by name, and through
+     ones) plans its 62.5, 65.5, 59.0, 61.0, 62.0, 66.5 or 64.5 by name, and through
      add_ctrl_memory at its own entry by its symbols (#923's ruling), and is refused without its override and half a
      tile past, through add_ctrl_memory too; add_ctrl_memory refuses an unledgered image past 56, and the product
      image with a ctrl_plat of another size. Each override is refused on every other point, on the others' images and
@@ -25,7 +25,7 @@ block RAM the SoC builds from them. This file grades nine things:
      and 2 KiB). rom reads its image at the first and last word of every bank and drops a write; sram writes byte
      lanes and reads them back at every bank boundary. Addresses past the last bank, sampled to the top of the 256 KiB
      window the SoC decodes for a region and so past 224 KiB, answer err in either region and write no bank. An access
-     presented on the cycle after an err acks with its data.
+     presented on the cycle after an err acks with its data. Its Wishbone cycles are ctrl_memory_bus.py's.
   4. THE LINK. With an RV32 compiler (sw/firmware/gtest/fw_rv32.py), a probe linked by
      `sw/firmware/ctrl/plat/ctrl_split.ld` behind `ctrl_split_start.S` enters at the reset address with the reset
      entry first, loads .data's initial value from rom and is planned, and its rom words are the toolchain's own
@@ -72,7 +72,7 @@ import subprocess
 import sys
 import tempfile
 import types
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -80,7 +80,6 @@ from typing import Any, NamedTuple
 from migen import ClockDomain, Module, run_simulation
 
 from litex.soc.integration.builder import Builder
-from litex.soc.interconnect import wishbone
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -90,6 +89,7 @@ import ctrl_memory  # noqa: E402
 from ctrl_memory_elf import poke, splice, truncate, write_elf  # noqa: E402
 import ctrl_memory_ledger as ledgers  # noqa: E402
 import ctrl_memory_decode as decode  # noqa: E402
+from ctrl_memory_bus import Stim, access, back_to_back, sweep  # noqa: E402
 from ctrl_memory_mutant import mutated, patched  # noqa: E402
 from ctrl_memory_probe import link  # noqa: E402
 import fw_rv32  # noqa: E402
@@ -109,9 +109,6 @@ STAGE_1X1, STAGE_8X8 = 3454, 14250
 PAIRING = "--ctrl-mailbox and --ctrl-firmware go together"
 MODULES = {"ctrl_memory": ctrl_memory, "milan_soc": milan_soc}
 
-#: What a migen stimulus process is: it yields reads and writes and is sent
-#: back whatever a read resolved to.
-Stim = Generator[Any, Any, Any]
 
 
 def check(problems: list[str], ok: bool, what: str) -> None:
@@ -340,8 +337,8 @@ def ledger_arms(problems: list[str], tmp: Path) -> None:
     """
     held = {name: (p.symbols, p.tiles) for name, p in ctrl_memory.LEDGERED.items()}
     check(problems, held == ledgers.HELD, f"the ledger holds the ruled points, the size fixture's 8x8 images at "
-                                          f"58.5 and 62.5 and the platform's at 61.0 and 65.5, with one and two "
-                                          f"interfaces, and the gPTP images at 61.5, 66.5 and 64.5 ({held})")
+                                          f"59.0 and 62.5 and the platform's at 61.0 and 65.5, with one and two "
+                                          f"interfaces, and the gPTP images at 62.0, 66.5 and 64.5 ({held})")
     for holds, what in ledgers.facts(partial(ledger_elf, tmp)):
         check(problems, holds, what)
     for holds, what in ledgers.product_facts(partial(ledger_elf, tmp), soc_plan):
@@ -413,51 +410,6 @@ def check_arms(problems: list[str], tmp: Path) -> None:
 
 # ---- 3. banks in simulation --------------------------------------------------------------------
 
-def request(bus: wishbone.Interface, adr: int, we: int = 0, dat: int = 0, sel: int = 0xF) -> Stim:
-    """Present one Wishbone request and hold it."""
-    yield bus.adr.eq(adr)
-    yield bus.we.eq(we)
-    yield bus.dat_w.eq(dat)
-    yield bus.sel.eq(sel)
-    yield bus.cyc.eq(1)
-    yield bus.stb.eq(1)
-
-
-def response(bus: wishbone.Interface) -> Stim:
-    """('ack' | 'err' | 'both' | 'none', dat_r) within eight clocks of the request."""
-    for _ in range(8):
-        yield
-        ack, err = (yield bus.ack), (yield bus.err)
-        if ack or err:
-            return {(1, 0): "ack", (0, 1): "err"}.get((ack, err), "both"), (yield bus.dat_r)
-    return "none", None
-
-
-def release(bus: wishbone.Interface) -> Stim:
-    """End the cycle, with one idle clock."""
-    yield bus.cyc.eq(0)
-    yield bus.stb.eq(0)
-    yield
-
-
-def access(bus: wishbone.Interface, adr: int, we: int = 0, dat: int = 0, sel: int = 0xF) -> Stim:
-    """One Wishbone cycle and its answer."""
-    yield from request(bus, adr, we, dat, sel)
-    answer = yield from response(bus)
-    yield from release(bus)
-    return answer
-
-
-def back_to_back(bus: wishbone.Interface, hole: int, good: int) -> Stim:
-    """A read of `hole`, then a read of `good` presented on the cycle the first answer is seen."""
-    yield from request(bus, hole)
-    first = yield from response(bus)
-    yield bus.adr.eq(good)
-    second = yield from response(bus)
-    yield from release(bus)
-    return first, second
-
-
 def pattern(i: int) -> int:
     """A word that names its own index."""
     return (i * 0x9E37_79B1 + 0x0102_0304) & 0xFFFF_FFFF
@@ -483,14 +435,6 @@ def hole_addresses(words: int) -> list[int]:
     marks = {words, words + 1, half - 1, half, half + 1, half + words - 1, region - 1, region, region + 1,
              WINDOW - 2, WINDOW - 1, *range(words, WINDOW, 1021)}
     return sorted(a for a in marks if words <= a < WINDOW)
-
-
-def sweep(bus: wishbone.Interface, addresses: list[int], we: int = 0, dat: int = 0) -> Stim:
-    """One access to each address, in order; their answers."""
-    out = []
-    for a in addresses:
-        out.append((yield from access(bus, a, we, dat)))
-    return out
 
 
 def sim_arms(problems: list[str], need: int = LARGEST_NEED) -> None:

@@ -607,10 +607,36 @@ typedef unsigned (*ctrl_charge_fn)(void *ctx);
 // THE SETTLE: true when it did work.
 typedef bool (*ctrl_settle_fn)(void *ctx);
 
+// THE ADMISSION (#884's ruling of 2026-11-29 on the gPTP image's share). A channel may state the cost of one of its
+// records (ctrl_loop_set_rx_cost). While the loop has a clock, each of its records starts only while the pass's
+// remaining share, THE SHARE's deadline less the clock, holds that cost, and otherwise waits, its channel's bit kept,
+// for a later pass. Where it is served:
+//   - a channel that is neither tier 1's first nor THE DRAIN's is tier 1's last, out of the rotation: served only in
+//     a pass whose first channel left no record it would take, once every other tier-1 channel's take is done, its
+//     due (THE TICK) and no more, so its admission is read against what the pass has left once the others' work is
+//     known. Its take ends at its due with its bit kept, as any take that ends on its limit, even when that emptied
+//     its ring, so THE DRAIN's channel waits for the next pass then;
+//   - tier 1's first channel or THE DRAIN's keeps its tier: that tier's take reads the admission, and tier 1's last
+//     does not serve it a second time.
+// With no clock there is no share to read: a stated channel's record is taken at its due, in the place above.
+// A waiting record has no aging bound, by the same ruling: it waits while the passes before it are full, which the
+// CPU budget harness measures (docs/design/GPTP_SOFTWARE.md). The loop takes any cost as stated and refuses none: a
+// cost the pass can never leave free, THE SHARE or more, would starve its channel, so each caller holds its own
+// constant under THE SHARE (gptp_mbx.h). Only an image built with gPTP in firmware compiles THE ADMISSION
+// (CTRL_IMAGE_GPTP, CTRL_PLAT_GPTP, or CTRL_LOOP_ADMISSION given), so every other image is the one it was.
+#if defined(CTRL_IMAGE_GPTP) || defined(CTRL_PLAT_GPTP)
+#ifndef CTRL_LOOP_ADMISSION
+#define CTRL_LOOP_ADMISSION 1
+#endif
+#endif
+
 struct ctrl_loop_rx {
 	bool (*ready)(void *ctx);
 	ctrl_rx_fn fn;
 	void *ctx;
+#ifdef CTRL_LOOP_ADMISSION
+	uint32_t cost_us;               // a record's stated cost (THE ADMISSION), 0: none
+#endif
 };
 
 struct ctrl_loop_sink {
@@ -678,6 +704,9 @@ struct ctrl_loop {
 	ctrl_settle_fn settle;          // THE SETTLE's client, or NULL
 	void *settle_ctx;
 	unsigned drain_taken;           // the records THE DRAIN's channel took this pass (THE SETTLE)
+#ifdef CTRL_LOOP_ADMISSION
+	uint32_t deadline;              // this pass's THE SHARE deadline on the clock (THE ADMISSION)
+#endif
 };
 
 void ctrl_loop_init(struct ctrl_loop *l);
@@ -685,6 +714,10 @@ void ctrl_loop_init(struct ctrl_loop *l);
 // Bind a module. False when the table is full or the channel is unknown.
 bool ctrl_loop_bind_rx(struct ctrl_loop *l, unsigned ch, ctrl_rx_fn fn, void *ctx);
 void ctrl_loop_set_rx_ready(struct ctrl_loop *l, unsigned ch, bool (*ready)(void *ctx));
+#ifdef CTRL_LOOP_ADMISSION
+// State the cost of one record of a channel, in microseconds (THE ADMISSION); 0 takes its records as any channel's.
+void ctrl_loop_set_rx_cost(struct ctrl_loop *l, unsigned ch, uint32_t cost_us);
+#endif
 bool ctrl_loop_add_sink(struct ctrl_loop *l, ctrl_event_fn fn, void *ctx);
 bool ctrl_loop_add_tick(struct ctrl_loop *l, ctrl_tick_fn fn);
 bool ctrl_loop_add_poll(struct ctrl_loop *l, ctrl_poll_fn fn, void *ctx);

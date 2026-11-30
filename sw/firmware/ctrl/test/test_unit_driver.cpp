@@ -154,7 +154,7 @@ TEST(DriverUnit, TimestampEventDecodesFlagsAndBothTimeWordsAcrossWrap) {
         const unsigned sequence = flags == 0u ? 0u : 0xffffu;
         const unsigned message = flags == 0u ? 0u : 0xfu;
         w.evt(tail) = ev_w0(MBX_EV_TYPE_TIMESTAMP, interface);
-        // Contract 2.5: sequence[15:0], type[19:16], egress[20], valid[21].
+        // Contract 2.5: sequence[15:0], type[19:16], egress[20], ok[21].
         w.evt(tail + 1u) = sequence | (message << 16) | (flags << 20) | 0xffc00000u;
         w.evt(tail + 2u) = 0x89abcdefu;
         w.evt(tail + 3u) = 0x81234567u;

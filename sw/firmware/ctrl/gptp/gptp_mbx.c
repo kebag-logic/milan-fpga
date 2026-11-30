@@ -31,6 +31,8 @@ static void hal_step(void *ctx, unsigned port, int64_t delta_ns)
 }
 
 _Static_assert(MBX_PUB_GPTP_WORDS == 3u, "the narrowed publication: GPTP_GM_LO, GPTP_GM_HI, GPTP_STATE");
+// THE ADMISSION refuses no stated cost (ctrl_loop.h): one THE SHARE could never leave free would starve the channel
+_Static_assert(GPTP_MBX_RECORD_US < CTRL_LOOP_SHARE_US, "a gptp record's stated cost must fit THE SHARE");
 
 void gptp_mbx_words(const struct gptp_pub *pub, uint8_t gen, uint32_t w[MBX_PUB_GPTP_WORDS])
 {
@@ -201,6 +203,12 @@ bool gptp_mbx_attach(struct gptp_mbx *g, struct ctrl_loop *l, const struct gptp_
 	the_gptp = g;
 	for (unsigned i = 0; i < MBX_N_IF; i++)
 		gptp_port_init(&g->port[i], i, &cfg[i], &hal, mbx_now_ms());
-	return ctrl_loop_bind_rx(l, MBX_CH_GPTP, on_rx, g) && ctrl_loop_add_sink(l, on_event, g) &&
-	       ctrl_loop_add_tick(l, on_tick);
+	if (!ctrl_loop_bind_rx(l, MBX_CH_GPTP, on_rx, g)) {
+		return false;
+	}
+#ifdef CTRL_LOOP_ADMISSION
+	// THE ADMISSION (ctrl_loop.h): a gptp record starts only while the pass's remaining share holds its stated cost
+	ctrl_loop_set_rx_cost(l, MBX_CH_GPTP, GPTP_MBX_RECORD_US);
+#endif
+	return ctrl_loop_add_sink(l, on_event, g) && ctrl_loop_add_tick(l, on_tick);
 }

@@ -48,6 +48,12 @@ struct gptp_mbx_phc {
 	void (*step)(void *ctx, unsigned interface, int64_t delta_ns);
 };
 
+// A gptp record's stated cost, in microseconds (ctrl_loop.h THE ADMISSION): one record's service, its copy out of the
+// ring, the port's ts and rx and a publication. It is a measured figure, not a proven bound: the heaviest pass's gPTP
+// work where the port runs at its defined load alone (the CPU budget harness's gptp-slave group, 8x8/1if) was 39,859
+// cycles of the 100 MHz split CPU at d2df1a3f, rounded up, and the 64-bit divide's later change (gptp.c, udiv64)
+// only made that work cheaper. The full legs measure the image built with it (docs/design/GPTP_SOFTWARE.md).
+#define GPTP_MBX_RECORD_US 400u
 // a gptp record's trailer: the frame's ingress stamp, most significant octet first; all ones: no stamp
 #define GPTP_MBX_TRAILER 8u
 #define GPTP_MBX_NO_STAMP UINT64_MAX

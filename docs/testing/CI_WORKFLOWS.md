@@ -655,7 +655,7 @@ job's 1260-second bound, and a 1277-second ordinary worker under a deliberately
 wide timeout; each must fail its respective bound. A further control computes
 the budget from 1800 seconds and 1.41 without the constant. The figures for split suites are
 hosted leg windows from #799's pull-request runs, measured with
-`scripts/suite_shards.py --measure`. They replaced the earlier apportionment of
+`scripts/suite_shards.py --measure`, whose log reader is `scripts/suite_measure.py`. They replaced the earlier apportionment of
 baseline `7032bca5` windows by local leg durations. Refresh them from the next
 complete hosted run. The ordinary unsharded scheduling mode remains available.
 

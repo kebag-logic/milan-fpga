@@ -32,6 +32,15 @@ void ctrl_loop_set_rx_ready(struct ctrl_loop *l, unsigned ch, bool (*ready)(void
     }
 }
 
+#ifdef CTRL_LOOP_ADMISSION
+void ctrl_loop_set_rx_cost(struct ctrl_loop *l, unsigned ch, uint32_t cost_us)
+{
+	if (ch < MBX_N_CH) {
+		l->rx[ch].cost_us = cost_us;
+	}
+}
+#endif
+
 bool ctrl_loop_add_sink(struct ctrl_loop *l, ctrl_event_fn fn, void *ctx)
 {
 	if (l->n_sinks >= CTRL_LOOP_MAX_SINKS || fn == NULL) {
@@ -206,6 +215,17 @@ static unsigned service_rx(struct ctrl_loop *l, unsigned ch, unsigned most, uint
 				break;
 			}
 		}
+#ifdef CTRL_LOOP_ADMISSION
+		// THE ADMISSION: a record with a stated cost starts only while the pass's remaining share holds it; otherwise
+		// it waits, its bit kept, for a later pass. Past the cap the take has just read the clock above, so that read
+		// is the one admitted against; within the cap nothing has read it for this record, so it is read here
+		if (l->rx[ch].cost_us != 0u && l->clock != NULL) {
+			now = k >= l->rx_cap ? now : l->clock(l->clock_ctx);
+			if ((int32_t)(l->deadline - now - l->rx[ch].cost_us) < 0) {
+				break;
+			}
+		}
+#endif
 		enum mbx_status st = mbx_rx_take(ch, &l->frame);
 		if (st == MBX_STATUS_EMPTY) {
 			l->rx_left &= ~(1u << ch);
@@ -236,6 +256,19 @@ static bool holds(const struct ctrl_loop *l, unsigned ch)
 {
 	return l->rx[ch].fn != NULL && (l->rx[ch].ready == NULL || l->rx[ch].ready(l->rx[ch].ctx)) &&
 	       mbx_rx_waiting(ch, mbx_rx_mark(ch));
+}
+
+// Whether channel ch states the cost of its records (THE ADMISSION), which serves it last of tier 1, out of the
+// rotation. No channel does in an image built without gPTP in firmware, where THE ADMISSION is not compiled.
+static bool stated(const struct ctrl_loop *l, unsigned ch)
+{
+#ifdef CTRL_LOOP_ADMISSION
+	return l->rx[ch].cost_us != 0u;
+#else
+	(void)l;
+	(void)ch;
+	return false;
+#endif
 }
 
 // Whether tier 1 holds a record: any bound channel but THE DRAIN's (THE TIERS).
@@ -278,6 +311,9 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
 {
 	// THE SHARE's deadline, read as the pass starts
 	uint32_t deadline = l->clock != NULL ? l->clock(l->clock_ctx) + CTRL_LOOP_SHARE_US : 0u;
+#ifdef CTRL_LOOP_ADMISSION
+	l->deadline = deadline;
+#endif
 	// A pass given whole stands after an ordinary one, and after another only as whole_runs says, and each is one
 	// input's wait: THE TRANSMIT's build first, then THE STEP, then THE RETRY, which fills what the other two leave of
 	// the slice when it is aged. The build and the round are tier 2, a slice from the pass's start: taken after an
@@ -325,6 +361,10 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
 	l->rx_left = 0u;
 	work += l->first_ch != 0u ? service_rx(l, l->first_ch - 1u, CTRL_LOOP_DRAIN_RECORDS, start + CTRL_LOOP_DRAIN_US,
 					      false) : 0u;
+#ifdef CTRL_LOOP_ADMISSION
+	const bool open = l->rx_left == 0u;   // tier 1's first channel left no record it would take
+	const unsigned due = l->rx_cap;       // a channel's due this pass (THE TICK)
+#endif
 	// Then, once the first channel's take left no record it would take, every other tier-1 channel's: each its due, then
 	// what the pass has left, a record of each channel in turn: passes given whole may stand between two, and a pass that
 	// takes few records would leave them waiting on the next. Each pass starts one channel on, so the channel the pass's
@@ -332,7 +372,7 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
 	for (unsigned most = l->rx_cap, sweep = l->rx_left == 0u; sweep != 0u; most = 1u) {
 		sweep = 0u;
 		for (unsigned k = 0, ch = l->rx_from; k < MBX_N_CH; ++k, ch = ch + 1u < MBX_N_CH ? ch + 1u : 0u) {
-			if (l->rx[ch].fn != NULL && ch + 1u != l->drain_ch && ch + 1u != l->first_ch) {
+			if (l->rx[ch].fn != NULL && ch + 1u != l->drain_ch && ch + 1u != l->first_ch && !stated(l, ch)) {
 				sweep += service_rx(l, ch, most, start + CTRL_LOOP_DRAIN_US, false);
 			}
 		}
@@ -342,6 +382,23 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
 		}
 		l->rx_cap = 0u;
 	}
+#ifdef CTRL_LOOP_ADMISSION
+	// THE ADMISSION: a channel with a stated cost is tier 1's last, served once the others' takes are done, its due,
+	// each record started only while what the pass has left holds its cost (service_rx), not by the drain's clock.
+	// service_rx reads a take's cap from rx_cap, which the rotation zeroes once it sweeps past the due: the stated
+	// channel's take is given its due there, and the rotation's cap is put back for what follows. Its take ends at its
+	// due with its bit kept, as any take that ends on its limit, so THE DRAIN's channel waits for the next pass then
+	if (open) {
+		const uint32_t cap = l->rx_cap;
+		l->rx_cap = due;
+		for (unsigned ch = 0; ch < MBX_N_CH; ++ch) {
+			if (l->rx[ch].fn != NULL && stated(l, ch) && ch + 1u != l->drain_ch && ch + 1u != l->first_ch) {
+				work += service_rx(l, ch, due, l->deadline, false);
+			}
+		}
+		l->rx_cap = cap;
+	}
+#endif
 	l->rx_from = (l->rx_from + 1u) % MBX_N_CH;
 	// Tier 2: THE DRAIN's channel (SRP's), only once tier 1's takes left no record they would take, in a slice ending
 	// CTRL_LOOP_SLICE_US after the pass started, each record started only while the slice holds its stated cost; with

@@ -280,24 +280,6 @@ def print_slices(results: list[dict]) -> None:
               + f" CPU cycles, against the stated slice {sliced[0]['limit']:,}, alone {sliced[0]['alone']:,}")
 
 
-def print_joins(results: list[dict]) -> None:
-    """Each group's JOINS line: its join intervals' count, shortest and longest (join_grade.py; #894's contingent
-    ruling of 2026-11-13, item 4)."""
-    import join_grade
-    for g in results:
-        j = g['passes'].get('joins') or {}
-        runs = ', '.join(f'{n} {outcome}' for outcome, n in (j.get('runs') or {}).items() if n)
-        alls = ', '.join(f'{n} {outcome}' for outcome, n in
-                         ((j.get('leave_all') or {}).get('runs') or {}).items() if n)
-        runs += f"; LeaveAll timers' run-outs by their LeaveAll: {alls}" if alls else ''
-        if j.get('count'):
-            print(f"JOINS {g['group']}: {j['count']} join interval(s), the shortest {j['shortest']:.3f} ms and the "
-                  f"longest {j['longest']:.3f} ms, against {join_grade.LEAST_MS} to {join_grade.MOST_MS}; MRP "
-                  f"timers' run-outs: {runs}")
-        elif runs:
-            print(f"JOINS {g['group']}: no join interval; MRP timers' run-outs: {runs}")
-
-
 def saves(results: list[dict]) -> list[dict]:
     """Every group's timed save (save_grade.save_time), with its group."""
     return [dict(g['save'], group=g['group']) for g in results if g.get('save')]
@@ -909,7 +891,7 @@ def main() -> int:
     os.environ.setdefault('PYTHONHASHSEED', '0')
     import build as builder
     import kept_grade, scenario   # kept_grade: the kept and bound groups graded together, nothing owed (#969, #977)
-    import share
+    import join_grade, share   # join_grade: each group's JOINS line
     shape, n_if = POINTS[args.point]
     if args.reuse_build or args.regrade:
         try:
@@ -960,7 +942,7 @@ def main() -> int:
               f"{top['cycles']:,} CPU cycles ({top['ms']:.3f} ms), {group}; the longest step {store['store_cycles']:,} "
               f"({store['store_ms']:.3f} ms), {where}")
     print_slices(results)
-    print_joins(results)
+    join_grade.print_joins(results)
     opened = aged(results)
     if opened:
         least = min(opened, key=lambda a: a['margin_ms'])
