@@ -1,0 +1,25 @@
+unplanted arm_port 0 ['[  PASSED  ] 56 tests.'] []
+unplanted arm_portable 0 ['[  PASSED  ] 53 tests.'] []
+Traceback (most recent call last):
+  File "$VALIDATION_STORAGE/gptpsw-int/tools/admission_plants_r8.py", line 29, in <module>
+    for line in ex.map(one, ms):
+                ~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 645, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 312, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 454, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 396, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "$VALIDATION_STORAGE/gptpsw-int/tools/admission_plants_r8.py", line 24, in one
+    ok = ctrl_mutants.caught(m.test, m.words, o)
+                                     ^^^^^^^
+AttributeError: 'Mutant' object has no attribute 'words'

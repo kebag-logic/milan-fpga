@@ -1,0 +1,7 @@
+d2df1a3f undefined: __ashldi3 __ashrdi3 __lshrdi3 memcmp memcpy memset
+d2df1a3f calls __lshrdi3: udiv64
+d2df1a3f calls __ashldi3: udiv64
+d2df1a3f calls __ashrdi3: slave_try_pair
+HEAD undefined: __ashrdi3 memcmp memcpy memset
+HEAD calls __ashrdi3: slave_try_pair
+rc=0

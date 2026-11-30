@@ -1,0 +1,8 @@
+unplanted rc=0 failed=[]
+admission-ignored rc=1 failed=['Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt', 'Loop.L29bAStatedChannelIsServedByItsOwnTier']
+admission-not-last rc=1 failed=['Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt', 'Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue']
+attach-states-no-cost rc=0 failed=[]
+served-while-first-left-records rc=1 failed=['Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue']
+served-past-its-due rc=1 failed=['Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue']
+cap-not-restored rc=1 failed=['Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue']
+rc=0

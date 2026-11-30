@@ -1,0 +1,10 @@
+# run.py --self-test on the lane tree at 03:44 (harness sources = 35c91be4's; d4a29be5 changes only scenario.py:100's comment); 1046968 bytes, sha256 52a8124449cdf67898c85f3e14dc5d8b0c5af4af319d4212229176853745fb12
+harness rc=0 3006s
+MODEL COUNTS 1 interface(s): 0 stale count(s) in the scenario; each path planted one short, found/instances: link_up 11 6/6, link_down 8 2/2, gm_change 10 1/1, discover 30 2/2, tmr_delay 38 5/5, tmr_advertise 10 1/1, shutdown 28 2/2: ok
+MODEL COUNTS 2 interface(s): 0 stale count(s) in the scenario; each path planted one short, found/instances: link_up 11 11/11, link_down 8 3/3, gm_change 10 2/2, discover 30 3/3, tmr_delay 38 10/10, tmr_advertise 10 2/2, shutdown 28 3/3: ok
+CONTROL store-step-unbounded caught: 1 group(s) with a pass over the per-pass share and every row within its budget, 0 with a row over its budget as well, 0 with a row over and no pass over, 0 refusal(s)
+...
+CONTROL store-step-aged-heavier ESCAPED: 0 aged window(s) with a row over its budget or an aged step over its stated cost (none), 0 with a pass over the share, 0 refusal(s)
+CONTROL store-step-aged-heavier ESCAPED: 1 aged window(s) with a row over its budget or an aged step over its stated cost (backlog-adp@verify-aged2-3), 1 with a pass over the share, 0 refusal(s)
+MUTANT caught: clock: a reused build is not checked: the run reuses a build on sys and refuses one recorded on the Milan clock, off the bus clock or with no CPU domain (on the Milan clock: reached; on sys at half the bus clock: reached; with no domain recorded: reached)
+self-test: 0 failures

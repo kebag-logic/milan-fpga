@@ -1,0 +1,3 @@
+admission-cap-not-restored CAUGHT rc=1 ["[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c the rotation's cap is put back once the stated channel has taken its due"]
+admission-drain-again CAUGHT rc=1 ["[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b THE DRAIN's channel is taken by its own tier alone"]
+admission-first-again CAUGHT rc=1 ['[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b the first channel is taken by its own tier alone']

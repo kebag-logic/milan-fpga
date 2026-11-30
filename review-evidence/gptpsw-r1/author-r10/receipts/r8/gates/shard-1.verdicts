@@ -1,0 +1,15 @@
+# shard 1/4 at d4a29be5: 246786 bytes, sha256 3a6f1fe3cbaa1c73a545588523e11e51d5ed602a245036951d2a9fc85cdc7dab; [ok] lines 887
+HEAD d4a29be5ea89f24bd7454f37c8fe067d4255d230 porcelain 0
+1654:[ok] mutant admission-ignored (port): 5 check(s) failed
+1656:[ok] mutant admission-no-clock-waits (port): 1 check(s) failed
+1658:[ok] mutant admission-stale-clock (port): 1 check(s) failed
+1660:[ok] mutant admission-bound (port): 1 check(s) failed
+1662:[ok] mutant admission-not-last (port): 5 check(s) failed
+1664:[ok] mutant admission-before-first-done (port): 1 check(s) failed
+1666:[ok] mutant admission-due-one (port): 3 check(s) failed
+1668:[ok] mutant admission-past-due (port): 3 check(s) failed
+1670:[ok] mutant admission-looks-past-due (port): 2 check(s) failed
+1672:[ok] mutant admission-cap-not-restored (port): 1 check(s) failed
+1674:[ok] mutant admission-drain-again (port): 1 check(s) failed
+1676:[ok] mutant admission-first-again (port): 1 check(s) failed
+1983:test_ctrl_firmware: PASS

@@ -1,0 +1,75 @@
+admission-ignored CAUGHT rc=1 ["[FAIL] Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt: L29 a record whose cost the pass's remaining share does not hold waits", "[FAIL] Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt: L29 its channel's bit is kept", "[FAIL] Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt: L29 the stated channel's record waits on what the others' takes left"]
+admission-no-clock-waits CAUGHT rc=1 ["[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b with no clock bound a stated channel's record is taken at its due"]
+admission-stale-clock CAUGHT rc=1 ["[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b the record past the cap waits on the take's own clock"]
+admission-bound CAUGHT rc=1 ['[FAIL] Loop.L29bAStatedChannelIsServedByItsOwnTier: L29b a channel outside the table changes nothing']
+admission-not-last CAUGHT rc=1 ["[FAIL] Loop.L29ARecordWithAStatedCostStartsOnlyWhileTheShareHoldsIt: L29 the other channels' records first, then the stated channel's", "[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass with room takes the stated channel's due, no more", '[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c (the record past its due waits, its bit kept)']
+admission-before-first-done CAUGHT rc=1 ['[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass whose first channel leaves records takes no stated-channel record']
+admission-due-one CAUGHT rc=1 ["[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass with room takes the stated channel's due, no more", "[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c THE DRAIN's channel waits a pass behind a stated take of its due", "[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c (and the next pass's slice takes it)"]
+admission-past-due CAUGHT rc=1 ["[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass with room takes the stated channel's due, no more", '[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c (the record past its due waits, its bit kept)', "[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c THE DRAIN's channel waits a pass behind a stated take of its due"]
+admission-looks-past-due CAUGHT rc=1 ["[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a pass with room takes the stated channel's due, no more", "[FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c THE DRAIN's channel waits a pass behind a stated take of its due"]
+Traceback (most recent call last):
+  File "$LANES/gptp-sw-int/sw/firmware/ctrl/test/ctrl_build.py", line 129, in compile_c
+    return fw_gtest.compile_c(tree.build, C_FLAGS, [*includes(tree), *extra], sources, tree.out / tag, measured)
+           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "$LANES/gptp-sw-int/sw/firmware/ctrl/test/../../gtest/fw_gtest.py", line 158, in compile_c
+    compile_many(build, [([build.cc, *use, *includes, "-c", str(src), "-o", str(obj)], src)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         for src, obj in zip(sources, objects)])
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "$LANES/gptp-sw-int/sw/firmware/ctrl/test/../../gtest/fw_gtest.py", line 147, in compile_many
+    future.result()
+    ~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 447, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 396, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "$LANES/gptp-sw-int/sw/firmware/ctrl/test/../../gtest/fw_gtest.py", line 139, in _compile
+    raise BuildError(f"{src.name} does not compile:\n{res.stderr}")
+fw_gtest.BuildError: ctrl_loop.c does not compile:
+$VALIDATION_STORAGE/gptpsw-int/r8/ap/plant/admission-cap-not-restored/work/ctrl/loop/ctrl_loop.c: In function ‘ctrl_loop_service’:
+$VALIDATION_STORAGE/gptpsw-int/r8/ap/plant/admission-cap-not-restored/work/ctrl/loop/ctrl_loop.c:392:32: error: unused variable ‘cap’ [-Werror=unused-variable]
+  392 |                 const uint32_t cap = l->rx_cap;
+      |                                ^~~
+cc1: all warnings being treated as errors
+
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "$VALIDATION_STORAGE/gptpsw-int/tools/admission_plants_r8.py", line 29, in <module>
+    for line in ex.map(one, ms):
+                ~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 645, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 312, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 447, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 396, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "$VALIDATION_STORAGE/gptpsw-int/tools/admission_plants_r8.py", line 23, in one
+    o = ctrl_arms.arm_port(tree(copy, 'p-' + m.name))
+  File "$LANES/gptp-sw-int/sw/firmware/ctrl/test/ctrl_arms.py", line 35, in arm_port
+    objs = (compile_c(tree, sources(tree, PORTABLE), "port", ADMISSION) +
+            ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "$LANES/gptp-sw-int/sw/firmware/ctrl/test/ctrl_build.py", line 131, in compile_c
+    raise Refusal(str(exc)) from exc
+ctrl_build.Refusal: ctrl_loop.c does not compile:
+$VALIDATION_STORAGE/gptpsw-int/r8/ap/plant/admission-cap-not-restored/work/ctrl/loop/ctrl_loop.c: In function ‘ctrl_loop_service’:
+$VALIDATION_STORAGE/gptpsw-int/r8/ap/plant/admission-cap-not-restored/work/ctrl/loop/ctrl_loop.c:392:32: error: unused variable ‘cap’ [-Werror=unused-variable]
+  392 |                 const uint32_t cap = l->rx_cap;
+      |                                ^~~
+cc1: all warnings being treated as errors
+
