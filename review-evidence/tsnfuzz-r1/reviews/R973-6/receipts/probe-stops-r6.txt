@@ -1,0 +1,6 @@
+warm: status 0
+T1 timeout-during-build: status 124, log: no log, stderr: PACKET/scratch/src/fuzz/run_job.sh: stopped by a signal during setup, with no artifact make: *** [Makefile:91: all] Terminated 
+T1 processes naming the work dir 1 s later: 0
+T2 timeout-during-fuzzing: status 124, log: 1 interruption line(s)
+S1 TERM-script-during-build: status 5, alive at exit 0, 1 s later 0, stderr: PACKET/scratch/src/fuzz/run_job.sh: stopped by a signal during setup, with no artifact make[2]: *** [CMakeFiles/fuzz_adp.dir/build.make:102: fuzz_adp] Terminated make[1]: *** [CMakeFiles/Makefile2:134: CMakeFiles/fuzz_adp.dir/all] Terminated make: *** [Makefile:91: all] Terminated 
+S2 TERM-group-during-fuzzing: status 5, alive at exit 0, log: 1 interruption line(s)
