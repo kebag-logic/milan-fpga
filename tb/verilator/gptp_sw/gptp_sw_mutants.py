@@ -38,6 +38,8 @@ MUTANTS = (
     ("second-port-steers-first-phc", "gptp/gptp_mbx.c", "	g->phc.step(g->phc.ctx, port, delta_ns);",
      "	g->phc.step(g->phc.ctx, port & 0u, delta_ns);", "slave",
      "SLAVE if1 the PHC is within 100 ns of its grandmaster"),
+    ("attach-states-no-cost", "gptp/gptp_mbx.c", "	ctrl_loop_set_rx_cost(l, MBX_CH_GPTP, GPTP_MBX_RECORD_US);\n",
+     "", "slave", "the adapter states a gptp record's cost to the loop"),
     ("snapshot-not-kept", "gptp/gptp_mbx.c", "	g->snap[i] = *pub;", "	(void)pub;", "slave",
      "the snapshot holds the grandmaster it published"),
     ("notice-not-raised", "gptp/gptp_mbx.c", "		g->aecp.changed(g->aecp.ctx, i, ev);", "		(void)ev;",

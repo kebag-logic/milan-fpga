@@ -591,6 +591,9 @@ struct Bench {
 		struct gptp_mbx_aecp aecp = {this, changed};
 		if (!gptp_mbx_attach(&g, &loop, cfg, &phc) || !ctrl_loop_open(&loop, 0x001B92FFFE000001ull, macs.data()))
 			std::printf("  [FAIL] the firmware did not open\n");
+		// THE ADMISSION's only binding in an image: the adapter states a gptp record's cost to the loop
+		check(loop.rx[MBX_CH_GPTP].cost_us == GPTP_MBX_RECORD_US, "the adapter states a gptp record's cost to the loop",
+		      loop.rx[MBX_CH_GPTP].cost_us, GPTP_MBX_RECORD_US);
 		gptp_mbx_notify(&g, &aecp);
 		link_at_ps = 1000000000ull;   // the links come up 1 ms after reset, the timestamp units sealed by then
 	}
