@@ -25,7 +25,10 @@
 #
 # A run that reaches its bound gets SIGTERM, which each test turns into its
 # own cleanup: the runner it started, and every leg in a session of its own,
-# is ended and reaped before the test exits (test_sim_pool.end_on_sigterm).
+# is ended and reaped before the test exits (sim_pool_fixture.end_on_sigterm).
+# A run still alive GRACE seconds later is killed, so the bound does not rest
+# on that cleanup. Each test starts its runners and makes without the caller's
+# SIM_JOBS: a CI job sets it for its own pools, and the recipe refuses it.
 #
 # Input: no argument; any argument is refused with a usage line, exit 2. It
 # runs from the repository it sits in. Output: the tests' own [PASS]/[FAIL]
@@ -43,20 +46,22 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TESTS="$ROOT/tb/verilator/milan_dp"
 ARMS_BOUND=1800
 CONTROL_BOUND=300
+GRACE=30
 
 failed=0
 
 # record NAME STATUS BOUND: count a failed run, and name one that reached its
-# BOUND (timeout's status 124). The tests print their own [FAIL] lines.
+# BOUND (timeout's status 124, or 137 when the GRACE kill ended it). The tests
+# print their own [FAIL] lines.
 record() {
   local name="$1" status="$2" bound="$3"
-  if [ "$status" -eq 124 ]; then
+  if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
     echo "[FAIL] $name: NO VERDICT within $bound s"
   fi
   failed=$((failed + 1))
 }
 
-timeout "$ARMS_BOUND" python3 "$TESTS/test_sim_pool.py" ||
+timeout -k "$GRACE" "$ARMS_BOUND" python3 "$TESTS/test_sim_pool.py" ||
   record test_sim_pool.py "$?" "$ARMS_BOUND"
 mapfile -t controls < <(python3 "$TESTS/test_sim_pool_backpressure.py" --list)
 if [ "${#controls[@]}" -eq 0 ]; then
@@ -64,7 +69,7 @@ if [ "${#controls[@]}" -eq 0 ]; then
   exit 1
 fi
 for control in "${controls[@]}"; do
-  timeout "$CONTROL_BOUND" python3 "$TESTS/test_sim_pool_backpressure.py" --control "$control" ||
+  timeout -k "$GRACE" "$CONTROL_BOUND" python3 "$TESTS/test_sim_pool_backpressure.py" --control "$control" ||
     record "$control" "$?" "$CONTROL_BOUND"
 done
 

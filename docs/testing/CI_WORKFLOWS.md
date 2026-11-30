@@ -215,6 +215,10 @@ They run on every pull request, documentation-only ones included:
   It runs `tb/verilator/milan_dp/test_sim_pool.py` once and each backpressure control in a process of its own.
   A run that reaches its bound fails as `NO VERDICT`, naming the test or control.
   The bound's SIGTERM ends the run through its own cleanup, so its runner and legs end with it.
+  A run its cleanup cannot end within 30 s more is killed (`timeout -k 30`).
+  The tests drop the job's `SIM_JOBS`, which `Set CPU-derived job budgets` sets to up to 4 for the job's own pools.
+  The milan_dp recipe reads that name as `sim_pool.py`'s #517 ceiling of two, and refuses 4.
+  Hosted CI runs milan_dp's cases through `scripts/ci_make_cases.py`, never through that recipe.
   The bound guards a hang and decides no verdict: 1800 s for `test_sim_pool.py` and 300 s for each control.
   On a host loaded past its 96 CPUs, `test_sim_pool.py` took 53 to 301 s and the slowest control 3.4 s.
 - `RV32 builder flag gate` (#723) runs `sw/firmware/ctrl/test/check_rv32_flags.py` and its `--selftest`.

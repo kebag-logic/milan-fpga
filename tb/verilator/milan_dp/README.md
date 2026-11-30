@@ -66,6 +66,8 @@ scripts/run_sim_pool_tests.sh
 The docs workflow's `Datapath leg runner tests` step runs `scripts/run_sim_pool_tests.sh` (#720).
 It runs each backpressure control in a process of its own, under a bound that names a hang.
 Each test turns the bound's SIGTERM into its cleanup, so no runner or leg outlives the run.
+The tests start every runner and make without the caller's `SIM_JOBS` (`sim_pool_fixture.INHERITED`).
+A CI job sets it to up to 4 for its own pools, and this recipe refuses any value above two.
 `test_sim_pool.py` writes the recipe's ordinary legs out as `LEGACY_LEGS`.
 A leg added to `ORDINARY_CASES` must be added there too, or the Makefile arm fails by name.
 A runner that ends before a leg starts fails the arm waiting for it, with the runner's status and stderr.

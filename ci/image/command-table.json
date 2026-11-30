@@ -19956,7 +19956,7 @@
     "scripts/check_baremetal_only.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "a0e91a2af76997dc9e3d9ff8bce7fb4dc00acade1f689ecb3591694b6d53df1f"
+      "sha256": "96291d5e43f8454d55482d5f6384a3a63e8b56651fc9319350c1fe02af79d212"
     },
     "scripts/check_deploy_shape.py": {
       "class": "reviewed non-installing",
@@ -20719,6 +20719,11 @@
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
       "sha256": "122afb4d29f9f5a7a26e3ca1be0bd2d9903b9e40ac57b666404748b7ae75724f"
     },
+    "tb/verilator/milan_dp/sim_pool_fixture.py": {
+      "class": "reviewed non-installing",
+      "reason": "The milan_dp leg runner tests' shared harness: runs sim_pool.py and make -n over the suite's Makefile on fake-leg processes in fresh directories (#720); installs nothing.",
+      "sha256": "5f7e0e0b72a5e80171b63a4910d16ad81349b51ec663ffc570c4d7b92ba758ac"
+    },
     "tb/verilator/milan_dp/split_cdc_check.py": {
       "class": "reviewed non-installing",
       "reason": "Checks the split placement's clock-domain crossings on netlists sv2v and Yosys elaborate from the checkout; installs nothing.",
@@ -20747,12 +20752,12 @@
     "tb/verilator/milan_dp/test_sim_pool.py": {
       "class": "reviewed non-installing",
       "reason": "The milan_dp leg runner's tests: run sim_pool.py on real fake-leg processes and make -n over the suite's Makefile (#720); installs nothing.",
-      "sha256": "6b8b5b69e479a8451aff22cc35ed9b4ae8602363e3ddbebd1bea322d5c1dc712"
+      "sha256": "b89bac92c30c6e76c62bc586fd02562ecad194b70f78035e882560a51ea7aee0"
     },
     "tb/verilator/milan_dp/test_sim_pool_backpressure.py": {
       "class": "reviewed non-installing",
       "reason": "Cancellation controls for the milan_dp leg runner: run sim_pool.py and the suite's run recipe, its sub-makes inert, on fake legs (#720); installs nothing.",
-      "sha256": "7d67e1ef3fbd57fb58759c67609a6ad96a1c82a111690622074cdaccb862a904"
+      "sha256": "9efa081e57931f5744995ca3a76d617cce42cffcbdb90ee91b60297c642b594d"
     },
     "tb/verilator/milan_dp/twin_compare.py": {
       "class": "reviewed non-installing",

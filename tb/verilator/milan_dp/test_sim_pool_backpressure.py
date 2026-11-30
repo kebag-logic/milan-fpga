@@ -37,7 +37,8 @@ import termios
 from dataclasses import dataclass
 from pathlib import Path
 
-from test_sim_pool import HERE, LEGACY_LEGS, Scenario, clean_env, end_on_sigterm, transcript
+from sim_pool_fixture import HERE, Scenario, clean_env, end_on_sigterm, transcript
+from test_sim_pool import LEGACY_LEGS
 
 
 

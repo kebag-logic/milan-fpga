@@ -446,9 +446,9 @@ HOST_RUNTIME_MASKS = {
     # fixtures' state. These do not license another path or unrelated prose.
     "tb/verilator/milan_dp/sim_pool.py": re.compile(
         r'(?<=children = Path\(f")/proc(?=/self/task/\{os\.getpid\(\)\}/children"\))'),
-    "tb/verilator/milan_dp/test_sim_pool.py": re.compile(
-        r'(?<=^arms read )/proc(?= and wait on pidfds\.)'
-        r'|(?<="""Children of `ppid` that are not zombies, read from )/proc(?=\.""")'
+    # #720 moved the tests' shared harness, and with it these exact spellings, to sim_pool_fixture.py.
+    "tb/verilator/milan_dp/sim_pool_fixture.py": re.compile(
+        r'(?<="""Children of `ppid` that are not zombies, read from )/proc(?=\.""")'
         r'|(?<=for entry in os\.listdir\(")/proc(?="\):)'
         r'|(?<=with open\(")/proc(?=/" \+ entry \+ "/stat", "rb"\) as fh:)'
         r'|(?<=with open\(")/proc(?=/self/status"\) as fh:)'
@@ -456,7 +456,9 @@ HOST_RUNTIME_MASKS = {
         r'|(?<="""The runner\'s children that are alive now, read from )/proc(?=\.""")'
         r'|(?<=raw = Path\(f")/proc(?=/\{entry\}/stat"\)\.read_bytes\(\))'
         r'|(?<=children = Path\(f")/proc'
-        r'(?=/self/task/\{os\.getpid\(\)\}/children"\)\.read_text\(\)\.split\(\))'
+        r'(?=/self/task/\{os\.getpid\(\)\}/children"\)\.read_text\(\)\.split\(\))'),
+    "tb/verilator/milan_dp/test_sim_pool.py": re.compile(
+        r'(?<=^arms read )/proc(?= and wait on pidfds\.)'
         r'|(?<="""The )/proc(?= status mask with the bits of `signals` set\.""")'
         r'|(?<=if not hasattr\(os, "pidfd_open"\) or not Path\(")/proc'
         r'(?=/self/stat"\)\.is_file\(\):)'
@@ -1475,9 +1477,7 @@ def _sim_pool_host_fixtures() -> dict[str, tuple[str, ...]]:
             '        raise OSError("sim_pool requires Linux child-subreaper support")',
             '    children = Path(f"/proc/self/task/{os.getpid()}/children")',
         ),
-        "tb/verilator/milan_dp/test_sim_pool.py": (
-            'than a leg takes to start, at every such check, to go unseen. Linux only: the',
-            'arms read /proc and wait on pidfds.',
+        "tb/verilator/milan_dp/sim_pool_fixture.py": (
             '    """Children of `ppid` that are not zombies, read from /proc."""',
             '    for entry in os.listdir("/proc"):',
             '            with open("/proc/" + entry + "/stat", "rb") as fh:',
@@ -1487,6 +1487,10 @@ def _sim_pool_host_fixtures() -> dict[str, tuple[str, ...]]:
             '        for entry in os.listdir("/proc"):',
             '                raw = Path(f"/proc/{entry}/stat").read_bytes()',
             '            children = Path(f"/proc/self/task/{os.getpid()}/children").read_text().split()',
+        ),
+        "tb/verilator/milan_dp/test_sim_pool.py": (
+            'than a leg takes to start, at every such check, to go unseen. Linux only: the',
+            'arms read /proc and wait on pidfds.',
             '    """The /proc status mask with the bits of `signals` set."""',
             '    if not hasattr(os, "pidfd_open") or not Path("/proc/self/stat").is_file():',
             '        print("[FAIL] these arms need Linux /proc and os.pidfd_open; nothing was run")',
