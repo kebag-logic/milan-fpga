@@ -1,0 +1,44 @@
+== repository checkout at a44942ab0da24fd4e6ee978c36ce6c920c07f2a0
+== A. status probe (RULING-0920): E1-E7 3, S1-S7 1 1 1 4 1 1 1, S8 S9 3, S10 5, S11 0, K0 0, K2 2, K5 K5s 5
+warm-up job: exit 0
+E1 FUZZ_WORK names a regular file: exit 3; stderr: mkdir: cannot create directory ‘ROOT/plainfile’: Not a directory
+E2 FUZZ_WORK cannot be created: exit 3; stderr: mkdir: cannot create directory ‘ROOT/closed/work’: Permission denied
+E3 job log cannot be opened: exit 3; stderr: CHECKOUT/fuzz/run_job.sh: line 163: ROOT/warm/logs/default-mrpdu-4.log: Permission denied; inputs: 0
+E4 job log write finds no space: exit 3; stderr: CHECKOUT/fuzz/run_job.sh: line 163: printf: write error: No space left on device; inputs: 0
+E5 as E1, standard error unwritable: exit 3
+E6 usage error, standard error unwritable: exit 3
+E7 stop while libFuzzer runs, standard error unwritable: exit 3; inputs: 0
+K2 usage error: exit 2
+K0 clean 2 s run: exit 0
+K5 stop while libFuzzer runs: exit 5; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see ROOT/warm/logs/default-mrpdu-9.log
+K5s stop during a cold setup: exit 5; stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+S1 stand-in crash input, status 77: exit 1; inputs: 1
+S2 stand-in leak input, status 77: exit 1; inputs: 1
+S3 stand-in oom input, status 71: exit 1; inputs: 1
+S4 stand-in timeout input, status 70: exit 4; inputs: 1
+S5 stand-in crash and timeout inputs, status 77: exit 1; inputs: 2
+S6 stand-in crash input, standard error unwritable: exit 1; inputs: 1
+S7 stand-in crash input, status 1: exit 1; inputs: 1
+S8 stand-in no input, status 1: exit 3; inputs: 0
+S9 stand-in no input, status 77: exit 3; inputs: 0
+S10 stand-in slow-unit input, status 72: exit 5; inputs: 1
+S11 stand-in slow-unit input, status 0: exit 0; inputs: 1
+== D. smoke: 12 concurrent 30 s jobs on one FUZZ_WORK (all 0)
+msrp seed 202: 0
+mrpdu seed 201: 0
+mrpdu seed 205: 0
+mvrp seed 203: 0
+mmrp seed 204: 0
+mvrp seed 207: 0
+mrpdu seed 209: 0
+mmrp seed 208: 0
+msrp seed 206: 0
+msrp seed 210: 0
+mmrp seed 212: 0
+mvrp seed 211: 0
+== E. doc tools
+check_sentences.py: rc 0 
+check_references.py: rc 0 
+check_references.py --self-test: rc 0 
+check_links.py: rc 0 
+== done
