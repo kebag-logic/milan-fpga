@@ -1,0 +1,5 @@
+head-test-clean: rc=0, 0 fail(s)
+head-test-cap-one: rc=1, 2 fail(s)
+    [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c the stated channel is given its due where the rotation zeroed the cap
+    [FAIL] Loop.L29cAStatedChannelIsTierOnesLastAndTakesItsDue: L29c a record another tier-1 channel left does not hold the stated one back
+rc=0

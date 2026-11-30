@@ -1,0 +1,31 @@
+# route endstation_ax7101_1x1_tdm8 --sw-gptp ExtraPostPlacementOpt: 2026-11-30T12:52:54+01:00 to 2026-11-30T13:20:33+01:00, rc 0
+## placed utilization (alinx_ax7101_utilization_place.rpt)
+ Slice LUTs                      27213  of    63400
+ Slice Registers                 37748  of   126800
+ Slice                           11885  of    15850
+ LUT as Memory                     826  of    19000
+ Block RAM Tile                     82  of      135
+ RAMB18                             36  of      270
+ DSPs                                7  of      240
+## hierarchy (utilization_hierarchical_place.rpt: instance, LUT, LUTRAM, FF, RAMB36, RAMB18)
+   alinx_ax7101                                                        27213    722   37748   64   36
+   (alinx_ax7101)                                                        977     62    2430   53    7
+   KL_gptp_gmii_launch                                                   169      0     221    0    0
+   KL_mac_rmon_events                                                     51      0      78    0    0
+   KL_mbx                                                               5602     22    9058    1   12
+   KL_mbx_cdc                                                           1547      0    3572    0    0
+   KL_mbx_dma                                                            808      0     713    0    0
+   VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51                     3933    134    4368    6    9
+   milan_datapath                                                      14149    504   17307    4    8
+## signoff corners (WNS, WHS ns)
+Slow_85C: WNS 0.001 failing 0 WHS 0.102 failing 0
+Slow_0C: WNS 0.001 failing 0 WHS 0.102 failing 0
+Fast_85C: WNS 1.660 failing 0 WHS 0.036 failing 0
+Fast_0C: WNS 1.660 failing 0 WHS 0.036 failing 0
+## worst setup path, Slow_85C
+ Slack (MET) :             0.001ns  (required time - arrival time)
+ Source:                 FDPE_3/C
+ Destination:            milan_datapath/aaf_packetizer/tsw_val_r_reg[24]/R
+ Path Group:             milansoc_crg_clkout1
+ Data Path Delay:        19.278ns  (logic 0.348ns (1.805%)  route 18.930ns (98.195%))
+ Logic Levels:           0
