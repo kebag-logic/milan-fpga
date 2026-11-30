@@ -1,0 +1,9 @@
+milan-fpga 2ddab21c79fb6c03a76cbb0e932ca4d005380888 review-evidence/tsnfuzz-r1/MANIFEST.json: 425 entries; sha256 87131d17962711e2876abb6a24af8002112c287208d97e071d148058ae29598e
+author-r8/REVIEW-READY.md baffbcebc39d6533d5f5a53bcf405ae97ed0ee0aa1c44d15471519f26ed15e6d matches published_sha256
+author-r8/receipts/evidence-tsn.txt c08d9d3304f700b6a2089c2f7d884c380358b81003765239a61573511bca6d88 matches published_sha256
+author-r8/receipts/evidence-lw.txt 5c8ed9f19690c12128cacd0a27e2f6000b563a2a138acaa32e84752964866b50 matches published_sha256
+author-r8/receipts/evidence.sh bf88a2ab4594f37f64001f5798a02a506f006204a9be8d4b6963a91ad79f1dfb matches published_sha256
+7:M=${MGMT:?set MGMT to the management directory}
+9:R3=${R3:?set R3 to the R973-7 packet scripts directory}
+15:mkdir -p "$root/A"; bash "$P/probe_status.sh" "$co" "$root/A" $h $v | sed "s#$root#SCRATCH#g"
+published helpers named probe_status.sh in the evidence tree: 0

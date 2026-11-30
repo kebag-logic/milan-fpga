@@ -1,0 +1,8 @@
+privacy: exact #29 and #41 merge one-line exceptions; identity and content checks remain enabled
+privacy: 99 commits, 587 historical blobs, 118 current files; pass
+check_privacy rc=0
+license: valid control passes; three bad controls refused
+license: pass
+check_license --selftest rc=0
+license: pass
+check_license rc=0

@@ -1,0 +1,29 @@
+planted traps: 1
+case                                                       exp  got
+head: 3 s clean run (build+seed)                           0    0
+mut: 3 s clean run (build+seed)                            0    1
+prev: 3 s clean run (build+seed)                           0    0
+head: usage error, stderr writable                         2    2
+head: usage error, stderr closed                           3    3
+head: usage error, stderr /dev/full                        3    3
+head: FUZZ_WORK inside checkout                            2    2
+head: FUZZ_WORK inside checkout, stderr closed             3    3
+head: mkdir -p of logs fails (top-level status 1)          3    3
+prev: mkdir -p of logs fails (top-level status 1)          1    1
+head: broken build directory (setup step fails)            3    3
+head: SIGTERM while libFuzzer runs, stderr file            5    5
+head: SIGTERM while libFuzzer runs, stderr /dev/full       3    3
+head: SIGTERM during setup (lock wait), stderr file        5    5
+head: SIGTERM during setup (lock wait), stderr /dev/full   3    3
+mut: planted crash input                                   1    1
+  artifact: 1-1796027954-2283702-crash-98b97fb4cf966b2a143e62db3c450a27883f2b0a
+  artifact: 21-1796027977-2288348-crash-72c20422f9c1294968e2858d90f099ebf7df7353
+mut: planted crash input, stderr closed                    1    1
+stderr of the setup-step failure:
+  CMake Error: The current CMakeCache.txt directory PACKET/scratch/p2/w-head-badbuild/build/CMakeCache.txt is different than the directory PACKET/scratch/p2/w-head/build where CMakeCache.txt was created. This may result in binaries being created in the wrong place. If you are not sure, reedit the CMakeCache.txt
+  make: *** No targets.  Stop.
+  scratch/p2/head/fuzz/run_job.sh: setup failed: build or seeding of adp, status 2
+stderr of the libFuzzer stop:
+  scratch/p2/head/fuzz/run_job.sh: stopped by a signal, with no artifact; see PACKET/scratch/p2/w-head/logs/adp-11.log
+stderr of the setup stop:
+  scratch/p2/head/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
