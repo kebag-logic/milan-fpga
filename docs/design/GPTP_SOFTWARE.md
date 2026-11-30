@@ -311,7 +311,7 @@ That phase is the ±10 ns term of the [plane's digital bound](GPTP_PLANE.md); ea
 |---|---|---|---|
 | `make` (the unit bench) | +22 | +22 | 289 ns |
 | `make dp` (the product datapath) | +22 | +26 | 287 ns |
-| The unit bench over its five launch phases | 14 to 30, mean 22 | 14 to 30, mean 22 | — |
+| The unit bench over its five launch phases | 14 to 30, mean 22 | 14 to 30, mean 22 | 285 to 293 ns, mean 289 |
 
 So a lock figure is a reference only on the bench that measured it.
 The bench qualification records whether the board's two clocks are locked, and if so this phase on the wire.
