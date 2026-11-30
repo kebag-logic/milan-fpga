@@ -105,16 +105,19 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The datapath sees no link until the switch ends.
 - SRP admits at the published rate.
 - The gPTP plane takes the 100 Mb/s shape there.
-- Its 100 Mb/s latencies are not measured yet.
-- So gPTP at 100 Mb/s is uncalibrated (#583).
-- Through an inline tap it is not asCapable.
-- Without a tap, asCapable is expected, not yet shown.
+- Its 100 Mb/s pair is 1702 / 568 ns, measured.
+- The builder refuses an AX7101 config without it.
+- At 100 Mb/s an inline tap delays 832 ns.
+- asCapable through it needs a peer that compensates.
 - A MASTER-SLAVE fault flips the PHY's port type.
 - An inline tap's port faulted the default type.
 - `milan_phy` prints the PHY's registers and a reason.
 - With no PHY found, it answers at once.
 - A half-duplex link is a fault, never published up.
 - The poll then writes register 4 again and restarts.
+- A MASTER-SLAVE fault a readout takes is the poll's.
+- `milan_phy` is matched whole; a longer line is refused.
+- The plane's shape follows the published speed alone.
 - The 8x8 images ledger half a tile more.
 - `milan_dp`'s speedswitch leg runs the switch in the datapath.
 - `GPTP_LAT` and the ingress correction follow each published speed.

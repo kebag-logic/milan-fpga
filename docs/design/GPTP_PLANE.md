@@ -433,17 +433,36 @@ Its own 100 Mb/s pair applies there.
 
 `GPTP_LAT` publishes the pair in force.
 
-Those 100 Mb/s latencies are not measured yet.
-They default to zero.
+The AX7101's 100 Mb/s pair is measured.
+Its 1 Gb/s pair was measured the same way.
 
-At 100 Mb/s gPTP is uncalibrated (#583).
-The pair stays zero until a measurement sets it.
+Each board's configuration states both of its keys.
+The builder refuses a switching board that omits one.
 
-No estimate stands in for one.
-Through an inline tap, asCapable fails at 100 Mb/s.
+| Term | Value | How |
+|---|---|---|
+| The board's DIFF at 100 Mb/s, the board as responder | 3116 ns (3066..3150, 44 exchanges) | through the inline tap, against the test machine, recorded on #1032 |
+| The instrument's zero | 846 ns | the tap's stated 832 ns at 100 Mb/s, plus the 14 ns cable term |
+| The board's stamp error | 2270 ns | the DIFF less the zero |
+| The split, 3:1 receive:transmit, the floor on receive | ingress 1702 ns, egress 568 ns | the 1 Gb/s rule |
+| `GPTP_LAT` at 100 Mb/s | `06a60238` | the pair, published |
 
-The tap's own delay passes the 800 ns bound there.
-Without a tap, asCapable is expected but not yet shown.
+The cable term is the same at any speed.
+At 1 Gb/s the tap states 376 ns.
+
+The measured 1 Gb/s zero is 390 ns.
+The difference, 14 ns, is the cable term.
+
+The split is an assignment, as at 1 Gb/s.
+Ingress stays above the 1174 ns MII receive distance.
+
+The tap's stated delay may be off by d.
+The board's reading then moves by d/2.
+
+A negative reading clamps to 0.
+
+At 100 Mb/s an inline tap delays 832 ns.
+asCapable through it needs a peer that compensates.
 
 ### The board's own latency corrections
 
