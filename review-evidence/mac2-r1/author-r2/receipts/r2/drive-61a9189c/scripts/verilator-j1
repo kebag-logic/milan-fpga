@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# the pinned Verilator 5.050, every "-j N" made "-j 1": the mutant campaign runs eight arms at once, one job each
+args=()
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-j" ]; then a=1; fi
+  args+=("$a"); prev="$a"
+done
+exec $VALIDATION_TOOLS/pinned-verilator-5.050/verilator "${args[@]}"

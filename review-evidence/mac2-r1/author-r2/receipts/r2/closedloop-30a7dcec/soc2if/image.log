@@ -1,0 +1,109 @@
+[endstation_builder] WARNING: platform.mac_address 02:4b:4c:4b:4c:01 has the U/L bit set: it is locally administered, not an IEEE-assigned EUI-48, and neither are the gPTP clockIdentity and the mac-derived entity_id formed from it (IEEE 802.1AS-2011 8.5.2.2.1, IEEE 1588-2008 7.5.2.2.2, IEEE 1722.1-2021 6.2.2.7). A production build needs an address from an owned MA-L, MA-M or MA-S block (#840).
+wrote $VALIDATION_STORAGE/mac2/ev/soc2if/image/contract/KL_mbx_pkg.sv (2 interfaces)
+wrote $VALIDATION_STORAGE/mac2/ev/soc2if/image/contract/KL_mbx.sv (2 interfaces)
+wrote $VALIDATION_STORAGE/mac2/ev/soc2if/image/contract/mbx_contract.h (2 interfaces)
+{
+  "shape": "endstation_ax7101_8x8",
+  "interfaces": 2,
+  "entry": "plat/ctrl_plat_main.c",
+  "gptp": true,
+  "sections": {
+    ".text": 132880,
+    ".rodata": 27134,
+    ".data": 520,
+    ".bss": 111236,
+    ".stack": 8192,
+    ".riscv.attributes": 42
+  },
+  "largest_bss": [
+    {
+      "symbol": "arena",
+      "bytes": 48064
+    },
+    {
+      "symbol": "nvm_stage",
+      "bytes": 14250
+    },
+    {
+      "symbol": "values",
+      "bytes": 12473
+    },
+    {
+      "symbol": "ctrl_plat.app",
+      "bytes": 10416
+    },
+    {
+      "symbol": "ctrl_plat.srp",
+      "bytes": 5808
+    }
+  ],
+  "ctrl_plat_members": {
+    "acmp": 96,
+    "aecp": 3584,
+    "aecp_config": 64,
+    "app": 10416,
+    "binding": 40,
+    "bridge": 144,
+    "config": 56,
+    "console": 588,
+    "face": 112,
+    "gptp": 2152,
+    "maap_csr": 32,
+    "sources": 576,
+    "srp": 5808,
+    "srp_config": 40,
+    "state": 200
+  },
+  "split": {
+    "rom": {
+      "bytes": 160536,
+      "banks": [
+        131072,
+        16384,
+        8192,
+        4096,
+        2048
+      ],
+      "RAMB36": 39,
+      "RAMB18": 1
+    },
+    "sram": {
+      "bytes": 120016,
+      "banks": [
+        65536,
+        32768,
+        16384,
+        4096,
+        2048
+      ],
+      "RAMB36": 29,
+      "RAMB18": 1
+    },
+    "tiles": 69.0,
+    "budget_tiles": 56,
+    "ledgered": "platform-8x8-two-interfaces-gptp",
+    "ledgered_tiles": 69.0
+  },
+  "artifacts": [
+    {
+      "name": "libc.a",
+      "size": 5478,
+      "sha256": "d254296477474e8bb2c3f30e535ee6e8a60c1543f642d2e6adb3175c4a63db2e"
+    },
+    {
+      "name": "libcompiler_rt.a",
+      "size": 29128,
+      "sha256": "b041e873d44e6b65c063f762631164f38f99fbc7a4d8243fe24a4758af68a37d"
+    },
+    {
+      "name": "ctrl_app.elf",
+      "size": 199832,
+      "sha256": "84f2aed0b33c618e72762498cfd4e4999f572dfb35215d0f9fc48dbfb16a2eca"
+    },
+    {
+      "name": "ctrl_app.map",
+      "size": 143544,
+      "sha256": "04377b653b6987f94795fc093992c53d28c6aab56e26fd4df95fb9b811a1f54a"
+    }
+  ]
+}

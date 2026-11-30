@@ -1,0 +1,25 @@
+# yosys: Yosys 0.66 (git sha1 86f2ddebc-dirty, g++ 16.1.1 -march=x86-64 -mtune=generic -O2 -fno-plt -fexceptions -fstack-clash-protection -fcf-protection -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -ffile-prefix-map=/build/yosys/src=/usr/src/debug/yosys -fPIC -O3) [startdir/yosys at makepkg]
+# yosys sha256: ec566d8fbb0d24e09ce7ab4e86c55c7169f24097d90611ee354b446925f36b5b
+# sv2v: sv2v v0.0.12
+# sv2v sha256: b29952bc8f400ca90207507db0ff6763263e03d3eec711da80338430ed636b9b
+# tree: e05f800a6ae3ae20ed616b58e4a36b1ceb6fd31d with uncommitted changes
+top                  mode     LUT LUTRAM LUT_TOT     FF CARRY4    DSP   BRAM
+timestamp_counter    flat     391      0    391    153     38      0      0
+timestamp_counter    hier     391      0    391    153     38      0      0
+ptp_csr_sync         flat       8      0      8    405      0      0      0
+ptp_csr_sync         hier       8      0      8    405      0      0      0
+KL_gptp_tsu          flat     203     60    263    299     45      0      0
+KL_gptp_tsu          hier     203     60    263    299     45      0      0
+sz_tsu_lc            flat     125     60    185    236     35      0      0
+sz_tsu_lc            hier     202     60    262    299     45      0      0
+KL_ptp_rate_stage    flat     296      0    296    281     46      0      0
+KL_ptp_rate_stage    hier     296      0    296    281     46      0      0
+KL_gptp_gmii_launch  flat     242      0    242    342     12      0      0
+KL_gptp_gmii_launch  hier     240      0    240    342     12      0      0
+sz_a_if              flat     626     60    686   1149     92      0      0
+sz_a_if              hier     710     60    770   1149     83      0      0
+sz_b_if              flat     498     60    558   1443     75      0      0
+sz_b_if              hier     607     60    667   1774     91      0      0
+sz_b_lc              flat     103      0    103    486     22      0      0
+sz_b_lc              hier     466      0    466    688     38      0      0
+measure exit 0

@@ -1,0 +1,12 @@
+read_verilog $VALIDATION_STORAGE/mac2/eqv/csr_base.v
+read_verilog $VALIDATION_STORAGE/mac2/eqv/csr_head.v
+hierarchy -check
+proc; opt_clean
+memory
+delete -port csr_head/i_ptp1_tod csr_head/i_ptp1_tod_valid csr_head/o_ptp1_*
+flatten; opt
+equiv_make csr_base csr_head equiv
+hierarchy -top equiv
+equiv_simple -seq 3
+equiv_induct -seq 3
+equiv_status -assert

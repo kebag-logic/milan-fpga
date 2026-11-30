@@ -1,0 +1,20 @@
+== PHC writes land 0 datapath edges after the firmware makes them ==
+== fabric: the product datapath at 2 interfaces (milan_datapath N_IF_P = 2, design (a)) ==
+  [ RECORD SLAVE if0 ] lock 2.7 s, after it worst 93.0 ns, rms 20.1 ns, mean +15.30 ns, steady +11.54 ns
+[ SLAVE if0 ] role 2, asCapable 1, GM 02aabbfffe000001, steps 1, lock (PHC within 100 ns of its GM) 2.7 s, then worst |offset| 93.0 ns; pdelay 293 ns
+    t= 0.1 s  PHC0 - GM0 = -1000000004020.0 ns
+    t= 2.1 s  PHC0 - GM0 =          669.0 ns
+    t= 4.1 s  PHC0 - GM0 =            6.0 ns
+    t= 6.1 s  PHC0 - GM0 =            5.0 ns
+    t= 8.1 s  PHC0 - GM0 =            5.0 ns
+  [ RECORD SLAVE if1 ] lock 2.5 s, after it worst 82.0 ns, rms 16.4 ns, mean +6.35 ns, steady +10.76 ns
+[ SLAVE if1 ] role 2, asCapable 1, GM 02aaccfffe000002, steps 1, lock (PHC within 100 ns of its GM) 2.5 s, then worst |offset| 82.0 ns; pdelay 293 ns
+    t= 0.1 s  PHC1 - GM1 = -499999997520.0 ns
+    t= 2.1 s  PHC1 - GM1 =         -410.0 ns
+    t= 4.1 s  PHC1 - GM1 =            3.0 ns
+    t= 6.1 s  PHC1 - GM1 =            4.0 ns
+    t= 8.1 s  PHC1 - GM1 =            4.0 ns
+  [ RECORD SLAVE if0 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 108, frames out of the datapath's MAC stream 43, CSR writes 187
+  [ RECORD SLAVE if1 ] pdelay 293 ns, NRR-1 -0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 73, frames out of the datapath's MAC stream 104, CSR writes 187
+== gptp in firmware, closed loop over the mailbox model and the timestamp units: checks: 31   failures: 0 ==
+RESULT: PASS

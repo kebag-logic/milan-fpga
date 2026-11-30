@@ -1,0 +1,43 @@
+== PHC writes land 0 datapath edges after the firmware makes them ==
+== fabric: the product datapath at two interfaces (milan_datapath N_IF_P = 2, design (a)) ==
+  [ RECORD MASTER if0 ] lock 3.4 s, after it worst 76.8 ns, rms 17.5 ns
+[ MASTER if0 ] role 3, asCapable 1, GM 001b92fffe000001, peer slave pairs 70, lock (peer within 100 ns of the PHC) 3.4 s, then worst |offset| 76.8 ns; peer's link delay 287.0 ns
+    t= 0.1 s  PHC0 - peer0 =     -4994020.0 ns
+    t= 2.1 s  PHC0 - peer0 =         3714.5 ns
+    t= 4.1 s  PHC0 - peer0 =           14.4 ns
+    t= 6.1 s  PHC0 - peer0 =           11.0 ns
+    t= 8.1 s  PHC0 - peer0 =           11.0 ns
+  [ RECORD MASTER if1 ] lock 3.1 s, after it worst 94.9 ns, rms 18.5 ns
+[ MASTER if1 ] role 3, asCapable 1, GM 001b92fffe000002, peer slave pairs 70, lock (peer within 100 ns of the PHC) 3.1 s, then worst |offset| 94.9 ns; peer's link delay 287.0 ns
+    t= 0.1 s  PHC1 - peer1 =     -9003520.0 ns
+    t= 2.1 s  PHC1 - peer1 =        -2149.4 ns
+    t= 4.1 s  PHC1 - peer1 =            6.0 ns
+    t= 6.1 s  PHC1 - peer1 =           11.1 ns
+    t= 8.1 s  PHC1 - peer1 =           11.0 ns
+  [ RECORD MASTER if0 ] pdelay 292 ns, NRR-1 -0.000 ppm, steps 0, egress stamps lost 0 (port) 0 (unit), pairs used 0, frames out of the datapath's MAC stream 178, CSR writes 2
+  [ RECORD MASTER if1 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 0, egress stamps lost 0 (port) 0 (unit), pairs used 0, frames out of the datapath's MAC stream 178, CSR writes 2
+== gptp in firmware, closed loop over the mailbox model and the timestamp units: checks: 13   failures: 0 ==
+RESULT: PASS
+	Command being timed: "$VALIDATION_STORAGE/mac2/dp2/Vtb_gptp_sw master"
+	User time (seconds): 1102.28
+	System time (seconds): 1.20
+	Percent of CPU this job got: 81%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 22:39.26
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3916
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 308
+	Voluntary context switches: 70
+	Involuntary context switches: 150675
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 16
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

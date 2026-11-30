@@ -1,0 +1,31 @@
+== PHC writes land 0 datapath edges after the firmware makes them ==
+== fabric: one LocalClock and a rate and offset stage an interface (design (b), prototype); Pdelay on the LocalClock: no ==
+  [ RECORD FLOOD if0 ] lock 2.9 s, after it worst 95.0 ns, rms 24.9 ns
+[ FLOOD ] 32 Pdelay_Req every 200 ms from 2.5 s: event messages handed out 977, committed at once 462, refused or held frames 526, received stamped 490, unstamped 0, egress records lost 0; lock 2.9 s, then worst |offset| 95.0 ns
+  [ RECORD FLOOD if0 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 50, anchors 50, skipped 0, refused 0, converted 921 (0 on an older segment), ingress checked 490 wrong 0 worst 0 ns
+  [ RECORD FLOOD if1 ] pdelay 0 ns, NRR-1 0.000 ppm, steps 0, egress stamps lost 0 (port) 0 (unit), pairs used 0, anchors 0, skipped 0, refused 0, converted 9 (0 on an older segment), ingress checked 0 wrong 0 worst 0 ns
+== gptp in firmware, closed loop over the mailbox model and the timestamp units: checks: 9   failures: 0 ==
+RESULT: PASS
+	Command being timed: "$VALIDATION_STORAGE/mac2/b2/Vtb_gptp_sw flood"
+	User time (seconds): 134.07
+	System time (seconds): 0.07
+	Percent of CPU this job got: 81%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:45.21
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3928
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 300
+	Voluntary context switches: 75
+	Involuntary context switches: 14712
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

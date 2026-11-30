@@ -1,0 +1,55 @@
+wrote $VALIDATION_STORAGE/mac2/ev/unit/gen/KL_mbx_pkg.sv (2 interfaces)
+wrote $VALIDATION_STORAGE/mac2/ev/unit/gen/KL_mbx.sv (2 interfaces)
+wrote $VALIDATION_STORAGE/mac2/ev/unit/gen/mbx_contract.h (2 interfaces)
+tsn-c-stack at 5a07d9b7d87298f04b15aa28f0304ec88b0aef81
+%Warning-TIMESCALEMOD: ../../../hdl/ieee8021as/ptp_timestamp/timestamp_counter.sv:98:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   98 | module timestamp_counter #(
+      |        ^~~~~~~~~~~~~~~~~
+                       ../../../third_party/verilog-axis/rtl/axis_fifo.v:34:8: ... Location of module with timescale
+   34 | module axis_fifo #
+      |        ^~~~~~~~~
+                       ... For warning description see https://verilator.org/warn/TIMESCALEMOD?v=5.050
+                       ... Use "/* verilator lint_off TIMESCALEMOD */" and lint_on around source to disable this message.
+%Warning-TIMESCALEMOD: ../../../hdl/common/cdc_handshake.sv:22:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   22 | module cdc_handshake #(
+      |        ^~~~~~~~~~~~~
+                       ../../../third_party/verilog-axis/rtl/axis_fifo.v:34:8: ... Location of module with timescale
+   34 | module axis_fifo #
+      |        ^~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/cdc_pulse.sv:19:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   19 | module cdc_pulse #(
+      |        ^~~~~~~~~
+                       ../../../third_party/verilog-axis/rtl/axis_fifo.v:34:8: ... Location of module with timescale
+   34 | module axis_fifo #
+      |        ^~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv:127:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  127 | module KL_gptp_gmii_launch #(
+      |        ^~~~~~~~~~~~~~~~~~~
+                       ../../../third_party/verilog-axis/rtl/axis_fifo.v:34:8: ... Location of module with timescale
+   34 | module axis_fifo #
+      |        ^~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/ieee8021as/gptp_tsu/KL_gptp_tsu.sv:54:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   54 | module KL_gptp_tsu #(
+      |        ^~~~~~~~~~~
+                       ../../../third_party/verilog-axis/rtl/axis_fifo.v:34:8: ... Location of module with timescale
+   34 | module axis_fifo #
+      |        ^~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/milan/KL_ctrl_split.sv:64:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   64 | module KL_ctrl_split #(
+      |        ^~~~~~~~~~~~~
+                       ../../../third_party/verilog-axis/rtl/axis_fifo.v:34:8: ... Location of module with timescale
+   34 | module axis_fifo #
+      |        ^~~~~~~~~
+%Warning-SELRANGE: ../../../third_party/verilog-axis/rtl/axis_fifo.v:238:65: Selection index out of range: 80:73 outside 74:0
+                                                                           : ... note: In instance 'tb_gptp_sw.g_if[1].u_tap.rx_fifo'
+  238 | wire [ID_WIDTH-1:0]    m_axis_tid_pipe    = ID_ENABLE   ? m_axis[ID_OFFSET +: ID_WIDTH] : {ID_WIDTH{1'b0}};
+      |                                                                 ^
+                   ... For warning description see https://verilator.org/warn/SELRANGE?v=5.050
+                   ... Use "/* verilator lint_off SELRANGE */" and lint_on around source to disable this message.
+%Warning-SELRANGE: ../../../third_party/verilog-axis/rtl/axis_fifo.v:239:65: Selection index out of range: 80:73 outside 74:0
+                                                                           : ... note: In instance 'tb_gptp_sw.g_if[1].u_tap.rx_fifo'
+  239 | wire [DEST_WIDTH-1:0]  m_axis_tdest_pipe  = DEST_ENABLE ? m_axis[DEST_OFFSET +: DEST_WIDTH] : {DEST_WIDTH{1'b0}};
+      |                                                                 ^
+- V e r i l a t i o n   R e p o r t: Verilator 5.050 2026-07-01 rev v5.050
+- Verilator: Built from 0.563 MB sources in 9 modules, into 0.354 MB in 6 C++ files needing 0.001 MB
+- Verilator: Walltime 14.327 s (elab=0.011, cvt=0.053, bld=14.240); cpu 0.086 s on 1 threads; allocated 23.453 MB

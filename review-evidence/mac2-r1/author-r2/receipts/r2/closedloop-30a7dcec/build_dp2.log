@@ -1,0 +1,453 @@
+wrote $VALIDATION_STORAGE/mac2/ev/dp2/fw_obj/gen/KL_mbx_pkg.sv (2 interfaces)
+wrote $VALIDATION_STORAGE/mac2/ev/dp2/fw_obj/gen/KL_mbx.sv (2 interfaces)
+wrote $VALIDATION_STORAGE/mac2/ev/dp2/fw_obj/gen/mbx_contract.h (2 interfaces)
+tsn-c-stack at 5a07d9b7d87298f04b15aa28f0304ec88b0aef81
+%Warning-MODDUP: ../../../hdl/common/csr/../../../hdl/common/cdc_handshake.sv:22:8: Duplicate declaration of module: 'cdc_handshake'
+   22 | module cdc_handshake #(
+      |        ^~~~~~~~~~~~~
+                 ../../../hdl/common/csr/../../../hdl/common/cdc_handshake.sv:22:8: ... Location of original declaration
+   22 | module cdc_handshake #(
+      |        ^~~~~~~~~~~~~
+                 ... For warning description see https://verilator.org/warn/MODDUP?v=5.050
+                 ... Use "/* verilator lint_off MODDUP */" and lint_on around source to disable this message.
+%Warning-MODDUP: ../../../hdl/common/csr/../../../hdl/common/cdc_pulse.sv:19:8: Duplicate declaration of module: 'cdc_pulse'
+   19 | module cdc_pulse #(
+      |        ^~~~~~~~~
+                 ../../../hdl/common/csr/../../../hdl/common/cdc_pulse.sv:19:8: ... Location of original declaration
+   19 | module cdc_pulse #(
+      |        ^~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../gptp-processor/hdl/ucpu/gptp_ucpu_pkg.sv:41:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   41 | package gptp_ucpu_pkg;
+      |         ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+                       ... For warning description see https://verilator.org/warn/TIMESCALEMOD?v=5.050
+                       ... Use "/* verilator lint_off TIMESCALEMOD */" and lint_on around source to disable this message.
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/ethernet_packet_pkg.sv:28:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   28 | package ethernet_packet_pkg;
+      |         ^~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/avtp/avtp_subtype_pkg.sv:24:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   24 | package avtp_subtype_pkg;
+      |         ^~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_media_if_latency_pkg.sv:94:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   94 | package KL_media_if_latency_pkg;
+      |         ^~~~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../protocol-processor/hdl/acmp/pp_acmp_pkg.sv:31:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   31 | package pp_acmp_pkg;
+      |         ^~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../protocol-processor/hdl/adp/pp_adp_pkg.sv:23:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   23 | package pp_adp_pkg;
+      |         ^~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../protocol-processor/hdl/aecp/ucpu_pkg.sv:32:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   32 | package ucpu_pkg;
+      |         ^~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../protocol-processor/hdl/common/pp_pkg.sv:31:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   31 | package pp_pkg;
+      |         ^~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../protocol-processor/hdl/srp/srp_pkg.sv:30:9: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   30 | package srp_pkg;
+      |         ^~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../gptp-processor/hdl/common/KL_gptp_timer.sv:24:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   24 | module KL_gptp_timer #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../gptp-processor/hdl/top/KL_gptp_engine.sv:66:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   66 | module KL_gptp_engine
+      |        ^~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../gptp-processor/hdl/ucpu/KL_gptp_ucpu.sv:40:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   40 | module KL_gptp_ucpu
+      |        ^~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../gptp-processor/hdl/wire/KL_gptp_rx_parser.sv:120:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  120 | module KL_gptp_rx_parser
+      |        ^~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../gptp-processor/hdl/wire/KL_gptp_tx_slot.sv:28:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   28 | module KL_gptp_tx_slot
+      |        ^~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/KL_link_guard.sv:74:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   74 | module KL_link_guard #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/cdc_handshake.sv:22:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   22 | module cdc_handshake #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/cdc_pair_fifo.sv:28:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   28 | module cdc_pair_fifo #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/cdc_pulse.sv:19:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   19 | module cdc_pulse #(
+      |        ^~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/csr/milan_csr.sv:97:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   97 | module milan_csr #(
+      |        ^~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/eth_event_counter/ethernet_events.sv:42:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   42 | module ethernet_events #(
+      |        ^~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/eth_event_counter/event_counter.sv:41:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   41 | module event_counter #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/common/tx_ifg_gasket.sv:32:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   32 | module tx_ifg_gasket #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_aaf_capture_i2s.sv:40:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   40 | module KL_aaf_capture_i2s (
+      |        ^~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_aaf_latency_tap_bank.sv:63:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   63 | module KL_aaf_latency_tap_bank #(
+      |        ^~~~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_aaf_latency_taps.sv:65:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   65 | module KL_aaf_latency_chain #(
+      |        ^~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_aaf_latency_taps.sv:266:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  266 | module KL_aaf_latency_taps #(
+      |        ^~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_aaf_packetizer.sv:93:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   93 | module KL_aaf_packetizer #(
+      |        ^~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv:88:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   88 | module KL_aaf_rx_depacketizer #(
+      |        ^~~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_chan_map_capture.sv:379:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  379 | module KL_chan_map_capture #(
+      |        ^~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_chan_map_render.sv:81:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   81 | module KL_chan_map_render #(
+      |        ^~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_i2s_feed_mux.sv:69:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   69 | module KL_i2s_feed_mux (
+      |        ^~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_i2s_playback.sv:48:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   48 | module KL_i2s_playback #(
+      |        ^~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_pair_blend.sv:59:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   59 | module KL_pair_blend #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_pair_zero_fill.sv:86:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   86 | module KL_pair_zero_fill #(
+      |        ^~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_pcm_lpf.sv:45:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   45 | module KL_pcm_lpf (
+      |        ^~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_pcm_route.sv:31:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   31 | module KL_pcm_route #(
+      |        ^~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_render_queue.sv:174:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  174 | module KL_render_queue #(
+      |        ^~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_tdm_capture.sv:75:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   75 | module KL_tdm_capture #(
+      |        ^~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_tdm_capture_master.sv:137:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  137 | module KL_tdm_capture_master #(
+      |        ^~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_tdm_render.sv:79:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   79 | module KL_tdm_render #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_tdm_render_master.sv:139:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  139 | module KL_tdm_render_master #(
+      |        ^~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/aaf/KL_tone_gen.sv:42:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   42 | module KL_tone_gen #(
+      |        ^~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv:129:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  129 | module KL_avtp_rx_monitor_ctx #(
+      |        ^~~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/avtp/KL_media_clock_restart.sv:159:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  159 | module KL_media_clock_restart #(
+      |        ^~~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/avtp/KL_stream_table.sv:57:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   57 | module KL_stream_table #(
+      |        ^~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/avtp/KL_talker_diag_ctx.sv:91:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   91 | module KL_talker_diag_ctx #(
+      |        ^~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/avtp/avtp_stream_parser.sv:61:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   61 | module avtp_stream_parser #(
+      |        ^~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_aaf_clock_meter.sv:104:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  104 | module KL_aaf_clock_meter
+      |        ^~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_crf_rx.sv:168:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  168 | module KL_crf_rx #(
+      |        ^~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_crf_tx.sv:133:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  133 | module KL_crf_tx #(
+      |        ^~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_media_domain_event.sv:63:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   63 | module KL_media_domain_event #(
+      |        ^~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_media_grid_align.sv:114:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  114 | module KL_media_grid_align #(
+      |        ^~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_media_nco.sv:73:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   73 | module KL_media_nco #(
+      |        ^~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:295:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  295 | module KL_mmcm_drp_servo #(
+      |        ^~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/crf/KL_mtt_round.sv:84:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   84 | module KL_mtt_round #(
+      |        ^~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee1722/maap/KL_maap.sv:75:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   75 | module KL_maap #(
+      |        ^~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee17221/adp/adp_tx_arbiter.sv:49:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   49 | module adp_tx_arbiter #(
+      |        ^~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv:75:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   75 | module KL_gptp_shadow #(
+      |        ^~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv:93:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   93 | module KL_gptp_txret #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021as/gptp_plane/KL_gptp_txticket.sv:73:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   73 | module KL_gptp_txticket #(
+      |        ^~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021as/gptp_tsu/KL_gptp_tsu.sv:54:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   54 | module KL_gptp_tsu #(
+      |        ^~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv:115:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  115 | module KL_ptp_clock_validity #(
+      |        ^~~~~~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv:60:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   60 | module ptp_csr_sync #(
+      |        ^~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021as/ptp_timestamp/timestamp_counter.sv:98:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   98 | module timestamp_counter #(
+      |        ^~~~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021q/filtering/rx_mac_filter.sv:47:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   47 | module rx_mac_filter #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/ieee8021q/filtering/tcam.sv:35:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   35 | module tcam #(
+      |        ^~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/milan/KL_ctrl_if.sv:37:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   37 | module KL_ctrl_if #(
+      |        ^~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/milan/KL_ctrl_split.sv:64:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+   64 | module KL_ctrl_split #(
+      |        ^~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/milan/KL_nvm_backend.sv:127:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  127 | module KL_nvm_backend #(
+      |        ^~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-TIMESCALEMOD: ../../../hdl/common/csr/../../../hdl/milan/KL_pp_maap_shim.sv:142:8: Timescale missing on this module as other modules have it (IEEE 1800-2023 3.14.2.3)
+  142 | module KL_pp_maap_shim #(
+      |        ^~~~~~~~~~~~~~~
+                       ../../../hdl/common/csr/../../../hdl/milan/KL_pp_shadow.sv:189:8: ... Location of module with timescale
+  189 | module KL_pp_shadow #(
+      |        ^~~~~~~~~~~~
+%Warning-SELRANGE: ../../../hdl/common/csr/../../../third_party/verilog-axis/rtl/axis_fifo.v:238:65: Selection index out of range: 80:73 outside 74:0
+                                                                                                   : ... note: In instance 'tb_gptp_sw_dp.u_dp.g_if1.u_if1.u_tap.rx_fifo'
+  238 | wire [ID_WIDTH-1:0]    m_axis_tid_pipe    = ID_ENABLE   ? m_axis[ID_OFFSET +: ID_WIDTH] : {ID_WIDTH{1'b0}};
+      |                                                                 ^
+                   ... For warning description see https://verilator.org/warn/SELRANGE?v=5.050
+                   ... Use "/* verilator lint_off SELRANGE */" and lint_on around source to disable this message.
+%Warning-SELRANGE: ../../../hdl/common/csr/../../../third_party/verilog-axis/rtl/axis_fifo.v:239:65: Selection index out of range: 80:73 outside 74:0
+                                                                                                   : ... note: In instance 'tb_gptp_sw_dp.u_dp.g_if1.u_if1.u_tap.rx_fifo'
+  239 | wire [DEST_WIDTH-1:0]  m_axis_tdest_pipe  = DEST_ENABLE ? m_axis[DEST_OFFSET +: DEST_WIDTH] : {DEST_WIDTH{1'b0}};
+      |                                                                 ^
+- V e r i l a t i o n   R e p o r t: Verilator 5.050 2026-07-01 rev v5.050
+- Verilator: Built from 147.726 MB sources in 121 modules, into 2.481 MB in 13 C++ files needing 0.006 MB
+- Verilator: Walltime 35.619 s (elab=0.583, cvt=1.940, bld=32.573); cpu 2.976 s on 1 threads; allocated 326.523 MB

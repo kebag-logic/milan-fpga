@@ -1,0 +1,40 @@
+== PHC writes land 0 datapath edges after the firmware makes them ==
+== fabric: a PHC and a timestamp unit an interface (design (a)) ==
+  [ RECORD SLAVE if0 ] lock 2.7 s, after it worst 93.0 ns, rms 20.1 ns, mean +15.30 ns, steady +11.54 ns
+[ SLAVE if0 ] role 2, asCapable 1, GM 02aabbfffe000001, steps 1, lock (PHC within 100 ns of its GM) 2.7 s, then worst |offset| 93.0 ns; pdelay 293 ns
+    t= 0.1 s  PHC0 - GM0 = -1000000003980.0 ns
+    t= 2.1 s  PHC0 - GM0 =          669.0 ns
+    t= 4.1 s  PHC0 - GM0 =            6.0 ns
+    t= 6.1 s  PHC0 - GM0 =            5.0 ns
+    t= 8.1 s  PHC0 - GM0 =            5.0 ns
+  [ RECORD SLAVE if1 ] lock 2.5 s, after it worst 82.0 ns, rms 16.4 ns, mean +6.35 ns, steady +10.76 ns
+[ SLAVE if1 ] role 2, asCapable 1, GM 02aaccfffe000002, steps 1, lock (PHC within 100 ns of its GM) 2.5 s, then worst |offset| 82.0 ns; pdelay 293 ns
+    t= 0.1 s  PHC1 - GM1 = -499999997480.0 ns
+    t= 2.1 s  PHC1 - GM1 =         -410.0 ns
+    t= 4.1 s  PHC1 - GM1 =            3.0 ns
+    t= 6.1 s  PHC1 - GM1 =            4.0 ns
+    t= 8.1 s  PHC1 - GM1 =            4.0 ns
+  [ RECORD SLAVE if0 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 108
+  [ RECORD SLAVE if1 ] pdelay 293 ns, NRR-1 -0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 73
+  [ RECORD MASTER if0 ] lock 3.4 s, after it worst 74.8 ns, rms 16.0 ns, mean +11.82 ns, steady +9.00 ns
+[ MASTER if0 ] role 3, asCapable 1, GM 001b92fffe000001, peer slave pairs 70, lock (peer within 100 ns of the PHC) 3.4 s, then worst |offset| 74.8 ns; peer's link delay 289.0 ns
+    t= 0.1 s  PHC0 - peer0 =     -4993980.0 ns
+    t= 2.1 s  PHC0 - peer0 =         3712.5 ns
+    t= 4.1 s  PHC0 - peer0 =           12.4 ns
+    t= 6.1 s  PHC0 - peer0 =            9.0 ns
+    t= 8.1 s  PHC0 - peer0 =            9.0 ns
+  [ RECORD MASTER if1 ] lock 3.1 s, after it worst 96.9 ns, rms 17.9 ns, mean +3.86 ns, steady +9.01 ns
+[ MASTER if1 ] role 3, asCapable 1, GM 001b92fffe000002, peer slave pairs 70, lock (peer within 100 ns of the PHC) 3.1 s, then worst |offset| 96.9 ns; peer's link delay 289.0 ns
+    t= 0.1 s  PHC1 - peer1 =     -9003480.0 ns
+    t= 2.1 s  PHC1 - peer1 =        -2151.4 ns
+    t= 4.1 s  PHC1 - peer1 =            4.0 ns
+    t= 6.1 s  PHC1 - peer1 =            9.1 ns
+    t= 8.1 s  PHC1 - peer1 =            9.0 ns
+  [ RECORD MASTER if0 ] pdelay 292 ns, NRR-1 -0.000 ppm, steps 0, egress stamps lost 0 (port) 0 (unit), pairs used 0
+  [ RECORD MASTER if1 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 0, egress stamps lost 0 (port) 0 (unit), pairs used 0
+  [ RECORD FLOOD if0 ] lock 2.9 s, after it worst 95.0 ns, rms 24.9 ns, mean +18.76 ns, steady +11.71 ns
+[ FLOOD ] 32 Pdelay_Req every 200 ms from 2.5 s: event messages handed out 977, committed at once 462, refused or held frames 526, received stamped 490, unstamped 0, egress records lost 0; lock 2.9 s, then worst |offset| 95.0 ns
+  [ RECORD FLOOD if0 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 50
+  [ RECORD FLOOD if1 ] pdelay 0 ns, NRR-1 0.000 ppm, steps 0, egress stamps lost 0 (port) 0 (unit), pairs used 0
+== gptp in firmware, closed loop over the mailbox model and the timestamp units: checks: 51   failures: 0 ==
+RESULT: PASS

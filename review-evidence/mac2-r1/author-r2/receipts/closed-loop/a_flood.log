@@ -1,0 +1,31 @@
+== PHC writes land 0 datapath edges after the firmware makes them ==
+== fabric: a PHC and a timestamp unit an interface (design (a)) ==
+  [ RECORD FLOOD if0 ] lock 2.9 s, after it worst 95.0 ns, rms 24.9 ns
+[ FLOOD ] 32 Pdelay_Req every 200 ms from 2.5 s: event messages handed out 977, committed at once 462, refused or held frames 526, received stamped 490, unstamped 0, egress records lost 0; lock 2.9 s, then worst |offset| 95.0 ns
+  [ RECORD FLOOD if0 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 50
+  [ RECORD FLOOD if1 ] pdelay 0 ns, NRR-1 0.000 ppm, steps 0, egress stamps lost 0 (port) 0 (unit), pairs used 0
+== gptp in firmware, closed loop over the mailbox model and the timestamp units: checks: 5   failures: 0 ==
+RESULT: PASS
+	Command being timed: "$VALIDATION_STORAGE/mac2/a/Vtb_gptp_sw flood"
+	User time (seconds): 125.37
+	System time (seconds): 0.11
+	Percent of CPU this job got: 81%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:33.36
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3948
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 291
+	Voluntary context switches: 83
+	Involuntary context switches: 14661
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

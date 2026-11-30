@@ -1,0 +1,13 @@
+   text	   data	    bss	    dec	    hex	filename
+   1284	      0	      0	   1284	    504	lclk_conv.o
+00000158 0000000c T lclk_conv_wrote_step
+00000140 00000018 T lclk_conv_wrote_rate
+00000000 00000050 t queue
+00000050 000000f0 T lclk_conv_init
+00000164 000002e0 T lclk_conv_time
+$LANES/962-mac2/tb/verilator/gptp_sw/lclk_conv.c:32:13:queue	0	static
+$LANES/962-mac2/tb/verilator/gptp_sw/lclk_conv.c:13:6:lclk_conv_init	32	static
+$LANES/962-mac2/tb/verilator/gptp_sw/lclk_conv.c:44:6:lclk_conv_wrote_rate	0	static
+$LANES/962-mac2/tb/verilator/gptp_sw/lclk_conv.c:53:6:lclk_conv_wrote_step	0	static
+$LANES/962-mac2/tb/verilator/gptp_sw/lclk_conv.c:97:6:lclk_conv_time	64	static
+riscv32-linux-gcc.br_real (Buildroot 2026.05) 14.3.0

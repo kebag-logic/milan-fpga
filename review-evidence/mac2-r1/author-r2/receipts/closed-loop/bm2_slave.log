@@ -1,0 +1,46 @@
+== PHC writes land 0 datapath edges after the firmware makes them ==
+== fabric: one LocalClock and a rate and offset stage an interface (design (b), prototype); Pdelay on the LocalClock: no ==
+  [ RECORD SLAVE if0 ] lock 2.7 s, after it worst 94.0 ns, rms 20.6 ns
+[ SLAVE if0 ] role 2, asCapable 1, GM 02aabbfffe000001, steps 1, lock (PHC within 100 ns of its GM) 2.7 s, then worst |offset| 94.0 ns; pdelay 293 ns
+    t= 0.1 s  PHC0 - GM0 = -1000000003980.0 ns
+    t= 2.1 s  PHC0 - GM0 =          668.0 ns
+    t= 4.1 s  PHC0 - GM0 =            7.0 ns
+    t= 6.1 s  PHC0 - GM0 =            6.0 ns
+    t= 8.1 s  PHC0 - GM0 =            6.0 ns
+  [ RECORD SLAVE if1 ] lock 2.5 s, after it worst 82.0 ns, rms 16.6 ns
+[ SLAVE if1 ] role 2, asCapable 1, GM 02aaccfffe000002, steps 1, lock (PHC within 100 ns of its GM) 2.5 s, then worst |offset| 82.0 ns; pdelay 292 ns
+    t= 0.1 s  PHC1 - GM1 = -499999997480.0 ns
+    t= 2.1 s  PHC1 - GM1 =         -409.0 ns
+    t= 4.1 s  PHC1 - GM1 =            4.0 ns
+    t= 6.1 s  PHC1 - GM1 =            5.0 ns
+    t= 8.1 s  PHC1 - GM1 =            5.0 ns
+  [ RECORD SLAVE if0 ] pdelay 293 ns, NRR-1 0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 108, anchors 101, skipped 0, refused 0, converted 175 (0 on an older segment), ingress checked 146 wrong 70 worst 1 ns
+  [ RECORD SLAVE if1 ] pdelay 292 ns, NRR-1 0.000 ppm, steps 1, egress stamps lost 0 (port) 0 (unit), pairs used 73, anchors 68, skipped 0, refused 0, converted 161 (0 on an older segment), ingress checked 104 wrong 54 worst 1 ns
+  [FAIL] SLAVE if0 every converted ingress stamp is the stage's time on its stamp edge got=1.000 exp=0.000
+  [FAIL] SLAVE if1 every converted ingress stamp is the stage's time on its stamp edge got=1.000 exp=0.000
+== gptp in firmware, closed loop over the mailbox model and the timestamp units: checks: 38   failures: 2 ==
+RESULT: FAIL
+Command exited with non-zero status 1
+	Command being timed: "$VALIDATION_STORAGE/mac2/bm2/Vtb_gptp_sw slave"
+	User time (seconds): 281.92
+	System time (seconds): 0.27
+	Percent of CPU this job got: 65%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 7:07.80
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3996
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 292
+	Voluntary context switches: 64
+	Involuntary context switches: 50533
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 1

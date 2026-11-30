@@ -1,0 +1,25 @@
+# git diff --name-status e05f800a6a..f5dcc74147f92cd1706dc4ad146bd0e020e9fd39
+M	docs/README.md
+M	docs/design/GPTP_SOFTWARE.md
+A	docs/design/SECOND_MAC.md
+M	scripts/check_doc_style.py
+A	syn/ooc/sizing/second_mac/measure.sh
+A	syn/ooc/sizing/second_mac/row.py
+A	syn/ooc/sizing/second_mac/sz_a_if.sv
+A	syn/ooc/sizing/second_mac/sz_b_if.sv
+A	syn/ooc/sizing/second_mac/sz_b_lc.sv
+A	syn/ooc/sizing/second_mac/sz_tsu_lc.sv
+M	tb/verilator/gptp_sw/.gitignore
+A	tb/verilator/gptp_sw/KL_ptp_rate_stage.sv
+M	tb/verilator/gptp_sw/Makefile
+A	tb/verilator/gptp_sw/lclk_conv.c
+A	tb/verilator/gptp_sw/lclk_conv.h
+M	tb/verilator/gptp_sw/sim_main.cpp
+A	tb/verilator/gptp_sw/stage_main.cpp
+A	tb/verilator/gptp_sw/tb_gptp_sw_lclk.sv
+
+# of these, under an image input root (hdl/ sw/ configs/ avdecc/ constraints/ third_party/ external/ gptp-processor/ protocol-processor/ syn/yosys/ .gitmodules):
+none
+
+# submodule gitlink lines changed:
+0

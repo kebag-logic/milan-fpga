@@ -1,0 +1,7 @@
+baseline: PASS
+  ok   if1-phc-on-if0-csr: KILLED: [FAIL] SLAVE if1 the PHC is within 100 ns of its grandmaster by 8 s got=10.000 exp=8.000
+  ok   ptp1-adj-write-lost: KILLED: [FAIL] SLAVE if1 the PHC is within 100 ns of its grandmaster by 8 s got=10.000 exp=8.000
+  ok   hal-stride-wrong: KILLED: [FAIL] SLAVE if1 the PHC is within 100 ns of its grandmaster by 8 s got=10.000 exp=8.000
+  ok   if1-ingress-unstamped: KILLED: [FAIL] SLAVE if0 every event message reached its port with its stamp got=104.000 exp=0.000
+== the second interface on the product datapath, planted defects: checks: 4   failures: 0 ==
+RESULT: PASS
