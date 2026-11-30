@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// KL_ptp_rate_stage.sv - PROTOTYPE, not shipping RTL (#962 round 1, docs/design/SECOND_MAC.md, design (b)).
+// KL_ptp_rate_stage.sv - SIZING SKETCH, not shipping RTL (#962 round 1, docs/design/SECOND_MAC.md, design (b)).
 //
 // One interface's gPTP time as a rate and offset stage over the time-aware system's one LocalClock. The
 // LocalClock is a free-running counter (timestamp_counter with its controls tied off): never stepped, never

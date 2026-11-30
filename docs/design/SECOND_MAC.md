@@ -38,7 +38,8 @@ The stage's R gains the addend each tick.
 A step adds its delta once.
 
 So the interface's time ticks as that PHC would.
-The prototype's RTL is [`KL_ptp_rate_stage.sv`](../../tb/verilator/gptp_sw/KL_ptp_rate_stage.sv).
+
+Its sketch is [`KL_ptp_rate_stage.sv`](../../syn/ooc/sizing/second_mac/KL_ptp_rate_stage.sv).
 
 Each change latches an anchor on the next edge.
 The anchor is the LocalClock and R there.
@@ -208,8 +209,14 @@ Design a's blocks are already the closed loop's.
 So the new prototype is design b's riskiest block.
 That block is the conversion.
 
+Round 1 ran it at `f5dcc741`.
+It left the tree once design a was chosen.
+
+Its results stand here.
+That commit's `make lclk` and `make lclk-unit` reproduce them.
+
 A wrong conversion steers a time nobody sees.
-The [two-peer closed loop](../../tb/verilator/gptp_sw/sim_main.cpp) runs it as `make lclk`.
+The [two-peer closed loop](../../tb/verilator/gptp_sw/sim_main.cpp) ran it as `make lclk`.
 
 The firmware is unchanged.
 `--wrap` inserts the conversion at the adapter's stamp call.
@@ -235,7 +242,7 @@ One path is rare in service.
 That is a stamp converted across a landed write.
 
 No closed-loop run took that path.
-So `make lclk-unit` makes it common.
+So `make lclk-unit` made it common.
 
 That bench drives the stage with random writes.
 Each write lands up to 50 edges late.
@@ -243,7 +250,7 @@ Each write lands up to 50 edges late.
 It converts random past stamps.
 Each must equal the stage's time exactly.
 
-| `stage_main.cpp`, 4,000,000 edges | Writes in flight at most 4 | At most 1, the firmware's rule |
+| The unit bench, 4,000,000 edges | Writes in flight at most 4 | At most 1, the firmware's rule |
 |---|---:|---:|
 | Writes (steps, anchor strobes) | 9,955 (1,516, 1,513) | 9,216 (1,413, 1,395) |
 | Conversions | 463,776 | 491,034 |

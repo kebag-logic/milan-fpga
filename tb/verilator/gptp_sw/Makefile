@@ -4,7 +4,10 @@
 # gPTP in firmware against modelled peers (#884, #665 F6): the firmware's ports, adapter, loop and mailbox driver on
 # the host mailbox model at two interfaces, each interface's PHC, launch observer, timestamp unit and control tap in
 # Verilator. `make` builds and runs every run (slave, master, flood); `make run RUN=slave` one of them;
-# `make mutants` plants each defect of gptp_sw_mutants.py and requires its check to fail.
+# `make mutants` plants each defect of gptp_sw_mutants.py and requires its check to fail. `make dp` is the same
+# bench on the product datapath (below). Run knobs, read by the binary at start (sim_main.cpp):
+# GPTP_SW_CSR_LAT=n lands every PHC write n datapath edges after the firmware made it; GPTP_SW_LAUNCH_SHIFT=k
+# starts every frame of the firmware k eth clocks later on GMII.
 VERILATOR ?= verilator
 ROOT = ../../..
 FW ?= $(ROOT)/sw/firmware/ctrl
@@ -35,16 +38,6 @@ RUN ?=
 
 FW_OBJ = $(patsubst %.c,$(MDIR)/fw/%.o,$(notdir $(FW_SRC)))
 
-# #962 round 1's PROTOTYPE of design (b) (docs/design/SECOND_MAC.md): `make lclk` builds the same bench over
-# tb_gptp_sw_lclk.sv, one LocalClock and a rate stage an interface, the firmware's stamps converted by lclk_conv.c
-# at the adapter's one call (--wrap); `make lclk-run RUN=slave` runs it, LCLK_PD=1 with peer delay on the
-# LocalClock; GPTP_SW_CSR_LAT=n lands every PHC write n datapath edges after the firmware made it (either build).
-# `make lclk LCLK_MUTANT=n` plants lclk_conv.c's defect n (a separate LMDIR). Not part of `all`: the suite runs
-# design (a), the build that ships.
-LMDIR ?= ./obj_lclk
-LRTL = $(filter-out tb_gptp_sw.sv,$(RTL)) KL_ptp_rate_stage.sv tb_gptp_sw_lclk.sv
-LFW_OBJ = $(FW_OBJ) $(LMDIR)/fw/lclk_conv.o
-
 all: run
 
 # regenerated whenever the contract, its generator or the driver changes, so a kept $(MDIR) never runs an old burst
@@ -74,27 +67,6 @@ run: build
 
 mutants:
 	python3 -B gptp_sw_mutants.py
-
-# the prototype's conversion is built as the firmware is, C11 and every warning an error
-$(LMDIR)/fw/lclk_conv.o: lclk_conv.c lclk_conv.h
-	@mkdir -p $(LMDIR)/fw
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic $(if $(LCLK_MUTANT),-DLCLK_MUTANT=$(LCLK_MUTANT)) \
-	  -c $(abspath lclk_conv.c) -o $@
-
-lclk: $(LFW_OBJ)
-	$(VERILATOR) $(VFLAGS) -CFLAGS "-Wall -Wextra -DGPTP_SW_LCLK -I$(abspath .)" \
-	  --top-module tb_gptp_sw_lclk --prefix Vtb_gptp_sw --Mdir $(LMDIR) -I$(HDL)/common $(LRTL) sim_main.cpp \
-	  -LDFLAGS "$(abspath $(LFW_OBJ)) -Wl,--wrap=gptp_port_ts" -o Vtb_gptp_sw
-
-lclk-run: lclk
-	$(LMDIR)/Vtb_gptp_sw $(RUN)
-
-# the stage against its conversion, every stamp exact, including those taken before a write landed (stage_main.cpp)
-lclk-unit: $(LMDIR)/fw/lclk_conv.o
-	$(VERILATOR) --cc --exe --build -j 4 -Wall -Wno-fatal -CFLAGS "-std=c++17 -O2 -Wall -Wextra -I$(abspath .)" \
-	  --top-module KL_ptp_rate_stage --Mdir $(LMDIR)/unit KL_ptp_rate_stage.sv stage_main.cpp \
-	  -LDFLAGS "$(abspath $(LMDIR)/fw/lclk_conv.o)" -o Vstage
-	$(LMDIR)/unit/Vstage
 
 # #962 round 2: the closed loop on the PRODUCT datapath (tb_gptp_sw_dp.sv): milan_datapath at DP_IF interfaces (2,
 # the two-interface shapes; 1, the one-interface datapath, interface 0's reference), its file list the RTL
@@ -138,6 +110,6 @@ dp-mutants:
 	python3 -B dp_mutants.py
 
 clean:
-	rm -rf obj_dir obj_mut_* obj_lclk obj_dp
+	rm -rf obj_dir obj_mut_* obj_dp
 
-.PHONY: all build run mutants clean stack-pin lclk lclk-run lclk-unit dp dp-run dp-mutants
+.PHONY: all build run mutants clean stack-pin dp dp-run dp-mutants

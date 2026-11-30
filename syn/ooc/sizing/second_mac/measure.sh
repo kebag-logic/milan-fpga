@@ -19,7 +19,7 @@ mkdir -p "$OUT"
 P="$R/hdl/ieee8021as/ptp_timestamp"
 C="$R/hdl/common"
 T="$R/hdl/ieee8021as/gptp_tsu/KL_gptp_tsu.sv"
-STAGE="$R/tb/verilator/gptp_sw/KL_ptp_rate_stage.sv"
+STAGE="$HERE/KL_ptp_rate_stage.sv"
 
 tops=(
   "timestamp_counter|$P/timestamp_counter.sv"
