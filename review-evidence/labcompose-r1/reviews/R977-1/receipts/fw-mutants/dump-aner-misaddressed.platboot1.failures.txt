@@ -1,0 +1,24 @@
+<clone>/sw/firmware/ctrl/test/test_plat_boot.cpp:1699: Failure
+Expected equality of these values:
+  [FAIL] Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder: L8 the poll's state, then the registers as the PHY holds them, BMSR after BMCR, GSTAT ending the first line, and a register the PHY did not acknowledge as ----
+[  FAILED  ] Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder (1 ms)
+<clone>/sw/firmware/ctrl/test/test_plat_phy.cpp:1241: Failure
+Expected equality of these values:
+  [FAIL] PlatPhy.P27TheReasonNamesTheLink: P27 PAGES
+[  FAILED  ] PlatPhy.P27TheReasonNamesTheLink (0 ms)
+<clone>/sw/firmware/ctrl/test/test_plat_phy.cpp:1262: Failure
+Expected equality of these values:
+  [FAIL] PlatPhy.P28TheReadoutReadsItsRegistersBetweenPolls: P28 the fifteen registers in order, never BMSR
+[  FAILED  ] PlatPhy.P28TheReadoutReadsItsRegistersBetweenPolls (0 ms)
+<clone>/sw/firmware/ctrl/test/test_plat_phy.cpp:1421: Failure
+Expected equality of these values:
+  [FAIL] PlatPhy.P32AReadoutAskedAgainMidDumpCompletesOnce: P32 each register read once, in order
+[  FAILED  ] PlatPhy.P32AReadoutAskedAgainMidDumpCompletesOnce (0 ms)
+[  FAILED  ] 4 tests, listed below:
+[  FAILED  ] Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder
+[  FAILED  ] PlatPhy.P27TheReasonNamesTheLink
+[  FAILED  ] PlatPhy.P28TheReadoutReadsItsRegistersBetweenPolls
+[  FAILED  ] PlatPhy.P32AReadoutAskedAgainMidDumpCompletesOnce
+ 4 FAILED TESTS
+RESULT: FAIL
+  verdict: FAIL (its tallies report 4 failure(s) across 76 checks, exit 1)

@@ -1,0 +1,21 @@
+[PASS] G1 GMII receive is LiteEth's on 4000 cycles ([])
+[PASS] G2 GMII sends one octet a clock, unchanged
+[PASS] G2 GMII takes an octet every clock
+[FAIL] M1 MII sends each octet as two nibbles, low first (22.2.3)
+[FAIL] M1 TX_EN high through every nibble of the frame
+[PASS] M1 MII takes an octet every second clock
+[PASS] M2 MII receive is LiteEth's LiteEthPHYMIIRX, one capture register later, on 40 frames
+[PASS] M2 MII nibble pairs give every octet, low nibble first (22.2.3)
+[PASS] S2 a link up at the mode in force passes at once
+[PASS] S2 a word published down keeps the mode
+[PASS] S2 a link up at the mode in force passes at once
+[PASS] S1 a link published up at 100 Mb/s switches the mode
+[PASS] S1 the Ethernet sides are in reset before the switch
+[PASS] S1 the Ethernet sides stay in reset a phase after the switch
+[PASS] S1 the sys side stays held a phase after the Ethernet sides
+[PASS] S1 the datapath sees the link only after the change
+[PASS] S2 a word published down keeps the mode
+[PASS] S2 a link up again at the mode in force passes at once
+[PASS] S2 a link published up at 1000 Mb/s switches back, through the same reset
+test_milan_gmii_mii: FAIL (2 failed)
+RESULT: FAIL

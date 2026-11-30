@@ -868,5 +868,389 @@
     "original_sha256": "2a314683bcaa9a62e16f75ca783665f2808f622b9ee7a731eb3bfb243021ef83",
     "published_sha256": "2a314683bcaa9a62e16f75ca783665f2808f622b9ee7a731eb3bfb243021ef83",
     "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/execution.json",
+    "original_sha256": "662a02b0d1c9db73433002907f9a85180b16837821042cd6a4e5ae7364c9cc31",
+    "published_sha256": "810c30fedcfbf8b25f72209b3bffaaef2e5179670db074d89f01c37b313ef615",
+    "path_redacted": true
+  },
+  {
+    "file": "reviews/R977-1/MANIFEST.sha256",
+    "original_sha256": "b9eb4e9f4edab8d4f2ee7b9206789a03d130eacb0a2165f6aa691a5e34651d1b",
+    "published_sha256": "b9eb4e9f4edab8d4f2ee7b9206789a03d130eacb0a2165f6aa691a5e34651d1b",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/REPORT.md",
+    "original_sha256": "b72afc9b494023415c4383cbe4d9f24e4f646b4ec39bf284e821e7649f334eeb",
+    "published_sha256": "b72afc9b494023415c4383cbe4d9f24e4f646b4ec39bf284e821e7649f334eeb",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-head/plat.log",
+    "original_sha256": "fbb269240505cc29a4bf58e770ef1f6a03cdcb6bd6059ebb5bc84ebfe9a8cdd5",
+    "published_sha256": "fbb269240505cc29a4bf58e770ef1f6a03cdcb6bd6059ebb5bc84ebfe9a8cdd5",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-head/platboot1.log",
+    "original_sha256": "ddd359b405c3fb7875af6175442c377e904f1377a67eb7d0afe8a44c2c10259c",
+    "published_sha256": "ddd359b405c3fb7875af6175442c377e904f1377a67eb7d0afe8a44c2c10259c",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-head/platboot2.log",
+    "original_sha256": "79e8988c1718d009807cf1a1728046b33ef4dc2048b44cdf3c9d10da6a0bdb77",
+    "published_sha256": "79e8988c1718d009807cf1a1728046b33ef4dc2048b44cdf3c9d10da6a0bdb77",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-head/platmap.log",
+    "original_sha256": "32406756689b899233e02f0864ceb5ffe43243bfa15a63704043f3d5412f5a95",
+    "published_sha256": "32406756689b899233e02f0864ceb5ffe43243bfa15a63704043f3d5412f5a95",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-head/platrv32.log",
+    "original_sha256": "7d51c604f34b04eb7d0b8998a92ebcad16877f969aff87b24b3fb2989572c455",
+    "published_sha256": "7d51c604f34b04eb7d0b8998a92ebcad16877f969aff87b24b3fb2989572c455",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-head-arms.log",
+    "original_sha256": "b91589051b36dc94c4c7a55f604cb0ac75d91ee54cebf4f2833a64b67b9c7050",
+    "published_sha256": "b91589051b36dc94c4c7a55f604cb0ac75d91ee54cebf4f2833a64b67b9c7050",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-head-arms.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/dump-aner-misaddressed.plat.failures.txt",
+    "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/dump-aner-misaddressed.platboot1.failures.txt",
+    "original_sha256": "881574396646fba876e9d789779ae89b90c74ca63698669c2982b4997eb44976",
+    "published_sha256": "881574396646fba876e9d789779ae89b90c74ca63698669c2982b4997eb44976",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/dump-aner-misaddressed.run.log",
+    "original_sha256": "e00bca4860965e845bdbce4159f90c2d374b06a0f6b75e1577f7c89ef9fa5758",
+    "published_sha256": "e00bca4860965e845bdbce4159f90c2d374b06a0f6b75e1577f7c89ef9fa5758",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/gen-mac100-constant-misnamed.plat.failures.txt",
+    "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/gen-mac100-constant-misnamed.platboot1.failures.txt",
+    "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/gen-mac100-constant-misnamed.run.log",
+    "original_sha256": "ba06966b1f063484eaa3a9ade084c618016251e3288d9c4af251fda5a535c986",
+    "published_sha256": "ba06966b1f063484eaa3a9ade084c618016251e3288d9c4af251fda5a535c986",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/main-mac100-dropped.plat.failures.txt",
+    "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/main-mac100-dropped.platboot1.failures.txt",
+    "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/main-mac100-dropped.run.log",
+    "original_sha256": "51024a0ff0d66530ed24c4d3b93c7e8f73003689893e5ee6efe424e5b8a8a7c6",
+    "published_sha256": "51024a0ff0d66530ed24c4d3b93c7e8f73003689893e5ee6efe424e5b8a8a7c6",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/readout-line-break-moved.plat.failures.txt",
+    "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/readout-line-break-moved.platboot1.failures.txt",
+    "original_sha256": "a7956266e098ef829f42a06e8f7460d9609886c52fb8deae54edd3866826f70f",
+    "published_sha256": "a7956266e098ef829f42a06e8f7460d9609886c52fb8deae54edd3866826f70f",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/readout-line-break-moved.run.log",
+    "original_sha256": "416e548ed7ae50f7fcda74a47c7fc9f937a733d222cab53ee42878ce02e07f7c",
+    "published_sha256": "416e548ed7ae50f7fcda74a47c7fc9f937a733d222cab53ee42878ce02e07f7c",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/reason-training-one-receiver.plat.failures.txt",
+    "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "published_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/reason-training-one-receiver.platboot1.failures.txt",
+    "original_sha256": "574c9195cccc177df091d3a75a67f30a3e687b918367c16beb22349e6f213fda",
+    "published_sha256": "574c9195cccc177df091d3a75a67f30a3e687b918367c16beb22349e6f213fda",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants/reason-training-one-receiver.run.log",
+    "original_sha256": "a0dd5aa44190c15cb5580d6551bb9310c821da5da85cf1d43ff3c1f0dfa5f212",
+    "published_sha256": "a0dd5aa44190c15cb5580d6551bb9310c821da5da85cf1d43ff3c1f0dfa5f212",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants.log",
+    "original_sha256": "bdc3d40424971e3cb5f49f4c43d56414493221237c06c08b7a3a4927af899481",
+    "published_sha256": "bdc3d40424971e3cb5f49f4c43d56414493221237c06c08b7a3a4927af899481",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/fw-mutants.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-doc_style.log",
+    "original_sha256": "680272641877f342dfde0fc85b7cb5d14558ba6da7b9162d9ff1d23b79f2f311",
+    "published_sha256": "680272641877f342dfde0fc85b7cb5d14558ba6da7b9162d9ff1d23b79f2f311",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-doc_style.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-docs_check.log",
+    "original_sha256": "512a90590da8fec12abe038a62ca0f25b2061f37ff8e3b98cc9abd3325b8d3eb",
+    "published_sha256": "512a90590da8fec12abe038a62ca0f25b2061f37ff8e3b98cc9abd3325b8d3eb",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-docs_check.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-docs_inventory.log",
+    "original_sha256": "5d6785e7760826a37829426bb12c7fd4d7f81eaf467660978a0d986b1958faa5",
+    "published_sha256": "5d6785e7760826a37829426bb12c7fd4d7f81eaf467660978a0d986b1958faa5",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-docs_inventory.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-em_dash.log",
+    "original_sha256": "3516353a0fffcb0b0d8cc0c33de2ccb9a2c92503141403a01243bda521edb0f5",
+    "published_sha256": "3516353a0fffcb0b0d8cc0c33de2ccb9a2c92503141403a01243bda521edb0f5",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-em_dash.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-gen_reg_ref.log",
+    "original_sha256": "a55c73dfda585c5b2d7eab37633d9671554dc03c77b0068ef7cabd5bcd104c91",
+    "published_sha256": "a55c73dfda585c5b2d7eab37633d9671554dc03c77b0068ef7cabd5bcd104c91",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-gen_reg_ref.rc",
+    "original_sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+    "published_sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-gptp_docs.log",
+    "original_sha256": "d8a77a32600566f0613626fd361bad845759693a08b1095dd54865c1aa25455d",
+    "published_sha256": "d8a77a32600566f0613626fd361bad845759693a08b1095dd54865c1aa25455d",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-gptp_docs.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-lint_rtl.log",
+    "original_sha256": "cf7bbfd6799c43692d5eb7990aa128fbd5a1b2ca8a66f954e19e0733787cd40f",
+    "published_sha256": "cf7bbfd6799c43692d5eb7990aa128fbd5a1b2ca8a66f954e19e0733787cd40f",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-lint_rtl.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-model_id_ledger.log",
+    "original_sha256": "caffc0485aeb9d456153ce82afe1809d18b645e22528975d737ad4dd7c1eb5d0",
+    "published_sha256": "caffc0485aeb9d456153ce82afe1809d18b645e22528975d737ad4dd7c1eb5d0",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-model_id_ledger.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-naming.log",
+    "original_sha256": "7a2064e7ab88040abc5c946eae41c4068c0bc3910f9a89188f33f83432d6ca5a",
+    "published_sha256": "7a2064e7ab88040abc5c946eae41c4068c0bc3910f9a89188f33f83432d6ca5a",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-naming.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-py_idiom.log",
+    "original_sha256": "bac0b97eadda1df61e60790f9660adcfc5a5448f40a8ae6eff0432256be470ae",
+    "published_sha256": "bac0b97eadda1df61e60790f9660adcfc5a5448f40a8ae6eff0432256be470ae",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gate-py_idiom.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gptp-txts-run-switch.log",
+    "original_sha256": "e6c219f71e7d3c5dc2a91f7532f4f9a278eb029042ad39976f1046bda44ec213",
+    "published_sha256": "e6c219f71e7d3c5dc2a91f7532f4f9a278eb029042ad39976f1046bda44ec213",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/gptp-txts-run-switch.rc",
+    "original_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "published_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/litex-mutants/link-gated-on-count-only.run.log",
+    "original_sha256": "77f9531a7b75bd69da7af7cdfe20bdba960b3a06f15828150dbd545af75318c7",
+    "published_sha256": "77f9531a7b75bd69da7af7cdfe20bdba960b3a06f15828150dbd545af75318c7",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/litex-mutants/mii-nibble-phase-free-running.run.log",
+    "original_sha256": "3ac71acd165564d2398a026dea35d0f3f450aa4897d71ed52d1635cfa641c593",
+    "published_sha256": "3ac71acd165564d2398a026dea35d0f3f450aa4897d71ed52d1635cfa641c593",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/litex-mutants.log",
+    "original_sha256": "71762097dafed0ce8f5907e994af6210d6c448889812a3bced5f8ccaa7ad78fb",
+    "published_sha256": "71762097dafed0ce8f5907e994af6210d6c448889812a3bced5f8ccaa7ad78fb",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/probe-shadow-ingress-unswitched.log",
+    "original_sha256": "df80c71066b1c6e15ba344067e404fdaec88d119dafcab3d049995c1da8465c5",
+    "published_sha256": "df80c71066b1c6e15ba344067e404fdaec88d119dafcab3d049995c1da8465c5",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/probe-shadow-ingress-unswitched.rc",
+    "original_sha256": "93ff7811a209e2a8479230bbb9b6bc19f7f311d3af383ec350c1db2a7e7d5494",
+    "published_sha256": "93ff7811a209e2a8479230bbb9b6bc19f7f311d3af383ec350c1db2a7e7d5494",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/restore-verify.txt",
+    "original_sha256": "62b5ba290de56b1701f22096b408ca85614c37675ff503f5dbb36baf54a2d43f",
+    "published_sha256": "62b5ba290de56b1701f22096b408ca85614c37675ff503f5dbb36baf54a2d43f",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/soc-export-1x1.log",
+    "original_sha256": "ff3eea01e51bee8523fb924d8be4e82e853d5d7813758e1bb2354c78e29a733d",
+    "published_sha256": "ff3eea01e51bee8523fb924d8be4e82e853d5d7813758e1bb2354c78e29a733d",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/static-evidence.txt",
+    "original_sha256": "44eff990a4009508c0ab19d5bd7a67e4d27bf1dd08e772bd6c7f58682134aee6",
+    "published_sha256": "44eff990a4009508c0ab19d5bd7a67e4d27bf1dd08e772bd6c7f58682134aee6",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/test-milan-gmii-mii-selftest.log",
+    "original_sha256": "0280aa1704ebbcc287b67f2224d628ddbd89d1b95618df44a6dfcb3c475155d0",
+    "published_sha256": "0280aa1704ebbcc287b67f2224d628ddbd89d1b95618df44a6dfcb3c475155d0",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/receipts/test-milan-gmii-mii-selftest.rc",
+    "original_sha256": "93ff7811a209e2a8479230bbb9b6bc19f7f311d3af383ec350c1db2a7e7d5494",
+    "published_sha256": "93ff7811a209e2a8479230bbb9b6bc19f7f311d3af383ec350c1db2a7e7d5494",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/scripts/fw_mutants.py",
+    "original_sha256": "3e49745d6647cec6e49b9ed39e74de0f9ae842c86c8e244f72afe41eaeb32dc6",
+    "published_sha256": "3e49745d6647cec6e49b9ed39e74de0f9ae842c86c8e244f72afe41eaeb32dc6",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/scripts/litex_mutants.py",
+    "original_sha256": "7785efe102affe172265c2cf55863fcb8d9ee96629b66b0aa21295d23b941107",
+    "published_sha256": "7785efe102affe172265c2cf55863fcb8d9ee96629b66b0aa21295d23b941107",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/scripts/litex_python.sh",
+    "original_sha256": "bbfdace56df338f3f7071287978d7d9be0e769deb916792adfe8f8feab87e1a9",
+    "published_sha256": "bbfdace56df338f3f7071287978d7d9be0e769deb916792adfe8f8feab87e1a9",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/scripts/plat_arms_run.py",
+    "original_sha256": "dc364647c0208d1514e76de86855df4481e35f943ea9e79581917014286e4ed8",
+    "published_sha256": "dc364647c0208d1514e76de86855df4481e35f943ea9e79581917014286e4ed8",
+    "path_redacted": false
+  },
+  {
+    "file": "reviews/R977-1/scripts/vflags_jobs.mk",
+    "original_sha256": "adf6769b452eaae168a47622ebeb007936dae2ee5eba88f2d60bfb2097f04586",
+    "published_sha256": "adf6769b452eaae168a47622ebeb007936dae2ee5eba88f2d60bfb2097f04586",
+    "path_redacted": false
   }
 ]

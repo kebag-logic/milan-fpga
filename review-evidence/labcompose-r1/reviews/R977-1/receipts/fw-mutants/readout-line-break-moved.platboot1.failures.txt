@@ -1,0 +1,9 @@
+<clone>/sw/firmware/ctrl/test/test_plat_boot.cpp:1699: Failure
+Expected equality of these values:
+  [FAIL] Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder: L8 the poll's state, then the registers as the PHY holds them, BMSR after BMCR, GSTAT ending the first line, and a register the PHY did not acknowledge as ----
+[  FAILED  ] Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder (1 ms)
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder
+ 1 FAILED TEST
+RESULT: FAIL
+  verdict: FAIL (its tallies report 1 failure(s) across 76 checks, exit 1)

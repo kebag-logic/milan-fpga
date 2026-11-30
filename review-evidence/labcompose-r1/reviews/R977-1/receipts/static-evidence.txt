@@ -1,0 +1,28 @@
+# Static evidence at 2427d7d7 (tree 5b8f04d2), git grep over tracked files
+
+## T1: harnesses that set the datapath's or the plane's MII switch, or drive mii_i
+$ git grep -n -E "GPTP_MII_SWITCH_P|GPTP_INGRESS_LAT_MII_NS_P|GPTP_EGRESS_LAT_MII_NS_P" -- tb sw/litex/test_* tests
+(rc=1; no match means no harness elaborates milan_datapath with the switch)
+$ git grep -n -E "\.mii_i|INGRESS_LAT" -- tb
+tb/verilator/csr/milan_csr_ref.sv:266:  //! PTP_INGRESS_LAT / PTP_EGRESS_LAT (0x540/0x544) are readable, inert scratch:
+tb/verilator/csr/milan_csr_ref.sv:728:  //                                           +0x0C CTRL       0x540 PTP_INGRESS_LAT
+tb/verilator/gptp_shadow/gptp_shadow_wrap.sv:288:      .mii_i           (1'b0),
+tb/verilator/gptp_shadow/gptp_shadow_wrap.sv:583:      .mii_i         (1'b0),
+tb/verilator/gptp_txts/gptp_txts_wrap.sv:232:      .mii_i           (MII_P),
+tb/verilator/gptp_txts/gptp_txts_wrap.sv:419:      .mii_i         (MII_P),
+tb/verilator/milan_dp/Makefile:597:	  -GGPTP_INGRESS_LAT_NS_P=$(GPTP_LAT_ING) \
+tb/verilator/milan_dp/Makefile:934:  -GGPTP_INGRESS_LAT_NS_P=656 -GGPTP_EGRESS_LAT_NS_P=219 -GREBOOT_MAC_MIN_MBPS_P=1000 -GREBOOT_MAC_TX_OCTETS_P=11656
+tb/verilator/ptp_ts/sim_main.cpp:533:    //     (add). PTP_INGRESS_LAT/PTP_EGRESS_LAT carry those constants and were
+
+## T2: the csr.csv constant behind CTRL_PLAT_MAC_100
+$ git grep -n -i -E "milan_mac_100m|CTRL_PLAT_MAC_100|MILAN_MAC_100M"
+sw/firmware/ctrl/plat/README.md:113:- **THE SPEEDS** (#1032). The MAC runs at 100 Mb/s too where csr.csv holds the `milan_mac_100m` constant (`milan_soc.py`'s MilanMAC on the AX7101's GMII/MII bus, `sw/litex/milan_gmii_mii.py`); `ctrl_plat_gen.py` emits `CTRL_PLAT_MAC_100`, the bus's `mac_100`. The link resolves to the highest mode both pages share (Annex 28B.3): 1000BASE-T full duplex, else 100BASE-TX full duplex, else none; half duplex and 10 Mb/s never link. **THE FULL DUPLEX RULE** (#1032): AVB runs on full duplex alone (IEEE 802.1BA; IEEE 802.1AS-2020 clause 11's full-duplex point-to-point link), and the advertisement names no other mode, so on a PHY it is for a link up in any other mode, half duplex above all, can only follow a write the PHY dropped. It is published down, never up, the advertisement is owed again with its restart (register 4 written again, then negotiation restarted), and THE REASON names a half-duplex one `HALFDUPLEX`. A 100 Mb/s link on a MAC that runs at 1000 Mb/s alone is no mode the advertisement names either. The restart is not counted in `renegotiations`, which counts THE OUTCOME's and THE PREFERENCE's. A PHY the advertisement is not for keeps the release's words. The published word carries the speed, which the datapath's `is_1g` (the shaper's and the fabric SRP gate's rate) and the MAC's mode follow, and SRP's admission (`srp_mbx.c`, IEEE 802.1Q 35.2.4) runs at the published rate: 100 Mb/s at 100BASE-TX, the configuration's at 1000BASE-T. A speed change always passes through a published loss, which SRP declares again from at the new rate.
+sw/firmware/ctrl/plat/ctrl_plat_gen.py:64:MAC_100 = "milan_mac_100m"
+sw/firmware/ctrl/plat/ctrl_plat_gen.py:160:    lines.append(f"#define CTRL_PLAT_MAC_100 {1 if ('constant', MAC_100) in rows else 0}u")
+sw/firmware/ctrl/plat/ctrl_plat_main.c:26:	.phy = {CTRL_PLAT_PHY_MDIO_W, CTRL_PLAT_PHY_MDIO_R, CTRL_PLAT_LINK_STATUS, CTRL_PLAT_MAC_100},
+sw/firmware/ctrl/plat/ctrl_plat_phy.h:192:	// THE SPEEDS (#1032): nonzero where the MAC runs at 100 Mb/s as well as 1000 (csr.csv's milan_mac_100m constant,
+sw/litex/milan_soc.py:4003:                    self.add_constant("MILAN_MAC_100M")
+$ git grep -c -i mac_100 -- sw/firmware/ctrl/test/ctrl_plat_csr.csv
+(rc=1: the bus-map fixture holds no such row)
+$ grep -n "startswith(\"0x\")" sw/firmware/ctrl/test/plat_arms.py
+252:               if len(w) == 3 and w[0] == "#define" and w[2].startswith("0x")}

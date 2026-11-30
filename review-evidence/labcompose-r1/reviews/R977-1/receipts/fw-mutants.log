@@ -1,0 +1,5 @@
+SURVIVED gen-mac100-constant-misnamed: PASS plat rc=0; PASS platboot1 rc=0; PASS platboot2 rc=0; PASS platmap rc=0; PASS platrv32 rc=0
+SURVIVED main-mac100-dropped: PASS plat rc=0; PASS platboot1 rc=0; PASS platboot2 rc=0; PASS platmap rc=0; PASS platrv32 rc=0
+CAUGHT reason-training-one-receiver: PASS plat rc=0; FAIL platboot1 rc=1; FAIL platboot2 rc=1; PASS platmap rc=0; PASS platrv32 rc=0
+CAUGHT dump-aner-misaddressed: PASS plat rc=0; FAIL platboot1 rc=1; FAIL platboot2 rc=1; PASS platmap rc=0; PASS platrv32 rc=0
+CAUGHT readout-line-break-moved: PASS plat rc=0; FAIL platboot1 rc=1; FAIL platboot2 rc=1; PASS platmap rc=0; PASS platrv32 rc=0
