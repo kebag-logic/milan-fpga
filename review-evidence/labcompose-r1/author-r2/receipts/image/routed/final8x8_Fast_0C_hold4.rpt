@@ -1,0 +1,67 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.1 (lin64) Build 6511674 Tue Jun 16 11:01:26 MDT 2026
+| Date         : Sun Nov 29 16:12:19 2026
+| Host         : <bench-host> running 64-bit unknown
+| Command      : report_timing -delay_type min -max_paths 1 -significant_digits 4 -file $VALIDATION_STORAGE/labcompose/work/routed/final8x8_Fast_0C_hold4.rpt
+| Design       : alinx_ax7101
+| Device       : 7a100t-fgg484
+| Speed File   : -2  PRODUCTION 1.23 2018-06-13
+| Design State : Physopt postRoute
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (MET) :             0.030ns  (arrival time - required time)
+  Source:                 milansoc_milanmac_liteethmaccore_rx_converter_converter_source_payload_data_reg[36]/C
+                            (rising edge-triggered cell FDRE clocked by eth_clocks1_rx  {rise@0.000ns fall@4.000ns period=8.000ns})
+  Destination:            storage_4_reg_0/DIADI[30]
+                            (rising edge-triggered cell RAMB36E1 clocked by eth_clocks1_rx  {rise@0.000ns fall@4.000ns period=8.000ns})
+  Path Group:             eth_clocks1_rx
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (eth_clocks1_rx rise@0.000ns - eth_clocks1_rx rise@0.000ns)
+  Data Path Delay:        0.381ns  (logic 0.164ns (43.084%)  route 0.217ns (56.916%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.055ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.041ns
+    Source Clock Delay      (SCD):    1.486ns
+    Clock Pessimism Removal (CPR):    0.500ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock eth_clocks1_rx rise edge)
+                                                      0.000     0.000 r  <hidden>
+    J20                                               0.000     0.000 r  eth_clocks1_rx
+                         net (fo=0)                   0.000     0.000    eth_clocks1_rx
+    J20                  IBUF (Prop_ibuf_I_O)         0.250     0.250 r  eth_clocks1_rx_IBUF_inst/O
+                         net (fo=2, routed)           0.640     0.891    eth_clocks1_rx_IBUF
+    BUFGCTRL_X0Y17       BUFG (Prop_bufg_I_O)         0.026     0.917 r  BUFG_6/O
+                         net (fo=192, routed)         0.570     1.486    eth_rx_clk
+    SLICE_X8Y83          FDRE                                         r  milansoc_milanmac_liteethmaccore_rx_converter_converter_source_payload_data_reg[36]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X8Y83          FDRE (Prop_fdre_C_Q)         0.164     1.650 r  milansoc_milanmac_liteethmaccore_rx_converter_converter_source_payload_data_reg[36]/Q
+                         net (fo=1, routed)           0.217     1.867    milansoc_milanmac_liteethmaccore_rx_converter_source_payload_data_reg[30]
+    RAMB36_X0Y17         RAMB36E1                                     r  storage_4_reg_0/DIADI[30]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock eth_clocks1_rx rise edge)
+                                                      0.000     0.000 r  <hidden>
+    J20                                               0.000     0.000 r  eth_clocks1_rx
+                         net (fo=0)                   0.000     0.000    eth_clocks1_rx
+    J20                  IBUF (Prop_ibuf_I_O)         0.438     0.438 r  eth_clocks1_rx_IBUF_inst/O
+                         net (fo=2, routed)           0.695     1.133    eth_clocks1_rx_IBUF
+    BUFGCTRL_X0Y17       BUFG (Prop_bufg_I_O)         0.029     1.162 r  BUFG_6/O
+                         net (fo=192, routed)         0.879     2.041    eth_rx_clk
+    RAMB36_X0Y17         RAMB36E1                                     r  storage_4_reg_0/CLKBWRCLK
+                         clock pessimism             -0.500     1.541    <hidden>
+    RAMB36_X0Y17         RAMB36E1 (Hold_ramb36e1_CLKBWRCLK_DIADI[30])
+                                                      0.296     1.837    storage_4_reg_0
+  -------------------------------------------------------------------
+                         required time                         -1.837    <hidden>
+                         arrival time                           1.867    <hidden>
+  -------------------------------------------------------------------
+                         slack                                  0.030    <hidden>
+
+
+
+

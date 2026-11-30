@@ -1,0 +1,53 @@
+# image: $VALIDATION_STORAGE/labcompose/work/c8m/build_ExtraPostPlacementOpt (clone 3d3e54c74f95c05f6a6646ecf031e0f57418b709, status '')
+build 2026-11-30T14:08:15+01:00 -> 2026-11-30T14:33:19+01:00 rc 0, cpus 32-47
+argv: --board ax7101 --milan-clk-freq 50e6 --gtx-tx-invert --floorplan --eth-port e1 --no-latency-taps --no-i2s-playback --no-render-lpf --no-datapath-probes --num-streams 8 --audio-interface tdm32 --audio-interface-master --audio-interface-render 1 --talker-wire-chans 8 --fabric-gptp --gptp-ingress-lat-ns 656 --gptp-egress-lat-ns 219 --gptp-ingress-lat-mii-ns 1702 --gptp-egress-lat-mii-ns 568 --cpu vexiiriscv --software-profile baremetal --xlen 32 --full --with-spiflash --flashboot baremetal --timing-opt --l2-bytes 0 --uart-baudrate 115200 --cpu-count 1 --ctrl-mailbox --ctrl-firmware sw/builder/out/endstation_ax7101_8x8/ctrl_app.elf  --eth-port e2 (bench override) --place-directive ExtraPostPlacementOpt
+--- signoff (signoff.py over the four corner reports)
+Slow_85C: WNS +0.053 ns (0 failing), WHS +0.102 ns (0 failing)
+Slow_0C: WNS +0.053 ns (0 failing), WHS +0.102 ns (0 failing)
+Fast_85C: WNS +1.641 ns (0 failing), WHS +0.036 ns (0 failing)
+Fast_0C: WNS +1.641 ns (0 failing), WHS +0.036 ns (0 failing)
+issue floors (WNS >= +0.030, WHS >= 0) met at every corner
+ruling floors (WNS and WHS >= +0.030) met at every corner
+signoff rc=0
+--- identity gate
+image identity: a split image whose manifest, ident, firmware, bitstream and placement agree, with no DDR3
+identity gate rc=0
+--- manifest
+{
+  "schema": 1,
+  "placement": "split",
+  "ident": "Milan TSN SoC - VexiiRiscv RV32 1-core baremetal split",
+  "version": "0x00030060",
+  "mailbox": {
+    "major": 2,
+    "minor": 4
+  },
+  "ctrl_firmware": {
+    "path": "sw/builder/out/endstation_ax7101_8x8/ctrl_app.elf",
+    "sha256": "f1810325725c65db5970926e9065aceae30e7623f558853242f78d74033722f8",
+    "bytes": 185780
+  },
+  "bitstream": {
+    "bitstream_payload_sha256": "d65396f7c2f9767ec1382f7eb726ae645c7bbd68887311812f24199a5e9c30a5",
+    "bitstream_fpga_part": "7a100tfgg484"
+  }
+}
+
+--- artefacts (sha256 size)
+be8371bdf881151e3b9fdb203654742b2db985fc4667841d7c49e13a91f749a5 3825992 gateware/alinx_ax7101.bit
+935a5096f4d76d47bb9e70d565f598ff7ec549fa4502de8cb26519b72d5ab162 20800 aem_desc.bin
+a0fd705ff61838e5ef64cfe54ee815c85d51834e5cc9a7ce7551c5bc264bf980 10329 csr.csv
+724db8fefad19c5cc1b238ef67544c519bf933656b8100e36c25a632d5ae11ca 1005 flashboot_layout.json
+f52cdd5593e3986717f78b030122450779060a7cf1a728c98a4d2caff883b371 546 image_manifest.json
+ctrl_app.elf in the clone: f1810325725c65db5970926e9065aceae30e7623f558853242f78d74033722f8
+--- route status
+       # of routable nets..................... :       94009 :
+           # of fully routed nets............. :       94009 :
+       # of nets with routing errors.......... :           0 :
+--- utilization (placed)
+| Slice LUTs                 | 46603 |     0 |          0 |     63400 | 73.51 |
+| Slice Registers            | 53366 |     0 |          0 |    126800 | 42.09 |
+| Slice                                      | 15715 |     0 |          0 |     15850 | 99.15 |
+| Slice Registers                            | 53366 |     0 |          0 |    126800 | 42.09 |
+| Block RAM Tile    | 100.5 |     0 |          0 |       135 | 74.44 |
+| DSPs           |   13 |     0 |          0 |       240 |  5.42 |
