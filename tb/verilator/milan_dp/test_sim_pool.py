@@ -408,6 +408,16 @@ class Scenario:
         os.close(self.announce_fd)
 
 
+def end_on_sigterm() -> None:
+    """Let a SIGTERM end this process through its cleanups, not past them (#720).
+
+    scripts/run_sim_pool_tests.sh bounds each run with `timeout`, which sends SIGTERM to the test's own
+    process group. A runner in a session of its own (a recipe control's make) and its legs are outside that
+    group, so they outlived a test that died at once. As SystemExit, the signal unwinds through every
+    scenario's close(), which kills the runner and, as subreaper, each process that reparented here."""
+    signal.signal(signal.SIGTERM, lambda signo, _frame: sys.exit(128 + signo))
+
+
 @contextlib.contextmanager
 def scenario() -> Iterator[Scenario]:
     """A Scenario in a fresh directory, torn down however the arm ends."""
@@ -972,6 +982,7 @@ ARMS = (
 
 def main() -> int:
     """Run every arm; 1 if any of them failed."""
+    end_on_sigterm()
     if not hasattr(os, "pidfd_open") or not Path("/proc/self/stat").is_file():
         print("[FAIL] these arms need Linux /proc and os.pidfd_open; nothing was run")
         return 1

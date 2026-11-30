@@ -23,11 +23,21 @@
 # bound is several times the slowest run measured on a host loaded past its
 # CPU count; docs/testing/CI_WORKFLOWS.md records the figures.
 #
-# Input: none; it runs from the repository it sits in. Output: the tests'
-# own [PASS]/[FAIL] lines, then one verdict line. Exit 0 when every arm and
-# control passed, 1 otherwise.
+# A run that reaches its bound gets SIGTERM, which each test turns into its
+# own cleanup: the runner it started, and every leg in a session of its own,
+# is ended and reaped before the test exits (test_sim_pool.end_on_sigterm).
+#
+# Input: no argument; any argument is refused with a usage line, exit 2. It
+# runs from the repository it sits in. Output: the tests' own [PASS]/[FAIL]
+# lines, then one verdict line. Exit 0 when every arm and control passed,
+# 1 otherwise.
 
 set -euo pipefail
+
+if [ "$#" -ne 0 ]; then
+  echo "usage: scripts/run_sim_pool_tests.sh   (it takes no argument)" >&2
+  exit 2
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TESTS="$ROOT/tb/verilator/milan_dp"

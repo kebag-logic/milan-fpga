@@ -20747,12 +20747,12 @@
     "tb/verilator/milan_dp/test_sim_pool.py": {
       "class": "reviewed non-installing",
       "reason": "The milan_dp leg runner's tests: run sim_pool.py on real fake-leg processes and make -n over the suite's Makefile (#720); installs nothing.",
-      "sha256": "b2116ac7f52448616e654c132f9ff5f0cd2af4f3197709708fcae52a4b0b76cc"
+      "sha256": "96650088538a6d0c861b73f07cff37be64648e370f21b1088a70bb1427668c99"
     },
     "tb/verilator/milan_dp/test_sim_pool_backpressure.py": {
       "class": "reviewed non-installing",
       "reason": "Cancellation controls for the milan_dp leg runner: run sim_pool.py and the suite's run recipe, its sub-makes inert, on fake legs (#720); installs nothing.",
-      "sha256": "f51bf73d2fc7728ad548651c0c54548d901167aa26cf61d832725fb6c0773ed9"
+      "sha256": "7d67e1ef3fbd57fb58759c67609a6ad96a1c82a111690622074cdaccb862a904"
     },
     "tb/verilator/milan_dp/twin_compare.py": {
       "class": "reviewed non-installing",

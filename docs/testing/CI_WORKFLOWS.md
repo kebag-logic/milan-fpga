@@ -214,6 +214,7 @@ They run on every pull request, documentation-only ones included:
 - `Datapath leg runner tests` (#720) runs [`scripts/run_sim_pool_tests.sh`](../../scripts/run_sim_pool_tests.sh).
   It runs `tb/verilator/milan_dp/test_sim_pool.py` once and each backpressure control in a process of its own.
   A run that reaches its bound fails as `NO VERDICT`, naming the test or control.
+  The bound's SIGTERM ends the run through its own cleanup, so its runner and legs end with it.
   The bound guards a hang and decides no verdict: 1800 s for `test_sim_pool.py` and 300 s for each control.
   On a host loaded past its 96 CPUs, `test_sim_pool.py` took 53 to 301 s and the slowest control 3.4 s.
 - `RV32 builder flag gate` (#723) runs `sw/firmware/ctrl/test/check_rv32_flags.py` and its `--selftest`.

@@ -37,7 +37,7 @@ import termios
 from dataclasses import dataclass
 from pathlib import Path
 
-from test_sim_pool import HERE, LEGACY_LEGS, Scenario, clean_env, transcript
+from test_sim_pool import HERE, LEGACY_LEGS, Scenario, clean_env, end_on_sigterm, transcript
 
 
 
@@ -302,6 +302,7 @@ def main() -> int:
     """Run every control, or one by name; optionally retain the fixtures and
     raw observations. --list prints the names, so a caller can bound each
     control in its own process."""
+    end_on_sigterm()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="keep every fixture in this new directory")
     parser.add_argument("--control", choices=sorted(controls()), help="run this control alone")
