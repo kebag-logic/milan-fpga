@@ -8,7 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
-- **[Unreleased - gPTP pin e5684935](#unreleased---gptp-pin-e5684935)** -- A cut Announce frees its context.
+- **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
 - **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
 - **[Unreleased - 15-bit command_type](#unreleased---15-bit-command_type)** -- Bit 14 is kept.
 - **[Unreleased - AX7101 at 100 Mb/s](#unreleased---ax7101-at-100-mbs)** -- And MASTER-SLAVE recovers.
@@ -68,9 +68,9 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
 
-## Unreleased - gPTP pin e5684935
+## Unreleased - gPTP pin da2c4146
 
-- PR #1036 adopts gPTP `e5684935`, the fix for gPTP #116.
+- PR #1036 adopts gPTP `da2c4146`, PR #117's fix for gPTP #116.
 - It carries gPTP PRs #112, #114 and #115, not parent-visible.
 - A 67- or 68-octet Announce held the Announce context.
 - Every later Announce was then dropped until reset.

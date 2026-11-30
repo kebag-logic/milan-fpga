@@ -27,7 +27,7 @@ C firmware never judges gPTP correctness.
 
 Python models must not mirror implementation blindly.
 
-Read the [engine test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/e568493501787393f79383f842a6b77d4d81d133/docs/TEST_DEVELOPER.md).
+Read the [engine test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/TEST_DEVELOPER.md).
 
 ## Choose a suite
 

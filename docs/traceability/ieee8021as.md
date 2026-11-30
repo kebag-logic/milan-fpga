@@ -50,7 +50,7 @@ Simulation never becomes physical evidence.
 
 The [fabric guide](../design/GPTP_PLANE.md) defines boundaries.
 
-The [engine ledger](https://github.com/Mister-M-alt/FPGA-gPTP/blob/e568493501787393f79383f842a6b77d4d81d133/docs/SOURCE_EVIDENCE.md) maps internals.
+The [engine ledger](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/SOURCE_EVIDENCE.md) maps internals.
 
 ## Requirement mapping
 
