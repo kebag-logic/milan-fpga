@@ -158,7 +158,7 @@ static bool starts(const struct ctrl_plat_console *c, const char *command)
 
 static void run(struct ctrl_plat_console *c)
 {
-	if (c->phy != NULL && starts(c, "milan_phy")) {
+	if (c->phy != NULL && starts(c, CTRL_PLAT_PHY_COMMAND)) {
 		if (!c->phy(c->phy_ctx, c, c->line, c->len)) {
 			return;   // still owed: the line waits
 		}

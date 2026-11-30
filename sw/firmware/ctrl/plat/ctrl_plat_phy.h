@@ -201,6 +201,7 @@ struct ctrl_plat_phy_bus {
 // link_status's fields.
 #define CTRL_PLAT_PHY_LINK_UP 0x1u
 #define CTRL_PLAT_PHY_SPEED_LSB 1u
+#define CTRL_PLAT_PHY_SPEED_MASK 0x3u   // the speed field's two bits, above CTRL_PLAT_PHY_SPEED_LSB
 #define CTRL_PLAT_PHY_FULL_DUPLEX 0x8u
 #define CTRL_PLAT_PHY_SPEED_10 0u
 #define CTRL_PLAT_PHY_SPEED_100 1u
@@ -209,8 +210,10 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_BMCR 0u
 #define CTRL_PLAT_PHY_BMSR 1u
 #define CTRL_PLAT_PHY_PHYID1 2u
+#define CTRL_PLAT_PHY_PHYID2 3u
 #define CTRL_PLAT_PHY_ANAR 4u
 #define CTRL_PLAT_PHY_ANLPAR 5u
+#define CTRL_PLAT_PHY_ANER 6u   // the auto-negotiation expansion register (28.2.4.1.5)
 #define CTRL_PLAT_PHY_GCTRL 9u
 #define CTRL_PLAT_PHY_GSTAT 10u
 #define CTRL_PLAT_PHY_ESTAT 15u
@@ -224,6 +227,15 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_BMCR_AN_RESTART 0x0200u
 #define CTRL_PLAT_PHY_BMCR_FULL 0x0100u
 #define CTRL_PLAT_PHY_BMCR_SPEED_MSB 0x0040u
+// The board PHY's vendor registers THE READOUT reads (the RTL8211E's register map): its specific control and
+// status, the interrupt status, the receive error counter, the link-down power saving and the page select.
+#define CTRL_PLAT_PHY_RTL_PHYCR 16u
+#define CTRL_PLAT_PHY_RTL_PHYSR 17u
+#define CTRL_PLAT_PHY_RTL_INSR 19u
+#define CTRL_PLAT_PHY_RTL_RXERC 24u
+#define CTRL_PLAT_PHY_RTL_LDPSR 27u
+#define CTRL_PLAT_PHY_RTL_PAGSEL 31u
+#define CTRL_PLAT_PHY_ANER_PARTNER_ABLE 0x0001u   // 6.0: the link partner is auto-negotiation able
 #define CTRL_PLAT_PHY_ESTAT_1000T 0x3000u
 #define CTRL_PLAT_PHY_ESTAT_1000T_FULL 0x2000u
 // THE ADVERTISEMENT's fields: register 4's 10BASE-T, 100BASE-TX and 100BASE-T4 bits (5 to 9) and its reserved
@@ -237,6 +249,7 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_GCTRL_1000_FULL 0x0200u
 #define CTRL_PLAT_PHY_GCTRL_1000_HALF 0x0100u
 #define CTRL_PLAT_PHY_GSTAT_FAULT 0x8000u
+#define CTRL_PLAT_PHY_GSTAT_RECEIVERS_OK 0x3000u   // 10.13 local and 10.12 remote receiver status OK (40.4.2.4)
 #define CTRL_PLAT_PHY_G_1000_FULL 0x0800u   // GCTRL's advertisement, shifted onto GSTAT's partner bits
 #define CTRL_PLAT_PHY_G_1000_HALF 0x0400u
 #define CTRL_PLAT_PHY_AN_100_FULL 0x0100u
@@ -284,6 +297,9 @@ struct ctrl_plat_phy_bus {
 // PAGSEL), raw. BMSR (1) is the poll's own read, never the dump's: its link status latches low (22.2.4.2.13), and a
 // read outside the poll would take a loss the poll publishes.
 #define CTRL_PLAT_PHY_DUMP_REGS 15u
+// The dump's index of GSTAT (10), the last of the eight registers THE REASON reads and where the readout's first
+// register line ends.
+#define CTRL_PLAT_PHY_DUMP_GSTAT 7u
 
 // Where a poll is: idle, or the frame it takes next.
 enum ctrl_plat_phy_stage {

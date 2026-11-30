@@ -421,7 +421,7 @@ static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line
 	struct ctrl_plat *p = ctx;
 	struct ctrl_plat_phy *phy = &p->phy;
 	(void)line;
-	if (len != 9u) {
+	if (len != sizeof CTRL_PLAT_PHY_COMMAND - 1u) {
 		ctrl_plat_console_puts(c, "?\r\n");
 		return true;
 	}
@@ -446,7 +446,7 @@ static bool phy_readout(void *ctx, struct ctrl_plat_console *c, const char *line
 	phy_state(c, phy, phy->dumped_at);
 	for (unsigned k = 0; k < CTRL_PLAT_PHY_DUMP_REGS; ++k) {
 		const unsigned r = ctrl_plat_phy_dump_regs[k];
-		reg(c, r, phy->dumped[k], k == 7u || k + 1u == CTRL_PLAT_PHY_DUMP_REGS ? "\r\n" : " ");
+		reg(c, r, phy->dumped[k], k == CTRL_PLAT_PHY_DUMP_GSTAT || k + 1u == CTRL_PLAT_PHY_DUMP_REGS ? "\r\n" : " ");
 		if (k == 0u) {
 			reg(c, CTRL_PLAT_PHY_BMSR, phy->bmsr, " ");
 		}
@@ -577,8 +577,8 @@ static void link_rate(struct ctrl_plat *p)
 {
 	const uint32_t word = p->phy.published;
 	if ((word & CTRL_PLAT_PHY_LINK_UP) != 0u) {
-		p->srp.config.link_rate_bps = (word >> CTRL_PLAT_PHY_SPEED_LSB & 3u) == CTRL_PLAT_PHY_SPEED_100 ?
-						      100000000u : p->env->link_rate_bps;
+		const uint32_t speed = word >> CTRL_PLAT_PHY_SPEED_LSB & CTRL_PLAT_PHY_SPEED_MASK;
+		p->srp.config.link_rate_bps = speed == CTRL_PLAT_PHY_SPEED_100 ? 100000000u : p->env->link_rate_bps;
 	}
 }
 

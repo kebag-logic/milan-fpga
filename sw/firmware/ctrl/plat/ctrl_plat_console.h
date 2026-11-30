@@ -43,6 +43,7 @@ extern "C" {
 #endif
 
 #define CTRL_PLAT_LINE_MAX 32u        // a longer line is discarded through its end
+#define CTRL_PLAT_PHY_COMMAND "milan_phy"   // THE PHY READOUT's command (the hook below)
 #define CTRL_PLAT_RX_PER_PASS 16u     // the UART's receive FIFO depth
 #define CTRL_PLAT_TX_PER_PASS 16u     // and its transmit FIFO's
 #define CTRL_PLAT_TX_BYTES 512u       // the transmit ring, a power of two

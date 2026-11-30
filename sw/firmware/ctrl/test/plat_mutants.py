@@ -606,8 +606,8 @@ BELOW = "return phy->bus.mac_100 != 0u ? CTRL_PLAT_PHY_ANAR_100_FULL : 0u;"
 UP_100 = "\t\treturn up(CTRL_PLAT_PHY_SPEED_100, 1u);\n"
 OUTCOME_100 = "if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {"
 DUMP_BETWEEN = "\t\tif (phy->stage == CTRL_PLAT_PHY_IDLE && !due(phy, now)) {\n\t\t\tdump_frame(phy, now);"
-RATE = ("\t\tp->srp.config.link_rate_bps = (word >> CTRL_PLAT_PHY_SPEED_LSB & 3u) == CTRL_PLAT_PHY_SPEED_100 ?\n"
-        "\t\t\t\t\t\t      100000000u : p->env->link_rate_bps;\n")
+RATE = ("\t\tconst uint32_t speed = word >> CTRL_PLAT_PHY_SPEED_LSB & CTRL_PLAT_PHY_SPEED_MASK;\n"
+        "\t\tp->srp.config.link_rate_bps = speed == CTRL_PLAT_PHY_SPEED_100 ? 100000000u : p->env->link_rate_bps;\n")
 P24 = "PlatPhy.P24TheSpeedsAdvertise100BaseTxBesideGigabit"
 P25 = "PlatPhy.P25TheSpeedsResolveTheHighestCommonMode"
 P26 = "PlatPhy.P26TheOutcomeWith100BaseTxAdvertised"
@@ -647,8 +647,8 @@ def speeds_mutants(mutant: type) -> tuple:
         m("plat-phy-dump-inside-a-poll", PHY, DUMP_BETWEEN,
           DUMP_BETWEEN.replace("phy->stage == CTRL_PLAT_PHY_IDLE && !due(phy, now)", "phy->dump != 0u"), "platboot1",
           P28, "P28 a poll due takes its frame before a dump's"),
-        m("plat-phy-dump-reads-bmsr", PHY, "\tCTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_PHYID1, 3u,",
-          "\tCTRL_PLAT_PHY_BMSR, CTRL_PLAT_PHY_PHYID1, 3u,", "platboot1", P28,
+        m("plat-phy-dump-reads-bmsr", PHY, "\tCTRL_PLAT_PHY_BMCR,     CTRL_PLAT_PHY_PHYID1,",
+          "\tCTRL_PLAT_PHY_BMSR,     CTRL_PLAT_PHY_PHYID1,", "platboot1", P28,
           "P28 the fifteen registers in order, never BMSR"),
         m("plat-phy-reason-pages-silent", PHY, "? \"SILENT\" : \"PAGES\"", "? \"PAGES\" : \"SILENT\"", "platboot1",
           P27, "P27 SILENT"),
@@ -700,7 +700,7 @@ UNARMED = "\tif (phy->clock == NULL) {\n\t\tctrl_plat_console_puts(c, \"PHY=none
 STALE = "\tif (phy->dumps == p->phy_mark) {\n\t\treturn false;\n\t}\n"
 NO_PHY = "\tif (!phy->found) {\n\t\tphy_state(c, phy, (uint32_t)phy->clock(phy->ctx));\n\t\treturn true;\n\t}\n"
 BMSR_AFTER_BMCR = "\t\tif (k == 0u) {\n\t\t\treg(c, CTRL_PLAT_PHY_BMSR, phy->bmsr, \" \");\n\t\t}\n"
-HOOKED = "if (c->phy != NULL && starts(c, \"milan_phy\")) {"
+HOOKED = "if (c->phy != NULL && starts(c, CTRL_PLAT_PHY_COMMAND)) {"
 L8 = "Phy.L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder"
 L8_LINES = "L8 the poll's state, then the registers as the PHY holds them"
 K8 = "Plat.K8MilanPhyLinesGoWholeToTheHookAndWaitWhileOwed"
@@ -713,7 +713,8 @@ def readout_mutants(mutant: type) -> tuple:
     line dropped; and hex digits off by one."""
     m = mutant
     return (
-        m("plat-readout-any-length", PLAT, "\tif (len != 9u) {", "\tif (len > CTRL_PLAT_LINE_MAX) {", "platboot1", L8,
+        m("plat-readout-any-length", PLAT, "\tif (len != sizeof CTRL_PLAT_PHY_COMMAND - 1u) {",
+          "\tif (len > CTRL_PLAT_LINE_MAX) {", "platboot1", L8,
           "L8 a longer line is refused"),
         # an unarmed poll's readout calls its clock, which is NULL: caught by the crash in the test that asked
         m("plat-readout-unarmed-unchecked", PLAT, UNARMED, "", "platboot1", "Boot.B28WithoutAPhyTheReadoutIsNone",
@@ -723,13 +724,14 @@ def readout_mutants(mutant: type) -> tuple:
           "Phy.L9TheReadoutAnswersAtOnceWithNoPhyFound", "L9 with no PHY found the readout answers at once"),
         m("plat-readout-nak-as-a-value", PLAT, "\tif (v < 0) {", "\tif (v < -1) {", "platboot1", L8, L8_LINES),
         m("plat-readout-without-bmsr", PLAT, BMSR_AFTER_BMCR, "", "platboot1", L8, L8_LINES),
-        m("plat-readout-one-register-line", PLAT, "k == 7u || k + 1u == CTRL_PLAT_PHY_DUMP_REGS",
+        m("plat-readout-one-register-line", PLAT, "k == CTRL_PLAT_PHY_DUMP_GSTAT || k + 1u == CTRL_PLAT_PHY_DUMP_REGS",
           "k + 1u == CTRL_PLAT_PHY_DUMP_REGS", "platboot1", L8, L8_LINES),
         # the hook called with none installed: a call through NULL, caught by the crash in the test that sent it
-        m("plat-console-phy-unhooked-called", CONSOLE, HOOKED, "if (starts(c, \"milan_phy\")) {", "plat",
+        m("plat-console-phy-unhooked-called", CONSOLE, HOOKED, "if (starts(c, CTRL_PLAT_PHY_COMMAND)) {", "plat",
           "Plat.K7MilanPhyWithoutTheHookIsRefused", "crashed on signal"),
         m("plat-console-phy-bare-command-only", CONSOLE, HOOKED,
-          HOOKED.replace("starts(c, \"milan_phy\")", "starts(c, \"milan_phy\") && c->len == 9u"), "plat", K8,
+          HOOKED.replace("starts(c, CTRL_PLAT_PHY_COMMAND)", "starts(c, CTRL_PLAT_PHY_COMMAND) && c->len == 9u"),
+          "plat", K8,
           "K8 a longer line that starts with milan_phy is the hook's"),
         # starts() reading past the line's end: the stale byte a longer line left there makes milan_ph a milan_phy
         m("plat-console-starts-past-the-line", CONSOLE, "\t\tif (n == c->len || c->line[n] != command[n]) {",
@@ -782,8 +784,9 @@ def unread_mutants(mutant: type) -> tuple:
           "if (!gig && (pages & 0u) == 0u) {", "platboot1", P34,
           "P34 100BASE-TX full duplex in both pages, the link not up"),
         m("plat-phy-reason-ignores-the-receivers", PHY,
-          "return gig && ((uint32_t)d[DUMP_GSTAT] & 0x3000u) != 0x3000u ? \"TRAINING\" : \"DOWN\";",
-          "return gig ? \"TRAINING\" : \"DOWN\";", "platboot1", P34,
+          "return gig && ((uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_GSTAT_RECEIVERS_OK) != "
+          "CTRL_PLAT_PHY_GSTAT_RECEIVERS_OK ?\n"
+          "\t\t       \"TRAINING\" :\n\t\t       \"DOWN\";", "return gig ? \"TRAINING\" : \"DOWN\";", "platboot1", P34,
           "P34 1000BASE-T with both receivers OK, the link not up"),
     )
 

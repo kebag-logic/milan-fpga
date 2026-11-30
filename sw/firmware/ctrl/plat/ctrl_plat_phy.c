@@ -393,8 +393,10 @@ static bool owes(const struct ctrl_plat_phy *phy)
 }
 
 const uint8_t ctrl_plat_phy_dump_regs[CTRL_PLAT_PHY_DUMP_REGS] = {
-	CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_PHYID1, 3u, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_ANLPAR, 6u, CTRL_PLAT_PHY_GCTRL,
-	CTRL_PLAT_PHY_GSTAT, CTRL_PLAT_PHY_ESTAT, 16u, 17u, 19u, 24u, 27u, 31u};
+	CTRL_PLAT_PHY_BMCR,     CTRL_PLAT_PHY_PHYID1,    CTRL_PLAT_PHY_PHYID2,    CTRL_PLAT_PHY_ANAR,
+	CTRL_PLAT_PHY_ANLPAR,   CTRL_PLAT_PHY_ANER,      CTRL_PLAT_PHY_GCTRL,     CTRL_PLAT_PHY_GSTAT,
+	CTRL_PLAT_PHY_ESTAT,    CTRL_PLAT_PHY_RTL_PHYCR, CTRL_PLAT_PHY_RTL_PHYSR, CTRL_PLAT_PHY_RTL_INSR,
+	CTRL_PLAT_PHY_RTL_RXERC, CTRL_PLAT_PHY_RTL_LDPSR, CTRL_PLAT_PHY_RTL_PAGSEL};
 
 void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy)
 {
@@ -418,7 +420,9 @@ static void dump_frame(struct ctrl_plat_phy *phy, uint32_t now)
 }
 
 // THE REASON's registers, by their index in the dump
-enum { DUMP_BMCR = 0, DUMP_ANAR = 3, DUMP_ANLPAR = 4, DUMP_ANER = 5, DUMP_GCTRL = 6, DUMP_GSTAT = 7 };
+enum {
+	DUMP_BMCR = 0, DUMP_ANAR = 3, DUMP_ANLPAR = 4, DUMP_ANER = 5, DUMP_GCTRL = 6, DUMP_GSTAT = CTRL_PLAT_PHY_DUMP_GSTAT
+};
 _Static_assert(DUMP_GSTAT < CTRL_PLAT_PHY_DUMP_REGS, "THE REASON reads the dump's first eight registers");
 
 const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy)
@@ -443,7 +447,7 @@ const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy)
 		return "FORCED";
 	}
 	if ((bmsr & CTRL_PLAT_PHY_BMSR_AN_DONE) == 0u) {
-		return ((uint32_t)d[DUMP_ANER] & 1u) == 0u ? "SILENT" : "PAGES";
+		return ((uint32_t)d[DUMP_ANER] & CTRL_PLAT_PHY_ANER_PARTNER_ABLE) == 0u ? "SILENT" : "PAGES";
 	}
 	if (((uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u) {
 		return "MSFAULT";
@@ -456,7 +460,9 @@ const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy)
 				  ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_HALF) != 0u;
 		return half ? "HALFDUPLEX" : "NOCOMMON";
 	}
-	return gig && ((uint32_t)d[DUMP_GSTAT] & 0x3000u) != 0x3000u ? "TRAINING" : "DOWN";
+	return gig && ((uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_GSTAT_RECEIVERS_OK) != CTRL_PLAT_PHY_GSTAT_RECEIVERS_OK ?
+		       "TRAINING" :
+		       "DOWN";
 }
 
 bool ctrl_plat_phy_step(struct ctrl_plat_phy *phy, int32_t room)
