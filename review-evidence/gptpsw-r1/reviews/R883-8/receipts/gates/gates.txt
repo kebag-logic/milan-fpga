@@ -1,0 +1,15 @@
+HEAD 140b5875f068f2d218937658536204dd20b0e118 porcelain 0
+GATE check_py_idiom rc=0 ::   over-long line: 0 <= 0
+GATE check_py_idiom-selftest rc=0 :: 54 checks: 54 PASS, 0 FAIL
+GATE check_cpp_idiom rc=0 ::   build without warnings: 0 <= 0
+GATE check_sh_idiom rc=0 ::   top-heavy long script: 0 <= 0
+GATE check_doc_style rc=0 :: documentation style: OK (25 current documents)
+GATE check_doc_paths rc=0 :: doc path gate: OK (1801 cited paths all resolve, 1 allowlisted; 10 line anchor(s) within their file)
+GATE docs_inventory rc=0 :: documentation inventory: OK (543 lines, docs/DOCUMENTATION_AUDIT.md is fresh)
+GATE check_em_dash rc=0 :: check_em_dash: 0 finding(s) over 610 added line(s) in 23 changed Markdown page(s), 0 mirrored label(s) exempt, arms 339/339 [287bf06f..HEAD]
+GATE gen_toc rc=0 :: TOC gate: OK (162 page(s) carry an annotated contents list, 20 below the 3-section threshold)
+GATE gen_toc-anchors rc=0 :: anchor check: 765 existing cross-page fragment links reproduced
+GATE docs_check rc=0 :: docs_check: 0 finding(s) across 228 md files + 2007 scrubbed text files, scrub self-test 23/23, routing arms 4/4 [git ls-files]
+GATE suite_shards-selftest rc=0 :: selftest: PASS
+GATE ctrl_hot-check rc=0 :: hot list: 318 entries, in the recorded order
+GATE ctrl_hot-selftest rc=0 :: self-test: 0 failure(s)

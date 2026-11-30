@@ -1,0 +1,83 @@
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py LogTimes
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py LOG_LINE_RE
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py SHARD_LINE_RE
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py RESULT_LINE_RE
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py TICKS_PER_SECOND
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py log_ticks
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py measure_log
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py measure_main
+IDENTICAL scripts/suite_shards.py -> scripts/suite_measure.py measure_selftest
+IDENTICAL sw/litex/test_ctrl_memory.py -> sw/litex/ctrl_memory_bus.py Stim
+IDENTICAL sw/litex/test_ctrl_memory.py -> sw/litex/ctrl_memory_bus.py request
+IDENTICAL sw/litex/test_ctrl_memory.py -> sw/litex/ctrl_memory_bus.py response
+IDENTICAL sw/litex/test_ctrl_memory.py -> sw/litex/ctrl_memory_bus.py release
+IDENTICAL sw/litex/test_ctrl_memory.py -> sw/litex/ctrl_memory_bus.py access
+IDENTICAL sw/litex/test_ctrl_memory.py -> sw/litex/ctrl_memory_bus.py back_to_back
+IDENTICAL sw/litex/test_ctrl_memory.py -> sw/litex/ctrl_memory_bus.py sweep
+IDENTICAL tb/verilator/ctrl_service_budget/build.py -> tb/verilator/ctrl_service_budget/link_map.py symbols
+IDENTICAL tb/verilator/ctrl_service_budget/build.py -> tb/verilator/ctrl_service_budget/link_map.py code_modules
+IDENTICAL tb/verilator/ctrl_service_budget/grade.py -> tb/verilator/ctrl_service_budget/tx_ring.py TX_RING
+IDENTICAL tb/verilator/ctrl_service_budget/grade.py -> tb/verilator/ctrl_service_budget/tx_ring.py tx_records
+DIFFERENT tb/verilator/ctrl_service_budget/run.py -> tb/verilator/ctrl_service_budget/join_grade.py print_joins
+--- tb/verilator/ctrl_service_budget/run.py
++++ tb/verilator/ctrl_service_budget/join_grade.py
+@@ -1,7 +1,6 @@
+ def print_joins(results: list[dict]) -> None:
+-    """Each group's JOINS line: its join intervals' count, shortest and longest (join_grade.py; #894's contingent
+-    ruling of 2026-11-13, item 4)."""
+-    import join_grade
++    """Each group's JOINS line, as run.py prints it: its join intervals' count, shortest and longest (#894's
++    contingent ruling of 2026-11-13, item 4)."""
+     for g in results:
+         j = g['passes'].get('joins') or {}
+         runs = ', '.join(f'{n} {outcome}' for outcome, n in (j.get('runs') or {}).items() if n)
+@@ -10,7 +9,7 @@
+         runs += f"; LeaveAll timers' run-outs by their LeaveAll: {alls}" if alls else ''
+         if j.get('count'):
+             print(f"JOINS {g['group']}: {j['count']} join interval(s), the shortest {j['shortest']:.3f} ms and the "
+-                  f"longest {j['longest']:.3f} ms, against {join_grade.LEAST_MS} to {join_grade.MOST_MS}; MRP "
++                  f"longest {j['longest']:.3f} ms, against {LEAST_MS} to {MOST_MS}; MRP "
+                   f"timers' run-outs: {runs}")
+         elif runs:
+             print(f"JOINS {g['group']}: no join interval; MRP timers' run-outs: {runs}")
+DIFFERENT tb/verilator/ctrl_service_budget/scenario.py -> tb/verilator/ctrl_service_budget/aem_image.py descriptor_value
+--- tb/verilator/ctrl_service_budget/scenario.py
++++ tb/verilator/ctrl_service_budget/aem_image.py
+@@ -1,6 +1,5 @@
+ def descriptor_value(build: dict, kind: int, index: int) -> bytes:
+     """A descriptor's bytes in the image's AEM table, from its descriptor_type (aecp_image.c)."""
+-    import re
+     header = Path(build['elf']).with_name('aecp_entity_gen.h').read_text()
+     body = header[header.index('aecp_entity_image[] = {'):]
+     body = body[:body.index('};')]
+
+DIFFERENT tb/verilator/ctrl_service_budget/scenario.py -> tb/verilator/ctrl_service_budget/aem_image.py map_edit
+--- tb/verilator/ctrl_service_budget/scenario.py
++++ tb/verilator/ctrl_service_budget/aem_image.py
+@@ -1,7 +1,6 @@
+ def map_edit(build: dict, port_type: int, copies: int = 1) -> bytes | None:
+     """An ADD/REMOVE_AUDIO_MAPPINGS payload (IEEE 1722.1-2021 7.4.45.1) for the STREAM_PORT 0 of that type: `copies`
+     of its map's last default row (the live map starts with its defaults, aecp.c), or None where the map has none."""
+-    import re
+     header = Path(build['elf']).with_name('aecp_entity_gen.h').read_text()
+     maps = re.findall(r'\{(\d+),(\d+),(\d+),\d+,\(rows\)\+\d+,\d+,(\d+),aecp_map_defaults\+(\d+),(\d+)\}', header)
+     _, _, _, capacity, first, number = next(m for m in maps if m[:3] == (str(port_type), '0', '0'))
+
+DIFFERENT tb/verilator/ctrl_service_budget/selftest.py -> tb/verilator/ctrl_service_budget/window_stimulus.py channel_of
+--- tb/verilator/ctrl_service_budget/selftest.py
++++ tb/verilator/ctrl_service_budget/window_stimulus.py
+@@ -1,8 +1,10 @@
+ def channel_of(frame: bytes) -> str:
+     """The receive channel a stimulus frame is for, from its EtherType and AVTP subtype (gptp's is 0x88F7)."""
+     ethertype = int.from_bytes(frame[12:14], 'big')
+-    if ethertype in (scenario.f.ETH_MSRP, scenario.f.ETH_MVRP, 0x88F7):
+-        return {0x88F7: 'gptp'}.get(ethertype, 'srp')
++    if ethertype == 0x88F7:   # IEEE 802.1AS-2020 Table 11-4's EtherType
++        return 'gptp'
++    if ethertype in (scenario.f.ETH_MSRP, scenario.f.ETH_MVRP):
++        return 'srp'
+     if ethertype != scenario.f.ETH_AVTP:
+         return '-'
+     return {0xFA: 'adp', 0xFB: 'aecp', 0xFC: 'acmp', 0xFE: 'maap'}[frame[14]]
+IDENTICAL tb/verilator/ctrl_service_budget/selftest.py -> tb/verilator/ctrl_service_budget/window_stimulus.py stimulus
+rc=1
