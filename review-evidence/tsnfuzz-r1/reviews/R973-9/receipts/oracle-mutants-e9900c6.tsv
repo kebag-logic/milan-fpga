@@ -1,0 +1,19 @@
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_cdl	acmp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_cdl	acmp_adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_frame_bytes	acmp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_frame_bytes	acmp_adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_probe_cmd	-	-	BUILD_FAILED	see logs/acmp_probe_cmd-build.log
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_subtype	acmp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_subtype	acmp_adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	adp_cdl	adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	adp_departing	adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	adp_frame_bytes	adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	adp_subtype	adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	control	acmp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	control	acmp_adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	control	adp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	control	maap	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	maap_defend_announce	maap	77	KILLED	fuzz invariant broken: sent MAAPDU is PROBE, DEFEND or ANNOUNCE
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	maap_frame_bytes	maap	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_probe_cmd	acmp	0	SURVIVED	
+e9900c6627ff99066c243fbc3fd6c3d9b976f1e9	acmp_probe_cmd	acmp_adp	0	SURVIVED	

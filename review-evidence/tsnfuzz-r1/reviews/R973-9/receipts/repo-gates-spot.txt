@@ -1,0 +1,13 @@
+== check_privacy.py
+privacy: exact owner squash metadata exception; content scanning remains enabled
+privacy: exact #29 and #41 merge one-line exceptions; identity and content checks remain enabled
+privacy: 102 commits, 597 historical blobs, 118 current files; pass
+rc=0
+== check_license.py
+license: pass
+rc=0
+== import_pcap self-test
+import_pcap self-test: four formats, tags, EtherTypes, subtypes, repeats, addresses, long frames, seed contents, reports, refusals, exit status and truncations pass
+rc=0
+== bash -n run_job.sh
+rc=0

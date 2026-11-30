@@ -1,0 +1,19 @@
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_cdl	acmp	77	KILLED	fuzz invariant broken: sent ACMPDU has length 44
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_cdl	acmp_adp	77	KILLED	fuzz invariant broken: sent ACMPDU has length 44
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_frame_bytes	acmp	77	KILLED	fuzz invariant broken: ACMP sends 70-octet frames
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_frame_bytes	acmp_adp	77	KILLED	fuzz invariant broken: ACMP sends 70-octet frames
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_probe_cmd	-	-	BUILD_FAILED	see logs/acmp_probe_cmd-build.log
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_subtype	acmp	77	KILLED	fuzz invariant broken: sent ACMPDU has the ACMP subtype
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_subtype	acmp_adp	77	KILLED	fuzz invariant broken: sent ACMPDU has the ACMP subtype
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	adp_cdl	adp	77	KILLED	fuzz invariant broken: sent ADPDU has length 56
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	adp_departing	adp	77	KILLED	fuzz invariant broken: sent ADPDU is ENTITY_AVAILABLE or ENTITY_DEPARTING
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	adp_frame_bytes	adp	77	KILLED	fuzz invariant broken: ADP sends 82-octet frames
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	adp_subtype	adp	77	KILLED	fuzz invariant broken: sent ADPDU has the ADP subtype
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	control	acmp	0	SURVIVED	
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	control	acmp_adp	0	SURVIVED	
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	control	adp	0	SURVIVED	
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	control	maap	0	SURVIVED	
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	maap_defend_announce	maap	77	KILLED	fuzz invariant broken: DEFEND goes to a prober that was heard
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	maap_frame_bytes	maap	77	KILLED	fuzz invariant broken: MAAP sends 60-octet frames
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_probe_cmd	acmp	77	KILLED	fuzz invariant broken: sent ACMPDU is PROBE_TX_COMMAND or a response
+9ab6f521212f1418d71011c2a0df8f2c4198ef9f	acmp_probe_cmd	acmp_adp	77	KILLED	fuzz invariant broken: sent ACMPDU is PROBE_TX_COMMAND or a response

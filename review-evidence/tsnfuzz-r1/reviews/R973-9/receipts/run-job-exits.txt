@@ -1,0 +1,10 @@
+unwritable_work 3 3
+clean_run 0 0
+unwritable_log 3 3
+empty_asan_options_effective [quarantine_size_mb=64:detect_leaks=1]
+== unwritable_work stderr
+mkdir: cannot create directory ‘PACKET/scratch/runjob/ro/work’: Permission denied
+mkdir: cannot create directory ‘PACKET/scratch/runjob/ro/work’: Permission denied
+== unwritable_log stderr
+scratch/runjob/tree/fuzz/run_job.sh: line 149: PACKET/scratch/runjob/w/logs/adp-8.log: Is a directory
+== clean_run stderr
