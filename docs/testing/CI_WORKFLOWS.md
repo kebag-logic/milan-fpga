@@ -1866,7 +1866,9 @@ each member's largest time over runs 46138388613, 46139268537 and 46156985174,
 the elaborate runs whose heads hold PR #1019 (#1008). A member's time varied
 up to 1.6 times between those runs, so its largest time balances the worst case.
 `LARGEST`, which bounds the legs, keeps each member's largest over every cited
-run, these and October's, by the rule in [Protected merge bar](#protected-merge-bar). Inside the old aggregate, after a builder leg in the same job, members
+run, these and October's, by the rule in [Protected merge
+bar](#protected-merge-bar). Inside the old aggregate, after a builder leg in the
+same job, members
 cost otherwise (`test_ctrl_memory` 113 seconds there, 280 alone). A member
 with no measured time, a measurement for a member the inventory lost, and a
 leg above `LEG_BUDGET`, 926 seconds, at `LARGEST` are refused, so a new
@@ -3410,7 +3412,8 @@ took 305, 365 and 474, 463, 281 and 292, and 230, 265 and 330. Only
 `test_ctrl_memory`'s 330 is above its figure, so it alone replaces one. At
 `LARGEST` the legs hold 550, 549 and 666 seconds, so the LiteX workers project
 cold at 1724, 1723 and 1840 seconds, and at 1293, 1292 and 1409 with Verilator
-restored. On the October legs, which held 477, 448 and 794, their measured spans were 585, 616 and 1226 seconds in run 41583428850, 706, 1021
+restored. On the October legs, which held 477, 448 and 794, their measured spans
+were 585, 616 and 1226 seconds in run 41583428850, 706, 1021
 and 1178 in run 41678609075 attempt 1, 906, 930 and 1194 in its attempt 3,
 1414, 1148 and 1233 in run 41705989293 attempt 1, and 907, 909 and 948 in its
 attempt 2, each below that partition's projection of 1651, 1622 and 1968.
@@ -3440,7 +3443,8 @@ interval the allowance is 443 seconds.
 
 The cited runs are frozen at the list above (#737); the three #1008 adds feed
 the members' verdict rows alone. Hosted runs at later heads, including those
-of the change that set these figures, do not reopen them; they feed the next re-measurement under #737 acceptance 1, which follows
+of the change that set these figures, do not reopen them; they feed the next
+re-measurement under #737 acceptance 1, which follows
 this rule: a component a later hosted measurement puts above its figure here
 replaces that figure, and a smaller value replaces nothing.
 The components are the setup, each builder leg, the cold Verilator build, the
@@ -3561,11 +3565,13 @@ Elaboration's workflow figure is a measurement against #737 acceptance 1, not a
 bound: no gate refuses it, and acceptance 1 stays open on #737. Its workers are
 bound by their own 45-minute limit, as the table above states. By the
 component-maxima rule its slowest worker is builder worker zero at 1869 seconds
-with Verilator restored, and LiteX worker 4 at 1840 at a cold Verilator key
-(1968 on the October legs); their largest measured job times were 1535 and 1233
-seconds. With the 443-second allowance the workflow projects at 2312 seconds,
-about 38.5 minutes, and at 2283, about 38.1 minutes, cold: 512 and 483 seconds
-above thirty minutes (2411 cold on the October legs). Before run 41705989293 raised the setup and the allowance, the
+with Verilator restored. The slowest LiteX worker, worker 4, projects at 1840 at a
+cold Verilator key, below it, so builder worker zero sets the figure warm and cold
+alike. Their largest measured job times were 1535 and 1233 seconds. With the
+443-second allowance the workflow projects at 2312 seconds, about 38.5 minutes,
+512 seconds above thirty minutes, at either key. On the October legs LiteX
+worker 4 projected at 1968 cold, above builder worker zero, and the cold figure was
+2411. Before run 41705989293 raised the setup and the allowance, the
 allowance was 398 seconds and the figures 2013 and 2111; before attempt 3 of
 run 41678609075 raised the aggregate's figure, they were 338 and 1953. Over
 attempt 1's maxima, which gave 1723 seconds, most of the rise is setup, 739
