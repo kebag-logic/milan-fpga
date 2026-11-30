@@ -582,13 +582,13 @@ separately and do not establish a whole call-chain bound.
 ADP, ACMP, MAAP, mailbox, SRP, binding-delivery queue and their static storage.
 `ctrl_image_runtime.py` builds its memory primitives and integer helpers with the
 same compiler from externally provisioned Picolibc, compiler-rt and LiteX sources.
-Its target and code-generation flags are `ctrl_build.RV32_FLAGS`, less the
-firmware's own warning, language-standard, macro and stack-report flags (#723).
+Its target and code-generation flags are `ctrl_build.RV32_CODE_FLAGS`, the part
+of `RV32_FLAGS` that is not the firmware's own warnings, standard and macros (#723).
 The pinned SDK enables the stack protector by default. Built without
 `-fno-stack-protector`, `__umoddi3` needed `__stack_chk_guard`, and an image
 calling it did not link.
-`check_rv32_flags.py` fails any builder here that spells its own RV32 target or
-stack-protector flag without a stated reason; the docs workflow runs it.
+`check_rv32_flags.py` fails any compile here that takes no `ctrl_build` flag tuple
+whole, or spells a code-generation flag, without a stated reason; the docs workflow runs it.
 Their hashes, commands, ELF sections and symbol sizes accompany the measurement.
 The fixture has no board reset entry and observes licences in static storage.
 It is size evidence, not a boot or routed-resource result.

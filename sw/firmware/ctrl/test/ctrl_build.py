@@ -69,8 +69,13 @@ INCLUDE_DIRS = ("mbx", "host", "port", "loop", "adp", "maap", "acmp", "app", "te
 NVM_DIR = ROOT / "sw/firmware/ctrl_nvm"
 C_FLAGS = ("-std=c11", "-O2", "-DNDEBUG", "-Wall", "-Wextra", "-Werror", "-pedantic")
 
-RV32_FLAGS = ("-march=rv32i", "-mabi=ilp32", "-ffreestanding", "-fno-stack-protector", "-Os", "-DNDEBUG",
-              "-std=c11", "-Wall",
+#: The target and the code generation every RV32 object here shares, third-party runtime code included
+#: (ctrl_image_runtime.py, #723). The pinned SDK enables the stack protector by default, so a build without
+#: -fno-stack-protector does not link. check_rv32_flags.py holds every RV32 compile here to these tuples.
+RV32_CODE_FLAGS = ("-march=rv32i", "-mabi=ilp32", "-ffreestanding", "-fno-stack-protector", "-Os")
+#: The firmware's own build: the code generation, then what holds only its own sources: the release macro,
+#: the language standard, the warnings, the stack report and the mailbox's placeholder address.
+RV32_FLAGS = (*RV32_CODE_FLAGS, "-DNDEBUG", "-std=c11", "-Wall",
               "-Wextra", "-Werror", "-pedantic", "-fstack-usage", "-DCTRL_MBX_BASE=0x80000000u")
 #: The split placement's hart is RV32IM (#665, owner decision 2026-10-27; NFR-SCOUT-01), so the split
 #: image (ctrl_srp_image.py --layout split) is built for it. Every other RV32 build here keeps RV32I.

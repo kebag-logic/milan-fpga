@@ -1013,7 +1013,7 @@ Every window committed exactly its defined load (the run refuses one that did no
    At this head only the mailbox's is; the flash port's are generated from the split SoC's `csr.csv`.
    The target platform firmware owns the mailbox's.
 3. **The runtime recipe built without `-fno-stack-protector`** ([#723](https://github.com/kebag-logic/milan-fpga/issues/723)), so the image did not link.
-   `ctrl_image_runtime.py` now takes its flags from `ctrl_build.RV32_FLAGS`, and the harness runs it directly.
+   `ctrl_image_runtime.py` now takes `ctrl_build.RV32_CODE_FLAGS` whole, and the harness runs it directly.
 
 ## The instruction cache
 
