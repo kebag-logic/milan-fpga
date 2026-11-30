@@ -1,0 +1,9 @@
+[PASS] a changed script is stale and a deleted one missing
+[PASS] re-pinning a missing script is refused
+[PASS] dropping a script that exists is refused
+[PASS] a reason for an undeclared script is refused
+[PASS] an empty reason is refused
+[PASS] after --repin and --drop nothing has drifted
+[PASS] --reason rewrote the row's reason and kept its class
+[PASS] the table is written by its own serializer
+selftest: 0 arm(s) failed

@@ -1,0 +1,2 @@
+[FAIL] make-copy-normal-drain: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "sim_pool: --jobs must be 1 or 2 (the #517 ceiling), not '4'\nusage: sim_pool.py [--jobs=1|2] [--exclusive] [--banner TEXT] EXE ...\nmake: *** [Makefile:799: run] Error 2\n"
+1 backpressure controls: 0 PASS, 1 FAIL

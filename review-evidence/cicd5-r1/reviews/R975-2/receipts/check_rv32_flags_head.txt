@@ -1,0 +1,19 @@
+check_rv32_flags: 0 finding(s) over 75 modules
+rc=0
+[PASS] a builder compiling with its own flags, naming no target: COMPILE: plant.py:2 (build), UNSTATED: plant.py:2 (build)
+[PASS] a builder taking RV32_FLAGS filtered: COMPILE: plant.py:8 (build)
+[PASS] a builder adding a code model, relaxation and optimisation to RV32_FLAGS: UNSTATED: plant.py:4 (FLAGS), COMPILE: plant.py:8 (build)
+[PASS] the runtime dropping the stack-protector flag through a comprehension: COMPILE: ctrl_image_runtime.py:
+[PASS] the runtime's own flags gaining an optimisation level: DIFFERS: ctrl_image_runtime.py:
+[PASS] a builder rebinding RV32_FLAGS: REBOUND: plant.py:4 binds RV32_FLAGS
+[PASS] a builder taking an RV32_FLAGS from another module: COMPILE: plant.py:2 (COMMAND)
+[PASS] ctrl_build adding a code-generation flag outside RV32_CODE_FLAGS: SPLIT: ctrl_build.py:
+[PASS] ctrl_build deriving RV32_FLAGS from no RV32_CODE_FLAGS: SPLIT: ctrl_build.py:
+[PASS] a module-level stack-protector flag: UNSTATED: plant.py:1 (FLAGS)
+[PASS] an f-string target flag in a method: UNSTATED: plant.py:3 (B.cc)
+[PASS] a stated scope that lost its flags: STALE: STATED names ctrl_image.py (LINK_FLAGS)
+[PASS] a stated compile scope that compiles nothing any more: STALE: COMPILES names ctrl_pin.py (proof_run)
+[PASS] prose naming a flag mid-sentence is not a flag
+[PASS] an f-string's inner part is not a flag
+selftest: 0 arm(s) failed
+rc=0
