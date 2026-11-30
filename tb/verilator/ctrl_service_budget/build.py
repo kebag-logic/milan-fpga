@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Link the split image, export the test SoC and compile its native model.
 
-The image is ctrl_srp_image.py --with-aecp --layout split, unmodified, on the runtime ctrl_image_runtime.py builds
-(through runtime_ssp.py, #723). Its saved-state flash port is compiled against the split SoC's own map (flash_map():
+The image is ctrl_srp_image.py --with-aecp --layout split, unmodified, on the runtime ctrl_image_runtime.py builds.
+Its saved-state flash port is compiled against the split SoC's own map (flash_map():
 gen_flash_port.py over the csr.csv milan_soc.py exports for the shape, #665), and the test SoC places the flash and
 timer0 there. Every input of the native model and of its run is hashed into build.json: the checkout's sources, the
 firmware source trees the image is compiled from, the image, its runtime archives and the ROM files the model reads at
@@ -336,7 +336,8 @@ def firmware(out: Path, shape: str, n_if: int, mutation: str | Plant = 'none', v
     import litex
     out.mkdir(parents=True, exist_ok=True)
     runtime = out / 'runtime'
-    run([sys.executable, '-B', str(HERE / 'runtime_ssp.py'), '--picolibc', picolibc.data_location,
+    run([sys.executable, '-B', str(ROOT / 'sw/firmware/ctrl/test/ctrl_image_runtime.py'),
+         '--picolibc', picolibc.data_location,
          '--compiler-rt', compiler_rt.data_location,
          '--litex-software', str(Path(litex.__file__).parent / 'soc/software'),
          '--output', str(runtime)], out / 'runtime.log', cwd=ROOT)

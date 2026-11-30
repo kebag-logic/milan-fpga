@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 
 from ci_command_table import Fields, Refusal, Runtime, _normpath, nodes, shell_tree, sha256
+from ci_shell_builtins import DataBuiltins
 from ci_syntax import (SENSITIVE, assigned_names, errexit_option, exact_use, function_names, glob_pattern,
                        posix_dirname, shell_nodes, test_clause, top_substitutions)
 
@@ -46,7 +47,7 @@ class Frame:
     resumes: list = field(default_factory=list)
 
 
-class Shell:
+class Shell(DataBuiltins):
     """Keep variables, directories and function names in their actual scope."""
 
     def __init__(self, audit: object, where: str, argv0: str | None = None, dialect: str = 'bash') -> None:
@@ -68,6 +69,8 @@ class Shell:
         # A new shell process starts from its exported environment alone.
         self.env = dict(audit.exported_env)
         self.exported = set(audit.exported_env)
+        # Names a `declare -A` made associative on any path walked so far (ci_shell_builtins.unset_element).
+        self.associative = set()
         self.locals = []
         self.frames = []
         # A substitution whose failure ends the shell, and a script file that has run nothing yet:
@@ -569,6 +572,8 @@ class Shell:
         # variables as they stood before it, never a local this declaration creates.
         values = [(item['Name']['Value'], self.declared_value(item, directory))
                   for item in node.get('Args', []) if item.get('Name')]
+        if '-A' in options or '-gA' in options:
+            self.associative |= {name for name, _value in values}
         for name, value in values:
             if variant == 'export':
                 self.exported.add(name)
@@ -789,31 +794,13 @@ class Shell:
                 raise Refusal(f'uncensused POSIX shell source at {where}')
             return self.source_file(args, directory, where, node)
         elif name == 'read':
-            exact_use(self.audit, node, self.where, 'read')
-            self.shape('read', node)
-            for operand in args[1:]:
-                if re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', operand):
-                    self.env[operand] = Runtime('${RUNTIME}')
+            self.read_builtin(args, node)
         elif name == 'printf' and '-v' in args[1:]:
             raise Refusal(f'uncensused printf -v at {where}')
         elif name == 'unset':
-            if any(operand in SENSITIVE for operand in args[1:]):
-                exact_use(self.audit, node, self.where, 'unset')
-            self.shape('unset', node)
-            for operand in args[1:]:
-                if not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', operand):
-                    raise Refusal(f'uncensused unset operand at {where}')
-                self.env.pop(operand, None)
-                self.exported.discard(operand)
+            self.unset_builtin(args, node, where)
         elif name == 'shift':
-            if len(args) > 2 or (len(args) == 2 and not args[1].isdigit()):
-                raise Refusal(f'uncensused shift operand at {where}')
-            self.shape('shift', node)
-            count = int(args[1]) if len(args) == 2 else 1
-            positional = {int(k): v for k, v in self.env.items() if k.isdigit() and k != '0'}
-            for key in positional:
-                self.env.pop(str(key))
-            self.env.update({str(k - count): v for k, v in positional.items() if k > count})
+            self.shift_builtin(args, node, where)
         elif name in ('exit', 'return', 'break', 'continue'):
             self.audit.command(args, where, directory)  # Operand forms are table data.
             if name in ('break', 'continue') and args[1:] not in ([], ['1']):

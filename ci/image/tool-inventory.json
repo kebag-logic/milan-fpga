@@ -1,105 +1,127 @@
 {
   "inputs": {
-    ".github/workflows/docs.yml": "f4222f818a34f0e4e92d8c5f24fb01911739640d49dce8cc241f46c497aea879",
-    ".github/workflows/elaborate.yml": "767bfdfad712163efbe6ec2d0211512aaaafae2d2042b2467c1d2e41a0358d05",
-    ".github/workflows/rtl-fast.yml": "5758f0dd581e4f9f1bf511175fc42df0a8806df0236c3497a48356005fd5affd",
-    ".github/workflows/rtl.yml": "2434c502b775193a1638dea702c2f419de89066906c9ff8361d2e75391e6cdad",
+    ".github/workflows/docs.yml": "e744ebde4fbe66a896cda337ec2b93712507aefb5faa18448f748653ff3f34ad",
+    ".github/workflows/elaborate.yml": "adb4291669b02681099973e5a09ded7adb8ff43495a0c39a53e36b5c73512f5c",
+    ".github/workflows/rtl-fast.yml": "4ccd9b04324909f6191f4ef41ea26ef719d4d5862363da50a220ad90eea7c51c",
+    ".github/workflows/rtl.yml": "513ef22c0f442018853b3f1859ce259868eba2166f2360eec4ea6024947c696a",
     "avdecc/aem_assemble.py": "afdfad0a991d0f6e22b32825ed2e08ce3f81bea866c620ce93057b5f93eaca9e",
-    "avdecc/aem_descriptors.py": "e279883f449e7079487cee1c28b2fe1909411735f94b931bea4cc009d30fbbcc",
+    "avdecc/aem_descriptors.py": "5bb5dfc6ddb36840daad02df860555f7f2b50364ad80f5156c1211106ed9811f",
     "avdecc/aem_emit.py": "697c46bd4575b5306101b2b44928ca40634500c12bfbd654a61a82b8eb8cd970",
     "avdecc/aem_maps.py": "076e16aa2fdde0b3167659e24f820efdf09d79ba6612692ff123190508409424",
-    "avdecc/aem_specs.py": "324ecf045e930e4cec2fbc89c76abbbdcc7e76302121f3eaccfd8871072effba",
+    "avdecc/aem_specs.py": "343d9e51bb37cc4cfaa865e3c3dd5ee3b95e90a3520be499de043fd73cd21522",
     "avdecc/gen_aem_store.py": "9d04942b73734fb9d1e5de30b2f0f687e54423cca6b647b98ee55e72b9d633a4",
     "avdecc/gen_aemi_image.py": "a8e9616711358f436d6af5f762dc017900311de5b5371f45f5fedbb31c08376c",
     "ci/constraints-ci.txt": "a0b20a1df6e831386d5d5241d3b839f5572e4c7cfd20bbf2231ee81c8f7bede5",
-    "ci/image/command-table.json": "c9bd5d355c4d3213a558f8e8ea095c8daf184535a65a84b518b7d2346e8b02a0",
-    "ci/image/differential-receipt.json": "202ef66af726d7707565de88aaedeb2be85aeccef15e0ba7d9243d5369884db9",
+    "ci/image/command-table.json": "f49bf878d4754568836265edc3d84a04bfb7ffc9d61c7530e00f171feee4fad6",
+    "ci/image/differential-receipt.json": "78ccce2e92fc866f79dde55b5408fd1bd72d8590ee5e0c89a0c54a387ce3f5ef",
     "ci/image/make-builtins.json": "70d43efc879f93e97c2e59bcff3fa28a9be858877c2e7ffd3c4fa5d362aa74c4",
+    "ci/image/prepare_parser.py": "7e987e3585cb5dc2341f19068050ab9672a045960e634557ffbff584a2784369",
     "ci/image/sources.lock.json": "8bfa41bcf1e3b5e7a1efaec6d68c2f8b249e52f73b2980034af5721659db96a8",
-    "ci/image/syntax-census.json": "6e3d553752dae52ae5e63eb27fbc817a55ef13724f155d7d17f669e68c78a654",
+    "ci/image/syntax-census.json": "19031b7f414999a299c641b9e2959a5f712ea3a2045af9553c4197baf91bd1a6",
     "docs/DOC_MAP.gen.py": "8c82ad3bc8739106e3926870c1fe6505ee2abfa2c045b6e3c63d999d43baf79d",
+    "docs/diagrams/memory_map.gen.py": "a3c6d61d811157bb56f130bc5b319fcd101fa0dd22092c1c0cfce23379704544",
     "docs/diagrams/submodule_boundaries.gen.py": "f8c7b46d924cf221e5e7437759a19b1489643af33c7862a1fd873c82d4ba6250",
     "docs/diagrams/timesync_chain.gen.py": "16653618cf2e4f63008256ef9b2db2d6e398bd3cbabf20bc76f577028f2251d5",
     "docs/traceability/gen_module_matrix.py": "913156fac7b0594076eae73776a955fa2fefdd6b7d36bc20e6efb1bf65af74be",
     "gptp-processor/Makefile": "9336ffa6963369df48d9a08850bc378de43a67971ca49395294479beba21733e",
-    "gptp-processor/hdl/ucode/gen_gptp_ucode.py": "0993554fadf54fbf250d96afac37eb103fccab6465a1df6ebaeca69c1acb2c2f",
-    "gptp-processor/scripts/check_docs.py": "f84ff9c5931ca80e84541d09dee1aa34a7f80121fdecbdee612d7d9a260b0630",
-    "gptp-processor/scripts/check_source_evidence.py": "b0033dea608f9321275012b458ae81bd96c73867e91d6a4a8ed695c9d135dcf3",
-    "gptp-processor/scripts/generate_diagrams.py": "7ff6cc6ffb9b0e148c19f46d76382e4a817f2c4507549f0c5326e59207b623c4",
+    "gptp-processor/hdl/ucode/gen_gptp_ucode.py": "5b7a6fddf5e44958cd99a025cc0521b69419518539f7f1b9840a04dd688e6cce",
+    "gptp-processor/scripts/check_docs.py": "76987ef5b057a57bdfccb6986d897676b1f5300267ffdfdd93509f1de74a09e0",
+    "gptp-processor/scripts/check_source_evidence.py": "e79f3b3374d552cdd6d5af38ba583b367aeb8ef46ccbf05463a6ba8dc02f6692",
+    "gptp-processor/scripts/generate_diagrams.py": "b9ea6b76e1e9bcdf73933f9c366115712419225fd3ab88907bd94d9a5daaacfa",
     "protocol-processor/hdl/acmp/rom/gen_ltn_rom.py": "a0d1c1c7a6ddb8b573b2b03a976088e46902aee06f4d98f9e14929289c395b45",
     "protocol-processor/hdl/aecp/desc/gen_desc_image.py": "1291e4eeb5dfc17e7b8219fa53f571253ffbbac52c640190fe536fc704491a53",
-    "protocol-processor/hdl/aecp/ucode/gen_ucode.py": "b1dd0f22b496fa01d86e2f5df2c627340cd91c6c914b69e9cbc5491249098592",
-    "scripts/act_ci.py": "b8a786cec30be9eff9f2e72c6b59e21c06d27e1f36e055a7929c3cc3b59e3ba8",
+    "protocol-processor/hdl/aecp/ucode/gen_ucode.py": "0891d26806ad94ca8f66989e809769251be78738b5ccd5693d2e9e1a7d56b80a",
+    "scripts/act_ci.py": "b23b1e032bd7bcbbd86a287cae118df886a412698d13cf0901160b14d1e57003",
+    "scripts/board_variants.py": "0dc23cb04fa224b078b31fb731b1eabb890ffaddb0e6d5a88f028754105fa2f2",
     "scripts/check_archive.py": "93fd7299971e4e0eb5fdaa9744646f010ea6b999ad399392af1618605d7c3474",
-    "scripts/check_baremetal_only.py": "c720ca99e5af3b49d402c1ab1b1a614812ca642975d3656145366cd342397080",
-    "scripts/check_cpp_idiom.py": "a059f01c0f8f69edb7de540004ce27b168c4e8d53a5c79c0238b0d5bb9f5f228",
+    "scripts/check_baremetal_only.py": "96291d5e43f8454d55482d5f6384a3a63e8b56651fc9319350c1fe02af79d212",
+    "scripts/check_cpp_idiom.py": "7fc094a924d448d5e4dee2330f45f110ae3a3cf26cad464406a975e09ed30725",
     "scripts/check_deploy_shape.py": "c2f8b81bb7ddfe70712de41a4577af110e98571f1e3d2061023a8dc700946724",
     "scripts/check_diagram_pngs.py": "1deeda1cb6b3831f5abafc898175684828ef16eb9243054975c8ed3ed5d3bafc",
     "scripts/check_doc_paths.py": "eaba2a37a18489efe5c0ce245d9915e7288d0a5e2439fdd0e4d904cf71bd9945",
-    "scripts/check_doc_style.py": "13fba7bee454aa20d8d2726360f17098bc2f6700551ec7f9ccb35a878e3ed814",
+    "scripts/check_doc_style.py": "3b2ccb385d94acc32298e62cc95f943789ccb1e3271253d912e440963ec2939c",
     "scripts/check_em_dash.py": "d67c27d34aa29561ea266bc371c7ecb93a84bf873ffc710aa79d9858e7eb9952",
-    "scripts/check_entity_shape.py": "cf1bbec221f4511204d99737d280f10ca4db416750c21d42cf44bed31613aed5",
-    "scripts/check_feature_status.py": "24d5510893b5360dfe30e6b1bc57172072eb6ab4534a53a10db3903143447ceb",
-    "scripts/check_feature_status_selftest.py": "a12fa5f2f4feb05fae587b5aceb93bc16110f0286a3454b237d7e38039d27bb3",
+    "scripts/check_entity_shape.py": "5563ae6001fd933237324de97b88dede799af7244e779915b99e4330c52537ba",
+    "scripts/check_feature_status.py": "ad2b19578f16c12b5661494953a5c4939fb0367550e86f9c152767947e5dbf48",
+    "scripts/check_feature_status_selftest.py": "819ddeaad50e745b84d7823650679ab2fbec0e48676aba9b12f3ce19dd0b5be6",
     "scripts/check_gptp_docs.py": "74db03ad29eeb6c127b2335d4221ef4f319d417deff03d9067580af0866aee72",
     "scripts/check_hygiene.py": "eb873a759fe309791fd1bd9ae46d9cff5cb099c8ee7fe3a1538e80d98488dd0b",
     "scripts/check_nvm_capture.py": "50ca5b0751d8de6f4bdf68931da14ac4d162b0b8b3cc89ba26e9949f6c3af3fb",
-    "scripts/check_nvm_record_space.py": "1e59ce154bdf7b30c70cf36550604b053ada24c77b32b18d25236117630c4e07",
+    "scripts/check_nvm_format_32x32.py": "8493596fc56ba45705bb54276733257bd819aa4a430b8b0d2ded43d717932d4a",
+    "scripts/check_nvm_klj3.py": "fe9fefc731c0345bbf179cd04f1c082409111ffacd318ced079f7920f9d84384",
+    "scripts/check_nvm_record_space.py": "8f6f8f6836e916e72715852033aaf7600b829aa87340cdbcc5dd3cd82ade10dc",
     "scripts/check_port_contracts.py": "203fa3f029f01c7aafa99ca8e0669bed7ebc81228b414ce3fab39e3e728e7353",
-    "scripts/check_py_idiom.py": "e9e5ae5d4677828bb306e06b6cd30f4a17a05a8a9b7cd60aa97bf91bd16e2704",
+    "scripts/check_py_idiom.py": "c70167b0a039bbff60dca6052a6ebca227f69d35d98161b1eaff41119a10eb33",
     "scripts/check_results_fresh.py": "fdcd57bed8c50f8d87989b1e9fd740fc205bf31e09129299f12b92f8f41f4fd3",
     "scripts/check_rtl_source_lists.py": "7220461255108fc92286bfb8841d319339487b419fd2d7123a5a5882a2edca02",
     "scripts/check_rtl_source_lists_selftest.py": "37cf777739b398dcd9ae4a9aef0d56334dea6ee9802ea5cd874e8d700ba8679a",
     "scripts/check_sh_idiom.py": "22e3f7e2a4b85db052b1e174254afd6016ef7db2ec6b93c107c97665fd9d5895",
     "scripts/check_soc_sources.py": "827a700e4fa19ea6c1991eb452e561cad517649fb1d5c8c3df8e87636fb7175d",
-    "scripts/check_solution_docs.py": "03e57994171d1b7c2f4779a1bbb3e9a816faaf87b5c9503d74a602a56523ff24",
+    "scripts/check_solution_docs.py": "d5b68758161c3310ab1e232dba5d0ca566d82ee1638b6211fb89cb0998c427c1",
     "scripts/check_submodule_docs.py": "cc0e535217ac0952614f043547536402dbc77871cfd10765b35d881fd9214cac",
     "scripts/check_sv_idiom.py": "56ee0a338651c4a5edc8e8b7d3f863e64a389669816fcfcd0612c93b70e9196d",
-    "scripts/check_sweep_shape.py": "7c756a55f3b29e47fd2a1c349ce1cf5dbbfd3b9802261fd49ac6360b5d985b0d",
+    "scripts/check_sweep_shape.py": "4cae9d5683ea388c890062de46bd5c377da5a8a68c539f93861c000fd005ff78",
     "scripts/check_tied_inputs.sh": "ff6cfb77c16690c720544e12c20c1365dc55f6cf970a9bcdb5a9ccbfc31938b6",
     "scripts/check_todo_ownership.py": "b534a9c972edc624780b1216c6ce941502abe7171a92841ff055a0e1258a71ca",
     "scripts/check_wire_accountability.py": "5075eb353ab6365e6cb3647a6254a167e62c024938cc9e1ed93d41d2510759f7",
-    "scripts/ci_builder_legs.py": "2a2f6b09b25f14462e7de74e46a2b89e8b122bc264fa067534cc7eef618fd09c",
+    "scripts/ci_builder_legs.py": "536a84b80fe90ee0d8cea5578168b62c1295bd74b55f8b1c29118380e3cdcb54",
     "scripts/ci_capture_cases_selftest.py": "ba527f187bd4aeadfd0c453d246db57b5088d1318eb808fb3ef9b9af0ff7d0ad",
     "scripts/ci_case_receipts.py": "efac0cb54d3214d96be0be059d0e3e0133d96b416c6beff1ec54865a5f57038b",
-    "scripts/ci_case_receipts_selftest.py": "c0543fba6e86b2360212559ed8d35b7c106430199b32a749e97b07a157041777",
-    "scripts/ci_events.py": "bfcd69ec0c32aa6e950b01974a9812e432c539eb0ec934dc4a8007fdaa635adc",
+    "scripts/ci_case_receipts_selftest.py": "e09d198f1eb03ac64715bc1113b37740879b4765c77c74752327a3720c153c51",
+    "scripts/ci_command_table.py": "83f3824da68d3eadbaa4abfd4e7b1073489a8929d02e97f1f5d2d844ef90ba62",
+    "scripts/ci_command_table_pins.py": "cf829b7448154e32b8b5b74f4d3b84e5faa5eaadf16de52157dd1bfe3875ea1c",
+    "scripts/ci_differential.py": "20231f0a7f6cbc52c349bc24e064e2b2554a96af822380c15b52a37a3781f340",
+    "scripts/ci_differential_fixtures.py": "8e434b1f7f9568b6f83732f2963dd0a1b57af0c3da2efd7449e65aa9b8ff1ebe",
+    "scripts/ci_events.py": "573198825169208739770de6dd8b9f4d690d30698fc2266349f17f7a7c99292f",
     "scripts/ci_fail_fast.py": "12dd150a1faa2c39287768d3f9e6e72ed0c637b4bc9c5be675656fe0a9f90315",
     "scripts/ci_fail_fast_selftest.py": "420abba6f128d2eaacafdd53962782cd728ffb8aea71e72a271acedeac0d3e16",
-    "scripts/ci_gate_receipts.py": "74426f666314743607df024f40b120e55a65bab9420dff983fb0aa28a270c33b",
-    "scripts/ci_gate_workflows.py": "0f32cbca1279f34a5904e68843866d77c3bb8b8e9000c3f8c59130701ca2a7e3",
-    "scripts/ci_gate_workflows_selftest.py": "7e399a455a6e1ac2a931b6536aea41c9ad246bd93a1113c475352e7c225f0cf4",
+    "scripts/ci_fast_legs.py": "d2ba4809bfd51cad59eb6e8322d90ff4300641b4a03c8ba6e144399be78bfb66",
+    "scripts/ci_fast_legs_selftest.py": "3501b5155cedd2b726f298c588d73cc78ee5f1e4356200cd14ebc4073a944b12",
+    "scripts/ci_fast_tool_selftest.py": "af9e0891e4c7be6fee0d8ccb0a00bbb95454cc7c82eb6845b6e9e8194c1b4ab7",
+    "scripts/ci_gate_receipts.py": "5705920008b85913849fc8a9f5d1a0e5a5218142f91d6ecc87862b168c90077a",
+    "scripts/ci_gate_workflows.py": "fdb9a61376d30b72164afb6e1cab5bf2e77cf6349ed5941f81d356de3767339e",
+    "scripts/ci_gate_workflows_selftest.py": "3e8a5d2e2b497ec172a03f6c99d9e108bb1a6713fe087bb33e15e536c8ac68cd",
     "scripts/ci_install_cache.py": "47de8689c6566371bacbbcbaf845c78acb099f7a697e0d9df761c9947b25c475",
     "scripts/ci_install_cache_selftest.py": "8d0d30963112145a99dc4dd3e0cabf3fe08d3312d7249149171ac1fd0392a826",
     "scripts/ci_install_workflows.py": "a9bf3a8b666fa5a7ef190f621c92a59ec1fcaf324f62a4d9b1e24f38ab622d10",
     "scripts/ci_litex_env.py": "1eae035eb04f023045f2fe80e1f8f89ac205c0eda6ef41c78d9ed7eee865443d",
+    "scripts/ci_litex_legs.py": "2353ce1fe3f08b60945f61dd9279bf450ebdd3626d8eb749778fe0ec9c96c803",
+    "scripts/ci_litex_legs_selftest.py": "fbf2bb42f5b5e05f5f774c85e5829211c61086b2c92b6bf6838f889fa503d746",
     "scripts/ci_local_manifest.py": "5d914692847656d7da6f3e24907c59d6fc0261695fbfa999f2a8dcb1b107b7dd",
     "scripts/ci_maap_cases_selftest.py": "4837c28a2e5f8a2879d41e070daa3cca1f5b2ae342d9427c51e7d4e1728f4b06",
-    "scripts/ci_make_cases.py": "4191327e26c6a05222255a9f3e6c11db2e2b1d01d5413ebda505c7fd56748ed7",
-    "scripts/ci_make_cases_selftest.py": "e3ed839905f0238da92db6a0c8c50f24358372b4a2a1d30e2d08622f5271c78f",
+    "scripts/ci_make_cases.py": "8d136f2aabde18c96cebdae5a99fcb5566ca10773a38b9c86d2cd84ec1174733",
+    "scripts/ci_make_cases_selftest.py": "a417e2127429083a94540a55e7d146102eba52fcbea5df2dbc49a9c25d98623c",
+    "scripts/ci_make_walk.py": "74d02f943c9834aaa73ef7fb8907ae38e78112b94a071a6723b1dcf8b20790ad",
     "scripts/ci_manifest.py": "b17e183dc920173abc84b38cb6af2eaffee5b609a08b924092010e0f55f7dfa1",
     "scripts/ci_manifest_selftest.py": "acfd08393cb4c73e33111e93845fe65cdc116c9f0a30687c8761155e8cd3b037",
+    "scripts/ci_python_walk.py": "bacc4e5322610268aac4efef75bb82db9174b35ecd217acd078329182eaee7fd",
     "scripts/ci_runtime_evidence.py": "82272f5e4c19ddf238f173ae378d1222974029300f944ac1156e8a7361271633",
     "scripts/ci_runtime_evidence_selftest.py": "4eee4ae31fa0b812717298137dc6a30394f6b2c80ac73408d2a4d798d80bc218",
-    "scripts/ci_runtime_workflows.py": "ec8788b3b4779678dddc179993caf1417373dd8b0363944995f98809acb7a393",
+    "scripts/ci_runtime_workflows.py": "a6f654cb862861009d52149f01188bb2d89a284134408e415c864cda4bb01110",
     "scripts/ci_rv32_sdk.py": "ffcc5433d97209b00cac5155c61bc464a43a60fec49bce0330d81279e1df7cb4",
     "scripts/ci_rv32_sdk_selftest.py": "97bc5c8687de37e61caf833f4ec76d9a1ae57f3441e44541622625309f30faae",
-    "scripts/ci_scope.py": "bbc369c06a61700b772a47af851d575b03e429cd71109613c47bf8902fa2b860",
-    "scripts/ci_scope_history.py": "77204f6425a21537dfda3d07d2502cfca0f41425ab1904a0f3839f7944c52a57",
+    "scripts/ci_scope.py": "964b8c7428c1a17212742d740dbc870e12f4a557452df6071743e85bf3d102de",
+    "scripts/ci_scope_history.py": "145b410f2e12cf06b64abe87228d3d230722c98615799abd3910858c837799c8",
+    "scripts/ci_shell_builtins.py": "a11a2b7e9b20af59434cae39f539830b481d660185cd6ec1994064ba069d34bf",
+    "scripts/ci_shell_walk.py": "749cc4e45e74df3e476a34ca86a60bfd962282f51283d6b9ef4cf8c1c2f329db",
     "scripts/ci_suite_collect.py": "20b9fb220ee56a6a34105d2c9e3828c604eb508776951c87375805405cd2e2e3",
     "scripts/ci_suite_collect_selftest.py": "6d9205fae961a53187b0ec387a003d115f085aa40f654e6828cce369502c55c1",
     "scripts/ci_suite_pieces.py": "b53c97f4bcc09d08c90b3cb21a0ee6c8ec2f0e4bb5f7053a451f78df798d9eac",
-    "scripts/ci_suite_pieces_selftest.py": "dd6d9bed213fd03d2062503ab49612f2fd41fc0c49bbd1576a9fdc05e40cb3a9",
-    "scripts/ci_suite_workflows.py": "a816605417bb999e7c4a55523c956930df5278be9598839bc6ebc2b05798d7d7",
+    "scripts/ci_suite_pieces_selftest.py": "dfab416b99187433a7157d1329f7ef4dde7256e3f1d9c37a99f67ecdd3fb4784",
+    "scripts/ci_suite_workflows.py": "83d7cc7f2738926e4423f5ef5d629a3f2016bfb721cdbc174a654d79fbde1a11",
+    "scripts/ci_syntax.py": "ffc2b392e886d0a2196a6191123bcb3cc78eec437b3fdd026e75e7da15e79259",
+    "scripts/ci_tool_inventory.py": "7054d5944a58cb3829d3e8df3a644ab886b53b0ad1c9f7865fda7b736a8a06dd",
     "scripts/ci_workflow_plan.py": "4d98b26611de437e6b1879543fb2ff20d041e1932434af3b991a5f644e08d933",
-    "scripts/ci_workflow_plan_selftest.py": "9efd257db3a9e414b03ee3bba9bab93706d975c4a96ae26183cece0cefe3dee8",
+    "scripts/ci_workflow_plan_selftest.py": "c1588fc317c9713450697991e11e6c438efb2823d92cf352097fcf358f6abc41",
     "scripts/code_quality_scope.py": "4497818d6444cc1ea7aefc002d1b32675f206e07988cbf6b19708b08409de14b",
     "scripts/docs_check.py": "3c1359e6e9e72734ca780c4dca65ed6bbb0cba6aed37b86dafe012c3ec9ad081",
-    "scripts/entity_shape_selftest.py": "a7069c49e07d21fb5e19a174ce6e8f89458185a90c5bbf6b0e70580a9ab1b0cd",
+    "scripts/docs_inventory.py": "a9604e8ed8ee33af7ced43e63b91a228bfdad5c15590405b6082cfc77ceca2b9",
+    "scripts/entity_shape_selftest.py": "5542510b73e16d1c6f81363fb49cbc3278bd397af4438298708d7a1e63a2f8f1",
     "scripts/gen_hdl_reference.py": "71012ddd058d47932adcd4013fcbea4078cf71e24f9ff2b4415f063e8e9fb84b",
     "scripts/gen_hdl_reference_comments.py": "0fb94acdee7473d2ee02f4f663a78c6614b593533039489c1493b7a41c0d68fe",
     "scripts/gen_hdl_reference_selftest.py": "6f808a510e05ac943125d9dfc19ccb0abbe4565df67af3d713332eed72720a6a",
     "scripts/gen_one_valued_table.py": "e7bf3ee9b8394f17ccce31333e89cc8bfb75bd460681fb198cd55613fec04230",
+    "scripts/gen_register_reference.py": "b6a85d4d61ed6559f6bd25b57ede6e751b6cd2b3025867bee6cd59baab0f4a00",
     "scripts/gen_toc.py": "31983930e622d1b6b833781911bf6295cf828b2ce7875915671e7a6d10ac781a",
     "scripts/gen_toc_cases.py": "8a23ea7e029c2ee7193f057ee68415276c30e3465dccaa31a77f67c8c1732a9b",
     "scripts/gen_toc_closer_cases.py": "ae15ecdd49fac916b2bbfbb24044b775390935c47e04a53de87aba24c07c5c26",
@@ -115,47 +137,80 @@
     "scripts/measure_fail_fast.py": "2f237ae5839ecfac90c9754970e51d68223ca1b635444d2ff587d89104eb115f",
     "scripts/measure_fail_fast_selftest.py": "399b7201c69b81501018567a3f293441d33693271a39bfe3f59256bfe4ed7f22",
     "scripts/measure_naming.py": "72ba179a94942c2f861cdac21fa8d20068815f98c595936bcd3b1739326b8c29",
-    "scripts/measure_test_evidence.py": "3cd7510a725e172eeb7a3ed9ee861978e78d00ec94e8f4c9080e8063395421d5",
-    "scripts/measure_test_evidence_readers.py": "58aba60471256eaafab31a2765151d80ebc8c5689b5c4875e311710dac84c4cd",
-    "scripts/measure_test_evidence_selftest.py": "c1836e531f0e72431373ab32a655983be70f287ace023acd1134dbc129e9eafb",
+    "scripts/measure_test_evidence.py": "093ddd48ef10f9e1cb00eb90c1365f2a94fc98fd837c7a195c6b9c0967336b6b",
+    "scripts/measure_test_evidence_readers.py": "114f2d383df97140e6551aa9411676084aed3566b1ff2de1e0841d4e606683ef",
+    "scripts/measure_test_evidence_selftest.py": "6939e523be99890de413d4d976874cb0b70a0fe63cfd9a443a0ad4709116988e",
+    "scripts/mutant_stage.py": "a23d18198c7ed84b9c42f37da723523f89c446f9183fe4b619b0125d25cd0fe9",
     "scripts/nvm_allocation_table.py": "9f6ef0c68b59997da4eec67208185902a99d1cd9c97b2040077715bd1a9c57c1",
-    "scripts/nvm_contract.py": "0099b98113c0eaacea982e8c2d1d2b40c98f689195ddf5179b1bd5a09f87f2d2",
+    "scripts/nvm_contract.py": "7f57034d8dbd3b6bc6df60982ed494e5aac6c29dcfbc2121ea5fb9d245211c35",
+    "scripts/nvm_format_32x32.py": "849331d17ff10f2fa34eead4fbed3a133c30ebbf88b570d3cab9246b6734cd64",
+    "scripts/nvm_format_32x32_tables.py": "776577d334b8491f7ec5d54e0fcaa721220ba4a0272921d3c57ec630f3caef70",
     "scripts/nvm_klj2.py": "eaa31c5956a6808a2bb94356cbb35e90074942134196dbf446d37b65f5a1c913",
+    "scripts/nvm_klj3.py": "6f058de55a9acdfbf3fab14035a8a1cba4d4d762821eaa780f3a8e061e57ff0f",
+    "scripts/nvm_layout3.py": "bd8daa824a427088ce72f4bd22bd4a3b590f86381213de21d1a229321af2db16",
     "scripts/nvm_map_checks.py": "c58bc16c5c589671db766310acd698648baee0fc6b73e40a9dde4731fdbc6fc6",
     "scripts/nvm_shape.py": "cab1dd63ed12be01d3607124b06000088aa51544e31b819af4ceeffed4141304",
-    "scripts/owned_process.py": "7f9baa96ab443ae11b70969daa7c00b78349a52839bd61d49d3d518f802f9683",
+    "scripts/owned_process.py": "a1742055f9b81fff9f4167e12d228961d4faf4ee3a759cfa30f206832a23f395",
     "scripts/png_artifact.py": "a68fe3cc7ab3ec2813c9efe5d8e6da0fafe734523570110ac7464e87b0a26c5c",
     "scripts/pp_srcs.py": "af84950a79c2ac3c8624d60a3b62d14f0256029f3d22c3129f10fa1556485366",
-    "scripts/process_test_support.py": "2158fd48fec71ef2f0e81afd4ca675831797377621ad0aa289fffebed16be7e7",
-    "scripts/run_all_suites.sh": "c4309d6e3fe7dddbeaad2983ec6b03275a2838d8fc0078b4162a7f5b47a957bd",
-    "scripts/run_litex_sims.sh": "91299632461ecc67f6681def2d6ed50cd92bd5d34e493ec29bdba5c990b11d36",
-    "scripts/shape_consumer_inventory.py": "1c1b439da8d6fa1a08551bc658b1573b02160fd32042828a1ae8e7af95ac3188",
-    "scripts/suite_shards.py": "bebb10ede436a2dd291bdcd2ceb396ae7a16d1597d88ae798bf6f98fa39b6bc3",
+    "scripts/process_test_support.py": "60d3da6ddca105721a450c7fa7564ef3ad10c70d44699f0fc0b87a441d732fac",
+    "scripts/register_decode.py": "3a90871561b8c945fe0f78ed232b08d4c8a78e5aed791d1273f3caca0df10e77",
+    "scripts/register_diagrams.py": "e0df1d85d3c93a8a368d9c29e35dde333643b93bf1e9e4f318828642e2409549",
+    "scripts/register_fields.py": "16e148b775601eeeb12c6545f0ce9adadf24080f393653f80e119713832d023e",
+    "scripts/register_page.py": "c6c3d67ae7bd8fa8e4d6815d31a5538ac2bc3ef888ed6676c328c49f8fb0fd39",
+    "scripts/register_rtl.py": "f6c9cd0f8a9117f87456a5f043d32da077f7d26374cbcaff99df8e672e58d565",
+    "scripts/register_selftest.py": "ee678db9d75c318e85dd5fd4e2d4be4b4c1280fe427b8abf7913be5dc04d1241",
+    "scripts/register_sv.py": "cb221bfe374dd08332b401f551c01689217f2bea900ffbe80cddfb4786a2e597",
+    "scripts/run_all_suites.sh": "d1acd5b38dabfdb3ab0fd67b97ed44581b082f2f21bcebd062fb67cede04a875",
+    "scripts/run_litex_sims.sh": "25cfdff483e544bed60156723021fcaba49ee1b94f46cb534f5d8a063102be88",
+    "scripts/run_sim_pool_tests.sh": "e064940ba8f099a3954e1948f65f0f79b2f60c58f4c9b3b36a594d55e1403523",
+    "scripts/shape_consumer_inventory.py": "95225c1598d9e2693e7cf48d4ef8e389ca059e6dd3ac88b8bc43439d31ae104e",
+    "scripts/suite_shards.py": "d79cff46368600b15107a0bd8a1e8e32b13e8a7ecc70cf745bc19c1b79ff6f0a",
     "scripts/suite_tally.py": "e0b81c18d78d6e631d4ebdb5fd2304dafdd1f183a8ecc9caedd8c22293867d3d",
     "scripts/suite_tally_selftest.py": "bee6e7595d6ac4c37b2b81aad3278653ef6c5baacc347945b8c1206e70b26734",
     "scripts/sv_ports.py": "ac078b64144afc94ec13d9ce8a721b87b205b8037024aad657d8f9fcf60cd1ba",
-    "scripts/test_suite_cancellation.py": "2a5de7dd5e07b4be00a9ee5cb5cc8b99e29cdd6189e6e4cb3c2be5cb6c1825d6",
-    "scripts/yosys_shards.py": "c138978a8dade057a2861e64dcf27b8cf4c0a91423564430f925bd51b17437b2",
+    "scripts/test_suite_cancellation.py": "7ca21a7755fe73c13d4beeab49ed8667817f584865c2014cf0f39d92da2714b5",
+    "scripts/yosys_shards.py": "5c7389a5c9ae4dd984783c86b23e12ced601c18df13f604aaf8be8e389f60d70",
     "scripts/yosys_tally.py": "e22346eee58de56594cdc6c419d2f4edb541f12efa3b60ca475c565094096bf4",
-    "sw/builder/endstation_builder.py": "84878e539e61c1e2f1f057c63ea390ce6e707d475d1d68d4816ae917c9e3fcc6",
-    "sw/builder/test_builder.py": "e6c3c1097eabb3836d2c40f61f25283afabe09e947fd40568e227790987745dd",
-    "sw/builder/test_clock_contract.py": "72b872129176fa5febce098b6c9e24721bdc21b29180addf4169745279b453da",
-    "sw/builder/test_declarations.py": "36f78e0f9c355f98f988ba18aa9616d94ef72dfc7db17f84224a85cad216c440",
+    "sw/builder/endstation_builder.py": "971e00a888bac198b4111e43016bea9d41acd7a613e51d7007b9fc6340696d47",
+    "sw/builder/test_builder.py": "42fb7f8fb07948b120a7f0d5774ddf4e9087b3a4b0b1835c556fe468c8c1c01c",
+    "sw/builder/test_clock_contract.py": "203aa6fe18204ab7c04d0e2cd0eb911f138d26851be818ca0f57cc47df9515d9",
+    "sw/builder/test_declarations.py": "0b73780529c2a8d2dddb4804285a0972aad657c86eb1b6d2c990a7f91656063f",
     "sw/builder/test_firmware_compiler.py": "afaf37bf3eb4b77e3e9dafe6d92557c38c087dd713d4adedc79f325ced25a308",
-    "sw/builder/test_timing_grade.py": "93a4b2bcbe9f8c074de8a996fb2afeaa1b7b2c3fd70e19cb08a46a02340cc6a2",
-    "sw/firmware/ctrl/test/acmp_mutants.py": "b34475bf4cc9bc26a891f0e541102c38dd185010c98e963f4fe70fab43644148",
-    "sw/firmware/ctrl/test/acmp_review_mutants.py": "e487811dabff4cd846fda44436eaddc4d8f489e1214251e7d7d4060338fc1848",
-    "sw/firmware/ctrl/test/aecp_arms.py": "33c3c60ad505af511d0c9fdc342743c85deb519ac5f3f2919b7c31035792915e",
-    "sw/firmware/ctrl/test/aecp_mutants.py": "b3f94ef03f97cdda14462a70f363e91f018f61d8170757ebd05278e0b6bef469",
-    "sw/firmware/ctrl/test/ctrl_arms.py": "8e277a85f472f2d1d85d8ec3b4998bdd38e8c36bd7a4164fb48a8048ac95cd87",
-    "sw/firmware/ctrl/test/ctrl_boundary.py": "4f8ab247cd2651565f660aef08a83b1fddcaa962140234acafed369f03a68754",
-    "sw/firmware/ctrl/test/ctrl_build.py": "b397c2f30d79e51729a66ee66aa4583b3b55dba5e97b5615a881a4b87a805e7d",
+    "sw/builder/test_input_loopback.py": "ebde1381fbaea42d710bd66e0afee3e7a71cc15d3154d46c6fd2e6c8cda858e8",
+    "sw/builder/test_timing_grade.py": "654f2714ed09dc28f6729d34e7a05a1950f800b6426560dc8a8564b524ebe0e4",
+    "sw/firmware/ctrl/adp/adp_entity.py": "c25c50618798991fcc852cd7fbd69e125d10f9269ba6b198f5787f66fe2c7053",
+    "sw/firmware/ctrl/plat/ctrl_plat_gen.py": "5f84829c06216e9325b6e23f4f8b43729a49e4c2ccf00b4b7bdf6e0197546c4f",
+    "sw/firmware/ctrl/test/acmp_mutants.py": "1b19e3b18a8d0f3f25ccc79362db9b362d20db31800e70d515a406e993ed2043",
+    "sw/firmware/ctrl/test/acmp_owed_mutants.py": "9212fcc8cab8e3fa03f550de799713196e2c97c01a851df66771a1c9eb97b19b",
+    "sw/firmware/ctrl/test/acmp_review_mutants.py": "ede2c87de6b5b78891ea671966431270653e16616541528be49102e9cc4b5c82",
+    "sw/firmware/ctrl/test/adp_first_mutants.py": "18e38c20950b7ca43b4bb7f082add7847bd21803fe1fa830d8a32ed941d58c89",
+    "sw/firmware/ctrl/test/aecp_again_mutants.py": "b89fc1188f5005b23329dd4c2f928fbdd46a282c6a3c55c0914eb10aaabdf1a9",
+    "sw/firmware/ctrl/test/aecp_arms.py": "01c16bca31a585eee91e95a5a95b5fb7c86f10860150afe6219d138d5c019f75",
+    "sw/firmware/ctrl/test/aecp_configuration_mutants.py": "2032c71cd553c8ff1c92e5702cfc7186c55689c4e9a9944f3250bfb8198a6272",
+    "sw/firmware/ctrl/test/aecp_face_mutants.py": "90075264455c2572bd2616270303849485032ecd58065914f11071a6a8195971",
+    "sw/firmware/ctrl/test/aecp_fan_mutants.py": "333c1de3fa23a1f1ab1f23cc619059d395dd87f47b8958237492cf79a830969a",
+    "sw/firmware/ctrl/test/aecp_index_mutants.py": "42f4c56662fefa83d0d26961a5ce28b094775553e27d4e07dd6a0292fe801ebf",
+    "sw/firmware/ctrl/test/aecp_input_mutants.py": "c5b86d0440319753c63f3e91fa40b81776157a8ee24627f5742627332eef8311",
+    "sw/firmware/ctrl/test/aecp_map_mutants.py": "d9b2a7d33fbe1a59f4648609c8b21c0e8c9b93bdba86513008cc6069432d9024",
+    "sw/firmware/ctrl/test/aecp_mutants.py": "2c6686a820ce8f2c4349e41793a552887a8b73a0b97b5631193c4c4b0d94c6ff",
+    "sw/firmware/ctrl/test/aecp_notice_mutants.py": "83306c84fd211c89d3e6b7af38b41b45a206584f40e751b161b79b3695d13273",
+    "sw/firmware/ctrl/test/aecp_output_mutants.py": "7b253acbb3e3178223776324076d5798387da25e16bbb66fa0c1fe338886f194",
+    "sw/firmware/ctrl/test/aecp_owed_mutants.py": "1a5e13ddc76ddcbb640cb55c5c5791c429e1ee3f54add21946b320685d476611",
+    "sw/firmware/ctrl/test/aecp_reboot_mutants.py": "aa640c8950fac1a118033af072d83aa1e616ffe003aeffef4836c9581f44c1bc",
+    "sw/firmware/ctrl/test/aecp_registration_mutants.py": "88a929a810ccd9b6e9f7eec12a00cc02403fae07356a60eff654a1e6c1756d87",
+    "sw/firmware/ctrl/test/aecp_retry_mutants.py": "c9e90dcedb176deb8d0fb44ebad01767ad9e6ebddbda0466fad457e9dc7f294b",
+    "sw/firmware/ctrl/test/aecp_stream_info_mutants.py": "73ee3830dc7c9798b3df9741950addfb32d760a9e066b1042c78d0215490aefc",
+    "sw/firmware/ctrl/test/check_rv32_flags.py": "c7be1b2a5d5d096525dec1e3ed5543ce039f24272ff495a057ac046b78622a12",
+    "sw/firmware/ctrl/test/ctrl_arms.py": "d9266f209e3d5cf06041fe545e782095697e9f06299bbde35a43e381baa30d80",
+    "sw/firmware/ctrl/test/ctrl_boundary.py": "37ae62c80b097f688377ecb1b0714618fe9f57b166648358052f8c30aff561a3",
+    "sw/firmware/ctrl/test/ctrl_build.py": "843bfa31001c5996eeed7e0bbb9b2e8b79c2e27b03ad4479ae69d21e010b25c3",
     "sw/firmware/ctrl/test/ctrl_capture.py": "042309998d3df72df1cc780f2a2fdfedc7834483b4b9f5d28c79bc02f2acbbed",
-    "sw/firmware/ctrl/test/ctrl_configs.py": "489d127020c0fa1eccb67422fddb6a327d19fefde43367fe9fb21af1e68d7127",
+    "sw/firmware/ctrl/test/ctrl_configs.py": "6d83930bf6af2ab057bf3a47a5f3aae4aa55bc945c34cf61b6a0e1f9053acb28",
     "sw/firmware/ctrl/test/ctrl_expand.py": "56b7e65faa96276c8a003235077e5198d0475da18b63cf3fdebfe993fdb4cfdf",
-    "sw/firmware/ctrl/test/ctrl_image.py": "2529f555d1d4cf68b76f3a21c0f230f2e861f8d8180d9fdd6430b802fe4fd180",
-    "sw/firmware/ctrl/test/ctrl_mutant.py": "8eec84198a837772d1f46b8168b85e0dffe5d5fb2f66c29d8da242edd14c0dff",
-    "sw/firmware/ctrl/test/ctrl_mutants.py": "ed47898de7bd7a573ed62a554e0b6c590fca4eaf1d44d70d358763ee67c8cf24",
+    "sw/firmware/ctrl/test/ctrl_image.py": "712b56de7e9659c2f8a295e53d0f2a908828475569e15d33938a555b6846fb3d",
+    "sw/firmware/ctrl/test/ctrl_mutant.py": "c34aec4e323c27c4ef54b950a6ae55f47f75c7756f4fd71977f5c51ca361bd61",
+    "sw/firmware/ctrl/test/ctrl_mutants.py": "714514f1d4821ab1a70fc57903b86a0c5172f488fdecac013ef5341db4428f92",
     "sw/firmware/ctrl/test/ctrl_pin.py": "72a039bb7b5eaa2a629523b7492fa25526980006c6f8b5fcc430c2fe0feb7c89",
     "sw/firmware/ctrl/test/ctrl_pin_bench.py": "b502ef220a48821e936fd383015eecc30ae43e0f31b07401174752a650f4feed",
     "sw/firmware/ctrl/test/ctrl_pin_env.py": "b4269c38b81bf1440d905792b7a30e700637e59df409b1f264e8cb560050b9a7",
@@ -163,74 +218,103 @@
     "sw/firmware/ctrl/test/ctrl_pin_store.py": "bd16efcd2704a0ae6a0218dbbc799bdad8f8ce7186f3a0c336306c998e57aa04",
     "sw/firmware/ctrl/test/ctrl_plants.py": "f8240958e3f542b36986ceca548198134b69305cead13b9839e484a2f82a923d",
     "sw/firmware/ctrl/test/ctrl_reuse.py": "859a2909be1ac4051881d78e76f2ebd2f7db0613b2ac7f126aeb46c7f131ab1c",
-    "sw/firmware/ctrl/test/ctrl_runs.py": "295a2dcedf704cdd25c9f7e8bf11c49b053f78587116d8718a26d916390dfe3a",
-    "sw/firmware/ctrl/test/ctrl_service_bounds.py": "12681cb1867131055afabe4edb8579e0eed4380e8f241d1c1cc8afeb4c1b0e27",
+    "sw/firmware/ctrl/test/ctrl_runs.py": "af5715597432b5d2fda64db637663550c9b66738f4d43de8b58c7130c2bcfa11",
+    "sw/firmware/ctrl/test/ctrl_service_bounds.py": "5fac6e2c716d32e8f387287a96651908091f9072a3076a7c9d9a781fcc1f4556",
     "sw/firmware/ctrl/test/ctrl_shim.py": "cd3dcd3eeadb0c74d7ce3093dd65feb76ca4dff564458ca4eda0b6901a355747",
-    "sw/firmware/ctrl/test/maap_mutants.py": "83977663a2ef5dab75d76cc0e6c41079ca1c62db45de0d653590c2726e47fc3a",
-    "sw/firmware/ctrl/test/srp_arms.py": "1d8cb50ee993d3783fdc15982ba2d0b421566d8993a809fc01471503adf2a070",
-    "sw/firmware/ctrl/test/srp_mutants.py": "9b65cb2c231997691ba790d749f9b585cce836145e3d2a3c55ebf4fc3c4dbca7",
-    "sw/firmware/ctrl/test/srp_pub_mutants.py": "16dd08132ac7700fcfeaf3ae00bd991cfe9220f6a76525b6851f9a6bdd981f82",
+    "sw/firmware/ctrl/test/loop_step_mutants.py": "84c9ea63f8cd78328cfe8d9b499238853bd033684a4d86b4414983b570c54b81",
+    "sw/firmware/ctrl/test/maap_gate_mutants.py": "23377badbd6d02a321b511ca30e3884fce8abebf176f9603340c7a54dd8fba8c",
+    "sw/firmware/ctrl/test/maap_mutants.py": "b9af2435ea96bf0a132e7a5b8a77774ac852dcbfb9995e99a97ca6152f718484",
+    "sw/firmware/ctrl/test/mbx_dma_mutants.py": "ea279d70f6e2a8c7c19af437dbca1ef89979aafda97023db13f65feb5fa71cbc",
+    "sw/firmware/ctrl/test/plat_arms.py": "fe9444e9c613aafc49db5e77fe70ab568bab6ccaa7f0ea1614549c4f41409ee3",
+    "sw/firmware/ctrl/test/plat_mutants.py": "c872d3c34a3a1dce4b584b64d123fd079144d3d05aad40ece98902cc6791560d",
+    "sw/firmware/ctrl/test/plat_trace.py": "e11c6e4db7184e2ffd7accbf419d518894536cb422cfc5cc02c337fcee6abdb8",
+    "sw/firmware/ctrl/test/sink_mutants.py": "b9e8dc6e880d5bf1ee61359d4f60a4dbf4c3dfa7ea66efa89a3b478862968f7b",
+    "sw/firmware/ctrl/test/srp_arms.py": "e323b148f41499a5fbf20beae0abfaa96bb225158d60f4f8b927815fa328bc0a",
+    "sw/firmware/ctrl/test/srp_compare_mutants.py": "75b1a2fdcd6c4adc131935eaf94a3646a8eedb609395c7a3c929e2f1aa98905a",
+    "sw/firmware/ctrl/test/srp_deliver_mutants.py": "426f0b4f84a3c02a3e7539b1b5b839bde1f06c22912afa30a9183c5c9234199d",
+    "sw/firmware/ctrl/test/srp_drain_mutants.py": "624818d1e57a35eddc009adfe0eedd694278ed9edfa06d9fee404380a1c29b47",
+    "sw/firmware/ctrl/test/srp_early_mutants.py": "9e421ceddc2eee16805d239f57a30f2550851116da67ec0aa41fffa286a11204",
+    "sw/firmware/ctrl/test/srp_kind_mutants.py": "70295ffce1300178d1947e7f1aa71e3d23b6b6aa592524bb73b67ebf4dcafc25",
+    "sw/firmware/ctrl/test/srp_lane_mutants.py": "8c09cde5d520aaad010eb6c71587335b2613909f4983b6ab7daee6fe82f2e932",
+    "sw/firmware/ctrl/test/srp_link_mutants.py": "5bd76a40bc9995fc2846009dcd2bea9988ccd39c90874f35a13daf52ea54303d",
+    "sw/firmware/ctrl/test/srp_listener_mutants.py": "4a1cfb6fb8745e118650562ce5b1abf16c6bb80588a6528d556bc93e83e29b88",
+    "sw/firmware/ctrl/test/srp_mutants.py": "88d3c2167f7b844b810a486c256eb801c8f4a1ea282770223aeaa65175940db1",
+    "sw/firmware/ctrl/test/srp_pub_mutants.py": "cdf22c73ee6ea5bb175972286c98c51e18a8287de87988f8bfc8f8e66e59a514",
+    "sw/firmware/ctrl/test/srp_reclaim_mutants.py": "a16d4e0bad1f11cad80d3eece8b24c053c363c75f3f365607bdc9c70ad96ecd9",
+    "sw/firmware/ctrl/test/srp_reopen_mutants.py": "b58e407e543f7ace43d2076f8ae3fcca12e6d0cdb981fcddada239991c905a66",
+    "sw/firmware/ctrl/test/srp_retry_mutants.py": "4fa55f30cd40e0301ea8bf888bf4cf169d0ca839884e6301a34f0f0f64d9f995",
     "sw/firmware/ctrl/test/srp_reuse.py": "df24f26d4c3f40ff91777aacf9282bdf4ac96bcebcb7bc4176a59cfe09537848",
-    "sw/firmware/ctrl/test/test_ctrl_firmware.py": "688f7b0138251c58c769bf284e8fd10fb2dd8df0cf380e4983046172b7770e1d",
-    "sw/firmware/ctrl/test/test_ctrl_firmware_shards.py": "ace9ad3f2ab0b235153d9595210b66951696cd9bee05381a7f5ce37cff5bc360",
-    "sw/firmware/ctrl_nvm/test/nvm_bench.py": "1d39ad0605d33f4d746123351f492a97f99365d0c2c01f3a4e4a6d6c9b218cc7",
-    "sw/firmware/ctrl_nvm/test/nvm_fixture.py": "a6321436ea726f7ff3c81ce5c384dcb03f7af2f999d5973f0a8708a702ffc414",
-    "sw/firmware/ctrl_nvm/test/nvm_mutants.py": "e7c021b6aa784a4b6ebc2b11ad2eed320c5ee65cf2bb03f6912c41c43587f41f",
-    "sw/firmware/ctrl_nvm/test/nvm_rv32.py": "093d74781688a68bd49f461fe96ef77edec2685cb605ef214a938ce81561b439",
-    "sw/firmware/ctrl_nvm/test/test_ctrl_nvm.py": "db76e54040c0f26e2a28362b157557f59053b8700c0011332438346ff9adda09",
+    "sw/firmware/ctrl/test/srp_talker_mutants.py": "c6cb92ddabd3182620bbfdc0c76282c87632f43a8e93c8075951309651302f40",
+    "sw/firmware/ctrl/test/srp_transmit_mutants.py": "1167fb533e86f701737a71fac81a703d4c8140b1db6e6ad168081d93b6d98010",
+    "sw/firmware/ctrl/test/srp_wire_compare.py": "495d5db691652df2f5172f20e5fbe0a8fcb34b01635ee309a7a1738a9bb08bae",
+    "sw/firmware/ctrl/test/test_ctrl_firmware.py": "b4dad2981719a66eabf39dfe04e0ac436ece3ac7fff4980dafae42f9d0c73fdf",
+    "sw/firmware/ctrl/test/test_ctrl_firmware_shards.py": "ae60f52abbf5db6c7317a656e282c8dcfa9a3506ee2b6659390aae98607a3214",
+    "sw/firmware/ctrl_nvm/test/nvm_bench.py": "9b97bb06ac78fa57d3d13bbe3432df324a89611e3bcb5959ad2953333838b93c",
+    "sw/firmware/ctrl_nvm/test/nvm_fixture.py": "55db5c1c5edcdc034d23a5937e27b3a489e113ab859c4bf3abed197ff5585955",
+    "sw/firmware/ctrl_nvm/test/nvm_mutants.py": "f197ceee61a38729fa4eaf6036e49a1c5a0fdc4bada6fdf79c1ae8ab65004d4c",
+    "sw/firmware/ctrl_nvm/test/nvm_rv32.py": "66991f9f19ab39105c8fa4dda0007c5e0a1374f174542e327f58b1394f90e9aa",
+    "sw/firmware/ctrl_nvm/test/test_ctrl_nvm.py": "88c47d3013da3bfedf043839fbc09f08f80e4f2c0282933b6c8a1c7c5d7e3927",
     "sw/firmware/gtest/fw_coverage.py": "5aaacf79ad807ea5589068dfd5f2d4985874507f173233dd2468ee675c2f16a0",
     "sw/firmware/gtest/fw_coverage_selftest.py": "14557e7449a161020bffb87e5c14999673decdb98ee6c736208dfef9502aad26",
     "sw/firmware/gtest/fw_gtest.py": "f760edf3ff43b1144597635323983ef6b2ac05860d5e306ced8bf5f875abcd36",
-    "sw/firmware/gtest/fw_rv32.py": "d6668d68d95bfb1b36e09adfda70e4d8132a0877a877628ce2b333ff9f8ac61b",
-    "sw/firmware/gtest/fw_rv32_selftest.py": "caf11ba221ade3a7fc7d41b4295e59480e8494964f3f2cb5a380b4385a1b3c8e",
+    "sw/firmware/gtest/fw_rv32.py": "b839e3e348066f6da15b989c50ef3f79fbcd5bd9ccd4f48b1a3e0bdb4ad54335",
+    "sw/firmware/gtest/fw_rv32_selftest.py": "9785e6b9392e5153586f933df4336200471aa9d389e1bb634923821b92c2ed07",
     "sw/firmware/gtest/tally_selftest.py": "b9c41af743b95c06fd6c841e2f5efc318ca3e96319e72d2d47bb18ab3f33b691",
     "sw/firmware/nvm_hosttest/read_fault_cases.py": "a33ed8984ef84ad4e237ffb14b9a0cbd8a48c26331f731d74a57870266d924f4",
-    "sw/firmware/nvm_hosttest/test_boot_walk.py": "3e2fa485c35c4b5471e52e224be255b911cb131e401097061c391205822983e3",
-    "sw/firmware/nvm_hosttest/test_disabled_writer.py": "445193e50b225c26d59c4cd588da58acf510d08d67d7197779e0b26812eaea37",
-    "sw/firmware/nvm_hosttest/test_nvm_firmware.py": "6ea367e554858040c8033febe6a90664bf8ef5a5384e6ae4c4e9025ee3a75ddb",
+    "sw/firmware/nvm_hosttest/test_boot_walk.py": "7c0deb4529e0a35f9173111f16217df3fa206aee780b8e3f901154180ed4907a",
+    "sw/firmware/nvm_hosttest/test_disabled_writer.py": "08a65e5692bd4f3e12a2f52830bd7ad5b66c3c3b26c429241e489a9e81b1518c",
+    "sw/firmware/nvm_hosttest/test_nvm_firmware.py": "f222c59c5649bd5711236b246418e2857ab4b7376c53bb1aff6a269c5ab2bc60",
     "sw/firmware/nvm_hosttest/writer_restart.py": "69090b401421968be3bd1380eaf48c244ec6f5a8ce57e7dcd3406f7e72d025e8",
     "sw/litex/boot_policy.py": "b305f5d5e5ccece45daf1eebb7cc37661cc68b1307a2d30b529abe73ad00a9fe",
     "sw/litex/check_gptp_owner_pair.py": "abadf68ddf2e181d365ca7c66a34f9603957214fa59c86594aad9a1893d22ffb",
-    "sw/litex/clock_constraints.py": "c23112045cd9a89ed18c45a9776d26652cd54fb2829f364f6aef67e230520c5e",
-    "sw/litex/ctrl_memory.py": "2a2362b57a85dc721bbc96707d657fa48510a8d836d7bf387a9832ee89f6e6b8",
-    "sw/litex/flash_map.py": "d24c0040eb938ab7942e8acdaabd4177b1f1aed42c9187042e19f8393a530ddd",
-    "sw/litex/gen_mac_tx_model.py": "79e2cb95f9e0477b485f462fd3195a494a1584562ccb99d2a7833feed2fa7c38",
+    "sw/litex/check_image_identity.py": "075e5fe0718b070fdc8192bb1d5519184539258717d8b249275801f8c3b33f1e",
+    "sw/litex/clock_constraints.py": "8b1e3ab20fd8797d57860e04bf817c11570be5f0ef23a6badb9fa927e77f30c5",
+    "sw/litex/ctrl_memory.py": "7287b6ed00d3023fb75358435450d04e0b677bd9db5788800126cf5504812ec8",
+    "sw/litex/flash_map.py": "cdc39fb5c301e5797ab56b7eb9da4d28bfe1f76e1f951ecb9d52566beacd3438",
+    "sw/litex/gen_mac_tx_model.py": "32ef673e25e049fe83ed4c5b44276fa5de9a7ca948528bcc42b81e184c41bb47",
     "sw/litex/gptp_owner_contract.py": "51424168d36a6b2585cf94316d1dfee7bec93662a187980a3f15edf22da1a410",
     "sw/litex/iob_pack_selftest.py": "755b6814d7407ad68a368d8ab4b6ceb9aa130584aafe2f5f9fd1a691153f971a",
-    "sw/litex/milan_soc.py": "105961e57cc90ad7a8d695cec5ff34c04782ae6bd5534e439c93facf76f25d41",
+    "sw/litex/mac_link_status.py": "39ccbd96a47db2948e2f11a7bea4ca0ffe5a4004e7be90b8b41562711178fd32",
+    "sw/litex/milan_soc.py": "097ac7114dbae8f6aa363cdbe6fd99a7118b45ff6e45e0abf2f0920e0d40ca4e",
     "sw/litex/patches/0002-liteeth-gmii-tx-clk-invert.patch": "eb44cc0365eb2f20b8c76412032b080242c7daca2e67ac84f166976e5dd8018a",
     "sw/litex/patches/0004-vexiiriscv-baremetal-variant.patch": "cfbd904607759b1effec0705bcc501d821684c6cdddf4cedb2dd2c14eafa9ea8",
     "sw/litex/patches/0005-vexiiriscv-cacheless-litex.patch": "e464f6a7adf5c643961808f2dfadd00e4c431caf613bb9d71ab3be90f98dcab0",
     "sw/litex/patches/0006-bios-dispatch-hook.patch": "f1d235638070ca2008dc61cda0baf8fd708afbfd175f26d4a3de3c9e5356555f",
     "sw/litex/patches/0007-liteeth-gmii-rx-capture.patch": "1d26df59aa0bbd9285f84c7be7852a1833bfd88810fdfd002473e98ac833a20f",
     "sw/litex/patches/apply.sh": "ca6f1708b098058cc634cce8e5d67599b023d6ae1feb84ddcbb6abb0dc3e6f20",
-    "sw/litex/platforms/alinx_ax7101.py": "09597449c6d99b60b4495fa35e0d3b343e4be4e161367279c735f511f19099f5",
-    "sw/litex/platforms/ax7101_timing.py": "13189cb9e79f66f880158f93802509e7d316ee8d2f0a6e5b319d72ede1e08aa8",
+    "sw/litex/platforms/alinx_ax7101.py": "b9e4aceacabace27e56172f985eaad8d3d28feb2bdc54c7c956703759013ceb0",
+    "sw/litex/platforms/ax7101_timing.py": "31b52ce0dc60d0745620cb1ddad3eeaa1233d4996af812f2b95c6aba2dc34689",
     "sw/litex/platforms/board_audio_routing.py": "e6fb4cc75017c5034f902fc213ac577f1476a8f8712a48ea8da6242a494f7e27",
-    "sw/litex/qspi_owner_transition.py": "d95ab3da6fe18b2e505d5c3a4e25b7dcad6973d9d2b7e29f6feeccc98fdd3400",
-    "sw/mailbox/census_elab.py": "b439b3efde2bd7a019f97296c0bb005ded95031ae84233b6c05b4abaaa026a98",
-    "sw/mailbox/census_plants.py": "e7c1e6cfcd745bde8bcb88b19f2d31e3c26812e2123d0a65065acbcaef0fa8c4",
-    "sw/mailbox/census_rules.py": "9f8e85886a63eeca80f9492ae8587a5999aac28a9e7ba4baafd263e9d6d6c5a6",
-    "sw/mailbox/census_selftest.py": "3b2b2883176ecbc52584900ed59710d62e104f31031d1575ef127908c75d5f1d",
-    "sw/mailbox/gen_mailbox.py": "f7184bc0fc858c36f3c2bd03df7b632c2b1cab58e3b8a6982c290951ba3ef244",
-    "sw/mailbox/mailbox_emit.py": "e14d9eb010744522750fdbdfc41ea5f5edd3b10cd2f4d35b72edce3547485bd1",
-    "sw/mailbox/mailbox_model.py": "8b6054e1640aef721402477a52a4ff79a508393e41ac05ab9098681fbf26cd51",
-    "sw/mailbox/mailbox_skeleton.py": "741fbbbde3ec9a06065455b4610123d656933f401188e9e430d8008ebe05da66",
-    "sw/mailbox/publication_census.py": "ce29ced654427b368c082798e76cbbf2c07bd067e5d1a5664da3a0e95c416f4c",
+    "sw/litex/qspi_owner_transition.py": "22ab829c46a92aeb91e6ccd08a779ce917e9e70a2618ee0e54e63c517009da43",
+    "sw/mailbox/census_elab.py": "069b7fccde320a0f96b703ce8254bb4d8aeacebaefc652ff8b7116b551245639",
+    "sw/mailbox/census_legs.py": "f54d444d226940e406f6935c6fd1f91fcf185f431f39e3c884d8947e2b346d21",
+    "sw/mailbox/census_plants.py": "1881ed2453bbb34b5fa3230a1842744e6ce1a2dfda2c67a81b8c5936cec3f247",
+    "sw/mailbox/census_ports.py": "fbc25f1fa7a3e3543d63b18a9756d025c968b7c504e2e8ac2a80d8893bf37124",
+    "sw/mailbox/census_rules.py": "089d43288db3fab32a82b53ad0acf82e0e19d3ab1d884290cf1791ca5f01ee0c",
+    "sw/mailbox/census_selftest.py": "75183da5070c40fe1d52be02292937f49547ccb847cbf37b24362f1ff7d218b5",
+    "sw/mailbox/census_split.py": "f1255aa64310e83203758437bee83d098b339455586e26e40b94b768a52f7a57",
+    "sw/mailbox/gen_mailbox.py": "5224b4d73a4d88d061e87ec0d6f2e7e056b38392e2424307c6d6b75f3e7bf933",
+    "sw/mailbox/mailbox_emit.py": "ac10b4be6c48eb1a95b2384b1d3d52f73c8a61d6bae7fcf91690cfed2e73666f",
+    "sw/mailbox/mailbox_face.py": "a2e899d4d15dc3c720ef64ad9815c4d6a74fabe2cb5cbd754c54d4c10f66d222",
+    "sw/mailbox/mailbox_margins.py": "4d0e426d68227ea15d2f6f87793e98428432e28ceb1d029bd0301019eec0a15f",
+    "sw/mailbox/mailbox_model.py": "a331d36038cddb0cbf256c1e8a82efee300c76ea8bb196b34c558343f3070cbd",
+    "sw/mailbox/mailbox_skeleton.py": "54b9146f3f0bd765db3c669ba840c5e67979c2cc9a3cb52a3a70eee38959f1eb",
+    "sw/mailbox/publication_census.py": "0ba78d59ffbca258b89802b1baf12b8c9b8bda3509cf71866cb2590844c1e106",
     "syn/ooc/dp_srcs.py": "24a1eac22008ea9b82bef38724a44af9e35089919314a299341825eb90658080",
     "syn/ooc/ooc_tcl_arms.py": "08b5ab1abaab4af4c4c6d87229b0f39e3f82d98674f5391be19de60aff83f44e",
     "syn/ooc/ooc_tcl_harness.py": "a7af322bbeca523e55464c8427ad5dd920c41c1affd3d21f3b7c20d720fffc9f",
     "syn/ooc/ooc_tcl_selftest.py": "3bc26cb33a8b6ea5e7ea3c09a2064b27fe58511338aa186b7cc1b516119126a7",
-    "syn/ooc/pp_baseline.py": "6e3e76945492d17120b145e9f1e3b335cf6515db915597e777a25fc9727aad72",
+    "syn/ooc/pp_baseline.py": "3a04f7b1a11e4dcdc725eb0b71e5552f649e3d9618ae77d463f558cc02004c2c",
     "syn/ooc/pp_baseline_mapping.py": "3a22ff3453589be20167adbd95b67f1cb637cb87ac0509a14220ad10b892b207",
-    "syn/ooc/pp_baseline_mutants.py": "9f932e8f021e51c684e75b2a07786523442f5cc0fc03400227bcb215094c9d00",
+    "syn/ooc/pp_baseline_mutants.py": "876d6a7669e6882e994ceb683658fc7fc654fa347c9bf0ac4a26615ccf6c5d2d",
     "syn/ooc/pp_baseline_rank.py": "46f379fec48ff2195f00efa544f0d5f35030c920c16a4d4833b2dfb3d5e12fa5",
     "syn/ooc/pp_baseline_reports_selftest.py": "64a2a94ce7a9947b8c46a1b24d06a1dbfa5d9eb6dc43dc31aec2fe5d997bc8e8",
-    "syn/ooc/pp_placement.py": "59287fa26cffa2fbe75fa7a084e8942d2bf6511c6364367413681585c7a7e3ac",
-    "syn/ooc/pp_placement_selftest.py": "425bfc9e183372a993307295636c92bdf51adc481cda7feefed40d7ce57474cc",
-    "syn/ooc/pp_resource_gate.py": "ed389fd03e067b12b2d6c8a02981f24fcd530bca043eb9348dd0b55fdbeaa3e9",
-    "syn/ooc/pp_resource_gate_mutants.py": "71a4a2f221bc10ff845274a082c8a273fe28e51a3e81d284e16ab878e147fab8",
-    "syn/ooc/pp_resource_gate_selftest.py": "9e0ddcd0d9ec5ddd63e838b391ba9e7026d7e078e9c1c856d7dd42003035247f",
+    "syn/ooc/pp_placement.py": "183d774a39500008f9f1c1e03aac1144207acd2d27657f5c389f3b1625e2a9f4",
+    "syn/ooc/pp_placement_selftest.py": "2a056c6049b59ead5e2040f16440e8b7e16e15787be321a6ae94021b6363a9ec",
+    "syn/ooc/pp_resource_gate.py": "64d0572defd8a6e4f090fe6e1eca35fe7c2c136e4f4ec5fc3124cfaa3bca3fe1",
+    "syn/ooc/pp_resource_gate_mutants.py": "a6c1b4ee7444ac7a9a608b4ce23724de233c878af4367ad9c5435a12290a5e1a",
+    "syn/ooc/pp_resource_gate_selftest.py": "28ee9637d0f6f985a108e6825843597fde24af6f0947c0c1248f5e0ab1f2a87c",
+    "syn/ooc/pp_resource_gate_set_selftest.py": "507a0723da30b7ca51b8e15b5615ccb495a0fd3b35231e9c24363c97538fda59",
     "syn/yosys/cache_selftest.py": "e4adb2988a997d77828c49c3519b55fb10dd81db41c530bccbe97ab45abcfd19",
     "syn/yosys/check_tap_purity.sh": "25d05824dd9f68ee5330001196dcf6b094be1a3fc7838daea59bfef26e2bc527",
     "syn/yosys/enforce_elaboration.py": "bf54669c0b84ebcd16a307dd0ee50c7c8a54e8f5386e21f15f633d6f6f5cd040",
@@ -241,106 +325,140 @@
     "syn/yosys/ooc_selftest.py": "2ea6937ff7873392ba06d3827336148c872c681bc2701edf4b7180199676bd98",
     "syn/yosys/result_cache.py": "14df4806552e8e04a60eb2857bc5d70ac88e869233d4717b5d4cf722a7fcc771",
     "syn/yosys/rom_cache_selftest.py": "8e6479bb6ad6d759b41e03c072b73d49f3912830d59a792bc8551bd01d8bc0ad",
-    "syn/yosys/run.sh": "dafe8ae92a1f0095f37d61b7973c96b0cf769cd3f15a229fd44bc232b3dd8415",
+    "syn/yosys/run.sh": "c8a19f27e54a91d8196225cc9e142e8948173f4b503d5f8a293afc25078ae94b",
     "tb/common/gen_declaration_fixture.py": "3da67d4257252eb670c8fd257baa4f67a4a83e86c0ee703e60bc2c9d2f83fe0f",
     "tb/verilator/aaf/Makefile": "9350c23a3c38f93abc5882b66cd83a705fcfac160d100a3bf7ca2afdb60a2376",
-    "tb/verilator/aaf/start_mutants.py": "40053deeb4837909c3cfb6b52a2c5daa58efef305fab6fca01fd12b8cadad09f",
+    "tb/verilator/aaf/start_mutants.py": "575b850f032445751aa51618cedf22d4648c3e9178612e0375d2243695dfbe4b",
     "tb/verilator/aaf_audio_loop/Makefile": "da629fc5bc29d44b744fbe579f059951879dd646b3c977805a5ccfd0d4084996",
-    "tb/verilator/aaf_clock_meter/Makefile": "2d4a06b8d76749e899122878d6c030c70ffc058a44646ad3120c416dc01e4a92",
-    "tb/verilator/aaf_clock_meter/mutants.py": "1bf24e6b2f83c1c3daa22fa9e681bc11cc3b31a22f15bbade56c15972ce770aa",
+    "tb/verilator/aaf_clock_meter/Makefile": "75acf2b2d119b2d3d0b8a7dfc5618291e32529ff4b2e6f4deca8025fb9339d30",
+    "tb/verilator/aaf_clock_meter/mutants.py": "dec5219a0432f42737b950b42a528f67dab2799526b3bf1901ceeceb284ff74b",
     "tb/verilator/aaf_latency_tap_bank/Makefile": "3f90c83522209e5ad385fca19167e6370280d8c26abd9d0ad629cc0828089d13",
     "tb/verilator/aaf_latency_taps/Makefile": "e661068e9b55f7219bb42c84af7d4555a91ddfdcb6ad1fc2bc03c282cf7772bf",
     "tb/verilator/adp_tx/Makefile": "2aae169ea6b73a943348d91ff7358512eee1530f9f40b5f2a0b7eb0c7143497d",
     "tb/verilator/aes3/Makefile": "a191fb5dc1b59eb271db8650bb922d1f4c7cbe11b3f71dfcd915eb8f104a9966",
     "tb/verilator/avtp_parser/Makefile": "ae9cd0f200fdf7d0c0782bab3f24fec9a637fcd352019b76673a28804be3bd7f",
-    "tb/verilator/avtp_rxmon/Makefile": "9bb6ffa4131cb65aba4ae8a714b6d3fc5d7697d2278c8df2e4e4fb36ebfc0ce4",
+    "tb/verilator/avtp_rxmon/Makefile": "cb5b1ed723841dceb1a01a785810c41cd71bfda0d459a15326ca71956e1dfbc7",
     "tb/verilator/avtp_rxmon/cov_gate.py": "010aa6c26bb8f95e54256c60a3dd9ccb2cabb4910a1a0b6b4c753ff91fac921c",
-    "tb/verilator/avtp_rxmon/lockstep_mutants.py": "5eee4b345c3cd3a6baba38607ddce4089150143da790056bcaee0eaabd19b66c",
+    "tb/verilator/avtp_rxmon/ctxfmt_mutants.py": "32b622bfdfc67a0066dc4b02af43ae8bd589492ae6fc9dc7fe8a75c8ef43f855",
+    "tb/verilator/avtp_rxmon/depkt_mutants.py": "d90ad6b1c62e35f7327f8b0ffb91aa8f936d242594d77cf385233c0d2a9de1d4",
+    "tb/verilator/avtp_rxmon/fanout_mutants.py": "cf38d9c9d906dcf8f171866a11cd97f2e33dcd0317667d2bc73bb81f91eb0d8a",
+    "tb/verilator/avtp_rxmon/format_mutants.py": "9b3da6906a729f820f0f9f196aacd16283463892e83d08e03da9cfd680ed2041",
+    "tb/verilator/avtp_rxmon/lockstep_mutants.py": "9b844e0997cf9efd9dc007311704d96df649c22c07bd065e04c61e6903ef1c69",
     "tb/verilator/avtp_stream/Makefile": "6706ab4059d8f5f35857be3913064ad3ce43994a312a04d53965dd822c025915",
-    "tb/verilator/capture_coherence/Makefile": "f3c46787a8c3d5435aa03e14c09c1b7687f57f27eb75c2800d3ab4f205b4de34",
+    "tb/verilator/capture_coherence/Makefile": "fd6ef984a881c67612a53eefd15fda60ee630b17f54188cb3528505da9bfb333",
     "tb/verilator/capture_coherence/mga_keepoff.py": "14110e28c07ec5d6f53e010386d85985563865f88eb944d122fa13bd8993702c",
-    "tb/verilator/capture_coherence/mutants.py": "2ec38db213e9a8050d2c0b76aef073e7361d16eb52616f9616f321aa79298cc7",
+    "tb/verilator/capture_coherence/mutants.py": "e649bb1e1706b95f37899c3988704567c0b4a6442d96e3ef7f4f1ac4d16d38c8",
     "tb/verilator/cbs/Makefile": "041b310a31473f37a04c861c216003dc0c1ab48dac5dd4cf077b4663ba7de92c",
     "tb/verilator/cdc/Makefile": "384a63202d769db968cbd4c91fce29b7ec220d8a5be9a0b6fce4d575b6623139",
     "tb/verilator/chmap_capture/Makefile": "3d6204bf97c45efb444026d855d0f4cf2b22b5bc81bd0d34a711a1d6cdf776c2",
-    "tb/verilator/chmap_capture/lockstep_mutants.py": "53feec7c681708dcd3037ad40c45279ce5a6dd4b1532e8dce287cf352687161a",
+    "tb/verilator/chmap_capture/lockstep_mutants.py": "e19dabb97d3094a21d3cf537de1c0300a3dd9a4ce4758293358fabfbfa043d9f",
     "tb/verilator/chmap_render/Makefile": "225a85f1e826b1471786d481c5a6693c7569c6cc625b47328f563815dd1d1cbf",
     "tb/verilator/classifier/Makefile": "232aa57b2f30c6b4bddae347c8cf75ef88082ef4d0a9190a608fe95dbc584336",
     "tb/verilator/clkvalid/Makefile": "04db1ac831bc7d0e20c54eb1d4bf50309b34f1459b4c0a34b546944277d8a26e",
     "tb/verilator/cls/Makefile": "4891cc0c68b7e841a2ccf4d26ee70e0d8a3937d47956e61afe42db0f793f9adf",
     "tb/verilator/controller_rate/Makefile": "ab208ea920b104cff3245f5120cf610c06f7256a30a924cf5668d8db25b4b6ad",
-    "tb/verilator/crf_rx/Makefile": "78099e387b60f7b5df74a5c4e1f5bba549b2170a4e9e4a358325258f13bae1d9",
-    "tb/verilator/crf_rx/mutants.py": "b4f52e0156e91fa9e57a479ec51b01437d48f61f10eb317cdc049127cd878735",
-    "tb/verilator/crf_tx/Makefile": "1946bc3344268ab69817b437f180d7c582d651891b5561d832f2a16423b141d4",
+    "tb/verilator/crf_rx/Makefile": "90358d9d29d28ccb92ed34f01d6ec32eeb81f16b639a77c236e4156d177a4fe9",
+    "tb/verilator/crf_rx/mutants.py": "8488fc8330a3e3db4d5db4cf0298f1dbb04d59f54f3e444264aba55f3e825622",
+    "tb/verilator/crf_tx/Makefile": "dab9d58458dbf120a57c29fc53e5b21324ae7bd5383da1775d72c66a1123f29f",
     "tb/verilator/csr/Makefile": "87127627239ba7f1bef8470dd3d0c13d393ffc14e9917a0c1f6aaf6c3bbb4193",
     "tb/verilator/csr/gen_lockstep.py": "db19fd0c59365958aca92ec1de8187de6e8accbdc04ba3ad3c7b1bff1d597775",
-    "tb/verilator/csr/lock_mutants.py": "98173e54bcaf9b8be1d21f6b33b8e472ed496867c4ef0829b37a625594dee282",
+    "tb/verilator/csr/lock_mutants.py": "5ef882809e9633f288271da18658200d708b68cd65dc308a8ce818a85a132543",
     "tb/verilator/datapath/Makefile": "8e74239f28ec7bcb4c6eb82cfc6f6e619703a3e248b3c6802db9e336bef99254",
     "tb/verilator/eth_tx_reset/Makefile": "da63ad89a091d04c62c81d46f848ab945090a5fec79d45207ff509c1bb2396d1",
-    "tb/verilator/follow_ring/Makefile": "f08176fa21b8990c862d532aa7e8e6d4ae8c430f07bb91bc136e581038f59948",
-    "tb/verilator/follow_ring/dp_glue.py": "9746de413f064506e5e17907d9a76ef01cb55016101bb65ad8000cd4a42911f3",
-    "tb/verilator/follow_ring/mutants.py": "06f821c10c67e267c72f93400c056bb3f28b041120749e49231cdedc5458b8fe",
-    "tb/verilator/follow_ring/settle_control.py": "07201d2d026f4e5e4e2fa2b21fc39755db0dad0da26b86e5871e5c1954be25f1",
-    "tb/verilator/follow_ring/small_pulls.py": "4c94e29226680eb745859a412bd94821f031d56890be1a8077b01055496f50e6",
-    "tb/verilator/follow_ring/sweep.py": "4aa4ed5b3e7ab20fbfad3a89abb046c814d69117064121f68aeaf83d055de612",
+    "tb/verilator/follow_ring/Makefile": "248a99850cd57587536a0ae859b8ba891a8002dfaf748db27474ceee8046c6e7",
+    "tb/verilator/follow_ring/dp_glue.py": "3ad33ae6c98737465599511584c6f520ccfd5dfd8ec30138d9d133b520ec4767",
+    "tb/verilator/follow_ring/mutants.py": "dbee99acde4f31507a5e46b15f8edf04dd856570ee737c11c277f8829be68bcc",
+    "tb/verilator/follow_ring/settle_control.py": "32d0f08cead8013aff2c7a6600b8a63f5225b6d444f9237d71d857400daf6013",
+    "tb/verilator/follow_ring/small_pulls.py": "c4b70176d96671747186ee0015d36c2c15647f63f3231b489145d6a15ecd65ef",
+    "tb/verilator/follow_ring/sweep.py": "e4885a55206b4fb361e2bddf34e7e202234700a97b1806b789e716f8643e6120",
     "tb/verilator/fw_service_budget/Makefile": "25a80f33238fbed8aa84c3ca87f3df31d62d0b8e65c23134e44e0c1dd469f685",
     "tb/verilator/fw_service_budget/build.py": "c3daeac7698fb6e4e9c310c30118dfb6f44ed9cbc2906909903e621fa331d44d",
     "tb/verilator/fw_service_budget/phy.py": "16d8518d6f18d1ada142db1b029df27070435af6dc76363f285fa89c8b0cc341",
-    "tb/verilator/fw_service_budget/run.py": "01d74794e2f588911fc9f40014002af4ee1b5b3456c0e81040cbd4856e8c4ca7",
-    "tb/verilator/gptp_plane/Makefile": "d0150670e23dd546008f32d43faac2a4b97a2239b351a6d1651ec9ba5bec0cef",
-    "tb/verilator/gptp_plane/phc_step.py": "ae4e9f6457d1c99c45e0734486954fed15ca5443204cd9fcce57bd083add2cbc",
-    "tb/verilator/gptp_shadow/Makefile": "c4a44c8223d3488089b5508dab13d505b3d3b8faecc5de785cd36b622688bc3c",
-    "tb/verilator/gptp_shadow/mutants.py": "bcbf285f02af077e3e363baa8ff4a33d8d6c64949cd9d72efc391844886d8ab5",
+    "tb/verilator/fw_service_budget/run.py": "d9914cd7facb97057863db0c5516367ca232ac5978cf787bf61bd2706ae644ec",
+    "tb/verilator/gptp_plane/Makefile": "ae0080c0f6b94c2f2cf1a5c5eaaf4e67c07883d0f08b70ef9412987e351b65a0",
+    "tb/verilator/gptp_plane/link_delay.py": "27f908f294a80078fe1e8c64555dbfcb515c1ed7fdd81019b5442f7ca74ff521",
+    "tb/verilator/gptp_plane/phc_step.py": "9058e2ff64cbec7c1f34133694ee0faeffcd62d838652ccbbd8562a71eb5632b",
+    "tb/verilator/gptp_shadow/Makefile": "c6a303839fbdc7c8f6d2fd981bc78f87a226d4abd342e671771f9bd169fcd624",
+    "tb/verilator/gptp_shadow/mutants.py": "91082133b0cc7398ffea23b57fd15ee29acad89c94b4d05753504af13fed7d14",
     "tb/verilator/gptp_shadow/private_inputs.py": "b887ec3400bea6c1c6b2dcd220e61078addf1d53bf8f5eacd416e47593c8892b",
-    "tb/verilator/gptp_shadow/test_mutant_lifecycle.py": "79d913de2057413326c8f9feee785d65b3206272022afb6bf2cb3fdb8477ee36",
+    "tb/verilator/gptp_shadow/test_mutant_lifecycle.py": "c54d4de3ff21c1c2b4018cd99ad144e3aa6942896c8ed268ef33941eb1ea2e9b",
     "tb/verilator/gptp_tables/Makefile": "b21b0503497a18831074dc4f99108a8149f84beb199800ab6b47ca6d47b67776",
-    "tb/verilator/gptp_tables/mutants.py": "c2e7cab57e000a73805190aa960d5277ef745c282ae9924220e91198a0c6594d",
-    "tb/verilator/gptp_txts/Makefile": "2e794559c3ea8d0886331b466e924d96e8d9afbc480d6b79896eee1dd4b65c57",
-    "tb/verilator/gptp_txts/mutants.py": "f3034fcca946ebe304d93c6f3d103182e4cac85f09c589239155383432a29ccb",
+    "tb/verilator/gptp_tables/mutants.py": "fc58ed45c3faa2576cdb0a9054df8569b29158c170e54feaf9adbfdd2a394456",
+    "tb/verilator/gptp_txts/Makefile": "0b4d002ceb68cd9c33de1a6b9ffa554229dcc8f2661349fd0e1d82ff146d4457",
+    "tb/verilator/gptp_txts/mutants.py": "e8506a929bb4eb2d7b94f27fcfb2779513a1d94448a83c00dcc664df8060583f",
     "tb/verilator/i2spb/Makefile": "be2159da927082fb08575a3417854b320fff399305a62b1aece9af2ac475d2fd",
     "tb/verilator/ifg/Makefile": "0fa8879c345976b49cdaee2f37cc84ca19081b2234bc6914741af6247fd4647d",
+    "tb/verilator/input_loopback/Makefile": "9c3e0a23367797a7da42acb044f3d4ecbe77e0d106e30ab50109218ccd8e1e2f",
+    "tb/verilator/input_loopback/bounds.py": "910924f1f1ffa8290df700826186b06d2dce7c3513e0ec1ed56beebd7a903b70",
+    "tb/verilator/input_loopback_dp/Makefile": "ea6f2e6921d78c6abecf475a374c4589b5e1df5c948013ac1e866d04cc90312d",
+    "tb/verilator/input_loopback_dp/run.py": "27844b6ebe2429b6ae23b92ace315e0fbeb0094e1661766c9f633f7fb58ece47",
     "tb/verilator/lat_history_ring/Makefile": "45ed3aa7633174a06dc31ca53005ddfbfb52aaddd345fc0a8e0dcb9564f4c26b",
     "tb/verilator/link_guard/Makefile": "df35525309a6205de6da55e0e917a906027beec4ebbc5b806e7f1e7dd0fce664",
-    "tb/verilator/maap/Makefile": "d1753dd052e749bf1016ffeb3f2cd5b41315c842c933dba90733228e49b44640",
+    "tb/verilator/maap/Makefile": "2d4496f8fe96d23c92bd58df429c97fdb4d7cb0296e6b75677f03087cf92713e",
     "tb/verilator/maap/integration.mk": "d635cc861f9ceca8448ed070162e10a4076a9df9b973b8c01bb732e9bf593bd0",
-    "tb/verilator/maap/mutants.py": "c148e39c803aae0f8f5ca80f20f471da4af51185a7b3dd98aa7b07f56bd1b5ed",
+    "tb/verilator/maap/mutants.py": "b7e3869b6400c3ec0d9644bac34029ce51929bf58f7fd88bbf07540a1c90590a",
     "tb/verilator/mac_rmon/Makefile": "976d0279dec241a564a76fd5c15cd5aaf039c1593cdcdeded42e13fc2388e5af",
-    "tb/verilator/mbx/Makefile": "4891b99c6652aeac2c15eea427c5b3cefcf51c2f360ad645170f38de961f1e6e",
-    "tb/verilator/mbx/mutants.py": "6c36722baa3376419767e0318e4ae9e24f57a82e224e40d640c39715abf4c720",
+    "tb/verilator/mbx/Makefile": "01a8542b01ab822a7a06a9dc079c3c2ceeeba57e30621eb33e57db96b758283d",
+    "tb/verilator/mbx/dma_mutants.py": "1d9a483f8b969845e150f41557c31b8e225aafb692eeefbadf78b763df123dc5",
+    "tb/verilator/mbx/mutants.py": "00cad26f4c09b001ca9183f3213bfa8fdc2075fa37bbdc6eb18072fcbfcf1639",
     "tb/verilator/media_grid_align/Makefile": "2848449cbb92f1a5d05a6fb93c0b37d97828ae9e885dff3a7f790f16abd4bb74",
     "tb/verilator/media_nco/Makefile": "694e1149c542a08c1f5e0938234c2c199bfb224975155070efeb4a98917a54da",
-    "tb/verilator/milan_dp/Makefile": "499f2d6faa18f9591a20b18c979f10f7b9ccfba6e177a76cde8459bdafd4c4f3",
-    "tb/verilator/milan_dp/crflic_mutants.py": "ce4c4ff18e0c577797bf2353a95b253e51c1f4757d908bfdf7026697d7619fb2",
-    "tb/verilator/milan_dp/dynmap_mutants.py": "ddf16502767e41752d792ebaabe529fd0a93be14a2ce4d4228762b30236009bf",
+    "tb/verilator/media_phase/Makefile": "4eb14147eb49fb251a9bdf15cd2873c289a83d5335ab3a54a153126044b87d96",
+    "tb/verilator/media_phase/phase_mutants.py": "82580828c19a31d34109fe03f97199b02e560505baa216a326aa103ee4bc437c",
+    "tb/verilator/milan_dp/Makefile": "c8242b9db3e82a9b88ebcb1d09be69346f79e726160371bf7bc7c64322b82c3d",
+    "tb/verilator/milan_dp/bootsa_mutants.py": "11c6b3ecb7189aaf9fa8fff77ec81bfebab566485b62b38bcb875485a751ee7d",
+    "tb/verilator/milan_dp/crflic_mutants.py": "1271990e6dc728c406723b39a66b57d8c1a33bdbc005486c07b35050d94dd8e7",
+    "tb/verilator/milan_dp/dynmap_mutants.py": "5e30374e812b88832907069d103f2dd0619e5bcd1d11eedbc48f06930879418c",
+    "tb/verilator/milan_dp/fan_stop_plant.py": "671755d9229d84917d40d81d9d9ce50842330c4b580c6eb770eb9d9207d49d4b",
+    "tb/verilator/milan_dp/gen_boot_fw.py": "3ff2deb2ec99a7e28d3ae0e3b7ba4e9e80f141b6d328fd8205317303609cfe9b",
     "tb/verilator/milan_dp/gen_divergent_shape.py": "59a5d0d780e515ae803074dbbe8fac5136b4e9bed59faffe5bf846a33ffa8854",
-    "tb/verilator/milan_dp/gsi_mutants.py": "f00e64c587a16b676af583ef47f8f7ed8ba88ba20b2c10f18dfa9ddf009c2f39",
-    "tb/verilator/milan_dp/render_csr_controls.py": "ea7361218b3e0cddeaa3d8082039587f41d2234753eca29fe62be6b16f3730f5",
-    "tb/verilator/milan_dp/render_mutants.py": "fa0c62d0f95500aefc34ab9b5f04961ef8b8fe505f23e8605a178c45156bf2d9",
+    "tb/verilator/milan_dp/gen_gptp_leg_ucode.py": "adb0d5f16cdc9945e32941bbea56779f6ce96be7cdf2b1eab68b1716746aa3a4",
+    "tb/verilator/milan_dp/gsi_mutants.py": "6c30e76f34fa4501bd796bda59ea4b2202bf3e6e6dfee882508b751553bc57dc",
+    "tb/verilator/milan_dp/linkreset_plants.py": "f26b7404c8e4f96ae9c278feb5fadcca919deaee801d787eb47febb1cc112592",
+    "tb/verilator/milan_dp/render_csr_controls.py": "dd05ae15df914247e17ef8f6d87767c7a5ec9bddd15ddc0d8637275bca5ad2f7",
+    "tb/verilator/milan_dp/render_mutants.py": "f248723e404ed3a89fce6b3ff5cedaa5915d4d535b16f75b2dfa3fa171ece013",
     "tb/verilator/milan_dp/sim_pool.py": "122afb4d29f9f5a7a26e3ca1be0bd2d9903b9e40ac57b666404748b7ae75724f",
+    "tb/verilator/milan_dp/sim_pool_fixture.py": "5f7e0e0b72a5e80171b63a4910d16ad81349b51ec663ffc570c4d7b92ba758ac",
+    "tb/verilator/milan_dp/split_cdc_check.py": "a643fe4e88ec5f85239269f557118087e0cfd4ffc3a19a452d521f66e3531ff0",
+    "tb/verilator/milan_dp/split_mutants.py": "dd1481a0cc44a57658ae170e39dea1cef32f2887cdb6ec88684204e5b46afb82",
+    "tb/verilator/milan_dp/srptx_grade.py": "9fc9c697340c9b8331c5927b8e43ca02b3e7192e4429a2c0aade273c0d3e8fd6",
+    "tb/verilator/milan_dp/srptx_mutants.py": "6c2417ddea50670385c691a09aaf17cf561eef1c7e2ecea13876b054073b1048",
+    "tb/verilator/milan_dp/srptx_plants.py": "28e493d90eaf73aabb9b2b213d5eb43b531661a2779975dba53e0b3ba3cf355f",
     "tb/verilator/milan_dp/stream_counter_f5.py": "2f3063c02e7514c5754a5d4d8bd8e6c414b9b57f2f072542fedf11e9dcf36100",
-    "tb/verilator/milan_dp/stream_counters.py": "fa3629eaa90371a734b627614982f3fadb674b18f90ddc2a3fa8f8f915711dab",
-    "tb/verilator/milan_dp/unb_mutants.py": "a3dbab4591a86b273d361929b176fdd936598e7b89bbb951133792dc1e43db36",
+    "tb/verilator/milan_dp/stream_counters.py": "ad1ca08b26c162afb00658465b250b16fa824a520f89a4c376aeb252ac04fdc5",
+    "tb/verilator/milan_dp/test_sim_pool.py": "b89bac92c30c6e76c62bc586fd02562ecad194b70f78035e882560a51ea7aee0",
+    "tb/verilator/milan_dp/test_sim_pool_backpressure.py": "9efa081e57931f5744995ca3a76d617cce42cffcbdb90ee91b60297c642b594d",
+    "tb/verilator/milan_dp/twin_compare.py": "44e9ec9d94b53e2211b5686c8c3d55aca416e3258afcec499abee15a95d34f6e",
+    "tb/verilator/milan_dp/twin_decode.py": "f02ad0f5d735e1df64b0df43db559cb09a5598dff26307375e0ba1bf9a1bfa0a",
+    "tb/verilator/milan_dp/twin_fanout_plant.py": "499ee743fe1ec1935f95129b79cdd0bbc88e2202ca77defe89275dd8d4747b17",
+    "tb/verilator/milan_dp/twin_fw.py": "e10daefde60a499b6293f8172c88dc70086a5eee296fa55f11abb8bf74c9d641",
+    "tb/verilator/milan_dp/twin_grades.py": "fc27a836c612eece9b1527332f96feeaaf387e308e9decebb52e6266648340bb",
+    "tb/verilator/milan_dp/twin_mrp.py": "a62564604c25f87076aaa4557ce9424a89bc5efaa8cbbaec31ae8c695d1472fb",
+    "tb/verilator/milan_dp/twin_plants.py": "75dc1e92bc26503d4a50f213a5b84874ba0ed292d2df3eb0c4622c8110c4edf7",
+    "tb/verilator/milan_dp/unb_mutants.py": "d7d350601cf8d7acfff0bb75c40d2c6be6660fedf92c779efc0279cbd2e2b5e6",
     "tb/verilator/milan_dp_gm_steps/Makefile": "a0355161cacf1be4c2dc41c0f0d46f03be5f088dfa1ce713c08c1fe769362604",
-    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py": "bdc5d03560cf6cd3494c59211eb83097571bf525845c3d43069f2c5945748330",
+    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py": "8738b9a94cca06ad89cefb4f13a9574cd8167896f189c5be66543772ae5cdc8b",
     "tb/verilator/milan_dp_gptp/Makefile": "56455fbf697ed944b44b93ed84cc7c1369d6b2f3a46d8e6b2003216f505209b6",
     "tb/verilator/milan_dp_gptp/verify_abort.py": "f6570e53ff07e25f85426286956f52776eab2d3c9b8bb6f12f5c4884dcf3a1f8",
     "tb/verilator/milan_dp_gptp/verify_recentres.py": "8346f2e57ab38b8c69602cfc933380a91b2e8ba085ae4236820bd5b031b4e0c8",
     "tb/verilator/milan_dp_mclk/Makefile": "40b2b0103b1ae281c57aea36eda4bf1e31c70e385c0291050099d55507be951e",
     "tb/verilator/milan_dp_mclk/gen_mclk_shape.py": "359d4346ad51ee9c20af0dd58a439b90b8d7142b5cec9076eb18808e16bac172",
-    "tb/verilator/milan_dp_mclk/mclk_mutants.py": "d0ef22ea72e3e261f9fc785c915b4a0f9944d57a41113215b75052b0de6e6b30",
-    "tb/verilator/milan_dp_render/Makefile": "5062cb6e96d0b841bda68e53fa81b7afc22dd33b91b8b97e0e0b5c49f043c0bf",
+    "tb/verilator/milan_dp_mclk/mclk_mutants.py": "e59c755582a13d784dece46c70ca191819d47f23608dedac37ebf9d6155db14b",
+    "tb/verilator/milan_dp_render/Makefile": "a31fdf25bf1f128e5788593a11b0f3bb6477c625cbdad2e1da9bd731fd0e9b1e",
     "tb/verilator/milan_dp_render/gen_tdm8r_multi_shape.py": "c52df10a39807e28fc7c0a0e42bc10aaf6641901ff8b48101f644e9ae0fb7886",
-    "tb/verilator/milan_dp_render/tdm8_render_mutants.py": "f64a3496d20de18ecf8682b562341ee28871c8e4b6cb339eca691a02350c3663",
-    "tb/verilator/mmcm_servo/Makefile": "20b9feade2460927ad2eac733700481cd9ac351f760edab0f013da8cfe49af0b",
-    "tb/verilator/mmcm_servo/slew_mutants.py": "f0d7ad676c06811d010ae0ef280bcb8ada549f4d91afdf567bf7801c225fab72",
+    "tb/verilator/milan_dp_render/ship8_mutants.py": "0049974e3a257ddee72f9215bdc385702a115f4bc40e1ac71682eb467fb12572",
+    "tb/verilator/milan_dp_render/ship8_params.py": "095ab26834478109af2643c1790d0651f0ce4415092e9fc81ffb827927f7a7ae",
+    "tb/verilator/milan_dp_render/tdm8_render_mutants.py": "61b11a33849db505620895489c208b7f10d2f0fd53ba1be2dbcae0e2b15f9edd",
+    "tb/verilator/mmcm_servo/Makefile": "faa9973d46927c796eabc3250fd03037a38e53e783f1bad299d53045a11e7259",
+    "tb/verilator/mmcm_servo/slew_mutants.py": "d9f409bdcd443a2bec72796c77a4841555d7c7ffb2d62fed08009dde0dfb29f1",
     "tb/verilator/mmcm_servo_autorepair/Makefile": "fd29be8d22730b180875a310809b3bdc4cdd32ab6282355b791e6c0506120d84",
     "tb/verilator/nvm_backend/Makefile": "25d81595e11ba9538db86302229cde82f09d88c62b48c84743d85e57efd5633b",
     "tb/verilator/nvm_backend/mutate.py": "c103a5b2db00c92a9c00512b51972736b08e04e53c9c9ef40d36d1e91ab4026e",
     "tb/verilator/nvm_capture_cpu/firmware.py": "772ffdc689f08a3dc59889d87a72ce7559230dff739d4ebe1caf2aca3fc892c8",
     "tb/verilator/nvm_capture_cpu/probe.py": "3d59723dbac96b06a29335bf4e8ffed2a53fc425ef7fa8f14fb8cde94827b911",
     "tb/verilator/nvm_capture_cpu/recipe.py": "0c00b7865a2d595bb975953d7455494bc6b308266b2633797a0aca429d8bba25",
-    "tb/verilator/nvm_capture_cpu/run.py": "c230cb3e6289bf991554b8d967e0993ec7860e119afb44579580c339a8191659",
-    "tb/verilator/nvm_capture_cpu/soc.py": "e782993b5affe15fa8c368bb0a52873d185a7d9ce0e7ffd1fcb838060be27b02",
+    "tb/verilator/nvm_capture_cpu/run.py": "4b8d85bd4f4fee4fb755fb0f871e7899f0486d5e88e74a9b549ee954533ce758",
+    "tb/verilator/nvm_capture_cpu/soc.py": "f1fe0da5de47387b633a03345d4359e5ceaac591d4743cf284d68f4080d05395",
     "tb/verilator/nvm_cosim/Makefile": "f570b44991810be928909d3a24af68290a6618a881761882ee83a105cac40420",
     "tb/verilator/nvm_cosim/cosim_case_map.py": "bba6b1bcdbb4b71df4b357f7db2f1a7178eabeee25eb096f143d8f6e78a93066",
     "tb/verilator/nvm_cosim/cosim_checks.py": "4c8ee60a6595f67261a801eaef8b162db803df7f53afe72e6d74b4910df3732b",
@@ -348,74 +466,91 @@
     "tb/verilator/nvm_cosim/run_cases.py": "d59675e2006a749ddae3195931d55033367ccc18e03eacc554bb263f83123c88",
     "tb/verilator/pair_fill/Makefile": "70f3c368643d397071e0753063d918d99327fe8d3e8216b84fac38b081e909c9",
     "tb/verilator/pcmlpf/Makefile": "8648723e56d4e95adb3e2506ae2f9e58ce2047da32030f0701807707a0393e2f",
-    "tb/verilator/pp_shadow/Makefile": "1ec6e57a5caacbe891751230b0f0c6d23e9de537fe043a0b5f300a224f9cb258",
-    "tb/verilator/pp_shadow/pending_mutant.py": "65f78dc41ef645549482cf53b76f08fb9078079a7887319d25759ad358d2d63f",
+    "tb/verilator/pp_shadow/Makefile": "d496707bdcf8d8684fb2cb370fd4eef37f9ff12cea47c036e9c076ced2bcc601",
+    "tb/verilator/pp_shadow/drops_mutant.py": "9e77b48ec7d5f1be470a77d5c0afe7aeb9eae7db6ab3b35c7b63d9c9e9ea1109",
+    "tb/verilator/pp_shadow/pending_mutant.py": "275888c1502d97ecea06b8205bf3e156b3c351124a247eac6a41d5f4bc0eb1b3",
+    "tb/verilator/pp_shadow/reboot_mutant.py": "5d982265948bb88b63d9256315862d89468df724d730b228947f0b1008b277d3",
     "tb/verilator/ptp/Makefile": "122f45f4af31b1a936c46451aff9607129349b28fdeb9d679fef31e157812376",
     "tb/verilator/ptp_sync/Makefile": "df1ca72583268d0db52fd0c34dd97043c2f664926f3ea00d33cb145da9f75c2c",
     "tb/verilator/ptp_ts/Makefile": "94c2542d98d4a19a52bd2aa342d8185e07853cb6628676d56dc0122b1d0d02b0",
     "tb/verilator/ptp_ts/sva_campaign.py": "55d75894df8aa52cf2cc44ca82b885ee63531d25f372fc04f8ce43c5dce903c1",
     "tb/verilator/queues/Makefile": "97986bc8b8e174b8de43f56795f1c6f6bfadafe53569bb47a05911f50716ad73",
-    "tb/verilator/render_setpoint/Makefile": "a22b12f0b5df38f99ee36bb95196f8913242a3fef2cdca60b18ac9228a7b25d8",
-    "tb/verilator/render_setpoint/mutants.py": "e41eb2708844aaae19e3f1e1b2256b4ee1a7f23f0352fac94c9d9275a2b9615e",
+    "tb/verilator/reboot_ctrl/Makefile": "bdf20206c1fe5130b0436896f90c2889a6d2d48911672ef4d62a34c155952d0d",
+    "tb/verilator/reboot_ctrl/mutants.py": "240fdc86d99d1724f74ecd51db7ed7983315666d6f4f6154cbecb795ec768588",
+    "tb/verilator/render_queue/Makefile": "0f1f8c0ef4a235d3eeb16c884994ff54122fd267ebaf46c338f1f89f52a5fd88",
+    "tb/verilator/render_queue/mutants.py": "07e5fab76a401a7a82950d2da1f168db03706ff5cadab6742617e52b3c7e1a7e",
     "tb/verilator/rx_filter/Makefile": "760cb6c46aa46242e2d67c095de0a7fdcd1f21dfd4022495cb5ea3217e11bffb",
-    "tb/verilator/rx_filter/binding_mutant.py": "62ae604a873eb82b030abd3897e8c75f338795c4b1175b0c22549aedf1261c62",
+    "tb/verilator/rx_filter/binding_mutant.py": "236b01d7e1c42ad1bde94967f843be60531fd58334602f4ec29d49b8d1ee0bb8",
     "tb/verilator/shaper_core/Makefile": "106e6a4f8ef71f5dd3059153863b5279094d83261454d8aa83eeda35c534e20c",
     "tb/verilator/tcam/Makefile": "dd0a8233ecf4c9d7268cd94f9e8f4ce0ada2af5cbe53acd1439cfdb8d2606995",
-    "tb/verilator/tcam/mutants.py": "098c082cec8a2ee2911fdb6d58060fdada80c71e6ece9c26aeb9943c494542aa",
+    "tb/verilator/tcam/mutants.py": "432e90f092d646adfeecaa5575a3fea787a04f844e51053618510936131a320f",
     "tb/verilator/tcam_csr/Makefile": "fb1a8d489504e2df1a805f873cd6bdc36aab7d961b79704576c0a91fab6ba491",
     "tb/verilator/tdm/Makefile": "53c5868acb5a6c2b7b1ccdce9b7bea937d0e47cadb53d0b3e3eb9b792194ee40",
-    "tb/verilator/tdm_render/Makefile": "97bf20b88d77040e45726edd576b7b9bebfff4a03b7d081c4ac58f85918148e3",
+    "tb/verilator/tdm_render/Makefile": "4079eadbef2a6e33db75e19bdc9d6ec18bc5e0ec215847173480dde54ad1bd57",
+    "tb/verilator/tdm_render/master_mutants.py": "284908492061b5cac7841d72b5e03b90dcd18306d915909c1f8ec2daff2cd237",
     "tb/verilator/tkdiag/Makefile": "b7fef0b18885de4bb9ff3d9ae5cab0cee0df089b1534a82e0d77817d11566d9a",
-    "tb/verilator/tkdiag/mcr_mutants.py": "e5f8160b4eb2c666f23153be513420e9599fd5e3c8209cbbe242298145cefa76",
+    "tb/verilator/tkdiag/mcr_mutants.py": "8f2fe95a17923581efcf34dd1a91a1169571b1485dbc636782c182c77333a422",
     "tb/verilator/tsn_fuzz/Makefile": "c39f999f455d6a6f657943b1cdaee76dbc5f5ced4ab10e8fd5b366ad8261ad9b",
     "tb/verilator/tsn_fuzz/cosim.py": "42203f25d271863afc0a390f353f88cecb62b340f52eb0b1cb1a90b9fd6f2910",
-    "tb/verilator/tsn_fuzz/fuzz_aaf.py": "f3670c170da25c7e8025d509ba339f11ed3748735c9b227e974bf6c7eb66f2b3",
+    "tb/verilator/tsn_fuzz/fuzz_aaf.py": "632e02dcd24ae0a466943f34d78c771e6b2a2bcf8b132c6c30d17699ea622591",
     "tb/verilator/tsn_fuzz/fuzz_ptp.py": "fc157c6f8b1e5c9f2b72fb9b530f83b30fe08c37c61e0ac6425218104b9821c3",
     "tb/verilator/tsn_fuzz/fuzz_ptp_bringup.py": "ddc57fe6c11bdabb1691eb03c9496ddaf46b6b85977ca3615863a643932b3d7a",
     "tb/verilator/tsn_fuzz/fuzz_ptp_defs.py": "ec5059d806272641738521ef8ba0fa4d5c8fed7378548f208821719da0a135b7",
     "tb/verilator/tsn_fuzz/fuzz_ptp_responder.py": "1c4fd1ea1e7414ea7db164155f6c0f718bbb87ea342eda197dc64ddf9754bdcd",
-    "tb/verilator/tsn_fuzz/fuzz_ptp_timing.py": "8b55c96f3c292e967cc39f8dc74b1289dc146e83afee0a88c7d1a90c3b5d193d",
+    "tb/verilator/tsn_fuzz/fuzz_ptp_timing.py": "45cab3a176412000b813a1fbba61e2ac6e69d7750396319c31513bef6aa8429c",
     "tb/verilator/tsn_fuzz/test_grade_tx.py": "2650b59f24cd36729be2a8606b027dcfb06bcc025d84988e386a4a51f49c193a",
     "tb/verilator/tsn_fuzz/tsn_model.py": "02883d48b5dc214435b274a7d4806bc6a8f472863dac4b93944d1d8f114c03b9",
-    "tb/verilator/tsn_fuzz/wire.py": "49d7e061e623a0752f32186e89df92e361ea57bb3fe08e7eab46512e56f74fa5"
+    "tb/verilator/tsn_fuzz/wire.py": "288f12f1fe85cd44fe195087c0c6e01ab3085507c4fe63177bfae41738da2d25"
   },
   "residue": [
     ".github/workflows/elaborate.yml:1: declared inline interpreter program",
     ".github/workflows/elaborate.yml:4: declared inline interpreter program",
     ".github/workflows/rtl.yml:1: declared inline interpreter program",
     "docs/diagrams/submodule_boundaries.gen.py:147: declared runtime git subcommand",
+    "gptp-processor/scripts/check_docs.py:436: runtime Python module loading",
+    "gptp-processor/scripts/check_docs.py:441: runtime Python module loading",
+    "gptp-processor/scripts/check_docs.py:442: runtime Python module loading",
+    "gptp-processor/scripts/check_docs.py:458: runtime Python execution or lookup",
+    "gptp-processor/scripts/check_docs.py:517: runtime Python execution or lookup",
+    "gptp-processor/scripts/check_docs.py:545: runtime command name",
+    "gptp-processor/scripts/check_docs.py:647: runtime Python module loading",
+    "gptp-processor/scripts/check_docs.py:652: runtime Python module loading",
+    "gptp-processor/scripts/check_docs.py:654: runtime Python module loading",
     "gptp-processor/scripts/generate_diagrams.py:113: Python command assembled at runtime",
     "protocol-processor/hdl/aecp/desc/gen_desc_image.py:136: runtime Python module loading",
     "protocol-processor/hdl/aecp/desc/gen_desc_image.py:139: runtime Python module loading",
     "protocol-processor/hdl/aecp/desc/gen_desc_image.py:141: runtime Python module loading",
     "protocol-processor/hdl/aecp/desc/gen_desc_image.py:606: runtime Python execution or lookup",
     "protocol-processor/hdl/aecp/desc/gen_desc_image.py:607: runtime Python execution or lookup",
-    "scripts/act_ci.py:11951: runtime command name",
-    "scripts/act_ci.py:11970: runtime command name",
-    "scripts/act_ci.py:13949: Python command assembled at runtime",
-    "scripts/act_ci.py:16365: runtime Python execution or lookup",
-    "scripts/act_ci.py:16605: Python command assembled at runtime",
-    "scripts/act_ci.py:16605: runtime Python keyword unpacking",
-    "scripts/act_ci.py:16605: runtime command name",
-    "scripts/act_ci.py:16742: Python command assembled at runtime",
-    "scripts/act_ci.py:5246: runtime command name",
-    "scripts/act_ci.py:6296: declared runtime git subcommand",
-    "scripts/act_ci.py:6451: declared runtime shell program",
-    "scripts/act_ci.py:6571: runtime command name",
-    "scripts/act_ci.py:870: runtime Python execution or lookup",
-    "scripts/act_ci.py:9198: runtime command name",
+    "scripts/act_ci.py:12344: runtime command name",
+    "scripts/act_ci.py:12363: runtime command name",
+    "scripts/act_ci.py:14350: Python command assembled at runtime",
+    "scripts/act_ci.py:16771: runtime Python execution or lookup",
+    "scripts/act_ci.py:17011: Python command assembled at runtime",
+    "scripts/act_ci.py:17011: runtime Python keyword unpacking",
+    "scripts/act_ci.py:17011: runtime command name",
+    "scripts/act_ci.py:17148: Python command assembled at runtime",
+    "scripts/act_ci.py:4763: runtime Python execution or lookup",
+    "scripts/act_ci.py:5344: runtime command name",
+    "scripts/act_ci.py:6394: declared runtime git subcommand",
+    "scripts/act_ci.py:6550: declared runtime shell program",
+    "scripts/act_ci.py:6670: runtime command name",
+    "scripts/act_ci.py:888: runtime Python execution or lookup",
+    "scripts/act_ci.py:9591: runtime command name",
     "scripts/check_deploy_shape.py:150: Python command assembled at runtime",
     "scripts/check_em_dash.py:136: declared runtime git subcommand",
     "scripts/check_gptp_docs.py:832: Python command assembled at runtime",
     "scripts/check_gptp_docs.py:833: Python command assembled at runtime",
     "scripts/check_gptp_docs.py:838: Python command assembled at runtime",
-    "scripts/check_nvm_record_space.py:823: runtime command name",
-    "scripts/check_py_idiom.py:397: runtime Python execution or lookup",
+    "scripts/check_nvm_klj3.py:272: runtime Python execution or lookup",
+    "scripts/check_nvm_klj3.py:286: runtime Python execution or lookup",
+    "scripts/check_nvm_record_space.py:868: runtime command name",
+    "scripts/check_py_idiom.py:405: runtime Python execution or lookup",
     "scripts/check_rtl_source_lists.py:260: Python command assembled at runtime",
     "scripts/check_rtl_source_lists_selftest.py:338: declared runtime shell program",
     "scripts/check_submodule_docs.py:227: runtime command name",
     "scripts/check_submodule_docs.py:46: declared runtime git subcommand",
-    "scripts/check_sweep_shape.py:356: Python command assembled at runtime",
+    "scripts/check_sweep_shape.py:364: Python command assembled at runtime",
     "scripts/check_todo_ownership.py:533: runtime command name",
     "scripts/ci_builder_legs.py:110: runtime Python execution or lookup",
     "scripts/ci_builder_legs.py:59: runtime command name",
@@ -428,22 +563,33 @@
     "scripts/ci_case_receipts_selftest.py:118: runtime Python module loading",
     "scripts/ci_case_receipts_selftest.py:120: runtime Python module loading",
     "scripts/ci_case_receipts_selftest.py:122: runtime command name",
-    "scripts/ci_case_receipts_selftest.py:195: runtime command name",
-    "scripts/ci_case_receipts_selftest.py:202: runtime command name",
+    "scripts/ci_case_receipts_selftest.py:197: runtime command name",
+    "scripts/ci_case_receipts_selftest.py:204: runtime command name",
     "scripts/ci_case_receipts_selftest.py:41: declared runtime git subcommand",
-    "scripts/ci_gate_workflows_selftest.py:166: runtime command name",
-    "scripts/ci_gate_workflows_selftest.py:179: runtime Python module loading",
-    "scripts/ci_gate_workflows_selftest.py:180: runtime Python module loading",
-    "scripts/ci_gate_workflows_selftest.py:208: declared runtime shell program",
-    "scripts/ci_gate_workflows_selftest.py:225: declared runtime shell program",
-    "scripts/ci_gate_workflows_selftest.py:266: declared runtime shell program",
+    "scripts/ci_command_table.py:120: runtime command name",
+    "scripts/ci_differential.py:208: runtime script path",
+    "scripts/ci_differential.py:239: Python command assembled at runtime",
+    "scripts/ci_events.py:3918: runtime Python execution or lookup",
+    "scripts/ci_fast_legs_selftest.py:121: declared runtime shell program",
+    "scripts/ci_fast_legs_selftest.py:127: declared runtime shell program",
+    "scripts/ci_fast_tool_selftest.py:469: runtime Python execution or lookup",
+    "scripts/ci_fast_tool_selftest.py:63: declared runtime shell program",
+    "scripts/ci_gate_workflows_selftest.py:171: runtime command name",
+    "scripts/ci_gate_workflows_selftest.py:184: runtime Python module loading",
+    "scripts/ci_gate_workflows_selftest.py:185: runtime Python module loading",
+    "scripts/ci_gate_workflows_selftest.py:213: declared runtime shell program",
+    "scripts/ci_gate_workflows_selftest.py:230: declared runtime shell program",
+    "scripts/ci_gate_workflows_selftest.py:271: declared runtime shell program",
+    "scripts/ci_litex_legs.py:142: runtime command name",
+    "scripts/ci_litex_legs.py:85: runtime script path",
     "scripts/ci_maap_cases_selftest.py:32: runtime Python module loading",
     "scripts/ci_maap_cases_selftest.py:33: runtime Python module loading",
+    "scripts/ci_make_cases.py:117: runtime Makefile selection",
+    "scripts/ci_make_cases.py:142: runtime Makefile selection",
     "scripts/ci_make_cases.py:32: runtime Makefile selection",
     "scripts/ci_make_cases.py:43: runtime Makefile selection",
     "scripts/ci_make_cases.py:55: runtime command name",
-    "scripts/ci_make_cases.py:73: runtime Makefile selection",
-    "scripts/ci_make_cases.py:98: runtime Makefile selection",
+    "scripts/ci_python_walk.py:382: runtime Python execution or lookup",
     "scripts/ci_runtime_evidence.py:48: runtime command name",
     "scripts/ci_runtime_evidence_selftest.py:311: runtime command name",
     "scripts/ci_runtime_evidence_selftest.py:315: runtime command name",
@@ -452,6 +598,7 @@
     "scripts/ci_suite_pieces.py:52: runtime command name",
     "scripts/ci_suite_pieces.py:64: runtime Makefile selection",
     "scripts/ci_suite_pieces.py:74: runtime command name",
+    "scripts/ci_suite_pieces_selftest.py:112: declared runtime shell program",
     "scripts/ci_workflow_plan_selftest.py:106: declared runtime git subcommand",
     "scripts/entity_shape_selftest.py:432: declared runtime Make invocation",
     "scripts/entity_shape_selftest.py:434: runtime command name",
@@ -468,94 +615,127 @@
     "scripts/lint_rtl.py:537: runtime command name",
     "scripts/measure_control_flow.py:154: runtime Python execution or lookup",
     "scripts/measure_control_flow.py:155: runtime Python execution or lookup",
+    "scripts/mutant_stage.py:261: runtime command name",
+    "scripts/nvm_format_32x32.py:168: runtime command name",
+    "scripts/nvm_format_32x32.py:190: runtime command name",
+    "scripts/nvm_format_32x32.py:221: runtime command name",
+    "scripts/nvm_format_32x32.py:239: runtime Python module loading",
+    "scripts/nvm_format_32x32.py:241: runtime Python module loading",
+    "scripts/nvm_format_32x32.py:280: runtime Python execution or lookup",
     "scripts/nvm_shape.py:76: runtime command name",
     "scripts/nvm_shape.py:82: runtime command name",
-    "scripts/owned_process.py:257: Python command assembled at runtime",
-    "scripts/owned_process.py:54: runtime Python execution or lookup",
+    "scripts/owned_process.py:354: Python command assembled at runtime",
+    "scripts/owned_process.py:68: runtime Python execution or lookup",
     "scripts/png_artifact.py:402: runtime command name",
-    "scripts/process_test_support.py:186: Python command assembled at runtime",
-    "scripts/process_test_support.py:88: declared runtime git subcommand",
-    "scripts/run_all_suites.sh:179: runtime command name",
-    "scripts/run_all_suites.sh:182: runtime command name",
-    "scripts/run_all_suites.sh:262: runtime command name",
-    "scripts/run_all_suites.sh:404: runtime Makefile selection",
-    "scripts/run_litex_sims.sh:112: runtime command name",
-    "scripts/run_litex_sims.sh:199: runtime command name",
-    "scripts/run_litex_sims.sh:271: declared runtime trap handler",
-    "scripts/run_litex_sims.sh:294: runtime command name",
-    "scripts/shape_consumer_inventory.py:172: declared runtime Make invocation",
-    "scripts/shape_consumer_inventory.py:197: declared runtime Make invocation",
-    "scripts/suite_shards.py:905: runtime command name",
-    "scripts/test_suite_cancellation.py:170: runtime command name",
-    "sw/builder/endstation_builder.py:5871: runtime command name",
-    "sw/builder/test_builder.py:10908: Python command assembled at runtime",
-    "sw/builder/test_builder.py:12255: runtime Makefile selection",
-    "sw/builder/test_builder.py:12274: runtime Makefile selection",
-    "sw/builder/test_builder.py:12357: Python command assembled at runtime",
-    "sw/builder/test_builder.py:18476: Python command assembled at runtime",
-    "sw/builder/test_builder.py:18476: runtime command name",
-    "sw/builder/test_builder.py:19195: runtime command name",
-    "sw/builder/test_builder.py:19234: runtime command name",
-    "sw/builder/test_builder.py:19240: runtime command name",
-    "sw/builder/test_builder.py:19486: runtime command name",
-    "sw/builder/test_builder.py:20018: runtime command name",
-    "sw/builder/test_builder.py:20132: runtime command name",
-    "sw/builder/test_builder.py:20203: runtime command name",
-    "sw/builder/test_builder.py:20257: runtime command name",
-    "sw/builder/test_builder.py:22650: runtime command name",
-    "sw/builder/test_builder.py:22724: runtime command name",
-    "sw/builder/test_builder.py:22890: Python command assembled at runtime",
-    "sw/builder/test_builder.py:23915: runtime script path",
-    "sw/builder/test_builder.py:24031: Python command assembled at runtime",
-    "sw/builder/test_builder.py:24341: runtime command name",
-    "sw/builder/test_builder.py:25216: runtime command name",
-    "sw/builder/test_builder.py:26661: runtime command name",
-    "sw/builder/test_builder.py:27402: runtime Python execution or lookup",
-    "sw/builder/test_builder.py:27468: runtime Python execution or lookup",
-    "sw/builder/test_builder.py:27487: runtime Python execution or lookup",
-    "sw/builder/test_builder.py:27508: runtime Python execution or lookup",
-    "sw/builder/test_builder.py:27509: runtime Python execution or lookup",
-    "sw/builder/test_builder.py:27853: runtime command name",
-    "sw/builder/test_builder.py:27859: runtime command name",
-    "sw/builder/test_builder.py:28485: runtime Python module loading",
-    "sw/builder/test_builder.py:28486: runtime Python module loading",
-    "sw/builder/test_builder.py:28489: runtime Python module loading",
-    "sw/builder/test_builder.py:28844: runtime command name",
-    "sw/builder/test_builder.py:28853: runtime command name",
-    "sw/builder/test_builder.py:28861: runtime command name",
-    "sw/builder/test_builder.py:29084: runtime command name",
-    "sw/builder/test_builder.py:3852: runtime Python execution or lookup",
-    "sw/builder/test_builder.py:4505: runtime command name",
-    "sw/builder/test_builder.py:4929: runtime command name",
-    "sw/builder/test_builder.py:5128: runtime command name",
-    "sw/builder/test_builder.py:5349: runtime command name",
-    "sw/builder/test_builder.py:5618: runtime command name",
-    "sw/builder/test_builder.py:6446: runtime command name",
-    "sw/builder/test_builder.py:6857: runtime command name",
-    "sw/builder/test_builder.py:6907: Python command assembled at runtime",
-    "sw/builder/test_builder.py:6907: runtime command name",
-    "sw/builder/test_builder.py:8079: Python command assembled at runtime",
-    "sw/builder/test_clock_contract.py:145: Python command assembled at runtime",
-    "sw/builder/test_clock_contract.py:157: Python command assembled at runtime",
-    "sw/builder/test_clock_contract.py:224: runtime script path",
-    "sw/builder/test_clock_contract.py:311: runtime script path",
-    "sw/builder/test_clock_contract.py:339: declared runtime Make invocation",
-    "sw/builder/test_clock_contract.py:339: runtime command name",
+    "scripts/process_test_support.py:105: declared runtime git subcommand",
+    "scripts/process_test_support.py:203: runtime command name",
+    "scripts/process_test_support.py:942: runtime command name",
+    "scripts/register_selftest.py:283: runtime Python module loading",
+    "scripts/register_selftest.py:284: runtime Python module loading",
+    "scripts/run_all_suites.sh:217: runtime command name",
+    "scripts/run_all_suites.sh:220: runtime command name",
+    "scripts/run_all_suites.sh:310: runtime command name",
+    "scripts/run_all_suites.sh:452: runtime Makefile selection",
+    "scripts/run_litex_sims.sh:133: runtime command name",
+    "scripts/run_litex_sims.sh:246: runtime command name",
+    "scripts/run_litex_sims.sh:326: declared runtime trap handler",
+    "scripts/run_litex_sims.sh:351: runtime command name",
+    "scripts/shape_consumer_inventory.py:186: declared runtime Make invocation",
+    "scripts/shape_consumer_inventory.py:211: declared runtime Make invocation",
+    "scripts/suite_shards.py:915: runtime command name",
+    "scripts/test_suite_cancellation.py:179: runtime command name",
+    "scripts/test_suite_cancellation.py:410: runtime Python execution or lookup",
+    "scripts/test_suite_cancellation.py:440: runtime command name",
+    "scripts/test_suite_cancellation.py:475: runtime command name",
+    "scripts/test_suite_cancellation.py:507: runtime command name",
+    "scripts/test_suite_cancellation.py:532: runtime command name",
+    "scripts/test_suite_cancellation.py:886: runtime command name",
+    "scripts/test_suite_cancellation.py:967: runtime Python execution or lookup",
+    "sw/builder/endstation_builder.py:2858: runtime Python module loading",
+    "sw/builder/endstation_builder.py:2860: runtime Python module loading",
+    "sw/builder/endstation_builder.py:5317: runtime Python execution or lookup",
+    "sw/builder/endstation_builder.py:5321: runtime Python execution or lookup",
+    "sw/builder/endstation_builder.py:6303: runtime command name",
+    "sw/builder/test_builder.py:10913: Python command assembled at runtime",
+    "sw/builder/test_builder.py:12257: runtime Makefile selection",
+    "sw/builder/test_builder.py:12276: runtime Makefile selection",
+    "sw/builder/test_builder.py:12359: Python command assembled at runtime",
+    "sw/builder/test_builder.py:18352: runtime command name",
+    "sw/builder/test_builder.py:18849: Python command assembled at runtime",
+    "sw/builder/test_builder.py:18849: runtime command name",
+    "sw/builder/test_builder.py:19687: runtime command name",
+    "sw/builder/test_builder.py:19726: runtime command name",
+    "sw/builder/test_builder.py:19732: runtime command name",
+    "sw/builder/test_builder.py:19978: runtime command name",
+    "sw/builder/test_builder.py:20511: runtime command name",
+    "sw/builder/test_builder.py:20625: runtime command name",
+    "sw/builder/test_builder.py:20696: runtime command name",
+    "sw/builder/test_builder.py:20750: runtime command name",
+    "sw/builder/test_builder.py:23164: runtime command name",
+    "sw/builder/test_builder.py:23238: runtime command name",
+    "sw/builder/test_builder.py:23410: Python command assembled at runtime",
+    "sw/builder/test_builder.py:23916: runtime command name",
+    "sw/builder/test_builder.py:24072: runtime command name",
+    "sw/builder/test_builder.py:24080: runtime command name",
+    "sw/builder/test_builder.py:24277: runtime Python execution or lookup",
+    "sw/builder/test_builder.py:24922: runtime script path",
+    "sw/builder/test_builder.py:25038: Python command assembled at runtime",
+    "sw/builder/test_builder.py:25348: runtime command name",
+    "sw/builder/test_builder.py:26243: runtime command name",
+    "sw/builder/test_builder.py:27295: runtime command name",
+    "sw/builder/test_builder.py:27601: runtime command name",
+    "sw/builder/test_builder.py:27894: runtime command name",
+    "sw/builder/test_builder.py:28637: runtime Python execution or lookup",
+    "sw/builder/test_builder.py:28703: runtime Python execution or lookup",
+    "sw/builder/test_builder.py:28722: runtime Python execution or lookup",
+    "sw/builder/test_builder.py:28743: runtime Python execution or lookup",
+    "sw/builder/test_builder.py:28744: runtime Python execution or lookup",
+    "sw/builder/test_builder.py:29088: runtime command name",
+    "sw/builder/test_builder.py:29094: runtime command name",
+    "sw/builder/test_builder.py:29720: runtime Python module loading",
+    "sw/builder/test_builder.py:29721: runtime Python module loading",
+    "sw/builder/test_builder.py:29724: runtime Python module loading",
+    "sw/builder/test_builder.py:30079: runtime command name",
+    "sw/builder/test_builder.py:30088: runtime command name",
+    "sw/builder/test_builder.py:30096: runtime command name",
+    "sw/builder/test_builder.py:30324: runtime command name",
+    "sw/builder/test_builder.py:3857: runtime Python execution or lookup",
+    "sw/builder/test_builder.py:4510: runtime command name",
+    "sw/builder/test_builder.py:4934: runtime command name",
+    "sw/builder/test_builder.py:5133: runtime command name",
+    "sw/builder/test_builder.py:5354: runtime command name",
+    "sw/builder/test_builder.py:5623: runtime command name",
+    "sw/builder/test_builder.py:6451: runtime command name",
+    "sw/builder/test_builder.py:6862: runtime command name",
+    "sw/builder/test_builder.py:6912: Python command assembled at runtime",
+    "sw/builder/test_builder.py:6912: runtime command name",
+    "sw/builder/test_builder.py:8084: Python command assembled at runtime",
+    "sw/builder/test_clock_contract.py:148: Python command assembled at runtime",
+    "sw/builder/test_clock_contract.py:160: Python command assembled at runtime",
+    "sw/builder/test_clock_contract.py:227: runtime script path",
+    "sw/builder/test_clock_contract.py:314: runtime script path",
+    "sw/builder/test_clock_contract.py:342: declared runtime Make invocation",
+    "sw/builder/test_clock_contract.py:342: runtime command name",
     "sw/builder/test_clock_contract.py:55: runtime command name",
     "sw/builder/test_firmware_compiler.py:153: Python command assembled at runtime",
     "sw/builder/test_firmware_compiler.py:153: runtime Python keyword unpacking",
     "sw/builder/test_timing_grade.py:160: runtime command name",
-    "sw/builder/test_timing_grade.py:180: runtime command name",
-    "sw/firmware/ctrl/test/aecp_arms.py:150: runtime Python execution or lookup",
-    "sw/firmware/ctrl/test/ctrl_build.py:419: Python command assembled at runtime",
-    "sw/firmware/ctrl/test/ctrl_build.py:419: declared runtime git subcommand",
+    "sw/builder/test_timing_grade.py:210: runtime command name",
+    "sw/builder/test_timing_grade.py:270: runtime command name",
+    "sw/builder/test_timing_grade.py:301: runtime command name",
+    "sw/firmware/ctrl/test/aecp_arms.py:235: runtime Python execution or lookup",
+    "sw/firmware/ctrl/test/ctrl_build.py:433: Python command assembled at runtime",
+    "sw/firmware/ctrl/test/ctrl_build.py:433: declared runtime git subcommand",
     "sw/firmware/ctrl/test/ctrl_capture.py:180: runtime command name",
     "sw/firmware/ctrl/test/ctrl_capture.py:268: Python command assembled at runtime",
     "sw/firmware/ctrl/test/ctrl_capture.py:268: runtime Python keyword unpacking",
-    "sw/firmware/ctrl/test/ctrl_configs.py:200: Python command assembled at runtime",
+    "sw/firmware/ctrl/test/ctrl_configs.py:379: Python command assembled at runtime",
     "sw/firmware/ctrl/test/ctrl_expand.py:242: Python command assembled at runtime",
     "sw/firmware/ctrl/test/ctrl_image.py:150: Python command assembled at runtime",
     "sw/firmware/ctrl/test/ctrl_reuse.py:54: declared runtime git subcommand",
+    "sw/firmware/ctrl/test/plat_trace.py:101: runtime command name",
+    "sw/firmware/ctrl/test/plat_trace.py:91: runtime command name",
+    "sw/firmware/ctrl/test/test_ctrl_firmware.py:244: runtime Python execution or lookup",
     "sw/firmware/ctrl_nvm/test/nvm_rv32.py:43: runtime command name",
     "sw/firmware/ctrl_nvm/test/nvm_rv32.py:60: runtime command name",
     "sw/firmware/gtest/fw_coverage.py:402: runtime Python execution or lookup",
@@ -568,28 +748,35 @@
     "sw/firmware/nvm_hosttest/test_nvm_firmware.py:275: runtime command name",
     "sw/firmware/nvm_hosttest/test_nvm_firmware.py:988: runtime command name",
     "sw/litex/iob_pack_selftest.py:611: runtime command name",
-    "sw/litex/milan_soc.py:1007: runtime command name",
-    "sw/litex/milan_soc.py:1955: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:1956: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:2771: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:3135: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:3333: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:4069: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:4075: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:4281: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:4381: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:543: runtime Python module loading",
-    "sw/litex/milan_soc.py:544: runtime Python module loading",
-    "sw/litex/milan_soc.py:792: runtime Python execution or lookup",
-    "sw/litex/milan_soc.py:996: runtime command name",
+    "sw/litex/milan_soc.py:1061: runtime command name",
+    "sw/litex/milan_soc.py:1072: runtime command name",
+    "sw/litex/milan_soc.py:2109: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:2110: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:2611: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:2613: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:2614: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:2617: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:3443: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:3496: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:3995: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:4205: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:4414: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:4985: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:4991: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:5201: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:5313: runtime Python execution or lookup",
+    "sw/litex/milan_soc.py:589: runtime Python module loading",
+    "sw/litex/milan_soc.py:590: runtime Python module loading",
+    "sw/litex/milan_soc.py:848: runtime Python execution or lookup",
     "sw/litex/patches/apply.sh:44: runtime command name",
-    "sw/mailbox/census_elab.py:228: Python command assembled at runtime",
-    "sw/mailbox/census_plants.py:552: runtime Python execution or lookup",
+    "sw/mailbox/census_elab.py:255: Python command assembled at runtime",
+    "sw/mailbox/census_plants.py:643: runtime Python execution or lookup",
+    "sw/mailbox/gen_mailbox.py:555: runtime Python execution or lookup",
     "syn/ooc/ooc_tcl_harness.py:256: runtime command name",
-    "syn/ooc/pp_baseline_mutants.py:131: runtime command name",
+    "syn/ooc/pp_baseline_mutants.py:141: runtime command name",
     "syn/ooc/pp_placement_selftest.py:95: runtime command name",
-    "syn/ooc/pp_resource_gate_mutants.py:336: runtime command name",
-    "syn/ooc/pp_resource_gate_selftest.py:636: runtime Python execution or lookup",
+    "syn/ooc/pp_resource_gate_mutants.py:416: runtime command name",
+    "syn/ooc/pp_resource_gate_selftest.py:627: runtime Python execution or lookup",
     "syn/yosys/cache_selftest.py:146: runtime command name",
     "syn/yosys/cache_selftest.py:49: runtime command name",
     "syn/yosys/guard_selftest.py:57: runtime script path",
@@ -626,97 +813,146 @@
     "syn/yosys/result_cache.py:78: runtime Python execution or lookup",
     "syn/yosys/rom_cache_selftest.py:103: runtime command name",
     "syn/yosys/run.sh:149: declared runtime command name where 'selftest_alloc' is undefined",
-    "syn/yosys/run.sh:411: declared runtime command name where 'select_malloc' is undefined",
-    "syn/yosys/run.sh:607: declared runtime shell directory",
-    "syn/yosys/run.sh:608: declared runtime command name where 'apply_malloc_env' is undefined",
-    "syn/yosys/run.sh:616: declared inline interpreter program",
-    "tb/verilator/aaf/start_mutants.py:66: declared runtime Make invocation",
-    "tb/verilator/aaf/start_mutants.py:71: runtime command name",
-    "tb/verilator/aaf_clock_meter/mutants.py:247: declared runtime Make invocation",
-    "tb/verilator/aaf_clock_meter/mutants.py:258: runtime command name",
-    "tb/verilator/avtp_rxmon/lockstep_mutants.py:119: runtime command name",
-    "tb/verilator/avtp_rxmon/lockstep_mutants.py:96: declared runtime Make invocation",
-    "tb/verilator/capture_coherence/mutants.py:286: Python command assembled at runtime",
+    "syn/yosys/run.sh:421: declared runtime command name where 'select_malloc' is undefined",
+    "syn/yosys/run.sh:617: declared runtime shell directory",
+    "syn/yosys/run.sh:618: declared runtime command name where 'apply_malloc_env' is undefined",
+    "syn/yosys/run.sh:626: declared inline interpreter program",
+    "tb/verilator/aaf/start_mutants.py:68: declared runtime Make invocation",
+    "tb/verilator/aaf/start_mutants.py:73: runtime command name",
+    "tb/verilator/aaf_clock_meter/mutants.py:258: declared runtime Make invocation",
+    "tb/verilator/aaf_clock_meter/mutants.py:269: runtime command name",
+    "tb/verilator/avtp_rxmon/ctxfmt_mutants.py:63: runtime Makefile selection",
+    "tb/verilator/avtp_rxmon/ctxfmt_mutants.py:75: runtime command name",
+    "tb/verilator/avtp_rxmon/depkt_mutants.py:109: runtime command name",
+    "tb/verilator/avtp_rxmon/depkt_mutants.py:97: runtime Makefile selection",
+    "tb/verilator/avtp_rxmon/fanout_mutants.py:167: runtime Makefile selection",
+    "tb/verilator/avtp_rxmon/fanout_mutants.py:179: runtime command name",
+    "tb/verilator/avtp_rxmon/format_mutants.py:129: runtime Makefile selection",
+    "tb/verilator/avtp_rxmon/format_mutants.py:143: runtime command name",
+    "tb/verilator/avtp_rxmon/lockstep_mutants.py:155: runtime Makefile selection",
+    "tb/verilator/avtp_rxmon/lockstep_mutants.py:178: runtime command name",
+    "tb/verilator/capture_coherence/mutants.py:350: Python command assembled at runtime",
     "tb/verilator/chmap_capture/lockstep_mutants.py:101: runtime command name",
     "tb/verilator/chmap_capture/lockstep_mutants.py:78: declared runtime Make invocation",
-    "tb/verilator/crf_rx/mutants.py:51: runtime command name",
-    "tb/verilator/crf_rx/mutants.py:58: runtime command name",
+    "tb/verilator/crf_rx/mutants.py:157: runtime command name",
+    "tb/verilator/crf_rx/mutants.py:164: runtime command name",
     "tb/verilator/csr/lock_mutants.py:107: runtime command name",
     "tb/verilator/csr/lock_mutants.py:86: declared runtime Make invocation",
-    "tb/verilator/follow_ring/mutants.py:194: declared runtime Make invocation",
-    "tb/verilator/follow_ring/mutants.py:202: runtime command name",
+    "tb/verilator/follow_ring/mutants.py:200: declared runtime Make invocation",
+    "tb/verilator/follow_ring/mutants.py:208: runtime command name",
     "tb/verilator/follow_ring/settle_control.py:159: Python command assembled at runtime",
     "tb/verilator/follow_ring/small_pulls.py:57: runtime command name",
-    "tb/verilator/follow_ring/sweep.py:55: runtime command name",
+    "tb/verilator/follow_ring/sweep.py:54: runtime command name",
     "tb/verilator/fw_service_budget/build.py:156: runtime command name",
     "tb/verilator/fw_service_budget/build.py:88: runtime Python execution or lookup",
-    "tb/verilator/fw_service_budget/run.py:650: runtime command name",
-    "tb/verilator/fw_service_budget/run.py:739: runtime command name",
+    "tb/verilator/fw_service_budget/run.py:659: runtime command name",
+    "tb/verilator/fw_service_budget/run.py:748: runtime command name",
+    "tb/verilator/gptp_plane/Makefile:11:1: declared inline interpreter program",
     "tb/verilator/gptp_plane/phc_step.py:21: Python command assembled at runtime",
+    "tb/verilator/gptp_shadow/Makefile:13:1: declared inline interpreter program",
     "tb/verilator/gptp_shadow/test_mutant_lifecycle.py:103: runtime Makefile selection",
-    "tb/verilator/gptp_shadow/test_mutant_lifecycle.py:343: declared runtime Make invocation",
-    "tb/verilator/gptp_txts/mutants.py:125: runtime Makefile selection",
+    "tb/verilator/gptp_shadow/test_mutant_lifecycle.py:356: declared runtime Make invocation",
+    "tb/verilator/gptp_txts/mutants.py:196: runtime Makefile selection",
+    "tb/verilator/input_loopback/bounds.py:32: Python command assembled at runtime",
+    "tb/verilator/input_loopback_dp/run.py:38: Python command assembled at runtime",
+    "tb/verilator/input_loopback_dp/run.py:71: runtime Makefile selection",
+    "tb/verilator/input_loopback_dp/run.py:71: runtime command name",
     "tb/verilator/maap/mutants.py:221: declared runtime Make invocation",
     "tb/verilator/maap/mutants.py:234: runtime command name",
     "tb/verilator/maap/mutants.py:262: runtime Makefile selection",
     "tb/verilator/maap/mutants.py:266: runtime Makefile selection",
-    "tb/verilator/mbx/mutants.py:489: runtime Makefile selection",
-    "tb/verilator/mbx/mutants.py:497: runtime command name",
-    "tb/verilator/mbx/mutants.py:515: Python command assembled at runtime",
-    "tb/verilator/mbx/mutants.py:518: runtime command name",
-    "tb/verilator/milan_dp/Makefile:460:1: declared inline interpreter program",
-    "tb/verilator/milan_dp/Makefile:724:1: declared inline interpreter program",
-    "tb/verilator/milan_dp/crflic_mutants.py:101: runtime command name",
-    "tb/verilator/milan_dp/crflic_mutants.py:86: declared runtime Make invocation",
-    "tb/verilator/milan_dp/dynmap_mutants.py:169: declared runtime Make invocation",
-    "tb/verilator/milan_dp/dynmap_mutants.py:182: runtime command name",
-    "tb/verilator/milan_dp/gsi_mutants.py:137: declared runtime Make invocation",
-    "tb/verilator/milan_dp/gsi_mutants.py:153: runtime command name",
-    "tb/verilator/milan_dp/render_mutants.py:265: declared runtime Make invocation",
-    "tb/verilator/milan_dp/render_mutants.py:301: runtime command name",
+    "tb/verilator/mbx/dma_mutants.py:115: runtime Makefile selection",
+    "tb/verilator/mbx/dma_mutants.py:132: runtime command name",
+    "tb/verilator/mbx/dma_mutants.py:136: runtime command name",
+    "tb/verilator/mbx/mutants.py:709: runtime Makefile selection",
+    "tb/verilator/mbx/mutants.py:717: runtime command name",
+    "tb/verilator/mbx/mutants.py:735: Python command assembled at runtime",
+    "tb/verilator/mbx/mutants.py:738: runtime command name",
+    "tb/verilator/media_phase/phase_mutants.py:331: declared runtime Make invocation",
+    "tb/verilator/media_phase/phase_mutants.py:342: Python command assembled at runtime",
+    "tb/verilator/milan_dp/Makefile:1322:1: declared inline interpreter program",
+    "tb/verilator/milan_dp/Makefile:632:1: declared inline interpreter program",
+    "tb/verilator/milan_dp/bootsa_mutants.py:138: runtime Makefile selection",
+    "tb/verilator/milan_dp/bootsa_mutants.py:152: runtime command name",
+    "tb/verilator/milan_dp/crflic_mutants.py:189: runtime Makefile selection",
+    "tb/verilator/milan_dp/crflic_mutants.py:204: runtime command name",
+    "tb/verilator/milan_dp/dynmap_mutants.py:467: runtime Makefile selection",
+    "tb/verilator/milan_dp/dynmap_mutants.py:494: declared runtime Make invocation",
+    "tb/verilator/milan_dp/dynmap_mutants.py:507: runtime command name",
+    "tb/verilator/milan_dp/gen_boot_fw.py:160: runtime command name",
+    "tb/verilator/milan_dp/gen_gptp_leg_ucode.py:62: runtime command name",
+    "tb/verilator/milan_dp/gsi_mutants.py:256: declared runtime Make invocation",
+    "tb/verilator/milan_dp/gsi_mutants.py:272: runtime command name",
+    "tb/verilator/milan_dp/gsi_mutants.py:285: runtime command name",
+    "tb/verilator/milan_dp/linkreset_plants.py:33: runtime command name",
+    "tb/verilator/milan_dp/linkreset_plants.py:60: runtime command name",
+    "tb/verilator/milan_dp/render_mutants.py:260: declared runtime Make invocation",
+    "tb/verilator/milan_dp/render_mutants.py:296: runtime command name",
     "tb/verilator/milan_dp/sim_pool.py:316: runtime command name",
+    "tb/verilator/milan_dp/sim_pool_fixture.py:206: runtime command name",
+    "tb/verilator/milan_dp/split_mutants.py:186: Python command assembled at runtime",
+    "tb/verilator/milan_dp/split_mutants.py:186: runtime Makefile selection",
+    "tb/verilator/milan_dp/split_mutants.py:189: runtime command name",
+    "tb/verilator/milan_dp/srptx_mutants.py:108: runtime command name",
+    "tb/verilator/milan_dp/srptx_mutants.py:111: runtime command name",
+    "tb/verilator/milan_dp/srptx_mutants.py:98: Python command assembled at runtime",
+    "tb/verilator/milan_dp/srptx_mutants.py:98: runtime Makefile selection",
     "tb/verilator/milan_dp/stream_counters.py:174: runtime Makefile selection",
-    "tb/verilator/milan_dp/stream_counters.py:191: runtime Makefile selection",
-    "tb/verilator/milan_dp/stream_counters.py:197: runtime command name",
-    "tb/verilator/milan_dp/stream_counters.py:202: runtime command name",
-    "tb/verilator/milan_dp/stream_counters.py:212: runtime command name",
+    "tb/verilator/milan_dp/stream_counters.py:192: runtime Makefile selection",
+    "tb/verilator/milan_dp/stream_counters.py:198: runtime command name",
+    "tb/verilator/milan_dp/stream_counters.py:203: runtime command name",
+    "tb/verilator/milan_dp/stream_counters.py:213: runtime command name",
+    "tb/verilator/milan_dp/test_sim_pool.py:591: runtime Makefile selection",
+    "tb/verilator/milan_dp/test_sim_pool.py:622: runtime Makefile selection",
+    "tb/verilator/milan_dp/test_sim_pool_backpressure.py:213: runtime Makefile selection",
+    "tb/verilator/milan_dp/test_sim_pool_backpressure.py:89: runtime Makefile selection",
     "tb/verilator/milan_dp/unb_mutants.py:139: declared runtime Make invocation",
     "tb/verilator/milan_dp/unb_mutants.py:155: runtime command name",
-    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:255: Python command assembled at runtime",
-    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:255: declared runtime Make invocation",
-    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:270: declared runtime Make invocation",
-    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:286: Python command assembled at runtime",
-    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:286: declared runtime Make invocation",
+    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:280: Python command assembled at runtime",
+    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:280: declared runtime Make invocation",
+    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:295: declared runtime Make invocation",
+    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:311: Python command assembled at runtime",
+    "tb/verilator/milan_dp_gm_steps/gmstep_mutants.py:311: declared runtime Make invocation",
     "tb/verilator/milan_dp_gptp/verify_abort.py:103: runtime command name",
     "tb/verilator/milan_dp_gptp/verify_abort.py:30: runtime command name",
     "tb/verilator/milan_dp_gptp/verify_abort.py:64: runtime command name",
     "tb/verilator/milan_dp_gptp/verify_recentres.py:15: runtime command name",
-    "tb/verilator/milan_dp_mclk/mclk_mutants.py:210: Python command assembled at runtime",
-    "tb/verilator/milan_dp_mclk/mclk_mutants.py:210: declared runtime Make invocation",
-    "tb/verilator/milan_dp_mclk/mclk_mutants.py:210: runtime command name",
-    "tb/verilator/milan_dp_mclk/mclk_mutants.py:224: Python command assembled at runtime",
-    "tb/verilator/milan_dp_mclk/mclk_mutants.py:224: declared runtime Make invocation",
-    "tb/verilator/milan_dp_mclk/mclk_mutants.py:224: runtime command name",
-    "tb/verilator/milan_dp_render/tdm8_render_mutants.py:506: declared runtime Make invocation",
-    "tb/verilator/milan_dp_render/tdm8_render_mutants.py:522: Python command assembled at runtime",
-    "tb/verilator/mmcm_servo/slew_mutants.py:59: declared runtime Make invocation",
-    "tb/verilator/mmcm_servo/slew_mutants.py:64: Python command assembled at runtime",
-    "tb/verilator/nvm_capture_cpu/run.py:185: runtime command name",
-    "tb/verilator/nvm_capture_cpu/run.py:31: runtime command name",
+    "tb/verilator/milan_dp_mclk/mclk_mutants.py:223: Python command assembled at runtime",
+    "tb/verilator/milan_dp_mclk/mclk_mutants.py:223: declared runtime Make invocation",
+    "tb/verilator/milan_dp_mclk/mclk_mutants.py:223: runtime command name",
+    "tb/verilator/milan_dp_mclk/mclk_mutants.py:237: Python command assembled at runtime",
+    "tb/verilator/milan_dp_mclk/mclk_mutants.py:237: declared runtime Make invocation",
+    "tb/verilator/milan_dp_mclk/mclk_mutants.py:237: runtime command name",
+    "tb/verilator/milan_dp_render/ship8_mutants.py:130: runtime Makefile selection",
+    "tb/verilator/milan_dp_render/ship8_mutants.py:140: Python command assembled at runtime",
+    "tb/verilator/milan_dp_render/tdm8_render_mutants.py:493: declared runtime Make invocation",
+    "tb/verilator/milan_dp_render/tdm8_render_mutants.py:509: Python command assembled at runtime",
+    "tb/verilator/mmcm_servo/slew_mutants.py:61: declared runtime Make invocation",
+    "tb/verilator/mmcm_servo/slew_mutants.py:66: Python command assembled at runtime",
+    "tb/verilator/nvm_capture_cpu/run.py:186: runtime command name",
+    "tb/verilator/nvm_capture_cpu/run.py:32: runtime command name",
     "tb/verilator/nvm_capture_cpu/soc.py:54: runtime Python execution or lookup",
     "tb/verilator/nvm_cosim/run_cases.py:284: runtime command name",
     "tb/verilator/nvm_cosim/run_cases.py:88: runtime command name",
-    "tb/verilator/pp_shadow/pending_mutant.py:25: declared runtime Make invocation",
-    "tb/verilator/pp_shadow/pending_mutant.py:54: runtime Makefile selection",
+    "tb/verilator/pp_shadow/drops_mutant.py:102: runtime Makefile selection",
+    "tb/verilator/pp_shadow/drops_mutant.py:106: runtime command name",
+    "tb/verilator/pp_shadow/drops_mutant.py:121: runtime Makefile selection",
+    "tb/verilator/pp_shadow/pending_mutant.py:27: declared runtime Make invocation",
+    "tb/verilator/pp_shadow/pending_mutant.py:56: runtime Makefile selection",
+    "tb/verilator/pp_shadow/reboot_mutant.py:78: runtime Makefile selection",
+    "tb/verilator/pp_shadow/reboot_mutant.py:82: runtime command name",
+    "tb/verilator/pp_shadow/reboot_mutant.py:97: runtime Makefile selection",
     "tb/verilator/ptp_ts/sva_campaign.py:260: declared runtime Make invocation",
     "tb/verilator/ptp_ts/sva_campaign.py:268: runtime command name",
     "tb/verilator/ptp_ts/sva_campaign.py:485: runtime command name",
-    "tb/verilator/render_setpoint/mutants.py:147: declared runtime Make invocation",
-    "tb/verilator/render_setpoint/mutants.py:161: runtime command name",
-    "tb/verilator/rx_filter/binding_mutant.py:104: runtime command name",
-    "tb/verilator/rx_filter/binding_mutant.py:70: declared runtime Make invocation",
-    "tb/verilator/rx_filter/binding_mutant.py:91: runtime command name",
+    "tb/verilator/reboot_ctrl/mutants.py:169: runtime Makefile selection",
+    "tb/verilator/render_queue/mutants.py:196: declared runtime Make invocation",
+    "tb/verilator/render_queue/mutants.py:210: runtime command name",
+    "tb/verilator/rx_filter/binding_mutant.py:105: runtime command name",
+    "tb/verilator/rx_filter/binding_mutant.py:71: declared runtime Make invocation",
+    "tb/verilator/rx_filter/binding_mutant.py:92: runtime command name",
     "tb/verilator/tcam/mutants.py:97: runtime command name",
+    "tb/verilator/tdm_render/master_mutants.py:50: runtime Makefile selection",
     "tb/verilator/tkdiag/mcr_mutants.py:106: runtime command name",
     "tb/verilator/tkdiag/mcr_mutants.py:85: declared runtime Make invocation",
     "tb/verilator/tsn_fuzz/cosim.py:248: runtime command name",
@@ -739,6 +975,24 @@
           "job": "elaborate-gates-1",
           "step": "Run actions/setup-python@v5",
           "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "elaborate-gates-2",
+          "step": "Run actions/setup-python@v5",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "elaborate-gates-3",
+          "step": "Run actions/setup-python@v5",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "elaborate-gates-4",
+          "step": "Run actions/setup-python@v5",
+          "workflow": ".github/workflows/elaborate.yml"
         }
       ],
       "kind": "action",
@@ -748,8 +1002,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -785,8 +1051,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -797,14 +1075,14 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -846,8 +1124,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -858,14 +1148,14 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -907,8 +1197,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -919,14 +1221,14 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -968,8 +1270,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -980,14 +1294,14 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1029,8 +1343,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1066,8 +1392,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1078,14 +1416,14 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1127,8 +1465,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1189,6 +1539,12 @@
         },
         {
           "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 6,
           "job": "firmware-boundary",
           "step": "Install GoogleTest and GoogleMock and print the versions",
           "workflow": ".github/workflows/rtl-fast.yml"
@@ -1227,6 +1583,12 @@
         {
           "index": 6,
           "job": "firmware-srp-mutants",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
           "step": "Install GoogleTest and GoogleMock and print the versions",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1285,6 +1647,18 @@
           "job": "docs-gates-2",
           "step": "Install diagram gate dependencies",
           "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 8,
+          "job": "docs-gates-3",
+          "step": "Install diagram gate dependencies",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 8,
+          "job": "docs-gates-4",
+          "step": "Install diagram gate dependencies",
+          "workflow": ".github/workflows/docs.yml"
         }
       ],
       "kind": "apt",
@@ -1294,8 +1668,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1306,14 +1692,14 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1355,8 +1741,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1392,14 +1790,14 @@
     {
       "installed_by": [
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1423,8 +1821,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1435,14 +1845,14 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1484,13 +1894,13 @@
     {
       "installed_by": [
         {
-          "index": 33,
+          "index": 31,
           "job": "docs-gates-0",
           "step": "SoC source-list gate (Vivado would fail 40 min in without this)",
           "workflow": ".github/workflows/docs.yml"
         },
         {
-          "index": 11,
+          "index": 8,
           "job": "yosys-elaboration",
           "step": "Prove the OOC read sets come from run.sh and refuse a bad one",
           "workflow": ".github/workflows/rtl-fast.yml"
@@ -1503,14 +1913,14 @@
     {
       "installed_by": [
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1552,6 +1962,18 @@
           "workflow": ".github/workflows/docs.yml"
         },
         {
+          "index": 11,
+          "job": "docs-gates-3",
+          "step": "Install the pinned sv2v release",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 11,
+          "job": "docs-gates-4",
+          "step": "Install the pinned sv2v release",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
           "index": 6,
           "job": "elaborate-gates-0",
           "step": "Install the pinned sv2v release",
@@ -1564,14 +1986,38 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
-          "index": 9,
+          "index": 5,
+          "job": "elaborate-gates-2",
+          "step": "Install the pinned sv2v release",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 5,
+          "job": "elaborate-gates-3",
+          "step": "Install the pinned sv2v release",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 5,
+          "job": "elaborate-gates-4",
+          "step": "Install the pinned sv2v release",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
           "job": "yosys-elaboration",
           "step": "Install the pinned sv2v release",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 11,
-          "job": "publication-census",
+          "index": 8,
+          "job": "publication-census-legs",
+          "step": "Install the pinned sv2v release",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 9,
+          "job": "split-cdc",
           "step": "Install the pinned sv2v release",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1597,7 +2043,7 @@
     {
       "installed_by": [
         {
-          "index": 13,
+          "index": 12,
           "job": "elaborate-gates-0",
           "step": "Install sbt",
           "workflow": ".github/workflows/elaborate.yml"
@@ -1605,6 +2051,24 @@
         {
           "index": 13,
           "job": "elaborate-gates-1",
+          "step": "Install sbt",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 9,
+          "job": "elaborate-gates-2",
+          "step": "Install sbt",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 9,
+          "job": "elaborate-gates-3",
+          "step": "Install sbt",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 9,
+          "job": "elaborate-gates-4",
           "step": "Install sbt",
           "workflow": ".github/workflows/elaborate.yml"
         }
@@ -1618,7 +2082,7 @@
     {
       "installed_by": [
         {
-          "index": 14,
+          "index": 13,
           "job": "elaborate-gates-0",
           "step": "Place the VexiiRiscv source at the revision LiteX pins",
           "workflow": ".github/workflows/elaborate.yml"
@@ -1626,6 +2090,24 @@
         {
           "index": 14,
           "job": "elaborate-gates-1",
+          "step": "Place the VexiiRiscv source at the revision LiteX pins",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 10,
+          "job": "elaborate-gates-2",
+          "step": "Place the VexiiRiscv source at the revision LiteX pins",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 10,
+          "job": "elaborate-gates-3",
+          "step": "Place the VexiiRiscv source at the revision LiteX pins",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 10,
+          "job": "elaborate-gates-4",
           "step": "Place the VexiiRiscv source at the revision LiteX pins",
           "workflow": ".github/workflows/elaborate.yml"
         }
@@ -1647,6 +2129,30 @@
           "job": "elaborate-gates-1",
           "step": "Install LiteX at the pinned revisions",
           "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 6,
@@ -1675,6 +2181,30 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
           "index": 6,
           "job": "firmware-boundary",
           "step": "Install GoogleTest and GoogleMock and print the versions",
@@ -1699,6 +2229,30 @@
           "job": "elaborate-gates-1",
           "step": "Install LiteX at the pinned revisions",
           "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 6,
@@ -1727,6 +2281,30 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
           "index": 6,
           "job": "firmware-boundary",
           "step": "Install GoogleTest and GoogleMock and print the versions",
@@ -1753,6 +2331,30 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
           "index": 6,
           "job": "firmware-boundary",
           "step": "Install GoogleTest and GoogleMock and print the versions",
@@ -1777,6 +2379,30 @@
           "job": "elaborate-gates-1",
           "step": "Install LiteX at the pinned revisions",
           "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 6,
@@ -1819,6 +2445,30 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
           "index": 6,
           "job": "firmware-boundary",
           "step": "Install GoogleTest and GoogleMock and print the versions",
@@ -1833,14 +2483,14 @@
     {
       "installed_by": [
         {
-          "index": 6,
-          "job": "yosys-elaboration",
+          "index": 5,
+          "job": "yosys-tool",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 8,
-          "job": "publication-census",
+          "index": 6,
+          "job": "split-cdc",
           "step": "Build Yosys from source on cache miss",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1865,8 +2515,20 @@
     {
       "installed_by": [
         {
-          "index": 22,
-          "job": "elaborate-gates-1",
+          "index": 17,
+          "job": "elaborate-gates-2",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-3",
+          "step": "Build Verilator from source on cache miss",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 17,
+          "job": "elaborate-gates-4",
           "step": "Build Verilator from source on cache miss",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1909,12 +2571,6 @@
           "workflow": ".github/workflows/docs.yml"
         },
         {
-          "index": 29,
-          "job": "docs-gates-0",
-          "step": "Compiler-absent firmware controls",
-          "workflow": ".github/workflows/docs.yml"
-        },
-        {
           "index": 13,
           "job": "docs-gates-1",
           "step": "Install and verify the pinned RV32 SDK",
@@ -1927,7 +2583,25 @@
           "workflow": ".github/workflows/docs.yml"
         },
         {
-          "index": 17,
+          "index": 13,
+          "job": "docs-gates-3",
+          "step": "Install and verify the pinned RV32 SDK",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 14,
+          "job": "docs-gates-3",
+          "step": "Compiler-absent firmware controls",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 13,
+          "job": "docs-gates-4",
+          "step": "Install and verify the pinned RV32 SDK",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 16,
           "job": "elaborate-gates-0",
           "step": "Install and verify the pinned RV32 SDK",
           "workflow": ".github/workflows/elaborate.yml"
@@ -1935,6 +2609,24 @@
         {
           "index": 17,
           "job": "elaborate-gates-1",
+          "step": "Install and verify the pinned RV32 SDK",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 13,
+          "job": "elaborate-gates-2",
+          "step": "Install and verify the pinned RV32 SDK",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 13,
+          "job": "elaborate-gates-3",
+          "step": "Install and verify the pinned RV32 SDK",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 13,
+          "job": "elaborate-gates-4",
           "step": "Install and verify the pinned RV32 SDK",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -1959,6 +2651,12 @@
         {
           "index": 8,
           "job": "firmware-srp-mutants",
+          "step": "Install and verify the pinned RV32 SDK",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 8,
+          "job": "firmware-boundary-capture",
           "step": "Install and verify the pinned RV32 SDK",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -1999,6 +2697,18 @@
           "job": "docs-gates-2",
           "step": "Install the pinned Markdown renderer",
           "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-3",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-4",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
         }
       ],
       "kind": "pip",
@@ -2027,6 +2737,18 @@
           "job": "docs-gates-2",
           "step": "Install the pinned Markdown renderer",
           "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-3",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-4",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
         }
       ],
       "kind": "pip",
@@ -2053,6 +2775,18 @@
         {
           "index": 5,
           "job": "docs-gates-2",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-3",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-4",
           "step": "Install the pinned Markdown renderer",
           "workflow": ".github/workflows/docs.yml"
         }
@@ -2149,6 +2883,18 @@
           "job": "docs-gates-2",
           "step": "Install diagram gate dependencies",
           "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 8,
+          "job": "docs-gates-3",
+          "step": "Install diagram gate dependencies",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 8,
+          "job": "docs-gates-4",
+          "step": "Install diagram gate dependencies",
+          "workflow": ".github/workflows/docs.yml"
         }
       ],
       "kind": "pip",
@@ -2172,6 +2918,18 @@
         {
           "index": 5,
           "job": "docs-gates-2",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-3",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-4",
           "step": "Install the pinned Markdown renderer",
           "workflow": ".github/workflows/docs.yml"
         }
@@ -2203,6 +2961,18 @@
           "job": "docs-gates-2",
           "step": "Install the pinned Markdown renderer",
           "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-3",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-4",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
         }
       ],
       "kind": "pip",
@@ -2230,6 +3000,18 @@
         {
           "index": 5,
           "job": "docs-gates-2",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-3",
+          "step": "Install the pinned Markdown renderer",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 5,
+          "job": "docs-gates-4",
           "step": "Install the pinned Markdown renderer",
           "workflow": ".github/workflows/docs.yml"
         }
@@ -2327,6 +3109,18 @@
           "workflow": ".github/workflows/docs.yml"
         },
         {
+          "index": 3,
+          "job": "docs-gates-3",
+          "step": "Install the python gate dependencies",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 3,
+          "job": "docs-gates-4",
+          "step": "Install the python gate dependencies",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
           "index": 10,
           "job": "elaborate-gates-0",
           "step": "Install LiteX at the pinned revisions",
@@ -2339,9 +3133,33 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
-          "index": 12,
-          "job": "publication-census",
+          "index": 8,
+          "job": "elaborate-gates-2",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-3",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 8,
+          "job": "elaborate-gates-4",
+          "step": "Install LiteX at the pinned revisions",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 9,
+          "job": "publication-census-legs",
           "step": "Run the publication census in every shape the builder builds",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 4,
+          "job": "publication-census",
+          "step": "Install census reader",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
@@ -2365,6 +3183,12 @@
         {
           "index": 6,
           "job": "firmware-srp-mutants",
+          "step": "Install GoogleTest and GoogleMock and print the versions",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 6,
+          "job": "firmware-boundary-capture",
           "step": "Install GoogleTest and GoogleMock and print the versions",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -2488,13 +3312,13 @@
           "workflow": ".github/workflows/docs.yml"
         },
         {
-          "index": 55,
+          "index": 58,
           "job": "docs-gates-0",
           "step": "Upload executed gate outcomes",
           "workflow": ".github/workflows/docs.yml"
         },
         {
-          "index": 57,
+          "index": 60,
           "job": "docs-gates-0",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/docs.yml"
@@ -2584,14 +3408,110 @@
           "workflow": ".github/workflows/docs.yml"
         },
         {
+          "index": 16,
+          "job": "docs-gates-2",
+          "step": "Upload executed gate outcomes",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
           "index": 18,
           "job": "docs-gates-2",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 0,
+          "job": "docs-gates-3",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 2,
+          "job": "docs-gates-3",
+          "step": "Cache exact Python downloads",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 4,
+          "job": "docs-gates-3",
+          "step": "Cache the pinned Markdown renderer downloads",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 7,
+          "job": "docs-gates-3",
+          "step": "Cache exact package downloads 4",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 10,
+          "job": "docs-gates-3",
+          "step": "Cache verified sv2v archive",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 12,
+          "job": "docs-gates-3",
+          "step": "Cache the pinned RV32 SDK",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 18,
+          "job": "docs-gates-3",
           "step": "Upload executed gate outcomes",
           "workflow": ".github/workflows/docs.yml"
         },
         {
           "index": 20,
-          "job": "docs-gates-2",
+          "job": "docs-gates-3",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 0,
+          "job": "docs-gates-4",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 2,
+          "job": "docs-gates-4",
+          "step": "Cache exact Python downloads",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 4,
+          "job": "docs-gates-4",
+          "step": "Cache the pinned Markdown renderer downloads",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 7,
+          "job": "docs-gates-4",
+          "step": "Cache exact package downloads 4",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 10,
+          "job": "docs-gates-4",
+          "step": "Cache verified sv2v archive",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 12,
+          "job": "docs-gates-4",
+          "step": "Cache the pinned RV32 SDK",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 17,
+          "job": "docs-gates-4",
+          "step": "Upload executed gate outcomes",
+          "workflow": ".github/workflows/docs.yml"
+        },
+        {
+          "index": 19,
+          "job": "docs-gates-4",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/docs.yml"
         },
@@ -2710,25 +3630,19 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
-          "index": 12,
-          "job": "elaborate-gates-0",
-          "step": "Cache the generated CPU metadata",
-          "workflow": ".github/workflows/elaborate.yml"
-        },
-        {
-          "index": 16,
+          "index": 15,
           "job": "elaborate-gates-0",
           "step": "Cache the pinned RV32 SDK",
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
-          "index": 21,
+          "index": 19,
           "job": "elaborate-gates-0",
           "step": "Upload executed gate outcomes",
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
-          "index": 23,
+          "index": 21,
           "job": "elaborate-gates-0",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/elaborate.yml"
@@ -2782,26 +3696,158 @@
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
-          "index": 19,
-          "job": "elaborate-gates-1",
-          "step": "Cache the pinned Verilator build",
-          "workflow": ".github/workflows/elaborate.yml"
-        },
-        {
           "index": 21,
-          "job": "elaborate-gates-1",
-          "step": "Cache exact package downloads 17",
-          "workflow": ".github/workflows/elaborate.yml"
-        },
-        {
-          "index": 27,
           "job": "elaborate-gates-1",
           "step": "Upload executed gate outcomes",
           "workflow": ".github/workflows/elaborate.yml"
         },
         {
-          "index": 29,
+          "index": 23,
           "job": "elaborate-gates-1",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 0,
+          "job": "elaborate-gates-2",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 2,
+          "job": "elaborate-gates-2",
+          "step": "Cache exact Python downloads",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "elaborate-gates-2",
+          "step": "Run actions/setup-python@v5",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 12,
+          "job": "elaborate-gates-2",
+          "step": "Cache the pinned RV32 SDK",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 14,
+          "job": "elaborate-gates-2",
+          "step": "Cache the pinned Verilator build",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 16,
+          "job": "elaborate-gates-2",
+          "step": "Cache exact package downloads 16",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 21,
+          "job": "elaborate-gates-2",
+          "step": "Upload executed gate outcomes",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 23,
+          "job": "elaborate-gates-2",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 0,
+          "job": "elaborate-gates-3",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 2,
+          "job": "elaborate-gates-3",
+          "step": "Cache exact Python downloads",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "elaborate-gates-3",
+          "step": "Run actions/setup-python@v5",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 12,
+          "job": "elaborate-gates-3",
+          "step": "Cache the pinned RV32 SDK",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 14,
+          "job": "elaborate-gates-3",
+          "step": "Cache the pinned Verilator build",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 16,
+          "job": "elaborate-gates-3",
+          "step": "Cache exact package downloads 16",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 21,
+          "job": "elaborate-gates-3",
+          "step": "Upload executed gate outcomes",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 23,
+          "job": "elaborate-gates-3",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 0,
+          "job": "elaborate-gates-4",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 2,
+          "job": "elaborate-gates-4",
+          "step": "Cache exact Python downloads",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 6,
+          "job": "elaborate-gates-4",
+          "step": "Run actions/setup-python@v5",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 12,
+          "job": "elaborate-gates-4",
+          "step": "Cache the pinned RV32 SDK",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 14,
+          "job": "elaborate-gates-4",
+          "step": "Cache the pinned Verilator build",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 16,
+          "job": "elaborate-gates-4",
+          "step": "Cache exact package downloads 16",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 21,
+          "job": "elaborate-gates-4",
+          "step": "Upload executed gate outcomes",
+          "workflow": ".github/workflows/elaborate.yml"
+        },
+        {
+          "index": 23,
+          "job": "elaborate-gates-4",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/elaborate.yml"
         },
@@ -2939,6 +3985,30 @@
         },
         {
           "index": 0,
+          "job": "yosys-tool",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 2,
+          "job": "yosys-tool",
+          "step": "Cache the pinned Yosys build",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 4,
+          "job": "yosys-tool",
+          "step": "Cache exact package downloads 2",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 7,
+          "job": "yosys-tool",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 0,
           "job": "yosys-elaboration",
           "step": "Run actions/checkout@v4",
           "workflow": ".github/workflows/rtl-fast.yml"
@@ -2946,60 +4016,108 @@
         {
           "index": 3,
           "job": "yosys-elaboration",
-          "step": "Cache the pinned Yosys build",
+          "step": "Restore the pinned Yosys build",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 5,
           "job": "yosys-elaboration",
-          "step": "Cache exact package downloads 3",
-          "workflow": ".github/workflows/rtl-fast.yml"
-        },
-        {
-          "index": 8,
-          "job": "yosys-elaboration",
           "step": "Cache verified sv2v archive",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 16,
+          "index": 13,
           "job": "yosys-elaboration",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 0,
-          "job": "publication-census",
+          "job": "publication-census-legs",
           "step": "Run actions/checkout@v4",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 3,
-          "job": "publication-census",
+          "job": "publication-census-legs",
           "step": "Cache exact Python downloads",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 5,
-          "job": "publication-census",
-          "step": "Cache the pinned Yosys build",
+          "job": "publication-census-legs",
+          "step": "Restore the pinned Yosys build",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 7,
-          "job": "publication-census",
-          "step": "Cache exact package downloads 3",
+          "job": "publication-census-legs",
+          "step": "Cache verified sv2v archive",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
           "index": 10,
+          "job": "publication-census-legs",
+          "step": "Upload executed census arms",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 12,
+          "job": "publication-census-legs",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 0,
           "job": "publication-census",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 2,
+          "job": "publication-census",
+          "step": "Cache exact Python downloads",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 5,
+          "job": "publication-census",
+          "step": "Download executed census arms",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 8,
+          "job": "publication-census",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 0,
+          "job": "split-cdc",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 3,
+          "job": "split-cdc",
+          "step": "Cache the pinned Yosys build",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 5,
+          "job": "split-cdc",
+          "step": "Cache exact package downloads 3",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 8,
+          "job": "split-cdc",
           "step": "Cache verified sv2v archive",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 14,
-          "job": "publication-census",
+          "index": 12,
+          "job": "split-cdc",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/rtl-fast.yml"
         },
@@ -3125,6 +4243,42 @@
         },
         {
           "index": 0,
+          "job": "firmware-boundary-capture",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 2,
+          "job": "firmware-boundary-capture",
+          "step": "Cache exact Python downloads",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 5,
+          "job": "firmware-boundary-capture",
+          "step": "Cache exact package downloads 2",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 7,
+          "job": "firmware-boundary-capture",
+          "step": "Cache the pinned RV32 SDK",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 10,
+          "job": "firmware-boundary-capture",
+          "step": "Upload this leg's capture",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 12,
+          "job": "firmware-boundary-capture",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 0,
           "job": "firmware-boundary",
           "step": "Run actions/checkout@v4",
           "workflow": ".github/workflows/rtl-fast.yml"
@@ -3148,7 +4302,19 @@
           "workflow": ".github/workflows/rtl-fast.yml"
         },
         {
-          "index": 11,
+          "index": 9,
+          "job": "firmware-boundary",
+          "step": "Download leg 0's capture",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 10,
+          "job": "firmware-boundary",
+          "step": "Download leg 1's capture",
+          "workflow": ".github/workflows/rtl-fast.yml"
+        },
+        {
+          "index": 13,
           "job": "firmware-boundary",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/rtl-fast.yml"
@@ -3264,6 +4430,24 @@
         {
           "index": 8,
           "job": "full-ci-gate",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 0,
+          "job": "verilator-preflight",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 4,
+          "job": "verilator-preflight",
+          "step": "Upload this head's preflight logs",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 6,
+          "job": "verilator-preflight",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/rtl.yml"
         },
@@ -3382,7 +4566,13 @@
           "workflow": ".github/workflows/rtl.yml"
         },
         {
-          "index": 10,
+          "index": 9,
+          "job": "verilator-suites",
+          "step": "Download this head's preflight logs",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 12,
           "job": "verilator-suites",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/rtl.yml"
@@ -3618,6 +4808,54 @@
         {
           "index": 7,
           "job": "union-pp_shadow",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 0,
+          "job": "union-follow_ring",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 3,
+          "job": "union-follow_ring",
+          "step": "Download executed case evidence",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 5,
+          "job": "union-follow_ring",
+          "step": "Upload verified suite union",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 7,
+          "job": "union-follow_ring",
+          "step": "Upload actual job execution",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 0,
+          "job": "union-media_phase",
+          "step": "Run actions/checkout@v4",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 3,
+          "job": "union-media_phase",
+          "step": "Download executed case evidence",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 5,
+          "job": "union-media_phase",
+          "step": "Upload verified suite union",
+          "workflow": ".github/workflows/rtl.yml"
+        },
+        {
+          "index": 7,
+          "job": "union-media_phase",
           "step": "Upload actual job execution",
           "workflow": ".github/workflows/rtl.yml"
         },

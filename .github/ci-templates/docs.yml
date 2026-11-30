@@ -492,6 +492,34 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
 
+      # Mailbox contract freshness gate (#922): docs/reference/MAILBOX_CONTRACT.md
+      # and the held rows of FR_NFR 3.4.1's response-margin table are generated
+      # from sw/mailbox/mailbox.yaml. --check regenerates them in memory and
+      # fails on a difference, --crosscheck reads the constant table back name by
+      # name, and --selftest proves both checks can fail.
+      - name: Mailbox contract freshness gate
+        run: |
+          python3 sw/mailbox/gen_mailbox.py --check --crosscheck
+          python3 sw/mailbox/gen_mailbox.py --selftest
+
+      # Datapath leg runner tests (#720): sim_pool.py, the runner milan_dp's
+      # recipe hands its ordinary legs to, on real processes, and the recipe's
+      # leg inventory, so a Makefile change that drops, adds or reorders a leg
+      # fails by name. The driver bounds each control, so a hang fails as NO
+      # VERDICT instead of holding the job. Needs make and the processor
+      # submodule fetched above, which the Makefile reads at parse time.
+      - name: Datapath leg runner tests
+        run: scripts/run_sim_pool_tests.sh
+
+      # RV32 builder flag gate (#723): every RV32 compile in sw/firmware/ctrl/test
+      # takes one of ctrl_build's flag tuples whole, by name, and spells no
+      # code-generation flag of its own. A compile or flag that differs without a
+      # stated reason fails by name; the self-test plants each finding.
+      - name: RV32 builder flag gate
+        run: |
+          python3 sw/firmware/ctrl/test/check_rv32_flags.py
+          python3 sw/firmware/ctrl/test/check_rv32_flags.py --selftest
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -509,6 +537,26 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
+
+      # CI command-table gate (#838): ci/image/command-table.json and the syntax
+      # census bound every command, construct and script a workflow reaches, and
+      # ci_tool_inventory.py --check walks them all and derives the tool inventory
+      # again, so an unclassified command, an undeclared script or a stale digest
+      # fails the pull request that made it. The walker parses shell with the
+      # checksum-pinned shfmt the source lock names (host_tools), which
+      # prepare_parser.py fetches outside the checkout. ci_differential.py --check
+      # refuses a walker, fixture or census change that no run in the CI image
+      # measured, and --list names every stale or missing row of the table. It runs
+      # after the scheduling controls, behind the generator's inventory fetch
+      # (tsn-c-stack): the walk reads every suite Makefile.
+      - name: CI command-table gate
+        run: |
+          set -euo pipefail
+          python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"
+          CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check
+          python3 scripts/ci_differential.py --check
+          python3 scripts/ci_command_table_pins.py --list
+          python3 scripts/ci_command_table_pins.py --selftest
 
 
   # ==========================================================================

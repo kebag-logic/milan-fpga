@@ -72,7 +72,8 @@ def scheduling_controls() -> None:
     assert [case["name"] for case in cases if case["leg"] == 2] == [leg.format(1)]
     assert [case["name"] for case in cases if case["leg"] == 3] == [
         "Compiler-absent firmware controls", "CI event and SHA contract gate", "Local act runner contract gate"]
-    assert [case["name"] for case in cases if case["leg"] == 4] == ["Saved-state writer gate"]
+    assert [case["name"] for case in cases if case["leg"] == 4] == [
+        "Saved-state writer gate", "Datapath leg runner tests"]
     assert worker_legs("docs", docs) == [0, 1, 2, 3, 4]
     assert builder_command("docs", docs)[2:] == ["--require-rv32"]
     assert builder_command("elaborate", load_template(ROOT, "elaborate"))[2:] == [

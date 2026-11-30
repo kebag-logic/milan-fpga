@@ -29,9 +29,11 @@ TEMPLATES = {name: ".github/ci-templates/" + name + ".yml"
 #: 479 s) and the two contract gates (373 s and 109 s) take worker 3, the saved-state writer (603 s) worker 4.
 #: By the policy table's component-maxima rule (docs/testing/CI_WORKFLOWS.md: each step's largest window, setup
 #: included), worker 3 projects at 1237 s, 961 s of those steps and 276 s of setup, and docs-gates-1, which no
-#: move here touches, stays at 1302 s.
+#: move here touches, stays at 1302 s. The datapath leg runner tests (#720) take worker 4, the lightest: at most
+#: 607 s over the runs after #1019, against worker 0's 653 s.
 DOCS_WORKERS = {"Compiler-absent firmware controls": 3, "Saved-state writer gate": 4,
-                "CI event and SHA contract gate": 3, "Local act runner contract gate": 3}
+                "CI event and SHA contract gate": 3, "Local act runner contract gate": 3,
+                "Datapath leg runner tests": 4}
 #: The one template step per workflow whose driver command is divided by its
 #: measured gate legs (scripts/ci_builder_legs.py), and the worker each leg
 #: runs on: the docs legs beside the contract gates, the elaboration legs

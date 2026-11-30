@@ -26,32 +26,31 @@ from ci_case_receipts import canonical, source_identity, validate_inventory
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = "scripts/run_litex_sims.sh"
 VERDICTS = "verdicts.tsv"
-#: Each member's hosted wall clock, in seconds, run in a LiteX leg on a worker
-#: of its own: the verdict rows of the three leg receipts of run 41583428850,
-#: the first run after the legs split. The legs are derived from these figures
-#: and kept while each fits LEG_BUDGET at LARGEST. Measured inside the old whole
-#: aggregate, after a builder leg in the same job, members cost otherwise
-#: (test_ctrl_memory 113 there, 280 alone), so those figures are not used
-#: (#737). A member the inventory holds and this table lacks is refused, so a
-#: new simulation cannot join a leg unmeasured.
+#: The figures the legs are dealt on: each member's largest hosted wall clock, in seconds, run in a LiteX leg on
+#: a worker of its own, in the leg receipts of runs 46138388613, 46139268537 and 46156985174, the elaborate runs
+#: whose heads hold PR #1019 (#1008). A member's time varied up to 1.6x between those runs, so the legs are dealt
+#: on its largest time, which balances the worst case. Dealt on the October figures (#737), with
+#: test_soc_timing_cuts at 240 s, the leg holding it and test_ctrl_memory took 804 s in run 46156985174, and
+#: elaborate-gates-4 1372 s. A member the inventory holds and this table lacks is refused, so a new simulation
+#: cannot join a leg unmeasured.
 SECONDS = {
-    "test_cpu_memory_port_cdc": 70,
-    "test_ctrl_memory": 280,
+    "test_cpu_memory_port_cdc": 43,
+    "test_ctrl_memory": 330,
     "test_gmii_rx_capture": 0,
-    "test_gptp_tx_timestamp": 461,
-    "test_pp_boot_bus_freeze": 25,
-    "test_pp_mem_bridge": 14,
-    "test_retained_cdc_storage": 331,
-    "test_soc_timing_cuts": 240,
+    "test_gptp_tx_timestamp": 463,
+    "test_pp_boot_bus_freeze": 16,
+    "test_pp_mem_bridge": 10,
+    "test_retained_cdc_storage": 194,
+    "test_soc_timing_cuts": 474,
 }
-#: Each member's largest verdict-row seconds over every hosted run with the
-#: legs apart, runs 41583428850, 41678609075 (attempts 1 and 3) and
-#: 41705989293 (attempts 1 and 2). Every
-#: bound and projection uses these; docs/testing/CI_WORKFLOWS.md states the
-#: rule a later hosted measurement follows (#737).
+#: The figures every bound and projection uses: each member's largest verdict-row seconds over every cited run,
+#: the October ones with the legs apart (41583428850, 41678609075 attempts 1 and 3, 41705989293 attempts 1 and 2;
+#: #737) and SECONDS' three. It differs from SECONDS because docs/testing/CI_WORKFLOWS.md's rule lets a later
+#: measurement raise a figure here and never lower one, while a re-deal takes SECONDS from the runs it cites
+#: alone: test_soc_timing_cuts reached 510 s in October, 474 s in #1008's runs (#737, #1008).
 LARGEST = {
     "test_cpu_memory_port_cdc": 72,
-    "test_ctrl_memory": 284,
+    "test_ctrl_memory": 330,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 477,
     "test_pp_boot_bus_freeze": 25,
