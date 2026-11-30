@@ -133,6 +133,10 @@
 //       PHY holds the advertisement the full-duplex link is published. A
 //       100BASE-TX link on a MAC that runs at 1000 Mb/s alone is no mode the
 //       advertisement names either
+//   P36 THE ADVERTISEMENT written again over a published link (28.2.4.1.3):
+//       the restart drops the link it renegotiates, and the poll resolves
+//       from the BMSR read after it, so that loss is published, never the
+//       link the BMSR before the restart read
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -343,6 +347,9 @@ TEST_F(PlatPhy, P4ResolvedModesAreTheReleases) {
 }
 
 TEST_F(PlatPhy, P5ErrorsAreLinkDown) {
+    // on a MAC that runs at 100 Mb/s too, where 100BASE-TX full duplex is a mode the advertisement names: on one at
+    // 1000 Mb/s alone THE FULL DUPLEX RULE would publish that link down whatever the poll resolved
+    arm(kBus100);
     found();
     peer.regs[1] = 0x0024u;
     peer.regs[4] = 0x01e1u;   // an MII PHY's own advertisement
@@ -1476,7 +1483,6 @@ TEST_F(PlatPhy, P34TheReasonIsDownWhereNegotiationAgreed) {
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
-
 TEST_F(PlatPhy, P35AHalfDuplexLinkIsAFault) {
     // P33's PHY: it drops writes to register 4 and keeps its own advertisement, every mode; the partner offers
     // 100BASE-TX half duplex alone (Table 28B-1 bit 7) and no 1000BASE-T
@@ -1523,6 +1529,30 @@ TEST_F(PlatPhy, P35AHalfDuplexLinkIsAFault) {
     peer.regs[5] = 0x0001u;
     dump(*this);
     EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "HALFDUPLEX") << "P35 a 1000BASE-T half-duplex negotiation is HALFDUPLEX";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P36TheLinkAfterARestartIsReadAfterIt) {
+    // a PHY that drops its writes to register 9 keeps the advertisement owed while its 1000BASE-T link stands
+    peer.ignored = 9u;
+    arm_again();
+    (void)poll(now);
+    ASSERT_EQ(peer.word, kGigFull) << "P36 a link the boot's restart kept is published";
+    ASSERT_NE(phy.adv & CTRL_PLAT_PHY_ADV_OWED, 0u) << "P36 register 9 does not read back: the advertisement is owed";
+    // the next poll writes it again over that published link, and this restart drops the link it renegotiates
+    peer.restart_drops = true;
+    const unsigned restarts = peer.restarts;
+    next();
+    EXPECT_EQ(peer.restarts, restarts + 1u) << "P36 the owed advertisement is written again and restarted";
+    EXPECT_EQ(peer.word, 0u)
+        << "P36 the poll resolves from the BMSR after the restart: its latched loss is link down, never the link the "
+           "BMSR before it read";
+    // once the PHY takes register 9, the restart's loss is read and the next poll publishes the link
+    peer.ignored = 32u;
+    next();
+    next();
+    EXPECT_EQ(phy.adv, 0u) << "P36 the advertisement is verified";
+    EXPECT_EQ(peer.word, kGigFull) << "P36 the link after the last restart is published";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 

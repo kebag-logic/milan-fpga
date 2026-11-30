@@ -561,11 +561,10 @@ def advertisement_mutants(mutant: type) -> tuple:
           HELD.replace("(uint32_t)phy->gig)", "CTRL_PLAT_PHY_GCTRL_1000_FULL)"), "platboot1",
           "PlatPhy.P14AResetPhyIsAdvertisedAgain",
           "P14 a PHY that lost the advertisement is written and restarted once, register 9 alone"),
-        # the restart marked taken before verification, so a repair is never negotiated
+        # the restart marked taken before verification, so a repair is never negotiated: P15's PHY, whose link stands
+        # in a mode the advertisement names; on P17's, THE FULL DUPLEX RULE owes the restart again and repairs it
         m("plat-phy-restarted-before-verified", PHY, REPAIR, RESTARTED_EARLY, "platboot1",
-          "PlatPhy.P17TheRepairedAdvertisementIsTheOneInForce", "P17 the repair restarts negotiation itself",
-          also=(("platboot1", "PlatPhy.P15AnUnverifiedAdvertisementStaysOwed",
-                 "P15 and negotiation restarts after every repaired write"),)),
+          "PlatPhy.P15AnUnverifiedAdvertisementStaysOwed", "P15 and negotiation restarts after every repaired write"),
         m("plat-phy-advertisement-unverified", PHY,
           "if (phy->local >= 0 && v >= 0 && advertised(phy, (uint32_t)phy->local, u)) {", "if (true) {", "platboot1",
           "PlatPhy.P15AnUnverifiedAdvertisementStaysOwed",
@@ -588,8 +587,10 @@ def advertisement_mutants(mutant: type) -> tuple:
           "P18 the count saturates at 0xffff"),
         m("plat-phy-outcome-at-gigabit", PHY, OUTCOME, "if (phy->adv == 0u && below(phy) == 0u) {", "platboot1",
           "PlatPhy.P18OnlyAMissingGigabitLinkOwesARestart", "P18 a negotiation at 1000BASE-T owes no restart"),
+        # the poll resolving from the BMSR read before the restart: seen where the advertisement is written again over
+        # a published link (P36), the only poll that starts it with the link up
         m("plat-phy-resolved-before-restart", PHY, "\t\tphy->resume = CTRL_PLAT_PHY_CURRENT;\n", "", "platboot1",
-          "PlatPhy.P17TheRepairedAdvertisementIsTheOneInForce", "P17 the repair restarts negotiation itself"),
+          "PlatPhy.P36TheLinkAfterARestartIsReadAfterIt", "P36 the poll resolves from the BMSR after the restart"),
         m("plat-phy-outcome-on-unadvertised", PHY, OUTCOME,
           OUTCOME.replace("phy->adv == 0u", "(phy->adv & CTRL_PLAT_PHY_ADV_OWED) == 0u"), "platboot1",
           "PlatPhy.P18OnlyAMissingGigabitLinkOwesARestart", "P18 a PHY the advertisement is not for owes no restart"),
@@ -798,8 +799,8 @@ P35 = "PlatPhy.P35AHalfDuplexLinkIsAFault"
 
 def full_duplex_mutants(mutant: type) -> tuple:
     """THE FULL DUPLEX RULE (the manager's ruling of 2026-11-30), one defect a decision: a half-duplex link published
-    up, refused but never negotiated again, named NOCOMMON (at 100 and at 1000 Mb/s), and a 100 Mb/s link taken on a
-    MAC that runs at 1000 Mb/s alone."""
+    up, refused but never negotiated again, its restart counted as THE OUTCOME's, named NOCOMMON (at 100 and at 1000
+    Mb/s), and a 100 Mb/s link taken on a MAC that runs at 1000 Mb/s alone."""
     m = mutant
     return (
         # each plant keeps named() and its parameter in use: a function or parameter left unused fails the build
@@ -811,6 +812,13 @@ def full_duplex_mutants(mutant: type) -> tuple:
         m("plat-phy-half-duplex-not-negotiated-again", PHY, FULL_DUPLEX,
           FULL_DUPLEX.replace("\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n", ""),
           "platboot1", P35, "P35 and the advertisement is owed again with its restart"),
+        # P17's PHY drops register-4 writes behind a 1000 Mb/s MAC: the rule owes the repair's restart, uncounted
+        m("plat-phy-full-duplex-counted", PHY, FULL_DUPLEX,
+          FULL_DUPLEX.replace("\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n",
+                              "\t\trenegotiate(phy);\n"),
+          "platboot1", "PlatPhy.P17TheRepairedAdvertisementIsTheOneInForce",
+          "P17 the repair restarts negotiation itself",
+          also=(("platboot1", P35, "P35 which THE OUTCOME's count does not take"),)),
         m("plat-phy-reason-half-duplex-as-nocommon", PHY, 'return half ? "HALFDUPLEX" : "NOCOMMON";',
           'return half ? "NOCOMMON" : "NOCOMMON";', "platboot1", P35, "P35 THE REASON names it HALFDUPLEX"),
         m("plat-phy-reason-misses-1000-half-duplex", PHY, HALF_1000, ";", "platboot1", P35,
