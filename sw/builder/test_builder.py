@@ -18356,6 +18356,64 @@ def test_mii_latency_pair_gate_bites() -> None:
     print(f"  [gate 1h mutation] {len(MII_PAIR_MUTATIONS)}/{len(MII_PAIR_MUTATIONS)} cuts rejected")
 
 
+#: Gate 1i (#1032, THE MODE's wiring in MilanMAC): each fact in MilanMAC's source, as ast.unparse spells it. The
+#: mode in force drives the PHY's GMII/MII stage and transmit clock select, the datapath's link is the mode's
+#: gated one, the mode change's reset reaches the PHY stage, and the observer takes the mode through its MultiReg.
+MODE_WIRING = (
+    ("the PHY stage's mode", "eq", "self.mii_mode.eq(self.mode.mii)"),
+    ("the datapath's link", "assign", "link_up_src = self.mode.link_up_o"),
+    ("the mode change's reset at the PHY stage", "ext_reset", "self.eth_rst | self.mode_rst"),
+    ("the observer's mode", "call", "MultiReg(self.mii_mode, obs_mii, odomain='maceth_tx')"),
+)
+#: Four defects of that wiring, each a cut the gate must name.
+MODE_WIRING_MUTATIONS = (
+    ("                self.mii_mode.eq(self.mode.mii),\n", "", "the PHY stage's mode"),
+    ("            link_up_src = self.mode.link_up_o\n", "", "the datapath's link"),
+    ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)", "the mode change's reset"),
+    ("            self.specials += MultiReg(self.mii_mode, obs_mii, odomain=\"maceth_tx\")\n", "            pass\n",
+     "the observer's mode"),
+)
+
+
+def _mode_wiring_findings(soc: str) -> list[str]:
+    """Gate 1i's findings over one spelling of sw/litex/milan_soc.py: each fact MODE_WIRING holds, missing."""
+    mac = next((n for n in ast.walk(ast.parse(soc)) if isinstance(n, ast.ClassDef) and n.name == "MilanMAC"), None)
+    if mac is None:
+        return ["MilanMAC is not defined"]
+    calls = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)]
+    assigns = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Assign)]
+    resets = [ast.unparse(k.value) for n in ast.walk(mac) if isinstance(n, ast.Call)
+              for k in n.keywords if k.arg == "ext_reset"]
+    found = {"eq": calls, "call": calls, "assign": assigns, "ext_reset": resets}
+    return [f"MilanMAC does not wire {what} ({spelling})" for what, kind, spelling in MODE_WIRING
+            if spelling not in found[kind]]
+
+
+def test_mode_wiring() -> None:
+    """Gate 1i: THE MODE's wiring in MilanMAC (#1032), structurally.
+
+    WHY. MilanMACMode switches the GMII/MII mode inside a reset window and gates the link it shows the datapath
+    on the mode in force; test_milan_gmii_mii.py simulates it, and the stages, alone. Their use in MilanMAC is
+    four statements, and no simulation elaborates MilanMAC (its PHY's transmit clock select is a BUFGCTRL
+    instance), so this gate holds each statement by its parsed form: a mode never driven to the PHY stage, a
+    datapath link not gated by the mode, a mode change that does not reset the PHY stage, or an observer that
+    never takes the mode would each leave every simulation green and the bench in the wrong mode."""
+    bad = _mode_wiring_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1i:\n  " + "\n  ".join(bad)
+    print(f"  [gate 1i] MilanMAC wires THE MODE: {', '.join(what for what, _kind, _sp in MODE_WIRING)}")
+
+
+def test_mode_wiring_gate_bites() -> None:
+    """Gate 1i negative controls: each of the four defects turns it red, naming its fact."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new, words in MODE_WIRING_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1i mutation: anchor {old!r} moved"
+        bad = _mode_wiring_findings(soc.replace(old, new))
+        assert any(words in line for line in bad), f"gate 1i accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
+    print(f"  [gate 1i mutation] {len(MODE_WIRING_MUTATIONS)}/{len(MODE_WIRING_MUTATIONS)} cuts rejected, each "
+          "naming its fact")
+
+
 #: The launch shape a PHY model states (#829). GMII states nothing, so its
 #: elaboration keeps the RTL defaults, one octet per 8 ns clock; MII has to
 #: state all four, or its reconstruction is wrong by a constant.
@@ -30735,6 +30793,8 @@ if __name__ == "__main__":
                test_reboot_egress_statement_gate_bites,
                test_mii_latency_pair,
                test_mii_latency_pair_gate_bites,
+               test_mode_wiring,
+               test_mode_wiring_gate_bites,
                test_qspi_owner_transition_completed_write_prefixes,
                test_gptp_plane_reaches_the_instance,
                test_control_placement_key, test_placement_recipe,
