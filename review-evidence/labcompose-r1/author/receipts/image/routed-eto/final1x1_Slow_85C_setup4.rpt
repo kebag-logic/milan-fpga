@@ -1,0 +1,108 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.1 (lin64) Build 6511674 Tue Jun 16 11:01:26 MDT 2026
+| Date         : Sun Nov 29 16:42:17 2026
+| Host         : <bench-host> running 64-bit unknown
+| Command      : report_timing -delay_type max -max_paths 1 -significant_digits 4 -file $VALIDATION_STORAGE/labcompose/work/routed-eto/final1x1_Slow_85C_setup4.rpt
+| Design       : alinx_ax7101
+| Device       : 7a100t-fgg484
+| Speed File   : -2  PRODUCTION 1.23 2018-06-13
+| Design State : Physopt postRoute
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (MET) :             0.351ns  (required time - arrival time)
+  Source:                 FSM_onehot_socbushandler_axilite2wishbone_state_reg[3]/C
+                            (rising edge-triggered cell FDRE clocked by milansoc_crg_clkout0  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            storage_reg_0_15_0_5/RAMA/WE
+                            (rising edge-triggered cell RAMD32 clocked by milansoc_crg_clkout0  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             milansoc_crg_clkout0
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            10.000ns  (milansoc_crg_clkout0 rise@10.000ns - milansoc_crg_clkout0 rise@0.000ns)
+  Data Path Delay:        9.072ns  (logic 1.943ns (21.418%)  route 7.129ns (78.582%))
+  Logic Levels:           13  (LUT2=10 LUT4=1 LUT6=2)
+  Clock Path Skew:        -0.092ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    6.624ns = ( 16.624 - 10.000 ) 
+    Source Clock Delay      (SCD):    7.028ns
+    Clock Pessimism Removal (CPR):    0.312ns
+  Clock Uncertainty:      0.055ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.083ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock milansoc_crg_clkout0 rise edge)
+                                                      0.000     0.000 r  <hidden>
+    R4                                                0.000     0.000 r  clk200_p
+                         net (fo=0)                   0.000     0.000    clk200_p
+    R4                   IBUFDS (Prop_ibufds_I_O)     0.851     0.851 r  IBUFDS/O
+                         net (fo=1, routed)           1.717     2.568    IBUFDS_n_0_BUFG_inst_n_0
+    BUFGCTRL_X0Y4        BUFG (Prop_bufg_I_O)         0.082     2.650 r  IBUFDS_n_0_BUFG_inst/O
+                         net (fo=9, routed)           1.424     4.074    milansoc_crg_clkin_signal
+    PLLE2_ADV_X0Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT0)
+                                                      0.077     4.151 r  PLLE2_ADV/CLKOUT0
+                         net (fo=1, routed)           1.439     5.589    milansoc_crg_clkout0
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.081     5.670 r  BUFG/O
+                         net (fo=17459, routed)       1.357     7.028    sys_clk
+    SLICE_X61Y109        FDRE                                         r  FSM_onehot_socbushandler_axilite2wishbone_state_reg[3]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X61Y109        FDRE (Prop_fdre_C_Q)         0.379     7.407 r  FSM_onehot_socbushandler_axilite2wishbone_state_reg[3]/Q
+                         net (fo=9, routed)           0.382     7.788    KL_mbx_dma/FSM_onehot_socbushandler_axilite2wishbone_state_reg[1]_0[1]
+    SLICE_X59Y109        LUT2 (Prop_lut2_I1_O)        0.105     7.893 f  KL_mbx_dma/KL_mbx_dma_LUT2_14_replica/O
+                         net (fo=20, routed)          0.549     8.442    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/FSM_onehot_socbushandler_axilite2wishbone_state_reg[1]_repN_alias
+    SLICE_X58Y110        LUT2 (Prop_lut2_I1_O)        0.126     8.568 r  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/socbushandler_slave_sel_r[4]_i_5/O
+                         net (fo=1, routed)           0.390     8.958    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/milansoc_master_adapted_interface_adr__0[21]
+    SLICE_X60Y111        LUT6 (Prop_lut6_I0_O)        0.283     9.241 r  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/AxiLite4Bridge_LUT6/O
+                         net (fo=2, routed)           0.473     9.715    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/socbushandler_slave_sel_r[4]_i_4_n_0
+    SLICE_X59Y110        LUT2 (Prop_lut2_I1_O)        0.105     9.820 r  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/milansoc_ctrlmemory0_sram1_bus_ack_i_6/O
+                         net (fo=5, routed)           0.447    10.267    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/milansoc_ctrlmemory0_sram1_bus_ack_i_6_n_0
+    SLICE_X62Y110        LUT2 (Prop_lut2_I0_O)        0.105    10.372 r  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/AxiLite4Bridge_LUT2_8/O
+                         net (fo=6, routed)           0.862    11.235    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/subfragments_state_reg_0
+    SLICE_X69Y87         LUT6 (Prop_lut6_I0_O)        0.105    11.340 r  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_sel_r_i_2/O
+                         net (fo=17, routed)          1.152    12.491    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_sel_r_i_2_n_0
+    SLICE_X77Y64         LUT2 (Prop_lut2_I1_O)        0.105    12.596 f  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/mem_dat0_reg_i_3/O
+                         net (fo=4, routed)           0.227    12.823    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/a_halted_rData_address_reg[5]
+    SLICE_X77Y64         LUT2 (Prop_lut2_I0_O)        0.105    12.928 f  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/milansoc_ctrlmailboxdma_cmd_wr_stb_i_5/O
+                         net (fo=11, routed)          0.376    13.304    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/milansoc_ctrlmailboxdma_cmd_wr_stb_i_5_n_0
+    SLICE_X75Y62         LUT2 (Prop_lut2_I1_O)        0.105    13.409 f  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_interface2_bank_bus_dat_r[31]_i_3/O
+                         net (fo=33, routed)          0.442    13.851    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_interface2_bank_bus_dat_r[31]_i_3_n_0
+    SLICE_X76Y63         LUT2 (Prop_lut2_I1_O)        0.105    13.956 f  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_interface0_bank_bus_dat_r[1]_i_2/O
+                         net (fo=4, routed)           0.368    14.324    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_interface0_bank_bus_dat_r[1]_i_2_n_0
+    SLICE_X76Y61         LUT2 (Prop_lut2_I0_O)        0.105    14.429 f  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_interface3_bank_bus_dat_r[0]_i_2/O
+                         net (fo=59, routed)          0.700    15.129    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/csr_bankarray_interface3_bank_bus_dat_r[0]_i_2_n_0
+    SLICE_X70Y61         LUT4 (Prop_lut4_I2_O)        0.105    15.234 f  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/storage_reg_0_15_0_5_i_9/O
+                         net (fo=6, routed)           0.256    15.490    VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/storage_reg_0_15_0_5_i_9_n_0
+    SLICE_X71Y61         LUT2 (Prop_lut2_I1_O)        0.105    15.595 r  VexiiRiscvLitex_191cc5939ce3852a6aea2e352ce86e51/peripheral_toAxiLite4_logic_bridge/a_buffered_fork2/storage_reg_0_15_0_5_i_1/O
+                         net (fo=16, routed)          0.505    16.099    storage_reg_0_15_0_5/WE
+    SLICE_X70Y58         RAMD32                                       r  storage_reg_0_15_0_5/RAMA/WE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock milansoc_crg_clkout0 rise edge)
+                                                     10.000    10.000 r  <hidden>
+    R4                                                0.000    10.000 r  clk200_p
+                         net (fo=0)                   0.000    10.000    clk200_p
+    R4                   IBUFDS (Prop_ibufds_I_O)     0.813    10.813 r  IBUFDS/O
+                         net (fo=1, routed)           1.628    12.441    IBUFDS_n_0_BUFG_inst_n_0
+    BUFGCTRL_X0Y4        BUFG (Prop_bufg_I_O)         0.078    12.519 r  IBUFDS_n_0_BUFG_inst/O
+                         net (fo=9, routed)           1.319    13.838    milansoc_crg_clkin_signal
+    PLLE2_ADV_X0Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT0)
+                                                      0.073    13.911 r  PLLE2_ADV/CLKOUT0
+                         net (fo=1, routed)           1.371    15.281    milansoc_crg_clkout0
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.077    15.358 r  BUFG/O
+                         net (fo=17459, routed)       1.266    16.624    storage_reg_0_15_0_5/WCLK
+    SLICE_X70Y58         RAMD32                                       r  storage_reg_0_15_0_5/RAMA/CLK
+                         clock pessimism              0.312    16.936    <hidden>
+                         clock uncertainty           -0.055    16.881    <hidden>
+    SLICE_X70Y58         RAMD32 (Setup_ramd32_CLK_WE)
+                                                     -0.431    16.450    storage_reg_0_15_0_5/RAMA
+  -------------------------------------------------------------------
+                         required time                         16.450    <hidden>
+                         arrival time                         -16.099    <hidden>
+  -------------------------------------------------------------------
+                         slack                                  0.351    <hidden>
+
+
+
+

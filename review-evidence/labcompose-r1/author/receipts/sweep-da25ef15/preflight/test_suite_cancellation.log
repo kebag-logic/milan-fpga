@@ -1,0 +1,53 @@
+owner-report: pid 38587 (python3) state Z wchan 0 parent 38560 (first parent 38560) age 0.19 s start 60687, sent SIGKILL 1.50 s ago
+owner-reparented: {'sigterm_during_grace': True}
+owner-late-exit: {'collected_at_deadline': True}
+owner-stall: {'stalled_seconds': 2.0, 'killed_in_pass': 21}
+owner-shell-window: {'trap_ran_after_kill_time': True, 'trap_command_ran': True, 'trap_finished': True}
+owner-survivor: CLEANUP FAILED: owned descendants remain after 1.01 s, 21 census passes, slowest 0.03 s: pid 39423 (bash) state T wchan do_signal_stop parent 38560 (first parent 38560) age 1.12 s start 61600, not sent SIGKILL; pid 39424 (python3) state S wchan hrtimer_nanosleep parent 39423 (first parent 39423) age 1.11 s start 61601, sent SIGKILL 0.78 s ago
+owner-vanishing: {'verdict_reached': True}
+owner-late-cancel: {'verdict_without_trap_window': True}
+owner-stated-seconds: {'grace': 2, 'verdict': 14, 'parent_kill': 4, 'vanishing': 24, 'resumes': [0, 1, 3, 5.5, 13.999999046325684], 'window': 10, 'after_resume': 20, 'vanishing_after_resume': 30, 'matrix': [0, 9.5367431640625e-07, 1.9999990463256836, 2, 2.0000009536743164, 13.999999046325684], 'alone_or_with_trap_command': True, 'next_to_last': 1.9999980926513672, 'lone': [1, 10], 'live_new_descendant': True}
+owner-reused-identity: {'signalled': False, 'through_handle': ['SIGTERM', 'SIGKILL', 'SIGCONT']}
+pass: {"exit": 0, "mode": "pass", "next_suite": true, "owner_ran": true}
+fail: {"exit": 1, "mode": "fail", "next_suite": true, "owner_ran": true}
+masked: {"exit": 1, "mode": "masked", "next_suite": true, "owner_ran": true}
+timeout: {"exit": 92, "mode": "timeout", "next_suite": true, "owner_ran": true}
+owner-refusal: {"exit": 2, "owner_refusal": true, "suite_started": false}
+normal-orphan: {"exit": 0, "handshake": {"child": 41908, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/normal-orphan input [523]", "identities": {"41902": ["63657", "S"], "41908": ["63664", "S"]}, "pid": 41902}, "normal_cleanup": true}
+relative-output: {"exit": 0, "relative_output": true}
+cancel-selection-SIGINT: {"exit": 130, "foreign_untouched": true, "handshake": {"child": 42343, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-selection-SIGINT input [523]", "identities": {"42323": ["64132", "S"], "42343": ["64143", "S"]}, "pid": 42323}, "next_suite": false, "phase": "selection", "unsafe_control_detected": false}
+cancel-selection-SIGTERM: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 42641, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-selection-SIGTERM input [523]", "identities": {"42628": ["64400", "S"], "42641": ["64411", "S"]}, "pid": 42628}, "next_suite": false, "phase": "selection", "unsafe_control_detected": false}
+cancel-preflight-SIGINT: {"exit": 130, "foreign_untouched": true, "handshake": {"child": 42771, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-preflight-SIGINT input [523]", "identities": {"42770": ["64688", "S"], "42771": ["64695", "S"]}, "pid": 42770}, "next_suite": false, "phase": "preflight", "unsafe_control_detected": false}
+cancel-preflight-SIGTERM: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 42916, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-preflight-SIGTERM input [523]", "identities": {"42908": ["65007", "S"], "42916": ["65014", "S"]}, "pid": 42908}, "next_suite": false, "phase": "preflight", "unsafe_control_detected": false}
+cancel-command-SIGINT: {"exit": 130, "foreign_untouched": true, "handshake": {"child": 43294, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-command-SIGINT input [523]", "identities": {"43293": ["65397", "S"], "43294": ["65405", "S"]}, "pid": 43293}, "next_suite": false, "phase": "command", "unsafe_control_detected": false}
+cancel-command-SIGTERM: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 44106, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-command-SIGTERM input [523]", "identities": {"44105": ["65767", "S"], "44106": ["65775", "S"]}, "pid": 44105}, "next_suite": false, "phase": "command", "unsafe_control_detected": false}
+cancel-transition-SIGINT: {"exit": 130, "foreign_untouched": true, "handshake": {"child": 44923, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-transition-SIGINT input [523]", "identities": {"44908": ["66183", "S"], "44923": ["66197", "S"]}, "pid": 44908}, "next_suite": false, "phase": "transition", "unsafe_control_detected": false}
+cancel-transition-SIGTERM: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 45155, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-transition-SIGTERM input [523]", "identities": {"45139": ["66617", "S"], "45155": ["66631", "S"]}, "pid": 45139}, "next_suite": false, "phase": "transition", "unsafe_control_detected": false}
+preflight-only: {"exit": 0, "failing_selftest": false, "preflight_only": true, "suite_started": false}
+preflight-only-fail: {"exit": 2, "failing_selftest": true, "preflight_only": true, "suite_started": false}
+no-preflight: {"exit": 0, "no_preflight": true, "owner_ran": false}
+refused-no-preflight: {"exit": 2, "refused": ["--no-preflight"]}
+refused-no-preflight-physical-gptp: {"exit": 2, "refused": ["--no-preflight", "--physical-gptp"]}
+refused-preflight-only-shard0_1: {"exit": 2, "refused": ["--preflight-only", "--shard", "0/1"]}
+refused-preflight-only-list: {"exit": 2, "refused": ["--preflight-only", "--list"]}
+refused-preflight-only-ci-pieces: {"exit": 2, "refused": ["--preflight-only", "--ci-pieces"]}
+refused-preflight-only-physical-gptp: {"exit": 2, "refused": ["--preflight-only", "--physical-gptp"]}
+refused-preflight-only-no-preflight: {"exit": 2, "refused": ["--preflight-only", "--no-preflight"]}
+cancel-preflight-SIGINT--preflight-only: {"exit": 130, "foreign_untouched": true, "handshake": {"child": 45695, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-preflight-SIGINT--preflight-only input [523]", "identities": {"45692": ["67459", "S"], "45695": ["67472", "S"]}, "pid": 45692}, "next_suite": false, "phase": "preflight", "unsafe_control_detected": false}
+cancel-preflight-SIGTERM--preflight-only: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 45820, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-preflight-SIGTERM--preflight-only input [523]", "identities": {"45815": ["67770", "S"], "45820": ["67783", "S"]}, "pid": 45815}, "next_suite": false, "phase": "preflight", "unsafe_control_detected": false}
+cancel-selection-SIGTERM--ci-pieces--no-preflight: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 45921, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-selection-SIGTERM--ci-pieces--no-preflight input [523]", "identities": {"45920": ["68063", "S"], "45921": ["68077", "S"]}, "pid": 45920}, "next_suite": false, "phase": "selection", "unsafe_control_detected": false}
+cancel-command-SIGTERM--ci-pieces--no-preflight: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 45969, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-command-SIGTERM--ci-pieces--no-preflight input [523]", "identities": {"45967": ["68379", "S"], "45969": ["68392", "S"]}, "pid": 45967}, "next_suite": false, "phase": "command", "unsafe_control_detected": false}
+cancel-transition-SIGTERM--ci-pieces--no-preflight: {"exit": 143, "foreign_untouched": true, "handshake": {"child": 46060, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/cancel-transition-SIGTERM--ci-pieces--no-preflight input [523]", "identities": {"46059": ["68713", "S"], "46060": ["68721", "S"]}, "pid": 46059}, "next_suite": false, "phase": "transition", "unsafe_control_detected": false}
+suite preflight modes: PASS (preflight-only and no-preflight sweeps, their refusals, INT/TERM in each)
+cancel-lock-wait-SIGINT: {"exit": 130, "phase": "lock-wait", "previous_logs_kept": true, "unprepared_reported": true}
+cancel-lock-wait-SIGTERM: {"exit": 143, "phase": "lock-wait", "previous_logs_kept": true, "unprepared_reported": true}
+unsafe-command-SIGTERM: {"exit": 1, "foreign_untouched": true, "handshake": {"child": 46425, "cwd": "$VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/unsafe-command-SIGTERM input [523]", "identities": {"46412": ["69385", "S"], "46425": ["69400", "S"]}, "pid": 46412}, "next_suite": true, "phase": "command", "unsafe_control_detected": true}
+hard-KILL: {"exit": -9, "lock_owner_left": true, "next_suite": false, "output_after_death": "", "stop": "KILL", "sweep_shell_exited": true, "unsafe_control_detected": false}
+hard-HUP: {"exit": -1, "lock_owner_left": true, "next_suite": false, "output_after_death": "", "stop": "HUP", "sweep_shell_exited": true, "unsafe_control_detected": false}
+hard-HUP-group: {"exit": -1, "lock_owner_left": true, "next_suite": false, "output_after_death": "", "stop": "HUP-group", "sweep_shell_exited": true, "unsafe_control_detected": false}
+unsafe-KILL: {"exit": -9, "lock_owner_left": false, "next_suite": true, "output_after_death": "PASS     alpha\nPASS     omega\n----------------------------------------------------------------\nsuites: 2   passed: 2   failed: 0   timed out: 0\nchecks: 2   in-suite failures: 0\nlogs: $VALIDATION_STORAGE/labcompose/tmp/suite-cancellation-cfhtztlj/unsafe-KILL input [523]/logs\n", "stop": "KILL", "sweep_shell_exited": true, "unsafe_control_detected": true}
+facility-no-prctl: {"exit": 2, "facility": "no-prctl", "refused": true, "sweep_started": false}
+facility-prctl-fails: {"exit": 2, "facility": "prctl-fails", "refused": true, "sweep_started": false}
+facility-no-pidfd-open: {"exit": 2, "facility": "no-pidfd-open", "refused": true, "sweep_started": false}
+facility-no-pidfd-signal: {"exit": 2, "facility": "no-pidfd-signal", "refused": true, "sweep_started": false}
+suite cancellation: PASS (INT/TERM boundaries, reaped identities, foreign sibling, partial logs, attributed cancellation reports, lock wait, next-suite sentinel, ordinary/masked/timeout, hard KILL/HUP stops, facility refusals, owner report, re-parenting, late exit, stall, shell window, survivor, late cancel, stated seconds, reused identity, unsafe negative controls)

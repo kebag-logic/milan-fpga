@@ -1,0 +1,72 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.1 (lin64) Build 6511674 Tue Jun 16 11:01:26 MDT 2026
+| Date         : Sun Nov 29 16:13:05 2026
+| Host         : <bench-host> running 64-bit unknown
+| Command      : report_timing -delay_type max -max_paths 1 -significant_digits 4 -file $VALIDATION_STORAGE/labcompose/work/routed/final1x1_Fast_85C_setup4.rpt
+| Design       : alinx_ax7101
+| Device       : 7a100t-fgg484
+| Speed File   : -2  PRODUCTION 1.23 2018-06-13
+| Design State : Physopt postRoute
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (MET) :             1.660ns  (required time - arrival time)
+  Source:                 FDPE_16/C
+                            (rising edge-triggered cell FDPE clocked by eth_clocks1_rx  {rise@0.000ns fall@4.000ns period=8.000ns})
+  Destination:            FDPE_17/D
+                            (rising edge-triggered cell FDPE clocked by eth_clocks1_rx  {rise@0.000ns fall@4.000ns period=8.000ns})
+  Path Group:             eth_clocks1_rx
+  Path Type:              Setup (Max at Fast Process Corner)
+  Requirement:            2.000ns  (MaxDelay Path 2.000ns)
+  Data Path Delay:        0.269ns  (logic 0.204ns (75.759%)  route 0.065ns (24.241%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.000ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.546ns
+    Source Clock Delay      (SCD):    2.063ns
+    Clock Pessimism Removal (CPR):    0.517ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+  Timing Exception:       MaxDelay Path 2.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock eth_clocks1_rx rise edge)
+                                                      0.000     0.000 r  <hidden>
+    J20                                               0.000     0.000 r  eth_clocks1_rx
+                         net (fo=0)                   0.000     0.000    eth_clocks1_rx
+    J20                  IBUF (Prop_ibuf_I_O)         0.438     0.438 r  eth_clocks1_rx_IBUF_inst/O
+                         net (fo=2, routed)           0.695     1.133    eth_clocks1_rx_IBUF
+    BUFGCTRL_X0Y17       BUFG (Prop_bufg_I_O)         0.029     1.162 r  BUFG_5/O
+                         net (fo=192, routed)         0.901     2.063    eth_rx_clk
+    SLICE_X10Y26         FDPE                                         r  FDPE_16/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X10Y26         FDPE (Prop_fdpe_C_Q)         0.204     2.267 r  FDPE_16/Q
+                         net (fo=1, routed)           0.065     2.332    impl_xilinxasyncresetsynchronizerimpl8_rst_meta
+    SLICE_X10Y26         FDPE                                         r  FDPE_17/D
+  -------------------------------------------------------------------    -------------------
+
+                         max delay                    2.000     2.000    <hidden>
+    J20                                               0.000     2.000 r  eth_clocks1_rx
+                         net (fo=0)                   0.000     2.000    eth_clocks1_rx
+    J20                  IBUF (Prop_ibuf_I_O)         0.250     2.250 r  eth_clocks1_rx_IBUF_inst/O
+                         net (fo=2, routed)           0.640     2.891    eth_clocks1_rx_IBUF
+    BUFGCTRL_X0Y17       BUFG (Prop_bufg_I_O)         0.026     2.917 r  BUFG_5/O
+                         net (fo=192, routed)         0.629     3.546    eth_rx_clk
+    SLICE_X10Y26         FDPE                                         r  FDPE_17/C
+                         clock pessimism              0.517     4.063    <hidden>
+                         clock uncertainty           -0.035     4.027    <hidden>
+    SLICE_X10Y26         FDPE (Setup_fdpe_C_D)       -0.035     3.992    FDPE_17
+  -------------------------------------------------------------------
+                         required time                          3.992    <hidden>
+                         arrival time                          -2.332    <hidden>
+  -------------------------------------------------------------------
+                         slack                                  1.660    <hidden>
+
+
+
+

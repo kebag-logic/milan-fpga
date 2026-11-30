@@ -1,0 +1,117 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.1 (lin64) Build 6511674 Tue Jun 16 11:01:26 MDT 2026
+| Date         : Sun Nov 29 16:12:25 2026
+| Host         : <bench-host> running 64-bit unknown
+| Command      : report_timing -delay_type max -max_paths 1 -significant_digits 4 -file $VALIDATION_STORAGE/labcompose/work/routed/final8x8_Slow_85C_setup4.rpt
+| Design       : alinx_ax7101
+| Device       : 7a100t-fgg484
+| Speed File   : -2  PRODUCTION 1.23 2018-06-13
+| Design State : Physopt postRoute
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (MET) :             0.098ns  (required time - arrival time)
+  Source:                 KL_mbx/rd_off_r_reg[8]/C
+                            (rising edge-triggered cell FDRE clocked by milansoc_crg_clkout0  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            KL_mbx/reg_rdata_r_reg[3]/D
+                            (rising edge-triggered cell FDRE clocked by milansoc_crg_clkout0  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             milansoc_crg_clkout0
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            10.000ns  (milansoc_crg_clkout0 rise@10.000ns - milansoc_crg_clkout0 rise@0.000ns)
+  Data Path Delay:        9.832ns  (logic 2.442ns (24.837%)  route 7.390ns (75.163%))
+  Logic Levels:           18  (LUT2=2 LUT3=2 LUT4=1 LUT5=6 LUT6=7)
+  Clock Path Skew:        -0.088ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    6.622ns = ( 16.622 - 10.000 ) 
+    Source Clock Delay      (SCD):    7.022ns
+    Clock Pessimism Removal (CPR):    0.312ns
+  Clock Uncertainty:      0.055ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.083ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock milansoc_crg_clkout0 rise edge)
+                                                      0.000     0.000 r  <hidden>
+    R4                                                0.000     0.000 r  clk200_p
+                         net (fo=0)                   0.000     0.000    clk200_p
+    R4                   IBUFDS (Prop_ibufds_I_O)     0.851     0.851 r  IBUFDS/O
+                         net (fo=1, routed)           1.717     2.568    IBUFDS_n_0_BUFG_inst_n_0
+    BUFGCTRL_X0Y6        BUFG (Prop_bufg_I_O)         0.082     2.650 r  IBUFDS_n_0_BUFG_inst/O
+                         net (fo=9, routed)           1.424     4.074    milansoc_crg_clkin_signal
+    PLLE2_ADV_X0Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT0)
+                                                      0.077     4.151 r  PLLE2_ADV/CLKOUT0
+                         net (fo=1, routed)           1.439     5.589    milansoc_crg_clkout0
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.081     5.670 r  BUFG/O
+                         net (fo=18420, routed)       1.351     7.022    KL_mbx/out
+    SLICE_X52Y112        FDRE                                         r  KL_mbx/rd_off_r_reg[8]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X52Y112        FDRE (Prop_fdre_C_Q)         0.379     7.401 f  KL_mbx/rd_off_r_reg[8]/Q
+                         net (fo=26, routed)          0.412     7.812    KL_mbx/rd_off_r[8]
+    SLICE_X52Y113        LUT2 (Prop_lut2_I0_O)        0.105     7.917 r  KL_mbx/reg_rdata_r[31]_i_47/O
+                         net (fo=12, routed)          0.493     8.410    KL_mbx/reg_rdata_r[31]_i_47_n_0
+    SLICE_X54Y111        LUT3 (Prop_lut3_I1_O)        0.105     8.515 r  KL_mbx/reg_rdata_r[31]_i_40/O
+                         net (fo=7, routed)           0.586     9.102    KL_mbx/reg_rdata_r[31]_i_40_n_0
+    SLICE_X55Y109        LUT6 (Prop_lut6_I3_O)        0.105     9.207 f  KL_mbx/KL_mbx_LUT6_17/O
+                         net (fo=1, routed)           0.659     9.866    KL_mbx/KL_mbx_net_11
+    SLICE_X54Y108        LUT6 (Prop_lut6_I3_O)        0.105     9.971 f  KL_mbx/KL_mbx_LUT6_19/O
+                         net (fo=5, routed)           0.354    10.325    KL_mbx/reg_rdata_r[31]_i_26_n_0
+    SLICE_X54Y109        LUT2 (Prop_lut2_I0_O)        0.105    10.430 f  KL_mbx/reg_rdata_r[16]_i_15/O
+                         net (fo=23, routed)          0.653    11.083    KL_mbx/reg_rdata_r[16]_i_15_n_0
+    SLICE_X55Y106        LUT4 (Prop_lut4_I0_O)        0.108    11.191 f  KL_mbx/reg_rdata_r[21]_i_7/O
+                         net (fo=24, routed)          0.681    11.872    KL_mbx/reg_rdata_r[21]_i_7_n_0
+    SLICE_X57Y104        LUT6 (Prop_lut6_I4_O)        0.275    12.147 f  KL_mbx/KL_mbx_LUT6_1350/O
+                         net (fo=1, routed)           0.529    12.676    KL_mbx/KL_mbx_net_1277
+    SLICE_X59Y104        LUT5 (Prop_lut5_I4_O)        0.105    12.781 f  KL_mbx/KL_mbx_LUT5_139/O
+                         net (fo=1, routed)           0.344    13.125    KL_mbx/KL_mbx_net_1278
+    SLICE_X59Y103        LUT5 (Prop_lut5_I4_O)        0.105    13.230 r  KL_mbx/KL_mbx_LUT5_140/O
+                         net (fo=1, routed)           0.312    13.542    KL_mbx/u_rx/reg_rdata_r_reg[3]_1
+    SLICE_X59Y102        LUT6 (Prop_lut6_I3_O)        0.105    13.647 f  KL_mbx/u_rx/KL_mbx_rx_LUT6_195/O
+                         net (fo=1, routed)           0.555    14.202    KL_mbx/u_rx/KL_mbx_rx_net_212
+    SLICE_X71Y102        LUT5 (Prop_lut5_I4_O)        0.105    14.307 f  KL_mbx/u_rx/KL_mbx_rx_LUT5_39/O
+                         net (fo=1, routed)           0.116    14.422    KL_mbx/u_rx/KL_mbx_rx_net_213
+    SLICE_X71Y102        LUT5 (Prop_lut5_I4_O)        0.105    14.527 f  KL_mbx/u_rx/KL_mbx_rx_LUT5_40/O
+                         net (fo=1, routed)           0.326    14.853    KL_mbx/u_rx/KL_mbx_rx_net_214
+    SLICE_X69Y101        LUT6 (Prop_lut6_I4_O)        0.105    14.958 f  KL_mbx/u_rx/KL_mbx_rx_LUT6_196/O
+                         net (fo=1, routed)           0.229    15.187    KL_mbx/u_rx/KL_mbx_rx_net_216
+    SLICE_X68Y100        LUT5 (Prop_lut5_I4_O)        0.105    15.292 f  KL_mbx/u_rx/KL_mbx_rx_LUT5_41/O
+                         net (fo=1, routed)           0.119    15.412    KL_mbx/u_rx/KL_mbx_rx_net_220
+    SLICE_X68Y100        LUT6 (Prop_lut6_I5_O)        0.105    15.517 f  KL_mbx/u_rx/KL_mbx_rx_LUT6_197/O
+                         net (fo=1, routed)           0.315    15.831    KL_mbx/u_rx/KL_mbx_rx_net_222
+    SLICE_X71Y100        LUT6 (Prop_lut6_I5_O)        0.105    15.936 f  KL_mbx/u_rx/KL_mbx_rx_LUT6_198/O
+                         net (fo=1, routed)           0.473    16.409    KL_mbx/u_rx/KL_mbx_rx_net_224
+    SLICE_X66Y99         LUT5 (Prop_lut5_I4_O)        0.105    16.514 f  KL_mbx/u_rx/KL_mbx_rx_LUT5_42/O
+                         net (fo=1, routed)           0.234    16.749    KL_mbx/u_rx/KL_mbx_rx_net_225
+    SLICE_X66Y98         LUT3 (Prop_lut3_I2_O)        0.105    16.854 r  KL_mbx/u_rx/KL_mbx_rx_LUT3_10/O
+                         net (fo=1, routed)           0.000    16.854    KL_mbx/reg_rdata_w[3]
+    SLICE_X66Y98         FDRE                                         r  KL_mbx/reg_rdata_r_reg[3]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock milansoc_crg_clkout0 rise edge)
+                                                     10.000    10.000 r  <hidden>
+    R4                                                0.000    10.000 r  clk200_p
+                         net (fo=0)                   0.000    10.000    clk200_p
+    R4                   IBUFDS (Prop_ibufds_I_O)     0.813    10.813 r  IBUFDS/O
+                         net (fo=1, routed)           1.628    12.441    IBUFDS_n_0_BUFG_inst_n_0
+    BUFGCTRL_X0Y6        BUFG (Prop_bufg_I_O)         0.078    12.519 r  IBUFDS_n_0_BUFG_inst/O
+                         net (fo=9, routed)           1.319    13.838    milansoc_crg_clkin_signal
+    PLLE2_ADV_X0Y1       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT0)
+                                                      0.073    13.911 r  PLLE2_ADV/CLKOUT0
+                         net (fo=1, routed)           1.371    15.281    milansoc_crg_clkout0
+    BUFGCTRL_X0Y0        BUFG (Prop_bufg_I_O)         0.077    15.358 r  BUFG/O
+                         net (fo=18420, routed)       1.264    16.622    KL_mbx/out
+    SLICE_X66Y98         FDRE                                         r  KL_mbx/reg_rdata_r_reg[3]/C
+                         clock pessimism              0.312    16.934    <hidden>
+                         clock uncertainty           -0.055    16.879    <hidden>
+    SLICE_X66Y98         FDRE (Setup_fdre_C_D)        0.072    16.951    KL_mbx/reg_rdata_r_reg[3]
+  -------------------------------------------------------------------
+                         required time                         16.951    <hidden>
+                         arrival time                         -16.854    <hidden>
+  -------------------------------------------------------------------
+                         slack                                  0.098    <hidden>
+
+
+
+

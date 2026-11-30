@@ -1,0 +1,29 @@
+# The fix branch's gateware against the composed head's (netcmp.sh: the image prep's stand-in export at each head, same argv, stand-in ELF and flow)
+composed head side: $VALIDATION_STORAGE/labcompose/work/{c8,c1}/standin (fae70a90, prep of the image builds); fix side: 90dcc73e
+## netcmp8b
+head 90dcc73e2319977aa042c653a1b4c04a5e2d2ebc vs $VALIDATION_STORAGE/labcompose/work/c8/standin; stand-in ELF 8975a987c60a9f94
+DIFFERS ./csr.csv
+DIFFERS ./gateware/alinx_ax7101.v
+sed: couldn't write 48 items to stdout: Broken pipe
+sed: couldn't write 54 items to stdout: Broken pipe
+DIFFERS ./software/include/generated/csr.h
+DIFFERS ./software/include/generated/git.h
+DIFFERS ./software/include/generated/mem.h
+DIFFERS ./software/include/generated/soc.h
+files compared 22, differing 6
+# end 2026-11-29T15:23:49+01:00 rc=1
+## netcmp1b
+head 90dcc73e2319977aa042c653a1b4c04a5e2d2ebc vs $VALIDATION_STORAGE/labcompose/work/c1/standin; stand-in ELF ab3e13795865c474
+DIFFERS ./csr.csv
+DIFFERS ./gateware/alinx_ax7101.v
+sed: couldn't write 47 items to stdout: Broken pipe
+sed: couldn't write 47 items to stdout: Broken pipe
+DIFFERS ./software/include/generated/csr.h
+DIFFERS ./software/include/generated/git.h
+DIFFERS ./software/include/generated/mem.h
+DIFFERS ./software/include/generated/soc.h
+files compared 21, differing 6
+# end 2026-11-29T15:23:49+01:00 rc=1
+## after removing date stamps, the LiteX commit id lines and the hierarchy-tree comment lines: 0 differing lines in every differing file, both shapes; the tree's entries, sorted, are the same set at both heads (the tree is a comment; only its order moved)
+## code with // comments removed, KL_gptp_txret.sv and milan_datapath.sv: identical (the naming fix is comment-only)
+## plat_mutants table, call for call (mutant_table_eq.py): 145 and 145, identical

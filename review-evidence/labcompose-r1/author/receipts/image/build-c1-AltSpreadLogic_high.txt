@@ -1,0 +1,53 @@
+# image: $VALIDATION_STORAGE/labcompose/work/c1/build_AltSpreadLogic_high (clone fae70a90bc70be4ef03151f922085adce735240b, status '')
+build 2026-11-29T15:39:19+01:00 -> 2026-11-29T16:04:28+01:00 rc 0, cpus 48-63
+argv: --board ax7101 --milan-clk-freq 50e6 --gtx-tx-invert --floorplan --eth-port e1 --no-i2s-playback --no-render-lpf --num-streams 1 --audio-interface tdm8 --audio-interface-master --audio-interface-render 8 --talker-wire-chans 8 --loopback-lane --fabric-gptp --gptp-ingress-lat-ns 656 --gptp-egress-lat-ns 219 --cpu vexiiriscv --software-profile baremetal --xlen 32 --full --with-spiflash --flashboot baremetal --timing-opt --l2-bytes 0 --uart-baudrate 115200 --cpu-count 1 --ctrl-mailbox --ctrl-firmware sw/builder/out/endstation_ax7101_1x1_tdm8/ctrl_app.elf  --eth-port e2 (bench override) --place-directive AltSpreadLogic_high
+--- signoff (signoff.py over the four corner reports)
+Slow_85C: WNS +0.173 ns (0 failing), WHS +0.102 ns (0 failing)
+Slow_0C: WNS +0.173 ns (0 failing), WHS +0.102 ns (0 failing)
+Fast_85C: WNS +1.660 ns (0 failing), WHS +0.036 ns (0 failing)
+Fast_0C: WNS +1.660 ns (0 failing), WHS +0.036 ns (0 failing)
+issue floors (WNS >= +0.030, WHS >= 0) met at every corner
+ruling floors (WNS and WHS >= +0.030) met at every corner
+signoff rc=0
+--- identity gate
+image identity: a split image whose manifest, ident, firmware, bitstream and placement agree, with no DDR3
+identity gate rc=0
+--- manifest
+{
+  "schema": 1,
+  "placement": "split",
+  "ident": "Milan TSN SoC - VexiiRiscv RV32 1-core baremetal split",
+  "version": "0x00030060",
+  "mailbox": {
+    "major": 2,
+    "minor": 4
+  },
+  "ctrl_firmware": {
+    "path": "sw/builder/out/endstation_ax7101_1x1_tdm8/ctrl_app.elf",
+    "sha256": "a7a1be72ee4786945d539feceb66f57edfd4734ba14b81f40318352bba576662",
+    "bytes": 168836
+  },
+  "bitstream": {
+    "bitstream_payload_sha256": "c071fad17789e594d466d69384d9d0f90a2dba6f3f07dc285f73c2df55ad612d",
+    "bitstream_fpga_part": "7a100tfgg484"
+  }
+}
+
+--- artefacts (sha256 size)
+1dab7ae7055679795ef8846d6a164795afa5fcd9856f314057a946d688ee1c14 3825992 gateware/alinx_ax7101.bit
+c686c2ce8ea64b30d9f447ddefd9ce441169667ef1c25dd9899ad818359e3b49 7512 aem_desc.bin
+d6a0fb83054d43d7c0762c2b6d11e3eb46ba99aa843feac30aceba27cd59ad2f 10312 csr.csv
+1320c0301626888801930e4d52e67d3643987207f5cf224d6ca23097353a2c72 1005 flashboot_layout.json
+52b5a4208f3a2993f5aeaef65d1bfc3a13331b91abd823e86ec0b935051b8a72 551 image_manifest.json
+ctrl_app.elf in the clone: a7a1be72ee4786945d539feceb66f57edfd4734ba14b81f40318352bba576662
+--- route status
+       # of routable nets..................... :       73563 :
+           # of fully routed nets............. :       73563 :
+       # of nets with routing errors.......... :           0 :
+--- utilization (placed)
+| Slice LUTs                 | 32905 |     0 |          0 |     63400 | 51.90 |
+| Slice Registers            | 42845 |     0 |          0 |    126800 | 33.79 |
+| Slice                                      | 14191 |     0 |          0 |     15850 | 89.53 |
+| Slice Registers                            | 42845 |     0 |          0 |    126800 | 33.79 |
+| Block RAM Tile    |   82 |     0 |          0 |       135 | 60.74 |
+| DSPs           |   13 |     0 |          0 |       240 |  5.42 |
