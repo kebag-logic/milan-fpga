@@ -1,0 +1,8 @@
+before 224 fixtures, after 236
+added: ['bash-parameter-indirect', 'bash-parameter-indirect-name', 'bash-unset-element', 'cmd-shell-errexit-script', 'cmd-shell-github-default', 'cmd-shell-github-default-runtime', 'make-command-line-blank', 'make-dry-run', 'make-eval-rule', 'make-export', 'make-print-database', 'make-recipe-lines']
+removed: []
+redefined (digest changed): []
+outcome or shapes changed: ['R638-6-python-compile', 'R638-6-python-exec', 'R638-6-python-import-builtin']
+  R638-6-python-compile: refused ['bash:call.command', 'bash:word.literal', 'cmd:python.script', 'py:program'] -> refused ['bash:call.command', 'bash:word.literal', 'cmd:python.script', 'py:capability.declared', 'py:program']
+  R638-6-python-exec: refused ['bash:call.command', 'bash:word.literal', 'cmd:python.script', 'py:program'] -> refused ['bash:call.command', 'bash:word.literal', 'cmd:python.script', 'py:capability.declared', 'py:program']
+  R638-6-python-import-builtin: refused ['bash:call.command', 'bash:word.literal', 'cmd:python.script', 'py:program'] -> refused ['bash:call.command', 'bash:word.literal', 'cmd:python.script', 'py:capability.declared', 'py:program']

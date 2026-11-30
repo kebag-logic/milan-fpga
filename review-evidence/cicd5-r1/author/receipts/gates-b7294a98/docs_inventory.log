@@ -1,0 +1,4 @@
+docs/DOCUMENTATION_AUDIT.md: STALE (2 lines differ); first difference at line 336:
+  committed: | [docs/testing/CI_WORKFLOWS.md](testing/CI_WORKFLOWS.md) | verification | CI workflow policy | `scripts`, `sw/builder`, `sw/litex` | current | no recorded contradiction | area lane | testing and CI |
+  generated: | [docs/testing/CI_WORKFLOWS.md](testing/CI_WORKFLOWS.md) | verification | CI workflow policy | `scripts`, `sw/builder`, `sw/firmware/ctrl` | current | no recorded contradiction | area lane | testing 
+regenerate with: python3 scripts/docs_inventory.py --write

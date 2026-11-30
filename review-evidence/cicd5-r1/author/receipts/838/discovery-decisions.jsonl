@@ -1,0 +1,26 @@
+{"kind": "builtin", "name": "exec", "at": "sw/builder/endstation_builder.py"}
+{"kind": "builtin", "name": "compile", "at": "sw/builder/endstation_builder.py"}
+{"kind": "script", "name": "sw/mailbox/census_legs.py"}
+{"kind": "script", "name": "scripts/nvm_format_32x32.py"}
+{"kind": "script", "name": "scripts/check_nvm_klj3.py"}
+{"kind": "builtin", "name": "bin", "at": "scripts/register_sv.py"}
+{"kind": "script", "name": "scripts/register_selftest.py"}
+{"kind": "script", "name": "scripts/ci_fast_tool_selftest.py"}
+{"kind": "builtin", "name": "slice", "at": "sw/firmware/ctrl/test/test_ctrl_firmware.py"}
+{"kind": "git", "form": ["ls-files", "<runtime>", "<runtime>", "<runtime>"], "at": "sw/builder/test_builder.py:24335"}
+{"kind": "script", "name": "sw/firmware/ctrl/test/plat_trace.py"}
+{"kind": "installer", "name": "ci/image/prepare_parser.py", "tools": []}
+{"kind": "script", "name": "scripts/ci_syntax.py"}
+{"kind": "script", "name": "scripts/ci_make_walk.py"}
+{"kind": "script", "name": "scripts/ci_command_table.py"}
+{"kind": "command", "command": "gcc", "form": ["<runtime>", "<runtime>", "<runtime>", "<runtime>", "<runtime>", "-o", "<runtime>"], "at": "sw/firmware/ctrl/test/plat_trace.py:97"}
+{"kind": "script", "name": "scripts/ci_fast_legs_selftest.py"}
+{"kind": "script", "name": "scripts/mutant_stage.py"}
+{"kind": "script", "name": "scripts/ci_suite_pieces_selftest.py"}
+{"kind": "WALKER-BLOCKER", "at": "scripts/ci_suite_pieces_selftest.py:112", "form": "bash --noprofile --norc -eo pipefail -c <runtime>", "note": "the shell handler accepts only -euo pipefail / -c; scratch walker patched to continue"}
+{"kind": "repin", "name": "scripts/ci_command_table.py"}
+{"kind": "command", "command": "dirname", "form": ["scripts/run_sim_pool_tests.sh"], "at": "scripts/run_sim_pool_tests.sh:32"}
+{"kind": "script", "name": "tb/verilator/milan_dp/test_sim_pool.py"}
+{"kind": "SHAPE-BLOCKER", "shape": "make:option.n", "at": "tb/verilator/milan_dp/test_sim_pool.py:923", "note": "needs a differential fixture measured in the image; scratch walker now records shapes instead of refusing"}
+{"kind": "repin", "name": "scripts/ci_command_table.py"}
+{"kind": "script", "name": "tb/verilator/milan_dp/test_sim_pool_backpressure.py"}

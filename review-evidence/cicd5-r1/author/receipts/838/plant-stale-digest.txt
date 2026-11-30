@@ -1,0 +1,7 @@
+== plant: printf '# planted\n' >> scripts/gen_register_reference.py
+== ci_tool_inventory.py --check
+REFUSED: changed declared script 'scripts/gen_register_reference.py'
+rc=2
+== ci_command_table_pins.py --list
+STALE: scripts/gen_register_reference.py
+rc=1

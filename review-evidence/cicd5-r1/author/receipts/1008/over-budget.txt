@@ -1,0 +1,23 @@
+# #1008 measurement at heads containing PR #1019's merge (ba13338b), runs created after 2026-11-26 14:46 UTC
+
+Jobs whose slowest window exceeds 1276 s (30 min at a 1.41x runner):
+elaborate	elaborate-gates-1	3	1175	1446	2039	46156985174
+elaborate	elaborate-gates-4	3	1157	1372	1935	46156985174
+rtl-fast	firmware-verilator	2	1214	1452	2047	46138388583
+rtl-full	Verilator shard 24/27	3	948	1321	1863	46139268542
+rtl-full	Verilator shard 25/27	3	1070	1309	1846	46138388585
+rtl-full	Verilator shard 26/27	2	1124	1356	1912	46156985177
+rtl-full	Verilator shard 3/27	2	1326	1604	2262	46156985177
+
+Within 100 s of it (1176-1276 s):
+rtl-fast	firmware-unit (2)	3	895	1208	1703	46139268494
+rtl-fast	split-cdc	3	994	1206	1700	46156985175
+rtl-full	Verilator shard 15/27	3	858	1211	1708	46156985177
+rtl-full	Verilator shard 23/27	3	947	1230	1734	46138388585
+
+Mean runner-minutes per run (watchers included):
+workflow	runs	mean_runner_minutes
+rtl-fast	8	102.8
+rtl-full	8	172.8
+elaborate	8	43.5
+docs	8	34.7

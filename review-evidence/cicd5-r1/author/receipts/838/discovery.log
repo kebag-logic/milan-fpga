@@ -1,0 +1,37 @@
+0 2 REFUSED: unclassified git command at sw/builder/test_builder.py:24335: git ls-files '<dynamic>' '<dynamic>' '<dynamic>'
+1 2 REFUSED: undeclared executing or network script 'sw/firmware/ctrl/test/plat_trace.py'
+2 2 REFUSED: unclassified command "gcc '<dynamic>' '<dynamic>' '<dynamic>' '<dynamic>' '<dynamic>' -o '<dynamic>'" at sw/firmware/ctrl/test/plat_trace.py:97
+--- restart on synced tree 2026-11-29T21:12:25+01:00
+0 2 REFUSED: undeclared executing or network script 'ci/image/patch_provenance.py'
+1 2 REFUSED: unclassified git command at ci/image/patch_provenance.py:25: git --no-replace-objects show '<dynamic>'
+2 2 REFUSED: undeclared executing or network script 'ci/image/privacy.py'
+3 2 REFUSED: unclassified command 'zstd' at ci/image/privacy.py:87
+--- restart at lane 6ca6059e69 + all four steps, prepare_parser.py declared as installer 2026-11-29T21:29:29+01:00
+0 2 REFUSED: undeclared executing or network script 'scripts/ci_syntax.py'
+1 2 REFUSED: undeclared executing or network script 'scripts/ci_make_walk.py'
+2 2 REFUSED: undeclared executing or network script 'scripts/ci_command_table.py'
+3 2 REFUSED: unclassified command "gcc '<dynamic>' '<dynamic>' '<dynamic>' '<dynamic>' '<dynamic>' -o '<dynamic>'" at sw/firmware/ctrl/test/plat_trace.py:97
+4 2 REFUSED: undeclared executing or network script 'scripts/ci_fast_legs_selftest.py'
+--- restart at lane 9f5e8752ef with --list in the step 2026-11-29T21:36:10+01:00
+0 2 REFUSED: undeclared executing or network script 'scripts/mutant_stage.py'
+1 2 REFUSED: undeclared executing or network script 'scripts/ci_suite_pieces_selftest.py'
+2 2 REFUSED: unclassified shell invocation at scripts/ci_suite_pieces_selftest.py:112: bash --noprofile --norc -eo pipefail -c '<dynamic>'
+--- resume 2026-11-29T21:41:05+01:00
+0 2 REFUSED: unclassified shell invocation at scripts/ci_suite_pieces_selftest.py:112: bash --noprofile --norc -eo pipefail -c '<dynamic>'
+1 2 REFUSED: unclassified shell invocation at scripts/ci_suite_pieces_selftest.py:112: bash --noprofile --norc -eo pipefail -c '<dynamic>'
+2 2 REFUSED: unclassified shell invocation at scripts/ci_suite_pieces_selftest.py:112: bash --noprofile --norc -eo pipefail -c '<dynamic>'
+3 2 REFUSED: unclassified shell invocation at scripts/ci_suite_pieces_selftest.py:112: bash --noprofile --norc -eo pipefail -c '<dynamic>'
+--- resume on SCRATCH-patched walker (diagnosis only) 2026-11-29T21:46:04+01:00
+0 2 REFUSED: changed declared script 'scripts/ci_command_table.py'
+1 2 REFUSED: unclassified command 'dirname scripts/run_sim_pool_tests.sh' at scripts/run_sim_pool_tests.sh:32
+--- resume (BASH_SOURCE in run_sim_pool_tests.sh) 2026-11-29T21:48:02+01:00
+0 2 REFUSED: unclassified command 'dirname scripts/run_sim_pool_tests.sh' at scripts/run_sim_pool_tests.sh:32
+--- resume (dirname form) 2026-11-29T21:49:50+01:00
+0 2 REFUSED: unclassified runtime command name '${@}' at scripts/run_sim_pool_tests.sh:44
+--- resume (literal driver commands) 2026-11-29T21:51:50+01:00
+0 2 REFUSED: undeclared executing or network script 'tb/verilator/milan_dp/test_sim_pool.py'
+1 2 REFUSED: uncensused construct shape 'make:option.n' at tb/verilator/milan_dp/test_sim_pool.py:923
+--- resume (SCRATCH: shapes recorded, not refused) 2026-11-29T21:54:51+01:00
+0 2 REFUSED: changed declared script 'scripts/ci_command_table.py'
+1 2 REFUSED: undeclared executing or network script 'tb/verilator/milan_dp/test_sim_pool_backpressure.py'
+2 2 REFUSED: unsupported make option '-np' at tb/verilator/milan_dp/test_sim_pool_backpressure.py:81

@@ -1,0 +1,14 @@
+== stack-protector references in the base runtime's archives
+$VALIDATION_STORAGE/cicd5/723/base/libcompiler_rt.a:umoddi3.o:         U __stack_chk_fail
+$VALIDATION_STORAGE/cicd5/723/base/libcompiler_rt.a:umoddi3.o:         U __stack_chk_guard
+$VALIDATION_STORAGE/cicd5/723/base/libcompiler_rt.a:moddi3.o:         U __stack_chk_fail
+$VALIDATION_STORAGE/cicd5/723/base/libcompiler_rt.a:moddi3.o:         U __stack_chk_guard
+== in the fixed runtime's archives
+(none)
+== objects differing, base builder vs fixed
+  moddi3.o
+  umoddi3.o
+== wrapper (runtime_ssp.py over the base builder) vs fixed: objects
+  (no DIFF line: all 23 objects byte-identical)
+  libc.a: members and order identical (only ar header timestamps differ)
+  libcompiler_rt.a: members and order identical (only ar header timestamps differ)

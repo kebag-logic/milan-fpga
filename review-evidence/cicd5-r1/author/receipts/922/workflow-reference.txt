@@ -1,0 +1,7 @@
+== base 287bf06f: workflows and templates that name gen_mailbox.py
+(none)
+== this stage: the docs-check step
+436:      - name: Mailbox contract freshness gate
+437-        run: |
+438-          python3 sw/mailbox/gen_mailbox.py --check --crosscheck
+439-          python3 sw/mailbox/gen_mailbox.py --selftest

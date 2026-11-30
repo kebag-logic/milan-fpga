@@ -1,0 +1,7 @@
+== plant: rm tb/verilator/tcam/mutants.py
+== ci_tool_inventory.py --check
+REFUSED: unclassified shell invocation at scripts/ci_suite_pieces_selftest.py:112: bash --noprofile --norc -eo pipefail -c '<dynamic>'
+rc=2
+== ci_command_table_pins.py --list
+MISSING: tb/verilator/tcam/mutants.py
+rc=1

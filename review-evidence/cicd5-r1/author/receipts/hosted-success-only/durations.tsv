@@ -1,0 +1,123 @@
+workflow	job	n	mean_s	max_s	max_x1.41_s	slowest_run
+docs	Cancel late CI failures	6	10	13	18	46200752163
+docs	Collect CI manifest	6	50	59	83	46139268496
+docs	Fail fast across this head	6	1783	3025	4265	46156988749
+docs	docs-check	6	57	66	93	46139268496
+docs	docs-check-no-git	6	24	31	44	46139268496
+docs	docs-gates-0	6	707	1065	1502	46200752163
+docs	docs-gates-1	6	894	1109	1564	46138388580
+docs	docs-gates-2	6	858	1101	1552	46200752163
+docs	docs-gates-3	4	692	722	1018	46138388580
+docs	docs-gates-4	4	549	662	933	45866920231
+docs	wire-accountability	6	18	25	35	45866920231
+elaborate	Cancel late CI failures	6	9	13	18	46156985174
+elaborate	Collect CI manifest	6	52	65	92	46156985174
+elaborate	Fail fast across this head	6	1820	3146	4436	46156985174
+elaborate	elaborate	6	21	29	41	46156988808
+elaborate	elaborate-gates-0	6	909	1063	1499	46139268537
+elaborate	elaborate-gates-1	6	1167	1446	2039	46156985174
+elaborate	elaborate-gates-2	6	708	1018	1435	46138388613
+elaborate	elaborate-gates-3	6	604	778	1097	45866920158
+elaborate	elaborate-gates-4	6	994	1372	1935	46156985174
+rtl-fast	Cancel late CI failures	5	10	13	18	46200752172
+rtl-fast	Collect CI manifest	5	53	61	86	46156988763
+rtl-fast	Fail fast across this head	5	3946	5683	8013	46156985175
+rtl-fast	Prepare pinned Yosys	5	17	24	34	45866920149
+rtl-fast	bdd-conformance	5	26	32	45	46200752172
+rtl-fast	changes	5	86	108	152	46156985175
+rtl-fast	firmware-aecp-mutants	2	219	236	333	46200752172
+rtl-fast	firmware-aecp-mutants (0)	3	631	669	943	46138388583
+rtl-fast	firmware-aecp-mutants (1)	3	701	835	1177	45866920149
+rtl-fast	firmware-boundary	5	569	1065	1502	46200752172
+rtl-fast	firmware-boundary-capture (0)	3	784	820	1156	46156985175
+rtl-fast	firmware-boundary-capture (1)	3	611	629	887	46156985175
+rtl-fast	firmware-control-mutants	2	888	1037	1462	46156988763
+rtl-fast	firmware-control-mutants (0)	3	637	781	1101	46138388583
+rtl-fast	firmware-control-mutants (1)	3	616	743	1048	45866920149
+rtl-fast	firmware-control-mutants (2)	3	535	629	887	46138388583
+rtl-fast	firmware-control-mutants (3)	3	589	687	969	46156985175
+rtl-fast	firmware-srp-mutants	2	784	788	1111	46156988763
+rtl-fast	firmware-srp-mutants (0)	3	832	888	1252	46138388583
+rtl-fast	firmware-srp-mutants (1)	3	1013	1160	1636	46138388583
+rtl-fast	firmware-unit	2	634	743	1048	46200752172
+rtl-fast	firmware-unit (0)	3	870	1048	1478	45866920149
+rtl-fast	firmware-unit (1)	3	367	464	654	46138388583
+rtl-fast	firmware-unit (2)	3	655	767	1081	46156985175
+rtl-fast	firmware-verilator	5	1021	1452	2047	46138388583
+rtl-fast	publication-census	5	429	1068	1506	46200752172
+rtl-fast	publication-census-legs (0)	3	295	333	470	46156985175
+rtl-fast	publication-census-legs (1)	3	397	426	601	46138388583
+rtl-fast	publication-census-legs (2)	3	417	503	709	46138388583
+rtl-fast	publication-census-legs (3)	3	410	445	627	45866920149
+rtl-fast	publication-census-legs (4)	3	398	499	704	45866920149
+rtl-fast	rtl-fast	5	19	23	32	45866920149
+rtl-fast	split-cdc	3	1005	1206	1700	46156985175
+rtl-fast	verilator-lint	5	186	458	646	46138388583
+rtl-fast	yosys-elaboration	5	803	1040	1466	46156985175
+rtl-full	Cancel late CI failures	5	11	14	20	46200752152
+rtl-full	Collect CI manifest	5	55	62	87	46138388585
+rtl-full	Fail fast across this head	5	5141	6658	9388	46156985177
+rtl-full	Physical gPTP (nightly and manual)	3	5718	6308	8894	46128120055
+rtl-full	Prepare pinned Yosys	8	332	1015	1431	45866920543
+rtl-full	Union capture_coherence	8	22	29	41	46138388585
+rtl-full	Union follow_ring	3	18	23	32	46138388585
+rtl-full	Union maap	8	22	28	39	46244400896
+rtl-full	Union media_phase	3	21	28	39	46138388585
+rtl-full	Union milan_dp	8	24	29	41	46200752152
+rtl-full	Union milan_dp_mclk	8	19	26	37	46156985177
+rtl-full	Union milan_dp_render	8	18	28	39	45866920543
+rtl-full	Union pp_shadow	8	16	23	32	46200752152
+rtl-full	Verilator preflight	3	111	114	161	45866920543
+rtl-full	Verilator shard 0/19	5	1106	1607	2266	46244400896
+rtl-full	Verilator shard 0/27	3	880	1123	1583	45866920543
+rtl-full	Verilator shard 1/19	5	1700	2100	2961	46128120055
+rtl-full	Verilator shard 1/27	3	675	677	955	46156985177
+rtl-full	Verilator shard 10/19	5	1410	1771	2497	46128120055
+rtl-full	Verilator shard 10/27	3	712	720	1015	46138388585
+rtl-full	Verilator shard 11/19	5	1345	1804	2544	46244400896
+rtl-full	Verilator shard 11/27	3	766	770	1086	45866920543
+rtl-full	Verilator shard 12/19	5	1201	1232	1737	46244400896
+rtl-full	Verilator shard 12/27	3	940	958	1351	46138388585
+rtl-full	Verilator shard 13/19	5	1076	1456	2053	46200752152
+rtl-full	Verilator shard 13/27	3	784	993	1400	46156985177
+rtl-full	Verilator shard 14/19	5	1325	1759	2480	46128120055
+rtl-full	Verilator shard 14/27	3	727	756	1066	46156985177
+rtl-full	Verilator shard 15/19	5	1193	1569	2212	46156988682
+rtl-full	Verilator shard 15/27	3	886	1211	1708	46156985177
+rtl-full	Verilator shard 16/19	5	1155	1556	2194	45975975664
+rtl-full	Verilator shard 16/27	3	931	986	1390	46138388585
+rtl-full	Verilator shard 17/19	5	956	958	1351	46128120055
+rtl-full	Verilator shard 17/27	3	880	891	1256	46138388585
+rtl-full	Verilator shard 18/19	5	730	815	1149	45975975664
+rtl-full	Verilator shard 18/27	3	747	750	1058	45866920543
+rtl-full	Verilator shard 19/27	3	841	1086	1531	46138388585
+rtl-full	Verilator shard 2/19	5	969	1676	2363	46200752152
+rtl-full	Verilator shard 2/27	3	983	1104	1557	45866920543
+rtl-full	Verilator shard 20/27	3	829	990	1396	46138388585
+rtl-full	Verilator shard 21/27	3	664	723	1019	46156985177
+rtl-full	Verilator shard 22/27	3	711	720	1015	45866920543
+rtl-full	Verilator shard 23/27	3	916	1230	1734	46138388585
+rtl-full	Verilator shard 24/27	3	771	788	1111	45866920543
+rtl-full	Verilator shard 25/27	3	1020	1309	1846	46138388585
+rtl-full	Verilator shard 26/27	3	994	1356	1912	46156985177
+rtl-full	Verilator shard 3/19	5	1156	1491	2102	46156988682
+rtl-full	Verilator shard 3/27	3	1172	1604	2262	46156985177
+rtl-full	Verilator shard 4/19	5	1492	1875	2644	46244400896
+rtl-full	Verilator shard 4/27	3	529	567	799	46156985177
+rtl-full	Verilator shard 5/19	5	957	1231	1736	46244400896
+rtl-full	Verilator shard 5/27	3	692	695	980	46138388585
+rtl-full	Verilator shard 6/19	5	498	567	799	46244400896
+rtl-full	Verilator shard 6/27	3	578	609	859	46156985177
+rtl-full	Verilator shard 7/19	5	1629	2030	2862	45975975664
+rtl-full	Verilator shard 7/27	3	701	805	1135	46156985177
+rtl-full	Verilator shard 8/19	5	1123	1651	2328	46200752152
+rtl-full	Verilator shard 8/27	3	908	912	1286	46138388585
+rtl-full	Verilator shard 9/19	5	1072	1086	1531	46128120055
+rtl-full	Verilator shard 9/27	3	942	991	1397	46156985177
+rtl-full	Yosys shard 0/4	8	475	1209	1705	45866920543
+rtl-full	Yosys shard 1/4	8	117	353	498	46138388585
+rtl-full	Yosys shard 2/4	8	242	824	1162	46156985177
+rtl-full	Yosys shard 3/4	8	71	142	200	46156985177
+rtl-full	full-ci-gate	8	87	100	141	46244400896
+rtl-full	verilator-suites	8	25	32	45	46128120055
+rtl-full	yosys-portability	8	14	20	28	46156988682

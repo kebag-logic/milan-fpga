@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "$VALIDATION_STORAGE/cicd5/tools/one_control.py", line 9, in <module>
+    print(bp.exercise(Path(out), recipe == "1", flush == "1", None if sig == "none" else signal.Signals[sig], race))
+          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "$LANES/cicd5/tb/verilator/milan_dp/test_sim_pool_backpressure.py", line 201, in exercise
+    news = [case.next_start(), case.next_start()]
+            ~~~~~~~~~~~~~~~^^
+  File "$LANES/cicd5/tb/verilator/milan_dp/test_sim_pool.py", line 291, in next_start
+    self.wait_for_announcement()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "$LANES/cicd5/tb/verilator/milan_dp/test_sim_pool.py", line 316, in wait_for_announcement
+    raise AssertionError(f"the runner exited with status {status} before the next leg started; "
+                         f"its stderr ends: {stderr!r}")
+AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: "make[1]: *** No rule to make target '../../../protocol-processor/hdl/acmp/rom/gen_ltn_rom.py', needed by 'ltn_rom.hex'.  Stop.\nmake: *** [Makefile:797: run] Error 2\n"

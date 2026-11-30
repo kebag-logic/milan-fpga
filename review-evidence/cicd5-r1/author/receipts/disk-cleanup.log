@@ -1,0 +1,23 @@
+2026-11-29T19:58:36+01:00 mv $VALIDATION_STORAGE/cicd5/bp/one-drain -> one-drain-hung (keep the hung fixture as evidence)
+2026-11-29T20:05:36+01:00 LATE: rm -rf $VALIDATION_STORAGE/cicd5/bp/one-drain.diag ran before this entry; the path never existed, nothing removed
+2026-11-29T20:13:31+01:00 mv receipts/hosted -> receipts/hosted-success-only (first cut, kept)
+2026-11-29T20:39:20+01:00 rm -rf $VALIDATION_STORAGE/cicd5/723/base $VALIDATION_STORAGE/cicd5/723/image-base (first attempt ran under the SDK's host python; redone with the system one)
+2026-11-29T20:59:28+01:00 rm -rf $VALIDATION_STORAGE/cicd5/bp/fix-drain (rerun of my own diagnostic fixture)
+2026-11-29T20:59:42+01:00 LATE: a stray 'rm -rf /dev/null' (typing error) ran unlogged in my shell; as a non-root user it could not remove it, /dev/null verified intact (crw-rw-rw- root)
+2026-11-29T21:14:32+01:00 git rm tb/verilator/ctrl_service_budget/runtime_ssp.py (#723 workaround retired; its archive members are byte-identical to the fixed builder's, receipts/723)
+2026-11-29T21:29:21+01:00 mv decisions.tmp -> decisions.jsonl (scratch: dropped three provisional decisions reached only through build.py)
+2026-11-29T21:29:29+01:00 LATE: the entry above (mv decisions.tmp -> decisions.jsonl, a scratch file of my own) was written just after the mv ran, in the same command chain
+2026-11-29T21:30:19+01:00 git worktree remove --force $VALIDATION_STORAGE/cicd5/wt720 (my plant worktree; receipt kept in receipts/720)
+2026-11-29T21:34:43+01:00 mv scripts/ci_command_table_pins.py -> $VALIDATION_STORAGE/cicd5/fix/ (kept aside while the series is rebuilt; copy already in $VALIDATION_STORAGE/cicd5/fix)
+2026-11-29T21:35:48+01:00 LATE: rm -f wt838/scripts/CI_IMAGE.md, a stray copy my own cp had just put in the wrong directory of the scratch worktree
+2026-11-29T21:41:54+01:00 rm scripts/ci_command_table_pins.py (untracked; copy kept in $VALIDATION_STORAGE/cicd5/fix while the series is replayed)
+2026-11-29T21:45:57+01:00 mv decisions.new -> decisions.jsonl (scratch: dropped the four looping bash patterns)
+2026-11-29T21:55:09+01:00 rm scripts/ci_command_table_pins.py (untracked; copy in $VALIDATION_STORAGE/cicd5/fix during the replay)
+2026-11-29T22:00:45+01:00 git worktree remove --force $VALIDATION_STORAGE/cicd5/wtbase (my base-check worktree; receipt in receipts/838)
+2026-11-29T22:01:19+01:00 plant_838.sh: rm tb/verilator/tcam/mutants.py inside its own scratch clone $VALIDATION_STORAGE/cicd5/plant838/missing-file (a plant, not the lane)
+2026-11-29T22:03:17+01:00 rm -rf $VALIDATION_STORAGE/cicd5/plant838 (my two plant clones; receipts copied to receipts/838)
+2026-11-29T22:04:40+01:00 git worktree remove --force $VALIDATION_STORAGE/cicd5/wt720 (plant worktree; receipt in receipts/720)
+2026-11-29T22:05:16+01:00 git worktree remove --force $VALIDATION_STORAGE/cicd5/wtbound (bound-plant worktree; receipt in receipts/720)
+2026-11-29T22:09:48+01:00 git worktree remove --force $VALIDATION_STORAGE/cicd5/wtper (per-commit check worktree; receipt receipts/per-commit.txt)
+2026-11-29T22:09:48+01:00 rm -rf $VALIDATION_STORAGE/cicd5/gates (sweep at b7294a98, superseded; its summary and two failing logs kept in receipts/gates-b7294a98)
+2026-11-29T22:09:55+01:00 git branch -D cicd5-pre-fix cicd5-pre-rebuild (my local backup refs of earlier replays; the series is at cicd5-1129 8f66f777c4)

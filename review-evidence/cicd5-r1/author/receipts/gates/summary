@@ -1,0 +1,37 @@
+head 916f68b03d6b61778763fdd88b1faaf11b50f226
+ci_gate_workflows_check rc=0 1s :: 
+ci_events_check rc=0 2s :: ci_events: OK (2441 contract item(s) across 4 workflow files and docs/testing/CI_WORKFLOWS.md)
+ci_tool_inventory_check rc=0 228s :: CI tool inventory matches workflow installation requests
+ci_command_table_pins_list rc=0 0s :: command table: 0 stale, 0 missing
+ci_command_table_pins_selftest rc=0 0s :: selftest: 0 arm(s) failed
+ci_differential_check rc=0 0s :: PASS: 236 differential fixtures meet their expectations; 196 census shapes proven at image sha256:68331c7908fcf2c1c6226c621bcd48287916ff20bac23f1f2b7279dffab94e
+ci_differential_selftest rc=0 200s :: PASS: a shape whose focus fixture did not meet its expectation refuses
+gen_mailbox_check rc=0 0s :: gen_mailbox: 0 finding(s)
+gen_mailbox_selftest rc=0 4s :: selftest: 0 arm(s) failed
+check_rv32_flags rc=0 0s :: check_rv32_flags: 0 finding(s) over 76 modules
+check_rv32_flags_selftest rc=0 1s :: selftest: 0 arm(s) failed
+run_sim_pool_tests rc=0 35s :: sim_pool runner tests: PASS (test_sim_pool.py and 28 backpressure controls)
+ci_scope_selftest rc=0 63s :: selftest: PASS
+ci_fast_legs_selftest rc=0 1s :: PASS: original unit command bytes and exhaustive matrix conditions
+ci_tool_inventory_selftest rc=0 1s :: PASS: missing inventory entry differs
+ci_inventory_patterns_selftest rc=0 5s :: PASS: unknown Make option: generation and comparison
+ci_inventory_nodes_selftest rc=0 3s :: PASS: committed external-import allowances name no in-tree module
+ci_inventory_exact_selftest rc=0 2s :: PASS: only BASH_SOURCE[0] is modelled: generation and comparison
+check_py_idiom rc=0 12s ::   over-long line: 0 <= 0
+check_sh_idiom rc=0 0s ::   top-heavy long script: 0 <= 0
+check_hygiene rc=0 1s :: HYGIENE RATCHET: PASS (3 population(s), 1576 file(s))
+measure_test_evidence rc=0 16s ::   the mutation ratchet can be lowered to 69
+measure_fail_fast rc=0 2s ::   the ratchets can be lowered to 80, 3 and 0
+measure_naming rc=0 1s :: NAMING RATCHET: PASS (95 candidate(s), all recorded by identity; 95 recorded)
+check_todo_ownership rc=0 3s :: TODO ownership gate: OK (0 owned marker(s), 0 unowned; 80 near-miss occurrence(s) on 73 line(s) correctly not treated as markers; 1656 first-party file(s) read)
+check_doc_paths rc=0 0s :: doc path gate: OK (1787 cited paths all resolve, 2 allowlisted; 10 line anchor(s) within their file)
+check_doc_style rc=0 0s :: documentation style: OK (25 current documents)
+docs_check rc=0 16s :: docs_check: 0 finding(s) across 226 md files + 1975 scrubbed text files, scrub self-test 23/23, routing arms 4/4 [git ls-files]
+docs_inventory rc=0 3s :: documentation inventory: OK (541 lines, docs/DOCUMENTATION_AUDIT.md is fresh)
+check_archive rc=0 1s :: archive gate: OK (21 historical page(s), each indexed with metadata and a current successor)
+gen_toc_check rc=0 12s :: TOC gate: OK (161 page(s) carry an annotated contents list, 20 below the 3-section threshold)
+check_em_dash rc=0 4s :: check_em_dash: 0 finding(s) over 99 added line(s) in 6 changed Markdown page(s), 0 mirrored label(s) exempt, arms 339/339 [287bf06f..HEAD]
+ci_gate_workflows_selftest rc=0 23s :: gate workflow and union controls: PASS
+act_ci_selftest rc=0 74s :: selftest: PASS
+ci_events_selftest rc=0 326s :: selftest: PASS (2441 contract items, 6222 arms)
+done

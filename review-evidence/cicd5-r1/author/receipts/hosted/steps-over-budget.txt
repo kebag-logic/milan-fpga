@@ -1,0 +1,54 @@
+== firmware-verilator run 46138388583: 1452 s
+    6 Resolve exact package downloads 2                                             7
+    8 Install GoogleTest and GoogleMock and print the versions                      6
+   12 Build Verilator from source on cache miss                                   360
+   16 Hold the TSN stack boundary over the Verilator builders' compiles          1057
+== elaborate-gates-4 run 46138388613: 998 s
+    2 Run actions/checkout@v4                                                      45
+    5 Decide whether this head needs an elaboration                                38
+    9 Put a job-private Python environment on PATH                                  5
+   10 Install LiteX at the pinned revisions                                        27
+   12 Place the VexiiRiscv source at the revision LiteX pins                        8
+   17 Resolve exact package downloads 16                                           13
+   19 Build Verilator from source on cache miss                                   292
+   21 Standalone LiteX simulation aggregate, leg 2 of 3                           537
+   24 Record actual job execution                                                   5
+== elaborate-gates-1 run 46138388613: 1027 s
+    2 Run actions/checkout@v4                                                      38
+    5 Decide whether this head needs an elaboration                                37
+   10 Put a job-private Python environment on PATH                                  5
+   12 Install LiteX at the pinned revisions                                        25
+   16 Place the VexiiRiscv source at the revision LiteX pins                        7
+   20 Elaboration gates, leg 1 of 2                                               880
+== elaborate-gates-4 run 46139268537: 1101 s
+    2 Run actions/checkout@v4                                                      35
+    5 Decide whether this head needs an elaboration                                45
+   10 Install LiteX at the pinned revisions                                        28
+   12 Place the VexiiRiscv source at the revision LiteX pins                        9
+   17 Resolve exact package downloads 16                                            5
+   19 Build Verilator from source on cache miss                                   319
+   21 Standalone LiteX simulation aggregate, leg 2 of 3                           633
+== elaborate-gates-1 run 46139268537: 1053 s
+    2 Run actions/checkout@v4                                                      36
+    5 Decide whether this head needs an elaboration                                37
+   12 Install LiteX at the pinned revisions                                        21
+   20 Elaboration gates, leg 1 of 2                                               923
+   24 Record actual job execution                                                   7
+== elaborate-gates-1 run 46156985174: 1446 s
+    2 Run actions/checkout@v4                                                      43
+    5 Decide whether this head needs an elaboration                                65
+   12 Install LiteX at the pinned revisions                                        29
+   16 Place the VexiiRiscv source at the revision LiteX pins                        7
+   20 Elaboration gates, leg 1 of 2                                              1267
+== elaborate-gates-4 run 46156985174: 1372 s
+    2 Run actions/checkout@v4                                                      37
+    5 Decide whether this head needs an elaboration                                65
+   10 Install LiteX at the pinned revisions                                        26
+   12 Place the VexiiRiscv source at the revision LiteX pins                        5
+   17 Resolve exact package downloads 16                                            7
+   19 Build Verilator from source on cache miss                                   402
+   21 Standalone LiteX simulation aggregate, leg 2 of 3                           806
+== firmware-verilator run 46156985175: 977 s
+    6 Resolve exact package downloads 2                                             7
+    8 Install GoogleTest and GoogleMock and print the versions                      6
+   16 Hold the TSN stack boundary over the Verilator builders' compiles           948

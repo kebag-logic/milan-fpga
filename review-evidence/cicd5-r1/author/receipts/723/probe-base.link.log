@@ -1,0 +1,6 @@
+$WORKSPACE_HOME/br-milan-rv32/host/lib/gcc/riscv32-buildroot-linux-gnu/14.3.0/../../../../riscv32-buildroot-linux-gnu/bin/ld: $VALIDATION_STORAGE/cicd5/723/base/libcompiler_rt.a(umoddi3.o): in function `__umoddi3':
+umoddi3.c:(.text.__umoddi3+0x8): undefined reference to `__stack_chk_guard'
+$WORKSPACE_HOME/br-milan-rv32/host/lib/gcc/riscv32-buildroot-linux-gnu/14.3.0/../../../../riscv32-buildroot-linux-gnu/bin/ld: umoddi3.c:(.text.__umoddi3+0xc): undefined reference to `__stack_chk_guard'
+$WORKSPACE_HOME/br-milan-rv32/host/lib/gcc/riscv32-buildroot-linux-gnu/14.3.0/../../../../riscv32-buildroot-linux-gnu/bin/ld: umoddi3.c:(.text.__umoddi3+0x28): undefined reference to `__stack_chk_guard'
+$WORKSPACE_HOME/br-milan-rv32/host/lib/gcc/riscv32-buildroot-linux-gnu/14.3.0/../../../../riscv32-buildroot-linux-gnu/bin/ld: umoddi3.c:(.text.__umoddi3+0x40): undefined reference to `__stack_chk_fail'
+collect2: error: ld returned 1 exit status

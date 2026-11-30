@@ -1,0 +1,5 @@
+== planted: the step removed from the generated docs workflow
+  FAIL .github/workflows/docs.yml: generated gate jobs must match their complete inventory and aggregate: every original body, binding, condition and checkout is preserved; missing or additional steps, dependencies and receipts are refused
+ci_events: 1 finding(s) over 2417 contract item(s)
+.github/workflows/docs.yml: regenerate the gate jobs
+ci_gate_workflows --check rc=1

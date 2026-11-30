@@ -1,0 +1,75 @@
+74 stale rows screened for installation or network constructs:
+  none	gptp-processor/scripts/check_docs.py	[reviewed non-installing] Documentation validation: reads source evidence or renders diagrams with existing tools.
+  none	gptp-processor/scripts/check_source_evidence.py	[reviewed non-installing] Documentation validation: reads source evidence or renders diagrams with existing tools.
+  none	gptp-processor/scripts/generate_diagrams.py	[reviewed non-installing] Documentation validation: reads source evidence or renders diagrams with existing tools.
+  HIT requests,socket.	scripts/act_ci.py	[reviewed non-installing] Validation self-test uses local sockets and subprocess fixtures; host orchestration instal
+  HIT curl	scripts/check_baremetal_only.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/check_entity_shape.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/check_nvm_record_space.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  HIT pip install	scripts/check_sweep_shape.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/ci_builder_legs.py	[reviewed non-installing] Runs the builder driver's listed gates in measured legs and judges their union; invokes th
+  none	scripts/ci_case_receipts_selftest.py	[reviewed non-installing] Controls for case receipts: local Git fixtures and the local suite driver; installs nothin
+  none	scripts/ci_gate_workflows_selftest.py	[reviewed non-installing] Controls for the generated gate workflows: runs the budget step text and local make recipe
+  none	scripts/ci_make_cases.py	[reviewed non-installing] Runs a suite's own make targets (ci-list, ci-receipts, exec-*) to schedule and record its 
+  none	scripts/ci_scope.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/ci_workflow_plan_selftest.py	[reviewed non-installing] Controls for the run plan: writes fixture Git objects in a scratch repository with the sou
+  none	scripts/entity_shape_selftest.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  HIT pip install	scripts/gen_register_reference.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/owned_process.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/process_test_support.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/run_all_suites.sh	[reviewed non-installing] Validation driver: runtime test directories and function arguments install no tools.
+  none	scripts/suite_shards.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	scripts/test_suite_cancellation.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  HIT pip install	sw/builder/endstation_builder.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  HIT requests	sw/builder/test_builder.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/builder/test_clock_contract.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/builder/test_timing_grade.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/firmware/ctrl/test/ctrl_arms.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/firmware/ctrl/test/ctrl_build.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/firmware/ctrl/test/ctrl_configs.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/firmware/ctrl/test/ctrl_image.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/firmware/ctrl/test/ctrl_runs.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/firmware/ctrl/test/test_ctrl_firmware.py	[reviewed non-installing] Reflection on its own or an in-tree module namespace (sys.modules, getattr, setattr) for t
+  none	sw/firmware/ctrl_nvm/test/nvm_rv32.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/litex/clock_constraints.py	[reviewed non-installing] Emit clock constraints through the installed platform toolchain; no installation.
+  none	sw/litex/gen_mac_tx_model.py	[reviewed non-installing] Convert the shipping MAC through installed hardware libraries; no installation.
+  HIT requests	sw/litex/milan_soc.py	[reviewed non-installing] Elaborate the SoC and run its ROM generators; no installation.
+  none	sw/litex/platforms/alinx_ax7101.py	[reviewed non-installing] Board platform definition; imports the pinned LiteX Xilinx platform and programmer classes
+  none	sw/mailbox/census_elab.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	sw/mailbox/census_selftest.py	[reviewed non-installing] Parallel census mutation checks; no installation.
+  none	sw/mailbox/publication_census.py	[reviewed non-installing] Parallel netlist census workers validate publication ownership; no installation.
+  none	syn/ooc/pp_baseline_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	syn/ooc/pp_placement_selftest.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	syn/ooc/pp_resource_gate_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	syn/ooc/pp_resource_gate_selftest.py	[reviewed non-installing] Reflection on its own or an in-tree module namespace (sys.modules, getattr, setattr) for t
+  none	syn/yosys/run.sh	[reviewed non-installing] Validation driver: runtime test directories and function arguments install no tools.
+  none	tb/verilator/aaf/start_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/aaf_clock_meter/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/avtp_rxmon/lockstep_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/capture_coherence/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/chmap_capture/lockstep_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/crf_rx/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/csr/lock_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/follow_ring/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/follow_ring/settle_control.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/follow_ring/small_pulls.py	[reviewed non-installing] Runs existing compilers or simulation binaries for local validation; installs nothing.
+  none	tb/verilator/follow_ring/sweep.py	[reviewed non-installing] Runs existing compilers or simulation binaries for local validation; installs nothing.
+  none	tb/verilator/gptp_plane/phc_step.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/gptp_shadow/test_mutant_lifecycle.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/gptp_txts/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/maap/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/mbx/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp/crflic_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp/dynmap_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp/gsi_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp/render_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp/stream_counters.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp/unb_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp_gm_steps/gmstep_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/milan_dp_mclk/mclk_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  HIT requests	tb/verilator/milan_dp_render/tdm8_render_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/mmcm_servo/slew_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/pp_shadow/pending_mutant.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/rx_filter/binding_mutant.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/tcam/mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
+  none	tb/verilator/tkdiag/mcr_mutants.py	[reviewed non-installing] Validation and source inspection: invokes existing tools or local fixtures; installs nothi
