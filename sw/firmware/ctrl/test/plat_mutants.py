@@ -385,6 +385,13 @@ def phy_mutants(mutant: type) -> tuple:
           "M3 some but not all of the PHY's rows are refused"),
         m("plat-map-absent-refused", GEN, PARTIAL, "    if not all(phy):\n", "platmap", "PlatMap.M2NoRowsGiveZero",
           "M2 a SoC with no MDIO gives 0 for each"),
+        # THE SPEEDS' chain (#1032): the generator's spelling of the SoC's constant drifted, and the image's bus
+        # never handed the map's flag, each leaving 100BASE-TX unadvertised on the AX7101
+        m("plat-map-mac100-misnamed", GEN, 'MAC_100 = "milan_mac_100m"', 'MAC_100 = "milan_mac_100x"', "platmap",
+          "PlatMap.M4TheSocsSpeedConstantTurnsOn100", "M4 the SoC's speed constant turns CTRL_PLAT_MAC_100 on"),
+        m("plat-main-mac100-dropped", "plat/ctrl_plat_main.c", "CTRL_PLAT_LINK_STATUS, CTRL_PLAT_MAC_100}",
+          "CTRL_PLAT_LINK_STATUS, 0u}", "platmap", "PlatMap.M6TheImageHandsTheBootTheMapsPhyBus",
+          "M6 the image hands the boot the map's PHY bus"),
         # the guard and the paths
         # the poll armed before the identity check: a foreign window's pins bit-banged
         m("plat-phy-unguarded", PLAT, IDENTITY, ARM + IDENTITY, "platboot1", "Phy.B11ArmedPastTheIdentityCheck",

@@ -116,6 +116,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - A half-duplex link is a fault, never published up.
 - The poll then writes register 4 again and restarts.
 - The 8x8 images ledger half a tile more.
+- The bus-map arm runs THE SPEEDS' constant end to end.
+- The SoC's spelling, the generator, the image's bus.
 
 ## Unreleased - pins 3ce71b76 and a795471c
 
