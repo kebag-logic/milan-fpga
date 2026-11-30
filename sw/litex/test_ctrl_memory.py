@@ -110,7 +110,6 @@ PAIRING = "--ctrl-mailbox and --ctrl-firmware go together"
 MODULES = {"ctrl_memory": ctrl_memory, "milan_soc": milan_soc}
 
 
-
 def check(problems: list[str], ok: bool, what: str) -> None:
     """Record one graded fact."""
     print(f"  [{'ok  ' if ok else 'FAIL'}] {what}")

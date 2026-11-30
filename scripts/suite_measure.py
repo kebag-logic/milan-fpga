@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Kebag Logic
+# SPDX-License-Identifier: CERN-OHL-W-2.0
 """Measure hosted Verilator worker logs for scripts/suite_shards.py's duration tables.
 
 `python3 scripts/suite_shards.py --measure worker.log...` reads each `gh run view --log` worker log and prints

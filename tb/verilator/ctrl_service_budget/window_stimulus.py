@@ -15,7 +15,7 @@ import scenario
 def channel_of(frame: bytes) -> str:
     """The receive channel a stimulus frame is for, from its EtherType and AVTP subtype (gptp's is 0x88F7)."""
     ethertype = int.from_bytes(frame[12:14], 'big')
-    if ethertype == 0x88F7:   # IEEE 802.1AS-2020 Table 11-4's EtherType
+    if ethertype == 0x88F7:   # IEEE 802.1AS-2020 11.3.5's EtherType, as mailbox.yaml's gptp channel cites it
         return 'gptp'
     if ethertype in (scenario.f.ETH_MSRP, scenario.f.ETH_MVRP):
         return 'srp'

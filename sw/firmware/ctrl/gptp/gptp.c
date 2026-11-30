@@ -52,7 +52,8 @@ static uint64_t get64(const uint8_t *a)
 // quotient's set by shifting it, each by one bit: a 64-bit shift by a constant
 // the compiler makes of 32-bit instructions, where a shift by the loop's index
 // is a call into the runtime (__lshrdi3, __ashldi3) for each bit, per record
-// (#884's ruling of 2026-11-29, lever 3: THE SHARE at 8x8/1if). One variable
+// (#884's ruling of 2026-11-29, 12:48, item 2, its third lever: THE SHARE at
+// 8x8/1if). One variable
 // 64-bit shift stays in the port: servo_pair's interval, a call to the
 // runtime's __ashrdi3 once per Sync and Follow_Up pair, not once a bit.
 static uint64_t udiv64(uint64_t n, uint64_t d)

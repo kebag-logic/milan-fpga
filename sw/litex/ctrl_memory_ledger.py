@@ -14,9 +14,9 @@ train the size fixture's 58.0 with one and 62.0 with two, the platform's 64.5 wi
 last-octet sets of the kept list and the held table the size fixture's 58.5 with one and the platform's 65.0 with two;
 with #977's pin of tsn-c-stack f71c8870 the size fixture's 62.5 with two; with #977's delivery bound the platform's
 61.0 with one; with contract 2.5 (#884) on dev-soft-core-optimisation 287bf06f the platform's 65.5 with two
-(#884's ruling of 2026-11-29, item 2) and the size fixture's 59.0 with one (its declaring-outputs arm, by the same
-rule), and the gPTP images 62.0 and 66.5 (the size fixture's) and 64.5 (the platform's, one interface); each half a
-tile past its entry refused;
+(#884's ruling of 2026-11-29, 08:58, item 2) and the size fixture's 59.0 with one (its declaring-outputs arm, by the
+same rule: the 12:48 ruling, item 5), and the gPTP images 62.0 and 66.5 (the size fixture's) and 64.5 (the
+platform's, one interface); each half a tile past its entry refused;
 before it: at 8x8 with two interfaces the size fixture's at 60.5 RAMB36 (59.0 before GET_AS_PATH's read composed
 with SRP's Talker declarations, #897, 59.5 before the map edits' commit through the EDIT window, #923, 60.0 before the
 largest legal record's cut, #665) and the target platform's at 63.5 (60.5, the

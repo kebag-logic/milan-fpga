@@ -258,8 +258,8 @@ static bool holds(const struct ctrl_loop *l, unsigned ch)
 	       mbx_rx_waiting(ch, mbx_rx_mark(ch));
 }
 
-// Whether channel ch states the cost of its records (THE ADMISSION), which serves it last of tier 1, out of the
-// rotation. No channel does in an image built without gPTP in firmware, where THE ADMISSION is not compiled.
+// Whether channel ch states the cost of its records (THE ADMISSION); such a channel is served last of tier 1, out of
+// the rotation. No channel does in an image built without gPTP in firmware, where THE ADMISSION is not compiled.
 static bool stated(const struct ctrl_loop *l, unsigned ch)
 {
 #ifdef CTRL_LOOP_ADMISSION
@@ -383,11 +383,15 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
 		l->rx_cap = 0u;
 	}
 #ifdef CTRL_LOOP_ADMISSION
-	// THE ADMISSION: a channel with a stated cost is tier 1's last, served once the others' takes are done, its due,
-	// each record started only while what the pass has left holds its cost (service_rx), not by the drain's clock.
-	// service_rx reads a take's cap from rx_cap, which the rotation zeroes once it sweeps past the due: the stated
-	// channel's take is given its due there, and the rotation's cap is put back for what follows. Its take ends at its
-	// due with its bit kept, as any take that ends on its limit, so THE DRAIN's channel waits for the next pass then
+	// THE ADMISSION: a channel with a stated cost is tier 1's last, served once the others' takes are done, in a
+	// pass whose first channel left no record, its due, each record started only while what the pass has left holds
+	// its cost (service_rx). service_rx reads a take's cap from rx_cap, which the rotation zeroes once it sweeps
+	// past the due, so the stated take is given its due there. Its `most` is that cap, so the take never runs past
+	// the cap and never reads its `stop`; THE ADMISSION reads l->deadline itself. The rotation's cap is put back so
+	// rx_cap keeps its meaning for the rest of the pass, though nothing after reads it differently today: with a
+	// clock THE DRAIN zeroes it, and with none the rotation zeroes it only when a channel kept its bit, when THE
+	// DRAIN does not run. The take ends at its due with its bit kept, as any take that ends on its limit, so THE
+	// DRAIN's channel waits for the next pass then
 	if (open) {
 		const uint32_t cap = l->rx_cap;
 		l->rx_cap = due;

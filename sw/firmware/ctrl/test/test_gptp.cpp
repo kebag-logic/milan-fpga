@@ -271,9 +271,9 @@ TEST(GptpCodec, TimestampIsSecondsThenNanoseconds)
 	EXPECT_EQ(gptp_ts_get(at), ns) << "a timestamp does not survive its own encoding";
 }
 
-// The port's 64-bit divide (gptp.c udiv64, by one-bit shifts since #884's ruling of 2026-11-29, lever 3) against the
-// host's own: a wire timestamp's seconds and nanoseconds, and the addend of a ppm, at the edges of each dividend and
-// over a spread of them
+// The port's 64-bit divide (gptp.c udiv64, by one-bit shifts since #884's ruling of 2026-11-29, 12:48, item 2, its
+// third lever) against the host's own: a wire timestamp's seconds and nanoseconds, and the addend of a ppm, at the
+// edges of each dividend and over a spread of them
 TEST(GptpCodec, TheDivideIsTheHostsOverEveryDividendShape)
 {
 	std::vector<uint64_t> ns = {0u, 1u, 999'999'999u, 1'000'000'000u, 1'000'000'001u, UINT32_MAX, 1ull << 32,
