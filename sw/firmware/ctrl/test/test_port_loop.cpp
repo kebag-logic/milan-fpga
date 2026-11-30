@@ -2101,6 +2101,89 @@ TEST_F(Loop, L29bAStatedChannelIsServedByItsOwnTier) {
     ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, 0u);
     drain(&loop_);
 }
+
+// THE ADMISSION's place in tier 1 (ctrl_loop.h): a stated channel that is neither tier 1's first nor THE DRAIN's is
+// served only in a pass whose first channel left no record it would take, its due and no more; its take ends at its
+// due with its bit kept, so THE DRAIN's channel waits for the next pass then, though the take emptied the ring; and
+// the rotation's cap is put back once it is served. The clock stands still, so the share holds every record.
+TEST_F(Loop, L29cAStatedChannelIsTierOnesLastAndTakesItsDue) {
+    constexpr std::uint32_t kCost = 400u;
+    drain(&loop_);
+    ASSERT_TRUE(ctrl_loop_set_step(&loop_, probe_step, nullptr, probe_clock, nullptr));
+    ASSERT_TRUE(ctrl_loop_bind_rx(&loop_, MBX_CH_AECP, probe_rx_aecp, nullptr));
+    ASSERT_TRUE(ctrl_loop_bind_rx(&loop_, MBX_CH_ACMP, probe_rx_acmp, nullptr));
+    // bound past the open, which opens the filter of what was bound by then
+    model.filter_en |= (1u << MBX_CH_AECP) | (1u << MBX_CH_ACMP);
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, kCost);
+    drain(&loop_);
+    std::uint8_t d[82];   // an ADP record, the stated channel's
+    build_frame(d, sizeof d, 0x22F0, 0xFA, 2);
+    std::uint8_t e[64];   // an AEM_COMMAND to the entity and the interface the loop opened as
+    build_frame(e, sizeof e, 0x22F0, 0xFB, 0);
+    wire_put_be(e, kOwn.mac[0], 6);
+    std::uint8_t c[82];   // an ACMP record of a message the channel takes, to the entity the loop opened as
+    build_frame(c, sizeof c, 0x22F0, 0xFC, 2);
+    std::memset(c + 16, 0, sizeof c - 16u);
+    for (unsigned message = 0; !mbx_model_rx(&model, c, sizeof c, 0); c[15] = static_cast<std::uint8_t>(++message)) {
+        ASSERT_LT(message, 15u) << "(a message the channel takes)";
+    }
+    // each channel's bucket full again, every record taken, then the records of the case
+    const auto post = [&](unsigned adp, unsigned aecp, unsigned acmp) {
+        mbx_model_advance_ms(&model, MBX_CH_ADP_RATE_REFILL_MS * MBX_CH_ADP_RATE_BURST);
+        drain(&loop_);
+        for (unsigned k = 0; k < adp; ++k) {
+            ASSERT_TRUE(mbx_model_rx(&model, d, sizeof d, 0));
+        }
+        for (unsigned k = 0; k < aecp; ++k) {
+            ASSERT_TRUE(mbx_model_rx(&model, e, sizeof e, 0));
+        }
+        for (unsigned k = 0; k < acmp; ++k) {
+            ASSERT_TRUE(mbx_model_rx(&model, c, sizeof c, 0));
+        }
+        probe.took.clear();
+    };
+    static_assert(MBX_CH_ADP_RATE_BURST >= CTRL_LOOP_RX_PER_PASS + 1u && MBX_CH_ACMP_RATE_BURST >=
+                  CTRL_LOOP_RX_PER_PASS + 1u, "the test posts a record past a channel's due");
+    static_assert(MBX_CH_AECP_RATE_BURST >= CTRL_LOOP_DRAIN_RECORDS + 2u, "the test passes the first channel's limit");
+    static_assert(MBX_CH_ADP_RATE_REFILL_MS * MBX_CH_ADP_RATE_BURST >= MBX_CH_ACMP_RATE_REFILL_MS *
+                  MBX_CH_ACMP_RATE_BURST && MBX_CH_ACMP_RATE_REFILL_MS * MBX_CH_ACMP_RATE_BURST >=
+                  MBX_CH_AECP_RATE_REFILL_MS * MBX_CH_AECP_RATE_BURST, "post refills every bucket it posts to");
+    // a pass with room takes the stated channel's due, a record past it waiting, its bit kept
+    post(CTRL_LOOP_RX_PER_PASS + 1u, 0u, 0u);
+    unsigned rx = probe.rx;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.rx, rx + CTRL_LOOP_RX_PER_PASS) << "L29c a pass with room takes the stated channel's due, no more";
+    EXPECT_NE(loop_.rx_left & (1u << MBX_CH_ADP), 0u) << "L29c (the record past its due waits, its bit kept)";
+    // a pass whose first channel's take stopped at its limit, records left, takes no stated-channel record
+    loop_.first_ch = MBX_CH_AECP + 1u;
+    post(1u, CTRL_LOOP_DRAIN_RECORDS + 2u, 0u);
+    rx = probe.rx;
+    unsigned aecp = probe.rx_aecp;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_TRUE(probe.rx_aecp == aecp + CTRL_LOOP_DRAIN_RECORDS && probe.rx == rx)
+        << "L29c a pass whose first channel leaves records takes no stated-channel record";
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_TRUE(probe.rx_aecp == aecp + CTRL_LOOP_DRAIN_RECORDS + 2u && probe.rx == rx + 1u)
+        << "L29c (the next pass, the first channel's records taken, takes it)";
+    loop_.first_ch = 0u;
+    // the rotation zeroes the cap once a channel's take passes its due; the stated channel is given its own due,
+    // then the rotation's cap is put back
+    post(1u, 0u, CTRL_LOOP_RX_PER_PASS + 1u);
+    rx = probe.rx;
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.took, std::string("CCCD")) << "L29c (the rotation past its due, then the stated channel)";
+    EXPECT_EQ(loop_.rx_cap, 0u) << "L29c the rotation's cap is put back once the stated channel has taken its due";
+    // a stated take of its full due keeps its bit though it emptied the ring: THE DRAIN's channel waits a pass
+    loop_.drain_ch = MBX_CH_ACMP + 1u;
+    post(CTRL_LOOP_RX_PER_PASS, 0u, 1u);
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.took, std::string("DD")) << "L29c THE DRAIN's channel waits a pass behind a stated take of its due";
+    static_cast<void>(ctrl_loop_service(&loop_));
+    EXPECT_EQ(probe.took, std::string("DDC")) << "L29c (and the next pass's slice takes it)";
+    loop_.drain_ch = 0u;
+    ctrl_loop_set_rx_cost(&loop_, MBX_CH_ADP, 0u);
+    drain(&loop_);
+}
 #endif
 
 }  // namespace

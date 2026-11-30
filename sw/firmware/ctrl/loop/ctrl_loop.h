@@ -608,12 +608,22 @@ typedef unsigned (*ctrl_charge_fn)(void *ctx);
 typedef bool (*ctrl_settle_fn)(void *ctx);
 
 // THE ADMISSION (#884's ruling of 2026-11-29 on the gPTP image's share). A channel may state the cost of one of its
-// records (ctrl_loop_set_rx_cost); it is then tier 1's last channel, out of the rotation, served once every other
-// tier-1 channel's take is done, its due (THE TICK); and while the loop has a clock, each of its records starts only
-// while the pass's remaining share, THE SHARE's deadline less the clock, holds that cost, and otherwise waits, its
-// channel's bit kept, for a later pass. Last, its admission is read against what the pass has left once the other
-// channels' work is known, not before it. Only an image built with gPTP in firmware compiles it (CTRL_IMAGE_GPTP,
-// CTRL_PLAT_GPTP, or CTRL_LOOP_ADMISSION given), so every other image is the one it was.
+// records (ctrl_loop_set_rx_cost). While the loop has a clock, each of its records starts only while the pass's
+// remaining share, THE SHARE's deadline less the clock, holds that cost, and otherwise waits, its channel's bit kept,
+// for a later pass. Where it is served:
+//   - a channel that is neither tier 1's first nor THE DRAIN's is tier 1's last, out of the rotation: served only in
+//     a pass whose first channel left no record it would take, once every other tier-1 channel's take is done, its
+//     due (THE TICK) and no more, so its admission is read against what the pass has left once the others' work is
+//     known. Its take ends at its due with its bit kept, as any take that ends on its limit, even when that emptied
+//     its ring, so THE DRAIN's channel waits for the next pass then;
+//   - tier 1's first channel or THE DRAIN's keeps its tier: that tier's take reads the admission, and tier 1's last
+//     does not serve it a second time.
+// With no clock there is no share to read: a stated channel's record is taken at its due, in the place above.
+// A waiting record has no aging bound, by the same ruling: it waits while the passes before it are full, which the
+// CPU budget harness measures (docs/design/GPTP_SOFTWARE.md). The loop takes any cost as stated and refuses none: a
+// cost the pass can never leave free, THE SHARE or more, would starve its channel, so each caller holds its own
+// constant under THE SHARE (gptp_mbx.h). Only an image built with gPTP in firmware compiles THE ADMISSION
+// (CTRL_IMAGE_GPTP, CTRL_PLAT_GPTP, or CTRL_LOOP_ADMISSION given), so every other image is the one it was.
 #if defined(CTRL_IMAGE_GPTP) || defined(CTRL_PLAT_GPTP)
 #ifndef CTRL_LOOP_ADMISSION
 #define CTRL_LOOP_ADMISSION 1

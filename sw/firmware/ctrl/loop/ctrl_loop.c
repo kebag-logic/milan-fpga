@@ -217,7 +217,8 @@ static unsigned service_rx(struct ctrl_loop *l, unsigned ch, unsigned most, uint
 		}
 #ifdef CTRL_LOOP_ADMISSION
 		// THE ADMISSION: a record with a stated cost starts only while the pass's remaining share holds it; otherwise
-		// it waits, its bit kept, for a later pass
+		// it waits, its bit kept, for a later pass. Past the cap the take has just read the clock above, so that read
+		// is the one admitted against; within the cap nothing has read it for this record, so it is read here
 		if (l->rx[ch].cost_us != 0u && l->clock != NULL) {
 			now = k >= l->rx_cap ? now : l->clock(l->clock_ctx);
 			if ((int32_t)(l->deadline - now - l->rx[ch].cost_us) < 0) {
@@ -255,6 +256,19 @@ static bool holds(const struct ctrl_loop *l, unsigned ch)
 {
 	return l->rx[ch].fn != NULL && (l->rx[ch].ready == NULL || l->rx[ch].ready(l->rx[ch].ctx)) &&
 	       mbx_rx_waiting(ch, mbx_rx_mark(ch));
+}
+
+// Whether channel ch states the cost of its records (THE ADMISSION), which serves it last of tier 1, out of the
+// rotation. No channel does in an image built without gPTP in firmware, where THE ADMISSION is not compiled.
+static bool stated(const struct ctrl_loop *l, unsigned ch)
+{
+#ifdef CTRL_LOOP_ADMISSION
+	return l->rx[ch].cost_us != 0u;
+#else
+	(void)l;
+	(void)ch;
+	return false;
+#endif
 }
 
 // Whether tier 1 holds a record: any bound channel but THE DRAIN's (THE TIERS).
@@ -358,11 +372,7 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
 	for (unsigned most = l->rx_cap, sweep = l->rx_left == 0u; sweep != 0u; most = 1u) {
 		sweep = 0u;
 		for (unsigned k = 0, ch = l->rx_from; k < MBX_N_CH; ++k, ch = ch + 1u < MBX_N_CH ? ch + 1u : 0u) {
-			if (l->rx[ch].fn != NULL && ch + 1u != l->drain_ch && ch + 1u != l->first_ch
-#ifdef CTRL_LOOP_ADMISSION
-			    && l->rx[ch].cost_us == 0u
-#endif
-			   ) {
+			if (l->rx[ch].fn != NULL && ch + 1u != l->drain_ch && ch + 1u != l->first_ch && !stated(l, ch)) {
 				sweep += service_rx(l, ch, most, start + CTRL_LOOP_DRAIN_US, false);
 			}
 		}
@@ -374,13 +384,15 @@ unsigned ctrl_loop_service(struct ctrl_loop *l)
 	}
 #ifdef CTRL_LOOP_ADMISSION
 	// THE ADMISSION: a channel with a stated cost is tier 1's last, served once the others' takes are done, its due,
-	// each record started only while what the pass has left holds its cost (service_rx), not by the drain's clock
+	// each record started only while what the pass has left holds its cost (service_rx), not by the drain's clock.
+	// service_rx reads a take's cap from rx_cap, which the rotation zeroes once it sweeps past the due: the stated
+	// channel's take is given its due there, and the rotation's cap is put back for what follows. Its take ends at its
+	// due with its bit kept, as any take that ends on its limit, so THE DRAIN's channel waits for the next pass then
 	if (open) {
 		const uint32_t cap = l->rx_cap;
 		l->rx_cap = due;
 		for (unsigned ch = 0; ch < MBX_N_CH; ++ch) {
-			if (l->rx[ch].fn != NULL && l->rx[ch].cost_us != 0u && ch + 1u != l->drain_ch &&
-			    ch + 1u != l->first_ch) {
+			if (l->rx[ch].fn != NULL && stated(l, ch) && ch + 1u != l->drain_ch && ch + 1u != l->first_ch) {
 				work += service_rx(l, ch, due, l->deadline, false);
 			}
 		}

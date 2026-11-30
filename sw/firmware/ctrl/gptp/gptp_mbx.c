@@ -31,6 +31,8 @@ static void hal_step(void *ctx, unsigned port, int64_t delta_ns)
 }
 
 _Static_assert(MBX_PUB_GPTP_WORDS == 3u, "the narrowed publication: GPTP_GM_LO, GPTP_GM_HI, GPTP_STATE");
+// THE ADMISSION refuses no stated cost (ctrl_loop.h): one THE SHARE could never leave free would starve the channel
+_Static_assert(GPTP_MBX_RECORD_US < CTRL_LOOP_SHARE_US, "a gptp record's stated cost must fit THE SHARE");
 
 void gptp_mbx_words(const struct gptp_pub *pub, uint8_t gen, uint32_t w[MBX_PUB_GPTP_WORDS])
 {
