@@ -1,0 +1,7 @@
+# planted crash run through the plant copy's run_job.sh, FUZZ_WORK=plantwork
+rc=1; artifacts: 71-1796017612-844675-crash-916cfb5600abc499a369be50e2a02c80e44c0b00
+# the head's run_job.sh with FUZZ_WORK=plantwork
+rc=3; CMake source: SCRATCH/plant/fuzz
+# a clean head run in CLEAN_WORK beside the planted crash input copied into its artifact directory
+rc=0
+probe rc=0

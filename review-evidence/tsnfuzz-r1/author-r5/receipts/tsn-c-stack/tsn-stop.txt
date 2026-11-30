@@ -1,0 +1,20 @@
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-stop/logs/adp-101.log, with no artifact
+term-script: signal TERM to script -> exit 5, libFuzzer left running: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-stop/logs/adp-102.log, with no artifact
+int-script: signal INT to script -> exit 5, libFuzzer left running: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-stop/logs/adp-103.log, with no artifact
+term-group: signal TERM to group -> exit 5, libFuzzer left running: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-stop/logs/adp-104.log, with no artifact
+int-group: signal INT to group -> exit 5, libFuzzer left running: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-stop/logs/adp-105.log, with no artifact
+term-fuzzer: signal TERM to fuzzer -> exit 5, libFuzzer left running: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-stop/logs/adp-106.log, with no artifact
+int-fuzzer: signal INT to fuzzer -> exit 5, libFuzzer left running: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-stop/logs/adp-107.log, with no artifact
+timeout-4s: exit 124, libFuzzer left running: 0
+normal-3s: exit 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+setup-term-script: exit 5, setup processes left: 0, libFuzzer left: 0
+$LANES/tsnfuzz/tsn-c-stack/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+setup-term-group: exit 5, setup processes left: 0, libFuzzer left: 0
+probe rc=0

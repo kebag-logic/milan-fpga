@@ -1,0 +1,6 @@
+# First run of the signal probes at bbc8e79 / 6a9005b, before the process-group follow-up (fabf364 / 9f54129):
+# libFuzzer in its own process group missed a SIGINT to the job's group when the job inherited SIGINT ignored.
+== tsn-signals3
+INT to process group: job rc=0 libFuzzer still running after the job ended: no
+== lw-runjob3
+CASE int-group: rc=0; stderr: 

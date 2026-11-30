@@ -1,0 +1,21 @@
+# Round-5 campaign: 2026-11-30T06:51:37+01:00 + 600 s, 3 workers per configuration, through each repo's committed fuzz/run_job.sh
+# heads (tsn-c-stack, lwSRP): fabf364d9c40d2cc6de1bd5ea1f1b1c76416e730 9f5412933d315c8a287ab0c88acf50c81052c85d 
+# 'runs' counts every run_job.sh run in the logs: the three campaign jobs plus the 1-second prebuild run of each configuration; 'exit statuses' are the three campaign jobs
+# configuration                 runs  executions  exit statuses (status.txt)
+lwsrp:default-mmrp                4     2220395  {'rc=0': 3}
+lwsrp:default-mrpdu               4   204526373  {'rc=0': 3}
+lwsrp:default-msrp                4     1028360  {'rc=0': 3}
+lwsrp:default-mvrp                4     2550699  {'rc=0': 3}
+lwsrp:end-station-mmrp            4     3833020  {'rc=0': 3}
+lwsrp:end-station-mrpdu           4   205403178  {'rc=0': 3}
+lwsrp:end-station-msrp            4     3552710  {'rc=0': 3}
+lwsrp:end-station-mvrp            4     4852201  {'rc=0': 3}
+lwsrp:milan-scale-mmrp            4     3687039  {'rc=0': 3}
+lwsrp:milan-scale-mrpdu           4   197891474  {'rc=0': 3}
+lwsrp:milan-scale-msrp            4     2439714  {'rc=0': 3}
+lwsrp:milan-scale-mvrp            4     4374482  {'rc=0': 3}
+tsn:acmp                          4    26841534  {'rc=0': 3}
+tsn:acmp_adp                      4    18307448  {'rc=0': 3}
+tsn:adp                           4    74133762  {'rc=0': 3}
+tsn:maap                          4    63055457  {'rc=0': 3}
+TOTAL executions 818697846

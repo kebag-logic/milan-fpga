@@ -1,0 +1,6 @@
+O1 import before any job: adp exit 0 (generated yes, captured 1); acmp exit 0 (generated yes, captured 1)
+O2 import after the first job: adp exit 0, captured seeds missing from the corpus: 0
+L same-seed restart: 2 run headers in logs/adp-1.log after two runs
+S1 broken build directory: exit 3: $VALIDATION_STORAGE/tsnfuzz/r5/x-order2/tree/fuzz/run_job.sh: setup failed: build or seeding of adp, status 1
+S2 hanging input: exit 4, artifacts:  1 1- 
+probe rc=0

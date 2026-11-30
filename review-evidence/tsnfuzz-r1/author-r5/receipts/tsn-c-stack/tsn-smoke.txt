@@ -1,0 +1,10 @@
+configure rc=0
+build rc=0
+build warnings: 0
+import_pcap self-test: four formats, tags, EtherTypes, subtypes, repeats, addresses, long frames, seed contents, reports, refusals, exit status and truncations pass
+import self-test rc=0
+run_job adp rc=0 Done 2255692 runs artifacts=0
+run_job acmp rc=0 Done 1516933 runs artifacts=0
+run_job acmp_adp rc=0 Done 991525 runs artifacts=0
+run_job maap rc=0 Done 1727335 runs artifacts=0
+probe rc=0

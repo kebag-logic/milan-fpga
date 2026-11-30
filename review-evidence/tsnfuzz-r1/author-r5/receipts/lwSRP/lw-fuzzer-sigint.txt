@@ -1,0 +1,4 @@
+SigIgn: SIGINT 0 SIGTERM 0
+SigCgt: SIGINT 1 SIGTERM 1
+job rc=5 after SIGINT to libFuzzer alone
+probe rc=0
