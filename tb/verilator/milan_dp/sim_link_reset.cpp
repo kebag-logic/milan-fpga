@@ -103,6 +103,9 @@ struct Bench {
     bool phy_clocks = true;
     // the SoC's word in sys, and its two-flop crossings (MultiReg) into the datapath clock
     std::uint32_t word = 0;
+    //! the speed field the datapath reads, the word's unless a step skews it against the link bit
+    bool speed_split = false;
+    unsigned speed_field = 0;
     unsigned link_s1 = 0;   // the link bit's two flops
     unsigned link_s2 = 0;
     unsigned fd_s1 = 0;     // the duplex bit's
@@ -127,7 +130,8 @@ struct Bench {
         dut->i_ethact_tgl = 0;
         dut->i_link_up = link_s2;
         dut->i_full_duplex = fd_s2;
-        dut->i_mac_speed = (word >> 1) & 3u;   // the word's speed field, crossed inside the datapath (mac_speed_cdc)
+        // the word's speed field, crossed inside the datapath (mac_speed_cdc)
+        dut->i_mac_speed = speed_split ? speed_field : (word >> 1) & 3u;
         dut->m_axis_mac_tx_tready = 1;
         dut->axis_clk = 0; dut->gtx_clk = 0; dut->clk_audio_i = 0; dut->clk_tdm_i = 0; dut->i_ps_clk = 0;
         dut->eval();
@@ -150,6 +154,9 @@ struct Bench {
             }
         }
         observer.edge(dut, cyc, phc_ns());
+        const bool mii = dut->rootp->milan_datapath__DOT__gptp_mii_w;
+        shape_changes += mii != shape_mii;
+        shape_mii = mii;
         // the crossings' flops on the same edge (MultiReg's two stages)
         link_s2 = link_s1; link_s1 = word & kLinkUp;
         fd_s2 = fd_s1; fd_s1 = (word & kFullDuplex) != 0u;
@@ -197,6 +204,8 @@ struct Bench {
     unsigned faults = 0;
 
     std::uint64_t published_at = 0;   // the publication's cycle, 0 for none
+    bool shape_mii = false;           // the plane's shape in force at the last edge (gptp_mii_w)
+    unsigned shape_changes = 0;       // and how often it changed
     void observe() {
         const auto* r = dut->rootp;
         const bool eff = r->milan_datapath__DOT__eff_link_w;
@@ -240,22 +249,35 @@ int speed_switch(Bench& b, milan::tb::Checker& check) {
 #if defined(SPEEDSWITCH_GMII_INGRESS_NS) && defined(SPEEDSWITCH_MII_INGRESS_NS)
     constexpr std::uint32_t gmii = SPEEDSWITCH_GMII_INGRESS_NS << 16 | SPEEDSWITCH_GMII_EGRESS_NS;
     constexpr std::uint32_t mii = SPEEDSWITCH_MII_INGRESS_NS << 16 | SPEEDSWITCH_MII_EGRESS_NS;
+    //! skew: the cycles the down word's speed field reaches the datapath before (+1) or after (-1) its link bit
     struct Step {
         std::uint32_t word;
         bool mii;
+        int skew;
         const char* what;
     };
     const Step steps[] = {
-        {b.word, false, "from reset, before any publication: the GMII pair"},
-        {kPublished, false, "1000 Mb/s published up: the GMII pair"},
-        {kPublishedDown, false, "1000 Mb/s published down: its GMII shape held"},
-        {kPublished100, true, "100 Mb/s published up: the MII pair"},
-        {kPublishedDown, true, "100 Mb/s published down: its MII shape held"},
-        {kPublished, false, "1000 Mb/s published up again: the GMII pair"},
+        {b.word, false, 0, "from reset, before any publication: the GMII pair"},
+        {kPublished, false, 0, "1000 Mb/s published up: the GMII pair"},
+        {kPublishedDown, false, 0, "1000 Mb/s published down: its GMII shape held"},
+        {kPublished100, true, 0, "100 Mb/s published up: the MII pair"},
+        {kPublishedDown, true, 0, "100 Mb/s published down: its MII shape held"},
+        {kPublished, false, 0, "1000 Mb/s published up again: the GMII pair"},
+        {kPublishedDown, false, 1, "1000 Mb/s down, its speed field a cycle before its link: the GMII shape held"},
+        {kPublished, false, 0, "1000 Mb/s published up a third time: the GMII pair"},
+        {kPublishedDown, false, -1, "1000 Mb/s down, its speed field a cycle after its link: the GMII shape held"},
     };
     for (const Step& s : steps) {
+        if (s.skew != 0) {
+            // the word's two fields cross apart: the speed field one cycle early, or the link bit
+            b.speed_split = true;
+            b.speed_field = s.skew > 0 ? (s.word >> 1) & 3u : (b.word >> 1) & 3u;
+            if (s.skew > 0) b.edge(); else { b.word = s.word; b.edge(); }
+            b.speed_field = (s.word >> 1) & 3u;
+        }
         b.word = s.word;
         for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();   // the crossings settle within a millisecond
+        b.speed_split = false;
         const std::uint32_t pair = s.mii ? mii : gmii;
         std::printf("SPEED word %u: GPTP_LAT 0x%08x, ingress removed %llu ns\n", s.word, b.axi_read(kGptpLat),
                     static_cast<unsigned long long>(ingress_removed(b.dut)));
@@ -263,6 +285,8 @@ int speed_switch(Bench& b, milan::tb::Checker& check) {
         check.dec((std::string("the shadow removes the ingress latency in force, ") + s.what).c_str(),
                   ingress_removed(b.dut), pair >> 16);
     }
+    // GMII to MII at the 100 Mb/s link, back at the next 1000 Mb/s one: no other edge, no transient at a crossing
+    check.dec("the plane's shape changes only where the published speed changes", b.shape_changes, 2);
     return check.report();
 #else
     (void)b;

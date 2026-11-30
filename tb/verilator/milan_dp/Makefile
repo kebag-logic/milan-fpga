@@ -926,22 +926,21 @@ build-aclk: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV
 # the check to fail on each shape. Outside the hosted case inventory: run it by
 # name. Each shape takes the parameters the split SoC's export hands its
 # milan_datapath instance (milan_soc.py from the config's soc_params.json),
-# the AX7101 MAC's at both speeds among them (#1032: REBOOT_MAC_MIN_MBPS_P 100
-# and GPTP_MII_SWITCH_P 1, builder gate 1f's statement, the MII pair at its
-# uncalibrated 0), but the clock: the fabric clock is compressed to
-# LINKRESET_CLK_HZ, the gPTP plane's image generated for it (2 MHz, the gptp
-# leg's, is too short a period for the 8x8 talker's fixed delay, Milan v1.2
-# 5.3.7.6).
+# but the clock: the fabric clock is compressed to LINKRESET_CLK_HZ, the
+# gPTP plane's image generated for it (2 MHz, the gptp leg's, is too short a
+# period for the 8x8 talker's fixed delay, Milan v1.2 5.3.7.6). The #1032
+# parameters are the builder's own statement of the export
+# (linkreset_export.py): both latency pairs, the plane's switch and the REBOOT
+# drain's bounds at the MAC's slowest rate.
 LINKRESET_PY ?= ../../../sw/litex/mac_link_status.py
-LINKRESET_INGRESS_NS = 656
-LINKRESET_EGRESS_NS = 219
-LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_CHANS_P=8 \
-  -GGPTP_INGRESS_LAT_NS_P=$(LINKRESET_INGRESS_NS) -GGPTP_EGRESS_LAT_NS_P=$(LINKRESET_EGRESS_NS) \
-  -GGPTP_MII_SWITCH_P=1 -GREBOOT_MAC_MIN_MBPS_P=100 -GREBOOT_MAC_TX_OCTETS_P=11656
+LINKRESET_CONFIG_1X1 = ../../../configs/endstation_ax7101_1x1_tdm8.yaml
+LINKRESET_CONFIG_8X8 = ../../../configs/endstation_ax7101_8x8.yaml
+LINKRESET_EXPORT = $(shell python3 -B linkreset_export.py $(1) $(2))
+LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_CHANS_P=8
 LINKRESET_1X1_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
-  -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000
+  -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--params)
 LINKRESET_8X8_G = $(LINKRESET_COMMON_G) -GN_STREAMS=8 -GAUDIO_IF_SLOTS_P=32 -GDPROBES_P=0 -GLTAP_P=0 \
-  -GAUDIO_IF_CLK_HZ_P=98304000
+  -GAUDIO_IF_CLK_HZ_P=98304000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--params)
 LINKRESET_CLK_HZ = 10000000
 LINKRESET_WORD = $(shell python3 -B $(LINKRESET_PY) gmii 1 | cut -d' ' -f2)
 LINKRESET_MDIR ?= obj_linkreset
@@ -963,9 +962,9 @@ $(VERILATOR) linkreset_probes.vlt $(1) $(GPTP_ON_VFLAGS) --Mdir $(LINKRESET_MDIR
 endef
 .PHONY: linkreset build-linkreset-1x1 build-linkreset-8x8 exec-linkreset linkreset-plants
 build-linkreset-1x1: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
-	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),1x1,1,$(LINKRESET_1X1_G),../../../configs/endstation_ax7101_1x1_tdm8.yaml)
+	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),1x1,1,$(LINKRESET_1X1_G),$(LINKRESET_CONFIG_1X1),$(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--defines))
 build-linkreset-8x8: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
-	$(call LINKRESET_BUILD,$(SHAPE_8x8),8x8,8,$(LINKRESET_8X8_G),../../../configs/endstation_ax7101_8x8.yaml)
+	$(call LINKRESET_BUILD,$(SHAPE_8x8),8x8,8,$(LINKRESET_8X8_G),$(LINKRESET_CONFIG_8X8),$(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--defines))
 exec-linkreset:
 	@test -n "$(LINKRESET_WORD)" || { echo "linkreset: no reset from $(LINKRESET_PY)"; exit 2; }
 	set -e; for s in 1x1 8x8; do \
@@ -978,26 +977,20 @@ linkreset: build-linkreset-1x1 build-linkreset-8x8
 linkreset-plants: build-linkreset-1x1 build-linkreset-8x8
 	python3 -B linkreset_plants.py --publish-ms $(LINKRESET_PUBLISH_MS) --window-ms $(LINKRESET_WINDOW_MS)
 
-# #1032: THE SPEED SWITCH (sim_link_reset.cpp --speed-switch). The 1x1 shape as
-# linkreset builds it, with the plane's MII pair at test values distinct from
-# the GMII pair (the product's is 0/0, uncalibrated), so a pair read from the
-# wrong shape, or a shape not held across a link-down, fails by name: GPTP_LAT
-# and the shadow's ingress correction after each publication of 1000 Mb/s up,
-# down, 100 Mb/s up, down, 1000 Mb/s up. speedswitch-plants plants the switch's
-# defects in place (the datapath's shape hold and pair select, the shadow's
-# ingress select and its shape input) and requires each to fail its check.
-SPEEDSWITCH_INGRESS_MII_NS = 1111
-SPEEDSWITCH_EGRESS_MII_NS = 333
-SPEEDSWITCH_G = $(LINKRESET_1X1_G) -GGPTP_INGRESS_LAT_MII_NS_P=$(SPEEDSWITCH_INGRESS_MII_NS) \
-  -GGPTP_EGRESS_LAT_MII_NS_P=$(SPEEDSWITCH_EGRESS_MII_NS)
-SPEEDSWITCH_D = -DSPEEDSWITCH_GMII_INGRESS_NS=$(LINKRESET_INGRESS_NS)u -DSPEEDSWITCH_GMII_EGRESS_NS=$(LINKRESET_EGRESS_NS)u \
-  -DSPEEDSWITCH_MII_INGRESS_NS=$(SPEEDSWITCH_INGRESS_MII_NS)u -DSPEEDSWITCH_MII_EGRESS_NS=$(SPEEDSWITCH_EGRESS_MII_NS)u
-.PHONY: speedswitch build-speedswitch speedswitch-plants
-build-speedswitch: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
-	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),speedswitch,1,$(SPEEDSWITCH_G),../../../configs/endstation_ax7101_1x1_tdm8.yaml,$(SPEEDSWITCH_D))
-speedswitch: build-speedswitch
+# #1032: THE SPEED SWITCH (sim_link_reset.cpp --speed-switch), on the linkreset
+# models of both shapes: the export's pairs, GMII's and the 100 Mb/s one,
+# distinct, so a pair read from the wrong shape fails by name. GPTP_LAT and the
+# shadow's ingress correction after each publication of 1000 Mb/s up, down,
+# 100 Mb/s up, down and 1000 Mb/s up, the shape held across each down, two of
+# them with the speed field skewed a cycle against the link bit.
+# speedswitch-plants plants the switch's defects in place (the datapath's shape
+# and pair select, the shadow's ingress select and its shape input) and
+# requires each to fail its check on the 1x1 model.
+.PHONY: speedswitch speedswitch-plants
+speedswitch: build-linkreset-1x1 build-linkreset-8x8
 	@test -n "$(LINKRESET_WORD)" || { echo "speedswitch: no reset from $(LINKRESET_PY)"; exit 2; }
-	./$(LINKRESET_MDIR)_speedswitch/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --speed-switch 1
+	set -e; for s in 1x1 8x8; do \
+	  ./$(LINKRESET_MDIR)_$$s/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --speed-switch 1; done
 speedswitch-plants:
 	python3 -B speedswitch_plants.py
 

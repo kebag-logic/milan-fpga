@@ -4,10 +4,11 @@
 """speedswitch_plants.py - the speed switch's planted defects (#1032), each required to fail its named check.
 
 THE SPEED SWITCH (sim_link_reset.cpp --speed-switch, `make speedswitch`) checks GPTP_LAT and the shadow's ingress
-correction after each publication of 1000 Mb/s up, down, 100 Mb/s up, down and 1000 Mb/s up again. Each control
-below plants ONE defect of the switch in place, rebuilds the speedswitch model, runs it, and requires the run to fail
-with the control's check by its own words. The exact source is restored after each control and verified byte for
-byte, so a control that leaves a file changed is a failure too.
+correction after each publication of 1000 Mb/s up, down, 100 Mb/s up, down and 1000 Mb/s up again, and the shape
+held across each down, two of them with the speed field skewed a cycle against the link bit. Each control below
+plants ONE defect of the switch in place, rebuilds the 1x1 linkreset model, runs it with --speed-switch, and
+requires the run to fail with the control's check by its own words. The exact source is restored after each
+control and verified byte for byte, so a control that leaves a file changed is a failure too.
 
 Run it in a clean checkout: a tracked file with changes of its own is a refusal, not a mutation of unknown work.
 
@@ -26,22 +27,31 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 DATAPATH = REPO / "hdl/milan/milan_datapath.sv"
 SHADOW = REPO / "hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv"
-MODEL = HERE / "obj_linkreset_speedswitch/Vmilan_dp_linkreset"
+MODEL = HERE / "obj_linkreset_1x1/Vmilan_dp_linkreset"
 #: The pair checks' and the ingress checks' words (sim_link_reset.cpp speed_switch).
 LAT = "GPTP_LAT, "
 INGRESS = "the shadow removes the ingress latency in force, "
 
+#: (name, file, the text as the head holds it, the planted text, the check the run must fail)
+RULE = ("    else if (speed_sync == 2'd1) gptp_mii_r <= 1'b1;\n"
+        "    else if (speed_sync == 2'd2) gptp_mii_r <= 1'b0;\n")
 #: (name, file, the text as the head holds it, the planted text, the check the run must fail)
 CONTROLS = (
     # GPTP_LAT publishing the other shape's pair
     ("pair-select-inverted", DATAPATH, "gptp_mii_w ? {16'(GPTP_INGRESS_LAT_MII_NS_P)",
      "!gptp_mii_w ? {16'(GPTP_INGRESS_LAT_MII_NS_P)", LAT + "from reset, before any publication"),
     # the shape following a published link-down's speed field (0) instead of holding the last link's
-    ("shape-hold-removed", DATAPATH, "    else if (i_link_up) gptp_mii_r <= (speed_sync != 2'd2);",
-     "    else gptp_mii_r <= (speed_sync != 2'd2);", LAT + "1000 Mb/s published down: its GMII shape held"),
+    ("shape-hold-removed", DATAPATH, RULE, RULE.replace("    else if (speed_sync == 2'd2)", "    else"),
+     LAT + "100 Mb/s published down: its MII shape held"),
     # the shape taken from the wrong speed
-    ("shape-inverted", DATAPATH, "gptp_mii_r <= (speed_sync != 2'd2);", "gptp_mii_r <= (speed_sync == 2'd2);",
-     LAT + "1000 Mb/s published up"),
+    ("shape-inverted", DATAPATH, RULE, RULE.replace("<= 1'b1", "<= 1'bx").replace("<= 1'b0", "<= 1'b1")
+     .replace("<= 1'bx", "<= 1'b0"), LAT + "1000 Mb/s published up"),
+    # the shape never following the published speed (R978-1's probe)
+    ("shape-never-follows-the-speed", DATAPATH, RULE, RULE.replace("<= 1'b1", "<= 1'b0"),
+     LAT + "100 Mb/s published up"),
+    # the rule before the fix: the speed sampled while the link bit is up, through two separate synchronisers
+    ("shape-sampled-with-the-link", DATAPATH, RULE, "    else if (i_link_up) gptp_mii_r <= (speed_sync != 2'd2);\n",
+     LAT + "1000 Mb/s down, its speed field a cycle before its link"),
     # the shadow removing the GMII ingress latency at every speed (R977-1's probe)
     ("shadow-ingress-unswitched", SHADOW,
      "phc_ns_i - ((MII_SWITCH_P && mii_i) ? 64'(INGRESS_LAT_MII_NS_P) : 64'(INGRESS_LAT_NS_P));",
@@ -66,7 +76,7 @@ def run_control(name: str, path: Path, old: str, new: str, words: str) -> tuple[
         return False, f"REFUSED: the anchor occurs {text.count(old)} times in {path.name}"
     try:
         path.write_text(text.replace(old, new), encoding="utf-8")
-        build = subprocess.run(["make", "--no-print-directory", "-C", str(HERE), "build-speedswitch"],
+        build = subprocess.run(["make", "--no-print-directory", "-C", str(HERE), "build-linkreset-1x1"],
                                capture_output=True, text=True)
         if build.returncode:
             return False, f"the planted build failed (rc {build.returncode}): {build.stderr[-400:]}"

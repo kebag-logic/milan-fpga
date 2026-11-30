@@ -9,3 +9,4 @@ public_flat_rd -module "milan_datapath" -var "linkg_est_w"
 // shadow's arrival stamp with the ingress latency in force removed.
 public_flat_rd -module "milan_datapath" -var "ptp_now_w"
 public_flat_rd -module "KL_gptp_shadow" -var "ts_arr_corr_w"
+public_flat_rd -module "milan_datapath" -var "gptp_mii_w"

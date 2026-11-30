@@ -293,6 +293,12 @@ DUT_READER_DISPOSITIONS = {
         "snapshot, reset value, stage-1 claim) into a copy and requires the named lockstep check "
         "to fail; expected values come from the frozen e8454e27 block and the harness, never "
         "from the text it mutates",
+    "tb/verilator/milan_dp/speedswitch_plants.py":
+        "mutation campaign (#1032); it plants one of seven speed-switch defects (the datapath's shape "
+        "rule and pair select, the shadow's ingress select and shape input) in place in a clean checkout, "
+        "rebuilds the 1x1 linkreset model and requires the check it names to fail, then restores and "
+        "verifies the source; expected values come from the builder's export statement, never from the "
+        "text it mutates",
     "tb/verilator/milan_dp/split_mutants.py":
         "mutation campaign; it plants one defect of the split placement's control path from its own "
         "table into an isolated copy and requires the check the arm names to fail in a completed run; "

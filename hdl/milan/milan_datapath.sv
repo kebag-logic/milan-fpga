@@ -2560,14 +2560,19 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     end
   end
 
-  //! #1032: the plane's MII shape in force: the speed of the last link the
-  //! firmware published up, held while it is published down (a down word's
-  //! speed field reads 0), as the MAC holds its mode (MilanMAC's THE MODE);
-  //! GMII from reset, so GPTP_LAT reads the 1 Gb/s pair until a 100 Mb/s link
+  //! #1032: the plane's MII shape in force, from the published speed alone,
+  //! as the MAC holds its mode (MilanMAC's THE MODE): 100 Mb/s (1) is MII,
+  //! 1000 Mb/s (2) GMII, and any other code keeps the shape - a down word's
+  //! speed field, 0, and a code the two-bit crossing passes through. The link
+  //! bit takes no part: it crosses through its own synchroniser, after the
+  //! MAC's mode change ends, so a shape sampled with it could take a down
+  //! word's speed a cycle before the link falls. GMII from reset, so GPTP_LAT
+  //! reads the 1 Gb/s pair until a 100 Mb/s link.
   logic gptp_mii_r;
   always_ff @(posedge axis_clk) begin : gptp_mii_hold
-    if (!axis_resetn)   gptp_mii_r <= 1'b0;
-    else if (i_link_up) gptp_mii_r <= (speed_sync != 2'd2);
+    if (!axis_resetn)            gptp_mii_r <= 1'b0;
+    else if (speed_sync == 2'd1) gptp_mii_r <= 1'b1;
+    else if (speed_sync == 2'd2) gptp_mii_r <= 1'b0;
   end
   assign gptp_mii_w = GPTP_MII_SWITCH_P && gptp_mii_r;
 
