@@ -259,6 +259,7 @@ The shipping split build sets `CTRL_SPLIT_P` to 1 (#665).
 | `CHMAP_RDBK_P` | `3` | 3 |
 | `PPS_P` | `PPS_P` | 0 |
 | `PPS_WIDTH_CYC_P` | `PPS_WIDTH_CYC_P` | 50,000 |
+| `PTP1_P` | `N_IF_P > 1` | 0 |
 | `CTRL_SPLIT_P` | `CTRL_SPLIT_P` | 0 |
 
 ## 0x000  -  Identification / IRQ
@@ -893,6 +894,16 @@ PTP hardware clock control, time access and PPS alarm.
 | `0x554` | `PTP_PPS_RD_LO` | PPS live target, low word | `0xXXXXXXXX` | [section](#ptp_pps_rd_lo-register-offset-0x554-reset--0xxxxxxxxx) |
 | `0x558` | `PTP_PPS_RD_HI` | PPS live target, high word | `0xXXXXXXXX` | [section](#ptp_pps_rd_hi-register-offset-0x558-reset--0xxxxxxxxx) |
 | `0x55C` | `PTP_PPS_WIDTH` | PPS pulse width | `0x00000000` | [section](#ptp_pps_width-register-offset-0x55c-reset--0x00000000) |
+| `0x560` | `PTP1_CTRL` | PTP1 clock control | `0x00000001` | [section](#ptp1_ctrl-register-offset-0x560-reset--0x00000001) |
+| `0x564` | `PTP1_INCR` | PTP1 increment | `0x14000000` | [section](#ptp1_incr-register-offset-0x564-reset--0x14000000) |
+| `0x568` | `PTP1_ADJ` | PTP1 fine adjustment | `0x00000000` | [section](#ptp1_adj-register-offset-0x568-reset--0x00000000) |
+| `0x570` | `PTP1_TOD_WR_LO` | PTP1 settime target low | `0x00000000` | [section](#ptp1_tod_wr_lo-register-offset-0x570-reset--0x00000000) |
+| `0x574` | `PTP1_TOD_WR_HI` | PTP1 settime target high | `0x00000000` | [section](#ptp1_tod_wr_hi-register-offset-0x574-reset--0x00000000) |
+| `0x578` | `PTP1_OFFSET_LO` | PTP1 adjtime delta low | `0x00000000` | [section](#ptp1_offset_lo-register-offset-0x578-reset--0x00000000) |
+| `0x57C` | `PTP1_OFFSET_HI` | PTP1 adjtime delta high | `0x00000000` | [section](#ptp1_offset_hi-register-offset-0x57c-reset--0x00000000) |
+| `0x580` | `PTP1_CMD` | PTP1 command | `0x00000000` | [section](#ptp1_cmd-register-offset-0x580-reset--0x00000000) |
+| `0x590` | `PTP1_TOD_RD_LO` | PTP1 time read low | `0x00000000` | [section](#ptp1_tod_rd_lo-register-offset-0x590-reset--0x00000000) |
+| `0x594` | `PTP1_TOD_RD_HI` | PTP1 time read high | `0x00000000` | [section](#ptp1_tod_rd_hi-register-offset-0x594-reset--0x00000000) |
 
 `PTP_PPS_*` is a comparator in the PHC's clock domain. It fires when PHC time reaches the target.
 
@@ -1155,6 +1166,150 @@ RTL name: `A_PPS_WIDTH`.
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
 | 31:0 | `PPS_WIDTH` | R | 0 | Pulse width in PHC clock **cycles**, not seconds: `width_s = PTP_PPS_WIDTH / f_PHC`, and `f_PHC` is the period `PTP_INCR` already reports. Elaborated as one millisecond of the datapath clock (`100 000` in the 100 MHz shape, `125 000` at the recommended 125 MHz). 0 when the comparator was not built. |
+
+### PTP1_CTRL register (offset 0x560) [reset = 0x00000001]
+
+Enables interface 1's PHC counter, as `PTP_CTRL`.
+
+RTL name: `A_PTP1_CTRL`.
+
+![PTP1_CTRL bit fields](../diagrams/regmap/ptp/PTP1_CTRL.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:1 | `RESERVED` | R | 0 | Reserved. |
+| 0 | `PTP1_EN` | W | 1h | Held in `ptp1_en`. A write takes effect only when the build has the second PTP block (two AVB interfaces). |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_INCR register (offset 0x564) [reset = 0x14000000]
+
+Interface 1's nominal increment per tick, Q8.24 ns.
+
+RTL name: `A_PTP1_INCR`.
+
+![PTP1_INCR bit fields](../diagrams/regmap/ptp/PTP1_INCR.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `PTP1_INCR` | W | 14000000h | Drives `o_ptp1_incr`. A write takes effect only when the build has the second PTP block (two AVB interfaces). |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_ADJ register (offset 0x568) [reset = 0x00000000]
+
+Signed addend on each tick of interface 1's PHC.
+
+RTL name: `A_PTP1_ADJ`.
+
+![PTP1_ADJ bit fields](../diagrams/regmap/ptp/PTP1_ADJ.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `PTP1_ADJ` | W | 0 | Drives `o_ptp1_adj`. A write takes effect only when the build has the second PTP block (two AVB interfaces). |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_TOD_WR_LO register (offset 0x570) [reset = 0x00000000]
+
+Low word of interface 1's settime target.
+
+RTL name: `A_PTP1_TWLO`.
+
+![PTP1_TOD_WR_LO bit fields](../diagrams/regmap/ptp/PTP1_TOD_WR_LO.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `PTP1_TWLO` | W | 0 | Held in `ptp1_twlo`. A write takes effect only when the build has the second PTP block (two AVB interfaces). |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_TOD_WR_HI register (offset 0x574) [reset = 0x00000000]
+
+High word of interface 1's settime target.
+
+RTL name: `A_PTP1_TWHI`.
+
+![PTP1_TOD_WR_HI bit fields](../diagrams/regmap/ptp/PTP1_TOD_WR_HI.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `PTP1_TWHI` | W | 0 | Held in `ptp1_twhi`. A write takes effect only when the build has the second PTP block (two AVB interfaces). |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_OFFSET_LO register (offset 0x578) [reset = 0x00000000]
+
+Low word of interface 1's signed adjtime delta.
+
+RTL name: `A_PTP1_OFLO`.
+
+![PTP1_OFFSET_LO bit fields](../diagrams/regmap/ptp/PTP1_OFFSET_LO.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `PTP1_OFLO` | W | 0 | Held in `ptp1_oflo`. A write takes effect only when the build has the second PTP block (two AVB interfaces). |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_OFFSET_HI register (offset 0x57C) [reset = 0x00000000]
+
+High word of interface 1's signed adjtime delta.
+
+RTL name: `A_PTP1_OFHI`.
+
+![PTP1_OFFSET_HI bit fields](../diagrams/regmap/ptp/PTP1_OFFSET_HI.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `PTP1_OFHI` | W | 0 | Held in `ptp1_ofhi`. A write takes effect only when the build has the second PTP block (two AVB interfaces). |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_CMD register (offset 0x580) [reset = 0x00000000]
+
+Settime, adjtime and snapshot strobes for interface 1's PHC.
+
+RTL name: `A_PTP1_CMD`.
+
+![PTP1_CMD bit fields](../diagrams/regmap/ptp/PTP1_CMD.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:3 | `RESERVED` | R | 0 | Reserved. |
+| 2 | `PTP1_SNAP` | W1S | 0 | Writing 1 fires `PTP1_SNAP` for one cycle. |
+| 1 | `PTP1_ADJ` | W1S | 0 | Drives `o_ptp1_adj`. Writing 1 fires `PTP1_ADJ` for one cycle. |
+| 0 | `PTP1_LOAD` | W1S | 0 | Writing 1 fires `PTP1_LOAD` for one cycle. |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_TOD_RD_LO register (offset 0x590) [reset = 0x00000000]
+
+Low word of interface 1's latched time of day.
+
+RTL name: `A_PTP1_TRLO`.
+
+![PTP1_TOD_RD_LO bit fields](../diagrams/regmap/ptp/PTP1_TOD_RD_LO.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `RESERVED` | R | 0 | Reserved. |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
+
+### PTP1_TOD_RD_HI register (offset 0x594) [reset = 0x00000000]
+
+High word of interface 1's latched time of day.
+
+RTL name: `A_PTP1_TRHI`.
+
+![PTP1_TOD_RD_HI bit fields](../diagrams/regmap/ptp/PTP1_TOD_RD_HI.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `RESERVED` | R | 0 | Reserved. |
+
+Interface 1's PHC, the second PTP block (#962). Two-interface shapes only (`PTP1_P`); else it reads 0.
 
 ## 0x600  -  ADP advertiser  `(IEEE 1722.1-2021 / Milan v1.2, FR-DISC-01..04)`
 

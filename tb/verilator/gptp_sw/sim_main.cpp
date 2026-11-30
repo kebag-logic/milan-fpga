@@ -30,6 +30,24 @@
 // Every offset is read from outside: each PHC's own counter against its peer's model clock at the same instant.
 //
 // Each check prints its words; the tally is the record. Exit 0 = PASS.
+//
+// Built with -DGPTP_SW_DP (make dp, #962 round 2) the fabric is tb_gptp_sw_dp.sv: the PRODUCT datapath at two
+// interfaces (milan_datapath, CTRL_SPLIT_P, GPTP_SW_EN_P, N_IF_P = 2) with a launch observer on each MAC's GMII
+// stream, design (a)'s PHC and timestamp unit an interface as the split SoC builds them. The servo's writes are the
+// platform HAL's own (ctrl_plat_csr.c on ctrl_plat_csr_ptp_block of the port) as AXI-lite writes into milan_csr;
+// the firmware's frames enter the datapath's control ports and leave on its MAC transmit streams, which the bench
+// serialises onto GMII. The same runs and checks apply. Built DP_IF=1 (make dp DP_IF=1) it is the ONE-interface
+// datapath (N_IF_P = 1) and the one-interface contract, the image every one-interface shape ships: interface 0 alone,
+// the reference interface 0 at two interfaces is held to (the ruling of 2026-11-29 on #962 round 2). Its cut request
+// and its silent grandmaster are interface 0's, after the records' trace; the two-PHC check needs two.
+//
+// Built -DGPTP_SW_STAMPS (make ... STAMPS=1) every stamp the firmware's port takes
+// (gptp_port_ts, by --wrap, the stamp unchanged) is compared with its PHC at the bench's own instant for that
+// message: egress, the instant its first octet after the delimiter is on GMII (launch's sof, the instant the peer's
+// link starts from); ingress, its arrival (the peer's departure plus the link). Each run prints, an interface, a
+// direction and a message type, the stamp's error against that instant: mean, least, most, count (#962 round 2's
+// 4 ns turnaround). GPTP_SW_LAUNCH_SHIFT=k (any build) starts every frame of the firmware k eth clocks later on GMII,
+// the instant it is held to moved with it: the stamps' error at each phase of the eth clock against the datapath's.
 
 #include <array>
 #include <cmath>
@@ -39,6 +57,7 @@
 #include <cstring>
 #include <deque>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -49,6 +68,13 @@ extern "C" {
 #include "ctrl_loop.h"
 #include "gptp_mbx.h"
 #include "mbx_model.h"
+#ifdef GPTP_SW_DP
+#include "ctrl_plat_csr.h"
+#endif
+#ifdef GPTP_SW_STAMPS
+void __real_gptp_port_ts(struct gptp_port *p, bool tx, unsigned msg_type, uint16_t seq, uint64_t ns, bool ok);
+void __wrap_gptp_port_ts(struct gptp_port *p, bool tx, unsigned msg_type, uint16_t seq, uint64_t ns, bool ok);
+#endif
 }
 
 namespace {
@@ -69,7 +95,13 @@ constexpr uint64_t kPs = 1000;        // ps a ns
 constexpr int64_t kLinkNs = 300;      // each link's one-way delay
 constexpr unsigned kIf = MBX_N_IF;
 constexpr uint16_t kCutSeq = 0x6666;  // the cut Pdelay_Req's sequenceId (run slave)
+#ifdef GPTP_SW_DP
+static_assert(kIf == GPTP_SW_DP_IF && (kIf == 1 || kIf == 2),
+	      "the product bench runs the contract of its DP_IF (make dp DP_IF=n generates it; one MDIR a DP_IF)");
+#else
 static_assert(kIf == 2, "the closed loop runs two interfaces (make generates the two-interface contract)");
+#endif
+constexpr unsigned kLast = kIf - 1;   // the interface the slave run's cut request and silence go to
 
 void be(Bytes &f, size_t at, uint64_t v, unsigned n)
 {
@@ -175,6 +207,8 @@ struct Peer {
 };
 
 struct Pending { long double t_ns; Bytes f; };   // a frame on a link, arriving at t_ns of the bench
+uint64_t csr_lat_all = 0;   // GPTP_SW_CSR_LAT: every bench's PHC write latency, in datapath edges
+unsigned launch_shift = 0;  // GPTP_SW_LAUNCH_SHIFT: eth clocks of idle before each frame of the firmware on GMII
 
 // one interface's fabric drive, peer and link
 struct Lane {
@@ -197,6 +231,29 @@ struct Lane {
 	unsigned refused = 0;                  // frames the gptp channel refused or held (its admission, #917)
 	std::vector<unsigned> handed;          // event messages the tap handed out: 1 each
 	unsigned notices[8] = {};              // the AECP owner's change notices, by event bit
+#ifdef GPTP_SW_DP
+	std::deque<std::pair<uint8_t, bool>> ctl_tx;   // the firmware's frames into the datapath's control port
+	Bytes mac_tx;                          // the frame leaving on the datapath's MAC transmit stream
+	unsigned mac_tx_frames = 0;
+#endif
+#ifdef GPTP_SW_STAMPS
+	// each event message's bench instant, by (direction, type, sequenceId): the instant while its PHC value is
+	// owed (the first datapath edge at or after it), then the PHC's value at it, until its stamp reaches the port
+	struct Want { long double t_ns; bool have = false; long double phc = 0; };
+	std::map<uint32_t, Want> want;
+	std::vector<uint32_t> owed;           // the keys whose PHC value is still owed
+	struct Err { double sum = 0, lo = 1e30, hi = -1e30; unsigned n = 0; };
+	std::map<uint32_t, Err> err;           // by (direction, type)
+	static uint32_t key(bool tx, unsigned type, uint16_t seq) { return uint32_t(tx) << 20 | (type & 0xFu) << 16 | seq; }
+	void expect(bool tx, const Bytes &f, long double t_ns)
+	{
+		if (f.size() > 46 && rd(f, 12, 2) == 0x88F7 && (f[14] & 0xFu) <= 3) {
+			const uint32_t k = key(tx, f[14] & 0xFu, uint16_t(rd(f, 44, 2)));
+			want[k] = Want{t_ns};
+			owed.push_back(k);
+		}
+	}
+#endif
 };
 
 struct Bench {
@@ -211,6 +268,22 @@ struct Bench {
 	struct gptp_mbx g {};
 	unsigned tx_seen = 0;
 	unsigned late = 0;   // passes that left a published port's change for a later one (no poll, #884)
+	// the PHC writes on their way to the PHC's clock: each lands on the datapath edge `at` (GPTP_SW_CSR_LAT
+	// edges after the write; 0, the next edge, unless the run asks), in the order written
+	struct CsrWrite { uint64_t at; unsigned i; bool step; int64_t v; };
+	std::deque<CsrWrite> csr;
+	uint64_t edges = 0;
+	uint64_t csr_lat = 0;
+#ifdef GPTP_SW_DP
+	// the CSR writes the platform HAL makes, one AXI-lite write at a time, in order
+	struct AxiWrite { uint32_t addr; uint32_t data; };
+	std::deque<AxiWrite> axi;
+	std::vector<std::pair<unsigned, Bytes>> launches;   // frames out of the datapath, not yet on GMII
+	bool axi_aw = false;   // the address taken
+	bool axi_w = false;    // the data taken
+	unsigned axi_writes = 0;
+	static Bench *the_dp;
+#endif
 	std::array<Lane, kIf> lane;
 	unsigned ms = 0;
 
@@ -218,12 +291,25 @@ struct Bench {
 	uint64_t phc(unsigned i) { return get(t.phc_ns_o, 64 * i, 64); }
 
 	// ---- the PHC HAL: each interface's CSR PTP block, as the firmware's servo drives it (REQ-PTP-02, 03)
-	static void adjfine(void *ctx, unsigned i, int32_t addend) { put(static_cast<Bench *>(ctx)->t.phc_adj_i, 32 * i, 32, uint32_t(addend)); }
+	static void adjfine(void *ctx, unsigned i, int32_t addend)
+	{
+		Bench *b = static_cast<Bench *>(ctx);
+#ifdef GPTP_SW_DP
+		(void)b;
+		ctrl_plat_csr_ptp_rate(ctrl_plat_csr_ptp_block(0u, i), addend);
+#else
+		b->csr.push_back({b->edges + b->csr_lat, i, false, addend});
+#endif
+	}
 	static void step(void *ctx, unsigned i, int64_t delta)
 	{
 		Bench *b = static_cast<Bench *>(ctx);
-		put(b->t.phc_offset_i, 64 * i, 64, uint64_t(delta));
-		b->lane[i].adjust_hold = 1;
+#ifdef GPTP_SW_DP
+		(void)b;
+		ctrl_plat_csr_ptp_step(ctrl_plat_csr_ptp_block(0u, i), delta);
+#else
+		b->csr.push_back({b->edges + b->csr_lat, i, true, delta});
+#endif
 	}
 	// ---- the AECP owner's change notice (ctrl_app_aecp_changed's events)
 	static void changed(void *ctx, unsigned i, unsigned events)
@@ -236,11 +322,66 @@ struct Bench {
 
 	void edge_dp()
 	{
+#ifdef GPTP_SW_STAMPS
+		// the PHC's value at each owed instant: this edge's value less the time since it, at the nominal rate (the
+		// servo's trim moves it by under a picosecond over one edge)
+		for (unsigned i = 0; i < kIf; i++) {
+			Lane &l = lane[i];
+			for (size_t k = 0; k < l.owed.size();) {
+				auto w = l.want.find(l.owed[k]);
+				if (w != l.want.end() && !w->second.have && w->second.t_ns > ns()) {
+					k++;
+					continue;
+				}
+				if (w != l.want.end() && !w->second.have) {
+					w->second.phc = (long double)phc(i) - (ns() - w->second.t_ns);
+					w->second.have = true;
+				}
+				l.owed[k] = l.owed.back();
+				l.owed.pop_back();
+			}
+		}
+#endif
+#ifdef GPTP_SW_DP
+		// the CSR's AXI-lite write port: the head write's address and data held until each is taken
+		if (!axi.empty()) {
+			t.s_axi_awaddr = uint16_t(axi.front().addr);
+			t.s_axi_wdata = axi.front().data;
+			t.s_axi_awvalid = !axi_aw;
+			t.s_axi_wvalid = !axi_w;
+		} else {
+			t.s_axi_awvalid = 0;
+			t.s_axi_wvalid = 0;
+		}
+		t.s_axi_bready = 1;
+		// the firmware's bytes into each control port
+		for (unsigned i = 0; i < kIf; i++) {
+			Lane &l = lane[i];
+			put(t.ctl_tx_valid_i, i, 1, !l.ctl_tx.empty());
+			put(t.ctl_tx_data_i, 8 * i, 8, l.ctl_tx.empty() ? 0u : l.ctl_tx.front().first);
+			put(t.ctl_tx_last_i, i, 1, !l.ctl_tx.empty() && l.ctl_tx.front().second);
+		}
+#else
+		while (!csr.empty() && csr.front().at <= edges) {
+			const CsrWrite w = csr.front();
+			csr.pop_front();
+			if (w.step) {
+				put(t.phc_offset_i, 64 * w.i, 64, uint64_t(w.v));
+				lane[w.i].adjust_hold = 1;
+			} else {
+				put(t.phc_adj_i, 32 * w.i, 32, uint32_t(w.v));
+			}
+		}
+#endif
+		edges++;
 		for (unsigned i = 0; i < kIf; i++) {
 			Lane &l = lane[i];
 			// the receive tap: one beat of eight octets a clock while a frame is being taken
 			if (!l.rx_busy && !l.to_dut.empty() && l.to_dut.front().t_ns <= ns()) {
 				l.rx_frame = l.to_dut.front().f;
+#ifdef GPTP_SW_STAMPS
+				l.expect(false, l.rx_frame, l.to_dut.front().t_ns);
+#endif
 				l.to_dut.pop_front();
 				l.rx_at = 0;
 				l.rx_busy = true;
@@ -260,7 +401,9 @@ struct Bench {
 				put(t.rx_tvalid_i, i, 1, 0);
 				put(t.rx_tlast_i, i, 1, 0);
 			}
+#ifndef GPTP_SW_DP
 			put(t.phc_adjust_i, i, 1, l.adjust_hold > 0);
+#endif
 			put(t.s_rx_ready_i, i, 1, 1);
 		}
 		// the control taps' bytes are taken on this edge
@@ -273,10 +416,52 @@ struct Bench {
 			byte[i] = uint8_t(get(t.s_rx_data_o, 8 * i, 8));
 			last[i] = get(t.s_rx_last_o, i, 1);
 		}
+#ifdef GPTP_SW_DP
+		const bool aw_took = t.s_axi_awvalid && t.s_axi_awready;
+		const bool w_took = t.s_axi_wvalid && t.s_axi_wready;
+		bool ctl_took[kIf];
+		bool beat[kIf];
+		uint64_t beat_data[kIf];
+		unsigned beat_keep[kIf];
+		bool beat_last[kIf];
+		for (unsigned i = 0; i < kIf; i++) {
+			ctl_took[i] = get(t.ctl_tx_valid_i, i, 1) && get(t.ctl_tx_ready_o, i, 1);
+			beat[i] = get(t.mac_tx_tvalid_o, i, 1);   // the MAC takes every beat
+			beat_data[i] = get(t.mac_tx_tdata_o, 64 * i, 64);
+			beat_keep[i] = unsigned(get(t.mac_tx_tkeep_o, 8 * i, 8));
+			beat_last[i] = get(t.mac_tx_tlast_o, i, 1);
+		}
+#endif
 		t.dp_clk_i = 1;
 		t.eval();
 		t.dp_clk_i = 0;
 		t.eval();
+#ifdef GPTP_SW_DP
+		axi_aw = axi_aw || aw_took;
+		axi_w = axi_w || w_took;
+		if (!axi.empty() && axi_aw && axi_w) {
+			axi.pop_front();
+			axi_aw = axi_w = false;
+			axi_writes++;
+		}
+		for (unsigned i = 0; i < kIf; i++) {
+			Lane &l = lane[i];
+			if (ctl_took[i])
+				l.ctl_tx.pop_front();
+			if (beat[i]) {
+				for (unsigned k = 0; k < 8; k++)
+					if (beat_keep[i] & (1u << k))
+						l.mac_tx.push_back(uint8_t(beat_data[i] >> (8 * k)));
+				if (beat_last[i]) {
+					// onto the MAC's GMII stream as it leaves the datapath, launched once the loop has the next
+					// eth edge after this instant (run_until): from inside this edge it may be one behind
+					launches.push_back({i, l.mac_tx});
+					l.mac_tx.clear();
+					l.mac_tx_frames++;
+				}
+			}
+		}
+#endif
 		for (unsigned i = 0; i < kIf; i++) {
 			Lane &l = lane[i];
 			if (l.adjust_hold > 0)
@@ -335,6 +520,8 @@ struct Bench {
 	{
 		Lane &l = lane[i];
 		// octet 0 is presented on the (queued + 8)th eth edge from the next one: the observer's reference octet
+		for (unsigned k = 0; k < launch_shift; k++)
+			l.gmii.push_back(-1);
 		long double sof = (long double)next_eth / kPs + 8.0L * (l.gmii.size() + 8);
 		for (int k = 0; k < 7; k++)
 			l.gmii.push_back(0x55);
@@ -348,6 +535,9 @@ struct Bench {
 		for (int k = 0; k < 12; k++)
 			l.gmii.push_back(-1);
 		l.to_peer.push_back({sof + kLinkNs, f});
+#ifdef GPTP_SW_STAMPS
+		l.expect(true, f, sof);
+#endif
 		eth_until_ps = now_ps + uint64_t(8000.0L * (l.gmii.size() + 64));
 	}
 	bool gmii_busy() const
@@ -379,6 +569,11 @@ struct Bench {
 			} else if (!eth) {
 				next_eth = now_ps - (now_ps % (8 * kPs)) + 8 * kPs;
 			}
+#ifdef GPTP_SW_DP
+			for (const auto &f : launches)
+				launch(f.first, f.second);
+			launches.clear();
+#endif
 			service();
 		}
 	}
@@ -413,8 +608,15 @@ struct Bench {
 		// the firmware's frames, from the mailbox's transmit merge to each interface's wire
 		while (tx_seen < model.tx_sent) {
 			const struct mbx_model_tx *tx = mbx_model_tx_frame(&model, tx_seen++);
+#ifdef GPTP_SW_DP
+			// into the datapath's control port of its interface: it leaves on that MAC
+			if (tx->interface < kIf)
+				for (size_t k = 0; k < tx->len; k++)
+					lane[tx->interface].ctl_tx.push_back({tx->bytes[k], k + 1 == tx->len});
+#else
 			if (tx->interface < kIf)
 				launch(tx->interface, Bytes(tx->bytes, tx->bytes + tx->len));
+#endif
 		}
 	}
 
@@ -561,6 +763,14 @@ struct Bench {
 	}
 	void start()
 	{
+		csr_lat = csr_lat_all;
+#ifdef GPTP_SW_DP
+		the_dp = this;
+		// the station MAC, both halves, as the platform's policy writes them first: the transmit gate opens on them
+		// (milan_datapath's #839 gate); the PTP blocks keep their reset, the nominal increment
+		axi.push_back({0x108u, 0x92000001u});
+		axi.push_back({0x10Cu, 0x001Bu});
+#endif
 		t.dp_rst_n = 0;
 		t.eth_rst_n = 0;
 		for (int k = 0; k < 8; k++) {
@@ -587,6 +797,9 @@ struct Bench {
 			cfg[i].priority2 = 248;
 			cfg[i].phc_clk_hz = 50000000u;
 		}
+#ifdef GPTP_SW_STAMPS
+		the_bench = this;
+#endif
 		struct gptp_mbx_phc phc = {this, adjfine, step};
 		struct gptp_mbx_aecp aecp = {this, changed};
 		if (!gptp_mbx_attach(&g, &loop, cfg, &phc) || !ctrl_loop_open(&loop, 0x001B92FFFE000001ull, macs.data()))
@@ -600,22 +813,120 @@ struct Bench {
 	uint64_t link_at_ps = 0;
 	// interface i's PHC against its peer's clock now, ns: positive when the PHC is ahead
 	double offset_now(unsigned i) { return double((long double)phc(i) - lane[i].peer.at(ns())); }
+#ifdef GPTP_SW_STAMPS
+	static Bench *the_bench;
+#endif
 };
+#ifdef GPTP_SW_DP
+Bench *Bench::the_dp = nullptr;
+#endif
+#ifdef GPTP_SW_STAMPS
+Bench *Bench::the_bench = nullptr;
+#endif
+
+}  // namespace
+
+#ifdef GPTP_SW_DP
+// the platform's CSR window (ctrl_plat_io.h), at base 0: each write an AXI-lite write of milan_csr, in order. The
+// HAL makes no read: the PHC's rate is the bench's configured clock.
+extern "C" void ctrl_plat_io_write32(uintptr_t address, uint32_t value)
+{
+	Bench::the_dp->axi.push_back({uint32_t(address), value});
+}
+extern "C" uint32_t ctrl_plat_io_read32(uintptr_t address)
+{
+	(void)address;
+	return 0;
+}
+#endif
+
+
+#ifdef GPTP_SW_STAMPS
+// every stamp the port takes, against its bench instant; passed on unchanged
+extern "C" void __wrap_gptp_port_ts(struct gptp_port *p, bool tx, unsigned msg_type, uint16_t seq, uint64_t ns,
+				    bool ok)
+{
+	Lane &l = Bench::the_bench->lane[p->index];
+	auto it = l.want.find(Lane::key(tx, msg_type, seq));
+	if (ok && it != l.want.end() && it->second.have) {
+		const double e = double((long double)ns - it->second.phc);
+		Lane::Err &r = l.err[Lane::key(tx, msg_type, 0)];
+		r.sum += e;
+		r.lo = std::fmin(r.lo, e);
+		r.hi = std::fmax(r.hi, e);
+		r.n++;
+		l.want.erase(it);
+	}
+	__real_gptp_port_ts(p, tx, msg_type, seq, ns, ok);
+}
+#endif
+
+namespace {
+
+#ifdef GPTP_SW_STAMPS
+void census(const Bench &b, const char *run)
+{
+	static const char *const names[4] = {"Sync", "Delay_Req", "Pdelay_Req", "Pdelay_Resp"};
+	for (unsigned i = 0; i < kIf; i++)
+		for (const auto &e : b.lane[i].err)
+			std::printf("  [ STAMPS %s if%u ] %s %-11s stamp - PHC at its bench instant: mean %+.2f ns, least %+.1f, "
+				    "most %+.1f, %u stamps\n", run, i, (e.first >> 20) ? "egress " : "ingress",
+				    names[(e.first >> 16) & 3u], e.second.sum / e.second.n, e.second.lo, e.second.hi, e.second.n);
+}
+#endif
+
+// a run's record beside its checks, the same in both builds so the two designs compare run for run
+void record(Bench &b, const char *run)
+{
+	for (unsigned i = 0; i < kIf; i++) {
+		const struct gptp_port &p = b.g.port[i];
+		std::printf("  [ RECORD %s if%u ] pdelay %d ns, NRR-1 %.3f ppm, steps %u, egress stamps lost %u (port) %u "
+			    "(unit), pairs used %u", run, i, p.pd.delay_ns, double(p.pd.nrr_q32) * 1e6 / 4294967296.0,
+			    p.ctr.steps, p.ctr.ts_lost, unsigned(get(b.t.ts_lost_o, 16 * i, 16)), p.ctr.sync_used);
+#ifdef GPTP_SW_DP
+		std::printf(", frames out of the datapath's MAC stream %u, CSR writes %u", b.lane[i].mac_tx_frames,
+			    b.axi_writes);
+#endif
+		std::printf("\n");
+	}
+#ifdef GPTP_SW_STAMPS
+	census(b, run);
+#endif
+}
+
 
 // a run's trace: (s, offset ns) of interface i, and its lock time (the last sample past 100 ns) and worst after it
 struct Lock {
 	double lock = 0;
 	double worst = 0;
+	double rms = 0;   // after the lock, the record beside the checks
+	double mean = 0;  // after the lock, its convergence tail with it
+	double steady = 0; // the last 4 s of the trace (t >= kSteadyS): the steady offset, the same window every run
 };
+constexpr double kSteadyS = 6.0;
 Lock lock_of(const std::vector<std::pair<double, double>> &trace)
 {
 	Lock r;
+	unsigned n = 0;
 	for (auto &p : trace)
 		if (std::fabs(p.second) > 100.0)
 			r.lock = p.first;
 	for (auto &p : trace)
-		if (p.first > r.lock)
+		if (p.first > r.lock) {
 			r.worst = std::fmax(r.worst, std::fabs(p.second));
+			r.rms += p.second * p.second;
+			r.mean += p.second;
+			n++;
+		}
+	r.rms = n ? std::sqrt(r.rms / n) : 0;
+	r.mean = n ? r.mean / n : 0;
+	unsigned m = 0;
+	for (auto &p : trace)
+		if (p.first >= kSteadyS - 1e-9) {
+			r.steady += p.second;
+			m++;
+		}
+	r.steady = m ? r.steady / m : 0;
 	return r;
 }
 
@@ -636,9 +947,10 @@ void published(const struct mbx_model &m, unsigned i, uint32_t w[MBX_PUB_GPTP_WO
 void run_slave()
 {
 	Bench b;
-	const uint64_t gm[kIf] = {0x02AABBFFFE000001ull, 0x02AACCFFFE000002ull};
+	const uint64_t gm[2] = {0x02AABBFFFE000001ull, 0x02AACCFFFE000002ull};
 	b.peer(0, true, 40.0L, 1'000'000'000'000.0L, gm[0]);
-	b.peer(1, true, -25.0L, 500'000'000'000.0L, gm[1]);
+	if constexpr (kIf > 1)
+		b.peer(1, true, -25.0L, 500'000'000'000.0L, gm[1]);
 	b.start();
 	std::vector<std::pair<double, double>> trace[kIf];
 	for (int k = 1; k <= 100; k++) {
@@ -646,20 +958,23 @@ void run_slave()
 		for (unsigned i = 0; i < kIf; i++)
 			trace[i].push_back({k * 0.1, b.offset_now(i)});
 	}
-	// interface 1's peer sends a Pdelay_Req cut short by its last eight octets: with the trailer its record is as
-	// long as a whole one's, so only the adapter's taking the trailer off refuses it (IEEE 802.1AS-2020 11.4.5)
-	const uint32_t bad0 = b.g.port[1].ctr.rx_bad;
-	Bytes cut = b.lane[1].peer.msg(0x2, 54, kCutSeq, 5, 0);
+	// the last interface's peer sends a Pdelay_Req cut short by its last eight octets: with the trailer its record is
+	// as long as a whole one's, so only the adapter's taking the trailer off refuses it (IEEE 802.1AS-2020 11.4.5)
+	const std::string last = "SLAVE if" + std::to_string(kLast) + " ";
+	const uint32_t bad0 = b.g.port[kLast].ctr.rx_bad;
+	Bytes cut = b.lane[kLast].peer.msg(0x2, 54, kCutSeq, 5, 0);
 	cut.resize(cut.size() - 8u);
-	b.send_peer(1, b.peer_depart(1, b.ns(), cut.size()), cut);
+	b.send_peer(kLast, b.peer_depart(kLast, b.ns(), cut.size()), cut);
 	b.run_until(10.05e9L);
-	check(b.g.port[1].ctr.rx_bad == bad0 + 1u && b.lane[1].peer.cut_answers == 0,
-	      "SLAVE if1 a Pdelay_Req cut short by its last eight octets is refused, not answered",
-	      double(b.g.port[1].ctr.rx_bad - bad0), 1);
+	check(b.g.port[kLast].ctr.rx_bad == bad0 + 1u && b.lane[kLast].peer.cut_answers == 0,
+	      last + "a Pdelay_Req cut short by its last eight octets is refused, not answered",
+	      double(b.g.port[kLast].ctr.rx_bad - bad0), 1);
 	for (unsigned i = 0; i < kIf; i++) {
 		const Lock l = lock_of(trace[i]);
 		const struct gptp_port &p = b.g.port[i];
 		const std::string at = "SLAVE if" + std::to_string(i) + " ";
+		std::printf("  [ RECORD SLAVE if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns, "
+			    "steady %+.2f ns\n", i, l.lock, l.worst, l.rms, l.mean, l.steady);
 		std::printf("[ SLAVE if%u ] role %d, asCapable %d, GM %016llx, steps %u, lock (PHC within 100 ns of its GM) "
 			    "%.1f s, then worst |offset| %.1f ns; pdelay %d ns\n", i, int(gptp_port_role(&p)), int(p.pub.as_capable),
 			    static_cast<unsigned long long>(p.pub.gm_id), p.ctr.steps, l.lock, l.worst, p.pub.pdelay_ns);
@@ -710,28 +1025,32 @@ void run_slave()
 		      at + "the AVB_INFO and AS_PATH changes were raised to the AECP owner", b.lane[i].notices[1], 1);
 	}
 	// no bridge between the two end stations (Milan v1.2 8.3.4): each PHC follows its own grandmaster
-	const double apart = double((long double)b.phc(1) - (long double)b.phc(0));
-	const double gms = double(b.lane[1].peer.at(b.ns()) - b.lane[0].peer.at(b.ns()));
-	check(std::fabs(apart - gms) < 200.0, "SLAVE the two PHCs stand apart as their grandmasters do (8.3.4: no bridge)",
-	      apart / 1e9, gms / 1e9);
-	// interface 1's grandmaster falls silent: its announce receipt timeout (IEEE 802.1AS-2020 10.7.3.2) is a tick's
-	// work, with no frame of the peer's to follow it, and the port's new grandmaster must still be published
-	b.lane[1].peer_on = false;
+	if constexpr (kIf > 1) {
+		const double apart = double((long double)b.phc(1) - (long double)b.phc(0));
+		const double gms = double(b.lane[1].peer.at(b.ns()) - b.lane[0].peer.at(b.ns()));
+		check(std::fabs(apart - gms) < 200.0,
+		      "SLAVE the two PHCs stand apart as their grandmasters do (8.3.4: no bridge)", apart / 1e9, gms / 1e9);
+	}
+	// the last interface's grandmaster falls silent: its announce receipt timeout (IEEE 802.1AS-2020 10.7.3.2) is a
+	// tick's work, with no frame of the peer's to follow it, and the port's new grandmaster must still be published
+	b.lane[kLast].peer_on = false;
 	b.run_until(14.5e9L);
 	uint32_t w[MBX_PUB_GPTP_WORDS];
-	published(b.model, 1, w);
+	published(b.model, kLast, w);
 	const uint64_t now_gm = uint64_t(w[1]) << 32 | w[0];
-	check(now_gm != gm[1] && now_gm == b.g.port[1].pub.gm_id,
-	      "SLAVE if1 its grandmaster silent, the port's next grandmaster is published",
-	      double(now_gm & 0xFFFFu), double(b.g.port[1].pub.gm_id & 0xFFFFu));
+	check(now_gm != gm[kLast] && now_gm == b.g.port[kLast].pub.gm_id,
+	      last + "its grandmaster silent, the port's next grandmaster is published",
+	      double(now_gm & 0xFFFFu), double(b.g.port[kLast].pub.gm_id & 0xFFFFu));
 	check(b.late == 0, "SLAVE the publication follows every port change in the pass that made it", b.late, 0);
+	record(b, "SLAVE");
 }
 
 void run_master()
 {
 	Bench b;
 	b.peer(0, false, -60.0L, 5'000'000.0L, 0x02AABBFFFE000001ull);
-	b.peer(1, false, 35.0L, 9'000'000.0L, 0x02AACCFFFE000002ull);
+	if constexpr (kIf > 1)
+		b.peer(1, false, 35.0L, 9'000'000.0L, 0x02AACCFFFE000002ull);
 	b.start();
 	std::vector<std::pair<double, double>> trace[kIf];
 	for (int k = 1; k <= 100; k++) {
@@ -744,6 +1063,8 @@ void run_master()
 		const struct gptp_port &p = b.g.port[i];
 		const Peer &peer = b.lane[i].peer;
 		const std::string at = "MASTER if" + std::to_string(i) + " ";
+		std::printf("  [ RECORD MASTER if%u ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns, "
+			    "steady %+.2f ns\n", i, l.lock, l.worst, l.rms, l.mean, l.steady);
 		std::printf("[ MASTER if%u ] role %d, asCapable %d, GM %016llx, peer slave pairs %zu, lock (peer within 100 ns "
 			    "of the PHC) %.1f s, then worst |offset| %.1f ns; peer's link delay %.1f ns\n", i,
 			    int(gptp_port_role(&p)), int(p.pub.as_capable), static_cast<unsigned long long>(p.pub.gm_id),
@@ -761,6 +1082,7 @@ void run_master()
 		      double(kLinkNs));
 	}
 	check(b.late == 0, "MASTER the publication follows every port change in the pass that made it", b.late, 0);
+	record(b, "MASTER");
 }
 
 void run_flood()
@@ -777,6 +1099,8 @@ void run_flood()
 	}
 	const Lock l = lock_of(trace);
 	const Lane &ln = b.lane[0];
+	std::printf("  [ RECORD FLOOD if0 ] lock %.1f s, after it worst %.1f ns, rms %.1f ns, mean %+.2f ns, "
+		    "steady %+.2f ns\n", l.lock, l.worst, l.rms, l.mean, l.steady);
 	std::printf("[ FLOOD ] 32 Pdelay_Req every 200 ms from 2.5 s: event messages handed out %zu, committed at once %u, "
 		    "refused or held frames %u, received stamped %u, unstamped %u, egress records lost %u; lock %.1f s, "
 		    "then worst |offset| %.1f ns\n", ln.handed.size(), ln.admitted_event, ln.refused, b.g.rx_stamped,
@@ -797,6 +1121,7 @@ void run_flood()
 	      double(get(b.t.ts_drop_o, 0, 16)), 0);
 	check(l.lock <= 8.0 && l.worst < 100.0, "FLOOD the port keeps its lock through the flood", l.worst, 100.0);
 	check(b.late == 0, "FLOOD the publication follows every port change in the pass that made it", b.late, 0);
+	record(b, "FLOOD");
 }
 
 }  // namespace
@@ -805,6 +1130,17 @@ int main(int argc, char **argv)
 {
 	Verilated::commandArgs(argc, argv);
 	std::string only = argc > 1 && argv[1][0] != '+' ? argv[1] : "";
+	csr_lat_all = std::getenv("GPTP_SW_CSR_LAT") ? std::strtoull(std::getenv("GPTP_SW_CSR_LAT"), nullptr, 10) : 0;
+	launch_shift = std::getenv("GPTP_SW_LAUNCH_SHIFT") ?
+			       unsigned(std::strtoul(std::getenv("GPTP_SW_LAUNCH_SHIFT"), nullptr, 10)) : 0u;
+	std::printf("== PHC writes land %llu datapath edges after the firmware makes them ==\n",
+		    static_cast<unsigned long long>(csr_lat_all));
+#ifdef GPTP_SW_DP
+	std::printf("== fabric: the product datapath at %u interface%s (milan_datapath N_IF_P = %u, design (a)) ==\n", kIf,
+		    kIf > 1 ? "s" : "", kIf);
+#else
+	std::printf("== fabric: a PHC and a timestamp unit an interface (design (a)) ==\n");
+#endif
 	if (only.empty() || only == "slave")
 		run_slave();
 	if (only.empty() || only == "master")

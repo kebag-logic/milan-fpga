@@ -378,23 +378,23 @@ static bool compose(struct ctrl_plat *p)
 // ---- gPTP in firmware (--sw-gptp; #884, #665 F6) ----------------------------
 //
 // One end station port an interface (Milan v1.2 8.3.4) on the gptp channel,
-// the TIMESTAMP and LINK events and a centisecond (gptp_mbx.h), its PHC the
-// CSR's PTP block. The datapath has one PTP block, interface 0's: a port on
-// another interface steers none, the second MAC's PHC being #884's open item
-// (ruling item 5).
+// the TIMESTAMP and LINK events and a centisecond (gptp_mbx.h), its PHC its
+// interface's PTP block: one block at one interface, a block an interface at
+// two (#962, design (a)), so each port steers its own, and none past them
+// (`port < MBX_N_IF` is `port == 0u`, and the block the first, at one).
 static void phc_rate(void *ctx, unsigned port, int32_t addend)
 {
 	const struct ctrl_plat *p = ctx;
-	if (port == 0u) {
-		ctrl_plat_csr_ptp_rate(p->env->csr, addend);
+	if (port < MBX_N_IF) {
+		ctrl_plat_csr_ptp_rate(ctrl_plat_csr_ptp_block(p->env->csr, port), addend);
 	}
 }
 
 static void phc_step(void *ctx, unsigned port, int64_t delta_ns)
 {
 	const struct ctrl_plat *p = ctx;
-	if (port == 0u) {
-		ctrl_plat_csr_ptp_step(p->env->csr, delta_ns);
+	if (port < MBX_N_IF) {
+		ctrl_plat_csr_ptp_step(ctrl_plat_csr_ptp_block(p->env->csr, port), delta_ns);
 	}
 }
 

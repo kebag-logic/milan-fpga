@@ -219,13 +219,13 @@ def image(tmp: Path, layout: Layout) -> ctrl_memory.Image:
 
 
 def ledger_elf(tmp: Path, case: ledgers.Case) -> Path:
-    """A ledger case written: the good image with eight and a half tiles of .text more and of .bss less, still 56
-    RAMB36, then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 67.0, half a
-    tile past the two-interface gPTP image's 66.5 (#884; seven tiles reached 65.5, the platform's 65.0 and half a
-    tile, #977)."""
+    """A ledger case written: the good image with eleven tiles of .text more and of .bss less, still 56 RAMB36,
+    then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 69.5, half a tile past
+    the platform's two-interface gPTP image's 69.0 (#962; eight and a half tiles reached 67.0, half a tile past the
+    size fixture's two-interface gPTP image's 66.5, #884; seven tiles reached 65.5, #977)."""
     return elf(tmp, GOOD._replace(stage=case.stage, interfaces=case.interfaces, plat=case.plat, gptp=case.gptp,
-                                  text=GOOD.text + 17 * GRANULE,
-                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 17) * GRANULE))
+                                  text=GOOD.text + 22 * GRANULE,
+                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 22) * GRANULE))
 
 
 def soc_plan(path: Path) -> object:

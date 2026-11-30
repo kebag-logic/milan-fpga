@@ -36,6 +36,9 @@ VERDICTS = "verdicts.tsv"
 #: new simulation cannot join a leg unmeasured.
 SECONDS = {
     "test_cpu_memory_port_cdc": 70,
+    # provisional (#962): the larger of two local runs, 85 s cold and 14 s in the runner's own verdict row; its
+    # hosted verdict row is owed and replaces it here and in LARGEST
+    "test_ctrl_frame_mux": 85,
     "test_ctrl_memory": 280,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 461,
@@ -51,6 +54,7 @@ SECONDS = {
 #: rule a later hosted measurement follows (#737).
 LARGEST = {
     "test_cpu_memory_port_cdc": 72,
+    "test_ctrl_frame_mux": 85,   # provisional, as in SECONDS (#962)
     "test_ctrl_memory": 284,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 477,

@@ -1847,11 +1847,17 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 461
-(`test_gptp_tx_timestamp`), 440 (`test_retained_cdc_storage`,
-`test_cpu_memory_port_cdc` and the three shortest) and 520 measured seconds
-(`test_ctrl_memory` and `test_soc_timing_cuts`) in run 41583428850, and 477,
-448 and 794 at `LARGEST`.
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 500
+(`test_gptp_tx_timestamp`, `test_pp_boot_bus_freeze`, `test_pp_mem_bridge`),
+486 (`test_retained_cdc_storage`, `test_ctrl_frame_mux`,
+`test_cpu_memory_port_cdc`, `test_gmii_rx_capture`) and 520 measured seconds
+(`test_ctrl_memory` and `test_soc_timing_cuts`), and 517, 493 and 794 at
+`LARGEST`.
+
+`test_ctrl_frame_mux` (#962) joined at a provisional 85 seconds, the larger of
+two local runs: 85 seconds cold, 14 in the runner's own verdict row. Its
+hosted verdict row is owed and replaces that figure in both tables. The other
+members' figures are run 41583428850's.
 
 The LiteX workers carry none of the four caches the builder workers share: the
 sv2v archive, the pinned pip downloads, the Scala toolchain and the generated

@@ -977,6 +977,16 @@ tag that names no image, and each must turn a mapper check red (#665 S9). The
 link arm needs an RV32 compiler (`sw/firmware/gtest/fw_rv32.py` finds the
 pinned SDK); without one the member declares a skip.
 
+`test_ctrl_frame_mux.py` (#962) grades `milan_soc.CtrlFrameMux`, which joins the
+two interfaces' control frames onto the split's one mailbox at the shapes that
+ship two interfaces ([second MAC](../design/SECOND_MAC.md)). On receive, random
+frames arrive on both interfaces and the mailbox side takes bytes at random.
+Every frame must arrive whole, in its interface's order, tagged with its
+interface on every byte, never interleaved with another, and held under valid
+until taken. On transmit, each frame must reach its own interface whole and the
+other none of it. Three planted subclasses, each overriding one of the mux's
+three decisions, must each fail by name.
+
 An access that is never acknowledged must not wedge either bridge or the shared
 bus.
 

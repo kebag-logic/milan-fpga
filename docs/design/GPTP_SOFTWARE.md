@@ -42,7 +42,7 @@ Milan v1.2 8.3.4 runs one gPTP time-aware end station an AVB interface, with no 
 So each AVB interface has its own PHC and its own timestamp unit, one of each a MAC ([#884's ruling of 2026-11-21](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-7067495546), item 5).
 The [stream engines](MARK_II_STREAM_ENGINES.md) already plan one PHC a port.
 The closed loop builds both, a PHC, a launch observer, a timestamp unit and a control tap an interface, and locks each port to its own grandmaster ([Verification](#verification)).
-The split SoC has one MAC today, so it builds one of each; the second MAC is an [open item](#open-items).
+A one-interface split SoC builds one of each. At the shapes that ship two interfaces, `milan_soc.py --ctrl-interfaces 2` builds a second MAC with its own PHC and timestamp unit ([second MAC](SECOND_MAC.md), design (a), #962).
 
 ## The timestamp unit
 
@@ -150,7 +150,7 @@ The platform's poll table is full besides (eight of eight), so the adapter could
 
 **In the platform image.** `ctrl_plat_image.py --with-gptp` builds `plat/ctrl_plat.c` with `CTRL_PLAT_GPTP`: one port an interface, each the EUI-64 of its interface's MAC (IEEE 802.1AS-2020 8.5.2.2), bound after the saved-state store's centisecond and before the mailbox opens.
 Its PHC is the PTP block: the rate is `PTP_ADJ`'s signed addend, a step is `PTP_OFFSET`'s delta at `PTP_CMD`'s adjtime strobe, and the PHC's rate is read from `PTP_INCR`'s reset value, the true clock period, without a divide (`ctrl_plat_csr.c`).
-The datapath has one PTP block, interface 0's; a port on another interface steers none until the second MAC.
+A one-interface datapath has one PTP block, interface 0's. A two-interface one has a block an interface, the second at `0x560` (`PTP1_P`), and port i steers block i, `CTRL_PLAT_CSR_PTP_STRIDE` past the first (#962).
 This is the image an SoC built `--sw-gptp` carries. An image without the flag excludes the firmware gPTP owner.
 The shared hot-list relearn changes code layout in both image variants.
 Measured by `plat_ledger.py` before the relearn at `a6323318` and after it at `631dc544`, the plain 1x1/1if platform image's `rom` grows from 126,632 to 126,640 B and the plain 8x8/2if image's from 140,952 to 140,960 B; their `sram` and RAMB36 allocations are unchanged ([platform memory](SPLIT_CONTROL_MEMORY.md#5-fit)). On `dev-soft-core-optimisation` `287bf06f` merged, the relearn moves them from 132,744 to 132,752 B and from 147,512 to 147,520 B, again with no tile moved.
@@ -282,6 +282,7 @@ The relearn reorders the images without gPTP too; at 8x8/1if every held row of t
 | `tb/verilator/mbx` (`run-cdc-pub`) | `KL_mbx_cdc`'s publication crossing at a datapath clock under and over the mailbox's: every snapshot that lands is one GEN commit's words | 5, `cdc_pub_mutants.py` |
 | `sw/firmware/ctrl/test/test_port_loop.cpp` (the `port` arm) | THE ADMISSION, built in as a gPTP image builds the loop: L29, L29b and L29c | 15, `loop_admission_mutants.py`; one, the cap put back, an invariant of the loop's state, not a behaviour |
 | `tb/verilator/gptp_sw` | The firmware at two interfaces over the mailbox model and two fabric halves, the loop built as a gPTP image builds it; see below | 15, `gptp_sw_mutants.py` |
+| `tb/verilator/gptp_sw` (`make dp`) | The same runs on the product `milan_datapath`, at one interface (`DP_IF=1`) or two; see below | 4, `dp_mutants.py` |
 | `tb/verilator/ctrl_service_budget` | The ports' cycles on the split CPU; the turnaround; the share; at 8x8 the composed rows with the gptp burst | the harness's own |
 | `tb/verilator/ctrl_split_boot/plat_ledger.py` | The platform image with gPTP linked and planned at its entry | its nine controls |
 
@@ -297,12 +298,32 @@ The loop and the adapter are built as an image with gPTP builds them (`CTRL_IMAG
 - **flood**: bursts of 32 Pdelay_Req past the channel's admission; the port keeps its lock, the excess is refused or held, and every event message delivered reaches the firmware with its own stamp.
 - In every run no pass leaves a port's change unpublished for a later one.
 
+`make dp` runs the same checks on `milan_datapath` itself, built as the split SoC builds it (#962).
+Its top is [`tb_gptp_sw_dp.sv`](../../tb/verilator/gptp_sw/tb_gptp_sw_dp.sv).
+The PHC writes are the platform HAL's own, as AXI-lite writes into `milan_csr`.
+`DP_IF=1` is the one-interface datapath, the reference for interface 0 at two; the two match to the digit.
+
+`STAMPS=1` prints each stamp's error against the PHC at the bench's own instant for its message.
+`GPTP_SW_LAUNCH_SHIFT=k` starts each frame of the firmware k eth clocks later on GMII.
+
+The bench's eth and datapath clocks are exact and locked, so the crossing's sampling phase does not average.
+That phase is the ±10 ns term of the [plane's digital bound](GPTP_PLANE.md); each launch path fixes it.
+
+| Egress stamp error, ns | Sync | Pdelay_Req, Pdelay_Resp | The peer's link delay, master |
+|---|---|---|---|
+| `make` (the unit bench) | +22 | +22 | 289 ns |
+| `make dp` (the product datapath) | +22 | +26 | 287 ns |
+| The unit bench over its five launch phases | 14 to 30, mean 22 | 14 to 30, mean 22 | 285 to 293 ns, mean 289 |
+
+So a lock figure is a reference only on the bench that measured it.
+The bench qualification records whether the board's two clocks are locked, and if so this phase on the wire.
+
 ## Open items
 
 - The fabric plane stays buildable on this line for the bench's A/B (ruling item 6); its RTL is deleted only after the in-house qualification passes as slave and as grandmaster (ruling item 3). Its suites and `tb/verilator/gptp_txts`, which grades the plane's ledger, move with it.
 - Software gPTP in firmware needs the second hart ([#872](https://github.com/kebag-logic/milan-fpga/issues/872)) at every point measured ([Service bounds](#service-bounds)): on one hart the image built `--with-gptp` exceeds THE SHARE at 8x8/1if in two SRP passes, and at 8x8/2if its last gptp record is served in 11.581 ms, past 10 ms, the largest over the 86 groups that leg grades. Until then its points are reported, not held, and no image built `--with-gptp` is a qualified configuration.
 - The harness's full legs on an image built `--with-gptp` refuse what it does not yet state for gPTP: GET_AS_PATH answered from the snapshot at both points, and the save's verify windows at 8x8/2if ([Service bounds](#service-bounds)). Both are owed with the two-hart image.
-- The split SoC's second MAC, and with it the second PHC and timestamp unit in the product build: #962 (cross-referenced to NFR-SCOUT-05); this line keeps one MAC, and the closed loop proves the replication.
+- The split SoC's second MAC, and with it the second PHC and timestamp unit in the product build: #962 (cross-referenced to NFR-SCOUT-05). Round 1 compared a PHC an interface with one LocalClock and a rate stage an interface; design (a) was chosen and round 2 builds it for the two-interface shapes ([second MAC](SECOND_MAC.md)).
 - The publication census elaborates the split with the plane; it rules the gPTP ports (`census_split.GPTP_SW_ONLY`). A `GPTP_SW_EN_P` shape is owed before this line merges onward: the census owner rules the rows the sw build ties off, and this line supplies the row list and applies the shape (#884's ruling of 2026-11-22, item 3).
 - The rows model counts no gPTP work: `gptp/` links only into a `--with-gptp` image, and no row's image is one.
 - The bench qualification of the 802.1AS clauses is owed before this line ships, on a two-hart image.

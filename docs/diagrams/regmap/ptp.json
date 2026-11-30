@@ -680,6 +680,392 @@
           "fontsize": 11
         }
       }
+    },
+    {
+      "acronym": "PTP1_CTRL",
+      "offset": "0x560",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_CTRL.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 1,
+            "name": "PTP1_EN",
+            "attr": "W-1h"
+          },
+          {
+            "bits": 7,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_INCR",
+      "offset": "0x564",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_INCR.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "PTP1_INCR",
+            "attr": "W-14000000h"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_INCR",
+            "attr": "W-14000000h"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_INCR",
+            "attr": "W-14000000h"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_INCR",
+            "attr": "W-14000000h"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_ADJ",
+      "offset": "0x568",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_ADJ.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "PTP1_ADJ",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_ADJ",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_ADJ",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_ADJ",
+            "attr": "W-0"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_TOD_WR_LO",
+      "offset": "0x570",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_TOD_WR_LO.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "PTP1_TWLO",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_TWLO",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_TWLO",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_TWLO",
+            "attr": "W-0"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_TOD_WR_HI",
+      "offset": "0x574",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_TOD_WR_HI.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "PTP1_TWHI",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_TWHI",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_TWHI",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_TWHI",
+            "attr": "W-0"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_OFFSET_LO",
+      "offset": "0x578",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_OFFSET_LO.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "PTP1_OFLO",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_OFLO",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_OFLO",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_OFLO",
+            "attr": "W-0"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_OFFSET_HI",
+      "offset": "0x57C",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_OFFSET_HI.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "PTP1_OFHI",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_OFHI",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_OFHI",
+            "attr": "W-0"
+          },
+          {
+            "bits": 8,
+            "name": "PTP1_OFHI",
+            "attr": "W-0"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_CMD",
+      "offset": "0x580",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_CMD.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 1,
+            "name": "PTP1_LOAD",
+            "attr": "W1S-0"
+          },
+          {
+            "bits": 1,
+            "name": "PTP1_ADJ",
+            "attr": "W1S-0"
+          },
+          {
+            "bits": 1,
+            "name": "PTP1_SNAP",
+            "attr": "W1S-0"
+          },
+          {
+            "bits": 5,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_TOD_RD_LO",
+      "offset": "0x590",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_TOD_RD_LO.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "PTP1_TOD_RD_HI",
+      "offset": "0x594",
+      "svg": "docs/diagrams/regmap/ptp/PTP1_TOD_RD_HI.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          },
+          {
+            "bits": 8,
+            "name": "RESERVED",
+            "attr": "R-0",
+            "type": 1
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
     }
   ]
 }
