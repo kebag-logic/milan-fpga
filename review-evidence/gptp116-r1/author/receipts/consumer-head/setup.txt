@@ -1,0 +1,24 @@
+# consumer setup at the branch head, recorded 2026-11-30T07:39:38+01:00
+lab checkout: $LANES/lab-compose-1129 HEAD 2427d7d7171e8ba8e1e0b06f9f8ba58a3b9fd6de; git status --porcelain lines: 0 (never written)
+clone: --shared clone of the lab checkout, HEAD 75628c870518555722de9066bfb31b31a16021ce (local only, never pushed), parent 2427d7d7171e8ba8e1e0b06f9f8ba58a3b9fd6de = lab HEAD
+--- git diff HEAD~1 HEAD (the only change: the gitlink)
+diff --git a/gptp-processor b/gptp-processor
+index 3ce71b768a..e568493501 160000
+--- a/gptp-processor
++++ b/gptp-processor
+@@ -1 +1 @@
+-Subproject commit 3ce71b768a2f6f6a5274c127080146e755d02275
++Subproject commit e568493501787393f79383f842a6b77d4d81d133
+--- git status --porcelain
+(end; build products are ignored)
+submodules:  e568493501787393f79383f842a6b77d4d81d133 gptp-processor (remotes/origin/116-announce-ctx-release); 801ef2283ec793e35a2590fc6593c90313a64041 protocol-processor (v2.0-912-g801ef2283e); 48ff7a7e2ef782cf778d47910cf85835c64b1bce third_party/verilog-axis (heads/master);
+  (protocol-processor was initialised after the seed runs, only for the parent's code-quality gates; the PTP build does not read it)
+gptp-processor hdl tree: da81a9035da6511d69d57c8ebb3820bcca3a0d63 (the same at the fix commit ec22901: da81a9035da6511d69d57c8ebb3820bcca3a0d63)
+build: obj_aaf, obj_ptp and gptp_ucode.hex removed (logged-rm.sh), then make -C tb/verilator/tsn_fuzz build -j16: rc 0
+--- gptp_ucode.hex sha256: head build, pin build, prep tree
+d89ed02e7eb4eacfe309c57ed54982ea0bedc80a1b949e3f17350f485da5591b  $VALIDATION_STORAGE/gptp116-a881-scratch/consumer/tb/verilator/tsn_fuzz/gptp_ucode.hex
+d89ed02e7eb4eacfe309c57ed54982ea0bedc80a1b949e3f17350f485da5591b  $VALIDATION_STORAGE/gptp116-a881-scratch/consumer-pin/tb/verilator/tsn_fuzz/gptp_ucode.hex
+d89ed02e7eb4eacfe309c57ed54982ea0bedc80a1b949e3f17350f485da5591b  $VALIDATION_STORAGE/filler/prep/repo/tb/verilator/tsn_fuzz/gptp_ucode.hex
+each seed's work copy of gptp_ucode.hex is cmp-equal to the head build's (run1.sh's own cmp, rechecked)
+TSN_GEN_ROOT $VALIDATION_STORAGE/filler/prep/tsn-gen at deca300c9eb4863fa13383b45ba6cb6fd0828671 = rtl.yml TSN_GEN_REV deca300c9eb4863fa13383b45ba6cb6fd0828671
+command per seed: tools/run1.sh head-<seed> <seed> <clone> (the triage replica; only S differs)
