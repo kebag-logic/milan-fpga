@@ -2176,24 +2176,25 @@ TEST_F(Loop, L29cAStatedChannelIsTierOnesLastAndTakesItsDue) {
     // an invariant, not a behaviour: the field holds the rotation's cap again for the rest of the pass
     EXPECT_EQ(loop_.rx_cap, 0u) << "L29c the rotation's cap is put back once the stated channel has taken its due";
     // records held to their cap (rx_held, as SRP's rebuild after a link change holds them): the rotation stops at its
-    // due and zeroes the cap, and the stated channel's take is given its own due all the same
-    post(1u, 0u, CTRL_LOOP_RX_PER_PASS + 1u);
+    // due and zeroes the cap, and the stated channel's take is given its own due all the same, a record past it
+    // posted so a cap short of the due is told from it
+    const std::string due_d(CTRL_LOOP_RX_PER_PASS, 'D');
+    post(CTRL_LOOP_RX_PER_PASS + 1u, 0u, CTRL_LOOP_RX_PER_PASS + 1u);
     loop_.rx_held = true;
     static_cast<void>(ctrl_loop_service(&loop_));
     loop_.rx_held = false;
-    EXPECT_EQ(probe.took, due_c + "D") << "L29c the stated channel is given its due where the rotation zeroed the cap";
+    EXPECT_EQ(probe.took, due_c + due_d) << "L29c the stated channel is given its due where the rotation zeroed the cap";
     // with no clock the rotation stops at its cap, a record left; only tier 1's first channel holds the stated
-    // channel back, so it is served at its due all the same
-    post(1u, 0u, CTRL_LOOP_RX_PER_PASS + 1u);
+    // channel back, so it is served at its due all the same, and no more
+    post(CTRL_LOOP_RX_PER_PASS + 1u, 0u, CTRL_LOOP_RX_PER_PASS + 1u);
     const ctrl_clock_fn clock = loop_.clock;
     loop_.clock = nullptr;
     static_cast<void>(ctrl_loop_service(&loop_));
     loop_.clock = clock;
-    EXPECT_EQ(probe.took, due_c + "D") << "L29c a record another tier-1 channel left does not hold the stated one back";
+    EXPECT_EQ(probe.took, due_c + due_d) << "L29c a record another tier-1 channel left does not hold the stated one back";
     // a stated take of its full due keeps its bit though it emptied the ring: THE DRAIN's channel waits a pass
     loop_.drain_ch = MBX_CH_ACMP + 1u;
     post(CTRL_LOOP_RX_PER_PASS, 0u, 1u);
-    const std::string due_d(CTRL_LOOP_RX_PER_PASS, 'D');
     static_cast<void>(ctrl_loop_service(&loop_));
     EXPECT_EQ(probe.took, due_d) << "L29c THE DRAIN's channel waits a pass behind a stated take of its due";
     static_cast<void>(ctrl_loop_service(&loop_));
