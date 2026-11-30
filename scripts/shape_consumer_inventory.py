@@ -84,6 +84,20 @@ CLASSIFIED_CONSUMERS = {
      "$(MCLK_GEN)/gen/adp_shape_defaults.svh"):
         "written by the builder from the #629 root suite's generated "
         "two-stream config (gen_mclk_shape.py) during the suite, never tracked",
+    # The CI command table records each command form a workflow reaches, as its recipe spells it (#838).
+    # These three are tb/verilator/milan_dp/Makefile's `in0_fmt` sed and milan_dp_render's cmp: relative
+    # to those Makefiles' directory they name the per-config copies under configs/generated/, which arm D
+    # holds. The table is a record of forms, not a build that reads the header from ci/image/.
+    ("ci/image/command-table.json",
+     "../../../configs/generated/endstation_arty_current/gen/adp_shape_defaults.svh"):
+        "a recorded command form, relative to tb/verilator/milan_dp/; arm D holds the per-config copy",
+    ("ci/image/command-table.json",
+     "../../../configs/generated/endstation_ax7101_1x1_tdm8/gen/adp_shape_defaults.svh"):
+        "a recorded command form, relative to tb/verilator/milan_dp/; arm D holds the per-config copy",
+    ("ci/image/command-table.json",
+     "../../../configs/generated/endstation_ax7101_8x8/gen/adp_shape_defaults.svh"):
+        "recorded command forms, relative to tb/verilator/milan_dp/ and milan_dp_render/; arm D holds the "
+        "per-config copy",
 }
 
 #: Repo-root-anchored prefixes: a reference starting with one of these is
