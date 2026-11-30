@@ -333,7 +333,7 @@ LEDGERED: dict[str, Ledgered] = {
                                          "holds, by the same rule: ROM debt of 6.5 RAMB36 owed to the hybrid XIP "
                                          "lane's issue"),
     "platform-8x8-two-interfaces": Ledgered("target platform's 8x8, two interfaces",
-                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 22_080)), 65.5,
+                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 22_080)), 66.0,
                                             "lane S14, the hybrid XIP (#665 decision D3: the boot and the CSR "
                                             "policy are cold code; ruling 6505997821, amending 6425357821 for this "
                                             "image); 60.0, capped at 60.5, by the owner's decision of 2026-11-12 "
@@ -396,7 +396,12 @@ LEDGERED: dict[str, Ledgered] = {
                                             "poll's register readout and its 100BASE-TX full duplex advertisement "
                                             "(#1032), 149,452 B of rom and 117,824 B of sram, its sram a granule "
                                             "past the 65.0 it held, ctrl_plat at its measured 22,080 B, by the "
-                                            "same rule: debt of 9.5 RAMB36 owed to the hybrid XIP lane's issue"),
+                                            "same rule: debt of 9.5 RAMB36 owed to the hybrid XIP lane's issue; "
+                                            "and 66.0 with the readout's answer while no PHY is found and THE "
+                                            "FULL DUPLEX RULE (#1032, the manager's decisions of 2026-11-30), "
+                                            "149,612 B of rom, 108 B past the 149,504 B 65.5 holds beside "
+                                            "117,824 B of sram, ctrl_plat at its measured 22,080 B, by the same "
+                                            "rule: debt of 10.0 RAMB36 owed to the hybrid XIP lane's issue"),
     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_328)), 61.5,
                                            "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 56.5, "
