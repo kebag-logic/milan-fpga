@@ -1,0 +1,25 @@
+evidence commit 06bb6d223e5d663f2c12a382cb471b00133ba07b (unsigned per the hosting API); MANIFEST.json entries 473
+downloaded author-r6, author-r7, author-r8 files checked against published_sha256: ok 34 mismatch 0 not listed 0
+
+campaign receipt author-r6/receipts/campaign/heads.txt:
+7d6b53cde3da34068f2b07d41e8af816db4a5eaa
+1071df8f9b846e6dd30b068e5f3e3fc390a45177
+lwsrp rows of author-r6/receipts/campaign/totals.txt:
+lwsrp:default-mmrp                3     4322088  {'rc=0': 3}
+lwsrp:default-mrpdu               3   262072468  {'rc=0': 3}
+lwsrp:default-msrp                3     1547548  {'rc=0': 3}
+lwsrp:default-mvrp                3     4814856  {'rc=0': 3}
+lwsrp:end-station-mmrp            3     7529127  {'rc=0': 3}
+lwsrp:end-station-mrpdu           3   256802833  {'rc=0': 3}
+lwsrp:end-station-msrp            3     4142648  {'rc=0': 3}
+lwsrp:end-station-mvrp            3     8645802  {'rc=0': 3}
+lwsrp:milan-scale-mmrp            3     5662068  {'rc=0': 3}
+lwsrp:milan-scale-mrpdu           3   247505482  {'rc=0': 3}
+lwsrp:milan-scale-msrp            3     3467393  {'rc=0': 3}
+lwsrp:milan-scale-mvrp            3     6068915  {'rc=0': 3}
+sum of lwsrp executions: 812581228; jobs: 36
+lwsrp job status lines not rc=0 in status.txt: 0
+lwsrp job status lines in status.txt: 36
+files changed 1071df8..a44942a:
+doc/fuzzing.md
+fuzz/run_job.sh

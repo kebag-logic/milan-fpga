@@ -1,0 +1,70 @@
+diff --git a/doc/fuzzing.md b/doc/fuzzing.md
+index c9c6566..415ab3b 100644
+--- a/doc/fuzzing.md
++++ b/doc/fuzzing.md
+@@ -118,6 +118,8 @@ Replace the seed placeholder with a positive integer that no running job uses.
+ | 4 | Only a timeout, with a timeout input. | Triage it as below. |
+ | 5 | A stop, as defined under [Stops](#stops), with no input from this run. | Restart the job if its time is still wanted. |
+ 
++A slow-unit input is information, not a finding, and does not change the exit status.
++
+ ### Stops
+ 
+ This is the whole contract for stopping a job:
+@@ -138,14 +140,13 @@ This is the whole contract for stopping a job:
+   After a SIGKILL to the script, its running step may outlive it.
+   A SIGKILL that reaches the build's own processes, or a host failure, can leave an unfinished program in the build directory.
+   Later jobs then exit 3.
+-  Delete the job's FUZZ_WORK/build-SET (SET is its option set), and the next job rebuilds it.
++  Delete the job's FUZZ_WORK/build-BUILD (BUILD is its option set), and the next job rebuilds it.
++  Without a writable standard error, a usage error or a stop exits 3.
+ - C7, timeout: under [timeout](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html), the command exits with timeout's own status 124.
+   The job log records a stop while libFuzzer runs; a stop during setup is reported on standard error only.
+ - C8, one FUZZ_WORK per checkout: this is an instruction, and the script does not check it.
+   A build directory keeps building the source it was configured from, so a second checkout would fuzz the first one's code.
+ 
+-A slow-unit input is information, not a finding, and does not change the exit status.
+-
+ ## Reproduce a finding
+ 
+ A finding keeps its input under FUZZ_WORK/artifacts, in the directory of its option set and harness.
+diff --git a/fuzz/run_job.sh b/fuzz/run_job.sh
+index 7b2bda2..0e0040d 100755
+--- a/fuzz/run_job.sh
++++ b/fuzz/run_job.sh
+@@ -18,9 +18,10 @@
+ # generated seeds into FUZZ_WORK/seeds once per build of make_seeds, and adds
+ # every seed of FUZZ_WORK/seeds/HARNESS, generated or imported, to the shared
+ # corpus FUZZ_WORK/corpus/BUILD-HARNESS that it lacks. So seeds may be imported
+-# before or after any job, any number of jobs may run at once, and a job that
+-# stops early loses only its own time. A seed whose content make_seeds changed
+-# replaces the corpus copy of the same name. Each run appends to
++# before or after any job, any number of jobs may run at once, and a job
++# stopped as doc/fuzzing.md (Stops) describes loses only its own time. A seed
++# whose content make_seeds changed replaces the corpus copy of the same name.
++# Each run appends to
+ # FUZZ_WORK/logs/BUILD-HARNESS-SEED.log and writes its findings to
+ # FUZZ_WORK/artifacts/BUILD-HARNESS/ as SEED-START-PID-KIND-HASH (START in Unix
+ # seconds, PID this script's), its own run name first, so that each run counts
+@@ -36,6 +37,11 @@
+ set -euo pipefail
+ shopt -s nullglob
+ 
++# Only the classification at the end may exit with 1, the status of a finding.
++# set -e ends the script with the status of the command that failed, which is
++# 1 for most commands, so any other exit with 1 becomes 3, a setup failure.
++trap '(($? != 1)) || exit 3' EXIT
++
+ usage() {
+     echo "usage: FUZZ_WORK=DIR $0 mrpdu|msrp|mvrp|mmrp SEED [SECONDS [default|milan-scale|end-station]]" >&2
+     exit 2
+@@ -169,7 +175,8 @@ wait_for_child
+ ((rc == 0)) && exit 0
+ findings=("$artifacts/$run-"crash-* "$artifacts/$run-"leak-* "$artifacts/$run-"oom-*)
+ timeouts=("$artifacts/$run-"timeout-*)
+-((${#findings[@]} == 0)) || exit 1
++# A finding is the one exit with 1, so lift the guard set at the top.
++((${#findings[@]} == 0)) || { trap - EXIT; exit 1; }
+ ((${#timeouts[@]} == 0)) || exit 4
+ # libFuzzer exits 72 when SIGINT or SIGTERM interrupts it; a stop that came
+ # before libFuzzer installed its handlers ends it with 128 plus the signal.

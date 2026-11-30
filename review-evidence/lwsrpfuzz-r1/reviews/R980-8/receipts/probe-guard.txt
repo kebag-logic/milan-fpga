@@ -1,0 +1,35 @@
+== setup failures must exit 3, never 1
+G1 FUZZ_WORK names a regular file (expect 3): exit 3
+G2 FUZZ_WORK cannot be created (expect 3): exit 3
+G3 job log path is a directory (expect 3): exit 3
+== usage errors
+G4a unknown harness (expect 2): exit 2
+G4b FUZZ_WORK unset (expect 2): exit 2
+G4c FUZZ_WORK inside the checkout (expect 2): exit 2
+G4d FUZZ_WORK inside the checkout through a symlink (expect 2): exit 2
+G4 checkout left untouched: yes
+G4e seed zero (expect 2): exit 2
+G4f unknown option set (expect 2): exit 2
+== no writable standard error (doc: a usage error or a stop exits 3)
+G5 usage error, standard error closed (expect 3): exit 3
+G6 usage error, standard error on a full device (expect 3): exit 3
+G7a usage error, standard error a broken pipe, SIGPIPE default (doc gives 3): exit 141
+G7b usage error, standard error a broken pipe, SIGPIPE ignored (doc gives 3): exit 3
+== clean run and stops
+G8 clean 3 s run (expect 0): exit 0
+G9 SIGTERM while libFuzzer runs (expect 5): exit 5; survivors: none
+    stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal, with no artifact; see WARM/logs/default-mrpdu-33.log
+    log lines naming the interruption: 1
+G10 SIGTERM while libFuzzer runs, standard error closed (expect 3): exit 3; survivors: none
+G11 SIGTERM while libFuzzer runs, standard error a broken pipe (doc gives 3): exit 141; survivors: none
+== stop during a cold setup, then restart in the same FUZZ_WORK
+G12 SIGTERM during a cold setup (expect 5): exit 5; survivors: none
+    stderr: make[2]: *** Deleting file 'CMakeFiles/fuzz_lwsrp.dirCHECKOUT/src/core/mrp_mad.c.o'
+    stderr: CHECKOUT/fuzz/run_job.sh: stopped by a signal during setup, with no artifact
+    stderr: make[1]: *** [CMakeFiles/Makefile2:102: CMakeFiles/fuzz_lwsrp.dir/all] Terminated
+    stderr: make: *** [Makefile:91: all] Terminated
+G13 restart after that stop, 3 s (expect 0): exit 0
+== timeout(1) and a stop before the handler is set
+G14 under timeout 3 (expect 124): exit 124; survivors: none
+G15 SIGTERM before the handler is set (expect 143): exit 143
+== done

@@ -1,0 +1,9 @@
+make_seeds default: exit 0
+1867d0d46c281c4e1226c91a04ed263a49a57c2418d66128d6fc667a69bebc09  seed set digest default
+make_seeds milan-scale: exit 0
+1867d0d46c281c4e1226c91a04ed263a49a57c2418d66128d6fc667a69bebc09  seed set digest milan-scale
+make_seeds end-station: exit 0
+1867d0d46c281c4e1226c91a04ed263a49a57c2418d66128d6fc667a69bebc09  seed set digest end-station
+default == milan-scale
+default == end-station
+default == FUZZ_WORK/seeds

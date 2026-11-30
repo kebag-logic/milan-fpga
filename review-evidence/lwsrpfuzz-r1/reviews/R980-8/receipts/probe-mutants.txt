@@ -1,0 +1,11 @@
+M1 vector length check lets one octet too many through (src/core/mrp_pdu.c), mrpdu in default: exit 1; inputs: artifacts/default-mrpdu/1-START-PID-crash-83d1c177cc105dde289976ac57c1f28be59bc584 
+    log: ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b8d431e389b at pc 0x557dda1f3142 bp 0x7fff8ab53b90 sp 0x7fff8ab53b88
+M2 no validation pass before delivery (src/core/mrp_pdu.c), mrpdu in default: exit 1; inputs: artifacts/default-mrpdu/1-START-PID-crash-7dabf750aef955ed2a993b0810c5641ad1060132 
+    log: fuzz invariant broken: a rejected MRPDU delivers nothing
+M3 port holding a refused PDU accepts receive (src/core/mrp_mad.c), mvrp in default: exit 1; inputs: artifacts/default-mvrp/1-START-PID-crash-1b690c1909628479c4c8e957531f87e7b63932f8 
+    log: fuzz invariant broken: a port holding a refused PDU refuses receive
+M4 destroy leaves the propagation queue allocated (src/core/mrp_mad.c), msrp in default: exit 1; inputs: artifacts/default-msrp/1-START-PID-crash-f4f79c482b0b0c2fee4b030bd5617e56a0ed5735 
+    log: fuzz invariant broken: destroy frees every allocation
+M5 decoder accepts VID 4095 (src/modules/mvrp.c), mvrp in end-station: exit 1; inputs: artifacts/end-station-mvrp/1-START-PID-crash-1328185c3a8c06d8e7dd23ebe36703fe0c7d54e6 
+    log: fuzz invariant broken: an indicated VID is 1 through 4094
+== done
