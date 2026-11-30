@@ -1,0 +1,30 @@
+CAUGHT control: -O3 literal beside RV32_FLAGS: UNSTATED: plant.py:5
+CAUGHT flags in one split string: UNSTATED: plant.py:4
+CAUGHT -fPIC literal: UNSTATED: plant.py:5
+CAUGHT -fPIE literal: UNSTATED: plant.py:5
+CAUGHT -Ofast literal: UNSTATED: plant.py:5
+CAUGHT -O2 with trailing blank stripped later: UNSTATED: plant.py:5
+CAUGHT second import rebinding RV32_FLAGS: COMPILE: plant.py:8 | FOREIGN: plant.py:8 | REBOUND: plant.py:4 binds RV32_FLAGS, so a compile starring it does not take ctrl_build's tuple
+CAUGHT import-as rebinding RV32_FLAGS: REBOUND: plant.py:4 binds RV32_FLAGS, so a compile starring it does not take ctrl_build's tuple
+CAUGHT def rebinding RV32_FLAGS: REBOUND: plant.py:4 binds RV32_FLAGS, so a compile starring it does not take ctrl_build's tuple
+CAUGHT -c appended, no display holds it: WHERE: plant.py:6
+CAUGHT -c held in a named constant: WHERE: plant.py:2
+PASSED shell string compile
+CAUGHT -S compile, no -c: COMPILE: plant.py:5
+CAUGHT -specs= literal: UNSTATED: plant.py:5
+CAUGHT --param literal: UNSTATED: plant.py:5
+CAUGHT -U macro undoing NDEBUG: UNSTATED: plant.py:5
+CAUGHT starred RV32_FLAGS sliced in the display: FOREIGN: plant.py:5
+CAUGHT RV32_FLAGS starred, then a filtered copy in a second display: COMPILE: plant.py:6
+CAUGHT module attribute monkeypatch of ctrl_build: REBOUND: plant.py:2 binds RV32_FLAGS, so a compile starring it does not take ctrl_build's tuple | UNSTATED: plant.py:2
+FLAG regex matches -fPIC
+FLAG regex matches -fPIE
+FLAG regex matches -Ofast
+FLAG regex matches -O
+FLAG regex matches -Og
+FLAG regex matches -fno-pic
+FLAG regex matches -mcmodel=medany
+FLAG regex matches -specs=x
+FLAG regex does NOT match -pie
+FLAG regex does NOT match -static
+FLAG regex does NOT match -g

@@ -1,0 +1,9 @@
+job docs-check-no-git at 663a73cba42771d7718c2cdf9d353bd13e894a99
+00 Run actions/checkout@v4 SKIPPED :: a uses: action
+01 Retain checkout identity before removing metadata rc=0 0s :: 
+02 Set CPU-derived job budgets rc=0 0s :: 
+02   sets for later steps: CI_BUILD_JOBS=96 CI_CAMPAIGN_JOBS=4 CI_TOOL_BUILD_JOBS=8 MAKEFLAGS=-j1 --no-print-directory SIM_JOBS=4 VERILATOR_JOBS=96
+03 Strip git metadata, then run the docs gate rc=0 12s :: feature_status: 0 finding(s)
+04 Record actual job execution SKIPPED :: an if: step (the evidence recorders)
+05 Upload actual job execution SKIPPED :: a uses: action
+done

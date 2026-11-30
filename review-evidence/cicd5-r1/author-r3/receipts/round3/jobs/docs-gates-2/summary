@@ -1,0 +1,22 @@
+job docs-gates-2 at 663a73cba42771d7718c2cdf9d353bd13e894a99
+00 Run actions/checkout@v4 SKIPPED :: a uses: action
+01 Set CPU-derived job budgets rc=0 0s :: 
+01   sets for later steps: CI_BUILD_JOBS=96 CI_CAMPAIGN_JOBS=4 CI_TOOL_BUILD_JOBS=8 MAKEFLAGS=-j1 --no-print-directory SIM_JOBS=4 VERILATOR_JOBS=96
+02 Cache exact Python downloads SKIPPED :: a uses: action
+03 Install the python gate dependencies rc=0 1s :: [notice] To update, run: pip install --upgrade pip
+04 Cache the pinned Markdown renderer downloads SKIPPED :: a uses: action
+05 Install the pinned Markdown renderer rc=0 0s :: [notice] To update, run: pip install --upgrade pip
+06 Resolve exact package downloads 4 SKIPPED :: installs nothing here: it feeds the skipped apt install
+07 Cache exact package downloads 4 SKIPPED :: a uses: action
+08 Install diagram gate dependencies SKIPPED :: installs apt packages with sudo; the host's rsvg and pinned wavedrom are used
+09 Fetch the builder source dependencies rc=0 5s :: Submodule path 'third_party/verilog-axis': checked out '48ff7a7e2ef782cf778d47910cf85835c64b1bce'
+10 Cache verified sv2v archive SKIPPED :: a uses: action
+11 Install the pinned sv2v release SKIPPED :: installs into /usr/local/bin with sudo; the host's pinned sv2v is on PATH
+12 Cache the pinned RV32 SDK SKIPPED :: a uses: action
+13 Install and verify the pinned RV32 SDK SKIPPED :: installs into the shared SDK tree; that tree is used as installed
+14 End-station builder gates, leg 1 of 2 rc=0 720s :: ALL GATES PASS EXCEPT 1 NOT RUN
+15 Record executed gate outcomes SKIPPED :: an if: step (the evidence recorders)
+16 Upload executed gate outcomes SKIPPED :: a uses: action
+17 Record actual job execution SKIPPED :: an if: step (the evidence recorders)
+18 Upload actual job execution SKIPPED :: a uses: action
+done

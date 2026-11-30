@@ -1,0 +1,16 @@
+PASS: shfmt v3.11.0 authenticated by size and SHA-256
+CI tool inventory matches workflow installation requests
+PASS: 244 differential fixtures meet their expectations; 196 census shapes proven at image sha256:68331c7908fcf2c1c6226c621bcd48287916ff20bac23f1f2b7279dffab94e08
+command table: 0 stale, 0 missing
+[PASS] a changed script is stale and a deleted one missing
+[PASS] re-pinning a missing script is refused
+[PASS] dropping a script that exists is refused
+[PASS] a reason for an undeclared script is refused
+[PASS] an empty reason is refused
+[PASS] declaring a script twice is refused
+[PASS] declaring an absent script is refused
+[PASS] --declare pins a new script at its bytes
+[PASS] after --repin and --drop nothing has drifted
+[PASS] --reason rewrote the row's reason and kept its class
+[PASS] the table is written by its own serializer
+selftest: 0 arm(s) failed

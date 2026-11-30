@@ -1,0 +1,10 @@
+22,23c22,23
+< tree = gate.checkout()
+< assert not gate.findings(tree, gate.COMPILES, gate.STATED), "checkout not clean"
+---
+> tree, outside = gate.checkout()  # RETARGETED: checkout() also returns the OUTSIDE functions
+> assert not gate.findings(tree, outside, gate.COMPILES, gate.STATED), "checkout not clean"
+61c61
+<     got = [line for line in gate.findings({**tree, "plant.py": text}, gate.COMPILES, gate.STATED) if "plant.py" in line]
+---
+>     got = [line for line in gate.findings({**tree, "plant.py": text}, outside, gate.COMPILES, gate.STATED) if "plant.py" in line]

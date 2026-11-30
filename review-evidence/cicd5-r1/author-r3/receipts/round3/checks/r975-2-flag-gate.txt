@@ -1,0 +1,6 @@
+checkout findings: []
+ofast-optimisation: REFUSED ["UNSTATED: plant.py:5 (build) spells code-generation flag(s) ['-Ofast']; take them from ctrl_build, or state why in STATED"]
+o3-control: REFUSED ["UNSTATED: plant.py:5 (build) spells code-generation flag(s) ['-O3']; take them from ctrl_build, or state why in STATED"]
+second-import-shadows: REFUSED ["COMPILE: plant.py:7 (build) compiles with flags that are not one of ctrl_build's RV32_CODE_FLAGS, RV32_FLAGS, SPLIT_RV32_FLAGS taken whole by name; star one, or state why in COMPILES", 'FOREIGN: plant.py:7 (build) stars RV32_CODE_FLAGS, imported from plant_flags', "REBOUND: plant.py:4 binds RV32_CODE_FLAGS, so a compile starring it does not take ctrl_build's tuple"]
+attribute-rebind: REFUSED ["REBOUND: plant.py:4 binds RV32_CODE_FLAGS, so a compile starring it does not take ctrl_build's tuple"]
+foreign-extra-tuple: REFUSED ['FOREIGN: plant.py:7 (build) stars EXTRA, imported from fw_rv32']

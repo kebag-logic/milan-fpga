@@ -1,0 +1,53 @@
+[FAIL] a builder compiling with its own flags, naming no target: expected [('COMPILE', 'plant.py', 'build')], got ["UNSTATED: plant.py:2 (build) spells code-generation flag(s) ['-Os']; take them from ctrl_build, or state why in STATED"]
+[FAIL] a builder taking RV32_FLAGS filtered: expected [('COMPILE', 'plant.py', 'build')], got ["UNSTATED: plant.py:5 (FLAGS) spells code-generation flag(s) ['-fno-']; take them from ctrl_build, or state why in STATED"]
+[PASS] a module tuple adding a code model, relaxation and optimisation to RV32_FLAGS
+[FAIL] the runtime dropping the stack-protector flag through a comprehension: expected [('COMPILE', 'ctrl_image_runtime.py', 'main')], got ["FOREIGN: ctrl_image_runtime.py:68 (main) stars (f for f in RV32_CODE_FLAGS if 'stack' not in f), which is no name or call this gate reads"]
+[PASS] the runtime's own flags gaining an optimisation level
+[PASS] ctrl_build adding a code-generation flag outside RV32_CODE_FLAGS
+[PASS] ctrl_build deriving RV32_FLAGS from no RV32_CODE_FLAGS
+[PASS] a module-level stack-protector flag
+[PASS] an f-string target flag in a method
+[PASS] position-independent code
+[PASS] an optimisation level of letters
+[PASS] an optimisation level stripped later
+[PASS] several flags in one literal, split later
+[PASS] a specs file
+[PASS] a tuning parameter
+[PASS] an undefined macro
+[PASS] a builder rebinding RV32_FLAGS by assignment
+[FAIL] a second import shadowing ctrl_build's RV32_FLAGS: expected [('COMPILE', 'plant.py', 'build')], got ['FOREIGN: plant.py:9 (build) stars RV32_FLAGS, imported from nvm_rv32', "REBOUND: plant.py:5 binds RV32_FLAGS, so a compile starring it does not take ctrl_build's tuple"]
+[PASS] an import naming a module RV32_FLAGS
+[PASS] a function named RV32_FLAGS
+[PASS] an attribute store into ctrl_build
+[PASS] a -c appended to a list
+[PASS] a -c held in a named constant
+[FAIL] a compile to assembly with its own flags: expected [('COMPILE', 'plant.py', 'build')], got []
+[PASS] RV32_FLAGS sliced in the display
+[PASS] a tuple imported from outside the directory
+[PASS] another ctrl_build tuple starred beside RV32_FLAGS
+[PASS] a list bound from a function outside the directory
+[PASS] a method's result starred
+[PASS] a list bound from the environment
+[PASS] a caller's list starred
+[PASS] an outside function spelling a flag
+[PASS] an outside function gone
+[PASS] a stated scope that lost its flags
+[PASS] a stated compile scope that compiles nothing any more
+[PASS] prose naming a flag mid-sentence gives no finding
+[PASS] an f-string's inner part gives no finding
+[PASS] a docstring made only of flags gives no finding
+[PASS] an include list from a function of this module gives no finding
+selftest: 5 arm(s) failed
+diff --git a/sw/firmware/ctrl/test/check_rv32_flags.py b/sw/firmware/ctrl/test/check_rv32_flags.py
+index cb39599bd3..e9d52aa581 100644
+--- a/sw/firmware/ctrl/test/check_rv32_flags.py
++++ b/sw/firmware/ctrl/test/check_rv32_flags.py
+@@ -310,7 +310,7 @@ def compile_findings(module: Module, skip: set[int],
+             continue
+         stars = [e for e in parent.elts if isinstance(e, ast.Starred)]
+         held = [e for e in stars if isinstance(e.value, ast.Name) and e.value.id in sources]
+-        if not held:
++        if False:
+             result.append(f"COMPILE: {module.name}:{node.lineno} ({scope}) compiles with flags that are not one of "
+                           f"ctrl_build's {', '.join(FLAG_SOURCES)} taken whole by name; star one, or state why in "
+                           "COMPILES")

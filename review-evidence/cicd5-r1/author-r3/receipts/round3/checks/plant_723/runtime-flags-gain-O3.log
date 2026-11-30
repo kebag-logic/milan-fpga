@@ -1,0 +1,16 @@
+DIFFERS: ctrl_image_runtime.py:28 (RUNTIME_FLAGS) spells ['-O3', '-fdata-sections', '-ffunction-sections', '-fno-builtin', '-fno-common', '-fno-pie'], but STATED gives '-fdata-sections -ffunction-sections -fno-builtin -fno-common -fno-pie'
+check_rv32_flags: 1 finding(s) over 75 modules and 1 outside function(s)
+ M sw/firmware/ctrl/test/ctrl_image_runtime.py
+diff --git a/sw/firmware/ctrl/test/ctrl_image_runtime.py b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+index e3a7a97c1c..6e8f46bd26 100644
+--- a/sw/firmware/ctrl/test/ctrl_image_runtime.py
++++ b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+@@ -25,7 +25,7 @@ import fw_rv32
+ #: What the runtime's sources need beyond the target: no position independence, no common symbols, a
+ #: section per function and object, no builtin substitution (a memcpy must not compile to a call to
+ #: itself), no startfiles, and dependency files for the manifest.
+-RUNTIME_FLAGS = ("-fno-pie", "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin",
++RUNTIME_FLAGS = ("-fno-pie", "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-builtin", "-O3",
+                  "-nostdlib", "-MMD")
+ 
+ 

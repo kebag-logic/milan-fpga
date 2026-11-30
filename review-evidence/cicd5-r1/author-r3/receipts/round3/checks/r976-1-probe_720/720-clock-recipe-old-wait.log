@@ -1,0 +1,28 @@
+[FAIL] make-copy-normal-drain: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-ob_ke06n/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+diff --git a/scripts/run_sim_pool_tests.sh b/scripts/run_sim_pool_tests.sh
+index 742da5efae..09e28174c8 100755
+--- a/scripts/run_sim_pool_tests.sh
++++ b/scripts/run_sim_pool_tests.sh
+@@ -45,7 +45,7 @@ fi
+ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ TESTS="$ROOT/tb/verilator/milan_dp"
+ ARMS_BOUND=1800
+-CONTROL_BOUND=300
++CONTROL_BOUND=20
+ GRACE=30
+ 
+ failed=0
+diff --git a/tb/verilator/milan_dp/Makefile b/tb/verilator/milan_dp/Makefile
+index 7fb8bc2dc6..501f1e7353 100644
+--- a/tb/verilator/milan_dp/Makefile
++++ b/tb/verilator/milan_dp/Makefile
+@@ -628,7 +628,7 @@ ax1x1: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
+ # feeds the ROM generator, the -G that builds the gateware and the -D that
+ # tells the harness what it is driving. The recipe is run by its path, so no
+ # package on PYTHONPATH can stand in for it.
+-CLOCK_RECIPE = $(CURDIR)/../nvm_capture_cpu/recipe.py
++CLOCK_RECIPE = ../nvm_capture_cpu/recipe.py
+ AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' $(CLOCK_RECIPE))
+ # TAKE THE STATUS, as for pp_srcs.py above: without it an unreadable recipe
+ # elaborates MILAN_CLK_FREQ_HZ from an empty string.

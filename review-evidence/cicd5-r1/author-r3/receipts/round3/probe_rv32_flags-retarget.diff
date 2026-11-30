@@ -1,0 +1,12 @@
+14c14
+< tree = g.checkout()
+---
+> tree, outside = g.checkout()  # RETARGETED: checkout() also returns the OUTSIDE functions
+31c31
+< clean = g.findings(tree, g.COMPILES, g.STATED)
+---
+> clean = g.findings(tree, outside, g.COMPILES, g.STATED)
+34c34
+<     got = [line for line in g.findings({**tree, 'plant.py': text}, g.COMPILES, g.STATED) if 'plant.py' in line]
+---
+>     got = [line for line in g.findings({**tree, 'plant.py': text}, outside, g.COMPILES, g.STATED) if 'plant.py' in line]

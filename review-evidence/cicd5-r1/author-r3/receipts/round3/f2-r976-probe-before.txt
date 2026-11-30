@@ -1,0 +1,30 @@
+CAUGHT control: -O3 literal beside RV32_FLAGS: UNSTATED: plant.py:5
+PASSED flags in one split string
+PASSED -fPIC literal
+PASSED -fPIE literal
+PASSED -Ofast literal
+PASSED -O2 with trailing blank stripped later
+PASSED second import rebinding RV32_FLAGS
+PASSED import-as rebinding RV32_FLAGS
+PASSED def rebinding RV32_FLAGS
+PASSED -c appended, no display holds it
+PASSED -c held in a named constant
+PASSED shell string compile
+PASSED -S compile, no -c
+PASSED -specs= literal
+PASSED --param literal
+PASSED -U macro undoing NDEBUG
+PASSED starred RV32_FLAGS sliced in the display
+CAUGHT RV32_FLAGS starred, then a filtered copy in a second display: COMPILE: plant.py:6
+CAUGHT module attribute monkeypatch of ctrl_build: UNSTATED: plant.py:2
+FLAG regex does NOT match -fPIC
+FLAG regex does NOT match -fPIE
+FLAG regex does NOT match -Ofast
+FLAG regex matches -O
+FLAG regex matches -Og
+FLAG regex matches -fno-pic
+FLAG regex matches -mcmodel=medany
+FLAG regex does NOT match -specs=x
+FLAG regex does NOT match -pie
+FLAG regex does NOT match -static
+FLAG regex does NOT match -g

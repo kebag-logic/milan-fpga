@@ -1,0 +1,24 @@
+job docs-gates-4 at c93508fdd2b422ab83d77adb2f0ab09f7fee1c64
+00 Run actions/checkout@v4 SKIPPED :: a uses: action
+01 Set CPU-derived job budgets rc=0 0s :: 
+02 Cache exact Python downloads SKIPPED :: a uses: action
+03 Install the python gate dependencies rc=1 0s :: ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/en/latest/topics/dependency-resolution/#dealing-with-dependency-conflicts
+03 the runner would stop the job here; the replay goes on, to judge every step
+04 Cache the pinned Markdown renderer downloads SKIPPED :: a uses: action
+05 Install the pinned Markdown renderer rc=1 0s :: ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/en/latest/topics/dependency-resolution/#dealing-with-dependency-conflicts
+05 the runner would stop the job here; the replay goes on, to judge every step
+06 Resolve exact package downloads 4 SKIPPED :: installs nothing here: it feeds the skipped apt install
+07 Cache exact package downloads 4 SKIPPED :: a uses: action
+08 Install diagram gate dependencies SKIPPED :: installs apt packages with sudo; the host's rsvg and pinned wavedrom are used
+09 Fetch the builder source dependencies rc=0 4s :: Submodule path 'third_party/verilog-axis': checked out '48ff7a7e2ef782cf778d47910cf85835c64b1bce'
+10 Cache verified sv2v archive SKIPPED :: a uses: action
+11 Install the pinned sv2v release SKIPPED :: installs into /usr/local/bin with sudo; the host's pinned sv2v is on PATH
+12 Cache the pinned RV32 SDK SKIPPED :: a uses: action
+13 Install and verify the pinned RV32 SDK SKIPPED :: installs into the shared SDK tree; that tree is used as installed
+14 Saved-state writer gate rc=0 172s :: saved-state writer gate: OK across 5 shape(s), and every planted defect reddened
+15 Datapath leg runner tests rc=0 35s :: sim_pool runner tests: PASS (test_sim_pool.py and 28 backpressure controls)
+16 Record executed gate outcomes SKIPPED :: an if: step (the evidence recorders)
+17 Upload executed gate outcomes SKIPPED :: a uses: action
+18 Record actual job execution SKIPPED :: an if: step (the evidence recorders)
+19 Upload actual job execution SKIPPED :: a uses: action
+done

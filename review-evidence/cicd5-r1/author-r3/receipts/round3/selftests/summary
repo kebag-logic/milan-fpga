@@ -1,0 +1,15 @@
+head 663a73cba42771d7718c2cdf9d353bd13e894a99
+ci_events_selftest rc=0 358s :: selftest: PASS (2441 contract items, 6222 arms)
+ci_differential_selftest rc=0 185s :: PASS: a shape whose focus fixture did not meet its expectation refuses
+ci_gate_workflows_selftest rc=0 17s :: gate workflow and union controls: PASS
+ci_litex_legs_selftest rc=0 0s :: LiteX leg controls: PASS
+ci_scope_selftest rc=0 43s :: selftest: PASS
+ci_fast_legs_selftest rc=0 0s :: PASS: original unit command bytes and exhaustive matrix conditions
+ci_tool_inventory_selftest rc=0 1s :: PASS: missing inventory entry differs
+ci_inventory_patterns_selftest rc=0 3s :: PASS: unknown Make option: generation and comparison
+ci_inventory_nodes_selftest rc=0 3s :: PASS: committed external-import allowances name no in-tree module
+ci_inventory_exact_selftest rc=0 1s :: PASS: only BASH_SOURCE[0] is modelled: generation and comparison
+check_rv32_flags_selftest rc=0 28s :: selftest: 0 arm(s) failed
+gen_mailbox_selftest rc=0 4s :: selftest: 0 arm(s) failed
+stack_pin rc=0 0s :: tsn-c-stack at 5a07d9b7d87298f04b15aa28f0304ec88b0aef81
+done

@@ -1,0 +1,5 @@
+COMPILE: plant_foreign.py:8 (build) compiles with flags that are not one of ctrl_build's RV32_CODE_FLAGS, RV32_FLAGS, SPLIT_RV32_FLAGS taken whole by name; star one, or state why in COMPILES
+FOREIGN: plant_foreign.py:8 (build) stars RV32_FLAGS, imported from plant_flags
+REBOUND: plant_foreign.py:3 binds RV32_FLAGS, so a compile starring it does not take ctrl_build's tuple
+check_rv32_flags: 3 finding(s) over 76 modules and 1 outside function(s)
+?? sw/firmware/ctrl/test/plant_foreign.py

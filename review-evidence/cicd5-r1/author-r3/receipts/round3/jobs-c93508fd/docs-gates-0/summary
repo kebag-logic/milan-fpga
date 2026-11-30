@@ -1,0 +1,68 @@
+job docs-gates-0 at c93508fdd2b422ab83d77adb2f0ab09f7fee1c64
+00 Run actions/checkout@v4 SKIPPED :: a uses: action
+01 Set CPU-derived job budgets rc=0 0s :: 
+02 Cache exact Python downloads SKIPPED :: a uses: action
+03 Build the validated HDL reference rc=1 0s :: ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/en/latest/topics/dependency-resolution/#dealing-with-dependency-conflicts
+03 the runner would stop the job here; the replay goes on, to judge every step
+04 Upload the HDL reference HTML SKIPPED :: a uses: action
+05 Install the python gate dependencies rc=1 0s :: ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/en/latest/topics/dependency-resolution/#dealing-with-dependency-conflicts
+05 the runner would stop the job here; the replay goes on, to judge every step
+06 Cache the pinned Markdown renderer downloads SKIPPED :: a uses: action
+07 Install the pinned Markdown renderer rc=1 0s :: ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/en/latest/topics/dependency-resolution/#dealing-with-dependency-conflicts
+07 the runner would stop the job here; the replay goes on, to judge every step
+08 Resolve exact package downloads 6 SKIPPED :: installs nothing here: it feeds the skipped apt install
+09 Cache exact package downloads 6 SKIPPED :: a uses: action
+10 Install diagram gate dependencies SKIPPED :: installs apt packages with sudo; the host's rsvg and pinned wavedrom are used
+11 Link health, wording, dead-reference and local-info gate rc=0 9s :: docs_check: 0 finding(s) across 226 md files + 1976 scrubbed text files, scrub self-test 23/23, routing arms 4/4 [git ls-files]
+12 Added-line em-dash gate rc=1 0s :: bash: line 2: EVENT_NAME: unbound variable
+12 the runner would stop the job here; the replay goes on, to judge every step
+13 Concise audience documentation gate rc=0 1s :: gPTP documentation selftest: OK (30 controls)
+14 Audience diagram no-drift gate rc=0 2s :: time-sync diagram selftest: OK (source, status, XML, raster)
+15 Product solution source-fact gate rc=0 4s :: solution documentation selftest: OK (47 mutation controls)
+16 Verified submodule documentation gate rc=0 2s :: submodule documentation selftest: OK (table and diagram controls)
+17 HDL timing diagram no-drift gate rc=0 1s :: WaveDrom current: docs/diagrams/wd_gptp_pdelay.json
+18 Published diagram PNG gate rc=0 8s :: diagram PNG selftest: OK (6 rasters, 28 mutation controls)
+19 Milan feature-status consistency gate rc=0 1s :: feature_status: 0 finding(s)
+20 Traceability matrix no-drift gate rc=0 2s :: traceability matrix up to date (84 modules, 0 untested <= ratchet 0, 0 archived)
+21 Fetch the builder source dependencies rc=0 4s :: Submodule path 'third_party/verilog-axis': checked out '48ff7a7e2ef782cf778d47910cf85835c64b1bce'
+22 Imported gPTP documentation gate rc=0 1s :: source evidence selftest: PASS (7 arms)
+23 Code-quality measurement self-tests rc=0 0s :: 18 checks: 18 PASS, 0 FAIL
+24 Cache verified sv2v archive SKIPPED :: a uses: action
+25 Install the pinned sv2v release SKIPPED :: installs into /usr/local/bin with sudo; the host's pinned sv2v is on PATH
+26 Bare-metal scope gate rc=1 34s :: baremetal-only: FAIL (9 finding(s) across 1974 scanned file(s))
+26 the runner would stop the job here; the replay goes on, to judge every step
+27 Cache the pinned RV32 SDK SKIPPED :: a uses: action
+28 Install and verify the pinned RV32 SDK SKIPPED :: installs into the shared SDK tree; that tree is used as installed
+29 NVM record-space gate rc=0 75s :: split saved-state reference (#823): OK across 5 shape(s), layout 3, 1129 ids, NAME 222 to 1128, and all 6 planted defects caught
+30 Capture measurement census and clock gate rc=0 1s :: PASS: capture census, clocks, both timing arms and receipt agree
+31 SoC source-list gate (Vivado would fail 40 min in without this) rc=0 2s :: iob_pack_selftest: 22 arms, 21 mutants, 0 failure(s)
+32 RTL source-list drift gate rc=0 5s :: 50 checks: 50 PASS, 0 FAIL
+33 Boundary-unit naming ratchet rc=0 1s :: 66 checks: 66 PASS, 0 FAIL
+34 Port contract gate rc=0 7s :: 82 checks: 82 PASS, 0 FAIL
+35 Fail-fast ratchet rc=0 4s :: 106 checks: 106 PASS, 0 FAIL
+36 TODO ownership gate rc=0 5s :: 45 checks: 45 PASS, 0 FAIL
+37 Test-evidence ratchet rc=0 21s :: 105 checks: 105 PASS, 0 FAIL
+38 Mechanical hygiene ratchet rc=0 1s :: 35 checks: 35 PASS, 0 FAIL
+39 SystemVerilog idiom gate rc=0 1s :: 55 checks: 55 PASS, 0 FAIL
+40 C and C++ idiom gate rc=0 5s :: 83 checks: 83 PASS, 0 FAIL
+41 Python idiom gate rc=0 14s :: 54 checks: 54 PASS, 0 FAIL
+42 Shell idiom gate rc=0 0s :: 48 checks: 48 PASS, 0 FAIL
+43 Doc cited-path gate rc=0 0s :: doc path gate: OK (1789 cited paths all resolve, 2 allowlisted; 10 line anchor(s) within their file)
+44 Archive integrity gate rc=0 1s :: archive selftest: OK (24 controls)
+45 Per-page contents gate rc=0 14s :: TOC gate: OK (161 page(s) carry an annotated contents list, 20 below the 3-section threshold)
+46 Documentation inventory freshness gate rc=0 3s :: documentation inventory selftest: OK (60 controls)
+47 AEM store generator self-test rc=0 0s :: gen_aem_store self-test: PASS
+48 Sweep/build shape gate rc=0 19s ::   [self-test] OK: 1 drift(s) reported
+49 Deploy shape gate rc=0 0s ::   [selftest] OK: 1 drift(s) reported
+50 Entity shape gate rc=0 83s :: RESULT: PASS
+51 Register reference freshness gate rc=0 81s :: memory map diagram: fresh
+52 Mailbox contract freshness gate rc=0 4s :: selftest: 0 arm(s) failed
+53 RV32 builder flag gate rc=0 28s :: selftest: 0 arm(s) failed
+54 Fetch inventory dependencies rc=0 1s :: Submodule path 'third_party/tsn-c-stack': checked out '5a07d9b7d87298f04b15aa28f0304ec88b0aef81'
+55 CI scheduling and evidence controls rc=0 39s :: mutant stage: all controls PASS
+56 CI command-table gate rc=0 166s :: selftest: 0 arm(s) failed
+57 Record executed gate outcomes SKIPPED :: an if: step (the evidence recorders)
+58 Upload executed gate outcomes SKIPPED :: a uses: action
+59 Record actual job execution SKIPPED :: an if: step (the evidence recorders)
+60 Upload actual job execution SKIPPED :: a uses: action
+done

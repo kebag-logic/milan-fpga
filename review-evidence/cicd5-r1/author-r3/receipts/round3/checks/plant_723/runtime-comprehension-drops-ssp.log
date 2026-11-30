@@ -1,0 +1,17 @@
+COMPILE: ctrl_image_runtime.py:68 (main) compiles with flags that are not one of ctrl_build's RV32_CODE_FLAGS, RV32_FLAGS, SPLIT_RV32_FLAGS taken whole by name; star one, or state why in COMPILES
+FOREIGN: ctrl_image_runtime.py:68 (main) stars (flag for flag in RV32_CODE_FLAGS if 'stack' not in flag), which is no name or call this gate reads
+check_rv32_flags: 2 finding(s) over 75 modules and 1 outside function(s)
+ M sw/firmware/ctrl/test/ctrl_image_runtime.py
+diff --git a/sw/firmware/ctrl/test/ctrl_image_runtime.py b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+index e3a7a97c1c..4103727927 100644
+--- a/sw/firmware/ctrl/test/ctrl_image_runtime.py
++++ b/sw/firmware/ctrl/test/ctrl_image_runtime.py
+@@ -65,7 +65,7 @@ def main() -> int:
+         objects = []
+         for src in sources:
+             obj = out / (src.stem + ".o")
+-            command = [cc, *RV32_CODE_FLAGS, *RUNTIME_FLAGS, *paths, *includes, "-c", str(src), "-o", str(obj)]
++            command = [cc, *(flag for flag in RV32_CODE_FLAGS if "stack" not in flag), *RUNTIME_FLAGS, *paths, *includes, "-c", str(src), "-o", str(obj)]
+             subprocess.run(command, check=True)
+             commands.append(command)
+             objects.append(obj)

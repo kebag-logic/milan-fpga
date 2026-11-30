@@ -1,0 +1,4 @@
+52c52
+< sed -i '/^        self.wait_for_announcement()$/d' "$tests/test_sim_pool.py"
+---
+> sed -i '/^        self.wait_for_announcement()$/d' "$tests/sim_pool_fixture.py"  # RETARGETED: the wait moved to the shared harness

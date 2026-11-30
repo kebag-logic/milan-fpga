@@ -1,0 +1,10 @@
+job wire-accountability at 663a73cba42771d7718c2cdf9d353bd13e894a99
+00 Run actions/checkout@v4 SKIPPED :: a uses: action
+01 Set CPU-derived job budgets rc=0 0s :: 
+01   sets for later steps: CI_BUILD_JOBS=96 CI_CAMPAIGN_JOBS=4 CI_TOOL_BUILD_JOBS=8 MAKEFLAGS=-j1 --no-print-directory SIM_JOBS=4 VERILATOR_JOBS=96
+02 Cache exact Python downloads SKIPPED :: a uses: action
+03 Fetch the engine authority the builder derives from rc=0 1s :: Submodule path 'gptp-processor': checked out '3ce71b768a2f6f6a5274c127080146e755d02275'
+04 Advertised-vs-emitted gate (green since 2026-07-28, item 00) rc=0 1s :: RESULT: PASS
+05 Record actual job execution SKIPPED :: an if: step (the evidence recorders)
+06 Upload actual job execution SKIPPED :: a uses: action
+done

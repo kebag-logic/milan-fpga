@@ -1,0 +1,53 @@
+[PASS] a builder compiling with its own flags, naming no target
+[PASS] a builder taking RV32_FLAGS filtered
+[PASS] a module tuple adding a code model, relaxation and optimisation to RV32_FLAGS
+[PASS] the runtime dropping the stack-protector flag through a comprehension
+[PASS] the runtime's own flags gaining an optimisation level
+[PASS] ctrl_build adding a code-generation flag outside RV32_CODE_FLAGS
+[PASS] ctrl_build deriving RV32_FLAGS from no RV32_CODE_FLAGS
+[PASS] a module-level stack-protector flag
+[PASS] an f-string target flag in a method
+[PASS] position-independent code
+[PASS] an optimisation level of letters
+[PASS] an optimisation level stripped later
+[PASS] several flags in one literal, split later
+[PASS] a specs file
+[PASS] a tuning parameter
+[PASS] an undefined macro
+[PASS] a builder rebinding RV32_FLAGS by assignment
+[PASS] a second import shadowing ctrl_build's RV32_FLAGS
+[PASS] an import naming a module RV32_FLAGS
+[PASS] a function named RV32_FLAGS
+[PASS] an attribute store into ctrl_build
+[PASS] a -c appended to a list
+[PASS] a -c held in a named constant
+[PASS] a compile to assembly with its own flags
+[PASS] RV32_FLAGS sliced in the display
+[PASS] a tuple imported from outside the directory
+[PASS] another ctrl_build tuple starred beside RV32_FLAGS
+[PASS] a list bound from a function outside the directory
+[PASS] a method's result starred
+[PASS] a list bound from the environment
+[PASS] a caller's list starred
+[FAIL] an outside function spelling a flag: expected [('OUTSIDE', 'fw_rv32.includes', '')], got []
+[PASS] an outside function gone
+[PASS] a stated scope that lost its flags
+[PASS] a stated compile scope that compiles nothing any more
+[PASS] prose naming a flag mid-sentence gives no finding
+[PASS] an f-string's inner part gives no finding
+[PASS] a docstring made only of flags gives no finding
+[PASS] an include list from a function of this module gives no finding
+selftest: 1 arm(s) failed
+diff --git a/sw/firmware/ctrl/test/check_rv32_flags.py b/sw/firmware/ctrl/test/check_rv32_flags.py
+index cb39599bd3..9950f928c6 100644
+--- a/sw/firmware/ctrl/test/check_rv32_flags.py
++++ b/sw/firmware/ctrl/test/check_rv32_flags.py
+@@ -376,7 +376,7 @@ def outside_findings(outside: dict[tuple[str, str], str]) -> list[str]:
+         if body is None:
+             result.append(f"STALE: OUTSIDE names {module}.{function}, which {OUTSIDE[(module, function)][0]} "
+                           "no longer defines")
+-        elif flags := flag_literals(body, unread(body)):
++        elif False:
+             result.append(f"OUTSIDE: {module}.{function} spells {sorted(set().union(*(f for _l, f in flags.values())))}"
+                           ", which no reason here states")
+     return result

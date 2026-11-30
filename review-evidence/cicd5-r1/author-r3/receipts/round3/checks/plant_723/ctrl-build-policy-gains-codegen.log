@@ -1,0 +1,17 @@
+SPLIT: ctrl_build.py:78 RV32_FLAGS adds code-generation flag(s) ['-mno-relax'] outside RV32_CODE_FLAGS, which the runtime does not take
+DIFFERS: ctrl_build.py:79 (RV32_FLAGS) spells ['-fstack-usage', '-mno-relax'], but STATED gives '-fstack-usage'
+check_rv32_flags: 2 finding(s) over 75 modules and 1 outside function(s)
+ M sw/firmware/ctrl/test/ctrl_build.py
+diff --git a/sw/firmware/ctrl/test/ctrl_build.py b/sw/firmware/ctrl/test/ctrl_build.py
+index caee9465ec..846c9a9c86 100644
+--- a/sw/firmware/ctrl/test/ctrl_build.py
++++ b/sw/firmware/ctrl/test/ctrl_build.py
+@@ -76,7 +76,7 @@ RV32_CODE_FLAGS = ("-march=rv32i", "-mabi=ilp32", "-ffreestanding", "-fno-stack-
+ #: The firmware's own build: the code generation, then what holds only its own sources: the release macro,
+ #: the language standard, the warnings, the stack report and the mailbox's placeholder address.
+ RV32_FLAGS = (*RV32_CODE_FLAGS, "-DNDEBUG", "-std=c11", "-Wall",
+-              "-Wextra", "-Werror", "-pedantic", "-fstack-usage", "-DCTRL_MBX_BASE=0x80000000u")
++              "-Wextra", "-Werror", "-pedantic", "-fstack-usage", "-DCTRL_MBX_BASE=0x80000000u", "-mno-relax")
+ #: The split placement's hart is RV32IM (#665, owner decision 2026-10-27; NFR-SCOUT-01), so the split
+ #: image (ctrl_srp_image.py --layout split) is built for it. Every other RV32 build here keeps RV32I.
+ SPLIT_ISA = "rv32im"

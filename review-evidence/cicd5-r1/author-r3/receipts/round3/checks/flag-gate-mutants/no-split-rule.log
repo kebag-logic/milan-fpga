@@ -1,0 +1,53 @@
+[PASS] a builder compiling with its own flags, naming no target
+[PASS] a builder taking RV32_FLAGS filtered
+[PASS] a module tuple adding a code model, relaxation and optimisation to RV32_FLAGS
+[PASS] the runtime dropping the stack-protector flag through a comprehension
+[PASS] the runtime's own flags gaining an optimisation level
+[FAIL] ctrl_build adding a code-generation flag outside RV32_CODE_FLAGS: expected [('SPLIT', 'ctrl_build.py', '')], got ["DIFFERS: ctrl_build.py:79 (RV32_FLAGS) spells ['-fstack-usage', '-mno-relax'], but STATED gives '-fstack-usage'"]
+[FAIL] ctrl_build deriving RV32_FLAGS from no RV32_CODE_FLAGS: expected [('SPLIT', 'ctrl_build.py', '')], got ["DIFFERS: ctrl_build.py:78 (RV32_FLAGS) spells ['-Os', '-fstack-usage'], but STATED gives '-fstack-usage'"]
+[PASS] a module-level stack-protector flag
+[PASS] an f-string target flag in a method
+[PASS] position-independent code
+[PASS] an optimisation level of letters
+[PASS] an optimisation level stripped later
+[PASS] several flags in one literal, split later
+[PASS] a specs file
+[PASS] a tuning parameter
+[PASS] an undefined macro
+[PASS] a builder rebinding RV32_FLAGS by assignment
+[PASS] a second import shadowing ctrl_build's RV32_FLAGS
+[PASS] an import naming a module RV32_FLAGS
+[PASS] a function named RV32_FLAGS
+[PASS] an attribute store into ctrl_build
+[PASS] a -c appended to a list
+[PASS] a -c held in a named constant
+[PASS] a compile to assembly with its own flags
+[PASS] RV32_FLAGS sliced in the display
+[PASS] a tuple imported from outside the directory
+[PASS] another ctrl_build tuple starred beside RV32_FLAGS
+[PASS] a list bound from a function outside the directory
+[PASS] a method's result starred
+[PASS] a list bound from the environment
+[PASS] a caller's list starred
+[PASS] an outside function spelling a flag
+[PASS] an outside function gone
+[PASS] a stated scope that lost its flags
+[PASS] a stated compile scope that compiles nothing any more
+[PASS] prose naming a flag mid-sentence gives no finding
+[PASS] an f-string's inner part gives no finding
+[PASS] a docstring made only of flags gives no finding
+[PASS] an include list from a function of this module gives no finding
+selftest: 2 arm(s) failed
+diff --git a/sw/firmware/ctrl/test/check_rv32_flags.py b/sw/firmware/ctrl/test/check_rv32_flags.py
+index cb39599bd3..d4c9946ec8 100644
+--- a/sw/firmware/ctrl/test/check_rv32_flags.py
++++ b/sw/firmware/ctrl/test/check_rv32_flags.py
+@@ -395,7 +395,7 @@ def findings(texts: dict[str, str], outside: dict[tuple[str, str], str], compile
+         result += found + ([] if name == SOURCE else rebound_findings(module))
+         compile_seen |= {(name, scope) for scope in scopes}
+         if name == SOURCE:
+-            result += split_findings(text)
++            result += []
+         for scope, (line, flags) in flag_literals(module.tree, skip).items():
+             flag_seen.add((name, scope))
+             if (name, scope) not in stated:
