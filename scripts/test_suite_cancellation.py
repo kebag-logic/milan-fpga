@@ -87,7 +87,7 @@ def fixture(parent: Path, label: str) -> tuple[Path, Probe]:
     """Keep real driver, selector and tally; replace only expensive commands."""
     root = parent / (label + " input [523]")
     root.mkdir()
-    for relative in (DRIVER, "scripts/owned_process.py"):
+    for relative in (DRIVER, "scripts/owned_process.py", "scripts/suite_measure.py"):   # the selector imports it
         install(root, relative)
     probe = Probe(root, label)
     source = Path(__file__).resolve().parent

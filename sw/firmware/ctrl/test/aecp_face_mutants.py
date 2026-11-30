@@ -1,12 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """aecp_face_mutants.py - the AECP campaign's planted defects in GET_AS_PATH's read through the face (#897; IEEE
-1722.1-2021 7.4.41): the count at kind 2 selector 0, each entry at selector 8 by its ordinal, through its own
-interface's window, at most the core's capacity; a word with no answer fails the port; AS_PATH_CHANGED notifies the
-AVB interface that changed (Milan v1.2 Table 5.22); and SET_STREAM_FORMAT's verdict before the open, while the saved
-state is applied, judged supported alone, since its bit 1 reads the map store's reset set, and exactly 3 from the
-open on (REQUIREMENTS.md, the persisted inventory; Milan v1.2 5.3.8.1). aecp_mutants.py plants each row; every named
-check must fail on its own words."""
+1722.1-2021 7.4.41; under a firmware gPTP owner (#884), GET_AVB_INFO's gPTP fields and AS_CAPABLE come from its snapshot
+while the link flags and SR class stay the datapath's (7.4.40), and GET_AS_PATH forwards the owner's answer and refusal
+with no window read): the count at kind 2 selector 0, each entry at selector 8 by its ordinal, through its own
+interface's window, at most the core's capacity; a word with no answer fails the port; AS_PATH_CHANGED notifies the AVB
+interface that changed (Milan v1.2 Table 5.22); and SET_STREAM_FORMAT's verdict before the open, while the saved state
+is applied, judged supported alone, since its bit 1 reads the map store's reset set, and exactly 3 from the open on
+(REQUIREMENTS.md, the persisted inventory; Milan v1.2 5.3.8.1). aecp_mutants.py plants each row; every named check must
+fail on its own words."""
 
 SEQUENCE = 'Face.AsPathIsTheDatapathsSequenceThroughItsOwnWindow'
 BOUND = 'Face.AsPathCarriesItsWholeBoundAndFailsACountPastIt'
@@ -22,6 +24,18 @@ VERDICT = '((verdict & 0xFFu) | (f->ready ? 0u : 2u)) == 3u;'
 BEFORE_OPEN = 'Face.BeforeOpenAFormatVerdictJudgesSupportAlone'
 
 ROWS = (
+    ('face-software-gptp-clears-link-flags', 'aecp_face.c', '(out->flags & ~1u)', '0u',
+     ('Face.SoftwareGptpAvbKeepsTheDatapathsLinkAndClass', "software gPTP keeps the datapath's link flags")),
+    # the datapath's live AS_CAPABLE bit leaking into the owner's answer: the mask dropped, its bit 0 OR'd in
+    ('face-software-gptp-keeps-datapath-capable', 'aecp_face.c',
+     'out->flags = (uint8_t)((out->flags & ~1u) | (as_capable ? 1u : 0u));',
+     'out->flags = (uint8_t)(out->flags | (as_capable ? 1u : 0u));',
+     ('Face.SoftwareGptpAvbKeepsTheDatapathsLinkAndClass', "AS_CAPABLE is the firmware gPTP owner's")),
+    ('face-software-gptp-ignores-path-refusal', 'aecp_face.c',
+     'return f->gptp.path(f->gptp.ctx, interface, out, capacity, count);',
+     'return f->gptp.path(f->gptp.ctx, interface, out, capacity, count) || true;',
+     ('Face.SoftwareGptpPathForwardsCapacityAndRefusalWithoutAWindowRead',
+      "software gPTP forwards the path owner's refusal")),
     ('face-as-path-count-read-as-avb-info', 'aecp_face.c', AS_PATH_COUNT,
      AS_PATH_COUNT.replace('interface, 2u, AVB_INTERFACE', 'interface, 1u, AVB_INTERFACE'),
      (SEQUENCE, 'the count, then each entry once')),

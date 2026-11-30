@@ -48,10 +48,11 @@ import frames as f
 import long_notice
 import reboot_group
 import save_window
+from aem_image import descriptor_value, map_edit
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'sw/mailbox'))
-from mailbox_model import load  # noqa: E402
+from mailbox_model import load, with_interfaces  # noqa: E402
 
 CONTRACT = load()
 CH = {ch.name: n for n, ch in enumerate(CONTRACT.channels)}
@@ -96,7 +97,7 @@ CEILING_MS = {
     'notify': 24.0,   # Milan v1.2 5.4.5.2; IEEE 1722.1-2021 7.5.2: the related 240 ms interval
     'maap': 50.0,     # IEEE 1722-2016 B.3.4.2, Table B.8: 500 ms probe interval x 10 %
     'srp': 20.0,      # T_svc, the owner's ruling of 2026-11-06 (#665): over the 18 ms of JoinTime 180 ms x 10 %
-}
+    'gptp': 10.0}     # IEEE 802.1AS-2020 B.2.3's turnaround itself, #884's ruling of 2026-11-21 item 1 (gptp_group.py)
 
 
 @dataclass
@@ -141,11 +142,11 @@ class Group:
     admission: dict[str, dict] = field(default_factory=dict)  # each loaded channel's admission (admission())
     save: dict = field(default_factory=dict)  # a save it times (save_window.loaded): image, records, loaded
 
-    def offer(self, channel: str, step: str, frame: bytes) -> None:
-        """One record of the composed load: a frame (or a reply) step the channel must commit."""
+    def offer(self, channel: str, step: str, frame: bytes, interfaces: int = 1) -> None:
+        """One record of the composed load: a frame (or a reply) step the channel must commit, at `interfaces`."""
         self.steps.append(step)
         self.load[channel] = self.load.get(channel, 0) + 1
-        self.admission.setdefault(channel, admission(channel, frame))
+        self.admission.setdefault(channel, admission(channel, frame, interfaces))
 
     def add(self, *steps: str) -> None:
         """Steps with no probe."""
@@ -199,6 +200,7 @@ class Point:
     mac: int
     sources: int
     sinks: int
+    gptp: bool = False   # its image built --with-gptp: the gptp channel opened (contract 2.5, #884)
 
 
 def point(label: str, build: dict) -> Point:
@@ -207,7 +209,7 @@ def point(label: str, build: dict) -> Point:
     header = Path(build['elf']).with_name('adp_entity_gen.h').read_text()
     values = {k: int(v, 16) for k, v in re.findall(r'\.(\w+) = (0x[0-9A-Fa-f]+)', header)}
     return Point(label, build['shape'], build['interfaces'], values['entity_id'], values['mac'],
-                 values['talker_stream_sources'], values['listener_stream_sinks'])
+                 values['talker_stream_sources'], values['listener_stream_sinks'], bool(build.get('gptp')))
 
 
 CTL1 = 0x0A0B0C0D0E0F0001          # a controller entity
@@ -492,40 +494,6 @@ def registrations() -> int:
     return int(re.search(r'#define AECP_REGISTRATIONS (\d+)u', text).group(1))
 
 
-def descriptor_value(build: dict, kind: int, index: int) -> bytes:
-    """A descriptor's bytes in the image's AEM table, from its descriptor_type (aecp_image.c)."""
-    import re
-    header = Path(build['elf']).with_name('aecp_entity_gen.h').read_text()
-    body = header[header.index('aecp_entity_image[] = {'):]
-    body = body[:body.index('};')]
-    image = bytes(int(v, 0) for v in re.findall(r'0x[0-9a-fA-F]+|\b\d+\b', body.split('{', 1)[1]))
-    offset, count = int.from_bytes(image[12:16], 'big'), int.from_bytes(image[8:10], 'big')
-    for row in range(count):
-        e = image[offset + 16 * row:offset + 16 * row + 16]
-        rtype, number, length = (int.from_bytes(e[k:k + 2], 'big') for k in (2, 4, 6))
-        base, stride = int.from_bytes(e[8:12], 'big'), int.from_bytes(e[14:16], 'big')
-        for n in range(number):
-            value = image[base + n * stride:base + n * stride + length]
-            if rtype == kind and int.from_bytes(value[2:4], 'big') == index:
-                return value
-    raise KeyError(f'no descriptor {kind}:{index} in the image')
-
-
-def map_edit(build: dict, port_type: int, copies: int = 1) -> bytes | None:
-    """An ADD/REMOVE_AUDIO_MAPPINGS payload (IEEE 1722.1-2021 7.4.45.1) for the STREAM_PORT 0 of that type: `copies`
-    of its map's last default row (the live map starts with its defaults, aecp.c), or None where the map has none."""
-    import re
-    header = Path(build['elf']).with_name('aecp_entity_gen.h').read_text()
-    maps = re.findall(r'\{(\d+),(\d+),(\d+),\d+,\(rows\)\+\d+,\d+,(\d+),aecp_map_defaults\+(\d+),(\d+)\}', header)
-    _, _, _, capacity, first, number = next(m for m in maps if m[:3] == (str(port_type), '0', '0'))
-    if not int(capacity) or not int(number):
-        return None
-    defaults = header[header.index('aecp_map_defaults[] = {'):]
-    rows = re.findall(r'\{(\d+),(\d+),(\d+),(\d+)\}', defaults[:defaults.index('};')])
-    mapping = b''.join(f.be(int(v), 2) for v in rows[int(first) + int(number) - 1])
-    return f.be(port_type, 2) + f.be(0, 2) + f.be(copies, 2) + f.be(0, 2) + mapping * copies
-
-
 #: The controllers aecp_fanout_groups registers on every interface, up to the capacity.
 FANOUT_CONTROLLER = 0x0A0B0C0D0E0F1000
 
@@ -671,16 +639,16 @@ def srp_groups(p: Point) -> list[Group]:
     return [g]
 
 
-def admission(channel: str, frame: bytes) -> dict:
-    """What KL_mbx_rx admits of a channel's records of this frame's size.
+def admission(channel: str, frame: bytes, interfaces: int = 1) -> dict:
+    """What KL_mbx_rx admits of a channel's records of this frame's size, built at `interfaces` AVB interfaces.
 
     The token bucket starts full, passes burst records back to back and then refills one per refill_ms
     (KL_mbx_rx.sv, buckets); the ring holds room records of this size whatever the rate. So room bounds what
     the ring can hold, and at_once = min(burst, room) is what one instant admits. Where the burst is below the
     room (bounded False), sustained arrivals at the refill rate can fill the ring past its burst, so a backlog
-    of at_once records is an observation, never a bound.
+    of at_once records is an observation, never a bound. A burst stated an interface is that times interfaces.
     """
-    ch = CONTRACT.channels[CH[channel]]
+    ch = with_interfaces(CONTRACT, interfaces).channels[CH[channel]]
     words = len(CONTRACT.rx_header) + (len(frame) + 3) // 4
     room = ch.rx_words // words
     return dict(burst=ch.burst, refill_ms=ch.refill_ms, record_words=words, room=room,
@@ -725,12 +693,12 @@ def composed_load(g: Group, p: Point, own: str, counts: dict[str, int] | None = 
                   maap_select: int = f.MAAP_ANNOUNCE) -> None:
     """Every receive channel's admitted burst at once, but own's, which the row loads itself.
 
-    Each channel is offered admission()'s at_once records (counts overrides
-    a channel's number), alternating the interfaces; ACMP's go to sink 0,
-    on interface 0. MAAP's are conflicting PROBEs of each interface's own
-    range, so the range filter passes them; SRP's are srp_groups' Listener
-    Ready. grade.py requires the window to commit exactly this population.
+    Each channel is offered admission()'s at_once records (counts overrides a channel's number), alternating the
+    interfaces; ACMP's go to sink 0, on interface 0. MAAP's are conflicting PROBEs of each interface's own range, so
+    the range filter passes them; SRP's are srp_groups' Listener Ready; a gPTP image's are a peer's Pdelay_Req, each
+    answered twice (gptp_group.load_frame). grade.py requires the window to commit exactly this population.
     """
+    import gptp_group   # it imports this module
     disc = f.adp(f.ADP_DISCOVER, 0, CTL_MAC, f.Adp(valid_time=0))
     read = lambda seq: f.read_descriptor(f.Aem(p.entity_id, CTL1, CTL_MAC, p.mac, seq), 0, 0)
     get = lambda seq: acmp_cmd(p, 'GET_RX_STATE', 0, seq)
@@ -739,13 +707,12 @@ def composed_load(g: Group, p: Point, own: str, counts: dict[str, int] | None = 
               'aecp': lambda n: (f'frame {n % p.interfaces} {read(0x7100 + n).hex()}', read(0)),
               'maap': lambda n: (maap_conflict(n % p.interfaces, maap_select), MAAP_PDU),
               'srp': lambda n: (f'frame {n % p.interfaces} {srp.hex()}', srp),
-              'acmp': lambda n: (f'frame 0 {get(0x7200 + n).hex()}', get(0))}
-    for channel, make in frames.items():
-        if channel == own:
-            continue
-        number = (counts or {}).get(channel, admission(channel, make(0)[1])['at_once'])
+              'acmp': lambda n: (f'frame 0 {get(0x7200 + n).hex()}', get(0)),
+              **({'gptp': gptp_group.load_frame(p)} if p.gptp else {})}
+    for channel, make in ((c, m) for c, m in frames.items() if c != own):
+        number = (counts or {}).get(channel, admission(channel, make(0)[1], p.interfaces)['at_once'])
         for n in range(number):
-            g.offer(channel, *make(n))
+            g.offer(channel, *make(n), p.interfaces)
 
 
 def announced(g: Group) -> None:
@@ -990,11 +957,12 @@ def fixture_groups(p: Point) -> list[Group]:
 
 def all_groups(p: Point, build: dict) -> list[Group]:
     """Every group of a point's build, longest first; the shutdown-entry variant has only its own."""
-    import held, kept_window, register_window   # #917's held record, #969's kept Talkers, #977's registering records
+    # #884's gPTP groups, #917's held record, #969's kept Talkers, #977's registering records: each imports this module
+    import gptp_group, held, kept_window, register_window
     if build.get('variant') == 'shutdown-entry':
         return shutdown_groups(p)
     groups = [*acmp_groups(p), *adp_groups(p), *aecp_groups(p, build), *aecp_fanout_groups(p, build), *maap_groups(p),
               *reboot_group.groups(p, build), *srp_groups(p), *kept_window.groups(p), *backlog_groups(p),
               *control_groups(p), *save_window.groups(p, build), *datapath_window.groups(p),
-              *long_notice.groups(p, build), *held.groups(p), *register_window.groups(p)]
+              *long_notice.groups(p, build), *held.groups(p), *register_window.groups(p), *gptp_group.groups(p, build)]
     return sorted(groups, key=lambda g: -g.sim_ms) + (fixture_groups(p) if p.interfaces == 1 else [])

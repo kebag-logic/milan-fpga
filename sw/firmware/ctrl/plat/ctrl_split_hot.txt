@@ -4,10 +4,13 @@
 #
 # Each function a service pass ran, in the order the passes first ran it, from
 # committed-PC traces of the CPU budget harness (tb/verilator/ctrl_service_budget)
-# on the 1x1/1if split image, arm A, built and run as run.py does by default, in
+# on the 1x1/1if split image, arm A, built and run as run.py does by default with
+# the gPTP ports in it (--with-gptp; #884's ruling of 2026-11-22: their
+# paths measured into the list), in
 # three windows, each traced from 300,000 bus cycles before its first record's
 # commit for 900,000 committed PCs (BUDGET_TRACE_AFTER, BUDGET_TRACE_PCS): the
-# groups backlog and backlog-adp, each from its first record's commit, then the
+# groups backlog and backlog-adp, each from its first record's commit (the first
+# after its composed mark), then the
 # largest legal AECP command's group, aecp-largest-notice, from its first record's
 # commit after its load's mark (aecp_long.*), its functions appended after the
 # other two windows' in the order it first ran them (#665's ruling of 2026-11-17,
@@ -15,42 +18,45 @@
 # commit (the first after its srp.register_swap mark), its functions appended
 # after the other three windows' in the order it first ran them (#977's ruling
 # of 2026-11-27 on the delivery bound, item 3). Every function the windows ran stands
-# where they first ran it, and none is placed by hand. Each list is learned so at
-# the head it ships with; a fifth window, or a window chosen for one head, needs a
-# ruling of its own.
+# where they first ran it, and none is placed by hand. Each list is learned so on
+# the tree it serves; this one on the merge of 287bf06f. The gPTP port's fixes
+# after it (its divide, THE ADMISSION) change no image without gPTP, so the images
+# with gPTP run on this order without a relearn (#884's ruling of 2026-11-29,
+# 12:48, item 4: the fixes stay apart from the merge and the relearn, and none
+# may change a plain image). A fifth window, or a window chosen for one head,
+# needs a ruling of its own.
 # The list keeps a traced entry only if its section links in every image the
 # list serves (#665's ruling of 2026-11-18, item 1);
 # nothing else is dropped, added or reordered. The images it serves are the
 # split images ctrl_srp_image.py links and holds to this list: the size fixture
-# at 1x1/1if, 8x8/1if and 8x8/2if in each of the CPU budget harness's six arms,
-# each as itself and as the SoC plan's stand-in and mapped images. The target
-# platform's image (ctrl_plat_image.py) links the same script without that
-# check, and an entry it lacks places nothing there.
-# Dropped: mrp_mad find_attr; the one-interface images build lwSRP's lookup buckets, whose lookup links as find_attr,
-# and the 8x8/2if images keep find_attr.isra.0, so neither name links in every image (#977).
-# Dropped: msrp msrp_attr_key; lwSRP's bucket key (LWSRP_ATTR_KEY), which only the one-interface images build; the size
-# fixture's 8x8/2if images lack it, in every arm (#977).
-# Dropped: mvrp mvrp_attr_key; lwSRP's bucket key (LWSRP_ATTR_KEY), which only the one-interface images build; the size
-# fixture's 8x8/2if images lack it, in every arm (#977).
+# at 1x1/1if, 8x8/1if and 8x8/2if in each of the CPU budget harness's arms,
+# without gPTP and with it, each as itself and as the SoC plan's stand-in and
+# mapped images. An entry of gptp.c or gptp_mbx.c serves the images built with
+# gPTP, which alone compile them, and places nothing in the others (#884;
+# ctrl_hot.py's LINKED rule leaves it aside there). The target platform's
+# image (ctrl_plat_image.py) links the same script without that check, and an
+# entry it lacks places nothing there.
+# Dropped: mrp_mad find_attr; the one-interface images build lwSRP's lookup buckets, whose lookup links as find_attr, and the 8x8/2if images keep find_attr.isra.0, so neither name links in every image (#977).
+# Dropped: msrp msrp_attr_key; lwSRP's bucket key (LWSRP_ATTR_KEY), which only the one-interface images build; the size fixture's 8x8/2if images lack it, in every arm (#977).
+# Dropped: mvrp mvrp_attr_key; lwSRP's bucket key (LWSRP_ATTR_KEY), which only the one-interface images build; the size fixture's 8x8/2if images lack it, in every arm (#977).
+# Dropped: libcompiler_rt.a:lshrdi3 __lshrdi3; the gPTP port's 64-bit divide's shifts when the list was learned, which only the images built with gPTP linked; the divide now shifts by one bit (gptp.c, udiv64), so no image links it (#884).
+# Dropped: libcompiler_rt.a:ashldi3 __ashldi3; the gPTP port's 64-bit divide's shifts when the list was learned, which only the images built with gPTP linked; the divide now shifts by one bit (gptp.c, udiv64), so no image links it (#884).
 # Dropped: aecp owe; the size fixture's 8x8/2if images lack it, in every arm.
 # Dropped: aecp owed_drain; the size fixture's 8x8/2if images lack it, in every arm.
 # The traces' sha256 (each window's PC lines, as the harness printed them):
-#   backlog              63f421364d7bbf85dc716a7fa9515ada7e2cbe9d66f73aba45327ed568e53455
-#   backlog-adp          66e63daae3207c7f0b6b52e7924b288cb03dd21e6177799e36ff48d88cf73108
-#   aecp-largest-notice  b938af2dd12e22e8431e54430522365477e4e8ec5d4ef6d0e4bd3239d687d0c1
-#   srp-register-swap    e8b316a78f02a7c01682c8176c676765219e37cbe3c9dee388b4a74e53cffa25
-# The backlog windows' traces end with their groups, at 206,393 and 274,149 PCs;
+#   backlog              3bfc486f139e6715c86b33fa303693d975055ffe8539faa4ad074a274e7fc20b
+#   backlog-adp          8ba1f866c018d087dbce78c5e68335c87a1751077957cf432fdb6e91e59b5ecc
+#   aecp-largest-notice  b25d8c0bda468a6c64b77a8551a9d51c6ce1dcb30b04c0e5d6bdc8187e09db35
+#   srp-register-swap    fb38412be1b712992b794de80a3881a0b1af961f2b515d55a34e8a840ea40c3b
+# The backlog windows' traces end with their groups, at 218,905 and 316,230 PCs;
 # the third's and the fourth's at 900,000.
 #
 # sw/firmware/ctrl/test/ctrl_hot.py requires the script's list to be this one,
 # entry for entry, and every entry to name a section of the linked image.
 # One entry a line: the object, then the function's section name. A firmware
 # object is its source's stem; a runtime archive's member is <archive>:<member>.
-ctrl_loop ctrl_loop_service
-aecp_mbx retry_aged
-aecp aecp_retry_aged
-aecp aecp_enter
 srp_mbx transmit_aged
+ctrl_loop ctrl_loop_service
 ctrl_app_srp settle
 mbx mbx_rx_mark
 ctrl_loop dispatch_ticks
@@ -58,6 +64,7 @@ mbx mbx_event_take
 ctrl_loop service_rx
 aecp_mbx ready
 aecp aecp_ready
+aecp aecp_enter
 mbx mbx_rx_take
 acmp_mbx on_rx_ready
 nvm_store nvm_store_clock
@@ -114,16 +121,42 @@ nvm_store nvm_store_step
 ctrl_loop ctrl_loop_step
 mbx_plat_mmio mbx_hal_wait
 ctrl_loop ctrl_loop_run
-srp_mbx tick
-timer shlan_timer_tick
-mrp_mad mrp_port_status
-nvm_store nvm_store_tick
+aecp_mbx retry_aged
+aecp aecp_retry_aged
+mbx mbx_timer_cancel
+aecp header
+aecp aecp_put48
+aecp aecp_put32
+aecp aecp_put64
+aecp_commands aecp_command
+aecp_commands avb
+aecp_commands body
+ctrl_mem memcpy
+ctrl_mem forward
+aecp_commands aecp_find
+aecp aecp_port_begin
+aecp_mbx avb
+ctrl_app_aecp avb
+aecp_face avb
+aecp_face gsi
+mbx mbx_win_read
+mbx mbx_win_ask
+aecp aecp_port_end
+mbx mbx_timer_arm
 adp_mbx on_event
 acmp_mbx on_event
 maap_mbx event
 aecp_mbx event
 ctrl_app_aecp face_event
+gptp_mbx on_event
 srp_mbx on_event
+gptp_mbx on_tick
+gptp gptp_port_tick
+gptp_mbx publish
+srp_mbx tick
+timer shlan_timer_tick
+mrp_mad mrp_port_status
+nvm_store nvm_store_tick
 nvm_store nvm_store_service
 nvm_store nvm_publish
 adp adp_gm_change
@@ -132,24 +165,13 @@ aecp_mbx frame
 aecp aecp_rx
 aecp wire_be32
 aecp wire_be64
-aecp header
-aecp aecp_put48
-aecp aecp_put32
-aecp aecp_put64
 aecp applied
 aecp_mbx applied
 ctrl_app_aecp applied
 aecp_face applied
 mbx mbx_face_busy
-aecp_commands aecp_command
-aecp_commands body
-ctrl_mem memcpy
-ctrl_mem forward
-aecp_commands aecp_find
-aecp aecp_port_begin
 aecp_mbx available_index
 ctrl_app_aecp available_index
-aecp aecp_port_end
 aecp finish
 aecp_mbx send
 mbx mbx_tx_send
@@ -171,7 +193,6 @@ mbx mbx_rx_before
 adp adp_link_change
 adp timer_stop
 adp_mbx port_timer_stop
-mbx mbx_timer_cancel
 maap maap_port_operational
 maap stop_timer
 maap_mbx cancel
@@ -180,6 +201,14 @@ maap_mbx range
 mbx mbx_filter_set_maap_range
 mbx mbx_pub_da_gate
 ctrl_aecp_image allocation
+gptp gptp_port_link
+gptp bmca
+gptp put64
+gptp pub_set_gm
+gptp pub_set_path
+gptp pub_set_flags
+gptp_mbx gptp_mbx_changes
+ctrl_mem memcmp
 srp_mbx open_interface
 msrp msrp_app_create
 mrp_mad mrp_app_create
@@ -213,6 +242,10 @@ srp_mbx hold
 mrp_mad mrp_attr_visit
 srp_mbx registrations
 mrp_mad mrp_reclaim
+gptp_mbx on_rx
+gptp gptp_frame_key
+gptp gptp_port_ts
+gptp gptp_port_rx
 acmp_mbx on_adp_frame
 adp_mbx on_frame
 adp adp_rx
@@ -232,12 +265,21 @@ acmp finish
 maap_mbx receive
 maap maap_rx
 maap mac_at
-mbx mbx_tick_pending
-srp_mbx transmit
 srp_mbx rx_charge
 mbx mbx_rx_next_len
 mbx mbx_rx_next_byte
 srp_mbx receive
+mbx mbx_tick_pending
+srp_mbx transmit
+gptp get64
+gptp get32
+gptp stamp_take
+gptp rsp_send_resp
+gptp header
+gptp gptp_ts_put
+gptp udiv64
+gptp send
+gptp_mbx hal_send
 maap enqueue
 maap wire_put_be
 maap_mbx send_frame
@@ -250,7 +292,6 @@ acmp_mbx port_now
 acmp delay
 acmp_mbx port_seed
 acmp_mbx port_timer
-mbx mbx_timer_arm
 acmp view_of
 ctrl_app_srp changed
 ctrl_app_aecp acmp_changed
@@ -262,9 +303,6 @@ aecp_commands observe
 aecp_mbx stream
 ctrl_app_aecp stream
 aecp_face stream
-aecp_face gsi
-mbx mbx_win_read
-mbx mbx_win_ask
 srp_mbx apply_receive
 shlan_port shlan_port_pool
 mrp_mad mrp_rx
@@ -280,9 +318,8 @@ srp_mbx sources_of
 srp_mbx same
 msrp msrp_join_ind
 srp_mbx listener
-msrp msrp_attr_cmp
-ctrl_mem memcmp
 acmp acmp_listener_registered
+msrp msrp_attr_cmp
 aecp monitor
 aecp_mbx random_value
 ctrl_app_aecp random_value

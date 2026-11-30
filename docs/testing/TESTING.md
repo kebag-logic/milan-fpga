@@ -477,6 +477,8 @@ With both 300 s figures, #998's twenty-six workers leave four regular workers ov
 Either figure alone leaves three over it.
 So #979 adds a twenty-seventh worker, as its N1 decision provides when the self-test requires one.
 The largest regular worker stays at 1275 s, and `input_loopback_dp` and `input_loopback` land on workers 14 and 15.
+With #884's provisional `gptp_sw` (860 s) and `gptp_tsu` (120 s) and split-sw's 22 s in `milan_dp__2` merged on them, twenty-seven workers leave seven regular workers over the budget, up to 1304 s.
+So #884 adds a twenty-eighth worker by the same provision. The largest regular worker stays at 1275 s; `gptp_sw` lands on worker 11 and `gptp_tsu` on worker 9, and `input_loopback_dp` and `input_loopback` move to workers 15 and 16.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
@@ -676,20 +678,20 @@ preflight runs `scripts/suite_shards.py --selftest`, and so does every hosted
 worker's ownership step before its suites. That self-test refuses to start until the selector's
 `SUITE_SECONDS` names every default suite, so a change that adds a suite first
 records a provisional figure for it, by the new-suite steps in the selector's
-docstring. GitHub runs twenty-seven isolated `--ci-pieces --shard INDEX/27`
+docstring. GitHub runs twenty-eight isolated `--ci-pieces --shard INDEX/28`
 workers to reduce wall time. `--ci-pieces` expands eight long suites into
 driver-derived case partitions, so `milan_dp` runs as eight legs on separate
 workers, and the last worker runs media-clock leg A, `milan_dp_mclk__0`,
 alone. The workflow template's six-worker matrix is generator input only;
-`scripts/ci_gate_workflows.py` writes the twenty-seven-worker workflow from it
+`scripts/ci_gate_workflows.py` writes the twenty-eight-worker workflow from it
 ([CI workflow policy](CI_WORKFLOWS.md#exhaustive-validation)). GitHub then
 keeps `verilator-suites` as a small aggregate required check. That aggregate
 requires every divided suite's case union, compares the uploaded log names with
 the live default suite inventory, and fails on a missing, unexpected, or
 multiply-owned suite before trusting the combined tally.
-`scripts/run_all_suites.sh --ci-pieces --shard 0/27 --list` shows a worker's
+`scripts/run_all_suites.sh --ci-pieces --shard 0/28 --list` shows a worker's
 deterministic selection without building it; sharding is a scheduling detail,
-not permission to validate only one twenty-seventh locally.
+not permission to validate only one twenty-eighth locally.
 
 **Case start order in a piece.** `scripts/ci_make_cases.py` runs a piece's
 cases on two workers. It starts them longest first by its `CASE_SECONDS`
@@ -955,6 +957,17 @@ Twelve of them are its CPU decode arm's (#791,
 [`ctrl_memory_decode.py`](../../sw/litex/ctrl_memory_decode.py)), which grades the
 aligned power-of-two pieces the split CPU's generator is handed and the refusals
 of a CPU whose generator may read any other region list.
+Its helpers hold the rest:
+[`ctrl_memory_bus.py`](../../sw/litex/ctrl_memory_bus.py) the Wishbone cycles
+the bank simulation presents to `milan_soc.CtrlMemory`, each returning what the
+bus answered and the data read;
+[`ctrl_memory_elf.py`](../../sw/litex/ctrl_memory_elf.py) an ELF32 writer
+independent of `ctrl_memory.read_elf`, and its byte edits;
+[`ctrl_memory_probe.py`](../../sw/litex/ctrl_memory_probe.py) the firmware
+probe its suites link; and
+[`ctrl_memory_mutant.py`](../../sw/litex/ctrl_memory_mutant.py) how a mutant is
+planted, one definition rebuilt from its own source with one edit and put in
+place for one arm.
 Its mapper arm runs [`ctrl_memory_ooc.py`](../../syn/ooc/ctrl_memory_ooc.py)'s
 `main()`: the target platform's ledgered point is refused without
 `--ledgered`, and mapped at 59.0 RAMB36 with it. The override is refused on
