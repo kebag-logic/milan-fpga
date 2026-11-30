@@ -1,0 +1,4 @@
+125c125
+< trap 'stopping=true; kill -TERM "$fuzzer" 2>/dev/null' INT TERM
+---
+> trap 'stopping=true; kill -TERM "$fuzzer" 2>/dev/null || :' INT TERM
