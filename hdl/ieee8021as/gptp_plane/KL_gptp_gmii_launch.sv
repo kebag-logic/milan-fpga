@@ -153,12 +153,12 @@ module KL_gptp_gmii_launch #(
     // ---- transmit domain (the MAC's eth_tx clock and its reset) ----------
     input  wire eth_clk_i,   //! the MAC transmit clock the pads launch on
     input  wire eth_rst_n,   //! synchronous active-low reset, `eth_clk_i`;
-    //! MII_SWITCH_P: the bus runs MII (100 Mb/s), synchronised to
-    //! `eth_clk_i`; it changes only while the MAC holds this domain in reset
-    input  wire mii_i,
                              //! the reset that clears the LiteEth transmit
                              //! side. `eth_rst` also clears the PHY transmit
                              //! stage on GMII and does not reach it on MII
+    //! MII_SWITCH_P: the bus runs MII (100 Mb/s), synchronised to
+    //! `eth_clk_i`; it changes only while the MAC holds this domain in reset
+    input  wire mii_i,
     //! `phy.sink`, OBSERVED ONLY
     input  wire       gmii_tvalid_i,
     input  wire       gmii_tready_i,
