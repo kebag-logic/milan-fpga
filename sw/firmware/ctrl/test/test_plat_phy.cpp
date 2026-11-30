@@ -143,6 +143,10 @@
 //   P38 a fault the poll read first: THE REASON names it MSFAULT though the
 //       dump's own read of register 10 finds it cleared, and no longer once
 //       a later FAULT read finds none
+//   P39 a fault the dump's own read of register 10 finds: THE REASON names
+//       it MSFAULT before any poll counts it
+//   P40 a dump whose register 10 read is not acknowledged (22.2.4.5) hands
+//       the poll no fault: none is counted and the port type stays
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -1605,6 +1609,44 @@ TEST_F(PlatPhy, P38TheReasonNamesTheFaultThePollRead) {
     next();
     dump(*this);
     EXPECT_STRNE(ctrl_plat_phy_reason(&phy), "MSFAULT") << "P38 and no longer once a later FAULT read finds none";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P39TheReasonNamesTheFaultTheDumpRead) {
+    peer.fault_latches = true;
+    found();
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    next();
+    peer.regs[1] = 0x0129u;   // negotiation complete, the link down (P27's MSFAULT case)
+    next();
+    ASSERT_EQ(phy.ms_faults, 0u) << "the poll's FAULT read found no fault";
+    peer.regs[10] = 0x8000u;  // latched between two polls
+    dump(*this);
+    ASSERT_EQ(peer.regs[10] & 0x8000u, 0u) << "the dump's read cleared it in the PHY";
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "MSFAULT") << "P39 THE REASON names the fault the dump's own read found";
+    EXPECT_EQ(phy.ms_faults, 0u) << "P39 before any poll counts it";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P40ADumpThatCannotReadRegister10HandsNoFault) {
+    peer.fault_latches = true;
+    found();
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    next();
+    const std::uint16_t port = peer.regs[9] & 0x0400u;
+    peer.nak = 10u;   // the 1000BASE-T status
+    dump(*this);
+    ASSERT_EQ(phy.dumped[CTRL_PLAT_PHY_DUMP_GSTAT], -1) << "the dump's register 10 read was not acknowledged";
+    peer.nak = 32u;
+    next();
+    next();
+    next();
+    EXPECT_EQ(phy.ms_faults, 0u) << "P40 a register 10 the dump could not read hands the poll no fault";
+    EXPECT_EQ(peer.regs[9] & 0x0400u, port) << "P40 and the port type is not flipped";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 

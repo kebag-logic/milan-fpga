@@ -78,7 +78,7 @@ The all-fabric placement's release firmware is narrower still.
 It advertises 1000BASE-T full duplex alone, as #840 set.
 
 - Where: `sw/firmware/ctrl/plat/ctrl_plat_phy.c`, and `phy_advertise_gigabit_only()` in `milan_baremetal.c`.
-- Tested by `test_plat_phy.cpp` (P11 to P38; P35 the half-duplex fault) and `test_phy_firmware.py`.
+- Tested by `test_plat_phy.cpp` (P11 to P40; P35 the half-duplex fault) and `test_phy_firmware.py`.
 - The [split platform's README](../../sw/firmware/ctrl/plat/README.md#the-phy) describes the poll.
 
 ## The certification_version field

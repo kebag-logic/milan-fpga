@@ -623,6 +623,8 @@ P28 = "PlatPhy.P28TheReadoutReadsItsRegistersBetweenPolls"
 P29 = "PlatPhy.P29AMasterSlaveFaultFlipsThePortType"
 P37 = "PlatPhy.P37AFaultADumpTakesIsThePolls"
 P38 = "PlatPhy.P38TheReasonNamesTheFaultThePollRead"
+P39 = "PlatPhy.P39TheReasonNamesTheFaultTheDumpRead"
+P40 = "PlatPhy.P40ADumpThatCannotReadRegister10HandsNoFault"
 FAULT_READ = ("\t\tif (next == CTRL_PLAT_PHY_IDLE && u < 0xffffu && phy->adv != CTRL_PLAT_PHY_ADV_NONE) {\n"
               "\t\t\tnext = CTRL_PLAT_PHY_FAULT;\n\t\t}\n")
 
@@ -678,6 +680,13 @@ def speeds_mutants(mutant: type) -> tuple:
         m("plat-phy-reason-fault-sticky", PHY, "\t\t\tphy->fault_last = ((u",
           "\t\t\tif (!phy->fault_last)\n\t\t\t\tphy->fault_last = ((u", "platboot1", P38,
           "P38 and no longer once a later FAULT read finds none"),
+        m("plat-phy-reason-ignores-the-dumps-fault", PHY,
+          "if (((uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_GSTAT_FAULT) != 0u || phy->fault_last) {",
+          "if (phy->fault_last) {", "platboot1", P39,
+          "P39 THE REASON names the fault the dump's own read found"),
+        m("plat-phy-dump-fault-unread-taken", PHY, "if (k == CTRL_PLAT_PHY_DUMP_GSTAT && phy->dumped[k] >= 0 &&",
+          "if (k == CTRL_PLAT_PHY_DUMP_GSTAT &&", "platboot1", P40,
+          "P40 a register 10 the dump could not read hands the poll no fault"),
         # THE PREFERENCE (#1032): the fault never read, never flipped, never restarted; the port type not written
         m("plat-phy-fault-unread", PHY, FAULT_READ, "", "platboot1", P29,
           "P29 a configuration fault on a link down flips the port type to multiport"),
