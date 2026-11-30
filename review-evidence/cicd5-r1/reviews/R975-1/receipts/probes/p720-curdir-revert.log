@@ -1,0 +1,79 @@
+[PASS] arm_both_worker_counts_run_each_leg_once_as_the_recipe_did
+[PASS] arm_every_byte_is_replayed_in_recipe_order
+[PASS] arm_a_leg_that_finishes_first_still_prints_second
+[PASS] arm_never_more_than_two_legs_alive
+[PASS] arm_shared_group_is_exclusive_ordered_and_allows_independent_overlap
+[PASS] arm_skipped_group_members_do_not_hide_later_logs
+[PASS] arm_worker_counts_other_than_one_or_two_are_refused
+[PASS] arm_a_failing_leg_fails_the_run_and_stops_later_starts
+[PASS] arm_a_leg_killed_by_a_signal_fails_the_run
+[PASS] arm_a_leg_that_cannot_start_fails_the_run
+[PASS] arm_a_leg_that_prints_fail_and_exits_0_is_not_masked
+[PASS] arm_an_interrupt_kills_every_leg_and_what_it_spawned
+[PASS] arm_a_leg_that_exits_leaves_nothing_it_spawned
+[PASS] arm_an_interrupt_inherited_as_ignored_stays_ignored
+[PASS] arm_the_frame_dump_variable_runs_one_leg_at_a_time
+[PASS] arm_the_runner_adds_no_check_and_no_failure
+[PASS] arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs
+
+17 checks: 17 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-copy-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGINT-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-active
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-repeated
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-SIGTERM-child-exit
+1 backpressure controls: 1 PASS, 0 FAIL
+[PASS] direct-flush-normal-drain
+1 backpressure controls: 1 PASS, 0 FAIL
+[FAIL] make-copy-SIGINT-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-v5ex8kg0/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-copy-SIGINT-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-9x0ug1uy/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-copy-SIGINT-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-z4yzd4c6/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-copy-SIGTERM-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-gcti3a7p/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-copy-SIGTERM-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-hifwna3q/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-copy-SIGTERM-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-5wt6a36j/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-copy-normal-drain: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-0arc4b0o/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-flush-SIGINT-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-oarzc87a/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-flush-SIGINT-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-wqm51dg1/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-flush-SIGINT-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-vytathvo/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-flush-SIGTERM-active: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-lyhd71pa/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-flush-SIGTERM-repeated: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-3kwz6hy8/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-flush-SIGTERM-child-exit: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-vu8aq2f5/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+[FAIL] make-flush-normal-drain: AssertionError: the runner exited with status 2 before the next leg started; its stderr ends: 'Traceback (most recent call last):\n  File "<string>", line 1, in <module>\n    import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])\n                             ~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File "<frozen runpy>", line 293, in run_path\n  File "<frozen runpy>", line 261, in _get_code_from_file\nFileNotFoundError: [Errno 2] No such file or directory: \'/tmp/sim-pool-backpressure-jw30rlmr/nvm_capture_cpu/recipe.py\'\nMakefile:636: *** ../nvm_capture_cpu/recipe.py did not yield CPU_HZ; the AX 1x1 simulation clock could not be derived.  Stop.\n'
+1 backpressure controls: 0 PASS, 1 FAIL
+sim_pool runner tests: 14 of 29 runs FAILED
+leftover processes under this copy:
+none
+wall 24 s
