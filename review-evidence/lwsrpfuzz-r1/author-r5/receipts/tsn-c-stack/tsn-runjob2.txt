@@ -1,0 +1,4 @@
+A corpus took the regenerated seed (seeds/adp/short 82 octets, corpus 82)
+B interrupted job, no artifact anywhere: exit 5; same, while another job's crash- file appeared: exit 5
+probe rc=1
+# case C stops on the probe's own find of the never-created inside/ directory (pipefail); tsn-guard.txt covers it

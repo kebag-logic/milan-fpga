@@ -1,0 +1,17 @@
+CASE symlink-work: rc=2; inside exists: no
+CASE symlink-checkout: rc=2; inside2 exists: no
+CASE warm: rc=0
+  job 846443 pgid 846443
+CASE term-fuzzer: rc=5; stderr: $LANES/tsnfuzz/lwSRP/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-lw-runjob3/work/logs/default-mrpdu-21.log, with no artifact
+  job 846915 pgid 846915
+CASE term-group: rc=5; stderr: $LANES/tsnfuzz/lwSRP/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-lw-runjob3/work/logs/default-mrpdu-22.log, with no artifact
+  libFuzzer seed 22 still running: no
+  job 847661 pgid 847661
+CASE int-group: rc=5; stderr: $LANES/tsnfuzz/lwSRP/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-lw-runjob3/work/logs/default-mrpdu-23.log, with no artifact
+  job 847992 pgid 847992
+CASE foreign-crash: rc=5; stderr: $LANES/tsnfuzz/lwSRP/fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $VALIDATION_STORAGE/tsnfuzz/r5/w-lw-runjob3/work/logs/default-mrpdu-24.log, with no artifact
+CASE reseed: rc=0; corpus copy of mmrp-00 restored: yes
+=== 2026-11-30T06:47:04+01:00 run_job.sh default-mrpdu seed 22 for 120 s, artifacts 22-1796017624-846915-*
+=== 2026-11-30T06:47:10+01:00 run_job.sh default-mrpdu seed 23 for 120 s, artifacts 23-1796017630-847661-*
+=== 2026-11-30T06:47:14+01:00 run_job.sh default-mrpdu seed 24 for 120 s, artifacts 24-1796017634-847992-*
+probe rc=0

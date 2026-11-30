@@ -1,0 +1,5 @@
+# OUTPUT_DIR/mrpdu is 4095 characters and fits; the first seed file, OUTPUT_DIR/mrpdu/msrp-00, does not
+rc=1 stderr: make_seeds: path too long: <OUTPUT_DIR of 4089 characters>/mrpdu/msrp-00
+# OUTPUT_DIR/mrpdu (4097 characters) does not fit
+rc=1 stderr: make_seeds: path too long: <OUTPUT_DIR of 4091 characters>/mrpdu
+probe rc=0

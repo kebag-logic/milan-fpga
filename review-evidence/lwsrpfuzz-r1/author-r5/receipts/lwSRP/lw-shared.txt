@@ -1,0 +1,5 @@
+mmrp plant=no run_job rc=5; sanitizer or invariant reports in its log: 0
+fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $FUZZ_WORK/logs/default-mmrp-31.log, with no artifact
+mvrp plant=yes run_job rc=5; sanitizer or invariant reports in its log: 0
+fuzz/run_job.sh: stopped by a signal while libFuzzer ran; see $FUZZ_WORK/logs/default-mvrp-32.log, with no artifact
+probe rc=0
