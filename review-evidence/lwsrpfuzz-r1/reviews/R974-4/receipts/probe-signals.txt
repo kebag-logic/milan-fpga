@@ -1,0 +1,8 @@
+CASE term-script (TERM to script): rc=5; libFuzzer alive after: no; stderr: CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see FUZZ_WORK/logs/default-mrpdu-41.log 
+CASE int-script (INT to script): rc=5; libFuzzer alive after: no; stderr: CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see FUZZ_WORK/logs/default-mrpdu-42.log 
+CASE term-group (TERM to group): rc=5; libFuzzer alive after: no; stderr: CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see FUZZ_WORK/logs/default-mrpdu-43.log 
+CASE int-group (INT to group): rc=5; libFuzzer alive after: no; stderr: CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see FUZZ_WORK/logs/default-mrpdu-44.log 
+CASE term-fuzzer (TERM to fuzzer): rc=5; libFuzzer alive after: no; stderr: CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see FUZZ_WORK/logs/default-mrpdu-45.log 
+CASE int-fuzzer (INT to fuzzer): rc=5; libFuzzer alive after: no; stderr: CHECKOUT/fuzz/run_job.sh: libFuzzer was interrupted, with no artifact; see FUZZ_WORK/logs/default-mrpdu-46.log 
+CASE term-setup (TERM to script while it waits for the build lock): rc=143; flock waiters left behind: 1; libFuzzer alive after: no; stderr: 
+CASE int-group-setup (INT to group while it waits for the build lock): rc=130; stderr: 
