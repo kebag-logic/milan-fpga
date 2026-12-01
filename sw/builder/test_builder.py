@@ -18325,10 +18325,12 @@ def test_mii_latency_pair() -> None:
     the switch, to milan_datapath. That the plane applies it is the milan_dp speedswitch leg's to show."""
     bad = _mii_pair_findings((ROOT / "sw/litex/milan_soc.py").read_text())
     assert not bad, "gate 1h:\n  " + "\n  ".join(bad)
+    pairs = {}
     for name in ("endstation_ax7101_1x1_tdm8", "endstation_ax7101_8x8"):
         cfg = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"))
         pair = {"GPTP_INGRESS_LAT_MII_NS_P": cfg["gptp"]["ingress_latency_100m_ns"],
                 "GPTP_EGRESS_LAT_MII_NS_P": cfg["gptp"]["egress_latency_100m_ns"]}
+        pairs[name] = tuple(pair.values())
         assert all(pair.values()), f"gate 1h: {name} states a zero 100 Mb/s pair {pair}"
         stated = eb.datapath_params(cfg)
         assert all(stated.get(k) == v for k, v in pair.items()), f"gate 1h: {name} datapath statement {stated}"
@@ -18342,7 +18344,8 @@ def test_mii_latency_pair() -> None:
     words = _load_edited("endstation_arty_4x4", lambda doc: doc["gptp"].update(
         {k: 100 for k in eb.GPTP_LATENCY_100M_KEYS}))
     assert words is not None and "does not switch" in words, f"gate 1h: an Arty config with a pair loaded: {words}"
-    print("  [gate 1h] each AX7101 config states its 100 Mb/s pair (1702 / 568 ns), the argv and the datapath "
+    print("  [gate 1h] each AX7101 config states its 100 Mb/s pair (" + ", ".join(
+        f"{name} {pairs[name][0]} / {pairs[name][1]} ns" for name in pairs) + "), the argv and the datapath "
           "statement carry it, milan_soc.py hands it to milan_datapath with the switch; a missing key and an "
           "Arty's pair are refused")
 
@@ -18358,20 +18361,43 @@ def test_mii_latency_pair_gate_bites() -> None:
 
 #: Gate 1i (#1032, THE MODE's wiring in MilanMAC): each fact in MilanMAC's source, as ast.unparse spells it. The
 #: mode in force drives the PHY's GMII/MII stage and transmit clock select, the datapath's link is the mode's
-#: gated one, the mode change's reset reaches the PHY stage, and the observer takes the mode through its MultiReg.
+#: gated one, and the observer takes the mode through its MultiReg. The mode change's reset window, the whole
+#: argument for the transmit clock select's unguarded switch (docs/design/GMII_MII_MODE.md): MilanMACMode's two
+#: outputs drive MilanMAC's `mode_rst` and `mode_reinit`, `mode_rst` reaches the PHY stage and both of the MAC's
+#: Ethernet domains, and `mode_reinit` both of its sys-side domains.
 MODE_WIRING = (
     ("the PHY stage's mode", "eq", "self.mii_mode.eq(self.mode.mii)"),
     ("the datapath's link", "assign", "link_up_src = self.mode.link_up_o"),
     ("the mode change's reset at the PHY stage", "ext_reset", "self.eth_rst | self.mode_rst"),
     ("the observer's mode", "call", "MultiReg(self.mii_mode, obs_mii, odomain='maceth_tx')"),
+    ("the mode change's reset, driven", "eq", "self.mode_rst.eq(self.mode.mode_rst)"),
+    ("the mode change's sys-side hold, driven", "eq", "self.mode_reinit.eq(self.mode.mode_reinit)"),
+    ("the mode change's reset at the MAC's transmit side", "areset",
+     "ResetSignal('eth_tx') | self.eth_rst | self.mode_rst"),
+    ("the mode change's reset at the MAC's receive side", "areset",
+     "ResetSignal('eth_rx') | self.eth_rst | self.mode_rst"),
+    ("the mode change's sys-side hold at the MAC's sys side", "areset",
+     "ResetSignal('sys') | self.reinit | self.mode_reinit"),
+    ("the mode change's sys-side hold at the MAC's datapath side", "areset",
+     "ResetSignal(milan_cd) | self.reinit | self.mode_reinit"),
 )
-#: Four defects of that wiring, each a cut the gate must name.
+#: Ten defects of that wiring, each a cut the gate must name.
 MODE_WIRING_MUTATIONS = (
     ("                self.mii_mode.eq(self.mode.mii),\n", "", "the PHY stage's mode"),
     ("            link_up_src = self.mode.link_up_o\n", "", "the datapath's link"),
     ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)", "the mode change's reset"),
     ("            self.specials += MultiReg(self.mii_mode, obs_mii, odomain=\"maceth_tx\")\n", "            pass\n",
      "the observer's mode"),
+    ("                self.mode_rst.eq(self.mode.mode_rst),\n", "", "the mode change's reset, driven"),
+    ("                self.mode_reinit.eq(self.mode.mode_reinit),\n", "", "the mode change's sys-side hold, driven"),
+    ('ResetSignal("eth_tx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_tx") | self.eth_rst)',
+     "the mode change's reset at the MAC's transmit side"),
+    ('ResetSignal("eth_rx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_rx") | self.eth_rst)',
+     "the mode change's reset at the MAC's receive side"),
+    ('ResetSignal("sys") | self.reinit | self.mode_reinit)', 'ResetSignal("sys") | self.reinit)',
+     "the mode change's sys-side hold at the MAC's sys side"),
+    ("ResetSignal(milan_cd) | self.reinit | self.mode_reinit)", "ResetSignal(milan_cd) | self.reinit)",
+     "the mode change's sys-side hold at the MAC's datapath side"),
 )
 
 
@@ -18384,7 +18410,9 @@ def _mode_wiring_findings(soc: str) -> list[str]:
     assigns = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Assign)]
     resets = [ast.unparse(k.value) for n in ast.walk(mac) if isinstance(n, ast.Call)
               for k in n.keywords if k.arg == "ext_reset"]
-    found = {"eq": calls, "call": calls, "assign": assigns, "ext_reset": resets}
+    aresets = [ast.unparse(n.args[1]) for n in ast.walk(mac) if isinstance(n, ast.Call)
+               and ast.unparse(n.func) == "AsyncResetSynchronizer" and len(n.args) == 2]
+    found = {"eq": calls, "call": calls, "assign": assigns, "ext_reset": resets, "areset": aresets}
     return [f"MilanMAC does not wire {what} ({spelling})" for what, kind, spelling in MODE_WIRING
             if spelling not in found[kind]]
 
@@ -18394,17 +18422,18 @@ def test_mode_wiring() -> None:
 
     WHY. MilanMACMode switches the GMII/MII mode inside a reset window and gates the link it shows the datapath
     on the mode in force; test_milan_gmii_mii.py simulates it, and the stages, alone. Their use in MilanMAC is
-    four statements, and no simulation elaborates MilanMAC (its PHY's transmit clock select is a BUFGCTRL
+    ten statements, and no simulation elaborates MilanMAC (its PHY's transmit clock select is a BUFGCTRL
     instance), so this gate holds each statement by its parsed form: a mode never driven to the PHY stage, a
-    datapath link not gated by the mode, a mode change that does not reset the PHY stage, or an observer that
-    never takes the mode would each leave every simulation green and the bench in the wrong mode."""
+    datapath link not gated by the mode, an observer that never takes the mode, or a mode change whose reset
+    window is never driven or misses the PHY stage or one of the MAC's four domains would each leave every
+    simulation green, and the bench in the wrong mode or switching its transmit clock under live state."""
     bad = _mode_wiring_findings((ROOT / "sw/litex/milan_soc.py").read_text())
     assert not bad, "gate 1i:\n  " + "\n  ".join(bad)
     print(f"  [gate 1i] MilanMAC wires THE MODE: {', '.join(what for what, _kind, _sp in MODE_WIRING)}")
 
 
 def test_mode_wiring_gate_bites() -> None:
-    """Gate 1i negative controls: each of the four defects turns it red, naming its fact."""
+    """Gate 1i negative controls: each of the ten defects turns it red, naming its fact."""
     soc = (ROOT / "sw/litex/milan_soc.py").read_text()
     for old, new, words in MODE_WIRING_MUTATIONS:
         assert soc.count(old) == 1, f"gate 1i mutation: anchor {old!r} moved"
