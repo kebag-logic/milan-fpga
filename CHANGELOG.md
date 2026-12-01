@@ -136,6 +136,9 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - Outside the fault case, a half-duplex link is a fault.
 - It is never published up.
 - The poll then writes register 4 again and restarts.
+- On a link published up, its loss replaces that restart.
+- So do THE OUTCOME's and BMCR's, though counted.
+- `renegotiations` counts judgements, not restarts taken.
 - A MASTER-SLAVE fault a readout takes is the poll's.
 - `milan_phy` is matched whole; a longer line is refused.
 - The plane's shape follows the published speed alone.
@@ -151,9 +154,11 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - One acknowledged read without its bit is the fault case.
 - The PHY is then taken for a 10/100 PHY.
 - Its own resolution is published, 10 Mb/s up included.
-- That lasts until the next published link loss.
-- A bit-8 misread while verified is a second case.
+- That lasts until the next published link loss or arm.
+- One misread while verified is a second case.
+- It may hit register 1, 9, 10 or 15.
 - One wrong word follows: down, or 100 Mb/s up.
+- SRP admits at 100 Mb/s while that word stands.
 - A follow-up issue owns both fixes.
 - Builder gate 1i now holds the reset window too.
 - The 8x8 images ledger half a tile more.

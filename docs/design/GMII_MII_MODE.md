@@ -119,6 +119,11 @@ A bare `:N` below is a line of that file.
 `adv` is THE ADVERTISEMENT's state (`ctrl_plat_phy.h:269-273`).
 `ADV_OWED` is its owed bit; `ADV_NONE` is the 10/100 class.
 
+The probes cited below drive this file on the host PHY model.
+They are PR #1036's review evidence, not tests in the tree.
+Their sources are on the branch `labcompose-review-evidence`.
+A path `probe/...` below is under `review-evidence/labcompose-r1/author-r7/`.
+
 #### When the advertisement is owed
 
 Every site that sets, keeps or clears `ADV_OWED`:
@@ -126,19 +131,49 @@ Every site that sets, keeps or clears `ADV_OWED`:
 | Site | Code | What it does |
 |---|---|---|
 | `:42`, the arm | `phy->adv = CTRL_PLAT_PHY_ADV_OWED;` | sets it at boot and at a CPU reset (`ctrl_plat.c:466`) |
-| `:169-170`, `publish()` | `if ((phy->published & ~word & CTRL_PLAT_PHY_LINK_UP) != 0u) {`, then `phy->adv = CTRL_PLAT_PHY_ADV_OWED;` | sets it on a published loss, in or out of the class |
-| `:156-158`, `renegotiate()` | `phy->adv = CTRL_PLAT_PHY_ADV_OWED \| CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | sets it with its restart; `:377-378` calls it for the next four rows |
+| `:169-170`, `publish()` | `if ((phy->published & ~word & CTRL_PLAT_PHY_LINK_UP) != 0u) {`, then `phy->adv = CTRL_PLAT_PHY_ADV_OWED;` | sets it on a published loss, in or out of the class; drops a restart the same poll owed ([below](#a-judgement-on-a-published-link)) |
+| `:156-158`, `renegotiate()` | `phy->adv = CTRL_PLAT_PHY_ADV_OWED \| CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | sets it with its restart, and counts the judgement (`:159-161`); `:377-378` calls it for the next four rows |
 | `:244-249`, THE PREFERENCE | `if (v >= 0 && phy->fault_last) {` | a MASTER-SLAVE fault; the stage runs only outside the class (`:231-232`) |
 | `:258-259`, BMCR | `if (v >= 0 && phy->adv != CTRL_PLAT_PHY_ADV_NONE && !negotiating(u)) {` | a forced, isolated or resetting PHY, outside the class |
-| `:340-341`, THE OUTCOME | `if (next != CTRL_PLAT_PHY_IDLE && phy->adv == 0u && below(phy) == 0u) {` | no 1000BASE-T mode under a verified advertisement |
-| `:352-354`, THE OUTCOME | `if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {` | not 100BASE-TX full duplex under a verified advertisement |
-| `:373-375`, THE FULL DUPLEX RULE | `phy->adv = CTRL_PLAT_PHY_ADV_OWED \| CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | sets it on a link up in a mode not named, outside the class |
+| `:340-341`, THE OUTCOME | `if (next != CTRL_PLAT_PHY_IDLE && phy->adv == 0u && below(phy) == 0u) {` | no 1000BASE-T mode under a verified advertisement, on a MAC that runs at 1000 Mb/s alone |
+| `:352-354`, THE OUTCOME | `if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {` | not 100BASE-TX full duplex under a verified advertisement, where the MAC runs at 100 Mb/s too |
+| `:373-375`, THE FULL DUPLEX RULE | `phy->adv = CTRL_PLAT_PHY_ADV_OWED \| CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | sets it with its restart on a link up in a mode not named, outside the class; not counted |
 | `:284-285`, register 15 | `if (v < 0 \|\| phy->adv == CTRL_PLAT_PHY_ADV_NONE) {` | keeps it when the read is unacknowledged |
 | `:298-299`, the reads before the writes | `if (phy->local < 0 \|\| phy->gig < 0 \|\| v < 0) {` | keeps it when one is unacknowledged |
 | `:316`, the restart | `phy->adv &= (uint8_t)~CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | keeps it, clearing the restart's bit alone |
 | `:323-324`, the read-back | `if (phy->local >= 0 && v >= 0 && advertised(phy, (uint32_t)phy->local, u)) {`, then `phy->adv = 0u;` | clears it when registers 4 and 9 read back; else keeps it |
 | `:281-282`, register 15 | `phy->adv = CTRL_PLAT_PHY_ADV_NONE;` | clears it: the class, decided |
 | `:361-362`, BMSR | `phy->adv = CTRL_PLAT_PHY_ADV_NONE;` | clears it: the class, decided |
+
+#### A judgement on a published link
+
+Four checks judge the negotiation in force and owe a restart.
+They are THE PREFERENCE, BMCR, THE OUTCOME and THE FULL DUPLEX RULE.
+Each owes it before the poll's word is published (`:373-381`).
+A judgement on a link published up publishes a loss.
+`publish()` then sets `adv` to `ADV_OWED` alone (`:169-170`).
+That drops `ADV_RENEGOTIATE`, the restart's bit.
+So the loss it publishes replaces its restart.
+The next poll owes the advertisement as after any loss.
+It restarts only where the PHY does not hold it (`:310-312`).
+A PHY truly forced, isolated or resetting is restarted then.
+
+`renegotiations` counts the judgement all the same (`:159-161`).
+It counts judgements that owed a restart, not restarts taken.
+THE FULL DUPLEX RULE's judgement is not counted (`:375`).
+
+THE PREFERENCE's judgement also flips the port type (`:245`).
+Register 9 as read then names the old one (`:143`).
+So the PHY does not hold the advertisement, and restarts.
+
+The probes show the replaced restart.
+Each misread once on a verified link, published up.
+In `probe/x53_misread.cpp`, cases C, D, E and K judge by THE OUTCOME.
+Each shows `renegotiations` 1 and no restart taken.
+`probe/x54_misread.cpp` adds BMCR (case O).
+It adds THE FULL DUPLEX RULE too (cases N and N2).
+Its case P holds BMCR forced instead.
+There the next poll takes the restart.
 
 #### When the class is decided
 
@@ -152,7 +187,7 @@ It is decided only while `ADV_OWED` is set (`:360`).
 
 So every poll while it is owed decides again.
 That is after the arm and after a published loss.
-It is after each restart a row of the table owes.
+It is after each judgement a row of the table owes.
 It is each poll after an unacknowledged read or a failed read-back.
 
 #### What register 4 holds at a decision
@@ -202,8 +237,7 @@ What the PHY can negotiate follows from registers 4 and 9:
 Under the written advertisement, both resolutions give codes 2 and 1 alone.
 Both are full duplex (`:330-336`, `:348`).
 
-Probe X50 shows both rows, on each bus, from either read.
-It is PR #1036's round-5 review probe, on the host model.
+`probe/x50_probe.cpp` shows both rows, on each bus, from either read.
 At boot it read register 4 as 0x01e1 and published word 9.
 After a loss from a verified link it read 0x0001 or 0x0101.
 Every word it published then was 0.
@@ -223,26 +257,67 @@ A link never published up publishes no loss.
 So while the PHY and partner share no mode, it holds.
 A later link is published up in the class.
 Its loss owes the advertisement again.
-The host probe X51 of PR #1036's round 6 shows this.
+`probe/x51_probe.cpp` shows this.
 Twenty polls with no link kept the class, on each bus.
 
 #### A misread while the advertisement is verified
 
 With the advertisement verified, no read decides the class (`:360`).
-BMSR's bit 8 still picks the poll's path (`:265`).
-Without it, the poll resolves from registers 4 and 5 alone (`:348`).
+Take a 1000BASE-T full duplex link, published up as word 13.
+Each poll then reads five registers, in order: 1, 0, 15, 9, 10.
+That is STATUS, CONTROL, EXTENDED, GIG_LOCAL and GIG_PEER.
+One acknowledged misread of one of them can change the word.
 
-- On a 1000 Mb/s MAC, register 4 names no mode below 1000 Mb/s.
-- That poll publishes down: a loss, so the advertisement is owed.
-- On a MAC that runs at 100 Mb/s too, it can publish code 1.
-- That takes a partner offering 100BASE-TX full duplex.
-- The PHY still runs 1000BASE-T then.
-- The MAC runs MII at the wrong rate until the next poll.
-- The next poll that reads bit 8 publishes code 2 again.
+Four misreads leave the 1000BASE-T resolution for the base page's:
 
-Both rules agree on those words, so the shape matches the mode.
-The host probe X52 of PR #1036's round 6 shows both.
-Its words were `0 13` and `11 13`.
+- BMSR without bit 8 (`:265`);
+- register 15 without its 1000BASE-T bits (`:270-271`);
+- register 9 without 1000BASE-T full duplex, GIG_PEER's `local` (`:330-334`);
+- register 10 without the partner's 1000BASE-T bits (`:330-334`).
+
+Their outcomes:
+
+| MAC | Misread | Path | Word | Counted |
+|---|---|---|---|---|
+| 1000 Mb/s alone | BMSR bit 8, or register 15 | PEER: register 4 names no mode below 1000 Mb/s (`:348`) | 0, a loss | no |
+| 1000 Mb/s alone | register 9 or 10 | THE OUTCOME (`:340-341`), then PEER | 0, a loss | yes |
+| also 100 Mb/s, partner offering 100BASE-TX full duplex | any of the four | PEER (`:348`) | 11, 100 Mb/s up | no |
+| also 100 Mb/s, partner without it | any of the four | THE OUTCOME (`:352-354`) | 0, a loss | yes |
+
+The next poll reads true and publishes 13 again.
+A loss here owes the advertisement (`:169-170`).
+The PHY holds it, so no restart is taken (`:310-312`).
+A counted one is a [judgement on a published link](#a-judgement-on-a-published-link).
+
+The other misreads on this path publish a loss, or nothing:
+
+| Register | Misread | Path | Counted |
+|---|---|---|---|
+| 1 | link status (bit 2) clear | the latched loss (`:220-221`); the same poll publishes 13 again | no |
+| 1 | autonegotiation complete (bit 5) clear | CONTROL ends the poll down (`:257`, `:264`) | no |
+| 1 | all ones | the poll ends down (`:230`) | no |
+| 0 | not negotiating | BMCR (`:258-259`) | yes |
+| 9 | 1000BASE-T half duplex alone | THE FULL DUPLEX RULE (`:373-375`) | no |
+| 10 | the MASTER-SLAVE fault (bit 15) set | GIG_PEER ends the poll down (`:332`) | no |
+| any of the five | unacknowledged | the poll ends down (`:230`, `:257`, `:270`, `:331-332`) | no |
+
+A read wrong in several bits takes the first path reached.
+BMSR without bits 2 and 8 both decides the class (`:220-221`, `:360-362`).
+That is [the fault case](#when-the-class-is-decided), from a verified link.
+
+Both rules agree on words 0, 11 and 13.
+So the shape matches the mode on every word here.
+
+Word 11 is a speed change with no loss before it.
+The PHY still runs 1000BASE-T; the MAC runs MII meanwhile.
+SRP's admission follows the published rate (`ctrl_plat.c:571-577`).
+While 11 stands, it runs at 100 Mb/s.
+An admission pass then judges talkers against 75 Mb/s (`srp_mbx.c:464-465`).
+The return to 13 is a second change, with no loss either.
+
+`probe/x52_probe.cpp` first showed BMSR bit 8's words, `0 13` and `11 13`.
+`probe/x53_misread.cpp` adds registers 9, 10 and 15.
+`probe/x54_misread.cpp` covers every row of both tables.
 
 #### Not in this release
 
