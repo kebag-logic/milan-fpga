@@ -1264,6 +1264,8 @@
       "notes": [
         "These bits mirror the LiteX `milan_mac_link_status` CSR.",
         "Its reset: full duplex, gigabit on GMII. MII resets to 100 Mb/s.",
+        "The AX7101 MAC runs at 1000 and 100 Mb/s.",
+        "It follows the speed last published up (#1032).",
         "The link bit resets up on the all-fabric image.",
         "So that word reads `0x0000000D` on the AX7101 until firmware writes.",
         "Where firmware owns the PHY, it resets down (#972).",

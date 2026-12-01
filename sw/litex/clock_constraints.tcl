@@ -58,10 +58,15 @@ proc kl_servo_reset_sync_constraints {milan_net} {
     puts "CONSTRAINTS: servo reset synchronizer from=$src to=$dst cut=$pin"
 }
 
-proc milan_eth_constraints {eth_port part_nets other_nets} {
-    set eth [get_clocks -of_objects [get_ports $eth_port]]
-    if {[llength $eth] != 1} {
-        error "CONSTRAINTS: expected one clock on port $eth_port, got $eth"
+proc milan_eth_constraints {eth_ports part_nets other_nets} {
+    # One clock a port: RXC, and TX_CLK where it clocks the transmit domain too (#1032)
+    set eth {}
+    foreach eth_port $eth_ports {
+        set clock [get_clocks -of_objects [get_ports $eth_port]]
+        if {[llength $clock] != 1} {
+            error "CONSTRAINTS: expected one clock on port $eth_port, got $clock"
+        }
+        lappend eth $clock
     }
     set part {}
     foreach net $part_nets {lappend part [kl_net_clock $net]}
@@ -74,10 +79,15 @@ proc milan_eth_constraints {eth_port part_nets other_nets} {
     set eth_mr {}; set part_mr {}; set other_mr {}
     foreach cell [get_cells -hierarchical -quiet -filter {mr_ff == TRUE}] {
         set clocks [get_clocks -of_objects [get_pins -of_objects $cell -filter {IS_CLOCK == 1}]]
-        if {[llength $clocks] != 1} {
+        # a transmit-domain register under the GMII/MII PHY sees RXC and TX_CLK, both Ethernet clocks
+        set all_eth [expr {[llength $clocks] > 0}]
+        foreach clock $clocks {
+            if {$clock ni $eth} {set all_eth 0}
+        }
+        if {!$all_eth && [llength $clocks] != 1} {
             error "CONSTRAINTS: expected one MultiReg clock for $cell, got $clocks"
         }
-        if {$clocks in $eth} {
+        if {$all_eth} {
             lappend eth_mr $cell
         } elseif {$clocks in $part} {
             lappend part_mr $cell

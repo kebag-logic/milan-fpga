@@ -787,7 +787,7 @@ verdicts and for check counts.
 | [`tb/verilator/gptp_plane`](../../tb/verilator/gptp_plane) | the plane's servo closed over the REAL `timestamp_counter`: an engine rate write becomes a counter addend and a phase write becomes a step |
 | [`tb/verilator/gptp_shadow`](../../tb/verilator/gptp_shadow) | the plane slice: RX tap, TX lane, pairing, publication, and since #360 the ledger's own laws - a record that is not this frame's, the seal that waits for the observer's echo, an aged head that is not retired, and the recovery demand that only a completed episode discharges. `make` runs the suite then `mutants.py`, which also RECORDS the defects this slice cannot see and where each is carried instead |
 | [`tb/verilator/gptp_tables`](../../tb/verilator/gptp_tables) | **#640 lane M7**: the five plane tables that changed storage form - the two frame FIFOs' lane fields, and the egress ledger, result queue and timer deadlines in distributed RAM - each compared every cycle, inside the real slice, with a reference in its previous form, under a protocol peer and a seeded mix of bursts, stalls, held records and warm resets. A test-only slow-engine phase holds results in their queue, and every transmit lane count 0 to 8 is driven through the plane's decode. A value census prints each column's distinct values; a column with one value must be declared, with its reason, in `one_valued.tsv`, from which `scripts/gen_one_valued_table.py` writes the README's limits table. `make` checks that table, runs the suite, then `mutants.py`, which plants a wrong depth, a wrong read latency and an index alias in each table, plus a result written at the queue's head, odd lane counts decoded short, one undeclared column of each table stuck at one value and four wrong declaration lists, and requires each control's own named check to fail |
-| [`tb/verilator/gptp_txts`](../../tb/verilator/gptp_txts) | **the gPTP egress timestamp closed loop** (#360): the donor engine, the plane, the ledger, the PHC, the launch observer, the link guard and the SHIPPING MAC TRANSMIT CHAIN, converted from `sw/litex/milan_soc.py` by `sw/litex/gen_mac_tx_model.py`. It grades the time the plane returns against an independent oracle that counts octets at the PADS, at the product's 125:50 clock ratio with a swept phase, and measures the retired capture in the same run. It runs again over the MII stages at 25 MHz (#829). `make` runs the suite on both shapes then `mutants.py`; a stale converted chain is a red before anything is compiled |
+| [`tb/verilator/gptp_txts`](../../tb/verilator/gptp_txts) | **the gPTP egress timestamp closed loop** (#360): the donor engine, the plane, the ledger, the PHC, the launch observer, the link guard and the SHIPPING MAC TRANSMIT CHAIN, converted from `sw/litex/milan_soc.py` by `sw/litex/gen_mac_tx_model.py`. It grades the time the plane returns against an independent oracle that counts octets at the PADS, at the product's 125:50 clock ratio with a swept phase, and measures the retired capture in the same run. It runs again over the MII stages at 25 MHz (#829), and over the AX7101's switching GMII/MII chain at 1 Gb/s and at 100 Mb/s with the plane and observer armed to switch (`run-switch`, #1032). `make` runs the suite on every shape then `mutants.py`, whose switch controls skip the speed switch in the plane and in the observer; a stale converted chain is a red before anything is compiled |
 | [`tb/verilator/i2spb`](../../tb/verilator/i2spb) | — |
 | [`tb/verilator/ifg`](../../tb/verilator/ifg) | — |
 | [`tb/verilator/lat_history_ring`](../../tb/verilator/lat_history_ring) | — |
@@ -929,6 +929,15 @@ a half-depth array, an 8-beat crossing, a one-sided MAC reset, a CSR crossing
 in the MAC reinit domain, a read port one entry ahead, `MilanMAC` without its
 storage call, and arrays that register their read address. Each must fail its
 named check.
+
+`test_milan_gmii_mii.py` (#1032) checks the AX7101's GMII/MII stages and
+THE MODE in migen's simulator
+([GMII_MII_MODE.md](../design/GMII_MII_MODE.md)). The GMII stages must equal
+LiteEth's on the same pads (G1, G2). MII sends and takes each octet as two
+nibbles, low first (M1, M2, IEEE 802.3 22.2.3). THE MODE runs its three-phase
+reset window and holds the mode across a published link-down (S1, S2).
+`--self-test` plants eight defects in a copy of `milan_gmii_mii.py`, each
+caught by its named check. `run_litex_sims.sh` runs it.
 
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a

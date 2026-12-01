@@ -15,10 +15,15 @@
             with its planted controls (plat_trace.py);
   platmap   ctrl_plat_gen.py's bus map and the PHY's rows (#919): all three
             give their addresses, none gives 0 for each (no MDIO, so the poll
-            arms nothing), some but not all are refused, naming what is missing.
+            arms nothing), some but not all are refused, naming what is missing;
+            and THE SPEEDS' constant (#1032): the SoC's own spelling of it turns
+            CTRL_PLAT_MAC_100 on, its absence off, the SoC states it once and on
+            the MII-capable MAC alone, and the image's main() hands the boot the
+            map's PHY bus (plat_main_probe.c).
 """
 from __future__ import annotations
 
+import ast
 import dataclasses
 import os
 import sys
@@ -240,17 +245,94 @@ PHY_MAP = (("milan_mac_phy_mdio_w", "CTRL_PLAT_PHY_MDIO_W"), ("milan_mac_phy_mdi
            ("milan_mac_link_status", "CTRL_PLAT_LINK_STATUS"))
 
 
+#: The map header the image includes (ctrl_plat_main.c), as map_run writes it.
+MAP_HEADER = "ctrl_plat_map_gen.h"
+#: The SoC whose csr.csv carries THE SPEEDS' constant (#1032), and the PHY model whose MAC runs at 100 Mb/s as
+#: well as 1000 (milan_soc.py's _BOARD_PHY_MODEL).
+SOC = ROOT / "sw/litex/milan_soc.py"
+MII_CAPABLE = "gmii_mii"
+
+
 def map_run(tree: Tree, rows: list[str], out: Path) -> tuple[int, str, dict[str, int]]:
-    """ctrl_plat_gen.py map on a csr.csv of `rows`: its exit status, its stderr and each macro it defined."""
+    """ctrl_plat_gen.py map on a csr.csv of `rows`: its exit status, its stderr and each macro it defined, an
+    address or a flag (CTRL_PLAT_MAC_100's 0u or 1u)."""
     out.mkdir(parents=True, exist_ok=True)
     (out / "csr.csv").write_text("\n".join(rows) + "\n")
     res = run([sys.executable, "-B", str(tree.src / "plat/ctrl_plat_gen.py"), "map", str(out / "csr.csv"),
-               "-o", str(out / "map.h")])
-    header = (out / "map.h").read_text() if res.returncode == 0 else ""
+               "-o", str(out / MAP_HEADER)])
+    header = (out / MAP_HEADER).read_text() if res.returncode == 0 else ""
     words = (ln.split() for ln in header.splitlines())
-    defined = {w[1]: int(w[2].rstrip("u"), 16) for w in words
-               if len(w) == 3 and w[0] == "#define" and w[2].startswith("0x")}
+    defined = {w[1]: int(w[2].rstrip("u"), 0) for w in words
+               if len(w) == 3 and w[0] == "#define" and w[2].rstrip("u").isalnum()}
     return res.returncode, res.stderr, defined
+
+
+def speed_constants(soc: str) -> list[tuple[str, str]]:
+    """Each MILAN_MAC_ constant milan_soc.py adds to its csr.csv (add_constant), with the condition of the `if` it is
+    stated under ('' for none). LiteX writes a constant's name into csr.csv in lower case."""
+    found: list[tuple[str, str]] = []
+
+    def visit(node: ast.AST, guard: str) -> None:
+        """Collect the constants under `node`, `guard` the condition they are stated under."""
+        if isinstance(node, ast.If):
+            for child in node.body:
+                visit(child, ast.unparse(node.test))
+            for child in node.orelse:
+                visit(child, f"not ({ast.unparse(node.test)})")
+            return
+        if (isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "add_constant" and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and str(node.args[0].value).upper().startswith("MILAN_MAC_")):
+            found.append((str(node.args[0].value), guard))
+        for child in ast.iter_child_nodes(node):
+            visit(child, guard)
+
+    visit(ast.parse(soc), "")
+    return found
+
+
+def speed_constant_findings(soc: str) -> list[str]:
+    """THE SPEEDS' constant stated once, on the MII-capable MAC alone: a second, or one on every MAC, would turn
+    100BASE-TX on where the MAC runs at 1000 Mb/s alone."""
+    found = speed_constants(soc)
+    if len(found) != 1:
+        return [f"{len(found)} MAC speed constants: {found}"]
+    name, guard = found[0]
+    if repr(MII_CAPABLE) not in guard or guard.startswith("not "):
+        return [f"{name} is stated under {guard or 'no condition'}, not the {MII_CAPABLE} MAC alone"]
+    return []
+
+
+def image_bus(tree: Tree, map_dir: Path, out: Path) -> tuple[dict[str, int], str]:
+    """The PHY bus ctrl_plat_main.c's main() hands ctrl_plat_boot(), built on the map header in `map_dir` and run on
+    the host to its boot (plat_main_probe.c): each field, or none and why."""
+    from ctrl_arms import lwsrp_pin
+    from srp_arms import prepared
+    variant, inc = prepared(tree, 1, out, SHIPPING)
+    inc = [f"-I{map_dir}", *inc, *(f"-I{variant / d}" for d in ("aecp", "plat")), *generated(tree, SHIPPING, out)]
+    lw = ROOT / "third_party/lwSRP"
+    lwsrp_pin(lw)
+    inc += ["-DLWSRP_MILAN=1", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}", f"-I{NVM_DIR / 'plat'}"]
+    try:
+        objs = fw_gtest.compile_c(tree.build, (*C_FLAGS, "-Dmain=ctrl_plat_image_main"), inc,
+                                  [tree.src / "plat/ctrl_plat_main.c"], out / "main", measured=False)
+        objs += fw_gtest.compile_c(tree.build, C_FLAGS, inc, [HERE / "plat_main_probe.c"], out / "probe",
+                                   measured=False)
+        exe = fw_gtest.link(tree.build, objs, out / "plat_main_probe")
+    except fw_gtest.BuildError as exc:
+        return {}, str(exc)
+    res = run([str(exe)])
+    words = res.stdout.split()
+    if res.returncode or not words or words[0] != "PHY_BUS":
+        return {}, f"exit {res.returncode}: {res.stdout}{res.stderr}"
+    return {key: int(value, 0) for key, value in (w.split("=") for w in words[1:])}, ""
+
+
+def bus_is_map(bus: dict[str, int], defined: dict[str, int]) -> bool:
+    """The image's PHY bus is the map's: the MDIO pair, the link-status word and CTRL_PLAT_MAC_100."""
+    return bool(bus) and all(bus.get(field) == defined.get(macro) for field, macro in (
+        ("mdio_w", "CTRL_PLAT_PHY_MDIO_W"), ("mdio_r", "CTRL_PLAT_PHY_MDIO_R"),
+        ("link_status", "CTRL_PLAT_LINK_STATUS"), ("mac_100", "CTRL_PLAT_MAC_100")))
 
 
 def arm_platmap(tree: Tree) -> Outcome:
@@ -270,11 +352,39 @@ def arm_platmap(tree: Tree) -> Outcome:
         rc, err, _ = map_run(tree, [ln for ln in fixture if ln.split(",")[1] != missing], out / f"no-{missing}")
         checks.append(("PlatMap.M3SomeRowsAreRefused", rc == 2 and missing in err,
                        f"M3 some but not all of the PHY's rows are refused, naming {missing} (exit {rc})"))
+    checks += speed_checks(tree, fixture, out)
     failures = sum(not ok for _, ok, _ in checks)
     log = [f"  [{'PASS' if ok else 'FAIL'}] {test}: {words}" for test, ok, words in checks]
     log += [f"== ctrl split platform bus map: checks: {len(checks)}   failures: {failures} ==",
             f"RESULT: {'FAIL' if failures else 'PASS'}"]
     return Outcome("platmap", 1 if failures else 0, "\n".join(log))
+
+
+def speed_checks(tree: Tree, fixture: list[str], out: Path) -> list[tuple[str, bool, str]]:
+    """THE SPEEDS' chain (#1032), milan_soc.py's constant through csr.csv and the generator to the image's bus: the
+    SoC's own spelling of it on the fixture turns CTRL_PLAT_MAC_100 on, the fixture alone leaves it off; the SoC
+    states it once, on the MII-capable MAC alone, a second unconditional one refused (the check's own control);
+    and the image's main() hands the boot each map's PHY bus."""
+    soc = SOC.read_text(encoding="utf-8")
+    stated = speed_constants(soc)
+    row = f"constant,{stated[0][0].lower()},None,," if stated else ""
+    rc_on, _, on = map_run(tree, [*fixture, row] if row else fixture, out / "mac100")
+    rc_off, _, off = map_run(tree, fixture, out / "mac1000")
+    checks = [("PlatMap.M4TheSocsSpeedConstantTurnsOn100", bool(row) and rc_on == 0 and rc_off == 0
+               and on.get("CTRL_PLAT_MAC_100") == 1 and off.get("CTRL_PLAT_MAC_100") == 0,
+               f"M4 the SoC's speed constant turns CTRL_PLAT_MAC_100 on, its absence off ({row or 'none stated'}, "
+               f"exit {rc_on}/{rc_off}, {on.get('CTRL_PLAT_MAC_100')}/{off.get('CTRL_PLAT_MAC_100')})")]
+    findings = speed_constant_findings(soc)
+    unconditional = speed_constant_findings(soc + '\nsoc.add_constant("MILAN_MAC_100M")\n')
+    checks.append(("PlatMap.M5TheSocStatesTheConstantOnTheMiiMacAlone", not findings and bool(unconditional),
+                   f"M5 milan_soc.py states the speed constant once, on the {MII_CAPABLE} MAC alone "
+                   f"({findings or 'so'}; its control, a second unconditional one, refused: {unconditional})"))
+    for label, defined in (("mac100", on), ("mac1000", off)):
+        bus, why = image_bus(tree, out / label, out / f"image-{label}")
+        checks.append(("PlatMap.M6TheImageHandsTheBootTheMapsPhyBus", bus_is_map(bus, defined),
+                       f"M6 the image hands the boot the map's PHY bus, CTRL_PLAT_MAC_100 among it, {label} "
+                       f"(bus {bus or why[:400]}, map {defined.get('CTRL_PLAT_MAC_100')})"))
+    return checks
 
 
 def all_arms(tree: Tree, require_rv32: bool) -> list[Outcome]:

@@ -18236,10 +18236,11 @@ def test_reboot_egress_statement() -> None:
     stated = eb.reboot_mac_statement(cfg)
     #: 564 beats of buffering at 8 octets, 61 frames at 84 octets of
     #: framing, one envelope frame on the line (docs/design/REBOOT_RESET.md)
+    #: #1032: the AX7101's MAC also runs at 100 Mb/s, its slowest rate, and states the plane's switch with it
     assert stated == {"REBOOT_MAC_TX_OCTETS_P": 564 * 8 + 61 * 84 + 2020,
-                      "REBOOT_MAC_MIN_MBPS_P": 1000}, f"gate 1f: {stated}"
+                      "REBOOT_MAC_MIN_MBPS_P": 100, "GPTP_MII_SWITCH_P": 1}, f"gate 1f: {stated}"
     print("  [gate 1f] MilanMAC states its transmit side from the depths its "
-          "FIFOs are built with (11,656 octets at 1,000 Mb/s on the AX7101), "
+          "FIFOs are built with (11,656 octets at 100 Mb/s on the AX7101), "
           "and flips its reset-less frame-end toggle in eth_tx on phy.sink's "
           "last octet; the no-MAC stub ties the toggle off")
 
@@ -18273,6 +18274,181 @@ def test_reboot_egress_statement_gate_bites() -> None:
           f"{len(REBOOT_EGRESS_MUTATIONS)} cuts rejected, each naming its fact")
 
 
+#: Gate 1h (#1032, THE 100 Mb/s PAIR): the wiring milan_soc.py must carry, each fragment once: the argv hands the
+#: SoC both values, the SoC hands them to the MAC, and the MAC states them to milan_datapath with the switch.
+MII_PAIR_WIRING = (
+    "                   gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,\n",
+    "                   gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,\n",
+    "                                          mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns),\n",
+    "            **_mii_latency_params(phy_model, mii_latency_ns),\n",
+    '    return {name: value for name, value in (("p_GPTP_INGRESS_LAT_MII_NS_P", ingress),\n'
+    '                                            ("p_GPTP_EGRESS_LAT_MII_NS_P", egress)) if value}\n',
+)
+#: Each cut moves one of those facts; gate 1h must name it.
+MII_PAIR_MUTATIONS = (
+    ("            **_mii_latency_params(phy_model, mii_latency_ns),\n", ""),
+    ("mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns)",
+     "mii_latency_ns=(gptp_egress_lat_mii_ns, gptp_ingress_lat_mii_ns)"),
+    ("gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,", "gptp_ingress_lat_mii_ns=0,"),
+    ('("p_GPTP_EGRESS_LAT_MII_NS_P", egress)', '("p_GPTP_EGRESS_LAT_NS_P", egress)'),
+)
+
+
+def _mii_pair_findings(soc: str) -> list[str]:
+    """Gate 1h's findings over one spelling of sw/litex/milan_soc.py."""
+    return [f"milan_soc.py does not carry {fragment.strip()!r} once" for fragment in MII_PAIR_WIRING
+            if soc.count(fragment) != 1]
+
+
+def _load_edited(name: str, edit) -> str | None:
+    """`edit` applied to a copy of configs/<name>.yaml, loaded: the refusal's words, or None when it loads."""
+    doc = yaml.safe_load((ROOT / "configs" / f"{name}.yaml").read_text())
+    edit(doc)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{name}.yaml"
+        path.write_text(yaml.safe_dump(doc))
+        try:
+            eb.load_config(str(path))
+        except eb.ConfigError as exc:
+            return str(exc)
+    return None
+
+
+def test_mii_latency_pair() -> None:
+    """Gate 1h: THE 100 Mb/s PAIR (#1032). The AX7101's MAC runs MII at 100 Mb/s, where the gPTP plane corrects
+    every timestamp by the pair its config states (gptp.ingress_latency_100m_ns, gptp.egress_latency_100m_ns).
+
+    WHY. A pair the build drops is a zero, and a zero applied at 100 Mb/s looks like a measured one: GPTP_LAT
+    reads it back as the board's, and every 100 Mb/s timestamp is wrong by the whole pair. So the builder
+    refuses a switching board that omits either key, and a board that does not switch but states one; each
+    AX7101 config's pair reaches the SoC's argv and the datapath statement; and milan_soc.py hands it, with
+    the switch, to milan_datapath. That the plane applies it is the milan_dp speedswitch leg's to show."""
+    bad = _mii_pair_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1h:\n  " + "\n  ".join(bad)
+    pairs = {}
+    for name in ("endstation_ax7101_1x1_tdm8", "endstation_ax7101_8x8"):
+        cfg = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"))
+        pair = {"GPTP_INGRESS_LAT_MII_NS_P": cfg["gptp"]["ingress_latency_100m_ns"],
+                "GPTP_EGRESS_LAT_MII_NS_P": cfg["gptp"]["egress_latency_100m_ns"]}
+        pairs[name] = tuple(pair.values())
+        assert all(pair.values()), f"gate 1h: {name} states a zero 100 Mb/s pair {pair}"
+        stated = eb.datapath_params(cfg)
+        assert all(stated.get(k) == v for k, v in pair.items()), f"gate 1h: {name} datapath statement {stated}"
+        argv = eb.emit_soc_argv(cfg)
+        for flag, value in (("--gptp-ingress-lat-mii-ns", pair["GPTP_INGRESS_LAT_MII_NS_P"]),
+                            ("--gptp-egress-lat-mii-ns", pair["GPTP_EGRESS_LAT_MII_NS_P"])):
+            assert flag in argv and argv[argv.index(flag) + 1] == str(value), f"gate 1h: {name} argv {argv}"
+    for key in eb.GPTP_LATENCY_100M_KEYS:
+        words = _load_edited("endstation_ax7101_1x1_tdm8", lambda doc, k=key: doc["gptp"].pop(k))
+        assert words is not None and key in words, f"gate 1h: an AX7101 config without {key} loaded: {words}"
+    words = _load_edited("endstation_arty_4x4", lambda doc: doc["gptp"].update(
+        {k: 100 for k in eb.GPTP_LATENCY_100M_KEYS}))
+    assert words is not None and "does not switch" in words, f"gate 1h: an Arty config with a pair loaded: {words}"
+    print("  [gate 1h] each AX7101 config states its 100 Mb/s pair (" + ", ".join(
+        f"{name} {pairs[name][0]} / {pairs[name][1]} ns" for name in pairs) + "), the argv and the datapath "
+          "statement carry it, milan_soc.py hands it to milan_datapath with the switch; a missing key and an "
+          "Arty's pair are refused")
+
+
+def test_mii_latency_pair_gate_bites() -> None:
+    """Gate 1h negative controls: every cut of the SoC's wiring turns it red."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new in MII_PAIR_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1h mutation: anchor {old!r} moved"
+        assert _mii_pair_findings(soc.replace(old, new)), f"gate 1h accepted a milan_soc.py with {old!r} as {new!r}"
+    print(f"  [gate 1h mutation] {len(MII_PAIR_MUTATIONS)}/{len(MII_PAIR_MUTATIONS)} cuts rejected")
+
+
+#: Gate 1i (#1032, THE MODE's wiring in MilanMAC): each fact in MilanMAC's source, as ast.unparse spells it. The
+#: mode in force drives the PHY's GMII/MII stage and transmit clock select, the datapath's link is the mode's
+#: gated one, and the observer takes the mode through its MultiReg. The mode change's reset window, the whole
+#: argument for the transmit clock select's unguarded switch (docs/design/GMII_MII_MODE.md): MilanMACMode's two
+#: outputs drive MilanMAC's `mode_rst` and `mode_reinit`, `mode_rst` reaches the PHY stage and both of the MAC's
+#: Ethernet domains, and `mode_reinit` both of its sys-side domains.
+MODE_WIRING = (
+    ("the PHY stage's mode", "eq", "self.mii_mode.eq(self.mode.mii)"),
+    ("the datapath's link", "assign", "link_up_src = self.mode.link_up_o"),
+    ("the mode change's reset at the PHY stage", "ext_reset", "self.eth_rst | self.mode_rst"),
+    ("the observer's mode", "call", "MultiReg(self.mii_mode, obs_mii, odomain='maceth_tx')"),
+    ("the mode change's reset, driven", "eq", "self.mode_rst.eq(self.mode.mode_rst)"),
+    ("the mode change's sys-side hold, driven", "eq", "self.mode_reinit.eq(self.mode.mode_reinit)"),
+    ("the mode change's reset at the MAC's transmit side", "areset",
+     "AsyncResetSynchronizer(self.cd_maceth_tx, ResetSignal('eth_tx') | self.eth_rst | self.mode_rst)"),
+    ("the mode change's reset at the MAC's receive side", "areset",
+     "AsyncResetSynchronizer(self.cd_maceth_rx, ResetSignal('eth_rx') | self.eth_rst | self.mode_rst)"),
+    ("the mode change's sys-side hold at the MAC's sys side", "areset",
+     "AsyncResetSynchronizer(self.cd_macsys, ResetSignal('sys') | self.reinit | self.mode_reinit)"),
+    ("the mode change's sys-side hold at the MAC's datapath side", "areset",
+     "AsyncResetSynchronizer(self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)"),
+)
+#: Eleven defects of that wiring, each a cut the gate must name: one a statement removed or changed, one a
+#: synchroniser bound to the other Ethernet domain.
+MODE_WIRING_MUTATIONS = (
+    ("                self.mii_mode.eq(self.mode.mii),\n", "", "the PHY stage's mode"),
+    ("            link_up_src = self.mode.link_up_o\n", "", "the datapath's link"),
+    ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)",
+     "the mode change's reset at the PHY stage"),
+    ("            self.specials += MultiReg(self.mii_mode, obs_mii, odomain=\"maceth_tx\")\n", "            pass\n",
+     "the observer's mode"),
+    ("                self.mode_rst.eq(self.mode.mode_rst),\n", "", "the mode change's reset, driven"),
+    ("                self.mode_reinit.eq(self.mode.mode_reinit),\n", "", "the mode change's sys-side hold, driven"),
+    ('ResetSignal("eth_tx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_tx") | self.eth_rst)',
+     "the mode change's reset at the MAC's transmit side"),
+    ("AsyncResetSynchronizer(self.cd_maceth_tx,", "AsyncResetSynchronizer(self.cd_maceth_rx,",
+     "the mode change's reset at the MAC's transmit side"),
+    ('ResetSignal("eth_rx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_rx") | self.eth_rst)',
+     "the mode change's reset at the MAC's receive side"),
+    ('ResetSignal("sys") | self.reinit | self.mode_reinit)', 'ResetSignal("sys") | self.reinit)',
+     "the mode change's sys-side hold at the MAC's sys side"),
+    ("ResetSignal(milan_cd) | self.reinit | self.mode_reinit)", "ResetSignal(milan_cd) | self.reinit)",
+     "the mode change's sys-side hold at the MAC's datapath side"),
+)
+
+
+def _mode_wiring_findings(soc: str) -> list[str]:
+    """Gate 1i's findings over one spelling of sw/litex/milan_soc.py: each fact MODE_WIRING holds, missing."""
+    mac = next((n for n in ast.walk(ast.parse(soc)) if isinstance(n, ast.ClassDef) and n.name == "MilanMAC"), None)
+    if mac is None:
+        return ["MilanMAC is not defined"]
+    calls = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)]
+    assigns = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Assign)]
+    resets = [ast.unparse(k.value) for n in ast.walk(mac) if isinstance(n, ast.Call)
+              for k in n.keywords if k.arg == "ext_reset"]
+    # a synchroniser whole, its domain with its reset: the reset bound to the other domain is a defect too
+    aresets = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
+               and ast.unparse(n.func) == "AsyncResetSynchronizer"]
+    found = {"eq": calls, "call": calls, "assign": assigns, "ext_reset": resets, "areset": aresets}
+    return [f"MilanMAC does not wire {what} ({spelling})" for what, kind, spelling in MODE_WIRING
+            if spelling not in found[kind]]
+
+
+def test_mode_wiring() -> None:
+    """Gate 1i: THE MODE's wiring in MilanMAC (#1032), structurally.
+
+    WHY. MilanMACMode switches the GMII/MII mode inside a reset window and gates the link it shows the datapath
+    on the mode in force; test_milan_gmii_mii.py simulates it, and the stages, alone. Their use in MilanMAC is
+    ten statements, and no simulation elaborates MilanMAC (its PHY's transmit clock select is a BUFGCTRL
+    instance), so this gate holds each statement by its parsed form: a mode never driven to the PHY stage, a
+    datapath link not gated by the mode, an observer that never takes the mode, or a mode change whose reset
+    window is never driven or misses the PHY stage or one of the MAC's four domains would each leave every
+    simulation green, and the bench in the wrong mode or switching its transmit clock under live state."""
+    bad = _mode_wiring_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1i:\n  " + "\n  ".join(bad)
+    print(f"  [gate 1i] MilanMAC wires THE MODE: {', '.join(what for what, _kind, _sp in MODE_WIRING)}")
+
+
+def test_mode_wiring_gate_bites() -> None:
+    """Gate 1i negative controls: each of the eleven defects turns it red, naming its fact."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new, words in MODE_WIRING_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1i mutation: anchor {old!r} moved"
+        bad = _mode_wiring_findings(soc.replace(old, new))
+        named = any(line.startswith(f"MilanMAC does not wire {words} (") for line in bad)
+        assert named, f"gate 1i accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
+    print(f"  [gate 1i mutation] {len(MODE_WIRING_MUTATIONS)}/{len(MODE_WIRING_MUTATIONS)} cuts rejected, each "
+          "naming its fact")
+
+
 #: The launch shape a PHY model states (#829). GMII states nothing, so its
 #: elaboration keeps the RTL defaults, one octet per 8 ns clock; MII has to
 #: state all four, or its reconstruction is wrong by a constant.
@@ -18283,6 +18459,10 @@ LAUNCH_SHAPE_MUTATIONS = (
     ('"GPTP_ETH_CYC_PER_OCTET_P": 2', '"GPTP_ETH_CYC_PER_OCTET_P": 1'),
     ('_PHY_MODEL_LAUNCH = {"gmii": {},', '_PHY_MODEL_LAUNCH = {"gmii": {"X": 1},'),
     ('_PHY_MODEL_OBSERVER = {"gmii": {},', '_PHY_MODEL_OBSERVER = {"gmii": {"X": 1},'),
+    # #1032: the AX7101's one bus at both speeds states the switch to the observer and the plane
+    ('"gmii_mii": {"p_MII_SWITCH_P": 1}', '"gmii_mii": {"p_MII_SWITCH_P": 0}'),
+    ('"gmii_mii": {"GPTP_MII_SWITCH_P": 1}', '"gmii_mii": {"GPTP_MII_SWITCH_P": 0}'),
+    ('_BOARD_PHY_MODEL = {"ax7101": "gmii_mii"', '_BOARD_PHY_MODEL = {"ax7101": "gmii"'),
 )
 
 
@@ -26753,9 +26933,12 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # then -> 0x001BC5E4438F5B7B when #629 restored the per-AAF-listener
     # INPUT_STREAM CLOCK_SOURCE in the class order (one descriptor more, a
     # three-source CLOCK_DOMAIN list); the served pin moved with it
-    # (...0005 -> ...0006).
+    # (...0005 -> ...0006),
+    # then -> 0x001BC58289B9F932 when #981 took AEM_LAYOUT_REV 3 -> 4 to
+    # rotate every hash-derived id served for more than one model; the served
+    # pin stays ...0006, since pins move by hand (gate 40 holds its bytes).
     assert eb.load_config(CONFIGS["arty_current"])["model_id"]["hash"] == \
-        "0x001BC5E4438F5B7B"
+        "0x001BC58289B9F932"
     # arty_4x4's hash has now moved THREE times, correctly every time:
     # 0x001BC565E07E0DD6 -> 0x001BC5C42E0CEE8B when the per-board routing
     # gate forced tdm8 -> i2s_philips (no header existed), ->
@@ -26787,7 +26970,9 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # resolved gptp: section for AVB_INTERFACE port_number to take, and an
     # ELEVENTH -> 0x001BC549808B210C when #629 restored the four per-listener
     # INPUT_STREAM CLOCK_SOURCE descriptors, now followed by the AAF clock
-    # meter, after the CRF source (class order D1 = L1).
+    # meter, after the CRF source (class order D1 = L1), and a TWELFTH ->
+    # 0x001BC5D06F272F67 when #981 took AEM_LAYOUT_REV 3 -> 4: no descriptor
+    # byte moved but the id, which had been served for more than one model.
     # `interface.kind`, the descriptor set and
     # the byte layout are all model-shaping, so a shape change SHOULD move a
     # hash-derived id - that is the mechanism working. What must NOT move on
@@ -26795,7 +26980,7 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # the model change that obliges it (#389 and #629 were two), never with
     # the recipe.
     assert eb.load_config(CONFIGS["arty_4x4"])["model_id"]["hash"] == \
-        "0x001BC549808B210C"
+        "0x001BC5D06F272F67"
 
 
 def test_d10_cluster_names() -> None:
@@ -30589,6 +30774,7 @@ def test_split_record_space_bounds_the_split_output() -> None:
 
 if __name__ == "__main__":
     from test_declarations import test_declaration_contracts
+    from model_id_ledger import test_model_id_follows_descriptor_bytes
     from test_input_loopback import test_input_loopback_contract
     from test_clock_contract import (
         test_baremetal_clock_contract, test_builder_clock_source, test_extra_sweep_clocks,
@@ -30640,6 +30826,10 @@ if __name__ == "__main__":
                test_gptp_datapath_carries_the_launch_shape,
                test_reboot_egress_statement,
                test_reboot_egress_statement_gate_bites,
+               test_mii_latency_pair,
+               test_mii_latency_pair_gate_bites,
+               test_mode_wiring,
+               test_mode_wiring_gate_bites,
                test_qspi_owner_transition_completed_write_prefixes,
                test_gptp_plane_reaches_the_instance,
                test_control_placement_key, test_placement_recipe,
@@ -30720,6 +30910,7 @@ if __name__ == "__main__":
                test_descriptor_fields_name_this_device,
                test_name_count_fits_the_nvm_name_block,
                test_split_record_space_bounds_the_split_output,
+               test_model_id_follows_descriptor_bytes,
                test_input_loopback_contract)):
         print(f"{fn.__name__}:")
         before = len(SKIPPED)

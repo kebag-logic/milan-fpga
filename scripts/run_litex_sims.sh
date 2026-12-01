@@ -117,6 +117,7 @@ INVENTORY=(
   test_ctrl_memory
   test_gmii_rx_capture
   test_gptp_tx_timestamp
+  test_milan_gmii_mii
   test_pp_boot_bus_freeze
   test_pp_mem_bridge
   test_retained_cdc_storage

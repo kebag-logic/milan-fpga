@@ -153,6 +153,15 @@ module KL_gptp_txret #(
     //! into the same single subtraction. Zero reproduces the uncorrected
     //! reconstruction bit for bit.
     parameter int unsigned EGRESS_LAT_NS_P = 0,
+    //! 1: the MAC runs GMII and MII on one bus by the resolved speed (#1032)
+    //! and `mii_i` says which. 0: the one shape the parameters state, and
+    //! `mii_i` is not read
+    // The parameters above state the GMII shape; under MII the observer's
+    // octet takes two 40 ns clocks (25 MHz, IEEE 802.3 22.2.2.1), its
+    // expected distance doubles, and the board's 100 Mb/s egress latency
+    // replaces EGRESS_LAT_NS_P.
+    parameter bit          MII_SWITCH_P     = 1'b0,
+    parameter int unsigned EGRESS_LAT_MII_NS_P = 0,
     //! fabric cycles between two recovery requests while a demand is
     //! unmet. It is a REQUEST CADENCE and never a completion authority:
     //! nothing is resolved or unsealed because this expired. It exists so
@@ -164,6 +173,8 @@ module KL_gptp_txret #(
 ) (
     input  wire clk_i,                 //! plane clock (axis_clk)
     input  wire rst_n,                 //! synchronous active-low reset
+    //! MII_SWITCH_P: the bus runs MII (100 Mb/s), in this clock's domain
+    input  wire mii_i,
 
     //! the live PHC, in this clock's domain
     input  wire [63:0] phc_ns_i,
@@ -284,7 +295,16 @@ module KL_gptp_txret #(
   //! The guard the reconstructed interval needs: the interval in fabric cycles
   //! and fifteen for the synchronisers. Every GMII interval stays at or under
   //! the floor; the MII one, 3770 ns at 50 MHz, does not (issue #829).
-  localparam int unsigned RECON_NEED_CYC_C = TXTS_CORR_NS_P / DP_TICK_NS_P + 15;
+  //! MII_SWITCH_P's MII shape: two 40 ns clocks an octet, the same stages
+  localparam int unsigned MII_TICK_NS_C = 40;
+  localparam int unsigned TXTS_CORR_MII_NS_C =
+      (2 * TXTS_DELTA_EXP_P + OBS_LAT_E_CYC_P + 1) * MII_TICK_NS_C
+    + CDC_LAT_D_CYC_P * DP_TICK_NS_P
+    + DP_TICK_NS_P / 2;
+  //! the longest interval the plane reconstructs across, either shape
+  localparam int unsigned TXTS_CORR_MAX_NS_C =
+      (MII_SWITCH_P && TXTS_CORR_MII_NS_C > TXTS_CORR_NS_P) ? TXTS_CORR_MII_NS_C : TXTS_CORR_NS_P;
+  localparam int unsigned RECON_NEED_CYC_C = TXTS_CORR_MAX_NS_C / DP_TICK_NS_P + 15;
   localparam int unsigned RECON_GUARD_CYC_C =
       (RECON_NEED_CYC_C > RECON_GUARD_CYC_P) ? RECON_NEED_CYC_C : RECON_GUARD_CYC_P;
   //! ...and what the single subtraction below actually removes: the digital
@@ -295,6 +315,15 @@ module KL_gptp_txret #(
   //! readable as the derived sum of register stages it is.
   localparam longint signed TXTS_NET_NS_C =
       longint'(TXTS_CORR_NS_P) - longint'(EGRESS_LAT_NS_P);
+  localparam longint signed TXTS_NET_MII_NS_C =
+      longint'(TXTS_CORR_MII_NS_C) - longint'(EGRESS_LAT_MII_NS_P);
+  //! the shape in force: its expected distance and its one subtraction
+  logic                      mii_w;
+  logic [TXTS_DELTA_W_P-1:0] delta_exp_w;
+  logic [63:0]               net_ns_w;
+  assign mii_w       = MII_SWITCH_P && mii_i;
+  assign delta_exp_w = mii_w ? TXTS_DELTA_W_P'(2 * TXTS_DELTA_EXP_P) : TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P);
+  assign net_ns_w    = mii_w ? 64'(TXTS_NET_MII_NS_C) : 64'(TXTS_NET_NS_C);
 
   localparam int unsigned PTR_W_C = $clog2(TXTS_CAP_N_P);
   localparam int unsigned OCC_W_C = $clog2(TXTS_CAP_N_P + 1) + 1;
@@ -320,7 +349,10 @@ module KL_gptp_txret #(
 
   // ---- elaboration contract ---------------------------------------------
   //! ONE format string per $error: later arguments print as values.
-  if (TXTS_CAP_N_P < 6 || TXTS_CAP_N_P > 16) begin : g_refuse_cap
+  if (MII_SWITCH_P && (ETH_CYC_PER_OCTET_P != 1 || ETH_TICK_NS_P != 8)) begin : g_refuse_switch
+    $error("KL_gptp_txret: MII_SWITCH_P switches a GMII bus (one 8 ns clock an octet) to MII and back; ETH_CYC_PER_OCTET_P=%0d at ETH_TICK_NS_P=%0d is another shape.",
+           ETH_CYC_PER_OCTET_P, ETH_TICK_NS_P);
+  end else if (TXTS_CAP_N_P < 6 || TXTS_CAP_N_P > 16) begin : g_refuse_cap
     $error("KL_gptp_txret: TXTS_CAP_N_P=%0d is outside the supported 6..16. The ledger and the result queue are both this deep and the conservation equation sizes them together.",
            TXTS_CAP_N_P);
   end else if (DP_TICK_NS_P == 0 || ETH_TICK_NS_P == 0)
@@ -603,17 +635,17 @@ module KL_gptp_txret #(
   //! other path delivers an explicit loss and is counted.
   assign res_ok_w = resolve_w & led_live_r[led_head_r] & led_head_tag_w &
                     ~cap_abort_r & cap_elig_r &
-                    (cap_delta_r == TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P));
+                    (cap_delta_r == delta_exp_w);
   //! a result refused ONLY because the trajectory was outside the model:
   //! the frame was whole and it was this entry's, and it still gets an
   //! explicit loss rather than a plausible wrong time
   logic phc_lost_w;
   assign phc_lost_w = resolve_w & led_live_r[led_head_r] & led_head_tag_w &
                       ~cap_abort_r & ~cap_elig_r &
-                      (cap_delta_r == TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P));
+                      (cap_delta_r == delta_exp_w);
   //! modular by construction: the PHC wraps and a launch a few hundred
   //! nanoseconds before a wrap must reconstruct to the value before it
-  assign res_ns_w = res_ok_w ? (cap_phc_r - 64'(TXTS_NET_NS_C)) : 64'd0;
+  assign res_ns_w = res_ok_w ? (cap_phc_r - net_ns_w) : 64'd0;
 
   assign push_res_w = resolve_w | pre_resolve_w;
 

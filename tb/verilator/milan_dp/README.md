@@ -115,6 +115,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[One stream bound to several Stream Inputs on the split half (obj_twin8_\*, #948)](#one-stream-bound-to-several-stream-inputs-on-the-split-half-obj_twin8_-948)** -- The split half at the 8x8 shape with its own firmware: a controller binds two, then three Stream Inputs to one peer talker's stream over ACMP and unbinds one, each bound input counting and receiving every PDU, and the planted defect #948 found
 - **[The #839 station MAC from reset (obj_bootsa)](#the-839-station-mac-from-reset-obj_bootsa)** -- The boot leg that drives the firmware's own boot order and grades every frame's source address up to and past the first ENTITY_AVAILABLE, the early-enable boots that hold MAAP, AAF and CRF, the octet comparison across the stamp, what it does not grade, and its twelve planted controls
 - **[The #972 link from reset (obj_linkreset_\*)](#the-972-link-from-reset-obj_linkreset_)** -- The split datapath at 1x1/1if and 8x8/1if from reset with the PHY's link retained: no frame before the firmware's publication, the gPTP plane's frames after it, a refused boot that sends nothing, and a planted reset at link up caught
+- **[The #1032 speed switch (obj_linkreset_\*)](#the-1032-speed-switch-obj_linkreset_)** -- The plane's pair in force and the shadow's ingress correction after each published speed, the shape held across a link-down, and seven plants.
 - **[GM step re-base leg (#387)](#gm-step-re-base-leg-387)** -- A grandmaster change that steps the PHC under CRF selection, graded against the #387 render and #602 restart decisions, with negative controls
 - **[2026-08-13 — the control plane was SUBSTITUTED, and this suite was rewritten around it](#2026-08-13--the-control-plane-was-substituted-and-this-suite-was-rewritten-around-it)** -- What the legacy-plane deletion did to this suite: which checks were repointed to the protocol processor's class-D face and the 0x920 window, and which were deleted because their subject no longer exists
 - **[The device answers AECP now — and what this suite can and cannot see of it](#the-device-answers-aecp-now--and-what-this-suite-can-and-cannot-see-of-it)** -- What the AECP µCPU answers, why every leg here starts with no descriptor memory and AECP held until the restore, and the dynamic-output-map capability that the substitution cost
@@ -2055,11 +2056,16 @@ word from). Before #972 it reset to link up.
 
 `sim_link_reset.cpp` elaborates `milan_datapath` at `CTRL_SPLIT_P = 1`, the
 gPTP plane at its product default, with each shape's parameters as the split
-SoC's export hands them (`LINKRESET_1X1_G`, `LINKRESET_8X8_G`). The fabric
+SoC's export hands them (`LINKRESET_1X1_G`, `LINKRESET_8X8_G`). Since #1032
+those include the AX7101 MAC's at both speeds, from the builder's statement
+of the export (`linkreset_export.py`): `REBOOT_MAC_MIN_MBPS_P` 100,
+`GPTP_MII_SWITCH_P` 1 and both latency pairs. An export the helper refuses, or
+one that prints nothing, stops `make` before any Verilator command. The word's
+speed field is the datapath's `i_mac_speed`, as MilanMAC wires it. The fabric
 clock is 10 MHz and the plane's image is generated for it. The word is a sys
-register at the reset the Makefile reads from `mac_link_status.py`, crossed
-by two flops into the datapath clock, as MilanMAC's MultiReg crosses it. The
-bench is the MAC behind the boundary through the shared launch observer.
+register at the reset the Makefile reads from `mac_link_status.py`, crossed by
+two flops into the datapath clock, as MilanMAC's MultiReg crosses it. The bench
+is the MAC behind the boundary through the shared launch observer.
 The firmware's boot before its PHY poll arms is its own code:
 `ctrl_plat_csr.c`'s identity check and CSR policy, built for the host with the
 shape's generated policy, each access an AXI4-Lite transaction, at 3 ms. Two
@@ -2090,6 +2096,59 @@ At the #972 head:
 |---|---|---|---|
 | 1x1/1if | PASS, 0 frames before; first Pdelay_Req 0.032 ms after the publication | PASS, 0 frames | caught: a Pdelay_Req before the publication |
 | 8x8/1if | PASS, 0 frames before; first Pdelay_Req 0.032 ms after the publication | PASS, 0 frames | caught: a Pdelay_Req before the publication |
+
+With the export's #1032 parameters, the four arms still pass (10 and 6 checks
+at each shape), and the plant is caught at each.
+
+## The #1032 speed switch (`obj_linkreset_*`)
+
+The question: does the plane's pair in force follow the speed the firmware
+publishes, and hold it across a published link-down? Under
+`GPTP_MII_SWITCH_P` the datapath takes the plane's shape from the published
+speed alone (`gptp_mii_hold`): 100 Mb/s is MII, 1000 Mb/s GMII, and any other
+code keeps the shape. A down word's speed field reads 0, so a down keeps the
+last link's shape. The link bit takes no part, so the skew between its
+synchroniser and the speed's cannot latch a down word's speed. `GPTP_LAT`
+(0x7F0) publishes the shape's pair, and the shadow removes its ingress latency
+from each arrival stamp (`ts_arr_corr_w`).
+
+`sim_link_reset.cpp --speed-switch 1` runs on the linkreset models of both
+shapes. Their #1032 parameters are the builder's statement of the export
+(`linkreset_export.py`), so both pairs are the AX7101's: 656 / 219 ns at
+1 Gb/s and 1702 / 568 ns at 100 Mb/s. The firmware publishes the word eight
+times:
+
+1. 1000 Mb/s up, then down;
+2. 100 Mb/s up, then down;
+3. 1000 Mb/s up, then down with its speed field a cycle before its link bit;
+4. 1000 Mb/s up, then down with its speed field a cycle after its link bit.
+
+After the reset and after each publication, two checks:
+
+- `GPTP_LAT` reads the pair of the shape in force;
+- the PHC less the shadow's corrected stamp is that pair's ingress latency
+  (probes `ptp_now_w` and `ts_arr_corr_w`, `linkreset_probes.vlt`).
+
+A last check counts the shape's changes over the run (`gptp_mii_w`): two,
+at the 100 Mb/s link and at the next 1000 Mb/s one, with no transient.
+
+`make speedswitch` builds both shapes and runs them: 19 checks each.
+`make speedswitch-plants` runs `speedswitch_plants.py` in a clean checkout. It
+plants seven defects in place, rebuilds the 1x1 model, and requires each run
+to fail its named check. It restores and verifies each source, and the
+restored head must pass.
+
+| Plant | Defect | Caught by |
+|---|---|---|
+| `pair-select-inverted` | `GPTP_LAT` publishes the other shape's pair | `GPTP_LAT, from reset` |
+| `shape-hold-removed` | the shape follows a down word's speed field | `GPTP_LAT, 100 Mb/s published down: its MII shape held` |
+| `shape-inverted` | the shape taken from the wrong speed | `GPTP_LAT, 1000 Mb/s published up` |
+| `shape-never-follows-the-speed` | the shape stays GMII at 100 Mb/s | `GPTP_LAT, 100 Mb/s published up` |
+| `shape-sampled-with-the-link` | the rule before the fix: the speed sampled while the link bit is up | the down with the speed field a cycle early |
+| `shadow-ingress-unswitched` | the shadow removes the GMII ingress latency at every speed | the ingress check at 100 Mb/s |
+| `shadow-shape-tied-off` | the shadow is never told the shape | the ingress check at 100 Mb/s |
+
+Like linkreset, the leg is outside the hosted case inventory: run it by name.
 
 ## GM step re-base leg (#387)
 

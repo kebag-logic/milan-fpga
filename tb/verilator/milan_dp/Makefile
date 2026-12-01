@@ -928,14 +928,23 @@ build-aclk: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV
 # milan_datapath instance (milan_soc.py from the config's soc_params.json),
 # but the clock: the fabric clock is compressed to LINKRESET_CLK_HZ, the
 # gPTP plane's image generated for it (2 MHz, the gptp leg's, is too short a
-# period for the 8x8 talker's fixed delay, Milan v1.2 5.3.7.6).
+# period for the 8x8 talker's fixed delay, Milan v1.2 5.3.7.6). The #1032
+# parameters are the builder's own statement of the export
+# (linkreset_export.py): both latency pairs, the plane's switch and the REBOOT
+# drain's bounds at the MAC's slowest rate.
 LINKRESET_PY ?= ../../../sw/litex/mac_link_status.py
-LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_CHANS_P=8 \
-  -GGPTP_INGRESS_LAT_NS_P=656 -GGPTP_EGRESS_LAT_NS_P=219 -GREBOOT_MAC_MIN_MBPS_P=1000 -GREBOOT_MAC_TX_OCTETS_P=11656
+LINKRESET_CONFIG_1X1 = ../../../configs/endstation_ax7101_1x1_tdm8.yaml
+LINKRESET_CONFIG_8X8 = ../../../configs/endstation_ax7101_8x8.yaml
+# A refused or empty export stops the build with its refusal: $(shell) drops the exit status, and a model built
+# without these flags would run on milan_datapath's defaults, not the image's (linkreset_export.py's contract).
+LINKRESET_EXPORT = $(call LINKRESET_CHECKED,$(shell python3 -B linkreset_export.py $(1) $(2) || echo EXPORT-REFUSED),$(1) $(2))
+LINKRESET_CHECKED = $(if $(filter EXPORT-REFUSED,$(1))$(if $(strip $(1)),,empty),$(error linkreset: \
+  linkreset_export.py $(2) refused or stated nothing; no model is built without the export's flags),$(1))
+LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_CHANS_P=8
 LINKRESET_1X1_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
-  -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000
+  -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--params)
 LINKRESET_8X8_G = $(LINKRESET_COMMON_G) -GN_STREAMS=8 -GAUDIO_IF_SLOTS_P=32 -GDPROBES_P=0 -GLTAP_P=0 \
-  -GAUDIO_IF_CLK_HZ_P=98304000
+  -GAUDIO_IF_CLK_HZ_P=98304000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--params)
 LINKRESET_CLK_HZ = 10000000
 LINKRESET_WORD = $(shell python3 -B $(LINKRESET_PY) gmii 1 | cut -d' ' -f2)
 LINKRESET_MDIR ?= obj_linkreset
@@ -952,14 +961,14 @@ $(VERILATOR) linkreset_probes.vlt $(1) $(GPTP_ON_VFLAGS) --Mdir $(LINKRESET_MDIR
   -GCTRL_SPLIT_P=1 -GMILAN_CLK_FREQ_HZ=$(LINKRESET_CLK_HZ) -GGPTP_PHC_TICK_NS_P=8 $(4) \
   -GGPTP_UCODE_HEX_P=\"$(abspath $(LINKRESET_MDIR)_$(2)/gptp_ucode.hex)\" \
   -CFLAGS "-DLINKRESET_POINT=$(3) -DLINKRESET_CLK_HZ=$(LINKRESET_CLK_HZ)u -I$(LINKRESET_PLAT) \
-  -I$(abspath $(LINKRESET_MDIR)_$(2)/policy) -Wall -Wextra" \
+  -I$(abspath $(LINKRESET_MDIR)_$(2)/policy) -Wall -Wextra $(6)" \
   $(SRCS) sim_link_reset.cpp $(LINKRESET_PLAT)/ctrl_plat_csr.c -o Vmilan_dp_linkreset
 endef
 .PHONY: linkreset build-linkreset-1x1 build-linkreset-8x8 exec-linkreset linkreset-plants
 build-linkreset-1x1: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
-	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),1x1,1,$(LINKRESET_1X1_G),../../../configs/endstation_ax7101_1x1_tdm8.yaml)
+	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),1x1,1,$(LINKRESET_1X1_G),$(LINKRESET_CONFIG_1X1),$(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--defines))
 build-linkreset-8x8: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
-	$(call LINKRESET_BUILD,$(SHAPE_8x8),8x8,8,$(LINKRESET_8X8_G),../../../configs/endstation_ax7101_8x8.yaml)
+	$(call LINKRESET_BUILD,$(SHAPE_8x8),8x8,8,$(LINKRESET_8X8_G),$(LINKRESET_CONFIG_8X8),$(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--defines))
 exec-linkreset:
 	@test -n "$(LINKRESET_WORD)" || { echo "linkreset: no reset from $(LINKRESET_PY)"; exit 2; }
 	set -e; for s in 1x1 8x8; do \
@@ -971,6 +980,24 @@ linkreset: build-linkreset-1x1 build-linkreset-8x8
 	$(MAKE) --no-print-directory exec-linkreset
 linkreset-plants: build-linkreset-1x1 build-linkreset-8x8
 	python3 -B linkreset_plants.py --publish-ms $(LINKRESET_PUBLISH_MS) --window-ms $(LINKRESET_WINDOW_MS)
+
+# #1032: THE SPEED SWITCH (sim_link_reset.cpp --speed-switch), on the linkreset
+# models of both shapes: the export's pairs, GMII's and the 100 Mb/s one,
+# distinct, so a pair read from the wrong shape fails by name. GPTP_LAT and the
+# shadow's ingress correction after each publication of 1000 Mb/s up, down,
+# 100 Mb/s up, down, then 1000 Mb/s up and down twice, one down with its speed
+# field a cycle before its link bit and one a cycle after; the shape held
+# across each down.
+# speedswitch-plants plants the switch's defects in place (the datapath's shape
+# and pair select, the shadow's ingress select and its shape input) and
+# requires each to fail its check on the 1x1 model.
+.PHONY: speedswitch speedswitch-plants
+speedswitch: build-linkreset-1x1 build-linkreset-8x8
+	@test -n "$(LINKRESET_WORD)" || { echo "speedswitch: no reset from $(LINKRESET_PY)"; exit 2; }
+	set -e; for s in 1x1 8x8; do \
+	  ./$(LINKRESET_MDIR)_$$s/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --speed-switch 1; done
+speedswitch-plants:
+	python3 -B speedswitch_plants.py
 
 # #665: THE SPLIT PLACEMENT'S CONTROL PATH. tb_split_top composes
 # KL_mbx on its own clock, KL_mbx_cdc, two byte FIFOs and the datapath with

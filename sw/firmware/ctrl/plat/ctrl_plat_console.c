@@ -53,6 +53,13 @@ static void hex(struct ctrl_plat_console *c, uint32_t value)
 	}
 }
 
+void ctrl_plat_console_hex(struct ctrl_plat_console *c, uint32_t value, unsigned digits)
+{
+	for (unsigned k = digits; k != 0u; --k) {
+		put(c, "0123456789abcdef"[(value >> (4u * (k - 1u))) & 0xfu]);
+	}
+}
+
 // %lu without a divide: RV32I has none, and these are a few small fields
 static void dec(struct ctrl_plat_console *c, uint32_t value)
 {
@@ -140,7 +147,12 @@ static bool is(const struct ctrl_plat_console *c, const char *command)
 
 static void run(struct ctrl_plat_console *c)
 {
-	if (is(c, "milan_status")) {
+	if (c->phy != NULL && is(c, CTRL_PLAT_PHY_COMMAND)) {
+		if (!c->phy(c->phy_ctx, c)) {
+			return;   // still owed: the line waits
+		}
+		++c->commands;
+	} else if (is(c, "milan_status")) {
 		status(c);
 		++c->commands;
 	} else if (is(c, "milan_gettime")) {

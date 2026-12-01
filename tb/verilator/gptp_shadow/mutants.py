@@ -286,7 +286,7 @@ NOT_SEPARATELY_OBSERVABLE = [
     (
         "delta_forced_not_measured",
         OBS,
-        "(delta_r != TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P))};",
+        "(delta_r != delta_exp_w)};",
         "this slice's framer emits only whole frames, so the measured "
         "distance is always the expected one. CARRIED, with a fragment "
         "injected on the wire, by tb/verilator/gptp_txts/mutants.py.",

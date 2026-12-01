@@ -1497,18 +1497,41 @@ _MAC_DATA_WIDTH = 64
 #: LiteEthPHYMII runs 10 and 100 Mb/s, LiteEthPHYGMII 1 Gb/s only.
 #: sw/builder/endstation_builder.py evaluates these and
 #: _mac_tx_egress_octets out of this file to state the same parameters
-_BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}
-_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10}
+#: #1032: the AX7101's RTL8211E runs GMII at 1000 Mb/s and MII at 100 Mb/s on its one bus.
+_BOARD_PHY_MODEL = {"ax7101": "gmii_mii", "arty": "mii"}
+_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10, "gmii_mii": 100}
+#: #1032: the sys cycles of each phase of a GMII/MII mode change (MilanMAC, THE MODE): 41 us at
+#: 100 MHz, a thousand 25 MHz clocks, past every MultiReg and reset synchroniser of both domains.
+_MAC_MODE_RST_CYC = 4096
 #: The launch shape a PHY model states to the plane (#829). GMII states nothing,
 #: so its elaboration keeps the RTL defaults: one octet per 8 ns clock. MII holds
 #: each octet for two 40 ns clocks, which the plane's reconstruction subtracts.
 _PHY_MODEL_LAUNCH = {"gmii": {},
                      "mii": {"GPTP_ETH_TICK_NS_P": 40,
-                             "GPTP_ETH_CYC_PER_OCTET_P": 2}}
+                             "GPTP_ETH_CYC_PER_OCTET_P": 2},
+                     # #1032: the GMII shape, and the MII shape at 100 Mb/s by the resolved speed
+                     "gmii_mii": {"GPTP_MII_SWITCH_P": 1}}
+
+
+def _mii_latency_params(phy_model, mii_latency_ns):
+    """THE 100 Mb/s PAIR (#1032): the plane's latency corrections while the MAC runs MII, stated to milan_datapath
+    with the switch (GPTP_INGRESS_LAT_MII_NS_P, GPTP_EGRESS_LAT_MII_NS_P), each only when non-zero, as the 1 Gb/s
+    pair is (#358). A MAC that does not switch to MII is refused a pair: nothing would apply it."""
+    ingress, egress = (int(v) for v in mii_latency_ns)
+    if "GPTP_MII_SWITCH_P" not in _PHY_MODEL_LAUNCH[phy_model]:
+        if ingress or egress:
+            raise ValueError(f"a 100 Mb/s latency pair ({ingress}, {egress} ns) for the {phy_model} MAC, which "
+                             f"does not switch to MII")
+        return {}
+    return {name: value for name, value in (("p_GPTP_INGRESS_LAT_MII_NS_P", ingress),
+                                            ("p_GPTP_EGRESS_LAT_MII_NS_P", egress)) if value}
+
+
 #: ...and to the observer, whose expected distance is 45 octets in those clocks.
 _PHY_MODEL_OBSERVER = {"gmii": {},
                        "mii": {"p_ETH_CYC_PER_OCTET_P": 2,
-                               "p_TXTS_DELTA_EXP_P": 45 * 2}}
+                               "p_TXTS_DELTA_EXP_P": 45 * 2},
+                       "gmii_mii": {"p_MII_SWITCH_P": 1}}
 
 
 def _mac_tx_egress_octets(nb, crossed):
@@ -1675,7 +1698,8 @@ class MilanMAC(LiteXModule):
     validated on hardware (there is no RGMII PHY to exercise in sim). See
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
-                 gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, **_rgmii):
+                 gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, mii_latency_ns=(0, 0),
+                 **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -1691,6 +1715,15 @@ class MilanMAC(LiteXModule):
         # eth-first-then-sys (AX42: 2026-07-23).
         self.eth_rst = Signal()  # driven from the datapath's link guard (o_eth_rst)
         self.eth_guard = Signal()  # ETH GUARD state (CSR 0x7D8, USER 08-06)
+        # phy_model="gmii_mii" (#1032): the AX7101's RTL8211E as GMII at 1000 Mb/s and MII at
+        # 100 Mb/s (milan_gmii_mii.py). `mii_mode` is the mode in force: 1 while the last link
+        # published up (link_status below) ran at 100 Mb/s. A change holds both Ethernet
+        # domains, the PHY stage and the MAC's CDC halves, in reset for MODE_RST_CYC sys cycles
+        # (`mode_rst`), and the sys side a further MODE_RST_CYC (`mode_reinit`), eth first then
+        # sys as the link guard releases them, while the datapath sees the link down.
+        self.mii_mode    = Signal()
+        self.mode_rst    = Signal()
+        self.mode_reinit = Signal()
         # phy_model="mii": Arty A7 DP83848 (10/100, MII 4-bit). The MAC core
         # handles the PHY-width conversion, so everything downstream of
         # self.phy (store-and-forward FIFO, last_be conversion, CDC, loopback)
@@ -1705,6 +1738,10 @@ class MilanMAC(LiteXModule):
         if phy_model == "mii":
             from liteeth.phy.mii import LiteEthPHYMII
             self.phy = LiteEthPHYMII(clk_pads, pads, with_hw_init_reset=True)
+        elif phy_model == "gmii_mii":
+            from milan_gmii_mii import MilanPHYGMIIMII
+            self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, tx_clk_invert=gtx_tx_invert,
+                                       ext_reset=self.eth_rst | self.mode_rst)
         else:
             # The AX7101 RTL8211E is strapped for **GMII** (8-bit SDR), per the Alinx
             # example top (`input [7:0] e_rxd`, separate rxdv/rxer, gtx=rxc). An RGMII
@@ -1774,6 +1811,24 @@ class MilanMAC(LiteXModule):
             eth_clk_groups.append("eth_clocks%d_tx" % phy_index)
         else:
             platform.add_period_constraint(clk_pads.rx, 1e9/125e6)
+        if phy_model == "gmii_mii":
+            # TX_CLK drives the transmit domain under MII only, through the BUFGCTRL that
+            # RXC drives under GMII: the two never clock one register at once, and no path
+            # runs from one to the other (the RX domain stays on RXC). RXC keeps its
+            # 125 MHz period, the faster of its two rates, for both.
+            platform.add_period_constraint(clk_pads.tx, 1e9/25e6)
+            platform.toolchain.additional_xdc_commands.add(
+                "set_clock_groups -logically_exclusive "
+                "-group [get_clocks -of_objects [get_ports eth_clocks%d_rx]] "
+                "-group [get_clocks -of_objects [get_ports eth_clocks%d_tx]]" % (phy_index, phy_index))
+            # The board puts RXC and TXC in opposite halves of the die, and one BUFGCTRL reaches
+            # clock-capable pins of its own half alone (UG472, the clock placer's
+            # rule_gclkio_bufg). RXC, 125 MHz under GMII, keeps the dedicated route; TXC, 25 MHz
+            # and only under MII, reaches the select through the fabric, its delay timed by STA
+            # like any other route of that clock.
+            platform.toolchain.additional_xdc_commands.add(
+                "set_property CLOCK_DEDICATED_ROUTE FALSE "
+                "[get_nets -of_objects [get_pins eth_tx_bufgctrl/I1]]")
         # MII keeps its legacy asynchronous clock groups. GMII's bounded
         # exceptions are installed by the SoC using its actual CRG signals;
         # hand-written generated-clock names silently dropped them (#607).
@@ -1800,7 +1855,7 @@ class MilanMAC(LiteXModule):
         # different sys edges (Opus verify D9). Async assert + sys-synchronous
         # release, same discipline the macdp side below gets.
         self.specials += AsyncResetSynchronizer(
-            self.cd_macsys, ResetSignal("sys") | self.reinit)
+            self.cd_macsys, ResetSignal("sys") | self.reinit | self.mode_reinit)
         # Link-guard liveness toggles (KL_link_guard, 2026-07-21): plain
         # divide-by-2 FFs in each PHY-provided clock domain plus one flip per
         # received frame. The datapath's guard samples them as async data,
@@ -1858,9 +1913,9 @@ class MilanMAC(LiteXModule):
         ]
         self.specials += [
             AsyncResetSynchronizer(self.cd_maceth_tx,
-                                   ResetSignal("eth_tx") | self.eth_rst),
+                                   ResetSignal("eth_tx") | self.eth_rst | self.mode_rst),
             AsyncResetSynchronizer(self.cd_maceth_rx,
-                                   ResetSignal("eth_rx") | self.eth_rst),
+                                   ResetSignal("eth_rx") | self.eth_rst | self.mode_rst),
         ]
         self.core = ClockDomainsRenamer({"sys":    "macsys",
                                          "eth_tx": "maceth_tx",
@@ -1935,7 +1990,7 @@ class MilanMAC(LiteXModule):
             self.cd_macdp = ClockDomain()
             self.comb += self.cd_macdp.clk.eq(ClockSignal(milan_cd))
             self.specials += AsyncResetSynchronizer(
-                self.cd_macdp, ResetSignal(milan_cd) | self.reinit)
+                self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)
             mac_cdc_rename = _mac_cdc_rename(milan_cd)
         else:
             mac_cdc_rename = None
@@ -2063,8 +2118,23 @@ class MilanMAC(LiteXModule):
         # with a degenerate name in the generated .v (`wire milanmac;` - verified).
         link_up_cd     = Signal(name="link_up_cd")
         full_duplex_cd = Signal(name="full_duplex_cd")
+        link_up_src    = self.link_status.fields.link_up
+        if phy_model == "gmii_mii":
+            # THE MODE (#1032, milan_gmii_mii.MilanMACMode): the mode in force follows the
+            # speed of the link published up, a change holding both Ethernet sides in reset
+            # around the clock switch and the sys side a phase longer; the datapath sees the
+            # link only once the MAC runs at the published rate
+            from milan_gmii_mii import MilanMACMode
+            self.mode = MilanMACMode(self.link_status.fields.link_up, self.link_status.fields.speed,
+                                     _MAC_MODE_RST_CYC)
+            self.comb += [
+                self.mii_mode.eq(self.mode.mii),
+                self.mode_rst.eq(self.mode.mode_rst),
+                self.mode_reinit.eq(self.mode.mode_reinit),
+            ]
+            link_up_src = self.mode.link_up_o
         self.specials += [
-            MultiReg(self.link_status.fields.link_up,     link_up_cd,     odomain=milan_cd),
+            MultiReg(link_up_src,                         link_up_cd,     odomain=milan_cd),
             MultiReg(self.link_status.fields.full_duplex, full_duplex_cd, odomain=milan_cd),
         ]
 
@@ -2177,10 +2247,14 @@ class MilanMAC(LiteXModule):
         self.gptp_txseal_gen  = Signal(4, name="gptp_txseal_gen")
         self.gptp_txseal_ack  = Signal(name="gptp_txseal_ack")
         self.gptp_txobs_ovr   = Signal(16, name="gptp_txobs_ovr")
+        obs_mii = Signal(name="gptp_obs_mii")
+        if phy_model == "gmii_mii":
+            self.specials += MultiReg(self.mii_mode, obs_mii, odomain="maceth_tx")
         self.specials += Instance("KL_gptp_gmii_launch",
             **_PHY_MODEL_OBSERVER[phy_model],
             i_eth_clk_i     = ClockSignal("maceth_tx"),
             i_eth_rst_n     = ~ResetSignal("maceth_tx"),
+            i_mii_i         = obs_mii,
             i_gmii_tvalid_i = self.phy.sink.valid,
             i_gmii_tready_i = self.phy.sink.ready,
             i_gmii_tdata_i  = self.phy.sink.data,
@@ -2258,6 +2332,7 @@ class MilanMAC(LiteXModule):
             p_REBOOT_MAC_MIN_MBPS_P  = _PHY_MODEL_MIN_MBPS[phy_model],
             **{f"p_{name}": value
                for name, value in _PHY_MODEL_LAUNCH[phy_model].items()},
+            **_mii_latency_params(phy_model, mii_latency_ns),
             o_m_axis_mac_tx_tdata  = tx_dp.dp.data,  o_m_axis_mac_tx_tkeep = tx_dp.dp.keep,
             o_m_axis_mac_tx_tvalid = tx_dp.dp.valid, o_m_axis_mac_tx_tlast = tx_dp.dp.last,
             i_m_axis_mac_tx_tready = tx_dp.dp.ready,
@@ -3649,6 +3724,7 @@ class MilanSoC(SoCCore):
                  software_profile="baremetal",
                  gptp_plane=None,
                  gptp_ingress_lat_ns=0, gptp_egress_lat_ns=0,
+                 gptp_ingress_lat_mii_ns=0, gptp_egress_lat_mii_ns=0,
                  render_lpf=True, optional_blocks=None,
                  entity_gen_dir=None, ctrl_mailbox=False, ctrl_firmware=None, ctrl_cpu_cd=None,
                  **kwargs):
@@ -3934,11 +4010,17 @@ class MilanSoC(SoCCore):
                                           phy_index=eth_phy_index,
                                           phy_model=_BOARD_PHY_MODEL[board],
                                           fw_link_owner=ctrl_mailbox,
+                                          mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns),
                                           rgmii_tx_delay=rgmii_tx_delay,
                                           rgmii_rx_delay=rgmii_rx_delay)
                 if board == "ax7101":
-                    add_eth_constraints(platform, self.crg,
-                                        platform.lookup_request("eth_clocks", eth_phy_index).rx)
+                    eth_clocks = platform.lookup_request("eth_clocks", eth_phy_index)
+                    add_eth_constraints(platform, self.crg, eth_clocks.rx,
+                                        eth_clocks.tx if _BOARD_PHY_MODEL[board] == "gmii_mii" else None)
+                if _BOARD_PHY_MODEL[board] == "gmii_mii":
+                    # THE SPEEDS (ctrl_plat_phy.h): the firmware advertises 100BASE-TX full duplex
+                    # beside 1000BASE-T only where the MAC runs at both (csr.csv's constant)
+                    self.add_constant("MILAN_MAC_100M")
                 dp_ports.update(self.milan_mac.dp_ports)
             # audio-MMCM servo boundary: the real MMCME2_ADV DRP/PS wiring
             # (KL_mmcm_drp_servo inside milan_datapath <-> _CRG mmcm_audio)
@@ -4660,6 +4742,13 @@ def main() -> None:
                                   "Per-board physical transmit latency, on "
                                   "top of the plane's own measured register "
                                   "stages; 0..65535")
+    gptp_group2.add_argument("--gptp-ingress-lat-mii-ns", default=0, type=int,
+                             help="#1032: the ingress correction while a MAC that runs at both speeds runs MII at "
+                                  "100 Mb/s (milan_datapath GPTP_INGRESS_LAT_MII_NS_P); refused for a MAC that "
+                                  "does not switch")
+    gptp_group2.add_argument("--gptp-egress-lat-mii-ns", default=0, type=int,
+                             help="#1032: the egress correction while that MAC runs MII at 100 Mb/s "
+                                  "(milan_datapath GPTP_EGRESS_LAT_MII_NS_P)")
     # Resolve omission after parsing because --no-milan has no gPTP owner.
     ap.set_defaults(fabric_gptp=None)
     ap.add_argument("--no-render-lpf", action="store_true",
@@ -5080,6 +5169,8 @@ def main() -> None:
                    gptp_plane=args.fabric_gptp,
                    gptp_ingress_lat_ns=args.gptp_ingress_lat_ns,
                    gptp_egress_lat_ns=args.gptp_egress_lat_ns,
+                   gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,
+                   gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,
                    loopback_lane=args.loopback_lane,
                    input_loopback_lane=args.input_loopback_lane,
                    render_lpf=not args.no_render_lpf,

@@ -134,6 +134,20 @@ gptp:
   # absorbs it); issue #488 owns the instrument that would close it.
   ingress_latency_ns: 656
   egress_latency_ns: 219
+  # THE 100 Mb/s PAIR (#1032): the corrections the plane applies while the
+  # MAC runs MII (milan_soc.py's gmii_mii PHY model, GPTP_MII_SWITCH_P).
+  # MANDATORY on such a board, for the reason above: the builder refuses a
+  # config that omits either key. The sum is measured through the inline
+  # tap, the board as responder, as at 1 Gb/s; the instrument's zero is not
+  # (docs/design/GPTP_PLANE.md, "One bus at both speeds"). The board's DIFF,
+  # 3116 ns (3066..3150 over 44 exchanges), less that zero, 846 ns, is
+  # 2270 ns of stamp error. The 100 Mb/s zero is the tap's stated 832 ns
+  # plus the 14 ns cable term the 1 Gb/s zero measured, a derived figure:
+  # #1037 measures it through a direct cable. Split 3:1 receive:transmit,
+  # the floor on the receive side, as at 1 Gb/s: 1702 + 568 = 2270. The
+  # receive side stays above the MII receive path's 1174 ns digital distance.
+  ingress_latency_100m_ns: 1702
+  egress_latency_100m_ns: 568
 
 clocking:
   sampling_rate_hz: 48000

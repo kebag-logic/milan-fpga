@@ -30,10 +30,10 @@ This page defines parent integration.
 
 | Reader | Parent guide | Engine guide |
 |---|---|---|
-| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/MANAGER.md) |
-| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/INTEGRATION.md) |
-| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/HDL_DEVELOPER.md) |
-| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/TEST_DEVELOPER.md) |
+| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/MANAGER.md) |
+| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/INTEGRATION.md) |
+| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/HDL_DEVELOPER.md) |
+| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/TEST_DEVELOPER.md) |
 
 Parent guides own integration behavior.
 
@@ -415,6 +415,66 @@ No committed test holds those figures.
 
 That distance belongs to `INGRESS_LAT_NS_P`, below.
 The Arty still declares zero.
+
+#### One bus at both speeds
+
+The AX7101 runs GMII and MII on one bus (#1032).
+
+The published speed selects the shape.
+
+[GMII_MII_MODE.md](GMII_MII_MODE.md#the-planes-shape-and-the-macs-mode) says where this rule and the MAC's differ.
+
+`MII_SWITCH_P` arms the switch in the observer and the plane.
+
+The GMII parameters then state the 1 Gb/s shape.
+
+At 100 Mb/s the expected distance doubles.
+The digital correction becomes the MII column's.
+
+Its own 100 Mb/s pair applies there.
+
+`GPTP_LAT` publishes the pair in force.
+
+The AX7101's 100 Mb/s sum is measured.
+Its 1 Gb/s sum was measured alike.
+
+Only the instrument's zero differs.
+At 1 Gb/s a reference peer measured it.
+
+At 100 Mb/s the tap's stated delay sets it.
+The cable term below is added to it.
+
+[#1037](https://github.com/kebag-logic/milan-fpga/issues/1037) measures it through a direct cable.
+
+#1037 also owes asCapable at 100 Mb/s untapped.
+
+Each board's configuration states both of its keys.
+The builder refuses a switching board that omits one.
+
+| Term | Value | How |
+|---|---|---|
+| The board's DIFF at 100 Mb/s, the board as responder | 3116 ns (3066..3150, 44 exchanges) | through the inline tap, against the test machine, recorded on #1032 |
+| The instrument's zero | 846 ns | the tap's stated 832 ns at 100 Mb/s, plus the 14 ns cable term |
+| The board's stamp error | 2270 ns | the DIFF less the zero |
+| The split, 3:1 receive:transmit, the floor on receive | ingress 1702 ns, egress 568 ns | the 1 Gb/s rule |
+| `GPTP_LAT` at 100 Mb/s | `06a60238` | the pair, published |
+
+The cable term is the same at any speed.
+At 1 Gb/s the tap states 376 ns.
+
+The measured 1 Gb/s zero is 390 ns.
+The difference, 14 ns, is the cable term.
+
+The split is an assignment, as at 1 Gb/s.
+Ingress stays above the 1174 ns MII receive distance.
+
+The tap's stated delay may be off by d.
+The board's reading then moves by d/2.
+
+A negative reading clamps to 0 ([FPGA-gPTP #109](https://github.com/Mister-M-alt/FPGA-gPTP/issues/109)).
+
+At 100 Mb/s an inline tap delays 832 ns.
+asCapable through it needs a peer that compensates.
 
 ### The board's own latency corrections
 

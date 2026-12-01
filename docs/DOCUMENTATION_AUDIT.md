@@ -27,16 +27,16 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 189 |
+| current | 190 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **226** |
+| **total** | **227** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
-| design | 29 | 28 | 1 | 0 | 0 | 0 |
+| design | 30 | 29 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 90 | 90 | 0 | 0 | 0 | 0 |
 | overview and guides | 21 | 19 | 2 | 0 | 0 | 12 |
@@ -95,7 +95,7 @@ Areas follow the directory tree.
 - [.github](#github) (1)
 - [avdecc](#avdecc) (1)
 - [docs](#docs) (10)
-- [docs/design](#docsdesign) (19)
+- [docs/design](#docsdesign) (20)
 - [docs/development](#docsdevelopment) (1)
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
@@ -161,6 +161,7 @@ Areas follow the directory tree.
 |---|---|---|---|---|---|---|---|
 | [docs/design/AREA_BUDGET.md](design/AREA_BUDGET.md) | maintainer | Area budget | `syn/ooc`, `syn/yosys`, `configs/generated` | current | no recorded contradiction | area lane | design |
 | [docs/design/CSR_REGISTER_NOTES.md](design/CSR_REGISTER_NOTES.md) | maintainer | CSR register design notes | `hdl/milan`, `configs`, `tb/verilator/milan_dp`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
+| [docs/design/GMII_MII_MODE.md](design/GMII_MII_MODE.md) | maintainer | The AX7101's GMII/MII mode switch | `sw/firmware/ctrl`, `sw/litex`, `hdl/milan` | current | no recorded contradiction | area lane | design |
 | [docs/design/GM_LOSS_RECOVERY.md](design/GM_LOSS_RECOVERY.md) | maintainer | Grandmaster loss and recovery | `tb/verilator/milan_dp_gm_steps`, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/GPTP_PLANE.md](design/GPTP_PLANE.md) | maintainer | Fabric gPTP plane | `tb/verilator/gptp_txts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/INPUT_MAPPED_LOOPBACK.md](design/INPUT_MAPPED_LOOPBACK.md) | maintainer | Input-mapped block-RAM loopback | 1722.1-2021 | current | no recorded contradiction | area lane | design |
@@ -314,7 +315,7 @@ Areas follow the directory tree.
 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | integrator | Processor descriptor ownership and evidence | `avdecc`, `sw/builder`, `scripts`, Milan v1.2, 1722.1-2021 | stale | 6 finding(s): D0-050, D0-051, D0-052, D0-053, D0-054, D0-055 | D0 | reference |
 | [docs/reference/REGISTER_MAP.md](reference/REGISTER_MAP.md) | integrator | Milan CSR register reference | `scripts`, `sw/litex`, `configs`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 1 finding(s): D0-057 | D0 | reference |
 | [docs/reference/REGISTER_MAP_CLASSES.md](reference/REGISTER_MAP_CLASSES.md) | integrator | Register-map production classes - needed / optional / debug | Milan v1.2, 1722-2016, 802.1AS | stale | 1 finding(s): D0-040 | D0 | reference |
-| [docs/reference/STRICTER_READINGS.md](reference/STRICTER_READINGS.md) | integrator | Stricter and narrower readings | `sw/builder`, `configs`, `sw/firmware/milan_baremetal`, Milan v1.2, 1722.1-2021, 802.1AS, 802.1BA | current | no recorded contradiction | area lane | reference |
+| [docs/reference/STRICTER_READINGS.md](reference/STRICTER_READINGS.md) | integrator | Stricter and narrower readings | `sw/builder`, `sw/firmware/ctrl`, `configs`, Milan v1.2, 1722.1-2021, 802.1AS, 802.1BA | current | no recorded contradiction | area lane | reference |
 | [docs/reference/SUBMODULES.md](reference/SUBMODULES.md) | integrator | Submodule integration map | `sw/firmware/ctrl`, `protocol-processor`, `third_party/lwSRP`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | D0 | reference |
 | [docs/reference/TRACE_EVENTS.md](reference/TRACE_EVENTS.md) | firmware developer | What is being logged - the trace event catalogue | `sw/trace` | stale | 2 finding(s): D0-048, D0-049 | D0 | reference |
 
@@ -398,9 +399,9 @@ Areas follow the directory tree.
 | [sw/README.md](../sw/README.md) | integrator | `sw/` - build the bare-metal Milan SoC | `sw`, `sw/litex`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [sw/builder/README-parameters.md](../sw/builder/README-parameters.md) | integrator | End-station builder parameters | `sw/builder`, `configs`, `scripts`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/README.md](../sw/firmware/ctrl/README.md) | firmware developer | ctrl: the bare-metal control-plane firmware (#665) | `sw/firmware/ctrl`, `tests`, `third_party/tsn-c-stack`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
-| [sw/firmware/ctrl/aecp/README.md](../sw/firmware/ctrl/aecp/README.md) | firmware developer | AECP firmware owner | `sw/firmware/ctrl`, `tb/verilator/ctrl_service_budget`, `sw/firmware/gtest`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
+| [sw/firmware/ctrl/aecp/README.md](../sw/firmware/ctrl/aecp/README.md) | firmware developer | AECP firmware owner | `sw/firmware/ctrl`, `tb/verilator/ctrl_service_budget`, `protocol-processor`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/maap/README.md](../sw/firmware/ctrl/maap/README.md) | firmware developer | Bare-metal MAAP | `sw/firmware/ctrl`, `sw/firmware/gtest`, `third_party/tsn-c-stack`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
-| [sw/firmware/ctrl/plat/README.md](../sw/firmware/ctrl/plat/README.md) | firmware developer | plat: the split placement's control firmware on its target (#665 S3) | `sw/firmware/ctrl`, `tb/verilator/ctrl_split_boot`, `sw/firmware/ctrl_nvm`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
+| [sw/firmware/ctrl/plat/README.md](../sw/firmware/ctrl/plat/README.md) | firmware developer | plat: the split placement's control firmware on its target (#665 S3) | `sw/firmware/ctrl`, `tb/verilator/ctrl_split_boot`, `sw/firmware/ctrl_nvm`, Milan v1.2, 1722.1-2021, 802.1Q, 802.1AS, 802.1BA | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/srp/README.md](../sw/firmware/ctrl/srp/README.md) | firmware developer | Bare-metal MSRP and MVRP | `sw/firmware/ctrl`, `tb/verilator/ctrl_service_budget`, `configs`, Milan v1.2, 1722.1-2021, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl_nvm/README.md](../sw/firmware/ctrl_nvm/README.md) | firmware developer | ctrl_nvm: the bare-metal saved-state store (#665 F1) | `sw/firmware/ctrl_nvm`, `sw/firmware/ctrl`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/gtest/README.md](../sw/firmware/gtest/README.md) | firmware developer | gtest: the host unit tests of the bare-metal firmware (#665 lane FT) | `sw/firmware/gtest`, `sw/firmware/ctrl`, `sw/firmware/ctrl_nvm` | current | no recorded contradiction | area lane | module READMEs |
@@ -531,7 +532,7 @@ That command still names its line.
 | D0-050 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | on page | \| arty_current \| 32 \| 5792 \| 2 / 1 \| 1 / 1 \| 16 / 1 \| 1 / 2 \| | `python3 scripts/audit_pp_descriptors.py --output <file>` at this head measures 33 descriptors and 5952 bytes for arty_current, 68/10728 for arty_4x4, 100/15976 for arty_8ch, 42/7512 for ax7101_1x1_tdm8 and 124/19520 for ax7101_8x8; the CLOCK_DOMAIN offsets are 4008, 7120, 10320, 4928 and 12576 (the page's second table says 3920, 6768, 9968, 4840, 11872): the tables predate one INPUT_STREAM clock source per AAF input (#629) | Regenerate both measurement tables from the audit receipt at the head the page states. |
 | D0-051 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | on page | All singleton counts are one; CLOCK_SOURCE count is two. | The same audit: the CONFIGURATION descriptor counts 3 CLOCK_SOURCEs on arty_current and ax7101_1x1_tdm8, 6 on arty_4x4 and arty_8ch, 10 on ax7101_8x8 (INTERNAL, CRF and one per AAF input, #629; the page's own row L6 at line 91 says so) | State the CLOCK_SOURCE count as 2 plus the AAF input count, per configuration. |
 | D0-052 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | on page | Every domain's source list is exactly `[0,1]`. | The same audit: the CLOCK_DOMAIN source lists are [0..2] (arty_current, ax7101_1x1_tdm8), [0..5] (arty_4x4, arty_8ch) and [0..9] (ax7101_8x8), with lengths 82, 88 and 96 | Give the measured source lists and lengths, and the AAF-input entries the CRF-only text omits. |
-| D0-053 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | on page | \| arty_current \| `0x001BC50AC1000005` \| pin \| | The same audit: the entity_model_id values are 0x001BC50AC1000006 (arty_current, pin), 0x001BC549808B210C (arty_4x4), 0x001BC55491CCAA9B (arty_8ch), 0x001BC5C1935893E1 (ax7101_1x1_tdm8) and 0x001BC5572467AF35 (ax7101_8x8), all five different from the table | Regenerate the identity table from the audit receipt, or state the head it was measured at. |
+| D0-053 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | re-verify: quote not found | \| arty_current \| `0x001BC50AC1000005` \| pin \| | The same audit: the entity_model_id values are 0x001BC50AC1000006 (arty_current, pin), 0x001BC549808B210C (arty_4x4), 0x001BC55491CCAA9B (arty_8ch), 0x001BC5C1935893E1 (ax7101_1x1_tdm8) and 0x001BC5572467AF35 (ax7101_8x8), all five different from the table | Regenerate the identity table from the audit receipt, or state the head it was measured at. |
 | D0-054 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | on page | On arty_4x4, image byte 6741 changes; the ID remains unchanged. | The same audit's identity probe at this head: the reset_time control changes image byte 7093 and the model ID stays 0x001BC549808B210C (the page's next line quotes 0x001BC557FC6ABBC8); the residue it reproduces (#495) still holds | Update the byte offset and the quoted ID from the audit receipt. |
 | D0-055 | [docs/reference/PP_DESCRIPTOR_OWNERSHIP.md](reference/PP_DESCRIPTOR_OWNERSHIP.md) | on page | Each accepted; no semantic refusal | `python3 scripts/audit_pp_descriptors.py` at this head: the packer probes for L10 (nine rate words, offset 143, count/extent mismatch, one byte short), L6 (source list reversed), L4 (buffer 2125999 ns, 47 formats) and L1, L2, L7, L8, L9 and ADP are all refused, by the processor's default model lint that #661 adopted (processor PR #144; the page's own lines 28 and 183 say so); the table records the earlier audit pin | Regenerate the processor rows from the current receipt, or mark the table as the record of the earlier pin and drop the PP60 defence-in-depth sentence that the lint has discharged. |
 | D0-057 | [docs/reference/REGISTER_MAP.md](reference/REGISTER_MAP.md) | re-verify: quote not found | presentation-time offset is pinned at the Milan 2 ms | `docs/reference/REGISTER_MAP.md`'s own 0x0053 note (lines 351-356): SET_STREAM_INFO is served and "the stored offset feeds the framers' transit entries"; `docs/reference/MILAN_COMPLIANCE_MATRIX.md` row 5.3.7.6 / 4.4.2.1: the 2 ms default is settable via SET_STREAM_INFO and the stamp adds the offset as set | Say that 2 ms is the default and that SET_STREAM_INFO sets each Stream Output's offset, which the framers apply. |

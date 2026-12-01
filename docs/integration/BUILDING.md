@@ -180,7 +180,7 @@ ends the run with a non-zero status and no job started, in a launch and in a
 
 ### `ax7101`  -  Alinx AX7101, the perf/ship platform
 
-xc7a100t**fgg484-2**, 1 GbE (RTL8211E strapped GMII), 512 MB DDR3
+xc7a100t**fgg484-2**, 1000 and 100 Mb/s full duplex Ethernet on the split placement (RTL8211E strapped GMII, MII at 100 Mb/s; #1032; the all-fabric release firmware advertises 1000BASE-T alone), 512 MB DDR3
 (MT41J256M16), 16 MB N25Q128 QSPI. This is the shipping 1x1 TDM8 profile:
 one RV32I VexiiRiscv hart at 50 MHz in machine mode, no MMU, no operating
 system, no L1/L2 or LiteX SDRAM cache. The CPU and 64-bit Milan

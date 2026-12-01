@@ -98,10 +98,17 @@ constexpr const char *kBiasCheck =
 #endif
 //! Frames the bias oracle needs before its mean means anything.
 constexpr int kBiasFrames = 200;
+//! #1032: the egress latency this run's plane adds at its shape (the Makefile's switching runs; 0 on the others),
+//! which every reconstructed launch carries above the pad's own time (KL_gptp_txret, TXTS_NET_*_NS_C)
+#ifndef GPTP_TXTS_EGRESS_NS
+#define GPTP_TXTS_EGRESS_NS 0u
+#endif
+constexpr int64_t kEgressNs = GPTP_TXTS_EGRESS_NS;
 //! The PHC history guard's reload, in fabric cycles: on MII the reconstructed
 //! interval, 3770 ns at 20 ns, and fifteen for the synchronisers; on GMII that
 //! sum is under the 64-cycle floor, which stands (issue #829).
-#ifdef GPTP_TXTS_MII
+#if defined(GPTP_TXTS_MII) || defined(GPTP_TXTS_SWITCH)
+//! the switching plane (#1032) holds the longer of its two shapes' guards at both speeds
 constexpr uint64_t kGuardReloadCyc = 3770 / 20 + 15;
 #else
 constexpr uint64_t kGuardReloadCyc = 64;
@@ -597,7 +604,7 @@ int64_t TxtsHarness::error_of(size_t gptp_index) const {
     if (!pads_[i].gptp) continue;
     if (n == gptp_index) {
       if (n >= results_.size() || !results_[n].ok) return INT64_MAX;
-      return static_cast<int64_t>(results_[n].ns) - phc_at(pads_[i].ref_ns);
+      return static_cast<int64_t>(results_[n].ns) - phc_at(pads_[i].ref_ns) - kEgressNs;
     }
     n++;
   }

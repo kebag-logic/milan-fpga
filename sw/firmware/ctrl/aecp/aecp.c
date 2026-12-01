@@ -348,7 +348,9 @@ unsigned aecp_registry_command(struct aecp *a, unsigned interface, uint16_t cmd,
 
 static bool probe_reply(struct aecp *a, unsigned interface, const uint8_t *p)
 {
-	if ((wire_be16(p + 22) & 0xbfffu) != 3u || wire_be64(p + 12) != a->cfg.entity_id) {
+	// a solicited CONTROLLER_AVAILABLE response: the u bit clear and the 15-bit command_type 3 (IEEE 1722.1-2021
+	// 9.2.1.1.5, 9.2.1.1.6; #891)
+	if (wire_be16(p + 22) != 3u || wire_be64(p + 12) != a->cfg.entity_id) {
 		return false;
 	}
 	for (unsigned n = 0; (a->used[interface] >> n) != 0u; ++n) {
@@ -466,7 +468,8 @@ void aecp_rx(struct aecp *a, unsigned interface, const uint8_t *frame, size_t le
 			monitor(a, r);
 		}
 	}
-	uint16_t cmd = (uint16_t)(wire_be16(p + 22) & 0x3fffu);
+	// the 15-bit command_type after the u bit (IEEE 1722.1-2021 9.2.1.1.6; #891)
+	uint16_t cmd = (uint16_t)(wire_be16(p + 22) & 0x7fffu);
 	uint64_t source = ((uint64_t)wire_be32(frame + 6) << 16) | wire_be16(frame + 10);
 	header(a, interface, source, a->cfg.entity_id, a->requester, (uint16_t)wire_be16(p + 20), cmd, msg + 1u);
 	// While a change waits, the platform has not applied every change, or an

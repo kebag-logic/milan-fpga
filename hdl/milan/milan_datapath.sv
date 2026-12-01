@@ -104,6 +104,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! The defaults are zero, which is the uncorrected build.
   parameter int unsigned GPTP_INGRESS_LAT_NS_P = 0,
   parameter int unsigned GPTP_EGRESS_LAT_NS_P  = 0,
+  //! THE RESOLVED SPEED'S SHAPE (#1032): 1 where the MAC runs its GMII bus
+  //! as MII too, by the published speed (i_mac_speed), with this board's
+  //! MII latency pair below. 0: the one shape the parameters state
+  // The two GMII parameters above then state the 1 Gb/s shape, and at
+  // 100 Mb/s the plane takes the MII shape (two 40 ns clocks an octet) and
+  // the pair below; the CSR's is_1g follows the same speed for the shaper
+  // and the SRP gate.
+  parameter bit          GPTP_MII_SWITCH_P         = 1'b0,
+  parameter int unsigned GPTP_INGRESS_LAT_MII_NS_P = 0,
+  parameter int unsigned GPTP_EGRESS_LAT_MII_NS_P  = 0,
   //! NxN dataplane width (docs/fpga/FPGA_DESIGN.md section 2): AAF stream contexts
   //! per shared engine (listener sinks = talker sources = N_STREAMS). The
   //! N = 1 default is today's shape, bit-compatible (no-regression axiom).
@@ -1855,9 +1865,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! parameters, taken from the parameters and not from the plane, because
   //! there is nothing inside the plane to read them back from and a
   //! readback port would be a second copy of a constant.
-  wire [31:0] gptp_lat_ns_pub_w = (GPTP_PLANE_EN_P != 1'b0)
-                             ? {16'(GPTP_INGRESS_LAT_NS_P),
-                                16'(GPTP_EGRESS_LAT_NS_P)} : 32'd0;
+  //! Under GPTP_MII_SWITCH_P the pair in force follows the resolved speed.
+  wire        gptp_mii_w;
+  wire [31:0] gptp_lat_ns_pub_w = (GPTP_PLANE_EN_P == 1'b0) ? 32'd0 :
+                                  gptp_mii_w ? {16'(GPTP_INGRESS_LAT_MII_NS_P), 16'(GPTP_EGRESS_LAT_MII_NS_P)}
+                                             : {16'(GPTP_INGRESS_LAT_NS_P), 16'(GPTP_EGRESS_LAT_NS_P)};
   //! Keep the notification and gather faces on the exact selected-owner
   //! value. This alias retains the post-#227 name used by both consumers.
   wire [31:0] eff_gptp_pdelay_w = cfg_gptp_pdelay;
@@ -2547,6 +2559,35 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       speed_sync <= speed_meta;
     end
   end
+
+  //! #1032: the plane's MII shape in force, from the published speed alone:
+  //! 100 Mb/s (1) is MII, 1000 Mb/s (2) GMII, and any other code keeps the
+  //! shape - a down word's speed field, 0, and a code the two-bit crossing
+  //! passes through. The link bit takes no part: it crosses through its own
+  //! synchroniser, after the MAC's mode change ends, so a shape sampled with
+  //! it could take a down word's speed a cycle before the link falls. GMII
+  //! from reset, so GPTP_LAT reads the 1 Gb/s pair until a 100 Mb/s link.
+  //! The MAC's rule (MilanMAC's THE MODE) is not this one: it runs MII on a
+  //! word published up at any code but 2, and keeps its mode on a word
+  //! published down. So the two differ for a word published up at code 0
+  //! or 3 (the MAC runs MII, this shape holds) and for one published down at
+  //! code 1 or 2 (this shape follows it, the MAC holds). The AX7101's
+  //! firmware publishes neither while the two reads that class its PHY return
+  //! the PHY's own value: BMSR's extended status (1.8) and register 15's
+  //! 1000BASE-T full duplex (15.13). Up is then 1000BASE-T or 100BASE-TX full
+  //! duplex alone, codes 2 and 1, and down is 0 (ctrl_plat_phy.c, THE FULL
+  //! DUPLEX RULE); host test P42 holds that over the registers it sweeps.
+  //! One acknowledged read without its bit classes the PHY 10/100 until the
+  //! next published loss, and the PHY's own resolution, 10 Mb/s included, is
+  //! published up; a follow-up issue owns that fix
+  //! (docs/design/GMII_MII_MODE.md, "The fault case").
+  logic gptp_mii_r;
+  always_ff @(posedge axis_clk) begin : gptp_mii_hold
+    if (!axis_resetn)            gptp_mii_r <= 1'b0;
+    else if (speed_sync == 2'd1) gptp_mii_r <= 1'b1;
+    else if (speed_sync == 2'd2) gptp_mii_r <= 1'b0;
+  end
+  assign gptp_mii_w = GPTP_MII_SWITCH_P && gptp_mii_r;
 
   //! Link-status change detector (for IRQ / stats), on the synchronised speed.
   logic [1:0] speed_q;
@@ -9287,10 +9328,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .ETH_TICK_NS_P (GPTP_ETH_TICK_NS_P),
         .ETH_CYC_PER_OCTET_P(GPTP_ETH_CYC_PER_OCTET_P),
         .INGRESS_LAT_NS_P(GPTP_INGRESS_LAT_NS_P),
-        .EGRESS_LAT_NS_P (GPTP_EGRESS_LAT_NS_P)
+        .EGRESS_LAT_NS_P (GPTP_EGRESS_LAT_NS_P),
+        .MII_SWITCH_P    (GPTP_MII_SWITCH_P),
+        .INGRESS_LAT_MII_NS_P(GPTP_INGRESS_LAT_MII_NS_P),
+        .EGRESS_LAT_MII_NS_P (GPTP_EGRESS_LAT_MII_NS_P)
     ) u_gptp_shadow (
         .clk_i           (axis_clk),
         .rst_n           (axis_resetn),
+        .mii_i           (gptp_mii_w),
         .rx_tdata_i      (rx_axis_fabric.tdata),
         .rx_tkeep_i      (rx_axis_fabric.tkeep),
         .rx_tvalid_i     (rx_axis_fabric.tvalid),

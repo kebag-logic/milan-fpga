@@ -78,6 +78,15 @@ OUT_MANIFEST = OUT_DIR / "manifest.json"
 #: stage's own domain, which is what `LiteEthPHYMIICRG` builds.
 OUT_V_MII = OUT_DIR / "mac_tx_chain_mii.v"
 OUT_MANIFEST_MII = OUT_DIR / "manifest_mii.json"
+#: The chain on the AX7101's GMII/MII stages (#1032, milan_gmii_mii.py): 8-bit pads, one octet a clock under GMII
+#: and one per two clocks under MII by the boundary's `mii` level, and MilanMAC's mode-change resets (`mode_rst` on
+#: both Ethernet sides, `mode_reinit` on the sys sides) beside the guard's.
+OUT_V_GMII_MII = OUT_DIR / "mac_tx_chain_gmii_mii.v"
+OUT_MANIFEST_GMII_MII = OUT_DIR / "manifest_gmii_mii.json"
+#: Each shape's artifact, manifest and top.
+SHAPES = {"gmii": (OUT_V, OUT_MANIFEST, "mac_tx_chain"),
+          "mii": (OUT_V_MII, OUT_MANIFEST_MII, "mac_tx_chain_mii"),
+          "gmii_mii": (OUT_V_GMII_MII, OUT_MANIFEST_GMII_MII, "mac_tx_chain_gmii_mii")}
 
 #: The `MilanMAC` region this generator mirrors, delimited by two lines that
 #: are already in the product source. Both are structural comments of the
@@ -108,6 +117,7 @@ try:
     from liteeth.phy.gmii import LiteEthPHYGMIITX, LiteEthPHYGMIIRX
     from liteeth.phy.mii import LiteEthPHYMIITX, LiteEthPHYMIIRX
     import milan_soc
+    from milan_gmii_mii import MilanPHYGMIIMIITX, MilanPHYGMIIMIIRX
     HAVE_LITEX = True
 except ImportError:
     HAVE_LITEX = False
@@ -176,6 +186,20 @@ if HAVE_LITEX:
                 LiteEthPHYMIIRX(pads))
             self.sink, self.source = self.tx.sink, self.rx.source
 
+    class _PhyStagesGmiiMii(Module):
+        """The register stages of `MilanPHYGMIIMII`, and only those, its mode `mii` a level in both Ethernet
+        domains (the product synchronises it there; the bench drives it there)."""
+        dw = 8
+        tx_clk_freq = 125e6
+        rx_clk_freq = 125e6
+
+        def __init__(self, pads, mii):
+            self.submodules.tx = ClockDomainsRenamer("eth_tx")(
+                MilanPHYGMIIMIITX(pads, mii))
+            self.submodules.rx = ClockDomainsRenamer("eth_rx")(
+                MilanPHYGMIIMIIRX(pads, mii))
+            self.sink, self.source = self.tx.sink, self.rx.source
+
     class MacTxChain(LiteXModule):
         """The shipping MAC transmit chain, with its clocks and its two
         recovery levels brought to the boundary.
@@ -211,6 +235,10 @@ if HAVE_LITEX:
             self.reinit = Signal()
             self.eth_rst = Signal()
             self.loopback = Signal()
+            #: gmii_mii: the mode in force and MilanMAC's mode-change resets (THE MODE)
+            self.mii = Signal()
+            self.mode_rst = Signal()
+            self.mode_reinit = Signal()
 
             self.dp_tdata = Signal(DATA_WIDTH)
             self.dp_tkeep = Signal(DATA_WIDTH // 8)
@@ -255,13 +283,23 @@ if HAVE_LITEX:
             #: stage (the MilanMAC note on `ext_reset`)
             phy_rst = (self.eth_phy_rst if self.shape == "mii"
                        else self.eth_phy_rst | self.eth_rst)
+            #: MilanMAC ORs THE MODE's resets in beside the guard's on every shape; only the GMII/MII PHY drives
+            #: them, so the other two shapes keep them out of their boundary
+            sys_rst = self.sys_rst | self.reinit
+            dp_rst = self.dp_rst | self.reinit
+            eth_rst = self.eth_rst
+            if self.shape == "gmii_mii":
+                phy_rst = phy_rst | self.mode_rst
+                sys_rst = sys_rst | self.mode_reinit
+                dp_rst = dp_rst | self.mode_reinit
+                eth_rst = eth_rst | self.mode_rst
             resets = [
                 (self.cd_eth_tx, phy_rst),
                 (self.cd_eth_rx, phy_rst),
-                (self.cd_macsys, self.sys_rst | self.reinit),
-                (self.cd_macdp, self.dp_rst | self.reinit),
-                (self.cd_maceth_tx, self.cd_eth_tx.rst | self.eth_rst),
-                (self.cd_maceth_rx, self.cd_eth_rx.rst | self.eth_rst),
+                (self.cd_macsys, sys_rst),
+                (self.cd_macdp, dp_rst),
+                (self.cd_maceth_tx, self.cd_eth_tx.rst | eth_rst),
+                (self.cd_maceth_rx, self.cd_eth_rx.rst | eth_rst),
             ]
             self.comb += [
                 self.cd_eth_tx.clk.eq(self.eth_tx_clk),
@@ -282,6 +320,10 @@ if HAVE_LITEX:
                 pads = Record([("tx_en", 1), ("tx_data", 4),
                                ("rx_dv", 1), ("rx_data", 4), ("rx_er", 1)])
                 self.submodules.phy = phy = _PhyStagesMii(pads)
+            elif self.shape == "gmii_mii":
+                pads = Record([("tx_en", 1), ("tx_data", 8), ("tx_er", 1),
+                               ("rx_dv", 1), ("rx_data", 8), ("rx_er", 1)])
+                self.submodules.phy = phy = _PhyStagesGmiiMii(pads, self.mii)
             else:
                 pads = Record([("tx_en", 1), ("tx_data", 8), ("tx_er", 1),
                                ("rx_dv", 1), ("rx_data", 8), ("rx_er", 1)])
@@ -390,7 +432,9 @@ def build_verilog(shape: str = "gmii") -> str:
         chain.phy_sink_valid, chain.phy_sink_ready, chain.phy_sink_data,
         chain.phy_sink_last, chain.maceth_tx_rst,
     }
-    top = "mac_tx_chain_mii" if shape == "mii" else "mac_tx_chain"
+    if shape == "gmii_mii":
+        ios |= {chain.mii, chain.mode_rst, chain.mode_reinit}
+    top = SHAPES[shape][2]
     return str(convert(chain, ios=ios, name=top,
                        special_overrides=sim_special_overrides))
 
@@ -400,11 +444,11 @@ def generate(shape: str = "gmii") -> tuple[str, dict]:
     verilog = build_verilog(shape)
     #: migen ends its output with a blank line. The GMII artifact keeps its
     #: recorded bytes; a new file does not carry that whitespace error.
-    if shape == "mii":
+    if shape != "gmii":
         verilog = verilog.rstrip("\n") + "\n"
     manifest = {
         "generator": "sw/litex/gen_mac_tx_model.py",
-        "top": "mac_tx_chain_mii" if shape == "mii" else "mac_tx_chain",
+        "top": SHAPES[shape][2],
         "data_width": DATA_WIDTH,
         "tx_sf_payload_depth": TX_SF_PAYLOAD_DEPTH,
         "tx_sf_param_depth": TX_SF_PARAM_DEPTH,
@@ -433,8 +477,7 @@ def check(shape: str = "gmii") -> int:
     A missing artifact is a failure at either level: the closed loop cannot
     be causal without it, and it is not regenerated silently by a check.
     """
-    out_v, out_manifest = (OUT_V_MII, OUT_MANIFEST_MII) if shape == "mii" \
-        else (OUT_V, OUT_MANIFEST)
+    out_v, out_manifest = SHAPES[shape][0], SHAPES[shape][1]
     if not out_v.is_file() or not out_manifest.is_file():
         print("STALE: the generated MAC transmit chain is not on disk; run "
               "sw/litex/gen_mac_tx_model.py with the pinned LiteX stack",
@@ -486,7 +529,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.check:
-        return check("gmii") or check("mii")
+        return check("gmii") or check("mii") or check("gmii_mii")
 
     if not HAVE_LITEX:
         print("REFUSED: this interpreter cannot import the pinned LiteX "
@@ -498,8 +541,7 @@ def main() -> int:
         return 2
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for shape, out_v, out_manifest in (("gmii", OUT_V, OUT_MANIFEST),
-                                       ("mii", OUT_V_MII, OUT_MANIFEST_MII)):
+    for shape, (out_v, out_manifest, _top) in SHAPES.items():
         verilog, manifest = generate(shape)
         out_v.write_text(verilog, encoding="utf-8")
         out_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True)
