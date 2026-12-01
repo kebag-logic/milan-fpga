@@ -150,6 +150,15 @@
 //   P41 a fault the dump hands the poll outlives a FAULT read that is not
 //       acknowledged: the next acknowledged FAULT read counts it and flips
 //       the port type, once
+//   P42 only the modes the advertisement names are published up (#1032): on
+//       a PHY the advertisement is for (register 15 offers 1000BASE-T full
+//       duplex, as the AX7101's RTL8211E's does), whatever registers 0, 5,
+//       9 and 10 read and whichever writes the PHY drops, every word
+//       published is link down,
+//       1000BASE-T full duplex or, where the MAC runs at 100 Mb/s too,
+//       100BASE-TX full duplex. A word published up carries speed code 2 or
+//       1, never 0 or 3: the invariant on which the gPTP plane's shape and
+//       the MAC's mode agree (docs/design/GMII_MII_MODE.md)
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -157,6 +166,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "fw_gtest.hpp"
@@ -1677,6 +1687,72 @@ TEST_F(PlatPhy, P41AHandedFaultOutlivesAnUnreadFaultRead) {
     next();
     EXPECT_EQ(phy.ms_faults, 1u) << "P41 once";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P42OnlyTheNamedModesArePublishedUp) {
+    // Each bus, the 1000 Mb/s MAC's and THE SPEEDS', on a PHY THE ADVERTISEMENT is for: its extended status (15)
+    // offers 1000BASE-T full duplex, as the AX7101's RTL8211E's does (a PHY whose register 15 does not is a 10/100
+    // PHY, never written, its own resolution published: P4). Its own register 4 every mode; register 0 negotiating
+    // or forced at each speed and duplex; the partner's base page (5) and 1000BASE-T status (10) each offer and the
+    // fault; register 9 each ability; the PHY dropping the writes to 0, 4 or 9 or none; negotiating on a restart or
+    // not. Three polls each, every word published judged
+    const std::uint16_t bmcr[] = {0x1000u, 0x0000u, 0x0100u, 0x2000u, 0x2100u, 0x0040u, 0x0140u, 0x2040u, 0x2140u};
+    const std::uint16_t partner[] = {0x0001u, 0x0021u, 0x0041u, 0x0081u, 0x0101u, 0x01e1u};
+    const std::uint16_t gstat[] = {0x0000u, 0x0400u, 0x0800u, 0x0c00u, 0x8c00u};
+    const std::uint16_t gctrl[] = {0x0100u, 0x0200u, 0x0300u};
+    const std::uint16_t estat[] = {0x3000u, 0x2000u};
+    const unsigned drops[] = {0u, 4u, 9u, 32u};
+    for (const ctrl_plat_phy_bus* b : {&kBus, &kBus100}) {
+        unsigned cases = 0, other = 0, up_gig = 0, up_100 = 0;
+        std::uint32_t first = 0;
+        std::string where;
+        for (const std::uint16_t r0 : bmcr) for (const std::uint16_t r5 : partner) for (const std::uint16_t r10 : gstat)
+        for (const std::uint16_t r9 : gctrl) for (const std::uint16_t r15 : estat) for (const unsigned d : drops)
+        for (const bool negotiates : {false, true}) {
+            bus().reset();
+            peer = phy_peer::Peer{};
+            peer.w = b->mdio_w;
+            peer.r = b->mdio_r;
+            peer.status = b->link_status;
+            peer.word = PLAT_TEST_LINK_RESET;
+            peer.gigabit(7u);
+            peer.regs[0] = r0;
+            peer.regs[5] = r5;
+            peer.regs[9] = r9;
+            peer.regs[10] = r10;
+            peer.regs[15] = r15;
+            peer.ignored = d;
+            peer.negotiates = negotiates;
+            bus().phy = &peer;
+            phy = ctrl_plat_phy{};
+            now = 1000u;
+            arm(*b);
+            (void)poll(now);
+            next();
+            next();
+            ++cases;
+            for (const phy_peer::Publication& p : peer.published) {
+                up_gig += p.word == kGigFull;
+                up_100 += p.word == kFull100;
+                if (p.word != 0u && p.word != kGigFull && (b->mac_100 == 0u || p.word != kFull100) && other++ == 0u) {
+                    first = p.word;
+                    where = "registers 0, 5, 9, 10, 15: " + std::to_string(r0) + ", " + std::to_string(r5) + ", " +
+                            std::to_string(r9) + ", " + std::to_string(r10) + ", " + std::to_string(r15) +
+                            "; writes to " + std::to_string(d) + " dropped; negotiating " + std::to_string(negotiates);
+                }
+            }
+            ASSERT_TRUE(peer.fault.empty()) << peer.fault;
+        }
+        EXPECT_EQ(cases, 9u * 6u * 5u * 3u * 2u * 4u * 2u) << "P42 the sweep ran every case";
+        EXPECT_EQ(other, 0u) << "P42 every word published up is 1000BASE-T or 100BASE-TX full duplex: "
+                             << other << " others on the bus with mac_100 " << b->mac_100 << ", the first " << first << " at " << where;
+        EXPECT_NE(up_gig, 0u) << "P42 the sweep publishes 1000BASE-T full duplex up";
+        if (b->mac_100 != 0u) {
+            EXPECT_NE(up_100, 0u) << "P42 and 100BASE-TX full duplex where the MAC runs at 100 Mb/s";
+        } else {
+            EXPECT_EQ(up_100, 0u) << "P42 and never 100BASE-TX where the MAC runs at 1000 Mb/s alone";
+        }
+    }
 }
 
 }  // namespace

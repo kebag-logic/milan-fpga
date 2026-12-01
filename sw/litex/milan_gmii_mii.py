@@ -165,6 +165,10 @@ class MilanMACMode(LiteXModule):
         want = Signal()
         target = Signal()
         count = Signal(max=3 * phase + 1)
+        # Any code but 2 published up wants MII; the gPTP plane's shape (milan_datapath.sv, gptp_mii_hold) takes
+        # MII on code 1 alone and holds on 0 and 3. On its RTL8211E, the AX7101's firmware publishes up codes 2
+        # and 1 alone (THE FULL DUPLEX RULE; its host test P42), so the two agree on every word it publishes
+        # (docs/design/GMII_MII_MODE.md).
         self.comb += want.eq(Mux(link_up, speed != 2, self.mii))
         self.sync += If(count == 0,
                         If(want != self.mii, target.eq(want), count.eq(3 * phase)),

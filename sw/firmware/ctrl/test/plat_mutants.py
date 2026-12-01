@@ -669,7 +669,8 @@ def speeds_mutants(mutant: type) -> tuple:
         m("plat-srp-rate-fixed", PLAT, RATE, "\t\t(void)word;\n", "platboot1", "Phy.L7SrpAdmitsAtThePublishedRate",
           "L7 100BASE-TX: 100 Mb/s"),
         # register 10's latched fault, whichever reader takes it (#1032): the dump's handed to the poll, taken
-        # once, and THE REASON naming the fault the poll acted on until a FAULT read finds none
+        # once, kept across a FAULT read that is not acknowledged, and THE REASON naming the fault the poll acted
+        # on until a FAULT read finds none
         m("plat-phy-dump-fault-not-handed", PHY, "\t\tphy->fault_taken = true;\n", "", "platboot1", P37,
           "P37 the next poll counts the fault the dump took"),
         m("plat-phy-fault-taken-ignored", PHY, " || phy->fault_taken) &&", ") &&", "platboot1", P37,
@@ -836,12 +837,15 @@ FULL_DUPLEX = ("\tif ((status & CTRL_PLAT_PHY_LINK_UP) != 0u && phy->adv != CTRL
 NAMED_100 = "(below(phy) != 0u && status == up(CTRL_PLAT_PHY_SPEED_100, 1u))"
 HALF_1000 = " ||\n\t\t\t\t  ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_HALF) != 0u;"
 P35 = "PlatPhy.P35AHalfDuplexLinkIsAFault"
+P42 = "PlatPhy.P42OnlyTheNamedModesArePublishedUp"
 
 
 def full_duplex_mutants(mutant: type) -> tuple:
-    """THE FULL DUPLEX RULE (the manager's ruling of 2026-11-30), one defect a decision: a half-duplex link published
+    """THE FULL DUPLEX RULE (#1032, decision 2 of 2026-11-30), one defect a decision: a half-duplex link published
     up, refused but never negotiated again, its restart counted as THE OUTCOME's, named NOCOMMON (at 100 and at 1000
-    Mb/s), and a 100 Mb/s link taken on a MAC that runs at 1000 Mb/s alone."""
+    Mb/s), a 100 Mb/s link taken on a MAC that runs at 1000 Mb/s alone, and a 10 Mb/s full-duplex link taken as a
+    named mode, the word published up at speed code 0 that the gPTP plane's shape and the MAC's mode would read
+    apart (P42)."""
     m = mutant
     return (
         # each plant keeps named() and its parameter in use: a function or parameter left unused fails the build
@@ -866,4 +870,8 @@ def full_duplex_mutants(mutant: type) -> tuple:
           "P35 a 1000BASE-T half-duplex negotiation is HALFDUPLEX"),
         m("plat-phy-full-duplex-ignores-the-mac", PHY, NAMED_100, NAMED_100.replace("below(phy) != 0u", "phy != NULL"),
           "platboot1", P35, "P35 a 100BASE-TX link on a 1000 Mb/s MAC is published down"),
+        m("plat-phy-10-full-duplex-named", PHY, NAMED_100,
+          NAMED_100.replace("status == up(CTRL_PLAT_PHY_SPEED_100, 1u)",
+                            "(status == up(CTRL_PLAT_PHY_SPEED_100, 1u) || status == up(CTRL_PLAT_PHY_SPEED_10, 1u))"),
+          "platboot1", P42, "P42 every word published up is 1000BASE-T or 100BASE-TX full duplex"),
     )

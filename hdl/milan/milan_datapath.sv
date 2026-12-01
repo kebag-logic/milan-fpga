@@ -2560,14 +2560,21 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     end
   end
 
-  //! #1032: the plane's MII shape in force, from the published speed alone,
-  //! as the MAC holds its mode (MilanMAC's THE MODE): 100 Mb/s (1) is MII,
-  //! 1000 Mb/s (2) GMII, and any other code keeps the shape - a down word's
-  //! speed field, 0, and a code the two-bit crossing passes through. The link
-  //! bit takes no part: it crosses through its own synchroniser, after the
-  //! MAC's mode change ends, so a shape sampled with it could take a down
-  //! word's speed a cycle before the link falls. GMII from reset, so GPTP_LAT
-  //! reads the 1 Gb/s pair until a 100 Mb/s link.
+  //! #1032: the plane's MII shape in force, from the published speed alone:
+  //! 100 Mb/s (1) is MII, 1000 Mb/s (2) GMII, and any other code keeps the
+  //! shape - a down word's speed field, 0, and a code the two-bit crossing
+  //! passes through. The link bit takes no part: it crosses through its own
+  //! synchroniser, after the MAC's mode change ends, so a shape sampled with
+  //! it could take a down word's speed a cycle before the link falls. GMII
+  //! from reset, so GPTP_LAT reads the 1 Gb/s pair until a 100 Mb/s link.
+  //! The MAC's rule (MilanMAC's THE MODE) is not this one: it runs MII on a
+  //! word published up at any code but 2. The two differ only for a word
+  //! published up at code 0 or 3, where the MAC would run MII and this shape
+  //! hold. The AX7101's firmware publishes no such word: on a PHY whose
+  //! extended status offers 1000BASE-T full duplex, as its RTL8211E's does,
+  //! up is 1000BASE-T or 100BASE-TX full duplex alone, codes 2 and 1
+  //! (ctrl_plat_phy.c, THE FULL DUPLEX RULE). Its host test P42 holds that
+  //! over every register outcome (docs/design/GMII_MII_MODE.md).
   logic gptp_mii_r;
   always_ff @(posedge axis_clk) begin : gptp_mii_hold
     if (!axis_resetn)            gptp_mii_r <= 1'b0;

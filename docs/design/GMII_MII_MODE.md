@@ -13,6 +13,7 @@ The gPTP plane's side is in [GPTP_PLANE.md](GPTP_PLANE.md#one-bus-at-both-speeds
 - **[The two shapes](#the-two-shapes)** -- What each speed puts on the pads, and which clock launches it.
 - **[THE MODE](#the-mode)** -- How the published speed sets the mode, and the three-phase reset window.
 - **[The transmit clock select](#the-transmit-clock-select)** -- One BUFGCTRL, and why its glitch reaches nothing.
+- **[The plane's shape and the MAC's mode](#the-planes-shape-and-the-macs-mode)** -- Where the two rules differ, and the firmware invariant that keeps them together.
 - **[The constraints](#the-constraints)** -- The pad clocks' periods, the exclusive group and the routed select input.
 - **[Where it is tested](#where-it-is-tested)** -- The simulations and gates that hold each part.
 
@@ -68,7 +69,34 @@ Both Ethernet domains are in reset across it.
 So the glitch reaches no state that outlives the reset.
 
 The observer of the launch takes `mii` through a MultiReg into its own domain.
+
+## The plane's shape and the MAC's mode
+
 The gPTP plane takes its shape from the published speed (`gptp_mii_hold`).
+
+- Speed code 1 (100 Mb/s) is MII.
+- Speed code 2 (1000 Mb/s) is GMII.
+- Any other code keeps the shape, whatever the link bit.
+
+THE MODE's rule is not the same.
+It wants MII for a word published up at any code but 2.
+So the two differ for a word published up at code 0 or 3.
+The MAC would run MII there, and the plane would keep its shape and pair.
+
+The firmware never publishes such a word on the AX7101.
+Its PHY's extended status offers 1000BASE-T full duplex.
+On such a PHY, THE FULL DUPLEX RULE (`ctrl_plat_phy.c`) publishes up two modes alone:
+
+- 1000BASE-T full duplex, code 2;
+- 100BASE-TX full duplex, code 1.
+
+Every word it publishes down is 0.
+So the two rules agree on every word the AX7101 publishes.
+The host test P42 holds this over every register outcome, and a planted defect fails it.
+
+A PHY whose extended status lacks that ability is a 10/100 PHY.
+The firmware never writes its advertisement and publishes its own resolution, 10 Mb/s included.
+No board with this switch carries one.
 
 ## The constraints
 
@@ -96,10 +124,11 @@ The bench requalification is the check today.
 | The stages against LiteEth's, and THE MODE's window and hold | `sw/litex/test_milan_gmii_mii.py` (G1, G2, M1, M2, S1, S2), its eight plants under `--self-test` |
 | The transmit chain at both shapes, the observer and the plane | `tb/verilator/gptp_txts` (`make run-switch`), its switch controls |
 | The plane's pair and shape per published speed | `tb/verilator/milan_dp` (`make speedswitch`), seven plants |
-| MilanMAC's mode wiring, by its parsed statements | builder gate 1i, four cuts |
+| MilanMAC's mode wiring and its reset window, by its parsed statements | builder gate 1i, ten cuts |
 | The 100 Mb/s latency pair, config to datapath | builder gate 1h |
 | The firmware's word and SRP's rate | `sw/firmware/ctrl/test/test_plat_phy.cpp`, `test_plat_boot.cpp` (L7) |
+| Only codes 1 and 2 published up | `test_plat_phy.cpp` (P42), its plant `plat-phy-10-full-duplex-named` |
 
 No simulation elaborates MilanMAC itself.
 Its select is a BUFGCTRL instance, which migen cannot simulate.
-Gate 1i holds its four wiring statements instead.
+Gate 1i holds its ten wiring statements instead.
