@@ -873,5 +873,5 @@ def full_duplex_mutants(mutant: type) -> tuple:
         m("plat-phy-10-full-duplex-named", PHY, NAMED_100,
           NAMED_100.replace("status == up(CTRL_PLAT_PHY_SPEED_100, 1u)",
                             "(status == up(CTRL_PLAT_PHY_SPEED_100, 1u) || status == up(CTRL_PLAT_PHY_SPEED_10, 1u))"),
-          "platboot1", P42, "P42 every word published up is 1000BASE-T or 100BASE-TX full duplex"),
+          "platboot1", P42, "P42 every word published is link down (0), 1000BASE-T or 100BASE-TX full duplex"),
     )

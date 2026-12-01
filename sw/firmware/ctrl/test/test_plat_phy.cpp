@@ -151,14 +151,16 @@
 //       acknowledged: the next acknowledged FAULT read counts it and flips
 //       the port type, once
 //   P42 only the modes the advertisement names are published up (#1032): on
-//       a PHY the advertisement is for (register 15 offers 1000BASE-T full
-//       duplex, as the AX7101's RTL8211E's does), whatever registers 0, 5,
-//       9 and 10 read and whichever writes the PHY drops, every word
-//       published is link down,
-//       1000BASE-T full duplex or, where the MAC runs at 100 Mb/s too,
-//       100BASE-TX full duplex. A word published up carries speed code 2 or
-//       1, never 0 or 3: the invariant on which the gPTP plane's shape and
-//       the MAC's mode agree (docs/design/GMII_MII_MODE.md)
+//       a PHY the advertisement is for (registers 1 and 15 read with its
+//       extended status and 1000BASE-T full duplex, as the AX7101's
+//       RTL8211E's do), over the sweep's values of registers 0, 5, 9 and 10
+//       and whichever writes the PHY drops, every word published is 0 (link
+//       down), 1000BASE-T full duplex or, where the MAC runs at 100 Mb/s too,
+//       100BASE-TX full duplex. So a word published up carries speed code 2
+//       or 1, never 0 or 3, and a word published down carries none: the
+//       condition on which the gPTP plane's shape and the MAC's mode agree
+//       (docs/design/GMII_MII_MODE.md). Every read of registers 1 and 15
+//       returns that value here; one that does not is outside this test
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -166,6 +168,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -184,6 +187,13 @@ constexpr ctrl_plat_phy_bus kBus = {0xf0002004u, 0xf0002008u, 0xf000201cu, 0u};
 constexpr ctrl_plat_phy_bus kBus100 = {0xf0002004u, 0xf0002008u, 0xf000201cu, 1u};
 constexpr std::int32_t kRoom = 2000;   // a call's room: THE SHARE's 2.0 ms
 constexpr std::uint32_t kGigFull = 13u, kFull100 = 11u, kHalf100 = 3u, kFull10 = 9u, kHalf10 = 1u;
+
+// A value in hex, as the tests' register tables and IEEE 802.3 22.2.4 spell it: `digits` wide, at least one
+std::string hex(std::uint32_t v, int digits = 4) {
+    char text[16];
+    std::snprintf(text, sizeof text, "0x%0*x", digits, static_cast<unsigned>(v));
+    return text;
+}
 
 // The arming clock, the poll's pace: each read `step` microseconds after the last (0: a clock that stands, as F1's
 // model's does between its advances).
@@ -1690,12 +1700,14 @@ TEST_F(PlatPhy, P41AHandedFaultOutlivesAnUnreadFaultRead) {
 }
 
 TEST_F(PlatPhy, P42OnlyTheNamedModesArePublishedUp) {
-    // Each bus, the 1000 Mb/s MAC's and THE SPEEDS', on a PHY THE ADVERTISEMENT is for: its extended status (15)
-    // offers 1000BASE-T full duplex, as the AX7101's RTL8211E's does (a PHY whose register 15 does not is a 10/100
-    // PHY, never written, its own resolution published: P4). Its own register 4 every mode; register 0 negotiating
-    // or forced at each speed and duplex; the partner's base page (5) and 1000BASE-T status (10) each offer and the
-    // fault; register 9 each ability; the PHY dropping the writes to 0, 4 or 9 or none; negotiating on a restart or
-    // not. Three polls each, every word published judged
+    // Each bus, the 1000 Mb/s MAC's and THE SPEEDS', on a PHY THE ADVERTISEMENT is for: its BMSR (1) has the
+    // extended status, which (15) offers 1000BASE-T full duplex, on every read, as the AX7101's RTL8211E's do (a
+    // PHY whose register 15 does not is a 10/100 PHY, never written, its own resolution published: P4). Its own
+    // register 4 every 10/100 mode, its reset value; register 0 negotiating, or forced at each speed and duplex and
+    // at the reserved speed; the partner's base page (5) with no offer, each 10/100 offer and all four; its
+    // 1000BASE-T status (10) with neither offer, each, both, and both with the MASTER-SLAVE fault; register 9 each
+    // 1000BASE-T ability and both; register 15 with and without 1000BASE-T half duplex; the PHY dropping the writes
+    // to 0, 4 or 9 or none; negotiating on a restart or not. Three polls each, every word published judged
     const std::uint16_t bmcr[] = {0x1000u, 0x0000u, 0x0100u, 0x2000u, 0x2100u, 0x0040u, 0x0140u, 0x2040u, 0x2140u};
     const std::uint16_t partner[] = {0x0001u, 0x0021u, 0x0041u, 0x0081u, 0x0101u, 0x01e1u};
     const std::uint16_t gstat[] = {0x0000u, 0x0400u, 0x0800u, 0x0c00u, 0x8c00u};
@@ -1736,16 +1748,18 @@ TEST_F(PlatPhy, P42OnlyTheNamedModesArePublishedUp) {
                 up_100 += p.word == kFull100;
                 if (p.word != 0u && p.word != kGigFull && (b->mac_100 == 0u || p.word != kFull100) && other++ == 0u) {
                     first = p.word;
-                    where = "registers 0, 5, 9, 10, 15: " + std::to_string(r0) + ", " + std::to_string(r5) + ", " +
-                            std::to_string(r9) + ", " + std::to_string(r10) + ", " + std::to_string(r15) +
-                            "; writes to " + std::to_string(d) + " dropped; negotiating " + std::to_string(negotiates);
+                    where = "registers 0, 5, 9, 10, 15: " + hex(r0) + ", " + hex(r5) + ", " + hex(r9) + ", " +
+                            hex(r10) + ", " + hex(r15) + "; " +
+                            (d == 32u ? std::string("no write") : "the writes to register " + std::to_string(d)) +
+                            " dropped; " + (negotiates ? "negotiating on a restart" : "not negotiating");
                 }
             }
             ASSERT_TRUE(peer.fault.empty()) << peer.fault;
         }
         EXPECT_EQ(cases, 9u * 6u * 5u * 3u * 2u * 4u * 2u) << "P42 the sweep ran every case";
-        EXPECT_EQ(other, 0u) << "P42 every word published up is 1000BASE-T or 100BASE-TX full duplex: "
-                             << other << " others on the bus with mac_100 " << b->mac_100 << ", the first " << first << " at " << where;
+        EXPECT_EQ(other, 0u) << "P42 every word published is link down (0), 1000BASE-T or 100BASE-TX full duplex: "
+                             << other << " others on the bus with mac_100 " << b->mac_100 << ", the first "
+                             << hex(first, 1) << " at " << where;
         EXPECT_NE(up_gig, 0u) << "P42 the sweep publishes 1000BASE-T full duplex up";
         if (b->mac_100 != 0u) {
             EXPECT_NE(up_100, 0u) << "P42 and 100BASE-TX full duplex where the MAC runs at 100 Mb/s";
