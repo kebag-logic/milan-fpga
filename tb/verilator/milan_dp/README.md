@@ -2061,12 +2061,11 @@ those include the AX7101 MAC's at both speeds, from the builder's statement
 of the export (`linkreset_export.py`): `REBOOT_MAC_MIN_MBPS_P` 100,
 `GPTP_MII_SWITCH_P` 1 and both latency pairs. An export the helper refuses, or
 one that prints nothing, stops `make` before any Verilator command. The word's
-speed field is the
-datapath's `i_mac_speed`, as MilanMAC wires it. The fabric
+speed field is the datapath's `i_mac_speed`, as MilanMAC wires it. The fabric
 clock is 10 MHz and the plane's image is generated for it. The word is a sys
-register at the reset the Makefile reads from `mac_link_status.py`, crossed
-by two flops into the datapath clock, as MilanMAC's MultiReg crosses it. The
-bench is the MAC behind the boundary through the shared launch observer.
+register at the reset the Makefile reads from `mac_link_status.py`, crossed by
+two flops into the datapath clock, as MilanMAC's MultiReg crosses it. The bench
+is the MAC behind the boundary through the shared launch observer.
 The firmware's boot before its PHY poll arms is its own code:
 `ctrl_plat_csr.c`'s identity check and CSR policy, built for the host with the
 shape's generated policy, each access an AXI4-Lite transaction, at 3 ms. Two

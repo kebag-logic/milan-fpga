@@ -42,10 +42,10 @@
 // static_assert refuses a config whose pairs share one), so a pair read from
 // the wrong shape fails by name. The firmware publishes 1000 Mb/s up, down,
 // 100 Mb/s up, down, then 1000 Mb/s up and down twice, one down with its
-// speed field a cycle before its link bit and one a cycle after; after each, GPTP_LAT
-// (0x7F0) reads the pair in force and the shadow's ingress correction removes
-// that pair's ingress latency, and a published link-down (its speed field 0)
-// keeps the last link's shape.
+// speed field a cycle before its link bit and one a cycle after. After each
+// publication GPTP_LAT (0x7F0) reads the pair in force and the shadow's
+// ingress correction removes that pair's ingress latency, and a published
+// link-down (its speed field 0) keeps the last link's shape.
 // Probes, read only (linkreset_probes.vlt): eff_link_w, which the gPTP plane's
 // port enable and o_ctl_link_up (the mailbox's LINK level, which the split's
 // firmware MAAP, ADP and SRP follow) both are, the split building no KL_maap;

@@ -985,8 +985,9 @@ linkreset-plants: build-linkreset-1x1 build-linkreset-8x8
 # models of both shapes: the export's pairs, GMII's and the 100 Mb/s one,
 # distinct, so a pair read from the wrong shape fails by name. GPTP_LAT and the
 # shadow's ingress correction after each publication of 1000 Mb/s up, down,
-# 100 Mb/s up, down and 1000 Mb/s up, the shape held across each down, two of
-# them with the speed field skewed a cycle against the link bit.
+# 100 Mb/s up, down, then 1000 Mb/s up and down twice, one down with its speed
+# field a cycle before its link bit and one a cycle after; the shape held
+# across each down.
 # speedswitch-plants plants the switch's defects in place (the datapath's shape
 # and pair select, the shadow's ingress select and its shape input) and
 # requires each to fail its check on the 1x1 model.
