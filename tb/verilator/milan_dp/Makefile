@@ -935,7 +935,11 @@ build-aclk: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV
 LINKRESET_PY ?= ../../../sw/litex/mac_link_status.py
 LINKRESET_CONFIG_1X1 = ../../../configs/endstation_ax7101_1x1_tdm8.yaml
 LINKRESET_CONFIG_8X8 = ../../../configs/endstation_ax7101_8x8.yaml
-LINKRESET_EXPORT = $(shell python3 -B linkreset_export.py $(1) $(2))
+# A refused or empty export stops the build with its refusal: $(shell) drops the exit status, and a model built
+# without these flags would run on milan_datapath's defaults, not the image's (linkreset_export.py's contract).
+LINKRESET_EXPORT = $(call LINKRESET_CHECKED,$(shell python3 -B linkreset_export.py $(1) $(2) || echo EXPORT-REFUSED),$(1) $(2))
+LINKRESET_CHECKED = $(if $(filter EXPORT-REFUSED,$(1))$(if $(strip $(1)),,empty),$(error linkreset: \
+  linkreset_export.py $(2) refused or stated nothing; no model is built without the export's flags),$(1))
 LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_CHANS_P=8
 LINKRESET_1X1_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
   -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--params)
