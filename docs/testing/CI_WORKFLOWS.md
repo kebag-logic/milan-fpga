@@ -254,11 +254,11 @@ requires the rule table in section 3 of
 `sw/firmware/ctrl/test/ctrl_service_bounds.py` runs in `firmware-unit`.
 It checks [MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md) against compiled service bounds.
 Its controls reject stale figures and conclusions (#665 F3b).
+No `docs-check` step runs this check.
 Builder gate 40, `sw/builder/model_id_ledger.py` (#981), holds the identity
 table in [PP_DESCRIPTOR_OWNERSHIP.md](../reference/PP_DESCRIPTOR_OWNERSHIP.md#identity-reconciliation)
 to the descriptor structures it derives.
 It runs in the builder bank (`test_builder.py`), which `docs-check` runs too.
-No `docs-check` step runs this check.
 The classifier's
 self-test, `scripts/ci_scope.py --selftest`, derives that list from the
 Python, the Makefiles and the shell under `tests/`, `tb/`, `syn/`, `sw/`,
