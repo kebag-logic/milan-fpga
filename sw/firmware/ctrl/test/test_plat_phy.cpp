@@ -147,6 +147,9 @@
 //       it MSFAULT before any poll counts it
 //   P40 a dump whose register 10 read is not acknowledged (22.2.4.5) hands
 //       the poll no fault: none is counted and the port type stays
+//   P41 a fault the dump hands the poll outlives a FAULT read that is not
+//       acknowledged: the next acknowledged FAULT read counts it and flips
+//       the port type, once
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -1647,6 +1650,32 @@ TEST_F(PlatPhy, P40ADumpThatCannotReadRegister10HandsNoFault) {
     next();
     EXPECT_EQ(phy.ms_faults, 0u) << "P40 a register 10 the dump could not read hands the poll no fault";
     EXPECT_EQ(peer.regs[9] & 0x0400u, port) << "P40 and the port type is not flipped";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P41AHandedFaultOutlivesAnUnreadFaultRead) {
+    peer.fault_latches = true;
+    found();
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    next();
+    ASSERT_EQ(phy.ms_faults, 0u) << "no fault yet";
+    const std::uint16_t port = peer.regs[9] & 0x0400u;
+    peer.regs[10] = 0x8000u;   // latched between two polls
+    dump(*this);
+    ASSERT_EQ(peer.regs[10] & 0x8000u, 0u) << "the dump's read took the fault";
+    peer.nak = 10u;            // the poll's FAULT read is not acknowledged
+    next();
+    EXPECT_EQ(phy.ms_faults, 0u) << "P41 an unacknowledged FAULT read counts nothing";
+    peer.nak = 32u;
+    next();
+    EXPECT_EQ(phy.ms_faults, 1u) << "P41 the next acknowledged FAULT read counts the fault the dump handed";
+    next();
+    EXPECT_NE(peer.regs[9] & 0x0400u, port) << "P41 and flips the port type";
+    next();
+    next();
+    EXPECT_EQ(phy.ms_faults, 1u) << "P41 once";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
