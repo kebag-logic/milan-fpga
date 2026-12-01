@@ -41,8 +41,8 @@
 // on. A PHY without that ability is a 10/100 PHY and is never written. It is done
 // in the poll's first frames after its first BMSR read, before the current
 // state is resolved, as the release's (so a link the PHY formed before the
-// restart is never published), at boot and again after every link loss,
-// a published link going down (#919): registers 4 and 9 are read, written
+// restart is never published), at boot, after every loss of a published link
+// (#919) and where a check below owes it: registers 4 and 9 are read, written
 // and read back, and the poll owes it again until the read-back holds the
 // advertisement (verified). Negotiation restarts after every write that
 // repaired the advertisement, the registers as read not holding it (a PHY
@@ -101,20 +101,20 @@
 // before it in force while 4 and 9 read back. So the restart is verified by
 // what it negotiates: a negotiation complete (BMSR's autonegotiation complete)
 // on a link up that shares no 1000BASE-T mode in 9 and 10 (40.5.1.1), while the
-// advertisement is verified, is that earlier negotiation. Its link is resolved
-// as the release resolves it, from 4 and 5, which share no mode below 1000
-// Mb/s, so it is published down, and the advertisement is owed again with its
-// restart taken whatever the PHY holds, by the next poll, counted
-// (renegotiations). A restart that took drops the link until the negotiation
+// advertisement is verified, is that earlier negotiation. Its link resolves
+// from 4 and 5, which share no mode below 1000 Mb/s: published down, counted
+// (renegotiations), and owed again with its restart taken whatever the PHY
+// holds. On a link published up, the loss it publishes replaces that restart:
+// as after any loss, negotiation restarts only where the PHY does not hold the
+// advertisement. A restart that took drops the link until the negotiation
 // completes, and the check waits for both: a poll that restarted negotiation
 // reads BMSR again after the restart and resolves from that, never from the
 // read before it. So it restarts at most once a poll and never during a
 // negotiation. BMCR not negotiating on a PHY the advertisement is for, a
 // forced mode, isolate or a reset, is no negotiation in force either: link
-// down, the advertisement owed again with its restart, counted, so a forced
-// mode is never published up (#840), a restart the PHY lost included. On a PHY
-// the advertisement is not for, a forced mode is published as the release
-// publishes it.
+// down, counted and owed as THE OUTCOME's, so a forced mode is never published
+// up (#840), a restart the PHY lost included. On a PHY the advertisement is not
+// for, a forced mode is published as the release publishes it.
 //
 // THE PACE. A poll starts CTRL_PLAT_PHY_POLL_US after the last one started,
 // the release's PHY_POLL_NS by its own derivation: half the writer's 250 ms
@@ -267,7 +267,7 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_DATA_BITS 16u
 #define CTRL_PLAT_PHY_FRAME_BITS 64u
 // THE ADVERTISEMENT's state (struct ctrl_plat_phy's adv), 0 once verified: owed; owed with its restart taken
-// whatever the PHY holds (THE OUTCOME's); not the PHY's, a 10/100 PHY never written.
+// whatever the PHY holds (a check's), unless a published loss drops it; not the PHY's: a 10/100 PHY, never written.
 #define CTRL_PLAT_PHY_ADV_OWED 0x1u
 #define CTRL_PLAT_PHY_ADV_RENEGOTIATE 0x2u
 #define CTRL_PLAT_PHY_ADV_NONE 0x4u
@@ -339,7 +339,7 @@ struct ctrl_plat_phy {
 	uint8_t address;
 	uint8_t adv;            // THE ADVERTISEMENT: 0 verified, else CTRL_PLAT_PHY_ADV_* (owed, or not the PHY's)
 	uint8_t resume;         // the stage the poll takes after the advertisement
-	uint16_t renegotiations;   // THE OUTCOME's restarts owed, saturating
+	uint16_t renegotiations;   // judgements that owed a restart (THE OUTCOME's, THE PREFERENCE's), saturating
 	uint8_t multiport;      // THE PREFERENCE: register 9.10 written, 0 or CTRL_PLAT_PHY_PORT_UNREAD until 9 is read
 	uint8_t ms_faults;      // MASTER-SLAVE configuration faults read on a link down, saturating
 	bool fault_taken;       // a fault the dump's read of register 10 took (10.15 clears on a read), owed to the poll

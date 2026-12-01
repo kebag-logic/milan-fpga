@@ -152,7 +152,7 @@ static bool negotiating(uint32_t bmcr)
 	       CTRL_PLAT_PHY_BMCR_AN_ENABLE;
 }
 
-// The negotiation in force is not THE ADVERTISEMENT's: written and restarted by the next poll, counted (saturating).
+// The negotiation in force is not THE ADVERTISEMENT's: counted (saturating), and owed with its restart (publish).
 static void renegotiate(struct ctrl_plat_phy *phy)
 {
 	phy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;
@@ -162,7 +162,7 @@ static void renegotiate(struct ctrl_plat_phy *phy)
 }
 
 // A word published to the link status, kept as the word the next poll's latched loss is judged against. A link
-// that was published up and is not now is a loss: THE ADVERTISEMENT is owed again (#840, #919).
+// published up and not now is a loss: THE ADVERTISEMENT is owed again (#840, #919), a restart owed dropped.
 static void publish(struct ctrl_plat_phy *phy, uint32_t word)
 {
 	ctrl_plat_io_write32(phy->bus.link_status, word);
@@ -303,9 +303,9 @@ static void take(struct ctrl_plat_phy *phy)
 		break;
 	case CTRL_PLAT_PHY_ADV_SET_LOCAL:
 		// negotiation restarts after every write that repaired the advertisement, so the abilities in force are the
-		// ones written (28.2.4.1.3), and whatever the PHY held after THE OUTCOME found the negotiation in force not
-		// the verified one; a PHY that still held it, BMCR negotiating and 4 and 9 the advertisement, at boot as
-		// after a loss, is written and not restarted, so the boot forms the link once (#972) and a restart's own
+		// ones written (28.2.4.1.3), and whatever the PHY held where a check owed the restart and no published loss
+		// dropped it (publish); a PHY that still held it, BMCR negotiating and 4 and 9 the advertisement, at boot
+		// as after a loss, is written and not restarted, so the boot forms the link once (#972) and a restart's own
 		// latched loss never restarts again; a forced, isolated or resetting PHY is restarted (#840)
 		if ((phy->adv & CTRL_PLAT_PHY_ADV_RENEGOTIATE) == 0u && negotiating((uint32_t)phy->control) &&
 		    advertised(phy, (uint32_t)phy->local, (uint32_t)phy->gig)) {
@@ -335,8 +335,8 @@ static void take(struct ctrl_plat_phy *phy)
 			status = next != CTRL_PLAT_PHY_IDLE ? 0u :
 				 up(CTRL_PLAT_PHY_SPEED_1000, common & CTRL_PLAT_PHY_G_1000_FULL);
 			// THE OUTCOME: no 1000BASE-T mode negotiated, the advertisement verified and none below 1000 Mb/s in
-			// it, is the negotiation before a restart the PHY dropped: negotiated again by the next poll, counted;
-			// with 100BASE-TX full duplex in it, the partner's base page decides (PEER)
+			// it, is the negotiation before a restart the PHY dropped: owed again with its restart, counted
+			// (renegotiate, publish); with 100BASE-TX full duplex in it, the partner's base page decides (PEER)
 			if (next != CTRL_PLAT_PHY_IDLE && phy->adv == 0u && below(phy) == 0u) {
 				owed = true;
 			}
@@ -347,8 +347,8 @@ static void take(struct ctrl_plat_phy *phy)
 		next = CTRL_PLAT_PHY_IDLE;
 		status = phy->local < 0 || v < 0 ? 0u : common_mode((uint32_t)phy->local & u);
 		// THE OUTCOME where the advertisement holds a mode below 1000 Mb/s: a link that is not the one mode it names,
-		// 100BASE-TX full duplex, the advertisement verified, is a negotiation before it: published down,
-		// negotiated again by the next poll, counted
+		// 100BASE-TX full duplex, the advertisement verified, is a negotiation before it: published down, owed
+		// again with its restart, counted (renegotiate, publish)
 		if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {
 			status = 0u;
 			owed = true;
@@ -367,9 +367,9 @@ static void take(struct ctrl_plat_phy *phy)
 	}
 	// THE FULL DUPLEX RULE (#1032): AVB runs on full duplex alone (IEEE 802.1BA; IEEE 802.1AS-2020 clause 11's
 	// full-duplex point-to-point link), so the advertisement names no other mode. On a PHY it is for, a link up in a
-	// mode it does not name, half duplex above all, can only follow a write the PHY dropped: published down, and the
-	// advertisement owed again with its restart. Not counted: `renegotiations` counts THE OUTCOME's and THE
-	// PREFERENCE's restarts, and THE REASON names this one (HALFDUPLEX)
+	// mode it does not name, half duplex above all, follows a write the PHY dropped or a misread: published down,
+	// the advertisement owed again with its restart (publish). Not counted: `renegotiations` counts THE OUTCOME's
+	// and THE PREFERENCE's judgements, and THE REASON names this one (HALFDUPLEX)
 	if ((status & CTRL_PLAT_PHY_LINK_UP) != 0u && phy->adv != CTRL_PLAT_PHY_ADV_NONE && !named(phy, status)) {
 		status = 0u;
 		phy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;

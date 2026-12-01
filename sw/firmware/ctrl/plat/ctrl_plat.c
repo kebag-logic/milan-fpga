@@ -375,8 +375,8 @@ static bool compose(struct ctrl_plat *p)
 }
 
 // THE PHY READOUT (#1032): milan_phy owes the poll a dump, then prints it once complete, with the poll's own state
-// and its last BMSR: the address and whether a PHY answered there, the advertisement's state, the restarts owed
-// (THE OUTCOME's and THE PREFERENCE's), the MASTER-SLAVE faults read and the port type preferred (01 multiport, ff
+// and its last BMSR: the address and whether a PHY answered there, the advertisement's state, the judgements that
+// owed a restart (renegotiations), the MASTER-SLAVE faults read and the port type preferred (01 multiport, ff
 // the PHY's own before register 9 is read), the published link word, the clock at the dump, microseconds, and THE
 // REASON. A register that was not acknowledged prints as ----. An unarmed poll has no PHY to read. With no PHY found
 // the state answers at once, with no register: a dump's frames are taken between polls, and while no PHY is found
@@ -566,8 +566,8 @@ static void depart(struct ctrl_plat *p)
 }
 
 // THE SPEEDS (#1032): SRP's bandwidth admission (IEEE 802.1Q 35.2.4) at the rate of the link the PHY poll last
-// published up: 100 Mb/s at 100BASE-TX, else the configuration's. A speed change always passes through a published
-// loss, which SRP takes as a link change and declares again from, at the new rate, before the link is up.
+// published up: 100 Mb/s at 100BASE-TX, else the configuration's. A speed change passes through a published loss,
+// which SRP declares again from at the new rate, but for a misread (docs/design/GMII_MII_MODE.md): none then.
 static void link_rate(struct ctrl_plat *p)
 {
 	const uint32_t word = p->phy.published;
