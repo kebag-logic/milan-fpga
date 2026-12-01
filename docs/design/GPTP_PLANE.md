@@ -433,8 +433,17 @@ Its own 100 Mb/s pair applies there.
 
 `GPTP_LAT` publishes the pair in force.
 
-The AX7101's 100 Mb/s pair is measured.
-Its 1 Gb/s pair was measured the same way.
+The AX7101's 100 Mb/s sum is measured.
+Its 1 Gb/s sum was measured alike.
+
+Only the instrument's zero differs.
+At 1 Gb/s a reference peer measured it.
+
+At 100 Mb/s it is the tap's stated figure.
+
+[#1037](https://github.com/kebag-logic/milan-fpga/issues/1037) measures it through a direct cable.
+
+#1037 also owes asCapable at 100 Mb/s untapped.
 
 Each board's configuration states both of its keys.
 The builder refuses a switching board that omits one.
@@ -459,7 +468,7 @@ Ingress stays above the 1174 ns MII receive distance.
 The tap's stated delay may be off by d.
 The board's reading then moves by d/2.
 
-A negative reading clamps to 0.
+A negative reading clamps to 0 ([FPGA-gPTP #109](https://github.com/Mister-M-alt/FPGA-gPTP/issues/109)).
 
 At 100 Mb/s an inline tap delays 832 ns.
 asCapable through it needs a peer that compensates.

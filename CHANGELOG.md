@@ -121,7 +121,10 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The datapath sees no link until the switch ends.
 - SRP admits at the published rate.
 - The gPTP plane takes the 100 Mb/s shape there.
-- Its 100 Mb/s pair is 1702 / 568 ns, measured.
+- Its 100 Mb/s pair is 1702 / 568 ns.
+- Its sum is measured through an inline tap.
+- Its zero is the tap's stated figure.
+- #1037 measures that zero through a direct cable.
 - The builder refuses an AX7101 config without it.
 - At 100 Mb/s an inline tap delays 832 ns.
 - asCapable through it needs a peer that compensates.
@@ -138,7 +141,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - `milan_dp`'s speedswitch leg runs the switch in the datapath.
 - `GPTP_LAT` and the ingress correction follow each published speed.
 - A published link-down keeps the last link's shape.
-- Five planted defects each fail a named check.
+- Seven planted defects each fail a named check.
 - The linkreset leg takes the export's switch parameters.
 - The bus-map arm runs THE SPEEDS' constant end to end.
 - The SoC's spelling, the generator, the image's bus.
