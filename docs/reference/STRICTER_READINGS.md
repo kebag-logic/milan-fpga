@@ -79,7 +79,7 @@ A half-duplex result is a fault: the poll negotiates again.
 
 The console's `milan_phy` names the reason.
 
-[The fault case](../design/GMII_MII_MODE.md#the-fault-case) breaks this after one misread PHY register.
+[The fault case](../design/GMII_MII_MODE.md#the-fault-case) breaks this: one misread decides the class.
 
 The all-fabric placement's release firmware is narrower still.
 

@@ -92,7 +92,8 @@ In the second, the plane takes the field's shape and the MAC keeps its mode.
 ### The condition under which they agree
 
 The firmware decides whether its advertisement is for the PHY.
-It decides whenever the advertisement is owed: at boot, after a loss.
+It decides on each poll while the advertisement is owed.
+[When it is owed](#when-the-advertisement-is-owed) lists every such time.
 Two reads decide it, in `ctrl_plat_phy.c`:
 
 - BMSR (register 1) bit 8, the extended status;
@@ -113,20 +114,140 @@ Registers 1 and 15 keep that value on every read there.
 
 ### The fault case
 
-Suppose one acknowledged read of either register lacks its bit.
-The firmware then takes the PHY for a 10/100 PHY.
-It never writes the advertisement, so register 4 keeps its reset value.
-It publishes the PHY's own resolution, half duplex and 10 Mb/s included.
-That holds until the next published link loss.
+This section is read from `sw/firmware/ctrl/plat/ctrl_plat_phy.c`.
+A bare `:N` below is a line of that file.
+`adv` is THE ADVERTISEMENT's state (`ctrl_plat_phy.h:269-273`).
+`ADV_OWED` is its owed bit; `ADV_NONE` is the 10/100 class.
 
-A partner offering 10BASE-T full duplex alone then links at 10 Mb/s.
-Its word is up at code 0, on either MAC's bus.
-The MAC runs MII; the plane keeps its last shape and pair.
-From reset, that is GMII's.
+#### When the advertisement is owed
+
+Every site that sets, keeps or clears `ADV_OWED`:
+
+| Site | Code | What it does |
+|---|---|---|
+| `:42`, the arm | `phy->adv = CTRL_PLAT_PHY_ADV_OWED;` | sets it at boot and at a CPU reset (`ctrl_plat.c:466`) |
+| `:169-170`, `publish()` | `if ((phy->published & ~word & CTRL_PLAT_PHY_LINK_UP) != 0u) {`, then `phy->adv = CTRL_PLAT_PHY_ADV_OWED;` | sets it on a published loss, in or out of the class |
+| `:156-158`, `renegotiate()` | `phy->adv = CTRL_PLAT_PHY_ADV_OWED \| CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | sets it with its restart; `:377-378` calls it for the next four rows |
+| `:244-249`, THE PREFERENCE | `if (v >= 0 && phy->fault_last) {` | a MASTER-SLAVE fault; the stage runs only outside the class (`:231-232`) |
+| `:258-259`, BMCR | `if (v >= 0 && phy->adv != CTRL_PLAT_PHY_ADV_NONE && !negotiating(u)) {` | a forced, isolated or resetting PHY, outside the class |
+| `:340-341`, THE OUTCOME | `if (next != CTRL_PLAT_PHY_IDLE && phy->adv == 0u && below(phy) == 0u) {` | no 1000BASE-T mode under a verified advertisement |
+| `:352-354`, THE OUTCOME | `if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {` | not 100BASE-TX full duplex under a verified advertisement |
+| `:373-375`, THE FULL DUPLEX RULE | `phy->adv = CTRL_PLAT_PHY_ADV_OWED \| CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | sets it on a link up in a mode not named, outside the class |
+| `:284-285`, register 15 | `if (v < 0 \|\| phy->adv == CTRL_PLAT_PHY_ADV_NONE) {` | keeps it when the read is unacknowledged |
+| `:298-299`, the reads before the writes | `if (phy->local < 0 \|\| phy->gig < 0 \|\| v < 0) {` | keeps it when one is unacknowledged |
+| `:316`, the restart | `phy->adv &= (uint8_t)~CTRL_PLAT_PHY_ADV_RENEGOTIATE;` | keeps it, clearing the restart's bit alone |
+| `:323-324`, the read-back | `if (phy->local >= 0 && v >= 0 && advertised(phy, (uint32_t)phy->local, u)) {`, then `phy->adv = 0u;` | clears it when registers 4 and 9 read back; else keeps it |
+| `:281-282`, register 15 | `phy->adv = CTRL_PLAT_PHY_ADV_NONE;` | clears it: the class, decided |
+| `:361-362`, BMSR | `phy->adv = CTRL_PLAT_PHY_ADV_NONE;` | clears it: the class, decided |
+
+#### When the class is decided
+
+It is decided only while `ADV_OWED` is set (`:360`).
+
+- The poll's first BMSR read decides first, if acknowledged (`:360-362`).
+- A loss that read publishes owes it just before (`:220-221`).
+- Without bit 8, the PHY is classed 10/100 there.
+- With it, register 15 is read next (`:364-365`).
+- Without bit 13, the PHY is classed there (`:281-282`).
+
+So every poll while it is owed decides again.
+That is after the arm and after a published loss.
+It is after each restart a row of the table owes.
+It is each poll after an unacknowledged read or a failed read-back.
+
+#### What register 4 holds at a decision
+
+Register 4 is written at one stage alone, `ADV_SET_LOCAL` (`:186-196`).
+Its value is `:191-192`:
+`((uint32_t)phy->local & ~(CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT | CTRL_PLAT_PHY_ANAR_RESERVED)) | below(phy)`.
+
+- Below 1000 Mb/s, it names one mode or none (`:117-120`).
+- The mode is 100BASE-TX full duplex, where the MAC runs at 100 Mb/s.
+- Register 9's write names 1000BASE-T full duplex, never half (`:188-190`).
+- The stage follows register 15's read, unclassed (`:284-285`).
+- It also needs the three reads before it acknowledged (`:298-299`).
+
+So at a decision, register 4 holds what the PHY last kept:
+
+- its reset value, before a write of it lands;
+- the written advertisement, once one lands.
+
+The host model's reset value is 0x01e1, every 10/100 mode.
+That is `sw/firmware/ctrl/test/phy_peer.hpp:88`.
+A boot after the PHY's own reset decides on its reset value.
+After a CPU reset alone, the PHY can still hold the write (`:307-308`).
+A decision after a verified write sees the written value.
+A PHY that dropped the write keeps its value before it.
+A PHY reset since holds its reset value again.
+
+#### The reachable outcomes
+
+Once classed, the poll skips three checks:
+
+- THE FULL DUPLEX RULE, which needs `phy->adv != CTRL_PLAT_PHY_ADV_NONE` (`:373`);
+- THE OUTCOME, which needs `phy->adv == 0u` (`:340`, `:352`);
+- the forced, isolated or resetting BMCR, which needs the PHY unclassed (`:258`).
+
+So it publishes the PHY's own resolution.
+With autonegotiation off, that is BMCR's forced mode (`:260-263`).
+Or it is the 1000BASE-T mode (`:330-336`), or the base page's (`:348`).
+Half duplex and 10 Mb/s up can be published.
+What the PHY can negotiate follows from registers 4 and 9:
+
+| At the decision | What the PHY can negotiate | A partner offering 10BASE-T full duplex alone |
+|---|---|---|
+| Register 4 at its reset value | every mode its reset values hold | links at 10 Mb/s: word 9, up at code 0 |
+| The written advertisement | 1000BASE-T full duplex; 100BASE-TX full duplex where the MAC runs at 100 Mb/s | shares no mode: no link, every word 0 |
+
+Under the written advertisement, both resolutions give codes 2 and 1 alone.
+Both are full duplex (`:330-336`, `:348`).
+
+Probe X50 shows both rows, on each bus, from either read.
+It is PR #1036's round-5 review probe, on the host model.
+At boot it read register 4 as 0x01e1 and published word 9.
+After a loss from a verified link it read 0x0001 or 0x0101.
+Every word it published then was 0.
+
+Word 9 is a word the two rules differ on.
+The MAC runs MII (`sw/litex/milan_gmii_mii.py:176`).
+The plane keeps its last shape and pair.
+From reset, that is GMII's (`hdl/milan/milan_datapath.sv:2586`).
 That link is outside the documented speeds.
 
+#### How long the class holds
+
+Once classed, only two sites owe the advertisement again.
+They are a published loss (`:169-170`) and the next arm (`:42`).
+Every other site that sets it needs the PHY unclassed.
+A link never published up publishes no loss.
+So while the PHY and partner share no mode, it holds.
+A later link is published up in the class.
+Its loss owes the advertisement again.
+The host probe X51 of PR #1036's round 6 shows this.
+Twenty polls with no link kept the class, on each bus.
+
+#### A misread while the advertisement is verified
+
+With the advertisement verified, no read decides the class (`:360`).
+BMSR's bit 8 still picks the poll's path (`:265`).
+Without it, the poll resolves from registers 4 and 5 alone (`:348`).
+
+- On a 1000 Mb/s MAC, register 4 names no mode below 1000 Mb/s.
+- That poll publishes down: a loss, so the advertisement is owed.
+- On a MAC that runs at 100 Mb/s too, it can publish code 1.
+- That takes a partner offering 100BASE-TX full duplex.
+- The PHY still runs 1000BASE-T then.
+- The MAC runs MII at the wrong rate until the next poll.
+- The next poll that reads bit 8 publishes code 2 again.
+
+Both rules agree on those words, so the shape matches the mode.
+The host probe X52 of PR #1036's round 6 shows both.
+Its words were `0 13` and `11 13`.
+
+#### Not in this release
+
 No firmware change is in this release.
-A follow-up issue owns the fix.
+A follow-up issue owns both cases.
 
 A PHY whose registers truly lack those bits is a 10/100 PHY.
 No board with this switch carries one.
@@ -160,7 +281,7 @@ The bench requalification is the check today.
 | MilanMAC's mode wiring and its reset window, by its parsed statements | builder gate 1i, eleven cuts |
 | The 100 Mb/s latency pair, config to datapath | builder gate 1h |
 | The firmware's word and SRP's rate | `sw/firmware/ctrl/test/test_plat_phy.cpp`, `test_plat_boot.cpp` (L7) |
-| Only codes 1 and 2 published up, while registers 1 and 15 read true | `test_plat_phy.cpp` (P42), its plant `plat-phy-10-full-duplex-named` |
+| Only codes 1 and 2 published up and every word down 0, while registers 1 and 15 return the PHY's own value | `test_plat_phy.cpp` (P42), its plant `plat-phy-10-full-duplex-named` |
 
 No simulation elaborates MilanMAC itself.
 Its select is a BUFGCTRL instance, which migen cannot simulate.

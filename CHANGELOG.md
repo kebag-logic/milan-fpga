@@ -133,7 +133,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - An inline tap's port faulted the default type.
 - `milan_phy` prints the PHY's registers and a reason.
 - With no PHY found, it answers at once.
-- A half-duplex link is a fault, never published up.
+- Outside the fault case, a half-duplex link is a fault.
+- It is never published up.
 - The poll then writes register 4 again and restarts.
 - A MASTER-SLAVE fault a readout takes is the poll's.
 - `milan_phy` is matched whole; a longer line is refused.
@@ -146,11 +147,14 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - That holds while two PHY reads return the PHY's value.
 - They are BMSR bit 8 and register 15 bit 13.
 - P42 sweeps registers 0, 5, 9, 10 and dropped writes.
+- Each poll while the advertisement is owed decides the class.
 - One acknowledged read without its bit is the fault case.
 - The PHY is then taken for a 10/100 PHY.
 - Its own resolution is published, 10 Mb/s up included.
 - That lasts until the next published link loss.
-- A follow-up issue owns the fix.
+- A bit-8 misread while verified is a second case.
+- One wrong word follows: down, or 100 Mb/s up.
+- A follow-up issue owns both fixes.
 - Builder gate 1i now holds the reset window too.
 - The 8x8 images ledger half a tile more.
 - `milan_dp`'s speedswitch leg runs the switch in the datapath.
