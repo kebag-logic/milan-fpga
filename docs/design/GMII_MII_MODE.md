@@ -167,7 +167,7 @@ Register 9 as read then names the old one (`:143`).
 So the PHY does not hold the advertisement, and restarts.
 
 The probes show the replaced restart.
-Each misread once on a verified link, published up.
+Each case cited misreads one read, on a verified link published up.
 In `probe/x53_misread.cpp`, cases C, D, E and K judge by THE OUTCOME.
 Each shows `renegotiations` 1 and no restart taken.
 `probe/x54_misread.cpp` adds BMCR (case O).
@@ -187,7 +187,7 @@ It is decided only while `ADV_OWED` is set (`:360`).
 
 So every poll while it is owed decides again.
 That is after the arm and after a published loss.
-It is after each judgement a row of the table owes.
+It is after each judgement by a row of the table.
 It is each poll after an unacknowledged read or a failed read-back.
 
 #### What register 4 holds at a decision
@@ -271,9 +271,9 @@ One acknowledged misread of one of them can change the word.
 Four misreads leave the 1000BASE-T resolution for the base page's:
 
 - BMSR without bit 8 (`:265`);
-- register 15 without its 1000BASE-T bits (`:270-271`);
-- register 9 without 1000BASE-T full duplex, GIG_PEER's `local` (`:330-334`);
-- register 10 without the partner's 1000BASE-T bits (`:330-334`).
+- register 15 without both its 1000BASE-T bits (`:270-271`);
+- register 9, GIG_PEER's `local`, sharing no 1000BASE-T mode with 10 (`:330-334`);
+- register 10 sharing no 1000BASE-T mode with 9 (`:330-334`).
 
 Their outcomes:
 
@@ -289,7 +289,7 @@ A loss here owes the advertisement (`:169-170`).
 The PHY holds it, so no restart is taken (`:310-312`).
 A counted one is a [judgement on a published link](#a-judgement-on-a-published-link).
 
-The other misreads on this path publish a loss, or nothing:
+Every other misread that changes this path publishes a loss:
 
 | Register | Misread | Path | Counted |
 |---|---|---|---|
@@ -297,7 +297,7 @@ The other misreads on this path publish a loss, or nothing:
 | 1 | autonegotiation complete (bit 5) clear | CONTROL ends the poll down (`:257`, `:264`) | no |
 | 1 | all ones | the poll ends down (`:230`) | no |
 | 0 | not negotiating | BMCR (`:258-259`) | yes |
-| 9 | 1000BASE-T half duplex alone | THE FULL DUPLEX RULE (`:373-375`) | no |
+| 9 | 1000BASE-T half duplex alone, which the partner offers too | THE FULL DUPLEX RULE (`:373-375`) | no |
 | 10 | the MASTER-SLAVE fault (bit 15) set | GIG_PEER ends the poll down (`:332`) | no |
 | any of the five | unacknowledged | the poll ends down (`:230`, `:257`, `:270`, `:331-332`) | no |
 
@@ -321,7 +321,7 @@ The return to 13 is a second change, with no loss either.
 
 #### Not in this release
 
-No firmware change is in this release.
+This release fixes neither case in the firmware.
 A follow-up issue owns both cases.
 
 A PHY whose registers truly lack those bits is a 10/100 PHY.
