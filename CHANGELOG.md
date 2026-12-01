@@ -123,7 +123,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The gPTP plane takes the 100 Mb/s shape there.
 - Its 100 Mb/s pair is 1702 / 568 ns.
 - Its sum is measured through an inline tap.
-- Its zero is the tap's stated delay plus a cable term.
+- Its zero: the tap's stated delay plus a cable term.
 - #1037 measures that zero through a direct cable.
 - The builder refuses an AX7101 config without the pair.
 - At 100 Mb/s an inline tap delays 832 ns.
@@ -137,9 +137,10 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - A MASTER-SLAVE fault a readout takes is the poll's.
 - `milan_phy` is matched whole; a longer line is refused.
 - The plane's shape follows the published speed alone.
-- Only codes 1 and 2 are ever published up, so it agrees with the MAC's mode.
+- Only speed codes 1 and 2 are published up.
+- So the plane's shape agrees with the MAC's mode.
 - P42 holds that over every register outcome.
-- Builder gate 1i now holds the mode change's reset window too.
+- Builder gate 1i now holds the reset window too.
 - The 8x8 images ledger half a tile more.
 - `milan_dp`'s speedswitch leg runs the switch in the datapath.
 - `GPTP_LAT` and the ingress correction follow each published speed.
