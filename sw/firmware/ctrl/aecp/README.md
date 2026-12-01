@@ -61,7 +61,9 @@ decode at each. The all-fabric processor's
 receive validator keeps 14 bits
 (`protocol-processor/hdl/packet_engine/KL_pp_rx_validator.sv:452`, its bit 14
 kept as a `cr` flag that nothing reads), so it dispatches such a command by its
-low 14 bits; that difference is the processor's to fix.
+low 14 bits; its fix is
+[protocol-processor-control-plane-avb-milan#222](https://github.com/Mister-M-alt/protocol-processor-control-plane-avb-milan/issues/222)
+(#891's decision).
 
 Each AVB interface has its own registration table, controller liveness timers,
 source MAC and transmit destination. Locks, entity configuration, descriptor

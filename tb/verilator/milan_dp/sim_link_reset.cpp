@@ -38,9 +38,11 @@
 // --speed-switch 1 runs THE SPEED SWITCH (#1032) instead, on its own build
 // (speedswitch in the Makefile): the plane armed for the MII shape
 // (GPTP_MII_SWITCH_P, as the AX7101's export arms it), its two latency pairs
-// the AX7101 export's (linkreset_export.py), distinct, so a pair read from the
-// wrong shape fails by name. The firmware publishes 1000 Mb/s
-// up, down, 100 Mb/s up, down and 1000 Mb/s up again; after each, GPTP_LAT
+// the AX7101 export's (linkreset_export.py), distinct in both halves (a
+// static_assert refuses a config whose pairs share one), so a pair read from
+// the wrong shape fails by name. The firmware publishes 1000 Mb/s up, down,
+// 100 Mb/s up, down, then 1000 Mb/s up and down twice, one down with its
+// speed field a cycle before its link bit and one a cycle after; after each, GPTP_LAT
 // (0x7F0) reads the pair in force and the shadow's ingress correction removes
 // that pair's ingress latency, and a published link-down (its speed field 0)
 // keeps the last link's shape.
@@ -250,6 +252,9 @@ int speed_switch(Bench& b, milan::tb::Checker& check) {
 #if defined(SPEEDSWITCH_GMII_INGRESS_NS) && defined(SPEEDSWITCH_MII_INGRESS_NS)
     constexpr std::uint32_t gmii = SPEEDSWITCH_GMII_INGRESS_NS << 16 | SPEEDSWITCH_GMII_EGRESS_NS;
     constexpr std::uint32_t mii = SPEEDSWITCH_MII_INGRESS_NS << 16 | SPEEDSWITCH_MII_EGRESS_NS;
+    static_assert(SPEEDSWITCH_GMII_INGRESS_NS != SPEEDSWITCH_MII_INGRESS_NS &&
+                      SPEEDSWITCH_GMII_EGRESS_NS != SPEEDSWITCH_MII_EGRESS_NS,
+                  "the export's two pairs must differ in both halves, or a pair read from the wrong shape passes");
     //! skew: the cycles the down word's speed field reaches the datapath before (+1) or after (-1) its link bit
     struct Step {
         std::uint32_t word;

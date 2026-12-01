@@ -2059,7 +2059,9 @@ gPTP plane at its product default, with each shape's parameters as the split
 SoC's export hands them (`LINKRESET_1X1_G`, `LINKRESET_8X8_G`). Since #1032
 those include the AX7101 MAC's at both speeds, from the builder's statement
 of the export (`linkreset_export.py`): `REBOOT_MAC_MIN_MBPS_P` 100,
-`GPTP_MII_SWITCH_P` 1 and both latency pairs. The word's speed field is the
+`GPTP_MII_SWITCH_P` 1 and both latency pairs. An export the helper refuses, or
+one that prints nothing, stops `make` before any Verilator command. The word's
+speed field is the
 datapath's `i_mac_speed`, as MilanMAC wires it. The fabric
 clock is 10 MHz and the plane's image is generated for it. The word is a sys
 register at the reset the Makefile reads from `mac_link_status.py`, crossed

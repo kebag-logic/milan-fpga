@@ -39,8 +39,8 @@ def export(config: Path) -> dict[str, int]:
     stated = {**eb.datapath_params(cfg), **eb.reboot_mac_statement(cfg)}
     missing = [name for name in PARAMS if not stated.get(name)]
     if missing:
-        raise eb.ConfigError(f"{config.name}: the export states no {', '.join(missing)}: the linkreset leg runs "
-                             f"the AX7101's switch at both speeds")
+        raise eb.ConfigError(f"{config.name}: the export states no or a zero {', '.join(missing)}: the "
+                             f"linkreset leg runs the AX7101's switch at both speeds")
     return {name: int(stated[name]) for name in PARAMS}
 
 

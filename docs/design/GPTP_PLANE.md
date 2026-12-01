@@ -421,6 +421,7 @@ The Arty still declares zero.
 The AX7101 runs GMII and MII on one bus (#1032).
 
 The published speed selects the shape.
+Where that rule and the MAC's mode differ, and why the firmware never reaches the difference, is in [GMII_MII_MODE.md](GMII_MII_MODE.md#the-planes-shape-and-the-macs-mode).
 
 `MII_SWITCH_P` arms the switch in the observer and the plane.
 
@@ -439,7 +440,7 @@ Its 1 Gb/s sum was measured alike.
 Only the instrument's zero differs.
 At 1 Gb/s a reference peer measured it.
 
-At 100 Mb/s it is the tap's stated figure.
+At 100 Mb/s it is the tap's stated delay plus the cable term below.
 
 [#1037](https://github.com/kebag-logic/milan-fpga/issues/1037) measures it through a direct cable.
 

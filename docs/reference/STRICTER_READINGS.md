@@ -56,7 +56,7 @@ Its split firmware advertises both, full duplex only.
 
 Its gPTP plane applies a latency pair at each speed.
 
-Its 100 Mb/s zero is the tap's stated figure.
+The 100 Mb/s pair's instrument zero is the tap's stated delay plus the cable term measured at 1 Gb/s.
 
 [#1037](https://github.com/kebag-logic/milan-fpga/issues/1037) measures it through a direct cable.
 
