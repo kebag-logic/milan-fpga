@@ -40,7 +40,8 @@ One level, `mii`, selects the stage and the transmit clock.
 - So a down word's speed field, 0, never moves it.
 
 A change runs three phases of `_MAC_MODE_RST_CYC` sys cycles each.
-That is 4096 cycles, 41 us at 100 MHz.
+Each phase is 4096 cycles, 41 us at 100 MHz.
+A whole change takes 123 us.
 
 1. `mode_rst`: both Ethernet domains held in reset, on the old clock.
 2. `mii` takes the new mode inside that reset, switching the transmit clock.

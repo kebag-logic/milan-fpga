@@ -32,7 +32,7 @@ MODEL = HERE / "obj_linkreset_1x1/Vmilan_dp_linkreset"
 LAT = "GPTP_LAT, "
 INGRESS = "the shadow removes the ingress latency in force, "
 
-#: (name, file, the text as the head holds it, the planted text, the check the run must fail)
+#: The shape rule as the head holds it (milan_datapath.sv, gptp_mii_hold), the anchor four controls plant into.
 RULE = ("    else if (speed_sync == 2'd1) gptp_mii_r <= 1'b1;\n"
         "    else if (speed_sync == 2'd2) gptp_mii_r <= 1'b0;\n")
 #: (name, file, the text as the head holds it, the planted text, the check the run must fail)

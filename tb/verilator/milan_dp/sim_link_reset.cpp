@@ -37,8 +37,9 @@
 //
 // --speed-switch 1 runs THE SPEED SWITCH (#1032) instead, on its own build
 // (speedswitch in the Makefile): the plane armed for the MII shape
-// (GPTP_MII_SWITCH_P, as the AX7101's export arms it), its MII latency pair set
-// to test values distinct from the GMII pair. The firmware publishes 1000 Mb/s
+// (GPTP_MII_SWITCH_P, as the AX7101's export arms it), its two latency pairs
+// the AX7101 export's (linkreset_export.py), distinct, so a pair read from the
+// wrong shape fails by name. The firmware publishes 1000 Mb/s
 // up, down, 100 Mb/s up, down and 1000 Mb/s up again; after each, GPTP_LAT
 // (0x7F0) reads the pair in force and the shadow's ingress correction removes
 // that pair's ingress latency, and a published link-down (its speed field 0)
