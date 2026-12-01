@@ -161,7 +161,7 @@ Areas follow the directory tree.
 |---|---|---|---|---|---|---|---|
 | [docs/design/AREA_BUDGET.md](design/AREA_BUDGET.md) | maintainer | Area budget | `syn/ooc`, `syn/yosys`, `configs/generated` | current | no recorded contradiction | area lane | design |
 | [docs/design/CSR_REGISTER_NOTES.md](design/CSR_REGISTER_NOTES.md) | maintainer | CSR register design notes | `hdl/milan`, `configs`, `tb/verilator/milan_dp`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
-| [docs/design/GMII_MII_MODE.md](design/GMII_MII_MODE.md) | maintainer | The AX7101's GMII/MII mode switch | `sw/litex`, `sw/firmware/ctrl`, `tb/verilator/gptp_txts` | current | no recorded contradiction | area lane | design |
+| [docs/design/GMII_MII_MODE.md](design/GMII_MII_MODE.md) | maintainer | The AX7101's GMII/MII mode switch | `sw/firmware/ctrl`, `sw/litex`, `hdl/milan` | current | no recorded contradiction | area lane | design |
 | [docs/design/GM_LOSS_RECOVERY.md](design/GM_LOSS_RECOVERY.md) | maintainer | Grandmaster loss and recovery | `tb/verilator/milan_dp_gm_steps`, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/GPTP_PLANE.md](design/GPTP_PLANE.md) | maintainer | Fabric gPTP plane | `tb/verilator/gptp_txts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/INPUT_MAPPED_LOOPBACK.md](design/INPUT_MAPPED_LOOPBACK.md) | maintainer | Input-mapped block-RAM loopback | 1722.1-2021 | current | no recorded contradiction | area lane | design |
