@@ -115,7 +115,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 ## Unreleased - AX7101 at 100 Mb/s
 
 - #1032: the AX7101 links at 100 or 1000 Mb/s.
-- Both are full duplex; half duplex never links.
+- Both are full duplex; half duplex is refused.
+- One fault case, below, publishes other modes.
 - At 100 Mb/s its GMII bus runs MII.
 - The published speed switches it, behind a reset window.
 - The datapath sees no link until the switch ends.
@@ -137,9 +138,19 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - A MASTER-SLAVE fault a readout takes is the poll's.
 - `milan_phy` is matched whole; a longer line is refused.
 - The plane's shape follows the published speed alone.
-- Only speed codes 1 and 2 are published up.
+- The MAC's mode differs for codes 0 and 3 up.
+- It also differs for codes 1 and 2 down.
+- The firmware publishes up codes 1 and 2 alone.
+- Every word it publishes down is 0.
 - So the plane's shape agrees with the MAC's mode.
-- P42 holds that over every register outcome.
+- That holds while two PHY reads return the PHY's value.
+- They are BMSR bit 8 and register 15 bit 13.
+- P42 sweeps registers 0, 5, 9, 10 and dropped writes.
+- One acknowledged read without its bit is the fault case.
+- The PHY is then taken for a 10/100 PHY.
+- Its own resolution is published, 10 Mb/s up included.
+- That lasts until the next published link loss.
+- A follow-up issue owns the fix.
 - Builder gate 1i now holds the reset window too.
 - The 8x8 images ledger half a tile more.
 - `milan_dp`'s speedswitch leg runs the switch in the datapath.

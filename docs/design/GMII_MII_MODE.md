@@ -13,7 +13,7 @@ The gPTP plane's side is in [GPTP_PLANE.md](GPTP_PLANE.md#one-bus-at-both-speeds
 - **[The two shapes](#the-two-shapes)** -- What each speed puts on the pads, and which clock launches it.
 - **[THE MODE](#the-mode)** -- How the published speed sets the mode, and the three-phase reset window.
 - **[The transmit clock select](#the-transmit-clock-select)** -- One BUFGCTRL, and why its glitch reaches nothing.
-- **[The plane's shape and the MAC's mode](#the-planes-shape-and-the-macs-mode)** -- Where the two rules differ, and the firmware invariant that keeps them together.
+- **[The plane's shape and the MAC's mode](#the-planes-shape-and-the-macs-mode)** -- Where the two rules differ, the firmware condition under which they agree, and its fault case.
 - **[The constraints](#the-constraints)** -- The pad clocks' periods, the exclusive group and the routed select input.
 - **[Where it is tested](#where-it-is-tested)** -- The simulations and gates that hold each part.
 
@@ -80,22 +80,55 @@ The gPTP plane takes its shape from the published speed (`gptp_mii_hold`).
 
 THE MODE's rule is not the same.
 It wants MII for a word published up at any code but 2.
-So the two differ for a word published up at code 0 or 3.
-The MAC would run MII there, and the plane would keep its shape and pair.
+It keeps its mode for a word published down.
+So the two differ in two cases:
 
-The firmware never publishes such a word on the AX7101.
-Its PHY's extended status offers 1000BASE-T full duplex.
-On such a PHY, THE FULL DUPLEX RULE (`ctrl_plat_phy.c`) publishes up two modes alone:
+- a word published up at code 0 or 3;
+- a word published down whose speed field is 1 or 2.
+
+In the first, the MAC runs MII and the plane keeps its shape and pair.
+In the second, the plane takes the field's shape and the MAC keeps its mode.
+
+### The condition under which they agree
+
+The firmware decides whether its advertisement is for the PHY.
+It decides whenever the advertisement is owed: at boot, after a loss.
+Two reads decide it, in `ctrl_plat_phy.c`:
+
+- BMSR (register 1) bit 8, the extended status;
+- register 15 bit 13, 1000BASE-T full duplex.
+
+While both read the PHY's own value, the AX7101's RTL8211E is such a PHY.
+On it, THE FULL DUPLEX RULE publishes up two modes alone:
 
 - 1000BASE-T full duplex, code 2;
 - 100BASE-TX full duplex, code 1.
 
 Every word it publishes down is 0.
-So the two rules agree on every word the AX7101 publishes.
-The host test P42 holds this over every register outcome, and a planted defect fails it.
+So the two rules agree on every word the AX7101 publishes then.
 
-A PHY whose extended status lacks that ability is a 10/100 PHY.
-The firmware never writes its advertisement and publishes its own resolution, 10 Mb/s included.
+The host test P42 holds this, and a planted defect fails it.
+It sweeps registers 0, 5, 9 and 10, and dropped writes.
+Registers 1 and 15 keep that value on every read there.
+
+### The fault case
+
+Suppose one acknowledged read of either register lacks its bit.
+The firmware then takes the PHY for a 10/100 PHY.
+It never writes the advertisement, so register 4 keeps its reset value.
+It publishes the PHY's own resolution, half duplex and 10 Mb/s included.
+That holds until the next published link loss.
+
+A partner offering 10BASE-T full duplex alone then links at 10 Mb/s.
+Its word is up at code 0, on either MAC's bus.
+The MAC runs MII; the plane keeps its last shape and pair.
+From reset, that is GMII's.
+That link is outside the documented speeds.
+
+No firmware change is in this release.
+A follow-up issue owns the fix.
+
+A PHY whose registers truly lack those bits is a 10/100 PHY.
 No board with this switch carries one.
 
 ## The constraints
@@ -127,7 +160,7 @@ The bench requalification is the check today.
 | MilanMAC's mode wiring and its reset window, by its parsed statements | builder gate 1i, ten cuts |
 | The 100 Mb/s latency pair, config to datapath | builder gate 1h |
 | The firmware's word and SRP's rate | `sw/firmware/ctrl/test/test_plat_phy.cpp`, `test_plat_boot.cpp` (L7) |
-| Only codes 1 and 2 published up | `test_plat_phy.cpp` (P42), its plant `plat-phy-10-full-duplex-named` |
+| Only codes 1 and 2 published up, while registers 1 and 15 read true | `test_plat_phy.cpp` (P42), its plant `plat-phy-10-full-duplex-named` |
 
 No simulation elaborates MilanMAC itself.
 Its select is a BUFGCTRL instance, which migen cannot simulate.

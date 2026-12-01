@@ -2568,13 +2568,19 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! it could take a down word's speed a cycle before the link falls. GMII
   //! from reset, so GPTP_LAT reads the 1 Gb/s pair until a 100 Mb/s link.
   //! The MAC's rule (MilanMAC's THE MODE) is not this one: it runs MII on a
-  //! word published up at any code but 2. The two differ only for a word
-  //! published up at code 0 or 3, where the MAC would run MII and this shape
-  //! hold. The AX7101's firmware publishes no such word: on a PHY whose
-  //! extended status offers 1000BASE-T full duplex, as its RTL8211E's does,
-  //! up is 1000BASE-T or 100BASE-TX full duplex alone, codes 2 and 1
-  //! (ctrl_plat_phy.c, THE FULL DUPLEX RULE). Its host test P42 holds that
-  //! over every register outcome (docs/design/GMII_MII_MODE.md).
+  //! word published up at any code but 2, and keeps its mode on a word
+  //! published down. So the two differ for a word published up at code 0
+  //! or 3 (the MAC runs MII, this shape holds) and for one published down at
+  //! code 1 or 2 (this shape follows it, the MAC holds). The AX7101's
+  //! firmware publishes neither while the two reads that class its PHY return
+  //! the PHY's own value: BMSR's extended status (1.8) and register 15's
+  //! 1000BASE-T full duplex (15.13). Up is then 1000BASE-T or 100BASE-TX full
+  //! duplex alone, codes 2 and 1, and down is 0 (ctrl_plat_phy.c, THE FULL
+  //! DUPLEX RULE); host test P42 holds that over the registers it sweeps.
+  //! One acknowledged read without its bit classes the PHY 10/100 until the
+  //! next published loss, and the PHY's own resolution, 10 Mb/s included, is
+  //! published up; a follow-up issue owns that fix
+  //! (docs/design/GMII_MII_MODE.md, "The fault case").
   logic gptp_mii_r;
   always_ff @(posedge axis_clk) begin : gptp_mii_hold
     if (!axis_resetn)            gptp_mii_r <= 1'b0;

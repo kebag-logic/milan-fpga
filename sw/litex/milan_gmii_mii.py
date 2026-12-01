@@ -165,10 +165,14 @@ class MilanMACMode(LiteXModule):
         want = Signal()
         target = Signal()
         count = Signal(max=3 * phase + 1)
-        # Any code but 2 published up wants MII; the gPTP plane's shape (milan_datapath.sv, gptp_mii_hold) takes
-        # MII on code 1 alone and holds on 0 and 3. On its RTL8211E, the AX7101's firmware publishes up codes 2
-        # and 1 alone (THE FULL DUPLEX RULE; its host test P42), so the two agree on every word it publishes
-        # (docs/design/GMII_MII_MODE.md).
+        # Any code but 2 published up wants MII, and a word published down keeps the mode; the gPTP plane's shape
+        # (milan_datapath.sv, gptp_mii_hold) takes MII on code 1 alone, GMII on code 2, whatever the link bit, and
+        # holds on 0 and 3. The AX7101's firmware publishes up codes 2 and 1 alone, and down 0 (THE FULL DUPLEX
+        # RULE; host test P42), while the two reads that class its PHY, BMSR's extended status and register 15's
+        # 1000BASE-T full duplex, return the RTL8211E's own value. So the two agree on every word it publishes
+        # then. One acknowledged read without its bit classes the PHY 10/100 until the next published loss, and its
+        # own resolution, 10 Mb/s included, is published up: a follow-up issue owns that fix
+        # (docs/design/GMII_MII_MODE.md, "The fault case").
         self.comb += want.eq(Mux(link_up, speed != 2, self.mii))
         self.sync += If(count == 0,
                         If(want != self.mii, target.eq(want), count.eq(3 * phase)),
