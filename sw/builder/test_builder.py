@@ -18373,24 +18373,28 @@ MODE_WIRING = (
     ("the mode change's reset, driven", "eq", "self.mode_rst.eq(self.mode.mode_rst)"),
     ("the mode change's sys-side hold, driven", "eq", "self.mode_reinit.eq(self.mode.mode_reinit)"),
     ("the mode change's reset at the MAC's transmit side", "areset",
-     "ResetSignal('eth_tx') | self.eth_rst | self.mode_rst"),
+     "AsyncResetSynchronizer(self.cd_maceth_tx, ResetSignal('eth_tx') | self.eth_rst | self.mode_rst)"),
     ("the mode change's reset at the MAC's receive side", "areset",
-     "ResetSignal('eth_rx') | self.eth_rst | self.mode_rst"),
+     "AsyncResetSynchronizer(self.cd_maceth_rx, ResetSignal('eth_rx') | self.eth_rst | self.mode_rst)"),
     ("the mode change's sys-side hold at the MAC's sys side", "areset",
-     "ResetSignal('sys') | self.reinit | self.mode_reinit"),
+     "AsyncResetSynchronizer(self.cd_macsys, ResetSignal('sys') | self.reinit | self.mode_reinit)"),
     ("the mode change's sys-side hold at the MAC's datapath side", "areset",
-     "ResetSignal(milan_cd) | self.reinit | self.mode_reinit"),
+     "AsyncResetSynchronizer(self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)"),
 )
-#: Ten defects of that wiring, each a cut the gate must name.
+#: Eleven defects of that wiring, each a cut the gate must name: one a statement removed or changed, one a
+#: synchroniser bound to the other Ethernet domain.
 MODE_WIRING_MUTATIONS = (
     ("                self.mii_mode.eq(self.mode.mii),\n", "", "the PHY stage's mode"),
     ("            link_up_src = self.mode.link_up_o\n", "", "the datapath's link"),
-    ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)", "the mode change's reset"),
+    ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)",
+     "the mode change's reset at the PHY stage"),
     ("            self.specials += MultiReg(self.mii_mode, obs_mii, odomain=\"maceth_tx\")\n", "            pass\n",
      "the observer's mode"),
     ("                self.mode_rst.eq(self.mode.mode_rst),\n", "", "the mode change's reset, driven"),
     ("                self.mode_reinit.eq(self.mode.mode_reinit),\n", "", "the mode change's sys-side hold, driven"),
     ('ResetSignal("eth_tx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_tx") | self.eth_rst)',
+     "the mode change's reset at the MAC's transmit side"),
+    ("AsyncResetSynchronizer(self.cd_maceth_tx,", "AsyncResetSynchronizer(self.cd_maceth_rx,",
      "the mode change's reset at the MAC's transmit side"),
     ('ResetSignal("eth_rx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_rx") | self.eth_rst)',
      "the mode change's reset at the MAC's receive side"),
@@ -18410,8 +18414,9 @@ def _mode_wiring_findings(soc: str) -> list[str]:
     assigns = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Assign)]
     resets = [ast.unparse(k.value) for n in ast.walk(mac) if isinstance(n, ast.Call)
               for k in n.keywords if k.arg == "ext_reset"]
-    aresets = [ast.unparse(n.args[1]) for n in ast.walk(mac) if isinstance(n, ast.Call)
-               and ast.unparse(n.func) == "AsyncResetSynchronizer" and len(n.args) == 2]
+    # a synchroniser whole, its domain with its reset: the reset bound to the other domain is a defect too
+    aresets = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
+               and ast.unparse(n.func) == "AsyncResetSynchronizer"]
     found = {"eq": calls, "call": calls, "assign": assigns, "ext_reset": resets, "areset": aresets}
     return [f"MilanMAC does not wire {what} ({spelling})" for what, kind, spelling in MODE_WIRING
             if spelling not in found[kind]]
@@ -18433,12 +18438,12 @@ def test_mode_wiring() -> None:
 
 
 def test_mode_wiring_gate_bites() -> None:
-    """Gate 1i negative controls: each of the ten defects turns it red, naming its fact."""
+    """Gate 1i negative controls: each of the eleven defects turns it red, naming its fact."""
     soc = (ROOT / "sw/litex/milan_soc.py").read_text()
     for old, new, words in MODE_WIRING_MUTATIONS:
         assert soc.count(old) == 1, f"gate 1i mutation: anchor {old!r} moved"
         bad = _mode_wiring_findings(soc.replace(old, new))
-        assert any(words in line for line in bad), f"gate 1i accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
+        assert any(line.startswith(f"MilanMAC does not wire {words} (") for line in bad), f"gate 1i accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
     print(f"  [gate 1i mutation] {len(MODE_WIRING_MUTATIONS)}/{len(MODE_WIRING_MUTATIONS)} cuts rejected, each "
           "naming its fact")
 

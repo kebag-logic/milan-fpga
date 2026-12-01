@@ -157,7 +157,7 @@ The bench requalification is the check today.
 | The stages against LiteEth's, and THE MODE's window and hold | `sw/litex/test_milan_gmii_mii.py` (G1, G2, M1, M2, S1, S2), its eight plants under `--self-test` |
 | The transmit chain at both shapes, the observer and the plane | `tb/verilator/gptp_txts` (`make run-switch`), its switch controls |
 | The plane's pair and shape per published speed | `tb/verilator/milan_dp` (`make speedswitch`), seven plants |
-| MilanMAC's mode wiring and its reset window, by its parsed statements | builder gate 1i, ten cuts |
+| MilanMAC's mode wiring and its reset window, by its parsed statements | builder gate 1i, eleven cuts |
 | The 100 Mb/s latency pair, config to datapath | builder gate 1h |
 | The firmware's word and SRP's rate | `sw/firmware/ctrl/test/test_plat_phy.cpp`, `test_plat_boot.cpp` (L7) |
 | Only codes 1 and 2 published up, while registers 1 and 15 read true | `test_plat_phy.cpp` (P42), its plant `plat-phy-10-full-duplex-named` |
