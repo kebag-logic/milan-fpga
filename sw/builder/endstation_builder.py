@@ -5363,6 +5363,8 @@ def mii_latency_pair(cfg: dict[str, Any]) -> dict[str, int]:
     A board whose MAC switches to MII (GPTP_MII_SWITCH_P in its PHY model's launch shape, milan_soc.py's gmii_mii)
     must state both keys: the plane applies the pair to every timestamp at 100 Mb/s, and a default zero would look
     like a measured one (#358's rule). A board whose MAC does not switch states neither: nothing would apply it."""
+    # judged on the board's MAC whatever this build elaborates: the pair belongs to the MAC, so a config that does
+    # not build it (no --full) must still state it, and a board whose MAC never switches must still be refused it
     full = {**cfg, "soc": {**cfg["soc"], "full": True}}
     switching = bool(reboot_mac_statement(full).get("GPTP_MII_SWITCH_P", 0))
     stated = [k for k in GPTP_LATENCY_100M_KEYS if k in (cfg.get("gptp") or {})]
