@@ -18443,7 +18443,8 @@ def test_mode_wiring_gate_bites() -> None:
     for old, new, words in MODE_WIRING_MUTATIONS:
         assert soc.count(old) == 1, f"gate 1i mutation: anchor {old!r} moved"
         bad = _mode_wiring_findings(soc.replace(old, new))
-        assert any(line.startswith(f"MilanMAC does not wire {words} (") for line in bad), f"gate 1i accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
+        named = any(line.startswith(f"MilanMAC does not wire {words} (") for line in bad)
+        assert named, f"gate 1i accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
     print(f"  [gate 1i mutation] {len(MODE_WIRING_MUTATIONS)}/{len(MODE_WIRING_MUTATIONS)} cuts rejected, each "
           "naming its fact")
 
