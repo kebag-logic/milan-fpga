@@ -110,7 +110,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - A probe's reply must carry command_type 3 with u clear.
 - Two planted defects each fail a named check.
 - The all-fabric processor still keeps 14 bits.
-- Its fix is Mister-M-alt/protocol-processor-control-plane-avb-milan#222.
+- Its fix is [Processor #222](https://github.com/Mister-M-alt/protocol-processor-control-plane-avb-milan/issues/222).
 
 ## Unreleased - AX7101 at 100 Mb/s
 
