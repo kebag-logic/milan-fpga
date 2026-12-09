@@ -64,6 +64,7 @@ Publish conflicts before continuing.
 | Locate RTL modules | [FPGA design](fpga/FPGA_DESIGN.md) |
 | Follow datapath stages | [Dataplane walkthrough](fpga/DATAPLANE_WALKTHROUGH.md) |
 | Integrate the datapath | [Integration contract](integration/INTEGRATION_GUIDE.md) |
+| Find the PocketBeagle 2 bridge that reuses this firmware | [PocketBeagle 2 BSP: related projects](https://github.com/kebag-logic/ti-sitara-am65x-bsp/blob/main/docs/related-projects.md) |
 | Port vendor dependencies | [Porting guide](integration/PORTING_GUIDE.md) |
 | Implement software registers | [Register map](reference/REGISTER_MAP.md) |
 | Understand why a register works as it does | [CSR design notes](design/CSR_REGISTER_NOTES.md) |
