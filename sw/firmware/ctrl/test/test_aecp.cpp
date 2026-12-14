@@ -2623,6 +2623,74 @@ TEST_F(Core, IdentifyCurrentValueAndRefusals)
     desc(26).value[82]^=1;ask(25,target(26,0),11);desc(26).length=108;ask(25,target(26,0),11);
 }
 
+// A local Identify toggle (aecp_identify_toggle; IEEE 1722.1-2021 7.3.4, 7.5.2; Milan v1.2 5.3.12, 5.4.5.2) changes
+// CONTROL_IDENTIFY and sends its unsolicited SET_CONTROL to every registered controller, with no solicited response.
+// It is not a controller's command, so another controller's lock does not refuse it; it waits while the core is busy
+// or the platform has not applied a change, and takes one change at a time.
+TEST_F(Core, ALocalIdentifyToggleNotifiesEveryRegisteredController)
+{
+    register_controller(CTLR);register_controller(CTLR+1);
+    auto notices=[this](unsigned value){
+        std::vector<uint64_t> to;
+        for(auto &f:sent){
+            if(get(f.second,36,2)!=0x8018u||get(f.second,38,2)!=26u||f.second[42]!=value)return std::vector<uint64_t>{};
+            to.push_back(get(f.second,26,8));
+        }
+        std::sort(to.begin(),to.end());return to;
+    };
+    const std::vector<uint64_t> both={CTLR,CTLR+1};
+    sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_TRUE(a.identify==255u&&desc(26).value[108]==255u)<<"the toggle sets CONTROL_IDENTIFY";
+    EXPECT_EQ(notices(255),both)<<"the toggle's SET_CONTROL reaches every registered controller once, and nothing else";
+    sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(a.identify,0u);EXPECT_EQ(notices(0),both)<<"a second toggle clears it, notified the same way";
+    EXPECT_FALSE(aecp_identify_toggle(&a,99))<<"no IDENTIFY control at that index";
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"the toggle waits while the platform has not applied a change";
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    a.locked=true;a.lock_owner=CTLR+1;a.lock_deadline=ms+100000;
+    sent.clear();EXPECT_TRUE(aecp_identify_toggle(&a,0))<<"another controller's lock does not refuse a local toggle";
+    drain();EXPECT_EQ(notices(255),both);
+    a.locked=false;
+    room=false;ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"one local change at a time while its notices wait for the egress";
+    room=true;sent.clear();drain();
+    EXPECT_EQ(notices(0),both)<<"the waiting notices go once the egress has room";
+}
+
+// The IDENTIFY expires at the control's advertised reset_time (IEEE 1722.1-2021 7.2.22: microseconds, rounded up to
+// the core's millisecond clock): the core clears it as a local toggle does and asks the platform's timer for the
+// deadline. A reset_time of 0, or a SET_CONTROL to 0, arms no expiry; a change that waits undone arms none either.
+TEST_F(Core, TheIdentifyExpiresAtItsAdvertisedResetTime)
+{
+    std::vector<uint32_t> timers;
+    ON_CALL(mock,Timer).WillByDefault([&](bool on,uint32_t at){if(on)timers.push_back(at);});
+    register_controller(CTLR+1);
+    auto on=target(26,0,5);on[4]=255;auto off=on;off[4]=0;
+    put(desc(26).value+90,2500000u,4);ms=1000;timers.clear();
+    ask(24,on);ASSERT_EQ(a.identify,255u);
+    EXPECT_TRUE(std::find(timers.begin(),timers.end(),3500u)!=timers.end())
+        <<"the platform's timer is asked for the IDENTIFY's expiry";
+    ms=3499;drain();EXPECT_EQ(a.identify,255u)<<"not before its reset_time";
+    ms=3500;sent.clear();drain();EXPECT_EQ(a.identify,0u)<<"the IDENTIFY clears at its reset_time";
+    EXPECT_TRUE(std::any_of(sent.begin(),sent.end(),[](auto &f){
+        return get(f.second,36,2)==0x8018u&&get(f.second,26,8)==CTLR+1&&f.second[42]==0u;}))
+        <<"its expiry is notified to the registered controllers";
+    put(desc(26).value+90,1500u,4);ms=5000;
+    ask(24,on);ms=5001;drain();EXPECT_EQ(a.identify,255u)<<"1500 us rounds up to 2 ms";
+    ms=5002;drain();EXPECT_EQ(a.identify,0u)<<"and expires at 2 ms";
+    put(desc(26).value+90,0u,4);ask(24,on);ms+=1000000;drain();
+    EXPECT_EQ(a.identify,255u)<<"a reset_time of 0 arms no expiry";
+    put(desc(26).value+90,2500000u,4);ask(24,off);ask(24,on);ask(24,off);ms+=3000;drain();
+    EXPECT_FALSE(a.identify_timer.armed)<<"a SET_CONTROL to 0 disarms the expiry";
+    // taken, then not applied by the platform: it waits undone (as AChangeThePlatformHasNotAppliedWaitsUndone...)
+    bool face=true;
+    ON_CALL(mock,Applied).WillByDefault([&]{return face;});
+    ON_CALL(mock,Changed).WillByDefault([&](aecp_change,uint16_t,uint16_t){face=false;});
+    ask(24,on,AECP_IN_PROGRESS);
+    EXPECT_FALSE(a.identify_timer.armed)<<"a change that waits undone arms no expiry";
+}
+
 TEST_F(Core, ChangedScalarValuesAndDamagedLists)
 {
     auto b=target(5,0,12);auto&d=desc(5);size_t off=get(d.value+82,2);

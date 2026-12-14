@@ -47,4 +47,7 @@ unsigned aecp_map_command(struct aecp *, uint16_t, const uint8_t *, size_t,
 bool aecp_maps_allow_format(struct aecp *, uint16_t, uint16_t, uint64_t);
 unsigned aecp_registry_command(struct aecp *, unsigned, uint16_t, uint64_t,
 			      const uint8_t *, size_t, uint8_t *, size_t *);
+// Reset the IDENTIFY deadline from CONTROL.reset_time (microseconds).
+void aecp_identify_arm(struct aecp *, const struct aecp_descriptor *, uint16_t index, uint8_t value);
+
 #endif

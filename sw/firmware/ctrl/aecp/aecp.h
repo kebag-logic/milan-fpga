@@ -370,6 +370,13 @@ struct aecp {
 	unsigned recipient;
 	bool response_owed;
 	bool notify;
+	// Fits one rollback slot: SET_CONTROL commits/undoes timer and value together.
+	struct {
+		uint32_t deadline;
+		uint16_t index;
+		bool armed;
+	} identify_timer;
+	bool local_identify; // local notice waits for the face commit before fan-out
 	// The owed-notice queue (#894): its oldest entry, its count and how far the oldest's walk of the recipients is.
 	uint8_t owed_head;
 	uint8_t owed_count;
@@ -428,6 +435,10 @@ void aecp_tx_complete(struct aecp *, uint32_t cookie, uint32_t departure_ms);
 // Table 5.22 events: bit 0 STREAM_INFO, bit 1 AVB_INFO, bit 2 AS_PATH,
 // bit 3 COUNTERS. Call after causal ACMP responses have committed (#653).
 void aecp_changed(struct aecp *, uint16_t type, uint16_t index, unsigned events);
+// Event-loop owner only. False: busy or not an IDENTIFY descriptor; retry later.
+// A local press is not a controller command and is not subject to its lock.
+// On acceptance, update the descriptor and notify every registered controller.
+bool aecp_identify_toggle(struct aecp *, uint16_t index);
 bool aecp_locked(struct aecp *, uint64_t *owner);
 // IEEE 1722.1-2021 7.4.43 (#871): true once an accepted REBOOT's SUCCESS, its
 // notifications and every response owed with them have completed

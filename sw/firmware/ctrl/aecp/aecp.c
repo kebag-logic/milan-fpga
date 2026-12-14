@@ -182,6 +182,10 @@ static void arm(struct aecp *a)
 {
 	bool armed = a->locked || a->start_pending;
 	uint32_t deadline = a->start_pending ? a->start_deadline : a->lock_deadline;
+	if (a->identify_timer.armed && (!armed || due(deadline, a->identify_timer.deadline))) {
+		deadline = a->identify_timer.deadline;
+		armed = true;
+	}
 	for (unsigned i = 0; i < a->cfg.interfaces; ++i) {
 		for (unsigned n = 0; (a->used[i] >> n) != 0u; ++n) {
 			struct aecp_registration *r = &a->registry[i][n];
@@ -289,6 +293,48 @@ bool aecp_ready(struct aecp *a)
 {
 	return aecp_enter(a) && a->open && !a->response_owed && !a->notify &&
 	       (a->owed_count == 0u || a->owed_count < a->cfg.owed_slots) && a->reboot == 0u;
+}
+
+// IEEE 1722.1-2021 7.2.22: reset_time is uint32 microseconds. Round up to
+// the owner's millisecond clock; zero retains the untimed firmware behavior.
+// The owner's timer takes the deadline at the next arm(), once the response
+// that set it is built: the receive's, or the local toggle's. The deadline
+// counts from the time their entry read: a clock read here would come while
+// the response is built, which the clock port may not see.
+void aecp_identify_arm(struct aecp *a, const struct aecp_descriptor *d, uint16_t index, uint8_t value)
+{
+	uint32_t us = wire_be32(d->value + 90u);
+	a->identify_timer.armed = value != 0u && us != 0u;
+	a->identify_timer.index = index;
+	a->identify_timer.deadline = a->now + us / 1000u + (us % 1000u != 0u);
+}
+
+// IEEE 1722.1-2021 7.3.4 / CONTROL_IDENTIFY, Milan v1.2 5.3.12,
+// 5.4.5.2: local changes use the same SET_CONTROL unsolicited fan-out.
+bool aecp_identify_toggle(struct aecp *a, uint16_t index)
+{
+	if (!aecp_ready(a) || a->waiting || a->start_pending || a->unlocked || !applied(a)) {
+		return false;
+	}
+	struct aecp_descriptor *d = aecp_find(a, a->configuration, 26u, index);
+	if (d == NULL || d->length < 109u || wire_be64(d->value + 82u) != 0x90e0f00000000001ull) {
+		return false;
+	}
+	(void)now(a);
+	a->identify = a->identify == 0u ? 255u : 0u;
+	d->value[108] = a->identify;
+	aecp_identify_arm(a, d, index, a->identify);
+	aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, index);
+	header(a, 0, 0, a->cfg.entity_id, 0, 0, 0x18u, 1u);
+	aecp_put16(a->response + 38, 26u);
+	aecp_put16(a->response + 40, index);
+	a->response[42] = a->identify;
+	finish(a, AECP_SUCCESS, 5u);
+	a->response_owed = false; // no fictitious controller, no solicited response
+	a->requester = 0;
+	a->local_identify = true;
+	arm(a);
+	return true;
 }
 
 bool aecp_reboot_due(struct aecp *a)
@@ -946,6 +992,12 @@ bool aecp_poll(struct aecp *a)
 		}
 		aecp_start_done(a, false, false);
 	}
+	if (a->local_identify) {
+		if (!applied(a)) {
+			return true;
+		}
+		a->local_identify = false;
+	}
 	if (transmit(a, true)) {
 		return true;
 	}
@@ -985,6 +1037,12 @@ bool aecp_poll(struct aecp *a)
 			a->reboot = 2u;
 		}
 		return false;
+	}
+	// Expiry is a local state change: the existing toggle waits for face/egress
+	// availability and sends SET_CONTROL to every registered controller.
+	if (a->identify_timer.armed && a->identify != 0u && due(a->now, a->identify_timer.deadline) &&
+	    aecp_identify_toggle(a, a->identify_timer.index)) {
+		return true;
 	}
 	bool pending = asynchronous(a);
 	arm(a);

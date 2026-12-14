@@ -14,6 +14,7 @@ import aecp_arms
 import aecp_configuration_mutants
 import aecp_input_mutants
 import aecp_index_mutants
+import aecp_identify_mutants
 import aecp_map_mutants
 import aecp_face_mutants
 import aecp_notice_mutants
@@ -883,6 +884,7 @@ DEFECTS = (
            ('AppFaceUnacknowledged.AecpOpensOnlyOnceTheInitialPublicationIsAcknowledged',
             'AECP opens only once the initial publication is acknowledged')),
 ) + tuple(defect(*row) for row in aecp_reboot_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_identify_mutants.ROWS) \
     + tuple(defect(*row) for row in aecp_index_mutants.ROWS) + tuple(defect(*row) for row in aecp_retry_mutants.ROWS) \
     + tuple(defect(*row) for row in aecp_fan_mutants.ROWS) + tuple(defect(*row) for row in aecp_owed_mutants.ROWS) \
     + tuple(defect(*row) for row in aecp_map_mutants.ROWS) + tuple(defect(*row) for row in aecp_face_mutants.ROWS) \
