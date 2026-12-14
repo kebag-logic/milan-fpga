@@ -112,6 +112,13 @@ class API:
         raise ValueError("Actions API exceeds bounded pagination")
 
 
+def unexpanded_conclusion(job: dict) -> str:
+    """A completed, step-free matrix can be skipped or cancelled before expansion."""
+    if job.get("status") != "completed" or job.get("conclusion") not in ("skipped", "cancelled") or job.get("steps"):
+        raise ValueError("API returned an invalid unexpanded matrix state")
+    return job["conclusion"]
+
+
 def observe(jobs: list[dict], expected: set[str],
             skipped: dict[str, list[str]] | None = None) -> tuple[bool, dict | None]:
     """Do not confuse an empty startup response with successful completion."""
@@ -126,8 +133,7 @@ def observe(jobs: list[dict], expected: set[str],
     covered = []
     for job in relevant:
         if job["name"] in skipped:
-            if job.get("status") != "completed" or job.get("conclusion") != "skipped" or job.get("steps"):
-                raise ValueError("API returned an invalid unexpanded matrix state")
+            unexpanded_conclusion(job)
             covered.extend(skipped[job["name"]])
         else:
             covered.append(job["name"])

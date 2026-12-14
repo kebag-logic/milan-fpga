@@ -82,6 +82,13 @@ def skipped_collector_control(root: Path) -> None:
         if label in expanded:
             assert all(step["outcome"] == "skipped" for step in document["payload"]["execution"][key])
     refused(lambda: compare(document, document), "skipped collection equality")
+    cancelled = dict(raw[0], conclusion="cancelled")
+    assert observe([cancelled], expected, skipped) == (False, cancelled)
+    execution, results = api_evidence(source, [cancelled], filename)
+    assert {source["labels"][key] for key in results} == set(skipped[cancelled["name"]])
+    assert set(results.values()) == {"cancelled"}
+    assert all(step["outcome"] == "unknown" and step["skip_reason"] is None
+               for steps in execution.values() for step in steps)
     assert not tail_failed({job: {"result": "success"} for job in generated["jobs"]["ci-cancel-tail"]["needs"]})
     for field, value in (("name", "unknown"), ("status", "in_progress"), ("conclusion", "success"),
                          ("conclusion", "failure"), ("steps", [{"name": "invented"}])):
