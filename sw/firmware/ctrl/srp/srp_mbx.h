@@ -19,9 +19,15 @@ extern "C" {
 // The lanes of an interface's sink index (srp_interface, lane_first): a sink's lane is its StreamID's last byte modulo
 // this, so the StreamIDs of one talker, which differ in their unique ID, fall in lanes of their own (#977).
 #define SRP_SINK_LANES 16u
+// IEEE 802.1Q-2018 35.2.2.8.7: a Talker Failed's FailureInformation, the
+// failing bridge's 8-octet identifier, then its failure code
+#define SRP_FAILURE_BYTES 9u
 struct srp_source {
     struct msrp_talker_adv value;
     bool allocated;
+    // The FailureInformation it declares while it declares Talker Failed, zero
+    // otherwise: what its GET_STREAM_INFO reports (Milan v1.2 5.4.2.10.2).
+    uint8_t failure_info[SRP_FAILURE_BYTES];
 };
 struct srp_sink {
     struct msrp_stream_id stream_id;
@@ -43,6 +49,13 @@ struct srp_sink {
     // A later receive cannot erase that withdrawal before ACMP consumes it.
     uint8_t feedback_kind;
     bool withdrawn;
+    // What the matching registrations carry, for GET_STREAM_INFO (Milan v1.2
+    // 5.4.2.10.1): each kind's AccumulatedLatency, and the Talker Failed's
+    // FailureInformation. They hold the last value registered of each kind;
+    // registered_kinds says which are registered now.
+    uint32_t advertise_latency;
+    uint32_t failed_latency;
+    uint8_t failure_info[SRP_FAILURE_BYTES];
 };
 struct srp_mbx;
 struct srp_interface {

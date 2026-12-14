@@ -2713,6 +2713,40 @@ TEST_F(SrpEarlyTalker, AJoinInOfTheOtherKindReplacesARegistrationKeptBeforeTheBi
     }
 }
 
+// #1006 (Milan v1.2 5.4.2.10.1; IEEE 1722.1-2021 7.4.16.2): a sink holds what its stream's registrations carry for
+// GET_STREAM_INFO, each kind's AccumulatedLatency and a Talker Failed's FailureInformation (IEEE 802.1Q-2018
+// 35.2.2.8): from a registration kept before its binding, which the walk the binding owes copies, and from the
+// indication of one made or changed while it is bound. Each kind keeps its own: a Talker Failed replacing an Advertise
+// leaves the Advertise's latency as it was.
+TEST_F(SrpEarlyTalker, ASinkHoldsItsRegistrationsLatencyAndFailure) {
+    settle(); advance(400);
+    // a Talker Failed of stream s, `latency`, bridge ID 80:00:02:03:04:05:06:07 and failure code `code`
+    auto failed=[&](unsigned s, unsigned event, uint32_t latency, uint8_t code) {
+        auto f=talker(s,kFailed,event,false,latency);
+        const uint8_t id[8]={0x80,0x00,0x02,0x03,0x04,0x05,0x06,0x07};
+        std::copy(id,id+8,f.begin()+46); f[54]=code;
+        return f;
+    };
+    const uint8_t expected[SRP_FAILURE_BYTES]={0x80,0x00,0x02,0x03,0x04,0x05,0x06,0x07,4};
+    offer(talker(0,kAdvertise,kJoinIn,false,137445u)); quiet(1000);
+    expect_bound_declares(0,0,kAdvertise,"a Talker Advertise kept before the binding");
+    EXPECT_EQ(sink(0).advertise_latency,137445u)<<"a binding takes the accumulated latency of a Talker kept before it";
+    offer(talker(0,kAdvertise,kJoinIn,false,200000u)); advance(kJoinMs);
+    EXPECT_EQ(sink(0).advertise_latency,200000u)<<"a bound stream's Talker registering a new latency is taken";
+    offer(failed(0,kJoinIn,5000u,4)); advance(kJoinMs);
+    ASSERT_EQ(sink(0).registered_kinds,kFailed)<<"(the Talker Failed replaces the Advertise)";
+    EXPECT_EQ(sink(0).failed_latency,5000u)<<"a bound stream's Talker Failed: its accumulated latency";
+    EXPECT_TRUE(std::equal(expected,expected+SRP_FAILURE_BYTES,sink(0).failure_info))
+        <<"a bound stream's Talker Failed: its FailureInformation";
+    EXPECT_EQ(sink(0).advertise_latency,200000u)<<"a Talker Failed leaves the Advertise's latency as it was";
+    offer(failed(1,kJoinIn,7000u,4)); quiet(1000);
+    expect_bound_declares(1,1,kFailed,"a Talker Failed kept before the binding");
+    EXPECT_EQ(sink(1).failed_latency,7000u)
+        <<"a binding takes the accumulated latency of a Talker Failed kept before it";
+    EXPECT_TRUE(std::equal(expected,expected+SRP_FAILURE_BYTES,sink(1).failure_info))
+        <<"a binding takes the FailureInformation of a Talker Failed kept before it";
+}
+
 // A kept registration that ends holds its block until mrp_reclaim frees it, so it is counted until then, by a walk made
 // meanwhile too (a bound Talker's indication owes one) and by the count a returned block owes (return_block); once the
 // block is freed, the walk its return owes counts it no more, and another StreamID's Talker is kept in its place.

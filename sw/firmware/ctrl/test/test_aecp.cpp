@@ -832,6 +832,35 @@ TEST_F(App, InputInfoReflectsAcmpSettlementAndFailures)
     bridge.acmp_ports.srp(&bridge,0,nullptr);EXPECT_EQ(srp_calls,1u);
 }
 
+// #1006 (Milan v1.2 5.4.2.10.1; IEEE 1722.1-2021 7.4.16.2): a STREAM_INPUT whose Talker is registered reports that
+// registration's AccumulatedLatency as msrp_accumulated_latency, with MSRP_ACC_LAT_VALID: a Talker Advertise's, or a
+// Talker Failed's with its failure code and bridge ID (MSRP_FAILURE_VALID). With none registered the face's answer
+// stands.
+TEST_F(App, InputInfoCarriesItsRegisteredTalkersLatencyAndFailure)
+{
+    auto &sink=application.acmp.acmp.sinks[0];aecp_stream_info v{};
+    auto read=[&]{v=aecp_stream_info{};return bridge.ports.stream(&bridge,0,5,0,&v);};
+    ASSERT_TRUE(read());
+    const uint32_t face=v.latency;
+    auto &k=reservation.ifs[connection.sink_interface[0]].sinks[0];
+    k.advertise_latency=137445u;k.failed_latency=5000u;
+    const uint8_t failure[SRP_FAILURE_BYTES]={0x80,0x00,0x02,0x03,0x04,0x05,0x06,0x07,4};
+    std::copy(failure,failure+SRP_FAILURE_BYTES,k.failure_info);
+    acmp(6);ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x28000000u,0u)<<"no Talker registered: neither MSRP_ACC_LAT_VALID nor MSRP_FAILURE_VALID";
+    EXPECT_EQ(v.latency,face)<<"no Talker registered: the face's latency stands";
+    sink.state=ACMP_SETTLED_RSV_OK;sink.tk_failed=false;ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x28000000u,0x20000000u)<<"a Talker Advertise registered: MSRP_ACC_LAT_VALID alone";
+    EXPECT_EQ(v.latency,137445u)<<"a Talker Advertise registered: its accumulated latency";
+    EXPECT_EQ(v.failure_code,0u)<<"a Talker Advertise registered: no failure code";
+    EXPECT_EQ(v.failure_bridge_id,0u)<<"a Talker Advertise registered: no failure bridge ID";
+    sink.tk_failed=true;ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x28000000u,0x28000000u)<<"a Talker Failed registered: MSRP_ACC_LAT_VALID and MSRP_FAILURE_VALID";
+    EXPECT_EQ(v.latency,5000u)<<"a Talker Failed registered: its accumulated latency";
+    EXPECT_EQ(v.failure_code,4u)<<"a Talker Failed registered: its failure code";
+    EXPECT_EQ(v.failure_bridge_id,0x8000020304050607ull)<<"a Talker Failed registered: its bridge ID";
+}
+
 TEST_F(App, CompositionRefusalsLeaveExistingBindingsIntact)
 {
     const auto *existing=application.acmp.acmp.env;
@@ -949,8 +978,8 @@ struct AppOutputs : App {
 // #943 (Milan v1.2 5.4.2.10.2, Tables 5.8, 5.11 and 5.12; IEEE 1722.1-2021 7.4.16): at every STREAM_OUTPUT, while
 // the face reports it declaring, its GET_STREAM_INFO carries its Talker's MAAP address as stream_dest_mac and follows
 // the Listener registered for its stream_id on its own interface: REGISTERING for Ready, Ready Failed and Asking
-// Failed, REGISTERING_FAILED for Asking Failed alone, the face's flags otherwise (MSRP_FAILURE_VALID is a Talker
-// Failed's, never a Listener's); both clear when the Talker withdraws and when the Listener leaves, and neither
+// Failed, REGISTERING_FAILED for Asking Failed alone, the face's flags otherwise (MSRP_FAILURE_VALID follows the
+// Talker Failed its source declares, never a Listener: #1006); both clear when the Talker withdraws and when the Listener leaves, and neither
 // another output nor a Listener on another interface shows them.
 TEST_F(AppOutputs, OutputInfoCarriesItsTalkersAddressAndItsListenersRegistration)
 {
@@ -989,9 +1018,12 @@ TEST_F(AppOutputs, OutputInfoCarriesItsTalkersAddressAndItsListenersRegistration
             EXPECT_EQ(r.flags_ex,1u)
                 <<"REGISTERING while declaring and registering a matching Listener (Table 5.8): output "<<n
                 <<", declaration "<<declaration;
-            EXPECT_EQ(r.flags,failed?0xf2000040u:0xf2000000u)
-                <<"REGISTERING_FAILED for a Listener Asking Failed alone (Table 5.11), in the face's flags, and never "
-                <<"MSRP_FAILURE_VALID, a Talker Failed's: output "<<n<<", declaration "<<declaration;
+            EXPECT_EQ(r.flags&~0x08000000u,failed?0xf2000040u:0xf2000000u)
+                <<"REGISTERING_FAILED for a Listener Asking Failed alone (Table 5.11), in the face's flags: output "
+                <<n<<", declaration "<<declaration;
+            EXPECT_EQ((r.flags&0x08000000u)!=0u,reservation.ifs[interface].sources[n].failure_info[8]!=0u)
+                <<"MSRP_FAILURE_VALID for the Talker Failed its source declares, never for a Listener: output "<<n
+                <<", declaration "<<declaration;
             EXPECT_EQ(r.dest,BASE+n)<<"a declaring STREAM_OUTPUT's stream_dest_mac is its Talker's MAAP address: "<<n;
             quiet(n,"its Listener registered");
         }
@@ -1033,6 +1065,29 @@ TEST_F(AppOutputs, OutputInfoCarriesItsTalkersAddressAndItsListenersRegistration
     declaring[connection.n_sources]=true;
     EXPECT_FALSE(bridge.ports.stream(&bridge,0,6,uint16_t(connection.n_sources),&v))
         <<"an output ACMP holds no source for is not answered";
+}
+
+// Milan v1.2 5.4.2.10.2 (IEEE 1722.1-2021 7.4.16.2): while SRP declares a Talker Failed for a STREAM_OUTPUT's source,
+// its GET_STREAM_INFO carries that declaration's failure code and bridge ID with MSRP_FAILURE_VALID; a Talker
+// Advertise, which SRP records with no failure (srp_source.failure_info zero), carries neither.
+TEST_F(AppOutputs, OutputInfoCarriesTheTalkerFailedItsSourceDeclares)
+{
+    settle(200);
+    declaring[0]=true;
+    aecp_stream_info v{};
+    auto read=[&]{v=aecp_stream_info{};v.brief=false;return bridge.ports.stream(&bridge,0,6,0,&v);};
+    ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x08000000u,0u)<<"a source declaring a Talker Advertise: no MSRP_FAILURE_VALID";
+    auto &s=reservation.ifs[connection.source_interface[0]].sources[0];
+    const uint8_t failure[SRP_FAILURE_BYTES]={0x00,0x00,0x02,0x03,0x04,0x05,0x06,0x07,1};
+    std::copy(failure,failure+SRP_FAILURE_BYTES,s.failure_info);
+    ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x08000000u,0x08000000u)<<"a source declaring a Talker Failed: MSRP_FAILURE_VALID";
+    EXPECT_EQ(v.failure_code,1u)<<"a source declaring a Talker Failed: its failure code";
+    EXPECT_EQ(v.failure_bridge_id,0x0000020304050607ull)<<"a source declaring a Talker Failed: its bridge ID";
+    std::fill(s.failure_info,s.failure_info+SRP_FAILURE_BYTES,uint8_t{0});
+    ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x08000000u,0u)<<"a source whose Talker Failed is withdrawn: no MSRP_FAILURE_VALID";
 }
 
 // #957 (Milan v1.2 5.4.5.2, Table 5.22: a Stream Output's MSRP Listener attribute registration state; IEEE 1722.1-2021
