@@ -1,5 +1,5 @@
 {
- "binding": "7cdbc26a8140fce9e4982afe93801ea82bccb2063c93b8155de2f9e9d693bdd2",
+ "binding": "fb10d7a1b956474186d7877c87a729312c0cd4bdf7845df9fa39e492bb1fc005",
  "fixtures": {
   "R638-6-M1": {
    "expect": "refused",
@@ -9398,6 +9398,60 @@
       [
        "literal",
        "out"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
+  "make-prerequisite-space": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "clock recipe.py"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "32cb1cb315b375b6035e55ede3717da2b05454035565f137e7a1fd24715c53ac",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:table",
+    "make:assignment.:=",
+    "make:automatic.<",
+    "make:function.subst",
+    "make:goal.first",
+    "make:invocation",
+    "make:prerequisite-escaped-space",
+    "make:prerequisite-file",
+    "make:recipe",
+    "make:recipe-line",
+    "make:rule",
+    "make:variable.reference",
+    "sh:call.command",
+    "sh:word.double-quoted",
+    "sh:word.literal"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "clock recipe.py"
       ]
      ],
      "directory": "."

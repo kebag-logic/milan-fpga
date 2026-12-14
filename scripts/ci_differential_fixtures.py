@@ -313,6 +313,9 @@ FIXTURES = [
     make('make-command-line-blank', ['make:option.variable.blank'], 'all:\n\t$(MAKE) -C sub X="a b"\n',
          files={'sub/Makefile': 'all: ; zz_probe $(X)\n'}),
     make('make-command-line-exported-blank', [], 'all: ; zz_probe "$$MAKEFLAGS"\n', run="make 'X=a b'\n"),
+    make('make-prerequisite-space', ['make:prerequisite-escaped-space'],
+         'empty :=\nspace := $(empty) $(empty)\nfile := clock recipe.py\n'
+         'all: $(subst $(space),\\$(space),$(file))\n\tzz_probe "$<"\n', files={'clock recipe.py': ''}),
     make('make-export', ['make:export'], 'X ?= one\nY = two\nall: ; zz_probe "$$X" "$$Y"\nexport X Y\n'),
     make('make-shell-status', ['make:variable.shell-status', 'make:function.shell'],
          'X := $(shell zz_probe parse-time)\nall: ; zz_probe $(.SHELLSTATUS)\n'),

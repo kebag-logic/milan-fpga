@@ -660,6 +660,11 @@ def arm_recipe_paths_accept_a_space() -> None:
         result = subprocess.run(["make", "-n", "-C", str(suite), f"CURDIR={suite}", "gptp_ax1x1_ucode.hex"],
                                 env=clean_env(), capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stderr
+        override = Path(scratch) / "alternate clock.py"
+        override.write_text("CPU_HZ = 12345678\n")
+        result = subprocess.run(["make", "-n", "-C", str(suite), f"CLOCK_RECIPE={override}", "gptp_ax1x1_ucode.hex"],
+                                env=clean_env(), capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0 and "--clk-hz 12345678" in result.stdout, (result.stderr, result.stdout)
 
 
 def arm_driver_refuses_a_partial_inventory() -> None:

@@ -20134,7 +20134,7 @@
     "scripts/ci_make_walk.py": {
       "class": "reviewed non-installing",
       "reason": "The inventory walker's Make reader: reads Makefiles and expands their globs, running no make or shell command; installs nothing.",
-      "sha256": "612052908e0e9e5508082d3ca2106cd3fbe4214424caac9a262e5fccbe6c5323"
+      "sha256": "0d7ea70f605d8235e089c468d92073477768a47da49f891ec9f61c448101eea2"
     },
     "scripts/ci_runtime_evidence.py": {
       "class": "reviewed non-installing",
@@ -20752,7 +20752,7 @@
     "tb/verilator/milan_dp/test_sim_pool.py": {
       "class": "reviewed non-installing",
       "reason": "The milan_dp leg runner's tests: run sim_pool.py on real fake-leg processes and make -n over the suite's Makefile (#720); installs nothing.",
-      "sha256": "b539a53d412e6e0004753719b29d99c7acf19a505fd25782e79158864b4d2b47"
+      "sha256": "31e53805c58409a48c6c95999d98af20252e339f1cd778b06ebbcfbc436d5751"
     },
     "tb/verilator/milan_dp/test_sim_pool_backpressure.py": {
       "class": "reviewed non-installing",

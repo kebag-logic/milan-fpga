@@ -501,6 +501,9 @@ class Makefile:
         if name == 'wildcard':
             return ' '.join(p for pattern in ','.join(args).split()
                             for p in sorted(glob.glob(pattern, root_dir=self.directory)))
+        if name == 'subst' and len(args) == 3 and args[:2] == [' ', '\\ ']:
+            self.shape('prerequisite-escaped-space')
+            return args[2].replace(' ', '\\ ')
         if any('\\' in arg for arg in args[:2]) and name in ('subst', 'patsubst', 'filter', 'filter-out'):
             raise Refusal(f'unmodelled escaped Make pattern at {self.where}')
         if name == 'subst' and len(args) == 3 and args[0]:
@@ -649,6 +652,15 @@ class Makefile:
             raise Refusal(f'non-canonical Make assignment {line.strip()!r} at {self.where}')
         return name, operator, line[end:].lstrip(' \t')
 
+    def prerequisites(self, text: str) -> list[str]:
+        """Split rule prerequisites on whitespace, preserving a backslash-quoted space in a filename."""
+        expanded = self.expand(text)
+        if '\\' not in expanded:
+            return expanded.split()
+        if re.search(r'\\(?! )', expanded):
+            raise Refusal(f'unmodelled escaped Make prerequisite at {self.where}')
+        return [word.replace('\\ ', ' ') for word in re.findall(r'(?:\\ |[^\s])+', expanded)]
+
     def rule(self, line: str) -> list[str]:
         """Record one canonical rule; target-specific values must be literal and plain."""
         colon = top_level(line, ':')
@@ -677,7 +689,7 @@ class Makefile:
                 raise Refusal(f'unsupported Make grouped or archive target {name!r} at {self.where}')
             if self.first is None and name != '.PHONY' and '%' not in name:
                 self.first = name
-            resolved = self.expand(dependencies).split()
+            resolved = self.prerequisites(dependencies)
             if name == '.PHONY':
                 self.shape('phony')
                 self.phony.update(resolved)
