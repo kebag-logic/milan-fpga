@@ -19,6 +19,7 @@ import srp_reclaim_mutants
 import srp_drain_mutants
 import srp_lane_mutants
 import srp_early_mutants
+import srp_kept_mutants
 import srp_link_mutants
 def caught(test: str, needle: str, outcome: Outcome) -> bool:
     """Match the named FT failure and its complete GoogleTest diagnostic.
@@ -52,6 +53,7 @@ class Defect:
     debug: bool = False
     also: tuple[tuple[str, str], ...] = ()   # further (old, new) edits of the same file, each at one site
     entity: str = ""   # the config the two-interface campaign plants it at (default the 1x1 entity)
+    kept: int | None = None   # a platform's kept-Talker figure the arm states (srp_arms.arm_srp), None the shape's
 
 #: The delivery's accumulator of what stays owed, the line three defects plant at (ctrl_app_srp.c, deliver).
 PENDING = 'pending = r->pending || (delivered(r) && s->withdrawn) || pending;'
@@ -960,6 +962,7 @@ DEFECTS += srp_reclaim_mutants.defects(Defect)
 DEFECTS += srp_drain_mutants.defects(Defect)
 DEFECTS += srp_lane_mutants.defects(Defect)
 DEFECTS += srp_early_mutants.defects(Defect)
+DEFECTS += srp_kept_mutants.defects(Defect)
 DEFECTS += srp_deliver_mutants.defects(Defect)
 DEFECTS += srp_link_mutants.defects(Defect)
 
@@ -985,7 +988,7 @@ def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity
             config=entity or (d.entity if interfaces==2 else "")
             at={"config": ROOT/"configs"/(config+".yaml")} if config else {}
             result=arm_srp(Tree(src,out/"build",out/"reuse",build),lwsrp,interfaces,
-                           debug=d.debug,test=(d.suite, selected),**at)
+                           debug=d.debug,test=(d.suite, selected),kept=d.kept,**at)
             ok=caught(selected,d.needle,result)
             (root/(d.name+".log")).write_text(result.log)
             # the shape it was planted at, each campaign's line its own (#969)

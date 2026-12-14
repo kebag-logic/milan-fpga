@@ -33,8 +33,12 @@ There is no firmware heap or operating-system dependency.
 The pool has two small and two large blocks per interface, plus
 `16 + 3 * sources + 4 * sinks` medium blocks per interface. The fixed 16 hold the
 Domain's and the default VID's attributes, at most four while a Domain is adopted,
-and fund up to 12 Talkers kept for StreamIDs no binding holds, one for each sink
-(`SRP_KEPT_TALKERS`, #969; a static assertion holds the sum).
+and fund up to 12 Talkers kept for StreamIDs no binding holds (`SRP_KEPT_TALKERS`,
+#969; a static assertion holds the sum). That count is the platform's figure: a
+platform header may state its own, where its registrar should hold more of what it
+receives (802.1Q-2018 10.7.8), and the pool then adds the medium blocks it needs
+past the 12 (`SRP_POOL_KEPT_BLOCKS`). Where none is stated, as in the FPGA images,
+it is one for each sink and the pool is as before.
 The arena includes conservative allocator overhead for each block.
 Receive-interest filters retain every valid Class A Domain value, output Listener
 IDs, bound input Talker IDs and required VLANs, and up to `SRP_KEPT_TALKERS` Talker
@@ -428,9 +432,10 @@ waited for the talker's next declaration, up to a LeaveAll period. Milan v1.2
 received, and 802.1Q-2018 10.7.8's NOTE keeps a Registrar for an attribute of
 immediate interest "as a Member or as a likely future Member". So the filter
 keeps a Talker attribute of a StreamID none of the interface's bindings holds,
-one already kept or while the interface keeps fewer than `SRP_KEPT_TALKERS`, one
-for each STREAM_INPUT of the shape, each a pool block of the fixed 16; the
-release processor's listener keeps the same count of port registrars
+one already kept or while the interface keeps fewer than `SRP_KEPT_TALKERS` (one
+for each STREAM_INPUT of the shape unless the platform states its figure), each
+a pool block; at the shape's own count the release processor's listener keeps
+the same count of port registrars
 (`KL_srp_listener_fsm.sv`, protocol-processor #212).
 The Talkers one record can register are bounded at V, `SRP_RECORD_VALUES`:
 4 at 1x1/1if and 9 at 8x8/1if ([#977's ruling of
