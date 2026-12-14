@@ -12,7 +12,7 @@ TEST = 'AppOutputs.OutputInfoCarriesItsTalkersAddressAndItsListenersRegistration
 GATE = '\t} else if (!v->brief && (v->flags & 0x10000000u) != 0u) {\n'
 DEST = '\tv->dest_mac = st.dest_mac_valid ? st.stream.dest_mac : 0u;\n'
 LISTENING = '\tbool listening = i != NULL && i->listener_present[index];\n'
-FAILED = '\tv->flags |= listening && !i->registered[index] ? 0x40u : 0u;\n'
+FAILED = '\tv->flags |= i != NULL && srp_mbx_asking_failed(i, index) ? 0x40u : 0u;\n'
 EX = '\tv->flags_ex = listening ? 1u : 0u;\n'
 GUARD = '\tif (index >= a->n_sources) return false;\n'
 INTERFACE = '? &c->app->srp->ifs[a->source_interface[index]] : NULL;'
@@ -42,7 +42,7 @@ ROWS = (
     # the STREAM_INPUT's failure constant copied: MSRP_FAILURE_VALID beside REGISTERING_FAILED, so a controller reads
     # the zero failure code and bridge ID as a Talker Failed's (Table 5.11)
     ('output-registering-failed-msrp-failure-valid', APP, FAILED,
-     '\tv->flags |= listening && !i->registered[index] ? 0x08000040u : 0u;\n',
+     '\tv->flags |= i != NULL && srp_mbx_asking_failed(i, index) ? 0x08000040u : 0u;\n',
      (TEST, 'never MSRP_FAILURE_VALID')),
     ('output-registering-failed-without-a-listener', APP, FAILED,
      '\tv->flags |= i == NULL || !i->registered[index] ? 0x40u : 0u;\n',
@@ -76,4 +76,12 @@ ROWS = (
     ('map-idle-reads-whole', 'aecp_maps.c', '\tstruct aecp_stream_info info = {.brief = true};\n',
      '\tstruct aecp_stream_info info = {.brief = false};\n',
      ('Core.TheRunningCheckObservesEveryStreamBriefly', "an output map edit's running check is brief")),
+    # GET_TX_STATE's REGISTERING_FAILED left to the platform's port (#954): the shared composition, whose platform
+    # reports no Listener of its own, never sets it (Milan v1.2 Table 5.47)
+    ('tx-state-asking-failed-left-to-the-platform', 'app/ctrl_app_srp.c',
+     '        value->asking_failed = '
+     'srp_mbx_asking_failed(&app->srp->ifs[app->acmp.acmp.cfg.source_interface[n]],n);\n',
+     '',
+     ('AppOutputs.GetTxStateCarriesTheAskingFailedItsStreamInfoShows',
+      'GET_TX_STATE REGISTERING_FAILED for a Listener Asking Failed alone (Table 5.47)')),
 )

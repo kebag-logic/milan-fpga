@@ -1255,6 +1255,49 @@ TEST_F(AppOutputs, ListenerRegistrationAfterALinkResetIsItsStreamOutputsNotice)
     if(other<OUTPUTS)declaring[other]=false;
 }
 
+// Milan v1.2 5.5.4.3, Table 5.47 (#954): a talker's GET_TX_STATE_RESPONSE carries REGISTERING_FAILED while the Listener
+// SRP registers for its stream on its interface asks failed, by the one rule its STREAM_OUTPUT's GET_STREAM_INFO
+// REGISTERING_FAILED follows (Table 5.11). The SRP composition states it over the platform's source port, which here
+// reports no Listener of its own, so a platform need not repeat it: Asking Failed alone sets it, Ready and Ready Failed
+// clear it, and it drops once the registration goes.
+TEST_F(AppOutputs, GetTxStateCarriesTheAskingFailedItsStreamInfoShows)
+{
+    settle(200);
+    uint16_t seq=0x7300;
+    //! GET_TX_STATE of talker n from a controller: its response's REGISTERING_FAILED, or ~0u when none is sent
+    auto tx_state=[&](unsigned n){
+        acmp_test::Pdu c{};c.msg=4;c.controller=CTLR;c.talker=ENTITY;c.talker_uid=uint16_t(n);
+        c.listener=0x0303cafef00d0001;c.seq=++seq;
+        const auto frame=acmp_test::acmpdu(c);
+        const unsigned before=fabric.tx_sent;
+        settle(MBX_CH_ACMP_RATE_REFILL_MS);
+        EXPECT_TRUE(mbx_model_rx(&fabric,frame.data(),frame.size(),connection.source_interface[n]));settle(4);
+        for(unsigned k=before;k<fabric.tx_sent;++k){auto p=mbx_model_tx_frame(&fabric,k);
+            if(p!=nullptr&&p->len>=68u&&p->bytes[14]==0xfc&&(p->bytes[15]&15)==5&&get(p->bytes+62,2)==seq)
+                return unsigned(acmp_test::read(p->bytes).flags&0x40u);
+        }
+        return ~0u;
+    };
+    for(unsigned n=0;n<OUTPUTS;++n){
+        const unsigned interface=connection.source_interface[n];
+        declaring[n]=true;
+        EXPECT_EQ(tx_state(n),0u)<<"no REGISTERING_FAILED with no Listener registered: output "<<n;
+        for(auto [declaration,failed]:{std::pair{1u,true},std::pair{2u,false},std::pair{3u,false},std::pair{1u,true}}){
+            listener(interface,sid(n),1u,declaration);
+            EXPECT_EQ(tx_state(n),failed?0x40u:0u)
+                <<"GET_TX_STATE REGISTERING_FAILED for a Listener Asking Failed alone (Table 5.47): output "<<n
+                <<", declaration "<<declaration;
+            EXPECT_EQ(info(n).flags&0x40u,failed?0x40u:0u)
+                <<"GET_STREAM_INFO REGISTERING_FAILED by the same rule (Table 5.11): output "<<n
+                <<", declaration "<<declaration;
+        }
+        listener(interface,sid(n),5u,1u);
+        settle(1100);
+        EXPECT_EQ(tx_state(n),0u)<<"REGISTERING_FAILED drops once the Listener's registration goes: output "<<n;
+        declaring[n]=false;
+    }
+}
+
 namespace {
 //! The composition with the integrator's map store (#923), a saved input map restored by the walk.
 struct AppStore : App {
