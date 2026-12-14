@@ -328,6 +328,14 @@ struct aecp_config {
 	// Without one, REBOOT is NOT_IMPLEMENTED, as before.
 	bool reboot;
 };
+// IDENTIFY_NOTIFICATION (IEEE 1722.1-2021 7.4.39, 7.5.1; Milan v1.2 5.4.5.4): sent to the Identification
+// Notifications address (Table B.1) with the controller_entity_id of Table 7-180, three copies
+// AECP_IDENTIFY_COPY_MS apart, and the next three AECP_IDENTIFY_REPEAT_MS after the last (txIdentify, Figure 7-142).
+#define AECP_IDENTIFY_MAC 0x91e0f0010001ull
+#define AECP_IDENTIFY_CONTROLLER 0x90e0f0fffe010001ull
+#define AECP_IDENTIFY_COPIES 3u
+#define AECP_IDENTIFY_COPY_MS 150u
+#define AECP_IDENTIFY_REPEAT_MS 1000u
 struct aecp {
 	struct aecp_config cfg;
 	const struct aecp_ports *ports;
@@ -377,6 +385,17 @@ struct aecp {
 		bool armed;
 	} identify_timer;
 	bool local_identify; // local notice waits for the face commit before fan-out
+	// The identification notification state machine (IEEE 1722.1-2021 7.5.1.3): identifyButtonPressed, from a press
+	// that sets IDENTIFY until IDENTIFY clears (Milan v1.2 5.4.5.4 leaves the mapping to the vendor); the copies of the
+	// current three sent, the interfaces still owed this copy, the next copy's time and identifySequenceID.
+	struct {
+		uint32_t deadline;
+		uint16_t index;
+		uint16_t sequence;
+		uint8_t copy;
+		uint8_t owed;
+		bool pressed;
+	} identify_notice;
 	// The owed-notice queue (#894): its oldest entry, its count and how far the oldest's walk of the recipients is.
 	uint8_t owed_head;
 	uint8_t owed_count;
@@ -437,7 +456,9 @@ void aecp_tx_complete(struct aecp *, uint32_t cookie, uint32_t departure_ms);
 void aecp_changed(struct aecp *, uint16_t type, uint16_t index, unsigned events);
 // Event-loop owner only. False: busy or not an IDENTIFY descriptor; retry later.
 // A local press is not a controller command and is not subject to its lock.
-// On acceptance, update the descriptor and notify every registered controller.
+// On acceptance, update the descriptor and notify every registered controller;
+// a press that sets IDENTIFY also starts its IDENTIFY_NOTIFICATIONs, sent
+// until IDENTIFY clears.
 bool aecp_identify_toggle(struct aecp *, uint16_t index);
 bool aecp_locked(struct aecp *, uint64_t *owner);
 // IEEE 1722.1-2021 7.4.43 (#871): true once an accepted REBOOT's SUCCESS, its
