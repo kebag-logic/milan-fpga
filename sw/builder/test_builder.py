@@ -19597,6 +19597,77 @@ def test_model_id_hashing() -> None:
           f"arty_current pinned to {DEPLOYED_MODEL_ID}")
 
 
+def test_model_id_vendor_prefix() -> None:
+    """Gate 8b: the hash-derived entity_model_id takes its vendor prefix as a
+    parameter, a 24-bit OUI (IEEE RA MA-L) or a 36-bit OUI-36 (MA-S), and
+    `entity.vendor_oui` declares it by its digit count. Under the default
+    24-bit OUI every id is the one it always was: the OUI over the shape
+    hash's low 40 bits, so no shipped entity_model_id moves."""
+    config = CONFIGS["arty_4x4"]
+    a = eb.load_config(config)
+    shape = eb.model_shape(a)
+    canon = json.dumps(shape, sort_keys=True, separators=(",", ":")).encode()
+    top8 = int.from_bytes(hashlib.sha256(canon).digest()[:8], "big")
+    old = (eb.MODEL_ID_OUI << 40) | (top8 & ((1 << 40) - 1))
+    assert eb.derive_model_id(shape) == old, "the default prefix moved a hash-derived id"
+    assert eb.derive_model_id(shape, eb.MODEL_ID_OUI, 24) == old
+    assert int(a["model_id"]["value"], 16) == old
+    cur = eb.load_config(CONFIGS["arty_current"])
+    assert cur["entity"]["entity_model_id"] == DEPLOYED_MODEL_ID
+    # a 36-bit prefix: the hash fills the low 28 bits
+    oui36 = 0x001BC5ABC
+    assert eb.derive_model_id(shape, oui36, 36) == (oui36 << 28) | (top8 & ((1 << 28) - 1))
+    for oui, bits in ((0x123, 12), (0x1234567, 28), (1 << 24, 24), (1 << 36, 36)):
+        try:
+            eb.derive_model_id(shape, oui, bits)
+        except ValueError:
+            continue
+        raise AssertionError(f"a {bits}-bit prefix 0x{oui:X} was taken")
+
+    def built(value: object) -> dict[str, Any]:
+        """arty_4x4 with entity.vendor_oui declared as `value`, loaded."""
+        p = _variant(config, _setting(("entity.vendor_oui", value)))
+        try:
+            return eb.load_config(p)
+        finally:
+            p.unlink()
+    for text, oui, bits in (("0x001BC5ABC", oui36, 36), ("001B_C5AB_C", oui36, 36),
+                            ("0x123456", 0x123456, 24), ("0x1BC5", 0x001BC5, 24)):
+        got = built(text)
+        mid = int(got["model_id"]["value"], 16)
+        assert got["model_id"]["source"] == "hash", text
+        assert mid == eb.derive_model_id(shape, oui, bits), (text, hex(mid))
+        assert mid >> (64 - bits) == oui, (text, hex(mid))
+    # refused, each for its reason
+    pinned = CONFIGS["arty_current"]
+    for label, base, value, reason in (
+        ("7 digits", config, "0x1BC5ABC", "is outside 24 bits (7 hex digits, at most 6; a 36-bit OUI-36"),
+        ("8 digits", config, "0x01BC5ABC", "is outside 24 bits (8 hex digits, at most 6; a 36-bit OUI-36"),
+        ("10 digits", config, "0x001BC5ABCD", "outside 36 bits"),
+        ("OUI-36 with the I/G bit", config, "0x011BC5ABC", "I/G bit"),
+        ("an OUI-36 the pin contradicts", pinned, "0x001BC5ABC", "contradicts the pin"),
+    ):
+        p = _variant(base, _setting(("entity.vendor_oui", value)))
+        try:
+            eb.load_config(p)
+        except eb.ConfigError as exc:
+            assert reason in str(exc), (label, str(exc))
+        else:
+            raise AssertionError(f"{label}: entity.vendor_oui {value} was taken")
+        finally:
+            p.unlink()
+    # a pin under the declared OUI-36 is accepted, unchanged
+    pin = int(DEPLOYED_MODEL_ID, 16)
+    p = _variant(pinned, _setting(("entity.vendor_oui", f"0x{pin >> 28:09X}")))
+    try:
+        assert eb.load_config(p)["entity"]["entity_model_id"] == DEPLOYED_MODEL_ID
+    finally:
+        p.unlink()
+    print(f"  [gate 8b] model-id prefix: the default 24-bit OUI gives every id it gave "
+          f"(arty_4x4 0x{old:016X}, arty_current pinned {DEPLOYED_MODEL_ID}); a 36-bit "
+          f"OUI-36 0x{oui36:09X} prefixes 28 hash bits; 5 misdeclarations refused by reason")
+
+
 def sweep_config(board: str) -> Path:
     """The end-station config sweep.sh itself builds for <board>, read out of
     its own `CFG=${SWEEP_CFG:-...}` case arm.
@@ -30648,7 +30719,8 @@ if __name__ == "__main__":
                test_current_shape_matches_gen_aem_store,
                test_capability_marks, test_bad_configs_rejected,
                test_port_layout_invariants, test_both_policies_valid,
-               test_model_id_hashing, test_sweep_opts_fragments,
+               test_model_id_hashing, test_model_id_vendor_prefix,
+               test_sweep_opts_fragments,
                test_gen_aem_store_consumes_overlay,
                test_resource_calibration, test_resource_determinism,
                test_resource_verdicts, test_milan_723_crf_output_rule,

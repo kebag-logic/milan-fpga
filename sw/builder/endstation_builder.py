@@ -125,7 +125,12 @@ PLATFORM_SCHEMA_VERSION = "2.0.0"    # 2.x: gateware DRAM reservation only
 # here or by declaring the key, re-identifies every hash-derived model - never
 # change it casually.
 MODEL_ID_OUI = 0x001BC5              # Kebag Logic vendor OUI (00-1B-C5)
-MODEL_ID_HASH_BITS = 40              # EUI-64 bits taken from the sha256
+MODEL_ID_HASH_BITS = 40              # EUI-64 bits taken from the sha256 under a 24-bit OUI
+#: The vendor prefix widths a hash-derived entity_model_id may be folded under:
+#: an IEEE RA MA-L assignment's 24-bit OUI (the hash fills 40 bits) or an MA-S
+#: assignment's 36-bit OUI-36 (the hash fills 28). `entity.vendor_oui` is the
+#: one or the other by its digit count: up to 6, or 9.
+MODEL_ID_PREFIX_BITS = (24, 36)
 
 #: The singleton object_names a config may declare (schema 1.2 `names:`),
 #: with the literal each descriptor carries when it does not. IMPORTED from
@@ -3714,15 +3719,22 @@ def model_shape(cfg: dict[str, Any]) -> dict[str, Any]:
     return shape
 
 
-def derive_model_id(shape: dict[str, Any], oui: int = MODEL_ID_OUI) -> int:
-    """Deterministic EUI-64 from the model shape, under the vendor `oui`
+def derive_model_id(shape: dict[str, Any], oui: int = MODEL_ID_OUI,
+                    oui_bits: int = 24) -> int:
+    """Deterministic EUI-64 from the model shape, under the vendor prefix
+    `oui` of `oui_bits` bits, 24 (an OUI) or 36 (an OUI-36)
     (`entity.vendor_oui`, default MODEL_ID_OUI; recipe in
-    sw/builder/README-parameters.md). The OUI is the prefix, not a hash
-    input, so a declared one moves the top 24 bits and nothing else."""
+    sw/builder/README-parameters.md). The prefix is not a hash input, so a
+    declared one moves the top `oui_bits` bits; the hash's low 64 - oui_bits
+    bits fill the rest, so a 24-bit OUI gives the ids it always gave."""
+    if oui_bits not in MODEL_ID_PREFIX_BITS or not 0 <= oui < 1 << oui_bits:
+        raise ValueError(f"vendor prefix 0x{oui:X} of {oui_bits} bits: a "
+                         f"24-bit OUI or a 36-bit OUI-36 only")
     canon = json.dumps(shape, sort_keys=True, separators=(",", ":")).encode()
     top8 = int.from_bytes(hashlib.sha256(canon).digest()[:8], "big")
-    mask = (1 << MODEL_ID_HASH_BITS) - 1
-    return (oui << MODEL_ID_HASH_BITS) | (top8 & mask)
+    hash_bits = 64 - oui_bits
+    mask = (1 << hash_bits) - 1
+    return (oui << hash_bits) | (top8 & mask)
 
 
 # ---------------------------------------------- gPTP engine pinned dataset --
@@ -3994,20 +4006,30 @@ def _declared_uint(v: Any, bits: int, ctx: str) -> int:
 
 
 def _vendor_oui(ent):
-    """entity.vendor_oui (schema 1.2): the 24-bit OUI a hash-derived
-    entity_model_id is folded under, default MODEL_ID_OUI. The I/G bit of the
-    first octet is refused: an OUI never carries it, and D4
+    """entity.vendor_oui (schema 1.2): the vendor prefix a hash-derived
+    entity_model_id is folded under and its width, (MODEL_ID_OUI, 24) by
+    default. Its digit count, leading zeros included, is its width: up to 6
+    digits are a 24-bit OUI (IEEE RA MA-L), as every earlier image read them,
+    9 a 36-bit OUI-36 (MA-S); 7, 8 or more than 9 are refused. The I/G bit
+    of the first octet is refused: an OUI never carries it, and D4
     (docs/ENDSTATION_BUILDER.md) records that 6.2.2.8 uses that bit of the
     EUI-64 for dynamically assigned ids, which this builder never emits."""
     if "vendor_oui" not in ent:
-        return MODEL_ID_OUI
-    oui = _declared_uint(ent["vendor_oui"], 24, "entity.vendor_oui")
-    if oui & 0x010000:
+        return MODEL_ID_OUI, 24
+    v = ent["vendor_oui"]
+    oui = _declared_uint(v, max(MODEL_ID_PREFIX_BITS), "entity.vendor_oui")
+    digits = len(HEX_TEXT.fullmatch(v)[1].replace("_", ""))
+    if 6 < digits < 9:
         raise ConfigError(
-            f"entity.vendor_oui 0x{oui:06X} sets the I/G bit of its first "
+            f"entity.vendor_oui: {v!r} is outside 24 bits ({digits} hex digits, "
+            f"at most 6; a 36-bit OUI-36 holds exactly 9)")
+    bits = 24 if digits <= 6 else 36
+    if (oui >> (bits - 8)) & 1:
+        raise ConfigError(
+            f"entity.vendor_oui 0x{oui:0{bits // 4}X} sets the I/G bit of its first "
             f"octet: that is a group address, not an OUI, and it would mark "
             f"every hash-derived entity_model_id as dynamically assigned")
-    return oui
+    return oui, bits
 
 
 def _verify_entity_capabilities(ent):
@@ -4804,11 +4826,12 @@ def load_config(path: str) -> dict[str, Any]:
         interface, listeners, talkers, phys, pools, policy)
 
     # entity_model_id resolution: pin > hash-derived > literal. The vendor OUI
-    # (schema 1.2) prefixes the hash; a pin or a literal is a whole EUI-64 and
-    # wins, so a DECLARED OUI its prefix contradicts is refused, not ignored.
+    # or OUI-36 (schema 1.2) prefixes the hash; a pin or a literal is a whole
+    # EUI-64 and wins, so a DECLARED prefix it contradicts is refused, not
+    # ignored.
     shape = model_shape(out)
-    oui = _vendor_oui(ent)
-    hashed = derive_model_id(shape, oui)
+    oui, oui_bits = _vendor_oui(ent)
+    hashed = derive_model_id(shape, oui, oui_bits)
     raw = _req(ent, "entity_model_id", "entity")
     pin = ent.get("model_id_pin")
     # A pin chooses the emitted identity, but cannot hide an invalid literal.
@@ -4820,11 +4843,12 @@ def load_config(path: str) -> dict[str, Any]:
     else:
         mid, src = literal, "literal"
     if src != "hash" and "vendor_oui" in ent \
-            and (mid >> MODEL_ID_HASH_BITS) != oui:
+            and (mid >> (64 - oui_bits)) != oui:
+        width = oui_bits // 4
         raise ConfigError(
-            f"entity.vendor_oui 0x{oui:06X} contradicts the {src} "
-            f"entity_model_id 0x{mid:016X} (OUI "
-            f"0x{mid >> MODEL_ID_HASH_BITS:06X}): that id wins, so the "
+            f"entity.vendor_oui 0x{oui:0{width}X} contradicts the {src} "
+            f"entity_model_id 0x{mid:016X} (prefix "
+            f"0x{mid >> (64 - oui_bits):0{width}X}): that id wins, so the "
             f"declared OUI would reach no descriptor")
     entity["entity_model_id"] = f"0x{mid:016X}"
     out["model_id"] = dict(value=f"0x{mid:016X}", source=src,
