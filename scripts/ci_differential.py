@@ -17,7 +17,7 @@ arguments. The outcomes are compared:
 
 A census shape is accepted only through a focus fixture whose outcome equals its
 expectation and that exercised the shape. The receipt binds the walker sources,
-the fixtures and the census shapes; any change needs a new run in the image.
+the fixtures and the complete census; any change needs a new run in the image.
 
     python3 scripts/ci_differential.py --run --image DIGEST --receipt PATH   # in the image
     python3 scripts/ci_differential.py --write-census                       # from the tree
@@ -200,10 +200,13 @@ def run(fixture: dict, tree: Path, scratch: Path) -> list[dict]:
     script.write_text(fixture['run'])
     home = scratch / 'home'
     home.mkdir()
+    temporary = scratch / 'temporary'
+    temporary.mkdir()
     statuses = []
     for variant in fixture.get('variants', [{}]):
         environment = {'PATH': f'{bin_directory}:{os.environ["PATH"]}', 'HOME': str(home),
-                       'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', **fixture.get('env', {}), **variant}
+                       'TMPDIR': str(temporary), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8',
+                       **fixture.get('env', {}), **variant}
         directory = tree / fixture.get('working-directory', '.')
         result = subprocess.run(['bash', '-e', str(script)], cwd=directory, env=environment, timeout=120,
                                 capture_output=True, text=True, check=False)
@@ -259,9 +262,11 @@ def measure(only: list[str], image: str) -> dict:
             build(fixture, tree)
             walker = walk(fixture, tree)
             ran, statuses = run(fixture, tree, scratch)
+            temporary = [(str(path), f'<temporary-{index}>')
+                         for index, path in enumerate(sorted((scratch / 'temporary').iterdir()), 1)]
         result = outcome(fixture, walker, ran)
         # The receipt names disposable locations by role, never by their scratch path.
-        names = ((str(scratch / 'home'), '<home>'), (str(tree), '<fixture>'), (str(scratch), '<scratch>'))
+        names = [*temporary, (str(scratch / 'home'), '<home>'), (str(tree), '<fixture>'), (str(scratch), '<scratch>')]
         def neutral(value: object) -> object:
             """Replace disposable paths throughout one recorded value."""
             if isinstance(value, str):
@@ -322,13 +327,13 @@ def write_census() -> None:
     print(f'census shapes: {len(used)} tree shapes, each with a focus fixture')
 
 
-def check() -> int:
+def check(root: Path = ROOT) -> int:
     """The receipt is current and every census shape and fixture met its expectation."""
-    census = json.loads(CENSUS.read_text())
-    receipt = json.loads(RECEIPT.read_text())
+    census = json.loads((root / 'ci/image/syntax-census.json').read_text())
+    receipt = json.loads((root / ci_command_table.RECEIPT).read_text())
     failures = []
-    if receipt.get('binding') != binding(census):
-        failures.append('receipt binding differs from the walker, fixtures and census shapes')
+    if error := ci_command_table.receipt_error(root, census, receipt):
+        failures.append(error)
     for fixture in FIXTURES:
         entry = receipt['fixtures'].get(fixture['id'])
         if entry is None or entry['sha256'] != fixture_digest(fixture):

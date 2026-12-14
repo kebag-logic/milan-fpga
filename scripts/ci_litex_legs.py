@@ -9,6 +9,7 @@ named subset (``--only``) and writes one verdict row per member it ran
 them and the union proof live here. Run one after another the members took
 18 to 25 minutes hosted after the setup and a builder leg in the same job,
 which sat within a minute of that job's 45-minute limit (#737).
+Run python3 scripts/ci_litex_legs_selftest.py locally.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ VERDICTS = "verdicts.tsv"
 #: a worker of its own, in the leg receipts of runs 46138388613, 46139268537 and 46156985174, the elaborate runs
 #: whose heads hold PR #1019 (#1008). A member's time varied up to 1.6x between those runs, so the legs are dealt
 #: on its largest time, which balances the worst case. Dealt on the October figures (#737), with
-#: test_soc_timing_cuts at 240 s, the leg holding it and test_ctrl_memory took 804 s in run 46156985174, and
+#: the timing check at 240 s, the leg holding it and the control memory check took 804 s in run 46156985174, and
 #: elaborate-gates-4 1372 s. A member the inventory holds and this table lacks is refused, so a new simulation
 #: cannot join a leg unmeasured.
 SECONDS = {
@@ -47,7 +48,7 @@ SECONDS = {
 #: the October ones with the legs apart (41583428850, 41678609075 attempts 1 and 3, 41705989293 attempts 1 and 2;
 #: #737) and SECONDS' three. It differs from SECONDS because docs/testing/CI_WORKFLOWS.md's rule lets a later
 #: measurement raise a figure here and never lower one, while a re-deal takes SECONDS from the runs it cites
-#: alone: test_soc_timing_cuts reached 510 s in October, 474 s in #1008's runs (#737, #1008).
+#: alone: the timing check reached 510 s in October, 474 s in #1008's runs (#737, #1008).
 LARGEST = {
     "test_cpu_memory_port_cdc": 72,
     "test_ctrl_memory": 330,

@@ -202,32 +202,20 @@ its receipt (below).
 These `docs-check` gates hold state no other hosted job checks.
 They run on every pull request, documentation-only ones included:
 
-- `CI command-table gate` (#838) runs `scripts/ci_tool_inventory.py --check`
-  ([CI tools image](CI_IMAGE.md#reached-construct-census)).
-  An unclassified command, an undeclared script or a stale digest fails the pull request that made it.
-  It first fetches the source lock's pinned shfmt with `ci/image/prepare_parser.py`.
-  `ci_differential.py --check` then refuses a walker change no run in the image measured.
-  `scripts/ci_command_table_pins.py --list` names any stale or missing row, reached or not.
-  Locally the whole walk took 135 s of CPU.
-- `Mailbox contract freshness gate` (#922) runs `sw/mailbox/gen_mailbox.py --check --crosscheck` and
-  `--selftest`, described with the docs readers below.
-- `Datapath leg runner tests` (#720) runs [`scripts/run_sim_pool_tests.sh`](../../scripts/run_sim_pool_tests.sh).
-  It runs `tb/verilator/milan_dp/test_sim_pool.py` once and each backpressure control in a process of its own.
-  A run that reaches its bound fails as `NO VERDICT`, naming the test or control.
-  The bound's SIGTERM ends the run through its own cleanup, so its runner and legs end with it.
-  A run its cleanup cannot end within 30 s more is killed (`timeout -k 30`).
-  The tests drop the job's `SIM_JOBS`, which `Set CPU-derived job budgets` sets to up to 4 for the job's own pools.
-  The milan_dp recipe reads that name as `sim_pool.py`'s #517 ceiling of two, and refuses 4.
-  Hosted CI runs milan_dp's cases through `scripts/ci_make_cases.py`, never through that recipe.
-  The bound guards a hang and decides no verdict: 1800 s for `test_sim_pool.py` and 300 s for each control.
-  On a host loaded past its 96 CPUs, `test_sim_pool.py` took 53 to 301 s and the slowest control 3.4 s.
-- `RV32 builder flag gate` (#723) runs `sw/firmware/ctrl/test/check_rv32_flags.py` and its `--selftest`.
-  A compile there must take a `ctrl_build` flag tuple whole, by name, and spell no code-generation flag of its own.
-  It may star only code the gate reads, and must bind no `ctrl_build` tuple name by any means.
-  A derived, filtered or imported flag list, or a stated scope whose flags change, fails by name unless its reason
-  is stated.
-  The gate holds `-m`, `-f`, `-O`, `-U`, `-specs=` and `--param` flags; `-D` macros select a source's configuration
-  and are not held.
+- The command-table gate (#838) lists stale or missing script digests, then walks the workflows with the
+  checksum-pinned shell parser. The walk rejects unclassified commands and undeclared scripts. It took
+  135 seconds of CPU locally. The receipt check ties the full census and the walker to a measurement
+  in the locked image. See [CI tools image](CI_IMAGE.md#reached-construct-census).
+- The mailbox contract gate (#922) regenerates the contract, checks the published constants and exercises
+  both checks with deliberate errors.
+- The datapath leg runner gate (#720) runs the process and recipe tests once, then lists and runs all
+  28 backpressure controls in separate processes. The tests clear the worker's pool size because the
+  datapath recipe runs at most two legs. The process tests have an 1800-second bound, and the listing
+  and each control have 300 seconds. A timeout gives the runner 30 more seconds to clean up its children
+  and counts as a failure. Under load the process tests took 53 to 301 seconds and the slowest control 3.4.
+- The RV32 flag gate (#723) checks the source of the runtime's ordered code-generation flags. Compiles
+  outside the stated exceptions must take a whole tuple. The gate checks additional flag literals against
+  the reason recorded for their scope. Build configuration macros remain the source's choice.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
@@ -1869,7 +1857,7 @@ up to 1.6 times between those runs, so its largest time balances the worst case.
 run, these and October's, by the rule in [Protected merge
 bar](#protected-merge-bar). Inside the old aggregate, after a builder leg in the
 same job, members
-cost otherwise (`test_ctrl_memory` 113 seconds there, 280 alone). A member
+cost otherwise (the control memory check 113 seconds there, 280 alone). A member
 with no measured time, a measurement for a member the inventory lost, and a
 leg above `LEG_BUDGET`, 926 seconds, at `LARGEST` are refused, so a new
 simulation cannot join a leg unmeasured. `LEG_BUDGET`
@@ -1881,12 +1869,10 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 500
-(`test_soc_timing_cuts` and the three shortest), 506 (`test_gptp_tx_timestamp`
-and `test_cpu_memory_port_cdc`) and 524 seconds (`test_ctrl_memory` and
-`test_retained_cdc_storage`), and 550, 549 and 666 at `LARGEST`. Dealt on the October figures, the leg holding
-`test_ctrl_memory` and `test_soc_timing_cuts` took 804 seconds in run
-46156985174, and `elaborate-gates-4` 1372.
+the scheduling self-test exercises each case. The legs hold 500 seconds on worker 2 (timing and three shorter checks),
+506 on worker 3 (timestamping and clock crossing), and 524 on worker 4 (memory and retention).
+Their historical upper bounds are 550, 549 and 666 seconds. Under the October assignment the
+memory and timing checks shared an 804-second leg and worker 4 took 1372 seconds in run 46156985174.
 
 The LiteX workers carry none of the four caches the builder workers share: the
 sv2v archive, the pinned pip downloads, the Scala toolchain and the generated
@@ -1902,7 +1888,7 @@ worker whose leg holds the gates that elaborate the SoC through the
 interpreter, which `scripts/ci_builder_legs.py` names for
 `--require-elaboration`. Those gates generate the metadata, and a local cold
 run of `test_every_recipe_elaborates` alone writes it. The only other job that
-generates it is LiteX worker 4, for `test_ctrl_memory`, which keeps its own
+generates it is LiteX worker 4, for the control memory check, which keeps its own
 cold so that one job alone saves the key.
 [`scripts/ci_gate_workflows.py`](../../scripts/ci_gate_workflows.py) removes
 the four steps from workers 2 to 4, and the metadata cache and its fill step
@@ -1914,7 +1900,7 @@ builder without its fill step, a LiteX worker repeating that step, and
 elaboration gates split across builder legs. The LiteX workers keep the
 Verilator cache, which only they populate, and the local act runner's trusted
 action set is unchanged. Every LiteX run pays the cost: it downloads those
-inputs, and `test_ctrl_memory` generates its CPU metadata cold, in 280, 224,
+inputs, and the control memory check generates its CPU metadata cold, in 280, 224,
 284, 240 and 277 seconds in the runs with the legs apart. Its 100 to 113 seconds inside the
 old aggregate were not a cache restore: the key held nothing in any cited run,
 and builder leg 1 had generated the metadata earlier in the same job. The
@@ -1925,7 +1911,7 @@ Each leg reuses the interpreter its worker just installed and patched; locally t
 interpreter that imports `migen` + `litex` and otherwise declares its skips
 (exit 90), see [TESTING.md section 2](TESTING.md#2-litex-integration-checks---swlitextest_py).
 
-The Verilator is there for one member. `test_gptp_tx_timestamp` (#360) drives
+One member needs the simulator. The timestamp check (#360) drives
 one stimulus through the CONVERTED MAC transmit chain and through the migen
 objects it was converted from, and requires the two pad traces to agree; the
 converted half is a Verilator build and the source half needs the pinned
@@ -1939,7 +1925,7 @@ failed) and the aggregate reports INCOMPLETE rather than a green that would
 claim a comparison nobody ran.
 
 The RV32 SDK this job installs serves one member the same way.
-`test_ctrl_memory` (#640 M8a) links a probe through the split placement's
+The control memory check (#640 M8a) links a probe through the split placement's
 link script with it, found by `sw/firmware/gtest/fw_rv32.py` at the path the
 SDK step installs; without a compiler that member declares a skip too.
 Its SoC arm runs the end-station builder, so it needs the PyYAML this job
@@ -3404,12 +3390,12 @@ cold Verilator source build took at most 431 seconds (worker 3, run
 verdict rows, at most 4 (worker 2, run 41705989293 attempt 2).
 `LARGEST` in `scripts/ci_litex_legs.py` holds each member's largest verdict
 row over the runs with the legs apart, 41583428850, 41678609075 attempts 1
-and 3 and 41705989293 attempts 1 and 2, where `test_soc_timing_cuts` took 240,
-369, 510, 409 and 472 seconds, `test_gptp_tx_timestamp` 461, 246, 462, 459 and
-477, and `test_ctrl_memory` 280, 224, 284, 240 and 277. It adds the verdict
+and 3 and 41705989293 attempts 1 and 2, where the timing check took 240,
+369, 510, 409 and 472 seconds, the timestamp check 461, 246, 462, 459 and
+477, and the control memory check 280, 224, 284, 240 and 277. It adds the verdict
 rows of runs 46138388613, 46139268537 and 46156985174 (#1008), where those three
 took 305, 365 and 474, 463, 281 and 292, and 230, 265 and 330. Only
-`test_ctrl_memory`'s 330 is above its figure, so it alone replaces one. At
+the control memory check's 330 is above its figure, so it alone replaces one. At
 `LARGEST` the legs hold 550, 549 and 666 seconds, so the LiteX workers project
 cold at 1724, 1723 and 1840 seconds, and at 1293, 1292 and 1409 with Verilator
 restored. On the October legs, which held 477, 448 and 794, their measured spans
@@ -3455,7 +3441,7 @@ and the 600-second headroom are not measurements and do not change by it.
 recomputed from the figures. The LiteX legs are re-derived when one no longer
 fits `LEG_BUDGET` at `LARGEST`, which `scripts/ci_litex_legs.py` refuses, or
 for #1008's 30-minute bound. Every October leg still fitted; #1008 re-dealt them
-because the leg holding `test_ctrl_memory` and `test_soc_timing_cuts` took 804
+because the leg holding the control memory check and the timing check took 804
 seconds in run 46156985174 and held `elaborate-gates-4` at 1372. A re-deal sets
 `SECONDS` to each member's largest over the runs it cites, and leaves `LARGEST`
 to the rule above.
@@ -3473,7 +3459,7 @@ metadata cold. No LiteX leg of any run with the legs apart had CPU metadata:
 in run 41583428850 workers 2 and 4 missed the key and worker 3 restored worker
 2's empty entry, and in run 41678609075 attempts 1 and 3 no LiteX worker
 carried the cache, nor in run 41705989293 attempts 1 and 2.
-`test_ctrl_memory`'s 280, 224, 284, 240 and 277 seconds are
+The control memory check's 280, 224, 284, 240 and 277 seconds are
 therefore cold figures. Inside the
 old aggregate it took 100 to 113 seconds on metadata that builder leg 1 had
 generated earlier in the same job. Verilator is now the only cache a LiteX

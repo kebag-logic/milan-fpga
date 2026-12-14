@@ -31,6 +31,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import configparser
 import json
 import sys
 import tempfile
@@ -42,13 +43,37 @@ from ci_tool_inventory import serialized
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_path(root: Path, name: str) -> None:
+    """A pin names a canonical relative path whose target belongs to this checkout."""
+    path = Path(name)
+    if (path.is_absolute() or path.as_posix() != name or name in ("", ".") or ".." in path.parts
+            or not (root / path).resolve().is_relative_to(root.resolve())):
+        raise ValueError(f"not a repository-relative script: {name!r}")
+
+
 def drifted(root: Path) -> tuple[list[str], list[str]]:
     """The declared scripts whose bytes changed, and those that no longer exist."""
     scripts = json.loads((root / TABLE).read_text())["scripts"]
-    stale = [name for name in sorted(scripts)
-             if (root / name).is_file() and scripts[name]["sha256"] != sha256(root / name)]
-    missing = [name for name in sorted(scripts) if not (root / name).is_file()]
+    stale, missing = [], []
+    for name, row in sorted(scripts.items()):
+        check_path(root, name)
+        path = root / name
+        if not path.is_file():
+            missing.append(name)
+        elif row["sha256"] != sha256(path):
+            stale.append(name)
     return stale, missing
+
+
+def missing_message(root: Path, name: str) -> str:
+    """Distinguish a missing checkout dependency from a deleted script."""
+    modules = configparser.ConfigParser(interpolation=None)
+    modules.read(root / ".gitmodules")
+    for section in modules.sections():
+        module = modules.get(section, "path", fallback="")
+        if module and name.startswith(module + "/") and not (root / module / ".git").exists():
+            return f"MISSING: {name} (initialize submodule {module})"
+    return f"MISSING: {name}"
 
 
 def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, str] | None = None,
@@ -58,6 +83,8 @@ def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, st
     drop of one that exists and an empty reason."""
     table = json.loads((root / TABLE).read_text())
     scripts = table["scripts"]
+    for name in set(scripts).union(repin, drop, reasons or {}, declare or {}):
+        check_path(root, name)
     changes = []
     for name, reason in (declare or {}).items():
         if name in scripts or not (root / name).is_file() or not reason.strip():
@@ -129,6 +156,31 @@ def selftest() -> int:
                        == {**row, "reason": "prints a word", "sha256": sha256(root / "kept.py")}))
         checks.append(("the table is written by its own serializer",
                        (root / TABLE).read_text() == serialized(json.loads((root / TABLE).read_text()))))
+        (root / ".gitmodules").write_text('[submodule "dependency"]\npath = dependency\n')
+        checks.append(("a missing submodule names the dependency",
+                       missing_message(root, "dependency/script") ==
+                       "MISSING: dependency/script (initialize submodule dependency)"))
+        # Both a new declaration and an existing table row must stay inside the checkout.
+        checkout = root / "repo"
+        (checkout / TABLE).parent.mkdir(parents=True)
+        (checkout / "link.py").symlink_to(root / "kept.py")
+        for name in ("../kept.py", str(root / "kept.py"), "link.py", "./local.py"):
+            (checkout / "local.py").write_text("pass\n")
+            for operation in ("declare", "list", "repin"):
+                rows = {} if operation == "declare" else {name: {**row, "sha256": "0" * 64}}
+                (checkout / TABLE).write_text(serialized({"scripts": rows}))
+                try:
+                    if operation == "list":
+                        drifted(checkout)
+                    elif operation == "repin":
+                        rewrite(checkout, [name], [])
+                    else:
+                        rewrite(checkout, [], [], declare={name: "fixture"})
+                except ValueError:
+                    refused = True
+                else:
+                    refused = False
+                checks.append((f"{operation} refuses non-repository path {name!r}", refused))
     for what, passed in checks:
         print(f"[{'PASS' if passed else 'FAIL'}] {what}")
     failed = sum(not passed for _what, passed in checks)
@@ -152,15 +204,15 @@ def main() -> int:
     args = parser.parse_args()
     if args.selftest:
         return selftest()
-    if args.list:
-        stale, missing = drifted(args.root)
-        for name in stale:
-            print(f"STALE: {name}")
-        for name in missing:
-            print(f"MISSING: {name}")
-        print(f"command table: {len(stale)} stale, {len(missing)} missing")
-        return 1 if stale or missing else 0
     try:
+        if args.list:
+            stale, missing = drifted(args.root)
+            for name in stale:
+                print(f"STALE: {name}")
+            for name in missing:
+                print(missing_message(args.root, name))
+            print(f"command table: {len(stale)} stale, {len(missing)} missing")
+            return 1 if stale or missing else 0
         changes = rewrite(args.root, args.repin or [], args.drop or [], dict([args.reason]) if args.reason else None,
                           dict([args.declare]) if args.declare else None)
     except ValueError as error:

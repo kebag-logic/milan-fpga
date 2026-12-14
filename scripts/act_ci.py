@@ -210,6 +210,11 @@ WORKFLOWS: dict[str, str] = {
 }
 TRUSTED_ACTION_USES = frozenset(
     {
+        # Immutable releases used by the generated docs workflow.
+        "actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830",
+        "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+        "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+        "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
         "actions/cache@v4",
         "actions/checkout@v4",
         "actions/download-artifact@v4",
@@ -2217,11 +2222,10 @@ def resolve_action_commit(
     the order act's own duck-typing uses, and the checkout takes the SHA.
     """
     failures: list[str] = []
-    for candidate in (
-        f"refs/tags/{action.ref}",
-        f"refs/remotes/origin/{action.ref}",
-        action.ref,
-    ):
+    candidates = (action.ref,) if SHA_RE.fullmatch(action.ref) else (
+        f"refs/tags/{action.ref}", f"refs/remotes/origin/{action.ref}", action.ref,
+    )
+    for candidate in candidates:
         try:
             resolved = run_git(
                 [
@@ -2241,6 +2245,8 @@ def resolve_action_commit(
         except Refusal as exc:
             failures.append(str(exc))
             continue
+        if SHA_RE.fullmatch(action.ref) and resolved != action.ref:
+            raise Refusal(f"action {action.spec} resolved to a different commit")
         if SHA_RE.fullmatch(resolved):
             return resolved
         failures.append(f"{candidate} resolved to {resolved!r}")
@@ -9042,6 +9048,16 @@ def selftest_action_materialisation(tally: SelftestTally, docker: DockerFixture)
     )
 
 
+def selftest_pinned_action(tally: SelftestTally, docker: DockerFixture) -> None:
+    """An immutable release resolves as the exact object named by the workflow."""
+    layout = docker.layout
+    pinned = parse_action_reference("actions/checkout@" + "c" * 40)
+    calls: list[tuple[list[str], object]] = []
+    commit = resolve_action_commit(layout.action_cache, pinned, home=layout.home, run_git=recording_git(calls))
+    tally.check("an immutable action resolves only its object ID",
+                commit == pinned.ref and [command[-1] for command, _ in calls] == [pinned.ref + "^{commit}"])
+
+
 def selftest_action_plan(tally: SelftestTally, docker: DockerFixture) -> None:
     """Arms: dry-run prints the plan and clones nothing; the audited set is re-checked; the real git default."""
     check = tally.check
@@ -15517,6 +15533,7 @@ def selftest_run_directory_stages(
             selftest_container_memory_bound(tally, docker)
             selftest_act_command_refusals(tally, docker)
             selftest_action_materialisation(tally, docker)
+            selftest_pinned_action(tally, docker)
             selftest_action_plan(tally, docker)
             selftest_boundary_plants(tally, docker)
             selftest_boundary_probe_commands(tally, docker)

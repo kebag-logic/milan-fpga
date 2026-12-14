@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Exercise generated gate scheduling and fail-closed aggregate evidence."""
+"""Exercise generated gate scheduling and fail-closed aggregate evidence.
+
+Run python3 scripts/ci_gate_workflows_selftest.py."""
 
 import copy
 import hashlib
@@ -550,8 +552,33 @@ def retention_controls(name: str, generated: dict, cases: list[dict], legs: list
     litex_legs.worker_controls(name, generated, cases, legs)
 
 
+def docs_publication_controls() -> None:
+    """Published steps pin every action. Scheduling prose identifies members by role."""
+    for path, invocation in (
+        ("scripts/ci_shell_builtins.py", "ci_differential.py --run"),
+        ("tb/verilator/milan_dp/sim_pool_fixture.py", "scripts/run_sim_pool_tests.sh"),
+    ):
+        header = ast.get_docstring(ast.parse((ROOT / path).read_text()))
+        assert header and invocation in header, path
+    workflow = generate("docs", load_template(ROOT, "docs"))
+    for job in workflow["jobs"].values():
+        for step in job.get("steps", []):
+            if "uses" in step:
+                assert re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
+    gate, = (step["run"] for job in workflow["jobs"].values() for step in job.get("steps", [])
+             if step.get("name") == "CI command-table gate")
+    assert gate.index("ci_command_table_pins.py --list") < gate.index("ci_tool_inventory.py --check")
+    policy = (ROOT / "docs/testing/CI_WORKFLOWS.md").read_text()
+    breakdown = policy.split("The legs hold ", 1)[1].split("\n\n", 1)[0]
+    assert not re.search(r"\btest_\w+", breakdown), breakdown
+    template = (ROOT / ".github/ci-templates/docs.yml").read_text()
+    comment = template.split("# CI command-table gate", 1)[1].split("- name:", 1)[0]
+    assert not re.search(r"\bshfmt\b|\w+\.py\b", comment), comment
+
+
 def main() -> int:
     """Drive the production generator and verifier with independent planted losses."""
+    docs_publication_controls()
     inventory_controls()
     scheduling_controls()
     fast_tool_controls()

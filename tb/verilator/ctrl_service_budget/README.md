@@ -471,7 +471,7 @@ Each is listed in [`ctrl_configs.py`](../../../sw/firmware/ctrl/test/ctrl_config
 None is one of the gate's known builders.
 No hosted job can run the harness's build, which needs picolibc's and compiler-rt's packages, the patched LiteX tree and Verilator together.
 
-- `build.py`, `scenario.py`, `selftest.py` and `split_soc.py` are in `OUTSIDE`.
+- The build driver, scenario runner, controls and split-system model are listed in `OUTSIDE`.
   `build.py` hands its image to `ctrl_srp_image.py`, run unchanged at the shapes, interface counts and AECP composition the gate runs it at.
   The `--xip` arm relinks the image's objects through `ctrl_srp_image.link`, with the reset entry copied unchanged and only the linker script edited.
   Its own compiles build the Verilator model.
@@ -1013,7 +1013,7 @@ Every window committed exactly its defined load (the run refuses one that did no
    At this head only the mailbox's is; the flash port's are generated from the split SoC's `csr.csv`.
    The target platform firmware owns the mailbox's.
 3. **The runtime recipe built without `-fno-stack-protector`** ([#723](https://github.com/kebag-logic/milan-fpga/issues/723)), so the image did not link.
-   `ctrl_image_runtime.py` now takes `ctrl_build.RV32_CODE_FLAGS` whole, and the harness runs it directly.
+   The runtime builder now takes `ctrl_build.RV32_CODE_FLAGS` whole, and the harness runs it directly.
 
 ## The instruction cache
 

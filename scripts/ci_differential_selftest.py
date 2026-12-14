@@ -5,6 +5,8 @@
 The committed receipt is checked against the fixtures, then planted trees show the
 gate refusing by name: a shape outside the census, a receipt measured at another
 walker, and a census shape whose focus fixture did not meet its expectation.
+
+Run python3 scripts/ci_differential_selftest.py locally.
 """
 
 import contextlib
@@ -39,6 +41,8 @@ def derive(root: Path, step: str) -> str:
 def main() -> int:
     """The receipt meets every expectation; the gate refuses what it does not prove."""
     assert ci_differential.check() == 0
+    quoted = "-GNAME='/checkout/f'"
+    assert ci_command_table.normalize(quoted, Path('/checkout')) == "-GNAME='${CHECKOUT}/f'"
     assert ci_command_table.GATE
     census = json.loads(ci_differential.CENSUS.read_text())['shapes']
     used = ci_differential.tree_shapes()
@@ -49,7 +53,7 @@ def main() -> int:
         (root / 'ci/image').mkdir(parents=True)
         (root / '.github/workflows').mkdir(parents=True)
         for name in ('command-table.json', 'sources.lock.json', 'syntax-census.json', 'make-builtins.json',
-                     'differential-receipt.json'):
+                     'differential-receipt.json', 'image.lock.json'):
             shutil.copyfile(inventory.ROOT / 'ci/image' / name, root / 'ci/image' / name)
         result = derive(root, 'zz_probe() { :; }\nzz_probe\n')
         assert result.startswith('0:'), result
@@ -59,6 +63,22 @@ def main() -> int:
         print('PASS: a shape the tree does not use refuses by name')
         receipt_path = root / 'ci/image/differential-receipt.json'
         receipt = json.loads(receipt_path.read_text())
+        temporary = receipt['fixtures']['bash-trap-runtime']['real']
+        assert temporary == [{'argv': ['zz_probe', '<temporary-1>'], 'directory': '.'}], temporary
+        census_path = root / 'ci/image/syntax-census.json'
+        original = census_path.read_text()
+        changed = json.loads(original)
+        changed['python_builtins'].remove('compile')
+        census_path.write_text(json.dumps(changed))
+        result = derive(root, 'echo okay\n')
+        assert result.startswith('2:') and 'receipt does not match' in result, result
+        assert ci_differential.check(root) == 1
+        census_path.write_text(original)
+        receipt_path.write_text(json.dumps(dict(receipt, image='unverified')))
+        result = derive(root, 'echo okay\n')
+        assert result.startswith('2:') and 'differs from the locked manifest' in result, result
+        assert ci_differential.check(root) == 1
+        print('PASS: changed census policy and wrong image each invalidate the receipt')
         stale = dict(receipt, binding='0' * 64)
         receipt_path.write_text(json.dumps(stale))
         result = derive(root, 'echo okay\n')

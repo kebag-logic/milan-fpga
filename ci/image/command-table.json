@@ -19946,7 +19946,7 @@
     "scripts/act_ci.py": {
       "class": "reviewed non-installing",
       "reason": "Validation self-test uses local sockets and subprocess fixtures; host orchestration installs no tools.",
-      "sha256": "b23b1e032bd7bcbbd86a287cae118df886a412698d13cf0901160b14d1e57003"
+      "sha256": "caf47117f8dfd8bacc67c96b53b7c6a6c10045f5cf24b120e3808e9f63dac143"
     },
     "scripts/check_archive.py": {
       "class": "reviewed non-installing",
@@ -20061,12 +20061,12 @@
     "scripts/ci_command_table.py": {
       "class": "reviewed non-installing",
       "reason": "The inventory walker: classifies literal CI commands against this table, parsing shell with the pinned shfmt it runs; installs nothing.",
-      "sha256": "83f3824da68d3eadbaa4abfd4e7b1073489a8929d02e97f1f5d2d844ef90ba62"
+      "sha256": "3b78f95c92f13932ceac2970ef509802093b52a5be5da9d1e26459c541847037"
     },
     "scripts/ci_differential.py": {
       "class": "reviewed non-installing",
       "reason": "The differential harness: --check reads the committed receipt; --run, in the CI image only, runs each fixture's real tool under bash -e with stub sentinels; installs nothing.",
-      "sha256": "20231f0a7f6cbc52c349bc24e064e2b2554a96af822380c15b52a37a3781f340"
+      "sha256": "cc1eaafa92394c6e3c8c8f2a0ded01e04d7dc7e6098ec5a0731739135ba6c2b1"
     },
     "scripts/ci_fail_fast.py": {
       "class": "reviewed non-installing",
@@ -20091,7 +20091,7 @@
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for the generated gate workflows: runs the budget step text and local make recipes with stand-in compilers; installs nothing.",
-      "sha256": "3e8a5d2e2b497ec172a03f6c99d9e108bb1a6713fe087bb33e15e536c8ac68cd"
+      "sha256": "91b9995dd403de3fe3636b3961f31e8ce1788f1f45921b040a5877b411d4dc57"
     },
     "scripts/ci_install_cache.py": {
       "class": "installer",
@@ -20114,7 +20114,7 @@
     "scripts/ci_litex_legs.py": {
       "class": "reviewed non-installing",
       "reason": "Runs the LiteX runner's listed simulations in measured legs and judges their union; invokes the local runner only; installs nothing.",
-      "sha256": "2353ce1fe3f08b60945f61dd9279bf450ebdd3626d8eb749778fe0ec9c96c803"
+      "sha256": "5f023a7dc6fe3ba93ef5387411814f3dd537edc63851c93aa414801bc1eadcea"
     },
     "scripts/ci_local_manifest.py": {
       "class": "reviewed non-installing",
@@ -20134,7 +20134,7 @@
     "scripts/ci_make_walk.py": {
       "class": "reviewed non-installing",
       "reason": "The inventory walker's Make reader: reads Makefiles and expands their globs, running no make or shell command; installs nothing.",
-      "sha256": "74d02f943c9834aaa73ef7fb8907ae38e78112b94a071a6723b1dcf8b20790ad"
+      "sha256": "612052908e0e9e5508082d3ca2106cd3fbe4214424caac9a262e5fccbe6c5323"
     },
     "scripts/ci_runtime_evidence.py": {
       "class": "reviewed non-installing",
@@ -20722,7 +20722,7 @@
     "tb/verilator/milan_dp/sim_pool_fixture.py": {
       "class": "reviewed non-installing",
       "reason": "The milan_dp leg runner tests' shared harness: runs sim_pool.py and make -n over the suite's Makefile on fake-leg processes in fresh directories (#720); installs nothing.",
-      "sha256": "5f7e0e0b72a5e80171b63a4910d16ad81349b51ec663ffc570c4d7b92ba758ac"
+      "sha256": "62ee5da4303202fca3f153c87611a26e94739c8a773bf375d92b136097bd5f14"
     },
     "tb/verilator/milan_dp/split_cdc_check.py": {
       "class": "reviewed non-installing",
@@ -20752,12 +20752,12 @@
     "tb/verilator/milan_dp/test_sim_pool.py": {
       "class": "reviewed non-installing",
       "reason": "The milan_dp leg runner's tests: run sim_pool.py on real fake-leg processes and make -n over the suite's Makefile (#720); installs nothing.",
-      "sha256": "b89bac92c30c6e76c62bc586fd02562ecad194b70f78035e882560a51ea7aee0"
+      "sha256": "b539a53d412e6e0004753719b29d99c7acf19a505fd25782e79158864b4d2b47"
     },
     "tb/verilator/milan_dp/test_sim_pool_backpressure.py": {
       "class": "reviewed non-installing",
       "reason": "Cancellation controls for the milan_dp leg runner: run sim_pool.py and the suite's run recipe, its sub-makes inert, on fake legs (#720); installs nothing.",
-      "sha256": "9efa081e57931f5744995ca3a76d617cce42cffcbdb90ee91b60297c642b594d"
+      "sha256": "547bd3d5fa2344592ddf36b63bb9842b7091dc70d04099ba3ff26e0822f0b5e5"
     },
     "tb/verilator/milan_dp/twin_compare.py": {
       "class": "reviewed non-installing",

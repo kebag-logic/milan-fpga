@@ -10,7 +10,7 @@ however an arm ends, and end_on_sigterm() makes a time bound's SIGTERM run that 
 environment every runner and every make starts with: this process's, less what belongs to the caller and not
 to the test.
 
-Not run on its own.
+Run locally with scripts/run_sim_pool_tests.sh.
 """
 
 import contextlib

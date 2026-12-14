@@ -5,6 +5,7 @@
 
 Templates retain the ordered commands and setup. The generator schedules existing
 steps, assigns receipt identifiers and adds a fail-closed public aggregate.
+Run python3 scripts/ci_gate_workflows.py --check locally.
 """
 
 from __future__ import annotations
@@ -519,6 +520,15 @@ def metadata_worker(name: str) -> int:
     return BUILDER_WORKERS[name][legs.pop()]
 
 
+#: Reviewed releases used by the hosted docs jobs, including generated setup and receipt steps.
+DOCS_ACTION_COMMITS = {
+    "actions/cache@v4": "0057852bfaa89a56745cba8c7296529d2fc39830",
+    "actions/checkout@v4": "11d5960a326750d5838078e36cf38b85af677262",
+    "actions/download-artifact@v4": "d3f86a106a0bac45b974a628896c90dbdf5c8093",
+    "actions/upload-artifact@v4": "ea165f8d65b6e75b540449e92b4886f43607fa02",
+}
+
+
 def generate(name: str, template: dict) -> dict:
     """Add runtime collection after deriving the unchanged gate schedule."""
     from ci_runtime_workflows import generate as runtime_workflows
@@ -527,6 +537,12 @@ def generate(name: str, template: dict) -> dict:
     result = runtime_workflows(name, builder_caches(name, install_workflows(gate_graph(name, template))))
     if name == "rtl-fast":
         bind_fast_tool_key(result)
+    if name == "docs":
+        for job in result["jobs"].values():
+            for step in job.get("steps", []):
+                if "uses" in step:
+                    action = step["uses"]
+                    step["uses"] = action.split("@")[0] + "@" + DOCS_ACTION_COMMITS[action]
     check_inventory_dependencies(result)
     return result
 

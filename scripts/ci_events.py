@@ -1221,10 +1221,10 @@ CARRIER_STEP_LISTS = {
         {"name": "CI command-table gate",
          "run": (
              'set -euo pipefail',
+             'python3 scripts/ci_command_table_pins.py --list',
              'python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"',
              'CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check',
              'python3 scripts/ci_differential.py --check',
-             'python3 scripts/ci_command_table_pins.py --list',
              'python3 scripts/ci_command_table_pins.py --selftest',
          )},
     ),

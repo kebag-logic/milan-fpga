@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Resolve the censused Make subset without running make or shell commands."""
+"""Resolve the censused Make subset without running make or shell commands.
+
+Run python3 scripts/ci_tool_inventory.py --check."""
 
 from pathlib import Path
 import glob
@@ -28,7 +30,10 @@ class MakeFlags(str):
     """The MAKEFLAGS a make passes to its recipes, with the flags and variables it encodes."""
 
     def __new__(cls, letters: frozenset, overrides: dict) -> 'MakeFlags':
-        variables = ' '.join(f'{key}={value}' for key, value in sorted(overrides.items()))
+        def escaped(value: str) -> str:
+            """Quote the blanks GNU Make escapes when exporting an override."""
+            return re.sub(r'([ \t])', r'\\\1', value)
+        variables = ' '.join(f'{key}={escaped(value)}' for key, value in sorted(overrides.items()))
         text = ''.join(sorted(letters)) + (' -- ' + variables if variables else '')
         result = super().__new__(cls, text)
         result.letters, result.overrides = frozenset(letters), dict(overrides)

@@ -295,7 +295,8 @@ def run(root: Path, names: list[str]) -> int:
             print(f"[FAIL] {name}: {type(exc).__name__}: {exc}", flush=True)
         else:
             print(f"[PASS] {name}", flush=True)
-    print(f"{len(names)} backpressure controls: {len(names) - failures} PASS, {failures} FAIL")
+    if len(names) > 1:
+        print(f"{len(names)} backpressure controls: {len(names) - failures} PASS, {failures} FAIL")
     return int(bool(failures))
 
 

@@ -11,15 +11,16 @@ it ends the shell under errexit, which tests suspend, and otherwise continues
 where it started. `exit`, `return`, `break` and `continue` end their path, and
 its state joins where the shell resumes. Words expand as the shell expands them,
 including field splitting and pathname expansion. Each modelled rule is a census
-shape.
+shape. Run python3 scripts/ci_differential.py --check locally.
 """
 
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
+from typing import NamedTuple
 
 from ci_command_table import Fields, Refusal, Runtime, _normpath, nodes, shell_tree, sha256
-from ci_shell_builtins import DataBuiltins
+from ci_shell_builtins import DataBuiltins, MISSING
 from ci_syntax import (SENSITIVE, assigned_names, errexit_option, exact_use, function_names, glob_pattern,
                        posix_dirname, shell_nodes, test_clause, top_substitutions)
 
@@ -33,9 +34,19 @@ WALKER_BUILTINS = {'cd', 'source', '.', 'trap', 'read', 'unset', 'shift', 'exit'
 #: Parser node fields that carry no value of their own.
 PARAMETER_PLAIN = {'Type', 'Pos', 'End', 'Short', 'Dollar', 'Rbrace', 'Param'}
 IFS = ' \t\n'
-MISSING = object()
 #: The directory after paths that continue in different directories; nothing resolves under it.
 AMBIGUOUS = Path('/${AMBIGUOUS_DIRECTORY}')
+
+
+class State(NamedTuple):
+    """Shell state at one control-flow edge. Each local saves its previous value and array type."""
+
+    env: dict
+    exported: set
+    functions: dict
+    scopes: list
+    errexit: bool
+    associative: set
 
 
 @dataclass
@@ -69,7 +80,7 @@ class Shell(DataBuiltins):
         # A new shell process starts from its exported environment alone.
         self.env = dict(audit.exported_env)
         self.exported = set(audit.exported_env)
-        # Names a `declare -A` made associative on any path walked so far (ci_shell_builtins.unset_element).
+        # Names a `declare -A` made associative on every path reaching this point (ci_shell_builtins.unset_element).
         self.associative = set()
         self.locals = []
         self.frames = []
@@ -86,19 +97,18 @@ class Shell(DataBuiltins):
         """Every rule applied below is a census shape with a differential fixture."""
         self.audit.shape(f'{self.dialect}:{name}', self.location(node) if node else self.where)
 
-    # State
-
-    def capture(self) -> tuple:
+    def capture(self) -> State:
         """Copy the state one path carries."""
-        return (dict(self.env), set(self.exported), {k: list(v) for k, v in self.functions.items()},
-                [dict(scope) for scope in self.locals], self.errexit)
+        return State(dict(self.env), set(self.exported), {k: list(v) for k, v in self.functions.items()},
+                     [dict(scope) for scope in self.locals], self.errexit, set(self.associative))
 
-    def restore(self, state: tuple) -> None:
+    def restore(self, state: State) -> None:
         """Continue from a captured state."""
-        env, exported, functions, scopes, self.errexit = state
-        self.env, self.exported = dict(env), set(exported)
-        self.functions = {k: list(v) for k, v in functions.items()}
-        self.locals = [dict(scope) for scope in scopes]
+        self.errexit = state.errexit
+        self.associative = set(state.associative)
+        self.env, self.exported = dict(state.env), set(state.exported)
+        self.functions = {k: list(v) for k, v in state.functions.items()}
+        self.locals = [dict(scope) for scope in state.scopes]
 
     def join(self, paths: list[tuple], construct: str, where: str) -> Path | None:
         """Continue from every reachable path: differing values are runtime, differing directories ambiguous."""
@@ -112,32 +122,33 @@ class Shell(DataBuiltins):
             self.ambiguity, directory = f'{construct} at {where}', AMBIGUOUS
         states = [state for state, _ in live]
         env = {}
-        for key in set().union(*(state[0] for state in states)):
-            values = [state[0].get(key, MISSING) for state in states]
+        for key in set().union(*(state.env for state in states)):
+            values = [state.env.get(key, MISSING) for state in states]
             same = all(v is not MISSING and v == values[0] and type(v) is type(values[0]) for v in values)
             env[key] = values[0] if same else RUNTIME
-        exported = set().union(*(state[1] for state in states))
-        for name in exported - set.intersection(*(state[1] for state in states)):
+        exported = set().union(*(state.exported for state in states))
+        for name in exported - set.intersection(*(state.exported for state in states)):
             env[name] = RUNTIME  # Exported on some paths only: a child may or may not see it.
         functions = {}
-        for name in set().union(*(state[2] for state in states)):
+        for name in set().union(*(state.functions for state in states)):
             alternatives = []
             for state in states:
-                for alternative in state[2].get(name, [None]):
+                for alternative in state.functions.get(name, [None]):
                     if alternative not in alternatives:
                         alternatives.append(alternative)
             functions[name] = alternatives
         scopes = []
-        for index in range(len(states[0][3])):
-            frames = [state[3][index] for state in states]
+        for index in range(len(states[0].scopes)):
+            frames = [state.scopes[index] for state in states]
             merged = {}
             for key in set().union(*frames):
                 values = [frame.get(key, MISSING) for frame in frames]
                 same = all(v is not MISSING and v == values[0] and type(v) is type(values[0]) for v in values)
-                merged[key] = values[0] if same else RUNTIME  # Local on some paths only.
+                merged[key] = values[0] if same else (RUNTIME, False)  # Local on some paths only.
             scopes.append(merged)
         # Errexit set on some paths only is not known to hold: a failed `cd` may continue.
-        self.restore((env, exported, functions, scopes, all(state[4] for state in states)))
+        self.restore(State(env, exported, functions, scopes, all(state.errexit for state in states),
+                           set.intersection(*(state.associative for state in states))))
         return directory
 
     def escape(self, kind: str, directory: Path, where: str) -> None:
@@ -396,6 +407,7 @@ class Shell(DataBuiltins):
                 if name == 'LD_PRELOAD':
                     self.audit.residue.add(f'{self.location(assignment)}: declared runtime loader selection')
             elif assignment.get('Array'):
+                self.associative.discard(name)
                 self.shape('assignment.array', assignment)
                 for item in assignment['Array'].get('Elems', []):
                     if item.get('Value'):
@@ -548,69 +560,6 @@ class Shell(DataBuiltins):
             return self.join(paths, 'case', where)
         return test_clause(self, node, directory, where)  # `[[ ]]`; any other construct refuses.
 
-    def declaration(self, node: dict, directory: Path, where: str) -> Path:
-        """`local`, `declare` and `export`; inside a function `declare` is local, as in bash."""
-        variant = node.get('Variant', {}).get('Value')
-        if any(a.get('Name', {}).get('Value') in SENSITIVE for a in node.get('Args', [])):
-            exact_use(self.audit, node, self.where, 'assignment')
-        if variant not in ('local', 'declare', 'export'):
-            raise Refusal(f'unsupported shell declaration at {where}')
-        options = []
-        for item in node.get('Args', []):
-            if not item.get('Name') and item.get('Value'):
-                option = self.value(item['Value'], directory)
-                if option not in ('-a', '-A', '-gA'):
-                    raise Refusal(f'unsupported shell declaration option at {where}')
-                options.append(option)
-        scoped = variant == 'local' or (variant == 'declare' and '-gA' not in options)
-        if scoped and not self.locals:
-            if variant == 'local':
-                raise Refusal(f'uncensused shell local outside a function at {where}')
-            scoped = False
-        self.shape(f'declaration.{variant}' + ('-global' if variant == 'declare' and not scoped else ''), node)
-        # Bash expands every word of a declaration before the builtin runs: each initializer sees the
-        # variables as they stood before it, never a local this declaration creates.
-        values = [(item['Name']['Value'], self.declared_value(item, directory))
-                  for item in node.get('Args', []) if item.get('Name')]
-        if '-A' in options or '-gA' in options:
-            self.associative |= {name for name, _value in values}
-        for name, value in values:
-            if variant == 'export':
-                self.exported.add(name)
-            if scoped and name not in self.locals[-1]:
-                # A new local hides the visible value; without an initializer it is unset.
-                self.locals[-1][name] = self.env.get(name, MISSING)
-                self.env[name] = ''
-            if value is not None:
-                self.env[name] = value
-            if name == 'LD_PRELOAD' and value is not None:
-                self.audit.residue.add(f'{self.location(node)}: declared runtime loader selection')
-        return directory
-
-    def declared_value(self, item: dict, directory: Path) -> str | None:
-        """One declaration item's initializer, expanded now; None when it has none, which leaves a
-        local this function already declared unchanged."""
-        if item.get('Append'):
-            raise Refusal(f'unmodelled appending declaration at {self.location(item)}')
-        if item.get('Value') and item.get('Index'):
-            self.shape('assignment.index', item)
-            self.value(item['Index'], directory) if item['Index'].get('Parts') else None
-            self.assignment_value(item['Value'], directory)
-            return Runtime('${RUNTIME}')
-        if item.get('Value'):
-            self.shape('assignment', item)
-            return self.assignment_value(item['Value'], directory)
-        if item.get('Array'):
-            self.shape('assignment.array', item)
-            for element in item['Array'].get('Elems', []):
-                if element.get('Value'):
-                    self.value(element['Value'], directory)
-            return Runtime('${RUNTIME}')
-        if item.get('Naked'):
-            return None
-        self.shape('assignment', item)
-        return ''
-
     def conditional(self, node: dict, directory: Path, where: str) -> Path | None:
         """Join both branches; a missing branch continues from the test."""
         if not node.get('Cond'):
@@ -685,16 +634,18 @@ class Shell(DataBuiltins):
             for state, result in ends:
                 if result is None:
                     continue
-                for key in set(state[0]) | set(entry[0]):
-                    if state[0].get(key, MISSING) != entry[0].get(key, MISSING) and entry[0].get(key) is not RUNTIME:
+                for key in set(state.env) | set(entry.env):
+                    if (entry.env.get(key) is not RUNTIME and
+                            state.env.get(key, MISSING) != entry.env.get(key, MISSING)):
                         changed.add(key)
-                for key in state[1] - entry[1]:
+                for key in state.exported - entry.exported:
                     changed.add(key)
-            if not changed:
+            associative = entry.associative.intersection(*(s.associative for s, result in ends if result is not None))
+            if not changed and associative == entry.associative:
                 break
-            env, exported, functions, scopes, errexit = entry
-            entry = ({**env, **{key: RUNTIME for key in changed}}, exported | {k for s, _ in ends for k in s[1]},
-                     functions, scopes, errexit)
+            entry = entry._replace(env={**entry.env, **dict.fromkeys(changed, RUNTIME)},
+                                   exported=entry.exported.union(*(state.exported for state, _ in ends)),
+                                   associative=associative)
         paths = list(leaving)
         if kind != 'WhileClause':
             paths += ends
@@ -772,11 +723,12 @@ class Shell(DataBuiltins):
                 self.commands.add(name)
             result = self.builtin(args, node, directory, where, prefix)
         for key in prefix:
-            if key in saved[0]:
-                self.env[key] = saved[0][key]
+            if key in saved.env:
+                self.env[key] = saved.env[key]
             else:
                 self.env.pop(key, None)
-            self.exported = (self.exported - {key}) | ({key} & saved[1])
+            self.exported = (self.exported - {key}) | ({key} & saved.exported)
+            self.associative = (self.associative - {key}) | ({key} & saved.associative)
         return result
 
     def builtin(self, args: list[str], node: dict, directory: Path, where: str, prefix: set) -> Path | None:
@@ -940,11 +892,11 @@ class Shell(DataBuiltins):
         if name in self.active:
             raise Refusal(f'recursive shell function {name!r} at {where}')
         self.active.add(name)
-        scoped = {key: value for key, value in self.env.items() if key.isdigit() and key != '0'}
+        scoped = {key: (value, False) for key, value in self.env.items() if key.isdigit() and key != '0'}
         for key in scoped:
             self.env.pop(key)
         for index, value in enumerate(args[1:], 1):
-            scoped.setdefault(str(index), MISSING)
+            scoped.setdefault(str(index), (MISSING, False))
             self.env[str(index)] = value
         self.locals.append(scoped)
         previous = self.where
@@ -954,7 +906,11 @@ class Shell(DataBuiltins):
             result = self.join([(self.capture(), result), *frame.states], 'function', where)
         finally:
             self.where = previous
-        for key, value in self.locals.pop().items():
+        for key, (value, associative) in self.locals.pop().items():
+            if associative:
+                self.associative.add(key)
+            else:
+                self.associative.discard(key)
             if value is MISSING:
                 self.env.pop(key, None)
             else:

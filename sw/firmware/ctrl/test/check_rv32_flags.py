@@ -60,6 +60,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 #: The flags' one source.
 SOURCE = "ctrl_build.py"
+STORE = "../../ctrl_nvm/test/nvm_rv32.py"
 #: ctrl_build's flag tuples. An RV32 compile here stars one of them by name.
 FLAG_SOURCES = ("RV32_CODE_FLAGS", "RV32_FLAGS", "SPLIT_RV32_FLAGS")
 #: A flag that changes the code a compile makes.
@@ -115,7 +116,7 @@ STATED = {
     ("ctrl_arms.py", "reentry"): ("-UNDEBUG", "a host debug build: its reentry assertions are what it measures"),
     ("ctrl_build.py", "C_FLAGS"): ("-O2", "the host build's flags"),
     ("ctrl_build.py", "RV32_CODE_FLAGS"):
-        ("-Os -ffreestanding -fno-stack-protector -mabi=ilp32 -march=rv32i", "the source: the RV32 code generation"),
+        ("-march=rv32i -mabi=ilp32 -ffreestanding -fno-stack-protector -Os", "the source: the RV32 code generation"),
     ("ctrl_build.py", "RV32_FLAGS"): ("-fstack-usage", "the source: the firmware's stack report (POLICY_CODEGEN)"),
     ("ctrl_build.py", "SPLIT_RV32_FLAGS"):
         ("-march= -march=rv32i", "the source: RV32_FLAGS with the split placement's ISA in place of rv32i"),
@@ -319,22 +320,44 @@ def compile_findings(module: Module, skip: set[int],
     return result, scopes
 
 
+def literal_tuple(node: ast.AST) -> tuple | None:
+    """Return only the values of a literal tuple, preserving order and duplicates."""
+    if isinstance(node, ast.Tuple) and all(isinstance(item, ast.Constant) for item in node.elts):
+        return tuple(item.value for item in node.elts)
+    return None
+
+
 def rebound_findings(module: Module) -> list[str]:
     """REBOUND over one module: every binding of a FLAG_SOURCES name but ctrl_build's own import."""
     result = []
+    definitions = {}
+    if module.name == SOURCE:
+        for stmt in module.tree.body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+                definitions.setdefault(stmt.targets[0].id, stmt)
+        canonical = definitions.get("RV32_CODE_FLAGS")
+        expected = tuple(STATED[(SOURCE, "RV32_CODE_FLAGS")][0].split())
+        if canonical is None or literal_tuple(canonical.value) != expected:
+            result.append(f"DIFFERS: {SOURCE} (RV32_CODE_FLAGS) must define the ordered literal tuple {expected}")
     for node in ast.walk(module.tree):
         bound = None
         if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            if node.id in definitions and node is definitions[node.id].targets[0]:
+                continue
             bound = node.id
         elif isinstance(node, ast.arg):
             bound = node.arg
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
+            bound = node.name
+        elif isinstance(node, ast.MatchMapping):
+            bound = node.rest
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             bound = node.name
         elif isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
             bound = node.attr
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [alias.asname or alias.name for alias in node.names
-                     if not (isinstance(node, ast.ImportFrom) and node.module == "ctrl_build"
+                     if not (module.name != SOURCE and isinstance(node, ast.ImportFrom) and node.module == "ctrl_build"
                              and alias.asname is None)]
             bound = next((name for name in names if name in FLAG_SOURCES), None)
         if bound in FLAG_SOURCES:
@@ -382,17 +405,31 @@ def outside_findings(outside: dict[tuple[str, str], str]) -> list[str]:
     return result
 
 
+def store_findings(module: Module) -> list[str]:
+    """Hold the independently declared code flags of the store linked into the control image."""
+    definitions = [n for n in module.tree.body if isinstance(n, ast.Assign)
+                   and any(isinstance(t, ast.Name) and t.id == "RV32_FLAGS" for t in n.targets)]
+    flags = literal_tuple(definitions[0].value) if len(definitions) == 1 else None
+    expected = set(STATED[(SOURCE, "RV32_CODE_FLAGS")][0].split()).union(POLICY_CODEGEN)
+    if flags is None or {f for f in flags if isinstance(f, str) and FLAG.fullmatch(f)} != expected:
+        return [f"DIFFERS: {STORE} (RV32_FLAGS) must compile the store with {sorted(expected)}"]
+    return []
+
+
 def findings(texts: dict[str, str], outside: dict[tuple[str, str], str], compiles: dict[tuple[str, str], str],
              stated: dict[tuple[str, str], tuple[str, str]]) -> list[str]:
     """Every compile and flag literal that differs from ctrl_build without a stated reason, and every stale reason."""
     result: list[str] = []
     compile_seen, flag_seen = set(), set()
-    siblings = {Path(name).stem for name in texts}
+    siblings = {Path(name).stem for name in texts if name != STORE}
     for name, text in sorted(texts.items()):
         module = Module(name, ast.parse(text), siblings)
+        if name == STORE:
+            result += store_findings(module)
+            continue
         skip = unread(module.tree)
         found, scopes = compile_findings(module, skip, compiles)
-        result += found + ([] if name == SOURCE else rebound_findings(module))
+        result += found + rebound_findings(module)
         compile_seen |= {(name, scope) for scope in scopes}
         if name == SOURCE:
             result += split_findings(text)
@@ -415,6 +452,7 @@ def findings(texts: dict[str, str], outside: dict[tuple[str, str], str], compile
 def checkout() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     """The text of every module of this directory but this gate, by file name, and of each OUTSIDE module."""
     texts = {path.name: path.read_text() for path in sorted(HERE.glob("*.py")) if path.name != Path(__file__).name}
+    texts[STORE] = (HERE / STORE).read_text()
     outside = {key: (HERE / path).read_text() for key, (path, _reason) in OUTSIDE.items()}
     return texts, outside
 
@@ -425,6 +463,15 @@ ADDS = BUILDER + 'def build(cc, src):\n    subprocess.run([cc, *RV32_FLAGS, {ext
 #: (what, plant, findings it must give). A plant is a new module plant.py, or (module, old, new) replacing one
 #: text of a module ("<outside>" for fw_rv32.py). A finding is (kind, module, scope).
 PLANTS = (
+    ("the linked store enabling the stack protector",
+     (STORE, '"-fno-stack-protector"', '"-fstack-protector-all"'), [("DIFFERS", STORE, "RV32_FLAGS")]),
+    ("the source rebinding its pinned tuple to a slice",
+     (SOURCE, "RV32_FLAGS = (*RV32_CODE_FLAGS,",
+      "RV32_CODE_FLAGS = RV32_CODE_FLAGS[:3]\nRV32_FLAGS = (*RV32_CODE_FLAGS,"),
+     [("REBOUND", SOURCE, "")]),
+    ("the source reordering its pinned flags",
+     (SOURCE, '"-ffreestanding", "-fno-stack-protector"', '"-fno-stack-protector", "-ffreestanding"'),
+     [("DIFFERS", SOURCE, "RV32_CODE_FLAGS")]),
     ("a builder compiling with its own flags, naming no target",
      'def build(cc, src):\n    return [cc, "-Os", "-c", src]\n',
      [("COMPILE", "plant.py", "build"), ("UNSTATED", "plant.py", "build")]),

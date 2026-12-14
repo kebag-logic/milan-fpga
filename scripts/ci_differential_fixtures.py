@@ -7,7 +7,7 @@ its directory and arguments are what the walker and the real tool must agree on.
 `expect` is `identical`, `residue` or `refused`; `shapes` names the census shapes
 the fixture is the focus fixture for; `probe` names the review finding it replays.
 `variants` are extra environments for the real runs only, so that every branch
-the walker resolves is taken by some real run.
+the walker resolves is taken by some real run. Run python3 scripts/ci_differential.py --check locally.
 """
 
 SH = 'zz_probe'
@@ -75,6 +75,21 @@ FIXTURES = [
     shell('bash-unset-associative-parameter', [],
           "declare -A m=()\nm[\"a\"]=1\nm[\"b\"]=2\nt=a\nunset 'm[$t]'\n"
           "for k in \"${!m[@]}\"; do zz_probe \"$k\"; done\n"),
+    # Inert values exercise key classification without executing data as shell text.
+    *(shell('bash-unset-' + name, [], source + "\nzz_probe after\n",
+            expect='refused', refusal='uncensused unset subscript')
+      for name, source in (
+          ('unset-then-indexed', "declare -A m=()\nunset m\nm=(1 2)\nk=0\nunset 'm[$k]'"),
+          ('local-indexed', "declare -A m=()\nf() { local -a m=(1 2); unset 'm[$1]'; }\nf 0"),
+          ('prompt-key', "declare -A m=()\nk=a\nunset 'm[${k@P}]'"),
+          ('after-local', "m=(1 2)\nf() { local -A m=(); }\nf\nk=0\nunset 'm[$k]'"),
+          ('indexed-redeclaration', "m=(1 2)\ndeclare -A m=() || :\nk=0\nunset 'm[$k]'"),
+          ('conditional-type', "if [ \"$V\" = 1 ]; then declare -A m=(); fi\nk=0\nunset 'm[$k]'"),
+      )),
+    shell('bash-unset-restored-associative', [],
+          "declare -Ag m=()\nf() { local -a m=(1); }\nf\nk=a\nunset 'm[${k}]'\nzz_probe after\n"),
+    shell('bash-unset-readonly-associative', [],
+          "declare -rA m=()\nk=a\nunset 'm[$k]' || :\nzz_probe after\n"),
     # Element 0 of a scalar is the scalar, so `unset 'PATH[0]'` unsets PATH: an element of a sensitive name
     # needs the name's exact, reviewed use (#838). The working directory's own zz_probe would run after it.
     *(shell(f'bash-unset-{name.lower().replace("_", "-")}-element', [], f"unset '{name}[0]'\nzz_probe after\n",
@@ -236,10 +251,10 @@ FIXTURES = [
           files={'run.sh': 'zz_probe never\n'}),
     # GitHub's default step shell (#838): its startup and errexit options change no command that runs.
     shell('cmd-shell-github-default', ['cmd:shell.no-startup-files', 'cmd:shell.errexit-pipefail'],
-          "bash --noprofile --norc -eo pipefail -c 'zz_probe default-shell'\n",
-          inline={'bash': ['zz_probe default-shell']}),
+          "bash --noprofile --norc -eo pipefail -c 'cd sub; zz_probe inside'\n",
+          inline={'bash': ['cd sub; zz_probe inside']}, files={'sub/file': ''}),
     shell('cmd-shell-errexit-script', ['cmd:shell.errexit'], 'bash -e run.sh\n',
-          files={'run.sh': 'zz_probe first\nzz_probe second\n'}),
+          files={'run.sh': MADE + 'cd obj_fw\nzz_probe inside\n'}, variants=EITHER),
     shell('cmd-shell-github-default-runtime', [], 'bash run.sh\n', expect='residue',
           files={'run.sh': "c=$(printf '%s' 'zz_probe rt')\nbash --noprofile --norc -eo pipefail -c \"$c\"\n"},
           declare=['run.sh']),
@@ -297,6 +312,7 @@ FIXTURES = [
          'define R\n$(1):\n\tzz_probe $(1) $(2)\nendef\nall: one\n$(eval $(call R,one,x))\n'),
     make('make-command-line-blank', ['make:option.variable.blank'], 'all:\n\t$(MAKE) -C sub X="a b"\n',
          files={'sub/Makefile': 'all: ; zz_probe $(X)\n'}),
+    make('make-command-line-exported-blank', [], 'all: ; zz_probe "$$MAKEFLAGS"\n', run="make 'X=a b'\n"),
     make('make-export', ['make:export'], 'X ?= one\nY = two\nall: ; zz_probe "$$X" "$$Y"\nexport X Y\n'),
     make('make-shell-status', ['make:variable.shell-status', 'make:function.shell'],
          'X := $(shell zz_probe parse-time)\nall: ; zz_probe $(.SHELLSTATUS)\n'),

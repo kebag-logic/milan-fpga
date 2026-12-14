@@ -5,7 +5,7 @@ jobs:
   wire-accountability:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         id: ci_step_0
         name: Run actions/checkout@v4
       - name: Set CPU-derived job budgets
@@ -26,7 +26,7 @@ jobs:
           } >> "$GITHUB_ENV"
         id: ci_step_1
       - name: Cache exact Python downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
@@ -53,7 +53,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-wire-accountability-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -64,7 +64,7 @@ jobs:
   docs-check-no-git:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         id: ci_step_0
         name: Run actions/checkout@v4
       - name: Retain checkout identity before removing metadata
@@ -106,7 +106,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-docs-check-no-git-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -116,7 +116,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
         id: ci_step_0
@@ -139,7 +139,7 @@ jobs:
           } >> "$GITHUB_ENV"
         id: ci_step_1
       - name: Cache exact Python downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
@@ -156,7 +156,7 @@ jobs:
             --output "$RUNNER_TEMP/milan-hdl-reference"
         id: gate_1
       - name: Upload the HDL reference HTML
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: hdl-reference-html-${{ github.sha }}
           path: ${{ runner.temp }}/milan-hdl-reference/index.html
@@ -167,7 +167,7 @@ jobs:
         run: python3 -m pip install --quiet pyyaml
         id: ci_step_5
       - name: Cache the pinned Markdown renderer downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/milan-markdown-pip
           key: markdown-renderer-pip-cmarkgfm2025.10.22-html5lib1.1-${{ runner.os }}-${{ hashFiles('tools/markdown/requirements.txt')
@@ -183,7 +183,7 @@ jobs:
         run: |
           python3 scripts/ci_install_cache.py --packages librsvg2-bin --recipe 2476183e2339f4165eca2caa73c6a12aee41e721f751ab1e5335c6e52c3125a0 --directory "$RUNNER_TEMP/ci_packages_6" --output "$GITHUB_OUTPUT"
       - name: Cache exact package downloads 6
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci_packages_6
           key: ${{ runner.os }}-${{ steps.ci_packages_6.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
@@ -280,7 +280,7 @@ jobs:
           python3 scripts/measure_cohesion.py --selftest
         id: gate_19
       - name: Cache verified sv2v archive
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
@@ -307,7 +307,7 @@ jobs:
           python3 scripts/check_baremetal_only.py --selftest
         id: gate_21
       - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
@@ -468,10 +468,10 @@ jobs:
       - name: CI command-table gate
         run: |
           set -euo pipefail
+          python3 scripts/ci_command_table_pins.py --list
           python3 ci/image/prepare_parser.py --output "$RUNNER_TEMP/shfmt"
           CI_IMAGE_SHFMT="$RUNNER_TEMP/shfmt" python3 scripts/ci_tool_inventory.py --check
           python3 scripts/ci_differential.py --check
-          python3 scripts/ci_command_table_pins.py --list
           python3 scripts/ci_command_table_pins.py --selftest
         id: gate_56
       - name: Record executed gate outcomes
@@ -484,7 +484,7 @@ jobs:
         id: ci_step_57
       - name: Upload executed gate outcomes
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gate-docs-0-${{ github.sha }}
           path: ${{ runner.temp }}/gate-results/receipt.json
@@ -502,7 +502,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-docs-gates-0-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -514,7 +514,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
         id: ci_step_0
@@ -537,7 +537,7 @@ jobs:
           } >> "$GITHUB_ENV"
         id: ci_step_1
       - name: Cache exact Python downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
@@ -548,7 +548,7 @@ jobs:
         run: python3 -m pip install --quiet pyyaml
         id: ci_step_3
       - name: Cache the pinned Markdown renderer downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/milan-markdown-pip
           key: markdown-renderer-pip-cmarkgfm2025.10.22-html5lib1.1-${{ runner.os }}-${{ hashFiles('tools/markdown/requirements.txt')
@@ -564,7 +564,7 @@ jobs:
         run: |
           python3 scripts/ci_install_cache.py --packages librsvg2-bin --recipe 2476183e2339f4165eca2caa73c6a12aee41e721f751ab1e5335c6e52c3125a0 --directory "$RUNNER_TEMP/ci_packages_4" --output "$GITHUB_OUTPUT"
       - name: Cache exact package downloads 4
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci_packages_4
           key: ${{ runner.os }}-${{ steps.ci_packages_4.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
@@ -580,7 +580,7 @@ jobs:
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_9
       - name: Cache verified sv2v archive
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
@@ -602,7 +602,7 @@ jobs:
           sv2v --version
         id: ci_step_11
       - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
@@ -629,7 +629,7 @@ jobs:
         id: ci_step_15
       - name: Upload executed gate outcomes
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gate-docs-1-${{ github.sha }}
           path: |
@@ -649,7 +649,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-docs-gates-1-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -661,7 +661,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
         id: ci_step_0
@@ -684,7 +684,7 @@ jobs:
           } >> "$GITHUB_ENV"
         id: ci_step_1
       - name: Cache exact Python downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
@@ -695,7 +695,7 @@ jobs:
         run: python3 -m pip install --quiet pyyaml
         id: ci_step_3
       - name: Cache the pinned Markdown renderer downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/milan-markdown-pip
           key: markdown-renderer-pip-cmarkgfm2025.10.22-html5lib1.1-${{ runner.os }}-${{ hashFiles('tools/markdown/requirements.txt')
@@ -711,7 +711,7 @@ jobs:
         run: |
           python3 scripts/ci_install_cache.py --packages librsvg2-bin --recipe 2476183e2339f4165eca2caa73c6a12aee41e721f751ab1e5335c6e52c3125a0 --directory "$RUNNER_TEMP/ci_packages_4" --output "$GITHUB_OUTPUT"
       - name: Cache exact package downloads 4
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci_packages_4
           key: ${{ runner.os }}-${{ steps.ci_packages_4.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
@@ -727,7 +727,7 @@ jobs:
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_9
       - name: Cache verified sv2v archive
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
@@ -749,7 +749,7 @@ jobs:
           sv2v --version
         id: ci_step_11
       - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
@@ -776,7 +776,7 @@ jobs:
         id: ci_step_15
       - name: Upload executed gate outcomes
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gate-docs-2-${{ github.sha }}
           path: |
@@ -796,7 +796,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-docs-gates-2-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -808,7 +808,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
         id: ci_step_0
@@ -831,7 +831,7 @@ jobs:
           } >> "$GITHUB_ENV"
         id: ci_step_1
       - name: Cache exact Python downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
@@ -842,7 +842,7 @@ jobs:
         run: python3 -m pip install --quiet pyyaml
         id: ci_step_3
       - name: Cache the pinned Markdown renderer downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/milan-markdown-pip
           key: markdown-renderer-pip-cmarkgfm2025.10.22-html5lib1.1-${{ runner.os }}-${{ hashFiles('tools/markdown/requirements.txt')
@@ -858,7 +858,7 @@ jobs:
         run: |
           python3 scripts/ci_install_cache.py --packages librsvg2-bin --recipe 2476183e2339f4165eca2caa73c6a12aee41e721f751ab1e5335c6e52c3125a0 --directory "$RUNNER_TEMP/ci_packages_4" --output "$GITHUB_OUTPUT"
       - name: Cache exact package downloads 4
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci_packages_4
           key: ${{ runner.os }}-${{ steps.ci_packages_4.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
@@ -874,7 +874,7 @@ jobs:
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_9
       - name: Cache verified sv2v archive
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
@@ -896,7 +896,7 @@ jobs:
           sv2v --version
         id: ci_step_11
       - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
@@ -937,7 +937,7 @@ jobs:
         id: ci_step_17
       - name: Upload executed gate outcomes
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gate-docs-3-${{ github.sha }}
           path: ${{ runner.temp }}/gate-results/receipt.json
@@ -955,7 +955,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-docs-gates-3-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -967,7 +967,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
         id: ci_step_0
@@ -990,7 +990,7 @@ jobs:
           } >> "$GITHUB_ENV"
         id: ci_step_1
       - name: Cache exact Python downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
@@ -1001,7 +1001,7 @@ jobs:
         run: python3 -m pip install --quiet pyyaml
         id: ci_step_3
       - name: Cache the pinned Markdown renderer downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/milan-markdown-pip
           key: markdown-renderer-pip-cmarkgfm2025.10.22-html5lib1.1-${{ runner.os }}-${{ hashFiles('tools/markdown/requirements.txt')
@@ -1017,7 +1017,7 @@ jobs:
         run: |
           python3 scripts/ci_install_cache.py --packages librsvg2-bin --recipe 2476183e2339f4165eca2caa73c6a12aee41e721f751ab1e5335c6e52c3125a0 --directory "$RUNNER_TEMP/ci_packages_4" --output "$GITHUB_OUTPUT"
       - name: Cache exact package downloads 4
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci_packages_4
           key: ${{ runner.os }}-${{ steps.ci_packages_4.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
@@ -1033,7 +1033,7 @@ jobs:
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_9
       - name: Cache verified sv2v archive
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
@@ -1055,7 +1055,7 @@ jobs:
           sv2v --version
         id: ci_step_11
       - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
@@ -1083,7 +1083,7 @@ jobs:
         id: ci_step_16
       - name: Upload executed gate outcomes
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gate-docs-4-${{ github.sha }}
           path: ${{ runner.temp }}/gate-results/receipt.json
@@ -1101,7 +1101,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-docs-gates-4-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -1120,7 +1120,7 @@ jobs:
       - docs-gates-4
     if: ${{ always() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
         id: ci_step_0
@@ -1143,7 +1143,7 @@ jobs:
           } >> "$GITHUB_ENV"
         id: ci_step_1
       - name: Cache exact Python downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
@@ -1151,7 +1151,7 @@ jobs:
             }}-${{ runner.os }}
         id: ci_step_2
       - name: Cache pinned evidence reader downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: pyyaml-6.0.2-d584d9ec91ad65861cc08d42e834324ef890a082e591037abe114850ff7bbc3e-${{ hashFiles('ci/requirements-evidence.txt',
@@ -1163,7 +1163,7 @@ jobs:
           python3 -m pip install --quiet --require-hashes --no-deps -r ci/requirements-evidence.txt
         id: ci_step_4
       - name: Download executed gate outcomes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         continue-on-error: true
         with:
           pattern: gate-docs-*-${{ github.sha }}
@@ -1176,7 +1176,7 @@ jobs:
           python3 scripts/ci_gate_receipts.py verify --workflow docs --root "$RUNNER_TEMP/gate-results" --head "$GITHUB_SHA" --output "$RUNNER_TEMP/gate-union.json"
         id: ci_step_6
       - name: Upload verified gate union
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gate-union-docs-${{ github.sha }}
           path: ${{ runner.temp }}/gate-union.json
@@ -1194,7 +1194,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-docs-check-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -1223,7 +1223,7 @@ jobs:
       observer_only_error: ${{ steps.ci_collect.outputs.observer_error == 'true' && steps.ci_collect.outcome
         == 'success' && steps.ci_upload.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
       - name: Set CPU-derived job budgets
@@ -1246,7 +1246,7 @@ jobs:
         run: |
           git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
       - name: Cache pinned evidence reader downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/pip
           key: pyyaml-6.0.2-d584d9ec91ad65861cc08d42e834324ef890a082e591037abe114850ff7bbc3e-${{ hashFiles('ci/requirements-evidence.txt',
@@ -1256,7 +1256,7 @@ jobs:
         run: |
           python3 -m pip install --quiet --require-hashes --no-deps -r ci/requirements-evidence.txt
       - name: Download completed execution artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/manifest-inputs
@@ -1269,7 +1269,7 @@ jobs:
       - name: Upload canonical CI manifest
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ci-manifest-docs-${{ github.sha }}
           path: ${{ runner.temp }}/ci-manifest.json
@@ -1288,7 +1288,7 @@ jobs:
       observer_only_error: ${{ steps.ci_observe.outputs.observer_error == 'true' && steps.ci_record.outcome
         == 'success' && steps.ci_upload.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         id: ci_step_0
         name: Run actions/checkout@v4
       - name: Set CPU-derived job budgets
@@ -1335,7 +1335,7 @@ jobs:
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: job-evidence-docs-ci-fail-fast-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
@@ -1354,7 +1354,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Set CPU-derived job budgets
         run: |
           set -euo pipefail

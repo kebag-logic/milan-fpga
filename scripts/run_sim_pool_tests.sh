@@ -56,16 +56,20 @@ failed=0
 record() {
   local name="$1" status="$2" bound="$3"
   if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-    echo "[FAIL] $name: NO VERDICT within $bound s"
+    echo "[FAIL] $name: NO VERDICT (status $status, time bound $bound s)"
   fi
   failed=$((failed + 1))
 }
 
 timeout -k "$GRACE" "$ARMS_BOUND" python3 "$TESTS/test_sim_pool.py" ||
   record test_sim_pool.py "$?" "$ARMS_BOUND"
-mapfile -t controls < <(python3 "$TESTS/test_sim_pool_backpressure.py" --list)
-if [ "${#controls[@]}" -eq 0 ]; then
-  echo "[FAIL] test_sim_pool_backpressure.py --list named no control"
+if ! listing="$(timeout -k "$GRACE" "$CONTROL_BOUND" python3 "$TESTS/test_sim_pool_backpressure.py" --list)"; then
+  echo "[FAIL] backpressure control listing failed"
+  exit 1
+fi
+mapfile -t controls <<< "$listing"
+if [ "${#controls[@]}" -ne 28 ]; then
+  echo "[FAIL] expected 28 backpressure controls, got ${#controls[@]}"
   exit 1
 fi
 for control in "${controls[@]}"; do
