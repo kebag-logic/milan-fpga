@@ -216,6 +216,12 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
     """The withdrawal's hold-off before a changed destination is declared (#895, #951, #956; srp_mbx.c,
     SRP_REDECLARE_CS and count_held): its start, its terms inside the two longest LeaveAll periods, its end."""
     d = planter(kind)
+
+    def refused(name: str, new: str) -> T:
+        """Grade an out-of-bounds hold-off by its own compile-time diagnostic."""
+        return d(name, "Build.refused", REDECLARE, new,
+                 "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)")
+
     return (
         d("talker-hold-off-skipped", CHANGED, "                m->held_cs[n] = SRP_REDECLARE_CS;\n",
           "                m->held_cs[n] = 1u;\n",
@@ -223,39 +229,27 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
         d("talker-lapse-starts-no-hold-off", LOST, "                m->held_cs[n] = SRP_REDECLARE_CS;\n",
           "                m->held_cs[n] = (i->readdressed & bit) != 0u ? SRP_REDECLARE_CS : 0u;\n",
           "a changed destination waits two of the longest LeaveAll periods less its terms after the Leave"),
-        d("talker-hold-off-one-leaveall", CHANGED, REDECLARE,
-          REDECLARE.replace("2u * SRP_LEAVEALL_LONGEST_CS", "SRP_LEAVEALL_LONGEST_CS"),
-          "no Talker of a changed destination is declared before the hold-off ends"),
+        refused("talker-hold-off-one-leaveall",
+                REDECLARE.replace("2u * SRP_LEAVEALL_LONGEST_CS", "SRP_LEAVEALL_LONGEST_CS")),
         d("talker-hold-off-two-leavealltime-periods", CHANGED, REDECLARE, TWO_LEAVEALLTIME,
           "no Talker of a changed destination is declared before the hold-off ends"),
         d("talker-hold-off-two-leavealltime-periods-after-a-conflict", LOST, REDECLARE, TWO_LEAVEALLTIME,
           "a changed destination waits two of the longest LeaveAll periods less its terms after the Leave"),
-        d("talker-hold-off-adds-its-terms", CHANGED, REDECLARE, ADDED,
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal"),
-        d("talker-hold-off-adds-its-terms-at-the-latest", LATEST, REDECLARE, ADDED,
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal, at the latest"),
-        d("talker-hold-off-adds-its-terms-after-a-conflict", LOST, REDECLARE, ADDED,
-          "the new range's destination reaches the wire within two of the longest LeaveAll periods of the conflict"),
+        refused("talker-hold-off-adds-its-terms", ADDED),
+        refused("talker-hold-off-adds-its-terms-at-the-latest", ADDED),
+        refused("talker-hold-off-adds-its-terms-after-a-conflict", ADDED),
         d("talker-hold-off-a-centisecond-short", CHANGED, REDECLARE, REDECLARE.replace(" / 10u)", " / 10u - 1u)"),
           "TALKER_DECL holds a changed destination withdrawn while it waits"),
         d("talker-hold-off-takes-its-terms-twice", CHANGED, REDECLARE,
           REDECLARE.replace(" - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)",
                             " - 2u * (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u))"),
           "no Talker of a changed destination is declared before the hold-off ends"),
-        d("talker-hold-off-drops-the-transmit-term", LATEST, REDECLARE,
-          REDECLARE.replace(" - (CTRL_LOOP_TX_MS + 9u) / 10u)", ")"),
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal, at the latest"),
-        d("talker-hold-off-drops-the-join-and-transmit-terms", CHANGED, REDECLARE,
-          "#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS)\n",
-          "a changed destination is declared two of the longest LeaveAll periods less a JoinTime and THE "
-          "TRANSMIT's term after its Leave's request"),
-        d("talker-hold-off-rounds-the-transmit-term-down", LATEST, REDECLARE,
-          REDECLARE.replace("(CTRL_LOOP_TX_MS + 9u) / 10u", "CTRL_LOOP_TX_MS / 10u"),
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal, at the latest"),
+        refused("talker-hold-off-drops-the-transmit-term",
+                REDECLARE.replace(" - (CTRL_LOOP_TX_MS + 9u) / 10u)", ")")),
+        refused("talker-hold-off-drops-the-join-and-transmit-terms",
+                "#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS)\n"),
+        refused("talker-hold-off-rounds-the-transmit-term-down",
+                REDECLARE.replace("(CTRL_LOOP_TX_MS + 9u) / 10u", "CTRL_LOOP_TX_MS / 10u")),
         d("talker-hold-off-never-ends", CHANGED,
           "                if (((i->gate & i->readdressed) >> n & 1u) != 0u) {\n",
           "                if (((i->gate & i->readdressed) >> n & 1u) != 0u && n > CTRL_SRP_SOURCES) {\n",

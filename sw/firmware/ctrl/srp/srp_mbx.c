@@ -58,7 +58,8 @@ _Static_assert(SRP_POOL_MEDIUM_BLOCKS + SRP_POOL_LARGE_BLOCKS <= 255u, "kept_cou
 #define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)
 // The spread both ends of the count leave on the wire: a JoinTime and THE TRANSMIT's MRPDU. The gap from the Leave on the
 // wire to the new declaration on the wire is the hold-off within it either way, so at every shape it stays at or over
-// 802.1Q's two LeaveAllTime periods, 20 s, and at or under two longest periods, 30 s (#951).
+// 802.1Q's two LeaveAllTime periods, 20 s, and at or under two longest periods, 30 s (#951). The upper bound holds
+// with equality today and guards the hold-off expression against edits.
 #define SRP_REDECLARE_SPREAD_CS (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u)
 _Static_assert(SRP_REDECLARE_CS >= 2u * SRP_LEAVEALL_CS + SRP_REDECLARE_SPREAD_CS &&
                    SRP_REDECLARE_CS + SRP_REDECLARE_SPREAD_CS <= 2u * SRP_LEAVEALL_LONGEST_CS,
