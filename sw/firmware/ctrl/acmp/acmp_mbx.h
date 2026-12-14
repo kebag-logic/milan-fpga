@@ -20,10 +20,19 @@
 //                   (mbx_pub_sink_binding)
 //
 // and from the loop: the acmp channel's RX records to acmp_rx, the TIMER
-// event of a slot to acmp_timer_expired when its tag is the current arm's (an
-// expiry that raced a re-arm or a stop carries an older tag and is counted,
-// never acted on), and a poll that sends one owed frame per pass and tells
-// the loop it still owes one. The env (struct acmp_env) is the integrator's.
+// event of a slot to acmp_timer_expired, at the pass's poll, when its tag is
+// the current arm's (an expiry that raced a re-arm or a stop carries an older
+// tag and is counted, never acted on), and a poll that sends one owed frame
+// per pass and tells the loop it still owes one. The env (struct acmp_env) is the integrator's.
+//
+// THE EXPIRY AFTER THE COMMANDS. The loop serves a pass's events before its
+// records, so a TIMER event is only noted; its acmp_timer_expired runs in the
+// pass's poll, after the redelivery. A BIND_RX taken in the same pass as a
+// probe timer's expiry then replaces the binding first, and the probe that
+// follows it carries its fields (Milan v1.2 Table 5.33). Served at the event,
+// the replaced binding's probe left after the BIND_RX had arrived. The expiry
+// is still served in the pass that takes its event, at the same cost, so the
+// figures below hold as they are.
 //
 // THE KEPT COMMAND (tsn-c-stack ACMP-12, its port contract "ACMP owed bound").
 // With every one of the core's ACMP_OWED_MAX frames owed, and for a BIND_RX
@@ -210,6 +219,7 @@ struct acmp_mbx_if {
 	uint16_t tag;           // that arm's tag
 	uint16_t tag_seq;       // the last tag issued
 	uint32_t stale_expiries;// expiries of an arm that is no longer current
+	bool expired;           // the current arm's expiry, for the pass's poll
 };
 
 // THE KEPT COMMAND: the record the core declined, until it takes it.
