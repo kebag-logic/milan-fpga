@@ -108,7 +108,7 @@ static bool stream(void *ctx, unsigned interface, uint16_t type, uint16_t index,
 		// Milan Tables 5.9/5.10. Other observations retain their physical owner.
 		v->flags = 0x80000000u | (s.settled ? 0x52000000u : 0u) |
 			(s.talker_registered ? 0x20000000u : 0u) |
-			(s.registering_failed ? 0x08000040u : 0u) |
+			(s.registering_failed ? STREAM_INFO_MSRP_FAILURE_VALID | 0x40u : 0u) |
 			(s.bound ? 0x04000006u : 0u) | (s.bound && !s.started ? 8u : 0u);
 		v->flags_ex = s.talker_registered ? 1u : 0u;
 		input_srp(c, index, &s, v);

@@ -949,21 +949,13 @@ DEFECTS = (
            '        i->reclaim = i->owner->owed_len != 0u;\n', '        i->reclaim = false;\n',
            'a reclaim lwSRP refused for the held frame is owed after it'),
 )
-DEFECTS += srp_pub_mutants.defects(Defect)
-DEFECTS += srp_reopen_mutants.defects(Defect)
-DEFECTS += srp_transmit_mutants.defects(Defect)
-DEFECTS += srp_retry_mutants.defects(Defect)
-DEFECTS += srp_compare_mutants.defects(Defect)
-DEFECTS += srp_talker_mutants.defects(Defect)
-DEFECTS += srp_listener_mutants.defects(Defect)
-DEFECTS += srp_kind_mutants.defects(Defect)
-DEFECTS += srp_reclaim_mutants.defects(Defect)
-DEFECTS += srp_drain_mutants.defects(Defect)
-DEFECTS += srp_lane_mutants.defects(Defect)
-DEFECTS += srp_early_mutants.defects(Defect)
-DEFECTS += srp_deliver_mutants.defects(Defect)
-DEFECTS += srp_link_mutants.defects(Defect)
-DEFECTS += srp_info_mutants.defects(Defect)
+for module in (
+        srp_pub_mutants, srp_reopen_mutants, srp_transmit_mutants, srp_retry_mutants,
+        srp_compare_mutants, srp_talker_mutants, srp_listener_mutants, srp_kind_mutants,
+        srp_reclaim_mutants, srp_drain_mutants, srp_lane_mutants, srp_early_mutants,
+        srp_deliver_mutants, srp_link_mutants, srp_info_mutants
+):
+    DEFECTS += module.defects(Defect)
 
 def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity: str = "") -> bool:
     """Run every mutation in a reusable isolated checkout; true means a failure. `entity` plants every defect at that

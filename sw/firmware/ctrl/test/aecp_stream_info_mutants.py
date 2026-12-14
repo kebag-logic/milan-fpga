@@ -44,7 +44,8 @@ ROWS = (
     ('stream-info-input-advertise-keeps-the-faces-failure', 'app/ctrl_app_aecp.c',
      'v->failure_bridge_id = failed ? wire_be64(k->failure_info) : 0u;',
      'v->failure_bridge_id = failed ? wire_be64(k->failure_info) : v->failure_bridge_id;',
-     ('App.InputInfoCarriesItsRegisteredTalkersLatencyAndFailure', 'a Talker Advertise registered: no failure bridge ID')),
+     ('App.InputInfoCarriesItsRegisteredTalkersLatencyAndFailure',
+      'a Talker Advertise registered: no failure bridge ID')),
     # a STREAM_OUTPUT whose source declares a Talker Failed: MSRP_FAILURE_VALID with its failure
     ('stream-info-output-failure-never-valid', 'app/ctrl_app_aecp.c',
      'v->flags |= STREAM_INFO_MSRP_FAILURE_VALID;',
