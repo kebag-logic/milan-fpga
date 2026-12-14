@@ -867,6 +867,21 @@ MUTANTS += (
            "allocation == NULL || count > MBX_N_PUB_SOURCES) {", "allocation == NULL) {",
            "maap", "MaapHost.DaGateIsPublishedBeforeEachAllocationIsReported",
            "DA gate: more sources than the publication block has are refused"),
+    # the host's own ingress budget (mbx_model_set_rate), the held record's due time and the ring-room query
+    Mutant("model-host-rate-lost-at-reset", "host/mbx_model.c",
+           "bool host_rates = m->rate_set == MBX_MODEL_RATE_SET;", "bool host_rates = false;",
+           "maap", "MaapHost.ModelHostRateRaisesTheBucketAndSurvivesReset", "a reset keeps a host's rates"),
+    Mutant("model-host-rate-unclamped", "host/mbx_model.c",
+           "(uint16_t)(burst_tokens < 1u ? 1u : burst_tokens > 255u ? 255u : burst_tokens);",
+           "(uint16_t)burst_tokens;",
+           "maap", "MaapHost.ModelHostRateClampsItsFigures", "zero tokens clamp to one"),
+    Mutant("model-held-due-a-ms-late", "host/mbx_model.c",
+           "\t\tint32_t remaining_refill_ms = (int32_t)refill_of(m, c) - (int32_t)ch->refill;",
+           "\t\tint32_t remaining_refill_ms = (int32_t)refill_of(m, c) - (int32_t)ch->refill + 1;",
+           "maap", "MaapHost.ModelHostHeldRecordIsDueAtTheNextRefill", "due at the next refill"),
+    Mutant("model-rx-never-full", "host/mbx_model.c",
+           "\treturn MBX_RX_HDR_WORDS + (len + 3u) / 4u > rx_free_words(m, (unsigned)found);", "\treturn false;",
+           "maap", "MaapHost.ModelHostRxFullOnlyForAnAdmissibleFrameWithoutRoom", "the ring takes every frame rx_full admits"),
 )
 
 
