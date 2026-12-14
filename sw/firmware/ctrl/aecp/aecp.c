@@ -182,7 +182,11 @@ static void arm(struct aecp *a)
 {
 	bool armed = a->locked || a->start_pending;
 	uint32_t deadline = a->start_pending ? a->start_deadline : a->lock_deadline;
-	if (a->identify_timer.armed && (!armed || due(deadline, a->identify_timer.deadline))) {
+	if (a->local_identify && (!armed || due(deadline, a->wait_deadline))) {
+		deadline = a->wait_deadline;
+		armed = true;
+	}
+	if (!a->local_identify && a->identify_timer.armed && (!armed || due(deadline, a->identify_timer.deadline))) {
 		deadline = a->identify_timer.deadline;
 		armed = true;
 	}
@@ -301,12 +305,21 @@ bool aecp_ready(struct aecp *a)
 // that set it is built: the receive's, or the local toggle's. The deadline
 // counts from the time their entry read: a clock read here would come while
 // the response is built, which the clock port may not see.
-void aecp_identify_arm(struct aecp *a, const struct aecp_descriptor *d, uint16_t index, uint8_t value)
+void aecp_identify_set(struct aecp *a, struct aecp_descriptor *d, uint16_t index, uint8_t value)
 {
+	_Static_assert(sizeof a->identify_timer <= sizeof a->keep[0].was, "IDENTIFY timer rollback slot");
+	aecp_keep(a, &a->identify_timer, sizeof a->identify_timer);
 	uint32_t us = wire_be32(d->value + 90u);
 	a->identify_timer.armed = value != 0u && us != 0u;
 	a->identify_timer.index = index;
 	a->identify_timer.deadline = a->now + us / 1000u + (us % 1000u != 0u);
+	if (a->identify != value) {
+		aecp_keep(a, &a->identify, 1u);
+		aecp_keep(a, d->value + AECP_IDENTIFY_VALUE_OFFSET, 1u);
+		a->identify = value;
+		d->value[AECP_IDENTIFY_VALUE_OFFSET] = value;
+		aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, index);
+	}
 }
 
 // IEEE 1722.1-2021 7.3.4 / CONTROL_IDENTIFY, Milan v1.2 5.3.12,
@@ -317,14 +330,12 @@ bool aecp_identify_toggle(struct aecp *a, uint16_t index)
 		return false;
 	}
 	struct aecp_descriptor *d = aecp_find(a, a->configuration, 26u, index);
-	if (d == NULL || d->length < 109u || wire_be64(d->value + 82u) != 0x90e0f00000000001ull) {
+	if (d == NULL || !aecp_is_identify(d)) {
 		return false;
 	}
 	(void)now(a);
-	a->identify = a->identify == 0u ? 255u : 0u;
-	d->value[108] = a->identify;
-	aecp_identify_arm(a, d, index, a->identify);
-	aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, index);
+	a->kept = 0;
+	aecp_identify_set(a, d, index, a->identify == 0u ? 255u : 0u);
 	header(a, 0, 0, a->cfg.entity_id, 0, 0, 0x18u, 1u);
 	aecp_put16(a->response + 38, 26u);
 	aecp_put16(a->response + 40, index);
@@ -332,6 +343,8 @@ bool aecp_identify_toggle(struct aecp *a, uint16_t index)
 	finish(a, AECP_SUCCESS, 5u);
 	a->response_owed = false; // no fictitious controller, no solicited response
 	a->requester = 0;
+	// Use the command's 100 ms apply budget so a silent face cannot hold AECP transmit indefinitely.
+	a->wait_deadline = a->now + AECP_WAIT_MS;
 	a->local_identify = true;
 	arm(a);
 	return true;
@@ -994,7 +1007,12 @@ bool aecp_poll(struct aecp *a)
 	}
 	if (a->local_identify) {
 		if (!applied(a)) {
-			return true;
+			if (!due(a->now, a->wait_deadline)) {
+				return true;
+			}
+			swap(a);
+			aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, a->noted_index);
+			a->notify = false;
 		}
 		a->local_identify = false;
 	}
@@ -1040,9 +1058,11 @@ bool aecp_poll(struct aecp *a)
 	}
 	// Expiry is a local state change: the existing toggle waits for face/egress
 	// availability and sends SET_CONTROL to every registered controller.
-	if (a->identify_timer.armed && a->identify != 0u && due(a->now, a->identify_timer.deadline) &&
-	    aecp_identify_toggle(a, a->identify_timer.index)) {
-		return true;
+	if (a->identify_timer.armed && due(a->now, a->identify_timer.deadline)) {
+		if (aecp_identify_toggle(a, a->identify_timer.index)) {
+			return true;
+		}
+		a->identify_timer.deadline = a->now + 1u; // retry next tick while the face is busy
 	}
 	bool pending = asynchronous(a);
 	arm(a);

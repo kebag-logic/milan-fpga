@@ -583,23 +583,14 @@ static unsigned control(struct aecp *a, bool set, const uint8_t *in, size_t len,
 		return AECP_NO_SUCH_DESCRIPTOR;
 	}
 	// Milan 5.3.12: IDENTIFY CONTROL, CONTROL_LINEAR_UINT8, one value.
-	if (d->length < 109u || wire_be64(d->value + 82u) != 0x90e0f00000000001ull) {
+	if (!aecp_is_identify(d)) {
 		return AECP_NOT_SUPPORTED;
 	}
 	if (set) {
 		if (in[4] != 0u && in[4] != 255u) {
 			return AECP_BAD_ARGUMENTS;
 		}
-		_Static_assert(sizeof a->identify_timer <= sizeof a->keep[0].was, "IDENTIFY timer rollback slot");
-		aecp_keep(a, &a->identify_timer, sizeof a->identify_timer);
-		aecp_identify_arm(a, d, index, in[4]);
-		if (a->identify != in[4]) {
-			aecp_keep(a, &a->identify, 1u);
-			aecp_keep(a, d->value + 108, 1u);
-			a->identify = in[4];
-			d->value[108] = in[4];
-			aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, index);
-		}
+		aecp_identify_set(a, d, index, in[4]);
 	}
 	out[4] = a->identify;
 	return AECP_SUCCESS;

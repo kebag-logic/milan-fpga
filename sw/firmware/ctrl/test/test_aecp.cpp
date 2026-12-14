@@ -2656,6 +2656,73 @@ TEST_F(Core, ALocalIdentifyToggleNotifiesEveryRegisteredController)
     EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"one local change at a time while its notices wait for the egress";
     room=true;sent.clear();drain();
     EXPECT_EQ(notices(0),both)<<"the waiting notices go once the egress has room";
+    for(bool *pending:{&a.waiting,&a.start_pending,&a.unlocked}){
+        *pending=true;
+        EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"another platform change retains its apply slot";
+        *pending=false;
+    }
+    desc(26).value[82]^=1;
+    EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"a different control type cannot be toggled as IDENTIFY";
+}
+
+TEST_F(Core, ALocalIdentifyChangeThatNeverAppliesReleasesTheCore)
+{
+    register_controller(CTLR);
+    put(desc(26).value+90,500000u,4);
+    std::vector<unsigned> face_values;
+    ON_CALL(mock,Changed).WillByDefault([&](aecp_change,uint16_t,uint16_t){
+        face_values.push_back(a.identify);
+    });
+    sent.clear();
+    ASSERT_TRUE(aecp_identify_toggle(&a,0));
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    ms+=AECP_WAIT_MS-1;
+    drain();
+    EXPECT_TRUE(sent.empty())<<"no local notice before the face commits";
+    EXPECT_FALSE(aecp_ready(&a))<<"the local change keeps its slot until the deadline";
+    ++ms;
+    drain();
+    ASSERT_TRUE(aecp_ready(&a))<<"a face timeout releases the local notice slot";
+    EXPECT_EQ(face_values,(std::vector<unsigned>{255,0}))<<"the face receives the value in force";
+    EXPECT_EQ(desc(26).value[108],0u);
+    EXPECT_FALSE(a.identify_timer.armed);
+    EXPECT_TRUE(sent.empty())<<"a failed press sends no unsolicited frames";
+    EXPECT_EQ(ask(25,target(26,0))[42],0u)<<"GET_CONTROL answers while the face is still unavailable";
+
+    // The timer port must retain whichever of the lock and the local apply is due first.
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    uint32_t armed_at=0;
+    ON_CALL(mock,Timer).WillByDefault([&](bool armed,uint32_t at){if(armed)armed_at=at;});
+    a.locked=true;
+    for(unsigned lock_ms:{25u,250u}){
+        a.lock_deadline=ms+lock_ms;
+        ASSERT_TRUE(aecp_identify_toggle(&a,0));
+        EXPECT_EQ(armed_at,ms+std::min(lock_ms,AECP_WAIT_MS));
+        drain();
+    }
+    a.locked=false;
+
+    // A clear can time out too. Its rollback restores the original expiry,
+    // which retries one tick later while the face still refuses a new write.
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    auto on=target(26,0,5);on[4]=255;
+    ask(24,on);
+    uint32_t expiry=ms+500;
+    ASSERT_TRUE(aecp_identify_toggle(&a,0));
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    ms+=AECP_WAIT_MS;
+    drain();
+    EXPECT_EQ(a.identify,255u);
+    EXPECT_EQ(desc(26).value[108],255u);
+    EXPECT_TRUE(a.identify_timer.armed);
+    EXPECT_EQ(a.identify_timer.deadline,expiry);
+    ms=expiry;
+    drain();
+    EXPECT_EQ(a.identify_timer.deadline,ms+1);
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    ++ms;
+    drain();
+    EXPECT_EQ(a.identify,0u);
 }
 
 // The IDENTIFY expires at the control's advertised reset_time (IEEE 1722.1-2021 7.2.22: microseconds, rounded up to
@@ -2671,6 +2738,12 @@ TEST_F(Core, TheIdentifyExpiresAtItsAdvertisedResetTime)
     ask(24,on);ASSERT_EQ(a.identify,255u);
     EXPECT_TRUE(std::find(timers.begin(),timers.end(),3500u)!=timers.end())
         <<"the platform's timer is asked for the IDENTIFY's expiry";
+    a.locked=true;
+    a.lock_deadline=3000;
+    drain();EXPECT_EQ(timers.back(),3000u)<<"the earlier lock timer retains priority";
+    a.lock_deadline=4000;
+    drain();EXPECT_EQ(timers.back(),3500u)<<"the earlier IDENTIFY expiry retains priority";
+    a.locked=false;
     ms=3499;drain();EXPECT_EQ(a.identify,255u)<<"not before its reset_time";
     ms=3500;sent.clear();drain();EXPECT_EQ(a.identify,0u)<<"the IDENTIFY clears at its reset_time";
     EXPECT_TRUE(std::any_of(sent.begin(),sent.end(),[](auto &f){
