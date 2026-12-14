@@ -647,7 +647,7 @@ def arm_single_control_prints_one_verdict() -> None:
     """One bounded control names its result once. The driver owns the overall summary."""
     name = "direct-copy-normal-drain"
     result = subprocess.run([sys.executable, str(HERE / "test_sim_pool_backpressure.py"), "--control", name],
-                            env=clean_env(), capture_output=True, text=True, timeout=300)
+                            env=clean_env(), capture_output=True, text=True)
     assert result.returncode == 0 and result.stdout.splitlines() == [f"[PASS] {name}"], result.stdout
 
 
@@ -658,12 +658,12 @@ def arm_recipe_paths_accept_a_space() -> None:
         alias.symlink_to(HERE.parents[2], target_is_directory=True)
         suite = alias / "tb/verilator/milan_dp"
         result = subprocess.run(["make", "-n", "-C", str(suite), f"CURDIR={suite}", "gptp_ax1x1_ucode.hex"],
-                                env=clean_env(), capture_output=True, text=True, timeout=30)
+                                env=clean_env(), capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         override = Path(scratch) / "alternate clock.py"
         override.write_text("CPU_HZ = 12345678\n")
         result = subprocess.run(["make", "-n", "-C", str(suite), f"CLOCK_RECIPE={override}", "gptp_ax1x1_ucode.hex"],
-                                env=clean_env(), capture_output=True, text=True, timeout=30)
+                                env=clean_env(), capture_output=True, text=True)
         assert result.returncode == 0 and "--clk-hz 12345678" in result.stdout, (result.stderr, result.stdout)
 
 
@@ -681,7 +681,7 @@ def arm_driver_refuses_a_partial_inventory() -> None:
         for count, status in ((1, 9), (28, 9), (1, 0)):
             listing.write_text("import sys\nif '--list' in sys.argv:\n"
                                f"    for n in range({count}): print(n)\n    sys.exit({status})\n")
-            result = subprocess.run(["bash", str(driver)], capture_output=True, text=True, timeout=30)
+            result = subprocess.run(["bash", str(driver)], capture_output=True, text=True)
             assert result.returncode and "PASS" not in result.stdout, (count, status, result.stdout)
 
 

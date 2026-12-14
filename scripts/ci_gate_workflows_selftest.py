@@ -22,7 +22,8 @@ from collections.abc import Callable
 import ci_builder_legs
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
 from ci_gate_receipts import Collected, StepContext, record, verify
-from ci_gate_workflows import CARRIERS, ROOT, case_inventory, generate, load_template, setup, worker_id, worker_legs
+from ci_gate_workflows import (CARRIERS, DOCS_ACTION_COMMITS, ROOT, case_inventory, generate, load_template,
+                               setup, worker_id, worker_legs)
 from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_budget_step
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
 from ci_gate_workflows import LITEX_SPLIT, gate_graph
@@ -521,6 +522,9 @@ def case_step_controls(name: str, case: dict, generated: dict, original: dict) -
     assert len(owned) == 1
     body = copy.deepcopy(owned[0])
     del body["id"]
+    if name == "docs" and "uses" in original:
+        release = original["uses"]
+        original = {**original, "uses": release.split("@")[0] + "@" + DOCS_ACTION_COMMITS[release]}
     if "builder" not in case:
         assert body == original
         return

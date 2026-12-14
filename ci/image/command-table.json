@@ -20091,7 +20091,7 @@
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for the generated gate workflows: runs the budget step text and local make recipes with stand-in compilers; installs nothing.",
-      "sha256": "91b9995dd403de3fe3636b3961f31e8ce1788f1f45921b040a5877b411d4dc57"
+      "sha256": "d303fcbe2d8e2b797faba244e92a07b11500e70f2a2ed30bd04df66965d87a36"
     },
     "scripts/ci_install_cache.py": {
       "class": "installer",
@@ -20752,7 +20752,7 @@
     "tb/verilator/milan_dp/test_sim_pool.py": {
       "class": "reviewed non-installing",
       "reason": "The milan_dp leg runner's tests: run sim_pool.py on real fake-leg processes and make -n over the suite's Makefile (#720); installs nothing.",
-      "sha256": "31e53805c58409a48c6c95999d98af20252e339f1cd778b06ebbcfbc436d5751"
+      "sha256": "0c9ccad61a6a299c676985db484b8c8f03ee7f2a581bfd9b99768d0f1d01b793"
     },
     "tb/verilator/milan_dp/test_sim_pool_backpressure.py": {
       "class": "reviewed non-installing",
