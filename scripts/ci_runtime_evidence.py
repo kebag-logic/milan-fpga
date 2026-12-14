@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 
-from ci_fail_fast import API, RETRY_BUDGET_SECONDS, observer_error, transient
+from ci_fail_fast import API, RETRY_BUDGET_SECONDS, observer_error, transient, unexpanded_conclusion
 from ci_manifest import SHA1, canonical, envelope, exact_keys, read, require_digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,16 +132,15 @@ def api_evidence(source: dict, jobs: list[dict], path: str) -> tuple[dict, dict]
     skipped = source.get("skipped", {}).get(path, {})
     for job in jobs:
         if job["name"] in skipped:
-            if job.get("status") != "completed" or job.get("conclusion") != "skipped" or job.get("steps"):
-                raise ValueError("API returned an invalid unexpanded matrix state")
+            conclusion = unexpanded_conclusion(job)
             for label in skipped[job["name"]]:
                 key = labels[label]
                 if key in results:
                     raise ValueError("API expanded and unexpanded matrix jobs overlap")
-                execution[key] = [{"name": step["name"], "outcome": "skipped",
-                                   "skip_reason": source["plan"][key]["condition"]}
+                execution[key] = [{"name": step["name"], "outcome": "skipped" if conclusion == "skipped" else "unknown",
+                                   "skip_reason": source["plan"][key]["condition"] if conclusion == "skipped" else None}
                                   for step in source["plan"][key]["steps"]]
-                results[key] = "skipped"
+                results[key] = conclusion
             continue
         if job["name"] not in labels:
             raise ValueError("API returned an unplanned job: " + job["name"])
