@@ -38,7 +38,8 @@
 // autonegotiation with reset and isolate clear (22.2.4.1), as 28.2.4.1.3 asks
 // after a change. A partner with neither mode then gets no link, published
 // down, and a 1000 Mb/s-only MAC is never given a 100 Mb/s link it is silent
-// on. A PHY without that ability is a 10/100 PHY and is never written. It is done
+// on. The switchable AX7101 requires gigabit ability on every resolution (#1054).
+// Other boards retain the read-only path for a 10/100 PHY. Setup runs
 // in the poll's first frames after its first BMSR read, before the current
 // state is resolved, as the release's (so a link the PHY formed before the
 // restart is never published), at boot, after every loss of a published link
@@ -124,7 +125,8 @@
 // simulation"); the other half is the poll's own transactions. A probe that
 // misses is due again at once, as the release's.
 //
-// THE STEP (ctrl_loop.h). A poll is up to nine register reads, and nine more
+// THE STEP (ctrl_loop.h). Resolution takes up to nine reads. Confirming a changed
+// AX7101 result adds up to seven (1, 0, 15, 9, 10, 4, 5). There are nine more
 // frames where the advertisement is owed, six reads (15, 4, 9, 0, then 4 and 9
 // back) and three writes (9, 4, 0; the restart's write omitted where the PHY
 // still held the advertisement), each a whole Clause-22 frame of 64 bit periods

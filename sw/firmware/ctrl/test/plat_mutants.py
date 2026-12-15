@@ -553,7 +553,9 @@ def advertisement_mutants(mutant: type) -> tuple:
           "if (v >= 0 && false) {", "platboot1", "PlatPhy.P12A10100PhyIsNeverWritten",
           "P12 a PHY without 1000BASE-T full duplex ability is never written"),
         # the split's rules: after every loss, verified, its restart once a time it is owed
-        m("plat-phy-advertised-once", PHY, "\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED;\n", "\t\t(void)0;\n", "platboot1",
+        m("plat-phy-advertised-once", PHY,
+          "\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED;\n\t}\n\tphy->published = word;",
+          "\t\t(void)0;\n\t}\n\tphy->published = word;", "platboot1",
           "PlatPhy.P13ALossWritesAndVerifiesItAgain", "P13 after a link loss the advertisement is written again"),
         m("plat-phy-restart-every-loss", PHY, HELD, "false", "platboot1", "PlatPhy.P13ALossWritesAndVerifiesItAgain",
           "P13 a loss with the advertisement held restarts nothing"),
