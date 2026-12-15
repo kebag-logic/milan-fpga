@@ -13,33 +13,38 @@
 // The shape is one interface, one talker source (an AAF STREAM_OUTPUT) and two
 // listener sinks (an AAF and a CRF STREAM_INPUT).
 // Its figures are a STATED HOST SCHEDULING PROFILE, not a measurement of the
-// host. Each but the budgets below is 1x1/1if's (CTRL_LOOP_QUEUED_MS its
-// 135 ms, as that row restates it for #977), measured on the RV32 at 100
-// cycles a microsecond with one talker source more (the CRF output) over the
-// same two sinks: this
-// shape has one SRP Talker declaration fewer to build and one STREAM_OUTPUT
-// fewer to notify for. The host platform states that it serves the loop from
-// one thread, at a real-time priority below only its time owner's, on a CPU
-// that runs this code at least as fast as that RV32, and it holds these
-// figures as the loop's budgets on its microsecond clock. Two things are not
-// measured by any harness here and are not claimed: the costs that follow the
-// descriptor set rather than the streams, and the preemption of that thread,
-// on which the millisecond bounds (CTRL_LOOP_QUEUED_MS, CTRL_LOOP_TX_MS) rest.
+// host. Every figure except the four budgets below is 1x1/1if's
+// (CTRL_LOOP_QUEUED_MS its 135 ms, as that row restates it for #977). Those
+// were measured on the RV32 at 100 cycles a microsecond with one talker source
+// more (the CRF output) over the same two sinks: this shape has one SRP Talker
+// declaration fewer to build and one STREAM_OUTPUT fewer to notify for. The
+// host platform states that it serves the loop from one thread, at a real-time
+// priority below only its time owner's, on a CPU that runs this code at least
+// as fast as that RV32, and it holds these figures as the loop's budgets on
+// its microsecond clock. Two things are not measured by any harness here and
+// are not claimed: the costs that follow the descriptor set rather than the
+// streams, and the preemption of that thread, on which the millisecond bounds
+// (CTRL_LOOP_QUEUED_MS, CTRL_LOOP_TX_MS) rest.
 //
 // The figures THE SHAPES gained after this shape was first stated (#977: the
 // pass of a record THE DRAIN takes alone, a Talker registration's charge, and
-// the registration's two follow-ups each in a slice of their own) are
-// BUDGETS, not measurements of the host or of any image at this shape: each
-// is the 8x8/1if row's (one interface, nine sources, nine sinks), a superset
-// of 1x1/1if's, which the host holds its loop to as it holds the figures
-// above.
+// the switches that give the registration's two follow-ups each a slice of
+// their own) are BUDGETS, not measurements of the host or of any image at
+// this shape: each is the 8x8/1if row's setting (one interface, nine sources,
+// nine sinks), a superset of 1x1/1if's, which the host holds its loop to as
+// it holds the figures above.
 //   CTRL_LOOP_ALONE_US       1,840 us (BUDGET; 1x1/1if states 925)
 //   CTRL_LOOP_SRP_REG_US       125 us (BUDGET; 1x1/1if states 110)
 //   CTRL_LOOP_SETTLE_ALONE       1    (BUDGET; 1x1/1if states 1)
 //   CTRL_LOOP_DECLARE_ALONE      1    (BUDGET; 1x1/1if states 0)
-// Gate 41 (sw/builder/test_builder.py) holds every other figure to the
-// 1x1/1if row and each budget to the 8x8/1if row, and to no less than
-// 1x1/1if's.
+// The builder's tests hold every other figure to the 1x1/1if row and each
+// budget to the 8x8/1if row, and to no less than 1x1/1if's. The firmware's
+// tests run THE DRAIN's charge, THE SETTLE and the re-declarations' call at
+// this shape, built as the host platform's program. Here the budgets meet a
+// pairing no FPGA shape has: THE DRAIN charges a registration, yet
+// SRP_RECORD_VALUES takes srp_mbx.h's #else, the whole population (the sinks
+// and the kept, four), since srp_mbx.h states V at 1x1/1if and 8x8/1if alone;
+// the shapes its comment there names as uncharged are the FPGA ones.
 #ifndef CTRL_LOOP_HOST_H
 #define CTRL_LOOP_HOST_H
 

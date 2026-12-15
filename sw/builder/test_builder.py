@@ -30631,6 +30631,29 @@ def _host_generated(tmp: Path, config: Path = HOST_EXAMPLE) -> dict[str, Path]:
     return out
 
 
+def _srp_shape_header(tmp: Path, config: Path, n_if: int) -> Path:
+    """srp_entity.py's shape header for `config` at `n_if` interfaces, written
+    into `tmp`: the header a build at that many interfaces takes."""
+    dest = tmp / f"{config.stem}.srp_entity.if{n_if}.h"
+    ran = subprocess.run([sys.executable, "-B", str(ROOT / "sw/firmware/ctrl/srp/srp_entity.py"), str(config),
+                          "-o", str(dest), "--interfaces", str(n_if)], capture_output=True, text=True, check=False)
+    assert ran.returncode == 0, f"gate 41: srp_entity.py refused {config.name} at {n_if} interfaces: {ran.stderr}"
+    return dest
+
+
+def _check_lwsrp_options(header: str, n_if: int, name: str) -> None:
+    """A shape header states lwSRP's options at its streams and `n_if`
+    interfaces as srp_entity.py's LWSRP_OPTIONS lists them, and no other."""
+    tree = ast.parse((ROOT / "sw/firmware/ctrl/srp/srp_entity.py").read_text(encoding="utf-8"))
+    table = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                 and [getattr(n, "id", None) for n in node.targets] == ["LWSRP_OPTIONS"])
+    streams = tuple(int(n) for n in re.findall(r"^#define CTRL_SRP_(?:SOURCES|SINKS) (\d+)u$", header, re.M))
+    stated = tuple(re.findall(r"^#define (LWSRP_\w+) (\w+)$", header, re.M))
+    assert stated == table.get((n_if, *streams), ()), \
+        f"gate 41: {name}'s shape header at {n_if} interfaces states the lwSRP options {stated}, not " \
+        f"srp_entity.py's for {(n_if, *streams)}: {table.get((n_if, *streams), ())}"
+
+
 def _check_host_model(cfg: dict, overlay: dict, blob: bytes) -> None:
     """The first user's inventory (#983), as the overlay states it and the
     image serves it: STREAM_INPUT 0 AAF and 1 CRF, STREAM_OUTPUT 0 AAF, no
@@ -30680,7 +30703,10 @@ def _contract_at(n_if: int, tmp: Path) -> Path:
 def _shape_figures(cc: str, shape_h: Path, host: bool, tmp: Path, n_if: int = 1) -> dict[str, int] | str:
     """THE SHAPES row ctrl_loop.h selects for `shape_h` at `n_if` interfaces,
     with or without CTRL_HOST_PLATFORM: its figures and MBX_N_IF, or the
-    compiler's words when refused."""
+    compiler's words when refused. `shape_h` must be the header a build at
+    `n_if` interfaces takes, its lwSRP options that count's
+    (_check_lwsrp_options)."""
+    _check_lwsrp_options(shape_h.read_text(encoding="utf-8"), n_if, shape_h.name)
     probe = tmp / "shape_probe.c"
     names = ("MBX_N_IF", *SHAPE_FIGURES, *DRAIN_FIGURES)
     probe.write_text('#include <stdio.h>\n#include "ctrl_loop.h"\nint main(void) {\n'
@@ -30701,11 +30727,13 @@ def _shape_figures(cc: str, shape_h: Path, host: bool, tmp: Path, n_if: int = 1)
 
 
 #: The tracked files that may name CTRL_HOST_PLATFORM: the guard that selects
-#: the host shape, the host shape's header, its documentation and this gate. A
-#: build input of this repository naming it would let an FPGA image take the
-#: host shape.
+#: the host shape, the host shape's header, its documentation, this gate and
+#: the firmware test arms that build the host shape's program
+#: (srp_arms.host_shape_arms). A build input of an image naming it would let an
+#: FPGA image take the host shape.
 HOST_MACRO_FILES = ("docs/ENDSTATION_BUILDER.md", "sw/builder/test_builder.py",
-                    "sw/firmware/ctrl/host/ctrl_loop_host.h", "sw/firmware/ctrl/loop/ctrl_loop.h")
+                    "sw/firmware/ctrl/host/ctrl_loop_host.h", "sw/firmware/ctrl/loop/ctrl_loop.h",
+                    "sw/firmware/ctrl/test/srp_arms.py")
 SHAPES_WORDS = "THE SHAPES: the shape (MBX_N_IF, CTRL_SRP_SOURCES, CTRL_SRP_SINKS) is not one ctrl_loop.h lists"
 #: THE SHAPES' text reader, which the service-budget harness's gates read the
 #: table through, and the header the host shape is stated in.
@@ -30786,10 +30814,10 @@ def _check_fpga_rows(cc: str, table: dict, host: dict[str, int],
     and each listed shape's figures as compiled."""
     unlisted, at_host, compiled = [], [], {}
     for name, path in CONFIGS.items():
-        fpga_h = _host_generated(tmp, path)["srp_entity"]
-        streams = tuple(int(n) for n in re.findall(r"^#define CTRL_SRP_(?:SOURCES|SINKS) (\d+)u$",
-                                                    fpga_h.read_text(encoding="utf-8"), re.M))
         for n_if in (1, 2):
+            fpga_h = _srp_shape_header(tmp, path, n_if)
+            streams = tuple(int(n) for n in re.findall(r"^#define CTRL_SRP_(?:SOURCES|SINKS) (\d+)u$",
+                                                        fpga_h.read_text(encoding="utf-8"), re.M))
             plain = _shape_figures(cc, fpga_h, False, tmp, n_if)
             marked = _shape_figures(cc, fpga_h, True, tmp, n_if)
             if isinstance(plain, str):
@@ -30814,12 +30842,91 @@ def _check_fpga_rows(cc: str, table: dict, host: dict[str, int],
     return unlisted, at_host, compiled
 
 
+#: What the host profile's public files (HOST_PUBLIC_FILES), which a board
+#: repository copies, must not name: this repository's test programs and its
+#: gates by number. They state what they claim by function.
+HOST_PRIVATE_WORDS = (r"\btest_\w+\.(?:py|cpp)\b", r"\b[Gg]ate \d+\b")
+
+
+def _check_host_public_text(texts: dict[str, str] | None = None) -> list[str]:
+    """The host shape's header and the host example name no test program of
+    this repository and no gate by number (HOST_PRIVATE_WORDS). `texts`
+    stands in for a file's text by its path, for a plant. Returns the files
+    read."""
+    files = (HOST_SHAPE_HEADER, HOST_EXAMPLE)
+    for path in files:
+        rel = str(path.relative_to(ROOT))
+        text = (texts or {}).get(rel) or path.read_text(encoding="utf-8")
+        named = sorted({m for w in HOST_PRIVATE_WORDS for m in re.findall(w, text)})
+        assert not named, f"gate 41: {rel} names {named}; state it by function"
+    return [str(p.relative_to(ROOT)) for p in files]
+
+
 def _host_macro_files() -> list[str]:
     """Every tracked file naming CTRL_HOST_PLATFORM."""
     listed = subprocess.run(["git", "grep", "-l", "CTRL_HOST_PLATFORM"], cwd=ROOT,
                             capture_output=True, text=True, check=False)
     assert listed.returncode in (0, 1), f"gate 41: git grep failed: {listed.stderr}"
     return sorted(listed.stdout.split())
+
+
+#: The service-budget grader's directory, whose slice rule (slice_grade.py)
+#: holds a pass of one SRP record to the larger of the slice and
+#: CTRL_LOOP_ALONE_US at the point's shape.
+GRADER_DIR = ROOT / "tb/verilator/ctrl_service_budget"
+
+
+def _check_host_alone_graded(host: dict[str, int]) -> str:
+    """The grader's slice rule at the host figures (`host`, as compiled): a
+    pass of one SRP record is held to CTRL_LOOP_ALONE_US, the host budget,
+    and refused a CPU cycle over it; a pass of two records to the slice. The
+    host row is planted into a copy of THE SHAPES for the grader alone
+    (shape_costs.at's planted text), never into ctrl_loop.h. Returns what it
+    held."""
+    if str(GRADER_DIR) not in sys.path:
+        sys.path.insert(0, str(GRADER_DIR))
+    import grade as grader
+    import shape_costs
+    import slice_grade
+    text = (ROOT / shape_costs.HEADER).read_text(encoding="utf-8")
+    unlisted = f'#else\n#error "{shape_costs.UNLISTED}"\n'
+    row = "#elif CTRL_LOOP_SHAPE(1u, 1u, 2u)\n" + "".join(f"#define {n} {host[n]}u\n"
+                                                          for n in shape_costs.NAMES + shape_costs.BOUNDS)
+    planted = text.replace(unlisted, row + unlisted)
+    assert planted != text, "gate 41: THE SHAPES do not end in their #error once"
+    sys_hz, cpu_hz, start, shape = 100_000_000, 50_000_000, 5000, shape_costs.Shape(*HOST_SHAPE)
+
+    def graded(records: int, cycles: int) -> dict:
+        """The slice grade of one pass of `records` SRP records lasting `cycles` CPU cycles."""
+        lines = [f"PASS 1 {2 * start} {start} {cycles + 300} instr=10 store_mbx=1 W {2 * start + 2}:1:0"]
+        if records == 1:
+            lines.append(f"SPAN {2 * start + 20} {start + 10} {cycles - 10} 00001000 srp_mbx:receive")
+        else:
+            lines += [f"SPAN {2 * start + 20} {start + 10} {cycles - 110} 00001000 srp_mbx:receive",
+                      f"SPAN {2 * start + 2 * cycles - 160} {start + cycles - 80} 80 00001000 srp_mbx:receive"]
+        log = grader.parse("\n".join([*lines, "SUMMARY passes=1", "RESULT: PASS"]) + "\n", sys_hz, cpu_hz)
+        return slice_grade.held(log, shape)
+
+    real_at = shape_costs.at
+    shape_costs.at = lambda given, root=shape_costs.ROOT, texts=None: real_at(given, root,
+                                                                             {shape_costs.HEADER: planted})
+    try:
+        alone_us, slice_us = slice_grade.alone_us(shape), slice_grade.stated_us(shape)
+        alone, limit = alone_us * cpu_hz // 1_000_000, slice_us * cpu_hz // 1_000_000
+        kept = {"one record at the budget": graded(1, alone), "two records at the slice": graded(2, limit)}
+        over = {"one record a cycle over the budget": graded(1, alone + 1),
+                "two records a cycle over the slice": graded(2, limit + 1)}
+    finally:
+        shape_costs.at = real_at
+    assert (alone_us, slice_us) == (host["CTRL_LOOP_ALONE_US"], host["CTRL_LOOP_SLICE_US"]), \
+        f"gate 41: the grader holds a host pass to {alone_us} us alone and {slice_us} us, not the host figures"
+    for label, held in kept.items():
+        assert held["over"] == [], f"gate 41: the grader refused a host pass of {label}: {held['over']}"
+    for label, held in over.items():
+        assert [o["kind"] for o in held["over"]] == ["srp"], f"gate 41: the grader passed a host pass of {label}"
+    assert over["one record a cycle over the budget"]["over"][0]["held"] == alone, \
+        "gate 41: the grader held a host pass of one record to another length than its budget"
+    return f"a pass of one record at {alone_us} us kept and one CPU cycle over refused, of two at {slice_us} us"
 
 
 def _check_host_shape(cc: str, host_h: Path, tmp: Path, table: dict) -> tuple[list[str], list[str]]:
@@ -30856,6 +30963,7 @@ def _check_host_shape(cc: str, host_h: Path, tmp: Path, table: dict) -> tuple[li
     for name in HOST_BUDGET_FIGURES:
         assert host_row[name] >= base[name], \
             f"gate 41: the host budget {name} {host_row[name]} is below 1x1/1if's {base[name]}: not a superset"
+    print(f"  [gate 41] the grader at the host figures: {_check_host_alone_graded(host_row)}")
     named = set(_host_macro_files())
     assert named <= set(HOST_MACRO_FILES), \
         f"gate 41: CTRL_HOST_PLATFORM is named outside its guard, header, docs and gate: " \
@@ -30961,12 +31069,21 @@ def test_host_profile_feeds_the_generators() -> None:
     keys = _check_host_key_map()
     tspec, current = _check_host_tspec()
     table = _check_shapes_text()
+    public = _check_host_public_text()
+    header = str(HOST_SHAPE_HEADER.relative_to(ROOT))
+    _expect_red("a test program named in the host header",
+                lambda: _check_host_public_text({header: "// held by sw/builder/test_builder.py\n"}),
+                f"{header} names ['test_builder.py']", "gate 41")
     with tempfile.TemporaryDirectory(prefix="gate41.") as tmp:
         headers = _host_generated(Path(tmp))
         _check_host_headers(headers, blob)
         cc = shutil.which("cc") or shutil.which("gcc")
         unlisted = at_host = None
         if cc is None:
+            # A leg that requires the firmware instruments has a host compiler
+            # (the hosted RV32 arms build with it): gate 41 compiles there.
+            assert "--require-rv32" not in sys.argv, \
+                "--require-rv32: gate 41's host shape and THE SHAPES' rows must be compiled, and no cc or gcc is found"
             skip("gate 41", "no host C compiler: the host shape and THE SHAPES' rows not compiled")
         else:
             unlisted, at_host = _check_host_shape(cc, headers["srp_entity"], Path(tmp), table)
@@ -30975,6 +31092,7 @@ def test_host_profile_feeds_the_generators() -> None:
           f"{len(blob)}-byte image; build() refuses it; {keys} host loader keys documented; a talker "
           f"advertising 2 and 8 channels at current 2 reserves {tspec} octets, the widest format's, "
           f"not the current {current}")
+    print(f"  [gate 41] {' and '.join(public)} name no test program and no gate by number; a planted name refused")
     print(f"  [gate 41] THE SHAPES: shape_costs.py reads {len(table)} FPGA rows "
           f"{', '.join(str(s) for s in sorted(table))} and no host row; the host row inside the chain and its "
           f"figures beside it in ctrl_loop.h are both refused")

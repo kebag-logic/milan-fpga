@@ -25,6 +25,13 @@ LISTENER_SEAMS = ("-Dmsrp_app_create=srp_test_msrp_app_create", "-Dmrp_set_obser
                   "-Dmrp_set_rx_filter=srp_test_set_rx_filter")
 #: The 8x8 entity, whose one-interface shape srp_listeners.cpp runs at beside 1x1/1if (#930).
 ENTITY_8X8 = ROOT / "configs/endstation_ax7101_8x8.yaml"
+#: The descriptor-only host profile (#983), whose shape (1, 1, 2) a host platform build alone takes, and that build's
+#: define: it selects host/ctrl_loop_host.h's figures in ctrl_loop.h, and no image of this repository defines it.
+HOST_ENTITY = ROOT / "configs/host/endstation_host_example.yaml"
+HOST_PLATFORM_FLAG = "-DCTRL_HOST_PLATFORM"
+#: The suites host_shape_arms runs at the host shape, each with its GoogleTest filter.
+HOST_SHAPE_SUITES = (("srp_mbx.cpp", "*-Srp.TheShapeHeaderSetsLwsrpsEndStationOptions"),
+                     ("test_acmp_mbx.cpp", "*-SrpGate.*"))
 
 
 def prepared(tree: Tree, interface_count: int, out: Path, config: Path) -> tuple[Path, list[str]]:
@@ -52,13 +59,16 @@ def prepared(tree: Tree, interface_count: int, out: Path, config: Path) -> tuple
 
 def arm_srp(tree: Tree, lwsrp: Path, interfaces: int, debug: bool = False,
             test: str | tuple[str, str] = "srp_mbx.cpp", config: Path = DEFAULT_ENTITY) -> Outcome:
-    """The original SRP source is measured for both generated interface shapes."""
+    """The original SRP source is measured for both generated interface shapes; at the host profile's entity, built as
+    the host platform's program (HOST_PLATFORM_FLAG), which alone takes that shape (host/ctrl_loop_host.h)."""
     test, selected = (test, "*") if isinstance(test, str) else test
     resource.setrlimit(resource.RLIMIT_CORE,(0,0))
     lwsrp_pin(lwsrp)
     name = f"srp-{'debug' if debug else test.removesuffix('.cpp')}-if{interfaces}-{config.stem}"
     out = tree.out / name
     variant, inc = prepared(tree,interfaces,out,config)
+    if config == HOST_ENTITY:
+        inc.append(HOST_PLATFORM_FLAG)
     if test == "test_acmp_mbx.cpp":
         inc += ["-DCTRL_APP_TEST_SRP"]
         from ctrl_reuse import cut_reuse
@@ -139,6 +149,17 @@ def mbx_entity_arms(tree: Tree, lwsrp: Path) -> list[Outcome]:
     """srp_mbx.cpp at the 8x8 entity at both interface counts (#929): its startup and dispatch tests hold every
     source of the compiled shape, and the two-interface campaign's 8x8 plants of them need this clean control."""
     return [arm_srp(tree, lwsrp, i, config=ROOT / "configs/endstation_ax7101_8x8.yaml") for i in (1, 2)]
+
+
+def host_shape_arms(tree: Tree, lwsrp: Path) -> list[Outcome]:
+    """THE DRAIN's registration figures as the firmware takes them at the host shape (1, 1, 2), whose host header states
+    them as budgets (#983), each suite built as the host platform's program at the host profile's entity: srp_mbx.cpp (a
+    record's charge, CTRL_LOOP_SRP_REG_US, and THE TRANSMIT's re-declarations in a call of their own,
+    CTRL_LOOP_DECLARE_ALONE) and test_acmp_mbx.cpp's SRP bindings (THE SETTLE, CTRL_LOOP_SETTLE_ALONE). Not run there:
+    the test of lwSRP's end-station options, which srp_entity.py states at the FPGA shapes alone (the board repository
+    builds lwSRP with its own), and SrpGate, whose composition declares a second source the host shape does not have."""
+    return [arm_srp(tree, lwsrp, 1, test=(suite, selected), config=HOST_ENTITY)
+            for suite, selected in HOST_SHAPE_SUITES]
 
 
 def arm_srp_rv32(tree: Tree, lwsrp: Path, interfaces: int,

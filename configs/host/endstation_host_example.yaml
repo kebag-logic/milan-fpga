@@ -27,7 +27,7 @@ entity:
   entity_model_id: hash-derived
   entity_id: mac-derived
   vendor_name: "Kebag Logic"
-  serial_number: "HOST-0001"
+  serial_number: "HOST-0001"           # a placeholder: the board states its own
   group_name: ""
 
 board:
@@ -39,7 +39,9 @@ board:
 platform:
   # The station MAC the image is generated with. A board whose MAC is read
   # at run time substitutes its own for the three mac-derived fields
-  # (ENTITY entity_id, AVB_INTERFACE mac_address and clock_identity).
+  # (ENTITY entity_id, AVB_INTERFACE mac_address and clock_identity). The
+  # value here is a placeholder, a locally administered address that names
+  # no device; the loader requires one.
   mac_address: "02:00:00:00:00:01"
 
 control:

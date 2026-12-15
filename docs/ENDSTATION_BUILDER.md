@@ -1365,12 +1365,30 @@ SHAPES, sit behind the same guard, so the FPGA images read them as before.
 Without the macro, or at two interfaces, the shape is refused as before. An
 FPGA config whose shape is `(1, 1, 2)` (the all-fabric `arty_current`) would
 take the host figures only under the macro, which no build input here
-defines. Gate 41 compiles these cases at one and two interfaces. It holds
-every FPGA row the compiler selects to the row `shape_costs.py` reads, and
-the host figures to the 1x1/1if row, each budget to the 8x8/1if row and to
-no less than 1x1/1if's. It
-refuses the host row placed inside THE SHAPES' chain, and refuses the host
-figures stated in `ctrl_loop.h` beside the chain. Gate 42 plants the refusals: a `board`
+defines.
+
+Gate 41 compiles these cases at one and two interfaces, each with the shape
+header `srp_entity.py` writes for that interface count. It holds every FPGA
+row the compiler selects to the row `shape_costs.py` reads, and the host
+figures to the 1x1/1if row, each budget to the 8x8/1if row and to no less
+than 1x1/1if's. It refuses the host row placed inside THE SHAPES' chain, and
+the host figures stated in `ctrl_loop.h` beside the chain. It also grades
+synthetic passes at the host figures through the service-budget grader's
+slice rule: a pass of one SRP record is held to the 1,840 us budget and
+refused one CPU cycle past it, and a pass of two records is held to the
+950 us slice. The firmware's own tests run at the host shape as well, built
+with `CTRL_HOST_PLATFORM` at the host example's entity
+(`srp_arms.host_shape_arms`): THE DRAIN's charge for a record, THE SETTLE
+and the re-declarations' call, with defects planted that depart from each
+budget at the host shape alone. Two firmware tests do not run there: the one
+for lwSRP's end-station options, which `srp_entity.py` states at the FPGA
+shapes alone, and `SrpGate`, whose composition declares a second source.
+
+The millisecond bounds the host keeps from 1x1/1if (`CTRL_LOOP_QUEUED_MS`
+135, `CTRL_LOOP_TX_MS` 35) were derived with that row's 925 us pass alone,
+under the 950 us slice. No test composes them with the 1,840 us budget.
+
+Gate 42 plants the refusals: a `board`
 that is not a mapping (an empty list, an empty string, a list naming a
 target), refused by `load_config`'s `ConfigError` before the profile is
 chosen, as it was before the host profile existed; the three ways an FPGA
