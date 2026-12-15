@@ -331,10 +331,11 @@ def rebound_findings(module: Module) -> list[str]:
     """REBOUND over one module: every binding of a FLAG_SOURCES name but ctrl_build's own import."""
     result = []
     definitions = {}
-    if module.name == SOURCE:
+    if module.name in (SOURCE, STORE):
         for stmt in module.tree.body:
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
                 definitions.setdefault(stmt.targets[0].id, stmt)
+    if module.name == SOURCE:
         canonical = definitions.get("RV32_CODE_FLAGS")
         expected = tuple(STATED[(SOURCE, "RV32_CODE_FLAGS")][0].split())
         if canonical is None or literal_tuple(canonical.value) != expected:
@@ -357,12 +358,11 @@ def rebound_findings(module: Module) -> list[str]:
             bound = node.attr
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [alias.asname or alias.name for alias in node.names
-                     if not (module.name != SOURCE and isinstance(node, ast.ImportFrom) and node.module == "ctrl_build"
+                     if not (module.name not in (SOURCE, STORE) and isinstance(node, ast.ImportFrom) and node.module == "ctrl_build"
                              and alias.asname is None)]
             bound = next((name for name in names if name in FLAG_SOURCES), None)
         if bound in FLAG_SOURCES:
-            result.append(f"REBOUND: {module.name}:{node.lineno} binds {bound}, so a compile starring it does not "
-                          "take ctrl_build's tuple")
+            result.append(f"REBOUND: {module.name}:{node.lineno} binds {bound} outside its definition")
     return result
 
 
@@ -425,7 +425,7 @@ def findings(texts: dict[str, str], outside: dict[tuple[str, str], str], compile
     for name, text in sorted(texts.items()):
         module = Module(name, ast.parse(text), siblings)
         if name == STORE:
-            result += store_findings(module)
+            result += store_findings(module) + rebound_findings(module)
             continue
         skip = unread(module.tree)
         found, scopes = compile_findings(module, skip, compiles)
@@ -465,6 +465,11 @@ ADDS = BUILDER + 'def build(cc, src):\n    subprocess.run([cc, *RV32_FLAGS, {ext
 PLANTS = (
     ("the linked store enabling the stack protector",
      (STORE, '"-fno-stack-protector"', '"-fstack-protector-all"'), [("DIFFERS", STORE, "RV32_FLAGS")]),
+    ("the linked store augmenting its flags",
+     (STORE, "PORTABLE = ", 'RV32_FLAGS += ("-fstack-protector-all",)\nPORTABLE = '), [("REBOUND", STORE, "")]),
+    ("the linked store assigning its flags inside a function",
+     (STORE, "PORTABLE = ", 'def change():\n    global RV32_FLAGS\n    RV32_FLAGS = ()\nPORTABLE = '),
+     [("REBOUND", STORE, "")]),
     ("the source rebinding its pinned tuple to a slice",
      (SOURCE, "RV32_FLAGS = (*RV32_CODE_FLAGS,",
       "RV32_CODE_FLAGS = RV32_CODE_FLAGS[:3]\nRV32_FLAGS = (*RV32_CODE_FLAGS,"),
