@@ -154,12 +154,14 @@ def build(image: Callable[[dict, dict], bytes] | None = None) -> dict[str, dict[
 def refusals(ledger: dict, rows: dict[str, dict[str, str]]) -> list[str]:
     """The findings no --write may record past: 6.2.2.8's, by config."""
     found = []
-    historical = {row["entity_model_id"]: row["structure_sha256"] for row in ledger["configs"].values()}
+    historical: dict[str, set[str]] = {}
+    for previous in ledger["configs"].values():
+        historical.setdefault(previous["entity_model_id"], set()).add(previous["structure_sha256"])
     retired = {entry["entity_model_id"] for entry in ledger["retired"]}
     reserved = {entry["entity_model_id"] for entry in ledger["reserved"]}
     for name, row in sorted(rows.items()):
         previous = historical.get(row["entity_model_id"])
-        if previous is not None and previous != row["structure_sha256"]:
+        if previous is not None and previous != {row["structure_sha256"]}:
             found.append(f"{name}: {REFUSED} {row['entity_model_id']} (IEEE 1722.1-2021 6.2.2.8: a changed model "
                          "shall use a new unique entity_model_id); rotate it, AEM_LAYOUT_REV for a hash-derived "
                          "id, then run --write")
@@ -217,13 +219,14 @@ def write(ledger: dict, rows: dict[str, dict[str, str]], text: str) -> tuple[dic
     if found:
         raise Refusal("\n".join(found))
     new = copy.deepcopy(ledger)
-    active = {row["entity_model_id"] for row in rows.values()}
+    retained = {row["entity_model_id"] for row in rows.values()}
+    retired = set()
     for name, old in sorted(ledger["configs"].items()):
         mid = old["entity_model_id"]
-        if mid not in active:
+        if mid not in retained and mid not in retired:
             new["retired"].append({"entity_model_id": mid, "config": name,
                                    "recorded": "last active configuration removed"})
-            active.add(mid)  # Multiple former owners share one retirement record.
+            retired.add(mid)  # Multiple former owners share one retirement record.
     new["configs"] = dict(sorted(rows.items()))
     lines = text.splitlines()
     start, end = doc_table(text)
@@ -305,6 +308,10 @@ def selftest(ledger: dict, text: str) -> list[str]:
     except Refusal:
         pass
     shared, page = write(ledger, {**renamed, SHIPPING: row}, text)
+    replacement = {**row, "entity_model_id": "0x0000000000000001"}
+    rotated, _ = write(shared, {**renamed, SHIPPING: replacement}, page)
+    if rotated["retired"] != shared["retired"]:
+        failed.append("rotating one shared owner retired its sibling's ID")
     surviving, page = write(shared, renamed, page)
     if surviving["retired"] != ledger["retired"]:
         failed.append("removing one of two owners retired a live ID")
