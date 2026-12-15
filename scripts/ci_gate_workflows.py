@@ -252,7 +252,7 @@ def collection_steps(name: str, leg: int) -> list[dict]:
     if leg in BUILDER_WORKERS[name]:
         retained += "\n${{ runner.temp }}/gate-results/builder-leg-*.json\n"
     if leg in LITEX_WORKERS.get(name, ()):
-        retained += "\n${{ runner.temp }}/gate-results/litex-leg-*.json\n"
+        retained += "\n${{ runner.temp }}/gate-results/litex-leg-*.json\n${{ runner.temp }}/litex-sim-logs/*.log\n"
     return [
         {"name": "Record executed gate outcomes", "if": "${{ always() }}",
          "env": {"CI_GATE_STEPS": "${{ toJSON(steps) }}",

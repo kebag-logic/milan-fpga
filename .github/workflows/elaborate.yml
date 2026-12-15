@@ -680,6 +680,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
+            ${{ runner.temp }}/litex-sim-logs/*.log
           if-no-files-found: error
         id: ci_step_21
       - name: Record actual job execution
@@ -920,6 +921,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
+            ${{ runner.temp }}/litex-sim-logs/*.log
           if-no-files-found: error
         id: ci_step_21
       - name: Record actual job execution
@@ -1160,6 +1162,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
+            ${{ runner.temp }}/litex-sim-logs/*.log
           if-no-files-found: error
         id: ci_step_21
       - name: Record actual job execution

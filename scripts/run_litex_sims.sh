@@ -278,6 +278,9 @@ run_aggregate() {
                   "$t" "$TMO" ;;
       *)   fail=$((fail + 1)); failed="$failed $t"; printf 'FAIL     %s\n' "$t" ;;
     esac
+    if [[ "$verdict" == FAIL || "$verdict" == TIMEOUT ]]; then
+      tail -n 80 "$out/$t.log"
+    fi
   done
 
   echo "----------------------------------------------------------------"
@@ -361,11 +364,12 @@ selftest() {
      "passed: ${#INVENTORY[@]}\b" "$out"
 
   make_tree "$sand/b"
-  printf 'import sys\nprint("RESULT: FAIL")\nsys.exit(1)\n' \
+  printf 'import sys\nprint("planted bridge failure", file=sys.stderr)\nprint("RESULT: FAIL")\nsys.exit(1)\n' \
          > "$sand/b/sw/litex/test_pp_mem_bridge.py"
   rc=0; out="$(arm "$sand/b" bin-ok)" || rc=$?
   ck "a planted failing simulation turns the aggregate red, named" 1 "$rc" \
      "failing: test_pp_mem_bridge" "$out"
+  ck "a failed simulation prints its diagnostic" 1 "$rc" "planted bridge failure" "$out"
 
   make_tree "$sand/c"
   printf 'import sys\nprint("RESULT: FAIL")\nsys.exit(0)\n' \

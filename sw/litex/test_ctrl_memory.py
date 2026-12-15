@@ -693,6 +693,9 @@ def soc_case(tmp: Path, label: str, extra: list[str], mutation: list[str] | None
     result = json.loads(result_path.read_text()) if result_path.exists() else {"rc": None, "error": "no result"}
     result.update(log=log.read_text(), out=out, verilog=sorted(out.glob("gateware/*.v")),
                   inits=sorted(out.glob("gateware/*.init")))
+    if result.get("error"):
+        print(f"{label}: {result['error']}", file=sys.stderr)
+        print("\n".join(result["log"].splitlines()[-80:]), file=sys.stderr)
     return result
 
 
