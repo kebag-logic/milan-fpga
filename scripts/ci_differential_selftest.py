@@ -44,7 +44,8 @@ def main() -> int:
     quoted = "-GNAME='/checkout/f'"
     assert ci_command_table.normalize(quoted, Path('/checkout')) == "-GNAME='${CHECKOUT}/f'"
     for quote in ("'", '"'):
-        assert ci_command_table.normalize(f"{quote}/checkout{quote}", Path('/checkout')) == f"{quote}${{CHECKOUT}}{quote}"
+        normalized = ci_command_table.normalize(f"{quote}/checkout{quote}", Path('/checkout'))
+        assert normalized == f"{quote}${{CHECKOUT}}{quote}", normalized
     assert ci_command_table.GATE
     census = json.loads(ci_differential.CENSUS.read_text())['shapes']
     used = ci_differential.tree_shapes()

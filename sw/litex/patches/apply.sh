@@ -127,17 +127,21 @@ verify_pristine() {
     [ "$ok" -eq 1 ]
 }
 
-revert_all
-if [ -n "$REV" ]; then
-    if ! verify_pristine; then
-        echo "[patches] --reverse did NOT fully reverse the series, so this" >&2
-        echo "[patches]   tree is in a MIXED state and is not pristine. Fix" >&2
-        echo "[patches]   the reported file(s) by hand - a local edit to a" >&2
-        echo "[patches]   patched hunk is the usual cause - and re-run." >&2
-        exit 1
+main() {
+    revert_all
+    if [ -n "$REV" ]; then
+        if ! verify_pristine; then
+            echo "[patches] --reverse did NOT fully reverse the series, so this" >&2
+            echo "[patches]   tree is in a MIXED state and is not pristine. Fix" >&2
+            echo "[patches]   the reported file(s) by hand - a local edit to a" >&2
+            echo "[patches]   patched hunk is the usual cause - and re-run." >&2
+            exit 1
+        fi
+        echo "[patches] series reversed (verified absent)."
+        exit 0
     fi
-    echo "[patches] series reversed (verified absent)."
-    exit 0
-fi
-apply_all
-echo "[patches] series applied (${#SERIES[@]} patches)."
+    apply_all
+    echo "[patches] series applied (${#SERIES[@]} patches)."
+}
+
+main

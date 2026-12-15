@@ -357,9 +357,10 @@ def rebound_findings(module: Module) -> list[str]:
         elif isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
             bound = node.attr
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            canonical_import = (module.name not in (SOURCE, STORE) and isinstance(node, ast.ImportFrom)
+                                and node.module == "ctrl_build")
             names = [alias.asname or alias.name for alias in node.names
-                     if not (module.name not in (SOURCE, STORE) and isinstance(node, ast.ImportFrom) and node.module == "ctrl_build"
-                             and alias.asname is None)]
+                     if not (canonical_import and alias.asname is None)]
             bound = next((name for name in names if name in FLAG_SOURCES), None)
         if bound in FLAG_SOURCES:
             result.append(f"REBOUND: {module.name}:{node.lineno} binds {bound} outside its definition")

@@ -108,6 +108,7 @@ class DataBuiltins:
         return ''
 
     def check_index(self, name: str, index: dict, where: str, *, expansion: bool = False) -> None:
+        """Check one element index against the variable's proven type."""
         key = literal_word(index)
         if expansion and key in ('@', '*') and index['Parts'][0].get('Type') == 'Lit':
             return  # Expansion of the full array.
