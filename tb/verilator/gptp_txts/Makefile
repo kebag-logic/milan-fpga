@@ -142,7 +142,7 @@ mutants: run run-mii run-switch
 #: artifact is the chain the product builds, so the generator regenerates it
 #: and refuses a mismatch before anything is compiled.
 model:
-	python3 ../../../sw/litex/test_mac_model_freshness.py
+	PYTHONPATH=../../../sw/litex python3 test_mac_model_freshness.py
 	$(MILAN_LITEX_PYTHON) ../../../sw/litex/gen_mac_tx_model.py --check
 
 #: The converted chain ALONE, with one fixed stimulus and no grading, so
