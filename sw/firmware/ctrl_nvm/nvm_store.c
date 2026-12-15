@@ -100,7 +100,6 @@ struct nvm_store {
 	int next_now;                   /* the save in flight left a change: the next save waits for no window */
 };
 
-static const struct nvm_store nvm_reset_value;
 static struct nvm_store nvm;
 /* The container, plus one record header of look-ahead (nvm_shape.h). */
 static uint8_t nvm_stage[NVM_STAGE_BYTES];
@@ -499,7 +498,7 @@ void nvm_store_boot(const struct nvm_flash *flash, const struct nvm_state *state
 {
 	int shaped;
 
-	nvm = nvm_reset_value;
+	nvm = (struct nvm_store){0};
 	nvm.flash = flash;
 	nvm.state = state;
 	nvm.st.auth = NVM_NONE;
