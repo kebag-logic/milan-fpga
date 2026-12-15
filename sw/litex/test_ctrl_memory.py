@@ -32,17 +32,12 @@ block RAM the SoC builds from them. This file grades nine things:
      `objcopy -O binary` of it. The same script with `.data`'s `AT > rom` removed, with `.data` linked in rom, or
      entering at `main` is refused by its rule, and so is the linked image with its reset segment's file bytes emptied
      or cut to one word, or .data's emptied. Without a compiler this arm is a declared skip.
-  5. THE SOC BUILD. milan_soc.py's own main(), on the shipping 1x1 config's
-     argv (sw/builder/endstation_builder.py), exporting without Vivado or
-     software: an allocation over budget, a memory-map overlap, the 8x8 stage
-     and an emptied reset segment are each refused by its rule before any
-     Verilog or init file is written;
-     --ctrl-mailbox alone and --ctrl-firmware alone are each refused; and the
-     split export holds the image's banks and no BIOS ROM or SRAM, its rom
-     banks hold the image, and the Builder is told to build no BIOS and no
-     shipping firmware. LiteX's firmware data packages are refused in every
-     interpreter, as the elaborate job installs none, so the arm grades the
-     same in either.
+  5. THE SOC BUILD. Run milan_soc.main() with the shipping 1x1 config's argv, without Vivado or software.
+     Excess allocation, map overlap, an 8x8 stage or an empty reset segment must trigger the matching refusal
+     before any Verilog or init file is written. Each unpaired mailbox or firmware flag is also refused.
+     The split export must contain the image's banks and ROM contents. The Builder must omit BIOS ROM,
+     BIOS SRAM and shipping firmware. Each child refuses LiteX firmware data packages as on hosted CI,
+     and reports its output on an unexpected exception.
   6. THE REGISTER. docs/design/SPLIT_CONTROL_MEMORY.md section 3 lists exactly
      `ctrl_memory.RULES`, and every rule has a refusal arm and a mutant.
   7. MUTANTS. Each mutant rebuilds one function or class of ctrl_memory.py or
