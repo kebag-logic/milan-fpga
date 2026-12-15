@@ -33,10 +33,16 @@ class MakeFlags(str):
         def escaped(value: str) -> str:
             """Quote the blanks GNU Make escapes when exporting an override."""
             return re.sub(r'([ \t])', r'\\\1', value)
-        variables = ' '.join(f'{key}={escaped(value)}' for key, value in sorted(overrides.items()))
-        text = ''.join(sorted(letters)) + (' -- ' + variables if variables else '')
+        # The reference prepends each distinct override. A recursive invocation reads that wire order.
+        exported = dict(reversed(overrides.items()))
+        variables = ' '.join(f'{key}={escaped(value)}' for key, value in exported.items())
+        text = ''.join(sorted(letters - {'--no-print-directory'}))
+        if '--no-print-directory' in letters:
+            text += ' --no-print-directory'
+        if variables:
+            text += ' -- ' + variables
         result = super().__new__(cls, text)
-        result.letters, result.overrides = frozenset(letters), dict(overrides)
+        result.letters, result.overrides = frozenset(letters), exported
         return result
 
 
@@ -53,6 +59,8 @@ def inherited_flags(value: str | None, where: str) -> tuple[frozenset, dict]:
     letters = set(words[0]) if words and not words[0].startswith('-') else set()
     if letters - LETTERS or any(not re.fullmatch(r'--no-print-directory', w) for w in words[1 if letters else 0:]):
         raise Refusal(f'unmodelled MAKEFLAGS {value!r} at {where}')
+    if '--no-print-directory' in words:
+        letters.add('--no-print-directory')
     overrides = {}
     for word in tail.split():
         if '=' not in word or '\\' in word:
@@ -189,6 +197,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
     if dynamic(level) or not level.isdigit():
         raise Refusal(f'unmodelled MAKELEVEL {level!r} at {where}')
     runtime_directory = any(directory.is_relative_to(p) for p in audit.runtime_directories)
+    print_directory = int(level) > 0
     rest = iter(words[1:])
     for token in rest:
         if token in ('-C', '--directory', '-f', '--file'):
@@ -197,6 +206,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
                 raise Refusal(f'missing make option operand at {where}')
             audit.shape('make:option.' + ('directory' if token in ('-C', '--directory') else 'file'), where)
             if token in ('-C', '--directory'):
+                print_directory = True
                 runtime_directory |= dynamic(value)
                 directory = directory / value
             else:
@@ -208,6 +218,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
             value = token.split('=', 1)[1] if '=' in token else token[2:]
             audit.shape('make:option.' + ('directory' if token.startswith(('-C', '--directory=')) else 'file'), where)
             if token.startswith(('-C', '--directory=')):
+                print_directory = True
                 runtime_directory |= dynamic(value)
                 directory = directory / value
             else:
@@ -227,7 +238,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
         elif token in ('-s', '--no-print-directory', '-n', '-p', '-B'):
             # -p prints the rule database and then runs as usual, so it changes no command that runs.
             audit.shape(f'make:option.{token.lstrip("-")}', where)
-            letters |= {token[1]} if len(token) == 2 else set()
+            letters.add(token[1] if len(token) == 2 else token)
         elif re.fullmatch(r'-[sBnp]{2,}', token):
             # A bundle of flags that take no operand, as make reads `-np`: each letter as if given alone.
             audit.shape('make:option.bundle', where)
@@ -238,6 +249,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
             raise Refusal(f'unsupported make option {token!r} at {where}')
         elif re.match(r'^\w+=', token):
             key, value = token.split('=', 1)
+            value = value.lstrip(' \t')
             if key in SENSITIVE or key in UNMODELLED:
                 raise Refusal(f'uncensused Make override {key!r} at {where}')
             if not dynamic(token) and re.search(r'[$\\]', value):
@@ -264,6 +276,8 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
     if not path.resolve().is_relative_to(audit.root):
         raise Refusal(f'Makefile outside source tree at {where}')
     audit.shape('make:invocation' + ('.inherited-flags' if 'MAKEFLAGS' in audit.exported_env else ''), where)
+    if print_directory and not {'s', '--no-print-directory'} & letters:
+        letters.add('w')
     audit.makefile(path, targets, overrides, directory, (frozenset(letters), int(level)))
 
 
@@ -951,7 +965,7 @@ class Makefile:
     def walk(self, targets: list[str] | None) -> None:
         """Audit all suite recipes or the requested target closure."""
         key = (self.relative, str(self.directory), tuple(targets or []), targets is None,
-               tuple(sorted((k, v, dynamic(v)) for k, v in self.overrides.items())), self.audit.incoming_state())
+               tuple((k, v, dynamic(v)) for k, v in self.overrides.items()), self.audit.incoming_state())
         if key in self.audit.seen:
             return
         self.audit.seen.add(key)
