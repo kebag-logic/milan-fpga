@@ -905,4 +905,4 @@ No compiler change is required.
 
 The switch lane must pin CPython to 3.12.3 everywhere.
 Every workflow's suites must pass using these accepted versions.
-Hosted contexts and independent reviews remain mandatory.
+The signed local CI run and independent reviews remain mandatory.

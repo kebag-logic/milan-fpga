@@ -166,9 +166,10 @@ convert the PR back to draft before resuming exploratory work. The detailed
 scheduling and cancellation contract is in the
 [CI workflow policy](docs/testing/CI_WORKFLOWS.md).
 
-After each pushed PR head, start the repository-owned local replica before
-inspecting or polling the hosted run. An agent must use `act` instead of waiting
-for GitHub Actions to finish. From the candidate worktree, invoke the runner
+Local CI is mandatory. No PR is reviewed or merged without a signed local CI run
+at its current head, and a new push needs a new signed run. After each pushed PR
+head, start the repository-owned local replica; nobody waits for GitHub Actions.
+From the candidate worktree, invoke the runner
 from a separate, clean worktree at the live remote `dev` tip (the validation
 base; GitHub's recorded PR base oid is frozen at open and is not it):
 
@@ -178,11 +179,15 @@ python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-r
 
 Never execute the candidate's copy as the **host-side orchestrator**. The
 candidate copy may run its offline `--selftest` only inside the disposable CI
-job boundary; that does not grant it host or Docker authority. Select applicable
-fast workflows on a draft; the ready default runs all four. The command refuses
+job boundary; that does not grant it host or Docker authority. A draft may
+select workflows for quick feedback; review and merge accept only the default,
+which runs all four workflows and every matrix leg. The command refuses
 a dirty or mismatched candidate, records and rechecks the exact remote head,
-and forwards no host credential. Its result is local evidence only; protected
-hosted contexts continue in parallel and remain mandatory. The trust boundary,
+and forwards no host credential. The maintainers' signing tool signs the
+manifest it writes; the PR records the head, the manifest's SHA-256 and the
+result, and reviewers check that the signature verifies for that head. Hosted
+runs are informational and never replace it; the ruleset still requires its
+hosted contexts before GitHub enables the merge button. The trust boundary,
 bootstrap rule for a PR that introduces the runner, prerequisites, and failure
 semantics are in [Act-first local replication](docs/testing/CI_WORKFLOWS.md#act-first-local-replication).
 

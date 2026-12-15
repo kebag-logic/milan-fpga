@@ -9,6 +9,7 @@
 - **[Authoritative references](#authoritative-references)** — Requirements/specification clauses and docs.
 - **[How to get into the same state](#how-to-get-into-the-same-state)** — Copy-pasteable checkout/dependency/environment commands.
 - **[How to validate](#how-to-validate)** — Exact reviewer commands and expected result.
+- **[Local CI (mandatory)](#local-ci-mandatory)** — Head, signed manifest SHA-256 and result of the act run.
 - **[Known limitations / out of scope](#known-limitations--out-of-scope)** — What this deliberately does not do, and why.
 - **[Definition of Done](#definition-of-done)** — The merge bar from [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -50,6 +51,14 @@ External reviewer: `[R<n>]`
 
 Expected result / pass criteria:
 
+## Local CI (mandatory)
+
+<!-- No PR is reviewed or merged without a signed local CI run at its current head. Each push needs a new run; update these lines. Hosted runs are informational. -->
+
+- Head: `<full commit>`
+- Signed manifest SHA-256: `<sha256 of ci-manifest.json>`
+- Result: all workflows and matrix legs `success` | failed: <legs>
+
 ## Known limitations / out of scope
 
 - 
@@ -59,6 +68,7 @@ Expected result / pass criteria:
 - [ ] Linked Issue acceptance criteria are satisfied
 - [ ] New or changed behavior has self-checking tests
 - [ ] Required local verification bar passes
+- [ ] A signed local CI run (all four workflows, every matrix leg) names the current head, and its manifest SHA-256 and result are above
 - [ ] Self-test evidence is posted in a PR comment
 - [ ] No undocumented requirement or interface change remains
 - [ ] Internal cleared-context review is positive

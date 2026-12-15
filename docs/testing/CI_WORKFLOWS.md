@@ -20,8 +20,8 @@ install there fails at resolution.
 - **[One authoritative SHA](#one-authoritative-sha)** -- How every job of a run is pinned to one tree, what the workers record, what the aggregates refuse, and the gate that holds the files to this page.
 - **[Elaboration](#elaboration)** -- The two gate workers that install LiteX, check elaboration and run its simulations, and what makes the aggregate red.
 - **[Pull-request state](#pull-request-state)** -- How draft and ready states control hosted long jobs without changing local responsibilities.
-- **[Act-first local replication](#act-first-local-replication)** -- The required exact-head local response while hosted Actions runs in parallel.
-- **[Protected merge bar](#protected-merge-bar)** -- The active `dev` ruleset, its seven exact required contexts, and why its update policy is loose.
+- **[Act-first local replication](#act-first-local-replication)** -- The mandatory signed local run at every PR head; hosted runs are informational.
+- **[Protected merge bar](#protected-merge-bar)** -- The active ruleset on `dev` and `dev-soft-core`, its seven exact required contexts, and why its update policy is loose.
 - **[Issue closing on merge](#issue-closing-on-merge)** -- What `Closes #N` does now that `dev` is the default branch, and what still waits for containment.
 - **[Local commands](#local-commands)** -- The serial commands that remain the authoritative developer-side gates.
 - **[Failure and cancellation semantics](#failure-and-cancellation-semantics)** -- How missing artifacts, superseded commits, and resumed work are handled.
@@ -318,7 +318,7 @@ The merge train validates composition before every merge.
 Its current-dev candidate runs builder and full native banks.
 Those banks catch interactions with intervening base changes.
 Scope selection therefore need not charge those changes to PRs.
-The hosted required contexts and merge validation remain mandatory.
+The signed local CI run and merge validation remain mandatory.
 
 The scope self-test executes each workflow's actual shell body.
 It compares hosted merge checkouts with replay head checkouts.
@@ -2076,7 +2076,8 @@ Before marking a PR ready:
 1. run the applicable focused tests;
 2. run the complete local gates required by
    [CONTRIBUTING.md](../../CONTRIBUTING.md);
-3. post exact commands and results on the PR;
+3. post exact commands and results on the PR, with the signed local CI run's
+   head, manifest SHA-256 and result;
 4. ensure the current commit is the one intended for review.
 
 Marking the PR ready starts the hosted exhaustive jobs on that exact head. A
@@ -2098,9 +2099,20 @@ no skipped gate reads unless docs-check reads it too`.
 
 ## Act-first local replication
 
-After a PR head is pushed, an agent must use `act` instead of waiting for
-GitHub Actions to finish. Start the repository-owned runner immediately while
-the hosted workflows continue in parallel. The runner's validation base is the
+Local CI is mandatory. No PR is reviewed or merged without a signed local CI
+run at its current head:
+
+- the default run below replays all four workflows, every job and every matrix
+  leg, and writes `ci-manifest.json` (see [CI execution signatures](CI_SIGNATURE.md));
+- the maintainers' signing tool signs that manifest;
+- the PR records the head, the manifest's SHA-256 and the result;
+- a new push needs a new signed run;
+- reviewers check that the signature verifies and that the manifest names the
+  current head, and rerun the replay when in doubt;
+- hosted GitHub Actions runs are informational: nobody waits for them, and they
+  never replace the signed local run.
+
+After a PR head is pushed, start the repository-owned runner immediately. The runner's validation base is the
 live remote `refs/heads/dev` tip, resolved once at invocation: that is the
 commit the trusted worktree must be at, and the commit the fetch must return.
 GitHub's recorded PR base oid (`baseRefOid`) is frozen when the PR is opened
@@ -2746,11 +2758,11 @@ change the produced job set independently of that list and carrier. This retains
 GitHub's worker counts and avoids the negative `strategy.job-total`
 values produced by `act` 0.2.89 without a local workflow edit.
 
-Local success is early exact-head evidence, not a locally manufactured GitHub
-status. The runner does not publish commit statuses, and the seven hosted
-contexts in the protected merge bar below remain mandatory. Continue useful
-local validation or review while they run; do not spend the interval polling
-an unfinished hosted run.
+Local success is the exact-head evidence review and merge accept, not a locally
+manufactured GitHub status. The runner does not publish commit statuses. The
+[protected merge bar](#protected-merge-bar) still requires its seven hosted
+contexts before GitHub enables the merge button; nobody waits for them during
+review, and nobody polls an unfinished hosted run.
 
 ### Parallel replay slots
 
@@ -3254,8 +3266,8 @@ The offline self-test of the runner pins:
 
 ## Protected merge bar
 
-The active repository ruleset named `dev merge bar` applies only to
-`refs/heads/dev`. It has no bypass actor and enforces four rules:
+The active repository ruleset named `dev merge bar` applies to
+`refs/heads/dev` and `refs/heads/dev-soft-core`. It has no bypass actor and enforces four rules:
 
 - changes arrive through pull requests;
 - branch deletion is forbidden;
