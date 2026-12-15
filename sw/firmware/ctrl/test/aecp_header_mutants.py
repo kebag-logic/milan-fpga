@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """aecp_header_mutants.py - the AECP campaign's planted defects for the AECPDU header's decode (#891; IEEE
-1722.1-2021 9.2.1.1.5 and 9.2.1.1.6): the AEM command_type kept as 14 bits, at the command's dispatch and at an
+1722.1-2021 9.2.1.2): the AEM command_type kept as 14 bits, at the command's dispatch and at an
 availability probe's reply. aecp_mutants.py plants each row; each named check must fail on its own words."""
 
 AECP = 'aecp.c'

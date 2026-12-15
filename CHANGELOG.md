@@ -78,10 +78,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - That breaks 802.1AS-2011 10.3.10.2.1.
 - Each captured end of frame now releases the context.
 - The ROM, the ports and the parameters are unchanged.
-- The donor's engine phase 8q grades it.
-- Its mutation arm plants the defect.
-- 104 `tsn_fuzz` seeds carry such an Announce.
-- They failed before, and now pass.
+- All 104 cases containing a 67- or 68-octet Announce failed before the fix and now pass.
 
 ## Unreleased - model IDs follow descriptor bytes
 
@@ -102,7 +99,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 ## Unreleased - 15-bit command_type
 
 - Issue #891: split AECP decodes command_type as 15 bits.
-- The u bit precedes it (9.2.1.1.6).
+- The u bit precedes it (9.2.1.2).
 - Before, bit 14 was dropped: `0x4000` was taken as ACQUIRE_ENTITY.
 - Its response echoed `0x0000`, another command's type.
 - Such a command is now NOT_IMPLEMENTED.
@@ -114,61 +111,11 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Unreleased - AX7101 at 100 Mb/s
 
-- #1032: the AX7101 links at 100 or 1000 Mb/s.
-- Both are full duplex; half duplex is refused.
-- One fault case, below, publishes other modes.
-- At 100 Mb/s its GMII bus runs MII.
-- The published speed switches it, behind a reset window.
-- The datapath sees no link until the switch ends.
-- SRP admits at the published rate.
-- The gPTP plane takes the 100 Mb/s shape there.
-- Its 100 Mb/s pair is 1702 / 568 ns.
-- Its sum is measured through an inline tap.
-- Its zero: the tap's stated delay plus a cable term.
-- #1037 measures that zero through a direct cable.
-- The builder refuses an AX7101 config without the pair.
-- At 100 Mb/s an inline tap delays 832 ns.
-- asCapable through it needs a peer that compensates.
-- A MASTER-SLAVE fault flips the PHY's port type.
-- An inline tap's port faulted the default type.
-- `milan_phy` prints the PHY's registers and a reason.
-- With no PHY found, it answers at once.
-- Outside the fault case, a half-duplex link is a fault.
-- It is never published up.
-- The poll then writes register 4 again and restarts.
-- On a link published up, its loss replaces that restart.
-- So do THE OUTCOME's and BMCR's, though counted.
-- `renegotiations` counts judgements, not restarts taken.
-- A MASTER-SLAVE fault a readout takes is the poll's.
-- `milan_phy` is matched whole; a longer line is refused.
-- The plane's shape follows the published speed alone.
-- The MAC's mode differs for codes 0 and 3 up.
-- It also differs for codes 1 and 2 down.
-- The firmware publishes up codes 1 and 2 alone.
-- Every word it publishes down is 0.
-- So the plane's shape agrees with the MAC's mode.
-- That holds while two PHY reads return the PHY's value.
-- They are BMSR bit 8 and register 15 bit 13.
-- P42 sweeps registers 0, 5, 9, 10 and dropped writes.
-- Each poll while the advertisement is owed decides the class.
-- One acknowledged read without its bit is the fault case.
-- The PHY is then taken for a 10/100 PHY.
-- Its own resolution is published, 10 Mb/s up included.
-- That lasts until the next published link loss or arm.
-- One misread while verified is a second case.
-- It may hit register 1, 9, 10 or 15.
-- One wrong word follows: down, or 100 Mb/s up.
-- SRP admits at 100 Mb/s while that word stands.
-- A follow-up issue owns both fixes.
-- Builder gate 1i now holds the reset window too.
-- The 8x8 images ledger half a tile more.
-- `milan_dp`'s speedswitch leg runs the switch in the datapath.
-- `GPTP_LAT` and the ingress correction follow each published speed.
-- A published link-down keeps the last link's shape.
-- Seven planted defects each fail a named check.
-- The linkreset leg takes the export's switch parameters.
-- The bus-map arm runs THE SPEEDS' constant end to end.
-- The SoC's spelling, the generator, the image's bus.
+- #1032 adds full-duplex GMII at 1000 Mb/s and MII at 100 Mb/s on the AX7101.
+- The PHY poll confirms changed rates and holds the link down on inconsistent reads. Physical validation is tracked in #1054.
+- A rate change uses the link guard to reset the MAC and fence gPTP timestamps. An interrupted frame is discarded through its final beat.
+- SRP admits at the published rate. The 100 Mb/s ingress and egress corrections are 1702 ns and 568 ns. Direct-cable calibration is tracked in #1037.
+- The PHY changes port type after a MASTER-SLAVE fault. The console reports the negotiated registers and link-down reason.
 
 ## Unreleased - pins 3ce71b76 and a795471c
 

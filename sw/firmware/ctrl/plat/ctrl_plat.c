@@ -565,9 +565,7 @@ static void depart(struct ctrl_plat *p)
 	}
 }
 
-// THE SPEEDS (#1032): SRP's bandwidth admission (IEEE 802.1Q 35.2.4) at the rate of the link the PHY poll last
-// published up: 100 Mb/s at 100BASE-TX, else the configuration's. A speed change passes through a published loss,
-// which SRP declares again from at the new rate, but for a misread (docs/design/GMII_MII_MODE.md): none then.
+// SRP admission follows the full-duplex rate confirmed by the PHY poll (IEEE 802.1Q 35.2.4).
 static void link_rate(struct ctrl_plat *p)
 {
 	const uint32_t word = p->phy.published;

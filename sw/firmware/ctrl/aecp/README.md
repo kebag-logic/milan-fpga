@@ -51,7 +51,8 @@ consolidation remains owed while
 is open.
 
 The AEM command_type is the 15 bits after the u bit (IEEE 1722.1-2021
-9.2.1.1.6; #891). A command with bit 14 set is none this entity implements: it
+9.2.1.2, the AEM AECPDU format reference used by the local wire decoder).
+Under #891, a command with bit 14 set is none this entity implements: it
 is NOT_IMPLEMENTED with its own command_type echoed, and never taken as the
 command its low 14 bits name (`Core.ACommandTypeWithBit14SetIsAnsweredAsItself`).
 Only a response with u clear and command_type 3 answers an availability probe

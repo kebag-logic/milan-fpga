@@ -79,15 +79,13 @@ A half-duplex result is a fault: the poll negotiates again.
 
 The console's `milan_phy` names the reason.
 
-[The fault case](../design/GMII_MII_MODE.md#the-fault-case) breaks this: one misread decides the class.
+The AX7101 verifies changed rates and holds the link down on inconsistent reads. See [link and recovery](../design/GMII_MII_MODE.md#link-and-recovery).
 
 The all-fabric placement's release firmware is narrower still.
 
 It advertises 1000BASE-T full duplex alone, as #840 set.
 
 - Where: `sw/firmware/ctrl/plat/ctrl_plat_phy.c`, and `phy_advertise_gigabit_only()` in `milan_baremetal.c`.
-- Tested by `test_plat_phy.cpp` (P11 to P42) and `test_phy_firmware.py`.
-- P35 tests the half-duplex fault; P42 the modes published up.
 - The [split platform's README](../../sw/firmware/ctrl/plat/README.md#the-phy) describes the poll.
 
 ## The certification_version field

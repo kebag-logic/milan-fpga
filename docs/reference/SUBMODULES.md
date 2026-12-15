@@ -1183,41 +1183,9 @@ The generator's options are unchanged, so the builder is too.
 
 Its new ledger row repeats `3ce71b76`'s digest.
 
-The donor's engine phase 8q grades the fix.
+The parent drops one-octet frames at its ingress tap, covering the exception tracked in [gPTP #118](https://github.com/Mister-M-alt/FPGA-gPTP/issues/118).
 
-Its mutation arm plants the defect and each fix half.
-
-Round 2 holds a queued owner past a chaser.
-
-It plants a release armed at every end of frame.
-
-Its comment states a one-octet exception, [gPTP #118](https://github.com/Mister-M-alt/FPGA-gPTP/issues/118).
-
-A one-octet frame can release a context still owned.
-
-The plane's tap drops one ending on its first beat.
-
-So the parent never presents one to the engine.
-
-`gptp_shadow` grades that drop (`check_foreign_ethertype_and_runt_are_invisible`).
-
-The docs workflow's ratchets pass at this pin.
-
-PR 112's runner no longer exceeds them.
-
-The parent's `tsn_fuzz` grades the parent-visible result.
-
-At `3ce71b76`, 104 of its `fuzz_ptp` seeds failed.
-
-Each seed's storm carries a 67- or 68-octet Announce.
-
-At this pin those 104 pass.
-
-104 seeds that passed before still pass.
-
-Round 2's RTL equals `e5684935`'s once comments are stripped.
-
-The gates its difference reaches then run again.
+At `3ce71b76`, 104 cases containing a 67- or 68-octet Announce lost every subsequent Announce. All 104 pass at this pin. The other 104 cases continue to pass.
 
 The ROM ledger records current and earlier pins.
 

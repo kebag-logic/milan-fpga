@@ -1708,7 +1708,7 @@ TEST_F(Core, UnsupportedAndAcquire)
     }
 }
 
-// #891: the AEM command_type is the 15 bits after the u bit (IEEE 1722.1-2021 9.2.1.1.6). A command with bit 14 set
+// #891: the AEM command_type is the 15 bits after the u bit (IEEE 1722.1-2021 9.2.1.2). A command with bit 14 set
 // is none this entity implements, so it is NOT_IMPLEMENTED, its own command_type echoed, and never taken as the
 // command its low 14 bits name: 0x4024 is not REGISTER_UNSOLICITED_NOTIFICATION, nor 0x4000 ACQUIRE_ENTITY.
 TEST_F(Core, ACommandTypeWithBit14SetIsAnsweredAsItself)
@@ -1722,7 +1722,7 @@ TEST_F(Core, ACommandTypeWithBit14SetIsAnsweredAsItself)
 }
 
 // #891: a probe's reply is a solicited CONTROLLER_AVAILABLE response, u clear and command_type 3 in its 15 bits
-// (IEEE 1722.1-2021 9.2.1.1.5, 9.2.1.1.6); 0x4003 is another command_type's response and answers no probe.
+// (IEEE 1722.1-2021 9.2.1.2); 0x4003 is another command_type's response and answers no probe.
 TEST_F(Core, AProbeReplyIsCommandType3InFifteenBits)
 {
     register_controller();sent.clear();ms=42345;drain();ASSERT_EQ(sent.size(),1u);
