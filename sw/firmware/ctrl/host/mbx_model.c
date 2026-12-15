@@ -629,7 +629,8 @@ void mbx_model_reset(struct mbx_model *m)
 	// the far side is the harness's, not the fabric's: a reset keeps it, and a host's own rates
 	const struct mbx_model_far *far = m->far;
 	bool host_rates = m->rate_set == MBX_MODEL_RATE_SET;
-	uint16_t saved_burst_tokens[MBX_N_CH], saved_refill_ms[MBX_N_CH];
+	uint16_t saved_burst_tokens[MBX_N_CH];
+	uint16_t saved_refill_ms[MBX_N_CH];
 	memcpy(saved_burst_tokens, m->rate_burst, sizeof saved_burst_tokens);
 	memcpy(saved_refill_ms, m->rate_refill_ms, sizeof saved_refill_ms);
 	memset(m, 0, sizeof *m);

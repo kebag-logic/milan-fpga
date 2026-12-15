@@ -699,7 +699,9 @@ TEST_F(MaapHost, ModelHostRxFullOnlyForAnAdmissibleFrameWithoutRoom) {
     ASSERT_LT(stored, 4096u) << "the ring filled before the cap";
     EXPECT_GT(stored, 0u) << "the ring took frames";
     auto& ch = model.ch[MBX_CH_MAAP];
-    const auto drops = ch.rx_drop, rates = ch.rate_drop, mism = model.filter_mismatch;
+    const auto drops = ch.rx_drop;
+    const auto rates = ch.rate_drop;
+    const auto mism = model.filter_mismatch;
     (void)mbx_model_rx_full(&model, f.data(), f.size(), 0);
     (void)mbx_model_rx_full(&model, refused.data(), refused.size(), 0);
     EXPECT_EQ(ch.rx_drop, drops) << "the query has no side effects";
