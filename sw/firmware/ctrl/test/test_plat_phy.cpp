@@ -1802,6 +1802,17 @@ TEST_F(PlatPhy, ChangedPagesRequireASecondResolution) {
     EXPECT_EQ(peer.word, kGigFull) << "one changed partner page cannot select the MAC speed";
     next();
     EXPECT_EQ(peer.word, kGigFull);
+
+    // From link down, two different up words cannot establish either rate.
+    arm(kBus100);
+    for (unsigned i = 0; i < 64 && phy.candidate == 0u; ++i) call(now);
+    ASSERT_EQ(phy.candidate, kGigFull);
+    ASSERT_EQ(peer.word, 0u);
+    peer.regs[10] = 0;
+    (void)poll(now);
+    EXPECT_EQ(peer.word, 0u) << "disagreeing resolutions cannot bring a down link up";
+    next();
+    EXPECT_EQ(peer.word, kFull100) << "two agreeing reads establish the new rate";
 }
 
 }  // namespace
