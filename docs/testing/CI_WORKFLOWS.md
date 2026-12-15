@@ -3553,7 +3553,10 @@ The collector outage budget is not normal-run duration evidence.
 Hosted job spans and runner-capacity contention still require coordinating readback.
 
 Each worker records the source gate IDs and the actual step outcomes reported
-by the workflow runtime. The aggregate recomputes the inventory from the same
+by the workflow runtime. Each worker includes its run attempt in the artifact
+name and publishes that attempt as a job output. On a partial rerun the aggregate
+downloads each dependency's own receipt, including those from workers that
+succeeded in an earlier attempt. The aggregate recomputes the inventory from the same
 template and requires its exact union, with each gate executed once. Receipts
 bind the full head, tree and template digest. The existing documentation-only
 elaboration skip remains valid only with a recorded false scope and matching

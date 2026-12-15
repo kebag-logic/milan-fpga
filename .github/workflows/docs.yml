@@ -115,6 +115,8 @@ jobs:
   docs-gates-0:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -467,7 +469,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-0-${{ github.sha }}
+          name: gate-docs-0-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
         id: ci_step_55
@@ -494,6 +496,8 @@ jobs:
   docs-gates-1:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -612,7 +616,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-1-${{ github.sha }}
+          name: gate-docs-1-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
@@ -641,6 +645,8 @@ jobs:
   docs-gates-2:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -759,7 +765,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-2-${{ github.sha }}
+          name: gate-docs-2-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
@@ -788,6 +794,8 @@ jobs:
   docs-gates-3:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -920,7 +928,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-3-${{ github.sha }}
+          name: gate-docs-3-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
         id: ci_step_18
@@ -947,6 +955,8 @@ jobs:
   docs-gates-4:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1063,7 +1073,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-4-${{ github.sha }}
+          name: gate-docs-4-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
         id: ci_step_16
@@ -1140,26 +1150,54 @@ jobs:
         run: |
           python3 -m pip install --quiet --require-hashes --no-deps -r ci/requirements-evidence.txt
         id: ci_step_4
-      - name: Download executed gate outcomes
+      - name: Download executed gate outcomes for docs-gates-0
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          pattern: gate-docs-*-${{ github.sha }}
-          path: ${{ runner.temp }}/gate-results
+          name: gate-docs-0-${{ github.sha }}-attempt-${{ needs.docs-gates-0.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-0
         id: ci_step_5
+      - name: Download executed gate outcomes for docs-gates-1
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-1-${{ github.sha }}-attempt-${{ needs.docs-gates-1.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-1
+        id: ci_step_6
+      - name: Download executed gate outcomes for docs-gates-2
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-2-${{ github.sha }}-attempt-${{ needs.docs-gates-2.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-2
+        id: ci_step_7
+      - name: Download executed gate outcomes for docs-gates-3
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-3-${{ github.sha }}-attempt-${{ needs.docs-gates-3.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-3
+        id: ci_step_8
+      - name: Download executed gate outcomes for docs-gates-4
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-4-${{ github.sha }}-attempt-${{ needs.docs-gates-4.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-4
+        id: ci_step_9
       - name: Require every gate exactly once
         env:
           CI_GATE_NEEDS: ${{ toJSON(needs) }}
         run: |
           python3 scripts/ci_gate_receipts.py verify --workflow docs --root "$RUNNER_TEMP/gate-results" --head "$GITHUB_SHA" --output "$RUNNER_TEMP/gate-union.json"
-        id: ci_step_6
+        id: ci_step_10
       - name: Upload verified gate union
         uses: actions/upload-artifact@v4
         with:
           name: gate-union-docs-${{ github.sha }}
           path: ${{ runner.temp }}/gate-union.json
           if-no-files-found: error
-        id: ci_step_7
+        id: ci_step_11
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
