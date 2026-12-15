@@ -72,7 +72,7 @@ def _normpath(value: str) -> str:
 def normalize(value: str, root: Path) -> str:
     """Replace leading path components, including compiler include operands and a quoted or assigned value
     (`-GNAME="<checkout>/file"`), so no table form holds the host's checkout location (#838)."""
-    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+)|(?<=[="\']))' + re.escape(str(root)) + r'(?=/|$)'
+    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+)|(?<=[="\']))' + re.escape(str(root)) + r"(?=[/'\"]|$)"
     result = re.sub(pattern, lambda match: match[1] + '${CHECKOUT}', value)
     return Runtime(result) if isinstance(value, Runtime) else result
 
@@ -109,22 +109,27 @@ def word(value: dict) -> str:
     raise Refusal(f'unsupported shell word node {kind!r}')
 
 
-def binding(census: dict) -> str:
+# Inputs copied from the checkout into every differential fixture.
+FIXTURE_INPUTS = ('command-table.json', 'sources.lock.json', 'syntax-census.json', 'make-builtins.json')
+
+
+def binding(root: Path) -> str:
     """Identify the walker, its fixtures and the complete census a differential receipt measured."""
     here = Path(__file__).resolve().parent
     files = {name: hashlib.sha256((here / name).read_bytes()).hexdigest() for name in BOUND}
-    return hashlib.sha256(json.dumps({'files': files, 'census': census},
+    inputs = {name: sha256(root / 'ci/image' / name) for name in FIXTURE_INPUTS}
+    return hashlib.sha256(json.dumps({'files': files, 'inputs': inputs},
                                      sort_keys=True).encode()).hexdigest()
 
 
-def receipt_error(root: Path, census: dict, receipt: dict) -> str | None:
+def receipt_error(root: Path, receipt: dict) -> str | None:
     """Validate the semantic inputs and reference image shared by both receipt consumers."""
     lock = json.loads((root / 'ci/image/image.lock.json').read_text())
     digest = lock['image_digest']
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest) or receipt.get('image') != digest:
         return 'differential receipt image differs from the locked manifest'
-    if receipt.get('binding') != binding(census):
-        return 'differential receipt does not match the walker, fixtures and census'
+    if receipt.get('binding') != binding(root):
+        return 'differential receipt does not match the walker, fixtures and fixture inputs'
     return None
 
 
@@ -180,7 +185,7 @@ class Audit(PythonWalk):
         receipt_path = root / RECEIPT
         receipt = json.loads(receipt_path.read_text())
         self.inputs[str(RECEIPT)] = sha256(receipt_path)
-        if error := receipt_error(root, self.census, receipt):
+        if error := receipt_error(root, receipt):
             raise Refusal(error)
         results = receipt.get('fixtures', {})
         # Resolution shapes resolve identically or as located residue; detection shapes refuse
@@ -510,8 +515,7 @@ class Audit(PythonWalk):
             rest = rest[2:]
         elif rest[:2] == ['-euo', 'pipefail']:
             rest = rest[2:]
-        elif rest[:1] == ['-e'] and len(rest) == 2:
-            # `bash -e SCRIPT`, as the differential harness runs each fixture: errexit, then a script.
+        elif rest[:1] == ['-e']:
             self.shape('cmd:shell.errexit', where)
             rest = rest[1:]
         if rest[:1] == ['-c'] and len(rest) == 2 and isinstance(rest[1], Runtime):

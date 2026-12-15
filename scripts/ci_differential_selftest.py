@@ -43,6 +43,8 @@ def main() -> int:
     assert ci_differential.check() == 0
     quoted = "-GNAME='/checkout/f'"
     assert ci_command_table.normalize(quoted, Path('/checkout')) == "-GNAME='${CHECKOUT}/f'"
+    for quote in ("'", '"'):
+        assert ci_command_table.normalize(f"{quote}/checkout{quote}", Path('/checkout')) == f"{quote}${{CHECKOUT}}{quote}"
     assert ci_command_table.GATE
     census = json.loads(ci_differential.CENSUS.read_text())['shapes']
     used = ci_differential.tree_shapes()
@@ -65,6 +67,23 @@ def main() -> int:
         receipt = json.loads(receipt_path.read_text())
         temporary = receipt['fixtures']['bash-trap-runtime']['real']
         assert temporary == [{'argv': ['zz_probe', '<temporary-1>'], 'directory': '.'}], temporary
+        assert receipt['fixtures']['cmd-shell-errexit-script']['statuses'] == [0, 1]
+        assert receipt['fixtures']['bash-export-local']['real'] == [{'argv': ['zz_probe', ''], 'directory': '.'}]
+        for filename in ('make-builtins.json', 'command-table.json', 'sources.lock.json'):
+            path = root / 'ci/image' / filename
+            original = path.read_text()
+            changed = json.loads(original)
+            if filename == 'make-builtins.json':
+                changed['variables']['D'] = {'flavor': 'recursive', 'value': 'changed'}
+            elif filename == 'command-table.json':
+                del changed['commands']['echo']
+            else:
+                changed['host_tools']['shfmt']['sha256'] = '0' * 64
+            path.write_text(inventory.serialized(changed))
+            result = derive(root, 'echo okay\n')
+            assert result.startswith('2:') and 'receipt does not match' in result, result
+            assert ci_differential.check(root) == 1, filename
+            path.write_text(original)
         census_path = root / 'ci/image/syntax-census.json'
         original = census_path.read_text()
         changed = json.loads(original)

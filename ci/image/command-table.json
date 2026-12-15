@@ -19946,7 +19946,7 @@
     "scripts/act_ci.py": {
       "class": "reviewed non-installing",
       "reason": "Validation self-test uses local sockets and subprocess fixtures; host orchestration installs no tools.",
-      "sha256": "caf47117f8dfd8bacc67c96b53b7c6a6c10045f5cf24b120e3808e9f63dac143"
+      "sha256": "0c50b780c4b2d5d3461678fd269b5a917858b403f95bb512f5fc71643f4c1355"
     },
     "scripts/check_archive.py": {
       "class": "reviewed non-installing",
@@ -20061,12 +20061,12 @@
     "scripts/ci_command_table.py": {
       "class": "reviewed non-installing",
       "reason": "The inventory walker: classifies literal CI commands against this table, parsing shell with the pinned shfmt it runs; installs nothing.",
-      "sha256": "3b78f95c92f13932ceac2970ef509802093b52a5be5da9d1e26459c541847037"
+      "sha256": "26865a9f0fdef8e379370a7c5cfd46ce5ab5ac679cfb2f13024eb8ef029b3e85"
     },
     "scripts/ci_differential.py": {
       "class": "reviewed non-installing",
       "reason": "The differential harness: --check reads the committed receipt; --run, in the CI image only, runs each fixture's real tool under bash -e with stub sentinels; installs nothing.",
-      "sha256": "cc1eaafa92394c6e3c8c8f2a0ded01e04d7dc7e6098ec5a0731739135ba6c2b1"
+      "sha256": "48349e6395d6143cf2689fb03438812439b87f39d3cb9d008d620f1199cced2c"
     },
     "scripts/ci_fail_fast.py": {
       "class": "reviewed non-installing",
@@ -20091,7 +20091,7 @@
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for the generated gate workflows: runs the budget step text and local make recipes with stand-in compilers; installs nothing.",
-      "sha256": "d303fcbe2d8e2b797faba244e92a07b11500e70f2a2ed30bd04df66965d87a36"
+      "sha256": "7ac058a948e2ea1e893ea61c9b251b9894e1216e2ac9f38eff83c8c64b323329"
     },
     "scripts/ci_install_cache.py": {
       "class": "installer",
@@ -20134,7 +20134,7 @@
     "scripts/ci_make_walk.py": {
       "class": "reviewed non-installing",
       "reason": "The inventory walker's Make reader: reads Makefiles and expands their globs, running no make or shell command; installs nothing.",
-      "sha256": "0d7ea70f605d8235e089c468d92073477768a47da49f891ec9f61c448101eea2"
+      "sha256": "2cdeb80c9311250c1a7c2c1a8c8dd6a175c8e98c4c0812066e758d614627c057"
     },
     "scripts/ci_runtime_evidence.py": {
       "class": "reviewed non-installing",
@@ -20182,7 +20182,7 @@
     "scripts/ci_syntax.py": {
       "class": "reviewed non-installing",
       "reason": "The inventory walker's syntax census: reads the builtins module's names and the parsed trees; runs nothing; installs nothing.",
-      "sha256": "ffc2b392e886d0a2196a6191123bcb3cc78eec437b3fdd026e75e7da15e79259"
+      "sha256": "0520ba0d6335bba097ab5dc745a1644503a4f63ebc237b328943f5fb5b9250e4"
     },
     "scripts/ci_workflow_plan.py": {
       "class": "reviewed non-installing",
@@ -20297,7 +20297,7 @@
     "scripts/run_litex_sims.sh": {
       "class": "reviewed non-installing",
       "reason": "Validation driver: runtime test directories and function arguments install no tools.",
-      "sha256": "25cfdff483e544bed60156723021fcaba49ee1b94f46cb534f5d8a063102be88"
+      "sha256": "dbdd29d99912664d1df922aa4f0e34674bfe515f5fa37b3973c3830379b1e2c3"
     },
     "scripts/shape_consumer_inventory.py": {
       "class": "reviewed non-installing",
@@ -20452,7 +20452,7 @@
     "sw/litex/patches/apply.sh": {
       "class": "reviewed non-installing",
       "reason": "Validation driver: runtime test directories and function arguments install no tools.",
-      "sha256": "ca6f1708b098058cc634cce8e5d67599b023d6ae1feb84ddcbb6abb0dc3e6f20"
+      "sha256": "4deceb61ab0f0b881dde6471e1f8a876b866bb7a8bc45a17cafcaf1f63276745"
     },
     "sw/litex/platforms/alinx_ax7101.py": {
       "class": "reviewed non-installing",
@@ -20542,7 +20542,7 @@
     "syn/yosys/run.sh": {
       "class": "reviewed non-installing",
       "reason": "Validation driver: runtime test directories and function arguments install no tools.",
-      "sha256": "c8a19f27e54a91d8196225cc9e142e8948173f4b503d5f8a293afc25078ae94b"
+      "sha256": "5d631a3e5092e897ed73345cc0119fb5408508826f231599f604bb43e322b35b"
     },
     "tb/verilator/aaf/start_mutants.py": {
       "class": "reviewed non-installing",
@@ -20752,7 +20752,7 @@
     "tb/verilator/milan_dp/test_sim_pool.py": {
       "class": "reviewed non-installing",
       "reason": "The milan_dp leg runner's tests: run sim_pool.py on real fake-leg processes and make -n over the suite's Makefile (#720); installs nothing.",
-      "sha256": "0c9ccad61a6a299c676985db484b8c8f03ee7f2a581bfd9b99768d0f1d01b793"
+      "sha256": "cb942e62e82d2764c1c061d5b4998f351858c6ac8ce1eb8fd0f155ce852594f3"
     },
     "tb/verilator/milan_dp/test_sim_pool_backpressure.py": {
       "class": "reviewed non-installing",
