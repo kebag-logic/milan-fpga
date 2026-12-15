@@ -142,11 +142,10 @@ def defects(kind: Callable[..., T]) -> tuple[T, ...]:
 def planter(kind: Callable[..., T]) -> Callable[..., T]:
     """The defect builder the tables use: one defect, its suite read off its test's name, planted at 8x8/2if by the
     two-interface campaign."""
-    def d(name: str, test: str, old: str, new: str, needle: str, path: str = "srp/srp_mbx.c",
-          passing_test: str = "") -> T:
+    def d(name: str, test: str, old: str, new: str, needle: str, **options: str) -> T:
         """One defect, its suite read off its test's name, planted at 8x8/2if by the two-interface campaign."""
-        return kind(name, test, old, new, needle, path=path, suite=COMPOSED if test.startswith("SrpGate.") else SUITE,
-                    entity=ENTITY, passing_test=passing_test)
+        return kind(name, test, old, new, needle, suite=COMPOSED if test.startswith("SrpGate.") else SUITE,
+                    entity=ENTITY, **options)
     return d
 
 
