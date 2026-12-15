@@ -451,10 +451,8 @@ def build_verilog(shape: str = "gmii") -> str:
         link_up = Signal(name="link_up")
         speed = Signal(2, name="speed")
         full_duplex = Signal(name="full_duplex")
-        grant = Signal(name="grant")
-        busy = Signal(name="busy")
-        mode = MilanMACMode(link_up, speed, full_duplex=full_duplex, grant=grant, guard_busy=busy)
-        pins = {link_up, speed, full_duplex, grant, busy, mode.mii, mode.mode_rst,
+        mode = MilanMACMode(link_up, speed, full_duplex=full_duplex)
+        pins = {link_up, speed, full_duplex, mode.grant, mode.busy, mode.mii, mode.mode_rst,
                 mode.mode_reinit, mode.guard_request, mode.link_up_o}
         rtl += str(convert(mode, ios=pins, name="mac_mode"))
     return rtl

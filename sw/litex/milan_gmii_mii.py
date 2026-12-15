@@ -153,10 +153,12 @@ class MilanPHYGMIIMII(LiteXModule):
 class MilanMACMode(LiteXModule):
     """Request a guard episode, then switch the clock inside its acknowledged hold."""
 
-    def __init__(self, link_up, speed, phase=4096, *, full_duplex, grant, guard_busy):
+    def __init__(self, link_up, speed, phase=4096, *, full_duplex):
         self.mii = Signal()
         self.mode_rst = Signal()
         self.mode_reinit = Signal()
+        self.grant = Signal()
+        self.busy = Signal()
         self.guard_request = Signal()
         self.link_up_o = Signal()
         supported = Signal()
@@ -170,7 +172,7 @@ class MilanMACMode(LiteXModule):
             self.guard_request.eq((want != self.mii) | self.mode_rst),
         ]
         self.sync += If(count == 0,
-                        If(grant & (want != self.mii), target.eq(want), count.eq(3 * phase)),
+                        If(self.grant & (want != self.mii), target.eq(want), count.eq(3 * phase)),
                      ).Else(
                         count.eq(count - 1),
                         If(count == 2 * phase, self.mii.eq(target)),
@@ -178,5 +180,5 @@ class MilanMACMode(LiteXModule):
         self.comb += [
             self.mode_rst.eq(count > phase),
             self.mode_reinit.eq(count != 0),
-            self.link_up_o.eq(supported & ~guard_busy & (count == 0) & (want == self.mii)),
+            self.link_up_o.eq(supported & ~self.busy & (count == 0) & (want == self.mii)),
         ]

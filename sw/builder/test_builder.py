@@ -18368,7 +18368,7 @@ def test_mii_latency_pair_gate_bites() -> None:
 MODE_WIRING = (
     ("the mode request crosses into the guard domain", "call",
      "MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)"),
-    ("the guard grant returns to the controller", "call", "MultiReg(mode_grant, grant_sys)"),
+    ("the guard grant returns to the controller", "call", "MultiReg(mode_grant, self.mode.grant)"),
     ("the PHY stage's mode", "eq", "self.mii_mode.eq(self.mode.mii)"),
     ("the datapath's link", "assign", "link_up_src = self.mode.link_up_o"),
     ("the mode change's reset at the PHY stage", "ext_reset", "self.eth_rst | self.mode_rst"),
@@ -18389,7 +18389,8 @@ MODE_WIRING = (
 MODE_WIRING_MUTATIONS = (
     ("MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)",
      "MultiReg(self.mode.guard_request, mode_request)", "the mode request crosses into the guard domain"),
-    ("MultiReg(mode_grant, grant_sys)", "MultiReg(self.eth_rst, grant_sys)", "the guard grant returns to the controller"),
+    ("MultiReg(mode_grant, self.mode.grant)", "MultiReg(self.eth_rst, self.mode.grant)",
+     "the guard grant returns to the controller"),
     ("                self.mii_mode.eq(self.mode.mii),\n", "", "the PHY stage's mode"),
     ("            link_up_src = self.mode.link_up_o\n", "", "the datapath's link"),
     ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)",

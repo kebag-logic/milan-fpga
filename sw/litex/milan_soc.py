@@ -2158,12 +2158,9 @@ class MilanMAC(LiteXModule):
         if phy_model == "gmii_mii":
             # Request and grant stay asserted across the asynchronous round trip.
             from milan_gmii_mii import MilanMACMode
-            grant_sys = Signal()
-            busy_sys = Signal()
-            self.specials += [MultiReg(mode_grant, grant_sys), MultiReg(self.reinit, busy_sys)]
             self.mode = MilanMACMode(self.link_status.fields.link_up, self.link_status.fields.speed,
-                                     _MAC_MODE_RST_CYC, full_duplex=self.link_status.fields.full_duplex,
-                                     grant=grant_sys, guard_busy=busy_sys)
+                                     _MAC_MODE_RST_CYC, full_duplex=self.link_status.fields.full_duplex)
+            self.specials += [MultiReg(mode_grant, self.mode.grant), MultiReg(self.reinit, self.mode.busy)]
             self.specials += MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)
             self.comb += [
                 self.mii_mode.eq(self.mode.mii),
