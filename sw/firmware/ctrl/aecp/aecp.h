@@ -362,6 +362,13 @@ struct aecp {
 	// of type t.
 	struct aecp_run runs[AECP_INDEXED_CONFIGURATIONS][AECP_DESCRIPTOR_TYPES];
 	uint16_t awaited; // the events whose snapshot awaits its frame's completion, the list aecp_tx_complete walks
+	// Fits one rollback slot: SET_CONTROL commits/undoes timer and value together.
+	struct {
+		uint32_t deadline;
+		uint16_t index;
+		bool armed;
+	} identify_timer;
+	bool local_identify; // local notice waits for the face commit before fan-out
 	// On a line of the data cache: what a recipient changes of a frame stays in one, which the record mover's read
 	// takes back from the cache each frame (#665).
 	AECP_LINE uint8_t response[AECP_FRAME_BYTES];
@@ -370,13 +377,6 @@ struct aecp {
 	unsigned recipient;
 	bool response_owed;
 	bool notify;
-	// Fits one rollback slot: SET_CONTROL commits/undoes timer and value together.
-	struct {
-		uint32_t deadline;
-		uint16_t index;
-		bool armed;
-	} identify_timer;
-	bool local_identify; // local notice waits for the face commit before fan-out
 	// The owed-notice queue (#894): its oldest entry, its count and how far the oldest's walk of the recipients is.
 	uint8_t owed_head;
 	uint8_t owed_count;
