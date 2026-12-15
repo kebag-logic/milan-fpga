@@ -16,7 +16,7 @@ script a change adds is declared the same way, as a reviewed non-installing scri
 pinned at its bytes; one that installs anything is not this tool's to declare.
 
 Input: the table and the scripts it names, under --root (the checkout by default).
-Output: --list prints one STALE or MISSING line per row and exits 1 if there is any;
+Output: --list prints one STALE, MISSING or INVALID line per affected row and exits 1 if there is any;
 --repin, --drop, --reason and --declare rewrite the table and print what they changed.
 
 Usage:
@@ -43,26 +43,31 @@ from ci_tool_inventory import serialized
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check_path(root: Path, name: str) -> None:
+def check_path(root: Path, name: str) -> Path:
     """A pin names a canonical relative path whose target belongs to this checkout."""
     path = Path(name)
+    resolved = (root / path).resolve()
     if (path.is_absolute() or path.as_posix() != name or name in ("", ".") or ".." in path.parts
-            or not (root / path).resolve().is_relative_to(root.resolve())):
+            or not resolved.is_relative_to(root.resolve())):
         raise ValueError(f"not a repository-relative script: {name!r}")
+    return resolved
 
 
-def drifted(root: Path) -> tuple[list[str], list[str]]:
-    """The declared scripts whose bytes changed, and those that no longer exist."""
-    scripts = json.loads((root / TABLE).read_text())["scripts"]
-    stale, missing = [], []
+def drifted(root: Path) -> tuple[list[str], list[str], list[str]]:
+    """Collect changed scripts, absent scripts and invalid row names."""
+    scripts = json.loads(check_path(root, TABLE.as_posix()).read_text())["scripts"]
+    stale, missing, invalid = [], [], []
     for name, row in sorted(scripts.items()):
-        check_path(root, name)
-        path = root / name
+        try:
+            path = check_path(root, name)
+        except ValueError:
+            invalid.append(name)
+            continue
         if not path.is_file():
             missing.append(name)
         elif row["sha256"] != sha256(path):
             stale.append(name)
-    return stale, missing
+    return stale, missing, invalid
 
 
 def missing_message(root: Path, name: str) -> str:
@@ -81,7 +86,8 @@ def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, st
     """Declare `declare`, re-pin `repin` at their bytes, remove `drop` and set `reasons`; refuse a name the
     table does not declare (or, to declare, one it does or that is absent), a re-pin of a missing script, a
     drop of one that exists and an empty reason."""
-    table = json.loads((root / TABLE).read_text())
+    path = check_path(root, TABLE.as_posix())
+    table = json.loads(path.read_text())
     scripts = table["scripts"]
     for name in set(scripts).union(repin, drop, reasons or {}, declare or {}):
         check_path(root, name)
@@ -106,7 +112,7 @@ def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, st
             raise ValueError(f"cannot drop {name!r}: not a declared script that is gone")
         del scripts[name]
         changes.append(f"dropped {name}")
-    (root / TABLE).write_text(serialized(table))
+    path.write_text(serialized(table))
     return changes
 
 
@@ -122,7 +128,7 @@ def selftest() -> int:
             "gone.py": {**row, "sha256": "0" * 64}}}))
         (root / "kept.py").write_text("print('after')\n")
         checks = [("a changed script is stale and a deleted one missing",
-                   drifted(root) == (["kept.py"], ["gone.py"]))]
+                   drifted(root) == (["kept.py"], ["gone.py"], []))]
         for what, repin, drop in (("re-pinning a missing script", ["gone.py"], []),
                                   ("dropping a script that exists", [], ["kept.py"])):
             try:
@@ -150,7 +156,7 @@ def selftest() -> int:
                        json.loads((root / TABLE).read_text())["scripts"]["added.py"]
                        == {**row, "reason": "prints a word", "sha256": sha256(root / "added.py")}))
         rewrite(root, ["kept.py"], ["gone.py"], {"kept.py": "prints a word"})
-        checks.append(("after --repin and --drop nothing has drifted", drifted(root) == ([], [])))
+        checks.append(("after --repin and --drop nothing has drifted", drifted(root) == ([], [], [])))
         checks.append(("--reason rewrote the row's reason and kept its class",
                        json.loads((root / TABLE).read_text())["scripts"]["kept.py"]
                        == {**row, "reason": "prints a word", "sha256": sha256(root / "kept.py")}))
@@ -171,7 +177,9 @@ def selftest() -> int:
                 (checkout / TABLE).write_text(serialized({"scripts": rows}))
                 try:
                     if operation == "list":
-                        drifted(checkout)
+                        refused = drifted(checkout)[2] == [name]
+                        checks.append((f"list reports invalid path {name!r}", refused))
+                        continue
                     elif operation == "repin":
                         rewrite(checkout, [name], [])
                     else:
@@ -181,6 +189,26 @@ def selftest() -> int:
                 else:
                     refused = False
                 checks.append((f"{operation} refuses non-repository path {name!r}", refused))
+        names = ["../one", "./two", "missing"]
+        (checkout / TABLE).write_text(serialized({"scripts": dict.fromkeys(names, row)}))
+        checks.append(("all invalid and missing names are listed together",
+                       drifted(checkout) == ([], ["missing"], names[:2])))
+        # A dangling target makes an attempted read observable without accessing another file.
+        for component in (TABLE, TABLE.parent):
+            linked = root / ("linked-" + component.name)
+            link = linked / component
+            link.parent.mkdir(parents=True)
+            link.symlink_to(root / "absent", target_is_directory=component == TABLE.parent)
+            for operation in (drifted, lambda tree: rewrite(tree, [], [])):
+                try:
+                    operation(linked)
+                except ValueError as error:
+                    refused = "repository-relative" in str(error)
+                except OSError:
+                    refused = False
+                else:
+                    refused = False
+                checks.append((f"{operation.__name__} validates {component} before opening the table", refused))
     for what, passed in checks:
         print(f"[{'PASS' if passed else 'FAIL'}] {what}")
     failed = sum(not passed for _what, passed in checks)
@@ -193,7 +221,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=ROOT)
     modes = parser.add_mutually_exclusive_group(required=True)
-    modes.add_argument("--list", action="store_true", help="print every stale and missing row")
+    modes.add_argument("--list", action="store_true", help="print every stale, missing and invalid row")
     modes.add_argument("--repin", nargs="+", metavar="PATH", help="re-pin these rows at their bytes")
     modes.add_argument("--drop", nargs="+", metavar="PATH", help="remove these rows of scripts that are gone")
     modes.add_argument("--reason", nargs=2, metavar=("PATH", "TEXT"),
@@ -206,13 +234,15 @@ def main() -> int:
         return selftest()
     try:
         if args.list:
-            stale, missing = drifted(args.root)
+            stale, missing, invalid = drifted(args.root)
+            for name in invalid:
+                print(f"INVALID: {name!r}")
             for name in stale:
                 print(f"STALE: {name}")
             for name in missing:
                 print(missing_message(args.root, name))
             print(f"command table: {len(stale)} stale, {len(missing)} missing")
-            return 1 if stale or missing else 0
+            return 1 if stale or missing or invalid else 0
         changes = rewrite(args.root, args.repin or [], args.drop or [], dict([args.reason]) if args.reason else None,
                           dict([args.declare]) if args.declare else None)
     except ValueError as error:
