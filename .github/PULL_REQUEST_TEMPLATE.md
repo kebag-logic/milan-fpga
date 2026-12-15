@@ -3,15 +3,15 @@
 
 ## Contents
 
-- **[Status](#status)** — Green/WIP/blocked, test tally, and `branch` -> `dev`.
-- **[Linked Issue / roles](#linked-issue--roles)** — Public task, executor, and independent reviewers.
-- **[Description](#description)** — What changed and why.
-- **[Authoritative references](#authoritative-references)** — Requirements/specification clauses and docs.
-- **[How to get into the same state](#how-to-get-into-the-same-state)** — Copy-pasteable checkout/dependency/environment commands.
-- **[How to validate](#how-to-validate)** — Exact reviewer commands and expected result.
-- **[Local CI (mandatory)](#local-ci-mandatory)** — Head, signed manifest SHA-256 and result of the act run.
-- **[Known limitations / out of scope](#known-limitations--out-of-scope)** — What this deliberately does not do, and why.
-- **[Definition of Done](#definition-of-done)** — The merge bar from [CONTRIBUTING.md](../CONTRIBUTING.md).
+- **[Status](#status)** -- Green/WIP/blocked, test tally, and `branch` -> `dev`.
+- **[Linked Issue / roles](#linked-issue--roles)** -- Public task, executor, and independent reviewers.
+- **[Description](#description)** -- What changed and why.
+- **[Authoritative references](#authoritative-references)** -- Requirements/specification clauses and docs.
+- **[How to get into the same state](#how-to-get-into-the-same-state)** -- Copy-pasteable checkout/dependency/environment commands.
+- **[How to validate](#how-to-validate)** -- Exact reviewer commands and expected result.
+- **[Local CI (mandatory)](#local-ci-mandatory)** -- Head, signed manifest SHA-256 and result of the act run.
+- **[Known limitations / out of scope](#known-limitations--out-of-scope)** -- What this deliberately does not do, and why.
+- **[Definition of Done](#definition-of-done)** -- The merge bar from [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Status
 
