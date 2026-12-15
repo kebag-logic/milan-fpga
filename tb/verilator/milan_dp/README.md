@@ -53,13 +53,9 @@ Normal runs replay every byte, including through pipes.
 Linux subreaper support is required before any child starts.
 Run one suite invocation per working directory.
 
+Run the bounded datapath controls from the repository root. The control executable’s help lists individual selections.
+
 ```sh
-make -C tb/verilator/milan_dp run SIM_JOBS=1 VERILATOR_JOBS=8
-make -C tb/verilator/milan_dp run SIM_JOBS=2 VERILATOR_JOBS=8
-python3 tb/verilator/milan_dp/test_sim_pool.py
-python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
-python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py --list
-python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py --control make-copy-normal-drain
 scripts/run_sim_pool_tests.sh
 ```
 

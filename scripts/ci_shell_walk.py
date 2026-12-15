@@ -80,7 +80,7 @@ class Shell(DataBuiltins):
         # A new shell process starts from its exported environment alone.
         self.env = dict(audit.exported_env)
         self.exported = set(audit.exported_env)
-        # Names a `declare -A` made associative on every path reaching this point (ci_shell_builtins.unset_element).
+        # Associative declarations restrict later assignments and exports.
         self.associative = set()
         self.locals = []
         self.frames = []
@@ -224,7 +224,7 @@ class Shell(DataBuiltins):
         """A parameter: plain names resolve; operators and specials are runtime values."""
         name = node['Param']['Value']
         if 'Index' in node:
-            self.check_index(name, node['Index'], self.location(node), expansion=True)
+            self.check_index(node['Index'], self.location(node), expansion=True)
         if name in ('0', 'BASH_SOURCE'):
             index = node.get('Index')
             parts = index.get('Parts', []) if index else []
@@ -393,7 +393,7 @@ class Shell(DataBuiltins):
             if not name:
                 continue
             if 'Index' in assignment:
-                self.check_index(name, assignment['Index'], self.location(assignment))
+                self.check_index(assignment['Index'], self.location(assignment))
             if assignment.get('Value') or 'Index' in assignment:
                 value = self.assignment_value(assignment.get('Value', {'Parts': []}), directory)
                 if assignment.get('Index'):

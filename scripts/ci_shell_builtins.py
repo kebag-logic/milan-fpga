@@ -15,9 +15,10 @@ from pathlib import Path
 import re
 
 from ci_command_table import Refusal, Runtime
-from ci_syntax import ASSOCIATIVE_KEY, SENSITIVE, exact_use, literal_word
+from ci_syntax import SENSITIVE, exact_use, literal_word
 
 MISSING = object()
+ELEMENT_INDEX = re.compile(r'[0-9]+')
 NAME = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
 #: One element of an array, `name[key]`.
 ELEMENT = re.compile(r'([A-Za-z_][A-Za-z_0-9]*)\[([^]]*)\]')
@@ -107,13 +108,12 @@ class DataBuiltins:
         self.shape('assignment', item)
         return ''
 
-    def check_index(self, name: str, index: dict, where: str, *, expansion: bool = False) -> None:
-        """Check one element index against the variable's proven type."""
+    def check_index(self, index: dict, where: str, *, expansion: bool = False) -> None:
+        """Check the source index independently of the array declaration."""
         key = literal_word(index)
         if expansion and key in ('@', '*') and index['Parts'][0].get('Type') == 'Lit':
             return  # Expansion of the full array.
-        pattern = ASSOCIATIVE_KEY if name in self.associative else re.compile(r'[0-9]+')
-        if key is None or not pattern.fullmatch(key):
+        if key is None or not ELEMENT_INDEX.fullmatch(key):
             raise Refusal(f'uncensused array subscript at {where}')
 
     def read_builtin(self, args: list[str], node: dict) -> None:
@@ -147,9 +147,8 @@ class DataBuiltins:
                 raise Refusal(f'uncensused unset operand at {where}')
 
     def unset_element(self, name: str, key: str, node: dict, where: str) -> None:
-        """Accept a literal key only for a proven associative array, or digits for an indexed array."""
-        inert = ASSOCIATIVE_KEY.fullmatch(key) if name in self.associative else re.fullmatch(r'[0-9]+', key)
-        if not inert:
+        """A decimal literal stays inert even when the shell retained an indexed array."""
+        if not ELEMENT_INDEX.fullmatch(key):
             raise Refusal(f'uncensused unset subscript at {where}')
         self.shape('unset.element', node)
         if name in self.env:

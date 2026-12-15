@@ -32,6 +32,9 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import contextlib
+import errno
+import io
 import json
 import sys
 import tempfile
@@ -46,7 +49,16 @@ ROOT = Path(__file__).resolve().parents[1]
 def check_path(root: Path, name: str) -> Path:
     """A pin names a canonical relative path whose target belongs to this checkout."""
     path = Path(name)
-    resolved = (root / path).resolve()
+    try:
+        resolved = (root / path).resolve(strict=True)
+    except RuntimeError as error:  # Resolution loops before Python 3.13.
+        raise ValueError(f"cyclic script path: {name!r}") from error
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError(f"cyclic script path: {name!r}") from error
+        if error.errno not in (errno.ENOENT, errno.ENOTDIR):
+            raise
+        resolved = (root / path).resolve()
     if (path.is_absolute() or path.as_posix() != name or name in ("", ".") or ".." in path.parts
             or not resolved.is_relative_to(root.resolve())):
         raise ValueError(f"not a repository-relative script: {name!r}")
@@ -114,6 +126,36 @@ def rewrite(root: Path, repin: list[str], drop: list[str], reasons: dict[str, st
         changes.append(f"dropped {name}")
     path.write_text(serialized(table))
     return changes
+
+
+def list_pins(root: Path) -> int:
+    """Print every diagnostic and the counts used to determine the exit status."""
+    stale, missing, invalid = drifted(root)
+    for name in invalid:
+        print(f"INVALID: {name!r}")
+    for name in stale:
+        print(f"STALE: {name}")
+    for name in missing:
+        print(missing_message(root, name))
+    print(f"command table: {len(stale)} stale, {len(missing)} missing, {len(invalid)} invalid")
+    return 1 if stale or missing or invalid else 0
+
+
+def listing_controls(checkout: Path, row: dict) -> list:
+    """Check mixed invalid and missing rows with and without a cyclic link."""
+    checks = []
+    (checkout / "cycle").symlink_to("cycle")
+    for invalid in (["../one", "./two"], ["../one", "./two", "cycle"]):
+        rows = dict.fromkeys([*invalid, "missing"], row)
+        (checkout / TABLE).write_text(serialized({"scripts": rows}))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = list_pins(checkout)
+        expected = [f"INVALID: {name!r}" for name in invalid] + [
+            "MISSING: missing", f"command table: 0 stale, 1 missing, {len(invalid)} invalid"]
+        checks.append((f"listing reports every row and total for {invalid}", status == 1
+                       and output.getvalue().splitlines() == expected))
+    return checks
 
 
 def selftest() -> int:
@@ -193,6 +235,7 @@ def selftest() -> int:
         (checkout / TABLE).write_text(serialized({"scripts": dict.fromkeys(names, row)}))
         checks.append(("all invalid and missing names are listed together",
                        drifted(checkout) == ([], ["missing"], names[:2])))
+        checks.extend(listing_controls(checkout, row))
         # A dangling target makes an attempted read observable without accessing another file.
         for component in (TABLE, TABLE.parent):
             linked = root / ("linked-" + component.name)
@@ -234,15 +277,7 @@ def main() -> int:
         return selftest()
     try:
         if args.list:
-            stale, missing, invalid = drifted(args.root)
-            for name in invalid:
-                print(f"INVALID: {name!r}")
-            for name in stale:
-                print(f"STALE: {name}")
-            for name in missing:
-                print(missing_message(args.root, name))
-            print(f"command table: {len(stale)} stale, {len(missing)} missing")
-            return 1 if stale or missing or invalid else 0
+            return list_pins(args.root)
         changes = rewrite(args.root, args.repin or [], args.drop or [], dict([args.reason]) if args.reason else None,
                           dict([args.declare]) if args.declare else None)
     except ValueError as error:

@@ -579,6 +579,11 @@ def docs_publication_controls() -> None:
                        ('component-maxima rule its slowest worker', '2411.')):
         projection = policy.split(start, 1)[1].split(end, 1)[0]
         assert not re.search(r'\b(?:verilator|litex|milan_dp|test_\w+)\b', projection, re.I), projection
+    guide = (ROOT / "tb/verilator/milan_dp/README.md").read_text()
+    usage = guide.split("Run one suite invocation per working directory.", 1)[1]
+    examples = usage.split("```sh", 1)[1].split("```", 1)[0]
+    assert "scripts/run_sim_pool_tests.sh" in examples.splitlines(), examples
+    assert not re.search(r"\b(?:verilator|milan_dp|test_\w+)\b|--control\s+\S+", examples, re.I), examples
     template = (ROOT / ".github/ci-templates/docs.yml").read_text()
     comment = template.split("# CI command-table gate", 1)[1].split("- name:", 1)[0]
     assert not re.search(r"\bshfmt\b|\w+\.py\b", comment), comment

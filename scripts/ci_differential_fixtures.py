@@ -56,10 +56,10 @@ FIXTURES = [
     shell('bash-command-substitution', ['bash:word.command-substitution'], 'zz_probe "$(echo hi)"\n'),
     # ${!name[@]} (an array's keys) is a parameter operator: a runtime value (#838, scripts/run_litex_sims.sh).
     shell('bash-parameter-indirect', [],
-          'declare -A m=()\nm["a"]=1\nfor k in "${!m[@]}"; do zz_probe "$k"; done\n'),
+          'declare -A m=()\nm["1"]=1\nfor k in "${!m[@]}"; do zz_probe "$k"; done\n'),
     shell('bash-parameter-indirect-name', [], 'x=zz_probe\nn=x\n${!n} hidden\n', expect='refused'),
     shell('bash-unset-element', ['bash:unset.element'],
-          "declare -A m=()\nm[\"a\"]=1\nm[\"b\"]=2\nunset 'm[a]'\nfor k in \"${!m[@]}\"; do zz_probe \"$k\"; done\n"),
+          "declare -A m=()\nm[\"1\"]=1\nm[\"2\"]=2\nunset 'm[1]'\nfor k in \"${!m[@]}\"; do zz_probe \"$k\"; done\n"),
     # Only literal element keys may be unset.
     shell('bash-unset-indexed-substitution', [],
           "declare -a a=(1 2)\nunset 'a[$(zz_probe hidden >&2; echo 0)]'\nzz_probe after\n", expect='refused',
@@ -68,7 +68,7 @@ FIXTURES = [
           "declare -a a=(1 2)\nk='$(zz_probe hidden >&2; echo 0)'\nunset 'a[$k]'\nzz_probe after\n",
           expect='refused', refusal='uncensused unset subscript'),
     shell('bash-unset-associative-substitution', [],
-          "declare -A m=()\nm[\"x\"]=1\nunset 'm[$(zz_probe hidden)]'\nzz_probe after\n", expect='refused',
+          "declare -A m=()\nm[\"0\"]=1\nunset 'm[$(zz_probe hidden)]'\nzz_probe after\n", expect='refused',
           refusal='uncensused unset subscript'),
     # Inert values exercise key classification without executing data as shell text.
     *(shell('bash-unset-' + name, [], source + "\nzz_probe after\n",
@@ -101,7 +101,16 @@ FIXTURES = [
       for name, line in (('read', 'zz_probe "${m[$k]}"'), ('write', 'm["$k"]=1'),
                          ('nested-read', 'zz_probe "${other:-${m[$k]}}"'))),
     shell('bash-unset-restored-associative', [],
-          "declare -Ag m=()\nf() { local -a m=(1); }\nf\nunset 'm[a]'\nzz_probe after\n"),
+          "declare -Ag m=()\nf() { local -a m=(1); }\nf\nunset 'm[a]'\nzz_probe after\n",
+          expect='refused', refusal='uncensused unset subscript'),
+    *(shell('bash-array-literal-' + name, [], setup + "\nk=0\n" + operation + "\nzz_probe after\n",
+            expect='refused', refusal='subscript')
+      for name, setup, operation in (
+          ('unset', 'declare -A m=()', "unset 'm[k]'"),
+          ('input-unset', "mapfile -t suites <<< 'one'\ndeclare -A suites=() || true", "unset 'suites[k]'"),
+          ('input-read', "mapfile -t suites <<< 'one'\ndeclare -A suites=() || true", 'echo "${suites[k]}"'),
+          ('builtin-read', 'declare -A DIRSTACK=() || true', 'echo "${DIRSTACK[k]}"'),
+      )),
     shell('bash-unset-readonly-associative', [],
           "declare -rA m=()\nunset 'm[a]' || :\nzz_probe after\n", expect='refused',
           refusal='declaration option'),
@@ -331,6 +340,9 @@ FIXTURES = [
          files={'sub/Makefile': 'all: ; zz_probe $(X)\n'}),
     *(make('make-command-line-order-' + order, [], 'all: ; zz_probe "$$MAKEFLAGS"\n', run=invocation)
       for order, invocation in (('az', "make 'A=a b' Z=z\n"), ('za', "make Z=z 'A=a b'\n"))),
+    make('make-repeated-target-flags', [], 'all: ; zz_probe "$$MAKEFLAGS"\n', run='make all\nmake -C . all\n'),
+    make('make-repeated-target-override-order', [], 'all: ; zz_probe "$$MAKEFLAGS"\n',
+         run='make A=a Z=z all\nmake Z=z A=a all\n'),
     make('make-command-line-recursive-order', [], 'all: ; $(MAKE) leaf W=3 B=1\nleaf: ; zz_probe "$$MAKEFLAGS"\n',
          run='make A=a Z=z A=b\n'),
     make('make-command-line-leading-blank', [], 'all: ; zz_probe "$(A)" "$$MAKEFLAGS"\n', run="make 'A= a b'\n"),

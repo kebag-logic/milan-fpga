@@ -16,6 +16,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from unittest.mock import patch
 
 import yaml
 
@@ -38,8 +39,26 @@ def derive(root: Path, step: str) -> str:
     return f'{rc}: {output.getvalue()}'
 
 
+def path_label_control() -> None:
+    """An ordinary argument spelling the printed checkout label must disagree with the actual directory."""
+    walk = ci_differential.walk
+
+    def wrong_argument(fixture: dict, tree: Path) -> dict:
+        """Change the recorded argument while preserving the reference execution."""
+        walker = walk(fixture, tree)
+        argument = walker['resolved'][0]['argv'][1]
+        assert argument == ['literal', str(tree)], argument
+        argument[1] = '<fixture>'
+        return walker
+
+    with patch.object(ci_differential, 'walk', wrong_argument), patch.object(ci_differential, 'tool_versions'):
+        row = ci_differential.measure(['make-curdir'], '')['fixtures']['make-curdir']
+    assert row['outcome'] == 'mismatch', row['outcome']
+
+
 def main() -> int:
     """The receipt meets every expectation; the gate refuses what it does not prove."""
+    path_label_control()
     assert ci_differential.check() == 0
     quoted = "-GNAME='/checkout/f'"
     assert ci_command_table.normalize(quoted, Path('/checkout')) == "-GNAME='${CHECKOUT}/f'"

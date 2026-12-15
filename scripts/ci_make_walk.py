@@ -964,7 +964,7 @@ class Makefile:
 
     def walk(self, targets: list[str] | None) -> None:
         """Audit all suite recipes or the requested target closure."""
-        key = (self.relative, str(self.directory), tuple(targets or []), targets is None,
+        key = (self.relative, str(self.directory), tuple(targets or []), targets is None, self.letters, self.level,
                tuple((k, v, dynamic(v)) for k, v in self.overrides.items()), self.audit.incoming_state())
         if key in self.audit.seen:
             return

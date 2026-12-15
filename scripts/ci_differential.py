@@ -278,12 +278,16 @@ def measure(only: list[str], image: str) -> dict:
                 names = [(str(path), f'<temporary-{n}>')
                          for n, path in enumerate(sorted((scratch / 'temporary').iterdir()), 1)]
                 names.extend([(str(scratch / 'home'), '<home>'), (str(tree), '<fixture>'), (str(scratch), '<scratch>')])
+                # An OS argument cannot contain NUL. Keep path tokens distinct from literal display labels
+                # until the comparison is complete, including when a path is embedded in an argument.
+                names = [(path, f'\0{role}\0') for path, role in names]
                 if index == 0:
                     walker = neutral(walker, names)
                 for record in neutral(records, names):
                     if record not in ran:
                         ran.append(record)
         result = outcome(fixture, walker, ran)
+        walker, ran = neutral([walker, ran], [('\0', '')])
         if 'statuses' in fixture and fixture['statuses'] != statuses:
             result = 'unexpected-exit-status'
         results[fixture['id']] = {

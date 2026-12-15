@@ -20066,7 +20066,7 @@
     "scripts/ci_differential.py": {
       "class": "reviewed non-installing",
       "reason": "The differential harness: --check reads the committed receipt; --run, in the CI image only, runs each fixture's real tool under bash -e with stub sentinels; installs nothing.",
-      "sha256": "48349e6395d6143cf2689fb03438812439b87f39d3cb9d008d620f1199cced2c"
+      "sha256": "564a787677910d1640e868e3f576a969ed176b4683a6c6d3dfae86a76507704f"
     },
     "scripts/ci_fail_fast.py": {
       "class": "reviewed non-installing",
@@ -20091,7 +20091,7 @@
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for the generated gate workflows: runs the budget step text and local make recipes with stand-in compilers; installs nothing.",
-      "sha256": "7ac058a948e2ea1e893ea61c9b251b9894e1216e2ac9f38eff83c8c64b323329"
+      "sha256": "7a0f5a59b08b269c653662c6876f581029d6bde542281f0d78c3c53a05a83e31"
     },
     "scripts/ci_install_cache.py": {
       "class": "installer",
@@ -20134,7 +20134,7 @@
     "scripts/ci_make_walk.py": {
       "class": "reviewed non-installing",
       "reason": "The inventory walker's Make reader: reads Makefiles and expands their globs, running no make or shell command; installs nothing.",
-      "sha256": "2cdeb80c9311250c1a7c2c1a8c8dd6a175c8e98c4c0812066e758d614627c057"
+      "sha256": "3d8e60b844c96f0336089debbb7dff8ca25d6a9a16437e62a80174b41ba8b843"
     },
     "scripts/ci_runtime_evidence.py": {
       "class": "reviewed non-installing",

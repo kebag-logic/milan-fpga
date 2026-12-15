@@ -1,5 +1,5 @@
 {
- "binding": "f9bba8ec76b7cf04a23d8bee2df0b333cc75acbb68ca4bababf9d541f71b17c2",
+ "binding": "b40560befd80782953ab323286d94c5a4c1138795074a028dcc4ea28ce04577d",
  "fixtures": {
   "R638-6-M1": {
    "expect": "refused",
@@ -3023,6 +3023,134 @@
     }
    ]
   },
+  "bash-array-literal-builtin-read": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "after"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "uncensused array subscript at .github/workflows/fixture.yml:3",
+   "residue": [],
+   "sha256": "adbbbbe791bfec451c33caefec54ba72c839e04f0f19ce84bbd9d1ad1b0abca1",
+   "shapes": [
+    "bash:assignment",
+    "bash:assignment.array",
+    "bash:call.command",
+    "bash:declaration.declare-global",
+    "bash:or",
+    "bash:word.double-quoted",
+    "bash:word.literal",
+    "cmd:data"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
+  "bash-array-literal-input-read": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "after"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "uncensused array subscript at .github/workflows/fixture.yml:4",
+   "residue": [],
+   "sha256": "7b0b53df05a1eca37d12e542c7af2d314cd0c32e21db6ec4de721bd065988156",
+   "shapes": [
+    "bash:assignment",
+    "bash:assignment.array",
+    "bash:call.command",
+    "bash:declaration.declare-global",
+    "bash:or",
+    "bash:redirect",
+    "bash:word.double-quoted",
+    "bash:word.literal",
+    "bash:word.single-quoted",
+    "cmd:data",
+    "cmd:table"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
+  "bash-array-literal-input-unset": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "after"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "uncensused unset subscript at .github/workflows/fixture.yml:4",
+   "residue": [],
+   "sha256": "956eb7047172f81700fded4171ebe945ac060198fdf2290826ec3bdf04f3c296",
+   "shapes": [
+    "bash:assignment",
+    "bash:assignment.array",
+    "bash:call.command",
+    "bash:declaration.declare-global",
+    "bash:or",
+    "bash:redirect",
+    "bash:unset",
+    "bash:word.literal",
+    "bash:word.single-quoted",
+    "cmd:data",
+    "cmd:table"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
+  "bash-array-literal-unset": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "after"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "uncensused unset subscript at .github/workflows/fixture.yml:3",
+   "residue": [],
+   "sha256": "bfa2d11f0393bc0e062369e2c2f819f88f0c0cdc671a8aa12025474c09ee15ab",
+   "shapes": [
+    "bash:assignment",
+    "bash:assignment.array",
+    "bash:declaration.declare-global",
+    "bash:unset",
+    "bash:word.literal",
+    "bash:word.single-quoted"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
   "bash-arrays": {
    "expect": "identical",
    "inspected": [],
@@ -4906,14 +5034,14 @@
     {
      "argv": [
       "zz_probe",
-      "a"
+      "1"
      ],
      "directory": "."
     }
    ],
    "refusal": null,
    "residue": [],
-   "sha256": "fe9a98138cca37efe0b76285a820c4aa3472336c9d9792df99929e2344b4a6e0",
+   "sha256": "e745ca94eff296fdaaba4f973700a6d804498e4e41fc089aba41fea7b7536be1",
    "shapes": [
     "bash:assignment.array",
     "bash:assignment.index",
@@ -6330,7 +6458,7 @@
    ],
    "refusal": "uncensused unset subscript at .github/workflows/fixture.yml:3",
    "residue": [],
-   "sha256": "67de74bf7c3560cefc61f3cc907a871130e4bdb4e249d477ab42b361f244a450",
+   "sha256": "8f1772aa45870847e5a9b1aedb056692931da6389eba3080587cc0807100ca79",
    "shapes": [
     "bash:assignment.array",
     "bash:assignment.index",
@@ -6412,14 +6540,14 @@
     {
      "argv": [
       "zz_probe",
-      "b"
+      "2"
      ],
      "directory": "."
     }
    ],
    "refusal": null,
    "residue": [],
-   "sha256": "44a108df5e4a1c2636d94565b17a66e2d6fc53b4fc322405e48032804141b4b0",
+   "sha256": "52a8af9c6e3fb70e77e9e3eb8e08df4309b6077bf8d12027a11f27f5d74d9757",
    "shapes": [
     "bash:assignment.array",
     "bash:assignment.index",
@@ -6720,9 +6848,9 @@
    "walker": []
   },
   "bash-unset-restored-associative": {
-   "expect": "identical",
+   "expect": "refused",
    "inspected": [],
-   "outcome": "identical",
+   "outcome": "refused",
    "real": [
     {
      "argv": [
@@ -6732,41 +6860,24 @@
      "directory": "."
     }
    ],
-   "refusal": null,
+   "refusal": "uncensused unset subscript at .github/workflows/fixture.yml:4",
    "residue": [],
-   "sha256": "f80369e0140e87f3500a313c21942d5066cdd238800997efc074ea6658982201",
+   "sha256": "8250c0396579b8b3b106f88d0eabae1fa1866259f539153190c618ac6de88f7f",
    "shapes": [
     "bash:assignment.array",
     "bash:block",
-    "bash:call.command",
     "bash:declaration.declare-global",
     "bash:declaration.local",
     "bash:function.call",
     "bash:function.definition",
     "bash:unset",
-    "bash:unset.element",
     "bash:word.literal",
-    "bash:word.single-quoted",
-    "cmd:table"
+    "bash:word.single-quoted"
    ],
    "statuses": [
     0
    ],
-   "walker": [
-    {
-     "argv": [
-      [
-       "literal",
-       "zz_probe"
-      ],
-      [
-       "literal",
-       "after"
-      ]
-     ],
-     "directory": "."
-    }
-   ]
+   "walker": []
   },
   "bash-unset-runtime-key": {
    "expect": "refused",
@@ -10104,6 +10215,149 @@
       ]
      ],
      "directory": "sub"
+    }
+   ]
+  },
+  "make-repeated-target-flags": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      ""
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      "zz_probe",
+      "w"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "81639de3f3001c8d8caaf7a77c96ade1742a34b16e183199085169a919d1badb",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:table",
+    "make:goal.command-line",
+    "make:inline-recipe",
+    "make:invocation",
+    "make:option.directory",
+    "make:option.goal",
+    "make:recipe",
+    "make:rule",
+    "sh:call.command",
+    "sh:word.double-quoted",
+    "sh:word.literal",
+    "sh:word.parameter"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       ""
+      ]
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "w"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
+  "make-repeated-target-override-order": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      " -- Z=z A=a"
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      "zz_probe",
+      " -- A=a Z=z"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "80b477be2ad3c0e1f47d900dbfc6a646e57b1183d1d7eee2e77e538dc23fdba1",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:table",
+    "make:goal.command-line",
+    "make:inline-recipe",
+    "make:invocation",
+    "make:option.goal",
+    "make:option.variable",
+    "make:recipe",
+    "make:rule",
+    "make:variable.command-line",
+    "sh:call.command",
+    "sh:word.double-quoted",
+    "sh:word.literal",
+    "sh:word.parameter"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       " -- Z=z A=a"
+      ]
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       " -- A=a Z=z"
+      ]
+     ],
+     "directory": "."
     }
    ]
   },
