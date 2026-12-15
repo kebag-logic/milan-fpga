@@ -123,10 +123,13 @@ run-switch-100: gptp_ucode.hex model
 
 .PHONY: switch-pads
 switch-pads: model
-	$(VERILATOR) --cc --exe --build -j $(VERILATOR_JOBS) --top-module mac_tx_chain_gmii_mii \
+	$(VERILATOR) --cc --exe --build -j $(VERILATOR_JOBS) --top-module switch_pads \
+	  -I$(RTL_DIR)/common/eth_event_counter $(RTL_DIR)/common/eth_event_counter/event_counter.sv \
+	  $(RTL_DIR)/common/eth_event_counter/ethernet_events.sv \
 	  --Mdir obj_switch_pads -Wno-fatal -CFLAGS "-Wall -Wextra" \
-	  $(GEN_DIR)/mac_tx_chain_gmii_mii.v switch_pads.cpp
-	./obj_switch_pads/Vmac_tx_chain_gmii_mii
+	  $(GEN_DIR)/mac_tx_chain_gmii_mii.v $(RTL_DIR)/common/KL_link_guard.sv \
+	  $(RTL_DIR)/ieee17221/adp/adp_tx_arbiter.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv switch_pads.sv switch_pads.cpp
+	./obj_switch_pads/Vswitch_pads
 
 #: A green suite and a suite that cannot go red look the same from outside.
 #: `mutants.py` plants one defect at a time - the observation point, each

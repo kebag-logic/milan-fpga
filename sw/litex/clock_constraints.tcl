@@ -28,22 +28,26 @@ proc kl_check_mii_paths {index} {
     set clock [get_clocks -of_objects [get_ports eth_clocks${index}_tx]]
     foreach port [kl_mii_output_ports $index] {
         foreach kind {min max} {
-            if {![llength [get_timing_paths -quiet -from $clock -to $port -delay_type $kind]]} {
-                error "missing $kind MII TX_CLK path to $port"
+            set path [get_timing_paths -quiet -from $clock -to $port -delay_type $kind]
+            if {![llength $path]} {error "missing $kind MII TX_CLK path to $port"}
+            set slack [get_property SLACK $path]
+            if {![string is double -strict $slack] || $slack < 0} {
+                error "MII $kind slack $slack from TX_CLK to $port"
             }
         }
     }
 }
 
-# RTL8211E MII clock-to-data window at the connector: 0..25 ns.
-# Reserve 1 ns at each edge for board clock/data skew. With a 40 ns
-# period, a next-edge setup delay of 16 ns leaves 24 ns to launch;
-# a hold delay of -1 ns requires launch at least 1 ns after this edge.
+# PHY TX_CLK pin -> FPGA clock pin -> FPGA output pin -> PHY data pin.
+# Both AX7101 ports use the board-flight allocations in GMII_MII_MODE.md.
 proc kl_mii_output_delays {index} {
     set clock [get_clocks -of_objects [get_ports eth_clocks${index}_tx]]
     if {[llength $clock] != 1} {error "expected one MII TX_CLK on interface $index"}
     set ports [kl_mii_output_ports $index]
-    set_output_delay -clock $clock -max 16.000 $ports
+    set clock_flight_max 1.0
+    set data_flight_max 1.0
+    set max_delay [expr {40.0 - 25.0 + 1.0 + $clock_flight_max + $data_flight_max}]
+    set_output_delay -clock $clock -max $max_delay $ports
     set_output_delay -clock $clock -min -1.000 $ports
 }
 

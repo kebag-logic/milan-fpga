@@ -261,6 +261,8 @@ class TxtsHarness {
   // ---- what the harness drives ------------------------------------------
   std::vector<uint8_t> rx_bytes_;
   size_t rx_pos_ = 0;
+  uint64_t rx_arrival_ns_ = 0;
+  uint64_t rx_correction_ns_ = 0;
   std::vector<uint8_t> bg_bytes_;
   size_t bg_pos_ = 0;
   //! When set, a background frame of this length is kept in flight
@@ -406,6 +408,8 @@ void TxtsHarness::run_ns(uint64_t span) {
 //! At the rising edge, before the design evaluates it: the handshakes that
 //! are completing right now, and the observations that belong to them.
 void TxtsHarness::on_dp_edge() {
+  if (dut->rx_stamp_valid_o) rx_correction_ns_ = rx_arrival_ns_ - dut->rx_stamp_o;
+  if (dut->rx_tvalid_i && dut->rx_tready_i && !rx_pos_) rx_arrival_ns_ = dut->phc_ns_o;
   if (dut->rx_tvalid_i && dut->rx_tready_i) { rx_pos_ += 8; dbg_rx_beats_++; }
   if (dut->bg_tvalid_i && dut->bg_tready_o) bg_pos_ += 8;
   if (dut->gtx_tvalid_o && dut->gtx_tready_o) dbg_lane_beats_++;
@@ -1121,12 +1125,34 @@ int TxtsHarness::run_speed_changes() {
     check.that("the first fresh exchange succeeds", exchange(0));
     check.dec("fresh traffic needs no additional recovery", epi_done_count_ - episodes, 1);
   }
+  const auto episodes = epi_done_count_;
+  dut->cfg_mac_reinit_i = 1;
+  run_ns(200);
+  dut->cfg_mac_reinit_i = 0;
+  bool stayed_up = dut->mode_link_up_o;
+  const auto deadline = now_ + 250000;
+  while (now_ < deadline) {
+    step();
+    stayed_up &= dut->mode_link_up_o;
+  }
+  check.dec("same-speed reinit completes one episode", epi_done_count_ - episodes, 1);
+  check.that("same-speed reinit preserves the effective link", stayed_up);
   for (const unsigned speed : {0u, 3u, 1u, 2u}) {
     dut->speed_i = speed;
     dut->full_duplex_i = speed == 0 || speed == 3;
     run_ns(150000);
     check.that("unsupported speed or half duplex keeps the link down on its old clock",
                !dut->mode_link_up_o && !dut->mode_mii_o);
+    if (speed == 1) {
+      Frame req = ptp_frame(0x2, peer_seq_++, 0x0000, 20, kPeerCid);
+      req.u64v(0);
+      req.u64v(0);
+      req.u32(0);
+      rx_correction_ns_ = 0;
+      send_peer(req.b);
+      run_ns(50000);
+      check.dec("a refused 100-half word preserves the GMII ingress correction", rx_correction_ns_, 656);
+    }
   }
   return check.report();
 }

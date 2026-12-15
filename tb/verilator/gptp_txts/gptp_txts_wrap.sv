@@ -101,6 +101,8 @@ module gptp_txts_wrap #(
     input  wire [1:0] speed_i,
     input  wire full_duplex_i,
     output wire mode_link_up_o,
+    output wire rx_stamp_valid_o,
+    output wire [63:0] rx_stamp_o,
     output wire mode_mii_o,
 
     //! the PHC's own controls, driven into the real counter
@@ -248,24 +250,18 @@ module gptp_txts_wrap #(
   logic        seal_req_w, seal_ack_w;
   logic  [3:0] seal_gen_w;
 
-  // The product plane samples the published speed through mac_speed_cdc.
-  // Its correction can change before the MAC receives the guard grant.
-  logic [1:0] speed_meta_r, speed_sync_r;
-  logic plane_mii_r;
+  logic [1:0] applied_mii_r;
   always_ff @(posedge dp_clk_i) begin
-    if (!dp_rst_n) begin
-      speed_meta_r <= 2'd2;
-      speed_sync_r <= 2'd2;
-      plane_mii_r  <= 1'b0;
-    end else begin
-      speed_meta_r <= speed_i;
-      speed_sync_r <= speed_meta_r;
-      if (speed_sync_r == 2'd1) plane_mii_r <= 1'b1;
-      if (speed_sync_r == 2'd2) plane_mii_r <= 1'b0;
-    end
+    if (!dp_rst_n) applied_mii_r <= '0;
+    else applied_mii_r <= {applied_mii_r[0], mode_mii_o};
   end
 
+  logic [1:0] link_dp_r;
+  always_ff @(posedge dp_clk_i) link_dp_r <= {link_dp_r[0], mode_link_up_o};
+
   KL_gptp_shadow #(
+      .INGRESS_LAT_NS_P (656),
+      .INGRESS_LAT_MII_NS_P (1702),
       .TDATA_WIDTH_P (64),
       .CLK_HZ_P      (CLK_HZ_P),
       .UCODE_HEX_P   (UCODE_HEX_P),
@@ -278,7 +274,7 @@ module gptp_txts_wrap #(
   ) u_shadow (
       .clk_i            (dp_clk_i),
       .rst_n            (dp_rst_n),
-      .mii_i           (MII_P | plane_mii_r),
+      .mii_i           (applied_mii_r[1]),
       .rx_tdata_i       (rx_tdata_i),
       .rx_tkeep_i       (rx_tkeep_i),
       .rx_tvalid_i      (rx_tvalid_i),
@@ -319,7 +315,7 @@ module gptp_txts_wrap #(
       .recov_req_o      (recov_req_w),
       //! this wrapper's link stays up: the portEnabled edges (FPGA-gPTP
       //! #94) are the donor suite's and the milan_dp gptp leg's to drive
-      .port_enabled_i   (1'b1),
+      .port_enabled_i   (!SWITCH_P || link_dp_r[1]),
       .pub_gm_id_o      (),
       .pub_parent_id_o  (),
       .pub_flags_o      (pub_flags_o),
@@ -336,8 +332,8 @@ module gptp_txts_wrap #(
       .dbg_ev_drop_o    (dbg_ev_drop_o),
       .dbg_busy_o       (dbg_busy_o),
       .dbg_rx_ts_o      (),
-      .dbg_tspush_v_o   (),
-      .dbg_tspush_o     (),
+      .dbg_tspush_v_o   (rx_stamp_valid_o),
+      .dbg_tspush_o     (rx_stamp_o),
       .dbg_tspop_v_o    (),
       .dbg_txts_lost_o  (dbg_txts_lost_o),
       .dbg_txts_disc_o  (dbg_txts_disc_o),
@@ -374,7 +370,8 @@ module gptp_txts_wrap #(
   logic  [7:0] mrg_tkeep_w;
   logic        mrg_tvalid_w, mrg_tlast_w, mrg_tready_w;
 
-  adp_tx_arbiter #(.DATA_WIDTH(64), .TO_LOG2_P(16)) u_merge (
+  adp_tx_arbiter #(.DATA_WIDTH(64), .TO_LOG2_P(16), .DRAIN_ABORT_P(SWITCH_P)) u_merge (
+      .recovery_i   (SWITCH_P && linkg_reinit_w),
       .clk_i        (dp_clk_i),
       .rst_n        (dp_rst_n),
       .s_data_tdata (bg_tdata_i),
@@ -416,6 +413,7 @@ module gptp_txts_wrap #(
       .mii            (mode_mii_o),
       .mode_rst       (mode_rst_w),
       .mode_reinit    (mode_reinit_w),
+      .tx_discard     (),
 `elsif GPTP_TXTS_MII
   mac_tx_chain_mii u_mac (
 `else

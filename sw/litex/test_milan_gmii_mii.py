@@ -257,6 +257,9 @@ def mode_run(phase: int) -> ModeRun:
     def stim() -> Generator[object, int, None]:
         """The sequence, step by step."""
         yield from publish("gig", 1, 2, 4)
+        yield bench.dut.busy.eq(1)
+        yield from publish("same_speed", 1, 2, 4)
+        yield bench.dut.busy.eq(0)
         yield from publish("gig_down", 0, 0, window)
         yield from publish("gig_again", 1, 2, 4)
         yield from publish("hundred", 1, 1, window)
@@ -270,6 +273,7 @@ def mode_run(phase: int) -> ModeRun:
 
 def s1(run: ModeRun, phase: int) -> None:
     """S1: a link published up at 100 Mb/s runs the three-phase reset window, and the datapath sees it after."""
+    check(all(r.link_up for r in run.span("same_speed")), "S1 same-speed reinit preserves the link")
     change = run.span("hundred")
     flip = next((k for k, r in enumerate(change) if r.mii), None)
     check(flip is not None, "S1 a link published up at 100 Mb/s switches the mode")
@@ -330,7 +334,9 @@ PLANTS = (
      "If(count == 2 * phase, self.mii.eq(self.mii)),", "S1 a link published up at 100 Mb/s switches the mode"),
     ("mode-reset-dropped", "self.mode_rst.eq(count > phase),", "self.mode_rst.eq(0),",
      "S1 the Ethernet sides are in reset before the switch"),
-    ("mode-link-ungated", "self.link_up_o.eq(supported & ~self.busy & (count == 0) & (want == self.mii)),",
+    ("same-speed-link-dropped", "~(switching & self.busy)", "~self.busy", "S1 same-speed reinit preserves the link"),
+    ("mode-link-ungated",
+     "self.link_up_o.eq(supported & ~(switching & self.busy) & (count == 0) & (want == self.mii)),",
      "self.link_up_o.eq(link_up),", "S1 the datapath sees the link only after the change"),
     ("mode-kept-down-lost", "want.eq(Mux(supported, speed == 1, self.mii))",
      "want.eq(speed != 2)", "S2 a word published down under GMII keeps the mode"),

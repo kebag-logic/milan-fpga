@@ -420,10 +420,10 @@ The Arty still declares zero.
 
 The AX7101 runs GMII and MII on one bus (#1032).
 
-The published speed selects the shape.
+The applied MAC clock selects the correction.
 
 The ingress tap timestamps frames after the receive crossing.
-A spurious speed change could miscorrect queued frames.
+A refused word preserves the active correction.
 
 The PHY rejects inconsistent readings.
 Confirmed changes flush the crossing during [recovery](GMII_MII_MODE.md#link-and-recovery).

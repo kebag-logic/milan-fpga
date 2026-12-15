@@ -34,6 +34,8 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -260,8 +262,19 @@ def flip(kind: int, at: int) -> Callable[[bytearray, dict], None]:
     return edit
 
 
-SHIPPING = "endstation_ax7101_1x1_tdm8"
-#: The planted defects: (name, the packer's edit at the shipping 1x1, the words the gate must say, or None where it
+def plant_target() -> str:
+    """Find a packed Identify control with a linear uint8 current value at byte 108."""
+    for path in configs():
+        cfg = eb.load_config(str(path))
+        image = eb._entity_model_image(cfg, eb.emit_aem_overlay(cfg))["aem_desc.bin"]
+        rows = descriptors(image)
+        ctrl = rows.get((CONTROL, 0), b"")
+        if (len(ctrl) > 108 and int.from_bytes(ctrl[80:82], "big") == 1 and int.from_bytes(ctrl[94:96], "big") == 104
+                and len(rows.get((0x0009, 0), b"")) > 96):
+            return path.stem
+    raise Refusal("self-test needs an AVB_INTERFACE and a linear uint8 CONTROL at offset 104")
+
+#: The planted defects: (name, the packer's edit at the selected config, the words the gate must say, or None where it
 #: must find nothing). The first is #981's own: a descriptor field changed with the id unchanged. The second and third
 #: hold the masks to the clause both ways: an excluded field moves no digest, and an included one beside it does.
 PLANTS = (
@@ -275,41 +288,43 @@ PLANTS = (
 def selftest(ledger: dict, text: str) -> list[str]:
     """Each plant's verdict as the gate reads it: the lines that failed."""
     failed = []
+    target = plant_target()
     for name, edit, words in PLANTS:
-        found = check(ledger, build(planted(SHIPPING, edit)), text)
+        found = check(ledger, build(planted(target, edit)), text)
         if words is None and found:
             failed.append(f"[plant] {name}: found {found}")
-        elif words is not None and not any(words in f and f.startswith(SHIPPING) for f in found):
+        elif words is not None and not any(words in f and f.startswith(target) for f in found):
             failed.append(f"[plant] {name}: not refused by {words!r}: {found}")
         else:
             print(f"  [gate 40] plant {name}: {'refused' if words else 'accepted'} as required")
     for name, change in (("retired-id-reused", lambda led, mid: led["retired"].append({"entity_model_id": mid})),
                          ("reserved-id-reused", lambda led, mid: led["reserved"].append({"entity_model_id": mid}))):
         bad = copy.deepcopy(ledger)
-        change(bad, ledger["configs"][SHIPPING]["entity_model_id"])
+        change(bad, ledger["configs"][target]["entity_model_id"])
         found = check(bad, build(), text)
         if not any("so it is not new" in f for f in found):
             failed.append(f"[plant] {name}: not refused: {found}")
         else:
             print(f"  [gate 40] plant {name}: refused as required")
     try:
-        write(ledger, build(planted(SHIPPING, flip(CONTROL, 90))), text)
+        write(ledger, build(planted(target, flip(CONTROL, 90))), text)
         failed.append("[plant] write-past-a-refusal: --write recorded a structure change under the same id")
     except Refusal:
         print("  [gate 40] plant write-past-a-refusal: refused as required")
     # Configuration names can change independently of the identity on the wire.
-    row = ledger["configs"][SHIPPING]
+    row = ledger["configs"][target]
     renamed = dict(ledger["configs"])
-    renamed["new_name"] = renamed.pop(SHIPPING)
-    changed = {**renamed, "new_name": {**row, "structure_sha256": "0" * 64}}
+    alias = max(renamed, key=len) + "_alias"
+    renamed[alias] = renamed.pop(target)
+    changed = {**renamed, alias: {**row, "structure_sha256": "0" * 64}}
     try:
         write(ledger, changed, text)
         failed.append("rename accepted a changed structure under its previous ID")
     except Refusal:
         pass
-    shared, page = write(ledger, {**renamed, SHIPPING: row}, text)
+    shared, page = write(ledger, {**renamed, target: row}, text)
     replacement = {**row, "entity_model_id": "0x0000000000000001"}
-    rotated, _ = write(shared, {**renamed, SHIPPING: replacement}, page)
+    rotated, _ = write(shared, {**renamed, target: replacement}, page)
     if rotated["retired"] != shared["retired"]:
         failed.append("rotating one shared owner retired its sibling's ID")
     surviving, page = write(shared, renamed, page)
@@ -330,6 +345,18 @@ def test_model_id_follows_descriptor_bytes() -> None:
     assert not found, "gate 40:\n" + "\n".join(found)
     failed = selftest(ledger, text)
     assert not failed, "gate 40:\n" + "\n".join(failed)
+    paths = configs()
+    with TemporaryDirectory() as directory:
+        renamed = []
+        for path in paths:
+            alias = Path(directory) / f"renamed_{path.name}"
+            alias.write_bytes(path.read_bytes())
+            renamed.append(alias)
+        with patch.object(sys.modules[__name__], "configs", return_value=renamed):
+            measured = build()
+            recorded, page = write(ledger, measured, text)
+            assert not check(recorded, measured, page)
+            assert not selftest(recorded, page)
     print(f"  [gate 40] {len(rows)} configs: each entity_model_id names one structure, none retired or reserved, "
           f"and {LEDGER.name} and the ownership table restate them; {len(PLANTS) + 3} plants turned it as required")
 

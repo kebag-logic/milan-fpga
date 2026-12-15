@@ -18370,6 +18370,7 @@ MODE_WIRING = (
      "MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)"),
     ("the guard grant returns to the controller", "call", "MultiReg(mode_grant, self.mode.grant)"),
     ("the PHY stage's mode", "eq", "self.mii_mode.eq(self.mode.mii)"),
+    ("the plane's applied mode", "keyword", "i_i_mac_mii=self.mii_mode"),
     ("the datapath's link", "assign", "link_up_src = self.mode.link_up_o"),
     ("the mode change's reset at the PHY stage", "ext_reset", "self.eth_rst | self.mode_rst"),
     ("the observer's mode", "call", "MultiReg(self.mii_mode, obs_mii, odomain='maceth_tx')"),
@@ -18387,6 +18388,7 @@ MODE_WIRING = (
 #: Defects of that wiring, each a cut the gate must name: one a statement removed or changed, one a
 #: synchroniser bound to the other Ethernet domain.
 MODE_WIRING_MUTATIONS = (
+    ("i_i_mac_mii = self.mii_mode", "i_i_mac_mii = 0", "the plane's applied mode"),
     ("MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)",
      "MultiReg(self.mode.guard_request, mode_request)", "the mode request crosses into the guard domain"),
     ("MultiReg(mode_grant, self.mode.grant)", "MultiReg(self.eth_rst, self.mode.grant)",
@@ -18424,7 +18426,8 @@ def _mode_wiring_findings(soc: str) -> list[str]:
     # a synchroniser whole, its domain with its reset: the reset bound to the other domain is a defect too
     aresets = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
                and ast.unparse(n.func) == "AsyncResetSynchronizer"]
-    found = {"eq": calls, "call": calls, "assign": assigns, "ext_reset": resets, "areset": aresets}
+    keywords = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.keyword)]
+    found = {"keyword": keywords, "eq": calls, "call": calls, "assign": assigns, "ext_reset": resets, "areset": aresets}
     return [f"MilanMAC does not wire {what} ({spelling})" for what, kind, spelling in MODE_WIRING
             if spelling not in found[kind]]
 

@@ -1799,7 +1799,7 @@ TEST_F(PlatPhy, ChangedPagesRequireASecondResolution) {
     call(now);
     peer.regs[10] = gigabit;
     (void)poll(now);
-    EXPECT_EQ(peer.word, 0u) << "one changed partner page cannot select the MAC speed";
+    EXPECT_EQ(peer.word, kGigFull) << "one changed partner page cannot select the MAC speed";
     next();
     EXPECT_EQ(peer.word, kGigFull);
 }

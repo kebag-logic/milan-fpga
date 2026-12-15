@@ -117,7 +117,7 @@ try:
     from liteeth.phy.gmii import LiteEthPHYGMIITX, LiteEthPHYGMIIRX
     from liteeth.phy.mii import LiteEthPHYMIITX, LiteEthPHYMIIRX
     import milan_soc
-    from milan_gmii_mii import MilanMACMode, MilanPHYGMIIMIITX, MilanPHYGMIIMIIRX
+    from milan_gmii_mii import MilanPHYGMIIMIITX, MilanPHYGMIIMIIRX
     HAVE_LITEX = True
 except ImportError:
     HAVE_LITEX = False
@@ -135,9 +135,10 @@ def product_region() -> str:
             f"refuses to convert a chain it cannot locate: re-point "
             f"REGION_START/REGION_END at the moved anchors in the same change "
             f"that moved them.")
-    boundary = text.index("def _mac_tx_boundary(")
-    end_boundary = text.index("class MilanMAC(", boundary)
-    return text[boundary:end_boundary] + text[start:end]
+    helpers = text.index("def _payload_in_block_ram(")
+    mac = text.index("class MilanMAC(", helpers)
+    constants = [line for line in text.splitlines() if line.startswith(("_AXIS_CDC_DEPTH =", "_MAC_MODE_RST_CYC ="))]
+    return "\n".join(constants) + text[helpers:mac] + text[start:end]
 
 
 def pinned_revisions() -> dict:
@@ -358,7 +359,9 @@ if HAVE_LITEX:
                 # Independent of the supervised FIFO reset, just like the producer.
                 self.clock_domains.cd_dp = ClockDomain("dp")
                 self.comb += [self.cd_dp.clk.eq(self.dp_clk), self.cd_dp.rst.eq(self.dp_rst)]
-                tx_input, _ = milan_soc._mac_tx_boundary(self, layout, tx_dp.dp, "dp", self.cd_macdp.rst)
+                tx_input, discard = milan_soc._mac_tx_boundary(self, layout, tx_dp.dp, "dp", self.cd_macdp.rst)
+                self.tx_discard = Signal(name="tx_discard")
+                self.comb += self.tx_discard.eq(discard)
             self.comb += [
                 tx_input.data.eq(self.dp_tdata),
                 tx_input.keep.eq(self.dp_tkeep),
@@ -442,7 +445,7 @@ def build_verilog(shape: str = "gmii") -> str:
         chain.phy_sink_last, chain.maceth_tx_rst,
     }
     if shape == "gmii_mii":
-        ios |= {chain.mii, chain.mode_rst, chain.mode_reinit}
+        ios |= {chain.mii, chain.mode_rst, chain.mode_reinit, chain.tx_discard}
     top = SHAPES[shape][2]
     rtl = str(convert(chain, ios=ios, name=top, special_overrides=sim_special_overrides))
     if shape == "gmii_mii":
@@ -451,7 +454,7 @@ def build_verilog(shape: str = "gmii") -> str:
         link_up = Signal(name="link_up")
         speed = Signal(2, name="speed")
         full_duplex = Signal(name="full_duplex")
-        mode = MilanMACMode(link_up, speed, full_duplex=full_duplex)
+        mode = milan_soc._mac_mode(link_up, speed, full_duplex)
         pins = {link_up, speed, full_duplex, mode.grant, mode.busy, mode.mii, mode.mode_rst,
                 mode.mode_reinit, mode.guard_request, mode.link_up_o}
         rtl += str(convert(mode, ios=pins, name="mac_mode"))

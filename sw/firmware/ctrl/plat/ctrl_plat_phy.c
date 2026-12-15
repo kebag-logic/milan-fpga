@@ -392,9 +392,9 @@ static void take(struct ctrl_plat_phy *phy)
 	}
 	if (next == CTRL_PLAT_PHY_IDLE) {
 		// Re-read the negotiated pages before changing the MAC clock. Each
-		// step still issues one MDIO transaction; a disagreement publishes loss.
+		// step still issues one MDIO transaction; confirmation of the current rate preserves the link.
 		if (phy->candidate != 0u) {
-			if (status != phy->candidate) {
+			if (status != phy->candidate && status != phy->published) {
 				status = 0u;
 			}
 			phy->candidate = 0u;

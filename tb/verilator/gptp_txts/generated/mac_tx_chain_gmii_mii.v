@@ -25,7 +25,8 @@ module mac_tx_chain_gmii_mii(
 	output phy_sink_ready,
 	output [7:0] phy_sink_data,
 	output phy_sink_last,
-	output maceth_tx_rst
+	output maceth_tx_rst,
+	output tx_discard
 );
 
 wire eth_tx_clk_1;
@@ -857,6 +858,7 @@ assign tx_dp_sink_sink_payload_data = mac_tx_boundary_source_payload_data;
 assign tx_dp_sink_sink_payload_keep = mac_tx_boundary_source_payload_keep;
 assign tx_dp_sink_sink_valid = ((mac_tx_boundary_source_valid & (~macdp_rst)) & (~mac_tx_boundary_discard));
 assign mac_tx_boundary_source_ready = ((~macdp_rst) & (mac_tx_boundary_discard | tx_dp_sink_sink_ready));
+assign tx_discard = mac_tx_boundary_discard;
 assign mac_tx_boundary_source_payload_data = dp_tdata;
 assign mac_tx_boundary_source_payload_keep = dp_tkeep;
 assign mac_tx_boundary_source_valid = dp_tvalid;
@@ -2925,6 +2927,7 @@ module mac_mode(
 wire supported;
 wire want;
 reg target = 1'd0;
+reg switching = 1'd0;
 reg [13:0] count = 14'd0;
 
 // synthesis translate_off
@@ -2937,12 +2940,16 @@ assign want = (supported ? (speed == 1'd1) : mii);
 assign guard_request = ((want != mii) | mode_rst);
 assign mode_rst = (count > 13'd4096);
 assign mode_reinit = (count != 1'd0);
-assign link_up_o = (((supported & (~busy)) & (count == 1'd0)) & (want == mii));
+assign link_up_o = (((supported & (~(switching & busy))) & (count == 1'd0)) & (want == mii));
 
 always @(posedge sys_clk) begin
+	if (((~busy) & (count == 1'd0))) begin
+		switching <= 1'd0;
+	end
 	if ((count == 1'd0)) begin
 		if ((grant & (want != mii))) begin
 			target <= want;
+			switching <= 1'd1;
 			count <= 14'd12288;
 		end
 	end else begin
@@ -2954,6 +2961,7 @@ always @(posedge sys_clk) begin
 	if (sys_rst) begin
 		mii <= 1'd0;
 		target <= 1'd0;
+		switching <= 1'd0;
 		count <= 14'd0;
 	end
 end

@@ -922,7 +922,7 @@ def add_milan_datapath(host: Module, platform: object,
         # structurally silent" at CSR 0x204, except the two good-frame lanes
         # milan_datapath derives itself and forces supported. MilanMAC overrides
         # BOTH ties with the live KL_mac_rmon_events vector + mask.
-        i_i_mac_mode_request = 0, i_i_mac_tx_discard = 0,
+        i_i_mac_mode_request = 0, i_i_mac_mii = 0, i_i_mac_tx_discard = 0,
         i_i_mac_speed = 0b10, i_i_link_up = 1, i_i_full_duplex = 1, i_i_mac_events = 0,
         i_i_mac_events_cap = 0,
         # no PHY in the stub: static toggles keep the link guard unarmed/inert,
@@ -1683,6 +1683,12 @@ def _axis_dp_cdc(host, name, layout, milan_cd, to_datapath, rename=None):
 
 # MAC (§A.7) ---------------------------------------------------------------------------------------
 
+def _mac_mode(link_up, speed, full_duplex):
+    """Build the switch controller with the product's reset phase."""
+    from milan_gmii_mii import MilanMACMode
+    return MilanMACMode(link_up, speed, _MAC_MODE_RST_CYC, full_duplex=full_duplex)
+
+
 def _mac_tx_boundary(host, layout, sink, domain, flush):
     """Remember partial frames in the producer domain across a MAC FIFO reset."""
     source = stream.Endpoint(layout)
@@ -2157,9 +2163,7 @@ class MilanMAC(LiteXModule):
         mode_request = Signal()
         if phy_model == "gmii_mii":
             # Request and grant stay asserted across the asynchronous round trip.
-            from milan_gmii_mii import MilanMACMode
-            self.mode = MilanMACMode(self.link_status.fields.link_up, self.link_status.fields.speed,
-                                     _MAC_MODE_RST_CYC, full_duplex=self.link_status.fields.full_duplex)
+            self.mode = _mac_mode(link_up_src, self.link_status.fields.speed, self.link_status.fields.full_duplex)
             self.specials += [MultiReg(mode_grant, self.mode.grant), MultiReg(self.reinit, self.mode.busy)]
             self.specials += MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)
             self.comb += [
@@ -2338,6 +2342,7 @@ class MilanMAC(LiteXModule):
 
         self.dp_ports = dict(
             i_i_mac_mode_request = mode_request,
+            i_i_mac_mii = self.mii_mode,
             o_o_mac_mode_grant = mode_grant,
             i_i_mac_tx_discard = tx_discard,
             o_o_mac_reinit      = self.reinit,

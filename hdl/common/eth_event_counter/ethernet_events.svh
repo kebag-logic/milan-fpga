@@ -24,4 +24,9 @@ typedef enum int {
   _ETH_EVENT_COUNTER
 } ethernet_events_t;
 
+//! An acknowledged EOF may close a producer frame while the MAC drains it.
+function automatic logic mac_tx_good_frame(input logic accepted_last, input logic discard);
+  return accepted_last && !discard;
+endfunction
+
 `endif //!ethernet_events_svh

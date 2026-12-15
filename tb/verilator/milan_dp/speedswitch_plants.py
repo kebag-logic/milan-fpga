@@ -32,26 +32,19 @@ MODEL = HERE / "obj_linkreset_1x1/Vmilan_dp_linkreset"
 LAT = "GPTP_LAT, "
 INGRESS = "the shadow removes the ingress latency in force, "
 
-#: The shape rule as the head holds it (milan_datapath.sv, gptp_mii_hold), the anchor four controls plant into.
-RULE = ("    else if (speed_sync == 2'd1) gptp_mii_r <= 1'b1;\n"
-        "    else if (speed_sync == 2'd2) gptp_mii_r <= 1'b0;\n")
+#: Final synchronizer stage drives both users of the applied clock selection.
+RULE = "GPTP_MII_SWITCH_P && applied_mii_r[1]"
 #: (name, file, the text as the head holds it, the planted text, the check the run must fail)
 CONTROLS = (
     # GPTP_LAT publishing the other shape's pair
     ("pair-select-inverted", DATAPATH, "gptp_mii_w ? {16'(GPTP_INGRESS_LAT_MII_NS_P)",
      "!gptp_mii_w ? {16'(GPTP_INGRESS_LAT_MII_NS_P)", LAT + "from reset, before any publication"),
-    # the shape following a published link-down's speed field (0) instead of holding the last link's
-    ("shape-hold-removed", DATAPATH, RULE, RULE.replace("    else if (speed_sync == 2'd2)", "    else"),
+    ("shape-from-raw-speed", DATAPATH, RULE, "GPTP_MII_SWITCH_P && speed_sync == 2'd1",
      LAT + "100 Mb/s published down: its MII shape held"),
-    # the shape taken from the wrong speed
-    ("shape-inverted", DATAPATH, RULE, RULE.replace("<= 1'b1", "<= 1'bx").replace("<= 1'b0", "<= 1'b1")
-     .replace("<= 1'bx", "<= 1'b0"), LAT + "1000 Mb/s published up"),
-    # the shape never following the published speed
-    ("shape-never-follows-the-speed", DATAPATH, RULE, RULE.replace("<= 1'b1", "<= 1'b0"),
-     LAT + "100 Mb/s published up"),
-    # the rule before the fix: the speed sampled while the link bit is up, through two separate synchronisers
-    ("shape-sampled-with-the-link", DATAPATH, RULE, "    else if (i_link_up) gptp_mii_r <= (speed_sync != 2'd2);\n",
-     LAT + "1000 Mb/s down, its speed field a cycle before its link"),
+    ("shape-inverted", DATAPATH, RULE, "GPTP_MII_SWITCH_P && !applied_mii_r[1]", LAT + "1000 Mb/s published up"),
+    ("applied-shape-disconnected", DATAPATH, RULE, "1'b0", LAT + "100 Mb/s published up"),
+    ("shape-from-refused-word", DATAPATH, RULE, "(applied_mii_r[1] || speed_sync == 2'd1)",
+     LAT + "refused 100-half word"),
     # the shadow removing the GMII ingress latency at every speed
     ("shadow-ingress-unswitched", SHADOW,
      "phc_ns_i - ((MII_SWITCH_P && mii_i) ? 64'(INGRESS_LAT_MII_NS_P) : 64'(INGRESS_LAT_NS_P));",

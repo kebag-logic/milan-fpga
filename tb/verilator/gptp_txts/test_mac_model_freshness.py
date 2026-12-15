@@ -21,6 +21,13 @@ def test_imported_phy_source() -> None:
             assert model.check("gmii_mii") == 0
             phy.write_text(original.replace(low_first, "Mux(high, sink.data[0:4], sink.data[4:8])"))
             assert model.check("gmii_mii") == 1, "stale model accepted reversed nibble order"
+            phy.write_text(original)
+            product = soc.read_text()
+            for old, new in (("_MAC_MODE_RST_CYC = 4096", "_MAC_MODE_RST_CYC = 65536"),
+                             ("depth=_AXIS_CDC_DEPTH", "depth=2 * _AXIS_CDC_DEPTH")):
+                assert old in product
+                soc.write_text(product.replace(old, new))
+                assert model.check("gmii_mii") == 1, f"stale model accepted {new}"
 
 
 if __name__ == "__main__":

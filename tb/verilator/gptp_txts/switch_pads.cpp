@@ -1,27 +1,25 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
-#include "Vmac_tx_chain_gmii_mii.h"
+#include "Vswitch_pads.h"
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 #include "../../common/verilator_harness.hpp"
 
 // The producer pauses after eight words of a longer frame. After recovery
 // it supplies the rest, then eight complete frames back-to-back.
-static bool transition(bool initial_mii) {
-    const milan::tb::Model<Vmac_tx_chain_gmii_mii> model;
+static bool transition(bool initial_mii, unsigned pause_ns, unsigned expected_aborts) {
+    const milan::tb::Model<Vswitch_pads> model;
     auto& mac = *model;
     unsigned accepted = 0, frames = 0, idle = 0, shortest_gap = ~0u;
     std::vector<unsigned> symbols;
     bool payload_ok = true;
-    for (unsigned ns = 0; ns < 240000; ++ns) {
-        mac.mii = ns < 20000 ? initial_mii : !initial_mii;
+    const unsigned start = initial_mii ? 43000000 : 1000;
+    unsigned aborts = 0;
+    for (unsigned ns = 0; ns < start + std::max(42800000u, pause_ns + 150000u); ns += 2) {
+        mac.speed = (ns < start + 4000 ? initial_mii : !initial_mii) ? 1 : 2;
         const unsigned period = mac.mii ? 40 : 8;
         mac.sys_rst = mac.dp_rst = mac.eth_phy_rst = ns < 500;
-        mac.reinit = ns >= 5000 && ns < 65000;
-        mac.eth_rst = ns >= 5000 && ns < 45000;
-        mac.mode_rst = mac.eth_rst;
-        mac.mode_reinit = mac.reinit;
-        mac.loopback = 0;
-        mac.dp_tvalid = ns >= 1000 && (accepted < 8 || (ns >= 66000 && accepted < 88));
+        mac.dp_tvalid = ns >= start && (accepted < 8 || (ns >= start + pause_ns && accepted < 88));
         mac.dp_tlast = accepted == 23 || (accepted >= 24 && accepted % 8 == 7);
         mac.dp_tkeep = 255;
         const unsigned byte = accepted < 24 ? 0x80 : (accepted - 24) / 8;
@@ -32,6 +30,7 @@ static bool transition(bool initial_mii) {
         mac.sys_clk = ns % 10 >= 5;
         mac.eth_tx_clk = mac.eth_rx_clk = ns % period >= period / 2;
         mac.eval();
+        if (ns % 20 == 10 && mac.abort_evt) ++aborts;
         if (fire) ++accepted;
         if (ns % period != period / 2) continue;
         if (mac.gmii_tx_en) {
@@ -55,11 +54,17 @@ static bool transition(bool initial_mii) {
     const unsigned required_gap = initial_mii ? 12 : 24;
     std::printf("%s: accepted %u/88 beats, saw %u/8 intact frames, minimum gap %u (require %u clocks)\n",
                 initial_mii ? "100 -> 1000" : "1000 -> 100", accepted, frames, shortest_gap, required_gap);
-    return accepted == 88 && frames == 8 && payload_ok && shortest_gap >= required_gap;
+    std::printf("pause %u ns, aborts %u/%u, good %u/8, in flight %u/0\n",
+                pause_ns, aborts, expected_aborts, mac.good_count, mac.in_flight);
+    return aborts == expected_aborts && mac.good_count == 8 && mac.in_flight == 0 &&
+           accepted == 88 && frames == 8 && payload_ok && shortest_gap >= required_gap;
 }
 
 int main() {
-    const bool down = transition(false);
-    const bool up = transition(true);
-    return down && up ? 0 : 1;
+    const bool short_pause = transition(false, 50000, 0);
+    const bool down = transition(false, 3100000, 0);
+    const bool up = transition(true, 3100000, 0);
+    // Producer still absent one watchdog window after the guard releases.
+    const bool aborted = transition(false, 48000000, 1);
+    return short_pause && down && up && aborted ? 0 : 1;
 }

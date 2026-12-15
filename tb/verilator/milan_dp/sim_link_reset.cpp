@@ -109,6 +109,7 @@ struct Bench {
     //! the speed field the datapath reads, the word's unless a step skews it against the link bit
     bool speed_split = false;
     unsigned speed_field = 0;
+    bool applied_mii = false;  // the MAC's separate physical clock select
     unsigned link_s1 = 0;   // the link bit's two flops
     unsigned link_s2 = 0;
     unsigned fd_s1 = 0;     // the duplex bit's
@@ -134,6 +135,7 @@ struct Bench {
         dut->i_link_up = link_s2;
         dut->i_full_duplex = fd_s2;
         // the word's speed field, crossed inside the datapath (mac_speed_cdc)
+        dut->i_mac_mii = applied_mii;
         dut->i_mac_speed = speed_split ? speed_field : (word >> 1) & 3u;
         dut->m_axis_mac_tx_tready = 1;
         dut->axis_clk = 0; dut->gtx_clk = 0; dut->clk_audio_i = 0; dut->clk_tdm_i = 0; dut->i_ps_clk = 0;
@@ -269,6 +271,7 @@ int speed_switch(Bench& b, milan::tb::Checker& check) {
         {kPublished100, true, 0, "100 Mb/s published up: the MII pair"},
         {kPublishedDown, true, 0, "100 Mb/s published down: its MII shape held"},
         {kPublished, false, 0, "1000 Mb/s published up again: the GMII pair"},
+        {3u, false, 0, "refused 100-half word: GMII remains applied"},
         {kPublishedDown, false, 1, "1000 Mb/s down, its speed field a cycle before its link: the GMII shape held"},
         {kPublished, false, 0, "1000 Mb/s published up a third time: the GMII pair"},
         {kPublishedDown, false, -1, "1000 Mb/s down, its speed field a cycle after its link: the GMII shape held"},
@@ -281,6 +284,7 @@ int speed_switch(Bench& b, milan::tb::Checker& check) {
             if (s.skew > 0) b.edge(); else { b.word = s.word; b.edge(); }
             b.speed_field = (s.word >> 1) & 3u;
         }
+        b.applied_mii = s.mii;
         b.word = s.word;
         for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();   // the crossings settle within a millisecond
         b.speed_split = false;

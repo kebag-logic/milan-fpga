@@ -2102,25 +2102,16 @@ at each shape), and the plant is caught at each.
 
 ## The #1032 speed switch (`obj_linkreset_*`)
 
-The question: does the plane's pair in force follow the speed the firmware
-publishes, and hold it across a published link-down? Under
-`GPTP_MII_SWITCH_P` the datapath takes the plane's shape from the published
-speed alone (`gptp_mii_hold`): 100 Mb/s is MII, 1000 Mb/s GMII, and any other
-code keeps the shape. A down word's speed field reads 0, so a down keeps the
-last link's shape. The link bit takes no part, so the skew between its
-synchroniser and the speed's cannot latch a down word's speed. `GPTP_LAT`
-(0x7F0) publishes the shape's pair, and the shadow removes its ingress latency
-from each arrival stamp (`ts_arr_corr_w`).
+With the switch enabled, the MAC's applied mode crosses into the datapath through two registers. Both GPTP_LAT (0x7F0) and the receive tap use that selection. A down or refused word preserves the applied mode.
 
 `sim_link_reset.cpp --speed-switch 1` runs on the linkreset models of both
 shapes. Their #1032 parameters are the builder's statement of the export
 (`linkreset_export.py`), so both pairs are the AX7101's: 656 / 219 ns at
-1 Gb/s and 1702 / 568 ns at 100 Mb/s. The firmware publishes the word eight
-times:
+1 Gb/s and 1702 / 568 ns at 100 Mb/s. The speed-switch stimulus covers these publications:
 
 1. 1000 Mb/s up, then down;
 2. 100 Mb/s up, then down;
-3. 1000 Mb/s up, then down with its speed field a cycle before its link bit;
+3. 1000 Mb/s up, a refused 100-half word, then down with the speed field a cycle before its link bit;
 4. 1000 Mb/s up, then down with its speed field a cycle after its link bit.
 
 After the reset and after each publication, two checks:
@@ -2132,7 +2123,7 @@ After the reset and after each publication, two checks:
 A last check counts the shape's changes over the run (`gptp_mii_w`): two,
 at the 100 Mb/s link and at the next 1000 Mb/s one, with no transient.
 
-`make speedswitch` builds both shapes and runs them: 19 checks each.
+`make speedswitch` builds both shapes and runs the readback and correction checks on each.
 `make speedswitch-plants` runs `speedswitch_plants.py` in a clean checkout. It
 plants seven defects in place, rebuilds the 1x1 model, and requires each run
 to fail its named check. It restores and verifies each source, and the
@@ -2141,10 +2132,10 @@ restored head must pass.
 | Plant | Defect | Caught by |
 |---|---|---|
 | `pair-select-inverted` | `GPTP_LAT` publishes the other shape's pair | `GPTP_LAT, from reset` |
-| `shape-hold-removed` | the shape follows a down word's speed field | `GPTP_LAT, 100 Mb/s published down: its MII shape held` |
+| `shape-from-raw-speed` | the shape follows a down word's speed field | `GPTP_LAT, 100 Mb/s published down: its MII shape held` |
 | `shape-inverted` | the shape taken from the wrong speed | `GPTP_LAT, 1000 Mb/s published up` |
-| `shape-never-follows-the-speed` | the shape stays GMII at 100 Mb/s | `GPTP_LAT, 100 Mb/s published up` |
-| `shape-sampled-with-the-link` | the rule before the fix: the speed sampled while the link bit is up | the down with the speed field a cycle early |
+| `applied-shape-disconnected` | the shape stays GMII at 100 Mb/s | `GPTP_LAT, 100 Mb/s published up` |
+| `shape-from-refused-word` | the raw speed overrides the applied mode | the refused 100-half word |
 | `shadow-ingress-unswitched` | the shadow removes the GMII ingress latency at every speed | the ingress check at 100 Mb/s |
 | `shadow-shape-tied-off` | the shadow is never told the shape | the ingress check at 100 Mb/s |
 
