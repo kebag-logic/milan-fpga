@@ -154,13 +154,12 @@ def build(image: Callable[[dict, dict], bytes] | None = None) -> dict[str, dict[
 def refusals(ledger: dict, rows: dict[str, dict[str, str]]) -> list[str]:
     """The findings no --write may record past: 6.2.2.8's, by config."""
     found = []
-    recorded = ledger["configs"]
+    historical = {row["entity_model_id"]: row["structure_sha256"] for row in ledger["configs"].values()}
     retired = {entry["entity_model_id"] for entry in ledger["retired"]}
     reserved = {entry["entity_model_id"] for entry in ledger["reserved"]}
     for name, row in sorted(rows.items()):
-        old = recorded.get(name)
-        if old and old["entity_model_id"] == row["entity_model_id"] \
-                and old["structure_sha256"] != row["structure_sha256"]:
+        previous = historical.get(row["entity_model_id"])
+        if previous is not None and previous != row["structure_sha256"]:
             found.append(f"{name}: {REFUSED} {row['entity_model_id']} (IEEE 1722.1-2021 6.2.2.8: a changed model "
                          "shall use a new unique entity_model_id); rotate it, AEM_LAYOUT_REV for a hash-derived "
                          "id, then run --write")
@@ -218,11 +217,13 @@ def write(ledger: dict, rows: dict[str, dict[str, str]], text: str) -> tuple[dic
     if found:
         raise Refusal("\n".join(found))
     new = copy.deepcopy(ledger)
-    for name, row in sorted(rows.items()):
-        old = ledger["configs"].get(name)
-        if old and old["entity_model_id"] != row["entity_model_id"]:
-            new["retired"].append({"entity_model_id": old["entity_model_id"], "config": name,
-                                   "recorded": "replaced in this ledger by --write"})
+    active = {row["entity_model_id"] for row in rows.values()}
+    for name, old in sorted(ledger["configs"].items()):
+        mid = old["entity_model_id"]
+        if mid not in active:
+            new["retired"].append({"entity_model_id": mid, "config": name,
+                                   "recorded": "last active configuration removed"})
+            active.add(mid)  # Multiple former owners share one retirement record.
     new["configs"] = dict(sorted(rows.items()))
     lines = text.splitlines()
     start, end = doc_table(text)
@@ -293,6 +294,24 @@ def selftest(ledger: dict, text: str) -> list[str]:
         failed.append("[plant] write-past-a-refusal: --write recorded a structure change under the same id")
     except Refusal:
         print("  [gate 40] plant write-past-a-refusal: refused as required")
+    # Configuration names can change independently of the identity on the wire.
+    row = ledger["configs"][SHIPPING]
+    renamed = dict(ledger["configs"])
+    renamed["new_name"] = renamed.pop(SHIPPING)
+    changed = {**renamed, "new_name": {**row, "structure_sha256": "0" * 64}}
+    try:
+        write(ledger, changed, text)
+        failed.append("rename accepted a changed structure under its previous ID")
+    except Refusal:
+        pass
+    shared, page = write(ledger, {**renamed, SHIPPING: row}, text)
+    surviving, page = write(shared, renamed, page)
+    if surviving["retired"] != ledger["retired"]:
+        failed.append("removing one of two owners retired a live ID")
+    remaining = {k: v for k, v in renamed.items() if v["entity_model_id"] != row["entity_model_id"]}
+    removed, page = write(surviving, remaining, page)
+    if not refusals(removed, renamed):
+        failed.append("removing the last owner allowed its ID to be reused")
     return failed
 
 

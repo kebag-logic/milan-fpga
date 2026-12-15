@@ -438,7 +438,11 @@ field walk lives with the implementation lane.
     `current_format`;
   - CLOCK_SOURCE `clock_source_identifier`/`flags`; CLOCK_DOMAIN
     `clock_source_index`; control current values;
-  - AVB_INTERFACE `mac_address` + gPTP dynamics.
+  - AVB_INTERFACE `mac_address`.
+- The ledger also masks the board-derived ENTITY `entity_id`, AVB_INTERFACE
+  `clock_identity` and the model ID being checked. The remaining AVB_INTERFACE
+  fields contribute to the digest, including clock quality, priorities, domain,
+  log intervals and port number.
 - These must **not** feed the hash, so renaming a unit, bumping
   `firmware_version`, changing a serial number or re-selecting a clock
   source never bumps the model id. This is what makes the derived
