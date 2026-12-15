@@ -72,6 +72,14 @@ if [ "${#controls[@]}" -ne 28 ]; then
   echo "[FAIL] expected 28 backpressure controls, got ${#controls[@]}"
   exit 1
 fi
+seen=()
+for control in "${controls[@]}"; do
+  [ -n "$control" ] || { echo "[FAIL] empty backpressure control name"; exit 1; }
+  for previous in "${seen[@]}"; do
+    [ "$control" != "$previous" ] || { echo "[FAIL] duplicate backpressure control: $control"; exit 1; }
+  done
+  seen+=("$control")
+done
 for control in "${controls[@]}"; do
   timeout -k "$GRACE" "$CONTROL_BOUND" python3 "$TESTS/test_sim_pool_backpressure.py" --control "$control" ||
     record "$control" "$?" "$CONTROL_BOUND"

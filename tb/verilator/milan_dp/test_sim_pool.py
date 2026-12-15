@@ -678,11 +678,14 @@ def arm_driver_refuses_a_partial_inventory() -> None:
         driver.write_bytes((HERE / "../../../scripts/run_sim_pool_tests.sh").read_bytes())
         (tests / "test_sim_pool.py").write_text("pass\n")
         listing = tests / "test_sim_pool_backpressure.py"
-        for count, status in ((1, 9), (28, 9), (1, 0)):
+        names = [str(n) for n in range(28)]
+        for rows, status in ((names[:1], 9), (names, 9), (names[:1], 0), (names, 0),
+                             ([*names[:-1], names[0]], 0), ([*names[:1], "", *names[2:]], 0)):
             listing.write_text("import sys\nif '--list' in sys.argv:\n"
-                               f"    for n in range({count}): print(n)\n    sys.exit({status})\n")
+                               f"    for name in {rows!r}: print(name)\n    sys.exit({status})\n")
             result = subprocess.run(["bash", str(driver)], capture_output=True, text=True)
-            assert result.returncode and "PASS" not in result.stdout, (count, status, result.stdout)
+            valid = rows == names and status == 0
+            assert (result.returncode == 0) == valid and ("PASS" in result.stdout) == valid, result.stdout
 
 
 
