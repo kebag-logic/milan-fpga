@@ -19,11 +19,16 @@ The RTL8211E shares eight data pins between GMII and MII. The applied speed sele
 
 The full-duplex advertisement and fault counters are defined in the [PHY poll](../../sw/firmware/ctrl/plat/ctrl_plat_phy.h). Board confirmation of the published rate and bandwidth is tracked in [#1054](https://github.com/kebag-logic/milan-fpga/issues/1054). The digital and physical timestamp corrections are described in [the gPTP plane](GPTP_PLANE.md#one-bus-at-both-speeds).
 
+| Platform regression | Coverage |
+|---|---|
+| PHY poll, P1–P42 and capability faults | Link publication, advertisement, confirmed rates, PHY diagnostics and polling during a save |
+| Boot and console, B11–B24, B28 and L1–L9 | Reboot ring ordering, durable state, port enable, rate admission and diagnostic replies |
+
 ## Pad timing
 
 RX_CLK is constrained at 8 ns for the faster GMII rate. TX_CLK has a 40 ns period and reaches the clock mux from the opposite half of the device. Both clocks run in MII and are grouped as asynchronous. The routed design emits CDC reports in both directions.
 
-At 100 Mb/s, the rising TX_CLK edge at the PHY and the returning TXD[3:0] or TX_EN transition at the same PHY define the external interval. IEEE 802.3 §22.3.1 specifies 0 to 25 ns. The constraint clock is at the FPGA input pin, after the outbound clock flight. Data flight from the FPGA output pin to the PHY adds a second delay. [MII transmit timing, Figure 22–16](https://www.linecall.de/wp-content/uploads/2016/11/802.3-2015_SECTION2.pdf#page=76)
+At 100 Mb/s, the rising TX_CLK edge at the PHY and the returning TXD[3:0] or TX_EN transition at the same PHY define the external interval. IEEE 802.3 Section 22.3.1 specifies 0 to 25 ns. The constraint clock is at the FPGA input pin, after the outbound clock flight. Data flight from the FPGA output pin to the PHY adds a second delay. [MII transmit timing, Figure 22–16](https://www.linecall.de/wp-content/uploads/2016/11/802.3-2015_SECTION2.pdf#page=76)
 
 | AX7101 interface | PHY clock pin to FPGA clock pin | FPGA data/enable pin to PHY pin |
 |---|---|---|
@@ -31,10 +36,3 @@ At 100 Mb/s, the rising TX_CLK edge at the PHY and the returning TXD[3:0] or TX_
 | Ethernet 1 | 0–1 ns | 0–1 ns per output |
 
 These are engineering allocations for qualification. The board layout or pin measurements must bound each leg across operating conditions on each port used. The lower limit credits zero external flight. Keeping 1 ns inside each edge of the external window leaves 1 to 22 ns between FPGA pins. At a 40 ns period, the XDC maximum is 40 − 25 + 1 + 1 + 1 = 18 ns and the minimum is −1 ns. The routed hook requires nonnegative setup and hold slack for every output.
-
-## Platform regressions
-
-| Platform regression | Coverage |
-|---|---|
-| PHY poll, P1–P42 and capability faults | Link publication, advertisement, confirmed rates, PHY diagnostics and polling during a save |
-| Boot and console, B11–B24, B28 and L1–L9 | Reboot ring ordering, durable state, port enable, rate admission and diagnostic replies |
