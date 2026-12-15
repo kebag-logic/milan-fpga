@@ -522,10 +522,10 @@ def metadata_worker(name: str) -> int:
 
 #: Reviewed releases used by the hosted docs jobs, including generated setup and receipt steps.
 DOCS_ACTION_COMMITS = {
-    "actions/cache@v4": "0057852bfaa89a56745cba8c7296529d2fc39830",
-    "actions/checkout@v4": "11d5960a326750d5838078e36cf38b85af677262",
-    "actions/download-artifact@v4": "d3f86a106a0bac45b974a628896c90dbdf5c8093",
-    "actions/upload-artifact@v4": "ea165f8d65b6e75b540449e92b4886f43607fa02",
+    "actions/cache@v4": "0057852bfaa89a56745cba8c7296529d2fc39830",  # v4.3.0
+    "actions/checkout@v4": "11d5960a326750d5838078e36cf38b85af677262",  # v4.4.0
+    "actions/download-artifact@v4": "d3f86a106a0bac45b974a628896c90dbdf5c8093",  # v4.3.0
+    "actions/upload-artifact@v4": "ea165f8d65b6e75b540449e92b4886f43607fa02",  # v4.6.2
 }
 
 

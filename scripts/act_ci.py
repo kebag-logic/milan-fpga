@@ -9057,6 +9057,9 @@ def selftest_pinned_action(tally: SelftestTally, docker: DockerFixture) -> None:
     tally.check("an immutable action resolves only its object ID",
                 commit == pinned.ref and [command[-1] for command, _ in calls] == [pinned.ref + "^{commit}"])
 
+    tally.refused("an immutable action refuses a different object", lambda: resolve_action_commit(
+        layout.action_cache, pinned, home=layout.home, run_git=lambda *args, **kwargs: "d" * 40))
+
 
 def selftest_action_plan(tally: SelftestTally, docker: DockerFixture) -> None:
     """Arms: dry-run prints the plan and clones nothing; the audited set is re-checked; the real git default."""
