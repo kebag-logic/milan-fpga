@@ -876,4 +876,10 @@ def full_duplex_mutants(mutant: type) -> tuple:
           NAMED_100.replace("status == up(CTRL_PLAT_PHY_SPEED_100, 1u)",
                             "(status == up(CTRL_PLAT_PHY_SPEED_100, 1u) || status == up(CTRL_PLAT_PHY_SPEED_10, 1u))"),
           "platboot1", P42, "P42 every word published is link down (0), 1000BASE-T or 100BASE-TX full duplex"),
+        m("plat-phy-board-capability-ignored", PHY, "if (phy->bus.mac_100 != 0u &&\n",
+          "if (false &&\n", "platboot1", "PlatPhy.MissingBoardCapabilityKeepsLinkDown",
+          "cold start with missing capability"),
+        m("plat-phy-rate-from-one-read", PHY, "status != 0u && status != phy->published",
+          "status != 0u && false", "platboot1", "PlatPhy.ChangedPagesRequireASecondResolution",
+          "one changed partner page cannot select the MAC speed"),
     )
