@@ -52,10 +52,13 @@ struct srp_sink {
     // What the matching registrations carry, for GET_STREAM_INFO (Milan v1.2
     // 5.4.2.10.1): each kind's AccumulatedLatency, and the Talker Failed's
     // FailureInformation. They hold the last value registered of each kind;
-    // registered_kinds says which are registered now.
+    // registered_kinds says which are registered now. The octets before the
+    // words, in the bytes' padding: a sink of 44 B keeps an 8x8 image's two
+    // interfaces and SRP's fields after them within a load's 12-bit offset
+    // (#665: the 8x8 platform images' ledger).
+    uint8_t failure_info[SRP_FAILURE_BYTES];
     uint32_t advertise_latency;
     uint32_t failed_latency;
-    uint8_t failure_info[SRP_FAILURE_BYTES];
 };
 struct srp_mbx;
 struct srp_interface {
