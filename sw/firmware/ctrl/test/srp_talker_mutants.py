@@ -35,6 +35,8 @@ from __future__ import annotations
 
 from typing import Callable, TypeVar
 
+from srp_info_mutants import SOURCE as FAILURE_INFO_TEST
+
 T = TypeVar("T")
 
 SUITE = "srp_talker.cpp"
@@ -140,10 +142,11 @@ def defects(kind: Callable[..., T]) -> tuple[T, ...]:
 def planter(kind: Callable[..., T]) -> Callable[..., T]:
     """The defect builder the tables use: one defect, its suite read off its test's name, planted at 8x8/2if by the
     two-interface campaign."""
-    def d(name: str, test: str, old: str, new: str, needle: str, path: str = "srp/srp_mbx.c") -> T:
+    def d(name: str, test: str, old: str, new: str, needle: str, path: str = "srp/srp_mbx.c",
+          passing_test: str = "") -> T:
         """One defect, its suite read off its test's name, planted at 8x8/2if by the two-interface campaign."""
         return kind(name, test, old, new, needle, path=path, suite=COMPOSED if test.startswith("SrpGate.") else SUITE,
-                    entity=ENTITY)
+                    entity=ENTITY, passing_test=passing_test)
     return d
 
 
@@ -202,9 +205,8 @@ def declaration_defects(kind: Callable[..., T]) -> tuple[T, ...]:
         d("talker-refused-declaration-forgotten", REFUSED, "    i->sources_owed = !done;\n",
           "    i->sources_owed = false;\n", "a refused declaration is declared again"),
         d("talker-refused-withdrawal-forgotten", WITHDRAWN, LEAVE,
-          "            (void)mrp_mad_leave(i->msrp,0,was ? MSRP_ATTR_TYPE_TALKER_ADV : MSRP_ATTR_TYPE_TALKER_FAILED,"
-          "&value);\n            i->talkers &= ~bit;\n            m->held_cs[n] = SRP_REDECLARE_CS;\n",
-          "a withdrawal lwSRP refused keeps the source declared"),
+          LEAVE.replace(" != 0) {", " != 0 && false) {"),
+          "a withdrawal lwSRP refused keeps the source declared", passing_test=FAILURE_INFO_TEST),
         d("talker-refused-withdrawal-not-owed", WITHDRAWN, LEAVE, LEAVE.replace("                done = false;\n", ""),
           "the refused withdrawal's Leave leaves once lwSRP takes it"),
         d("talker-transmit-publishes-past-its-terms", TERMS, "    (void)mbx_pub_talker_decl(i->index,i->talkers);\n",

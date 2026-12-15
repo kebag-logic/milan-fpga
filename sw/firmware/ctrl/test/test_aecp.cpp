@@ -861,16 +861,18 @@ TEST_F(App, InputInfoCarriesItsRegisteredTalkersLatencyAndFailure)
     EXPECT_EQ(v.failure_bridge_id,0x8000020304050607ull)<<"a Talker Failed registered: its bridge ID";
 
     // At the first ACMP sink outside the SRP table, the stream port must keep the face's fields.
-    static_assert(CTRL_SRP_SINKS < ACMP_MAX_SINKS);
-    auto &acmp_core=application.acmp.acmp;
-    acmp_core.cfg.n_sinks=CTRL_SRP_SINKS+1u;
-    acmp_core.sinks[CTRL_SRP_SINKS]=sink;
-    aecp_stream_info face_info{};
-    ASSERT_TRUE(ports.stream(ports.ctx,0,5,CTRL_SRP_SINKS,&face_info));
-    ASSERT_TRUE(bridge.ports.stream(&bridge,0,5,CTRL_SRP_SINKS,&v));
-    EXPECT_EQ(v.latency,face_info.latency);
-    EXPECT_EQ(v.failure_code,face_info.failure_code);
-    EXPECT_EQ(v.failure_bridge_id,face_info.failure_bridge_id);
+    static_assert(CTRL_SRP_SINKS <= ACMP_MAX_SINKS);
+    if constexpr (CTRL_SRP_SINKS < ACMP_MAX_SINKS) {
+        auto &acmp_core=application.acmp.acmp;
+        acmp_core.cfg.n_sinks=CTRL_SRP_SINKS+1u;
+        acmp_core.sinks[CTRL_SRP_SINKS]=sink;
+        aecp_stream_info face_info{};
+        ASSERT_TRUE(ports.stream(ports.ctx,0,5,CTRL_SRP_SINKS,&face_info));
+        ASSERT_TRUE(bridge.ports.stream(&bridge,0,5,CTRL_SRP_SINKS,&v));
+        EXPECT_EQ(v.latency,face_info.latency);
+        EXPECT_EQ(v.failure_code,face_info.failure_code);
+        EXPECT_EQ(v.failure_bridge_id,face_info.failure_bridge_id);
+    }
 }
 
 TEST_F(App, CompositionRefusalsLeaveExistingBindingsIntact)

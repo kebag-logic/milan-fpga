@@ -53,6 +53,7 @@ class Defect:
     debug: bool = False
     also: tuple[tuple[str, str], ...] = ()   # further (old, new) edits of the same file, each at one site
     entity: str = ""   # the config the two-interface campaign plants it at (default the 1x1 entity)
+    passing_test: str = ""   # an independent observable this plant must preserve in the same suite
 
 #: The delivery's accumulator of what stays owed, the line three defects plant at (ctrl_app_srp.c, deliver).
 PENDING = 'pending = r->pending || (delivered(r) && s->withdrawn) || pending;'
@@ -978,9 +979,12 @@ def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity
         try:
             config=entity or (d.entity if interfaces==2 else "")
             at={"config": ROOT/"configs"/(config+".yaml")} if config else {}
+            tests = selected + ":" + d.passing_test if d.passing_test else selected
             result=arm_srp(Tree(src,out/"build",out/"reuse",build),lwsrp,interfaces,
-                           debug=d.debug,test=(d.suite, selected),**at)
+                           debug=d.debug,test=(d.suite, tests),**at)
             ok=caught(selected,d.needle,result)
+            if d.passing_test:
+                ok = ok and f"[       OK ] {d.passing_test} (" in result.log
             (root/(d.name+".log")).write_text(result.log)
             # the shape it was planted at, each campaign's line its own (#969)
             shape=f"{config or DEFAULT_ENTITY.stem}, {interfaces} interface{'s' if interfaces>1 else ''}"
