@@ -27,7 +27,8 @@ def defects(kind: Callable[..., T]) -> tuple[T, ...]:
     at = {"path": "srp/srp_mbx.h", "kept": srp_arms.KEPT_FIGURE}
     return (
         # the platform's figure overridden by the shape's own: the arm's 64 is kept as the inputs' count
-        kind(PREFIX + "overridden", BOUNDED, FIGURE, "#undef SRP_KEPT_TALKERS\n#define SRP_KEPT_TALKERS CTRL_SRP_SINKS\n",
+        kind(PREFIX + "overridden", BOUNDED, FIGURE,
+             "#undef SRP_KEPT_TALKERS\n#define SRP_KEPT_TALKERS CTRL_SRP_SINKS\n",
              "one block for each registration kept", **at),
         # the figure's own blocks left out of the pool: past the fixed blocks' 12, the kept are refused blocks
         kind(PREFIX + "unfunded", BOUNDED, MEDIUM, "((SRP_POOL_FIXED_BLOCKS + 3u * CTRL_SRP_SOURCES",

@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 from ctrl_build import CTRL, ROOT, Tree, Refusal, Outcome
 import fw_gtest
-from srp_arms import DEFAULT_ENTITY, arm_srp
+from srp_arms import DEFAULT_ENTITY, Firmware, arm_srp
 import srp_deliver_mutants
 import srp_pub_mutants
 import srp_reopen_mutants
@@ -21,6 +21,7 @@ import srp_lane_mutants
 import srp_early_mutants
 import srp_kept_mutants
 import srp_link_mutants
+import srp_snapshot_mutants
 def caught(test: str, needle: str, outcome: Outcome) -> bool:
     """Match the named FT failure and its complete GoogleTest diagnostic.
 
@@ -926,30 +927,8 @@ DEFECTS = (
     Defect('r10-feedback-allowance-eight','SrpFeedback.DiscoveredWithdrawalMeasuresTheFundedPath',
            '(ACMP_MAX_SINKS * 7u)', '(8u)',
            'measured feedback per sink allowance', path='app/ctrl_app.h', suite='test_acmp_mbx.cpp'),
-    # #665: snapshot walks the registrar only after a change it copies, and poll
-    # reclaims only after a change that can leave a freeable attribute.
-    Defect('binding-change-not-copied','HeldRegistrationsAreWhatAWalkCopiesAfterEveryStep',
-           '    *s = replacement;\n'
-           '    i->stale = true; // snapshot matches registrations against the bindings (#665)\n',
-           '    *s = replacement;\n',
-           'holds what a walk copies'),
-    Defect('snapshot-walks-once','HeldRegistrationsAreWhatAWalkCopiesAfterEveryStep',
-           '    if (!i->stale) {\n', '    if (i->owner->walks != 0u) {\n',
-           'holds what a walk copies'),
-    Defect('unchanged-record-walks','ARecordThatChangesNoRegistrationCostsNoWalk',
-           '    if (!i->stale) {\n', '    if (!i->stale && !i->link) {\n',
-           'a record that changes nothing walks no registrar'),
-    Defect('own-listener-declaration-not-copied','OwnDeclarationsThatRewriteARegisteredValueAreCopied',
-           srp_lane_mutants.DECLARATION, '', 'the own Listener Ready declaration rewrote the registered Listener'),
-    Defect('own-talker-declaration-not-copied','OwnDeclarationsThatRewriteARegisteredValueAreCopied',
-           '    bool done = true;\n'
-           '    // A join rewrites the value of the attribute a registration shares (#665).\n'
-           '    i->stale = true;\n', '    bool done = true;\n',
-           "the adopted Domain's Talker declaration rewrote the registered Talker"),
-    Defect('reclaim-forgotten-while-owed','ReclaimWaitsWhileItsParticipantHoldsTheOwedFrame',
-           '        i->reclaim = i->owner->owed_len != 0u;\n', '        i->reclaim = false;\n',
-           'a reclaim lwSRP refused for the held frame is owed after it'),
 )
+DEFECTS += srp_snapshot_mutants.defects(Defect)
 DEFECTS += srp_pub_mutants.defects(Defect)
 DEFECTS += srp_reopen_mutants.defects(Defect)
 DEFECTS += srp_transmit_mutants.defects(Defect)
@@ -988,7 +967,7 @@ def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity
             config=entity or (d.entity if interfaces==2 else "")
             at={"config": ROOT/"configs"/(config+".yaml")} if config else {}
             result=arm_srp(Tree(src,out/"build",out/"reuse",build),lwsrp,interfaces,
-                           debug=d.debug,test=(d.suite, selected),kept=d.kept,**at)
+                           Firmware(d.debug,d.kept),test=(d.suite, selected),**at)
             ok=caught(selected,d.needle,result)
             (root/(d.name+".log")).write_text(result.log)
             # the shape it was planted at, each campaign's line its own (#969)

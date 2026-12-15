@@ -6,6 +6,7 @@ import resource
 import shutil
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from ctrl_build import (CTRL, ROOT, HERE, HARNESS, C_FLAGS, HOST, INCLUDE_DIRS, STACK_INCLUDE, STACK_TESTS,
                         PORTABLE, NVM_DIR, RV32_FLAGS, RV32_LIBC, Outcome, Refusal, Tree, run, source)
@@ -50,11 +51,24 @@ def prepared(tree: Tree, interface_count: int, out: Path, config: Path) -> tuple
     return include_tree, [*inc,f"-I{NVM_DIR}",f"-I{HARNESS}","-include",str(header)]
 
 
-def arm_srp(tree: Tree, lwsrp: Path, interfaces: int, debug: bool = False,
-            test: str | tuple[str, str] = "srp_mbx.cpp", config: Path = DEFAULT_ENTITY,
-            kept: int | None = None) -> Outcome:
-    """The original SRP source is measured for both generated interface shapes. `kept`, a platform's kept-Talker
-    figure (srp_mbx.h SRP_KEPT_TALKERS), stated as its platform header would; None, the shape's own."""
+@dataclass(frozen=True)
+class Firmware:
+    """How an SRP arm compiles the firmware: `debug`, the debug build (srp_debug.cpp's suite, asserts kept); `kept`,
+    a platform's kept-Talker figure (srp_mbx.h SRP_KEPT_TALKERS), stated as its platform header would; None, the
+    shape's own."""
+
+    debug: bool = False
+    kept: int | None = None
+
+
+#: The release build at the shape's own figures.
+RELEASE = Firmware()
+
+
+def arm_srp(tree: Tree, lwsrp: Path, interfaces: int, firmware: Firmware = RELEASE,
+            test: str | tuple[str, str] = "srp_mbx.cpp", config: Path = DEFAULT_ENTITY) -> Outcome:
+    """The original SRP source is measured for both generated interface shapes, built as `firmware` states."""
+    debug, kept = firmware.debug, firmware.kept
     test, selected = (test, "*") if isinstance(test, str) else test
     resource.setrlimit(resource.RLIMIT_CORE,(0,0))
     lwsrp_pin(lwsrp)
@@ -150,7 +164,8 @@ def kept_figure_arms(tree: Tree, lwsrp: Path) -> list[Outcome]:
     """The kept Talkers at a platform's figure (srp_mbx.h SRP_KEPT_TALKERS): srp_mbx.cpp's SrpEarlyTalker at 1x1/2if,
     whose record values V the figure, not #977's one-interface bound, decides, so the whole figure is kept and the
     pool funds it."""
-    return [arm_srp(tree, lwsrp, 2, test=("srp_mbx.cpp", "SrpEarlyTalker.*"), kept=KEPT_FIGURE)]
+    return [arm_srp(tree, lwsrp, 2, test=("srp_mbx.cpp", "SrpEarlyTalker.*"),
+                    firmware=Firmware(kept=KEPT_FIGURE))]
 
 
 def mbx_entity_arms(tree: Tree, lwsrp: Path) -> list[Outcome]:

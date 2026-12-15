@@ -217,7 +217,7 @@ def run_suites(args: argparse.Namespace, tree: Tree) -> list:
         outcomes.append(ctrl_arms.arm_lwsrp(tree, args.lwsrp.resolve()))
         for i in (1, 2):
             outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i))
-            outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i, debug=True))
+            outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i, srp_arms.Firmware(debug=True)))
             for suite in ("srp_rx_retry.cpp", "srp_app.cpp", "test_acmp_mbx.cpp",
                           "srp_latency.cpp", "srp_walk.cpp"):
                 outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i, test=suite))
