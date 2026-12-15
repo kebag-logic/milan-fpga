@@ -5,11 +5,6 @@
 
 The RTL8211E shares eight data pins between GMII and MII. The applied speed selects the transmit clock, pad width and gPTP timestamp correction.
 
-## Contents
-
-- **[Link and recovery](#link-and-recovery)** -- Supported words, clock switching and frame boundaries.
-- **[Pad timing](#pad-timing)** -- Clock sources and the external MII launch budget.
-
 ## Link and recovery
 
 | Input or phase | MAC and datapath behavior |

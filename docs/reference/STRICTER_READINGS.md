@@ -79,7 +79,7 @@ A half-duplex result is a fault: the poll negotiates again.
 
 The console's `milan_phy` names the reason.
 
-The AX7101 verifies changed rates and holds the link down on inconsistent reads. See [link and recovery](../design/GMII_MII_MODE.md#link-and-recovery).
+The AX7101 verifies changed rates. Inconsistent reads [hold the link down](../design/GMII_MII_MODE.md#link-and-recovery).
 
 The all-fabric placement's release firmware is narrower still.
 

@@ -1183,9 +1183,14 @@ The generator's options are unchanged, so the builder is too.
 
 Its new ledger row repeats `3ce71b76`'s digest.
 
-The parent drops one-octet frames at its ingress tap, covering the exception tracked in [gPTP #118](https://github.com/Mister-M-alt/FPGA-gPTP/issues/118).
+The ingress tap drops one-octet frames.
+This covers the exception tracked in [gPTP #118](https://github.com/Mister-M-alt/FPGA-gPTP/issues/118).
 
-At `3ce71b76`, 104 cases containing a 67- or 68-octet Announce lost every subsequent Announce. All 104 pass at this pin. The other 104 cases continue to pass.
+At `3ce71b76`, 104 cases lost subsequent Announce frames.
+Each contained a 67- or 68-octet Announce.
+
+All 104 now pass.
+The other 104 continue to pass.
 
 The ROM ledger records current and earlier pins.
 

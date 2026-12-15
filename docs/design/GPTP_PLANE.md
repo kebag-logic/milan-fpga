@@ -422,7 +422,11 @@ The AX7101 runs GMII and MII on one bus (#1032).
 
 The published speed selects the shape.
 
-The ingress tap uses the correction in force when a frame leaves the receive crossing. A spurious rate publication while a frame is queued could apply the other pair. The PHY poll rejects inconsistent reads, and a confirmed change flushes the MAC crossing during recovery. See [link and recovery](GMII_MII_MODE.md#link-and-recovery).
+The ingress tap timestamps frames after the receive crossing.
+A spurious speed change could miscorrect queued frames.
+
+The PHY rejects inconsistent readings.
+Confirmed changes flush the crossing during [recovery](GMII_MII_MODE.md#link-and-recovery).
 
 `MII_SWITCH_P` arms the switch in the observer and the plane.
 

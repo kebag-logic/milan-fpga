@@ -78,7 +78,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - That breaks 802.1AS-2011 10.3.10.2.1.
 - Each captured end of frame now releases the context.
 - The ROM, the ports and the parameters are unchanged.
-- All 104 cases containing a 67- or 68-octet Announce failed before the fix and now pass.
+- Previously, 104 cases failed after those short Announce frames.
+- All 104 now pass.
 
 ## Unreleased - model IDs follow descriptor bytes
 
@@ -111,11 +112,17 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Unreleased - AX7101 at 100 Mb/s
 
-- #1032 adds full-duplex GMII at 1000 Mb/s and MII at 100 Mb/s on the AX7101.
-- The PHY poll confirms changed rates and holds the link down on inconsistent reads. Physical validation is tracked in #1054.
-- A rate change uses the link guard to reset the MAC and fence gPTP timestamps. An interrupted frame is discarded through its final beat.
-- SRP admits at the published rate. The 100 Mb/s ingress and egress corrections are 1702 ns and 568 ns. Direct-cable calibration is tracked in #1037.
-- The PHY changes port type after a MASTER-SLAVE fault. The console reports the negotiated registers and link-down reason.
+- #1032 adds full-duplex 100 Mb/s to the AX7101.
+- Gigabit uses GMII. At 100 Mb/s the bus uses MII.
+- The PHY confirms changed rates. Inconsistent reads report link down.
+- #1054 tracks physical validation.
+- The guard resets the MAC and fences outstanding timestamps.
+- The MAC discards interrupted frames through their last beat.
+- SRP admits at the published rate.
+- Ingress correction at 100 Mb/s is 1702 ns.
+- Egress correction is 568 ns. #1037 tracks direct-cable calibration.
+- MASTER-SLAVE faults change the PHY port type.
+- The console reports the registers and link-down reason.
 
 ## Unreleased - pins 3ce71b76 and a795471c
 
