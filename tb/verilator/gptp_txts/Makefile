@@ -105,7 +105,7 @@ SWITCH_EGRESS_NS = 219
 SWITCH_EGRESS_MII_NS = 568
 SWITCH_EGRESS_G = -GEGRESS_LAT_NS_P=$(SWITCH_EGRESS_NS) -GEGRESS_LAT_MII_NS_P=$(SWITCH_EGRESS_MII_NS)
 .PHONY: run-switch run-switch-1g run-switch-100
-run-switch: run-switch-1g run-switch-100
+run-switch: run-switch-1g run-switch-100 switch-pads
 
 run-switch-1g: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) --Mdir obj_sw1g -DGPTP_TXTS_SWITCH -GSWITCH_P=1 -GMII_P=0 $(SWITCH_EGRESS_G) \
@@ -120,6 +120,13 @@ run-switch-100: gptp_ucode.hex model
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
 	./obj_sw100/Vgptp_txts_sim 25
 	./obj_sw100/Vgptp_txts_sim 20
+
+.PHONY: switch-pads
+switch-pads: model
+	$(VERILATOR) --cc --exe --build -j $(VERILATOR_JOBS) --top-module mac_tx_chain_gmii_mii \
+	  --Mdir obj_switch_pads -Wno-fatal -CFLAGS "-Wall -Wextra" \
+	  $(GEN_DIR)/mac_tx_chain_gmii_mii.v switch_pads.cpp
+	./obj_switch_pads/Vmac_tx_chain_gmii_mii
 
 #: A green suite and a suite that cannot go red look the same from outside.
 #: `mutants.py` plants one defect at a time - the observation point, each
@@ -165,11 +172,4 @@ gptp_ucode.hex: $(GPTP_DIR)/hdl/ucode/gen_gptp_ucode.py
 	python3 $< --clk-hz $(ENGINE_CLK_HZ) --cease-ms 3000 -o $@
 
 clean:
-	rm -rf obj_dir obj_mii obj_sw1g obj_sw100 obj_pad obj_pad_mii gptp_ucode.hex
-
-.PHONY: switch-pads
-run-switch: switch-pads
-switch-pads: model
-	$(VERILATOR) --cc --exe --build -j 8 --top-module mac_tx_chain_gmii_mii \
-	  --Mdir obj_switch_pads -Wno-fatal $(GEN_DIR)/mac_tx_chain_gmii_mii.v switch_pads.cpp
-	./obj_switch_pads/Vmac_tx_chain_gmii_mii
+	rm -rf obj_dir obj_mii obj_sw1g obj_sw100 obj_pad obj_pad_mii obj_switch_pads gptp_ucode.hex
