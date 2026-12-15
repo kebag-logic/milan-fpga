@@ -5,6 +5,18 @@
 
 The RTL8211E shares eight data pins between GMII and MII. The applied speed selects the transmit clock, pad width and gPTP timestamp correction.
 
+## Contents
+
+- **[Status: deferred](#status-deferred)** -- Off by default, built only on an explicit flag.
+- **[Link and recovery](#link-and-recovery)** -- What each published word and switch phase does.
+- **[Pad timing](#pad-timing)** -- The MII transmit window and its allocation.
+
+## Status: deferred
+
+This mode is deferred to [#1058](https://github.com/kebag-logic/milan-fpga/issues/1058). Shipping and lab AX7101 images build the `gmii` PHY model at 1000 Mb/s, as before #1032. The mode is built only with `--experimental-mii-live-switch`, given to `milan_soc.py` or to `endstation_builder.py`. The builder refuses that flag with `--write-rtl`, with `--write-fragment`, and on a board without this mode.
+
+The MAC boots in GMII, so reaching MII at link-up is the same granted clock switch as a live change. 100 Mb/s operation is therefore deferred with the live switch. #1058 lists what must be shown before the default changes.
+
 ## Link and recovery
 
 | Input or phase | MAC and datapath behavior |
@@ -21,8 +33,8 @@ The full-duplex advertisement and fault counters are defined in the [PHY poll](.
 
 | Platform regression | Coverage |
 |---|---|
-| PHY poll, P1–P42 and capability faults | Link publication, advertisement, confirmed rates, PHY diagnostics and polling during a save |
-| Boot and console, B11–B24, B28 and L1–L9 | Reboot ring ordering, durable state, port enable, rate admission and diagnostic replies |
+| [PHY poll](../../sw/firmware/ctrl/test/test_plat_phy.cpp), including capability faults | Link publication, advertisement, confirmed rates, PHY diagnostics and polling during a save |
+| [Boot and console](../../sw/firmware/ctrl/test/test_plat_boot.cpp) | Reboot ring ordering, durable state, port enable, rate admission and diagnostic replies |
 
 ## Pad timing
 

@@ -521,9 +521,9 @@ These bits mirror the LiteX `milan_mac_link_status` CSR.
 
 Its reset: full duplex, gigabit on GMII. MII resets to 100 Mb/s.
 
-The AX7101 MAC runs at 1000 and 100 Mb/s.
+The AX7101 MAC runs at 1000 Mb/s.
 
-It follows the speed last published up (#1032).
+Its 100 Mb/s mode is deferred (#1058).
 
 The link bit resets up on the all-fabric image.
 

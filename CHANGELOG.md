@@ -11,7 +11,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
 - **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
 - **[Unreleased - 15-bit command_type](#unreleased---15-bit-command_type)** -- Bit 14 is kept.
-- **[Unreleased - AX7101 at 100 Mb/s](#unreleased---ax7101-at-100-mbs)** -- And MASTER-SLAVE recovers.
+- **[Unreleased - AX7101 100 Mb/s, deferred](#unreleased---ax7101-100-mbs-deferred)** -- Gigabit ships; MASTER-SLAVE recovers.
 - **[Unreleased - pins 3ce71b76 and a795471c](#unreleased---pins-3ce71b76-and-a795471c)** -- Negative link delay; long ENTITY_DISCOVER.
 - **[Unreleased - gPTP pin 1213ac5b](#unreleased---gptp-pin-1213ac5b)** -- A new master announces at once.
 - **[Unreleased - ADP's draw per link-up](#unreleased---adps-draw-per-link-up)** -- Each samples afresh.
@@ -110,19 +110,20 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The all-fabric processor still keeps 14 bits.
 - Its fix is [Processor #222](https://github.com/Mister-M-alt/protocol-processor-control-plane-avb-milan/issues/222).
 
-## Unreleased - AX7101 at 100 Mb/s
+## Unreleased - AX7101 100 Mb/s, deferred
 
-- #1032 adds full-duplex 100 Mb/s to the AX7101.
-- Gigabit uses GMII. At 100 Mb/s the bus uses MII.
-- The PHY confirms changed rates. Inconsistent reads report link down.
-- #1054 tracks physical validation.
-- The guard resets the MAC and fences outstanding timestamps.
-- The MAC discards interrupted frames through their last beat.
-- SRP admits at the published rate.
-- Ingress correction at 100 Mb/s is 1702 ns.
-- Egress correction is 568 ns. #1037 tracks direct-cable calibration.
+- Shipping and lab AX7101 images stay at gigabit GMII.
+- #1032's 100 Mb/s mode is deferred to #1058.
+- Reaching 100 Mb/s switches the MAC clock live.
+- Only `--experimental-mii-live-switch` builds that mode.
+- The builder refuses it for tracked files.
 - MASTER-SLAVE faults change the PHY port type.
 - The console reports the registers and link-down reason.
+- SRP admits at the published rate.
+- The deferred mode uses MII at 100 Mb/s.
+- There the PHY confirms changed rates.
+- Its ingress correction is 1702 ns, egress 568 ns.
+- #1037 and #1054 track physical validation.
 
 ## Unreleased - pins 3ce71b76 and a795471c
 

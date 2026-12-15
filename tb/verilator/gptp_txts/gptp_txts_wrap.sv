@@ -313,8 +313,10 @@ module gptp_txts_wrap #(
       .epi_busy_i       (epi_busy_w),
       .epi_dis_i        (linkg_dis_i),
       .recov_req_o      (recov_req_w),
-      //! this wrapper's link stays up: the portEnabled edges (FPGA-gPTP
-      //! #94) are the donor suite's and the milan_dp gptp leg's to drive
+      //! without SWITCH_P the port stays enabled: the portEnabled edges
+      //! (FPGA-gPTP #94) are the donor suite's and the milan_dp gptp leg's
+      //! to drive. With SWITCH_P it follows the mode controller's link,
+      //! synchronised into this clock (link_dp_r), down through each switch
       .port_enabled_i   (!SWITCH_P || link_dp_r[1]),
       .pub_gm_id_o      (),
       .pub_parent_id_o  (),

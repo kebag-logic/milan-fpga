@@ -418,7 +418,10 @@ The Arty still declares zero.
 
 #### One bus at both speeds
 
-The AX7101 runs GMII and MII on one bus (#1032).
+One AX7101 bus can carry GMII and MII (#1032).
+
+That mode is deferred to #1058.
+Shipping images run GMII at 1 Gb/s.
 
 The applied MAC clock selects the correction.
 

@@ -936,8 +936,9 @@ THE MODE in migen's simulator
 LiteEth's on the same pads (G1, G2). MII sends and takes each octet as two
 nibbles, low first (M1, M2, IEEE 802.3 22.2.3). THE MODE runs its three-phase
 reset window and holds the mode across a published link-down (S1, S2).
-`--self-test` plants eight defects in a copy of `milan_gmii_mii.py`, each
-caught by its named check. `run_litex_sims.sh` runs it.
+`--self-test` plants the defects its `PLANTS` table lists in a copy of
+`milan_gmii_mii.py`, each caught by its named check. `run_litex_sims.sh` runs
+it. The mode itself is deferred (#1058): no shipping or lab image builds it.
 
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a

@@ -10,7 +10,7 @@ The maintainer decided these readings on 2026-11-05.
 
 - **[How to read the rows](#how-to-read-the-rows)** -- What each column states.
 - **[Station identity](#station-identity)** -- Locally administered prototype addresses and the builder warning.
-- **[Link speed](#link-speed)** -- 100BASE-TX and 1000BASE-T, full duplex only.
+- **[Link speed](#link-speed)** -- 1000BASE-T full duplex; 100BASE-TX deferred.
 - **[The certification_version field](#the-certification_version-field)** -- `0.0.0.0` for a device that passed none.
 - **[gPTP readings](#gptp-readings)** -- Announce aging, late Pdelay responses and clockAccuracy.
 
@@ -50,9 +50,12 @@ This is a prototype limitation, not a stricter reading.
 
 ## Link speed
 
-[#1032](https://github.com/kebag-logic/milan-fpga/issues/1032) runs the AX7101 at 100 and 1000 Mb/s.
+[#1032](https://github.com/kebag-logic/milan-fpga/issues/1032) adds a 100 Mb/s AX7101 mode.
 
-Its split firmware advertises both, full duplex only.
+That mode is deferred to [#1058](https://github.com/kebag-logic/milan-fpga/issues/1058).
+Shipping images advertise 1000BASE-T alone.
+
+That mode advertises both, full duplex only.
 
 Its gPTP plane applies a latency pair at each speed.
 
@@ -65,8 +68,8 @@ The [gPTP plane](../design/GPTP_PLANE.md#one-bus-at-both-speeds) derives the 100
 
 | Clause | The clause allows | The board does | Why |
 |---|---|---|---|
-| IEEE 802.1BA-2011 6.5 d) | Any medium of 100 Mb/s or more in an AVB domain | 100BASE-TX and 1000BASE-T, full duplex | The MAC runs at both |
-| IEEE 802.3-2022 28.2.4.1.3, Table 28B-1 | Any supported ability in register 4 | Register 4 carries 100BASE-TX full duplex alone | No half duplex and no 10 Mb/s |
+| IEEE 802.1BA-2011 6.5 d) | Any medium of 100 Mb/s or more in an AVB domain | 1000BASE-T full duplex; also 100BASE-TX in the deferred mode (#1058) | Shipping images run the MAC at 1000 Mb/s alone |
+| IEEE 802.3-2022 28.2.4.1.3, Table 28B-1 | Any supported ability in register 4 | Register 4 carries 100BASE-TX full duplex alone in the deferred mode, and no 100 Mb/s ability otherwise | No half duplex and no 10 Mb/s |
 | IEEE 802.3-2022 Table 40-3 | 1000BASE-T full duplex, half duplex, or both, in register 9 | Full duplex only | The MAC is full duplex only |
 | IEEE 802.3-2022 40.5.1.2 | A manual or automatic MASTER-SLAVE configuration | Automatic; the port type flips after a configuration fault | Two single-port PHYs faulted on the bench |
 | IEEE 802.3-2022 22.2.4.1.7 | A restart of auto-negotiation through bit 0.9 | A restart after each repaired write | 28.2.4.1.3 asks for a renegotiation after a change |
