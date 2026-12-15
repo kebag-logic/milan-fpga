@@ -503,7 +503,7 @@ build-gptp: ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
 	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir obj_gptp \
 	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8 \
 	  -CFLAGS "-DGPTP_CLOCK_ACCURACY_TB=$(GPTP_LEG_ACCURACY) -Wall -Wextra" \
-	  $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptp
+	  gptp_arbiter_probes.vlt $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptp
 
 exec-gptp:
 	./obj_gptp/Vmilan_dp_gptp
@@ -598,7 +598,7 @@ build-gptp-lat: ltn_rom.hex ucode.hex gptp_lat_ucode.hex $(GEN_ALL)
 	  -GGPTP_EGRESS_LAT_NS_P=$(GPTP_LAT_EGR) \
 	  -GGPTP_UCODE_HEX_P='"gptp_lat_ucode.hex"' \
 	  -CFLAGS "-DGPTP_LAT_ING_TB=$(GPTP_LAT_ING) -DGPTP_LAT_EGR_TB=$(GPTP_LAT_EGR) -DGPTP_CLOCK_ACCURACY_TB=$(GPTP_LAT_ACCURACY) -Wall -Wextra" \
-	  $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptplat
+	  gptp_arbiter_probes.vlt $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptplat
 
 exec-gptp-lat:
 	./obj_gptplat/Vmilan_dp_gptplat
