@@ -2818,8 +2818,14 @@ TEST_F(Core, APressThatSetsIdentifySendsIdentifyNotifications)
     EXPECT_EQ(at(1150),copy(0))<<"three copies 150 ms apart share identifySequenceID";
     EXPECT_EQ(at(1300),copy(0))<<"three copies 150 ms apart share identifySequenceID";
     EXPECT_EQ(at(1450),none)<<"three copies, then 1 s";
+    ASSERT_TRUE(aecp_identify_toggle(&a,0));
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    EXPECT_EQ(at(1450+AECP_WAIT_MS),none);
+    EXPECT_EQ(a.identify,255u)<<"the timed-out clear restores the value that started this series";
+    EXPECT_TRUE(sent.empty())<<"the failed clear sends no unsolicited SET_CONTROL";
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
     EXPECT_EQ(at(2299),none)<<"three copies, then 1 s";
-    EXPECT_EQ(at(2300),copy(1))<<"the next three 1 s after the last copy, identifySequenceID counted up by one";
+    EXPECT_EQ(at(2300),copy(1))<<"a failed clear preserves the next group and its incremented identifySequenceID";
     sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
     EXPECT_EQ(notes(),none)<<"a press that clears IDENTIFY sends none";
     EXPECT_EQ(at(2450),copy(1))<<"the three under way end, as txIdentify sends three";

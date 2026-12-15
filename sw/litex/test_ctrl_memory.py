@@ -32,12 +32,10 @@ block RAM the SoC builds from them. This file grades nine things:
      `objcopy -O binary` of it. The same script with `.data`'s `AT > rom` removed, with `.data` linked in rom, or
      entering at `main` is refused by its rule, and so is the linked image with its reset segment's file bytes emptied
      or cut to one word, or .data's emptied. Without a compiler this arm is a declared skip.
-  5. THE SOC BUILD. Run milan_soc.main() with the shipping 1x1 config's argv, without Vivado or software.
-     Excess allocation, map overlap, an 8x8 stage or an empty reset segment must trigger the matching refusal
-     before any Verilog or init file is written. Each unpaired mailbox or firmware flag is also refused.
-     The split export must contain the image's banks and ROM contents. The Builder must omit BIOS ROM,
-     BIOS SRAM and shipping firmware. Each child refuses LiteX firmware data packages as on hosted CI,
-     and reports its output on an unexpected exception.
+  5. THE SOC BUILD. Run the shipping 1x1 config through milan_soc.main() without Vivado or software. Over-budget,
+     overlapping, oversized-stage and empty-reset images must be refused before export, as must unpaired mailbox or
+     firmware flags. Verify the split banks and ROM contents, with no BIOS or shipping firmware. Each child refuses
+     LiteX firmware data packages as on CI. Report unexpected errors and log tails with runner paths scrubbed.
   6. THE REGISTER. docs/design/SPLIT_CONTROL_MEMORY.md section 3 lists exactly
      `ctrl_memory.RULES`, and every rule has a refusal arm and a mutant.
   7. MUTANTS. Each mutant rebuilds one function or class of ctrl_memory.py or
@@ -81,6 +79,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "sw/firmware/gtest"))
+from litex_log import public_log  # noqa: E402
 import ctrl_memory  # noqa: E402
 from ctrl_memory_elf import poke, splice, truncate, write_elf  # noqa: E402
 import ctrl_memory_ledger as ledgers  # noqa: E402
@@ -686,7 +685,10 @@ def soc_case(tmp: Path, label: str, extra: list[str], mutation: list[str] | None
                        env=dict(os.environ, PYTHONHASHSEED="0"), stdout=fh, stderr=subprocess.STDOUT, check=False)
     result_path = stem.with_suffix(".result.json")
     result = json.loads(result_path.read_text()) if result_path.exists() else {"rc": None, "error": "no result"}
-    result.update(log=log.read_text(), out=out, verilog=sorted(out.glob("gateware/*.v")),
+    for field in ("error", "refusal"):
+        if field in result:
+            result[field] = public_log(result[field])
+    result.update(log=public_log(log.read_text()), out=out, verilog=sorted(out.glob("gateware/*.v")),
                   inits=sorted(out.glob("gateware/*.init")))
     if result.get("error"):
         print(f"{label}: {result['error']}", file=sys.stderr)
