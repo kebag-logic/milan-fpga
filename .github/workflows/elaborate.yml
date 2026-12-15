@@ -129,7 +129,11 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_10
-      - name: Cache the Scala toolchain
+      - name: Cache key for the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_key
+        run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
+      - name: Cache the Scala dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
@@ -138,12 +142,13 @@ jobs:
             ~/.sbt
             ~/.ivy2
             ~/.cache/milan-sbt
-          key: elaborate-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{
-            runner.os }}-${{ hashFiles('sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml')
+          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
             }}
-        id: ci_step_11
+        id: ci_step_12
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -155,7 +160,6 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
-        id: ci_step_12
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -164,11 +168,15 @@ jobs:
           cp -n ~/vexii-netlist-args/*.py \
             "$(python3 -c 'import pythondata_cpu_vexiiriscv as p; print(p.data_location)')/" \
             2>/dev/null || true
-        id: ci_step_13
+        id: ci_step_14
       - name: Apply the toolchain patch series
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: sw/litex/patches/apply.sh
-        id: ci_step_14
+        id: ci_step_15
+      - name: Fetch the Scala build dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -176,19 +184,19 @@ jobs:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
             hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_15
+        id: ci_step_17
       - name: Install and verify the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
-        id: ci_step_16
+        id: ci_step_18
       - name: Elaboration gates, leg 0 of 2
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           python3 scripts/ci_builder_legs.py run 0 --receipt "$RUNNER_TEMP/gate-results/builder-leg-0.json" -- python3 sw/builder/test_builder.py --require-elaboration --require-rv32
-        id: gate_15_0
+        id: gate_17_0
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -196,7 +204,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 0 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_18
+        id: ci_step_20
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -206,7 +214,16 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
           if-no-files-found: error
-        id: ci_step_19
+        id: ci_step_21
+      - name: Upload the gate logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs-elaborate-0-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scala-deps/
+          if-no-files-found: ignore
+        id: ci_step_22
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -349,7 +366,11 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_10
-      - name: Cache the Scala toolchain
+      - name: Cache key for the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_key
+        run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
+      - name: Cache the Scala dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
@@ -358,10 +379,10 @@ jobs:
             ~/.sbt
             ~/.ivy2
             ~/.cache/milan-sbt
-          key: elaborate-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{
-            runner.os }}-${{ hashFiles('sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml')
+          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
             }}
-        id: ci_step_11
+        id: ci_step_12
       - name: Cache the generated CPU metadata
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -370,9 +391,10 @@ jobs:
           key: elaborate-vexii-${{ hashFiles('configs/*.yaml', 'sw/litex/milan_soc.py', 'sw/litex/build.sh',
             'sw/litex/sweep.sh', 'sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml')
             }}
-        id: ci_step_12
+        id: ci_step_13
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -384,7 +406,6 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
-        id: ci_step_13
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -393,11 +414,15 @@ jobs:
           cp -n ~/vexii-netlist-args/*.py \
             "$(python3 -c 'import pythondata_cpu_vexiiriscv as p; print(p.data_location)')/" \
             2>/dev/null || true
-        id: ci_step_14
+        id: ci_step_15
       - name: Apply the toolchain patch series
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: sw/litex/patches/apply.sh
-        id: ci_step_15
+        id: ci_step_16
+      - name: Fetch the Scala build dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -405,25 +430,25 @@ jobs:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
             hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_16
+        id: ci_step_18
       - name: Install and verify the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
-        id: ci_step_17
+        id: ci_step_19
       - name: Elaboration gates, leg 1 of 2
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           python3 scripts/ci_builder_legs.py run 1 --receipt "$RUNNER_TEMP/gate-results/builder-leg-1.json" -- python3 sw/builder/test_builder.py --require-elaboration --require-rv32
-        id: gate_15_1
+        id: gate_17_1
       - name: Keep the generated CPU netlist arguments for the next run
         if: ${{ always() && steps.scope.outputs.rtl == 'true' }}
         run: |
           cp -n "$(python3 -c 'import pythondata_cpu_vexiiriscv as p; print(p.data_location)')"/*.py \
             ~/vexii-netlist-args/ 2>/dev/null || true
-        id: ci_step_19
+        id: ci_step_21
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -431,7 +456,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 1 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_20
+        id: ci_step_22
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -441,7 +466,16 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
           if-no-files-found: error
-        id: ci_step_21
+        id: ci_step_23
+      - name: Upload the gate logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs-elaborate-1-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scala-deps/
+          if-no-files-found: ignore
+        id: ci_step_24
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -568,8 +602,26 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_8
+      - name: Cache key for the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_key
+        run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
+      - name: Cache the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/.sbt
+            ~/.ivy2
+            ~/.cache/milan-sbt
+          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
+            }}
+        id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -581,7 +633,6 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
-        id: ci_step_9
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -590,11 +641,15 @@ jobs:
           cp -n ~/vexii-netlist-args/*.py \
             "$(python3 -c 'import pythondata_cpu_vexiiriscv as p; print(p.data_location)')/" \
             2>/dev/null || true
-        id: ci_step_10
+        id: ci_step_12
       - name: Apply the toolchain patch series
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: sw/litex/patches/apply.sh
-        id: ci_step_11
+        id: ci_step_13
+      - name: Fetch the Scala build dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -602,14 +657,14 @@ jobs:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
             hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_12
+        id: ci_step_15
       - name: Install and verify the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
-        id: ci_step_13
+        id: ci_step_16
       - name: Cache the pinned Verilator build
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: cache-verilator
@@ -618,28 +673,28 @@ jobs:
           path: /opt/verilator
           key: verilator-${{ env.VERILATOR_VERSION }}-848d926ebd4addacacd294dc84e35d9d4ae8078c-${{ hashFiles('.github/workflows/*.yml')
             }}-${{ runner.os }}
-      - name: Resolve exact package downloads 16
-        id: ci_packages_16
+      - name: Resolve exact package downloads 18
+        id: ci_packages_18
         run: |
-          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_16" --output "$GITHUB_OUTPUT"
+          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_18" --output "$GITHUB_OUTPUT"
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
-      - name: Cache exact package downloads 16
+      - name: Cache exact package downloads 18
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ci_packages_16
-          key: ${{ runner.os }}-${{ steps.ci_packages_16.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+          path: ${{ runner.temp }}/ci_packages_18
+          key: ${{ runner.os }}-${{ steps.ci_packages_18.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
-        id: ci_step_16
+        id: ci_step_19
       - name: Build Verilator from source on cache miss
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
         run: |
           set -euo pipefail
           : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_16" install -y --no-install-recommends \
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_18" install -y --no-install-recommends \
             git make autoconf g++ flex bison libfl2 libfl-dev help2man perl python3
           git clone --depth 1 --branch "$VERILATOR_VERSION" \
             https://github.com/verilator/verilator.git /tmp/verilator-src
@@ -649,7 +704,7 @@ jobs:
           ./configure --prefix=/opt/verilator
           make -j"$CI_TOOL_BUILD_JOBS"
           sudo make install
-        id: ci_step_17
+        id: ci_step_20
       - name: Put Verilator on PATH and prove the version
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -657,13 +712,13 @@ jobs:
           echo "/opt/verilator/bin" >> "$GITHUB_PATH"
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
-        id: ci_step_18
+        id: ci_step_21
       - name: Standalone LiteX simulation aggregate, leg 0 of 3
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           scripts/run_litex_sims.sh --selftest
           python3 scripts/ci_litex_legs.py run 0 --receipt "$RUNNER_TEMP/gate-results/litex-leg-0.json" -- scripts/run_litex_sims.sh "$RUNNER_TEMP/litex-sim-logs"
-        id: gate_19_0
+        id: gate_21_0
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -671,7 +726,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 2 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_20
+        id: ci_step_23
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -681,7 +736,17 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
           if-no-files-found: error
-        id: ci_step_21
+        id: ci_step_24
+      - name: Upload the gate logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs-elaborate-2-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scala-deps/
+            ${{ runner.temp }}/litex-sim-logs/
+          if-no-files-found: ignore
+        id: ci_step_25
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -808,8 +873,26 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_8
+      - name: Cache key for the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_key
+        run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
+      - name: Cache the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/.sbt
+            ~/.ivy2
+            ~/.cache/milan-sbt
+          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
+            }}
+        id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -821,7 +904,6 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
-        id: ci_step_9
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -830,11 +912,15 @@ jobs:
           cp -n ~/vexii-netlist-args/*.py \
             "$(python3 -c 'import pythondata_cpu_vexiiriscv as p; print(p.data_location)')/" \
             2>/dev/null || true
-        id: ci_step_10
+        id: ci_step_12
       - name: Apply the toolchain patch series
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: sw/litex/patches/apply.sh
-        id: ci_step_11
+        id: ci_step_13
+      - name: Fetch the Scala build dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -842,14 +928,14 @@ jobs:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
             hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_12
+        id: ci_step_15
       - name: Install and verify the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
-        id: ci_step_13
+        id: ci_step_16
       - name: Cache the pinned Verilator build
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: cache-verilator
@@ -858,28 +944,28 @@ jobs:
           path: /opt/verilator
           key: verilator-${{ env.VERILATOR_VERSION }}-848d926ebd4addacacd294dc84e35d9d4ae8078c-${{ hashFiles('.github/workflows/*.yml')
             }}-${{ runner.os }}
-      - name: Resolve exact package downloads 16
-        id: ci_packages_16
+      - name: Resolve exact package downloads 18
+        id: ci_packages_18
         run: |
-          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_16" --output "$GITHUB_OUTPUT"
+          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_18" --output "$GITHUB_OUTPUT"
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
-      - name: Cache exact package downloads 16
+      - name: Cache exact package downloads 18
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ci_packages_16
-          key: ${{ runner.os }}-${{ steps.ci_packages_16.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+          path: ${{ runner.temp }}/ci_packages_18
+          key: ${{ runner.os }}-${{ steps.ci_packages_18.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
-        id: ci_step_16
+        id: ci_step_19
       - name: Build Verilator from source on cache miss
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
         run: |
           set -euo pipefail
           : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_16" install -y --no-install-recommends \
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_18" install -y --no-install-recommends \
             git make autoconf g++ flex bison libfl2 libfl-dev help2man perl python3
           git clone --depth 1 --branch "$VERILATOR_VERSION" \
             https://github.com/verilator/verilator.git /tmp/verilator-src
@@ -889,7 +975,7 @@ jobs:
           ./configure --prefix=/opt/verilator
           make -j"$CI_TOOL_BUILD_JOBS"
           sudo make install
-        id: ci_step_17
+        id: ci_step_20
       - name: Put Verilator on PATH and prove the version
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -897,13 +983,13 @@ jobs:
           echo "/opt/verilator/bin" >> "$GITHUB_PATH"
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
-        id: ci_step_18
+        id: ci_step_21
       - name: Standalone LiteX simulation aggregate, leg 1 of 3
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           scripts/run_litex_sims.sh --selftest
           python3 scripts/ci_litex_legs.py run 1 --receipt "$RUNNER_TEMP/gate-results/litex-leg-1.json" -- scripts/run_litex_sims.sh "$RUNNER_TEMP/litex-sim-logs"
-        id: gate_19_1
+        id: gate_21_1
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -911,7 +997,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 3 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_20
+        id: ci_step_23
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -921,7 +1007,17 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
           if-no-files-found: error
-        id: ci_step_21
+        id: ci_step_24
+      - name: Upload the gate logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs-elaborate-3-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scala-deps/
+            ${{ runner.temp }}/litex-sim-logs/
+          if-no-files-found: ignore
+        id: ci_step_25
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1048,8 +1144,26 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_8
+      - name: Cache key for the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_key
+        run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
+      - name: Cache the Scala dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/coursier
+            ~/.sbt
+            ~/.ivy2
+            ~/.cache/milan-sbt
+          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
+            }}
+        id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -1061,7 +1175,6 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
-        id: ci_step_9
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -1070,11 +1183,15 @@ jobs:
           cp -n ~/vexii-netlist-args/*.py \
             "$(python3 -c 'import pythondata_cpu_vexiiriscv as p; print(p.data_location)')/" \
             2>/dev/null || true
-        id: ci_step_10
+        id: ci_step_12
       - name: Apply the toolchain patch series
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: sw/litex/patches/apply.sh
-        id: ci_step_11
+        id: ci_step_13
+      - name: Fetch the Scala build dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -1082,14 +1199,14 @@ jobs:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
             hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_12
+        id: ci_step_15
       - name: Install and verify the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
-        id: ci_step_13
+        id: ci_step_16
       - name: Cache the pinned Verilator build
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: cache-verilator
@@ -1098,28 +1215,28 @@ jobs:
           path: /opt/verilator
           key: verilator-${{ env.VERILATOR_VERSION }}-848d926ebd4addacacd294dc84e35d9d4ae8078c-${{ hashFiles('.github/workflows/*.yml')
             }}-${{ runner.os }}
-      - name: Resolve exact package downloads 16
-        id: ci_packages_16
+      - name: Resolve exact package downloads 18
+        id: ci_packages_18
         run: |
-          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_16" --output "$GITHUB_OUTPUT"
+          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_18" --output "$GITHUB_OUTPUT"
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
-      - name: Cache exact package downloads 16
+      - name: Cache exact package downloads 18
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ci_packages_16
-          key: ${{ runner.os }}-${{ steps.ci_packages_16.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+          path: ${{ runner.temp }}/ci_packages_18
+          key: ${{ runner.os }}-${{ steps.ci_packages_18.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
-        id: ci_step_16
+        id: ci_step_19
       - name: Build Verilator from source on cache miss
         if: ${{ steps.scope.outputs.rtl == 'true' && steps.cache-verilator.outputs.cache-hit != 'true'
           }}
         run: |
           set -euo pipefail
           : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_16" install -y --no-install-recommends \
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_18" install -y --no-install-recommends \
             git make autoconf g++ flex bison libfl2 libfl-dev help2man perl python3
           git clone --depth 1 --branch "$VERILATOR_VERSION" \
             https://github.com/verilator/verilator.git /tmp/verilator-src
@@ -1129,7 +1246,7 @@ jobs:
           ./configure --prefix=/opt/verilator
           make -j"$CI_TOOL_BUILD_JOBS"
           sudo make install
-        id: ci_step_17
+        id: ci_step_20
       - name: Put Verilator on PATH and prove the version
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -1137,13 +1254,13 @@ jobs:
           echo "/opt/verilator/bin" >> "$GITHUB_PATH"
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
-        id: ci_step_18
+        id: ci_step_21
       - name: Standalone LiteX simulation aggregate, leg 2 of 3
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           scripts/run_litex_sims.sh --selftest
           python3 scripts/ci_litex_legs.py run 2 --receipt "$RUNNER_TEMP/gate-results/litex-leg-2.json" -- scripts/run_litex_sims.sh "$RUNNER_TEMP/litex-sim-logs"
-        id: gate_19_2
+        id: gate_21_2
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -1151,7 +1268,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 4 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_20
+        id: ci_step_23
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -1161,7 +1278,17 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
           if-no-files-found: error
-        id: ci_step_21
+        id: ci_step_24
+      - name: Upload the gate logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs-elaborate-4-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/scala-deps/
+            ${{ runner.temp }}/litex-sim-logs/
+          if-no-files-found: ignore
+        id: ci_step_25
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}

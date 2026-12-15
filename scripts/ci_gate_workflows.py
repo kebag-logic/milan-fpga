@@ -55,7 +55,15 @@ VERILATOR_SETUP = {"Cache the pinned Verilator build", "Build Verilator from sou
 #: LiteX run installs and generates them cold; they keep the Verilator cache, which only they populate. Of
 #: the builders, only the one that generates the CPU metadata carries its cache (METADATA_STEPS).
 BUILDER_CACHES = {"elaborate": ("Cache verified sv2v archive", "Cache the pinned pip downloads",
-                                "Cache the Scala toolchain", "Cache the generated CPU metadata")}
+                                "Cache the generated CPU metadata")}
+#: The setup steps whose failure is a dependency download that did not complete, by step id: every worker carries
+#: each once. A worker whose receipt names one ran no gate after it, so its gates have no verdict, and the aggregate
+#: reports INFRASTRUCTURE rather than a failure (#1055). Any other failure stays a failure.
+INFRASTRUCTURE_STEPS = {"elaborate": {"sbt_install": "Install sbt", "scala_deps": "Fetch the Scala build dependencies"}}
+#: Each gate's own logs, kept per worker beside the receipt: the Scala fetch attempts on every worker and, on a
+#: LiteX worker, every simulation's log and verdict row (#1055).
+GATE_LOGS = {"elaborate": "${{ runner.temp }}/scala-deps/"}
+LITEX_LOGS = "${{ runner.temp }}/litex-sim-logs/"
 #: The CPU metadata cache and the step that fills the directory it saves. One job carries them: the builder
 #: worker whose leg holds the gates ci_builder_legs.py names for --require-elaboration, which elaborate the SoC
 #: through the interpreter and so generate the metadata. The other builder leg neither generates nor reads it,
@@ -253,6 +261,11 @@ def collection_steps(name: str, leg: int) -> list[dict]:
         retained += "\n${{ runner.temp }}/gate-results/builder-leg-*.json\n"
     if leg in LITEX_WORKERS.get(name, ()):
         retained += "\n${{ runner.temp }}/gate-results/litex-leg-*.json\n"
+    logs = [path for path in (GATE_LOGS.get(name),
+                              LITEX_LOGS if leg in LITEX_WORKERS.get(name, ()) else None) if path]
+    kept = [{"name": "Upload the gate logs", "if": "${{ always() }}", "uses": "actions/upload-artifact@v4",
+             "with": {"name": "gate-logs-" + name + "-" + str(leg) + "-${{ github.sha }}",
+                      "path": "".join(path + "\n" for path in logs), "if-no-files-found": "ignore"}}] if logs else []
     return [
         {"name": "Record executed gate outcomes", "if": "${{ always() }}",
          "env": {"CI_GATE_STEPS": "${{ toJSON(steps) }}",
@@ -263,7 +276,23 @@ def collection_steps(name: str, leg: int) -> list[dict]:
          "uses": "actions/upload-artifact@v4",
          "with": {"name": "gate-" + name + "-" + str(leg) + "-${{ github.sha }}",
                   "path": retained, "if-no-files-found": "error"}},
+        *kept,
     ]
+
+
+def infrastructure_steps(name: str, template: dict, workflow: dict) -> dict:
+    """Every worker carries each declared dependency-download step exactly once, under its id (#1055).
+
+    A renamed or a missing step would otherwise turn an INFRASTRUCTURE receipt back into a failure, or leave a
+    worker whose download failure is reported as nothing at all."""
+    for leg in worker_legs(name, template) if name in INFRASTRUCTURE_STEPS else ():
+        steps = workflow["jobs"][worker_id(name, leg)]["steps"]
+        for step_id, step_name in INFRASTRUCTURE_STEPS[name].items():
+            held = [step for step in steps if step.get("id") == step_id or step.get("name") == step_name]
+            if len(held) != 1 or (held[0].get("id"), held[0].get("name")) != (step_id, step_name):
+                raise ValueError(worker_id(name, leg) + ": the dependency step `" + step_name + "` (id " + step_id
+                                 + ") is missing, repeated or renamed")
+    return workflow
 
 
 def aggregate(name: str, template: dict) -> dict:
@@ -525,6 +554,7 @@ def generate(name: str, template: dict) -> dict:
     result = runtime_workflows(name, builder_caches(name, install_workflows(gate_graph(name, template))))
     if name == "rtl-fast":
         bind_fast_tool_key(result)
+    infrastructure_steps(name, template, result)
     check_inventory_dependencies(result)
     return result
 

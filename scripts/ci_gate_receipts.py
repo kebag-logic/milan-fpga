@@ -15,12 +15,19 @@ import re
 import sys
 
 from ci_case_receipts import source_identity
-from ci_gate_workflows import (CARRIERS, ROOT, TEMPLATES, builder_command, case_inventory, load_template,
-                               worker_id, worker_legs)
+from ci_gate_workflows import (CARRIERS, INFRASTRUCTURE_STEPS, ROOT, TEMPLATES, builder_command, case_inventory,
+                               load_template, worker_id, worker_legs)
 from ci_manifest import canonical, read, unique_object
 
 SCOPE_CONDITION = "${{ steps.scope.outputs.rtl == 'true' }}"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
+SCHEMA = 2
+#: scripts/run_litex_sims.sh and scripts/run_all_suites.sh: result UNKNOWN, neither a pass nor a failure.
+INFRASTRUCTURE_EXIT = 92
+
+
+class Infrastructure(ValueError):
+    """Every failed worker failed downloading a dependency before any gate ran: no verdict, not a failure."""
 
 
 @dataclass(frozen=True)
@@ -55,9 +62,46 @@ def record(name: str, leg: int, source: dict, identity: tuple[str, str], digest:
             result = {}
         rows.append({"case": case["id"], "name": case["name"],
                      "outcome": result.get("outcome"), "conclusion": result.get("conclusion")})
-    return {"schema": 1, "workflow": name, "leg": leg, "head": identity[0], "tree": identity[1],
+    failed = []
+    for step_id, step_name in INFRASTRUCTURE_STEPS.get(name, {}).items():
+        result = context.steps.get(step_id, {})
+        if isinstance(result, dict) and result.get("outcome") == "failure":
+            failed.append(step_name)
+    return {"schema": SCHEMA, "workflow": name, "leg": leg, "head": identity[0], "tree": identity[1],
             "template_sha256": digest, "inventory": [case["id"] for case in cases],
-            "scope": context.scope, "results": rows}
+            "scope": context.scope, "infrastructure": failed, "results": rows}
+
+
+def infrastructure(name: str, receipts: list[dict], needs: dict) -> None:
+    """Report INFRASTRUCTURE when every failed worker's own receipt says a dependency download failed first.
+
+    The receipt must be well formed for its job and must show that no gate there produced an outcome: a gate
+    that ran and failed is a failure whatever else failed, and so is any failed worker without such a receipt.
+    Otherwise this returns, and the ordinary checks below refuse the union as before (#1055)."""
+    declared = list(INFRASTRUCTURE_STEPS.get(name, {}).values())
+    named = {}
+    for document in receipts:
+        steps = document.get("infrastructure") if isinstance(document, dict) else None
+        if not steps:
+            continue
+        if (not isinstance(steps, list) or any(step not in declared for step in steps)
+                or steps != [step for step in declared if step in steps]):
+            raise ValueError("gate receipt names an undeclared dependency step")
+        rows = document.get("results")
+        if not isinstance(rows, list) or any(
+                not isinstance(row, dict) or (row.get("outcome"), row.get("conclusion")) != ("skipped", "skipped")
+                for row in rows):
+            continue
+        if type(document.get("leg")) is int and document.get("scope") == "true":
+            named.setdefault(worker_id(name, document["leg"]), steps)
+    failed = sorted(job for job, value in needs.items()
+                    if not isinstance(value, dict) or value.get("result") != "success")
+    if failed and all(job in named and needs[job].get("result") == "failure" for job in failed):
+        raise Infrastructure("INFRASTRUCTURE: " + "; ".join(job + ": " + ", ".join(named[job]) + " failed"
+                                                             for job in failed)
+                             + ". A dependency could not be downloaded, so no gate on "
+                             + ("that worker" if len(failed) == 1 else "those workers")
+                             + " ran: the result is UNKNOWN, neither a pass nor a failure. Re-run the job.")
 
 
 def verify(name: str, source: dict, identity: tuple[str, str], digest: str,
@@ -69,6 +113,7 @@ def verify(name: str, source: dict, identity: tuple[str, str], digest: str,
     LiteX simulation legs are held to their own union the same way (#737).
     """
     receipts, builder, litex = collected.receipts, collected.builder, collected.litex
+    infrastructure(name, receipts, needs)
     legs = worker_legs(name, source)
     expected_jobs = {worker_id(name, leg) for leg in legs}
     if set(needs) != expected_jobs:
@@ -85,9 +130,12 @@ def verify(name: str, source: dict, identity: tuple[str, str], digest: str,
     divided = []
     simulated = []
     for document in receipts:
-        expected = {"schema", "workflow", "leg", "head", "tree", "template_sha256", "inventory", "scope", "results"}
-        if set(document) != expected or type(document["schema"]) is not int or document["schema"] != 1:
+        expected = {"schema", "workflow", "leg", "head", "tree", "template_sha256", "inventory", "scope",
+                    "infrastructure", "results"}
+        if set(document) != expected or type(document["schema"]) is not int or document["schema"] != SCHEMA:
             raise ValueError("gate receipt schema differs")
+        if document["infrastructure"] != []:
+            raise ValueError("a successful worker's receipt names a failed dependency step")
         if type(document["leg"]) is not int:
             raise ValueError("gate leg must be an integer")
         for field, value in (("workflow", name), ("head", identity[0]), ("tree", identity[1]),
@@ -189,6 +237,9 @@ def main() -> int:
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 args.output.write_bytes(canonical(value) + b"\n")
             print(f"{args.workflow}: {len(names)} source gates exactly once; all worker jobs successful")
+    except Infrastructure as exc:
+        print(f"gate evidence: {exc}", file=sys.stderr)
+        return INFRASTRUCTURE_EXIT
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"gate evidence refused: {exc}", file=sys.stderr)
         return 1

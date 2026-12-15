@@ -19,11 +19,11 @@ from collections.abc import Callable
 
 import ci_builder_legs
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
-from ci_gate_receipts import Collected, StepContext, record, verify
+from ci_gate_receipts import Collected, Infrastructure, StepContext, record, verify
 from ci_gate_workflows import CARRIERS, ROOT, case_inventory, generate, load_template, setup, worker_id, worker_legs
 from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_budget_step
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
-from ci_gate_workflows import LITEX_SPLIT, gate_graph
+from ci_gate_workflows import LITEX_SPLIT, LITEX_WORKERS, gate_graph
 from ci_fast_tool_selftest import fast_tool_controls
 import ci_litex_legs_selftest as litex_legs
 import ci_suite_pieces
@@ -549,6 +549,83 @@ def retention_controls(name: str, generated: dict, cases: list[dict], legs: list
     litex_legs.worker_controls(name, generated, cases, legs)
 
 
+def infrastructure_controls(name: str, source: dict, identity: tuple[str, str], digest: str, cases: list[dict],
+                            legs: list[int], builder: list, litex: list) -> None:
+    """A dependency download that failed before any gate is INFRASTRUCTURE, never a failure, and nothing else is.
+
+    The step ids and names are written here rather than read from INFRASTRUCTURE_STEPS, so that a step dropped
+    from that table is caught (#1055)."""
+    def collect(failed: dict[int, str], ran: dict[int, str] | None = None) -> list[dict]:
+        """Each worker's receipt; a worker in `failed` failed that step and skipped every gate after it."""
+        receipts = []
+        for leg in legs:
+            actual = {case["id"]: ({"outcome": "skipped", "conclusion": "skipped"} if leg in failed
+                                   else {"outcome": "success", "conclusion": "success"}) for case in cases}
+            if leg in failed:
+                actual[failed[leg]] = {"outcome": "failure", "conclusion": "failure"}
+            for case in cases:
+                if ran and case["leg"] in ran and case["leg"] in failed:
+                    actual[case["id"]] = {"outcome": ran[case["leg"]], "conclusion": ran[case["leg"]]}
+                    break
+            receipts.append(record(name, leg, source, identity, digest, StepContext(actual, "true")))
+        return receipts
+
+    def outcome(receipts: list[dict], results: dict[int, str]) -> str:
+        jobs = {worker_id(name, leg): {"result": results.get(leg, "success")} for leg in legs}
+        try:
+            verify(name, source, identity, digest, Collected(receipts, builder, litex), jobs)
+        except Infrastructure as exc:
+            assert "UNKNOWN" in str(exc) and all(worker_id(name, leg) in str(exc) for leg in results), exc
+            return "infrastructure"
+        except (ValueError, KeyError, TypeError):
+            return "refused"
+        return "accepted"
+
+    litex_worker, builder_worker = LITEX_WORKERS[name][-1], BUILDER_WORKERS[name][0]
+    fetch, install = "scala_deps", "sbt_install"
+    receipts = collect({litex_worker: fetch})
+    assert receipts[legs.index(litex_worker)]["infrastructure"] == ["Fetch the Scala build dependencies"]
+    assert all(receipt["infrastructure"] == [] for receipt in receipts if receipt["leg"] != litex_worker)
+    controls = (
+        ("a LiteX worker whose fetch failed", {litex_worker: fetch}, None, {litex_worker: "failure"},
+         "infrastructure"),
+        ("a builder worker whose sbt download failed", {builder_worker: install}, None,
+         {builder_worker: "failure"}, "infrastructure"),
+        ("two workers whose fetches failed", {litex_worker: fetch, builder_worker: fetch}, None,
+         {litex_worker: "failure", builder_worker: "failure"}, "infrastructure"),
+        ("a fetch failure beside another worker's real failure", {litex_worker: fetch}, None,
+         {litex_worker: "failure", builder_worker: "failure"}, "refused"),
+        ("a fetch failure on a worker whose gate still ran and failed", {litex_worker: fetch},
+         {litex_worker: "failure"}, {litex_worker: "failure"}, "refused"),
+        ("a fetch failure on a cancelled worker", {litex_worker: fetch}, None, {litex_worker: "cancelled"},
+         "refused"),
+        ("a fetch failure claimed by a successful worker", {litex_worker: fetch}, None, {}, "refused"),
+        ("a failed worker that names no dependency step", {}, None, {litex_worker: "failure"}, "refused"),
+    )
+    for label, failed, ran, results, want in controls:
+        got = outcome(collect(failed, ran), results)
+        assert got == want, (label, got, want)
+        print(f"{name}: {label}: {got}")
+    planted = collect({litex_worker: fetch})
+    planted[legs.index(litex_worker)]["infrastructure"] = ["Install the pinned sv2v release"]
+    assert outcome(planted, {litex_worker: "failure"}) == "refused", "an undeclared dependency step"
+    print(f"{name}: a receipt naming an undeclared dependency step: refused")
+    for step_id, label in ((fetch, "renamed"), (install, "unidentified")):
+        damaged = copy.deepcopy(source)
+        step, = (step for step in damaged["jobs"][CARRIERS[name]]["steps"] if step.get("id") == step_id)
+        if label == "renamed":
+            step["name"] += " again"
+        else:
+            del step["id"]
+        try:
+            generate(name, damaged)
+        except ValueError as exc:
+            assert "dependency step" in str(exc), exc
+            print(f"{name}: generator refused a {label} dependency step")
+        else:
+            raise AssertionError(f"{name}: generator accepted a {label} dependency step")
+
+
 def main() -> int:
     """Drive the production generator and verifier with independent planted losses."""
     inventory_controls()
@@ -627,6 +704,7 @@ def main() -> int:
         if litex:
             litex_legs.verify_controls(litex, lambda label, sims: refuse(label, receipts, needs, builder, sims))
         if name == "elaborate":
+            infrastructure_controls(name, source, identity, digest, cases, legs, builder, litex)
             mixed = copy.deepcopy(receipts)
             mixed[1]["scope"] = "false"
             for row in mixed[1]["results"]:

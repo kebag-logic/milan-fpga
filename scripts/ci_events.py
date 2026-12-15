@@ -744,6 +744,7 @@ BUILDER_SUBMODULES = (
 BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
+SCALA_CACHE_PATHS = "~/.cache/coursier\n~/.sbt\n~/.ivy2\n~/.cache/milan-sbt\n"
 BUILDER_RUNS = {
     DOCS: (
         "python3 -m pip install --quiet pyyaml",
@@ -1199,6 +1200,7 @@ CARRIER_STEP_LISTS = {
              'python3 scripts/ci_fail_fast_selftest.py',
              'python3 scripts/ci_runtime_evidence_selftest.py',
              'python3 scripts/ci_install_cache_selftest.py',
+             'python3 scripts/ci_scala_deps.py selftest',
              'python3 scripts/generate_ci_evidence_pins.py --check',
              'python3 scripts/ci_workflow_plan_selftest.py',
              'python3 scripts/ci_manifest_selftest.py',
@@ -1250,13 +1252,20 @@ CARRIER_STEP_LISTS = {
              'python3 -m pip install --quiet pyyaml',
              'python3 -m pip install --quiet -r sw/litex/litex_pins.txt',
          )},
-        {"name": "Cache the Scala toolchain", "uses": "actions/cache@v4",
+        # #1055: the Scala dependencies, keyed on the VexiiRiscv pin LiteX names and the sbt release, restored
+        # here; a miss is saved only by a job that succeeded, so only after "Fetch the Scala build dependencies"
+        # succeeded.
+        {"name": "Cache key for the Scala dependencies", "if": BUILDER_IF, "id": "scala_key",
+         "run": (
+             'python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"',
+         )},
+        {"name": "Cache the Scala dependencies", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
-         "with": {"path": "~/.cache/coursier\n~/.sbt\n~/.ivy2\n~/.cache/milan-sbt\n",
-                  "key": "elaborate-sbt-1.10.7-"
+         "with": {"path": SCALA_CACHE_PATHS,
+                  "key": "scala-deps-sbt-1.10.7-"
                          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-"
-                         "${{ runner.os }}-${{ hashFiles('sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-"
-                         "${{ hashFiles('.github/workflows/*.yml') }}"}},
+                         "vexiiriscv-${{ steps.scala_key.outputs.pin }}-${{ runner.os }}-"
+                         "${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
         {"name": "Cache the generated CPU metadata", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
          "with": {"path": "~/vexii-netlist-args",
@@ -1264,7 +1273,7 @@ CARRIER_STEP_LISTS = {
                          "'sw/litex/milan_soc.py', 'sw/litex/build.sh', "
                          "'sw/litex/sweep.sh', 'sw/litex/litex_pins.txt', "
                          "'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml') }}"}},
-        {"name": "Install sbt", "if": BUILDER_IF,
+        {"name": "Install sbt", "if": BUILDER_IF, "id": "sbt_install",
          "run": ENV_FILE_WRITERS[(ELABORATE, "elaborate", 'Install sbt')]},
         {"name": "Place the VexiiRiscv source at the revision LiteX pins",
          "if": BUILDER_IF,
@@ -1277,6 +1286,10 @@ CARRIER_STEP_LISTS = {
         {"name": "Apply the toolchain patch series", "if": BUILDER_IF,
          "run": (
              'sw/litex/patches/apply.sh',
+         )},
+        {"name": "Fetch the Scala build dependencies", "if": BUILDER_IF, "id": "scala_deps",
+         "run": (
+             'python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"',
          )},
         {"name": "Cache the pinned RV32 SDK", "if": BUILDER_IF,
          "uses": "actions/cache@v4", "with": RV32_CACHE_WITH},
@@ -7622,7 +7635,7 @@ def _private_interpreter_arms() -> list[Arm]:
     return [
         ("#748 elaborate job-private environment removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "litex-venv")),
-         "job `elaborate` must carry exactly 21 steps, in the recorded order (found 20)"),
+         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
         ("#748 elaborate job-private environment after the LiteX install",
          _m_swap_steps(ELABORATE, "elaborate", 5, 7),
          "job `elaborate` step 6 must be the step named `Put a job-private Python environment on PATH`"),
@@ -7655,7 +7668,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `wire-accountability` must carry exactly 3 steps"),
         ("#295 elaborate inserted third-party action breaks the sequence",
          _m_insert_step(ELABORATE, "elaborate", {"uses": "attacker/action@v1"}),
-         "job `elaborate` must carry exactly 21 steps"),
+         "job `elaborate` must carry exactly 23 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
          "job `docs-check` must carry exactly 53 steps"),
@@ -7667,7 +7680,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `docs-check-no-git` must carry exactly 2 steps"),
         ("#295 elaborate inserted step of benign content",
          _m_insert_step(ELABORATE, "elaborate", {"name": "tidy", "run": "true"}),
-         "job `elaborate` must carry exactly 21 steps"),
+         "job `elaborate` must carry exactly 23 steps"),
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
@@ -7677,7 +7690,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `docs-check` must carry exactly 53 steps, in the recorded order (found 52)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
-         "job `elaborate` must carry exactly 21 steps, in the recorded order (found 20)"),
+         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
         ("#295 docs-check recognised steps swapped",
          _m_swap_steps(DOCS, "docs-check", 43, 44),
          "job `docs-check` step 45 must be the step named `Archive integrity gate`"),
@@ -8271,7 +8284,7 @@ def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
     for path, jid, count in ((DOCS, "docs-check", 53),
-                             (ELABORATE, "elaborate", 21),
+                             (ELABORATE, "elaborate", 23),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
@@ -8433,15 +8446,19 @@ def _install_cache_arms(pristine: World) -> list[Arm]:
          "cmarkgfm2025.10.22-html5lib1.1", "${{ hashFiles('tools/markdown/requirements.txt') }}"),
         (ELABORATE, "elaborate", "Cache the pinned pip downloads", "git-pins",
          "${{ hashFiles('sw/litex/litex_pins.txt') }}"),
-        (ELABORATE, "elaborate", "Cache the Scala toolchain", "1.10.7",
+        # #1055: the CPU pin LiteX names, not every workflow file, and the fetch recipe bind the Scala key.
+        (ELABORATE, "elaborate", "Cache the Scala dependencies", "1.10.7",
          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6"),
     )
     arms = []
-    recipe = "${{ hashFiles('.github/workflows/*.yml') }}"
+    recipes = {"Cache the Scala dependencies": (
+        ("recipe", "${{ hashFiles('scripts/ci_scala_deps.py') }}"),
+        ("CPU pin", "${{ steps.scala_key.outputs.pin }}"))}
     for path, jid, name, version, source in fields:
         step = next(step for step in pristine[path]["jobs"][jid]["steps"] if step.get("name") == name)
         key = step["with"]["key"]
-        for label, fragment in (("version", version), ("source", source), ("recipe", recipe)):
+        bound = recipes.get(name, (("recipe", "${{ hashFiles('.github/workflows/*.yml') }}"),))
+        for label, fragment in (("version", version), ("source", source), *bound):
             if fragment not in key:
                 raise ValueError(name + ": missing cache " + label)
             arms.append((name + " missing " + label,

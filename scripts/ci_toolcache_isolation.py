@@ -71,7 +71,8 @@ RUN = (PRIVATE_STEP, "Install LiteX at the pinned revisions",
 #: be passed over in silence.
 SKIP = {
     "Cache the pinned pip downloads": "restored by --pip-cache into each leg's own home",
-    "Cache the Scala toolchain": "restores into the leg's home; no step run here reads it",
+    "Cache key for the Scala dependencies": "prints the CPU pin for the cache key; writes no toolchain file",
+    "Cache the Scala dependencies": "restores into the leg's home; no step run here reads it",
     "Cache the generated CPU metadata": "restores into the leg's home; the placement step "
                                         "creates the directory when it is absent",
     "Install sbt": "unpacks into /opt/sbt, outside the tool cache, with sudo; "
@@ -85,6 +86,9 @@ FETCH_STEP = "Fetch the source dependencies the elaboration reads"
 TAIL_RUN = ("Elaboration gates, leg ", "Keep the generated CPU netlist arguments")
 #: The other step prefixes after the patch series, and why each is left out.
 TAIL_SKIP = {
+    "Fetch the Scala build dependencies": "resolves into the leg's home with the sbt the gate legs use; "
+                                          "no step run here reads it",
+    "Upload the gate logs": "an upload, no toolchain write",
     "Cache the pinned RV32 SDK": "--rv32-sdk links an installed SDK into each leg's home",
     "Install and verify the pinned RV32 SDK": "--rv32-sdk links an installed SDK into "
                                               "each leg's home",

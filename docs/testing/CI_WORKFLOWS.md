@@ -1853,9 +1853,11 @@ red runner exit are each refused, naming the simulation or the leg, and
 (`test_ctrl_memory` and `test_soc_timing_cuts`) in run 41583428850, and 477,
 448 and 794 at `LARGEST`.
 
-The LiteX workers carry none of the four caches the builder workers share: the
-sv2v archive, the pinned pip downloads, the Scala toolchain and the generated
-CPU metadata. They neither restore nor save them (#737). `actions/cache@v4`
+The LiteX workers carry none of the three caches the builder workers share: the
+sv2v archive, the pinned pip downloads and the generated CPU metadata. They
+neither restore nor save them (#737). Every worker, LiteX and builder alike,
+carries the Scala dependency cache described under
+[Scala dependencies](#scala-dependencies) (#1055). `actions/cache@v4`
 saves on every miss, so a job that never generates the CPU metadata saves an
 empty entry under its key. In run 41583428850, worker 2 saved the metadata key
 first as an empty 202-byte entry and worker 3 restored it. Builder worker 0
@@ -2052,7 +2054,8 @@ It reads first-party files only and needs no submodule.
 `CARRIER_STEP_LISTS` pins this step the same way (#407).
 
 Three caches have separate keys and no prefix restore fallback. The Scala
-toolchain key binds its version, source and build recipe. The pip download
+dependency key binds the sbt version and archive, the VexiiRiscv pin and the
+fetch recipe. The pip download
 cache binds its pin file and installation recipe and runs only under the RTL
 scope. Its pins are full-SHA git revisions. The generated CPU metadata key hashes
 the configs, `milan_soc.py`, `build.sh`, `sweep.sh`, the pins and the patch
@@ -3646,9 +3649,10 @@ schema, trusted helper pins and the remaining round-two authentication work.
 The install caches have no broad fallback. Markdown downloads bind the renderer
 versions, the hash-pinned requirements and the workflow recipe digest. LiteX
 downloads bind the exact Git revisions in `litex_pins.txt` and the recipe digest.
-The Scala cache binds sbt 1.10.7, the release archive SHA-256, the LiteX pins and
-patches, and the recipe digest. The sbt archive is verified before extraction,
-including after a cache hit. Generated CPU metadata also binds the workflow
+The Scala cache binds sbt 1.10.7, the release archive SHA-256, the VexiiRiscv
+pin LiteX names and the digest of `scripts/ci_scala_deps.py`, its fetch recipe;
+see [Scala dependencies](#scala-dependencies). The sbt archive is verified
+before extraction, including after a cache hit. Generated CPU metadata also binds the workflow
 recipe, in addition to the existing configuration, source, pin and patch inputs.
 The workflow-file hash is conservative: an unrelated workflow edit may miss
 the cache, but a changed installation command cannot reuse its predecessor.
@@ -3678,6 +3682,45 @@ conditions remain byte-identical under this transformation.
 
 The cache controls remove each version, source and recipe component and add a
 broad fallback; every altered key must be refused.
+
+### Scala dependencies
+
+The sbt launcher, the sbt release the CPU project names and the project's
+libraries, compiler and compiler bridge come from public Maven repositories.
+Until #1055 the first elaboration downloaded them inside a gate. When the
+repository answered HTTP 429, CPU generation failed and the LiteX aggregate
+reported `test_ctrl_memory` as a FAIL.
+
+Every elaborate worker now handles them in four steps before its first gate:
+
+1. `Cache key for the Scala dependencies` prints the VexiiRiscv pin that LiteX
+   itself names (`scripts/ci_scala_deps.py key`).
+2. `Cache the Scala dependencies` restores `~/.cache/coursier`, `~/.sbt`,
+   `~/.ivy2` and the sbt archive under that pin, the sbt release and the fetch
+   recipe, with no fallback key. `actions/cache@v4` saves a miss only when the
+   job succeeds, so a failed or partial fetch is never saved.
+3. `Install sbt` verifies and unpacks the archive, downloading it on a miss.
+4. `Fetch the Scala build dependencies` runs sbt's `update` and `compilers`
+   tasks in the patched CPU tree. They resolve only; compilation stays in the
+   gates, so a patched source that does not compile is still their FAIL. A
+   warm cache resolves offline.
+
+A fetch whose output carries a download failure, or that stalls for 900
+seconds, is retried after 30 and then 60 seconds, three attempts in all. After
+the third it ends with exit 92, the UNKNOWN code `run_litex_sims.sh` and
+`run_all_suites.sh` use, and prints `INFRASTRUCTURE`. A failure without a
+download signature is a build-definition failure, exits 1 and is not retried.
+The step never prints a test verdict.
+
+Each worker's receipt records `Install sbt` or the fetch when it failed
+(`infrastructure`, receipt schema 2). The aggregate reports `INFRASTRUCTURE`
+and exits 92 only when every failed worker failed that way and none of its
+gates produced an outcome. A worker whose gate ran and failed, a cancelled
+worker or any other failed worker keeps the aggregate an ordinary refusal.
+Either way the aggregate is red: an infrastructure error is not a pass. Each
+worker uploads `gate-logs-elaborate-<worker>-<sha>`, holding the fetch
+attempts' logs and, on a LiteX worker, every simulation's own log and
+`verdicts.tsv`.
 
 ## Issue closing on merge
 
