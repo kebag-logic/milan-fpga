@@ -97,18 +97,19 @@ flowchart LR
    never fired, which is why older issues were closed by hand.
 3. **Do the work on that branch**, with the Section 3 verification bar met *on the
    branch* — a PR is not the place to discover the sweep is red.
-4. **Open the PR** against `dev`, with the template below and the
-   self-test results as a **comment** (a comment is evidence, not approval).
+4. **Open the PR** against `dev` (or `dev-soft-core` for soft-core work), with
+   the template below and the self-test results as a **comment** (a comment is
+   evidence, not approval).
    After every pushed PR head, start the supported local workflow replica:
 
    ```bash
-   python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
+   python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
    ```
 
    Run that command from the candidate worktree, but load the script only from
-   a separate clean worktree at the live remote `dev` tip (the validation
-   base; GitHub's recorded PR base oid is frozen at open and is not it, so
-   fast-forward that worktree before invoking); candidate
+   a separate clean worktree at the live remote tip of the PR's own base (the
+   validation base; GitHub's recorded PR base oid is frozen at open and is not
+   it, so fast-forward that worktree before invoking); candidate
    host-side orchestration Python must never execute on the host. The candidate
    runner's offline self-test may execute only inside its disposable CI job.
    `act` must be used instead of waiting for GitHub Actions to finish. For a
