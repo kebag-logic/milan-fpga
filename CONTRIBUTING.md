@@ -67,16 +67,15 @@ CI run at its current head:
   never replace the signed local run.
 
 The active `dev merge bar` repository ruleset covers `dev` and `dev-soft-core`.
-It requires a pull request and these
-seven exact status-check contexts: `rtl-fast`, `docs-check`,
-`wire-accountability`, `docs-check-no-git`, `elaborate`, `verilator-suites`, and
-`yosys-portability`. So GitHub still enables the merge button only after those
-hosted contexts conclude; that is a GitHub setting, not part of review. The
-required-check policy is loose, so an intervening
-merge does not invalidate exact-head evidence by demanding another long Yosys
-run. It has no bypass actor; deletion and non-fast-forward updates of either
-branch are also forbidden. A skipped conditional job satisfies its named context, but no
-required workflow may use path- or branch-level skipping that prevents the
+It requires a pull request and these seven exact status-check contexts:
+`rtl-fast`, `docs-check`, `wire-accountability`, `docs-check-no-git`,
+`elaborate`, `verilator-suites`, and `yosys-portability`. So GitHub still
+enables the merge button only after those hosted contexts conclude; that is a
+GitHub setting, not part of review. The required-check policy is loose, so an
+intervening merge does not invalidate exact-head evidence by demanding another
+long Yosys run. It has no bypass actor; deletion and non-fast-forward updates
+of either branch are also forbidden. A skipped conditional job satisfies its
+named context, but no required workflow may use path- or branch-level skipping that prevents the
 context from being emitted. The exhaustive aggregates may skip only after
 `full-ci-gate` succeeds and explicitly selects the no-op path; a failed,
 cancelled, or output-less selector makes both aggregates run and fail closed.

@@ -2112,9 +2112,10 @@ run at its current head:
 - hosted GitHub Actions runs are informational: nobody waits for them, and they
   never replace the signed local run.
 
-After a PR head is pushed, start the repository-owned runner immediately. The runner's validation base is the
-live remote `refs/heads/dev` tip, resolved once at invocation: that is the
-commit the trusted worktree must be at, and the commit the fetch must return.
+After a PR head is pushed, start the repository-owned runner immediately. The
+runner's validation base is the live remote `refs/heads/dev` tip, resolved once
+at invocation: that is the commit the trusted worktree must be at, and the
+commit the fetch must return.
 GitHub's recorded PR base oid (`baseRefOid`) is frozen when the PR is opened
 and does not track the branch, so the runner prints both SHAs and the recorded
 one never refuses a run; re-targeting a PR's base to refresh it (the old
@@ -3267,7 +3268,8 @@ The offline self-test of the runner pins:
 ## Protected merge bar
 
 The active repository ruleset named `dev merge bar` applies to
-`refs/heads/dev` and `refs/heads/dev-soft-core`. It has no bypass actor and enforces four rules:
+`refs/heads/dev` and `refs/heads/dev-soft-core`. It has no bypass actor and
+enforces four rules:
 
 - changes arrive through pull requests;
 - branch deletion is forbidden;
