@@ -223,6 +223,8 @@ class Shell(DataBuiltins):
     def parameter(self, node: dict, directory: Path) -> str:
         """A parameter: plain names resolve; operators and specials are runtime values."""
         name = node['Param']['Value']
+        if 'Index' in node:
+            self.check_index(name, node['Index'], self.location(node), expansion=True)
         if name in ('0', 'BASH_SOURCE'):
             index = node.get('Index')
             parts = index.get('Parts', []) if index else []
@@ -390,8 +392,10 @@ class Shell(DataBuiltins):
             name = assignment.get('Name', {}).get('Value')
             if not name:
                 continue
-            if assignment.get('Value'):
-                value = self.assignment_value(assignment['Value'], directory)
+            if 'Index' in assignment:
+                self.check_index(name, assignment['Index'], self.location(assignment))
+            if assignment.get('Value') or 'Index' in assignment:
+                value = self.assignment_value(assignment.get('Value', {'Parts': []}), directory)
                 if assignment.get('Index'):
                     self.shape('assignment.index', assignment)
                     self.value(assignment['Index'], directory) if assignment['Index'].get('Parts') else None
@@ -406,8 +410,9 @@ class Shell(DataBuiltins):
                 self.env[name] = value
                 if name == 'LD_PRELOAD':
                     self.audit.residue.add(f'{self.location(assignment)}: declared runtime loader selection')
-            elif assignment.get('Array'):
-                self.associative.discard(name)
+            elif 'Array' in assignment:
+                if name in self.associative or any('Index' in e for e in assignment['Array'].get('Elems', [])):
+                    raise Refusal(f'ambiguous array assignment at {self.location(assignment)}')
                 self.shape('assignment.array', assignment)
                 for item in assignment['Array'].get('Elems', []):
                     if item.get('Value'):

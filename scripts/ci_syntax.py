@@ -97,6 +97,22 @@ def exact_use(audit: object, node: dict, where: str, kind: str) -> None:
         raise Refusal(f'uncensused shell {kind} at {where}')
 
 
+ASSOCIATIVE_KEY = re.compile(r'[A-Za-z0-9_.-]*')
+
+
+def literal_word(node: dict) -> str | None:
+    """One source literal, optionally quoted. Expansions never become literal keys."""
+    parts = node.get('Parts', [])
+    if len(parts) != 1:
+        return None
+    part = parts[0]
+    if part.get('Type') == 'DblQuoted' and not part.get('Dollar'):
+        return literal_word(part)
+    if part.get('Type') in ('Lit', 'SglQuoted') and not part.get('Dollar'):
+        return part.get('Value', '')
+    return None
+
+
 def shell_nodes(audit: object, value: object, where: str, context: str = 'File',
                 conditional: bool = False) -> None:
     """Validate every parsed node, including fields the semantic walker ignores."""
@@ -117,6 +133,12 @@ def shell_nodes(audit: object, value: object, where: str, context: str = 'File',
             raise Refusal(f'uncensused shell operator {kind}.{child} at {where}')
         if isinstance(child, bool) and child not in audit.census['shell_flags'].get(kind + '.' + key, []):
             raise Refusal(f'uncensused shell flag {kind}.{key} at {where}')
+    if 'Index' in value:
+        index = value['Index']
+        key = literal_word(index)
+        full_array = kind == 'ParamExp' and key in ('@', '*') and index['Parts'][0].get('Type') == 'Lit'
+        if not full_array and (key is None or not ASSOCIATIVE_KEY.fullmatch(key)):
+            raise Refusal(f'uncensused array subscript at {where}')
     if kind == 'FuncDecl' and conditional:
         exact_use(audit, value, where, 'conditional-function')
     if kind == 'ParamExp' and value.get('Excl'):

@@ -52,9 +52,11 @@ tree_root() {  # $1 = tree key -> the directory the patch paths are relative to
 # partially-applied state, then apply it forward and fail hard on the first
 # patch that does not go in.
 revert_all() {
-    local i entry key file root
-    for (( i=${#SERIES[@]}-1 ; i>=0 ; i-- )); do
-        entry="${SERIES[$i]}"; key="${entry%% *}"; file="${entry##* }"
+    local entry key file root
+    local -a reversed=()
+    for entry in "${SERIES[@]}"; do reversed=("$entry" "${reversed[@]}"); done
+    for entry in "${reversed[@]}"; do
+        key="${entry%% *}"; file="${entry##* }"
         root="$(tree_root "$key")"
         if git -C "$root" apply --reverse --check "$HERE/$file" 2>/dev/null; then
             git -C "$root" apply --reverse "$HERE/$file"
@@ -103,9 +105,10 @@ apply_all() {
 # So apply the whole series in order - which succeeds only from pristine - and
 # then unwind exactly what went on, leaving the caller as it found them.
 verify_pristine() {
-    local entry key file root i applied=0 ok=1
-    for (( i=0; i<${#SERIES[@]}; i++ )); do
-        entry="${SERIES[$i]}"; key="${entry%% *}"; file="${entry##* }"
+    local entry key file root ok=1
+    local -a applied=()
+    for entry in "${SERIES[@]}"; do
+        key="${entry%% *}"; file="${entry##* }"
         root="$(tree_root "$key")"
         if [ ! -d "$root" ] || ! git -C "$root" apply "$HERE/$file" 2>/dev/null
         then
@@ -114,10 +117,10 @@ verify_pristine() {
             ok=0
             break
         fi
-        applied=$((applied + 1))
+        applied=("$entry" "${applied[@]}")
     done
-    for (( i=applied-1; i>=0; i-- )); do
-        entry="${SERIES[$i]}"; key="${entry%% *}"; file="${entry##* }"
+    for entry in "${applied[@]}"; do
+        key="${entry%% *}"; file="${entry##* }"
         root="$(tree_root "$key")"
         git -C "$root" apply --reverse "$HERE/$file" 2>/dev/null || true
     done

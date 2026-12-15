@@ -15,14 +15,12 @@ from pathlib import Path
 import re
 
 from ci_command_table import Refusal, Runtime
-from ci_syntax import SENSITIVE, exact_use
+from ci_syntax import ASSOCIATIVE_KEY, SENSITIVE, exact_use, literal_word
 
 MISSING = object()
 NAME = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
 #: One element of an array, `name[key]`.
 ELEMENT = re.compile(r'([A-Za-z_][A-Za-z_0-9]*)\[([^]]*)\]')
-#: A literal key or one ordinary parameter expansion with no operators.
-ASSOCIATIVE_KEY = re.compile(r'[A-Za-z0-9_.-]*|\$(?:[A-Za-z_][A-Za-z_0-9]*|\{[A-Za-z_][A-Za-z_0-9]*\})')
 
 
 class DataBuiltins:
@@ -38,12 +36,13 @@ class DataBuiltins:
         options = []
         for item in node.get('Args', []):
             if not item.get('Name') and item.get('Value'):
-                option = self.value(item['Value'], directory)
-                if option not in ('-a', '-A', '-gA', '-Ag', '-rA', '-Ar'):
+                option = literal_word(item['Value'])
+                self.value(item['Value'], directory)
+                if option not in ('-a', '-A', '-gA', '-Ag'):
                     raise Refusal(f'unsupported shell declaration option at {where}')
                 options.append(option)
         flags = ''.join(options)
-        if (variant == 'export' and flags) or ('a' in flags and 'A' in flags):
+        if len(options) > 1 or (variant == 'export' and flags) or (variant == 'local' and 'g' in flags):
             raise Refusal(f'unsupported shell declaration options at {where}')
         scoped = variant == 'local' or (variant == 'declare' and 'g' not in flags)
         if scoped and not self.locals:
@@ -53,12 +52,26 @@ class DataBuiltins:
         self.shape(f'declaration.{variant}' + ('-global' if variant == 'declare' and not scoped else ''), node)
         # Bash expands every word of a declaration before the builtin runs: each initializer sees the
         # variables as they stood before it, never a local this declaration creates.
-        values = [(item['Name']['Value'], self.declared_value(item, directory))
-                  for item in node.get('Args', []) if item.get('Name')]
+        items = [item for item in node.get('Args', []) if item.get('Name')]
+        array = 'a' in flags or 'A' in flags
+        if not items or (variant == 'declare' and not array):
+            raise Refusal(f'ambiguous shell declaration at {where}')
+        for item in items:
+            if (item.get('Index') or array != ('Array' in item)
+                    or ('A' in flags and item['Array'].get('Elems'))
+                    or any('Index' in e for e in item.get('Array', {}).get('Elems', []))):
+                raise Refusal(f'ambiguous shell declaration at {where}')
+        values = [(item['Name']['Value'], self.declared_value(item, directory)) for item in items]
         for name, value in values:
-            if variant == 'export':
-                self.exported.add(name)
             new_local = scoped and name not in self.locals[-1]
+            if variant == 'export':
+                if any(name in scope for scope in self.locals):
+                    raise Refusal(f'export of local {name!r} at {where}')
+                if name in self.associative:
+                    raise Refusal(f'ambiguous shell declaration at {where}')
+                self.exported.add(name)
+            elif not new_local and (scoped or name in self.env or name in self.exported):
+                raise Refusal(f'ambiguous shell declaration of {name!r} at {where}')
             if new_local:
                 # A new local hides the visible value; without an initializer it is unset.
                 self.locals[-1][name] = (self.env.get(name, MISSING), name in self.associative)
@@ -66,9 +79,7 @@ class DataBuiltins:
                 self.env[name] = ''
             if 'g' in flags and any(name in scope for scope in self.locals):
                 raise Refusal(f'uncensused global declaration behind a local at {where}')
-            # Bash can reject conversion of an existing indexed array. Grant the key rule
-            # only to a fresh declaration, or keep it if the visible variable already had it.
-            if 'A' in flags and (new_local or name not in self.env):
+            if 'A' in flags:
                 self.associative.add(name)
             elif 'a' in flags:
                 self.associative.discard(name)
@@ -79,19 +90,13 @@ class DataBuiltins:
         return directory
 
     def declared_value(self, item: dict, directory: Path) -> str | None:
-        """One declaration item's initializer, expanded now; None when it has none, which leaves a
-        local this function already declared unchanged."""
+        """Expand an initializer before the declaration creates any local variables."""
         if item.get('Append'):
             raise Refusal(f'unmodelled appending declaration at {self.location(item)}')
-        if item.get('Value') and item.get('Index'):
-            self.shape('assignment.index', item)
-            self.value(item['Index'], directory) if item['Index'].get('Parts') else None
-            self.assignment_value(item['Value'], directory)
-            return Runtime('${RUNTIME}')
         if item.get('Value'):
             self.shape('assignment', item)
             return self.assignment_value(item['Value'], directory)
-        if item.get('Array'):
+        if 'Array' in item:
             self.shape('assignment.array', item)
             for element in item['Array'].get('Elems', []):
                 if element.get('Value'):
@@ -101,6 +106,14 @@ class DataBuiltins:
             return None
         self.shape('assignment', item)
         return ''
+
+    def check_index(self, name: str, index: dict, where: str, *, expansion: bool = False) -> None:
+        key = literal_word(index)
+        if expansion and key in ('@', '*') and index['Parts'][0].get('Type') == 'Lit':
+            return  # Expansion of the full array.
+        pattern = ASSOCIATIVE_KEY if name in self.associative else re.compile(r'[0-9]+')
+        if key is None or not pattern.fullmatch(key):
+            raise Refusal(f'uncensused array subscript at {where}')
 
     def read_builtin(self, args: list[str], node: dict) -> None:
         """What `read` stores is runtime data, read at an exact, reviewed source."""
@@ -117,7 +130,12 @@ class DataBuiltins:
         if any(operand in SENSITIVE or (element and element[1] in SENSITIVE) for operand, element in operands):
             exact_use(self.audit, node, self.where, 'unset')
         self.shape('unset', node)
-        for operand, element in operands:
+        words = node.get('Args', [])[1:]
+        if len(words) != len(operands):
+            raise Refusal(f'uncensused unset operand at {where}')
+        for (operand, element), source in zip(operands, words):
+            if literal_word(source) != operand:
+                raise Refusal(f'uncensused unset subscript or operand at {where}')
             if element:
                 self.unset_element(element[1], element[2], node, where)
             elif NAME.fullmatch(operand):
@@ -128,11 +146,7 @@ class DataBuiltins:
                 raise Refusal(f'uncensused unset operand at {where}')
 
     def unset_element(self, name: str, key: str, node: dict, where: str) -> None:
-        """One array element; the array's contents are runtime after it, as after an indexed assignment.
-
-        Bash expands an associative array's key once, so a parameter in it is inert data, while a command or
-        arithmetic substitution runs. It evaluates an indexed array's key arithmetically, and a name there is
-        evaluated again, so only digits are inert. A key that may run something is refused."""
+        """Accept a literal key only for a proven associative array, or digits for an indexed array."""
         inert = ASSOCIATIVE_KEY.fullmatch(key) if name in self.associative else re.fullmatch(r'[0-9]+', key)
         if not inert:
             raise Refusal(f'uncensused unset subscript at {where}')
