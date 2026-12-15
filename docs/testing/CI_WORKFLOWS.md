@@ -204,8 +204,11 @@ They run on every pull request, documentation-only ones included:
 
 - The command-table gate (#838) lists stale or missing script digests, then walks the workflows with the
   checksum-pinned shell parser. The walk rejects unclassified commands and undeclared scripts. It took
-  135 seconds of CPU locally. The receipt check ties the full census and the walker to a measurement
-  in the locked image. See [CI tools image](CI_IMAGE.md#reached-construct-census).
+  135 seconds of CPU locally. Rerun the full fixture set in the locked image when a workflow edit
+  changes the syntax census (including a new environment name or a source-bound use), the command
+  table (including script pins), the build defaults, the source lock, the walker or its fixtures.
+  A change confined to workflow text needs the inventory refreshed. The existing receipt still
+  applies if all bound inputs and the locked image digest match. See [CI tools image](CI_IMAGE.md#reached-construct-census).
 - The mailbox contract gate (#922) regenerates the contract, checks the published constants and exercises
   both checks with deliberate errors.
 - The datapath leg runner gate (#720) runs the process and recipe tests once, then lists and runs all
@@ -1849,7 +1852,7 @@ the inventory from the runner's `--list` and assigns each member, longest
 measured hosted time first, to the least-loaded of three legs. It passes each
 leg's names to the runner's `--only`, which runs exactly those and still
 reconciles the whole inventory. A member's measured time is its own verdict
-row in a LiteX leg on a worker of its own. The legs are dealt on `SECONDS`,
+row on a dedicated simulation worker. The legs are dealt on `SECONDS`,
 each member's largest time over runs 46138388613, 46139268537 and 46156985174,
 the elaborate runs whose heads hold PR #1019 (#1008). A member's time varied
 up to 1.6 times between those runs, so its largest time balances the worst case.
@@ -1888,7 +1891,7 @@ worker whose leg holds the gates that elaborate the SoC through the
 interpreter, which `scripts/ci_builder_legs.py` names for
 `--require-elaboration`. Those gates generate the metadata, and a local cold
 run of `test_every_recipe_elaborates` alone writes it. The only other job that
-generates it is LiteX worker 4, for the control memory check, which keeps its own
+generates it is simulation worker 4, for the control memory check, which keeps its own
 cold so that one job alone saves the key.
 [`scripts/ci_gate_workflows.py`](../../scripts/ci_gate_workflows.py) removes
 the four steps from workers 2 to 4, and the metadata cache and its fill step
@@ -3396,8 +3399,8 @@ and 3 and 41705989293 attempts 1 and 2, where the timing check took 240,
 rows of runs 46138388613, 46139268537 and 46156985174 (#1008), where those three
 took 305, 365 and 474, 463, 281 and 292, and 230, 265 and 330. Only
 the control memory check's 330 is above its figure, so it alone replaces one. At
-`LARGEST` the legs hold 550, 549 and 666 seconds, so the LiteX workers project
-cold at 1724, 1723 and 1840 seconds, and at 1293, 1292 and 1409 with Verilator
+`LARGEST` the legs hold 550, 549 and 666 seconds, so the simulation workers project
+cold at 1724, 1723 and 1840 seconds, and at 1293, 1292 and 1409 with the simulator cache
 restored. On the October legs, which held 477, 448 and 794, their measured spans
 were 585, 616 and 1226 seconds in run 41583428850, 706, 1021
 and 1178 in run 41678609075 attempt 1, 906, 930 and 1194 in its attempt 3,
@@ -3438,8 +3441,8 @@ runner self-test, the aggregate's checkout and the rest of its span, the
 collector, the tail, and each member's verdict row in `LARGEST`. The job limit
 and the 600-second headroom are not measurements and do not change by it.
 `LEG_BUDGET`, every projection in this section and the table below are then
-recomputed from the figures. The LiteX legs are re-derived when one no longer
-fits `LEG_BUDGET` at `LARGEST`, which `scripts/ci_litex_legs.py` refuses, or
+recomputed from the figures. The simulation legs are re-derived when one no longer
+fits `LEG_BUDGET` at `LARGEST`, which the scheduler refuses, or
 for #1008's 30-minute bound. Every October leg still fitted; #1008 re-dealt them
 because the leg holding the control memory check and the timing check took 804
 seconds in run 46156985174 and held `elaborate-gates-4` at 1372. A re-deal sets
@@ -3551,11 +3554,11 @@ Elaboration's workflow figure is a measurement against #737 acceptance 1, not a
 bound: no gate refuses it, and acceptance 1 stays open on #737. Its workers are
 bound by their own 45-minute limit, as the table above states. By the
 component-maxima rule its slowest worker is builder worker zero at 1869 seconds
-with Verilator restored. The slowest LiteX worker, worker 4, projects at 1840 at a
-cold Verilator key, below it, so builder worker zero sets the figure warm and cold
+with the simulator cache restored. The slowest simulation worker, worker 4, projects at 1840 with a
+cold cache, below it, so builder worker zero sets the figure warm and cold
 alike. Their largest measured job times were 1535 and 1233 seconds. With the
 443-second allowance the workflow projects at 2312 seconds, about 38.5 minutes,
-512 seconds above thirty minutes, at either key. On the October legs LiteX
+512 seconds above thirty minutes, at either key. On the October legs simulation
 worker 4 projected at 1968 cold, above builder worker zero, and the cold figure was
 2411. Before run 41705989293 raised the setup and the allowance, the
 allowance was 398 seconds and the figures 2013 and 2111; before attempt 3 of

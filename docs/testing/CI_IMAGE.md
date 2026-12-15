@@ -213,14 +213,14 @@ The editor can add a reviewed script, refresh its digest, revise its reason or d
 Each entry names a canonical relative path that resolves inside the checkout.
 
 The docs job lists all stale pins before walking the workflows. It then verifies the differential
-receipt against the complete census, the walker, its fixtures and the locked image manifest.
+receipt against the walker, its fixtures, the policy files copied into each fixture and the locked image manifest.
 
 The reference fixtures exercise the default workflow shell, child shells running with errexit, and
 directory changes whose failure would stop the child. Build-recipe fixtures cover dry runs,
 forced recipe lines, multiline definitions, exported variables and spaces in command-line overrides.
 The shell fixtures exercise array keys, local declarations, conditional types and whole-variable
 removal. Indexed subscripts accept decimal digits. An associative key accepts literal letters,
-digits, underscores, dots and hyphens, or one named parameter without an operator. This rule
+digits, underscores, dots and hyphens. This rule
 requires an associative declaration on every path reaching the operation.
 
 ### Differential census
@@ -243,7 +243,7 @@ Runtime residue in a declared script may cover what the walker leaves unresolved
 Detection shapes must refuse an undeclared program the real tool shows executing.
 
 [`differential-receipt.json`](../../ci/image/differential-receipt.json) records every outcome.
-It binds the walker sources, the fixtures and the full census. The recorded image must match the locked manifest.
+It binds the walker sources, the fixtures, the full census, the command table, the source lock and the build defaults. The recorded image must match the locked manifest.
 The walker sources are the modules `BOUND` names in `scripts/ci_command_table.py`.
 Among them, [`ci_shell_builtins.py`](../../scripts/ci_shell_builtins.py) holds `read`, `unset` and `shift` (#838).
 Generation refuses a receipt measured at another walker.

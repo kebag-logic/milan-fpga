@@ -575,6 +575,10 @@ def docs_publication_controls() -> None:
     policy = (ROOT / "docs/testing/CI_WORKFLOWS.md").read_text()
     breakdown = policy.split("The legs hold ", 1)[1].split("\n\n", 1)[0]
     assert not re.search(r"\btest_\w+", breakdown), breakdown
+    for start, end in (('`LARGEST` the legs hold', 'restored.'),
+                       ('component-maxima rule its slowest worker', '2411.')):
+        projection = policy.split(start, 1)[1].split(end, 1)[0]
+        assert not re.search(r'\b(?:verilator|litex|milan_dp|test_\w+)\b', projection, re.I), projection
     template = (ROOT / ".github/ci-templates/docs.yml").read_text()
     comment = template.split("# CI command-table gate", 1)[1].split("- name:", 1)[0]
     assert not re.search(r"\bshfmt\b|\w+\.py\b", comment), comment
