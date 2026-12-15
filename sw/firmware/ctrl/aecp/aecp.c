@@ -100,6 +100,16 @@ static void monitor(struct aecp *a, struct aecp_registration *r)
 
 // Big-endian header fields in 32-bit arithmetic: wire_put_be shifts its
 // value as 64 bits, a runtime call a byte on RV32I (#665).
+uint32_t aecp_get32(const uint8_t *p)
+{
+	return wire_be32(p);
+}
+
+uint64_t aecp_get64(const uint8_t *p)
+{
+	return wire_be64(p);
+}
+
 void aecp_put16(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 8);

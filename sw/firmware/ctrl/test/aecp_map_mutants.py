@@ -249,7 +249,7 @@ ROWS = (
      (RESTORE_ORDER, "the input port's reset set removed"),
      (WINDOW_RESTORE, 'the reset set removed first')),
     ('restore-reset-set-unclipped', 'aecp_maps.c',
-     '\treturn d != NULL && d->length >= 82u && r->channel < channels(wire_be64(d->value + 74));\n}\n\n// Whether',
+     '\treturn d != NULL && d->length >= 82u && r->channel < channels(aecp_get64(d->value + 74));\n}\n\n// Whether',
      '\treturn d != NULL && d->length >= 82u;\n}\n\n// Whether',
      (RESTORE_CLIP, 'a map that is the clipped reset set has not moved')),
     ('restore-refused-reset-unclipped', 'aecp_maps.c',
