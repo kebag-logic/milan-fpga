@@ -28,7 +28,29 @@ def test_imported_phy_source() -> None:
                 assert old in product
                 soc.write_text(product.replace(old, new))
                 assert model.check("gmii_mii") == 1, f"stale model accepted {new}"
+            soc.write_text(product)
+
+
+def test_product_transmit_depths() -> None:
+    """Change one of the product's transmit-chain depths while leaving every stored model untouched."""
+    with TemporaryDirectory() as directory:
+        soc = Path(directory) / "milan_soc.py"
+        product = model.SOC.read_text()
+        soc.with_name("milan_gmii_mii.py").write_bytes(model.SOC.with_name("milan_gmii_mii.py").read_bytes())
+        with patch.object(model, "SOC", soc), patch.object(model, "HAVE_LITEX", False):
+            soc.write_text(product)
+            assert all(model.check(shape) == 0 for shape in model.SHAPES)
+            # a 64-beat store cannot hold a 1,518-byte frame; a deeper crossing buffers more than the model
+            for old, new in (("_MAC_TX_SF_PAYLOAD_DEPTH = 512", "_MAC_TX_SF_PAYLOAD_DEPTH = 64"),
+                             ("_MAC_TX_SF_PARAM_DEPTH = 8", "_MAC_TX_SF_PARAM_DEPTH = 4"),
+                             ("_MAC_CORE_TX_CDC_DEPTH = 32", "_MAC_CORE_TX_CDC_DEPTH = 64"),
+                             ("_FIFO_FRAMING_BITS = 2", "_FIFO_FRAMING_BITS = 3")):
+                assert product.count(old + "\n") == 1, old
+                soc.write_text(product.replace(old + "\n", new + "\n"))
+                for shape in model.SHAPES:
+                    assert model.check(shape) == 1, f"stale {shape} model accepted {new}"
 
 
 if __name__ == "__main__":
     test_imported_phy_source()
+    test_product_transmit_depths()

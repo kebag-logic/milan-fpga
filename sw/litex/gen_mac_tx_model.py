@@ -97,8 +97,21 @@ REGION_END = "        # ---- PHY/MAC link status (MAC_STATUS 0x110 / REQ-MAC-03)
 #: The product's transmit-chain shape, in one place so the generated model
 #: and the manifest cannot disagree about it.
 DATA_WIDTH = 64
-TX_SF_PAYLOAD_DEPTH = 512
-TX_SF_PARAM_DEPTH = 8
+#: The product's transmit buffering, read out of milan_soc.py's own definitions
+#: at every conversion and every check, never restated here: MilanMAC's
+#: store-and-forward packet FIFO (payload beats, frame slots), LiteEthMACCore's
+#: transmit crossing, and the framing bits each async FIFO stores. A depth the
+#: product changes changes the converted chain, and the check refuses the stored
+#: one at either level.
+PRODUCT_DEPTHS = ("_MAC_TX_SF_PAYLOAD_DEPTH", "_MAC_TX_SF_PARAM_DEPTH",
+                  "_MAC_CORE_TX_CDC_DEPTH", "_FIFO_FRAMING_BITS")
+#: Each depth's manifest key, where the manifest records it.
+RECORDED_DEPTHS = {"_MAC_TX_SF_PAYLOAD_DEPTH": "tx_sf_payload_depth",
+                   "_MAC_TX_SF_PARAM_DEPTH": "tx_sf_param_depth"}
+#: The two the stored manifests do not record yet, as the stored artifacts were
+#: converted with them: a product change regenerates the artifacts and changes
+#: these in the same change (moving them into the manifests: #1058).
+CONVERTED_DEPTHS = {"_MAC_CORE_TX_CDC_DEPTH": 32, "_FIFO_FRAMING_BITS": 2}
 
 #: THE PINNED STACK, imported once. `--check` has to work on an interpreter
 #: that does not carry it - it still compares the artifact against the
@@ -139,6 +152,19 @@ def product_region() -> str:
     mac = text.index("class MilanMAC(", helpers)
     constants = [line for line in text.splitlines() if line.startswith(("_AXIS_CDC_DEPTH =", "_MAC_MODE_RST_CYC ="))]
     return "\n".join(constants) + text[helpers:mac] + text[start:end]
+
+
+def product_depths() -> dict:
+    """PRODUCT_DEPTHS, each the integer its one `NAME = <int>` line in milan_soc.py states."""
+    text = SOC.read_text(encoding="utf-8")
+    depths = {}
+    for name in PRODUCT_DEPTHS:
+        found = re.findall(rf"^{name} = (\d+)$", text, re.MULTILINE)
+        if len(found) != 1:
+            raise SystemExit(f"{SOC}: {name} is not stated once as `{name} = <integer>`; this generator converts "
+                             f"the product's transmit chain with the product's own depths and refuses to guess one")
+        depths[name] = int(found[0])
+    return depths
 
 
 def pinned_revisions() -> dict:
@@ -318,6 +344,7 @@ if HAVE_LITEX:
 
         def _build_datapath(self):
             """The chain itself, returning the two objects the seams read."""
+            depths = product_depths()
             # ---- the PHY register stages and the MAC core ------------------
             if self.shape == "mii":
                 #: the board's pad set: no transmit error pin
@@ -336,13 +363,14 @@ if HAVE_LITEX:
                 {"sys": "macsys", "eth_tx": "maceth_tx",
                  "eth_rx": "maceth_rx"})(
                     LiteEthMACCore(phy=phy, dw=DATA_WIDTH,
-                                   with_preamble_crc=True, with_padding=True))
+                                   with_preamble_crc=True, with_padding=True,
+                                   tx_cdc_depth=depths["_MAC_CORE_TX_CDC_DEPTH"]))
 
             # ---- store and forward, in the product's own shape -------------
             self.submodules.tx_sf = ClockDomainsRenamer({"sys": "macsys"})(
                 PacketFIFO(eth_phy_description(DATA_WIDTH),
-                           payload_depth=TX_SF_PAYLOAD_DEPTH,
-                           param_depth=TX_SF_PARAM_DEPTH,
+                           payload_depth=depths["_MAC_TX_SF_PAYLOAD_DEPTH"],
+                           param_depth=depths["_MAC_TX_SF_PARAM_DEPTH"],
                            buffered=True))
             self.comb += self.tx_sf.source.connect(self.core.sink)
 
@@ -472,8 +500,7 @@ def generate(shape: str = "gmii") -> tuple[str, dict]:
         "generator": "sw/litex/gen_mac_tx_model.py",
         "top": SHAPES[shape][2],
         "data_width": DATA_WIDTH,
-        "tx_sf_payload_depth": TX_SF_PAYLOAD_DEPTH,
-        "tx_sf_param_depth": TX_SF_PARAM_DEPTH,
+        **{key: product_depths()[name] for name, key in RECORDED_DEPTHS.items()},
         "pins": pinned_revisions(),
         "milan_mac_region_sha256":
             hashlib.sha256(product_region().encode("utf-8")).hexdigest(),
@@ -522,6 +549,12 @@ def check(shape: str = "gmii") -> int:
                         "recorded hash")
     if recorded.get("pins") != pinned_revisions():
         problems.append("the recorded LiteX pins are not the pinned ones")
+
+    depths = product_depths()
+    for name, value in depths.items():
+        converted = recorded.get(RECORDED_DEPTHS[name]) if name in RECORDED_DEPTHS else CONVERTED_DEPTHS[name]
+        if value != converted:
+            problems.append(f"the product's {name} is {value} and the artifact was converted with {converted}")
 
     if shape == "gmii_mii" and recorded.get("phy_source_sha256") != hashlib.sha256(
             SOC.with_name("milan_gmii_mii.py").read_bytes()).hexdigest():
