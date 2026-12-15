@@ -197,6 +197,19 @@ static void take(struct ctrl_plat_phy *phy)
 	}
 	const int32_t v = frame(phy, lo, driven);
 	const uint32_t u = (uint32_t)v;
+	// On the switchable board these capabilities are part of the wiring contract.
+	// Retry the complete poll after a contradictory read, including at cold start.
+	if (phy->bus.mac_100 != 0u &&
+	    (((stage == CTRL_PLAT_PHY_STATUS || stage == CTRL_PLAT_PHY_CURRENT) &&
+	      (u & CTRL_PLAT_PHY_BMSR_EXTENDED) == 0u) ||
+	     ((stage == CTRL_PLAT_PHY_ADV_ABILITY || stage == CTRL_PLAT_PHY_EXTENDED) &&
+	      (u & CTRL_PLAT_PHY_ESTAT_1000T_FULL) == 0u))) {
+		phy->adv = CTRL_PLAT_PHY_ADV_OWED;
+		phy->candidate = 0u;
+		publish(phy, 0u);
+		phy->stage = CTRL_PLAT_PHY_IDLE;
+		return;
+	}
 	uint32_t next = stage + 1u;
 	uint32_t status = 0u;
 	bool owed = false;   // the negotiation in force is not THE ADVERTISEMENT's (renegotiate)
@@ -378,6 +391,18 @@ static void take(struct ctrl_plat_phy *phy)
 		renegotiate(phy);
 	}
 	if (next == CTRL_PLAT_PHY_IDLE) {
+		// Re-read the negotiated pages before changing the MAC clock. Each
+		// step still issues one MDIO transaction; a disagreement publishes loss.
+		if (phy->candidate != 0u) {
+			if (status != phy->candidate) {
+				status = 0u;
+			}
+			phy->candidate = 0u;
+		} else if (phy->bus.mac_100 != 0u && status != 0u && status != phy->published) {
+			phy->candidate = status;
+			phy->stage = CTRL_PLAT_PHY_CURRENT;
+			return;
+		}
 		publish(phy, status);
 	}
 	phy->stage = (uint8_t)next;

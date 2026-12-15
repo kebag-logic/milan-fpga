@@ -346,6 +346,7 @@ struct ctrl_plat_phy {
 	bool fault_last;        // the last FAULT read acted on a fault: THE REASON names it while the link stays down
 	uint32_t spin;          // the turns of a half period
 	uint32_t started;       // the clock as the last poll took its first frame, in microseconds
+	uint32_t candidate;     // nonzero while confirming a new AX7101 resolution
 	uint32_t published;     // the word last published by a poll
 	int32_t bmsr;           // the BMSR the poll resolves
 	int32_t local;          // the first of a pair, read before the second; register 4 for the advertisement

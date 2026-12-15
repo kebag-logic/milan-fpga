@@ -384,7 +384,7 @@ TEST_F(PlatPhy, P5ErrorsAreLinkDown) {
     // 1000 Mb/s alone THE FULL DUPLEX RULE would publish that link down whatever the poll resolved
     arm(kBus100);
     found();
-    peer.regs[1] = 0x0024u;
+    peer.regs[10] = 0u;   // gigabit-capable PHY, partner offers only a base page
     peer.regs[4] = 0x01e1u;   // an MII PHY's own advertisement
     peer.regs[5] = 0x0101u;
     peer.nak = 5u;
@@ -411,7 +411,7 @@ TEST_F(PlatPhy, P5ErrorsAreLinkDown) {
         next();
         EXPECT_EQ(peer.word, kGigFull) << "P5 the register answering again resolves";
     }
-    peer.regs[1] = 0x0024u;
+    peer.regs[10] = 0u;   // gigabit-capable PHY, partner offers only a base page
     peer.nak = 4u;
     next();
     EXPECT_EQ(peer.word, 0u) << "P5 an unacknowledged register 4 is link down";
@@ -1767,6 +1767,41 @@ TEST_F(PlatPhy, P42OnlyTheNamedModesArePublishedUp) {
             EXPECT_EQ(up_100, 0u) << "P42 and never 100BASE-TX where the MAC runs at 1000 Mb/s alone";
         }
     }
+}
+
+TEST_F(PlatPhy, MissingBoardCapabilityKeepsLinkDown) {
+    for (unsigned reg : {1u, 15u}) {
+        peer.gigabit(7u);
+        peer.regs[reg] &= ~(reg == 1 ? 0x0100u : 0x2000u);
+        peer.regs[5] = 0x0041u;  // 10BASE-T full duplex
+        arm(kBus100);
+        (void)poll(now);
+        EXPECT_EQ(peer.word, 0u) << "cold start with missing capability in register " << reg;
+        peer.gigabit(7u);
+        next();
+        ASSERT_EQ(peer.word, kGigFull);
+        peer.regs[reg] &= ~(reg == 1 ? 0x0100u : 0x2000u);
+        peer.regs[5] = 0x0101u;
+        next();
+        EXPECT_EQ(peer.word, 0u) << "inconsistent capability on established gigabit link";
+    }
+}
+
+TEST_F(PlatPhy, ChangedPagesRequireASecondResolution) {
+    arm(kBus100);
+    found();
+    peer.regs[5] = 0x0101u;
+    now += CTRL_PLAT_PHY_POLL_US;
+    for (unsigned i = 0; i < 32 && phy.stage != CTRL_PLAT_PHY_GIG_PEER; ++i) call(now);
+    ASSERT_EQ(phy.stage, CTRL_PLAT_PHY_GIG_PEER);
+    const auto gigabit = peer.regs[10];
+    peer.regs[10] = 0;  // only this read loses the partner's gigabit ability
+    call(now);
+    peer.regs[10] = gigabit;
+    (void)poll(now);
+    EXPECT_EQ(peer.word, 0u);
+    next();
+    EXPECT_EQ(peer.word, kGigFull);
 }
 
 }  // namespace
