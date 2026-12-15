@@ -25,6 +25,17 @@ const struct ctrl_pool_class srp_pool_classes[SRP_POOL_N_CLASSES] = {
 _Static_assert(CTRL_SRP_SOURCES <= MBX_N_PUB_SOURCES, "every source needs a LICENCE and a TALKER_DECL bit");
 // held_count counts the StreamIDs held (#925, srp_held).
 _Static_assert(SRP_HELD_STREAMS <= 255u, "held_count counts every StreamID held");
+// The pool's fixed blocks fund the kept Talkers beside the Domain's and the default VID's (#969, srp_mbx.h).
+_Static_assert(SRP_KEPT_TALKERS + SRP_POOL_DOMAIN_BLOCKS <= SRP_POOL_FIXED_BLOCKS, "the fixed blocks fund the kept");
+_Static_assert(SRP_RECORD_VALUES >= CTRL_SRP_SINKS && SRP_RECORD_VALUES <= CTRL_SRP_SINKS + SRP_KEPT_TALKERS,
+               "V holds every bound sink and no more than the bound and the kept (#977)");
+// kept_count counts an interface's kept Talker attributes, each a block of the pool (#969, srp_mbx.h).
+_Static_assert(SRP_POOL_MEDIUM_BLOCKS + SRP_POOL_LARGE_BLOCKS <= 255u, "kept_count counts every kept attribute");
+// What owes an interface's next receive a count of its kept Talkers (#969, srp_mbx.h kept_due; count_kept): a binding
+// changed, which moves what is kept; or one counted or kept since may end with its block freed after the count (one
+// kept may never register, or a registration end), which a block returned shows.
+#define SRP_KEPT_BOUND 1u
+#define SRP_KEPT_PENDING 2u
 
 // The JoinTime every participant is configured with, in centiseconds (create_participants): the loop's, whose
 // THE TRANSMIT bound is derived from it (ctrl_loop.h, CTRL_LOOP_JOIN_CS).
@@ -37,11 +48,14 @@ _Static_assert(SRP_HELD_STREAMS <= 255u, "held_count counts every StreamID held"
 #define SRP_LEAVEALL_LONGEST_CS (SRP_LEAVEALL_CS + SRP_LEAVEALL_CS / 2u)
 // A withdrawn Talker's hold-off, in centiseconds, before its StreamID declares another FirstValue (#895). MSRP does not
 // support a changed FirstValue on a StreamID: at least two LeaveAllTime periods pass between the Leave and the new
-// declaration (IEEE 802.1Q-2018 35.2.2.8). The hold-off covers two nominal longest periods, 30 s; two at Milan's
-// tolerance edge reach 31 s (#951). The count starts at the Leave's request, which leaves at most a JoinTime and
-// THE TRANSMIT's MRPDU by every source later (hold, CTRL_LOOP_TX_MS, the built design's, held at or over its tx row
-// at every shape by flip_grade.py --check: rows_tiers.tx_statements, and tx_held at 8x8/1if), so it adds both.
-#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS + SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u)
+// declaration (IEEE 802.1Q-2018 35.2.2.8). The new declaration reaches the wire within two nominal longest periods,
+// 30 s, of the Leave's request, where the count starts (#951); two at Milan's tolerance edge reach 31 s. The count's
+// end leaves at most a JoinTime and THE TRANSMIT's MRPDU by every source before the declaration is on the wire (hold,
+// CTRL_LOOP_TX_MS, the built design's, held at or over its tx row at every shape by flip_grade.py --check:
+// rows_tiers.tx_statements, and tx_held at 8x8/1if), so both are counted inside the two periods: the declaration
+// comes no sooner than two longest periods less both terms and no later than 30 s (#956, the owner's decision of
+// 2026-11-21).
+#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)
 // Each source's count (srp_mbx.h, held_cs) holds the whole hold-off.
 _Static_assert(SRP_REDECLARE_CS < 1ul << 8u * sizeof ((struct srp_mbx *)0)->held_cs[0], "held_cs holds the hold-off");
 // A participant's slot: MSRP then MVRP of each interface.
@@ -87,6 +101,33 @@ static CTRL_CC_NOINLINE bool same(const uint8_t *a, const uint8_t *b, unsigned n
         }
     }
     return true;
+}
+
+// A set of octets, bit b of word b / 32 for an octet b (#977): the last octets of the StreamIDs a list holds, which
+// its search reads first, so a StreamID ending in an octet none of them ends in costs that one test, not the list's
+// scan (srp_mbx.h kept_octets, held_octets). A bit set for an octet no entry ends in costs only the scan.
+static CTRL_CC_INLINE bool octet_in(const uint32_t *set, uint8_t octet)
+{
+    return (set[octet >> 5] >> (octet & 31u) & 1u) != 0u;
+}
+
+static CTRL_CC_INLINE void octet_add(uint32_t *set, uint8_t octet)
+{
+    set[octet >> 5] |= 1u << (octet & 31u);
+}
+
+// A StreamID's eight octets copied one at a time (#977): a call of memcpy costs the control CPU about 400 cycles for
+// them, which a Talker kept for a StreamID no binding holds paid twice, its kept list's copy and its held entry's.
+static CTRL_CC_INLINE void copy_id(uint8_t *to, const uint8_t *from)
+{
+    to[0] = from[0];
+    to[1] = from[1];
+    to[2] = from[2];
+    to[3] = from[3];
+    to[4] = from[4];
+    to[5] = from[5];
+    to[6] = from[6];
+    to[7] = from[7];
 }
 
 // The sources whose StreamID is the Listener's at id, bit n source n (#665's ruling of 2026-11-20, item 3): the receive
@@ -201,7 +242,14 @@ static struct srp_interface *from_ctx(struct msrp_ctx *ctx)
 
 // A Listener's indication copies its declaration where it is reported, so it owes no registrar walk (#930): lwSRP
 // indicates a Listener whose stored declaration changed while it registers, and every Registrar change that starts or
-// ends a registration, which the observer copies too (listener_moved).
+// ends a registration, which the observer copies too (listener_moved). So the declaration it indicates, Ignore at a
+// registration's end (left), is what a source's STREAM_OUTPUT shows of the Listener registered for its stream (#943's
+// REGISTERING and REGISTERING_FAILED) while the source's DA gate is open on the interface: the gate is what the
+// datapath's face reports as the output declaring, and MAAP opens it on the source's own interface only (maap_mbx.c).
+// Each change of it there is noticed for the output's GET_STREAM_INFO notice (#957; Milan v1.2 5.4.5.2, Table 5.22;
+// IEEE 1722.1-2021 7.5.2), as the release processor notices a Listener registration change (its LISTENER_REG_CHANGE).
+// A Listener declared again unchanged shows the same, one registered again after a LeaveAll is not indicated, and
+// behind a closed gate the face shows neither flag.
 static void listener(struct msrp_ctx *ctx, uint8_t port,
                       const struct msrp_stream_id *identity, enum msrp_listener_decl declaration, bool is_new)
 {
@@ -215,6 +263,8 @@ static void listener(struct msrp_ctx *ctx, uint8_t port,
             if (!i->registered[n] && i->active[n]) {
                 i->stop_owed[n] = true;
             }
+            i->noticed |= (uint32_t)(i->declaration[n] != declaration) << n & i->gate;
+            i->declaration[n] = (uint8_t)declaration;
         }
     }
 }
@@ -234,21 +284,56 @@ static uint8_t listener_kind(const struct srp_sink *s)
     return (kinds & 1u) != 0u ? 1u : kinds;
 }
 
-// The held entry of an interface's StreamID, or NULL (#925, srp_held).
-static struct srp_held *held_stream(struct srp_mbx *m, unsigned interface, const uint8_t *stream_id)
+// The held table's scan for an interface's StreamID (held_stream): same is entered only where the last bytes agree, as
+// in sources_of: one talker's StreamIDs differ in their unique ID (#977).
+static CTRL_CC_NOINLINE struct srp_held *held_scan(struct srp_mbx *m, unsigned interface, const uint8_t *stream_id)
 {
     for (unsigned n = 0; n < m->held_count; ++n) {
-        if (m->held[n].interface == interface && same(m->held[n].stream_id.bytes,stream_id,8)) {
+        const uint8_t *held = m->held[n].stream_id.bytes;
+        if (held[7] == stream_id[7] && m->held[n].interface == interface && same(held,stream_id,8)) {
             return &m->held[n];
         }
     }
     return NULL;
 }
 
+// The held entry of an interface's StreamID, or NULL (#925, srp_held), scanned for only where a StreamID held ends in
+// the same octet, a test made where it is asked, so a StreamID no entry ends like calls nothing (#977).
+static CTRL_CC_INLINE struct srp_held *held_stream(struct srp_mbx *m, unsigned interface, const uint8_t *stream_id)
+{
+    return octet_in(m->held_octets,stream_id[7]) ? held_scan(m,interface,stream_id) : NULL;
+}
+
 // A held entry ends: the last one takes its place (#925, srp_held).
 static void release_held(struct srp_mbx *m, struct srp_held *h)
 {
     *h = m->held[--m->held_count];
+    // another entry may end in the octet this one did, so the octets are kept until none is held (#977)
+    if (m->held_count == 0u) {
+        memset(m->held_octets,0,sizeof(m->held_octets));
+    }
+}
+
+_Static_assert(CTRL_SRP_SINKS <= 32u, "an interface's touched sinks hold a bit for each sink");
+_Static_assert(CTRL_SRP_SINKS < 255u, "a sink index holds each sink plus one in an octet");
+
+// The interface's sink index (srp_mbx.h, lane_first): every bound sink in the lane of its StreamID's last byte, each
+// lane ascending, so a visit of a lane finds what the loop over every sink found, in its order. Only srp_mbx_bind
+// writes a binding, and it rebuilds the index; srp_mbx_init's zeroing leaves every lane empty, as every sink unbound
+// (#977, its ruling of 2026-11-23, item 5).
+static void index_sinks(struct srp_interface *i)
+{
+    memset(i->lane_first,0,sizeof(i->lane_first));
+    i->bound_sinks = 0u;
+    for (unsigned k = CTRL_SRP_SINKS; k-- != 0u;) {
+        i->lane_next[k] = 0u;
+        if (i->sinks[k].bound) {
+            ++i->bound_sinks;
+            uint8_t *first = &i->lane_first[i->sinks[k].stream_id.bytes[7] % SRP_SINK_LANES];
+            i->lane_next[k] = *first;
+            *first = (uint8_t)(k + 1u);
+        }
+    }
 }
 
 // Indications copy registration changes only. The filter below closes the
@@ -256,10 +341,17 @@ static void release_held(struct srp_mbx *m, struct srp_held *h)
 static void talker_changed(struct srp_interface *i, const struct msrp_talker_adv *v,
                            uint8_t kind, bool registered)
 {
-    i->stale = true; // what an indication writes, snapshot copies (#665)
-    for (unsigned k = 0; k < CTRL_SRP_SINKS; ++k) {
+    bool bound = false;
+    const uint8_t last = v->stream_id.bytes[7];
+    // the bound sinks of the StreamID's lane (index_sinks), the last byte first, as sources_of: one talker's
+    // StreamIDs differ in their unique ID (#977)
+    for (unsigned n = i->lane_first[last % SRP_SINK_LANES]; n != 0u; n = i->lane_next[n - 1u]) {
+        const unsigned k = n - 1u;
         struct srp_sink *s = &i->sinks[k];
-        if (s->bound && same(s->stream_id.bytes,v->stream_id.bytes,8)) {
+        if (s->stream_id.bytes[7] == last && same(s->stream_id.bytes,v->stream_id.bytes,8)) {
+            bound = true;
+            // what listener_kind reads of this sink changed: the receive filter takes it again (#977)
+            i->touched |= 1u << k;
             s->registered_kinds &= (uint8_t)~kind;
             // every binding of the StreamID holds its latest registration, whatever its destination and VID, so a
             // binding made later can take it from any of them (#925, srp_mbx_bind)
@@ -269,11 +361,30 @@ static void talker_changed(struct srp_interface *i, const struct msrp_talker_adv
             }
         }
     }
-    // A StreamID none binds is held while both its kinds stay registered: a leave of either ends that. lwSRP reports
-    // every registration's end, its leave timer's too, whatever the receive filter answers (#925, srp_held).
-    struct srp_held *h = registered ? NULL : held_stream(i->owner,i->index,v->stream_id.bytes);
-    if (h != NULL) {
-        release_held(i->owner,h);
+    // What an indication of a bound StreamID writes, snapshot copies (#665). One of a StreamID none binds changes no
+    // binding, and the walk copies nothing of its kept attribute (#969, count_kept).
+    i->stale = i->stale || bound;
+    // A StreamID none binds is held while both its kinds stay registered, or from a registration it was kept for: a
+    // leave of either ends that, and the registration latest decides while it holds, as it does for a bound StreamID
+    // (#969; #925, srp_held). lwSRP reports every registration's end, its leave timer's too, whatever the receive
+    // filter answers. Past the table's bound nothing more is held; a binding of both kinds with no latest takes Failed.
+    struct srp_mbx *m = i->owner;
+    // a registration of a StreamID none binds that ends may be a kept one, whose block mrp_reclaim frees later: the
+    // count after that return owes it no more (#969, count_kept)
+    if (!bound && !registered) {
+        m->kept_due[i->index] |= SRP_KEPT_PENDING;
+    }
+    struct srp_held *h = bound ? NULL : held_stream(m,i->index,v->stream_id.bytes);
+    if (registered && !bound && h == NULL && m->held_count < SRP_HELD_STREAMS) {
+        h = &m->held[m->held_count++];
+        copy_id(h->stream_id.bytes,v->stream_id.bytes);
+        h->interface = (uint8_t)i->index;
+        octet_add(m->held_octets,v->stream_id.bytes[7]);
+    }
+    if (h != NULL && registered) {
+        h->latest_kind = kind;
+    } else if (h != NULL) {
+        release_held(m,h);
     }
 }
 
@@ -427,6 +538,50 @@ static bool declare_sources(struct srp_interface *i, unsigned how)
     return done;
 }
 
+// The kind of a Talker attribute type: 1 Failed, 2 Advertise (srp_sink.registered_kinds' bits).
+static uint8_t talker_kind(uint8_t type)
+{
+    return type == MSRP_ATTR_TYPE_TALKER_FAILED ? 1u : 2u;
+}
+
+// A Talker attribute of a StreamID none of the interface's bindings holds, kept so a binding made later takes its
+// registration in the walk it owes (#969): ACMP initiates the reservation only once the talker answers its probe
+// (Milan v1.2 5.5.3.5.18 step 4), and a talker declares once, then stays quiet until a LeaveAll (IEEE 802.1Q-2018
+// Table 10-3), so one refused here is not seen again before then. Kept already, or while the interface keeps fewer
+// than SRP_KEPT_TALKERS, which the pool's fixed blocks fund (srp_mbx.h): kept_count, counted before the receive
+// (count_kept), and each one kept since adds one. One kept now may end with no registration (a Leave lwSRP creates
+// it for, or an allocation refused), so the count is pending until a count sees it. Past the bound the receive
+// ignores it, as for every StreamID before #969. The filter reads no walk's result, so the walk's schedule moves no
+// answer of it (#930). The list is scanned only where a StreamID it lists ends in the same octet, and same is entered
+// only where the last bytes agree, as in sources_of (#977). The kept a record can register are at most V less the
+// bound sinks (SRP_RECORD_VALUES; #977, its ruling of 2026-11-27 on the population bound, item 2): the filter takes
+// only the first that many listed, and keeps a new one only below it, so the bound and the kept a record registers
+// are never more than V.
+static bool keep_talker(struct srp_interface *i, uint8_t type, const uint8_t *stream_id)
+{
+    struct srp_mbx *m = i->owner;
+    struct srp_kept *kept = m->kept[i->index];
+    const uint8_t kind = talker_kind(type);
+    uint8_t *count = &m->kept_count[i->index];
+    const unsigned room = SRP_RECORD_VALUES - i->bound_sinks;
+    const unsigned bound = room < SRP_KEPT_TALKERS ? room : SRP_KEPT_TALKERS;
+    const unsigned listed = *count < bound ? *count : bound;
+    for (unsigned n = octet_in(m->kept_octets[i->index],stream_id[7]) ? 0u : listed; n < listed; ++n) {
+        if (kept[n].kind == kind && kept[n].stream_id.bytes[7] == stream_id[7] &&
+            same(kept[n].stream_id.bytes,stream_id,8)) {
+            return true;
+        }
+    }
+    if (*count >= bound) {
+        return false;
+    }
+    copy_id(kept[*count].stream_id.bytes,stream_id);
+    octet_add(m->kept_octets[i->index],stream_id[7]);
+    kept[(*count)++].kind = kind;
+    m->kept_due[i->index] |= SRP_KEPT_PENDING;
+    return true;
+}
+
 static bool interested_msrp(void *ctx, uint8_t port, uint8_t type, const void *value)
 {
     (void)port;
@@ -434,12 +589,19 @@ static bool interested_msrp(void *ctx, uint8_t port, uint8_t type, const void *v
     // lwSRP doc/integrator.md:321-323 and mrp.h:288-290 forbid reentry.
     // Observe the previous complete event from copied indication data only.
     // Atomic replacement stays continuous; Lv then New remains two events.
-    // Only a Talker's indication changes what listener_kind reads, and it marks the interface stale (talker_changed),
-    // which only the walk clears. apply_receive's snapshot leaves every sink at listener_kind with its capture made, so
-    // while the interface is not stale the previous event changed no sink and this pass would change nothing: it runs
-    // from the first Talker indication of the receive (#665's ruling of 2026-11-20, item 3).
-    const unsigned sinks = i->stale ? CTRL_SRP_SINKS : 0u;
-    for (unsigned k = 0; k < sinks; ++k) {
+    // Only a bound Talker's indication changes what listener_kind reads, and it marks the interface stale
+    // (talker_changed), which only the walk clears. apply_receive's snapshot leaves every sink at listener_kind with
+    // its capture made, so while the interface is not stale the previous event changed no sink and this pass would
+    // change nothing: it runs from the first Talker indication of the receive (#665's ruling of 2026-11-20, item 3),
+    // for the sinks an indication touched since it last ran (talker_changed): listener_kind reads nothing else a
+    // receive changes, and capture of a sink whose declaration did not change repeats what it did, so it leaves every
+    // other sink (#977).
+    const uint32_t touched = i->touched;
+    i->touched = 0u;
+    for (unsigned k = 0; (touched >> k) != 0u; ++k) {
+        if ((touched >> k & 1u) == 0u) {
+            continue;
+        }
         struct srp_sink *s = &i->sinks[k];
         uint8_t previous = s->desired;
         s->desired = listener_kind(s);
@@ -457,13 +619,17 @@ static bool interested_msrp(void *ctx, uint8_t port, uint8_t type, const void *v
     if (type == MSRP_ATTR_TYPE_LISTENER) {
         return sources_of(i,value) != 0u;
     } else {
-        for (unsigned n = 0; n < CTRL_SRP_SINKS; ++n) {
-            if (i->sinks[n].bound && same(i->sinks[n].stream_id.bytes,value,8)) {
+        // the bound sinks of the StreamID's lane alone (index_sinks; #977)
+        const uint8_t *id = value;
+        for (unsigned n = i->lane_first[id[7] % SRP_SINK_LANES]; n != 0u; n = i->lane_next[n - 1u]) {
+            if (i->sinks[n - 1u].stream_id.bytes[7] == id[7] && same(i->sinks[n - 1u].stream_id.bytes,id,8)) {
                 return true;
             }
         }
     }
-    return false;
+    // the Domain's and the Listener's above, lwSRP delivers MSRP's Talker types alone here (mrp_pdu.c skips a type its
+    // application does not know)
+    return keep_talker(i,type,value);
 }
 
 static bool interested_mvrp(void *ctx, uint8_t port, uint8_t type, const void *value)
@@ -649,6 +815,7 @@ void srp_mbx_destroy(struct srp_mbx *m)
             l->transmit_aged = NULL;
             l->transmit_ctx = NULL;
         }
+        l->drain_charge = NULL;
         m->loop = NULL;
     }
     for (unsigned n = 0; n < MBX_N_IF; ++n) {
@@ -739,7 +906,7 @@ bool srp_mbx_bind(struct srp_mbx *m, unsigned interface, unsigned sink,
                 replacement.vlan_sent |= r->vlan_sent;
             }
         }
-        // A StreamID none binds, held: both its kinds are registered and the binding takes its latest (#925)
+        // A StreamID none binds, held: the binding takes its latest (#925, #969), and the walk it owes its kinds
         struct srp_held *h = held_stream(m,interface,identity->bytes);
         if (h != NULL) {
             replacement.latest_kind = h->latest_kind;
@@ -750,6 +917,10 @@ bool srp_mbx_bind(struct srp_mbx *m, unsigned interface, unsigned sink,
     const struct srp_sink old = *s;
     *s = replacement;
     i->stale = true; // snapshot matches registrations against the bindings (#665)
+    index_sinks(i); // the lookups' index of the bindings, this one among them (#977)
+    // and the next receive counts the kept Talkers again: a binding made now takes its StreamID's, an unbinding keeps
+    // them (#969, count_kept)
+    m->kept_due[interface] |= SRP_KEPT_BOUND;
     if (old.bound) {
         // Judge the complete new binding set, including the replacement.
         // a declaration withdrawn here is sent by THE TRANSMIT's call
@@ -763,6 +934,7 @@ bool srp_mbx_bind(struct srp_mbx *m, unsigned interface, unsigned sink,
             // table does not fill.
             if (old.stream_kinds == 3u && m->held_count < SRP_HELD_STREAMS) {
                 m->held[m->held_count++] = (struct srp_held){old.stream_id,(uint8_t)interface,old.latest_kind};
+                octet_add(m->held_octets,old.stream_id.bytes[7]);
             }
         }
         if (old.vid != i->domain.vid && !has_sink(i,&old,false)) {
@@ -823,10 +995,69 @@ bool srp_mbx_gate(struct srp_mbx *m, unsigned interface, uint32_t valid, uint64_
 }
 
 // Older output, and the events posted before the record: THE DRAIN's order (ctrl_loop.h) keeps the ring's
-// position against the events a pass took, so an event posted after a record holds it back no more.
+// position against the events a pass took, so an event posted after a record holds it back no more. And a build whose
+// declarations were made in a slice of their own (transmit, CTRL_LOOP_DECLARE_ALONE): no record comes between them and
+// their MRPDU, as none comes between them in one pass given whole (#977).
 static bool rx_order_ready(struct srp_mbx *m)
 {
-    return m->owed_len == 0 && m->loop->ticks_owed == 0;
+    return m->owed_len == 0 && m->loop->ticks_owed == 0 && !m->declared_alone;
+}
+
+// THE DRAIN's charge of the record at the head of SRP's ring (ctrl_loop.h, THE TIERS; #977, its ruling of 2026-11-23,
+// item 4): the unit, and a Talker registration's stated cost for each Talker value it can carry that can register, a
+// bound read from the record before lwSRP parses it and never under that count. Only an MSRP record carries a Talker.
+// Its Messages are read by their headers (IEEE 802.1Q-2018 10.8.1.2, 35.2.2.4: AttributeType, AttributeLength and
+// AttributeListLength, which bounds each, as lwSRP's parser takes it), each Talker Message's vectors by their
+// VectorHeader's NumberOfValues, and every other Message is skipped by its length. Only a VectorHeader of 0 ends a
+// Message's vectors (10.8.1.2): a vector of no values, a LeaveAll's, skips its header and its FirstValue and the walk
+// goes on (10.8.2.8), as lwSRP's parser does. The receive filter takes a Talker value only for a bound sink's StreamID
+// or a kept one, at most V of them (interested_msrp, keep_talker, SRP_RECORD_VALUES), and a vector's values are
+// distinct StreamIDs (35.2.2.8.4, an overflowing increment refused), so a vector registers at most V. A PDU lwSRP
+// refuses registers none. Past SRP_CHARGE_MESSAGES Messages the rest of the record is charged by its length, V for
+// each SRP_TALKER_VECTOR_MIN octets, the least a vector that holds a Talker value takes, so the read is bounded and
+// the count is never under (#977, its ruling of 2026-11-27 on the population bound, items 2 and 4). A shape whose
+// registration cost is 0 charges the unit.
+#define SRP_RECORD_HEAD (14u + 1u) // the Ethernet header and the ProtocolVersion: the first Message's offset
+#define SRP_TALKER_VECTOR_MIN (2u + 25u + 1u) // a VectorHeader, a Talker Advertise's FirstValue, one ThreeEvents
+#define SRP_CHARGE_MESSAGES 8u // a Message a type and some repeated before the rest is charged by its length
+static CTRL_CC_INLINE unsigned peek16(unsigned at)
+{
+    return (unsigned)mbx_rx_next_byte(MBX_CH_SRP,at) << 8 | mbx_rx_next_byte(MBX_CH_SRP,at + 1u);
+}
+
+static unsigned rx_charge(void *ctx)
+{
+    (void)ctx;
+    const unsigned len = mbx_rx_next_len(MBX_CH_SRP);
+    unsigned values = 0u;
+    if (len > SRP_RECORD_HEAD && peek16(12u) == MRP_ETHERTYPE_MSRP) {
+        unsigned at = SRP_RECORD_HEAD;
+        for (unsigned messages = 0u; at + 4u <= len; ++messages) {
+            if (messages == SRP_CHARGE_MESSAGES) {
+                values += SRP_RECORD_VALUES * ((len - at) / SRP_TALKER_VECTOR_MIN);
+                break;
+            }
+            const unsigned type = mbx_rx_next_byte(MBX_CH_SRP,at);
+            const unsigned alen = mbx_rx_next_byte(MBX_CH_SRP,at + 1u);
+            if ((type | alen) == 0u) {
+                break; // the PDU's EndMark: lwSRP parses nothing past it (10.8.1.2)
+            }
+            const unsigned list = peek16(at + 2u);
+            at += 4u;
+            const unsigned end = list > len - at ? len : at + list;
+            while ((type == MSRP_ATTR_TYPE_TALKER_ADV || type == MSRP_ATTR_TYPE_TALKER_FAILED) && at + 2u <= end) {
+                const unsigned header = peek16(at);
+                if (header == 0u) {
+                    break; // the Message's EndMark
+                }
+                const unsigned count = mrp_vh_nv((uint16_t)header);
+                values += count < SRP_RECORD_VALUES ? count : SRP_RECORD_VALUES;
+                at += 2u + alen + (count + 2u) / 3u;
+            }
+            at = end;
+        }
+    }
+    return CTRL_LOOP_SRP_UNIT_US + CTRL_LOOP_SRP_REG_US * values;
 }
 
 static bool rx_ready(void *ctx)
@@ -848,6 +1079,69 @@ static CTRL_CC_INLINE unsigned attribute_room(const struct ctrl_pool *pool)
     return (unsigned)pool->bins[1].free_count + pool->bins[2].free_count;
 }
 
+// The Applicant states of an attribute the participant does not declare (IEEE 802.1Q-2018 Table 10-3): it observes
+// (VO, AO, QO) or answers a Leave or LeaveAll with what its Registrar holds (LO), a bit each.
+#define SRP_UNDECLARED_APPL (SRP_FREED_APPL | (1u << MRP_APPL_STATE_LO))
+
+// Whether a binding of the interface holds the StreamID at id.
+static bool bound_stream(const struct srp_interface *i, const uint8_t *id)
+{
+    // the bound sinks of the StreamID's lane alone (index_sinks; #977)
+    for (unsigned n = i->lane_first[id[7] % SRP_SINK_LANES]; n != 0u; n = i->lane_next[n - 1u]) {
+        if (same(i->sinks[n - 1u].stream_id.bytes,id,8)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// One attribute of the count (#969, count_kept): a Talker the participant does not declare, whose StreamID none of
+// the interface's bindings holds, registered or left with its block not yet freed (mrp_reclaim frees it), is kept. One
+// left (its Registrar MT) leaves the count pending until a count after its block's return.
+static void kept_visited(void *ctx, const struct mrp_attr_status *status)
+{
+    struct srp_interface *i = ctx;
+    struct srp_mbx *m = i->owner;
+    const uint8_t *id = ((const struct msrp_talker_adv *)status->attr_val)->stream_id.bytes;
+    if ((status->attr_type == MSRP_ATTR_TYPE_TALKER_ADV || status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED) &&
+        (SRP_UNDECLARED_APPL >> status->appl & 1u) != 0u && !bound_stream(i,id)) {
+        uint8_t *count = &m->kept_count[i->index];
+        if (*count < SRP_KEPT_TALKERS) {
+            struct srp_kept *kept = &m->kept[i->index][*count];
+            copy_id(kept->stream_id.bytes,id);
+            octet_add(m->kept_octets[i->index],id[7]);
+            kept->kind = talker_kind(status->attr_type);
+        }
+        ++*count;
+        if (status->reg == MRP_REG_STATE_MT) {
+            m->kept_due[i->index] |= SRP_KEPT_PENDING;
+        }
+    }
+}
+
+// The interface's kept Talker attributes counted and listed again from its participant, before a receive and outside
+// lwSRP's callbacks (#969, keep_talker), whenever the count may hold one no longer kept: a binding changed
+// (srp_mbx_bind), or one counted or kept since may have ended and a block was returned since the count. A kept
+// attribute ends only when mrp_reclaim frees it, a return, after its Registrar left IN, an indication
+// (talker_changed), or after a creation with no registration (keep_talker); and when a reset destroys the
+// participants, which zeroes the count with them (reset_interface). So the count a receive starts from is exactly the
+// kept attributes its participant holds, and a receive refuses a Talker only at that occupancy, past which the fixed
+// blocks fund no more (srp_mbx.h). While nothing is pending a block returned owes no count, so the kept at their bound
+// cost a receive nothing more.
+static void count_kept(struct srp_interface *i)
+{
+    struct srp_mbx *m = i->owner;
+    const unsigned n = i->index;
+    const unsigned due = m->kept_due[n];
+    if ((due & SRP_KEPT_BOUND) != 0u || ((due & SRP_KEPT_PENDING) != 0u && m->kept_returned[n] != ctrl_pool_returned)) {
+        m->kept_due[n] = 0u;
+        m->kept_returned[n] = ctrl_pool_returned;
+        m->kept_count[n] = 0u;
+        memset(m->kept_octets[n],0,sizeof(m->kept_octets[n]));
+        (void)mrp_attr_visit(i->msrp,0,kept_visited,i);
+    }
+}
+
 // Return false only for local storage refusal. Earlier events
 // may already have applied; lwSRP requires replay of the identical payload.
 static bool apply_receive(struct srp_mbx *m, const struct mbx_frame *frame)
@@ -867,6 +1161,7 @@ static bool apply_receive(struct srp_mbx *m, const struct mbx_frame *frame)
     if (i->msrp) {
         // Seed copied kinds from the registrar before entering any callback.
         snapshot(i);
+        count_kept(i);
     }
     // A received attribute can be created with no state change (#665), at VO and MT, which mrp_reclaim frees: the
     // receive owes the reclaim when it created more attributes than left that state (moved). lwSRP takes a medium or a
@@ -1004,9 +1299,11 @@ static void registrations(void *ctx, const struct mrp_attr_status *status)
     } else if (status->attr_type == MSRP_ATTR_TYPE_TALKER_ADV ||
                status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED) {
         const struct msrp_talker_adv *v = status->attr_val;
-        for (unsigned n = 0; n < CTRL_SRP_SINKS; ++n) {
-            struct srp_sink *sink = &i->sinks[n];
-            if (sink->bound && same(sink->stream_id.bytes,v->stream_id.bytes,8)) {
+        const uint8_t last = v->stream_id.bytes[7];
+        // the bound sinks of the StreamID's lane alone (index_sinks; #977)
+        for (unsigned n = i->lane_first[last % SRP_SINK_LANES]; n != 0u; n = i->lane_next[n - 1u]) {
+            struct srp_sink *sink = &i->sinks[n - 1u];
+            if (sink->stream_id.bytes[7] == last && same(sink->stream_id.bytes,v->stream_id.bytes,8)) {
                 // the StreamID's, whatever their destination and VID: a final unbinding with both holds the latest
                 // (#925, srp_mbx_bind)
                 sink->stream_kinds |= status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED ? 1u : 2u;
@@ -1046,6 +1343,7 @@ static void snapshot(struct srp_interface *i)
         return;
     }
     i->stale = false;
+    i->touched = 0u; // the walk below takes every sink again
     ++i->owner->walks;
     memset(i->registered,0,sizeof(i->registered));
     memset(i->listener_present,0,sizeof(i->listener_present));
@@ -1107,6 +1405,7 @@ static bool prepare_declarations(struct srp_interface *i)
                 ++m->refused; owed = true;
                 continue;
             }
+            ++m->declarations;
             s->vlan_requested = true;
             s->vlan_sent = i->vlan_sent && s->vid == i->domain.vid;
             for (unsigned other = 0; other < CTRL_SRP_SINKS; ++other) {
@@ -1125,9 +1424,12 @@ static bool prepare_declarations(struct srp_interface *i)
         }
         uint8_t desired = 0;
         bool handled = false;
+        // the last byte first, as sources_of: one talker's StreamIDs differ in their unique ID, so a call of memcmp
+        // for every pair made the declarations' pass quadratic in the sinks (#977, its ruling of 2026-11-23, item 5)
         for (unsigned other = 0; other < CTRL_SRP_SINKS; ++other) {
             const struct srp_sink *r = &i->sinks[other];
-            if (r->bound && memcmp(r->stream_id.bytes,s->stream_id.bytes,8) == 0) {
+            if (r->bound && r->stream_id.bytes[7] == s->stream_id.bytes[7] &&
+                memcmp(r->stream_id.bytes,s->stream_id.bytes,8) == 0) {
                 handled = handled || other < k;
                 if (r->desired != 2 || r->vlan_sent) {
                     desired |= r->desired;
@@ -1138,15 +1440,19 @@ static bool prepare_declarations(struct srp_interface *i)
             continue;
         }
         if (desired != s->declared) {
-            // A declaration rewrites the value of the attribute a registration shares (#665).
-            i->stale = true;
+            // A declaration rewrites the value of the attribute a registration shares (#665), which the walk copies
+            // only for a source of its StreamID (registrations, sources_of): one of a StreamID no source talks
+            // changes nothing the walk copies and owes it none (#977, its ruling of 2026-11-23, item 5).
+            i->stale = i->stale || sources_of(i,s->stream_id.bytes) != 0u;
         }
         int result = desired == s->declared ? 0 : desired ? msrp_declare_listener(i->msrp,0,&s->stream_id,desired) :
                                msrp_withdraw_listener(i->msrp,0,&s->stream_id);
         if (result == 0) {
+            m->declarations += desired != s->declared;
             for (unsigned other = k; other < CTRL_SRP_SINKS; ++other) {
                 struct srp_sink *r = &i->sinks[other];
-                if (r->bound && memcmp(r->stream_id.bytes,s->stream_id.bytes,8) == 0) {
+                if (r->bound && r->stream_id.bytes[7] == s->stream_id.bytes[7] &&
+                    memcmp(r->stream_id.bytes,s->stream_id.bytes,8) == 0) {
                     r->declared = desired;
                 }
             }
@@ -1174,7 +1480,9 @@ static void reset_interface(struct srp_interface *i)
         revoked[k] = i->active[k];
         i->active[k] = false;
         i->stop_owed[k] = false;
-        // the registrar it was walked from is destroyed below (#665)
+        // the registrar it was walked from, and the Listener it registers, are destroyed below (#665): a registration
+        // after the reset is a change of the Listener the source's STREAM_OUTPUT shows, whatever it declares (#957)
+        i->declaration[k] = 0u;
         i->listener_present[k] = false;
     }
     publish_licence(i);
@@ -1190,6 +1498,9 @@ static void reset_interface(struct srp_interface *i)
     m->join_left[2u * i->index] = 0u;
     m->join_left[2u * i->index + 1u] = 0u;
     m->tx_due &= (uint8_t)~(1u << i->index);
+    // a build owed after declarations of their own ends with the participants that made them: the new ones declare
+    // again, and records are taken again (#977, transmit)
+    m->declared_alone = false;
     // a build resuming at one of its participants ends with them: the new ones build whole (THE TIERS)
     m->tx_resume = (m->tx_resume - 1u) / 2u == i->index ? 0u : m->tx_resume;
     for (unsigned k = 0; k < CTRL_SRP_SINKS; ++k) {
@@ -1201,12 +1512,14 @@ static void reset_interface(struct srp_interface *i)
         i->sinks[k].vlan_requested = false; i->sinks[k].vlan_sent = false;
     }
     // the registrations a StreamID was held for are destroyed with the participants (#925, srp_held); a later entry
-    // moved into the place of one ending has been seen already
+    // moved into the place of one ending has been seen already; and so are the kept Talkers (#969, count_kept)
     for (unsigned n = m->held_count; n-- != 0u;) {
         if (m->held[n].interface == i->index) {
             release_held(m,&m->held[n]);
         }
     }
+    m->kept_count[i->index] = 0u;
+    memset(m->kept_octets[i->index],0,sizeof(m->kept_octets[i->index]));
     // The next pass's poll builds the new participants: both halves in one
     // pass are over the per-pass share at 8x8 (#665, srp_bounds.h).
     i->reopen_polls = 1u;
@@ -1230,6 +1543,7 @@ static void on_event(void *ctx, const struct mbx_event *event)
         }
         i->link_seen = true;
         i->link = event->link_up;
+        i->link_carried = event->link_up;
     }
     m->busy = false;
 }
@@ -1269,15 +1583,43 @@ static CTRL_CC_NOINLINE int build_mrpdu(struct srp_mbx *m, struct srp_interface 
     return result;
 }
 
+// Whether the level `up` the LINK register reads is a carried UP (#973): by the last LINK the loop dispatched (bit 0
+// of link_carried), or by none owed. A poll that reads an uncarried UP marks it (bit 1), and a later poll takes it if
+// no LINK has come by then and the loop's take in that poll's pass ended on an empty ring (events_left); a LINK's
+// level replaces both bits, and a poll that reads a DOWN clears the mark (the mask). Only the loop takes events, and
+// the fabric posts a LINK first of its sources once the ring has room (KL_mbx_evt.sv). So a LINK owed at the marking
+// poll was posted then, if the ring had room, or else as the next take made room, a take that stops at
+// CTRL_LOOP_EVENTS_PER_PASS of the full ring's MBX_EVT_WORDS / MBX_EV_WORDS records; either way a later take that
+// empties the ring takes it. A DOWN can elide that UP's record, and the UP after it is owed a LINK of its own, posted
+// after takes the mark rests on: so the mark holds only while each poll reads the link up. A DOWN that no poll reads
+// ends between two of SRP's polls, and a link the PHY dropped renegotiates for longer (IEEE 802.3-2022 28.3.2,
+// break_link_timer). So a re-attach that read a DOWN whose record the fabric then elided, its level back before the
+// record posted, follows the link that is up, and an UP after a DOWN is taken from its own LINK.
+_Static_assert(CTRL_LOOP_EVENTS_PER_PASS < MBX_EVT_WORDS / MBX_EV_WORDS, "a full event ring outlasts one take");
+static bool carried_up(const struct srp_mbx *m, struct srp_interface *i, bool up)
+{
+    unsigned c = i->link_carried;
+    if ((c & 1u) == 0u) {
+        c = ((c >> 1 & (m->loop->events_left ? 0u : 1u)) | 2u) & -(unsigned)up;
+        i->link_carried = (uint8_t)c;
+    }
+    return c & up;
+}
+
 static bool poll(void *ctx)
 {
     struct srp_mbx *m = ctx;
     if (!enter(m)) {
         return false;
     }
+    // Each interface's level in this poll (#973): a DOWN as the LINK register reads it, so a link lost while a full
+    // ring holds its LINK record back fails closed at once; an UP only while it is carried (carried_up). The register
+    // can rise after the loop took this pass's events, and a reset on that level would make the LINK the next pass
+    // dispatches a repeated UP, which resets the interface again (on_event): a first UP would lose the clean startup
+    // participants it keeps, and a later one would reset the interface twice.
     bool links[MBX_N_IF];
     for (unsigned n = 0; n < MBX_N_IF; ++n) {
-        links[n] = mbx_link_up(n);
+        links[n] = carried_up(m, &m->ifs[n], mbx_link_up(n));
     }
     // Interface n builds before the one whose turn it is only when that one does not build in this poll.
     const unsigned turn = m->build_turn % MBX_N_IF;
@@ -1328,7 +1670,9 @@ static bool poll(void *ctx)
         // get_or_create_attr and map_reserve under rx_on_attr), and which allocations a replay asks for follows from the
         // filter's answers (interested_msrp, interested_mvrp) and the attributes' existence, values and states. While a
         // receive waits the filter's inputs hold, since no binding changes (srp_mbx_bind) and no declaration or Domain
-        // is made (transmit); an attribute is freed only by a block returned and created only by one taken, which leaves
+        // is made (transmit), and the kept Talkers change only with the filter's own answers, which a replay repeats,
+        // or with a count, which a block returned owes (#969, count_kept); an attribute
+        // is freed only by a block returned and created only by one taken, which leaves
         // no more room; its value changes only by a receive or a declaration, and no other SRP record is taken meanwhile
         // (rx_ready). So a retry with neither changed meets the same refusal: it is not made, and the deadline is checked
         // as that refusal would check it. Even then at most one retry a centisecond (tick), so the retries come at THE
@@ -1387,7 +1731,7 @@ static bool poll(void *ctx)
             owed = true;
         }
     }
-    owed = owed || m->tx_due != 0u;
+    owed = owed || m->tx_owed != 0u;
     m->busy = false;
     return owed;
 }
@@ -1397,14 +1741,16 @@ static bool poll(void *ctx)
 // the next such pass takes the rest; then that interface's declarations again, for what a first VLAN send licensed. A
 // slice that cannot hold both MRPDUs makes `most` of them (CTRL_LOOP_BUILD_MOST) and the next slice resumes at the next
 // participant, its declarations already made, then makes that interface's declarations: the frames of the build made
-// whole, with a slice between two (#894; #665, the decision of 2026-11-09, item 2). Where a slice holds both MRPDUs
-// (CTRL_LOOP_BUILD_MOST 2) a Domain adopted here is sent in this call, so no poll sees its VID unlicensed between
-// them. Where it holds one (both points' slices, #894's slice ruling of 2026-11-13) the MVRP MRPDU follows in the next
-// slice and polls may run between the two, and the Talker's licence still waits for the MVRP commit (vlan_sent;
-// Milan v1.2 4.3.2). No declaration is made
-// while a retained receive waits, so none takes the room it waits for. A refused or waiting declaration is tried again
-// when the join count ends, at the JoinTime's rate and not every pass given whole, so the passes this client takes stay
-// what THE RETRY's bound counts. A frame the ring refuses stays the poll's (A3) and the interface stays due.
+// whole, with a slice between two (#894; #665, the decision of 2026-11-09, item 2). The pause takes the interface's due
+// and the build stays owed (tx_owed), so what comes due between the two slices, a join timer's end among the
+// centiseconds dispatched there, is owed again once the build ends, as after a build made whole (#956). Where a slice
+// holds both MRPDUs (CTRL_LOOP_BUILD_MOST 2) a Domain adopted here is sent in this call, so no poll sees its VID
+// unlicensed between them. Where it holds one (both points' slices, #894's slice ruling of 2026-11-13) the MVRP MRPDU
+// follows in the next slice and polls may run between the two, and the Talker's licence still waits for the MVRP commit
+// (vlan_sent; Milan v1.2 4.3.2). No declaration is made while a retained receive waits, so none takes the room it waits
+// for. A refused or waiting declaration is tried again when the join count ends, at the JoinTime's rate and not every
+// pass given whole, so the passes this client takes stay what THE RETRY's bound counts. A frame the ring refuses stays
+// the poll's (A3) and the interface stays due.
 static void transmit(void *ctx, unsigned most)
 {
     struct srp_mbx *m = ctx;
@@ -1412,10 +1758,24 @@ static void transmit(void *ctx, unsigned most)
         return;
     }
     const unsigned resume = m->tx_resume;
-    const unsigned first = resume != 0u ? (resume - 1u) / 2u : (m->tx_due & 1u) != 0u ? 0u : 1u;
+    // what came due since the slice the build resumes from, whose pause took its interface's due
+    const unsigned again = resume != 0u ? m->tx_due : 0u;
+    // the interface the build is of: one interface's always, or the one it resumes, or the first due
+    const unsigned first = MBX_N_IF == 1u ? 0u : resume != 0u ? (resume - 1u) / 2u : (m->tx_due & 1u) != 0u ? 0u : 1u;
+    const bool declared_alone = m->declared_alone;
+    m->declared_alone = false;
+    m->declarations = 0u;
     for (unsigned k = resume != 0u ? MBX_N_IF : 0u; k <= MBX_N_IF; ++k) {
         const unsigned n = k < MBX_N_IF ? k : first;
         struct srp_interface *i = &m->ifs[n];
+        // Where the slice holds a build and no more (CTRL_LOOP_DECLARE_ALONE), declarations that re-declared a Listener
+        // or joined a VLAN took this slice: the MRPDU is built in the next pass given whole, the interface still due,
+        // and no record is taken between (rx_order_ready). Once a call: the next builds whatever it declares (#977, its
+        // ruling of 2026-11-23, item 3).
+        if (k == MBX_N_IF && CTRL_LOOP_DECLARE_ALONE && !declared_alone && m->declarations != 0u) {
+            m->declared_alone = true;
+            break;
+        }
         if (k == MBX_N_IF) {
             m->tx_resume = 0u;
             unsigned built = 0u;
@@ -1433,11 +1793,11 @@ static void transmit(void *ctx, unsigned most)
                     (void)build_mrpdu(m,i,slot);
                 }
             }
+            // a frame the ring refused stays the poll's and its interface stays due (A3), the pause's due taken or not
+            const unsigned bit = 1u << n;
+            m->tx_due = (uint8_t)((m->tx_due & ~bit) | (m->owed_len != 0u ? bit : again));
             if (m->tx_resume != 0u) {
                 break;
-            }
-            if (!m->owed_len) {
-                m->tx_due &= (uint8_t)~(1u << n);
             }
         }
         if (i->msrp && (m->pending_rx.len != 0u || prepare_declarations(i)) && m->join_left[2u * n] == 0u) {
@@ -1447,11 +1807,15 @@ static void transmit(void *ctx, unsigned most)
     m->busy = false;
 }
 
-// THE TRANSMIT's due: an owed MRPDU, with no frame owed ahead of it, takes a pass of its own (ctrl_loop.h).
+// THE TRANSMIT's due: an owed MRPDU, or a build waiting for its next slice, with no frame owed ahead of it, takes a
+// pass of its own (ctrl_loop.h).
 static bool transmit_aged(void *ctx)
 {
     const struct srp_mbx *m = ctx;
-    return m->tx_due != 0u && !m->owed_len;
+    // A tick posted during the preceding ordinary pass must age the old
+    // timers before a build arms a new join timer. GM changes may keep the
+    // event ring nonempty, so only pending ticks defer this build.
+    return m->tx_owed != 0u && !m->owed_len && !m->loop->ticks_owed && !mbx_tick_pending();
 }
 
 bool srp_mbx_attach(struct srp_mbx *m, struct ctrl_loop *loop)
@@ -1465,6 +1829,7 @@ bool srp_mbx_attach(struct srp_mbx *m, struct ctrl_loop *loop)
     if (ok) {
         for (unsigned n = 0; n < MBX_N_IF; ++n) {
             m->ifs[n].link = mbx_link_up(n);
+            m->ifs[n].link_carried = m->ifs[n].link;
         }
         m->loop = loop;
         timer_owner = m;
@@ -1475,6 +1840,7 @@ bool srp_mbx_attach(struct srp_mbx *m, struct ctrl_loop *loop)
         (void)ctrl_loop_set_transmit(loop,transmit,transmit_aged,m);
         ctrl_loop_set_rx_ready(loop,MBX_CH_SRP,rx_ready);
         loop->drain_ch = MBX_CH_SRP + 1u;
+        loop->drain_charge = rx_charge;
     }
     m->busy = false;
     return ok;

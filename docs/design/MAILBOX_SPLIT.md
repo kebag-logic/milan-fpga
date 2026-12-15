@@ -141,7 +141,7 @@ fields sit at fixed bit positions, so its meaning never depends on the host's
 byte order. Frame bytes travel four to a ring word in little-endian lanes:
 frame byte k is ring word k/4, bits 8*(k%4)+7 down to 8*(k%4). Wire fields
 inside a frame keep network order, and the TSN stack's wire layer
-([`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/wire.h)) reads them byte by byte. A
+([`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/wire.h)) reads them byte by byte. A
 big-endian hard core reads the same values as the RISC-V.
 
 ## Rings, records and events
@@ -451,7 +451,8 @@ flowchart TB
   window base from the SoC's generated memory map (`CTRL_MBX_BASE`); the host
   implementation drives the mailbox model and counts every access.
 - **lwSRP's port layer** is provided here, with lwSRP's own prototypes, as
-  of lwSRP `08ee86e812a0eb5e1dc6cd61b494d8baf3491348` (fetched from
+  of lwSRP `d1bb4f4e5954af6dabe7f210a6bf7adbb76bdd6b`, unchanged at the pin
+  `e27b34c9231abaa862bdb73f807238b330aa4c51` (fetched from
   `https://github.com/kebag-logic/lwSRP` and checked out at that revision;
   the host test's lwSRP arm refuses another revision or an edited `src/`):
   `shlan_malloc`, `shlan_calloc` and `shlan_free` on a static block pool, and
@@ -514,7 +515,7 @@ flowchart TB
   there (`CTRL_MBX_WFI`, which also needs the SoC's `ctrl_mbx` interrupt
   source and the CPU's interrupt mask enabled) never strands an owed frame.
 - **A protocol is a ports-and-adapters module**, as lwSRP is. The ADP core
-  ([`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/adp.h), the
+  ([`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/adp.h), the
   [TSN stack's](../../third_party/tsn-c-stack) since #697) knows no mailbox: it calls a
   send port, one timer per interface, the gPTP pair, the link level and a
   seed. The mailbox adapter maps those onto the driver; a test maps them onto
@@ -533,7 +534,15 @@ One instance per AVB interface implements Milan v1.2 5.6.3 over the IEEE
 - ENTITY_AVAILABLE on its schedule: a random TMR_DELAY (0 to 2 s at startup
   with the link up, 5.6.3.5.2; 0 to 4 s otherwise), the frame, then
   TMR_ADVERTISE (5 s, 5.6.3.5.9), with available_index incremented after each
-  frame sent (IEEE 1722.1-2021 6.2.2.15; Figure 6-2, WAITING);
+  frame sent (IEEE 1722.1-2021 6.2.2.15; Figure 6-2, WAITING); the first after
+  a link-up comes within the entity's declared 6.0 s discovery time, derived
+  term by term in [FR_NFR.md](../reference/FR_NFR.md#211-the-declared-discovery-time)
+  (#970), the draw its largest term and the boot path none (#972);
+- the seed of the draw, taken afresh on each transition out of DOWN and at no
+  duplicate or disabled LINK_UP: the sum of
+  the MAC address and the platform's microsecond clock, mixed with the entity ID and the interface (`adp_mbx.h`,
+  THE DRAW; IEEE 1722.1-2021 6.2.4.2.2), so entities powered up together draw
+  apart (Milan v1.2 Table 5.49);
 - the ENTITY_DISCOVER answer for entity_id 0 or this entity, in WAITING
   (5.6.3.1, 5.6.3.5.4);
 - the re-advertise on a grandmaster change (5.6.3.5.7);
@@ -686,7 +695,7 @@ nothing else pending:
 | TMR_DELAY expiry | 39 | ENTITY_AVAILABLE committed, TMR_ADVERTISE armed |
 | TMR_ADVERTISE expiry | 11 | TMR_DELAY armed |
 | GM_CHANGE | 11 | TMR_DELAY armed |
-| LINK_UP / LINK_DOWN | 11 / 9 | TMR_DELAY armed / timer stopped |
+| LINK_UP / LINK_DOWN | 12 / 9 | TMR_DELAY armed / timer stopped |
 | SHUTDOWN | 29 | ENTITY_DEPARTING committed |
 
 The figures are `ADP_MBX_LAT_*`, `ADP_MBX_PASS_MAX`, `ADP_MBX_EVT_ACCESSES`
@@ -712,7 +721,7 @@ the core in the [TSN stack](../../third_party/tsn-c-stack) (#697), the
 adapter and the binding owner in
 [`sw/firmware/ctrl/acmp`](../../sw/firmware/ctrl/acmp).
 
-- **The core** ([`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/715589c1db7cf67e2f3259fd7083ebc7f0923376/include/acmp.h)) knows no
+- **The core** ([`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/acmp.h)) knows no
   mailbox. It implements every listener transition of Table 5.30 (5.5.3.5.1
   to 5.5.3.5.48) per sink, the talker's answers of 5.5.4, the discovery
   machine of Table 5.54 (5.6.4.5.1 to 5.6.4.5.4), the timers of Tables 5.26
@@ -1287,9 +1296,10 @@ them:
   as the processor does (`KL_srp_talker_fsm.sv`, the record capture). A Leave
   lwSRP refuses (its participant holding an MRPDU the ring refused) keeps the
   bit set and the withdrawal owed until lwSRP takes it. A
-  changed destination is declared two nominal longest LeaveAll periods, 1.5
-  LeaveAllTime each, after the Leave (IEEE 802.1Q-2018 35.2.2.8, 10.7.4.3;
-  #951); Milan v1.2 Table 4.3's further tolerance, a leavealltimer up to
+  changed destination reaches the wire within two nominal longest LeaveAll
+  periods, 1.5 LeaveAllTime each, of the Leave's request, its JoinTime and THE
+  TRANSMIT's terms counted inside them (IEEE 802.1Q-2018 35.2.2.8, 10.7.4.3;
+  #951, #956); Milan v1.2 Table 4.3's further tolerance, a leavealltimer up to
   15.5 s, is not covered. The CRF talker's C-TAG reads this level. Its
   frames leave under the licence, which needs a declaration in both
   placements; with policing off (the AAF bypass or lwSRP disabled) both

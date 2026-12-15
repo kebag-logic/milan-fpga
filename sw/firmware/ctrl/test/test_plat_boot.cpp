@@ -94,8 +94,10 @@
 //
 // THE PHY (#919), the Phy fixture's own tests (Phy.B11, Phy.B12, Phy.L1 to L6):
 //   B11 the PHY poll (#919, ctrl_plat_phy.h) is armed past the identity check:
-//       a foreign window's MDIO pins are never touched; a stage refused past
-//       it keeps publishing the PHY's link on its console's turns (#70)
+//       a foreign window's MDIO pins are never touched, so its word keeps
+//       its reset, link down, and the link is never qualified (#972); a stage
+//       refused past it keeps publishing the PHY's link on its console's
+//       turns (#70)
 //   B12 THE STEP's client: a call whose store takes a step of its save carries
 //       no PHY frame, and one whose store step is an idle one, or that has no
 //       store step, carries one; a call that owes no centisecond's step takes
@@ -105,19 +107,28 @@
 //   L1  the ready loop publishes the PHY's link to milan_mac_link_status
 //   L2  the datapath's effective link (milan_datapath.sv eff_link_w, the
 //       published link_up through the SoC's synchroniser), modelled as a level
-//       that stands between two turns: a 3 s loss, and a loss that recovered
-//       between two polls, each move LINK_DOWN and LINK_UP by one
+//       that stands between two turns from the word's reset, link down in the
+//       split (#972): the boot moves LINK_UP once, at the first poll's
+//       publication, and LINK_DOWN not at all; a 3 s loss, and a loss that
+//       recovered between two polls, each move LINK_DOWN and LINK_UP by one
 //   L3  each edge's counter change reaches AECP, which sends a registered
 //       controller one unsolicited GET_COUNTERS for the AVB_INTERFACE, LINK_DOWN
 //       then LINK_UP moved by one
-//   L4  the link's return is published by the first poll after it, so the
-//       gPTP plane's port enable rises then and its Pdelay_Req cease ends
-//       (Milan v1.2 4.2.6.2.5), within CTRL_PLAT_PHY_POLL_US of the return
+//   L4  the port enable is down from reset until the poll's first
+//       publication of the PHY's link, so the gPTP plane sends nothing before
+//       it (#972); the link's return is published by the first
+//       poll after it, so the gPTP plane's port enable rises then and its
+//       Pdelay_Req cease ends (Milan v1.2 4.2.6.2.5), within
+//       CTRL_PLAT_PHY_POLL_US of the return
 //   L5  a save in flight across several poll periods leaves the poll its
 //       period: a loss and a return during it are each published within one
 //       (#665's ruling of 2026-11-17)
 //   L6  a probe that always misses owes a frame in every call, and the save
 //       is still durable within its stated worst case (nvm_store.h)
+
+#ifndef PLAT_TEST_LINK_RESET
+#error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
+#endif
 
 #include <gtest/gtest.h>
 
@@ -290,6 +301,15 @@ extern "C" void mbx_hal_write32(std::uint32_t offset, std::uint32_t value) {
 
 extern "C" void mbx_hal_wait(void) {}
 
+// The flash model's clock counted from the boot's own start, plus an origin of the test's: boots run alike read
+// alike, so two boots differ only in the origin. The model's clock runs on across a reload, so each boot marks
+// its start.
+std::uint64_t clock_origin_us = 0;
+std::uint64_t boot_start_us = 0;
+std::uint64_t biased_now_us(void* ctx) {
+    return nvm_fmodel_port.now_us(ctx) - boot_start_us + clock_origin_us;
+}
+
 namespace {
 
 struct Boot : ::testing::Test {
@@ -300,6 +320,8 @@ struct Boot : ::testing::Test {
     std::vector<std::uint8_t> image;
 
     void SetUp() override {
+        clock_origin_us = 0;
+        boot_start_us = 0;
         fabric_from_reset();
         counters = LinkCounters{};
         nvm_fmodel_blank();
@@ -327,6 +349,8 @@ struct Boot : ::testing::Test {
     // Every bus and the mailbox from reset, as SetUp and the configuration reload start them
     void fabric_from_reset() {
         bus().reset();
+        // the adapter's clock is file-scope state, which a reset zeroes with the rest of the image's data
+        adp_mbx_set_clock(nullptr, nullptr);
         mailbox.clear();
         media.clear();
         frames.clear();
@@ -949,7 +973,12 @@ TEST_F(Boot, B17NothingIsTakenOrSentOnceTheResetPortFired) {
     const unsigned erases = nvm_fmodel_count()->erases, commits = nvm_store_status()->commits_ok;
     bind_rx();
     // the PHY hold's 3,500 ms, past the store's debounce and a write's
-    for (unsigned k = 0; k < 350; ++k) pass_ms(10);
+    for (unsigned k = 0; k < 350; ++k) {
+        pass_ms(10);
+        // A second opportunity between ticks: a wrongly running loop must
+        // reach its SRP build after dispatching the posted centisecond.
+        pass_ms(0);
+    }
     EXPECT_EQ(ring_writes(at, mailbox.size(), MBX_CH_REG_RX_TAIL, true), 0u)
         << "B17 a bind after the reset port fired is not taken";
     EXPECT_TRUE(std::none_of(frames.begin() + static_cast<std::ptrdiff_t>(from), frames.end(),
@@ -1051,7 +1080,12 @@ TEST_F(Boot, B20NoOtherChannelTransmitsAfterTheDeparting) {
     hold_adp = true;
     for (unsigned k = 0; k < 500 && hold_adp; ++k) pass_ms();
     ASSERT_FALSE(hold_adp) << "B20 the mailbox holds ENTITY_DEPARTING";
-    for (unsigned k = 0; k < 500; ++k) pass_ms(10);
+    for (unsigned k = 0; k < 500; ++k) {
+        pass_ms(10);
+        // Do not mask a forbidden SRP build by posting another tick before
+        // every opportunity to run it. The five-second window is unchanged.
+        pass_ms(0);
+    }
     EXPECT_TRUE(reboot_writes().empty()) << "B20 no reset while the mailbox holds ENTITY_DEPARTING";
     mbx_model_tx_pause(&fabric, false);
     take_frames();
@@ -1243,7 +1277,7 @@ constexpr unsigned kFirstPollMs = 10u;
 // port enable
 struct Phy : Boot {
     phy_peer::Peer peer;
-    bool level = true;                                  // link_status resets link up
+    bool level = false;                                 // the split's link_status resets link down (#972)
     std::size_t seen = 0;
     std::vector<std::pair<std::uint64_t, bool>> edges;  // the port enable's edges, (us, level)
     std::uint32_t scanned = 0;                          // the mailbox's frames read for notices
@@ -1251,7 +1285,8 @@ struct Phy : Boot {
     void SetUp() override {
         Boot::SetUp();
         peer = phy_peer::Peer{};
-        level = true;
+        peer.word = PLAT_TEST_LINK_RESET;
+        level = (PLAT_TEST_LINK_RESET & 1u) != 0u;
         seen = 0;
         edges.clear();
         scanned = 0;
@@ -1315,11 +1350,85 @@ struct Phy : Boot {
     }
 };
 
+// The platform seeds ADP's draw from its microsecond clock, wired before ADP starts (adp_mbx.h, THE DRAW;
+// #970): three boots alike but for a clock origin one microsecond apart leave three generator states. A clock read in
+// milliseconds or in coarser granules, or wired after ADP's startup draw (NOW_MS), leaves two alike at least.
+TEST_F(Boot, B25TheAdpDrawIsSeededFromThePlatformsClock) {
+    std::uint32_t seeded[3] = {};
+    flash.now_us = biased_now_us;
+    for (unsigned k = 0; k < 3u; ++k) {
+        if (k != 0u) reload();
+        clock_origin_us = 5000000u + k;
+        boot_start_us = nvm_fmodel_now_us();
+        ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY) << "B25 the boot reaches its ready state";
+        ASSERT_TRUE(ctrl_plat.app.adp.ifs[0].adp.enabled && ctrl_plat.app.adp.ifs[0].adp.draws == 1u)
+            << "B25 ADP is enabled at ready, its startup delay drawn";
+        seeded[k] = ctrl_plat.app.adp.ifs[0].adp.rng;
+    }
+    EXPECT_TRUE(seeded[0] != seeded[1] && seeded[1] != seeded[2] && seeded[0] != seeded[2])
+        << "B25 boots one microsecond apart in the clock's origin seed ADP's draw differently (#970)";
+}
+
+// A LINK_UP after ready takes the platform clock's reading at that LINK_UP: boots alike up to it, the clock one
+// microsecond apart only from the link's loss on, draw apart on the interface that rose, and leave every other
+// interface's generator as it was (IEEE 1722.1-2021 6.2.4.2.2; Milan v1.2 5.6.3.5.3).
+TEST_F(Boot, B27ALinkUpReadsThePlatformsClockAtTheLinkUp) {
+    flash.now_us = biased_now_us;
+    for (unsigned i = 0; i < MBX_N_IF; ++i) {
+        std::uint32_t rose[3] = {};
+        for (unsigned k = 0; k < 3u; ++k) {
+            if (i != 0u || k != 0u) reload();
+            clock_origin_us = 5000000u;
+            boot_start_us = nvm_fmodel_now_us();
+            ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY) << "B27 the boot reaches its ready state";
+            for (unsigned n = 0; n < 5u; ++n) pass_ms();
+            mbx_model_set_link(&fabric, i, false);
+            for (unsigned n = 0; n < 5u; ++n) pass_ms();
+            clock_origin_us += k;
+            std::uint32_t others[MBX_N_IF] = {};
+            for (unsigned j = 0; j < MBX_N_IF; ++j) others[j] = ctrl_plat.app.adp.ifs[j].adp.rng;
+            const std::uint32_t draws = ctrl_plat.app.adp.ifs[i].adp.draws;
+            mbx_model_set_link(&fabric, i, true);
+            for (unsigned n = 0; n < 5u; ++n) pass_ms();
+            ASSERT_TRUE(ctrl_plat.app.adp.ifs[i].adp.draws == draws + 1u &&
+                        ctrl_plat.app.adp.ifs[i].adp.last_draw == ADP_DRAW_DELAY)
+                << "B27 the LINK_UP draws its delay";
+            rose[k] = ctrl_plat.app.adp.ifs[i].adp.rng;
+            for (unsigned j = 0; j < MBX_N_IF; ++j) {
+                if (j != i) {
+                    EXPECT_EQ(ctrl_plat.app.adp.ifs[j].adp.rng, others[j])
+                        << "B27 another interface's LINK_UP leaves this one's generator";
+                }
+            }
+        }
+        EXPECT_TRUE(rose[0] != rose[1] && rose[1] != rose[2] && rose[0] != rose[2])
+            << "B27 boots apart only in the clock at the LINK_UP draw apart (#970)";
+    }
+}
+
+#if MBX_N_IF > 1
+// The interface is in the seed: two interfaces enabled at one clock reading are seeded apart (#970).
+std::uint64_t stopped_now_us(void*) {
+    return 0;
+}
+
+TEST_F(Boot, B26TwoInterfacesAreSeededApart) {
+    flash.now_us = stopped_now_us;
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY) << "B26 the boot reaches its ready state";
+    EXPECT_NE(ctrl_plat.app.adp.ifs[0].adp.rng, ctrl_plat.app.adp.ifs[1].adp.rng)
+        << "B26 two interfaces enabled at one clock reading are seeded apart";
+}
+#endif
+
 TEST_F(Phy, B11ArmedPastTheIdentityCheck) {
     bus().csr[CTRL_PLAT_CSR_ID] = 0x12345678u;
     ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_IDENTITY);
     run(2u * kPollMs);
     EXPECT_EQ(pin_accesses(), 0u) << "B11 a foreign window's MDIO pins are never touched";
+    // #972: so the word keeps its reset, link down, and the datapath never sees a link
+    EXPECT_EQ(peer.word, PLAT_TEST_LINK_RESET) << "B11 a boot refused at the identity check leaves the word at reset";
+    EXPECT_TRUE(edges.empty() && (peer.word & 1u) == 0u)
+        << "B11 a boot refused at the identity check never qualifies the link";
     TearDown();
     SetUp();
     image.assign(env.aem, env.aem + env.aem_bytes);
@@ -1396,17 +1505,19 @@ TEST_F(Phy, L2EveryEdgeIsCounted) {
     ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
     run(kFirstPollMs);
     ASSERT_EQ(peer.word, kGigFull);
-    EXPECT_EQ(counters.up + counters.down, 0u) << "L2 a PHY up at boot moves neither counter";
+    // the word's reset, link down (#972), then the first poll's link up
+    EXPECT_EQ(counters.down, 0u) << "L2 a PHY up at boot: the first poll's link up alone moves a counter";
+    EXPECT_EQ(counters.up, 1u) << "L2 a PHY up at boot: the first poll's link up alone moves a counter";
     flap(3000u);
     run(kPollMs + 10u);
     EXPECT_EQ(counters.down, 1u) << "L2 a 3 s loss moves LINK_DOWN and LINK_UP by one each";
-    EXPECT_EQ(counters.up, 1u) << "L2 a 3 s loss moves LINK_DOWN and LINK_UP by one each";
+    EXPECT_EQ(counters.up, 2u) << "L2 a 3 s loss moves LINK_DOWN and LINK_UP by one each";
     peer.latched_down = true;
     run(kPollMs + 10u);
     EXPECT_EQ(counters.down, 2u) << "L2 a loss that recovered between two polls moves LINK_DOWN and LINK_UP by one each";
-    EXPECT_EQ(counters.up, 2u) << "L2 a loss that recovered between two polls moves LINK_DOWN and LINK_UP by one each";
+    EXPECT_EQ(counters.up, 3u) << "L2 a loss that recovered between two polls moves LINK_DOWN and LINK_UP by one each";
     run(2u * kPollMs);
-    EXPECT_EQ(counters.up + counters.down, 4u) << "L2 a steady link moves neither";
+    EXPECT_EQ(counters.up + counters.down, 5u) << "L2 a steady link moves neither";
 }
 
 // REGISTER_UNSOLICITED_NOTIFICATION (IEEE 1722.1-2021 7.4.37) from a controller, as the datapath delivers it
@@ -1434,15 +1545,21 @@ TEST_F(Phy, L3EachEdgeNotifiesTheCounters) {
     ASSERT_TRUE(mbx_model_rx(&fabric, reg.data(), reg.size(), 0));
     run(20);
     notices.clear();
+    const std::uint32_t up0 = counters.up, down0 = counters.down;
     flap(3000u);
     run(1500u);
-    EXPECT_EQ(notices, (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{0u, 1u}, {1u, 1u}}))
+    EXPECT_EQ(notices, (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{up0, down0 + 1u}, {up0 + 1u, down0 + 1u}}))
         << "L3 each link edge sends one unsolicited GET_COUNTERS, LINK_DOWN then LINK_UP moved by one";
 }
 
 TEST_F(Phy, L4ReturnEndsTheCeaseWithinAPoll) {
     ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
     run(kFirstPollMs);
+    // #972: the port enable is down from reset, so the gPTP plane sends nothing before the PHY's link, and rises
+    // as the first poll publishes it
+    ASSERT_EQ(edges.size(), 1u) << "L4 the port enable is down from reset and rises with the first publication";
+    EXPECT_TRUE(edges[0].second) << "L4 the port enable is down from reset and rises with the first publication";
+    edges.clear();
     flap(3000u);
     const std::uint64_t back = nvm_fmodel_now_us();
     run(2u * kPollMs + 10u);
@@ -1465,6 +1582,7 @@ TEST_F(Phy, L5ASaveKeepsThePollItsPeriod) {
     ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
     run(kFirstPollMs);
     ASSERT_EQ(peer.word, kGigFull);
+    edges.clear();   // the boot's edge, the first poll's link up (L4)
     const unsigned commits = nvm_store_status()->commits_ok;
     ASSERT_EQ(nvm_store_commit_now(), 1);
     run(20u);
