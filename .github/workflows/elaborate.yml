@@ -677,6 +677,11 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 2 --output "$RUNNER_TEMP/gate-results/receipt.json"
+          mkdir -p "$RUNNER_TEMP/gate-results/litex-logs"
+          for log in "$RUNNER_TEMP"/litex-sim-logs/*.log; do
+            [ -f "$log" ] || continue
+            python3 sw/litex/litex_log.py < "$log" > "$RUNNER_TEMP/gate-results/litex-logs/${log##*/}"
+          done
         id: ci_step_20
       - name: Upload executed gate outcomes
         if: ${{ always() }}
@@ -686,6 +691,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
+            ${{ runner.temp }}/gate-results/litex-logs/*.log
           if-no-files-found: error
         id: ci_step_21
       - name: Record actual job execution
@@ -919,6 +925,11 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 3 --output "$RUNNER_TEMP/gate-results/receipt.json"
+          mkdir -p "$RUNNER_TEMP/gate-results/litex-logs"
+          for log in "$RUNNER_TEMP"/litex-sim-logs/*.log; do
+            [ -f "$log" ] || continue
+            python3 sw/litex/litex_log.py < "$log" > "$RUNNER_TEMP/gate-results/litex-logs/${log##*/}"
+          done
         id: ci_step_20
       - name: Upload executed gate outcomes
         if: ${{ always() }}
@@ -928,6 +939,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
+            ${{ runner.temp }}/gate-results/litex-logs/*.log
           if-no-files-found: error
         id: ci_step_21
       - name: Record actual job execution
@@ -1161,6 +1173,11 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 4 --output "$RUNNER_TEMP/gate-results/receipt.json"
+          mkdir -p "$RUNNER_TEMP/gate-results/litex-logs"
+          for log in "$RUNNER_TEMP"/litex-sim-logs/*.log; do
+            [ -f "$log" ] || continue
+            python3 sw/litex/litex_log.py < "$log" > "$RUNNER_TEMP/gate-results/litex-logs/${log##*/}"
+          done
         id: ci_step_20
       - name: Upload executed gate outcomes
         if: ${{ always() }}
@@ -1170,6 +1187,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
+            ${{ runner.temp }}/gate-results/litex-logs/*.log
           if-no-files-found: error
         id: ci_step_21
       - name: Record actual job execution

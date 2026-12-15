@@ -163,6 +163,8 @@ def worker_controls(name: str, generated: dict, cases: list[dict], legs: list[in
         steps = generated["jobs"][worker_id(name, leg)]["steps"]
         upload, = (step for step in steps if step.get("name") == "Upload executed gate outcomes")
         assert ("litex-leg-*.json" in upload["with"]["path"]) == (leg in owners), (name, leg, upload["with"]["path"])
+        assert "litex-sim-logs/*.log" not in upload["with"]["path"], (name, leg)
+        assert ("gate-results/litex-logs/*.log" in upload["with"]["path"]) == (leg in owners), (name, leg)
         if name in LITEX_WORKERS:
             # LEG_BUDGET is derived from the LiteX worker's own limit, so a changed limit is caught here (#737).
             if leg in owners:

@@ -108,6 +108,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SIM_DIR="$ROOT/sw/litex"
+LOG_FILTER="$SIM_DIR/litex_log.py"
 
 #: Every supported standalone LiteX simulation, by basename. Growing sw/litex
 #: means growing this list - the UNLISTED reconciliation makes forgetting it
@@ -221,7 +222,7 @@ run_aggregate() {
   local py="" find_rc=0
   py="$(find_interpreter)" || find_rc=$?
   if [ "$find_rc" -eq 2 ]; then
-    echo "REFUSED: MILAN_LITEX_PYTHON is set to '${MILAN_LITEX_PYTHON:-}' but it" >&2
+    echo "REFUSED: MILAN_LITEX_PYTHON is set but it" >&2
     echo "cannot import migen + litex. An explicit pin names the environment the" >&2
     echo "verdict is about, so it is never silently substituted. Point it at an" >&2
     echo "interpreter with the sw/litex/litex_pins.txt set, or unset it." >&2
@@ -243,8 +244,12 @@ run_aggregate() {
     # taken here and read by the case below - errexit must not see it.
     local rc=0
     start=$SECONDS
-    (cd "$SIM_DIR" && timeout -k 10 "$TMO" "$py" "$t.py") > "$out/$t.log" 2>&1 \
-      || rc=$?
+    local statuses
+    (cd "$SIM_DIR" && timeout -k 10 "$TMO" "$py" "$t.py") 2>&1 | "$py" "$LOG_FILTER" > "$out/$t.log" || {
+      statuses=("${PIPESTATUS[@]}")
+      [ "${statuses[1]}" -eq 0 ] || { echo "REFUSED: could not write the public simulation log" >&2; return 91; }
+      rc="${statuses[0]}"
+    }
     # Rule 6: a script that PRINTS a failure (or nothing) and exits 0 is a
     # masked verdict. Every member ends with an explicit `RESULT: PASS`.
     #
@@ -278,6 +283,9 @@ run_aggregate() {
                   "$t" "$TMO" ;;
       *)   fail=$((fail + 1)); failed="$failed $t"; printf 'FAIL     %s\n' "$t" ;;
     esac
+    if [[ "$verdict" == FAIL || "$verdict" == TIMEOUT ]]; then
+      tail -n 80 "$out/$t.log"
+    fi
   done
 
   echo "----------------------------------------------------------------"
@@ -294,7 +302,7 @@ run_aggregate() {
   if [ "$skip" -gt 0 ] && [ "$fail" -eq 0 ]; then
     echo "INCOMPLETE: $skip declared skip(s) - this green is not the full aggregate."
   fi
-  echo "logs: $out"
+  if [ -n "$py" ]; then printf 'logs: %s\n' "$out" | "$py" "$LOG_FILTER"; fi
 
   [ "$fail" -gt 89 ] && return 89
   [ "$fail" -gt 0 ] && return "$fail"
@@ -338,6 +346,7 @@ selftest() {
     local t
     mkdir -p "$1/scripts" "$1/sw/litex"
     cp "$ROOT/scripts/run_litex_sims.sh" "$1/scripts/"
+    cp "$LOG_FILTER" "$1/sw/litex/"
     printf 'export PATH="$HOME/no-such-venv-297/venv/bin:$PATH"\n' > "$1/sw/litex/sweep.sh"
     for t in "${INVENTORY[@]}"; do
       printf 'import sys\nprint("%s: 1 checks: 1 PASS, 0 FAIL")\n' "$t" > "$1/sw/litex/$t.py"
@@ -361,11 +370,25 @@ selftest() {
      "passed: ${#INVENTORY[@]}\b" "$out"
 
   make_tree "$sand/b"
-  printf 'import sys\nprint("RESULT: FAIL")\nsys.exit(1)\n' \
-         > "$sand/b/sw/litex/test_pp_mem_bridge.py"
-  rc=0; out="$(arm "$sand/b" bin-ok)" || rc=$?
+  cat > "$sand/b/sw/litex/test_pp_mem_bridge.py" <<'PYTHON'
+import os
+import sys
+print(f"planted bridge failure: {__file__} {os.environ['HOME']}/cache/bridge HTTP 429", file=sys.stderr)
+sys.exit(1)
+PYTHON
+  rc=0; out="$(HOME="$sand/test-home" arm "$sand/b" bin-ok)" || rc=$?
   ck "a planted failing simulation turns the aggregate red, named" 1 "$rc" \
      "failing: test_pp_mem_bridge" "$out"
+  local diagnostic
+  for diagnostic in "$out" "$(cat "$sand/b/logs/test_pp_mem_bridge.log")"; do
+    ck "the published diagnostic retains the relative paths and dependency failure" 1 "$rc" \
+       'planted bridge failure: <checkout>/sw/litex/test_pp_mem_bridge.py <home>/cache/bridge HTTP 429' "$diagnostic"
+    checks=$((checks + 1))
+    if [[ "$diagnostic" == *"$sand/b"* || "$diagnostic" == *"$sand/test-home"* ]]; then
+      fails=$((fails + 1))
+      echo "  [FAIL] published diagnostic contains an absolute checkout or home prefix"
+    fi
+  done
 
   make_tree "$sand/c"
   printf 'import sys\nprint("RESULT: FAIL")\nsys.exit(0)\n' \
