@@ -11,6 +11,10 @@ void aecp_put16(uint8_t *, uint32_t);
 void aecp_put32(uint8_t *, uint32_t);
 void aecp_put48(uint8_t *, uint64_t);
 void aecp_put64(uint8_t *, uint64_t);
+// Big-endian fields read through one out-of-line copy: at -Os each object that calls wire.h's static
+// inline readers keeps a copy of its own (the 8x8 two-interface platform image's ledger, #665).
+uint32_t aecp_get32(const uint8_t *);
+uint64_t aecp_get64(const uint8_t *);
 bool aecp_enter(struct aecp *);
 void aecp_port_begin(struct aecp *);
 void aecp_port_end(struct aecp *);

@@ -69,7 +69,7 @@ static enum nvm_apply apply(void *ctx, unsigned group, unsigned index, const uin
 		bool unused = false;
 		for (size_t k = 0; k < m->capacity; ++k) {
 			const uint8_t *r = p + k * 8u;
-			bool erased = wire_be64(r) == UINT64_MAX;
+			bool erased = aecp_get64(r) == UINT64_MAX;
 			if (erased) unused = true;
 			else {
 				if (unused) return refused(n, m); // No map edit on malformed framing.

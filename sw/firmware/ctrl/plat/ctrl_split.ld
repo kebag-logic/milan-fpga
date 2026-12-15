@@ -274,7 +274,6 @@ SECTIONS
 		*-aecp_commands.o(.text.aecp_foreign_lock)
 		*-aecp_commands.o(.text.aecp_other_lock)
 		*-aecp.o(.text.aecp_put16)
-		*-aecp_maps.o(.text.wire_be32)
 		*-aecp_maps.o(.text.legal)
 		*-aecp_maps.o(.text.mark)
 		*-aecp_mbx.o(.text.edit)

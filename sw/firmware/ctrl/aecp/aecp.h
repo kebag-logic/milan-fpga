@@ -370,14 +370,6 @@ struct aecp {
 	// of type t.
 	struct aecp_run runs[AECP_INDEXED_CONFIGURATIONS][AECP_DESCRIPTOR_TYPES];
 	uint16_t awaited; // the events whose snapshot awaits its frame's completion, the list aecp_tx_complete walks
-	// On a line of the data cache: what a recipient changes of a frame stays in one, which the record mover's read
-	// takes back from the cache each frame (#665).
-	AECP_LINE uint8_t response[AECP_FRAME_BYTES];
-	size_t response_bytes;
-	unsigned response_interface;
-	unsigned recipient;
-	bool response_owed;
-	bool notify;
 	// Fits one rollback slot: SET_CONTROL commits/undoes timer and value together.
 	struct {
 		uint32_t deadline;
@@ -385,6 +377,11 @@ struct aecp {
 		bool armed;
 	} identify_timer;
 	bool local_identify; // local notice waits for the face commit before fan-out
+	size_t response_bytes;
+	unsigned response_interface;
+	unsigned recipient;
+	bool response_owed;
+	bool notify;
 	// The identification notification state machine (IEEE 1722.1-2021 7.5.1.3): identifyButtonPressed, from a press
 	// that sets IDENTIFY until IDENTIFY clears (Milan v1.2 5.4.5.4 leaves the mapping to the vendor); the copies of the
 	// current three sent, the interfaces still owed this copy, the next copy's time and identifySequenceID.
@@ -430,6 +427,10 @@ struct aecp {
 	uint8_t reboot;
 	uint32_t reboot_end;
 	uint32_t tx_done;
+	// Last, on a line of the data cache: what a recipient changes of a frame stays in one, which the record mover's
+	// read takes back from the cache each frame (#665); every field before it then sits within a load's reach of the
+	// core's address (#665: the 8x8 platform images' ledger).
+	AECP_LINE uint8_t response[AECP_FRAME_BYTES];
 };
 
 bool aecp_init(struct aecp *, const struct aecp_config *, const struct aecp_ports *);
