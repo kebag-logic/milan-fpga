@@ -248,7 +248,7 @@ PHY_MAP = (("milan_mac_phy_mdio_w", "CTRL_PLAT_PHY_MDIO_W"), ("milan_mac_phy_mdi
 #: The map header the image includes (ctrl_plat_main.c), as map_run writes it.
 MAP_HEADER = "ctrl_plat_map_gen.h"
 #: The SoC whose csr.csv carries THE SPEEDS' constant (#1032), and the PHY model whose MAC runs at 100 Mb/s as
-#: well as 1000 (milan_soc.py's _BOARD_PHY_MODEL).
+#: well as 1000 (milan_soc.py's _BOARD_MII_LIVE_SWITCH_PHY_MODEL, deferred and off by default: #1058).
 SOC = ROOT / "sw/litex/milan_soc.py"
 MII_CAPABLE = "gmii_mii"
 

@@ -4,10 +4,11 @@
 """linkreset_export.py - the #1032 parameters the split SoC's export hands milan_datapath, for the linkreset leg.
 
 The linkreset and speedswitch builds (this directory's Makefile) elaborate milan_datapath as the AX7101's split
-export does. The parameters the speed switch depends on are taken from the builder's own statement of that export
-(endstation_builder.datapath_params and reboot_mac_statement, which builder gates 1f and 1h hold to milan_soc.py),
-so the leg cannot drift from the image: the gPTP plane's two latency pairs, its switch, and the REBOOT drain's
-bounds at the MAC's slowest rate.
+export does under the deferred GMII/MII live switch (#1058), which no shipping or lab image builds:
+the export is the builder's with --experimental-mii-live-switch, asked for here explicitly. The parameters the speed
+switch depends on are taken from the builder's own statement of that export (endstation_builder.datapath_params and
+reboot_mac_statement, which builder gates 1f and 1h hold to milan_soc.py), so the leg cannot drift from that build:
+the gPTP plane's two latency pairs, its switch, and the REBOOT drain's bounds at the MAC's slowest rate.
 
 Usage: linkreset_export.py CONFIG --params    the Verilator -G flags
        linkreset_export.py CONFIG --defines   the harness's -D flags, the pairs sim_link_reset.cpp expects
@@ -35,7 +36,7 @@ DEFINES = (("SPEEDSWITCH_GMII_INGRESS_NS", "GPTP_INGRESS_LAT_NS_P"),
 
 def export(config: Path) -> dict[str, int]:
     """The export's parameters PARAMS names, for `config`; refused unless it switches with a 100 Mb/s pair."""
-    cfg = eb.load_config(str(config))
+    cfg = eb.load_config(str(config), mii_live_switch=True)
     stated = {**eb.datapath_params(cfg), **eb.reboot_mac_statement(cfg)}
     missing = [name for name in PARAMS if not stated.get(name)]
     if missing:

@@ -4307,7 +4307,8 @@ def _gptp_domain_key(gp_raw):
 
 
 #: THE 100 Mb/s PAIR (#1032): the latency corrections the gPTP plane applies while the MAC runs MII, on a board
-#: whose MAC runs at 100 Mb/s as well as 1000 (milan_soc.py's gmii_mii PHY model, GPTP_MII_SWITCH_P).
+#: whose MAC can run at 100 Mb/s as well as 1000 (milan_soc.py's gmii_mii PHY model, GPTP_MII_SWITCH_P). That model
+#: is the deferred live switch (#1058): a pair binds only in a build with --experimental-mii-live-switch.
 GPTP_LATENCY_100M_KEYS = ("ingress_latency_100m_ns", "egress_latency_100m_ns")
 #: Every latency key. None is descriptor content (#358), so none joins the model hash or the descriptor overlay.
 GPTP_LATENCY_KEYS = ("ingress_latency_ns", "egress_latency_ns", *GPTP_LATENCY_100M_KEYS)
@@ -4751,9 +4752,10 @@ def _configured_cluster_layout(interface: dict, listeners: list, talkers: list,
             input_loopback=interface["cluster_fabric"].get("input_loopback_lane", False)))
 
 
-def load_config(path: str) -> dict[str, Any]:
+def load_config(path: str, mii_live_switch: bool = False) -> dict[str, Any]:
     """Load + validate + normalize a YAML end-station config. Returns the
-    normalized config dict; raises ConfigError on any violation."""
+    normalized config dict; raises ConfigError on any violation. `mii_live_switch`: --experimental-mii-live-switch,
+    the deferred GMII/MII live switch (#1058); no config key sets it, so no tracked config can arm it."""
     cfg = _load_document(path)
     ent = _req(cfg, "entity", path)
     brd = _req(cfg, "board", path)
@@ -4811,6 +4813,7 @@ def load_config(path: str) -> dict[str, Any]:
         # protocol-processor model lint waivers, passed through to the packed
         # document unread; the packer validates and reports them
         model_lint_waivers=list(cfg.get("model_lint_waivers") or []),
+        mii_live_switch=bool(mii_live_switch),
     )
     validate_render_lane(out)
     if gptp is not None:
@@ -5285,7 +5288,10 @@ def emit_design_opts(cfg: dict[str, Any]) -> list[str]:
                       ("--gptp-egress-lat-ns", "egress_latency_ns")):
         if cfg["gptp"][key]:
             argv += [flag, str(cfg["gptp"][key])]
-    # #1032: the 100 Mb/s pair, on a MAC that switches to MII
+    # #1032: the 100 Mb/s pair, on a MAC that switches to MII: the deferred live switch, built only on the builder's
+    # explicit flag (#1058)
+    if cfg.get("mii_live_switch"):
+        argv += ["--experimental-mii-live-switch"]
     pair = mii_latency_pair(cfg)
     for flag, param in (("--gptp-ingress-lat-mii-ns", "GPTP_INGRESS_LAT_MII_NS_P"),
                         ("--gptp-egress-lat-mii-ns", "GPTP_EGRESS_LAT_MII_NS_P")):
@@ -5306,8 +5312,8 @@ REBOOT_MAC_NAMES = ("_AXIS_CDC_DEPTH", "_MAC_TX_SF_PAYLOAD_DEPTH",
                     "_MAC_TX_SF_PARAM_DEPTH", "_MAC_CORE_TX_CDC_DEPTH",
                     "_MAC_CORE_TX_STAGE_BEATS", "_ETH_FRAME_OVERHEAD_OCTETS",
                     "_ETH_MAX_FRAME_LINE_OCTETS", "_MAC_DATA_WIDTH",
-                    "_BOARD_PHY_MODEL", "_PHY_MODEL_MIN_MBPS",
-                    "_PHY_MODEL_LAUNCH")
+                    "_BOARD_PHY_MODEL", "_BOARD_MII_LIVE_SWITCH_PHY_MODEL",
+                    "_PHY_MODEL_MIN_MBPS", "_PHY_MODEL_LAUNCH")
 
 
 def reboot_mac_statement(cfg: dict[str, Any],
@@ -5325,6 +5331,17 @@ def reboot_mac_statement(cfg: dict[str, Any],
     Only a build that elaborates the MAC (`--full`) binds them."""
     if not cfg["soc"]["full"]:
         return {}
+    found = _soc_mac_definitions(soc_text)
+    phy = _board_phy_model(found, cfg)
+    crossed = bool(cfg["constraints"]["milan_clk_hz"])
+    return {"REBOOT_MAC_TX_OCTETS_P": found["_mac_tx_egress_octets"](
+                found["_MAC_DATA_WIDTH"] // 8, crossed),
+            "REBOOT_MAC_MIN_MBPS_P": found["_PHY_MODEL_MIN_MBPS"][phy],
+            **found["_PHY_MODEL_LAUNCH"][phy]}
+
+
+def _soc_mac_definitions(soc_text: str | None = None) -> dict[str, Any]:
+    """REBOOT_MAC_NAMES and `_mac_tx_egress_octets`, evaluated out of sw/litex/milan_soc.py (reboot_mac_statement)."""
     tree = ast.parse(soc_text if soc_text is not None else SOC_PY.read_text())
     keep = [node for node in tree.body
             if (isinstance(node, ast.Assign) and len(node.targets) == 1
@@ -5348,32 +5365,43 @@ def reboot_mac_statement(cfg: dict[str, Any],
         raise ConfigError("sw/litex/milan_soc.py no longer defines "
                           + ", ".join(missing) + " at module level: the REBOOT "
                           "egress statement (#787) cannot be evaluated")
-    phy = found["_BOARD_PHY_MODEL"][cfg["board_target"]]
-    crossed = bool(cfg["constraints"]["milan_clk_hz"])
-    return {"REBOOT_MAC_TX_OCTETS_P": found["_mac_tx_egress_octets"](
-                found["_MAC_DATA_WIDTH"] // 8, crossed),
-            "REBOOT_MAC_MIN_MBPS_P": found["_PHY_MODEL_MIN_MBPS"][phy],
-            **found["_PHY_MODEL_LAUNCH"][phy]}
+    return found
+
+
+def _board_phy_model(found: dict[str, Any], cfg: dict[str, Any]) -> str:
+    """The PHY model `cfg` builds, out of milan_soc.py's evaluated maps, as its _board_phy_model chooses: the board's
+    shipping model, or the deferred GMII/MII live switch (#1058) on the builder's explicit flag."""
+    board = cfg["board_target"]
+    if not cfg.get("mii_live_switch"):
+        return found["_BOARD_PHY_MODEL"][board]
+    if board not in found["_BOARD_MII_LIVE_SWITCH_PHY_MODEL"]:
+        raise ConfigError(f"--experimental-mii-live-switch: the {board} has no GMII/MII live-switch PHY model")
+    return found["_BOARD_MII_LIVE_SWITCH_PHY_MODEL"][board]
 
 
 def mii_latency_pair(cfg: dict[str, Any]) -> dict[str, int]:
     """THE 100 Mb/s PAIR (#1032): the datapath parameters by which the gPTP plane corrects its timestamps while the
     MAC runs MII, from the config's two keys, or none on a MAC that runs at 1000 Mb/s alone.
 
-    A board whose MAC switches to MII (GPTP_MII_SWITCH_P in its PHY model's launch shape, milan_soc.py's gmii_mii)
-    must state both keys: the plane applies the pair to every timestamp at 100 Mb/s, and a default zero would look
-    like a measured one (#358's rule). A board whose MAC does not switch states neither: nothing would apply it."""
+    Only the deferred live switch (#1058, milan_soc.py's gmii_mii, GPTP_MII_SWITCH_P) runs MII on a
+    board with a GMII bus, and only a build with --experimental-mii-live-switch builds it. Such a build must state
+    both keys: the plane applies the pair to every timestamp at 100 Mb/s, and a default zero would look like a
+    measured one (#358's rule). A shipping build of the same board binds none, the keys kept for that switch; a
+    board that has no such switch is refused either key: nothing would ever apply it."""
     # judged on the board's MAC whatever this build elaborates: the pair belongs to the MAC, so a config that does
     # not build it (no --full) must still state it, and a board whose MAC never switches must still be refused it
     full = {**cfg, "soc": {**cfg["soc"], "full": True}}
     switching = bool(reboot_mac_statement(full).get("GPTP_MII_SWITCH_P", 0))
+    found = _soc_mac_definitions()
+    live = found["_BOARD_MII_LIVE_SWITCH_PHY_MODEL"].get(cfg["board_target"])
+    capable = switching or bool(live and found["_PHY_MODEL_LAUNCH"][live].get("GPTP_MII_SWITCH_P"))
     stated = [k for k in GPTP_LATENCY_100M_KEYS if k in (cfg.get("gptp") or {})]
     if switching and len(stated) != len(GPTP_LATENCY_100M_KEYS):
         missing = [k for k in GPTP_LATENCY_100M_KEYS if k not in stated]
         raise ConfigError(f"gptp.{' and gptp.'.join(missing)} required: the {cfg['board_target']} MAC runs MII at "
                           f"100 Mb/s (milan_soc.py's gmii_mii PHY model), where the gPTP plane applies the 100 Mb/s "
                           f"latency pair to every timestamp, and a default zero would look like a measured one")
-    if not switching and stated:
+    if not capable and stated:
         raise ConfigError(f"gptp.{' and gptp.'.join(stated)} stated for the {cfg['board_target']}, whose MAC does "
                           f"not switch to MII: nothing applies a 100 Mb/s pair there")
     if not switching:
@@ -6275,12 +6303,12 @@ class BuildArtifacts:
     nvm_split: dict
 
 
-def _derive_artifacts(config_path, placement=None):
+def _derive_artifacts(config_path, placement=None, mii_live_switch=False):
     """The whole derivation pipeline for one config, at the placement
     recipe's `placement` when one is given (with_placement). Writes NOTHING:
     every artifact below is in memory, so a config that cannot be built
     fails before any file has been touched."""
-    cfg = load_config(config_path)
+    cfg = load_config(config_path, mii_live_switch=mii_live_switch)
     if placement is not None:
         cfg = with_placement(cfg, placement)
     argv = emit_soc_argv(cfg)
@@ -6448,7 +6476,8 @@ def _write_shape_copies(art, d, write_rtl, write_fragment):
 def build(config_path: str, outdir: str | None = None,
           write_rtl: bool = False,
           write_fragment: bool | None = None,
-          placement: str | None = None) -> dict[str, Any]:
+          placement: str | None = None,
+          mii_live_switch: bool = False) -> dict[str, Any]:
     """Run the full pipeline for one config, at the placement recipe's
     `placement` when one is given. Returns dict with the emitted paths +
     in-memory artifacts (for tests).
@@ -6462,7 +6491,10 @@ def build(config_path: str, outdir: str | None = None,
     if placement is not None and (write_rtl or write_fragment):
         raise ConfigError("the placement recipe writes no tracked file: --write-rtl and --write-fragment "
                           "stay with the config's own control.placement (#665)")
-    art = _derive_artifacts(config_path, placement)
+    if mii_live_switch and (write_rtl or write_fragment):
+        raise ConfigError("--experimental-mii-live-switch writes no tracked file: the deferred GMII/MII live switch "
+                          "(#1058) is not a shipping or lab image")
+    art = _derive_artifacts(config_path, placement, mii_live_switch)
     cfg = art.cfg
     d, out = _write_artifact_dir(art, outdir)
     p_sweep, p_cfg_adp = _write_shape_copies(art, d, write_rtl, write_fragment)
@@ -6543,11 +6575,17 @@ def main() -> None:
                     help="the placement recipe (#665): build this config at "
                          "control.placement PLACEMENT, its shape unchanged; "
                          "split writes no tracked file")
+    ap.add_argument("--experimental-mii-live-switch", action="store_true",
+                    help="#1032, DEFERRED (#1058): build the AX7101 MAC as GMII/MII, switching "
+                         "1000 <-> 100 Mb/s live (GPTP_MII_SWITCH_P=1), with the config's 100 Mb/s latency pair. "
+                         "Not a shipping or lab image: refused with --write-rtl or --write-fragment, and on a board "
+                         "without that PHY model")
     args = ap.parse_args()
     try:
         r = build(args.config, args.outdir, write_rtl=args.write_rtl,
                   write_fragment=(True if args.write_fragment else None),
-                  placement=args.placement)
+                  placement=args.placement,
+                  mii_live_switch=args.experimental_mii_live_switch)
     except ConfigError as e:
         sys.exit(f"CONFIG ERROR: {e}")
     n_planned = sum(1 for m in r["marks"] if m[1].startswith("planned"))

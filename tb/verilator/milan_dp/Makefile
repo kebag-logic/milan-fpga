@@ -929,8 +929,8 @@ build-aclk: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV
 # but the clock: the fabric clock is compressed to LINKRESET_CLK_HZ, the
 # gPTP plane's image generated for it (2 MHz, the gptp leg's, is too short a
 # period for the 8x8 talker's fixed delay, Milan v1.2 5.3.7.6). The #1032
-# parameters are the builder's own statement of the export
-# (linkreset_export.py): both latency pairs, the plane's switch and the REBOOT
+# parameters are the builder's own statement of the export under the deferred
+# GMII/MII live switch (#1058; linkreset_export.py): both latency pairs, the plane's switch and the REBOOT
 # drain's bounds at the MAC's slowest rate.
 LINKRESET_PY ?= ../../../sw/litex/mac_link_status.py
 LINKRESET_CONFIG_1X1 = ../../../configs/endstation_ax7101_1x1_tdm8.yaml

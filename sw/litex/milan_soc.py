@@ -1498,8 +1498,11 @@ _MAC_DATA_WIDTH = 64
 #: LiteEthPHYMII runs 10 and 100 Mb/s, LiteEthPHYGMII 1 Gb/s only.
 #: sw/builder/endstation_builder.py evaluates these and
 #: _mac_tx_egress_octets out of this file to state the same parameters
-#: #1032: the AX7101's RTL8211E runs GMII at 1000 Mb/s and MII at 100 Mb/s on its one bus.
-_BOARD_PHY_MODEL = {"ax7101": "gmii_mii", "arty": "mii"}
+_BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}
+#: #1032, DEFERRED (#1058): the AX7101's RTL8211E as GMII at 1000 Mb/s and MII at 100 Mb/s on its one
+#: bus, switching the MAC clock live through a link-guard episode. Off in every shipping and lab image: built only
+#: with --experimental-mii-live-switch (_board_phy_model), which the builder passes only on its own flag of that name.
+_BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii_mii"}
 _PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10, "gmii_mii": 100}
 #: #1032: the sys cycles of each phase of a GMII/MII mode change (MilanMAC, THE MODE): 41 us at
 #: 100 MHz, a thousand 25 MHz clocks, past every MultiReg and reset synchroniser of both domains.
@@ -1512,6 +1515,16 @@ _PHY_MODEL_LAUNCH = {"gmii": {},
                              "GPTP_ETH_CYC_PER_OCTET_P": 2},
                      # #1032: the GMII shape, and the MII shape at 100 Mb/s by the resolved speed
                      "gmii_mii": {"GPTP_MII_SWITCH_P": 1}}
+
+
+def _board_phy_model(board, mii_live_switch=False):
+    """The board's PHY model: the shipping one, or the deferred GMII/MII live switch (#1058) when
+    explicitly asked for, refused on a board that has none."""
+    if not mii_live_switch:
+        return _BOARD_PHY_MODEL[board]
+    if board not in _BOARD_MII_LIVE_SWITCH_PHY_MODEL:
+        raise ValueError(f"--experimental-mii-live-switch: the {board} has no GMII/MII live-switch PHY model")
+    return _BOARD_MII_LIVE_SWITCH_PHY_MODEL[board]
 
 
 def _mii_latency_params(phy_model, mii_latency_ns):
@@ -3768,6 +3781,7 @@ class MilanSoC(SoCCore):
                  gptp_plane=None,
                  gptp_ingress_lat_ns=0, gptp_egress_lat_ns=0,
                  gptp_ingress_lat_mii_ns=0, gptp_egress_lat_mii_ns=0,
+                 experimental_mii_live_switch=False,
                  render_lpf=True, optional_blocks=None,
                  entity_gen_dir=None, ctrl_mailbox=False, ctrl_firmware=None, ctrl_cpu_cd=None,
                  **kwargs):
@@ -4048,10 +4062,11 @@ class MilanSoC(SoCCore):
             milan_cd = "milan" if milan_clk_freq else "sys"
             dp_ports, i2s_pads = _board_audio_ports(platform)
             if with_mac:
+                phy_model = _board_phy_model(board, experimental_mii_live_switch)
                 self.milan_mac = MilanMAC(platform, data_width=_MAC_DATA_WIDTH, milan_cd=milan_cd,
                                           gtx_tx_invert=gtx_tx_invert,
                                           phy_index=eth_phy_index,
-                                          phy_model=_BOARD_PHY_MODEL[board],
+                                          phy_model=phy_model,
                                           fw_link_owner=ctrl_mailbox,
                                           mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns),
                                           rgmii_tx_delay=rgmii_tx_delay,
@@ -4059,8 +4074,8 @@ class MilanSoC(SoCCore):
                 if board == "ax7101":
                     eth_clocks = platform.lookup_request("eth_clocks", eth_phy_index)
                     add_eth_constraints(platform, self.crg, eth_clocks.rx,
-                                        eth_clocks.tx if _BOARD_PHY_MODEL[board] == "gmii_mii" else None)
-                if _BOARD_PHY_MODEL[board] == "gmii_mii":
+                                        eth_clocks.tx if phy_model == "gmii_mii" else None)
+                if phy_model == "gmii_mii":
                     # THE SPEEDS (ctrl_plat_phy.h): the firmware advertises 100BASE-TX full duplex
                     # beside 1000BASE-T only where the MAC runs at both (csr.csv's constant)
                     self.add_constant("MILAN_MAC_100M")
@@ -4792,6 +4807,10 @@ def main() -> None:
     gptp_group2.add_argument("--gptp-egress-lat-mii-ns", default=0, type=int,
                              help="#1032: the egress correction while that MAC runs MII at 100 Mb/s "
                                   "(milan_datapath GPTP_EGRESS_LAT_MII_NS_P)")
+    gptp_group2.add_argument("--experimental-mii-live-switch", action="store_true",
+                             help="#1032, DEFERRED (#1058): build the AX7101 MAC as GMII/MII, switching "
+                                  "1000 <-> 100 Mb/s live (GPTP_MII_SWITCH_P=1). Not a shipping or lab image: "
+                                  "without this flag the board builds GMII at 1000 Mb/s")
     # Resolve omission after parsing because --no-milan has no gPTP owner.
     ap.set_defaults(fabric_gptp=None)
     ap.add_argument("--no-render-lpf", action="store_true",
@@ -5214,6 +5233,7 @@ def main() -> None:
                    gptp_egress_lat_ns=args.gptp_egress_lat_ns,
                    gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,
                    gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,
+                   experimental_mii_live_switch=args.experimental_mii_live_switch,
                    loopback_lane=args.loopback_lane,
                    input_loopback_lane=args.input_loopback_lane,
                    render_lpf=not args.no_render_lpf,

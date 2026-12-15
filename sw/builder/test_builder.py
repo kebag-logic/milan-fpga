@@ -18232,15 +18232,20 @@ def test_reboot_egress_statement() -> None:
     tb/verilator/reboot_ctrl's and tb/verilator/pp_shadow section [RB]'s."""
     bad = _reboot_egress_findings((ROOT / "sw/litex/milan_soc.py").read_text())
     assert not bad, "gate 1f:\n  " + "\n  ".join(bad)
-    cfg = eb.load_config(str(ROOT / "configs" / "endstation_ax7101_1x1_tdm8.yaml"))
-    stated = eb.reboot_mac_statement(cfg)
+    config = str(ROOT / "configs" / "endstation_ax7101_1x1_tdm8.yaml")
+    stated = eb.reboot_mac_statement(eb.load_config(config))
     #: 564 beats of buffering at 8 octets, 61 frames at 84 octets of
     #: framing, one envelope frame on the line (docs/design/REBOOT_RESET.md)
-    #: #1032: the AX7101's MAC also runs at 100 Mb/s, its slowest rate, and states the plane's switch with it
-    assert stated == {"REBOOT_MAC_TX_OCTETS_P": 564 * 8 + 61 * 84 + 2020,
-                      "REBOOT_MAC_MIN_MBPS_P": 100, "GPTP_MII_SWITCH_P": 1}, f"gate 1f: {stated}"
+    octets = 564 * 8 + 61 * 84 + 2020
+    assert stated == {"REBOOT_MAC_TX_OCTETS_P": octets, "REBOOT_MAC_MIN_MBPS_P": 1000}, f"gate 1f: {stated}"
+    #: #1032, deferred (#1058): the GMII/MII live switch also runs at 100 Mb/s, its slowest rate, and
+    #: states the plane's switch with it, in a build with the builder's explicit flag alone
+    live = eb.reboot_mac_statement(eb.load_config(config, mii_live_switch=True))
+    assert live == {"REBOOT_MAC_TX_OCTETS_P": octets, "REBOOT_MAC_MIN_MBPS_P": 100,
+                    "GPTP_MII_SWITCH_P": 1}, f"gate 1f (live switch): {live}"
     print("  [gate 1f] MilanMAC states its transmit side from the depths its "
-          "FIFOs are built with (11,656 octets at 100 Mb/s on the AX7101), "
+          "FIFOs are built with (11,656 octets at 1000 Mb/s on the AX7101, at "
+          "100 Mb/s under the deferred live switch), "
           "and flips its reset-less frame-end toggle in eth_tx on phy.sink's "
           "last octet; the no-MAC stub ties the toggle off")
 
@@ -18300,7 +18305,7 @@ def _mii_pair_findings(soc: str) -> list[str]:
             if soc.count(fragment) != 1]
 
 
-def _load_edited(name: str, edit) -> str | None:
+def _load_edited(name: str, edit, mii_live_switch: bool = False) -> str | None:
     """`edit` applied to a copy of configs/<name>.yaml, loaded: the refusal's words, or None when it loads."""
     doc = yaml.safe_load((ROOT / "configs" / f"{name}.yaml").read_text())
     edit(doc)
@@ -18308,26 +18313,32 @@ def _load_edited(name: str, edit) -> str | None:
         path = Path(tmp) / f"{name}.yaml"
         path.write_text(yaml.safe_dump(doc))
         try:
-            eb.load_config(str(path))
+            eb.load_config(str(path), mii_live_switch=mii_live_switch)
         except eb.ConfigError as exc:
             return str(exc)
     return None
 
 
 def test_mii_latency_pair() -> None:
-    """Gate 1h: THE 100 Mb/s PAIR (#1032). The AX7101's MAC runs MII at 100 Mb/s, where the gPTP plane corrects
-    every timestamp by the pair its config states (gptp.ingress_latency_100m_ns, gptp.egress_latency_100m_ns).
+    """Gate 1h: THE 100 Mb/s PAIR (#1032). Under the deferred live switch (#1058) the AX7101's MAC runs
+    MII at 100 Mb/s, where the gPTP plane corrects every timestamp by the pair its config states
+    (gptp.ingress_latency_100m_ns, gptp.egress_latency_100m_ns).
 
     WHY. A pair the build drops is a zero, and a zero applied at 100 Mb/s looks like a measured one: GPTP_LAT
     reads it back as the board's, and every 100 Mb/s timestamp is wrong by the whole pair. So the builder
-    refuses a switching board that omits either key, and a board that does not switch but states one; each
-    AX7101 config's pair reaches the SoC's argv and the datapath statement; and milan_soc.py hands it, with
-    the switch, to milan_datapath. That the plane applies it is the milan_dp speedswitch leg's to show."""
+    refuses a switching build that omits either key, and a board that cannot switch but states one; each
+    AX7101 config's pair reaches the SoC's argv and the datapath statement of a --experimental-mii-live-switch
+    build, and no shipping build's; and milan_soc.py hands it, with the switch, to milan_datapath. That the
+    plane applies it is the milan_dp speedswitch leg's to show."""
     bad = _mii_pair_findings((ROOT / "sw/litex/milan_soc.py").read_text())
     assert not bad, "gate 1h:\n  " + "\n  ".join(bad)
     pairs = {}
     for name in ("endstation_ax7101_1x1_tdm8", "endstation_ax7101_8x8"):
-        cfg = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"))
+        shipping = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"))
+        bound = {k: v for k, v in eb.datapath_params(shipping).items() if "_MII_" in k}
+        assert not bound, f"gate 1h: {name}'s shipping build binds {bound}"
+        assert not [a for a in eb.emit_soc_argv(shipping) if "-mii-" in a], f"gate 1h: {name}'s shipping argv"
+        cfg = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"), mii_live_switch=True)
         pair = {"GPTP_INGRESS_LAT_MII_NS_P": cfg["gptp"]["ingress_latency_100m_ns"],
                 "GPTP_EGRESS_LAT_MII_NS_P": cfg["gptp"]["egress_latency_100m_ns"]}
         pairs[name] = tuple(pair.values())
@@ -18339,15 +18350,17 @@ def test_mii_latency_pair() -> None:
                             ("--gptp-egress-lat-mii-ns", pair["GPTP_EGRESS_LAT_MII_NS_P"])):
             assert flag in argv and argv[argv.index(flag) + 1] == str(value), f"gate 1h: {name} argv {argv}"
     for key in eb.GPTP_LATENCY_100M_KEYS:
+        words = _load_edited("endstation_ax7101_1x1_tdm8", lambda doc, k=key: doc["gptp"].pop(k), True)
+        assert words is not None and key in words, f"gate 1h: a live-switch build without {key} loaded: {words}"
         words = _load_edited("endstation_ax7101_1x1_tdm8", lambda doc, k=key: doc["gptp"].pop(k))
-        assert words is not None and key in words, f"gate 1h: an AX7101 config without {key} loaded: {words}"
+        assert words is None, f"gate 1h: a shipping AX7101 build without {key}, which it never binds, refused: {words}"
     words = _load_edited("endstation_arty_4x4", lambda doc: doc["gptp"].update(
         {k: 100 for k in eb.GPTP_LATENCY_100M_KEYS}))
     assert words is not None and "does not switch" in words, f"gate 1h: an Arty config with a pair loaded: {words}"
     print("  [gate 1h] each AX7101 config states its 100 Mb/s pair (" + ", ".join(
-        f"{name} {pairs[name][0]} / {pairs[name][1]} ns" for name in pairs) + "), the argv and the datapath "
-          "statement carry it, milan_soc.py hands it to milan_datapath with the switch; a missing key and an "
-          "Arty's pair are refused")
+        f"{name} {pairs[name][0]} / {pairs[name][1]} ns" for name in pairs) + "), the live-switch build's argv and "
+          "datapath statement carry it and no shipping build's, milan_soc.py hands it to milan_datapath with the "
+          "switch; a live-switch build missing a key and an Arty's pair are refused")
 
 
 def test_mii_latency_pair_gate_bites() -> None:
@@ -18459,6 +18472,105 @@ def test_mode_wiring_gate_bites() -> None:
           "naming its fact")
 
 
+#: Gate 1j (#1032, DEFERRED to #1058): THE GMII/MII LIVE SWITCH IS OFF in every shipping and lab image.
+#: Each fragment once in milan_soc.py: the board map every product build reads, MilanSoC's default, its selection
+#: through _board_phy_model, and the flag that alone selects the switch, off unless given and passed through.
+LIVE_SWITCH_OFF = (
+    ('_BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}\n', "the shipping board map"),
+    ("                 experimental_mii_live_switch=False,\n", "MilanSoC's default"),
+    ("                phy_model = _board_phy_model(board, experimental_mii_live_switch)\n", "MilanSoC's selection"),
+    ('    gptp_group2.add_argument("--experimental-mii-live-switch", action="store_true",\n', "the SoC's flag"),
+    ("                   experimental_mii_live_switch=args.experimental_mii_live_switch,\n", "the flag, passed"),
+)
+#: Each cut arms the switch in a default build or loses the flag; gate 1j must refuse it.
+LIVE_SWITCH_MUTATIONS = (
+    ('_BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}',
+     '_BOARD_PHY_MODEL = {"ax7101": "gmii_mii", "arty": "mii"}'),
+    ("                 experimental_mii_live_switch=False,\n", "                 experimental_mii_live_switch=True,\n"),
+    ("phy_model = _board_phy_model(board, experimental_mii_live_switch)", "phy_model = _board_phy_model(board, True)"),
+    ('"--experimental-mii-live-switch", action="store_true",',
+     '"--experimental-mii-live-switch", action="store_false",'),
+)
+#: The RTL defaults: a datapath, plane or observer elaborated without the switch's parameter does not switch.
+LIVE_SWITCH_RTL_DEFAULTS = (
+    ("hdl/milan/milan_datapath.sv", r"parameter bit\s+GPTP_MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv", r"parameter bit\s+MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv", r"parameter bit\s+MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv", r"parameter bit\s+MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee17221/adp/adp_tx_arbiter.sv", r"parameter bit DRAIN_ABORT_P = 0,"),
+)
+
+
+def _live_switch_findings(soc: str) -> list[str]:
+    """Gate 1j's findings over one spelling of sw/litex/milan_soc.py."""
+    bad = [f"milan_soc.py does not carry {what} ({fragment.strip()!r}) once" for fragment, what in LIVE_SWITCH_OFF
+           if soc.count(fragment) != 1]
+    found = eb._soc_mac_definitions(soc)
+    bad += [f"the {board}'s shipping PHY model {model} switches to MII"
+            for board, model in found["_BOARD_PHY_MODEL"].items()
+            if found["_PHY_MODEL_LAUNCH"][model].get("GPTP_MII_SWITCH_P")]
+    return bad
+
+
+def test_mii_live_switch_off_by_default() -> None:
+    """Gate 1j: the deferred GMII/MII live switch (#1032, #1058) is in no shipping or lab image.
+
+    WHY. The AX7101's 1000 <-> 100 Mb/s switch did not converge in review: a torn gPTP frame can consume the next
+    one, and the link hold and the datapath's transmit wiring are untested. It stays in the tree, simulated, behind
+    one flag. Reaching 100 Mb/s at link-up is the same granted clock switch, so it is behind the same flag. This gate
+    holds the default off: every board's shipping PHY model does not switch, MilanSoC and the SoC's flag default to
+    it, the RTL parameters default to it, no tracked config can arm it (no key reads it), and no tracked config's
+    statement, datapath parameters, argv or sweep fragment carries the switch or its 100 Mb/s pair."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    bad = _live_switch_findings(soc)
+    for rel, pattern in LIVE_SWITCH_RTL_DEFAULTS:
+        if not re.search(pattern, (ROOT / rel).read_text()):
+            bad.append(f"{rel} does not default the switch off ({pattern})")
+    configs = sorted((ROOT / "configs").glob("endstation_*.yaml"))
+    for path in configs:
+        cfg = eb.load_config(str(path))
+        stated = {**eb.reboot_mac_statement(cfg), **eb.datapath_params(cfg)}
+        armed = sorted(k for k in stated if k == "GPTP_MII_SWITCH_P" or "_MII_NS_P" in k)
+        if armed or cfg["mii_live_switch"]:
+            bad.append(f"{path.name} builds the switch by default: {armed}")
+        flags = [a for a in eb.emit_soc_argv(cfg) if a == "--experimental-mii-live-switch" or "-mii-ns" in a]
+        if flags:
+            bad.append(f"{path.name}'s argv carries {flags}")
+    for text_path in [*sorted((ROOT / "configs/generated").glob("sweep_opts_*.sh")), ROOT / "sw/litex/sweep.sh"]:
+        if "--experimental-mii-live-switch" in text_path.read_text() or "-mii-ns" in text_path.read_text():
+            bad.append(f"{text_path.relative_to(ROOT)} carries the switch")
+    doc = yaml.safe_load((ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml").read_text())
+    doc["mii_live_switch"] = True
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "keyed.yaml").write_text(yaml.safe_dump(doc))
+        if eb.load_config(str(Path(tmp) / "keyed.yaml"))["mii_live_switch"]:
+            bad.append("a config key armed the switch")
+    for kwargs, words in (({"write_fragment": True}, "writes no tracked file"),
+                          ({"write_rtl": True}, "writes no tracked file")):
+        try:
+            eb.build(str(ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"), None, mii_live_switch=True, **kwargs)
+            bad.append(f"--experimental-mii-live-switch with {kwargs} was not refused")
+        except eb.ConfigError as exc:
+            if words not in str(exc):
+                bad.append(f"--experimental-mii-live-switch with {kwargs} refused for another reason: {exc}")
+    arty = _load_edited("endstation_arty_4x4", lambda doc: None, True)
+    if arty is None or "no GMII/MII live-switch PHY model" not in arty:
+        bad.append(f"--experimental-mii-live-switch on the Arty was not refused: {arty}")
+    assert not bad, "gate 1j:\n  " + "\n  ".join(bad)
+    print(f"  [gate 1j] the deferred GMII/MII live switch is off by default: every board's shipping PHY model "
+          f"does not switch, the SoC, its flag and five RTL defaults agree, {len(configs)} tracked configs state "
+          f"none of it, no config key arms it, and the flag writes no tracked file and is refused on the Arty")
+
+
+def test_mii_live_switch_off_gate_bites() -> None:
+    """Gate 1j negative controls: each cut that arms the switch by default turns it red."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new in LIVE_SWITCH_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1j mutation: anchor {old!r} moved"
+        assert _live_switch_findings(soc.replace(old, new)), f"gate 1j accepted a milan_soc.py with {old!r} as {new!r}"
+    print(f"  [gate 1j mutation] {len(LIVE_SWITCH_MUTATIONS)}/{len(LIVE_SWITCH_MUTATIONS)} cuts rejected")
+
+
 #: The launch shape a PHY model states (#829). GMII states nothing, so its
 #: elaboration keeps the RTL defaults, one octet per 8 ns clock; MII has to
 #: state all four, or its reconstruction is wrong by a constant.
@@ -18472,7 +18584,8 @@ LAUNCH_SHAPE_MUTATIONS = (
     # #1032: the AX7101's one bus at both speeds states the switch to the observer and the plane
     ('"gmii_mii": {"p_MII_SWITCH_P": 1}', '"gmii_mii": {"p_MII_SWITCH_P": 0}'),
     ('"gmii_mii": {"GPTP_MII_SWITCH_P": 1}', '"gmii_mii": {"GPTP_MII_SWITCH_P": 0}'),
-    ('_BOARD_PHY_MODEL = {"ax7101": "gmii_mii"', '_BOARD_PHY_MODEL = {"ax7101": "gmii"'),
+    ('_BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii_mii"}',
+     '_BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii"}'),
 )
 
 
@@ -30840,6 +30953,8 @@ if __name__ == "__main__":
                test_mii_latency_pair_gate_bites,
                test_mode_wiring,
                test_mode_wiring_gate_bites,
+               test_mii_live_switch_off_by_default,
+               test_mii_live_switch_off_gate_bites,
                test_qspi_owner_transition_completed_write_prefixes,
                test_gptp_plane_reaches_the_instance,
                test_control_placement_key, test_placement_recipe,

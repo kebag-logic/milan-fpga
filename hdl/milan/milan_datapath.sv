@@ -111,6 +111,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // 100 Mb/s the plane takes the MII shape (two 40 ns clocks an octet) and
   // the pair below; the CSR's is_1g follows the same speed for the shaper
   // and the SRP gate.
+  // DEFERRED (#1058): no shipping or lab image sets it; only milan_soc.py's
+  // --experimental-mii-live-switch builds the AX7101's switching MAC.
   parameter bit          GPTP_MII_SWITCH_P         = 1'b0,
   parameter int unsigned GPTP_INGRESS_LAT_MII_NS_P = 0,
   parameter int unsigned GPTP_EGRESS_LAT_MII_NS_P  = 0,
