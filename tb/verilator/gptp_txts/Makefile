@@ -82,6 +82,17 @@ all: mutants
 run: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) $(SRCS) $(CPP) -o Vgptp_txts_sim
 	./obj_dir/Vgptp_txts_sim
+	./obj_dir/Vgptp_txts_sim 20 --torn-reinit
+
+#: #1058: --torn-reinit on a switch build is an EXPECTED FAILURE until the live
+#: switch's transmit wiring closes a torn gPTP frame: the next exchange is lost,
+#: and nothing else may fail. A pass is refused too, so the fix updates this.
+TORN_XFAIL = if $(1) 20 --torn-reinit > $(2) 2>&1; then \
+	  echo "XPASS (\#1058): --torn-reinit passed on the switch build; make it a required pass"; exit 1; fi; \
+	grep -q '\[FAIL\] torn reinit: the next exchange reaches the pads' $(2) && \
+	  ! grep '\[FAIL\]' $(2) | grep -qv 'the next exchange reaches the pads' || \
+	  { echo "--torn-reinit failed otherwise on the switch build:"; grep '\[FAIL\]' $(2); exit 1; }; \
+	echo "XFAIL (\#1058): a torn gPTP frame loses the next exchange under the live switch's wiring"
 
 #: The same harness over the MII stages, in its own object directory so the
 #: two shapes never share a build.
@@ -113,6 +124,7 @@ run-switch-1g: gptp_ucode.hex model
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
 	./obj_sw1g/Vgptp_txts_sim
 	./obj_sw1g/Vgptp_txts_sim 20 --speed-changes
+	@$(call TORN_XFAIL,./obj_sw1g/Vgptp_txts_sim,obj_sw1g/torn-reinit.log)
 
 run-switch-100: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) --Mdir obj_sw100 -DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -GSWITCH_P=1 -GMII_P=1 $(SWITCH_EGRESS_G) \

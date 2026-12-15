@@ -238,6 +238,7 @@ class TxtsHarness {
       : sys_half_quarter_ns_(sys_half_quarter_ns) {}
   int run();
   int run_speed_changes();
+  int run_torn_reinit();
 
  private:
   // ---- the model and the tally ------------------------------------------
@@ -1157,6 +1158,48 @@ int TxtsHarness::run_speed_changes() {
   return check.report();
 }
 
+//! #1058, A TORN gPTP FRAME AT ONE SPEED. A manual reinit lands while a peer
+//! response is mid-egress on the plane's lane, at each of several beat
+//! positions. The fence then discards the frame's remainder locally and
+//! counts it torn. Each case must end in one episode and at most one lost
+//! ticket, and the next exchange must put its response and Follow_Up on the
+//! pads without another episode. The sweep must tear at least one frame.
+//! Without the live switch the merge's watchdog runs through the episode and
+//! nothing discards at the MAC boundary. The switch's transmit wiring is what
+//! #1058 owes, so the switch builds run this as an expected failure.
+int TxtsHarness::run_torn_reinit() {
+  prove_bring_up();
+  unsigned torn_cases = 0;
+  for (unsigned delay = 0; delay < 12; ++delay) {
+    const auto torn = dut->dbg_txts_torn_o;
+    const auto episodes = epi_done_count_;
+    const auto losses = dut->dbg_txts_lost_o;
+    Frame req = ptp_frame(0x2, peer_seq_++, 0x0000, 20, kPeerCid);
+    req.u64v(0);
+    req.u64v(0);
+    req.u32(0);
+    send_peer(req.b);
+    const auto deadline = now_ + kExchangeNs;
+    while (now_ < deadline && lane_sof_) step();
+    for (unsigned i = 0; i < delay && !lane_sof_; ++i) step();
+    dut->cfg_mac_reinit_i = 1;
+    run_ns(200);
+    dut->cfg_mac_reinit_i = 0;
+    const auto until = now_ + kRecoveryNs;
+    while (now_ < until && epi_done_count_ == episodes) step();
+    check.that("torn reinit: the episode completes", epi_done_count_ > episodes);
+    check.that("torn reinit: the episode unseals the plane", wait_unsealed(kRecoveryNs));
+    if (dut->dbg_txts_torn_o != torn) torn_cases++;
+    check.that("torn reinit: at most the interrupted ticket is lost",
+               static_cast<uint16_t>(dut->dbg_txts_lost_o - losses) <= 1u);
+    check.that("torn reinit: the next exchange reaches the pads", exchange(0));
+    check.dec("torn reinit: the next exchange needs no further episode", epi_done_count_ - episodes, 1);
+  }
+  std::printf("torn reinit: %u of 12 cases tore a frame\n", torn_cases);
+  check.that("torn reinit: the sweep tore a frame mid-egress", torn_cases > 0);
+  return check.report();
+}
+
 int TxtsHarness::run() {
   prove_bring_up();
   prove_launch_reference();
@@ -1175,5 +1218,6 @@ int main(int argc, char **argv) {
   TxtsHarness harness(argc > 1 ? std::strtoull(argv[1], nullptr, 10)
                                : kSysHalfQuarterNsDefault);
   if (argc > 2 && std::strcmp(argv[2], "--speed-changes") == 0) return harness.run_speed_changes();
+  if (argc > 2 && std::strcmp(argv[2], "--torn-reinit") == 0) return harness.run_torn_reinit();
   return harness.run();
 }
