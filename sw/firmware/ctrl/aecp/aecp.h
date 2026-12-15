@@ -369,9 +369,6 @@ struct aecp {
 		bool armed;
 	} identify_timer;
 	bool local_identify; // local notice waits for the face commit before fan-out
-	// On a line of the data cache: what a recipient changes of a frame stays in one, which the record mover's read
-	// takes back from the cache each frame (#665).
-	AECP_LINE uint8_t response[AECP_FRAME_BYTES];
 	size_t response_bytes;
 	unsigned response_interface;
 	unsigned recipient;
@@ -411,6 +408,10 @@ struct aecp {
 	uint8_t reboot;
 	uint32_t reboot_end;
 	uint32_t tx_done;
+	// Last, on a line of the data cache: what a recipient changes of a frame stays in one, which the record mover's
+	// read takes back from the cache each frame (#665); every field before it then sits within a load's reach of the
+	// core's address (#665: the 8x8 platform images' ledger).
+	AECP_LINE uint8_t response[AECP_FRAME_BYTES];
 };
 
 bool aecp_init(struct aecp *, const struct aecp_config *, const struct aecp_ports *);
