@@ -36,7 +36,8 @@ ENGINE_CLK_HZ = 2000000
 #: leaves the RX half of the chain undriven here. None of those is a finding
 #: about the converted chain; every warning class that could be one is left
 #: on.
-VFLAGS = --cc --exe --build -j 0 \
+VERILATOR_JOBS ?= 8
+VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) \
          --top-module $(TOP) \
          -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL \
          -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-UNUSEDPARAM \
@@ -111,6 +112,7 @@ run-switch-1g: gptp_ucode.hex model
 	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_EGRESS_NS=$(SWITCH_EGRESS_NS)u -Wall -Wextra" \
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
 	./obj_sw1g/Vgptp_txts_sim
+	./obj_sw1g/Vgptp_txts_sim 20 --speed-changes
 
 run-switch-100: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) --Mdir obj_sw100 -DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -GSWITCH_P=1 -GMII_P=1 $(SWITCH_EGRESS_G) \
@@ -133,6 +135,7 @@ mutants: run run-mii run-switch
 #: artifact is the chain the product builds, so the generator regenerates it
 #: and refuses a mismatch before anything is compiled.
 model:
+	python3 ../../../sw/litex/test_mac_model_freshness.py
 	$(MILAN_LITEX_PYTHON) ../../../sw/litex/gen_mac_tx_model.py --check
 
 #: The converted chain ALONE, with one fixed stimulus and no grading, so
@@ -163,3 +166,10 @@ gptp_ucode.hex: $(GPTP_DIR)/hdl/ucode/gen_gptp_ucode.py
 
 clean:
 	rm -rf obj_dir obj_mii obj_sw1g obj_sw100 obj_pad obj_pad_mii gptp_ucode.hex
+
+.PHONY: switch-pads
+run-switch: switch-pads
+switch-pads: model
+	$(VERILATOR) --cc --exe --build -j 8 --top-module mac_tx_chain_gmii_mii \
+	  --Mdir obj_switch_pads -Wno-fatal $(GEN_DIR)/mac_tx_chain_gmii_mii.v switch_pads.cpp
+	./obj_switch_pads/Vmac_tx_chain_gmii_mii

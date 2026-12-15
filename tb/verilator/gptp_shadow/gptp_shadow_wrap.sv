@@ -378,6 +378,8 @@ module gptp_shadow_wrap #(
       .act_tgl_i    (1'b0),
       .dis_i        (linkg_dis_i),
       .freeze_i     (linkg_freeze_i),
+      .mode_hold_i  (1'b0),
+      .mode_grant_o (),
       .man_reinit_i (cfg_mac_reinit_i | recov_req_w),
       .reinit_o     (linkg_reinit_w),
       .eth_rst_o    (linkg_eth_rst_w),

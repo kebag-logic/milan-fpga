@@ -18366,6 +18366,9 @@ def test_mii_latency_pair_gate_bites() -> None:
 #: outputs drive MilanMAC's `mode_rst` and `mode_reinit`, `mode_rst` reaches the PHY stage and both of the MAC's
 #: Ethernet domains, and `mode_reinit` both of its sys-side domains.
 MODE_WIRING = (
+    ("the mode request crosses into the guard domain", "call",
+     "MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)"),
+    ("the guard grant returns to the controller", "call", "MultiReg(mode_grant, grant_sys)"),
     ("the PHY stage's mode", "eq", "self.mii_mode.eq(self.mode.mii)"),
     ("the datapath's link", "assign", "link_up_src = self.mode.link_up_o"),
     ("the mode change's reset at the PHY stage", "ext_reset", "self.eth_rst | self.mode_rst"),
@@ -18381,9 +18384,12 @@ MODE_WIRING = (
     ("the mode change's sys-side hold at the MAC's datapath side", "areset",
      "AsyncResetSynchronizer(self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)"),
 )
-#: Eleven defects of that wiring, each a cut the gate must name: one a statement removed or changed, one a
+#: Defects of that wiring, each a cut the gate must name: one a statement removed or changed, one a
 #: synchroniser bound to the other Ethernet domain.
 MODE_WIRING_MUTATIONS = (
+    ("MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)",
+     "MultiReg(self.mode.guard_request, mode_request)", "the mode request crosses into the guard domain"),
+    ("MultiReg(mode_grant, grant_sys)", "MultiReg(self.eth_rst, grant_sys)", "the guard grant returns to the controller"),
     ("                self.mii_mode.eq(self.mode.mii),\n", "", "the PHY stage's mode"),
     ("            link_up_src = self.mode.link_up_o\n", "", "the datapath's link"),
     ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)",
@@ -18438,7 +18444,7 @@ def test_mode_wiring() -> None:
 
 
 def test_mode_wiring_gate_bites() -> None:
-    """Gate 1i negative controls: each of the eleven defects turns it red, naming its fact."""
+    """Gate 1i negative controls: each removed connection must fail its own check."""
     soc = (ROOT / "sw/litex/milan_soc.py").read_text()
     for old, new, words in MODE_WIRING_MUTATIONS:
         assert soc.count(old) == 1, f"gate 1i mutation: anchor {old!r} moved"

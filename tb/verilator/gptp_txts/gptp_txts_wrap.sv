@@ -98,6 +98,10 @@ module gptp_txts_wrap #(
     input  wire linkg_freeze_i,
     input  wire cfg_mac_reinit_i,
     input  wire eth_alive_i,
+    input  wire [1:0] speed_i,
+    input  wire full_duplex_i,
+    output wire mode_link_up_o,
+    output wire mode_mii_o,
 
     //! the PHC's own controls, driven into the real counter
     input  wire        phc_en_i,
@@ -213,6 +217,28 @@ module gptp_txts_wrap #(
   );
 
   logic        linkg_reinit_w, linkg_eth_rst_w;
+  wire mode_req_w, mode_grant_w, mode_rst_w, mode_reinit_w;
+`ifdef GPTP_TXTS_SWITCH
+  wire selected_mii_w, request_sys_w;
+  logic [1:0] request_dp_r, grant_sys_r, busy_sys_r;
+  always_ff @(posedge dp_clk_i) request_dp_r <= {request_dp_r[0], request_sys_w};
+  always_ff @(posedge sys_clk_i) begin
+    grant_sys_r <= {grant_sys_r[0], mode_grant_w};
+    busy_sys_r <= {busy_sys_r[0], linkg_reinit_w};
+  end
+  mac_mode u_mode (
+    .sys_clk(sys_clk_i), .sys_rst(~sys_rst_n), .link_up(1'b1),
+    .speed(speed_i), .full_duplex(full_duplex_i), .grant(grant_sys_r[1]), .busy(busy_sys_r[1]),
+    .mii(selected_mii_w), .mode_rst(mode_rst_w), .mode_reinit(mode_reinit_w),
+    .guard_request(request_sys_w), .link_up_o(mode_link_up_o)
+  );
+  assign mode_req_w = request_dp_r[1];
+  assign mode_mii_o = MII_P | selected_mii_w;
+`else
+  assign mode_req_w = 1'b0;
+  assign mode_mii_o = MII_P;
+  assign mode_link_up_o = 1'b0;
+`endif
   logic        epi_start_w, epi_done_w, epi_busy_w, recov_req_w;
   logic        rec_v_w, rec_kind_w, rec_abort_w;
   logic [11:0] rec_oidx_w;
@@ -221,6 +247,23 @@ module gptp_txts_wrap #(
   logic  [7:0] rec_delta_w;
   logic        seal_req_w, seal_ack_w;
   logic  [3:0] seal_gen_w;
+
+  // The product plane samples the published speed through mac_speed_cdc.
+  // Its correction can change before the MAC receives the guard grant.
+  logic [1:0] speed_meta_r, speed_sync_r;
+  logic plane_mii_r;
+  always_ff @(posedge dp_clk_i) begin
+    if (!dp_rst_n) begin
+      speed_meta_r <= 2'd2;
+      speed_sync_r <= 2'd2;
+      plane_mii_r  <= 1'b0;
+    end else begin
+      speed_meta_r <= speed_i;
+      speed_sync_r <= speed_meta_r;
+      if (speed_sync_r == 2'd1) plane_mii_r <= 1'b1;
+      if (speed_sync_r == 2'd2) plane_mii_r <= 1'b0;
+    end
+  end
 
   KL_gptp_shadow #(
       .TDATA_WIDTH_P (64),
@@ -235,7 +278,7 @@ module gptp_txts_wrap #(
   ) u_shadow (
       .clk_i            (dp_clk_i),
       .rst_n            (dp_rst_n),
-      .mii_i           (MII_P),
+      .mii_i           (MII_P | plane_mii_r),
       .rx_tdata_i       (rx_tdata_i),
       .rx_tkeep_i       (rx_tkeep_i),
       .rx_tvalid_i      (rx_tvalid_i),
@@ -370,9 +413,9 @@ module gptp_txts_wrap #(
 
 `ifdef GPTP_TXTS_SWITCH
   mac_tx_chain_gmii_mii u_mac (
-      .mii            (MII_P),
-      .mode_rst       (1'b0),
-      .mode_reinit    (1'b0),
+      .mii            (mode_mii_o),
+      .mode_rst       (mode_rst_w),
+      .mode_reinit    (mode_reinit_w),
 `elsif GPTP_TXTS_MII
   mac_tx_chain_mii u_mac (
 `else
@@ -422,7 +465,7 @@ module gptp_txts_wrap #(
   ) u_launch (
       .eth_clk_i     (eth_clk_i),
       .eth_rst_n     (~maceth_tx_rst_w & ~obs_rst_i),
-      .mii_i         (MII_P),
+      .mii_i         (mode_mii_o),
       .gmii_tvalid_i (obs_valid_w),
       .gmii_tready_i (phy_sink_r_w),
       .gmii_tdata_i  (phy_sink_d_o),
@@ -461,6 +504,8 @@ module gptp_txts_wrap #(
       .act_tgl_i    (1'b0),
       .dis_i        (linkg_dis_i),
       .freeze_i     (linkg_freeze_i),
+      .mode_hold_i  (mode_req_w),
+      .mode_grant_o (mode_grant_w),
       .man_reinit_i (cfg_mac_reinit_i | recov_req_w),
       .reinit_o     (linkg_reinit_w),
       .eth_rst_o    (linkg_eth_rst_w),

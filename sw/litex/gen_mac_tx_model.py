@@ -117,7 +117,7 @@ try:
     from liteeth.phy.gmii import LiteEthPHYGMIITX, LiteEthPHYGMIIRX
     from liteeth.phy.mii import LiteEthPHYMIITX, LiteEthPHYMIIRX
     import milan_soc
-    from milan_gmii_mii import MilanPHYGMIIMIITX, MilanPHYGMIIMIIRX
+    from milan_gmii_mii import MilanMACMode, MilanPHYGMIIMIITX, MilanPHYGMIIMIIRX
     HAVE_LITEX = True
 except ImportError:
     HAVE_LITEX = False
@@ -135,7 +135,9 @@ def product_region() -> str:
             f"refuses to convert a chain it cannot locate: re-point "
             f"REGION_START/REGION_END at the moved anchors in the same change "
             f"that moved them.")
-    return text[start:end]
+    boundary = text.index("def _mac_tx_boundary(")
+    end_boundary = text.index("class MilanMAC(", boundary)
+    return text[boundary:end_boundary] + text[start:end]
 
 
 def pinned_revisions() -> dict:
@@ -198,6 +200,7 @@ if HAVE_LITEX:
                 MilanPHYGMIIMIITX(pads, mii))
             self.submodules.rx = ClockDomainsRenamer("eth_rx")(
                 MilanPHYGMIIMIIRX(pads, mii))
+            self.tx_gap_cycles = self.tx.tx_gap_cycles
             self.sink, self.source = self.tx.sink, self.rx.source
 
     class MacTxChain(LiteXModule):
@@ -350,12 +353,18 @@ if HAVE_LITEX:
             milan_soc._payload_in_block_ram(self.mac_tx_cdc)
 
             # ---- the boundary wiring, byte for byte the product's ----------
+            tx_input = tx_dp.dp
+            if self.shape == "gmii_mii":
+                # Independent of the supervised FIFO reset, just like the producer.
+                self.clock_domains.cd_dp = ClockDomain("dp")
+                self.comb += [self.cd_dp.clk.eq(self.dp_clk), self.cd_dp.rst.eq(self.dp_rst)]
+                tx_input, _ = milan_soc._mac_tx_boundary(self, layout, tx_dp.dp, "dp", self.cd_macdp.rst)
             self.comb += [
-                tx_dp.dp.data.eq(self.dp_tdata),
-                tx_dp.dp.keep.eq(self.dp_tkeep),
-                tx_dp.dp.valid.eq(self.dp_tvalid),
-                tx_dp.dp.last.eq(self.dp_tlast),
-                self.dp_tready.eq(tx_dp.dp.ready),
+                tx_input.data.eq(self.dp_tdata),
+                tx_input.keep.eq(self.dp_tkeep),
+                tx_input.valid.eq(self.dp_tvalid),
+                tx_input.last.eq(self.dp_tlast),
+                self.dp_tready.eq(tx_input.ready),
                 self.tx_sf.sink.data.eq(tx_dp.sys.data),
                 self.tx_sf.sink.last.eq(tx_dp.sys.last),
                 #: `last_be` is a one-hot pointer to the last valid byte and
@@ -435,8 +444,20 @@ def build_verilog(shape: str = "gmii") -> str:
     if shape == "gmii_mii":
         ios |= {chain.mii, chain.mode_rst, chain.mode_reinit}
     top = SHAPES[shape][2]
-    return str(convert(chain, ios=ios, name=top,
-                       special_overrides=sim_special_overrides))
+    rtl = str(convert(chain, ios=ios, name=top, special_overrides=sim_special_overrides))
+    if shape == "gmii_mii":
+        # Convert the same controller for the closed-loop guard test. The pad
+        # test can still drive the chain's reset and mode pins independently.
+        link_up = Signal(name="link_up")
+        speed = Signal(2, name="speed")
+        full_duplex = Signal(name="full_duplex")
+        grant = Signal(name="grant")
+        busy = Signal(name="busy")
+        mode = MilanMACMode(link_up, speed, full_duplex=full_duplex, grant=grant, guard_busy=busy)
+        pins = {link_up, speed, full_duplex, grant, busy, mode.mii, mode.mode_rst,
+                mode.mode_reinit, mode.guard_request, mode.link_up_o}
+        rtl += str(convert(mode, ios=pins, name="mac_mode"))
+    return rtl
 
 
 def generate(shape: str = "gmii") -> tuple[str, dict]:
@@ -457,6 +478,8 @@ def generate(shape: str = "gmii") -> tuple[str, dict]:
             hashlib.sha256(product_region().encode("utf-8")).hexdigest(),
         "verilog_sha256": hashlib.sha256(verilog.encode("utf-8")).hexdigest(),
     }
+    if shape == "gmii_mii":
+        manifest["phy_source_sha256"] = hashlib.sha256(SOC.with_name("milan_gmii_mii.py").read_bytes()).hexdigest()
     return verilog, manifest
 
 
@@ -498,6 +521,10 @@ def check(shape: str = "gmii") -> int:
                         "recorded hash")
     if recorded.get("pins") != pinned_revisions():
         problems.append("the recorded LiteX pins are not the pinned ones")
+
+    if shape == "gmii_mii" and recorded.get("phy_source_sha256") != hashlib.sha256(
+            SOC.with_name("milan_gmii_mii.py").read_bytes()).hexdigest():
+        problems.append("the GMII/MII PHY stages changed since conversion")
 
     level = "product source, pins and bytes"
     if HAVE_LITEX:

@@ -212,7 +212,7 @@ class ModeBench(Module):
         self.clock_domains.cd_sys = ClockDomain("sys")
         self.link_up = Signal()
         self.speed = Signal(2, reset=2)
-        self.submodules.dut = MilanMACMode(self.link_up, self.speed, phase)
+        self.submodules.dut = MilanMACMode(self.link_up, self.speed, phase, full_duplex=1, grant=1, guard_busy=0)
 
 
 class ModeSample(NamedTuple):
@@ -329,10 +329,10 @@ PLANTS = (
      "If(count == 2 * phase, self.mii.eq(self.mii)),", "S1 a link published up at 100 Mb/s switches the mode"),
     ("mode-reset-dropped", "self.mode_rst.eq(count > phase),", "self.mode_rst.eq(0),",
      "S1 the Ethernet sides are in reset before the switch"),
-    ("mode-link-ungated", "self.link_up_o.eq(link_up & (count == 0) & (want == self.mii)),",
+    ("mode-link-ungated", "self.link_up_o.eq(supported & ~guard_busy & (count == 0) & (want == self.mii)),",
      "self.link_up_o.eq(link_up),", "S1 the datapath sees the link only after the change"),
-    ("mode-kept-down-lost", "self.comb += want.eq(Mux(link_up, speed != 2, self.mii))",
-     "self.comb += want.eq(speed != 2)", "S2 a word published down under GMII keeps the mode"),
+    ("mode-kept-down-lost", "want.eq(Mux(supported, speed == 1, self.mii))",
+     "want.eq(speed != 2)", "S2 a word published down under GMII keeps the mode"),
     ("mii-high-nibble-first", "nibble = Mux(high, sink.data[4:8], sink.data[0:4])",
      "nibble = Mux(high, sink.data[0:4], sink.data[4:8])",
      "M1 MII sends each octet as two nibbles, low first (22.2.3)"),

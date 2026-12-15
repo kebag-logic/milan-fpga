@@ -296,6 +296,7 @@ module KL_gptp_txret #(
   //! and fifteen for the synchronisers. Every GMII interval stays at or under
   //! the floor; the MII one, 3770 ns at 50 MHz, does not (issue #829).
   //! MII_SWITCH_P's MII shape: two 40 ns clocks an octet, the same stages
+  //! milan_soc._PHY_MODEL_LAUNCH["mii"]["GPTP_ETH_TICK_NS_P"]: 25 MHz TX_CLK.
   localparam int unsigned MII_TICK_NS_C = 40;
   localparam int unsigned TXTS_CORR_MII_NS_C =
       (2 * TXTS_DELTA_EXP_P + OBS_LAT_E_CYC_P + 1) * MII_TICK_NS_C

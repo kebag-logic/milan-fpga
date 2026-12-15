@@ -922,6 +922,7 @@ def add_milan_datapath(host: Module, platform: object,
         # structurally silent" at CSR 0x204, except the two good-frame lanes
         # milan_datapath derives itself and forces supported. MilanMAC overrides
         # BOTH ties with the live KL_mac_rmon_events vector + mask.
+        i_i_mac_mode_request = 0, i_i_mac_tx_discard = 0,
         i_i_mac_speed = 0b10, i_i_link_up = 1, i_i_full_duplex = 1, i_i_mac_events = 0,
         i_i_mac_events_cap = 0,
         # no PHY in the stub: static toggles keep the link guard unarmed/inert,
@@ -1682,6 +1683,26 @@ def _axis_dp_cdc(host, name, layout, milan_cd, to_datapath, rename=None):
 
 # MAC (§A.7) ---------------------------------------------------------------------------------------
 
+def _mac_tx_boundary(host, layout, sink, domain, flush):
+    """Remember partial frames in the producer domain across a MAC FIFO reset."""
+    source = stream.Endpoint(layout)
+    partial = Signal()
+    discard = Signal()
+    sync = getattr(host.sync, domain)
+    sync += [
+        If(flush & partial, discard.eq(1)),
+        If(source.valid & source.ready,
+           partial.eq(~source.last),
+           If(source.last, discard.eq(0))),
+    ]
+    host.comb += [
+        source.connect(sink, omit={"valid", "ready"}),
+        sink.valid.eq(source.valid & ~flush & ~discard),
+        source.ready.eq(~flush & (discard | sink.ready)),
+    ]
+    return source, discard
+
+
 class MilanMAC(LiteXModule):
     """The 1G MAC + RGMII PHY (§A.7), attached at the milan_datapath MAC-facing AXIS
     boundary. Uses LiteEth's `LiteEthPHYGMII` (the AX7101 e1 port is GMII-wired) + `LiteEthMACCore`
@@ -1813,14 +1834,20 @@ class MilanMAC(LiteXModule):
             platform.add_period_constraint(clk_pads.rx, 1e9/125e6)
         if phy_model == "gmii_mii":
             # TX_CLK drives the transmit domain under MII only, through the BUFGCTRL that
-            # RXC drives under GMII: the two never clock one register at once, and no path
-            # runs from one to the other (the RX domain stays on RXC). RXC keeps its
-            # 125 MHz period, the faster of its two rates, for both.
+            # RXC drives under GMII. In MII, receive and transmit clocks run concurrently
+            # and cross asynchronously. The faster 125 MHz RXC constraint covers both rates.
             platform.add_period_constraint(clk_pads.tx, 1e9/25e6)
             platform.toolchain.additional_xdc_commands.add(
-                "set_clock_groups -logically_exclusive "
+                "set_clock_groups -asynchronous "
                 "-group [get_clocks -of_objects [get_ports eth_clocks%d_rx]] "
                 "-group [get_clocks -of_objects [get_ports eth_clocks%d_tx]]" % (phy_index, phy_index))
+            # Check every connector path and report both directions of the RX/TX crossing.
+            platform.toolchain.bitstream_commands.append(f"kl_check_mii_paths {phy_index}")
+            for src, dst in (("rx", "tx"), ("tx", "rx")):
+                platform.toolchain.bitstream_commands.append(
+                    f"report_cdc -from [get_clocks eth_clocks{phy_index}_{src}] "
+                    f"-to [get_clocks eth_clocks{phy_index}_{dst}] -details "
+                    f"-file mii_{phy_index}_{src}_to_{dst}_cdc.rpt")
             # The board puts RXC and TXC in opposite halves of the die, and one BUFGCTRL reaches
             # clock-capable pins of its own half alone (UG472, the clock placer's
             # rule_gclkio_bufg). RXC, 125 MHz under GMII, keeps the dedicated route; TXC, 25 MHz
@@ -1838,6 +1865,8 @@ class MilanMAC(LiteXModule):
                     "set_clock_groups -asynchronous -group "
                     "[get_clocks -of_objects [get_ports %s]]" % eth_clk_pad)
         add_quasi_static_constraints(platform)
+        if phy_model == "gmii_mii":
+            platform.toolchain.pre_optimize_commands.append(f"kl_mii_output_delays {phy_index}")
 
         # MAC-path supervised reset (link-bounce wedge, 2026-07-19): the eth
         # clock domains reset via phy_crg_reset, but the core's SYS-side CDC
@@ -1996,6 +2025,11 @@ class MilanMAC(LiteXModule):
             mac_cdc_rename = None
         tx_dp = _axis_dp_cdc(self, "mac_tx_cdc", L, milan_cd, to_datapath=False,
                              rename=mac_cdc_rename)  # dp -> MAC
+        tx_input = tx_dp.dp
+        tx_discard = 0
+        if phy_model == "gmii_mii":
+            fifo_reset = ResetSignal("macsys" if milan_cd == "sys" else "macdp")
+            tx_input, tx_discard = _mac_tx_boundary(self, L, tx_dp.dp, milan_cd, fifo_reset)
         rx_dp = _axis_dp_cdc(self, "mac_rx_cdc", L, milan_cd, to_datapath=True,
                              rename=mac_cdc_rename)  # MAC -> dp
         if milan_cd != "sys":
@@ -2119,14 +2153,18 @@ class MilanMAC(LiteXModule):
         link_up_cd     = Signal(name="link_up_cd")
         full_duplex_cd = Signal(name="full_duplex_cd")
         link_up_src    = self.link_status.fields.link_up
+        mode_grant = Signal()
+        mode_request = Signal()
         if phy_model == "gmii_mii":
-            # THE MODE (#1032, milan_gmii_mii.MilanMACMode): the mode in force follows the
-            # speed of the link published up, a change holding both Ethernet sides in reset
-            # around the clock switch and the sys side a phase longer; the datapath sees the
-            # link only once the MAC runs at the published rate
+            # Request and grant stay asserted across the asynchronous round trip.
             from milan_gmii_mii import MilanMACMode
+            grant_sys = Signal()
+            busy_sys = Signal()
+            self.specials += [MultiReg(mode_grant, grant_sys), MultiReg(self.reinit, busy_sys)]
             self.mode = MilanMACMode(self.link_status.fields.link_up, self.link_status.fields.speed,
-                                     _MAC_MODE_RST_CYC)
+                                     _MAC_MODE_RST_CYC, full_duplex=self.link_status.fields.full_duplex,
+                                     grant=grant_sys, guard_busy=busy_sys)
+            self.specials += MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)
             self.comb += [
                 self.mii_mode.eq(self.mode.mii),
                 self.mode_rst.eq(self.mode.mode_rst),
@@ -2231,7 +2269,7 @@ class MilanMAC(LiteXModule):
         # ordered position across a clock-domain crossing, and glue is what has
         # tied working blocks off in this file before (`i_mac_events = 0`).
         # It runs in `maceth_tx` - the MAC's own transmit-side domain, whose reset
-        # is `ResetSignal("eth_tx") | eth_rst`, the reset that clears the LiteEth
+        # includes the guard and mode resets that clear the LiteEth
         # transmit side. That is what makes "the observer was reset with the
         # frames it was watching" a fact of the wiring rather than a claim.
         # `eth_rst` also clears the PHY stage on GMII and does not reach it on MII.
@@ -2302,6 +2340,9 @@ class MilanMAC(LiteXModule):
         )
 
         self.dp_ports = dict(
+            i_i_mac_mode_request = mode_request,
+            o_o_mac_mode_grant = mode_grant,
+            i_i_mac_tx_discard = tx_discard,
             o_o_mac_reinit      = self.reinit,
             o_o_eth_rst         = self.eth_rst,
             # gPTP egress launch records and the seal that re-bases the
@@ -2333,9 +2374,9 @@ class MilanMAC(LiteXModule):
             **{f"p_{name}": value
                for name, value in _PHY_MODEL_LAUNCH[phy_model].items()},
             **_mii_latency_params(phy_model, mii_latency_ns),
-            o_m_axis_mac_tx_tdata  = tx_dp.dp.data,  o_m_axis_mac_tx_tkeep = tx_dp.dp.keep,
-            o_m_axis_mac_tx_tvalid = tx_dp.dp.valid, o_m_axis_mac_tx_tlast = tx_dp.dp.last,
-            i_m_axis_mac_tx_tready = tx_dp.dp.ready,
+            o_m_axis_mac_tx_tdata  = tx_input.data,  o_m_axis_mac_tx_tkeep = tx_input.keep,
+            o_m_axis_mac_tx_tvalid = tx_input.valid, o_m_axis_mac_tx_tlast = tx_input.last,
+            i_m_axis_mac_tx_tready = tx_input.ready,
             i_s_axis_mac_rx_tdata  = rx_dp.dp.data,  i_s_axis_mac_rx_tkeep = rx_dp.dp.keep,
             i_s_axis_mac_rx_tvalid = rx_dp.dp.valid, i_s_axis_mac_rx_tlast = rx_dp.dp.last,
             o_s_axis_mac_rx_tready = rx_dp.dp.ready,

@@ -237,6 +237,7 @@ class TxtsHarness {
   explicit TxtsHarness(uint64_t sys_half_quarter_ns)
       : sys_half_quarter_ns_(sys_half_quarter_ns) {}
   int run();
+  int run_speed_changes();
 
  private:
   // ---- the model and the tally ------------------------------------------
@@ -351,8 +352,9 @@ void TxtsHarness::step() {
   if (eth_next_ == now_) {
     dut->eth_clk_i = dut->eth_clk_i ? 0 : 1;
     eth_posedge = dut->eth_clk_i != 0;
-    eth_next_ += kEthHalfNs;
-    eth_acc_ += kEthOffsetPpm * kEthHalfNs;
+    const auto half = dut->mode_mii_o ? 20u : kEthHalfNs;
+    eth_next_ += half;
+    eth_acc_ += kEthOffsetPpm * half;
     if (eth_acc_ >= kPpmScale) {
       eth_acc_ -= kPpmScale;
       eth_next_ += 1;
@@ -479,11 +481,10 @@ void TxtsHarness::drive_sources() {
 void TxtsHarness::on_eth_edge() {
   if (dut->gmii_tx_en_o) {
     pad_gap_ = 0;
-#ifdef GPTP_TXTS_MII
-    pad_nibble(static_cast<uint8_t>(dut->gmii_tx_data_o & 0xFu));
-#else
-    pad_octet(static_cast<uint8_t>(dut->gmii_tx_data_o), now_);
-#endif
+    if (kEthCycPerOctet == 2 || dut->mode_mii_o)
+      pad_nibble(static_cast<uint8_t>(dut->gmii_tx_data_o & 0xFu));
+    else
+      pad_octet(static_cast<uint8_t>(dut->gmii_tx_data_o), now_);
   } else if (pad_open_ || nib_aligned_) {
     pad_gap_++;
     //! a frame ends at the inter-frame gap; a shorter low run inside one is
@@ -621,6 +622,8 @@ int64_t TxtsHarness::error_of(size_t gptp_index) const {
 //! bring-up is not "wait a bit": it is "wait for the design to say it is
 //! ready", which is what `wait_unsealed` reads.
 void TxtsHarness::reset_all() {
+  dut->speed_i = 2;
+  dut->full_duplex_i = 1;
   dut->dp_clk_i = 0;
   dut->sys_clk_i = 0;
   dut->eth_clk_i = 0;
@@ -1084,6 +1087,50 @@ void TxtsHarness::prove_full_run_laws() {
             dut->dbg_rec_ovr_o, 0);
 }
 
+int TxtsHarness::run_speed_changes() {
+  prove_bring_up();
+  for (const unsigned speed : {1u, 2u}) {
+    const auto barriers = dut->dbg_txts_barr_o;
+    const auto episodes = epi_done_count_;
+    const auto losses = dut->dbg_txts_lost_o;
+    const auto boundary = boundary_ns_.size();
+    const auto result = results_.size();
+    const auto seq = peer_seq_++;
+    Frame req = ptp_frame(0x2, seq, 0x0000, 20, kPeerCid);
+    req.u64v(0);
+    req.u64v(0);
+    req.u32(0);
+    send_peer(req.b);
+    const auto deadline = now_ + kExchangeNs;
+    while (now_ < deadline && (boundary_ns_.size() == boundary || !lane_sof_)) step();
+    check.that("an event has entered the MAC with its ticket outstanding",
+               boundary_ns_.size() > boundary && lane_sof_ && results_.size() == result);
+    dut->speed_i = speed;
+    run_ns(250000);
+    check.dec("the published speed selects the clock", dut->mode_mii_o, speed == 1);
+    check.dec("one barrier covers the change", dut->dbg_txts_barr_o - barriers, 1);
+    check.dec("one guard episode completes the change", epi_done_count_ - episodes, 1);
+    check.that("the outstanding ticket closes as a loss", dut->dbg_txts_lost_o > losses);
+    bool interrupted_loss = false;
+    for (size_t i = result; i < results_.size(); ++i) {
+      if (results_[i].type != 3 || results_[i].seq != seq) continue;
+      interrupted_loss = true;
+      check.dec("the interrupted event receives an explicit loss", results_[i].ok, 0);
+    }
+    check.that("the engine consumed the interrupted event's own result", interrupted_loss);
+    check.that("the first fresh exchange succeeds", exchange(0));
+    check.dec("fresh traffic needs no additional recovery", epi_done_count_ - episodes, 1);
+  }
+  for (const unsigned speed : {0u, 3u, 1u, 2u}) {
+    dut->speed_i = speed;
+    dut->full_duplex_i = speed == 0 || speed == 3;
+    run_ns(150000);
+    check.that("unsupported speed or half duplex keeps the link down on its old clock",
+               !dut->mode_link_up_o && !dut->mode_mii_o);
+  }
+  return check.report();
+}
+
 int TxtsHarness::run() {
   prove_bring_up();
   prove_launch_reference();
@@ -1101,5 +1148,6 @@ int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
   TxtsHarness harness(argc > 1 ? std::strtoull(argv[1], nullptr, 10)
                                : kSysHalfQuarterNsDefault);
+  if (argc > 2 && std::strcmp(argv[2], "--speed-changes") == 0) return harness.run_speed_changes();
   return harness.run();
 }

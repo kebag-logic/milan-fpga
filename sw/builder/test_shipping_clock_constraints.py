@@ -106,10 +106,13 @@ def elaborate_shipping(config: str, port: str, output: Path, placement: str | No
             eth = f"[list eth_clocks{index}_rx eth_clocks{index}_tx]"
             assert hooks[0].startswith(
                 f"milan_eth_constraints {eth} [list {' '.join(clocks)}] [list "), hooks[0]
-            assert (f"set_clock_groups -logically_exclusive -group [get_clocks -of_objects "
+            assert (f"set_clock_groups -asynchronous -group [get_clocks -of_objects "
                     f"[get_ports eth_clocks{index}_rx]] -group [get_clocks -of_objects "
                     f"[get_ports eth_clocks{index}_tx]]") in xdc, \
-                "the two transmit-domain clocks are not declared exclusive"
+                "RX_CLK and TX_CLK must be asynchronous"
+            assert f"kl_mii_output_delays {index}" in commands
+            assert f"kl_check_mii_paths {index}" in commands
+            subprocess.run(["tclsh", ROOT / "sw/litex/test_mii_output_timing.tcl"], check=True)
             assert ("set_property CLOCK_DEDICATED_ROUTE FALSE "
                     "[get_nets -of_objects [get_pins eth_tx_bufgctrl/I1]]") in xdc, \
                 "TX_CLK's route to the transmit clock select is not declared"

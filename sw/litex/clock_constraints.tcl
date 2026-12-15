@@ -10,6 +10,43 @@ proc kl_quasi_static_constraints {} {
     puts "CONSTRAINTS: quasi_static cells=[llength $cells] setup=4 hold=3"
 }
 
+proc kl_mii_output_ports {index} {
+    set ports {}
+    foreach pin {tx_data[0] tx_data[1] tx_data[2] tx_data[3] tx_en} {
+        set name eth${index}_$pin
+        set port [get_ports $name]
+        if {[llength $port] != 1} {error "expected one MII output $name"}
+        lappend ports {*}$port
+    }
+    return $ports
+}
+
+# On the routed design, require paths launched by the PHY's TX_CLK for
+# both timing checks on each output. A clock group or false path can
+# suppress analysis even when the pin carries an output delay.
+proc kl_check_mii_paths {index} {
+    set clock [get_clocks -of_objects [get_ports eth_clocks${index}_tx]]
+    foreach port [kl_mii_output_ports $index] {
+        foreach kind {min max} {
+            if {![llength [get_timing_paths -quiet -from $clock -to $port -delay_type $kind]]} {
+                error "missing $kind MII TX_CLK path to $port"
+            }
+        }
+    }
+}
+
+# RTL8211E MII clock-to-data window at the connector: 0..25 ns.
+# Reserve 1 ns at each edge for board clock/data skew. With a 40 ns
+# period, a next-edge setup delay of 16 ns leaves 24 ns to launch;
+# a hold delay of -1 ns requires launch at least 1 ns after this edge.
+proc kl_mii_output_delays {index} {
+    set clock [get_clocks -of_objects [get_ports eth_clocks${index}_tx]]
+    if {[llength $clock] != 1} {error "expected one MII TX_CLK on interface $index"}
+    set ports [kl_mii_output_ports $index]
+    set_output_delay -clock $clock -max 16.000 $ports
+    set_output_delay -clock $clock -min -1.000 $ports
+}
+
 proc kl_net_clock {name} {
     set clocks [get_clocks -of_objects [get_nets $name]]
     if {[llength $clocks] != 1} {

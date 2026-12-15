@@ -608,6 +608,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // ---- MAC status (from the external MAC) ----
   input  wire [1:0]  i_mac_speed,
   input  wire        i_link_up,
+  input  wire        i_mac_mode_request,  //! synchronized AX7101 clock-change request
+  output wire        o_mac_mode_grant,    //! both resets held for the requesting MAC
+  input  wire        i_mac_tx_discard,    //! consuming the suffix of a flushed TX frame
   output wire        o_mac_reinit,     //! link guard | LINK_CTRL[1] -> SoC MAC sys-side reset
   output wire        o_eth_rst,        //! link guard sequenced eth-side CDC reset request
   output wire        o_eth_guard,      //! ETH GUARD (CSR 0x7D8): 1 = CPU eth-disruption levers refused
@@ -2567,20 +2570,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! synchroniser, after the MAC's mode change ends, so a shape sampled with
   //! it could take a down word's speed a cycle before the link falls. GMII
   //! from reset, so GPTP_LAT reads the 1 Gb/s pair until a 100 Mb/s link.
-  //! The MAC's rule (MilanMAC's THE MODE) is not this one: it runs MII on a
-  //! word published up at any code but 2, and keeps its mode on a word
-  //! published down. So the two differ for a word published up at code 0
-  //! or 3 (the MAC runs MII, this shape holds) and for one published down at
-  //! code 1 or 2 (this shape follows it, the MAC holds). The AX7101's
-  //! firmware publishes neither while the two reads that class its PHY return
-  //! the PHY's own value: BMSR's extended status (1.8) and register 15's
-  //! 1000BASE-T full duplex (15.13). Up is then 1000BASE-T or 100BASE-TX full
-  //! duplex alone, codes 2 and 1, and down is 0 (ctrl_plat_phy.c, THE FULL
-  //! DUPLEX RULE); host test P42 holds that over the registers it sweeps.
-  //! One acknowledged read without its bit classes the PHY 10/100 until the
-  //! next published loss, and the PHY's own resolution, 10 Mb/s included, is
-  //! published up; a follow-up issue owns that fix
-  //! (docs/design/GMII_MII_MODE.md, "The fault case").
+  //! MilanMACMode qualifies the published word before showing link up (#1054).
   logic gptp_mii_r;
   always_ff @(posedge axis_clk) begin : gptp_mii_hold
     if (!axis_resetn)            gptp_mii_r <= 1'b0;
@@ -3442,6 +3432,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .act_tgl_i    (i_ethact_tgl),
     .dis_i        (cfg_linkg_dis),
     .freeze_i     (cfg_linkg_freeze),
+    .mode_hold_i  (GPTP_MII_SWITCH_P && i_mac_mode_request),
+    .mode_grant_o (o_mac_mode_grant),
     .man_reinit_i (cfg_mac_reinit | gptp_recov_req_w),
     .reinit_o     (linkg_reinit_w),
     .eth_rst_o    (linkg_eth_rst_w),
@@ -10447,7 +10439,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .mac_tx_beat_i   (tx_mac_beat_w),
       .mac_tx_frame_i  (tx_mac_good_w),
       .mac_txend_tgl_i (i_ethtxend_tgl),
-      .mac_flush_i     (linkg_reinit_w & linkg_eth_rst_w),
+      .mac_flush_i     ((linkg_reinit_w & linkg_eth_rst_w) | (GPTP_MII_SWITCH_P & i_mac_tx_discard)),
       .phy_hold_o      (o_reboot_phy_hold),
       .icap_csib_o     (o_icap_csib),
       .icap_i_o        (o_icap_i)
