@@ -2100,9 +2100,13 @@ no skipped gate reads unless docs-check reads it too`.
 
 After a PR head is pushed, an agent must use `act` instead of waiting for
 GitHub Actions to finish. Start the repository-owned runner immediately while
-the hosted workflows continue in parallel. The runner's validation base is the
-live remote `refs/heads/dev` tip, resolved once at invocation: that is the
-commit the trusted worktree must be at, and the commit the fetch must return.
+the hosted workflows continue in parallel. The runner accepts only pull
+requests whose base is `dev` or `dev-soft-core`; a PR on any other base is
+refused. The runner's validation base is the live remote tip of the PR's own
+base, resolved once at invocation: that is the commit the trusted worktree
+must be at, and the commit the fetch must return. Only that base ref
+(`refs/heads/<base>`) is fetched; a trusted worktree at any other commit,
+including the tip of the other allowed base, is refused.
 GitHub's recorded PR base oid (`baseRefOid`) is frozen when the PR is opened
 and does not track the branch, so the runner prints both SHAs and the recorded
 one never refuses a run; re-targeting a PR's base to refresh it (the old
@@ -2123,14 +2127,14 @@ Fixture Git uses isolated configuration, identity, dates and home directories.
 Controls reject inherited signing settings and writes through `GIT_DIR`.
 The validation base still anchors every trust and fetch check.
 Because the trusted worktree must sit at a moving branch
-tip, fast-forward it before invoking; a `dev` push between the resolve and the
-fetch refuses the run, and the fix is to fast-forward and re-run. The runner is
-host-side
+tip, fast-forward it before invoking; a push to that base between the resolve
+and the fetch refuses the run, and the fix is to fast-forward and re-run. The
+runner is host-side
 security code: from the candidate worktree, execute only the copy in a
 separate, clean worktree at the validation base:
 
 ```sh
-python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
 ```
 
 Never invoke `scripts/act_ci.py` from the candidate worktree as the host-side
@@ -2289,15 +2293,17 @@ python3 -I <audited-install>/act_ci.py --boundary-selftest --cpu-ranges "$BOOKED
 ```
 
 The command reads the open PR from GitHub and refuses before validation when
-the base is not `dev`, the head is cross-repository, the candidate worktree is
+the base is neither `dev` nor `dev-soft-core`, the head is cross-repository,
+the candidate worktree is
 dirty or at a different SHA, or selected workflow bytes disagree with the
 remote commit even when index flags hide the edit. Replacement refs are
 refused. The selected-file byte verifier uses the same no-follow, nonblocking,
 regular-file-only bounded reader as the workflow sandbox. A credential-free
 HTTPS fetch into a new temporary Git repository
-materializes the exact same-repository PR head and validation base without
+materializes the exact same-repository PR head and the validation base (only
+the PR's own base branch) without
 using the candidate's object database, index, configuration, hooks, filters,
-or worktree; a `dev` tip that moves between the invocation-time resolve and
+or worktree; a base tip that moves between the invocation-time resolve and
 that fetch refuses the run, naming both base SHAs. The PR number, state, draft
 bit, base ref, head ref/SHA, repository, cross-repository bit, and URL are
 queried again immediately before and after every workflow; any change
@@ -2309,9 +2315,9 @@ were not executed, and the exact PR head did not change.
 This local replica validates the exact head tree, not GitHub's synthetic merge
 commit. Hosted `pull_request` contexts validate `refs/pull/<number>/merge`, so
 they remain the authority for current merge compatibility while the local run
-provides earlier evidence about the candidate's own bytes. A later `dev` move
-can therefore require new hosted merge-context checks without discarding an
-otherwise complete local head-tree run.
+provides earlier evidence about the candidate's own bytes. A later move of the
+PR's base can therefore require new hosted merge-context checks without
+discarding an otherwise complete local head-tree run.
 
 Before any candidate-directed network operation, the runner parses the exact
 committed `.gitmodules` blob and requires the trusted name/path/URL pairs with
@@ -2807,7 +2813,7 @@ as described above. `--slot N` runs a replay against a daemon of its own
 instead (#532):
 
 ```sh
-python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES" --sudo --slot 1
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES" --sudo --slot 1
 ```
 
 Slot 0 is the default and means the default local daemon, so a command without

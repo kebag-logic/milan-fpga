@@ -4,9 +4,12 @@
 """Run this repository's GitHub workflows locally at one exact PR head.
 
 The runner is host-side security code. Invoke the copy from a clean trusted
-``dev`` worktree, never the copy in the pull request being tested. It refuses
-unless that trusted worktree is the validation base: the live remote ``dev``
-tip resolved once at invocation. GitHub's recorded PR base oid is frozen when
+worktree at the live remote tip of the pull request's own base, never the copy
+in the pull request being tested. That base must be on an explicit allow-list,
+``dev`` or ``dev-soft-core``; any other base is refused. The validation base
+is that live tip, resolved once at invocation: only ``refs/heads/<base>`` is
+fetched, and a trusted worktree at any other commit, including the other
+allowed base's tip, is refused. GitHub's recorded PR base oid is frozen when
 the PR is opened, so it never refuses a run: it is printed, it selects which
 note is printed, and it is the base SHA in the generated event, because that
 payload feeds scope classification and hosted receives the recorded value.
@@ -17,9 +20,9 @@ ambient configuration, host secrets, or persistent writable cache.
 
 Typical use, from the candidate worktree::
 
-    python3 -I /path/to/trusted-dev/scripts/act_ci.py --pr 268
-    python3 -I /path/to/trusted-dev/scripts/act_ci.py --pr 268 --workflow rtl-full
-    python3 -I /path/to/trusted-dev/scripts/act_ci.py --pr 268 --dry-run
+    python3 -I /path/to/trusted-base/scripts/act_ci.py --pr 268
+    python3 -I /path/to/trusted-base/scripts/act_ci.py --pr 268 --workflow rtl-full
+    python3 -I /path/to/trusted-base/scripts/act_ci.py --pr 268 --dry-run
 
 Use ``--sudo`` only on hosts whose Docker socket is unavailable to the current
 user. ``--slot N`` (1-63, with ``--sudo``) replays against a Docker daemon this
@@ -28,7 +31,7 @@ different slots run side by side; slot 0, the default, is the default local
 daemon exactly as before. The environment never selects a daemon: an invoking
 environment carrying DOCKER_HOST, DOCKER_CONTEXT or DOCKER_CONFIG is refused::
 
-    python3 -I /path/to/trusted-dev/scripts/act_ci.py --pr 268 --sudo --slot 1
+    python3 -I /path/to/trusted-base/scripts/act_ci.py --pr 268 --sudo --slot 1
 
 Exit 0 means every selected workflow passed; exit 1 means a workflow
 failed; exit 2 is a setup, trust-boundary, cleanup, or exact-head refusal.
@@ -82,6 +85,12 @@ EVIDENCE_HELPERS = {
 }
 # END EVIDENCE HELPER PINS
 DEFAULT_BASE = "dev"
+#: The base branches a replayed pull request may target, as an explicit
+#: allow-list; a PR on any other base is refused. A run validates against the
+#: live tip of the PR's OWN base, read once at invocation, fetches only that
+#: ref, and requires the trusted runner to be loaded from that tip, so a
+#: worktree at another allowed base's tip is refused like any stale one.
+VALIDATION_BASES = ("dev", "dev-soft-core")
 RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: The literal ``runs-on`` labels a candidate job may name; act maps each one
 #: to RUNNER_IMAGE (#784). The workflows pin ``ubuntu-24.04``: hosted
@@ -854,16 +863,35 @@ def query_pull_request(number: int, repository: str) -> PullRequest:
     return PullRequest.from_json(parsed)
 
 
+def require_validation_base_ref(pr: PullRequest) -> str:
+    """The PR's base ref when it is on the VALIDATION_BASES allow-list; any other base is a Refusal.
+
+    Exact string membership, never a prefix or pattern: the ref is
+    interpolated into the remote lookup and the fetch refspec, so each of
+    those call sites re-asserts it here rather than trusting an earlier call.
+    """
+    if pr.base_ref not in VALIDATION_BASES:
+        raise Refusal(
+            f"pull request #{pr.number} targets {pr.base_ref}, not one of "
+            f"{', '.join(VALIDATION_BASES)}"
+        )
+    return pr.base_ref
+
+
+def base_fetch_refs(run: ValidatedRun) -> tuple[str, str]:
+    """(fetch refspec, tracking ref) for the run's own base, and no other base."""
+    base_ref = require_validation_base_ref(run.pr)
+    tracking = f"refs/remotes/origin/{base_ref}"
+    return f"refs/heads/{base_ref}:{tracking}", tracking
+
+
 def validate_pull_request(pr: PullRequest, repository: str) -> None:
-    """Refuse a PR that is not open, does not target dev, is cross-repository, or misreports its URL."""
+    """Refuse a PR that is not open, is off the base allow-list, is cross-repository, or misreports its URL."""
     if not REPOSITORY_RE.fullmatch(repository):
         raise Refusal(f"invalid repository name: {repository!r}")
     if pr.state != "OPEN":
         raise Refusal(f"pull request #{pr.number} is {pr.state}, not OPEN")
-    if pr.base_ref != DEFAULT_BASE:
-        raise Refusal(
-            f"pull request #{pr.number} targets {pr.base_ref}, not {DEFAULT_BASE}"
-        )
+    require_validation_base_ref(pr)
     if pr.cross_repo or pr.head_repo != repository:
         raise Refusal(
             f"pull request #{pr.number} has untrusted head repository "
@@ -1056,10 +1084,7 @@ def resolve_validation_base(
     """
     if not REPOSITORY_RE.fullmatch(repository):
         raise Refusal(f"invalid repository name: {repository!r}")
-    if pr.base_ref != DEFAULT_BASE:
-        raise Refusal(
-            f"pull request #{pr.number} targets {pr.base_ref}, not {DEFAULT_BASE}"
-        )
+    require_validation_base_ref(pr)
     live = query_tip(repository, pr.base_ref)
     if not SHA_RE.fullmatch(live):
         raise Refusal(
@@ -1310,11 +1335,13 @@ def validate_trusted_runner(
     head, dirty, replacements = state(ROOT)
     if replacements:
         raise Refusal(
-            "trusted runner worktree has replacement refs; use a clean dev worktree"
+            "trusted runner worktree has replacement refs; use a clean "
+            f"{run.pr.base_ref} worktree"
         )
     if dirty:
         raise Refusal(
-            "trusted runner worktree is dirty; invoke the exact clean remote dev copy"
+            "trusted runner worktree is dirty; invoke the exact clean remote "
+            f"{run.pr.base_ref} copy"
         )
     if head != run.validation_base:
         raise Refusal(
@@ -1851,6 +1878,7 @@ def materialize_remote_head(
     """Fetch the public same-repository refs into a new credential-free repo."""
     pr = run.pr
     repository = run.repository
+    base_refspec, base_tracking = base_fetch_refs(run)
     checkout = layout.checkout
     checkout.mkdir(parents=True)
     env = git_environment(layout.home)
@@ -1877,7 +1905,7 @@ def materialize_remote_head(
             "--force",
             "--no-tags",
             "origin",
-            f"refs/heads/{DEFAULT_BASE}:refs/remotes/origin/{DEFAULT_BASE}",
+            base_refspec,
             f"refs/pull/{pr.number}/head:refs/remotes/origin/pr/{pr.number}",
         ],
         cwd=layout.root,
@@ -1886,7 +1914,7 @@ def materialize_remote_head(
     )
     fetched_base = git_capture(
         checkout,
-        ["rev-parse", f"refs/remotes/origin/{DEFAULT_BASE}^{{commit}}"],
+        ["rev-parse", f"{base_tracking}^{{commit}}"],
         home=layout.home,
         description="fetched base verification",
     )
@@ -7076,7 +7104,8 @@ def selftest_scope_event(
                 merge = scope_fixture_merge_checkout(repo, case)
                 hosted = scope_fixture_execute(repo, script, case.recorded, case.head, merge)
                 scope_fixture_git(repo, "checkout", "--quiet", "--detach", case.head)
-                scope_fixture_git(repo, "update-ref", "refs/remotes/origin/dev", resolved.validation_base)
+                scope_fixture_git(repo, "update-ref", f"refs/remotes/origin/{payload['base']['ref']}",
+                                  resolved.validation_base)
                 replay = scope_fixture_execute(repo, script, payload["base"]["sha"],
                                  payload["head"]["sha"], case.head,
                                  inputs={"ACT": "true", "PR_BASE_REF": payload["base"]["ref"]})
@@ -8106,19 +8135,6 @@ def selftest_trusted_runner(
         and resolved.validation_base not in replaced_message
         and replaced_verified == [],
     )
-    #: the resolve targets refs/heads/<pr.base_ref> while the fetch targets
-    #: the refs/heads/<DEFAULT_BASE> constant ([R1] on PR #336). They are one
-    #: ref only because validate_pull_request pins the base ref, so the
-    #: coupling is pinned rather than left as prose. Scope, stated exactly
-    #: ([R2] measured it): this arm fires when DEFAULT_BASE itself moves; the
-    #: other half - a WIDENED accept-set in validate_pull_request - is caught
-    #: by the "non-dev pull request is refused" arm below. Between them the
-    #: two targets cannot diverge silently.
-    check(
-        "the fixture's validated base ref is the constant the fetch targets, "
-        "so the resolve and the fetch name one ref",
-        pr.base_ref == DEFAULT_BASE == "dev",
-    )
 
 
 def selftest_wiring_pins(tally: SelftestTally) -> None:
@@ -8221,6 +8237,215 @@ def selftest_remote_tip_lookup(tally: SelftestTally, fixture: SelftestFixture) -
     )
 
 
+def selftest_validation_base_fetch(tally: SelftestTally, fixture: SelftestFixture) -> None:
+    """Arms: each allowed base resolves and fetches only its own live tip."""
+    check = tally.check
+    refused = tally.refused
+    head = fixture.head
+    repository = fixture.repository
+    raw = fixture.raw
+    pr = fixture.pr
+    live_tip = fixture.live_tip
+    soft_pr = PullRequest.from_json({**raw, "baseRefName": "dev-soft-core"})
+    queried: list[str] = []
+    soft_run = resolve_validation_base(
+        soft_pr,
+        repository,
+        query_tip=lambda repo, ref: (queried.append(ref), live_tip)[1],
+        emit=lambda _note: None,
+    )
+    check(
+        "a dev-soft-core pull request resolves the live tip of its own base, "
+        "looked up once",
+        queried == ["dev-soft-core"] and soft_run.validation_base == live_tip,
+    )
+    check(
+        "the fetch names only the pull request's own base: dev-soft-core",
+        base_fetch_refs(soft_run)
+        == (
+            "refs/heads/dev-soft-core:refs/remotes/origin/dev-soft-core",
+            "refs/remotes/origin/dev-soft-core",
+        ),
+    )
+    dev_run = resolve_validation_base(
+        pr, repository, query_tip=lambda _repo, _ref: live_tip, emit=lambda _note: None
+    )
+    check(
+        "the fetch names only the pull request's own base: dev",
+        base_fetch_refs(dev_run)
+        == (
+            "refs/heads/dev:refs/remotes/origin/dev",
+            "refs/remotes/origin/dev",
+        ),
+    )
+    refused(
+        "the fetch re-checks the base ref it interpolates",
+        lambda: base_fetch_refs(
+            replace(dev_run, pr=replace(pr, base_ref="main"))
+        ),
+    )
+    check(
+        "ls-remote reply parsing selects the exact dev-soft-core ref, not dev",
+        parse_ls_remote_tip(
+            f"{head}\trefs/heads/dev\n{live_tip}\trefs/heads/dev-soft-core\n",
+            "dev-soft-core",
+        )
+        == live_tip,
+    )
+
+
+def selftest_validation_base_trust(
+    tally: SelftestTally,
+    fixture: SelftestFixture,
+) -> None:
+    """Arms: the trusted worktree must sit at the live tip of the PR's own base, with two distinct base tips."""
+    check = tally.check
+    pr = fixture.pr
+    installed_runner_relative = (
+        pathlib.Path(__file__).resolve().relative_to(ROOT).as_posix()
+    )
+    #: The resolve and the fetch both read pr.base_ref through
+    #: require_validation_base_ref (the fetch itself is driven in
+    #: selftest_materialized_base_fetch). What remains is the trusted
+    #: worktree: it must sit at the live tip of the PR's OWN base. The two
+    #: bases are modelled with DISTINCT tips, so a worktree at the other
+    #: allowed base's tip is refused for being that tip, not merely stale.
+    dev_tip, soft_tip = "6" * 40, "7" * 40
+    dev_run = resolve_validation_base(
+        pr, fixture.repository, query_tip=lambda _repo, _ref: dev_tip, emit=lambda _note: None
+    )
+    soft_run = resolve_validation_base(
+        replace(pr, base_ref="dev-soft-core"),
+        fixture.repository,
+        query_tip=lambda _repo, _ref: soft_tip,
+        emit=lambda _note: None,
+    )
+    for run, own, other, other_name in (
+        (soft_run, soft_tip, dev_tip, "dev"),
+        (dev_run, dev_tip, soft_tip, "dev-soft-core"),
+    ):
+        name = run.pr.base_ref
+        message, verified = trusted_runner_message(run, other)
+        check(
+            f"a {name} run refuses a trusted worktree at the {other_name} tip, "
+            "naming both tips and its own base, before any bytes are read",
+            message is not None
+            and other in message
+            and own in message
+            and name in message
+            and verified == [],
+        )
+        accepted, seen = trusted_runner_message(run, own)
+        check(
+            f"a {name} run accepts a trusted worktree at the {name} tip and "
+            "verifies the runner bytes at that tip",
+            accepted is None
+            and seen
+            == [
+                (ROOT, own, installed_runner_relative),
+                (ROOT, "state", "state"),
+            ],
+        )
+    check(
+        "the dirty refusal names the run's own base",
+        "dev-soft-core"
+        in (trusted_runner_message(soft_run, dev_tip, dirty="M x")[0] or ""),
+    )
+
+
+class StopAfterFetchedRefs(Exception):
+    """Ends a recorded materialization once its fetched refs were accepted."""
+
+
+def materialize_fetch_probe(
+    run: ValidatedRun, remote_tips: Mapping[str, str]
+) -> tuple[str | None, list[list[str]]]:
+    """(refusal text or None, recorded git argv) for the real materialize_remote_head.
+
+    Git is recorded, not run. The fetch creates only the tracking refs its
+    refspecs name, from `remote_tips` (remote ref -> SHA); a rev-parse of a
+    ref that was not fetched is a Refusal, as in real Git. The probe stops
+    at the first command after the fetched-ref check.
+    """
+    calls: list[list[str]] = []
+    fetched: dict[str, str] = {}
+
+    def recorded_capture(command: Sequence[str], **_kwargs: object) -> str:
+        """Record one git argv and answer the fetch and rev-parse steps."""
+        argv = list(command)
+        calls.append(argv)
+        if "fetch" in argv:
+            for spec in argv[argv.index("origin") + 1:]:
+                source, _, destination = spec.partition(":")
+                if source.startswith("refs/pull/"):
+                    fetched[destination] = run.pr.head_sha
+                elif source in remote_tips:
+                    fetched[destination] = remote_tips[source]
+        elif "rev-parse" in argv:
+            ref = argv[-1].removesuffix("^{commit}")
+            if ref not in fetched:
+                raise Refusal(f"recorded git: {ref} was not fetched")
+            return fetched[ref]
+        elif "ls-tree" in argv:
+            raise StopAfterFetchedRefs
+        return ""
+
+    with tempfile.TemporaryDirectory(prefix="act-ci-fetch-probe-") as raw:
+        root = pathlib.Path(raw)
+        layout = RunLayout(**{item.name: root / item.name for item in fields(RunLayout)})
+        with mock.patch.object(sys.modules[__name__], "capture", recorded_capture):
+            try:
+                materialize_remote_head(run, layout)
+            except StopAfterFetchedRefs:
+                return None, calls
+            except Refusal as exc:
+                return str(exc), calls
+    return "materialization completed past the probe", calls
+
+
+def selftest_materialized_base_fetch(tally: SelftestTally, fixture: SelftestFixture) -> None:
+    """Arms: the real materialization fetches, verifies and refuses on the PR's own base only."""
+    check = tally.check
+    pr = fixture.pr
+    dev_tip, soft_tip, moved = "6" * 40, "7" * 40, "8" * 40
+    for base, own in (("dev", dev_tip), ("dev-soft-core", soft_tip)):
+        run = resolve_validation_base(
+            replace(pr, base_ref=base), fixture.repository,
+            query_tip=lambda _repo, _ref, own=own: own, emit=lambda _note: None,
+        )
+        refspec = f"refs/heads/{base}:refs/remotes/origin/{base}"
+        for label, tips in (
+            ("distinct", {"refs/heads/dev": dev_tip, "refs/heads/dev-soft-core": soft_tip}),
+            ("equal", {"refs/heads/dev": own, "refs/heads/dev-soft-core": own}),
+        ):
+            outcome, calls = materialize_fetch_probe(run, tips)
+            fetches = [argv for argv in calls if "fetch" in argv]
+            check(
+                f"a {base} run with {label} base tips fetches exactly its own "
+                "base refspec beside the PR head",
+                len(fetches) == 1
+                and [spec for spec in fetches[0] if spec.startswith("refs/heads/")] == [refspec],
+            )
+            check(
+                f"a {base} run with {label} base tips verifies its own tracking "
+                "ref and is accepted",
+                outcome is None
+                and any(argv[-1] == f"refs/remotes/origin/{base}^{{commit}}" for argv in calls),
+            )
+        outcome, _calls = materialize_fetch_probe(
+            run, {"refs/heads/dev": moved, "refs/heads/dev-soft-core": moved}
+        )
+        check(
+            f"a {base} tip that moved before the fetch is refused naming "
+            "the base and both SHAs",
+            outcome is not None and base in outcome and own in outcome and moved in outcome,
+        )
+        check(
+            f"the {base} run's event payload names {base} as the base ref",
+            build_event(run)["pull_request"]["base"]["ref"] == base,
+        )
+
+
 def selftest_selection_and_metadata(tally: SelftestTally, fixture: SelftestFixture) -> None:
     """Arms: workflow selection, and the pull-request states and metadata that are refused."""
     check = tally.check
@@ -8254,11 +8479,48 @@ def selftest_selection_and_metadata(tally: SelftestTally, fixture: SelftestFixtu
         "non-open pull request is refused",
         lambda: validate_pull_request(PullRequest.from_json(closed_raw), repository),
     )
-    wrong_base = dict(raw)
-    wrong_base["baseRefName"] = "main"
+    def accepted(action: Callable[[], object]) -> bool:
+        """True when `action` returns without a Refusal."""
+        try:
+            action()
+        except Refusal:
+            return False
+        return True
+
+    check(
+        "the validation-base allow-list is exactly dev and dev-soft-core, "
+        "in that order",
+        VALIDATION_BASES == ("dev", "dev-soft-core"),
+    )
+    check(
+        "a pull request targeting dev-soft-core is accepted",
+        accepted(
+            lambda: validate_pull_request(
+                PullRequest.from_json({**raw, "baseRefName": "dev-soft-core"}),
+                repository,
+            )
+        ),
+    )
     refused(
-        "non-dev pull request is refused",
-        lambda: validate_pull_request(PullRequest.from_json(wrong_base), repository),
+        "a pull request targeting main, outside the allow-list, is refused",
+        lambda: validate_pull_request(
+            PullRequest.from_json({**raw, "baseRefName": "main"}), repository
+        ),
+    )
+    refused(
+        "a third base that merely extends an allowed name is refused",
+        lambda: validate_pull_request(
+            PullRequest.from_json(
+                {**raw, "baseRefName": "dev-soft-core-optimisation"}
+            ),
+            repository,
+        ),
+    )
+    refused(
+        "a base that is a prefix of an allowed name is refused",
+        lambda: validate_pull_request(
+            PullRequest.from_json({**raw, "baseRefName": "dev-soft"}), repository
+        ),
     )
     malformed = dict(raw)
     malformed["headRefOid"] = "short"
@@ -16704,6 +16966,9 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
         lambda: ValidatedRun(pr, repository, "not-a-sha"),
     )
     selftest_remote_tip_lookup(tally, fixture)
+    selftest_validation_base_fetch(tally, fixture)
+    selftest_validation_base_trust(tally, fixture)
+    selftest_materialized_base_fetch(tally, fixture)
     selftest_selection_and_metadata(tally, fixture)
 
     docker = selftest_run_directory_stages(tally, pr)
