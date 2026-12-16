@@ -327,6 +327,12 @@ struct aecp_config {
 	// 7.4.43; #871): it polls aecp_reboot_due, then fires its reset port.
 	// Without one, REBOOT is NOT_IMPLEMENTED, as before.
 	bool reboot;
+	// The platform applies a STREAM_PORT_OUTPUT's map edit while its stream
+	// runs (Milan v1.2 5.3.9.1). GET_MILAN_INFO then sets
+	// TALKER_DYNAMIC_MAPPINGS_WHILE_RUNNING (Table 5.20), and an edit is not
+	// refused because its stream is streaming (5.4.2.27, 5.4.2.28). Without it,
+	// such an edit is BAD_ARGUMENTS, as before.
+	bool maps_while_running;
 };
 // IDENTIFY_NOTIFICATION (IEEE 1722.1-2021 7.4.39, 7.5.1; Milan v1.2 5.4.5.4): sent to the Identification
 // Notifications address (Table B.1) with the controller_entity_id of Table 7-180, three copies
@@ -336,6 +342,8 @@ struct aecp_config {
 #define AECP_IDENTIFY_COPIES 3u
 #define AECP_IDENTIFY_COPY_MS 150u
 #define AECP_IDENTIFY_REPEAT_MS 1000u
+// GET_MILAN_INFO's features_flags bit for maps_while_running (Milan v1.2 Table 5.20)
+#define AECP_TALKER_MAPS_WHILE_RUNNING 0x00000002u
 struct aecp {
 	struct aecp_config cfg;
 	const struct aecp_ports *ports;

@@ -165,7 +165,7 @@ struct Core : testing::Test {
         maps[0]={14,0,0,8,input.data(),0,input.size(),nullptr,0};
         maps[1]={15,0,0,8,output.data(),0,output.size(),nullptr,0};
         cfg={ENTITY,{MAC,MAC+1},AECP_TEST_INTERFACES,&model,maps.data(),maps.size(),events.data(),latency.data(),
-             nullptr,0u,nullptr,false};
+             nullptr,0u,nullptr,false,false};
         ASSERT_TRUE(aecp_init(&a,&cfg,&ports));aecp_open(&a);
     }
     aecp_descriptor& desc(unsigned type,unsigned index=0) {
@@ -3232,6 +3232,27 @@ TEST_F(Core, OutputMappingsHaveOneGlobalOwner)
     other[2].configuration=1;ask(44,b);EXPECT_EQ(other[1].count,1u);
     other[2].configuration=0;put(b,10,2,2);put(b,12,2,2);ask(44,b);EXPECT_EQ(other[1].count,2u);
     observations=false;put(b,10,3,2);put(b,12,3,2);ask(44,b,7);
+}
+
+// A platform that applies an output map edit while its stream runs states it (aecp_config.maps_while_running; Milan
+// v1.2 5.3.9.1): GET_MILAN_INFO sets TALKER_DYNAMIC_MAPPINGS_WHILE_RUNNING (Table 5.20), and the edit of a streaming
+// output is taken without a running check (5.4.2.27). Without it, the edit is refused and features_flags is 0.
+TEST_F(Core, MapsWhileRunningAreStatedAndTaken)
+{
+    auto info=[this]{
+        Bytes body={0xc5,0x0a,0xc1,0,0,0,0,0};auto p=command(0x001b,body,CTLR,0,6);
+        sent.clear();aecp_rx(&a,0,p.data(),p.size());drain();
+        return sent.size()==1u?get(sent.front().second,50,4):~0ull;
+    };
+    auto b=target(15,0,16);put(b,4,1,2);put(b,10,1,2);put(b,12,1,2);
+    streaming=true;
+    ask(44,b,7);EXPECT_EQ(maps[1].count,0u)<<"without maps_while_running an edit of a streaming output is refused";
+    EXPECT_EQ(info(),0u)<<"without maps_while_running GET_MILAN_INFO's features_flags is 0";
+    a.cfg.maps_while_running=true;briefs.clear();
+    ask(44,b);EXPECT_EQ(maps[1].count,1u)<<"with maps_while_running the edit of a streaming output is taken";
+    EXPECT_TRUE(briefs.empty())<<"with maps_while_running the edit makes no running check";
+    EXPECT_EQ(info(),AECP_TALKER_MAPS_WHILE_RUNNING)
+        <<"with maps_while_running GET_MILAN_INFO sets TALKER_DYNAMIC_MAPPINGS_WHILE_RUNNING";
 }
 
 TEST_F(Core, SavedValuesRejectWrongFieldsAndDamagedDescriptors)
