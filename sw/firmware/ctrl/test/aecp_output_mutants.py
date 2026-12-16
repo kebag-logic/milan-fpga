@@ -47,7 +47,9 @@ ROWS = (
     ('output-registering-failed-without-a-listener', APP, FAILED,
      '\tv->flags |= i == NULL || !i->registered[index] ? 0x40u : 0u;\n',
      (TEST, 'the face\'s flags, and no REGISTERING_FAILED with no Listener')),
-    ('output-registering-without-a-listener', APP, EX, '\tv->flags_ex = 1u;\n',
+    # REGISTERING whatever SRP registers; `listening` stays read, as REGISTERING_FAILED no longer reads it (#954),
+    # so the defect compiles
+    ('output-registering-without-a-listener', APP, EX, '\t(void)listening;\n\tv->flags_ex = 1u;\n',
      (TEST, 'no REGISTERING with no Listener'),
      (TEST, 'both clear once the Listener leaves')),
     # interface 0, as the descriptor's AVB interface is at every shape, for the one the output's Talker is declared on:
