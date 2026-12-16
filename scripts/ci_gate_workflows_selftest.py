@@ -470,7 +470,7 @@ def docs_builder_controls(identity: tuple[str, str], names: list[str], reference
     assert flags == ["--require-rv32"]
     rv32 = REQUIRED["--require-rv32"][0]
     docs = builder_receipts(identity, names, tuple(flags))
-    assert union(docs, *identity, flags, names)["requirements"] == {"--require-rv32": [rv32]}
+    assert union(docs, *identity, flags, names)["requirements"] == {"--require-rv32": list(REQUIRED["--require-rv32"])}
     # Without --require-elaboration a LiteX or toolchain skip is a recorded
     # NOT RUN row, as in the unsharded docs run; with it, the union refuses.
     skip = copy.deepcopy(docs)
@@ -482,8 +482,9 @@ def docs_builder_controls(identity: tuple[str, str], names: list[str], reference
     refused("toolchain skip under the elaboration command", elaborate, "toolchain skip")
     unjudged = builder_receipts(identity, names, ())
     refused("docs RV32 gate in a leg without --require-rv32", [unjudged[0], docs[1]], rv32, flags=flags)
-    refused("docs leg without its command's --require-rv32", [docs[0], unjudged[1]], "leg 1: requirement flags",
-            flags=flags)
+    # leg 1 holds the host profile's RV32 gate (#983), so the owners refuse it before the flags comparison does
+    refused("docs leg without its command's --require-rv32", [docs[0], unjudged[1]],
+            REQUIRED["--require-rv32"][1] + " ran only in a leg without the flag", flags=flags)
     extra = builder_receipts(identity, names, tuple(REQUIRED))
     refused("docs leg with a requirement its command lacks", [docs[0], extra[1]], "leg 1: requirement flags",
             flags=flags)
