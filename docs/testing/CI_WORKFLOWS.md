@@ -2426,11 +2426,13 @@ unpredictable ownership token as a container label, never bind-mounts the
 operator's worktree, and supplies no privileged flag. Candidate workflow code
 consequently runs only in the disposable job boundary.
 
-Every local job gets an exclusive CPU range, carved from one booked pool.
+Every local job gets a CPU range that no other job of the run shares, carved from one booked pool.
 The manager books the pool through `--cpu-ranges`, one or more disjoint ranges.
 For example, `8-63` books one pool of 56 CPUs, and `8-15,16-23` one of 16.
 This example is not a host allocation table.
-The manager prevents overlap with other host work.
+The manager refuses a pool that another launcher taking part in its booking already holds.
+It cannot certify that no other host work runs there: a launcher outside that booking can still start on a booked CPU.
+That affects timing, never what the run proves about its own placements.
 A pool holds at most `REPLAY_CPU_LIMIT=64` CPUs, the four ranges of sixteen booked before #873.
 Each booked range starts and ends on a two-CPU boundary, so every booked CPU can hold a job.
 The pool must hold at least one range of every job class's width, aligned to that width.
@@ -2462,9 +2464,16 @@ Its job key must be its own leg's, and its class the one the runner gave that ke
 Exactly one verified container must show that container's reserved range, class and cap.
 Every verified container must have a reservation.
 A leg that started or succeeded with no reservation, or was reserved but never concluded, or concluded twice, fails the audit too.
+Every leg the selected workflows plan must conclude exactly once.
+The runner derives those legs from the workflow text, never from what act reports: one per job, or one per row of a matrix of literal string or integer values.
+A matrix it cannot plan that way refuses the run.
+A leg that succeeded needs exactly one start and one reservation; a leg skipped before its container has neither.
+A selected workflow whose trigger excludes the event concludes nothing, so the run is refused and no workflow passes.
+Each selected workflow needs a `name:` that no other selected workflow has, since act names each leg by it.
 A run that failed keeps its `FAILED` verdict; its unproven placements are still recorded.
 When the audit or the slot's memory accounting refuses a run, the run still writes its execution log, `cpu-placements.json`, `slot-memory.json` and, where it can, its manifest, then reports every refusal.
 `cpu-placements.json` retains the pool, the classes, the run's job-to-class mapping and each table entry that fell back to heavy with its reason.
+It also retains each selected workflow's file and every leg the run planned.
 It also retains each container's name, range, class and cap, each reservation's coverage, the OOM kills, inspection problems, and the peak jobs, CPUs and memory caps held at once.
 `slot-memory.json` retains an isolated slot's memory accounting, whether an OOM invalidated it, the job memory budget and each class's cap.
 CPU observations remain outside the canonical manifest comparison.
@@ -2562,9 +2571,13 @@ New steps, matrix legs, a changed timeout or a changed workflow-level default ma
 The runner prints each fallback with its reason, and `cpu-placements.json` keeps them.
 The dispatcher receives only the resulting mapping, and the audit checks each reservation against it.
 The self-test requires every entry to have a class or a recorded fallback, and plants each kind of change.
+A run requires the same of its binding: each table entry of a selected workflow is either earned, with exactly its table class, or a fallback, never both and never neither.
+Any other binding fails the audit, so a job that fell back is never accepted at a narrow class.
 An entry that falls back on the shipping workflows is a note, not a failure, so a pull request may change a narrowed job.
 That job runs heavy until its digest is refreshed.
 `python3 scripts/act_ci.py --job-class-policy` prints the classes, the budget and, for each entry, its class, its recorded digest and the current one.
+For each workflow it also prints the classes its jobs earn, the fallbacks and every leg it plans.
+With `--worktree` it reads another checkout's workflows, as a run reads the candidate's; it only reads the files.
 A digest is refreshed only together with a new measurement of that job; otherwise the entry is removed.
 Each container's memory cap is also its swap cap, so it has no additional swap.
 A class's width is 2, 4, 8 or 16 CPUs and its cap 1 to 8 GiB; anything else is refused.

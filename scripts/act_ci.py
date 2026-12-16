@@ -4820,17 +4820,39 @@ class JobClassBinding:
     class; `fallbacks` maps a table entry's key to why its job runs heavy.
     `files` maps each selected workflow's `name:` to its file name, and
     `jobs` each file name to its job IDs: a scheduler row's leg is resolved
-    from these, never from a key the row itself carries.
+    from these, never from a key the row itself carries. `legs` is every leg
+    the selected workflows plan, each of which must conclude (planned_legs).
     """
 
     class_of: Mapping[str, str] = field(default_factory=dict)
     fallbacks: Mapping[str, str] = field(default_factory=dict)
     files: Mapping[str, str] = field(default_factory=dict)
     jobs: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    legs: frozenset[tuple[str, str, str]] = frozenset()
 
     def expected(self, key: str) -> str:
-        """The class the trusted table gives the job `key` in this run."""
-        return self.class_of.get(key, DEFAULT_JOB_CLASS)
+        """The class the trusted table gives the job `key` in this run: heavy for any entry that fell back."""
+        return DEFAULT_JOB_CLASS if key in self.fallbacks else self.class_of.get(key, DEFAULT_JOB_CLASS)
+
+    def problems(self) -> list[str]:
+        """Why this binding is not one partition of the table entries of its selected files, or nothing.
+
+        Each table entry of a selected workflow file is either earned, with
+        exactly its table class, or a fallback with its reason, never both and
+        never neither; no other key is either.
+        """
+        table = {f"{pathlib.PurePosixPath(WORKFLOWS[workflow]).name}/{job}": name
+                 for (workflow, job), (name, _digest) in JOB_CLASS_OF.items()}
+        applicable = {key for key in table if key.split("/", 1)[0] in self.jobs}
+        found = [f"job class: {key} is both earned and a fallback" for key in sorted(set(self.class_of)
+                                                                                       & set(self.fallbacks))]
+        found += [f"job class: {key} is neither earned nor a fallback"
+                  for key in sorted(applicable - set(self.class_of) - set(self.fallbacks))]
+        found += [f"job class: {key} is not a table entry of the selected workflows"
+                  for key in sorted((set(self.class_of) | set(self.fallbacks)) - applicable)]
+        found += [f"job class: {key} earns {name}, but the table gives {table.get(key)}"
+                  for key, name in sorted(self.class_of.items()) if key in table and table[key] != name]
+        return found
 
     def leg(self, row: Mapping[str, object]) -> tuple[str, str, str] | None:
         """Scheduler `row`'s leg, (workflow file, job ID, matrix JSON); None unless it is one planned job.
@@ -4886,24 +4908,62 @@ def job_digests(root: pathlib.Path, workflow: str) -> dict[str, str]:
     return digests
 
 
+def planned_legs(root: pathlib.Path, workflow: str) -> frozenset[tuple[str, str, str]]:
+    """Every leg `workflow` at `root` plans: (file, job ID, matrix JSON with its values' types), one per matrix row.
+
+    Derived from the workflow text alone, never from what act reports, so a
+    leg act never ran is still expected. Only literal string or integer axes
+    are planned, as the evidence collector plans them; anything else refuses.
+    """
+    import yaml
+    file = pathlib.PurePosixPath(WORKFLOWS[workflow]).name
+    load_workflow(root, WORKFLOWS[workflow])  # the sandbox's own parse first
+    try:
+        document = yaml.safe_load(read_workflow_text(root, WORKFLOWS[workflow]))
+    except yaml.YAMLError as exc:
+        raise Refusal(f"cannot plan workflow {workflow}: {exc}") from exc
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    if not isinstance(jobs, dict) or not jobs:
+        raise Refusal(f"workflow {workflow} has no jobs to plan")
+    legs = set()
+    for job_id, job in jobs.items():
+        strategy = job.get("strategy", {}) if isinstance(job, dict) else None
+        matrix = strategy.get("matrix", {}) if isinstance(strategy, dict) else None
+        if not isinstance(matrix, dict) or "include" in matrix or "exclude" in matrix or any(
+                not isinstance(values, list) or not values
+                or any(type(value) not in (str, int) or (isinstance(value, str) and "${{" in value)
+                       for value in values) for values in matrix.values()):
+            raise Refusal(f"{workflow}/{job_id}: its matrix is not literal string or integer axes, so its legs "
+                          "cannot be planned")
+        for values in itertools.product(*matrix.values()):
+            legs.add((file, str(job_id), json.dumps(dict(zip(matrix, values)), sort_keys=True, separators=(",", ":"))))
+    return frozenset(legs)
+
+
 def bind_job_classes(root: pathlib.Path, workflows: Sequence[str]) -> JobClassBinding:
     """Bind the run's plan at `root`: the table class only for a job whose definition is the reviewed one.
 
     The candidate names its jobs, so a key alone cannot earn a narrow class:
     new or changed work under a reviewed job ID runs heavy, and the reason is
-    kept for the evidence. Each workflow is parsed once.
+    kept for the evidence. Each selected workflow needs its own name, since
+    act's rows name a leg by it.
     """
     class_of: dict[str, str] = {}
     fallbacks: dict[str, str] = {}
     files: dict[str, str] = {}
     jobs: dict[str, frozenset[str]] = {}
+    legs: set[tuple[str, str, str]] = set()
     for workflow in workflows:
         file = pathlib.PurePosixPath(WORKFLOWS[workflow]).name
         mapping = load_workflow(root, WORKFLOWS[workflow])
+        legs |= planned_legs(root, workflow)
         defined = mapping.get("jobs")
         jobs[file] = frozenset(defined) if isinstance(defined, dict) else frozenset()
-        if isinstance(mapping.get("name"), str):
-            files[mapping["name"]] = file
+        name = mapping.get("name")
+        if not isinstance(name, str) or not name or name in files:
+            raise Refusal(f"workflow {workflow} needs a name no other selected workflow has: act names each leg "
+                          "`<workflow name>/<job name>`, so its legs could not be told apart")
+        files[name] = file
         entries = {job: entry for (name, job), entry in JOB_CLASS_OF.items() if name == workflow}
         digests = job_digests(root, workflow) if entries else {}
         for job, (name, digest) in entries.items():
@@ -4914,7 +4974,7 @@ def bind_job_classes(root: pathlib.Path, workflows: Sequence[str]) -> JobClassBi
                 fallbacks[key] = "its definition differs from the reviewed one"
             else:
                 class_of[key] = name
-    return JobClassBinding(class_of, fallbacks, files, jobs)
+    return JobClassBinding(class_of, fallbacks, files, jobs, frozenset(legs))
 
 
 def job_class_policy(root: pathlib.Path) -> dict[str, object]:
@@ -4932,10 +4992,21 @@ def job_class_policy(root: pathlib.Path) -> dict[str, object]:
     table = {f"{pathlib.PurePosixPath(WORKFLOWS[workflow]).name}/{job}": {
         "class": name, "digest": digest, "current_digest": current[workflow].get(job)}
         for (workflow, job), (name, digest) in sorted(JOB_CLASS_OF.items())}
+    workflows: dict[str, object] = {}
+    for workflow in WORKFLOWS:
+        try:
+            binding = bind_job_classes(root, (workflow,))
+        except Refusal as exc:
+            workflows[workflow] = {"refused": str(exc)}
+            continue
+        workflows[workflow] = {"file": pathlib.PurePosixPath(WORKFLOWS[workflow]).name,
+                               "names": dict(binding.files), "class_of": dict(binding.class_of),
+                               "fallbacks": dict(binding.fallbacks),
+                               "legs": [list(leg) for leg in sorted(binding.legs)]}
     return {"classes": {name: {"cpus": each.cpus, "memory_gib": each.memory_gib, "cap": each.container_memory}
                         for name, each in JOB_CLASSES.items()},
             "default_class": DEFAULT_JOB_CLASS, "memory_budget_gib": JOB_MEMORY_BUDGET_GIB,
-            "slot_memory_max": SLOT_MEMORY_MAX, "table": table}
+            "slot_memory_max": SLOT_MEMORY_MAX, "table": table, "workflows": workflows}
 
 
 def job_class_caps() -> str:
@@ -5861,6 +5932,8 @@ class JobCpuRanges:
                             for name, each in JOB_CLASSES.items()},
                 "class_of": {**binding.class_of, "*": DEFAULT_JOB_CLASS},
                 "class_fallbacks": dict(binding.fallbacks),
+                "workflow_files": dict(binding.files),
+                "planned_legs": [list(leg) for leg in sorted(binding.legs)],
                 "placements": self.placements, "coverage": self.coverage, "oom_kills": self.oom_kills,
                 "problems": self.problems, "observed_peak_jobs": self.most_at_once,
                 "observed_peak_cpus": self.most_cpus, "observed_peak_memory_gib": self.most_memory_gib}
@@ -6170,7 +6243,10 @@ def placement_coverage(events: ReplayEvents, record: JobCpuRanges, binding: JobC
     and of its leg, and verified once on exactly its range, class and cap.
     Every verified container needs a reservation; every leg that started or
     succeeded needs one; every reserved leg needs exactly one conclusion. A
-    leg skipped before its container keeps no reservation. Sets
+    leg skipped before its container keeps no reservation. Every leg the
+    selected workflows plan (`binding.legs`) concludes exactly once: success
+    after one start and a reservation, skipped with neither; and the binding
+    must partition its table entries (`binding.problems`). Sets
     `record.coverage`, whose `verified` is true only for a fully proven leg.
     """
     problems: list[str] = []
@@ -6222,7 +6298,9 @@ def placement_coverage(events: ReplayEvents, record: JobCpuRanges, binding: JobC
     for name in verified:
         if name not in names:
             problems.append(f"container {name} was placed with no reservation")
-    started = {leg for row in events.starts if (leg := leg_of(row, "start")) is not None}
+    starts = [leg for row in events.starts if (leg := leg_of(row, "start")) is not None]
+    started = set(starts)
+    problems += [f"{leg[0]}/{leg[1]} {leg[2]}: started twice" for leg in sorted(started) if starts.count(leg) > 1]
     concluded: dict[tuple[str, str, str], str] = {}
     for row in events.conclusions:
         leg = leg_of(row, "conclusion")
@@ -6237,7 +6315,18 @@ def placement_coverage(events: ReplayEvents, record: JobCpuRanges, binding: JobC
         problems.append(f"{leg[0]}/{leg[1]} {leg[2]}: ran with no reserved placement")
     for leg in sorted(set(reserved) - set(concluded)):
         problems.append(f"{leg[0]}/{leg[1]} {leg[2]}: reserved, but never concluded")
-    return problems
+    # Every leg the selected workflows plan concludes: success only after it started and was reserved,
+    # skipped only without either. A workflow its event never triggers concludes nothing, so it cannot pass.
+    for leg in sorted(binding.legs - set(concluded)):
+        problems.append(f"{leg[0]}/{leg[1]} {leg[2]}: planned, but never concluded")
+    for leg, result in sorted(concluded.items()):
+        if leg not in binding.legs:
+            problems.append(f"{leg[0]}/{leg[1]} {leg[2]}: concluded, but no selected workflow plans this leg")
+        elif result == "success" and leg not in started:
+            problems.append(f"{leg[0]}/{leg[1]} {leg[2]}: succeeded without starting")
+        elif result == "skipped" and (leg in started or leg in reserved):
+            problems.append(f"{leg[0]}/{leg[1]} {leg[2]}: concluded skipped after it started or was reserved")
+    return binding.problems() + problems
 
 
 def workflow_selection(layout: RunLayout, workflows: Sequence[str]) -> pathlib.Path:
@@ -7452,6 +7541,58 @@ class PlantedRun:
     commands: list[list[str]] = field(default_factory=list)
     #: Why manifest collection refuses, if it does.
     manifest_refusal: str | None = None
+    #: Whether act also concludes skipped every planned leg no planted line
+    #: names, as a real run's log does; False leaves them unconcluded.
+    conclude_rest: bool = True
+
+
+def concluded_skipped(binding: JobClassBinding, rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
+    """A skipped conclusion, as act prints one, for each leg `binding` plans that no row of `rows` names."""
+    names = {file: name for name, file in binding.files.items()}
+    named = {leg for row in rows if (leg := binding.leg(row)) is not None}
+    return [{"job": f"{names[file]}/{job_id}", "jobID": job_id, "matrix": json.loads(matrix), "jobResult": "skipped"}
+            for file, job_id, matrix in sorted(binding.legs - named) if file in names]
+
+
+def planted_act(planted: PlantedRun, spawn_boundary: Callable[..., object]) -> dict[str, Callable[..., object]]:
+    """The binder, spawn boundary and act process of a workflow-control run, playing `planted`'s act.
+
+    act prints the planted scheduler lines through the run's own observer and
+    exits with the planted status. The run's binding (whichever binder is in
+    force) is kept, so every planned leg no line names is concluded skipped
+    unless `planted.conclude_rest` is False.
+    """
+    binder = getattr(sys.modules[__name__], "bind_job_classes")
+    bound: list[JobClassBinding] = []
+
+    def binds_and_keeps(*args: object) -> JobClassBinding:
+        """The run's own binding, kept to conclude its unnamed legs."""
+        bound.append(binder(*args))
+        return bound[-1]
+
+    def scheduler_lines() -> list[dict[str, object]]:
+        """The planted lines, then a skipped conclusion for each planned leg they leave unnamed."""
+        rest = concluded_skipped(bound[-1], planted.scheduler) if bound and planted.conclude_rest else []
+        return [*planted.scheduler, *rest]
+
+    def exits_as_planted(command: Sequence[str], **kwargs: object) -> int:
+        """The faked spawn boundary, act's planted scheduler lines through the run's own observer, then its status."""
+        spawn_boundary(command, **kwargs)
+        planted.commands.append(list(command))
+        seams = kwargs.get("seams")
+        if scheduler_lines() and isinstance(seams, SpawnSeams):
+            seams.run_process(command)
+        return planted.act_returncode
+
+    def prints_planted_lines(argv: Sequence[str], *, seams: ProcessSeams, **_kwargs: object) -> object:
+        """act's stdout: each planted scheduler line, observed as the real stream is."""
+        for line in scheduler_lines():
+            if seams.observe is not None:
+                seams.observe(json.dumps(line) + "\n")
+        return docker_completed(list(argv))
+
+    return {"bind_job_classes": binds_and_keeps, "execute_act_boundary": exits_as_planted,
+            "run_act_process": prints_planted_lines}
 
 
 def run_workflow_control(
@@ -7488,25 +7629,7 @@ def run_workflow_control(
     )
     spawn_boundary = fakes["execute_act_boundary"]
     assert callable(spawn_boundary)
-
-    def exits_as_planted(command: Sequence[str], **kwargs: object) -> int:
-        """The faked spawn boundary, act's planted scheduler lines through the run's own observer, then its status."""
-        spawn_boundary(command, **kwargs)
-        planted.commands.append(list(command))
-        seams = kwargs.get("seams")
-        if planted.scheduler and isinstance(seams, SpawnSeams):
-            seams.run_process(command)
-        return planted.act_returncode
-
-    def prints_planted_lines(argv: Sequence[str], *, seams: ProcessSeams, **_kwargs: object) -> object:
-        """act's stdout: each planted scheduler line, observed as the real stream is."""
-        for line in planted.scheduler:
-            if seams.observe is not None:
-                seams.observe(json.dumps(line) + "\n")
-        return docker_completed(list(argv))
-
-    fakes["execute_act_boundary"] = exits_as_planted
-    fakes["run_act_process"] = prints_planted_lines
+    fakes.update(planted_act(planted, spawn_boundary))
     fakes["job_cpu_range_monitor"] = cpu_range_monitor_stand_in(
         log, planted.cpu_outcomes, planted.cpu_problems, planted.placements,
         events=planted.monitor_events, inspected=planted.inspected,
@@ -7608,6 +7731,15 @@ def selftest_placement_coverage(tally: SelftestTally, resolved: ValidatedRun, sh
          [*g0, *scheduler_leg("docs/g1", "docs-gates-1", **{**light, "classKey": "docs.yml/docs-gates-1"})],
          shown_light, "was reserved 2 times"),
         ("a verified container with no reservation", [], shown_light, "placed with no reservation"),
+        ("a successful leg whose start row is missing", [reservation, conclusion], shown_light,
+         "docs.yml/docs-gates-0 {}: succeeded without starting"),
+        ("a leg that started twice", [start, *g0], shown_light, "docs.yml/docs-gates-0 {}: started twice"),
+        ("a placed leg that then concluded skipped", [start, reservation, {**conclusion, "jobResult": "skipped"}],
+         shown_light, "docs.yml/docs-gates-0 {}: concluded skipped after it started or was reserved"),
+        ("a leg reserved, never started, and concluded skipped", [reservation, {**conclusion, "jobResult": "skipped"}],
+         shown_light, "docs.yml/docs-gates-0 {}: concluded skipped after it started or was reserved"),
+        ("a matrix leg the workflow does not plan", [{**row, "matrix": {"n": 1}} for row in g0], shown_light,
+         "docs.yml/docs-gates-0 {\"n\":1}: concluded, but no selected workflow plans this leg"),
     )
     for label, lines, shown, refusal in cases:
         rc, message, output, _log, _leased = placement_control(resolved, shipping_root,
@@ -7620,24 +7752,69 @@ def selftest_placement_coverage(tally: SelftestTally, resolved: ValidatedRun, sh
         resolved, shipping_root,
         PlantedRun(act_returncode=1, scheduler=scheduler_leg("docs/g2", "docs-gates-2", "failure")))
     tally.check("a failed run with an unproven placement keeps its failure verdict", rc == RC_FAILED and message == "")
+    selftest_planned_conclusions(tally, resolved, shipping_root)
     selftest_placement_evidence(tally, resolved, shipping_root)
 
 
+def selftest_planned_conclusions(tally: SelftestTally, resolved: ValidatedRun, shipping_root: pathlib.Path) -> None:
+    """Arms: a planned leg that never concludes, or a binding that is not one partition of the table, refuses."""
+    light = {"cpuRange": "0-1", "jobClass": "light", "memoryGiB": 2, "container": "act-a",
+             "classKey": "docs.yml/docs-gates-0"}
+    shown_light = {"a" * 64: {"cpus": "0-1", "class": "light", "memory_gib": 2, "container": "act-a"}}
+    g0 = scheduler_leg("docs/g0", "docs-gates-0", **light)
+    docs_skipped = [{"job": f"docs/g{n}", "jobID": f"docs-gates-{n}", "matrix": {}, "jobResult": "skipped"}
+                    for n in (1, 2, 3)]
+    for label, lines, missing in (
+            ("act ran no leg at all, as for workflows their trigger excludes", [], "docs.yml/docs-gates-0 {}"),
+            ("act ran docs but no leg of elaborate, a workflow its trigger excludes", [*g0, *docs_skipped],
+             "elaborate.yml/elaborate {}"),
+            ("one planned docs leg never concluded", [*g0, *docs_skipped[:2]], "docs.yml/docs-gates-3 {}")):
+        rc, message, output, _log, _leased = placement_control(
+            resolved, shipping_root, PlantedRun(scheduler=lines, placements=shown_light if lines else {},
+                                                conclude_rest=False))
+        tally.check(f"a run is refused, never a success for any workflow, when {label}",
+                    rc is None and message.startswith("CPU placement audit failed")
+                    and f"{missing}: planned, but never concluded" in message and "PASS" not in output)
+    fixture = PLACEMENT_FIXTURE_BINDING
+    for label, binding, refusal in (
+            ("earns an entry that also fell back", replace(fixture, fallbacks={
+                **fixture.fallbacks, "docs.yml/docs-gates-1": "x"}),
+             "docs.yml/docs-gates-1 is both earned and a fallback"),
+            ("drops a table entry from both", replace(fixture, fallbacks={
+                "docs.yml/docs-gates-3": "x"}), "elaborate.yml/elaborate-gates-0 is neither earned nor a fallback"),
+            ("earns a key the table does not hold", replace(fixture, class_of={
+                **fixture.class_of, "docs.yml/docs-gates-2": "light"}),
+             "docs.yml/docs-gates-2 is not a table entry of the selected workflows"),
+            ("earns a class the table does not give", replace(fixture, class_of={
+                **fixture.class_of, "docs.yml/docs-gates-1": "medium"}),
+             "docs.yml/docs-gates-1 earns medium, but the table gives light")):
+        rc, message, output, _log, _leased = placement_control(
+            resolved, shipping_root, PlantedRun(scheduler=g0, placements=shown_light), binding)
+        tally.check(f"a run whose binding {label} is refused, never a success",
+                    rc is None and message.startswith("CPU placement audit failed")
+                    and f"job class: {refusal}" in message and "PASS" not in output)
+
+
 #: The placement controls' binding. The fixture checkout's workflows are not the
-#: shipping ones, so it is fixed here: docs-gates-0 and -1 earn light, every
-#: other planned job is heavy (bind_job_classes has its own arms).
+#: shipping ones, so it is fixed here: docs-gates-0 and -1 earn light, the
+#: table's other entries for these files fall back, every other planned job
+#: is heavy (bind_job_classes has its own arms), and each job plans one leg.
 PLACEMENT_FIXTURE_BINDING = JobClassBinding(
-    {"docs.yml/docs-gates-0": "light", "docs.yml/docs-gates-1": "light"}, {},
+    {"docs.yml/docs-gates-0": "light", "docs.yml/docs-gates-1": "light"},
+    {"docs.yml/docs-gates-3": "its definition differs from the reviewed one",
+     "elaborate.yml/elaborate-gates-0": "the workflow has no such job"},
     {"docs": "docs.yml", "elaborate": "elaborate.yml"},
     {"docs.yml": frozenset({"docs-gates-0", "docs-gates-1", "docs-gates-2", "docs-gates-3"}),
-     "elaborate.yml": frozenset({"elaborate"})})
+     "elaborate.yml": frozenset({"elaborate"})},
+    frozenset({*(("docs.yml", f"docs-gates-{n}", "{}") for n in range(4)), ("elaborate.yml", "elaborate", "{}")}))
 
 
 def placement_control(
-    resolved: ValidatedRun, shipping_root: pathlib.Path, planted: PlantedRun
+    resolved: ValidatedRun, shipping_root: pathlib.Path, planted: PlantedRun,
+    binding: JobClassBinding = PLACEMENT_FIXTURE_BINDING,
 ) -> tuple[int | None, str, str, list[tuple[str, ...]], tuple[str, ...]]:
-    """run_workflow_control of `planted` under PLACEMENT_FIXTURE_BINDING, with no leftovers."""
-    with mock.patch.object(sys.modules[__name__], "bind_job_classes", lambda *_args: PLACEMENT_FIXTURE_BINDING):
+    """run_workflow_control of `planted` under `binding` (PLACEMENT_FIXTURE_BINDING), with no leftovers."""
+    with mock.patch.object(sys.modules[__name__], "bind_job_classes", lambda *_args: binding):
         return run_workflow_control(resolved, shipping_root, leftover_volumes=(), planted=planted)
 
 
@@ -7656,12 +7833,16 @@ def selftest_placement_evidence(tally: SelftestTally, resolved: ValidatedRun, sh
         evidence = pathlib.Path(directory)
         clean = PlantedRun(scheduler=g0, placements=shown_light, evidence_directory=evidence)
         control(clean)
-        proven = json.loads((evidence / "cpu-placements.json").read_text())["coverage"]
+        recorded = json.loads((evidence / "cpu-placements.json").read_text())
+        proven = recorded["coverage"]
         mapping = [word for command in clean.commands for word in command if word.startswith("MILAN_CI_JOB_CLASS_OF=")]
         drifted = PlantedRun(scheduler=scheduler_leg("docs/g0", "docs-gates-0", **{**light, "classKey": "x/y"}),
                              placements=shown_light, evidence_directory=evidence)
         control(drifted)
         unproven = json.loads((evidence / "cpu-placements.json").read_text())["coverage"]
+    tally.check("the evidence records the run's plan: each selected workflow's file by name, and every planned leg",
+                recorded["workflow_files"] == {"docs": "docs.yml", "elaborate": "elaborate.yml"}
+                and recorded["planned_legs"] == [list(leg) for leg in sorted(PLACEMENT_FIXTURE_BINDING.legs)])
     tally.check("the run's binding reaches act's dispatcher mapping, and the evidence marks a proven leg verified "
                 "with its leg identity, an unproven one not",
                 mapping == ["MILAN_CI_JOB_CLASS_OF=docs.yml/docs-gates-0=light,docs.yml/docs-gates-1=light,*=heavy"]
@@ -8525,7 +8706,16 @@ def selftest_job_classes(tally: SelftestTally, shipping_root: pathlib.Path) -> N
           == {f"{pathlib.PurePosixPath(WORKFLOWS[workflow]).name}/{job}": entry
               for (workflow, job), entry in JOB_CLASS_OF.items()}
           and all(re.fullmatch(r"[0-9a-f]{20}", str(entry["current_digest"])) for entry in policy["table"].values()))
+    check("the shipping binding is one partition of the table: no entry both earned and a fallback, none neither, "
+          "and the policy shows each workflow's binding with every leg it plans",
+          bound.problems() == []
+          and all(policy["workflows"][workflow]["legs"] == [list(leg) for leg in sorted(planned_legs(shipping_root,
+                                                                                                     workflow))]
+                  and policy["workflows"][workflow]["legs"]
+                  and set(policy["workflows"][workflow]["class_of"]) <= set(bound.class_of)
+                  for workflow in WORKFLOWS))
     selftest_job_class_binding(tally, shipping_root)
+    selftest_planned_legs(tally, shipping_root)
     out_of_range = (
         ((3, 2), "unsupported job class CPU width: 3; need 2 or 4 or 8 or 16"),
         ((6, 2), "unsupported job class CPU width: 6; need 2 or 4 or 8 or 16"),
@@ -8538,6 +8728,48 @@ def selftest_job_classes(tally: SelftestTally, shipping_root: pathlib.Path) -> N
     check("a class width that is not 2, 4, 8 or 16, a cap out of 1 to 8 GiB, or a value that is not an integer, "
           "is refused by name: " + "; ".join(repr(shape) for shape, _ in out_of_range),
           all(refusal_text(lambda shape=shape: JobClass(*shape)) == reason for shape, reason in out_of_range))
+
+
+def selftest_planned_legs(tally: SelftestTally, shipping_root: pathlib.Path) -> None:
+    """Arms: the legs a run must conclude come from the workflow text, typed, and anything unplannable refuses."""
+    shards = sorted(leg for leg in planned_legs(shipping_root, "rtl-full") if leg[1] == "yosys-shards")
+    tally.check("a shipping matrix plans one leg per row with its values' types, as act reports them",
+                len(shards) > 1 and all(isinstance(value, int) for leg in shards
+                                        for value in json.loads(leg[2]).values())
+                and ("docs.yml", "docs-gates-0", "{}") in planned_legs(shipping_root, "docs"))
+
+    def planned(text: str, *others: str) -> frozenset[tuple[str, str, str]] | str:
+        """planned_legs of docs written as `text` (and each other workflow as one of `others`), or the refusal."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            for workflow, body in zip(("docs", *("elaborate", "rtl-fast")[:len(others)]), (text, *others)):
+                (root / WORKFLOWS[workflow]).parent.mkdir(parents=True, exist_ok=True)
+                (root / WORKFLOWS[workflow]).write_text(body)
+            try:
+                if others:
+                    return str(sorted(bind_job_classes(root, ("docs", "elaborate", "rtl-fast")[:len(others) + 1])
+                                      .legs))
+                return planned_legs(root, "docs")
+            except Refusal as exc:
+                return str(exc)
+
+    job = "name: docs\non: push\njobs:\n  a:\n    runs-on: x\n    steps: [{run: 'true'}]\n"
+    tally.check("two axes plan their product, a string \"1\" and an integer 1 kept apart",
+                planned(job + "    strategy: {matrix: {n: [1, '1'], m: [x]}}\n")
+                == {("docs.yml", "a", '{"m":"x","n":1}'), ("docs.yml", "a", '{"m":"x","n":"1"}')})
+    for label, matrix in (("an include", "{n: [1], include: [{n: 2}]}"), ("an exclude", "{n: [1], exclude: [{n: 1}]}"),
+                          ("a scalar include", "{n: [1], include: [2]}"), ("a scalar exclude", "{exclude: [x]}"),
+                          ("an expression", "{n: ['${{ fromJSON(x) }}']}"), ("a non-list axis", "{n: 1}"),
+                          ("an empty axis", "{n: []}"), ("a float value", "{n: [1.5]}"),
+                          ("a whole-matrix expression", "'${{ fromJSON(x) }}'")):
+        tally.check(f"a matrix with {label} cannot be planned, so the run refuses",
+                    "its matrix is not literal string or integer axes" in str(
+                        planned(job + f"    strategy: {{matrix: {matrix}}}\n")))
+    tally.check("two selected workflows sharing a name, or one without a name, are refused: act's rows could not "
+                "tell their legs apart",
+                "needs a name no other selected workflow has" in str(planned(job, job))
+                and "needs a name no other selected workflow has" in str(planned(job, job.replace("docs", "elab"),
+                                                                                   job.replace("name: docs\n", ""))))
 
 
 def selftest_job_class_binding(tally: SelftestTally, shipping_root: pathlib.Path) -> None:
@@ -8633,6 +8865,11 @@ def selftest_job_class_binding(tally: SelftestTally, shipping_root: pathlib.Path
                 WorkflowPlan((), shipping_root, {}, (), True).job_classes == JobClassBinding()
                 and JobClassBinding().expected("docs.yml/docs-gates-0") == DEFAULT_JOB_CLASS
                 and unbound["MILAN_CI_JOB_CLASS_OF"] == f"*={DEFAULT_JOB_CLASS}")
+    both = JobClassBinding({"docs.yml/docs-gates-0": "light"}, {"docs.yml/docs-gates-0": differs}, {"docs": "docs.yml"},
+                           {"docs.yml": frozenset({"docs-gates-0"})})
+    tally.check("an entry that fell back is heavy even if it is also earned, and that binding is not a partition",
+                both.expected("docs.yml/docs-gates-0") == DEFAULT_JOB_CLASS
+                and "job class: docs.yml/docs-gates-0 is both earned and a fallback" in both.problems())
 
 
 def selftest_job_pool_arguments(tally: SelftestTally) -> None:
@@ -9812,7 +10049,8 @@ def drive_validation_with_actions(
         for workflow in ("docs", "elaborate"):
             path = layout.checkout / WORKFLOWS[workflow]
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(ACTION_FIXTURE_WORKFLOW, encoding="utf-8")
+            path.write_text(ACTION_FIXTURE_WORKFLOW.replace("name: actions", f"name: {workflow}", 1),
+                            encoding="utf-8")
         return layout.checkout
 
     @contextlib.contextmanager
@@ -9829,10 +10067,28 @@ def drive_validation_with_actions(
             toolcache_seeded=True,
         )
 
-    def act_for_actions(_command: Sequence[str], **_kwargs: object) -> int:
-        """An act stand-in that records the launch and passes."""
+    binder = bind_job_classes
+    bound: list[JobClassBinding] = []
+
+    def binds_and_keeps(*args: object) -> JobClassBinding:
+        """The run's own binding, kept so act can conclude its planned legs."""
+        bound.append(binder(*args))
+        return bound[-1]
+
+    def act_for_actions(command: Sequence[str], **kwargs: object) -> int:
+        """An act stand-in that records the launch, concludes every planned leg skipped and passes."""
         events.append("act")
+        seams = kwargs.get("seams")
+        if isinstance(seams, SpawnSeams):
+            seams.run_process(command)
         return 0
+
+    def prints_skipped(argv: Sequence[str], *, seams: ProcessSeams, **_kwargs: object) -> object:
+        """act's stdout: a skipped conclusion for each leg the run plans."""
+        for line in concluded_skipped(bound[-1], ()) if bound else ():
+            if seams.observe is not None:
+                seams.observe(json.dumps(line) + "\n")
+        return docker_completed(list(argv))
 
     def materialize_with_fake_git(
         layout: RunLayout, workflows: Sequence[str], **kwargs: object
@@ -9855,6 +10111,8 @@ def drive_validation_with_actions(
         temporary_docker_boundary=recording_boundary,
         allocate_tcp_port=lambda: 43211,
         execute_act_boundary=act_for_actions,
+        run_act_process=prints_skipped,
+        bind_job_classes=binds_and_keeps,
         job_cpu_range_monitor=cpu_range_monitor_stand_in([]),
         cleanup_owned_containers=lambda *_args, **_kwargs: 0,
         cleanup_act_job_volumes=lambda *_args, **_kwargs: [],
