@@ -123,6 +123,7 @@ func (gate *JobAdmission) Wrap(executor Executor) Executor {
 }
 
 // WrapJob reserves a container placement of `class` only for an actual matrix leg, never its group.
+// `class` is one this gate's Class returned, or the empty class of a token-only leg; any other is refused.
 // The placement is returned only after the leg, including its container cleanup, has ended.
 func (gate *JobAdmission) WrapJob(class JobClass, executor Executor) Executor {
 	return func(parent context.Context) error {
@@ -131,8 +132,8 @@ func (gate *JobAdmission) WrapJob(class JobClass, executor Executor) Executor {
 		defer stop()
 		defer cancel()
 		request := &admissionRequest{class: class, grant: make(chan JobPlacement, 1)}
-		if class.CPUs > 0 && gate.pool == nil {
-			return fmt.Errorf("job class %s needs CPUs from an admission with no CPU pool", class.Name)
+		if class != (JobClass{}) && gate.classes[class.Name] != class {
+			return fmt.Errorf("job class %+v is not one of this admission's classes", class)
 		}
 		gate.lock.Lock()
 		if err := gate.stopped(); err != nil {

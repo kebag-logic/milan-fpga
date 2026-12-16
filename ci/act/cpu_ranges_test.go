@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const testClasses = "light=2:2,heavy=8:8"
+const (
+	testClasses = "light=2:2,heavy=8:8"
+	testLabel   = "--label=org.example.owner=0123abcd"
+)
 
 func TestCPURangeRefusals(t *testing.T) {
 	for _, raw := range []string{"", "1-0", "0-15,12-23", "0-15,0-15", "-1-14", "00-15", "16-0", "0-15,", "8", "0-1024"} {
@@ -48,18 +51,56 @@ func TestCPURangeRefusals(t *testing.T) {
 	if _, err := NewPoolJobAdmission(context.Background(), 0, "8-63", "32", testClasses, "*=heavy"); err == nil {
 		t.Fatal("zero job limit accepted")
 	}
-	if _, _, err := JobCPUOptions(context.Background(), ""); err == nil {
+	if _, _, err := JobCPUOptions(context.Background(), testLabel); err == nil {
 		t.Fatal("unpinned creation accepted")
 	}
 	counted := NewJobAdmission(context.Background(), 1)
 	defer counted.Close()
-	ran := false
-	err := counted.WrapJob(JobClass{Name: "heavy", CPUs: 8, MemoryGiB: 8}, func(context.Context) error {
-		ran = true
-		return nil
+	pooled, err := NewPoolJobAdmission(context.Background(), 1, "8-15", "8", testClasses, "*=heavy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pooled.Close()
+	for _, refused := range []struct {
+		gate  *JobAdmission
+		class JobClass
+	}{
+		{counted, JobClass{"heavy", 8, 8}}, // a gate with no pool
+		{pooled, JobClass{"wide", 16, 8}},  // no class of this gate
+		{pooled, JobClass{"heavy", 8, 4}},  // a known name with another cap
+	} {
+		ran := false
+		err := refused.gate.WrapJob(refused.class, func(context.Context) error {
+			ran = true
+			return nil
+		})(context.Background())
+		if err == nil || ran {
+			t.Fatalf("admitted foreign class %+v", refused.class)
+		}
+	}
+}
+
+// TestCPUOptionsOnlyOwnershipLabel: every caller option but one ownership label is refused, so no option
+// can drop, shadow or end the appended range and caps.
+func TestCPUOptionsOnlyOwnershipLabel(t *testing.T) {
+	gate, err := NewPoolJobAdmission(context.Background(), 1, "8-15", "8", testClasses, "*=heavy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	err = gate.WrapJob(JobClass{"heavy", 8, 8}, func(ctx context.Context) error {
+		for _, options := range []string{"", "--label=x", testLabel + " --", "-m 1g --", testLabel + " -m 1g",
+			"--memory 1g", "--cpus=2", "--cpuset-cpus=0-15", "--privileged", testLabel + " " + testLabel,
+			"--label='x=y'", "--label=x=y;z", "--cgroup-parent=x"} {
+			if accepted, _, err := JobCPUOptions(ctx, options); err == nil {
+				return fmt.Errorf("accepted options %q as %q", options, accepted)
+			}
+		}
+		_, _, err := JobCPUOptions(ctx, testLabel)
+		return err
 	})(context.Background())
-	if err == nil || ran {
-		t.Fatal("a gate with no CPU pool admitted a job that needs CPUs")
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -92,12 +133,12 @@ func TestCPUCreationAndNonoverlap(t *testing.T) {
 			class = JobClass{"heavy", 8, 8}
 		}
 		work = append(work, gate.WrapJob(class, func(ctx context.Context) error {
-			options, placement, err := JobCPUOptions(ctx, "--label=x")
+			options, placement, err := JobCPUOptions(ctx, testLabel)
 			if err != nil {
 				return err
 			}
 			cpus := placement.Range()
-			want := fmt.Sprintf("--label=x --cpuset-cpus=%s --memory=%dg --memory-swap=%dg", cpus, class.MemoryGiB, class.MemoryGiB)
+			want := fmt.Sprintf(testLabel+" --cpuset-cpus=%s --memory=%dg --memory-swap=%dg", cpus, class.MemoryGiB, class.MemoryGiB)
 			if options != want || placement.JobClass != class {
 				return fmt.Errorf("create options %q for %v", options, class)
 			}
@@ -127,7 +168,7 @@ func TestCPUCreationAndNonoverlap(t *testing.T) {
 				return fmt.Errorf("memory caps over the budget")
 			}
 			time.Sleep(time.Millisecond)
-			_, later, err := JobCPUOptions(ctx, "")
+			_, later, err := JobCPUOptions(ctx, testLabel)
 			if err != nil || later != placement {
 				return fmt.Errorf("job moved")
 			}
@@ -154,7 +195,7 @@ func waitAdmitted(t *testing.T, gate *JobAdmission, class JobClass, release <-ch
 	admitted := make(chan JobPlacement, 1)
 	go func() {
 		_ = gate.WrapJob(class, func(ctx context.Context) error {
-			_, placement, _ := JobCPUOptions(ctx, "")
+			_, placement, _ := JobCPUOptions(ctx, testLabel)
 			admitted <- placement
 			<-release
 			return nil
@@ -271,5 +312,126 @@ func TestCPUFailedCleanupStopsReuse(t *testing.T) {
 	err = gate.WrapJob(heavy, func(context.Context) error { ran = true; return nil })(context.Background())
 	if ran || err != failure {
 		t.Fatalf("failed cleanup reused range: %v %v", ran, err)
+	}
+}
+
+// waitQueued waits until the gate holds `count` waiting requests, observed under its lock.
+func waitQueued(t *testing.T, gate *JobAdmission, count int) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		gate.lock.Lock()
+		queued := len(gate.waiting)
+		gate.lock.Unlock()
+		if queued == count {
+			return
+		}
+	}
+	t.Fatalf("not %d waiting", count)
+}
+
+// TestCPUArrivalOrder: of two waiters that each fit once one job ends, the one that arrived first runs.
+func TestCPUArrivalOrder(t *testing.T) {
+	gate, err := NewPoolJobAdmission(context.Background(), 1, "0-7", "8", testClasses, "*=heavy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	light := JobClass{"light", 2, 2}
+	first, older, newer := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer close(older)
+	defer close(newer)
+	expectAdmission(t, waitAdmitted(t, gate, light, first), "0-1")
+	olderAdmitted := waitAdmitted(t, gate, light, older)
+	waitQueued(t, gate, 1)
+	newerAdmitted := waitAdmitted(t, gate, light, newer)
+	waitQueued(t, gate, 2)
+	close(first)
+	expectAdmission(t, olderAdmitted, "0-1")
+	expectWaiting(t, newerAdmitted)
+}
+
+// TestCPUMixedWidths: a medium job after a light one takes the next free aligned four-CPU range.
+func TestCPUMixedWidths(t *testing.T) {
+	gate, err := NewPoolJobAdmission(context.Background(), 4, "8-15", "16", "light=2:2,medium=4:4,heavy=8:8", "*=heavy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	gate.lock.Lock()
+	defer gate.lock.Unlock()
+	light, _ := gate.place(JobClass{"light", 2, 2})
+	medium, placed := gate.place(JobClass{"medium", 4, 4})
+	if light.Range() != "8-9" || !placed || medium.Range() != "12-15" {
+		t.Fatalf("light %s, medium %t %s", light.Range(), placed, medium.Range())
+	}
+	if _, placed := gate.place(JobClass{"medium", 4, 4}); placed {
+		t.Fatal("a second medium job placed over the light one")
+	}
+}
+
+// TestCPUCancelledGrantReleases: a waiter cancelled while its grant is in flight returns the placement.
+func TestCPUCancelledGrantReleases(t *testing.T) {
+	gate, err := NewPoolJobAdmission(context.Background(), 1, "0-7", "8", testClasses, "*=heavy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	heavy := JobClass{"heavy", 8, 8}
+	for round := 0; round < 32; round++ {
+		gate.lock.Lock()
+		gate.used = gate.memory // the waiter cannot fit yet
+		gate.lock.Unlock()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- gate.WrapJob(heavy, func(context.Context) error { return nil })(ctx) }()
+		waitQueued(t, gate, 1)
+		gate.lock.Lock()
+		cancel()
+		gate.used = 0
+		gate.dispatch() // grants the waiter whose context is already done
+		gate.lock.Unlock()
+		if err := <-done; err == nil {
+			t.Fatal("a cancelled waiter ran")
+		}
+		gate.lock.Lock()
+		running, used, busy := gate.running, gate.used, len(gate.busy)
+		gate.lock.Unlock()
+		if running != 0 || used != 0 || busy != 0 {
+			t.Fatalf("round %d leaked running %d used %d busy %d", round, running, used, busy)
+		}
+	}
+}
+
+// TestCPUFailureCancelsRunning: the first failed job cancels a job that is already running.
+func TestCPUFailureCancelsRunning(t *testing.T) {
+	gate, err := NewPoolJobAdmission(context.Background(), 2, "0-15", "16", testClasses, "*=heavy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	heavy := JobClass{"heavy", 8, 8}
+	running, cancelled, ended := make(chan struct{}), make(chan bool, 1), make(chan error, 1)
+	go func() {
+		ended <- gate.WrapJob(heavy, func(ctx context.Context) error {
+			close(running)
+			select {
+			case <-ctx.Done():
+				cancelled <- true
+			case <-time.After(time.Second):
+				cancelled <- false
+			}
+			return nil
+		})(context.Background())
+	}()
+	<-running
+	failure := fmt.Errorf("job failed")
+	if err := gate.WrapJob(heavy, func(context.Context) error { return failure })(context.Background()); err != failure {
+		t.Fatal(err)
+	}
+	if !<-cancelled {
+		t.Fatal("the running job was not cancelled by the failure")
+	}
+	if err := <-ended; err != failure {
+		t.Fatalf("running job ended with %v", err)
 	}
 }

@@ -5,6 +5,7 @@ package common
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,17 +165,19 @@ func (gate *JobAdmission) carve(width int) int {
 	return best
 }
 
+// ownershipLabel is the one container option a caller may pass: the runner's ownership label.
+var ownershipLabel = regexp.MustCompile(`^--label=[A-Za-z0-9][A-Za-z0-9._-]*=[A-Za-z0-9._-]+$`)
+
 // JobCPUOptions binds the initial Docker create to the admitted range and memory cap.
-// No later container update is required or allowed by this scheduler.
+// Any caller option but one ownership label is refused, so nothing can drop, shadow or end
+// the appended limits. No later container update is required or allowed by this scheduler.
 func JobCPUOptions(ctx context.Context, options string) (string, JobPlacement, error) {
 	placement, _ := ctx.Value(jobCPUKey{}).(JobPlacement)
 	if placement.CPUs < 1 || placement.MemoryGiB < 1 {
 		return "", placement, fmt.Errorf("job has no reserved CPU range")
 	}
-	for _, word := range []string{"cpuset", "--cpus", "--memory"} {
-		if strings.Contains(options, word) {
-			return "", placement, fmt.Errorf("job options override reserved CPU range or memory cap")
-		}
+	if !ownershipLabel.MatchString(options) {
+		return "", placement, fmt.Errorf("job options %q are not one ownership label", options)
 	}
 	return fmt.Sprintf("%s --cpuset-cpus=%s --memory=%dg --memory-swap=%dg", options, placement.Range(),
 		placement.MemoryGiB, placement.MemoryGiB), placement, nil

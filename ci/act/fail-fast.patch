@@ -135,18 +135,19 @@
  func handleFailure(plan *model.Plan) common.Executor {
 --- a/pkg/runner/run_context.go
 +++ b/pkg/runner/run_context.go
-@@ -390,6 +390,10 @@
+@@ -390,6 +390,11 @@
  			jobContainerNetwork = "host"
  		}
  
 +		options, placement, err := common.JobCPUOptions(ctx, rc.options(ctx))
 +		if err != nil { return err }
 +		common.Logger(ctx).WithField("cpuRange", placement.Range()).WithField("jobClass", placement.Name).
-+			WithField("memoryGiB", placement.MemoryGiB).Info("CPU range reserved before container creation")
++			WithField("memoryGiB", placement.MemoryGiB).WithField("container", name).
++			WithField("classKey", rc.Run.Workflow.File+"/"+rc.Run.JobID).Info("CPU range reserved before container creation")
  		rc.JobContainer = container.NewContainer(&container.NewContainerInput{
  			Cmd:            nil,
  			Entrypoint:     []string{"tail", "-f", "/dev/null"},
-@@ -408,7 +412,7 @@
+@@ -408,7 +413,7 @@
  			Privileged:     rc.Config.Privileged,
  			UsernsMode:     rc.Config.UsernsMode,
  			Platform:       rc.Config.ContainerArchitecture,
@@ -155,3 +156,52 @@
  		})
  		if rc.JobContainer == nil {
  			return errors.New("Failed to create job container")
+--- a/pkg/runner/job_executor.go
++++ b/pkg/runner/job_executor.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"context"
+ 	"fmt"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/nektos/act/pkg/common"
+@@ -154,25 +155,30 @@
+ 					))))).Finally(setJobResultExecutor)
+ }
+ 
++// jobResults serializes the matrix legs' updates of their job's one shared result.
++var jobResults sync.Mutex
++
+ func setJobResult(ctx context.Context, info jobInfo, rc *RunContext, success bool) {
+ 	logger := common.Logger(ctx)
+ 
+ 	jobResult := "success"
+-	// we have only one result for a whole matrix build, so we need
+-	// to keep an existing result state if we run a matrix
+-	if len(info.matrix()) > 0 && rc.Run.Job().Result != "" {
+-		jobResult = rc.Run.Job().Result
+-	}
+-
+ 	if !success {
+ 		jobResult = "failure"
+ 	}
+ 
+-	info.result(jobResult)
++	// we have only one result for a whole matrix build, so we need
++	// to keep an existing result state if we run a matrix; each leg logs its own
++	jobResults.Lock()
++	aggregate := jobResult
++	if len(info.matrix()) > 0 && rc.Run.Job().Result != "" && success {
++		aggregate = rc.Run.Job().Result
++	}
++	info.result(aggregate)
+ 	if rc.caller != nil {
+ 		// set reusable workflow job result
+-		rc.caller.runContext.result(jobResult)
++		rc.caller.runContext.result(aggregate)
+ 	}
++	jobResults.Unlock()
+ 
+ 	jobResultMessage := "succeeded"
+ 	if jobResult != "success" {

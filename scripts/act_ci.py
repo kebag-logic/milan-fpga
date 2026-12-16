@@ -127,7 +127,7 @@ MAX_CONTAINER_MEMORY_GIB = 8
 #: not of any workflow.
 ACT_DEFAULT_MAX_PARALLEL = 4
 #: Read-only auditing includes updates so a later move cannot pass silently.
-JOB_CPU_RANGE_EVENTS = ("create", "update", "start", "die", "destroy")
+JOB_CPU_RANGE_EVENTS = ("create", "update", "start", "die", "oom", "destroy")
 ACT_TOOLCACHE_VOLUME = "act-toolcache"
 ACT_TOOLCACHE_TARGET = "/opt/hostedtoolcache"
 ACT_TOOLCACHE_SEED_SUFFIX = "-toolcache-seed"
@@ -4620,7 +4620,9 @@ class SlotMemory:
             f"OOM event(s) at a memory limit inside it (a job container's class cap, {job_class_caps()}, "
             f"or the slot's MemoryMax={SLOT_MEMORY_MAX}): memory, not the candidate, decided "
             "at least one job, so the evidence is invalid (valid build: False) whichever "
-            "job it hit and whatever the jobs returned; bound the job's memory and replay it"
+            "job it hit and whatever the jobs returned. A job container killed at its class cap is "
+            "named in cpu-placements.json (oom_kills): its class is the runner's, so the runner's "
+            "owner widens that job in JOB_CLASS_OF; any other limit means the job's memory must be bounded"
         )
 
     def evidence(self) -> dict[str, object]:
@@ -4778,26 +4780,82 @@ class JobClass:
 #: measured basis is in docs/testing/CI_WORKFLOWS.md.
 JOB_CLASSES: dict[str, JobClass] = {"light": JobClass(2, 2), "medium": JobClass(4, 4), "heavy": JobClass(8, 8)}
 DEFAULT_JOB_CLASS = "heavy"
-#: (workflow, job ID) -> class, for the jobs that are not heavy.
-JOB_CLASS_OF: dict[tuple[str, str], str] = {
-    ("docs", "docs-gates-0"): "light",
-    ("docs", "docs-gates-1"): "light",
-    ("docs", "docs-gates-3"): "light",
-    ("elaborate", "elaborate-gates-0"): "light",
-    ("rtl-fast", "ci-manifest"): "medium",
-    ("rtl-fast", "firmware-aecp-mutants"): "medium",
-    ("rtl-fast", "firmware-boundary"): "medium",
-    ("rtl-fast", "firmware-boundary-capture"): "medium",
-    ("rtl-fast", "firmware-control-mutants"): "medium",
-    ("rtl-fast", "firmware-srp-mutants"): "light",
-    ("rtl-fast", "firmware-unit"): "medium",
-    ("rtl-fast", "yosys-elaboration"): "medium",
-    ("rtl-full", "verilator-preflight"): "light",
-    ("rtl-full", "yosys-shards"): "medium",
+#: (workflow, job ID) -> (class, the first 20 hex digits of `job_definition_digest`
+#: of the reviewed job), for the jobs that are not heavy. A candidate whose job
+#: differs from the reviewed definition runs it heavy (`bind_job_classes`).
+JOB_CLASS_OF: dict[tuple[str, str], tuple[str, str]] = {
+    ("docs", "docs-gates-0"): ("light", "133a5569436108b4e572"),
+    ("docs", "docs-gates-1"): ("light", "d3d80fc7ace5fa9240e5"),
+    ("docs", "docs-gates-3"): ("light", "fb0511714d46aa17c676"),
+    ("elaborate", "elaborate-gates-0"): ("light", "4369f6e760359b02319f"),
+    ("rtl-fast", "firmware-aecp-mutants"): ("medium", "24d7b08381096a37a27f"),
+    ("rtl-fast", "firmware-boundary"): ("medium", "cc5b1b5e1d5123a68131"),
+    ("rtl-fast", "firmware-boundary-capture"): ("medium", "239232793415d48d563e"),
+    ("rtl-fast", "firmware-control-mutants"): ("medium", "7a146f3d9a4045c98f2c"),
+    ("rtl-fast", "firmware-srp-mutants"): ("light", "b67cde371ea55adf81d3"),
+    ("rtl-fast", "firmware-unit"): ("medium", "b545b6bda69e4b308777"),
+    ("rtl-fast", "yosys-elaboration"): ("medium", "11f59ede9a00fdfcd292"),
+    ("rtl-full", "verilator-preflight"): ("light", "0df70e0bc6bceb97e822"),
+    ("rtl-full", "yosys-shards"): ("medium", "d9d067eec3372a033d5e"),
 }
 #: The most job containers one replay runs at once: as many of the smallest
 #: cap as the memory budget holds.
 MAX_CONCURRENT_JOBS = JOB_MEMORY_BUDGET_GIB // min(each.memory_gib for each in JOB_CLASSES.values())
+
+
+@dataclass(frozen=True)
+class JobClassBinding:
+    """The classes one run's candidate earns from `JOB_CLASS_OF`, and why each other entry runs heavy (#873).
+
+    `class_of` maps the dispatcher's job key, `<workflow file>/<job ID>`, to a
+    class; `fallbacks` maps a table entry's key to why its job runs heavy.
+    """
+
+    class_of: Mapping[str, str] = field(default_factory=dict)
+    fallbacks: Mapping[str, str] = field(default_factory=dict)
+
+    def expected(self, key: str) -> str:
+        """The class the trusted table gives the job `key` in this run."""
+        return self.class_of.get(key, DEFAULT_JOB_CLASS)
+
+
+def job_definition_digest(workflow: Mapping[str, object], job: str) -> str:
+    """The first 20 hex digits of SHA-256 over job `job`'s definition and its workflow's other keys.
+
+    Both are the parsed mapping (every scalar a string), so layout and
+    comments do not count, while any change to the job's steps, matrix,
+    environment, container or the workflow's defaults does.
+    """
+    jobs = workflow.get("jobs")
+    if not isinstance(jobs, dict) or job not in jobs:
+        raise Refusal(f"workflow has no job {job!r} to digest")
+    shape = {"workflow": {key: value for key, value in workflow.items() if key != "jobs"}, "job": jobs[job]}
+    return hashlib.sha256(json.dumps(shape, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:20]
+
+
+def bind_job_classes(root: pathlib.Path, workflows: Sequence[str]) -> JobClassBinding:
+    """Give a table entry's class only to a job of the workflows at `root` whose definition is the reviewed one.
+
+    The candidate names its jobs, so a key alone cannot earn a narrow class:
+    new or changed work under a reviewed job ID runs heavy, and the reason is
+    kept for the evidence.
+    """
+    class_of: dict[str, str] = {}
+    fallbacks: dict[str, str] = {}
+    loaded: dict[str, dict[str, object]] = {}
+    for (workflow, job), (name, digest) in JOB_CLASS_OF.items():
+        if workflow not in workflows:
+            continue
+        key = f"{pathlib.PurePosixPath(WORKFLOWS[workflow]).name}/{job}"
+        mapping = loaded.setdefault(workflow, load_workflow(root, WORKFLOWS[workflow]))
+        jobs = mapping.get("jobs")
+        if not isinstance(jobs, dict) or job not in jobs:
+            fallbacks[key] = "the workflow has no such job"
+        elif job_definition_digest(mapping, job) != digest:
+            fallbacks[key] = "its definition differs from the reviewed one"
+        else:
+            class_of[key] = name
+    return JobClassBinding(class_of, fallbacks)
 
 
 def job_class_caps() -> str:
@@ -4805,10 +4863,12 @@ def job_class_caps() -> str:
     return ", ".join(f"{name} {each.container_memory}" for name, each in JOB_CLASSES.items())
 
 
-def job_class_environment() -> list[str]:
-    """The dispatcher's `--env` words: the pool, the memory budget, the classes and which job has which."""
-    mapping = [f"{pathlib.PurePosixPath(WORKFLOWS[workflow]).name}/{job}={name}"
-               for (workflow, job), name in JOB_CLASS_OF.items()]
+def job_class_environment(binding: JobClassBinding) -> list[str]:
+    """The dispatcher's `--env` words: the pool, the memory budget, the classes and which job has which.
+
+    Which job has which is the run's `binding`, never the table alone.
+    """
+    mapping = [f"{key}={name}" for key, name in sorted(binding.class_of.items())]
     return [
         "--env", "MILAN_CI_CPU_POOL=" + ",".join(BOOKED_CPU_RANGES.get()),
         "--env", f"MILAN_CI_JOB_MEMORY_GIB={JOB_MEMORY_BUDGET_GIB}",
@@ -4899,8 +4959,13 @@ def build_act_command(
     layout: RunLayout,
     artifact_port: int,
     boundary: DockerBoundary,
+    *,
+    job_classes: JobClassBinding | None = None,
 ) -> list[str]:
-    """The exact act command line for `workflow` inside `boundary`; an unfit boundary or port is a Refusal."""
+    """The exact act command line for `workflow` inside `boundary`; an unfit boundary or port is a Refusal.
+
+    `job_classes` is the run's binding; without one every job is heavy.
+    """
     if not 1 <= artifact_port <= 65535:
         raise Refusal(f"invalid artifact-server port: {artifact_port}")
     if not boundary.toolcache_owned:
@@ -4963,7 +5028,7 @@ def build_act_command(
         "-",
         "--concurrent-jobs",
         str(MAX_CONCURRENT_JOBS),
-        *job_class_environment(),
+        *job_class_environment(job_classes or JobClassBinding()),
         "--container-options",
         f"--label={DOCKER_OWNER_LABEL}={boundary.token}",
         "--network",
@@ -5513,11 +5578,12 @@ def execute_act_boundary(
 
 @dataclass(frozen=True)
 class JobPlacement:
-    """One job container's carved CPU range and the class its memory cap and width match."""
+    """One job container's name, carved CPU range and the class its memory cap and width match."""
 
     first: int
     last: int
     job_class: str
+    container: str
 
     @property
     def cpus(self) -> frozenset[int]:
@@ -5527,7 +5593,7 @@ class JobPlacement:
     def evidence(self) -> dict[str, object]:
         """The placement as cpu-placements.json records it."""
         return {"cpus": f"{self.first}-{self.last}", "class": self.job_class,
-                "memory_gib": JOB_CLASSES[self.job_class].memory_gib}
+                "memory_gib": JOB_CLASSES[self.job_class].memory_gib, "container": self.container}
 
 
 @dataclass
@@ -5535,7 +5601,9 @@ class JobCpuRanges:
     """Read-only CPU and memory placement audit; the dispatcher owns creation and admission.
 
     `ranges` is the booked pool. `read_placement` prints a container's
-    cpuset, memory cap and swap cap, as the daemon holds them.
+    name, cpuset, memory cap and swap cap, as the daemon holds them.
+    `coverage` is each scheduler reservation against what was placed
+    (`placement_coverage`).
     """
 
     boundary: DockerBoundary
@@ -5547,6 +5615,8 @@ class JobCpuRanges:
     most_at_once: int = 0
     most_cpus: int = 0
     most_memory_gib: int = 0
+    oom_kills: list[dict[str, object]] = field(default_factory=list)
+    coverage: dict[str, dict[str, object]] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
     def parse(self, line: str) -> tuple[str, str] | None:
@@ -5595,20 +5665,22 @@ class JobCpuRanges:
         self.held.pop(container_id, None)
 
     def placement(self, observed: str) -> JobPlacement | None:
-        """The class placement `observed` (cpuset, memory and swap bytes) is; None for any other.
+        """The class placement `observed` (name, cpuset, memory and swap bytes) is; None for any other.
 
         It is one: a range of the class's width, aligned to it, inside the
         pool, with memory and swap both at the class's cap.
         """
-        match = re.fullmatch(r"(0|[1-9][0-9]*)-(0|[1-9][0-9]*) ([0-9]{1,20}) ([0-9]{1,20})", observed)
+        match = re.fullmatch(r"/([A-Za-z0-9][A-Za-z0-9_.-]{0,200}) (0|[1-9][0-9]*)-(0|[1-9][0-9]*) "
+                             r"([0-9]{1,20}) ([0-9]{1,20})", observed)
         if match is None:
             return None
-        first, last, memory, swap = map(int, match.groups())
+        container = match.group(1)
+        first, last, memory, swap = map(int, match.groups()[1:])
         pool = pool_cpus(self.ranges)
         for name, each in JOB_CLASSES.items():
             if (last - first + 1 == each.cpus and first % each.cpus == 0 and memory == swap == each.memory_gib * 2**30
                     and all(cpu in pool for cpu in range(first, last + 1))):
-                return JobPlacement(first, last, name)
+                return JobPlacement(first, last, name, container)
         return None
 
     def still_held(self, container_id: str) -> bool:
@@ -5670,6 +5742,16 @@ class JobCpuRanges:
             self.release(container_id)
         elif action in ("create", "start", "update"):
             self.check(container_id)
+        elif action == "oom":
+            self.killed(container_id)
+
+    def killed(self, container_id: str) -> None:
+        """Name the job container an OOM kill hit, and its class cap; the kill refuses the run."""
+        known = self.placements.get(container_id, {})
+        self.oom_kills.append({"container": known.get("container", container_id[:12]),
+                               "class": known.get("class"), "memory_gib": known.get("memory_gib")})
+        cap = f"class {known['class']}, {known['memory_gib']} GiB cap" if known else "no verified placement"
+        self.problems.append(f"job container {known.get('container', container_id[:12])} was OOM-killed ({cap})")
 
     @property
     def created(self) -> int:
@@ -5688,16 +5770,19 @@ class JobCpuRanges:
                 f"{gone} removed before inspection; at most {self.most_at_once} held a range at once, "
                 f"{self.most_cpus} CPUs and {self.most_memory_gib} GiB of memory caps")
 
-    def evidence(self) -> dict[str, object]:
-        """cpu-placements.json: the pool, the classes and their mapping, each placement, problems and peaks."""
-        mapping = {f"{pathlib.PurePosixPath(WORKFLOWS[workflow]).name}/{job}": name
-                   for (workflow, job), name in JOB_CLASS_OF.items()}
+    def evidence(self, binding: JobClassBinding) -> dict[str, object]:
+        """cpu-placements.json: pool, classes, the run's `binding`, placements, coverage, OOM kills, problems, peaks.
+
+        The peaks are those the monitor observed, not admission's own.
+        """
         return {"pool": list(self.ranges), "memory_budget_gib": JOB_MEMORY_BUDGET_GIB,
                 "classes": {name: {"cpus": each.cpus, "memory_gib": each.memory_gib}
                             for name, each in JOB_CLASSES.items()},
-                "class_of": {**mapping, "*": DEFAULT_JOB_CLASS},
-                "placements": self.placements, "problems": self.problems, "peak_jobs": self.most_at_once,
-                "peak_cpus": self.most_cpus, "peak_memory_gib": self.most_memory_gib}
+                "class_of": {**binding.class_of, "*": DEFAULT_JOB_CLASS},
+                "class_fallbacks": dict(binding.fallbacks),
+                "placements": self.placements, "coverage": self.coverage, "oom_kills": self.oom_kills,
+                "problems": self.problems, "observed_peak_jobs": self.most_at_once,
+                "observed_peak_cpus": self.most_cpus, "observed_peak_memory_gib": self.most_memory_gib}
 
 
 def read_job_cpu_events(process: subprocess.Popen[str], record: JobCpuRanges) -> None:
@@ -5821,10 +5906,11 @@ def job_cpu_range_monitor(
     """Audit placement while preserving the existing signal-safe event cleanup."""
 
     def read_placement(container_id: str) -> subprocess.CompletedProcess[str]:
-        """Read one owned container's effective cpuset, memory cap and swap cap."""
+        """Read one owned container's name, effective cpuset, memory cap and swap cap."""
         return run_docker(
             ["container", "inspect", "--format",
-             "{{.HostConfig.CpusetCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}", container_id],
+             "{{.Name}} {{.HostConfig.CpusetCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}",
+             container_id],
             context=context,
             description="job container CPU-range read",
             check=False,
@@ -5905,10 +5991,10 @@ def report_job_cpu_ranges(workflow: str, record: JobCpuRanges) -> None:
 class WorkflowPlan:
     """What one validation run executes: the selection it came from, and how each workflow is launched.
 
-    The six travel together from `run_validation` into the helpers it hoists,
-    so a reader checks one value rather than six more keywords. `cpu_ranges`
+    They travel together from `run_validation` into the helpers it hoists,
+    so a reader checks one value rather than many keywords. `cpu_ranges`
     are the externally booked pool each job's range is carved from before its
-    container is created.
+    container is created; `job_classes` is the class each job earned.
     """
 
     workflows: Sequence[str]
@@ -5920,6 +6006,8 @@ class WorkflowPlan:
     evidence_directory: pathlib.Path | None = None
     #: The replay slot's meter (replay_slot); None for slot 0.
     slot_memory: Callable[[], SlotMemory | None] = lambda: None
+    #: The classes the candidate's jobs earn (bind_job_classes); unbound, every job is heavy.
+    job_classes: JobClassBinding = field(default_factory=JobClassBinding)
 
 
 def check_run_integrity(
@@ -5946,6 +6034,9 @@ class ReplayEvents:
     path: pathlib.Path
     first_failure: str | None = None
     outcomes: dict[str, str] = field(default_factory=dict)
+    #: The dispatcher's reservation rows, and the legs that started.
+    reservations: list[dict[str, object]] = field(default_factory=list)
+    started: set[str] = field(default_factory=set)
 
     def observe(self, line: str) -> None:
         """Record structured step/job results and interrupt on the first failed job."""
@@ -5963,12 +6054,15 @@ class ReplayEvents:
         job = value.get("job")
         if not isinstance(job, str) or not job.strip() or not isinstance(value.get("jobID"), str):
             raise Refusal("scheduler result lacks a job identity")
-        row = {key: value[key] for key in ("job", "jobID", "matrix", "step", "stepID", "stage",
-                                           "stepResult", "jobResult", "cpuRange", "jobClass", "memoryGiB")
+        row = {key: value[key] for key in ("job", "jobID", "matrix", "step", "stepID", "stage", "stepResult",
+                                           "jobResult", "cpuRange", "jobClass", "memoryGiB", "container", "classKey")
                if key in value}
         row["job"] = job.strip()
         if started:
             row["jobStarted"] = True
+            self.started.add(row["job"])
+        if "cpuRange" in row:
+            self.reservations.append(row)
         with self.path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
             stream.flush()
@@ -5977,6 +6071,51 @@ class ReplayEvents:
             if row["jobResult"] not in ("success", "skipped"):
                 self.first_failure = row["job"]
                 raise JobFailed("first failed job: " + row["job"])
+
+
+def placement_coverage(events: ReplayEvents, record: JobCpuRanges, binding: JobClassBinding) -> list[str]:
+    """Match every reservation to the one verified placement of its container; why the run is unproven, if it is.
+
+    A reservation names its job, its container, the job key the class came
+    from, and the range, class and cap it booked. Each must be complete and
+    unique, its class the one the run's binding gives that key, and its
+    container verified once on exactly that range, class and cap. Every
+    leg that started or succeeded needs a reservation, and every verified
+    container one.
+    Sets `record.coverage`.
+    """
+    problems: list[str] = []
+    verified: dict[str, list[dict[str, object]]] = {}
+    for placement in record.placements.values():
+        verified.setdefault(str(placement["container"]), []).append(placement)
+    names = [row.get("container") for row in events.reservations]
+    for row in events.reservations:
+        job, name, key = row["job"], row.get("container"), row.get("classKey")
+        booked = {"cpus": row.get("cpuRange"), "class": row.get("jobClass"), "memory_gib": row.get("memoryGiB"),
+                  "container": name}
+        if not all(isinstance(booked[each], str) for each in ("cpus", "class", "container")) \
+                or not isinstance(key, str) or type(booked["memory_gib"]) is not int:
+            problems.append(f"{job}: the reservation lacks its container, job key, range, class or cap")
+            continue
+        if names.count(name) != 1:
+            problems.append(f"{job}: container {name} was reserved {names.count(name)} times")
+            continue
+        found = verified.get(str(name), [])
+        record.coverage[str(name)] = {"job": job, "class_key": key, "reserved": booked, "verified": found == [booked]}
+        if booked["class"] != binding.expected(key):
+            problems.append(f"{job}: reserved class {booked['class']}, but the runner gives {key} "
+                            f"class {binding.expected(key)}")
+        elif found != [booked]:
+            problems.append(f"{job}: reserved {booked['cpus']} as {booked['class']} for container {name}, but "
+                            f"{len(found)} verified placement(s) of it were seen: {found}")
+    for name in verified:
+        if name not in names:
+            problems.append(f"container {name} was placed with no reservation")
+    reserved = {row["job"] for row in events.reservations}
+    succeeded = {job for job, outcome in events.outcomes.items() if outcome == "success"}
+    for job in sorted((events.started | succeeded) - reserved):
+        problems.append(f"{job}: ran with no reserved placement")
+    return problems
 
 
 def workflow_selection(layout: RunLayout, workflows: Sequence[str]) -> pathlib.Path:
@@ -6087,7 +6226,8 @@ def execute_workflows(
         verify_workflow_selection(layout, plan.workflows, selection)
 
     inspect_docker_boundary(boundary, context=context)
-    command = build_act_command(plan.prefix, plan.workflows[0], layout, allocate_tcp_port(), boundary)
+    command = build_act_command(plan.prefix, plan.workflows[0], layout, allocate_tcp_port(), boundary,
+                                job_classes=plan.job_classes)
     command[command.index("--workflows") + 1] = str(selection)
     artifacts = layout.artifacts / "combined"
     artifacts.mkdir()
@@ -6116,12 +6256,17 @@ def execute_workflows(
         except JobFailed as exc:
             print("act-ci: " + str(exc) + "; cancelling the complete replay", file=sys.stderr)
             result = RC_FAILED
+    if plan.cpu_ranges:
+        unproven = placement_coverage(events, moved, plan.job_classes)
+        if result == RC_OK:
+            # Success needs proof: every leg's placement, verified as reserved.
+            moved.problems.extend(unproven)
     report_job_cpu_ranges("combined", moved)
     if moved.problems:
         result = RC_FAILED
     if plan.evidence_directory is not None:
         (plan.evidence_directory / "cpu-placements.json").write_text(
-            json.dumps(moved.evidence(), sort_keys=True) + "\n")
+            json.dumps(moved.evidence(plan.job_classes), sort_keys=True) + "\n")
     observed_volumes: list[str] = []
     leftovers = cleanup_owned_containers(boundary, context=context, observed_volumes=observed_volumes)
     leftover_volumes = cleanup_act_job_volumes(boundary, observed_volumes, context=context)
@@ -6171,6 +6316,7 @@ def run_validation(
         )
         validate_checkout(pr, layout.checkout, workflows, label="materialized checkout")
         validate_workflow_sandbox(layout.checkout, workflows)
+        binding = bind_job_classes(layout.checkout, workflows)
         job_volume_scope = workflow_job_volume_scope(layout.checkout, workflows)
         concurrency = replay_container_concurrency(layout.checkout, workflows)
         cpu_ranges = job_cpu_pool(slot.number)
@@ -6201,6 +6347,8 @@ def run_validation(
             )
             print("act-ci: credentials=none docker-socket=none caches=ephemeral")
             print(describe_job_cpu_pool(slot.number, concurrency, cpu_ranges))
+            for key, reason in sorted(binding.fallbacks.items()):
+                print(f"act-ci: job class: {key} runs {DEFAULT_JOB_CLASS}: {reason}")
             materialize_workflow_actions(layout, workflows, dry_run=dry_run)
             plan = WorkflowPlan(
                 workflows=workflows,
@@ -6211,6 +6359,7 @@ def run_validation(
                 cpu_ranges=cpu_ranges,
                 evidence_directory=launch.evidence_directory,
                 slot_memory=slot_memory,
+                job_classes=binding,
             )
             with temporary_docker_boundary(
                 planned_boundary,
@@ -7015,6 +7164,7 @@ def cpu_range_monitor_stand_in(
     log: list[tuple[str, ...]],
     outcomes: Mapping[str, str] | None = None,
     problems: Sequence[str] = (),
+    placements: Mapping[str, Mapping[str, object]] | None = None,
 ) -> Callable[..., contextlib.AbstractContextManager[JobCpuRanges]]:
     """A job_cpu_range_monitor stand-in that starts nothing and records ("cpus-on", *ranges), then ("cpus-off",).
 
@@ -7035,6 +7185,8 @@ def cpu_range_monitor_stand_in(
             lambda *_args: docker_completed([]),
         )
         record.outcome.update(outcomes or {})
+        record.placements.update({key: dict(value) for key, value in (placements or {}).items()})
+        record.outcome.update({key: "verified" for key in placements or {}})
         record.most_at_once = record.verified
         record.problems.extend(problems)
         try:
@@ -7149,6 +7301,10 @@ class PlantedRun:
     cpu_problems: Sequence[str] = ()
     slot_memory: SlotMemory | None = None
     evidence_directory: pathlib.Path | None = None
+    #: Scheduler lines act prints, fed to the run's real ReplayEvents, and the
+    #: placements the monitor verified, by container ID.
+    scheduler: Sequence[dict[str, object]] = ()
+    placements: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
 
 
 def run_workflow_control(
@@ -7187,13 +7343,24 @@ def run_workflow_control(
     assert callable(spawn_boundary)
 
     def exits_as_planted(command: Sequence[str], **kwargs: object) -> int:
-        """The faked spawn boundary, then act's planted exit status."""
+        """The faked spawn boundary, act's planted scheduler lines through the run's own observer, then its status."""
         spawn_boundary(command, **kwargs)
+        seams = kwargs.get("seams")
+        if planted.scheduler and isinstance(seams, SpawnSeams):
+            seams.run_process(command)
         return planted.act_returncode
 
+    def prints_planted_lines(argv: Sequence[str], *, seams: ProcessSeams, **_kwargs: object) -> object:
+        """act's stdout: each planted scheduler line, observed as the real stream is."""
+        for line in planted.scheduler:
+            if seams.observe is not None:
+                seams.observe(json.dumps(line) + "\n")
+        return docker_completed(list(argv))
+
     fakes["execute_act_boundary"] = exits_as_planted
+    fakes["run_act_process"] = prints_planted_lines
     fakes["job_cpu_range_monitor"] = cpu_range_monitor_stand_in(
-        log, planted.cpu_outcomes, planted.cpu_problems
+        log, planted.cpu_outcomes, planted.cpu_problems, planted.placements
     )
     fakes["emit_local_manifest"] = lambda *_args, **_kwargs: log.append(("manifest",))
     if planted.slot_memory is not None:
@@ -7223,6 +7390,59 @@ def run_workflow_control(
     leased = tuple(boundaries[0].job_volume_prefixes) if boundaries else ()
     return rc, message, output.getvalue(), log, leased
 
+
+
+def scheduler_leg(job: str, job_id: str, result: str = "success", **reservation: object) -> list[dict[str, object]]:
+    """act's lines for one leg: it starts, reserves (unless `reservation` is empty) and ends with `result`."""
+    leg = {"job": job, "jobID": job_id, "matrix": {}}
+    lines = [{**leg, "stepid": ["--setup-job"], "msg": "\u2b50 Run Set up job"}]
+    if reservation:
+        lines.append({**leg, "msg": "CPU range reserved before container creation", **reservation})
+    return [*lines, {**leg, "jobResult": result}]
+
+
+def selftest_placement_coverage(tally: SelftestTally, resolved: ValidatedRun, shipping_root: pathlib.Path) -> None:
+    """Arms: a run is a success only when every leg's placement was verified as the trusted table reserved it."""
+    light = {"cpuRange": "0-1", "jobClass": "light", "memoryGiB": 2, "container": "act-a",
+             "classKey": "docs.yml/docs-gates-0"}
+    heavy = {"cpuRange": "0-7", "jobClass": "heavy", "memoryGiB": 8, "container": "act-a",
+             "classKey": "docs.yml/docs-gates-2"}
+    shown_light = {"a" * 64: {"cpus": "0-1", "class": "light", "memory_gib": 2, "container": "act-a"}}
+    shown_heavy = {"a" * 64: {"cpus": "0-7", "class": "heavy", "memory_gib": 8, "container": "act-a"}}
+    cases = (
+        ("a light leg verified as reserved", scheduler_leg("docs/g0", "docs-gates-0", **light), shown_light, ""),
+        ("a heavy reservation whose container shows a light placement",
+         scheduler_leg("docs/g2", "docs-gates-2", **heavy), shown_light, "but 1 verified placement(s)"),
+        ("a reservation without its class and cap",
+         scheduler_leg("docs/g2", "docs-gates-2", cpuRange="0-7", container="act-a",
+                       classKey="docs.yml/docs-gates-2"), shown_heavy, "lacks its container"),
+        ("a reservation whose container was never verified",
+         scheduler_leg("docs/g2", "docs-gates-2", **heavy), {}, "but 0 verified placement(s)"),
+        ("a successful leg with no reservation and no placement", scheduler_leg("docs/g2", "docs-gates-2"), {},
+         "ran with no reserved placement"),
+        ("a light reservation for a job the trusted table makes heavy",
+         scheduler_leg("docs/g2", "docs-gates-2", **{**light, "classKey": "docs.yml/docs-gates-2"}), shown_light,
+         "but the runner gives docs.yml/docs-gates-2 class heavy"),
+        ("a container reserved twice",
+         [*scheduler_leg("docs/g0", "docs-gates-0", **light), *scheduler_leg("docs/g1", "docs-gates-1", **light)],
+         shown_light, "was reserved 2 times"),
+        ("a verified container with no reservation", [], shown_light, "placed with no reservation"),
+    )
+    # The fixture checkout's workflows are not the shipping ones, so the run's binding is fixed here:
+    # docs-gates-0 and -1 earn light, every other job is heavy (bind_job_classes has its own arms).
+    binding = JobClassBinding({"docs.yml/docs-gates-0": "light", "docs.yml/docs-gates-1": "light"})
+    for label, lines, shown, refusal in cases:
+        with mock.patch.object(sys.modules[__name__], "bind_job_classes", lambda *_args: binding):
+            rc, message, output, _log, _leased = run_workflow_control(
+                resolved, shipping_root, leftover_volumes=(), planted=PlantedRun(scheduler=lines, placements=shown))
+        proven = rc == RC_OK and message == "" and "act-ci: docs: PASS" in output
+        refused = rc is None and message.startswith("CPU placement audit failed") and refusal in message
+        tally.check(("a run passes on " if not refusal else "a run is refused, never a success, on ") + label,
+                    proven if not refusal else refused and "PASS" not in output)
+    rc, message, _output, _log, _leased = run_workflow_control(
+        resolved, shipping_root, leftover_volumes=(),
+        planted=PlantedRun(act_returncode=1, scheduler=scheduler_leg("docs/g2", "docs-gates-2", "failure")))
+    tally.check("a failed run with an unproven placement keeps its failure verdict", rc == RC_FAILED and message == "")
 
 
 def selftest_workflow_order(
@@ -7804,15 +8024,12 @@ def selftest_container_cpu_bound(tally: SelftestTally, docker: DockerFixture) ->
     command = build_act_command(["act"], "rtl-fast", docker.layout, docker.port, docker.boundary)
     options = shlex.split(command[command.index("--container-options") + 1])
     environment = [command[index + 1] for index, word in enumerate(command) if word == "--env"]
-    tally.check("the booked pool, the memory budget, the classes and which job has which, with the heavy "
-                "default last, reach the creation scheduler, each once",
+    tally.check("the booked pool, the memory budget and the classes reach the creation scheduler, each once, "
+                "and a run whose candidate is not bound to the table maps every job heavy",
                 environment == ["MILAN_CI_CPU_POOL=" + ",".join(BOOKED_CPU_RANGES.get()),
                                 f"MILAN_CI_JOB_MEMORY_GIB={JOB_MEMORY_BUDGET_GIB}",
                                 "MILAN_CI_JOB_CLASSES=light=2:2,medium=4:4,heavy=8:8",
-                                environment[-1]]
-                and environment[-1].startswith("MILAN_CI_JOB_CLASS_OF=")
-                and environment[-1].endswith(",*=heavy")
-                and environment[-1].count("*") == 1)
+                                "MILAN_CI_JOB_CLASS_OF=*=heavy"])
     tally.check("no staging affinity, memory cap or privileged job in the container options",
                 options == [f"--label={DOCKER_OWNER_LABEL}={docker.boundary.token}"]
                 and "--privileged" not in command)
@@ -7938,6 +8155,7 @@ def selftest_job_cpu_pool(tally: SelftestTally) -> None:
         ("8-15,8-15", "CPU ranges overlap: 0 and 1 share CPU 8"),
         ("120-135", "CPU range 120-135 exceeds this host's 128 CPUs"),
         ("5-16", "CPU range 5-16 does not start and end on a 2-CPU boundary: a CPU of it could hold no job"),
+        ("8-16", "CPU range 8-16 does not start and end on a 2-CPU boundary: a CPU of it could hold no job"),
         ("0-63,64-71", "CPU pool 0-63,64-71 holds 72 CPUs, over the 64 one replay may book"),
         ("8-13", "CPU pool 8-13 holds no 8-CPU range aligned to 8 for a heavy job"),
         ("4-11", "CPU pool 4-11 holds no 8-CPU range aligned to 8 for a heavy job"),
@@ -7959,6 +8177,18 @@ def selftest_job_cpu_pool(tally: SelftestTally) -> None:
         check("no implicit host CPU allocation", refusal_text(lambda: job_cpu_pool(0)) == missing)
 
 
+def selftest_act_recipe(tally: SelftestTally, shipping_root: pathlib.Path) -> None:
+    """Arm: the recipe that builds the pinned act runs its own checks (isolated Go settings, every control copied)."""
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", str(shipping_root / "scripts/build_ci_act.py"), "--selftest"],
+            env={"PATH": SAFE_PATH}, capture_output=True, text=True, timeout=120, check=False)
+    except subprocess.TimeoutExpired:
+        result = subprocess.CompletedProcess((), 1, "", "timed out")
+    tally.check("the act build recipe's own checks pass: no inherited Go setting reaches the build, every control "
+                "is copied", result.returncode == 0 and result.stdout.strip().endswith("build_ci_act selftest: PASS"))
+
+
 def selftest_job_classes(tally: SelftestTally, shipping_root: pathlib.Path) -> None:
     """Arms: the job classes, their mapping onto shipping jobs, and the heavy class of every other job."""
     check = tally.check
@@ -7969,15 +8199,23 @@ def selftest_job_classes(tally: SelftestTally, shipping_root: pathlib.Path) -> N
           and [each.container_memory for each in JOB_CLASSES.values()] == ["2g", "4g", "8g"])
     shipping = {(workflow, job) for workflow in WORKFLOWS
                 for job in load_workflow(shipping_root, WORKFLOWS[workflow])["jobs"]}
-    check(f"the table names {len(JOB_CLASS_OF)} shipping jobs, each a job of its workflow and each light or medium",
-          bool(JOB_CLASS_OF) and set(JOB_CLASS_OF) <= shipping and set(JOB_CLASS_OF.values()) == {"light", "medium"})
-    environment = dict(word.split("=", 1) for word in job_class_environment()[1::2])
-    check("the dispatcher reads the classes and the mapping in the one canonical form it parses, the heavy "
+    check(f"the table names {len(JOB_CLASS_OF)} shipping jobs, each a job of its workflow, light or medium, and "
+          "bound to a definition digest",
+          bool(JOB_CLASS_OF) and set(JOB_CLASS_OF) <= shipping
+          and {name for name, _digest in JOB_CLASS_OF.values()} == {"light", "medium"}
+          and all(re.fullmatch(r"[0-9a-f]{20}", digest) for _name, digest in JOB_CLASS_OF.values()))
+    bound = bind_job_classes(shipping_root, tuple(WORKFLOWS))
+    check("every table entry is bound to its shipping job's current definition: none falls back",
+          not bound.fallbacks and len(bound.class_of) == len(JOB_CLASS_OF))
+    environment = dict(word.split("=", 1) for word in job_class_environment(bound)[1::2])
+    check("the dispatcher reads the classes and the bound mapping in the one canonical form it parses, the heavy "
           "default last",
           environment["MILAN_CI_JOB_CLASSES"] == "light=2:2,medium=4:4,heavy=8:8"
           and re.fullmatch(r"(?:[a-z-]+\.yml/[A-Za-z0-9_-]+=(?:light|medium),)+\*=heavy",
                            environment["MILAN_CI_JOB_CLASS_OF"]) is not None
-          and environment["MILAN_CI_JOB_CLASS_OF"].count(",") == len(JOB_CLASS_OF))
+          and environment["MILAN_CI_JOB_CLASS_OF"].count(",") == len(JOB_CLASS_OF)
+          and "docs.yml/docs-gates-0=light" in environment["MILAN_CI_JOB_CLASS_OF"])
+    selftest_job_class_binding(tally, shipping_root)
     out_of_range = (
         ((3, 2), "unsupported job class CPU width: 3; need 2 or 4 or 8 or 16"),
         ((6, 2), "unsupported job class CPU width: 6; need 2 or 4 or 8 or 16"),
@@ -7990,6 +8228,63 @@ def selftest_job_classes(tally: SelftestTally, shipping_root: pathlib.Path) -> N
     check("a class width that is not 2, 4, 8 or 16, a cap out of 1 to 8 GiB, or a value that is not an integer, "
           "is refused by name: " + "; ".join(repr(shape) for shape, _ in out_of_range),
           all(refusal_text(lambda shape=shape: JobClass(*shape)) == reason for shape, reason in out_of_range))
+
+
+def selftest_job_class_binding(tally: SelftestTally, shipping_root: pathlib.Path) -> None:
+    """Arms: a candidate's job keeps its table class only while its definition is the reviewed one."""
+    original = load_workflow(shipping_root, WORKFLOWS["docs"])
+    jobs = original["jobs"]
+    if not isinstance(jobs, dict):
+        raise Refusal("docs workflow has no jobs")
+
+    def bound_with(change: Callable[[dict[str, object]], None], layout_only: bool = False) -> JobClassBinding:
+        """Bind a candidate whose docs workflow is the shipping one after `change`."""
+        workflow = json.loads(json.dumps(original))
+        change(workflow)
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / WORKFLOWS["docs"]
+            path.parent.mkdir(parents=True)
+            text = json.dumps(workflow, indent=1 if layout_only else None)
+            path.write_text(text + ("\n# reformatted, unchanged\n" if layout_only else "\n"))
+            return bind_job_classes(pathlib.Path(directory), ("docs",))
+
+    def step(workflow: dict[str, object]) -> None:
+        """Add work under the reviewed job ID."""
+        workflow["jobs"]["docs-gates-0"]["steps"].append({"run": "python3 -c 'bytearray(3 << 30)'"})
+
+    def matrix(workflow: dict[str, object]) -> None:
+        """Add matrix legs under the reviewed job ID."""
+        workflow["jobs"]["docs-gates-0"]["strategy"] = {"matrix": {"n": ["1", "2", "3"]}}
+
+    def default(workflow: dict[str, object]) -> None:
+        """Change a workflow-level setting every job inherits."""
+        workflow["env"] = {**workflow.get("env", {}), "EXTRA": "1"}
+
+    def renamed(workflow: dict[str, object]) -> None:
+        """Move the reviewed job's definition under a new ID, and add a new job."""
+        workflow["jobs"]["new-check"] = workflow["jobs"].pop("docs-gates-0")
+
+    differs = "its definition differs from the reviewed one"
+    unchanged = bound_with(lambda _workflow: None, layout_only=True)
+    tally.check("a reformatted but unchanged candidate job keeps its table class",
+                unchanged.class_of.get("docs.yml/docs-gates-0") == "light" and not unchanged.fallbacks)
+    for label, change in (("new steps", step), ("matrix legs", matrix), ("a workflow-level default", default)):
+        bound = bound_with(change)
+        tally.check(f"{label} under a reviewed job ID make that job heavy, the reason recorded, and leave its "
+                    "unchanged siblings their class",
+                    "docs.yml/docs-gates-0" not in bound.class_of
+                    and bound.fallbacks.get("docs.yml/docs-gates-0") == differs
+                    and (change is default or bound.class_of.get("docs.yml/docs-gates-1") == "light"))
+    moved = bound_with(renamed)
+    tally.check("a reviewed job's definition under a new ID is heavy, and the missing ID is recorded",
+                "docs.yml/new-check" not in moved.class_of
+                and moved.fallbacks.get("docs.yml/docs-gates-0") == "the workflow has no such job"
+                and moved.expected("docs.yml/new-check") == DEFAULT_JOB_CLASS)
+    unbound = dict(word.split("=", 1) for word in job_class_environment(JobClassBinding())[1::2])
+    tally.check("until a run binds its candidate, every job is heavy: an unbound plan and its dispatcher mapping",
+                WorkflowPlan((), shipping_root, {}, (), True).job_classes == JobClassBinding()
+                and JobClassBinding().expected("docs.yml/docs-gates-0") == DEFAULT_JOB_CLASS
+                and unbound["MILAN_CI_JOB_CLASS_OF"] == f"*={DEFAULT_JOB_CLASS}")
 
 
 def selftest_job_pool_arguments(tally: SelftestTally) -> None:
@@ -8043,7 +8338,9 @@ def selftest_job_cpu_record(tally: SelftestTally, docker: DockerFixture) -> None
     def inspect(container: str) -> subprocess.CompletedProcess[str]:
         """Model only inspect; this collaborator cannot move a container."""
         reads.append(container)
-        return (docker_completed([], stdout=observed[container] + "\n") if container in observed else
+        shown = observed.get(container, "")
+        named = f"/act-{container[0]} {shown}" if shown and not shown.startswith("!") else shown.lstrip("!")
+        return (docker_completed([], stdout=named + "\n") if container in observed else
                 docker_completed([], 1, stderr="No such container"))
 
     record = JobCpuRanges(docker.boundary, ("0-15", "16-31"), inspect)
@@ -8058,8 +8355,10 @@ def selftest_job_cpu_record(tally: SelftestTally, docker: DockerFixture) -> None
                 "each placement records its range, class and cap",
                 not record.problems and record.verified == 2 and record.most_at_once == 2 and len(record.held) == 2
                 and (record.most_cpus, record.most_memory_gib) == (10, 10)
-                and record.placements["a" * 64] == {"cpus": "0-7", "class": "heavy", "memory_gib": 8}
-                and record.placements["b" * 64] == {"cpus": "8-9", "class": "light", "memory_gib": 2})
+                and record.placements["a" * 64] == {"cpus": "0-7", "class": "heavy", "memory_gib": 8,
+                                                    "container": "act-a"}
+                and record.placements["b" * 64] == {"cpus": "8-9", "class": "light", "memory_gib": 2,
+                                                    "container": "act-b"})
     observed["c" * 64] = f"6-7 {light} {light}"; event("create", "c")
     tally.check("a range sharing one CPU with a held one refuses", record.problems == ["job containers share CPU 6"])
     record.problems.clear(); observed.pop("c" * 64)
@@ -8068,16 +8367,18 @@ def selftest_job_cpu_record(tally: SelftestTally, docker: DockerFixture) -> None
     record.problems.clear(); observed["a" * 64] = ""; event("start", "a")
     tally.check("unpinned start refuses", any("unbooked CPU range" in p for p in record.problems))
     unbooked = (f"10-11 {heavy} {heavy}", f"10-11 {light} {heavy}", f"9-10 {light} {light}",
-                f"0-7 {light} {light}", f"32-39 {heavy} {heavy}", f"16-31 {heavy} {heavy}", f"10-11 0 0")
+                f"0-7 {light} {light}", f"32-39 {heavy} {heavy}", f"16-31 {heavy} {heavy}", f"10-11 0 0",
+                f"!10-11 {light} {light}")
     refusals = []
     for index, text in enumerate(unbooked):
-        name = "0123456"[index]
+        name = "01234567"[index]
         record.problems.clear(); observed[name * 64] = text; event("create", name)
+        shown = text.lstrip("!") if text.startswith("!") else f"/act-{name} {text}"
         refusals.append(record.problems == [f"job container {name * 12} has an unbooked CPU range or a memory cap "
-                                            f"of no job class {text!r}"])
+                                            f"of no job class {shown!r}"])
         observed.pop(name * 64)
     tally.check("a cap of another class, swap unlike memory, an unaligned range, a range outside the pool, a width "
-                "of no class and no cap each refuse: " + "; ".join(unbooked), all(refusals))
+                "of no class, no cap and no container name each refuse: " + "; ".join(unbooked), all(refusals))
     record.problems.clear(); observed.pop("a" * 64); event("destroy", "a")
     observed["c" * 64] = f"0-1 {light} {light}"; event("create", "c")
     tally.check("only removal releases range", not record.problems and len(record.held) == 2)
@@ -8096,7 +8397,13 @@ def selftest_job_cpu_record(tally: SelftestTally, docker: DockerFixture) -> None
     observed["5" * 64] = f"36-39 {medium} {medium}"; event("create", "5", full)
     tally.check("a medium range of 4 CPUs at 4 GiB within the budget is held as its class",
                 not full.problems
-                and full.placements["5" * 64] == {"cpus": "36-39", "class": "medium", "memory_gib": 4})
+                and full.placements["5" * 64] == {"cpus": "36-39", "class": "medium", "memory_gib": 4,
+                                                  "container": "act-5"})
+    full.observe(docker_event_line("oom", "5" * 64, docker.boundary.token))
+    tally.check("an OOM kill names its job container and the class cap it hit, and refuses the run",
+                full.problems == ["job container act-5 was OOM-killed (class medium, 4 GiB cap)"]
+                and full.oom_kills == [{"container": "act-5", "class": "medium", "memory_gib": 4}]
+                and full.evidence(JobClassBinding())["oom_kills"] == full.oom_kills)
 
 
 
@@ -8207,13 +8514,13 @@ def drive_job_cpu_monitor(
             raise reap_failure
 
     def run_docker_stand_in(arguments: Sequence[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        """Answer an inspection after `read_seconds` with the container's cpuset and caps."""
+        """Answer an inspection after `read_seconds` with the container's name, cpuset and caps."""
         if list(arguments[:2]) != ["container", "inspect"]:
             raise AssertionError("CPU audit attempted a Docker mutation")
         time.sleep(read_seconds)
         order.append("verified")
         first = int(ranges[0].split("-")[0])
-        return docker_completed(arguments, stdout=f"{first}-{first + 1} {2 * 2**30} {2 * 2**30}\n")
+        return docker_completed(arguments, stdout=f"/act-job {first}-{first + 1} {2 * 2**30} {2 * 2**30}\n")
 
     def monitored() -> int:
         """The body inside the monitor, as execute_workflows runs act: in act's boundary's signal window.
@@ -15778,6 +16085,7 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
     selftest_slot_validation_path(tally, resolved, shipping_root)
     selftest_dry_run_cpu_ranges(tally, resolved, shipping_root)
     selftest_workflow_order(tally, resolved, shipping_root)
+    selftest_placement_coverage(tally, resolved, shipping_root)
     selftest_cpu_range_warnings(tally, resolved, shipping_root)
     selftest_slot_memory_evidence(tally, resolved, shipping_root)
     selftest_action_launch_order(tally, resolved, shipping_root)
@@ -15831,6 +16139,7 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
     selftest_shipping_workflows(tally, shipping_root)
     selftest_job_concurrency(tally, shipping_root)
     selftest_job_classes(tally, shipping_root)
+    selftest_act_recipe(tally, shipping_root)
 
     failures = tally.failures
     print("selftest:", "PASS" if failures == 0 else f"{failures} FAILURE(S)")
