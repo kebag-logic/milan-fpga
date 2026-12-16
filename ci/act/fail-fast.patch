@@ -112,11 +112,10 @@
  
 -						return executor(common.WithJobErrorContainer(WithJobLogger(ctx, rc.Run.JobID, jobName, rc.Config, &rc.Masks, matrix)))
 -					})
--				}
--				pipeline = append(pipeline, common.NewParallelExecutor(maxParallel, stageExecutor...))
 +						return common.RecordedJobExecutor(executor)(WithJobLogger(ctx, rc.Run.JobID, jobName, rc.Config, &rc.Masks, matrix))
 +					}))
-+				}
+ 				}
+-				pipeline = append(pipeline, common.NewParallelExecutor(maxParallel, stageExecutor...))
 +				return common.NewFailFastParallelExecutor(maxParallel, stageExecutor...)(ctx)
 +				}})
  			}
@@ -124,30 +123,31 @@
 -			log.Debugf("PlanExecutor concurrency: %d", runner.config.GetConcurrentJobs())
 -			return common.NewParallelExecutor(runner.config.GetConcurrentJobs(), pipeline...)(ctx)
 -		})
--	}
--
--	return common.NewPipelineExecutor(stagePipeline...).Then(handleFailure(plan))
 +		}
 +		return common.NewDependencyExecutor(jobs).Then(handleFailure(plan))(ctx)
-+	}
+ 	}
+-
+-	return common.NewPipelineExecutor(stagePipeline...).Then(handleFailure(plan))
  }
  
  func handleFailure(plan *model.Plan) common.Executor {
 --- a/pkg/runner/run_context.go
 +++ b/pkg/runner/run_context.go
-@@ -390,6 +390,11 @@
+@@ -390,6 +390,13 @@
  			jobContainerNetwork = "host"
  		}
  
 +		options, placement, err := common.JobCPUOptions(ctx, rc.options(ctx))
-+		if err != nil { return err }
++		if err != nil {
++			return err
++		}
 +		common.Logger(ctx).WithField("cpuRange", placement.Range()).WithField("jobClass", placement.Name).
 +			WithField("memoryGiB", placement.MemoryGiB).WithField("container", name).
 +			WithField("classKey", rc.Run.Workflow.File+"/"+rc.Run.JobID).Info("CPU range reserved before container creation")
  		rc.JobContainer = container.NewContainer(&container.NewContainerInput{
  			Cmd:            nil,
  			Entrypoint:     []string{"tail", "-f", "/dev/null"},
-@@ -408,7 +413,7 @@
+@@ -408,7 +415,7 @@
  			Privileged:     rc.Config.Privileged,
  			UsernsMode:     rc.Config.UsernsMode,
  			Platform:       rc.Config.ContainerArchitecture,
@@ -156,6 +156,15 @@
  		})
  		if rc.JobContainer == nil {
  			return errors.New("Failed to create job container")
+@@ -805,7 +812,7 @@
+ 	}
+ 
+ 	if !runJob {
+-		rc.result("skipped")
++		foldJobResult(rc, rc, "skipped", false)
+ 		l.WithField("jobResult", "skipped").Debugf("Skipping job '%s' due to '%s'", job.Name, job.If.Value)
+ 		return false, nil
+ 	}
 --- a/pkg/runner/job_executor.go
 +++ b/pkg/runner/job_executor.go
 @@ -3,6 +3,7 @@
@@ -166,12 +175,34 @@
  	"time"
  
  	"github.com/nektos/act/pkg/common"
-@@ -154,25 +155,30 @@
+@@ -154,25 +155,41 @@
  					))))).Finally(setJobResultExecutor)
  }
  
-+// jobResults serializes the matrix legs' updates of their job's one shared result.
++// jobResults serializes every update of a job's one shared result, which all its matrix legs write.
 +var jobResults sync.Mutex
++
++// resultRank orders leg results: a matrix job's shared result is the highest of its legs'.
++var resultRank = map[string]int{"skipped": 1, "success": 2, "failure": 3}
++
++// foldJobResult records one leg's result `leg` in its job's shared result, under jobResults, and returns the
++// shared result. Alone a leg's result is the job's; in a matrix a failure stays a failure whichever leg finishes
++// later, and success outranks skipped, as GitHub reports a matrix job. With `caller`, a reusable workflow's caller
++// job gets the same result.
++func foldJobResult(info jobInfo, rc *RunContext, leg string, caller bool) string {
++	jobResults.Lock()
++	defer jobResults.Unlock()
++	aggregate := leg
++	if len(info.matrix()) > 0 && resultRank[rc.Run.Job().Result] > resultRank[leg] {
++		aggregate = rc.Run.Job().Result
++	}
++	info.result(aggregate)
++	if caller && rc.caller != nil {
++		// set reusable workflow job result
++		rc.caller.runContext.result(aggregate)
++	}
++	return aggregate
++}
 +
  func setJobResult(ctx context.Context, info jobInfo, rc *RunContext, success bool) {
  	logger := common.Logger(ctx)
@@ -188,20 +219,35 @@
  	}
  
 -	info.result(jobResult)
-+	// we have only one result for a whole matrix build, so we need
-+	// to keep an existing result state if we run a matrix; each leg logs its own
-+	jobResults.Lock()
-+	aggregate := jobResult
-+	if len(info.matrix()) > 0 && rc.Run.Job().Result != "" && success {
-+		aggregate = rc.Run.Job().Result
-+	}
-+	info.result(aggregate)
- 	if rc.caller != nil {
- 		// set reusable workflow job result
+-	if rc.caller != nil {
+-		// set reusable workflow job result
 -		rc.caller.runContext.result(jobResult)
-+		rc.caller.runContext.result(aggregate)
- 	}
-+	jobResults.Unlock()
+-	}
++	// we have only one result for a whole matrix build; each leg logs its own
++	foldJobResult(info, rc, jobResult, true)
  
  	jobResultMessage := "succeeded"
  	if jobResult != "success" {
+--- a/pkg/container/docker_run.go
++++ b/pkg/container/docker_run.go
+@@ -20,6 +20,7 @@
+ 
+ 	"dario.cat/mergo"
+ 	"github.com/Masterminds/semver"
++	cerrdefs "github.com/containerd/errdefs"
+ 	"github.com/docker/cli/cli/connhelper"
+ 	"github.com/docker/go-connections/nat"
+ 	"github.com/go-git/go-billy/v5/helper/polyfill"
+@@ -341,8 +342,10 @@
+ 			RemoveVolumes: true,
+ 			Force:         true,
+ 		})
+-		if err != nil {
+-			logger.Error(fmt.Errorf("failed to remove container: %w", err))
++		if err != nil && !cerrdefs.IsNotFound(err) {
++			// the container may still hold its reserved CPUs: keep its ID and fail the cleanup, so the
++			// admission never hands its range to another job
++			return fmt.Errorf("failed to remove container %s: %w", cr.id, err)
+ 		}
+ 
+ 		logger.Debugf("Removed container: %v", cr.id)

@@ -26,7 +26,7 @@ ACT_COMMIT = "4f411281417e88660bea1c1a1749aa71ae0bd60f"
 ACT_SHA256 = "0d151c0a14455ea2ee1d2bff5258aadef9ac96e35f9756e6bcd8af323780ae98"
 GO_SHA256 = "2852af0cb20a13139b3448992e69b868e50ed0f8a1e5940ee1de9e19a123b613"
 GO_ARCHIVE = "go1.25.0.{}-amd64.tar.gz"
-VERSION = "0.2.89+milan-ci6"
+VERSION = "0.2.89+milan-ci7"
 
 
 def digest(path: Path) -> str:
@@ -75,15 +75,23 @@ def build_environment(directory: Path, inherited: dict[str, str]) -> dict[str, s
 
 
 def go_commands(binary: Path) -> tuple[list[str], ...]:
-    """The race-enabled controls, upstream's own pkg/common tests, then the build of `binary`."""
+    """The race-enabled controls, upstream's own pkg/common tests, then the build of `binary`. Every test has a
+    deadline, so a control that waits forever fails the build in minutes."""
     return (
-        ["test", "-p", "4", "-race", "./pkg/common", "-run",
+        ["test", "-p", "4", "-race", "-timeout", "300s", "./pkg/common", "-run",
          "Test(Bounded|CancelledParent|CPU|Dependency)", "-count=20"],
-        ["test", "-p", "4", "-race", "./pkg/runner", "./pkg/container", "-run", "^TestMilan", "-count=20"],
-        ["test", "-p", "4", "./pkg/common"],
+        ["test", "-p", "4", "-race", "-timeout", "300s", "./pkg/runner", "./pkg/container", "-run", "^TestMilan",
+         "-count=20"],
+        ["test", "-p", "4", "-timeout", "300s", "./pkg/common"],
         ["build", "-p", "4", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=" + VERSION,
          "-o", str(binary), "main.go"],
     )
+
+
+def command_environment(environment: dict[str, str], command: list[str]) -> dict[str, str]:
+    """`environment` for one Go command: cgo only for the race detector, which needs it; the binary is built
+    without cgo, statically, so no host C compiler or library shapes it."""
+    return {**environment, "CGO_ENABLED": "1" if "-race" in command else "0"}
 
 
 def selftest() -> int:
@@ -104,6 +112,12 @@ def selftest() -> int:
         ("a package holding a copied control is not run under the race detector",
          {"./" + str(Path(target).parent) for name, target in SOURCES.values() if name.endswith("_test.go")}
          <= {word for command in go_commands(Path("/b/act")) if "-race" in command for word in command}),
+        ("a Go test runs without a deadline",
+         all("-timeout" in command for command in go_commands(Path("/b/act")) if command[0] == "test")),
+        ("the binary is built with cgo, or a race control without it",
+         all(command_environment(environment, command)["CGO_ENABLED"] == ("1" if "-race" in command else "0")
+             for command in go_commands(Path("/b/act")))
+         and command_environment(environment, go_commands(Path("/b/act"))[-1])["CGO_ENABLED"] == "0"),
     ) if not ok]
     for failure in failures:
         print("build_ci_act selftest: FAIL " + failure)
@@ -132,7 +146,7 @@ def build(directory: Path) -> dict:
         shutil.copyfile(ROOT / "ci/act" / source_name, source / target)
     environment = build_environment(directory, os.environ)
     for command in go_commands(directory / "act"):
-        subprocess.run([str(go), *command], cwd=source, env=environment, check=True)
+        subprocess.run([str(go), *command], cwd=source, env=command_environment(environment, command), check=True)
     version = subprocess.check_output([str(directory / "act"), "--version"], text=True).strip()
     if version != "act version " + VERSION:
         raise ValueError("built dispatcher version differs")

@@ -7,10 +7,13 @@ package container
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/nektos/act/pkg/common"
 )
 
@@ -48,5 +51,52 @@ func TestMilanJobOptionsReachDocker(t *testing.T) {
 	})(context.Background())
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// removeClient is a Docker client whose container removal returns `err`.
+type removeClient struct {
+	client.APIClient
+	err error
+}
+
+func (c *removeClient) ContainerRemove(context.Context, string, client.ContainerRemoveOptions) (
+	client.ContainerRemoveResult, error) {
+	return client.ContainerRemoveResult{}, c.err
+}
+
+// TestMilanRemoveFailureHoldsRange: a job whose container removal fails keeps the container's ID and fails its
+// cleanup, so the admission never hands the range to another job; a container already gone, or removed, is
+// released and the range is reused.
+func TestMilanRemoveFailureHoldsRange(t *testing.T) {
+	for _, removal := range []struct {
+		err   error
+		holds bool
+	}{
+		{errors.New("device or resource busy"), true},
+		{fmt.Errorf("container gone: %w", cerrdefs.ErrNotFound), false},
+		{nil, false},
+	} {
+		ctx := context.Background()
+		gate, err := common.NewPoolJobAdmission(ctx, 1, "8-15", "32", "heavy=8:8", "*=heavy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reference := &containerReference{cli: &removeClient{err: removal.err}, id: "0123abcd"}
+		first := gate.WrapJob(gate.Class("a.yml/j"), func(ctx context.Context) error {
+			return reference.remove()(ctx)
+		})(ctx)
+		reused := false
+		second := gate.WrapJob(gate.Class("a.yml/j"), func(context.Context) error {
+			reused = true
+			return nil
+		})(ctx)
+		gate.Close()
+		if removal.holds && (first == nil || reference.id != "0123abcd" || reused || second == nil) {
+			t.Errorf("failed removal %v: cleanup %v, ID %q, range reused %v", removal.err, first, reference.id, reused)
+		}
+		if !removal.holds && (first != nil || reference.id != "" || !reused || second != nil) {
+			t.Errorf("removal %v: cleanup %v, ID %q, range reused %v", removal.err, first, reference.id, reused)
+		}
 	}
 }

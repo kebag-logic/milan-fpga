@@ -69,13 +69,17 @@ func TestCPURangeRefusals(t *testing.T) {
 		{pooled, JobClass{"wide", 16, 8}},  // no class of this gate
 		{pooled, JobClass{"heavy", 8, 4}},  // a known name with another cap
 	} {
+		// a deadline: a gate that queues a foreign class instead of refusing it fails here, not at the test timeout
+		deadline, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		ran := false
 		err := refused.gate.WrapJob(refused.class, func(context.Context) error {
 			ran = true
 			return nil
-		})(context.Background())
-		if err == nil || ran {
-			t.Fatalf("admitted foreign class %+v", refused.class)
+		})(deadline)
+		expired := deadline.Err() != nil
+		cancel()
+		if err == nil || ran || expired {
+			t.Fatalf("admitted or queued foreign class %+v: %v", refused.class, err)
 		}
 	}
 }
