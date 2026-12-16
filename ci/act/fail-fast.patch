@@ -60,7 +60,7 @@
  		return exec(WithLogger(ctx, Logger(ctx).WithField(name, value)))
 --- a/pkg/runner/runner.go
 +++ b/pkg/runner/runner.go
-@@ -120,17 +120,20 @@
+@@ -120,17 +120,22 @@
  
  // NewPlanExecutor ...
  func (runner *runnerImpl) NewPlanExecutor(plan *model.Plan) common.Executor {
@@ -74,8 +74,9 @@
 -		stagePipeline = append(stagePipeline, func(ctx context.Context) error {
 -			pipeline := make([]common.Executor, 0)
 +	return func(ctx context.Context) error {
-+		admission, err := common.NewCPUJobAdmission(ctx, runner.config.GetConcurrentJobs(),
-+			runner.config.Env["MILAN_CI_CPU_RANGES"], runner.config.Env["MILAN_CI_FALLBACK_CPUS"])
++		admission, err := common.NewPoolJobAdmission(ctx, runner.config.GetConcurrentJobs(),
++			runner.config.Env["MILAN_CI_CPU_POOL"], runner.config.Env["MILAN_CI_JOB_MEMORY_GIB"],
++			runner.config.Env["MILAN_CI_JOB_CLASSES"], runner.config.Env["MILAN_CI_JOB_CLASS_OF"])
 +		if err != nil { return err }
 +		defer admission.Close()
 +		jobs := make([]common.DependencyJob, 0)
@@ -83,6 +84,7 @@
  			for _, run := range stage.Runs {
 -				log.Debugf("Stages Runs: %v", stage.Runs)
 +				id := fmt.Sprintf("%p:%s", run.Workflow, run.JobID)
++				class := admission.Class(run.Workflow.File + "/" + run.JobID)
 +				needs := make([]string, 0)
 +				for _, dependency := range run.Job().Needs() {
 +					needs = append(needs, fmt.Sprintf("%p:%s", run.Workflow, dependency))
@@ -91,7 +93,7 @@
  				stageExecutor := make([]common.Executor, 0)
  				job := run.Job()
  				log.Debugf("Job.Name: %v", job.Name)
-@@ -193,29 +196,23 @@
+@@ -193,29 +198,23 @@
  					if len(matrixes) > 1 {
  						rc.Name = fmt.Sprintf("%s-%d", rc.Name, i+1)
  					}
@@ -100,7 +102,7 @@
 -					}
 -					stageExecutor = append(stageExecutor, func(ctx context.Context) error {
 -						jobName := fmt.Sprintf("%-*s", maxJobNameLen, rc.String())
-+					stageExecutor = append(stageExecutor, admission.Wrap(func(ctx context.Context) error {
++					stageExecutor = append(stageExecutor, admission.WrapJob(class, func(ctx context.Context) error {
 +						jobName := rc.String()
  						executor, err := rc.Executor()
  
@@ -133,17 +135,18 @@
  func handleFailure(plan *model.Plan) common.Executor {
 --- a/pkg/runner/run_context.go
 +++ b/pkg/runner/run_context.go
-@@ -390,6 +390,9 @@
+@@ -390,6 +390,10 @@
  			jobContainerNetwork = "host"
  		}
  
-+		options, cpus, err := common.JobCPUOptions(ctx, rc.options(ctx))
++		options, placement, err := common.JobCPUOptions(ctx, rc.options(ctx))
 +		if err != nil { return err }
-+		common.Logger(ctx).WithField("cpuRange", cpus).Info("CPU range reserved before container creation")
++		common.Logger(ctx).WithField("cpuRange", placement.Range()).WithField("jobClass", placement.Name).
++			WithField("memoryGiB", placement.MemoryGiB).Info("CPU range reserved before container creation")
  		rc.JobContainer = container.NewContainer(&container.NewContainerInput{
  			Cmd:            nil,
  			Entrypoint:     []string{"tail", "-f", "/dev/null"},
-@@ -408,7 +411,7 @@
+@@ -408,7 +412,7 @@
  			Privileged:     rc.Config.Privileged,
  			UsernsMode:     rc.Config.UsernsMode,
  			Platform:       rc.Config.ContainerArchitecture,
