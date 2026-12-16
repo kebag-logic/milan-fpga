@@ -371,8 +371,11 @@ static void mvu(struct aecp *a, const uint8_t *p, size_t bytes)
 		unsigned cmd = (unsigned)wire_be16(p + 28) & 0x7fffu;
 		a->response[42] &= 0x7fu;
 		if (cmd == 0u) {
+			// GET_MILAN_INFO (Milan v1.2 5.4.4.1, Figure 5.4): protocol_version 1, features_flags,
+			// certification_version 0
 			memset(a->response + 44, 0, 14u);
 			aecp_put32(a->response + 46, 1u);
+			aecp_put32(a->response + 50, a->cfg.maps_while_running ? AECP_TALKER_MAPS_WHILE_RUNNING : 0u);
 			body = 20u;
 			status = 0u;
 		} else if (cmd == 1u || cmd == 2u) {
