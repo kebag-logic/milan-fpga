@@ -231,6 +231,15 @@ OUTSIDE = {
                                                    "source",
     "sw/firmware/ctrl/test/test_ctrl_firmware_shards.py": "proves the control gate's four-job dispatch (#716) with "
                                                           "every arm and campaign a stand-in; it compiles nothing",
+    # the end-station builder and its gates (#983's host profile names the firmware's host program and generators)
+    "sw/builder/endstation_builder.py": "derives a config's SoC arguments, descriptors and headers; it names the "
+                                        "firmware's host program and generators in its host profile's text, and "
+                                        "runs only the gPTP microcode generator; it compiles nothing",
+    "sw/builder/test_builder.py": "the end-station builder's gates: they compile milan_baremetal.c and copies of it "
+                                  "(the RV32 compiler's or the host's) and gate 41's shape probe, a program written "
+                                  "outside the checkout that reads ctrl_loop.h, mbx.h, mbx_contract.h and "
+                                  "ctrl_loop_host.h with srp_entity.py's shape header; they run the firmware's "
+                                  "generators and compile no firmware or stack source",
     "sw/mailbox/gen_mailbox.py": "writes the mailbox contract; it compiles nothing",
     "sw/mailbox/mailbox_emit.py": "writes the mailbox contract's text; it compiles nothing",
     "sw/mailbox/publication_census.py": "counts the datapath's reads of the mailbox's publication block in the "
