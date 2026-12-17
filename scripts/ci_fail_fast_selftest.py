@@ -20,7 +20,6 @@ import ci_fail_fast
 from ci_fail_fast import API, FAILURES, READ_ATTEMPTS, cancel, retry_delay, same_repository, tail_failed, transient
 from ci_gate_receipts import Collected, verify
 from ci_gate_workflows import ROOT, generate, load_template
-from ci_runtime_workflows import SAME_REPOSITORY
 from ci_workflow_plan import expand_workflow
 import yaml
 
@@ -28,6 +27,13 @@ WORKFLOWS = ("docs", "elaborate", "rtl", "rtl-fast")
 REPOSITORY = "fixture/project"
 EVENT = {"repository": {"full_name": REPOSITORY},
          "pull_request": {"head": {"sha": "a" * 40, "repo": {"full_name": REPOSITORY}}}}
+#: The write-token job's condition and permissions, spelled out here: the generator's own text would agree with any
+#: change to it. A fork's event never satisfies the condition.
+WRITE_JOB_IF = ("${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && "
+                "github.event.pull_request.head.repo.full_name == github.repository)) }}")
+WRITE_JOB_PERMISSIONS = {"contents": "read", "actions": "write"}
+#: When the fixture's event started its runs, and when a later request started others.
+FIRST, LATER = "2026-01-01T06:00:00Z", "2026-01-01T06:05:00Z"
 #: The orchestration jobs, which no verdict may depend on.
 ORCHESTRATION = {"ci-manifest", "ci-cancel-tail"}
 #: Each required check that aggregates jobs: its workflow, and the step that reads their results.
@@ -106,11 +112,16 @@ class FixtureAPI:
         return [path for method, path in self.requests if method == "POST"]
 
 
+def workflow_run(number: int, name: str, start: str = FIRST, **fields: object) -> dict:
+    """One active run at the fixture's head, as the API lists it."""
+    return {"id": number, "head_sha": "a" * 40, "path": ".github/workflows/" + name + ".yml", "event": "pull_request",
+            "status": "in_progress", "run_attempt": 1, "created_at": start, "run_started_at": start,
+            "head_repository": {"full_name": REPOSITORY}, **fields}
+
+
 def sibling_runs() -> list[dict]:
-    """One active run of each workflow at the fixture's head; run 1 is the caller's own."""
-    return [{"id": index, "head_sha": "a" * 40, "path": ".github/workflows/" + name + ".yml",
-             "status": "in_progress", "head_repository": {"full_name": REPOSITORY}}
-            for index, name in enumerate(("docs", "rtl", "elaborate", "rtl-fast"), 1)]
+    """The four runs one event starts; run 1 is the caller's own."""
+    return [workflow_run(index, name) for index, name in enumerate(("docs", "rtl", "elaborate", "rtl-fast"), 1)]
 
 
 def tail(needs: dict, act: str = "false") -> list[str]:
@@ -144,7 +155,7 @@ def graph_controls() -> None:
         guard = jobs["ci-cancel-tail"]
         others = set(jobs) - {"ci-cancel-tail"}
         assert set(guard["needs"]) == others and len(guard["needs"]) == len(others), name
-        assert guard["if"] == "${{ always() && (" + SAME_REPOSITORY + ") }}"
+        assert guard["if"] == WRITE_JOB_IF and guard["permissions"] == WRITE_JOB_PERMISSIONS, name
         assert not any("ci-cancel-tail" in body.get("needs", []) for body in jobs.values())
         assert [step["run"] for step in guard["steps"] if "ci_fail_fast.py" in step.get("run", "")] == [
             "python3 scripts/ci_fail_fast.py\n"]
@@ -220,11 +231,42 @@ def required_check_controls() -> None:
         print(f"{check}: red for a failed and for a cancelled result of each of {len(read)} needed job(s) PASS")
 
 
+def target_controls() -> None:
+    """A failure stops its own event's other runs alone: nothing started later, dispatched, scheduled or replaced."""
+    def stopped(*extra: dict, caller: int = 1) -> list[int]:
+        """What the caller cancels beside the four runs of its event."""
+        api = FixtureAPI([*sibling_runs(), *extra])
+        assert api.runs and cancel(api, EVENT, "pull_request", REPOSITORY, caller, "a" * 40) is not None
+        return [int(path.split("/")[1]) for path in api.cancelled()]
+
+    assert stopped() == [2, 3, 4] and stopped(caller=4) == [1, 2, 3], "run IDs do not order one event's runs"
+    assert stopped(workflow_run(8, "rtl", LATER), workflow_run(9, "rtl-fast", LATER)) == [2, 3, 4], "newer runs"
+    for event, status in (("workflow_dispatch", "in_progress"), ("schedule", "queued"), ("push", "in_progress")):
+        assert stopped(workflow_run(8, "rtl", event=event, status=status)) == [2, 3, 4], event
+    rerun = [workflow_run(1, "docs", LATER, run_attempt=2, created_at=FIRST), *sibling_runs()[1:]]
+    api = FixtureAPI(rerun)
+    assert cancel(api, EVENT, "pull_request", REPOSITORY, 4, "a" * 40) == [2, 3], "a re-run started later"
+    replaced = [workflow_run(8, "rtl", LATER), workflow_run(9, "rtl-fast", LATER)]
+    assert stopped(*replaced, caller=4) == [] and stopped(*replaced, caller=2) == [], "a replaced run stops nothing"
+    assert stopped(workflow_run(9, "rtl-fast", LATER, head_sha="b" * 40), caller=4) == [1, 2, 3], "a newer commit"
+    for listed in (sibling_runs()[1:], [*sibling_runs(), sibling_runs()[0]]):
+        api = FixtureAPI(listed)
+        try:
+            cancel(api, EVENT, "pull_request", REPOSITORY, 1, "a" * 40)
+        except ValueError:
+            assert not api.cancelled()
+        else:
+            raise AssertionError("cancelled without dating the caller")
+    print("Targets: the event's other runs; never a newer run, a later re-run, a dispatched or scheduled run, nor "
+          "any run once this one was replaced at its head PASS")
+
+
 def cancellation_controls() -> None:
     """Select the same-head siblings alone, survive one that ends first, and refuse a fork before any request."""
     runs = sibling_runs()
     for field, value in (("head_sha", "b" * 40), ("path", ".github/workflows/other.yml"),
-                         ("status", "completed"), ("head_repository", {"full_name": "fork/project"})):
+                         ("status", "completed"), ("head_repository", {"full_name": "fork/project"}),
+                         ("head_repository", None)):
         excluded = copy.deepcopy(runs[1])
         excluded.update(id=len(runs) + 1)
         excluded[field] = value
@@ -264,6 +306,7 @@ def main() -> int:
     read_controls()
     graph_controls()
     required_check_controls()
+    target_controls()
     cancellation_controls()
     print("fail-fast controls: no waiting job, required checks, sibling selection, fork zero-write PASS")
     return 0

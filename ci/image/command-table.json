@@ -13609,12 +13609,12 @@
     "scripts/ci_fail_fast.py": {
       "class": "reviewed non-installing",
       "reason": "Reads the ended jobs' results and cancels the head's other workflow runs through the GitHub Actions API; network use by design, run only by the orchestration jobs; installs nothing.",
-      "sha256": "c566a96c711467e33e10142402e43d405e523176c33c4b5eb2d4b53a74efa615"
+      "sha256": "6a9460a01787bf0efe7712681fb86cdcec414e6916198f46bf29f70bcdaff7b7"
     },
     "scripts/ci_fail_fast_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for late-failure cancellation against an in-process fake API, and each required check's generated verdict step run by bash; no network; installs nothing.",
-      "sha256": "e687765bef0ace7a7124c45a92abe18ae7c343f45b045be38dd9e44b5723b8be"
+      "sha256": "dc0838f76a649684e9a3eba6730d1bfbf6e9f237fb1a13ecfe9b72d83c4ee738"
     },
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",

@@ -12,6 +12,7 @@ process-group supervisor.
 
 from __future__ import annotations
 
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 import json
 import os
@@ -129,17 +130,36 @@ def tail_failed(needs: dict) -> bool:
         for job, row in needs.items())
 
 
+def started(run: dict) -> datetime:
+    """When the run's current attempt started. A re-run keeps its ID and creation time, so neither dates it."""
+    return datetime.fromisoformat(run["run_started_at"])
+
+
+def targets(runs: list[dict], run_id: int, event_name: str, repository: str, head: str) -> list[int]:
+    """The active runs a failure of this run may stop: the other workflows' runs of the same event kind at the same
+    head, none started after this one. A manual dispatch or a scheduled physical run is another event kind, and a
+    run or a re-run started later answers a newer request. When a newer run of this workflow replaced this one at
+    the same head, its cancelled jobs say nothing about that head, so there are none."""
+    own = [run for run in runs if run["id"] == run_id]
+    if len(own) != 1:
+        raise ValueError("this run is not listed once, so no other run can be dated against it")
+    start, workflow = started(own[0]), own[0]["path"].split("@")[0]
+    others = [(run["path"].split("@")[0], run) for run in runs
+              if run["id"] != run_id and run["head_sha"] == head and run["event"] == event_name
+              and (run.get("head_repository") or {}).get("full_name") == repository]
+    if any(path == workflow and started(run) > start for path, run in others):
+        return []
+    return sorted({run["id"] for path, run in others
+                   if path in WORKFLOWS - {workflow} and started(run) <= start and run["status"] != "completed"})
+
+
 def cancel(api: API, event: dict, event_name: str, repository: str, run_id: int, head: str) -> list[int]:
-    """Cancel the head's other active workflows. This run has no other job left to stop, and cancelling it would
-    only report a failed run as cancelled."""
+    """Cancel the runs this one's failure may stop (targets). This run has no other job left to stop, and cancelling
+    it would only report a failed run as cancelled."""
     if not same_repository(event, event_name, repository):
         raise ValueError("fork or unsupported event cannot request Actions writes")
     runs = api.pages("runs?" + urlencode({"head_sha": head}), "workflow_runs")
-    selected = sorted({run["id"] for run in runs
-                       if run["id"] != run_id and run["head_sha"] == head
-                       and run["path"].split("@")[0] in WORKFLOWS
-                       and run.get("head_repository", {}).get("full_name") == repository
-                       and run["status"] != "completed"})
+    selected = targets(runs, run_id, event_name, repository, head)
     errors = []
     for target in selected:
         try:

@@ -3621,10 +3621,22 @@ No job holds a runner to wait for another. A job that waits does so through its
 cancellation job, `Cancel late CI failures`. It needs every other job of the
 workflow, the manifest collector included, and reads their results from that
 need. When one failed or was cancelled, it cancels the active runs of the other
-three workflows at the same head. Its own run has nothing left to stop and keeps
+three workflows that the same kind of event started at the same head, unless
+they started after its own run. Its own run has nothing left to stop and keeps
 its real conclusion. It needs the jobs themselves because the collector records
 a failed job and succeeds. Only this job requests `actions: write`, on a push or
 a PR whose head belongs to this repository, and no required check needs it.
+
+The cancellation job never stops a run that answers a newer request. It dates
+each run by `run_started_at`, the start of its current attempt, because a re-run
+keeps its ID and its creation time. A manually dispatched run and a scheduled
+physical run are other kinds of event, so it leaves both alone. When a newer run
+of its own workflow has replaced it at the same head, it stops nothing:
+`ready_for_review` restarts only the two RTL workflows, so nothing would restart
+the docs and elaboration runs it stopped. The four runs of one event start within
+a second of each other, so a sibling that started one second after the failed run
+is left to finish, which costs time and no verdict. If its own run is not listed
+exactly once, the job fails and stops nothing.
 
 A late failure therefore does not stop the jobs beside it: they run to their
 own results. Native matrix `fail-fast` still stops a failed leg's siblings at
