@@ -550,7 +550,7 @@ These fields are the interface the follow-up PR's signed replay consumes.
 [`audit_population.py`](../../ci/image/audit_population.py) traces the reached population.
 That is every run step of the docs gate legs and their `docs-check` union job.
 It is also every run step of the rtl-fast jobs, and of the elaboration legs and their `elaborate` union job.
-The `ci-manifest`, `ci-fail-fast` and `ci-cancel-tail` jobs observe and cancel runs through the GitHub API.
+The `ci-manifest` and `ci-cancel-tail` jobs observe and cancel runs through the GitHub API.
 They need the network by design; the reconciliation names their steps, untraced.
 Each step runs as the hosted runner runs it, from a clean checkout per job.
 The runner context, `GITHUB_PATH` and `GITHUB_ENV` carry between a job's steps.
