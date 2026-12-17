@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""The fast pre-gate: two static checks rtl-fast's first job runs right after its checkout.
+"""The fast pre-gate: two static checks rtl-fast's first job runs once the selector has chosen its jobs.
 
-Two kinds of defect are visible in a change's text and were found only late
-in a run: a new program that names the firmware's tree and that none of the
-TSN stack boundary gate's lists name, which firmware-boundary refuses after
-both firmware-boundary-capture legs, and a firmware source that gcov measures
-but the coverage ratchet does not record, which firmware-unit's coverage step
+Two kinds of defect are visible in a change's text before anything is built:
+a new program that names the firmware's tree and that none of the TSN stack
+boundary gate's lists name, which firmware-boundary refuses after both
+firmware-boundary-capture legs, and a firmware source that gcov measures but
+the coverage ratchet does not record, which firmware-unit's coverage step
 refuses after the host suites run. This script reads the checkout in seconds,
 in the `changes` job of .github/ci-templates/rtl-fast.yml. Every rtl-fast job
 but bdd-conformance (seconds of BDD suites) and the fail-fast jobs needs that
-job, so a refusal here fails the run before any of them starts.
-Both later checks still run unchanged and remain the verdict on everything
-else.
+job, so a refusal here fails the run before any of them starts. When it
+refuses nothing, both later checks run unchanged and remain the verdict.
+
+It fails only on what it decides exactly as the later check does: the
+boundary's programs. What it can only estimate, the ratchet, it warns about.
 
 THE BOUNDARY'S PROGRAMS (a refusal, exit 1). ctrl_configs.unlisted_programs
 is the part of ctrl_configs.held that needs no capture, with the same lists.
@@ -22,23 +24,32 @@ exactly the programs that job would refuse for this reason.
 
 THE COVERAGE RATCHET (warnings, exit 0). fw_coverage.unrecorded names each
 changed firmware C source, or header that defines a function, that the
-ratchet does not record, and each recorded one the change deleted. Only gcov
-establishes what the host suites measure, so these never fail the run:
-firmware-unit's `fw_coverage.py --check` stays the verdict, and nothing here
-writes the ratchet. Each warning is a workflow annotation.
+ratchet does not record, and each recorded one the change deleted. It reads
+text, and only gcov establishes what the host suites measure, so nothing
+about the change or the ratchet fails the run here: an input this half cannot
+read is a warning too. firmware-unit's `fw_coverage.py --check` stays the
+verdict, and nothing here writes the ratchet. Each warning is a workflow
+annotation.
+
+The self-test proves this code, never the change: the coverage arms read
+planted texts and a planted ratchet alone, and the boundary arms judge only
+what each plant adds to the checkout's own refusals.
 
 Usage:
     python3 scripts/ci_pregate.py --without verilator --changed-files FILE
     python3 scripts/ci_pregate.py --selftest
 
 Exit 0 = no refusal (coverage warnings may be printed); 1 = a program refused, or a self-test arm failed;
-2 = the checks could not run (an unreadable changed-file list, or a checkout git cannot list).
+2 = the boundary check could not run (a checkout git cannot list).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -67,11 +78,26 @@ def annotation(kind: str, title: str, message: str) -> str:
     return f"::{kind} title={title}::{escaped}"
 
 
-def pregate(scope: Scope, changed: Sequence[str], read: Callable[[str], str | None] = checkout_text,
-            planted: dict[Path, str] | None = None) -> tuple[list[str], list[str]]:
-    """The refused programs and the coverage warnings for this checkout and change."""
-    ratchet = read_ratchet(RATCHET.read_text(encoding="utf-8"))
-    return unlisted_programs(scope, planted), unrecorded(changed, ratchet, read)
+def coverage_warnings(changed_files: Path, ratchet: Path = RATCHET,
+                      read: Callable[[str], str | None] = checkout_text) -> list[str]:
+    """The coverage half: a warning per changed source fw_coverage.unrecorded names, or one that says why the half
+    could not judge. It raises for no change and no ratchet, because the gcov step alone may refuse either."""
+    try:
+        changed = [line.strip() for line in changed_files.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return unrecorded(changed, read_ratchet(ratchet.read_text(encoding="utf-8")), read)
+    except (OSError, ValueError) as exc:
+        return [f"not checked, {type(exc).__name__}: {exc}; firmware-unit's fw_coverage.py --check is the verdict"]
+
+
+def report(refusals: Sequence[str], warnings: Sequence[str]) -> int:
+    """Print both halves' annotations and the summary; the exit status is the refusals' alone."""
+    for warning in warnings:
+        print(annotation("warning", COVERAGE_TITLE, warning))
+    for refusal in refusals:
+        print(annotation("error", BOUNDARY_TITLE, refusal))
+    print(f"ci_pregate: {len(refusals)} unlisted program(s) refused, {len(warnings)} coverage warning(s); "
+          f"{'FAIL' if refusals else 'PASS'}")
+    return 1 if refusals else 0
 
 
 def boundary_arms() -> list[tuple[str, bool]]:
@@ -82,8 +108,8 @@ def boundary_arms() -> list[tuple[str, bool]]:
     program = f"# builds {names}\nif __name__ == \"__main__\":\n    pass\n"
     planted = ROOT / "sw/builder/pregate_planted_builder.py"
     without = Scope(frozenset({"verilator"}))
-    outside = next(name for name in sorted(OUTSIDE) if name.endswith(".py"))
-    part_of = next(name for name, owner in sorted(PART_OF.items()) if owner.endswith("Makefile"))
+    outside = {ROOT / name: program for name in OUTSIDE}
+    part_of = {ROOT / name: program for name in PART_OF}
 
     def added(scope: Scope, plant: dict[Path, str]) -> list[str]:
         """The refusals the plant adds to the checkout's own under this scope."""
@@ -102,25 +128,27 @@ def boundary_arms() -> list[tuple[str, bool]]:
         ("held refuses that program with the same reason", bool(refused) and refused[0] in said),
         ("the same file with no __main__ block is no program, left to the capture",
          not added(without, {planted: f"# builds {names}\n"})),
-        ("a program OUTSIDE names is not refused", not added(without, {ROOT / outside: program})),
-        ("a program PART_OF names is not refused, with its builder left out or held",
-         not added(without, {ROOT / part_of: program}) and not added(Scope(), {ROOT / part_of: program})),
+        ("no program OUTSIDE names is refused", not added(without, outside)),
+        ("no program PART_OF names is refused, with its builder left out or held",
+         not added(without, part_of) and not added(Scope(), part_of)),
         ("a run that judges only the Verilator builders refuses none",
          not unlisted_programs(Scope(only="verilator"), {planted: program})),
     ]
 
 
 def coverage_arms() -> list[tuple[str, bool]]:
-    """Planted changes against a two-file ratchet: the #1048 and #1052 header shapes, sources, deletions and paths
-    the ratchet never measures; then every recorded header in the checkout defines a function."""
+    """Planted changes against a planted ratchet: headers, sources, deletions and paths the ratchet never measures;
+    then the inputs a lawful or a broken change can bring, none of which may fail the step."""
     ctrl = "sw/firmware/ctrl/"
-    recorded = {ctrl + "srp/srp_mbx.c", ctrl + "mbx/mbx_wire.h"}
+    recorded = {ctrl + "srp/srp_mbx.c", ctrl + "mbx/mbx_wire.h", ctrl + "plat/getters.h"}
     texts = {
         ctrl + "srp/srp_mbx.h": "#define N 4u\nstatic inline bool asking(const struct s *i, unsigned n)\n"
                                 "{\n    return i->present[n];\n}\n",
         ctrl + "srp/srp_kept.h": "// keep (a) { b }\n#ifndef K\n#define K(n) { (n) }\n#endif\nstruct k { int a; };\n"
                                  "/* f(void) { } */\nbool srp_init(struct k *m);\n",
         ctrl + "plat/new_port.c": "int f(void) { return 0; }\n",
+        ctrl + "plat/getters.h": "#define GETTER(name, shift) \\\n"
+                                 "\tstatic inline int name(int w) { return w >> (shift); }\nGETTER(low, 0)\n",
         ctrl + "srp/srp_mbx.c": "int g(void) { return 1; }\n",
         ctrl + "test/fixture.c": "int h(void) { return 2; }\n",
         ctrl + "host/model.h": "static inline int m(void) { return 3; }\n",
@@ -132,22 +160,34 @@ def coverage_arms() -> list[tuple[str, bool]]:
         """The warnings for these changed paths, read from the planted texts."""
         return unrecorded(changed, recorded, texts.get)
 
-    live = read_ratchet(RATCHET.read_text(encoding="utf-8"))
-    headers = [rel for rel in live if rel.endswith(".h") and (ROOT / rel).is_file()]
+    def unjudged(changed: bytes | None, ratchet: bytes) -> bool:
+        """Whether planted input files that cannot be judged (None: no list) give one warning that says so."""
+        with tempfile.TemporaryDirectory(prefix="ci-pregate.") as tmp:
+            paths, rows = Path(tmp) / "changed-files", Path(tmp) / "coverage.ratchet"
+            rows.write_bytes(ratchet)
+            if changed is not None:
+                paths.write_bytes(changed)
+            found = coverage_warnings(paths, rows, texts.get)
+        return len(found) == 1 and found[0].startswith("not checked, ")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        statuses = report([], ["a warning"]), report(["a refusal"], [])
     return [
-        ("a header that gains a function the ratchet does not record warns (#1048's shape)",
-         len(warned(ctrl + "srp/srp_mbx.h")) == 1),
-        ("a header changed only in comments, macros and declarations does not (#1052's shape)",
-         not warned(ctrl + "srp/srp_kept.h")),
+        ("a header that gains a function the ratchet does not record warns", len(warned(ctrl + "srp/srp_mbx.h")) == 1),
+        ("a header changed only in comments, macros and declarations does not", not warned(ctrl + "srp/srp_kept.h")),
+        ("a recorded header whose functions all come from a macro does not", not warned(ctrl + "plat/getters.h")),
         ("a new C source the ratchet does not record warns", len(warned(ctrl + "plat/new_port.c")) == 1),
         ("a recorded C source changed does not", not warned(ctrl + "srp/srp_mbx.c")),
         ("a recorded file the change deleted warns, an unrecorded one does not",
          len(warned(ctrl + "mbx/mbx_wire.h")) == 1 and not warned(ctrl + "mbx/gone.h")),
+        ("a checkout that holds no recorded file gives one warning for each",
+         len(unrecorded(recorded, recorded, {}.get)) == len(recorded)),
         ("tests, host models, C++ and sources outside the measured roots never warn",
          not warned(ctrl + "test/fixture.c", ctrl + "host/model.h", ctrl + "test/srp_mbx.cpp",
                     "sw/litex/outside.c")),
-        ("every header the live ratchet records, in this checkout, defines a function",
-         bool(headers) and len(unrecorded(headers, set(), checkout_text)) == len(headers)),
+        ("a ratchet row or a changed-file list that cannot be read is a warning",
+         unjudged(b"a.c\n", b"a.c  lines 1/1\n") and unjudged(None, b"") and unjudged(b"\xff\n", b"")),
+        ("coverage warnings leave the exit status 0, a refused program makes it 1", statuses == (0, 1)),
     ]
 
 
@@ -173,19 +213,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.selftest:
         return selftest()
     try:
-        changed = [line.strip() for line in args.changed_files.read_text(encoding="utf-8").splitlines()
-                   if line.strip()]
-        refusals, warnings = pregate(Scope(frozenset(args.without)), changed)
+        refusals = unlisted_programs(Scope(frozenset(args.without)))
     except (OSError, Refusal) as exc:
         print(f"UNCHECKED: {exc}")
         return 2
-    for warning in warnings:
-        print(annotation("warning", COVERAGE_TITLE, warning))
-    for refusal in refusals:
-        print(annotation("error", BOUNDARY_TITLE, refusal))
-    print(f"ci_pregate: {len(changed)} changed path(s); {len(refusals)} unlisted program(s) refused, "
-          f"{len(warnings)} coverage warning(s); {'FAIL' if refusals else 'PASS'}")
-    return 1 if refusals else 0
+    return report(refusals, coverage_warnings(args.changed_files))
 
 
 if __name__ == "__main__":

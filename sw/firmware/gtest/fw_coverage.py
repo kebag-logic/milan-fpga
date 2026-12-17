@@ -185,7 +185,8 @@ def measured_path(rel: str) -> bool:
 def defines_function(header: str) -> bool:
     """Whether a header's text defines a function (a static inline one): gcov measures the lines of such a header,
     and none of one that only declares, defines types or defines macros. Comments, preprocessor lines and their
-    continuations are dropped first, so a body in a comment or in a macro is not one."""
+    continuations are dropped first, so a body in a comment or in a macro is not one. It is an estimate: a header
+    whose functions all come from a macro defines none here, and gcov measures them."""
     code = re.sub(r"/\*.*?\*/", " ", header, flags=re.S)
     code = re.sub(r"//[^\n]*", "", code)
     code = re.sub(r"\\\n", " ", code)
