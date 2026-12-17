@@ -300,7 +300,7 @@ unsigned aecp_scalar_validate(struct aecp *a, const struct aecp_descriptor *d, e
 	}
 	if (format) {
 		aecp_port_begin(a);
-		bool supported = a->ports->format(a->ports->ctx, d->type, d->index, wire_be64(value));
+		bool supported = a->ports->format(a->ports->ctx, d->type, d->index, aecp_get64(value));
 		aecp_port_end(a);
 		return supported ? AECP_SUCCESS : AECP_BAD_ARGUMENTS;
 	}
@@ -356,7 +356,7 @@ static unsigned scalar(struct aecp *a, uint16_t cmd, const uint8_t *in, size_t l
 	if (status != AECP_SUCCESS) {
 		return status;
 	}
-	if (format && !aecp_maps_allow_format(a, type, index, wire_be64(in + 4))) {
+	if (format && !aecp_maps_allow_format(a, type, index, aecp_get64(in + 4))) {
 		return AECP_BAD_ARGUMENTS;
 	}
 	if (!aecp_overridden(a, d, 1u) || memcmp(d->value + offset, in + 4, width) != 0) {
@@ -418,7 +418,7 @@ static unsigned stream_info(struct aecp *a, bool set, const uint8_t *in, size_t 
 		if (aecp_foreign_lock(a)) {
 			return AECP_ENTITY_LOCKED;
 		}
-		uint32_t requested = (uint32_t)wire_be32(in + 4);
+		uint32_t requested = (uint32_t)aecp_get32(in + 4);
 		// Milan 5.4.2.9: refuse unsupported XXX_VALID sub-commands.
 		// IEEE 7.4.15.1: SAVED_STATE and STREAMING_WAIT are ignored.
 		if ((requested & 0xdaf80000u) != 0u) {
@@ -428,7 +428,7 @@ static unsigned stream_info(struct aecp *a, bool set, const uint8_t *in, size_t 
 			aecp_put32(out + 4, flags & ~0x20000000u);
 			return AECP_SUCCESS;
 		}
-		uint32_t latency = (uint32_t)wire_be32(in + 24);
+		uint32_t latency = (uint32_t)aecp_get32(in + 24);
 		if ((latency & 0x80000000u) != 0u) {
 			return AECP_BAD_ARGUMENTS;
 		}
@@ -539,14 +539,14 @@ static unsigned lock(struct aecp *a, const uint8_t *in, size_t len, uint8_t *out
 		return AECP_BAD_ARGUMENTS;
 	}
 	memcpy(out, in, 16u);
-	if (wire_be32(in + 12) != 0u) {
+	if (aecp_get32(in + 12) != 0u) {
 		return AECP_NOT_SUPPORTED;
 	}
 	unsigned status = AECP_SUCCESS;
 	if (aecp_foreign_lock(a)) {
 		status = AECP_ENTITY_LOCKED;
 	} else {
-		bool take = (wire_be32(in) & 1u) == 0u;
+		bool take = (aecp_get32(in) & 1u) == 0u;
 		bool moved = take != a->locked;
 		aecp_keep(a, &a->locked, sizeof a->locked);
 		aecp_keep(a, &a->lock_owner, sizeof a->lock_owner);
@@ -583,20 +583,14 @@ static unsigned control(struct aecp *a, bool set, const uint8_t *in, size_t len,
 		return AECP_NO_SUCH_DESCRIPTOR;
 	}
 	// Milan 5.3.12: IDENTIFY CONTROL, CONTROL_LINEAR_UINT8, one value.
-	if (d->length < 109u || wire_be64(d->value + 82u) != 0x90e0f00000000001ull) {
+	if (!aecp_is_identify(d)) {
 		return AECP_NOT_SUPPORTED;
 	}
 	if (set) {
 		if (in[4] != 0u && in[4] != 255u) {
 			return AECP_BAD_ARGUMENTS;
 		}
-		if (a->identify != in[4]) {
-			aecp_keep(a, &a->identify, 1u);
-			aecp_keep(a, d->value + 108, 1u);
-			a->identify = in[4];
-			d->value[108] = in[4];
-			aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, index);
-		}
+		aecp_identify_set(a, d, index, in[4]);
 	}
 	out[4] = a->identify;
 	return AECP_SUCCESS;

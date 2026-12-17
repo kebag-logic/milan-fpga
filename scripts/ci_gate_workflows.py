@@ -251,14 +251,22 @@ def collection_steps(name: str, leg: int) -> list[dict]:
     retained = "${{ runner.temp }}/gate-results/receipt.json"
     if leg in BUILDER_WORKERS[name]:
         retained += "\n${{ runner.temp }}/gate-results/builder-leg-*.json\n"
+    publish_logs = ""
     if leg in LITEX_WORKERS.get(name, ()):
-        retained += "\n${{ runner.temp }}/gate-results/litex-leg-*.json\n"
+        retained += ("\n${{ runner.temp }}/gate-results/litex-leg-*.json\n"
+                     "${{ runner.temp }}/gate-results/litex-logs/*.log\n")
+        publish_logs = (
+            'mkdir -p "$RUNNER_TEMP/gate-results/litex-logs"\n'
+            'for log in "$RUNNER_TEMP"/litex-sim-logs/*.log; do\n'
+            '  [ -f "$log" ] || continue\n'
+            '  python3 sw/litex/litex_log.py < "$log" > "$RUNNER_TEMP/gate-results/litex-logs/${log##*/}"\n'
+            'done\n')
     return [
         {"name": "Record executed gate outcomes", "if": "${{ always() }}",
          "env": {"CI_GATE_STEPS": "${{ toJSON(steps) }}",
                  "CI_GATE_SCOPE": "${{ steps.scope.outputs.rtl }}"},
          "run": ("python3 scripts/ci_gate_receipts.py record --workflow " + name
-                 + " --leg " + str(leg) + ' --output "' + destination + '"\n')},
+                 + " --leg " + str(leg) + ' --output "' + destination + '"\n' + publish_logs)},
         {"name": "Upload executed gate outcomes", "if": "${{ always() }}",
          "uses": "actions/upload-artifact@v4",
          "with": {"name": "gate-" + name + "-" + str(leg) + "-${{ github.sha }}",

@@ -258,9 +258,8 @@ Gates (gaps item 4, generator round):
       tracked config's AVB_INTERFACE `port_number` is the `OUR_PORTNUM_C`
       this gate parses out of the gPTP engine generator - the number the
       plane puts in every sourcePortIdentity - and the IDENTIFY CONTROL's
-      `reset_time` is 0, because nothing in the entity returns that control
-      to its default and 1722.1-2021 7.2.22 is what a controller reads to
-      decide whether to wait for it.  A port number planted in the overlay
+      `reset_time` is 0 in every shipping image, so its value persists until changed
+      or the entity resets (1722.1-2021 7.2.22).  A port number planted in the overlay
       and the pre-#463 generator restored for one build are both refused by
       the comparison the tracked configs pass.
   38. NO MODEL OUTGROWS THE SAVED-STATE NAME BLOCK (gate 38, issue #652):
@@ -30141,10 +30140,8 @@ def _grade_device_fields(label: str, got: dict[str, int], wire_pn: int) -> None:
         f"reads two different numbers for one port (#462)")
     assert got["reset_time"] == 0, (
         f"{label}: IDENTIFY CONTROL reset_time {got['reset_time']} promises "
-        f"a return to the default value after that many milliseconds "
-        f"(1722.1-2021 7.2.22). Nothing in this entity performs it: "
-        f"SET_CONTROL writes the volatile IDENTIFY row and no timer reads "
-        f"it back, so the value stands until a controller writes 0 (#463)")
+        f"a return to default after that many microseconds (1722.1-2021 "
+        f"7.2.22). Shipping images must advertise zero to disable expiry (#463)")
 
 
 def _planted_port_number_image(wire_pn: int) -> dict[str, int]:
@@ -30213,11 +30210,9 @@ def test_descriptor_fields_name_this_device() -> None:
     both single values a controller acts on, and both said something this
     device does not do.  The descriptor named port 0 while the fabric gPTP
     plane announces `OUR_PORTNUM_C` in the sourcePortIdentity of every
-    message it transmits.  And it declared a 3 ms return to default that
-    nothing performs: Milan v1.2 5.3.12 makes the IDENTIFY value volatile
-    with 0 as its state after RESET - a power cycle, not a countdown - and
-    5.4.2.17/.18 require SET_CONTROL and GET_CONTROL and no expiry, so the
-    value stands until a controller writes one.
+    message it transmits.  The old IDENTIFY descriptor advertised a 3 microsecond
+    reset_time. Shipping images advertise zero to keep IDENTIFY set until
+    changed or reset (Milan v1.2 5.3.12).
 
     THE ENGINE'S NUMBER IS PARSED HERE, out of gen_gptp_ucode.py, for gate
     26b's reason: asking the builder for its own derivation and comparing it

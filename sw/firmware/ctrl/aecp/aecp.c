@@ -100,6 +100,16 @@ static void monitor(struct aecp *a, struct aecp_registration *r)
 
 // Big-endian header fields in 32-bit arithmetic: wire_put_be shifts its
 // value as 64 bits, a runtime call a byte on RV32I (#665).
+uint32_t aecp_get32(const uint8_t *p)
+{
+	return wire_be32(p);
+}
+
+uint64_t aecp_get64(const uint8_t *p)
+{
+	return wire_be64(p);
+}
+
 void aecp_put16(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 8);
@@ -182,6 +192,19 @@ static void arm(struct aecp *a)
 {
 	bool armed = a->locked || a->start_pending;
 	uint32_t deadline = a->start_pending ? a->start_deadline : a->lock_deadline;
+	if (a->local_identify && (!armed || due(deadline, a->wait_deadline))) {
+		deadline = a->wait_deadline;
+		armed = true;
+	}
+	if (!a->local_identify && a->identify_timer.armed && (!armed || due(deadline, a->identify_timer.deadline))) {
+		deadline = a->identify_timer.deadline;
+		armed = true;
+	}
+	if (!a->local_identify && (a->identify_notice.pressed || a->identify_notice.copy != 0u) &&
+	    (!armed || due(deadline, a->identify_notice.deadline))) {
+		deadline = a->identify_notice.deadline;
+		armed = true;
+	}
 	for (unsigned i = 0; i < a->cfg.interfaces; ++i) {
 		for (unsigned n = 0; (a->used[i] >> n) != 0u; ++n) {
 			struct aecp_registration *r = &a->registry[i][n];
@@ -289,6 +312,57 @@ bool aecp_ready(struct aecp *a)
 {
 	return aecp_enter(a) && a->open && !a->response_owed && !a->notify &&
 	       (a->owed_count == 0u || a->owed_count < a->cfg.owed_slots) && a->reboot == 0u;
+}
+
+// IEEE 1722.1-2021 7.2.22: reset_time is uint32 microseconds. Round up to
+// the owner's millisecond clock; zero retains the untimed firmware behavior.
+// The owner's timer takes the deadline at the next arm(), once the response
+// that set it is built: the receive's, or the local toggle's. The deadline
+// counts from the time their entry read: a clock read here would come while
+// the response is built, which the clock port may not see.
+void aecp_identify_set(struct aecp *a, struct aecp_descriptor *d, uint16_t index, uint8_t value)
+{
+	_Static_assert(sizeof a->identify_timer <= sizeof a->keep[0].was, "IDENTIFY timer rollback slot");
+	aecp_keep(a, &a->identify_timer, sizeof a->identify_timer);
+	uint32_t us = wire_be32(d->value + 90u);
+	a->identify_timer.armed = value != 0u && us != 0u;
+	a->identify_timer.index = index;
+	a->identify_timer.deadline = a->now + us / 1000u + (us % 1000u != 0u);
+	if (a->identify != value) {
+		aecp_keep(a, &a->identify, 1u);
+		aecp_keep(a, d->value + AECP_IDENTIFY_VALUE_OFFSET, 1u);
+		a->identify = value;
+		d->value[AECP_IDENTIFY_VALUE_OFFSET] = value;
+		aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, index);
+	}
+}
+
+// IEEE 1722.1-2021 7.3.4 / CONTROL_IDENTIFY, Milan v1.2 5.3.12,
+// 5.4.5.2: local changes use the same SET_CONTROL unsolicited fan-out.
+bool aecp_identify_toggle(struct aecp *a, uint16_t index)
+{
+	if (!aecp_ready(a) || a->waiting || a->start_pending || a->unlocked || !applied(a)) {
+		return false;
+	}
+	struct aecp_descriptor *d = aecp_find(a, a->configuration, 26u, index);
+	if (d == NULL || !aecp_is_identify(d)) {
+		return false;
+	}
+	(void)now(a);
+	a->kept = 0;
+	aecp_identify_set(a, d, index, a->identify == 0u ? 255u : 0u);
+	header(a, 0, 0, a->cfg.entity_id, 0, 0, 0x18u, 1u);
+	aecp_put16(a->response + 38, 26u);
+	aecp_put16(a->response + 40, index);
+	a->response[42] = a->identify;
+	finish(a, AECP_SUCCESS, 5u);
+	a->response_owed = false; // no fictitious controller, no solicited response
+	a->requester = 0;
+	// Use the command's 100 ms apply budget so a silent face cannot hold AECP transmit indefinitely.
+	a->wait_deadline = a->now + AECP_WAIT_MS;
+	a->local_identify = true;
+	arm(a);
+	return true;
 }
 
 bool aecp_reboot_due(struct aecp *a)
@@ -810,6 +884,43 @@ static bool transmit(struct aecp *a, bool drains)
 
 static bool scan(struct aecp *a);
 
+// The identification notification state machine's IDENTIFY state (IEEE 1722.1-2021 7.5.1.3): an IDENTIFY_NOTIFICATION
+// copy due, built in the response buffer and sent as a response is, one interface a call. The three copies of
+// txIdentify share identifySequenceID, which counts up once they are sent; once IDENTIFY clears, by a press, its expiry
+// or a controller, no further three start.
+static bool identify_notice(struct aecp *a)
+{
+	if (a->identify == 0u) {
+		a->identify_notice.pressed = false;
+	}
+	if (a->identify_notice.owed == 0u && (a->identify_notice.pressed || a->identify_notice.copy != 0u) &&
+	    due(a->now, a->identify_notice.deadline)) {
+		a->identify_notice.owed = (uint8_t)((1u << a->cfg.interfaces) - 1u);
+		a->identify_notice.copy = (uint8_t)((a->identify_notice.copy + 1u) % AECP_IDENTIFY_COPIES);
+		a->identify_notice.deadline = a->now + (a->identify_notice.copy != 0u ? AECP_IDENTIFY_COPY_MS
+										    : AECP_IDENTIFY_REPEAT_MS);
+	}
+	if (a->identify_notice.owed == 0u) {
+		return false;
+	}
+	unsigned i = 0;
+	while (((a->identify_notice.owed >> i) & 1u) == 0u) {
+		++i;
+	}
+	a->identify_notice.owed &= (uint8_t)~(1u << i);
+	// Figure 7-61: an AEM unsolicited response, its payload the IDENTIFY control's descriptor_type and index
+	header(a, i, AECP_IDENTIFY_MAC, a->cfg.entity_id, AECP_IDENTIFY_CONTROLLER, a->identify_notice.sequence,
+	       0x8026u, 1u);
+	aecp_put16(a->response + 38, 26u);
+	aecp_put16(a->response + 40, a->identify_notice.index);
+	finish(a, AECP_SUCCESS, 4u);
+	a->requester = 0;
+	if (a->identify_notice.owed == 0u && a->identify_notice.copy == 0u) {
+		++a->identify_notice.sequence;
+	}
+	return true;
+}
+
 static bool asynchronous(struct aecp *a)
 {
 	if (a->locked && due(a->now, a->lock_deadline)) {
@@ -952,6 +1063,24 @@ bool aecp_poll(struct aecp *a)
 		}
 		aecp_start_done(a, false, false);
 	}
+	if (a->local_identify) {
+		if (!applied(a)) {
+			if (!due(a->now, a->wait_deadline)) {
+				return true;
+			}
+			swap(a);
+			aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, a->noted_index);
+			a->notify = false;
+		} else {
+			// A committed local press starts or ends identification. A failed press leaves the series in force.
+			a->identify_notice.pressed = a->identify != 0u;
+			a->identify_notice.index = a->noted_index;
+			if (a->identify_notice.pressed && a->identify_notice.copy == 0u) {
+				a->identify_notice.deadline = a->now;
+			}
+		}
+		a->local_identify = false;
+	}
 	if (transmit(a, true)) {
 		return true;
 	}
@@ -991,6 +1120,17 @@ bool aecp_poll(struct aecp *a)
 			a->reboot = 2u;
 		}
 		return false;
+	}
+	// Expiry is a local state change: the existing toggle waits for face/egress
+	// availability and sends SET_CONTROL to every registered controller.
+	if (a->identify_timer.armed && due(a->now, a->identify_timer.deadline)) {
+		if (aecp_identify_toggle(a, a->identify_timer.index)) {
+			return true;
+		}
+		a->identify_timer.deadline = a->now + 1u; // retry next tick while the face is busy
+	}
+	if (identify_notice(a)) {
+		return true;
 	}
 	bool pending = asynchronous(a);
 	arm(a);
