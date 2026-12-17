@@ -13608,13 +13608,13 @@
     },
     "scripts/ci_fail_fast.py": {
       "class": "reviewed non-installing",
-      "reason": "Observes and cancels this workflow run through the GitHub Actions API; network use by design, run only by the orchestration jobs; installs nothing.",
-      "sha256": "12dd150a1faa2c39287768d3f9e6e72ed0c637b4bc9c5be675656fe0a9f90315"
+      "reason": "Reads the ended jobs' results and cancels the head's other workflow runs through the GitHub Actions API; network use by design, run only by the orchestration jobs; installs nothing.",
+      "sha256": "6a9460a01787bf0efe7712681fb86cdcec414e6916198f46bf29f70bcdaff7b7"
     },
     "scripts/ci_fail_fast_selftest.py": {
       "class": "reviewed non-installing",
-      "reason": "Controls for the fail-fast watcher against an in-process fake API; no network; installs nothing.",
-      "sha256": "420abba6f128d2eaacafdd53962782cd728ffb8aea71e72a271acedeac0d3e16"
+      "reason": "Controls for late-failure cancellation against an in-process fake API, and each required check's generated verdict step run by bash; no network; installs nothing.",
+      "sha256": "25d3f5366a7cb8cee0fae7534dab432eb4ee8adf77d45e986124723db58eb0e0"
     },
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",
@@ -13662,12 +13662,12 @@
     "scripts/ci_runtime_evidence.py": {
       "class": "reviewed non-installing",
       "reason": "Records step outcomes and the measured tool versions (python3, verilator, yosys, make, g++, node --version) and reads committed identities through Git; installs nothing.",
-      "sha256": "82272f5e4c19ddf238f173ae378d1222974029300f944ac1156e8a7361271633"
+      "sha256": "7a6b0fa598a94790e339ebc80a92fdb223c8eec8e1d980e440c2de2d72909841"
     },
     "scripts/ci_runtime_evidence_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for runtime evidence: local Git fixtures and planted tool stand-ins; no network; installs nothing.",
-      "sha256": "4eee4ae31fa0b812717298137dc6a30394f6b2c80ac73408d2a4d798d80bc218"
+      "sha256": "c9884a59a5aaa841460a450e6f8d553a9e12bbe6aca9dc43a1bf2f848565368e"
     },
     "scripts/ci_rv32_sdk.py": {
       "class": "installer",
@@ -13890,7 +13890,7 @@
     "sw/firmware/gtest/fw_coverage.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "5aaacf79ad807ea5589068dfd5f2d4985874507f173233dd2468ee675c2f16a0"
+      "sha256": "92ab4645bc0a64de87b1de990e679df71b004ce6894cd0a323661cfe0b24a645"
     },
     "sw/firmware/gtest/fw_coverage_selftest.py": {
       "class": "reviewed non-installing",

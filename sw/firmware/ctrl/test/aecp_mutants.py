@@ -15,6 +15,7 @@ import aecp_configuration_mutants
 import aecp_header_mutants
 import aecp_input_mutants
 import aecp_index_mutants
+import aecp_identify_mutants
 import aecp_map_mutants
 import aecp_face_mutants
 import aecp_notice_mutants
@@ -747,7 +748,8 @@ DEFECTS = (
            ('Face.ALateCommitIsOwedAndPublishedAgainWhole',
             'one final response, no notification')),
     defect('waiting-times-out-early', 'aecp.c',
-           'a->wait_deadline = a->now + AECP_WAIT_MS;', 'a->wait_deadline = a->now + AECP_WAIT_MS / 2u;',
+           'a->wait_deadline = a->now + AECP_WAIT_MS;\n\t\t\tswap(a);',
+           'a->wait_deadline = a->now + AECP_WAIT_MS / 2u;\n\t\t\tswap(a);',
            ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
             'waits its whole bound')),
     defect('waiting-failure-not-republished', 'aecp.c',
@@ -884,6 +886,7 @@ DEFECTS = (
            ('AppFaceUnacknowledged.AecpOpensOnlyOnceTheInitialPublicationIsAcknowledged',
             'AECP opens only once the initial publication is acknowledged')),
 ) + tuple(defect(*row) for row in aecp_reboot_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_identify_mutants.ROWS) \
     + tuple(defect(*row) for row in aecp_index_mutants.ROWS) + tuple(defect(*row) for row in aecp_retry_mutants.ROWS) \
     + tuple(defect(*row) for row in aecp_fan_mutants.ROWS) + tuple(defect(*row) for row in aecp_owed_mutants.ROWS) \
     + tuple(defect(*row) for row in aecp_map_mutants.ROWS) + tuple(defect(*row) for row in aecp_face_mutants.ROWS) \

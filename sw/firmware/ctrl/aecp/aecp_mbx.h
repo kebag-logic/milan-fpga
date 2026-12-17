@@ -95,7 +95,6 @@ struct aecp_mbx_completion {
 	uint16_t end;
 };
 struct aecp_mbx {
-	struct aecp core;
 	struct aecp_ports ports;
 	const struct aecp_ports *environment;
 	struct ctrl_loop *loop;
@@ -107,6 +106,9 @@ struct aecp_mbx {
 	unsigned completion_head, completion_count;
 	uint32_t stale_expiries;
 	unsigned yields;         // the rounds of this queue that gave way to waiting records
+	// The core last, so the adapter's own fields sit within a load's reach of its address (#665: the 8x8 platform
+	// images' ledger).
+	struct aecp core;
 };
 
 // Does not touch the mailbox. environment supplies the observation, change

@@ -51,4 +51,15 @@ unsigned aecp_map_command(struct aecp *, uint16_t, const uint8_t *, size_t,
 bool aecp_maps_allow_format(struct aecp *, uint16_t, uint16_t, uint64_t);
 unsigned aecp_registry_command(struct aecp *, unsigned, uint16_t, uint64_t,
 			      const uint8_t *, size_t, uint8_t *, size_t *);
+#define AECP_IDENTIFY_CONTROL_TYPE 0x90e0f00000000001ull
+#define AECP_CONTROL_TYPE_OFFSET 82u
+#define AECP_IDENTIFY_VALUE_OFFSET 108u
+static inline bool aecp_is_identify(const struct aecp_descriptor *d)
+{
+	return d->length > AECP_IDENTIFY_VALUE_OFFSET &&
+	       wire_be64(d->value + AECP_CONTROL_TYPE_OFFSET) == AECP_IDENTIFY_CONTROL_TYPE;
+}
+// Remember the old value and timer, then publish the write and apply CONTROL.reset_time (microseconds).
+void aecp_identify_set(struct aecp *, struct aecp_descriptor *, uint16_t index, uint8_t value);
+
 #endif
