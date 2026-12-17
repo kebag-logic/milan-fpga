@@ -4,14 +4,12 @@
 """Append runtime evidence and same-repository cancellation to generated workflows."""
 
 import copy
-import json
 
-import yaml
+from ci_workflow_plan import step_plan
 
-from ci_workflow_plan import expand_workflow, step_plan, skipped_matrices
-
-SAME_REPOSITORY = ("${{ github.event_name == 'push' || (github.event_name == 'pull_request' && "
-                   "github.event.pull_request.head.repo.full_name == github.repository) }}")
+#: The events whose job token may write: a push, or a pull request from this repository; never a fork's.
+SAME_REPOSITORY = ("github.event_name == 'push' || (github.event_name == 'pull_request' && "
+                   "github.event.pull_request.head.repo.full_name == github.repository)")
 
 
 def reader_setup() -> list[dict]:
@@ -122,35 +120,17 @@ def instrument(path: str, job_id: str, job: dict) -> None:
     ])
 
 
-def watcher(labels: list[str], skipped: dict) -> dict:
-    """Only this guarded job requests write permission; fork events cannot enter it."""
-    return {"name": "Fail fast across this head", "runs-on": "ubuntu-24.04", "timeout-minutes": 120,
-            "if": SAME_REPOSITORY, "permissions": {"contents": "read", "actions": "write"},
-            "outputs": {"observer_only_error": "${{ steps.ci_observe.outputs.observer_error == 'true' && "
-                        "steps.ci_record.outcome == 'success' && steps.ci_upload.outcome == 'success' }}"},
-            "steps": [{"uses": "actions/checkout@v4"},
-                      {"name": "Observe the first failed job", "id": "ci_observe",
-                       "env": {"GH_TOKEN": "${{ github.token }}",
-                               "EXPECTED_JOBS": json.dumps(labels, separators=(",", ":")),
-                               "SKIPPED_MATRICES": json.dumps(skipped, separators=(",", ":"))},
-                       "run": "python3 scripts/ci_fail_fast.py watch\n"},
-                      {"name": "Cancel this run and sibling workflows",
-                       "if": "${{ failure() && steps.ci_observe.outputs.observer_error != 'true' }}",
-                       "env": {"GH_TOKEN": "${{ github.token }}"},
-                       "run": "python3 scripts/ci_fail_fast.py cancel\n"}]}
-
-
-def tail_guard() -> dict:
-    """Observe terminal jobs after their final evidence steps, with no dependency cycle."""
+def tail_guard(dependencies: list[str]) -> dict:
+    """The workflow's only job with write permission; fork events cannot enter it. It needs every other job, so it
+    holds no runner while any of them runs or waits for one, and it reads their results from that need: the collector
+    succeeds when a job fails, so its result alone would hide one."""
     return {"name": "Cancel late CI failures", "runs-on": "ubuntu-24.04", "timeout-minutes": 3,
-            "if": "${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && "
-                  "github.event.pull_request.head.repo.full_name == github.repository)) }}",
-            "needs": ["ci-fail-fast", "ci-manifest"],
+            "if": "${{ always() && (" + SAME_REPOSITORY + ") }}", "needs": dependencies,
             "permissions": {"contents": "read", "actions": "write"},
             "steps": [{"uses": "actions/checkout@v4"}, cpu_budget_step(),
                       {"name": "Cancel confirmed terminal failures", "if": "${{ always() }}",
                        "env": {"GH_TOKEN": "${{ github.token }}", "CI_TAIL_NEEDS": "${{ toJSON(needs) }}"},
-                       "run": "python3 scripts/ci_fail_fast.py tail\n"}]}
+                       "run": "python3 scripts/ci_fail_fast.py\n"}]}
 
 
 def collector(name: str, dependencies: list[str]) -> dict:
@@ -182,15 +162,12 @@ def collector(name: str, dependencies: list[str]) -> dict:
 
 
 def generate(name: str, source: dict) -> dict:
-    """Keep hosted matrices intact and put collection after every original job."""
+    """Keep hosted matrices intact; put collection after every original job and cancellation after both."""
     source = copy.deepcopy(source)
     path = ".github/workflows/" + name + ".yml"
     source["jobs"]["ci-manifest"] = collector(name, list(source["jobs"]))
-    _, labels = expand_workflow(path, yaml.safe_dump(source))
-    skipped = skipped_matrices(source)
-    source["jobs"]["ci-fail-fast"] = watcher(list(labels.values()), skipped)
     for job_id, job in source["jobs"].items():
         if job_id != "ci-manifest":
             instrument(path, job_id, job)
-    source["jobs"]["ci-cancel-tail"] = tail_guard()
+    source["jobs"]["ci-cancel-tail"] = tail_guard(list(source["jobs"]))
     return source
