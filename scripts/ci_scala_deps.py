@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Fetch the Scala build dependencies of the pinned VexiiRiscv before any gate runs (#1055).
+"""Download the Scala build dependencies of the pinned VexiiRiscv before any gate runs (#1055).
 
 The sbt launcher boots the sbt release the CPU project names, and sbt resolves
 the project's libraries, its Scala compiler and the compiler bridge's sources,
@@ -10,26 +10,32 @@ download ran inside a simulation: a rate-limited repository (HTTP 429) failed
 CPU generation, and the aggregate reported test_ctrl_memory as a FAIL, which
 read as a firmware memory overflow and was not one.
 
-`fetch` therefore runs sbt's `update` and `compilers` tasks in a step of its
-own, before the gates. Loading the project compiles its build definition and
-the compiler bridge that build needs; nothing of the CPU is compiled here, so
-a CPU source that does not compile is still a gate's FAIL.
+Two steps of the elaborate workflow now do that downloading, before the gates,
+under ONE deadline, BUDGET seconds from the start of the first:
 
-The workflow restores the previous result from a cache keyed on the VexiiRiscv
-pin (`key` prints it), the patch series, the sbt release and this file. The
-cache holds the downloaded artifacts only (CACHE_PATHS), never sbt's global
-settings, plugins, compiled bridges or locally published artifacts, and the
-restored files are checked against the seal a successful fetch wrote before
-sbt uses them (`admit`). With a warm cache, sbt needs no network access.
+- `archive` ("Install sbt") puts the sbt release archive in place, checked
+  against its pinned SHA-256;
+- `fetch` ("Fetch the Scala build dependencies") runs sbt's `update` and
+  `compilers` tasks. Loading the project compiles its build definition, and
+  the compiler bridge that needs, so a patched build.sbt or project/ source
+  that does not compile fails here. Nothing of the CPU is compiled, so a CPU
+  source that does not compile is still a gate's FAIL.
 
-A failure whose log shows a transport error (no connection, a timeout, HTTP
-429 or 5xx) is retried, three attempts in all with doubling backoff, inside a
-fixed budget that fits the worker's job timeout. When the last attempt fails
-too, the step writes its download-failure marker and exits 92, the runners'
-UNKNOWN code (neither a pass nor a failure): no gate on that worker runs, so
-none has a verdict. Any other failure, including a build-definition error, a
-missing artifact (HTTP 404) or a checksum mismatch, exits 1 and is not
-retried. Each attempt's whole output is kept as a log.
+Each step makes at most ATTEMPTS attempts, with doubling backoff. An attempt
+is killed at ATTEMPT_LIMIT seconds or at the deadline, whichever comes first,
+so a transfer that stalls cannot hold the job until its timeout. Every failed
+attempt is retried alike: its output is never read to decide what kind of
+failure it was. When the last attempt fails, the step fails like any other
+step, and the worker's result is an ordinary failure. Each attempt's whole
+output is kept as a log.
+
+The workflow caches only what it can check against digests pinned in this
+repository (CACHE_PATHS): the sbt archive, against ARCHIVE_SHA256, and sbt's
+boot JARs, against the `sbt_boot` digests in ci/image/sources.lock.json
+(`admit`). A digest stored in the cache itself would come from the same job
+that wrote the files, so none is used. The CPU project's libraries are pinned
+nowhere in the repository and are not cached: `fetch` downloads them on every
+run.
 """
 
 from __future__ import annotations
@@ -56,40 +62,29 @@ ATTEMPTS = 3
 BACKOFF = 30
 #: One attempt's wall clock. A cold fetch took 11 to 30 s in the signed local run of PR #1060.
 ATTEMPT_LIMIT = 240
-#: Every attempt and every backoff together: three attempts that all stall still finish inside it.
-FETCH_BUDGET = ATTEMPTS * ATTEMPT_LIMIT + BACKOFF * (2 ** (ATTEMPTS - 1) - 1)
-#: The shortest attempt worth starting once the budget runs low.
+#: The one deadline both steps share, from the start of the first: three attempts that all stall, and their backoff.
+BUDGET = ATTEMPTS * ATTEMPT_LIMIT + BACKOFF * (2 ** (ATTEMPTS - 1) - 1)
+#: The shortest attempt worth starting as the deadline nears.
 SHORTEST = 30
-#: The worker's time outside the fetch that the job timeout must still hold: the setup before it (about two
-#: minutes in that run), and recording and uploading the receipt and logs after it.
+#: The worker's time outside the deadline that the job timeout must still hold at least: the setup before it (about
+#: two minutes in that run), and recording and uploading the receipt and logs after it.
 RESERVE = 600
-#: scripts/run_litex_sims.sh and scripts/run_all_suites.sh: result UNKNOWN, neither a pass nor a failure.
-INFRASTRUCTURE = 92
-#: What the workflow caches, under the home directory: the artifact cache, the launcher's sbt and the sbt
-#: archive. sbt's global base (~/.sbt/1.0: settings, plugins, compiled bridges) and ~/.ivy2 (locally published
-#: artifacts) stay out.
-CACHE_PATHS = ("~/.cache/coursier", "~/.sbt/boot", "~/.cache/milan-sbt")
-#: The restored trees the seal covers; the sbt archive is verified by its own SHA-256 in "Install sbt".
-SEALED = (".cache/coursier", ".sbt/boot")
-SEAL = ".cache/milan-sbt/scala-deps.seal.json"
-#: Lock files and the launcher's log change on every run; they are not artifacts and are never kept.
-VOLATILE = re.compile(r"(?:^|/)(?:[^/]*\.lock|update\.log)\Z")
-
-#: A transport failure: the request did not complete, or the repository refused it under load.
-TRANSPORT = re.compile(r"Server returned HTTP response code: (?:429|50[0234])\b"
-                       r"|\bHTTP/\d(?:\.\d)? (?:429|50[0234])\b|\b429 Too Many Requests\b"
-                       r"|\bjava\.net\.(?:UnknownHostException|ConnectException|NoRouteToHostException"
-                       r"|SocketTimeoutException|SocketException)\b"
-                       r"|\bjavax\.net\.ssl\.SSL\w*Exception\b|\bConnection (?:reset|refused|timed out)\b")
-RATE_LIMIT = re.compile(r"(?:response code: |HTTP/\d(?:\.\d)? )429\b|\b429 Too Many Requests\b")
-#: A failure no retry can change. It wins over any transport text in the same log.
-BUILD = re.compile(r"\.(?:scala|sbt|java):\d+:(?:\d+:)?\s|\bCompilation failed\b"
-                   r"|\bnot found: https?://|Server returned HTTP response code: 404\b|\b404 Not Found\b"
-                   r"|\bwrong checksum\b|\bchecksum (?:mismatch|error)\b")
-#: sbt starting and finishing a compilation, to tell a stalled compiler from a stalled download.
-COMPILING = re.compile(r"\bcompiling \d+ \w+ sources?\b|\bNon-compiled module\b")
-COMPILED = re.compile(r"\bdone compiling\b|\bCompilation completed\b|\bCompilation failed\b")
 KILLED = 124
+#: Where "Install sbt" writes the deadline and "Fetch the Scala build dependencies" reads it.
+DEADLINE = "$RUNNER_TEMP/scala-deps.deadline"
+#: The sbt release "Install sbt" unpacks, under the home directory, and its pinned SHA-256.
+ARCHIVE = ".cache/milan-sbt/sbt-1.10.7.tgz"
+ARCHIVE_URL = "https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz"
+ARCHIVE_SHA256 = "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6"
+#: The repository's own digests for sbt's boot JARs (`sbt_boot`): the sbt release the CPU project names, booted by
+#: this archive's launcher.
+PINS = ROOT / "ci" / "image" / "sources.lock.json"
+BOOT = ".sbt/boot"
+#: What the workflow caches, under the home directory: sbt's boot JARs and the sbt archive. Nothing else is
+#: restored: not sbt's global base (~/.sbt/1.0: settings, plugins, compiled bridges), not ~/.ivy2 (locally
+#: published artifacts) and not the artifact cache (~/.cache/coursier), whose files no repository digest covers.
+CACHE_PATHS = ("~/.sbt/boot", "~/.cache/milan-sbt")
+CACHE_STEP = "Cache the sbt archive and boot JARs"
 
 
 def source() -> Path:
@@ -111,28 +106,12 @@ def pin() -> str:
     return sha
 
 
-def classify(rc: int, text: str) -> str:
-    """`resolved`, `build`, `download` or `stall`; only the last two are retried.
-
-    A build error wins over any transport text beside it. A killed attempt is a stall only when sbt was not
-    compiling at that moment: a compilation that runs out of time is a failure, not a download."""
-    if rc == 0:
-        return "resolved"
-    if BUILD.search(text):
-        return "build"
-    if rc == KILLED:
-        started = [match.start() for match in COMPILING.finditer(text)]
-        finished = [match.start() for match in COMPILED.finditer(text)]
-        return "build" if started and started[-1] > max(finished, default=-1) else "stall"
-    return "download" if TRANSPORT.search(text) else "build"
-
-
 def attempt(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int, str]:
-    """Run one resolution, streaming it to the console and keeping it whole in `log`."""
+    """Run one attempt, streaming it to the console and keeping it whole in `log`; KILLED at `limit` seconds."""
     stalled = threading.Event()
 
     def stop() -> None:
-        """Kill the stalled resolution with every process it started."""
+        """Kill the attempt with every process it started."""
         stalled.set()
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -158,6 +137,58 @@ def attempt(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int
     return rc, log.read_text()
 
 
+Run = Callable[[list[str], Path, Path, float], tuple[int, str]]
+
+
+def deadline_at(path: Path | None, budget: float, clock: Callable[[], float]) -> float:
+    """The shared deadline: the one the first step wrote to `path`, or one started now and written there."""
+    if path is not None and path.is_file():
+        value = json.loads(path.read_text()).get("deadline")
+        if type(value) not in (int, float) or value > clock() + budget:
+            raise ValueError(f"{path}: not a deadline within {budget:.0f} s")
+        return float(value)
+    deadline = clock() + budget
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"deadline": deadline}) + "\n")
+    return deadline
+
+
+def retried(what: str, command: list[str], cwd: Path, logs: Path, prefix: str, deadline: float, *,
+            attempts: int = ATTEMPTS, backoff: float = BACKOFF, limit: float = ATTEMPT_LIMIT,
+            shortest: float = SHORTEST, accept: Callable[[], bool] = lambda: True, run: Run = attempt,
+            clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> int:
+    """0 when `command` succeeds within its attempts and before `deadline`; 1 otherwise.
+
+    An attempt fails when it exits other than 0, when it is killed at its limit or at the deadline, or when
+    `accept` refuses what it produced. Every failure is retried alike; the output is kept, never judged."""
+    if not 1 <= attempts <= ATTEMPTS:
+        raise ValueError(f"attempts must be between 1 and {ATTEMPTS}")
+    logs.mkdir(parents=True, exist_ok=True)
+    floor = min(limit, shortest)
+    last, ran = "", 0
+    for number in range(1, attempts + 1):
+        pause = backoff * 2 ** (number - 2) if number > 1 else 0
+        if deadline - clock() - pause < floor:
+            last += ("; " if last else "") + "no time left before the shared deadline"
+            break
+        sleep(pause)
+        allowed = min(limit, deadline - clock())
+        log = logs / f"{prefix}{number}.log"
+        print(f"{what}: attempt {number} of {attempts}, at most {allowed:.0f} s: {' '.join(command)}", flush=True)
+        rc, _ = run(command, cwd, log, allowed)
+        ran = number
+        if rc == 0 and accept():
+            print(f"{what}: done on attempt {number} of {attempts}", flush=True)
+            return 0
+        last = (f"killed after {allowed:.0f} s" if rc == KILLED else f"exit {rc}" if rc
+                else "exit 0, but the result was refused")
+        print(f"{what}: attempt {number} of {attempts} failed ({last}; log {log})", file=sys.stderr, flush=True)
+    print(f"{what}: failed after {ran} attempt(s) ({last}). The step fails; each attempt's log is kept in {logs}.",
+          file=sys.stderr, flush=True)
+    return 1
+
+
 def digest(path: Path) -> str:
     """The SHA-256 of one file, read in blocks."""
     hasher = hashlib.sha256()
@@ -167,131 +198,113 @@ def digest(path: Path) -> str:
     return hasher.hexdigest()
 
 
-def inventory(home: Path) -> dict[str, str]:
-    """Every regular file under the sealed trees, by path under `home`, with its SHA-256.
-
-    A symbolic link or any other special file is refused: a link can point a later reader anywhere."""
-    files = {}
-    for tree in SEALED:
-        top = home / tree
-        if top.is_symlink():
-            raise ValueError(f"{tree} is a symbolic link")
-        for path in sorted(top.rglob("*")):
-            name = path.relative_to(home).as_posix()
-            if path.is_symlink() or not (path.is_dir() or path.is_file()):
-                raise ValueError(f"{name} is not a regular file or directory")
-            if path.is_file() and not VOLATILE.search(name):
-                files[name] = digest(path)
-    return files
+def remove(path: Path) -> None:
+    """Delete one restored entry: a link itself, never what it points to."""
+    if path.is_symlink() or not path.is_dir():
+        path.unlink(missing_ok=True)
+    else:
+        shutil.rmtree(path)
 
 
-def seal(home: Path) -> int:
-    """Record what the fetch resolved, so that only these files are trusted after a restore."""
-    files = inventory(home)
-    target = home / SEAL
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps({"schema": 1, "files": files}, indent=1, sort_keys=True) + "\n")
-    return len(files)
+def archive(home: Path, logs: Path, deadline: Path | None = None, *, url: str = ARCHIVE_URL,
+            sha256: str = ARCHIVE_SHA256, curl: str = "curl", budget: float = BUDGET, **options) -> int:
+    """Put the pinned sbt archive at home/ARCHIVE: a restored copy if its SHA-256 matches, else downloaded."""
+    until = deadline_at(deadline, budget, options.get("clock", time.time))
+    target = home / ARCHIVE
+    folder = target.parent
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        remove(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for path in folder.iterdir():
+        if path != target or path.is_symlink() or not path.is_file():
+            remove(path)
+    if target.is_file() and digest(target) == sha256:
+        print(f"sbt archive: the restored {target.name} matches its pinned SHA-256", flush=True)
+        return 0
+    target.unlink(missing_ok=True)
+    partial = folder / (target.name + ".part")
 
+    def accept() -> bool:
+        """Keep the download only when its SHA-256 is the pinned one."""
+        if partial.is_file() and digest(partial) == sha256:
+            partial.replace(target)
+            return True
+        print(f"sbt archive: {partial.name} does not match its pinned SHA-256", file=sys.stderr)
+        return False
 
-def discard(home: Path) -> None:
-    """Drop the restored trees and their seal; the fetch then resolves from the network."""
-    for tree in SEALED:
-        if (home / tree).is_symlink():
-            (home / tree).unlink()
-        elif (home / tree).exists():
-            shutil.rmtree(home / tree)
-    (home / SEAL).unlink(missing_ok=True)
-
-
-def admit(home: Path) -> str:
-    """Check the restored trees against their seal before sbt reads them, and say what was kept.
-
-    No restored file: a cold fetch. No valid seal, a link or special file, or a sealed file that is missing or
-    altered: everything is discarded. A file the seal does not name was written after the fetch, by a gate or
-    any later step of the job that saved the cache, and is removed; so are lock files and the launcher's log."""
-    if not any((home / tree).is_symlink() or (home / tree).exists() for tree in SEALED):
-        return "nothing restored; resolving from the network"
     try:
-        sealed = json.loads((home / SEAL).read_text())
-        files = sealed["files"]
-        if (sealed.get("schema") != 1 or not isinstance(files, dict)
-                or not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
-                           for value in files.values())):
-            raise ValueError("malformed seal")
-        present = inventory(home)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        discard(home)
-        return f"restored files not trusted ({exc}); discarded, resolving from the network"
-    altered = sorted(name for name, value in files.items() if present.get(name) != value)
-    if altered:
-        discard(home)
-        return (f"{len(altered)} sealed file(s) missing or altered, first {altered[0]}; discarded, "
-                "resolving from the network")
-    unsealed = sorted(set(present) - set(files))
-    for tree in SEALED:
-        for path in (home / tree).rglob("*"):
-            if path.is_file() and VOLATILE.search(path.relative_to(home).as_posix()):
-                unsealed.append(path.relative_to(home).as_posix())
-    for name in unsealed:
-        (home / name).unlink()
-    return f"{len(files)} sealed file(s) verified, {len(unsealed)} unsealed file(s) removed"
+        return retried("sbt archive", [curl, "-fsSL", "--connect-timeout", "30", "-o", str(partial), url], folder,
+                       logs, "archive-attempt-", until, accept=accept, **options)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def boot_pins(lock: Path = PINS) -> dict[str, str]:
+    """The repository's SHA-256 for each boot JAR, by its path under the home directory."""
+    pins = {}
+    for row in json.loads(lock.read_text())["sbt_boot"]:
+        path, value = row["path"], row["sha256"]
+        if (not isinstance(path, str) or not path.startswith("boot/") or ".." in path.split("/")
+                or not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)):
+            raise ValueError(f"{lock.name}: malformed sbt_boot row {row!r}")
+        pins[".sbt/" + path] = value
+    if not pins:
+        raise ValueError(f"{lock.name}: no sbt_boot pins")
+    return pins
+
+
+def admit(home: Path, pins: dict[str, str]) -> str:
+    """Check restored boot JARs against the repository's digests before the launcher reads them; say what was kept.
+
+    A file the pins do not name, such as a lock file, a log or anything a later step of the job that saved the
+    cache wrote, is removed. A link or special file, a pinned JAR whose bytes differ, or an incomplete pinned set
+    discards every restored boot file, and the launcher downloads them again."""
+    top = home / BOOT
+
+    def discard(reason: str) -> str:
+        """Drop the whole restored boot directory."""
+        remove(home / ".sbt" if (home / ".sbt").is_symlink() else top)
+        return f"restored boot JARs not trusted ({reason}); discarded, the launcher downloads them"
+
+    if not (home / ".sbt").is_symlink() and not top.is_symlink() and not top.exists():
+        return "no boot JARs restored"
+    if (home / ".sbt").is_symlink() or top.is_symlink() or not top.is_dir():
+        return discard(f"{BOOT} is not a directory")
+    kept, removed = 0, 0
+    for path in sorted(top.rglob("*")):
+        name = path.relative_to(home).as_posix()
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            return discard(f"{name} is not a regular file or directory")
+        if path.is_dir():
+            continue
+        if name not in pins:
+            path.unlink()
+            removed += 1
+        elif digest(path) != pins[name]:
+            return discard(f"{name} differs from its pinned SHA-256")
+        else:
+            kept += 1
+    if kept and kept != len(pins):
+        return discard(f"{len(pins) - kept} pinned boot JAR(s) missing")
+    return f"{kept} boot JAR(s) match {PINS.relative_to(ROOT)}, {removed} unpinned file(s) removed"
 
 
 def fetch(logs: Path, attempts: int = ATTEMPTS, backoff: float = BACKOFF, sbt: str = "sbt",
-          tree: Path | None = None, limit: float = ATTEMPT_LIMIT, budget: float = FETCH_BUDGET, *,
-          home: Path | None = None, marker: Path | None = None,
-          run: Callable[[list[str], Path, Path, float], tuple[int, str]] = attempt,
-          clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> int:
-    """0 resolved; 1 a build failure; INFRASTRUCTURE when every attempt failed to download or stalled.
+          tree: Path | None = None, limit: float = ATTEMPT_LIMIT, budget: float = BUDGET, *,
+          home: Path | None = None, deadline: Path | None = None, pins: dict[str, str] | None = None,
+          shortest: float = SHORTEST, run: Run = attempt, clock: Callable[[], float] = time.time,
+          sleep: Callable[[float], None] = time.sleep) -> int:
+    """0 resolved; 1 not resolved within the attempts and the shared deadline.
 
-    With `home`, the job's home whose trees the workflow restored, the restore is checked first and the result
-    sealed after; without it, as on a developer's machine, no cache is read, sealed or discarded."""
-    if not 1 <= attempts <= ATTEMPTS:
-        raise ValueError(f"attempts must be between 1 and {ATTEMPTS}")
+    With `home`, the job's home whose boot JARs the workflow restored, they are checked first; without it, as on
+    a developer's machine, nothing there is read or removed."""
     tree = source() if tree is None else tree
-    logs.mkdir(parents=True, exist_ok=True)
-    if marker is not None:
-        marker.unlink(missing_ok=True)
+    until = deadline_at(deadline, budget, clock)
     if home is not None:
-        print(f"Scala dependencies: {admit(home)}", flush=True)
-    command = [sbt, "-batch", *TASKS]
-    deadline = clock() + budget
-    reason = ""
-    for number in range(1, attempts + 1):
-        log = logs / f"attempt-{number}.log"
-        allowed = min(limit, deadline - clock())
-        print(f"Scala dependencies: attempt {number} of {attempts}, at most {allowed:.0f} s: "
-              f"{' '.join(command)} in {tree}", flush=True)
-        rc, text = run(command, tree, log, allowed)
-        kind = classify(rc, text)
-        if kind == "resolved":
-            sealed = f"; sealed {seal(home)} file(s)" if home is not None else ""
-            print(f"Scala dependencies: resolved on attempt {number} of {attempts}{sealed}", flush=True)
-            return 0
-        if kind == "build":
-            what = (f"was still compiling when killed after {allowed:.0f} s" if rc == KILLED
-                    else f"exited {rc} without a download failure")
-            print(f"Scala dependencies: sbt {what}; this is a build failure, not infrastructure, and is not "
-                  f"retried (log {log})", file=sys.stderr)
-            return 1
-        reason = ("HTTP 429, rate limited" if RATE_LIMIT.search(text)
-                  else f"stalled, killed after {allowed:.0f} s" if kind == "stall" else "download failure")
-        print(f"Scala dependencies: attempt {number} of {attempts} failed ({reason}, exit {rc}; "
-              f"log {log})", file=sys.stderr, flush=True)
-        pause = backoff * 2 ** (number - 1)
-        if number == attempts or deadline - clock() - pause < SHORTEST:
-            break
-        sleep(pause)
-    message = (f"INFRASTRUCTURE: the Scala build dependencies could not be downloaded in {number} attempt(s) "
-               f"(last: {reason}). No gate on this worker ran, so none has a verdict: the result is UNKNOWN, "
-               "neither a pass nor a failure. Re-run the failed jobs, and any run of this head that "
-               "`Cancel late CI failures` stopped.")
-    if marker is not None:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(message + "\n")
-    print(message, file=sys.stderr, flush=True)
-    return INFRASTRUCTURE
+        print(f"Scala dependencies: {admit(home, boot_pins() if pins is None else pins)}", flush=True)
+    return retried("Scala dependencies", [sbt, "-batch", *TASKS], tree, logs, "attempt-", until,
+                   attempts=attempts, backoff=backoff, limit=limit, shortest=shortest, run=run, clock=clock,
+                   sleep=sleep)
 
 
 #: A stand-in sbt for the self-test: each run reads its scripted outcome from the next line of `plan`.
@@ -302,33 +315,35 @@ case "$(sed -n "${count}p" "$plan")" in
   ok)    echo "[success] Total time: 1 s"; exit 0 ;;
   429)   echo "[error] download error: Caught java.io.IOException: Server returned HTTP response code: 429"
          echo "[error] (update) sbt.librarymanagement.ResolveException: Error downloading x:y:1"; exit 1 ;;
-  dns)   echo "[error] [launcher] ...coursier.error.ResolutionError: Error downloading org.scala-sbt:sbt:1.10.0"
-         echo "  download error: Caught java.net.UnknownHostException (repo1.maven.org) while downloading" \
-              "https://repo1.maven.org/maven2/org/scala-sbt/sbt/1.10.0/sbt-1.10.0.pom"
-         echo "[error] [launcher] could not retrieve sbt 1.10.0"; exit 1 ;;
-  build) echo "[error] build.sbt:3: error: not found: value spinalVersion"; exit 1 ;;
-  line429)
+  setting)
+         echo "[error] java.lang.RuntimeException: Connection refused by configuration check"
+         echo "[error] Project loading failed: (r)etry, (q)uit, (l)ast, or (i)gnore?"; exit 1 ;;
+  compile)
          echo "[info] compiling 1 Scala source to /p/project/target/scala-2.12/sbt-1.0/classes ..."
          echo "[error] /p/project/Defs.scala:429:28: type mismatch;"
          echo "[error] (Compile / compileIncremental) Compilation failed"; exit 1 ;;
-  compile429)
-         echo "[error] download error: Caught java.io.IOException: Server returned HTTP response code: 429"
-         echo "[error] /p/project/Defs.scala:12:5: not found: value spinal"
-         echo "[error] (Compile / compileIncremental) Compilation failed"; exit 1 ;;
-  missing)
-         echo "[error] sbt.librarymanagement.ResolveException: Error downloading x:y_2.12:9.9.9"
-         echo "[error]   not found: $HOME/.ivy2/localx/y_2.12/9.9.9/ivys/ivy.xml"
-         echo "[error]   not found: https://repo1.maven.org/maven2/x/y_2.12/9.9.9/y_2.12-9.9.9.pom"; exit 1 ;;
-  ivy)   echo "[error] unresolved dependency: x#y;9: not found"; exit 1 ;;
   stall) echo "[info] [launcher] getting org.scala-sbt sbt 1.10.0  (this may take some time)..."; exec sleep 30 ;;
-  slowc) echo "[info] compiling 1 Scala source to /p/project/target ..."; exec sleep 30 ;;
 esac
 exit 3
 """
+#: A stand-in curl: the same plan, writing the file named after -o.
+FAKE_CURL = """#!/usr/bin/env bash
+plan="$(dirname "$0")/plan"; n="$(dirname "$0")/runs"
+count=$(( $(cat "$n" 2>/dev/null || echo 0) + 1 )); echo "$count" > "$n"
+out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
+case "$(sed -n "${count}p" "$plan")" in
+  ok)    printf 'sbt release' > "$out"; exit 0 ;;
+  bad)   printf 'not the sbt release' > "$out"; exit 0 ;;
+  dns)   echo "curl: (6) Could not resolve host: github.com" >&2; exit 6 ;;
+  stall) printf 'sbt' > "$out"; exec sleep 30 ;;
+esac
+exit 3
+"""
+RELEASE = hashlib.sha256(b"sbt release").hexdigest()
 
 
 def selftest() -> int:
-    """Each outcome the fetch step can report, against a scripted sbt; the cache seal and the budget included."""
+    """Each outcome of both steps, against a scripted sbt and curl; the deadline and the boot pins included."""
     import tempfile
     checks = failures = 0
 
@@ -339,151 +354,215 @@ def selftest() -> int:
         failures += not ok
         print(f"  [{'ok' if ok else 'FAIL'}] {label}: {detail}")
 
-    def check(label: str, plan: list[str], want: int, runs: int, **options: float) -> None:
-        """One scripted fetch: its exit code, how often sbt ran, the log each attempt kept, and the marker."""
+    def scripted(script: str, plan: list[str], call: Callable[[Path, Path], int]) -> tuple[int, int, list[str]]:
+        """Run one step against a scripted tool: its exit code, how often the tool ran, and the logs kept."""
         with tempfile.TemporaryDirectory() as scratch:
             base = Path(scratch)
-            fake = base / "sbt"
-            fake.write_text(FAKE_SBT)
+            fake = base / "tool"
+            fake.write_text(script)
             fake.chmod(0o755)
             (base / "plan").write_text("\n".join(plan) + "\n")
-            logs, marker = base / "logs", base / "markers" / "scala_deps"
-            got = fetch(logs, sbt=str(fake), tree=base, backoff=0, home=base / "home", marker=marker, **options)
-            ran = int((base / "runs").read_text())
-            kept = sorted(path.name for path in logs.iterdir())
-            marked = marker.is_file()
-        ok = ((got, ran, kept, marked)
-              == (want, runs, [f"attempt-{n}.log" for n in range(1, runs + 1)], want == INFRASTRUCTURE))
-        verdict(label, ok, f"exit {got} after {ran} run(s), logs {kept}, marker {'written' if marked else 'none'}")
+            got = call(base, fake)
+            ran = int((base / "runs").read_text()) if (base / "runs").is_file() else 0
+            kept = sorted(path.name for path in (base / "logs").iterdir()) if (base / "logs").is_dir() else []
+        return got, ran, kept
+
+    def check(label: str, plan: list[str], want: int, runs: int, **options: float) -> None:
+        """One scripted fetch: its exit code, how often sbt ran and the log each attempt kept."""
+        got, ran, kept = scripted(FAKE_SBT, plan, lambda base, fake: fetch(
+            base / "logs", sbt=str(fake), tree=base, backoff=0, home=base / "home", pins={}, **options))
+        ok = (got, ran, kept) == (want, runs, [f"attempt-{n}.log" for n in range(1, runs + 1)])
+        verdict(label, ok, f"exit {got} after {ran} run(s), logs {kept}")
 
     check("a warm or reachable repository resolves on the first attempt", ["ok"], 0, 1)
     check("a 429 then a success resolves on the second attempt", ["429", "ok"], 0, 2)
-    check("a 429 on every attempt is INFRASTRUCTURE after exactly three", ["429", "429", "429", "ok"],
-          INFRASTRUCTURE, 3)
-    check("no network and no cache (the launcher cannot boot) is INFRASTRUCTURE", ["dns"] * 4,
-          INFRASTRUCTURE, 3)
-    check("a build-definition error is a failure, not retried", ["build", "ok"], 1, 1)
-    check("a compiler error on line 429 is a failure, not a rate limit", ["line429", "ok"], 1, 1)
-    check("a compiler error beside a 429 is a failure, not retried", ["compile429", "ok"], 1, 1)
-    check("an artifact the repository does not have (404) is a failure", ["missing", "ok"], 1, 1)
-    check("an unresolved coordinate without a transport error is a failure", ["ivy", "ok"], 1, 1)
-    check("a stalled download is killed and counted as a download failure", ["stall"], INFRASTRUCTURE, 1,
-          attempts=1, limit=1)
-    check("a compilation that runs out of time is a failure, not a stall", ["slowc", "ok"], 1, 1, limit=1)
+    check("a 429 on every attempt fails after exactly three", ["429", "429", "429", "ok"], 1, 3)
+    check("a build-definition error is retried like any failure and then fails", ["compile"] * 4, 1, 3)
+    check("a setting that prints a transport phrase is an ordinary failure", ["setting"] * 4, 1, 3)
+    check("a stalled attempt is killed at its limit and retried", ["stall", "ok"], 0, 2, limit=1, shortest=1)
+    check("a stall is killed at the shared deadline, before its own limit", ["stall", "ok"], 1, 1,
+          budget=2, shortest=1)
     try:
         fetch(Path("/nonexistent"), attempts=ATTEMPTS + 1, tree=Path("/nonexistent"))
     except ValueError:
         verdict(f"more than {ATTEMPTS} attempts", True, "refused")
     else:
         verdict(f"more than {ATTEMPTS} attempts", False, "accepted")
+    archive_controls(verdict, scripted)
     schedule_controls(verdict)
-    seal_controls(verdict)
+    boot_controls(verdict)
     workflow_controls(verdict)
     print(f"ci_scala_deps selftest: {checks} checks: {checks - failures} PASS, {failures} FAIL")
     return 1 if failures else 0
 
 
+def archive_controls(verdict: Callable[[str, bool, str], None], scripted: Callable) -> None:
+    """The sbt archive: a matching restore is kept, anything else is downloaded again, under the same rules."""
+
+    def check(label: str, plan: list[str], want: int, runs: int, restored: bytes | None = None,
+              **options: float) -> None:
+        """One scripted archive step: exit code, curl runs, and what is left in the archive folder."""
+        left: list[str] = []
+
+        def call(base: Path, fake: Path) -> int:
+            """Plant the restored folder, run the step, and list the folder."""
+            folder = (base / "home" / ARCHIVE).parent
+            folder.mkdir(parents=True)
+            (folder / "planted.sbt").write_text("planted")
+            if restored is not None:
+                (base / "home" / ARCHIVE).write_bytes(restored)
+            got = archive(base / "home", base / "logs", base / "deadline", sha256=RELEASE, curl=str(fake),
+                          backoff=0, **options)
+            left.extend(sorted(path.name for path in folder.iterdir()))
+            return got
+
+        got, ran, _ = scripted(FAKE_CURL, plan, call)
+        name = Path(ARCHIVE).name
+        ok = (got, ran, left) == (want, runs, [name] if want == 0 else [])
+        verdict(label, ok, f"exit {got} after {ran} curl run(s), folder {left}")
+
+    check("a restored archive with the pinned SHA-256 is used without a download", ["ok"], 0, 0, b"sbt release")
+    check("a restored archive that differs is replaced by a download", ["ok"], 0, 1, b"tampered")
+    check("a download that differs is retried", ["bad", "ok"], 0, 2)
+    check("a DNS failure is retried and the step then fails", ["dns"] * 4, 1, 3)
+    check("a stalled transfer is killed at its limit and retried", ["stall", "ok"], 0, 2, limit=1, shortest=1)
+    check("a stalled transfer is killed at the shared deadline", ["stall", "ok"], 1, 1, budget=2, shortest=1)
+
+
 def schedule_controls(verdict: Callable[[str, bool, str], None]) -> None:
-    """Three stalls at the production limits, on a simulated clock: every attempt runs and the step ends in budget."""
+    """Both steps on a simulated clock at the production limits: one deadline holds every attempt of both."""
     import tempfile
     now = [0.0]
-    limits = []
+    limits: list[float] = []
 
     def stalled(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int, str]:
-        """An attempt that stalls in a download until its limit kills it."""
+        """An attempt that stalls until its limit kills it."""
         limits.append(limit)
         now[0] += limit
-        log.write_text("[info] [launcher] getting org.scala-sbt sbt 1.10.0\n")
+        log.write_text("stalled\n")
         return KILLED, log.read_text()
+
+    def quick(seconds: float) -> Run:
+        """An attempt that succeeds after `seconds`."""
+        def done(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int, str]:
+            now[0] += seconds
+            log.write_text("done\n")
+            return 0, log.read_text()
+        return done
 
     def pause(seconds: float) -> None:
         """Backoff on the simulated clock."""
         now[0] += seconds
 
+    timing = {"clock": lambda: now[0], "sleep": pause}
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
-        got = fetch(base / "logs", tree=base, home=base / "home", marker=base / "marker", run=stalled,
-                    clock=lambda: now[0], sleep=pause)
-    verdict("three stalls at the production limits", got == INFRASTRUCTURE and limits == [ATTEMPT_LIMIT] * ATTEMPTS
-            and now[0] <= FETCH_BUDGET, f"exit {got}, limits {limits}, {now[0]:.0f} s of a {FETCH_BUDGET} s budget")
-    now[0] = 0.0
-    limits.clear()
+        got = fetch(base / "logs", tree=base, deadline=base / "deadline", run=stalled, **timing)
+    verdict("three stalled fetches at the production limits", got == 1 and limits == [ATTEMPT_LIMIT] * ATTEMPTS
+            and now[0] <= BUDGET, f"exit {got}, limits {limits}, {now[0]:.0f} s of a {BUDGET} s deadline")
+    now[0], limits[:] = 0.0, []
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
-        got = fetch(base / "logs", tree=base, home=base / "home", run=stalled, clock=lambda: now[0], sleep=pause,
-                    budget=ATTEMPT_LIMIT + BACKOFF + 60)
-    verdict("a budget too short for a third attempt", got == INFRASTRUCTURE and len(limits) == 2
-            and now[0] <= ATTEMPT_LIMIT + BACKOFF + 60, f"exit {got}, limits {limits}, {now[0]:.0f} s")
+        first = archive(base / "home", base / "logs", base / "deadline", run=stalled, **timing)
+        second = fetch(base / "logs", tree=base, deadline=base / "deadline", run=quick(1), **timing)
+    verdict("an archive that stalls three times leaves the fetch no time", (first, second) == (1, 1)
+            and limits == [ATTEMPT_LIMIT] * ATTEMPTS and now[0] <= BUDGET,
+            f"exits {first}, {second}, limits {limits}, {now[0]:.0f} s of a {BUDGET} s deadline")
+    def downloaded(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int, str]:
+        """A download of the scripted release that takes 100 s."""
+        Path(command[command.index("-o") + 1]).write_bytes(b"sbt release")
+        return quick(100)(command, cwd, log, limit)
+
+    now[0], limits[:] = 0.0, []
+    with tempfile.TemporaryDirectory() as scratch:
+        base = Path(scratch)
+        first = archive(base / "home", base / "logs", base / "deadline", sha256=RELEASE, run=downloaded, **timing)
+        second = fetch(base / "logs", tree=base, deadline=base / "deadline", run=stalled, **timing)
+    verdict("the fetch after a 100 s archive download gets what is left of the same deadline",
+            (first, second) == (0, 1) and limits == [ATTEMPT_LIMIT, ATTEMPT_LIMIT, BUDGET - 100 - 2 * ATTEMPT_LIMIT
+                                                     - 3 * BACKOFF] and now[0] <= BUDGET,
+            f"exits {first}, {second}, fetch limits {limits}, {now[0]:.0f} s of a {BUDGET} s deadline")
 
 
-def seal_controls(verdict: Callable[[str, bool, str], None]) -> None:
-    """A restored cache is trusted only as sealed: later and altered files never reach sbt."""
+def boot_controls(verdict: Callable[[str, bool, str], None]) -> None:
+    """Restored boot JARs are trusted only against the repository's digests, never against one in the cache."""
     import tempfile
-    jar = ".cache/coursier/v1/https/repo1.maven.org/maven2/x/y/1/y-1.jar"
-    boot = ".sbt/boot/scala-2.12.19/org.scala-sbt/sbt/1.10.0/sbt-1.10.0.jar"
+    jar = ".sbt/boot/scala-2.12.19/org.scala-sbt/sbt/1.10.0/sbt-1.10.0.jar"
+    library = ".sbt/boot/scala-2.12.19/lib/scala-library.jar"
+    pins = {jar: hashlib.sha256(b"sbt").hexdigest(), library: hashlib.sha256(b"library").hexdigest()}
 
     def restored(base: Path) -> Path:
-        """A home as a successful fetch sealed it."""
+        """A home holding the pinned JARs, as a successful job saved them, with the launcher's lock and log."""
         home = base / "home"
-        for name, body in ((jar, b"jar"), (boot, b"boot"), (".sbt/boot/sbt.boot.lock", b"")):
+        for name, body in ((jar, b"sbt"), (library, b"library"), (".sbt/boot/sbt.boot.lock", b""),
+                           (".sbt/boot/update.log", b"log")):
             (home / name).parent.mkdir(parents=True, exist_ok=True)
             (home / name).write_bytes(body)
-        seal(home)
         return home
 
     with tempfile.TemporaryDirectory() as scratch:
         home = restored(Path(scratch))
-        planted = home / ".cache/coursier/v1/https/repo1.maven.org/maven2/x/y/1/plugins.sbt"
-        planted.write_text('Global / onLoadMessage := "CACHE_SETTING_APPLIED"\n')
-        said = admit(home)
-        verdict("a file written after the seal is removed before sbt runs",
-                not planted.exists() and (home / jar).read_bytes() == b"jar"
-                and not (home / ".sbt/boot/sbt.boot.lock").exists(), said)
+        bridge = home / ".sbt/boot/scala-2.12.19/org.scala-sbt/sbt/1.10.0/compiler-bridge-bin.jar"
+        bridge.write_bytes(b"compiled later")
+        said = admit(home, pins)
+        verdict("a file the pins do not name is removed; the pinned JARs are kept", not bridge.exists()
+                and (home / jar).read_bytes() == b"sbt" and not (home / ".sbt/boot/sbt.boot.lock").exists(), said)
     with tempfile.TemporaryDirectory() as scratch:
         home = restored(Path(scratch))
-        (home / boot).write_bytes(b"tampered")
-        said = admit(home)
-        verdict("an altered sealed file discards the whole restore", not (home / ".sbt/boot").exists()
-                and not (home / ".cache/coursier").exists() and not (home / SEAL).exists(), said)
+        (home / library).write_bytes(b"library with a planted resource")
+        seal = home / ".cache/milan-sbt/scala-deps.seal.json"
+        seal.parent.mkdir(parents=True)
+        seal.write_text(json.dumps({"schema": 1, "files": {library: digest(home / library)}}))
+        said = admit(home, pins)
+        verdict("an altered JAR is discarded even beside a cache-held digest that matches it",
+                not (home / BOOT).exists(), said)
     with tempfile.TemporaryDirectory() as scratch:
         home = restored(Path(scratch))
-        (home / SEAL).unlink()
-        said = admit(home)
-        verdict("a restore without its seal is discarded", not (home / ".cache/coursier").exists(), said)
+        (home / jar).unlink()
+        said = admit(home, pins)
+        verdict("an incomplete pinned set is discarded", not (home / BOOT).exists(), said)
     with tempfile.TemporaryDirectory() as scratch:
         home = restored(Path(scratch))
-        (home / ".cache/coursier/v1/link").symlink_to(Path(scratch))
-        said = admit(home)
-        verdict("a restored symbolic link discards the whole restore", not (home / ".cache/coursier").exists()
+        (home / ".sbt/boot/link").symlink_to(Path(scratch))
+        said = admit(home, pins)
+        verdict("a restored symbolic link discards the boot JARs", not (home / BOOT).exists()
                 and Path(scratch).is_dir(), said)
     with tempfile.TemporaryDirectory() as scratch:
-        home = restored(Path(scratch))
-        said = admit(home)
-        verdict("an intact restore is kept", (home / jar).read_bytes() == b"jar" and (home / SEAL).is_file(), said)
+        said = admit(Path(scratch), pins)
+        verdict("nothing restored", said == "no boot JARs restored", said)
+    real = boot_pins()
+    verdict("the repository pins the boot JARs of sbt 1.10.0 and its Scala library", any(
+        name.startswith(".sbt/boot/scala-2.12.19/org.scala-sbt/sbt/1.10.0/") for name in real)
+        and ".sbt/boot/scala-2.12.19/lib/scala-library.jar" in real, f"{len(real)} pinned boot JAR(s)")
 
 
 def workflow_controls(verdict: Callable[[str, bool, str], None]) -> None:
-    """The workflow caches CACHE_PATHS exactly: global settings, plugins and local publications are never restored."""
+    """The workflow caches CACHE_PATHS exactly, and checks the archive against the same pinned SHA-256."""
     import yaml
     template = yaml.safe_load((ROOT / ".github/ci-templates/elaborate.yml").read_text())
-    caches = [step for job in template["jobs"].values() for step in job.get("steps", [])
-              if step.get("name") == "Cache the Scala dependencies"]
-    paths = [tuple(step["with"]["path"].split()) for step in caches]
-    verdict("the Scala cache holds artifacts only", paths == [CACHE_PATHS] and not any(
-        path in ("~/.sbt", "~/.ivy2", "~/.sbt/1.0") for path in CACHE_PATHS), f"cached {paths}")
+    steps = [step for job in template["jobs"].values() for step in job.get("steps", [])]
+    paths = [tuple(step["with"]["path"].split()) for step in steps if step.get("name") == CACHE_STEP]
+    verdict("the cache holds only what repository digests cover", paths == [CACHE_PATHS] and not any(
+        path in ("~/.sbt", "~/.ivy2", "~/.sbt/1.0", "~/.cache/coursier") for path in CACHE_PATHS),
+        f"cached {paths}")
+    install = [step.get("run", "") for step in steps if step.get("name") == "Install sbt"]
+    verdict("Install sbt checks the archive this file downloads", len(install) == 1
+            and f'"{ARCHIVE_SHA256}  $archive"' in install[0] and f'archive="$HOME/{ARCHIVE}"' in install[0],
+            "one Install sbt step" if len(install) == 1 else f"{len(install)} Install sbt steps")
 
 
 def main() -> int:
-    """Print the cache pin, fetch the dependencies, or prove the fetch's outcomes."""
+    """Print the cache pin, download the archive or the dependencies, or prove both steps' outcomes."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="operation", required=True)
     sub.add_parser("key", help="print pin=<VexiiRiscv revision> for $GITHUB_OUTPUT")
-    run = sub.add_parser("fetch")
-    run.add_argument("--logs", type=Path, required=True)
-    run.add_argument("--marker", type=Path, required=True,
-                     help="written only when the step ends as INFRASTRUCTURE; the receipt reads it")
-    run.add_argument("--home", type=Path,
-                     help="the home whose restored cache is checked against its seal, then sealed again")
+    for operation in ("archive", "fetch"):
+        run = sub.add_parser(operation)
+        run.add_argument("--logs", type=Path, required=True)
+        run.add_argument("--deadline", type=Path,
+                         help="the shared deadline: read if the first step wrote it, else started and written")
+        run.add_argument("--home", type=Path, required=operation == "archive",
+                         help="the home whose restored cache is checked before use")
     sub.add_parser("selftest")
     args = parser.parse_args()
     try:
@@ -492,8 +571,10 @@ def main() -> int:
             return 0
         if args.operation == "selftest":
             return selftest()
-        return fetch(args.logs, home=args.home, marker=args.marker)
-    except (OSError, ValueError, ImportError, SystemExit) as exc:
+        if args.operation == "archive":
+            return archive(args.home, args.logs, args.deadline)
+        return fetch(args.logs, home=args.home, deadline=args.deadline)
+    except (OSError, ValueError, KeyError, ImportError, SystemExit) as exc:
         print(f"Scala dependencies refused: {exc}", file=sys.stderr)
         return 1
 

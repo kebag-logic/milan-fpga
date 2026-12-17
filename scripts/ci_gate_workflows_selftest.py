@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import ci_builder_legs
 import ci_scala_deps
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
-from ci_gate_receipts import Collected, Infrastructure, StepContext, record, verify
+from ci_gate_receipts import Collected, StepContext, record, verify
 from ci_gate_workflows import CARRIERS, ROOT, case_inventory, generate, load_template, setup, worker_id, worker_legs
 from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_budget_step
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
@@ -563,109 +563,56 @@ class Judged:
     legs: list[int]
 
 
-def infrastructure_controls(judged: Judged, builder: list, litex: list) -> None:
-    """A dependency download that failed before any gate is INFRASTRUCTURE, never a failure, and nothing else is.
+def download_controls(judged: Judged, builder: list, litex: list) -> None:
+    """A worker whose Scala download failed is an ordinary failure, and every worker downloads under one deadline.
 
-    The step id and name are written here rather than read from INFRASTRUCTURE_STEPS, so that a step dropped
+    The step names and operations are written here rather than read from SCALA_DOWNLOADS, so that a step dropped
     from that table is caught (#1055)."""
     name, source, identity, digest = judged.name, judged.source, judged.identity, judged.digest
     cases, legs = judged.cases, judged.legs
-    fetch, install = "scala_deps", "sbt_install"
-
-    def collect(failed: dict[int, str], ran: dict[int, str] | None = None,
-                marked: set[int] | None = None) -> list[dict]:
-        """Each worker's receipt; a worker in `failed` failed that step and skipped every gate after it.
-
-        A worker in `marked` (by default every worker whose fetch failed) wrote the fetch's download marker."""
-        marked = {leg for leg, step in failed.items() if step == fetch} if marked is None else marked
+    litex_worker, builder_worker = LITEX_WORKERS[name][-1], BUILDER_WORKERS[name][0]
+    for label, failed in (("a LiteX worker whose fetch failed", litex_worker),
+                          ("a builder worker whose sbt archive download failed", builder_worker)):
         receipts = []
         for leg in legs:
-            actual = {case["id"]: ({"outcome": "skipped", "conclusion": "skipped"} if leg in failed
-                                   else {"outcome": "success", "conclusion": "success"}) for case in cases}
-            if leg in failed:
-                actual[failed[leg]] = {"outcome": "failure", "conclusion": "failure"}
-            for case in cases:
-                if ran and case["leg"] in ran and case["leg"] in failed:
-                    actual[case["id"]] = {"outcome": ran[case["leg"]], "conclusion": ran[case["leg"]]}
-                    break
-            downloads = frozenset({fetch} if leg in marked else ())
-            receipts.append(record(name, leg, source, identity, digest, StepContext(actual, "true", downloads)))
-        return receipts
-
-    def outcome(receipts: list[dict], results: dict[int, str]) -> str:
-        """What the verifier makes of the receipts and the jobs' results: accepted, refused or infrastructure."""
-        jobs = {worker_id(name, leg): {"result": results.get(leg, "success")} for leg in legs}
+            outcome = "skipped" if leg == failed else "success"
+            actual = {case["id"]: {"outcome": outcome, "conclusion": outcome} for case in cases}
+            receipts.append(record(name, leg, source, identity, digest, StepContext(actual, "true")))
+        jobs = {worker_id(name, leg): {"result": "failure" if leg == failed else "success"} for leg in legs}
         try:
             verify(name, source, identity, digest, Collected(receipts, builder, litex), jobs)
-        except Infrastructure as exc:
-            assert "UNKNOWN" in str(exc) and all(worker_id(name, leg) in str(exc) for leg in results), exc
-            return "infrastructure"
-        except (ValueError, KeyError, TypeError):
-            return "refused"
-        return "accepted"
-
-    litex_worker, builder_worker = LITEX_WORKERS[name][-1], BUILDER_WORKERS[name][0]
-    receipts = collect({litex_worker: fetch})
-    assert receipts[legs.index(litex_worker)]["infrastructure"] == ["Fetch the Scala build dependencies"]
-    assert all(receipt["infrastructure"] == [] for receipt in receipts if receipt["leg"] != litex_worker)
-    assert collect({litex_worker: fetch}, marked=set())[legs.index(litex_worker)]["infrastructure"] == []
-    controls = (
-        ("a LiteX worker whose fetch failed to download", {litex_worker: fetch}, None, None,
-         {litex_worker: "failure"}, "infrastructure"),
-        ("two workers whose fetches failed to download", {litex_worker: fetch, builder_worker: fetch}, None,
-         None, {litex_worker: "failure", builder_worker: "failure"}, "infrastructure"),
-        ("a fetch that failed without its download marker (a build-definition error)", {litex_worker: fetch},
-         None, set(), {litex_worker: "failure"}, "refused"),
-        ("a builder worker whose sbt archive failed its checksum", {builder_worker: install}, None, None,
-         {builder_worker: "failure"}, "refused"),
-        ("an sbt install failure beside a download marker", {builder_worker: install}, None, {builder_worker},
-         {builder_worker: "failure"}, "refused"),
-        ("a fetch failure beside another worker's real failure", {litex_worker: fetch}, None, None,
-         {litex_worker: "failure", builder_worker: "failure"}, "refused"),
-        ("a fetch failure on a worker whose gate still ran and failed", {litex_worker: fetch},
-         {litex_worker: "failure"}, None, {litex_worker: "failure"}, "refused"),
-        ("a fetch failure on a cancelled worker", {litex_worker: fetch}, None, None,
-         {litex_worker: "cancelled"}, "refused"),
-        ("a fetch failure claimed by a successful worker", {litex_worker: fetch}, None, None, {}, "refused"),
-        ("a failed worker that names no dependency step", {}, None, None, {litex_worker: "failure"}, "refused"),
-    )
-    for label, failed, ran, marked, results, want in controls:
-        got = outcome(collect(failed, ran, marked), results)
-        assert got == want, (label, got, want)
-        print(f"{name}: {label}: {got}")
-    planted = collect({litex_worker: fetch})
-    planted[legs.index(litex_worker)]["infrastructure"] = ["Install the pinned sv2v release"]
-    assert outcome(planted, {litex_worker: "failure"}) == "refused", "an undeclared dependency step"
-    print(f"{name}: a receipt naming an undeclared dependency step: refused")
-    # A real failure must stay a failure whatever else arrives beside it: a second receipt for the same worker,
-    # claiming a failed download with every gate skipped, complete or partial, is contradictory evidence.
-    real = collect({litex_worker: fetch}, {litex_worker: "failure"}, set())
-    for label, extra in (("complete", collect({litex_worker: fetch})[legs.index(litex_worker)]),
-                         ("partial", dict(collect({litex_worker: fetch})[legs.index(litex_worker)], results=[]))):
-        got = outcome([*real, extra], {litex_worker: "failure"})
-        assert got == "refused", (label, got)
-        print(f"{name}: a real failure beside a second, {label} receipt claiming a failed download: {got}")
-    damages = {"renamed": "a renamed dependency step", "unidentified": "a dependency step without its id",
-               "unmarked": "a dependency step that writes no download marker",
-               "short": "a worker timeout too short for the fetch's retry budget"}
+        except ValueError as exc:
+            print(f"{name}: {label}, every gate after it skipped: refused as a failure ({exc})")
+        else:
+            raise AssertionError(f"{name}: {label}: accepted")
+    downloads = (("Install sbt", "archive"), ("Fetch the Scala build dependencies", "fetch"))
+    damages = {"renamed": "a renamed download step", "undated": "a fetch without the shared deadline",
+               "unbounded": "an archive download outside the shared deadline (a bare curl)",
+               "reordered": "the fetch before Install sbt",
+               "short": "a worker timeout too short for the shared deadline"}
     for damage, described in damages.items():
         damaged = copy.deepcopy(source)
-        carrier = damaged["jobs"][CARRIERS[name]]
-        step, = (step for step in carrier["steps"] if step.get("id") == fetch)
+        steps = damaged["jobs"][CARRIERS[name]]["steps"]
+        names = [step.get("name") for step in steps]
+        install, fetch = (steps[names.index(step_name)] for step_name, _ in downloads)
         if damage == "renamed":
-            step["name"] += " again"
-        elif damage == "unidentified":
-            del step["id"]
-        elif damage == "unmarked":
-            step["run"] = step["run"].replace("--marker", "--logs-too")
+            fetch["name"] += " again"
+        elif damage == "undated":
+            fetch["run"] = fetch["run"].replace("--deadline", "--logs-too")
+        elif damage == "unbounded":
+            install["run"] = install["run"].replace(
+                "python3 scripts/ci_scala_deps.py archive", "curl -fsSL --retry 3 -o \"$archive\" https://x #")
+        elif damage == "reordered":
+            steps.remove(fetch)
+            steps.insert(steps.index(install), fetch)
         try:
             if damage == "short":
-                with patch.object(ci_scala_deps, "FETCH_BUDGET", 45 * 60):
+                with patch.object(ci_scala_deps, "BUDGET", 45 * 60):
                     generate(name, damaged)
             else:
                 generate(name, damaged)
         except ValueError as exc:
-            assert "dependency step" in str(exc) or "budget" in str(exc), exc
+            assert "download step" in str(exc) or "deadline" in str(exc) or "order" in str(exc), exc
             print(f"{name}: generator refused {described}: {str(exc)[:100]}")
         else:
             raise AssertionError(f"{name}: generator accepted {described}")
@@ -749,7 +696,7 @@ def main() -> int:
         if litex:
             litex_legs.verify_controls(litex, lambda label, sims: refuse(label, receipts, needs, builder, sims))
         if name == "elaborate":
-            infrastructure_controls(Judged(name, source, identity, digest, cases, legs), builder, litex)
+            download_controls(Judged(name, source, identity, digest, cases, legs), builder, litex)
             mixed = copy.deepcopy(receipts)
             mixed[1]["scope"] = "false"
             for row in mixed[1]["results"]:

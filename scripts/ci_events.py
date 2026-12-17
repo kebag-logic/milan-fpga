@@ -578,11 +578,9 @@ ENV_FILE_WRITERS = {
     ),
     (ELABORATE, "elaborate", "Install sbt"): (
         'set -euo pipefail',
-        'mkdir -p "$HOME/.cache/milan-sbt"',
+        'python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" '
+        '--deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"',
         'archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"',
-        'if [ ! -f "$archive" ]; then',
-        'curl -fsSL --retry 3 -o "$archive" https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz',
-        'fi',
         'echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6 $archive" | sha256sum -c -',
         'sudo tar xzf "$archive" -C /opt',
         'echo /opt/sbt/bin >> "$GITHUB_PATH"',
@@ -744,7 +742,7 @@ BUILDER_SUBMODULES = (
 BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
-SCALA_CACHE_PATHS = "~/.cache/coursier\n~/.sbt/boot\n~/.cache/milan-sbt\n"
+SCALA_CACHE_PATHS = "~/.sbt/boot\n~/.cache/milan-sbt\n"
 BUILDER_RUNS = {
     DOCS: (
         "python3 -m pip install --quiet pyyaml",
@@ -1252,20 +1250,20 @@ CARRIER_STEP_LISTS = {
              'python3 -m pip install --quiet pyyaml',
              'python3 -m pip install --quiet -r sw/litex/litex_pins.txt',
          )},
-        # #1055: the downloaded Scala artifacts only, keyed on the VexiiRiscv pin LiteX names, the patch series,
-        # the sbt release and the fetch recipe, restored here and checked against their seal by "Fetch the Scala
-        # build dependencies"; a miss is saved only by a job that succeeded, so only after that fetch succeeded.
-        {"name": "Cache key for the Scala dependencies", "if": BUILDER_IF, "id": "scala_key",
+        # #1055: only what digests pinned in the repository cover, the sbt archive and sbt's boot JARs, keyed on
+        # the VexiiRiscv pin LiteX names, the sbt release, the boot pins and the download recipe, and checked
+        # against those digests by "Install sbt" and "Fetch the Scala build dependencies" before use.
+        {"name": "Cache key for the sbt boot JARs", "if": BUILDER_IF, "id": "scala_key",
          "run": (
              'python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"',
          )},
-        {"name": "Cache the Scala dependencies", "uses": "actions/cache@v4",
+        {"name": "Cache the sbt archive and boot JARs", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
          "with": {"path": SCALA_CACHE_PATHS,
-                  "key": "scala-deps-sbt-1.10.7-"
+                  "key": "sbt-boot-sbt-1.10.7-"
                          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-"
                          "vexiiriscv-${{ steps.scala_key.outputs.pin }}-${{ runner.os }}-"
-                         "${{ hashFiles('sw/litex/patches/**') }}-${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
+                         "${{ hashFiles('ci/image/sources.lock.json') }}-${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
         {"name": "Cache the generated CPU metadata", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
          "with": {"path": "~/vexii-netlist-args",
@@ -1290,7 +1288,7 @@ CARRIER_STEP_LISTS = {
         {"name": "Fetch the Scala build dependencies", "if": BUILDER_IF, "id": "scala_deps",
          "run": (
              'python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" '
-             '--marker "$RUNNER_TEMP/download-failures/scala_deps" --home "$HOME"',
+             '--deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"',
          )},
         {"name": "Cache the pinned RV32 SDK", "if": BUILDER_IF,
          "uses": "actions/cache@v4", "with": RV32_CACHE_WITH},
@@ -8447,16 +8445,16 @@ def _install_cache_arms(pristine: World) -> list[Arm]:
          "cmarkgfm2025.10.22-html5lib1.1", "${{ hashFiles('tools/markdown/requirements.txt') }}"),
         (ELABORATE, "elaborate", "Cache the pinned pip downloads", "git-pins",
          "${{ hashFiles('sw/litex/litex_pins.txt') }}"),
-        # #1055: the CPU pin LiteX names, the patch series and the fetch recipe, not every workflow file, bind
-        # the Scala key.
-        (ELABORATE, "elaborate", "Cache the Scala dependencies", "1.10.7",
+        # #1055: the CPU pin LiteX names, the boot pins and the download recipe, not every workflow file, bind
+        # the sbt boot key.
+        (ELABORATE, "elaborate", "Cache the sbt archive and boot JARs", "1.10.7",
          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6"),
     )
     arms = []
-    recipes = {"Cache the Scala dependencies": (
+    recipes = {"Cache the sbt archive and boot JARs": (
         ("recipe", "${{ hashFiles('scripts/ci_scala_deps.py') }}"),
         ("CPU pin", "${{ steps.scala_key.outputs.pin }}"),
-        ("patch series", "${{ hashFiles('sw/litex/patches/**') }}"))}
+        ("boot pins", "${{ hashFiles('ci/image/sources.lock.json') }}"))}
     for path, jid, name, version, source in fields:
         step = next(step for step in pristine[path]["jobs"][jid]["steps"] if step.get("name") == name)
         key = step["with"]["key"]

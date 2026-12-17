@@ -13684,8 +13684,8 @@
     },
     "scripts/ci_scala_deps.py": {
       "class": "reviewed non-installing",
-      "reason": "Resolves the pinned CPU project's Scala dependencies (sbt update and compilers) with the installed sbt before any gate, after checking a restored cache against its seal, retrying a failed download at most three times; it installs no tool, and in the image the locked Scala closure supplies them.",
-      "sha256": "349190ed6ca23b9669dbcae5206fe0a08c35500355557b4dbae6577dd133e518"
+      "reason": "Downloads the pinned sbt archive and resolves the pinned CPU project's Scala dependencies (sbt update and compilers) before any gate, under one deadline, in at most three attempts each, after checking restored boot JARs against the repository's pinned digests; it installs no tool, and in the image the locked Scala closure supplies them.",
+      "sha256": "3c185544faf95408d44a167d5129644e44e0aec16f59f36357b489b836a59d41"
     },
     "scripts/ci_scope.py": {
       "class": "reviewed non-installing",

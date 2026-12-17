@@ -56,14 +56,10 @@ VERILATOR_SETUP = {"Cache the pinned Verilator build", "Build Verilator from sou
 #: the builders, only the one that generates the CPU metadata carries its cache (METADATA_STEPS).
 BUILDER_CACHES = {"elaborate": ("Cache verified sv2v archive", "Cache the pinned pip downloads",
                                 "Cache the generated CPU metadata")}
-#: The setup steps that can end in a dependency download that did not complete, by step id: every worker carries
-#: each once. Such a step writes its marker, DOWNLOAD_FAILURES/<step id> under the runner's temporary directory,
-#: only when it confirmed a download failure, and its receipt names it only when it failed and wrote that marker.
-#: A worker whose receipt names one ran no gate after it, so its gates have no verdict, and the aggregate reports
-#: INFRASTRUCTURE rather than a failure (#1055). Any other failure of the same step, a build error or a checksum
-#: mismatch, stays a failure.
-INFRASTRUCTURE_STEPS = {"elaborate": {"scala_deps": "Fetch the Scala build dependencies"}}
-DOWNLOAD_FAILURES = "download-failures"
+#: The two steps that download the Scala build dependencies, in this order, on every worker: the first starts
+#: the one deadline (ci_scala_deps.DEADLINE) and the second reads it, so a stalled transfer in either is killed
+#: by it, and the worker's timeout must hold it and the time around it (#1055).
+SCALA_DOWNLOADS = {"elaborate": (("Install sbt", "archive"), ("Fetch the Scala build dependencies", "fetch"))}
 #: Each gate's own logs, kept per worker beside the receipt: the Scala fetch attempts on every worker and, on a
 #: LiteX worker, every simulation's log and verdict row (#1055).
 GATE_LOGS = {"elaborate": "${{ runner.temp }}/scala-deps/"}
@@ -284,28 +280,32 @@ def collection_steps(name: str, leg: int) -> list[dict]:
     ]
 
 
-def infrastructure_steps(name: str, template: dict, workflow: dict) -> dict:
-    """Every worker carries each declared dependency-download step exactly once, under its id (#1055).
+def scala_deadline(name: str, template: dict, workflow: dict) -> dict:
+    """Every worker downloads the Scala build dependencies under one deadline its timeout holds (#1055).
 
-    A renamed or a missing step would otherwise turn an INFRASTRUCTURE receipt back into a failure, or leave a
-    worker whose download failure is reported as nothing at all. The step must write the marker its receipt
-    reads, and the worker's timeout must hold the fetch's whole retry budget and the time around it, so that
-    three stalled attempts still end in a receipt rather than a cancelled job."""
-    from ci_scala_deps import FETCH_BUDGET, RESERVE
-    for leg in worker_legs(name, template) if name in INFRASTRUCTURE_STEPS else ():
+    Each step of SCALA_DOWNLOADS must appear once, in order, and run its ci_scala_deps.py operation with the
+    shared deadline; without it, the step's attempts are bounded only by their own limits, and a renamed or
+    reordered step would start a second deadline. The worker's timeout must hold the whole deadline and the
+    time around it, so that every attempt of both steps ends before the job is cancelled."""
+    from ci_scala_deps import BUDGET, DEADLINE, RESERVE
+    for leg in worker_legs(name, template) if name in SCALA_DOWNLOADS else ():
         job = workflow["jobs"][worker_id(name, leg)]
-        for step_id, step_name in INFRASTRUCTURE_STEPS[name].items():
-            held = [step for step in job["steps"] if step.get("id") == step_id or step.get("name") == step_name]
-            if len(held) != 1 or (held[0].get("id"), held[0].get("name")) != (step_id, step_name):
-                raise ValueError(worker_id(name, leg) + ": the dependency step `" + step_name + "` (id " + step_id
-                                 + ") is missing, repeated or renamed")
-            marker = '--marker "$RUNNER_TEMP/' + DOWNLOAD_FAILURES + "/" + step_id + '"'
-            if marker not in held[0].get("run", ""):
-                raise ValueError(worker_id(name, leg) + ": the dependency step `" + step_name
-                                 + "` does not write the marker its receipt reads (" + marker + ")")
-        if job["timeout-minutes"] * 60 < FETCH_BUDGET + RESERVE:
+        names = [step.get("name") for step in job["steps"]]
+        for step_name, operation in SCALA_DOWNLOADS[name]:
+            if names.count(step_name) != 1:
+                raise ValueError(worker_id(name, leg) + ": the download step `" + step_name
+                                 + "` is missing, repeated or renamed")
+            run = job["steps"][names.index(step_name)].get("run", "")
+            if ("scripts/ci_scala_deps.py " + operation + " " not in run
+                    or '--deadline "' + DEADLINE + '"' not in run):
+                raise ValueError(worker_id(name, leg) + ": `" + step_name + "` does not run `ci_scala_deps.py "
+                                 + operation + "` under the shared deadline (--deadline \"" + DEADLINE + "\")")
+        order = [names.index(step_name) for step_name, _ in SCALA_DOWNLOADS[name]]
+        if order != sorted(order):
+            raise ValueError(worker_id(name, leg) + ": the Scala download steps are out of order")
+        if job["timeout-minutes"] * 60 < BUDGET + RESERVE:
             raise ValueError(worker_id(name, leg) + ": a timeout of " + str(job["timeout-minutes"])
-                             + " minutes cannot hold the Scala fetch's " + str(FETCH_BUDGET) + " s budget and the "
+                             + " minutes cannot hold the Scala downloads' " + str(BUDGET) + " s deadline and the "
                              + str(RESERVE) + " s around it")
     return workflow
 
@@ -569,7 +569,7 @@ def generate(name: str, template: dict) -> dict:
     result = runtime_workflows(name, builder_caches(name, install_workflows(gate_graph(name, template))))
     if name == "rtl-fast":
         bind_fast_tool_key(result)
-    infrastructure_steps(name, template, result)
+    scala_deadline(name, template, result)
     check_inventory_dependencies(result)
     return result
 

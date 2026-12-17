@@ -129,32 +129,27 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_10
-      - name: Cache key for the Scala dependencies
+      - name: Cache key for the sbt boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_key
         run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
-      - name: Cache the Scala dependencies
+      - name: Cache the sbt archive and boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
             ~/.sbt/boot
             ~/.cache/milan-sbt
-          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
-            hashFiles('scripts/ci_scala_deps.py') }}
+          key: sbt-boot-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('ci/image/sources.lock.json')
+            }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_12
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
@@ -175,7 +170,7 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
           --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -366,21 +361,20 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_10
-      - name: Cache key for the Scala dependencies
+      - name: Cache key for the sbt boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_key
         run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
-      - name: Cache the Scala dependencies
+      - name: Cache the sbt archive and boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
             ~/.sbt/boot
             ~/.cache/milan-sbt
-          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
-            hashFiles('scripts/ci_scala_deps.py') }}
+          key: sbt-boot-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('ci/image/sources.lock.json')
+            }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_12
       - name: Cache the generated CPU metadata
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -395,12 +389,8 @@ jobs:
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
@@ -421,7 +411,7 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
           --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -602,32 +592,27 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_8
-      - name: Cache key for the Scala dependencies
+      - name: Cache key for the sbt boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_key
         run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
-      - name: Cache the Scala dependencies
+      - name: Cache the sbt archive and boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
             ~/.sbt/boot
             ~/.cache/milan-sbt
-          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
-            hashFiles('scripts/ci_scala_deps.py') }}
+          key: sbt-boot-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('ci/image/sources.lock.json')
+            }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
@@ -648,7 +633,7 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
           --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -873,32 +858,27 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_8
-      - name: Cache key for the Scala dependencies
+      - name: Cache key for the sbt boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_key
         run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
-      - name: Cache the Scala dependencies
+      - name: Cache the sbt archive and boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
             ~/.sbt/boot
             ~/.cache/milan-sbt
-          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
-            hashFiles('scripts/ci_scala_deps.py') }}
+          key: sbt-boot-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('ci/image/sources.lock.json')
+            }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
@@ -919,7 +899,7 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
           --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -1144,32 +1124,27 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_8
-      - name: Cache key for the Scala dependencies
+      - name: Cache key for the sbt boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_key
         run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
-      - name: Cache the Scala dependencies
+      - name: Cache the sbt archive and boot JARs
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
             ~/.sbt/boot
             ~/.cache/milan-sbt
-          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
-            hashFiles('scripts/ci_scala_deps.py') }}
+          key: sbt-boot-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('ci/image/sources.lock.json')
+            }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
@@ -1190,7 +1165,7 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
           --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}

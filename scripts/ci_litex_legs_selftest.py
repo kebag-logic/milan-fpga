@@ -24,8 +24,8 @@ from ci_gate_workflows import (BUILDER_CACHES, BUILDER_WORKERS, CARRIERS, LITEX_
 #: The builders' shared caches, the CPU metadata steps and the worker that carries them, named here rather than
 #: read from the generator's constants, so that a step dropped from those constants is caught (#737).
 SHARED_CACHES = {"elaborate": ("Cache verified sv2v archive", "Cache the pinned pip downloads")}
-#: The Scala dependency steps every worker carries once, builder and LiteX alike, in this order (#1055).
-SCALA_STEPS = ("Cache key for the Scala dependencies", "Cache the Scala dependencies", "Install sbt",
+#: The Scala download steps every worker carries once, builder and LiteX alike, in this order (#1055).
+SCALA_STEPS = ("Cache key for the sbt boot JARs", "Cache the sbt archive and boot JARs", "Install sbt",
                "Fetch the Scala build dependencies")
 METADATA = {"elaborate": ("Cache the generated CPU metadata",
                           "Keep the generated CPU netlist arguments for the next run")}
@@ -182,9 +182,9 @@ def worker_controls(name: str, generated: dict, cases: list[dict], legs: list[in
             assert shared == ([] if leg in owners else common), (name, leg, shared)
             metadata = sorted(found for found in names if found in METADATA[name])
             assert metadata == (sorted(METADATA[name]) if leg == METADATA_WORKER[name] else []), (name, leg, metadata)
-            # Every worker restores the Scala dependencies under the CPU pin and fetches them before its first gate,
-            # and no fallback key can hand it another pin's; each keeps its fetch logs, and a LiteX worker each
-            # simulation's (#1055).
+            # Every worker restores the sbt archive and boot JARs under the CPU pin and fetches the Scala build
+            # dependencies before its first gate, and no fallback key can hand it another pin's; each keeps its
+            # download logs, and a LiteX worker each simulation's (#1055).
             assert [found for found in names if found in SCALA_STEPS] == list(SCALA_STEPS), (name, leg, names)
             assert names.index(SCALA_STEPS[3]) < min(names.index(step["name"]) for step in steps
                                                        if str(step.get("id", "")).startswith("gate_")), (name, leg)

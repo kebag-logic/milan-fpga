@@ -71,8 +71,8 @@ RUN = (PRIVATE_STEP, "Install LiteX at the pinned revisions",
 #: be passed over in silence.
 SKIP = {
     "Cache the pinned pip downloads": "restored by --pip-cache into each leg's own home",
-    "Cache key for the Scala dependencies": "prints the CPU pin for the cache key; writes no toolchain file",
-    "Cache the Scala dependencies": "restores into the leg's home; no step run here reads it",
+    "Cache key for the sbt boot JARs": "prints the CPU pin for the cache key; writes no toolchain file",
+    "Cache the sbt archive and boot JARs": "restores into the leg's home; no step run here reads it",
     "Cache the generated CPU metadata": "restores into the leg's home; the placement step "
                                         "creates the directory when it is absent",
     "Install sbt": "unpacks into /opt/sbt, outside the tool cache, with sudo; "
