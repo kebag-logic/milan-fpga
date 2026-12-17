@@ -98,10 +98,17 @@ constexpr const char *kBiasCheck =
 #endif
 //! Frames the bias oracle needs before its mean means anything.
 constexpr int kBiasFrames = 200;
+//! #1032: the egress latency this run's plane adds at its shape (the Makefile's switching runs; 0 on the others),
+//! which every reconstructed launch carries above the pad's own time (KL_gptp_txret, TXTS_NET_*_NS_C)
+#ifndef GPTP_TXTS_EGRESS_NS
+#define GPTP_TXTS_EGRESS_NS 0u
+#endif
+constexpr int64_t kEgressNs = GPTP_TXTS_EGRESS_NS;
 //! The PHC history guard's reload, in fabric cycles: on MII the reconstructed
 //! interval, 3770 ns at 20 ns, and fifteen for the synchronisers; on GMII that
 //! sum is under the 64-cycle floor, which stands (issue #829).
-#ifdef GPTP_TXTS_MII
+#if defined(GPTP_TXTS_MII) || defined(GPTP_TXTS_SWITCH)
+//! the switching plane (#1032) holds the longer of its two shapes' guards at both speeds
 constexpr uint64_t kGuardReloadCyc = 3770 / 20 + 15;
 #else
 constexpr uint64_t kGuardReloadCyc = 64;
@@ -230,6 +237,8 @@ class TxtsHarness {
   explicit TxtsHarness(uint64_t sys_half_quarter_ns)
       : sys_half_quarter_ns_(sys_half_quarter_ns) {}
   int run();
+  int run_speed_changes();
+  int run_torn_reinit();
 
  private:
   // ---- the model and the tally ------------------------------------------
@@ -253,6 +262,8 @@ class TxtsHarness {
   // ---- what the harness drives ------------------------------------------
   std::vector<uint8_t> rx_bytes_;
   size_t rx_pos_ = 0;
+  uint64_t rx_arrival_ns_ = 0;
+  uint64_t rx_correction_ns_ = 0;
   std::vector<uint8_t> bg_bytes_;
   size_t bg_pos_ = 0;
   //! When set, a background frame of this length is kept in flight
@@ -344,8 +355,9 @@ void TxtsHarness::step() {
   if (eth_next_ == now_) {
     dut->eth_clk_i = dut->eth_clk_i ? 0 : 1;
     eth_posedge = dut->eth_clk_i != 0;
-    eth_next_ += kEthHalfNs;
-    eth_acc_ += kEthOffsetPpm * kEthHalfNs;
+    const auto half = dut->mode_mii_o ? 20u : kEthHalfNs;
+    eth_next_ += half;
+    eth_acc_ += kEthOffsetPpm * half;
     if (eth_acc_ >= kPpmScale) {
       eth_acc_ -= kPpmScale;
       eth_next_ += 1;
@@ -397,6 +409,8 @@ void TxtsHarness::run_ns(uint64_t span) {
 //! At the rising edge, before the design evaluates it: the handshakes that
 //! are completing right now, and the observations that belong to them.
 void TxtsHarness::on_dp_edge() {
+  if (dut->rx_stamp_valid_o) rx_correction_ns_ = rx_arrival_ns_ - dut->rx_stamp_o;
+  if (dut->rx_tvalid_i && dut->rx_tready_i && !rx_pos_) rx_arrival_ns_ = dut->phc_ns_o;
   if (dut->rx_tvalid_i && dut->rx_tready_i) { rx_pos_ += 8; dbg_rx_beats_++; }
   if (dut->bg_tvalid_i && dut->bg_tready_o) bg_pos_ += 8;
   if (dut->gtx_tvalid_o && dut->gtx_tready_o) dbg_lane_beats_++;
@@ -472,11 +486,10 @@ void TxtsHarness::drive_sources() {
 void TxtsHarness::on_eth_edge() {
   if (dut->gmii_tx_en_o) {
     pad_gap_ = 0;
-#ifdef GPTP_TXTS_MII
-    pad_nibble(static_cast<uint8_t>(dut->gmii_tx_data_o & 0xFu));
-#else
-    pad_octet(static_cast<uint8_t>(dut->gmii_tx_data_o), now_);
-#endif
+    if (kEthCycPerOctet == 2 || dut->mode_mii_o)
+      pad_nibble(static_cast<uint8_t>(dut->gmii_tx_data_o & 0xFu));
+    else
+      pad_octet(static_cast<uint8_t>(dut->gmii_tx_data_o), now_);
   } else if (pad_open_ || nib_aligned_) {
     pad_gap_++;
     //! a frame ends at the inter-frame gap; a shorter low run inside one is
@@ -597,7 +610,7 @@ int64_t TxtsHarness::error_of(size_t gptp_index) const {
     if (!pads_[i].gptp) continue;
     if (n == gptp_index) {
       if (n >= results_.size() || !results_[n].ok) return INT64_MAX;
-      return static_cast<int64_t>(results_[n].ns) - phc_at(pads_[i].ref_ns);
+      return static_cast<int64_t>(results_[n].ns) - phc_at(pads_[i].ref_ns) - kEgressNs;
     }
     n++;
   }
@@ -614,6 +627,8 @@ int64_t TxtsHarness::error_of(size_t gptp_index) const {
 //! bring-up is not "wait a bit": it is "wait for the design to say it is
 //! ready", which is what `wait_unsealed` reads.
 void TxtsHarness::reset_all() {
+  dut->speed_i = 2;
+  dut->full_duplex_i = 1;
   dut->dp_clk_i = 0;
   dut->sys_clk_i = 0;
   dut->eth_clk_i = 0;
@@ -1077,6 +1092,114 @@ void TxtsHarness::prove_full_run_laws() {
             dut->dbg_rec_ovr_o, 0);
 }
 
+int TxtsHarness::run_speed_changes() {
+  prove_bring_up();
+  for (const unsigned speed : {1u, 2u}) {
+    const auto barriers = dut->dbg_txts_barr_o;
+    const auto episodes = epi_done_count_;
+    const auto losses = dut->dbg_txts_lost_o;
+    const auto boundary = boundary_ns_.size();
+    const auto result = results_.size();
+    const auto seq = peer_seq_++;
+    Frame req = ptp_frame(0x2, seq, 0x0000, 20, kPeerCid);
+    req.u64v(0);
+    req.u64v(0);
+    req.u32(0);
+    send_peer(req.b);
+    const auto deadline = now_ + kExchangeNs;
+    while (now_ < deadline && (boundary_ns_.size() == boundary || !lane_sof_)) step();
+    check.that("an event has entered the MAC with its ticket outstanding",
+               boundary_ns_.size() > boundary && lane_sof_ && results_.size() == result);
+    dut->speed_i = speed;
+    run_ns(250000);
+    check.dec("the published speed selects the clock", dut->mode_mii_o, speed == 1);
+    check.dec("one barrier covers the change", dut->dbg_txts_barr_o - barriers, 1);
+    check.dec("one guard episode completes the change", epi_done_count_ - episodes, 1);
+    check.that("the outstanding ticket closes as a loss", dut->dbg_txts_lost_o > losses);
+    bool interrupted_loss = false;
+    for (size_t i = result; i < results_.size(); ++i) {
+      if (results_[i].type != 3 || results_[i].seq != seq) continue;
+      interrupted_loss = true;
+      check.dec("the interrupted event receives an explicit loss", results_[i].ok, 0);
+    }
+    check.that("the engine consumed the interrupted event's own result", interrupted_loss);
+    check.that("the first fresh exchange succeeds", exchange(0));
+    check.dec("fresh traffic needs no additional recovery", epi_done_count_ - episodes, 1);
+  }
+  const auto episodes = epi_done_count_;
+  dut->cfg_mac_reinit_i = 1;
+  run_ns(200);
+  dut->cfg_mac_reinit_i = 0;
+  bool stayed_up = dut->mode_link_up_o;
+  const auto deadline = now_ + 250000;
+  while (now_ < deadline) {
+    step();
+    stayed_up &= dut->mode_link_up_o;
+  }
+  check.dec("same-speed reinit completes one episode", epi_done_count_ - episodes, 1);
+  check.that("same-speed reinit preserves the effective link", stayed_up);
+  for (const unsigned speed : {0u, 3u, 1u, 2u}) {
+    dut->speed_i = speed;
+    dut->full_duplex_i = speed == 0 || speed == 3;
+    run_ns(150000);
+    check.that("unsupported speed or half duplex keeps the link down on its old clock",
+               !dut->mode_link_up_o && !dut->mode_mii_o);
+    if (speed == 1) {
+      Frame req = ptp_frame(0x2, peer_seq_++, 0x0000, 20, kPeerCid);
+      req.u64v(0);
+      req.u64v(0);
+      req.u32(0);
+      rx_correction_ns_ = 0;
+      send_peer(req.b);
+      run_ns(50000);
+      check.dec("a refused 100-half word preserves the GMII ingress correction", rx_correction_ns_, 656);
+    }
+  }
+  return check.report();
+}
+
+//! #1058, A TORN gPTP FRAME AT ONE SPEED. A manual reinit lands while a peer
+//! response is mid-egress on the plane's lane, at each of several beat
+//! positions. The fence then discards the frame's remainder locally and
+//! counts it torn. Each case must end in one episode and at most one lost
+//! ticket, and the next exchange must put its response and Follow_Up on the
+//! pads without another episode. The sweep must tear at least one frame.
+//! Without the live switch the merge's watchdog runs through the episode and
+//! nothing discards at the MAC boundary. The switch's transmit wiring is what
+//! #1058 owes, so the switch builds run this as an expected failure.
+int TxtsHarness::run_torn_reinit() {
+  prove_bring_up();
+  unsigned torn_cases = 0;
+  for (unsigned delay = 0; delay < 12; ++delay) {
+    const auto torn = dut->dbg_txts_torn_o;
+    const auto episodes = epi_done_count_;
+    const auto losses = dut->dbg_txts_lost_o;
+    Frame req = ptp_frame(0x2, peer_seq_++, 0x0000, 20, kPeerCid);
+    req.u64v(0);
+    req.u64v(0);
+    req.u32(0);
+    send_peer(req.b);
+    const auto deadline = now_ + kExchangeNs;
+    while (now_ < deadline && lane_sof_) step();
+    for (unsigned i = 0; i < delay && !lane_sof_; ++i) step();
+    dut->cfg_mac_reinit_i = 1;
+    run_ns(200);
+    dut->cfg_mac_reinit_i = 0;
+    const auto until = now_ + kRecoveryNs;
+    while (now_ < until && epi_done_count_ == episodes) step();
+    check.that("torn reinit: the episode completes", epi_done_count_ > episodes);
+    check.that("torn reinit: the episode unseals the plane", wait_unsealed(kRecoveryNs));
+    if (dut->dbg_txts_torn_o != torn) torn_cases++;
+    check.that("torn reinit: at most the interrupted ticket is lost",
+               static_cast<uint16_t>(dut->dbg_txts_lost_o - losses) <= 1u);
+    check.that("torn reinit: the next exchange reaches the pads", exchange(0));
+    check.dec("torn reinit: the next exchange needs no further episode", epi_done_count_ - episodes, 1);
+  }
+  std::printf("torn reinit: %u of 12 cases tore a frame\n", torn_cases);
+  check.that("torn reinit: the sweep tore a frame mid-egress", torn_cases > 0);
+  return check.report();
+}
+
 int TxtsHarness::run() {
   prove_bring_up();
   prove_launch_reference();
@@ -1094,5 +1217,7 @@ int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
   TxtsHarness harness(argc > 1 ? std::strtoull(argv[1], nullptr, 10)
                                : kSysHalfQuarterNsDefault);
+  if (argc > 2 && std::strcmp(argv[2], "--speed-changes") == 0) return harness.run_speed_changes();
+  if (argc > 2 && std::strcmp(argv[2], "--torn-reinit") == 0) return harness.run_torn_reinit();
   return harness.run();
 }
