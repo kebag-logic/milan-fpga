@@ -125,11 +125,15 @@ static bool legal(struct aecp *a, const struct geometry *g, const struct aecp_ma
 }
 
 // The check a legal mapping of an output port reads its port for, after every
-// other of its own: its stream must not be running, observed briefly as a running check (#943).
+// other of its own: its stream must not be running, observed briefly as a running check (#943), unless the
+// platform applies edits to a streaming output (aecp_config.maps_while_running; Milan v1.2 5.4.2.27, 5.4.2.28).
 static bool idle(struct aecp *a, const struct aecp_descriptor *port, const struct aecp_mapping *r)
 {
+	if (port->type == 14u || a->cfg.maps_while_running) {
+		return true;
+	}
 	struct aecp_stream_info info = {.brief = true};
-	return port->type == 14u || (aecp_stream_read(a, 6u, r->stream, &info) && !info.running);
+	return aecp_stream_read(a, 6u, r->stream, &info) && !info.running;
 }
 
 static bool valid(struct aecp *a, const struct aecp_descriptor *port, const struct aecp_mapping *r)

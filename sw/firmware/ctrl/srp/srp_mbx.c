@@ -25,8 +25,10 @@ const struct ctrl_pool_class srp_pool_classes[SRP_POOL_N_CLASSES] = {
 _Static_assert(CTRL_SRP_SOURCES <= MBX_N_PUB_SOURCES, "every source needs a LICENCE and a TALKER_DECL bit");
 // held_count counts the StreamIDs held (#925, srp_held).
 _Static_assert(SRP_HELD_STREAMS <= 255u, "held_count counts every StreamID held");
-// The pool's fixed blocks fund the kept Talkers beside the Domain's and the default VID's (#969, srp_mbx.h).
-_Static_assert(SRP_KEPT_TALKERS + SRP_POOL_DOMAIN_BLOCKS <= SRP_POOL_FIXED_BLOCKS, "the fixed blocks fund the kept");
+// The pool's fixed blocks, and past them the platform figure's own, fund the kept Talkers beside the Domain's and the
+// default VID's (#969, srp_mbx.h).
+_Static_assert(SRP_KEPT_TALKERS + SRP_POOL_DOMAIN_BLOCKS <= SRP_POOL_FIXED_BLOCKS + SRP_POOL_KEPT_BLOCKS,
+               "the pool funds the kept");
 _Static_assert(SRP_RECORD_VALUES >= CTRL_SRP_SINKS && SRP_RECORD_VALUES <= CTRL_SRP_SINKS + SRP_KEPT_TALKERS,
                "V holds every bound sink and no more than the bound and the kept (#977)");
 // kept_count counts an interface's kept Talker attributes, each a block of the pool (#969, srp_mbx.h).
@@ -551,7 +553,8 @@ static uint8_t talker_kind(uint8_t type)
 // registration in the walk it owes (#969): ACMP initiates the reservation only once the talker answers its probe
 // (Milan v1.2 5.5.3.5.18 step 4), and a talker declares once, then stays quiet until a LeaveAll (IEEE 802.1Q-2018
 // Table 10-3), so one refused here is not seen again before then. Kept already, or while the interface keeps fewer
-// than SRP_KEPT_TALKERS, which the pool's fixed blocks fund (srp_mbx.h): kept_count, counted before the receive
+// than SRP_KEPT_TALKERS, the platform's figure, which the pool funds (srp_mbx.h: its fixed blocks, and past them the
+// figure's own): kept_count, counted before the receive
 // (count_kept), and each one kept since adds one. One kept now may end with no registration (a Leave lwSRP creates
 // it for, or an allocation refused), so the count is pending until a count sees it. Past the bound the receive
 // ignores it, as for every StreamID before #969. The filter reads no walk's result, so the walk's schedule moves no

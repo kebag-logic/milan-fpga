@@ -33,6 +33,7 @@ DOMAIN = 'Core.EveryKeyOfTheDomainIsItsOwn'
 OUTSIDE = 'Core.MapKeysOutsideTheDomainAreRefusedAtTheirTurn'
 CLEARED = 'Core.MapEditWorkReadsOnlyWhatItCleared'
 ECHO = 'Core.MapCommandsEchoTheirDescriptorAndPage'
+RUNNING = 'Core.MapsWhileRunningAreStatedAndTaken'
 #: Not a test: a row whose check this is is caught only by its own file's compile refusal on the words
 #: (aecp_mutants.refused), at the campaign's configuration, 1x1/1if.
 BUILD = 'Build.refused'
@@ -340,4 +341,14 @@ ROWS = (
      '\tconst uint8_t *r = records + 8u * (pick != NULL ? pick[k] : k);',
      '\tconst uint8_t *r = records + 8u * (pick != NULL ? k : k);',
      (WINDOW_PICK, 'the records the core picked are committed')),
+    # a platform that applies edits while a stream runs: its edit still makes the running check, or GET_MILAN_INFO
+    # does not say so
+    ('maps-while-running-checks-the-stream', 'aecp_maps.c',
+     '\tif (port->type == 14u || a->cfg.maps_while_running) {',
+     '\tif (port->type == 14u) {',
+     (RUNNING, 'with maps_while_running the edit of a streaming output is taken')),
+    ('maps-while-running-flag-unset', 'aecp.c',
+     'a->cfg.maps_while_running ? AECP_TALKER_MAPS_WHILE_RUNNING : 0u',
+     '0u',
+     (RUNNING, 'with maps_while_running GET_MILAN_INFO sets TALKER_DYNAMIC_MAPPINGS_WHILE_RUNNING')),
 )
