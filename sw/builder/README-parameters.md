@@ -230,7 +230,7 @@ source; with several listeners each name gains ` <k>`, and must still fit.
 Three descriptor fields are generator-owned and have no key: AVB_INTERFACE
 `interface_flags` (`0x0007`) and `port_number` (the gPTP engine's
 `OUR_PORTNUM_C`, `1` today, derived rather than stated), and the IDENTIFY
-CONTROL's `reset_time` (`0`: nothing returns that control to its default).
+CONTROL's `reset_time` (`0` disables automatic expiry in shipping images).
 [ENDSTATION_BUILDER.md](../../docs/ENDSTATION_BUILDER.md#3-config-schema--aem-descriptor-mapping)
 section 3 rows 33a to 33c state why.
 

@@ -63,7 +63,7 @@ entity:
                                      # port_number now names the port the
                                      # gPTP plane announces (1, not 0) and
                                      # the IDENTIFY CONTROL's reset_time is
-                                     # 0 because nothing auto-clears it.
+                                     # 0 to disable automatic expiry.
                                      # Two descriptor FIELD values moved,
                                      # which is 6.2.2.8's "any descriptor
                                      # fields ... are different" and not a
