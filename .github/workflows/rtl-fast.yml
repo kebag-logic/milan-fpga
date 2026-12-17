@@ -1645,6 +1645,7 @@ jobs:
         id: ci_step_1
       - name: Require every applicable fast gate to pass
         env:
+          CHANGES_RTL: ${{ needs.changes.outputs.rtl }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           VERILATOR_LINT_RESULT: ${{ needs.verilator-lint.result }}
           BDD_CONFORMANCE_RESULT: ${{ needs.bdd-conformance.result }}
@@ -1663,6 +1664,12 @@ jobs:
         run: |
           set -euo pipefail
           bad=0
+          docs_only=false
+          case "$CHANGES_RTL" in
+            true) ;;
+            false) docs_only=true ;;
+            *) echo "changes published no valid rtl answer: '$CHANGES_RTL'" >&2; bad=1 ;;
+          esac
           for pair in \
             "changes:$CHANGES_RESULT" \
             "verilator-lint:$VERILATOR_LINT_RESULT" \
@@ -1682,8 +1689,10 @@ jobs:
             name="${pair%%:*}"
             result="${pair#*:}"
             printf '%-24s %s\n' "$name" "$result"
-            case "$result" in
-              success|skipped) ;;
+            case "$name:$result:$docs_only" in
+              *:success:*) ;;
+              changes:*|bdd-conformance:*) bad=1 ;;
+              *:skipped:true) ;;
               *) bad=1 ;;
             esac
           done

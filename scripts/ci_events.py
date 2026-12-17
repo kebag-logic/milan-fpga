@@ -623,7 +623,8 @@ INHERITED_STEP_ENV = {
     (RTL_FULL, "yosys-shards"): ("TARGET_SHA",),
     (RTL_FULL, "yosys-portability"): ("GATE_SHA", "SHARD_RESULT"),
     (RTL_FAST, "changes"): ("EVENT_NAME", "PR_BASE_REF", "PR_HEAD_SHA", "PUSH_BEFORE_SHA"),
-    (RTL_FAST, "rtl-fast"): ("BDD_CONFORMANCE_RESULT", "CHANGES_RESULT", "FIRMWARE_BOUNDARY_CAPTURE_RESULT",
+    (RTL_FAST, "rtl-fast"): ("BDD_CONFORMANCE_RESULT", "CHANGES_RESULT", "CHANGES_RTL",
+                             "FIRMWARE_BOUNDARY_CAPTURE_RESULT",
                              "FIRMWARE_BOUNDARY_RESULT",
                              "FIRMWARE_UNIT_RESULT", "FIRMWARE_VERILATOR_RESULT",
                              "FIRMWARE_CONTROL_MUTANTS_RESULT", "FIRMWARE_AECP_MUTANTS_RESULT",
@@ -1392,8 +1393,8 @@ OOC_SH_SUBMODULE_FETCH = "git submodule update --init"
 OOC_SH_SUBMODULES = ("protocol-processor", "gptp-processor")
 #: The fast selector is a second run/no-run decision, not merely a producer
 #: of metadata.  Its exact inputs and body are held for the same reason as
-#: the exhaustive selector: an empty or forced-false answer skips both RTL
-#: consumers, and the aggregate deliberately accepts those skips.
+#: the exhaustive selector: a forced-false answer skips every RTL consumer,
+#: and the aggregate accepts those skips on that answer.
 FAST_CHECKOUT_USES = f"{CHECKOUT_ACTION}@v4"
 FAST_CHECKOUT_WITH = {"fetch-depth": "0"}
 FAST_SCOPE_STEP_KEYS = ("name", "id", "env", "run")
@@ -1453,10 +1454,10 @@ CANONICAL_FAST_PREGATE_SCRIPT = (
     "python3 scripts/ci_pregate.py --selftest",
     'python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files"',
 )
-#: The fast workflow's aggregate `if`. It counts a skipped consumer as a pass
-#: deliberately (a docs-only change legitimately runs no RTL lint), which is
-#: exactly why that workflow's published answer has to be pinned by content
-#: too: rebind it and every consumer skips into that pass.
+#: The fast workflow's aggregate `if`. Its verdict accepts a skipped consumer
+#: when the selector published `rtl=false` (a docs-only change legitimately
+#: runs no RTL lint), which is exactly why that published answer has to be
+#: pinned by content too: rebind it and every consumer skips into that pass.
 FAST_AGGREGATE_JOB_IF = "${{ always() && !cancelled() }}"
 #: The fast aggregate's one verdict step. That step is the entire conversion
 #: of four job results into the required `rtl-fast` context ([R2] on PR
@@ -1464,9 +1465,9 @@ FAST_AGGREGATE_JOB_IF = "${{ always() && !cancelled() }}"
 #: the step, a rebound result binding, or a `case` widened to accept
 #: `failure` each leaves every job key canonical while a FAILED consumer
 #: still yields a green required context. So the step's keys are pinned, its
-#: env is derived from the aggregate's `needs` (one `<JOB>_RESULT` name per
-#: needed job, bound to `${{ needs.<job>.result }}`), and its script is the
-#: canonical form derived from the same list.
+#: env is the selector's published answer (FAST_SCOPE_ENV) and one
+#: `<JOB>_RESULT` name per needed job, bound to `${{ needs.<job>.result }}`,
+#: and its script is the canonical form derived from the same list.
 FAST_VERDICT_STEP_KEYS = ("name", "env", "run")
 
 
@@ -1492,21 +1493,36 @@ def fast_result_env_name(job_id: str) -> str:
     return job_id.upper().replace("-", "_") + "_RESULT"
 
 
-def canonical_fast_verdict_script(needed: Sequence[str]) -> tuple[str, ...]:
+#: The verdict reads the selector's answer itself: only `rtl=false` excuses a
+#: skipped job, so a skip no docs-only decision explains is a failure.
+FAST_SCOPE_ENV = {"CHANGES_RTL": "${{ " + needs_output_ref(FAST_SELECTOR_JOB, RTL_OUTPUT) + " }}"}
+
+
+def canonical_fast_verdict_script(needed: Sequence[str], always: Sequence[str]) -> tuple[str, ...]:
     """The fast verdict step's script, derived from the aggregate's `needs`:
-    one `job:$JOB_RESULT` pair per needed job, in `needs` order, and a `case`
-    that accepts exactly `success` and `skipped`."""
+    one `job:$JOB_RESULT` pair per needed job, in `needs` order. Each must be
+    `success`; only a job outside `always` (those that run on every change)
+    may be `skipped`, and only when the selector published `rtl=false`. Any
+    answer but `true` and `false` fails the verdict."""
     pairs = " ".join('"%s:$%s"' % (j, fast_result_env_name(j))
                      for j in needed)
     return (
         "set -euo pipefail",
         "bad=0",
+        "docs_only=false",
+        'case "$CHANGES_RTL" in',
+        "true) ;;",
+        "false) docs_only=true ;;",
+        "*) echo \"changes published no valid rtl answer: '$CHANGES_RTL'\" >&2; bad=1 ;;",
+        "esac",
         f"for pair in {pairs}; do",
         'name="${pair%%:*}"',
         'result="${pair#*:}"',
         "printf '%-24s %s\\n' \"$name\" \"$result\"",
-        'case "$result" in',
-        "success|skipped) ;;",
+        'case "$name:$result:$docs_only" in',
+        "*:success:*) ;;",
+        "|".join(j + ":*" for j in always) + ") bad=1 ;;",
+        "*:skipped:true) ;;",
         "*) bad=1 ;;",
         "esac",
         "done",
@@ -2761,15 +2777,17 @@ RTL_SIBLING_STEP_LISTS = {
         {"name": FAST_PREGATE_STEP_NAME, "if": FAST_PREGATE_STEP_IF},
     ),
 }
-#: The fast verdict step's `env` is not a second list: one `<JOB>_RESULT`
-#: binding per OTHER pinned job of rtl-fast.yml, which is the derivation
-#: check_fast_aggregate makes from the live `needs` and the same set the
-#: coverage rule requires that file's jobs to be. A fast job that arrives
-#: with a recorded step list therefore arrives in the verdict's env too.
+#: The fast verdict step's `env` is not a second list: the selector's answer
+#: and one `<JOB>_RESULT` binding per OTHER pinned job of rtl-fast.yml, which
+#: is the derivation check_fast_aggregate makes from the live `needs` and the
+#: same set the coverage rule requires that file's jobs to be. A fast job that
+#: arrives with a recorded step list therefore arrives in the verdict's env
+#: too.
 FAST_VERDICT_ENV = {
-    fast_result_env_name(jid): needs_result_ref(jid)
-    for path, jid in sorted({**RTL_STEP_LISTS, **RTL_SIBLING_STEP_LISTS})
-    if path == RTL_FAST
+    **FAST_SCOPE_ENV,
+    **{fast_result_env_name(jid): needs_result_ref(jid)
+       for path, jid in sorted({**RTL_STEP_LISTS, **RTL_SIBLING_STEP_LISTS})
+       if path == RTL_FAST},
 }
 #: Every step list the two RTL files' jobs are held against, keyed by (file,
 #: job id): the one mapping check_sequence_pin_coverage compares with the
@@ -3805,11 +3823,13 @@ def check_fast_aggregate(c: Contract, wf: YamlMap) -> None:
     a green required context is its verdict step. An `if` on that step skips
     it and the job succeeds with `verilator-lint` FAILED; a result binding
     rebound to the literal `success` converts one named failure into a pass;
-    a `case` widened to `success|skipped|failure` accepts them all. None of
-    those touches a job key or the selector's publication path. So the
-    verdict step is held the way the exhaustive workflow's verifier steps
-    are: pinned keys, env derived from the aggregate's `needs`, script
-    derived from the same list. The `needs` list itself must name every
+    a `case` widened to accept `failure`, or a skip without the docs-only
+    answer, accepts them all. None of those touches a job key or the
+    selector's publication path. So the verdict step is held the way the
+    exhaustive workflow's verifier steps are: pinned keys, env derived from
+    the aggregate's `needs`, script derived from the same list, with the jobs
+    that do not need the selector as those that must always succeed. The
+    `needs` list itself must name every
     other job of the workflow, so no fast job can fail outside the required
     context's view and none can be quietly dropped from it."""
     all_jobs = jobs(wf)
@@ -3838,13 +3858,13 @@ def check_fast_aggregate(c: Contract, wf: YamlMap) -> None:
         if len(ss) != 1:
             continue
         what = f"job `{jid}` verdict step"
-        env_want = {fast_result_env_name(j): needs_result_ref(j)
-                    for j in needed}
+        env_want = {**FAST_SCOPE_ENV, **{fast_result_env_name(j): needs_result_ref(j) for j in needed}}
         pinned_step_keys(c, RTL_FAST, what, ss[0],
                          StepShape(FAST_VERDICT_STEP_KEYS, env_want))
         run = ss[0].get("run") if isinstance(ss[0].get("run"), str) else ""
         lines = normalize_script(run)
-        canon = canonical_fast_verdict_script(needed)
+        always = [j for j in needed if FAST_SELECTOR_JOB not in needs_list(all_jobs.get(j, {}))]
+        canon = canonical_fast_verdict_script(needed, always)
         c.item(tuple(lines) == canon, RTL_FAST,
                f"{what} script is not the canonical form derived from the "
                "aggregate's `needs`: "
@@ -5454,10 +5474,21 @@ def _fast_verdict_step(w: World) -> YamlMap:
 def _m_fast_verdict_case_widened(w: World) -> None:
     """The verdict's `case` widened to accept `failure`."""
     s = _fast_verdict_step(w)
-    assert "success|skipped)" in s["run"], (
-        "fixture drift: no accept case in the fast verdict")
-    s["run"] = s["run"].replace("success|skipped)",
-                                "success|skipped|failure)", 1)
+    _replace_in_verdict(s, "*:success:*)", "*:success:*|*:failure:*)")
+
+
+def _replace_in_verdict(step: YamlMap, old: str, new: str) -> None:
+    """Edit the verdict step's script once; a fixture that drifted is an error."""
+    assert step["run"].count(old) == 1, f"fixture drift: no unique {old!r} in the fast verdict"
+    step["run"] = step["run"].replace(old, new)
+
+
+def _m_fast_verdict_edit(old: str, new: str) -> Mutator:
+    """The verdict's script with `old` replaced by `new`."""
+    def f(w: World) -> None:
+        """Apply the arm's edit to `w` in place."""
+        _replace_in_verdict(_fast_verdict_step(w), old, new)
+    return f
 
 
 def _m_fast_aggregate_forgets_bdd(w: World) -> None:
@@ -6746,6 +6777,21 @@ def _fast_verdict_arms() -> list[Arm]:
         ("O23e fast verdict step shell: bash -n",
          _set_step_key(_fast_verdict_step, "shell", "bash -n {0}"),
          "verdict step must carry no `shell`"),
+        ("O23f fast verdict accepts a skip on any scope",
+         _m_fast_verdict_edit("*:skipped:true)", "*:skipped:*)"),
+         "verdict step script is not the canonical form"),
+        ("O23g fast verdict lets bdd-conformance be skipped",
+         _m_fast_verdict_edit("changes:*|bdd-conformance:*)", "changes:*)"),
+         "verdict step script is not the canonical form"),
+        ("O23h fast verdict lets the selector be skipped",
+         _m_fast_verdict_edit("changes:*|bdd-conformance:*)", "bdd-conformance:*)"),
+         "verdict step script is not the canonical form"),
+        ("O23i fast verdict reads a missing scope as docs-only",
+         _m_fast_verdict_edit("false) docs_only=true ;;", "false|'') docs_only=true ;;"),
+         "verdict step script is not the canonical form"),
+        ("O23j fast verdict scope rebound to the literal false",
+         _set_env_key(_fast_verdict_step, "CHANGES_RTL", "false"),
+         "must bind `CHANGES_RTL`"),
         # [R2] O24: the aggregate's `needs` universe. Membership in that list
         # is what puts a fast job's result inside the verdict at all.
         ("O24 fast aggregate drops bdd-conformance from its verdict",

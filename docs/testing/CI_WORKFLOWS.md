@@ -122,7 +122,7 @@ pull-request update and on every push to `dev`. It produces one stable
   It restores each capture at the path its leg made it at and judges both together (`--capture`, once per leg), with the image builders, the stack's own gate, the controls, the pin controls and the figures.
   The judgement is the whole run's: a local replica of the three jobs at one checkout path printed the same lines as the whole step, but for the eight builder lines the legs print, down to the same counts and verdict.
   Given one leg's capture alone, the gate refuses, naming each builder the other leg holds.
-  The aggregate requires `firmware-boundary-capture` too: a failed leg skips the judge, and the aggregate counts a skipped job as a pass.
+  The aggregate requires `firmware-boundary-capture` too: a failed leg skips the judge, and the capture's own result names the failure.
   The matrix keeps GitHub's own `fail-fast: true`, as every hosted matrix does (below): a failed leg cancels the other on every event, a fork's included, with no token, and its result still fails the aggregate.
   `ci_events.py` pins the matrix to one leg per entry of `ctrl_runs.LEGS` under `fail-fast: true`, the judge's need of the legs, and each job's 30 minutes.
 - the same TSN stack boundary over the compiles only the builders that need
@@ -418,8 +418,8 @@ Before #789 the key hashed
 `847eb4dd` (job 121450772865), and the job's own steps then ran past the limit.
 The identical cold build took 13 min 26 s in `rtl-full`'s tool job at the same
 head (job 121450783569). The `rtl-fast` aggregate needs `yosys-tool` and reads
-its result, because a failed build skips `yosys-elaboration` and the aggregate
-counts a skipped job as a pass. `scripts/ci_fast_tool_selftest.py`, which
+its result, because a failed build skips `yosys-elaboration` and only the tool
+job's own result names the failure. `scripts/ci_fast_tool_selftest.py`, which
 `scripts/ci_gate_workflows_selftest.py` runs, plants one defect per property
 and requires each refusal by name. The defects are: a
 key bound to the workflow files or missing an input or its script binding, a
@@ -1218,10 +1218,10 @@ the instrumented job:
 
     `rtl-fast.yml` publishes the same shape, from its `changes` job to
     `verilator-lint` and `yosys-elaboration`, and is held by the same check.
-    Its aggregate counts a skipped consumer as a pass on purpose, since a
-    docs-only change legitimately runs no RTL lint. Therefore the producer is
-    held too: `changes` carries no `needs`, `if`, `continue-on-error`,
-    `defaults` or job-level `env`; the workflow carries no top-level
+    Its aggregate accepts a skipped consumer only when `changes` succeeded
+    and published `rtl` as `false`, since a docs-only change legitimately
+    runs no RTL lint. Therefore the producer is held too: `changes` carries
+    no `needs`, `if`, `continue-on-error`, `defaults` or job-level `env`; the workflow carries no top-level
     `defaults`; and its exact
     three-step sequence is `actions/checkout@v4` with full history, the
     `scope` step, then the fast pre-gate, whose keys, `if` and normalized
@@ -1242,9 +1242,17 @@ the instrumented job:
     refuses an entry quietly dropped from the verdict; its single step
     carries exactly `name`, `env` and `run`; its env is derived from that
     `needs` list, one `<JOB>_RESULT` name per needed job bound to
-    `${{ needs.<job>.result }}`; and its normalized script equals the
-    canonical form derived from the same list, whose `case` accepts exactly
-    `success` and `skipped`. Each public check name (`verilator-suites`,
+    `${{ needs.<job>.result }}`, and `CHANGES_RTL` bound to the selector's
+    own `rtl` output; and its normalized script equals the canonical form
+    derived from the same list. That form accepts `success` from any job. It
+    accepts `skipped` only from a job that needs `changes`, and only when
+    `rtl` is `false`. `changes` and `bdd-conformance`, which always run, must
+    succeed, and an `rtl` answer other than `true` or `false` is refused. A
+    draft runs every fast gate, so it excuses no skip here; the draft
+    exception belongs to the full workflow's aggregates (item 8).
+    `scripts/ci_fail_fast_selftest.py` runs the generated verdict with each
+    single unexpected skip, each invalid scope, a docs-only run, a draft run
+    and a failed pre-gate with every consumer skipped. Each public check name (`verilator-suites`,
     `yosys-portability`, `rtl-fast`, `elaborate`, `docs-check`,
     `wire-accountability`, `docs-check-no-git`) must be carried by exactly
     one job, so a second job renamed to a required name cannot make the

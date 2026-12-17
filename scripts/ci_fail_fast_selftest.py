@@ -44,6 +44,11 @@ VERDICTS = {"docs-check": ("docs", "Require every gate exactly once"),
             "yosys-portability": ("rtl", "Require every Yosys worker to pass")}
 #: The required checks that are one job each: nothing is needed, so their own steps are the verdict.
 STANDALONE = ("wire-accountability", "docs-check-no-git")
+#: rtl-fast's jobs that run on every change, so no scope excuses a skip of them.
+ALWAYS_RUN = {"changes", "bdd-conformance"}
+#: The full workflow's aggregates run unless its gate succeeded and published that no worker runs.
+FULL_VERDICT_IF = ("${{ always() && (needs.full-ci-gate.result != 'success' || "
+                   "needs.full-ci-gate.outputs.run_full != 'false') }}")
 #: yosys-portability's other needs: a failed gate skips the workers it reads, and verilator-suites, needed for
 #: order, is a required check itself.
 UNREAD = {"yosys-portability": {"full-ci-gate", "verilator-suites"}}
@@ -181,9 +186,10 @@ def expression(text: str, needs: dict) -> str:
         inner = match.group(1)
         if inner == "toJSON(needs)":
             return json.dumps(needs)
-        job = re.fullmatch(r"needs\.([a-z0-9_-]+)\.result", inner)
+        job = re.fullmatch(r"needs\.([a-z0-9_-]+)\.(?:result|outputs\.([a-z_]+))", inner)
         assert job, "unmodelled expression " + inner
-        return needs[job.group(1)]["result"]
+        row = needs[job.group(1)]
+        return row["outputs"].get(job.group(2), "") if job.group(2) else row["result"]
     return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", value, text)
 
 
@@ -219,7 +225,8 @@ def required_check_controls() -> None:
         assert job["if"].startswith("${{ always()") and not ORCHESTRATION & set(job["needs"]), check
         [step] = [step for step in job["steps"] if step.get("name") == title]
         assert step.get("if", "${{ always() }}") == "${{ always() }}" and "continue-on-error" not in step
-        passed = {needed: {"result": "success", "outputs": {}} for needed in job["needs"]}
+        passed = {needed: {"result": "success", "outputs": {"rtl": "true"} if needed == "changes" else {}}
+                  for needed in job["needs"]}
         assert refusal(name, step, passed) == "", check
         read = [needed for needed in job["needs"] if needed not in UNREAD.get(check, set())]
         for needed in read:
@@ -229,6 +236,77 @@ def required_check_controls() -> None:
         if check in UNREAD:
             assert refusal(name, step, {**passed, read[0]: {"result": "skipped", "outputs": {}}}), check
         print(f"{check}: red for a failed and for a cancelled result of each of {len(read)} needed job(s) PASS")
+
+
+def fast_scope_controls() -> None:
+    """rtl-fast excuses a skipped job only by a published docs-only answer, and never the selector or a job that
+    runs on every change. A draft has no answer of its own there: it runs every fast gate."""
+    jobs = generate("rtl-fast", load_template(ROOT, "rtl-fast"))["jobs"]
+    [step] = [step for step in jobs["rtl-fast"]["steps"] if step.get("name") == VERDICTS["rtl-fast"][1]]
+    needed = jobs["rtl-fast"]["needs"]
+    assert {job for job in needed if "if" not in jobs[job]} == ALWAYS_RUN
+    assert {jobs[job].get("if") for job in needed} == {None, "${{ needs.changes.outputs.rtl == 'true' }}"}
+    assert jobs["changes"]["outputs"] == {"rtl": "${{ steps.scope.outputs.rtl }}"}
+    assert "draft" not in json.dumps(jobs["changes"]).lower(), "the fast selector reads the draft state"
+
+    def red(scope: str | None, skipped: set[str], **results: str) -> bool:
+        """Whether the verdict refuses: every job succeeded but for the skipped and the named results."""
+        needs = {job: {"result": "skipped" if job in skipped else "success", "outputs": {}} for job in needed}
+        needs["changes"]["outputs"] = {} if scope is None else {"rtl": scope}
+        for job, result in results.items():
+            needs[job]["result"] = result
+        return bool(refusal("rtl-fast", step, needs))
+
+    gated = set(needed) - ALWAYS_RUN
+    assert not red("true", set()), "an RTL change, draft or not, with every gate passed"
+    for job in needed:
+        assert red("true", {job}), "unexpected skip of " + job
+    assert not red("false", gated), "a docs-only change"
+    for job in ALWAYS_RUN:
+        assert red("false", gated | {job}), "docs-only excused a skipped " + job
+    for job in needed:
+        for result in ("failure", "cancelled"):
+            assert red("false", gated - {job}, **{job: result}), (job, result)
+    for scope in (None, "", "False", "false ", "0", "docs-only"):
+        assert red(scope, gated) and red(scope, set()), f"scope {scope!r}"
+    for scope in ("true", "false", None):
+        assert red(scope, gated, changes="failure"), "a failed pre-gate with its consumers skipped"
+    print(f"rtl-fast: each of {len(needed)} unexpected skips, a missing or invalid scope and a failed pre-gate are "
+          "red; a docs-only run and a draft's full run are green PASS")
+
+
+def full_scope_controls() -> None:
+    """The full workflow's aggregates may be skipped only after its gate succeeded and published run_full=false, its
+    answer for a draft and for a docs-only change. Otherwise they run, and refuse skipped workers."""
+    jobs = generate("rtl", load_template(ROOT, "rtl"))["jobs"]
+    decide, = [step["run"] for step in jobs["full-ci-gate"]["steps"] if step.get("id") == "gate"]
+    a = decide.index("run_full=false\n")
+    decision = decide[a:decide.index('echo "rtl=$rtl"', a)]
+
+    def published(draft: str, rtl: str) -> str:
+        """The gate's own decision lines for one pull request."""
+        ran = subprocess.run(["bash", "-euo", "pipefail", "-c", decision + 'printf %s "$run_full"'], check=True,
+                             capture_output=True, text=True, env={**os.environ, "PR_DRAFT": draft, "rtl": rtl})
+        return ran.stdout
+
+    assert [published(*pull) for pull in (("true", "true"), ("false", "false"), ("false", "true"), ("", "true"))] == [
+        "false", "false", "true", "false"]
+    for check in ("verilator-suites", "yosys-portability"):
+        job = jobs[check]
+        assert job["if"] == FULL_VERDICT_IF, check
+
+        def runs(gate: str, run_full: str) -> bool:
+            """The pinned condition's value for one gate result and published answer."""
+            return gate != "success" or run_full != "false"
+
+        assert not runs("success", published("true", "true")) and not runs("success", published("false", "false"))
+        [step] = [step for step in job["steps"] if step.get("name") == VERDICTS[check][1]]
+        workers = {needed: {"result": "skipped", "outputs": {}} for needed in job["needs"]}
+        for gate, run_full in (("success", "true"), ("success", ""), ("failure", ""), ("cancelled", ""),
+                               ("failure", "false")):
+            needs = {**workers, "full-ci-gate": {"result": gate, "outputs": {"run_full": run_full}}}
+            assert runs(gate, run_full) and refusal("rtl", step, needs), (check, gate, run_full)
+        print(check + ": skipped only by a successful draft or docs-only decision; other skipped workers are red PASS")
 
 
 def target_controls() -> None:
@@ -306,6 +384,8 @@ def main() -> int:
     read_controls()
     graph_controls()
     required_check_controls()
+    fast_scope_controls()
+    full_scope_controls()
     target_controls()
     cancellation_controls()
     print("fail-fast controls: no waiting job, required checks, sibling selection, fork zero-write PASS")
