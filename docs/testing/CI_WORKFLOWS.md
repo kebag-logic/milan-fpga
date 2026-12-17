@@ -2076,11 +2076,15 @@ Before marking a PR ready:
 1. run the applicable focused tests;
 2. run the complete local gates required by
    [CONTRIBUTING.md](../../CONTRIBUTING.md);
-3. post exact commands and results on the PR, with the signed local CI run's
-   head, run-record SHA-256, result and skipped jobs;
+3. post exact commands and results on the PR;
 4. ensure the current commit is the one intended for review.
 
-Marking the PR ready starts the hosted exhaustive jobs on that exact head. A
+Marking the PR ready starts the hosted exhaustive jobs on that exact head.
+Right after marking it ready, and before review starts, take the signed local
+CI run at that ready head, then post its head, run-record SHA-256, result,
+skipped jobs and event on the PR (see
+[Act-first local replication](#act-first-local-replication)). A run taken while
+the PR was a draft is feedback only and never counts. A
 later commit to a ready PR cancels obsolete work and starts a new full run.
 Convert the PR back to draft before resuming exploratory implementation. Do not
 claim hosted long-gate success for a commit other than the current PR head. A
@@ -2102,28 +2106,31 @@ no skipped gate reads unless docs-check reads it too`.
 Local CI is mandatory. No PR is reviewed or merged without a successful signed
 local CI run at its current head:
 
-- The run is the default below, taken while the PR is ready for review. It
-  replays all four workflows and every job and matrix leg that the PR's event
-  selects. The runner reads the live draft state. A draft replays
-  `synchronize` with `draft=true`, so the RTL exhaustive selector chooses no
-  workers, and a draft run is feedback only. When marking the PR ready
-  activates gates, a new run at the ready head is needed.
-- The runner writes `ci-manifest.json`, its execution trace
-  `act-execution.jsonl` and its log. The maintainers' signing tool then writes a
-  run record, `manifest.json`. The record names the repository, the PR number,
-  the full head and its tree, and the base branch and tip that the run
-  validated. It holds the runner's exit code, every job's result, any refusal,
-  and the SHA-256 of the log, of `ci-manifest.json` and of
-  `act-execution.jsonl`. Its `result` is `success` only when the runner exited 0
-  without a refusal, outside a dry run, wrote `ci-manifest.json`, reported at
-  least one job with every job `success` or `skipped`, and left no blocking
-  problem in its receipts; otherwise it is `failure`. The tool signs the record
-  with `ssh-keygen -Y sign` in the namespace `milan-local-ci`, into
-  `manifest.json.sig`. The signature covers `manifest.json`, not
-  `ci-manifest.json`. That file is bound by its digest in the record, and its
-  own `complete` field can read `false` on a green run.
+- The run is the default below, taken right after the PR is marked ready and
+  before review starts. It replays all four workflows and every job and matrix
+  leg that the PR's event selects. The runner reads the live draft state. A
+  draft replays `synchronize` with `draft=true`, so the RTL exhaustive selector
+  chooses no workers, and a draft run is feedback only. A run taken before the
+  PR was marked ready never counts, even when nothing was pushed since.
+- The runner writes `ci-manifest.json` and its execution trace
+  `act-execution.jsonl` into the evidence directory it prints. The maintainers'
+  wrapper captures the runner's console output as the run's log, `act.log`. A
+  contributor who runs the command alone has that output on the console only.
+  The maintainers' signing tool then writes a run record, `manifest.json`. The
+  record names the repository, the PR number, the full head and its tree, and
+  the base branch and tip that the run validated. It holds the runner's exit
+  code, every job's result, any refusal, and the SHA-256 of `act.log`, of
+  `ci-manifest.json` and of `act-execution.jsonl`. Its `result` is `success`
+  only when the runner exited 0 without a refusal, outside a dry run, wrote
+  `ci-manifest.json`, reported at least one job with every job `success` or
+  `skipped`, and left no blocking problem in its receipts; otherwise it is
+  `failure`. The tool signs the record with `ssh-keygen -Y sign` in the
+  namespace `milan-local-ci`, into `manifest.json.sig`. The signature covers
+  `manifest.json`, not `ci-manifest.json`. That file is bound by its digest in
+  the record, and its own `complete` field can read `false` on a green run.
 - The PR records the head, the SHA-256 of `manifest.json`, the record's
-  `result`, and every job the record lists as `skipped`.
+  `result`, every job the record lists as `skipped`, and the event the run's
+  log shows.
 - A new push needs a new signed run.
 - Until the public key and a verifier are committed (see
   [CI execution signatures](CI_SIGNATURE.md)), the maintainers verify the
@@ -2140,6 +2147,18 @@ local CI run at its current head:
     and `rtl-full` jobs conditional on it, both required aggregates included.
     Any other skipped job leaves the bar unmet. On an RTL change, skipped
     `rtl-full` workers mean the run was taken at a draft.
+- Neither the record nor its signature shows whether the run replayed a draft
+  or the ready PR: the record holds no draft flag and no event action. On a
+  documentation-only head, a draft run and a ready run select the same jobs
+  and leave the same record, so these checks cannot tell them apart. Nor can
+  the PR's current state, because a PR can be marked ready after a draft run
+  without a new push. Only the run's log shows it. For a ready run the runner
+  prints `act-ci: PR #<number> ready_for_review exact head <sha>` and a line
+  ending in `draft=false`; for a draft it prints `synchronize` and
+  `draft=true`. The record binds that log by its SHA-256, so the maintainers,
+  who hold the log, check its digest against the record and those two lines,
+  and the PR states the event they show. A reviewer who has only the record
+  and its signature cannot make this check.
 - A failed or incomplete run may be reported on the PR, but it does not clear
   the bar. A rerun replays the same head against the base tip live at that
   moment, because the runner refuses any other base.

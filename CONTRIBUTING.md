@@ -55,21 +55,23 @@ The long-gate policy is machine-checked against the
 **Local CI is mandatory.** No PR is reviewed or merged without a successful
 signed local CI run at its current head:
 
-- the run is the runner's default (step 4 below), taken while the PR is ready
-  for review. It replays all four workflows with `act`, and every job and
-  matrix leg that the PR's event selects. A draft run replays the draft event,
-  in which the exhaustive RTL jobs skip, so it is feedback only. When marking
-  the PR ready activates gates, a new run is needed;
+- the run is the runner's default (step 4 below), taken right after the PR is
+  marked ready and before review starts. It replays all four workflows with
+  `act`, and every job and matrix leg that the PR's event selects. A run taken
+  while the PR is a draft replays the draft event, in which the exhaustive RTL
+  jobs skip, so it is feedback only and never counts;
 - the maintainers' signing tool writes a run record, `manifest.json`, and signs
   it into `manifest.json.sig`. The record names the repository, the PR, the
   full head and its tree, and the base branch and tip the run validated. It
   holds the runner's exit code and every job's result, and the SHA-256 of the
-  run's log, of the `ci-manifest.json` the runner wrote and of its execution
-  trace. Its `result` is `success` only when the runner exited 0 without a
-  refusal, outside a dry run, with every job `success` or `skipped`;
+  run's log (the runner's console output, which the maintainers capture), of
+  the `ci-manifest.json` the runner wrote and of its execution trace. Its
+  `result` is `success` only when the runner exited 0 without a refusal,
+  outside a dry run, with every job `success` or `skipped`;
 - the PR records the head, the SHA-256 of `manifest.json` (not of
-  `ci-manifest.json`), the record's `result` and every job it lists as
-  `skipped` ([CI workflow policy](docs/testing/CI_WORKFLOWS.md#act-first-local-replication));
+  `ci-manifest.json`), the record's `result`, every job it lists as `skipped`
+  and the event the run's log shows
+  ([CI workflow policy](docs/testing/CI_WORKFLOWS.md#act-first-local-replication));
 - a new push needs a new signed run, because a run of an earlier head is not
   evidence for the current one;
 - reviewers check that the signature verifies, that the record's SHA-256 is the
@@ -78,6 +80,11 @@ signed local CI run at its current head:
   skipped job is one the PR's event does not select. A failed or incomplete run
   may be reported, but it does not clear this bar. A rerun replays the same
   head against the base tip live at that moment;
+- the record holds no draft flag or event action, so on a documentation-only
+  head it cannot show whether the run replayed a draft or the ready PR. Only
+  the run's log shows that, in the runner's `ready_for_review` and
+  `draft=false` lines. The maintainers, who hold the log, check its digest
+  against the record and those lines. A reviewer with only the record cannot;
 - review never waits for hosted GitHub Actions runs: the signed local run is
   the evidence review uses, and a hosted run never replaces it.
 
@@ -144,11 +151,13 @@ flowchart LR
    runner's offline self-test may execute only inside its disposable CI job.
    Nobody waits for GitHub Actions. For quick feedback on a changing draft,
    select workflows with repeated `--workflow` options. The run that review and
-   merge accept is the default at a ready head, described above. The runner
-   writes `ci-manifest.json` in the evidence directory it prints; the
-   maintainers' signing tool binds it into the signed run record. Record the
-   head, the record's SHA-256, its `result` and its skipped jobs on the PR. The
-   local runner forwards no credential and publishes no status. See
+   merge accept is the default, taken right after the PR is marked ready, as
+   described above. The runner writes `ci-manifest.json` and its execution
+   trace in the evidence directory it prints. The maintainers keep its console
+   output as the run's log, and their signing tool binds all three into the
+   signed run record. Record the head, the record's SHA-256, its `result`, its
+   skipped jobs and the event the log shows on the PR. The local runner
+   forwards no credential and publishes no status. See
    [Act-first local replication](docs/testing/CI_WORKFLOWS.md#act-first-local-replication).
 5. **Review with multiple agents, each with CLEARED context.** Not forks of
    the author's session: agents that have never seen the reasoning that
