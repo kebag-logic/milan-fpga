@@ -157,8 +157,9 @@ Acceptance criteria: <met/not met with evidence>
 Open risks/questions: none | <details>
 ```
 
-Open the PR against `dev` as a draft while implementation is changing. The
-`rtl-fast` workflow runs on every update. Before marking the PR ready, run and
+Open the PR against `dev` (or `dev-soft-core` for soft-core work) as a draft
+while implementation is changing. The `rtl-fast` workflow runs on every update.
+Before marking the PR ready, run and
 record the complete local gates required by [CONTRIBUTING.md](CONTRIBUTING.md).
 Marking it ready starts the hosted exhaustive Verilator and Yosys gates on the
 exact PR head. A later commit invalidates that evidence and starts them again;
@@ -170,11 +171,12 @@ Local CI is mandatory. No PR is reviewed or merged without a signed local CI run
 at its current head, and a new push needs a new signed run. After each pushed PR
 head, start the repository-owned local replica; nobody waits for GitHub Actions.
 From the candidate worktree, invoke the runner
-from a separate, clean worktree at the live remote `dev` tip (the validation
-base; GitHub's recorded PR base oid is frozen at open and is not it):
+from a separate, clean worktree at the live remote tip of the PR's base branch,
+`dev` or `dev-soft-core` (the validation base; GitHub's recorded PR base oid
+is frozen at open and is not it):
 
 ```sh
-python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
 ```
 
 Never execute the candidate's copy as the **host-side orchestrator**. The
