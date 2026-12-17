@@ -744,7 +744,7 @@ BUILDER_SUBMODULES = (
 BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
-SCALA_CACHE_PATHS = "~/.cache/coursier\n~/.sbt\n~/.ivy2\n~/.cache/milan-sbt\n"
+SCALA_CACHE_PATHS = "~/.cache/coursier\n~/.sbt/boot\n~/.cache/milan-sbt\n"
 BUILDER_RUNS = {
     DOCS: (
         "python3 -m pip install --quiet pyyaml",
@@ -1252,9 +1252,9 @@ CARRIER_STEP_LISTS = {
              'python3 -m pip install --quiet pyyaml',
              'python3 -m pip install --quiet -r sw/litex/litex_pins.txt',
          )},
-        # #1055: the Scala dependencies, keyed on the VexiiRiscv pin LiteX names and the sbt release, restored
-        # here; a miss is saved only by a job that succeeded, so only after "Fetch the Scala build dependencies"
-        # succeeded.
+        # #1055: the downloaded Scala artifacts only, keyed on the VexiiRiscv pin LiteX names, the patch series,
+        # the sbt release and the fetch recipe, restored here and checked against their seal by "Fetch the Scala
+        # build dependencies"; a miss is saved only by a job that succeeded, so only after that fetch succeeded.
         {"name": "Cache key for the Scala dependencies", "if": BUILDER_IF, "id": "scala_key",
          "run": (
              'python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"',
@@ -1265,7 +1265,7 @@ CARRIER_STEP_LISTS = {
                   "key": "scala-deps-sbt-1.10.7-"
                          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-"
                          "vexiiriscv-${{ steps.scala_key.outputs.pin }}-${{ runner.os }}-"
-                         "${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
+                         "${{ hashFiles('sw/litex/patches/**') }}-${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
         {"name": "Cache the generated CPU metadata", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
          "with": {"path": "~/vexii-netlist-args",
@@ -1273,7 +1273,7 @@ CARRIER_STEP_LISTS = {
                          "'sw/litex/milan_soc.py', 'sw/litex/build.sh', "
                          "'sw/litex/sweep.sh', 'sw/litex/litex_pins.txt', "
                          "'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml') }}"}},
-        {"name": "Install sbt", "if": BUILDER_IF, "id": "sbt_install",
+        {"name": "Install sbt", "if": BUILDER_IF,
          "run": ENV_FILE_WRITERS[(ELABORATE, "elaborate", 'Install sbt')]},
         {"name": "Place the VexiiRiscv source at the revision LiteX pins",
          "if": BUILDER_IF,
@@ -1289,7 +1289,8 @@ CARRIER_STEP_LISTS = {
          )},
         {"name": "Fetch the Scala build dependencies", "if": BUILDER_IF, "id": "scala_deps",
          "run": (
-             'python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"',
+             'python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" '
+             '--marker "$RUNNER_TEMP/download-failures/scala_deps" --home "$HOME"',
          )},
         {"name": "Cache the pinned RV32 SDK", "if": BUILDER_IF,
          "uses": "actions/cache@v4", "with": RV32_CACHE_WITH},
@@ -8446,14 +8447,16 @@ def _install_cache_arms(pristine: World) -> list[Arm]:
          "cmarkgfm2025.10.22-html5lib1.1", "${{ hashFiles('tools/markdown/requirements.txt') }}"),
         (ELABORATE, "elaborate", "Cache the pinned pip downloads", "git-pins",
          "${{ hashFiles('sw/litex/litex_pins.txt') }}"),
-        # #1055: the CPU pin LiteX names, not every workflow file, and the fetch recipe bind the Scala key.
+        # #1055: the CPU pin LiteX names, the patch series and the fetch recipe, not every workflow file, bind
+        # the Scala key.
         (ELABORATE, "elaborate", "Cache the Scala dependencies", "1.10.7",
          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6"),
     )
     arms = []
     recipes = {"Cache the Scala dependencies": (
         ("recipe", "${{ hashFiles('scripts/ci_scala_deps.py') }}"),
-        ("CPU pin", "${{ steps.scala_key.outputs.pin }}"))}
+        ("CPU pin", "${{ steps.scala_key.outputs.pin }}"),
+        ("patch series", "${{ hashFiles('sw/litex/patches/**') }}"))}
     for path, jid, name, version, source in fields:
         step = next(step for step in pristine[path]["jobs"][jid]["steps"] if step.get("name") == name)
         key = step["with"]["key"]

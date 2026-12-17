@@ -189,8 +189,8 @@ jobs:
       # cold run pays about 90 s for it, a warm one nothing.
       # TWO CACHES, NOT ONE, and the split is the correctness fix rather than a
       # tidy-up. The Scala dependencies are content-addressed by coursier and
-      # safe to share across every patch and argument set; their key is the
-      # VexiiRiscv pin LiteX names, the sbt release and the fetch recipe. The
+      # do not depend on the CPU arguments; their key is the VexiiRiscv pin
+      # LiteX names, the patch series, the sbt release and the fetch recipe. The
       # GENERATED CPU METADATA is not: LiteX names those .py files from
       # `interface-metadata-v1 + metadata_args` - the CPU ARGUMENTS - and
       # skips PythonArgsGen entirely when the file already exists
@@ -206,13 +206,18 @@ jobs:
       # Central inside a gate: a rate-limited repository (HTTP 429) failed
       # CPU generation and the LiteX aggregate reported test_ctrl_memory as a
       # FAIL. Every worker, builder and LiteX alike, restores them from one
-      # cache keyed on the VexiiRiscv pin LiteX names and the sbt release, then
-      # "Fetch the Scala build dependencies" resolves them (offline when the
-      # cache is warm) with at most three attempts. The cache saves a miss
-      # only when the job succeeds, so never after a failed or partial fetch.
-      # A fetch that cannot download ends the worker as INFRASTRUCTURE before
-      # any gate runs, and the aggregate reports it so: no gate there has a
-      # verdict (scripts/ci_scala_deps.py).
+      # cache keyed on the VexiiRiscv pin LiteX names, the patch series and
+      # the sbt release, then "Fetch the Scala build dependencies" resolves
+      # them in three attempts at most, without network access when the cache
+      # is warm. The cache holds the downloaded artifacts only: never sbt's
+      # global settings, plugins or compiled bridges (~/.sbt/1.0) or locally
+      # published artifacts (~/.ivy2). The fetch checks the restored files
+      # against the seal it wrote after its last successful resolution, before
+      # sbt reads them. The cache saves a miss only when the job succeeds, so
+      # never after a failed or partial fetch. A fetch that cannot download
+      # writes its marker and ends the worker as INFRASTRUCTURE before any gate
+      # runs, and the aggregate reports it so: no gate there has a verdict
+      # (scripts/ci_scala_deps.py).
       - name: Cache key for the Scala dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_key
@@ -223,10 +228,9 @@ jobs:
         with:
           path: |
             ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
+            ~/.sbt/boot
             ~/.cache/milan-sbt
-          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{ steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
+          key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{ steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
 
       # NO restore-keys HERE, deliberately. A prefix fallback is exactly the
       # mechanism that hands over .py metadata from another toolchain head; a
@@ -240,8 +244,9 @@ jobs:
       # and so did builder worker 0, whose leg elaborates nothing (#737).
       # scripts/ci_gate_workflows.py keeps this step and "Keep the generated
       # CPU netlist arguments for the next run" on that worker alone. The
-      # Scala toolchain, the pinned pip downloads and the sv2v archive stay on
-      # both builders, and the LiteX workers carry none of the four.
+      # pinned pip downloads and the sv2v archive stay on both builders, and
+      # the LiteX workers carry none of the three; every worker carries the
+      # Scala dependencies above.
       - name: Cache the generated CPU metadata
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -251,7 +256,6 @@ jobs:
 
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -292,13 +296,16 @@ jobs:
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: sw/litex/patches/apply.sh
 
-      # Resolution only (`update` and `compilers`): compiling stays in the
-      # gates, so a patched source that does not compile is still their
-      # FAIL, never infrastructure. Each attempt's log is uploaded.
+      # Resolution only (`update` and `compilers`). Loading the project
+      # compiles its build definition, so a patched build.sbt or project/
+      # source that does not compile fails here, exit 1; the CPU itself is
+      # compiled in the gates, so a CPU source that does not compile is
+      # still their FAIL. Neither is ever infrastructure. Each attempt's log
+      # is uploaded.
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps" --home "$HOME"
 
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}

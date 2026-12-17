@@ -56,10 +56,14 @@ VERILATOR_SETUP = {"Cache the pinned Verilator build", "Build Verilator from sou
 #: the builders, only the one that generates the CPU metadata carries its cache (METADATA_STEPS).
 BUILDER_CACHES = {"elaborate": ("Cache verified sv2v archive", "Cache the pinned pip downloads",
                                 "Cache the generated CPU metadata")}
-#: The setup steps whose failure is a dependency download that did not complete, by step id: every worker carries
-#: each once. A worker whose receipt names one ran no gate after it, so its gates have no verdict, and the aggregate
-#: reports INFRASTRUCTURE rather than a failure (#1055). Any other failure stays a failure.
-INFRASTRUCTURE_STEPS = {"elaborate": {"sbt_install": "Install sbt", "scala_deps": "Fetch the Scala build dependencies"}}
+#: The setup steps that can end in a dependency download that did not complete, by step id: every worker carries
+#: each once. Such a step writes its marker, DOWNLOAD_FAILURES/<step id> under the runner's temporary directory,
+#: only when it confirmed a download failure, and its receipt names it only when it failed and wrote that marker.
+#: A worker whose receipt names one ran no gate after it, so its gates have no verdict, and the aggregate reports
+#: INFRASTRUCTURE rather than a failure (#1055). Any other failure of the same step, a build error or a checksum
+#: mismatch, stays a failure.
+INFRASTRUCTURE_STEPS = {"elaborate": {"scala_deps": "Fetch the Scala build dependencies"}}
+DOWNLOAD_FAILURES = "download-failures"
 #: Each gate's own logs, kept per worker beside the receipt: the Scala fetch attempts on every worker and, on a
 #: LiteX worker, every simulation's log and verdict row (#1055).
 GATE_LOGS = {"elaborate": "${{ runner.temp }}/scala-deps/"}
@@ -284,14 +288,25 @@ def infrastructure_steps(name: str, template: dict, workflow: dict) -> dict:
     """Every worker carries each declared dependency-download step exactly once, under its id (#1055).
 
     A renamed or a missing step would otherwise turn an INFRASTRUCTURE receipt back into a failure, or leave a
-    worker whose download failure is reported as nothing at all."""
+    worker whose download failure is reported as nothing at all. The step must write the marker its receipt
+    reads, and the worker's timeout must hold the fetch's whole retry budget and the time around it, so that
+    three stalled attempts still end in a receipt rather than a cancelled job."""
+    from ci_scala_deps import FETCH_BUDGET, RESERVE
     for leg in worker_legs(name, template) if name in INFRASTRUCTURE_STEPS else ():
-        steps = workflow["jobs"][worker_id(name, leg)]["steps"]
+        job = workflow["jobs"][worker_id(name, leg)]
         for step_id, step_name in INFRASTRUCTURE_STEPS[name].items():
-            held = [step for step in steps if step.get("id") == step_id or step.get("name") == step_name]
+            held = [step for step in job["steps"] if step.get("id") == step_id or step.get("name") == step_name]
             if len(held) != 1 or (held[0].get("id"), held[0].get("name")) != (step_id, step_name):
                 raise ValueError(worker_id(name, leg) + ": the dependency step `" + step_name + "` (id " + step_id
                                  + ") is missing, repeated or renamed")
+            marker = '--marker "$RUNNER_TEMP/' + DOWNLOAD_FAILURES + "/" + step_id + '"'
+            if marker not in held[0].get("run", ""):
+                raise ValueError(worker_id(name, leg) + ": the dependency step `" + step_name
+                                 + "` does not write the marker its receipt reads (" + marker + ")")
+        if job["timeout-minutes"] * 60 < FETCH_BUDGET + RESERVE:
+            raise ValueError(worker_id(name, leg) + ": a timeout of " + str(job["timeout-minutes"])
+                             + " minutes cannot hold the Scala fetch's " + str(FETCH_BUDGET) + " s budget and the "
+                             + str(RESERVE) + " s around it")
     return workflow
 
 

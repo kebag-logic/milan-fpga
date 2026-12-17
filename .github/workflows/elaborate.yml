@@ -139,16 +139,14 @@ jobs:
         with:
           path: |
             ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
+            ~/.sbt/boot
             ~/.cache/milan-sbt
           key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
-            }}
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
+            hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_12
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -160,6 +158,7 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
+        id: ci_step_13
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -176,7 +175,8 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+          --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -376,12 +376,11 @@ jobs:
         with:
           path: |
             ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
+            ~/.sbt/boot
             ~/.cache/milan-sbt
           key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
-            }}
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
+            hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_12
       - name: Cache the generated CPU metadata
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -394,7 +393,6 @@ jobs:
         id: ci_step_13
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -406,6 +404,7 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
+        id: ci_step_14
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -422,7 +421,8 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+          --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -612,16 +612,14 @@ jobs:
         with:
           path: |
             ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
+            ~/.sbt/boot
             ~/.cache/milan-sbt
           key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
-            }}
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
+            hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -633,6 +631,7 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
+        id: ci_step_11
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -649,7 +648,8 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+          --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -883,16 +883,14 @@ jobs:
         with:
           path: |
             ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
+            ~/.sbt/boot
             ~/.cache/milan-sbt
           key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
-            }}
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
+            hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -904,6 +902,7 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
+        id: ci_step_11
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -920,7 +919,8 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+          --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -1154,16 +1154,14 @@ jobs:
         with:
           path: |
             ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
+            ~/.sbt/boot
             ~/.cache/milan-sbt
           key: scala-deps-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{
-            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py')
-            }}
+            steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('sw/litex/patches/**') }}-${{
+            hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_10
       - name: Install sbt
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        id: sbt_install
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.cache/milan-sbt"
@@ -1175,6 +1173,7 @@ jobs:
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
+        id: ci_step_11
       - name: Place the VexiiRiscv source at the revision LiteX pins
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
@@ -1191,7 +1190,8 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --marker "$RUNNER_TEMP/download-failures/scala_deps"
+          --home "$HOME"
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
