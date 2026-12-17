@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""One named observable must reject each planted SRP defect; compile errors do not count."""
+"""One named observable must reject each planted SRP defect; only Build.refused rows can claim a compiler diagnostic."""
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
@@ -948,20 +948,13 @@ DEFECTS = (
            '        i->reclaim = i->owner->owed_len != 0u;\n', '        i->reclaim = false;\n',
            'a reclaim lwSRP refused for the held frame is owed after it'),
 )
-DEFECTS += srp_pub_mutants.defects(Defect)
-DEFECTS += srp_reopen_mutants.defects(Defect)
-DEFECTS += srp_transmit_mutants.defects(Defect)
-DEFECTS += srp_retry_mutants.defects(Defect)
-DEFECTS += srp_compare_mutants.defects(Defect)
-DEFECTS += srp_talker_mutants.defects(Defect)
-DEFECTS += srp_listener_mutants.defects(Defect)
-DEFECTS += srp_kind_mutants.defects(Defect)
-DEFECTS += srp_reclaim_mutants.defects(Defect)
-DEFECTS += srp_drain_mutants.defects(Defect)
-DEFECTS += srp_lane_mutants.defects(Defect)
-DEFECTS += srp_early_mutants.defects(Defect)
-DEFECTS += srp_deliver_mutants.defects(Defect)
-DEFECTS += srp_link_mutants.defects(Defect)
+for module in (
+        srp_pub_mutants, srp_reopen_mutants, srp_transmit_mutants, srp_retry_mutants,
+        srp_compare_mutants, srp_talker_mutants, srp_listener_mutants, srp_kind_mutants,
+        srp_reclaim_mutants, srp_drain_mutants, srp_lane_mutants, srp_early_mutants,
+        srp_deliver_mutants, srp_link_mutants
+):
+    DEFECTS += module.defects(Defect)
 
 def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity: str = "") -> bool:
     """Run every mutation in a reusable isolated checkout; true means a failure. `entity` plants every defect at that
@@ -987,14 +980,16 @@ def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity
             result=arm_srp(Tree(src,out/"build",out/"reuse",build),lwsrp,interfaces,
                            debug=d.debug,test=(d.suite, selected),**at)
             ok=caught(selected,d.needle,result)
-            (root/(d.name+".log")).write_text(result.log)
-            # the shape it was planted at, each campaign's line its own (#969)
-            shape=f"{config or DEFAULT_ENTITY.stem}, {interfaces} interface{'s' if interfaces>1 else ''}"
-            print(f"[{'ok' if ok else 'ESCAPED'}] {d.name} [{shape}]: {d.test} / {d.needle}",flush=True)
-            if not ok: print(result.log,flush=True)
+            log = result.log
         except Refusal as error:
-            ok=False
-            print(f"[ESCAPED] {d.name}: {error}",flush=True)
+            log = str(error)
+            ok = (d.test == "Build.refused" and log.startswith(Path(d.path).name + " does not compile:\n")
+                  and any("error:" in line and "static assertion failed" in line and d.needle in line
+                          for line in log.splitlines()))
+        (root/(d.name+".log")).write_text(log)
+        shape = f"{config or DEFAULT_ENTITY.stem}, {interfaces} interface{'s' if interfaces > 1 else ''}"
+        print(f"[{'ok' if ok else 'ESCAPED'}] {d.name} [{shape}]: {d.test} / {d.needle}", flush=True)
+        if not ok: print(log, flush=True)
         failed |= not ok
     shutil.rmtree(root/"work")
     return failed
