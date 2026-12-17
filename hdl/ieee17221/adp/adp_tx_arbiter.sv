@@ -49,6 +49,7 @@
 module adp_tx_arbiter #(
     parameter int DATA_WIDTH = 64,
     parameter int KEEP_WIDTH = DATA_WIDTH/8,
+    parameter bit DRAIN_ABORT_P = 0,       //! upstream can resume an interrupted frame
     parameter int TO_LOG2_P  = 17          //! lock watchdog: 2^N cycles without
                                            //! an accepted beat (~2.6 ms at
                                            //! 50 MHz — legal stalls are frame
@@ -57,6 +58,7 @@ module adp_tx_arbiter #(
 )(
     input  wire                    clk_i,
     input  wire                    rst_n,
+    input  wire                    recovery_i, //! pause watchdog during deliberate MAC backpressure
 
     // ---- slave 0: normal datapath (shaper -> MAC) ----
     input  wire [DATA_WIDTH-1:0]   s_data_tdata,
@@ -100,15 +102,18 @@ module adp_tx_arbiter #(
 
   // Combinational grant: while locked keep sel_r; else pick a valid source,
   // preferring the one that was NOT granted last (round-robin).
+  logic [1:0] drain_r;
+  wire data_valid = s_data_tvalid && !drain_r[0];
+  wire adp_valid  = s_adp_tvalid && !drain_r[1];
   logic gsel;           //! source selected this cycle
   logic active;         //! a source is selected (locked or a fresh grant)
   always_comb begin
     gsel   = sel_r;
     active = locked_r;
     if (!locked_r) begin
-      active = s_data_tvalid | s_adp_tvalid;
-      if (s_data_tvalid && s_adp_tvalid) gsel = ~last_grant_r; // both -> alternate
-      else if (s_adp_tvalid)             gsel = 1'b1;
+      active = data_valid | adp_valid;
+      if (data_valid && adp_valid) gsel = ~last_grant_r; // both -> alternate
+      else if (adp_valid)             gsel = 1'b1;
       else                               gsel = 1'b0;
     end
   end
@@ -117,13 +122,13 @@ module adp_tx_arbiter #(
   // owns the bus: tvalid/tlast forced, keep forced full (the frame is already
   // lost to FCS — the beat exists only to close it), and neither source may
   // slip a beat in underneath.
-  assign m_tvalid      = (active & (gsel ? s_adp_tvalid : s_data_tvalid)) | flush_r;
+  assign m_tvalid      = (active & (gsel ? adp_valid : data_valid)) | flush_r;
   assign m_tdata       = flush_r ? '0 : (gsel ? s_adp_tdata : s_data_tdata);
   assign m_tkeep       = flush_r ? {KEEP_WIDTH{1'b1}}
                                  : (gsel ? s_adp_tkeep : s_data_tkeep);
   assign m_tlast       = (gsel ? s_adp_tlast : s_data_tlast) | flush_r;
-  assign s_data_tready = active & ~gsel & m_tready & ~flush_r;
-  assign s_adp_tready  = active &  gsel & m_tready & ~flush_r;
+  assign s_data_tready = drain_r[0] | (active & ~gsel & m_tready & ~flush_r);
+  assign s_adp_tready  = drain_r[1] | (active &  gsel & m_tready & ~flush_r);
 
   assign diag_locked_o = locked_r;
 
@@ -134,11 +139,16 @@ module adp_tx_arbiter #(
   always_ff @(posedge clk_i) begin : lock_fsm
     if (!rst_n) begin
       locked_r <= 1'b0; sel_r <= 1'b0; last_grant_r <= 1'b0;
-      flush_r  <= 1'b0; to_cnt_r <= '0;
+      flush_r  <= 1'b0; to_cnt_r <= '0; drain_r <= '0;
       abort_evt_o <= 1'b0; stall_evt_o <= 1'b0;
     end else begin
       abort_evt_o <= 1'b0;
       stall_evt_o <= 1'b0;
+
+      // A watchdog close terminates the downstream packet. Only the producer's
+      // accepted last beat ends its local drain. The other input remains usable.
+      if (s_data_tvalid && s_data_tready && s_data_tlast) drain_r[0] <= 1'b0;
+      if (s_adp_tvalid && s_adp_tready && s_adp_tlast) drain_r[1] <= 1'b0;
 
       // lock on the first ACCEPTED beat. Lock-at-presentation was tried
       // (2026-07-29, to pin the AXIS no-mutation-under-stall rule) and
@@ -180,12 +190,13 @@ module adp_tx_arbiter #(
       // releasing cannot help). The counter counts THROUGH a flush: an
       // injected beat itself refused for a further whole window is a
       // downstream stall and must say so (Opus verify D4).
-      if ((!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;
+      if (recovery_i || (!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;
       else if (to_expired_w) begin
         to_cnt_r <= '0;
         if (locked_r && !flush_r && !src_tvalid_w) begin
           abort_evt_o <= 1'b1;
           flush_r     <= 1'b1;
+          drain_r[sel_r] <= DRAIN_ABORT_P;
         end
         else stall_evt_o <= 1'b1;
       end

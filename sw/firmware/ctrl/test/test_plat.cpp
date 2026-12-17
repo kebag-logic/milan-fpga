@@ -29,6 +29,14 @@
 //       command per pass, run only with room for the longest response
 //   K5  the ring: text past its room is dropped and counted
 //   K6  numbers: %08lx and %lu at their edges
+//   K7  THE PHY READOUT's hook (#1032): with none, milan_phy is refused as
+//       any other line is
+//   K8  with the hook, the line milan_phy goes to it; while it answers
+//       "still owed" the line waits, no input is taken and nothing is
+//       counted, and once it answers, the next line runs; a longer, shorter
+//       or different line is no milan_phy, refused and counted so
+//   K9  ctrl_plat_console_hex: exactly `digits` low digits, lower case,
+//       leading zeros kept
 
 #include <gtest/gtest.h>
 
@@ -63,6 +71,11 @@ struct Plat : ::testing::Test {
         unsigned n = 0;
         while (n < passes && ctrl_plat_console_poll(&console)) ++n;
         return n;
+    }
+    // Poll `count` times whatever it answers, as the loop polls the console every pass (ctrl_plat_console.h):
+    // input left in the FIFO is taken by a later pass, not owed by this one.
+    void passes(unsigned count) {
+        for (unsigned n = 0; n < count; ++n) (void)ctrl_plat_console_poll(&console);
     }
     std::string answer(const std::string& line) {
         bus().tx.clear();
@@ -301,6 +314,67 @@ TEST_F(Plat, K6NumbersAtTheirEdges) {
     const std::string s = answer("milan_status\r");
     EXPECT_NE(s.find(" PDELAY_NS=7 "), std::string::npos) << "K6 no leading zeros";
     EXPECT_NE(s.find(" GPTP_LAT=a0b0c0d0"), std::string::npos) << "K6 eight lower-case digits";
+}
+
+TEST_F(Plat, K7MilanPhyWithoutTheHookIsRefused) {
+    ASSERT_EQ(console.phy, nullptr) << "the console starts with no PHY readout";
+    EXPECT_EQ(answer("milan_phy\r"), "?\r\n") << "K7 milan_phy with no hook is refused";
+    EXPECT_EQ(console.refused, 1u) << "K7 and counted as a refusal";
+}
+
+// THE PHY READOUT's hook as the platform installs it (ctrl_plat.c, phy_readout), here a stub: it counts each call,
+// answers "still owed" (false) `owed` times, then prints one line and answers done (true).
+struct PhyHook {
+    unsigned calls = 0;
+    unsigned owed = 0;
+    static bool call(void* ctx, ctrl_plat_console* c) {
+        auto* self = static_cast<PhyHook*>(ctx);
+        ++self->calls;
+        if (self->owed != 0u) {
+            --self->owed;
+            return false;
+        }
+        ctrl_plat_console_puts(c, "PHY\r\n");
+        return true;
+    }
+};
+
+TEST_F(Plat, K8MilanPhyGoesToTheHookAndWaitsWhileOwed) {
+    PhyHook hook;
+    console.phy = &PhyHook::call;
+    console.phy_ctx = &hook;
+    hook.owed = 2u;
+    bus().type("milan_phy\rmilan_gettime\r");
+    EXPECT_TRUE(ctrl_plat_console_poll(&console)) << "K8 an owed readout keeps the console owing";
+    EXPECT_TRUE(ctrl_plat_console_poll(&console)) << "K8 an owed readout keeps the console owing";
+    EXPECT_EQ(hook.calls, 2u) << "K8 the line goes to the hook once a pass while it is owed";
+    EXPECT_TRUE(console.waiting) << "K8 the line waits while the readout is owed";
+    EXPECT_EQ(console.commands, 0u) << "K8 nothing is counted while the readout is owed";
+    EXPECT_EQ(bus().rx.size(), 14u) << "K8 no input is taken while the readout is owed";
+    passes(200u);
+    EXPECT_EQ(hook.calls, 3u) << "K8 the third pass answers it";
+    EXPECT_EQ(bus().tx.substr(0, 5u), "PHY\r\n") << "K8 the hook's answer comes first";
+    EXPECT_NE(bus().tx.find("TAI_NS="), std::string::npos) << "K8 then the next line runs";
+    EXPECT_EQ(console.commands, 2u) << "K8 each line counted once";
+    const unsigned refused = console.refused;
+    EXPECT_EQ(answer("milan_phy 1f\r"), "?\r\n") << "K8 a longer line is no milan_phy";
+    EXPECT_EQ(answer("milan_ph\r"), "?\r\n") << "K8 a shorter line is no milan_phy";
+    EXPECT_EQ(answer("milan_phX\r"), "?\r\n") << "K8 a different line is no milan_phy";
+    EXPECT_EQ(hook.calls, 3u) << "K8 none of them reaches the hook";
+    EXPECT_EQ(console.refused, refused + 3u) << "K8 each is counted as a refusal";
+    EXPECT_EQ(console.commands, 2u) << "K8 and none as a command";
+}
+
+TEST_F(Plat, K9HexPrintsExactlyItsLowDigits) {
+    ctrl_plat_console_hex(&console, 0xabcdef12u, 8u);
+    ctrl_plat_console_puts(&console, " ");
+    ctrl_plat_console_hex(&console, 0x1234u, 2u);
+    ctrl_plat_console_puts(&console, " ");
+    ctrl_plat_console_hex(&console, 0x5u, 4u);
+    ctrl_plat_console_puts(&console, " ");
+    ctrl_plat_console_hex(&console, 0u, 1u);
+    drain();
+    EXPECT_EQ(bus().tx, "abcdef12 34 0005 0") << "K9 exactly `digits` low digits, lower case, leading zeros kept";
 }
 
 }  // namespace

@@ -69,6 +69,20 @@ fault's report left the system clock's part open. The correction it grades is
 3770 ns, derived in
 [GPTP_PLANE.md](../../../docs/design/GPTP_PLANE.md#the-100-mbs-mii-shape).
 
+`make run` also runs `--torn-reinit`: a manual reinit lands while a peer
+response is mid-egress, at twelve beat positions. The fence must tear a frame,
+each case must end in one episode, and the next exchange must reach the pads.
+On the switch build the same mode is an expected failure owed to #1058: the
+live switch's transmit wiring loses the next exchange, and a pass is refused.
+
+`make run-switch` builds the AX7101's switching chain (#1032), deferred to
+#1058 and in no shipping image: the plane and
+observer armed to switch, once at GMII and once at MII. Its plane adds the
+AX7101's egress latency at each shape, 219 ns at GMII and 568 ns at MII, and
+the oracle subtracts the one in force. So an egress pair applied from the
+other shape moves the mean by 349 ns, and its control
+(`switch_mii_egress_unapplied`) fails the bias check.
+
 ## What it proves, and what it does not
 
 It proves the reconstruction is the launch: every frame inside the published

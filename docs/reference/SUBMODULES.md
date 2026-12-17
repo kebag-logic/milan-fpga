@@ -21,7 +21,7 @@ Dirty submodules invalidate local evidence.
 | Path | Pin | Purpose | Root integration |
 |---|---|---|---|
 | `external` | `efeb541ae5fe1e078332d8462dca2fc2d9cb8db5` | Historical Ethernet MAC RTL | No active product consumer |
-| `gptp-processor` | `3ce71b768a2f6f6a5274c127080146e755d02275` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
+| `gptp-processor` | `da2c41465f1672bcb6106d5a673bd1559af3f4b7` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
 | `protocol-processor` | `801ef2283ec793e35a2590fc6593c90313a64041` | ADP, ACMP, AECP, and SRP | `KL_pp_shadow.sv` |
 | `third_party/lwSRP` | `e27b34c9231abaa862bdb73f807238b330aa4c51` | Bare-metal MRP, MSRP and MVRP | `sw/firmware/ctrl/srp/srp_mbx.c` |
 | `third_party/tsn-c-stack` | `5a07d9b7d87298f04b15aa28f0304ec88b0aef81` | Portable ADP, ACMP and MAAP cores | `sw/firmware/ctrl` mailbox adapters |
@@ -1148,6 +1148,50 @@ No route has a failing endpoint or routing error.
 
 Every image passes the split image identity gate.
 
+PR #1036 moves the gPTP gitlink to `da2c4146`.
+
+It fast-forwards `3ce71b76` on the donor's `main`.
+
+It adopts PRs 112, 114 and 115 on the way.
+
+`da2c4146` merges PR 117, the fix for [FPGA-gPTP #116](https://github.com/Mister-M-alt/FPGA-gPTP/issues/116).
+
+Its tree equals the reviewed head `e03e02e1`'s.
+
+The processor stays at `801ef228`.
+
+| gPTP change | Merged PR or commit | Parent-visible result |
+|---|---|---|
+| The engine suite's four passes run at once | [112](https://github.com/Mister-M-alt/FPGA-gPTP/pull/112) | None. The engine's test runner only |
+| The runner fits the test ratchets (gPTP #113) | [114](https://github.com/Mister-M-alt/FPGA-gPTP/pull/114) | None. Its test moves to `tb/`, and its functions are documented |
+| Bench names leave the donor's documents | [115](https://github.com/Mister-M-alt/FPGA-gPTP/pull/115) | None. Documents only |
+| #116, a 67- or 68-octet Announce holds the Announce context | [117](https://github.com/Mister-M-alt/FPGA-gPTP/pull/117): `f368ca7`, `ec22901`, `e5684935`; round 2 `0386fcf` to `e03e02e1`, tests and comments only | Every captured frame's end arms the context's release. Before, such an Announce reserved the context, and the parser refused it. No event followed, so nothing released it. Every later Announce was dropped until reset, so BMCA never adopted a better master (802.1AS-2011 10.3.10.2.1, 10.3.11) |
+
+Only `gptp-processor/hdl/top/KL_gptp_engine.sv` changes in `hdl/`.
+
+Its release condition loses one term; the rest is comments.
+
+`syn/` is unchanged.
+
+No engine port or parameter changes.
+
+No top-level port, parameter or register changes.
+
+The generator's options are unchanged, so the builder is too.
+
+`gptp_ucode.hex` is unchanged.
+
+Its new ledger row repeats `3ce71b76`'s digest.
+
+The ingress tap drops one-octet frames.
+This covers the exception tracked in [gPTP #118](https://github.com/Mister-M-alt/FPGA-gPTP/issues/118).
+
+At `3ce71b76`, 104 cases lost subsequent Announce frames.
+Each contained a 67- or 68-octet Announce.
+
+All 104 now pass.
+The other 104 continue to pass.
+
 The ROM ledger records current and earlier pins.
 
 The boundary diagram follows the current pin.
@@ -1336,10 +1380,10 @@ The parent carries it to the CRF servo (#545).
 
 Window overlap preserves lock until measured correction completes.
 
-- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/MANAGER.md)
-- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/INTEGRATION.md)
-- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/HDL_DEVELOPER.md)
-- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/3ce71b768a2f6f6a5274c127080146e755d02275/docs/TEST_DEVELOPER.md)
+- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/MANAGER.md)
+- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/INTEGRATION.md)
+- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/HDL_DEVELOPER.md)
+- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/TEST_DEVELOPER.md)
 
 Processor PR 156 resolves both former RX-interface contradictions.
 
