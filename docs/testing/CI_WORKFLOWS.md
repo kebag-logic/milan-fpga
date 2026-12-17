@@ -2436,37 +2436,56 @@ unpredictable ownership token as a container label, never bind-mounts the
 operator's worktree, and supplies no privileged flag. Candidate workflow code
 consequently runs only in the disposable job boundary.
 
-Every local job gets an exclusively booked CPU range.
-The manager supplies these through `--cpu-ranges`.
-For example, `0-15,16-31,32-47,48-63` books four ranges.
+Every local job gets a CPU range that no other job of the run shares, carved from one booked pool.
+The manager books the pool through `--cpu-ranges`, one or more disjoint ranges.
+For example, `8-63` books one pool of 56 CPUs, and `8-15,16-23` one of 16.
 This example is not a host allocation table.
-The manager prevents overlap with other host work.
-A range's width is the job geometry's per-job CPU width, `--job-cpus` (#873).
-At the default width, sixteen, a range holds sixteen CPUs aligned to sixteen,
-or the twelve-CPU fallback aligned to twelve.
-At `--job-cpus 8` or `--job-cpus 6` every range holds exactly that many CPUs,
-aligned to that width, with no fallback.
-`JOB_CPU_WIDTHS` in `scripts/act_ci.py` is the one named setting for both.
-Missing, overlapping, unaligned and unavailable ranges are refused at every width.
-So is a range of a width the chosen geometry does not name.
-Without `--job-cpus`, six- and eight-CPU ranges stay refused, as the owner's
-16-CPU rule with its twelve-CPU fallback set them on #737.
-#873 adds them as an explicit operator choice, not as the default.
+The manager refuses a pool that another launcher taking part in its booking already holds.
+It cannot certify that no other host work runs there: a launcher outside that booking can still start on a booked CPU.
+That affects timing, never what the run proves about its own placements.
+A pool holds at most `REPLAY_CPU_LIMIT=64` CPUs, the four ranges of sixteen booked before #873.
+Each booked range starts and ends on a two-CPU boundary, so every booked CPU can hold a job.
+The pool must hold at least one range of every job class's width, aligned to that width.
+Missing, overlapping, unavailable and too-small pools are refused, never run narrower.
 Daemon slot numbers never determine CPU numbers.
 
 The dispatcher reserves a free range before executing a job.
-Docker creates that job container directly on its reserved range.
+The range has the job's class width and is aligned to it, so it never straddles a wider one.
+A narrow job takes a range in the wide block that is already most used, which keeps whole blocks free for wide jobs.
+Docker creates that job container directly on its reserved range, with its class's memory cap as its memory and swap limit.
 No staging range or later CPU update exists.
-A job waits until an admission token becomes available.
-Its range stays reserved until the job's cleanup finishes.
+A job waits until a range of its width and its memory cap are both free.
+Its range and its cap stay reserved until the job's cleanup returns.
 Failed cleanup cancels admission before any range can be reused.
-The run records each job's range in its scheduler events.
-A read-only daemon monitor independently checks container placement.
-Sharing, unbooked placement and later movement fail the replay.
+A failed container removal fails that cleanup: the patched act keeps the container's ID and returns the error, where upstream act only logs it.
+A container already gone counts as removed.
+The monitor is a second, weaker check: it sees two live containers share a CPU only if both are still there when it inspects them.
+The run records each job's container, job key, range, class and cap in its scheduler events, before Docker creates the container.
+A read-only daemon monitor independently checks each container's range and caps.
+A range outside the pool, unaligned, or of no class's width fails the replay.
+So do a memory or swap cap of no class with that width, a CPU two live containers share, caps over the memory budget, and later movement.
 Monitor failure also prevents a successful replay verdict.
-`cpu-placements.json` retains reservations, inspection problems and peak concurrency.
-`slot-memory.json` retains an isolated slot's memory accounting and whether
-an OOM invalidated it.
+A job container that Docker reports OOM-killed refuses the replay, in every slot, and the refusal names the container, its class and its cap.
+A successful run must also prove every placement, leg by leg.
+The audit resolves each scheduler row to one planned leg: its workflow file, its job ID and its matrix values with their types.
+A row whose display name or job ID names no planned job of the selected workflows fails the audit.
+Each reservation must name its container, job key, range, class and cap, each container once and each leg once.
+Its job key must be its own leg's, and its class the one the runner gave that key.
+Exactly one verified container must show that container's reserved range, class and cap.
+Every verified container must have a reservation.
+A leg that started or succeeded with no reservation, or was reserved but never concluded, or concluded twice, fails the audit too.
+Every leg the selected workflows plan must conclude exactly once.
+The runner derives those legs from the workflow text, never from what act reports: one per job, or one per row of a matrix of literal string or integer values.
+A matrix it cannot plan that way refuses the run.
+A leg that succeeded needs exactly one start and one reservation; a leg skipped before its container has neither.
+A selected workflow whose trigger excludes the event concludes nothing, so the run is refused and no workflow passes.
+Each selected workflow needs a `name:` that no other selected workflow has, since act names each leg by it.
+A run that failed keeps its `FAILED` verdict; its unproven placements are still recorded.
+When the audit or the slot's memory accounting refuses a run, the run still writes its execution log, `cpu-placements.json`, `slot-memory.json` and, where it can, its manifest, then reports every refusal.
+`cpu-placements.json` retains the pool, the classes, the run's job-to-class mapping and each table entry that fell back to heavy with its reason.
+It also retains each selected workflow's file and every leg the run planned.
+It also retains each container's name, range, class and cap, each reservation's coverage, the OOM kills, inspection problems, and the peak jobs, CPUs and memory caps held at once.
+`slot-memory.json` retains an isolated slot's memory accounting, whether an OOM invalidated it, the job memory budget and each class's cap.
 CPU observations remain outside the canonical manifest comparison.
 
 Every generated job reads its own CPU count with `nproc`.
@@ -2480,7 +2499,7 @@ gives each job whose steps name `CI_CENSUS_JOBS`, today only
 `publication-census`, a `Set memory-derived census workers` step after the
 CPU budget step. It takes the job's memory M as the smaller of `MemTotal`
 and every numeric `memory.max` from the job's own cgroup up to the root
-the job can see, so an act job container reads its eight-GiB limit and a
+the job can see, so an act job container reads its class's memory cap and a
 hosted runner without a cgroup limit reads its RAM. It then sets
 `CI_CENSUS_JOBS` to `min(nproc, floor(2 * M / (3 * 1242214400)))`, and to
 one when that is zero. The constant is `CENSUS_WORKER_BYTES` in
@@ -2508,74 +2527,101 @@ Controls execute the generated shell at one, four, twelve and sixteen CPUs.
 They refuse zero CPUs and prove nested build budgets do not exceed the range.
 
 One scheduler serves every selected, byte-identical workflow file.
-The job geometry's job count, `--jobs`, bounds admissions across workflows and
-nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci5`.
+Admission is work-conserving across workflows and nested matrices.
+Waiting jobs are served in arrival order, and one that does not fit never holds back a later one that does.
+At most `MAX_CONCURRENT_JOBS=16` jobs run at once, as many light caps as the memory budget holds.
+The pinned dispatcher is `0.2.89+milan-ci7`.
 Vanilla dispatchers lack this combined admission and placement contract.
-Each job waits only for its declared dependencies and a free range.
+Each job waits only for its declared dependencies and the resources of its class.
 An unrelated job in an earlier plan stage cannot hold it back.
 The dependency control keeps an independent job running until a ready
 dependent job starts, so a stage barrier fails the control.
 The build recipe verifies upstream source and compiler digests.
 It runs original upstream controls and repeated race-enabled controls.
-Controls prove nonoverlap, stable placement and failed-cleanup refusal.
-Missing, insufficient and too-small ranges are independently refused.
+Controls prove CPU nonoverlap across mixed classes, aligned placement inside the pool, the memory budget, stable placement and failed-cleanup refusal.
+A control proves that a waiting wide job that does not fit lets a later narrow one run, and is admitted first once it fits.
+Another proves that narrow jobs fill the most-used wide block first.
+Invalid pools and class tables, and a class the pool or the budget can never hold, are refused before any job starts.
+A job that needs CPUs from an admission with no pool, or a class that is not one of the admission's, is refused rather than left waiting.
+Controls prove arrival order among waiters, a mixed placement of 2-, 4- and 8-wide jobs, the release of a grant cancelled as it is made, and the cancellation of running jobs by a failure.
+The only job option admission accepts is the runner's single ownership label.
+Any other option, such as a raw CPU, memory or privilege flag, is refused before the container's own options are parsed.
+A control runs act's real option parser on the result: the container gets the reserved CPUs, its class's memory and swap cap, and the label.
+Each matrix leg logs its own result. Every write of the job's shared result, including a skipped leg's, goes through one locked fold.
+In a matrix the shared result is the highest of its legs': failure, then success, then skipped, as GitHub reports a matrix job.
+Race-enabled controls fail a leg after another succeeds, in sequence and concurrently, skip two legs at once through the real executor, and check each order of two leg results against that rule.
+A control makes a container removal fail: the cleanup fails and the range is not reused; a container already gone releases it.
+The recipe builds and tests with every inherited Go and cgo setting removed: a local toolchain, a read-only module mode and the default proxy and checksum database.
+It builds the binary with cgo disabled, so it is static and no host C compiler shapes it; only the race-enabled controls use cgo.
+Every Go test command has a five-minute deadline, and the refusal controls their own ten-second one, so a control that waits forever fails.
+`build_ci_act.py --selftest` checks that isolation and that every control is copied, and the runner's self-test runs it.
 The first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
 
-The job count, the per-job CPU width and the per-job memory cap form one
-job geometry (`JobGeometry`, #873), chosen with `--jobs`, `--job-cpus` and
-`--job-memory` (in GiB).
-Each container's memory cap is also its swap cap, so it has no additional swap.
-A geometry exists only when it fits by construction.
-Any other is refused before any collaborator runs, never shrunk into a smaller replay:
+Each job has a resource class: the CPU width of its range and its container's memory cap (#873).
+`JOB_CLASSES`, `DEFAULT_JOB_CLASS` and `JOB_CLASS_OF` in `scripts/act_ci.py` are the one reviewed place for both.
 
-- jobs times the memory cap, plus `SLOT_SERVICE_MEMORY_GIB=4` for the slot's
-  daemon and services, must fit the slot's `SLOT_MEMORY_MAX=36G`;
-- jobs times the CPU width must fit `REPLAY_CPU_LIMIT=64`, the CPUs one replay
-  booked before #873 (four jobs of sixteen);
-- the job count is 1 to 8, the width 16, 8 or 6, and the memory cap 1 to 8 GiB.
-
-| Geometry | Memory: jobs x cap + 4 (of 36 GiB) | CPUs (of 64) | Result |
+| Class | CPUs | Memory and swap cap | Jobs |
 |---|---:|---:|---|
-| 4 x 16 CPUs at 8 GiB, the default | 36 | 64 | accepted |
-| 8 x 6 CPUs at 4 GiB | 36 | 48 | accepted |
-| 8 x 8 CPUs at 4 GiB | 36 | 64 | accepted |
-| 8 x 6 CPUs at 8 GiB | 68 | 48 | refused: memory |
-| 8 x 16 CPUs at 4 GiB | 36 | 128 | refused: CPU |
+| light | 2 | 2 GiB | the jobs `JOB_CLASS_OF` names light |
+| medium | 4 | 4 GiB | the jobs `JOB_CLASS_OF` names medium |
+| heavy | 8 | 8 GiB | every other job, including any job the table does not name |
 
-So eight jobs hold at most four GiB each.
-For example, `--jobs 8 --job-cpus 6 --job-memory 4` with
-`--cpu-ranges 0-5,6-11,12-17,18-23,24-29,30-35,36-41,42-47` books eight
-six-CPU ranges.
-A six-CPU range aligned to six can straddle a sixteen-CPU boundary, as
-`12-17` does; an eight-CPU range aligned to eight never does.
-The host now has 61 GB, shared with other work.
-This policy leaves headroom without reserving all remaining host memory.
-Measured peaks and their limits appear under resource bounds below.
+So a new or renamed job is never under-sized; it runs heavy until a measurement moves it.
+The self-test refuses a table entry that names no job of the shipping workflows.
 
-The measured basis for #873 is PR #835's full replay at the default geometry.
-It took 149 minutes for 71 jobs and 574 job-minutes.
-The slot kept 7.7 CPUs busy on average, of the 64 it booked.
-A container used 2.0 busy CPUs on average, 7.3 at most.
-A container's memory peaked at 3.4 GiB median, 7.8 GiB at most, under the eight-GiB cap.
-The last 11 full replays took 137 to 150 minutes.
-Simulations are single-threaded, so the four-job queue limits the run, not CPU.
+The table and the pool belong to the trusted runner; the candidate cannot choose either.
+A job ID alone does not earn a class, since the candidate names its jobs.
+Each entry also carries a digest of the job definition that was measured: the first 20 hex digits of SHA-256 over the composed YAML job and its workflow's other keys.
+Each scalar enters the digest with its resolved type, so quoting a number, as in `shard: "1"`, changes it.
+Before a run, the runner computes that digest from the candidate's checkout.
+A job keeps its table class only when the digest is unchanged, so layout and comments do not count.
+New steps, matrix legs, a changed timeout or a changed workflow-level default make it heavy, and a missing job ID is recorded too.
+The runner prints each fallback with its reason, and `cpu-placements.json` keeps them.
+The dispatcher receives only the resulting mapping, and the audit checks each reservation against it.
+The self-test requires every entry to have a class or a recorded fallback, and plants each kind of change.
+A run requires the same of its binding: each table entry of a selected workflow is either earned, with exactly its table class, or a fallback, never both and never neither.
+Any other binding fails the audit, so a job that fell back is never accepted at a narrow class.
+An entry that falls back on the shipping workflows is a note, not a failure, so a pull request may change a narrowed job.
+That job runs heavy until its digest is refreshed.
+`python3 scripts/act_ci.py --job-class-policy` prints the classes, the budget and, for each entry, its class, its recorded digest and the current one.
+For each workflow it also prints the classes its jobs earn, the fallbacks and every leg it plans.
+With `--worktree` it reads another checkout's workflows, as a run reads the candidate's; it only reads the files.
+A digest is refreshed only together with a new measurement of that job; otherwise the entry is removed.
+Each container's memory cap is also its swap cap, so it has no additional swap.
+A class's width is 2, 4, 8 or 16 CPUs and its cap 1 to 8 GiB; anything else is refused.
+The caps of the jobs running at once never exceed `JOB_MEMORY_BUDGET_GIB=32`,
+the slot's `SLOT_MEMORY_MAX=36G` less `SLOT_SERVICE_MEMORY_GIB=4` for its daemon and services.
+A light or medium job that the OOM killer stops at its cap refuses the replay.
+Docker reports the kill, and the refusal names the container, its class and its cap.
+On an isolated slot the slot's own accounting refuses it as well (below).
+A job that only slows at its cap, or whose allocation fails without the OOM killer, keeps its own verdict (below).
+So an OOM is fixed in the table: the runner's owner moves that job to a wider class.
+A candidate can only make a job heavy: any change to the job's definition runs it heavy, which also cures an OOM at a narrow cap.
 
-The chosen default stays the geometry before #873: four jobs of sixteen CPUs
-at eight GiB.
-An unchanged command line therefore runs, and is refused, exactly as before.
-Eight jobs fit only at four GiB, below the capture campaign's measured
-5.632 GiB peak and #835's 7.8 GiB maximum.
-A peak counts reclaimable page cache, so a job above four GiB is not
-necessarily killed at four GiB.
-But an OOM anywhere in the slot refuses the replay (below).
-A calibration replay decides whether the default changes (#873 item 4).
-It runs one full replay at eight jobs of six CPUs on a head that also has a
-four-by-sixteen receipt.
-It compares per-job durations and suite timeouts, and reports wall time and peak memory.
-Until that replay is recorded here, the default does not change.
+The classes and the table come from a replay of all four workflows at four jobs of eight CPUs and eight GiB: 98 job legs in 174 minutes.
+Its workflows are byte-identical to those the table was bound to.
+Each job container's cgroup was sampled every 15 seconds for anonymous memory, `memory.peak` and CPU time.
+A leg's samples are those of its own container, matched by the container ID act logged when it created that container.
+A job is named in the narrowest class whose cap holds every leg's `memory.peak` with 10% to spare
+and whose width keeps every leg's estimated duration within 1.15 times its eight-CPU one.
+The self-test re-applies that rule to each named job's measured peak and slowdowns and requires the table's class.
+The estimate stretches each sampled interval that kept more CPUs busy than the width.
+A job stays heavy when any leg was sampled fewer than twice, or when one of its steps ran in no leg, so that its work was never measured.
+That keeps `split-cdc` and `verilator-lint` heavy: their from-source tool builds run only on a cache miss.
+It also keeps `ci-manifest` heavy: its container was never sampled.
+The table names 6 light and 7 medium jobs.
+`memory.peak` includes page cache, so it overstates need.
+A job that sizes its parallelism from the CPUs it sees needs no more on a narrower range.
+The highest named peaks are 1711 MiB of the light cap and 3614 MiB of the medium cap; `verilator-shards` stays heavy at 5842 MiB.
+Against two earlier replays at two jobs of sixteen CPUs (#1046 and #1047), jobs averaging under two busy CPUs took 1.00 times as long at eight, and the others 1.08 times.
+A list-scheduling model over the `needs` graph, act's matrix limit and these durations reproduces both measured geometries within 2%.
+Its sixteen-CPU durations are the median of #1046 and #1047 only, and its eight-CPU ones come from the four-by-eight replay.
+It gives 325 minutes at two jobs of sixteen CPUs (measured 328 and 329) and 177 at four of eight (measured 174).
+With these classes in a 56-CPU pool it gives 146 minutes, 2.22 times faster than two jobs of sixteen CPUs and 1.21 times faster than four of eight.
+The light class alone gives 163 minutes: memory, not CPUs, bounds admission.
+act's default matrix limit of four legs bounds the critical path at 81 minutes.
 
 The placement monitor retains the audited signal-safe cleanup boundary.
 Cleanup signals remain blocked while its reader is being joined.
@@ -2585,7 +2631,7 @@ The reader must end before Docker boundary teardown starts.
 A delayed inspection exercises that ordering in the offline controls.
 Signals retain conventional status and cannot replace an earlier failure.
 The existing containment, failed-reap and interrupted-join controls remain required.
-Dry runs print manager-booked ranges for every daemon slot.
+Dry runs print the manager-booked pool and the job classes for every daemon slot.
 
 Every run and SHA gets fresh action/workspace, Actions-cache, artifact, event,
 configuration, and input directories. `act` 0.2.89 also hard-codes the global
@@ -2997,12 +3043,11 @@ Resource bounds:
   Verilator at sixteen compilers reached 6951862272 bytes (19.07% reserve).
   Those runs do not justify the shipping resource bound.
 - The largest accepted measured class remains capture at 6047100928 bytes (5.632 GiB).
-  The eight-GiB job cap leaves 2542833664 bytes (2.368 GiB),
+  The heavy class's eight-GiB cap leaves 2542833664 bytes (2.368 GiB),
   29.60% of the cap and a margin of 42.05% over that measured peak.
   Four eight-GiB caps plus four GiB overhead equal the 36-GiB slot cap.
-  Admission remains `floor((36 - 4) / 8) = 4` jobs at the default eight-GiB cap.
-  The job geometry generalises it to at most `floor((36 - 4) / cap)` jobs, and never
-  more than eight; eight fit at four GiB (#873).
+  Admission holds `floor((36 - 4) / 8) = 4` heavy jobs at once, 8 medium or
+  up to `floor((36 - 4) / 2) = 16` light ones, any mix whose caps total at most 32 GiB (#873).
   Four measured maxima plus overhead total 28483371008 bytes (26.527 GiB).
   That is a sum of separate peaks, not an observed concurrent slot peak.
   The source-build compiler bound changes; container and slot caps do not.
@@ -3011,7 +3056,7 @@ Resource bounds:
   and before the manifest is written, the runner reads the slice's
   hierarchical `memory.events` and its `memory.peak`. There `oom` and
   `oom_kill` count every cgroup below the slice. So a kill at one job
-  container's eight-GiB limit counts as well as one at the slot's own cap,
+  container's class cap counts as well as one at the slot's own cap,
   whichever job it hit.
 - Before #744 the runner read the slice's `memory.events.local`, which counts
   only the slice's own limit. In #742's replay it stayed at zero through 210
@@ -3050,9 +3095,11 @@ Resource bounds:
   as a matter of course, so a long run can show a nonzero count with no harm
   done. Replay a slot `FAILED` with a nonzero count in slot 0 before
   attributing it to the candidate.
-- Slot 0 keeps only its per-container bounds and has no slice to read, so an
-  OOM there is not counted. Whoever allocates slots keeps the concurrent caps,
-  plus what slot 0 uses, within host RAM.
+- Slot 0 keeps only its per-container bounds and has no slice to read, so its
+  slot accounting counts no OOM. A job container killed at its class cap still
+  refuses the run there, through Docker's report to the placement monitor.
+  Whoever allocates slots keeps the concurrent caps, plus what slot 0 uses,
+  within host RAM.
 
 `--slot-root` (default `/var/lib/milan-act-ci`) holds every isolated slot's
 persistent data-root. It and every directory above it, from `/` down, must be

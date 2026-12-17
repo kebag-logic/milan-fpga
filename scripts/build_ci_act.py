@@ -26,7 +26,7 @@ ACT_COMMIT = "4f411281417e88660bea1c1a1749aa71ae0bd60f"
 ACT_SHA256 = "0d151c0a14455ea2ee1d2bff5258aadef9ac96e35f9756e6bcd8af323780ae98"
 GO_SHA256 = "2852af0cb20a13139b3448992e69b868e50ed0f8a1e5940ee1de9e19a123b613"
 GO_ARCHIVE = "go1.25.0.{}-amd64.tar.gz"
-VERSION = "0.2.89+milan-ci5"
+VERSION = "0.2.89+milan-ci7"
 
 
 def digest(path: Path) -> str:
@@ -51,6 +51,80 @@ def extract(archive: Path, directory: Path) -> None:
         source.extractall(directory, filter="data")
 
 
+#: Receipt field -> (file in ci/act, where the build copies it in the act source tree).
+SOURCES = {
+    "controls_sha256": ("parallel_executor_test.go", "pkg/common/milan_parallel_executor_test.go"),
+    "admission_sha256": ("job_admission.go", "pkg/common/milan_job_admission.go"),
+    "cpu_ranges_sha256": ("cpu_ranges.go", "pkg/common/milan_cpu_ranges.go"),
+    "cpu_controls_sha256": ("cpu_ranges_test.go", "pkg/common/milan_cpu_ranges_test.go"),
+    "dependencies_sha256": ("dependency_executor.go", "pkg/common/milan_dependency_executor.go"),
+    "dependency_controls_sha256": ("dependency_executor_test.go", "pkg/common/milan_dependency_executor_test.go"),
+    "container_controls_sha256": ("container_options_test.go", "pkg/container/milan_container_options_test.go"),
+    "result_controls_sha256": ("job_result_test.go", "pkg/runner/milan_job_result_test.go"),
+}
+
+
+def build_environment(directory: Path, inherited: dict[str, str]) -> dict[str, str]:
+    """The build's environment: no inherited Go or cgo setting, so no workspace, flag, proxy or checksum
+    override reaches the compiler; modules resolve read-only against act's go.sum."""
+    kept = {name: value for name, value in inherited.items() if not name.startswith(("GO", "CGO_"))}
+    return {**kept, "GOCACHE": str(directory / "cache"), "GOPATH": str(directory / "modules"),
+            "GOTOOLCHAIN": "local", "GOMAXPROCS": "4", "TMPDIR": str(directory), "GOENV": "off",
+            "GOWORK": "off", "GOFLAGS": "-mod=readonly", "GOPROXY": "https://proxy.golang.org,direct",
+            "GOSUMDB": "sum.golang.org"}
+
+
+def go_commands(binary: Path) -> tuple[list[str], ...]:
+    """The race-enabled controls, upstream's own pkg/common tests, then the build of `binary`. Every test has a
+    deadline, so a control that waits forever fails the build in minutes."""
+    return (
+        ["test", "-p", "4", "-race", "-timeout", "300s", "./pkg/common", "-run",
+         "Test(Bounded|CancelledParent|CPU|Dependency)", "-count=20"],
+        ["test", "-p", "4", "-race", "-timeout", "300s", "./pkg/runner", "./pkg/container", "-run", "^TestMilan",
+         "-count=20"],
+        ["test", "-p", "4", "-timeout", "300s", "./pkg/common"],
+        ["build", "-p", "4", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=" + VERSION,
+         "-o", str(binary), "main.go"],
+    )
+
+
+def command_environment(environment: dict[str, str], command: list[str]) -> dict[str, str]:
+    """`environment` for one Go command: cgo only for the race detector, which needs it; the binary is built
+    without cgo, statically, so no host C compiler or library shapes it."""
+    return {**environment, "CGO_ENABLED": "1" if "-race" in command else "0"}
+
+
+def selftest() -> int:
+    """Check the build environment and the copied sources without building."""
+    inherited = {"PATH": "/usr/bin", "GOFLAGS": "-mod=mod", "GOWORK": "/w/go.work", "GONOSUMDB": "*",
+                 "GOINSECURE": "*", "GOPROXY": "http://proxy.invalid", "CGO_CFLAGS": "-O0", "GOENV": "/x"}
+    environment = build_environment(Path("/b"), inherited)
+    failures = [name for name, ok in (
+        ("an inherited Go or cgo setting reaches the build",
+         all(environment.get(name) != value for name, value in inherited.items() if name != "PATH")
+         and "GONOSUMDB" not in environment and "GOINSECURE" not in environment
+         and "CGO_CFLAGS" not in environment),
+        ("the build loses the caller's PATH", environment.get("PATH") == "/usr/bin"),
+        ("a control or source the build copies is missing",
+         all((ROOT / "ci/act" / name).is_file() for name, _ in SOURCES.values())),
+        ("a Go file under ci/act is not copied into the build",
+         {path.name for path in (ROOT / "ci/act").glob("*.go")} == {name for name, _ in SOURCES.values()}),
+        ("a package holding a copied control is not run under the race detector",
+         {"./" + str(Path(target).parent) for name, target in SOURCES.values() if name.endswith("_test.go")}
+         <= {word for command in go_commands(Path("/b/act")) if "-race" in command for word in command}),
+        ("a Go test runs without a deadline",
+         all("-timeout" in command for command in go_commands(Path("/b/act")) if command[0] == "test")),
+        ("the binary is built with cgo, or a race control without it",
+         all(command_environment(environment, command)["CGO_ENABLED"] == ("1" if "-race" in command else "0")
+             for command in go_commands(Path("/b/act")))
+         and command_environment(environment, go_commands(Path("/b/act"))[-1])["CGO_ENABLED"] == "0"),
+    ) if not ok]
+    for failure in failures:
+        print("build_ci_act selftest: FAIL " + failure)
+    print("build_ci_act selftest: " + ("PASS" if not failures else "FAIL"))
+    return 1 if failures else 0
+
+
 def build(directory: Path) -> dict:
     """Run scheduling controls, unchanged upstream controls and a reproducible compiler invocation."""
     directory.mkdir(parents=True, exist_ok=False)
@@ -64,35 +138,15 @@ def build(directory: Path) -> dict:
     source = directory / "source" / ("act-" + ACT_COMMIT)
     go = directory / "compiler/go/bin/go"
     patch = ROOT / "ci/act/fail-fast.patch"
-    controls = ROOT / "ci/act/parallel_executor_test.go"
-    admission = ROOT / "ci/act/job_admission.go"
-    cpu_ranges = ROOT / "ci/act/cpu_ranges.go"
-    cpu_controls = ROOT / "ci/act/cpu_ranges_test.go"
-    dependencies = ROOT / "ci/act/dependency_executor.go"
-    dependency_controls = ROOT / "ci/act/dependency_executor_test.go"
-    inputs = {"patch_sha256": patch, "controls_sha256": controls,
-              "admission_sha256": admission, "cpu_ranges_sha256": cpu_ranges,
-              "cpu_controls_sha256": cpu_controls, "recipe_sha256": Path(__file__),
-              "dependencies_sha256": dependencies, "dependency_controls_sha256": dependency_controls}
+    inputs = {"patch_sha256": patch, "recipe_sha256": Path(__file__),
+              **{name: ROOT / "ci/act" / source_name for name, (source_name, _) in SOURCES.items()}}
     bound = {name: digest(path) for name, path in inputs.items()}
     subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", str(patch)], cwd=source, check=True)
-    shutil.copyfile(controls, source / "pkg/common/milan_parallel_executor_test.go")
-    shutil.copyfile(admission, source / "pkg/common/milan_job_admission.go")
-    shutil.copyfile(cpu_ranges, source / "pkg/common/milan_cpu_ranges.go")
-    shutil.copyfile(cpu_controls, source / "pkg/common/milan_cpu_ranges_test.go")
-    shutil.copyfile(dependencies, source / "pkg/common/milan_dependency_executor.go")
-    shutil.copyfile(dependency_controls, source / "pkg/common/milan_dependency_executor_test.go")
-    environment = dict(os.environ, GOCACHE=str(directory / "cache"), GOPATH=str(directory / "modules"),
-                       GOTOOLCHAIN="local", GOMAXPROCS="4", TMPDIR=str(directory))
-    commands = (
-        ["test", "-p", "4", "-race", "./pkg/common", "-run",
-         "Test(Bounded|CancelledParent|CPU|Dependency)", "-count=20"],
-        ["test", "-p", "4", "./pkg/common"],
-        ["build", "-p", "4", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=" + VERSION,
-         "-o", str(directory / "act"), "main.go"],
-    )
-    for command in commands:
-        subprocess.run([str(go), *command], cwd=source, env=environment, check=True)
+    for source_name, target in SOURCES.values():
+        shutil.copyfile(ROOT / "ci/act" / source_name, source / target)
+    environment = build_environment(directory, os.environ)
+    for command in go_commands(directory / "act"):
+        subprocess.run([str(go), *command], cwd=source, env=command_environment(environment, command), check=True)
     version = subprocess.check_output([str(directory / "act"), "--version"], text=True).strip()
     if version != "act version " + VERSION:
         raise ValueError("built dispatcher version differs")
@@ -106,8 +160,13 @@ def build(directory: Path) -> dict:
 def main() -> int:
     """Build only outside the repository and retain a small provenance receipt."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--directory", type=Path)
+    parser.add_argument("--selftest", action="store_true", help="check the recipe without building")
     args = parser.parse_args()
+    if args.selftest:
+        return selftest()
+    if args.directory is None:
+        parser.error("--directory is required")
     directory = args.directory.resolve()
     if directory == ROOT or ROOT in directory.parents:
         parser.error("the build directory must be outside the repository")
