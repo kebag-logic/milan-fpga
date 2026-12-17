@@ -191,9 +191,31 @@ def coverage_arms() -> list[tuple[str, bool]]:
     ]
 
 
+def checkout_reads(run: Callable[[], list[tuple[str, bool]]]) -> tuple[list[tuple[str, bool]], list[str]]:
+    """The arms `run` returns, and every file of the checkout that running it opened."""
+    opened: list[str] = []
+    watching = True
+    planted = Path(tempfile.gettempdir()).absolute()
+
+    def hook(event: str, args: tuple) -> None:
+        """Note an opened path under the checkout, outside the directory the planted files are made in."""
+        if watching and event == "open" and isinstance(args[0], (str, Path)):
+            path = Path(args[0]).absolute()
+            if path.is_relative_to(ROOT) and not (planted.is_relative_to(ROOT) and path.is_relative_to(planted)):
+                opened.append(str(path.relative_to(ROOT)))
+
+    sys.addaudithook(hook)
+    try:
+        return run(), opened
+    finally:
+        watching = False
+
+
 def selftest() -> int:
     """Run every planted arm; exit 1 on any that misbehaves."""
-    arms = boundary_arms() + coverage_arms()
+    coverage, opened = checkout_reads(coverage_arms)
+    arms = [*boundary_arms(), *coverage,
+            ("the coverage arms open no file of the checkout, so no lawful header or ratchet fails them", not opened)]
     for name, ok in arms:
         print(f"  [{'ok' if ok else 'FAIL'}] {name}")
     bad = sum(1 for _, ok in arms if not ok)

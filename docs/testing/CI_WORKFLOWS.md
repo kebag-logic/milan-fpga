@@ -3550,7 +3550,9 @@ and 30 seconds for the tail gives 1452 seconds for the workflow, about 24.2
 minutes: 348 seconds inside thirty minutes. (Before #1008, `docs-gates-0` at 1395 seconds gave 1545 seconds,
 about 25.8 minutes.) With its builder
 undivided, the merged workload put the builder worker at 1602 seconds and
-the workflow at 1752, about 29.2 minutes.
+the workflow at 1752, about 29.2 minutes. Those two older workflow figures are
+restated: each included a 120-second polling interval at the time, as 1665 and
+1872 seconds, and no job polls any longer.
 Elaboration's workflow figure is a measurement against #737 acceptance 1, not a
 bound: no gate refuses it, and acceptance 1 stays open on #737. Its workers are
 bound by their own 45-minute limit, as the table above states. By the
@@ -3561,8 +3563,10 @@ their largest measured job times were 1535 and 1233 seconds. With the
 and at 2291, about 38.2 minutes, cold: 392 and 491 seconds above thirty
 minutes. Before run 41705989293 raised the setup and the allowance, the
 allowance was 278 seconds and the figures 1893 and 1991; before attempt 3 of
-run 41678609075 raised the aggregate's figure, they were 218 and 1833. Over
-attempt 1's maxima, which gave 1603 seconds, most of the rise is setup, 739
+run 41678609075 raised the aggregate's figure, they were 218 and 1833. These and
+attempt 1's 1603 seconds are restated without the same 120-second interval: they
+were recorded as 398, 2013 and 2111, as 338 and 1953, and as 1723. Over
+attempt 1's maxima most of the rise is setup, 739
 seconds in run 41705989293 against 255: the full-history worker checkout took
 up to 274 seconds, the LiteX workers' uncached `Install LiteX at the pinned
 revisions` up to 277 and the VexiiRiscv placement up to 108. Two candidates for acceptance 1 are not taken here. A
