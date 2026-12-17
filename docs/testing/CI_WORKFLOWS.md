@@ -2535,6 +2535,18 @@ The first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
 
+A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
+A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
+`verilator-shards` names six, so its twenty-seven legs can fill every range of a six-job geometry.
+PR #1036's full replay at six jobs of eight CPUs spent 41 minutes with four ranges running legs and two idle while legs waited.
+The cap is six rather than the leg count because a leg waiting for a range is admitted before the jobs that become ready after it.
+Twenty-seven waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
+Each leg keeps its range and the geometry's memory cap.
+In that replay, at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
+On GitHub the same literal limits the matrix to six hosted runners at once.
+Four recent hosted full runs, one with today's twenty-seven legs and three with an earlier nineteen, ran 15 to 19 legs at once.
+Their legs replayed six at a time take the matrix from 29 to 54 minutes to 66 to 85.
+
 The job count, the per-job CPU width and the per-job memory cap form one
 job geometry (`JobGeometry`, #873), chosen with `--jobs`, `--job-cpus` and
 `--job-memory` (in GiB).

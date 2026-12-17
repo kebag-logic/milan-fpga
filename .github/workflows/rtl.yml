@@ -216,6 +216,7 @@ jobs:
     timeout-minutes: ${{ matrix.shard == 26 && 60 || 45 }}
     strategy:
       fail-fast: true
+      max-parallel: 6
       matrix:
         shard:
           - 0
