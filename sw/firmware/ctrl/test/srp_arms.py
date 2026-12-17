@@ -6,6 +6,7 @@ import resource
 import shutil
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from ctrl_build import (CTRL, ROOT, HERE, HARNESS, C_FLAGS, HOST, INCLUDE_DIRS, STACK_INCLUDE, STACK_TESTS,
                         PORTABLE, NVM_DIR, RV32_FLAGS, RV32_LIBC, Outcome, Refusal, Tree, run, source)
@@ -50,15 +51,35 @@ def prepared(tree: Tree, interface_count: int, out: Path, config: Path) -> tuple
     return include_tree, [*inc,f"-I{NVM_DIR}",f"-I{HARNESS}","-include",str(header)]
 
 
-def arm_srp(tree: Tree, lwsrp: Path, interfaces: int, debug: bool = False,
+@dataclass(frozen=True)
+class Firmware:
+    """How an SRP arm compiles the firmware: `debug`, the debug build (srp_debug.cpp's suite, asserts kept); `kept`,
+    a platform's kept-Talker figure (srp_mbx.h SRP_KEPT_TALKERS), stated as its platform header would; None, the
+    shape's own."""
+
+    debug: bool = False
+    kept: int | None = None
+
+
+#: The release build at the shape's own figures.
+RELEASE = Firmware()
+
+
+def arm_srp(tree: Tree, lwsrp: Path, interfaces: int, firmware: Firmware = RELEASE,
             test: str | tuple[str, str] = "srp_mbx.cpp", config: Path = DEFAULT_ENTITY) -> Outcome:
-    """The original SRP source is measured for both generated interface shapes."""
+    """The original SRP source is measured for both generated interface shapes, built as `firmware` states."""
+    debug, kept = firmware.debug, firmware.kept
     test, selected = (test, "*") if isinstance(test, str) else test
     resource.setrlimit(resource.RLIMIT_CORE,(0,0))
     lwsrp_pin(lwsrp)
     name = f"srp-{'debug' if debug else test.removesuffix('.cpp')}-if{interfaces}-{config.stem}"
+    if kept is not None:
+        name += f"-kept{kept}"
     out = tree.out / name
     variant, inc = prepared(tree,interfaces,out,config)
+    if kept is not None:
+        # the figure as a platform header states it, and as the tests expect it whatever srp_mbx.h makes of it
+        inc += [f"-DSRP_KEPT_TALKERS={kept}u", f"-DSRP_EXPECT_KEPT={kept}u"]
     if test == "test_acmp_mbx.cpp":
         inc += ["-DCTRL_APP_TEST_SRP"]
         from ctrl_reuse import cut_reuse
@@ -133,6 +154,18 @@ def link_pass_arms(tree: Tree, lwsrp: Path) -> list[Outcome]:
     """A link that comes up at each phase of a loop pass is SRP's first UP (#973): srp_link_pass.cpp at 1x1/1if and
     8x8/1if, each a process of its own, apart from every other SRP suite."""
     return [arm_srp(tree, lwsrp, 1, test=LINK_PASS), arm_srp(tree, lwsrp, 1, test=LINK_PASS, config=ENTITY_8X8)]
+
+
+#: A platform's kept-Talker figure past the one the fixed blocks fund (12): the host platform's.
+KEPT_FIGURE = 64
+
+
+def kept_figure_arms(tree: Tree, lwsrp: Path) -> list[Outcome]:
+    """The kept Talkers at a platform's figure (srp_mbx.h SRP_KEPT_TALKERS): srp_mbx.cpp's SrpEarlyTalker at 1x1/2if,
+    whose record values V the figure, not #977's one-interface bound, decides, so the whole figure is kept and the
+    pool funds it."""
+    return [arm_srp(tree, lwsrp, 2, test=("srp_mbx.cpp", "SrpEarlyTalker.*"),
+                    firmware=Firmware(kept=KEPT_FIGURE))]
 
 
 def mbx_entity_arms(tree: Tree, lwsrp: Path) -> list[Outcome]:

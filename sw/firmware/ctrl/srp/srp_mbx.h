@@ -157,7 +157,12 @@ struct srp_mbx_config {
 // funds them: beside its sources' three and its sinks' four, an interface's attributes are its Domain's and its
 // default VID's, at most four while a Domain is adopted (srp_mbx.c change_domain: the old and the new of each), so
 // up to 12 kept leave the rest the pool held before.
+// The count is the platform's figure: a platform whose registrar holds more of what it receives, as a full participant
+// registers it (IEEE 802.1Q-2018 10.7.8), states its own before this header, in the platform header ctrl_loop.h takes.
+// The FPGA images state none and keep one for each STREAM_INPUT, the population #977 bounds.
+#ifndef SRP_KEPT_TALKERS
 #define SRP_KEPT_TALKERS CTRL_SRP_SINKS
+#endif
 // V, the Talker values one SRP record may register on an interface (#977, its ruling of 2026-11-27 on the population
 // bound, item 2): 4 at 1x1/1if and 9 at 8x8/1if. The receive filter keeps at most min(SRP_KEPT_TALKERS, V - bound
 // sinks) Talkers beside the bound ones (keep_talker), so a record registers at most V, and THE DRAIN charges each
@@ -179,7 +184,12 @@ struct srp_kept {
 // Pool counts are derived from the compiled entity shape. The caller owns
 // the statically declared arena and binds it through shlan_port_bind_pool.
 #define SRP_POOL_SMALL_BLOCKS (2u * MBX_N_IF)
-#define SRP_POOL_MEDIUM_BLOCKS ((SRP_POOL_FIXED_BLOCKS + 3u * CTRL_SRP_SOURCES + 4u * CTRL_SRP_SINKS) * MBX_N_IF)
+// The medium blocks a platform's figure keeps past what the fixed blocks fund, each interface: none where it keeps one
+// for each STREAM_INPUT, so the FPGA images' pools are as they were.
+#define SRP_POOL_KEPT_BLOCKS (SRP_KEPT_TALKERS + SRP_POOL_DOMAIN_BLOCKS > SRP_POOL_FIXED_BLOCKS ? \
+                              SRP_KEPT_TALKERS + SRP_POOL_DOMAIN_BLOCKS - SRP_POOL_FIXED_BLOCKS : 0u)
+#define SRP_POOL_MEDIUM_BLOCKS \
+    ((SRP_POOL_FIXED_BLOCKS + SRP_POOL_KEPT_BLOCKS + 3u * CTRL_SRP_SOURCES + 4u * CTRL_SRP_SINKS) * MBX_N_IF)
 #define SRP_POOL_LARGE_BLOCKS (2u * MBX_N_IF)
 #define SRP_POOL_N_CLASSES 3u
 #define SRP_POOL_ARENA_BYTES (SRP_POOL_SMALL_BLOCKS * 96u + SRP_POOL_MEDIUM_BLOCKS * 288u + SRP_POOL_LARGE_BLOCKS * 544u)
