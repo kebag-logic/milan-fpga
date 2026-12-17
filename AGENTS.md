@@ -167,13 +167,13 @@ convert the PR back to draft before resuming exploratory work. The detailed
 scheduling and cancellation contract is in the
 [CI workflow policy](docs/testing/CI_WORKFLOWS.md).
 
-Local CI is mandatory. No PR is reviewed or merged without a signed local CI run
-at its current head, and a new push needs a new signed run. After each pushed PR
-head, start the repository-owned local replica; nobody waits for GitHub Actions.
-From the candidate worktree, invoke the runner
-from a separate, clean worktree at the live remote tip of the PR's base branch,
-`dev` or `dev-soft-core` (the validation base; GitHub's recorded PR base oid
-is frozen at open and is not it):
+Local CI is mandatory. No PR is reviewed or merged without a successful signed
+local CI run at its current head, and a new push needs a new signed run. After
+each pushed PR head, start the repository-owned local replica; nobody waits for
+GitHub Actions. From the candidate worktree, invoke the runner from a separate,
+clean worktree at the live remote tip of the PR's base branch, `dev` or
+`dev-soft-core` (the validation base; GitHub's recorded PR base oid is frozen at
+open and is not it):
 
 ```sh
 python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
@@ -182,14 +182,16 @@ python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-
 Never execute the candidate's copy as the **host-side orchestrator**. The
 candidate copy may run its offline `--selftest` only inside the disposable CI
 job boundary; that does not grant it host or Docker authority. A draft may
-select workflows for quick feedback; review and merge accept only the default,
-which runs all four workflows and every matrix leg. The command refuses
-a dirty or mismatched candidate, records and rechecks the exact remote head,
-and forwards no host credential. The maintainers' signing tool signs the
-manifest it writes; the PR records the head, the manifest's SHA-256 and the
-result, and reviewers check that the signature verifies for that head. Hosted
-runs are informational and never replace it; the ruleset still requires its
-hosted contexts before GitHub enables the merge button. The trust boundary,
+select workflows for quick feedback; review and merge accept only the default
+run at a ready head, which replays all four workflows and every job the PR's
+event selects. The command refuses a dirty or mismatched candidate, records and
+rechecks the exact remote head, and forwards no host credential. The
+maintainers' signing tool writes and signs a run record, `manifest.json`, that
+binds the runner's `ci-manifest.json`. The PR records the head, the record's
+SHA-256, its `result` and its skipped jobs. Reviewers check the signature, the
+digest, the head and a `success` result, as [CONTRIBUTING.md](CONTRIBUTING.md)
+lists. A hosted run never replaces it, and the ruleset still requires every
+hosted context to pass before GitHub enables merging. The trust boundary,
 bootstrap rule for a PR that introduces the runner, prerequisites, and failure
 semantics are in [Act-first local replication](docs/testing/CI_WORKFLOWS.md#act-first-local-replication).
 

@@ -20,7 +20,7 @@ install there fails at resolution.
 - **[One authoritative SHA](#one-authoritative-sha)** -- How every job of a run is pinned to one tree, what the workers record, what the aggregates refuse, and the gate that holds the files to this page.
 - **[Elaboration](#elaboration)** -- The two gate workers that install LiteX, check elaboration and run its simulations, and what makes the aggregate red.
 - **[Pull-request state](#pull-request-state)** -- How draft and ready states control hosted long jobs without changing local responsibilities.
-- **[Act-first local replication](#act-first-local-replication)** -- The mandatory signed local run at every PR head; hosted runs are informational.
+- **[Act-first local replication](#act-first-local-replication)** -- The mandatory signed local run at every ready PR head, the run record it signs, and what reviewers check.
 - **[Protected merge bar](#protected-merge-bar)** -- The active ruleset on `dev` and `dev-soft-core`, its seven exact required contexts, and why its update policy is loose.
 - **[Issue closing on merge](#issue-closing-on-merge)** -- What `Closes #N` does now that `dev` is the default branch, and what still waits for containment.
 - **[Local commands](#local-commands)** -- The serial commands that remain the authoritative developer-side gates.
@@ -318,7 +318,7 @@ The merge train validates composition before every merge.
 Its current-dev candidate runs builder and full native banks.
 Those banks catch interactions with intervening base changes.
 Scope selection therefore need not charge those changes to PRs.
-The signed local CI run and merge validation remain mandatory.
+Signed local CI, the hosted required contexts and merge validation stay mandatory.
 
 The scope self-test executes each workflow's actual shell body.
 It compares hosted merge checkouts with replay head checkouts.
@@ -2077,7 +2077,7 @@ Before marking a PR ready:
 2. run the complete local gates required by
    [CONTRIBUTING.md](../../CONTRIBUTING.md);
 3. post exact commands and results on the PR, with the signed local CI run's
-   head, manifest SHA-256 and result;
+   head, run-record SHA-256, result and skipped jobs;
 4. ensure the current commit is the one intended for review.
 
 Marking the PR ready starts the hosted exhaustive jobs on that exact head. A
@@ -2099,18 +2099,54 @@ no skipped gate reads unless docs-check reads it too`.
 
 ## Act-first local replication
 
-Local CI is mandatory. No PR is reviewed or merged without a signed local CI
-run at its current head:
+Local CI is mandatory. No PR is reviewed or merged without a successful signed
+local CI run at its current head:
 
-- the default run below replays all four workflows, every job and every matrix
-  leg, and writes `ci-manifest.json` (see [CI execution signatures](CI_SIGNATURE.md));
-- the maintainers' signing tool signs that manifest;
-- the PR records the head, the manifest's SHA-256 and the result;
-- a new push needs a new signed run;
-- reviewers check that the signature verifies and that the manifest names the
-  current head, and rerun the replay when in doubt;
-- hosted GitHub Actions runs are informational: nobody waits for them, and they
-  never replace the signed local run.
+- The run is the default below, taken while the PR is ready for review. It
+  replays all four workflows and every job and matrix leg that the PR's event
+  selects. The runner reads the live draft state. A draft replays
+  `synchronize` with `draft=true`, so the RTL exhaustive selector chooses no
+  workers, and a draft run is feedback only. When marking the PR ready
+  activates gates, a new run at the ready head is needed.
+- The runner writes `ci-manifest.json`, its execution trace
+  `act-execution.jsonl` and its log. The maintainers' signing tool then writes a
+  run record, `manifest.json`. The record names the repository, the PR number,
+  the full head and its tree, and the base branch and tip that the run
+  validated. It holds the runner's exit code, every job's result, any refusal,
+  and the SHA-256 of the log, of `ci-manifest.json` and of
+  `act-execution.jsonl`. Its `result` is `success` only when the runner exited 0
+  without a refusal, outside a dry run, wrote `ci-manifest.json`, reported at
+  least one job with every job `success` or `skipped`, and left no blocking
+  problem in its receipts; otherwise it is `failure`. The tool signs the record
+  with `ssh-keygen -Y sign` in the namespace `milan-local-ci`, into
+  `manifest.json.sig`. The signature covers `manifest.json`, not
+  `ci-manifest.json`. That file is bound by its digest in the record, and its
+  own `complete` field can read `false` on a green run.
+- The PR records the head, the SHA-256 of `manifest.json`, the record's
+  `result`, and every job the record lists as `skipped`.
+- A new push needs a new signed run.
+- Until the public key and a verifier are committed (see
+  [CI execution signatures](CI_SIGNATURE.md)), the maintainers verify the
+  signature and give a reviewer the record and its signature on request.
+  Verifying the signature and the evidence digests does not check the head or
+  the verdict, so the reviewer also checks the following:
+  - the SHA-256 of the record equals the one on the PR;
+  - its repository, PR number and head equal this PR and its live full head;
+  - its `result` is `success`;
+  - every skipped job is one the PR's event does not select. There are two
+    kinds. One is `Physical gPTP (nightly and manual)`, which only a schedule
+    or a manual dispatch runs. The other applies to a documentation-only
+    change, which `scripts/ci_scope.py` reports as `rtl=false`: the `rtl-fast`
+    and `rtl-full` jobs conditional on it, both required aggregates included.
+    Any other skipped job leaves the bar unmet. On an RTL change, skipped
+    `rtl-full` workers mean the run was taken at a draft.
+- A failed or incomplete run may be reported on the PR, but it does not clear
+  the bar. A rerun replays the same head against the base tip live at that
+  moment, because the runner refuses any other base.
+- Review never waits for hosted GitHub Actions runs. The signed local run is
+  the evidence review uses, and a hosted run never replaces it. The
+  [protected merge bar](#protected-merge-bar) still requires its hosted
+  contexts to pass.
 
 After a PR head is pushed, start the repository-owned runner immediately. The
 runner accepts only pull requests whose base is `dev` or `dev-soft-core`; a PR
@@ -2767,8 +2803,9 @@ values produced by `act` 0.2.89 without a local workflow edit.
 Local success is the exact-head evidence review and merge accept, not a locally
 manufactured GitHub status. The runner does not publish commit statuses. The
 [protected merge bar](#protected-merge-bar) still requires its seven hosted
-contexts before GitHub enables the merge button; nobody waits for them during
-review, and nobody polls an unfinished hosted run.
+contexts to pass before GitHub enables merging, whatever the local run says,
+and a hosted-only failure is investigated, never ignored. Nobody waits for
+them during review, and nobody polls an unfinished hosted run.
 
 ### Parallel replay slots
 
