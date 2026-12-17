@@ -77,6 +77,13 @@ jobs:
           rtl="$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed-files")"
           echo "rtl=$rtl" >> "$GITHUB_OUTPUT"
           echo "RTL/tooling relevant: $rtl"
+      - name: Pre-gate the firmware boundary's programs and the coverage ratchet
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_pregate.py --selftest
+          python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files"
+        id: ci_step_3
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}

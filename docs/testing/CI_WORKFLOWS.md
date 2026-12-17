@@ -34,6 +34,8 @@ pull-request update and on every push to `dev`. It produces one stable
 `rtl-fast` verdict from:
 
 - conservative change classification;
+- the fast pre-gate, `scripts/ci_pregate.py`, in the same job right after the
+  classification, for RTL/tooling-relevant changes (below);
 - ratcheted whole-tree Verilator lint for RTL/tooling-relevant changes;
 - BDD conformance;
 - a Yosys/sv2v elaboration smoke for `milan_datapath`, `KL_pp_shadow`, and
@@ -156,6 +158,18 @@ The aggregate also requires the separate `publication-census-legs`, `publication
 It also requires the two TSN stack boundary jobs above (#697) and `firmware-boundary-capture` (#1003), which run none of the four phases.
 All jobs verify the same pinned SDK.
 Only that authenticated SDK is cached; builds remain fresh.
+
+The fast pre-gate is the last step of `changes`, on RTL/tooling-relevant changes.
+Every job of the workflow but `bdd-conformance` and the fail-fast jobs needs `changes`, so the pre-gate's refusal fails the run before any of them starts.
+It reads the checkout and the changed-file list alone, and takes about a second.
+It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
+It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
+`firmware-boundary` still refuses the same program after both capture legs.
+It warns about a changed firmware C source, or header that defines a function, that `sw/firmware/gtest/coverage.ratchet` does not record.
+It also warns about a recorded one the change deleted (`fw_coverage.unrecorded`).
+These are warnings because only gcov establishes what the host suites measure.
+`firmware-unit`'s `fw_coverage.py --check` stays the verdict, and nothing writes the ratchet.
+The step proves its planted arms first (`--selftest`), and `scripts/ci_events.py --check` pins its condition and script.
 
 | Job | Timeout | Hosted acceptance ceiling | Prediction ceiling |
 |---|---|---|---|
@@ -1209,8 +1223,9 @@ the instrumented job:
     held too: `changes` carries no `needs`, `if`, `continue-on-error`,
     `defaults` or job-level `env`; the workflow carries no top-level
     `defaults`; and its exact
-    two-step sequence is `actions/checkout@v4` with full history followed by
-    the `scope` step. That step's keys and four env bindings are pinned, and
+    three-step sequence is `actions/checkout@v4` with full history, the
+    `scope` step, then the fast pre-gate, whose keys, `if` and normalized
+    script are pinned whole. The scope step's keys and four env bindings are pinned, and
     its normalized canonical script must self-test `ci_scope.py`, derive the
     conservative changed-file set, read the selector answer and publish that
     answer. An empty or forced-false publication can no longer skip both RTL

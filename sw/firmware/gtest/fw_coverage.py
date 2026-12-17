@@ -45,6 +45,11 @@ branch coverage falls below its recorded fraction is refused, and so is a
 measured file the ratchet does not record and a recorded one nothing
 measured. --write records the measurement, and refuses to record a drop.
 
+THE PRE-GATE. The fast workflow's first job warns, minutes into a run, about
+the changed sources this gate would likely refuse for the ratchet's file list
+(unrecorded, read by scripts/ci_pregate.py): judged from text alone, they are
+warnings, and this gate's --check stays the verdict.
+
 --build-only runs both gates' coverage builds with their --build-only: every
 binary built, none run, nothing measured. The TSN stack boundary gate's
 builds are such runs (sw/firmware/ctrl/test/ctrl_configs.py, BUILDERS): the
@@ -71,6 +76,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -168,9 +174,46 @@ def relative(path: str) -> str | None:
         rel = p.resolve().relative_to(ROOT).as_posix()
     except ValueError:
         return None
-    if not rel.startswith(MEASURED_ROOTS) or any(part in f"/{rel}" for part in NOT_FIRMWARE):
-        return None
-    return rel
+    return rel if measured_path(rel) else None
+
+
+def measured_path(rel: str) -> bool:
+    """Whether a repository-relative path lies where this gate measures firmware."""
+    return rel.startswith(MEASURED_ROOTS) and not any(part in f"/{rel}" for part in NOT_FIRMWARE)
+
+
+def defines_function(header: str) -> bool:
+    """Whether a header's text defines a function (a static inline one): gcov measures the lines of such a header,
+    and none of one that only declares, defines types or defines macros. Comments, preprocessor lines and their
+    continuations are dropped first, so a body in a comment or in a macro is not one."""
+    code = re.sub(r"/\*.*?\*/", " ", header, flags=re.S)
+    code = re.sub(r"//[^\n]*", "", code)
+    code = re.sub(r"\\\n", " ", code)
+    code = "\n".join(line for line in code.splitlines() if not line.lstrip().startswith("#"))
+    return re.search(r"\)\s*(?:const\s*)?\{", code) is not None
+
+
+def unrecorded(changed: Iterable[str], ratchet: Collection[str], read: Callable[[str], str | None]) -> list[str]:
+    """The fast pre-gate's warnings (scripts/ci_pregate.py): each changed firmware source this gate would likely
+    refuse for the ratchet's file list, judged from the checkout's text with no build and no gcov. A C source or a
+    header that defines a function, the ratchet does not record, is likely measured but unrecorded; a recorded
+    file the change deleted is recorded but measured by nothing. `read` gives a changed file's text, or None when
+    the change deleted it. These are warnings, never a verdict: only gcov establishes what the host suites
+    measure (an RV32-only source such as plat/ctrl_plat_main.c is warned about and never measured), and --check
+    stays the gate. Nothing here writes the ratchet."""
+    found = []
+    for rel in sorted(set(changed)):
+        if not measured_path(rel) or not rel.endswith((".c", ".h")):
+            continue
+        text = read(rel)
+        if text is None:
+            if rel in ratchet:
+                found.append(f"{rel}: recorded in the ratchet but deleted, so --check will find nothing measured it")
+        elif rel not in ratchet and (rel.endswith(".c") or defines_function(text)):
+            what = "a C source" if rel.endswith(".c") else "a header that defines a function"
+            found.append(f"{rel}: {what} the ratchet does not record; if the host suites build it, --check will "
+                         "refuse it as measured but unrecorded (record its measurement with --write)")
+    return found
 
 
 def read_gcov_json(doc: dict, merged: dict[str, Source]) -> None:
