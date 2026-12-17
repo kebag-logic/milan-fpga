@@ -159,17 +159,18 @@ It also requires the two TSN stack boundary jobs above (#697) and `firmware-boun
 All jobs verify the same pinned SDK.
 Only that authenticated SDK is cached; builds remain fresh.
 
-The fast pre-gate is the last step of `changes`, on RTL/tooling-relevant changes.
+The fast pre-gate follows the scope step in `changes`, on RTL/tooling-relevant changes.
 Every job of the workflow but `bdd-conformance` and the fail-fast jobs needs `changes`, so the pre-gate's refusal fails the run before any of them starts.
 It reads the checkout and the changed-file list alone, and takes about a second.
 It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
 It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
-`firmware-boundary` still refuses the same program after both capture legs.
+When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
 It warns about a changed firmware C source, or header that defines a function, that `sw/firmware/gtest/coverage.ratchet` does not record.
 It also warns about a recorded one the change deleted (`fw_coverage.unrecorded`).
 These are warnings because only gcov establishes what the host suites measure.
+No change, ratchet or changed-file list makes this half fail the step: one it cannot read is a warning too.
 `firmware-unit`'s `fw_coverage.py --check` stays the verdict, and nothing writes the ratchet.
-The step proves its planted arms first (`--selftest`), and `scripts/ci_events.py --check` pins its condition and script.
+The step first proves its arms on planted files and texts (`--selftest`), and `scripts/ci_events.py --check` pins its condition and script.
 
 | Job | Timeout | Hosted acceptance ceiling | Prediction ceiling |
 |---|---|---|---|
@@ -2538,14 +2539,14 @@ Hosted matrices retain `fail-fast: true`, including fork PRs.
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
 `verilator-shards` names six, so its twenty-seven legs can fill every range of a six-job geometry.
-PR #1036's full replay at six jobs of eight CPUs spent 41 minutes with four ranges running legs and two idle while legs waited.
+At act's default of four, a full replay at six jobs of eight CPUs can leave two ranges idle while legs wait.
 The cap is six rather than the leg count because a leg waiting for a range is admitted before the jobs that become ready after it.
 Twenty-seven waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
 Each leg keeps its range and the geometry's memory cap.
-In that replay, at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
-On GitHub the same literal limits the matrix to six hosted runners at once.
-Four recent hosted full runs, one with today's twenty-seven legs and three with an earlier nineteen, ran 15 to 19 legs at once.
-Their legs replayed six at a time take the matrix from 29 to 54 minutes to 66 to 85.
+In a measured full replay at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
+On GitHub the same literal limits the matrix to six hosted runners at once, so a hosted full run is slower.
+Uncapped, GitHub runs 15 to 19 legs at once and the matrix takes 29 to 54 minutes; the same legs six at a time, in matrix order, take 70 to 85.
+The cap spends that hosted time to shorten the local replay.
 
 The job count, the per-job CPU width and the per-job memory cap form one
 job geometry (`JobGeometry`, #873), chosen with `--jobs`, `--job-cpus` and
