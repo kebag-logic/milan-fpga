@@ -6,7 +6,7 @@
 Builds, in order, all outside the checkout under --build-dir:
   1. the shape's flash port map, from the split SoC's export (the CPU budget harness's
      build.flash_map); both links and both exports below use it;
-  2. the bare-metal runtime archives (the CPU budget harness's runtime_ssp.py);
+  2. the bare-metal runtime archives (ctrl_image_runtime.py, as the CPU budget harness builds them);
   3. the platform image (ctrl_plat_image.py), first against the fixture map
      (ctrl_plat_csr.csv), then against the boot SoC's own csr.csv, which an export with the
      first image gives (the map does not depend on the image: the two
@@ -220,7 +220,8 @@ def runtime(out: Path) -> tuple[Path, Path]:
     import litex
     import pythondata_software_compiler_rt as compiler_rt
     import pythondata_software_picolibc as picolibc
-    run([sys.executable, '-B', str(BUDGET / 'runtime_ssp.py'), '--picolibc', picolibc.data_location,
+    run([sys.executable, '-B', str(ROOT / 'sw/firmware/ctrl/test/ctrl_image_runtime.py'),
+         '--picolibc', picolibc.data_location,
          '--compiler-rt', compiler_rt.data_location, '--litex-software',
          str(Path(litex.__file__).parent / 'soc/software'), '--output', str(out / 'runtime')], out / 'runtime.log')
     return out / 'runtime/libc.a', out / 'runtime/libcompiler_rt.a'

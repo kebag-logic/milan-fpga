@@ -162,24 +162,33 @@ find_interpreter() {
   return 1
 }
 
+inventory_contains() {
+  local entry
+  for entry in "${INVENTORY[@]}"; do
+    [ "$entry" != "$1" ] || return 0
+  done
+  return 1
+}
+
 # Narrow SELECTED to a comma-separated list of inventory members (#737).
 select_members() {
-  local t wanted name
-  declare -A asked=()
+  local t wanted name matches
   IFS=, read -r -a wanted <<< "$1"
   [ "${#wanted[@]}" -gt 0 ] || { echo "--only needs at least one member" >&2; return 2; }
   for name in "${wanted[@]}"; do
     [ -n "$name" ] || { echo "--only names an empty member" >&2; return 2; }
-    [ -z "${asked[$name]:-}" ] || { echo "--only names $name more than once" >&2; return 2; }
-    asked["$name"]=1
+    if ! inventory_contains "$name"; then
+      echo "--only names $name, which is not in the inventory" >&2; return 2
+    fi
   done
   SELECTED=()
   for t in "${INVENTORY[@]}"; do
-    [ -n "${asked[$t]:-}" ] || continue
-    SELECTED+=("$t"); unset 'asked[$t]'
-  done
-  for name in "${!asked[@]}"; do
-    echo "--only names $name, which is not in the inventory" >&2; return 2
+    matches=0
+    for name in "${wanted[@]}"; do
+      [ "$name" != "$t" ] || matches=$((matches + 1))
+    done
+    [ "$matches" -lt 2 ] || { echo "--only names $t more than once" >&2; return 2; }
+    [ "$matches" -eq 0 ] || SELECTED+=("$t")
   done
   return 0
 }
@@ -196,8 +205,6 @@ run_aggregate() {
   : > "$out/verdicts.tsv"
 
   local pass=0 fail=0 skip=0 tmo=0 failed="" timedout="" t f name
-  declare -A pinned=()
-  for t in "${INVENTORY[@]}"; do pinned["$t"]=1; done
 
   # Reconciliation, both directions, before anything runs.
   for t in "${INVENTORY[@]}"; do
@@ -210,7 +217,7 @@ run_aggregate() {
   for f in "$SIM_DIR"/test_*.py; do
     [ -e "$f" ] || continue
     name="$(basename "$f" .py)"
-    if [ -z "${pinned[$name]:-}" ]; then
+    if ! inventory_contains "$name"; then
       fail=$((fail + 1)); failed="$failed $name"
       printf 'FAIL     %s   (UNLISTED: present in sw/litex/ but not in the pinned\n' "$name"
       printf '         inventory - "one command runs every supported simulation" just\n'
@@ -345,7 +352,8 @@ selftest() {
     done
   }
   arm() {   # arm <tree> <shim> [VAR=... ...] [-- runner arguments] -> runs the sandbox copy
-    local tree="$1" shim="$2" vars=(); shift 2
+    local tree="$1" shim="$2"
+    local -a vars=(); shift 2
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
     [ "$#" -eq 0 ] || shift
     env -u MILAN_LITEX_PYTHON "${vars[@]}" PATH="$sand/$shim:$PATH" \

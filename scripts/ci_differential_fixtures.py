@@ -7,7 +7,7 @@ its directory and arguments are what the walker and the real tool must agree on.
 `expect` is `identical`, `residue` or `refused`; `shapes` names the census shapes
 the fixture is the focus fixture for; `probe` names the review finding it replays.
 `variants` are extra environments for the real runs only, so that every branch
-the walker resolves is taken by some real run.
+the walker resolves is taken by some real run. Run python3 scripts/ci_differential.py --check locally.
 """
 
 SH = 'zz_probe'
@@ -54,6 +54,72 @@ FIXTURES = [
     shell('bash-parameter-operators', ['bash:word.parameter-operator'],
           'X=val\nzz_probe "${X:-default}" "${#X}" "${X%%l}"\n'),
     shell('bash-command-substitution', ['bash:word.command-substitution'], 'zz_probe "$(echo hi)"\n'),
+    # ${!name[@]} (an array's keys) is a parameter operator: a runtime value (#838, scripts/run_litex_sims.sh).
+    shell('bash-parameter-indirect', [],
+          'declare -A m=()\nm["1"]=1\nfor k in "${!m[@]}"; do zz_probe "$k"; done\n'),
+    shell('bash-parameter-indirect-name', [], 'x=zz_probe\nn=x\n${!n} hidden\n', expect='refused'),
+    shell('bash-unset-element', ['bash:unset.element'],
+          "declare -A m=()\nm[\"1\"]=1\nm[\"2\"]=2\nunset 'm[1]'\nfor k in \"${!m[@]}\"; do zz_probe \"$k\"; done\n"),
+    # Only literal element keys may be unset.
+    shell('bash-unset-indexed-substitution', [],
+          "declare -a a=(1 2)\nunset 'a[$(zz_probe hidden >&2; echo 0)]'\nzz_probe after\n", expect='refused',
+          refusal='uncensused unset subscript'),
+    shell('bash-unset-indexed-parameter', [],
+          "declare -a a=(1 2)\nk='$(zz_probe hidden >&2; echo 0)'\nunset 'a[$k]'\nzz_probe after\n",
+          expect='refused', refusal='uncensused unset subscript'),
+    shell('bash-unset-associative-substitution', [],
+          "declare -A m=()\nm[\"0\"]=1\nunset 'm[$(zz_probe hidden)]'\nzz_probe after\n", expect='refused',
+          refusal='uncensused unset subscript'),
+    # Inert values exercise key classification without executing data as shell text.
+    *(shell('bash-unset-' + name, [], source + "\nzz_probe after\n",
+            expect='refused', refusal='uncensused unset subscript')
+      for name, source in (
+          ('unset-then-indexed', "declare -A m=()\nunset m\nm[0]=1\nunset 'm[a]'"),
+          ('associative-parameter', "declare -A m=()\nk=a\nunset 'm[$k]'"),
+          ('known-key', 'declare -A m=()\nk=a\nunset "m[$k]"'),
+          ('runtime-key', 'declare -A m=()\nk=$(echo a)\nunset "m[$k]"'),
+          ('positional-key', 'declare -A m=()\nf() { unset "m[$1]"; }\nf a'),
+          ('local-indexed', "declare -A m=()\nf() { local -a m=(1 2); unset 'm[$1]'; }\nf 0"),
+          ('prompt-key', "declare -A m=()\nk=a\nunset 'm[${k@P}]'"),
+          ('after-local', "m=(1 2)\nf() { local -A m=(); }\nf\nk=0\nunset 'm[$k]'"),
+          ('conditional-type', "if [ \"$V\" = 1 ]; then declare -A m=(); fi\nk=0\nunset 'm[$k]'"),
+      )),
+    *(shell('bash-declaration-' + name, [], source + '\nzz_probe after\n',
+            expect='refused', refusal='ambiguous shell declaration')
+      for name, source in (
+          ('bare-indexed', 'declare -a m'),
+          ('bare-associative', 'declare -A m'),
+          ('untyped', 'declare m=value'),
+          ('bare-conversion', 'declare -a m\ndeclare -A m=() || :'),
+          ('indexed-conversion', 'm=(1 2)\ndeclare -A m=() || :'),
+          ('repeated', 'declare -A m=()\ndeclare -A m=()'),
+      )),
+    shell('bash-export-local', [], 'X=outer\nf() { local X=inner; export X; }\nf\nbash child.sh\n',
+          files={'child.sh': 'zz_probe "$X"\n'}, expect='refused', refusal='export of local'),
+    *(shell('bash-associative-' + name, [], 'declare -A m=()\nk=a\n' + line + '\n',
+            expect='refused', refusal='array subscript')
+      for name, line in (('read', 'zz_probe "${m[$k]}"'), ('write', 'm["$k"]=1'),
+                         ('nested-read', 'zz_probe "${other:-${m[$k]}}"'))),
+    shell('bash-unset-restored-associative', [],
+          "declare -Ag m=()\nf() { local -a m=(1); }\nf\nunset 'm[a]'\nzz_probe after\n",
+          expect='refused', refusal='uncensused unset subscript'),
+    *(shell('bash-array-literal-' + name, [], setup + "\nk=0\n" + operation + "\nzz_probe after\n",
+            expect='refused', refusal='subscript')
+      for name, setup, operation in (
+          ('unset', 'declare -A m=()', "unset 'm[k]'"),
+          ('input-unset', "mapfile -t suites <<< 'one'\ndeclare -A suites=() || true", "unset 'suites[k]'"),
+          ('input-read', "mapfile -t suites <<< 'one'\ndeclare -A suites=() || true", 'echo "${suites[k]}"'),
+          ('builtin-read', 'declare -A DIRSTACK=() || true', 'echo "${DIRSTACK[k]}"'),
+      )),
+    shell('bash-unset-readonly-associative', [],
+          "declare -rA m=()\nunset 'm[a]' || :\nzz_probe after\n", expect='refused',
+          refusal='declaration option'),
+    # Element 0 of a scalar is the scalar, so `unset 'PATH[0]'` unsets PATH: an element of a sensitive name
+    # needs the name's exact, reviewed use (#838). The working directory's own zz_probe would run after it.
+    *(shell(f'bash-unset-{name.lower().replace("_", "-")}-element', [], f"unset '{name}[0]'\nzz_probe after\n",
+            expect='refused', refusal='uncensused shell unset', files={'zz_probe': '#!/bin/sh\necho local\n'},
+            executable=['zz_probe'])
+      for name in ('PATH', 'IFS', 'BASH_ENV')),
     shell('bash-process-substitution', ['bash:word.process-substitution'], 'zz_probe <(echo x)\n'),
     shell('bash-arithmetic', ['bash:for.arithmetic', 'bash:word.arithmetic'],
           'for ((i = 0; i < 2; i++)); do zz_probe "$i"; done\nzz_probe $((1 + 1))\n'),
@@ -163,7 +229,7 @@ FIXTURES = [
           exact_uses={'conditional-function': ['f() { zz_probe defined; }']}, exact_source='run.sh'),
     shell('bash-declarations', ['bash:declaration.local', 'bash:declaration.declare',
                                 'bash:declaration.declare-global', 'bash:declaration.export'],
-          'f() {\n  local L=in\n  declare D=in\n  declare -gA G=()\n  X=global\n}\nL=out\nD=out\nf\n'
+          'declare -A G=()\nf() {\n  local L=in\n  declare -a D=(in)\n  X=global\n}\nL=out\nD=out\nf\n'
           'zz_probe "$L" "$D" "$X"\nexport E=exported\nbash child.sh\n', files={'child.sh': 'zz_probe "$E"\n'}),
     shell('bash-prefix-assignment', ['bash:call.prefix-assignment'],
           'X=outer\nX=inner bash child.sh\nX=temp zz_probe "$X"\nzz_probe "$X"\n',
@@ -207,6 +273,17 @@ FIXTURES = [
           files={'run.sh': "c=$(printf '%s' 'zz_probe rt')\nbash -c \"$c\"\n"}, declare=['run.sh']),
     shell('cmd-shell-syntax-check', ['cmd:shell.syntax-check'], 'bash -n run.sh\n',
           files={'run.sh': 'zz_probe never\n'}),
+    # GitHub's default step shell (#838): its startup and errexit options change no command that runs.
+    shell('cmd-shell-github-default', ['cmd:shell.no-startup-files', 'cmd:shell.errexit-pipefail'],
+          "bash --noprofile --norc -eo pipefail -c 'cd sub; zz_probe inside'\n",
+          inline={'bash': ['cd sub; zz_probe inside']}, files={'sub/file': ''}),
+    shell('cmd-shell-errexit-script', ['cmd:shell.errexit'], 'bash -e run.sh\n',
+          files={'run.sh': MADE + 'cd obj_fw\nzz_probe inside\n'}, variants=EITHER, statuses=[0, 1]),
+    shell('cmd-shell-errexit-inline', [], "bash -e -c 'cd sub; zz_probe inside'\n",
+          inline={'bash': ['cd sub; zz_probe inside']}, files={'sub/file': ''}),
+    shell('cmd-shell-github-default-runtime', [], 'bash run.sh\n', expect='residue',
+          files={'run.sh': "c=$(printf '%s' 'zz_probe rt')\nbash --noprofile --norc -eo pipefail -c \"$c\"\n"},
+          declare=['run.sh']),
     shell('cmd-wrapper-command', ['cmd:wrapper.command'],
           'zz_probe() { :; }\ncommand zz_probe via-command\ncommand -v zz_probe > /dev/null\nzz_probe via-function\n'),
     shell('cmd-wrapper-env', ['cmd:wrapper.env'], 'export Y=kept\nenv -u Y X=1 bash child.sh\n',
@@ -233,6 +310,13 @@ FIXTURES = [
     make('make-jobs', ['make:option.jobs'], 'all: a b\na: ; zz_probe a\nb: ; zz_probe b\n', run='make -j2\n'),
     make('make-silent', ['make:option.s', 'make:option.no-print-directory'], 'all: ; zz_probe quiet\n',
          run='make -s --no-print-directory\n'),
+    # Dry runs (#720's runner tests): a plain recipe line is printed, a `+` line and a $(MAKE) line still run,
+    # and the child make inherits -n; -p only prints the database.
+    make('make-dry-run', ['make:option.n', 'make:recipe.dry-run'],
+         'all:\n\tzz_probe printed-only\n\t+zz_probe forced\n\t$(MAKE) -C sub\n', run='make -n\n',
+         files={'sub/Makefile': 'all:\n\tzz_probe child-printed\n\t+zz_probe child-forced\n'}),
+    make('make-print-database', ['make:option.p', 'make:option.bundle'],
+         'all:\n\tzz_probe printed-only\n\t+zz_probe forced\n', run='make -np\n'),
     make('make-command-line', ['make:option.variable', 'make:variable.command-line'],
          'X = file\nall: ; zz_probe $(X)\n', run='make X=cmd\n'),
     make('make-recursive-flags', ['make:invocation.inherited-flags', 'make:variable.MAKE'],
@@ -243,6 +327,30 @@ FIXTURES = [
                               'make:assignment.+=', 'make:variable.reference'],
          'A = $(B)\nB = late\nC := $(B)\nB = later\nD ?= dflt\nE = e1\nE += e2\nall: ; zz_probe $(A) $(C) $(D) $(E)\n'),
     make('make-curdir', ['make:variable.CURDIR'], 'all: ; zz_probe $(CURDIR)\n'),
+    # `export NAME...` (tb/verilator/input_loopback_dp/Makefile): the recipe's shell sees each named value.
+    # $(eval $(call ...)) of a definition holding a rule (tb/verilator/tdm_render/Makefile).
+    # A definition of two lines used as one recipe (tb/verilator/milan_dp/Makefile): each line runs in its own shell.
+    make('make-recipe-lines', ['make:recipe-lines'], 'define TWO\nzz_probe one\nzz_probe two\nendef\nall:\n\t$(TWO)\n'),
+    # Under -n each expanded line's own `+` decides: the definition's forced line runs, its plain line prints (#838).
+    make('make-dry-run-recipe-lines', [],
+         'define TWO\nzz_probe printed-only\n+zz_probe forced\nendef\nall:\n\t$(TWO)\n', run='make -n\n'),
+    make('make-eval-rule', ['make:eval.text'],
+         'define R\n$(1):\n\tzz_probe $(1) $(2)\nendef\nall: one\n$(eval $(call R,one,x))\n'),
+    make('make-command-line-blank', ['make:option.variable.blank'], 'all:\n\t$(MAKE) -C sub X="a b"\n',
+         files={'sub/Makefile': 'all: ; zz_probe $(X)\n'}),
+    *(make('make-command-line-order-' + order, [], 'all: ; zz_probe "$$MAKEFLAGS"\n', run=invocation)
+      for order, invocation in (('az', "make 'A=a b' Z=z\n"), ('za', "make Z=z 'A=a b'\n"))),
+    make('make-repeated-target-flags', [], 'all: ; zz_probe "$$MAKEFLAGS"\n', run='make all\nmake -C . all\n'),
+    make('make-repeated-target-override-order', [], 'all: ; zz_probe "$$MAKEFLAGS"\n',
+         run='make A=a Z=z all\nmake Z=z A=a all\n'),
+    make('make-command-line-recursive-order', [], 'all: ; $(MAKE) leaf W=3 B=1\nleaf: ; zz_probe "$$MAKEFLAGS"\n',
+         run='make A=a Z=z A=b\n'),
+    make('make-command-line-leading-blank', [], 'all: ; zz_probe "$(A)" "$$MAKEFLAGS"\n', run="make 'A= a b'\n"),
+    make('make-command-line-exported-blank', [], 'all: ; zz_probe "$$MAKEFLAGS"\n', run="make 'X=a b'\n"),
+    make('make-prerequisite-space', ['make:prerequisite-escaped-space'],
+         'empty :=\nspace := $(empty) $(empty)\nfile := clock recipe.py\n'
+         'all: $(subst $(space),\\$(space),$(file))\n\tzz_probe "$<"\n', files={'clock recipe.py': ''}),
+    make('make-export', ['make:export'], 'X ?= one\nY = two\nall: ; zz_probe "$$X" "$$Y"\nexport X Y\n'),
     make('make-shell-status', ['make:variable.shell-status', 'make:function.shell'],
          'X := $(shell zz_probe parse-time)\nall: ; zz_probe $(.SHELLSTATUS)\n'),
     make('make-pattern-rule', ['make:pattern-rule', 'make:prerequisite-file', 'make:automatic.@',
@@ -487,12 +595,13 @@ ROUND7 = [
      {'variants': [{}, {'RM': '1'}], 'refusal': 'ambiguous shell directory'}),
     ('R639-7-F1-initializer', 'identical', {'bootstrap.sh': 'true\n', 'evilbootstrap.sh': EVIL},
      'X=evil\nf() { local X="$X"; bash "${X}bootstrap.sh"; }\nf\n', {}),
-    ('R639-7-F1-redeclared-local', 'identical', {}, 'f() { local X=first; local X; zz_probe "$X"; }\nf\n', {}),
+    ('R639-7-F1-redeclared-local', 'refused', {}, 'f() { local X=first; local X; zz_probe "$X"; }\nf\n',
+     {'refusal': 'ambiguous shell declaration'}),
     ('R639-7-F1-new-local', 'identical', {}, 'X=outer\nf() { local X; zz_probe "x$X"; }\nf\nzz_probe "$X"\n', {}),
     ('R639-7-F1-words-first', 'identical', {},
      'X=outer\nf() { local X=1 Y="$X"; zz_probe "$Y" "$X"; }\nf\nzz_probe "$X"\n', {}),
-    ('R639-7-F1-declare', 'identical', {}, 'X=outer\nf() { declare X="$X"; zz_probe "$X"; X=inner; }\nf\n'
-     'zz_probe "$X"\n', {}),
+    ('R639-7-F1-declare', 'refused', {}, 'X=outer\nf() { declare X="$X"; zz_probe "$X"; X=inner; }\nf\n'
+     'zz_probe "$X"\n', {'refusal': 'ambiguous shell declaration'}),
     ('R639-7-F1-nested-scope', 'identical', {},
      'X=outer\ng() { zz_probe "$X"; local X; zz_probe "y$X"; }\nf() { local X=mid; g; zz_probe "$X"; }\nf\n', {}),
     ('R639-7-F1-appending', 'refused', {}, 'f() { local X+=a; zz_probe "$X"; }\nf\n',

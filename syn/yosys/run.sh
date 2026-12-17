@@ -321,16 +321,31 @@ build_inventory() {
   )
 
   all_names=()
-  declare -gA spec_by_name=()
   for spec in "${tops[@]}"; do
     name="${spec%%|*}"
-    if [ "${spec_by_name[$name]+set}" = set ]; then
+    if contains_name "$name" "${all_names[@]}"; then
       echo "duplicate top in inventory: $name" >&2
       exit 2
     fi
     all_names+=("$name")
-    spec_by_name["$name"]="$spec"
   done
+}
+
+contains_name() {
+  local wanted="$1" entry
+  shift
+  for entry in "$@"; do
+    [ "$entry" != "$wanted" ] || return 0
+  done
+  return 1
+}
+
+# Set spec to the inventory row selected by its exact top name.
+find_spec() {
+  for spec in "${tops[@]}"; do
+    [ "${spec%%|*}" != "$1" ] || return 0
+  done
+  return 1
 }
 
 emit_record() {
@@ -343,11 +358,11 @@ emit_record() {
   # bash's own expansion of the array the gate synthesises, so a mutation of this
   # file either moves both consumers or fails both.
   if [ -n "$EMIT" ]; then
-    [ "${spec_by_name[$EMIT]+set}" = set ] || {
+    find_spec "$EMIT" || {
       echo "unknown top: $EMIT" >&2
       exit 2
     }
-    emit_spec="${spec_by_name[$EMIT]}"
+    emit_spec="$spec"
     printf 'top=%s\n' "$EMIT"
     for emit_d in "${DEFINES[@]}"; do printf 'define=%s\n' "$emit_d"; done
     while IFS= read -r emit_d; do printf 'incdir=%s\n' "$emit_d"; done \
@@ -369,17 +384,15 @@ select_tops() {
 
   selected_names=()
   if [ "${#REQUESTED_TOPS[@]}" -gt 0 ]; then
-    declare -gA requested_seen=()
     for name in "${REQUESTED_TOPS[@]}"; do
-      [ "${spec_by_name[$name]+set}" = set ] || {
+      contains_name "$name" "${all_names[@]}" || {
         echo "unknown top: $name" >&2
         exit 2
       }
-      [ "${requested_seen[$name]+set}" != set ] || {
+      if contains_name "$name" "${selected_names[@]}"; then
         echo "duplicate --top: $name" >&2
         exit 2
-      }
-      requested_seen["$name"]=1
+      fi
       selected_names+=("$name")
     done
     shard_index=0
@@ -446,7 +459,7 @@ cache_lookup() {
   # Verified hit: prints cells=N and returns 0. Miss: 1. A present entry
   # that fails the hit rule: 2, with the reason on stderr; the caller treats
   # 1 and 2 alike (the top runs) and only the wording differs.
-  local seed_args=()
+  local -a seed_args=()
   [ -z "$CACHE_SEED" ] || seed_args=(--seed "$CACHE_SEED")
   python3 "$R/syn/yosys/result_cache.py" lookup --dir "${CACHE:-$TMP/no-cache}" \
     "${seed_args[@]}" \
@@ -543,7 +556,7 @@ run_tops() {
   pass=0
   fail=0
   for name in "${selected_names[@]}"; do
-    spec="${spec_by_name[$name]}"
+    find_spec "$name" || return 2
     top="${spec%%|*}"
     srcs="${spec#*|}"
     inc="$(inc_flags_for "$top")"

@@ -5,6 +5,7 @@
 
 Templates retain the ordered commands and setup. The generator schedules existing
 steps, assigns receipt identifiers and adds a fail-closed public aggregate.
+Run python3 scripts/ci_gate_workflows.py --check locally.
 """
 
 from __future__ import annotations
@@ -29,9 +30,11 @@ TEMPLATES = {name: ".github/ci-templates/" + name + ".yml"
 #: 479 s) and the two contract gates (373 s and 109 s) take worker 3, the saved-state writer (603 s) worker 4.
 #: By the policy table's component-maxima rule (docs/testing/CI_WORKFLOWS.md: each step's largest window, setup
 #: included), worker 3 projects at 1237 s, 961 s of those steps and 276 s of setup, and docs-gates-1, which no
-#: move here touches, stays at 1302 s.
+#: move here touches, stays at 1302 s. The datapath leg runner tests (#720) take worker 4, the lightest: at most
+#: 607 s over the runs after #1019, against worker 0's 653 s.
 DOCS_WORKERS = {"Compiler-absent firmware controls": 3, "Saved-state writer gate": 4,
-                "CI event and SHA contract gate": 3, "Local act runner contract gate": 3}
+                "CI event and SHA contract gate": 3, "Local act runner contract gate": 3,
+                "Datapath leg runner tests": 4}
 #: The one template step per workflow whose driver command is divided by its
 #: measured gate legs (scripts/ci_builder_legs.py), and the worker each leg
 #: runs on: the docs legs beside the contract gates, the elaboration legs
@@ -517,6 +520,15 @@ def metadata_worker(name: str) -> int:
     return BUILDER_WORKERS[name][legs.pop()]
 
 
+#: Reviewed releases used by the hosted docs jobs, including generated setup and receipt steps.
+DOCS_ACTION_COMMITS = {
+    "actions/cache@v4": "0057852bfaa89a56745cba8c7296529d2fc39830",  # v4.3.0
+    "actions/checkout@v4": "11d5960a326750d5838078e36cf38b85af677262",  # v4.4.0
+    "actions/download-artifact@v4": "d3f86a106a0bac45b974a628896c90dbdf5c8093",  # v4.3.0
+    "actions/upload-artifact@v4": "ea165f8d65b6e75b540449e92b4886f43607fa02",  # v4.6.2
+}
+
+
 def generate(name: str, template: dict) -> dict:
     """Add runtime collection after deriving the unchanged gate schedule."""
     from ci_runtime_workflows import generate as runtime_workflows
@@ -525,6 +537,12 @@ def generate(name: str, template: dict) -> dict:
     result = runtime_workflows(name, builder_caches(name, install_workflows(gate_graph(name, template))))
     if name == "rtl-fast":
         bind_fast_tool_key(result)
+    if name == "docs":
+        for job in result["jobs"].values():
+            for step in job.get("steps", []):
+                if "uses" in step:
+                    action = step["uses"]
+                    step["uses"] = action.split("@")[0] + "@" + DOCS_ACTION_COMMITS[action]
     check_inventory_dependencies(result)
     return result
 

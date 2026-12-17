@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Exercise generated gate scheduling and fail-closed aggregate evidence."""
+"""Exercise generated gate scheduling and fail-closed aggregate evidence.
+
+Run python3 scripts/ci_gate_workflows_selftest.py."""
 
 import copy
 import hashlib
@@ -20,7 +22,8 @@ from collections.abc import Callable
 import ci_builder_legs
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
 from ci_gate_receipts import Collected, StepContext, record, verify
-from ci_gate_workflows import CARRIERS, ROOT, case_inventory, generate, load_template, setup, worker_id, worker_legs
+from ci_gate_workflows import (CARRIERS, DOCS_ACTION_COMMITS, ROOT, case_inventory, generate, load_template,
+                               setup, worker_id, worker_legs)
 from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_budget_step
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
 from ci_gate_workflows import LITEX_SPLIT, gate_graph
@@ -72,7 +75,8 @@ def scheduling_controls() -> None:
     assert [case["name"] for case in cases if case["leg"] == 2] == [leg.format(1)]
     assert [case["name"] for case in cases if case["leg"] == 3] == [
         "Compiler-absent firmware controls", "CI event and SHA contract gate", "Local act runner contract gate"]
-    assert [case["name"] for case in cases if case["leg"] == 4] == ["Saved-state writer gate"]
+    assert [case["name"] for case in cases if case["leg"] == 4] == [
+        "Saved-state writer gate", "Datapath leg runner tests"]
     assert worker_legs("docs", docs) == [0, 1, 2, 3, 4]
     assert builder_command("docs", docs)[2:] == ["--require-rv32"]
     assert builder_command("elaborate", load_template(ROOT, "elaborate"))[2:] == [
@@ -518,6 +522,9 @@ def case_step_controls(name: str, case: dict, generated: dict, original: dict) -
     assert len(owned) == 1
     body = copy.deepcopy(owned[0])
     del body["id"]
+    if name == "docs" and "uses" in original:
+        release = original["uses"]
+        original = {**original, "uses": release.split("@")[0] + "@" + DOCS_ACTION_COMMITS[release]}
     if "builder" not in case:
         assert body == original
         return
@@ -549,8 +556,42 @@ def retention_controls(name: str, generated: dict, cases: list[dict], legs: list
     litex_legs.worker_controls(name, generated, cases, legs)
 
 
+def docs_publication_controls() -> None:
+    """Published steps pin every action. Scheduling prose identifies members by role."""
+    for path, invocation in (
+        ("scripts/ci_shell_builtins.py", "ci_differential.py --run"),
+        ("tb/verilator/milan_dp/sim_pool_fixture.py", "scripts/run_sim_pool_tests.sh"),
+    ):
+        header = ast.get_docstring(ast.parse((ROOT / path).read_text()))
+        assert header and invocation in header, path
+    workflow = generate("docs", load_template(ROOT, "docs"))
+    for job in workflow["jobs"].values():
+        for step in job.get("steps", []):
+            if "uses" in step:
+                assert re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
+    gate, = (step["run"] for job in workflow["jobs"].values() for step in job.get("steps", [])
+             if step.get("name") == "CI command-table gate")
+    assert gate.index("ci_command_table_pins.py --list") < gate.index("ci_tool_inventory.py --check")
+    policy = (ROOT / "docs/testing/CI_WORKFLOWS.md").read_text()
+    breakdown = policy.split("The legs hold ", 1)[1].split("\n\n", 1)[0]
+    assert not re.search(r"\btest_\w+", breakdown), breakdown
+    for start, end in (('`LARGEST` the legs hold', 'restored.'),
+                       ('component-maxima rule its slowest worker', '2411.')):
+        projection = policy.split(start, 1)[1].split(end, 1)[0]
+        assert not re.search(r'\b(?:verilator|litex|milan_dp|test_\w+)\b', projection, re.I), projection
+    guide = (ROOT / "tb/verilator/milan_dp/README.md").read_text()
+    usage = guide.split("Run one suite invocation per working directory.", 1)[1]
+    examples = usage.split("```sh", 1)[1].split("```", 1)[0]
+    assert "scripts/run_sim_pool_tests.sh" in examples.splitlines(), examples
+    assert not re.search(r"\b(?:verilator|milan_dp|test_\w+)\b|--control\s+\S+", examples, re.I), examples
+    template = (ROOT / ".github/ci-templates/docs.yml").read_text()
+    comment = template.split("# CI command-table gate", 1)[1].split("- name:", 1)[0]
+    assert not re.search(r"\bshfmt\b|\w+\.py\b", comment), comment
+
+
 def main() -> int:
     """Drive the production generator and verifier with independent planted losses."""
+    docs_publication_controls()
     inventory_controls()
     scheduling_controls()
     fast_tool_controls()

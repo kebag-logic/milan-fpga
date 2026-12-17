@@ -182,7 +182,7 @@ P  = $(RTL_DIR)/ieee8021as/ptp_timestamp
 # inputs used to carry it by hand, each naming another as authoritative, and all
 # four went stale together the moment the pin moved. The parent's own two files
 # stay explicit: they are this repository's, not the submodule's.
-PP_DERIVED := $(shell python3 $(CURDIR)/../../../scripts/pp_srcs.py --prefix $(PP_DIR))
+PP_DERIVED := $(shell python3 "$(CURDIR)/../../../scripts/pp_srcs.py" --prefix "$(PP_DIR)")
 # TAKE THE STATUS. $(shell) discards it, so the generator's refusal to emit an
 # empty list does not cross the process boundary on its own: without this the
 # submodule half simply vanishes from PP_SRCS and make carries on to build a
@@ -628,8 +628,12 @@ ax1x1: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 # feeds the ROM generator, the -G that builds the gateware and the -D that
 # tells the harness what it is driving. The recipe is run by its path, so no
 # package on PYTHONPATH can stand in for it.
-CLOCK_RECIPE = ../nvm_capture_cpu/recipe.py
-AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' $(CLOCK_RECIPE))
+CLOCK_RECIPE = $(CURDIR)/../nvm_capture_cpu/recipe.py
+empty :=
+space := $(empty) $(empty)
+# Make splits prerequisites before the shell sees them. Escape spaces in this one filename.
+CLOCK_PREREQUISITE = $(subst $(space),\$(space),$(CLOCK_RECIPE))
+AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' "$(CLOCK_RECIPE)")
 # TAKE THE STATUS, as for pp_srcs.py above: without it an unreadable recipe
 # elaborates MILAN_CLK_FREQ_HZ from an empty string.
 ifneq ($(.SHELLSTATUS),0)
@@ -641,7 +645,7 @@ AX_GPTP_FLAGS = $(subst --build -j $(VERILATOR_JOBS),--build -j $(AX_GPTP_JOBS),
 # Model-preserving compiler optimization; physical clocks and timers stay above.
 # Three-thread measurements did not establish a safe PR-shard budget.
 AX_GPTP_FLAGS += -O3 --threads 1 -CFLAGS "-O3 -Wall -Wextra"
-gptp_ax1x1_ucode.hex: $(GPTP_DIR)/ucode/gen_gptp_ucode.py Makefile $(CLOCK_RECIPE)
+gptp_ax1x1_ucode.hex: $(GPTP_DIR)/ucode/gen_gptp_ucode.py Makefile $(CLOCK_PREREQUISITE)
 	python3 $< --clk-hz $(AX_GPTP_HZ) --mac 0x024b4c4b4c01 --p1 248 -o $@
 
 ax1x1gptp-aemi:

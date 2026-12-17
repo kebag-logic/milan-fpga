@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Resolve the censused Make subset without running make or shell commands."""
+"""Resolve the censused Make subset without running make or shell commands.
+
+Run python3 scripts/ci_tool_inventory.py --check."""
 
 from pathlib import Path
 import glob
@@ -19,7 +21,7 @@ NO_BUILTIN_RULES = 'MAKEFLAGS += -r'
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_-]*')  # GNU Make also accepts `-` within a name.
 #: Flags make passes to a child through MAKEFLAGS that the walker reads: silent, dry run,
 #: always remake, no built-in rules and print directory. Others refuse.
-LETTERS = set('sBnrw')
+LETTERS = set('sBnprw')
 #: Variables make itself sets in a recipe's environment.
 MAKE_EXPORTS = {'MAKEFLAGS', 'MAKELEVEL', 'MFLAGS'}
 
@@ -28,10 +30,19 @@ class MakeFlags(str):
     """The MAKEFLAGS a make passes to its recipes, with the flags and variables it encodes."""
 
     def __new__(cls, letters: frozenset, overrides: dict) -> 'MakeFlags':
-        variables = ' '.join(f'{key}={value}' for key, value in sorted(overrides.items()))
-        text = ''.join(sorted(letters)) + (' -- ' + variables if variables else '')
+        def escaped(value: str) -> str:
+            """Quote the blanks GNU Make escapes when exporting an override."""
+            return re.sub(r'([ \t])', r'\\\1', value)
+        # The reference prepends each distinct override. A recursive invocation reads that wire order.
+        exported = dict(reversed(overrides.items()))
+        variables = ' '.join(f'{key}={escaped(value)}' for key, value in exported.items())
+        text = ''.join(sorted(letters - {'--no-print-directory'}))
+        if '--no-print-directory' in letters:
+            text += ' --no-print-directory'
+        if variables:
+            text += ' -- ' + variables
         result = super().__new__(cls, text)
-        result.letters, result.overrides = frozenset(letters), dict(overrides)
+        result.letters, result.overrides = frozenset(letters), exported
         return result
 
 
@@ -48,6 +59,8 @@ def inherited_flags(value: str | None, where: str) -> tuple[frozenset, dict]:
     letters = set(words[0]) if words and not words[0].startswith('-') else set()
     if letters - LETTERS or any(not re.fullmatch(r'--no-print-directory', w) for w in words[1 if letters else 0:]):
         raise Refusal(f'unmodelled MAKEFLAGS {value!r} at {where}')
+    if '--no-print-directory' in words:
+        letters.add('--no-print-directory')
     overrides = {}
     for word in tail.split():
         if '=' not in word or '\\' in word:
@@ -184,6 +197,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
     if dynamic(level) or not level.isdigit():
         raise Refusal(f'unmodelled MAKELEVEL {level!r} at {where}')
     runtime_directory = any(directory.is_relative_to(p) for p in audit.runtime_directories)
+    print_directory = int(level) > 0
     rest = iter(words[1:])
     for token in rest:
         if token in ('-C', '--directory', '-f', '--file'):
@@ -192,6 +206,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
                 raise Refusal(f'missing make option operand at {where}')
             audit.shape('make:option.' + ('directory' if token in ('-C', '--directory') else 'file'), where)
             if token in ('-C', '--directory'):
+                print_directory = True
                 runtime_directory |= dynamic(value)
                 directory = directory / value
             else:
@@ -203,6 +218,7 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
             value = token.split('=', 1)[1] if '=' in token else token[2:]
             audit.shape('make:option.' + ('directory' if token.startswith(('-C', '--directory=')) else 'file'), where)
             if token.startswith(('-C', '--directory=')):
+                print_directory = True
                 runtime_directory |= dynamic(value)
                 directory = directory / value
             else:
@@ -219,17 +235,28 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
                 re.fullmatch(r'-j\$\{\w+\}', token) and dynamic(token) and not isinstance(token, Fields)):
             # A quoted runtime job count is one argument: make reads it as the count, never as options.
             audit.shape('make:option.jobs', where)
-        elif token in ('-s', '--no-print-directory', '-n', '-B'):
+        elif token in ('-s', '--no-print-directory', '-n', '-p', '-B'):
+            # -p prints the rule database and then runs as usual, so it changes no command that runs.
             audit.shape(f'make:option.{token.lstrip("-")}', where)
-            letters |= {token[1]} if len(token) == 2 else set()
+            letters.add(token[1] if len(token) == 2 else token)
+        elif re.fullmatch(r'-[sBnp]{2,}', token):
+            # A bundle of flags that take no operand, as make reads `-np`: each letter as if given alone.
+            audit.shape('make:option.bundle', where)
+            for letter in token[1:]:
+                audit.shape(f'make:option.{letter}', where)
+                letters.add(letter)
         elif token.startswith('-'):
             raise Refusal(f'unsupported make option {token!r} at {where}')
         elif re.match(r'^\w+=', token):
             key, value = token.split('=', 1)
+            value = value.lstrip(' \t')
             if key in SENSITIVE or key in UNMODELLED:
                 raise Refusal(f'uncensused Make override {key!r} at {where}')
-            if not dynamic(token) and re.search(r'[$\\\s]', value):
+            if not dynamic(token) and re.search(r'[$\\]', value):
                 raise Refusal(f'unmodelled Make command-line value for {key!r} at {where}')
+            if not dynamic(token) and re.search(r'\s', value):
+                # A blank inside the value: a child make receives it whole, as the walker passes it (#838).
+                audit.shape('make:option.variable.blank', where)
             audit.shape('make:option.variable', where)
             overrides[key] = Runtime(value) if dynamic(token) else value
         else:
@@ -249,6 +276,8 @@ def invocation(audit: object, words: list[str], where: str, directory: Path) -> 
     if not path.resolve().is_relative_to(audit.root):
         raise Refusal(f'Makefile outside source tree at {where}')
     audit.shape('make:invocation' + ('.inherited-flags' if 'MAKEFLAGS' in audit.exported_env else ''), where)
+    if print_directory and not {'s', '--no-print-directory'} & letters:
+        letters.add('w')
     audit.makefile(path, targets, overrides, directory, (frozenset(letters), int(level)))
 
 
@@ -486,6 +515,9 @@ class Makefile:
         if name == 'wildcard':
             return ' '.join(p for pattern in ','.join(args).split()
                             for p in sorted(glob.glob(pattern, root_dir=self.directory)))
+        if name == 'subst' and len(args) == 3 and args[:2] == [' ', '\\ ']:
+            self.shape('prerequisite-escaped-space')
+            return args[2].replace(' ', '\\ ')
         if any('\\' in arg for arg in args[:2]) and name in ('subst', 'patsubst', 'filter', 'filter-out'):
             raise Refusal(f'unmodelled escaped Make pattern at {self.where}')
         if name == 'subst' and len(args) == 3 and args[0]:
@@ -511,11 +543,23 @@ class Makefile:
             self.reading = False
 
     def evaluate(self, text: str, seen: frozenset[str]) -> str:
-        """`$(eval)` while make reads its makefile: the expanded text must be one literal assignment."""
+        """`$(eval)` while make reads its makefile: one literal assignment, or the lines of rules and recipes."""
         if not self.reading:
             raise Refusal(f'unmodelled Make eval outside a parse-time line at {self.where}')
         line = self.expand(text, seen)
-        if dynamic(line) or '\x01' in line or '\n' in line or not (assignment := self.classify(line)):
+        if dynamic(line) or '\x01' in line:
+            raise Refusal(f'unmodelled Make eval text {text!r} at {self.where}')
+        if '\n' in line:
+            # `$(eval $(call NAME,...))` of a definition that holds rules and recipes: make reads the expanded
+            # text as makefile lines, so the walker reads it with the same reader (#838).
+            self.shape('eval.text')
+            saved = self.line
+            try:
+                self.parse_text(line)
+            finally:
+                self.line = saved
+            return ''
+        if not (assignment := self.classify(line)):
             raise Refusal(f'unmodelled Make eval text {text!r} at {self.where}')
         if assignment[0] in SENSITIVE or assignment[0] in UNMODELLED or '$' in assignment[2]:
             raise Refusal(f'unmodelled Make eval assignment {line!r} at {self.where}')
@@ -622,6 +666,15 @@ class Makefile:
             raise Refusal(f'non-canonical Make assignment {line.strip()!r} at {self.where}')
         return name, operator, line[end:].lstrip(' \t')
 
+    def prerequisites(self, text: str) -> list[str]:
+        """Split rule prerequisites on whitespace, preserving a backslash-quoted space in a filename."""
+        expanded = self.expand(text)
+        if '\\' not in expanded:
+            return expanded.split()
+        if re.search(r'\\(?! )', expanded):
+            raise Refusal(f'unmodelled escaped Make prerequisite at {self.where}')
+        return [word.replace('\\ ', ' ') for word in re.findall(r'(?:\\ |[^\s])+', expanded)]
+
     def rule(self, line: str) -> list[str]:
         """Record one canonical rule; target-specific values must be literal and plain."""
         colon = top_level(line, ':')
@@ -650,7 +703,7 @@ class Makefile:
                 raise Refusal(f'unsupported Make grouped or archive target {name!r} at {self.where}')
             if self.first is None and name != '.PHONY' and '%' not in name:
                 self.first = name
-            resolved = self.expand(dependencies).split()
+            resolved = self.prerequisites(dependencies)
             if name == '.PHONY':
                 self.shape('phony')
                 self.phony.update(resolved)
@@ -700,13 +753,28 @@ class Makefile:
         for target in targets:
             self.target_variables.setdefault(target, {})[name] = value
 
+    def exported_names(self, words: list[str], line: str) -> bool:
+        """Whether `line` is `export NAME...`, which passes each named variable to every recipe at its value when the
+        recipe runs, wherever the line stands. `export` alone and `export NAME = value` stay refused (#838)."""
+        names = words[1:]
+        if words[0] != 'export' or not names or not all(re.fullmatch(r'[A-Za-z_]\w*', name) for name in names):
+            return False
+        if set(names) & (SENSITIVE | UNMODELLED):
+            raise Refusal(f'uncensused Make export {line!r} at {self.where}')
+        self.shape('export')
+        self.environment.update(names)
+        return True
+
     def parse(self) -> None:
-        """Classify every logical line by make's own reading; refuse non-canonical spellings."""
+        """Classify every logical line of the Makefile by make's own reading."""
+        self.parse_text(self.path.read_text())
+
+    def parse_text(self, text: str) -> None:
+        """Classify every logical line of `text` by make's own reading; refuse non-canonical spellings."""
         current = []
         definition = None
         condition_depth = 0
         body = []
-        text = self.path.read_text()
         for self.line, physical in logical_lines(text, self.relative):
             first = physical[0]
             if definition is not None:
@@ -721,10 +789,10 @@ class Makefile:
                 continue
             if first.startswith('\t') and current:
                 self.shape('recipe-line')
-                # Make expands every tab-led line of a rule, comments included.
+                # Make expands every tab-led line, comments included; prefixes stay until it runs (-n runs `+` lines).
                 recipe = '\n'.join([physical[0][1:], *(p.removeprefix('\t') for p in physical[1:])])
                 for target in current:
-                    self.rules[target][1].append((self.line, recipe.lstrip(' \t@+-')))
+                    self.rules[target][1].append((self.line, recipe))
                 continue
             joined = condensed(physical)
             line = uncommented(joined, self.where)
@@ -770,6 +838,8 @@ class Makefile:
                 self.expansion_line(stripped)
                 continue
             words = stripped.split()
+            if self.exported_names(words, stripped):
+                continue
             if words[0] in ('include', '-include', 'sinclude', 'override', 'export', 'unexport', 'undefine',
                             'private', 'vpath', 'load', '-load', 'endef'):
                 raise Refusal(f'unsupported Make construct {stripped!r} at {self.where}')
@@ -877,10 +947,11 @@ class Makefile:
                 lines = recipe_lines(self.expand(recipe).replace('\x01', '$'))
                 if len(lines) > 1:
                     self.shape('recipe-lines')
-                # Under -n make prints a line instead of running it, unless it names $(MAKE) or starts with +.
-                runs = 'n' not in self.letters or re.search(r'\$[({]MAKE[)}]', recipe) or \
-                    recipe.lstrip(' \t@-').startswith('+')
+                # Under -n make prints a line instead of running it, unless the recipe line names $(MAKE) or
+                # starts with +, or the expanded line does: a definition's own `+` line runs too (#838).
+                forced = re.search(r'\$[({]MAKE[)}]', recipe) or recipe.lstrip(' \t@-').startswith('+')
                 for command in lines:
+                    runs = 'n' not in self.letters or forced or command.lstrip(' \t@-').startswith('+')
                     self.shape('recipe' if runs else 'recipe.dry-run')
                     self.audit.inspecting += not runs
                     try:
@@ -893,8 +964,8 @@ class Makefile:
 
     def walk(self, targets: list[str] | None) -> None:
         """Audit all suite recipes or the requested target closure."""
-        key = (self.relative, str(self.directory), tuple(targets or []), targets is None,
-               tuple(sorted((k, v, dynamic(v)) for k, v in self.overrides.items())), self.audit.incoming_state())
+        key = (self.relative, str(self.directory), tuple(targets or []), targets is None, self.letters, self.level,
+               tuple((k, v, dynamic(v)) for k, v in self.overrides.items()), self.audit.incoming_state())
         if key in self.audit.seen:
             return
         self.audit.seen.add(key)

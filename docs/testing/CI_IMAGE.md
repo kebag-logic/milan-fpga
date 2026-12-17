@@ -198,6 +198,31 @@ Background statements, alternate workflow shells and interpreter overrides refus
 Make defaults respect exported environment values and command-line overrides.
 Unexported shell assignments remain outside Make's environment.
 
+The census admits `exec`, `compile` and `__import__` beside `eval` (#838).
+Admitting a builtin admits its syntax only.
+The walker still counts each of the four as runtime execution.
+So a script calling one is refused unless the table declares it, with its reason.
+The end-station builder validates the arithmetic in its reset statement before evaluation.
+The cancellation harness imports a module by literal name. The builder test evaluates a C integer
+expression without identifiers or builtins. The reason on each row describes that operation.
+
+A script digest records a review. The inventory checker refuses changed bytes. Review the
+script's class and reason before using the [pin editor](../../scripts/ci_command_table_pins.py).
+Its listing reports every stale or missing row, including scripts the workflow no longer reaches.
+The editor can add a reviewed script, refresh its digest, revise its reason or drop a missing entry.
+Each entry names a canonical relative path that resolves inside the checkout.
+
+The docs job lists all stale pins before walking the workflows. It then verifies the differential
+receipt against the walker, its fixtures, the policy files copied into each fixture and the locked image manifest.
+
+The reference fixtures exercise the default workflow shell, child shells running with errexit, and
+directory changes whose failure would stop the child. Build-recipe fixtures cover dry runs,
+forced recipe lines, multiline definitions, exported variables and spaces in command-line overrides.
+The shell fixtures exercise array keys, local declarations, conditional types and whole-variable
+removal. Indexed subscripts accept decimal digits. An associative key accepts literal letters,
+digits, underscores, dots and hyphens. This rule
+requires an associative declaration on every path reaching the operation.
+
 ### Differential census
 
 The accepted language is a closed census of construct shapes.
@@ -218,7 +243,9 @@ Runtime residue in a declared script may cover what the walker leaves unresolved
 Detection shapes must refuse an undeclared program the real tool shows executing.
 
 [`differential-receipt.json`](../../ci/image/differential-receipt.json) records every outcome.
-It binds the walker sources, the fixtures and the census shapes.
+It binds the walker sources, the fixtures, the full census, the command table, the source lock and the build defaults. The recorded image must match the locked manifest.
+The walker sources are the modules `BOUND` names in `scripts/ci_command_table.py`.
+Among them, [`ci_shell_builtins.py`](../../scripts/ci_shell_builtins.py) holds `read`, `unset` and `shift` (#838).
 Generation refuses a receipt measured at another walker.
 A shape is accepted only through its focus fixture meeting its expectation.
 Any other shape refuses by name before generation.
@@ -298,7 +325,7 @@ A simple macro's value is not expanded again.
 `$(shell)` sees make's starting environment.
 A recipe sees `MAKEFLAGS` and `MAKELEVEL` as make sets them.
 Its flags and command-line variables reach a child make only through `MAKEFLAGS`.
-Under `-n` only lines naming `$(MAKE)` or starting with `+` run.
+Under `-n` only lines naming `$(MAKE)` or starting with `+`, before or after expansion, run.
 [`make-builtins.json`](../../ci/image/make-builtins.json) records the image's built-in rules and defaults.
 [`make_builtins.py`](../../ci/image/make_builtins.py) regenerates it inside the image:
 

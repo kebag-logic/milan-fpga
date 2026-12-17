@@ -5,7 +5,7 @@
 member, a stale measurement and an over-budget leg; a union that refuses a dropped, duplicated,
 failed, skipped or moved simulation by name; and generated legs that run the template's own step.
 
-ci_gate_workflows_selftest.py runs these controls in the hosted "CI scheduling and evidence controls" step.
+Run locally with python3 scripts/ci_gate_workflows_selftest.py.
 """
 
 import copy
@@ -16,9 +16,10 @@ from unittest.mock import patch
 import ci_litex_legs
 from ci_litex_legs import LARGEST, LEG_BUDGET, LEGS, SECONDS, partition, union
 import ci_builder_legs
-from ci_gate_workflows import (BUILDER_CACHES, BUILDER_WORKERS, CARRIERS, LITEX_COMMAND, LITEX_SPLIT, LITEX_WORKERS,
-                               METADATA_STEPS, ROOT, VERILATOR_SETUP, builder_caches, gate_graph, generate,
-                               litex_leg_step, load_template, metadata_worker, worker_id)
+from ci_gate_workflows import (BUILDER_CACHES, BUILDER_WORKERS, CARRIERS, DOCS_ACTION_COMMITS, LITEX_COMMAND,
+                               LITEX_SPLIT, LITEX_WORKERS, METADATA_STEPS, ROOT, VERILATOR_SETUP,
+                               builder_caches, gate_graph, generate, litex_leg_step, load_template,
+                               metadata_worker, worker_id)
 
 
 #: The builders' shared caches, the CPU metadata steps and the worker that carries them, named here rather than
@@ -195,7 +196,9 @@ def aggregate_controls(name: str, generated: dict) -> None:
     job = generated["jobs"][CARRIERS[name]]
     checkout = job["steps"][0]
     assert job["timeout-minutes"] == 3, (name, job["timeout-minutes"])
-    assert checkout["uses"] == "actions/checkout@v4", (name, checkout)
+    release = "actions/checkout@v4"
+    expected_checkout = "actions/checkout@" + DOCS_ACTION_COMMITS[release] if name == "docs" else release
+    assert checkout["uses"] == expected_checkout, (name, checkout)
     # Its full-history fetch reached the limit in run 41678609075 (#737).
     expected = None if name == "elaborate" else {"fetch-depth": 0}
     assert checkout.get("with") == expected, (name, checkout)

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Classify literal CI commands against a closed, reviewed command table."""
+"""Classify literal CI commands against a closed, reviewed command table.
+
+Run python3 scripts/ci_tool_inventory.py --check."""
 
 from __future__ import annotations
 
@@ -17,9 +19,8 @@ import shlex
 TABLE = Path('ci/image/command-table.json')
 RECEIPT = Path('ci/image/differential-receipt.json')
 #: The walker sources and fixtures a differential receipt is bound to.
-BOUND = ('ci_command_table.py', 'ci_python_walk.py', 'ci_shell_walk.py', 'ci_make_walk.py', 'ci_syntax.py',
-         'ci_tool_inventory.py',
-         'ci_differential.py', 'ci_differential_fixtures.py')
+BOUND = ('ci_command_table.py', 'ci_python_walk.py', 'ci_shell_walk.py', 'ci_shell_builtins.py', 'ci_make_walk.py',
+         'ci_syntax.py', 'ci_tool_inventory.py', 'ci_differential.py', 'ci_differential_fixtures.py')
 #: Only the differential harness walks without the census gate, to measure each fixture.
 GATE = True
 class Refusal(ValueError):
@@ -69,8 +70,9 @@ def _normpath(value: str) -> str:
 
 
 def normalize(value: str, root: Path) -> str:
-    """Replace leading path components, including compiler include operands."""
-    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+))' + re.escape(str(root)) + r'(?=/|$)'
+    """Replace leading path components, including compiler include operands and a quoted or assigned value
+    (`-GNAME="<checkout>/file"`), so no table form holds the host's checkout location (#838)."""
+    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+)|(?<=[="\']))' + re.escape(str(root)) + r"(?=[/'\"]|$)"
     result = re.sub(pattern, lambda match: match[1] + '${CHECKOUT}', value)
     return Runtime(result) if isinstance(value, Runtime) else result
 
@@ -107,12 +109,28 @@ def word(value: dict) -> str:
     raise Refusal(f'unsupported shell word node {kind!r}')
 
 
-def binding(census: dict) -> str:
-    """Identify the walker, its fixtures and the census shapes a differential receipt measured."""
+# Inputs copied from the checkout into every differential fixture.
+FIXTURE_INPUTS = ('command-table.json', 'sources.lock.json', 'syntax-census.json', 'make-builtins.json')
+
+
+def binding(root: Path) -> str:
+    """Identify the walker, its fixtures and the complete census a differential receipt measured."""
     here = Path(__file__).resolve().parent
     files = {name: hashlib.sha256((here / name).read_bytes()).hexdigest() for name in BOUND}
-    return hashlib.sha256(json.dumps({'files': files, 'shapes': census.get('shapes', {})},
+    inputs = {name: sha256(root / 'ci/image' / name) for name in FIXTURE_INPUTS}
+    return hashlib.sha256(json.dumps({'files': files, 'inputs': inputs},
                                      sort_keys=True).encode()).hexdigest()
+
+
+def receipt_error(root: Path, receipt: dict) -> str | None:
+    """Validate the semantic inputs and reference image shared by both receipt consumers."""
+    lock = json.loads((root / 'ci/image/image.lock.json').read_text())
+    digest = lock['image_digest']
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest) or receipt.get('image') != digest:
+        return 'differential receipt image differs from the locked manifest'
+    if receipt.get('binding') != binding(root):
+        return 'differential receipt does not match the walker, fixtures and fixture inputs'
+    return None
 
 
 def shell_tree(source: str, parser: Path, dialect: str = 'bash') -> dict:
@@ -167,9 +185,8 @@ class Audit(PythonWalk):
         receipt_path = root / RECEIPT
         receipt = json.loads(receipt_path.read_text())
         self.inputs[str(RECEIPT)] = sha256(receipt_path)
-        if receipt.get('binding') != binding(self.census):
-            raise Refusal('differential receipt does not match the walker, fixtures and census shapes; '
-                          'run the differential harness in the image')
+        if error := receipt_error(root, receipt):
+            raise Refusal(error)
         results = receipt.get('fixtures', {})
         # Resolution shapes resolve identically or as located residue; detection shapes refuse
         # an undeclared program the real tool shows executing.
@@ -192,7 +209,7 @@ class Audit(PythonWalk):
         reads a script, and `isolated` for a `python3 -I` program.
         """
         module, isolated = kind == 'module', kind == 'isolated'
-        dialect = kind if kind in ('bash', 'sh') else 'bash'
+        dialect = kind if kind in ('bash', 'sh', 'bash -e', 'sh -e') else 'bash'
         if name in self.installed_scripts:
             self.script(self.installed_scripts[name], where, self.root)
             return
@@ -485,26 +502,39 @@ class Audit(PythonWalk):
         if len(rest) == 2 and rest[0] == '-n':
             self.shape('cmd:shell.syntax-check', where)
             return
-        if rest[:2] == ['-euo', 'pipefail']:
+        # GitHub's default step shell is `bash --noprofile --norc -eo pipefail {0}`. A shell run with -c is not
+        # interactive, so neither option changes what it reads at startup; -eo pipefail is errexit without nounset.
+        while rest[:1] in (['--noprofile'], ['--norc']):
+            self.shape('cmd:shell.no-startup-files', where)
+            rest = rest[1:]
+        dialect = 'bash' if Path(words[0]).name == 'bash' else 'sh'
+        errexit = rest[:2] in (['-eo', 'pipefail'], ['-euo', 'pipefail']) or rest[:1] == ['-e']
+        child = dialect + ' -e' if errexit else dialect
+        if rest[:2] == ['-eo', 'pipefail']:
+            self.shape('cmd:shell.errexit-pipefail', where)
             rest = rest[2:]
+        elif rest[:2] == ['-euo', 'pipefail']:
+            rest = rest[2:]
+        elif rest[:1] == ['-e']:
+            self.shape('cmd:shell.errexit', where)
+            rest = rest[1:]
         if rest[:1] == ['-c'] and len(rest) == 2 and isinstance(rest[1], Runtime):
             if not self.table['scripts'].get(where.split(':')[0]):
                 raise Refusal(f'undeclared runtime shell program at {where}')
             self.shape('cmd:shell.runtime-inline', where)
             self.residue.add(f'{where}: declared runtime shell program')
             return
-        dialect = 'bash' if Path(words[0]).name == 'bash' else 'sh'
         if rest[:1] == ['-c'] and len(rest) >= 2:
             self.shape(f'cmd:shell.inline.{dialect}', where)
             self.python_command([words[0], *rest[:2]], where, directory, {})
-            self.shell(rest[1], where, directory, dialect=dialect)
+            self.shell(rest[1], where, directory, dialect=child)
             return
         if not rest or rest[0].startswith('-'):
             raise Refusal(f'unclassified shell invocation at {where}: {shlex.join(words)}')
         if not str(rest[0]).endswith('.sh') and not isinstance(rest[0], Runtime):
             raise Refusal(f'unsupported script language {rest[0]!r} at {where}')
         self.shape(f'cmd:shell.script.{dialect}', where)
-        self.script(rest[0], where, directory, kind=dialect)
+        self.script(rest[0], where, directory, kind=child)
 
     def git_command(self, words: list[str], where: str, directory: Path | None, row: dict) -> None:
         """Require a complete positively classified Git argument form."""

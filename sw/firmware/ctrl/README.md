@@ -661,6 +661,16 @@ Two independent measurement fixtures survive the F3/F4 merge.
 `ctrl_srp_image.py` measures ADP/ACMP/MAAP/SRP with the entity-sized pool,
 verified bare-metal runtime archives and an 8192-byte stack reservation;
 see the [SRP recipe](srp/README.md#evidence).
+The runtime builder builds those archives with `ctrl_build.RV32_CODE_FLAGS`,
+the part of `RV32_FLAGS` that is not the firmware's own warnings, standard and
+macros (#723). The pinned SDK enables the stack protector by default. Built
+without `-fno-stack-protector`, `__umoddi3` needed `__stack_chk_guard`, and an
+image calling it did not link.
+The docs workflow checks the literal, ordered code-generation tuple and its uses in
+`test/`. Compile commands must take a whole tuple unless the gate lists their
+scope and reason in `COMPILES`. The control image's store compilation is one such
+exception. The gate separately checks the store's code-generation flags because its
+objects are linked into the control image.
 Neither fixture is a shipping or booted image, and neither connects the
 integrator's live stream, persistence and media owners completely.
 The split placement's booted image is the [target platform](plat/README.md)'s,
