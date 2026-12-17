@@ -84,6 +84,15 @@ CLASSIFIED_CONSUMERS = {
      "$(MCLK_GEN)/gen/adp_shape_defaults.svh"):
         "written by the builder from the #629 root suite's generated "
         "two-stream config (gen_mclk_shape.py) during the suite, never tracked",
+    ("ci/image/command-table.json",
+     "../../../configs/generated/endstation_arty_current/gen/adp_shape_defaults.svh"):
+        "a reviewed command's argument, relative to its suite's directory; the table opens no header",
+    ("ci/image/command-table.json",
+     "../../../configs/generated/endstation_ax7101_1x1_tdm8/gen/adp_shape_defaults.svh"):
+        "a reviewed command's argument, relative to its suite's directory; the table opens no header",
+    ("ci/image/command-table.json",
+     "../../../configs/generated/endstation_ax7101_8x8/gen/adp_shape_defaults.svh"):
+        "a reviewed command's argument, relative to its suite's directory; the table opens no header",
 }
 
 #: Repo-root-anchored prefixes: a reference starting with one of these is

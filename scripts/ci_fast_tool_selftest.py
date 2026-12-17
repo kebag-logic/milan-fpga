@@ -20,7 +20,7 @@ from collections.abc import Callable
 import ci_gate_workflows
 import ci_install_workflows
 import ci_runtime_workflows
-from ci_gate_workflows import ROOT, generate, gate_graph, load_template
+from ci_gate_workflows import ROOT, derive, gate_graph, load_template
 from ci_gate_workflows import FAST_AGGREGATE, FAST_TOOL_CONSUMER, FAST_TOOL_JOB, FAST_TOOL_RECIPE, YOSYS_BUILD_STEPS
 from ci_gate_workflows import FAST_TOOL_SHARED
 
@@ -431,7 +431,7 @@ def fast_tool_emission_planted(template: dict, generated: dict) -> None:
         drop(FAST_TOOL_CONSUMER, SELF_TEST)(workflow["jobs"])
 
     with patch.object(ci_gate_workflows, "bind_fast_tool_key", dropping):
-        found = fast_tool_emission(template, generate("rtl-fast", template))
+        found = fast_tool_emission(template, derive("rtl-fast", template))
     assert found == ["emitted yosys-elaboration drops " + SELF_TEST], found
     print("Fast Yosys tool emission refused a key binding that drops a self-test: " + found[0])
 
@@ -462,7 +462,7 @@ def fast_tool_key_inputs(template: dict, generated: dict) -> None:
 
     def tool_key(changed: dict) -> str:
         """The tool key generated from one template."""
-        return tool_cache(generate("rtl-fast", changed)["jobs"])["key"]
+        return tool_cache(derive("rtl-fast", changed)["jobs"])["key"]
 
     def transformed(module: object, attribute: str, edit: Callable[[dict], None]) -> str:
         """The pristine template's tool key, generated with one transform after the derivation rewritten."""
@@ -515,18 +515,18 @@ def fast_tool_key_inputs(template: dict, generated: dict) -> None:
         if changed == key:
             missed.append(label)
     assert not missed, "tool key unchanged by an edit of its build inputs: " + ", ".join(missed)
-    assert fast_tool_findings(standard, generate("rtl-fast", standard)) == [], "tool job lost the consumer env"
+    assert fast_tool_findings(standard, derive("rtl-fast", standard)) == [], "tool job lost the consumer env"
     assert "scripts/ci_scope.py" in key_reads(tool_key(scripted)), "tool key does not bind a script its build runs"
     assert "-ubuntu-22.04-" in tool_key(moved), "tool key does not name its runner image"
     print("Fast Yosys tool key follows the build step, the workflow env and defaults, the job env, the generated"
           " build rewrite and budget exports, the scripts the build runs and the runner image")
     other = template_with("Elaborate the integration-heavy tops", "--top KL_gptp_shadow",
                           "--top KL_gptp_shadow --top KL_pp_shadow")
-    assert generate("rtl-fast", other) != generated and tool_key(other) == key, \
+    assert derive("rtl-fast", other) != generated and tool_key(other) == key, \
         "tool key changed by an edit outside the build recipe"
     scheduled = copy.deepcopy(template)
     scheduled["jobs"][FAST_TOOL_CONSUMER]["if"] = "${{ needs.changes.outputs.rtl == 'true' && !cancelled() }}"
-    rescheduled = generate("rtl-fast", scheduled)["jobs"][FAST_TOOL_JOB]
+    rescheduled = derive("rtl-fast", scheduled)["jobs"][FAST_TOOL_JOB]
     assert rescheduled["if"] == scheduled["jobs"][FAST_TOOL_CONSUMER]["if"] and tool_key(scheduled) == key, \
         "tool key changed by an edit of what only schedules the tool job"
     print("Fast Yosys tool key unchanged by an edit outside the build recipe or of the tool job's schedule")
@@ -591,7 +591,7 @@ def fast_tool_template_refusals(template: dict) -> None:
         changed = copy.deepcopy(template)
         edit(changed)
         try:
-            generate("rtl-fast", changed)
+            derive("rtl-fast", changed)
         except ValueError as exc:
             assert words in str(exc), (label, str(exc))
             print("Fast Yosys tool generator refused a template " + label + ": " + str(exc))
@@ -625,7 +625,7 @@ def shared_tool_findings(scheduled: dict, derived: dict) -> list[str]:
 def fast_tool_controls() -> None:
     """rtl-fast's Yosys: built once under a workflow-free key, restored exactly, and judged by the verdict (#789)."""
     template = load_template(ROOT, "rtl-fast")
-    generated = generate("rtl-fast", template)
+    generated = derive("rtl-fast", template)
     derived = gate_graph("rtl-fast", template)["jobs"]
     found = (fast_tool_retention(template, derived) + fast_tool_emission(template, generated)
              + fast_tool_findings(template, generated))

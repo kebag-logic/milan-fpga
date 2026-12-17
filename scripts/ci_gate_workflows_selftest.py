@@ -20,11 +20,13 @@ from collections.abc import Callable
 import ci_builder_legs
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
 from ci_gate_receipts import Collected, StepContext, record, verify
-from ci_gate_workflows import CARRIERS, ROOT, case_inventory, generate, load_template, setup, worker_id, worker_legs
+from ci_gate_workflows import CARRIERS, ROOT, case_inventory, derive, generate, load_template
+from ci_gate_workflows import setup, worker_id, worker_legs
 from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_budget_step
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
 from ci_gate_workflows import LITEX_SPLIT, gate_graph
 from ci_fast_tool_selftest import fast_tool_controls
+import ci_image_workflows_selftest
 import ci_litex_legs_selftest as litex_legs
 import ci_suite_pieces
 from ci_suite_workflows import check_inventory_dependencies, inventory_dependencies
@@ -561,9 +563,11 @@ def main() -> int:
     cpu_controls()
     census_controls()
     litex_legs.split_controls()
+    assert ci_image_workflows_selftest.main() == 0
     for name, carrier in CARRIERS.items():
         source = load_template(ROOT, name)
-        generated = generate(name, source)
+        # The image pass, which follows this derivation, has its own controls below.
+        generated = derive(name, source)
         cases = case_inventory(name, source)
         legs = worker_legs(name, source)
         identity = ("a" * 40, "b" * 40)

@@ -797,11 +797,11 @@ class Shell:
         elif name == 'printf' and '-v' in args[1:]:
             raise Refusal(f'uncensused printf -v at {where}')
         elif name == 'unset':
-            if any(operand in SENSITIVE for operand in args[1:]):
+            if any(operand in SENSITIVE or '[' in operand for operand in args[1:]):  # unset expands a subscript.
                 exact_use(self.audit, node, self.where, 'unset')
             self.shape('unset', node)
             for operand in args[1:]:
-                if not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', operand):
+                if not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*(\[.+\])?', operand):
                     raise Refusal(f'uncensused unset operand at {where}')
                 self.env.pop(operand, None)
                 self.exported.discard(operand)

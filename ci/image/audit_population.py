@@ -13,10 +13,9 @@ clean checkout with a fresh home and temporary directory. The steps and needs
 contexts hold each traced step's outcome and outputs, and a job's uploaded
 artifacts are what a later job of the same workflow downloads.
 
-A step the image replaces runs in its image form, recorded in the receipt:
-installation and fetch lines that the image or the checkout supplies are removed,
-and the documented adoption lines replace them. A cache-miss build step the
-image replaces is not run; the reconciliation names it with its reason.
+The committed steps already verify the image's tools instead of installing them, so
+each runs verbatim. Only a step that fetches submodules runs in another form,
+recorded in the receipt: the checkout supplies them, and the step proves that offline.
 
     python3 ci/image/audit_population.py --image DIGEST --base COMMIT --output RECEIPT --logs DIRECTORY
 
@@ -56,33 +55,6 @@ ORCHESTRATION = ('ci-manifest', 'ci-fail-fast', 'ci-cancel-tail')
 ORCHESTRATED = 'Run orchestration through the GitHub API, which needs the network by design'
 #: A step of a job another run of a merge traces: the merge keeps that run's row.
 UNSELECTED = 'not selected in this run'
-#: Logical lines whose work the image or the checkout already supplies.
-REMOVED = ('python3 -m pip install ', 'sudo apt-get update', 'sudo apt-get install ',
-           'sudo apt-get -o Dir::Cache::archives=', 'python3 scripts/ci_install_cache.py ',
-           'sudo ln -sf /opt/yosys/bin/yosys ')
-#: Whole lines the documented adoption replaces (docs/testing/CI_IMAGE.md, "CI and act adoption").
-ADOPTED = {'python3 scripts/ci_litex_env.py': 'python3 scripts/ci_litex_env.py --check'}
-#: The documented RV32 adoption form (docs/testing/CI_IMAGE.md, "CI and act adoption").
-RV32 = ('set -euo pipefail\npython3 scripts/ci_rv32_sdk_selftest.py\n'
-        'python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk\n'
-        'mkdir -p "$HOME/br-milan-rv32"\nln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"\n'
-        '"$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc" --version\n')
-#: Steps the image replaces whole: the image form proves what replaced them.
-REPLACED = {
-    'Install the python gate dependencies': ("PyYAML is in the image's Python layer", "python3 -c 'import yaml'\n"),
-    'Install the pinned Markdown renderer': ("The locked renderer is in the image's Python layer",
-                                             "python3 -c 'import cmarkgfm'\n"),
-    'Install diagram gate dependencies': ('The SVG renderer and wavedrom are in the image',
-                                          "rsvg-convert --version\npython3 -c 'import wavedrom'\n"),
-    'Install behave': ("behave is in the image's Python layer", 'behave --version\n'),
-    'Install the pinned sv2v release': ("The checked sv2v is the image's sv2v layer", 'sv2v --version\n'),
-    'Install and verify the pinned RV32 SDK': ('The documented RV32 adoption form', RV32),
-    'Install sbt': ("The checked sbt is the image's sbt layer", 'sbt --script-version\n'),
-    'Put a job-private Python environment on PATH': ("The image's Python layer is the job's Python environment",
-                                                     "python3 -c 'import litex, migen, yaml'\n"),
-    'Build Verilator from source on cache miss': ("The image's Verilator layer replaces the cache and build", None),
-    'Build Yosys from source on cache miss': ("The image's Yosys layer replaces the cache and build", None),
-}
 #: Fetch steps: the checkout supplies these submodules before the job; the image form proves it offline.
 FETCH = re.compile(r'^git submodule update --init (.+)$')
 #: Toolchain paths in the image carry a GNU packaging triplet. The committed receipt spells each as
@@ -91,37 +63,12 @@ FETCH = re.compile(r'^git submodule update --init (.+)$')
 TRIPLET = re.compile(r'(?<![A-Za-z0-9])[a-z0-9_]+(?:-[a-z0-9]+){1,2}-gnu(?![A-Za-z0-9])')
 
 
-def logical(text: str) -> list[list[str]]:
-    """Group physical lines continued by a trailing backslash."""
-    groups, current = [], []
-    for line in text.splitlines():
-        current.append(line)
-        if not line.endswith('\\'):
-            groups.append(current)
-            current = []
-    return groups + ([current] if current else [])
-
-
-def image_form(name: str, run: str) -> tuple[str | None, str, list[str]]:
-    """The text a step runs in the image, why, and the logical lines removed."""
-    if name in REPLACED:
-        reason, text = REPLACED[name]
-        return text, reason, [run]
+def offline_form(run: str) -> tuple[str, str]:
+    """The text a step runs without networking, and why it has that form."""
     fetch = FETCH.match(run.strip())
     if fetch:
-        return (f'git submodule status {fetch[1]}\n', 'The checkout supplies these submodules before the job',
-                [run])
-    kept, removed, adopted = [], [], False
-    for group in logical(run):
-        # Only a top-level line is removed; an indented fallback keeps its block, which the image never takes.
-        line = '\n'.join(group)
-        if line in ADOPTED:
-            line, adopted = ADOPTED[line], True
-        (removed if group[0].startswith(REMOVED) else kept).append(line)
-    if removed or adopted:
-        reason = "Installation the image's layers supply is removed" if removed else 'The documented adoption form'
-        return '\n'.join(kept) + '\n', reason, removed
-    return run, 'verbatim', []
+        return f'git submodule status {fetch[1]}\n', 'The checkout supplies these submodules before the job'
+    return run, 'verbatim'
 
 
 def context(expression: str, values: dict[str, str]) -> str:
@@ -313,11 +260,6 @@ def untripled(value: object) -> object:
     return value
 
 
-def untraced() -> set[str]:
-    """The reasons a reached step may stay untraced: the image replaces it, or it orchestrates the run."""
-    return {reason for reason, _ in REPLACED.values()} | {ORCHESTRATED}
-
-
 def merge(parts: list[Path], output: Path, listed: list[Path], logs: list[Path]) -> int:
     """Combine receipts traced as different users at one source and image into one receipt."""
     receipts = [json.loads(part.read_text()) for part in parts]
@@ -343,7 +285,7 @@ def merge(parts: list[Path], output: Path, listed: list[Path], logs: list[Path])
     merged['artifacts'] = [moved for receipt in receipts for moved in receipt['artifacts']]
     merged['commands'] = commands(listed, logs, steps, first['source']['checkout'])
     merged['clean'] = all(step['clean'] for step in steps) and \
-        all(row['traced'] or row['why'] in untraced() for row in reconciliation) and \
+        all(row['traced'] or row['why'] == ORCHESTRATED for row in reconciliation) and \
         all(row['instances'] for row in merged['commands']) and \
         all(moved['outcome'] == 'success' for moved in merged['artifacts'])
     output.write_text(json.dumps(untripled(merged), indent=1, sort_keys=True) + '\n')
@@ -378,7 +320,7 @@ def main() -> int:
 
 def run_step(step: dict, text: str, environment: dict[str, str], audit: tuple,
              log: Path) -> tuple[dict, dict[str, Path]]:
-    """Run one step's image form under the audit, with fresh runner file-command files."""
+    """Run one step's offline form under the audit, with fresh runner file-command files."""
     commands = Path(tempfile.mkdtemp(dir=environment['RUNNER_TEMP'], prefix='step-'))
     files = {name: commands / name.lower() for name in
              ('GITHUB_PATH', 'GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')}
@@ -449,9 +391,9 @@ def trace_population(args: argparse.Namespace) -> int:
         selected = not args.only or step['job'] in args.only
         if step['run'] is not None:
             number += 1
-            text, reason, removed = image_form(step['name'], step['run'])
+            text, reason = offline_form(step['run'])
             row = {'step': key, 'name': step['name'], 'image_form': reason,
-                   'removed': removed, 'text_sha256': hashlib.sha256((text or '').encode()).hexdigest()}
+                   'text_sha256': hashlib.sha256(text.encode()).hexdigest()}
             if step['orchestration']:
                 reconciliation.append({**row, 'traced': False, 'why': ORCHESTRATED})
                 continue
@@ -483,10 +425,6 @@ def trace_population(args: argparse.Namespace) -> int:
                 outcome = moved['outcome']
             record_step(contexts, step_values, step['id'], outcome, outputs)
             continue
-        if text is None:
-            reconciliation.append({**row, 'traced': False, 'why': reason})
-            record_step(contexts, step_values, step['id'], 'success', {})
-            continue
         environment = {**inherited, 'PATH': ':'.join([*reversed(job_path), base_path]), 'HOME': str(home),
                        'CI': 'true', 'GITHUB_ACTIONS': 'true', 'GITHUB_WORKSPACE': str(root), 'GITHUB_SHA': head,
                        'GITHUB_EVENT_NAME': 'push', 'RUNNER_TEMP': str(temp),
@@ -500,6 +438,7 @@ def trace_population(args: argparse.Namespace) -> int:
         reconciliation.append({**row, 'traced': True, 'why': reason})
         job_path += [line for line in file_commands(files['GITHUB_PATH']) if line]
         job_env.update(environment_file(file_commands(files['GITHUB_ENV'])))
+        step_values.update({f'env.{name}': value for name, value in job_env.items()})
         record_step(contexts, step_values, step['id'], 'success' if result['exit_status'] == 0 else 'failure',
                     environment_file(file_commands(files['GITHUB_OUTPUT'])))
         print(f"{'CLEAN' if result['clean'] else 'FINDINGS'}: {key} {step['name']} "
@@ -526,7 +465,7 @@ def write_receipt(args: argparse.Namespace, root: Path, reached: int, rows: tupl
         'steps': receipt_steps,
         'artifacts': artifacts,
         'clean': all(step['clean'] for step in receipt_steps) and
-        all(row['traced'] or row['why'] in untraced() for row in reconciliation) and
+        all(row['traced'] or row['why'] == ORCHESTRATED for row in reconciliation) and
         all(moved['outcome'] == 'success' for moved in artifacts),
     }
     args.output.write_text(json.dumps(receipt, indent=1, sort_keys=True) + '\n')

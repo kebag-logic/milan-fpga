@@ -354,6 +354,57 @@ def no_metadata_control(root: Path) -> None:
     print("no-metadata recorder: actual checkout retained; failure remains failure")
 
 
+def image_controls(root: Path) -> None:
+    """A container job's receipt names its locked image, and the manifest names the one image its jobs used."""
+    digest, recipe, filename = "a" * 64, "b" * 64, ".github/workflows/image.yml"
+    reference = "registry.example/tools@sha256:" + digest
+    steps = [{"name": "Gate", "run": "true", "id": "gate"}]
+    files = {filename: json.dumps({"name": "image", "on": ["push"], "jobs": {
+                 "tooled": {"runs-on": "ubuntu-24.04", "container": reference, "steps": steps},
+                 "hosted": {"runs-on": "ubuntu-24.04", "steps": steps}}}),
+             "ci/image/image.lock.json": json.dumps({"image_digest": "sha256:" + digest, "recipe_digest": recipe}),
+             "ci/image/sources.lock.json": "{}"}
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+        subprocess.run(["git", "-C", str(root), "add", name], check=True)
+    source = committed_plan(root, fixture_commit(root, "Create image evidence fixture"))
+    installed = root / "installed.json"
+    installed.write_text("{}")
+    artifacts = root / "artifacts"
+    environment = {"CI_JOB_RESULT": "success", "CI_MATRIX": "null",
+                   "CI_STEP_RESULTS": json.dumps({"gate": {"outcome": "success"}})}
+
+    def recorded(job: str, image: str | None) -> None:
+        """Write one job's receipt through the production recorder."""
+        runtime.record(artifacts / job / "job-evidence.json", filename, job, image=image)
+
+    with patch.object(runtime, "ROOT", root), patch.object(runtime, "IMAGE_SOURCES", installed), \
+            patch.dict(os.environ, environment):
+        recorded("tooled", reference)
+        recorded("hosted", None)
+        _, results, tools = runtime.context_evidence(source, artifacts)
+        assert set(results.values()) == {"success"}
+        assert runtime.recorded_image(tools) == reference
+        record, = (value for name, value in tools.items() if name.endswith("/" + runtime.IMAGE_TOOL))
+        assert record == {"version": reference, "binary_sha256": digest, "recipe_sha256": recipe,
+                          "source_sha256": hashlib.sha256(b"{}").hexdigest()}
+        assert runtime.recorded_image({name: value for name, value in tools.items() if "hosted" in name}) is None
+        other = {**tools, "x/" + runtime.IMAGE_TOOL: {**record, "version": reference.replace("a" * 64, "c" * 64)}}
+        refused(lambda: runtime.recorded_image(other), "jobs in two images")
+        refused(lambda: runtime.image_record(reference.replace("a" * 64, "c" * 64)), "an image other than the lock's")
+        refused(lambda: runtime.image_record("registry.example/tools:latest"), "an image named by tag")
+        recorded("hosted", reference)
+        refused(lambda: runtime.context_evidence(source, artifacts), "an image recorded by a job outside it")
+        recorded("hosted", None)
+        recorded("tooled", None)
+        refused(lambda: runtime.context_evidence(source, artifacts), "a container job without its image")
+        installed.write_text("{ }")
+        refused(lambda: runtime.image_record(reference), "an image holding another source lock")
+    print("CI tools image evidence: recorded reference, digest, recipe and source lock PASS")
+
+
 def main() -> int:
     """Exercise real Git input binding and incomplete manifest comparison."""
     plan, labels = expand_workflow(PATH, SOURCE)
@@ -370,6 +421,7 @@ def main() -> int:
         skipped_collector_control(root / "skipped")
         observer_collector_controls(root / "observer")
         shared_budget_control(root / "shared-budget")
+        image_controls(root / "image")
         subprocess.run(["git", "init", "-q", str(root)], check=True)
         path = root / PATH
         path.parent.mkdir(parents=True)

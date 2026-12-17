@@ -13,17 +13,17 @@ from pathlib import Path
 import re
 import shlex
 
+from ci_install_requests import Refusal
+
 
 TABLE = Path('ci/image/command-table.json')
 RECEIPT = Path('ci/image/differential-receipt.json')
 #: The walker sources and fixtures a differential receipt is bound to.
 BOUND = ('ci_command_table.py', 'ci_python_walk.py', 'ci_shell_walk.py', 'ci_make_walk.py', 'ci_syntax.py',
-         'ci_tool_inventory.py',
+         'ci_tool_inventory.py', 'ci_install_requests.py',
          'ci_differential.py', 'ci_differential_fixtures.py')
 #: Only the differential harness walks without the census gate, to measure each fixture.
 GATE = True
-class Refusal(ValueError):
-    """A literal command has no reviewed classification."""
 
 
 class Runtime(str):
@@ -69,8 +69,8 @@ def _normpath(value: str) -> str:
 
 
 def normalize(value: str, root: Path) -> str:
-    """Replace leading path components, including compiler include operands."""
-    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+))' + re.escape(str(root)) + r'(?=/|$)'
+    """Replace leading path components, including compiler include operands and a quoted parameter value's."""
+    pattern = r'(^|(?<=\s)|(?<=-I)|(?<=\+incdir\+)|(?<=="))' + re.escape(str(root)) + r'(?=/|$)'
     result = re.sub(pattern, lambda match: match[1] + '${CHECKOUT}', value)
     return Runtime(result) if isinstance(value, Runtime) else result
 
@@ -189,7 +189,9 @@ class Audit(PythonWalk):
         """Follow resolved scripts, refusing absent literal paths.
 
         `kind` is `module` for an imported module, `bash` or `sh` for the shell that
-        reads a script, and `isolated` for a `python3 -I` program.
+        reads a script, `isolated` for a `python3 -I` program, and `verify` for a declared
+        installer run in a reviewed form that installs nothing. An installer also requests nothing
+        when a script declared non-installing imports it: that review covers what the importer calls.
         """
         module, isolated = kind == 'module', kind == 'isolated'
         dialect = kind if kind in ('bash', 'sh') else 'bash'
@@ -219,7 +221,13 @@ class Audit(PythonWalk):
             if declaration['sha256'] != sha256(path):
                 raise Refusal(f'changed declared script {relative!r}')
             if declaration['class'] == 'installer':
-                self.requests.extend(declaration['tools'])
+                importer = self.table['scripts'].get(where.split(':')[0], {})
+                if kind == 'verify':
+                    self.shape('cmd:installer.verify-form', where)
+                elif module and importer.get('class') == 'reviewed non-installing':
+                    self.shape('py:installer.reviewed-import', where)
+                else:
+                    self.requests.extend(declaration['tools'])
                 self.inputs[relative] = sha256(path)
                 return
         working = working or directory or self.root
@@ -477,7 +485,14 @@ class Audit(PythonWalk):
         if not isinstance(rest[0], Runtime) and not str(rest[0]).endswith('.py'):
             raise Refusal(f'unsupported script language {rest[0]!r} at {where}')
         self.shape('cmd:python.isolated-script' if '-I' in flags else 'cmd:python.script', where)
-        self.script(rest[0], where, directory, kind='isolated' if '-I' in flags else '')
+        kind = 'isolated' if '-I' in flags else self.reviewed_form(rest, directory)
+        self.script(rest[0], where, directory, kind=kind)
+
+    def reviewed_form(self, words: list[str], directory: Path | None) -> str:
+        """`verify` when a declared installer runs with exactly the arguments of one of its `verify_forms`."""
+        path = ((directory or self.root) / words[0]).resolve()
+        name = path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else ''
+        return 'verify' if words[1:] in self.table['scripts'].get(name, {}).get('verify_forms', []) else ''
 
     def shell_command(self, words: list[str], where: str, directory: Path | None, row: dict) -> None:
         """Refuse literal interpreter text; retain declared runtime execution."""
@@ -485,8 +500,10 @@ class Audit(PythonWalk):
         if len(rest) == 2 and rest[0] == '-n':
             self.shape('cmd:shell.syntax-check', where)
             return
-        if rest[:2] == ['-euo', 'pipefail']:
-            rest = rest[2:]
+        for options in (['-euo', 'pipefail'], ['--noprofile', '--norc', '-eo', 'pipefail']):
+            if rest[:len(options)] == options:
+                rest = rest[len(options):]
+                break
         if rest[:1] == ['-c'] and len(rest) == 2 and isinstance(rest[1], Runtime):
             if not self.table['scripts'].get(where.split(':')[0]):
                 raise Refusal(f'undeclared runtime shell program at {where}')

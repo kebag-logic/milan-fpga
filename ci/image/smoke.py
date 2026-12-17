@@ -8,7 +8,10 @@ import argparse
 import importlib
 import importlib.metadata
 import json
+import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -20,6 +23,18 @@ def run(argv: list[str], cwd: Path | None = None) -> str:
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     print(json.dumps({"argv": argv, "output": result.stdout.strip(), "rc": result.returncode}), flush=True)
     return result.stdout
+
+
+def release_versions(pins: dict[str, object]) -> dict[str, tuple[list[str], str]]:
+    """Each separately built or released tool: its version command and the locked text it must print."""
+    source = {row["tool"]: row["version"] for row in pins["sources"]}
+    return {"verilator": (["verilator", "--version"], "rev " + source["verilator"]),
+            "yosys": (["yosys", "-V"], "Yosys " + source["yosys"].removeprefix("v")),
+            "sv2v": (["sv2v", "--version"], source["sv2v"]),
+            "rv32-sdk": (["riscv32-linux-gcc", "-dumpfullversion"], "14.3.0"),
+            "sbt": (["sbt", "--script-version"], source["sbt"]),
+            "node": (["node", "--version"], "v" + source["node"]),
+            "gh": (["gh", "--version"], source["gh"])}
 
 
 def versions(pins: dict[str, object]) -> None:
@@ -39,15 +54,8 @@ def versions(pins: dict[str, object]) -> None:
     for name in ("migen", "litex", "liteeth", "litedram", "litespi", "litex-boards",
                  "pythondata-cpu-vexiiriscv"):
         print(json.dumps({"package": name, "version": importlib.metadata.version(name)}))
-    source_versions = {row["tool"]: row["version"] for row in pins["sources"]}
     package_versions = {row["tool"]: row["version"].split(":")[-1].split("-")[0] for row in pins["packages"]}
-    checks = ((["verilator", "--version"], "rev " + source_versions["verilator"]),
-              (["yosys", "-V"], "Yosys " + source_versions["yosys"].removeprefix("v")),
-              (["sv2v", "--version"], source_versions["sv2v"]),
-              (["riscv32-linux-gcc", "-dumpfullversion"], "14.3.0"),
-              (["sbt", "--script-version"], "1.10.7"),
-              (["node", "--version"], "v22.23.3"), (["gh", "--version"], "2.102.0"))
-    for argv, expected in checks:
+    for argv, expected in release_versions(pins).values():
         assert expected in run(argv), (argv, expected)
     distribution = (("git", "git"), ("cmake", "cmake"), ("ninja", "ninja-build"),
                     ("gcc", "gcc-13"), ("g++", "g++-13"), ("clang", "clang-18"),
@@ -55,11 +63,17 @@ def versions(pins: dict[str, object]) -> None:
                     ("flex", "flex"), ("bison", "bison"), ("automake", "automake"),
                     ("help2man", "help2man"), ("curl", "curl"), ("pkg-config", "pkg-config"),
                     ("rsvg-convert", "librsvg2-bin"), ("java", "openjdk-17-jre-headless"),
-                    ("xz", "xz-utils"), ("sudo", "sudo"), ("docker", "docker-ce-cli"))
+                    ("xz", "xz-utils"), ("docker", "docker-ce-cli"))
     for tool, package in distribution:
         expected = package_versions[package].rsplit("really", 1)[-1].split("+")[0]
         option = "-version" if tool == "java" else "--version"
         assert expected in run([tool, option]), (tool, expected)
+    # Ownership normalization clears every setuid bit, so only root can run sudo and no job gains privileges.
+    # The offline runner self-test needs the program present; its package pin is compared above.
+    if os.geteuid() == 0:
+        assert package_versions["sudo"] in run(["sudo", "--version"]) and "sudo" in run(["sudo", "--help"])
+    else:
+        assert not os.stat(shutil.which("sudo")).st_mode & (stat.S_ISUID | stat.S_ISGID)
     # The distribution's GNU time reports no version number; its package pin and behaviour are checked.
     assert package_versions["time"] == "1.9" and "GNU Time" in run(["/usr/bin/time", "--version"])
     assert "status=0" in run(["/usr/bin/time", "-f", "status=%x", "true"])
@@ -120,7 +134,6 @@ def native_smokes(work: Path) -> None:
     assert run(["curl", "--silent", "--fail", source.as_uri()]) == source.read_text()
     run(["xz", "--keep", str(source)])
     assert run(["xz", "--decompress", "--stdout", str(source) + ".xz"]) == source.read_text()
-    assert "sudo" in run(["sudo", "--help"])
     assert "Usage:" in run(["docker", "--help"])
     assert run(["node", "-e", "require('assert').strictEqual(6*7, 42); console.log('JS_OK')"]).strip() == "JS_OK"
     assert "gh api" in run(["gh", "api", "--help"])

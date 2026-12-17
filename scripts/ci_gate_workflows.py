@@ -517,8 +517,8 @@ def metadata_worker(name: str) -> int:
     return BUILDER_WORKERS[name][legs.pop()]
 
 
-def generate(name: str, template: dict) -> dict:
-    """Add runtime collection after deriving the unchanged gate schedule."""
+def derive(name: str, template: dict) -> dict:
+    """Add runtime collection after deriving the unchanged gate schedule. Each job still states its installs."""
     from ci_runtime_workflows import generate as runtime_workflows
     from ci_install_workflows import generate as install_workflows
     from ci_suite_workflows import check_inventory_dependencies
@@ -527,6 +527,12 @@ def generate(name: str, template: dict) -> dict:
         bind_fast_tool_key(result)
     check_inventory_dependencies(result)
     return result
+
+
+def generate(name: str, template: dict) -> dict:
+    """The hosted workflow: every installing job runs in the pinned CI tools image and verifies its tools there."""
+    from ci_image_workflows import generate as image_workflows
+    return image_workflows(derive(name, template))
 
 
 def load_template(root: Path, name: str) -> dict:

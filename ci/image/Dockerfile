@@ -6,7 +6,10 @@ RUN --mount=type=bind,source=debs-system,target=/debs \
     --mount=type=bind,source=recipe/normalize.py,target=/recipe/normalize.py \
     cd / && sha256sum --check /debs.sha256 && \
     apt-get install -y --no-install-recommends /debs/*.deb && \
-    python3 /recipe/normalize.py system
+    groupadd --gid 1001 runner && \
+    useradd --uid 1001 --gid 1001 --no-create-home --home-dir /opt/runner --shell /bin/bash runner && \
+    python3 /recipe/normalize.py system && \
+    install --directory --owner=1001 --group=1001 /opt/runner
 ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
 
 FROM system-tools AS gtest-tools
@@ -93,13 +96,13 @@ RUN --mount=type=bind,source=recipe/install.py,target=/recipe/install.py \
     python3 /recipe/install.py gh
 
 FROM gtest-tools AS validation-tools
-COPY --from=python-tools --chown=0:0 /opt/python /opt/python
-COPY --from=litex-tools --chown=0:0 /opt/litex /opt/python
+COPY --from=python-tools --chown=1001:1001 /opt/python /opt/python
+COPY --from=litex-tools --chown=1001:1001 /opt/litex /opt/python
 COPY --from=verilator-tools /opt/verilator /opt/verilator
 COPY --from=yosys-tools /opt/yosys /opt/yosys
 COPY --from=rv32-tools /opt/rv32-sdk /opt/rv32-sdk
 COPY --from=sv2v-tools /opt/sv2v /opt/sv2v
-COPY --from=sbt-tools /opt/sbt /opt/sbt
+COPY --from=sbt-tools --chown=1001:1001 /opt/sbt /opt/sbt
 COPY --from=oracle-tools /opt/tsn-gen /opt/tsn-gen
 COPY --from=node-tools /opt/node /opt/node
 COPY --from=gh-tools /opt/gh /opt/gh
@@ -109,4 +112,6 @@ ENV TSN_GEN_ROOT=/opt/tsn-gen
 ENV COURSIER_CACHE=/opt/sbt/cache/coursier
 ENV SBT_OPTS="-Dsbt.boot.directory=/opt/sbt/cache/boot -Dsbt.global.base=/opt/sbt/cache/global -Dsbt.ivy.home=/opt/sbt/cache/ivy -Dsbt.override.build.repos=true -Dsbt.repository.config=/opt/sbt/repositories"
 COPY recipe/smoke.py recipe/sources.lock.json /opt/ci-image/
+LABEL org.opencontainers.image.source="https://github.com/kebag-logic/milan-fpga"
+USER 1001:1001
 CMD ["bash"]

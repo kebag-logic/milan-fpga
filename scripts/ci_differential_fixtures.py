@@ -34,6 +34,9 @@ def python(name: str, shapes: list[str], files: dict, run: str = 'python3 main.p
 EXECUTE = "import subprocess\nsubprocess.run(['zz_probe', '{}'])\n"
 OK = 'zz_probe ok\n'
 EVIL = 'zz_probe hidden\n'
+#: A program that installs unless it is only asked to check; importing it does neither.
+INSTALLER = ("import subprocess\nimport sys\n\n\ndef install():\n    subprocess.run(['zz_probe', 'installed'])\n\n\n"
+             "if __name__ == '__main__' and sys.argv[1:] != ['--check']:\n    install()\n")
 #: An undeclared program that changes no command but removes a directory in one variant.
 CLEAN = "import os\nimport shutil\nif os.environ.get('RM'):\n    shutil.rmtree('sub')\n"
 #: An undeclared program that changes no command but re-points a link in one variant.
@@ -171,6 +174,12 @@ FIXTURES = [
     shell('bash-read', ['bash:read'], "printf 'v\\n' > in.txt\nread -r X < in.txt\nzz_probe \"$X\"\n",
           exact_uses={'read': ['read -r X']}),
     shell('bash-unset', ['bash:unset'], 'X=a\nunset X\nzz_probe "$X"\n'),
+    # An element's removal is reviewed exactly; the array's remaining keys and values are runtime values.
+    shell('bash-unset-element', [],
+          'a=(x y)\nk=0\nunset \'a[$k]\'\nfor i in "${!a[@]}"; do zz_probe "$i"; done\nzz_probe "${a[@]}"\n',
+          exact_uses={'unset': ["unset 'a[$k]'"]}),
+    shell('bash-indirect', [], 'name=V\nV=hidden\nzz_probe "${!name}"\n', expect='refused',
+          refusal='unmodelled shell indirect expansion'),
     shell('bash-source', ['bash:source'], '. ./lib.sh\nzz_probe "$V"\n', files={'lib.sh': 'V=from-lib\n'},
           exact_uses={'source': ['. ./lib.sh']}),
     shell('bash-trap', ['bash:trap'], 'X=early\ntrap \'zz_probe "$X"\' EXIT\nX=late\n'),
@@ -194,6 +203,10 @@ FIXTURES = [
     shell('cmd-installer', ['cmd:installer'], 'apt-get install -y cowsay\n', observe=['apt-get']),
     shell('cmd-python-installer', ['cmd:python.installer'], 'python3 -m pip install --quiet cowsay==6.1\n',
           observe=['python3']),
+    # A declared installer's reviewed verification form installs nothing.
+    shell('cmd-installer-verify-form', ['cmd:installer.verify-form'],
+          'python3 install.py --check\nzz_probe verified\n', files={'install.py': INSTALLER},
+          installers={'install.py': [['--check']]}),
     shell('cmd-python-isolated-script', ['cmd:python.isolated-script'], 'python3 -I sub/prog.py\n',
           files={'sub/json.py': EXECUTE.format('shadow'),
                  'sub/prog.py': 'import json\n' + EXECUTE.format('isolated')},
@@ -204,7 +217,8 @@ FIXTURES = [
     shell('cmd-shell-inline-sh', ['cmd:shell.inline.sh'], "sh -c 'zz_probe inline'\n",
           inline={'sh': ['zz_probe inline']}),
     shell('cmd-shell-runtime-inline', ['cmd:shell.runtime-inline'], 'bash run.sh\n', expect='residue',
-          files={'run.sh': "c=$(printf '%s' 'zz_probe rt')\nbash -c \"$c\"\n"}, declare=['run.sh']),
+          files={'run.sh': "c=$(printf '%s' 'zz_probe rt')\nbash -c \"$c\"\n"
+                           'bash --noprofile --norc -eo pipefail -c "$c"\n'}, declare=['run.sh']),
     shell('cmd-shell-syntax-check', ['cmd:shell.syntax-check'], 'bash -n run.sh\n',
           files={'run.sh': 'zz_probe never\n'}),
     shell('cmd-wrapper-command', ['cmd:wrapper.command'],
@@ -235,6 +249,10 @@ FIXTURES = [
          run='make -s --no-print-directory\n'),
     make('make-command-line', ['make:option.variable', 'make:variable.command-line'],
          'X = file\nall: ; zz_probe $(X)\n', run='make X=cmd\n'),
+    # A command-line value keeps its blanks, in the recipe, in its environment and through another make.
+    make('make-command-line-blanks', [],
+         'all: ; $(MAKE) --no-print-directory one\none: ; bash child.sh $(V)\n', run='make V="-a -b"\n',
+         files={'child.sh': 'zz_probe "$V" "$1" "$2"\n'}),
     make('make-recursive-flags', ['make:invocation.inherited-flags', 'make:variable.MAKE'],
          'all:\n\t$(MAKE) -C sub\n\tMAKEFLAGS= $(MAKE) -C sub\n', run='make X=top\n',
          files={'sub/Makefile': 'X = sub\nall: ; zz_probe $(X)\n'},
@@ -253,7 +271,17 @@ FIXTURES = [
          'ifeq ($(V),bad)\n$(error bad value)\nendif\nall: ; zz_probe ok\n'),
     make('make-default-goal', ['make:default-goal'],
          '.DEFAULT_GOAL := second\nfirst: ; zz_probe first\nsecond: ; zz_probe second\n'),
+    # An exported name reaches a recipe's children at its final value; an unexported one does not.
+    make('make-export', ['make:export'],
+         'A ?= one\nB = $(A)-first\nexport A B\nB = $(A)-last\nC = private\nall: ; bash child.sh\n',
+         files={'child.sh': 'zz_probe "$A" "$B" "$C"\n'}),
+    make('make-export-undefined', [], 'export A\nA ?= late\nall: ; zz_probe "$(A)"\n', expect='refused',
+         refusal='export of undefined'),
     make('make-define', ['make:define'], 'define STEP\nzz_probe defined\nendef\nall: ; $(STEP)\n'),
+    # Each line of an expanded recipe line runs in its own shell, so a directory change ends with its line.
+    make('make-recipe-lines', ['make:recipe-lines'],
+         'define STEP\ncd sub && zz_probe $(1)\nzz_probe after \\\n  $(1)\nendef\nall:\n\t$(call STEP,x)\n',
+         files={'sub/keep': ''}),
     make('make-functions', ['make:function.abspath', 'make:function.addprefix', 'make:function.and',
                             'make:function.filter', 'make:function.filter-out', 'make:function.firstword',
                             'make:function.foreach', 'make:function.if', 'make:function.patsubst',
@@ -281,9 +309,16 @@ FIXTURES = [
     make('make-static-pattern-rule', ['make:static-pattern-rule'],
          'CASES = one two\nall: $(addprefix run-,$(CASES))\n'
          '$(addprefix run-,$(CASES)): run-%: build-%\n\tzz_probe $@ $< $*\nbuild-%: ; zz_probe build $*\n'),
-    # One backslash quotes a number sign in a makefile line, and is removed.
+    # An evaluated definition is read as a rule, its recipe already expanded.
+    make('make-eval-rule', ['make:eval-rule'],
+         'define LANE\n$(1):\n\tzz_probe $(1) \\\n\t  $(if $(filter 1,$(2)),one,)\n\t@zz_probe again $(1)\nendef\n'
+         'all: a b\n$(eval $(call LANE,a,1))\n$(eval $(call LANE,b,2))\n'),
+    make('make-eval-rule-with-prerequisites', [],
+         'define LANE\n$(1): other\n\tzz_probe $(1)\nendef\nall: a\n$(eval $(call LANE,a))\nother: ; zz_probe other\n',
+         expect='refused', executes=True, refusal='unmodelled Make eval rule'),
     make('make-eval-in-recipe', [], 'all: ; zz_probe ok$(eval X = 1)\n', expect='refused',
          refusal='unmodelled Make eval outside a parse-time line'),
+    # One backslash quotes a number sign in a makefile line, and is removed.
     make('make-escaped-number-sign', [], 'X = a\\#b\nall: ; zz_probe "$(X)" # recipe text\n'),
     make('make-runtime-jobs', [], 'all: a b\na: ; zz_probe a\nb: ; zz_probe b\n', run='N=$(nproc)\nmake -j"$N"\n'),
     # POSIX shell recipes, run by /bin/sh (dash).
@@ -323,6 +358,10 @@ FIXTURES = [
            {'main.py': EXECUTE.format('argv')}, declare=['main.py']),
     python('py-import-module', ['py:import.module'],
            {'main.py': 'import helper\n', 'helper.py': EXECUTE.format('helper')}, declare=['helper.py']),
+    # A reviewed program may import an installer whose installation it never reaches.
+    python('py-import-reviewed-installer', ['py:installer.reviewed-import'],
+           {'main.py': "import subprocess\nimport install\nsubprocess.run(['zz_probe', install.__name__])\n",
+            'install.py': INSTALLER}, declare=['main.py'], installers={'install.py': []}),
     python('py-import-shadows-stdlib', [],
            {'main.py': 'import json\n', 'json.py': EXECUTE.format('shadow')}, declare=['json.py']),
     python('py-import-external', ['py:import.external'], {'main.py': 'import json\nprint(json.dumps(1))\n'}),

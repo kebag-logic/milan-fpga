@@ -67,7 +67,8 @@ def shell_controls(fixture: Fixture) -> None:
         "bash -c 'echo \"<dynamic>\"; brand_new_command'",
         'coproc echo okay', 'select value in one two; do echo okay; done',
         "trap 'coproc echo okay' EXIT",
-        'echo ${!name}', 'echo $((value ** 2))', 'printf -v value %s hidden.sh',
+        'echo ${!name}', 'echo "${!name[0]}"', 'echo ${!name:-okay}', 'echo ${!name*}',
+        'echo $((value ** 2))', 'printf -v value %s hidden.sh',
         'env PATH=tools bash bootstrap.sh', 'exec brand_new_command',
     ):
         fixture.run(command)
@@ -251,6 +252,8 @@ def main() -> int:
     for root in (Path('/src'), Path('/include')):
         value = str(root) + '/third_party/library' + str(root) + '/unit.c'
         assert normalize(value, root) == '${CHECKOUT}/third_party/library' + str(root) + '/unit.c'
+        assert normalize(f'-GHEX_P="{root}/rom.hex"', root) == '-GHEX_P="${CHECKOUT}/rom.hex"'
+        assert normalize(f'-GHEX_P="{root}-other/rom.hex"', root) == f'-GHEX_P="{root}-other/rom.hex"'
     for controls in (shell_controls, alternative_controls, make_controls, python_controls, import_controls,
                      startup_controls):
         with tempfile.TemporaryDirectory(prefix='ci-nodes-') as directory:
