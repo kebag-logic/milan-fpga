@@ -9,10 +9,10 @@ boundary gate's lists name, which firmware-boundary refuses after both
 firmware-boundary-capture legs, and a firmware source that gcov measures but
 the coverage ratchet does not record, which firmware-unit's coverage step
 refuses after the host suites run. This script reads the checkout in seconds,
-in the `changes` job of .github/ci-templates/rtl-fast.yml. Every rtl-fast job
-but bdd-conformance (seconds of BDD suites) and the fail-fast jobs needs that
-job, so a refusal here fails the run before any of them starts. When it
-refuses nothing, both later checks run unchanged and remain the verdict.
+in the `changes` job of .github/ci-templates/rtl-fast.yml. Every rtl-fast gate
+job but bdd-conformance (seconds of BDD suites) needs that job, so a refusal
+here fails the run before any of them starts. When it refuses nothing, both
+later checks run unchanged and remain the verdict.
 
 It fails only on what it decides exactly as the later check does: the
 boundary's programs. What it can only estimate, the ratchet, it warns about.

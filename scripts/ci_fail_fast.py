@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Cancel same-repository runs at the first observed failed job.
+"""Cancel a failed head's other workflows once this workflow's last job has ended.
 
-Fork events never enter the write-token job. The same check is repeated here
-before any API operation. Local replay has its own process-group supervisor.
+The workflow's cancellation job needs every other job, so it holds no runner
+until all of them have ended, and their results arrive as its `needs` context:
+nothing here polls. Fork events never enter that write-token job. The same
+check is repeated here before any API operation. Local replay has its own
+process-group supervisor.
 """
 
 from __future__ import annotations
 
-import argparse
 from email.utils import parsedate_to_datetime
 import json
 import os
@@ -20,7 +22,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 WORKFLOWS = {".github/workflows/" + name + ".yml" for name in ("docs", "elaborate", "rtl", "rtl-fast")}
-POLL_SECONDS = 120
+RETRY_SECONDS = 120
 READ_ATTEMPTS = 4
 RETRY_BUDGET_SECONDS = 600
 FAILURES = ("failure", "cancelled", "timed_out", "action_required")
@@ -28,7 +30,7 @@ FAILURES = ("failure", "cancelled", "timed_out", "action_required")
 
 def retry_delay(headers: dict, attempt: int) -> float:
     """Respect both rate-limit clocks, including an HTTP-date Retry-After."""
-    delay = min(POLL_SECONDS * 2 ** attempt, RETRY_BUDGET_SECONDS)
+    delay = min(RETRY_SECONDS * 2 ** attempt, RETRY_BUDGET_SECONDS)
     values = {key.lower(): value for key, value in headers.items()}
     retry = values.get("retry-after")
     if retry:
@@ -112,52 +114,6 @@ class API:
         raise ValueError("Actions API exceeds bounded pagination")
 
 
-def observe(jobs: list[dict], expected: set[str],
-            skipped: dict[str, list[str]] | None = None) -> tuple[bool, dict | None]:
-    """Do not confuse an empty startup response with successful completion."""
-    skipped = skipped or {}
-    terminal_names = {"Fail fast across this head", "Cancel late CI failures"}
-    if {job["name"] for job in jobs} - expected - set(skipped) - terminal_names:
-        raise ValueError("API returned an unplanned job name")
-    relevant = [job for job in jobs if job["name"] in expected or job["name"] in skipped]
-    names = [job["name"] for job in relevant]
-    if len(names) != len(set(names)):
-        raise ValueError("duplicate current-attempt job names")
-    covered = []
-    for job in relevant:
-        if job["name"] in skipped:
-            if job.get("status") != "completed" or job.get("conclusion") != "skipped" or job.get("steps"):
-                raise ValueError("API returned an invalid unexpanded matrix state")
-            covered.extend(skipped[job["name"]])
-        else:
-            covered.append(job["name"])
-    if len(covered) != len(set(covered)):
-        raise ValueError("expanded and unexpanded matrix jobs overlap")
-    failed = next((job for job in relevant if job.get("conclusion") in FAILURES), None)
-    complete = set(covered) == expected and all(job["status"] == "completed" for job in relevant)
-    return complete, failed
-
-
-def watch(api: API, run_id: int, expected: set[str], skipped: dict) -> int:
-    """Only a confirmed job conclusion is a first failure; observer errors remain distinct."""
-    try:
-        while True:
-            complete, failed = observe(api.pages(f"runs/{run_id}/jobs?filter=latest", "jobs"), expected, skipped)
-            if failed:
-                print(json.dumps({"first_failure": failed["name"], "conclusion": failed["conclusion"]}))
-                return 1
-            if complete:
-                return 0
-            time.sleep(POLL_SECONDS)
-    except (OSError, ValueError, KeyError) as exc:
-        if isinstance(exc, OSError) and not transient(exc):
-            # A refused client request (400, 401, 404, ...) is a genuine watcher failure.
-            print(f"Watcher read refused: HTTP {exc.code}")
-            return 1
-        observer_error(exc)
-        return 0
-
-
 def observer_error(error: Exception) -> None:
     """Publish unavailable observation without creating a failed job conclusion."""
     if os.environ.get("GITHUB_OUTPUT"):
@@ -167,14 +123,15 @@ def observer_error(error: Exception) -> None:
 
 
 def tail_failed(needs: dict) -> bool:
-    """Ignore only an explicitly identified observer error, never evidence-tail failures."""
+    """Ignore only the collector's explicitly identified observer error, never another job's failure."""
     return any(row.get("result") in FAILURES and not (
-        job in ("ci-fail-fast", "ci-manifest") and row.get("outputs", {}).get("observer_only_error") == "true")
+        job == "ci-manifest" and row.get("outputs", {}).get("observer_only_error") == "true")
         for job, row in needs.items())
 
 
 def cancel(api: API, event: dict, event_name: str, repository: str, run_id: int, head: str) -> list[int]:
-    """Cancel active sibling workflows first, then this already failed run."""
+    """Cancel the head's other active workflows. This run has no other job left to stop, and cancelling it would
+    only report a failed run as cancelled."""
     if not same_repository(event, event_name, repository):
         raise ValueError("fork or unsupported event cannot request Actions writes")
     runs = api.pages("runs?" + urlencode({"head_sha": head}), "workflow_runs")
@@ -184,11 +141,11 @@ def cancel(api: API, event: dict, event_name: str, repository: str, run_id: int,
                        and run.get("head_repository", {}).get("full_name") == repository
                        and run["status"] != "completed"})
     errors = []
-    for target in [*selected, run_id]:
+    for target in selected:
         try:
             api.request(f"runs/{target}/cancel", "POST")
         except HTTPError as exc:
-            # Another watcher can finish cancellation between listing and POST.
+            # The sibling, or its own cancellation job, can finish cancellation between listing and POST.
             # Never let that race prevent requests for the remaining siblings.
             completed = False
             if exc.code == 409:
@@ -202,14 +159,11 @@ def cancel(api: API, event: dict, event_name: str, repository: str, run_id: int,
             errors.append(f"{target}: {type(exc).__name__}")
     if errors:
         raise ValueError("cancellation requests failed: " + ", ".join(errors))
-    return [*selected, run_id]
+    return selected
 
 
 def main() -> int:
-    """Watch actual job results; the workflow's failure-only step performs writes."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("watch", "cancel", "tail"))
-    args = parser.parse_args()
+    """Read the ended jobs' results; only a confirmed failure requests a write."""
     if os.environ.get("ACT", "").lower() == "true":
         print("Local supervisor owns first-failure cancellation")
         return 0
@@ -218,19 +172,13 @@ def main() -> int:
     event_name = os.environ["GITHUB_EVENT_NAME"]
     if not same_repository(event, event_name, repository):
         raise ValueError("event cannot enter the write-token cancellation job")
-    api = API(repository, os.environ["GH_TOKEN"])
-    run_id = int(os.environ["GITHUB_RUN_ID"])
-    if args.mode == "tail" and not tail_failed(json.loads(os.environ["CI_TAIL_NEEDS"])):
-        print("No confirmed tail failure; no cancellation requested")
+    if not tail_failed(json.loads(os.environ["CI_TAIL_NEEDS"])):
+        print("No confirmed job failure; no cancellation requested")
         return 0
-    if args.mode in ("cancel", "tail"):
-        head = event["pull_request"]["head"]["sha"] if event_name == "pull_request" else os.environ["GITHUB_SHA"]
-        print("Cancelled runs:", cancel(api, event, event_name, repository, run_id, head))
-        return 0
-    expected = set(json.loads(os.environ["EXPECTED_JOBS"]))
-    if not expected:
-        raise ValueError("empty job inventory")
-    return watch(api, run_id, expected, json.loads(os.environ["SKIPPED_MATRICES"]))
+    head = event["pull_request"]["head"]["sha"] if event_name == "pull_request" else os.environ["GITHUB_SHA"]
+    print("Cancelled runs:", cancel(API(repository, os.environ["GH_TOKEN"]), event, event_name, repository,
+                                    int(os.environ["GITHUB_RUN_ID"]), head))
+    return 0
 
 
 if __name__ == "__main__":

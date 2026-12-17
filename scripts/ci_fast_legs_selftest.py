@@ -114,7 +114,7 @@ def workflow_controls() -> None:
         assert len(runs) == 1 and runs[0].rstrip().endswith(
             '--campaign-shard "${{ matrix.leg }}" ' + str(len(jobs[name]["strategy"]["matrix"]["leg"]))), name
     print("PASS: each campaign command deals by its own matrix's leg count")
-    assert jobs["ci-fail-fast"]["if"] == SAME_REPOSITORY
+    assert jobs["ci-cancel-tail"]["if"] == "${{ always() && (" + SAME_REPOSITORY + ") }}"
     step = next(step for step in jobs["rtl-fast"]["steps"]
                 if step["name"] == "Require every applicable fast gate to pass")
     env = {**os.environ, **{key: "success" for key in step["env"]}}

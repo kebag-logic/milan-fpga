@@ -75,15 +75,14 @@ jobs:
           echo "RTL/tooling relevant: $rtl"
 
       # The fast pre-gate (scripts/ci_pregate.py): two checks that read the
-      # checkout and the changed files alone, in seconds. Every job of this
-      # workflow but bdd-conformance and the fail-fast jobs needs this one, so
-      # a program the firmware boundary's lists do not name fails the run
-      # here, before the captures that firmware-boundary judges. A firmware
-      # source the coverage ratchet does not record is a warning, never a
-      # failure: firmware-unit's gcov measurement stays the verdict. When this
-      # job succeeds both later jobs run their whole checks. The step runs
-      # where they run, on an RTL/tooling change, with firmware-boundary's
-      # scope.
+      # checkout and the changed files alone, in seconds. Every gate job of
+      # this workflow but bdd-conformance needs this one, so a program the
+      # firmware boundary's lists do not name fails the run here, before the
+      # captures that firmware-boundary judges. A firmware source the coverage
+      # ratchet does not record is a warning, never a failure: firmware-unit's
+      # gcov measurement stays the verdict. When this job succeeds both later
+      # jobs run their whole checks. The step runs where they run, on an
+      # RTL/tooling change, with firmware-boundary's scope.
       - name: Pre-gate the firmware boundary's programs and the coverage ratchet
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |

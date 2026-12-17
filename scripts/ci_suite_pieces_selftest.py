@@ -91,9 +91,7 @@ def preflight_controls(workflow: dict) -> None:
     assert PREFLIGHT_JOB in aggregate["needs"], aggregate["needs"]
     [check] = [step for step in aggregate["steps"] if PREFLIGHT_JOB in json.dumps(step.get("env", {}))]
     assert check["if"] == "${{ always() }}" and "continue-on-error" not in check, check
-    [watcher] = [step["env"]["EXPECTED_JOBS"] for step in jobs["ci-fail-fast"]["steps"]
-                 if step.get("name") == "Observe the first failed job"]
-    assert preflight["name"] in json.loads(watcher), "fail-fast does not watch the preflight"
+    assert PREFLIGHT_JOB in jobs["ci-cancel-tail"]["needs"], "a failed preflight cancels no other workflow"
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
                           check=True).stdout.strip()
     other = "0" * 40 if head != "0" * 40 else "1" * 40

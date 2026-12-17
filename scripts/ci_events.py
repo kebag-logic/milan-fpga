@@ -1436,15 +1436,15 @@ CANONICAL_FAST_SCOPE_SCRIPT = (
     'echo "RTL/tooling relevant: $rtl"',
 )
 #: The fast pre-gate (scripts/ci_pregate.py), the selector's third and last
-#: step: every fast job but bdd-conformance and the fail-fast jobs needs the
-#: selector, so an unlisted program of the firmware boundary fails the run
-#: here, minutes in, before the captures firmware-boundary judges. It runs
-#: exactly where firmware-boundary runs, on the scope step's RTL/tooling
-#: answer, with that job's `--without verilator` scope, and proves its arms
-#: before it reads the change. Its condition and script are held whole: an
-#: `if: false`, a dropped self-test, another scope or a `|| true` would
-#: silently restore the late refusal alone, since firmware-boundary still
-#: refuses the same program and nothing else would turn red.
+#: step: every fast gate job but bdd-conformance needs the selector, so an
+#: unlisted program of the firmware boundary fails the run here, minutes in,
+#: before the captures firmware-boundary judges. It runs exactly where
+#: firmware-boundary runs, on the scope step's RTL/tooling answer, with that
+#: job's `--without verilator` scope, and proves its arms before it reads the
+#: change. Its condition and script are held whole: an `if: false`, a dropped
+#: self-test, another scope or a `|| true` would silently restore the late
+#: refusal alone, since firmware-boundary still refuses the same program and
+#: nothing else would turn red.
 FAST_PREGATE_STEP_NAME = "Pre-gate the firmware boundary's programs and the coverage ratchet"
 FAST_PREGATE_STEP_KEYS = ("name", "if", "run")
 FAST_PREGATE_STEP_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
