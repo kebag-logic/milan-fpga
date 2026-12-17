@@ -114,6 +114,10 @@ def build(fixture: dict, tree: Path) -> None:
     for name in fixture.get('declare', []):
         table['scripts'][name] = {'class': 'reviewed non-installing', 'reason': 'Differential fixture.',
                                   'sha256': hashlib.sha256((tree / name).read_bytes()).hexdigest()}
+    for name, forms in fixture.get('installers', {}).items():
+        table['scripts'][name] = {'class': 'installer', 'reason': 'Differential fixture.', 'verify_forms': forms,
+                                  'tools': [{'tool': 'fixture', 'kind': 'installer', 'pin': '1'}],
+                                  'sha256': hashlib.sha256((tree / name).read_bytes()).hexdigest()}
     for name, patterns in fixture.get('patterns', {}).items():
         table['commands'][name]['patterns'].extend(patterns)
     for interpreter, programs in fixture.get('inline', {}).items():

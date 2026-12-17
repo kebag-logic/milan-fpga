@@ -22,7 +22,7 @@ RULES = {
     "same-across-shapes": "every shape has the same population, the same reads and, per read, the same "
                           "classes of cone end",
     # ---- the tools ----------------------------------------------------------
-    "pins": "sv2v and Yosys are the versions .github/workflows/rtl-fast.yml pins",
+    "pins": "sv2v and Yosys are the versions .github/ci-templates/rtl-fast.yml pins",
     "opener-guard": "an escaped name holding // or /* is refused before elaboration",
     "keep-names": "insbuf runs before proc_prune, before proc_dff and last, and proc's closing opt_expr does "
                   "not, so every read keeps its source name",

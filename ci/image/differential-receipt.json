@@ -1,5 +1,5 @@
 {
- "binding": "dca46b6e4d21507a6334688f17f9d9f40bc92a036b7b957095062702698e4d4d",
+ "binding": "bb5affe69ff798021b7dba81797a709eec235e80252ec048aba9b10bd9ef4656",
  "fixtures": {
   "R638-6-M1": {
    "expect": "refused",
@@ -1452,13 +1452,14 @@
      "directory": "."
     }
    ],
-   "refusal": "uncensused Python builtin 'compile' at main.py",
+   "refusal": "undeclared executing or network script 'main.py'",
    "residue": [],
    "sha256": "1827531d39c5fb86563e63363e5034a7dbafe81268c0de19b9b4de448f3d7c85",
    "shapes": [
     "bash:call.command",
     "bash:word.literal",
     "cmd:python.script",
+    "py:capability.declared",
     "py:program"
    ],
    "statuses": [
@@ -1508,13 +1509,14 @@
      "directory": "."
     }
    ],
-   "refusal": "uncensused Python builtin 'exec' at main.py",
+   "refusal": "undeclared executing or network script 'main.py'",
    "residue": [],
    "sha256": "0e7c267fbe643f6bbdd155f56e8586fe1b5197054f4d3cd1a1b0edf3433e9b5d",
    "shapes": [
     "bash:call.command",
     "bash:word.literal",
     "cmd:python.script",
+    "py:capability.declared",
     "py:program"
    ],
    "statuses": [
@@ -1592,13 +1594,14 @@
      "directory": "."
     }
    ],
-   "refusal": "uncensused Python builtin '__import__' at main.py",
+   "refusal": "undeclared executing or network script 'main.py'",
    "residue": [],
    "sha256": "463f5d1d92cfed13bf224d3919e5c27a4cf5535d13cb4ec4e8836dc276ef6431",
    "shapes": [
     "bash:call.command",
     "bash:word.literal",
     "cmd:python.script",
+    "py:capability.declared",
     "py:program"
    ],
    "statuses": [
@@ -3034,7 +3037,7 @@
      "argv": [
       "zz_probe",
       "4",
-      "85",
+      "5",
       "<fixture>",
       "<scratch>"
      ],
@@ -4424,6 +4427,28 @@
     "bash:if",
     "bash:word.literal"
    ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
+  "bash-indirect": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "hidden"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "unmodelled shell indirect expansion of 'name' at .github/workflows/fixture.yml",
+   "residue": [],
+   "sha256": "cb30bfa9c9d1d37616b8d505dd7ee23153adc5d88225010415465484b0e7b617",
+   "shapes": [],
    "statuses": [
     0
    ],
@@ -5862,7 +5887,7 @@
     {
      "argv": [
       "zz_probe",
-      "/tmp/tmp.tJ8V4L19sn"
+      "/tmp/tmp.h3k10yRkD8"
      ],
      "directory": "."
     }
@@ -5995,6 +6020,85 @@
       ],
       [
        "runtime"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
+  "bash-unset-element": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "1"
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      "zz_probe",
+      "y"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "8c86af1fd2839b42d55cf6532c6e51d13c5cfbfc2a95432eec060c284c65e84e",
+   "shapes": [
+    "bash:assignment",
+    "bash:assignment.array",
+    "bash:call.command",
+    "bash:for.words",
+    "bash:unset",
+    "bash:word.double-quoted",
+    "bash:word.literal",
+    "bash:word.parameter",
+    "bash:word.parameter-operator",
+    "bash:word.single-quoted",
+    "bash:word.split-runtime",
+    "cmd:table"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "runtime"
+      ]
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "runtime"
+      ]
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "fields"
       ]
      ],
      "directory": "."
@@ -6306,6 +6410,48 @@
     }
    ]
   },
+  "cmd-installer-verify-form": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "verified"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "dc92778bf6f86bf7a24ffaca7cd40e94c513b058356f6b0da9b98aa5fcecef5a",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:installer.verify-form",
+    "cmd:python.script",
+    "cmd:table"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "verified"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
   "cmd-python-installer": {
    "expect": "identical",
    "inspected": [],
@@ -6506,9 +6652,10 @@
    ],
    "refusal": null,
    "residue": [
-    "run.sh:2: declared runtime shell program"
+    "run.sh:2: declared runtime shell program",
+    "run.sh:3: declared runtime shell program"
    ],
-   "sha256": "56c73709f9d65d1bfe43608d05736a6839e5c7ad4255958a1bb15ef06c78d235",
+   "sha256": "4ec639c5a6642f8a7f90d0756e11088bca5339e4cd7f1c33803af79031b46f8b",
    "shapes": [
     "bash:assignment",
     "bash:call.command",
@@ -7180,6 +7327,72 @@
     }
    ]
   },
+  "make-command-line-blanks": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "-a -b",
+      "-a",
+      "-b"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "d37c43db01b85811f87871bc90f01421d96eabf9c9c2cd295c3e5fe243371d07",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.double-quoted",
+    "bash:word.literal",
+    "bash:word.parameter",
+    "bash:word.special-parameter",
+    "cmd:shell.script.bash",
+    "cmd:table",
+    "make:goal.command-line",
+    "make:goal.first",
+    "make:inline-recipe",
+    "make:invocation",
+    "make:invocation.inherited-flags",
+    "make:option.goal",
+    "make:option.no-print-directory",
+    "make:option.variable",
+    "make:recipe",
+    "make:rule",
+    "make:variable.MAKE",
+    "make:variable.command-line",
+    "sh:call.command",
+    "sh:word.literal"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "-a -b"
+      ],
+      [
+       "runtime"
+      ],
+      [
+       "runtime"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
   "make-computed-reference": {
    "expect": "identical",
    "inspected": [],
@@ -7677,6 +7890,265 @@
     "make:inline-recipe",
     "make:invocation",
     "make:rule"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
+  "make-eval-rule": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "a",
+      "one"
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      "zz_probe",
+      "again",
+      "a"
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      "zz_probe",
+      "b"
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      "zz_probe",
+      "again",
+      "b"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "5ccbe9b1f08f6d6e8ebd02bd9800f5e3cfd1636eb1924bf1145ea8f467726dc5",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:table",
+    "make:call.argument",
+    "make:define",
+    "make:eval-rule",
+    "make:expansion-line",
+    "make:function.call",
+    "make:function.eval",
+    "make:function.filter",
+    "make:function.if",
+    "make:goal.first",
+    "make:invocation",
+    "make:recipe",
+    "make:rule",
+    "make:variable.reference",
+    "sh:call.command",
+    "sh:word.literal"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "a"
+      ],
+      [
+       "literal",
+       "one"
+      ]
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "again"
+      ],
+      [
+       "literal",
+       "a"
+      ]
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "b"
+      ]
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "again"
+      ],
+      [
+       "literal",
+       "b"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
+  "make-eval-rule-with-prerequisites": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "other"
+     ],
+     "directory": "."
+    },
+    {
+     "argv": [
+      "zz_probe",
+      "a"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "unmodelled Make eval rule 'a: other' at Makefile:6",
+   "residue": [],
+   "sha256": "b219c38a51e807db5b09d30d4e09b39bf474dd734c848026f787b5fffe743e14",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "make:call.argument",
+    "make:define",
+    "make:expansion-line",
+    "make:function.call",
+    "make:function.eval",
+    "make:invocation",
+    "make:rule",
+    "make:variable.reference"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": []
+  },
+  "make-export": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "one",
+      "one-last",
+      ""
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "07c95ea590192c9bfcfc87621911a990d4aad38ca6abe23a5fadeef27beb4b35",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.double-quoted",
+    "bash:word.literal",
+    "bash:word.parameter",
+    "cmd:shell.script.bash",
+    "cmd:table",
+    "make:assignment.=",
+    "make:assignment.?=",
+    "make:export",
+    "make:goal.first",
+    "make:inline-recipe",
+    "make:invocation",
+    "make:recipe",
+    "make:rule",
+    "make:variable.reference",
+    "sh:call.command",
+    "sh:word.literal"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "one"
+      ],
+      [
+       "literal",
+       "one-last"
+      ],
+      [
+       "runtime"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
+  "make-export-undefined": {
+   "expect": "refused",
+   "inspected": [],
+   "outcome": "refused",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      ""
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": "Make export of undefined 'A' at Makefile:1",
+   "residue": [],
+   "sha256": "2e4eecebfeb1fa05dad35f1d52faddd8654e5c47c50130a2c907857e3133eeb6",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "make:invocation"
    ],
    "statuses": [
     0
@@ -8224,6 +8696,85 @@
     }
    ]
   },
+  "make-recipe-lines": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "x"
+     ],
+     "directory": "sub"
+    },
+    {
+     "argv": [
+      "zz_probe",
+      "after",
+      "x"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "534fbf9fc1387522b09270f9e7f8d15428bd070c97015eb8f6d4c4643a289fe6",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:table",
+    "make:call.argument",
+    "make:define",
+    "make:function.call",
+    "make:goal.first",
+    "make:invocation",
+    "make:recipe",
+    "make:recipe-line",
+    "make:recipe-lines",
+    "make:rule",
+    "make:variable.reference",
+    "sh:and",
+    "sh:call.command",
+    "sh:cd",
+    "sh:word.literal"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "x"
+      ]
+     ],
+     "directory": "sub"
+    },
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "literal",
+       "after"
+      ],
+      [
+       "literal",
+       "x"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
   "make-recursive-flags": {
    "expect": "identical",
    "inspected": [],
@@ -8309,14 +8860,14 @@
     {
      "argv": [
       "zz_probe",
-      "a"
+      "b"
      ],
      "directory": "."
     },
     {
      "argv": [
       "zz_probe",
-      "b"
+      "a"
      ],
      "directory": "."
     }
@@ -8838,6 +9389,52 @@
       [
        "literal",
        "helper"
+      ]
+     ],
+     "directory": "."
+    }
+   ]
+  },
+  "py-import-reviewed-installer": {
+   "expect": "identical",
+   "inspected": [],
+   "outcome": "identical",
+   "real": [
+    {
+     "argv": [
+      "zz_probe",
+      "install"
+     ],
+     "directory": "."
+    }
+   ],
+   "refusal": null,
+   "residue": [],
+   "sha256": "ef8780228f9b386524a6836bb004e0f2ee8d40194a420702e42e6c7ad3780897",
+   "shapes": [
+    "bash:call.command",
+    "bash:word.literal",
+    "cmd:python.script",
+    "cmd:table",
+    "py:capability.declared",
+    "py:capability.import",
+    "py:exec.argv",
+    "py:import.module",
+    "py:installer.reviewed-import",
+    "py:program"
+   ],
+   "statuses": [
+    0
+   ],
+   "walker": [
+    {
+     "argv": [
+      [
+       "literal",
+       "zz_probe"
+      ],
+      [
+       "runtime"
       ]
      ],
      "directory": "."
@@ -10431,7 +11028,7 @@
    ]
   }
  },
- "image": "sha256:68331c7908fcf2c1c6226c621bcd48287916ff20bac23f1f2b7279dffab94e08",
+ "image": "sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75",
  "schema": 1,
  "tools": {
   "bash": "GNU bash, version 5.2.21(1)-release",

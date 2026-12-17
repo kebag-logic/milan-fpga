@@ -100,6 +100,10 @@ jobs:
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -121,45 +125,14 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py verilator
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_2
-      - name: Cache the pinned Verilator build
-        id: cache-verilator
-        uses: actions/cache@v4
-        with:
-          path: /opt/verilator
-          key: verilator-${{ env.VERILATOR_VERSION }}-848d926ebd4addacacd294dc84e35d9d4ae8078c-${{ hashFiles('.github/workflows/*.yml')
-            }}-${{ runner.os }}
-      - name: Resolve exact package downloads 3
-        id: ci_packages_3
-        run: |
-          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_3" --output "$GITHUB_OUTPUT"
-        if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-      - name: Cache exact package downloads 3
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_3
-          key: ${{ runner.os }}-${{ steps.ci_packages_3.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-        id: ci_step_5
-      - name: Build Verilator from source on cache miss
-        if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-        run: |
-          set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_3" install -y --no-install-recommends \
-            git make autoconf g++ flex bison libfl2 libfl-dev help2man perl python3
-          git clone --depth 1 --branch "$VERILATOR_VERSION" \
-            https://github.com/verilator/verilator.git /tmp/verilator-src
-          cd /tmp/verilator-src
-          test "$(git rev-parse HEAD)" = "848d926ebd4addacacd294dc84e35d9d4ae8078c"
-          autoconf
-          ./configure --prefix=/opt/verilator
-          make -j"$CI_TOOL_BUILD_JOBS"
-          sudo make install
-        id: ci_step_6
       - name: Run the ratcheted whole-tree lint gate
         run: |
           echo "/opt/verilator/bin" >> "$GITHUB_PATH"
@@ -179,19 +152,23 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job verilator-lint --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job verilator-lint --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-verilator-lint-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
   bdd-conformance:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -213,20 +190,14 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py behave
       - name: Fetch the processor model inputs
         run: git submodule update --init protocol-processor gptp-processor
         id: ci_step_3
-      - name: Install behave
-        run: python3 -m pip install --quiet behave
-        id: ci_step_4
       - name: Run the specification-facing suite
         working-directory: tests
         run: behave --no-capture -f plain
@@ -239,24 +210,26 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job bdd-conformance --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job bdd-conformance --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-bdd-conformance-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   yosys-tool:
     name: Prepare pinned Yosys
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -278,46 +251,11 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache the pinned Yosys build
-        id: cache-yosys
-        uses: actions/cache@v4
-        with:
-          path: /opt/yosys
-          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-recipe-e15c97b1c78fe65063d60516fd3cc9f594e30beee1e2862da7554b41692ebc1b-${{
-            hashFiles('scripts/ci_install_cache.py') }}-ubuntu-24.04-${{ runner.os }}
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
         run: |
-          python3 scripts/ci_install_cache.py --packages bison flex g++ git libfl-dev make pkg-config python3 zlib1g-dev --recipe 36059bacbb524ab5c7daadb0f78093ad7b3400d564445eb830832674c3112354 --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-        id: ci_step_4
-      - name: Build Yosys from source on cache miss
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-        run: |
-          set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends \
-            git make g++ bison flex libfl-dev pkg-config zlib1g-dev python3
-          git clone --depth 1 --branch "$YOSYS_VERSION" \
-            https://github.com/YosysHQ/yosys.git /tmp/yosys-src
-          test "$(git -C /tmp/yosys-src rev-parse HEAD)" = "86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51"
-          git -C /tmp/yosys-src submodule update --init --depth 1 abc libs/cxxopts
-          make -C /tmp/yosys-src config-gcc
-          printf 'ENABLE_TCL := 0\nENABLE_READLINE := 0\nENABLE_PLUGINS := 0\n' \
-            >> /tmp/yosys-src/Makefile.conf
-          make -C /tmp/yosys-src -j"$CI_TOOL_BUILD_JOBS" PREFIX=/opt/yosys
-          sudo make -C /tmp/yosys-src install PREFIX=/opt/yosys
-          git -C /tmp/yosys-src/abc rev-parse HEAD | sudo tee /opt/yosys/ABC_REV
-          # runner-owned so the cache action's save and restore are symmetric
-          sudo chown -R "$(id -u):$(id -g)" /opt/yosys
-        id: ci_step_5
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py yosys
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -326,14 +264,14 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job yosys-tool --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job yosys-tool --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-yosys-tool-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
   yosys-elaboration:
@@ -343,6 +281,10 @@ jobs:
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -364,48 +306,22 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py yosys sv2v tcl
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_2
-      - name: Restore the pinned Yosys build
-        uses: actions/cache@v4
-        with:
-          path: /opt/yosys
-          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-recipe-e15c97b1c78fe65063d60516fd3cc9f594e30beee1e2862da7554b41692ebc1b-${{
-            hashFiles('scripts/ci_install_cache.py') }}-ubuntu-24.04-${{ runner.os }}
-          fail-on-cache-miss: true
-        id: ci_step_3
-      - name: Install the pinned Yosys and prove the version
+      - name: Prove the pinned Yosys version
         run: |
           set -euo pipefail
-          sudo ln -sf /opt/yosys/bin/yosys /opt/yosys/bin/yosys-abc /usr/local/bin/
           test -x /opt/yosys/bin/yosys-abc
           echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
           yosys -V
           yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
         id: ci_step_4
-      - name: Cache verified sv2v archive
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci-sv2v-cache
-          key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}-${{ runner.os }}
-        id: ci_step_5
-      - name: Install the pinned sv2v release
-        run: |
-          set -euo pipefail
-          ver=v0.0.12
-          sha256=ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00
-          url="https://github.com/zachjs/sv2v/releases/download/${ver}/sv2v-Linux.zip"
-          mkdir -p "$RUNNER_TEMP/ci-sv2v-cache"
-          archive="$RUNNER_TEMP/ci-sv2v-cache/sv2v.zip"
-          if [ ! -f "$archive" ]; then curl -fsSL "$url" -o "$archive"; fi
-          echo "${sha256}  $archive" | sha256sum -c -
-          unzip -q -o "$archive" -d /tmp/sv2v
-          sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
-            /usr/local/bin/sv2v
-          sv2v --version
-        id: ci_step_6
       - name: Elaborate the integration-heavy tops
         run: |
           syn/yosys/run.sh --mode elaborate --no-structural \
@@ -416,10 +332,7 @@ jobs:
       - name: Prove the OOC read sets come from run.sh and refuse a bad one
         run: |
           set -euo pipefail
-          command -v tclsh >/dev/null || {
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends tcl
-          }
+          command -v tclsh >/dev/null
           python3 syn/ooc/dp_srcs.py --selftest
           python3 syn/ooc/ooc_tcl_selftest.py
           python3 syn/ooc/pp_baseline.py --selftest
@@ -448,14 +361,14 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job yosys-elaboration --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job yosys-elaboration --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-yosys-elaboration-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
   publication-census-legs:
@@ -465,6 +378,10 @@ jobs:
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -486,6 +403,11 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py yosys sv2v pyyaml
       - name: Set memory-derived census workers
         run: |
           set -euo pipefail
@@ -519,60 +441,20 @@ jobs:
           echo "census workers: $census of $cpus CPU(s) within $memory bytes of memory"
           printf 'CI_CENSUS_JOBS=%s\n' "$census" >> "$GITHUB_ENV"
         id: ci_step_2
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_3
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_4
-      - name: Restore the pinned Yosys build
-        uses: actions/cache@v4
-        with:
-          path: /opt/yosys
-          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-recipe-e15c97b1c78fe65063d60516fd3cc9f594e30beee1e2862da7554b41692ebc1b-${{
-            hashFiles('scripts/ci_install_cache.py') }}-ubuntu-24.04-${{ runner.os }}
-          fail-on-cache-miss: true
-        id: ci_step_5
-      - name: Install the pinned Yosys and prove the version
+      - name: Prove the pinned Yosys version
         run: |
           set -euo pipefail
-          sudo ln -sf /opt/yosys/bin/yosys /opt/yosys/bin/yosys-abc /usr/local/bin/
           test -x /opt/yosys/bin/yosys-abc
           echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
           yosys -V
           yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
         id: ci_step_6
-      - name: Cache verified sv2v archive
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci-sv2v-cache
-          key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}-${{ runner.os }}
-        id: ci_step_7
-      - name: Install the pinned sv2v release
-        run: |
-          set -euo pipefail
-          ver=v0.0.12
-          sha256=ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00
-          url="https://github.com/zachjs/sv2v/releases/download/${ver}/sv2v-Linux.zip"
-          mkdir -p "$RUNNER_TEMP/ci-sv2v-cache"
-          archive="$RUNNER_TEMP/ci-sv2v-cache/sv2v.zip"
-          if [ ! -f "$archive" ]; then curl -fsSL "$url" -o "$archive"; fi
-          echo "${sha256}  $archive" | sha256sum -c -
-          unzip -q -o "$archive" -d /tmp/sv2v
-          sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
-            /usr/local/bin/sv2v
-          sv2v --version
-        id: ci_step_8
       - name: Run the publication census in every shape the builder builds
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet pyyaml
           python3 sw/mailbox/census_legs.py run --leg "${{ matrix.leg }}" --jobs "$CI_CENSUS_JOBS" --receipt "$RUNNER_TEMP/census-leg-${{ matrix.leg }}.json"
         id: ci_step_9
       - name: Upload executed census arms
@@ -580,7 +462,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: census-leg-${{ matrix.leg }}-${{ github.sha }}
-          path: ${{ runner.temp }}/census-leg-${{ matrix.leg }}.json
+          path: ${{ env.CI_RUNNER_TEMP }}/census-leg-${{ matrix.leg }}.json
           if-no-files-found: error
           retention-days: 3
         id: ci_step_10
@@ -592,7 +474,7 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job publication-census-legs --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job publication-census-legs --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
@@ -600,7 +482,7 @@ jobs:
         with:
           name: job-evidence-rtl-fast-publication-census-legs-${{ strategy.job-index }}-${{ github.sha
             }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
     strategy:
@@ -612,8 +494,6 @@ jobs:
           - 2
           - 3
           - 4
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   publication-census:
     needs:
       - changes
@@ -621,6 +501,10 @@ jobs:
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -642,26 +526,19 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py pyyaml
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_3
-      - name: Install census reader
-        run: |
-          python3 -m pip install --quiet pyyaml
-        id: ci_step_4
       - name: Download executed census arms
         uses: actions/download-artifact@v4
         with:
           pattern: census-leg-*-${{ github.sha }}
-          path: ${{ runner.temp }}/census-results
+          path: ${{ env.CI_RUNNER_TEMP }}/census-results
         id: ci_step_5
       - name: Judge the complete publication census
         run: |
@@ -675,23 +552,25 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job publication-census --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job publication-census --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-publication-census-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   split-cdc:
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -713,80 +592,22 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py yosys sv2v
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_2
-      - name: Cache the pinned Yosys build
-        id: cache-yosys
-        uses: actions/cache@v4
-        with:
-          path: /opt/yosys
-          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-${{ hashFiles('.github/workflows/*.yml')
-            }}-${{ runner.os }}
-      - name: Resolve exact package downloads 3
-        id: ci_packages_3
-        run: |
-          python3 scripts/ci_install_cache.py --packages bison flex g++ git libfl-dev make pkg-config python3 zlib1g-dev --recipe 36059bacbb524ab5c7daadb0f78093ad7b3400d564445eb830832674c3112354 --directory "$RUNNER_TEMP/ci_packages_3" --output "$GITHUB_OUTPUT"
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-      - name: Cache exact package downloads 3
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_3
-          key: ${{ runner.os }}-${{ steps.ci_packages_3.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-        id: ci_step_5
-      - name: Build Yosys from source on cache miss
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
+      - name: Prove the pinned Yosys version
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_3" install -y --no-install-recommends \
-            git make g++ bison flex libfl-dev pkg-config zlib1g-dev python3
-          git clone --depth 1 --branch "$YOSYS_VERSION" \
-            https://github.com/YosysHQ/yosys.git /tmp/yosys-src
-          test "$(git -C /tmp/yosys-src rev-parse HEAD)" = "86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51"
-          git -C /tmp/yosys-src submodule update --init --depth 1 abc libs/cxxopts
-          make -C /tmp/yosys-src config-gcc
-          printf 'ENABLE_TCL := 0\nENABLE_READLINE := 0\nENABLE_PLUGINS := 0\n' \
-            >> /tmp/yosys-src/Makefile.conf
-          make -C /tmp/yosys-src -j"$CI_TOOL_BUILD_JOBS" PREFIX=/opt/yosys
-          sudo make -C /tmp/yosys-src install PREFIX=/opt/yosys
-          git -C /tmp/yosys-src/abc rev-parse HEAD | sudo tee /opt/yosys/ABC_REV
-          # runner-owned so the cache action's save and restore are symmetric
-          sudo chown -R "$(id -u):$(id -g)" /opt/yosys
-        id: ci_step_6
-      - name: Install the pinned Yosys and prove the version
-        run: |
-          set -euo pipefail
-          sudo ln -sf /opt/yosys/bin/yosys /opt/yosys/bin/yosys-abc /usr/local/bin/
           test -x /opt/yosys/bin/yosys-abc
           echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
           yosys -V
           yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
         id: ci_step_7
-      - name: Cache verified sv2v archive
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci-sv2v-cache
-          key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}-${{ runner.os }}
-        id: ci_step_8
-      - name: Install the pinned sv2v release
-        run: |
-          set -euo pipefail
-          ver=v0.0.12
-          sha256=ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00
-          url="https://github.com/zachjs/sv2v/releases/download/${ver}/sv2v-Linux.zip"
-          mkdir -p "$RUNNER_TEMP/ci-sv2v-cache"
-          archive="$RUNNER_TEMP/ci-sv2v-cache/sv2v.zip"
-          if [ ! -f "$archive" ]; then curl -fsSL "$url" -o "$archive"; fi
-          echo "${sha256}  $archive" | sha256sum -c -
-          unzip -q -o "$archive" -d /tmp/sv2v
-          sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
-            /usr/local/bin/sv2v
-          sv2v --version
-        id: ci_step_9
       - name: Prove every split crossing goes through an approved primitive
         run: make -C tb/verilator/milan_dp split-cdc
         id: ci_step_10
@@ -798,14 +619,14 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job split-cdc --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job split-cdc --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-split-cdc-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
   firmware-unit:
@@ -813,6 +634,10 @@ jobs:
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -834,35 +659,18 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py libgtest-dev libgmock-dev pyyaml rv32-sdk
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
           third_party/tsn-c-stack
         id: ci_step_3
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
-        run: |
-          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 545d286fd202c8cdc12be725088a6edb79796c9f9361ebeecdf9cf595e990c0f --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        id: ci_step_5
-      - name: Install GoogleTest and GoogleMock and print the versions
+      - name: Print the GoogleTest and GoogleMock versions
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
-          python3 -m pip install --quiet pyyaml
           dpkg-query -W libgtest-dev libgmock-dev
           g++ --version | head -n 1
           gcov --version | head -n 1
@@ -871,18 +679,14 @@ jobs:
         run: python3 sw/firmware/gtest/tally_selftest.py
         if: ${{ matrix.leg == 0 }}
         id: ci_step_7
-      - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
-        with:
-          path: ~/br-milan-rv32/host
-          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
-            hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_8
-      - name: Install and verify the pinned RV32 SDK
+      - name: Verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
-          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+          python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
+          mkdir -p "$HOME/br-milan-rv32"
+          ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
+          test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
         id: ci_step_9
       - name: Run the control-plane firmware suites and RV32 builds
         run: |
@@ -910,14 +714,14 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-unit --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-unit --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-firmware-unit-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
     strategy:
@@ -927,13 +731,15 @@ jobs:
           - 0
           - 1
           - 2
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-control-mutants:
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -955,51 +761,30 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py libgtest-dev libgmock-dev pyyaml rv32-sdk
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
           third_party/tsn-c-stack
         id: ci_step_3
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
-        run: |
-          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 545d286fd202c8cdc12be725088a6edb79796c9f9361ebeecdf9cf595e990c0f --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        id: ci_step_5
-      - name: Install GoogleTest and GoogleMock and print the versions
+      - name: Print the GoogleTest and GoogleMock versions
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
-          python3 -m pip install --quiet pyyaml
           dpkg-query -W libgtest-dev libgmock-dev
           g++ --version | head -n 1
           gcov --version | head -n 1
         id: ci_step_6
-      - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
-        with:
-          path: ~/br-milan-rv32/host
-          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
-            hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_7
-      - name: Install and verify the pinned RV32 SDK
+      - name: Verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
-          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+          python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
+          mkdir -p "$HOME/br-milan-rv32"
+          ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
+          test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
         id: ci_step_8
       - name: Run the control mutation campaign
         run: |
@@ -1013,7 +798,7 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-control-mutants --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-control-mutants --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
@@ -1021,7 +806,7 @@ jobs:
         with:
           name: job-evidence-rtl-fast-firmware-control-mutants-${{ strategy.job-index }}-${{ github.sha
             }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
     strategy:
@@ -1032,13 +817,15 @@ jobs:
           - 1
           - 2
           - 3
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-aecp-mutants:
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -1060,51 +847,30 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py libgtest-dev libgmock-dev pyyaml rv32-sdk
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
           third_party/tsn-c-stack
         id: ci_step_3
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
-        run: |
-          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 545d286fd202c8cdc12be725088a6edb79796c9f9361ebeecdf9cf595e990c0f --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        id: ci_step_5
-      - name: Install GoogleTest and GoogleMock and print the versions
+      - name: Print the GoogleTest and GoogleMock versions
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
-          python3 -m pip install --quiet pyyaml
           dpkg-query -W libgtest-dev libgmock-dev
           g++ --version | head -n 1
           gcov --version | head -n 1
         id: ci_step_6
-      - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
-        with:
-          path: ~/br-milan-rv32/host
-          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
-            hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_7
-      - name: Install and verify the pinned RV32 SDK
+      - name: Verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
-          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+          python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
+          mkdir -p "$HOME/br-milan-rv32"
+          ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
+          test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
         id: ci_step_8
       - name: Run the AECP mutation campaign
         run: |
@@ -1118,14 +884,14 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-aecp-mutants --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-aecp-mutants --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-firmware-aecp-mutants-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
     strategy:
@@ -1134,13 +900,15 @@ jobs:
         leg:
           - 0
           - 1
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-srp-mutants:
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -1162,51 +930,30 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py libgtest-dev libgmock-dev pyyaml rv32-sdk
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
           third_party/tsn-c-stack
         id: ci_step_3
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
-        run: |
-          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 545d286fd202c8cdc12be725088a6edb79796c9f9361ebeecdf9cf595e990c0f --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        id: ci_step_5
-      - name: Install GoogleTest and GoogleMock and print the versions
+      - name: Print the GoogleTest and GoogleMock versions
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
-          python3 -m pip install --quiet pyyaml
           dpkg-query -W libgtest-dev libgmock-dev
           g++ --version | head -n 1
           gcov --version | head -n 1
         id: ci_step_6
-      - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
-        with:
-          path: ~/br-milan-rv32/host
-          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
-            hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_7
-      - name: Install and verify the pinned RV32 SDK
+      - name: Verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
-          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+          python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
+          mkdir -p "$HOME/br-milan-rv32"
+          ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
+          test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
         id: ci_step_8
       - name: Run both SRP mutation campaigns and pin controls
         run: |
@@ -1220,14 +967,14 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-srp-mutants --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-srp-mutants --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-firmware-srp-mutants-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
     strategy:
@@ -1236,8 +983,6 @@ jobs:
         leg:
           - 0
           - 1
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-boundary-capture:
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
@@ -1249,6 +994,10 @@ jobs:
         leg:
           - 0
           - 1
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -1270,50 +1019,29 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py libgtest-dev libgmock-dev pyyaml migen litex litedram liteeth litespi litex-boards pythondata-cpu-vexiiriscv rv32-sdk
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
           third_party/tsn-c-stack
         id: ci_step_3
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
-        run: |
-          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 0a7770834110cbf0bf2a242c3eefab212a9b9ff9f158f62eee30bd8188f9b335 --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        id: ci_step_5
-      - name: Install GoogleTest and GoogleMock and print the versions
+      - name: Print the GoogleTest and GoogleMock versions
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
-          python3 -m pip install --quiet pyyaml -r sw/litex/litex_pins.txt
           dpkg-query -W libgtest-dev libgmock-dev
           g++ --version | head -n 1
         id: ci_step_6
-      - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
-        with:
-          path: ~/br-milan-rv32/host
-          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
-            hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_7
-      - name: Install and verify the pinned RV32 SDK
+      - name: Verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
-          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+          python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
+          mkdir -p "$HOME/br-milan-rv32"
+          ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
+          test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
         id: ci_step_8
       - name: Capture one leg of the firmware builders' compiles
         run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --without verilator --leg "${{
@@ -1323,7 +1051,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: firmware-boundary-capture-${{ matrix.leg }}-${{ github.sha }}
-          path: ${{ runner.temp }}/firmware-boundary-capture-${{ matrix.leg }}
+          path: ${{ env.CI_RUNNER_TEMP }}/firmware-boundary-capture-${{ matrix.leg }}
           if-no-files-found: error
           retention-days: 3
         id: ci_step_10
@@ -1335,7 +1063,7 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-boundary-capture --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-boundary-capture --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
@@ -1343,11 +1071,9 @@ jobs:
         with:
           name: job-evidence-rtl-fast-firmware-boundary-capture-${{ strategy.job-index }}-${{ github.sha
             }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-boundary:
     needs:
       - changes
@@ -1355,6 +1081,10 @@ jobs:
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -1376,62 +1106,41 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py libgtest-dev libgmock-dev pyyaml migen litex litedram liteeth litespi litex-boards pythondata-cpu-vexiiriscv rv32-sdk
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
           third_party/tsn-c-stack
         id: ci_step_3
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
-        run: |
-          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 0a7770834110cbf0bf2a242c3eefab212a9b9ff9f158f62eee30bd8188f9b335 --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        id: ci_step_5
-      - name: Install GoogleTest and GoogleMock and print the versions
+      - name: Print the GoogleTest and GoogleMock versions
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
-          python3 -m pip install --quiet pyyaml -r sw/litex/litex_pins.txt
           dpkg-query -W libgtest-dev libgmock-dev
           g++ --version | head -n 1
         id: ci_step_6
-      - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
-        with:
-          path: ~/br-milan-rv32/host
-          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
-            hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_7
-      - name: Install and verify the pinned RV32 SDK
+      - name: Verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
-          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+          python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
+          mkdir -p "$HOME/br-milan-rv32"
+          ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
+          test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
         id: ci_step_8
       - name: Download leg 0's capture
         uses: actions/download-artifact@v4
         with:
           name: firmware-boundary-capture-0-${{ github.sha }}
-          path: ${{ runner.temp }}/firmware-boundary-capture-0
+          path: ${{ env.CI_RUNNER_TEMP }}/firmware-boundary-capture-0
         id: ci_step_9
       - name: Download leg 1's capture
         uses: actions/download-artifact@v4
         with:
           name: firmware-boundary-capture-1-${{ github.sha }}
-          path: ${{ runner.temp }}/firmware-boundary-capture-1
+          path: ${{ env.CI_RUNNER_TEMP }}/firmware-boundary-capture-1
         id: ci_step_10
       - name: Hold the TSN stack boundary over the firmware builders' compiles
         run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --without verilator
@@ -1445,23 +1154,25 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-boundary --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-boundary --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-firmware-boundary-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-verilator:
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -1483,74 +1194,21 @@ jobs:
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
         id: ci_step_1
-      - name: Cache exact Python downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
-            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-        id: ci_step_2
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py libgtest-dev libgmock-dev pyyaml verilator rv32-sdk
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
           third_party/tsn-c-stack
         id: ci_step_3
-      - name: Resolve exact package downloads 2
-        id: ci_packages_2
-        run: |
-          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 1bc2189d362b534d00cedebf8457eb163856c1fc534096947dea3b3c4472f6c9 --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 2
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_2
-          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        id: ci_step_5
-      - name: Install GoogleTest and GoogleMock and print the versions
+      - name: Print the GoogleTest and GoogleMock versions
         run: |
           set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
-          python3 -m pip install --quiet pyyaml
           dpkg-query -W libgtest-dev libgmock-dev
           g++ --version | head -n 1
         id: ci_step_6
-      - name: Cache the pinned Verilator build
-        id: cache-verilator
-        uses: actions/cache@v4
-        with:
-          path: /opt/verilator
-          key: verilator-${{ env.VERILATOR_VERSION }}-848d926ebd4addacacd294dc84e35d9d4ae8078c-${{ hashFiles('.github/workflows/*.yml')
-            }}-${{ runner.os }}
-      - name: Resolve exact package downloads 4
-        id: ci_packages_4
-        run: |
-          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_4" --output "$GITHUB_OUTPUT"
-        if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-      - name: Cache exact package downloads 4
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_4
-          key: ${{ runner.os }}-${{ steps.ci_packages_4.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-        id: ci_step_9
-      - name: Build Verilator from source on cache miss
-        if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-        run: |
-          set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_4" install -y --no-install-recommends \
-            git make autoconf g++ flex bison libfl2 libfl-dev help2man perl python3
-          git clone --depth 1 --branch "$VERILATOR_VERSION" \
-            https://github.com/verilator/verilator.git /tmp/verilator-src
-          cd /tmp/verilator-src
-          test "$(git rev-parse HEAD)" = "848d926ebd4addacacd294dc84e35d9d4ae8078c"
-          autoconf
-          ./configure --prefix=/opt/verilator
-          make -j"$CI_TOOL_BUILD_JOBS"
-          sudo make install
-        id: ci_step_10
       - name: Put Verilator on PATH and prove the version
         run: |
           set -euo pipefail
@@ -1558,18 +1216,14 @@ jobs:
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
         id: ci_step_11
-      - name: Cache the pinned RV32 SDK
-        uses: actions/cache@v4
-        with:
-          path: ~/br-milan-rv32/host
-          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
-            hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_12
-      - name: Install and verify the pinned RV32 SDK
+      - name: Verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
-          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+          python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
+          mkdir -p "$HOME/br-milan-rv32"
+          ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
+          test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
         id: ci_step_13
       - name: Hold the TSN stack boundary over the Verilator builders' compiles
         run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --only verilator
@@ -1582,18 +1236,16 @@ jobs:
           CI_JOB_RESULT: ${{ job.status }}
           CI_MATRIX: ${{ toJSON(matrix) }}
         run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-verilator --output "$RUNNER_TEMP/job-evidence.json"
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-verilator --output "$RUNNER_TEMP/job-evidence.json" --image ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
       - name: Upload actual job execution
         id: ci_upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-fast-firmware-verilator-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
+          path: ${{ env.CI_RUNNER_TEMP }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   rtl-fast:
     name: rtl-fast
     if: ${{ always() && !cancelled() }}
@@ -1725,9 +1377,14 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: read
     outputs:
       observer_only_error: ${{ steps.ci_collect.outputs.observer_error == 'true' && steps.ci_collect.outcome
         == 'success' && steps.ci_upload.outcome == 'success' }}
+    container: ghcr.io/kebag-logic/milan-ci-tools@sha256:7a584bd4870802e36d2b2a6fa79855ee76d3d45ca9af0ffba430e3da0721ca75
+    defaults:
+      run:
+        shell: bash -e {0}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1748,24 +1405,19 @@ jobs:
             printf 'SIM_JOBS=%s\n' "$simulations"
             printf 'MAKEFLAGS=-j1 --no-print-directory\n'
           } >> "$GITHUB_ENV"
+      - name: Verify the pinned CI tools
+        id: ci_image_tools
+        run: |
+          printf 'CI_RUNNER_TEMP=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          python3 ci/image/verify_tools.py pyyaml
       - name: Fetch inventory dependencies
         run: |
           git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
-      - name: Cache pinned evidence reader downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: pyyaml-6.0.2-d584d9ec91ad65861cc08d42e834324ef890a082e591037abe114850ff7bbc3e-${{ hashFiles('ci/requirements-evidence.txt',
-            'scripts/ci_runtime_workflows.py', 'scripts/ci_gate_workflows.py', '.github/workflows/*.yml')
-            }}-${{ runner.os }}
-      - name: Install the pinned evidence reader
-        run: |
-          python3 -m pip install --quiet --require-hashes --no-deps -r ci/requirements-evidence.txt
       - name: Download completed execution artifacts
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          path: ${{ runner.temp }}/manifest-inputs
+          path: ${{ env.CI_RUNNER_TEMP }}/manifest-inputs
       - name: Collect actual runtime evidence
         id: ci_collect
         env:
@@ -1778,7 +1430,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ci-manifest-rtl-fast-${{ github.sha }}
-          path: ${{ runner.temp }}/ci-manifest.json
+          path: ${{ env.CI_RUNNER_TEMP }}/ci-manifest.json
           if-no-files-found: error
           retention-days: 3
   ci-fail-fast:

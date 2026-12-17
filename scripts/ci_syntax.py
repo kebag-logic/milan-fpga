@@ -97,6 +97,12 @@ def exact_use(audit: object, node: dict, where: str, kind: str) -> None:
         raise Refusal(f'uncensused shell {kind} at {where}')
 
 
+def array_keys(node: dict) -> bool:
+    """Whether a `!` expansion is `${!array[@]}`, which lists keys; any other form reads a variable by its value."""
+    parts = (node.get('Index') or {}).get('Parts') or []
+    return [(part.get('Type'), part.get('Value')) for part in parts] == [('Lit', '@')]
+
+
 def shell_nodes(audit: object, value: object, where: str, context: str = 'File',
                 conditional: bool = False) -> None:
     """Validate every parsed node, including fields the semantic walker ignores."""
@@ -123,6 +129,8 @@ def shell_nodes(audit: object, value: object, where: str, context: str = 'File',
         name = value['Param']['Value']
         if not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', name) and name not in audit.census['shell_special']:
             raise Refusal(f'uncensused shell special variable {name!r} at {where}')
+        if value.get('Excl') and not array_keys(value):
+            raise Refusal(f'unmodelled shell indirect expansion of {name!r} at {where}')
     for key, child in value.items():
         if key not in ('Pos', 'End', 'Comments'):
             shell_nodes(audit, child, where, key, conditional or kind in (

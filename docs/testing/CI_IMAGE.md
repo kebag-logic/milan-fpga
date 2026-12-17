@@ -2,7 +2,7 @@
 
 The image supplies public, pinned validation tools.
 Issue #737 owns its recipe and workflow adoption.
-This lane supplies the image without changing workflows.
+Every workflow job that needs such a tool runs inside it and installs nothing.
 
 ## Contents
 
@@ -17,13 +17,16 @@ This lane supplies the image without changing workflows.
 - **[Regenerating source closures](#regenerating-source-closures)** -- Reproduce distribution, CPU and Scala dependencies.
 - **[Environment](#environment)** -- Document each image default and its consumer.
 - **[Smoke checks](#smoke-checks)** -- Exercise every installed tool family offline.
-- **[CI and act adoption](#ci-and-act-adoption)** -- Select the published image by digest.
+- **[CI and act adoption](#ci-and-act-adoption)** -- Run jobs in the published image, publish it and replay it.
 
 ## Inputs
 
 [`tool-inventory.json`](../../ci/image/tool-inventory.json) derives installation requests.
 Each entry names its workflow, job and step.
 [`ci_tool_inventory.py`](../../scripts/ci_tool_inventory.py) reads every workflow.
+A generated workflow's requests are its [template](../../.github/ci-templates)'s, before the image supplies them.
+Its committed jobs are read too, since they are what runs, and may request nothing but the runner's own tools.
+An input digest of a workflow leaves out the image's digest, which is this recipe's output.
 It follows executed scripts, local imports and selected Makefile targets.
 The suite driver's owned Makefiles are checked too.
 [`command-table.json`](../../ci/image/command-table.json) classifies the permitted commands.
@@ -41,6 +44,8 @@ Literal keyword dictionaries and function aliases remain classified.
 Execution-capable or network-using Python scripts require reviewed declarations.
 Non-installing declarations include a reason and content SHA-256.
 Installer declarations include their tools, pins and content SHA-256.
+An installer's `verify_forms` are the exact arguments with which it installs nothing.
+Importing an installer requests nothing only from a script reviewed as non-installing.
 Changed declared scripts refuse generation until reviewed again.
 Job containers and services record immutable image references.
 Moving image tags refuse generation.
@@ -128,7 +133,7 @@ Resolution never executes workflow commands or Make shell expressions.
 | Actions, containers and services | `.github/workflows/docs.yml` | Classify actions; require image digests; refuse reusable jobs. |
 | Shell sequences and pipelines | `.github/workflows/elaborate.yml` | Join `&&`/`||` paths; pipeline parts are subshells. |
 | Shell redirections and data heredocs | `syn/yosys/run.sh` | Walk substitutions; refuse unpinned interpreter input. |
-| Shell literal assignments and arrays | `scripts/run_all_suites.sh` | Retain literals; record runtime values; refuse computed function calls. |
+| Shell literal assignments and arrays | `scripts/run_all_suites.sh` | Retain literals; record runtime values; read `${!array[@]}` as keys; refuse every other `!` expansion and computed function calls. |
 | Shell parameter and arithmetic expansion | `scripts/run_litex_sims.sh` | Split, glob and tilde as the shell does; operators are runtime. |
 | Shell command and process substitution | `syn/yosys/malloc.sh` | Walk child scope; only exact unredirected shapes yield a value; other output is runtime. |
 | Shell directory changes and subshells | `scripts/run_litex_sims.sh` | Preserve child scope; unresolved directories require content-pinned review. |
@@ -139,19 +144,20 @@ Resolution never executes workflow commands or Make shell expressions.
 | Shell sourced files | `syn/yosys/run.sh` | Follow exact censused calls in caller scope; refuse other calls and computed paths. |
 | Inline interpreter programs | `.github/workflows/elaborate.yml` | Require interpreter and exact program digest; refuse changed bytes. |
 | Command wrappers | `.github/workflows/rtl.yml` | Parse supported options and classify children; refuse unknown options. |
-| Make options and variable overrides | `tb/verilator/maap/Makefile` | Keep file selection separate from recipe directory; refuse unsupported options. |
+| Make options and variable overrides | `tb/verilator/maap/Makefile` | Keep file selection separate from recipe directory; keep a value's inner spaces as text; refuse unsupported options. |
 | Make first target and default goal | `tb/verilator/tcam/Makefile` | Use literal default goal; refuse computed goals. |
 | Make explicit rules and prerequisites | `tb/verilator/cbs/Makefile` | Traverse selected dependencies; refuse missing targets and applicable built-in rules. |
 | Make single-stem pattern rules | `tb/verilator/nvm_backend/Makefile` | Match file names with their directory, as make does; refuse ambiguous patterns. |
 | Make static pattern rules | `tb/verilator/milan_dp/Makefile` | One explicit rule per listed target, with its own `$*` stem; refuse unmatched targets. |
 | Make variable assignment and expansion | `tb/verilator/milan_dp/Makefile` | Read only column-zero assignments with censused operators; refuse other spellings. |
 | Make computed names and escaped `#` | `tb/verilator/milan_dp/Makefile` | Expand a reference's name first; one backslash quotes `#`; refuse longer runs. |
-| Make expansion lines and `eval` | `tb/verilator/milan_dp/Makefile` | A whole-line `foreach` or `eval` expands to nothing; `eval` sets one literal assignment; refuse it elsewhere. |
+| Make expansion lines and `eval` | `tb/verilator/milan_dp/Makefile` | A whole-line `foreach` or `eval` expands to nothing; `eval` sets one literal assignment or defines one new target without prerequisites; refuse it elsewhere. |
 | Make multiline definitions and calls | `tb/verilator/milan_dp/Makefile` | Expand declared macros and literal call arguments; refuse undefined macros. |
 | Make automatic variables | `tb/verilator/nvm_backend/Makefile` | Implicit prerequisites come first, as in make; refuse directory/file modifiers. |
 | Make string and list functions | `tb/verilator/nvm_backend/Makefile` | Resolve `foreach`, `call`, `subst`, `patsubst`, filters and prefixes. |
 | Make path and selection functions | `tb/verilator/milan_dp/Makefile` | Resolve `abspath`, `wildcard`, `firstword`, `strip`, `if`, `and`, `or`. |
 | Make literal shell expressions | `tb/verilator/milan_dp/Makefile` | Classify expanded literal commands; refuse computed executables. |
+| Make exported names | `tb/verilator/input_loopback_dp/Makefile` | Pass each defined name to the recipes at its final value; refuse an undefined name and `export` with an assignment. |
 | Make conditions and errors | `tb/verilator/capture_coherence/Makefile` | Inspect error-only guards; refuse conditional assignments and other directives. |
 | Make target-specific variables | `tb/verilator/milan_dp/Makefile` | Literal `=` and `:=` for exact targets; refuse command-line collisions. |
 | Make order-only prerequisites | `tb/verilator/mbx/Makefile` | Traverse both classes; exclude order-only entries from automatic variables. |
@@ -194,7 +200,8 @@ Conditional function definitions normally refuse.
 Two cleanup definitions are censused in `scripts/run_all_suites.sh`.
 Their alternatives survive the conditional merge and both receive inspection.
 New conditional definitions require an explicit census decision.
-Background statements, alternate workflow shells and interpreter overrides refuse.
+Background statements and interpreter overrides refuse.
+A workflow shell refuses too, unless it is `bash -e {0}`, which the hosted runner uses when none is named.
 Make defaults respect exported environment values and command-line overrides.
 Unexported shell assignments remain outside Make's environment.
 
@@ -558,20 +565,18 @@ A later step reads the `steps` context: each earlier step's outcome and outputs.
 A later job reads the `needs` context: each needed job's result and outputs.
 An uploaded artifact is what a later job of the same workflow downloads, by name or pattern.
 Each upload and download is recorded, and a failed one makes the receipt unclean.
-An installation or fetch step the image replaces runs in its recorded image form.
-The job-private Python environment is the image's Python layer, as the documented adoption has it.
-The LiteX placement step runs `ci_litex_env.py --check`, and the patch series runs as committed.
-A cache-miss build step the image replaces is named in the reconciliation.
+Each step runs as committed, since the committed jobs already verify the image's tools.
+Only a submodule fetch runs in another form, which the receipt records: the checkout supplies the submodules.
 The receipt records source and image identity, every step's result, and the reconciliation.
 Each job inherits the image's environment, as a job container does.
-The rtl-fast jobs run as uid 1000, since a synthesis self-test refuses root.
-The docs and elaboration jobs run as the image's default user, root.
-The patch series rewrites the image's LiteX tree, which only root may write.
+Every job runs as the image's own user, uid 1001.
+That user owns the LiteX tree, which the patch series rewrites.
+A synthesis self-test refuses root.
 A merge combines the receipts, refusing differing sources or images.
 Each step's row comes from the run that selected its job, so a replaced step keeps its reason.
 
 ```sh
-docker run --rm --network none --user 1000:1000 \
+docker run --rm --network none \
   --mount "type=bind,src=$CHECKOUT,dst=/work" --mount "type=bind,src=$IMAGE_WORK,dst=/out" \
   -e TMPDIR=/out/scratch --workdir /work "$IMAGE_REFERENCE" \
   python3 ci/image/audit_population.py --image "$IMAGE_DIGEST" --base "$BASE_COMMIT" \
@@ -587,14 +592,15 @@ python3 ci/image/audit_population.py --merge "$IMAGE_WORK/rtl.json" "$IMAGE_WORK
 ```
 
 Each checkout is a clean clone with the five fetched submodules initialized.
-The root run's checkout belongs to root, so Git trusts it.
+Each checkout belongs to uid 1001, so Git trusts it and the steps can write it.
 Each `--commands` list holds the gate commands as `{"steps": [{"job", "step", "command"}]}`.
 The merge finds every listed command among the exec instances of its traced step.
 An instance matches when it runs the listed script, module or program.
 Where no match has the listed arguments, the observed ones are kept beside them.
 The receipt is clean only if every step is clean and every listed command was observed.
-Every untraced step must also be one the image replaces.
+Every untraced step must also be a run-orchestration step.
 [`exec-audit-receipt.json`](../../ci/image/exec-audit-receipt.json) is the committed receipt.
+It was measured before adoption, at the source and image it names; its steps carry their former image forms.
 It spells each GNU toolchain triplet in a path as `<triplet>`.
 The step logs keep every path exactly, and the receipt keeps each log's digest.
 Wiring the audit into every pull request's replay is that follow-up PR's work.
@@ -696,6 +702,8 @@ The recipe digest covers installers, source pins and validators.
 It also covers the patch series and smoke checks.
 A changed pin produces a changed recipe digest.
 The local image tag contains that digest.
+A label names the source repository, which links the published package to it.
+Because the recipe writes the label, the published digest can equal the locked one.
 
 [`image.lock.json`](../../ci/image/image.lock.json) records the measured result.
 Schema 2 binds each tool group to one OCI layer.
@@ -832,6 +840,10 @@ Rebuild and rerun smoke after every source-lock change.
 | `SBT_OPTS` | Boot, global and Ivy directories under `/opt/sbt/cache`; repository override | Offline Scala bootstrap and pinned public repositories |
 
 The complete values are in [`Dockerfile`](../../ci/image/Dockerfile).
+The image runs as uid and gid 1001, the hosted runner's own.
+A container job's workspace and home belong to that user.
+It owns the Python and Scala trees, which jobs patch or extend, and `/opt/runner`, its home.
+No job has root: ownership normalization clears every setuid bit, so `sudo` runs only as root.
 The offline runner self-test requires the Docker client executable.
 Its pinned 28.0.4 release matches the recorded runner manifest.
 The image contains the client; daemon access belongs to the caller.
@@ -843,12 +855,13 @@ No image-level worker limit overrides job concurrency settings.
 
 Run the checks inside the produced image.
 Mount writable scratch storage for their temporary builds.
+The second run, as root, also executes `sudo`.
 Disable networking to expose missing dependencies.
 
 ```sh
-mkdir -p "$IMAGE_WORK/smoke"
-docker run --rm --network none \
-  --mount "type=bind,src=$IMAGE_WORK/smoke,dst=/scratch" \
+docker run --rm --network none --tmpfs /scratch:exec,mode=1777 \
+  "$IMAGE_REFERENCE" python3 /opt/ci-image/smoke.py --work /scratch
+docker run --rm --network none --user 0:0 --tmpfs /scratch:exec,mode=1777 \
   "$IMAGE_REFERENCE" python3 /opt/ci-image/smoke.py --work /scratch
 ```
 
@@ -860,30 +873,49 @@ Repository suites still establish product correctness.
 
 ## CI and act adoption
 
-The manager publishes the reviewed image separately.
-Consumers use its manifest digest from the image lock.
-Configure the registry repository through `REGISTRY_IMAGE`.
+Each generated job that needs a tool runs in the published image, named by the locked digest:
 
-```sh
-digest=$(python3 -c 'import json; print(json.load(open("ci/image/image.lock.json"))["image_digest"])')
-docker pull "$REGISTRY_IMAGE@$digest"
+```yaml
+container: ghcr.io/kebag-logic/milan-ci-tools@sha256:<image_digest of ci/image/image.lock.json>
+defaults:
+  run:
+    shell: bash -e {0}
 ```
 
-Hosted job containers and act must select that reference.
-Their run manifests must record the same image digest.
-The complete CPU source tree already exists inside it.
-It contains source files, without upstream Git working directories.
-Adoption replaces `ci_litex_env.py` placement with its offline `--check`.
-The existing patches are already applied in the image.
-The census also requires `$HOME/br-milan-rv32/host`.
-Its compiler lookup does not consume `MILAN_RV32_CC`.
-The SDK receipt records `/opt/rv32-sdk` as its destination.
-Verification therefore runs there; through a link it reports a provenance mismatch.
-The home link serves compiler lookup only.
+The templates still state what each job installs; the inventory and the recipe derive from them.
+[`ci_image_workflows.py`](../../scripts/ci_image_workflows.py) is the generator's last pass.
+It removes each installation, build and tool-cache step, and verifies the same tools instead.
+It refuses generation in these cases:
 
-The switch lane changes every step named "Install and verify the pinned RV32 SDK".
-These are the docs-check step, the six rtl-fast firmware jobs and the elaborate job.
-Each one's run text becomes:
+- the source lock lacks a requested tool, or holds another version than the workflow pins;
+- a job would still install, download or use `sudo`, in the image or outside it;
+- a kept step reads an output of a removed step, or the host's temporary directory.
+
+| Template step | Generated form |
+|---|---|
+| Package, Python, sv2v, sbt and oracle installation | Removed; `verify_tools.py` names each tool |
+| Verilator and Yosys build, package, upload and restore | Removed; `verify_tools.py` checks the version and the bundled ABC revision |
+| RV32 SDK installation | `ci_rv32_sdk.py --verify-only`, then the home link below |
+| CPU source placement | `ci_litex_env.py --check`; `verify_tools.py` compares the source's revision with the one LiteX pins |
+| Any other step | Unchanged |
+
+[`verify_tools.py`](../../ci/image/verify_tools.py) runs after the job's budget step.
+It requires the image's source lock to equal the checkout's, byte for byte.
+A changed lock therefore fails every job until its image is built and published.
+Each named tool must then report its locked version, and the workflow's own pin must be that version.
+It downloads nothing.
+
+A container job would run its steps with `sh`, which refuses `pipefail`.
+The shell default keeps the one a hosted job uses.
+`${{ runner.temp }}` names the host's directory, which a container job cannot read.
+The verify step exports the job's own directory as `CI_RUNNER_TEMP`, which uploads name.
+
+Two steps keep their own verification.
+`ci_litex_env.py --check` reports the LiteX pin and the source's location.
+The existing patches are already applied in the image.
+The patch step reverses and reapplies them, so a job's user must own that tree.
+The CPU source tree holds files, without upstream Git working directories.
+Each "Verify the pinned RV32 SDK" step runs:
 
 ```sh
 set -euo pipefail
@@ -891,18 +923,50 @@ python3 scripts/ci_rv32_sdk_selftest.py
 python3 scripts/ci_rv32_sdk.py --verify-only --destination /opt/rv32-sdk
 mkdir -p "$HOME/br-milan-rv32"
 ln -s /opt/rv32-sdk "$HOME/br-milan-rv32/host"
-"$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc" --version
+test -x "$HOME/br-milan-rv32/host/bin/riscv32-linux-gcc"
 ```
 
 `--verify-only` checks provenance, every installed file and the compiler identity.
-It never downloads.
-The SDK cache step before it is removed.
-The CI event contract changes in the same lane.
-`RV32_INSTALL` and `RV32_CACHE_WITH` in `scripts/ci_events.py` pin the old step and cache.
+The SDK receipt records `/opt/rv32-sdk` as its destination.
+Verification therefore runs there; through a link it reports a provenance mismatch.
+The home link serves compiler lookup only, which does not consume `MILAN_RV32_CC`.
 The `ln -s` step fails if the destination exists, so it runs only in a fresh job home.
-The image supplies the SDK at that immutable location.
-No compiler change is required.
 
-The switch lane must pin CPython to 3.12.3 everywhere.
-Every workflow's suites must pass using these accepted versions.
-Hosted contexts and independent reviews remain mandatory.
+### Evidence
+
+Each image job's receipt records the tool `ci-tools-image`.
+Its version is the job's container reference, and its binary digest is the image digest.
+It also carries the source lock's digest and the recipe's.
+The recorder refuses a reference other than the locked one.
+It also refuses an image that holds another source lock.
+The collector refuses a receipt whose recorded image is not its job's committed `container`.
+The hosted manifest names the one image its jobs used in `environment.image`.
+
+### Publishing
+
+The image is published by its owner; no workflow builds or pushes it.
+Push the recorded build and compare the digest the registry returns:
+
+```sh
+digest=$(python3 -c 'import json; print(json.load(open("ci/image/image.lock.json"))["image_digest"])')
+recipe=$(python3 -c 'import json; print(json.load(open("ci/image/image.lock.json"))["recipe_digest"][:8])')
+docker tag "fpga-validation@$digest" "ghcr.io/kebag-logic/milan-ci-tools:recipe-$recipe"
+docker push "ghcr.io/kebag-logic/milan-ci-tools:recipe-$recipe"
+docker buildx imagetools inspect "ghcr.io/kebag-logic/milan-ci-tools@$digest"
+```
+
+The package is private.
+Its settings must give this repository's workflows read access, under "Manage Actions access".
+The hosted runner then pulls with the job's own token, so no workflow names a credential.
+That token needs `packages: read`.
+The repository's default grants it, and the generator adds it to each image job that lists its own scopes.
+Publish before merging: until then every image job fails while it starts.
+
+### Local replay
+
+act gives a container job the image, the workspace and the network it gives any job.
+It does not apply `--container-options` to one.
+So a replay's owner label and memory limit do not reach a container job.
+The replay manager must therefore supply both another way.
+It must also accept exactly the locked reference as a job container, without options, mounts or credentials.
+The image must be in each slot's own daemon, or that daemon's client must be logged in to the registry.

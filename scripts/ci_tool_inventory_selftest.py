@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 import tempfile
 
+import ci_install_requests
 import ci_tool_inventory as inventory
 import ci_command_table
 
@@ -220,10 +221,10 @@ def main() -> int:
                 raise AssertionError(command)
         requirement = root / "requirements.txt"
         requirement.write_text("example==1.0 --hash=sha256:" + "a" * 64 + "\n")
-        assert inventory.requirement_lines(requirement)[0]["sha256"] == ["a" * 64]
+        assert ci_install_requests.requirement_lines(requirement)[0]["sha256"] == ["a" * 64]
         requirement.write_text("git+https://example.invalid/repo.git@moving\n")
         try:
-            inventory.requirement_lines(requirement)
+            ci_install_requests.requirement_lines(requirement)
         except inventory.Refusal:
             print("PASS: moving Git requirement refused")
         else:

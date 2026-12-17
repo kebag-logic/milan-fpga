@@ -70,9 +70,9 @@ datapath sets ``default_nettype none``), or a form sv2v does not parse, such
 as ``alias`` or an ``iff`` event qualifier.
 
 THE TOOLS are the pinned ones. ``toolchain()`` refuses an sv2v or a Yosys
-other than the versions .github/workflows/rtl-fast.yml installs (its
-``YOSYS_VERSION`` and the release its sv2v step fetches), with a message
-naming both pins and both versions found.
+other than the versions .github/ci-templates/rtl-fast.yml requests (its
+``YOSYS_VERSION`` and the release its sv2v step names), with a message
+naming both pins and both versions found. The CI tools image supplies them.
 """
 
 from __future__ import annotations
@@ -100,8 +100,8 @@ import endstation_builder as eb  # noqa: E402
 
 TOP = "milan_datapath"
 RUN_SH = REPO / "syn/yosys/run.sh"
-#: The workflow whose census job installs the pinned sv2v and Yosys.
-WORKFLOW = REPO / ".github/workflows/rtl-fast.yml"
+#: The workflow template whose census job requests the pinned sv2v and Yosys.
+WORKFLOW = REPO / ".github/ci-templates/rtl-fast.yml"
 SV2V_STEP = "Install the pinned sv2v release"
 #: Where the builder writes each configuration's generated header directory.
 GENERATED = REPO / eb.GEN_CONFIG_DIR
@@ -234,7 +234,7 @@ def tool(name: str) -> str:
 
 @functools.lru_cache(maxsize=1)
 def pins() -> tuple[str, str]:
-    """(sv2v, Yosys) as rtl-fast.yml pins them: the release its sv2v steps fetch, and its YOSYS_VERSION."""
+    """(sv2v, Yosys) as rtl-fast.yml pins them: the release its sv2v steps request, and its YOSYS_VERSION."""
     try:
         doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:

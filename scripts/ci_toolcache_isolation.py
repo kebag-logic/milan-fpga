@@ -418,6 +418,9 @@ def main() -> int:
     names = sorted(name for name in jobs if LEG_JOB.fullmatch(name))
     if len(names) < 2:
         raise ValueError(f"{WORKFLOW} at {args.rev}: fewer than two elaboration legs")
+    if any("container" in jobs[name] for name in names):
+        raise ValueError(f"{WORKFLOW} at {args.rev}: the legs run in the CI tools image and read no tool cache; "
+                         "name an earlier revision with --rev")
     plans = {name: window(jobs[name], args.shared) for name in names}
     tails = {name: tail(jobs[name]) for name in names} if args.gate_legs else {}
     cache = args.work / "toolcache"

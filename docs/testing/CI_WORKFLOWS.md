@@ -991,7 +991,8 @@ under which it runs holds the wrong perimeter, which is what #209 found. So it
 is exactly these twelve things in the source workflow contract under
 `.github/ci-templates/`. The generated workflows retain that contract and
 add the exact installation-cache, execution-evidence and failure-cancellation
-steps defined by the generators. `ci_events.py` checks both levels: all
+steps defined by the generators. The last generator pass then moves each installing job into the
+[CI tools image](CI_IMAGE.md#ci-and-act-adoption) and replaces its installations with checks. `ci_events.py` checks both levels: all
 original negative controls still run against the source contract, and every
 generated job, step, condition, environment and permission must equal the
 generator's output. Thus an extra generated step is accepted only when the
@@ -1749,6 +1750,10 @@ has just applied. `scripts/ci_events.py` pins the step, its script and its
 place before the install, and its mutation arms remove it, move it after the
 install and drop its `PATH` entry.
 
+That step now lives in the [template](../../.github/ci-templates/elaborate.yml) alone. The committed legs run
+in the [CI tools image](CI_IMAGE.md#ci-and-act-adoption), whose own interpreter holds LiteX, and each container
+writes to its own copy, so no leg reads a shared tool cache.
+
 [`scripts/ci_toolcache_isolation.py`](../../scripts/ci_toolcache_isolation.py)
 is the control, run natively with no container. It copies a CPython
 installation into a planted tool cache and runs every elaboration leg's setup
@@ -1771,7 +1776,9 @@ source dependencies initialised in the checkout, an installed RV32 SDK
 (`--rv32-sdk`) and `sv2v` and `sbt` on `--tool-dir` or the system `PATH`. The
 report records a hash of the planted and of the final tool-cache manifest.
 `--work` may be relative or absolute; every path argument is made absolute
-before anything is derived from it. The control needs network access for the
+before anything is derived from it. `--rev` must name a revision whose legs
+still install their toolchain; the control refuses one whose legs run in the
+image. The control needs network access for the
 pins and the VexiiRiscv clone, and PyYAML in the interpreter that runs it:
 
 ```sh
@@ -3833,6 +3840,13 @@ does not replace, the explicit post-merge containment check required by
 [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Source-tool cache provenance
+
+This section, and every setup, install and cache figure above, describes the
+[templates](../../.github/ci-templates). A generated job that needs a tool runs in the
+[CI tools image](CI_IMAGE.md#ci-and-act-adoption) instead, named by the digest of `ci/image/image.lock.json`.
+The generator's last pass removes its installation, build and tool-cache steps and verifies the same tools in
+their place, so a cache miss builds nothing in a job. The templates remain the statement of what each job needs:
+the image's inventory and recipe derive from them.
 
 Verilator and Yosys cache keys include three provenance inputs.
 The release version remains explicit in workflow environment variables.
