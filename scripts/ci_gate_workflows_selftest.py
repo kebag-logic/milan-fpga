@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import ast
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import ci_builder_legs
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
@@ -549,12 +550,26 @@ def retention_controls(name: str, generated: dict, cases: list[dict], legs: list
     litex_legs.worker_controls(name, generated, cases, legs)
 
 
-def infrastructure_controls(name: str, source: dict, identity: tuple[str, str], digest: str, cases: list[dict],
-                            legs: list[int], builder: list, litex: list) -> None:
+@dataclass(frozen=True)
+class Judged:
+    """One workflow as its receipts bind to it: its template, the head's identity and digest, its gates and legs."""
+
+    name: str
+    source: dict
+    identity: tuple[str, str]
+    digest: str
+    cases: list[dict]
+    legs: list[int]
+
+
+def infrastructure_controls(judged: Judged, builder: list, litex: list) -> None:
     """A dependency download that failed before any gate is INFRASTRUCTURE, never a failure, and nothing else is.
 
     The step ids and names are written here rather than read from INFRASTRUCTURE_STEPS, so that a step dropped
     from that table is caught (#1055)."""
+    name, source, identity, digest = judged.name, judged.source, judged.identity, judged.digest
+    cases, legs = judged.cases, judged.legs
+
     def collect(failed: dict[int, str], ran: dict[int, str] | None = None) -> list[dict]:
         """Each worker's receipt; a worker in `failed` failed that step and skipped every gate after it."""
         receipts = []
@@ -571,6 +586,7 @@ def infrastructure_controls(name: str, source: dict, identity: tuple[str, str], 
         return receipts
 
     def outcome(receipts: list[dict], results: dict[int, str]) -> str:
+        """What the verifier makes of the receipts and the jobs' results: accepted, refused or infrastructure."""
         jobs = {worker_id(name, leg): {"result": results.get(leg, "success")} for leg in legs}
         try:
             verify(name, source, identity, digest, Collected(receipts, builder, litex), jobs)
@@ -704,7 +720,7 @@ def main() -> int:
         if litex:
             litex_legs.verify_controls(litex, lambda label, sims: refuse(label, receipts, needs, builder, sims))
         if name == "elaborate":
-            infrastructure_controls(name, source, identity, digest, cases, legs, builder, litex)
+            infrastructure_controls(Judged(name, source, identity, digest, cases, legs), builder, litex)
             mixed = copy.deepcopy(receipts)
             mixed[1]["scope"] = "false"
             for row in mixed[1]["results"]:

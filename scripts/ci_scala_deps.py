@@ -76,6 +76,7 @@ def attempt(command: list[str], cwd: Path, log: Path, limit: int) -> tuple[int, 
     stalled = threading.Event()
 
     def stop() -> None:
+        """Kill the stalled resolution with every process it started."""
         stalled.set()
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -155,6 +156,7 @@ def selftest() -> int:
     checks = failures = 0
 
     def check(label: str, plan: list[str], want: int, runs: int, **options: int) -> None:
+        """One scripted fetch: its exit code, how often sbt ran, and the log each attempt kept."""
         nonlocal checks, failures
         with tempfile.TemporaryDirectory() as scratch:
             base = Path(scratch)
