@@ -137,8 +137,9 @@ PLANTS = {
                          '\tctrl_plat_io_write32(bus->link_status, 0u);\n\tphy->adv = 0u;\n', 'PHY'),
     # a CPU reset alone leaves the datapath on the last boot's link until the first poll's publication (#972)
     'phy-arm-unpublished': ('plat/ctrl_plat_phy.c', '\tctrl_plat_io_write32(bus->link_status, 0u);\n', '', 'PHY'),
-    'console-blocks': ('plat/ctrl_plat_console.c', '\tif (is(c, "milan_status")) {\n\t\tstatus(c);',
-                       '\tif (is(c, "milan_status")) {\n\t\tfor (volatile uint32_t n = 0; n < 2000000u; ++n) {\n\t\t}'
+    # anchored on milan_status's branch alone, wherever the dispatch places it (#1032 put milan_phy's first)
+    'console-blocks': ('plat/ctrl_plat_console.c', 'is(c, "milan_status")) {\n\t\tstatus(c);',
+                       'is(c, "milan_status")) {\n\t\tfor (volatile uint32_t n = 0; n < 2000000u; ++n) {\n\t\t}'
                        '\n\t\tstatus(c);', 'UART'),
 }
 #: The SoC's planted control of --self-test: the export with the product's flash window's call made a no-op, as

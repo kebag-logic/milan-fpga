@@ -10,7 +10,7 @@ The maintainer decided these readings on 2026-11-05.
 
 - **[How to read the rows](#how-to-read-the-rows)** -- What each column states.
 - **[Station identity](#station-identity)** -- Locally administered prototype addresses and the builder warning.
-- **[Link speed](#link-speed)** -- The 1000BASE-T full-duplex-only advertisement.
+- **[Link speed](#link-speed)** -- 1000BASE-T full duplex; 100BASE-TX deferred.
 - **[The certification_version field](#the-certification_version-field)** -- `0.0.0.0` for a device that passed none.
 - **[gPTP readings](#gptp-readings)** -- Announce aging, late Pdelay responses and clockAccuracy.
 
@@ -50,28 +50,46 @@ This is a prototype limitation, not a stricter reading.
 
 ## Link speed
 
-[#840](https://github.com/kebag-logic/milan-fpga/issues/840) item 2 limits the link to 1000BASE-T full duplex.
+[#1032](https://github.com/kebag-logic/milan-fpga/issues/1032) adds a 100 Mb/s AX7101 mode.
+
+That mode is deferred to [#1058](https://github.com/kebag-logic/milan-fpga/issues/1058).
+Shipping images advertise 1000BASE-T alone.
+
+That mode advertises both, full duplex only.
+
+Its gPTP plane applies a latency pair at each speed.
+
+The 100 Mb/s pair's instrument zero is derived.
+It is the tap's stated delay plus a cable term.
+
+[#1037](https://github.com/kebag-logic/milan-fpga/issues/1037) measures it through a direct cable.
+
+The [gPTP plane](../design/GPTP_PLANE.md#one-bus-at-both-speeds) derives the 100 Mb/s pair.
 
 | Clause | The clause allows | The board does | Why |
 |---|---|---|---|
-| IEEE 802.1BA-2011 6.5 d) | Any medium of 100 Mb/s or more in an AVB domain | 1000BASE-T full duplex only | The AX7101 MAC runs at 1 Gb/s only |
-| Milan v1.2 Chapter 1 | The design goal of links at or above 100 Mb/s | 1000BASE-T full duplex only | The same MAC limit |
-| IEEE 802.3-2022 28.2.4.1.3, Table 28B-1 | Any supported ability in register 4; management may clear them before renegotiating | Register 4 carries no 10BASE-T, 100BASE-TX or 100BASE-T4 bit | A 100 Mb/s link formed, and the board then stayed silent |
-| IEEE 802.3-2022 Table 40-3 | 1000BASE-T full duplex, half duplex, or both, in register 9 | Full duplex only; the MASTER-SLAVE bits are kept | The MAC is full duplex only |
-| IEEE 802.3-2022 22.2.4.1.7 | A restart of auto-negotiation through bit 0.9 | One restart per boot, after both writes | 28.2.4.1.3 asks for a renegotiation after a change |
-| IEEE 802.3-2022 22.2.4.2.16, 22.2.4.4.3 | Bit 1.8 marks register 15, whose bit 15.13 is the PHY's 1000BASE-T full duplex ability | The init writes only a PHY with both bits set; any other is never written | A 10/100 PHY sits behind a MAC that runs 10 and 100 Mb/s |
+| IEEE 802.1BA-2011 6.5 d) | Any medium of 100 Mb/s or more in an AVB domain | 1000BASE-T full duplex; also 100BASE-TX in the deferred mode (#1058) | Shipping images run the MAC at 1000 Mb/s alone |
+| IEEE 802.3-2022 28.2.4.1.3, Table 28B-1 | Any supported ability in register 4 | Register 4 carries 100BASE-TX full duplex alone in the deferred mode, and no 100 Mb/s ability otherwise | No half duplex and no 10 Mb/s |
+| IEEE 802.3-2022 Table 40-3 | 1000BASE-T full duplex, half duplex, or both, in register 9 | Full duplex only | The MAC is full duplex only |
+| IEEE 802.3-2022 40.5.1.2 | A manual or automatic MASTER-SLAVE configuration | Automatic; the port type flips after a configuration fault | Two single-port PHYs faulted on the bench |
+| IEEE 802.3-2022 22.2.4.1.7 | A restart of auto-negotiation through bit 0.9 | A restart after each repaired write | 28.2.4.1.3 asks for a renegotiation after a change |
 
-A partner without 1000BASE-T gets no link.
+A partner with neither full-duplex mode gets no link.
+
+A half-duplex result is a fault: the poll negotiates again.
 
 `MAC_STATUS` then reports the link down, so the fault is visible.
 
-A PHY lacking 1000BASE-T full duplex keeps its advertisement.
+The console's `milan_phy` names the reason.
 
-The retired Arty has such a 10/100 PHY. Its MII MAC runs 10 and 100 Mb/s.
+The AX7101 verifies changed rates. Inconsistent reads [hold the link down](../design/GMII_MII_MODE.md#link-and-recovery).
 
-- Where: `phy_advertise_gigabit_only()` in `sw/firmware/milan_baremetal/milan_baremetal.c`.
-- Tested by `sw/firmware/nvm_hosttest/test_phy_firmware.py`, with fifty-one named mutants.
-- The [firmware guide](../integration/BAREMETAL_FIRMWARE.md) describes the PHY poll.
+The all-fabric placement's release firmware is narrower still.
+
+It advertises 1000BASE-T full duplex alone, as #840 set.
+
+- Where: `sw/firmware/ctrl/plat/ctrl_plat_phy.c`, and `phy_advertise_gigabit_only()` in `milan_baremetal.c`.
+- The [split platform's README](../../sw/firmware/ctrl/plat/README.md#the-phy) describes the poll.
 
 ## The certification_version field
 

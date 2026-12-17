@@ -8,6 +8,10 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
+- **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
+- **[Unreleased - 15-bit command_type](#unreleased---15-bit-command_type)** -- Bit 14 is kept.
+- **[Unreleased - AX7101 100 Mb/s, deferred](#unreleased---ax7101-100-mbs-deferred)** -- Gigabit ships; MASTER-SLAVE recovers.
 - **[Unreleased - pins 3ce71b76 and a795471c](#unreleased---pins-3ce71b76-and-a795471c)** -- Negative link delay; long ENTITY_DISCOVER.
 - **[Unreleased - gPTP pin 1213ac5b](#unreleased---gptp-pin-1213ac5b)** -- A new master announces at once.
 - **[Unreleased - ADP's draw per link-up](#unreleased---adps-draw-per-link-up)** -- Each samples afresh.
@@ -63,6 +67,63 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - gPTP pin da2c4146
+
+- PR #1036 adopts gPTP `da2c4146`, PR #117's fix for gPTP #116.
+- It carries gPTP PRs #112, #114 and #115, not parent-visible.
+- A 67- or 68-octet Announce held the Announce context.
+- Every later Announce was then dropped until reset.
+- So BMCA never adopted a better master.
+- That breaks 802.1AS-2011 10.3.10.2.1.
+- Each captured end of frame now releases the context.
+- The ROM, the ports and the parameters are unchanged.
+- Previously, 104 cases failed after those short Announce frames.
+- All 104 now pass.
+
+## Unreleased - model IDs follow descriptor bytes
+
+- Issue #981: a changed AEM never keeps its model ID.
+- Clause 6.2.2.8 requires a new ID.
+- `AEM_LAYOUT_REV` goes from 3 to 4.
+- Every hash-derived `entity_model_id` rotates; no other byte moves.
+- The 1x1 TDM8 becomes `0x001BC55164069A22`.
+- The 8x8 becomes `0x001BC5ECABAAE754`.
+- The Arty pin `0x001BC50AC1000006` is unchanged.
+- Builder gate 40 hashes every packed descriptor.
+- The clause's excluded fields are masked first.
+- It refuses a changed digest under an unchanged ID.
+- It refuses a retired or reserved ID.
+- `sw/builder/model_ids.json` is its ledger.
+- Seven planted defects each turn it as required.
+
+## Unreleased - 15-bit command_type
+
+- Issue #891: split AECP decodes command_type as 15 bits.
+- The u bit precedes it (9.2.1.2).
+- Before, bit 14 was dropped: `0x4000` was taken as ACQUIRE_ENTITY.
+- Its response echoed `0x0000`, another command's type.
+- Such a command is now NOT_IMPLEMENTED.
+- Its response echoes its own command_type.
+- A probe's reply must carry command_type 3 with u clear.
+- Two planted defects each fail a named check.
+- The all-fabric processor still keeps 14 bits.
+- Its fix is [Processor #222](https://github.com/Mister-M-alt/protocol-processor-control-plane-avb-milan/issues/222).
+
+## Unreleased - AX7101 100 Mb/s, deferred
+
+- Shipping and lab AX7101 images stay at gigabit GMII.
+- #1032's 100 Mb/s mode is deferred to #1058.
+- Reaching 100 Mb/s switches the MAC clock live.
+- Only `--experimental-mii-live-switch` builds that mode.
+- The builder refuses it for tracked files.
+- MASTER-SLAVE faults change the PHY port type.
+- The console reports the registers and link-down reason.
+- SRP admits at the published rate.
+- The deferred mode uses MII at 100 Mb/s.
+- There the PHY confirms changed rates.
+- Its ingress correction is 1702 ns, egress 568 ns.
+- #1037 and #1054 track physical validation.
 
 ## Unreleased - pins 3ce71b76 and a795471c
 
