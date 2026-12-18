@@ -68,6 +68,17 @@ static uint16_t sat16(uint16_t v)
 	return v == 0xFFFFu ? v : (uint16_t)(v + 1u);
 }
 
+// a channel's bucket: the host's once it set its own (mbx_model_set_rate), else the RTL's
+static uint32_t burst_of(const struct mbx_model *m, unsigned c)
+{
+	return m->rate_set == MBX_MODEL_RATE_SET ? m->rate_burst[c] : burst[c];
+}
+
+static uint32_t refill_of(const struct mbx_model *m, unsigned c)
+{
+	return m->rate_set == MBX_MODEL_RATE_SET ? m->rate_refill_ms[c] : refill_ms[c];
+}
+
 // ---- the face block's events ------------------------------------------------
 
 static const uint32_t ctrchg_type[MBX_CTRCHG_N_SRC] = MBX_CTRCHG_TYPE_TBL;
@@ -260,14 +271,14 @@ static void one_ms(struct mbx_model *m)
 	m->now_ms++;
 	for (unsigned c = 0; c < MBX_N_CH; ++c) {
 		struct mbx_model_channel *ch = &m->ch[c];
-		if ((uint32_t)ch->refill + 1u >= refill_ms[c]) {
+		if ((uint32_t)ch->refill + 1u >= refill_of(m, c)) {
 			ch->refill = 0;
 			if (ch->rx_held_words != 0u) {
 				// the held record takes the refill's token
 				ch->rx_head = (uint16_t)(ch->rx_head + ch->rx_held_words);
 				ch->rx_held_words = 0;
 				ch->rx_pass = (uint16_t)(ch->rx_pass + 1u);
-			} else if (ch->tokens < burst[c]) {
+			} else if (ch->tokens < burst_of(m, c)) {
 				ch->tokens++;
 			}
 		} else {
@@ -538,6 +549,29 @@ static bool rx_store(struct mbx_model *m, unsigned c, const uint8_t *frame, size
 	return true;
 }
 
+// the words free in channel c's RX ring past a held record; a tail ahead of RX_HEAD leaves none
+static uint32_t rx_free_words(const struct mbx_model *m, unsigned c)
+{
+	const struct mbx_model_channel *ch = &m->ch[c];
+	uint32_t committed = (uint16_t)(ch->rx_head - ch->rx_tail);
+	uint32_t used = (uint16_t)(ch->rx_head + ch->rx_held_words - ch->rx_tail);
+	return used > rx_words[c] || committed > rx_words[c] ? 0u : rx_words[c] - used;
+}
+
+// Native socket intake can leave a frame queued until the consumer makes room.
+// This query has no side effects; filtering, oversize and token-bucket rejection
+// remain the authority of mbx_model_rx, including the RTL's rate-drop behavior.
+bool mbx_model_rx_full(const struct mbx_model *m, const uint8_t *frame, size_t len, unsigned interface)
+{
+	bool mismatch;
+	int found = classify(m, frame, len, interface, &mismatch);
+	if (found < 0 || ((m->filter_en >> found) & 1u) == 0u ||
+	    len > max_frame[found] || !rule_passes(m, (unsigned)found, frame, len, interface)) {
+		return false;
+	}
+	return MBX_RX_HDR_WORDS + (len + 3u) / 4u > rx_free_words(m, (unsigned)found);
+}
+
 bool mbx_model_rx(struct mbx_model *m, const uint8_t *frame, size_t len, unsigned interface)
 {
 	bool mismatch = false;
@@ -554,11 +588,7 @@ bool mbx_model_rx(struct mbx_model *m, const uint8_t *frame, size_t len, unsigne
 		return false;
 	}
 	struct mbx_model_channel *ch = &m->ch[c];
-	// the space past a held record; a tail ahead of RX_HEAD leaves none
-	uint32_t committed = (uint16_t)(ch->rx_head - ch->rx_tail);
-	uint32_t used = (uint16_t)(ch->rx_head + ch->rx_held_words - ch->rx_tail);
-	uint32_t free_words = used > rx_words[c] || committed > rx_words[c] ? 0u : rx_words[c] - used;
-	if (len > max_frame[c] || MBX_RX_HDR_WORDS + (len + 3u) / 4u > free_words) {
+	if (len > max_frame[c] || MBX_RX_HDR_WORDS + (len + 3u) / 4u > rx_free_words(m, c)) {
 		ch->rx_drop = sat16(ch->rx_drop);
 		m->err = true;
 		return false;
@@ -596,14 +626,58 @@ void mbx_model_gm_change(struct mbx_model *m, unsigned interface, uint64_t gm_id
 
 void mbx_model_reset(struct mbx_model *m)
 {
-	// the far side is the harness's, not the fabric's: a reset keeps it
+	// the far side is the harness's, not the fabric's: a reset keeps it, and a host's own rates
 	const struct mbx_model_far *far = m->far;
+	bool host_rates = m->rate_set == MBX_MODEL_RATE_SET;
+	uint16_t saved_burst_tokens[MBX_N_CH];
+	uint16_t saved_refill_ms[MBX_N_CH];
+	memcpy(saved_burst_tokens, m->rate_burst, sizeof saved_burst_tokens);
+	memcpy(saved_refill_ms, m->rate_refill_ms, sizeof saved_refill_ms);
 	memset(m, 0, sizeof *m);
 	m->far = far;
+	if (host_rates) {
+		memcpy(m->rate_burst, saved_burst_tokens, sizeof saved_burst_tokens);
+		memcpy(m->rate_refill_ms, saved_refill_ms, sizeof saved_refill_ms);
+		m->rate_set = MBX_MODEL_RATE_SET;
+	}
 	for (unsigned c = 0; c < MBX_N_CH; ++c) {
-		m->ch[c].tokens = (uint8_t)burst[c];
+		m->ch[c].tokens = (uint8_t)burst_of(m, c);
 	}
 	m->tx_last_ch = MBX_N_CH - 1u;
+}
+
+void mbx_model_set_rate(struct mbx_model *m, unsigned ch, unsigned burst_tokens, unsigned refill)
+{
+	if (ch >= MBX_N_CH) {
+		return;
+	}
+	if (m->rate_set != MBX_MODEL_RATE_SET) {
+		for (unsigned c = 0; c < MBX_N_CH; ++c) {
+			m->rate_burst[c] = (uint16_t)burst[c];
+			m->rate_refill_ms[c] = (uint16_t)refill_ms[c];
+		}
+	}
+	m->rate_burst[ch] = (uint16_t)(burst_tokens < 1u ? 1u : burst_tokens > 255u ? 255u : burst_tokens);
+	m->rate_refill_ms[ch] = (uint16_t)(refill < 1u ? 1u : refill > 65535u ? 65535u : refill);
+	m->ch[ch].tokens = (uint8_t)m->rate_burst[ch];
+	m->ch[ch].refill = 0;
+	m->rate_set = MBX_MODEL_RATE_SET;
+}
+
+int32_t mbx_model_held_due_ms(const struct mbx_model *m)
+{
+	int32_t due = -1;
+	for (unsigned c = 0; c < MBX_N_CH; ++c) {
+		const struct mbx_model_channel *ch = &m->ch[c];
+		if (ch->rx_held_words == 0u) {
+			continue;
+		}
+		// one_ms commits it on the call that finds refill + 1 >= the period
+		int32_t remaining_refill_ms = (int32_t)refill_of(m, c) - (int32_t)ch->refill;
+		remaining_refill_ms = remaining_refill_ms < 1 ? 1 : remaining_refill_ms;
+		due = due < 0 || remaining_refill_ms < due ? remaining_refill_ms : due;
+	}
+	return due;
 }
 
 static uint32_t irq_status(const struct mbx_model *m)

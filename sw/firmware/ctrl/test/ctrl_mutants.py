@@ -25,6 +25,7 @@ import acmp_mutants
 import adp_first_mutants
 import ctrl_arms
 import fw_gtest
+import host_ingress_mutants
 import maap_gate_mutants
 import mbx_dma_mutants
 import plat_arms
@@ -868,6 +869,7 @@ MUTANTS += (
            "maap", "MaapHost.DaGateIsPublishedBeforeEachAllocationIsReported",
            "DA gate: more sources than the publication block has are refused"),
 )
+MUTANTS += host_ingress_mutants.MUTANTS
 
 
 def plant(m: Mutant, root: Path) -> tuple[Path, Path]:

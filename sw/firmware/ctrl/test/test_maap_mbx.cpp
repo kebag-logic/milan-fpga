@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 // H-MAAP observes original inputs and accepted TX_HEAD writes on the host.
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include "fw_gtest.hpp"
@@ -597,5 +599,118 @@ TEST_F(MaapHost, AcquiredRangeFeedsExistingCsrPath) {
     EXPECT_EQ(words[0x750 / 4], 0u);
     // Stop protocol activity before the callback's context goes away.
     maap_mbx_stop(&adapter);
+}
+
+TEST_F(MaapHost, ModelHostRateRaisesTheBucketAndSurvivesReset) {
+    const std::uint32_t kBurst[MBX_N_CH] = MBX_CH_RATE_BURST_TBL;
+    const std::uint32_t kRefill[MBX_N_CH] = MBX_CH_RATE_REFILL_MS_TBL;
+
+    mbx_model_set_rate(&model, MBX_CH_MAAP, 255, 1);
+    EXPECT_EQ(model.rate_set, MBX_MODEL_RATE_SET) << "the host set is recorded";
+    EXPECT_EQ(model.rate_burst[MBX_CH_MAAP], 255) << "the host bucket is taken";
+    EXPECT_EQ(model.rate_refill_ms[MBX_CH_MAAP], 1) << "the host refill is taken";
+    EXPECT_EQ(model.ch[MBX_CH_MAAP].tokens, 255) << "setting the rate refills the bucket";
+    for (unsigned c = 0; c < MBX_N_CH; ++c) {
+        if (c == MBX_CH_MAAP) {
+            continue;
+        }
+        EXPECT_EQ(model.rate_burst[c], kBurst[c]) << "other channels keep the RTL's";
+        EXPECT_EQ(model.rate_refill_ms[c], kRefill[c]) << "other channels keep the RTL's";
+    }
+
+    auto current = adapter.ifs[0].core.base;
+    auto f = incoming(1, MAAP_MULTICAST, current);
+    for (unsigned k = 0; k < 12; ++k) {
+        (void)inject(f);
+        mbx_frame drained{};
+        (void)mbx_rx_take(MBX_CH_MAAP, &drained); // keep ring capacity independent of bucket capacity
+    }
+    EXPECT_EQ(model.ch[MBX_CH_MAAP].rate_drop, 0u) << "the host's bucket admits what the RTL's would drop";
+
+    auto m = std::make_unique<mbx_model>();
+    mbx_model_reset(m.get());
+    EXPECT_NE(m->rate_set, MBX_MODEL_RATE_SET) << "a fresh model has no host rate";
+    EXPECT_EQ(m->ch[MBX_CH_AECP].tokens, kBurst[MBX_CH_AECP]) << "a fresh bucket holds the contract tokens";
+    mbx_model_set_rate(m.get(), MBX_CH_AECP, 32, 2);
+    mbx_model_reset(m.get());
+    EXPECT_EQ(m->rate_set, MBX_MODEL_RATE_SET) << "a reset keeps a host's rates";
+    EXPECT_EQ(m->rate_burst[MBX_CH_AECP], 32) << "a reset keeps a host's rates";
+    EXPECT_EQ(m->rate_refill_ms[MBX_CH_AECP], 2) << "a reset keeps a host's rates";
+    EXPECT_EQ(m->ch[MBX_CH_AECP].tokens, 32) << "a reset keeps a host's rates";
+
+    std::array<std::uint16_t, MBX_N_CH> burst_before{}, refill_before{};
+    std::copy(std::begin(m->rate_burst), std::end(m->rate_burst), burst_before.begin());
+    std::copy(std::begin(m->rate_refill_ms), std::end(m->rate_refill_ms), refill_before.begin());
+    mbx_model_set_rate(m.get(), MBX_N_CH, 9, 9);
+    for (unsigned c = 0; c < MBX_N_CH; ++c) {
+        EXPECT_EQ(m->rate_burst[c], burst_before[c]) << "a channel past the last is ignored";
+        EXPECT_EQ(m->rate_refill_ms[c], refill_before[c]) << "a channel past the last is ignored";
+    }
+}
+
+TEST_F(MaapHost, ModelHostRateClampsItsFigures) {
+    auto m = std::make_unique<mbx_model>();
+    mbx_model_reset(m.get());
+    mbx_model_set_rate(m.get(), MBX_CH_ADP, 0, 0);
+    EXPECT_EQ(m->rate_burst[MBX_CH_ADP], 1) << "zero tokens clamp to one";
+    EXPECT_EQ(m->rate_refill_ms[MBX_CH_ADP], 1) << "zero refill clamps to one";
+    EXPECT_EQ(m->ch[MBX_CH_ADP].tokens, 1) << "the clamped bucket is refilled";
+    mbx_model_set_rate(m.get(), MBX_CH_ADP, 1000, 100000);
+    EXPECT_EQ(m->rate_burst[MBX_CH_ADP], 255) << "tokens clamp at 255";
+    EXPECT_EQ(m->rate_refill_ms[MBX_CH_ADP], 65535) << "refill clamps at 65535";
+}
+
+TEST_F(MaapHost, ModelHostHeldRecordIsDueAtTheNextRefill) {
+    EXPECT_EQ(mbx_model_held_due_ms(&model), -1) << "none held";
+    auto f = incoming(1, MAAP_MULTICAST, adapter.ifs[0].core.base);
+    auto& ch = model.ch[MBX_CH_MAAP];
+    for (unsigned k = 0; k <= MBX_CH_MAAP_RATE_BURST; ++k) {
+        (void)inject(f);
+        mbx_frame drained{};
+        (void)mbx_rx_take(MBX_CH_MAAP, &drained);
+        if (ch.rx_held_words != 0u) {
+            break;
+        }
+    }
+    ASSERT_NE(ch.rx_held_words, 0u) << "a record is held once the bucket is empty";
+    const std::int32_t due = mbx_model_held_due_ms(&model);
+    EXPECT_EQ(due, static_cast<std::int32_t>(MBX_CH_MAAP_RATE_REFILL_MS) - static_cast<std::int32_t>(ch.refill))
+        << "due at the next refill";
+    EXPECT_GE(due, 1) << "a held record is due at least one millisecond ahead";
+    mbx_model_advance_ms(&model, static_cast<std::uint32_t>(due - 1));
+    EXPECT_NE(ch.rx_held_words, 0u) << "not before it is due";
+    mbx_model_advance_ms(&model, 1);
+    EXPECT_EQ(ch.rx_held_words, 0u) << "committed when due";
+    EXPECT_EQ(mbx_model_held_due_ms(&model), -1) << "nothing held after the commit";
+}
+
+TEST_F(MaapHost, ModelHostRxFullOnlyForAnAdmissibleFrameWithoutRoom) {
+    mbx_model_set_rate(&model, MBX_CH_MAAP, 255, 1);
+    auto refused = incoming(1, MAAP_MULTICAST, adapter.ifs[0].core.base + 100);
+    auto f = incoming(1, MAAP_MULTICAST, adapter.ifs[0].core.base);
+    EXPECT_FALSE(mbx_model_rx_full(&model, refused.data(), refused.size(), 0))
+        << "a refused frame is never full";
+    EXPECT_FALSE(mbx_model_rx_full(&model, f.data(), f.size(), 0)) << "room in an empty ring";
+    unsigned stored = 0;
+    while (!mbx_model_rx_full(&model, f.data(), f.size(), 0) && stored < 4096u) {
+        ASSERT_TRUE(inject(f)) << "the ring takes every frame rx_full admits";
+        ++stored;
+    }
+    ASSERT_LT(stored, 4096u) << "the ring filled before the cap";
+    EXPECT_GT(stored, 0u) << "the ring took frames";
+    auto& ch = model.ch[MBX_CH_MAAP];
+    const auto drops = ch.rx_drop;
+    const auto rates = ch.rate_drop;
+    const auto mism = model.filter_mismatch;
+    (void)mbx_model_rx_full(&model, f.data(), f.size(), 0);
+    (void)mbx_model_rx_full(&model, refused.data(), refused.size(), 0);
+    EXPECT_EQ(ch.rx_drop, drops) << "the query has no side effects";
+    EXPECT_EQ(ch.rate_drop, rates) << "the query has no side effects";
+    EXPECT_EQ(model.filter_mismatch, mism) << "the query has no side effects";
+    EXPECT_FALSE(inject(f)) << "mbx_model_rx drops what rx_full reported";
+    EXPECT_EQ(ch.rx_drop, drops + 1) << "mbx_model_rx drops what rx_full reported";
+    mbx_frame drained{};
+    (void)mbx_rx_take(MBX_CH_MAAP, &drained);
+    EXPECT_FALSE(mbx_model_rx_full(&model, f.data(), f.size(), 0)) << "room again after a take";
 }
 } // namespace

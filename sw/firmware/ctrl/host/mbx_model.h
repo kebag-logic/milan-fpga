@@ -124,6 +124,11 @@ struct mbx_model_channel {
 struct mbx_model {
 	uint32_t window[MBX_WINDOW_BYTES / 4u];        // ring storage at its contract offsets
 	struct mbx_model_channel ch[MBX_N_CH];
+	// each channel's ingress token bucket: the contract's (the RTL's) unless a host sets its own
+	// (mbx_model_set_rate); kept across a reset, as the far side is
+	uint32_t rate_set;                              // MBX_MODEL_RATE_SET once a host set them
+	uint16_t rate_burst[MBX_N_CH];                  // tokens a bucket holds, at most 255
+	uint16_t rate_refill_ms[MBX_N_CH];              // ms per refilled token, at least 1
 	struct mbx_model_timer timers[MBX_N_TIMERS];
 	// host-written registers
 	uint32_t irq_enable;
@@ -178,6 +183,18 @@ struct mbx_model {
 
 void mbx_model_reset(struct mbx_model *m);
 
+// A host's own ingress budget for channel ch: a bucket of burst_tokens tokens (1..255), one more
+// every refill ms (1..65535); values outside are clamped. The RTL's are the contract's
+// MBX_CH_*_RATE_*; a host whose control plane answers far faster than the FPGA's service budget
+// sizes them to its controllers (one that keeps 10 commands in flight, one sent per ms). The other
+// channels keep the RTL's. Refills the channel's bucket.
+#define MBX_MODEL_RATE_SET 0x52415445u
+void mbx_model_set_rate(struct mbx_model *m, unsigned ch, unsigned burst_tokens, unsigned refill);
+
+// Milliseconds until a record held for want of a token is committed (the next refill of its
+// channel), or -1 when none is held: a host that sleeps between events wakes for it.
+int32_t mbx_model_held_due_ms(const struct mbx_model *m);
+
 // The host port: one 32-bit access. A write without all four strobes is
 // refused and counted in BUS_ERR, as the RTL does.
 uint32_t mbx_model_read(struct mbx_model *m, uint32_t byte_offset);
@@ -195,6 +212,10 @@ void mbx_model_gm_change(struct mbx_model *m, unsigned interface, uint64_t gm_id
 // for, while the channel holds none, is held (#917): false here, and
 // committed by the channel's next refill in mbx_model_advance_ms.
 bool mbx_model_rx(struct mbx_model *m, const uint8_t *frame, size_t len, unsigned interface);
+
+// True only for an otherwise admissible frame that lacks ring space. Native
+// callers may leave it on their bounded socket queue and service the loop.
+bool mbx_model_rx_full(const struct mbx_model *m, const uint8_t *frame, size_t len, unsigned interface);
 
 // Hold the TX merge (records stay in their rings) or let it drain.
 void mbx_model_tx_pause(struct mbx_model *m, bool paused);
