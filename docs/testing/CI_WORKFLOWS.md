@@ -1826,8 +1826,9 @@ union, never per leg. The template command, not any receipt, names them:
 aggregate refuses unless every gate ran exactly once, in its measured leg,
 and passed, and every leg carried exactly its command's requirements. Under
 `--require-elaboration`, each gate that consults the LiteX interpreter must
-have run in a leg carrying it. The bare-metal profile gate must have run in
-a leg carrying `--require-rv32`. Only under `--require-elaboration` is the
+have run in a leg carrying it. The bare-metal profile gate and the host
+profile gate (`test_host_profile_feeds_the_generators`, #983) must each have
+run in a leg carrying `--require-rv32`. Only under `--require-elaboration` is the
 driver's own elaboration verdict then applied to the union NOT RUN ledger, so
 a docs run without LiteX keeps its recorded skips, as its unsharded run does.
 The leg runner names those gates itself, rather than reading them from the
