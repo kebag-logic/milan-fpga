@@ -20,8 +20,8 @@ install there fails at resolution.
 - **[One authoritative SHA](#one-authoritative-sha)** -- How every job of a run is pinned to one tree, what the workers record, what the aggregates refuse, and the gate that holds the files to this page.
 - **[Elaboration](#elaboration)** -- The two gate workers that install LiteX, check elaboration and run its simulations, and what makes the aggregate red.
 - **[Pull-request state](#pull-request-state)** -- How draft and ready states control hosted long jobs without changing local responsibilities.
-- **[Act-first local replication](#act-first-local-replication)** -- The required exact-head local response while hosted Actions runs in parallel.
-- **[Protected merge bar](#protected-merge-bar)** -- The active `dev` ruleset, its seven exact required contexts, and why its update policy is loose.
+- **[Act-first local replication](#act-first-local-replication)** -- The mandatory signed local run at every ready PR head, the run record it signs, and what reviewers check.
+- **[Protected merge bar](#protected-merge-bar)** -- The active ruleset on `dev` and `dev-soft-core`, its seven exact required contexts, and why its update policy is loose.
 - **[Issue closing on merge](#issue-closing-on-merge)** -- What `Closes #N` does now that `dev` is the default branch, and what still waits for containment.
 - **[Local commands](#local-commands)** -- The serial commands that remain the authoritative developer-side gates.
 - **[Failure and cancellation semantics](#failure-and-cancellation-semantics)** -- How missing artifacts, superseded commits, and resumed work are handled.
@@ -337,7 +337,7 @@ The merge train validates composition before every merge.
 Its current-dev candidate runs builder and full native banks.
 Those banks catch interactions with intervening base changes.
 Scope selection therefore need not charge those changes to PRs.
-The hosted required contexts and merge validation remain mandatory.
+Signed local CI, the hosted required contexts and merge validation stay mandatory.
 
 The scope self-test executes each workflow's actual shell body.
 It compares hosted merge checkouts with replay head checkouts.
@@ -2109,7 +2109,12 @@ Before marking a PR ready:
 3. post exact commands and results on the PR;
 4. ensure the current commit is the one intended for review.
 
-Marking the PR ready starts the hosted exhaustive jobs on that exact head. A
+Marking the PR ready starts the hosted exhaustive jobs on that exact head.
+Right after marking it ready, and before review starts, take the signed local
+CI run at that ready head, then post its head, run-record SHA-256, result,
+skipped jobs and event on the PR (see
+[Act-first local replication](#act-first-local-replication)). A run taken while
+the PR was a draft is feedback only and never counts. A
 later commit to a ready PR cancels obsolete work and starts a new full run.
 Convert the PR back to draft before resuming exploratory implementation. Do not
 claim hosted long-gate success for a commit other than the current PR head. A
@@ -2128,13 +2133,75 @@ no skipped gate reads unless docs-check reads it too`.
 
 ## Act-first local replication
 
-After a PR head is pushed, an agent must use `act` instead of waiting for
-GitHub Actions to finish. Start the repository-owned runner immediately while
-the hosted workflows continue in parallel. The runner accepts only pull
-requests whose base is `dev` or `dev-soft-core`; a PR on any other base is
-refused. The runner's validation base is the live remote tip of the PR's own
-base, resolved once at invocation: that is the commit the trusted worktree
-must be at, and the commit the fetch must return. Only that base ref
+Local CI is mandatory. No PR is reviewed or merged without a successful signed
+local CI run at its current head:
+
+- The run is the default below, taken right after the PR is marked ready and
+  before review starts. It replays all four workflows and every job and matrix
+  leg that the PR's event selects. The runner reads the live draft state. A
+  draft replays `synchronize` with `draft=true`, so the RTL exhaustive selector
+  chooses no workers, and a draft run is feedback only. A run taken before the
+  PR was marked ready never counts, even when nothing was pushed since.
+- The runner writes `ci-manifest.json` and its execution trace
+  `act-execution.jsonl` into the evidence directory it prints. The maintainers'
+  wrapper captures the runner's console output as the run's log, `act.log`. A
+  contributor who runs the command alone has that output on the console only.
+  The maintainers' signing tool then writes a run record, `manifest.json`. The
+  record names the repository, the PR number, the full head and its tree, and
+  the base branch and tip that the run validated. It holds the runner's exit
+  code, every job's result, any refusal, and the SHA-256 of `act.log`, of
+  `ci-manifest.json` and of `act-execution.jsonl`. Its `result` is `success`
+  only when the runner exited 0 without a refusal, outside a dry run, wrote
+  `ci-manifest.json`, reported at least one job with every job `success` or
+  `skipped`, and left no blocking problem in its receipts; otherwise it is
+  `failure`. The tool signs the record with `ssh-keygen -Y sign` in the
+  namespace `milan-local-ci`, into `manifest.json.sig`. The signature covers
+  `manifest.json`, not `ci-manifest.json`. That file is bound by its digest in
+  the record, and its own `complete` field can read `false` on a green run.
+- The PR records the head, the SHA-256 of `manifest.json`, the record's
+  `result`, every job the record lists as `skipped`, and the event the run's
+  log shows.
+- A new push needs a new signed run.
+- Until the public key and a verifier are committed (see
+  [CI execution signatures](CI_SIGNATURE.md)), the maintainers verify the
+  signature and give a reviewer the record and its signature on request.
+  Verifying the signature and the evidence digests does not check the head or
+  the verdict, so the reviewer also checks the following:
+  - the SHA-256 of the record equals the one on the PR;
+  - its repository, PR number and head equal this PR and its live full head;
+  - its `result` is `success`;
+  - every skipped job is one the PR's event does not select. There are two
+    kinds. One is `Physical gPTP (nightly and manual)`, which only a schedule
+    or a manual dispatch runs. The other applies to a documentation-only
+    change, which `scripts/ci_scope.py` reports as `rtl=false`: the `rtl-fast`
+    and `rtl-full` jobs conditional on it, both required aggregates included.
+    Any other skipped job leaves the bar unmet. On an RTL change, skipped
+    `rtl-full` workers mean the run was taken at a draft.
+- Neither the record nor its signature shows whether the run replayed a draft
+  or the ready PR: the record holds no draft flag and no event action. On a
+  documentation-only head, a draft run and a ready run select the same jobs
+  and leave the same record, so these checks cannot tell them apart. Nor can
+  the PR's current state, because a PR can be marked ready after a draft run
+  without a new push. Only the run's log shows it. For a ready run the runner
+  prints `act-ci: PR #<number> ready_for_review exact head <sha>` and a line
+  ending in `draft=false`; for a draft it prints `synchronize` and
+  `draft=true`. The record binds that log by its SHA-256, so the maintainers,
+  who hold the log, check its digest against the record and those two lines,
+  and the PR states the event they show. A reviewer who has only the record
+  and its signature cannot make this check.
+- A failed or incomplete run may be reported on the PR, but it does not clear
+  the bar. A rerun replays the same head against the base tip live at that
+  moment, because the runner refuses any other base.
+- Review never waits for hosted GitHub Actions runs. The signed local run is
+  the evidence review uses, and a hosted run never replaces it. The
+  [protected merge bar](#protected-merge-bar) still requires its hosted
+  contexts to pass.
+
+After a PR head is pushed, start the repository-owned runner immediately. The
+runner accepts only pull requests whose base is `dev` or `dev-soft-core`; a PR
+on any other base is refused. The runner's validation base is the live remote
+tip of the PR's own base, resolved once at invocation: that is the commit the
+trusted worktree must be at, and the commit the fetch must return. Only that base ref
 (`refs/heads/<base>`) is fetched; a trusted worktree at any other commit,
 including the tip of the other allowed base, is refused.
 GitHub's recorded PR base oid (`baseRefOid`) is frozen when the PR is opened
@@ -2794,11 +2861,12 @@ change the produced job set independently of that list and carrier. This retains
 GitHub's worker counts and avoids the negative `strategy.job-total`
 values produced by `act` 0.2.89 without a local workflow edit.
 
-Local success is early exact-head evidence, not a locally manufactured GitHub
-status. The runner does not publish commit statuses, and the seven hosted
-contexts in the protected merge bar below remain mandatory. Continue useful
-local validation or review while they run; do not spend the interval polling
-an unfinished hosted run.
+Local success is the exact-head evidence review and merge accept, not a locally
+manufactured GitHub status. The runner does not publish commit statuses. The
+[protected merge bar](#protected-merge-bar) still requires its seven hosted
+contexts to pass before GitHub enables merging, whatever the local run says,
+and a hosted-only failure is investigated, never ignored. Nobody waits for
+them during review, and nobody polls an unfinished hosted run.
 
 ### Parallel replay slots
 
@@ -3302,8 +3370,9 @@ The offline self-test of the runner pins:
 
 ## Protected merge bar
 
-The active repository ruleset named `dev merge bar` applies only to
-`refs/heads/dev`. It has no bypass actor and enforces four rules:
+The active repository ruleset named `dev merge bar` applies to
+`refs/heads/dev` and `refs/heads/dev-soft-core`. It has no bypass actor and
+enforces four rules:
 
 - changes arrive through pull requests;
 - branch deletion is forbidden;

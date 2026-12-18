@@ -52,16 +52,55 @@ The long-gate policy is machine-checked against the
 | `verification.long-gate-policy` | `implemented` | `local-required, remote-required` |
 <!-- milan-feature-status:end -->
 
-The active `dev merge bar` repository ruleset requires a pull request and these
-seven exact status-check contexts: `rtl-fast`, `docs-check`,
-`wire-accountability`, `docs-check-no-git`, `elaborate`, `verilator-suites`, and
-`yosys-portability`. The required-check policy is loose, so an intervening
-merge does not invalidate exact-head evidence by demanding another long Yosys
-run. It has no bypass actor; deletion and non-fast-forward updates of `dev` are
-also forbidden. A skipped conditional job satisfies its named context, but no
-required workflow may use path- or branch-level skipping that prevents the
-context from being emitted. The exhaustive aggregates may skip only after
-`full-ci-gate` succeeds and explicitly selects the no-op path; a failed,
+**Local CI is mandatory.** No PR is reviewed or merged without a successful
+signed local CI run at its current head:
+
+- the run is the runner's default (step 4 below), taken right after the PR is
+  marked ready and before review starts. It replays all four workflows with
+  `act`, and every job and matrix leg that the PR's event selects. A run taken
+  while the PR is a draft replays the draft event, in which the exhaustive RTL
+  jobs skip, so it is feedback only and never counts;
+- the maintainers' signing tool writes a run record, `manifest.json`, and signs
+  it into `manifest.json.sig`. The record names the repository, the PR, the
+  full head and its tree, and the base branch and tip the run validated. It
+  holds the runner's exit code and every job's result, and the SHA-256 of the
+  run's log (the runner's console output, which the maintainers capture), of
+  the `ci-manifest.json` the runner wrote and of its execution trace. Its
+  `result` is `success` only when the runner exited 0 without a refusal,
+  outside a dry run, with every job `success` or `skipped`;
+- the PR records the head, the SHA-256 of `manifest.json` (not of
+  `ci-manifest.json`), the record's `result`, every job it lists as `skipped`
+  and the event the run's log shows
+  ([CI workflow policy](docs/testing/CI_WORKFLOWS.md#act-first-local-replication));
+- a new push needs a new signed run, because a run of an earlier head is not
+  evidence for the current one;
+- reviewers check that the signature verifies, that the record's SHA-256 is the
+  one on the PR, and that its repository, PR and head are this PR and its live
+  full head. They also check that its `result` is `success` and that every
+  skipped job is one the PR's event does not select. A failed or incomplete run
+  may be reported, but it does not clear this bar. A rerun replays the same
+  head against the base tip live at that moment;
+- the record holds no draft flag or event action, so on a documentation-only
+  head it cannot show whether the run replayed a draft or the ready PR. Only
+  the run's log shows that, in the runner's `ready_for_review` and
+  `draft=false` lines. The maintainers, who hold the log, check its digest
+  against the record and those lines. A reviewer with only the record cannot;
+- review never waits for hosted GitHub Actions runs: the signed local run is
+  the evidence review uses, and a hosted run never replaces it.
+
+The active `dev merge bar` repository ruleset covers `dev` and `dev-soft-core`.
+It requires a pull request and these seven exact status-check contexts:
+`rtl-fast`, `docs-check`, `wire-accountability`, `docs-check-no-git`,
+`elaborate`, `verilator-suites`, and `yosys-portability`. GitHub enables the
+merge button only when all seven pass, whatever the signed local run says (a
+conditional job skipped as below counts as passing); a hosted-only failure is
+investigated, never ignored. The required-check policy is loose, so an
+intervening merge does not invalidate exact-head evidence by demanding another
+long Yosys run. It has no bypass actor; deletion and non-fast-forward updates of
+either branch are also forbidden. A skipped conditional job satisfies its named
+context, but no required workflow may use path- or branch-level skipping that
+prevents the context from being emitted. The exhaustive aggregates may skip only
+after `full-ci-gate` succeeds and explicitly selects the no-op path; a failed,
 cancelled, or output-less selector makes both aggregates run and fail closed.
 
 ```mermaid
@@ -98,7 +137,7 @@ flowchart LR
 4. **Open the PR** against `dev` (or `dev-soft-core` for soft-core work), with
    the template below and the self-test results as a **comment** (a comment is
    evidence, not approval).
-   After every pushed PR head, start the supported local workflow replica:
+   After every pushed PR head, run the mandatory local CI:
 
    ```bash
    python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
@@ -110,12 +149,15 @@ flowchart LR
    it, so fast-forward that worktree before invoking); candidate
    host-side orchestration Python must never execute on the host. The candidate
    runner's offline self-test may execute only inside its disposable CI job.
-   `act` must be used instead of waiting for GitHub Actions to finish. For a
-   changing draft, select only applicable
-   workflows with repeated `--workflow` options; for a ready head, the default
-   runs all four. Hosted required contexts continue in parallel and remain part
-   of the merge bar; the local runner forwards no credential and publishes no
-   status. See
+   Nobody waits for GitHub Actions. For quick feedback on a changing draft,
+   select workflows with repeated `--workflow` options. The run that review and
+   merge accept is the default, taken right after the PR is marked ready, as
+   described above. The runner writes `ci-manifest.json` and its execution
+   trace in the evidence directory it prints. The maintainers keep its console
+   output as the run's log, and their signing tool binds all three into the
+   signed run record. Record the head, the record's SHA-256, its `result`, its
+   skipped jobs and the event the log shows on the PR. The local runner
+   forwards no credential and publishes no status. See
    [Act-first local replication](docs/testing/CI_WORKFLOWS.md#act-first-local-replication).
 5. **Review with multiple agents, each with CLEARED context.** Not forks of
    the author's session: agents that have never seen the reasoning that
@@ -360,8 +402,8 @@ flowchart LR
      syn/yosys/run.sh
      ```
 
-     A hosted pass does not replace the local evidence, and a local pass does
-     not waive the ruleset's hosted contexts.
+     A hosted pass never replaces the signed local run, and the ruleset still
+     requires every hosted context to pass before GitHub enables merging.
 
 Two board rules that go with it:
 
