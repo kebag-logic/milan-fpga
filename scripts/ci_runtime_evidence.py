@@ -118,8 +118,6 @@ def context_evidence(source: dict, artifacts: Path) -> tuple[dict, dict, dict]:
         job = definitions[filename]["jobs"][receipt["job"]]
         execution[key] = step_records(source["plan"][key], job, receipt["steps"])
         results[key] = receipt["result"]
-        if any(step.get("outputs", {}).get("observer_error") == "true" for step in receipt["steps"].values()):
-            results[key] = "unknown"
         tools.update({key + "/" + name: value for name, value in receipt["tools"].items()})
     return execution, results, tools
 
@@ -221,7 +219,6 @@ def collect(artifacts: Path, output: Path, run_ids: list[int]) -> dict:
         subject["base"] = event["pull_request"]["base"]["sha"]
         subject["merge_base"] = git("merge-base", subject["base"], subject["head"])
     execution, results, tools = context_evidence(source, artifacts)
-    observer_jobs = [key for key, result in results.items() if result == "unknown"]
     observation_error = None
     if run_ids:
         try:
@@ -235,8 +232,6 @@ def collect(artifacts: Path, output: Path, run_ids: list[int]) -> dict:
             observation_error = type(exc).__name__
             # An unobserved terminal result cannot authenticate any completed job.
             results = {key: "unknown" for key in source["plan"]}
-    for key in observer_jobs:
-        results[key] = "unknown"
     actions = sorted({step["uses"] for path in source["definitions"]
                       for job in workflow(git("show", source["head"] + ":" + path))["jobs"].values()
                       for step in job["steps"] if "uses" in step})

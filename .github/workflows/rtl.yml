@@ -216,6 +216,7 @@ jobs:
     timeout-minutes: ${{ matrix.shard == 26 && 60 || 45 }}
     strategy:
       fail-fast: true
+      max-parallel: 6
       matrix:
         shard:
           - 0
@@ -1803,91 +1804,6 @@ jobs:
           path: ${{ runner.temp }}/ci-manifest.json
           if-no-files-found: error
           retention-days: 3
-  ci-fail-fast:
-    name: Fail fast across this head
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
-      == github.repository) }}
-    permissions:
-      contents: read
-      actions: write
-    outputs:
-      observer_only_error: ${{ steps.ci_observe.outputs.observer_error == 'true' && steps.ci_record.outcome
-        == 'success' && steps.ci_upload.outcome == 'success' }}
-    steps:
-      - uses: actions/checkout@v4
-        id: ci_step_0
-        name: Run actions/checkout@v4
-      - name: Set CPU-derived job budgets
-        run: |
-          set -euo pipefail
-          cpus="$(nproc)"
-          test "$cpus" -gt 0
-          campaign=$(( cpus < 4 ? cpus : 4 ))
-          simulations=$(( cpus < 4 ? cpus : 4 ))
-          tool_build=$(( cpus < 8 ? cpus : 8 ))
-          {
-            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
-            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
-            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
-            printf 'VERILATOR_JOBS=%s\n' "$cpus"
-            printf 'SIM_JOBS=%s\n' "$simulations"
-            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
-          } >> "$GITHUB_ENV"
-        id: ci_step_1
-      - name: Observe the first failed job
-        id: ci_observe
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_JOBS: '["Collect CI manifest","full-ci-gate","Physical gPTP (nightly and manual)","Union
-            capture_coherence","Union follow_ring","Union maap","Union media_phase","Union milan_dp","Union
-            milan_dp_mclk","Union milan_dp_render","Union pp_shadow","Verilator preflight","Verilator
-            shard 0/27","Verilator shard 1/27","Verilator shard 2/27","Verilator shard 3/27","Verilator
-            shard 4/27","Verilator shard 5/27","Verilator shard 6/27","Verilator shard 7/27","Verilator
-            shard 8/27","Verilator shard 9/27","Verilator shard 10/27","Verilator shard 11/27","Verilator
-            shard 12/27","Verilator shard 13/27","Verilator shard 14/27","Verilator shard 15/27","Verilator
-            shard 16/27","Verilator shard 17/27","Verilator shard 18/27","Verilator shard 19/27","Verilator
-            shard 20/27","Verilator shard 21/27","Verilator shard 22/27","Verilator shard 23/27","Verilator
-            shard 24/27","Verilator shard 25/27","Verilator shard 26/27","verilator-suites","yosys-portability","Yosys
-            shard 0/4","Yosys shard 1/4","Yosys shard 2/4","Yosys shard 3/4","Prepare pinned Yosys"]'
-          SKIPPED_MATRICES: '{"Verilator shard ${{ matrix.shard }}/${{ matrix.total }}":["Verilator shard
-            0/27","Verilator shard 1/27","Verilator shard 2/27","Verilator shard 3/27","Verilator shard
-            4/27","Verilator shard 5/27","Verilator shard 6/27","Verilator shard 7/27","Verilator shard
-            8/27","Verilator shard 9/27","Verilator shard 10/27","Verilator shard 11/27","Verilator shard
-            12/27","Verilator shard 13/27","Verilator shard 14/27","Verilator shard 15/27","Verilator
-            shard 16/27","Verilator shard 17/27","Verilator shard 18/27","Verilator shard 19/27","Verilator
-            shard 20/27","Verilator shard 21/27","Verilator shard 22/27","Verilator shard 23/27","Verilator
-            shard 24/27","Verilator shard 25/27","Verilator shard 26/27"],"Yosys shard ${{ matrix.shard
-            }}/${{ matrix.total }}":["Yosys shard 0/4","Yosys shard 1/4","Yosys shard 2/4","Yosys shard
-            3/4"]}'
-        run: |
-          python3 scripts/ci_fail_fast.py watch
-      - name: Cancel this run and sibling workflows
-        if: ${{ failure() && steps.ci_observe.outputs.observer_error != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/ci_fail_fast.py cancel
-        id: ci_step_3
-      - name: Record actual job execution
-        id: ci_record
-        if: ${{ always() }}
-        env:
-          CI_STEP_RESULTS: ${{ toJSON(steps) }}
-          CI_JOB_RESULT: ${{ job.status }}
-          CI_MATRIX: ${{ toJSON(matrix) }}
-        run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl.yml --job ci-fail-fast --output "$RUNNER_TEMP/job-evidence.json"
-      - name: Upload actual job execution
-        id: ci_upload
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-evidence-rtl-ci-fail-fast-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
-          if-no-files-found: error
-          retention-days: 3
   ci-cancel-tail:
     name: Cancel late CI failures
     runs-on: ubuntu-24.04
@@ -1895,7 +1811,22 @@ jobs:
     if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
       == github.repository)) }}
     needs:
-      - ci-fail-fast
+      - full-ci-gate
+      - verilator-preflight
+      - verilator-shards
+      - physical-gptp
+      - verilator-suites
+      - yosys-shards
+      - yosys-portability
+      - yosys-tool
+      - union-milan_dp
+      - union-milan_dp_mclk
+      - union-capture_coherence
+      - union-maap
+      - union-milan_dp_render
+      - union-pp_shadow
+      - union-follow_ring
+      - union-media_phase
       - ci-manifest
     permissions:
       contents: read
@@ -1924,7 +1855,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_TAIL_NEEDS: ${{ toJSON(needs) }}
         run: |
-          python3 scripts/ci_fail_fast.py tail
+          python3 scripts/ci_fail_fast.py
 'on':
   push:
     branches:

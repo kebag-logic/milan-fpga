@@ -65,6 +65,7 @@ struct Peer {
     bool restart_drops = false;
     unsigned restarts = 0;
     bool negotiates = false;                   // a restart latches the abilities in force and sets the link
+    bool fault_latches = false;                // 10.15 latches high and a read at the PHY's address clears it
     std::uint16_t active_anar = 0, active_gctrl = 0;
     unsigned active_speed = 0;                 // Mb/s of the link negotiated on them, 0: none
     std::uint32_t word = 13u;                  // link_status's value; a suite sets the reset it models
@@ -144,6 +145,7 @@ private:
                     input &= ~4u;
                     latched_down = false;
                 }
+                if (reg == 10u && fault_latches && addressed) regs[10] &= ~0x8000u;
             }
             reply = edge == 46u ? 0u : edge == 63u ? 1u : (input >> (62u - edge)) & 1u;
             if (!addressed || !acknowledge || (command & 31u) == nak) reply = 1;

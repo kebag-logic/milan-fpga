@@ -42,6 +42,13 @@ Usage:
 The product software contract is cacheless RV32 bare metal with the fabric
 plane as the sole gPTP owner. Configurations outside that contract are refused
 before any output is written.
+
+One target is not an FPGA product: board.target host, the descriptor-only
+host profile (#983, HOST_TARGET). Its config feeds the descriptor generators
+(emit_aem_overlay, the AEM image, the firmware's adp_entity.py, aecp_entity.py
+and srp_entity.py) for a board that runs the split control firmware on the
+mailbox model, its gPTP owner that board's own PHC. build() refuses it: it has
+no gateware to write.
 """
 
 import argparse
@@ -201,7 +208,8 @@ RENDER_PORTS = ("every", "first")
 #: the role segment; the physical/virtual names carry the interface label so
 #: "TDM16 In 3" reads as the wire it is.
 IFACE_LABEL = {"i2s_philips": "I2S", "tdm8": "TDM8", "tdm16": "TDM16",
-               "tdm32": "TDM32", "aes3": "AES3", "spdif": "S/PDIF"}
+               "tdm32": "TDM32", "aes3": "AES3", "spdif": "S/PDIF",
+               "usb_audio": "USB"}
 
 
 class ConfigError(Exception):
@@ -225,6 +233,42 @@ BOARDS = {
         eth_ports=("e1", "e2"),              # e2 = ship port since 2026-07-22
     ),
 }
+
+#: THE HOST PROFILE (#983): a DESCRIPTOR-ONLY target, outside BOARDS on
+#: purpose. Its entity runs the split placement's control firmware as a host
+#: program on the mailbox model (sw/firmware/ctrl/host/mbx_model.c) of another
+#: board, whose gPTP owner is that board's own PHC, not this repository's
+#: fabric plane. It feeds the same descriptor generators (emit_aem_overlay,
+#: the AEM image, the firmware's adp_entity.py, aecp_entity.py and
+#: srp_entity.py) through the same stream, clocking, format and model-id
+#: checks; it elaborates no gateware, so build() refuses it by name and no
+#: FPGA table here (BOARDS, INTERFACES, SOC_DEFAULTS, the engine pins) admits
+#: it. A product configuration's one gPTP owner stays the fabric plane (#259):
+#: an FPGA target that names a gptp_owner is refused (_load_board).
+HOST_TARGET = "host"
+#: board.gptp_owner: who owns gPTP time on a host-profile board. One value:
+#: that board's PHC, steered by its own gPTP program.
+HOST_GPTP_OWNERS = ("host-phc",)
+#: board.constraints a host profile declares: the port's rate (SRP's class A
+#: ceiling, Milan v1.2 5.6) and its shaper queue count (srp.class_queue's
+#: bound), defaulting as every board's does.
+HOST_CONSTRAINTS = ("link_mbps", "num_queues")
+HOST_LINK_MBPS = (100, 1000)
+#: The audio interface families a host profile may declare: what that board's
+#: media program moves samples through, never a fabric front-end. Each takes
+#: its channel width from the config (audio_interface.channels), as a USB
+#: Audio Class 2 function is configured, not from a fixed bus width.
+HOST_INTERFACES = {
+    "usb_audio": dict(word_bits=(16, 24, 32), rtl="host"),
+}
+#: The gptp: keys a host profile must state: the Announce dataset its own
+#: gPTP program sends and the port number it announces from. The
+#: AVB_INTERFACE descriptor repeats them (IEEE 1722.1-2021 7.2.8), and there
+#: is no engine in this tree to read them from, so none takes a default.
+HOST_GPTP_STATED = ("priority1", "priority2", "clock_class", "clock_accuracy",
+                    "offset_scaled_log_variance", "log_sync_interval",
+                    "log_announce_interval", "log_pdelay_interval",
+                    "port_number")
 
 # Physical audio interfaces (item-4 subtask). channels = per direction.
 # `rtl` says how far the fabric has got for this kind:
@@ -458,7 +502,14 @@ OPTIONAL_BLOCKS = {
 #: its id did not, which is exactly the stale-controller-cache failure
 #: 1722.1-2021 §6.2.2.8 forbids. Bumping this number is what makes a layout
 #: change reach every id.
-AEM_LAYOUT_REV = 3
+#:
+#: 4 (#981) rotates every hash-derived id with no byte of any descriptor
+#: moved but the id. Since rev 3 the generators changed descriptors the
+#: config shape never saw (AVB_INTERFACE's length, #584's input-port
+#: clusters), so ids such as the 1x1's were served for more than one model.
+#: Gate 40 (model_id_ledger.py) now reads the emitted bytes and refuses the
+#: next such change under an unchanged id: bump this number with it.
+AEM_LAYOUT_REV = 4
 
 #: DRAM the protocol processor owns: the AEM descriptor image it serves
 #: READ_DESCRIPTOR from, plus the AECP response buffer it writes. Sized for
@@ -3694,8 +3745,7 @@ def model_shape(cfg: dict[str, Any]) -> dict[str, Any]:
     # safe direction for this particular mistake.
     if cfg.get("gptp") is not None:
         shape["gptp"] = {k: v for k, v in cfg["gptp"].items()
-                         if k not in ("ingress_latency_ns",
-                                      "egress_latency_ns")}
+                         if k not in GPTP_LATENCY_KEYS}
     if i["cluster_policy"] == "role-pools":
         shape["cluster_pools"] = {
             "physical": [i["physical_channels"]["capture"],
@@ -4108,6 +4158,15 @@ def _load_board(cfg, path):
     target = _req(brd, "target", "board")
     if target not in BOARDS:
         raise ConfigError(f"board.target '{target}' not in {sorted(BOARDS)}")
+    # An FPGA product's one gPTP owner is its fabric plane (#259), so naming
+    # another one here is refused, never ignored: an ignored key would build
+    # the fabric owner under a config that says it has none (#983).
+    if "gptp_owner" in brd:
+        raise ConfigError(
+            f"board.gptp_owner: {target} is an FPGA target, whose gPTP owner "
+            f"is its fabric plane (board.features.fabric_gptp, #259); a "
+            f"gptp_owner names a host-profile board's own (board.target "
+            f"'{HOST_TARGET}', #983). Remove the key")
     binfo = BOARDS[target]
     c = _req(brd, "constraints", "board")
     if not isinstance(c, dict):
@@ -4163,6 +4222,55 @@ def _load_board(cfg, path):
         raise ConfigError(f"board.constraints.eth_port '{cons['eth_port']}' "
                           f"invalid for {target} (choices {binfo['eth_ports'] or '(none)'})")
     return target, cons
+
+
+def _load_host_board(cfg, path, control):
+    """The host profile's board section (#983): its gPTP owner and the two
+    port facts SRP's checks read. Returns (HOST_TARGET, constraints).
+
+    Descriptor-only, so every FPGA declaration is refused by name rather
+    than accepted and ignored: the fabric blocks (board.features), the pin
+    and clock constraints, the SoC. The host program is the split
+    placement's control firmware (sw/firmware/ctrl/host/mbx_model.c), so
+    control.placement must say split."""
+    brd = _req(cfg, "board", path)
+    unknown = sorted(set(brd) - {"target", "gptp_owner", "constraints"})
+    if unknown:
+        raise ConfigError(
+            f"board: {unknown} on board.target '{HOST_TARGET}': the host "
+            f"profile is descriptor-only and elaborates no fabric, so it takes "
+            f"gptp_owner and constraints {list(HOST_CONSTRAINTS)} alone (#983)")
+    owner = _req(brd, "gptp_owner", "board")
+    if owner not in HOST_GPTP_OWNERS:
+        raise ConfigError(
+            f"board.gptp_owner {owner!r} is not one of {list(HOST_GPTP_OWNERS)}: "
+            f"a host-profile board's gPTP owner is its own PHC (#983)")
+    if control["placement"] != "split":
+        raise ConfigError(
+            f"control.placement {control['placement']!r} on board.target "
+            f"'{HOST_TARGET}': the host program is the split placement's "
+            f"control firmware on the mailbox model; all-fabric names the "
+            f"protocol processor, which a host board does not have (#983)")
+    if "soc" in cfg:
+        raise ConfigError(
+            f"soc: board.target '{HOST_TARGET}' builds no SoC; remove the "
+            f"section (#983)")
+    c = _req(brd, "constraints", "board")
+    if not isinstance(c, dict) or set(c) - set(HOST_CONSTRAINTS):
+        raise ConfigError(
+            f"board.constraints: board.target '{HOST_TARGET}' takes "
+            f"{list(HOST_CONSTRAINTS)} alone (#983)")
+    link = _req(c, "link_mbps", "board.constraints")
+    if type(link) is not int or link not in HOST_LINK_MBPS:
+        raise ConfigError(
+            f"board.constraints.link_mbps {link!r} not in {list(HOST_LINK_MBPS)}"
+            f": the port's rate, which SRP's class A ceiling is computed "
+            f"against (Milan v1.2 5.6)")
+    queues = c.get("num_queues", 5)
+    if not (type(queues) is int and 1 <= queues <= 8):
+        raise ConfigError(f"num_queues {queues} outside 1..8")
+    return HOST_TARGET, dict(link_mbps=link, num_queues=queues,
+                             gptp_owner=owner)
 
 
 def _load_clocking(cfg, path):
@@ -4300,6 +4408,14 @@ def _gptp_domain_key(gp_raw):
     return v
 
 
+#: THE 100 Mb/s PAIR (#1032): the latency corrections the gPTP plane applies while the MAC runs MII, on a board
+#: whose MAC can run at 100 Mb/s as well as 1000 (milan_soc.py's gmii_mii PHY model, GPTP_MII_SWITCH_P). That model
+#: is the deferred live switch (#1058): a pair binds only in a build with --experimental-mii-live-switch.
+GPTP_LATENCY_100M_KEYS = ("ingress_latency_100m_ns", "egress_latency_100m_ns")
+#: Every latency key. None is descriptor content (#358), so none joins the model hash or the descriptor overlay.
+GPTP_LATENCY_KEYS = ("ingress_latency_ns", "egress_latency_ns", *GPTP_LATENCY_100M_KEYS)
+
+
 def _gptp_latency_key(gp_raw, k):
     """One per-board timestamp latency correction, nanoseconds
     (issue #358).
@@ -4355,8 +4471,7 @@ def _load_gptp(cfg):
         _known_gp = {"priority1", "priority2", "clock_class",
                      "clock_accuracy", "offset_scaled_log_variance",
                      "domain", "log_sync_interval", "log_announce_interval",
-                     "log_pdelay_interval",
-                     "ingress_latency_ns", "egress_latency_ns"}
+                     "log_pdelay_interval", *GPTP_LATENCY_KEYS}
         if not isinstance(gp_raw, dict) or set(gp_raw) - _known_gp:
             raise ConfigError(f"gptp: unknown keys "
                               f"{sorted(set(gp_raw) - _known_gp)} "
@@ -4409,8 +4524,58 @@ def _load_gptp(cfg):
             log_sync_interval=_gp_pinned("log_sync_interval"),
             log_announce_interval=_gp_pinned("log_announce_interval"),
             log_pdelay_interval=_gp_pinned("log_pdelay_interval"),
+            # THE 100 Mb/s PAIR (#1032), where the config states it: whether it must is the board's PHY
+            # model's question (mii_latency_pair), which this section cannot see
+            **{k: _gptp_latency_key(gp_raw, k) for k in GPTP_LATENCY_100M_KEYS if k in gp_raw},
         )
     return gptp
+
+
+def _host_gptp_int(gp_raw, k, low, high):
+    """One stated gptp: integer of a host profile, refused outside low..high."""
+    v = gp_raw[k]
+    if type(v) is not int or not low <= v <= high:
+        raise ConfigError(f"gptp.{k} {v!r} outside {low}..{high}")
+    return v
+
+
+def _load_host_gptp(cfg):
+    """The host profile's gPTP dataset (#983): what the AVB_INTERFACE
+    descriptor states (IEEE 1722.1-2021 7.2.8), as the board's own gPTP
+    program announces it from its PHC. Every field is stated
+    (HOST_GPTP_STATED): there is no fabric engine to take a pin from. The
+    Milan domain rule and the clockAccuracy table are the FPGA profiles'
+    own functions, unchanged. The two latency corrections are refused: they
+    are the fabric plane's timestamp corrections (#358), and a PHC owner
+    timestamps for itself."""
+    gp_raw = _req(cfg, "gptp", "config")
+    known = {*HOST_GPTP_STATED, "domain"}
+    if not isinstance(gp_raw, dict) or set(gp_raw) - known:
+        raise ConfigError(
+            f"gptp: board.target '{HOST_TARGET}' takes {sorted(known)} "
+            f"(unknown {sorted(set(gp_raw) - known) if isinstance(gp_raw, dict) else gp_raw!r}); "
+            f"ingress_latency_ns and egress_latency_ns are the fabric "
+            f"plane's corrections (#358), which a PHC owner does not take")
+    missing = [k for k in HOST_GPTP_STATED if k not in gp_raw]
+    if missing:
+        raise ConfigError(
+            f"gptp.{missing[0]} is required on board.target '{HOST_TARGET}' "
+            f"(missing {missing}): the AVB_INTERFACE descriptor repeats the "
+            f"dataset the board's own gPTP program announces (IEEE "
+            f"1722.1-2021 7.2.8) and no engine here supplies it (#983)")
+    return dict(
+        port_number=_host_gptp_int(gp_raw, "port_number", 1, 0xFFFE),
+        priority1=_host_gptp_int(gp_raw, "priority1", 0, 255),
+        priority2=_host_gptp_int(gp_raw, "priority2", 0, 255),
+        clock_class=_host_gptp_int(gp_raw, "clock_class", 0, 255),
+        clock_accuracy=_gptp_clock_accuracy_key(gp_raw),
+        offset_scaled_log_variance=_host_gptp_int(
+            gp_raw, "offset_scaled_log_variance", 0, 0xFFFF),
+        domain=_gptp_domain_key(gp_raw),
+        log_sync_interval=_host_gptp_int(gp_raw, "log_sync_interval", -128, 127),
+        log_announce_interval=_host_gptp_int(gp_raw, "log_announce_interval", -128, 127),
+        log_pdelay_interval=_host_gptp_int(gp_raw, "log_pdelay_interval", -128, 127),
+    )
 
 
 def _load_cluster_pools(aif, iinfo, kind, policy):
@@ -4516,16 +4681,35 @@ def _load_channel_names(aif, phys):
     return names
 
 
-def _load_interface(cfg, path, clocking):
+def _host_interface(aif, kind):
+    """A host profile's audio interface family (HOST_INTERFACES, #983), its
+    channel width the declared audio_interface.channels. The FPGA families
+    are not among them, nor is this one among INTERFACES."""
+    if kind not in HOST_INTERFACES:
+        raise ConfigError(
+            f"audio_interface.kind '{kind}' not in {sorted(HOST_INTERFACES)} "
+            f"(board.target '{HOST_TARGET}': the FPGA front-ends are not this "
+            f"board's)")
+    channels = _req(aif, "channels", "audio_interface")
+    if type(channels) is not int or not 1 <= channels <= 32:
+        raise ConfigError(f"audio_interface.channels {channels!r} outside 1..32")
+    return dict(HOST_INTERFACES[kind], channels=channels)
+
+
+def _load_interface(cfg, path, clocking, host=False):
     """The audio interface: its family, word length, cluster policy
     and - for the AES3 family - the serial clock the media clock
-    forces."""
+    forces. A host profile's family is a HOST_INTERFACES one, and it takes
+    no role pools: their pilot and loopback sources are fabric blocks."""
     rate = clocking["sampling_rate_hz"]
     aif = _req(cfg, "audio_interface", path)
     kind = _req(aif, "kind", "audio_interface")
-    if kind not in INTERFACES:
+    if host:
+        iinfo = _host_interface(aif, kind)
+    elif kind not in INTERFACES:
         raise ConfigError(f"audio_interface.kind '{kind}' not in {sorted(INTERFACES)}")
-    iinfo = INTERFACES[kind]
+    else:
+        iinfo = INTERFACES[kind]
     wl = int(aif.get("word_length_bits", 24))
     if wl not in iinfo["word_bits"]:
         raise ConfigError(f"word_length_bits {wl} invalid for {kind} "
@@ -4539,6 +4723,11 @@ def _load_interface(cfg, path, clocking):
     if policy not in CLUSTER_POLICIES:
         raise ConfigError(f"cluster_mapping.policy '{policy}' not in "
                           f"{CLUSTER_POLICIES}")
+    if host and policy == "role-pools":
+        raise ConfigError(
+            f"cluster_mapping.policy role-pools on board.target '{HOST_TARGET}'"
+            f": its pilot and loopback pools are fabric sources (KL_tone_gen, "
+            f"the rx -> talker LOOP bucket) a host board does not have")
     # PHYSICAL truth, per direction. Defaults to the declared interface width
     # (every existing config keeps exactly the roles it had), but a platform
     # that routes no audio pins says so HERE rather than letting the model
@@ -4736,34 +4925,9 @@ def _configured_cluster_layout(interface: dict, listeners: list, talkers: list,
             input_loopback=interface["cluster_fabric"].get("input_loopback_lane", False)))
 
 
-def load_config(path: str) -> dict[str, Any]:
-    """Load + validate + normalize a YAML end-station config. Returns the
-    normalized config dict; raises ConfigError on any violation."""
-    cfg = _load_document(path)
-    ent = _req(cfg, "entity", path)
-    brd = _req(cfg, "board", path)
-    control = _load_control(cfg)
-    entity = _load_entity(cfg, path, control["placement"])
-    target, cons = _load_board(cfg, path)
-    clocking = _load_clocking(cfg, path)
-    gptp = _load_gptp(cfg)
-    names = _load_names(cfg, clocking)
-    interface = _load_interface(cfg, path, clocking)
-    policy = interface["cluster_policy"]
-    phys, pools = interface["physical_channels"], interface["cluster_pools"]
-    listeners, talkers = _load_streams(cfg, path, clocking)
-    soc = _load_soc(cfg, cons)
-
-    # the framer's emitted width, for the TSpec derivation (802.1Q
-    # 35.2.2.8.4 a): the frame the talker WILL PRODUCE). Computed on a shim
-    # carrying exactly the keys framer_wire_channels consumes.
-    wire_ch = framer_wire_channels(dict(talkers=talkers, interface=interface,
-                                        board_target=target))
-    srp = load_srp(cfg.get("srp"),
-                   SrpShape(listeners, talkers, clocking, cons,
-                            BOARDS[target], wire_channels=wire_ch))
-    platform = load_platform(cfg.get("platform"))
-
+def _load_fabric_features(brd, clocking, interface, srp, platform, gptp):
+    """An FPGA target's board.features, and its one gPTP owner, the fabric
+    plane (#259)."""
     # optional-block prunes (docs/design/AREA_BUDGET.md tier 1). Loaded last
     # because the gate cross-checks against clocking / interface / srp /
     # platform - a prune is only wrong RELATIVE to what the rest asked for.
@@ -4784,6 +4948,54 @@ def load_config(path: str) -> dict[str, Any]:
             "board.features.fabric_gptp requires a gptp: section so the "
             "microcode station identity and priority cannot fall back to "
             "generator defaults")
+    return features
+
+
+def load_config(path: str, mii_live_switch: bool = False) -> dict[str, Any]:
+    """Load + validate + normalize a YAML end-station config. Returns the
+    normalized config dict; raises ConfigError on any violation. A
+    board.target of HOST_TARGET loads the descriptor-only host profile
+    (#983), whose config build() refuses. `mii_live_switch`: --experimental-mii-live-switch,
+    the deferred GMII/MII live switch (#1058); no config key sets it, so no tracked config can arm it."""
+    cfg = _load_document(path)
+    ent = _req(cfg, "entity", path)
+    brd = _req(cfg, "board", path)
+    control = _load_control(cfg)
+    entity = _load_entity(cfg, path, control["placement"])
+    # The descriptor-only host profile (#983) takes its own board, gPTP and
+    # interface loaders, and has no SoC, fabric blocks or render crossbar.
+    # Every entity, clocking, names, stream, format, SRP, platform, layout and
+    # model-id check below is the FPGA profiles' own, run unchanged. _req
+    # reads the target as _load_board does: a list or string board refuses.
+    host = _req(brd, "target", "board") == HOST_TARGET
+    target, cons = _load_host_board(cfg, path, control) if host else _load_board(cfg, path)
+    clocking = _load_clocking(cfg, path)
+    gptp = _load_host_gptp(cfg) if host else _load_gptp(cfg)
+    names = _load_names(cfg, clocking)
+    interface = _load_interface(cfg, path, clocking, host)
+    policy = interface["cluster_policy"]
+    phys, pools = interface["physical_channels"], interface["cluster_pools"]
+    listeners, talkers = _load_streams(cfg, path, clocking)
+    soc = None if host else _load_soc(cfg, cons)
+
+    # the framer's emitted width, for the TSpec derivation (802.1Q
+    # 35.2.2.8.4 a): the frame the talker WILL PRODUCE). Computed on a shim
+    # carrying exactly the keys framer_wire_channels consumes. No fabric
+    # supply caps a host board's framer: every talker row takes the widest
+    # format any talker advertises, not its current one, since one fixed
+    # TSpec per source covers each format SET_STREAM_FORMAT can move an idle
+    # output to (802.1Q-2018 35.2.2.8; ENDSTATION_BUILDER.md section 6).
+    if host:
+        wire_ch = framer_declared_channels(dict(talkers=talkers))
+    else:
+        wire_ch = framer_wire_channels(dict(talkers=talkers, interface=interface,
+                                            board_target=target))
+    srp = load_srp(cfg.get("srp"),
+                   SrpShape(listeners, talkers, clocking, cons,
+                            dict(link_mbps=cons["link_mbps"]) if host else BOARDS[target],
+                            wire_channels=wire_ch))
+    platform = load_platform(cfg.get("platform"))
+    features = {} if host else _load_fabric_features(brd, clocking, interface, srp, platform, gptp)
 
     out = dict(
         source=_repo_relative(Path(path)),
@@ -4796,8 +5008,12 @@ def load_config(path: str) -> dict[str, Any]:
         # protocol-processor model lint waivers, passed through to the packed
         # document unread; the packer validates and reports them
         model_lint_waivers=list(cfg.get("model_lint_waivers") or []),
+        mii_live_switch=bool(mii_live_switch),
     )
-    validate_render_lane(out)
+    if not host:
+        validate_render_lane(out)
+        if gptp is not None:
+            mii_latency_pair(out)   # #1032: a switching MAC states its 100 Mb/s pair, another none
 
     # Per-stream layout is shared by model identity and descriptor generation.
     out["ports_in"], out["ports_out"] = _configured_cluster_layout(
@@ -5268,6 +5484,15 @@ def emit_design_opts(cfg: dict[str, Any]) -> list[str]:
                       ("--gptp-egress-lat-ns", "egress_latency_ns")):
         if cfg["gptp"][key]:
             argv += [flag, str(cfg["gptp"][key])]
+    # #1032: the 100 Mb/s pair, on a MAC that switches to MII: the deferred live switch, built only on the builder's
+    # explicit flag (#1058)
+    if cfg.get("mii_live_switch"):
+        argv += ["--experimental-mii-live-switch"]
+    pair = mii_latency_pair(cfg)
+    for flag, param in (("--gptp-ingress-lat-mii-ns", "GPTP_INGRESS_LAT_MII_NS_P"),
+                        ("--gptp-egress-lat-mii-ns", "GPTP_EGRESS_LAT_MII_NS_P")):
+        if pair.get(param):
+            argv += [flag, str(pair[param])]
     return argv
 
 
@@ -5283,8 +5508,8 @@ REBOOT_MAC_NAMES = ("_AXIS_CDC_DEPTH", "_MAC_TX_SF_PAYLOAD_DEPTH",
                     "_MAC_TX_SF_PARAM_DEPTH", "_MAC_CORE_TX_CDC_DEPTH",
                     "_MAC_CORE_TX_STAGE_BEATS", "_ETH_FRAME_OVERHEAD_OCTETS",
                     "_ETH_MAX_FRAME_LINE_OCTETS", "_MAC_DATA_WIDTH",
-                    "_BOARD_PHY_MODEL", "_PHY_MODEL_MIN_MBPS",
-                    "_PHY_MODEL_LAUNCH")
+                    "_BOARD_PHY_MODEL", "_BOARD_MII_LIVE_SWITCH_PHY_MODEL",
+                    "_PHY_MODEL_MIN_MBPS", "_PHY_MODEL_LAUNCH")
 
 
 def reboot_mac_statement(cfg: dict[str, Any],
@@ -5302,6 +5527,17 @@ def reboot_mac_statement(cfg: dict[str, Any],
     Only a build that elaborates the MAC (`--full`) binds them."""
     if not cfg["soc"]["full"]:
         return {}
+    found = _soc_mac_definitions(soc_text)
+    phy = _board_phy_model(found, cfg)
+    crossed = bool(cfg["constraints"]["milan_clk_hz"])
+    return {"REBOOT_MAC_TX_OCTETS_P": found["_mac_tx_egress_octets"](
+                found["_MAC_DATA_WIDTH"] // 8, crossed),
+            "REBOOT_MAC_MIN_MBPS_P": found["_PHY_MODEL_MIN_MBPS"][phy],
+            **found["_PHY_MODEL_LAUNCH"][phy]}
+
+
+def _soc_mac_definitions(soc_text: str | None = None) -> dict[str, Any]:
+    """REBOOT_MAC_NAMES and `_mac_tx_egress_octets`, evaluated out of sw/litex/milan_soc.py (reboot_mac_statement)."""
     tree = ast.parse(soc_text if soc_text is not None else SOC_PY.read_text())
     keep = [node for node in tree.body
             if (isinstance(node, ast.Assign) and len(node.targets) == 1
@@ -5325,12 +5561,49 @@ def reboot_mac_statement(cfg: dict[str, Any],
         raise ConfigError("sw/litex/milan_soc.py no longer defines "
                           + ", ".join(missing) + " at module level: the REBOOT "
                           "egress statement (#787) cannot be evaluated")
-    phy = found["_BOARD_PHY_MODEL"][cfg["board_target"]]
-    crossed = bool(cfg["constraints"]["milan_clk_hz"])
-    return {"REBOOT_MAC_TX_OCTETS_P": found["_mac_tx_egress_octets"](
-                found["_MAC_DATA_WIDTH"] // 8, crossed),
-            "REBOOT_MAC_MIN_MBPS_P": found["_PHY_MODEL_MIN_MBPS"][phy],
-            **found["_PHY_MODEL_LAUNCH"][phy]}
+    return found
+
+
+def _board_phy_model(found: dict[str, Any], cfg: dict[str, Any]) -> str:
+    """The PHY model `cfg` builds, out of milan_soc.py's evaluated maps, as its _board_phy_model chooses: the board's
+    shipping model, or the deferred GMII/MII live switch (#1058) on the builder's explicit flag."""
+    board = cfg["board_target"]
+    if not cfg.get("mii_live_switch"):
+        return found["_BOARD_PHY_MODEL"][board]
+    if board not in found["_BOARD_MII_LIVE_SWITCH_PHY_MODEL"]:
+        raise ConfigError(f"--experimental-mii-live-switch: the {board} has no GMII/MII live-switch PHY model")
+    return found["_BOARD_MII_LIVE_SWITCH_PHY_MODEL"][board]
+
+
+def mii_latency_pair(cfg: dict[str, Any]) -> dict[str, int]:
+    """THE 100 Mb/s PAIR (#1032): the datapath parameters by which the gPTP plane corrects its timestamps while the
+    MAC runs MII, from the config's two keys, or none on a MAC that runs at 1000 Mb/s alone.
+
+    Only the deferred live switch (#1058, milan_soc.py's gmii_mii, GPTP_MII_SWITCH_P) runs MII on a
+    board with a GMII bus, and only a build with --experimental-mii-live-switch builds it. Such a build must state
+    both keys: the plane applies the pair to every timestamp at 100 Mb/s, and a default zero would look like a
+    measured one (#358's rule). A shipping build of the same board binds none, the keys kept for that switch; a
+    board that has no such switch is refused either key: nothing would ever apply it."""
+    # judged on the board's MAC whatever this build elaborates: the pair belongs to the MAC, so a config that does
+    # not build it (no --full) must still state it, and a board whose MAC never switches must still be refused it
+    full = {**cfg, "soc": {**cfg["soc"], "full": True}}
+    switching = bool(reboot_mac_statement(full).get("GPTP_MII_SWITCH_P", 0))
+    found = _soc_mac_definitions()
+    live = found["_BOARD_MII_LIVE_SWITCH_PHY_MODEL"].get(cfg["board_target"])
+    capable = switching or bool(live and found["_PHY_MODEL_LAUNCH"][live].get("GPTP_MII_SWITCH_P"))
+    stated = [k for k in GPTP_LATENCY_100M_KEYS if k in (cfg.get("gptp") or {})]
+    if switching and len(stated) != len(GPTP_LATENCY_100M_KEYS):
+        missing = [k for k in GPTP_LATENCY_100M_KEYS if k not in stated]
+        raise ConfigError(f"gptp.{' and gptp.'.join(missing)} required: the {cfg['board_target']} MAC runs MII at "
+                          f"100 Mb/s (milan_soc.py's gmii_mii PHY model), where the gPTP plane applies the 100 Mb/s "
+                          f"latency pair to every timestamp, and a default zero would look like a measured one")
+    if not capable and stated:
+        raise ConfigError(f"gptp.{' and gptp.'.join(stated)} stated for the {cfg['board_target']}, whose MAC does "
+                          f"not switch to MII: nothing applies a 100 Mb/s pair there")
+    if not switching:
+        return {}
+    return {"GPTP_INGRESS_LAT_MII_NS_P": int(cfg["gptp"]["ingress_latency_100m_ns"]),
+            "GPTP_EGRESS_LAT_MII_NS_P": int(cfg["gptp"]["egress_latency_100m_ns"])}
 
 
 def datapath_params(cfg: dict[str, Any]) -> dict[str, int]:
@@ -5353,6 +5626,7 @@ def datapath_params(cfg: dict[str, Any]) -> dict[str, int]:
                        ("GPTP_EGRESS_LAT_NS_P", "egress_latency_ns")):
         if cfg["gptp"][key]:
             out[param] = int(cfg["gptp"][key])
+    out.update({param: value for param, value in mii_latency_pair(cfg).items() if value})
     # The processor window of emit_platform_shape: the descriptor image at
     # its foot, the AECP response buffer in its last 4 KiB.
     base = int(plat["pp_mem_phys"])
@@ -5737,7 +6011,7 @@ def _overlay_document(cfg, parts):
         #! to be the descriptor set - where the next reader would have to
         #! work out that nothing consumes it.
         **({"gptp": {k: v for k, v in cfg["gptp"].items()
-                     if k not in ("ingress_latency_ns", "egress_latency_ns")}}
+                     if k not in GPTP_LATENCY_KEYS}}
            if cfg.get("gptp") is not None else {}),
         # schema 1.2 singleton object_names, emitted ONLY when declared so a
         # config that states none keeps a byte-identical overlay; what is
@@ -6225,12 +6499,20 @@ class BuildArtifacts:
     nvm_split: dict
 
 
-def _derive_artifacts(config_path, placement=None):
+def _derive_artifacts(config_path, placement=None, mii_live_switch=False):
     """The whole derivation pipeline for one config, at the placement
     recipe's `placement` when one is given (with_placement). Writes NOTHING:
     every artifact below is in memory, so a config that cannot be built
     fails before any file has been touched."""
-    cfg = load_config(config_path)
+    cfg = load_config(config_path, mii_live_switch=mii_live_switch)
+    if cfg["board_target"] == HOST_TARGET:
+        raise ConfigError(
+            f"{cfg['source']}: board.target '{HOST_TARGET}' is the "
+            f"descriptor-only host profile (#983). It elaborates no gateware, "
+            f"so this pipeline writes nothing for it; its descriptor image, "
+            f"ADP fields and shape header come from emit_aem_overlay and the "
+            f"firmware generators (sw/firmware/ctrl/adp/adp_entity.py, "
+            f"aecp/aecp_entity.py, srp/srp_entity.py)")
     if placement is not None:
         cfg = with_placement(cfg, placement)
     argv = emit_soc_argv(cfg)
@@ -6398,7 +6680,8 @@ def _write_shape_copies(art, d, write_rtl, write_fragment):
 def build(config_path: str, outdir: str | None = None,
           write_rtl: bool = False,
           write_fragment: bool | None = None,
-          placement: str | None = None) -> dict[str, Any]:
+          placement: str | None = None,
+          mii_live_switch: bool = False) -> dict[str, Any]:
     """Run the full pipeline for one config, at the placement recipe's
     `placement` when one is given. Returns dict with the emitted paths +
     in-memory artifacts (for tests).
@@ -6412,7 +6695,10 @@ def build(config_path: str, outdir: str | None = None,
     if placement is not None and (write_rtl or write_fragment):
         raise ConfigError("the placement recipe writes no tracked file: --write-rtl and --write-fragment "
                           "stay with the config's own control.placement (#665)")
-    art = _derive_artifacts(config_path, placement)
+    if mii_live_switch and (write_rtl or write_fragment):
+        raise ConfigError("--experimental-mii-live-switch writes no tracked file: the deferred GMII/MII live switch "
+                          "(#1058) is not a shipping or lab image")
+    art = _derive_artifacts(config_path, placement, mii_live_switch)
     cfg = art.cfg
     d, out = _write_artifact_dir(art, outdir)
     p_sweep, p_cfg_adp = _write_shape_copies(art, d, write_rtl, write_fragment)
@@ -6493,11 +6779,17 @@ def main() -> None:
                     help="the placement recipe (#665): build this config at "
                          "control.placement PLACEMENT, its shape unchanged; "
                          "split writes no tracked file")
+    ap.add_argument("--experimental-mii-live-switch", action="store_true",
+                    help="#1032, DEFERRED (#1058): build the AX7101 MAC as GMII/MII, switching "
+                         "1000 <-> 100 Mb/s live (GPTP_MII_SWITCH_P=1), with the config's 100 Mb/s latency pair. "
+                         "Not a shipping or lab image: refused with --write-rtl or --write-fragment, and on a board "
+                         "without that PHY model")
     args = ap.parse_args()
     try:
         r = build(args.config, args.outdir, write_rtl=args.write_rtl,
                   write_fragment=(True if args.write_fragment else None),
-                  placement=args.placement)
+                  placement=args.placement,
+                  mii_live_switch=args.experimental_mii_live_switch)
     except ConfigError as e:
         sys.exit(f"CONFIG ERROR: {e}")
     n_planned = sum(1 for m in r["marks"] if m[1].startswith("planned"))

@@ -35,8 +35,8 @@ ISOLATED = ("test_baremetal_profile_contract",)
 LEGS = len(ISOLATED) + 1
 #: The gates each requirement judges, named here rather than read from the
 #: inventory, so that one deleted from the inventory or run in a leg without
-#: the flag is refused by name. The bare-metal profile gate reads
-#: --require-rv32; the gates that consult the LiteX interpreter, and the
+#: the flag is refused by name. The bare-metal profile gate and the host
+#: profile gate (#983) read --require-rv32; the gates that consult the LiteX interpreter, and the
 #: recipe gate's toolchain classifier, record the skip kinds
 #: --require-elaboration refuses.
 REQUIRED = {
@@ -49,7 +49,7 @@ REQUIRED = {
         "test_datapath_params_gate_bites", "test_image_identity_gate", "test_every_recipe_elaborates",
         "test_recipe_smoke_gate_bites", "test_toolchain_patches_are_applied",
         "test_toolchain_patch_gate_bites"),
-    "--require-rv32": ("test_baremetal_profile_contract",),
+    "--require-rv32": ("test_baremetal_profile_contract", "test_host_profile_feeds_the_generators"),
 }
 SCHEMA = 1
 

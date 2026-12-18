@@ -23,7 +23,7 @@ static struct ctrl_plat_env env = {
 	.policy = &policy, .streams = streams, .aaf_outputs = CTRL_PLAT_AAF_OUTPUTS,
 	.crf_output = CTRL_PLAT_CRF_OUTPUT, .link_rate_bps = CTRL_PLAT_LINK_BPS,
 	.reboot = CTRL_PLAT_REBOOT,
-	.phy = {CTRL_PLAT_PHY_MDIO_W, CTRL_PLAT_PHY_MDIO_R, CTRL_PLAT_LINK_STATUS},
+	.phy = {CTRL_PLAT_PHY_MDIO_W, CTRL_PLAT_PHY_MDIO_R, CTRL_PLAT_LINK_STATUS, CTRL_PLAT_MAC_100},
 };
 
 int main(void)

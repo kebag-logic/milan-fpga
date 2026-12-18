@@ -285,6 +285,7 @@ module gptp_shadow_wrap #(
   ) u_shadow (
       .clk_i           (clk_i),
       .rst_n           (rst_n),
+      .mii_i           (1'b0),
       .rx_tdata_i      (rx_tdata_i),
       .rx_tkeep_i      (rx_tkeep_i),
       .rx_tvalid_i     (rx_tvalid_i),
@@ -377,6 +378,8 @@ module gptp_shadow_wrap #(
       .act_tgl_i    (1'b0),
       .dis_i        (linkg_dis_i),
       .freeze_i     (linkg_freeze_i),
+      .mode_hold_i  (1'b0),
+      .mode_grant_o (),
       .man_reinit_i (cfg_mac_reinit_i | recov_req_w),
       .reinit_o     (linkg_reinit_w),
       .eth_rst_o    (linkg_eth_rst_w),
@@ -579,6 +582,7 @@ module gptp_shadow_wrap #(
   ) u_launch (
       .eth_clk_i     (clk_i),
       .eth_rst_n     (obs_rst_n_w),
+      .mii_i         (1'b0),
       .gmii_tvalid_i (gmii_v_r),
       .gmii_tready_i (1'b1),
       .gmii_tdata_i  (gmii_d_r),

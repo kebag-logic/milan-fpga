@@ -401,7 +401,7 @@ def result_binding(job_id: str) -> tuple[str, str]:
 
 
 def require_fast_tool(verdict_job: dict) -> None:
-    """A failed tool job skips yosys-elaboration, which the verdict accepts, so it reads the tool's result too."""
+    """A failed tool job skips yosys-elaboration, so the verdict reads the tool's result too and names the cause."""
     tool, tool_value = result_binding(FAST_TOOL_JOB)
     consumer, _ = result_binding(FAST_TOOL_CONSUMER)
     steps = verdict_job["steps"]
