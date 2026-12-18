@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -123,6 +124,22 @@ def attempt(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int
 Run = Callable[[list[str], Path, Path, float], tuple[int, str]]
 
 
+@dataclass(frozen=True)
+class Retry:
+    """How both steps run and retry an attempt: their timing, the tools, and the self-test's stand-ins."""
+    attempts: int = ATTEMPTS
+    backoff: float = BACKOFF
+    limit: float = ATTEMPT_LIMIT
+    shortest: float = SHORTEST
+    budget: float = BUDGET
+    sbt: str = "sbt"
+    curl: str = "curl"
+    accept: Callable[[], bool] = lambda: True
+    run: Run = attempt
+    clock: Callable[[], float] = time.time
+    sleep: Callable[[float], None] = time.sleep
+
+
 def deadline_at(path: Path | None, budget: float, clock: Callable[[], float]) -> float:
     """The shared deadline: the one the first step wrote to `path`, or one started now and written there."""
     if path is not None and path.is_file():
@@ -137,37 +154,37 @@ def deadline_at(path: Path | None, budget: float, clock: Callable[[], float]) ->
     return deadline
 
 
-def retried(what: str, command: list[str], cwd: Path, logs: Path, prefix: str, deadline: float, *,
-            attempts: int = ATTEMPTS, backoff: float = BACKOFF, limit: float = ATTEMPT_LIMIT,
-            shortest: float = SHORTEST, accept: Callable[[], bool] = lambda: True, run: Run = attempt,
-            clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> int:
+def retried(what: str, command: list[str], cwd: Path, logs: Path, deadline: float, options: Retry) -> int:
     """0 when `command` succeeds within its attempts and before `deadline`; 1 otherwise.
 
-    An attempt fails when it exits other than 0, when it is killed at its limit or at the deadline, or when
-    `accept` refuses what it produced. Every failure is retried alike; the output is kept, never judged."""
+    Attempt n keeps its log at `logs` with "n.log" appended to its name. An attempt fails when it exits other
+    than 0, when it is killed at its limit or at the deadline, or when `options.accept` refuses what it produced.
+    Every failure is retried alike; the output is kept, never judged."""
+    attempts, backoff, limit, clock = options.attempts, options.backoff, options.limit, options.clock
     if not 1 <= attempts <= ATTEMPTS:
         raise ValueError(f"attempts must be between 1 and {ATTEMPTS}")
-    logs.mkdir(parents=True, exist_ok=True)
-    floor = min(limit, shortest)
+    folder, prefix = logs.parent, logs.name
+    folder.mkdir(parents=True, exist_ok=True)
+    floor = min(limit, options.shortest)
     last, ran = "", 0
     for number in range(1, attempts + 1):
         pause = backoff * 2 ** (number - 2) if number > 1 else 0
         if deadline - clock() - pause < floor:
             last += ("; " if last else "") + "no time left before the shared deadline"
             break
-        sleep(pause)
+        options.sleep(pause)
         allowed = min(limit, deadline - clock())
-        log = logs / f"{prefix}{number}.log"
+        log = folder / f"{prefix}{number}.log"
         print(f"{what}: attempt {number} of {attempts}, at most {allowed:.0f} s: {' '.join(command)}", flush=True)
-        rc, _ = run(command, cwd, log, allowed)
+        rc, _ = options.run(command, cwd, log, allowed)
         ran = number
-        if rc == 0 and accept():
+        if rc == 0 and options.accept():
             print(f"{what}: done on attempt {number} of {attempts}", flush=True)
             return 0
         last = (f"killed after {allowed:.0f} s" if rc == KILLED else f"exit {rc}" if rc
                 else "exit 0, but the result was refused")
         print(f"{what}: attempt {number} of {attempts} failed ({last}; log {log})", file=sys.stderr, flush=True)
-    print(f"{what}: failed after {ran} attempt(s) ({last}). The step fails; each attempt's log is kept in {logs}.",
+    print(f"{what}: failed after {ran} attempt(s) ({last}). The step fails; each attempt's log is kept in {folder}.",
           file=sys.stderr, flush=True)
     return 1
 
@@ -190,9 +207,9 @@ def remove(path: Path) -> None:
 
 
 def archive(home: Path, logs: Path, deadline: Path | None = None, *, url: str = ARCHIVE_URL,
-            sha256: str = ARCHIVE_SHA256, curl: str = "curl", budget: float = BUDGET, **options) -> int:
+            sha256: str = ARCHIVE_SHA256, options: Retry = Retry()) -> int:
     """Put the pinned sbt archive at home/ARCHIVE: a restored copy if its SHA-256 matches, else downloaded."""
-    until = deadline_at(deadline, budget, options.get("clock", time.time))
+    until = deadline_at(deadline, options.budget, options.clock)
     target = home / ARCHIVE
     folder = target.parent
     if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
@@ -216,23 +233,17 @@ def archive(home: Path, logs: Path, deadline: Path | None = None, *, url: str = 
         return False
 
     try:
-        return retried("sbt archive", [curl, "-fsSL", "--connect-timeout", "30", "-o", str(partial), url], folder,
-                       logs, "archive-attempt-", until, accept=accept, **options)
+        return retried("sbt archive", [options.curl, "-fsSL", "--connect-timeout", "30", "-o", str(partial), url],
+                       folder, logs / "archive-attempt-", until, replace(options, accept=accept))
     finally:
         partial.unlink(missing_ok=True)
 
 
-def fetch(logs: Path, attempts: int = ATTEMPTS, backoff: float = BACKOFF, sbt: str = "sbt",
-          tree: Path | None = None, limit: float = ATTEMPT_LIMIT, budget: float = BUDGET, *,
-          deadline: Path | None = None,
-          shortest: float = SHORTEST, run: Run = attempt, clock: Callable[[], float] = time.time,
-          sleep: Callable[[float], None] = time.sleep) -> int:
+def fetch(logs: Path, tree: Path | None = None, *, deadline: Path | None = None, options: Retry = Retry()) -> int:
     """0 resolved; 1 not resolved within the attempts and the shared deadline."""
     tree = source() if tree is None else tree
-    until = deadline_at(deadline, budget, clock)
-    return retried("Scala dependencies", [sbt, "-batch", *TASKS], tree, logs, "attempt-", until,
-                   attempts=attempts, backoff=backoff, limit=limit, shortest=shortest, run=run, clock=clock,
-                   sleep=sleep)
+    until = deadline_at(deadline, options.budget, options.clock)
+    return retried("Scala dependencies", [options.sbt, "-batch", *TASKS], tree, logs / "attempt-", until, options)
 
 
 #: A stand-in sbt for the self-test: each run reads its scripted outcome from the next line of `plan`.
@@ -298,7 +309,7 @@ def selftest() -> int:
     def check(label: str, plan: list[str], want: int, runs: int, **options: float) -> None:
         """One scripted fetch: its exit code, how often sbt ran and the log each attempt kept."""
         got, ran, kept = scripted(FAKE_SBT, plan, lambda base, fake: fetch(
-            base / "logs", sbt=str(fake), tree=base, backoff=0, **options))
+            base / "logs", base, options=Retry(sbt=str(fake), backoff=0, **options)))
         ok = (got, ran, kept) == (want, runs, [f"attempt-{n}.log" for n in range(1, runs + 1)])
         verdict(label, ok, f"exit {got} after {ran} run(s), logs {kept}")
 
@@ -311,7 +322,7 @@ def selftest() -> int:
     check("a stall is killed at the shared deadline, before its own limit", ["stall", "ok"], 1, 1,
           budget=2, shortest=1)
     try:
-        fetch(Path("/nonexistent"), attempts=ATTEMPTS + 1, tree=Path("/nonexistent"))
+        fetch(Path("/nonexistent"), Path("/nonexistent"), options=Retry(attempts=ATTEMPTS + 1))
     except ValueError:
         verdict(f"more than {ATTEMPTS} attempts", True, "refused")
     else:
@@ -338,8 +349,8 @@ def archive_controls(verdict: Callable[[str, bool, str], None], scripted: Callab
             (folder / "planted.sbt").write_text("planted")
             if restored is not None:
                 (base / "home" / ARCHIVE).write_bytes(restored)
-            got = archive(base / "home", base / "logs", base / "deadline", sha256=RELEASE, curl=str(fake),
-                          backoff=0, **options)
+            got = archive(base / "home", base / "logs", base / "deadline", sha256=RELEASE,
+                          options=Retry(curl=str(fake), backoff=0, **options))
             left.extend(sorted(path.name for path in folder.iterdir()))
             return got
 
@@ -372,6 +383,7 @@ def schedule_controls(verdict: Callable[[str, bool, str], None]) -> None:
     def quick(seconds: float) -> Run:
         """An attempt that succeeds after `seconds`."""
         def done(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int, str]:
+            """Advance the simulated clock by `seconds`, then succeed."""
             now[0] += seconds
             log.write_text("done\n")
             return 0, log.read_text()
@@ -384,14 +396,14 @@ def schedule_controls(verdict: Callable[[str, bool, str], None]) -> None:
     timing = {"clock": lambda: now[0], "sleep": pause}
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
-        got = fetch(base / "logs", tree=base, deadline=base / "deadline", run=stalled, **timing)
+        got = fetch(base / "logs", base, deadline=base / "deadline", options=Retry(run=stalled, **timing))
     verdict("three stalled fetches at the production limits", got == 1 and limits == [ATTEMPT_LIMIT] * ATTEMPTS
             and now[0] <= BUDGET, f"exit {got}, limits {limits}, {now[0]:.0f} s of a {BUDGET} s deadline")
     now[0], limits[:] = 0.0, []
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
-        first = archive(base / "home", base / "logs", base / "deadline", run=stalled, **timing)
-        second = fetch(base / "logs", tree=base, deadline=base / "deadline", run=quick(1), **timing)
+        first = archive(base / "home", base / "logs", base / "deadline", options=Retry(run=stalled, **timing))
+        second = fetch(base / "logs", base, deadline=base / "deadline", options=Retry(run=quick(1), **timing))
     verdict("an archive that stalls three times leaves the fetch no time", (first, second) == (1, 1)
             and limits == [ATTEMPT_LIMIT] * ATTEMPTS and now[0] <= BUDGET,
             f"exits {first}, {second}, limits {limits}, {now[0]:.0f} s of a {BUDGET} s deadline")
@@ -403,8 +415,9 @@ def schedule_controls(verdict: Callable[[str, bool, str], None]) -> None:
     now[0], limits[:] = 0.0, []
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
-        first = archive(base / "home", base / "logs", base / "deadline", sha256=RELEASE, run=downloaded, **timing)
-        second = fetch(base / "logs", tree=base, deadline=base / "deadline", run=stalled, **timing)
+        first = archive(base / "home", base / "logs", base / "deadline", sha256=RELEASE,
+                        options=Retry(run=downloaded, **timing))
+        second = fetch(base / "logs", base, deadline=base / "deadline", options=Retry(run=stalled, **timing))
     verdict("the fetch after a 100 s archive download gets what is left of the same deadline",
             (first, second) == (0, 1) and limits == [ATTEMPT_LIMIT, ATTEMPT_LIMIT, BUDGET - 100 - 2 * ATTEMPT_LIMIT
                                                      - 3 * BACKOFF] and now[0] <= BUDGET,
