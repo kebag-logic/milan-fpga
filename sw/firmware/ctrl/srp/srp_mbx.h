@@ -19,9 +19,15 @@ extern "C" {
 // The lanes of an interface's sink index (srp_interface, lane_first): a sink's lane is its StreamID's last byte modulo
 // this, so the StreamIDs of one talker, which differ in their unique ID, fall in lanes of their own (#977).
 #define SRP_SINK_LANES 16u
+// IEEE 802.1Q-2018 35.2.2.8.7: a Talker Failed's FailureInformation, the
+// failing bridge's 8-octet identifier, then its failure code
+#define SRP_FAILURE_BYTES 9u
 struct srp_source {
     struct msrp_talker_adv value;
     bool allocated;
+    // The FailureInformation it declares while it declares Talker Failed, zero
+    // otherwise: what its GET_STREAM_INFO reports (Milan v1.2 5.4.2.10.2).
+    uint8_t failure_info[SRP_FAILURE_BYTES];
 };
 struct srp_sink {
     struct msrp_stream_id stream_id;
@@ -43,6 +49,16 @@ struct srp_sink {
     // A later receive cannot erase that withdrawal before ACMP consumes it.
     uint8_t feedback_kind;
     bool withdrawn;
+    // What the matching registrations carry, for GET_STREAM_INFO (Milan v1.2
+    // 5.4.2.10.1): each kind's AccumulatedLatency, and the Talker Failed's
+    // FailureInformation. They hold the last value registered of each kind;
+    // registered_kinds says which are registered now. The octets before the
+    // words, in the bytes' padding: a sink of 44 B keeps an 8x8 image's two
+    // interfaces and SRP's fields after them within a load's 12-bit offset
+    // (#665: the 8x8 platform images' ledger).
+    uint8_t failure_info[SRP_FAILURE_BYTES];
+    uint32_t advertise_latency;
+    uint32_t failed_latency;
 };
 struct srp_mbx;
 struct srp_interface {
@@ -250,15 +266,8 @@ struct srp_mbx {
     // ended on them, its build owed to the next (srp_mbx.c, transmit; CTRL_LOOP_DECLARE_ALONE, #977).
     uint8_t declarations;
     bool declared_alone;
-    // The two frame buffers last, so every other field sits within a load's
-    // reach of the adapter's address (#665: the retry's code fits the ledger).
-    // lwSRP builds each MRPDU at owed_frame + 14 and the adapter writes the
-    // Ethernet header before it, so a frame is never copied (#665).
-    struct mbx_frame pending_rx; // len is zero unless receive must retry
-    uint8_t owed_frame[MBX_FRAME_BYTES_MAX];
     // Each interface's Talker attributes kept for StreamIDs none of its bindings holds (#969, srp_mbx.c keep_talker),
-    // after the frames, as only a Talker no binding holds reads them, and before held, which stays last so that the
-    // code reading the rest compiles as it did (a trailing array's bound is not assumed): kept_count is those its
+    // before the frames, within a load's reach of the adapter's address with one interface: kept_count is those its
     // participant held at the last count of them (count_kept) and each one the filter kept since, at most the pool's
     // attribute blocks, under 256, and kept lists the first SRP_KEPT_TALKERS of them; kept_due, what owes the next
     // receive a count (srp_mbx.c SRP_KEPT_BOUND, SRP_KEPT_PENDING), and kept_returned, the blocks the pools had
@@ -274,6 +283,12 @@ struct srp_mbx {
     uint32_t held_octets[8];
     // After them, as it is read only through a scan from its start (#925).
     struct srp_held held[SRP_HELD_STREAMS];
+    // The two frame buffers last, so every other field sits within a load's
+    // reach of the adapter's address (#665: the retry's code fits the ledger).
+    // lwSRP builds each MRPDU at owed_frame + 14 and the adapter writes the
+    // Ethernet header before it, so a frame is never copied (#665).
+    struct mbx_frame pending_rx; // len is zero unless receive must retry
+    uint8_t owed_frame[MBX_FRAME_BYTES_MAX];
 };
 extern const struct ctrl_pool_class srp_pool_classes[SRP_POOL_N_CLASSES];
 bool srp_mbx_init(struct srp_mbx *m, const struct srp_mbx_config *config);

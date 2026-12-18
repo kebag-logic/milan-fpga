@@ -43,7 +43,7 @@ ROWS = (
     # the zero failure code and bridge ID as a Talker Failed's (Table 5.11)
     ('output-registering-failed-msrp-failure-valid', APP, FAILED,
      '\tv->flags |= listening && !i->registered[index] ? 0x08000040u : 0u;\n',
-     (TEST, 'never MSRP_FAILURE_VALID')),
+     (TEST, 'MSRP_FAILURE_VALID for the Talker Failed its source declares, never for a Listener')),
     ('output-registering-failed-without-a-listener', APP, FAILED,
      '\tv->flags |= i == NULL || !i->registered[index] ? 0x40u : 0u;\n',
      (TEST, 'the face\'s flags, and no REGISTERING_FAILED with no Listener')),

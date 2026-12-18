@@ -545,8 +545,17 @@ def retention_controls(name: str, generated: dict, cases: list[dict], legs: list
     owners = {case["leg"] for case in cases if "builder" in case}
     assert owners == set(BUILDER_WORKERS[name]), (name, owners)
     for leg in legs:
-        upload, = (step for step in generated["jobs"][worker_id(name, leg)]["steps"]
+        worker = worker_id(name, leg)
+        upload, = (step for step in generated["jobs"][worker]["steps"]
                    if step.get("name") == "Upload executed gate outcomes")
+        attempt = "${{ github.run_attempt }}"
+        assert generated["jobs"][worker]["outputs"]["receipt_attempt"] == attempt
+        download, = (step for step in generated["jobs"][CARRIERS[name]]["steps"]
+                     if step.get("name") == "Download executed gate outcomes for " + worker)
+        selected = "${{ needs." + worker + ".outputs.receipt_attempt }}"
+        assert selected in download["with"]["name"] and attempt in upload["with"]["name"]
+        assert download["with"]["name"].replace(selected, "2") == upload["with"]["name"].replace(attempt, "2")
+        assert download["with"]["name"].replace(selected, "2") != upload["with"]["name"].replace(attempt, "1")
         retained = "builder-leg-*.json" in upload["with"]["path"]
         assert retained == (leg in owners), (name, leg, upload["with"]["path"])
     litex_legs.worker_controls(name, generated, cases, legs)

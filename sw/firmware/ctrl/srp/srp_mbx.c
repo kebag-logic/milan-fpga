@@ -483,6 +483,7 @@ static bool declare_sources(struct srp_interface *i, unsigned how)
             } else {
                 i->talkers &= ~bit;
                 m->held_cs[n] = SRP_REDECLARE_CS;
+                memset(i->sources[n].failure_info,0,SRP_FAILURE_BYTES);
             }
         }
         if (!admitted) {
@@ -507,6 +508,8 @@ static bool declare_sources(struct srp_interface *i, unsigned how)
                 i->talkers |= bit;
                 i->readdressed &= ~bit;
                 advertised = admitted;
+                // the declaration's FailureInformation, zero for a Talker Advertise (Milan v1.2 5.4.2.10.2)
+                memcpy(i->sources[n].failure_info,value.failure_info,SRP_FAILURE_BYTES);
             }
         }
         i->admitted[n] = advertised && (i->talkers & bit) != 0u;
@@ -1283,6 +1286,20 @@ static int send_pdu(void *ctx, uint8_t port, const uint8_t *pdu, size_t len)
     return 0;
 }
 
+// A matching registration's values, as GET_STREAM_INFO reports them for the sink (Milan v1.2 5.4.2.10.1): its
+// AccumulatedLatency, and a Talker Failed's FailureInformation (failure NULL for a Talker Advertise). The walk copies
+// them: it runs after every indication of a bound StreamID (talker_changed marks the interface stale), and as the walk
+// a binding owes, which takes a registration kept before it (#969).
+static void keep_registration(struct srp_sink *s, const struct msrp_talker_adv *v, const uint8_t *failure)
+{
+    if (failure == NULL) {
+        s->advertise_latency = v->accumulated_latency;
+    } else {
+        s->failed_latency = v->accumulated_latency;
+        memcpy(s->failure_info,failure,SRP_FAILURE_BYTES);
+    }
+}
+
 static void registrations(void *ctx, const struct mrp_attr_status *status)
 {
     struct srp_interface *i = ctx;
@@ -1309,10 +1326,13 @@ static void registrations(void *ctx, const struct mrp_attr_status *status)
             if (sink->stream_id.bytes[7] == last && same(sink->stream_id.bytes,v->stream_id.bytes,8)) {
                 // the StreamID's, whatever their destination and VID: a final unbinding with both holds the latest
                 // (#925, srp_mbx_bind)
-                sink->stream_kinds |= status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED ? 1u : 2u;
+                const bool failed = status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED;
+                sink->stream_kinds |= failed ? 1u : 2u;
                 if (same(sink->dest_mac,v->dest_mac,6) && sink->vid == v->vlan_id) {
                     // the declaration follows from both kinds once the walk ends (snapshot, listener_kind)
-                    sink->registered_kinds |= status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED ? 1u : 2u;
+                    sink->registered_kinds |= failed ? 1u : 2u;
+                    const struct msrp_talker_failed *f = status->attr_val;
+                    keep_registration(sink,v,failed ? f->failure_info : NULL);
                 }
             }
         }

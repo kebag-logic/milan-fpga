@@ -253,6 +253,12 @@ def litex_leg_step(step: dict, case: dict) -> dict:
     return kept
 
 
+def gate_artifact(name: str, leg: int, attempt: str, kind: str = "gate") -> str:
+    """Keep a worker's receipts (kind gate) and logs (gate-logs) from separate attempts distinct even when the head is
+    unchanged: a re-run attempt uploads into the same run, where a name already taken is refused."""
+    return kind + "-" + name + "-" + str(leg) + "-${{ github.sha }}-attempt-${{ " + attempt + " }}"
+
+
 def collection_steps(name: str, leg: int) -> list[dict]:
     """Observe completed source steps even on failure, then retain the actual evidence."""
     destination = "$RUNNER_TEMP/gate-results/receipt.json"
@@ -264,7 +270,7 @@ def collection_steps(name: str, leg: int) -> list[dict]:
     logs = [path for path in (GATE_LOGS.get(name),
                               LITEX_LOGS if leg in LITEX_WORKERS.get(name, ()) else None) if path]
     kept = [{"name": "Upload the gate logs", "if": "${{ always() }}", "uses": "actions/upload-artifact@v4",
-             "with": {"name": "gate-logs-" + name + "-" + str(leg) + "-${{ github.sha }}",
+             "with": {"name": gate_artifact(name, leg, "github.run_attempt", "gate-logs"),
                       "path": "".join(path + "\n" for path in logs), "if-no-files-found": "ignore"}}] if logs else []
     return [
         {"name": "Record executed gate outcomes", "if": "${{ always() }}",
@@ -274,7 +280,7 @@ def collection_steps(name: str, leg: int) -> list[dict]:
                  + " --leg " + str(leg) + ' --output "' + destination + '"\n')},
         {"name": "Upload executed gate outcomes", "if": "${{ always() }}",
          "uses": "actions/upload-artifact@v4",
-         "with": {"name": "gate-" + name + "-" + str(leg) + "-${{ github.sha }}",
+         "with": {"name": gate_artifact(name, leg, "github.run_attempt"),
                   "path": retained, "if-no-files-found": "error"}},
         *kept,
     ]
@@ -321,13 +327,16 @@ def aggregate(name: str, template: dict) -> dict:
         checkout.get("with", {}).pop("fetch-depth", None)
         if not checkout.get("with", True):
             del checkout["with"]
+    downloads = []
+    for leg in worker_legs(name, template):
+        worker = worker_id(name, leg)
+        downloads.append({"name": "Download executed gate outcomes for " + worker,
+                          "uses": "actions/download-artifact@v4", "continue-on-error": True,
+                          "with": {"name": gate_artifact(name, leg, "needs." + worker + ".outputs.receipt_attempt"),
+                                   "path": "${{ runner.temp }}/gate-results/" + worker}})
     return {"runs-on": "ubuntu-24.04", "timeout-minutes": AGGREGATE_TIMEOUT,
             "needs": [worker_id(name, leg) for leg in worker_legs(name, template)], "if": "${{ always() }}",
-            "steps": [checkout, *reader_setup(),
-                      {"name": "Download executed gate outcomes", "uses": "actions/download-artifact@v4",
-                       "continue-on-error": True,
-                       "with": {"pattern": "gate-" + name + "-*-${{ github.sha }}",
-                                "path": "${{ runner.temp }}/gate-results"}},
+            "steps": [checkout, *reader_setup(), *downloads,
                       {"name": "Require every gate exactly once",
                        "env": {"CI_GATE_NEEDS": "${{ toJSON(needs) }}"},
                        "run": ("python3 scripts/ci_gate_receipts.py verify --workflow " + name
@@ -497,6 +506,7 @@ def gate_graph(name: str, template: dict) -> dict:
     for leg in worker_legs(name, template):
         worker = {key: copy.deepcopy(value) for key, value in original.items() if key != "steps"}
         worker["timeout-minutes"] = 45
+        worker.setdefault("outputs", {})["receipt_attempt"] = "${{ github.run_attempt }}"
         worker["steps"] = []
         for index, step in enumerate(original["steps"]):
             owned = [case for case in cases.get(index, []) if case["leg"] == leg]

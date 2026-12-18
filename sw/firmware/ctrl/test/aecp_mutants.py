@@ -497,7 +497,7 @@ DEFECTS = (
            ('App.PhysicalObservationsAndAcceptedWritesRetainTheirOwner',
             'nvm_store_status()->dirty')),
     defect('app-failure-flags-lost', 'app/ctrl_app_aecp.c',
-           's.registering_failed ? 0x08000040u : 0u',
+           's.registering_failed ? STREAM_INFO_MSRP_FAILURE_VALID | 0x40u : 0u',
            's.registering_failed ? 0u : 0u',
            ('App.InputInfoReflectsAcmpSettlementAndFailures',
             'v.flags')),

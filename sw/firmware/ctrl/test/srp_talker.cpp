@@ -10,6 +10,7 @@
 // holds a moved source as its Leave would. Run at 1x1/1if, 8x8/1if and 8x8/2if (test_ctrl_firmware.py).
 #include "srp_fixture.hpp"
 #include <algorithm>
+#include <array>
 #include <string>
 #include <tuple>
 FW_TALLY_LABEL("ctrl SRP Talker declarations");
@@ -573,6 +574,45 @@ TEST_F(Talker, AdmissionChangeSwapsTheTypeInPlace) {
         EXPECT_EQ(failed->value[33],1u) << "an admission lost swaps the Advertise to Talker Failed in place";
         EXPECT_NE(leave(ds,1),nullptr) << "an admission lost swaps the Advertise to Talker Failed in place";
         EXPECT_EQ(pub_of(model,i).talker_decl,3u) << "an admission lost swaps the Advertise to Talker Failed in place";
+    }
+}
+
+// Milan v1.2 5.4.2.10.2: a source holds the FailureInformation of the Talker Failed it declares, its interface's bridge
+// ID and the failure code (IEEE 802.1Q-2018 35.2.2.8.7), for its STREAM_OUTPUT's GET_STREAM_INFO; a Talker Advertise
+// declared, a withdrawal and a swap to an Advertise leave it zero.
+TEST_F(Talker, ATalkerFailedDeclaredIsItsSourcesFailureInformation) {
+    if (CTRL_SRP_SOURCES<2u) GTEST_SKIP();
+    srp_mbx_destroy(&adapter);
+    // three quarters of 30 Mb/s admit one source
+    config.link_rate_bps=30000000u;
+    ASSERT_TRUE(srp_mbx_init(&adapter,&config));
+    ASSERT_TRUE(srp_mbx_attach(&adapter,&loop));
+    const uint8_t none[SRP_FAILURE_BYTES]{};
+    auto holds=[&](unsigned i, unsigned n, const uint8_t *want) {
+        return std::equal(want,want+SRP_FAILURE_BYTES,adapter.ifs[i].sources[n].failure_info);
+    };
+    auto failure=[&](unsigned i) {
+        std::array<uint8_t,SRP_FAILURE_BYTES> f{};
+        wire_put_be(f.data()+2,adapter.ifs[i].mac,6);
+        f[8]=1;
+        return f;
+    };
+    settle(); gate(3u,kBaseA); advance(400);
+    for (unsigned i=0;i<MBX_N_IF;++i) {
+        EXPECT_TRUE(holds(i,1,failure(i).data())) << "a source declaring Talker Failed holds its bridge ID and code";
+        EXPECT_TRUE(holds(i,0,none)) << "a source declaring Talker Advertise holds no failure";
+    }
+    gate(1u,kBaseA); advance(400);
+    for (unsigned i=0;i<MBX_N_IF;++i) {
+        EXPECT_TRUE(holds(i,1,none)) << "a withdrawn Talker Failed leaves no failure";
+    }
+    gate(3u,kBaseA); advance(400);
+    for (unsigned i=0;i<MBX_N_IF;++i) {
+        EXPECT_TRUE(holds(i,1,failure(i).data())) << "a Talker Failed declared again holds its failure again";
+    }
+    gate(2u,kBaseA); advance(400);
+    for (unsigned i=0;i<MBX_N_IF;++i) {
+        EXPECT_TRUE(holds(i,1,none)) << "a Talker Failed swapped to an Advertise leaves no failure";
     }
 }
 

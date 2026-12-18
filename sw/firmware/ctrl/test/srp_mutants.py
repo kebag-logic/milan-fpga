@@ -21,6 +21,7 @@ import srp_lane_mutants
 import srp_early_mutants
 import srp_kept_mutants
 import srp_link_mutants
+import srp_info_mutants
 import srp_snapshot_mutants
 def caught(test: str, needle: str, outcome: Outcome) -> bool:
     """Match the named FT failure and its complete GoogleTest diagnostic.
@@ -54,6 +55,7 @@ class Defect:
     debug: bool = False
     also: tuple[tuple[str, str], ...] = ()   # further (old, new) edits of the same file, each at one site
     entity: str = ""   # the config the two-interface campaign plants it at (default the 1x1 entity)
+    passing_test: str = ""   # an independent observable this plant must preserve in the same suite
     kept: int | None = None   # a platform's kept-Talker figure the arm states (srp_arms.arm_srp), None the shape's
 
 #: The delivery's accumulator of what stays owed, the line three defects plant at (ctrl_app_srp.c, deliver).
@@ -928,22 +930,13 @@ DEFECTS = (
            '(ACMP_MAX_SINKS * 7u)', '(8u)',
            'measured feedback per sink allowance', path='app/ctrl_app.h', suite='test_acmp_mbx.cpp'),
 )
-DEFECTS += srp_snapshot_mutants.defects(Defect)
-DEFECTS += srp_pub_mutants.defects(Defect)
-DEFECTS += srp_reopen_mutants.defects(Defect)
-DEFECTS += srp_transmit_mutants.defects(Defect)
-DEFECTS += srp_retry_mutants.defects(Defect)
-DEFECTS += srp_compare_mutants.defects(Defect)
-DEFECTS += srp_talker_mutants.defects(Defect)
-DEFECTS += srp_listener_mutants.defects(Defect)
-DEFECTS += srp_kind_mutants.defects(Defect)
-DEFECTS += srp_reclaim_mutants.defects(Defect)
-DEFECTS += srp_drain_mutants.defects(Defect)
-DEFECTS += srp_lane_mutants.defects(Defect)
-DEFECTS += srp_early_mutants.defects(Defect)
-DEFECTS += srp_kept_mutants.defects(Defect)
-DEFECTS += srp_deliver_mutants.defects(Defect)
-DEFECTS += srp_link_mutants.defects(Defect)
+for module in (
+        srp_snapshot_mutants, srp_pub_mutants, srp_reopen_mutants, srp_transmit_mutants, srp_retry_mutants,
+        srp_compare_mutants, srp_talker_mutants, srp_listener_mutants, srp_kind_mutants,
+        srp_reclaim_mutants, srp_drain_mutants, srp_lane_mutants, srp_early_mutants, srp_kept_mutants,
+        srp_deliver_mutants, srp_link_mutants, srp_info_mutants
+):
+    DEFECTS += module.defects(Defect)
 
 def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity: str = "") -> bool:
     """Run every mutation in a reusable isolated checkout; true means a failure. `entity` plants every defect at that
@@ -966,9 +959,12 @@ def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity
         try:
             config=entity or (d.entity if interfaces==2 else "")
             at={"config": ROOT/"configs"/(config+".yaml")} if config else {}
+            tests = selected + ":" + d.passing_test if d.passing_test else selected
             result=arm_srp(Tree(src,out/"build",out/"reuse",build),lwsrp,interfaces,
-                           Firmware(d.debug,d.kept),test=(d.suite, selected),**at)
+                           Firmware(d.debug,d.kept),test=(d.suite, tests),**at)
             ok=caught(selected,d.needle,result)
+            if d.passing_test:
+                ok = ok and f"[       OK ] {d.passing_test} (" in result.log
             (root/(d.name+".log")).write_text(result.log)
             # the shape it was planted at, each campaign's line its own (#969)
             shape=f"{config or DEFAULT_ENTITY.stem}, {interfaces} interface{'s' if interfaces>1 else ''}"
