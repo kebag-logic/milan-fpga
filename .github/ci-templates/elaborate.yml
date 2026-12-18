@@ -188,10 +188,9 @@ jobs:
       # the only reason this job needs a JVM at all, and the result caches: a
       # cold run pays about 90 s for it, a warm one nothing.
       # TWO CACHES, NOT ONE, and the split is the correctness fix rather than a
-      # tidy-up. The sbt archive and sbt's boot JARs are checked against
-      # digests pinned in this repository and do not depend on the CPU
-      # arguments; their key is the VexiiRiscv pin LiteX names, the sbt
-      # release, the boot pins and the download recipe. The
+      # tidy-up. The sbt archive is checked against its digest pinned in
+      # this repository and does not depend on the CPU arguments; its key is
+      # the sbt release and the download recipe. The
       # GENERATED CPU METADATA is not: LiteX names those .py files from
       # `interface-metadata-v1 + metadata_args` - the CPU ARGUMENTS - and
       # skips PythonArgsGen entirely when the file already exists
@@ -213,24 +212,18 @@ jobs:
       # so a stalled transfer cannot hold the job until its timeout. A step
       # whose last attempt fails fails the worker like any other step.
       # The cache restores only what a digest pinned in this repository
-      # covers: the sbt archive (its SHA-256 below) and sbt's boot JARs (the
-      # sbt_boot digests in ci/image/sources.lock.json), checked before use.
+      # covers: the sbt archive (its SHA-256 below), checked before use.
       # Never sbt's global settings, plugins or compiled bridges (~/.sbt/1.0),
       # locally published artifacts (~/.ivy2), or the CPU project's
       # libraries (~/.cache/coursier), which no repository digest covers and
       # which are downloaded on every run (scripts/ci_scala_deps.py).
-      - name: Cache key for the sbt boot JARs
-        if: ${{ steps.scope.outputs.rtl == 'true' }}
-        id: scala_key
-        run: python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"
-      - name: Cache the sbt archive and boot JARs
+      - name: Cache the sbt archive
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
           path: |
-            ~/.sbt/boot
             ~/.cache/milan-sbt
-          key: sbt-boot-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-vexiiriscv-${{ steps.scala_key.outputs.pin }}-${{ runner.os }}-${{ hashFiles('ci/image/sources.lock.json') }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
+          key: sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
 
       # NO restore-keys HERE, deliberately. A prefix fallback is exactly the
       # mechanism that hands over .py metadata from another toolchain head; a
@@ -246,7 +239,7 @@ jobs:
       # CPU netlist arguments for the next run" on that worker alone. The
       # pinned pip downloads and the sv2v archive stay on both builders, and
       # the LiteX workers carry none of the three; every worker carries the
-      # sbt archive and boot JARs above.
+      # sbt archive above.
       - name: Cache the generated CPU metadata
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -301,7 +294,7 @@ jobs:
       - name: Fetch the Scala build dependencies
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         id: scala_deps
-        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
 
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -379,8 +372,8 @@ jobs:
       # them, so only the builders populate those keys, and every LiteX run
       # installs them and generates its CPU metadata cold. They keep the
       # Verilator cache, which only they populate (#737), and the sbt archive
-      # and boot JARs above, which every worker restores and a successful job
-      # saves (#1055). Each simulation's own log is uploaded.
+      # above, which every worker restores and a successful job saves (#1055).
+      # Each simulation's own log is uploaded.
       - name: Standalone LiteX simulation aggregate
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |

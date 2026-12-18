@@ -30,12 +30,10 @@ step, and the worker's result is an ordinary failure. Each attempt's whole
 output is kept as a log.
 
 The workflow caches only what it can check against digests pinned in this
-repository (CACHE_PATHS): the sbt archive, against ARCHIVE_SHA256, and sbt's
-boot JARs, against the `sbt_boot` digests in ci/image/sources.lock.json
-(`admit`). A digest stored in the cache itself would come from the same job
-that wrote the files, so none is used. The CPU project's libraries are pinned
-nowhere in the repository and are not cached: `fetch` downloads them on every
-run.
+repository (CACHE_PATHS): the sbt archive, against ARCHIVE_SHA256. A digest
+stored in the cache itself would come from the same job that wrote the files,
+so none is used. The CPU project's libraries are pinned nowhere in the
+repository and are not cached: `fetch` downloads them on every run.
 """
 
 from __future__ import annotations
@@ -46,7 +44,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import signal
 import subprocess
@@ -76,15 +73,11 @@ DEADLINE = "$RUNNER_TEMP/scala-deps.deadline"
 ARCHIVE = ".cache/milan-sbt/sbt-1.10.7.tgz"
 ARCHIVE_URL = "https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz"
 ARCHIVE_SHA256 = "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6"
-#: The repository's own digests for sbt's boot JARs (`sbt_boot`): the sbt release the CPU project names, booted by
-#: this archive's launcher.
-PINS = ROOT / "ci" / "image" / "sources.lock.json"
-BOOT = ".sbt/boot"
-#: What the workflow caches, under the home directory: sbt's boot JARs and the sbt archive. Nothing else is
+#: What the workflow caches, under the home directory: the sbt archive. Nothing else is
 #: restored: not sbt's global base (~/.sbt/1.0: settings, plugins, compiled bridges), not ~/.ivy2 (locally
 #: published artifacts) and not the artifact cache (~/.cache/coursier), whose files no repository digest covers.
-CACHE_PATHS = ("~/.sbt/boot", "~/.cache/milan-sbt")
-CACHE_STEP = "Cache the sbt archive and boot JARs"
+CACHE_PATHS = ("~/.cache/milan-sbt",)
+CACHE_STEP = "Cache the sbt archive"
 
 
 def source() -> Path:
@@ -94,16 +87,6 @@ def source() -> Path:
     if not (tree / "build.sbt").is_file():
         raise ValueError(f"{tree}: no VexiiRiscv build; run scripts/ci_litex_env.py first")
     return tree
-
-
-def pin() -> str:
-    """The VexiiRiscv revision LiteX itself names, read as scripts/ci_litex_env.py reads it."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from ci_litex_env import _pin
-    sha = _pin()[2]
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise ValueError(f"VexiiRiscv pin {sha!r} is not a full revision")
-    return sha
 
 
 def attempt(command: list[str], cwd: Path, log: Path, limit: float) -> tuple[int, str]:
@@ -239,69 +222,14 @@ def archive(home: Path, logs: Path, deadline: Path | None = None, *, url: str = 
         partial.unlink(missing_ok=True)
 
 
-def boot_pins(lock: Path = PINS) -> dict[str, str]:
-    """The repository's SHA-256 for each boot JAR, by its path under the home directory."""
-    pins = {}
-    for row in json.loads(lock.read_text())["sbt_boot"]:
-        path, value = row["path"], row["sha256"]
-        if (not isinstance(path, str) or not path.startswith("boot/") or ".." in path.split("/")
-                or not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)):
-            raise ValueError(f"{lock.name}: malformed sbt_boot row {row!r}")
-        pins[".sbt/" + path] = value
-    if not pins:
-        raise ValueError(f"{lock.name}: no sbt_boot pins")
-    return pins
-
-
-def admit(home: Path, pins: dict[str, str]) -> str:
-    """Check restored boot JARs against the repository's digests before the launcher reads them; say what was kept.
-
-    A file the pins do not name, such as a lock file, a log or anything a later step of the job that saved the
-    cache wrote, is removed. A link or special file, a pinned JAR whose bytes differ, or an incomplete pinned set
-    discards every restored boot file, and the launcher downloads them again."""
-    top = home / BOOT
-
-    def discard(reason: str) -> str:
-        """Drop the whole restored boot directory."""
-        remove(home / ".sbt" if (home / ".sbt").is_symlink() else top)
-        return f"restored boot JARs not trusted ({reason}); discarded, the launcher downloads them"
-
-    if not (home / ".sbt").is_symlink() and not top.is_symlink() and not top.exists():
-        return "no boot JARs restored"
-    if (home / ".sbt").is_symlink() or top.is_symlink() or not top.is_dir():
-        return discard(f"{BOOT} is not a directory")
-    kept, removed = 0, 0
-    for path in sorted(top.rglob("*")):
-        name = path.relative_to(home).as_posix()
-        if path.is_symlink() or not (path.is_dir() or path.is_file()):
-            return discard(f"{name} is not a regular file or directory")
-        if path.is_dir():
-            continue
-        if name not in pins:
-            path.unlink()
-            removed += 1
-        elif digest(path) != pins[name]:
-            return discard(f"{name} differs from its pinned SHA-256")
-        else:
-            kept += 1
-    if kept and kept != len(pins):
-        return discard(f"{len(pins) - kept} pinned boot JAR(s) missing")
-    return f"{kept} boot JAR(s) match {PINS.relative_to(ROOT)}, {removed} unpinned file(s) removed"
-
-
 def fetch(logs: Path, attempts: int = ATTEMPTS, backoff: float = BACKOFF, sbt: str = "sbt",
           tree: Path | None = None, limit: float = ATTEMPT_LIMIT, budget: float = BUDGET, *,
-          home: Path | None = None, deadline: Path | None = None, pins: dict[str, str] | None = None,
+          deadline: Path | None = None,
           shortest: float = SHORTEST, run: Run = attempt, clock: Callable[[], float] = time.time,
           sleep: Callable[[float], None] = time.sleep) -> int:
-    """0 resolved; 1 not resolved within the attempts and the shared deadline.
-
-    With `home`, the job's home whose boot JARs the workflow restored, they are checked first; without it, as on
-    a developer's machine, nothing there is read or removed."""
+    """0 resolved; 1 not resolved within the attempts and the shared deadline."""
     tree = source() if tree is None else tree
     until = deadline_at(deadline, budget, clock)
-    if home is not None:
-        print(f"Scala dependencies: {admit(home, boot_pins() if pins is None else pins)}", flush=True)
     return retried("Scala dependencies", [sbt, "-batch", *TASKS], tree, logs, "attempt-", until,
                    attempts=attempts, backoff=backoff, limit=limit, shortest=shortest, run=run, clock=clock,
                    sleep=sleep)
@@ -343,7 +271,7 @@ RELEASE = hashlib.sha256(b"sbt release").hexdigest()
 
 
 def selftest() -> int:
-    """Each outcome of both steps, against a scripted sbt and curl; the deadline and the boot pins included."""
+    """Each outcome of both steps, against a scripted sbt and curl; the deadline included."""
     import tempfile
     checks = failures = 0
 
@@ -370,7 +298,7 @@ def selftest() -> int:
     def check(label: str, plan: list[str], want: int, runs: int, **options: float) -> None:
         """One scripted fetch: its exit code, how often sbt ran and the log each attempt kept."""
         got, ran, kept = scripted(FAKE_SBT, plan, lambda base, fake: fetch(
-            base / "logs", sbt=str(fake), tree=base, backoff=0, home=base / "home", pins={}, **options))
+            base / "logs", sbt=str(fake), tree=base, backoff=0, **options))
         ok = (got, ran, kept) == (want, runs, [f"attempt-{n}.log" for n in range(1, runs + 1)])
         verdict(label, ok, f"exit {got} after {ran} run(s), logs {kept}")
 
@@ -390,7 +318,6 @@ def selftest() -> int:
         verdict(f"more than {ATTEMPTS} attempts", False, "accepted")
     archive_controls(verdict, scripted)
     schedule_controls(verdict)
-    boot_controls(verdict)
     workflow_controls(verdict)
     print(f"ci_scala_deps selftest: {checks} checks: {checks - failures} PASS, {failures} FAIL")
     return 1 if failures else 0
@@ -484,58 +411,6 @@ def schedule_controls(verdict: Callable[[str, bool, str], None]) -> None:
             f"exits {first}, {second}, fetch limits {limits}, {now[0]:.0f} s of a {BUDGET} s deadline")
 
 
-def boot_controls(verdict: Callable[[str, bool, str], None]) -> None:
-    """Restored boot JARs are trusted only against the repository's digests, never against one in the cache."""
-    import tempfile
-    jar = ".sbt/boot/scala-2.12.19/org.scala-sbt/sbt/1.10.0/sbt-1.10.0.jar"
-    library = ".sbt/boot/scala-2.12.19/lib/scala-library.jar"
-    pins = {jar: hashlib.sha256(b"sbt").hexdigest(), library: hashlib.sha256(b"library").hexdigest()}
-
-    def restored(base: Path) -> Path:
-        """A home holding the pinned JARs, as a successful job saved them, with the launcher's lock and log."""
-        home = base / "home"
-        for name, body in ((jar, b"sbt"), (library, b"library"), (".sbt/boot/sbt.boot.lock", b""),
-                           (".sbt/boot/update.log", b"log")):
-            (home / name).parent.mkdir(parents=True, exist_ok=True)
-            (home / name).write_bytes(body)
-        return home
-
-    with tempfile.TemporaryDirectory() as scratch:
-        home = restored(Path(scratch))
-        bridge = home / ".sbt/boot/scala-2.12.19/org.scala-sbt/sbt/1.10.0/compiler-bridge-bin.jar"
-        bridge.write_bytes(b"compiled later")
-        said = admit(home, pins)
-        verdict("a file the pins do not name is removed; the pinned JARs are kept", not bridge.exists()
-                and (home / jar).read_bytes() == b"sbt" and not (home / ".sbt/boot/sbt.boot.lock").exists(), said)
-    with tempfile.TemporaryDirectory() as scratch:
-        home = restored(Path(scratch))
-        (home / library).write_bytes(b"library with a planted resource")
-        seal = home / ".cache/milan-sbt/scala-deps.seal.json"
-        seal.parent.mkdir(parents=True)
-        seal.write_text(json.dumps({"schema": 1, "files": {library: digest(home / library)}}))
-        said = admit(home, pins)
-        verdict("an altered JAR is discarded even beside a cache-held digest that matches it",
-                not (home / BOOT).exists(), said)
-    with tempfile.TemporaryDirectory() as scratch:
-        home = restored(Path(scratch))
-        (home / jar).unlink()
-        said = admit(home, pins)
-        verdict("an incomplete pinned set is discarded", not (home / BOOT).exists(), said)
-    with tempfile.TemporaryDirectory() as scratch:
-        home = restored(Path(scratch))
-        (home / ".sbt/boot/link").symlink_to(Path(scratch))
-        said = admit(home, pins)
-        verdict("a restored symbolic link discards the boot JARs", not (home / BOOT).exists()
-                and Path(scratch).is_dir(), said)
-    with tempfile.TemporaryDirectory() as scratch:
-        said = admit(Path(scratch), pins)
-        verdict("nothing restored", said == "no boot JARs restored", said)
-    real = boot_pins()
-    verdict("the repository pins the boot JARs of sbt 1.10.0 and its Scala library", any(
-        name.startswith(".sbt/boot/scala-2.12.19/org.scala-sbt/sbt/1.10.0/") for name in real)
-        and ".sbt/boot/scala-2.12.19/lib/scala-library.jar" in real, f"{len(real)} pinned boot JAR(s)")
-
-
 def workflow_controls(verdict: Callable[[str, bool, str], None]) -> None:
     """The workflow caches CACHE_PATHS exactly, and checks the archive against the same pinned SHA-256."""
     import yaml
@@ -552,28 +427,25 @@ def workflow_controls(verdict: Callable[[str, bool, str], None]) -> None:
 
 
 def main() -> int:
-    """Print the cache pin, download the archive or the dependencies, or prove both steps' outcomes."""
+    """Download the archive or the dependencies, or prove both steps' outcomes."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="operation", required=True)
-    sub.add_parser("key", help="print pin=<VexiiRiscv revision> for $GITHUB_OUTPUT")
     for operation in ("archive", "fetch"):
         run = sub.add_parser(operation)
         run.add_argument("--logs", type=Path, required=True)
         run.add_argument("--deadline", type=Path,
                          help="the shared deadline: read if the first step wrote it, else started and written")
-        run.add_argument("--home", type=Path, required=operation == "archive",
-                         help="the home whose restored cache is checked before use")
+        if operation == "archive":
+            run.add_argument("--home", type=Path, required=True,
+                             help="the home whose restored cache is checked before use")
     sub.add_parser("selftest")
     args = parser.parse_args()
     try:
-        if args.operation == "key":
-            print("pin=" + pin())
-            return 0
         if args.operation == "selftest":
             return selftest()
         if args.operation == "archive":
             return archive(args.home, args.logs, args.deadline)
-        return fetch(args.logs, home=args.home, deadline=args.deadline)
+        return fetch(args.logs, deadline=args.deadline)
     except (OSError, ValueError, KeyError, ImportError, SystemExit) as exc:
         print(f"Scala dependencies refused: {exc}", file=sys.stderr)
         return 1

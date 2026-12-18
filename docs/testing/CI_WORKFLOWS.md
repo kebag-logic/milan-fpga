@@ -1856,7 +1856,7 @@ red runner exit are each refused, naming the simulation or the leg, and
 The LiteX workers carry none of the three caches the builder workers share: the
 sv2v archive, the pinned pip downloads and the generated CPU metadata. They
 neither restore nor save them (#737). Every worker, LiteX and builder alike,
-carries the sbt archive and boot JAR cache described under
+carries the sbt archive cache described under
 [Scala dependencies](#scala-dependencies) (#1055). `actions/cache@v4`
 saves on every miss, so a job that never generates the CPU metadata saves an
 empty entry under its key. In run 41583428850, worker 2 saved the metadata key
@@ -2053,9 +2053,8 @@ No step ran this self-test before, so it rotted unseen.
 It reads first-party files only and needs no submodule.
 `CARRIER_STEP_LISTS` pins this step the same way (#407).
 
-Three caches have separate keys and no prefix restore fallback. The sbt boot
-key binds the sbt version and archive, the VexiiRiscv pin, the boot JAR pins
-and the download recipe. The pip download
+Three caches have separate keys and no prefix restore fallback. The sbt key
+binds the sbt version and archive and the download recipe. The pip download
 cache binds its pin file and installation recipe and runs only under the RTL
 scope. Its pins are full-SHA git revisions. The generated CPU metadata key hashes
 the configs, `milan_soc.py`, `build.sh`, `sweep.sh`, the pins and the patch
@@ -3649,12 +3648,10 @@ schema, trusted helper pins and the remaining round-two authentication work.
 The install caches have no broad fallback. Markdown downloads bind the renderer
 versions, the hash-pinned requirements and the workflow recipe digest. LiteX
 downloads bind the exact Git revisions in `litex_pins.txt` and the recipe digest.
-The sbt boot cache binds sbt 1.10.7, the release archive SHA-256, the
-VexiiRiscv pin LiteX names, the digest of `ci/image/sources.lock.json`, which
-pins the boot JARs, and the digest of `scripts/ci_scala_deps.py`, its download
-recipe; see [Scala dependencies](#scala-dependencies). The sbt archive is
-verified before extraction, including after a cache hit, and the restored boot
-JARs are checked against their pinned digests before sbt reads them. Generated CPU
+The sbt cache binds sbt 1.10.7, the release archive SHA-256 and the digest of
+`scripts/ci_scala_deps.py`, its download recipe; see
+[Scala dependencies](#scala-dependencies). The sbt archive is verified before
+extraction, including after a cache hit. Generated CPU
 metadata also binds the workflow recipe, in addition to the existing
 configuration, source, pin and patch inputs.
 The workflow-file hash is conservative: an unrelated workflow edit may miss
@@ -3694,34 +3691,25 @@ repositories. Until #1055 the first elaboration downloaded them inside a gate.
 When the repository answered HTTP 429, CPU generation failed and the LiteX
 aggregate reported `test_ctrl_memory` as a FAIL.
 
-Every elaborate worker now downloads them in four steps before its first gate:
+Every elaborate worker now downloads them in three steps before its first gate:
 
-1. `Cache key for the sbt boot JARs` prints the VexiiRiscv pin that LiteX
-   itself names (`scripts/ci_scala_deps.py key`).
-2. `Cache the sbt archive and boot JARs` restores `~/.sbt/boot` and
-   `~/.cache/milan-sbt` under that pin, the sbt release, the digest of
-   `ci/image/sources.lock.json` and the digest of `scripts/ci_scala_deps.py`,
-   with no fallback key. It caches nothing that a digest pinned in this
-   repository does not cover. That leaves out sbt's global settings, plugins
-   and compiled bridges (`~/.sbt/1.0`), locally published artifacts
-   (`~/.ivy2`) and the CPU project's libraries (`~/.cache/coursier`).
-3. `Install sbt` runs `scripts/ci_scala_deps.py archive`, which starts the
+1. `Cache the sbt archive` restores `~/.cache/milan-sbt` under the sbt release
+   and the digest of `scripts/ci_scala_deps.py`, with no fallback key. It
+   caches nothing that a digest pinned in this repository does not cover. That
+   leaves out sbt's global settings, plugins and compiled bridges
+   (`~/.sbt/1.0`), locally published artifacts (`~/.ivy2`) and the CPU
+   project's libraries (`~/.cache/coursier`).
+2. `Install sbt` runs `scripts/ci_scala_deps.py archive`, which starts the
    deadline below. It keeps a restored archive only when its SHA-256 is the
    pinned one and downloads the archive otherwise. The step then checks that
    SHA-256 again and unpacks the archive.
-4. `Fetch the Scala build dependencies` first checks the restored boot JARs
-   against the `sbt_boot` digests in `ci/image/sources.lock.json`. They pin
-   the boot JARs of sbt 1.10.0, the release the CPU project names. A JAR whose
-   bytes differ, a missing pinned JAR or a symbolic link discards every
-   restored boot file, and the launcher downloads them again. A file the pins
-   do not name is removed. No digest stored in the cache is used, because the
-   job that saved the cache could have rewritten it along with the files. Then
-   the step runs sbt's `update` and `compilers` tasks in the patched CPU tree.
-   Loading the project compiles its build definition, so a patched `build.sbt`
-   or `project/` source that does not compile fails here. The CPU itself is
-   compiled in the gates, so a CPU source that does not compile is still their
-   FAIL. The CPU project's libraries are downloaded on every run, and a gate
-   that needs an artifact this step did not resolve still downloads it itself.
+3. `Fetch the Scala build dependencies` runs sbt's `update` and `compilers`
+   tasks in the patched CPU tree. Loading the project compiles its build
+   definition, so a patched `build.sbt` or `project/` source that does not
+   compile fails here. The CPU itself is compiled in the gates, so a CPU source
+   that does not compile is still their FAIL. The CPU project's libraries are
+   downloaded on every run, and a gate that needs an artifact this step did not
+   resolve still downloads it itself.
 
 Both download steps share one deadline of 810 seconds. `Install sbt` starts it
 and writes it under the job's temporary directory, and the fetch reads it. Each

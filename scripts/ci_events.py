@@ -742,7 +742,7 @@ BUILDER_SUBMODULES = (
 BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
-SCALA_CACHE_PATHS = "~/.sbt/boot\n~/.cache/milan-sbt\n"
+SCALA_CACHE_PATHS = "~/.cache/milan-sbt\n"
 BUILDER_RUNS = {
     DOCS: (
         "python3 -m pip install --quiet pyyaml",
@@ -1250,20 +1250,14 @@ CARRIER_STEP_LISTS = {
              'python3 -m pip install --quiet pyyaml',
              'python3 -m pip install --quiet -r sw/litex/litex_pins.txt',
          )},
-        # #1055: only what digests pinned in the repository cover, the sbt archive and sbt's boot JARs, keyed on
-        # the VexiiRiscv pin LiteX names, the sbt release, the boot pins and the download recipe, and checked
-        # against those digests by "Install sbt" and "Fetch the Scala build dependencies" before use.
-        {"name": "Cache key for the sbt boot JARs", "if": BUILDER_IF, "id": "scala_key",
-         "run": (
-             'python3 scripts/ci_scala_deps.py key >> "$GITHUB_OUTPUT"',
-         )},
-        {"name": "Cache the sbt archive and boot JARs", "uses": "actions/cache@v4",
+        # #1055: only what digests pinned in the repository cover, the sbt archive, keyed on the sbt release and
+        # the download recipe, and checked against those digests by "Install sbt" before use.
+        {"name": "Cache the sbt archive", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
          "with": {"path": SCALA_CACHE_PATHS,
-                  "key": "sbt-boot-sbt-1.10.7-"
+                  "key": "sbt-1.10.7-"
                          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-"
-                         "vexiiriscv-${{ steps.scala_key.outputs.pin }}-${{ runner.os }}-"
-                         "${{ hashFiles('ci/image/sources.lock.json') }}-${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
+                         "${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
         {"name": "Cache the generated CPU metadata", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
          "with": {"path": "~/vexii-netlist-args",
@@ -1288,7 +1282,7 @@ CARRIER_STEP_LISTS = {
         {"name": "Fetch the Scala build dependencies", "if": BUILDER_IF, "id": "scala_deps",
          "run": (
              'python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" '
-             '--deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"',
+             '--deadline "$RUNNER_TEMP/scala-deps.deadline"',
          )},
         {"name": "Cache the pinned RV32 SDK", "if": BUILDER_IF,
          "uses": "actions/cache@v4", "with": RV32_CACHE_WITH},
@@ -7634,7 +7628,7 @@ def _private_interpreter_arms() -> list[Arm]:
     return [
         ("#748 elaborate job-private environment removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "litex-venv")),
-         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
+         "job `elaborate` must carry exactly 22 steps, in the recorded order (found 21)"),
         ("#748 elaborate job-private environment after the LiteX install",
          _m_swap_steps(ELABORATE, "elaborate", 5, 7),
          "job `elaborate` step 6 must be the step named `Put a job-private Python environment on PATH`"),
@@ -7667,7 +7661,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `wire-accountability` must carry exactly 3 steps"),
         ("#295 elaborate inserted third-party action breaks the sequence",
          _m_insert_step(ELABORATE, "elaborate", {"uses": "attacker/action@v1"}),
-         "job `elaborate` must carry exactly 23 steps"),
+         "job `elaborate` must carry exactly 22 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
          "job `docs-check` must carry exactly 53 steps"),
@@ -7679,7 +7673,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `docs-check-no-git` must carry exactly 2 steps"),
         ("#295 elaborate inserted step of benign content",
          _m_insert_step(ELABORATE, "elaborate", {"name": "tidy", "run": "true"}),
-         "job `elaborate` must carry exactly 23 steps"),
+         "job `elaborate` must carry exactly 22 steps"),
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
@@ -7689,7 +7683,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `docs-check` must carry exactly 53 steps, in the recorded order (found 52)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
-         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
+         "job `elaborate` must carry exactly 22 steps, in the recorded order (found 21)"),
         ("#295 docs-check recognised steps swapped",
          _m_swap_steps(DOCS, "docs-check", 43, 44),
          "job `docs-check` step 45 must be the step named `Archive integrity gate`"),
@@ -8283,7 +8277,7 @@ def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
     for path, jid, count in ((DOCS, "docs-check", 53),
-                             (ELABORATE, "elaborate", 23),
+                             (ELABORATE, "elaborate", 22),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
@@ -8445,16 +8439,13 @@ def _install_cache_arms(pristine: World) -> list[Arm]:
          "cmarkgfm2025.10.22-html5lib1.1", "${{ hashFiles('tools/markdown/requirements.txt') }}"),
         (ELABORATE, "elaborate", "Cache the pinned pip downloads", "git-pins",
          "${{ hashFiles('sw/litex/litex_pins.txt') }}"),
-        # #1055: the CPU pin LiteX names, the boot pins and the download recipe, not every workflow file, bind
-        # the sbt boot key.
-        (ELABORATE, "elaborate", "Cache the sbt archive and boot JARs", "1.10.7",
+        # #1055: the download recipe, not every workflow file, binds the sbt key.
+        (ELABORATE, "elaborate", "Cache the sbt archive", "1.10.7",
          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6"),
     )
     arms = []
-    recipes = {"Cache the sbt archive and boot JARs": (
-        ("recipe", "${{ hashFiles('scripts/ci_scala_deps.py') }}"),
-        ("CPU pin", "${{ steps.scala_key.outputs.pin }}"),
-        ("boot pins", "${{ hashFiles('ci/image/sources.lock.json') }}"))}
+    recipes = {"Cache the sbt archive": (
+        ("recipe", "${{ hashFiles('scripts/ci_scala_deps.py') }}"),)}
     for path, jid, name, version, source in fields:
         step = next(step for step in pristine[path]["jobs"][jid]["steps"] if step.get("name") == name)
         key = step["with"]["key"]
