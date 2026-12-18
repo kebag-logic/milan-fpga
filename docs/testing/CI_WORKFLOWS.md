@@ -1826,8 +1826,9 @@ union, never per leg. The template command, not any receipt, names them:
 aggregate refuses unless every gate ran exactly once, in its measured leg,
 and passed, and every leg carried exactly its command's requirements. Under
 `--require-elaboration`, each gate that consults the LiteX interpreter must
-have run in a leg carrying it. The bare-metal profile gate must have run in
-a leg carrying `--require-rv32`. Only under `--require-elaboration` is the
+have run in a leg carrying it. The bare-metal profile gate and the host
+profile gate (`test_host_profile_feeds_the_generators`, #983) must each have
+run in a leg carrying `--require-rv32`. Only under `--require-elaboration` is the
 driver's own elaboration verdict then applied to the union NOT RUN ledger, so
 a docs run without LiteX keeps its recorded skips, as its unsharded run does.
 The leg runner names those gates itself, rather than reading them from the
@@ -1880,9 +1881,11 @@ red runner exit are each refused, naming the simulation or the leg, and
 (`test_ctrl_memory` and `test_soc_timing_cuts`) in run 41583428850, and 477,
 448 and 794 at `LARGEST`.
 
-The LiteX workers carry none of the four caches the builder workers share: the
-sv2v archive, the pinned pip downloads, the Scala toolchain and the generated
-CPU metadata. They neither restore nor save them (#737). `actions/cache@v4`
+The LiteX workers carry none of the three caches the builder workers share: the
+sv2v archive, the pinned pip downloads and the generated CPU metadata. They
+neither restore nor save them (#737). Every worker, LiteX and builder alike,
+carries the sbt archive cache described under
+[Scala dependencies](#scala-dependencies) (#1055). `actions/cache@v4`
 saves on every miss, so a job that never generates the CPU metadata saves an
 empty entry under its key. In run 41583428850, worker 2 saved the metadata key
 first as an empty 202-byte entry and worker 3 restored it. Builder worker 0
@@ -2078,8 +2081,8 @@ No step ran this self-test before, so it rotted unseen.
 It reads first-party files only and needs no submodule.
 `CARRIER_STEP_LISTS` pins this step the same way (#407).
 
-Three caches have separate keys and no prefix restore fallback. The Scala
-toolchain key binds its version, source and build recipe. The pip download
+Three caches have separate keys and no prefix restore fallback. The sbt key
+binds the sbt version and archive and the download recipe. The pip download
 cache binds its pin file and installation recipe and runs only under the RTL
 scope. Its pins are full-SHA git revisions. The generated CPU metadata key hashes
 the configs, `milan_soc.py`, `build.sh`, `sweep.sh`, the pins and the patch
@@ -3714,10 +3717,12 @@ schema, trusted helper pins and the remaining round-two authentication work.
 The install caches have no broad fallback. Markdown downloads bind the renderer
 versions, the hash-pinned requirements and the workflow recipe digest. LiteX
 downloads bind the exact Git revisions in `litex_pins.txt` and the recipe digest.
-The Scala cache binds sbt 1.10.7, the release archive SHA-256, the LiteX pins and
-patches, and the recipe digest. The sbt archive is verified before extraction,
-including after a cache hit. Generated CPU metadata also binds the workflow
-recipe, in addition to the existing configuration, source, pin and patch inputs.
+The sbt cache binds sbt 1.10.7, the release archive SHA-256 and the digest of
+`scripts/ci_scala_deps.py`, its download recipe; see
+[Scala dependencies](#scala-dependencies). The sbt archive is verified before
+extraction, including after a cache hit. Generated CPU
+metadata also binds the workflow recipe, in addition to the existing
+configuration, source, pin and patch inputs.
 The workflow-file hash is conservative: an unrelated workflow edit may miss
 the cache, but a changed installation command cannot reuse its predecessor.
 
@@ -3746,6 +3751,55 @@ conditions remain byte-identical under this transformation.
 
 The cache controls remove each version, source and recipe component and add a
 broad fallback; every altered key must be refused.
+
+### Scala dependencies
+
+The sbt launcher, the sbt release the CPU project names, and the project's
+libraries, Scala compiler and compiler-bridge sources come from public Maven
+repositories. Until #1055 the first elaboration downloaded them inside a gate.
+When the repository answered HTTP 429, CPU generation failed and the LiteX
+aggregate reported `test_ctrl_memory` as a FAIL.
+
+Every elaborate worker now downloads them in three steps before its first gate:
+
+1. `Cache the sbt archive` restores `~/.cache/milan-sbt` under the sbt release
+   and the digest of `scripts/ci_scala_deps.py`, with no fallback key. It
+   caches nothing that a digest pinned in this repository does not cover. That
+   leaves out sbt's global settings, plugins and compiled bridges
+   (`~/.sbt/1.0`), locally published artifacts (`~/.ivy2`) and the CPU
+   project's libraries (`~/.cache/coursier`).
+2. `Install sbt` runs `scripts/ci_scala_deps.py archive`, which starts the
+   deadline below. It keeps a restored archive only when its SHA-256 is the
+   pinned one and downloads the archive otherwise. The step then checks that
+   SHA-256 again and unpacks the archive.
+3. `Fetch the Scala build dependencies` runs sbt's `update` and `compilers`
+   tasks in the patched CPU tree. Loading the project compiles its build
+   definition, so a patched `build.sbt` or `project/` source that does not
+   compile fails here. The CPU itself is compiled in the gates, so a CPU source
+   that does not compile is still their FAIL. The CPU project's libraries are
+   downloaded on every run, and a gate that needs an artifact this step did not
+   resolve still downloads it itself.
+
+Both download steps share one deadline of 810 seconds. `Install sbt` starts it
+and writes it under the job's temporary directory, and the fetch reads it. Each
+step makes at most three attempts, 30 and then 60 seconds apart. An attempt is
+killed at 240 seconds or at the deadline, whichever comes first, so a transfer
+that stalls cannot hold the worker until its job timeout. The generator refuses
+a worker whose two download steps are missing, out of order or not under that
+shared deadline. It also refuses a worker whose timeout cannot hold the
+deadline plus 600 seconds for the setup before it and the reporting after it.
+
+Every failed attempt is retried alike: the steps never read the output to
+decide what kind of failure it was. When the last attempt fails, the step
+fails, and the worker and the aggregate report an ordinary failure. A download
+failure is not reported as an infrastructure error with no verdict: deciding
+that from sbt's log text proved unreliable, and #1072 tracks doing it from a
+signal build output cannot imitate. A red `elaborate` lets
+`Cancel late CI failures` stop the head's other workflows, so a re-run includes
+any run that job stopped. Each worker uploads
+`gate-logs-elaborate-<worker>-<sha>-attempt-<n>`, holding every download attempt's log and,
+on a LiteX worker, every simulation's own log and `verdicts.tsv`. Each simulation log is
+written through `sw/litex/litex_log.py`, so it carries no runner path.
 
 ## Issue closing on merge
 

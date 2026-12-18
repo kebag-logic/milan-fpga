@@ -177,6 +177,7 @@ import srp_listener_mutants  # noqa: E402
 import srp_reclaim_mutants  # noqa: E402
 import srp_early_mutants  # noqa: E402
 import srp_link_mutants  # noqa: E402
+import srp_host_mutants  # noqa: E402
 import aecp_arms  # noqa: E402
 import aecp_mutants  # noqa: E402
 import plat_arms  # noqa: E402
@@ -228,6 +229,7 @@ def run_suites(args: argparse.Namespace, tree: Tree) -> list:
         outcomes.extend(srp_arms.mbx_entity_arms(tree, args.lwsrp.resolve()))
         outcomes.extend(srp_arms.kept_figure_arms(tree, args.lwsrp.resolve()))
         outcomes.extend(srp_arms.all_shapes(tree, args.lwsrp.resolve(), args.require_rv32))
+        outcomes.extend(srp_arms.host_shape_arms(tree, args.lwsrp.resolve()))
     outcomes.extend(aecp_arms.all_arms(tree))
     outcomes.extend(plat_arms.all_arms(tree, args.require_rv32))
     outcomes.extend(plat_arms.sink_arms(tree))
@@ -268,6 +270,9 @@ def run_srp_mutants(args: argparse.Namespace, out: Path) -> bool:
                                     and not d.name.startswith(srp_drain_mutants.PREFIX_1X1))[share]
         failed = srp_mutants.campaign(out / "srp-8x8-if1-mutants", lwsrp, args.jobs, 1,
                                       srp_listener_mutants.ENTITY) or failed
+        # THE DRAIN's registration figures at the host shape (1, 1, 2), built as the host platform's program (#983)
+        srp_mutants.DEFECTS = srp_host_mutants.defects(srp_mutants.Defect)[share]
+        failed = srp_mutants.campaign(out / "srp-host-mutants", lwsrp, args.jobs, 1, srp_host_mutants.ENTITY) or failed
     finally:
         srp_mutants.DEFECTS = complete_srp_table
     return ctrl_mutants.lwsrp_pin_arms(out / "mutants", lwsrp) != 0 or failed
@@ -281,11 +286,14 @@ def campaign_leg(args: argparse.Namespace) -> argparse.Namespace:
     return args
 
 
-def srp_8x8_table() -> tuple:
-    """The smallest of the SRP phase's three tables, the 8x8 one-interface campaign's, which bounds its legs."""
-    return tuple(d for d in srp_mutants.DEFECTS
-                 if d.name.startswith((srp_listener_mutants.PREFIX, srp_reclaim_mutants.PREFIX,
-                                       srp_early_mutants.PREFIX, srp_link_mutants.PREFIX)))
+def srp_smallest_table() -> tuple:
+    """The smallest of the SRP phase's tables, which bounds its legs: the 8x8 one-interface campaign's or the host
+    shape's (#983)."""
+    tables = (tuple(d for d in srp_mutants.DEFECTS
+                    if d.name.startswith((srp_listener_mutants.PREFIX, srp_reclaim_mutants.PREFIX,
+                                          srp_early_mutants.PREFIX, srp_link_mutants.PREFIX))),
+              srp_host_mutants.defects(srp_mutants.Defect))
+    return min(tables, key=len)
 
 
 def run_selected(args: argparse.Namespace, tree: Tree, out: Path) -> bool:
@@ -386,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
                 or args.mutation_shard is not None or args.slice != (1, 1)
                 or args.coverage is not None or args.build_only):
             ap.error("--campaign-shard requires a control, AECP or SRP --shard and --self-test alone")
-        size = len({1: ctrl_mutants.MUTANTS, 2: aecp_mutants.DEFECTS, 3: srp_8x8_table()}[args.shard[0]])
+        size = len({1: ctrl_mutants.MUTANTS, 2: aecp_mutants.DEFECTS, 3: srp_smallest_table()}[args.shard[0]])
         if not 0 <= index < count <= size:
             ap.error("campaign shard requires 0 <= INDEX < COUNT <= campaign size")
     fw_gtest.EXECUTION.run = not args.build_only

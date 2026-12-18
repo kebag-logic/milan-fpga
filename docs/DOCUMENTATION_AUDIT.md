@@ -85,6 +85,7 @@ The README count includes subdirectories.
 | `syn/yosys/` | yes | 2 |
 | `configs/` | no | 0 |
 | `configs/generated/` | no | 0 |
+| `configs/host/` | no | 0 |
 | `scripts/` | no | 0 |
 
 ## Inventory

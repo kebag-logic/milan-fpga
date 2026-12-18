@@ -13682,6 +13682,11 @@
         }
       ]
     },
+    "scripts/ci_scala_deps.py": {
+      "class": "reviewed non-installing",
+      "reason": "Downloads the pinned sbt archive and resolves the pinned CPU project's Scala dependencies (sbt update and compilers) before any gate, under one deadline, in at most three attempts each; it installs no tool, and in the image the locked Scala closure supplies them.",
+      "sha256": "40e4bcab54e411ef808aa3c33401af93089589e2a9ec7d501a0f54d559937c6c"
+    },
     "scripts/ci_scope.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",

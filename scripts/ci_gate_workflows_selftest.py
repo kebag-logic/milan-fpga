@@ -16,14 +16,16 @@ from unittest.mock import patch
 
 import ast
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import ci_builder_legs
+import ci_scala_deps
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
 from ci_gate_receipts import Collected, StepContext, record, verify
 from ci_gate_workflows import CARRIERS, ROOT, case_inventory, generate, load_template, setup, worker_id, worker_legs
 from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_budget_step
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
-from ci_gate_workflows import LITEX_SPLIT, gate_graph
+from ci_gate_workflows import LITEX_SPLIT, LITEX_WORKERS, gate_graph
 from ci_fast_tool_selftest import fast_tool_controls
 import ci_litex_legs_selftest as litex_legs
 import ci_suite_pieces
@@ -470,7 +472,7 @@ def docs_builder_controls(identity: tuple[str, str], names: list[str], reference
     assert flags == ["--require-rv32"]
     rv32 = REQUIRED["--require-rv32"][0]
     docs = builder_receipts(identity, names, tuple(flags))
-    assert union(docs, *identity, flags, names)["requirements"] == {"--require-rv32": [rv32]}
+    assert union(docs, *identity, flags, names)["requirements"] == {"--require-rv32": list(REQUIRED["--require-rv32"])}
     # Without --require-elaboration a LiteX or toolchain skip is a recorded
     # NOT RUN row, as in the unsharded docs run; with it, the union refuses.
     skip = copy.deepcopy(docs)
@@ -482,8 +484,9 @@ def docs_builder_controls(identity: tuple[str, str], names: list[str], reference
     refused("toolchain skip under the elaboration command", elaborate, "toolchain skip")
     unjudged = builder_receipts(identity, names, ())
     refused("docs RV32 gate in a leg without --require-rv32", [unjudged[0], docs[1]], rv32, flags=flags)
-    refused("docs leg without its command's --require-rv32", [docs[0], unjudged[1]], "leg 1: requirement flags",
-            flags=flags)
+    # leg 1 holds the host profile's RV32 gate (#983), so the owners refuse it before the flags comparison does
+    refused("docs leg without its command's --require-rv32", [docs[0], unjudged[1]],
+            REQUIRED["--require-rv32"][1] + " ran only in a leg without the flag", flags=flags)
     extra = builder_receipts(identity, names, tuple(REQUIRED))
     refused("docs leg with a requirement its command lacks", [docs[0], extra[1]], "leg 1: requirement flags",
             flags=flags)
@@ -556,6 +559,73 @@ def retention_controls(name: str, generated: dict, cases: list[dict], legs: list
         retained = "builder-leg-*.json" in upload["with"]["path"]
         assert retained == (leg in owners), (name, leg, upload["with"]["path"])
     litex_legs.worker_controls(name, generated, cases, legs)
+
+
+@dataclass(frozen=True)
+class Judged:
+    """One workflow as its receipts bind to it: its template, the head's identity and digest, its gates and legs."""
+
+    name: str
+    source: dict
+    identity: tuple[str, str]
+    digest: str
+    cases: list[dict]
+    legs: list[int]
+
+
+def download_controls(judged: Judged, builder: list, litex: list) -> None:
+    """A worker whose Scala download failed is an ordinary failure, and every worker downloads under one deadline.
+
+    The step names and operations are written here rather than read from SCALA_DOWNLOADS, so that a step dropped
+    from that table is caught (#1055)."""
+    name, source, identity, digest = judged.name, judged.source, judged.identity, judged.digest
+    cases, legs = judged.cases, judged.legs
+    litex_worker, builder_worker = LITEX_WORKERS[name][-1], BUILDER_WORKERS[name][0]
+    for label, failed in (("a LiteX worker whose fetch failed", litex_worker),
+                          ("a builder worker whose sbt archive download failed", builder_worker)):
+        receipts = []
+        for leg in legs:
+            outcome = "skipped" if leg == failed else "success"
+            actual = {case["id"]: {"outcome": outcome, "conclusion": outcome} for case in cases}
+            receipts.append(record(name, leg, source, identity, digest, StepContext(actual, "true")))
+        jobs = {worker_id(name, leg): {"result": "failure" if leg == failed else "success"} for leg in legs}
+        try:
+            verify(name, source, identity, digest, Collected(receipts, builder, litex), jobs)
+        except ValueError as exc:
+            print(f"{name}: {label}, every gate after it skipped: refused as a failure ({exc})")
+        else:
+            raise AssertionError(f"{name}: {label}: accepted")
+    downloads = (("Install sbt", "archive"), ("Fetch the Scala build dependencies", "fetch"))
+    damages = {"renamed": "a renamed download step", "undated": "a fetch without the shared deadline",
+               "unbounded": "an archive download outside the shared deadline (a bare curl)",
+               "reordered": "the fetch before Install sbt",
+               "short": "a worker timeout too short for the shared deadline"}
+    for damage, described in damages.items():
+        damaged = copy.deepcopy(source)
+        steps = damaged["jobs"][CARRIERS[name]]["steps"]
+        names = [step.get("name") for step in steps]
+        install, fetch = (steps[names.index(step_name)] for step_name, _ in downloads)
+        if damage == "renamed":
+            fetch["name"] += " again"
+        elif damage == "undated":
+            fetch["run"] = fetch["run"].replace("--deadline", "--logs-too")
+        elif damage == "unbounded":
+            install["run"] = install["run"].replace(
+                "python3 scripts/ci_scala_deps.py archive", "curl -fsSL --retry 3 -o \"$archive\" https://x #")
+        elif damage == "reordered":
+            steps.remove(fetch)
+            steps.insert(steps.index(install), fetch)
+        try:
+            if damage == "short":
+                with patch.object(ci_scala_deps, "BUDGET", 45 * 60):
+                    generate(name, damaged)
+            else:
+                generate(name, damaged)
+        except ValueError as exc:
+            assert "download step" in str(exc) or "deadline" in str(exc) or "order" in str(exc), exc
+            print(f"{name}: generator refused {described}: {str(exc)[:100]}")
+        else:
+            raise AssertionError(f"{name}: generator accepted {described}")
 
 
 def main() -> int:
@@ -636,6 +706,7 @@ def main() -> int:
         if litex:
             litex_legs.verify_controls(litex, lambda label, sims: refuse(label, receipts, needs, builder, sims))
         if name == "elaborate":
+            download_controls(Judged(name, source, identity, digest, cases, legs), builder, litex)
             mixed = copy.deepcopy(receipts)
             mixed[1]["scope"] = "false"
             for row in mixed[1]["results"]:
