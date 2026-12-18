@@ -61,7 +61,7 @@ static bool output(struct ctrl_app_aecp *c, uint16_t index, struct aecp_stream_i
 		? &c->app->srp->ifs[a->source_interface[index]] : NULL;
 	bool listening = i != NULL && i->listener_present[index];
 	v->dest_mac = st.dest_mac_valid ? st.stream.dest_mac : 0u;
-	v->flags |= listening && !i->registered[index] ? 0x40u : 0u;
+	v->flags |= i != NULL && srp_mbx_asking_failed(i, index) ? 0x40u : 0u;
 	v->flags_ex = listening ? 1u : 0u;
 	return true;
 }
