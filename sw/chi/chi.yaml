@@ -1,0 +1,241 @@
+# SPDX-FileCopyrightText: 2026 Kebag Logic
+# SPDX-License-Identifier: CERN-OHL-W-2.0
+#
+# chi.yaml - the control host interface (CHI) contract: the one window a
+# control CPU maps to reach the fabric, and the discovery block inside it
+# (#1095).
+#
+# WHAT IT IS FOR. The control firmware reaches the fabric through the CSR
+# block and the packet mailbox. A control CPU of any kind (the on-chip
+# VexiiRiscv, or the processing system of a Zynq-7020) maps one window that
+# holds both at fixed offsets from one base, finds what the image carries in
+# the CHI block's directory and feature bits, and checks the image identity
+# before it opens the mailbox.
+#
+# THIS FILE IS THE CONTRACT. sw/chi/gen_chi.py turns it into three outputs and
+# nothing else may restate a number it holds:
+#
+#   hdl/milan/chi/KL_chi_pkg.sv          the SystemVerilog constants
+#   sw/firmware/ctrl/chi/chi_contract.h  the C header
+#   docs/reference/CHI_CONTRACT.md       the reference page
+#
+# The mailbox's size is not restated here: `bytes: mailbox` takes it from
+# sw/mailbox/mailbox.yaml (`window_bytes`).
+#
+# BYTE ORDER, stated once: the mailbox's rule. Every register is a 32-bit
+# value and a field sits at the bit positions given here, so its meaning never
+# depends on the host's byte order.
+#
+# RULES FOR CHANGING IT (the version rule of the three version words: the
+# gateware VERSION in milan_csr, the mailbox ID and CHI_ID):
+#   * a change that moves or resizes a block, a register or a field raises
+#     `major`, and so does one that narrows what a field may hold. A change
+#     that only adds raises `minor`. A host refuses a major it was not built
+#     against.
+#   * a block is a power of two in bytes and aligned to its own size, so the
+#     window decodes on the high address bits alone.
+#   * no present offset moves: the CSR block and the mailbox keep the distance
+#     the soft-core SoC maps them at today (gen_chi.py --check compares it
+#     with sw/litex/milan_soc.py).
+#   * every feature bit names the fabric parameter that drives it, or is
+#     reserved.
+
+name: chi
+version: {major: 1, minor: 0}
+magic: 0x4348            # "CH", in CHI_ID.MAGIC
+window_bytes: 0x200000   # the address space one host maps: 2 MiB
+
+# The blocks of the window, in directory order. `ident` is what the directory
+# names the block by; `present` is `always` or the feature bit whose value
+# says whether this image carries the block.
+blocks:
+  - name: CSR
+    ident: 1
+    offset: 0x000000
+    bytes: 0x10000
+    present: always
+    doc: "milan_csr: ID (\"MILN\") at 0x000, VERSION at 0x004, CAP at 0x008"
+  - name: MBX
+    ident: 2
+    offset: 0x100000
+    bytes: mailbox
+    present: always
+    doc: "the packet mailbox with its publication and face blocks"
+  - name: MOVER
+    ident: 3
+    offset: 0x110000
+    bytes: 0x1000
+    present: MOVER
+    doc: "the record mover's registers (KL_mbx_dma), when the image carries the mover"
+  - name: CHI
+    ident: 4
+    offset: 0x120000
+    bytes: 0x1000
+    present: always
+    doc: "this block: identity, host kind, features, shape, image identity, directory, interrupt summary"
+
+# One bit of CHI_FEATURES each. `source` is the wrapper parameter that drives
+# the bit; a reserved bit reads 0 until a later minor gives it a source.
+features:
+  - {name: MOVER, bit: 0, source: MOVER_P,
+     doc: "the record mover block is present (the soft core's DMA port; 0 on a hard core)"}
+  - {name: SW_GPTP, bit: 1, source: SW_GPTP_P,
+     doc: "the mailbox carries the software gPTP channel (mailbox contract 2.5 and later)"}
+  - {name: ALL_FABRIC, bit: 2, source: ALL_FABRIC_P,
+     doc: "the image carries the all-fabric protocol processor"}
+  - {name: PHY_PINS, bit: 3, source: PHY_PINS_P,
+     doc: "the PHY management pins of CHI_PHY are wired to the PHYs"}
+  - {name: PHC_HOST_ADJUST, bit: 4, source: PHC_HOST_ADJUST_P,
+     doc: "the host may write the PHC rate and step registers"}
+  - {name: RELOAD, bit: 5, source: RELOAD_P,
+     doc: "the shell maps CHI_RELOAD to a reconfiguration of the device"}
+  - {name: PCM_CHANNEL, bit: 6, reserved: true,
+     doc: "reserved: a PCM host channel"}
+  - {name: HOST_NET, bit: 7, reserved: true,
+     doc: "reserved: a host network channel"}
+
+# Values of the enumerated fields of CHI_HOST.
+enums:
+  BUS:
+    - {name: WISHBONE, value: 0, doc: "Wishbone B4 classic"}
+    - {name: AXI4_LITE, value: 1, doc: "AMBA AXI4-Lite"}
+  CPU:
+    - {name: VEXIIRISCV, value: 0, doc: "the on-chip VexiiRiscv"}
+    - {name: ZYNQ_PS, value: 1, doc: "the processing system of a Zynq-7000"}
+
+# The sources of the one interrupt line, as bits of CHI_IRQ_STATUS and
+# CHI_IRQ_ENABLE. `from` names a block or a feature.
+interrupts:
+  - {name: MBX, bit: 0, from: MBX, doc: "the mailbox's interrupt (its IRQ_STATUS has the detail)"}
+  - {name: CSR, bit: 1, from: CSR, doc: "milan_csr's interrupt (its IRQ register has the detail)"}
+  - {name: PHY, bit: 2, from: PHY_PINS, doc: "any interface's PHY interrupt level (CHI_PHY.PHY_INT)"}
+
+# The value a write to CHI_RELOAD must carry to request a reload: "RLOD".
+reload_key: 0x524C4F44
+
+# The CHI block's registers, by offset from the block's base. They live below
+# `register_space_bytes`; the PHY pins and the directory follow.
+register_space_bytes: 0x040
+registers:
+  - name: ID
+    offset: 0x000
+    access: ro
+    doc: Identity of this block. A host checks MAGIC and MAJOR before it reads anything else of it.
+    fields:
+      - {name: MINOR, lsb: 0, width: 8, doc: contract minor version}
+      - {name: MAJOR, lsb: 8, width: 8, doc: contract major version}
+      - {name: MAGIC, lsb: 16, width: 16, doc: "0x4348 (\"CH\")"}
+  - name: HOST
+    offset: 0x004
+    access: ro
+    doc: The control host this image was built for.
+    fields:
+      - {name: BUS, lsb: 0, width: 4, enum: BUS, doc: bus kind of the window's slave}
+      - {name: CPU, lsb: 4, width: 4, enum: CPU, doc: control CPU kind}
+      - {name: CTRL_MHZ, lsb: 8, width: 8, doc: the window's clock (the control clock) in MHz}
+  - name: FEATURES
+    offset: 0x008
+    access: ro
+    doc: One bit per optional part (the features table); a reserved bit reads 0.
+    fields: features
+  - name: SHAPE
+    offset: 0x00C
+    access: ro
+    doc: The shape this image was elaborated for (the mailbox's CAPS has its channels and timers).
+    fields:
+      - {name: STREAM_IN, lsb: 0, width: 8, doc: stream inputs (listener sinks)}
+      - {name: STREAM_OUT, lsb: 8, width: 8, doc: stream outputs (talker sources)}
+      - {name: INTERFACES, lsb: 16, width: 4, doc: AVB interfaces}
+  - name: BUILD_LO
+    offset: 0x010
+    access: ro
+    doc: Image identity [31:0], computed by the builder for the bitstream and descriptor image pair.
+    fields:
+      - {name: VALUE, lsb: 0, width: 32, doc: "identity[31:0]"}
+  - name: BUILD_HI
+    offset: 0x014
+    access: ro
+    doc: Image identity [63:32]. A host refuses an identity it was not packaged for.
+    fields:
+      - {name: VALUE, lsb: 0, width: 32, doc: "identity[63:32]"}
+  - name: DIR_COUNT
+    offset: 0x018
+    access: ro
+    doc: Directory entries; an absent optional block keeps its entry with PRESENT = 0.
+    fields:
+      - {name: COUNT, lsb: 0, width: 8, doc: number of directory entries}
+  - name: IRQ_STATUS
+    offset: 0x020
+    access: ro
+    doc: Level of each interrupt source, enabled or not. The line is the OR of the enabled bits.
+    fields: interrupts
+  - name: IRQ_ENABLE
+    offset: 0x024
+    access: rw
+    doc: One enable per interrupt source; reset 0.
+    fields: interrupts
+  - name: RELOAD
+    offset: 0x028
+    access: wo
+    doc: A write of reload_key requests a reload of the configuration; any other value is refused and counted in BUS_ERR.
+    fields:
+      - {name: KEY, lsb: 0, width: 32, doc: must be reload_key}
+  - name: HOST_ALIVE
+    offset: 0x02C
+    access: rw
+    doc: The host writes a counter once per service pass; reads return the last value written.
+    fields:
+      - {name: COUNT, lsb: 0, width: 32, doc: the host's pass counter}
+  - name: HOST_AGE
+    offset: 0x030
+    access: ro
+    doc: Milliseconds since the last write of HOST_ALIVE, saturating; reset reads the maximum.
+    fields:
+      - {name: MS, lsb: 0, width: 16, doc: age in ms, saturating at 0xFFFF}
+  - name: BUS_ERR
+    offset: 0x034
+    access: ro
+    doc: >-
+      Writes the window refused, saturating: a partial byte strobe to this block, to the CSR block or to
+      the mover (the mailbox refuses its own and counts them in its BUS_ERR), and a wrong reload key.
+    fields:
+      - {name: COUNT, lsb: 0, width: 16, doc: refusals, saturating at 0xFFFF}
+
+# One register per AVB interface slot: the PHY management pins, driven by
+# bit-bang as the soft core does today. Slot i sits at base + i * stride.
+phy_pins:
+  base: 0x040
+  stride: 0x04
+  slots: 4
+  access: rw
+  doc: PHY management pins of interface i. MDIO_I and PHY_INT read the pins; writes to them are ignored.
+  fields:
+    - {name: MDC, lsb: 0, width: 1, doc: MDC level driven}
+    - {name: MDIO_O, lsb: 1, width: 1, doc: MDIO level driven when MDIO_OE is 1}
+    - {name: MDIO_OE, lsb: 2, width: 1, doc: 1 drives MDIO; 0 releases it}
+    - {name: MDIO_I, lsb: 3, width: 1, doc: MDIO level read (read only)}
+    - {name: PHY_RST, lsb: 4, width: 1, doc: 1 holds the PHY in reset}
+    - {name: PHY_INT, lsb: 5, width: 1, doc: the PHY's interrupt output, active (read only)}
+
+# The directory: entry n describes the block at index n of `blocks`.
+directory:
+  base: 0x100
+  stride: 0x10
+  entries: 16             # room for later blocks; DIR_COUNT says how many are used
+  registers:
+    - name: BLOCK
+      offset: 0x0
+      doc: Which block this entry describes, and whether the image carries it.
+      fields:
+        - {name: IDENT, lsb: 0, width: 16, doc: the block's ident}
+        - {name: PRESENT, lsb: 31, width: 1, doc: 1 when the image carries the block}
+    - name: OFFSET
+      offset: 0x4
+      doc: The block's byte offset from the window base.
+      fields:
+        - {name: VALUE, lsb: 0, width: 32, doc: byte offset}
+    - name: BYTES
+      offset: 0x8
+      doc: The block's size in bytes.
+      fields:
+        - {name: VALUE, lsb: 0, width: 32, doc: size in bytes}

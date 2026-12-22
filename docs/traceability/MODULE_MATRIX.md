@@ -159,6 +159,7 @@ _datapath + top wrappers_
 
 | module | file | test | clauses |
 |---|---|---|---|
+| 📦 `KL_chi_pkg` | `milan/chi/KL_chi_pkg.sv` | -- | -- |
 | ✅ `KL_mbx` | `milan/mailbox/KL_mbx.sv` | `mbx` · `milan_dp` | -- |
 | ✅ `KL_mbx_axil` | `milan/mailbox/KL_mbx_axil.sv` | `mbx` | -- |
 | ✅ `KL_mbx_cdc` | `milan/mailbox/KL_mbx_cdc.sv` | `milan_dp` | -- |

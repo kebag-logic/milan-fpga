@@ -492,6 +492,18 @@ jobs:
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
 
+      # Control host interface contract gate (#1095): KL_chi_pkg.sv,
+      # chi_contract.h and docs/reference/CHI_CONTRACT.md are generated from
+      # sw/chi/chi.yaml. --check regenerates them in memory and fails on any
+      # difference, and on a window that moves an offset the soft-core SoC maps
+      # today; --crosscheck reads the three back by name; --selftest plants a
+      # mismatch in each output, contract defects, drift and moved offsets,
+      # and requires each to be caught. Reads first-party files only.
+      - name: Control host interface contract gate
+        run: |
+          python3 sw/chi/gen_chi.py --check --crosscheck
+          python3 sw/chi/gen_chi.py --selftest
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
