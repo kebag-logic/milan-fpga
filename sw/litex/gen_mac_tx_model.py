@@ -78,6 +78,15 @@ OUT_MANIFEST = OUT_DIR / "manifest.json"
 #: stage's own domain, which is what `LiteEthPHYMIICRG` builds.
 OUT_V_MII = OUT_DIR / "mac_tx_chain_mii.v"
 OUT_MANIFEST_MII = OUT_DIR / "manifest_mii.json"
+#: The chain on the AX7101's GMII/MII stages (#1032, milan_gmii_mii.py): 8-bit pads, one octet a clock under GMII
+#: and one per two clocks under MII by the boundary's `mii` level, and MilanMAC's mode-change resets (`mode_rst` on
+#: both Ethernet sides, `mode_reinit` on the sys sides) beside the guard's.
+OUT_V_GMII_MII = OUT_DIR / "mac_tx_chain_gmii_mii.v"
+OUT_MANIFEST_GMII_MII = OUT_DIR / "manifest_gmii_mii.json"
+#: Each shape's artifact, manifest and top.
+SHAPES = {"gmii": (OUT_V, OUT_MANIFEST, "mac_tx_chain"),
+          "mii": (OUT_V_MII, OUT_MANIFEST_MII, "mac_tx_chain_mii"),
+          "gmii_mii": (OUT_V_GMII_MII, OUT_MANIFEST_GMII_MII, "mac_tx_chain_gmii_mii")}
 
 #: The `MilanMAC` region this generator mirrors, delimited by two lines that
 #: are already in the product source. Both are structural comments of the
@@ -88,8 +97,21 @@ REGION_END = "        # ---- PHY/MAC link status (MAC_STATUS 0x110 / REQ-MAC-03)
 #: The product's transmit-chain shape, in one place so the generated model
 #: and the manifest cannot disagree about it.
 DATA_WIDTH = 64
-TX_SF_PAYLOAD_DEPTH = 512
-TX_SF_PARAM_DEPTH = 8
+#: The product's transmit buffering, read out of milan_soc.py's own definitions
+#: at every conversion and every check, never restated here: MilanMAC's
+#: store-and-forward packet FIFO (payload beats, frame slots), LiteEthMACCore's
+#: transmit crossing, and the framing bits each async FIFO stores. A depth the
+#: product changes changes the converted chain, and the check refuses the stored
+#: one at either level.
+PRODUCT_DEPTHS = ("_MAC_TX_SF_PAYLOAD_DEPTH", "_MAC_TX_SF_PARAM_DEPTH",
+                  "_MAC_CORE_TX_CDC_DEPTH", "_FIFO_FRAMING_BITS")
+#: Each depth's manifest key, where the manifest records it.
+RECORDED_DEPTHS = {"_MAC_TX_SF_PAYLOAD_DEPTH": "tx_sf_payload_depth",
+                   "_MAC_TX_SF_PARAM_DEPTH": "tx_sf_param_depth"}
+#: The two the stored manifests do not record yet, as the stored artifacts were
+#: converted with them: a product change regenerates the artifacts and changes
+#: these in the same change (moving them into the manifests: #1058).
+CONVERTED_DEPTHS = {"_MAC_CORE_TX_CDC_DEPTH": 32, "_FIFO_FRAMING_BITS": 2}
 
 #: THE PINNED STACK, imported once. `--check` has to work on an interpreter
 #: that does not carry it - it still compares the artifact against the
@@ -108,6 +130,7 @@ try:
     from liteeth.phy.gmii import LiteEthPHYGMIITX, LiteEthPHYGMIIRX
     from liteeth.phy.mii import LiteEthPHYMIITX, LiteEthPHYMIIRX
     import milan_soc
+    from milan_gmii_mii import MilanPHYGMIIMIITX, MilanPHYGMIIMIIRX
     HAVE_LITEX = True
 except ImportError:
     HAVE_LITEX = False
@@ -125,7 +148,23 @@ def product_region() -> str:
             f"refuses to convert a chain it cannot locate: re-point "
             f"REGION_START/REGION_END at the moved anchors in the same change "
             f"that moved them.")
-    return text[start:end]
+    helpers = text.index("def _payload_in_block_ram(")
+    mac = text.index("class MilanMAC(", helpers)
+    constants = [line for line in text.splitlines() if line.startswith(("_AXIS_CDC_DEPTH =", "_MAC_MODE_RST_CYC ="))]
+    return "\n".join(constants) + text[helpers:mac] + text[start:end]
+
+
+def product_depths() -> dict:
+    """PRODUCT_DEPTHS, each the integer its one `NAME = <int>` line in milan_soc.py states."""
+    text = SOC.read_text(encoding="utf-8")
+    depths = {}
+    for name in PRODUCT_DEPTHS:
+        found = re.findall(rf"^{name} = (\d+)$", text, re.MULTILINE)
+        if len(found) != 1:
+            raise SystemExit(f"{SOC}: {name} is not stated once as `{name} = <integer>`; this generator converts "
+                             f"the product's transmit chain with the product's own depths and refuses to guess one")
+        depths[name] = int(found[0])
+    return depths
 
 
 def pinned_revisions() -> dict:
@@ -176,6 +215,21 @@ if HAVE_LITEX:
                 LiteEthPHYMIIRX(pads))
             self.sink, self.source = self.tx.sink, self.rx.source
 
+    class _PhyStagesGmiiMii(Module):
+        """The register stages of `MilanPHYGMIIMII`, and only those, its mode `mii` a level in both Ethernet
+        domains (the product synchronises it there; the bench drives it there)."""
+        dw = 8
+        tx_clk_freq = 125e6
+        rx_clk_freq = 125e6
+
+        def __init__(self, pads, mii):
+            self.submodules.tx = ClockDomainsRenamer("eth_tx")(
+                MilanPHYGMIIMIITX(pads, mii))
+            self.submodules.rx = ClockDomainsRenamer("eth_rx")(
+                MilanPHYGMIIMIIRX(pads, mii))
+            self.tx_gap_cycles = self.tx.tx_gap_cycles
+            self.sink, self.source = self.tx.sink, self.rx.source
+
     class MacTxChain(LiteXModule):
         """The shipping MAC transmit chain, with its clocks and its two
         recovery levels brought to the boundary.
@@ -211,6 +265,10 @@ if HAVE_LITEX:
             self.reinit = Signal()
             self.eth_rst = Signal()
             self.loopback = Signal()
+            #: gmii_mii: the mode in force and MilanMAC's mode-change resets (THE MODE)
+            self.mii = Signal()
+            self.mode_rst = Signal()
+            self.mode_reinit = Signal()
 
             self.dp_tdata = Signal(DATA_WIDTH)
             self.dp_tkeep = Signal(DATA_WIDTH // 8)
@@ -255,13 +313,23 @@ if HAVE_LITEX:
             #: stage (the MilanMAC note on `ext_reset`)
             phy_rst = (self.eth_phy_rst if self.shape == "mii"
                        else self.eth_phy_rst | self.eth_rst)
+            #: MilanMAC ORs THE MODE's resets in beside the guard's on every shape; only the GMII/MII PHY drives
+            #: them, so the other two shapes keep them out of their boundary
+            sys_rst = self.sys_rst | self.reinit
+            dp_rst = self.dp_rst | self.reinit
+            eth_rst = self.eth_rst
+            if self.shape == "gmii_mii":
+                phy_rst = phy_rst | self.mode_rst
+                sys_rst = sys_rst | self.mode_reinit
+                dp_rst = dp_rst | self.mode_reinit
+                eth_rst = eth_rst | self.mode_rst
             resets = [
                 (self.cd_eth_tx, phy_rst),
                 (self.cd_eth_rx, phy_rst),
-                (self.cd_macsys, self.sys_rst | self.reinit),
-                (self.cd_macdp, self.dp_rst | self.reinit),
-                (self.cd_maceth_tx, self.cd_eth_tx.rst | self.eth_rst),
-                (self.cd_maceth_rx, self.cd_eth_rx.rst | self.eth_rst),
+                (self.cd_macsys, sys_rst),
+                (self.cd_macdp, dp_rst),
+                (self.cd_maceth_tx, self.cd_eth_tx.rst | eth_rst),
+                (self.cd_maceth_rx, self.cd_eth_rx.rst | eth_rst),
             ]
             self.comb += [
                 self.cd_eth_tx.clk.eq(self.eth_tx_clk),
@@ -276,12 +344,17 @@ if HAVE_LITEX:
 
         def _build_datapath(self):
             """The chain itself, returning the two objects the seams read."""
+            depths = product_depths()
             # ---- the PHY register stages and the MAC core ------------------
             if self.shape == "mii":
                 #: the board's pad set: no transmit error pin
                 pads = Record([("tx_en", 1), ("tx_data", 4),
                                ("rx_dv", 1), ("rx_data", 4), ("rx_er", 1)])
                 self.submodules.phy = phy = _PhyStagesMii(pads)
+            elif self.shape == "gmii_mii":
+                pads = Record([("tx_en", 1), ("tx_data", 8), ("tx_er", 1),
+                               ("rx_dv", 1), ("rx_data", 8), ("rx_er", 1)])
+                self.submodules.phy = phy = _PhyStagesGmiiMii(pads, self.mii)
             else:
                 pads = Record([("tx_en", 1), ("tx_data", 8), ("tx_er", 1),
                                ("rx_dv", 1), ("rx_data", 8), ("rx_er", 1)])
@@ -290,13 +363,14 @@ if HAVE_LITEX:
                 {"sys": "macsys", "eth_tx": "maceth_tx",
                  "eth_rx": "maceth_rx"})(
                     LiteEthMACCore(phy=phy, dw=DATA_WIDTH,
-                                   with_preamble_crc=True, with_padding=True))
+                                   with_preamble_crc=True, with_padding=True,
+                                   tx_cdc_depth=depths["_MAC_CORE_TX_CDC_DEPTH"]))
 
             # ---- store and forward, in the product's own shape -------------
             self.submodules.tx_sf = ClockDomainsRenamer({"sys": "macsys"})(
                 PacketFIFO(eth_phy_description(DATA_WIDTH),
-                           payload_depth=TX_SF_PAYLOAD_DEPTH,
-                           param_depth=TX_SF_PARAM_DEPTH,
+                           payload_depth=depths["_MAC_TX_SF_PAYLOAD_DEPTH"],
+                           param_depth=depths["_MAC_TX_SF_PARAM_DEPTH"],
                            buffered=True))
             self.comb += self.tx_sf.source.connect(self.core.sink)
 
@@ -308,12 +382,20 @@ if HAVE_LITEX:
             milan_soc._payload_in_block_ram(self.mac_tx_cdc)
 
             # ---- the boundary wiring, byte for byte the product's ----------
+            tx_input = tx_dp.dp
+            if self.shape == "gmii_mii":
+                # Independent of the supervised FIFO reset, just like the producer.
+                self.clock_domains.cd_dp = ClockDomain("dp")
+                self.comb += [self.cd_dp.clk.eq(self.dp_clk), self.cd_dp.rst.eq(self.dp_rst)]
+                tx_input, discard = milan_soc._mac_tx_boundary(self, layout, tx_dp.dp, "dp", self.cd_macdp.rst)
+                self.tx_discard = Signal(name="tx_discard")
+                self.comb += self.tx_discard.eq(discard)
             self.comb += [
-                tx_dp.dp.data.eq(self.dp_tdata),
-                tx_dp.dp.keep.eq(self.dp_tkeep),
-                tx_dp.dp.valid.eq(self.dp_tvalid),
-                tx_dp.dp.last.eq(self.dp_tlast),
-                self.dp_tready.eq(tx_dp.dp.ready),
+                tx_input.data.eq(self.dp_tdata),
+                tx_input.keep.eq(self.dp_tkeep),
+                tx_input.valid.eq(self.dp_tvalid),
+                tx_input.last.eq(self.dp_tlast),
+                self.dp_tready.eq(tx_input.ready),
                 self.tx_sf.sink.data.eq(tx_dp.sys.data),
                 self.tx_sf.sink.last.eq(tx_dp.sys.last),
                 #: `last_be` is a one-hot pointer to the last valid byte and
@@ -390,9 +472,21 @@ def build_verilog(shape: str = "gmii") -> str:
         chain.phy_sink_valid, chain.phy_sink_ready, chain.phy_sink_data,
         chain.phy_sink_last, chain.maceth_tx_rst,
     }
-    top = "mac_tx_chain_mii" if shape == "mii" else "mac_tx_chain"
-    return str(convert(chain, ios=ios, name=top,
-                       special_overrides=sim_special_overrides))
+    if shape == "gmii_mii":
+        ios |= {chain.mii, chain.mode_rst, chain.mode_reinit, chain.tx_discard}
+    top = SHAPES[shape][2]
+    rtl = str(convert(chain, ios=ios, name=top, special_overrides=sim_special_overrides))
+    if shape == "gmii_mii":
+        # Convert the same controller for the closed-loop guard test. The pad
+        # test can still drive the chain's reset and mode pins independently.
+        link_up = Signal(name="link_up")
+        speed = Signal(2, name="speed")
+        full_duplex = Signal(name="full_duplex")
+        mode = milan_soc._mac_mode(link_up, speed, full_duplex)
+        pins = {link_up, speed, full_duplex, mode.grant, mode.busy, mode.mii, mode.mode_rst,
+                mode.mode_reinit, mode.guard_request, mode.link_up_o}
+        rtl += str(convert(mode, ios=pins, name="mac_mode"))
+    return rtl
 
 
 def generate(shape: str = "gmii") -> tuple[str, dict]:
@@ -400,19 +494,20 @@ def generate(shape: str = "gmii") -> tuple[str, dict]:
     verilog = build_verilog(shape)
     #: migen ends its output with a blank line. The GMII artifact keeps its
     #: recorded bytes; a new file does not carry that whitespace error.
-    if shape == "mii":
+    if shape != "gmii":
         verilog = verilog.rstrip("\n") + "\n"
     manifest = {
         "generator": "sw/litex/gen_mac_tx_model.py",
-        "top": "mac_tx_chain_mii" if shape == "mii" else "mac_tx_chain",
+        "top": SHAPES[shape][2],
         "data_width": DATA_WIDTH,
-        "tx_sf_payload_depth": TX_SF_PAYLOAD_DEPTH,
-        "tx_sf_param_depth": TX_SF_PARAM_DEPTH,
+        **{key: product_depths()[name] for name, key in RECORDED_DEPTHS.items()},
         "pins": pinned_revisions(),
         "milan_mac_region_sha256":
             hashlib.sha256(product_region().encode("utf-8")).hexdigest(),
         "verilog_sha256": hashlib.sha256(verilog.encode("utf-8")).hexdigest(),
     }
+    if shape == "gmii_mii":
+        manifest["phy_source_sha256"] = hashlib.sha256(SOC.with_name("milan_gmii_mii.py").read_bytes()).hexdigest()
     return verilog, manifest
 
 
@@ -433,8 +528,7 @@ def check(shape: str = "gmii") -> int:
     A missing artifact is a failure at either level: the closed loop cannot
     be causal without it, and it is not regenerated silently by a check.
     """
-    out_v, out_manifest = (OUT_V_MII, OUT_MANIFEST_MII) if shape == "mii" \
-        else (OUT_V, OUT_MANIFEST)
+    out_v, out_manifest = SHAPES[shape][0], SHAPES[shape][1]
     if not out_v.is_file() or not out_manifest.is_file():
         print("STALE: the generated MAC transmit chain is not on disk; run "
               "sw/litex/gen_mac_tx_model.py with the pinned LiteX stack",
@@ -455,6 +549,16 @@ def check(shape: str = "gmii") -> int:
                         "recorded hash")
     if recorded.get("pins") != pinned_revisions():
         problems.append("the recorded LiteX pins are not the pinned ones")
+
+    depths = product_depths()
+    for name, value in depths.items():
+        converted = recorded.get(RECORDED_DEPTHS[name]) if name in RECORDED_DEPTHS else CONVERTED_DEPTHS[name]
+        if value != converted:
+            problems.append(f"the product's {name} is {value} and the artifact was converted with {converted}")
+
+    if shape == "gmii_mii" and recorded.get("phy_source_sha256") != hashlib.sha256(
+            SOC.with_name("milan_gmii_mii.py").read_bytes()).hexdigest():
+        problems.append("the GMII/MII PHY stages changed since conversion")
 
     level = "product source, pins and bytes"
     if HAVE_LITEX:
@@ -486,7 +590,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.check:
-        return check("gmii") or check("mii")
+        return check("gmii") or check("mii") or check("gmii_mii")
 
     if not HAVE_LITEX:
         print("REFUSED: this interpreter cannot import the pinned LiteX "
@@ -498,8 +602,7 @@ def main() -> int:
         return 2
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for shape, out_v, out_manifest in (("gmii", OUT_V, OUT_MANIFEST),
-                                       ("mii", OUT_V_MII, OUT_MANIFEST_MII)):
+    for shape, (out_v, out_manifest, _top) in SHAPES.items():
         verilog, manifest = generate(shape)
         out_v.write_text(verilog, encoding="utf-8")
         out_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True)

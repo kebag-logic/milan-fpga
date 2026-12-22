@@ -118,10 +118,19 @@ module KL_gptp_shadow #(
     //! reconstruction is EARLY by this much. The two defaults are zero,
     //! which reproduces the uncorrected stamps bit for bit.
     parameter int unsigned INGRESS_LAT_NS_P = 0,
-    parameter int unsigned EGRESS_LAT_NS_P  = 0
+    parameter int unsigned EGRESS_LAT_NS_P  = 0,
+    //! 1: the MAC runs GMII and MII on one bus by the resolved speed (#1032),
+    //! `mii_i` says which, and under MII the board's 100 Mb/s latencies
+    //! replace the two above (KL_gptp_txret's MII_SWITCH_P). 0: `mii_i` is
+    //! not read
+    parameter bit          MII_SWITCH_P        = 1'b0,
+    parameter int unsigned INGRESS_LAT_MII_NS_P = 0,
+    parameter int unsigned EGRESS_LAT_MII_NS_P  = 0
 ) (
     input  wire clk_i,                    //! axis_clk
     input  wire rst_n,                    //! active-low reset
+    //! MII_SWITCH_P: the bus runs MII (100 Mb/s), in this clock's domain
+    input  wire mii_i,
 
     //! MAC RX tap: INPUT ONLY, a beat is real when tvalid && tready
     //! (the gh #65 hazard: a stalled downstream path parks tvalid-held data)
@@ -292,7 +301,8 @@ module KL_gptp_shadow #(
   begin : g_refuse_tick
     $error("KL_gptp_shadow: CLK_HZ_P=%0d does not divide 1 GHz into whole nanoseconds (nearest tick %0d ns). The egress reconstruction subtracts whole ticks of this period, so a rounded tick would be a silent bias on every timestamp; state the shape through PHC_TICK_NS_P if the counter really runs at another rate.",
            CLK_HZ_P, DP_TICK_NS_C);
-  end else if ((INGRESS_LAT_NS_P > 16'hFFFF) || (EGRESS_LAT_NS_P > 16'hFFFF))
+  end else if ((INGRESS_LAT_NS_P > 16'hFFFF) || (EGRESS_LAT_NS_P > 16'hFFFF) ||
+               (INGRESS_LAT_MII_NS_P > 16'hFFFF) || (EGRESS_LAT_MII_NS_P > 16'hFFFF))
   begin : g_refuse_lat
     //! The applied value has to be the PUBLISHED value (issue #358). The
     //! parent serves both constants as one read-only word, sixteen bits per
@@ -386,7 +396,7 @@ module KL_gptp_shadow #(
   //! value minus that path. At the default zero this is the raw value.
   logic [63:0] ts_arr_r;
   logic [63:0] ts_arr_corr_w;
-  assign ts_arr_corr_w = phc_ns_i - 64'(INGRESS_LAT_NS_P);
+  assign ts_arr_corr_w = phc_ns_i - ((MII_SWITCH_P && mii_i) ? 64'(INGRESS_LAT_MII_NS_P) : 64'(INGRESS_LAT_NS_P));
 
   always_ff @(posedge clk_i) begin
     if (!rst_n) begin
@@ -1036,10 +1046,13 @@ module KL_gptp_shadow #(
       .TXTS_DELTA_EXP_P(45 * ETH_CYC_PER_OCTET_P),
       .DP_TICK_NS_P   (DP_TICK_NS_C),
       .PHC_CLK_HZ_P   (CLK_HZ_P),
-      .EGRESS_LAT_NS_P(EGRESS_LAT_NS_P)
+      .EGRESS_LAT_NS_P(EGRESS_LAT_NS_P),
+      .MII_SWITCH_P   (MII_SWITCH_P),
+      .EGRESS_LAT_MII_NS_P(EGRESS_LAT_MII_NS_P)
   ) u_txret (
       .clk_i            (clk_i),
       .rst_n            (rst_n),
+      .mii_i            (mii_i),
       .phc_ns_i         (phc_ns_i),
       .phc_en_eff_i     (phc_en_eff_i),
       .phc_incr_eff_ns_i   (phc_incr_eff_ns_i),

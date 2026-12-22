@@ -149,6 +149,15 @@ jobs:
   # strategy.job-total correctly. scripts/ci_events.py requires total to be a
   # singleton equal to the shard-list size and requires every denominator to
   # derive from it, so growing one without the other fails closed (#209, #268).
+  #
+  # max-parallel is the most legs of the generated matrix (one per case leg,
+  # scripts/ci_suite_workflows.py) that run at once. Without it act runs four,
+  # so a local replay booked six job ranges left two idle while legs waited.
+  # Six lets the legs fill every range the replay books; the replay's job
+  # limit still bounds them with every other job, and each leg keeps its job
+  # range and memory cap. Every queued leg waits for a free range ahead of
+  # the jobs that become ready after it, so the cap is not the leg count. On
+  # GitHub it also limits the matrix to six hosted runners at once.
   verilator-shards:
     name: Verilator shard ${{ matrix.shard }}/${{ matrix.total }}
     needs: full-ci-gate
@@ -157,6 +166,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: true
+      max-parallel: 6
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
         total: [6]

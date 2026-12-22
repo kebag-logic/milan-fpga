@@ -46,11 +46,17 @@ static uint32_t random_value(void *ctx)
 	return c->environment->random(c->environment->ctx);
 }
 
+// GET_STREAM_INFO's flags (Milan v1.2 Tables 5.9 and 5.11): MSRP_FAILURE_VALID
+#define STREAM_INFO_MSRP_FAILURE_VALID 0x08000000u
+// The failure code's octet in an SRP FailureInformation, after the 8-octet bridge ID (IEEE 802.1Q-2018 35.2.2.8.7)
+#define FAILURE_CODE_AT 8u
+
 // What the split datapath's face cannot answer of a STREAM_OUTPUT it reports declaring (its STREAM_DEST_MAC_VALID;
 // #943; Milan v1.2 5.4.2.10.2, Tables 5.8, 5.11, 5.12): stream_dest_mac is its Talker's MAAP address, the ACMP source
 // port's that PROBE_TX_RESPONSE carries, and the Listener SRP registers for its stream_id on its interface, as the SRP
 // delivery reads it, sets REGISTERING whatever its declaration and REGISTERING_FAILED for Asking Failed (IEEE
-// 802.1Q-2018 35.2.2.7.2). The face leaves both 0 for an output.
+// 802.1Q-2018 35.2.2.7.2). The face leaves both 0 for an output. While SRP declares a Talker Failed for it, its
+// failure code and bridge ID are valid (MSRP_FAILURE_VALID); a failure code is never 0 (Table 35-6).
 static bool output(struct ctrl_app_aecp *c, uint16_t index, struct aecp_stream_info *v)
 {
 	const struct acmp_config *a = &c->app->acmp.acmp.cfg;
@@ -63,7 +69,30 @@ static bool output(struct ctrl_app_aecp *c, uint16_t index, struct aecp_stream_i
 	v->dest_mac = st.dest_mac_valid ? st.stream.dest_mac : 0u;
 	v->flags |= listening && !i->registered[index] ? 0x40u : 0u;
 	v->flags_ex = listening ? 1u : 0u;
+	const uint8_t *failure = i != NULL ? i->sources[index].failure_info : NULL;
+	if (failure != NULL && failure[FAILURE_CODE_AT] != 0u) {
+		v->flags |= STREAM_INFO_MSRP_FAILURE_VALID;
+		v->failure_code = failure[FAILURE_CODE_AT];
+		v->failure_bridge_id = wire_be64(failure);
+	}
 	return true;
+}
+
+// What SRP registers for a STREAM_INPUT ACMP reports registering (Milan v1.2 5.4.2.10.1): the matching Talker
+// attribute's AccumulatedLatency, and a Talker Failed's failure code and bridge ID, 0 for a Talker Advertise: this port
+// owns an input's flags, which carry MSRP_FAILURE_VALID for a Talker Failed alone.
+// The board adds no ingress delay of its own to the latency: a frame passes no internal stage, such as a bridge,
+// between the network and its MAC's ingress buffer.
+static void input_srp(const struct ctrl_app_aecp *c, uint16_t index, const struct acmp_sink_view *s,
+		      struct aecp_stream_info *v)
+{
+	const struct acmp_config *a = &c->app->acmp.acmp.cfg;
+	if (c->app->srp == NULL || index >= CTRL_SRP_SINKS || !s->talker_registered) return;
+	const struct srp_sink *k = &c->app->srp->ifs[a->sink_interface[index]].sinks[index];
+	const bool failed = s->registering_failed;
+	v->latency = failed ? k->failed_latency : k->advertise_latency;
+	v->failure_code = failed ? k->failure_info[FAILURE_CODE_AT] : 0u;
+	v->failure_bridge_id = failed ? wire_be64(k->failure_info) : 0u;
 }
 
 static bool stream(void *ctx, unsigned interface, uint16_t type, uint16_t index, struct aecp_stream_info *v)
@@ -79,9 +108,10 @@ static bool stream(void *ctx, unsigned interface, uint16_t type, uint16_t index,
 		// Milan Tables 5.9/5.10. Other observations retain their physical owner.
 		v->flags = 0x80000000u | (s.settled ? 0x52000000u : 0u) |
 			(s.talker_registered ? 0x20000000u : 0u) |
-			(s.registering_failed ? 0x08000040u : 0u) |
+			(s.registering_failed ? STREAM_INFO_MSRP_FAILURE_VALID | 0x40u : 0u) |
 			(s.bound ? 0x04000006u : 0u) | (s.bound && !s.started ? 8u : 0u);
 		v->flags_ex = s.talker_registered ? 1u : 0u;
+		input_srp(c, index, &s, v);
 	} else if (!v->brief && (v->flags & 0x10000000u) != 0u) {
 		// a STREAM_OUTPUT (the core asks this port of STREAM_INPUTs and STREAM_OUTPUTs alone, aecp_commands.c observe)
 		// the face reports declaring, observed whole: undeclared, the face's answer is the fabric's, stream_dest_mac 0

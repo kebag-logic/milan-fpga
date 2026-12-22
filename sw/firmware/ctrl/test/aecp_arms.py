@@ -91,7 +91,7 @@ def application_sources(tree: Tree) -> tuple[list, list, list]:
 
 
 def core_arm(tree: Tree, config: Path, interfaces: int = 1, mode: str = "core",
-             selected: str = "*") -> Outcome:
+             selected: str = "*", max_sinks: int | None = None) -> Outcome:
     """The protocol owner against explicit environment ports at either interface count."""
     app = mode == "app"
     debug = mode == "debug"
@@ -106,6 +106,8 @@ def core_arm(tree: Tree, config: Path, interfaces: int = 1, mode: str = "core",
         raise Refusal(result.stderr)
     inc = [f"-I{tree.src / 'aecp'}", f"-I{tree.stack / STACK_INCLUDE}", f"-I{HARNESS}",
            f"-I{out}", f"-I{tree.src / 'test'}", f"-DAECP_TEST_INTERFACES={interfaces}"]
+    if max_sinks is not None:
+        inc.append(f"-DACMP_MAX_SINKS={max_sinks}u")
     sources = [tree.src / "aecp" / n for n in AECP_SOURCES]
     host_sources = []
     groups = []
@@ -178,18 +180,20 @@ EIGHT_ONE = ("Mailbox.EveryNotice*:Mailbox.ARefusedAttemptIsChargedToItsRound:"
 #: The application test of every STREAM_OUTPUT's GET_STREAM_INFO, its Talker's address and its Listener's
 #: registration, run at the 8x8 shape at one interface too, beside the shipping shape's full application (#943).
 OUTPUTS = "AppOutputs.*"
+REGISTERED_INPUT = "App.InputInfoCarriesItsRegisteredTalkersLatencyAndFailure"
 
 
 def all_arms(tree: Tree) -> list[Outcome]:
     """Full application on both contracts, plus every builder image and the debug guard; and at the 8x8 shape at one
-    interface, the mailbox tests that read its own costs and counts (EIGHT_ONE) and the application's STREAM_OUTPUT
-    test (OUTPUTS)."""
+    interface, the mailbox tests that read its own costs and counts (EIGHT_ONE) and the application's stream
+    information tests (OUTPUTS and REGISTERED_INPUT) with ACMP sized to that fixture's nine sinks."""
     shipping = ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"
     eight = ROOT / "configs/endstation_ax7101_8x8.yaml"
     results = [core_arm(tree, shipping, i, mode="app") for i in (1, 2)]
     results.append(core_arm(tree, eight, 1, mode="mailbox", selected=EIGHT_ONE))
+    # Eight audio sinks and one clock sink exactly fill this ACMP configuration.
     results.append(core_arm(Tree(tree.src, tree.out / "outputs", tree.reuse, tree.build, tree.stack), eight, 1,
-                            mode="app", selected=OUTPUTS))
+                            mode="app", selected=OUTPUTS + ":" + REGISTERED_INPUT, max_sinks=9))
     results += [image_arm(tree, p) for p in sorted((ROOT / "configs").glob("endstation_*.yaml"))]
     results += input_arms(tree)
     if not tree.build.coverage:

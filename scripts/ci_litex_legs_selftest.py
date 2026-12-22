@@ -23,8 +23,9 @@ from ci_gate_workflows import (BUILDER_CACHES, BUILDER_WORKERS, CARRIERS, LITEX_
 
 #: The builders' shared caches, the CPU metadata steps and the worker that carries them, named here rather than
 #: read from the generator's constants, so that a step dropped from those constants is caught (#737).
-SHARED_CACHES = {"elaborate": ("Cache verified sv2v archive", "Cache the pinned pip downloads",
-                               "Cache the Scala toolchain")}
+SHARED_CACHES = {"elaborate": ("Cache verified sv2v archive", "Cache the pinned pip downloads")}
+#: The Scala download steps every worker carries once, builder and LiteX alike, in this order (#1055).
+SCALA_STEPS = ("Cache the sbt archive", "Install sbt", "Fetch the Scala build dependencies")
 METADATA = {"elaborate": ("Cache the generated CPU metadata",
                           "Keep the generated CPU netlist arguments for the next run")}
 METADATA_WORKER = {"elaborate": 1}
@@ -163,6 +164,7 @@ def worker_controls(name: str, generated: dict, cases: list[dict], legs: list[in
         steps = generated["jobs"][worker_id(name, leg)]["steps"]
         upload, = (step for step in steps if step.get("name") == "Upload executed gate outcomes")
         assert ("litex-leg-*.json" in upload["with"]["path"]) == (leg in owners), (name, leg, upload["with"]["path"])
+        assert "litex-sim-logs/*.log" not in upload["with"]["path"], (name, leg)
         if name in LITEX_WORKERS:
             # LEG_BUDGET is derived from the LiteX worker's own limit, so a changed limit is caught here (#737).
             if leg in owners:
@@ -180,6 +182,17 @@ def worker_controls(name: str, generated: dict, cases: list[dict], legs: list[in
             assert shared == ([] if leg in owners else common), (name, leg, shared)
             metadata = sorted(found for found in names if found in METADATA[name])
             assert metadata == (sorted(METADATA[name]) if leg == METADATA_WORKER[name] else []), (name, leg, metadata)
+            # Every worker restores the sbt archive and fetches the Scala build dependencies before its first
+            # gate; each keeps its download logs, and a LiteX worker each simulation's (#1055).
+            assert [found for found in names if found in SCALA_STEPS] == list(SCALA_STEPS), (name, leg, names)
+            assert names.index(SCALA_STEPS[2]) < min(names.index(step["name"]) for step in steps
+                                                       if str(step.get("id", "")).startswith("gate_")), (name, leg)
+            cache = steps[names.index(SCALA_STEPS[0])]
+            assert cache["uses"] == "actions/cache@v4" and set(cache["with"]) == {"path", "key"}, (name, leg, cache)
+            logs, = (step for step in steps if step.get("name") == "Upload the gate logs")
+            assert "always()" in logs["if"], (name, leg, logs)
+            assert "/scala-deps/" in logs["with"]["path"], (name, leg, logs)
+            assert ("/litex-sim-logs/" in logs["with"]["path"]) == (leg in owners), (name, leg, logs)
     if name in BUILDER_CACHES:
         cache_controls(name)
     aggregate_controls(name, generated)

@@ -34,6 +34,8 @@
 # fixture's 8x8/2if images lack it, in every arm (#977).
 # Dropped: aecp owe; the size fixture's 8x8/2if images lack it, in every arm.
 # Dropped: aecp owed_drain; the size fixture's 8x8/2if images lack it, in every arm.
+# Dropped: aecp_maps wire_be32; its map reads of a format take aecp_get64 (aecp.c), so the compiler inlines its
+# remaining calls and no image links it.
 # The traces' sha256 (each window's PC lines, as the harness printed them):
 #   backlog              63f421364d7bbf85dc716a7fa9515ada7e2cbe9d66f73aba45327ed568e53455
 #   backlog-adp          66e63daae3207c7f0b6b52e7924b288cb03dd21e6177799e36ff48d88cf73108
@@ -292,7 +294,6 @@ aecp_maps aecp_map_command
 aecp_commands aecp_foreign_lock
 aecp_commands aecp_other_lock
 aecp aecp_put16
-aecp_maps wire_be32
 aecp_maps legal
 aecp_maps mark
 aecp_mbx edit

@@ -8,6 +8,7 @@ import argparse
 from collections import Counter
 from collections.abc import Callable
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
+import dataclasses
 from io import StringIO
 import json
 from pathlib import Path
@@ -24,6 +25,8 @@ def argument(value: object) -> object:
         return "firmware tree"
     if isinstance(value, Path):
         return value.name
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)   # a parameter object, such as srp_arms.Firmware, by its fields
     return value
 
 

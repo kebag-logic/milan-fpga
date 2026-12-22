@@ -59,6 +59,9 @@ MAP_ROWS = (("CTRL_PLAT_CSR_BASE", "memory_region", "milan_csr"),
 #: The PHY's rows (#919): macro -> csr.csv register, all three or none (ctrl_plat_phy.h).
 PHY_ROWS = (("CTRL_PLAT_PHY_MDIO_W", "milan_mac_phy_mdio_w"), ("CTRL_PLAT_PHY_MDIO_R", "milan_mac_phy_mdio_r"),
             ("CTRL_PLAT_LINK_STATUS", "milan_mac_link_status"))
+#: THE SPEEDS (#1032, ctrl_plat_phy.h): csr.csv's constant where the MAC runs at 100 Mb/s as well as 1000
+#: (milan_soc.py's MilanMAC); without it, 1000 Mb/s alone.
+MAC_100 = "milan_mac_100m"
 #: LiteX's constant when the UART pops on the RXTX read (soc.py add_uart).
 RX_WE = "config_uart_rx_fifo_rx_we"
 
@@ -154,6 +157,7 @@ def map_header(csr_csv: Path) -> str:
         raise Refusal(f"{csr_csv.name} holds some of the PHY's registers but not {missing}")
     for macro, name in PHY_ROWS:
         lines.append(f"#define {macro} 0x{int(rows[('csr_register', name)], 16) if all(phy) else 0:08X}u")
+    lines.append(f"#define CTRL_PLAT_MAC_100 {1 if ('constant', MAC_100) in rows else 0}u")
 
     return "\n".join([
         "// SPDX-FileCopyrightText: 2026 Kebag Logic",

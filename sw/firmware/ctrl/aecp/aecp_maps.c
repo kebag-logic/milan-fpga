@@ -125,11 +125,15 @@ static bool legal(struct aecp *a, const struct geometry *g, const struct aecp_ma
 }
 
 // The check a legal mapping of an output port reads its port for, after every
-// other of its own: its stream must not be running, observed briefly as a running check (#943).
+// other of its own: its stream must not be running, observed briefly as a running check (#943), unless the
+// platform applies edits to a streaming output (aecp_config.maps_while_running; Milan v1.2 5.4.2.27, 5.4.2.28).
 static bool idle(struct aecp *a, const struct aecp_descriptor *port, const struct aecp_mapping *r)
 {
+	if (port->type == 14u || a->cfg.maps_while_running) {
+		return true;
+	}
 	struct aecp_stream_info info = {.brief = true};
-	return port->type == 14u || (aecp_stream_read(a, 6u, r->stream, &info) && !info.running);
+	return aecp_stream_read(a, 6u, r->stream, &info) && !info.running;
 }
 
 static bool valid(struct aecp *a, const struct aecp_descriptor *port, const struct aecp_mapping *r)
@@ -345,7 +349,7 @@ static size_t stream_width(const struct aecp_descriptor *d)
 	}
 	size_t width = 0;
 	for (size_t n = 0; n < count; ++n) {
-		size_t v = channels(wire_be64(d->defaults + start + 8u * n));
+		size_t v = channels(aecp_get64(d->defaults + start + 8u * n));
 		if (v > width) {
 			width = v;
 		}
@@ -586,7 +590,7 @@ unsigned aecp_restore_settle(struct aecp *a)
 				struct aecp_descriptor *d = aecp_find(a, a->configuration,
 					m->type == 14u ? 5u : 6u, r->stream);
 				if (d == NULL || d->length < 82u) return AECP_ENTITY_MISBEHAVING;
-				if (r->channel >= channels(wire_be64(d->value + 74))) {
+				if (r->channel >= channels(aecp_get64(d->value + 74))) {
 					memcpy(d->value + 74, d->defaults + 74, 8);
 					a->cfg.events[(size_t)(d - a->cfg.model->descriptors)].overrides &= (uint8_t)~1u;
 				}
@@ -598,7 +602,7 @@ unsigned aecp_restore_settle(struct aecp *a)
 			struct aecp_descriptor *d = aecp_find(a, a->configuration,
 				m->type == 14u ? 5u : 6u, m->rows[k].stream);
 			if (d == NULL || d->length < 82u) return AECP_ENTITY_MISBEHAVING;
-			if (m->rows[k].channel >= channels(wire_be64(d->value + 74))) {
+			if (m->rows[k].channel >= channels(aecp_get64(d->value + 74))) {
 				memmove(m->rows + k, m->rows + k + 1u, (m->count - k - 1u) * sizeof *m->rows);
 				--m->count;
 			} else ++k;
@@ -611,7 +615,7 @@ unsigned aecp_restore_settle(struct aecp *a)
 static bool kept(struct aecp *a, const struct aecp_map *m, const struct aecp_mapping *r)
 {
 	struct aecp_descriptor *d = aecp_find(a, a->configuration, m->type == 14u ? 5u : 6u, r->stream);
-	return d != NULL && d->length >= 82u && r->channel < channels(wire_be64(d->value + 74));
+	return d != NULL && d->length >= 82u && r->channel < channels(aecp_get64(d->value + 74));
 }
 
 // Whether a port's map is its reset set as the store holds it, row for row.
