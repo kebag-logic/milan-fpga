@@ -333,7 +333,7 @@ LEDGERED: dict[str, Ledgered] = {
                                          "holds, by the same rule: ROM debt of 6.5 RAMB36 owed to the hybrid XIP "
                                          "lane's issue"),
     "platform-8x8-two-interfaces": Ledgered("target platform's 8x8, two interfaces",
-                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 22_720)), 66.0,
+                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 22_784)), 66.0,
                                             "lane S14, the hybrid XIP (#665 decision D3: the boot and the CSR "
                                             "policy are cold code; ruling 6505997821, amending 6425357821 for this "
                                             "image); 60.0, capped at 60.5, by the owner's decision of 2026-11-12 "
@@ -405,7 +405,9 @@ LEDGERED: dict[str, Ledgered] = {
                                             "decision D3); the entry stays 66.0 with each stream's SRP "
                                             "values for GET_STREAM_INFO (#1050), whose image plans 65.5: "
                                             "149,168 B of rom and 118,464 B of sram, ctrl_plat at its "
-                                            "measured 22,720 B"),
+                                            "measured 22,720 B; and with an ACMP timer expiry served at its "
+                                            "pass's poll (#1045), 149,224 B of rom and 118,528 B of sram, "
+                                            "ctrl_plat at its measured 22,784 B"),
     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
                                            ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_648)), 61.5,
                                            "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 56.5, "
