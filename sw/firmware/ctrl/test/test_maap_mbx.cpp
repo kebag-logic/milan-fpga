@@ -693,14 +693,17 @@ TEST_F(MaapHost, ModelHostRateChangeCommitsTheHeldRecordOnce) {
     while (mbx_rx_take(MBX_CH_MAAP, &taken) == MBX_STATUS_OK) {
     }
     auto a = incoming(1, MAAP_MULTICAST, adapter.ifs[0].core.base);
-    auto b = a, c = a;
+    auto b = a;
+    auto c = a;
     a[59] = 0xa0; b[59] = 0xb0; c[59] = 0xc0;
     ASSERT_TRUE(inject(a)) << "A takes the bucket's one token";
     ASSERT_EQ(mbx_rx_take(MBX_CH_MAAP, &taken), MBX_STATUS_OK);
     EXPECT_EQ(taken.bytes[59], 0xa0) << "A drained";
     EXPECT_FALSE(inject(b)) << "B is held for want of a token";
     ASSERT_NE(ch.rx_held_words, 0u) << "B is held";
-    const std::uint16_t head = ch.rx_head, b_words = ch.rx_held_words, pass = ch.rx_pass;
+    const std::uint16_t head = ch.rx_head;
+    const std::uint16_t b_words = ch.rx_held_words;
+    const std::uint16_t pass = ch.rx_pass;
 
     mbx_model_set_rate(&model, MBX_CH_MAAP, 1, 1000);
     EXPECT_EQ(ch.rx_held_words, 0u) << "the rate change commits B";
