@@ -305,6 +305,11 @@ Details: [docs/integration/BUILDING.md](docs/integration/BUILDING.md) ·
 [docs/integration/QSPI_FLASHBOOT.md](docs/integration/QSPI_FLASHBOOT.md) ·
 [docs/testing/TESTING.md](docs/testing/TESTING.md).
 
+## Development
+
+AI tools were used to help review and improve this project.
+Architecture decisions, verification and testing are done by the maintainers.
+
 ## Credits
 
 **Developers:** [Cemal Dogan](https://github.com/cemaldogann) · [Oguz Kahraman](https://github.com/OguzKahramn)
