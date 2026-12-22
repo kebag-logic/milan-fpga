@@ -165,7 +165,7 @@ struct Core : testing::Test {
         maps[0]={14,0,0,8,input.data(),0,input.size(),nullptr,0};
         maps[1]={15,0,0,8,output.data(),0,output.size(),nullptr,0};
         cfg={ENTITY,{MAC,MAC+1},AECP_TEST_INTERFACES,&model,maps.data(),maps.size(),events.data(),latency.data(),
-             nullptr,0u,nullptr,false};
+             nullptr,0u,nullptr,false,false};
         ASSERT_TRUE(aecp_init(&a,&cfg,&ports));aecp_open(&a);
     }
     aecp_descriptor& desc(unsigned type,unsigned index=0) {
@@ -832,6 +832,49 @@ TEST_F(App, InputInfoReflectsAcmpSettlementAndFailures)
     bridge.acmp_ports.srp(&bridge,0,nullptr);EXPECT_EQ(srp_calls,1u);
 }
 
+// #1006 (Milan v1.2 5.4.2.10.1; IEEE 1722.1-2021 7.4.16.2): a STREAM_INPUT whose Talker is registered reports that
+// registration's AccumulatedLatency as msrp_accumulated_latency, with MSRP_ACC_LAT_VALID: a Talker Advertise's, or a
+// Talker Failed's with its failure code and bridge ID (MSRP_FAILURE_VALID). With none registered the face's answer
+// stands.
+TEST_F(App, InputInfoCarriesItsRegisteredTalkersLatencyAndFailure)
+{
+    auto &sink=application.acmp.acmp.sinks[0];aecp_stream_info v{};
+    auto read=[&]{v=aecp_stream_info{};return bridge.ports.stream(&bridge,0,5,0,&v);};
+    ASSERT_TRUE(read());
+    const uint32_t face=v.latency;
+    auto &k=reservation.ifs[connection.sink_interface[0]].sinks[0];
+    k.advertise_latency=137445u;k.failed_latency=5000u;
+    const uint8_t failure[SRP_FAILURE_BYTES]={0x80,0x00,0x02,0x03,0x04,0x05,0x06,0x07,4};
+    std::copy(failure,failure+SRP_FAILURE_BYTES,k.failure_info);
+    acmp(6);ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x28000000u,0u)<<"no Talker registered: neither MSRP_ACC_LAT_VALID nor MSRP_FAILURE_VALID";
+    EXPECT_EQ(v.latency,face)<<"no Talker registered: the face's latency stands";
+    sink.state=ACMP_SETTLED_RSV_OK;sink.tk_failed=false;ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x28000000u,0x20000000u)<<"a Talker Advertise registered: MSRP_ACC_LAT_VALID alone";
+    EXPECT_EQ(v.latency,137445u)<<"a Talker Advertise registered: its accumulated latency";
+    EXPECT_EQ(v.failure_code,0u)<<"a Talker Advertise registered: no failure code";
+    EXPECT_EQ(v.failure_bridge_id,0u)<<"a Talker Advertise registered: no failure bridge ID";
+    sink.tk_failed=true;ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x28000000u,0x28000000u)<<"a Talker Failed registered: MSRP_ACC_LAT_VALID and MSRP_FAILURE_VALID";
+    EXPECT_EQ(v.latency,5000u)<<"a Talker Failed registered: its accumulated latency";
+    EXPECT_EQ(v.failure_code,4u)<<"a Talker Failed registered: its failure code";
+    EXPECT_EQ(v.failure_bridge_id,0x8000020304050607ull)<<"a Talker Failed registered: its bridge ID";
+
+    // At the first ACMP sink outside the SRP table, the stream port must keep the face's fields.
+    static_assert(CTRL_SRP_SINKS <= ACMP_MAX_SINKS);
+    if constexpr (CTRL_SRP_SINKS < ACMP_MAX_SINKS) {
+        auto &acmp_core=application.acmp.acmp;
+        acmp_core.cfg.n_sinks=CTRL_SRP_SINKS+1u;
+        acmp_core.sinks[CTRL_SRP_SINKS]=sink;
+        aecp_stream_info face_info{};
+        ASSERT_TRUE(ports.stream(ports.ctx,0,5,CTRL_SRP_SINKS,&face_info));
+        ASSERT_TRUE(bridge.ports.stream(&bridge,0,5,CTRL_SRP_SINKS,&v));
+        EXPECT_EQ(v.latency,face_info.latency);
+        EXPECT_EQ(v.failure_code,face_info.failure_code);
+        EXPECT_EQ(v.failure_bridge_id,face_info.failure_bridge_id);
+    }
+}
+
 TEST_F(App, CompositionRefusalsLeaveExistingBindingsIntact)
 {
     const auto *existing=application.acmp.acmp.env;
@@ -949,8 +992,8 @@ struct AppOutputs : App {
 // #943 (Milan v1.2 5.4.2.10.2, Tables 5.8, 5.11 and 5.12; IEEE 1722.1-2021 7.4.16): at every STREAM_OUTPUT, while
 // the face reports it declaring, its GET_STREAM_INFO carries its Talker's MAAP address as stream_dest_mac and follows
 // the Listener registered for its stream_id on its own interface: REGISTERING for Ready, Ready Failed and Asking
-// Failed, REGISTERING_FAILED for Asking Failed alone, the face's flags otherwise (MSRP_FAILURE_VALID is a Talker
-// Failed's, never a Listener's); both clear when the Talker withdraws and when the Listener leaves, and neither
+// Failed, REGISTERING_FAILED for Asking Failed alone, the face's flags otherwise (MSRP_FAILURE_VALID follows the
+// Talker Failed its source declares, never a Listener: #1006); both clear when the Talker withdraws and when the Listener leaves, and neither
 // another output nor a Listener on another interface shows them.
 TEST_F(AppOutputs, OutputInfoCarriesItsTalkersAddressAndItsListenersRegistration)
 {
@@ -989,9 +1032,12 @@ TEST_F(AppOutputs, OutputInfoCarriesItsTalkersAddressAndItsListenersRegistration
             EXPECT_EQ(r.flags_ex,1u)
                 <<"REGISTERING while declaring and registering a matching Listener (Table 5.8): output "<<n
                 <<", declaration "<<declaration;
-            EXPECT_EQ(r.flags,failed?0xf2000040u:0xf2000000u)
-                <<"REGISTERING_FAILED for a Listener Asking Failed alone (Table 5.11), in the face's flags, and never "
-                <<"MSRP_FAILURE_VALID, a Talker Failed's: output "<<n<<", declaration "<<declaration;
+            EXPECT_EQ(r.flags&~0x08000000u,failed?0xf2000040u:0xf2000000u)
+                <<"REGISTERING_FAILED for a Listener Asking Failed alone (Table 5.11), in the face's flags: output "
+                <<n<<", declaration "<<declaration;
+            EXPECT_EQ((r.flags&0x08000000u)!=0u,reservation.ifs[interface].sources[n].failure_info[8]!=0u)
+                <<"MSRP_FAILURE_VALID for the Talker Failed its source declares, never for a Listener: output "<<n
+                <<", declaration "<<declaration;
             EXPECT_EQ(r.dest,BASE+n)<<"a declaring STREAM_OUTPUT's stream_dest_mac is its Talker's MAAP address: "<<n;
             quiet(n,"its Listener registered");
         }
@@ -1033,6 +1079,29 @@ TEST_F(AppOutputs, OutputInfoCarriesItsTalkersAddressAndItsListenersRegistration
     declaring[connection.n_sources]=true;
     EXPECT_FALSE(bridge.ports.stream(&bridge,0,6,uint16_t(connection.n_sources),&v))
         <<"an output ACMP holds no source for is not answered";
+}
+
+// Milan v1.2 5.4.2.10.2 (IEEE 1722.1-2021 7.4.16.2): while SRP declares a Talker Failed for a STREAM_OUTPUT's source,
+// its GET_STREAM_INFO carries that declaration's failure code and bridge ID with MSRP_FAILURE_VALID; a Talker
+// Advertise, which SRP records with no failure (srp_source.failure_info zero), carries neither.
+TEST_F(AppOutputs, OutputInfoCarriesTheTalkerFailedItsSourceDeclares)
+{
+    settle(200);
+    declaring[0]=true;
+    aecp_stream_info v{};
+    auto read=[&]{v=aecp_stream_info{};v.brief=false;return bridge.ports.stream(&bridge,0,6,0,&v);};
+    ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x08000000u,0u)<<"a source declaring a Talker Advertise: no MSRP_FAILURE_VALID";
+    auto &s=reservation.ifs[connection.source_interface[0]].sources[0];
+    const uint8_t failure[SRP_FAILURE_BYTES]={0x00,0x00,0x02,0x03,0x04,0x05,0x06,0x07,1};
+    std::copy(failure,failure+SRP_FAILURE_BYTES,s.failure_info);
+    ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x08000000u,0x08000000u)<<"a source declaring a Talker Failed: MSRP_FAILURE_VALID";
+    EXPECT_EQ(v.failure_code,1u)<<"a source declaring a Talker Failed: its failure code";
+    EXPECT_EQ(v.failure_bridge_id,0x0000020304050607ull)<<"a source declaring a Talker Failed: its bridge ID";
+    std::fill(s.failure_info,s.failure_info+SRP_FAILURE_BYTES,uint8_t{0});
+    ASSERT_TRUE(read());
+    EXPECT_EQ(v.flags&0x08000000u,0u)<<"a source whose Talker Failed is withdrawn: no MSRP_FAILURE_VALID";
 }
 
 // #957 (Milan v1.2 5.4.5.2, Table 5.22: a Stream Output's MSRP Listener attribute registration state; IEEE 1722.1-2021
@@ -1749,6 +1818,34 @@ TEST_F(Core, UnsupportedAndAcquire)
         auto refusal=ask(38,identify,7);identify.resize(4);
         EXPECT_EQ(Bytes(refusal.begin()+38,refusal.end()),identify)<<"identify refusal preserves descriptor fields";
     }
+}
+
+// #891: the AEM command_type is the 15 bits after the u bit (IEEE 1722.1-2021 9.2.1.2). A command with bit 14 set
+// is none this entity implements, so it is NOT_IMPLEMENTED, its own command_type echoed, and never taken as the
+// command its low 14 bits name: 0x4024 is not REGISTER_UNSOLICITED_NOTIFICATION, nor 0x4000 ACQUIRE_ENTITY.
+TEST_F(Core, ACommandTypeWithBit14SetIsAnsweredAsItself)
+{
+    for(unsigned cmd:{0x4000u,0x4004u,0x4024u,0x7ff0u,0x7fffu}){
+        Bytes body={1,2,3,4,5};auto out=ask(cmd,body,1);
+        EXPECT_EQ(get(out,36,2),cmd)<<"a 15-bit command_type is echoed as received: "<<cmd;
+        EXPECT_EQ(Bytes(out.begin()+38,out.end()),body)<<"a 15-bit command_type is NOT_IMPLEMENTED with its body: "<<cmd;
+    }
+    EXPECT_EQ(a.used[0],0u)<<"0x4024 registers no controller";
+}
+
+// #891: a probe's reply is a solicited CONTROLLER_AVAILABLE response, u clear and command_type 3 in its 15 bits
+// (IEEE 1722.1-2021 9.2.1.2); 0x4003 is another command_type's response and answers no probe.
+TEST_F(Core, AProbeReplyIsCommandType3InFifteenBits)
+{
+    register_controller();sent.clear();ms=42345;drain();ASSERT_EQ(sent.size(),1u);
+    auto reply=sent[0].second;put(reply,0,MAC,6);put(reply,6,CMAC,6);reply[15]=1;
+    ASSERT_EQ(get(reply,36,2),3u);
+    for(unsigned type:{0x4003u,0x8003u,0xc003u}){
+        auto other=reply;put(other,36,type,2);aecp_rx(&a,0,other.data(),other.size());
+        EXPECT_EQ(a.registry[0][0].probing,1u)<<"a response of command_type bits other than 3 answers no probe: "<<type;
+    }
+    EXPECT_EQ(a.ignored,3u);
+    aecp_rx(&a,0,reply.data(),reply.size());EXPECT_EQ(a.registry[0][0].probing,0u);
 }
 
 TEST_F(Core, LockQueriesAndExpiry)
@@ -2666,6 +2763,147 @@ TEST_F(Core, IdentifyCurrentValueAndRefusals)
     desc(26).value[82]^=1;ask(25,target(26,0),11);desc(26).length=108;ask(25,target(26,0),11);
 }
 
+// A local Identify toggle (aecp_identify_toggle; IEEE 1722.1-2021 7.3.4, 7.5.2; Milan v1.2 5.3.12, 5.4.5.2) changes
+// CONTROL_IDENTIFY and sends its unsolicited SET_CONTROL to every registered controller, with no solicited response.
+// It is not a controller's command, so another controller's lock does not refuse it; it waits while the core is busy
+// or the platform has not applied a change, and takes one change at a time.
+TEST_F(Core, ALocalIdentifyToggleNotifiesEveryRegisteredController)
+{
+    register_controller(CTLR);register_controller(CTLR+1);
+    auto notices=[this](unsigned value){
+        std::vector<uint64_t> to;
+        for(auto &f:sent){
+            if(get(f.second,36,2)!=0x8018u||get(f.second,38,2)!=26u||f.second[42]!=value)return std::vector<uint64_t>{};
+            to.push_back(get(f.second,26,8));
+        }
+        std::sort(to.begin(),to.end());return to;
+    };
+    const std::vector<uint64_t> both={CTLR,CTLR+1};
+    sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_TRUE(a.identify==255u&&desc(26).value[108]==255u)<<"the toggle sets CONTROL_IDENTIFY";
+    EXPECT_EQ(notices(255),both)<<"the toggle's SET_CONTROL reaches every registered controller once, and nothing else";
+    sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(a.identify,0u);EXPECT_EQ(notices(0),both)<<"a second toggle clears it, notified the same way";
+    EXPECT_FALSE(aecp_identify_toggle(&a,99))<<"no IDENTIFY control at that index";
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"the toggle waits while the platform has not applied a change";
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    a.locked=true;a.lock_owner=CTLR+1;a.lock_deadline=ms+100000;
+    sent.clear();EXPECT_TRUE(aecp_identify_toggle(&a,0))<<"another controller's lock does not refuse a local toggle";
+    drain();EXPECT_EQ(notices(255),both);
+    a.locked=false;
+    room=false;ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"one local change at a time while its notices wait for the egress";
+    room=true;sent.clear();drain();
+    EXPECT_EQ(notices(0),both)<<"the waiting notices go once the egress has room";
+    for(bool *pending:{&a.waiting,&a.start_pending,&a.unlocked}){
+        *pending=true;
+        EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"another platform change retains its apply slot";
+        *pending=false;
+    }
+    desc(26).value[82]^=1;
+    EXPECT_FALSE(aecp_identify_toggle(&a,0))<<"a different control type cannot be toggled as IDENTIFY";
+}
+
+TEST_F(Core, ALocalIdentifyChangeThatNeverAppliesReleasesTheCore)
+{
+    register_controller(CTLR);
+    put(desc(26).value+90,500000u,4);
+    std::vector<unsigned> face_values;
+    ON_CALL(mock,Changed).WillByDefault([&](aecp_change,uint16_t,uint16_t){
+        face_values.push_back(a.identify);
+    });
+    sent.clear();
+    ASSERT_TRUE(aecp_identify_toggle(&a,0));
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    ms+=AECP_WAIT_MS-1;
+    drain();
+    EXPECT_TRUE(sent.empty())<<"no local notice before the face commits";
+    EXPECT_FALSE(aecp_ready(&a))<<"the local change keeps its slot until the deadline";
+    ++ms;
+    drain();
+    ASSERT_TRUE(aecp_ready(&a))<<"a face timeout releases the local notice slot";
+    EXPECT_EQ(face_values,(std::vector<unsigned>{255,0}))<<"the face receives the value in force";
+    EXPECT_EQ(desc(26).value[108],0u);
+    EXPECT_FALSE(a.identify_timer.armed);
+    EXPECT_TRUE(sent.empty())<<"a failed press sends no unsolicited frames";
+    EXPECT_EQ(ask(25,target(26,0))[42],0u)<<"GET_CONTROL answers while the face is still unavailable";
+
+    // The timer port must retain whichever of the lock and the local apply is due first.
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    uint32_t armed_at=0;
+    ON_CALL(mock,Timer).WillByDefault([&](bool armed,uint32_t at){if(armed)armed_at=at;});
+    a.locked=true;
+    for(unsigned lock_ms:{25u,250u}){
+        a.lock_deadline=ms+lock_ms;
+        ASSERT_TRUE(aecp_identify_toggle(&a,0));
+        EXPECT_EQ(armed_at,ms+std::min(lock_ms,AECP_WAIT_MS));
+        drain();
+    }
+    a.locked=false;
+
+    // A clear can time out too. Its rollback restores the original expiry,
+    // which retries one tick later while the face still refuses a new write.
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    auto on=target(26,0,5);on[4]=255;
+    ask(24,on);
+    uint32_t expiry=ms+500;
+    ASSERT_TRUE(aecp_identify_toggle(&a,0));
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    ms+=AECP_WAIT_MS;
+    drain();
+    EXPECT_EQ(a.identify,255u);
+    EXPECT_EQ(desc(26).value[108],255u);
+    EXPECT_TRUE(a.identify_timer.armed);
+    EXPECT_EQ(a.identify_timer.deadline,expiry);
+    ms=expiry;
+    drain();
+    EXPECT_EQ(a.identify_timer.deadline,ms+1);
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    ++ms;
+    drain();
+    EXPECT_EQ(a.identify,0u);
+}
+
+// The IDENTIFY expires at the control's advertised reset_time (IEEE 1722.1-2021 7.2.22: microseconds, rounded up to
+// the core's millisecond clock): the core clears it as a local toggle does and asks the platform's timer for the
+// deadline. A reset_time of 0, or a SET_CONTROL to 0, arms no expiry; a change that waits undone arms none either.
+TEST_F(Core, TheIdentifyExpiresAtItsAdvertisedResetTime)
+{
+    std::vector<uint32_t> timers;
+    ON_CALL(mock,Timer).WillByDefault([&](bool on,uint32_t at){if(on)timers.push_back(at);});
+    register_controller(CTLR+1);
+    auto on=target(26,0,5);on[4]=255;auto off=on;off[4]=0;
+    put(desc(26).value+90,2500000u,4);ms=1000;timers.clear();
+    ask(24,on);ASSERT_EQ(a.identify,255u);
+    EXPECT_TRUE(std::find(timers.begin(),timers.end(),3500u)!=timers.end())
+        <<"the platform's timer is asked for the IDENTIFY's expiry";
+    a.locked=true;
+    a.lock_deadline=3000;
+    drain();EXPECT_EQ(timers.back(),3000u)<<"the earlier lock timer retains priority";
+    a.lock_deadline=4000;
+    drain();EXPECT_EQ(timers.back(),3500u)<<"the earlier IDENTIFY expiry retains priority";
+    a.locked=false;
+    ms=3499;drain();EXPECT_EQ(a.identify,255u)<<"not before its reset_time";
+    ms=3500;sent.clear();drain();EXPECT_EQ(a.identify,0u)<<"the IDENTIFY clears at its reset_time";
+    EXPECT_TRUE(std::any_of(sent.begin(),sent.end(),[](auto &f){
+        return get(f.second,36,2)==0x8018u&&get(f.second,26,8)==CTLR+1&&f.second[42]==0u;}))
+        <<"its expiry is notified to the registered controllers";
+    put(desc(26).value+90,1500u,4);ms=5000;
+    ask(24,on);ms=5001;drain();EXPECT_EQ(a.identify,255u)<<"1500 us rounds up to 2 ms";
+    ms=5002;drain();EXPECT_EQ(a.identify,0u)<<"and expires at 2 ms";
+    put(desc(26).value+90,0u,4);ask(24,on);ms+=1000000;drain();
+    EXPECT_EQ(a.identify,255u)<<"a reset_time of 0 arms no expiry";
+    put(desc(26).value+90,2500000u,4);ask(24,off);ask(24,on);ask(24,off);ms+=3000;drain();
+    EXPECT_FALSE(a.identify_timer.armed)<<"a SET_CONTROL to 0 disarms the expiry";
+    // taken, then not applied by the platform: it waits undone (as AChangeThePlatformHasNotAppliedWaitsUndone...)
+    bool face=true;
+    ON_CALL(mock,Applied).WillByDefault([&]{return face;});
+    ON_CALL(mock,Changed).WillByDefault([&](aecp_change,uint16_t,uint16_t){face=false;});
+    ask(24,on,AECP_IN_PROGRESS);
+    EXPECT_FALSE(a.identify_timer.armed)<<"a change that waits undone arms no expiry";
+}
+
 TEST_F(Core, ChangedScalarValuesAndDamagedLists)
 {
     auto b=target(5,0,12);auto&d=desc(5);size_t off=get(d.value+82,2);
@@ -3058,6 +3296,27 @@ TEST_F(Core, OutputMappingsHaveOneGlobalOwner)
     other[2].configuration=1;ask(44,b);EXPECT_EQ(other[1].count,1u);
     other[2].configuration=0;put(b,10,2,2);put(b,12,2,2);ask(44,b);EXPECT_EQ(other[1].count,2u);
     observations=false;put(b,10,3,2);put(b,12,3,2);ask(44,b,7);
+}
+
+// A platform that applies an output map edit while its stream runs states it (aecp_config.maps_while_running; Milan
+// v1.2 5.3.9.1): GET_MILAN_INFO sets TALKER_DYNAMIC_MAPPINGS_WHILE_RUNNING (Table 5.20), and the edit of a streaming
+// output is taken without a running check (5.4.2.27). Without it, the edit is refused and features_flags is 0.
+TEST_F(Core, MapsWhileRunningAreStatedAndTaken)
+{
+    auto info=[this]{
+        Bytes body={0xc5,0x0a,0xc1,0,0,0,0,0};auto p=command(0x001b,body,CTLR,0,6);
+        sent.clear();aecp_rx(&a,0,p.data(),p.size());drain();
+        return sent.size()==1u?get(sent.front().second,50,4):~0ull;
+    };
+    auto b=target(15,0,16);put(b,4,1,2);put(b,10,1,2);put(b,12,1,2);
+    streaming=true;
+    ask(44,b,7);EXPECT_EQ(maps[1].count,0u)<<"without maps_while_running an edit of a streaming output is refused";
+    EXPECT_EQ(info(),0u)<<"without maps_while_running GET_MILAN_INFO's features_flags is 0";
+    a.cfg.maps_while_running=true;briefs.clear();
+    ask(44,b);EXPECT_EQ(maps[1].count,1u)<<"with maps_while_running the edit of a streaming output is taken";
+    EXPECT_TRUE(briefs.empty())<<"with maps_while_running the edit makes no running check";
+    EXPECT_EQ(info(),AECP_TALKER_MAPS_WHILE_RUNNING)
+        <<"with maps_while_running GET_MILAN_INFO sets TALKER_DYNAMIC_MAPPINGS_WHILE_RUNNING";
 }
 
 TEST_F(Core, SavedValuesRejectWrongFieldsAndDamagedDescriptors)

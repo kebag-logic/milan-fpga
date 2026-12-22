@@ -55,7 +55,15 @@ VERILATOR_SETUP = {"Cache the pinned Verilator build", "Build Verilator from sou
 #: LiteX run installs and generates them cold; they keep the Verilator cache, which only they populate. Of
 #: the builders, only the one that generates the CPU metadata carries its cache (METADATA_STEPS).
 BUILDER_CACHES = {"elaborate": ("Cache verified sv2v archive", "Cache the pinned pip downloads",
-                                "Cache the Scala toolchain", "Cache the generated CPU metadata")}
+                                "Cache the generated CPU metadata")}
+#: The two steps that download the Scala build dependencies, in this order, on every worker: the first starts
+#: the one deadline (ci_scala_deps.DEADLINE) and the second reads it, so a stalled transfer in either is killed
+#: by it, and the worker's timeout must hold it and the time around it (#1055).
+SCALA_DOWNLOADS = {"elaborate": (("Install sbt", "archive"), ("Fetch the Scala build dependencies", "fetch"))}
+#: Each gate's own logs, kept per worker beside the receipt: the Scala fetch attempts on every worker and, on a
+#: LiteX worker, every simulation's log and verdict row (#1055).
+GATE_LOGS = {"elaborate": "${{ runner.temp }}/scala-deps/"}
+LITEX_LOGS = "${{ runner.temp }}/litex-sim-logs/"
 #: The CPU metadata cache and the step that fills the directory it saves. One job carries them: the builder
 #: worker whose leg holds the gates ci_builder_legs.py names for --require-elaboration, which elaborate the SoC
 #: through the interpreter and so generate the metadata. The other builder leg neither generates nor reads it,
@@ -245,6 +253,12 @@ def litex_leg_step(step: dict, case: dict) -> dict:
     return kept
 
 
+def gate_artifact(name: str, leg: int, attempt: str, kind: str = "gate") -> str:
+    """Keep a worker's receipts (kind gate) and logs (gate-logs) from separate attempts distinct even when the head is
+    unchanged: a re-run attempt uploads into the same run, where a name already taken is refused."""
+    return kind + "-" + name + "-" + str(leg) + "-${{ github.sha }}-attempt-${{ " + attempt + " }}"
+
+
 def collection_steps(name: str, leg: int) -> list[dict]:
     """Observe completed source steps even on failure, then retain the actual evidence."""
     destination = "$RUNNER_TEMP/gate-results/receipt.json"
@@ -253,6 +267,11 @@ def collection_steps(name: str, leg: int) -> list[dict]:
         retained += "\n${{ runner.temp }}/gate-results/builder-leg-*.json\n"
     if leg in LITEX_WORKERS.get(name, ()):
         retained += "\n${{ runner.temp }}/gate-results/litex-leg-*.json\n"
+    logs = [path for path in (GATE_LOGS.get(name),
+                              LITEX_LOGS if leg in LITEX_WORKERS.get(name, ()) else None) if path]
+    kept = [{"name": "Upload the gate logs", "if": "${{ always() }}", "uses": "actions/upload-artifact@v4",
+             "with": {"name": gate_artifact(name, leg, "github.run_attempt", "gate-logs"),
+                      "path": "".join(path + "\n" for path in logs), "if-no-files-found": "ignore"}}] if logs else []
     return [
         {"name": "Record executed gate outcomes", "if": "${{ always() }}",
          "env": {"CI_GATE_STEPS": "${{ toJSON(steps) }}",
@@ -261,9 +280,40 @@ def collection_steps(name: str, leg: int) -> list[dict]:
                  + " --leg " + str(leg) + ' --output "' + destination + '"\n')},
         {"name": "Upload executed gate outcomes", "if": "${{ always() }}",
          "uses": "actions/upload-artifact@v4",
-         "with": {"name": "gate-" + name + "-" + str(leg) + "-${{ github.sha }}",
+         "with": {"name": gate_artifact(name, leg, "github.run_attempt"),
                   "path": retained, "if-no-files-found": "error"}},
+        *kept,
     ]
+
+
+def scala_deadline(name: str, template: dict, workflow: dict) -> dict:
+    """Every worker downloads the Scala build dependencies under one deadline its timeout holds (#1055).
+
+    Each step of SCALA_DOWNLOADS must appear once, in order, and run its ci_scala_deps.py operation with the
+    shared deadline; without it, the step's attempts are bounded only by their own limits, and a renamed or
+    reordered step would start a second deadline. The worker's timeout must hold the whole deadline and the
+    time around it, so that every attempt of both steps ends before the job is cancelled."""
+    from ci_scala_deps import BUDGET, DEADLINE, RESERVE
+    for leg in worker_legs(name, template) if name in SCALA_DOWNLOADS else ():
+        job = workflow["jobs"][worker_id(name, leg)]
+        names = [step.get("name") for step in job["steps"]]
+        for step_name, operation in SCALA_DOWNLOADS[name]:
+            if names.count(step_name) != 1:
+                raise ValueError(worker_id(name, leg) + ": the download step `" + step_name
+                                 + "` is missing, repeated or renamed")
+            run = job["steps"][names.index(step_name)].get("run", "")
+            if ("scripts/ci_scala_deps.py " + operation + " " not in run
+                    or '--deadline "' + DEADLINE + '"' not in run):
+                raise ValueError(worker_id(name, leg) + ": `" + step_name + "` does not run `ci_scala_deps.py "
+                                 + operation + "` under the shared deadline (--deadline \"" + DEADLINE + "\")")
+        order = [names.index(step_name) for step_name, _ in SCALA_DOWNLOADS[name]]
+        if order != sorted(order):
+            raise ValueError(worker_id(name, leg) + ": the Scala download steps are out of order")
+        if job["timeout-minutes"] * 60 < BUDGET + RESERVE:
+            raise ValueError(worker_id(name, leg) + ": a timeout of " + str(job["timeout-minutes"])
+                             + " minutes cannot hold the Scala downloads' " + str(BUDGET) + " s deadline and the "
+                             + str(RESERVE) + " s around it")
+    return workflow
 
 
 def aggregate(name: str, template: dict) -> dict:
@@ -277,13 +327,16 @@ def aggregate(name: str, template: dict) -> dict:
         checkout.get("with", {}).pop("fetch-depth", None)
         if not checkout.get("with", True):
             del checkout["with"]
+    downloads = []
+    for leg in worker_legs(name, template):
+        worker = worker_id(name, leg)
+        downloads.append({"name": "Download executed gate outcomes for " + worker,
+                          "uses": "actions/download-artifact@v4", "continue-on-error": True,
+                          "with": {"name": gate_artifact(name, leg, "needs." + worker + ".outputs.receipt_attempt"),
+                                   "path": "${{ runner.temp }}/gate-results/" + worker}})
     return {"runs-on": "ubuntu-24.04", "timeout-minutes": AGGREGATE_TIMEOUT,
             "needs": [worker_id(name, leg) for leg in worker_legs(name, template)], "if": "${{ always() }}",
-            "steps": [checkout, *reader_setup(),
-                      {"name": "Download executed gate outcomes", "uses": "actions/download-artifact@v4",
-                       "continue-on-error": True,
-                       "with": {"pattern": "gate-" + name + "-*-${{ github.sha }}",
-                                "path": "${{ runner.temp }}/gate-results"}},
+            "steps": [checkout, *reader_setup(), *downloads,
                       {"name": "Require every gate exactly once",
                        "env": {"CI_GATE_NEEDS": "${{ toJSON(needs) }}"},
                        "run": ("python3 scripts/ci_gate_receipts.py verify --workflow " + name
@@ -357,7 +410,7 @@ def result_binding(job_id: str) -> tuple[str, str]:
 
 
 def require_fast_tool(verdict_job: dict) -> None:
-    """A failed tool job skips yosys-elaboration, which the verdict accepts, so it reads the tool's result too."""
+    """A failed tool job skips yosys-elaboration, so the verdict reads the tool's result too and names the cause."""
     tool, tool_value = result_binding(FAST_TOOL_JOB)
     consumer, _ = result_binding(FAST_TOOL_CONSUMER)
     steps = verdict_job["steps"]
@@ -453,6 +506,7 @@ def gate_graph(name: str, template: dict) -> dict:
     for leg in worker_legs(name, template):
         worker = {key: copy.deepcopy(value) for key, value in original.items() if key != "steps"}
         worker["timeout-minutes"] = 45
+        worker.setdefault("outputs", {})["receipt_attempt"] = "${{ github.run_attempt }}"
         worker["steps"] = []
         for index, step in enumerate(original["steps"]):
             owned = [case for case in cases.get(index, []) if case["leg"] == leg]
@@ -525,6 +579,7 @@ def generate(name: str, template: dict) -> dict:
     result = runtime_workflows(name, builder_caches(name, install_workflows(gate_graph(name, template))))
     if name == "rtl-fast":
         bind_fast_tool_key(result)
+    scala_deadline(name, template, result)
     check_inventory_dependencies(result)
     return result
 

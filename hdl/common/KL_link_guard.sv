@@ -93,6 +93,8 @@ module KL_link_guard #(
 
   input  wire        dis_i,          //! LINK_CTRL[2]: 1 = guard disabled
   input  wire        freeze_i,       //! LINK_CTRL[3]: test - fake clock death
+  input  wire        mode_hold_i,    //! hold both reset levels across a MAC clock switch
+  output wire        mode_grant_o,   //! the switch owns an active reset episode
   input  wire        man_reinit_i,   //! LINK_CTRL[1]: manual MAC reinit
 
   output wire        reinit_o,       //! hold the MAC sys side in reset
@@ -218,6 +220,16 @@ module KL_link_guard #(
   logic               eth_rst_r;
   logic               bounced_r;   //! this episode already counted a cable bounce
 
+  //! Finish a granted clock change even if firmware disables bounce detection.
+  logic mode_episode_r;
+  always_ff @(posedge clk_i) begin : mode_episode
+    if (!rst_n) mode_episode_r <= 1'b0;
+    else if (mode_hold_i) mode_episode_r <= 1'b1;
+    else if (state_r == RUN_S) mode_episode_r <= 1'b0;
+  end : mode_episode
+
+  assign mode_grant_o = mode_hold_i && state_r == HOLD_S && eth_rst_r;
+
   wire both_alive_w = rx_alive_r && tx_alive_r;
 
   always_ff @(posedge clk_i) begin : guard_fsm
@@ -231,7 +243,7 @@ module KL_link_guard #(
       epi_start_o  <= 1'b0;
       epi_done_o   <= 1'b0;
     end
-    else if (dis_i) begin
+    else if (dis_i && !mode_hold_i && !mode_episode_r) begin
       state_r     <= RUN_S;
       guard_rst_r <= 1'b0;
       eth_rst_r   <= 1'b0;
@@ -251,7 +263,7 @@ module KL_link_guard #(
           eth_rst_r   <= 1'b0;
           //! trigger on clock death OR a manual reinit edge - both run the full
           //! sequenced eth-then-sys CDC reset (manual reinit is no longer sys-only)
-          if (!both_alive_w || man_edge_w) begin
+          if (!both_alive_w || man_edge_w || mode_hold_i) begin
             state_r      <= HOLD_S;
             guard_rst_r  <= 1'b1;
             eth_rst_r    <= 1'b1;
@@ -280,7 +292,7 @@ module KL_link_guard #(
             bounce_cnt_r <= (&bounce_cnt_r) ? bounce_cnt_r
                                             : bounce_cnt_r + 16'd1;
           end
-          if (both_alive_w) begin
+          if (both_alive_w && !mode_hold_i) begin
             state_r  <= SETTLE_S;
             settle_r <= '0;
           end
@@ -288,7 +300,7 @@ module KL_link_guard #(
 
         SETTLE_S : begin
           guard_rst_r <= 1'b1;
-          if (!both_alive_w) begin
+          if (!both_alive_w || mode_hold_i) begin
             state_r   <= HOLD_S;
             eth_rst_r <= 1'b1;               //! re-death: re-arm the eth reset
           end

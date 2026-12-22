@@ -32,17 +32,10 @@ block RAM the SoC builds from them. This file grades nine things:
      `objcopy -O binary` of it. The same script with `.data`'s `AT > rom` removed, with `.data` linked in rom, or
      entering at `main` is refused by its rule, and so is the linked image with its reset segment's file bytes emptied
      or cut to one word, or .data's emptied. Without a compiler this arm is a declared skip.
-  5. THE SOC BUILD. milan_soc.py's own main(), on the shipping 1x1 config's
-     argv (sw/builder/endstation_builder.py), exporting without Vivado or
-     software: an allocation over budget, a memory-map overlap, the 8x8 stage
-     and an emptied reset segment are each refused by its rule before any
-     Verilog or init file is written;
-     --ctrl-mailbox alone and --ctrl-firmware alone are each refused; and the
-     split export holds the image's banks and no BIOS ROM or SRAM, its rom
-     banks hold the image, and the Builder is told to build no BIOS and no
-     shipping firmware. LiteX's firmware data packages are refused in every
-     interpreter, as the elaborate job installs none, so the arm grades the
-     same in either.
+  5. THE SOC BUILD. Run the shipping 1x1 config through milan_soc.main() without Vivado or software. Over-budget,
+     overlapping, oversized-stage and empty-reset images must be refused before export, as must unpaired mailbox or
+     firmware flags. Verify the split banks and ROM contents, with no BIOS or shipping firmware. Each child refuses
+     LiteX firmware data packages as on CI. Report unexpected errors and log tails with runner paths scrubbed.
   6. THE REGISTER. docs/design/SPLIT_CONTROL_MEMORY.md section 3 lists exactly
      `ctrl_memory.RULES`, and every rule has a refusal arm and a mutant.
   7. MUTANTS. Each mutant rebuilds one function or class of ctrl_memory.py or
@@ -86,6 +79,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "sw/firmware/gtest"))
+from litex_log import public_log  # noqa: E402
 import ctrl_memory  # noqa: E402
 from ctrl_memory_elf import poke, splice, truncate, write_elf  # noqa: E402
 import ctrl_memory_ledger as ledgers  # noqa: E402
@@ -223,12 +217,12 @@ def image(tmp: Path, layout: Layout) -> ctrl_memory.Image:
 
 
 def ledger_elf(tmp: Path, case: ledgers.Case) -> Path:
-    """A ledger case written: the good image with seven tiles of .text more and of .bss less, still 56 RAMB36,
-    then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 65.5, half a tile past
-    the platform's 65.0 (#977; 65.0 on the post-flip train, six 64.5, five 63.5, past which .bss would run out)."""
+    """A ledger case written: the good image with eight tiles of .text more and of .bss less, still 56 RAMB36,
+    then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 66.5, half a tile past
+    the platform's 66.0 (#1032); a ledger step past that reach moves another tile of .bss to .text."""
     return elf(tmp, GOOD._replace(stage=case.stage, interfaces=case.interfaces, plat=case.plat,
-                                  text=GOOD.text + 14 * GRANULE,
-                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 14) * GRANULE))
+                                  text=GOOD.text + 16 * GRANULE,
+                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 16) * GRANULE))
 
 
 def soc_plan(path: Path) -> object:
@@ -691,8 +685,14 @@ def soc_case(tmp: Path, label: str, extra: list[str], mutation: list[str] | None
                        env=dict(os.environ, PYTHONHASHSEED="0"), stdout=fh, stderr=subprocess.STDOUT, check=False)
     result_path = stem.with_suffix(".result.json")
     result = json.loads(result_path.read_text()) if result_path.exists() else {"rc": None, "error": "no result"}
-    result.update(log=log.read_text(), out=out, verilog=sorted(out.glob("gateware/*.v")),
+    for field in ("error", "refusal"):
+        if field in result:
+            result[field] = public_log(result[field])
+    result.update(log=public_log(log.read_text()), out=out, verilog=sorted(out.glob("gateware/*.v")),
                   inits=sorted(out.glob("gateware/*.init")))
+    if result.get("error"):
+        print(f"{label}: {result['error']}", file=sys.stderr)
+        print("\n".join(result["log"].splitlines()[-80:]), file=sys.stderr)
     return result
 
 

@@ -188,8 +188,9 @@ jobs:
       # the only reason this job needs a JVM at all, and the result caches: a
       # cold run pays about 90 s for it, a warm one nothing.
       # TWO CACHES, NOT ONE, and the split is the correctness fix rather than a
-      # tidy-up. The Scala toolchain is content-addressed by coursier and safe
-      # to share across every revision, and the cache requires exact source and recipe digests. The
+      # tidy-up. The sbt archive is checked against its digest pinned in
+      # this repository and does not depend on the CPU arguments; its key is
+      # the sbt release and the download recipe. The
       # GENERATED CPU METADATA is not: LiteX names those .py files from
       # `interface-metadata-v1 + metadata_args` - the CPU ARGUMENTS - and
       # skips PythonArgsGen entirely when the file already exists
@@ -199,16 +200,30 @@ jobs:
       # built by the OLD generator while reporting green - the one component
       # this workflow exists to prove would stop being from-scratch ([R0] on
       # PR #189).
-      - name: Cache the Scala toolchain
+      #
+      # THE SCALA DEPENDENCIES ARE DOWNLOADED BEFORE THE GATES (#1055). Left
+      # to the first elaboration, the sbt launcher and sbt downloaded from
+      # Maven Central inside a gate: a rate-limited repository (HTTP 429)
+      # failed CPU generation and the LiteX aggregate reported
+      # test_ctrl_memory as a FAIL. Every worker, builder and LiteX alike,
+      # now downloads them in "Install sbt" and "Fetch the Scala build
+      # dependencies", under one deadline the first starts: at most three
+      # attempts each, every attempt killed at its limit or at the deadline,
+      # so a stalled transfer cannot hold the job until its timeout. A step
+      # whose last attempt fails fails the worker like any other step.
+      # The cache restores only what a digest pinned in this repository
+      # covers: the sbt archive (its SHA-256 below), checked before use.
+      # Never sbt's global settings, plugins or compiled bridges (~/.sbt/1.0),
+      # locally published artifacts (~/.ivy2), or the CPU project's
+      # libraries (~/.cache/coursier), which no repository digest covers and
+      # which are downloaded on every run (scripts/ci_scala_deps.py).
+      - name: Cache the sbt archive
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
             ~/.cache/milan-sbt
-          key: elaborate-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{ runner.os }}-${{ hashFiles('sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml') }}
+          key: sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
 
       # NO restore-keys HERE, deliberately. A prefix fallback is exactly the
       # mechanism that hands over .py metadata from another toolchain head; a
@@ -222,8 +237,9 @@ jobs:
       # and so did builder worker 0, whose leg elaborates nothing (#737).
       # scripts/ci_gate_workflows.py keeps this step and "Keep the generated
       # CPU netlist arguments for the next run" on that worker alone. The
-      # Scala toolchain, the pinned pip downloads and the sv2v archive stay on
-      # both builders, and the LiteX workers carry none of the four.
+      # pinned pip downloads and the sv2v archive stay on both builders, and
+      # the LiteX workers carry none of the three; every worker carries the
+      # sbt archive above.
       - name: Cache the generated CPU metadata
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         uses: actions/cache@v4
@@ -235,12 +251,8 @@ jobs:
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
@@ -272,6 +284,17 @@ jobs:
       - name: Apply the toolchain patch series
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: sw/litex/patches/apply.sh
+
+      # Resolution only (`update` and `compilers`), under the deadline
+      # "Install sbt" started. Loading the project compiles its build
+      # definition, so a patched build.sbt or project/ source that does not
+      # compile fails here; the CPU itself is compiled in the gates, so a
+      # CPU source that does not compile is still their FAIL. Each attempt's
+      # log is uploaded.
+      - name: Fetch the Scala build dependencies
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
 
       - name: Cache the pinned RV32 SDK
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -344,11 +367,13 @@ jobs:
       # minute of its 45-minute limit (#737). scripts/ci_litex_legs.py derives
       # each leg's members from the runner's inventory, and the aggregate job
       # requires every simulation to have run once and passed.
-      # The LiteX workers carry none of the builders' four shared caches (CPU
-      # metadata, Scala toolchain, pip downloads, sv2v archive): they neither
-      # restore nor save them, so only the builders populate those keys, and
-      # every LiteX run installs them and generates its CPU metadata cold.
-      # They keep the Verilator cache, which only they populate (#737).
+      # The LiteX workers carry none of the builders' three shared caches (CPU
+      # metadata, pip downloads, sv2v archive): they neither restore nor save
+      # them, so only the builders populate those keys, and every LiteX run
+      # installs them and generates its CPU metadata cold. They keep the
+      # Verilator cache, which only they populate (#737), and the sbt archive
+      # above, which every worker restores and a successful job saves (#1055).
+      # Each simulation's own log is uploaded.
       - name: Standalone LiteX simulation aggregate
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |

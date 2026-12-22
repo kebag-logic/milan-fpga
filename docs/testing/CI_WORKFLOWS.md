@@ -20,8 +20,8 @@ install there fails at resolution.
 - **[One authoritative SHA](#one-authoritative-sha)** -- How every job of a run is pinned to one tree, what the workers record, what the aggregates refuse, and the gate that holds the files to this page.
 - **[Elaboration](#elaboration)** -- The two gate workers that install LiteX, check elaboration and run its simulations, and what makes the aggregate red.
 - **[Pull-request state](#pull-request-state)** -- How draft and ready states control hosted long jobs without changing local responsibilities.
-- **[Act-first local replication](#act-first-local-replication)** -- The required exact-head local response while hosted Actions runs in parallel.
-- **[Protected merge bar](#protected-merge-bar)** -- The active `dev` ruleset, its seven exact required contexts, and why its update policy is loose.
+- **[Act-first local replication](#act-first-local-replication)** -- The mandatory signed local run at every ready PR head, the run record it signs, and what reviewers check.
+- **[Protected merge bar](#protected-merge-bar)** -- The active ruleset on `dev` and `dev-soft-core`, its seven exact required contexts, and why its update policy is loose.
 - **[Issue closing on merge](#issue-closing-on-merge)** -- What `Closes #N` does now that `dev` is the default branch, and what still waits for containment.
 - **[Local commands](#local-commands)** -- The serial commands that remain the authoritative developer-side gates.
 - **[Failure and cancellation semantics](#failure-and-cancellation-semantics)** -- How missing artifacts, superseded commits, and resumed work are handled.
@@ -34,6 +34,8 @@ pull-request update and on every push to `dev`. It produces one stable
 `rtl-fast` verdict from:
 
 - conservative change classification;
+- the fast pre-gate, `scripts/ci_pregate.py`, in the same job right after the
+  classification, for RTL/tooling-relevant changes (below);
 - ratcheted whole-tree Verilator lint for RTL/tooling-relevant changes;
 - BDD conformance;
 - a Yosys/sv2v elaboration smoke for `milan_datapath`, `KL_pp_shadow`, and
@@ -120,7 +122,7 @@ pull-request update and on every push to `dev`. It produces one stable
   It restores each capture at the path its leg made it at and judges both together (`--capture`, once per leg), with the image builders, the stack's own gate, the controls, the pin controls and the figures.
   The judgement is the whole run's: a local replica of the three jobs at one checkout path printed the same lines as the whole step, but for the eight builder lines the legs print, down to the same counts and verdict.
   Given one leg's capture alone, the gate refuses, naming each builder the other leg holds.
-  The aggregate requires `firmware-boundary-capture` too: a failed leg skips the judge, and the aggregate counts a skipped job as a pass.
+  The aggregate requires `firmware-boundary-capture` too: a failed leg skips the judge, and the capture's own result names the failure.
   The matrix keeps GitHub's own `fail-fast: true`, as every hosted matrix does (below): a failed leg cancels the other on every event, a fork's included, with no token, and its result still fails the aggregate.
   `ci_events.py` pins the matrix to one leg per entry of `ctrl_runs.LEGS` under `fail-fast: true`, the judge's need of the legs, and each job's 30 minutes.
 - the same TSN stack boundary over the compiles only the builders that need
@@ -156,6 +158,19 @@ The aggregate also requires the separate `publication-census-legs`, `publication
 It also requires the two TSN stack boundary jobs above (#697) and `firmware-boundary-capture` (#1003), which run none of the four phases.
 All jobs verify the same pinned SDK.
 Only that authenticated SDK is cached; builds remain fresh.
+
+The fast pre-gate follows the scope step in `changes`, on RTL/tooling-relevant changes.
+Every gate job of the workflow but `bdd-conformance` needs `changes`, so the pre-gate's refusal fails the run before any of them starts.
+It reads the checkout and the changed-file list alone, and takes about a second.
+It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
+It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
+When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
+It warns about a changed firmware C source, or header that defines a function, that `sw/firmware/gtest/coverage.ratchet` does not record.
+It also warns about a recorded one the change deleted (`fw_coverage.unrecorded`).
+These are warnings because only gcov establishes what the host suites measure.
+No change, ratchet or changed-file list makes this half fail the step: one it cannot read is a warning too.
+`firmware-unit`'s `fw_coverage.py --check` stays the verdict, and nothing writes the ratchet.
+The step first proves its arms on planted files and texts (`--selftest`), and `scripts/ci_events.py --check` pins its condition and script.
 
 | Job | Timeout | Hosted acceptance ceiling | Prediction ceiling |
 |---|---|---|---|
@@ -255,6 +270,10 @@ requires the rule table in section 3 of
 It checks [MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md) against compiled service bounds.
 Its controls reject stale figures and conclusions (#665 F3b).
 No `docs-check` step runs this check.
+Builder gate 40, `sw/builder/model_id_ledger.py` (#981), holds the identity
+table in [PP_DESCRIPTOR_OWNERSHIP.md](../reference/PP_DESCRIPTOR_OWNERSHIP.md#identity-reconciliation)
+to the descriptor structures it derives.
+It runs in the builder bank (`test_builder.py`), which `docs-check` runs too.
 The classifier's
 self-test, `scripts/ci_scope.py --selftest`, derives that list from the
 Python, the Makefiles and the shell under `tests/`, `tb/`, `syn/`, `sw/`,
@@ -318,7 +337,7 @@ The merge train validates composition before every merge.
 Its current-dev candidate runs builder and full native banks.
 Those banks catch interactions with intervening base changes.
 Scope selection therefore need not charge those changes to PRs.
-The hosted required contexts and merge validation remain mandatory.
+Signed local CI, the hosted required contexts and merge validation stay mandatory.
 
 The scope self-test executes each workflow's actual shell body.
 It compares hosted merge checkouts with replay head checkouts.
@@ -403,8 +422,8 @@ Before #789 the key hashed
 `847eb4dd` (job 121450772865), and the job's own steps then ran past the limit.
 The identical cold build took 13 min 26 s in `rtl-full`'s tool job at the same
 head (job 121450783569). The `rtl-fast` aggregate needs `yosys-tool` and reads
-its result, because a failed build skips `yosys-elaboration` and the aggregate
-counts a skipped job as a pass. `scripts/ci_fast_tool_selftest.py`, which
+its result, because a failed build skips `yosys-elaboration` and only the tool
+job's own result names the failure. `scripts/ci_fast_tool_selftest.py`, which
 `scripts/ci_gate_workflows_selftest.py` runs, plants one defect per property
 and requires each refusal by name. The defects are: a
 key bound to the workflow files or missing an input or its script binding, a
@@ -536,10 +555,9 @@ its own setup is not on their critical path. The workers run `--ci-pieces
 --expect 1` over it, then is red unless the job's result is `success`. A
 failed, cancelled or skipped preflight, a record for another SHA and a missing
 record each fail it, as `scripts/ci_suite_pieces_selftest.py` shows by running
-the generated step. The job is one of the fail-fast watcher's expected jobs, so
-a failing preflight also cancels the run's workers on a push or a
-same-repository pull request; on a fork pull request the workers run to
-completion and `verilator-suites` is red. The 122-second setup
+the generated step. The workers run to completion beside a failing preflight
+and `verilator-suites` is red; on a push or a same-repository pull request the
+cancellation job then stops the head's other workflows. The 122-second setup
 allowance below still includes the preflight: it is re-measured from a hosted
 run before it is lowered.
 
@@ -1204,13 +1222,14 @@ the instrumented job:
 
     `rtl-fast.yml` publishes the same shape, from its `changes` job to
     `verilator-lint` and `yosys-elaboration`, and is held by the same check.
-    Its aggregate counts a skipped consumer as a pass on purpose, since a
-    docs-only change legitimately runs no RTL lint. Therefore the producer is
-    held too: `changes` carries no `needs`, `if`, `continue-on-error`,
-    `defaults` or job-level `env`; the workflow carries no top-level
+    Its aggregate accepts a skipped consumer only when `changes` succeeded
+    and published `rtl` as `false`, since a docs-only change legitimately
+    runs no RTL lint. Therefore the producer is held too: `changes` carries
+    no `needs`, `if`, `continue-on-error`, `defaults` or job-level `env`; the workflow carries no top-level
     `defaults`; and its exact
-    two-step sequence is `actions/checkout@v4` with full history followed by
-    the `scope` step. That step's keys and four env bindings are pinned, and
+    three-step sequence is `actions/checkout@v4` with full history, the
+    `scope` step, then the fast pre-gate, whose keys, `if` and normalized
+    script are pinned whole. The scope step's keys and four env bindings are pinned, and
     its normalized canonical script must self-test `ci_scope.py`, derive the
     conservative changed-file set, read the selector answer and publish that
     answer. An empty or forced-false publication can no longer skip both RTL
@@ -1227,9 +1246,17 @@ the instrumented job:
     refuses an entry quietly dropped from the verdict; its single step
     carries exactly `name`, `env` and `run`; its env is derived from that
     `needs` list, one `<JOB>_RESULT` name per needed job bound to
-    `${{ needs.<job>.result }}`; and its normalized script equals the
-    canonical form derived from the same list, whose `case` accepts exactly
-    `success` and `skipped`. Each public check name (`verilator-suites`,
+    `${{ needs.<job>.result }}`, and `CHANGES_RTL` bound to the selector's
+    own `rtl` output; and its normalized script equals the canonical form
+    derived from the same list. That form accepts `success` from any job. It
+    accepts `skipped` only from a job that needs `changes`, and only when
+    `rtl` is `false`. `changes` and `bdd-conformance`, which always run, must
+    succeed, and an `rtl` answer other than `true` or `false` is refused. A
+    draft runs every fast gate, so it excuses no skip here; the draft
+    exception belongs to the full workflow's aggregates (item 8).
+    `scripts/ci_fail_fast_selftest.py` runs the generated verdict with each
+    single unexpected skip, each invalid scope, a docs-only run, a draft run
+    and a failed pre-gate with every consumer skipped. Each public check name (`verilator-suites`,
     `yosys-portability`, `rtl-fast`, `elaborate`, `docs-check`,
     `wire-accountability`, `docs-check-no-git`) must be carried by exactly
     one job, so a second job renamed to a required name cannot make the
@@ -1799,8 +1826,9 @@ union, never per leg. The template command, not any receipt, names them:
 aggregate refuses unless every gate ran exactly once, in its measured leg,
 and passed, and every leg carried exactly its command's requirements. Under
 `--require-elaboration`, each gate that consults the LiteX interpreter must
-have run in a leg carrying it. The bare-metal profile gate must have run in
-a leg carrying `--require-rv32`. Only under `--require-elaboration` is the
+have run in a leg carrying it. The bare-metal profile gate and the host
+profile gate (`test_host_profile_feeds_the_generators`, #983) must each have
+run in a leg carrying `--require-rv32`. Only under `--require-elaboration` is the
 driver's own elaboration verdict then applied to the union NOT RUN ledger, so
 a docs run without LiteX keeps its recorded skips, as its unsharded run does.
 The leg runner names those gates itself, rather than reading them from the
@@ -1853,9 +1881,11 @@ red runner exit are each refused, naming the simulation or the leg, and
 (`test_ctrl_memory` and `test_soc_timing_cuts`) in run 41583428850, and 477,
 448 and 794 at `LARGEST`.
 
-The LiteX workers carry none of the four caches the builder workers share: the
-sv2v archive, the pinned pip downloads, the Scala toolchain and the generated
-CPU metadata. They neither restore nor save them (#737). `actions/cache@v4`
+The LiteX workers carry none of the three caches the builder workers share: the
+sv2v archive, the pinned pip downloads and the generated CPU metadata. They
+neither restore nor save them (#737). Every worker, LiteX and builder alike,
+carries the sbt archive cache described under
+[Scala dependencies](#scala-dependencies) (#1055). `actions/cache@v4`
 saves on every miss, so a job that never generates the CPU metadata saves an
 empty entry under its key. In run 41583428850, worker 2 saved the metadata key
 first as an empty 202-byte entry and worker 3 restored it. Builder worker 0
@@ -2051,8 +2081,8 @@ No step ran this self-test before, so it rotted unseen.
 It reads first-party files only and needs no submodule.
 `CARRIER_STEP_LISTS` pins this step the same way (#407).
 
-Three caches have separate keys and no prefix restore fallback. The Scala
-toolchain key binds its version, source and build recipe. The pip download
+Three caches have separate keys and no prefix restore fallback. The sbt key
+binds the sbt version and archive and the download recipe. The pip download
 cache binds its pin file and installation recipe and runs only under the RTL
 scope. Its pins are full-SHA git revisions. The generated CPU metadata key hashes
 the configs, `milan_soc.py`, `build.sh`, `sweep.sh`, the pins and the patch
@@ -2079,7 +2109,12 @@ Before marking a PR ready:
 3. post exact commands and results on the PR;
 4. ensure the current commit is the one intended for review.
 
-Marking the PR ready starts the hosted exhaustive jobs on that exact head. A
+Marking the PR ready starts the hosted exhaustive jobs on that exact head.
+Right after marking it ready, and before review starts, take the signed local
+CI run at that ready head, then post its head, run-record SHA-256, result,
+skipped jobs and event on the PR (see
+[Act-first local replication](#act-first-local-replication)). A run taken while
+the PR was a draft is feedback only and never counts. A
 later commit to a ready PR cancels obsolete work and starts a new full run.
 Convert the PR back to draft before resuming exploratory implementation. Do not
 claim hosted long-gate success for a commit other than the current PR head. A
@@ -2098,11 +2133,77 @@ no skipped gate reads unless docs-check reads it too`.
 
 ## Act-first local replication
 
-After a PR head is pushed, an agent must use `act` instead of waiting for
-GitHub Actions to finish. Start the repository-owned runner immediately while
-the hosted workflows continue in parallel. The runner's validation base is the
-live remote `refs/heads/dev` tip, resolved once at invocation: that is the
-commit the trusted worktree must be at, and the commit the fetch must return.
+Local CI is mandatory. No PR is reviewed or merged without a successful signed
+local CI run at its current head:
+
+- The run is the default below, taken right after the PR is marked ready and
+  before review starts. It replays all four workflows and every job and matrix
+  leg that the PR's event selects. The runner reads the live draft state. A
+  draft replays `synchronize` with `draft=true`, so the RTL exhaustive selector
+  chooses no workers, and a draft run is feedback only. A run taken before the
+  PR was marked ready never counts, even when nothing was pushed since.
+- The runner writes `ci-manifest.json` and its execution trace
+  `act-execution.jsonl` into the evidence directory it prints. The maintainers'
+  wrapper captures the runner's console output as the run's log, `act.log`. A
+  contributor who runs the command alone has that output on the console only.
+  The maintainers' signing tool then writes a run record, `manifest.json`. The
+  record names the repository, the PR number, the full head and its tree, and
+  the base branch and tip that the run validated. It holds the runner's exit
+  code, every job's result, any refusal, and the SHA-256 of `act.log`, of
+  `ci-manifest.json` and of `act-execution.jsonl`. Its `result` is `success`
+  only when the runner exited 0 without a refusal, outside a dry run, wrote
+  `ci-manifest.json`, reported at least one job with every job `success` or
+  `skipped`, and left no blocking problem in its receipts; otherwise it is
+  `failure`. The tool signs the record with `ssh-keygen -Y sign` in the
+  namespace `milan-local-ci`, into `manifest.json.sig`. The signature covers
+  `manifest.json`, not `ci-manifest.json`. That file is bound by its digest in
+  the record, and its own `complete` field can read `false` on a green run.
+- The PR records the head, the SHA-256 of `manifest.json`, the record's
+  `result`, every job the record lists as `skipped`, and the event the run's
+  log shows.
+- A new push needs a new signed run.
+- Until the public key and a verifier are committed (see
+  [CI execution signatures](CI_SIGNATURE.md)), the maintainers verify the
+  signature and give a reviewer the record and its signature on request.
+  Verifying the signature and the evidence digests does not check the head or
+  the verdict, so the reviewer also checks the following:
+  - the SHA-256 of the record equals the one on the PR;
+  - its repository, PR number and head equal this PR and its live full head;
+  - its `result` is `success`;
+  - every skipped job is one the PR's event does not select. There are two
+    kinds. One is `Physical gPTP (nightly and manual)`, which only a schedule
+    or a manual dispatch runs. The other applies to a documentation-only
+    change, which `scripts/ci_scope.py` reports as `rtl=false`: the `rtl-fast`
+    and `rtl-full` jobs conditional on it, both required aggregates included.
+    Any other skipped job leaves the bar unmet. On an RTL change, skipped
+    `rtl-full` workers mean the run was taken at a draft.
+- Neither the record nor its signature shows whether the run replayed a draft
+  or the ready PR: the record holds no draft flag and no event action. On a
+  documentation-only head, a draft run and a ready run select the same jobs
+  and leave the same record, so these checks cannot tell them apart. Nor can
+  the PR's current state, because a PR can be marked ready after a draft run
+  without a new push. Only the run's log shows it. For a ready run the runner
+  prints `act-ci: PR #<number> ready_for_review exact head <sha>` and a line
+  ending in `draft=false`; for a draft it prints `synchronize` and
+  `draft=true`. The record binds that log by its SHA-256, so the maintainers,
+  who hold the log, check its digest against the record and those two lines,
+  and the PR states the event they show. A reviewer who has only the record
+  and its signature cannot make this check.
+- A failed or incomplete run may be reported on the PR, but it does not clear
+  the bar. A rerun replays the same head against the base tip live at that
+  moment, because the runner refuses any other base.
+- Review never waits for hosted GitHub Actions runs. The signed local run is
+  the evidence review uses, and a hosted run never replaces it. The
+  [protected merge bar](#protected-merge-bar) still requires its hosted
+  contexts to pass.
+
+After a PR head is pushed, start the repository-owned runner immediately. The
+runner accepts only pull requests whose base is `dev` or `dev-soft-core`; a PR
+on any other base is refused. The runner's validation base is the live remote
+tip of the PR's own base, resolved once at invocation: that is the commit the
+trusted worktree must be at, and the commit the fetch must return. Only that base ref
+(`refs/heads/<base>`) is fetched; a trusted worktree at any other commit,
+including the tip of the other allowed base, is refused.
 GitHub's recorded PR base oid (`baseRefOid`) is frozen when the PR is opened
 and does not track the branch, so the runner prints both SHAs and the recorded
 one never refuses a run; re-targeting a PR's base to refresh it (the old
@@ -2123,14 +2224,14 @@ Fixture Git uses isolated configuration, identity, dates and home directories.
 Controls reject inherited signing settings and writes through `GIT_DIR`.
 The validation base still anchors every trust and fetch check.
 Because the trusted worktree must sit at a moving branch
-tip, fast-forward it before invoking; a `dev` push between the resolve and the
-fetch refuses the run, and the fix is to fast-forward and re-run. The runner is
-host-side
+tip, fast-forward it before invoking; a push to that base between the resolve
+and the fetch refuses the run, and the fix is to fast-forward and re-run. The
+runner is host-side
 security code: from the candidate worktree, execute only the copy in a
 separate, clean worktree at the validation base:
 
 ```sh
-python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
 ```
 
 Never invoke `scripts/act_ci.py` from the candidate worktree as the host-side
@@ -2289,15 +2390,17 @@ python3 -I <audited-install>/act_ci.py --boundary-selftest --cpu-ranges "$BOOKED
 ```
 
 The command reads the open PR from GitHub and refuses before validation when
-the base is not `dev`, the head is cross-repository, the candidate worktree is
+the base is neither `dev` nor `dev-soft-core`, the head is cross-repository,
+the candidate worktree is
 dirty or at a different SHA, or selected workflow bytes disagree with the
 remote commit even when index flags hide the edit. Replacement refs are
 refused. The selected-file byte verifier uses the same no-follow, nonblocking,
 regular-file-only bounded reader as the workflow sandbox. A credential-free
 HTTPS fetch into a new temporary Git repository
-materializes the exact same-repository PR head and validation base without
+materializes the exact same-repository PR head and the validation base (only
+the PR's own base branch) without
 using the candidate's object database, index, configuration, hooks, filters,
-or worktree; a `dev` tip that moves between the invocation-time resolve and
+or worktree; a base tip that moves between the invocation-time resolve and
 that fetch refuses the run, naming both base SHAs. The PR number, state, draft
 bit, base ref, head ref/SHA, repository, cross-repository bit, and URL are
 queried again immediately before and after every workflow; any change
@@ -2309,9 +2412,9 @@ were not executed, and the exact PR head did not change.
 This local replica validates the exact head tree, not GitHub's synthetic merge
 commit. Hosted `pull_request` contexts validate `refs/pull/<number>/merge`, so
 they remain the authority for current merge compatibility while the local run
-provides earlier evidence about the candidate's own bytes. A later `dev` move
-can therefore require new hosted merge-context checks without discarding an
-otherwise complete local head-tree run.
+provides earlier evidence about the candidate's own bytes. A later move of the
+PR's base can therefore require new hosted merge-context checks without
+discarding an otherwise complete local head-tree run.
 
 Before any candidate-directed network operation, the runner parses the exact
 committed `.gitmodules` blob and requires the trusted name/path/URL pairs with
@@ -2513,6 +2616,18 @@ Missing, insufficient and too-small ranges are independently refused.
 The first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
+
+A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
+A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
+`verilator-shards` names six, so its twenty-seven legs can fill every range of a six-job geometry.
+At act's default of four, a full replay at six jobs of eight CPUs can leave two ranges idle while legs wait.
+The cap is six rather than the leg count because a leg waiting for a range is admitted before the jobs that become ready after it.
+Twenty-seven waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
+Each leg keeps its range and the geometry's memory cap.
+In a measured full replay at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
+On GitHub the same literal limits the matrix to six hosted runners at once, so a hosted full run is slower.
+Uncapped, GitHub runs 15 to 19 legs at once and the matrix takes 29 to 54 minutes; the same legs six at a time, in matrix order, take 70 to 85.
+The cap spends that hosted time to shorten the local replay.
 
 The job count, the per-job CPU width and the per-job memory cap form one
 job geometry (`JobGeometry`, #873), chosen with `--jobs`, `--job-cpus` and
@@ -2746,11 +2861,12 @@ change the produced job set independently of that list and carrier. This retains
 GitHub's worker counts and avoids the negative `strategy.job-total`
 values produced by `act` 0.2.89 without a local workflow edit.
 
-Local success is early exact-head evidence, not a locally manufactured GitHub
-status. The runner does not publish commit statuses, and the seven hosted
-contexts in the protected merge bar below remain mandatory. Continue useful
-local validation or review while they run; do not spend the interval polling
-an unfinished hosted run.
+Local success is the exact-head evidence review and merge accept, not a locally
+manufactured GitHub status. The runner does not publish commit statuses. The
+[protected merge bar](#protected-merge-bar) still requires its seven hosted
+contexts to pass before GitHub enables merging, whatever the local run says,
+and a hosted-only failure is investigated, never ignored. Nobody waits for
+them during review, and nobody polls an unfinished hosted run.
 
 ### Parallel replay slots
 
@@ -2761,7 +2877,7 @@ as described above. `--slot N` runs a replay against a daemon of its own
 instead (#532):
 
 ```sh
-python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES" --sudo --slot 1
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES" --sudo --slot 1
 ```
 
 Slot 0 is the default and means the default local daemon, so a command without
@@ -3254,8 +3370,9 @@ The offline self-test of the runner pins:
 
 ## Protected merge bar
 
-The active repository ruleset named `dev merge bar` applies only to
-`refs/heads/dev`. It has no bypass actor and enforces four rules:
+The active repository ruleset named `dev merge bar` applies to
+`refs/heads/dev` and `refs/heads/dev-soft-core`. It has no bypass actor and
+enforces four rules:
 
 - changes arrive through pull requests;
 - branch deletion is forbidden;
@@ -3398,8 +3515,7 @@ cancelled the aggregate inside its old full-history checkout, but 82 of those
 85 seconds passed before its first step started, which a head-only checkout
 does not remove, so the figure is kept.
 `Collect CI manifest` took at most 183 seconds and `Cancel late CI failures`
-at most 29 (both run 41705989293 attempt 1). With one 120-second watcher
-interval the allowance is 443 seconds.
+at most 29 (both run 41705989293 attempt 1). The allowance is 323 seconds.
 
 The cited runs are frozen at the list above (#737). Hosted runs at later
 heads, including those of the change that set these figures, do not reopen
@@ -3505,24 +3621,28 @@ over the budget, up to 1306 seconds. They run on workers 14 and 15
 ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
-stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector,
-one 120-second watcher interval and 30 seconds for the tail gives 1572 seconds for the workflow, about 26.2
-minutes: 228 seconds inside thirty minutes. (Before #1008, `docs-gates-0` at 1395 seconds gave 1665 seconds,
-about 27.8 minutes.) With its builder
+stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
+and 30 seconds for the tail gives 1452 seconds for the workflow, about 24.2
+minutes: 348 seconds inside thirty minutes. (Before #1008, `docs-gates-0` at 1395 seconds gave 1545 seconds,
+about 25.8 minutes.) With its builder
 undivided, the merged workload put the builder worker at 1602 seconds and
-the workflow at 1872, about 31.2 minutes.
+the workflow at 1752, about 29.2 minutes. Those two older workflow figures are
+restated: each included a 120-second polling interval at the time, as 1665 and
+1872 seconds, and no job polls any longer.
 Elaboration's workflow figure is a measurement against #737 acceptance 1, not a
 bound: no gate refuses it, and acceptance 1 stays open on #737. Its workers are
 bound by their own 45-minute limit, as the table above states. By the
 component-maxima rule its slowest worker is builder worker zero at 1869 seconds
 with Verilator restored, and LiteX worker 4 at 1968 at a cold Verilator key;
 their largest measured job times were 1535 and 1233 seconds. With the
-443-second allowance the workflow projects at 2312 seconds, about 38.5 minutes,
-and at 2411, about 40.2 minutes, cold: 512 and 611 seconds above thirty
+323-second allowance the workflow projects at 2192 seconds, about 36.5 minutes,
+and at 2291, about 38.2 minutes, cold: 392 and 491 seconds above thirty
 minutes. Before run 41705989293 raised the setup and the allowance, the
-allowance was 398 seconds and the figures 2013 and 2111; before attempt 3 of
-run 41678609075 raised the aggregate's figure, they were 338 and 1953. Over
-attempt 1's maxima, which gave 1723 seconds, most of the rise is setup, 739
+allowance was 278 seconds and the figures 1893 and 1991; before attempt 3 of
+run 41678609075 raised the aggregate's figure, they were 218 and 1833. These and
+attempt 1's 1603 seconds are restated without the same 120-second interval: they
+were recorded as 398, 2013 and 2111, as 338 and 1953, and as 1723. Over
+attempt 1's maxima most of the rise is setup, 739
 seconds in run 41705989293 against 255: the full-history worker checkout took
 up to 274 seconds, the LiteX workers' uncached `Install LiteX at the pinned
 revisions` up to 277 and the VexiiRiscv placement up to 108. Two candidates for acceptance 1 are not taken here. A
@@ -3553,7 +3673,10 @@ The collector outage budget is not normal-run duration evidence.
 Hosted job spans and runner-capacity contention still require coordinating readback.
 
 Each worker records the source gate IDs and the actual step outcomes reported
-by the workflow runtime. The aggregate recomputes the inventory from the same
+by the workflow runtime. Each worker includes its run attempt in the artifact
+name and publishes that attempt as a job output. On a partial rerun the aggregate
+downloads each dependency's own receipt, including those from workers that
+succeeded in an earlier attempt. The aggregate recomputes the inventory from the same
 template and requires its exact union, with each gate executed once. Receipts
 bind the full head, tree and template digest. The existing documentation-only
 elaboration skip remains valid only with a recorded false scope and matching
@@ -3584,16 +3707,36 @@ the merge base of a pull request's base and head, and took at most 183
 seconds against its 15 minutes. Each worker's scope step diffs the head
 against its parent under its 45 minutes.
 
-Each workflow has a same-repository failure watcher and a terminal failure guard.
-Only those two guarded jobs request `actions: write`, on a push or a PR whose
-head belongs to this repository. The watcher reads actual job outcomes,
-including the manifest collector, and cancels active runs of all four workflows
-at the same head after a confirmed failure. The collector needs the original
-jobs but not the watcher, so collection failures cannot hide behind a cycle.
-The terminal guard needs the watcher and collector and catches failures in their
-final evidence steps. Observer-only failures end successfully with an explicit
-`observer_only_error` output. Watcher and collector read outages never authorize
-cancellation. A genuine collection, recording or upload failure still does.
+No job holds a runner to wait for another. A job that waits does so through its
+`needs`, which GitHub evaluates without a runner. Each workflow ends with one
+cancellation job, `Cancel late CI failures`. It needs every other job of the
+workflow, the manifest collector included, and reads their results from that
+need. When one failed or was cancelled, it cancels the active runs of the other
+three workflows that the same kind of event started at the same head, unless
+they started after its own run. Its own run has nothing left to stop and keeps
+its real conclusion. It needs the jobs themselves because the collector records
+a failed job and succeeds. Only this job requests `actions: write`, on a push or
+a PR whose head belongs to this repository, and no required check needs it.
+
+The cancellation job never stops a run that answers a newer request. It dates
+each run by `run_started_at`, the start of its current attempt, because a re-run
+keeps its ID and its creation time. A manually dispatched run and a scheduled
+physical run are other kinds of event, so it leaves both alone. When a newer run
+of its own workflow has replaced it at the same head, it stops nothing:
+`ready_for_review` restarts only the two RTL workflows, so nothing would restart
+the docs and elaboration runs it stopped. The four runs of one event start within
+a second of each other, so a sibling that started one second after the failed run
+is left to finish, which costs time and no verdict. If its own run is not listed
+exactly once, the job fails and stops nothing.
+
+A late failure therefore does not stop the jobs beside it: they run to their
+own results. Native matrix `fail-fast` still stops a failed leg's siblings at
+once, and the fast pre-gate stops `rtl-fast` at its first job. A failure reaches
+the other three workflows when its own workflow has ended.
+
+The collector reports a read outage as an explicit `observer_only_error` output
+and ends successfully; that outage never authorizes cancellation. A genuine
+collection, recording or upload failure does.
 The collector retains unknown results and an explicit observer-error receipt.
 That manifest remains incomplete and cannot pass build or equality acceptance.
 The collector has a fifteen-minute job limit. Its API reads share one
@@ -3609,30 +3752,27 @@ write-token job and do not cancel sibling workflows. There is no privileged
 `workflow_run` controller. A cancellation may interrupt artifact upload; missing
 evidence stays incomplete and can never compare as a valid build.
 
-The watcher and collector accept a skipped matrix's raw expression name only when the API
+The collector accepts a skipped matrix's raw expression name only when the API
 reports that job completed and skipped. Its expansion comes from the generated
 matrix; expanded and unexpanded results cannot both cover the same leg.
 The collector records each covered leg as skipped, never successful.
 Controls retain the raw matrix names observed in run `38273578232`.
-Each first-failure conclusion has a separate control: failure, cancelled,
-timed_out and action_required.
+`scripts/ci_fail_fast_selftest.py` plants a failed and a cancelled result of
+every job each cancellation job needs. It also runs each required check's own
+generated verdict step with every needed job it reads failed, then cancelled;
+each must be red.
 
-Polling uses a 120-second interval. Four workflows use 120 polls per hour per
-head; four concurrent heads use 480, leaving 520 of the documented
-[1000 requests per hour per repository](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
-for collection, startup, retries and other operations when each job list fits
-one page. Pagination adds requests and is never truncated. Read errors use at
-most four attempts and a 600-second retry budget, with exponential backoff.
-Both Retry-After and X-RateLimit-Reset are honored; a reset beyond the budget
-ends observation without cancellation. HTTP 403, 429, 5xx and timeouts never
+The collector and the cancellation job each read the API once and never poll.
+Read errors use at most four attempts and a 600-second retry budget, with
+exponential backoff; the cancellation job's 3-minute limit bounds its own.
+Pagination adds requests and is never truncated.
+Both Retry-After and X-RateLimit-Reset are honored; the collector reports a
+reset beyond the budget as an outage. HTTP 403, 429, 5xx and timeouts never
 become failed-job conclusions. Other transport errors that outlast the retries
 count as exhaustion. Any other HTTP status, such as 400, 401 or 404, is not
-retried. It fails the watcher or collector, and that failure still cancels.
+retried. It fails the collector, and that failure still cancels.
 A successful response with no remaining quota
-also delays the next read until reset. More concurrent work can exhaust the
-shared allowance; the observer then reports unavailable rather than cancelling
-healthy jobs. Detection latency is normally at most one polling interval plus
-API latency, and can be longer during backoff.
+also delays the next read until reset.
 
 Local replay uses one scheduler and stops its execution group at the first
 failed job before cleaning owned containers and volumes. A queued job cannot
@@ -3646,10 +3786,12 @@ schema, trusted helper pins and the remaining round-two authentication work.
 The install caches have no broad fallback. Markdown downloads bind the renderer
 versions, the hash-pinned requirements and the workflow recipe digest. LiteX
 downloads bind the exact Git revisions in `litex_pins.txt` and the recipe digest.
-The Scala cache binds sbt 1.10.7, the release archive SHA-256, the LiteX pins and
-patches, and the recipe digest. The sbt archive is verified before extraction,
-including after a cache hit. Generated CPU metadata also binds the workflow
-recipe, in addition to the existing configuration, source, pin and patch inputs.
+The sbt cache binds sbt 1.10.7, the release archive SHA-256 and the digest of
+`scripts/ci_scala_deps.py`, its download recipe; see
+[Scala dependencies](#scala-dependencies). The sbt archive is verified before
+extraction, including after a cache hit. Generated CPU
+metadata also binds the workflow recipe, in addition to the existing
+configuration, source, pin and patch inputs.
 The workflow-file hash is conservative: an unrelated workflow edit may miss
 the cache, but a changed installation command cannot reuse its predecessor.
 
@@ -3678,6 +3820,55 @@ conditions remain byte-identical under this transformation.
 
 The cache controls remove each version, source and recipe component and add a
 broad fallback; every altered key must be refused.
+
+### Scala dependencies
+
+The sbt launcher, the sbt release the CPU project names, and the project's
+libraries, Scala compiler and compiler-bridge sources come from public Maven
+repositories. Until #1055 the first elaboration downloaded them inside a gate.
+When the repository answered HTTP 429, CPU generation failed and the LiteX
+aggregate reported `test_ctrl_memory` as a FAIL.
+
+Every elaborate worker now downloads them in three steps before its first gate:
+
+1. `Cache the sbt archive` restores `~/.cache/milan-sbt` under the sbt release
+   and the digest of `scripts/ci_scala_deps.py`, with no fallback key. It
+   caches nothing that a digest pinned in this repository does not cover. That
+   leaves out sbt's global settings, plugins and compiled bridges
+   (`~/.sbt/1.0`), locally published artifacts (`~/.ivy2`) and the CPU
+   project's libraries (`~/.cache/coursier`).
+2. `Install sbt` runs `scripts/ci_scala_deps.py archive`, which starts the
+   deadline below. It keeps a restored archive only when its SHA-256 is the
+   pinned one and downloads the archive otherwise. The step then checks that
+   SHA-256 again and unpacks the archive.
+3. `Fetch the Scala build dependencies` runs sbt's `update` and `compilers`
+   tasks in the patched CPU tree. Loading the project compiles its build
+   definition, so a patched `build.sbt` or `project/` source that does not
+   compile fails here. The CPU itself is compiled in the gates, so a CPU source
+   that does not compile is still their FAIL. The CPU project's libraries are
+   downloaded on every run, and a gate that needs an artifact this step did not
+   resolve still downloads it itself.
+
+Both download steps share one deadline of 810 seconds. `Install sbt` starts it
+and writes it under the job's temporary directory, and the fetch reads it. Each
+step makes at most three attempts, 30 and then 60 seconds apart. An attempt is
+killed at 240 seconds or at the deadline, whichever comes first, so a transfer
+that stalls cannot hold the worker until its job timeout. The generator refuses
+a worker whose two download steps are missing, out of order or not under that
+shared deadline. It also refuses a worker whose timeout cannot hold the
+deadline plus 600 seconds for the setup before it and the reporting after it.
+
+Every failed attempt is retried alike: the steps never read the output to
+decide what kind of failure it was. When the last attempt fails, the step
+fails, and the worker and the aggregate report an ordinary failure. A download
+failure is not reported as an infrastructure error with no verdict: deciding
+that from sbt's log text proved unreliable, and #1072 tracks doing it from a
+signal build output cannot imitate. A red `elaborate` lets
+`Cancel late CI failures` stop the head's other workflows, so a re-run includes
+any run that job stopped. Each worker uploads
+`gate-logs-elaborate-<worker>-<sha>-attempt-<n>`, holding every download attempt's log and,
+on a LiteX worker, every simulation's own log and `verdicts.tsv`. Each simulation log is
+written through `sw/litex/litex_log.py`, so it carries no runner path.
 
 ## Issue closing on merge
 

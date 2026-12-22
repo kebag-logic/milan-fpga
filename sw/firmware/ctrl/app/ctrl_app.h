@@ -87,11 +87,8 @@ struct ctrl_app_srp_request {
 
 struct srp_mbx;
 struct ctrl_app {
-	struct ctrl_pool pool;
-	struct ctrl_loop loop;
-	struct adp_mbx adp;
-	struct acmp_mbx acmp;
-	struct maap_mbx maap;
+	// The SRP composition's fields first, within a load's reach of the app's address, the adapters after them
+	// (#665: the 8x8 platform images' ledger).
 	struct srp_mbx *srp;
 	const struct acmp_env *acmp_owner;
 	struct acmp_env acmp_delivery;
@@ -108,6 +105,11 @@ struct ctrl_app {
 	uint8_t srp_bind_turn;
 	uint8_t srp_loss_turn;
 	bool srp_lost_last;                     // the last delivery's SRP work was a loss completion
+	struct ctrl_pool pool;
+	struct ctrl_loop loop;
+	struct adp_mbx adp;
+	struct acmp_mbx acmp;
+	struct maap_mbx maap;
 };
 
 struct ctrl_app_config {
