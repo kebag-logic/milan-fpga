@@ -187,7 +187,9 @@ void mbx_model_reset(struct mbx_model *m);
 // every refill ms (1..65535); values outside are clamped. The RTL's are the contract's
 // MBX_CH_*_RATE_*; a host whose control plane answers far faster than the FPGA's service budget
 // sizes them to its controllers (one that keeps 10 commands in flight, one sent per ms). The other
-// channels keep the RTL's. Refills the channel's bucket.
+// channels keep the RTL's. Refills the channel's bucket; a record the channel holds for want of a
+// token (#917) is committed then, at the call, with the first of the new tokens, so a frame that
+// arrives after the call is stored past it and never over it.
 #define MBX_MODEL_RATE_SET 0x52415445u
 void mbx_model_set_rate(struct mbx_model *m, unsigned ch, unsigned burst_tokens, unsigned refill);
 

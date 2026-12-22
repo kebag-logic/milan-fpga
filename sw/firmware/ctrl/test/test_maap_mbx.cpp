@@ -684,6 +684,50 @@ TEST_F(MaapHost, ModelHostHeldRecordIsDueAtTheNextRefill) {
     EXPECT_EQ(mbx_model_held_due_ms(&model), -1) << "nothing held after the commit";
 }
 
+TEST_F(MaapHost, ModelHostRateChangeCommitsTheHeldRecordOnce) {
+    // #917's held record across a host rate change: B is committed once, by one of the new bucket's tokens,
+    // and no later frame is stored over it.
+    mbx_model_set_rate(&model, MBX_CH_MAAP, 1, 1000);
+    auto& ch = model.ch[MBX_CH_MAAP];
+    mbx_frame taken{};
+    while (mbx_rx_take(MBX_CH_MAAP, &taken) == MBX_STATUS_OK) {
+    }
+    auto a = incoming(1, MAAP_MULTICAST, adapter.ifs[0].core.base);
+    auto b = a, c = a;
+    a[59] = 0xa0; b[59] = 0xb0; c[59] = 0xc0;
+    ASSERT_TRUE(inject(a)) << "A takes the bucket's one token";
+    ASSERT_EQ(mbx_rx_take(MBX_CH_MAAP, &taken), MBX_STATUS_OK);
+    EXPECT_EQ(taken.bytes[59], 0xa0) << "A drained";
+    EXPECT_FALSE(inject(b)) << "B is held for want of a token";
+    ASSERT_NE(ch.rx_held_words, 0u) << "B is held";
+    const std::uint16_t head = ch.rx_head, b_words = ch.rx_held_words, pass = ch.rx_pass;
+
+    mbx_model_set_rate(&model, MBX_CH_MAAP, 1, 1000);
+    EXPECT_EQ(ch.rx_held_words, 0u) << "the rate change commits B";
+    EXPECT_EQ(ch.rx_head, static_cast<std::uint16_t>(head + b_words)) << "RX_HEAD advances by B once";
+    EXPECT_EQ(ch.rx_pass, static_cast<std::uint16_t>(pass + 1u)) << "one record committed";
+    EXPECT_EQ(ch.tokens, 0u) << "B took the new bucket's one token";
+    EXPECT_EQ(mbx_model_held_due_ms(&model), -1) << "nothing held after the commit";
+
+    EXPECT_FALSE(inject(c)) << "C is held behind B, not stored over it";
+    EXPECT_EQ(ch.rx_head, static_cast<std::uint16_t>(head + b_words)) << "C does not move RX_HEAD";
+    EXPECT_EQ(ch.rx_pass, static_cast<std::uint16_t>(pass + 1u)) << "C is not committed";
+    ASSERT_EQ(mbx_rx_take(MBX_CH_MAAP, &taken), MBX_STATUS_OK) << "B is in the ring";
+    EXPECT_EQ(taken.len, 60u) << "B intact";
+    EXPECT_EQ(taken.bytes[59], 0xb0) << "B intact, not overwritten by C";
+    EXPECT_EQ(mbx_rx_take(MBX_CH_MAAP, &taken), MBX_STATUS_EMPTY) << "C waits for the refill";
+
+    const std::int32_t due = mbx_model_held_due_ms(&model);
+    ASSERT_GE(due, 1) << "C is due at the next refill";
+    advance(static_cast<unsigned>(due));
+    EXPECT_EQ(ch.rx_held_words, 0u) << "the refill commits C";
+    ASSERT_EQ(mbx_rx_take(MBX_CH_MAAP, &taken), MBX_STATUS_OK) << "C is in the ring";
+    EXPECT_EQ(taken.bytes[59], 0xc0) << "C intact";
+    EXPECT_EQ(mbx_rx_take(MBX_CH_MAAP, &taken), MBX_STATUS_EMPTY) << "no record past C after the refill";
+    EXPECT_EQ(ch.rx_drop, 0u) << "nothing dropped";
+    EXPECT_EQ(ch.rate_drop, 0u) << "nothing dropped";
+}
+
 TEST_F(MaapHost, ModelHostRxFullOnlyForAnAdmissibleFrameWithoutRoom) {
     mbx_model_set_rate(&model, MBX_CH_MAAP, 255, 1);
     auto refused = incoming(1, MAAP_MULTICAST, adapter.ifs[0].core.base + 100);

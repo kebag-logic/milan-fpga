@@ -266,6 +266,15 @@ static void timers_expire(struct mbx_model *m)
 	}
 }
 
+// Commit channel ch's held record (#917) at RX_HEAD, once: its words were written when it was held.
+// The caller has spent a token on it: the refill's, or one of a new host bucket's.
+static void rx_commit_held(struct mbx_model_channel *ch)
+{
+	ch->rx_head = (uint16_t)(ch->rx_head + ch->rx_held_words);
+	ch->rx_held_words = 0;
+	ch->rx_pass = (uint16_t)(ch->rx_pass + 1u);
+}
+
 static void one_ms(struct mbx_model *m)
 {
 	m->now_ms++;
@@ -275,9 +284,7 @@ static void one_ms(struct mbx_model *m)
 			ch->refill = 0;
 			if (ch->rx_held_words != 0u) {
 				// the held record takes the refill's token
-				ch->rx_head = (uint16_t)(ch->rx_head + ch->rx_held_words);
-				ch->rx_held_words = 0;
-				ch->rx_pass = (uint16_t)(ch->rx_pass + 1u);
+				rx_commit_held(ch);
 			} else if (ch->tokens < burst_of(m, c)) {
 				ch->tokens++;
 			}
@@ -661,6 +668,11 @@ void mbx_model_set_rate(struct mbx_model *m, unsigned ch, unsigned burst_tokens,
 	m->rate_refill_ms[ch] = (uint16_t)(refill < 1u ? 1u : refill > 65535u ? 65535u : refill);
 	m->ch[ch].tokens = (uint8_t)m->rate_burst[ch];
 	m->ch[ch].refill = 0;
+	if (m->ch[ch].rx_held_words != 0u) {
+		// the held record takes the first of the new tokens, now, before any later frame is stored
+		rx_commit_held(&m->ch[ch]);
+		m->ch[ch].tokens--;
+	}
 	m->rate_set = MBX_MODEL_RATE_SET;
 }
 
