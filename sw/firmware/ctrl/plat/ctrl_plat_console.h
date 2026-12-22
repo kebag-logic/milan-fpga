@@ -43,6 +43,7 @@ extern "C" {
 #endif
 
 #define CTRL_PLAT_LINE_MAX 32u        // a longer line is discarded through its end
+#define CTRL_PLAT_PHY_COMMAND "milan_phy"   // THE PHY READOUT's command (the hook below)
 #define CTRL_PLAT_RX_PER_PASS 16u     // the UART's receive FIFO depth
 #define CTRL_PLAT_TX_PER_PASS 16u     // and its transmit FIFO's
 #define CTRL_PLAT_TX_BYTES 512u       // the transmit ring, a power of two
@@ -50,6 +51,14 @@ extern "C" {
 // every field at its widest. The ring holds it with room to spare.
 #define CTRL_PLAT_RESPONSE_MAX 320u
 #define CTRL_PLAT_UART_EV_RX 0x2u     // EV_PENDING's RX event bit
+
+// THE PHY READOUT's hook (#1032): the line milan_phy, answered by the
+// platform, which owns the PHY poll. False while its response is still owed:
+// the line then waits for a later pass, as a line waits for ring room, and no
+// input is taken meanwhile. A longer line is no command, refused and counted
+// as any other.
+struct ctrl_plat_console;
+typedef bool (*ctrl_plat_console_phy_fn)(void *ctx, struct ctrl_plat_console *c);
 
 // The UART's registers, by bus address.
 struct ctrl_plat_uart {
@@ -63,6 +72,8 @@ struct ctrl_plat_console {
 	struct ctrl_plat_uart uart;
 	uintptr_t csr;                 // the datapath CSR window the status reads
 	bool aem_loaded;               // milan_status's AEM field: the image verified
+	ctrl_plat_console_phy_fn phy;  // THE PHY READOUT, or NULL: milan_phy is then refused
+	void *phy_ctx;
 	char line[CTRL_PLAT_LINE_MAX];
 	uint8_t len;
 	bool discarding;               // a line overflowed and is dropped to its end
@@ -80,6 +91,9 @@ void ctrl_plat_console_init(struct ctrl_plat_console *c, const struct ctrl_plat_
 
 // Queue text for the UART; bytes past the ring's room are dropped and counted.
 void ctrl_plat_console_puts(struct ctrl_plat_console *c, const char *text);
+
+// `digits` lower-case hex digits of value, the low ones (1 to 8).
+void ctrl_plat_console_hex(struct ctrl_plat_console *c, uint32_t value, unsigned digits);
 
 // One pass (a ctrl_poll_fn, ctx the console); true while output or a command
 // is owed.

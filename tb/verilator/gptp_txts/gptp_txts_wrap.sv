@@ -58,6 +58,14 @@ module gptp_txts_wrap #(
     parameter int unsigned ETH_TICK_NS_P = 8,
     //! transmit clocks one octet holds at the observer's seam
     parameter int unsigned ETH_CYC_PER_OCTET_P = 1,
+    //! #1032: the AX7101's GMII/MII chain (GPTP_TXTS_SWITCH), its plane and
+    //! observer armed to switch (SWITCH_P) and the bus at MII (MII_P)
+    parameter bit          SWITCH_P = 1'b0,
+    parameter bit          MII_P    = 1'b0,
+    //! #1032: the egress latency the plane adds at each shape, nonzero on the
+    //! switching runs so a pair applied from the wrong shape moves the bias
+    parameter int unsigned EGRESS_LAT_NS_P     = 0,
+    parameter int unsigned EGRESS_LAT_MII_NS_P = 0,
     //! the guard's settle, scaled so a bench can afford a whole episode.
     //! Everything else about the guard is the product's.
     parameter int unsigned SETTLE_CYC_C = 1024
@@ -90,6 +98,12 @@ module gptp_txts_wrap #(
     input  wire linkg_freeze_i,
     input  wire cfg_mac_reinit_i,
     input  wire eth_alive_i,
+    input  wire [1:0] speed_i,
+    input  wire full_duplex_i,
+    output wire mode_link_up_o,
+    output wire rx_stamp_valid_o,
+    output wire [63:0] rx_stamp_o,
+    output wire mode_mii_o,
 
     //! the PHC's own controls, driven into the real counter
     input  wire        phc_en_i,
@@ -205,6 +219,28 @@ module gptp_txts_wrap #(
   );
 
   logic        linkg_reinit_w, linkg_eth_rst_w;
+  wire mode_req_w, mode_grant_w, mode_rst_w, mode_reinit_w;
+`ifdef GPTP_TXTS_SWITCH
+  wire selected_mii_w, request_sys_w;
+  logic [1:0] request_dp_r, grant_sys_r, busy_sys_r;
+  always_ff @(posedge dp_clk_i) request_dp_r <= {request_dp_r[0], request_sys_w};
+  always_ff @(posedge sys_clk_i) begin
+    grant_sys_r <= {grant_sys_r[0], mode_grant_w};
+    busy_sys_r <= {busy_sys_r[0], linkg_reinit_w};
+  end
+  mac_mode u_mode (
+    .sys_clk(sys_clk_i), .sys_rst(~sys_rst_n), .link_up(1'b1),
+    .speed(speed_i), .full_duplex(full_duplex_i), .grant(grant_sys_r[1]), .busy(busy_sys_r[1]),
+    .mii(selected_mii_w), .mode_rst(mode_rst_w), .mode_reinit(mode_reinit_w),
+    .guard_request(request_sys_w), .link_up_o(mode_link_up_o)
+  );
+  assign mode_req_w = request_dp_r[1];
+  assign mode_mii_o = MII_P | selected_mii_w;
+`else
+  assign mode_req_w = 1'b0;
+  assign mode_mii_o = MII_P;
+  assign mode_link_up_o = 1'b0;
+`endif
   logic        epi_start_w, epi_done_w, epi_busy_w, recov_req_w;
   logic        rec_v_w, rec_kind_w, rec_abort_w;
   logic [11:0] rec_oidx_w;
@@ -214,16 +250,31 @@ module gptp_txts_wrap #(
   logic        seal_req_w, seal_ack_w;
   logic  [3:0] seal_gen_w;
 
+  logic [1:0] applied_mii_r;
+  always_ff @(posedge dp_clk_i) begin
+    if (!dp_rst_n) applied_mii_r <= '0;
+    else applied_mii_r <= {applied_mii_r[0], mode_mii_o};
+  end
+
+  logic [1:0] link_dp_r;
+  always_ff @(posedge dp_clk_i) link_dp_r <= {link_dp_r[0], mode_link_up_o};
+
   KL_gptp_shadow #(
+      .INGRESS_LAT_NS_P (656),
+      .INGRESS_LAT_MII_NS_P (1702),
       .TDATA_WIDTH_P (64),
       .CLK_HZ_P      (CLK_HZ_P),
       .UCODE_HEX_P   (UCODE_HEX_P),
       .PHC_TICK_NS_P (PHC_TICK_NS_P),
       .ETH_TICK_NS_P (ETH_TICK_NS_P),
-      .ETH_CYC_PER_OCTET_P (ETH_CYC_PER_OCTET_P)
+      .ETH_CYC_PER_OCTET_P (ETH_CYC_PER_OCTET_P),
+      .MII_SWITCH_P  (SWITCH_P),
+      .EGRESS_LAT_NS_P     (EGRESS_LAT_NS_P),
+      .EGRESS_LAT_MII_NS_P (EGRESS_LAT_MII_NS_P)
   ) u_shadow (
       .clk_i            (dp_clk_i),
       .rst_n            (dp_rst_n),
+      .mii_i           (applied_mii_r[1]),
       .rx_tdata_i       (rx_tdata_i),
       .rx_tkeep_i       (rx_tkeep_i),
       .rx_tvalid_i      (rx_tvalid_i),
@@ -262,9 +313,11 @@ module gptp_txts_wrap #(
       .epi_busy_i       (epi_busy_w),
       .epi_dis_i        (linkg_dis_i),
       .recov_req_o      (recov_req_w),
-      //! this wrapper's link stays up: the portEnabled edges (FPGA-gPTP
-      //! #94) are the donor suite's and the milan_dp gptp leg's to drive
-      .port_enabled_i   (1'b1),
+      //! without SWITCH_P the port stays enabled: the portEnabled edges
+      //! (FPGA-gPTP #94) are the donor suite's and the milan_dp gptp leg's
+      //! to drive. With SWITCH_P it follows the mode controller's link,
+      //! synchronised into this clock (link_dp_r), down through each switch
+      .port_enabled_i   (!SWITCH_P || link_dp_r[1]),
       .pub_gm_id_o      (),
       .pub_parent_id_o  (),
       .pub_flags_o      (pub_flags_o),
@@ -281,8 +334,8 @@ module gptp_txts_wrap #(
       .dbg_ev_drop_o    (dbg_ev_drop_o),
       .dbg_busy_o       (dbg_busy_o),
       .dbg_rx_ts_o      (),
-      .dbg_tspush_v_o   (),
-      .dbg_tspush_o     (),
+      .dbg_tspush_v_o   (rx_stamp_valid_o),
+      .dbg_tspush_o     (rx_stamp_o),
       .dbg_tspop_v_o    (),
       .dbg_txts_lost_o  (dbg_txts_lost_o),
       .dbg_txts_disc_o  (dbg_txts_disc_o),
@@ -319,7 +372,8 @@ module gptp_txts_wrap #(
   logic  [7:0] mrg_tkeep_w;
   logic        mrg_tvalid_w, mrg_tlast_w, mrg_tready_w;
 
-  adp_tx_arbiter #(.DATA_WIDTH(64), .TO_LOG2_P(16)) u_merge (
+  adp_tx_arbiter #(.DATA_WIDTH(64), .TO_LOG2_P(16), .DRAIN_ABORT_P(SWITCH_P)) u_merge (
+      .recovery_i   (SWITCH_P && linkg_reinit_w),
       .clk_i        (dp_clk_i),
       .rst_n        (dp_rst_n),
       .s_data_tdata (bg_tdata_i),
@@ -356,7 +410,13 @@ module gptp_txts_wrap #(
   logic maceth_tx_rst_w;
   logic phy_sink_r_w;
 
-`ifdef GPTP_TXTS_MII
+`ifdef GPTP_TXTS_SWITCH
+  mac_tx_chain_gmii_mii u_mac (
+      .mii            (mode_mii_o),
+      .mode_rst       (mode_rst_w),
+      .mode_reinit    (mode_reinit_w),
+      .tx_discard     (),
+`elsif GPTP_TXTS_MII
   mac_tx_chain_mii u_mac (
 `else
   mac_tx_chain u_mac (
@@ -400,10 +460,12 @@ module gptp_txts_wrap #(
       .TAG_OCTET_HI_P   (52),
       .TAG_OCTET_LO_P   (53),
       .ETH_CYC_PER_OCTET_P (ETH_CYC_PER_OCTET_P),
-      .TXTS_DELTA_EXP_P (45 * ETH_CYC_PER_OCTET_P)
+      .TXTS_DELTA_EXP_P (45 * ETH_CYC_PER_OCTET_P),
+      .MII_SWITCH_P     (SWITCH_P)
   ) u_launch (
       .eth_clk_i     (eth_clk_i),
       .eth_rst_n     (~maceth_tx_rst_w & ~obs_rst_i),
+      .mii_i         (mode_mii_o),
       .gmii_tvalid_i (obs_valid_w),
       .gmii_tready_i (phy_sink_r_w),
       .gmii_tdata_i  (phy_sink_d_o),
@@ -442,6 +504,8 @@ module gptp_txts_wrap #(
       .act_tgl_i    (1'b0),
       .dis_i        (linkg_dis_i),
       .freeze_i     (linkg_freeze_i),
+      .mode_hold_i  (mode_req_w),
+      .mode_grant_o (mode_grant_w),
       .man_reinit_i (cfg_mac_reinit_i | recov_req_w),
       .reinit_o     (linkg_reinit_w),
       .eth_rst_o    (linkg_eth_rst_w),

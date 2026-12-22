@@ -10,6 +10,47 @@ proc kl_quasi_static_constraints {} {
     puts "CONSTRAINTS: quasi_static cells=[llength $cells] setup=4 hold=3"
 }
 
+proc kl_mii_output_ports {index} {
+    set ports {}
+    foreach pin {tx_data[0] tx_data[1] tx_data[2] tx_data[3] tx_en} {
+        set name eth${index}_$pin
+        set port [get_ports $name]
+        if {[llength $port] != 1} {error "expected one MII output $name"}
+        lappend ports {*}$port
+    }
+    return $ports
+}
+
+# On the routed design, require paths launched by the PHY's TX_CLK for
+# both timing checks on each output. A clock group or false path can
+# suppress analysis even when the pin carries an output delay.
+proc kl_check_mii_paths {index} {
+    set clock [get_clocks -of_objects [get_ports eth_clocks${index}_tx]]
+    foreach port [kl_mii_output_ports $index] {
+        foreach kind {min max} {
+            set path [get_timing_paths -quiet -from $clock -to $port -delay_type $kind]
+            if {![llength $path]} {error "missing $kind MII TX_CLK path to $port"}
+            set slack [get_property SLACK $path]
+            if {![string is double -strict $slack] || $slack < 0} {
+                error "MII $kind slack $slack from TX_CLK to $port"
+            }
+        }
+    }
+}
+
+# PHY TX_CLK pin -> FPGA clock pin -> FPGA output pin -> PHY data pin.
+# Both AX7101 ports use the board-flight allocations in GMII_MII_MODE.md.
+proc kl_mii_output_delays {index} {
+    set clock [get_clocks -of_objects [get_ports eth_clocks${index}_tx]]
+    if {[llength $clock] != 1} {error "expected one MII TX_CLK on interface $index"}
+    set ports [kl_mii_output_ports $index]
+    set clock_flight_max 1.0
+    set data_flight_max 1.0
+    set max_delay [expr {40.0 - 25.0 + 1.0 + $clock_flight_max + $data_flight_max}]
+    set_output_delay -clock $clock -max $max_delay $ports
+    set_output_delay -clock $clock -min -1.000 $ports
+}
+
 proc kl_net_clock {name} {
     set clocks [get_clocks -of_objects [get_nets $name]]
     if {[llength $clocks] != 1} {
@@ -58,10 +99,15 @@ proc kl_servo_reset_sync_constraints {milan_net} {
     puts "CONSTRAINTS: servo reset synchronizer from=$src to=$dst cut=$pin"
 }
 
-proc milan_eth_constraints {eth_port part_nets other_nets} {
-    set eth [get_clocks -of_objects [get_ports $eth_port]]
-    if {[llength $eth] != 1} {
-        error "CONSTRAINTS: expected one clock on port $eth_port, got $eth"
+proc milan_eth_constraints {eth_ports part_nets other_nets} {
+    # One clock a port: RXC, and TX_CLK where it clocks the transmit domain too (#1032)
+    set eth {}
+    foreach eth_port $eth_ports {
+        set clock [get_clocks -of_objects [get_ports $eth_port]]
+        if {[llength $clock] != 1} {
+            error "CONSTRAINTS: expected one clock on port $eth_port, got $clock"
+        }
+        lappend eth $clock
     }
     set part {}
     foreach net $part_nets {lappend part [kl_net_clock $net]}
@@ -74,10 +120,15 @@ proc milan_eth_constraints {eth_port part_nets other_nets} {
     set eth_mr {}; set part_mr {}; set other_mr {}
     foreach cell [get_cells -hierarchical -quiet -filter {mr_ff == TRUE}] {
         set clocks [get_clocks -of_objects [get_pins -of_objects $cell -filter {IS_CLOCK == 1}]]
-        if {[llength $clocks] != 1} {
+        # a transmit-domain register under the GMII/MII PHY sees RXC and TX_CLK, both Ethernet clocks
+        set all_eth [expr {[llength $clocks] > 0}]
+        foreach clock $clocks {
+            if {$clock ni $eth} {set all_eth 0}
+        }
+        if {!$all_eth && [llength $clocks] != 1} {
             error "CONSTRAINTS: expected one MultiReg clock for $cell, got $clocks"
         }
-        if {$clocks in $eth} {
+        if {$all_eth} {
             lappend eth_mr $cell
         } elseif {$clocks in $part} {
             lappend part_mr $cell

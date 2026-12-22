@@ -150,8 +150,8 @@ _CSR, CDC, RMON, utilities_
 | ✅ `tx_ifg_gasket` | `common/tx_ifg_gasket.sv` | `ifg` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | ✅ `milan_csr` | `common/csr/milan_csr.sv` | `csr` · `milan_dp` · `milan_dp_mclk` · ➰capture_coherence,milan_dp_render | -- |
 | ✅ `KL_mac_rmon_events` | `common/eth_event_counter/KL_mac_rmon_events.sv` | `mac_rmon` | -- |
-| ✅ `ethernet_events` | `common/eth_event_counter/ethernet_events.sv` | `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
-| ✅ `event_counter` | `common/eth_event_counter/event_counter.sv` | `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
+| ✅ `ethernet_events` | `common/eth_event_counter/ethernet_events.sv` | `gptp_txts` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
+| ✅ `event_counter` | `common/eth_event_counter/event_counter.sv` | `gptp_txts` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 
 ## Milan integration
 
@@ -174,6 +174,6 @@ _datapath + top wrappers_
 | ✅ `KL_nvm_backend` | `milan/KL_nvm_backend.sv` | `milan_dp` · `nvm_backend` · `nvm_cosim` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | ✅ `KL_pp_maap_shim` | `milan/KL_pp_maap_shim.sv` | `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | ✅ `KL_pp_shadow` | `milan/KL_pp_shadow.sv` | `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | 34.3, 34.4 |
-| ✅ `KL_reboot_ctrl` | `milan/KL_reboot_ctrl.sv` | `milan_dp` · `reboot_ctrl` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
+| ✅ `KL_reboot_ctrl` | `milan/KL_reboot_ctrl.sv` | `gptp_txts` · `milan_dp` · `reboot_ctrl` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | ✅ `milan_datapath` | `milan/milan_datapath.sv` | `capture_coherence` · `milan_dp` · `milan_dp_mclk` · `milan_dp_render` | 34.4, 35.2.2.8.4, 35.2.7, 4.3.3.2 |
 

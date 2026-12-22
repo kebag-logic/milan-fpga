@@ -102,8 +102,9 @@ MUTANTS = (
            "\t\t(void)acmp_rx(&m->acmp, m->kept.interface, m->kept.frame, m->kept.len);\n\t\tm->kept.len = 0u;",
            "acmp", "AcmpMailbox.K2ABindDeclinedAtTheFullSetWaitsForTwoSlotsAndLosesNoProbe",
            "K2 offered again after the first send, one slot free: declined again and still kept"),
+    # the kept command carried across the start's clear, whatever field follows it (#665 seats the core last)
     Mutant("acmp-kept-survives-a-start", "acmp/acmp_mbx.c", "\tmemset(m, 0, sizeof *m);",
-           "\tmemset(m, 0, sizeof *m - sizeof m->kept);",
+           "\tstruct acmp_mbx_kept kept = m->kept;\n\tmemset(m, 0, sizeof *m);\n\tm->kept = kept;",
            "acmp", "AcmpMailbox.K3AStartDropsTheKeptCommand", "K3 a start keeps no command from the run before"),
     # the redelivery (tsn-c-stack PORTING "ACMP owed bound"): the waiting records after the kept one
     Mutant("acmp-redelivery-takes-no-waiting-record", "acmp/acmp_mbx.c",

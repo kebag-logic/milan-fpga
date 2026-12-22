@@ -37,7 +37,6 @@ struct maap_mbx_if {
 
 struct maap_mbx {
 	struct maap_ports ports;
-	struct maap_mbx_if ifs[MBX_N_IF];
 	maap_allocation_fn allocation;
 	void *allocation_ctx;
 	uint32_t foreign_if;
@@ -53,6 +52,9 @@ struct maap_mbx {
 	uint16_t sid_written;
 	uint16_t sid_wait[MBX_N_IF];
 	uint8_t sid_half;
+	// The interfaces last, so the fields above sit within a load's reach of the adapter's address with two
+	// interfaces (#665: the 8x8 platform images' ledger).
+	struct maap_mbx_if ifs[MBX_N_IF];
 };
 
 // Bind the declaration owner before attaching the adapter. No owner means

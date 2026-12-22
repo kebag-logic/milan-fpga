@@ -55,10 +55,11 @@ def scripts_run(run: str) -> set[str]:
         r"\b(?:python3|bash|sh)\s+(?:-\S+\s+)*([\w./-]+\.(?:py|sh))\b", run) if not path.startswith("/")}
 
 
-def verdict_exit(job: dict, results: dict[str, str]) -> int:
-    """Run the fast verdict's own script with every needed job's result."""
+def verdict_exit(job: dict, results: dict[str, str], rtl: str = "true") -> int:
+    """Run the fast verdict's own script with every needed job's result and the selector's published answer."""
     step = named_step(job, FAST_VERDICT_STEP)
-    env = {name: results.get(value.removeprefix("${{ needs.").removesuffix(".result }}"), "success")
+    env = {name: rtl if value == "${{ needs.changes.outputs.rtl }}" else
+           results.get(value.removeprefix("${{ needs.").removesuffix(".result }}"), "success")
            for name, value in step["env"].items()}
     return subprocess.run(["bash", "-c", step["run"]], env={**os.environ, **env}, check=False,
                           capture_output=True, text=True).returncode
@@ -119,8 +120,9 @@ def fast_tool_findings(template: dict, generated: dict) -> list[str]:
             or restores[0]["with"] != {"path": cache["with"]["path"], "key": key, "fail-on-cache-miss": True}
             or consumer["steps"].index(restores[0]) > install):
         findings.append("yosys-elaboration does not restore exactly the tool tree before its version proof")
-    if FAST_TOOL_JOB not in aggregate["needs"] or verdict_exit(aggregate, {FAST_TOOL_JOB: "failure",
-                                                                         FAST_TOOL_CONSUMER: "skipped"}) == 0:
+    # Under the scope that excuses the skipped consumer, only the tool job's own result can refuse.
+    if FAST_TOOL_JOB not in aggregate["needs"] or verdict_exit(
+            aggregate, {FAST_TOOL_JOB: "failure", FAST_TOOL_CONSUMER: "skipped"}, "false") == 0:
         findings.append("rtl-fast verdict accepts a failed tool job")
     if verdict_exit(aggregate, {}) != 0:
         findings.append("rtl-fast verdict refuses an all-green run")
@@ -644,8 +646,9 @@ def fast_tool_controls() -> None:
     assert found == [], found
     print("Fast Yosys tool: each census leg restores the tool tree in its build's place, needs the tool job,"
           " and keeps every other step")
-    docs_only = {job_id: "skipped" for job_id in order if job_id not in ("changes", FAST_AGGREGATE)}
-    assert verdict_exit(generated["jobs"][FAST_AGGREGATE], {**docs_only, FAST_TOOL_JOB: "skipped"}) == 0, \
+    docs_only = {job_id: "skipped" for job_id in order if "if" in scheduling["jobs"][job_id]}
+    del docs_only[FAST_AGGREGATE]
+    assert verdict_exit(generated["jobs"][FAST_AGGREGATE], {**docs_only, FAST_TOOL_JOB: "skipped"}, "false") == 0, \
         "rtl-fast verdict refuses a docs-only run"
     print("Fast Yosys tool: only yosys-elaboration and the verdict change; a docs-only run stays green")
     fast_tool_planted(template, generated)

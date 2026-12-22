@@ -77,6 +77,13 @@ jobs:
           rtl="$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed-files")"
           echo "rtl=$rtl" >> "$GITHUB_OUTPUT"
           echo "RTL/tooling relevant: $rtl"
+      - name: Pre-gate the firmware boundary's programs and the coverage ratchet
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_pregate.py --selftest
+          python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files"
+        id: ci_step_3
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1638,6 +1645,7 @@ jobs:
         id: ci_step_1
       - name: Require every applicable fast gate to pass
         env:
+          CHANGES_RTL: ${{ needs.changes.outputs.rtl }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           VERILATOR_LINT_RESULT: ${{ needs.verilator-lint.result }}
           BDD_CONFORMANCE_RESULT: ${{ needs.bdd-conformance.result }}
@@ -1656,6 +1664,12 @@ jobs:
         run: |
           set -euo pipefail
           bad=0
+          docs_only=false
+          case "$CHANGES_RTL" in
+            true) ;;
+            false) docs_only=true ;;
+            *) echo "changes published no valid rtl answer: '$CHANGES_RTL'" >&2; bad=1 ;;
+          esac
           for pair in \
             "changes:$CHANGES_RESULT" \
             "verilator-lint:$VERILATOR_LINT_RESULT" \
@@ -1675,8 +1689,10 @@ jobs:
             name="${pair%%:*}"
             result="${pair#*:}"
             printf '%-24s %s\n' "$name" "$result"
-            case "$result" in
-              success|skipped) ;;
+            case "$name:$result:$docs_only" in
+              *:success:*) ;;
+              changes:*|bdd-conformance:*) bad=1 ;;
+              *:skipped:true) ;;
               *) bad=1 ;;
             esac
           done
@@ -1781,85 +1797,6 @@ jobs:
           path: ${{ runner.temp }}/ci-manifest.json
           if-no-files-found: error
           retention-days: 3
-  ci-fail-fast:
-    name: Fail fast across this head
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
-      == github.repository) }}
-    permissions:
-      contents: read
-      actions: write
-    outputs:
-      observer_only_error: ${{ steps.ci_observe.outputs.observer_error == 'true' && steps.ci_record.outcome
-        == 'success' && steps.ci_upload.outcome == 'success' }}
-    steps:
-      - uses: actions/checkout@v4
-        id: ci_step_0
-        name: Run actions/checkout@v4
-      - name: Set CPU-derived job budgets
-        run: |
-          set -euo pipefail
-          cpus="$(nproc)"
-          test "$cpus" -gt 0
-          campaign=$(( cpus < 4 ? cpus : 4 ))
-          simulations=$(( cpus < 4 ? cpus : 4 ))
-          tool_build=$(( cpus < 8 ? cpus : 8 ))
-          {
-            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
-            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
-            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
-            printf 'VERILATOR_JOBS=%s\n' "$cpus"
-            printf 'SIM_JOBS=%s\n' "$simulations"
-            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
-          } >> "$GITHUB_ENV"
-        id: ci_step_1
-      - name: Observe the first failed job
-        id: ci_observe
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_JOBS: '["bdd-conformance","changes","Collect CI manifest","firmware-aecp-mutants (0)","firmware-aecp-mutants
-            (1)","firmware-boundary","firmware-boundary-capture (0)","firmware-boundary-capture (1)","firmware-control-mutants
-            (0)","firmware-control-mutants (1)","firmware-control-mutants (2)","firmware-control-mutants
-            (3)","firmware-srp-mutants (0)","firmware-srp-mutants (1)","firmware-unit (0)","firmware-unit
-            (1)","firmware-unit (2)","firmware-verilator","publication-census","publication-census-legs
-            (0)","publication-census-legs (1)","publication-census-legs (2)","publication-census-legs
-            (3)","publication-census-legs (4)","rtl-fast","split-cdc","verilator-lint","yosys-elaboration","Prepare
-            pinned Yosys"]'
-          SKIPPED_MATRICES: '{"publication-census-legs":["publication-census-legs (0)","publication-census-legs
-            (1)","publication-census-legs (2)","publication-census-legs (3)","publication-census-legs
-            (4)"],"firmware-unit":["firmware-unit (0)","firmware-unit (1)","firmware-unit (2)"],"firmware-control-mutants":["firmware-control-mutants
-            (0)","firmware-control-mutants (1)","firmware-control-mutants (2)","firmware-control-mutants
-            (3)"],"firmware-aecp-mutants":["firmware-aecp-mutants (0)","firmware-aecp-mutants (1)"],"firmware-srp-mutants":["firmware-srp-mutants
-            (0)","firmware-srp-mutants (1)"],"firmware-boundary-capture":["firmware-boundary-capture (0)","firmware-boundary-capture
-            (1)"]}'
-        run: |
-          python3 scripts/ci_fail_fast.py watch
-      - name: Cancel this run and sibling workflows
-        if: ${{ failure() && steps.ci_observe.outputs.observer_error != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/ci_fail_fast.py cancel
-        id: ci_step_3
-      - name: Record actual job execution
-        id: ci_record
-        if: ${{ always() }}
-        env:
-          CI_STEP_RESULTS: ${{ toJSON(steps) }}
-          CI_JOB_RESULT: ${{ job.status }}
-          CI_MATRIX: ${{ toJSON(matrix) }}
-        run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job ci-fail-fast --output "$RUNNER_TEMP/job-evidence.json"
-      - name: Upload actual job execution
-        id: ci_upload
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-evidence-rtl-fast-ci-fail-fast-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
-          if-no-files-found: error
-          retention-days: 3
   ci-cancel-tail:
     name: Cancel late CI failures
     runs-on: ubuntu-24.04
@@ -1867,7 +1804,22 @@ jobs:
     if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
       == github.repository)) }}
     needs:
-      - ci-fail-fast
+      - changes
+      - verilator-lint
+      - bdd-conformance
+      - yosys-tool
+      - yosys-elaboration
+      - publication-census-legs
+      - publication-census
+      - split-cdc
+      - firmware-unit
+      - firmware-control-mutants
+      - firmware-aecp-mutants
+      - firmware-srp-mutants
+      - firmware-boundary-capture
+      - firmware-boundary
+      - firmware-verilator
+      - rtl-fast
       - ci-manifest
     permissions:
       contents: read
@@ -1896,7 +1848,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_TAIL_NEEDS: ${{ toJSON(needs) }}
         run: |
-          python3 scripts/ci_fail_fast.py tail
+          python3 scripts/ci_fail_fast.py
 'on':
   push:
     branches:

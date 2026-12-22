@@ -100,6 +100,16 @@ static void monitor(struct aecp *a, struct aecp_registration *r)
 
 // Big-endian header fields in 32-bit arithmetic: wire_put_be shifts its
 // value as 64 bits, a runtime call a byte on RV32I (#665).
+uint32_t aecp_get32(const uint8_t *p)
+{
+	return wire_be32(p);
+}
+
+uint64_t aecp_get64(const uint8_t *p)
+{
+	return wire_be64(p);
+}
+
 void aecp_put16(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 8);
@@ -182,6 +192,14 @@ static void arm(struct aecp *a)
 {
 	bool armed = a->locked || a->start_pending;
 	uint32_t deadline = a->start_pending ? a->start_deadline : a->lock_deadline;
+	if (a->local_identify && (!armed || due(deadline, a->wait_deadline))) {
+		deadline = a->wait_deadline;
+		armed = true;
+	}
+	if (!a->local_identify && a->identify_timer.armed && (!armed || due(deadline, a->identify_timer.deadline))) {
+		deadline = a->identify_timer.deadline;
+		armed = true;
+	}
 	for (unsigned i = 0; i < a->cfg.interfaces; ++i) {
 		for (unsigned n = 0; (a->used[i] >> n) != 0u; ++n) {
 			struct aecp_registration *r = &a->registry[i][n];
@@ -291,6 +309,57 @@ bool aecp_ready(struct aecp *a)
 	       (a->owed_count == 0u || a->owed_count < a->cfg.owed_slots) && a->reboot == 0u;
 }
 
+// IEEE 1722.1-2021 7.2.22: reset_time is uint32 microseconds. Round up to
+// the owner's millisecond clock; zero retains the untimed firmware behavior.
+// The owner's timer takes the deadline at the next arm(), once the response
+// that set it is built: the receive's, or the local toggle's. The deadline
+// counts from the time their entry read: a clock read here would come while
+// the response is built, which the clock port may not see.
+void aecp_identify_set(struct aecp *a, struct aecp_descriptor *d, uint16_t index, uint8_t value)
+{
+	_Static_assert(sizeof a->identify_timer <= sizeof a->keep[0].was, "IDENTIFY timer rollback slot");
+	aecp_keep(a, &a->identify_timer, sizeof a->identify_timer);
+	uint32_t us = wire_be32(d->value + 90u);
+	a->identify_timer.armed = value != 0u && us != 0u;
+	a->identify_timer.index = index;
+	a->identify_timer.deadline = a->now + us / 1000u + (us % 1000u != 0u);
+	if (a->identify != value) {
+		aecp_keep(a, &a->identify, 1u);
+		aecp_keep(a, d->value + AECP_IDENTIFY_VALUE_OFFSET, 1u);
+		a->identify = value;
+		d->value[AECP_IDENTIFY_VALUE_OFFSET] = value;
+		aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, index);
+	}
+}
+
+// IEEE 1722.1-2021 7.3.4 / CONTROL_IDENTIFY, Milan v1.2 5.3.12,
+// 5.4.5.2: local changes use the same SET_CONTROL unsolicited fan-out.
+bool aecp_identify_toggle(struct aecp *a, uint16_t index)
+{
+	if (!aecp_ready(a) || a->waiting || a->start_pending || a->unlocked || !applied(a)) {
+		return false;
+	}
+	struct aecp_descriptor *d = aecp_find(a, a->configuration, 26u, index);
+	if (d == NULL || !aecp_is_identify(d)) {
+		return false;
+	}
+	(void)now(a);
+	a->kept = 0;
+	aecp_identify_set(a, d, index, a->identify == 0u ? 255u : 0u);
+	header(a, 0, 0, a->cfg.entity_id, 0, 0, 0x18u, 1u);
+	aecp_put16(a->response + 38, 26u);
+	aecp_put16(a->response + 40, index);
+	a->response[42] = a->identify;
+	finish(a, AECP_SUCCESS, 5u);
+	a->response_owed = false; // no fictitious controller, no solicited response
+	a->requester = 0;
+	// Use the command's 100 ms apply budget so a silent face cannot hold AECP transmit indefinitely.
+	a->wait_deadline = a->now + AECP_WAIT_MS;
+	a->local_identify = true;
+	arm(a);
+	return true;
+}
+
 bool aecp_reboot_due(struct aecp *a)
 {
 	return aecp_enter(a) && a->reboot == 2u && (uint32_t)(a->tx_done - a->reboot_end) < 0x80000000u;
@@ -348,7 +417,9 @@ unsigned aecp_registry_command(struct aecp *a, unsigned interface, uint16_t cmd,
 
 static bool probe_reply(struct aecp *a, unsigned interface, const uint8_t *p)
 {
-	if ((wire_be16(p + 22) & 0xbfffu) != 3u || wire_be64(p + 12) != a->cfg.entity_id) {
+	// a solicited CONTROLLER_AVAILABLE response: the u bit clear and the 15-bit command_type 3 (IEEE 1722.1-2021
+	// 9.2.1.2; #891)
+	if (wire_be16(p + 22) != 3u || wire_be64(p + 12) != a->cfg.entity_id) {
 		return false;
 	}
 	for (unsigned n = 0; (a->used[interface] >> n) != 0u; ++n) {
@@ -371,8 +442,11 @@ static void mvu(struct aecp *a, const uint8_t *p, size_t bytes)
 		unsigned cmd = (unsigned)wire_be16(p + 28) & 0x7fffu;
 		a->response[42] &= 0x7fu;
 		if (cmd == 0u) {
+			// GET_MILAN_INFO (Milan v1.2 5.4.4.1, Figure 5.4): protocol_version 1, features_flags,
+			// certification_version 0
 			memset(a->response + 44, 0, 14u);
 			aecp_put32(a->response + 46, 1u);
+			aecp_put32(a->response + 50, a->cfg.maps_while_running ? AECP_TALKER_MAPS_WHILE_RUNNING : 0u);
 			body = 20u;
 			status = 0u;
 		} else if (cmd == 1u || cmd == 2u) {
@@ -466,7 +540,8 @@ void aecp_rx(struct aecp *a, unsigned interface, const uint8_t *frame, size_t le
 			monitor(a, r);
 		}
 	}
-	uint16_t cmd = (uint16_t)(wire_be16(p + 22) & 0x3fffu);
+	// the 15-bit command_type after the u bit (IEEE 1722.1-2021 9.2.1.2; #891)
+	uint16_t cmd = (uint16_t)(wire_be16(p + 22) & 0x7fffu);
 	uint64_t source = ((uint64_t)wire_be32(frame + 6) << 16) | wire_be16(frame + 10);
 	header(a, interface, source, a->cfg.entity_id, a->requester, (uint16_t)wire_be16(p + 20), cmd, msg + 1u);
 	// While a change waits, the platform has not applied every change, or an
@@ -946,6 +1021,17 @@ bool aecp_poll(struct aecp *a)
 		}
 		aecp_start_done(a, false, false);
 	}
+	if (a->local_identify) {
+		if (!applied(a)) {
+			if (!due(a->now, a->wait_deadline)) {
+				return true;
+			}
+			swap(a);
+			aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, a->noted_index);
+			a->notify = false;
+		}
+		a->local_identify = false;
+	}
 	if (transmit(a, true)) {
 		return true;
 	}
@@ -985,6 +1071,14 @@ bool aecp_poll(struct aecp *a)
 			a->reboot = 2u;
 		}
 		return false;
+	}
+	// Expiry is a local state change: the existing toggle waits for face/egress
+	// availability and sends SET_CONTROL to every registered controller.
+	if (a->identify_timer.armed && due(a->now, a->identify_timer.deadline)) {
+		if (aecp_identify_toggle(a, a->identify_timer.index)) {
+			return true;
+		}
+		a->identify_timer.deadline = a->now + 1u; // retry next tick while the face is busy
 	}
 	bool pending = asynchronous(a);
 	arm(a);

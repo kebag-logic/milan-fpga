@@ -171,6 +171,8 @@ OUTSIDE = {
     "scripts/ci_fast_legs_selftest.py": "proves the fast workflow's campaign and census legs (#1008) against the "
                                         "driver's dispatch with every campaign stood in for; it compiles nothing",
     "scripts/ci_scope.py": "selects the CI scope from the paths a change touches; it compiles nothing",
+    "scripts/ci_pregate.py": "the fast pre-gate: reads this list and the coverage ratchet against the checkout's "
+                             "text; it compiles nothing",
     "sw/firmware/ctrl/adp/adp_entity.py": "writes the ADP shape header; it compiles nothing",
     "sw/firmware/ctrl/test/ctrl_mutant.py": "the campaign tables' record of one defect; it compiles nothing",
     "sw/firmware/ctrl/test/ctrl_hot.py": "compares the split link script's hot list with its recorded order and "
@@ -188,6 +190,8 @@ OUTSIDE = {
                                                     "compiles nothing",
     "sw/firmware/ctrl/test/srp_link_mutants.py": "SRP's link level's planted defects (#973), which the SRP campaign "
                                                  "(srp_mutants.py) plants; it compiles nothing",
+    "sw/firmware/ctrl/test/srp_snapshot_mutants.py": "the SRP snapshot's and reclaim's planted defects (#665), which "
+                                                     "the SRP campaign (srp_mutants.py) plants; it compiles nothing",
     "sw/firmware/ctrl/plat/ctrl_plat_gen.py": "writes the split platform's policy and bus map headers (#665 S3); it "
                                               "compiles nothing",
     "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job can run (the "
@@ -231,6 +235,15 @@ OUTSIDE = {
                                                    "source",
     "sw/firmware/ctrl/test/test_ctrl_firmware_shards.py": "proves the control gate's four-job dispatch (#716) with "
                                                           "every arm and campaign a stand-in; it compiles nothing",
+    # the end-station builder and its gates (#983's host profile names the firmware's host program and generators)
+    "sw/builder/endstation_builder.py": "derives a config's SoC arguments, descriptors and headers; it names the "
+                                        "firmware's host program and generators in its host profile's text, and "
+                                        "runs only the gPTP microcode generator; it compiles nothing",
+    "sw/builder/test_builder.py": "the end-station builder's gates: they compile milan_baremetal.c and copies of it "
+                                  "(the RV32 compiler's or the host's) and gate 41's shape probe, a program written "
+                                  "outside the checkout that reads ctrl_loop.h, mbx.h, mbx_contract.h and "
+                                  "ctrl_loop_host.h with srp_entity.py's shape header; they run the firmware's "
+                                  "generators and compile no firmware or stack source",
     "sw/mailbox/gen_mailbox.py": "writes the mailbox contract; it compiles nothing",
     "sw/mailbox/mailbox_emit.py": "writes the mailbox contract's text; it compiles nothing",
     "sw/mailbox/publication_census.py": "counts the datapath's reads of the mailbox's publication block in the "
@@ -451,6 +464,41 @@ class Scope:
         return needs == self.only if self.only else needs not in self.without
 
 
+def found_builders(scope: Scope, planted: dict[Path, str] | None = None,
+                   known: tuple[Builder, ...] = BUILDERS) -> list[tuple[str, bool]]:
+    """Each builder found by text that `known`, OUTSIDE and SUITES do not name and that does not run under a builder
+    the run leaves out (PART_OF), by name, with whether it is a program PART_OF does not list either. Such a program
+    is refused whatever a capture holds (unlisted_programs); any other must have compiled in the capture (held). A run
+    that judges only the builders that need one thing (`only`) leaves this cross-check to the run that holds the
+    firmware builders, so it finds none."""
+    if scope.only:
+        return []
+    out = {b.path for b in scope.left_out()}
+    names = {b.path for b in known}
+    found = []
+    for path, text in builder_texts(planted).items():
+        name = rel(path)
+        if name in names or name in OUTSIDE or name in SUITES or PART_OF.get(name) in out:
+            continue
+        found.append((name, program(path, text) and name not in PART_OF))
+    return found
+
+
+def unlisted_program_reason(name: str) -> str:
+    """Why the gate refuses a program found by text that none of its lists name."""
+    return (f"{name} names the firmware's tree and is a program, and is neither a known builder "
+            "(ctrl_configs.BUILDERS) nor listed as one that runs under another (PART_OF), compiles "
+            "none of the firmware's (OUTSIDE) or compiles only in a suite (SUITES)")
+
+
+def unlisted_programs(scope: Scope, planted: dict[Path, str] | None = None,
+                      known: tuple[Builder, ...] = BUILDERS) -> list[str]:
+    """The reason held refuses each program found by text that none of the lists name. It reads the checkout's
+    text alone, so the fast pre-gate (scripts/ci_pregate.py) reports these refusals minutes into a run, before any
+    capture exists; held still judges them, with the same scope and lists, after the captures."""
+    return [unlisted_program_reason(name) for name, refused in found_builders(scope, planted, known) if refused]
+
+
 def held(capture: Capture, scope: Scope, planted: dict[Path, str] | None = None,
          trees: tuple[Path, ...] = (ROOT,), own: Capture | None = None, known: tuple[Builder, ...] = BUILDERS) -> None:
     """Refuse, by name, a known builder (`known`: BUILDERS, but for a control) the capture holds no invocation of
@@ -461,18 +509,12 @@ def held(capture: Capture, scope: Scope, planted: dict[Path, str] | None = None,
     checkout roots judged, the checkout's and a control's copy of it, which only the control's `own` capture
     compiles)."""
     out = {b.path for b in scope.left_out()}
-    names = {b.path for b in known}
     reasons = [f"the capture holds no invocation of {b.path} from a run of its own, a builder of the firmware that "
                "compiles (its compiles under another builder's run are that one's)"
                for b in known if b.path not in out and b.path not in capture.ran]
-    for path, text in builder_texts(planted).items() if not scope.only else ():
-        name = rel(path)
-        if name in names or name in OUTSIDE or name in SUITES or PART_OF.get(name) in out:
-            continue
-        if program(path, text) and name not in PART_OF:
-            reasons.append(f"{name} names the firmware's tree and is a program, and is neither a known builder "
-                           "(ctrl_configs.BUILDERS) nor listed as one that runs under another (PART_OF), compiles "
-                           "none of the firmware's (OUTSIDE) or compiles only in a suite (SUITES)")
+    for name, refused in found_builders(scope, planted, known):
+        if refused:
+            reasons.append(unlisted_program_reason(name))
         elif name not in capture.builders:
             reasons.append(f"{name} names the firmware's tree, compiled nothing in the capture, and is neither a known "
                            "builder (ctrl_configs.BUILDERS), one whose compiles are none of the firmware's (OUTSIDE), "

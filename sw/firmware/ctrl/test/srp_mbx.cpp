@@ -2547,6 +2547,18 @@ protected:
     }
     // The time passes with no talker MRPDU: the talker's applicant is quiet.
     void quiet(unsigned ms) { advance(ms); }
+    // The Talkers an interface keeps for StreamIDs no binding holds (srp_mbx.h SRP_KEPT_TALKERS): the figure the arm
+    // states as a platform would (srp_arms.kept_figure_arms), read from the arm, not the header under test; one for
+    // each STREAM_INPUT where none is stated.
+#ifdef SRP_EXPECT_KEPT
+    static constexpr unsigned kKept=SRP_EXPECT_KEPT;
+#else
+    static constexpr unsigned kKept=CTRL_SRP_SINKS;
+#endif
+    // After every 16th of a run of offers, the time the SRP channel's ingress bucket takes to refill 16 (mbx_contract.h
+    // MBX_CH_SRP_RATE_BURST, _REFILL_MS): a run of the figure's Talkers stays within the model's rate. A run of the
+    // shape's own figure, at most 9, passes no time.
+    void pace(unsigned k) { if (k%16u==15u) advance(16u*MBX_CH_SRP_RATE_REFILL_MS); }
     // One MRPDU declaring the Talker Advertise (JoinIn) of streams 0 .. CTRL_SRP_SINKS-1, as a bridge re-declares them
     // after a link flap: one vector of them, each value its predecessor's plus one (IEEE 802.1Q-2018 35.2.2.8.4), or
     // one message each.
@@ -2645,7 +2657,7 @@ TEST_F(SrpEarlyTalker, ARegistrationMadeBeforeItsBindingIsDeclaredWithinOneTrans
 // inputs' own), as a binding's own Talker is taken whatever is kept.
 TEST_F(SrpEarlyTalker, ABindingMadeBeforeItsRegistrationIsDeclaredWithinAJoinTimeOnEveryInput) {
     settle(); advance(400);
-    for (unsigned k=0;k<CTRL_SRP_SINKS;++k) offer(talker(0x80u+k,kAdvertise,kJoinIn));
+    for (unsigned k=0;k<kKept;++k) { offer(talker(0x80u+k,kAdvertise,kJoinIn)); pace(k); }
     quiet(400);
     for (unsigned k=0;k<CTRL_SRP_SINKS;++k) {
         bind_stream(k,k); settle();
@@ -2713,16 +2725,50 @@ TEST_F(SrpEarlyTalker, AJoinInOfTheOtherKindReplacesARegistrationKeptBeforeTheBi
     }
 }
 
+// #1006 (Milan v1.2 5.4.2.10.1; IEEE 1722.1-2021 7.4.16.2): a sink holds what its stream's registrations carry for
+// GET_STREAM_INFO, each kind's AccumulatedLatency and a Talker Failed's FailureInformation (IEEE 802.1Q-2018
+// 35.2.2.8): from a registration kept before its binding, which the walk the binding owes copies, and from the
+// indication of one made or changed while it is bound. Each kind keeps its own: a Talker Failed replacing an Advertise
+// leaves the Advertise's latency as it was.
+TEST_F(SrpEarlyTalker, ASinkHoldsItsRegistrationsLatencyAndFailure) {
+    settle(); advance(400);
+    // a Talker Failed of stream s, `latency`, bridge ID 80:00:02:03:04:05:06:07 and failure code `code`
+    auto failed=[&](unsigned s, unsigned event, uint32_t latency, uint8_t code) {
+        auto f=talker(s,kFailed,event,false,latency);
+        const uint8_t id[8]={0x80,0x00,0x02,0x03,0x04,0x05,0x06,0x07};
+        std::copy(id,id+8,f.begin()+46); f[54]=code;
+        return f;
+    };
+    const uint8_t expected[SRP_FAILURE_BYTES]={0x80,0x00,0x02,0x03,0x04,0x05,0x06,0x07,4};
+    offer(talker(0,kAdvertise,kJoinIn,false,137445u)); quiet(1000);
+    expect_bound_declares(0,0,kAdvertise,"a Talker Advertise kept before the binding");
+    EXPECT_EQ(sink(0).advertise_latency,137445u)<<"a binding takes the accumulated latency of a Talker kept before it";
+    offer(talker(0,kAdvertise,kJoinIn,false,200000u)); advance(kJoinMs);
+    EXPECT_EQ(sink(0).advertise_latency,200000u)<<"a bound stream's Talker registering a new latency is taken";
+    offer(failed(0,kJoinIn,5000u,4)); advance(kJoinMs);
+    ASSERT_EQ(sink(0).registered_kinds,kFailed)<<"(the Talker Failed replaces the Advertise)";
+    EXPECT_EQ(sink(0).failed_latency,5000u)<<"a bound stream's Talker Failed: its accumulated latency";
+    EXPECT_TRUE(std::equal(expected,expected+SRP_FAILURE_BYTES,sink(0).failure_info))
+        <<"a bound stream's Talker Failed: its FailureInformation";
+    EXPECT_EQ(sink(0).advertise_latency,200000u)<<"a Talker Failed leaves the Advertise's latency as it was";
+    offer(failed(1,kJoinIn,7000u,4)); quiet(1000);
+    expect_bound_declares(1,1,kFailed,"a Talker Failed kept before the binding");
+    EXPECT_EQ(sink(1).failed_latency,7000u)
+        <<"a binding takes the accumulated latency of a Talker Failed kept before it";
+    EXPECT_TRUE(std::equal(expected,expected+SRP_FAILURE_BYTES,sink(1).failure_info))
+        <<"a binding takes the FailureInformation of a Talker Failed kept before it";
+}
+
 // A kept registration that ends holds its block until mrp_reclaim frees it, so it is counted until then, by a walk made
 // meanwhile too (a bound Talker's indication owes one) and by the count a returned block owes (return_block); once the
 // block is freed, the walk its return owes counts it no more, and another StreamID's Talker is kept in its place.
 TEST_F(SrpEarlyTalker, AKeptRegistrationThatLeftHoldsItsPlaceUntilItsBlockIsFreed) {
     settle(); advance(400);
-    const unsigned past=CTRL_SRP_SINKS, bound=CTRL_SRP_SINKS+1u;
+    const unsigned past=kKept, bound=kKept+1u;
     bind_stream(0,bound); settle();
     offer(talker(bound,kAdvertise,kJoinIn)); advance(kJoinMs);
     ASSERT_EQ(sink(0).declared,kAdvertise);
-    for (unsigned k=0;k<CTRL_SRP_SINKS;++k) offer(talker(k,kAdvertise,kJoinIn));
+    for (unsigned k=0;k<kKept;++k) { offer(talker(k,kAdvertise,kJoinIn)); pace(k); }
     quiet(400);
     const unsigned full=ctrl_pool_in_use(&pool);
     // stream 0's Talker leaves, and the bound one's registers a new accumulated latency, in one MRPDU: the walk the
@@ -2743,11 +2789,11 @@ TEST_F(SrpEarlyTalker, AKeptRegistrationThatLeftHoldsItsPlaceUntilItsBlockIsFree
 // and counted against the bound from the next receive on; a binding made again takes it.
 TEST_F(SrpEarlyTalker, AnUnboundRegistrationIsKeptAndCountedAgainstTheBound) {
     settle(); advance(400);
-    const unsigned mine=CTRL_SRP_SINKS, past=CTRL_SRP_SINKS+1u;
+    const unsigned mine=kKept, past=kKept+1u;
     bind_stream(0,mine); settle();
     offer(talker(mine,kAdvertise,kJoinIn)); advance(kJoinMs);
     ASSERT_EQ(sink(0).declared,kAdvertise);
-    for (unsigned k=1;k<CTRL_SRP_SINKS;++k) offer(talker(k,kAdvertise,kJoinIn));
+    for (unsigned k=1;k<kKept;++k) { offer(talker(k,kAdvertise,kJoinIn)); pace(k); }
     // a refresh of one kept: the count before it, owed by a block returned (return_block), sees every one kept
     // registered, so none is pending when the binding changes, and the unbinding alone owes the next count
     return_block();
@@ -2765,10 +2811,10 @@ TEST_F(SrpEarlyTalker, AnUnboundRegistrationIsKeptAndCountedAgainstTheBound) {
 // again takes it.
 TEST_F(SrpEarlyTalker, AnUnbindingAtTheBoundIsCountedPastIt) {
     settle(); advance(400);
-    const unsigned mine=CTRL_SRP_SINKS, past=CTRL_SRP_SINKS+1u;
+    const unsigned mine=kKept, past=kKept+1u;
     bind_stream(0,mine); settle();
     offer(talker(mine,kAdvertise,kJoinIn)); advance(kJoinMs);
-    for (unsigned k=0;k<CTRL_SRP_SINKS;++k) offer(talker(k,kAdvertise,kJoinIn));
+    for (unsigned k=0;k<kKept;++k) { offer(talker(k,kAdvertise,kJoinIn)); pace(k); }
     ASSERT_TRUE(srp_mbx_bind(&adapter,0,0,nullptr,nullptr,0)); settle(); advance(kJoinMs);
     const unsigned full=ctrl_pool_in_use(&pool);
     offer(talker(past,kAdvertise,kJoinIn));
@@ -2783,10 +2829,10 @@ TEST_F(SrpEarlyTalker, AnUnbindingAtTheBoundIsCountedPastIt) {
 // enters same only where the last octets agree (#977), so a Talker past the bound in the same MRPDU is refused.
 TEST_F(SrpEarlyTalker, AStreamIDOfAKeptOnesLastOctetIsKeptAsItsOwnAgainstTheBound) {
     settle(); advance(400);
-    for (unsigned k=0;k+1u<CTRL_SRP_SINKS;++k) offer(talker(k,kAdvertise,kJoinIn));
+    for (unsigned k=0;k+1u<kKept;++k) { offer(talker(k,kAdvertise,kJoinIn)); pace(k); }
     quiet(400);
     const unsigned before=ctrl_pool_in_use(&pool);
-    offer(then(twin_advertise(0),talker(CTRL_SRP_SINKS,kAdvertise,kJoinIn)));
+    offer(then(twin_advertise(0),talker(kKept,kAdvertise,kJoinIn)));
     EXPECT_EQ(ctrl_pool_in_use(&pool),before+1u)
         <<"stream 0's twin is kept as its own: the one past the bound is refused";
 }
@@ -2866,24 +2912,27 @@ TEST_F(SrpEarlyTalker, ARegistrationThatEndedBeforeTheBindingDeclaresNothing) {
     }
 }
 
-// The registrations kept for StreamIDs no binding has are bounded: one for each STREAM_INPUT of the shape, each a pool
-// block. One past them takes no block; bound later, it is declared with the talker's next declaration, as before.
-TEST_F(SrpEarlyTalker, RegistrationsKeptBeforeABindingAreBoundedByTheInputs) {
+// The registrations kept for StreamIDs no binding has are bounded by the platform's figure (srp_mbx.h
+// SRP_KEPT_TALKERS: one for each STREAM_INPUT of the shape where it states none), each a pool block the pool funds.
+// One past them takes no block; bound later, it is declared with the talker's next declaration, as before.
+TEST_F(SrpEarlyTalker, RegistrationsKeptBeforeABindingAreBoundedByThePlatformsFigure) {
     settle(); advance(400);
     const unsigned before=ctrl_pool_in_use(&pool);
-    for (unsigned k=0;k<CTRL_SRP_SINKS;++k) offer(talker(k,kAdvertise,kJoinIn));
-    EXPECT_EQ(ctrl_pool_in_use(&pool),before+CTRL_SRP_SINKS)<<"one block for each registration kept";
-    const unsigned past=CTRL_SRP_SINKS;
+    const auto refused=adapter.refused;
+    for (unsigned k=0;k<kKept;++k) { offer(talker(k,kAdvertise,kJoinIn)); pace(k); }
+    EXPECT_EQ(ctrl_pool_in_use(&pool),before+kKept)<<"one block for each registration kept";
+    EXPECT_EQ(adapter.refused,refused)<<"the pool funds every registration the figure keeps";
+    const unsigned past=kKept;
     offer(talker(past,kAdvertise,kJoinIn));
-    EXPECT_EQ(ctrl_pool_in_use(&pool),before+CTRL_SRP_SINKS)<<"a registration past the bound takes no block";
+    EXPECT_EQ(ctrl_pool_in_use(&pool),before+kKept)<<"a registration past the bound takes no block";
     // counted again (a binding owes the count, here one of a stream nobody declares), they are still kept
     bind_stream(CTRL_SRP_SINKS-1u,0x90u); settle(); advance(kJoinMs);
     offer(talker(past,kAdvertise,kJoinIn));
-    EXPECT_EQ(ctrl_pool_in_use(&pool),before+CTRL_SRP_SINKS)<<"counted again, they are still kept";
+    EXPECT_EQ(ctrl_pool_in_use(&pool),before+kKept)<<"counted again, they are still kept";
     // a New of the other kind of a kept StreamID registers beside it (lwSRP, as srp_mbx.c's listener_kind notes): a
     // registration of its own, past the bound too
     offer(talker(1,kFailed,kNew));
-    EXPECT_EQ(ctrl_pool_in_use(&pool),before+CTRL_SRP_SINKS)<<"the other kind of a kept StreamID, past the bound";
+    EXPECT_EQ(ctrl_pool_in_use(&pool),before+kKept)<<"the other kind of a kept StreamID, past the bound";
     quiet(400);
     bind_stream(0,past); settle(); advance(kJoinMs);
     EXPECT_EQ(sink(0).declared,0u)<<"past the bound, nothing is declared before the talker's next declaration";
@@ -2994,7 +3043,7 @@ TEST_F(SrpEarlyTalker, AFloodOfUnboundTalkersStarvesNoBoundInput) {
     const auto refused=adapter.refused;
     const auto walks=adapter.walks;
     for (unsigned k=0;k<1000u;++k) { offer(talker(0x40u+(k%128u),kAdvertise,kJoinIn)); advance(2); }
-    EXPECT_LE(ctrl_pool_in_use(&pool),before+CTRL_SRP_SINKS)<<"a flood keeps at most the bound";
+    EXPECT_LE(ctrl_pool_in_use(&pool),before+kKept)<<"a flood keeps at most the bound";
     EXPECT_EQ(adapter.refused,refused)<<"a flood is refused nothing";
     EXPECT_EQ(adapter.walks,walks)<<"unbound registrations owe no walk";
     for (unsigned k=0;k<CTRL_SRP_SINKS;++k) {
