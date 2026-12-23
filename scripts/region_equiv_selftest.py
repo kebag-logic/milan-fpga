@@ -151,6 +151,37 @@ def trial_arm(arms: Arms, work: Path) -> None:
     arms.check("without renames the move is not proven", verdict.outcome == "not proven", str(verdict))
 
 
+#: A move of logic with no register: the planted defect falls back from a
+#: flip-flop's Q to the first inverted cell output inside the child.
+COMB_PARENT = """module parent (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y);
+  assign y = (a ^ b) + 4'd1;
+endmodule
+"""
+COMB_MOVED = """module comb_child (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y);
+  assign y = (a ^ b) + 4'd1;
+endmodule
+module parent (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y);
+  comb_child u_comb (.a(a), .b(b), .y(y));
+endmodule
+"""
+
+
+def stateless_arm(arms: Arms, scratch: Path) -> None:
+    """A combinational move is proven, and its planted defect, on a cell that is not a register, refused."""
+    work = scratch / "stateless"
+    work.mkdir()
+    for name, text in (("parent", COMB_PARENT), ("moved", COMB_MOVED)):
+        (work / f"{name}.sv").write_text(text)
+    argv = [sys.executable, str(TOOL), "--gold", str(record(work, work / "parent.sv")),
+            "--gate", str(record(work, work / "moved.sv")), "--child", "comb_child", "--instance", "u_comb",
+            "--work", str(work / "work")]
+    result = subprocess.run(argv, capture_output=True, text=True, check=False)
+    output = result.stdout + result.stderr
+    arms.check("a move with no register is proven, its defect planted on a cell output",
+               result.returncode == 0 and "planted defect refused" in output and "-port Q" not in output,
+               f"exit {result.returncode}\n{output}")
+
+
 def tool_arms(arms: Arms) -> None:
     """Every variant through the tool, eight at a time."""
     if not arms.needs("equivalence runs", "sv2v", "yosys"):
@@ -163,6 +194,7 @@ def tool_arms(arms: Arms) -> None:
             arms.check(f"{variant.name}: exit {variant.status}, names {', '.join(variant.words)}", ok,
                        f"exit {status}\n{output}")
         trial_arm(arms, Path(scratch) / "proven" / "work")
+        stateless_arm(arms, Path(scratch))
 
 
 PROVEN_STATUS = "Found 4 $equiv cells in equiv:\n  Of those cells 4 are proven and 0 are unproven.\n"
