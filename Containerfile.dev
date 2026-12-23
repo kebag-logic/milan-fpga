@@ -34,32 +34,62 @@ LABEL org.opencontainers.image.description="Verilator + yosys + sv2v simulate/po
 #   z3            : the SMT solver SymbiYosys and eqy run below (Arch's yosys
 #                   ships no yosys-abc, so the abc engines are not available)
 #   python-click  : SymbiYosys imports it at start-up
-RUN pacman -Syu --noconfirm --needed \
+#
+# The base image rolls, so the packages come from one dated snapshot of the
+# Arch package archive (archive.archlinux.org), not from the live mirrors.
+# pacman reads a configuration naming only that snapshot, with Arch's own
+# signature levels, and `-Syyuu` moves every package, the base image's own
+# included, to that day's signed versions.
+# The proof tools are then checked against the versions their self-tests
+# were run on, so a snapshot that drifts from them stops the build here.
+# To move the snapshot: change ARCH_SNAPSHOT and the four versions, rebuild,
+# and run `python3 scripts/proof_selftest.py --require-tools` inside.
+ARG ARCH_SNAPSHOT=2026/12/20
+RUN snapshot="https://archive.archlinux.org/repos/${ARCH_SNAPSHOT}" \
+ && printf '[options]\nArchitecture = auto\nSigLevel = Required DatabaseOptional\n' > /tmp/pacman.conf \
+ && printf '[%s]\nServer = %s/%s/os/$arch\n' core "$snapshot" core extra "$snapshot" extra \
+      >> /tmp/pacman.conf \
+ && pacman --config /tmp/pacman.conf -Syyuu --noconfirm --needed \
         gcc make python python-yaml verilator yosys git which unzip curl z3 \
         python-click \
- && pacman -Scc --noconfirm
+ && pacman --config /tmp/pacman.conf -Scc --noconfirm \
+ && rm /tmp/pacman.conf
+ARG YOSYS_VERSION=0.66
+ARG VERILATOR_VERSION=5.054
+ARG Z3_VERSION=4.16.0
+ARG CLICK_VERSION=8.5.1
+RUN yosys -V | grep -q "^Yosys ${YOSYS_VERSION} " \
+ && verilator --version | grep -q "^Verilator ${VERILATOR_VERSION} " \
+ && z3 --version | grep -q "^Z3 version ${Z3_VERSION} " \
+ && test "$(pacman -Q python-click | cut -d' ' -f2 | cut -d- -f1)" = "${CLICK_VERSION}" \
+ || { echo "a proof tool is not at its recorded version:"; yosys -V; verilator --version; \
+      z3 --version; pacman -Q python-click; exit 1; }
 
 # sv2v is NOT in the Arch official repositories (AUR only) — yosys cannot read
 # SystemVerilog interfaces without it, so syn/yosys/run.sh needs this binary.
-# Upstream ships a prebuilt static build for this host; pin the version.
+# Upstream ships a prebuilt static build for this host; pin the version,
+# and the archive's digest, so a replaced release asset fails the build.
 ARG SV2V_VERSION=v0.0.13
+ARG SV2V_SHA256=552799a1d76cd177b9b4cc63a3e77823a3d2a6eb4ec006569288abeff28e1ff8
 RUN curl -fsSL -o /tmp/sv2v.zip \
       "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip" \
+ && echo "${SV2V_SHA256}  /tmp/sv2v.zip" | sha256sum -c --quiet \
  && unzip -q /tmp/sv2v.zip -d /tmp \
  && install -m0755 /tmp/sv2v-Linux/sv2v /usr/local/bin/sv2v \
  && rm -rf /tmp/sv2v.zip /tmp/sv2v-Linux \
- && sv2v --version
+ && sv2v --version | grep -qx "sv2v ${SV2V_VERSION}"
 
 # SymbiYosys and eqy, for the refactoring proofs above level E1 (a memory kept
 # as a matched black box, a rewritten block proven by induction; see
 # docs/testing/REFACTOR_PROOFS.md). Neither is in the Arch repositories.
-# Each is taken at the tag of the pinned Yosys release, and the tag must name
-# the commit recorded here, so a moved tag fails the build.
+# Each is taken at the tag of the pinned Yosys release (YOSYS_VERSION above),
+# and the tag must name the commit recorded here, so a moved tag fails the
+# build.
 ARG SBY_COMMIT=f57802a16613f013e84e024df50fc3f0ea74f88b
 ARG EQY_COMMIT=eff96db01293848b993651caa52d747f191be02e
 RUN for tool in "sby ${SBY_COMMIT}" "eqy ${EQY_COMMIT}"; do \
       set -- $tool; \
-      git clone -q --depth 1 --branch v0.66 "https://github.com/YosysHQ/$1.git" "/tmp/$1" \
+      git clone -q --depth 1 --branch "v${YOSYS_VERSION}" "https://github.com/YosysHQ/$1.git" "/tmp/$1" \
       && test "$(git -C "/tmp/$1" rev-parse HEAD)" = "$2" \
       && make -C "/tmp/$1" install PREFIX=/usr/local \
       && rm -rf "/tmp/$1" || exit 1; \
