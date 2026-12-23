@@ -9,45 +9,91 @@ tb/common/proof_hooks.hpp holds the digest, a running hash a bench prints at
 the end; this script writes the one function that knows the top's outputs, so
 no bench lists them by hand and none can be forgotten when a port is added.
 
-How it works. Verilator declares each port of the top in `obj_dir/V<top>.h`
-with one macro per port: `VL_OUT8(&name,msb,lsb);`, `VL_OUT16`, `VL_OUT`,
-`VL_OUT64`, `VL_OUTW(&name,msb,lsb,words);` and the `VL_INOUT` forms. Every
-output and inout, in declaration order, becomes one `digest.fold(model.name)`
-in `fold_outputs()`, which ends with `digest.end_sample()`. The bench calls it
-once per clock edge, after `eval()`.
+How it works. Verilator declares the ports of the top in the PORTS section of
+`obj_dir/V<top>.h`: one macro per scalar or wide port (`VL_OUT8(&name,msb,lsb);`,
+`VL_OUT16`, `VL_OUT`, `VL_OUT64`, `VL_OUTW(&name,msb,lsb,words);`, the
+`VL_INOUT` and `VL_IN` forms) and a `VlUnpacked<...> &name;` reference per
+unpacked-array port. Every output, inout and unpacked port, in declaration
+order, becomes one `digest.fold(model.name)` in `fold_outputs()`, which ends
+with `digest.end_sample()`. The header gives no direction for an unpacked port,
+so it is folded either way; folding an input costs nothing, since both runs
+drive it alike. A line of the section this script does not recognise is
+refused, so no port can be left out unnoticed.
+
+The sampling contract. The bench calls `fold_outputs()` after every `eval()`
+that follows a clock edge, of any clock it drives; a bench with several clocks
+therefore samples every domain. The two runs compared are the same bench on
+two trees, so they sample at the same points. A bench must exit 0: a digest
+printed by a run that then fails is not evidence.
+
+`--compare` reads the digest lines of the two runs' logs and passes only when
+both have the same labels, every label has at least one sample, and every
+digest is equal.
 
 Usage:
 
     python3 scripts/output_digest.py --header obj_dir/Vtop.h --output obj_dir/Vtop_outputs.hpp
+    python3 scripts/output_digest.py --compare parent.log candidate.log
     python3 scripts/output_digest.py --selftest
 
-Exit 0 = header written (or self-test passed); 1 = self-test failed; 2 = the
-Verilated header declares no output, which would make every digest equal.
+Exit 0 = header written, or the digests equal (or self-test passed); 1 = the
+digests differ, or the self-test failed; 2 = the header declares no output or
+a port line this script does not know, or a log has no usable digest.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TB_COMMON = HERE.parent / "tb" / "common"
 sys.path.insert(0, str(HERE))
 
-#: A port declaration in a Verilated top's header; group 1 is its direction.
-PORT = re.compile(r"\bVL_(OUT|INOUT|IN)(?:8|16|64|W)?\(&(\w+),")
+from proof_selftest import Arms  # noqa: E402
+
+#: The PORTS section of a Verilated top's header, up to the next section comment.
+PORTS_SECTION = re.compile(r"^\s*// PORTS\n(.*?)^\s*// [A-Z]+\n", re.M | re.S)
+#: A scalar or wide port; group 1 is its direction, group 2 its name.
+MACRO_PORT = re.compile(r"^\s*VL_(OUT|INOUT|IN)(?:8|16|64|W)?\(&(\w+),[\d,]+\);$")
+#: An unpacked-array port, whose direction the header does not give.
+UNPACKED_PORT = re.compile(r"^\s*::VlUnpacked<.*>\s*&(\w+);$")
 #: The model class a Verilated header declares.
 MODEL = re.compile(r"^class\s+(?:alignas\(\w+\)\s+)?(V\w+)\s+(?:VL_NOT_FINAL\s+)?(?:final\s+)?:", re.M)
+#: The line OutputDigest::print writes.
+DIGEST_LINE = re.compile(r"^output digest (\S+): (0x[0-9a-f]{16}) over (\d+) samples$", re.M)
+
+
+class Unknown(ValueError):
+    """A header or a log this script cannot read with certainty."""
+
+
+def ports(header: str) -> list[tuple[str, str]]:
+    """Every port of the PORTS section as (direction, name); an unpacked port's direction is "unpacked"."""
+    section = PORTS_SECTION.search(header)
+    if not section:
+        raise Unknown("no PORTS section in the header")
+    found = []
+    for line in section.group(1).splitlines():
+        if not line.strip() or line.strip().startswith("//"):
+            continue
+        macro, unpacked = MACRO_PORT.match(line), UNPACKED_PORT.match(line)
+        if not (macro or unpacked):
+            raise Unknown(f"port declaration not understood: {line.strip()}")
+        found.append(macro.groups() if macro else ("unpacked", unpacked.group(1)))
+    return found
 
 
 def outputs(header: str) -> list[str]:
-    """The top's output and inout ports, in declaration order."""
-    return [name for direction, name in PORT.findall(header) if direction != "IN"]
+    """The ports to fold: outputs, inouts and unpacked ports, in declaration order."""
+    return [name for direction, name in ports(header) if direction != "IN"]
 
 
 def model_class(header: str, fallback: str) -> str:
@@ -56,29 +102,73 @@ def model_class(header: str, fallback: str) -> str:
     return found.group(1) if found else fallback
 
 
-def render(model: str, header_name: str, ports: list[str]) -> str:
+def render(model: str, header_name: str, folded: list[str], hooks: str = "proof_hooks.hpp") -> str:
     """The text of the generated header."""
     guard = re.sub(r"\W", "_", f"{model}_OUTPUTS_HPP").upper()
-    folds = "".join(f"    digest.fold(model.{port});\n" for port in ports)
+    folds = "".join(f"    digest.fold(model.{port});\n" for port in folded)
     return (f"// Generated by scripts/output_digest.py from {header_name}; do not edit.\n"
             f"// Folds every output of {model[1:]}, in declaration order, into the digest: one sample.\n"
             f"#ifndef {guard}\n#define {guard}\n\n"
-            f'#include "{header_name}"\n#include "proof_hooks.hpp"\n\n'
+            f'#include "{header_name}"\n#include "{hooks}"\n\n'
             f"inline void fold_outputs(milan::tb::OutputDigest& digest, const {model}& model) {{\n"
             f"{folds}    digest.end_sample();\n}}\n\n#endif  // {guard}\n")
 
 
 def generate(header: Path, output: Path) -> int:
-    """Write `output` from the Verilated `header`; 0, or 2 when the top has no output."""
+    """Write `output` from the Verilated `header`; 0, or 2 when the top has no output or a port line is unknown."""
     text = header.read_text()
-    ports = outputs(text)
-    if not ports:
+    try:
+        folded = outputs(text)
+    except Unknown as error:
+        print(f"REFUSED: {header}: {error}", file=sys.stderr)
+        return 2
+    if not folded:
         print(f"REFUSED: {header} declares no output; a digest of nothing is equal for every design",
               file=sys.stderr)
         return 2
-    output.write_text(render(model_class(text, header.stem), header.name, ports))
-    print(f"output_digest: {len(ports)} output(s) of {header.stem[1:]} -> {output}")
+    output.write_text(render(model_class(text, header.stem), header.name, folded, hooks_include(output)))
+    print(f"output_digest: {len(folded)} output(s) of {header.stem[1:]} -> {output}")
     return 0
+
+
+def hooks_include(output: Path) -> str:
+    """How the generated header names proof_hooks.hpp: relative to itself inside the checkout, so a
+    bench needs no include flag, and absolute outside it."""
+    hooks = (TB_COMMON / "proof_hooks.hpp").resolve()
+    here = output.resolve().parent
+    if here.is_relative_to(HERE.parent):
+        return str(hooks.relative_to(here, walk_up=True))
+    return str(hooks)
+
+
+def digests(log: str) -> dict[str, tuple[str, int]]:
+    """Each label's digest and sample count from a bench log; refuses a log with none, or a label twice."""
+    found: dict[str, tuple[str, int]] = {}
+    for label, value, samples in DIGEST_LINE.findall(log):
+        if label in found:
+            raise Unknown(f"digest {label} is printed twice")
+        found[label] = (value, int(samples))
+    if not found:
+        raise Unknown("no digest line")
+    empty = [label for label, (_, samples) in found.items() if samples == 0]
+    if empty:
+        raise Unknown(f"digest {', '.join(empty)} has no sample")
+    return found
+
+
+def compare_logs(parent: Path, candidate: Path) -> int:
+    """0 when every digest of the two logs is equal, 1 when one differs or is missing, 2 when a log is unusable."""
+    try:
+        before, after = digests(parent.read_text()), digests(candidate.read_text())
+    except Unknown as error:
+        print(f"REFUSED: {error}", file=sys.stderr)
+        return 2
+    differ = [f"{label}: parent {before.get(label)}, candidate {after.get(label)}"
+              for label in sorted(set(before) | set(after)) if before.get(label) != after.get(label)]
+    for line in differ:
+        print(f"DIFFERS {line}")
+    print(f"output_digest: {len(before)} digest(s) compared, {len(differ)} different")
+    return 1 if differ else 0
 
 
 def main() -> int:
@@ -86,19 +176,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--header", type=Path, help="the Verilated top's header, obj_dir/V<top>.h")
     parser.add_argument("--output", type=Path, help="the header to write")
+    parser.add_argument("--compare", type=Path, nargs=2, metavar=("PARENT_LOG", "CANDIDATE_LOG"),
+                        help="compare the digest lines of two bench logs")
     parser.add_argument("--selftest", action="store_true", help="run the planted-defect self-test")
     parser.add_argument("--require-tools", action="store_true", help="with --selftest: a skipped arm fails")
     args = parser.parse_args()
     if args.selftest:
         return selftest(args.require_tools)
+    if args.compare:
+        return compare_logs(*args.compare)
     if not (args.header and args.output):
-        parser.error("--header and --output are required")
+        parser.error("--header and --output, or --compare, are required")
     return generate(args.header, args.output)
 
 
-#: The self-test's top: a counter, an event output and a wide output.
+#: The self-test's top: a counter, an event output, a wide output and an unpacked array.
 DESIGN = """module dig_top (input logic clk, input logic rst_n, output logic [3:0] count_o,
-                output logic event_o, output logic [69:0] wide_o);
+                output logic event_o, output logic [69:0] wide_o, output logic [7:0] lane_o [3]);
   logic [3:0] count_r;
   always_ff @(posedge clk) begin : count_step
     if (!rst_n) count_r <= 4'd0;
@@ -110,6 +204,9 @@ DESIGN = """module dig_top (input logic clk, input logic rst_n, output logic [3:
   end : event_step
   assign count_o = count_r;
   assign wide_o = {count_r, 62'd0, count_r};
+  assign lane_o[0] = 8'(count_r);
+  assign lane_o[1] = 8'h11;
+  assign lane_o[2] = (count_r == 4'd5) ? 8'h55 : 8'h00;
 endmodule
 """
 #: The same behaviour with the counter moved into a child: the digest must not change.
@@ -127,8 +224,12 @@ MOVED = DESIGN.replace("""  logic [3:0] count_r;
   end : count_step
 endmodule
 """
-#: A one-cycle defect: the event fires one edge early.
-EARLY = DESIGN.replace("(count_r == 4'd9)", "(count_r == 4'd8)")
+#: Planted defects, each visible on one output only.
+DEFECTS = (
+    ("an event one edge early", DESIGN.replace("(count_r == 4'd9)", "(count_r == 4'd8)")),
+    ("a change in the last element of an unpacked output only", DESIGN.replace("8'h55", "8'h56")),
+    ("a change in the high word of a wide output only", DESIGN.replace("{count_r, 62'd0", "{~count_r, 62'd0")),
+)
 BENCH = """#include "Vdig_top.h"
 #include "Vdig_top_outputs.hpp"
 #include "proof_hooks.hpp"
@@ -146,16 +247,18 @@ int main() {
     }
     model.final();
     digest.print("dig_top");
-    return 0;
+    return EXIT_STATUS;
 }
 """
 
 
-def _digest_of(work: Path, design: str) -> str:
-    """Verilate `design`, generate its fold, build and run the bench; its digest line (or the failure)."""
+def _digest_of(work: Path, design: str, exit_status: int = 0) -> str:
+    """Verilate `design`, generate its fold, build and run the bench; its digest line, or why there is none.
+
+    A run that exits non-zero gives no digest, whatever it printed."""
     work.mkdir()
     (work / "dig_top.sv").write_text(design)
-    (work / "main.cpp").write_text(BENCH)
+    (work / "main.cpp").write_text(BENCH.replace("EXIT_STATUS", str(exit_status)))
     obj = work / "obj"
     build = subprocess.run(["verilator", "--cc", "dig_top.sv", "--top-module", "dig_top", "-Mdir", str(obj)],
                            cwd=work, capture_output=True, text=True, check=False)
@@ -167,39 +270,80 @@ def _digest_of(work: Path, design: str) -> str:
     if build.returncode != 0:
         return "build failed: " + build.stdout + build.stderr
     run = subprocess.run([str(obj / "Vdig_top")], capture_output=True, text=True, check=False)
-    return run.stdout.strip()
+    return run.stdout.strip() if run.returncode == 0 else f"bench exited {run.returncode}"
+
+
+HEADER = """class alignas(VL_CACHE_LINE_BYTES) Vt VL_NOT_FINAL : public VerilatedModel {
+  public:
+    // PORTS
+    VL_IN8(&clk,0,0);
+    VL_OUT8(&a,0,0);
+    VL_OUT16(&b,9,0);
+    VL_OUT(&c,31,0);
+    VL_OUT64(&d,40,0);
+    VL_OUTW(&e,99,0,4);
+    VL_INOUT8(&f,0,0);
+    ::VlUnpacked<::CData/*7:0*/, 3> &g;
+    VL_IN(&h,31,0);
+
+    // CELLS
+"""
+
+
+def parse_arms(arms: Arms) -> None:
+    """The header and log readers, without any tool."""
+    arms.check("every output, inout and unpacked form is found, inputs are not", outputs(HEADER) == list("abcdefg"))
+    try:
+        outputs(HEADER.replace("VL_OUT16(&b,9,0);", "VL_OUTX(b);"))
+        arms.check("a port line in an unknown form is refused", False, "accepted")
+    except Unknown:
+        arms.check("a port line in an unknown form is refused", True)
+    arms.check("a top without outputs is refused", generate_refuses(HEADER.split("    VL_OUT8")[0] + "    // CELLS\n"))
+    line = "output digest t: 0x{} over {} samples\n"
+    logs = {"equal": (line.format("1" * 16, 9), line.format("1" * 16, 9), 0),
+            "different": (line.format("1" * 16, 9), line.format("2" * 16, 9), 1),
+            "a label missing": (line.format("1" * 16, 9) + line.replace(" t:", " u:").format("1" * 16, 9),
+                                line.format("1" * 16, 9), 1),
+            "no sample": (line.format("1" * 16, 0), line.format("1" * 16, 0), 2),
+            "no digest line": ("PASS\n", "PASS\n", 2)}
+    with tempfile.TemporaryDirectory(prefix="output_digest_selftest.") as scratch:
+        for name, (before, after, expected) in logs.items():
+            parent, candidate = Path(scratch) / "parent.log", Path(scratch) / "candidate.log"
+            parent.write_text(before)
+            candidate.write_text(after)
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                status = compare_logs(parent, candidate)
+            arms.check(f"--compare: {name} gives exit {expected}", status == expected, f"exit {status}")
 
 
 def selftest(require_tools: bool = False) -> int:
-    """The port parse, then three builds: equal for a move, different for a one-cycle defect."""
-    from proof_selftest import Arms
+    """The readers, then builds: equal for a move, different for each planted defect, none for a failed run."""
     arms = Arms("output_digest", require_tools)
-    header = "VL_IN8(&clk,0,0);\nVL_OUT8(&a,0,0);\nVL_OUT16(&b,9,0);\nVL_OUT(&c,31,0);\nVL_OUT64(&d,40,0);\n" \
-             "VL_OUTW(&e,99,0,4);\nVL_INOUT8(&f,0,0);\nVL_IN(&g,31,0);\n"
-    arms.check("every output and inout form is found, inputs are not", outputs(header) == list("abcdef"))
-    arms.check("a top without outputs is refused",
-               generate_refuses_empty())
+    parse_arms(arms)
     if not arms.needs("digest builds", "verilator", "make"):
         return arms.report()
+    runs = [("parent", DESIGN, 0), ("moved", MOVED, 0), ("failing", DESIGN, 3)]
+    runs += [(name, design, 0) for name, design in DEFECTS]
     with tempfile.TemporaryDirectory(prefix="output_digest_selftest.") as scratch:
-        names = ("parent", "moved", "early")
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            lines = list(pool.map(lambda pair: _digest_of(Path(scratch) / pair[0], pair[1]),
-                                  zip(names, (DESIGN, MOVED, EARLY))))
-    parent, moved, early = lines
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            lines = list(pool.map(lambda run: _digest_of(Path(scratch) / f"run{run[0]}", run[1], run[2]),
+                                  [(index, design, status) for index, (_, design, status) in enumerate(runs)]))
+    parent, moved, failing = lines[:3]
     arms.check("the digest line is printed over 40 samples", parent.endswith("over 40 samples"), parent)
     arms.check("moving the counter into a child leaves the digest unchanged", parent == moved, f"{parent} / {moved}")
-    arms.check("an event one edge early changes the digest", parent != early and "over 40" in early,
-               f"{parent} / {early}")
+    arms.check("a bench that prints its digest and then fails gives no digest", failing == "bench exited 3", failing)
+    for (name, _), line in zip(DEFECTS, lines[3:]):
+        arms.check(f"{name} changes the digest", line != parent and "over 40" in line, f"{parent} / {line}")
     return arms.report()
 
 
-def generate_refuses_empty() -> bool:
-    """True when a header with inputs only is refused with exit 2."""
+def generate_refuses(header_text: str) -> bool:
+    """True when `header_text` is refused with exit 2."""
     with tempfile.TemporaryDirectory(prefix="output_digest_selftest.") as scratch:
         header = Path(scratch) / "Vnone.h"
-        header.write_text("VL_IN8(&clk,0,0);\n")
-        return generate(header, Path(scratch) / "out.hpp") == 2
+        header.write_text(header_text)
+        with redirect_stderr(io.StringIO()):
+            return generate(header, Path(scratch) / "out.hpp") == 2
 
 
 if __name__ == "__main__":
