@@ -291,6 +291,14 @@ struct srp_mbx {
     uint8_t owed_frame[MBX_FRAME_BYTES_MAX];
 };
 extern const struct ctrl_pool_class srp_pool_classes[SRP_POOL_N_CLASSES];
+// Whether the Listener SRP registers for source n's stream on interface i asks failed: one is registered (any
+// declaration) and it is neither Ready nor Ready Failed (IEEE 802.1Q-2018 35.2.2.7.2). The one rule of a source's
+// GET_TX_STATE_RESPONSE REGISTERING_FAILED (Milan v1.2 5.5.4.3, Table 5.47; ctrl_app_srp.c source) and of its
+// STREAM_OUTPUT's GET_STREAM_INFO REGISTERING_FAILED (Table 5.11; ctrl_app_aecp.c output), on every platform.
+static inline bool srp_mbx_asking_failed(const struct srp_interface *i, unsigned n)
+{
+    return i->listener_present[n] && !i->registered[n];
+}
 bool srp_mbx_init(struct srp_mbx *m, const struct srp_mbx_config *config);
 bool srp_mbx_attach(struct srp_mbx *m, struct ctrl_loop *loop);
 void srp_mbx_destroy(struct srp_mbx *m);
