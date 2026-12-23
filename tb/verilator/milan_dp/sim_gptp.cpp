@@ -903,6 +903,34 @@ class GptpPlaneHarness {
     expect("legacy asCapable claim is inert", (clkv >> 16) & 1, 0);
   }
 
+  // #1106: the trunk is strict priority, class A first, then gPTP, then MRP,
+  // then ATDECC and MAAP. Each mux's inputs are named here by the class they
+  // carry, and the elaborated HI_SRC_P (0 = s_data, 1 = s_adp) must rank the
+  // higher class first. The processor's stream carries MRP and ATDECC, so it
+  // ranks as MRP; the gPTP and control lane ranks as gPTP. AAF and CRF are
+  // both class A, and the #1106 tie rule puts CRF first. adp_tx/ proves what
+  // the parameter does at a contested boundary; this proves the wiring.
+  enum TrunkRank { kClassA, kGptp, kMrp, kAtdeccMaap };
+  void prove_the_trunk_ranks_the_higher_class_first() {
+    struct Mux { const char *name; TrunkRank s_data, s_adp; int tie_hi; int hi; };
+    const Mux trunk[] = {
+        {"ctl_tx_mux: processor (MRP, ATDECC) vs MAAP", kMrp, kAtdeccMaap, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__ctl_tx_mux__DOT__HI_SRC_P},
+        {"crf_dp_mux: AAF vs CRF, both class A", kClassA, kClassA, 1,
+         Vmilan_datapath___024root::milan_datapath__DOT__crf_dp_mux__DOT__HI_SRC_P},
+        {"gptp_ctl_mux: control lane vs gPTP", kMrp, kGptp, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__HI_SRC_P},
+        {"adp_tx_mux: class A lane vs gPTP and control", kClassA, kGptp, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__adp_tx_mux__DOT__HI_SRC_P},
+    };
+    for (const Mux &m : trunk) {
+      int want = m.s_data < m.s_adp ? 0 : m.s_adp < m.s_data ? 1 : m.tie_hi;
+      char label[128];
+      snprintf(label, sizeof label, "#1106 %s ranks the higher class first", m.name);
+      expect(label, m.hi, want);
+    }
+  }
+
   // A_TXARB_DIAG is a public ABI, not a comment about implementation names.
   // Exercise the real default-only gptp_ctl_mux and prove its three verdicts
   // reach lane 4.  The counter preloads below shorten a 2^16 watchdog wait;
@@ -2157,6 +2185,7 @@ int GptpPlaneHarness::run() {
 
   bring_the_plane_out_of_reset(dut);
   prove_the_retired_publication_writes_are_inert(dut);
+  prove_the_trunk_ranks_the_higher_class_first();
   prove_the_gptp_merge_verdicts_reach_lane_four(dut);
   prove_the_boot_pdelay_req_reaches_the_mac(dut);
   answer_pdelay_until_ascapable_and_grade_the_delay(dut);

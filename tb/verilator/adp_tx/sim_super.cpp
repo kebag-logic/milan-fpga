@@ -22,6 +22,9 @@
  *      tready returns the stalled frame completes byte-exact (a stall
  *      verdict must not corrupt a live frame)
  *   4. diag_locked_o tracks the held grant
+ * then the strict-priority cases (strict_priority_cases.hpp) on this build,
+ * whose higher source is s_adp (HI_SRC_P = 1, the Makefile's SUPER_HI), the
+ * opposite of sim_main.cpp's.
  *
  * All source-accept decisions sample the PRE-edge handshake captured inside
  * step() (post-edge tready reads race the legal beat advance — the same
@@ -33,6 +36,7 @@
 #include "Vadp_tx_arbiter.h"
 #include "verilated.h"
 #include "../../common/verilator_harness.hpp"
+#include "strict_priority_cases.hpp"
 #include <cstdio>
 #include <cstdint>
 #include <vector>
@@ -67,6 +71,7 @@ class AdpTxLockSupervisionHarness {
         no_false_fire_on_legal_gaps();
         abandoned_frame_is_closed_and_the_trunk_survives();
         downstream_refusal_is_reported_never_recovered();
+        adp_tx_prio::StrictPriorityCases<Vadp_tx_arbiter>(dut, checks, fails).run_all();
         return report();
     }
 

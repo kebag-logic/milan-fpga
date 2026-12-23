@@ -77,13 +77,15 @@ VERILATOR_JOB = "verilator-shards"
 #: three earlier hosted windows ran past 900 s to TIMEOUT, so its variance is wide.
 #: #799: the ruled replay set (CI_WORKFLOWS.md) but media_phase carries its largest window in runs 40724689169 and
 #: 40740015218; follow_ring 1493 s, dev run 40460559108. #998 raises what its three runs exceeded (CI_WORKFLOWS.md).
+#: #1106 adds adp_tx's mutation arm: 56 s for the whole suite on a local host, times the #998 runner factor 1.41,
+#: rounded up, until a hosted window measures it.
 SUITE_SECONDS = {
     "aaf": 77,
     "aaf_audio_loop": 22,
     "aaf_clock_meter": 1055,
     "aaf_latency_tap_bank": 16,
     "aaf_latency_taps": 15,
-    "adp_tx": 12,
+    "adp_tx": 80,
     "aes3": 6,
     "avtp_parser": 27,
     "avtp_rxmon": 455,

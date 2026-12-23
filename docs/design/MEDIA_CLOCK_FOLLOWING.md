@@ -1833,11 +1833,14 @@ ready and no other frame ahead, as the ruling counts it:
 | **CRF: TC** | the fewest periods covering 21,164 and 5,508 ns | **2 (41,667 ns), 20,503 ns spare** | **1 (20,834 ns), 15,326 ns spare** |
 
 A frame ahead at the transmit arbiters is not a term. `crf_dp_mux` and
-`adp_tx_mux` are round-robin packet arbiters, and the control lane's IFG gasket
-spaces its frames 512 cycles apart. So a PDU waits for at most one frame on the
-other input of each: an AAF PDU waits for a CRF PDU and one maximum tagged
-frame (8 + 190 beats, 3,960 ns), and a CRF PDU for an 8-channel AAF PDU and one
-maximum frame (30 + 190 beats, 4,400 ns). The spare covers that at both
+`adp_tx_mux` are strict-priority packet arbiters that never cut a frame
+(#1106): class A ranks first at `adp_tx_mux`, and CRF ranks first at
+`crf_dp_mux`. So at `adp_tx_mux` a PDU waits for at most the lower lane's frame
+in flight, and at `crf_dp_mux` a CRF PDU waits for at most the AAF frame in
+flight and an AAF PDU for at most one CRF PDU (CRF sends one per 2 ms): an AAF
+PDU waits for a CRF PDU and one maximum tagged frame (8 + 190 beats, 3,960 ns),
+and a CRF PDU for an 8-channel AAF PDU and one maximum frame (30 + 190 beats,
+4,400 ns). The spare covers that at both
 shipping shapes. A test shape whose fabric clock is compressed (`milan_dp_mclk`
 at 4 MHz, five periods) has no such cover. With that wait counted as a term,
 its derivation would pass 125 us and refuse to build, although it grades no

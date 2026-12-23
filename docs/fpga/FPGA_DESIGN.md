@@ -176,6 +176,18 @@ numbers reads the wrong mux.** The stagger is deliberate: an abandoned source
 starves every downstream mux on the same cycle, so equal windows would each
 inject their own close beat and put a runt on the wire per level.
 
+Every mux is **strict priority at frame boundaries** (#1106, IEEE 802.1Q-2022
+8.6.8.1): when both inputs present a first beat, the instance's `HI_SRC_P`
+input is granted, and a frame in flight is always finished first. The order is
+class A (AAF, CRF), then gPTP, then MRP, then ATDECC and MAAP. `adp_tx` puts the
+class A lane first, `gptp_ctl` puts gPTP before the control lane, and `ctl_tx`
+puts the processor's stream (MRP and ATDECC) before MAAP. AAF and CRF are both
+class A; `crf_dp` puts CRF first, which costs an AAF PDU at most one 60-octet
+CRF frame (CRF sends one per 2 ms). The bound the lower lanes keep under the
+maximum admitted class A load (75% of the port) is stated beside the talker
+terms in `milan_datapath.sv`: a gPTP or control frame starts within 106 us at
+1 Gb/s and 498 us at 100 Mb/s.
+
 Two losses remain functional; #74 closed CRF media-clock selection.
 `media_clk_resolve` decodes `SET_CLOCK_SOURCE` through the shape's clock-source tables.
 Since #629 it selects INTERNAL, the CRF input or one AAF input.

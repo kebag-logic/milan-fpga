@@ -1693,13 +1693,25 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //  The hand-over is this datapath's MAC transmit port, the MAC ready and no
   //  other frame ahead, as #773's ruling counts it (23.8 us after the
   //  estimate at 1x1, 22.7 us at 8x8). A frame ahead is no term: crf_dp_mux
-  //  and adp_tx_mux are round-robin packet arbiters, so a PDU waits for at
-  //  most one frame on the other input of each (the control lane's IFG
-  //  gasket spaces its frames 512 cycles apart), a CRF PDU or an 8-channel
-  //  AAF PDU and one maximum tagged frame, 198 or 220 cycles; the whole
-  //  periods leave 17.8 us (AAF, 1x1), 18.9 us (AAF, 8x8), 20.5 and 15.3 us
-  //  (CRF) above the counted path, which absorbs it. The MAC's own
-  //  backpressure is outside the datapath.
+  //  and adp_tx_mux are strict-priority packet arbiters that never cut a
+  //  frame (#1106). At adp_tx_mux class A waits for at most the lower
+  //  lane's frame in flight; at crf_dp_mux CRF waits for at most the AAF
+  //  frame in flight, and AAF for at most one CRF frame (one per 2 ms). So
+  //  a PDU waits for a CRF PDU or an 8-channel AAF PDU and one maximum
+  //  tagged frame, 198 or 220 cycles; the whole periods leave 17.8 us (AAF,
+  //  1x1), 18.9 us (AAF, 8x8), 20.5 and 15.3 us (CRF) above the counted
+  //  path, which absorbs it. The MAC's own backpressure is outside the
+  //  datapath.
+  //  THE LOWER CLASSES' BOUND under that priority, in port time. The builder
+  //  admits at most 75% of the port to class A (IEEE 802.1Q-2022 34.3.1,
+  //  endstation_builder bandwidth_limit_pct), and the talkers release their
+  //  PDUs once per 125 us class A interval T. A gPTP or control frame at
+  //  the head of its lane therefore starts within W, the smallest solution
+  //  of W = F + (floor(W / T) + 1) x 0.75 T, F the frame in flight (one
+  //  maximum tagged frame, 1542 octets with preamble and gap): 106 us at
+  //  1 Gb/s, 498 us at 100 Mb/s. A control frame also waits for the gPTP
+  //  frames ready at its boundary (gptp_ctl_mux, gPTP first), a few per
+  //  125 ms at the 802.1AS default intervals.
   // --------------------------------------------------------------------------
   localparam int     TLK_LB_PAIRS_C   = LB_STREAMS_C * ((LB_CH_C < 2) ? 1 : LB_CH_C / 2);
   localparam longint TLK_PS_FLOOR_NS_C = 64'd1_000_000_000 / 64'(AUDIO_IF_FS_HZ_P);
@@ -9156,10 +9168,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! announce/probe/defend lane (s_adp). The selected processor pin also
   //! contains KL_pp_maap, but this integration ties cfg_maap_internal_i low,
   //! selects the fabric allocator, and presents it through KL_pp_maap_shim.
+  //! Strict priority, the processor first (#1106): its stream carries MRP,
+  //! which ranks above MAAP, and ATDECC, which shares MAAP's rank, and a
+  //! frame's EtherType is not on its first beat, so the whole stream takes
+  //! the higher rank. MAAP's bound is one back-to-back run of processor
+  //! frames, the frame in flight included (IEEE 1722-2016 Annex B gives no
+  //! MAAP PDU a response deadline).
   wire [TDATA_WIDTH-1:0]   ctlh_tx_tdata;
   wire [TDATA_WIDTH/8-1:0] ctlh_tx_tkeep;
   wire                     ctlh_tx_tvalid, ctlh_tx_tlast, ctlh_tx_tready;
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(15)) ctl_tx_mux (
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(15)) ctl_tx_mux (
     .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (pp_tx_tdata_w),  .s_data_tkeep (pp_tx_tkeep_w),
@@ -9192,10 +9210,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! is not in this wrapper any more (it only ever shaped the retired target's
   //! general-data lane), so class-A shaping of the fabric's own stream
   //! sources is a separate lane, not something this merge quietly claims.
+  //!
+  //! Both inputs are class A, so the class order does not rank them; CRF
+  //! takes a contested boundary (#1106). It sends at most one 60-octet frame
+  //! per 2 ms (timestamp_interval 96 at 48 kHz), so an AAF PDU waits for at
+  //! most one CRF frame, and CRF has the smaller hand-over margin (the
+  //! talker terms beside the AAF packetizer).
   wire [TDATA_WIDTH-1:0]   dpcrf_tdata;
   wire [TDATA_WIDTH/8-1:0] dpcrf_tkeep;
   wire                     dpcrf_tvalid, dpcrf_tlast, dpcrf_tready;
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) crf_dp_mux (
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) crf_dp_mux (
     .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (aaf_tx_tdata),  .s_data_tkeep (aaf_tx_tkeep),
@@ -9416,7 +9440,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .dbg_txts_torn_o ()
     );
 
-    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) gptp_ctl_mux (
+    //! strict priority, gPTP (s_adp) above the control lane (#1106)
+    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) gptp_ctl_mux (
       .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
       .clk_i (axis_clk), .rst_n (axis_resetn),
       .s_data_tdata (ctlg2_tdata),  .s_data_tkeep (ctlg2_tkeep),
@@ -9469,7 +9494,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign gptp_recov_req_w  = 1'b0;
   end endgenerate
 
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P)) adp_tx_mux (
+  //! The MAC boundary: strict priority, the class A lane (s_data, AAF and
+  //! CRF) above the gPTP and control lane (#1106; the bound the lower lane
+  //! keeps is stated beside the talker terms)
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P)) adp_tx_mux (
     .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk),
     .rst_n (axis_resetn),

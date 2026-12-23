@@ -22,6 +22,10 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; plants name capture, replay and pending defects in isolated copies "
         "and requires named value assertions to fail in completed runs; name values and record "
         "ordinals come from an independent fixed inventory, never from RTL text",
+    "tb/verilator/adp_tx/mutants.py":
+        "mutation campaign (#1106); it plants round robin and four other grant defects into copies of "
+        "adp_tx_arbiter.sv and requires the named strict-priority checks to fail after a clean control; "
+        "expected winners and bounds come from each case's scenario, never from the text",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",
