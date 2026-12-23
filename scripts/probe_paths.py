@@ -55,39 +55,69 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import proof_name_map  # noqa: E402
+from proof_selftest import Arms  # noqa: E402
 
 #: Where readers of internal names live.
 ROOTS = ("tb", "sw", "syn", "scripts")
-#: Test doubles a bench compiles IN PLACE of a design module. Their names are
-#: merged into the hierarchy, because the bench that reads them builds them.
+#: This tool's own source: its examples name signals it does not read.
+SELF = "scripts/probe_paths.py"
+#: Test doubles a bench compiles IN PLACE of a design module. A path through an
+#: instance of the module may go through the double instead.
 DOUBLES = ("tb/verilator/milan_dp_mclk/clkv_double.sv",)
+#: Modules a bench reads that no tracked source defines, because a generator
+#: writes them when that bench builds. A configuration line naming one is
+#: outside this design, not a missing module.
+GENERATED = {
+    "VexiiRiscv": "the RV32 soft core, written by LiteX when a split-SoC bench builds",
+    "RegFileMem": "VexiiRiscv's register file, in the same generated netlist",
+}
 #: A Verilator flattened name: a top, then one or more `__DOT__` steps.
 DOT_NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*?)__DOT__([A-Za-z0-9_]+)")
 #: A Verilator configuration line naming one module's variable.
 VLT_VAR = re.compile(r'-module\s+"([^"]+)"\s+-var\s+"([^"]+)"')
 #: A generate-loop index in a flattened name, `g_lane__BRA__2__KET__` for `g_lane[2]`.
 INDEX = re.compile(r"__BRA__(\d+)__KET__")
+#: A module definition in a source file.
+MODULE_DEF = re.compile(r"^\s*module\s+(?:automatic\s+|static\s+)?([A-Za-z_]\w*)", re.M)
 
 
 @dataclass
 class Scope:
-    """One level of the hierarchy: its variables, its instances (name to module) and its named blocks."""
+    """One level of one elaborated module: its variables, its instances (each linked to the
+    scope of the module it really instantiates) and its named blocks."""
 
     module: str
     variables: set[str] = field(default_factory=set)
-    cells: dict[str, str] = field(default_factory=dict)
+    cells: dict[str, object] = field(default_factory=dict)
     blocks: dict[str, Scope] = field(default_factory=dict)
+
+
+@dataclass
+class Design:
+    """One elaboration: the scope of every module specialisation, and the test doubles by module."""
+
+    modules: dict[str, Scope]
+    doubles: dict[str, list[Scope]] = field(default_factory=dict)
+
+    def scopes(self, module: str) -> list[Scope]:
+        """Every specialisation of the source module `module`, and its doubles."""
+        return [s for s in self.modules.values() if s.module == module] + self.doubles.get(module, [])
 
 
 @dataclass(frozen=True)
 class Reference:
-    """One place a file names an internal signal."""
+    """One place a file names an internal signal: a flattened name or a configuration line."""
 
     path: str
     line: int
     text: str
     module: str
     steps: tuple[str, ...]
+
+    @property
+    def configuration(self) -> bool:
+        """A `-module ... -var ...` line, which names a module's variable rather than a path."""
+        return self.text.startswith("-module")
 
 
 def to_path(flat: str) -> str:
@@ -127,69 +157,61 @@ def _fill(scope: Scope, node: dict) -> None:
             _fill(scope, child)
 
 
-def merge(into: Scope, other: Scope) -> None:
-    """Add `other`'s names to `into`, block by block."""
-    into.variables |= other.variables
-    into.cells.update(other.cells)
-    for name, block in other.blocks.items():
-        merge(into.blocks.setdefault(name, Scope(block.module)), block)
-
-
-def merged(trees: list[dict[str, Scope]]) -> dict[str, Scope]:
-    """One hierarchy holding every name any configuration elaborates."""
-    modules: dict[str, Scope] = {}
-    for tree in trees:
-        for name, scope in tree.items():
-            merge(modules.setdefault(name, Scope(name)), scope)
-    return modules
-
-
-def _rename_cells(scope: Scope, origin: dict[str, str]) -> None:
-    """Point every instance at its module's source name instead of its specialised one."""
-    scope.cells = {name: origin.get(module, module) for name, module in scope.cells.items()}
+def _link(scope: Scope, modules: dict[str, Scope]) -> None:
+    """Replace each instance's module name by the scope of that very specialisation."""
+    scope.cells = {name: modules[module] for name, module in scope.cells.items() if module in modules}
     for block in scope.blocks.values():
-        _rename_cells(block, origin)
+        _link(block, modules)
 
 
-def hierarchy(tree: dict) -> dict[str, Scope]:
-    """Every module of a Verilator JSON tree (the netlist's MODULE nodes) as a Scope.
+def hierarchy(tree: dict) -> Design:
+    """Every module specialisation of a Verilator JSON tree (the netlist's MODULE nodes).
 
-    Verilator names each parameter specialisation of a module apart
-    (`KL_aaf_packetizer__pi0578be38`); the scopes are keyed by the name in the
-    source (`origName`), with every specialisation's names merged, because that
-    is the name a configuration line and a reader use."""
-    nodes = [n for n in _children(tree) if n.get("type") == "MODULE"]
-    origin = {n["name"]: n.get("origName", n["name"]) for n in nodes}
-    modules: dict[str, Scope] = {}
-    for module in nodes:
-        name = origin[module["name"]]
-        scope = Scope(name)
-        _fill(scope, module)
-        _rename_cells(scope, origin)
-        merge(modules.setdefault(name, Scope(name)), scope)
-    return modules
+    Verilator names each parameter specialisation apart
+    (`KL_aaf_packetizer__pi0578be38`). They are kept apart, so a path is always
+    walked through the module each instance really is; each scope carries the
+    name in the source (`origName`), which is the name a reader uses."""
+    modules = {}
+    for node in (n for n in _children(tree) if n.get("type") == "MODULE"):
+        scope = Scope(node.get("origName", node["name"]))
+        _fill(scope, node)
+        modules[node["name"]] = scope
+    for scope in modules.values():
+        _link(scope, modules)
+    return Design(modules)
 
 
-def resolve(modules: dict[str, Scope], module: str, steps: tuple[str, ...]) -> str | None:
-    """The module that owns the signal at `steps` below `module`, or None if a step does not exist."""
-    scope = modules.get(module)
-    for position, step in enumerate(steps):
-        if scope is None:
-            return None
-        last = position == len(steps) - 1
-        if last and step in scope.variables:
-            return scope.module
-        if step in scope.blocks:
-            scope = scope.blocks[step]
-        elif step in scope.cells:
-            scope = modules.get(scope.cells[step])
-        else:
-            return None
-    return scope.module if scope is not None else None
+def walk(design: Design, scope: Scope, steps: tuple[str, ...]) -> str | None:
+    """The source module owning the variable at `steps` below `scope`, or None.
+
+    The last step must be a variable; an instance or a block is not a signal."""
+    step, rest = steps[0], steps[1:]
+    if not rest:
+        return scope.module if step in scope.variables else None
+    if step in scope.blocks:
+        return walk(design, scope.blocks[step], rest)
+    child = scope.cells.get(step)
+    if child is None:
+        return None
+    for alternative in [child, *design.doubles.get(child.module, [])]:
+        owner = walk(design, alternative, rest)
+        if owner is not None:
+            return owner
+    return None
+
+
+def resolve(designs: list[Design], module: str, steps: tuple[str, ...]) -> str | None:
+    """The owner of `steps` below `module` in any one elaboration, or None."""
+    for design in designs:
+        for root in design.scopes(module):
+            owner = walk(design, root, steps)
+            if owner is not None:
+                return owner
+    return None
 
 
 def references(text: str, path: str, tops: set[str]) -> list[Reference]:
-    """Every reference to a signal under one of `tops` in one file's text."""
+    """Every flattened name under one of `tops`, and every configuration line, in one file's text."""
     found = []
     for number, line in enumerate(text.splitlines(), 1):
         for match in DOT_NAME.finditer(line):
@@ -202,11 +224,13 @@ def references(text: str, path: str, tops: set[str]) -> list[Reference]:
 
 
 def tracked_texts(repo: Path, roots: tuple[str, ...]) -> list[tuple[str, str]]:
-    """(path, text) of every tracked text file under `roots`."""
+    """(path, text) of every tracked text file under `roots`, except this tool's own source."""
     listing = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--", *roots],
                              capture_output=True, check=True).stdout.decode()
     texts = []
     for name in filter(None, listing.split("\0")):
+        if name == SELF:
+            continue
         try:
             texts.append((name, (repo / name).read_text()))
         except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
@@ -214,16 +238,33 @@ def tracked_texts(repo: Path, roots: tuple[str, ...]) -> list[tuple[str, str]]:
     return texts
 
 
-def double_trees(repo: Path, work: Path) -> list[dict[str, Scope]]:
-    """The hierarchy of each test double, elaborated on its own."""
-    trees = []
+def defined_modules(repo: Path, sources: tuple[str, ...]) -> set[str]:
+    """Every module defined in a tracked HDL source, submodules included, or in the record's sources."""
+    listing = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--recurse-submodules", "--",
+                              "*.sv", "*.svh", "*.v"], capture_output=True, check=True).stdout.decode()
+    paths = [repo / name for name in filter(None, listing.split("\0"))] + [Path(s) for s in sources]
+    names: set[str] = set()
+    for path in paths:
+        try:
+            names |= set(MODULE_DEF.findall(path.read_text(errors="replace")))
+        except OSError:
+            continue
+    return names
+
+
+def double_scopes(repo: Path, work: Path) -> dict[str, list[Scope]]:
+    """Each test double's module scopes, elaborated on its own, by source module name."""
+    doubles: dict[str, list[Scope]] = {}
     for number, double in enumerate(DOUBLES):
         source = repo / double
+        if not source.is_file():
+            continue
         top = re.search(r"^module\s+(\w+)", source.read_text(), re.M)
         record = work / f"double{number}.record"
         record.write_text(f"top={top.group(1) if top else ''}\nsrc={source}\n")
-        trees.append(hierarchy(verilator_tree(record, work / f"double{number}")))
-    return trees
+        for scope in hierarchy(verilator_tree(record, work / f"double{number}")).modules.values():
+            doubles.setdefault(scope.module, []).append(scope)
+    return doubles
 
 
 def verilator_tree(record: Path, work: Path, config: str = "") -> dict:
@@ -240,39 +281,62 @@ def verilator_tree(record: Path, work: Path, config: str = "") -> dict:
     return json.loads((work / f"V{side.top}.tree.json").read_text())
 
 
-def matches_variable(modules: dict[str, Scope], ref: Reference) -> bool:
-    """A configuration line's variable, which may be a wildcard, names at least one variable of its module."""
-    scope = modules.get(ref.module)
-    return scope is not None and any(fnmatch.fnmatchcase(v, ref.steps[0]) for v in scope.variables)
+def matches_variable(designs: list[Design], ref: Reference) -> bool:
+    """A configuration line's variable, which may be a wildcard, names a variable of its module."""
+    return any(fnmatch.fnmatchcase(variable, ref.steps[0])
+               for design in designs for scope in design.scopes(ref.module) for variable in scope.variables)
 
 
-def check(modules: dict[str, Scope], refs: list[Reference], moved: dict[str, str]) -> list[str]:
-    """One finding per reference that names a moved signal or does not resolve."""
+@dataclass(frozen=True)
+class Move:
+    """The name map of a move, relative to the parent module it moved out of."""
+
+    parent: str
+    rows: dict[str, str] = field(default_factory=dict)
+
+    def new_name(self, ref: Reference) -> str | None:
+        """The path a reference to a moved signal of the parent must now use, or None."""
+        return self.rows.get(".".join(ref.steps)) if ref.module == self.parent else None
+
+
+def moved_finding(designs: list[Design], ref: Reference, new: str) -> str:
+    """The finding for a reference to a moved signal: where it must point now, and whether that exists."""
+    owner = resolve(designs, ref.module, tuple(new.split(".")))
+    if owner is None:
+        return f"moved to {new}, which does not exist in the candidate"
+    if ref.configuration:
+        return f"moved, now -module \"{owner}\" (instance path {new})"
+    return f"moved, read {ref.module}__DOT__{to_flat(new)}"
+
+
+def check(designs: list[Design], refs: list[Reference], move: Move, defined: set[str]) -> list[str]:
+    """One finding per reference that names a moved signal, does not resolve, or names no module."""
     findings = []
+    known = {scope.module for design in designs for scope in design.modules.values()}
+    known |= {module for design in designs for module in design.doubles}
     for ref in refs:
-        old = ".".join(ref.steps)
         where = f"{ref.path}:{ref.line}: {ref.text}"
-        if old in moved and ref.text.startswith(ref.module + "__DOT__"):
-            findings.append(f"{where}: moved, read {ref.module}__DOT__{to_flat(moved[old])}")
-        elif old in moved:
-            owner = resolve(modules, ref.module, tuple(moved[old].split(".")))
-            findings.append(f"{where}: moved, now -module \"{owner}\" (instance path {moved[old]})")
-        elif ref.text.startswith("-module"):
-            if ref.module in modules and not matches_variable(modules, ref):
+        new = move.new_name(ref)
+        if new is not None:
+            findings.append(f"{where}: {moved_finding(designs, ref, new)}")
+        elif ref.configuration and ref.module not in known:
+            if ref.module not in defined:
+                findings.append(f"{where}: module {ref.module} does not exist")
+        elif ref.configuration:
+            if not matches_variable(designs, ref):
                 findings.append(f"{where}: module {ref.module} has no such variable")
-        elif resolve(modules, ref.module, ref.steps) is None:
+        elif resolve(designs, ref.module, ref.steps) is None:
             findings.append(f"{where}: does not resolve")
     return findings
 
 
-def rewrite(repo: Path, refs: list[Reference], moved: dict[str, str]) -> int:
-    """Replace each `__DOT__` reference to a moved signal by its new name; how many files changed."""
+def rewrite(repo: Path, refs: list[Reference], move: Move, designs: list[Design]) -> int:
+    """Replace each flattened reference to a moved signal by its new name, when that exists; files changed."""
     edits: dict[str, list[tuple[str, str]]] = {}
     for ref in refs:
-        old = ".".join(ref.steps)
-        if old in moved and ref.text.startswith(ref.module + "__DOT__"):
-            new = f"{ref.module}__DOT__{to_flat(moved[old])}"
-            edits.setdefault(ref.path, []).append((ref.text, new))
+        new = move.new_name(ref)
+        if new is not None and not ref.configuration and resolve(designs, ref.module, tuple(new.split("."))):
+            edits.setdefault(ref.path, []).append((ref.text, f"{ref.module}__DOT__{to_flat(new)}"))
     for path, pairs in edits.items():
         text = (repo / path).read_text()
         for old, new in dict.fromkeys(pairs):
@@ -281,31 +345,42 @@ def rewrite(repo: Path, refs: list[Reference], moved: dict[str, str]) -> int:
     return len(edits)
 
 
+def designs_of(args: argparse.Namespace) -> list[Design]:
+    """One elaboration per configuration, each with the test doubles."""
+    designs = []
+    with tempfile.TemporaryDirectory(prefix="probe_paths.") as scratch:
+        doubles = double_scopes(args.repo, Path(scratch))
+        for number, config in enumerate(["", *args.config]):
+            design = hierarchy(verilator_tree(args.record, Path(scratch) / f"config{number}", config))
+            design.doubles = doubles
+            designs.append(design)
+            print(f"probe_paths: configuration {number} ({config or 'the top defaults'}) elaborated")
+    return designs
+
+
 def run(args: argparse.Namespace) -> int:
     """Resolve every reference of the tree; exit status 0, 1 or 2."""
+    import region_equiv
     try:
-        trees = []
-        for number, config in enumerate(["", *args.config]):
-            with tempfile.TemporaryDirectory(prefix="probe_paths.") as scratch:
-                trees.append(hierarchy(verilator_tree(args.record, Path(scratch), config)))
-            print(f"probe_paths: configuration {number} ({config or 'the top defaults'}) elaborated")
-        with tempfile.TemporaryDirectory(prefix="probe_paths.") as scratch:
-            trees += double_trees(args.repo, Path(scratch))
-        modules = merged(trees)
-        moved = {row.old: row.new for row in proof_name_map.read(args.map)} if args.map else {}
-    except (ValueError, OSError) as error:
+        side = region_equiv.parse_record(args.record.read_text(), "design")
+        designs = designs_of(args)
+        move = Move(side.top, {row.old: row.new for row in proof_name_map.read(args.map)} if args.map else {})
+        defined = defined_modules(args.repo, side.sources) | set(GENERATED)
+    except (ValueError, OSError, region_equiv.Refused) as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
-    tops = set(args.module) if args.module else set(modules)
-    refs = [ref for path, text in tracked_texts(args.repo, ROOTS) for ref in references(text, path, tops)
-            if ref.module in tops]
-    findings = check(modules, refs, moved)
-    if args.rewrite and moved:
-        print(f"probe_paths: rewrote moved names in {rewrite(args.repo, refs, moved)} file(s)")
+    tops = set(args.module) | {side.top}
+    refs = [ref for path, text in tracked_texts(args.repo, ROOTS) for ref in references(text, path, tops)]
+    findings = check(designs, refs, move, defined)
+    if args.rewrite and move.rows:
+        print(f"probe_paths: rewrote moved names in {rewrite(args.repo, refs, move, designs)} file(s)")
     for finding in findings:
         print(finding)
+    known = {scope.module for design in designs for scope in design.modules.values()}
+    outside = sum(1 for ref in refs if ref.configuration and ref.module not in known and ref.module in defined)
     distinct = len({(ref.module, ref.steps) for ref in refs})
-    print(f"probe_paths: {len(refs)} reference(s) to {distinct} internal name(s), {len(findings)} finding(s)")
+    print(f"probe_paths: {len(refs)} reference(s) to {distinct} internal name(s), {outside} in modules outside "
+          f"this design, {len(findings)} finding(s)")
     return 1 if findings else 0
 
 
@@ -329,71 +404,123 @@ def main() -> int:
     return run(args)
 
 
-FIXTURE = """module leaf (input logic clk, output logic [3:0] q);
+#: Two specialisations of `leaf`: only the W=8 one has the block g_wide.
+FIXTURE = """module leaf #(parameter int W = 4) (input logic clk, output logic [3:0] q);
   logic [3:0] count_r;
   always_ff @(posedge clk) begin : count_step
     logic [3:0] next_v;
     next_v = count_r + 4'd1;
     count_r <= next_v;
   end : count_step
+  if (W == 8) begin : g_wide
+    logic wide_r;
+    always_ff @(posedge clk) wide_r <= count_r[0];
+  end
   assign q = count_r;
 endmodule
-module top (input logic clk, output logic [3:0] q);
+module top (input logic clk, output logic [3:0] q, output logic [3:0] p);
   logic [3:0] seen_r;
   for (genvar i = 0; i < 2; i++) begin : g_lane
     logic lane_w;
     assign lane_w = q[i];
   end
-  leaf u_leaf (.clk(clk), .q(q));
+  leaf #(.W(4)) u_a (.clk(clk), .q(q));
+  leaf #(.W(8)) u_b (.clk(clk), .q(p));
   always_ff @(posedge clk) seen_r <= q;
 endmodule
 """
+#: The same design after seen_r moved from top into leaf (instance u_a).
+MOVED = FIXTURE.replace("  logic [3:0] seen_r;\n  for", "  for").replace(
+    "  always_ff @(posedge clk) seen_r <= q;\n", "").replace(
+    "  assign q = count_r;\n", "  logic [3:0] seen_r;\n  always_ff @(posedge clk) seen_r <= count_r;\n"
+    "  assign q = count_r;\n")
 #: A bench that reads every kind of name the tool follows.
 BENCH = """// reads
 x = rootp->top__DOT__seen_r;
-y = rootp->top__DOT__u_leaf__DOT__count_r;
+y = rootp->top__DOT__u_a__DOT__count_r;
 z = rootp->top__DOT__g_lane__BRA__1__KET____DOT__lane_w;
-w = rootp->top__DOT__u_leaf__DOT__count_step__DOT__next_v;
+w = rootp->top__DOT__u_a__DOT__count_step__DOT__next_v;
+v = rootp->top__DOT__u_b__DOT__g_wide__DOT__wide_r;
 public_flat_rd -module "leaf" -var "count_r"
 public_flat_rd -module "top" -var "seen_*"
 """
+#: Each arm: (name, edit of BENCH, words every finding of the one expected must hold).
+DEFECTS = (
+    ("a misspelt name", ("seen_r;", "sene_r;"), ("sene_r", "does not resolve")),
+    ("a path spliced across two specialisations", ("u_b__DOT__g_wide", "u_a__DOT__g_wide"), ("does not resolve",)),
+    ("a path ending on an instance", ("u_a__DOT__count_r;", "u_a;"), ("does not resolve",)),
+    ("a path ending on a block", ("g_lane__BRA__1__KET____DOT__lane_w", "g_lane__BRA__1__KET__"),
+     ("does not resolve",)),
+    ("a configuration line naming no variable", ('-var "count_r"', '-var "cnt_r"'), ("no such variable",)),
+    ("a configuration line naming no module", ('-module "leaf"', '-module "lef"'), ("module lef does not exist",)),
+)
 
 
-def _fixture_check(work: Path, bench: str, map_text: str = "") -> list[str]:
-    """Run the check over a one-file fixture repository; its findings."""
-    modules = hierarchy(verilator_tree(work / "fixture.record", work / "obj"))
-    moved = {row.old: row.new for row in proof_name_map.parse(map_text)}
-    return check(modules, references(bench, "bench.cpp", {"top"}), moved)
+def _design(work: Path, name: str, source: str) -> list[Design]:
+    """The one elaboration of a fixture design."""
+    (work / f"{name}.sv").write_text(source)
+    (work / f"{name}.record").write_text(f"top=top\nsrc={work / (name + '.sv')}\n")
+    return [hierarchy(verilator_tree(work / f"{name}.record", work / f"obj_{name}"))]
+
+
+def _findings(designs: list[Design], bench: str, map_text: str = "") -> list[str]:
+    """The check of one bench text against a fixture design; its findings."""
+    move = Move("top", {row.old: row.new for row in proof_name_map.parse(map_text)})
+    return check(designs, references(bench, "bench.cpp", {"top"}), move, {"top", "leaf"})
+
+
+def _cli_arm(arms: Arms, work: Path) -> None:
+    """The command line on a throwaway repository: report, rewrite, then a clean rescan."""
+    repo = work / "repo"
+    (repo / "tb").mkdir(parents=True)
+    (repo / "scripts").mkdir()
+    (repo / "tb" / "bench.cpp").write_text(BENCH.replace('public_flat_rd -module "top" -var "seen_*"\n', ""))
+    (repo / SELF).write_text("// an example in the tool's own text: top__DOT__no_such_r\n")
+    (repo / "moved.map").write_text("seen_r  u_a.seen_r\n")
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    argv = [sys.executable, str(Path(__file__).resolve()), "--record", str(work / "moved.record"),
+            "--repo", str(repo), "--map", str(repo / "moved.map")]
+    first = subprocess.run([*argv, "--rewrite"], capture_output=True, text=True, check=False)
+    second = subprocess.run(argv, capture_output=True, text=True, check=False)
+    text = (repo / "tb" / "bench.cpp").read_text()
+    arms.check("--rewrite: the moved name is reported, rewritten, and a rescan is clean",
+               first.returncode == 1 and second.returncode == 0 and "top__DOT__u_a__DOT__seen_r;" in text,
+               f"{first.stdout}{first.stderr}\n--\n{second.stdout}{second.stderr}")
+    arms.check("the tool's own examples are not read", "no_such_r" not in first.stdout + second.stdout,
+               first.stdout + second.stdout)
+
+
+def _move_arms(arms: Arms, moved: list[Design]) -> None:
+    """A move: each old reference is reported with a new name that exists, and only under the parent."""
+    bench = BENCH.replace('"seen_*"', '"seen_r"') + 'public_flat_rd -module "leaf" -var "seen_r"\n'
+    found = _findings(moved, bench, "seen_r  u_a.seen_r\n")
+    expected = ("read top__DOT__u_a__DOT__seen_r", 'now -module "leaf"')
+    arms.check("a moved name is reported with its new name, a configuration line with its new module",
+               len(found) == 2 and all(any(word in f for f in found) for word in expected), "\n".join(found))
+    wrong = _findings(moved, BENCH, "seen_r  u_a.seen_q\n")
+    arms.check("a move to a name the candidate lacks is reported",
+               any("does not exist in the candidate" in f for f in wrong), "\n".join(wrong))
 
 
 def selftest(require_tools: bool = False) -> int:
-    """Every kind of reference resolves; a misspelt, a missing and a moved one are each reported."""
-    from proof_selftest import Arms
+    """Every kind of reference resolves; each planted defect is reported, alone."""
     arms = Arms("probe_paths", require_tools)
     refs = references(BENCH, "bench.cpp", {"top"})
-    arms.check("six references found, of both kinds", len(refs) == 6, str(refs))
-    if not arms.needs("hierarchy arms", "verilator"):
+    arms.check("seven references found, of both kinds", len(refs) == 7, str(refs))
+    if not arms.needs("hierarchy arms", "verilator", "git"):
         return arms.report()
     with tempfile.TemporaryDirectory(prefix="probe_paths_selftest.") as scratch:
         work = Path(scratch)
-        (work / "fixture.sv").write_text(FIXTURE)
-        (work / "fixture.record").write_text(f"top=top\nsrc={work / 'fixture.sv'}\n")
-        clean = _fixture_check(work, BENCH)
+        designs = _design(work, "fixture", FIXTURE)
+        clean = _findings(designs, BENCH)
         arms.check("every reference resolves", clean == [], "\n".join(clean))
-        typo = _fixture_check(work, BENCH.replace("seen_r;", "sene_r;"))
-        arms.check("a misspelt name is reported", len(typo) == 1 and "sene_r" in typo[0], "\n".join(typo))
-        gone = _fixture_check(work, BENCH.replace('-var "count_r"', '-var "cnt_r"'))
-        arms.check("a configuration line naming no variable is reported",
-                   len(gone) == 1 and "no such variable" in gone[0], "\n".join(gone))
-        moved = _fixture_check(work, BENCH, "seen_r  u_leaf.seen_r\n")
-        arms.check("a moved name is reported with its new name",
-                   len(moved) == 1 and "top__DOT__u_leaf__DOT__seen_r" in moved[0], "\n".join(moved))
-        (work / "bench.cpp").write_text(BENCH)
-        rewrite(work, references(BENCH, "bench.cpp", {"top"}), {"seen_r": "u_leaf.seen_r"})
-        text = (work / "bench.cpp").read_text()
-        arms.check("--rewrite renames the moved name and only it",
-                   "top__DOT__u_leaf__DOT__seen_r;" in text and text.count("seen_r") == 1 + BENCH.count("seen_r") - 1
-                   and '"seen_*"' in text, text)
+        for name, (old, new), words in DEFECTS:
+            found = _findings(designs, BENCH.replace(old, new, 1))
+            arms.check(f"{name} is reported", len(found) == 1 and all(w in found[0] for w in words), "\n".join(found))
+        moved = _design(work, "moved", MOVED)
+        _move_arms(arms, moved)
+        _cli_arm(arms, work)
     return arms.report()
 
 
