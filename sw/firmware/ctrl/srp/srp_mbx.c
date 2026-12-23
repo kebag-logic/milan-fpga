@@ -58,6 +58,14 @@ _Static_assert(SRP_POOL_MEDIUM_BLOCKS + SRP_POOL_LARGE_BLOCKS <= 255u, "kept_cou
 // comes no sooner than two longest periods less both terms and no later than 30 s (#956, the owner's decision of
 // 2026-11-21).
 #define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)
+// The spread both ends of the count leave on the wire: a JoinTime and THE TRANSMIT's MRPDU. The gap from the Leave on the
+// wire to the new declaration on the wire is the hold-off within it either way, so at every shape it stays at or over
+// 802.1Q's two LeaveAllTime periods, 20 s, and at or under two longest periods, 30 s (#951). The upper bound holds
+// with equality today and guards the hold-off expression against edits.
+#define SRP_REDECLARE_SPREAD_CS (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u)
+_Static_assert(SRP_REDECLARE_CS >= 2u * SRP_LEAVEALL_CS + SRP_REDECLARE_SPREAD_CS &&
+                   SRP_REDECLARE_CS + SRP_REDECLARE_SPREAD_CS <= 2u * SRP_LEAVEALL_LONGEST_CS,
+               "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)");
 // Each source's count (srp_mbx.h, held_cs) holds the whole hold-off.
 _Static_assert(SRP_REDECLARE_CS < 1ul << 8u * sizeof ((struct srp_mbx *)0)->held_cs[0], "held_cs holds the hold-off");
 // A participant's slot: MSRP then MVRP of each interface.

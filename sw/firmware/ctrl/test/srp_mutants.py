@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""One named observable must reject each planted SRP defect; compile errors do not count."""
+"""One named observable must reject each planted SRP defect; only Build.refused rows can claim a compiler diagnostic."""
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
@@ -965,14 +965,16 @@ def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity
             ok=caught(selected,d.needle,result)
             if d.passing_test:
                 ok = ok and f"[       OK ] {d.passing_test} (" in result.log
-            (root/(d.name+".log")).write_text(result.log)
-            # the shape it was planted at, each campaign's line its own (#969)
-            shape=f"{config or DEFAULT_ENTITY.stem}, {interfaces} interface{'s' if interfaces>1 else ''}"
-            print(f"[{'ok' if ok else 'ESCAPED'}] {d.name} [{shape}]: {d.test} / {d.needle}",flush=True)
-            if not ok: print(result.log,flush=True)
+            log = result.log
         except Refusal as error:
-            ok=False
-            print(f"[ESCAPED] {d.name}: {error}",flush=True)
+            log = str(error)
+            ok = (d.test == "Build.refused" and log.startswith(Path(d.path).name + " does not compile:\n")
+                  and any("error:" in line and "static assertion failed" in line and d.needle in line
+                          for line in log.splitlines()))
+        (root/(d.name+".log")).write_text(log)
+        shape = f"{config or DEFAULT_ENTITY.stem}, {interfaces} interface{'s' if interfaces > 1 else ''}"
+        print(f"[{'ok' if ok else 'ESCAPED'}] {d.name} [{shape}]: {d.test} / {d.needle}", flush=True)
+        if not ok: print(log, flush=True)
         failed |= not ok
     shutil.rmtree(root/"work")
     return failed
