@@ -31,8 +31,12 @@ LABEL org.opencontainers.image.description="Verilator + yosys + sv2v simulate/po
 #   verilator     : the testbenches            yosys : device-portability check
 #   git/which     : submodule init, tool probes in the makefiles
 #   unzip/curl    : fetch the sv2v release binary below
+#   z3            : the SMT solver SymbiYosys and eqy run below (Arch's yosys
+#                   ships no yosys-abc, so the abc engines are not available)
+#   python-click  : SymbiYosys imports it at start-up
 RUN pacman -Syu --noconfirm --needed \
-        gcc make python python-yaml verilator yosys git which unzip curl \
+        gcc make python python-yaml verilator yosys git which unzip curl z3 \
+        python-click \
  && pacman -Scc --noconfirm
 
 # sv2v is NOT in the Arch official repositories (AUR only) — yosys cannot read
@@ -45,6 +49,22 @@ RUN curl -fsSL -o /tmp/sv2v.zip \
  && install -m0755 /tmp/sv2v-Linux/sv2v /usr/local/bin/sv2v \
  && rm -rf /tmp/sv2v.zip /tmp/sv2v-Linux \
  && sv2v --version
+
+# SymbiYosys and eqy, for the refactoring proofs above level E1 (a memory kept
+# as a matched black box, a rewritten block proven by induction; see
+# docs/testing/REFACTOR_PROOFS.md). Neither is in the Arch repositories.
+# Each is taken at the tag of the pinned Yosys release, and the tag must name
+# the commit recorded here, so a moved tag fails the build.
+ARG SBY_COMMIT=f57802a16613f013e84e024df50fc3f0ea74f88b
+ARG EQY_COMMIT=eff96db01293848b993651caa52d747f191be02e
+RUN for tool in "sby ${SBY_COMMIT}" "eqy ${EQY_COMMIT}"; do \
+      set -- $tool; \
+      git clone -q --depth 1 --branch v0.66 "https://github.com/YosysHQ/$1.git" "/tmp/$1" \
+      && test "$(git -C "/tmp/$1" rev-parse HEAD)" = "$2" \
+      && make -C "/tmp/$1" install PREFIX=/usr/local \
+      && rm -rf "/tmp/$1" || exit 1; \
+    done \
+ && sby --help > /dev/null && eqy --help > /dev/null
 
 WORKDIR /work
 
