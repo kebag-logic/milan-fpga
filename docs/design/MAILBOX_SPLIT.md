@@ -448,7 +448,9 @@ flowchart TB
 
 - **The bus port** is three functions (`mbx_hal.h`): a 32-bit read, a 32-bit
   write, and a wait that may return early. The MMIO implementation takes the
-  window base from the SoC's generated memory map (`CTRL_MBX_BASE`); the host
+  window base from the platform's generated bus map (`CTRL_MBX_BASE`,
+  `ctrl_plat_map_gen.h`): the control host interface window's base plus the
+  mailbox block's offset in its contract (`chi_contract.h`, #1097); the host
   implementation drives the mailbox model and counts every access.
 - **lwSRP's port layer** is provided here, with lwSRP's own prototypes, as
   of lwSRP `d1bb4f4e5954af6dabe7f210a6bf7adbb76bdd6b`, unchanged at the pin
@@ -1888,8 +1890,11 @@ each fail by their kind:
 
 `--ctrl-mailbox` in [`milan_soc.py`](../../sw/litex/milan_soc.py) is off by
 default. Off, the SoC adds no source, no instance, no bus region, no CSR bank
-and no interrupt. On, it adds the eight mailbox sources, `KL_mbx` behind
-`KL_mbx_wb` and the record mover in the IO region, a CSR bank pinned below the
+and no interrupt. On, it adds the eight mailbox sources and the control host
+interface's four, and puts the CSR window and the mailbox behind one
+[`KL_chi_top`](../../hdl/milan/chi/KL_chi_top.sv) in its Wishbone form
+([control host interface](#the-soft-core-socs-control-host-interface)), with the
+record mover inside it, in the IO region; a CSR bank pinned below the
 existing observer's page so no existing bank moves, the mover's bank below
 it, the REBOOT reset port's one-bit bank below the mover's (#871), the mover's
 master on the CPU's DMA bus, and one interrupt. It also regenerates the
@@ -1920,6 +1925,38 @@ equal too.
 The placement switch changes the datapath itself, so its proof adds the
 elaborated netlist. `placement_identity.py --dump` writes each shape's
 digest of one tree, and `--compare` requires every digest equal.
+
+### The soft-core SoC's control host interface
+
+Under `--ctrl-mailbox` the SoC's two IO regions, `milan_csr` and `ctrl_mbx`,
+are the CSR and MBX blocks of one control host interface window
+([`chi.yaml`](../../sw/chi/chi.yaml), #1095), answered by `KL_chi_top`'s
+Wishbone slave (`milan_soc.CtrlMailbox`, #1097). The regions keep their
+addresses and sizes, so `csr.csv`, the platform's bus map and every RV32
+object are unchanged; the map generator now derives both bases from the
+contract's block offsets and refuses a `csr.csv` that maps either elsewhere
+(CHI-S03, `ctrl_plat_gen.py map`).
+
+- **The CSR block** forwards each 32-bit access to the datapath's AXI4-Lite
+  register slave (`milan_soc.CtrlChiCsr`); a partial write is refused and
+  counted, as the CSR block's contract states.
+- **The MBX block** is `KL_mbx` with the record mover in front of it, the same
+  chain the discrete hookup built, so every mailbox access and move takes the
+  cycles it took before. The mover keeps its own CSR bank
+  (`CTRL_MBX_DMA_REGISTERS`) and the window reports the MOVER block absent
+  (`MOVER_P = 0`); moving its registers into the window is #1103.
+- **The interrupt** the CPU's `ctrl_mbx` event takes is the window's summary
+  (`irq_o`), the mailbox's line and the datapath's CSR interrupt among its
+  sources. The shipping firmware polls the mailbox and takes no interrupt, so
+  its behaviour is unchanged.
+- **The PHY pins and the reload request** stay with LiteEth's MDIO and
+  `CtrlReboot` (`PHY_PINS_P = RELOAD_P = 0`); their move is #1104.
+
+The CPU service budget, the split boot simulation and the hooks harnesses
+keep the discrete `KL_mbx_wb`, `KL_mbx_dma` and `KL_mbx` hookup
+(`split_soc.add_devices`): the MBX block's timing is that chain's, and the
+mailbox suite runs every check through the window as well
+(`tb/verilator/mbx`, `make run-wrap`).
 
 ## Measured area
 

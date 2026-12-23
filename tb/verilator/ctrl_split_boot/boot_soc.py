@@ -7,8 +7,9 @@ The CPU, its firmware memory, the mailbox and the flash are the CPU budget
 harness's (tb/verilator/ctrl_service_budget/split_soc.py, imported read only):
 the shipping VexiiRiscv with the split placement's instruction and data caches
 on the bus clock, sys, milan_soc.add_ctrl_memory built from the linked image,
-KL_mbx behind KL_mbx_wb with its datapath on the testbench's pads and the face
-commit acknowledged at the contract's bound, LiteSPI and timer0 where F1's
+KL_mbx behind KL_mbx_wb, at the product SoC's mailbox address
+(split_soc.platform_addresses), with its datapath on the testbench's pads
+and the face commit acknowledged at the contract's bound, LiteSPI and timer0 where F1's
 port addresses them, and the flash window uncached and not executable, as the
 product's split CPU has it (milan_soc.ctrl_uncached_flash; #665): a build
 whose window is another is refused. That harness's SoC has neither of the two
@@ -105,7 +106,7 @@ PLATFORM_LEDGERED = {('endstation_ax7101_8x8', 1): 'platform-8x8-one-interface',
 
 def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path) -> dict:
     """Export the boot SoC's Verilog and csr.csv; return the native build's inputs."""
-    addresses = split_soc.fixture_addresses(flash_map)
+    addresses = split_soc.platform_addresses(flash_map)
     cfg = capture_soc.eb.load_config(str(ROOT / 'configs' / (shape + '.yaml')))
     clocks, params = cfg['constraints'], cfg['soc']
     contract = milan_soc.ctrl_mailbox_contract()

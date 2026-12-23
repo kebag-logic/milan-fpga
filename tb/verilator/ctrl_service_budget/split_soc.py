@@ -20,7 +20,9 @@ timer0 and the flash window where milan_soc.py's split export puts them,
 generated from that export's csr.csv (build.flash_map, gen_flash_port.py).
 This SoC puts each device where the image addresses it, reading the mailbox's
 address from the fixture's sources and the others from the generated map,
-never restating them. Its LiteSPI bank is the split SoC's layout, and the
+never restating them; a SoC that runs the platform image instead, which
+reaches the mailbox through its SoC's own map, puts it where the product SoC
+does (platform_addresses). Its LiteSPI bank is the split SoC's layout, and the
 build refuses a csr.csv of its own that places any register the port uses, or
 the flash window, elsewhere than the split SoC's (map_deviations). The
 mailbox is this harness's own instance of KL_mbx behind KL_mbx_wb, the
@@ -37,7 +39,8 @@ The EDIT window is answered at its bound, every beat accepted (StimulusMailbox.s
 ADD and REMOVE_AUDIO_MAPPINGS commit each edit through it (#923); the other window answers and the face
 events stay idle, so their requests time out as the fabric-less split SoC sees them. KL_mbx_wb
 reaches KL_mbx through the split placement's record mover, milan_soc's own CtrlMailboxDma on the CPU's
-DMA bus, its CSR bank where the image addresses it
+DMA bus with KL_mbx_dma added on its own (add_mover; the product's sits in KL_chi_top, #1097, on the same
+request path, so the mailbox sees the same accesses at the same cycles), its CSR bank where the image addresses it
 (ctrl_build.SPLIT_MBX_DMA_BASE); the host-port pads are KL_mbx's side, so
 the testbench sees the mover's ring accesses and the CPU's alike. The flash keeps
 LiteSPI's crossbar, memory-mapped reader and command master, in one CSR bank
@@ -105,6 +108,13 @@ def fixture_addresses(flash_map: Path) -> dict[str, int]:
     if set(found) != {'mailbox', 'mbx_dma', 'spiflash', 'timer0', 'flash', 'flash_size'}:
         raise RuntimeError(f'device addresses incomplete: {sorted(found)}')
     return found
+
+
+def platform_addresses(flash_map: Path) -> dict[str, int]:
+    """fixture_addresses for a SoC that runs the platform image, which addresses every device through that SoC's
+    own map (ctrl_plat_gen.py map): the mailbox where the product SoC and the control host interface contract put
+    it, milan_soc.CTRL_MBX_BASE, since the map refuses a mailbox elsewhere (#1097, CHI-S03)."""
+    return {**fixture_addresses(flash_map), 'mailbox': milan_soc.CTRL_MBX_BASE}
 
 
 def map_deviations(csr_csv: str, flash_map: Path) -> list[str]:
@@ -406,6 +416,7 @@ def add_devices(soc: object, platform: object, addresses: dict[str, int], contra
     if rest or loc != soc.csr.n_locs - 3:
         raise RuntimeError('fixture record mover is not the CSR bank milan_soc.add_ctrl_mailbox pins (n_locs - 3)')
     dma = milan_soc.add_ctrl_mailbox_dma(soc, widths(contract, n_if)['addr'], loc)
+    dma.add_mover()
     soc.ctrl_mbx = StimulusMailbox(platform.request('mbx'), soc.sys_clk_freq, contract, n_if, dma)
     soc.bus.add_slave('ctrl_mbx', soc.ctrl_mbx.bus, region=SoCRegion(
         origin=addresses['mailbox'], size=contract.window_bytes, cached=False))
