@@ -34,7 +34,7 @@ What the arms hold, and why each one is here:
   order, the dump file ends with the last writer's bytes, and an empty name
   fails at the first writer as the sequential recipe did;
 * the runner's own lines add no check and no failure to the suite's tally;
-* the Makefile hands the runner the nineteen legs of the recipe, in the recipe's
+* the Makefile hands the runner the twenty-one legs of the recipe, in the recipe's
   order and with its banners, at two workers unless SIM_JOBS says one; then
   render_mutants.py is the recipe's last step, and nothing of the #387 GM step
   leg is built or run (#621 moved it to ../milan_dp_gm_steps).
@@ -72,7 +72,7 @@ from suite_tally import FAIL_MARKER, log_reports_failure, scan  # noqa: E402
 #: The ordinary legs and banners at dev 5c78ce2e, including #508 and #530,
 #: the #658 leg dev 30e3c018 (PR #670) added, #637's two multi-port legs, and
 #: #774's per-source TSpec leg on the 8x8 shape, processor #202's two Stream ID
-#: move legs, #665's split leg and #839's boot leg.
+#: move legs, #665's split leg, #839's boot leg and the two seam legs.
 #: The rebase retains this full inventory and each existing execution phase.
 LEGACY_LEGS = (
     (None, "./obj_dir/Vmilan_dp_sim"),
@@ -114,6 +114,10 @@ LEGACY_LEGS = (
     ("---- #839 every frame from reset carries the station MAC, through milan_init()'s "
      "own boot order ----",
      "./obj_bootsa/Vmilan_dp_bootsa"),
+    ("---- the answer windows at their seam, clock by clock, on the shipping AX7101 shape ----",
+     "./obj_qseam/Vmilan_dp_qseam"),
+    ("---- the answer windows at their seam, clock by clock, on the 8x8 shape ----",
+     "./obj_qseam8/Vmilan_dp_qseam8"),
 )
 
 #: the fake leg every arm runs; a leg's executable imports it with its config
@@ -881,7 +885,7 @@ def logical_lines(text: str) -> list[str]:
 
 
 def arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs() -> None:
-    """`make -n run`: the runner gets exactly the recipe's nineteen legs, in its
+    """`make -n run`: the runner gets exactly the recipe's twenty-one legs, in its
     order and with its banners, two workers unless SIM_JOBS=1 and whatever
     -j says, after all ordinary builds and before render_mutants.py, on a line
     whose errors make does not ignore. render_mutants.py is the last step, and
