@@ -153,10 +153,10 @@
 #define CHI_SHAPE_STREAM_OUT_LSB 8u
 /* SHAPE.STREAM_OUT width */
 #define CHI_SHAPE_STREAM_OUT_WIDTH 8u
-/* SHAPE.INTERFACES: AVB interfaces, at most CHI_PHY_SLOTS (lsb) */
+/* SHAPE.INTERFACES: AVB interfaces, 1 to CHI_PHY_SLOTS (lsb) */
 #define CHI_SHAPE_INTERFACES_LSB 16u
 /* SHAPE.INTERFACES width */
-#define CHI_SHAPE_INTERFACES_WIDTH 3u
+#define CHI_SHAPE_INTERFACES_WIDTH 4u
 /* BUILD_LO (ro): Image identity [31:0], computed by the builder for the bitstream and descriptor image pair. */
 #define CHI_REG_BUILD_LO 0x10u
 /* BUILD_LO.VALUE: identity[31:0] (lsb) */

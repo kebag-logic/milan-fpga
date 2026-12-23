@@ -200,6 +200,9 @@ OUTSIDE = {
                            "generator; it compiles nothing",
     "sw/chi/chi_emit.py": "writes the text of the control host interface contract's outputs (#1095), and its "
                           "reference page names a firmware header; it compiles nothing",
+    "tb/verilator/chi/Makefile": "the control host interface wrapper's bench (#1096): its model includes the "
+                                 "generated contract headers chi_contract.h and mbx_contract.h, constants alone, and "
+                                 "compiles none of the firmware's sources",
     "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job can run (the "
                                            "CPU budget harness's prerequisites): build.flash_map delegates map images "
                                            "to ctrl_srp_image.py; it delegates every platform compile of the "

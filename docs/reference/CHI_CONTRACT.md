@@ -140,7 +140,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 
 | Bits | Field | Meaning |
 |---|---|---|
-| `[18:16]` | `INTERFACES` | AVB interfaces, at most CHI_PHY_SLOTS |
+| `[19:16]` | `INTERFACES` | AVB interfaces, 1 to CHI_PHY_SLOTS |
 | `[15:8]` | `STREAM_OUT` | stream outputs (talker sources) |
 | `[7:0]` | `STREAM_IN` | stream inputs (listener sinks) |
 
@@ -354,7 +354,7 @@ Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.
 | `CHI_SHAPE_STREAM_OUT_LSB` | `0x8` |
 | `CHI_SHAPE_STREAM_OUT_WIDTH` | `0x8` |
 | `CHI_SHAPE_INTERFACES_LSB` | `0x10` |
-| `CHI_SHAPE_INTERFACES_WIDTH` | `0x3` |
+| `CHI_SHAPE_INTERFACES_WIDTH` | `0x4` |
 | `CHI_REG_BUILD_LO` | `0x10` |
 | `CHI_BUILD_LO_VALUE_LSB` | `0x0` |
 | `CHI_BUILD_LO_VALUE_WIDTH` | `0x20` |

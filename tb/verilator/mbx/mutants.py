@@ -44,6 +44,11 @@ GEN = HERE.parents[2] / "sw" / "mailbox" / "gen_mailbox.py"
 CONTRACT_INC = HERE.parents[2] / "sw" / "firmware" / "ctrl" / "mbx"   # the Makefile's CONTRACT_INC
 RTL_FILES = ("KL_mbx_pkg.sv", "KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv", "KL_mbx.sv",
              "KL_mbx_wb.sv", "KL_mbx_axil.sv")
+#: The control host interface wrapper's sources, the Makefile's CHI_RTL: always the tree's, since no arm plants a
+#: defect in them; tb_mbx_top names them in a form (WRAP_P) the arms never build.
+CHI_FILES = tuple(str(HERE.parents[2] / f) for f in (
+    "hdl/milan/chi/KL_chi_pkg.sv", "hdl/milan/mailbox/KL_mbx_dma.sv", "hdl/milan/chi/KL_chi_regs.sv",
+    "hdl/milan/chi/KL_chi_core.sv", "hdl/milan/chi/KL_chi_top.sv", "tb/verilator/chi/tb_chi_mbx_window.sv"))
 
 
 @dataclass(frozen=True)
@@ -731,7 +736,7 @@ def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1) -> tuple[i
             raise ValueError(f"the Makefile's recipe names no {include} to replace with the variant's header")
         argv = [w.replace(include, f"-I{rtl_dir}") for w in argv]
     argv += [f"-GHOST_P={host}", "--Mdir", str(work / "obj"), "-j", "4",
-             *[str(rtl_dir / f) for f in RTL_FILES], "tb_mbx_top.sv", "sim_main.cpp", "-o", "Vmbx"]
+             *[str(rtl_dir / f) for f in RTL_FILES], *CHI_FILES, "tb_mbx_top.sv", "sim_main.cpp", "-o", "Vmbx"]
     built = subprocess.run(argv, cwd=HERE, capture_output=True, text=True, check=False)
     if built.returncode != 0:
         return 2, built.stdout + built.stderr

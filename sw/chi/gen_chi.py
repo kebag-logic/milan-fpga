@@ -3,12 +3,15 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """gen_chi.py - the control host interface contract's generator and its gate.
 
-ONE SOURCE, THREE OUTPUTS. ``sw/chi/chi.yaml`` is the contract of the window a
+ONE SOURCE, FOUR OUTPUTS. ``sw/chi/chi.yaml`` is the contract of the window a
 control CPU maps to reach the fabric (#1095). This script writes:
 
   hdl/milan/chi/KL_chi_pkg.sv          every constant and per-block table
   sw/firmware/ctrl/chi/chi_contract.h  the C header
   docs/reference/CHI_CONTRACT.md       the reference page
+  hdl/milan/chi/KL_chi_top.sv          the wrapper (#1096): KL_chi_core beside
+                                       the mailbox, its ports taken from both
+                                       port lists (chi_top.py says why)
 
 THREE CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS (chi_check.py has them).
 
@@ -18,20 +21,21 @@ THREE CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS (chi_check.py has them).
                 compares the window with the soft-core SoC as it is mapped
                 today (sw/litex/milan_soc.py): the CSR block at the origin
                 with the SoC's size, and the mailbox at the SoC's distance.
-  --crosscheck  Reads the three tracked outputs back by name: every constant
-                carries the contract's value in all three, every table lists
-                the blocks in directory order from entry 0 by the identifiers
-                each language declares, the page's prose states the addresses
-                and rules the contract holds, and its tables keep their
-                columns. This sees a mismatch between outputs, whatever
-                produced it.
+  --crosscheck  Reads the tracked outputs back by name: every constant carries
+                the contract's value in the package, the header and the page,
+                every table lists the blocks in directory order from entry 0
+                by the identifiers each language declares, the page's prose
+                states the addresses and rules the contract holds, its tables
+                keep their columns, and every feature bit's source is a
+                parameter of the wrapper. This sees a mismatch between
+                outputs, whatever produced it.
   --selftest    Proves the checks can fail (chi_selftest.py has the arms).
 
 The selected modes run in this order: --write, --check and --crosscheck,
 --selftest. With no mode, --check runs. --contract and --root point the same
 modes at another contract or tree; the self-test uses them to run this command
-on a scratch tree (the mailbox contract and the CSR RTL are always this
-repository's).
+on a scratch tree (the mailbox contract, the CSR RTL and KL_chi_core are always
+this repository's).
 
 Usage:
     python3 sw/chi/gen_chi.py --write
@@ -40,7 +44,8 @@ Usage:
 
 Exit 0 = clean; 1 = drift, a mismatch, or a self-test arm that did not bite;
 2 = the contract itself is refused (any rule, a YAML syntax error included),
-or the command line is not understood.
+the wrapper cannot be derived from the two port lists (chi_top.TopError), or
+the command line is not understood.
 """
 
 from __future__ import annotations
@@ -55,6 +60,7 @@ sys.path.insert(0, str(HERE))
 from chi_check import gate, write_all  # noqa: E402
 from chi_model import CONTRACT, REPO, ContractError, load  # noqa: E402
 from chi_selftest import selftest  # noqa: E402
+from chi_top import TopError  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -77,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         code = gate(contract, args.root, drift=drift, cross=args.crosscheck) if drift or args.crosscheck else 0
         if args.selftest:
             code = max(code, selftest(contract))
-    except ContractError as exc:
+    except (ContractError, TopError) as exc:
         print(f"REFUSED: {exc}")
         return 2
     return code

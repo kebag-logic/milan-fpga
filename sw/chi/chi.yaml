@@ -12,12 +12,14 @@
 # the CHI block's directory and feature bits, and checks the image identity
 # before it opens the mailbox.
 #
-# THIS FILE IS THE CONTRACT. sw/chi/gen_chi.py turns it into three outputs and
+# THIS FILE IS THE CONTRACT. sw/chi/gen_chi.py turns it into four outputs and
 # nothing else may restate a number it holds:
 #
 #   hdl/milan/chi/KL_chi_pkg.sv          the SystemVerilog constants
 #   sw/firmware/ctrl/chi/chi_contract.h  the C header
 #   docs/reference/CHI_CONTRACT.md       the reference page
+#   hdl/milan/chi/KL_chi_top.sv          the wrapper, around the hand-written
+#                                        KL_chi_core.sv and the mailbox
 #
 # The mailbox's size is not restated here: the MBX block's `bytes: mailbox`
 # takes it from sw/mailbox/mailbox.yaml (`window_bytes`), and no other value
@@ -95,8 +97,8 @@ blocks:
     doc: "this block: identity, host kind, features, shape, image identity, directory, interrupt summary"
 
 # One bit of CHI_FEATURES each. `source` is the parameter of the wrapper
-# KL_chi_top (#1096) that drives the bit; that the parameter exists is checked
-# when the wrapper lands. A reserved bit reads 0 until a later minor gives it a
+# KL_chi_top (#1096) that drives the bit; gen_chi.py --crosscheck checks that
+# the parameter exists. A reserved bit reads 0 until a later minor gives it a
 # source.
 features:
   - {name: MOVER, bit: 0, source: MOVER_P,
@@ -196,7 +198,7 @@ registers:
     fields:
       - {name: STREAM_IN, lsb: 0, width: 8, doc: "stream inputs (listener sinks)"}
       - {name: STREAM_OUT, lsb: 8, width: 8, doc: "stream outputs (talker sources)"}
-      - {name: INTERFACES, lsb: 16, width: 3, doc: "AVB interfaces, at most CHI_PHY_SLOTS"}
+      - {name: INTERFACES, lsb: 16, width: 4, doc: "AVB interfaces, 1 to CHI_PHY_SLOTS"}
   - name: BUILD_LO
     offset: 0x010
     access: ro
