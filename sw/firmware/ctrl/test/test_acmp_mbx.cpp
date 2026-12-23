@@ -1012,6 +1012,37 @@ TEST_F(AcmpMailbox, C12AgingIsServedInThePassThatTakesTheExpiry) {
     }
 }
 
+// A BIND_RX that reaches the acmp ring with a probe timer's expiry, in one pass:
+// the command is served before the expiry, so no PROBE_TX of the binding it
+// replaces follows it on the wire (Milan v1.2 Table 5.33: a probe carries the
+// fields of the BIND_RX before it).
+TEST_F(AcmpMailbox, C13ABindThatArrivesWithAProbeExpiryIsServedFirst) {
+    for (unsigned i = 0; i < MBX_N_IF; ++i) {
+        SetUp();
+        const unsigned k = i;
+        bind(k);
+        ASSERT_EQ(core()->sinks[k].state, ACMP_PRB_W_RESP) << "C13 the first probe sent, TMR_NO_RESP armed";
+        to_deadline(i);
+        Pdu rebind = command(spec::MSG_BIND_RX_COMMAND, k, kCtl1, 0x4201);
+        rebind.talker_uid = 2;
+        ASSERT_TRUE(offer(rebind, spec::MULTICAST_MAC, acfg.sink_interface[k])) << "C13 the filter passes the BIND_RX";
+        const std::uint32_t sent = model.tx_sent;
+        static_cast<void>(pass());
+        unsigned probes = 0;
+        for (std::uint32_t f = sent; f < model.tx_sent; ++f) {
+            const Pdu w = wire(f);
+            if (w.msg != spec::MSG_PROBE_TX_COMMAND) {
+                continue;
+            }
+            probes++;
+            EXPECT_EQ(w.talker_uid, 2u) << on_if(i, "C13 every PROBE_TX after the BIND_RX carries its talker_unique_id");
+        }
+        EXPECT_TRUE(probes == 1u && core()->sinks[k].binding.talker_unique_id == 2u &&
+                    core()->sinks[k].state == ACMP_PRB_W_RESP)
+            << on_if(i, "C13 the new binding's probe alone, in the pass that takes both");
+    }
+}
+
 // ---- E: owed frames through the mailbox, and #653 ----------------------------------------
 
 struct waiter {
@@ -1341,41 +1372,54 @@ void post_refused_acmp_record() {
     ch->rx_head = static_cast<std::uint16_t>(ch->rx_head + MBX_RX_HDR_WORDS + (len + 3u) / 4u);
 }
 
+// The timer probe falls due in the second pass, whose poll serves it after that
+// pass's redelivery, or in the third, whose receive service comes before it.
 TEST_F(AcmpMailbox, K4ACommandBehindFramesThatNeedNoAnswerKeepsItsPass) {
-    bind(0);
-    ASSERT_EQ(core()->sinks[0].state, ACMP_PRB_W_RESP);
-    fill_owed();
-    const unsigned i = acfg.sink_interface[1];
-    ASSERT_TRUE(offer(command(spec::MSG_GET_RX_STATE_COMMAND, 1, kCtl1, 0x7501), spec::MULTICAST_MAC, i));
-    ASSERT_TRUE(offer(no_answer(1, 0x7511), spec::MULTICAST_MAC, i));
-    ASSERT_TRUE(offer(no_answer(1, 0x7512), spec::MULTICAST_MAC, i));
-    ASSERT_TRUE(offer(command(spec::MSG_GET_RX_STATE_COMMAND, 1, kCtl1, 0x7502), spec::MULTICAST_MAC, i));
-    for (unsigned p = 0; p < 5u; ++p) {
-        static_cast<void>(pass());
+    for (unsigned due = 2u; due <= 3u; ++due) {
+        SetUp();
+        bind(0);
+        ASSERT_EQ(core()->sinks[0].state, ACMP_PRB_W_RESP);
+        fill_owed();
+        const unsigned i = acfg.sink_interface[1];
+        ASSERT_TRUE(offer(command(spec::MSG_GET_RX_STATE_COMMAND, 1, kCtl1, 0x7501), spec::MULTICAST_MAC, i));
+        ASSERT_TRUE(offer(no_answer(1, 0x7511), spec::MULTICAST_MAC, i));
+        ASSERT_TRUE(offer(no_answer(1, 0x7512), spec::MULTICAST_MAC, i));
+        ASSERT_TRUE(offer(command(spec::MSG_GET_RX_STATE_COMMAND, 1, kCtl1, 0x7502), spec::MULTICAST_MAC, i));
+        for (unsigned p = 0; p < 5u; ++p) {
+            static_cast<void>(pass());
+        }
+        ASSERT_NE(app.acmp.kept.len, 0u);
+        const std::vector<unsigned> at = answer_passes({0x7501, 0x7502}, due, acfg.sink_interface[0]);
+        EXPECT_EQ(at[0], ACMP_MBX_KEPT_PASSES) << "K4 the kept command is answered in pass n + 1, probe due in pass "
+                                               << due;
+        EXPECT_EQ(at[1], ACMP_MBX_KEPT_PASSES + 1u)
+            << "K4 the command behind two frames that need no answer in pass n + 1 + f, f = 1, ahead of the timer "
+               "probe that falls due in pass "
+            << due;
     }
-    ASSERT_NE(app.acmp.kept.len, 0u);
-    const std::vector<unsigned> at = answer_passes({0x7501, 0x7502}, 3u, acfg.sink_interface[0]);
-    EXPECT_EQ(at[0], ACMP_MBX_KEPT_PASSES) << "K4 the kept command is answered in pass n + 1";
-    EXPECT_EQ(at[1], ACMP_MBX_KEPT_PASSES + 1u)
-        << "K4 the command behind two frames that need no answer in pass n + 1 + f, f = 1, ahead of the timer probe "
-           "that falls due in the third pass";
 }
 
+// The timer probe falls due in the first pass, whose poll serves it after that
+// pass's redelivery, or in the second, whose receive service comes before it.
 TEST_F(AcmpMailbox, K5RecordsBehindTheReceiveBudgetAreOfferedAfterTheSend) {
-    bind(0);
-    fill_owed();
-    for (unsigned p = 0; p < 3u; ++p) {
-        static_cast<void>(pass());
+    for (unsigned due = 1u; due <= 2u; ++due) {
+        SetUp();
+        bind(0);
+        fill_owed();
+        for (unsigned p = 0; p < 3u; ++p) {
+            static_cast<void>(pass());
+        }
+        ASSERT_EQ(app.acmp.kept.len, 0u);
+        const unsigned i = acfg.sink_interface[1];
+        ASSERT_TRUE(offer(no_answer(1, 0x7611), spec::MULTICAST_MAC, i));
+        ASSERT_TRUE(offer(no_answer(1, 0x7612), spec::MULTICAST_MAC, i));
+        ASSERT_TRUE(offer(command(spec::MSG_GET_RX_STATE_COMMAND, 1, kCtl1, 0x7601), spec::MULTICAST_MAC, i));
+        const std::vector<unsigned> at = answer_passes({0x7601}, due, acfg.sink_interface[0]);
+        EXPECT_EQ(at[0], ACMP_MBX_KEPT_PASSES)
+            << "K5 a command the receive service left waiting is offered after the first send and answered in pass "
+               "n + 1, ahead of the timer probe that falls due in pass "
+            << due;
     }
-    ASSERT_EQ(app.acmp.kept.len, 0u);
-    const unsigned i = acfg.sink_interface[1];
-    ASSERT_TRUE(offer(no_answer(1, 0x7611), spec::MULTICAST_MAC, i));
-    ASSERT_TRUE(offer(no_answer(1, 0x7612), spec::MULTICAST_MAC, i));
-    ASSERT_TRUE(offer(command(spec::MSG_GET_RX_STATE_COMMAND, 1, kCtl1, 0x7601), spec::MULTICAST_MAC, i));
-    const std::vector<unsigned> at = answer_passes({0x7601}, 2u, acfg.sink_interface[0]);
-    EXPECT_EQ(at[0], ACMP_MBX_KEPT_PASSES)
-        << "K5 a command the receive service left waiting is offered after the first send and answered in pass "
-           "n + 1, ahead of the timer probe that falls due in the second pass";
 }
 
 TEST_F(AcmpMailbox, K6ARecordTheDriverRefusesEndsTheRedeliveryCounted) {
