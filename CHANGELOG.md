@@ -91,6 +91,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - NFR-SCOUT-02 now names the split build the shipping default.
 - `check_baremetal_only.py` anchors the rule's exact sentences in three files.
 - Only there may two of them name the operating system.
+- The builder refuses a soft core on an SoC FPGA.
 - No RTL or firmware object changes.
 
 ## Unreleased - gPTP pin da2c4146

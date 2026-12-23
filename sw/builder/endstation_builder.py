@@ -226,17 +226,30 @@ class ConfigError(Exception):
 # values so the emitted argv is reviewable, the table rejects impossibilities).
 BOARDS = {
     "arty": dict(
+        part="xc7a100t",                     # Arty A7-100 (FPGA_PARTS)
         phy="mii-100", link_mbps=100,
         sys_clk_hz_default=100_000_000,      # milan_soc.py --sys-clk-freq default
         gmii_knobs=False,                    # --gtx-tx-invert is a GMII fix
         eth_ports=(),                        # single PHY: no --eth-port choice
     ),
     "ax7101": dict(
+        part="xc7a100t",
         phy="gmii-1g", link_mbps=1000,
         sys_clk_hz_default=100_000_000,
         gmii_knobs=True,
         eth_ports=("e1", "e2"),              # e2 = ship port since 2026-07-22
     ),
+}
+
+#: The FPGA part a board carries, and the hard application processor beside
+#: its fabric: None for a PL-only part, the processor for an SoC FPGA. On an
+#: SoC FPGA that processor is the image's one control host, so the image may
+#: not instantiate a soft core (NFR-SCOUT-02; check_control_hosts). Closed on
+#: purpose: a part missing here is refused, so a new SoC FPGA cannot pass as
+#: PL-only by omission.
+FPGA_PARTS = {
+    "xc7a100t": None,           # Artix-7: the AX7101 and the Arty A7-100
+    "xc7z020": "Cortex-A9",     # Zynq-7020: no board here builds it yet
 }
 
 #: THE HOST PROFILE (#983): a DESCRIPTOR-ONLY target, outside BOARDS on
@@ -4871,6 +4884,37 @@ def _load_soc(cfg, cons):
     return soc
 
 
+def control_hosts(target: str, soc: dict[str, Any]) -> list[str]:
+    """The control hosts an FPGA image carries: the hard application
+    processor of an SoC FPGA part, then each soft-core hart the SoC
+    elaborates. A part outside FPGA_PARTS is refused, never guessed."""
+    part = BOARDS[target]["part"]
+    if part not in FPGA_PARTS:
+        raise ConfigError(
+            f"board.target '{target}': part '{part}' is not in FPGA_PARTS, "
+            f"so the builder cannot tell whether it is an SoC FPGA "
+            f"(NFR-SCOUT-02); add the part with its hard processor or None")
+    hard = FPGA_PARTS[part]
+    soft = [f"{soc['cpu']} hart {n}" for n in range(soc["cpu_count"])]
+    return ([f"{hard} ({part})"] if hard else []) + soft
+
+
+def check_control_hosts(target: str, soc: dict[str, Any]) -> list[str]:
+    """NFR-SCOUT-02's host inventory, returned when it holds. On an SoC FPGA
+    the hard processor is the one control host, so a soft core beside it is
+    refused. Every FPGA image this builder makes elaborates one soft core
+    (_load_soc), so it builds no SoC FPGA image yet: this check makes that a
+    refusal rather than an image with two hosts."""
+    hosts = control_hosts(target, soc)
+    hard = FPGA_PARTS[BOARDS[target]["part"]]
+    if hard and soc["cpu_count"]:
+        raise ConfigError(
+            f"board.target '{target}' is an SoC FPGA whose control host is "
+            f"its hard {hard}; this config also elaborates {hosts[1:]}, and "
+            f"no SoC FPGA image may instantiate a soft core (NFR-SCOUT-02)")
+    return hosts
+
+
 #: control.placement (#665): who runs ADP, ACMP, AECP, MAAP and SRP.
 #: all-fabric, the default when a config states none: the protocol processor
 #: and KL_maap in the datapath. split, which the AX7101 configs state since the
@@ -4999,6 +5043,8 @@ def load_config(path: str, mii_live_switch: bool = False) -> dict[str, Any]:
     phys, pools = interface["physical_channels"], interface["cluster_pools"]
     listeners, talkers = _load_streams(cfg, path, clocking)
     soc = None if host else _load_soc(cfg, cons)
+    if not host:
+        check_control_hosts(target, soc)
 
     # the framer's emitted width, for the TSpec derivation (802.1Q
     # 35.2.2.8.4 a): the frame the talker WILL PRODUCE). Computed on a shim
