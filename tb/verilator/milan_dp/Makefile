@@ -37,6 +37,7 @@
 #   make qseam  - the answer windows at their seam, on two shapes: the split
 #                 datapath driven clock by clock as the all-fabric processor
 #                 drives it (sim_query_seam.cpp)
+#   make qseam-plants - that leg's planted defects (query_seam_plants.py)
 #   make twin   - #665: the two-placement simulation, one stimulus on the
 #                 all-fabric and the split datapath, compared protocol by
 #                 protocol (twin_compare.py); exit 1 on any difference
@@ -1051,7 +1052,8 @@ split-cdc:
 # cannot reach the stale-beat window. Two shapes: the shipping AX7101 one and
 # the 8x8, whose page walks differ. The page length comes from the shape's
 # generated header, as IN0_FMT_TB does. QSEAM_MDIR and QSEAM8_MDIR are
-# overridable so a planted copy (DP_SRC) builds through this same recipe.
+# overridable so query_seam_plants.py builds a planted copy (DP_SRC) through
+# this same recipe.
 QSEAM_MDIR ?= obj_qseam
 QSEAM8_MDIR ?= obj_qseam8
 in_page = $(shell sed -n "s/.*ADP_DMAP_IN_PAGE_C *= *\([0-9]*\);.*/\1/p" $(1))
@@ -1076,6 +1078,10 @@ exec-qseam8:
 
 qseam: build-qseam build-qseam8
 	$(MAKE) --no-print-directory exec-qseam exec-qseam8
+
+# the seam bench's planted defects, each refused by the check it names
+qseam-plants: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	python3 -B query_seam_plants.py
 
 # #665: THE TWO-PLACEMENT SIMULATION, the host-compiled firmware on the RTL
 # mailbox. One stimulus (twin.hpp) runs on two halves at the
