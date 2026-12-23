@@ -7,19 +7,21 @@ Why this exists. The HDL simplification moves the history out of source
 comments and into docs/design/, region by region. Such a pull request touches
 thousands of comment lines, and one changed token among them would be easy to
 miss in review. Its proof is that the sources with their ordinary comments
-removed are identical. Two kinds of comment are not ordinary and count as code:
+removed are identical. Three kinds of comment are not ordinary and count as code:
 pragmas (`/* verilator public_flat_rd */`, `// verilator lint_off WIDTH`), which
-change what the tools build, and `//!` port documentation, which the port
-contract gates read.
+change what the tools build, `//!` port documentation, which the port contract
+gates read, and SPDX licence lines.
 
 How it works. Each changed `.sv`, `.svh` or `.v` file is read at the base
-revision and in the working tree. A small scanner walks code, string literals,
-line comments and block comments, so `//` inside a string is not a comment.
-Ordinary comments are removed and kept ones copied through. Then trailing
-white space is dropped, runs of blanks after a line's indentation become one,
-and empty lines are dropped. The two results must be equal; the first
-differing line is reported with its line number in the working tree. A file
-added or deleted is a difference too.
+revision and in the working tree, and split into the tokens a tool reads. A
+small scanner walks code, string literals, line comments and block comments, so
+`//` inside a string is not a comment. Ordinary comments are dropped but still
+separate tokens, so `a&/*x*/&b` stays two tokens and never becomes `&&`. String
+literals, pragmas, `//!` lines and SPDX licence lines are tokens kept byte for
+byte. White space between tokens is not compared, except a line break that ends
+a preprocessor directive, where it ends a macro body. The two token sequences
+must be equal; the first differing token is reported with its line number in
+the working tree. A file added or deleted is a difference too.
 
 Usage:
 
@@ -35,11 +37,11 @@ from __future__ import annotations
 
 import argparse
 import io
-import re
 import subprocess
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -60,8 +62,8 @@ _PRAGMA_WORDS = (
 
 
 def _comment_is_kept(comment: str) -> bool:
-    """Return whether a comment is documentation or a pragma."""
-    if comment.startswith("//!"):
+    """Whether a comment is port documentation, a licence line or a pragma, all of which count as code."""
+    if comment.startswith("//!") or "SPDX-" in comment:
         return True
     if comment.startswith("//"):
         body = comment[2:]
@@ -79,99 +81,116 @@ def _comment_is_kept(comment: str) -> bool:
     return False
 
 
-def _flush_comment(parts: list[str], output: list[str]) -> None:
-    """Emit a kept comment or preserve newlines from a removed one."""
-    comment = "".join(parts)
-    if _comment_is_kept(comment):
-        output.append(comment)
-    else:
-        output.extend(char for char in comment if char == "\n")
+@dataclass(frozen=True)
+class Token:
+    """One token of code, with the line it starts on."""
+
+    line: int
+    text: str
 
 
-def _normalize_line(line: str) -> str:
-    """Normalize trailing and internal horizontal whitespace."""
-    line = line.rstrip()
-    first = len(line) - len(line.lstrip(" \t"))
-    if first == len(line):
-        return ""
-    return line[:first] + re.sub(r"[ \t]+", " ", line[first:])
+class _Scanner:
+    """Split SystemVerilog into the tokens a tool reads, dropping ordinary comments.
 
+    White space only separates tokens, so re-indenting or reflowing code is not
+    a change, but a removed comment separates tokens too: `a&/*x*/&b` is two
+    tokens and `a&&b` one. String literals and kept comments are tokens copied
+    byte for byte. A line break is a token at the end of a preprocessor
+    directive, where it ends a macro body."""
 
-def strip(text: str) -> list[tuple[int, str]]:
-    """Return original line numbers and normalized non-blank source lines."""
-    output: list[str] = []
-    comment: list[str] = []
-    state = "code"
-    index = 0
-    while index < len(text):
-        char = text[index]
-        if state == "code":
-            if char == '"':
-                output.append(char)
-                state = "string"
-                index += 1
-            elif text.startswith("//", index):
-                comment = ["//"]
-                state = "line_comment"
-                index += 2
-            elif text.startswith("/*", index):
-                comment = ["/*"]
-                state = "block_comment"
-                index += 2
-            else:
-                output.append(char)
-                index += 1
-        elif state == "string":
-            output.append(char)
-            if char == "\\" and index + 1 < len(text):
-                output.append(text[index + 1])
-                index += 2
-            else:
-                if char == '"':
-                    state = "code"
-                index += 1
-        elif state == "line_comment":
-            if char == "\n":
-                _flush_comment(comment, output)
-                output.append("\n")
-                comment = []
-                state = "code"
-            else:
-                comment.append(char)
-            index += 1
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.index = 0
+        self.line = 1
+        self.tokens: list[Token] = []
+        self.word = ""
+        self.word_line = 1
+        self.directive = False
+        self.fresh = True
+
+    def emit(self, text: str, line: int) -> None:
+        """Append one token; the first token of a line decides whether the line is a directive."""
+        if self.fresh:
+            self.directive = text.startswith("`")
+            self.fresh = False
+        self.tokens.append(Token(line, text))
+
+    def end_word(self) -> None:
+        """Close the code token being collected, if any."""
+        if self.word:
+            self.emit(self.word, self.word_line)
+            self.word = ""
+
+    def newline(self) -> None:
+        """End a line: a directive's end is a token, unless a backslash continues it."""
+        self.end_word()
+        continued = self.directive and bool(self.tokens) and self.tokens[-1].text.endswith("\\")
+        if self.directive and not self.fresh:
+            self.tokens.append(Token(self.line, "\n"))
+        self.line += 1
+        self.fresh = not continued
+        self.index += 1
+
+    def string(self) -> None:
+        """A string literal, escapes included, as one token."""
+        end = self.index + 1
+        while end < len(self.text) and self.text[end] not in '"\n':
+            end += 2 if self.text[end] == "\\" else 1
+        literal = self.text[self.index:end + 1]
+        self.emit(literal, self.line)
+        self.line += literal.count("\n")
+        self.index = end + 1
+
+    def comment(self) -> None:
+        """A line or block comment: kept ones become a token, the rest only separate tokens."""
+        if self.text.startswith("//", self.index):
+            end = self.text.find("\n", self.index)
+            end = len(self.text) if end < 0 else end
+            body = self.text[self.index:end].rstrip()
         else:
-            if text.startswith("*/", index):
-                comment.append("*/")
-                _flush_comment(comment, output)
-                comment = []
-                state = "code"
-                index += 2
+            end = self.text.find("*/", self.index + 2)
+            end = len(self.text) if end < 0 else end + 2
+            body = self.text[self.index:end]
+        if _comment_is_kept(body):
+            self.emit(body, self.line)
+        self.line += self.text.count("\n", self.index, end)
+        self.index = end
+
+    def run(self) -> list[Token]:
+        """Scan the whole text."""
+        while self.index < len(self.text):
+            char = self.text[self.index]
+            if char == "\n":
+                self.newline()
+            elif char in " \t\r\f\v" or self.text.startswith(("//", "/*"), self.index) or char == '"':
+                self.end_word()
+                if char == '"':
+                    self.string()
+                elif char in " \t\r\f\v":
+                    self.index += 1
+                else:
+                    self.comment()
             else:
-                comment.append(char)
-                index += 1
-    if comment:
-        _flush_comment(comment, output)
-    result: list[tuple[int, str]] = []
-    for number, line in enumerate("".join(output).split("\n"), start=1):
-        normalized = _normalize_line(line)
-        if normalized:
-            result.append((number, normalized))
-    return result
+                self.word_line = self.line if not self.word else self.word_line
+                self.word += char
+                self.index += 1
+        self.end_word()
+        return self.tokens
+
+
+def tokens(text: str) -> list[Token]:
+    """The tokens of one source text, without its ordinary comments."""
+    return _Scanner(text).run()
 
 
 def _text_difference(base_text: str, current_text: str) -> tuple[int, str] | None:
-    """Return the first current-side stripped-line difference, if present."""
-    base_lines = strip(base_text)
-    current_lines = strip(current_text)
-    for index in range(max(len(base_lines), len(current_lines))):
-        if index >= len(current_lines):
-            if current_lines:
-                return current_lines[-1][0], ""
-            return 1, ""
-        if index >= len(base_lines):
-            return current_lines[index]
-        if base_lines[index][1] != current_lines[index][1]:
-            return current_lines[index]
+    """The first token that differs, as (line in the current text, token), or None."""
+    base, current = tokens(base_text), tokens(current_text)
+    for index, token in enumerate(current):
+        if index >= len(base) or base[index].text != token.text:
+            return token.line, token.text
+    if len(base) > len(current):
+        return (current[-1].line if current else 1), "<removed: " + base[len(current)].text + ">"
     return None
 
 
@@ -263,61 +282,38 @@ def _git_arm(arms: Arms) -> None:
     arms.check("git arm: a comment edit passes, a code change and an added file fail", passed, detail)
 
 
+#: (name, base text, current text, whether the change is comments only)
+TEXT_CASES = (
+    ("comment wording only", "module m;\n  // old wording\n  assign a = 1'b1;\nendmodule\n",
+     "module m;\n  // new wording\n  assign a = 1'b1;\nendmodule\n", True),
+    ("comment moved and code re-indented", "assign a = b; // why\n", "// why, reworded\nassign  a  =  b;\n", True),
+    ("multi-line block comment removed", "module m;\n/* first\n   second */\nassign a = 1;\nendmodule\n",
+     "module m;\nassign a = 1;\nendmodule\n", True),
+    ("code change beside a comment edit", "// old\nassign a = 1'b1;\n", "// new\nassign a = 1'b0;\n", False),
+    ("removed comment joins two tokens", "assign y = a &/*gap*/&b;\n", "assign y = a &&b;\n", False),
+    ("spacing inside a string", 'assign s = "A  B";\n', 'assign s = "A B";\n', False),
+    ("comment marker inside a string", 'assign s = "foo // bar";\n', 'assign s = "foo // baz";\n', False),
+    ("line pragma removed", "// verilator lint_off WIDTH\nassign a = 1;\n", "assign a = 1;\n", False),
+    ("block pragma removed", "/* verilator public */\nassign a = 1;\n", "assign a = 1;\n", False),
+    ("port documentation reworded", "//! port documentation\nmodule m;\n", "//! changed documentation\nmodule m;\n",
+     False),
+    ("spacing inside port documentation", "//! a  b\nmodule m;\n", "//! a b\nmodule m;\n", False),
+    ("licence line removed", "// SPDX-License-Identifier: X\nmodule m;\n", "module m;\n", False),
+    ("token moved into a macro body", "`define W 1\n+ 2\n", "`define W 1 + 2\n", False),
+    ("continued macro reflowed", "`define W 1 \\\n  + 2 // why\n", "`define W 1 \\\n  + 2\n", True),
+)
+
+
 def selftest(require_tools: bool = False) -> int:
     """Run all comment-only comparison arms and return the shared report status."""
     arms = Arms("comment_only_diff", require_tools)
-    original = "module m;\n  // old wording\n  assign a = 1'b1;\nendmodule\n"
-    comment_edit = original.replace("old wording", "new wording")
-    arms.check(
-        "comment wording only",
-        _text_difference(original, comment_edit) is None,
-        "expected identical stripped forms",
-    )
-    code_edit = comment_edit.replace("1'b1", "1'b0")
-    difference = _text_difference(original, code_edit)
-    arms.check(
-        "code change after comment edit",
-        difference is not None and difference[0] == 3,
-        f"expected current line 3, got {difference}",
-    )
-    pragma_base = "module m;\n// verilator lint_off WIDTH\nassign a = 1;\nendmodule\n"
-    pragma_current = pragma_base.replace("// verilator lint_off WIDTH\n", "")
-    arms.check(
-        "pragma removal",
-        _text_difference(pragma_base, pragma_current) is not None,
-        "expected a retained pragma to count as code",
-    )
-    doc_base = "//! port documentation\nmodule m;\n"
-    doc_current = doc_base.replace("port documentation", "changed documentation")
-    arms.check(
-        "documentation edit",
-        _text_difference(doc_base, doc_current) is not None,
-        "expected a documentation edit to differ",
-    )
-    string_base = 'module m;\n  assign s = "foo // bar";\nendmodule\n'
-    string_current = string_base.replace("foo // bar", "foo // baz")
-    arms.check(
-        "comment marker in string",
-        _text_difference(string_base, string_current) is not None,
-        "expected string contents to remain code",
-    )
-    block_base = "module m;\n/* first\n   second */\nassign a = 1;\nendmodule\n"
-    block_current = "module m;\nassign a = 1;\nendmodule\n"
-    block_difference = _text_difference(block_base, block_current)
-    block_numbers = [number for number, line in strip(block_base) if line == "assign a = 1;"]
-    current_block_numbers = [number for number, line in strip(block_current) if line == "assign a = 1;"]
-    arms.check(
-        "multi-line block comment",
-        block_difference is None and block_numbers == [4] and current_block_numbers == [2],
-        f"expected original line numbers, got {block_numbers} and {current_block_numbers}",
-    )
-    block_pragma_base = "module m;\n/* verilator public */\nassign a = 1;\nendmodule\n"
-    block_pragma_current = block_pragma_base.replace("/* verilator public */\n", "")
-    arms.check(
-        "block pragma removal",
-        _text_difference(block_pragma_base, block_pragma_current) is not None,
-        "expected a retained block pragma to count as code",
-    )
+    for name, base, current, comments_only in TEXT_CASES:
+        difference = _text_difference(base, current)
+        verdict = "passes" if comments_only else "is refused"
+        arms.check(f"{name} {verdict}", (difference is None) == comments_only, f"difference {difference}")
+    after_block = _text_difference("/* a\n b */\nassign a = 1;\n", "/* a */\nassign a = 2;\n")
+    arms.check("a change after a removed block comment is reported at its own line",
+               after_block == (2, "2;"), f"difference {after_block}")
     if arms.needs("git arm", "git"):
         _git_arm(arms)
     return arms.report()
