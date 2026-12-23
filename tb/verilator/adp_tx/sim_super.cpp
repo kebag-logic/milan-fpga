@@ -16,7 +16,7 @@
  *      OTHER source's queued frame then flows byte-exact (the trunk
  *      survives). The ADP driver deasserts tvalid on its accepted beat
  *      (AXIS) — a held tvalid would be re-accepted every cycle and hide
- *      the very release being proven (Opus verify D3).
+ *      the very release being proven.
  *   3. downstream refusal (m_tready held 0 with a beat presented):
  *      stall_evt_o pulses, NOTHING is released or injected, and when
  *      tready returns the stalled frame completes byte-exact (a stall

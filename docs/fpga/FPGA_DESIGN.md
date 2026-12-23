@@ -159,17 +159,20 @@ control sources (AECP responses, ACMP talker answers, ADP advertisements, lwSRP
 MRPDUs, ACMP listener probes) each needed a merge step. The protocol processor
 emits ONE byte stream for every protocol it owns and arbitrates internally, so
 four of those merges lost their second source and went with the planes that fed
-them. `A_TXARB_DIAG` (`0x784`) now supervises **four**, LSB first:
+them, and the shaped CPU lane that `aaf_final` merged is gone too.
+`A_TXARB_DIAG` (`0x784`) supervises the remaining muxes, LSB first:
 
 | lane | mux | merges | watchdog |
 |---|---|---|---|
 | 0 | `ctl_tx` | `KL_pp_shadow`'s packed TX + `KL_maap` → the control lane | 2^15 |
-| 1 | `aaf_final` | shaped CPU traffic + the AAF talkers | 2^16 |
-| 2 | `crf_dp` | that + `KL_crf_tx` (data lane — gasket-free, where a class-A stream belongs) | 2^16 |
-| 3 | `adp_tx` | the MAC boundary: data lane + the gasketed control lane | 2^17 |
+| 1 | (none) | tied off: `aaf_final` is gone, and the AAF talkers head the data lane | - |
+| 2 | `crf_dp` | the AAF talkers + `KL_crf_tx` (data lane, gasket-free, where a class-A stream belongs) | 2^16 |
+| 3 | `adp_tx` | the MAC boundary: the class A data lane + the gPTP and control lane | 2^17 |
+| 4 | `gptp_ctl` | the gasketed control lane + the gPTP plane; built with the plane only | 2^16 |
 
-Bits 7:4 read a **structural zero** — there is no fifth-to-eighth arbiter, as
-opposed to four that happen never to have locked. The old numbering was 0
+Lane 1, bits 7:5 and, without the gPTP plane, lane 4 read a **structural
+zero**: there is no arbiter there, as opposed to one that happens never to
+have locked. The old numbering was 0
 `aecp_acmp`, 1 `ctl_tx`, 2 `srp_ctl`, 3 `lstn_ctl`, 4 `maap_ctl`, 5
 `aaf_final`, 6 `crf_dp`, 7 `adp_tx`; **anything decoding `0x784` by those
 numbers reads the wrong mux.** The stagger is deliberate: an abandoned source
@@ -185,8 +188,17 @@ puts the processor's stream (MRP and ATDECC) before MAAP. AAF and CRF are both
 class A; `crf_dp` puts CRF first, which costs an AAF PDU at most one 60-octet
 CRF frame (CRF sends one per 2 ms). The bound the lower lanes keep under the
 maximum admitted class A load (75% of the port) is stated beside the talker
-terms in `milan_datapath.sv`: a gPTP or control frame starts within 106 us at
-1 Gb/s and 498 us at 100 Mb/s.
+terms in `milan_datapath.sv`, with its terms. A gPTP frame is eligible once its
+first beat is valid at `gptp_ctl`, a control frame once it is through the IFG
+gasket, and either is served when the MAC takes that beat. A gPTP frame starts
+within 234 us at 1 Gb/s and 997 us at 100 Mb/s, a control frame within 240 us
+and 1,239 us (`tb/verilator/adp_tx/sim_trunk.cpp` grades both). The control
+figure covers the processor and MAAP together. Inside it MAAP waits for one
+back-to-back processor run, which a continuous processor stream can stretch
+(#1116). The bound holds at the port rate the shape is built for: no shaper
+enforces the admission, so class A past a slower link's rate starves both. MRP
+ranks above ATDECC only between these merges; inside the processor and the
+split mailbox their own order applies (#1109, #1111).
 
 Two losses remain functional; #74 closed CRF media-clock selection.
 `media_clk_resolve` decodes `SET_CLOCK_SOURCE` through the shape's clock-source tables.

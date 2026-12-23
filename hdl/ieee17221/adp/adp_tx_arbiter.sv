@@ -6,14 +6,14 @@
 //  File        : adp_tx_arbiter.sv
 //  Project     : Milan ADP  (MAC TX integration)
 //
-//  Description : Two-input AXI4-Stream *packet* arbiter that merges the ADP
-//                advertiser's frames (`s_adp`) with the normal shaped datapath
-//                (`s_data`) into the single MAC TX stream (`m`). It grants at
-//                frame boundaries and locks the granted source until its `tlast`,
-//                so **a frame is never interrupted mid-packet** and ADP frames are
-//                only ever inserted in inter-frame gaps of the datapath.
-//                milan_datapath uses it for every merge of the MAC TX trunk;
-//                each instance states which class each input carries.
+//  Description : Two-input AXI4-Stream *packet* arbiter that merges two
+//                frame streams (`s_data`, `s_adp`) into one (`m`). It grants
+//                at frame boundaries and locks the granted source until its
+//                `tlast`, so **a frame is never interrupted mid-packet**: a
+//                frame from either input starts only at the other's frame
+//                boundary. milan_datapath uses it for every merge of the MAC
+//                TX trunk; each instance states which class each input
+//                carries and HI_SRC_P which of the two ranks first.
 //
 //                Arbitration is strict priority (IEEE 802.1Q-2022 8.6.8.1):
 //                when both sources present a first beat at a frame boundary,
@@ -31,8 +31,8 @@
 //  Robustness  : the lock is supervised. A granted source that goes silent
 //                mid-frame (no beat for 2^TO_LOG2_P cycles with `tvalid` low)
 //                would otherwise hold the grant FOREVER and every source
-//                behind this mux — four of these are cascaded into the one
-//                MAC TX trunk — is dead with it (the 07-29 silicon wedge
+//                behind this mux is dead with it (four of these are cascaded
+//                into the one MAC TX trunk; the 07-29 silicon wedge
 //                class: all TX stops, RX perfect, no reset reaches the lock).
 //                On that timeout the arbiter closes the open frame itself
 //                (one injected zero-data `tlast` beat), releases the lock and
@@ -60,29 +60,30 @@ module adp_tx_arbiter #(
     parameter bit DRAIN_ABORT_P = 0,       //! upstream can resume an interrupted frame
     parameter int TO_LOG2_P  = 17          //! lock watchdog: 2^N cycles without
                                            //! an accepted beat (~2.6 ms at
-                                           //! 50 MHz — legal stalls are frame
-                                           //! time + the 512-cycle IFG gasket,
-                                           //! orders of magnitude below)
+                                           //! 50 MHz). A refused first beat
+                                           //! may legally wait for the higher
+                                           //! classes' bound, so each instance
+                                           //! states its margin to that bound
 )(
     input  wire                    clk_i,
     input  wire                    rst_n,
     input  wire                    recovery_i, //! pause watchdog during deliberate MAC backpressure
 
-    // ---- slave 0: normal datapath (shaper -> MAC) ----
+    // ---- input 0 (ranks first when HI_SRC_P = 0) ----
     input  wire [DATA_WIDTH-1:0]   s_data_tdata,
     input  wire [KEEP_WIDTH-1:0]   s_data_tkeep,
     input  wire                    s_data_tvalid,
     input  wire                    s_data_tlast,
     output wire                    s_data_tready,
 
-    // ---- slave 1: ADP advertiser ----
+    // ---- input 1 (ranks first when HI_SRC_P = 1) ----
     input  wire [DATA_WIDTH-1:0]   s_adp_tdata,
     input  wire [KEEP_WIDTH-1:0]   s_adp_tkeep,
     input  wire                    s_adp_tvalid,
     input  wire                    s_adp_tlast,
     output wire                    s_adp_tready,
 
-    // ---- master: to MAC TX ----
+    // ---- output: towards the MAC ----
     output wire [DATA_WIDTH-1:0]   m_tdata,
     output wire [KEEP_WIDTH-1:0]   m_tkeep,
     output wire                    m_tvalid,
@@ -171,7 +172,7 @@ module adp_tx_arbiter #(
       // beat is stalled, mutating m_tdata/m_tlast under m_tvalid &&
       // !m_tready. Every in-tree consumer (gasket, this cascade, stream
       // CDC) latches only on the accepted cycle; the clean fix is a skid
-      // register (~74 FF x 8 muxes), parked at 99.9% device occupancy.
+      // register (~74 FF x 4 muxes), parked at 99.9% device occupancy.
       if (!locked_r && beat_accepted && !flush_r) begin
         locked_r <= 1'b1; sel_r <= gsel;
       end
@@ -194,7 +195,7 @@ module adp_tx_arbiter #(
       // everything else = the refusal is below this mux (report only -
       // releasing cannot help). The counter counts THROUGH a flush: an
       // injected beat itself refused for a further whole window is a
-      // downstream stall and must say so (Opus verify D4).
+      // downstream stall and must say so.
       if (recovery_i || (!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;
       else if (to_expired_w) begin
         to_cnt_r <= '0;
