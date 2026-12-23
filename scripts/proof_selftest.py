@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The arm counter every refactoring-proof self-test shares, and the command that runs them all.
 
-Why this exists. Each tool of the refactoring proof kit (docs/development/REFACTOR_PROOFS.md)
-has a self-test whose arms plant a defect and require the tool to refuse it.
+Why this exists. Each tool of the refactoring proof kit
+(docs/testing/REFACTOR_PROOFS.md) has a self-test whose arms plant a defect and require the tool to refuse it.
 They report the same way, so one reader can tell a pass from a skip at a
 glance: one line per arm, then `<tool> self-test: N/M arms passed`, with
 `SKIP` arms counted apart. An arm that needs a tool which is not installed is
@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-#: The kit's self-tests, each a module with main(require_tools) -> exit status.
+#: The kit's self-tests, each a module with selftest(require_tools) -> exit status.
 SELFTESTS = ("region_equiv_selftest", "probe_paths", "output_digest", "comment_only_diff", "compare_counts",
              "region_coverage", "hdl_size_ratchet")
 
