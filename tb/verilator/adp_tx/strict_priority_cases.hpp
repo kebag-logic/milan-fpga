@@ -10,7 +10,9 @@
  *
  * Each case drives two queues of frames, one per input, each frame with
  * the cycle it is released. The sink grades every output frame:
- *   - it comes whole from one source (beat index 0..len-1, tlast on the last);
+ *   - it comes whole from one source (beat index 0..len-1, tlast on the last
+ *     beat and on no other), and P1 to P3 and P5 end with both queues empty
+ *     and no frame open, so a missing tail cannot pass;
  *   - at every contested frame boundary (both inputs presenting a first beat
  *     on the cycle a frame's first beat is taken) the higher source wins;
  *   - each source's frames leave in order.
@@ -27,9 +29,17 @@
  *   P4  the higher source at the maximum admitted class A load (75% of each
  *       interval, released as one burst at the interval start) and the lower
  *       source always backlogged: the lower source keeps leaving, every lower
- *       frame starts within the bound milan_datapath states beside the
- *       talker terms, and every higher burst leaves within its own length
- *       plus one lower frame in flight.
+ *       frame starts within the one-merge form of the bound milan_datapath
+ *       states beside the talker terms (the downstream always ready), and
+ *       every higher burst leaves within its own length plus one lower frame
+ *       in flight (sim_trunk.cpp grades the cascade at line rate);
+ *   P5  ctl_tx_mux's case: the downstream refuses for a gap after every
+ *       frame, as the control lane's IFG gasket does. A higher source that
+ *       has its next frame ready when each gap ends takes every boundary, so
+ *       the lower source waits for the whole run; one that leaves a boundary
+ *       free after every third frame lets the lower source out there, each
+ *       lower frame waiting for the gap after its own previous frame and one
+ *       run of three.
  */
 
 #ifndef ADP_TX_STRICT_PRIORITY_CASES_HPP
@@ -74,6 +84,10 @@ constexpr long lower_bound_cyc(long frame, long interval, long pct) {
     return w;
 }
 
+//! P5: the gap the downstream holds after every frame, and the higher run
+constexpr long kGapCyc = 16;
+constexpr int kRunFrames = 3;
+
 struct Pending { int fidx; int len; long release; };
 
 //! One input's port, so a case names "the higher source" rather than a port
@@ -99,6 +113,8 @@ class StrictPriorityCases {
         frame_in_flight_is_never_cut();
         stall_time_arrival_takes_the_boundary();
         lower_source_progress_under_admitted_load();
+        a_higher_run_holds_the_lower_source_off(false);
+        a_higher_run_holds_the_lower_source_off(true);
     }
 
  private:
@@ -125,8 +141,11 @@ class StrictPriorityCases {
         for (auto& s : src_) s = Source{};
         sent_.clear();
         cur_.clear();
+        lens_[0].clear();
+        lens_[1].clear();
         broken_ = 0;
         cycle_ = 0;
+        gap_left_ = 0;
     }
 
     void edge() { dut_->clk_i = 0; dut_->eval(); dut_->clk_i = 1; dut_->eval(); }
@@ -152,6 +171,7 @@ class StrictPriorityCases {
         dut_->clk_i = 0; dut_->eval();
         bool acc[2] = {*port_[0].tvalid && *port_[0].tready, *port_[1].tvalid && *port_[1].tready};
         bool first[2] = {*port_[0].tvalid && src_[0].beat == 0, *port_[1].tvalid && src_[1].beat == 0};
+        tlast_taken_ = dut_->m_tvalid && dut_->m_tready && dut_->m_tlast;
         if (dut_->m_tvalid && dut_->m_tready) sink(first);
         dut_->clk_i = 1; dut_->eval();
         for (int i = 0; i < 2; i++) {
@@ -173,11 +193,19 @@ class StrictPriorityCases {
         }
         const Sent& open = sent_.back();
         if (src != open.src || fidx != open.fidx || beat != int(cur_.size())) broken_++;
+        //! tlast exactly on the frame's last beat: an early tlast cuts the
+        //! frame, a missing one splices the next frame into it
+        const bool known = fidx < int(lens_[src].size());
+        if (!known || bool(dut_->m_tlast) != (beat == lens_[src][fidx] - 1)) broken_++;
         cur_.push_back(d);
         if (dut_->m_tlast) cur_.clear();
     }
 
-    void queue(int i, int fidx, int len, long release) { src_[i].q.push_back({fidx, len, release}); }
+    void queue(int i, int fidx, int len, long release) {
+        src_[i].q.push_back({fidx, len, release});
+        if (int(lens_[i].size()) <= fidx) lens_[i].resize(fidx + 1, 0);
+        lens_[i][fidx] = len;
+    }
 
     bool drained() const { return src_[0].q.empty() && src_[1].q.empty() && cur_.empty(); }
 
@@ -212,6 +240,7 @@ class StrictPriorityCases {
         for (int k = 0; k < 4; k++) { queue(kHi, k, lens[k], 0); queue(kLo, k, lens[3 - k], 0); }
         run_until_drained(400, backpressure ? toggled : always);
         printf(" P1 both backlogged%s\n", backpressure ? ", back-pressure" : "");
+        ck("P1 both sources drained, no frame open", drained(), 1);
         ck("P1 every frame delivered", long(sent_.size()), 8);
         ck("P1 frame in flight never cut", broken_, 0);
         ck("P1 contested boundaries seen", contested(), 4);
@@ -235,6 +264,7 @@ class StrictPriorityCases {
         queue(kLo, 1, 2, 3);
         run_until_drained(200, always);
         printf(" P2 higher frame arrives mid-frame\n");
+        ck("P2 both sources drained, no frame open", drained(), 1);
         ck("P2 every frame delivered", long(sent_.size()), 3);
         ck("P2 frame in flight never cut", broken_, 0);
         bool order = sent_.size() == 3 && sent_[0].src == kLo && sent_[1].src == kHi
@@ -252,6 +282,7 @@ class StrictPriorityCases {
         queue(kHi, 0, 3, 5);     //! arrives during the refusal
         run_until_drained(100, late_ready);
         printf(" P3 higher frame arrives while a lower first beat is refused\n");
+        ck("P3 both sources drained, no frame open", drained(), 1);
         ck("P3 every frame delivered", long(sent_.size()), 2);
         ck("P3 frame in flight never cut", broken_, 0);
         ck("P3 stall-time arrival takes the boundary", sent_.empty() ? -1 : sent_[0].src, kHi);
@@ -259,7 +290,7 @@ class StrictPriorityCases {
         ck("P3 every contested boundary granted to the higher source", contested_lost_by_hi(), 0);
     }
 
-    // ---- P4 -------------------------------------------------------------
+    // ---- P4: the one-merge form of the bound, the downstream always ready --
     void lower_source_progress_under_admitted_load() {
         reset();
         int hf = 0;
@@ -294,6 +325,63 @@ class StrictPriorityCases {
         ck("P4 each source in order", in_order(kHi) && in_order(kLo), 1);
     }
 
+    // ---- P5 -------------------------------------------------------------
+    //! one cycle behind a gasket: after every accepted tlast the downstream
+    //! refuses for kGapCyc cycles, so the next boundary is the gap's end
+    void step_gapped() {
+        const bool ready = gap_left_ == 0;
+        if (gap_left_ > 0) gap_left_--;
+        step(ready);
+        if (tlast_taken_) gap_left_ = kGapCyc;
+    }
+
+    void a_higher_run_holds_the_lower_source_off(bool free_boundary) {
+        reset();
+        const int len = 4;
+        const int runs = 4;
+        const int n_hi = runs * kRunFrames;
+        //! one higher frame per frame plus gap, each ready by the cycle the
+        //! gap ends; with free_boundary each run of three is followed by one
+        //! empty pitch, a boundary the higher source leaves free
+        const long pitch = len + kGapCyc;
+        for (int k = 0; k < n_hi; k++) {
+            long at = k * pitch;
+            if (free_boundary) at = (k / kRunFrames) * (kRunFrames + 1) * pitch + (k % kRunFrames) * pitch;
+            queue(kHi, k, len, at);
+        }
+        for (int k = 0; k < runs; k++) queue(kLo, k, len, 0);
+        for (long c = 0; c < 4000 && !drained(); c++) step_gapped();
+        long first_lo = -1;
+        long lo_wait = 0;
+        for (size_t k = 0; k < sent_.size(); k++)
+            if (sent_[k].src == kLo) {
+                if (first_lo < 0) first_lo = long(k);
+                lo_wait = std::max(lo_wait, sent_[k].wait);
+            }
+        printf(" P5 behind a %ld-cycle gap, the higher source %s: first lower frame at "
+               "position %ld, worst lower wait %ld\n", kGapCyc,
+               free_boundary ? "leaves every third boundary free" : "always ready",
+               first_lo, lo_wait);
+        ck("P5 both sources drained, no frame open", drained(), 1);
+        ck("P5 frame in flight never cut", broken_, 0);
+        ck("P5 each source in order", in_order(kHi) && in_order(kLo), 1);
+        ck("P5 every contested boundary granted to the higher source", contested_lost_by_hi(), 0);
+        if (!free_boundary) {
+            //! strict priority: the whole run first, then the lower source
+            ck("P5 an always-ready higher source holds the lower source off for its whole run",
+               first_lo, n_hi);
+        } else {
+            //! the lower source leaves at each free boundary, one per run
+            bool one_per_run = long(sent_.size()) == n_hi + runs;
+            for (int r = 0; one_per_run && r < runs; r++)
+                one_per_run = sent_[size_t(r * (kRunFrames + 1) + kRunFrames)].src == kLo;
+            ck("P5 the lower source leaves at the first free boundary after each run", one_per_run, 1);
+            //! the gap after its own previous frame, then one run of three
+            ck("P5 each lower frame waits one gap and one higher run",
+               lo_wait, kGapCyc + kRunFrames * pitch);
+        }
+    }
+
     Dut* dut_;
     long& checks_;
     long& fails_;
@@ -301,8 +389,11 @@ class StrictPriorityCases {
     Source src_[2];
     std::vector<Sent> sent_;
     std::vector<uint64_t> cur_;
+    std::vector<int> lens_[2];   //! each queued frame's length, by source and index
     long broken_ = 0;
     long cycle_ = 0;
+    long gap_left_ = 0;
+    bool tlast_taken_ = false;   //! the last step's handshake took a tlast
 };
 
 }  // namespace adp_tx_prio
