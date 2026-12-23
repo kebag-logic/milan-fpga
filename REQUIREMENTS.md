@@ -21,7 +21,18 @@ kept in Git history rather than the tracked product tree (#259).
 
 ## 1. Product ownership
 
-- Bare-metal firmware owns boot policy, CSR initialization, identity,
+- Each image has one control host (NFR-SCOUT-02, owner decision of 2026-12-23).
+  No SoC FPGA image may instantiate VexiiRiscv.
+  Every soft core and MCU-class host MUST run bare metal.
+  FPGA-only products permit only bare-metal control.
+- Only a hard ARM application processor on a qualified SoC FPGA may run the Linux control host.
+  Hosted code MUST stay outside this repository.
+- Zynq's sole control host MUST be the Linux control host (milan-ctrld on the hard Cortex-A9 via CHI/UIO).
+  Missed timing blocks release.
+- A qualified SoC FPGA is one the [requirements register](docs/reference/FR_NFR.md#34-fabric-scale-out-and-future-ports) lists.
+  It is listed after the bench shows NFR-SCOUT-03 met there.
+  None is listed yet.
+- The control host owns boot policy, CSR initialization, identity,
   saved-state boot read/apply and write-back, and UART diagnostics.
 - The control functions are ADP, ACMP, AECP, MAAP and SRP.
   AECP includes unsolicited notifications and counter serving.

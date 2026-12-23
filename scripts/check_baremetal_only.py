@@ -30,11 +30,25 @@ never be driven green in one pass.
 
 T. retired-stack TERM, anywhere, any context: the appearance itself is the
    finding. Comments, prose, strings, fixture data and generated text all
-   count; there is no anchor allowance. The one suppression is the
-   cross-toolchain TRIPLET allowlist below (issue #259 non-goal: host-side
+   count; there is no prose anchor allowance. Two suppressions exist. One is
+   the cross-toolchain TRIPLET allowlist below (issue #259 non-goal: host-side
    development tooling is not the product target, and the RV32 cross
    compiler's triplet names its libc and the pinned sv2v release asset's
-   file name names the host OS its binary runs on, not a product path).
+   file name names the host OS its binary runs on, not a product path). The
+   other is class A's exact rule sentences, in their three files only.
+A. the ANCHORED hosted-control rule, NFR-SCOUT-02 as amended on 2026-12-23:
+   no SoC FPGA image instantiates VexiiRiscv, every soft core runs bare
+   metal, and only the hard ARM core of a qualified SoC FPGA may run the
+   hosted control host, whose code stays outside this repository.
+   ``HOSTED_RULE`` holds its approved sentences. Each of
+   ``HOSTED_RULE_FILES`` must state each one exactly, on one line, or the
+   missing sentence is the finding; deleting the file fails too. There, and
+   only there, the one term two sentences need is masked inside the exact
+   sentence. A reworded, glued, quoted or re-cased sentence, a second term on
+   its line, the sentence in any other file and the protected product page
+   are judged as before. This class checks words, not designs: the builder's
+   control-host inventory refuses a soft core in an SoC FPGA build
+   (``sw/builder/endstation_builder.py``).
 P. protected product documentation: even an embedded ``linux`` substring is
    forbidden. Host-tooling masks never apply there. Deleting the protected
    document is also a failure, preventing removal from bypassing this class.
@@ -103,6 +117,13 @@ anchor; the host-tooling allowlist suppresses the WHOLE triplet family in
 either case and still cannot launder a second term on the same line; the
 door is exempt at its home and caught away from it; a missing/unreadable
 inventory fails rather than counting zero; and the clean control stays clean.
+The anchored rule stands clean in each of its files in the list, quote and
+table forms, and each dropped or reworded sentence and each deleted rule file
+fails; a soft core put on an SoC FPGA in the rule's own words, a glued,
+quoted, emphasised or lower-case sentence and a second term on an anchored
+line are each caught; the sentences in another file, in code and in the
+protected product page are caught; and a separated ``linux`` path token is
+caught while a word that merely embeds it stays clean. Further, a term
 planted in a generated .svg is caught (generated outputs are scanned); every
 runtime token and exact target-OS path is caught; every build-configuration
 symbol namespace is caught, on a neutral path and on the file name alone,
@@ -150,6 +171,65 @@ OPTION_HOMES = ("sw/litex/milan_soc.py", "sw/builder/test_builder.py")
 #: and it does not inherit host-tooling exemptions.
 PRODUCT_DOCS = ("docs/overview/FULL_FPGA_SOLUTION.md",)
 PRODUCT_TERM_RE = re.compile("linux", re.IGNORECASE)
+
+#: Class A: NFR-SCOUT-02 as the owner amended it on 2026-12-23. Each image has
+#: one control host, and only the hard ARM core of a qualified SoC FPGA may run
+#: an operating system. Two approved sentences must name that system, so the
+#: gate anchors the whole rule, not the word. Every rule file must state every
+#: sentence exactly, and the word is masked only inside an exact sentence
+#: there. A reworded sentence, a second term on its line, the sentence in any
+#: other file and the protected product page are all still judged.
+HOSTED_RULE_FILES = ("CHANGELOG.md", "REQUIREMENTS.md", "docs/reference/FR_NFR.md")
+HOSTED_RULE = (
+    "No SoC FPGA image may instantiate VexiiRiscv.",
+    "Every soft core and MCU-class host MUST run bare metal.",
+    "FPGA-only products permit only bare-metal control.",
+    "Only a hard ARM application processor on a qualified SoC FPGA may run "
+    "the Linux control host.",
+    "Hosted code MUST stay outside this repository.",
+    "Zynq's sole control host MUST be the Linux control host (milan-ctrld on "
+    "the hard Cortex-A9 via CHI/UIO).",
+    "Missed timing blocks release.",
+)
+#: The one term the rule's sentences may carry, and only where they stand.
+HOSTED_RULE_TERM = "Linux"
+
+
+def standing(sentence: str) -> re.Pattern:
+    """`sentence` matched only where it stands as written.
+
+    It must start the line or follow a blank or a table rule, and end the line
+    or meet one. Text glued to either end, a quote or an emphasis mark makes
+    another sentence, which the gate judges like any other text.
+    """
+    return re.compile(r"(?<![^\s|])" + re.escape(sentence) + r"(?![^\s|])")
+
+
+HOSTED_RULE_RE = {sentence: standing(sentence) for sentence in HOSTED_RULE}
+HOSTED_TERM_RE = re.compile("|".join(
+    HOSTED_RULE_RE[sentence].pattern for sentence in HOSTED_RULE
+    if HOSTED_RULE_TERM in sentence))
+
+
+def mask_hosted_rule(path: str, line: str) -> str:
+    """`line` with the rule's term removed from each exact sentence it states.
+
+    Only a rule file is masked. The rest of the line, and the sentence's own
+    words, stay in the probe, so every class still judges them.
+    """
+    if path not in HOSTED_RULE_FILES:
+        return line
+    return HOSTED_TERM_RE.sub(
+        lambda m: m.group(0).replace(HOSTED_RULE_TERM, ""), line)
+
+
+def hosted_rule_findings(path: str, text: str) -> list[str]:
+    """Class A: each approved sentence a rule file does not state exactly."""
+    return [f"{path}: [A] approved NFR-SCOUT-02 sentence missing or "
+            f"reworded: {sentence!r} (the rule is anchored; change it in "
+            f"this gate's HOSTED_RULE with the owner's approval)"
+            for sentence in HOSTED_RULE
+            if not HOSTED_RULE_RE[sentence].search(text)]
 
 #: Binary payloads: nothing greppable lives here. Generated TEXT formats
 #: (.svg, .drawio) are deliberately NOT in this set.
@@ -786,8 +866,9 @@ def scan_file(root: pathlib.Path, path: str) -> list[str]:
         # Every class is judged on every line. A `continue` here would hide
         # another class hit behind the class-T hit on the same line, so a
         # correct scrub would REVEAL a new finding and the gate could never
-        # be driven green in one pass.
-        probe = TRIPLET_RE.sub("", line)
+        # be driven green in one pass. The rule mask reads the line as
+        # written, before any other mask could join text into a sentence.
+        probe = TRIPLET_RE.sub("", mask_hosted_rule(path, line))
         term_mask = TERM_MASKS.get(path)
         if term_mask is not None:
             probe = term_mask.sub("", probe)
@@ -854,6 +935,8 @@ def scan_file(root: pathlib.Path, path: str) -> list[str]:
     kind = config_kind(path)
     if kind is not None and yaml is not None:
         findings += scan_config(path, text, kind)
+    if path in HOSTED_RULE_FILES:
+        findings += hosted_rule_findings(path, text)
     return findings
 
 
@@ -963,6 +1046,11 @@ def check(root: pathlib.Path = ROOT) -> tuple[list[str], int]:
             findings.append(
                 f"{path}: [P] protected product document is missing; "
                 f"deletion cannot bypass the product-runtime guard")
+    for path in HOSTED_RULE_FILES:
+        if path not in present:
+            findings.append(
+                f"{path}: [A] NFR-SCOUT-02 rule file is missing; deletion "
+                f"cannot drop the anchored hosted-control rule")
     for path in paths:
         findings += scan_path(path)
     for path in files:
@@ -1001,6 +1089,10 @@ class _Bench:
             product.parent.mkdir(parents=True)
             product.write_text(
                 "The full FPGA solution uses bare-metal firmware.\n")
+            for path in HOSTED_RULE_FILES:
+                rule = root / path
+                rule.parent.mkdir(parents=True, exist_ok=True)
+                rule.write_text(hosted_rule_text())
         build(root)
         subprocess.run(["git", "-C", str(root), "add", "-A"],
                        check=True, env=self.env)
@@ -1033,6 +1125,12 @@ class _Bench:
                                  f"wanted {needle!r} in\n{text}")
         elif not expect_hit and hit:
             self.problems.append(f"[{name}] clean fixture flagged:\n{text}")
+
+
+def hosted_rule_text(dropped: int | None = None) -> str:
+    """The approved rule, one sentence per line, less sentence `dropped`."""
+    return "".join(sentence + "\n" for index, sentence in enumerate(HOSTED_RULE)
+                   if index != dropped)
 
 
 def _arms_control_and_terms(arm):
@@ -1655,6 +1753,110 @@ def _arms_product_and_paths(arm):
     arm("path-near-misses-clean", plant_near_miss_path, False)
 
 
+#: A soft core on an SoC FPGA, said in the rule's own allowed words. None is an
+#: exact approved sentence, so the term in each is judged.
+HOSTED_RULE_CONTRADICTIONS = (
+    ("soft-core-host", "Only a VexiiRiscv soft core on a qualified SoC FPGA "
+                       "may run the Linux control host."),
+    ("zynq-soft-core", "Zynq's sole control host MUST be the Linux control "
+                       "host (milan-ctrld on a VexiiRiscv soft core via CHI/UIO)."),
+    ("bare-phrase", "A soft core on an SoC FPGA may run the Linux control host."),
+)
+#: Spellings of an approved sentence that are not the sentence as written.
+HOSTED_RULE_SPELLINGS = (
+    ("glued-before", lambda s: "x" + s),
+    ("glued-after", lambda s: s + "x"),
+    ("quoted", lambda s: '"' + s + '"'),
+    ("emphasis", lambda s: "**" + s + "**"),
+    ("lower-case", str.lower),
+)
+#: A second term on an anchored line, and the class that must name it.
+HOSTED_RULE_SECOND_TERMS = (
+    ("rootfs", "[T] retired-stack term 'rootfs'"),
+    ("Linux", "[T] retired-stack term 'Linux'"),
+    ("kernel", "[R]"),
+    ("userspace", "[R]"),
+    ("CONFIG_UIO=y", "[K]"),
+)
+
+
+def _write(root: pathlib.Path, path: str, text: str) -> None:
+    """Write `text` at `path` in the scratch tree, creating its folders."""
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+
+
+def _arms_hosted_rule_homes(arm):
+    """Class A: the rule stands whole in each of its three files."""
+    hosted = [s for s in HOSTED_RULE if HOSTED_RULE_TERM in s]
+    # the forms the three homes use: a list item, a quote and a table cell
+    homes = f"- {hosted[0]}\n> {hosted[1]}\n| NFR-SCOUT-02 | {hosted[0]} {hosted[1]} |\n"
+    for path in HOSTED_RULE_FILES:
+        arm(f"hosted-rule-at-home-{path}",
+            lambda r, p=path: _write(r, p, hosted_rule_text() + homes), False)
+        for index, sentence in enumerate(HOSTED_RULE):
+            arm(f"hosted-rule-missing-{path}-{index}",
+                lambda r, p=path, i=index: _write(r, p, hosted_rule_text(dropped=i)),
+                True, f"{path}: [A] approved NFR-SCOUT-02 sentence missing "
+                      f"or reworded: {sentence!r}")
+        reworded = hosted_rule_text().replace("MUST run bare metal", "MAY run hosted")
+        arm(f"hosted-rule-reworded-{path}",
+            lambda r, p=path, t=reworded: _write(r, p, t),
+            True, f"{path}: [A] approved NFR-SCOUT-02 sentence missing or "
+                  f"reworded: {HOSTED_RULE[1]!r}")
+        arm(f"hosted-rule-file-required-{path}",
+            lambda r, p=path: (r / p).unlink(), True,
+            f"{path}: [A] NFR-SCOUT-02 rule file is missing")
+
+
+def _arms_hosted_rule_spellings(arm):
+    """The term is masked inside an exact sentence only, in a rule file only."""
+    hosted = [s for s in HOSTED_RULE if HOSTED_RULE_TERM in s]
+    # every planted line follows the whole rule, so it lands on this line
+    line = len(HOSTED_RULE) + 1
+    for path in HOSTED_RULE_FILES:
+        def plant(r: pathlib.Path, text: str, p: str = path) -> None:
+            """The whole rule at the rule file `p`, then the planted line."""
+            _write(r, p, hosted_rule_text() + text + "\n")
+        for label, text in HOSTED_RULE_CONTRADICTIONS:
+            arm(f"hosted-rule-contradiction-{label}-{path}",
+                lambda r, t=text, f=plant: f(r, t), True, f"{path}:{line}: [T]")
+        for number, sentence in enumerate(hosted):
+            for label, spell in HOSTED_RULE_SPELLINGS:
+                arm(f"hosted-rule-spelling-{label}-{number}-{path}",
+                    lambda r, t=spell(sentence), f=plant: f(r, t),
+                    True, f"{path}:{line}: [T]")
+            for term, needle in HOSTED_RULE_SECOND_TERMS:
+                arm(f"hosted-rule-second-term-{term}-{number}-{path}",
+                    lambda r, t=f"{sentence} {term}", f=plant: f(r, t),
+                    True, f"{path}:{line}: {needle}")
+
+
+def _arms_hosted_rule_elsewhere(arm):
+    """Away from the rule files the sentences are text like any other."""
+    hosted = [s for s in HOSTED_RULE if HOSTED_RULE_TERM in s]
+    for number, sentence in enumerate(hosted):
+        for destination, text, needle in (
+                ("docs/other.md", sentence, "docs/other.md:1: [T]"),
+                ("docs/REQUIREMENTS.md", sentence, "docs/REQUIREMENTS.md:1: [T]"),
+                ("sw/firmware/ctrl/plat/host.c", f"/* {sentence} */",
+                 "sw/firmware/ctrl/plat/host.c:1: [T]"),
+                (PRODUCT_DOCS[0], sentence, "[P] protected product document")):
+            arm(f"hosted-rule-elsewhere-{number}-{destination}",
+                lambda r, p=destination, t=text: _write(r, p, t + "\n"),
+                True, needle)
+    # A path token, whatever separates it, is the target-os-tree class. The
+    # token matcher leaves a word that merely embeds it, as for every class.
+    for path, expect_hit in (("sw/firmware/ctrl/plat/linux/uio.c", True),
+                             ("sw/milan-linux/README.clean", True),
+                             ("sw/ctrl_linux_host.c", True),
+                             ("docs/nonlinuxhost/README.clean", False)):
+        arm("path-linux-" + re.sub(r"[^a-z0-9]+", "-", path.lower()),
+            lambda r, p=path: _write(r, p, "bare-metal fixture payload\n"),
+            expect_hit, "[P] retired target-os-tree path 'linux'" if expect_hit else None)
+
+
 def _arms_build_configuration(arm):
     """Class K: the retired stack's Kconfig and Buildroot symbol namespaces."""
     # K: the retired stack's build-configuration vocabulary. A defconfig is a
@@ -1859,7 +2061,9 @@ def selftest() -> tuple[list[str], int]:
     for group in (_arms_control_and_terms, _arms_target_runtime, _arms_cancellation_process_masks,
                   _arms_retired_surfaces, _arms_host_tooling_masks,
                   _arms_act_slot_masks, _arms_host_memory_reads, _arms_sim_pool_host_masks,
-                  _arms_product_and_paths, _arms_build_configuration,
+                  _arms_product_and_paths, _arms_hosted_rule_homes,
+                  _arms_hosted_rule_spellings, _arms_hosted_rule_elsewhere,
+                  _arms_build_configuration,
                   _arms_image_mask_and_options, _arms_parsed_configs):
         group(bench.arm)
     _arms_symlinks_and_inventory(bench)

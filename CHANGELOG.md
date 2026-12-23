@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - one control host](#unreleased---one-control-host)** -- Hosted only on qualified hard ARM.
 - **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
 - **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
 - **[Unreleased - 15-bit command_type](#unreleased---15-bit-command_type)** -- Bit 14 is kept.
@@ -67,6 +68,28 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - one control host
+
+- The owner amended NFR-SCOUT-02 on 2026-12-23.
+- Each image keeps one control host.
+- The amended rule reads, in three paragraphs:
+
+> No SoC FPGA image may instantiate VexiiRiscv.
+> Every soft core and MCU-class host MUST run bare metal.
+> FPGA-only products permit only bare-metal control.
+
+> Only a hard ARM application processor on a qualified SoC FPGA may run the Linux control host.
+> Hosted code MUST stay outside this repository.
+
+> Zynq's sole control host MUST be the Linux control host (milan-ctrld on the hard Cortex-A9 via CHI/UIO).
+> Missed timing blocks release.
+
+- No SoC FPGA is qualified yet.
+- NFR-SCOUT-02 now names the split build the shipping default.
+- `check_baremetal_only.py` anchors the rule's exact sentences in three files.
+- Only there may two of them name the operating system.
+- No RTL or firmware object changes.
 
 ## Unreleased - gPTP pin da2c4146
 
