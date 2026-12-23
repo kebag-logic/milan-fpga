@@ -91,14 +91,16 @@ def application_sources(tree: Tree) -> tuple[list, list, list]:
 
 
 def core_arm(tree: Tree, config: Path, interfaces: int = 1, mode: str = "core",
-             selected: str = "*", max_sinks: int | None = None) -> Outcome:
-    """The protocol owner against explicit environment ports at either interface count."""
+             selected: str = "*", max_sinks: int | None = None, button: bool = True) -> Outcome:
+    """The protocol owner against explicit environment ports at either interface count. `button`: the platform has an
+    identify button (CTRL_IDENTIFY_BUTTON), so a press sends IDENTIFY_NOTIFICATIONs; the FPGA images have none."""
     app = mode == "app"
     debug = mode == "debug"
     work = mode == "work"
     mailbox = app or mode == "mailbox"
     nvm = app or mode == "nvm"
-    out = tree.out / f"aecp-{'mailbox' if mailbox else 'work' if work else 'core'}-{config.stem}-if{interfaces}"
+    out = tree.out / (f"aecp-{'mailbox' if mailbox else 'work' if work else 'core'}-{config.stem}-if{interfaces}"
+                      + ("" if button else "-nobutton"))
     out.mkdir(parents=True, exist_ok=True)
     result = run([sys.executable, "-B", str(CTRL / "aecp/aecp_entity.py"),
                   str(config), "-o", str(out / "aecp_entity_gen.h")])
@@ -134,6 +136,8 @@ def core_arm(tree: Tree, config: Path, interfaces: int = 1, mode: str = "core",
         inc += ["-DCTRL_REENTRY_ASSERT"]
     if work:
         inc += ["-DAECP_MAP_WORK"]  # the map edits' work counted (aecp_maps.c), in this arm alone
+    if button:
+        inc += ["-DCTRL_IDENTIFY_BUTTON"]
     test_source = "test_aecp_debug.cpp" if debug else "test_aecp.cpp"
     try:
         objects = fw_gtest.compile_c(tree.build, C_FLAGS, inc, sources, out / "firmware", measured=not (debug or work))
@@ -181,6 +185,8 @@ EIGHT_ONE = ("Mailbox.EveryNotice*:Mailbox.ARefusedAttemptIsChargedToItsRound:"
 #: registration, run at the 8x8 shape at one interface too, beside the shipping shape's full application (#943).
 OUTPUTS = "AppOutputs.*"
 REGISTERED_INPUT = "App.InputInfoCarriesItsRegisteredTalkersLatencyAndFailure"
+#: The local IDENTIFY's tests, run once more as the FPGA images build them, without an identify button
+NO_BUTTON = "Core.*Identify*"
 
 
 def all_arms(tree: Tree) -> list[Outcome]:
@@ -194,6 +200,7 @@ def all_arms(tree: Tree) -> list[Outcome]:
     # Eight audio sinks and one clock sink exactly fill this ACMP configuration.
     results.append(core_arm(Tree(tree.src, tree.out / "outputs", tree.reuse, tree.build, tree.stack), eight, 1,
                             mode="app", selected=OUTPUTS + ":" + REGISTERED_INPUT, max_sinks=9))
+    results.append(core_arm(tree, shipping, 1, mode="app", selected=NO_BUTTON, button=False))
     results += [image_arm(tree, p) for p in sorted((ROOT / "configs").glob("endstation_*.yaml"))]
     results += input_arms(tree)
     if not tree.build.coverage:
@@ -222,6 +229,7 @@ if __name__ == "__main__":
     parser.add_argument("--keys", action="store_true", help="KEYS at every checked-in configuration and KEY_GEOMETRIES")
     parser.add_argument("--inputs", action="store_true", help="INPUTS at every checked-in configuration (#584)")
     parser.add_argument("--interfaces", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--no-button", action="store_true", help="without an identify button (the FPGA images)")
     parser.add_argument("--stack", type=Path, default=STACK, help="the tsn-c-stack checkout (default: the submodule)")
     args = parser.parse_args()
     try:
@@ -238,6 +246,6 @@ if __name__ == "__main__":
         raise SystemExit(max(outcome.rc for outcome in results))
     mode = next((n for n in ("app", "debug", "mailbox", "nvm", "core", "work") if getattr(args, n)), "image")
     result = (image_arm(tree, args.config) if mode == "image" else
-              core_arm(tree, args.config, args.interfaces, mode, args.filter))
+              core_arm(tree, args.config, args.interfaces, mode, args.filter, button=not args.no_button))
     print(result.log)
     raise SystemExit(result.rc)

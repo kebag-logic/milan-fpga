@@ -390,6 +390,7 @@ struct aecp {
 	unsigned recipient;
 	bool response_owed;
 	bool notify;
+#ifdef CTRL_IDENTIFY_BUTTON
 	// The identification notification state machine (IEEE 1722.1-2021 7.5.1.3): identifyButtonPressed, from a press
 	// that sets IDENTIFY until IDENTIFY clears (Milan v1.2 5.4.5.4 leaves the mapping to the vendor); the copies of the
 	// current three sent, the interfaces still owed this copy, the next copy's time and identifySequenceID.
@@ -401,6 +402,7 @@ struct aecp {
 		uint8_t owed;
 		bool pressed;
 	} identify_notice;
+#endif
 	// The owed-notice queue (#894): its oldest entry, its count and how far the oldest's walk of the recipients is.
 	uint8_t owed_head;
 	uint8_t owed_count;
@@ -466,8 +468,8 @@ void aecp_changed(struct aecp *, uint16_t type, uint16_t index, unsigned events)
 // Event-loop owner only. False: busy or not an IDENTIFY descriptor; retry later.
 // A local press is not a controller command and is not subject to its lock.
 // On acceptance, update the descriptor and notify every registered controller;
-// a press that sets IDENTIFY also starts its IDENTIFY_NOTIFICATIONs, sent
-// until IDENTIFY clears.
+// with CTRL_IDENTIFY_BUTTON, a press that sets IDENTIFY also starts its
+// IDENTIFY_NOTIFICATIONs, sent until IDENTIFY clears.
 bool aecp_identify_toggle(struct aecp *, uint16_t index);
 bool aecp_locked(struct aecp *, uint64_t *owner);
 // IEEE 1722.1-2021 7.4.43 (#871): true once an accepted REBOOT's SUCCESS, its

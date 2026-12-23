@@ -2830,12 +2830,14 @@ TEST_F(Core, ALocalIdentifyChangeThatNeverAppliesReleasesTheCore)
     EXPECT_TRUE(sent.empty())<<"a failed press sends no unsolicited frames";
     EXPECT_EQ(ask(25,target(26,0))[42],0u)<<"GET_CONTROL answers while the face is still unavailable";
 
+#ifdef CTRL_IDENTIFY_BUTTON
     for(unsigned interval:{AECP_IDENTIFY_COPY_MS,AECP_IDENTIFY_REPEAT_MS}){
         sent.clear();
         ms+=interval;
         drain();
         EXPECT_TRUE(sent.empty())<<"a press that never applied starts no identification copies";
     }
+#endif
 
     // The timer port must retain whichever of the lock and the local apply is due first.
     ON_CALL(mock,Applied).WillByDefault(Return(true));
@@ -2912,6 +2914,7 @@ TEST_F(Core, TheIdentifyExpiresAtItsAdvertisedResetTime)
     EXPECT_FALSE(a.identify_timer.armed)<<"a change that waits undone arms no expiry";
 }
 
+#ifdef CTRL_IDENTIFY_BUTTON
 // A press that sets IDENTIFY starts its identification notifications (IEEE 1722.1-2021 7.4.39, 7.5.1; Milan v1.2
 // 5.4.5.4): AEM unsolicited IDENTIFY_NOTIFICATION responses to the Identification Notifications address (Table B.1)
 // with the controller_entity_id of Table 7-180, the pressed IDENTIFY control as their descriptor, on every interface,
@@ -2979,6 +2982,33 @@ TEST_F(Core, APressThatSetsIdentifySendsIdentifyNotifications)
     at(13150);at(13300);ms=13500;ask(24,off);
     EXPECT_EQ(at(14300),none)<<"a controller clearing IDENTIFY ends them";
 }
+#else
+// Without an identify button (every FPGA image) a toggle still sets and clears IDENTIFY with its SET_CONTROL notices,
+// but sends no IDENTIFY_NOTIFICATION and asks the platform's timer for no copy.
+TEST_F(Core, WithoutAButtonAToggleSendsNoIdentifyNotifications)
+{
+    std::vector<uint32_t> timers;
+    ON_CALL(mock,Timer).WillByDefault([&](bool on,uint32_t at){if(on)timers.push_back(at);});
+    register_controller(CTLR);
+    auto notes=[&]{
+        unsigned n=0;
+        for(auto &[i,f]:sent)n+=get(f,0,6)==AECP_IDENTIFY_MAC;
+        return n;
+    };
+    ms=1000;sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(desc(26).value[108],255u)<<"the toggle sets IDENTIFY";
+    ASSERT_FALSE(sent.empty())<<"the toggle's SET_CONTROL notices";
+    EXPECT_EQ(notes(),0u)<<"no IDENTIFY_NOTIFICATION without a button";
+    for(uint32_t t:{1150u,1300u,2300u,5000u}){
+        ms=t;sent.clear();drain();
+        EXPECT_EQ(notes(),0u)<<"none later either";
+    }
+    EXPECT_TRUE(std::find(timers.begin(),timers.end(),1150u)==timers.end())<<"no copy's timer";
+    ms=6000;sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(desc(26).value[108],0u)<<"the toggle clears IDENTIFY";
+    EXPECT_EQ(notes(),0u);
+}
+#endif
 
 TEST_F(Core, ChangedScalarValuesAndDamagedLists)
 {

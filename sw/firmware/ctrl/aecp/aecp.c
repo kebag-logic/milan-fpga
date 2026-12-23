@@ -200,11 +200,13 @@ static void arm(struct aecp *a)
 		deadline = a->identify_timer.deadline;
 		armed = true;
 	}
+#ifdef CTRL_IDENTIFY_BUTTON
 	if (!a->local_identify && (a->identify_notice.pressed || a->identify_notice.copy != 0u) &&
 	    (!armed || due(deadline, a->identify_notice.deadline))) {
 		deadline = a->identify_notice.deadline;
 		armed = true;
 	}
+#endif
 	for (unsigned i = 0; i < a->cfg.interfaces; ++i) {
 		for (unsigned n = 0; (a->used[i] >> n) != 0u; ++n) {
 			struct aecp_registration *r = &a->registry[i][n];
@@ -884,6 +886,10 @@ static bool transmit(struct aecp *a, bool drains)
 
 static bool scan(struct aecp *a);
 
+// CTRL_IDENTIFY_BUTTON: the platform has an identify button, whose press is aecp_identify_toggle. Only a press sends
+// IDENTIFY_NOTIFICATIONs (IEEE 1722.1-2021 7.5.1, identifyButtonPressed; Milan v1.2 5.4.5.4 leaves the button to the
+// vendor), so an image without one, as every FPGA image here, compiles none of them (their ROM ledger).
+#ifdef CTRL_IDENTIFY_BUTTON
 // The identification notification state machine's IDENTIFY state (IEEE 1722.1-2021 7.5.1.3): an IDENTIFY_NOTIFICATION
 // copy due, built in the response buffer and sent as a response is, one interface a call. The three copies of
 // txIdentify share identifySequenceID, which counts up once they are sent; once IDENTIFY clears, by a press, its expiry
@@ -920,6 +926,8 @@ static bool identify_notice(struct aecp *a)
 	}
 	return true;
 }
+
+#endif
 
 static bool asynchronous(struct aecp *a)
 {
@@ -1071,7 +1079,9 @@ bool aecp_poll(struct aecp *a)
 			swap(a);
 			aecp_note(a, AECP_CHANGE_IDENTIFY, 26u, a->noted_index);
 			a->notify = false;
-		} else {
+		}
+#ifdef CTRL_IDENTIFY_BUTTON
+		else {
 			// A committed local press starts or ends identification. A failed press leaves the series in force.
 			a->identify_notice.pressed = a->identify != 0u;
 			a->identify_notice.index = a->noted_index;
@@ -1079,6 +1089,7 @@ bool aecp_poll(struct aecp *a)
 				a->identify_notice.deadline = a->now;
 			}
 		}
+#endif
 		a->local_identify = false;
 	}
 	if (transmit(a, true)) {
@@ -1129,9 +1140,11 @@ bool aecp_poll(struct aecp *a)
 		}
 		a->identify_timer.deadline = a->now + 1u; // retry next tick while the face is busy
 	}
+#ifdef CTRL_IDENTIFY_BUTTON
 	if (identify_notice(a)) {
 		return true;
 	}
+#endif
 	bool pending = asynchronous(a);
 	arm(a);
 	return pending || a->retry_held;

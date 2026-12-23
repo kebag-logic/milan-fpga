@@ -8,6 +8,8 @@ named check must fail on its own words."""
 TOGGLE = 'Core.ALocalIdentifyToggleNotifiesEveryRegisteredController'
 EXPIRY = 'Core.TheIdentifyExpiresAtItsAdvertisedResetTime'
 NOTICE = 'Core.APressThatSetsIdentifySendsIdentifyNotifications'
+#: built without CTRL_IDENTIFY_BUTTON, as the FPGA images are; aecp_mutants.py plants its rows in that build
+NO_BUTTON = 'Core.WithoutAButtonAToggleSendsNoIdentifyNotifications'
 
 ROWS = (
     ('identify-toggle-ignores-a-busy-core', 'aecp.c',
@@ -54,4 +56,8 @@ ROWS = (
     ('identify-notice-any-controller', 'aecp.c',
      'AECP_IDENTIFY_CONTROLLER, a->identify_notice.sequence,', '0u, a->identify_notice.sequence,',
      (NOTICE, 'the controller_entity_id of Table 7-180')),
+    # without an identify button the toggle is still the local IDENTIFY's toggle
+    ('identify-toggle-never-clears', 'aecp.c',
+     'aecp_identify_set(a, d, index, a->identify == 0u ? 255u : 0u);', 'aecp_identify_set(a, d, index, 255u);',
+     (NO_BUTTON, 'the toggle clears IDENTIFY')),
 )
