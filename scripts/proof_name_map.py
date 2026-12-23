@@ -50,6 +50,7 @@ def parse(text: str, source: str = "<map>") -> list[Row]:
     """Read a map file's text; raise ValueError naming the line of any malformed row."""
     rows: list[Row] = []
     seen: set[str] = set()
+    targets: set[str] = set()
     for number, line in enumerate(text.splitlines(), 1):
         fields = line.split("#", 1)[0].split()
         if not fields:
@@ -62,7 +63,10 @@ def parse(text: str, source: str = "<map>") -> list[Row]:
         _check_path(new, where)
         if old in seen:
             raise ValueError(f"{where}: {old} is mapped twice")
+        if new in targets:
+            raise ValueError(f"{where}: {new} is the destination of two rows")
         seen.add(old)
+        targets.add(new)
         rows.append(Row(old, new))
     return rows
 
@@ -88,3 +92,36 @@ def by_prefix(old_names: set[str], new_names: set[str], instance: str) -> list[R
     prefix = instance + "."
     return [Row(name[len(prefix):], name) for name in sorted(new_names)
             if name.startswith(prefix) and name[len(prefix):] in old_names]
+
+
+@dataclass(frozen=True)
+class Names:
+    """What a reviewed map is checked against: both sides' names, the parent's
+    ports and the instance the logic moved into."""
+
+    old: set[str]
+    new: set[str]
+    ports: set[str]
+    instance: str
+
+
+def findings(rows: list[Row], derived: list[Row], names: Names) -> list[str]:
+    """Why a reviewed map cannot be used; empty when it can.
+
+    A reviewed map may add rows for names the move changed, but it may not drop
+    a row the move derives by prefix: a dropped row leaves its signal unpaired
+    and its comparison silently lost. Every row must name a signal on each side,
+    move it into the instance, and leave the top's ports alone, because ports
+    are compared as they are and never renamed."""
+    given = {row.old for row in rows}
+    problems = [f"omits {row.old} -> {row.new}, which the move derives" for row in derived if row.old not in given]
+    for row in rows:
+        if row.old in names.ports:
+            problems.append(f"{row.old} is a top port: ports are compared, never renamed")
+        if row.old not in names.old:
+            problems.append(f"{row.old} is not a name in the parent")
+        if row.new not in names.new:
+            problems.append(f"{row.new} is not a name in the candidate")
+        if not row.new.startswith(names.instance + "."):
+            problems.append(f"{row.new} is not inside {names.instance}")
+    return problems

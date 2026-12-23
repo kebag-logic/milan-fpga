@@ -12,23 +12,32 @@ tools the open-synthesis gate already pins: sv2v and Yosys.
 How it works. Each side, the parent tree ("gold") and the candidate ("gate"),
 is described by the record `syn/yosys/run.sh --emit <top>` prints for its own
 checkout: the top, its defines, include directories and sources. Each side is
-converted by sv2v. The top module, and on the gate side the new child, are kept;
-every other module is read as a black box, so a whole 10,000-line parent is
-compared in about two minutes and its untouched children cost nothing. Both
-sides are then elaborated (`proc -norom`, `flatten`, `async2sync`) and compared
-with `equiv_make`, `equiv_simple` and `equiv_induct`. Because the whole parent
-is compared, the proof covers the child's port map in the parent as well as the
-moved text.
+converted by sv2v, with converted elaboration errors restored as the synthesis
+gate restores them, and elaborated in full once with `hierarchy -check`, so a
+geometry the RTL refuses is refused here too. For the proof, the top module and,
+on the gate side, the new child are kept; every other module is read as a black
+box, so a whole 10,000-line parent is compared in minutes. Both sides are then
+flattened and compared with `equiv_make` and `equiv_simple`, and the verdict is
+`equiv_status -assert`.
 
 After flattening, a moved register is called `u_child.x` instead of `x`, and
 Yosys can no longer pair it with the parent's `x`. The name map
-(scripts/proof_name_map.py) renames each one back before the comparison. Without
-it the proof fails: the planted-defect self-test below shows that run too.
+(scripts/proof_name_map.py) renames each one back before the comparison.
+
+What the comparison does not see is checked first (scripts/region_structure.py):
+every register paired one to one, on the same clock and edge; the black-box
+modules unchanged and their instances unchanged in type and parameters; the
+top's ports identical. The result is a statement about the whole parent: from
+any start in which each register equals its partner, both sides produce the
+same outputs and the same inputs to every untouched child, for ever.
+
+`equiv_induct` is not used: it assumes that every paired signal already agreed
+for some cycles, which is weaker than the claim above. `equiv_simple` proves
+each paired signal from its own inputs, and every register is paired.
 
 Every proof carries its negative control. After the proof passes, the same run
-is repeated with one register of the moved logic inverted (Yosys `mutate`), and
-that run must be refused. A proof that cannot refuse a planted defect proves
-nothing.
+is repeated with one output of the moved logic inverted (Yosys `mutate`), and
+that run must fail. A proof that cannot refuse a planted defect proves nothing.
 
 Refusals, before any proof is attempted:
   * a variable declared with an initial value (`logic [7:0] r = 8'd0;`) in a
@@ -37,7 +46,9 @@ Refusals, before any proof is attempted:
     elaborate");
   * a memory in a kept module: level E1 compares logic, not memories; such a
     region needs level E2 (eqy, with the memory as a matched black box);
-  * a kept module missing from the sv2v output.
+  * a black-box module whose text differs between the sides;
+  * a reviewed name map that drops a derived row or renames a port;
+  * a kept module missing from the sv2v output, or an instance of another type.
 
 Usage:
 
@@ -48,7 +59,7 @@ Usage:
     python3 scripts/region_equiv.py --selftest
 
 Exit 0 = proven and the planted defect refused; 1 = not proven, or the planted
-defect was not refused; 2 = refused input or a missing tool.
+defect was not refused; 2 = refused input, a tool error or a missing tool.
 """
 
 from __future__ import annotations
@@ -59,28 +70,42 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "syn" / "yosys"))
 
+import enforce_elaboration  # noqa: E402
 import proof_name_map  # noqa: E402
+import region_structure  # noqa: E402
 
 #: sv2v's own helper signals; `_sv2v_0` starts every always_comb at time zero
 #: and carries an initial value that is not the design's.
 SV2V_PREFIX = "_sv2v_"
-#: How many clock cycles equiv_simple and equiv_induct look back. Two is enough
-#: for a verbatim move, where every register is paired by name.
+#: How many clock cycles equiv_simple looks back through registers. A verbatim
+#: move pairs every register, so one is enough; two leaves a margin.
 SEQ_DEPTH = 2
-#: A memory-image load, removed from the copy read for black boxes.
+#: sv2v's runtime starts one OS thread per core. On a many-core host, several
+#: conversions at once (the self-test runs eight proofs) exceed a container's
+#: process limit; four threads cost about two seconds on the datapath.
+SV2V_THREADS = ("+RTS", "-N4", "-RTS")
+#: A memory-image load, removed from the copies whose memories are not proven.
 READMEM = re.compile(r"\$readmem[hb]\s*\([^;]*\)\s*;")
 #: Turn every instance of a black-box module (any cell whose type is not a Yosys
 #: `$` cell) into top-level ports, and nothing else.
 EVERT = "expose -evert c:* t:$* %d"
+#: The lines of `equiv_status` the verdict is read from.
+STATUS_TOTAL = re.compile(r"^Found (\d+) \$equiv cells in ", re.M)
+STATUS_SPLIT = re.compile(r"^\s*Of those cells (\d+) are proven and (\d+) are unproven\.", re.M)
+STATUS_CELL = re.compile(r"^\s*Unproven \$equiv \S+: (.*)$", re.M)
+STATUS_NAME = re.compile(r"\\?(\S+?)_gold(?: \[(\d+)\])?(?: |$)")
 
 
 class Refused(Exception):
-    """The input cannot be proven at level E1; the message says why."""
+    """The input cannot be proven at level E1, or a tool failed; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -97,15 +122,12 @@ class Side:
 
 @dataclass
 class Verdict:
-    """What equiv_status reported."""
+    """What one comparison run showed."""
 
+    outcome: str
     cells: int = 0
     unproven: list[str] = field(default_factory=list)
-
-    @property
-    def proven(self) -> bool:
-        """At least one equivalence cell, and none unproven."""
-        return self.cells > 0 and not self.unproven
+    reason: str = ""
 
 
 def parse_record(text: str, label: str) -> Side:
@@ -128,22 +150,19 @@ def run_tool(argv: list[str], log: Path, cwd: Path) -> int:
         return subprocess.run(argv, cwd=cwd, stdout=sink, stderr=subprocess.STDOUT, check=False).returncode
 
 
-def convert(side: Side, work: Path) -> Path:
-    """sv2v the side's sources into one Verilog file."""
+def convert(side: Side, work: Path) -> str:
+    """sv2v the side's sources, with converted elaboration errors restored as `$error`."""
     output = work / f"{side.label}.v"
-    argv = ["sv2v", *(f"-D{d}" for d in side.defines), *(f"-I{i}" for i in side.incdirs), *side.sources,
-            "-w", str(output)]
+    argv = ["sv2v", f"--top={side.top}", *(f"-D{d}" for d in side.defines), *(f"-I{i}" for i in side.incdirs),
+            *side.sources, "-w", str(output), *SV2V_THREADS]
     if run_tool(argv, work / f"{side.label}.sv2v.log", work) != 0:
         raise Refused(f"{side.label}: sv2v failed, see {work / (side.label + '.sv2v.log')}")
-    return output
+    return enforce_elaboration.enforce(output.read_text())
 
 
 def kept_text(verilog: str, keep: tuple[str, ...], label: str) -> str:
     """The text of the kept modules, cut from sv2v's output at `module`/`endmodule`."""
-    found: dict[str, str] = {}
-    for match in re.finditer(r"^module\s+(\w+)\b.*?^endmodule\b", verilog, re.M | re.S):
-        if match.group(1) in keep:
-            found[match.group(1)] = match.group(0)
+    found = region_structure.module_texts(verilog)
     missing = [name for name in keep if name not in found]
     if missing:
         raise Refused(f"{label}: module(s) {', '.join(missing)} not found in the sv2v output")
@@ -151,29 +170,54 @@ def kept_text(verilog: str, keep: tuple[str, ...], label: str) -> str:
 
 
 def yosys(script: str, work: Path, name: str) -> Path:
-    """Run a Yosys script from `work`; the log path. Raises Refused on a Yosys error."""
+    """Run a Yosys script from `work`; the log path. Raises Refused, with Yosys's error, on a failure."""
     (work / f"{name}.ys").write_text(script)
     log = work / f"{name}.log"
     if run_tool(["yosys", "-q", "-l", str(log), f"{name}.ys"], work / f"{name}.out", work) != 0:
-        raise Refused(f"yosys {name} failed, see {log}")
+        errors = [line for line in (work / f"{name}.out").read_text().splitlines() if "ERROR" in line]
+        error = errors[0] if errors else "no error line"
+        raise Refused(f"yosys {name} failed: {error}{quoted_source(work, error)} (see {log})")
     return log
 
 
-def elaborate_script(side: Side, params: list[str]) -> str:
+def quoted_source(work: Path, error: str) -> str:
+    """The source line a Yosys error points at, so an elaboration guard's own message is shown."""
+    found = re.match(r"(\S+\.v):(\d+):", error)
+    source = work / found.group(1) if found else None
+    if source is None or not source.is_file():
+        return ""
+    lines = source.read_text().splitlines()
+    number = int(found.group(2))
+    return f"\n  at: {lines[number - 1].strip()[:240]}" if 0 < number <= len(lines) else ""
+
+
+def chparams(params: list[str]) -> str:
+    """The `hierarchy` options of the top parameter overrides."""
+    return " ".join(f"-chparam {name} {value}" for name, value in (p.split("=", 1) for p in params))
+
+
+def check_script(side: Side, params: list[str]) -> str:
+    """Elaborate the whole side once, every module with its body: an active elaboration guard fails here."""
+    return f"read_verilog {side.label}.full.v\nhierarchy -check -top {side.top} {chparams(params)}\n"
+
+
+def elaborate_script(side: Side, params: list[str], instance: str | None) -> str:
     """Read one side with everything but the kept modules as black boxes, then flatten it."""
-    chparam = " ".join(f"-chparam {name} {value}" for name, value in (p.split("=", 1) for p in params))
     return "\n".join([
         f"read_verilog -lib {side.label}.lib.v",
         f"read_verilog -overwrite {side.label}.kept.v",
-        f"hierarchy -top {side.top} {chparam}".rstrip(),
+        f"hierarchy -check -top {side.top} {chparams(params)}".rstrip(),
+        *([f"tee -q -o {side.label}.instance.txt dump {side.top}/c:{instance}"] if instance else []),
         "proc -norom",
         f"tee -q -o {side.label}.init.txt select -list a:init",
         "memory -nomap",
         f"tee -q -o {side.label}.mem.txt select -list t:$mem_v2",
         "flatten",
-        "async2sync",
         "opt_clean",
         f"tee -q -o {side.label}.names.txt select -list {side.top}/w:* {side.top}/c:*",
+        f"write_json {side.label}.flat.json",
+        "async2sync",
+        "opt_clean",
         f"write_rtlil {side.label}.flat.il",
     ]) + "\n"
 
@@ -200,16 +244,35 @@ def check_refusals(side: Side, work: Path) -> None:
         raise Refused(f"{side.label}: memory in the compared logic ({', '.join(memories)}): use level E2 (eqy)")
 
 
-def prepare(side: Side, work: Path, params: list[str]) -> set[str]:
-    """Convert, keep, elaborate and check one side; the names of its top's wires."""
-    verilog = convert(side, work).read_text()
-    (work / f"{side.label}.kept.v").write_text(kept_text(verilog, side.keep, side.label))
+def check_instance(side: Side, work: Path, child: str, instance: str) -> None:
+    """Refuse a candidate whose top has no `instance`, or one of a type other than `child`."""
+    dump = (work / f"{side.label}.instance.txt").read_text()
+    found = re.search(r"^\s*cell (\S+) (\S+)$", dump, re.M)
+    if not found:
+        raise Refused(f"{side.label}: {side.top} has no instance {instance}")
+    if not re.search(rf"(^|\\){re.escape(child)}(\\|$)", found.group(1)):
+        raise Refused(f"{side.label}: {instance} is a {found.group(1)}, not a {child}")
+
+
+def prepare(side: Side, work: Path, params: list[str], move: Move | None = None) -> tuple[set[str], str]:
+    """Convert, check, keep, elaborate one side; the names of its top and its sv2v text."""
+    verilog = convert(side, work)
     # Black boxes need only their ports, but Yosys still opens every $readmemh
-    # image of a module read with -lib; the ROM images are not ours to build.
-    (work / f"{side.label}.lib.v").write_text(READMEM.sub(";", verilog))
-    yosys(elaborate_script(side, params), work, f"{side.label}.elab")
+    # image of a module it reads; the ROM images are not ours to build here.
+    unloaded = READMEM.sub(";", verilog)
+    (work / f"{side.label}.kept.v").write_text(kept_text(verilog, side.keep, side.label))
+    (work / f"{side.label}.lib.v").write_text(unloaded)
+    (work / f"{side.label}.full.v").write_text(unloaded)
+    instance = move.instance if move else None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(yosys, check_script(side, params), work, f"{side.label}.check"),
+                pool.submit(yosys, elaborate_script(side, params, instance), work, f"{side.label}.elab")]
+        for job in jobs:
+            job.result()
     check_refusals(side, work)
-    return listed(work / f"{side.label}.names.txt", side.top)
+    if move:
+        check_instance(side, work, move.child, move.instance)
+    return listed(work / f"{side.label}.names.txt", side.top), verilog
 
 
 def rename_commands(rows: list[proof_name_map.Row]) -> list[str]:
@@ -218,20 +281,22 @@ def rename_commands(rows: list[proof_name_map.Row]) -> list[str]:
 
 
 def plant_command(work: Path, top: str, instance: str) -> str:
-    """A `mutate` command that inverts one register output of the moved logic.
+    """A `mutate` command that inverts one output bit of the moved logic.
 
-    Yosys lists every inversion it could make; the first one on a flip-flop's Q
-    inside the instance is taken, so the planted defect is always in the moved
-    logic and always compiles."""
-    yosys("read_rtlil gate.flat.il\nmutate -list 100000 -mode inv -port Q -o plant.list\n", work, "plant.list")
+    Yosys lists every inversion it could make. A flip-flop's Q inside the
+    instance is preferred, since a register reaches every later cycle; a moved
+    region with no register gets the first inverted cell output instead. Either
+    way the planted defect is in the moved logic and always compiles."""
     marker = f"-cell $flatten\\{instance}."
-    for line in (work / "plant.list").read_text().splitlines():
-        if line.startswith("mutate ") and marker in line and f"-module {top} " in line:
-            return line.split(" -src ")[0]
-    raise Refused(f"no register inside {instance} to plant a defect in: is the moved logic stateless?")
+    for ports in ("-port Q ", ""):
+        yosys(f"read_rtlil gate.flat.il\nmutate -list 100000 -mode inv {ports}-o plant.list\n", work, "plant.list")
+        for line in (work / "plant.list").read_text().splitlines():
+            if line.startswith("mutate ") and marker in line and f"-module {top} " in line:
+                return line.split(" -src ")[0]
+    raise Refused(f"no cell inside {instance} to plant a defect in")
 
 
-def compare_script(top: str, renames: list[str], plant: str | None) -> str:
+def compare_script(top: str, renames: list[str], plant: str | None, status: str) -> str:
     """Pair the two flattened sides by name, optionally plant a defect in the gate, and prove every pair equal.
 
     `expose -evert` turns each black-box instance into top-level ports named
@@ -244,18 +309,55 @@ def compare_script(top: str, renames: list[str], plant: str | None) -> str:
         EVERT, f"rename {top} gate", "design -stash gate",
         "design -copy-from gold -as gold gold", "design -copy-from gate -as gate gate",
         "equiv_make gold gate equiv", "hierarchy -top equiv",
-        f"equiv_simple -seq {SEQ_DEPTH}", f"equiv_induct -seq {SEQ_DEPTH}",
-        "tee -o status.txt equiv_status",
+        f"equiv_simple -seq {SEQ_DEPTH}",
+        f"tee -o {status} equiv_status", "equiv_status -assert",
     ]) + "\n"
 
 
+def unproven_names(status: str) -> list[str]:
+    """The parent-side name of each unproven cell; a line in an unknown spelling is kept whole."""
+    names = []
+    for line in STATUS_CELL.findall(status):
+        found = STATUS_NAME.match(line)
+        if not found:
+            names.append(line.strip())
+        else:
+            names.append(found.group(1) + (f"[{found.group(2)}]" if found.group(2) else ""))
+    return sorted(set(names))
+
+
+def read_verdict(status_code: int, status: str, log: str) -> Verdict:
+    """Proven, not proven, or inconclusive, from Yosys's exit status, the status text and its log.
+
+    Proven needs a clean exit, at least one cell and every cell proven. Not
+    proven needs the failure of `equiv_status -assert` itself, with a count of
+    unproven cells that matches the cells listed. Anything else is a tool error
+    or an output this tool does not know, and never counts either way."""
+    total, split = STATUS_TOTAL.search(status), STATUS_SPLIT.search(status)
+    if not total or not split:
+        return Verdict("inconclusive", reason="equiv_status printed no cell count")
+    cells, proven, unproven = int(total.group(1)), int(split.group(1)), int(split.group(2))
+    listed_cells = STATUS_CELL.findall(status)
+    if cells == 0 or proven + unproven != cells:
+        return Verdict("inconclusive", cells, reason=f"{cells} cells, {proven} proven, {unproven} unproven")
+    if status_code == 0 and unproven == 0 and not listed_cells:
+        return Verdict("proven", cells)
+    asserted = re.search(rf"ERROR: Found {unproven} unproven \$equiv cells in 'equiv_status -assert'", log)
+    if status_code != 0 and unproven > 0 and asserted and len(listed_cells) == unproven:
+        return Verdict("not proven", cells, unproven_names(status))
+    return Verdict("inconclusive", cells, reason=f"exit {status_code} with {unproven} unproven listed as "
+                                                 f"{len(listed_cells)}")
+
+
 def compare(work: Path, top: str, renames: list[str], plant: str | None = None) -> Verdict:
-    """One comparison run, with or without the planted defect; its equiv_status verdict."""
-    yosys(compare_script(top, renames, plant), work, "plant" if plant else "prove")
-    status = (work / "status.txt").read_text()
-    cells = re.search(r"Found (\d+) \$equiv cells", status)
-    unproven = re.findall(r"Unproven \$equiv \S+: \\?(\S+?)_gold \S+", status)
-    return Verdict(int(cells.group(1)) if cells else 0, sorted(set(unproven)))
+    """One comparison run, with or without the planted defect."""
+    name = "plant" if plant else "prove"
+    status = work / f"{name}.status.txt"
+    status.unlink(missing_ok=True)
+    (work / f"{name}.ys").write_text(compare_script(top, renames, plant, status.name))
+    code = run_tool(["yosys", "-q", f"{name}.ys"], work / f"{name}.log", work)
+    text = status.read_text() if status.exists() else ""
+    return read_verdict(code, text, (work / f"{name}.log").read_text())
 
 
 @dataclass(frozen=True)
@@ -273,38 +375,80 @@ def is_sv2v_helper(row: proof_name_map.Row) -> bool:
     return any(part.startswith(("_sv2v_", "sv2v_")) for part in row.old.split("."))
 
 
-def name_map(move: Move, gold_names: set[str], gate_names: set[str]) -> list[proof_name_map.Row]:
-    """Every rename the comparison needs: the reviewed map when one is given, or the
-    prefix map (written for review), plus sv2v's helper names, which are always
-    renamed by prefix and never written to the map."""
+def name_map(move: Move, gold_names: set[str], gate_names: set[str], ports: set[str]) -> list[proof_name_map.Row]:
+    """Every rename the comparison needs: the reviewed map when one is given, checked
+    against the prefix map, or the prefix map itself (written for review); plus
+    sv2v's helper names, which are always renamed by prefix and never written."""
     derived = proof_name_map.by_prefix(gold_names - gate_names, gate_names, move.instance)
     helpers = [row for row in derived if is_sv2v_helper(row)]
-    if move.map_in is not None:
-        return proof_name_map.read(move.map_in) + helpers
     reviewed = [row for row in derived if not is_sv2v_helper(row)]
-    if move.map_out is not None:
-        move.map_out.write_text(proof_name_map.render(reviewed, f"{move.child} moved into {move.instance}"))
-    return reviewed + helpers
+    if move.map_in is None:
+        if move.map_out is not None:
+            move.map_out.write_text(proof_name_map.render(reviewed, f"{move.child} moved into {move.instance}"))
+        return reviewed + helpers
+    rows = proof_name_map.read(move.map_in)
+    names = proof_name_map.Names(gold_names, gate_names, ports, move.instance)
+    problems = proof_name_map.findings(rows, reviewed, names)
+    if problems:
+        raise Refused(f"name map {move.map_in}: " + "; ".join(problems))
+    return rows + helpers
 
 
-def prove(gold: Side, gate: Side, move: Move, work: Path, params: list[str]) -> int:
-    """The proof and its planted defect; the exit status."""
-    gold_names = prepare(gold, work, params)
-    gate_names = prepare(gate, work, params)
-    rows = name_map(move, gold_names, gate_names)
-    edits = rename_commands(rows)
+def structure(gold: Side, work: Path, rows: list[proof_name_map.Row], texts: tuple[str, str], kept: set[str]) -> None:
+    """Refuse a changed black-box module; fail on any other structural difference."""
+    changed = region_structure.module_findings(*texts, kept)
+    if changed:
+        raise Refused("; ".join(changed))
+    gold_net = region_structure.load(work / "gold.flat.json", gold.top, {})
+    gate_net = region_structure.load(work / "gate.flat.json", gold.top, {row.new: row.old for row in rows})
+    problems = region_structure.findings(gold_net, gate_net)
+    if problems:
+        raise StructureDiffers(problems)
+
+
+class StructureDiffers(Exception):
+    """The two sides differ in something the logic comparison does not see."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def prove_pair(gold: Side, gate: Side, move: Move, work: Path, params: list[str]) -> int:
+    """Prepare both sides, check their structure, then prove and plant; the exit status."""
+    if gold.top != gate.top:
+        raise Refused(f"the tops differ: parent {gold.top}, candidate {gate.top}")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        gold_job = pool.submit(prepare, gold, work, params)
+        gate_job = pool.submit(prepare, gate, work, params, move)
+        (gold_names, gold_text), (gate_names, gate_text) = gold_job.result(), gate_job.result()
+    ports = set(region_structure.load(work / "gold.flat.json", gold.top, {}).ports)
+    rows = name_map(move, gold_names, gate_names, ports)
     helpers = sum(1 for row in rows if is_sv2v_helper(row))
     print(f"region_equiv: {len(rows) - helpers} moved name(s) mapped from {move.instance}.*, "
           f"{helpers} sv2v helper name(s)")
-    verdict = compare(work, gold.top, edits)
-    print(f"region_equiv: {verdict.cells} equivalence cells, {len(verdict.unproven)} unproven")
-    if not verdict.proven:
-        print("NOT PROVEN: " + (", ".join(verdict.unproven) or "no equivalence cell was made"))
+    try:
+        structure(gold, work, rows, (gold_text, gate_text), set(gate.keep))
+    except StructureDiffers as differs:
+        print("NOT PROVEN: " + "\n  ".join(["the structure differs:", *differs.problems[:20]]))
         return 1
-    plant = plant_command(work, gold.top, move.instance)
-    planted = compare(work, gold.top, edits, plant)
-    if planted.proven:
-        print(f"VACUOUS: the planted defect was not refused ({plant})")
+    return prove(gold.top, move, work, rename_commands(rows))
+
+
+def prove(top: str, move: Move, work: Path, edits: list[str]) -> int:
+    """The proof and its planted defect, on two prepared sides; the exit status."""
+    verdict = compare(work, top, edits)
+    if verdict.outcome == "inconclusive":
+        raise Refused(f"the comparison is inconclusive: {verdict.reason} (see {work / 'prove.log'})")
+    print(f"region_equiv: {verdict.cells} equivalence cells, {len(verdict.unproven)} unproven")
+    if verdict.outcome != "proven":
+        print("NOT PROVEN: " + ", ".join(verdict.unproven))
+        return 1
+    plant = plant_command(work, top, move.instance)
+    planted = compare(work, top, edits, plant)
+    if planted.outcome != "not proven" or planted.cells != verdict.cells:
+        print(f"VACUOUS: the planted defect was not refused ({plant}): {planted.outcome}, "
+              f"{planted.cells} cells {planted.reason}".rstrip())
         return 1
     print(f"planted defect refused ({plant.split(' -cell ')[1]}): unproven {', '.join(planted.unproven)}")
     print("PROVEN: every equivalence cell holds and the planted defect is refused")
@@ -326,7 +470,7 @@ def run(args: argparse.Namespace) -> int:
         with tempfile.TemporaryDirectory(prefix="region_equiv.") as scratch:
             work = args.work or Path(scratch)
             work.mkdir(parents=True, exist_ok=True)
-            return prove(gold, gate, move, work.resolve(), args.chparam)
+            return prove_pair(gold, gate, move, work.resolve(), args.chparam)
     except (Refused, ValueError) as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
@@ -339,7 +483,7 @@ def main() -> int:
     parser.add_argument("--gate", type=Path, help="run.sh --emit record of the candidate checkout")
     parser.add_argument("--child", action="append", default=[], help="new module kept as logic (repeatable)")
     parser.add_argument("--instance", help="the child's instance name in the top")
-    parser.add_argument("--map", type=Path, help="reviewed name map to use instead of the prefix map")
+    parser.add_argument("--map", type=Path, help="reviewed name map, checked against the prefix map")
     parser.add_argument("--write-map", type=Path, help="write the prefix map here for review")
     parser.add_argument("--chparam", action="append", default=[], metavar="NAME=VALUE",
                         help="top parameter override, for one geometry (repeatable)")

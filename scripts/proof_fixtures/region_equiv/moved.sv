@@ -5,14 +5,16 @@
 // The region is the counter-change arbiter of hdl/milan/milan_datapath.sv,
 // copied unchanged; fixture_stamp is an untouched child, read as a black box.
 `default_nettype none
-module fixture_stamp (
+module fixture_stamp #(
+  parameter logic [7:0] STEP = 8'd1
+)(
   input  wire        axis_clk,
   input  wire        axis_resetn,
   output logic [7:0] stamp_o
 );
   always_ff @(posedge axis_clk) begin : stamp_count
     if (!axis_resetn) stamp_o <= 8'd0;
-    else              stamp_o <= stamp_o + 8'd1;
+    else              stamp_o <= stamp_o + STEP;
   end : stamp_count
 endmodule
 module KL_ctr_change_arb #(
@@ -140,6 +142,9 @@ module parent #(
   output wire [7:0]                  stamp_o
 );
   fixture_stamp u_stamp (.axis_clk(axis_clk), .axis_resetn(axis_resetn), .stamp_o(stamp_o));
+  if (PP_CTR_SIN_N_C > 16) begin : g_sin_limit
+    $error("PP_CTR_SIN_N_C above 16");
+  end
   KL_ctr_change_arb #(.PP_CTR_SIN_N_C(PP_CTR_SIN_N_C), .ACMP_SRC_C(ACMP_SRC_C)) u_ctr_arb (
     .axis_clk(axis_clk), .axis_resetn(axis_resetn),
     .pp_ctr_sin_dirty_w(pp_ctr_sin_dirty_w), .tkd_dirty_p_w(tkd_dirty_p_w),
