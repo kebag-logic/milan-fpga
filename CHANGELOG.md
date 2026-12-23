@@ -86,6 +86,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 > Missed timing blocks release.
 
 - No SoC FPGA is qualified yet.
+- NFR-SCOUT-01's caches now bind the RV32 soft core only.
+- The control host's boot validates the AEM image (NFR-SCUP-04).
 - NFR-SCOUT-02 now names the split build the shipping default.
 - `check_baremetal_only.py` anchors the rule's exact sentences in three files.
 - Only there may two of them name the operating system.
