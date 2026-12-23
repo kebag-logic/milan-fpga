@@ -36,7 +36,7 @@
 /* CSR: size in bytes */
 #define CHI_BLK_CSR_BYTES 0x10000u
 /* CSR: the feature bit that says it is present, or FEATURE_ALWAYS */
-#define CHI_BLK_CSR_FEATURE 255u
+#define CHI_BLK_CSR_FEATURE 0xFFu
 /* MBX: its ident in the directory */
 #define CHI_BLK_MBX_IDENT 2u
 /* MBX: byte offset from the window base */
@@ -44,7 +44,7 @@
 /* MBX: size in bytes */
 #define CHI_BLK_MBX_BYTES 0x8000u
 /* MBX: the feature bit that says it is present, or FEATURE_ALWAYS */
-#define CHI_BLK_MBX_FEATURE 255u
+#define CHI_BLK_MBX_FEATURE 0xFFu
 /* MOVER: its ident in the directory */
 #define CHI_BLK_MOVER_IDENT 3u
 /* MOVER: byte offset from the window base */
@@ -52,7 +52,7 @@
 /* MOVER: size in bytes */
 #define CHI_BLK_MOVER_BYTES 0x1000u
 /* MOVER: the feature bit that says it is present, or FEATURE_ALWAYS */
-#define CHI_BLK_MOVER_FEATURE 0u
+#define CHI_BLK_MOVER_FEATURE 0x0u
 /* CHI: its ident in the directory */
 #define CHI_BLK_CHI_IDENT 4u
 /* CHI: byte offset from the window base */
@@ -60,7 +60,7 @@
 /* CHI: size in bytes */
 #define CHI_BLK_CHI_BYTES 0x1000u
 /* CHI: the feature bit that says it is present, or FEATURE_ALWAYS */
-#define CHI_BLK_CHI_FEATURE 255u
+#define CHI_BLK_CHI_FEATURE 0xFFu
 /* CSR block: ID register offset */
 #define CHI_CSR_ID_OFFSET 0x0u
 /* CSR block: ID value ("MILN") */
@@ -181,7 +181,7 @@
 #define CHI_IRQ_STATUS_MBX_LSB 0u
 /* IRQ_STATUS.MBX width */
 #define CHI_IRQ_STATUS_MBX_WIDTH 1u
-/* IRQ_STATUS.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb) */
+/* IRQ_STATUS.CSR: milan_csr's interrupt line, `|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb) */
 #define CHI_IRQ_STATUS_CSR_LSB 1u
 /* IRQ_STATUS.CSR width */
 #define CHI_IRQ_STATUS_CSR_WIDTH 1u
@@ -195,7 +195,7 @@
 #define CHI_IRQ_ENABLE_MBX_LSB 0u
 /* IRQ_ENABLE.MBX width */
 #define CHI_IRQ_ENABLE_MBX_WIDTH 1u
-/* IRQ_ENABLE.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb) */
+/* IRQ_ENABLE.CSR: milan_csr's interrupt line, `|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb) */
 #define CHI_IRQ_ENABLE_CSR_LSB 1u
 /* IRQ_ENABLE.CSR width */
 #define CHI_IRQ_ENABLE_CSR_WIDTH 1u

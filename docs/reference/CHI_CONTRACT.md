@@ -17,10 +17,27 @@ aligned to its size; the bus rules below say what an address no block covers doe
 
 | Offset | Bytes | Block | Ident | Present | Contents | Registers |
 |---|---|---|---|---|---|---|
-| `0x000000` | `0x10000` | `CSR` | 1 | always | milan_csr: ID ("MILN") at 0x000, VERSION at 0x004, CAP at 0x008 | [`REGISTER_MAP.md`](../../docs/reference/REGISTER_MAP.md) |
+| `0x000000` | `0x10000` | `CSR` | 1 | always | milan_csr, the gateware's control and status registers: `ID` (`MILN`) at `0x000`, `VERSION` at `0x004` | [`REGISTER_MAP.md`](../../docs/reference/REGISTER_MAP.md) |
 | `0x100000` | `0x8000` | `MBX` | 2 | always | the packet mailbox with its publication and face blocks | [`MAILBOX_CONTRACT.md`](../../docs/reference/MAILBOX_CONTRACT.md) |
 | `0x110000` | `0x1000` | `MOVER` | 3 | when `CHI_FEATURES.MOVER` is 1 | the record mover's registers (KL_mbx_dma), when the image carries the mover | [`mbx_dma.h`](../../sw/firmware/ctrl/plat/mbx_dma.h) |
 | `0x120000` | `0x1000` | `CHI` | 4 | always | this block: identity, host kind, features, shape, image identity, directory, interrupt summary | [`CHI_CONTRACT.md`](../../docs/reference/CHI_CONTRACT.md) |
+
+Memory ranges inside the `MBX` block, from the mailbox contract (its rings). They are
+mapped, not holes; the mailbox contract says how they are read and written.
+
+| Window offset | Bytes | Ring |
+|---|---|---|
+| `0x100400` | `0x100` | `EVT` |
+| `0x101000` | `0x400` | `ADP_RX` |
+| `0x101400` | `0x200` | `ADP_TX` |
+| `0x101800` | `0x400` | `ACMP_RX` |
+| `0x101C00` | `0x400` | `ACMP_TX` |
+| `0x102000` | `0x800` | `AECP_RX` |
+| `0x102800` | `0x800` | `AECP_TX` |
+| `0x103000` | `0x200` | `MAAP_RX` |
+| `0x103200` | `0x200` | `MAAP_TX` |
+| `0x104000` | `0x1000` | `SRP_RX` |
+| `0x105000` | `0x800` | `SRP_TX` |
 
 The `CSR` block sits at the window's origin and the `MBX` block at the
 distance the soft-core SoC maps it from the CSR block today, so firmware that reaches those two
@@ -51,14 +68,14 @@ not repeat it.
 ## Bus rules
 
 - Every access is 32 bits wide and word aligned.
-- A write with a partial byte strobe is refused and counted. The mailbox refuses its own and counts them in its `BUS_ERR`. For every other block the window's decode refuses it and counts it in `CHI_BUS_ERR`: the CSR block's own slave ignores byte strobes, so without the decode a partial write would land.
-- Every access completes with OKAY on AXI4-Lite and with ACK on Wishbone, never with an error response: a refused write, a read of a write-only register and an access to an address no block covers included. A refusal is visible only in its counter. An error response would be an external abort on a hard core.
-- An address no block covers, and an offset inside a block that holds no register, reads 0; a write to it is ignored.
+- A write with a partial byte strobe is refused and counted. The mailbox refuses its own, counts them in its `BUS_ERR` and sets its sticky `IRQ_STATUS.ERR`, which holds the `MBX` interrupt source high while `IRQ_ENABLE.ERR` is 1 until the host writes 1 to it (write-one-to-clear). For every other block the window's decode refuses it and counts it in `CHI_BUS_ERR`: the CSR block's own slave ignores byte strobes, so without the decode a partial write would land.
+- Every access completes with OKAY on AXI4-Lite and with ACK on Wishbone, never with an error response: a refused write, a read of a write-only register and an access to an address no block covers included. A refusal changes nothing on the bus; it has its own effects inside the block, a counter and, in the mailbox, `IRQ_STATUS.ERR`. An error response would be an external abort on a hard core.
+- An address no block covers reads 0, and a write to it is ignored. Inside a block, the block's own contract maps every offset: an offset it maps to neither a register nor a memory range reads 0 and ignores a write. The mailbox's rings are a memory range, so their offsets are mapped; the window's decode passes every access inside a block to that block.
 - A write-only register reads 0.
-- Byte order is the mailbox's rule: every register is a 32-bit value and a field sits at the bit positions given here, so its meaning never depends on the host's byte order. The window is little-endian on every host.
+- Byte order is the mailbox's rule: every register is a 32-bit value and a field sits at the bit positions given here. The window is little-endian on every host: byte lane n (AXI4-Lite WSTRB[n], Wishbone SEL[n]) carries bits [8n+7:8n] of the word, so a host of either byte order reads the same value with a 32-bit load.
 - The window runs on one clock, the control clock; `CHI_HOST.CTRL_MHZ` says which. Crossings to the datapath clock stay inside the fabric.
 - One interrupt line, level-sensitive and active high: the OR of the bits set in both `CHI_IRQ_STATUS` and `CHI_IRQ_ENABLE`. It stays high while work is owed and falls when the host has served every enabled source.
-- The bus adapter adds nothing to the contract: every register means the same on Wishbone and on AXI4-Lite. A Zynq host reaches the window through an AXI3 to AXI4-Lite converter, which splits a burst into single 32-bit beats.
+- The bus adapter adds nothing to the contract: every register means the same on Wishbone and on AXI4-Lite. A Zynq host reaches the window through an AXI3 to AXI4-Lite converter, which splits a burst into single 32-bit beats and keeps the byte strobes. The shell assigns the whole window to the one CHI slave, so no interconnect decode answers inside it.
 
 ## How a host attaches
 
@@ -150,7 +167,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 | Bits | Field | Meaning |
 |---|---|---|
 | `[2]` | `PHY` | the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt |
-| `[1]` | `CSR` | milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
+| `[1]` | `CSR` | milan_csr's interrupt line, `\|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
 | `[0]` | `MBX` | the mailbox's interrupt line (its IRQ_STATUS has the detail) |
 
 `CHI_IRQ_ENABLE` fields:
@@ -158,7 +175,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 | Bits | Field | Meaning |
 |---|---|---|
 | `[2]` | `PHY` | the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt |
-| `[1]` | `CSR` | milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
+| `[1]` | `CSR` | milan_csr's interrupt line, `\|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
 | `[0]` | `MBX` | the mailbox's interrupt line (its IRQ_STATUS has the detail) |
 
 `CHI_RELOAD` fields:
@@ -212,7 +229,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 | Bit | Source | From | Meaning |
 |---|---|---|---|
 | 0 | `MBX` | `MBX` | the mailbox's interrupt line (its IRQ_STATUS has the detail) |
-| 1 | `CSR` | `CSR` | milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
+| 1 | `CSR` | `CSR` | milan_csr's interrupt line, `\|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
 | 2 | `PHY` | `PHY_PINS` | the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt |
 
 ### PHY pins
@@ -231,7 +248,7 @@ PHY management pins of interface i. MDIO_I and PHY_INT read the pins; writes to 
 
 ### Directory
 
-Entry n sits at `0x100 + n * 0x10`, room for 16; `CHI_DIR_COUNT` says how many are used. Entry n describes block n of the window table.
+Entry n sits at `0x100 + n * 0x10`, room for 16; `CHI_DIR_COUNT` says how many are used; a host walks that many, never more than the room. Entry n describes block n of the window table.
 `BLOCK.FEATURE` holds the `CHI_FEATURES` bit that gates the block, or `0xFF` (`CHI_FEATURE_ALWAYS`) for a block every image carries; no feature bit has that value. A host finds an optional block, and the bit that gates it, here rather than in compiled-in addresses.
 
 | Entry offset | Word | Meaning |

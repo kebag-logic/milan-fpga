@@ -12,14 +12,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from chi_model import (ALWAYS, DISCOVERY_BLOCK, MAILBOX_BLOCK, ORIGIN_BLOCK, Constant, Contract, Field, Register,
-                       constants, tables)
+from chi_model import (ALWAYS, C_HEADER, COUNT_REGISTER, DISCOVERY_BLOCK, MAILBOX_BLOCK, ORIGIN_BLOCK, PAGE,
+                       SV_PACKAGE, Block, Constant, Contract, Field, Register, constants, id_label, tables)
 
 SOURCE = "sw/chi/chi.yaml"
 GENERATOR = "sw/chi/gen_chi.py"
-SV_PACKAGE = "hdl/milan/chi/KL_chi_pkg.sv"
-C_HEADER = "sw/firmware/ctrl/chi/chi_contract.h"
-PAGE = "docs/reference/CHI_CONTRACT.md"
 
 
 def _num(c: Constant, sv: bool) -> str:
@@ -88,6 +85,11 @@ def emit_c_header(contract: Contract) -> str:
     return "\n".join(lines)
 
 
+def _cell(text: str) -> str:
+    """Contract text as one Markdown table cell: a `|` in it would end the cell, so it is escaped."""
+    return text.replace("|", "\\|")
+
+
 def _bits(f: Field) -> str:
     """A field's bit range as the page writes it."""
     return f"[{f.lsb + f.width - 1}:{f.lsb}]" if f.width > 1 else f"[{f.lsb}]"
@@ -98,14 +100,14 @@ def _field_table(fields: tuple[Field, ...]) -> list[str]:
     out = ["| Bits | Field | Meaning |", "|---|---|---|"]
     for f in sorted(fields, key=lambda x: -x.lsb):
         meaning = f"{f.doc}; values: enum `{f.enum}`" if f.enum else f.doc
-        out.append(f"| `{_bits(f)}` | `{f.name}` | {meaning} |")
+        out.append(f"| `{_bits(f)}` | `{f.name}` | {_cell(meaning)} |")
     return out + [""]
 
 
 def _registers_section(regs: tuple[Register, ...]) -> list[str]:
     """The offset table of the discovery block's registers, then one field table each."""
     out = ["| Offset | Register | Access | Meaning |", "|---|---|---|---|"]
-    out += [f"| `0x{r.offset:03X}` | `CHI_{r.name}` | {r.access} | {r.doc} |" for r in regs]
+    out += [f"| `0x{r.offset:03X}` | `CHI_{r.name}` | {r.access} | {_cell(r.doc)} |" for r in regs]
     out.append("")
     for r in regs:
         out += [f"`CHI_{r.name}` fields:", ""] + _field_table(r.fields)
@@ -120,8 +122,13 @@ def _window_section(contract: Contract) -> list[str]:
            "| Offset | Bytes | Block | Ident | Present | Contents | Registers |", "|---|---|---|---|---|---|---|"]
     for b in contract.blocks:
         present = "always" if b.present == ALWAYS else f"when `CHI_FEATURES.{b.present}` is 1"
-        out.append(f"| `0x{b.offset:06X}` | `0x{b.size:X}` | `{b.name}` | {b.ident} | {present} | {b.doc} "
-                   f"| [`{Path(b.reference).name}`](../../{b.reference}) |")
+        out.append(f"| `0x{b.offset:06X}` | `0x{b.size:X}` | `{b.name}` | {b.ident} | {present} | "
+                   f"{_cell(_contents(contract, b))} | [`{Path(b.reference).name}`](../../{b.reference}) |")
+    out += ["", f"Memory ranges inside the `{MAILBOX_BLOCK}` block, from the mailbox contract (its rings). They are",
+            "mapped, not holes; the mailbox contract says how they are read and written.", "",
+            "| Window offset | Bytes | Ring |", "|---|---|---|"]
+    mbx = next(b for b in contract.blocks if b.name == MAILBOX_BLOCK)
+    out += [f"| `0x{mbx.offset + r.offset:06X}` | `0x{r.size:X}` | `{r.name}` |" for r in contract.mailbox_memory]
     out += ["", f"The `{ORIGIN_BLOCK}` block sits at the window's origin and the `{MAILBOX_BLOCK}` block at the",
             "distance the soft-core SoC maps it from the CSR block today, so firmware that reaches those two",
             "blocks keeps its addresses. `gen_chi.py --check` compares both, and the CSR block's size, with",
@@ -132,6 +139,15 @@ def _window_section(contract: Contract) -> list[str]:
     return out
 
 
+def _contents(contract: Contract, block: Block) -> str:
+    """A block's Contents cell; the CSR block's adds where its identity sits, from the checked csr_identity."""
+    if block.name != ORIGIN_BLOCK:
+        return block.doc
+    csr = contract.csr_identity
+    return (f"{block.doc}: `ID` (`{id_label(csr.id_value)}`) at `0x{csr.id_offset:03X}`, `VERSION` at "
+            f"`0x{csr.version_offset:03X}`")
+
+
 def _attach_section(contract: Contract) -> list[str]:
     """The order a host attaches in, every address derived from the contract."""
     csr = contract.csr_identity
@@ -139,8 +155,8 @@ def _attach_section(contract: Contract) -> list[str]:
     major = f"[{csr.major_lsb + csr.major_width - 1}:{csr.major_lsb}]"
     return ["## How a host attaches", "",
             f"1. Read the CSR block's `ID` at `0x{csr.id_offset:06X}` and refuse anything but "
-            f"`0x{csr.id_value:08X}` (`MILN`). Read `VERSION` at `0x{csr.version_offset:06X}` and refuse a "
-            f"major (`VERSION{major}`) the host was not built against.",
+            f"`0x{csr.id_value:08X}` (`{id_label(csr.id_value)}`). Read `VERSION` at "
+            f"`0x{csr.version_offset:06X}` and refuse a major (`VERSION{major}`) the host was not built against.",
             f"2. Read `CHI_ID` at `0x{chi_id:06X}`; refuse another magic or major.",
             "3. Read `CHI_BUILD_HI` and `CHI_BUILD_LO`; refuse an identity the host was not packaged for.",
             "4. Walk the directory and read `CHI_FEATURES`; refuse a missing feature the host needs.",
@@ -189,25 +205,26 @@ def _block_sections(contract: Contract) -> list[str]:
            f"Offsets below are from the block's base, `0x{_chi_offset(contract):06X}` in the window.", "",
            "### Registers", ""] + _registers_section(contract.registers)
     out += ["### Features", "", "| Bit | Feature | Driven by | Meaning |", "|---|---|---|---|"]
-    out += [f"| {f.bit} | `{f.name}` | {'reserved, reads 0' if f.reserved else f'`{f.source}`'} | {f.doc} |"
+    out += [f"| {f.bit} | `{f.name}` | {'reserved, reads 0' if f.reserved else f'`{f.source}`'} | {_cell(f.doc)} |"
             for f in contract.features]
     out += ["", "### Enumerated values", "", "| Field | Name | Value | Meaning |", "|---|---|---|---|"]
-    out += [f"| `CHI_HOST.{enum}` | `{v.name}` | {v.value} | {v.doc} |"
+    out += [f"| `CHI_HOST.{enum}` | `{v.name}` | {v.value} | {_cell(v.doc)} |"
             for enum, values in contract.enums.items() for v in values]
     out += ["", "### Interrupt sources", "", "| Bit | Source | From | Meaning |", "|---|---|---|---|"]
-    out += [f"| {i.bit} | `{i.name}` | `{i.origin}` | {i.doc} |" for i in contract.interrupts]
+    out += [f"| {i.bit} | `{i.name}` | `{i.origin}` | {_cell(i.doc)} |" for i in contract.interrupts]
     out += ["", "### PHY pins", "",
             f"Slot i sits at `0x{phy.base:03X} + i * 0x{phy.stride:X}`, {phy.count} slots ({phy.registers[0].access}).",
             f"{phy.doc}", ""] + _field_table(phy.registers[0].fields)
     out += ["### Directory", "",
             f"Entry n sits at `0x{directory.base:03X} + n * 0x{directory.stride:X}`, room for {directory.count}; "
-            "`CHI_DIR_COUNT` says how many are used. Entry n describes block n of the window table.",
+            f"`CHI_{COUNT_REGISTER}` says how many are used; a host walks that many, never more than the room. Entry "
+            "n describes block n of the window table.",
             f"`BLOCK.FEATURE` holds the `CHI_FEATURES` bit that gates the block, or "
             f"`0x{contract.feature_always:X}` (`CHI_FEATURE_ALWAYS`) for a block every image carries; no feature "
             "bit has that value. A host finds an optional block, and the bit that gates it, here rather than in "
             "compiled-in addresses.", "",
             "| Entry offset | Word | Meaning |", "|---|---|---|"]
-    out += [f"| `0x{r.offset:X}` | `{r.name}` | {r.doc} |" for r in directory.registers]
+    out += [f"| `0x{r.offset:X}` | `{r.name}` | {_cell(r.doc)} |" for r in directory.registers]
     out.append("")
     for r in directory.registers:
         out += [f"`{r.name}` fields:", ""] + _field_table(r.fields)

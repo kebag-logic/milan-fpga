@@ -36,7 +36,7 @@ package KL_chi_pkg;
   //! CSR: size in bytes
   localparam int unsigned CHI_BLK_CSR_BYTES_C = 32'h00010000;
   //! CSR: the feature bit that says it is present, or FEATURE_ALWAYS
-  localparam int unsigned CHI_BLK_CSR_FEATURE_C = 32'd255;
+  localparam int unsigned CHI_BLK_CSR_FEATURE_C = 32'h000000FF;
   //! MBX: its ident in the directory
   localparam int unsigned CHI_BLK_MBX_IDENT_C = 32'd2;
   //! MBX: byte offset from the window base
@@ -44,7 +44,7 @@ package KL_chi_pkg;
   //! MBX: size in bytes
   localparam int unsigned CHI_BLK_MBX_BYTES_C = 32'h00008000;
   //! MBX: the feature bit that says it is present, or FEATURE_ALWAYS
-  localparam int unsigned CHI_BLK_MBX_FEATURE_C = 32'd255;
+  localparam int unsigned CHI_BLK_MBX_FEATURE_C = 32'h000000FF;
   //! MOVER: its ident in the directory
   localparam int unsigned CHI_BLK_MOVER_IDENT_C = 32'd3;
   //! MOVER: byte offset from the window base
@@ -52,7 +52,7 @@ package KL_chi_pkg;
   //! MOVER: size in bytes
   localparam int unsigned CHI_BLK_MOVER_BYTES_C = 32'h00001000;
   //! MOVER: the feature bit that says it is present, or FEATURE_ALWAYS
-  localparam int unsigned CHI_BLK_MOVER_FEATURE_C = 32'd0;
+  localparam int unsigned CHI_BLK_MOVER_FEATURE_C = 32'h00000000;
   //! CHI: its ident in the directory
   localparam int unsigned CHI_BLK_CHI_IDENT_C = 32'd4;
   //! CHI: byte offset from the window base
@@ -60,7 +60,7 @@ package KL_chi_pkg;
   //! CHI: size in bytes
   localparam int unsigned CHI_BLK_CHI_BYTES_C = 32'h00001000;
   //! CHI: the feature bit that says it is present, or FEATURE_ALWAYS
-  localparam int unsigned CHI_BLK_CHI_FEATURE_C = 32'd255;
+  localparam int unsigned CHI_BLK_CHI_FEATURE_C = 32'h000000FF;
   //! CSR block: ID register offset
   localparam int unsigned CHI_CSR_ID_OFFSET_C = 32'h00000000;
   //! CSR block: ID value ("MILN")
@@ -181,7 +181,7 @@ package KL_chi_pkg;
   localparam int unsigned CHI_IRQ_STATUS_MBX_LSB_C = 32'd0;
   //! IRQ_STATUS.MBX width
   localparam int unsigned CHI_IRQ_STATUS_MBX_WIDTH_C = 32'd1;
-  //! IRQ_STATUS.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb)
+  //! IRQ_STATUS.CSR: milan_csr's interrupt line, `|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb)
   localparam int unsigned CHI_IRQ_STATUS_CSR_LSB_C = 32'd1;
   //! IRQ_STATUS.CSR width
   localparam int unsigned CHI_IRQ_STATUS_CSR_WIDTH_C = 32'd1;
@@ -195,7 +195,7 @@ package KL_chi_pkg;
   localparam int unsigned CHI_IRQ_ENABLE_MBX_LSB_C = 32'd0;
   //! IRQ_ENABLE.MBX width
   localparam int unsigned CHI_IRQ_ENABLE_MBX_WIDTH_C = 32'd1;
-  //! IRQ_ENABLE.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb)
+  //! IRQ_ENABLE.CSR: milan_csr's interrupt line, `|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb)
   localparam int unsigned CHI_IRQ_ENABLE_CSR_LSB_C = 32'd1;
   //! IRQ_ENABLE.CSR width
   localparam int unsigned CHI_IRQ_ENABLE_CSR_WIDTH_C = 32'd1;

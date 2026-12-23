@@ -25,8 +25,9 @@
 #
 # HOW IT IS READ. Every key of every entry is known to sw/chi/chi_model.py: an
 # unknown key (a typo, or the tail of a text cut at an unquoted comma inside
-# a {...} entry) is refused, so every `doc` is quoted. Names are identifiers,
-# numbers are integers and `reserved` is a YAML boolean.
+# a {...} entry) is refused, so every `doc` is quoted. A key given twice in one
+# mapping is refused. Names are identifiers, numbers are integers and
+# `reserved` is a YAML boolean.
 #
 # RULES FOR CHANGING IT (the version rule of the CHI_ID word; the page states
 # how the gateware VERSION and the mailbox ID apply it):
@@ -51,6 +52,7 @@ window_bytes: 0x200000   # the address space one host maps: 2 MiB
 
 # The CSR block's own identity, which a host checks first (milan_csr.sv: ID
 # reads "MILN"; VERSION[31:16] is the major, VERSION[15:0] a flat revision).
+# chi_model.py compares every value with milan_csr.sv (sw/chi/csr_rtl.py).
 csr_identity:
   id_offset: 0x000
   id_value: 0x4D494C4E   # "MILN"
@@ -69,7 +71,7 @@ blocks:
     bytes: 0x10000
     present: always
     reference: docs/reference/REGISTER_MAP.md
-    doc: "milan_csr: ID (\"MILN\") at 0x000, VERSION at 0x004, CAP at 0x008"
+    doc: "milan_csr, the gateware's control and status registers"
   - name: MBX
     ident: 2
     offset: 0x100000
@@ -133,7 +135,7 @@ interrupts:
   - {name: MBX, bit: 0, from: MBX,
      doc: "the mailbox's interrupt line (its IRQ_STATUS has the detail)"}
   - {name: CSR, bit: 1, from: CSR,
-     doc: "milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here"}
+     doc: "milan_csr's interrupt line, `|(IRQ_STATUS & IRQ_MASK)`: high while at least one IRQ_STATUS bit is also set in IRQ_MASK. IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here"}
   - {name: PHY, bit: 2, from: PHY_PINS,
      doc: "the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt"}
 
@@ -146,21 +148,21 @@ bus_rules:
   - id: WIDTH
     text: "Every access is 32 bits wide and word aligned."
   - id: PARTIAL_WRITE
-    text: "A write with a partial byte strobe is refused and counted. The mailbox refuses its own and counts them in its `BUS_ERR`. For every other block the window's decode refuses it and counts it in `CHI_BUS_ERR`: the CSR block's own slave ignores byte strobes, so without the decode a partial write would land."
+    text: "A write with a partial byte strobe is refused and counted. The mailbox refuses its own, counts them in its `BUS_ERR` and sets its sticky `IRQ_STATUS.ERR`, which holds the `MBX` interrupt source high while `IRQ_ENABLE.ERR` is 1 until the host writes 1 to it (write-one-to-clear). For every other block the window's decode refuses it and counts it in `CHI_BUS_ERR`: the CSR block's own slave ignores byte strobes, so without the decode a partial write would land."
   - id: RESPONSE
-    text: "Every access completes with OKAY on AXI4-Lite and with ACK on Wishbone, never with an error response: a refused write, a read of a write-only register and an access to an address no block covers included. A refusal is visible only in its counter. An error response would be an external abort on a hard core."
+    text: "Every access completes with OKAY on AXI4-Lite and with ACK on Wishbone, never with an error response: a refused write, a read of a write-only register and an access to an address no block covers included. A refusal changes nothing on the bus; it has its own effects inside the block, a counter and, in the mailbox, `IRQ_STATUS.ERR`. An error response would be an external abort on a hard core."
   - id: HOLES
-    text: "An address no block covers, and an offset inside a block that holds no register, reads 0; a write to it is ignored."
+    text: "An address no block covers reads 0, and a write to it is ignored. Inside a block, the block's own contract maps every offset: an offset it maps to neither a register nor a memory range reads 0 and ignores a write. The mailbox's rings are a memory range, so their offsets are mapped; the window's decode passes every access inside a block to that block."
   - id: WRITE_ONLY
     text: "A write-only register reads 0."
   - id: BYTE_ORDER
-    text: "Byte order is the mailbox's rule: every register is a 32-bit value and a field sits at the bit positions given here, so its meaning never depends on the host's byte order. The window is little-endian on every host."
+    text: "Byte order is the mailbox's rule: every register is a 32-bit value and a field sits at the bit positions given here. The window is little-endian on every host: byte lane n (AXI4-Lite WSTRB[n], Wishbone SEL[n]) carries bits [8n+7:8n] of the word, so a host of either byte order reads the same value with a 32-bit load."
   - id: CLOCK
     text: "The window runs on one clock, the control clock; `CHI_HOST.CTRL_MHZ` says which. Crossings to the datapath clock stay inside the fabric."
   - id: INTERRUPT
     text: "One interrupt line, level-sensitive and active high: the OR of the bits set in both `CHI_IRQ_STATUS` and `CHI_IRQ_ENABLE`. It stays high while work is owed and falls when the host has served every enabled source."
   - id: ADAPTER
-    text: "The bus adapter adds nothing to the contract: every register means the same on Wishbone and on AXI4-Lite. A Zynq host reaches the window through an AXI3 to AXI4-Lite converter, which splits a burst into single 32-bit beats."
+    text: "The bus adapter adds nothing to the contract: every register means the same on Wishbone and on AXI4-Lite. A Zynq host reaches the window through an AXI3 to AXI4-Lite converter, which splits a burst into single 32-bit beats and keeps the byte strobes. The shell assigns the whole window to the one CHI slave, so no interconnect decode answers inside it."
 
 # The CHI block's registers, by offset from the block's base. They live below
 # `register_space_bytes`; the PHY pins and the directory follow.

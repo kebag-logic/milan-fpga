@@ -20,13 +20,18 @@ THREE CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS (chi_check.py has them).
                 with the SoC's size, and the mailbox at the SoC's distance.
   --crosscheck  Reads the three tracked outputs back by name: every constant
                 carries the contract's value in all three, every table lists
-                the blocks in directory order from entry 0, and the page's
-                prose states the addresses and rules the contract holds.
-                This sees a mismatch between outputs, whatever produced it.
+                the blocks in directory order from entry 0 by the identifiers
+                each language declares, the page's prose states the addresses
+                and rules the contract holds, and its tables keep their
+                columns. This sees a mismatch between outputs, whatever
+                produced it.
   --selftest    Proves the checks can fail (chi_selftest.py has the arms).
 
 The selected modes run in this order: --write, --check and --crosscheck,
---selftest. With no mode, --check runs.
+--selftest. With no mode, --check runs. --contract and --root point the same
+modes at another contract or tree; the self-test uses them to run this command
+on a scratch tree (the mailbox contract and the CSR RTL are always this
+repository's).
 
 Usage:
     python3 sw/chi/gen_chi.py --write
@@ -34,7 +39,8 @@ Usage:
     python3 sw/chi/gen_chi.py --selftest
 
 Exit 0 = clean; 1 = drift, a mismatch, or a self-test arm that did not bite;
-2 = the contract itself is refused.
+2 = the contract itself is refused (any rule, a YAML syntax error included),
+or the command line is not understood.
 """
 
 from __future__ import annotations
@@ -47,7 +53,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from chi_check import gate, write_all  # noqa: E402
-from chi_model import ContractError, load  # noqa: E402
+from chi_model import CONTRACT, REPO, ContractError, load  # noqa: E402
 from chi_selftest import selftest  # noqa: E402
 
 
@@ -58,18 +64,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="fail when a tracked output drifted or an address moved")
     ap.add_argument("--crosscheck", action="store_true", help="compare the tracked outputs name by name")
     ap.add_argument("--selftest", action="store_true", help="prove the checks can fail")
+    ap.add_argument("--contract", type=Path, default=CONTRACT, help="the contract to read (default: %(default)s)")
+    ap.add_argument("--root", type=Path, default=REPO,
+                    help="the tree whose outputs are written and checked and whose SoC map and block references are "
+                         "read (default: this repository)")
     args = ap.parse_args(argv)
+    drift = args.check or not (args.write or args.crosscheck or args.selftest)
     try:
-        contract = load()
+        contract = load(args.contract, root=args.root)
+        if args.write:
+            write_all(contract, args.root)
+        code = gate(contract, args.root, drift=drift, cross=args.crosscheck) if drift or args.crosscheck else 0
+        if args.selftest:
+            code = max(code, selftest(contract))
     except ContractError as exc:
         print(f"REFUSED: {exc}")
         return 2
-    if args.write:
-        write_all(contract)
-    drift = args.check or not (args.write or args.crosscheck or args.selftest)
-    code = gate(contract, drift=drift, cross=args.crosscheck) if drift or args.crosscheck else 0
-    if args.selftest:
-        code = max(code, selftest(contract))
     return code
 
 

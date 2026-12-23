@@ -12,9 +12,13 @@ layout      The window against the soft-core SoC as it is mapped today
             mailbox at the SoC's distance from the CSR block.
 crosscheck  The three tracked outputs read back by name: every constant
             carries the contract's value in all three, every table lists the
-            blocks in directory order (the SystemVerilog tables indexed from
-            entry 0), and the page's prose states the addresses, the version
-            words and the bus rules the contract holds.
+            blocks in directory order by their full identifiers (CHI_..._C in
+            SystemVerilog, indexed from entry 0), and the page's prose states
+            the addresses, the version words and the bus rules the contract
+            holds.
+
+An output that is missing or not UTF-8 is a finding by its path; the
+cross-check, which reads all three, then does not run.
 """
 
 from __future__ import annotations
@@ -24,8 +28,9 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from chi_emit import C_HEADER, PAGE, SV_PACKAGE, emit_c_header, emit_doc, emit_sv_package
-from chi_model import CONTRACT, DISCOVERY_BLOCK, MAILBOX_BLOCK, ORIGIN_BLOCK, REPO, Contract, constants, tables
+from chi_emit import emit_c_header, emit_doc, emit_sv_package
+from chi_model import (C_HEADER, CONTRACT, DISCOVERY_BLOCK, MAILBOX_BLOCK, ORIGIN_BLOCK, PAGE, REPO, SV_PACKAGE,
+                       Contract, constants, id_label, tables)
 
 #: Every output: repository path -> emitter.
 OUTPUTS: dict[str, Callable[[Contract], str]] = {
@@ -48,18 +53,16 @@ DOC_CONST = re.compile(r"^\| `CHI_(\w+)` \| `(0x[0-9a-f]+)` \|$", re.M)
 
 
 def parse_c(text: str) -> tuple[dict[str, int], dict[str, list[str]]]:
-    """Constants and tables of the C header, by name."""
+    """Constants (by name without the CHI_ prefix) and tables (their members as written) of the C header."""
     consts = {m[1]: int(m[2], 0) for m in C_CONST.finditer(text)}
-    tbls = {m[1]: [n.strip().removeprefix("CHI_") for n in m[2].split(",")] for m in C_TABLE.finditer(text)}
+    tbls = {m[1]: [n.strip() for n in m[2].split(",")] for m in C_TABLE.finditer(text)}
     return consts, tbls
 
 
 def parse_sv(text: str) -> tuple[dict[str, int], dict[str, tuple[str, list[str]]]]:
-    """Constants of the SystemVerilog package, and its tables as (dimension, members), by name."""
+    """Constants of the SystemVerilog package, and its tables as (dimension, members as written), by name."""
     consts = {m[1]: int(m[3].replace("_", ""), 16 if m[2] == "h" else 10) for m in SV_CONST.finditer(text)}
-    tbls = {m[1]: (m[2].replace(" ", ""), [n.strip().removeprefix("CHI_").removesuffix("_C")
-                                           for n in m[3].split(",")])
-            for m in SV_TABLE.finditer(text)}
+    tbls = {m[1]: (m[2].replace(" ", ""), [n.strip() for n in m[3].split(",")]) for m in SV_TABLE.finditer(text)}
     return consts, tbls
 
 
@@ -81,14 +84,16 @@ def _value_findings(want: dict[str, int], label: str, got: dict[str, int]) -> li
 
 def _table_findings(contract: Contract, c_tables: dict[str, list[str]],
                     sv_tables: dict[str, tuple[str, list[str]]]) -> list[str]:
-    """Every table lists the blocks in directory order; an SV table is indexed [N], entry 0 first."""
+    """Every table lists the blocks in directory order by the identifiers each language declares (CHI_<name> in
+    C, CHI_<name>_C in SystemVerilog); an SV table is indexed [N], entry 0 first."""
     findings = []
     for table, members in tables(contract):
-        if c_tables.get(table) != members:
-            findings.append(f"C header: table CHI_{table} lists {c_tables.get(table)}, want {members}")
+        want_c, want_sv = [f"CHI_{m}" for m in members], [f"CHI_{m}_C" for m in members]
+        if c_tables.get(table) != want_c:
+            findings.append(f"C header: table CHI_{table} lists {c_tables.get(table)}, want {want_c}")
         dimension, listed = sv_tables.get(table, ("", []))
-        if listed != members:
-            findings.append(f"SV package: table CHI_{table}_C lists {listed}, want {members}")
+        if listed != want_sv:
+            findings.append(f"SV package: table CHI_{table}_C lists {listed}, want {want_sv}")
         if dimension != SV_TABLE_DIMENSION:
             findings.append(f"SV package: table CHI_{table}_C is declared [{dimension}], want "
                             f"[{SV_TABLE_DIMENSION}] so that entry 0 is the first block listed")
@@ -106,9 +111,12 @@ def page_statements(contract: Contract) -> list[tuple[str, str]]:
     chi = next(b for b in contract.blocks if b.name == DISCOVERY_BLOCK)
     chi_id = next(r for r in contract.registers if r.name == "ID")
     major = f"VERSION[{csr.major_lsb + csr.major_width - 1}:{csr.major_lsb}]"
+    label = id_label(csr.id_value)
     out = [
+        ("window row: the CSR identity", f"`ID` (`{label}`) at `{_hex(csr.id_offset, 3)}`, `VERSION` at "
+                                         f"`{_hex(csr.version_offset, 3)}`"),
         ("attach step 1: the CSR ID", f"Read the CSR block's `ID` at `{_hex(csr.id_offset, 6)}` and refuse anything "
-                                      f"but `{_hex(csr.id_value, 8)}`"),
+                                      f"but `{_hex(csr.id_value, 8)}` (`{label}`)"),
         ("attach step 1: the CSR VERSION major", f"Read `VERSION` at `{_hex(csr.version_offset, 6)}` and refuse a "
                                                  f"major (`{major}`)"),
         ("attach step 2: CHI_ID", f"Read `CHI_ID` at `{_hex(chi.offset + chi_id.offset, 6)}`"),
@@ -118,6 +126,22 @@ def page_statements(contract: Contract) -> list[tuple[str, str]]:
         ("the CHI block's base", f"Offsets below are from the block's base, `{_hex(chi.offset, 6)}` in the window."),
     ]
     return out + [(f"bus rule {rule_id}", f"- {text}\n") for rule_id, text in contract.bus_rules]
+
+
+def table_findings(page: str) -> list[str]:
+    """Every row of every Markdown table on the page has its header's cell count; an unescaped `|` in a cell adds
+    one, and the page then shows text in the wrong column."""
+    findings, width = [], None
+    for n, line in enumerate(page.splitlines(), 1):
+        if not line.startswith("|"):
+            width = None
+            continue
+        cells = len(re.findall(r"(?<!\\)\|", line)) - 1
+        if width is None:
+            width = cells
+        elif cells != width:
+            findings.append(f"reference page: line {n} has {cells} table cells, its table has {width}")
+    return findings
 
 
 def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
@@ -130,7 +154,7 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
     findings += _table_findings(contract, c_tables, sv_tables)
     findings += [f"reference page: {what} is not stated as `{text.strip()}`"
                  for what, text in page_statements(contract) if texts[PAGE].count(text) != 1]
-    return findings
+    return findings + table_findings(texts[PAGE])
 
 
 def soc_map(text: str) -> dict[str, int]:
@@ -171,8 +195,23 @@ def generate(contract: Contract) -> dict[str, str]:
     return {path: emit(contract) for path, emit in OUTPUTS.items()}
 
 
+def unreadable(root: Path = REPO) -> list[str]:
+    """Findings for every output that is missing or not UTF-8, by path."""
+    findings = []
+    for path in OUTPUTS:
+        target = root / path
+        if not target.is_file():
+            findings.append(f"{path}: missing, so the outputs cannot be cross-checked")
+            continue
+        try:
+            target.read_bytes().decode("utf-8")
+        except UnicodeDecodeError as exc:
+            findings.append(f"{path}: not UTF-8 at byte {exc.start}, so the outputs cannot be cross-checked")
+    return findings
+
+
 def tracked_texts(root: Path = REPO) -> dict[str, str]:
-    """The tracked outputs as they are on disk, decoded without translating line endings."""
+    """The tracked outputs as they are on disk, decoded without translating line endings (see unreadable())."""
     return {path: (root / path).read_bytes().decode("utf-8") for path in OUTPUTS}
 
 
@@ -200,13 +239,11 @@ def write_all(contract: Contract, root: Path = REPO, report: bool = True) -> Non
 
 def gate(contract: Contract, root: Path = REPO, drift: bool = True, cross: bool = True) -> int:
     """The gate a CI step runs: print every finding of the selected checks; 1 when there is one, else 0.
-    A missing output is one finding; the cross-check, which needs all three, is then not run."""
+    An output missing or not UTF-8 is one finding; the cross-check, which reads all three, is then not run."""
     findings = check_drift(contract, root) if drift else []
-    absent = [path for path in OUTPUTS if not (root / path).is_file()]
-    if cross and absent:
-        findings += [f"{path}: missing, so the outputs cannot be cross-checked" for path in absent]
-    elif cross:
-        findings += crosscheck(contract, tracked_texts(root))
+    if cross:
+        bad = unreadable(root)
+        findings += bad or crosscheck(contract, tracked_texts(root))
     for f in findings:
         print(f"[FAIL] {f}")
     print(f"gen_chi: {len(findings)} finding(s)")
