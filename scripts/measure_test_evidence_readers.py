@@ -218,6 +218,11 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; it plants one of eight #508 GET_STREAM_INFO seam defects into a copy of "
         "the datapath or of the processor tree and requires a named failure. It is the explicit "
         "gsi-mutants target, outside the default sweep",
+    "tb/verilator/milan_dp/trunk_rank_mutants.py":
+        "mutation campaign (#1106); it flips one TX trunk merge's HI_SRC_P or swaps its two input "
+        "bundles in a copy of milan_datapath.sv, rebuilds the gptp leg on it and requires that "
+        "merge's named rank or connection check to fail after a clean control; the expected ranks "
+        "and producers come from the harness's own table, never from the text",
     "tb/verilator/milan_dp/unb_mutants.py":
         "mutation campaign; it plants one of five #653 unbind defects (the response held behind "
         "the push, a CRF unbind that misses, doubles or mislabels its unlock, or arms no push) "

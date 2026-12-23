@@ -1,7 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 // sim_gptp.cpp observes the held source before forcing either watchdog verdict,
-// and reads each trunk mux's elaborated rank (#1106).
+// and reads each trunk mux's elaborated rank and holds each mux input to the
+// producer net the rank table names for it (#1106).
 `verilator_config
 public_flat_rd -module "adp_tx_arbiter" -var "src_tvalid_w"
 public_flat_rd -module "adp_tx_arbiter" -var "HI_SRC_P"
+public_flat_rd -module "adp_tx_arbiter" -var "s_data_tvalid"
+public_flat_rd -module "adp_tx_arbiter" -var "s_data_tdata"
+public_flat_rd -module "adp_tx_arbiter" -var "s_adp_tvalid"
+public_flat_rd -module "adp_tx_arbiter" -var "s_adp_tdata"
+public_flat_rd -module "milan_datapath" -var "pp_tx_tvalid_w"
+public_flat_rd -module "milan_datapath" -var "pp_tx_tdata_w"
+public_flat_rd -module "milan_datapath" -var "maap_tx_tvalid"
+public_flat_rd -module "milan_datapath" -var "maap_tx_tdata"
+public_flat_rd -module "milan_datapath" -var "aaf_tx_tvalid"
+public_flat_rd -module "milan_datapath" -var "aaf_tx_tdata"
+public_flat_rd -module "milan_datapath" -var "crft_tx_tvalid"
+public_flat_rd -module "milan_datapath" -var "crft_tx_tdata"
+public_flat_rd -module "milan_datapath" -var "ctlg2_tvalid"
+public_flat_rd -module "milan_datapath" -var "ctlg2_tdata"
+public_flat_rd -module "milan_datapath" -var "gtx_tvalid_w"
+public_flat_rd -module "milan_datapath" -var "gtx_tdata_w"
+public_flat_rd -module "milan_datapath" -var "dpcrf_tvalid"
+public_flat_rd -module "milan_datapath" -var "dpcrf_tdata"
+public_flat_rd -module "milan_datapath" -var "ctlg3_tvalid"
+public_flat_rd -module "milan_datapath" -var "ctlg3_tdata"
