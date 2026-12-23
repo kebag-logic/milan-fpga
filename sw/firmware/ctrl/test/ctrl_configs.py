@@ -194,6 +194,12 @@ OUTSIDE = {
                                                      "the SRP campaign (srp_mutants.py) plants; it compiles nothing",
     "sw/firmware/ctrl/plat/ctrl_plat_gen.py": "writes the split platform's policy and bus map headers (#665 S3); it "
                                               "compiles nothing",
+    "sw/chi/gen_chi.py": "writes the control host interface contract's C header, chi_contract.h (#1095), and checks "
+                         "it against the other outputs; it compiles nothing",
+    "sw/chi/chi_model.py": "reads the control host interface contract (#1095) and names its C header's path for the "
+                           "generator; it compiles nothing",
+    "sw/chi/chi_emit.py": "writes the text of the control host interface contract's outputs (#1095), and its "
+                          "reference page names a firmware header; it compiles nothing",
     "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job can run (the "
                                            "CPU budget harness's prerequisites): build.flash_map delegates map images "
                                            "to ctrl_srp_image.py; it delegates every platform compile of the "
