@@ -104,6 +104,18 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! The defaults are zero, which is the uncorrected build.
   parameter int unsigned GPTP_INGRESS_LAT_NS_P = 0,
   parameter int unsigned GPTP_EGRESS_LAT_NS_P  = 0,
+  //! THE RESOLVED SPEED'S SHAPE (#1032): 1 where the MAC runs its GMII bus
+  //! as MII too, by the applied clock selection (i_mac_mii), with this board's
+  //! MII latency pair below. 0: the one shape the parameters state
+  // The two GMII parameters above then state the 1 Gb/s shape, and at
+  // 100 Mb/s the plane takes the MII shape (two 40 ns clocks an octet) and
+  // the pair below; the CSR's is_1g follows the same speed for the shaper
+  // and the SRP gate.
+  // DEFERRED (#1058): no shipping or lab image sets it; only milan_soc.py's
+  // --experimental-mii-live-switch builds the AX7101's switching MAC.
+  parameter bit          GPTP_MII_SWITCH_P         = 1'b0,
+  parameter int unsigned GPTP_INGRESS_LAT_MII_NS_P = 0,
+  parameter int unsigned GPTP_EGRESS_LAT_MII_NS_P  = 0,
   //! NxN dataplane width (docs/fpga/FPGA_DESIGN.md section 2): AAF stream contexts
   //! per shared engine (listener sinks = talker sources = N_STREAMS). The
   //! N = 1 default is today's shape, bit-compatible (no-regression axiom).
@@ -598,6 +610,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // ---- MAC status (from the external MAC) ----
   input  wire [1:0]  i_mac_speed,
   input  wire        i_link_up,
+  input  wire        i_mac_mii,           //! applied MAC clock selection (sys domain)
+  input  wire        i_mac_mode_request,  //! synchronized AX7101 clock-change request
+  output wire        o_mac_mode_grant,    //! both resets held for the requesting MAC
+  input  wire        i_mac_tx_discard,    //! consuming the suffix of a flushed TX frame
   output wire        o_mac_reinit,     //! link guard | LINK_CTRL[1] -> SoC MAC sys-side reset
   output wire        o_eth_rst,        //! link guard sequenced eth-side CDC reset request
   output wire        o_eth_guard,      //! ETH GUARD (CSR 0x7D8): 1 = CPU eth-disruption levers refused
@@ -1855,9 +1871,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! parameters, taken from the parameters and not from the plane, because
   //! there is nothing inside the plane to read them back from and a
   //! readback port would be a second copy of a constant.
-  wire [31:0] gptp_lat_ns_pub_w = (GPTP_PLANE_EN_P != 1'b0)
-                             ? {16'(GPTP_INGRESS_LAT_NS_P),
-                                16'(GPTP_EGRESS_LAT_NS_P)} : 32'd0;
+  //! Under GPTP_MII_SWITCH_P the pair in force follows the resolved speed.
+  wire        gptp_mii_w;
+  wire [31:0] gptp_lat_ns_pub_w = (GPTP_PLANE_EN_P == 1'b0) ? 32'd0 :
+                                  gptp_mii_w ? {16'(GPTP_INGRESS_LAT_MII_NS_P), 16'(GPTP_EGRESS_LAT_MII_NS_P)}
+                                             : {16'(GPTP_INGRESS_LAT_NS_P), 16'(GPTP_EGRESS_LAT_NS_P)};
   //! Keep the notification and gather faces on the exact selected-owner
   //! value. This alias retains the post-#227 name used by both consumers.
   wire [31:0] eff_gptp_pdelay_w = cfg_gptp_pdelay;
@@ -2547,6 +2565,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       speed_sync <= speed_meta;
     end
   end
+
+  //! Tap correction and GPTP_LAT follow the applied clock, including while link is down.
+  (* ASYNC_REG = "TRUE" *) logic [1:0] applied_mii_r;
+  always_ff @(posedge axis_clk) begin
+    if (!axis_resetn) applied_mii_r <= '0;
+    else applied_mii_r <= {applied_mii_r[0], i_mac_mii};
+  end
+  assign gptp_mii_w = GPTP_MII_SWITCH_P && applied_mii_r[1];
 
   //! Link-status change detector (for IRQ / stats), on the synchronised speed.
   logic [1:0] speed_q;
@@ -3401,6 +3427,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .act_tgl_i    (i_ethact_tgl),
     .dis_i        (cfg_linkg_dis),
     .freeze_i     (cfg_linkg_freeze),
+    .mode_hold_i  (GPTP_MII_SWITCH_P && i_mac_mode_request),
+    .mode_grant_o (o_mac_mode_grant),
     .man_reinit_i (cfg_mac_reinit | gptp_recov_req_w),
     .reinit_o     (linkg_reinit_w),
     .eth_rst_o    (linkg_eth_rst_w),
@@ -9131,7 +9159,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [TDATA_WIDTH-1:0]   ctlh_tx_tdata;
   wire [TDATA_WIDTH/8-1:0] ctlh_tx_tkeep;
   wire                     ctlh_tx_tvalid, ctlh_tx_tlast, ctlh_tx_tready;
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .TO_LOG2_P(15)) ctl_tx_mux (
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(15)) ctl_tx_mux (
+    .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (pp_tx_tdata_w),  .s_data_tkeep (pp_tx_tkeep_w),
     .s_data_tvalid(pp_tx_tvalid_w), .s_data_tlast (pp_tx_tlast_w),
@@ -9166,7 +9195,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [TDATA_WIDTH-1:0]   dpcrf_tdata;
   wire [TDATA_WIDTH/8-1:0] dpcrf_tkeep;
   wire                     dpcrf_tvalid, dpcrf_tlast, dpcrf_tready;
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .TO_LOG2_P(16)) crf_dp_mux (
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) crf_dp_mux (
+    .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (aaf_tx_tdata),  .s_data_tkeep (aaf_tx_tkeep),
     .s_data_tvalid(aaf_tx_tvalid), .s_data_tlast (aaf_tx_tlast),
@@ -9287,10 +9317,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .ETH_TICK_NS_P (GPTP_ETH_TICK_NS_P),
         .ETH_CYC_PER_OCTET_P(GPTP_ETH_CYC_PER_OCTET_P),
         .INGRESS_LAT_NS_P(GPTP_INGRESS_LAT_NS_P),
-        .EGRESS_LAT_NS_P (GPTP_EGRESS_LAT_NS_P)
+        .EGRESS_LAT_NS_P (GPTP_EGRESS_LAT_NS_P),
+        .MII_SWITCH_P    (GPTP_MII_SWITCH_P),
+        .INGRESS_LAT_MII_NS_P(GPTP_INGRESS_LAT_MII_NS_P),
+        .EGRESS_LAT_MII_NS_P (GPTP_EGRESS_LAT_MII_NS_P)
     ) u_gptp_shadow (
         .clk_i           (axis_clk),
         .rst_n           (axis_resetn),
+        .mii_i           (gptp_mii_w),
         .rx_tdata_i      (rx_axis_fabric.tdata),
         .rx_tkeep_i      (rx_axis_fabric.tkeep),
         .rx_tvalid_i     (rx_axis_fabric.tvalid),
@@ -9382,7 +9416,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .dbg_txts_torn_o ()
     );
 
-    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .TO_LOG2_P(16)) gptp_ctl_mux (
+    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) gptp_ctl_mux (
+      .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
       .clk_i (axis_clk), .rst_n (axis_resetn),
       .s_data_tdata (ctlg2_tdata),  .s_data_tkeep (ctlg2_tkeep),
       .s_data_tvalid(ctlg2_tvalid), .s_data_tlast (ctlg2_tlast),
@@ -9434,7 +9469,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign gptp_recov_req_w  = 1'b0;
   end endgenerate
 
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH)) adp_tx_mux (
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P)) adp_tx_mux (
+    .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk),
     .rst_n (axis_resetn),
     .s_data_tdata (dpcrf_tdata),
@@ -9483,10 +9519,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! silicon" root cause). The remaining MAC-internal lanes pass through from
   //! i_mac_events; its good-frame bits are ignored to make double-counting
   //! structurally impossible.
-  //! an accepted beat, and an accepted `tlast` beat; KL_reboot_ctrl's egress
-  //! account counts frames in on the same two terms (#787)
+  //! Reboot sees every accepted EOF, including one drained after a flush.
+  //! RMON counts only the EOFs admitted to the MAC.
   wire tx_mac_beat_w = m_axis_mac_tx_tvalid & m_axis_mac_tx_tready;
-  wire tx_mac_good_w = tx_mac_beat_w & m_axis_mac_tx_tlast;
+  wire tx_mac_last_w = tx_mac_beat_w & m_axis_mac_tx_tlast;
+  wire tx_mac_good_w = mac_tx_good_frame(tx_mac_last_w, GPTP_MII_SWITCH_P & i_mac_tx_discard);
   wire rx_mac_good_w = s_axis_mac_rx_tvalid & s_axis_mac_rx_tready
                      & s_axis_mac_rx_tlast;
   logic [_ETH_EVENT_COUNTER-1:0] mac_events_w;
@@ -10400,9 +10437,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .nvm_dirty_i     (pp_nvm_dirty_w),
       .nvm_pend_i      (pp_nvm_pend_w),
       .mac_tx_beat_i   (tx_mac_beat_w),
-      .mac_tx_frame_i  (tx_mac_good_w),
+      .mac_tx_frame_i  (tx_mac_last_w),
       .mac_txend_tgl_i (i_ethtxend_tgl),
-      .mac_flush_i     (linkg_reinit_w & linkg_eth_rst_w),
+      .mac_flush_i     ((linkg_reinit_w & linkg_eth_rst_w) | (GPTP_MII_SWITCH_P & i_mac_tx_discard)),
       .phy_hold_o      (o_reboot_phy_hold),
       .icap_csib_o     (o_icap_csib),
       .icap_i_o        (o_icap_i)

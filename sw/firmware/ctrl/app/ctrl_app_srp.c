@@ -14,10 +14,15 @@ static bool locked(void *ctx, uint64_t *owner)
     return app->acmp_owner->locked(app->acmp_owner->ctx,owner);
 }
 
+// A source's GET_TX_STATE_RESPONSE sets REGISTERING_FAILED while SRP registers a Listener Asking Failed for its stream
+// (srp_mbx_asking_failed): the platform's port states its stream and destination, SRP this, whatever the platform
 static void source(void *ctx, unsigned n, struct acmp_source_state *value)
 {
     struct ctrl_app *app = ctx;
     app->acmp_owner->source(app->acmp_owner->ctx,n,value);
+    if (n < CTRL_SRP_SOURCES) {
+        value->asking_failed = srp_mbx_asking_failed(&app->srp->ifs[app->acmp.acmp.cfg.source_interface[n]],n);
+    }
 }
 
 static void persist(void *ctx, unsigned n)

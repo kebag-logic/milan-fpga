@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 
-from ci_fail_fast import API, RETRY_BUDGET_SECONDS, observer_error, transient, unexpanded_conclusion
+from ci_fail_fast import API, RETRY_BUDGET_SECONDS, observer_error, transient
 from ci_manifest import SHA1, canonical, envelope, exact_keys, read, require_digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,8 +118,6 @@ def context_evidence(source: dict, artifacts: Path) -> tuple[dict, dict, dict]:
         job = definitions[filename]["jobs"][receipt["job"]]
         execution[key] = step_records(source["plan"][key], job, receipt["steps"])
         results[key] = receipt["result"]
-        if any(step.get("outputs", {}).get("observer_error") == "true" for step in receipt["steps"].values()):
-            results[key] = "unknown"
         tools.update({key + "/" + name: value for name, value in receipt["tools"].items()})
     return execution, results, tools
 
@@ -132,15 +130,16 @@ def api_evidence(source: dict, jobs: list[dict], path: str) -> tuple[dict, dict]
     skipped = source.get("skipped", {}).get(path, {})
     for job in jobs:
         if job["name"] in skipped:
-            conclusion = unexpanded_conclusion(job)
+            if job.get("status") != "completed" or job.get("conclusion") != "skipped" or job.get("steps"):
+                raise ValueError("API returned an invalid unexpanded matrix state")
             for label in skipped[job["name"]]:
                 key = labels[label]
                 if key in results:
                     raise ValueError("API expanded and unexpanded matrix jobs overlap")
-                execution[key] = [{"name": step["name"], "outcome": "skipped" if conclusion == "skipped" else "unknown",
-                                   "skip_reason": source["plan"][key]["condition"] if conclusion == "skipped" else None}
+                execution[key] = [{"name": step["name"], "outcome": "skipped",
+                                   "skip_reason": source["plan"][key]["condition"]}
                                   for step in source["plan"][key]["steps"]]
-                results[key] = conclusion
+                results[key] = "skipped"
             continue
         if job["name"] not in labels:
             raise ValueError("API returned an unplanned job: " + job["name"])
@@ -220,7 +219,6 @@ def collect(artifacts: Path, output: Path, run_ids: list[int]) -> dict:
         subject["base"] = event["pull_request"]["base"]["sha"]
         subject["merge_base"] = git("merge-base", subject["base"], subject["head"])
     execution, results, tools = context_evidence(source, artifacts)
-    observer_jobs = [key for key, result in results.items() if result == "unknown"]
     observation_error = None
     if run_ids:
         try:
@@ -234,8 +232,6 @@ def collect(artifacts: Path, output: Path, run_ids: list[int]) -> dict:
             observation_error = type(exc).__name__
             # An unobserved terminal result cannot authenticate any completed job.
             results = {key: "unknown" for key in source["plan"]}
-    for key in observer_jobs:
-        results[key] = "unknown"
     actions = sorted({step["uses"] for path in source["definitions"]
                       for job in workflow(git("show", source["head"] + ":" + path))["jobs"].values()
                       for step in job["steps"] if "uses" in step})

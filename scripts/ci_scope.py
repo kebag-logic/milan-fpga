@@ -67,6 +67,8 @@ TOP_LEVEL_SUFFIXES = [".md"]
 #: split control memory test (elaborate's LiteX aggregate) holds its rule
 #: table to ctrl_memory.RULES (#640). ctrl_service_bounds.py (firmware-unit)
 #: checks the mailbox service figures against compiled headers (#665 F3b).
+#: Builder gate 40 (model_id_ledger.py, #981) holds the entity_model_id
+#: identity table to the descriptor structures it derives.
 GATE_READ_DOCS = [
     "docs/AAF_LATENCY_TAPS.md",
     "docs/design/AREA_BUDGET.md",
@@ -74,6 +76,7 @@ GATE_READ_DOCS = [
     "docs/design/SPLIT_CONTROL_MEMORY.md",
     "docs/reference/FR_NFR.md",
     "docs/reference/MAILBOX_CONTRACT.md",
+    "docs/reference/PP_DESCRIPTOR_OWNERSHIP.md",
     "docs/reference/REGISTER_MAP.md",
     "docs/reference/TRACE_EVENTS.md",
     "docs/testing/MILAN_V12_AUDIT_2026-08-16.md",
@@ -297,6 +300,8 @@ def _cases() -> list[Case]:
         (["docs/design/MAILBOX_SPLIT.md"], True),
         # The page whose rule table the split control memory test reads (#640).
         (["docs/design/SPLIT_CONTROL_MEMORY.md"], True),
+        # The identity table builder gate 40 holds to the descriptor structures (#981).
+        (["docs/reference/PP_DESCRIPTOR_OWNERSHIP.md"], True),
         # Under docs/, a generator, a manifest, a budget or other non-prose.
         (["docs/traceability/gen_module_matrix.py"], True),
         (["docs/diagrams/PNG_MANIFEST.json"], True),

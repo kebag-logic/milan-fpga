@@ -25,8 +25,10 @@ const struct ctrl_pool_class srp_pool_classes[SRP_POOL_N_CLASSES] = {
 _Static_assert(CTRL_SRP_SOURCES <= MBX_N_PUB_SOURCES, "every source needs a LICENCE and a TALKER_DECL bit");
 // held_count counts the StreamIDs held (#925, srp_held).
 _Static_assert(SRP_HELD_STREAMS <= 255u, "held_count counts every StreamID held");
-// The pool's fixed blocks fund the kept Talkers beside the Domain's and the default VID's (#969, srp_mbx.h).
-_Static_assert(SRP_KEPT_TALKERS + SRP_POOL_DOMAIN_BLOCKS <= SRP_POOL_FIXED_BLOCKS, "the fixed blocks fund the kept");
+// The pool's fixed blocks, and past them the platform figure's own, fund the kept Talkers beside the Domain's and the
+// default VID's (#969, srp_mbx.h).
+_Static_assert(SRP_KEPT_TALKERS + SRP_POOL_DOMAIN_BLOCKS <= SRP_POOL_FIXED_BLOCKS + SRP_POOL_KEPT_BLOCKS,
+               "the pool funds the kept");
 _Static_assert(SRP_RECORD_VALUES >= CTRL_SRP_SINKS && SRP_RECORD_VALUES <= CTRL_SRP_SINKS + SRP_KEPT_TALKERS,
                "V holds every bound sink and no more than the bound and the kept (#977)");
 // kept_count counts an interface's kept Talker attributes, each a block of the pool (#969, srp_mbx.h).
@@ -56,6 +58,14 @@ _Static_assert(SRP_POOL_MEDIUM_BLOCKS + SRP_POOL_LARGE_BLOCKS <= 255u, "kept_cou
 // comes no sooner than two longest periods less both terms and no later than 30 s (#956, the owner's decision of
 // 2026-11-21).
 #define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)
+// The spread both ends of the count leave on the wire: a JoinTime and THE TRANSMIT's MRPDU. The gap from the Leave on the
+// wire to the new declaration on the wire is the hold-off within it either way, so at every shape it stays at or over
+// 802.1Q's two LeaveAllTime periods, 20 s, and at or under two longest periods, 30 s (#951). The upper bound holds
+// with equality today and guards the hold-off expression against edits.
+#define SRP_REDECLARE_SPREAD_CS (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u)
+_Static_assert(SRP_REDECLARE_CS >= 2u * SRP_LEAVEALL_CS + SRP_REDECLARE_SPREAD_CS &&
+                   SRP_REDECLARE_CS + SRP_REDECLARE_SPREAD_CS <= 2u * SRP_LEAVEALL_LONGEST_CS,
+               "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)");
 // Each source's count (srp_mbx.h, held_cs) holds the whole hold-off.
 _Static_assert(SRP_REDECLARE_CS < 1ul << 8u * sizeof ((struct srp_mbx *)0)->held_cs[0], "held_cs holds the hold-off");
 // A participant's slot: MSRP then MVRP of each interface.
@@ -481,6 +491,7 @@ static bool declare_sources(struct srp_interface *i, unsigned how)
             } else {
                 i->talkers &= ~bit;
                 m->held_cs[n] = SRP_REDECLARE_CS;
+                memset(i->sources[n].failure_info,0,SRP_FAILURE_BYTES);
             }
         }
         if (!admitted) {
@@ -505,6 +516,8 @@ static bool declare_sources(struct srp_interface *i, unsigned how)
                 i->talkers |= bit;
                 i->readdressed &= ~bit;
                 advertised = admitted;
+                // the declaration's FailureInformation, zero for a Talker Advertise (Milan v1.2 5.4.2.10.2)
+                memcpy(i->sources[n].failure_info,value.failure_info,SRP_FAILURE_BYTES);
             }
         }
         i->admitted[n] = advertised && (i->talkers & bit) != 0u;
@@ -548,7 +561,8 @@ static uint8_t talker_kind(uint8_t type)
 // registration in the walk it owes (#969): ACMP initiates the reservation only once the talker answers its probe
 // (Milan v1.2 5.5.3.5.18 step 4), and a talker declares once, then stays quiet until a LeaveAll (IEEE 802.1Q-2018
 // Table 10-3), so one refused here is not seen again before then. Kept already, or while the interface keeps fewer
-// than SRP_KEPT_TALKERS, which the pool's fixed blocks fund (srp_mbx.h): kept_count, counted before the receive
+// than SRP_KEPT_TALKERS, the platform's figure, which the pool funds (srp_mbx.h: its fixed blocks, and past them the
+// figure's own): kept_count, counted before the receive
 // (count_kept), and each one kept since adds one. One kept now may end with no registration (a Leave lwSRP creates
 // it for, or an allocation refused), so the count is pending until a count sees it. Past the bound the receive
 // ignores it, as for every StreamID before #969. The filter reads no walk's result, so the walk's schedule moves no
@@ -1280,6 +1294,20 @@ static int send_pdu(void *ctx, uint8_t port, const uint8_t *pdu, size_t len)
     return 0;
 }
 
+// A matching registration's values, as GET_STREAM_INFO reports them for the sink (Milan v1.2 5.4.2.10.1): its
+// AccumulatedLatency, and a Talker Failed's FailureInformation (failure NULL for a Talker Advertise). The walk copies
+// them: it runs after every indication of a bound StreamID (talker_changed marks the interface stale), and as the walk
+// a binding owes, which takes a registration kept before it (#969).
+static void keep_registration(struct srp_sink *s, const struct msrp_talker_adv *v, const uint8_t *failure)
+{
+    if (failure == NULL) {
+        s->advertise_latency = v->accumulated_latency;
+    } else {
+        s->failed_latency = v->accumulated_latency;
+        memcpy(s->failure_info,failure,SRP_FAILURE_BYTES);
+    }
+}
+
 static void registrations(void *ctx, const struct mrp_attr_status *status)
 {
     struct srp_interface *i = ctx;
@@ -1306,10 +1334,13 @@ static void registrations(void *ctx, const struct mrp_attr_status *status)
             if (sink->stream_id.bytes[7] == last && same(sink->stream_id.bytes,v->stream_id.bytes,8)) {
                 // the StreamID's, whatever their destination and VID: a final unbinding with both holds the latest
                 // (#925, srp_mbx_bind)
-                sink->stream_kinds |= status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED ? 1u : 2u;
+                const bool failed = status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED;
+                sink->stream_kinds |= failed ? 1u : 2u;
                 if (same(sink->dest_mac,v->dest_mac,6) && sink->vid == v->vlan_id) {
                     // the declaration follows from both kinds once the walk ends (snapshot, listener_kind)
-                    sink->registered_kinds |= status->attr_type == MSRP_ATTR_TYPE_TALKER_FAILED ? 1u : 2u;
+                    sink->registered_kinds |= failed ? 1u : 2u;
+                    const struct msrp_talker_failed *f = status->attr_val;
+                    keep_registration(sink,v,failed ? f->failure_info : NULL);
                 }
             }
         }

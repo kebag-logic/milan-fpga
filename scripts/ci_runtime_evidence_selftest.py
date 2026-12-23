@@ -22,9 +22,9 @@ from ci_manifest import compare, validate
 import ci_runtime_evidence as runtime
 from ci_runtime_evidence import api_evidence
 from ci_runtime_workflows import SAME_REPOSITORY, generate
-from ci_workflow_plan import committed_plan, expand_workflow, workflow
+from ci_workflow_plan import committed_plan, expand_workflow, skipped_matrices, workflow
 from ci_workflow_plan_selftest import PATH, SOURCE, fixture_commit
-from ci_fail_fast import observe, tail_failed, watch
+from ci_fail_fast import tail_failed
 from ci_fail_fast import RETRY_BUDGET_SECONDS
 from ci_gate_workflows import generate as gate_generate, load_template
 import yaml
@@ -51,21 +51,18 @@ def collector_fixture(root: Path) -> tuple[dict, dict, dict]:
 
 
 def skipped_collector_control(root: Path) -> None:
-    """Retained hosted raw names pass watcher, production collector and terminal graph."""
+    """Retained hosted raw names pass the production collector, which records each covered leg as skipped."""
     source, generated, environment = collector_fixture(root)
     filename = ".github/workflows/rtl.yml"
     # Transport shape read from hosted run 38273578232, not execution evidence.
     raw = [{"name": name + " shard ${{ matrix.shard }}/${{ matrix.total }}",
             "status": "completed", "conclusion": "skipped", "steps": []}
            for name in ("Verilator", "Yosys")]
-    observer = next(step for step in generated["jobs"]["ci-fail-fast"]["steps"]
-                    if step.get("id") == "ci_observe")
-    expected = set(json.loads(observer["env"]["EXPECTED_JOBS"]))
-    skipped = json.loads(observer["env"]["SKIPPED_MATRICES"])
+    expected = set(source["labels"].values())
+    skipped = skipped_matrices(generated)
     expanded = {label for rows in skipped.values() for label in rows}
     jobs = [{"name": label, "status": "completed", "conclusion": "skipped", "steps": []}
             for label in sorted(expected - expanded)] + raw
-    assert observe(jobs, expected, skipped) == (True, None)
     output = root / "manifest.json"
     argv = ["collect", "collect", "--run", "1", "--artifacts", str(root / "artifacts"),
             "--output", str(output)]
@@ -74,7 +71,6 @@ def skipped_collector_control(root: Path) -> None:
             patch.object(runtime.API, "request", return_value={"head_sha": source["head"], "path": filename}), \
             patch.object(runtime.API, "pages", return_value=jobs):
         assert runtime.main() == 0
-        assert watch(runtime.API("fixture/project", "fixture"), 1, expected, skipped) == 0
     document = json.loads(output.read_text())
     assert not document["complete"]
     assert set(document["payload"]["results"].values()) == {"skipped"}
@@ -82,25 +78,15 @@ def skipped_collector_control(root: Path) -> None:
         if label in expanded:
             assert all(step["outcome"] == "skipped" for step in document["payload"]["execution"][key])
     refused(lambda: compare(document, document), "skipped collection equality")
-    cancelled = dict(raw[0], conclusion="cancelled")
-    assert observe([cancelled], expected, skipped) == (False, cancelled)
-    execution, results = api_evidence(source, [cancelled], filename)
-    assert {source["labels"][key] for key in results} == set(skipped[cancelled["name"]])
-    assert set(results.values()) == {"cancelled"}
-    assert all(step["outcome"] == "unknown" and step["skip_reason"] is None
-               for steps in execution.values() for step in steps)
-    assert not tail_failed({job: {"result": "success"} for job in generated["jobs"]["ci-cancel-tail"]["needs"]})
     for field, value in (("name", "unknown"), ("status", "in_progress"), ("conclusion", "success"),
                          ("conclusion", "failure"), ("steps", [{"name": "invented"}])):
         changed = copy.deepcopy(raw)
         changed[0][field] = value
         refused(lambda: api_evidence(source, changed, filename), "raw matrix " + field + " " + str(value))
-        refused(lambda: observe(changed, expected, skipped), "watcher raw matrix " + field)
     expanded_job = {"name": skipped[raw[0]["name"]][0], "conclusion": "skipped", "steps": []}
     for rows in ([*raw, expanded_job], [expanded_job, *raw], [*raw, raw[0]]):
         refused(lambda: api_evidence(source, rows, filename), "overlapping raw matrix coverage")
-        refused(lambda: observe(rows, expected, skipped), "watcher overlapping raw matrix coverage")
-    print("Skipped matrices: collector entry, watcher and terminal graph PASS; no success fabricated")
+    print("Skipped matrices: collector entry PASS; no success fabricated")
 
 
 def observer_collector_controls(root: Path) -> None:
@@ -141,8 +127,6 @@ def observer_collector_controls(root: Path) -> None:
         assert document["observations"]["logs"]["observer_error"] == type(error).__name__
         assert set(document["payload"]["results"].values()) == {"unknown"}
         refused(lambda: compare(document, document), "observer-only equality")
-        assert observe([{"name": "Collect CI manifest", "status": "completed", "conclusion": "success"}],
-                       {"Collect CI manifest"}) == (True, None)
         assert not tail_failed({"ci-manifest": {"result": "success", "outputs": {"observer_only_error": "true"}}})
         assert not tail_failed({"ci-manifest": {"result": "failure", "outputs": {"observer_only_error": "true"}}})
         print(f"Collector observer control {index}: rc 0, wait {elapsed}s, incomplete, zero writes")
@@ -162,8 +146,7 @@ def observer_collector_controls(root: Path) -> None:
         assert tail_failed({"ci-manifest": {"result": "failure", "outputs": {"observer_only_error": "false"}}})
         print(f"Collector client error {code}: rc 1, one request, no observer output")
     # Real collection/evidence failures remain failures even after an observation gap.
-    for job in ("ci-manifest", "ci-fail-fast"):
-        assert tail_failed({job: {"result": "failure", "outputs": {"observer_only_error": "false"}}})
+    assert tail_failed({"ci-manifest": {"result": "failure", "outputs": {"observer_only_error": "false"}}})
     with patch.object(runtime, "ROOT", root), patch.dict(os.environ, environment), \
             patch.object(sys, "argv", argv), patch.object(runtime.API, "request", return_value={"head_sha": "b" * 40}):
         assert runtime.main() == 1
@@ -367,9 +350,8 @@ def main() -> int:
     transport_controls({"plan": plan, "labels": labels})
     generated = generate("control", workflow(SOURCE))
     writes = [job for job in generated["jobs"].values() if job.get("permissions", {}).get("actions") == "write"]
-    assert len(writes) == 2
-    assert generated["jobs"]["ci-fail-fast"]["if"] == SAME_REPOSITORY
-    assert generated["jobs"]["ci-cancel-tail"]["if"] == "${{ always() && (" + SAME_REPOSITORY[4:-3] + ") }}"
+    assert writes == [generated["jobs"]["ci-cancel-tail"]]
+    assert writes[0]["if"] == "${{ always() && (" + SAME_REPOSITORY + ") }}"
     original_matrix = workflow(SOURCE)["jobs"]["workers"]["strategy"]["matrix"]
     assert generated["jobs"]["workers"]["strategy"]["matrix"] == original_matrix
     with tempfile.TemporaryDirectory(prefix="runtime-evidence-") as directory:

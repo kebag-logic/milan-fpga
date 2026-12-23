@@ -181,7 +181,7 @@ Hexadecimal text is hex digits with an optional `0x` or `0X` prefix.
 A single underscore may stand between two digits, as in `"0x001B_C50A_C100_0005"`.
 For example, `"1234567890123456"` retains those hexadecimal digits.
 The digit count, leading zeros included, must fit the field's width.
-`entity.vendor_oui` holds 6 digits, `entity.entity_capabilities` 8, `srp.stream_dmac_base` 12, and the identity and format fields 16.
+`entity.vendor_oui` holds up to 6 digits (an OUI) or 9 (an OUI-36), `entity.entity_capabilities` 8, `srp.stream_dmac_base` 12, and the identity and format fields 16.
 Signs, leading or trailing whitespace, and leading, trailing or doubled underscores refuse.
 YAML numbers and other non-strings receive a named quote instruction.
 This includes octal, base-60 integers, booleans and explicit nulls.
@@ -213,15 +213,15 @@ NUL.
 | `names.clock_sources.internal` | `Internal` | INTERNAL CLOCK_SOURCE name; refused unless the config offers `internal`. |
 | `names.clock_sources.crf` | `CRF Clock` | CRF sink CLOCK_SOURCE name; refused unless the config offers `crf`. |
 | `entity.locale` | `en-EN` | LOCALE `locale_identifier`. |
-| `entity.vendor_oui` | `0x001BC5` | The 24-bit OUI a hash-derived model ID is folded under. |
+| `entity.vendor_oui` | `0x001BC5` | The vendor prefix a hash-derived model ID is folded under: a 24-bit OUI (up to 6 digits; the hash fills 40 bits) or a 36-bit OUI-36 (9 digits; the hash fills 28). |
 | `entity.entity_capabilities` | derived | Verified only: must equal the ADP engine's `ADP_ENTITY_CAPS_C`. |
 
 Names and the locale are not model-shape inputs, so they never move a
 hash-derived model ID. `entity.vendor_oui` is part of the model ID by
 construction: changing it re-identifies the entity, and every controller
 cache keyed by the old ID misses. A pinned or literal model ID that carries
-another OUI refuses the key, as does an OUI outside 24 bits or with the I/G
-bit of its first octet set. `entity.entity_capabilities` never chooses a
+another prefix refuses the key, as does a value of 7, 8 or more than 9
+digits, or one with the I/G bit of its first octet set. `entity.entity_capabilities` never chooses a
 value: a declaration that differs from
 `protocol-processor/hdl/adp/pp_adp_pkg.sv` is refused with that file and
 line. `names.clock_sources.stream` names every per-listener Stream Clock

@@ -35,6 +35,8 @@ from __future__ import annotations
 
 from typing import Callable, TypeVar
 
+from srp_info_mutants import SOURCE as FAILURE_INFO_TEST
+
 T = TypeVar("T")
 
 SUITE = "srp_talker.cpp"
@@ -101,7 +103,8 @@ ENTRY_GUARD = ("bool srp_mbx_gate(struct srp_mbx *m, unsigned interface, uint32_
 #: the withdrawal's Leave and what lwSRP's answer makes of the source, as srp_mbx.c holds them.
 LEAVE = ("            if (mrp_mad_leave(i->msrp,0,was ? MSRP_ATTR_TYPE_TALKER_ADV : "
          "MSRP_ATTR_TYPE_TALKER_FAILED,&value) != 0) {\n                done = false;\n            } else {\n"
-         "                i->talkers &= ~bit;\n                m->held_cs[n] = SRP_REDECLARE_CS;\n            }\n")
+         "                i->talkers &= ~bit;\n                m->held_cs[n] = SRP_REDECLARE_CS;\n"
+         "                memset(i->sources[n].failure_info,0,SRP_FAILURE_BYTES);\n            }\n")
 FEED = ("        (void)srp_mbx_gate(app->srp,interface,app->maap.published_gate[interface],"
         "app->maap.ifs[interface].core.base);\n")
 #: what declare_sources notices of each source's declaration (#936), as srp_mbx.c holds it.
@@ -139,10 +142,10 @@ def defects(kind: Callable[..., T]) -> tuple[T, ...]:
 def planter(kind: Callable[..., T]) -> Callable[..., T]:
     """The defect builder the tables use: one defect, its suite read off its test's name, planted at 8x8/2if by the
     two-interface campaign."""
-    def d(name: str, test: str, old: str, new: str, needle: str, path: str = "srp/srp_mbx.c") -> T:
+    def d(name: str, test: str, old: str, new: str, needle: str, **options: str) -> T:
         """One defect, its suite read off its test's name, planted at 8x8/2if by the two-interface campaign."""
-        return kind(name, test, old, new, needle, path=path, suite=COMPOSED if test.startswith("SrpGate.") else SUITE,
-                    entity=ENTITY)
+        return kind(name, test, old, new, needle, suite=COMPOSED if test.startswith("SrpGate.") else SUITE,
+                    entity=ENTITY, **options)
     return d
 
 
@@ -201,9 +204,8 @@ def declaration_defects(kind: Callable[..., T]) -> tuple[T, ...]:
         d("talker-refused-declaration-forgotten", REFUSED, "    i->sources_owed = !done;\n",
           "    i->sources_owed = false;\n", "a refused declaration is declared again"),
         d("talker-refused-withdrawal-forgotten", WITHDRAWN, LEAVE,
-          "            (void)mrp_mad_leave(i->msrp,0,was ? MSRP_ATTR_TYPE_TALKER_ADV : MSRP_ATTR_TYPE_TALKER_FAILED,"
-          "&value);\n            i->talkers &= ~bit;\n            m->held_cs[n] = SRP_REDECLARE_CS;\n",
-          "a withdrawal lwSRP refused keeps the source declared"),
+          LEAVE.replace(" != 0) {", " != 0 && false) {"),
+          "a withdrawal lwSRP refused keeps the source declared", passing_test=FAILURE_INFO_TEST),
         d("talker-refused-withdrawal-not-owed", WITHDRAWN, LEAVE, LEAVE.replace("                done = false;\n", ""),
           "the refused withdrawal's Leave leaves once lwSRP takes it"),
         d("talker-transmit-publishes-past-its-terms", TERMS, "    (void)mbx_pub_talker_decl(i->index,i->talkers);\n",
@@ -216,6 +218,12 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
     """The withdrawal's hold-off before a changed destination is declared (#895, #951, #956; srp_mbx.c,
     SRP_REDECLARE_CS and count_held): its start, its terms inside the two longest LeaveAll periods, its end."""
     d = planter(kind)
+
+    def refused(name: str, new: str) -> T:
+        """Grade an out-of-bounds hold-off by its own compile-time diagnostic."""
+        return d(name, "Build.refused", REDECLARE, new,
+                 "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)")
+
     return (
         d("talker-hold-off-skipped", CHANGED, "                m->held_cs[n] = SRP_REDECLARE_CS;\n",
           "                m->held_cs[n] = 1u;\n",
@@ -223,39 +231,27 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
         d("talker-lapse-starts-no-hold-off", LOST, "                m->held_cs[n] = SRP_REDECLARE_CS;\n",
           "                m->held_cs[n] = (i->readdressed & bit) != 0u ? SRP_REDECLARE_CS : 0u;\n",
           "a changed destination waits two of the longest LeaveAll periods less its terms after the Leave"),
-        d("talker-hold-off-one-leaveall", CHANGED, REDECLARE,
-          REDECLARE.replace("2u * SRP_LEAVEALL_LONGEST_CS", "SRP_LEAVEALL_LONGEST_CS"),
-          "no Talker of a changed destination is declared before the hold-off ends"),
+        refused("talker-hold-off-one-leaveall",
+                REDECLARE.replace("2u * SRP_LEAVEALL_LONGEST_CS", "SRP_LEAVEALL_LONGEST_CS")),
         d("talker-hold-off-two-leavealltime-periods", CHANGED, REDECLARE, TWO_LEAVEALLTIME,
           "no Talker of a changed destination is declared before the hold-off ends"),
         d("talker-hold-off-two-leavealltime-periods-after-a-conflict", LOST, REDECLARE, TWO_LEAVEALLTIME,
           "a changed destination waits two of the longest LeaveAll periods less its terms after the Leave"),
-        d("talker-hold-off-adds-its-terms", CHANGED, REDECLARE, ADDED,
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal"),
-        d("talker-hold-off-adds-its-terms-at-the-latest", LATEST, REDECLARE, ADDED,
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal, at the latest"),
-        d("talker-hold-off-adds-its-terms-after-a-conflict", LOST, REDECLARE, ADDED,
-          "the new range's destination reaches the wire within two of the longest LeaveAll periods of the conflict"),
+        refused("talker-hold-off-adds-its-terms", ADDED),
+        refused("talker-hold-off-adds-its-terms-at-the-latest", ADDED),
+        refused("talker-hold-off-adds-its-terms-after-a-conflict", ADDED),
         d("talker-hold-off-a-centisecond-short", CHANGED, REDECLARE, REDECLARE.replace(" / 10u)", " / 10u - 1u)"),
           "TALKER_DECL holds a changed destination withdrawn while it waits"),
         d("talker-hold-off-takes-its-terms-twice", CHANGED, REDECLARE,
           REDECLARE.replace(" - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)",
                             " - 2u * (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u))"),
           "no Talker of a changed destination is declared before the hold-off ends"),
-        d("talker-hold-off-drops-the-transmit-term", LATEST, REDECLARE,
-          REDECLARE.replace(" - (CTRL_LOOP_TX_MS + 9u) / 10u)", ")"),
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal, at the latest"),
-        d("talker-hold-off-drops-the-join-and-transmit-terms", CHANGED, REDECLARE,
-          "#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS)\n",
-          "a changed destination is declared two of the longest LeaveAll periods less a JoinTime and THE "
-          "TRANSMIT's term after its Leave's request"),
-        d("talker-hold-off-rounds-the-transmit-term-down", LATEST, REDECLARE,
-          REDECLARE.replace("(CTRL_LOOP_TX_MS + 9u) / 10u", "CTRL_LOOP_TX_MS / 10u"),
-          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
-          "withdrawal, at the latest"),
+        refused("talker-hold-off-drops-the-transmit-term",
+                REDECLARE.replace(" - (CTRL_LOOP_TX_MS + 9u) / 10u)", ")")),
+        refused("talker-hold-off-drops-the-join-and-transmit-terms",
+                "#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS)\n"),
+        refused("talker-hold-off-rounds-the-transmit-term-down",
+                REDECLARE.replace("(CTRL_LOOP_TX_MS + 9u) / 10u", "CTRL_LOOP_TX_MS / 10u")),
         d("talker-hold-off-never-ends", CHANGED,
           "                if (((i->gate & i->readdressed) >> n & 1u) != 0u) {\n",
           "                if (((i->gate & i->readdressed) >> n & 1u) != 0u && n > CTRL_SRP_SOURCES) {\n",

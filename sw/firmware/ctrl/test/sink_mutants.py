@@ -60,8 +60,11 @@ S14_WORDS = ("S14 a waiting SET_STREAM_FORMAT of an output started meanwhile is 
              "acknowledged: output ")
 AGAIN = "unsigned status = taken ? aecp_again(a) : AECP_ENTITY_MISBEHAVING;"
 AGAIN_CHECK = "running(a, a->noted_type, a->noted_index) : AECP_SUCCESS;"
-#: #954's source port, as ctrl_plat.c holds it, and T1's words for an Asking Failed Listener's flag.
-ASKING = "\tout->asking_failed = srp->listener_present[n] && !srp->registered[n];\n"
+#: #954's rule, stated once in SRP (srp_mbx.h) and read by the SRP composition's source port, which wraps the
+#: platform's (ctrl_app_srp.c), and T1's words for an Asking Failed Listener's flag.
+RULE = "    return i->listener_present[n] && !i->registered[n];\n"
+SHARED = ("        value->asking_failed = "
+          "srp_mbx_asking_failed(&app->srp->ifs[app->acmp.acmp.cfg.source_interface[n]],n);\n")
 T1_WORDS = ("T1 REGISTERING_FAILED while a Listener Asking Failed is registered for its stream, and not for Ready or "
             "Ready Failed (Table 5.47): output ")
 #: #969's two tests (Early), named apart from the Streams fixture's S13 and S14 above, whose numbers they share.
@@ -223,14 +226,13 @@ def streams(mutant: type) -> tuple:
           "platsinks1", S13, S13_WORDS + "1", also=(("platsinks1", S14, S14_WORDS + "1"),)),
         # #954: GET_TX_STATE's REGISTERING_FAILED from the source port: never (the shipped platform), for any
         # Listener, with none, or from output 0's
-        m("asking-failed-unreported", PLAT, ASKING, "\t(void)srp;\n\tout->asking_failed = false;\n",
+        m("asking-failed-unreported", "app/ctrl_app_srp.c", SHARED, "        value->asking_failed = false;\n",
           "platsinks8", T1, T1_WORDS + "0, declaration 1", also=(("platsinks1", T1, T1_WORDS + "0, declaration 1"),)),
-        m("asking-failed-any-listener", PLAT, ASKING, "\tout->asking_failed = srp->listener_present[n];\n",
+        m("asking-failed-any-listener", "srp/srp_mbx.h", RULE, "    return i->listener_present[n];\n",
           "platsinks8", T1, T1_WORDS + "0, declaration 2"),
-        m("asking-failed-without-a-listener", PLAT, ASKING, "\tout->asking_failed = !srp->registered[n];\n",
+        m("asking-failed-without-a-listener", "srp/srp_mbx.h", RULE, "    return !i->registered[n];\n",
           "platsinks8", T1, "T1 no REGISTERING_FAILED with no Listener registered: output 0"),
-        m("asking-failed-of-output-zero", PLAT, ASKING,
-          "\tout->asking_failed = srp->listener_present[0] && !srp->registered[0];\n",
+        m("asking-failed-of-output-zero", "app/ctrl_app_srp.c", SHARED, SHARED.replace("],n);", "],0u);"),
           "platsinks8", T1, "T1 no other output carries output 0's Listener: output 1, Asking Failed"),
     )
 

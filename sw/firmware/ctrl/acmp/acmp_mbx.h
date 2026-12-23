@@ -220,12 +220,14 @@ struct acmp_mbx_kept {
 };
 
 struct acmp_mbx {
-	struct acmp acmp;
 	struct acmp_mbx_if ifs[MBX_N_IF];
 	struct acmp_ports ports;
 	struct ctrl_loop_rx adp_next;   // the adp channel's handler the tap stands in front of
 	struct ctrl_loop *loop;         // the loop attached to, whose buffer and counts the redelivery uses
 	struct acmp_mbx_kept kept;
+	// The core last, so the adapter's own fields sit within a load's reach of its address (#665: the 8x8 platform
+	// images' ledger).
+	struct acmp acmp;
 };
 
 // The core on the mailbox, interface i's timer on slot first_slot + i and sink

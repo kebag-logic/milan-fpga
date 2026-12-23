@@ -279,7 +279,8 @@ The assigned parent follow-ups now refuse them before generation.
 
 `model_shape()` hashes configuration fields with `AEM_LAYOUT_REV`.
 The default vendor prefix is `0x001BC5`.
-A valid explicit pin overrides that hash without model-history validation.
+A valid explicit pin overrides that hash.
+Neither a pin nor a hash sees the emitted descriptor bytes, so builder gate 40 compares them with a ledger (#981).
 `_model_id()` now rejects both endpoint values after numeric-width validation.
 Literal, pinned and resolved hash identities share this refusal (#573).
 A pin cannot shadow an invalid literal.
@@ -288,13 +289,25 @@ Quote these values; an optional `0x` prefix and single underscores between digit
 Numbers and other non-strings receive a named `ConfigError`: quote them.
 String digits retain their hexadecimal value before field-specific validation.
 
-| Configuration | ENTITY entity_model_id | Source |
-|---|---|---|
-| arty_current | `0x001BC50AC1000005` | pin |
-| arty_4x4 | `0x001BC557FC6ABBC8` | hash |
-| arty_8ch | `0x001BC507C86F4172` | hash |
-| ax7101_1x1_tdm8 | `0x001BC5C40236BA0E` | hash |
-| ax7101_8x8 | `0x001BC572F79BC5D1` | hash |
+The shipping identities are listed below, one row per tracked configuration.
+[`model_id_ledger.py`](../../sw/builder/model_id_ledger.py) writes the table from [`model_ids.json`](../../sw/builder/model_ids.json), and gate 40 refuses a table that does not restate the build.
+The structure digest is the SHA-256 of every packed descriptor, with the fields IEEE 1722.1-2021 6.2.2.8 excludes masked.
+The masks are `MASKS` in that module, read from the clause as [ENDSTATION_BUILDER.md](../ENDSTATION_BUILDER.md) records it.
+The board-derived entity_id and AVB_INTERFACE clock_identity are masked beside the clause's mac_address.
+
+| Configuration | ENTITY entity_model_id | Source | Structure SHA-256 (first 16) |
+|---|---|---|---|
+| arty_4x4 | `0x001BC5D06F272F67` | hash | `41500912546e2ba0` |
+| arty_8ch | `0x001BC5937F02FFB3` | hash | `04847f5ec4a83bf3` |
+| arty_current | `0x001BC50AC1000006` | pin | `ad5806b27a2a5f93` |
+| ax7101_1x1_tdm8 | `0x001BC55164069A22` | hash | `2d30170bef3b9d29` |
+| ax7101_8x8 | `0x001BC5ECABAAE754` | hash | `6813aed137a16d86` |
+
+Gate 40 refuses a structure digest that moves while its configuration's id stays.
+It also refuses an id the ledger retires or reserves, so a rotated id is new.
+A hash-derived id rotates through `AEM_LAYOUT_REV`; a pin or a literal rotates in its configuration.
+`--write` records a rotation and moves the replaced id to the retired list.
+It refuses to record a structure change under an unchanged id.
 
 `overlay_adp_block()` derives identity from the same resolved configuration.
 `identity_from_overlay()` supplies MODEL_ID and the ADP metadata fields.

@@ -36,7 +36,8 @@ ENGINE_CLK_HZ = 2000000
 #: leaves the RX half of the chain undriven here. None of those is a finding
 #: about the converted chain; every warning class that could be one is left
 #: on.
-VFLAGS = --cc --exe --build -j 0 \
+VERILATOR_JOBS ?= 8
+VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) \
          --top-module $(TOP) \
          -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL \
          -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-UNUSEDPARAM \
@@ -71,6 +72,7 @@ SRCS_COMMON = gptp_txts_wrap.sv \
        $(GPTP_DIR)/hdl/top/KL_gptp_engine.sv
 SRCS = $(SRCS_COMMON) $(GEN_DIR)/mac_tx_chain.v
 SRCS_MII = $(SRCS_COMMON) $(GEN_DIR)/mac_tx_chain_mii.v
+SRCS_SWITCH = $(SRCS_COMMON) $(GEN_DIR)/mac_tx_chain_gmii_mii.v
 CPP  = sim_main.cpp
 
 .PHONY: all run model clean
@@ -80,6 +82,17 @@ all: mutants
 run: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) $(SRCS) $(CPP) -o Vgptp_txts_sim
 	./obj_dir/Vgptp_txts_sim
+	./obj_dir/Vgptp_txts_sim 20 --torn-reinit
+
+#: #1058: --torn-reinit on a switch build is an EXPECTED FAILURE until the live
+#: switch's transmit wiring closes a torn gPTP frame: the next exchange is lost,
+#: and nothing else may fail. A pass is refused too, so the fix updates this.
+TORN_XFAIL = if $(1) 20 --torn-reinit > $(2) 2>&1; then \
+	  echo "XPASS (\#1058): --torn-reinit passed on the switch build; make it a required pass"; exit 1; fi; \
+	grep -q '\[FAIL\] torn reinit: the next exchange reaches the pads' $(2) && \
+	  ! grep '\[FAIL\]' $(2) | grep -qv 'the next exchange reaches the pads' || \
+	  { echo "--torn-reinit failed otherwise on the switch build:"; grep '\[FAIL\]' $(2); exit 1; }; \
+	echo "XFAIL (\#1058): a torn gPTP frame loses the next exchange under the live switch's wiring"
 
 #: The same harness over the MII stages, in its own object directory so the
 #: two shapes never share a build.
@@ -92,6 +105,44 @@ run-mii: gptp_ucode.hex model
 	./obj_mii/Vgptp_txts_sim 25
 	./obj_mii/Vgptp_txts_sim 20
 
+#: The AX7101's one bus at both speeds (#1032): the GMII/MII chain, its
+#: observer and plane armed to switch, once with the bus at GMII on the 8 ns
+#: clock and once at MII on the 40 ns clock (the second built as the MII
+#: harness grades a nibble bus), each in its own object directory.
+#: The egress latency each switching run's plane adds, the AX7101's pair at
+#: each shape (configs/endstation_ax7101_*.yaml): nonzero and distinct, so the
+#: bias oracle, which subtracts the shape's, fails on the other shape's.
+SWITCH_EGRESS_NS = 219
+SWITCH_EGRESS_MII_NS = 568
+SWITCH_EGRESS_G = -GEGRESS_LAT_NS_P=$(SWITCH_EGRESS_NS) -GEGRESS_LAT_MII_NS_P=$(SWITCH_EGRESS_MII_NS)
+.PHONY: run-switch run-switch-1g run-switch-100
+run-switch: run-switch-1g run-switch-100 switch-pads
+
+run-switch-1g: gptp_ucode.hex model
+	$(VERILATOR) $(VFLAGS) --Mdir obj_sw1g -DGPTP_TXTS_SWITCH -GSWITCH_P=1 -GMII_P=0 $(SWITCH_EGRESS_G) \
+	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_EGRESS_NS=$(SWITCH_EGRESS_NS)u -Wall -Wextra" \
+	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
+	./obj_sw1g/Vgptp_txts_sim
+	./obj_sw1g/Vgptp_txts_sim 20 --speed-changes
+	@$(call TORN_XFAIL,./obj_sw1g/Vgptp_txts_sim,obj_sw1g/torn-reinit.log)
+
+run-switch-100: gptp_ucode.hex model
+	$(VERILATOR) $(VFLAGS) --Mdir obj_sw100 -DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -GSWITCH_P=1 -GMII_P=1 $(SWITCH_EGRESS_G) \
+	  -CFLAGS "-DGPTP_TXTS_SWITCH -DGPTP_TXTS_MII -DGPTP_TXTS_EGRESS_NS=$(SWITCH_EGRESS_MII_NS)u -Wall -Wextra" \
+	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
+	./obj_sw100/Vgptp_txts_sim 25
+	./obj_sw100/Vgptp_txts_sim 20
+
+.PHONY: switch-pads
+switch-pads: model
+	$(VERILATOR) --cc --exe --build -j $(VERILATOR_JOBS) --top-module switch_pads \
+	  -I$(RTL_DIR)/common/eth_event_counter $(RTL_DIR)/common/eth_event_counter/event_counter.sv \
+	  $(RTL_DIR)/common/eth_event_counter/ethernet_events.sv \
+	  --Mdir obj_switch_pads -Wno-fatal -CFLAGS "-Wall -Wextra" \
+	  $(GEN_DIR)/mac_tx_chain_gmii_mii.v $(RTL_DIR)/common/KL_link_guard.sv \
+	  $(RTL_DIR)/ieee17221/adp/adp_tx_arbiter.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv switch_pads.sv switch_pads.cpp
+	./obj_switch_pads/Vswitch_pads
+
 #: A green suite and a suite that cannot go red look the same from outside.
 #: `mutants.py` plants one defect at a time - the observation point, each
 #: register-stage term of the correction, the measured cycle distance - and
@@ -99,13 +150,14 @@ run-mii: gptp_ucode.hex model
 #: It is part of the default target, so the evidence is produced by the
 #: same command the sweep runs.
 .PHONY: mutants
-mutants: run run-mii
+mutants: run run-mii run-switch
 	python3 mutants.py
 
 #: A STALE CONVERTED CHAIN IS A RED. The loop is only causal while this
 #: artifact is the chain the product builds, so the generator regenerates it
 #: and refuses a mismatch before anything is compiled.
 model:
+	PYTHONPATH=../../../sw/litex python3 test_mac_model_freshness.py
 	$(MILAN_LITEX_PYTHON) ../../../sw/litex/gen_mac_tx_model.py --check
 
 #: The converted chain ALONE, with one fixed stimulus and no grading, so
@@ -135,4 +187,4 @@ gptp_ucode.hex: $(GPTP_DIR)/hdl/ucode/gen_gptp_ucode.py
 	python3 $< --clk-hz $(ENGINE_CLK_HZ) --cease-ms 3000 -o $@
 
 clean:
-	rm -rf obj_dir obj_mii obj_pad obj_pad_mii gptp_ucode.hex
+	rm -rf obj_dir obj_mii obj_sw1g obj_sw100 obj_pad obj_pad_mii obj_switch_pads gptp_ucode.hex

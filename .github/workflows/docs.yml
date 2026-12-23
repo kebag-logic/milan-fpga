@@ -115,6 +115,8 @@ jobs:
   docs-gates-0:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -450,6 +452,7 @@ jobs:
           python3 scripts/ci_fail_fast_selftest.py
           python3 scripts/ci_runtime_evidence_selftest.py
           python3 scripts/ci_install_cache_selftest.py
+          python3 scripts/ci_scala_deps.py selftest
           python3 scripts/generate_ci_evidence_pins.py --check
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
@@ -467,7 +470,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-0-${{ github.sha }}
+          name: gate-docs-0-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
         id: ci_step_55
@@ -494,6 +497,8 @@ jobs:
   docs-gates-1:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -612,7 +617,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-1-${{ github.sha }}
+          name: gate-docs-1-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
@@ -641,6 +646,8 @@ jobs:
   docs-gates-2:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -759,7 +766,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-2-${{ github.sha }}
+          name: gate-docs-2-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
@@ -788,6 +795,8 @@ jobs:
   docs-gates-3:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -920,7 +929,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-3-${{ github.sha }}
+          name: gate-docs-3-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
         id: ci_step_18
@@ -947,6 +956,8 @@ jobs:
   docs-gates-4:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1063,7 +1074,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-4-${{ github.sha }}
+          name: gate-docs-4-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
         id: ci_step_16
@@ -1140,26 +1151,54 @@ jobs:
         run: |
           python3 -m pip install --quiet --require-hashes --no-deps -r ci/requirements-evidence.txt
         id: ci_step_4
-      - name: Download executed gate outcomes
+      - name: Download executed gate outcomes for docs-gates-0
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          pattern: gate-docs-*-${{ github.sha }}
-          path: ${{ runner.temp }}/gate-results
+          name: gate-docs-0-${{ github.sha }}-attempt-${{ needs.docs-gates-0.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-0
         id: ci_step_5
+      - name: Download executed gate outcomes for docs-gates-1
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-1-${{ github.sha }}-attempt-${{ needs.docs-gates-1.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-1
+        id: ci_step_6
+      - name: Download executed gate outcomes for docs-gates-2
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-2-${{ github.sha }}-attempt-${{ needs.docs-gates-2.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-2
+        id: ci_step_7
+      - name: Download executed gate outcomes for docs-gates-3
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-3-${{ github.sha }}-attempt-${{ needs.docs-gates-3.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-3
+        id: ci_step_8
+      - name: Download executed gate outcomes for docs-gates-4
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-4-${{ github.sha }}-attempt-${{ needs.docs-gates-4.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-4
+        id: ci_step_9
       - name: Require every gate exactly once
         env:
           CI_GATE_NEEDS: ${{ toJSON(needs) }}
         run: |
           python3 scripts/ci_gate_receipts.py verify --workflow docs --root "$RUNNER_TEMP/gate-results" --head "$GITHUB_SHA" --output "$RUNNER_TEMP/gate-union.json"
-        id: ci_step_6
+        id: ci_step_10
       - name: Upload verified gate union
         uses: actions/upload-artifact@v4
         with:
           name: gate-union-docs-${{ github.sha }}
           path: ${{ runner.temp }}/gate-union.json
           if-no-files-found: error
-        id: ci_step_7
+        id: ci_step_11
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1253,72 +1292,6 @@ jobs:
           path: ${{ runner.temp }}/ci-manifest.json
           if-no-files-found: error
           retention-days: 3
-  ci-fail-fast:
-    name: Fail fast across this head
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
-      == github.repository) }}
-    permissions:
-      contents: read
-      actions: write
-    outputs:
-      observer_only_error: ${{ steps.ci_observe.outputs.observer_error == 'true' && steps.ci_record.outcome
-        == 'success' && steps.ci_upload.outcome == 'success' }}
-    steps:
-      - uses: actions/checkout@v4
-        id: ci_step_0
-        name: Run actions/checkout@v4
-      - name: Set CPU-derived job budgets
-        run: |
-          set -euo pipefail
-          cpus="$(nproc)"
-          test "$cpus" -gt 0
-          campaign=$(( cpus < 4 ? cpus : 4 ))
-          simulations=$(( cpus < 4 ? cpus : 4 ))
-          tool_build=$(( cpus < 8 ? cpus : 8 ))
-          {
-            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
-            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
-            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
-            printf 'VERILATOR_JOBS=%s\n' "$cpus"
-            printf 'SIM_JOBS=%s\n' "$simulations"
-            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
-          } >> "$GITHUB_ENV"
-        id: ci_step_1
-      - name: Observe the first failed job
-        id: ci_observe
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_JOBS: '["Collect CI manifest","docs-check","docs-check-no-git","docs-gates-0","docs-gates-1","docs-gates-2","docs-gates-3","docs-gates-4","wire-accountability"]'
-          SKIPPED_MATRICES: '{}'
-        run: |
-          python3 scripts/ci_fail_fast.py watch
-      - name: Cancel this run and sibling workflows
-        if: ${{ failure() && steps.ci_observe.outputs.observer_error != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/ci_fail_fast.py cancel
-        id: ci_step_3
-      - name: Record actual job execution
-        id: ci_record
-        if: ${{ always() }}
-        env:
-          CI_STEP_RESULTS: ${{ toJSON(steps) }}
-          CI_JOB_RESULT: ${{ job.status }}
-          CI_MATRIX: ${{ toJSON(matrix) }}
-        run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/docs.yml --job ci-fail-fast --output "$RUNNER_TEMP/job-evidence.json"
-      - name: Upload actual job execution
-        id: ci_upload
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-evidence-docs-ci-fail-fast-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
-          if-no-files-found: error
-          retention-days: 3
   ci-cancel-tail:
     name: Cancel late CI failures
     runs-on: ubuntu-24.04
@@ -1326,7 +1299,14 @@ jobs:
     if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
       == github.repository)) }}
     needs:
-      - ci-fail-fast
+      - wire-accountability
+      - docs-check-no-git
+      - docs-gates-0
+      - docs-gates-1
+      - docs-gates-2
+      - docs-gates-3
+      - docs-gates-4
+      - docs-check
       - ci-manifest
     permissions:
       contents: read
@@ -1355,7 +1335,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_TAIL_NEEDS: ${{ toJSON(needs) }}
         run: |
-          python3 scripts/ci_fail_fast.py tail
+          python3 scripts/ci_fail_fast.py
 'on':
   push:
     branches:
