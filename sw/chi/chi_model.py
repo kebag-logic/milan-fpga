@@ -3,22 +3,30 @@
 """The control host interface contract, read from chi.yaml and validated.
 
 One reading for every output. ``load()`` turns the YAML into a ``Contract``
-and refuses one that could not be built, naming what is wrong: blocks that
-overlap, leave the window, are not a power of two or not aligned to their
-size; two blocks with one ident; a feature bit with no source; a field that
-overlaps another or leaves its word; a register outside its space; PHY pin
-slots or directory entries that spill their region; an interrupt source that
-names nothing.
+and refuses one that could not be built, naming what is wrong. The reader is
+strict, because a lenient one lets the contract say less than its author
+wrote: every entry kind has a closed set of keys (an unknown key, such as the
+tail of a text cut at an unquoted comma inside a ``{...}`` entry, is refused);
+names and parameter sources are identifiers; numbers are integers and never
+booleans; texts are non-blank strings; ``reserved`` is a YAML boolean.
+
+The rules on top of the reading: blocks are aligned powers of two inside the
+window, apart, with distinct idents; the CSR block sits at the window's origin
+and the mailbox block takes its size from the mailbox contract and nowhere
+else; CHI_ID sits at offset 0 of the CHI block with the mailbox ID's field
+layout; the directory's BLOCK word carries IDENT, FEATURE and PRESENT, and
+FEATURE's unconditional value is no feature bit; every bus rule the page must
+state is present; the PHY pin slots cover every interface SHAPE can report.
 
 ``constants()`` flattens the contract into the one named list every emitter
 writes (``CHI_<name>`` in C and on the page, ``CHI_<name>_C`` in
-SystemVerilog), so ``gen_chi.py --crosscheck`` can compare the outputs name by
-name. The mailbox's size comes from ``sw/mailbox/mailbox.yaml`` and is never
-restated here.
+SystemVerilog). ``directory_words()`` is the reference model of the directory
+a fabric must expose, which the self-test walks as a host would.
 """
 
 from __future__ import annotations
 
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +35,7 @@ from typing import Any
 import yaml
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE.parent / "mailbox"))
 
 import mailbox_model  # noqa: E402
@@ -34,19 +43,54 @@ import mailbox_model  # noqa: E402
 #: The contract this module reads unless told otherwise.
 CONTRACT = HERE / "chi.yaml"
 
+#: The block at the window's origin, whose ID a host reads first.
+ORIGIN_BLOCK = "CSR"
+#: The block whose size is the mailbox contract's window.
+MAILBOX_BLOCK = "MBX"
 #: The block that holds the identity, the features and the directory.
 DISCOVERY_BLOCK = "CHI"
 
 #: A block's `present` value for a block every image carries.
 ALWAYS = "always"
-
-#: The FEATURE value of a block every image carries: no feature bit has it.
-ALWAYS_BIT = 32
-
-#: `bytes` value that takes the size from the mailbox contract.
+#: The MBX block's `bytes` value: the mailbox contract's `window_bytes`.
 MAILBOX_BYTES = "mailbox"
 
+#: The bus rules the page must state, by id (CHI-C06).
+BUS_RULE_IDS = ("WIDTH", "PARTIAL_WRITE", "RESPONSE", "HOLES", "WRITE_ONLY", "BYTE_ORDER", "CLOCK", "INTERRUPT",
+                "ADAPTER")
+
+#: Words each of those rules must contain, because a host or a shell acts on them: the bus's answer, the
+#: interrupt's sense and the byte order.
+BUS_RULE_TERMS = {
+    "RESPONSE": ("OKAY", "ACK", "never with an error response"),
+    "INTERRUPT": ("level-sensitive", "active high"),
+    "BYTE_ORDER": ("little-endian",),
+}
+
+#: The directory entry's words and the BLOCK word's fields a host decodes.
+DIRECTORY_WORDS = ("BLOCK", "OFFSET", "BYTES")
+DIRECTORY_BLOCK_FIELDS = ("IDENT", "FEATURE", "PRESENT")
+
 ACCESS_KINDS = ("ro", "rw", "wo")
+IDENTIFIER = re.compile(r"[A-Z][A-Z0-9_]*")
+
+#: The keys each entry kind may carry, and which of them it must.
+KEYS = {
+    "contract": ({"name", "version", "magic", "window_bytes", "csr_identity", "blocks", "features", "feature_always",
+                  "enums", "interrupts", "reload_key", "bus_rules", "register_space_bytes", "registers", "phy_pins",
+                  "directory"}, set()),
+    "version": ({"major", "minor"}, set()),
+    "csr_identity": ({"id_offset", "id_value", "version_offset", "major_lsb", "major_width"}, set()),
+    "block": ({"name", "ident", "offset", "bytes", "present", "reference", "doc"}, set()),
+    "feature": ({"name", "bit", "source", "reserved", "doc"}, {"source", "reserved"}),
+    "enum value": ({"name", "value", "doc"}, set()),
+    "interrupt": ({"name", "bit", "from", "doc"}, set()),
+    "bus rule": ({"id", "text"}, set()),
+    "register": ({"name", "offset", "access", "doc", "fields"}, {"access"}),
+    "field": ({"name", "lsb", "width", "doc", "enum"}, {"enum"}),
+    "phy_pins": ({"base", "stride", "slots", "access", "doc", "fields"}, set()),
+    "directory": ({"base", "stride", "entries", "registers"}, set()),
+}
 
 
 class ContractError(ValueError):
@@ -83,7 +127,9 @@ class Block:
     ident: int
     offset: int
     size: int
+    from_mailbox: bool
     present: str
+    reference: str
     doc: str
 
 
@@ -129,22 +175,37 @@ class Region:
 
 
 @dataclass(frozen=True)
+class CsrIdentity:
+    """Where the CSR block's identity and version major sit, which a host checks first."""
+
+    id_offset: int
+    id_value: int
+    version_offset: int
+    major_lsb: int
+    major_width: int
+
+
+@dataclass(frozen=True)
 class Contract:
-    """Everything chi.yaml says, validated."""
+    """Everything chi.yaml says, validated, and the mailbox contract's ID word it mirrors."""
 
     major: int
     minor: int
     magic: int
     window_bytes: int
     reload_key: int
+    feature_always: int
+    csr_identity: CsrIdentity
     blocks: tuple[Block, ...]
     features: tuple[Feature, ...]
     enums: dict[str, tuple[EnumValue, ...]]
     interrupts: tuple[Interrupt, ...]
+    bus_rules: tuple[tuple[str, str], ...]
     register_space_bytes: int
     registers: tuple[Register, ...]
     phy: Region
     directory: Region
+    mailbox_id: mailbox_model.Register
 
 
 @dataclass(frozen=True)
@@ -157,11 +218,51 @@ class Constant:
     hexa: bool
 
 
-def _need(node: dict[str, Any], key: str, where: str) -> Any:
-    """A required key, or a named refusal."""
-    if key not in node:
-        raise ContractError(f"{where}: missing `{key}`")
-    return node[key]
+# ---- strict reading ----------------------------------------------------------------------------------------------
+
+def _keys(node: Any, kind: str, where: str) -> dict[str, Any]:
+    """`node` as a mapping of `kind`, refused when a key is unknown or a required one is missing."""
+    if not isinstance(node, dict):
+        raise ContractError(f"{where}: a {kind} is a mapping, not {type(node).__name__}")
+    allowed, optional = KEYS[kind]
+    unknown = sorted(str(k) for k in node if k not in allowed)
+    if unknown:
+        raise ContractError(f"{where}: unknown key(s) {unknown} in a {kind} (an unquoted comma in a doc does this)")
+    missing = sorted(allowed - optional - set(node))
+    if missing:
+        raise ContractError(f"{where}: missing key(s) {missing} of a {kind}")
+    return node
+
+
+def _int(node: dict[str, Any], key: str, where: str) -> int:
+    """An integer value; a boolean or a string is refused."""
+    value = node[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ContractError(f"{where}.{key}: {value!r} is not an integer")
+    return value
+
+
+def _text(node: dict[str, Any], key: str, where: str) -> str:
+    """A non-blank string value."""
+    value = node[key]
+    if not isinstance(value, str) or not value.strip():
+        raise ContractError(f"{where}.{key}: {value!r} is not a non-blank text")
+    return value
+
+
+def _ident(node: dict[str, Any], key: str, where: str) -> str:
+    """An upper-case identifier: a name, a parameter or an enum."""
+    value = node[key]
+    if not isinstance(value, str) or not IDENTIFIER.fullmatch(value):
+        raise ContractError(f"{where}.{key}: {value!r} is not an identifier ({IDENTIFIER.pattern})")
+    return value
+
+
+def _list(node: Any, where: str) -> list[Any]:
+    """A YAML sequence."""
+    if not isinstance(node, list):
+        raise ContractError(f"{where}: is a list, not {type(node).__name__}")
+    return node
 
 
 def _power_of_two(value: int) -> bool:
@@ -169,24 +270,29 @@ def _power_of_two(value: int) -> bool:
     return value > 0 and value & (value - 1) == 0
 
 
-def _fields(raw: list[dict[str, Any]], where: str) -> tuple[Field, ...]:
-    """Fields of one 32-bit word, refused when they overlap or leave it."""
-    out: list[Field] = []
+def _field(raw: Any, where: str) -> Field:
+    """One field of a register."""
+    item = _keys(raw, "field", where)
+    name = _ident(item, "name", where)
+    here = f"{where}.{name}"
+    enum = _ident(item, "enum", here) if "enum" in item else ""
+    return Field(name, _int(item, "lsb", here), _int(item, "width", here), _text(item, "doc", here), enum)
+
+
+def _fields(raw: Any, where: str) -> tuple[Field, ...]:
+    """Fields of one 32-bit word, refused when they overlap or leave it, or share a name."""
+    out = tuple(_field(item, where) for item in _list(raw, where))
     used = 0
-    for item in raw:
-        name = str(_need(item, "name", where))
-        lsb = int(_need(item, "lsb", f"{where}.{name}"))
-        width = int(_need(item, "width", f"{where}.{name}"))
-        if width < 1 or lsb < 0 or lsb + width > 32:
-            raise ContractError(f"{where}.{name}: bits [{lsb + width - 1}:{lsb}] leave the 32-bit word")
-        mask = ((1 << width) - 1) << lsb
+    for f in out:
+        if f.width < 1 or f.lsb < 0 or f.lsb + f.width > 32:
+            raise ContractError(f"{where}.{f.name}: bits [{f.lsb + f.width - 1}:{f.lsb}] leave the 32-bit word")
+        mask = ((1 << f.width) - 1) << f.lsb
         if used & mask:
-            raise ContractError(f"{where}.{name}: overlaps another field")
+            raise ContractError(f"{where}.{f.name}: overlaps another field")
         used |= mask
-        out.append(Field(name, lsb, width, str(item.get("doc", "")), str(item.get("enum", ""))))
     if len({f.name for f in out}) != len(out):
         raise ContractError(f"{where}: two fields share a name")
-    return tuple(out)
+    return out
 
 
 def _bit_fields(items: tuple[Feature, ...] | tuple[Interrupt, ...]) -> list[dict[str, Any]]:
@@ -194,26 +300,25 @@ def _bit_fields(items: tuple[Feature, ...] | tuple[Interrupt, ...]) -> list[dict
     return [{"name": i.name, "lsb": i.bit, "width": 1, "doc": i.doc} for i in items]
 
 
-def _register(item: dict[str, Any], where: str, named: dict[str, list[dict[str, Any]]]) -> Register:
+def _register(raw: Any, where: str, named: dict[str, list[dict[str, Any]]]) -> Register:
     """One register; `fields` may name a list (`features`, `interrupts`) instead of giving one."""
-    name = str(_need(item, "name", where))
+    item = _keys(raw, "register", where)
+    name = _ident(item, "name", where)
     here = f"{where}.{name}"
-    offset = int(_need(item, "offset", here))
-    access = str(item.get("access", "ro"))
+    access = item.get("access", "ro")
     if access not in ACCESS_KINDS:
-        raise ContractError(f"{here}: access `{access}` is not one of {ACCESS_KINDS}")
-    raw = _need(item, "fields", here)
-    if isinstance(raw, str):
-        if raw not in named:
-            raise ContractError(f"{here}: fields `{raw}` names no list")
-        raw = named[raw]
-    return Register(name, offset, access, str(item.get("doc", "")), _fields(raw, here))
+        raise ContractError(f"{here}: access {access!r} is not one of {ACCESS_KINDS}")
+    fields = item["fields"]
+    if isinstance(fields, str):
+        if fields not in named:
+            raise ContractError(f"{here}: fields {fields!r} names no list")
+        fields = named[fields]
+    return Register(name, _int(item, "offset", here), access, _text(item, "doc", here), _fields(fields, here))
 
 
-def _registers(raw: list[dict[str, Any]], where: str, limit: int,
-               named: dict[str, list[dict[str, Any]]]) -> tuple[Register, ...]:
+def _registers(raw: Any, where: str, limit: int, named: dict[str, list[dict[str, Any]]]) -> tuple[Register, ...]:
     """A register run, refused on a duplicate name or offset, or an unaligned or out-of-space offset."""
-    out = tuple(_register(item, where, named) for item in raw)
+    out = tuple(_register(item, where, named) for item in _list(raw, where))
     seen: dict[int, str] = {}
     for reg in out:
         if reg.offset % 4 or not 0 <= reg.offset < limit:
@@ -226,94 +331,146 @@ def _registers(raw: list[dict[str, Any]], where: str, limit: int,
     return out
 
 
-def _block(item: dict[str, Any], mailbox_bytes: int) -> Block:
+def _block(raw: Any, mailbox_bytes: int) -> Block:
     """One block of the window; `bytes: mailbox` takes the mailbox contract's window."""
-    name = str(_need(item, "name", "blocks"))
+    item = _keys(raw, "block", "blocks")
+    name = _ident(item, "name", "blocks")
     where = f"blocks.{name}"
-    size = _need(item, "bytes", where)
-    size = mailbox_bytes if size == MAILBOX_BYTES else int(size)
-    return Block(name, int(_need(item, "ident", where)), int(_need(item, "offset", where)), size,
-                 str(_need(item, "present", where)), str(item.get("doc", "")))
+    from_mailbox = item["bytes"] == MAILBOX_BYTES
+    size = mailbox_bytes if from_mailbox else _int(item, "bytes", where)
+    present = item["present"] if item["present"] == ALWAYS else _ident(item, "present", where)
+    return Block(name, _int(item, "ident", where), _int(item, "offset", where), size, from_mailbox, present,
+                 _text(item, "reference", where), _text(item, "doc", where))
 
 
-def _feature(item: dict[str, Any]) -> Feature:
-    """One feature bit: a source, or reserved, never both or neither."""
-    name = str(_need(item, "name", "features"))
-    source = str(item.get("source", ""))
-    reserved = bool(item.get("reserved", False))
-    if bool(source) == reserved:
-        raise ContractError(f"features.{name}: a feature bit names a `source` or is `reserved`, not "
-                            f"{'both' if reserved else 'neither'}")
-    return Feature(name, int(_need(item, "bit", f"features.{name}")), source, reserved, str(item.get("doc", "")))
+def _feature(raw: Any) -> Feature:
+    """One feature bit: a parameter source, or reserved, never both or neither."""
+    item = _keys(raw, "feature", "features")
+    name = _ident(item, "name", "features")
+    where = f"features.{name}"
+    if ("source" in item) == ("reserved" in item):
+        raise ContractError(f"{where}: a feature bit names a `source` or is `reserved`, not "
+                            f"{'both' if 'source' in item else 'neither'}")
+    if "reserved" in item and item["reserved"] is not True:
+        raise ContractError(f"{where}.reserved: {item['reserved']!r} is not the YAML boolean true")
+    source = _ident(item, "source", where) if "source" in item else ""
+    return Feature(name, _int(item, "bit", where), source, not source, _text(item, "doc", where))
 
 
-def _region(raw: dict[str, Any], where: str, named: dict[str, list[dict[str, Any]]]) -> Region:
+def _interrupt(raw: Any) -> Interrupt:
+    """One source of the interrupt summary."""
+    item = _keys(raw, "interrupt", "interrupts")
+    name = _ident(item, "name", "interrupts")
+    where = f"interrupts.{name}"
+    return Interrupt(name, _int(item, "bit", where), _ident(item, "from", where), _text(item, "doc", where))
+
+
+def _region(raw: Any, kind: str, named: dict[str, list[dict[str, Any]]]) -> Region:
     """The PHY pins (one register per slot, its fields given) or the directory (registers given)."""
-    base = int(_need(raw, "base", where))
-    stride = int(_need(raw, "stride", where))
-    count = int(_need(raw, "slots" if "slots" in raw else "entries", where))
-    if "registers" in raw:
-        regs = _registers(raw["registers"], where, stride, named)
-    else:
-        regs = (Register("SLOT", 0, str(raw.get("access", "rw")), str(raw.get("doc", "")),
-                         _fields(_need(raw, "fields", where), where)),)
+    item = _keys(raw, kind, kind)
+    stride = _int(item, "stride", kind)
     if not _power_of_two(stride) or stride < 4:
-        raise ContractError(f"{where}: stride 0x{stride:X} is not a power of two of at least one word")
-    return Region(base, stride, count, str(raw.get("doc", "")), regs)
+        raise ContractError(f"{kind}: stride 0x{stride:X} is not a power of two of at least one word")
+    if kind == "directory":
+        return Region(_int(item, "base", kind), stride, _int(item, "entries", kind), "",
+                      _registers(item["registers"], kind, stride, named))
+    access = item["access"]
+    if access not in ACCESS_KINDS:
+        raise ContractError(f"{kind}: access {access!r} is not one of {ACCESS_KINDS}")
+    slot = Register("SLOT", 0, access, _text(item, "doc", kind), _fields(item["fields"], kind))
+    return Region(_int(item, "base", kind), stride, _int(item, "slots", kind), slot.doc, (slot,))
 
 
-def _enums(raw: dict[str, list[dict[str, Any]]]) -> dict[str, tuple[EnumValue, ...]]:
+def _enums(raw: Any) -> dict[str, tuple[EnumValue, ...]]:
     """The enumerated values, refused on a duplicate name or value."""
+    if not isinstance(raw, dict):
+        raise ContractError("enums: is a mapping of enum name to values")
     out: dict[str, tuple[EnumValue, ...]] = {}
     for enum, values in raw.items():
-        items = tuple(EnumValue(str(_need(v, "name", f"enums.{enum}")), int(_need(v, "value", f"enums.{enum}")),
-                                str(v.get("doc", ""))) for v in values)
+        where = f"enums.{enum}"
+        if not isinstance(enum, str) or not IDENTIFIER.fullmatch(enum):
+            raise ContractError(f"{where}: the enum name is not an identifier")
+        items = tuple(EnumValue(_ident(v, "name", where), _int(v, "value", where), _text(v, "doc", where))
+                      for v in (_keys(v, "enum value", where) for v in _list(values, where)))
         if len({v.name for v in items}) != len(items) or len({v.value for v in items}) != len(items):
-            raise ContractError(f"enums.{enum}: two values share a name or a value")
-        out[str(enum)] = items
+            raise ContractError(f"{where}: two values share a name or a value")
+        out[enum] = items
     return out
 
 
-def load(path: Path = CONTRACT, mailbox_bytes: int | None = None) -> Contract:
-    """Read and validate the contract; the mailbox's size defaults to the mailbox contract's window."""
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if mailbox_bytes is None:
-        mailbox_bytes = mailbox_model.load().window_bytes
-    features = tuple(_feature(item) for item in _need(raw, "features", "contract"))
-    interrupts = tuple(Interrupt(str(_need(i, "name", "interrupts")), int(_need(i, "bit", "interrupts")),
-                                 str(_need(i, "from", "interrupts")), str(i.get("doc", "")))
-                       for i in _need(raw, "interrupts", "contract"))
+def _bus_rules(raw: Any) -> tuple[tuple[str, str], ...]:
+    """The bus rules, every required id present once and no other, each with the words it must state."""
+    rules = tuple((_ident(r, "id", "bus_rules"), _text(r, "text", "bus_rules"))
+                  for r in (_keys(r, "bus rule", "bus_rules") for r in _list(raw, "bus_rules")))
+    ids = [rule_id for rule_id, _ in rules]
+    if sorted(ids) != sorted(BUS_RULE_IDS):
+        raise ContractError(f"bus_rules: ids {ids} are not each of {list(BUS_RULE_IDS)} once")
+    for rule_id, text in rules:
+        missing = [term for term in BUS_RULE_TERMS.get(rule_id, ()) if term not in text]
+        if missing:
+            raise ContractError(f"bus_rules.{rule_id}: does not state {missing}")
+    return rules
+
+
+def _csr_identity(raw: Any) -> CsrIdentity:
+    """Where the CSR block's identity sits."""
+    item = _keys(raw, "csr_identity", "csr_identity")
+    return CsrIdentity(*(_int(item, k, "csr_identity") for k in ("id_offset", "id_value", "version_offset",
+                                                                 "major_lsb", "major_width")))
+
+
+def load(path: Path = CONTRACT, mailbox: mailbox_model.Contract | None = None) -> Contract:
+    """Read and validate the contract against the mailbox contract (the tracked one by default)."""
+    raw = _keys(yaml.safe_load(path.read_text(encoding="utf-8")), "contract", path.name)
+    if mailbox is None:
+        mailbox = mailbox_model.load()
+    features = tuple(_feature(item) for item in _list(raw["features"], "features"))
+    interrupts = tuple(_interrupt(item) for item in _list(raw["interrupts"], "interrupts"))
     named = {"features": _bit_fields(features), "interrupts": _bit_fields(interrupts)}
-    version = _need(raw, "version", "contract")
-    space = int(_need(raw, "register_space_bytes", "contract"))
+    version = _keys(raw["version"], "version", "version")
+    space = _int(raw, "register_space_bytes", "contract")
     contract = Contract(
-        major=int(_need(version, "major", "version")), minor=int(_need(version, "minor", "version")),
-        magic=int(_need(raw, "magic", "contract")), window_bytes=int(_need(raw, "window_bytes", "contract")),
-        reload_key=int(_need(raw, "reload_key", "contract")),
-        blocks=tuple(_block(item, mailbox_bytes) for item in _need(raw, "blocks", "contract")),
-        features=features, enums=_enums(_need(raw, "enums", "contract")), interrupts=interrupts,
-        register_space_bytes=space,
-        registers=_registers(_need(raw, "registers", "contract"), "registers", space, named),
-        phy=_region(_need(raw, "phy_pins", "contract"), "phy_pins", named),
-        directory=_region(_need(raw, "directory", "contract"), "directory", named))
+        major=_int(version, "major", "version"), minor=_int(version, "minor", "version"),
+        magic=_int(raw, "magic", "contract"), window_bytes=_int(raw, "window_bytes", "contract"),
+        reload_key=_int(raw, "reload_key", "contract"), feature_always=_int(raw, "feature_always", "contract"),
+        csr_identity=_csr_identity(raw["csr_identity"]),
+        blocks=tuple(_block(item, mailbox.window_bytes) for item in _list(raw["blocks"], "blocks")),
+        features=features, enums=_enums(raw["enums"]), interrupts=interrupts, bus_rules=_bus_rules(raw["bus_rules"]),
+        register_space_bytes=space, registers=_registers(raw["registers"], "registers", space, named),
+        phy=_region(raw["phy_pins"], "phy_pins", named), directory=_region(raw["directory"], "directory", named),
+        mailbox_id=next(r for r in mailbox.registers if r.name == "ID"))
     check(contract)
     return contract
 
 
+# ---- rules -------------------------------------------------------------------------------------------------------
+
 def _check_identity(contract: Contract) -> None:
-    """The identity word's fields hold the magic and the versions; the window and the key are sane."""
-    if not 0 < contract.magic <= 0xFFFF:
-        raise ContractError(f"magic 0x{contract.magic:X} does not fit ID.MAGIC's 16 bits")
-    if not (0 <= contract.major <= 0xFF and 0 <= contract.minor <= 0xFF):
-        raise ContractError(f"version {contract.major}.{contract.minor} does not fit ID's 8-bit fields")
+    """CHI_ID sits at offset 0 with the mailbox ID's layout and holds the magic and versions; the window,
+    the reload key and the CSR identity are sane."""
+    ids = [r for r in contract.registers if r.name == "ID"]
+    if not ids or ids[0].offset != 0:
+        raise ContractError("registers.ID: CHI_ID must sit at offset 0x000 of the CHI block, where a host looks")
+    want = {(f.name, f.lsb, f.width) for f in contract.mailbox_id.fields}
+    got = {(f.name, f.lsb, f.width) for f in ids[0].fields}
+    if got != want:
+        raise ContractError(f"registers.ID: fields {sorted(got)} differ from the mailbox ID's {sorted(want)}")
+    widths = {f.name: f.width for f in ids[0].fields}
+    for name, value in (("MAGIC", contract.magic), ("MAJOR", contract.major), ("MINOR", contract.minor)):
+        if not 0 <= value < 1 << widths[name] or (name == "MAGIC" and not value):
+            raise ContractError(f"{name.lower()} {value:#x} does not fit ID.{name}'s {widths[name]} bits")
     if not _power_of_two(contract.window_bytes):
         raise ContractError(f"window_bytes 0x{contract.window_bytes:X} is not a power of two")
     if not 0 < contract.reload_key <= 0xFFFF_FFFF:
         raise ContractError(f"reload_key 0x{contract.reload_key:X} is not a nonzero 32-bit value")
+    csr = contract.csr_identity
+    if csr.id_offset % 4 or csr.version_offset % 4 or csr.major_lsb + csr.major_width > 32 or csr.major_width < 1:
+        raise ContractError("csr_identity: offsets must be words and the major a field of a 32-bit word")
 
 
 def _check_blocks(contract: Contract) -> None:
-    """Blocks are aligned powers of two inside the window, apart, with distinct names and idents."""
+    """Blocks are aligned powers of two inside the window, apart, with distinct names and idents; the CSR block
+    sits at the origin and only the mailbox block, which must, takes its size from the mailbox contract."""
     features = {f.name: f for f in contract.features}
     for b in contract.blocks:
         where = f"blocks.{b.name}"
@@ -323,24 +480,33 @@ def _check_blocks(contract: Contract) -> None:
         if b.offset < 0 or b.offset + b.size > contract.window_bytes:
             raise ContractError(f"{where}: [0x{b.offset:X}, 0x{b.offset + b.size:X}) leaves the "
                                 f"0x{contract.window_bytes:X}-byte window")
-        if not 0 < b.ident <= 0xFFFF:
-            raise ContractError(f"{where}: ident {b.ident} does not fit DIR BLOCK.IDENT's 16 bits")
         if b.present != ALWAYS and (b.present not in features or features[b.present].reserved):
             raise ContractError(f"{where}: present `{b.present}` is neither `{ALWAYS}` nor a sourced feature")
+        if b.from_mailbox != (b.name == MAILBOX_BLOCK):
+            raise ContractError(f"{where}: bytes: `{MAILBOX_BYTES}` is the {MAILBOX_BLOCK} block's size and only its; "
+                                f"a literal there goes stale when the mailbox window changes")
+        if not (REPO / b.reference).is_file():
+            raise ContractError(f"{where}: reference {b.reference} is not a file of the repository")
+    names = [b.name for b in contract.blocks]
     for i, a in enumerate(contract.blocks):
         for b in contract.blocks[i + 1:]:
             if a.offset < b.offset + b.size and b.offset < a.offset + a.size:
                 raise ContractError(f"blocks.{b.name}: overlaps blocks.{a.name}")
             if a.ident == b.ident:
                 raise ContractError(f"blocks.{b.name}: ident {b.ident} is also blocks.{a.name}'s")
-            if a.name == b.name:
-                raise ContractError(f"blocks.{b.name}: named twice")
-    if DISCOVERY_BLOCK not in {b.name for b in contract.blocks}:
-        raise ContractError(f"blocks: no `{DISCOVERY_BLOCK}` block holds the discovery registers")
+    if len(set(names)) != len(names):
+        raise ContractError("blocks: two blocks share a name")
+    for need in (ORIGIN_BLOCK, MAILBOX_BLOCK, DISCOVERY_BLOCK):
+        if need not in names:
+            raise ContractError(f"blocks: no `{need}` block")
+    origin = next(b for b in contract.blocks if b.name == ORIGIN_BLOCK)
+    if origin.offset != 0:
+        raise ContractError(f"blocks.{ORIGIN_BLOCK}: must sit at the window's origin, where a host reads its ID; "
+                            f"it is at 0x{origin.offset:X}")
 
 
 def _check_bits(contract: Contract) -> None:
-    """Feature and interrupt bits are distinct; an interrupt comes from a block or a feature."""
+    """Feature and interrupt bits are distinct; an interrupt comes from a block or a sourced feature."""
     for label, items in (("features", contract.features), ("interrupts", contract.interrupts)):
         names = [i.name for i in items]
         bits = [i.bit for i in items]
@@ -365,8 +531,33 @@ def _check_enums(contract: Contract) -> None:
                 raise ContractError(f"registers.{reg.name}.{f.name}: {wide} do not fit {f.width} bits")
 
 
+def _check_directory(contract: Contract) -> None:
+    """The entry carries BLOCK{IDENT, FEATURE, PRESENT}, OFFSET and BYTES; every ident and every FEATURE value
+    fits; the unconditional FEATURE value is no bit of the 32-bit CHI_FEATURES word."""
+    words = {r.name: r for r in contract.directory.registers}
+    if sorted(words) != sorted(DIRECTORY_WORDS):
+        raise ContractError(f"directory: words {sorted(words)} are not {list(DIRECTORY_WORDS)}")
+    fields = {f.name: f for f in words["BLOCK"].fields}
+    if sorted(fields) != sorted(DIRECTORY_BLOCK_FIELDS):
+        raise ContractError(f"directory.BLOCK: fields {sorted(fields)} are not {list(DIRECTORY_BLOCK_FIELDS)}")
+    if fields["PRESENT"].width != 1:
+        raise ContractError("directory.BLOCK.PRESENT: is one bit")
+    feature_width = fields["FEATURE"].width
+    if not 32 <= contract.feature_always < 1 << feature_width:
+        raise ContractError(f"feature_always {contract.feature_always:#x} is a feature bit (below 32) or does not "
+                            f"fit BLOCK.FEATURE's {feature_width} bits")
+    for b in contract.blocks:
+        if not 0 < b.ident < 1 << fields["IDENT"].width:
+            raise ContractError(f"blocks.{b.name}: ident {b.ident} does not fit BLOCK.IDENT's "
+                                f"{fields['IDENT'].width} bits")
+    for word in ("OFFSET", "BYTES"):
+        if [(f.lsb, f.width) for f in words[word].fields] != [(0, 32)]:
+            raise ContractError(f"directory.{word}: is one 32-bit field")
+
+
 def _check_regions(contract: Contract) -> None:
-    """Registers, then the PHY pin slots, then the directory, in order and inside the discovery block."""
+    """Registers, then the PHY pin slots, then the directory, in order and inside the discovery block; the PHY
+    slots cover every interface count SHAPE.INTERFACES can report."""
     chi = next(b for b in contract.blocks if b.name == DISCOVERY_BLOCK)
     phy, directory = contract.phy, contract.directory
     phy_end = phy.base + phy.count * phy.stride
@@ -383,6 +574,10 @@ def _check_regions(contract: Contract) -> None:
                             f"0x{chi.size:X}-byte {DISCOVERY_BLOCK} block")
     if len(contract.blocks) > directory.count:
         raise ContractError(f"directory: {len(contract.blocks)} blocks need more than its {directory.count} entries")
+    shape = [f for r in contract.registers if r.name == "SHAPE" for f in r.fields if f.name == "INTERFACES"]
+    if shape and phy.count < (1 << shape[0].width) - 1:
+        raise ContractError(f"phy_pins: {phy.count} slots, but SHAPE.INTERFACES can report "
+                            f"{(1 << shape[0].width) - 1} interfaces")
 
 
 def check(contract: Contract) -> None:
@@ -391,8 +586,11 @@ def check(contract: Contract) -> None:
     _check_blocks(contract)
     _check_bits(contract)
     _check_enums(contract)
+    _check_directory(contract)
     _check_regions(contract)
 
+
+# ---- the flat constant list and the directory model --------------------------------------------------------------
 
 def _field_constants(prefix: str, fields: tuple[Field, ...], doc: str) -> list[Constant]:
     """`<prefix>_<field>_LSB` and `_WIDTH` for every field of one word."""
@@ -403,20 +601,36 @@ def _field_constants(prefix: str, fields: tuple[Field, ...], doc: str) -> list[C
     return out
 
 
+def block_feature(contract: Contract, block: Block) -> int:
+    """The directory FEATURE value of a block: its gating feature bit, or feature_always."""
+    bits = {f.name: f.bit for f in contract.features}
+    return bits.get(block.present, contract.feature_always)
+
+
 def _block_constants(contract: Contract) -> list[Constant]:
     """The window and its blocks, by name."""
-    bits = {f.name: f.bit for f in contract.features}
     out = [Constant("WINDOW_BYTES", contract.window_bytes, "the window one host maps", True),
            Constant("ADDR_W", (contract.window_bytes - 1).bit_length(), "window byte address bits", False),
            Constant("N_BLOCKS", len(contract.blocks), "blocks in the window, = DIR_COUNT", False),
-           Constant("ALWAYS", ALWAYS_BIT, "a block's FEATURE when every image carries it", False)]
+           Constant("FEATURE_ALWAYS", contract.feature_always,
+                    "directory FEATURE of a block every image carries (no feature bit)", True)]
     for b in contract.blocks:
         out += [Constant(f"BLK_{b.name}_IDENT", b.ident, f"{b.name}: its ident in the directory", False),
                 Constant(f"BLK_{b.name}_OFFSET", b.offset, f"{b.name}: byte offset from the window base", True),
                 Constant(f"BLK_{b.name}_BYTES", b.size, f"{b.name}: size in bytes", True),
-                Constant(f"BLK_{b.name}_FEATURE", bits.get(b.present, ALWAYS_BIT),
-                         f"{b.name}: the feature bit that says it is present, or ALWAYS", False)]
+                Constant(f"BLK_{b.name}_FEATURE", block_feature(contract, b),
+                         f"{b.name}: the feature bit that says it is present, or FEATURE_ALWAYS", False)]
     return out
+
+
+def _csr_constants(contract: Contract) -> list[Constant]:
+    """Where the CSR block's identity sits."""
+    csr = contract.csr_identity
+    return [Constant("CSR_ID_OFFSET", csr.id_offset, "CSR block: ID register offset", True),
+            Constant("CSR_ID_VALUE", csr.id_value, "CSR block: ID value (\"MILN\")", True),
+            Constant("CSR_VERSION_OFFSET", csr.version_offset, "CSR block: VERSION register offset", True),
+            Constant("CSR_VERSION_MAJOR_LSB", csr.major_lsb, "CSR block: VERSION major (lsb)", False),
+            Constant("CSR_VERSION_MAJOR_WIDTH", csr.major_width, "CSR block: VERSION major width", False)]
 
 
 def _register_constants(contract: Contract) -> list[Constant]:
@@ -445,7 +659,7 @@ def constants(contract: Contract) -> list[Constant]:
            Constant("MAJOR", contract.major, "ID.MAJOR", False),
            Constant("MINOR", contract.minor, "ID.MINOR", False),
            Constant("RELOAD_KEY", contract.reload_key, "the value a write to RELOAD must carry", True)]
-    out += _block_constants(contract)
+    out += _block_constants(contract) + _csr_constants(contract)
     for enum, values in contract.enums.items():
         out += [Constant(f"{enum}_{v.name}", v.value, f"{enum}: {v.doc}", False) for v in values]
     out += _register_constants(contract)
@@ -464,3 +678,21 @@ BLOCK_TABLES = (("BLK_IDENT_TBL", "IDENT"), ("BLK_OFFSET_TBL", "OFFSET"), ("BLK_
 def tables(contract: Contract) -> list[tuple[str, list[str]]]:
     """(table name, member constant names) for every per-block table, in directory order."""
     return [(table, [f"BLK_{b.name}_{suffix}" for b in contract.blocks]) for table, suffix in BLOCK_TABLES]
+
+
+def directory_words(contract: Contract, features_word: int) -> dict[int, int]:
+    """The directory a fabric exposes for an image whose CHI_FEATURES reads `features_word`: byte offset in the
+    CHI block -> 32-bit word. The reference model of the directory, independent of any emitted table."""
+    directory = contract.directory
+    words = {r.name: r for r in directory.registers}
+    fields = {f.name: f for f in words["BLOCK"].fields}
+    out: dict[int, int] = {}
+    for n, b in enumerate(contract.blocks):
+        feature = block_feature(contract, b)
+        present = feature == contract.feature_always or bool(features_word >> feature & 1)
+        entry = directory.base + n * directory.stride
+        out[entry + words["BLOCK"].offset] = (b.ident << fields["IDENT"].lsb | feature << fields["FEATURE"].lsb
+                                              | int(present) << fields["PRESENT"].lsb)
+        out[entry + words["OFFSET"].offset] = b.offset
+        out[entry + words["BYTES"].offset] = b.size
+    return out

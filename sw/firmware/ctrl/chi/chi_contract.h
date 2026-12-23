@@ -27,31 +27,31 @@
 #define CHI_ADDR_W 21u
 /* blocks in the window, = DIR_COUNT */
 #define CHI_N_BLOCKS 4u
-/* a block's FEATURE when every image carries it */
-#define CHI_ALWAYS 32u
+/* directory FEATURE of a block every image carries (no feature bit) */
+#define CHI_FEATURE_ALWAYS 0xFFu
 /* CSR: its ident in the directory */
 #define CHI_BLK_CSR_IDENT 1u
 /* CSR: byte offset from the window base */
 #define CHI_BLK_CSR_OFFSET 0x0u
 /* CSR: size in bytes */
 #define CHI_BLK_CSR_BYTES 0x10000u
-/* CSR: the feature bit that says it is present, or ALWAYS */
-#define CHI_BLK_CSR_FEATURE 32u
+/* CSR: the feature bit that says it is present, or FEATURE_ALWAYS */
+#define CHI_BLK_CSR_FEATURE 255u
 /* MBX: its ident in the directory */
 #define CHI_BLK_MBX_IDENT 2u
 /* MBX: byte offset from the window base */
 #define CHI_BLK_MBX_OFFSET 0x100000u
 /* MBX: size in bytes */
 #define CHI_BLK_MBX_BYTES 0x8000u
-/* MBX: the feature bit that says it is present, or ALWAYS */
-#define CHI_BLK_MBX_FEATURE 32u
+/* MBX: the feature bit that says it is present, or FEATURE_ALWAYS */
+#define CHI_BLK_MBX_FEATURE 255u
 /* MOVER: its ident in the directory */
 #define CHI_BLK_MOVER_IDENT 3u
 /* MOVER: byte offset from the window base */
 #define CHI_BLK_MOVER_OFFSET 0x110000u
 /* MOVER: size in bytes */
 #define CHI_BLK_MOVER_BYTES 0x1000u
-/* MOVER: the feature bit that says it is present, or ALWAYS */
+/* MOVER: the feature bit that says it is present, or FEATURE_ALWAYS */
 #define CHI_BLK_MOVER_FEATURE 0u
 /* CHI: its ident in the directory */
 #define CHI_BLK_CHI_IDENT 4u
@@ -59,8 +59,18 @@
 #define CHI_BLK_CHI_OFFSET 0x120000u
 /* CHI: size in bytes */
 #define CHI_BLK_CHI_BYTES 0x1000u
-/* CHI: the feature bit that says it is present, or ALWAYS */
-#define CHI_BLK_CHI_FEATURE 32u
+/* CHI: the feature bit that says it is present, or FEATURE_ALWAYS */
+#define CHI_BLK_CHI_FEATURE 255u
+/* CSR block: ID register offset */
+#define CHI_CSR_ID_OFFSET 0x0u
+/* CSR block: ID value ("MILN") */
+#define CHI_CSR_ID_VALUE 0x4D494C4Eu
+/* CSR block: VERSION register offset */
+#define CHI_CSR_VERSION_OFFSET 0x4u
+/* CSR block: VERSION major (lsb) */
+#define CHI_CSR_VERSION_MAJOR_LSB 16u
+/* CSR block: VERSION major width */
+#define CHI_CSR_VERSION_MAJOR_WIDTH 16u
 /* BUS: Wishbone B4 classic */
 #define CHI_BUS_WISHBONE 0u
 /* BUS: AMBA AXI4-Lite */
@@ -109,7 +119,7 @@
 #define CHI_FEATURES_SW_GPTP_LSB 1u
 /* FEATURES.SW_GPTP width */
 #define CHI_FEATURES_SW_GPTP_WIDTH 1u
-/* FEATURES.ALL_FABRIC: the image carries the all-fabric protocol processor (lsb) */
+/* FEATURES.ALL_FABRIC: the image carries the all-fabric protocol processor; the wrapper drives it as the inverse of the datapath's CTRL_SPLIT_P, so it never disagrees with VERSION's placement major (lsb) */
 #define CHI_FEATURES_ALL_FABRIC_LSB 2u
 /* FEATURES.ALL_FABRIC width */
 #define CHI_FEATURES_ALL_FABRIC_WIDTH 1u
@@ -143,10 +153,10 @@
 #define CHI_SHAPE_STREAM_OUT_LSB 8u
 /* SHAPE.STREAM_OUT width */
 #define CHI_SHAPE_STREAM_OUT_WIDTH 8u
-/* SHAPE.INTERFACES: AVB interfaces (lsb) */
+/* SHAPE.INTERFACES: AVB interfaces, at most CHI_PHY_SLOTS (lsb) */
 #define CHI_SHAPE_INTERFACES_LSB 16u
 /* SHAPE.INTERFACES width */
-#define CHI_SHAPE_INTERFACES_WIDTH 4u
+#define CHI_SHAPE_INTERFACES_WIDTH 3u
 /* BUILD_LO (ro): Image identity [31:0], computed by the builder for the bitstream and descriptor image pair. */
 #define CHI_REG_BUILD_LO 0x10u
 /* BUILD_LO.VALUE: identity[31:0] (lsb) */
@@ -167,33 +177,33 @@
 #define CHI_DIR_COUNT_COUNT_WIDTH 8u
 /* IRQ_STATUS (ro): Level of each interrupt source, enabled or not. The line is the OR of the enabled bits. */
 #define CHI_REG_IRQ_STATUS 0x20u
-/* IRQ_STATUS.MBX: the mailbox's interrupt (its IRQ_STATUS has the detail) (lsb) */
+/* IRQ_STATUS.MBX: the mailbox's interrupt line (its IRQ_STATUS has the detail) (lsb) */
 #define CHI_IRQ_STATUS_MBX_LSB 0u
 /* IRQ_STATUS.MBX width */
 #define CHI_IRQ_STATUS_MBX_WIDTH 1u
-/* IRQ_STATUS.CSR: milan_csr's interrupt (its IRQ register has the detail) (lsb) */
+/* IRQ_STATUS.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb) */
 #define CHI_IRQ_STATUS_CSR_LSB 1u
 /* IRQ_STATUS.CSR width */
 #define CHI_IRQ_STATUS_CSR_WIDTH 1u
-/* IRQ_STATUS.PHY: any interface's PHY interrupt level (CHI_PHY.PHY_INT) (lsb) */
+/* IRQ_STATUS.PHY: the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt (lsb) */
 #define CHI_IRQ_STATUS_PHY_LSB 2u
 /* IRQ_STATUS.PHY width */
 #define CHI_IRQ_STATUS_PHY_WIDTH 1u
 /* IRQ_ENABLE (rw): One enable per interrupt source; reset 0. */
 #define CHI_REG_IRQ_ENABLE 0x24u
-/* IRQ_ENABLE.MBX: the mailbox's interrupt (its IRQ_STATUS has the detail) (lsb) */
+/* IRQ_ENABLE.MBX: the mailbox's interrupt line (its IRQ_STATUS has the detail) (lsb) */
 #define CHI_IRQ_ENABLE_MBX_LSB 0u
 /* IRQ_ENABLE.MBX width */
 #define CHI_IRQ_ENABLE_MBX_WIDTH 1u
-/* IRQ_ENABLE.CSR: milan_csr's interrupt (its IRQ register has the detail) (lsb) */
+/* IRQ_ENABLE.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb) */
 #define CHI_IRQ_ENABLE_CSR_LSB 1u
 /* IRQ_ENABLE.CSR width */
 #define CHI_IRQ_ENABLE_CSR_WIDTH 1u
-/* IRQ_ENABLE.PHY: any interface's PHY interrupt level (CHI_PHY.PHY_INT) (lsb) */
+/* IRQ_ENABLE.PHY: the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt (lsb) */
 #define CHI_IRQ_ENABLE_PHY_LSB 2u
 /* IRQ_ENABLE.PHY width */
 #define CHI_IRQ_ENABLE_PHY_WIDTH 1u
-/* RELOAD (wo): A write of reload_key requests a reload of the configuration; any other value is refused and counted in BUS_ERR. */
+/* RELOAD (wo): A write of reload_key requests a reload of the configuration when CHI_FEATURES.RELOAD is 1; with RELOAD 0 the key is ignored and not counted. Any other value is refused and counted in BUS_ERR. */
 #define CHI_REG_RELOAD 0x28u
 /* RELOAD.KEY: must be reload_key (lsb) */
 #define CHI_RELOAD_KEY_LSB 0u
@@ -207,13 +217,13 @@
 #define CHI_HOST_ALIVE_COUNT_WIDTH 32u
 /* HOST_AGE (ro): Milliseconds since the last write of HOST_ALIVE, saturating; reset reads the maximum. */
 #define CHI_REG_HOST_AGE 0x30u
-/* HOST_AGE.MS: age in ms (lsb) */
+/* HOST_AGE.MS: age in ms, saturating at 0xFFFF (lsb) */
 #define CHI_HOST_AGE_MS_LSB 0u
 /* HOST_AGE.MS width */
 #define CHI_HOST_AGE_MS_WIDTH 16u
 /* BUS_ERR (ro): Writes the window refused, saturating: a partial byte strobe to this block, to the CSR block or to the mover (the mailbox refuses its own and counts them in its BUS_ERR), and a wrong reload key. */
 #define CHI_REG_BUS_ERR 0x34u
-/* BUS_ERR.COUNT: refusals (lsb) */
+/* BUS_ERR.COUNT: refusals, saturating at 0xFFFF (lsb) */
 #define CHI_BUS_ERR_COUNT_LSB 0u
 /* BUS_ERR.COUNT width */
 #define CHI_BUS_ERR_COUNT_WIDTH 16u
@@ -222,7 +232,7 @@
 /* bytes per PHY pin slot */
 #define CHI_PHY_STRIDE 0x4u
 /* PHY pin slots, one per possible interface */
-#define CHI_PHY_SLOTS 4u
+#define CHI_PHY_SLOTS 8u
 /* PHY.MDC: MDC level driven (lsb) */
 #define CHI_PHY_MDC_LSB 0u
 /* PHY.MDC width */
@@ -243,7 +253,7 @@
 #define CHI_PHY_PHY_RST_LSB 4u
 /* PHY.PHY_RST width */
 #define CHI_PHY_PHY_RST_WIDTH 1u
-/* PHY.PHY_INT: the PHY's interrupt output (lsb) */
+/* PHY.PHY_INT: 1 while the PHY asserts its interrupt (read only); the shell inverts an active-low pin (lsb) */
 #define CHI_PHY_PHY_INT_LSB 5u
 /* PHY.PHY_INT width */
 #define CHI_PHY_PHY_INT_WIDTH 1u
@@ -253,12 +263,16 @@
 #define CHI_DIR_STRIDE 0x10u
 /* directory entries the block has room for */
 #define CHI_DIR_ENTRIES 16u
-/* entry word BLOCK: Which block this entry describes, and whether the image carries it. */
+/* entry word BLOCK: Which block this entry describes, the feature bit that gates it, and whether the image carries it. */
 #define CHI_DIR_REG_BLOCK 0x0u
 /* DIR BLOCK.IDENT: the block's ident (lsb) */
 #define CHI_DIR_BLOCK_IDENT_LSB 0u
 /* DIR BLOCK.IDENT width */
 #define CHI_DIR_BLOCK_IDENT_WIDTH 16u
+/* DIR BLOCK.FEATURE: the CHI_FEATURES bit that gates the block, or feature_always (lsb) */
+#define CHI_DIR_BLOCK_FEATURE_LSB 16u
+/* DIR BLOCK.FEATURE width */
+#define CHI_DIR_BLOCK_FEATURE_WIDTH 8u
 /* DIR BLOCK.PRESENT: 1 when the image carries the block (lsb) */
 #define CHI_DIR_BLOCK_PRESENT_LSB 31u
 /* DIR BLOCK.PRESENT width */

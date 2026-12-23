@@ -13,24 +13,26 @@ Regenerate with `python3 sw/chi/gen_chi.py --write`; `--check --crosscheck` fail
 ## The window
 
 One host maps `0x200000` bytes. Each block is a power of two in bytes and
-aligned to its size. An address no block covers reads 0 and a write to it is ignored.
-The block documents: [REGISTER_MAP.md](REGISTER_MAP.md) for the CSR block and
-[MAILBOX_CONTRACT.md](MAILBOX_CONTRACT.md) for the mailbox.
+aligned to its size; the bus rules below say what an address no block covers does.
 
-| Offset | Bytes | Block | Ident | Present | Contents |
-|---|---|---|---|---|---|
-| `0x000000` | `0x10000` | `CSR` | 1 | always | milan_csr: ID ("MILN") at 0x000, VERSION at 0x004, CAP at 0x008 |
-| `0x100000` | `0x8000` | `MBX` | 2 | always | the packet mailbox with its publication and face blocks |
-| `0x110000` | `0x1000` | `MOVER` | 3 | when `CHI_FEATURES.MOVER` is 1 | the record mover's registers (KL_mbx_dma), when the image carries the mover |
-| `0x120000` | `0x1000` | `CHI` | 4 | always | this block: identity, host kind, features, shape, image identity, directory, interrupt summary |
+| Offset | Bytes | Block | Ident | Present | Contents | Registers |
+|---|---|---|---|---|---|---|
+| `0x000000` | `0x10000` | `CSR` | 1 | always | milan_csr: ID ("MILN") at 0x000, VERSION at 0x004, CAP at 0x008 | [`REGISTER_MAP.md`](../../docs/reference/REGISTER_MAP.md) |
+| `0x100000` | `0x8000` | `MBX` | 2 | always | the packet mailbox with its publication and face blocks | [`MAILBOX_CONTRACT.md`](../../docs/reference/MAILBOX_CONTRACT.md) |
+| `0x110000` | `0x1000` | `MOVER` | 3 | when `CHI_FEATURES.MOVER` is 1 | the record mover's registers (KL_mbx_dma), when the image carries the mover | [`mbx_dma.h`](../../sw/firmware/ctrl/plat/mbx_dma.h) |
+| `0x120000` | `0x1000` | `CHI` | 4 | always | this block: identity, host kind, features, shape, image identity, directory, interrupt summary | [`CHI_CONTRACT.md`](../../docs/reference/CHI_CONTRACT.md) |
 
-The CSR block and the mailbox keep the distance the soft-core SoC maps them at today, so
-the soft-core firmware keeps every address it has. `gen_chi.py --check` compares that distance
-and the CSR block's size with `sw/litex/milan_soc.py`.
+The `CSR` block sits at the window's origin and the `MBX` block at the
+distance the soft-core SoC maps it from the CSR block today, so firmware that reaches those two
+blocks keeps its addresses. `gen_chi.py --check` compares both, and the CSR block's size, with
+`sw/litex/milan_soc.py`. Two parts do move: the record mover's registers leave the SoC's own
+register bank for the `MOVER` block, and the PHY pins of `CHI_PHY` have this contract's layout,
+not that of today's MDIO register pair (`sw/firmware/ctrl/plat/ctrl_plat_phy.h`). Both are
+translated when the soft-core SoC moves onto the wrapper (#1097).
 
 ## Versions
 
-Three words carry a version, each under the same rule:
+Three words carry a version:
 
 | Word | Where | Covers |
 |---|---|---|
@@ -40,25 +42,27 @@ Three words carry a version, each under the same rule:
 
 A change that moves or resizes a block, a register or a field raises the major, and so does
 one that narrows what a field may hold. A change that only adds raises the minor. A host
-refuses a major it was not built against. A block's version lives in its own identity word;
-the directory does not repeat it.
+refuses a major it was not built against. `CHI_ID` and the mailbox's `ID` follow this rule as
+stated. The CSR block's `VERSION` major also names the control placement (2 all-fabric,
+3 split), so two majors are current at once, and its minor is one flat revision that does not
+restart at a new major. A block's version lives in its own identity word; the directory does
+not repeat it.
 
 ## Bus rules
 
-- Every access is 32 bits wide and word aligned. A write with a partial byte strobe is
-  refused and counted. The mailbox refuses its own and counts them in its `BUS_ERR`. For
-  every other block the window's decode refuses it and counts it in `CHI_BUS_ERR`: the CSR
-  block's own slave ignores byte strobes, so without the decode a partial write would land.
-- The window runs on one clock, the control clock; `CHI_HOST.CTRL_MHZ` says which. Crossings
-  to the datapath clock stay inside the fabric.
-- One interrupt line, level, active while work is owed: the OR of the bits set in both
-  `CHI_IRQ_STATUS` and `CHI_IRQ_ENABLE`. A host that serves every source sees it fall.
-- The bus adapter adds nothing to the contract: every register means the same on Wishbone
-  and on AXI4-Lite.
+- Every access is 32 bits wide and word aligned.
+- A write with a partial byte strobe is refused and counted. The mailbox refuses its own and counts them in its `BUS_ERR`. For every other block the window's decode refuses it and counts it in `CHI_BUS_ERR`: the CSR block's own slave ignores byte strobes, so without the decode a partial write would land.
+- Every access completes with OKAY on AXI4-Lite and with ACK on Wishbone, never with an error response: a refused write, a read of a write-only register and an access to an address no block covers included. A refusal is visible only in its counter. An error response would be an external abort on a hard core.
+- An address no block covers, and an offset inside a block that holds no register, reads 0; a write to it is ignored.
+- A write-only register reads 0.
+- Byte order is the mailbox's rule: every register is a 32-bit value and a field sits at the bit positions given here, so its meaning never depends on the host's byte order. The window is little-endian on every host.
+- The window runs on one clock, the control clock; `CHI_HOST.CTRL_MHZ` says which. Crossings to the datapath clock stay inside the fabric.
+- One interrupt line, level-sensitive and active high: the OR of the bits set in both `CHI_IRQ_STATUS` and `CHI_IRQ_ENABLE`. It stays high while work is owed and falls when the host has served every enabled source.
+- The bus adapter adds nothing to the contract: every register means the same on Wishbone and on AXI4-Lite. A Zynq host reaches the window through an AXI3 to AXI4-Lite converter, which splits a burst into single 32-bit beats.
 
 ## How a host attaches
 
-1. Read `MILN` in the CSR block's `ID`.
+1. Read the CSR block's `ID` at `0x000000` and refuse anything but `0x4D494C4E` (`MILN`). Read `VERSION` at `0x000004` and refuse a major (`VERSION[31:16]`) the host was not built against.
 2. Read `CHI_ID` at `0x120000`; refuse another magic or major.
 3. Read `CHI_BUILD_HI` and `CHI_BUILD_LO`; refuse an identity the host was not packaged for.
 4. Walk the directory and read `CHI_FEATURES`; refuse a missing feature the host needs.
@@ -81,7 +85,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 | `0x018` | `CHI_DIR_COUNT` | ro | Directory entries; an absent optional block keeps its entry with PRESENT = 0. |
 | `0x020` | `CHI_IRQ_STATUS` | ro | Level of each interrupt source, enabled or not. The line is the OR of the enabled bits. |
 | `0x024` | `CHI_IRQ_ENABLE` | rw | One enable per interrupt source; reset 0. |
-| `0x028` | `CHI_RELOAD` | wo | A write of reload_key requests a reload of the configuration; any other value is refused and counted in BUS_ERR. |
+| `0x028` | `CHI_RELOAD` | wo | A write of reload_key requests a reload of the configuration when CHI_FEATURES.RELOAD is 1; with RELOAD 0 the key is ignored and not counted. Any other value is refused and counted in BUS_ERR. |
 | `0x02C` | `CHI_HOST_ALIVE` | rw | The host writes a counter once per service pass; reads return the last value written. |
 | `0x030` | `CHI_HOST_AGE` | ro | Milliseconds since the last write of HOST_ALIVE, saturating; reset reads the maximum. |
 | `0x034` | `CHI_BUS_ERR` | ro | Writes the window refused, saturating: a partial byte strobe to this block, to the CSR block or to the mover (the mailbox refuses its own and counts them in its BUS_ERR), and a wrong reload key. |
@@ -111,7 +115,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 | `[5]` | `RELOAD` | the shell maps CHI_RELOAD to a reconfiguration of the device |
 | `[4]` | `PHC_HOST_ADJUST` | the host may write the PHC rate and step registers |
 | `[3]` | `PHY_PINS` | the PHY management pins of CHI_PHY are wired to the PHYs |
-| `[2]` | `ALL_FABRIC` | the image carries the all-fabric protocol processor |
+| `[2]` | `ALL_FABRIC` | the image carries the all-fabric protocol processor; the wrapper drives it as the inverse of the datapath's CTRL_SPLIT_P, so it never disagrees with VERSION's placement major |
 | `[1]` | `SW_GPTP` | the mailbox carries the software gPTP channel (mailbox contract 2.5 and later) |
 | `[0]` | `MOVER` | the record mover block is present (the soft core's DMA port; 0 on a hard core) |
 
@@ -119,7 +123,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 
 | Bits | Field | Meaning |
 |---|---|---|
-| `[19:16]` | `INTERFACES` | AVB interfaces |
+| `[18:16]` | `INTERFACES` | AVB interfaces, at most CHI_PHY_SLOTS |
 | `[15:8]` | `STREAM_OUT` | stream outputs (talker sources) |
 | `[7:0]` | `STREAM_IN` | stream inputs (listener sinks) |
 
@@ -145,17 +149,17 @@ Offsets below are from the block's base, `0x120000` in the window.
 
 | Bits | Field | Meaning |
 |---|---|---|
-| `[2]` | `PHY` | any interface's PHY interrupt level (CHI_PHY.PHY_INT) |
-| `[1]` | `CSR` | milan_csr's interrupt (its IRQ register has the detail) |
-| `[0]` | `MBX` | the mailbox's interrupt (its IRQ_STATUS has the detail) |
+| `[2]` | `PHY` | the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt |
+| `[1]` | `CSR` | milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
+| `[0]` | `MBX` | the mailbox's interrupt line (its IRQ_STATUS has the detail) |
 
 `CHI_IRQ_ENABLE` fields:
 
 | Bits | Field | Meaning |
 |---|---|---|
-| `[2]` | `PHY` | any interface's PHY interrupt level (CHI_PHY.PHY_INT) |
-| `[1]` | `CSR` | milan_csr's interrupt (its IRQ register has the detail) |
-| `[0]` | `MBX` | the mailbox's interrupt (its IRQ_STATUS has the detail) |
+| `[2]` | `PHY` | the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt |
+| `[1]` | `CSR` | milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
+| `[0]` | `MBX` | the mailbox's interrupt line (its IRQ_STATUS has the detail) |
 
 `CHI_RELOAD` fields:
 
@@ -173,13 +177,13 @@ Offsets below are from the block's base, `0x120000` in the window.
 
 | Bits | Field | Meaning |
 |---|---|---|
-| `[15:0]` | `MS` | age in ms |
+| `[15:0]` | `MS` | age in ms, saturating at 0xFFFF |
 
 `CHI_BUS_ERR` fields:
 
 | Bits | Field | Meaning |
 |---|---|---|
-| `[15:0]` | `COUNT` | refusals |
+| `[15:0]` | `COUNT` | refusals, saturating at 0xFFFF |
 
 ### Features
 
@@ -187,7 +191,7 @@ Offsets below are from the block's base, `0x120000` in the window.
 |---|---|---|---|
 | 0 | `MOVER` | `MOVER_P` | the record mover block is present (the soft core's DMA port; 0 on a hard core) |
 | 1 | `SW_GPTP` | `SW_GPTP_P` | the mailbox carries the software gPTP channel (mailbox contract 2.5 and later) |
-| 2 | `ALL_FABRIC` | `ALL_FABRIC_P` | the image carries the all-fabric protocol processor |
+| 2 | `ALL_FABRIC` | `ALL_FABRIC_P` | the image carries the all-fabric protocol processor; the wrapper drives it as the inverse of the datapath's CTRL_SPLIT_P, so it never disagrees with VERSION's placement major |
 | 3 | `PHY_PINS` | `PHY_PINS_P` | the PHY management pins of CHI_PHY are wired to the PHYs |
 | 4 | `PHC_HOST_ADJUST` | `PHC_HOST_ADJUST_P` | the host may write the PHC rate and step registers |
 | 5 | `RELOAD` | `RELOAD_P` | the shell maps CHI_RELOAD to a reconfiguration of the device |
@@ -207,18 +211,18 @@ Offsets below are from the block's base, `0x120000` in the window.
 
 | Bit | Source | From | Meaning |
 |---|---|---|---|
-| 0 | `MBX` | `MBX` | the mailbox's interrupt (its IRQ_STATUS has the detail) |
-| 1 | `CSR` | `CSR` | milan_csr's interrupt (its IRQ register has the detail) |
-| 2 | `PHY` | `PHY_PINS` | any interface's PHY interrupt level (CHI_PHY.PHY_INT) |
+| 0 | `MBX` | `MBX` | the mailbox's interrupt line (its IRQ_STATUS has the detail) |
+| 1 | `CSR` | `CSR` | milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here |
+| 2 | `PHY` | `PHY_PINS` | the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt |
 
 ### PHY pins
 
-Slot i sits at `0x040 + i * 0x4`, 4 slots (rw).
+Slot i sits at `0x040 + i * 0x4`, 8 slots (rw).
 PHY management pins of interface i. MDIO_I and PHY_INT read the pins; writes to them are ignored.
 
 | Bits | Field | Meaning |
 |---|---|---|
-| `[5]` | `PHY_INT` | the PHY's interrupt output |
+| `[5]` | `PHY_INT` | 1 while the PHY asserts its interrupt (read only); the shell inverts an active-low pin |
 | `[4]` | `PHY_RST` | 1 holds the PHY in reset |
 | `[3]` | `MDIO_I` | MDIO level read (read only) |
 | `[2]` | `MDIO_OE` | 1 drives MDIO; 0 releases it |
@@ -228,10 +232,11 @@ PHY management pins of interface i. MDIO_I and PHY_INT read the pins; writes to 
 ### Directory
 
 Entry n sits at `0x100 + n * 0x10`, room for 16; `CHI_DIR_COUNT` says how many are used. Entry n describes block n of the window table.
+`BLOCK.FEATURE` holds the `CHI_FEATURES` bit that gates the block, or `0xFF` (`CHI_FEATURE_ALWAYS`) for a block every image carries; no feature bit has that value. A host finds an optional block, and the bit that gates it, here rather than in compiled-in addresses.
 
 | Entry offset | Word | Meaning |
 |---|---|---|
-| `0x0` | `BLOCK` | Which block this entry describes, and whether the image carries it. |
+| `0x0` | `BLOCK` | Which block this entry describes, the feature bit that gates it, and whether the image carries it. |
 | `0x4` | `OFFSET` | The block's byte offset from the window base. |
 | `0x8` | `BYTES` | The block's size in bytes. |
 
@@ -240,6 +245,7 @@ Entry n sits at `0x100 + n * 0x10`, room for 16; `CHI_DIR_COUNT` says how many a
 | Bits | Field | Meaning |
 |---|---|---|
 | `[31]` | `PRESENT` | 1 when the image carries the block |
+| `[23:16]` | `FEATURE` | the CHI_FEATURES bit that gates the block, or feature_always |
 | `[15:0]` | `IDENT` | the block's ident |
 
 `OFFSET` fields:
@@ -267,15 +273,15 @@ Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.
 | `CHI_WINDOW_BYTES` | `0x200000` |
 | `CHI_ADDR_W` | `0x15` |
 | `CHI_N_BLOCKS` | `0x4` |
-| `CHI_ALWAYS` | `0x20` |
+| `CHI_FEATURE_ALWAYS` | `0xff` |
 | `CHI_BLK_CSR_IDENT` | `0x1` |
 | `CHI_BLK_CSR_OFFSET` | `0x0` |
 | `CHI_BLK_CSR_BYTES` | `0x10000` |
-| `CHI_BLK_CSR_FEATURE` | `0x20` |
+| `CHI_BLK_CSR_FEATURE` | `0xff` |
 | `CHI_BLK_MBX_IDENT` | `0x2` |
 | `CHI_BLK_MBX_OFFSET` | `0x100000` |
 | `CHI_BLK_MBX_BYTES` | `0x8000` |
-| `CHI_BLK_MBX_FEATURE` | `0x20` |
+| `CHI_BLK_MBX_FEATURE` | `0xff` |
 | `CHI_BLK_MOVER_IDENT` | `0x3` |
 | `CHI_BLK_MOVER_OFFSET` | `0x110000` |
 | `CHI_BLK_MOVER_BYTES` | `0x1000` |
@@ -283,7 +289,12 @@ Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.
 | `CHI_BLK_CHI_IDENT` | `0x4` |
 | `CHI_BLK_CHI_OFFSET` | `0x120000` |
 | `CHI_BLK_CHI_BYTES` | `0x1000` |
-| `CHI_BLK_CHI_FEATURE` | `0x20` |
+| `CHI_BLK_CHI_FEATURE` | `0xff` |
+| `CHI_CSR_ID_OFFSET` | `0x0` |
+| `CHI_CSR_ID_VALUE` | `0x4d494c4e` |
+| `CHI_CSR_VERSION_OFFSET` | `0x4` |
+| `CHI_CSR_VERSION_MAJOR_LSB` | `0x10` |
+| `CHI_CSR_VERSION_MAJOR_WIDTH` | `0x10` |
 | `CHI_BUS_WISHBONE` | `0x0` |
 | `CHI_BUS_AXI4_LITE` | `0x1` |
 | `CHI_CPU_VEXIIRISCV` | `0x0` |
@@ -326,7 +337,7 @@ Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.
 | `CHI_SHAPE_STREAM_OUT_LSB` | `0x8` |
 | `CHI_SHAPE_STREAM_OUT_WIDTH` | `0x8` |
 | `CHI_SHAPE_INTERFACES_LSB` | `0x10` |
-| `CHI_SHAPE_INTERFACES_WIDTH` | `0x4` |
+| `CHI_SHAPE_INTERFACES_WIDTH` | `0x3` |
 | `CHI_REG_BUILD_LO` | `0x10` |
 | `CHI_BUILD_LO_VALUE_LSB` | `0x0` |
 | `CHI_BUILD_LO_VALUE_WIDTH` | `0x20` |
@@ -364,7 +375,7 @@ Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.
 | `CHI_BUS_ERR_COUNT_WIDTH` | `0x10` |
 | `CHI_PHY_BASE` | `0x40` |
 | `CHI_PHY_STRIDE` | `0x4` |
-| `CHI_PHY_SLOTS` | `0x4` |
+| `CHI_PHY_SLOTS` | `0x8` |
 | `CHI_PHY_MDC_LSB` | `0x0` |
 | `CHI_PHY_MDC_WIDTH` | `0x1` |
 | `CHI_PHY_MDIO_O_LSB` | `0x1` |
@@ -383,6 +394,8 @@ Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.
 | `CHI_DIR_REG_BLOCK` | `0x0` |
 | `CHI_DIR_BLOCK_IDENT_LSB` | `0x0` |
 | `CHI_DIR_BLOCK_IDENT_WIDTH` | `0x10` |
+| `CHI_DIR_BLOCK_FEATURE_LSB` | `0x10` |
+| `CHI_DIR_BLOCK_FEATURE_WIDTH` | `0x8` |
 | `CHI_DIR_BLOCK_PRESENT_LSB` | `0x1f` |
 | `CHI_DIR_BLOCK_PRESENT_WIDTH` | `0x1` |
 | `CHI_DIR_REG_OFFSET` | `0x4` |

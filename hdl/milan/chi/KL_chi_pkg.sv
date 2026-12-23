@@ -27,31 +27,31 @@ package KL_chi_pkg;
   localparam int unsigned CHI_ADDR_W_C = 32'd21;
   //! blocks in the window, = DIR_COUNT
   localparam int unsigned CHI_N_BLOCKS_C = 32'd4;
-  //! a block's FEATURE when every image carries it
-  localparam int unsigned CHI_ALWAYS_C = 32'd32;
+  //! directory FEATURE of a block every image carries (no feature bit)
+  localparam int unsigned CHI_FEATURE_ALWAYS_C = 32'h000000FF;
   //! CSR: its ident in the directory
   localparam int unsigned CHI_BLK_CSR_IDENT_C = 32'd1;
   //! CSR: byte offset from the window base
   localparam int unsigned CHI_BLK_CSR_OFFSET_C = 32'h00000000;
   //! CSR: size in bytes
   localparam int unsigned CHI_BLK_CSR_BYTES_C = 32'h00010000;
-  //! CSR: the feature bit that says it is present, or ALWAYS
-  localparam int unsigned CHI_BLK_CSR_FEATURE_C = 32'd32;
+  //! CSR: the feature bit that says it is present, or FEATURE_ALWAYS
+  localparam int unsigned CHI_BLK_CSR_FEATURE_C = 32'd255;
   //! MBX: its ident in the directory
   localparam int unsigned CHI_BLK_MBX_IDENT_C = 32'd2;
   //! MBX: byte offset from the window base
   localparam int unsigned CHI_BLK_MBX_OFFSET_C = 32'h00100000;
   //! MBX: size in bytes
   localparam int unsigned CHI_BLK_MBX_BYTES_C = 32'h00008000;
-  //! MBX: the feature bit that says it is present, or ALWAYS
-  localparam int unsigned CHI_BLK_MBX_FEATURE_C = 32'd32;
+  //! MBX: the feature bit that says it is present, or FEATURE_ALWAYS
+  localparam int unsigned CHI_BLK_MBX_FEATURE_C = 32'd255;
   //! MOVER: its ident in the directory
   localparam int unsigned CHI_BLK_MOVER_IDENT_C = 32'd3;
   //! MOVER: byte offset from the window base
   localparam int unsigned CHI_BLK_MOVER_OFFSET_C = 32'h00110000;
   //! MOVER: size in bytes
   localparam int unsigned CHI_BLK_MOVER_BYTES_C = 32'h00001000;
-  //! MOVER: the feature bit that says it is present, or ALWAYS
+  //! MOVER: the feature bit that says it is present, or FEATURE_ALWAYS
   localparam int unsigned CHI_BLK_MOVER_FEATURE_C = 32'd0;
   //! CHI: its ident in the directory
   localparam int unsigned CHI_BLK_CHI_IDENT_C = 32'd4;
@@ -59,8 +59,18 @@ package KL_chi_pkg;
   localparam int unsigned CHI_BLK_CHI_OFFSET_C = 32'h00120000;
   //! CHI: size in bytes
   localparam int unsigned CHI_BLK_CHI_BYTES_C = 32'h00001000;
-  //! CHI: the feature bit that says it is present, or ALWAYS
-  localparam int unsigned CHI_BLK_CHI_FEATURE_C = 32'd32;
+  //! CHI: the feature bit that says it is present, or FEATURE_ALWAYS
+  localparam int unsigned CHI_BLK_CHI_FEATURE_C = 32'd255;
+  //! CSR block: ID register offset
+  localparam int unsigned CHI_CSR_ID_OFFSET_C = 32'h00000000;
+  //! CSR block: ID value ("MILN")
+  localparam int unsigned CHI_CSR_ID_VALUE_C = 32'h4D494C4E;
+  //! CSR block: VERSION register offset
+  localparam int unsigned CHI_CSR_VERSION_OFFSET_C = 32'h00000004;
+  //! CSR block: VERSION major (lsb)
+  localparam int unsigned CHI_CSR_VERSION_MAJOR_LSB_C = 32'd16;
+  //! CSR block: VERSION major width
+  localparam int unsigned CHI_CSR_VERSION_MAJOR_WIDTH_C = 32'd16;
   //! BUS: Wishbone B4 classic
   localparam int unsigned CHI_BUS_WISHBONE_C = 32'd0;
   //! BUS: AMBA AXI4-Lite
@@ -109,7 +119,7 @@ package KL_chi_pkg;
   localparam int unsigned CHI_FEATURES_SW_GPTP_LSB_C = 32'd1;
   //! FEATURES.SW_GPTP width
   localparam int unsigned CHI_FEATURES_SW_GPTP_WIDTH_C = 32'd1;
-  //! FEATURES.ALL_FABRIC: the image carries the all-fabric protocol processor (lsb)
+  //! FEATURES.ALL_FABRIC: the image carries the all-fabric protocol processor; the wrapper drives it as the inverse of the datapath's CTRL_SPLIT_P, so it never disagrees with VERSION's placement major (lsb)
   localparam int unsigned CHI_FEATURES_ALL_FABRIC_LSB_C = 32'd2;
   //! FEATURES.ALL_FABRIC width
   localparam int unsigned CHI_FEATURES_ALL_FABRIC_WIDTH_C = 32'd1;
@@ -143,10 +153,10 @@ package KL_chi_pkg;
   localparam int unsigned CHI_SHAPE_STREAM_OUT_LSB_C = 32'd8;
   //! SHAPE.STREAM_OUT width
   localparam int unsigned CHI_SHAPE_STREAM_OUT_WIDTH_C = 32'd8;
-  //! SHAPE.INTERFACES: AVB interfaces (lsb)
+  //! SHAPE.INTERFACES: AVB interfaces, at most CHI_PHY_SLOTS (lsb)
   localparam int unsigned CHI_SHAPE_INTERFACES_LSB_C = 32'd16;
   //! SHAPE.INTERFACES width
-  localparam int unsigned CHI_SHAPE_INTERFACES_WIDTH_C = 32'd4;
+  localparam int unsigned CHI_SHAPE_INTERFACES_WIDTH_C = 32'd3;
   //! BUILD_LO (ro): Image identity [31:0], computed by the builder for the bitstream and descriptor image pair.
   localparam int unsigned CHI_REG_BUILD_LO_C = 32'h00000010;
   //! BUILD_LO.VALUE: identity[31:0] (lsb)
@@ -167,33 +177,33 @@ package KL_chi_pkg;
   localparam int unsigned CHI_DIR_COUNT_COUNT_WIDTH_C = 32'd8;
   //! IRQ_STATUS (ro): Level of each interrupt source, enabled or not. The line is the OR of the enabled bits.
   localparam int unsigned CHI_REG_IRQ_STATUS_C = 32'h00000020;
-  //! IRQ_STATUS.MBX: the mailbox's interrupt (its IRQ_STATUS has the detail) (lsb)
+  //! IRQ_STATUS.MBX: the mailbox's interrupt line (its IRQ_STATUS has the detail) (lsb)
   localparam int unsigned CHI_IRQ_STATUS_MBX_LSB_C = 32'd0;
   //! IRQ_STATUS.MBX width
   localparam int unsigned CHI_IRQ_STATUS_MBX_WIDTH_C = 32'd1;
-  //! IRQ_STATUS.CSR: milan_csr's interrupt (its IRQ register has the detail) (lsb)
+  //! IRQ_STATUS.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb)
   localparam int unsigned CHI_IRQ_STATUS_CSR_LSB_C = 32'd1;
   //! IRQ_STATUS.CSR width
   localparam int unsigned CHI_IRQ_STATUS_CSR_WIDTH_C = 32'd1;
-  //! IRQ_STATUS.PHY: any interface's PHY interrupt level (CHI_PHY.PHY_INT) (lsb)
+  //! IRQ_STATUS.PHY: the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt (lsb)
   localparam int unsigned CHI_IRQ_STATUS_PHY_LSB_C = 32'd2;
   //! IRQ_STATUS.PHY width
   localparam int unsigned CHI_IRQ_STATUS_PHY_WIDTH_C = 32'd1;
   //! IRQ_ENABLE (rw): One enable per interrupt source; reset 0.
   localparam int unsigned CHI_REG_IRQ_ENABLE_C = 32'h00000024;
-  //! IRQ_ENABLE.MBX: the mailbox's interrupt (its IRQ_STATUS has the detail) (lsb)
+  //! IRQ_ENABLE.MBX: the mailbox's interrupt line (its IRQ_STATUS has the detail) (lsb)
   localparam int unsigned CHI_IRQ_ENABLE_MBX_LSB_C = 32'd0;
   //! IRQ_ENABLE.MBX width
   localparam int unsigned CHI_IRQ_ENABLE_MBX_WIDTH_C = 32'd1;
-  //! IRQ_ENABLE.CSR: milan_csr's interrupt (its IRQ register has the detail) (lsb)
+  //! IRQ_ENABLE.CSR: milan_csr's interrupt line, the OR of its IRQ_STATUS and IRQ_MASK; IRQ_MASK resets to 0, so a host enables the CSR sources it wants there as well as here (lsb)
   localparam int unsigned CHI_IRQ_ENABLE_CSR_LSB_C = 32'd1;
   //! IRQ_ENABLE.CSR width
   localparam int unsigned CHI_IRQ_ENABLE_CSR_WIDTH_C = 32'd1;
-  //! IRQ_ENABLE.PHY: any interface's PHY interrupt level (CHI_PHY.PHY_INT) (lsb)
+  //! IRQ_ENABLE.PHY: the OR over the interfaces of CHI_PHY.PHY_INT, the asserted state of each PHY's interrupt (lsb)
   localparam int unsigned CHI_IRQ_ENABLE_PHY_LSB_C = 32'd2;
   //! IRQ_ENABLE.PHY width
   localparam int unsigned CHI_IRQ_ENABLE_PHY_WIDTH_C = 32'd1;
-  //! RELOAD (wo): A write of reload_key requests a reload of the configuration; any other value is refused and counted in BUS_ERR.
+  //! RELOAD (wo): A write of reload_key requests a reload of the configuration when CHI_FEATURES.RELOAD is 1; with RELOAD 0 the key is ignored and not counted. Any other value is refused and counted in BUS_ERR.
   localparam int unsigned CHI_REG_RELOAD_C = 32'h00000028;
   //! RELOAD.KEY: must be reload_key (lsb)
   localparam int unsigned CHI_RELOAD_KEY_LSB_C = 32'd0;
@@ -207,13 +217,13 @@ package KL_chi_pkg;
   localparam int unsigned CHI_HOST_ALIVE_COUNT_WIDTH_C = 32'd32;
   //! HOST_AGE (ro): Milliseconds since the last write of HOST_ALIVE, saturating; reset reads the maximum.
   localparam int unsigned CHI_REG_HOST_AGE_C = 32'h00000030;
-  //! HOST_AGE.MS: age in ms (lsb)
+  //! HOST_AGE.MS: age in ms, saturating at 0xFFFF (lsb)
   localparam int unsigned CHI_HOST_AGE_MS_LSB_C = 32'd0;
   //! HOST_AGE.MS width
   localparam int unsigned CHI_HOST_AGE_MS_WIDTH_C = 32'd16;
   //! BUS_ERR (ro): Writes the window refused, saturating: a partial byte strobe to this block, to the CSR block or to the mover (the mailbox refuses its own and counts them in its BUS_ERR), and a wrong reload key.
   localparam int unsigned CHI_REG_BUS_ERR_C = 32'h00000034;
-  //! BUS_ERR.COUNT: refusals (lsb)
+  //! BUS_ERR.COUNT: refusals, saturating at 0xFFFF (lsb)
   localparam int unsigned CHI_BUS_ERR_COUNT_LSB_C = 32'd0;
   //! BUS_ERR.COUNT width
   localparam int unsigned CHI_BUS_ERR_COUNT_WIDTH_C = 32'd16;
@@ -222,7 +232,7 @@ package KL_chi_pkg;
   //! bytes per PHY pin slot
   localparam int unsigned CHI_PHY_STRIDE_C = 32'h00000004;
   //! PHY pin slots, one per possible interface
-  localparam int unsigned CHI_PHY_SLOTS_C = 32'd4;
+  localparam int unsigned CHI_PHY_SLOTS_C = 32'd8;
   //! PHY.MDC: MDC level driven (lsb)
   localparam int unsigned CHI_PHY_MDC_LSB_C = 32'd0;
   //! PHY.MDC width
@@ -243,7 +253,7 @@ package KL_chi_pkg;
   localparam int unsigned CHI_PHY_PHY_RST_LSB_C = 32'd4;
   //! PHY.PHY_RST width
   localparam int unsigned CHI_PHY_PHY_RST_WIDTH_C = 32'd1;
-  //! PHY.PHY_INT: the PHY's interrupt output (lsb)
+  //! PHY.PHY_INT: 1 while the PHY asserts its interrupt (read only); the shell inverts an active-low pin (lsb)
   localparam int unsigned CHI_PHY_PHY_INT_LSB_C = 32'd5;
   //! PHY.PHY_INT width
   localparam int unsigned CHI_PHY_PHY_INT_WIDTH_C = 32'd1;
@@ -253,12 +263,16 @@ package KL_chi_pkg;
   localparam int unsigned CHI_DIR_STRIDE_C = 32'h00000010;
   //! directory entries the block has room for
   localparam int unsigned CHI_DIR_ENTRIES_C = 32'd16;
-  //! entry word BLOCK: Which block this entry describes, and whether the image carries it.
+  //! entry word BLOCK: Which block this entry describes, the feature bit that gates it, and whether the image carries it.
   localparam int unsigned CHI_DIR_REG_BLOCK_C = 32'h00000000;
   //! DIR BLOCK.IDENT: the block's ident (lsb)
   localparam int unsigned CHI_DIR_BLOCK_IDENT_LSB_C = 32'd0;
   //! DIR BLOCK.IDENT width
   localparam int unsigned CHI_DIR_BLOCK_IDENT_WIDTH_C = 32'd16;
+  //! DIR BLOCK.FEATURE: the CHI_FEATURES bit that gates the block, or feature_always (lsb)
+  localparam int unsigned CHI_DIR_BLOCK_FEATURE_LSB_C = 32'd16;
+  //! DIR BLOCK.FEATURE width
+  localparam int unsigned CHI_DIR_BLOCK_FEATURE_WIDTH_C = 32'd8;
   //! DIR BLOCK.PRESENT: 1 when the image carries the block (lsb)
   localparam int unsigned CHI_DIR_BLOCK_PRESENT_LSB_C = 32'd31;
   //! DIR BLOCK.PRESENT width

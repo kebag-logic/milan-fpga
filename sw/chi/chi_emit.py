@@ -10,7 +10,10 @@ never the numbers again, so a table cannot disagree with the constant it lists.
 
 from __future__ import annotations
 
-from chi_model import ALWAYS, DISCOVERY_BLOCK, Constant, Contract, Field, Register, constants, tables
+from pathlib import Path
+
+from chi_model import (ALWAYS, DISCOVERY_BLOCK, MAILBOX_BLOCK, ORIGIN_BLOCK, Constant, Contract, Field, Register,
+                       constants, tables)
 
 SOURCE = "sw/chi/chi.yaml"
 GENERATOR = "sw/chi/gen_chi.py"
@@ -110,54 +113,68 @@ def _registers_section(regs: tuple[Register, ...]) -> list[str]:
 
 
 def _window_section(contract: Contract) -> list[str]:
-    """The window layout table."""
+    """The window layout table and what it keeps of today's map."""
     out = ["## The window", "",
            f"One host maps `0x{contract.window_bytes:X}` bytes. Each block is a power of two in bytes and",
-           "aligned to its size. An address no block covers reads 0 and a write to it is ignored.",
-           "The block documents: [REGISTER_MAP.md](REGISTER_MAP.md) for the CSR block and",
-           "[MAILBOX_CONTRACT.md](MAILBOX_CONTRACT.md) for the mailbox.", "",
-           "| Offset | Bytes | Block | Ident | Present | Contents |", "|---|---|---|---|---|---|"]
+           "aligned to its size; the bus rules below say what an address no block covers does.", "",
+           "| Offset | Bytes | Block | Ident | Present | Contents | Registers |", "|---|---|---|---|---|---|---|"]
     for b in contract.blocks:
         present = "always" if b.present == ALWAYS else f"when `CHI_FEATURES.{b.present}` is 1"
-        out.append(f"| `0x{b.offset:06X}` | `0x{b.size:X}` | `{b.name}` | {b.ident} | {present} | {b.doc} |")
-    out += ["", "The CSR block and the mailbox keep the distance the soft-core SoC maps them at today, so",
-            "the soft-core firmware keeps every address it has. `gen_chi.py --check` compares that distance",
-            "and the CSR block's size with `sw/litex/milan_soc.py`.", ""]
+        out.append(f"| `0x{b.offset:06X}` | `0x{b.size:X}` | `{b.name}` | {b.ident} | {present} | {b.doc} "
+                   f"| [`{Path(b.reference).name}`](../../{b.reference}) |")
+    out += ["", f"The `{ORIGIN_BLOCK}` block sits at the window's origin and the `{MAILBOX_BLOCK}` block at the",
+            "distance the soft-core SoC maps it from the CSR block today, so firmware that reaches those two",
+            "blocks keeps its addresses. `gen_chi.py --check` compares both, and the CSR block's size, with",
+            "`sw/litex/milan_soc.py`. Two parts do move: the record mover's registers leave the SoC's own",
+            "register bank for the `MOVER` block, and the PHY pins of `CHI_PHY` have this contract's layout,",
+            "not that of today's MDIO register pair (`sw/firmware/ctrl/plat/ctrl_plat_phy.h`). Both are",
+            "translated when the soft-core SoC moves onto the wrapper (#1097).", ""]
     return out
 
 
+def _attach_section(contract: Contract) -> list[str]:
+    """The order a host attaches in, every address derived from the contract."""
+    csr = contract.csr_identity
+    chi_id = _chi_offset(contract) + _register(contract, "ID").offset
+    major = f"[{csr.major_lsb + csr.major_width - 1}:{csr.major_lsb}]"
+    return ["## How a host attaches", "",
+            f"1. Read the CSR block's `ID` at `0x{csr.id_offset:06X}` and refuse anything but "
+            f"`0x{csr.id_value:08X}` (`MILN`). Read `VERSION` at `0x{csr.version_offset:06X}` and refuse a "
+            f"major (`VERSION{major}`) the host was not built against.",
+            f"2. Read `CHI_ID` at `0x{chi_id:06X}`; refuse another magic or major.",
+            "3. Read `CHI_BUILD_HI` and `CHI_BUILD_LO`; refuse an identity the host was not packaged for.",
+            "4. Walk the directory and read `CHI_FEATURES`; refuse a missing feature the host needs.",
+            "5. Open the mailbox (its own `ID` check), then enable the interrupt sources it serves.", ""]
+
+
 def _rules_section(contract: Contract) -> list[str]:
-    """The version rule, the bus rules and the attach order, stated once."""
+    """The version rule and the bus rules, stated once."""
+    csr = contract.csr_identity
+    mbx_id = contract.mailbox_id
+    chi_id = _register(contract, "ID")
     return [
         "## Versions", "",
-        "Three words carry a version, each under the same rule:", "",
+        "Three words carry a version:", "",
         "| Word | Where | Covers |", "|---|---|---|",
-        "| `VERSION` | CSR block, offset `0x004` | the gateware and the entity's firmware string |",
-        "| `ID` | mailbox, offset `0x000` | rings, events, filter, publication and face blocks |",
-        f"| `CHI_ID` | {DISCOVERY_BLOCK} block, offset `0x000` | this window's layout, the directory and the "
-        f"{DISCOVERY_BLOCK} block (this page: {contract.major}.{contract.minor}) |", "",
+        f"| `VERSION` | CSR block, offset `0x{csr.version_offset:03X}` | the gateware and the entity's firmware "
+        "string |",
+        f"| `ID` | mailbox, offset `0x{mbx_id.offset:03X}` | rings, events, filter, publication and face blocks |",
+        f"| `CHI_ID` | {DISCOVERY_BLOCK} block, offset `0x{chi_id.offset:03X}` | this window's layout, the "
+        f"directory and the {DISCOVERY_BLOCK} block (this page: {contract.major}.{contract.minor}) |", "",
         "A change that moves or resizes a block, a register or a field raises the major, and so does",
         "one that narrows what a field may hold. A change that only adds raises the minor. A host",
-        "refuses a major it was not built against. A block's version lives in its own identity word;",
-        "the directory does not repeat it.", "",
+        "refuses a major it was not built against. `CHI_ID` and the mailbox's `ID` follow this rule as",
+        "stated. The CSR block's `VERSION` major also names the control placement (2 all-fabric,",
+        "3 split), so two majors are current at once, and its minor is one flat revision that does not",
+        "restart at a new major. A block's version lives in its own identity word; the directory does",
+        "not repeat it.", "",
         "## Bus rules", "",
-        "- Every access is 32 bits wide and word aligned. A write with a partial byte strobe is",
-        "  refused and counted. The mailbox refuses its own and counts them in its `BUS_ERR`. For",
-        "  every other block the window's decode refuses it and counts it in `CHI_BUS_ERR`: the CSR",
-        "  block's own slave ignores byte strobes, so without the decode a partial write would land.",
-        "- The window runs on one clock, the control clock; `CHI_HOST.CTRL_MHZ` says which. Crossings",
-        "  to the datapath clock stay inside the fabric.",
-        "- One interrupt line, level, active while work is owed: the OR of the bits set in both",
-        "  `CHI_IRQ_STATUS` and `CHI_IRQ_ENABLE`. A host that serves every source sees it fall.",
-        "- The bus adapter adds nothing to the contract: every register means the same on Wishbone",
-        "  and on AXI4-Lite.", "",
-        "## How a host attaches", "",
-        "1. Read `MILN` in the CSR block's `ID`.",
-        f"2. Read `CHI_ID` at `0x{_chi_offset(contract):06X}`; refuse another magic or major.",
-        "3. Read `CHI_BUILD_HI` and `CHI_BUILD_LO`; refuse an identity the host was not packaged for.",
-        "4. Walk the directory and read `CHI_FEATURES`; refuse a missing feature the host needs.",
-        "5. Open the mailbox (its own `ID` check), then enable the interrupt sources it serves.", "",
-    ]
+    ] + [f"- {text}" for _, text in contract.bus_rules] + [""]
+
+
+def _register(contract: Contract, name: str) -> Register:
+    """One register of the discovery block, by name."""
+    return next(r for r in contract.registers if r.name == name)
 
 
 def _chi_offset(contract: Contract) -> int:
@@ -184,7 +201,11 @@ def _block_sections(contract: Contract) -> list[str]:
             f"{phy.doc}", ""] + _field_table(phy.registers[0].fields)
     out += ["### Directory", "",
             f"Entry n sits at `0x{directory.base:03X} + n * 0x{directory.stride:X}`, room for {directory.count}; "
-            "`CHI_DIR_COUNT` says how many are used. Entry n describes block n of the window table.", "",
+            "`CHI_DIR_COUNT` says how many are used. Entry n describes block n of the window table.",
+            f"`BLOCK.FEATURE` holds the `CHI_FEATURES` bit that gates the block, or "
+            f"`0x{contract.feature_always:X}` (`CHI_FEATURE_ALWAYS`) for a block every image carries; no feature "
+            "bit has that value. A host finds an optional block, and the bit that gates it, here rather than in "
+            "compiled-in addresses.", "",
             "| Entry offset | Word | Meaning |", "|---|---|---|"]
     out += [f"| `0x{r.offset:X}` | `{r.name}` | {r.doc} |" for r in directory.registers]
     out.append("")
@@ -204,7 +225,8 @@ def emit_doc(contract: Contract) -> str:
              f"Source: [`{SOURCE}`](../../{SOURCE}).",
              f"Outputs: [`{SV_PACKAGE}`](../../{SV_PACKAGE}), [`{C_HEADER}`](../../{C_HEADER}) and this page.",
              f"Regenerate with `python3 {GENERATOR} --write`; `--check --crosscheck` fails on drift.", ""]
-    lines += _window_section(contract) + _rules_section(contract) + _block_sections(contract)
+    lines += (_window_section(contract) + _rules_section(contract) + _attach_section(contract)
+              + _block_sections(contract))
     lines += ["## Constants", "",
               "Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.", "",
               "| Constant | Value |", "|---|---|"]
