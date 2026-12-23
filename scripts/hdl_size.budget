@@ -1,0 +1,70 @@
+# HDL size ratchet: what each hand-written hdl/ file breaks today. EVERY NUMBER MAY ONLY GO DOWN.
+# Limits and metrics: scripts/hdl_size_ratchet.py. Rewrite with --write-budget, which refuses
+# to raise a number; a new entry needs a reason after '#'.
+hdl/common/KL_link_guard.sv  deep_blocks=1 long_banners=1
+hdl/common/cdc_handshake.sv  unnamed_blocks=4
+hdl/common/cdc_pulse.sv  unnamed_blocks=2
+hdl/common/csr/milan_csr.sv  lines=3244 long_blocks=3 deep_blocks=3 wide_modules=1 long_banners=1
+hdl/common/eth_event_counter/KL_mac_rmon_events.sv  long_banners=1
+hdl/common/eth_event_counter/ethernet_events.sv  long_banners=1
+hdl/ieee1722/aaf/KL_aaf_latency_tap_bank.sv  long_banners=1
+hdl/ieee1722/aaf/KL_aaf_latency_taps.sv  deep_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_aaf_packetizer.sv  lines=829 long_blocks=1 deep_blocks=1 unnamed_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  lines=731 long_blocks=1 deep_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_aes3_rx.sv  long_blocks=1 deep_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_aes3_tx.sv  long_banners=1
+hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=1528 long_blocks=1 deep_blocks=1 long_banners=3
+hdl/ieee1722/aaf/KL_chan_map_render.sv  long_banners=1
+hdl/ieee1722/aaf/KL_i2s_feed_mux.sv  long_banners=1
+hdl/ieee1722/aaf/KL_i2s_playback.sv  long_banners=1
+hdl/ieee1722/aaf/KL_lat_history_ring.sv  deep_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_pair_blend.sv  long_banners=1
+hdl/ieee1722/aaf/KL_pair_zero_fill.sv  long_banners=1
+hdl/ieee1722/aaf/KL_pcm_lpf.sv  long_banners=1
+hdl/ieee1722/aaf/KL_render_queue.sv  lines=1140 deep_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_tdm_capture.sv  long_banners=1
+hdl/ieee1722/aaf/KL_tdm_capture_master.sv  unnamed_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_tdm_render.sv  long_banners=1
+hdl/ieee1722/aaf/KL_tdm_render_master.sv  unnamed_blocks=1 long_banners=1
+hdl/ieee1722/aaf/KL_tone_gen.sv  long_banners=1
+hdl/ieee1722/aaf/aaf_talker_i2s.sv  unnamed_blocks=5
+hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  long_blocks=1 deep_blocks=1 long_banners=1
+hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  lines=1373 long_blocks=2 deep_blocks=1 unnamed_blocks=1 long_banners=1
+hdl/ieee1722/avtp/KL_media_clock_restart.sv  long_banners=1
+hdl/ieee1722/avtp/KL_stream_table.sv  long_banners=1
+hdl/ieee1722/avtp/KL_talker_diag_ctx.sv  long_banners=1
+hdl/ieee1722/avtp/avtp_stream_parser.sv  unnamed_blocks=1 long_banners=1
+hdl/ieee1722/crf/KL_aaf_clock_meter.sv  lines=613 long_blocks=1 long_banners=1
+hdl/ieee1722/crf/KL_crf_rx.sv  lines=738 long_blocks=1 long_banners=1
+hdl/ieee1722/crf/KL_crf_tx.sv  unnamed_blocks=1 long_banners=1
+hdl/ieee1722/crf/KL_media_domain_event.sv  long_banners=1
+hdl/ieee1722/crf/KL_media_grid_align.sv  long_banners=1
+hdl/ieee1722/crf/KL_media_nco.sv  long_banners=1
+hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  lines=1406 long_blocks=1 deep_blocks=2 long_banners=1
+hdl/ieee1722/crf/KL_mtt_round.sv  long_banners=1
+hdl/ieee1722/maap/KL_maap.sv  long_blocks=1 deep_blocks=1 long_banners=1
+hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1 long_banners=1
+hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv  long_banners=1
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=1114 unnamed_blocks=6 wide_modules=1 long_banners=1
+hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=987 long_blocks=1 long_banners=1
+hdl/ieee8021as/gptp_plane/KL_gptp_txticket.sv  long_banners=1
+hdl/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv  long_banners=1
+hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  long_banners=1
+hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv  deep_blocks=1 long_banners=1
+hdl/ieee8021as/ptp_timestamp/timestamp_counter.sv  long_banners=1
+hdl/ieee8021q/filtering/rx_mac_filter.sv  long_banners=1
+hdl/ieee8021q/ts/credit_based_shaper.sv  long_banners=1
+hdl/ieee8021q/ts/traffic_class_map.sv  long_banners=1
+hdl/ieee8021q/ts/traffic_classifier.sv  long_banners=1
+hdl/ieee8021q/ts/traffic_queues.sv  unnamed_blocks=1
+hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2 long_banners=1
+hdl/milan/KL_ctrl_split.sv  long_banners=1
+hdl/milan/KL_nvm_backend.sv  lines=1148 long_blocks=1 deep_blocks=1 unnamed_blocks=11 long_banners=1
+hdl/milan/KL_pp_maap_shim.sv  long_banners=1
+hdl/milan/KL_pp_shadow.sv  lines=1679 unnamed_blocks=9 wide_modules=1 long_banners=1
+hdl/milan/KL_reboot_ctrl.sv  long_banners=1
+hdl/milan/mailbox/KL_mbx_cdc.sv  wide_modules=1 long_banners=1
+hdl/milan/mailbox/KL_mbx_dma.sv  long_blocks=1 deep_blocks=1 wide_modules=1 long_banners=1
+hdl/milan/mailbox/KL_mbx_evt.sv  long_banners=1
+hdl/milan/mailbox/KL_mbx_rx.sv  lines=807 long_blocks=1 long_banners=1
+hdl/milan/milan_datapath.sv  lines=10491 long_blocks=3 deep_blocks=2 unnamed_blocks=5 wide_modules=1 long_banners=1
