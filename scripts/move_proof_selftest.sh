@@ -5,10 +5,12 @@
 # move_proof_selftest.sh - the arms that show scripts/move_proof.sh, scripts/move_proof_shapes.sh and
 # scripts/comment_proof.sh refuse what they must. docs/testing/MOVE_PROOF.md lists what each arm plants.
 #
-#   scripts/move_proof_selftest.sh            # the small fixtures, the planted tool faults, the shape table
-#   scripts/move_proof_selftest.sh --heavy    # and the P1 move on the real datapath (minutes per arm)
+#   TMPDIR=/a/disk scripts/move_proof_selftest.sh            # the small fixtures, tool faults, shape table
+#   TMPDIR=/a/disk scripts/move_proof_selftest.sh --heavy    # and the P1 move on the real datapath
 #
-# One line per arm, then `move_proof self-test: N/M arms passed`. Exit 0 when every arm passed.
+# The scratch directory is made under $TMPDIR (default /tmp); --heavy copies the whole checkout there,
+# several gigabytes, so point TMPDIR at a disk when /tmp is memory. One line per arm, then
+# `move_proof self-test: N/M arms passed`. Exit 0 when every arm passed.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -58,9 +60,32 @@ check_fixture() {  # <case dir> <arm name> [extra tool arguments...]: status and
 small_fixtures() {
   local dir
   echo "== small fixtures (scripts/proof_fixtures/move)"
+  fixtures_regenerate
   for dir in "$FIXTURES"/*/; do
     check_fixture "${dir%/}" "$(basename "$dir"): $(sed -n '1s/^# //p' "$dir/expect")"
   done
+}
+
+tree_listing() {  # <dir>: every path under it with its type and whether it is executable, gate.sh left out
+  (cd "$1" && find . -path ./gate.sh -prune -o \( -printf '%p %y ' -a \( -perm -u+x -printf 'x\n' -o -printf '-\n' \) \) \
+    | sort)
+}
+
+fixtures_regenerate() {  # the committed cases are exactly what make_move_fixtures.py writes from its modules
+  local fresh="$SCRATCH/fixtures"
+  local name="the committed fixtures are what scripts/proof_fixtures/make_move_fixtures.py writes"
+  rm -rf "$fresh"
+  mkdir -p "$fresh"
+  cp "$FIXTURES/gate.sh" "$fresh/"
+  if ! python3 -I "$HERE/proof_fixtures/make_move_fixtures.py" "$fresh" > "$SCRATCH/regenerate.out" 2>&1; then
+    arm "$name" 1 "the generator failed: $(tail -n 1 "$SCRATCH/regenerate.out")"
+  elif ! diff -r --no-dereference "$FIXTURES" "$fresh" > "$SCRATCH/regenerate.diff" 2>&1; then
+    arm "$name" 1 "$(head -n 2 "$SCRATCH/regenerate.diff" | tr '\n' ' ')"
+  elif ! diff <(tree_listing "$FIXTURES") <(tree_listing "$fresh") > "$SCRATCH/regenerate.diff"; then
+    arm "$name" 1 "types or modes differ: $(head -n 2 "$SCRATCH/regenerate.diff" | tr '\n' ' ')"
+  else
+    arm "$name" 0
+  fi
 }
 
 # ---- planted tool faults: a stand-in on PATH in front of the real tool -------------------------------
@@ -80,6 +105,34 @@ with_shims() {  # <arm name> <wanted status> <wanted text> [extra tool arguments
     arm "$name" 1 "exit $LAST_STATUS, wanted $want_status and '$want_text': $(tail -n 1 "$SCRATCH/last.out")"
   fi
   rm -f "$SHIMS"/*
+}
+
+path_without() {  # <tool>: print a PATH on which the tool is missing and every other command is found
+  local dir entry mirror="$SCRATCH/without_$1" path="" dirs=()
+  rm -rf "$mirror"
+  mkdir -p "$mirror"
+  IFS=: read -r -a dirs <<< "$PATH"
+  for dir in "${dirs[@]}"; do
+    if [ -e "$dir/$1" ]; then
+      for entry in "$dir"/*; do
+        [ "${entry##*/}" = "$1" ] || [ -e "$mirror/${entry##*/}" ] || ln -s "$entry" "$mirror/"
+      done
+    else
+      path+="$dir:"
+    fi
+  done
+  printf '%s\n' "$mirror:${path%:}"
+}
+
+missing_tool() {  # <tool>: the tool absent from PATH is a tool failure that names it
+  local without
+  without="$(path_without "$1")"
+  PATH="$without" run_fixture "$FIXTURES/ok"
+  if [ "$LAST_STATUS" = 3 ] && grep -qF "stage 0: no $1 on PATH" "$SCRATCH/last.out"; then
+    arm "no $1 on PATH is a tool failure that says so (stage 0)" 0
+  else
+    arm "no $1 on PATH is a tool failure that says so (stage 0)" 1 "exit $LAST_STATUS: $(tail -n 1 "$SCRATCH/last.out")"
+  fi
 }
 
 two_sv2v_pins() {  # a copy of the tool beside a workflow whose sv2v steps disagree
@@ -103,6 +156,8 @@ planted_faults() {
   echo "== planted tool faults"
   shim sv2v 'echo "sv2v v0.0.0"'
   with_shims "a converter at another version is refused (stage 0)" 2 "stage 0: sv2v"
+  missing_tool yosys
+  missing_tool sv2v
   two_sv2v_pins
   shim yosys "case \"\$*\" in *solve.ys*) kill -9 \$\$ ;; esac; exec $real_yosys \"\$@\""
   with_shims "a solver killed mid-run is a tool failure, never a pass" 3 "stage 9"
@@ -151,40 +206,56 @@ tool_mutant() {  # <arm name> <file under scripts/> <sed expression> <case> <sta
 
 tool_mutants() {
   echo "== tool mutants (each line removed; its counterexample must then get through)"
-  tool_mutant "N1: without the keep line h5c is PROVEN" move_proof/preconditions.ys '/^setattr -set keep 1/d' h5c 0
-  tool_mutant "B2: without check -assert h3b is PROVEN" move_proof/preconditions.ys '/^check -assert$/d' h3b 0
-  tool_mutant "M2: without the init line h7 is PROVEN" move_proof/preconditions.ys '/a:init %i$/d' h7 0
-  tool_mutant "M1: without -undef h2 is PROVEN" move_proof/solve.ys 's/^equiv_simple -undef /equiv_simple /' h2 0
-  tool_mutant "B1: with equiv_induct added h1b is PROVEN" move_proof/solve.ys \
+  tool_mutant "without the keep line h5c is PROVEN" move_proof/preconditions.ys '/^setattr -set keep 1/d' h5c 0
+  tool_mutant "without check -assert h3b is PROVEN" move_proof/preconditions.ys '/^check -assert$/d' h3b 0
+  tool_mutant "without the init line h7 is PROVEN" move_proof/preconditions.ys '/a:init %i$/d' h7 0
+  tool_mutant "without -undef h2 is PROVEN" move_proof/solve.ys 's/^equiv_simple -undef /equiv_simple /' h2 0
+  tool_mutant "with equiv_induct added h1b is PROVEN" move_proof/solve.ys \
     's/^equiv_simple -undef -ignore-unknown-cells$/&\nequiv_induct/' h1b 0
-  tool_mutant "M3: without the pairing assertion h5 is PROVEN" move_proof/pair.ys '/c:\*_gold/d' h5 0
-  tool_mutant "minor 3: without the minimum-count line an empty compare is PROVEN" move_proof/pair.ys \
+  tool_mutant "without the pairing assertion h5 is PROVEN" move_proof/pair.ys '/c:\*_gold/d' h5 0
+  tool_mutant "without the minimum-count line an empty compare is PROVEN" move_proof/pair.ys \
     '/^select -assert-min 1/d' nothing 0
-  tool_mutant "r3 M1: without opt_clean after the hide line h1bok is not proven" move_proof.sh \
+  tool_mutant "without opt_clean after the hide line h1bok is not proven" move_proof.sh \
     's/w:\$INSTANCE\.\*; opt_clean;/w:$INSTANCE.*;/' h1bok 1
   tool_mutant "MEMID: without setting it a correct memory move is refused" move_proof.sh \
     's/setparam -set MEMID "\\\\%s" t:\$mem_v2 c:%s %%i/# %s %s/' memory 2
-  tool_mutant "M6: without the input compare a changed ROM image is PROVEN" move_proof.sh \
+  tool_mutant "without the input compare a changed ROM image is PROVEN" move_proof.sh \
     's/^  \[ "\$1" = base \] || compare_inputs "\$1"$/  :/' rom_differs 0
+  tool_mutant "without resolving each path, an image read as modules/../rom.hex is PROVEN" move_proof.sh \
+    's#^    \[ -n "\$file" \] || continue$#&; case "$file" in modules/*) continue ;; esac#' rom_alias 0
+  tool_mutant "without the high-impedance check, a parent releasing its output in reset is PROVEN" move_proof.sh \
+    '/^  refuse_high_impedance "\$1"$/d' z_parent 0
+  tool_mutant "without the reverse verdict, an x reset turned into 0 is PROVEN" move_proof.sh \
+    '/^  verdict reverse "reverse: "$/d' x_reset 0
+  tool_mutant "with the header put in before the records are compared, a changed record is PROVEN" move_proof.sh \
+    's#^compare_records() {.*#&\n  apply_header "$WORK/base"; apply_header "$WORK/head"#' record_header 0
+  tool_mutant "without the line contexts, a line that left its conditional is PROVEN" move_proof.sh \
+    's#awk -f "\$FIXED_SCRIPTS/line_context.awk" "\$1"#sed "s/^/-\\t/" "$1"#' sim_context 0
+  tool_mutant "without the new-line word rule, a moved check switched off by a generate branch is PROVEN" \
+    move_proof.sh '/NEW_LINE_WORDS)(.*procedural or generate word/d' sim_genoff 0
+  tool_mutant "without the rules on the parent's new lines, the solver still does not let an assume narrow the proof" \
+    move_proof.sh '/^  check_new_lines parent /d' h9 1
+  tool_mutant "without the moved-directive rule, a moved conditional on another macro is PROVEN" move_proof.sh \
+    '/^  \[ -z "\$stray" \] || fail 2/d' moved_macro 0
   lint_mutants
 }
 
-lint_mutants() {  # round 2 M2: the lint is the refusal whether or not the converter keeps the shape guard
+lint_mutants() {  # the lint is the refusal whether or not the converter keeps the shape guard
   local real_sv2v
   real_sv2v="$(command -v sv2v)"
-  tool_mutant "round 2 M2: without the lint, CI's sv2v keeps the guard's \$error and the build stops (never PROVEN)" \
+  tool_mutant "without the lint, CI's sv2v keeps the guard's \$error and the build stops (never PROVEN)" \
     move_proof.sh '/^  lint_shape /d' shape_mismatch 3
   shim sv2v "set -o pipefail; $real_sv2v \"\$@\" | sed 's/\\\$error(/initial \\\$display(/'"
-  PATH="$SHIMS:$PATH" tool_mutant "round 2 M2: without the lint, a converter that lowers \$error to a print proves it" \
+  PATH="$SHIMS:$PATH" tool_mutant "without the lint, a converter that lowers \$error to a print proves it" \
     move_proof.sh '/^  lint_shape /d' shape_mismatch 0
   rm -f "$SHIMS"/*
 }
 
 # ---- the driver and its table ------------------------------------------------------------------------
 
-run_driver() {  # <table> [options...]: the driver on the shapes fixture; its status in LAST_STATUS
-  local dir="$FIXTURES/shapes" table="$1"
-  shift
+run_driver() {  # <case> <table> [options...]: the driver on a shapes fixture; its status in LAST_STATUS
+  local dir="$FIXTURES/$1" table="$2"
+  shift 2
   LAST_STATUS=0
   "$HERE/move_proof_shapes.sh" --base "$dir/base" --head "$dir/head" --top p --child c --instance u_c \
     --map "$dir/map" --gate gate --work "$SCRATCH" --table "$dir/$table" --mutant "$dir/head/mutant/c.sv" "$@" \
@@ -201,25 +272,29 @@ driver_arm() {  # <arm name> <wanted status> <text that must appear> [text that 
   fi
 }
 
+# The rows as the driver itself reads them (--list-rows), so a row the driver would drop cannot agree here.
 table_matches_builder() {  # every configs/*.yaml in both placements, with the builder's own parameters
-  python3 -B - "$REPO" "$HERE/move_proof.shapes" <<'PY'
+  "$HERE/move_proof_shapes.sh" --list-rows > "$SCRATCH/rows.lst" || return 1
+  python3 -B - "$REPO" "$SCRATCH/rows.lst" <<'PY'
 import sys
 from pathlib import Path
-repo, table = Path(sys.argv[1]), Path(sys.argv[2])
+repo, listing = Path(sys.argv[1]), Path(sys.argv[2])
 sys.path.insert(0, str(repo / "sw/builder"))
 import endstation_builder as eb
-rows = [line.split() for line in table.read_text().splitlines() if line.strip() and not line.startswith("#")]
-have = {row[0]: (row[1], sorted(row[2:])) for row in rows}
+rows = [line.split() for line in listing.read_text().splitlines()]
+have = {row[0]: (row[1], sorted(row[3:])) for row in rows}
 want = {}
 for path in sorted((repo / "configs").glob("*.yaml")):
     for placement, tag in (("split", "split"), ("all-fabric", "fabric")):
         cfg = eb.with_placement(eb.load_config(str(path)), placement)
         params = sorted(f"{k}={v}" for k, v in eb.datapath_params(cfg).items())
         want[f"{cfg['name'].removeprefix('endstation_')}-{tag}"] = (cfg["name"], params)
-want["gate-fabric"] = ("endstation_arty_current", [])
-want["gate-split"] = ("endstation_arty_current", ["CTRL_SPLIT_P=1"])
+want["gate-fabric"] = ("-", [])
+want["gate-split"] = ("-", ["CTRL_SPLIT_P=1"])
 problems = [f"{name}: table {have.get(name)} builder {want.get(name)}" for name in sorted(set(have) | set(want))
             if have.get(name) != want.get(name)]
+if len(rows) != len(want):
+    problems.append(f"the driver reads {len(rows)} rows; the builder states {len(want)} shapes")
 names = [row[0] for row in rows]
 if any("8x8" not in name for name in names[names.index(next(n for n in names if "8x8" in n)):]):
     problems.append("a row follows an 8x8 row")
@@ -230,14 +305,28 @@ PY
 
 driver_arms() {
   echo "== the driver and its table"
-  run_driver table.proven
+  run_driver shapes table.proven
   driver_arm "every row proven, the control with the first" 0 "ALL ROWS PROVEN: 2 of 2"
-  run_driver table.mismatch
+  run_driver shapes table.mismatch
   driver_arm "a row no build makes stops the run, and later rows do not run" 2 "shape-bad" "== row 3"
-  run_driver table.proven --mutant ""
+  run_driver shapes table.nolf
+  driver_arm "a last row without a newline still runs" 0 "ALL ROWS PROVEN: 2 of 2"
+  run_driver shapes table.duplicate
+  driver_arm "a row name twice refuses the table before any row runs" 2 "appears twice" "== row 1"
+  run_driver shapes table.malformed
+  driver_arm "a row without its timeout refuses the table" 2 "a row is a name, a header and a timeout"
+  run_driver shapes table.record
+  driver_arm "a row with the record's own header is proven" 0 "ALL ROWS PROVEN: 1 of 1"
+  run_driver shapes_record table.record
+  driver_arm "a changed record is refused on the record's own header" 2 "stage 1: the head's record has other include directories"
+  run_driver shapes_record table.proven
+  driver_arm "a changed record is refused whatever header the row puts in" 2 "stage 1: the head's record has other include directories"
+  run_driver shapes table.proven --mutant ""
   driver_arm "no control, no verdict" 2 "needs the author's control"
-  run_driver table.proven --param N_P=8
+  run_driver shapes table.proven --param N_P=8
   driver_arm "parameters come from the table only" 2 "comes from the shape table"
+  run_driver shapes table.proven --timeout 9
+  driver_arm "timeouts come from the table only" 2 "comes from the shape table"
   if table_matches_builder > "$SCRATCH/table.out" 2>&1; then
     arm "the shape table is the builder's statement of every configuration, 8x8 last" 0
   else
@@ -374,7 +463,7 @@ comment_arms() {
   comment_arm "a reworded comment is the same" 0 "SAME:" "sed -i 's/may reword/may well reword/' rtl/p.sv"
   comment_arm "removed comment lines are the same" 0 "SAME:" "sed -i '/a plain comment that/d; /a block comment/d' rtl/p.sv"
   comment_arm "a comment in a file no top reads is compared too" 0 "SAME:" "sed -i 's/no gate top/not one gate top/' tb/bench.sv"
-  comment_arm "B4: an inverted simulation-only check differs" 1 "view 2: rtl/p.sv" "sed -i 's/r == /r != /' rtl/p.sv"
+  comment_arm "an inverted simulation-only check differs" 1 "view 2: rtl/p.sv" "sed -i 's/r == /r != /' rtl/p.sv"
   comment_arm "a code character differs" 1 "DIFFERS:" "sed -i 's/a + \`STEP/a - \`STEP/' rtl/p.sv"
   comment_arm "a simulator pragma removed differs" 1 "view 2" "sed -i '/verilator lint_off WIDTH/d' rtl/p.sv"
   comment_arm "a pragma swallowed by a widened block comment differs" 1 "view 2" \
@@ -384,11 +473,11 @@ comment_arms() {
   comment_arm "a comment inside a macro body differs (a false alarm, kept)" 1 "view 2: rtl/defs.svh" \
     "sed -i 's/the step/the one step/' rtl/defs.svh"
   comment_arm "a //! line changed is refused" 2 "a //! line changed" "sed -i 's/documented for/documented in/' rtl/p.sv"
-  comment_arm "N2: a vendor pragma word is refused" 2 "vendor pragma word" \
+  comment_arm "a vendor pragma word is refused" 2 "vendor pragma word" \
     "sed -i 's|// the last plain comment|// synopsys translate_off|' rtl/p.sv"
   comment_arm "a line ending in a backslash is refused" 2 "ends in a backslash" \
     "sed -i 's|// the last plain comment|// the last plain comment \\\\\\\\|' rtl/p.sv"
-  comment_arm "round 2 minor 5: a backslash followed by spaces is refused" 2 "ends in a backslash" \
+  comment_arm "a backslash followed by spaces is refused" 2 "ends in a backslash" \
     "sed -i 's|// the last plain comment|// the last plain comment \\\\\\\\   |' rtl/p.sv"
   comment_arm "a file that is not HDL is refused" 2 "not a SystemVerilog" "echo more >> README.md"
   comment_arm "a rename is refused" 2 "not a modification" "git mv tb/bench.sv tb/bench2.sv"
@@ -406,7 +495,13 @@ comment_arms() {
     "printf '\`ifdef\n  M_SPLIT\n\`endif\n' >> tb/bench.sv"
   comment_arm "a header ending in an open block comment is not compared" 3 "does not preprocess" \
     "printf '/* open\n' >> rtl/defs.svh"
-  comment_mutant "without view 2 the inverted simulation-only check reads SAME (the B4 gap)" 0 "SAME:" \
+  comment_arm "a changed bench line under a macro only its header sets differs" 1 "view 2: tb/pick.sv" \
+    "sed -i 's/\"a\"/\"b\"/' tb/pick.sv"
+  comment_arm "a macro cleared before the header that tests it, made a comment, differs" 1 "view 2: tb/undef.sv" \
+    "sed -i 's/^\`undef EXTERNAL$/\/\/ no undef/' tb/undef.sv"
+  comment_arm "an include by macro is refused" 2 "an include that is not" \
+    "printf '\`include \`HDR\n' >> tb/bench.sv"
+  comment_mutant "without view 2 the inverted simulation-only check reads SAME" 0 "SAME:" \
     "sed -i 's/r == /r != /' rtl/p.sv"
   comment_mutant "without view 2 a code character still differs in view 1" 1 "view 1: the netlist of p differs" \
     "sed -i 's/a + \`STEP/a - \`STEP/' rtl/p.sv"
