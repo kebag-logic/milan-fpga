@@ -150,7 +150,7 @@ LEGS = {
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure, scan  # noqa: E402
 import mutant_stage  # noqa: E402
-from dynmap_seam_failures import SEAM_FAILURES, SEAM_TAGS  # noqa: E402
+from dynmap_seam_failures import SEAM_COLLATERAL, SEAM_FAILURES, SEAM_TAGS  # noqa: E402
 
 #: at most two mutant elaborations at once, whatever --jobs says: a build is
 #: the larger share of a mutant's memory and of its CPU
@@ -251,6 +251,10 @@ SEAM_DONE = ("            if (!amr_taint_r && !amr_set_r_w)\n"
 SEAM_GIVE_UP = ("            if (!amr_set_r_w)\n"
                 f"              {SEAM_KEEP}\n"
                 "            amr_alarm_r <= 1'b1;\n")
+#: the boot that has nothing to restore, which never takes the edit face
+SEAM_NO_RESTORE = ("            amr_rs_hold_r <= 1'b0;\n"
+                   "            amr_st_r      <= AS_SVC;\n"
+                   "          end else if (pp_restore_done_w) begin\n")
 SEAM_RESTORED = ("              amr_own_r     <= 1'b0;\n"
                  "              amr_rs_hold_r <= 1'b0;\n"
                  "              amr_st_r      <= AS_SVC;\n")
@@ -558,7 +562,7 @@ MUTATIONS = [
      "[MAPREC] edit at write completion, an output change: the window ends on both new lists"),
     ("dynmap", "the give-up drops another record's change on its clock",
      [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace(SEAM_KEEP, SEAM_DROP))],
-     "[MAPREC] a change on the give-up clock: the output record holds the new list"),
+     "[MAPREC] a change on the give-up clock: the changed record holds its new list"),
     ("dynmap", "a completed restore marks the output record dirty",
      [(SEAM_RESTORED, SEAM_RESTORED + "              amr_dirty_r   <= amr_dirty_r | (AMR_NR_C'(1) << AMR_NI_C);\n")],
      "[MAPREC] reset inside the restore, the input record's read, a burst in flight: no record is dirty"),
@@ -573,6 +577,22 @@ MUTATIONS = [
      [("      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
        "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) && !amr_alarm_r;")],
      "[MAPREC] failing writes, clock by clock: one tick every millisecond to the end"),
+    # ---- the seam checks, round 3: the state each aimed edge leaves
+    ("dynmap", "the done keeps its record dirty on another record's change",
+     [(SEAM_DONE, SEAM_DONE.replace("!amr_set_r_w", "!(|amr_set_w)"))],
+     "[MAPREC] edit at write completion, an output change: every try writes the input record once"),
+    ("dynmap", "the give-up keeps its record dirty on another record's change",
+     [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace("!amr_set_r_w", "!(|amr_set_w)"))],
+     "[MAPREC] a change on the give-up clock: the aimed try writes the input record three times"),
+    ("dynmap", "a boot with nothing to restore takes the edit face for a clock",
+     [(SEAM_NO_RESTORE, SEAM_NO_RESTORE.replace("            amr_st_r ",
+                                                "            amr_own_r     <= pp_restore_done_w;\n"
+                                                "            amr_st_r ")),
+      ("        AS_SVC: begin\n", "        AS_SVC: begin\n          amr_own_r <= 1'b0;\n")],
+     "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face"),
+    ("dynmap", "the give-up drops a change that names its own record",
+     [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace("if (!amr_set_r_w)", "if (1'b1)"))],
+     "[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four times"),
 ]
 
 
@@ -652,26 +672,47 @@ def exact_verdict(out: str, listed: tuple[str, ...]) -> str:
             f"{len(listed)}; missing {missing}; extra {extra}")
 
 
+#: the exit status of a leg whose harness counted a failure: sim_nxn's
+#: main returns 1 then, so any other status is an abort or a crash
+FAILING_EXIT = {"dynmap": 1, "maprec8": 1, "maprec4": 1}
+
+
+def seam_failures(out: str) -> list[str]:
+    """The failed checks of a run that fall under a seam case's tag, each as
+    often as it failed."""
+    return sorted(check for check in failed_checks(out).elements() if any(tag in check for tag in SEAM_TAGS))
+
+
 def verdict(rc: int, out: str, must_fail: str | tuple[str, ...] | None,
-            listed: tuple[str, ...] | None = None) -> str:
-    """'pass', 'caught', or why the run is not evidence. Every named check
-    must be among the failures; a row with `listed` failures (a seam row)
-    must fail exactly those."""
+            listed: tuple[str, ...] | None = None, failing_exit: int | None = None,
+            collateral: tuple[str, ...] = ()) -> str:
+    """'pass', 'caught', or why the run is not evidence. A signal is never a
+    catch, nor an exit other than `failing_exit` when the leg has one.
+    Every named check must be among the failures. A row with `listed`
+    failures (a seam row) must fail exactly those; any other row must fail
+    exactly the seam checks of its `collateral`, so no seam failure goes
+    unlisted or missing."""
     reason, failed = log_reports_failure(out)
-    if rc == 0 and not failed:
-        return "pass"
-    if rc == 0 and failed:
-        return f"exited 0 but {reason} - a masked verdict is not evidence"
-    if failed:
-        named = (must_fail,) if isinstance(must_fail, str) else (must_fail or ())
-        for check in named:
-            if not any(line.strip().startswith("[FAIL]") and check in line
-                       for line in out.splitlines()):
-                return f"failed, but not the named check ({check!r})"
-        return exact_verdict(out, listed) if listed is not None else "caught"
+    if rc == 0:
+        return "pass" if not failed else f"exited 0 but {reason} - a masked verdict is not evidence"
     if rc < 0:
-        return f"died by signal {-rc} with no harness verdict - a crash is not a catch"
-    return f"exited {rc} with no harness verdict - a DUT abort is not a catch"
+        return f"died by signal {-rc} - a crash is not a catch"
+    if failing_exit is not None and rc != failing_exit:
+        return f"exited {rc}, not the harness's failing {failing_exit} - an abort is not a catch"
+    if not failed:
+        return f"exited {rc} with no harness verdict - a DUT abort is not a catch"
+    named = (must_fail,) if isinstance(must_fail, str) else (must_fail or ())
+    for check in named:
+        if not any(line.strip().startswith("[FAIL]") and check in line for line in out.splitlines()):
+            return f"failed, but not the named check ({check!r})"
+    if listed is not None:
+        return exact_verdict(out, listed)
+    want = collections.Counter(collateral)
+    got = collections.Counter(seam_failures(out))
+    if got != want:
+        return (f"failed seam checks other than its collateral list: missing "
+                f"{sorted((want - got).elements())}; extra {sorted((got - want).elements())}")
+    return "caught"
 
 
 def plant(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
@@ -734,7 +775,8 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
                    f"proves nothing about the leg")
         return False, log
     rc, out = run_leg(leg, exe)
-    answer = verdict(rc, out, breaks, SEAM_FAILURES.get(name))
+    answer = verdict(rc, out, breaks, SEAM_FAILURES.get(name), FAILING_EXIT.get(leg),
+                     SEAM_COLLATERAL.get(name, ()))
     if answer == "caught":
         log.append(f"[PASS] mutant caught: {name} - breaks \"{breaks}\" "
                    f"({log_reports_failure(out)[0]})")
@@ -746,29 +788,57 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     return False, log
 
 
-def _fake_log(names: tuple[str, ...], tally: int) -> str:
-    """A leg's log that fails `names` under a tally of `tally` failures."""
+def _fake_log(names: tuple[str, ...], tally: int | None) -> str:
+    """A leg's log that fails `names` under a tally of `tally` failures, or
+    under no tally at all when `tally` is None."""
     lines = [f"  [FAIL] {name:<46} got=0x1 exp=0x0" for name in names]
+    if tally is None:
+        return "\n".join(lines + [""])
     return "\n".join(lines + [f"checks: 9   failures: {tally}", "RESULT: FAIL", ""])
+
+
+def _rule_cases() -> tuple[tuple[str, int, str, tuple[str, ...] | None, tuple[str, ...], bool], ...]:
+    """Made-up runs of a dynmap row: what each is, its exit status, its log,
+    the row's failure list (None for a row with none), its collateral seam
+    failures, and whether the verdict must be a catch."""
+    listed = ("[MAPREC] reset inside the restore, a: one", "[MAPREC] edit at write completion: two",
+              "[MAPREC] edit at write completion: two")
+    other = "[MAPREC] saved: three"
+    seam = listed[:2]
+    return (("the listed failures", 1, _fake_log(listed, 3), listed, (), True),
+            ("an unrelated failure added", 1, _fake_log(listed + (other,), 4), listed, (), False),
+            ("a listed failure missing", 1, _fake_log(listed[:2], 2), listed, (), False),
+            ("one failure seen in place of another", 1, _fake_log(listed[:2] + listed[:1], 3), listed, (),
+             False),
+            ("a tally that disagrees", 1, _fake_log(listed, 4), listed, (), False),
+            ("the listed failures under no tally", 1, _fake_log(listed, None), listed, (), False),
+            ("the listed failures, then a signal", -11, _fake_log(listed, 3), listed, (), False),
+            ("the listed failures, then exit 2", 2, _fake_log(listed, 3), listed, (), False),
+            ("the listed failures, then exit 0", 0, _fake_log(listed, 3), listed, (), False),
+            ("a row with no list failing its check alone", 1, _fake_log((other,), 1), None, (), True),
+            ("a row with no list failing a seam check too", 1, _fake_log((other, seam[1]), 2), None, (), False),
+            ("a row failing its check and its collateral", 1, _fake_log((other,) + seam, 3), None, seam, True),
+            ("a collateral seam failure missing", 1, _fake_log((other, seam[0]), 2), None, seam, False),
+            ("a seam failure beyond the collateral", 1, _fake_log((other,) + listed, 4), None, seam, False))
 
 
 def exact_rule_problems() -> list[str]:
     """What the seam rows' exact rule fails to refuse, on made-up logs, and
     every seam row with no failure list or a list that misses its named
     checks; empty when the rule is sound."""
-    listed = ("[MAPREC] a: one", "[MAPREC] b: two", "[MAPREC] b: two")
-    cases = (("the listed failures", _fake_log(listed, 3), True),
-             ("an unrelated failure added", _fake_log(listed + ("[MAPREC] c: three",), 4), False),
-             ("a listed failure missing", _fake_log(listed[:2], 2), False),
-             ("one failure seen in place of another", _fake_log(listed[:2] + listed[:1], 3), False),
-             ("a tally that disagrees", _fake_log(listed, 4), False))
     problems = []
-    for what, out, catch in cases:
-        answer = verdict(1, out, listed[0], listed)
+    for what, rc, out, listed, collateral, catch in _rule_cases():
+        named = listed[0] if listed else "[MAPREC] saved: three"
+        answer = verdict(rc, out, named, listed, FAILING_EXIT["dynmap"], collateral)
         if (answer == "caught") != catch:
             problems.append(f"{what}: {answer}")
     names = {m[1] for m in MUTATIONS}
-    problems += [f"{name!r} has a failure list but no row" for name in SEAM_FAILURES if name not in names]
+    problems += [f"{name!r} has a failure list but no row" for name in (*SEAM_FAILURES, *SEAM_COLLATERAL)
+                 if name not in names]
+    problems += [f"{name!r} has both a failure list and a collateral list" for name in SEAM_FAILURES
+                 if name in SEAM_COLLATERAL]
+    problems += [f"the collateral list of {name!r} holds a check under no seam tag" for name, checks
+                 in SEAM_COLLATERAL.items() if not all(any(t in c for t in SEAM_TAGS) for c in checks)]
     for m in MUTATIONS:
         named = (m[3],) if isinstance(m[3], str) else m[3]
         listed_m = SEAM_FAILURES.get(m[1])
@@ -820,7 +890,8 @@ def main() -> int:
         print(f"[FAIL] the seam rows' exact rule: {problem}")
     if problems:
         return 1
-    print("[PASS] the seam rows' exact rule refuses an extra, a missing or a moved failure")
+    print("[PASS] the seam rows' exact rule refuses an extra, a missing or a moved failure, an "
+          "unlisted seam failure, a missing tally, and an exit other than the harness's")
     with mutant_stage.directory("dynmap-mutants-") as td:
         work = Path(td)
         for leg in dict.fromkeys(m[0] for m in mutations):
