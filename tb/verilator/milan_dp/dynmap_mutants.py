@@ -255,6 +255,8 @@ SEAM_GIVE_UP = ("            if (!amr_set_r_w)\n"
 SEAM_NO_RESTORE = ("            amr_rs_hold_r <= 1'b0;\n"
                    "            amr_st_r      <= AS_SVC;\n"
                    "          end else if (pp_restore_done_w) begin\n")
+#: the engine's state machine, which the first-clock plant precedes with its register
+SEAM_FSM = "  always_ff @(posedge axis_clk or negedge axis_resetn) begin : amr_fsm\n"
 SEAM_RESTORED = ("              amr_own_r     <= 1'b0;\n"
                  "              amr_rs_hold_r <= 1'b0;\n"
                  "              amr_st_r      <= AS_SVC;\n")
@@ -593,6 +595,13 @@ MUTATIONS = [
     ("dynmap", "the give-up drops a change that names its own record",
      [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace("if (!amr_set_r_w)", "if (1'b1)"))],
      "[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four times"),
+    ("dynmap", "a reset gives the walk the edit face for its first clock",
+     [(SEAM_FSM, "  logic amr_first_r;   //! high from the reset to the first clock after it\n"
+                 "  always_ff @(posedge axis_clk or negedge axis_resetn)\n"
+                 "    if (!axis_resetn) amr_first_r <= 1'b1;\n"
+                 "    else              amr_first_r <= 1'b0;\n" + SEAM_FSM),
+      ("        AS_BOOT: begin\n", "        AS_BOOT: begin\n          amr_own_r <= amr_first_r;\n")],
+     "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face"),
 ]
 
 

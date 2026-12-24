@@ -983,7 +983,7 @@ instead (`PP_DIR`); measured on 2026-10-30 at three jobs: 3 of 3 caught, the
 clean dynmap leg passing at 711 checks. Rows 1 to 63 were measured before
 `[VOLATILE]` added its 25 checks, so their dynmap totals read 686.
 
-Rows 67 to 89 guard the seam checks (below). So do rows 27 and 29, because
+Rows 67 to 90 guard the seam checks (below). So do rows 27 and 29, because
 the clock-by-clock case also catches a fourth attempt and a missing alarm.
 
 A seam row is held to a stricter rule than the other rows. The leg must fail
@@ -1028,7 +1028,11 @@ and its outcome checks are the other points' checks.
 
 These rows were measured on 2026-12-24 at 12 jobs, with every other row of
 the campaign beside them: 89 of 89 caught, the clean dynmap leg passing at
-882 checks. Rows 15, 28, 68 and 73 report more than 882 checks, because
+882 checks. Later that day case 12 began clearing its ownership sample at the
+reset's release instead of after the reset's clocks, and row 90 was added.
+On that bench, row 90 and the rows that touch the ownership or the boot's
+reset (20, 25, 67 to 69, 82 and 88) were caught with their lists unchanged,
+the clean leg still at 882 checks. Before the change, row 90 passed. Rows 15, 28, 68 and 73 report more than 882 checks, because
 under those defects an aim takes more tries, and each try adds a power
 cycle's checks. The leg needs the Verilator release CI builds (5.050). A
 later release optimises away top-level nets the bench reads, so the build
@@ -1125,6 +1129,7 @@ fails.
 | 87 | dynmap | the give-up keeps its record dirty on another record's change | `[MAPREC] a change on the give-up clock: the aimed try writes the input record three times` | 2 of 882 |
 | 88 | dynmap | a boot with nothing to restore takes the edit face for a clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` | 1 of 882 |
 | 89 | dynmap | the give-up drops a change that names its own record | `[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four times` | 3 of 882 |
+| 90 | dynmap | a reset gives the walk the edit face for its first clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` | 1 of 882 |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1243,8 +1248,9 @@ at, and a premise check says the stimulus landed there.
   take-down's beat with the server's transaction open, and the next boot's
   D3 walk rolls back, so no map restore runs. From the reset's release on
   that boot, on every clock, the walk never takes the edit face. The bench
-  samples ownership inside its clock step, so the register reads and writes
-  a case makes in between cannot hide a clock of it. The CSR writer and a
+  samples ownership inside its clock step and clears the sample at the
+  release itself, so neither the reset's own clocks nor the register reads
+  and writes a case makes in between can hide a clock of it. The CSR writer and a
   controller's REMOVE still reach the maps.
 - **An edit at write completion.** The window model holds the write of a
   REMOVE's last byte. A change is sent so that it names its record on the

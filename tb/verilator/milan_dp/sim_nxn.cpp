@@ -3168,6 +3168,12 @@ class NxnDatapathHarness {
             dut->i_mac_speed = 2; dut->i_link_up = 1; dut->i_full_duplex = 1;
             dut->i_mac_events = 0;
             for (int i = 0; i < 8; i++) step();
+            #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB)
+            //! the walk of this boot starts at the release itself: the clocks
+            //! below and the station writes are this boot's, so a face the
+            //! walk holds on any of them must count
+            maprec_walk_owned = false;
+            #endif
             dut->axis_resetn = 1; dut->gtx_resetn = 1;
             for (int i = 0; i < 8; i++) step();
         //! #839: the fabric holds every CSR-addressed transmitter until both
@@ -5255,7 +5261,6 @@ class NxnDatapathHarness {
         nm_wwait = 0;
         nm_rwait = 0;
         bring_the_datapath_out_of_reset();
-        maprec_walk_owned = false;   //! from here on, the walk of this boot
         axi_write(A_ADP_EIDHI, 0x020000FF);
         axi_write(A_ADP_EIDLO, 0xFE000001);
         load_the_window_in_memory();
@@ -5271,7 +5276,7 @@ class NxnDatapathHarness {
     long maprec_go_to_end = -1;   //! the last power cycle's PP_CTRL[1] to map-restore end
     uint32_t maprec_mid_stat = 0;
     //! the edit face was the walk's (amr_own_r) on some clock since the last
-    //! reset released, sampled by step()
+    //! reset released, sampled by step() and cleared at that release
     bool maprec_walk_owned = false;
     long maprec_power_cycle(const char* tag, bool d3_rolled_back) {
         maprec_cut_the_power();

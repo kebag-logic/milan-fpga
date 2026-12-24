@@ -587,6 +587,10 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] a change on the give-up clock, an input change: the changed record holds its new list and no "
         "record is dirty",
     ),
+    # row 90, 1 failure(s)
+    "a reset gives the walk the edit face for its first clock": (
+        "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face",
+    ),
 }
 
 #: each other row whose plant also breaks seam checks, and exactly those
