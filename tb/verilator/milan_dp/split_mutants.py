@@ -5,9 +5,10 @@
 
 Each arm plants one defect into a copy of one source of the split placement's
 control path (the datapath's split branch and the #839 transmit gate on its
-control lane, KL_mbx_cdc, its window or KL_ctrl_split), builds the split leg through its own recipe (make build-split
-with the copy in place of the source: DP_SRC, CDC_SRC, CDCW_SRC or CTLS_SRC)
-into a directory of its own, and runs it. The arm is caught when the run
+control lane, KL_mbx_cdc, its window, KL_ctrl_split or the control lane's
+frame FIFO), builds the split leg through its own recipe (make build-split
+with the copy in place of the source: DP_SRC, CDC_SRC, CDCW_SRC, CTLS_SRC or
+CTXF_SRC) into a directory of its own, and runs it. The arm is caught when the run
 fails and prints FAIL beside the label of the check the arm names. A clean
 build must pass first, so a bench that fails for another reason fails here.
 
@@ -33,7 +34,8 @@ DP = RTL / "milan/milan_datapath.sv"
 CDC = RTL / "milan/mailbox/KL_mbx_cdc.sv"
 CDCW = RTL / "milan/mailbox/KL_mbx_cdc_window.sv"
 CTLS = RTL / "milan/KL_ctrl_split.sv"
-VAR = {DP: "DP_SRC", CDC: "CDC_SRC", CDCW: "CDCW_SRC", CTLS: "CTLS_SRC"}
+CTXF = RTL / "milan/KL_ctl_tx_fifo.sv"
+VAR = {DP: "DP_SRC", CDC: "CDC_SRC", CDCW: "CDCW_SRC", CTLS: "CTLS_SRC", CTXF: "CTXF_SRC"}
 
 #: (name, the source, its line as tracked, the planted line, the label of the check that must fail)
 ARMS = (
@@ -171,6 +173,12 @@ ARMS = (
      "  assign tx_sa_ok_w = mac_alo_wr_r & mac_ahi_wr_r;",
      "  assign tx_sa_ok_w = mac_alo_wr_r | mac_ahi_wr_r;",
      "[TX] ...and with its low half alone"),
+    # #1115: the control lane's frame FIFO cut through, so a frame reaches the
+    # trunk at its packer's pace and holds it for the whole fill
+    ("the control lane's frame FIFO cut through", CTXF,
+     "    .FRAME_FIFO          (1),\n    .DROP_OVERSIZE_FRAME (1),",
+     "    .FRAME_FIFO          (0),\n    .DROP_OVERSIZE_FRAME (0),",
+     "[TX] ...its beats on consecutive cycles, stored whole ahead of the trunk (#1115)"),
     # the flip's version chain (#665): the placement must reach milan_csr's VERSION
     ("a split datapath whose CSR keeps the all-fabric VERSION", DP,
      "    .CTRL_SPLIT_P(CTRL_SPLIT_P)",

@@ -1200,7 +1200,7 @@ contract's registers or a datapath net its consumers read:
 | `[WIN]` | `CTR`, `AMAP` and `GSI` close `DONE` under their own tag; one request answered twice gives one non-empty word |
 | `[EDIT]` | the `EDIT` window on STREAM_PORT_OUTPUT 0 (#927), every beat closing `DONE` under its own tag. Phase 4 beat after beat, its records' cluster offsets alternating between one past the port's clusters (refused) and a mapping the live map holds (accepted): each verdict is its own record's. A REMOVE and an ADD through phases 0, 4, 1, 5 and 2 move channel 1 from cluster 1 to cluster 2, the live map then holding cluster 2's capture-source word, and two more put it back |
 | `[RX]` | an ADP frame reaches the adp ring whole; an AAF frame never reaches the mailbox; the datapath's drop count (`pp_rx_drops_w`, `PP_DIAG[15:8]`) reads 0, and a burst at the MAC past its tap's FIFO is counted there, each frame handed out or counted lost |
-| `[TX]` | a frame committed to the adp ring is held while the station MAC is unwritten and with its low half alone (#839's transmit gate, which holds the control lane in both placements), then leaves the MAC byte for byte once the bench writes both halves, as the platform's configure step does |
+| `[TX]` | a frame committed to the adp ring is held while the station MAC is unwritten and with its low half alone (#839's transmit gate, which holds the control lane in both placements), then leaves the MAC byte for byte once the bench writes both halves, as the platform's configure step does, its beats one a clock: the control lane's frame FIFO stores it whole ahead of the trunk (#1115) |
 | `[LINK]` | the effective link sets `LINK.UP`, its loss clears it, and its return sets it again |
 | `[POL]` | for every talker of the shape, LICENCE bit s alone reaches ACTIVE, admitted and the stream gate every talker's emission reads as bit s alone; the CRF source's licence term reads the gate's top bit; a cleared LICENCE closes them all. The split's generate drives the two nets the processor drives in the all-fabric build, and the gate and every consumer after it are one RTL in both placements (#867) |
 | `[TAP]` | `u_tap` hands out ADP, AECP, ACMP and MAAP on 0x22F0, MSRP at 01-80-C2-00-00-0E and MVRP at 01-80-C2-00-00-21, each whole and counted; it refuses MSRP's and MVRP's EtherType at the other's group address, MSRP's at a unicast address, AAF and subtype 0xFD; a burst past its 4,096-byte FIFO filled to its last word counts each control frame it loses once and no refused frame or one-beat runt, and the count saturates at 255 |
@@ -1224,9 +1224,10 @@ starts long before the link.
 python3 tb/verilator/milan_dp/split_parallel.py --selftest
 ```
 
-`make split-mutants` runs `split_mutants.py`. It plants thirty-one defects
+`make split-mutants` runs `split_mutants.py`. It plants thirty-two defects
 into copies of the datapath's split branch and the #839 transmit gate on its
-control lane, `KL_mbx_cdc`, its window and `KL_ctrl_split`. Each is built through the leg's recipe and must fail on the
+control lane, `KL_mbx_cdc`, its window, `KL_ctrl_split` and the control lane's
+frame FIFO (`KL_ctl_tx_fifo`, cut through, #1115). Each is built through the leg's recipe and must fail on the
 check it names, after a clean control passes. Eleven of them hold the Talker
 declaration's encoding, the tap's tuples and its drop count, and the
 datapath's own count wired to `PP_DIAG[15:8]`. Two hold the licence's path to

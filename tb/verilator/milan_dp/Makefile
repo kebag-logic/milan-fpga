@@ -156,6 +156,8 @@ MCR_SRC ?= $(RTL_DIR)/ieee1722/avtp/KL_media_clock_restart.sv
 # #665: the split's frame block, and its crossing below, overridable so
 # split_mutants.py builds a MUTATED copy through the split leg's recipe
 CTLS_SRC ?= $(RTL_DIR)/milan/KL_ctrl_split.sv
+# the control lane's frame FIFO (#1115), overridable for split_mutants.py
+CTXF_SRC ?= $(RTL_DIR)/milan/KL_ctl_tx_fifo.sv
 # #387: the clock-validity block, overridable the same way so the gmstep
 # leg's negative controls elaborate a MUTATED copy through its recipe (their
 # runner joins the tree with the #387 datapath edit).
@@ -218,7 +220,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(C)/cdc_pulse.sv $(C)/cdc_handshake.sv \
        $(CLKV_SRC) \
        $(RTL_DIR)/ieee8021q/filtering/tcam.sv $(RTL_DIR)/ieee8021q/filtering/rx_mac_filter.sv $(C)/tx_ifg_gasket.sv $(RTL_DIR)/ieee1722/aaf/KL_pcm_lpf.sv $(RTL_DIR)/ieee1722/aaf/KL_pcm_route.sv \
-       $(C)/KL_link_guard.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv \
+       $(C)/KL_link_guard.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv $(CTXF_SRC) \
        $(CTLS_SRC) \
        $(RTL_DIR)/ieee17221/adp/adp_tx_arbiter.sv \
        $(RTL_DIR)/ieee1722/aaf/aaf_talker_i2s.sv \

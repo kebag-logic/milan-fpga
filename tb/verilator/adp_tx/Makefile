@@ -3,8 +3,8 @@
 #
 # Verilator verification of adp_tx_arbiter.sv (2-input AXIS packet arbiter,
 # strict priority at frame boundaries, #1106). Pure RTL, no Xilinx tools needed.
-#   make         - build and run the three harnesses, then the mutation campaign
-#   make run     - the three harnesses only
+#   make         - build and run the harnesses, then the mutation campaign
+#   make run     - the harnesses only
 #   make mutants - every planted defect must fail its named check (mutants.py)
 #   make clean   - remove build artifacts
 #
@@ -13,7 +13,8 @@
 # per build feeds the RTL parameter AND the harness's ADP_TX_HI_SRC. The third,
 # sim_trunk.cpp, grades the lower classes' bound on the last two merges of
 # milan_datapath's trunk as it ranks them, behind the control lane's frame FIFO
-# and gasket (trunk_wrap.sv), at 1 Gb/s and 100 Mb/s.
+# and gasket (trunk_wrap.sv), at 1 Gb/s and 100 Mb/s. The fourth, sim_fifo.cpp,
+# grades that frame FIFO, KL_ctl_tx_fifo, alone, and fifo-depth its depth check.
 MAIN_HI  ?= 0
 SUPER_HI ?= 1
 
@@ -33,11 +34,13 @@ MAIN_MDIR  ?= obj_dir
 SUPER_MDIR ?= obj_super
 TRUNK_MDIR ?= obj_trunk
 TRUNK_WRAP ?= trunk_wrap.sv
+FIFO_MDIR  ?= obj_fifo
+FIFO_RTL   ?= $(RTL_DIR)/milan/KL_ctl_tx_fifo.sv
 
-.PHONY: all run main main-build super super-build trunk trunk-build mutants clean
+.PHONY: all run main main-build super super-build trunk trunk-build fifo fifo-build fifo-depth mutants clean
 all: run mutants
 
-run: main super trunk
+run: main super trunk fifo fifo-depth
 
 main: main-build
 	@echo "======================================================================"
@@ -64,11 +67,30 @@ trunk: trunk-build
 trunk-build:
 	$(VERILATOR) $(VFLAGS_ALL) --top-module adp_tx_trunk -Mdir $(TRUNK_MDIR) \
 	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -Wall -Wextra" \
-	    $(ARB_RTL) $(RTL_DIR)/common/tx_ifg_gasket.sv $(AXIS_DIR)/axis_fifo.v $(TRUNK_WRAP) \
+	    $(ARB_RTL) $(RTL_DIR)/common/tx_ifg_gasket.sv $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v $(TRUNK_WRAP) \
 	    sim_trunk.cpp -o Vadp_tx_trunk
+
+fifo: fifo-build
+	@echo "======================================================================"
+	./$(FIFO_MDIR)/Vadp_tx_fifo
+
+fifo-build:
+	$(VERILATOR) $(VFLAGS_ALL) --top-module KL_ctl_tx_fifo -Mdir $(FIFO_MDIR) \
+	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -Wall -Wextra" \
+	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v sim_fifo.cpp -o Vadp_tx_fifo
+
+# the depth refusal: 190 beats cannot hold a maximum control frame and its
+# closing beat, so the module refuses to elaborate; 191 can
+fifo-depth:
+	@echo "======================================================================"
+	! $(VERILATOR) --lint-only -Wno-fatal -Werror-USERERROR --top-module KL_ctl_tx_fifo -GBEATS_P=190 \
+	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v
+	$(VERILATOR) --lint-only -Wno-fatal -Werror-USERERROR --top-module KL_ctl_tx_fifo -GBEATS_P=191 \
+	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v
+	@echo "fifo-depth: 190 beats refused, 191 accepted"
 
 mutants:
 	python3 mutants.py
 
 clean:
-	rm -rf obj_dir obj_super obj_trunk
+	rm -rf obj_dir obj_super obj_trunk obj_fifo

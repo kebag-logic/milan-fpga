@@ -26,7 +26,9 @@
 //           never reaches the mailbox; a burst at the MAC past the datapath's
 //           own tap FIFO is counted in the datapath's PP_DIAG[15:8] net
 //   [TX]    a frame committed to the adp ring is held until both halves of the
-//           station MAC are written (#839), then leaves the MAC byte for byte
+//           station MAC are written (#839), then leaves the MAC byte for byte,
+//           its beats one a clock: the control lane's frame FIFO stores it
+//           whole ahead of the trunk (#1115)
 //   [LINK]  the datapath's effective link sets LINK.UP, and its loss clears it
 //   [TAP]   KL_ctrl_split alone (tb_split_top's u_tap): each tuple class it
 //           accepts is handed out whole and each it refuses is not; a burst
@@ -197,6 +199,7 @@ class Tb {
     bool tap_idle() const { return tap_q_.empty() && !d_->tap_tvalid; }
 
     std::vector<std::vector<std::uint8_t>> tx_frames;   //!< every frame the MAC sent
+    std::vector<bool> tx_spaced;                        //!< ...an idle cycle between two of its beats
     std::vector<std::vector<std::uint8_t>> tap_out;     //!< every frame u_tap handed out
     std::uint64_t sys_cycles() const { return sys_cycles_; }
     Vtb_split_top* dut() { return d_; }
@@ -275,13 +278,19 @@ class Tb {
             d_->rx_tkeep = rx_q_.front().keep;
             d_->rx_tlast = rx_q_.front().last;
         }
+        ++dp_cycles_;
         if (tx_take_) {
+            //! a beat taken a cycle after the frame's previous one, the MAC always ready
+            if (!tx_cur_.empty() && dp_cycles_ != tx_prev_cycle_ + 1) tx_cur_spaced_ = true;
+            tx_prev_cycle_ = dp_cycles_;
             for (unsigned j = 0; j < 8; ++j) {
                 if (tx_keep_ & (1u << j)) tx_cur_.push_back(static_cast<std::uint8_t>(tx_data_ >> (8u * j)));
             }
             if (tx_last_) {
                 tx_frames.push_back(tx_cur_);
+                tx_spaced.push_back(tx_cur_spaced_);
                 tx_cur_.clear();
+                tx_cur_spaced_ = false;
             }
         }
     }
@@ -305,6 +314,9 @@ class Tb {
     std::uint64_t tx_data_ = 0;
     std::uint32_t tx_keep_ = 0;
     std::vector<std::uint8_t> tx_cur_;
+    bool tx_cur_spaced_ = false;
+    std::uint64_t dp_cycles_ = 0;
+    std::uint64_t tx_prev_cycle_ = 0;
     std::deque<Beat> tap_q_;
     bool tap_beat_ = false;
     bool tap_take_ = false;
@@ -667,6 +679,10 @@ void check_tx(Tb& tb) {
     }
     if (!tb.tx_frames.empty()) {
         tb.check("[TX] ...byte for byte", tb.tx_frames.front() == f);
+        // #1115: the packer fills a beat in nine clocks; the control lane's frame FIFO stores the frame whole, so
+        // the MAC, always ready here, takes its beats one a clock
+        tb.check("[TX] ...its beats on consecutive cycles, stored whole ahead of the trunk (#1115)",
+                 !tb.tx_spaced.front());
         std::printf("[TX] commit to the MAC's last byte: %llu mailbox cycles, %zu bytes\n",
                     static_cast<unsigned long long>(took), tb.tx_frames.front().size());
     }
