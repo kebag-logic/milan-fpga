@@ -114,6 +114,7 @@ Suite inventories change frequently.
 | Build artifacts | [Building guide](integration/BUILDING.md) |
 | Flash matched images | [QSPI flash boot](integration/QSPI_FLASHBOOT.md) |
 | Diagnose failures | [Troubleshooting](limitations/TROUBLESHOOTING.md) |
+| Check the lowest link rate | [Link-rate floor](limitations/LINK_RATE_FLOOR.md) |
 | Plan verification | [Testing guide](testing/TESTING.md) |
 | Find measured changes | [Current changelog](../CHANGELOG.md) |
 
