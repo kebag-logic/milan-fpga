@@ -84,10 +84,10 @@ it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`
 sets how many copies elaborate at once (2).
 
 `make mutants` runs [`mutants.py`](mutants.py), every planted RTL defect in
-its table; the default `make` runs thirteen of them (one per leaf, one in
+its table; the default `make` runs fourteen of them (one per leaf, one in
 the skeleton, one in the filter's tuple, one in the publication block, one in
-the face block, one per timing cut of #870 and the held frame's of #917,
-`--quick`).
+the face block, one per timing cut of #870, the held frame's of #917 and the
+merge's MRP first of #1109, `--quick`; `QUICK` in `mutants.py` lists them).
 
 The contract is [`sw/mailbox/mailbox.yaml`](../../../sw/mailbox/mailbox.yaml);
 the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
@@ -97,7 +97,7 @@ the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
 - **[The top and the bench](#the-top-and-the-bench)** -- One KL_mbx behind the adapter HOST_P selects, driven a clock at a time through real bus handshakes.
 - **[What the checks expect](#what-the-checks-expect)** -- Each check group and the contract sentence it grades; the same checks also grade the host model; the AXI4-Lite build adds the handshake rules.
 - **[The co-simulation](#the-co-simulation)** -- The firmware on the RTL and on the model, one scenario, the same frames at the same millisecond.
-- **[Planted defects](#planted-defects)** -- Every RTL defect of the table in a scratch copy, each caught by the check it names, after two positive controls; thirteen run in the default make.
+- **[Planted defects](#planted-defects)** -- Every RTL defect of the table in a scratch copy, each caught by the check it names, after two positive controls; fourteen run in the default make.
 - **[Run](#run)** -- The make targets.
 
 ## The top and the bench
@@ -173,7 +173,7 @@ filter table. Register offsets and field positions are the generated
 | B0 to B4, B7 to B9 | the held frame (#917; #665 ruling item 2), on the AECP channel: fifty READ_DESCRIPTOR commands sent one in flight (#917's workload; a pipelining controller's second command behind a held one is refused), each at line rate as the one before it is delivered, all delivered, in order and byte for byte, none counted anywhere, the burst at once and every later one within one refill period, with no IRQ_STATUS.ERR (B0); three commands back to back on one token: the first delivered at once, the third, behind the held second, dropped and counted in RATE_DROP with ERR, the second delivered at the next refill, the third never (B1); a controller sending a command a millisecond, one in flight, losing none of a hundred (B2, the hardware finding); a reset forgetting the held command, the bucket full again (B3); a tail ahead of RX_HEAD inside the held record leaving no free word, the next frame in RX_DROP, and the held record committed whole once the tail is back in range (B4); the ring filled to room for one more record, which the held one takes: the frame behind it counted in RX_DROP and not RATE_DROP, every unread record and the held one byte for byte (B7); a frame the identity term refuses, one cut inside target_entity_id and one ending before the subtype behind a held one, counted nowhere and setting no ERR, the held record then committed whole (B8); a frame held when FILTER_EN closes its channel committed at the next refill, and nothing more taken or counted (B9) |
 | X0, X1 | TX records leave byte for byte under backpressure, in commit order between ATDECC and MAAP channels; a wrong KIND, non-zero reserved bits in word 1, an unknown interface, a short or long LEN, or a payload past TX_HEAD is refused once and flushes the ring |
 | X2 | MRP first, then commit order across the other channels (#1109): ACMP, ACMP, then AECP committed behind a stalled ACMP frame leave 1, 1, 2; after an SRP frame, AECP, ACMP, ADP leave as committed; SEQ 0xFFFF before 0x0000; equal SEQs by channel index, not from the channel served last; behind a stalled ACMP frame, two SRP records committed after ACMP, AECP and MAAP records leave next, the rest as committed, every frame whole |
-| X3 | RTL only (`run_tx_timing`, the model's frames leave whole): an SRP record committed while an AECP frame is part sent waits for that frame's last byte, then leaves before the ACMP record committed earlier; the AECP frame is whole |
+| X3 | RTL only (`run_tx_timing`, the model's frames leave whole): an SRP record committed while an AECP frame is part sent waits for that frame's last byte, then leaves before the ACMP record committed earlier; the AECP frame is whole. A reset while an AECP frame is part sent: nothing leaves after it until a record is committed, no byte of the cut frame leaves again, and an ADP frame part sent then, with ACMP and SRP records committed behind it, leaves as ADP, SRP and ACMP, each whole |
 | H0 to H2 | a wrong host counter: an RX_TAIL ahead of RX_HEAD stores nothing (RX_DROP), a TX_HEAD a ring ahead of TX_TAIL is refused (TX_ERR), an EVT_TAIL ahead of EVT_HEAD posts nothing; each recovers once back in range |
 | E0 to E2 | LINK and GM events with their fields and sequence; a link that flaps while the ring is full posts once, with its level at posting |
 | M0 to M2 | a timer expires at its deadline with its arm's tag; a cancel and a replaced arm post nothing; a past deadline expires at once |
@@ -257,6 +257,7 @@ controls too.
 | `tx-ties-round-robin` | equal SEQs round-robin from the channel served last | X2, equal SEQs by channel index |
 | `tx-commit-order-only` | commit order across every channel, MRP behind earlier records (before #1109) | X2, MRP first at a record boundary |
 | `tx-index-not-seq` | MRP first, the rest by channel index, SEQ ignored | X2, AECP, ACMP and ADP as committed |
+| `tx-reset-keeps-the-state` | the merge's state kept through a reset, so the frame it cut goes on leaving | X3, after a reset mid-frame |
 | `tx-seq-wrap-unsigned` | SEQ compared without the modulo | X2, 0xFFFF before 0x0000 |
 | `tx-ties-last-index` | equal SEQs to the higher channel index | X2, equal SEQs by channel index |
 | `evt-rearm-keeps-tag` | a re-arm keeps the old tag | M1, the second arm's tag |

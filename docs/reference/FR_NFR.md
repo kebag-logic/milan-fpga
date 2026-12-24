@@ -494,13 +494,15 @@ Each row states its deadline, the channel its command arrives on, its timeout, i
 | AECP MVU command to its response (Milan v1.2 5.4.3.4) | `aecp` | 240 ms | 20 ms | 1 ms | 1 ms | 218 ms | 228 ms | 6 ms | 213 ms | 223 ms |
 <!-- response-margins:end -->
 
-The two fabric allowances are bounds the design gives, not yet measurements:
+Neither fabric allowance is a measurement. `T_ingress` is a bound the design gives; `T_egress` is a budget assumption, not yet a bound:
 - `T_ingress`, 1 ms for a record that finds a token: `KL_mbx_rx` commits it within 64 mailbox cycles of its last byte, 0.64 us at 100 MHz, as the CPU budget harness requires of such a commit; the receive chain ahead of it is 656 ns in the board's configuration.
   A held record's commit comes at its channel's next refill, at most one refill period after its last byte, so its allowance is that period plus the same 1 ms; the harness requires it of every held record and measures the held path from the frame's last byte (`grade.py`, group `aecp-held`).
   That measurement already contains the held delay, and it is graded against the bound; the held margins above subtract the held `T_ingress` again on top of the bound, which counts the delay twice and is conservative.
-- `T_egress`, 1 ms: `KL_mbx_tx` sends one record at a time, the SRP channel's first and the others in commit order (#1109), so a response waits at most for the records committed ahead of it and the SRP records committed while it waits.
-  The five transmit rings hold 6,144 bytes, at most 256 records of the 14-byte minimum frame; padded, with FCS, preamble and gap, that is 21,504 bytes on the wire.
-  At 250 Mb/s, the quarter of the 1000BASE-T link that IEEE 802.1Q-2018 34.3's default 75 % `deltaBandwidth` leaves to unreserved traffic, they leave in under 0.7 ms.
+- `T_egress`, 1 ms, is the budget the margins above assume; those margins are provisional until #1121 derives `T_egress` per rate.
+  `KL_mbx_tx` sends one record at a time, the SRP channel's first and the others in commit order (#1109), so a response waits for the records committed ahead of it and for the SRP records committed while it waits.
+  The 1 ms is one backlog drained at 250 Mb/s, the quarter of the 1000BASE-T link that IEEE 802.1Q-2018 34.3's default 75 % `deltaBandwidth` leaves to unreserved traffic: the five transmit rings hold 6,144 bytes, at most 256 records of the 14-byte minimum frame, 21,504 bytes on the wire padded, with FCS, preamble and gap.
+  It leaves out three terms. The SRP records committed during the wait are bounded by MRP's timers, the producer, not by any ring's depth: a ring refilled as it drains would hold the other channels off. The control lane's gasket (`tx_ifg_gasket`) idles 512 clocks after each frame, 10.24 us at the AX7101's 50 MHz datapath clock, so 100 frames take 1.024 ms on gaps alone. The control lane also waits on the trunk behind the classes above it.
+  #1121 derives the bound from these at each supported rate and checks the paced AECP margin against it, since the 238 ms commit ceiling leaves 2 ms for ingress and egress together.
 
 The datapath tap that carries both is open ([MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md#open-items)).
 An egress held longer than the allowance, as the composed owed row's 60 ms hold models, is outside this table and open under [tsn-c-stack #26](https://github.com/kebag-logic/tsn-c-stack/issues/26).
