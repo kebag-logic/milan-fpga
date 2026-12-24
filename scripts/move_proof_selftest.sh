@@ -165,6 +165,8 @@ planted_faults() {
   with_shims "a verdict process killed before it reads the residue is a tool failure" 3 "stage 10"
   shim yosys "case \"\$*\" in *solve.ys*) sleep 5 ;; esac; exec $real_yosys \"\$@\""
   with_shims "a solver past its timeout is not proven" 1 "did not finish" --timeout 1
+  shim yosys "case \"\$*\" in *solve.ys*) trap '' TERM; exec sleep 60 ;; esac; exec $real_yosys \"\$@\""
+  with_shims "a solver that ignores the timeout's TERM is killed, and not proven" 1 "and was killed" --timeout 1
   shim yosys "case \"\$PWD \$*\" in */control*solve.ys*) kill -9 \$\$ ;; esac; exec $real_yosys \"\$@\""
   with_shims "a tool failure in the control run is not a refusal by the solver" 2 "stage 11"
   run_fixture "$FIXTURES/ok"
@@ -208,7 +210,7 @@ tool_mutants() {
   echo "== tool mutants (each line removed; its counterexample must then get through)"
   tool_mutant "without the keep line h5c is PROVEN" move_proof/preconditions.ys '/^setattr -set keep 1/d' h5c 0
   tool_mutant "without check -assert h3b is PROVEN" move_proof/preconditions.ys '/^check -assert$/d' h3b 0
-  tool_mutant "without the init line h7 is PROVEN" move_proof/preconditions.ys '/a:init %i$/d' h7 0
+  tool_mutant "without the init line h7_reg is PROVEN" move_proof/preconditions.ys '/a:init %i$/d' h7_reg 0
   tool_mutant "without -undef h2 is PROVEN" move_proof/solve.ys 's/^equiv_simple -undef /equiv_simple /' h2 0
   tool_mutant "with equiv_induct added h1b is PROVEN" move_proof/solve.ys \
     's/^equiv_simple -undef -ignore-unknown-cells$/&\nequiv_induct/' h1b 0
@@ -229,15 +231,27 @@ tool_mutants() {
     '/^  verdict reverse "reverse: "$/d' x_reset 0
   tool_mutant "with the header put in before the records are compared, a changed record is PROVEN" move_proof.sh \
     's#^compare_records() {.*#&\n  apply_header "$WORK/base"; apply_header "$WORK/head"#' record_header 0
-  tool_mutant "without the line contexts, a line that left its conditional is PROVEN" move_proof.sh \
-    's#awk -f "\$FIXED_SCRIPTS/line_context.awk" "\$1"#sed "s/^/-\\t/" "$1"#' sim_context 0
-  tool_mutant "without the new-line word rule, a moved check switched off by a generate branch is PROVEN" \
-    move_proof.sh '/NEW_LINE_WORDS)(.*procedural or generate word/d' sim_genoff 0
+  tool_mutant "without the line contexts, a line moved out of a conditional is PROVEN" move_proof.sh \
+    's#awk -f "\$FIXED_SCRIPTS/line_context.awk" "\$1"#sed "s/^/-\\t/" "$1"#' moved_from_conditional 0
+  tool_mutant "without the new-line word rule, new generate code around a moved line is PROVEN" \
+    move_proof.sh '/NEW_LINE_WORDS)(.*procedural or generate word/d' new_generate 0
   tool_mutant "without the rules on the parent's new lines, the solver still does not let an assume narrow the proof" \
     move_proof.sh '/^  check_new_lines parent /d' h9 1
-  tool_mutant "without the moved-directive rule, a moved conditional on another macro is PROVEN" move_proof.sh \
-    '/^  \[ -z "\$stray" \] || fail 2/,+1d' moved_macro 0
+  tool_mutant "without the moved-line rules, a moved simulation-only check is PROVEN" move_proof.sh \
+    "/^  refuse_outside 'a moved line' /d; /^  check_plain_code 'a moved line' /d" sim_moved 0
+  region_input_mutants
   lint_mutants
+}
+
+region_input_mutants() {  # the rules on the files the region is read with and on the inputs a build reads
+  tool_mutant "without the translate rule, a pragma pair split across untouched files around the child is PROVEN" \
+    move_proof.sh '/^    refuse_translate "\$side"$/d' pragma_across 0
+  tool_mutant "without the pragma rule, a synthesis comment on the new instance line is PROVEN" move_proof.sh \
+    '/^  refuse_pragmas$/d' pragma_comment 0
+  tool_mutant "without the header rule, a conditional opened and closed by two headers around the moved lines is PROVEN" \
+    move_proof.sh '/^  check_headers$/d' header_spans 0
+  tool_mutant "without the name rules, a changed ROM image whose name holds a space is PROVEN" move_proof.sh \
+    '/^  \[ -z "\$escaped" \] || fail 2/d; /INPUT_NAME_RE ]] || fail 2/d' rom_space 0
 }
 
 lint_mutants() {  # the lint is the refusal whether or not the converter keeps the shape guard
@@ -424,11 +438,12 @@ commit_all() {  # <repository> <message>
   git -C "$1" -c user.name=selftest -c user.email=selftest@example.invalid commit -q --allow-empty -m "$2"
 }
 
-comment_repos() {  # the fixture tree committed as the base, and a clone of it as the head
+comment_repos() {  # the fixture tree committed as the base, after BASE_EDIT when set, and a clone of it as the head
   rm -rf "$SCRATCH/cbase" "$SCRATCH/chead"
   mkdir -p "$SCRATCH/cbase"
   cp -r "$HERE/proof_fixtures/comment/." "$SCRATCH/cbase/"
   cp "$FIXTURES/gate.sh" "$SCRATCH/cbase/gate"
+  if [ -n "${BASE_EDIT:-}" ]; then (cd "$SCRATCH/cbase" && eval "$BASE_EDIT"); fi
   git -C "$SCRATCH/cbase" init -q
   commit_all "$SCRATCH/cbase" base
   git clone -q "$SCRATCH/cbase" "$SCRATCH/chead"
@@ -449,34 +464,43 @@ comment_arm() {  # <arm name> <wanted status> <wanted text> <edit in the head> [
   fi
 }
 
-comment_mutant() {  # <arm name> <wanted status> <wanted text> <edit>: comment_proof.sh without view 2
-  local copy="$SCRATCH/ctool"
+comment_mutant() {  # <sed expression> <arm name> <wanted status> <wanted text> <edit>: on a copy without that line
+  local copy="$SCRATCH/ctool" expression="$1"
+  shift
   rm -rf "$copy"
   mkdir -p "$copy/scripts"
   copy_ci_pins "$copy"
   cp -r "$HERE/move_proof" "$copy/scripts/"
-  sed '/simulation_view "\$file"; done/d' "$COMMENT_TOOL" > "$copy/scripts/comment_proof.sh"
+  sed "$expression" "$COMMENT_TOOL" > "$copy/scripts/comment_proof.sh"
   chmod +x "$copy/scripts/comment_proof.sh"
+  if cmp -s "$copy/scripts/comment_proof.sh" "$COMMENT_TOOL"; then
+    arm "$1" 1 "the mutation '$expression' does not apply to comment_proof.sh"
+    return
+  fi
   COMMENT_TOOL="$copy/scripts/comment_proof.sh" comment_arm "$@"
 }
+
+INVERT_CHECK="sed -i 's/r == /r != /' tb/bench.sv"
+CODE_CHARACTER="sed -i \"s/a + 4'd1/a - 4'd1/\" rtl/p.sv"
+SPLIT_PICK="sed -i 's/\"a\"/\"b\"/' tb/pick.sv"
+READ_OFFSET="sed -i 's/5 \`OFFSET);/5 );/' tb/part_in.svh"
+ONE_LINE_DEPS="printf '// One line.\n\`ifndef /* choice */ EXTERNAL\n\`undef PICK\n\`else\n\`define PICK\n\`endif\n' > tb/deps.svh"
 
 comment_arms() {
   echo "== comment_proof.sh"
   comment_arm "a reworded comment is the same" 0 "SAME:" "sed -i 's/may reword/may well reword/' rtl/p.sv"
   comment_arm "removed comment lines are the same" 0 "SAME:" "sed -i '/a plain comment that/d; /a block comment/d' rtl/p.sv"
   comment_arm "a comment in a file no top reads is compared too" 0 "SAME:" "sed -i 's/no gate top/not one gate top/' tb/bench.sv"
-  comment_arm "an inverted simulation-only check differs" 1 "view 2: rtl/p.sv" "sed -i 's/r == /r != /' rtl/p.sv"
-  comment_arm "a code character differs" 1 "DIFFERS:" "sed -i 's/a + \`STEP/a - \`STEP/' rtl/p.sv"
+  comment_arm "an inverted simulation-only check differs" 1 "view 2: tb/bench.sv" "$INVERT_CHECK"
+  comment_arm "a code character differs" 1 "DIFFERS:" "$CODE_CHARACTER"
   comment_arm "a simulator pragma removed differs" 1 "view 2" "sed -i '/verilator lint_off WIDTH/d' rtl/p.sv"
   comment_arm "a pragma swallowed by a widened block comment differs" 1 "view 2" \
     "sed -i 's|/\* a block comment \*/|/* a block comment|; s|// a plain comment after the lint line|*/ // a plain comment after the lint line|' rtl/p.sv"
-  comment_arm "a reordered __LINE__ differs" 1 "view 2: rtl/l.sv" "sed -i '/A top that reads/d' rtl/l.sv"
-  comment_arm "a changed macro body in a header differs" 1 "view 2: rtl/defs.svh" "sed -i \"s/4'd1/4'd2/\" rtl/defs.svh"
-  comment_arm "a comment inside a macro body differs (a false alarm, kept)" 1 "view 2: rtl/defs.svh" \
-    "sed -i 's/the step/the one step/' rtl/defs.svh"
   comment_arm "a //! line changed is refused" 2 "a //! line changed" "sed -i 's/documented for/documented in/' rtl/p.sv"
-  comment_arm "a vendor pragma word is refused" 2 "vendor pragma word" \
+  comment_arm "a vendor pragma word is refused" 2 "a vendor pragma" \
     "sed -i 's|// the last plain comment|// synopsys translate_off|' rtl/p.sv"
+  comment_arm "a comment that starts with synthesis is refused as a vendor pragma" 2 "a vendor pragma" \
+    "sed -i 's|// the last plain comment|// synthesis syn_keep|' rtl/p.sv"
   comment_arm "a line ending in a backslash is refused" 2 "ends in a backslash" \
     "sed -i 's|// the last plain comment|// the last plain comment \\\\\\\\|' rtl/p.sv"
   comment_arm "a backslash followed by spaces is refused" 2 "ends in a backslash" \
@@ -489,24 +513,31 @@ comment_arms() {
   comment_arm "a submodule entry is refused" 2 "REFUSED:" \
     "git update-index --add --cacheinfo 160000,$(printf '%040d' 1),sub && mkdir sub"
   comment_arm "an uncommitted change is refused" 2 "not committed" "echo '// late' >> tb/bench.sv" uncommitted
-  comment_arm "more than six tested macros are refused" 2 "more than 6" \
-    "for m in A B C D E F G; do printf '\`ifdef M_%s\n\`endif\n' \$m >> tb/bench.sv; done"
-  comment_arm "a tested macro the preprocessor predefines is refused" 2 "defines by itself" \
-    "printf '\`ifdef VERILATOR\n\`endif\n' >> tb/bench.sv"
-  comment_arm "a directive whose macro is on the next line is refused" 2 "same line" \
-    "printf '\`ifdef\n  M_SPLIT\n\`endif\n' >> tb/bench.sv"
-  comment_arm "a header ending in an open block comment is not compared" 3 "does not preprocess" \
-    "printf '/* open\n' >> rtl/defs.svh"
-  comment_arm "a changed bench line under a macro only its header sets differs" 1 "view 2: tb/pick.sv" \
-    "sed -i 's/\"a\"/\"b\"/' tb/pick.sv"
-  comment_arm "a macro cleared before the header that tests it, made a comment, differs" 1 "view 2: tb/undef.sv" \
-    "sed -i 's/^\`undef EXTERNAL$/\/\/ no undef/' tb/undef.sv"
-  comment_arm "an include by macro is refused" 2 "an include that is not" \
-    "printf '\`include \`HDR\n' >> tb/bench.sv"
-  comment_mutant "without view 2 the inverted simulation-only check reads SAME" 0 "SAME:" \
-    "sed -i 's/r == /r != /' rtl/p.sv"
-  comment_mutant "without view 2 a code character still differs in view 1" 1 "view 1: the netlist of p differs" \
-    "sed -i 's/a + \`STEP/a - \`STEP/' rtl/p.sv"
+  comment_arm "a file ending in an open block comment is not compared" 3 "does not preprocess" \
+    "printf '/* open\n' >> tb/bench.sv"
+  comment_macro_arms
+  comment_mutant '/simulation_view "\$file"; done/d' "without view 2 the inverted simulation-only check reads SAME" \
+    0 "SAME:" "$INVERT_CHECK"
+  comment_mutant '/simulation_view "\$file"; done/d' "without view 2 a code character still differs in view 1" \
+    1 "view 1: the netlist of p differs" "$CODE_CHARACTER"
+  comment_mutant '/^  refuse_included "\$1"$/d; /^  refuse_macro_state "\$1"$/d' \
+    "without the macro-state rules, a header line that reads its caller's macro reads SAME" 0 "SAME:" "$READ_OFFSET"
+}
+
+# Macro state: a changed file whose text the macros defined where it is read can change is refused.
+comment_macro_arms() {
+  comment_arm "a comment in a file that reads a macro (__LINE__) is refused" 2 "a directive or a macro" \
+    "sed -i 's/A top that reads/A gate top that reads/' rtl/l.sv"
+  comment_arm "an added conditional is refused" 2 "a directive or a macro" "printf '\`ifdef M_A\n\`endif\n' >> tb/bench.sv"
+  comment_arm "an include by macro is refused" 2 "a directive or a macro" "printf '\`include \`HDR\n' >> tb/bench.sv"
+  comment_arm "a bench line under a header's conditional split over two lines is refused" 2 "a directive or a macro" \
+    "$SPLIT_PICK"
+  BASE_EDIT="$ONE_LINE_DEPS" comment_arm "the same under a conditional with a comment before its macro is refused" 2 \
+    "a directive or a macro" "$SPLIT_PICK"
+  comment_arm "a header's undef of its caller's macro, made a comment, is refused" 2 "is included" \
+    "sed -i 's|^\`undef ENABLE$|// removed undef|' tb/part_out.svh"
+  comment_arm "a header line that reads its caller's macro, with the macro removed, is refused" 2 "is included" \
+    "$READ_OFFSET"
 }
 
 main() {
