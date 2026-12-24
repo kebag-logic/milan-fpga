@@ -883,7 +883,9 @@ module KL_gptp_shadow #(
     .m_axis_tdata       (tx_tdata_o),
     .m_axis_tkeep       (),
     .m_axis_tvalid      (txf_out_valid_w),
-    .m_axis_tready      (tx_tready_i),
+    //! the fence's ready, never the raw downstream one: a held fence pops
+    //! nothing and a discard pops every beat, as the departures count them
+    .m_axis_tready      (txf_out_ready_w),
     .m_axis_tlast       (txf_out_last_w),
     .m_axis_tid         (),
     .m_axis_tdest       (),
@@ -945,6 +947,12 @@ module KL_gptp_shadow #(
   logic fence_held_w;
   logic egress_hold_w;
 
+  //! the boundary after this clock's transfer, which the fence decides on:
+  //! a first beat taken on the clock the hold rises tears its frame, and a
+  //! last beat taken then completes its frame, so the next one is held whole
+  logic txo_sof_next_w;
+  assign txo_sof_next_w = (txf_out_valid_w && txf_out_ready_w) ? txf_out_last_w : txo_sof_r;
+
   assign fence_held_w = (fn_S == FN_HELD);
   assign txf_out_ready_w = (fn_S == FN_DISCARD) ? 1'b1
                          : ((fn_S == FN_HELD)   ? 1'b0 : tx_tready_i);
@@ -961,8 +969,8 @@ module KL_gptp_shadow #(
           if (egress_hold_w) begin
             //! at a frame boundary the fence is immediate; mid-frame it
             //! takes one local discard first
-            fn_S <= txo_sof_r ? FN_HELD : FN_DISCARD;
-            if (!txo_sof_r) dbg_txts_torn_o <= dbg_txts_torn_o + 16'd1;
+            fn_S <= txo_sof_next_w ? FN_HELD : FN_DISCARD;
+            if (!txo_sof_next_w) dbg_txts_torn_o <= dbg_txts_torn_o + 16'd1;
           end
         end
         FN_DISCARD: begin

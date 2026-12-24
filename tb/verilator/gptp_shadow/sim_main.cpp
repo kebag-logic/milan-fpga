@@ -215,6 +215,8 @@ class GptpShadowHarness {
     check_the_first_master_announce_leaves_at_once();
     check_withheld_credit_postpones_the_first_announce();
     check_the_link_delay_verdict();
+    check_fence_on_a_beat_taken_with_the_hold(false);
+    check_fence_on_a_beat_taken_with_the_hold(true);
 
     milan::tb::GptpTxFlags tx_flags;
     for (const auto& frame : txf) tx_flags.observe(frame);
@@ -2272,6 +2274,77 @@ class GptpShadowHarness {
            wait_unsealed(8000000) ? 1 : 0, 1);
     expect("torn frame: every entry was resolved, none left owed",
            (dut->dbg_txts_state_o & 0xF), 0);
+    drop_epoch();
+  }
+
+  //! THE FENCE ON A BEAT TAKEN WITH THE HOLD (#1137). The lane is parked on
+  //! a frame's first beat (`last` false) or its last (`last` true), and is
+  //! ready on exactly the clock the fence's hold rises, then on every clock,
+  //! as a merge locked to the plane is. The fence decides on the boundary
+  //! after that clock's transfer: the first beat tears its frame, whose rest
+  //! is discarded here and counted, none of it leaving after the episode;
+  //! the last beat completes its frame and nothing is torn. Either way the
+  //! episode resolves every entry, and the first frame after it leaves from
+  //! its header and its egress result is its own.
+  void check_fence_on_a_beat_taken_with_the_hold(bool last) {
+    const std::string arm = last ? "fence on a last beat: " : "fence on a first beat: ";
+    auto named = [&](const char *what) { return arm + what; };
+    drop_epoch();
+    const uint16_t torn0 = dut->dbg_txts_torn_o;
+    const uint16_t done0 = dut->dbg_epi_done_cnt_o;
+    bool parked = false;
+    for (int k = 0; k < 8000000 && !parked; k++) {
+      const bool on_last = in_tx && dut->tx_tvalid_o && dut->tx_tlast_o;
+      const bool on_first = !in_tx && dut->tx_tvalid_o;
+      parked = last ? on_last : on_first;
+      dut->tx_tready_i = parked ? 0 : (last ? 1 : (in_tx ? 1 : 0));
+      if (!parked) {
+        tick();
+        if ((k & 255) == 0) service_pdelay();
+      }
+    }
+    expect(named("the lane parked on the beat").c_str(), parked ? 1 : 0, 1);
+    dut->cfg_mac_reinit_i = 1;
+    tick();
+    dut->cfg_mac_reinit_i = 0;
+    bool taken = false;
+    for (int k = 0; k < 100000 && !taken; k++) {
+      taken = dut->dbg_fence_hold_o && dut->dbg_fence_open_o;
+      dut->tx_tready_i = taken ? 1 : 0;
+      tick();
+    }
+    expect(named("the beat is taken on the clock the hold rises").c_str(), taken ? 1 : 0, 1);
+    expect(named("the fence has decided").c_str(), dut->dbg_fence_open_o, 0);
+    //! from here the lane's next beat starts the harness's next frame
+    dut->tx_tready_i = 1;
+    drop_epoch();
+    const size_t base = txf.size();
+    expect(named("the episode completes").c_str(), wait_epi_done(done0, 8000000) ? 1 : 0, 1);
+    expect(named("the plane unseals afterwards").c_str(), wait_unsealed(8000000) ? 1 : 0, 1);
+    for (int k = 0; k < 8000000 && txf.size() == base; k++) {
+      tick();
+      if ((k & 255) == 0) service_pdelay();
+    }
+    const bool sent = txf.size() > base;
+    expect(named(last ? "nothing is torn" : "the frame is torn and counted").c_str(),
+           dut->dbg_txts_torn_o - torn0, last ? 0 : 1);
+    expect(named("a frame leaves after the episode").c_str(), sent ? 1 : 0, 1);
+    const std::vector<uint8_t> f = sent ? txf[base] : std::vector<uint8_t>{};
+    const bool header = f.size() > 45 && f[12] == 0x88 && f[13] == 0xF7;
+    expect(named("it leaves from its header").c_str(), header ? 1 : 0, 1);
+    //! the first result with a time after the episode, and its frame's tags
+    auto first_ok = [&]() -> const Stamp * {
+      for (const Stamp &st : stamps) if (st.ok) return &st;
+      return nullptr;
+    };
+    for (int k = 0; k < 8000000 && !first_ok(); k++) {
+      tick();
+      if ((k & 255) == 0) service_pdelay();
+    }
+    const Stamp *st = first_ok();
+    const bool own = st && header && st->seq == ((f[44] << 8) | f[45]) && st->type == (f[14] & 0xF);
+    expect(named("its egress result is its own").c_str(), own ? 1 : 0, 1);
+    expect(named("every entry was resolved, none left owed").c_str(), (dut->dbg_txts_state_o & 0xF), 0);
     drop_epoch();
   }
 

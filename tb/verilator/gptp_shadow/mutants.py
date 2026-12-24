@@ -27,7 +27,10 @@ that order, not only that the Announce exists. Three more grade phase 22 (FPGA-g
 public bank's clamp of a negative link delay removed, the public bank
 keeping a stale offset, and the harness not sending the graded
 Follow_Up. The engine's own #109 defects are planted by
-`tb/verilator/gptp_plane/link_delay.py`, to the nanosecond.
+`tb/verilator/gptp_plane/link_delay.py`, to the nanosecond. Two more
+plant the departure fence's defects (#1137): its transmit FIFO popped on the
+raw downstream ready, and its frame boundary read before the clock's
+transfer.
 
 Each control names the check it must break, and the run prints whether that
 check really failed rather than only that something did.
@@ -238,6 +241,25 @@ MUTATIONS = [
         "    gm_pair(m, D_NOM - used_delay(d) + kGradedOffsetNs);\n",
         "",
         "#109 -263 ns: the graded Follow_Up is used: its offset is fresh",
+    ),
+    (
+        #: the transmit FIFO popped on the raw downstream ready (#1137): a
+        #: held fence then drops the frames behind it, uncounted, while the
+        #: merge locked to the plane keeps ready high
+        "fence_pops_on_raw_ready",
+        BANK,
+        "    .m_axis_tready      (txf_out_ready_w),\n",
+        "    .m_axis_tready      (tx_tready_i),\n",
+        "fence on a first beat: every entry was resolved, none left owed",
+    ),
+    (
+        #: the fence decides on the boundary before the clock's transfer
+        #: (#1137): a first beat taken as the hold rises is held, not torn
+        "fence_decides_before_the_transfer",
+        BANK,
+        "  assign txo_sof_next_w = (txf_out_valid_w && txf_out_ready_w) ? txf_out_last_w : txo_sof_r;\n",
+        "  assign txo_sof_next_w = txo_sof_r;\n",
+        "fence on a first beat: the frame is torn and counted",
     ),
 ]
 
