@@ -302,7 +302,7 @@ MUTANTS = (
            "\tif (ch->tokens == 0u) {", "model", MODEL_GROUP + "HeldNotDropped", "B0 fifty AECP commands"),
     Mutant("seq-not-stamped", "mbx/mbx.c", "\ttx_seq = (uint16_t)(tx_seq + 1u);\n", "",
            "port", "Driver.D3HeldMergeFillsAndOrderAcrossChannels",
-           "D3 ACMP, ACMP, AECP committed by the driver"),
+           "D3 AECP, then ACMP, committed by the driver"),
     Mutant("model-channel-index-order", "host/mbx_model.c", "seq - best) & 0x8000u", "seq - best) & 0u", "model",
            MODEL_GROUP + "TxCommitOrder",
            "X2 after an SRP frame, AECP, ACMP and ADP leave in the order they were committed"),
