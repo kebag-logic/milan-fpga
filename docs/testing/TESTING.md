@@ -1023,6 +1023,10 @@ Verilator `--lint-only` over **every module in `hdl/`** — 82 elaborations,
 ~10 s on a 4-core runner, wired into the `rtl` workflow as a step *before* the
 suite sweep so a lint break is a one-minute verdict rather than an hour's wait.
 
+A module whose header gives a parameter no default, such as a block moved out of
+`milan_datapath`, cannot elaborate on its own. It is linted inside the modules
+that instantiate it, at their values, and `--check` fails if nothing does.
+
 ```sh
 python3 scripts/lint_rtl.py            # sweep + census; lowers the ratchet
 python3 scripts/lint_rtl.py --check    # the CI gate; writes nothing

@@ -100,6 +100,9 @@ Consequences worth knowing:
     of every run rather than as a top; `--check` FAILS if an interface file is
     instantiated by nothing (see `coverage_gaps`), so nothing escapes the sweep
     silently.
+  * a module whose header gives a parameter no default is linted only inside
+    the modules that instantiate it; `--check` FAILS if nothing does (see
+    `scripts/lint_instance_only.py`).
   * third_party/verilog-axis is on the `-y` path for RESOLUTION ONLY.  It is
     upstream code (alexforencich), we do not patch it, and diagnostics whose
     file lands under third_party/ are counted nowhere and waived nowhere - but
@@ -136,6 +139,9 @@ from pathlib import Path
 #: responsible for.
 from lint_rtl_policy import (ELAB_BLOCKERS, EXTRA_WARNINGS, LINT_EXCLUDE,
                              PRAGMA_WAIVERS, RULE_WAIVERS)
+#: Which modules cannot be a top, and whether something instantiates them.
+from lint_instance_only import code_only, instance_gaps, instance_only
+from lint_instance_only import self_test as instance_only_self_test
 
 #: TWO PATH TYPES, and which is which is a contract. An ANCHOR - this file, the
 #: tree root, a walked directory - is a `Path`. Anything that NAMES A SOURCE is
@@ -390,9 +396,7 @@ def declarations() -> dict[str, list[tuple[str, str]]]:
         # ("module at all" in KL_chan_map_capture's queue banner did exactly
         # that).  docs/traceability/gen_module_matrix.py carries the same guard
         # for the same reason.
-        scan = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-        scan = re.sub(r"//.*", "", scan)
-        out[rel] = DECL_RE.findall(scan)
+        out[rel] = DECL_RE.findall(code_only(text))
     return out
 
 
@@ -425,7 +429,7 @@ def coverage_gaps(decls: dict[str, list[tuple[str, str]]]) -> list[tuple[str, st
                      if o != rel and re.search(r"\b%s\b" % re.escape(name), b)]
             if not users:
                 gaps.append((rel, "%s %s is instantiated by nothing" % (kind, name)))
-    return gaps
+    return sorted(gaps + instance_gaps(bodies))
 
 
 DIAG_RE = re.compile(r"^%(Warning|Error)-([A-Z][A-Z0-9_]*): (\S+?):(\d+):(\d+): (.*)$")
@@ -482,7 +486,8 @@ def lint_one(mod: str, incdirs: list[str], sources: list[str],
 
 def sweep(verilator: str, jobs: int) -> tuple[
         dict[str, list[tuple[str, str]]], list[Violation], list[str], int]:
-    """Lint every module as its own top, in parallel.
+    """Lint every module as its own top, in parallel; an `instance_only` module
+    is reached through the modules that instantiate it.
 
     Returns (declarations, deduped violations, hard errors, n_lints).  The
     dedup key is (file, line, col, code): a leaf module is elaborated both on
@@ -497,8 +502,9 @@ def sweep(verilator: str, jobs: int) -> tuple[
                + [r for r in sorted(decls)
                   if r not in pkgs and Path(r).name not in inc]
                + submodule_sources())
+    only = instance_only({rel: _read_text(ROOT / rel) for rel in decls})
     tasks = [name for rel, ds in sorted(decls.items())
-             for kind, name in ds if kind == "module"]
+             for kind, name in ds if kind == "module" and name not in only]
     vios, hard = {}, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
         futs = {ex.submit(lint_one, m, incdirs, sources, verilator): m
@@ -743,7 +749,7 @@ def self_test(verilator: str) -> int:
         else:
             print("  [self-test] empty-tree-is-absent      OK (a present but "
                   "source-empty tree reads as absent)")
-    return rc
+    return rc | instance_only_self_test()
 
 
 # ---- reporting --------------------------------------------------------------
