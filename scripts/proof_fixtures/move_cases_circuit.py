@@ -477,10 +477,40 @@ RAM2_CHILD = child("""module c #(
   assign z = mem[rb];
 endmodule
 """)
-CASES.append(Case("h7", "a two-read-port RAM with initial contents, word 0 from a parameter (1 against 9); "
-                  "memory_map turns it into registers with init values, which the init line refuses",
-                  {"p.sv": RAM2_BASE}, {"p.sv": RAM2_HEAD, "c.sv": RAM2_CHILD}, (2, "stage 5 preconditions"),
+CASES.append(Case("h7", "a two-read-port RAM with initial contents, word 0 from a parameter (1 against 9); the "
+                  "moved initial block is code the source rules refuse",
+                  {"p.sv": RAM2_BASE}, {"p.sv": RAM2_HEAD, "c.sv": RAM2_CHILD},
+                  (2, "stage 12: a moved line holds code only a simulator runs"),
                   "mem[0]  u_c.mem[0]\nmem[1]  u_c.mem[1]\nmem[2]  u_c.mem[2]\nmem[3]  u_c.mem[3]\n"))
+
+INIT_BASE = """module p(input wire clk, input wire [3:0] a, output wire [3:0] y);
+  localparam logic [3:0] V0_C = 4'd1;
+  logic [3:0] r = V0_C;
+  always_ff @(posedge clk) r <= a;
+  assign y = r;
+endmodule
+"""
+INIT_HEAD = """module p(input wire clk, input wire [3:0] a, output wire [3:0] y);
+  localparam logic [3:0] V0_C = 4'd1;
+  c #(.V0_C(4'd9)) u_c(.clk(clk), .a(a), .y(y));
+endmodule
+"""
+INIT_CHILD = child("""module c #(
+  parameter logic [3:0] V0_C
+) (
+  input  wire       clk,
+  input  wire [3:0] a,
+  output wire [3:0] y
+);
+  logic [3:0] r = V0_C;
+  always_ff @(posedge clk) r <= a;
+  assign y = r;
+endmodule
+""")
+CASES.append(Case("h7_reg", "a register whose declared power-up value comes from a parameter (1 against 9); the "
+                  "init line refuses a register with an init value",
+                  {"p.sv": INIT_BASE}, {"p.sv": INIT_HEAD, "c.sv": INIT_CHILD}, (2, "stage 5 preconditions"),
+                  "r  u_c.r\n"))
 
 RAM1_BASE = """module p(input wire clk, input wire we, input wire [1:0] wa, input wire [3:0] wd,
          input wire [1:0] ra, output logic [3:0] y);

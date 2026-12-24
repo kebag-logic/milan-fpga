@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Fixture cases of scripts/move_proof.sh decided before the solver: records, sources, inputs and shapes.
 
-Records and module files (stages 1 and 2), the source rules (stage 12) including the simulation-only
-code the solver cannot see, the other inputs a build reads (stage 4), and the shapes of the lint (stage 0b).
+Records and module files (stages 1 and 2), the source rules (stage 12) that keep a move to plain logic,
+refusing the simulation-only code and vendor pragmas the solver cannot see, the other inputs a build reads
+(stage 4), and the shapes of the lint (stage 0b).
 """
 
 from __future__ import annotations
@@ -126,8 +127,9 @@ CASES.append(Case("removed_changed", "a removed line reaches the child changed",
                   ok_head(kid=OK_CHILD.replace("r <= a ^ b;", "r <= a ^  b;")),
                   (2, "stage 12: a line removed from the parent is not in the child"), OK_MAP))
 
-# Simulation-only code moved with the logic. The solver reads the synthesis view only, so the source
-# rules must keep every moved line live in the child, in the same conditional context as in the parent.
+# Simulation-only code. The solver reads the synthesis view only, so a move is proven only when the region
+# holds none: no directive, no conditional around a moved line, no system task, nothing a simulator alone
+# runs. Each case below is refused at stage 12; the first is the plain move of a check, verbatim.
 CHECK = """`ifndef SYNTHESIS
   always @(posedge clk) if (r == 4'd15) $fatal(1, "r wrapped");
 `endif
@@ -136,18 +138,19 @@ SUM = "  assign s = r + 4'd3;\n"
 SIM_BASE = OK_BASE.replace(SUM, SUM + CHECK)
 SIM_CHILD = OK_CHILD.replace(SUM, SUM + CHECK)
 SIM_BASE_FILES = OK_BASE_FILES | {"p.sv": SIM_BASE}
-CASES.append(Case("sim_ok", "a simulation-only check moved verbatim with the logic is proven", SIM_BASE_FILES,
-                  ok_head(kid=SIM_CHILD), (0, "PROVEN:"), OK_MAP))
+CASES.append(Case("sim_moved", "a simulation-only check moved verbatim with the logic: the solver cannot see it, so "
+                  "it is refused", SIM_BASE_FILES, ok_head(kid=SIM_CHILD),
+                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
 CASES.append(Case("sim_commented", "the moved check kept verbatim inside a new block comment, so it never runs in "
                   "simulation", SIM_BASE_FILES, ok_head(kid=SIM_CHILD.replace(CHECK, "/*\n" + CHECK + "*/\n")),
                   (2, "stage 12:"), OK_MAP))
 CASES.append(Case("sim_ifdef", "the moved check wrapped in a new `ifdef SYNTHESIS, so it never runs in simulation",
                   SIM_BASE_FILES, ok_head(kid=SIM_CHILD.replace(CHECK, "`ifdef SYNTHESIS\n" + CHECK + "`endif\n")),
                   (2, "stage 12:"), OK_MAP))
-CASES.append(Case("sim_genoff", "the moved check inside a new generate branch that is never on: no directive, no "
-                  "comment", SIM_BASE_FILES,
+CASES.append(Case("sim_genoff", "the moved check inside a new generate branch that is never on",
+                  SIM_BASE_FILES,
                   ok_head(kid=SIM_CHILD.replace(CHECK, "  if (1'b0) begin : g_off\n" + CHECK + "  end\n")),
-                  (2, "stage 12: a new line of the child holds"), OK_MAP))
+                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
 SIM_ONLY_BOX = "`ifdef SYNTHESIS\n" + SUM + "`else\n  box u_sim(.clk(clk), .i(r), .o(s));\n`endif\n"
 CASES.append(Case("sim_behaviour", "in the child the moved sum is synthesis-only and another circuit drives it in "
                   "simulation", OK_BASE_FILES, ok_head(kid=OK_CHILD.replace(SUM, SIM_ONLY_BOX)),
@@ -156,7 +159,38 @@ INSTANCE = "  c u_c(.clk(clk), .rst_n(rst_n), .a(a), .b(b), .s(s));\n"
 SIM_ONLY_INSTANCE = "`ifdef SYNTHESIS\n" + INSTANCE + "`else\n  box u_sim(.clk(clk), .i(a), .o(s));\n`endif\n"
 CASES.append(Case("sim_parent", "in the parent the instance is synthesis-only and another circuit drives its output "
                   "in simulation", OK_BASE_FILES, ok_head(OK_HEAD.replace(INSTANCE, SIM_ONLY_INSTANCE)),
-                  (2, "stage 12: a new line of the parent is inside a conditional"), OK_MAP))
+                  (2, "stage 12: a new line of the parent sits inside a conditional"), OK_MAP))
+
+# The moved check reads a value only simulation uses, which the head ties off through a new port or
+# parameter: no new line holds a directive or a system task, and the solver cannot see either value.
+PORT_CHECK = """`ifndef SYNTHESIS
+  always @(posedge clk) if (chk && r == 4'd15) $fatal(1, "r wrapped");
+`endif
+"""
+PORTS = "output wire [3:0] y, output wire [3:0] z);"
+CHK_BASE = OK_BASE.replace(PORTS, "input wire chk,\n         " + PORTS).replace(SUM, SUM + PORT_CHECK)
+CHK_HEAD = OK_HEAD.replace(PORTS, "input wire chk,\n         " + PORTS).replace(".b(b),", ".b(b), .chk(1'b0),")
+CHK_CHILD = OK_CHILD.replace("  input  wire [3:0] b,\n", "  input  wire [3:0] b,\n  input  wire       chk,\n") \
+    .replace(SUM, SUM + PORT_CHECK)
+CASES.append(Case("sim_port", "the moved check reads a top input, which the head ties to 0 through a new child port",
+                  OK_BASE_FILES | {"p.sv": CHK_BASE}, ok_head(CHK_HEAD, CHK_CHILD),
+                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
+LIMIT_CHECK = PORT_CHECK.replace("chk && r == 4'd15", "r > LIMIT")
+LIMIT_BASE = OK_BASE.replace("  logic [3:0] r;\n", "  localparam logic [3:0] LIMIT = 4'd15;\n  logic [3:0] r;\n") \
+    .replace(SUM, SUM + LIMIT_CHECK)
+LIMIT_HEAD = OK_HEAD.replace("  logic [3:0] s;\n", "  localparam logic [3:0] LIMIT = 4'd15;\n  logic [3:0] s;\n") \
+    .replace("  c u_c(", "  c #(.LIMIT(4'd14)) u_c(")
+LIMIT_CHILD = OK_CHILD.replace("module c(\n", "module c #(\n  parameter logic [3:0] LIMIT\n) (\n") \
+    .replace(SUM, SUM + LIMIT_CHECK)
+CASES.append(Case("sim_param", "the moved check compares with a parent constant, which the head passes changed "
+                  "through a new child parameter", OK_BASE_FILES | {"p.sv": LIMIT_BASE},
+                  ok_head(LIMIT_HEAD, LIMIT_CHILD), (2, "stage 12: a moved line sits inside a conditional"),
+                  OK_MAP))
+PRINT = "  always @(posedge clk) if (r == 4'd15) $display(\"r wrapped\");\n"
+CASES.append(Case("sim_print", "a moved print outside any conditional: a system task only a simulator runs",
+                  OK_BASE_FILES | {"p.sv": OK_BASE.replace(SUM, SUM + PRINT)},
+                  ok_head(kid=OK_CHILD.replace(SUM, SUM + PRINT)),
+                  (2, "stage 12: a moved line holds a system task or function: $display"), OK_MAP))
 
 # The parent keeps the synthesis branch of a conditional and the child gets its simulation branch:
 # no new line holds a directive, but an unchanged line of the parent left its conditional.
@@ -207,12 +241,73 @@ CASES.append(Case("sim_context", "the parent keeps a conditional's synthesis lin
                   {"box.sv": BOX, "p.sv": CTX_HEAD, "c.sv": CTX_CHILD},
                   (2, "stage 12: a line removed from the parent is not in the child"), OK_MAP))
 
+# A plain line moved out of a conditional the parent keeps: in the head it is live in simulation too.
+FROM_BASE = OK_BASE.replace(SUM, "`ifdef SYNTHESIS\n" + SUM + "`endif\n")
+FROM_HEAD = OK_HEAD.replace("  logic [3:0] s;\n", "  logic [3:0] s;\n`ifdef SYNTHESIS\n`endif\n")
+CASES.append(Case("moved_from_conditional", "a plain line moves out of an `ifdef SYNTHESIS that stays in the parent, "
+                  "so only the head drives s in simulation", OK_BASE_FILES | {"p.sv": FROM_BASE},
+                  ok_head(FROM_HEAD), (2, "stage 12: a line removed from the parent is not in the child"), OK_MAP))
+CASES.append(Case("new_generate", "the moved sum inside a new generate branch that is always on: a new line may "
+                  "declare, connect and instantiate, never open a block", OK_BASE_FILES,
+                  ok_head(kid=OK_CHILD.replace(SUM, "  if (1'b1) begin : g_on\n" + SUM + "  end\n")),
+                  (2, "stage 12: a new line of the child holds a procedural or generate word"), OK_MAP))
+
 TRACE = "`ifdef KL_TRACE\n  always @(posedge clk) $display(\"r=%0d\", r);\n`endif\n"
 CASES.append(Case("moved_macro", "a moved conditional tests a macro other than SYNTHESIS, whose state at the "
                   "child's place in the source order no text rule can check",
                   OK_BASE_FILES | {"p.sv": OK_BASE.replace(SUM, SUM + TRACE)},
                   ok_head(kid=OK_CHILD.replace(SUM, SUM + TRACE)),
-                  (2, "stage 12: a moved line holds a directive other than"), OK_MAP))
+                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
+
+# The parent's headers: the same on both sides, each closing what it opens. Here one opens an `ifdef
+# SYNTHESIS before the moved lines and another closes it after them, so they are synthesis-only in the
+# base and live in simulation in the head; the parent's own text holds no conditional.
+DECLARE_S = "  logic [3:0] s;\n"
+SPAN_BASE = OK_BASE.replace(DECLARE_S, DECLARE_S + "`include \"open.svh\"\n") \
+    .replace(SUM, SUM + "`include \"close.svh\"\n")
+SPAN_HEAD = OK_HEAD.replace(DECLARE_S, DECLARE_S + "`include \"open.svh\"\n`include \"close.svh\"\n")
+SPAN_FILES = {"open.svh": "`ifdef SYNTHESIS\n", "close.svh": "`endif\n"}
+SPAN_RECORD = {"base/record.extra": "incdir=@ROOT@/rtl\n", "head/record.extra": "incdir=@ROOT@/rtl\n"}
+CASES.append(Case("header_spans", "a conditional opened by one header the parent includes and closed by another, "
+                  "around the moved lines", OK_BASE_FILES | SPAN_FILES | {"p.sv": SPAN_BASE},
+                  ok_head(SPAN_HEAD) | SPAN_FILES, (2, "which the parent includes, must close all it opens"), OK_MAP,
+                  extra=SPAN_RECORD))
+
+# Vendor pragmas: a vendor tool that reads the SystemVerilog obeys them, and sv2v drops every comment.
+ALWAYS = "  always_ff @(posedge clk or negedge rst_n)\n    if (!rst_n) r <= '0; else r <= a ^ b;\n"
+
+
+def hidden(off: str, on: str, text: str) -> str:
+    """The text between an off and an on comment line."""
+    return f"  // {off}\n{text}  // {on}\n"
+
+
+CASES.append(Case("pragma_off", "new child lines put the moved register between translate_off and translate_on, "
+                  "so the bitstream flow would build the head without it", OK_BASE_FILES,
+                  ok_head(kid=OK_CHILD.replace(ALWAYS, hidden("synopsys translate_off", "synopsys translate_on",
+                                                              ALWAYS))),
+                  (2, "holds a translate pragma"), OK_MAP))
+CASES.append(Case("pragma_synthesis", "the same with Vivado's own spelling, synthesis translate_off", OK_BASE_FILES,
+                  ok_head(kid=OK_CHILD.replace(ALWAYS, hidden("synthesis translate_off", "synthesis translate_on",
+                                                              ALWAYS))),
+                  (2, "holds a translate pragma"), OK_MAP))
+HIDDEN_SUM = hidden("synopsys translate_off", "synopsys translate_on", SUM)
+UNHIDDEN_SUM = hidden("synopsys translate_off", "synopsys translate_on",
+                      "  // synopsys translate_on\n" + SUM + "  // synopsys translate_off\n")
+CASES.append(Case("pragma_moved", "the base hides the sum between a pragma pair; the child moves the pair verbatim "
+                  "and adds a closing and an opening line inside it, so the sum is no longer hidden",
+                  OK_BASE_FILES | {"p.sv": OK_BASE.replace(SUM, HIDDEN_SUM)},
+                  ok_head(kid=OK_CHILD.replace(SUM, UNHIDDEN_SUM)), (2, "holds a translate pragma"), OK_MAP))
+# A translate_off left open at the end of one untouched file and closed at the start of another sorted
+# after the child's: the switch runs across files in a vendor tool, so in the head it hides the child too.
+ACROSS = {"box.sv": BOX + "// synopsys translate_off\n",
+          "d.sv": "// synopsys translate_on\nmodule d(input wire a);\nendmodule\n"}
+CASES.append(Case("pragma_across", "an untouched file ends in translate_off and a later one starts with translate_on; "
+                  "in the head the child's file sorts between them", OK_BASE_FILES | ACROSS, ok_head() | ACROSS,
+                  (2, "holds a translate pragma"), OK_MAP))
+CASES.append(Case("pragma_comment", "the new instance line ends in a synthesis pragma comment", OK_BASE_FILES,
+                  ok_head(OK_HEAD.replace(INSTANCE, INSTANCE.replace(";\n", ";  // synthesis syn_noprune\n"))),
+                  (2, "holds a vendor pragma"), OK_MAP))
 
 # ---- other inputs ----------------------------------------------------------------------------------
 
@@ -256,6 +351,37 @@ CASES.append(rom_case("rom_same", "the same move with the same image is proven",
                       (0, "PROVEN:")))
 CASES.append(rom_case("rom_outside", "an input read from outside the checkout is refused", "/dev/null",
                       ("1\n", "1\n"), (2, "outside its checkout")))
+
+# The images the gate stages, by roms.list (see gate.sh), so no file in the tree has a strange name or is a link.
+# Yosys lists a space in a name as "\ ": split at every space, "rom word.hex" would be the two zero images
+# "rom\" and "word.hex", which both sides hold, and the changed image would never be compared.
+SPACE_ROMS = "copy image.hex rom word.hex\ncopy zero.hex rom\\\ncopy zero.hex word.hex\n"
+CASES.append(Case("rom_space", "an untouched module reads a changed image whose name holds a space; two zero "
+                  "images named like its halves sit beside it on both sides",
+                  {"rombox.sv": ROMBOX.replace('"rom.hex"', '"rom word.hex"'), "p.sv": ROM_BASE},
+                  {"rombox.sv": ROMBOX.replace('"rom.hex"', '"rom word.hex"'), "p.sv": ROM_HEAD, "c.sv": REG_CHILD},
+                  (2, "stage 4: base: Yosys lists a file name with an escaped character"), "",
+                  extra={f"{side}/roms/{name}": text for side, image in (("base", "1\n"), ("head", "2\n"))
+                         for name, text in (("image.hex", image), ("zero.hex", "0\n"))}
+                  | {"base/roms.list": SPACE_ROMS, "head/roms.list": SPACE_ROMS}))
+
+# Two names linked to two images, the links swapped in the head: the set of files read is the same.
+ROMBOX2 = """module rombox(input wire [3:0] i, output wire [3:0] o);
+  reg [3:0] t [0:0];
+  reg [3:0] u [0:0];
+  initial $readmemh("a.hex", t);
+  initial $readmemh("b.hex", u);
+  assign o = i ^ t[0] ^ (u[0] << 1);
+endmodule
+"""
+LINK_IMAGES = "copy left.hex left.hex\ncopy right.hex right.hex\n"
+LINK_EXTRA = {f"{side}/roms/{name}": text for side in ("base", "head")
+              for name, text in (("left.hex", "1\n"), ("right.hex", "2\n"))}
+CASES.append(Case("rom_links", "an untouched module reads two images through links that the head swaps",
+                  {"rombox.sv": ROMBOX2, "p.sv": ROM_BASE}, {"rombox.sv": ROMBOX2, "p.sv": ROM_HEAD, "c.sv": REG_CHILD},
+                  (2, "stage 4: base read a.hex through a symbolic link"), "",
+                  extra=LINK_EXTRA | {"base/roms.list": LINK_IMAGES + "link left.hex a.hex\nlink right.hex b.hex\n",
+                                      "head/roms.list": LINK_IMAGES + "link right.hex a.hex\nlink left.hex b.hex\n"}))
 
 # ---- shapes ----------------------------------------------------------------------------------------
 

@@ -63,9 +63,10 @@ def write_file(path: Path, text: str) -> None:
 def write_checkout(root: Path, files: dict[str, str]) -> None:
     """One side of a case: its rtl/ files and the link to the fixture gate."""
     for name, text in files.items():
-        # Every file but the child keeps the tree's convention, `default_nettype none first and wire last:
+        # Every source but the child keeps the tree's convention, `default_nettype none first and wire last:
         # sv2v writes a directive into the module file that follows it, so only then are untouched files equal.
-        if name not in CHILD_FILES:
+        # A header (.svh) is written as it is.
+        if name.endswith(".sv") and name not in CHILD_FILES:
             text = NONE + text + WIRE
         write_file(root / "rtl" / name, text)
     (root / "gate").symlink_to(Path("..") / ".." / HAND_WRITTEN)

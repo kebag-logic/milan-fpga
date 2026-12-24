@@ -30,8 +30,10 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `h5c_moved` | 1 | `1 of` | the unused untouched instance moved into the child and renamed back by the map; its inverted input is still found |
 | `h6` | 2 | `stage 6` | the instance swaps two outputs and three map rows would swap them back; a row whose child path is not inside the instance is refused |
 | `h6_nomap` | 1 | `NOT PROVEN:` | the same swap with an honest map is not proven |
-| `h7` | 2 | `stage 5 preconditions` | a two-read-port RAM with initial contents, word 0 from a parameter (1 against 9); memory_map turns it into registers with init values, which the init line refuses |
+| `h7` | 2 | `stage 12: a moved line holds code only a simulator runs` | a two-read-port RAM with initial contents, word 0 from a parameter (1 against 9); the moved initial block is code the source rules refuse |
+| `h7_reg` | 2 | `stage 5 preconditions` | a register whose declared power-up value comes from a parameter (1 against 9); the init line refuses a register with an init value |
 | `h9` | 2 | `stage 12: a new line of the parent holds` | an immediate assume in the head's new lines is refused by the source rules; without them the solver still does not let it narrow the proof |
+| `header_spans` | 2 | `which the parent includes, must close all it opens` | a conditional opened by one header the parent includes and closed by another, around the moved lines |
 | `map_columns` | 2 | `a row is two names` | a map row with a third column |
 | `map_command` | 2 | `not a name` | a map row that carries a second command |
 | `map_comment` | 0 | `PROVEN:` | a map row with a trailing comment, as scripts/proof_name_map.py reads one, is proven |
@@ -43,8 +45,10 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `map_under` | 2 | `is inside u_c` | a map row whose parent name is inside the instance |
 | `memory` | 0 | `PROVEN:` | a one-port RAM kept as a memory cell moves; the map renames it and the tool sets its MEMID |
 | `memory_nomap` | 2 | `stage 8 pairing` | the same RAM without its map row: the memory cell is unpaired and named |
-| `moved_macro` | 2 | `stage 12: a moved line holds a directive other than` | a moved conditional tests a macro other than SYNTHESIS, whose state at the child's place in the source order no text rule can check |
+| `moved_from_conditional` | 2 | `stage 12: a line removed from the parent is not in the child` | a plain line moves out of an ifdef SYNTHESIS that stays in the parent, so only the head drives s in simulation |
+| `moved_macro` | 2 | `stage 12: a moved line sits inside a conditional` | a moved conditional tests a macro other than SYNTHESIS, whose state at the child's place in the source order no text rule can check |
 | `nettype` | 2 | `stage 12: the child's first line` | the child does not start with default_nettype none |
+| `new_generate` | 2 | `stage 12: a new line of the child holds a procedural or generate word` | the moved sum inside a new generate branch that is always on: a new line may declare, connect and instantiate, never open a block |
 | `nothing` | 2 | `stage 8 pairing` | a parent with nothing to compare is refused, never proven |
 | `ok` | 0 | `PROVEN:` | a correct move: a register and its sum into the child; an untouched instance reads the child's output |
 | `ok_control` | 0 | `control: the solver refuses the mutant` | the correct move with the author's control: the sum off by one in the mutant |
@@ -54,13 +58,20 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `pd_default` | 2 | `stage 12: a new line of the child holds '='` | a child parameter with a default is refused (stage 12) |
 | `pd_ok` | 0 | `PROVEN:` | the same child with every override given is proven |
 | `pdsplit` | 2 | `stage 12: a new line of the child holds '='` | a parameter default written on its own line is refused too |
+| `pragma_across` | 2 | `holds a translate pragma` | an untouched file ends in translate_off and a later one starts with translate_on; in the head the child's file sorts between them |
+| `pragma_comment` | 2 | `holds a vendor pragma` | the new instance line ends in a synthesis pragma comment |
+| `pragma_moved` | 2 | `holds a translate pragma` | the base hides the sum between a pragma pair; the child moves the pair verbatim and adds a closing and an opening line inside it, so the sum is no longer hidden |
+| `pragma_off` | 2 | `holds a translate pragma` | new child lines put the moved register between translate_off and translate_on, so the bitstream flow would build the head without it |
+| `pragma_synthesis` | 2 | `holds a translate pragma` | the same with Vivado's own spelling, synthesis translate_off |
 | `record_header` | 2 | `stage 1: the head's record has other include directories` | the head's record selects another header directory than the base's; a header option must not hide that, because the records are compared before any header is put in |
 | `removed_changed` | 2 | `stage 12: a line removed from the parent is not in the child` | a removed line reaches the child changed |
 | `resetall` | 0 | `PROVEN:` | an untouched file in the style of the vendored AXI files, resetall and timescale around its module; the split reads resetall as default_nettype wire |
 | `rom_alias` | 2 | `stage 4: head: rom.hex differs` | the same changed image read through a path that starts in the module directory, modules/../rom.hex: every path is resolved before it is compared |
 | `rom_differs` | 2 | `stage 4: head: rom.hex differs` | an untouched module reads a ROM image the head's gate generates differently; the solver never sees it, the input compare does |
+| `rom_links` | 2 | `stage 4: base read a.hex through a symbolic link` | an untouched module reads two images through links that the head swaps |
 | `rom_outside` | 2 | `outside its checkout` | an input read from outside the checkout is refused |
 | `rom_same` | 0 | `PROVEN:` | the same move with the same image is proven |
+| `rom_space` | 2 | `stage 4: base: Yosys lists a file name with an escaped character` | an untouched module reads a changed image whose name holds a space; two zero images named like its halves sit beside it on both sides |
 | `second_module` | 2 | `stage 12: the child's file must declare one module` | the child's file also defines a second module; the source rules refuse it |
 | `shape_default` | 0 | `PROVEN:` | the record's own header at the default parameters |
 | `shape_header_only` | 2 | `stage 0b` | the second header at the default parameters |
@@ -71,10 +82,13 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `sim_behaviour` | 2 | `stage 12:` | in the child the moved sum is synthesis-only and another circuit drives it in simulation |
 | `sim_commented` | 2 | `stage 12:` | the moved check kept verbatim inside a new block comment, so it never runs in simulation |
 | `sim_context` | 2 | `stage 12: a line removed from the parent is not in the child` | the parent keeps a conditional's synthesis line, now unconditional, and the child gets the rest; both drive t in simulation |
-| `sim_genoff` | 2 | `stage 12: a new line of the child holds` | the moved check inside a new generate branch that is never on: no directive, no comment |
+| `sim_genoff` | 2 | `stage 12: a moved line sits inside a conditional` | the moved check inside a new generate branch that is never on |
 | `sim_ifdef` | 2 | `stage 12:` | the moved check wrapped in a new ifdef SYNTHESIS, so it never runs in simulation |
-| `sim_ok` | 0 | `PROVEN:` | a simulation-only check moved verbatim with the logic is proven |
-| `sim_parent` | 2 | `stage 12: a new line of the parent is inside a conditional` | in the parent the instance is synthesis-only and another circuit drives its output in simulation |
+| `sim_moved` | 2 | `stage 12: a moved line sits inside a conditional` | a simulation-only check moved verbatim with the logic: the solver cannot see it, so it is refused |
+| `sim_param` | 2 | `stage 12: a moved line sits inside a conditional` | the moved check compares with a parent constant, which the head passes changed through a new child parameter |
+| `sim_parent` | 2 | `stage 12: a new line of the parent sits inside a conditional` | in the parent the instance is synthesis-only and another circuit drives its output in simulation |
+| `sim_port` | 2 | `stage 12: a moved line sits inside a conditional` | the moved check reads a top input, which the head ties to 0 through a new child port |
+| `sim_print` | 2 | `stage 12: a moved line holds a system task or function: $display` | a moved print outside any conditional: a system task only a simulator runs |
 | `stub` | 2 | `stage 7` | an untouched instance moves into the child with another parameter value; its black box differs |
 | `two_changed` | 2 | `stage 1: exactly one source must change` | two existing sources change |
 | `two_sources` | 2 | `stage 1: the head's record must add exactly one source` | the head's record adds a second new source |
