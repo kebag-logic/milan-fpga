@@ -24,8 +24,19 @@ require_pin() {  # <tool> <the version the tool prints>
   [ "${2#v}" = "$CI_PIN" ] || fail 2 "stage 0: $1 is '$2', CI pins '$CI_PIN'"
 }
 
-stage_tools() {
-  require_pin yosys "$(yosys -V | cut -d' ' -f2)"
-  require_pin sv2v "$(sv2v --version | cut -d' ' -f2)"
-  require_pin verilator "$(verilator --version | cut -d' ' -f2)"
+require_tool() {  # <tool> <option that prints its version>: set VERSION to the second word it prints
+  local printed name
+  command -v "$1" > /dev/null || fail 3 "stage 0: no $1 on PATH"
+  printed="$("$1" "$2" 2>&1)" || fail 3 "stage 0: $1 $2 failed"
+  read -r name VERSION _ <<< "${printed%%$'\n'*}"
+  [ -n "${VERSION:-}" ] || fail 3 "stage 0: $1 $2 printed no version after '$name'"
+}
+
+stage_tools() {  # not in a command substitution: fail must stop the run, not become the version text
+  require_tool yosys -V
+  require_pin yosys "$VERSION"
+  require_tool sv2v --version
+  require_pin sv2v "$VERSION"
+  require_tool verilator --version
+  require_pin verilator "$VERSION"
 }

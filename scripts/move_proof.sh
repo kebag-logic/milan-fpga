@@ -36,8 +36,9 @@ source "$FIXED_SCRIPTS/tool_pins.sh"  # stage 0: stage_tools
 
 # Names the tool puts into Yosys commands. No wildcard character can occur in one.
 MODULE_NAME_RE='^[A-Za-z_][A-Za-z0-9_]*$'
-# A name in the map (the round-1 review's grammar). A `[` in it is a character class to `select`,
-# so the free-name check can miss a clash; `rename` itself refuses an existing name, which closes that.
+# A name in the map: a hierarchical path, as scripts/proof_name_map.py writes one. A `[` in it is a
+# character class to `select`, so the free-name check can miss a clash; `rename` itself refuses an
+# existing name, which closes that.
 MAP_NAME_RE='^\\?[A-Za-z_][]A-Za-z0-9_$.:[]*$'
 PARAM_RE='^[A-Za-z_][A-Za-z0-9_]*=-?[0-9]+$'
 HEADER_RE='^[A-Za-z0-9_]+$'
@@ -102,11 +103,14 @@ parse_args() {
 
 check_args() {
   local name param
+  declare -A given=()
   for name in TOP CHILD INSTANCE; do
     [[ ${!name} =~ $MODULE_NAME_RE ]] || fail 2 "--${name,,} '${!name}' is not a plain identifier"
   done
   for param in "${PARAMS[@]}"; do
     [[ $param =~ $PARAM_RE ]] || fail 2 "--param '$param' is not NAME=INTEGER"
+    [ -z "${given[${param%%=*}]:-}" ] || fail 2 "--param ${param%%=*} is given twice"
+    given["${param%%=*}"]=1
   done
   [ -z "$HEADER" ] || [[ $HEADER =~ $HEADER_RE ]] || fail 2 "--header '$HEADER' is not one directory name"
   [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || fail 2 "--timeout '$TIMEOUT' is not a number of seconds"
@@ -158,9 +162,10 @@ record_side() {  # <side> <root>: the gate's record of the top, as lists relativ
     esac
   done < "$side/record.txt"
   [ -s "$side/sources.lst" ] || fail 3 "stage 1: $1: the record of $TOP names no source"
-  apply_header "$side"
 }
 
+# Only after compare_records: the records are compared as the gate wrote them, so a header option
+# cannot make two different records look the same.
 apply_header() {  # <side dir>: put the row's header directory in the record's one configs/generated slot
   local slots
   [ -n "$HEADER" ] || return 0
@@ -211,7 +216,26 @@ lint_shape() {  # <side>: the simulator's lint with the row's sources, defines, 
     || fail 2 "stage 0b: $1: the shape fails the simulator's lint: $(first_error "$side/lint.log")"
 }
 
-# ---- stage 12: the source rules (text only; none of them decides the proof) -----------------------
+# ---- stage 12: the source rules (text only: they refuse, they never prove) --------------------------
+#
+# The solver reads the synthesis view only. These rules keep the simulation view the same as well: every
+# line removed from the parent is in the child, in order and in the same comment and conditional context
+# (line_context.awk), and no new line can switch a moved line off or add behaviour of its own. A new line
+# may declare, connect, assign and instantiate; anything else is refused.
+
+# Words a new line may not hold: each opens procedural, generate or verification code.
+NEW_LINE_WORDS='if|else|case|casez|casex|endcase|for|foreach|while|do|repeat|forever|begin|end|generate|endgenerate'
+NEW_LINE_WORDS+='|genvar|initial|final|always|always_comb|always_ff|always_latch|assert|assume|cover|restrict|expect'
+NEW_LINE_WORDS+='|property|endproperty|sequence|endsequence|function|endfunction|task|endtask|fork|join|join_any'
+NEW_LINE_WORDS+='|join_none|wait|disable|force|release|deassign|defparam|bind|program|endprogram|interface'
+NEW_LINE_WORDS+='|endinterface|package|endpackage|class|endclass|checker|endchecker|config|endconfig|specify'
+NEW_LINE_WORDS+='|endspecify|primitive|endprimitive|table|endtable|clocking|endclocking'
+# System functions a new line may call: each is a constant of its arguments, the same in both views.
+PURE_FUNCTIONS='clog2|bits|size|signed|unsigned|high|low|left|right|increment|dimensions'
+BACKTICK='`'  # the first character of every directive and macro
+# The only directives a moved line may hold: a conditional on SYNTHESIS, which the record defines and the
+# simulator does not. Any other macro's state at the child's place in the source order is not checked.
+MOVED_DIRECTIVE_RE='^[[:space:]]*`((ifdef|ifndef|elsif)[[:space:]]+SYNTHESIS|else|endif)[[:space:]]*(//[^`]*)?$'
 
 lines_only() {  # <old|new> <file a> <file b>: the lines diff reports as removed from a, or added in b
   local old='' new=''
@@ -219,28 +243,90 @@ lines_only() {  # <old|new> <file a> <file b>: the lines diff reports as removed
   diff --old-line-format="$old" --new-line-format="$new" --unchanged-line-format='' "$2" "$3" || true
 }
 
-check_sources() {
-  local dir="$WORK/sources" base_parent="$BASE_ROOT/$PARENT_FILE" head_parent="$HEAD_ROOT/$PARENT_FILE"
-  local child="$HEAD_ROOT/$CHILD_FILE" hunks
-  mkdir -p "$dir"
-  lines_only old "$base_parent" "$head_parent" > "$dir/removed.txt"
-  lines_only new "$base_parent" "$head_parent" > "$dir/parent_new.txt"
-  diff "$dir/removed.txt" "$child" > "$dir/removed_in_child.diff" || true
+annotate() {  # <file> <output>: each line after the context it starts in
+  awk -f "$FIXED_SCRIPTS/line_context.awk" "$1" > "$2" 2> "$2.err" || fail 2 "stage 12: $(head -n 1 "$2.err")"
+}
+
+code_of() {  # <annotated file>: the text of each line with its strings emptied and its // comment cut
+  cut -f2- "$1" | sed -E 's/"([^"\\]|\\.)*"/""/g; s#//.*$##'
+}
+
+refuse_match() {  # <who> <code file> <extended regex> <what it is>: refused when a line of the file matches
+  local hit
+  hit="$(grep -m1 -E -- "$3" "$2" || true)"
+  [ -z "$hit" ] || fail 2 "stage 12: a new line of the $1 holds $4: $(printf '%s' "$hit" | sed 's/^[[:space:]]*//')"
+}
+
+check_new_lines() {  # <child|parent> <annotated new lines>: nothing that can switch code off or act by itself
+  local who="$1" code="$WORK/sources/$1_new.code" outside called
+  outside="$(grep -m1 -v $'^-\t' "$2" || true)"
+  [ -z "$outside" ] || fail 2 "stage 12: a new line of the $who is inside a conditional or a comment: ${outside#*$'\t'}"
+  code_of "$2" > "$code"
+  refuse_match "$who" "$code" "$BACKTICK" 'a directive'
+  refuse_match "$who" "$code" '/\*|\*/' 'a block comment'
+  refuse_match "$who" "$code" '\(\*' 'an attribute'
+  refuse_match "$who" "$code" "(^|[^A-Za-z0-9_\$])($NEW_LINE_WORDS)([^A-Za-z0-9_\$]|\$)" 'a procedural or generate word'
+  [ "$who" = child ] || refuse_match "$who" "$code" '(^|[^A-Za-z0-9_$])(module|endmodule)([^A-Za-z0-9_$]|$)' 'a module'
+  called="$(grep -oE '(^|[^A-Za-z0-9_$])\$[A-Za-z_][A-Za-z0-9_$]*' "$code" | sed 's/^[^$]*\$//' \
+    | grep -m1 -vxE "$PURE_FUNCTIONS" || true)"
+  [ -z "$called" ] || fail 2 "stage 12: a new line of the $who holds a system task or function: \$$called"
+  sed -E "s/(^|[^A-Za-z0-9_\$])$CHILD[[:space:]]*#[[:space:]]*\(/\1$CHILD (/g" "$code" > "$code.nodelay"
+  refuse_match "$who" "$code.nodelay" '[#]' 'a delay'
+  refuse_match "$who" "$code" '@' 'an event control (@)'
+  refuse_match "$who" "$code" '===|!==|==\?|!=\?' 'a case equality'
+  refuse_match "$who" "$code" '->' 'an event trigger or implication (->)'
+}
+
+check_moved_lines() {  # every removed line is in the child body, unchanged, in order and in the same context
+  local dir="$WORK/sources" stray
+  diff "$dir/removed.ctx" "$dir/child_body.ctx" > "$dir/removed_in_child.diff" || true
   if grep -vqE '^[0-9]+(,[0-9]+)?a[0-9]+(,[0-9]+)?$|^> ' "$dir/removed_in_child.diff"; then
-    fail 2 "stage 12: a line removed from the parent is not in the child unchanged and in order ($dir/removed_in_child.diff)"
+    fail 2 "stage 12: a line removed from the parent is not in the child unchanged, in order and in the same" \
+      "comment and conditional context ($dir/removed_in_child.diff)"
   fi
-  hunks="$(diff "$base_parent" "$head_parent" | grep -cE '^[0-9]+(,[0-9]+)?[ac][0-9]+(,[0-9]+)?$' || true)"
-  [ "$hunks" = 1 ] || fail 2 "stage 12: the parent's added lines must sit in one hunk; they sit in $hunks"
-  lines_only new "$dir/removed.txt" "$child" > "$dir/child_new.txt"
+  stray="$(cut -f2- "$dir/removed.ctx" | grep -F -- "$BACKTICK" | grep -m1 -vE "$MOVED_DIRECTIVE_RE" || true)"
+  [ -z "$stray" ] || fail 2 "stage 12: a moved line holds a directive other than \`ifdef, \`ifndef or" \
+    "\`elsif SYNTHESIS, \`else and \`endif: $stray"
+}
+
+child_body() {  # <annotated child>: the child without its first line and its closing `default_nettype wire
+  local last
+  last="$(tail -n 1 "$1")"
+  if [ "$last" = $'-\t`default_nettype wire' ]; then sed '1d;$d' "$1"; else sed '1d' "$1"; fi
+}
+
+check_child_file() {  # the child's file: `default_nettype none first, then one module
+  local child="$HEAD_ROOT/$CHILD_FILE" count word
   [ "$(head -n 1 "$child")" = '`default_nettype none' ] || fail 2 "stage 12: the child's first line must be \`default_nettype none"
-  ! grep -qF '(*' "$dir/child_new.txt" "$dir/parent_new.txt" || fail 2 "stage 12: a new line holds an attribute, (*"
-  ! grep -vE '^[[:space:]]*localparam([^A-Za-z0-9_$]|$)' "$dir/child_new.txt" | grep -qF '=' \
+  for word in module endmodule; do
+    count="$(code_of "$WORK/sources/child.ctx" | grep -cw -- "$word" || true)"
+    [ "$count" = 1 ] || fail 2 "stage 12: the child's file must declare one module; it holds $count lines with '$word'"
+  done
+}
+
+check_sources() {
+  local dir="$WORK/sources" hunks
+  mkdir -p "$dir"
+  annotate "$BASE_ROOT/$PARENT_FILE" "$dir/base_parent.ctx"
+  annotate "$HEAD_ROOT/$PARENT_FILE" "$dir/head_parent.ctx"
+  annotate "$HEAD_ROOT/$CHILD_FILE" "$dir/child.ctx"
+  check_child_file
+  child_body "$dir/child.ctx" > "$dir/child_body.ctx"
+  lines_only old "$dir/base_parent.ctx" "$dir/head_parent.ctx" > "$dir/removed.ctx"
+  lines_only new "$dir/base_parent.ctx" "$dir/head_parent.ctx" > "$dir/parent_new.ctx"
+  check_moved_lines
+  hunks="$(diff "$dir/base_parent.ctx" "$dir/head_parent.ctx" | grep -cE '^[0-9]+(,[0-9]+)?[ac][0-9]+(,[0-9]+)?$' || true)"
+  [ "$hunks" = 1 ] || fail 2 "stage 12: the parent's added lines must sit in one hunk; they sit in $hunks"
+  lines_only new "$dir/removed.ctx" "$dir/child_body.ctx" > "$dir/child_new.ctx"
+  check_new_lines child "$dir/child_new.ctx"
+  check_new_lines parent "$dir/parent_new.ctx"
+  ! grep -vE '^[[:space:]]*localparam([^A-Za-z0-9_$]|$)' "$dir/child_new.code" | grep -qF '=' \
     || fail 2 "stage 12: a new line of the child holds '=' and is not a localparam: a parameter default?"
-  ! grep -wF parameter "$dir/parent_new.txt" | grep -qF '=' \
+  ! grep -wF parameter "$dir/parent_new.code" | grep -qF '=' \
     || fail 2 "stage 12: a new parameter line of the parent holds '='"
-  echo "new lines for the reviewer ($(wc -l < "$dir/child_new.txt") in the child, $(wc -l < "$dir/parent_new.txt") in the parent):"
-  sed 's/^/  child  | /' "$dir/child_new.txt"
-  sed 's/^/  parent | /' "$dir/parent_new.txt"
+  echo "new lines for the reviewer ($(wc -l < "$dir/child_new.ctx") in the child, $(wc -l < "$dir/parent_new.ctx") in the parent):"
+  cut -f2- "$dir/child_new.ctx" | sed 's/^/  child  | /'
+  cut -f2- "$dir/parent_new.ctx" | sed 's/^/  parent | /'
 }
 
 check_mutant_shape() {  # the mutant differs from the child in exactly one line
@@ -347,18 +433,27 @@ scope_side() {  # <side>: stage 3b, flatten the parent and the child only; every
 }
 
 read_names() {  # <side>: the files its Yosys read outside its module files, as work:NAME or root:NAME
-  local side="$WORK/$1" root file
+  local side="$WORK/$1" root file resolved
   root="$(cat "$side/root")"
   sed -e 's/^[^:]*://' -e 's/\\$//' "$side/deps.d" | tr ' ' '\n' > "$side/deps.lst"
   : > "$side/inputs.lst"
   while IFS= read -r file; do
-    case "$file" in
-      ''|modules/*) ;;
-      "$side"/*) echo "work:${file#"$side"/}" >> "$side/inputs.lst" ;;
-      /*) under_root "$root" "$file" || fail 2 "stage 4: $1 read $file, outside its checkout and work directory"
-          echo "root:${file#"$root"/}" >> "$side/inputs.lst" ;;
-      *) echo "work:$file" >> "$side/inputs.lst" ;;
-    esac
+    [ -n "$file" ] || continue
+    # Yosys runs in the side directory. Every path is resolved before it is placed, so a name such as
+    # modules/../rom.hex is the image it reads, not a module file.
+    resolved="$file"
+    [[ $file == /* ]] || resolved="$side/$file"
+    resolved="$(realpath -m -- "$resolved")"
+    if [ "$(dirname "$resolved")" = "$side/modules" ] && grep -qxF -- "${resolved##*/}" "$side/modules.lst"; then
+      continue  # a module file, compared at stage 2
+    fi
+    if under_root "$side" "$resolved"; then
+      echo "work:${resolved#"$side"/}" >> "$side/inputs.lst"
+    elif under_root "$root" "$resolved"; then
+      echo "root:${resolved#"$root"/}" >> "$side/inputs.lst"
+    else
+      fail 2 "stage 4: $1 read $file, outside its checkout and work directory"
+    fi
   done < "$side/deps.lst"
   sort -u -o "$side/inputs.lst" "$side/inputs.lst"
 }
@@ -385,6 +480,15 @@ check_preconditions() {  # <side>: stage 5, the fixed script of preconditions.ys
   yosys_in "$WORK/$1" 2 "stage 5 preconditions" \
     -p "read_rtlil scoped.il; cd $TOP; script ../preconditions.ys; cd ..; write_rtlil side.il"
   need_file "$WORK/$1/side.il" "stage 5 ($1)"
+  refuse_high_impedance "$1"
+}
+
+# The solver reads z as x, so a change between 0 and z would be lost; tri-state logic is refused instead.
+refuse_high_impedance() {  # <side>: no constant of the flattened parent holds a z bit (preconditions.ys refuses tribufs)
+  local hit
+  hit="$(awk -v top="$TOP" '$0 == "module \\" top { inside = 1 } inside { print } inside && $0 == "end" { exit }' \
+    "$WORK/$1/side.il" | sed -E 's/"([^"\\]|\\.)*"//g' | grep -m1 -E "(^|[[:space:]{])[0-9]+'[01xzm-]*z[01xzm-]*([[:space:]}]|\$)" || true)"
+  [ -z "$hit" ] || fail 2 "stage 5: $1: a constant holds high impedance, which the solver would read as x: ${hit#"${hit%%[! ]*}"}"
 }
 
 stage_side() {  # <side>: stages 1 to 5 for one side
@@ -411,9 +515,8 @@ write_map_script() {  # check every row of the map and write the rename lines; a
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
     where="stage 6: $MAP:$number"
-    read -r -a fields <<< "$line"
+    read -r -a fields <<< "${line%%#*}"  # a comment runs from # to the end of its row, as proof_name_map.py reads it
     [ "${#fields[@]}" -gt 0 ] || continue
-    [[ ${fields[0]} == '#'* ]] && continue
     [ "${#fields[@]}" = 2 ] || fail 2 "$where: a row is two names, parent then child path"
     [[ ${fields[0]} =~ $MAP_NAME_RE && ${fields[1]} =~ $MAP_NAME_RE ]] || fail 2 "$where: not a name: $line"
     parent="$(plain_name "${fields[0]}")"
@@ -428,7 +531,7 @@ write_map_script() {  # check every row of the map and write the rename lines; a
   done < "$MAP"
 }
 
-map_side() {  # <side>: stage 6 on a head side; the hide line and the clean-up rebuild the aliases (r3)
+map_side() {  # <side>: stage 6 on a head side; the hide line and the clean-up rebuild the aliases
   yosys_in "$WORK/$1" 2 "stage 6 map" \
     -p "read_rtlil side.il; cd $TOP; script ../map.ys; rename -hide w:$INSTANCE.*; opt_clean; cd ..; write_rtlil mapped.il"
   need_file "$WORK/$1/mapped.il" "stage 6 ($1)"
@@ -448,35 +551,52 @@ compare_stubs() {  # <side>: stage 7, after the map, the ports of the top and of
     || fail 2 "stage 7: $1: the ports of the top or of a black box differ from the base ($WORK/$1/stub.v)"
 }
 
-pair_sides() {  # <proof dir> <side>: stage 8, the base as gold, the side as gate, paired by Yosys
+pair_sides() {  # <proof dir> <gold netlist> <gate netlist>: stage 8, the two parents paired by Yosys
   mkdir -p "$WORK/$1"
-  yosys_in "$WORK/$1" 2 "stage 8 pairing" -p "read_rtlil ../base/side.il; rename $TOP gold; design -stash gold; \
-read_rtlil ../$2/mapped.il; rename $TOP gate; design -stash gate; design -load gold; \
+  yosys_in "$WORK/$1" 2 "stage 8 pairing" -p "read_rtlil ../$2; rename $TOP gold; design -stash gold; \
+read_rtlil ../$3; rename $TOP gate; design -stash gate; design -load gold; \
 design -copy-from gate -as gate gate; script ../pair.ys"
-  need_file "$WORK/$1/paired.il" "stage 8 ($2)"
+  need_file "$WORK/$1/paired.il" "stage 8 ($1)"
 }
 
 solve() {  # <proof dir>: stage 9, under the timeout; what is left unproven is written to left.il
-  local dir="$WORK/$1" status=0
+  local dir="$WORK/$1" status=0 started="$SECONDS"
   (cd "$dir" && timeout "$TIMEOUT" yosys -q -l solve.log -s ../solve.ys) > "$dir/solve.out" 2>&1 || status=$?
-  [ "$status" != 124 ] || fail 1 "stage 9: the solver did not finish in $TIMEOUT s"
-  [ "$status" = 0 ] || fail 3 "stage 9: the solver failed: $(first_error "$dir/solve.log")"
-  need_file "$dir/left.il" "stage 9"
+  echo "stage 9: $1: the solver ran $((SECONDS - started)) s of the $TIMEOUT s it may take"
+  [ "$status" != 124 ] || fail 1 "stage 9: $1: the solver did not finish in $TIMEOUT s"
+  [ "$status" = 0 ] || fail 3 "stage 9: $1: the solver failed: $(first_error "$dir/solve.log")"
+  need_file "$dir/left.il" "stage 9 ($1)"
+}
+
+# The solver treats an x of the gold side as a value it may refine, so one direction would prove a head
+# that turns an x of the base into 0. Each direction runs with the other side as gold, at the same time;
+# a point is proven only when it is proven both ways.
+solve_both() {  # stage 9 forward (the base as gold) and in reverse (the head as gold); the worse status stops the run
+  local forward=0 reverse=0 forward_pid reverse_pid
+  solve proof &
+  forward_pid=$!
+  solve reverse &
+  reverse_pid=$!
+  wait "$forward_pid" || forward=$?
+  wait "$reverse_pid" || reverse=$?
+  if [ "$forward" = 3 ] || [ "$reverse" = 3 ]; then exit 3; fi
+  if [ "$forward" != 0 ]; then exit "$forward"; fi
+  if [ "$reverse" != 0 ]; then exit "$reverse"; fi
 }
 
 count_of() {  # <file written by tee select -count>: the number in it
   grep -oE '^[0-9]+' "$1" | head -n 1
 }
 
-verdict() {  # <proof dir>: stage 10, a new process reads the residue; any cell left is not proven
+verdict() {  # <proof dir> <label>: stage 10, a new process reads the residue; any cell left is not proven
   local dir="$WORK/$1"
   if (cd "$dir" && yosys -q -l verdict.log \
         -p 'read_rtlil left.il; tee -q -o unproven.lst select -list t:$equiv; select -assert-none t:$equiv') \
         > "$dir/verdict.out" 2>&1; then
     return 0
   fi
-  [ -f "$dir/unproven.lst" ] || fail 3 "stage 10: the residue could not be read: $(first_error "$dir/verdict.log")"
-  fail 1 "stage 10: $(grep -c . "$dir/unproven.lst") of $(count_of "$dir/equiv.count") cells unproven ($dir/unproven.lst)"
+  [ -f "$dir/unproven.lst" ] || fail 3 "stage 10: $1: the residue could not be read: $(first_error "$dir/verdict.log")"
+  fail 1 "stage 10: $2$(grep -c . "$dir/unproven.lst") of $(count_of "$dir/equiv.count") cells unproven ($dir/unproven.lst)"
 }
 
 # ---- stage 11: the control ------------------------------------------------------------------------
@@ -492,7 +612,7 @@ run_control() {  # the mutant goes through stages 1 to 9; the solver must leave 
     stage_side mutant
     map_side mutant
     compare_stubs mutant
-    pair_sides control mutant
+    pair_sides control base/side.il mutant/mapped.il
     solve control
   ) || status=$?
   [ "$status" = 0 ] || fail 2 "stage 11: the run on the mutant stopped with status $status before the solver judged it"
@@ -511,6 +631,8 @@ main() {
   record_side base "$BASE_ROOT"
   record_side head "$HEAD_ROOT"
   compare_records
+  apply_header "$WORK/base"
+  apply_header "$WORK/head"
   check_sources
   if [ -n "$MUTANT" ]; then
     check_mutant_shape
@@ -523,11 +645,13 @@ main() {
   stage_side head
   map_side head
   compare_stubs head
-  pair_sides proof head
-  solve proof
-  verdict proof
+  pair_sides proof base/side.il head/mapped.il
+  pair_sides reverse head/mapped.il base/side.il
+  solve_both
+  verdict proof ""
+  verdict reverse "reverse: "
   run_control
-  echo "$(verdict_word 0) $(count_of "$WORK/proof/equiv.count") cells, top $TOP, header ${HEADER:-of the record}, parameters ${PARAMS[*]:-none}"
+  echo "$(verdict_word 0) $(count_of "$WORK/proof/equiv.count") cells in both directions, top $TOP, header ${HEADER:-of the record}, parameters ${PARAMS[*]:-none}"
 }
 
 main "$@"
