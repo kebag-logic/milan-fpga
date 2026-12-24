@@ -288,6 +288,12 @@ DUT_READER_DISPOSITIONS = {
     "tb/verilator/tkdiag/mcr_mutants.py":
         "mutation campaign; it plants one of four restart-engine defects against the #387 "
         "pending-restart merge and its wire boundary into a copy and requires a named failure",
+    "tb/verilator/mmcm_servo/ps_seam_plants.py":
+        "mutation campaign; it plants one of twenty-eight phase-runner or servo-arm defects from its own "
+        "table into a copy of KL_mmcm_drp_servo.sv, runs the seam bench on it and requires exactly the "
+        "checks the plant lists to fail; the unplanted copy runs first and no expected value is read "
+        "from RTL. "
+        "It is the explicit ps-seam-plants target, outside the default sweep",
     "tb/verilator/csr/lock_mutants.py":
         "mutation campaign; it plants one of seven CSR read-path defects (decode, torn and stale "
         "snapshot, reset value, stage-1 claim) into a copy and requires the named lockstep check "
