@@ -716,21 +716,21 @@ The [seventeenth](../findings/234_PP_SHADOW_AREA_BASELINE.md#re-baseline-of-2026
 The eighteenth, `732726660a`, re-records the route alone at the Mark II flip train's final head (#665), under its rulings as area debt on [#640](https://github.com/kebag-logic/milan-fpga/issues/640): 54,002 LUTs, 55,203 FFs, 15,849 slices, 71 RAMB36, 27 RAMB18 and 15 DSPs, ExtraTimingOpt selected at +0.194 / +0.017 ns; it has no findings section.
 Dev then moved the image without a record (#1132). PR #988's merge `2509db68` brought two primitive moves: `b670b961`'s frame-size product in `KL_avtp_rx_monitor_ctx.sv` maps to two DSP48E1 (15 to 17), and `c4e6f7ed` (#948) stores the depacketizer's frame in one RAMB36 where its frame FIFO used a RAMB36 and a RAMB18 (27 to 26).
 They are dev's, measured at #1112's commit `47184b3a` without A1: synthesis of `732726660a` lists the eighteenth's 15 DSPs and 27 RAMB18, and its cell list differs from `47184b3a`'s in exactly those four cells; the route of `47184b3a` reads 17 DSPs and 26 RAMB18 on all three directives.
-The [nineteenth](../findings/234_PP_SHADOW_AREA_BASELINE.md#re-baseline-of-2026-12-24-the-control-lanes-frame-fifo) re-records the route alone for [#1115](https://github.com/kebag-logic/milan-fpga/issues/1115)'s control-lane frame FIFO (A1) at lane commit `13ce42ec`; the standalone records stay the seventeenth's, since `KL_pp_shadow` does not change.
-Against the eighteenth the route moved by +572 LUTs, +125 FFs, 0 slices, +1 RAMB36, -1 RAMB18 and +2 DSPs, WNS +0.002 ns and WHS +0.016 ns; the RAMB18 and DSP moves are dev's above.
-Against `47184b3a` routed the same way, A1's own share is +624 to +648 LUTs, +46 to +48 FFs and +1 to +4 slices on each directive, and +1 RAMB36 on all three.
-Its own cells are `ctl_tx_fifo`, 60 LUTs, 40 FFs and one RAMB36 after synthesis, and 53 LUTs in `reboot_ctrl`; synthesis moves +629 LUTs in all, +232 of them in the VexiiRiscv CPU and +232 in the top's own logic, which A1 does not touch.
-The gate refused the LUT, RAMB36 and DSP growth; the [manager disposition of 2026-12-24](#the-control-lanes-frame-fifo-2026-12-24) accepts A1's, and the DSP and RAMB18 moves stay dev's (#1132).
-The record still names ExtraPostPlacementOpt, the directive the gate selected; every policy value stays unchanged.
+The [nineteenth](../findings/234_PP_SHADOW_AREA_BASELINE.md#re-baseline-of-2026-12-24-the-control-lanes-frame-fifo) re-records the route alone for [#1115](https://github.com/kebag-logic/milan-fpga/issues/1115)'s control-lane frame FIFO (A1) at lane commit `43ae0ac5`, A1's second round; the standalone records stay the seventeenth's, since `KL_pp_shadow` does not change.
+Against the eighteenth the route moved by +264 LUTs, +172 FFs, -1 slice, +1 RAMB36, -1 RAMB18 and +2 DSPs, WNS -0.112 ns and WHS -0.006 ns; the RAMB18 and DSP moves are dev's above.
+Against `47184b3a` routed the same way, A1's own share is +230 to +325 LUTs, +91 to +96 FFs and -17 to 0 slices on each directive, and +1 RAMB36 on all three.
+Synthesis moves +163 LUTs, A1's own cells: `ctl_tx_fifo`, 61 LUTs and one RAMB36, 53 LUTs in `reboot_ctrl`, and the `gptp_ctl_mux` boundary.
+The gate refused the RAMB36 and DSP growth; the [manager disposition of 2026-12-24](#the-control-lanes-frame-fifo-2026-12-24) accepts A1's RAMB36, and the DSP and RAMB18 moves stay dev's (#1132).
+The record names ExtraTimingOpt, the directive the gate selected; every policy value stays unchanged.
 
 #### The control lane's frame FIFO, 2026-12-24
 
 The zero RAMB36 tolerance makes A1's tile a gate failure under D7, so it needs a disposition; the manager gave one on 2026-12-24, for the tile and then for the LUT growth.
-+1 RAMB36 for the frame FIFO is accepted, 84.5 to 85.5 tiles at 1x1 and 101 to 102 at 8x8, under the 121.5-tile ceiling.
++1 RAMB36 for the frame FIFO is accepted under the 121.5-tile ceiling. A1 alone is +1 tile, 84.5 to 85.5 at 1x1; the record reads 85 because dev's RAMB18 -1 (#1132) takes half a tile back. The 8x8 routes read 102 tiles.
 The reason: class A ranks first, and slices, not block RAM, bind the shipping route.
-The same FIFO in LUT RAM needs about 92 SLICEMs where the route has 1 slice free.
-The LUT growth, 72 over the 500 tolerance, is accepted as synthesis spread: A1's own cells are about 163 LUTs, and the rest moves in blocks A1 does not touch from otherwise identical inputs.
-The 8x8 route moved the other way for the same change, -1,966 LUTs.
+The same FIFO in LUT RAM needs about 92 SLICEMs where the route has 2 slices free.
+The LUT growth the first round measured, 72 over the 500 tolerance, was accepted as synthesis spread; the second round's route moves +264 LUTs, inside the tolerance, and its synthesis moves only A1's own +163.
+At 8x8 the first round's comparison, -1,966 LUTs, came from routes of `37a92515`, a tree before #1112's merge of dev without the soft-core SoC's CHI window, and is withdrawn; the second round's 8x8 routes, on the merged split SoC, read 102 tiles.
 The DSP and RAMB18 moves are not A1's and are not accepted here: they are dev's, attributed above, and #1132 asks why the gate did not catch them.
 
 The gate refuses, with exit 2, to compare across a tool or recipe change.
