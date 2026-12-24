@@ -4,7 +4,7 @@
 // test_mbx_dma_driver.cpp - the mailbox driver as the split image builds it:
 // its accesses made in place on the window (CTRL_MBX_BASE, mmio_window.h)
 // and each record's payload moved by the record mover (CTRL_MBX_DMA_BASE,
-// plat/mbx_dma.h), over a register model of KL_mbx_dma (#665; mmio_dma.h).
+// hal/mbx_dma.h), over a register model of KL_mbx_dma (#665; mmio_dma.h).
 //
 // The model is written from the mover's register contract (mbx_dma.h's
 // header comment, KL_mbx_dma.sv's ports), never read off the driver: CFG

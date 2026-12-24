@@ -11,9 +11,10 @@ import sys
 from pathlib import Path
 from subprocess import CompletedProcess
 
-from ctrl_build import (CTRL, HERE, HOST, NVM_DIR, PORTABLE, PP_ADP_PKG, ROOT, RV32_FLAGS, RV32_LIBC, TB_COMMON,
-                        TB_MBX, Outcome, Refusal, Tree, compile_c, compile_tests, execute, firmware, includes, label,
-                        link, run, sources)
+from ctrl_build import (CTRL, HERE, HOST, NVM_DIR, PORTABLE, PP_ADP_PKG, ROOT, RV32_FLAGS, RV32_LIBC, STACK_INCLUDE,
+                        TB_COMMON, TB_MBX, Outcome, Refusal, Tree, compile_c, compile_tests, execute, firmware,
+                        includes, label, link, run, sources)
+import ctrl_layer
 import fw_rv32
 from ctrl_service_bounds import arm_service_bounds
 
@@ -42,7 +43,8 @@ PORTABLE_CHECK = "Portable.CompilerExtensionsOnlyInThePlatformHeader"
 def arm_portable(tree: Tree) -> Outcome:
     """Portable C11 (#665: the firmware ports to a hard core): no source or header of the tree outside test/ names a
     compiler extension but plat/ctrl_cc.h, and the port layer, the driver and the loop pass their tests built with
-    that header's portable fallback (CTRL_CC_GNU=0)."""
+    that header's portable fallback (CTRL_CC_GNU=0). The hardware abstraction layer's include rules hold
+    (ctrl_layer.py, #1098): no platform header above the layer, and no port reaching above it."""
     found = []
     for path in sorted(p for p in tree.src.rglob("*") if p.suffix in (".c", ".h", ".S") and p.is_file()):
         rel = path.relative_to(tree.src).as_posix()
@@ -51,13 +53,21 @@ def arm_portable(tree: Tree) -> Outcome:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if EXTENSION.search(line):
                 found.append(f"  [FAIL] {PORTABLE_CHECK}: {rel}:{number} a compiler extension outside {PLATFORM_CC}")
+    layer = ctrl_layer.findings(tree.src, layer_includes(tree))
     fallback = ("-DCTRL_CC_GNU=0",)
     objs = (compile_c(tree, sources(tree, PORTABLE), "portable", fallback, measured=False) +
             compile_c(tree, sources(tree, HOST), "portable/host", measured=False) +
             compile_tests(tree, ("test_port_loop.cpp",), "portable/tests"))
     built = execute("portable", link(tree, "test_port_loop_portable", objs))
-    scan = f"  {PORTABLE_CHECK}: {len(found)} finding(s)"
-    return Outcome("portable", 1 if found or built.rc else 0, "\n".join([*found, scan, built.log]))
+    scan = (f"  {PORTABLE_CHECK}: {len(found)} finding(s)\n"
+            f"  {ctrl_layer.ABOVE_CHECK}, {ctrl_layer.PORT_CHECK}: {len(layer)} finding(s)")
+    return Outcome("portable", 1 if found or layer or built.rc else 0, "\n".join([*found, *layer, scan, built.log]))
+
+
+def layer_includes(tree: Tree) -> tuple[Path, ...]:
+    """Where an include of the tree resolves outside it: the stack's public headers, lwSRP's, and the store's."""
+    lwsrp = ROOT / "third_party/lwSRP/src"
+    return tree.stack / STACK_INCLUDE, lwsrp / "include", lwsrp, NVM_DIR
 
 
 #: The ADP binary's tests: the stack's core cases, then the adapter's, the latency bounds and the backlog.
@@ -230,25 +240,26 @@ def arm_unit(tree: Tree) -> Outcome:
     seams = execute("unit", link(tree, "test_unit", objs))
     window = (f"-include{HERE / 'mmio_window.h'}", "-DCTRL_MBX_BASE=((uintptr_t)ctrl_test_window)",
               "-DCTRL_MBX_WFI=ctrl_test_wfi")
-    mmio = compile_c(tree, sources(tree, ("plat/mbx_plat_mmio.c",)), "mmio", window)
+    mmio = compile_c(tree, sources(tree, ("plat/litex_vexii/mbx_plat_mmio.c",)), "mmio", window)
     platform = execute("unit", link(tree, "test_mmio", mmio + compile_tests(tree, ("test_mmio.cpp",), "mmio/tests")))
-    # The driver as the image builds it: for the window, each access made in place (plat/mbx_mmio.h, #665).
+    # The driver as the image builds it: for the window, each access made in place (hal/mbx_mmio.h, #665).
     driver = compile_c(tree, sources(tree, ("mbx/mbx.c",)), "mmio-driver", window)
     in_place = execute("unit", link(tree, "test_mmio_driver",
                                     driver + compile_tests(tree, ("test_mmio_driver.cpp",), "mmio-driver/tests")))
-    # The driver as the split image builds it: each record's payload moved by the record mover (plat/mbx_dma.h),
+    # The driver as the split image builds it: each record's payload moved by the record mover (hal/mbx_dma.h),
     # over a register model of the mover (mmio_dma.h, #665).
     dma = (*window, f"-include{HERE / 'mmio_dma.h'}", "-DCTRL_MBX_DMA_BASE=(ctrl_test_dma_base())")
     mover = compile_c(tree, sources(tree, ("mbx/mbx.c",)), "mmio-dma", dma)
     # with the notice's fan port over that driver (aecp_mbx.c), on the window's HAL
     aecp = (f"-I{tree.src / 'aecp'}",)
-    mover += compile_c(tree, sources(tree, ("aecp/aecp_mbx.c", "plat/mbx_plat_mmio.c")), "mmio-dma-aecp", (*dma, *aecp))
+    mover += compile_c(tree, sources(tree, ("aecp/aecp_mbx.c", "plat/litex_vexii/mbx_plat_mmio.c")), "mmio-dma-aecp",
+                       (*dma, *aecp))
     moved = execute("unit", link(tree, "test_mbx_dma_driver",
                                  mover + compile_tests(tree, ("test_mbx_dma_driver.cpp",), "mmio-dma/tests", aecp)))
     # The platform's memcpy, memmove, memset and memcmp under names the host's C library does not own.
     renamed = ("-Dmemcpy=ctrl_mem_memcpy", "-Dmemmove=ctrl_mem_memmove", "-Dmemset=ctrl_mem_memset",
                "-Dmemcmp=ctrl_mem_memcmp")
-    mem = compile_c(tree, sources(tree, ("plat/ctrl_mem.c",)), "mem", renamed)
+    mem = compile_c(tree, sources(tree, ("plat/litex_vexii/ctrl_mem.c",)), "mem", renamed)
     mem_tests = compile_tests(tree, ("test_ctrl_mem.cpp",), "mem/tests")
     memory = execute("unit", link(tree, "test_ctrl_mem", mem + mem_tests))
     return Outcome("unit", max(seams.rc, platform.rc, in_place.rc, moved.rc, memory.rc),
@@ -376,6 +387,15 @@ def symbols(tool: str, objs: list[Path], undefined: bool) -> set[str]:
     return {ln.split()[-1] for ln in res.stdout.splitlines() if ln.strip() and not ln.endswith(":")}
 
 
+#: The soft-core back end's memory primitives, which the rv32 arm requires to call nothing.
+MEM_PRIMITIVES = "plat/litex_vexii/ctrl_mem.c"
+
+
+def rv32_object(obj_dir: Path, src: Path) -> Path:
+    """The rv32 arm's object of one source: its directory's name and its stem, so two sources never share one."""
+    return obj_dir / f"{src.parent.name}_{src.stem}.o"
+
+
 def arm_rv32(tree: Tree, require: bool) -> Outcome:
     """The portable set and the platform, cross-compiled; only C-library and libgcc symbols left open, and
     none at all by the platform's memory primitives, which a compiler-made call would turn into recursion."""
@@ -391,8 +411,8 @@ def arm_rv32(tree: Tree, require: bool) -> Outcome:
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
     objs = []
-    for src in sources(tree, PORTABLE + ("plat/mbx_plat_mmio.c", "plat/ctrl_mem.c")):
-        obj = obj_dir / f"{src.parent.name}_{src.stem}.o"
+    for src in sources(tree, PORTABLE + ("plat/litex_vexii/mbx_plat_mmio.c", MEM_PRIMITIVES)):
+        obj = rv32_object(obj_dir, src)
         res = run([cc, *RV32_FLAGS, *runtime_inc, *includes(tree), "-c", str(src), "-o", str(obj)])
         if res.returncode != 0:
             return Outcome("rv32", 1, f"  [FAIL] {src.name} does not build for RV32I:\n{res.stderr}")
@@ -401,9 +421,10 @@ def arm_rv32(tree: Tree, require: bool) -> Outcome:
     open_syms = symbols(tool + "nm", objs, True) - symbols(tool + "nm", objs, False)
     stray = sorted(open_syms - RV32_LIBC - fw_rv32.HELPERS)
     findings = fw_rv32.object_findings(cc, objs)
-    leaf = symbols(tool + "nm", [obj_dir / "plat_ctrl_mem.o"], True)
+    leaf = symbols(tool + "nm", [rv32_object(obj_dir, Path(MEM_PRIMITIVES))], True)
     if leaf:
-        findings.append(f"plat/ctrl_mem.c references {', '.join(sorted(leaf))}: the memory primitives call nothing")
+        findings.append(f"{MEM_PRIMITIVES} references {', '.join(sorted(leaf))}: "
+                        "the memory primitives call nothing")
     try:
         frame = fw_rv32.stack_frames(objs)
     except ValueError as exc:

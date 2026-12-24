@@ -7,7 +7,7 @@ import subprocess
 
 import ctrl_memory
 
-PLAT = Path(__file__).resolve().parents[1] / "firmware/ctrl/plat"
+PLAT = Path(__file__).resolve().parents[1] / "firmware/ctrl/plat/litex_vexii"
 
 PROBE = """\
 int counter = 7;
