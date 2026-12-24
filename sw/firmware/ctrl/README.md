@@ -46,7 +46,7 @@ is an integration obligation, not a target-time result established here.
 | [`acmp/`](acmp) | the ACMP mailbox adapter with the latency bounds and the ADP channel's tap, and the binding owner on lane F1's store |
 | [`aecp/`](aecp) | the AECP core, image and saved-state adapters, mailbox completion tracking, the platform face on contract 2.3's face block (`aecp_face.c`) and opt-in application bridge |
 | [`app/`](app) | the static composition a platform starts: compose, then open, then `ctrl_app_attach_srp` for SRP |
-| [`plat/`](plat) | `mbx_hal.h` on a memory-mapped window (`CTRL_MBX_BASE`, from the SoC's generated `mem.h`), its two accesses as inline functions ([`mbx_mmio.h`](plat/mbx_mmio.h)), the split placement's record mover ([`mbx_dma.h`](plat/mbx_dma.h), `CTRL_MBX_DMA_BASE`), the core's word-wide `memcpy`, `memmove`, `memset` and `memcmp` ([`ctrl_mem.c`](plat/ctrl_mem.c)), the split image's link map and reset entry, and [its target platform](plat/README.md): `main`, the boot sequence, the CSR window, the console and the ports (#665 S3) |
+| [`plat/`](plat) | `mbx_hal.h` on a memory-mapped window (`CTRL_MBX_BASE`, from the platform's generated bus map: the control host interface window's base plus the mailbox block's offset in [`chi_contract.h`](chi/chi_contract.h)), its two accesses as inline functions ([`mbx_mmio.h`](plat/mbx_mmio.h)), the split placement's record mover ([`mbx_dma.h`](plat/mbx_dma.h), `CTRL_MBX_DMA_BASE`), the core's word-wide `memcpy`, `memmove`, `memset` and `memcmp` ([`ctrl_mem.c`](plat/ctrl_mem.c)), the split image's link map and reset entry, and [its target platform](plat/README.md): `main`, the boot sequence, the CSR window, the console and the ports (#665 S3) |
 | [`host/`](host) | the mailbox model and `mbx_hal.h` on it |
 | [`test/`](test) | the host tests and their driver |
 
@@ -252,7 +252,7 @@ The datapath counter targets also require it before their recipes.
 The AECP arms, campaign and wire comparison run it too when run alone (`--stack`, the submodule by default).
 In a Makefile builder, every target whose recipe builds against the stack has the pin check as a prerequisite, so no target run alone reaches it unpinned.
 [`ctrl_pin.py`](test/ctrl_pin.py) reads those targets from make's own dry run and refuses one without it.
-192 pin controls follow the boundary controls.
+198 pin controls follow the boundary controls.
 A clean clone passes the check.
 An edited source, test, script, CMake file or the stack's `LICENSE` is refused, and so are an edit hidden by `assume-unchanged`, an added header, a symbolic link standing in for a source, a script made executable and another revision.
 An edited source is refused by its name when the pinned `src/` tree or the pinned commit is replaced by one holding the edit, and beside a graft file.

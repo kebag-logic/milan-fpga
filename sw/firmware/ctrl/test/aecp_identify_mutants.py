@@ -7,6 +7,9 @@ named check must fail on its own words."""
 
 TOGGLE = 'Core.ALocalIdentifyToggleNotifiesEveryRegisteredController'
 EXPIRY = 'Core.TheIdentifyExpiresAtItsAdvertisedResetTime'
+NOTICE = 'Core.APressThatSetsIdentifySendsIdentifyNotifications'
+#: built without CTRL_IDENTIFY_BUTTON, as the FPGA images are; aecp_mutants.py plants its rows in that build
+NO_BUTTON = 'Core.WithoutAButtonAToggleSendsNoIdentifyNotifications'
 
 ROWS = (
     ('identify-toggle-ignores-a-busy-core', 'aecp.c',
@@ -33,4 +36,28 @@ ROWS = (
      '\tif (false && !a->local_identify && a->identify_timer.armed && '
      '(!armed || due(deadline, a->identify_timer.deadline))) {',
      (EXPIRY, "the platform's timer is asked for the IDENTIFY's expiry")),
+    # the identification notification (IEEE 1722.1-2021 7.5.1; Milan v1.2 5.4.5.4)
+    ('identify-notice-never-sent', 'aecp.c', '\tif (identify_notice(a)) {', '\tif (false && identify_notice(a)) {',
+     (NOTICE, 'the press sends a first copy on every interface, identifySequenceID 0')),
+    ('identify-notice-one-copy', 'aecp.c', '(a->identify_notice.copy + 1u) % AECP_IDENTIFY_COPIES)',
+     '(a->identify_notice.copy + 1u) % 1u)',
+     (NOTICE, 'three copies 150 ms apart share identifySequenceID')),
+    ('identify-notice-sequence-per-copy', 'aecp.c',
+     '\tif (a->identify_notice.owed == 0u && a->identify_notice.copy == 0u) {',
+     '\tif (a->identify_notice.owed == 0u) {',
+     (NOTICE, 'three copies 150 ms apart share identifySequenceID')),
+    ('identify-notice-outlives-identify', 'aecp.c', '\t\ta->identify_notice.pressed = false;\n', '',
+     (NOTICE, 'a controller clearing IDENTIFY ends them')),
+    ('identify-notice-not-on-the-timer', 'aecp.c',
+     '\tif (!a->local_identify && (a->identify_notice.pressed || a->identify_notice.copy != 0u) &&\n\t    (!armed',
+     '\tif (false && !a->local_identify && (a->identify_notice.pressed || '
+     'a->identify_notice.copy != 0u) &&\n\t    (!armed',
+     (NOTICE, "the platform's timer is asked for the next copy")),
+    ('identify-notice-any-controller', 'aecp.c',
+     'AECP_IDENTIFY_CONTROLLER, a->identify_notice.sequence,', '0u, a->identify_notice.sequence,',
+     (NOTICE, 'the controller_entity_id of Table 7-180')),
+    # without an identify button the toggle is still the local IDENTIFY's toggle
+    ('identify-toggle-never-clears', 'aecp.c',
+     'aecp_identify_set(a, d, index, a->identify == 0u ? 255u : 0u);', 'aecp_identify_set(a, d, index, 255u);',
+     (NO_BUTTON, 'the toggle clears IDENTIFY')),
 )

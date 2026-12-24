@@ -325,6 +325,7 @@ A retried notice later than its bound fails the run whatever the options record 
 `--fetch-l1` selects the CPU's instruction cache: `split`, the split placement's own (the default); `none`, the cacheless core; or `SETSxWAYS`, a test-only sweep point of 64-byte lines.
 So the two commands above give the split cache's arms in [The instruction cache](#the-instruction-cache).
 S2's figures in [Results](#results) are the cacheless core's, and their commands add `--fetch-l1 none`.
+`--glue` selects the mailbox's hookup: `discrete`, this harness's own (the default, and every figure on this page), or `product`, the soft-core SoC's control host interface window (#1097, [The test SoC](#the-test-soc)).
 
 `--reuse-build` reuses a build only if every input recorded in its `build.json` still has its digest.
 The inputs are the checkout's testbench and mailbox sources, every file of the firmware source trees the image is compiled from, the image, its runtime archives, the ROM `.init` files the model reads when it runs, the exported SoC Verilog, the generated two-interface mailbox and the CPU netlist and RAM models.
@@ -438,6 +439,12 @@ That is a CI change, outside this lane.
   It refuses the build if the bound is not the firmware's `MBX_FACE_ACK_CYCLES`, or if any commit is not acknowledged by exactly one pulse at the bound (`split_soc.ack_deviations`).
   The build refuses a mailbox instance that leaves a port unconnected: Verilator reports it as PINMISSING, which `-Wno-fatal` would let pass.
   At two interfaces the RTL is `gen_mailbox.py`'s variant, written into the build directory.
+- **With `--glue product`** the mailbox is the soft-core SoC's instead, built by [`chi_glue.py`](chi_glue.py) as `milan_soc.add_ctrl_mailbox` builds it (#1097).
+  `KL_chi_top` sits behind `milan_soc.CtrlMailbox`, the record mover's operands are in `CtrlMailboxDma`'s bank, and `milan_soc.map_ctrl_chi` maps one slave over the whole 2 MiB window.
+  The datapath's side of the mailbox is on the same pads, bound by the same face and acknowledgement, so the scripts and the grading are unchanged.
+  The host port is then `KL_mbx`'s own, inside `KL_chi_top`, which the testbench reads through [`observe_product.vlt`](observe_product.vlt) (`observers.host_lines`).
+  The image is linked with the mailbox at the window's `milan_soc.CTRL_MBX_BASE` ([`mailbox_at.py`](mailbox_at.py)), and the CSR block's interrupt input is held at 0.
+  At 1x1 with `--groups datapath-events`, the product's hookup grades as the default's does: no budget miss, 0 of 117 passes over the per-pass share, the longest of the 69 step passes 18,406 CPU cycles against 18,465, and the three join intervals 188.897 to 190.017 ms against 188.893 to 190.012 ms.
 - **The flash** keeps LiteSPI's crossbar, memory-mapped reader and command master, in one CSR bank as `add_spi_flash` builds it.
   Its PHY boundary is staged with `milan_soc.stage_spi_phy`, as `MilanSoC.add_spi_flash` stages every SoC built from it (#814): `SPIPHYStage` costs one more bus cycle each way, two a word in a burst, eight a new burst.
   The serial device is [`fw_service_budget/flash.hpp`](../fw_service_budget/flash.hpp) with that harness's byte timing.

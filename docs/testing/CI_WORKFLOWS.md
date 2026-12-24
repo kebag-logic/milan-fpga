@@ -262,6 +262,11 @@ It also compares the response-margin table of
 [FR_NFR.md 3.4.1](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing)
 with the ingress allowances and margins the contract gives (#917).
 No `docs-check` step runs it.
+`sw/chi/gen_chi.py --check --crosscheck` compares
+[CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
+from `sw/chi/chi.yaml` and reads its constant table back (#1095).
+The docs job's control host interface contract gate runs it and its
+`--selftest`.
 `sw/litex/test_ctrl_memory.py`, in the LiteX aggregate of `elaborate`,
 requires the rule table in section 3 of
 [SPLIT_CONTROL_MEMORY.md](../design/SPLIT_CONTROL_MEMORY.md) to equal
@@ -733,6 +738,7 @@ margin sets each named entry:
 | every other default suite | 1800 s | retained; #673's near-limit survey appears below |
 | `input_loopback`, `input_loopback_dp` | 300 s each | provisional at their own arm under the new-suite steps in the selector's docstring (`scripts/suite_shards.py`), from cold local runs; their hosted windows are owed and replace these figures |
 | `reboot_ctrl` | 300 s | provisional at its own arm under the same new-suite steps |
+| `chi` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 113 s, about 160 s at the hosted factor of 1.41 |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |

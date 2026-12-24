@@ -7,8 +7,9 @@ The CPU, its firmware memory, the mailbox and the flash are the CPU budget
 harness's (tb/verilator/ctrl_service_budget/split_soc.py, imported read only):
 the shipping VexiiRiscv with the split placement's instruction and data caches
 on the bus clock, sys, milan_soc.add_ctrl_memory built from the linked image,
-KL_mbx behind KL_mbx_wb with its datapath on the testbench's pads and the face
-commit acknowledged at the contract's bound, LiteSPI and timer0 where F1's
+KL_mbx behind KL_mbx_wb, at the product SoC's mailbox address
+(split_soc.platform_addresses), with its datapath on the testbench's pads
+and the face commit acknowledged at the contract's bound, LiteSPI and timer0 where F1's
 port addresses them, and the flash window uncached and not executable, as the
 product's split CPU has it (milan_soc.ctrl_uncached_flash; #665): a build
 whose window is another is refused. That harness's SoC has neither of the two
@@ -47,7 +48,7 @@ from litex.gen import LiteXModule  # noqa: E402
 from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv  # noqa: E402
 from litex.soc.integration.builder import Builder  # noqa: E402
 from litex.soc.integration.soc import SoCRegion  # noqa: E402
-from litex.soc.interconnect import wishbone  # noqa: E402
+from litex.soc.interconnect import axi, wishbone  # noqa: E402
 from litex.soc.interconnect.csr import CSRStatus, CSRStorage  # noqa: E402
 from migen.genlib.cdc import MultiReg  # noqa: E402
 
@@ -103,9 +104,14 @@ PLATFORM_LEDGERED = {('endstation_ax7101_8x8', 1): 'platform-8x8-one-interface',
                      ('endstation_ax7101_8x8', 2): 'platform-8x8-two-interfaces'}
 
 
-def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path) -> dict:
-    """Export the boot SoC's Verilog and csr.csv; return the native build's inputs."""
-    addresses = split_soc.fixture_addresses(flash_map)
+def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path, glue: str = 'discrete') -> dict:
+    """Export the boot SoC's Verilog and csr.csv; return the native build's inputs.
+
+    `glue` is the mailbox's hookup (split_soc.add_devices): 'discrete', the harness's own, with the CSR window
+    its own slave; or 'product', the soft-core SoC's control host interface window (chi_glue), whose CSR
+    block reaches the window's pads through milan_soc.CtrlChiCsr and LiteX's AXILite2Wishbone, as the
+    product's reaches the datapath's CSR bus."""
+    addresses = split_soc.platform_addresses(flash_map)
     cfg = capture_soc.eb.load_config(str(ROOT / 'configs' / (shape + '.yaml')))
     clocks, params = cfg['constraints'], cfg['soc']
     contract = milan_soc.ctrl_mailbox_contract()
@@ -134,11 +140,17 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path) ->
             milan_soc.add_ctrl_memory(soc, elf)
         for path in split_soc.mailbox_sources(n_if, build_dir / 'mbx-variant'):
             platform.add_source(str(path))
-        split_soc.add_devices(soc, platform, addresses, contract, n_if)
+        if glue == 'product':
+            soc.milan_csr = CsrWindow(platform.request('milan_csr'))
+            axil = axi.AXILiteInterface(data_width=32, address_width=32)
+            soc.ctrl_chi_csr = milan_soc.CtrlChiCsr(axil)
+            soc.chi_csr_bridge = axi.AXILite2Wishbone(axil, soc.milan_csr.bus)
+        split_soc.add_devices(soc, platform, addresses, contract, n_if, glue=glue)
         milan_soc.ctrl_uncached_flash(soc)
-        soc.milan_csr = CsrWindow(platform.request('milan_csr'))
-        soc.bus.add_slave('milan_csr', soc.milan_csr.bus, region=SoCRegion(
-            origin=milan_soc.MILAN_CSR_BASE, size=milan_soc.MILAN_CSR_SIZE, cached=False))
+        if glue == 'discrete':
+            soc.milan_csr = CsrWindow(platform.request('milan_csr'))
+            soc.bus.add_slave('milan_csr', soc.milan_csr.bus, region=SoCRegion(
+                origin=milan_soc.MILAN_CSR_BASE, size=milan_soc.MILAN_CSR_SIZE, cached=False))
         soc.milan_mac = PhyBoundary(platform.request('phy'))
         builder = Builder(soc, output_dir=str(build_dir), compile_software=False, compile_gateware=False,
                           csr_csv=str(build_dir / 'csr.csv'))
@@ -150,7 +162,7 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path) ->
     spec = {
         'sources': [str(Path(s[0]).resolve()) for s in soc.platform.sources],
         'includes': soc.platform.verilog_include_paths,
-        'sys_hz': sys_hz, 'cpu_hz': cpu_hz, 'shape': shape, 'interfaces': n_if,
+        'sys_hz': sys_hz, 'cpu_hz': cpu_hz, 'shape': shape, 'interfaces': n_if, 'glue': glue,
         'addresses': addresses, 'csr_base': milan_soc.MILAN_CSR_BASE, 'csr_size': milan_soc.MILAN_CSR_SIZE,
         'netlist': VexiiRiscv.netlist_name, 'memory_regions': cpu.soc_regions,
         'cpu_memory_regions': [list(r) for r in VexiiRiscv.memory_regions],

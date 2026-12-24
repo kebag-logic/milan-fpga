@@ -12,7 +12,7 @@ Set `TMPDIR` to a filesystem with enough quota when review lanes run in
 parallel. A failed generator deliberately leaves that directory and names its
 log in the failure so the artifact can be inspected.
 
-The eleven ordinary simulations use `sim_pool.py` after all model builds.
+The twenty-one ordinary simulations use `sim_pool.py` after all model builds.
 They include the #508 GET_STREAM_INFO checks in `obj_notify`,
 the #443 render CSR checks in `obj_aclk`, and `obj_crflic`.
 Focused build and mutation targets retain their existing recipes.
@@ -88,6 +88,7 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_tspec8` | `sim_crf_licence.cpp` (`TSPEC_ONLY_TB`) | `endstation_ax7101_8x8`, eight AAF talkers of 8 wire channels and the CRF Media Clock Output, the `obj_crflic` compressed grid | #774: `[TSPEC]` alone on the largest shape. Every source is probed once, MAAP grants nine addresses, and each of the nine sources' Talker Advertise values must carry its own format's Table 4.4 TSpec: 217 for each AAF talker, 29 for the CRF output, MaxIntervalFrames 1. Its planted control is in `make crflic-mutants` |
 | `obj_sidmove` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the shipping shape, AAF talker 0 and the CRF Media Clock Output, the `obj_crflic` compressed grid | processor #202: a peer takes the claimed MAAP block while the sources stream; each declaring source moves to a new Stream ID at its grant, and the AVTP stream_id on the wire, the PROBE_TX answer, GET_STREAM_INFO selector 2 and the Talker Advertise name each source's published `src_stream_id_o` before the move and after it. `make sidmove` runs it alone |
 | `obj_sidmove8` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_8x8`, AAF talkers 0 and 1, talker 1's TCTX unique ID named, the same grid | processor #202 as above on the 8x8 shape: the processor's published ID outranks a named TCTX unique ID on the wire. `make sidmove8` runs it alone |
+| `obj_qseam`, `obj_qseam8` | `sim_query_seam.cpp` | `endstation_ax7101_1x1_tdm8` and `endstation_ax7101_8x8`, `CTRL_SPLIT_P = 1`, the datapath as the top | the four control windows at their seam, clock by clock: each beat's value and wait with the selector moved on the accepting edge, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and read-back maps on each port kind, and the window digest a move compares |
 | `obj_bootsa` | `sim_boot_sa.cpp`, `bootsa_probes.vlt`, `gen_boot_fw.py` | the `obj_gmstep` elaboration, product-default `endstation_ax7101_1x1_tdm8` with fabric gPTP at 2 MHz, its gPTP program generated for the config's station MAC | #839: from reset, through `milan_init()`'s own stage order and the firmware's own `configure_fabric()` and `entity_advertise()`, every frame at the MAC boundary carries the station MAC as its source address, up to and past the first ENTITY_AVAILABLE; see [the section below](#the-839-station-mac-from-reset-obj_bootsa). Its planted controls are `make bootsa-mutants` |
 | `obj_gptp` | `sim_gptp.cpp` | product-default `endstation_ax7101_1x1_tdm8`, fabric gPTP at 2 MHz | selected-peer Pdelay/Announce/Sync publication through CSR and AECP; GM-switch AVB_INTERFACE/CLOCK_DOMAIN counters and dirty notifications; per-descriptor one-second suppression and pending release; AAF+CRF `tu` wire propagation; bounded PathTrace, coherent cutover, and inert legacy writes; FPGA-gPTP #94: asCapable falls at a link loss, when LINK_CTRL[0] withdraws the link and when the link guard loses the receive clock, a link loss inside the Pdelay_Req cease ends it, and the countdown exit is unchanged; #843: every Announce the DUT sends as grandmaster carries clockAccuracy `0x22`, from an image made through the builder's options for this config |
 | `obj_gptplat` | `sim_gptp.cpp` | the `obj_gptp` elaboration with unequal ingress/egress latency corrections, running the `endstation_arty_current` config's image (`gptp_lat_ucode.hex`) | #358: each reconstructed timestamp moves by its own correction; #843: every Announce the DUT sends as grandmaster carries the Arty's clockAccuracy `0xFE` |
@@ -109,6 +110,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #858 ENTITY available_index (the AIDX section of obj_notify)](#the-858-entity-available_index-the-aidx-section-of-obj_notify)** -- READ_DESCRIPTOR(ENTITY)'s available_index against the last ENTITY_AVAILABLE on the wire, through advertisements, a departure and a re-enable, with its four planted arms
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
 - **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its twenty-eight planted defects and its make -j8 gate from a clean tree
+- **[The answer windows at their seam (obj_qseam, obj_qseam8)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, the window digest a move compares, and fifty-three planted defects
 - **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, fifteen plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
 - **[The split image's audio maps on the render store (obj_twin_maps, #923)](#the-split-images-audio-maps-on-the-render-store-obj_twin_maps-923)** -- The platform firmware's ADD and REMOVE_AUDIO_MAPPINGS on the render map store through the EDIT window, the format verdict that follows them, a saved map restored at the next boot, and the planted defect #923 found
@@ -1258,6 +1260,114 @@ firmware.
 `tb_split_top` brings the datapath's CSR window (its AXI4-Lite port) out for
 that simulation; the split leg writes only the station MAC through it, for
 the `[TX]` checks.
+
+## The answer windows at their seam (`obj_qseam`, `obj_qseam8`)
+
+**Level: Developer · Characterisation bench · the control windows, clock by clock**
+
+`make qseam` builds `sim_query_seam.cpp` on `milan_datapath` itself, in the
+split placement (`CTRL_SPLIT_P = 1`), at the shipping AX7101 shape and at the
+8x8 shape. In that placement the four control windows are plain ports, so the
+bench drives them directly. The answer logic behind them is the same RTL in
+both placements.
+
+The bench records how the unchanged datapath answers. A later pull request
+that moves one of these services into its own module shows the same answers
+on the same clocks.
+
+### How it works
+
+The bench drives req and the selector as the all-fabric processor does: req
+stays high, and the next selector is driven on the edge that takes a beat. The
+mailbox crossing drops req between beats, so `obj_split` never reaches the
+one clock in which a stale answer could be taken.
+
+For each registered window the bench first asks every candidate selector
+once, with req dropped around it, and keeps the selectors whose answers
+differ. It grades the clock each answer comes on: two clocks of wait for
+GET_COUNTERS and GET_STREAM_INFO (the selector registers, then two serve
+stages), and the page length plus two for GET_AUDIO_MAP. Then it gathers
+those selectors back to back, twice round. Each beat must carry its own
+selector's answer, and after each accepting edge wait must stay high one
+clock longer than for a fresh ask. With fewer than three answers that differ
+the gather would prove nothing, so it is not run.
+
+| Section | What it holds |
+|---|---|
+| `[CTR]` | GET_COUNTERS: the counters_valid words of four descriptor types, an ENTITY and a FRAMES_RX quadlet, then AVB_INTERFACE 0's counters_valid, LINK_UP and LINK_DOWN walked with req held, so that only the word moves |
+| `[AMAP]` | GET_AUDIO_MAP: number_of_maps, the mapping count and two mappings, on STREAM_PORT_INPUT 0 and STREAM_PORT_OUTPUT 0 |
+| `[GSI]` | GET_STREAM_INFO flags and current format of both streams, GET_AVB_INFO selectors 0 and 1, the SET_STREAM_FORMAT judge, and the judge with its proposal moved alone under a held req |
+| `[EVT]` | a link edge each way: one counter-change event naming AVB_INTERFACE 0, one clock after the edge, and LINK_UP or LINK_DOWN moving by one from its value just before the edge |
+| `[AVB]` | the GET_AVB_INFO snapshot: taken on the clock req rises on selector 0, so a later selector 1, or a selector 0 reached with req held, still serves the link that clock saw |
+| `[EDIT]` | ADD and REMOVE_AUDIO_MAPPINGS on port 0 of each kind: a duplicate REMOVE commits once, the same mapping twice in an ADD is one claim, the claimed side to another is refused, a phase-5 beat held for 16 clocks writes once on its first clock, and the map read back after every command |
+
+The claim is on an output's stream channel and on an input's cluster. Each
+port kind runs the same three commands on a power-on mapping. A REMOVE frees
+it, an ADD with conflicting claims on the freed side is dropped, and an ADD
+puts the mapping back. Each map is read back from a fresh walk.
+
+The last line before the tally is a digest of every window output and every
+event output on every clock (FNV-1a). A move compares its digest with the
+parent's at the same shape. The `--` lines list each window's settled
+answers, so a digest that moved can be traced to the answer that moved it.
+
+One hazard of today is recorded as such. The format judge reads its proposal
+live, and the proposal is not one of the fields the live match compares. With
+req held, a proposal moved alone is answered at once with the previous
+verdict. Both requesters drop req between proposals today. Two `[GSI] judge`
+checks hold that behaviour, so the move that fixes it fails them on purpose
+and changes them in the same pull request.
+
+### How to modify
+
+- A new selector: add it to the window's `candidates()`. A selector whose
+  answer equals another's is left out of the gather; the vacuity guard needs
+  three that differ.
+- A new shape: add a `build-` and `exec-` pair through `QSEAM_BUILD`, then list
+  the case in `ORDINARY_CASES`, give it a `CASE_OPTIONS_<case>` banner, and add
+  it to `LEGACY_LEGS` of `test_sim_pool.py`. The page length comes from the
+  shape's generated header.
+- A latency that changes on purpose: change the window's `latency()` in the
+  same pull request, and say why there.
+- A new or renamed check: give it an arm in `query_seam_plants.py`, and name it
+  in every arm whose run fails it. The driver refuses a check that no arm
+  names, and an arm whose run fails a check it does not name.
+
+### Impact and check
+
+`make qseam-plants` runs `query_seam_plants.py`. It plants 53 defects in
+copies of the datapath, each one clock or one field: a window's live match
+removed, a serve stage skipped and every answer zeroed, the word left out of
+the counters match, the judge fixed, the event queue's pending bit and type,
+the link counters, the GET_AVB_INFO capture, and the edit window's verdicts,
+claims, commit, beat detection and stored maps on each port kind. One arm
+runs on the 8x8 only, where the output walk is longer than an input page.
+
+The driver first refuses made-up runs with one extra failure, one missing, a
+miscounted tally, the wrong exit status and an unmoved digest. Then the clean
+builds must pass, and every check the bench runs must be named by an arm.
+Each arm must exit with the bench's failure status, fail exactly the checks it
+names, and move the digest.
+
+Reverting the pull request that adds the bench removes the two legs. Its first
+commit, the `test_sim_pool.py` inventory of the sidmove, sidmove8 and split
+legs, stands alone and can stay.
+
+The default run is deterministic and starts from zeroed state. Under
+`+verilator+rand+reset+2`, state the datapath does not reset changes some
+answers: the stream input's current format, and so the judge's proposal, and
+a FRAMES_RX quadlet. The counts of distinct answers, and so of checks, change
+with them.
+
+Not held here:
+
+- The map restore's hold on the windows (all-fabric only; `dynmap_mutants.py`
+  plants it).
+- The counters of a running stream, and the clock domain's lock edge.
+- GET_AS_PATH and the two GET_AVB_INFO and GET_AS_PATH change pulses. With the
+  gPTP plane off (`-GGPTP_PLANE_EN_P=0`) there is no grandmaster, the
+  register file serves domain 0 and the pdelay is the plane's, so the AS_PATH
+  count is zero and both pulses are tied low. The digest folds them as such.
 
 ## The two-placement simulation (`obj_twin_*`, #665)
 

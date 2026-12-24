@@ -31,13 +31,17 @@
 
 module KL_mbx_axil
   import KL_mbx_pkg::*;
-(
+#(
+  //! word address bits the adapter passes on: the mailbox window's by default; the control host
+  //! interface wrapper (KL_chi_core) builds it at the whole window's width (#1096)
+  parameter int unsigned ADDR_W_P = MBX_ADDR_W_C
+) (
   input  wire                       clk_i,           //! the mailbox clock
   input  wire                       rst_n,           //! synchronous active-low reset
 
   input  wire                       s_awvalid_i,     //! AXI4-Lite AWVALID
   output logic                      s_awready_o,     //! AXI4-Lite AWREADY
-  input  wire  [MBX_ADDR_W_C+1:0]   s_awaddr_i,      //! AXI4-Lite AWADDR, byte address inside the window
+  input  wire  [ADDR_W_P+1:0]       s_awaddr_i,      //! AXI4-Lite AWADDR, byte address inside the window
   input  wire                       s_wvalid_i,      //! AXI4-Lite WVALID
   output logic                      s_wready_o,      //! AXI4-Lite WREADY
   input  wire  [31:0]               s_wdata_i,       //! AXI4-Lite WDATA
@@ -47,7 +51,7 @@ module KL_mbx_axil
   output logic [1:0]                s_bresp_o,       //! AXI4-Lite BRESP, always OKAY
   input  wire                       s_arvalid_i,     //! AXI4-Lite ARVALID
   output logic                      s_arready_o,     //! AXI4-Lite ARREADY
-  input  wire  [MBX_ADDR_W_C+1:0]   s_araddr_i,      //! AXI4-Lite ARADDR, byte address inside the window
+  input  wire  [ADDR_W_P+1:0]       s_araddr_i,      //! AXI4-Lite ARADDR, byte address inside the window
   output logic                      s_rvalid_o,      //! AXI4-Lite RVALID
   input  wire                       s_rready_i,      //! AXI4-Lite RREADY
   output logic [31:0]               s_rdata_o,       //! AXI4-Lite RDATA
@@ -55,7 +59,7 @@ module KL_mbx_axil
 
   output logic                      host_req_o,      //! KL_mbx host port: a request this cycle
   output logic                      host_we_o,       //! the request is a write
-  output logic [MBX_ADDR_W_C-1:0]   host_addr_o,     //! word address inside the window
+  output logic [ADDR_W_P-1:0]       host_addr_o,     //! word address inside the window
   output logic [31:0]               host_wdata_o,    //! write data
   output logic [3:0]                host_be_o,       //! byte strobes
   input  wire                       host_ack_i,      //! the request completed
@@ -63,12 +67,12 @@ module KL_mbx_axil
 );
 
   logic                    aw_full_r;  //! an AW is held: its W or its turn is awaited
-  logic [MBX_ADDR_W_C-1:0] aw_addr_r;  //! the held write's word address
+  logic [ADDR_W_P-1:0]     aw_addr_r;  //! the held write's word address
   logic                    w_full_r;   //! a W is held
   logic [31:0]             w_data_r;   //! the held write's data
   logic [3:0]              w_strb_r;   //! the held write's strobes
   logic                    ar_full_r;  //! an AR is held
-  logic [MBX_ADDR_W_C-1:0] ar_addr_r;  //! the held read's word address
+  logic [ADDR_W_P-1:0]     ar_addr_r;  //! the held read's word address
   logic                    busy_r;     //! a request is on the host port, its ack not seen
   logic                    busy_we_r;  //! that request is a write
   logic                    bvalid_r;   //! the write response, held until BREADY
@@ -111,7 +115,7 @@ module KL_mbx_axil
     end else begin
       if (s_awvalid_i && !aw_full_r) begin
         aw_full_r <= 1'b1;
-        aw_addr_r <= s_awaddr_i[MBX_ADDR_W_C+1:2];
+        aw_addr_r <= s_awaddr_i[ADDR_W_P+1:2];
       end else if (go_wr_w) begin
         aw_full_r <= 1'b0;
       end
@@ -124,7 +128,7 @@ module KL_mbx_axil
       end
       if (s_arvalid_i && !ar_full_r) begin
         ar_full_r <= 1'b1;
-        ar_addr_r <= s_araddr_i[MBX_ADDR_W_C+1:2];
+        ar_addr_r <= s_araddr_i[ADDR_W_P+1:2];
       end else if (go_rd_w) begin
         ar_full_r <= 1'b0;
       end
