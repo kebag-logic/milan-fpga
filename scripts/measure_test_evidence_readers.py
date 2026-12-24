@@ -312,6 +312,11 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; it plants one defect of the split placement's control path from its own "
         "table into an isolated copy and requires the check the arm names to fail in a completed run; "
         "no expected value is read from the text",
+    "tb/verilator/milan_dp/query_seam_plants.py":
+        "mutation campaign; it plants one of twenty-six answer-window, counter-event or map-edit defects "
+        "from its own table into an isolated copy of the datapath and requires every check the arm "
+        "names to fail and the window digest to move in a completed run; expected answers come from "
+        "the run's own settled beats, never from the text",
     "tb/verilator/milan_dp/split_cdc_check.py":
         "structural CDC check; it elaborates KL_mbx_cdc and its window, judges each sink's clock "
         "domain from the netlist, and plants raw crossings into isolated copies, each refused by its "

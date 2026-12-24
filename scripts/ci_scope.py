@@ -68,12 +68,14 @@ TOP_LEVEL_SUFFIXES = [".md"]
 #: table to ctrl_memory.RULES (#640). ctrl_service_bounds.py (firmware-unit)
 #: checks the mailbox service figures against compiled headers (#665 F3b).
 #: Builder gate 40 (model_id_ledger.py, #981) holds the entity_model_id
-#: identity table to the descriptor structures it derives.
+#: identity table to the descriptor structures it derives. The control host
+#: interface generator's --check compares its reference page (#1095).
 GATE_READ_DOCS = [
     "docs/AAF_LATENCY_TAPS.md",
     "docs/design/AREA_BUDGET.md",
     "docs/design/MAILBOX_SPLIT.md",
     "docs/design/SPLIT_CONTROL_MEMORY.md",
+    "docs/reference/CHI_CONTRACT.md",
     "docs/reference/FR_NFR.md",
     "docs/reference/MAILBOX_CONTRACT.md",
     "docs/reference/PP_DESCRIPTOR_OWNERSHIP.md",
@@ -294,6 +296,8 @@ def _cases() -> list[Case]:
         (["docs/design/AREA_BUDGET.md"], True),
         # The page the mailbox contract generator's --check compares (#665).
         (["docs/reference/MAILBOX_CONTRACT.md"], True),
+        # The page the control host interface generator's --check compares (#1095).
+        (["docs/reference/CHI_CONTRACT.md"], True),
         # The page whose response-margin table the same --check compares (#917).
         (["docs/reference/FR_NFR.md"], True),
         # The page whose service figures ctrl_service_bounds.py reads (#665).

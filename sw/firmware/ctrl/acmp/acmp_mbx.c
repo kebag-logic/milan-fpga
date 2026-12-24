@@ -143,8 +143,24 @@ static void on_event(void *ctx, const struct mbx_event *ev)
 			return;
 		}
 		i->armed = false;
-		acmp_timer_expired(&m->acmp, k);
+		i->expired = true;
 		return;
+	}
+}
+
+// Each slot's current expiry, at the pass's poll, so after its receive service
+// (acmp_mbx.h): a command that reached the ring with it is served first, and no
+// probe of a binding it replaces follows it. The expiry is delivered even when
+// that command re-armed the slot: the core re-arms from its deadlines, and the
+// fabric's arm it holds has fired.
+static void serve_expiries(struct acmp_mbx *m)
+{
+	for (unsigned k = 0; k < MBX_N_IF; ++k) {
+		if (!m->ifs[k].expired) {
+			continue;
+		}
+		m->ifs[k].expired = false;
+		acmp_timer_expired(&m->acmp, k);
 	}
 }
 
@@ -175,9 +191,10 @@ static void redeliver(struct acmp_mbx *m)
 }
 
 // One owed frame sent when the egress has room; once that send freed a slot
-// the redelivery runs, in this pass, so before the next pass's timer service
-// (tsn-c-stack ACMP-12). True while a frame is still owed, so the loop does
-// not sleep on it; a kept command is declined only behind owed frames.
+// the redelivery runs, in this pass, so before its timer service and the next
+// pass's (tsn-c-stack ACMP-12). Then the pass's timer expiries. True while a
+// frame is still owed, so the loop does not sleep on it; a kept command is
+// declined only behind owed frames.
 static bool on_poll(void *ctx)
 {
 	struct acmp_mbx *m = ctx;
@@ -186,6 +203,7 @@ static bool on_poll(void *ctx)
 	if (m->acmp.owed_count < owed) {
 		redeliver(m);
 	}
+	serve_expiries(m);
 	return m->acmp.owed_count != 0u;
 }
 
