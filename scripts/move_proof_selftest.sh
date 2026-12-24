@@ -327,6 +327,8 @@ driver_arms() {
   driver_arm "parameters come from the table only" 2 "comes from the shape table"
   run_driver shapes table.proven --timeout 9
   driver_arm "timeouts come from the table only" 2 "comes from the shape table"
+  TMPDIR="$SCRATCH/nonexistent" run_driver shapes table.proven
+  driver_arm "a failure of the driver itself is a tool failure, never a row's status" 3 "TOOL FAILURE: line"
   if table_matches_builder > "$SCRATCH/table.out" 2>&1; then
     arm "the shape table is the builder's statement of every configuration, 8x8 last" 0
   else

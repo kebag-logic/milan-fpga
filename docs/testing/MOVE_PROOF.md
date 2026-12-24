@@ -225,7 +225,7 @@ In the simulation view, the source rules keep every moved line live in the child
 
 ### The self-test
 
-`TMPDIR=/a/disk scripts/move_proof_selftest.sh` runs 149 arms in about six minutes. `--heavy` adds the P1 move on this checkout's datapath, about 40 minutes, and copies the whole checkout under `$TMPDIR`.
+`TMPDIR=/a/disk scripts/move_proof_selftest.sh` runs 150 arms in about ten minutes. `--heavy` adds the P1 move on this checkout's datapath, about 10 minutes more, and copies the whole checkout under `$TMPDIR`.
 
 | Arms | What they show |
 |---|---|
@@ -233,7 +233,7 @@ In the simulation view, the source rules keep every moved line live in the child
 | 77 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move is proven: the solver's cases, x and z in both directions, the map, memories, records, source rules, simulation-only code, ROM paths and shapes. h1b stops on exactly its 3 differing bits; h1bok is proven |
 | 9 planted tool faults | A converter at another version, no Yosys or no sv2v on `PATH`, a workflow that pins two versions, a killed solver, a killed verdict process, a timeout, a failure in the control run, a fresh work directory each run |
 | 20 tool mutants | Each fix line removed from a copy of the tool lets its counterexample through, such as the keep line, `check -assert`, the init line, `-undef`, the pairing assertion, the input compare, path resolution, the z check, the reverse verdict, the record compare before the header, the line contexts and the new-line rules |
-| 12 driver arms | The table proven in order, the last row read without a newline, a bad, duplicate or short row refused, the record's own header, a changed record refused under any header, no control or a command-line parameter or timeout refused, and the driver's own rows equal to the builder's statement |
+| 13 driver arms | The table proven in order, the last row read without a newline, a bad, duplicate or short row refused, the record's own header, a changed record refused under any header, no control or a command-line parameter or timeout refused, a failure of the driver itself as a tool failure, and the driver's own rows equal to the builder's statement |
 | 30 comment arms | The comment cases of the design, a macro that only an included header tests, an include by macro, and view 1 alone blind to simulation-only code |
 | 7 heavy P1 arms | P1 proven at split 1x1 (29,407 cells) with its control, and at all-fabric 1x1. A wrong clock, swapped inputs or an empty name map is not proven. A changed clock or input in an untouched instance is refused by stage 12 |
 

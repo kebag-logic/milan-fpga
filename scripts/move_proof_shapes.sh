@@ -16,8 +16,10 @@
 # reads them, one per line, and runs nothing.
 #
 # Exit status: 0 when every row is proven, else the status of the first row that is not; 2 when the
-# table itself is refused.
-set -euo pipefail
+# table itself is refused; 3 when the driver itself fails.
+set -Eeuo pipefail
+# Any command of the driver that fails unchecked is a tool failure, never a status a row could have.
+trap 'echo "TOOL FAILURE: line $LINENO of the driver: an unchecked command failed"; exit 3' ERR
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 TABLE="$HERE/move_proof.shapes"
