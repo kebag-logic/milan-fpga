@@ -604,9 +604,7 @@ def arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser.add_argument('--fetch-l1', default='split', metavar='split|none|SETSxWAYS',
                         help="the CPU's instruction cache: the split placement's own (default), none "
                         '(the cacheless CPU) or a test-only sweep point of 64-byte lines')
-    parser.add_argument('--glue', choices=('discrete', 'product'), default='discrete',
-                        help="the mailbox's hookup (split_soc.GLUES): the harness's own (default) or the product's "
-                        'control host interface window (chi_glue), its image linked for the product\'s mailbox address')
+    parser.add_argument('--glue', choices=('discrete', 'product'), default='discrete', help="the mailbox's hookup")
     parser.add_argument('--xip', action='store_true',
                         help='the labelled hybrid-XIP arm: the code past the reset entry executes from the '
                         'flash window behind the instruction cache')
@@ -824,8 +822,7 @@ def reference_run(args: argparse.Namespace, build_dir: Path, shape: str, n_if: i
             spec = builder.reused(where)
         except (RuntimeError, OSError, KeyError, ValueError) as error:
             return [], [f'the reference build: {error}']
-        if built_as(spec) != (shape, n_if, args.cpu_regions, 'none', args.variant, args.fetch_l1, args.xip,
-                              args.glue):
+        if built_as(spec) != (shape, n_if, args.cpu_regions, 'none', *selected(args, shape, n_if)[4:]):
             return [], ["the reference build is not this point's unplanted image"]
     else:
         spec = builder.build(where, shape, n_if, mutation='none', variant=args.variant,
@@ -887,14 +884,12 @@ def all_groups(point: object, spec: dict) -> list:
 
 
 def selected(args: argparse.Namespace, shape: str, n_if: int) -> tuple:
-    """What this run's build must be: point, CPU regions, mutation, variant, fetch L1, arm and the mailbox's
-    glue. Its CPU clock is the split CPU's on the bus clock, which build.reused holds every build to."""
+    """What this run's build must be, in built_as()'s order; build.reused holds every build to the split CPU's clock."""
     return shape, n_if, args.cpu_regions, args.mutation, args.variant, args.fetch_l1, args.xip, args.glue
 
 
 def built_as(spec: dict) -> tuple:
-    """What a build records it is, in selected()'s order; a build that records no fetch L1 is cacheless, and
-    one that records no glue has the harness's own."""
+    """What a build records it is, in selected()'s order; one with no fetch L1 is cacheless, no glue discrete."""
     return (spec['shape'], spec['interfaces'], spec['cpu_regions'], spec['mutation'], spec['variant'],
             spec.get('fetch_l1', 'none'), spec.get('xip', False), spec.get('glue', 'discrete'))
 

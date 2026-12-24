@@ -18,7 +18,7 @@ product's instead, so the boot and the budget scenarios run through the same glu
     mailbox's event bank pinned where add_ctrl_mailbox pins it (n_locs - 2).
 
 KL_mbx's host port is inside KL_chi_top, so the host-port pads stay 0 and a testbench that reads that
-port reads KL_mbx's own (build.py's host accessors).
+port reads KL_mbx's own (observers.host_lines).
 """
 from __future__ import annotations
 
@@ -41,11 +41,10 @@ class PadDatapath:
 class ProductMailbox(milan_soc.CtrlMailbox):
     """milan_soc.CtrlMailbox with its datapath side on the testbench's pads (split_soc.platform_for's mbx)."""
 
-    def __init__(self, soc: object, pads: object, contract: object, n_if: int, dma: object,
-                 irq_csr: Signal | Constant) -> None:
-        from mailbox_model import with_interfaces
+    def __init__(self, soc: object, pads: object, contract: object, dma: object, irq_csr: Signal | Constant) -> None:
+        """`contract` is the mailbox's at the build's interface count (mailbox_model.with_interfaces)."""
         self.pads = pads
-        super().__init__(soc, soc.sys_clk_freq, with_interfaces(contract, n_if), dma, dp=PadDatapath(irq_csr))
+        super().__init__(soc, soc.sys_clk_freq, contract, dma, dp=PadDatapath(irq_csr))
         self.comb += pads.ms_tick.eq(self.ms_tick)
 
     def _split(self, contract: object, dp: object, pub: dict, face: dict, side: dict) -> None:
@@ -63,16 +62,17 @@ class ProductMailbox(milan_soc.CtrlMailbox):
 
 
 def add_mailbox(soc: object, platform: object, addresses: dict[str, int], contract: object, n_if: int,
-                loc: int, irq_csr: Signal | Constant) -> None:
-    """The product's window where add_ctrl_mailbox puts it: its event bank, its record mover's bank at `loc`
-    (n_locs - 3), CtrlMailbox on the mbx pads, and map_ctrl_chi's slave and named regions. The image must
+                irq_csr: Signal | Constant) -> None:
+    """The product's window where add_ctrl_mailbox puts it: its event bank (n_locs - 2), its record mover's
+    bank (n_locs - 3), CtrlMailbox on the mbx pads, and map_ctrl_chi's slave and named regions. The image must
     address the mailbox where the product's window has it."""
+    from mailbox_model import with_interfaces
     if addresses['mailbox'] != milan_soc.CTRL_MBX_BASE:
         raise RuntimeError(f"the product's window puts the mailbox at 0x{milan_soc.CTRL_MBX_BASE:08X}; the image "
                            f"addresses it at 0x{addresses['mailbox']:08X}")
     for path in milan_soc._CTRL_CHI_SOURCES:
         platform.add_source(str(split_soc.ROOT / path))
     soc.csr.add('ctrl_mbx', n=soc.csr.n_locs - 2)
-    dma = milan_soc.add_ctrl_mailbox_dma(soc, split_soc.widths(contract, n_if)['addr'], loc)
-    soc.ctrl_mbx = ProductMailbox(soc, platform.request('mbx'), contract, n_if, dma, irq_csr)
+    dma = milan_soc.add_ctrl_mailbox_dma(soc, split_soc.widths(contract, n_if)['addr'], soc.csr.n_locs - 3)
+    soc.ctrl_mbx = ProductMailbox(soc, platform.request('mbx'), with_interfaces(contract, n_if), dma, irq_csr)
     milan_soc.map_ctrl_chi(soc, soc.ctrl_mbx.bus, contract)

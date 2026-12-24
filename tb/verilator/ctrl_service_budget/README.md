@@ -442,7 +442,7 @@ That is a CI change, outside this lane.
 - **With `--glue product`** the mailbox is the soft-core SoC's instead, built by [`chi_glue.py`](chi_glue.py) as `milan_soc.add_ctrl_mailbox` builds it (#1097).
   `KL_chi_top` sits behind `milan_soc.CtrlMailbox`, the record mover's operands are in `CtrlMailboxDma`'s bank, and `milan_soc.map_ctrl_chi` maps one slave over the whole 2 MiB window.
   The datapath's side of the mailbox is on the same pads, bound by the same face and acknowledgement, so the scripts and the grading are unchanged.
-  The host port is then `KL_mbx`'s own, inside `KL_chi_top`, which the testbench reads through [`observe_product.vlt`](observe_product.vlt) (`build.host_lines`).
+  The host port is then `KL_mbx`'s own, inside `KL_chi_top`, which the testbench reads through [`observe_product.vlt`](observe_product.vlt) (`observers.host_lines`).
   The image is linked with the mailbox at the window's `milan_soc.CTRL_MBX_BASE` ([`mailbox_at.py`](mailbox_at.py)), and the CSR block's interrupt input is held at 0.
   At 1x1 with `--groups datapath-events`, the product's hookup grades as the default's does: no budget miss, 0 of 117 passes over the per-pass share, the longest of the 69 step passes 18,406 CPU cycles against 18,465, and the three join intervals 188.897 to 190.017 ms against 188.893 to 190.012 ms.
 - **The flash** keeps LiteSPI's crossbar, memory-mapped reader and command master, in one CSR bank as `add_spi_flash` builds it.

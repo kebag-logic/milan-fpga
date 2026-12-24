@@ -20,19 +20,17 @@ slave over the whole window, with milan_csr and ctrl_mbx as names only. The rest
     read and each trap;
   - the mailbox's datapath side, on split_soc's mbx pads, held idle.
 
-MUTANTS are planted defects of the product's glue, each a text edit of one milan_soc.py function, applied in
-this process only (planted); run.py's KILLS names the checks each must fail.
+MUTANTS are planted defects of the product's glue, each the shipped code of one milan_soc.py name with one
+edit, patched in for this process only (planted); run.py's KILLS names the checks each must fail.
 
     python3 chi_soc.py <build-dir> <shape> <elf> <mutant>
 """
 from __future__ import annotations
 
 import contextlib
-import inspect
 import json
 import sys
-import textwrap
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -48,6 +46,7 @@ from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv  # noqa: E402
 from litex.soc.integration.builder import Builder  # noqa: E402
 from litex.soc.integration.soc import SoCRegion  # noqa: E402
 from litex.soc.interconnect import axi, wishbone  # noqa: E402
+from migen import Signal  # noqa: E402
 
 milan_soc = split_soc.milan_soc
 capture_soc = split_soc.capture_soc
@@ -62,39 +61,67 @@ CSR_FIELDS = (('cyc', 1), ('stb', 1), ('we', 1), ('adr', 30), ('dat_w', 32), ('s
 REPORT_FIELDS = (('valid', 1), ('adr', 10), ('dat_w', 32))
 IRQ_FIELDS = (('csr', 1), ('line', 1))
 
-#: The planted defects: name -> (the milan_soc.py function, the text it holds once, its replacement).
+SHIPPED_WINDOW = milan_soc.ctrl_chi_window
+SHIPPED_CSR_PORTS = milan_soc.CtrlChiCsr.master_ports
+SHIPPED_INSTANCE = milan_soc.Instance
+
+
+def half_window(contract: object) -> tuple[int, int]:
+    """window-half: ctrl_chi_window as shipped, the window's size halved."""
+    base, size = SHIPPED_WINDOW(contract)
+    return base, size // 2
+
+
+def awaddr_in_words(self: milan_soc.CtrlChiCsr) -> dict:
+    """csr-awaddr-words: CtrlChiCsr.master_ports as shipped, the write address it puts on the bus in words."""
+    ports = SHIPPED_CSR_PORTS(self)
+    byte_address = Signal(len(ports['o_m_csr_awaddr_o']))
+    self.comb += ports['o_m_csr_awaddr_o'].eq(byte_address >> 2)
+    ports['o_m_csr_awaddr_o'] = byte_address
+    return ports
+
+
+def rewired(edit: Callable[[dict], None]) -> Callable[..., object]:
+    """milan_soc's Instance, with `edit` applied to KL_chi_top's connections and every other instance as is."""
+    def instance(name: str, *args: object, **ports: object) -> object:
+        """One instance, rewired if it is KL_chi_top."""
+        if name == 'KL_chi_top':
+            edit(ports)
+        return SHIPPED_INSTANCE(name, *args, **ports)
+    return instance
+
+
+def swap(ports: dict, one: str, other: str) -> None:
+    """Two connections exchanged."""
+    ports[one], ports[other] = ports[other], ports[one]
+
+
+#: The planted defects: name -> (the milan_soc.py name, its stand-in). Each stand-in is the shipped code with one
+#: edit, patched in for the export only.
 MUTANTS = {
     # the window mapped over half its size: the MBX, MOVER and CHI blocks fall outside the CPU's decode
-    'window-half': ('ctrl_chi_window', '    return base, chi.window_bytes\n',
-                    '    return base, chi.window_bytes // 2\n'),
+    'window-half': ('ctrl_chi_window', half_window),
     # the CSR master's write address taken in words: a write lands at a quarter of its offset
-    'csr-awaddr-words': ('CtrlChiCsr.master_ports', 'a.aw.addr.eq(awaddr)', 'a.aw.addr.eq(awaddr >> 2)'),
+    'csr-awaddr-words': ('CtrlChiCsr.master_ports', awaddr_in_words),
     # the CSR block's interrupt never reaches the window
-    'csr-irq-unwired': ('CtrlMailbox.__init__', 'i_csr_irq_i=csr_irq,', 'i_csr_irq_i=0,'),
-    # the window's interrupt never reaches the ctrl_mbx event
-    'event-unwired': ('CtrlMailbox.__init__', 'self.ev.mbx.trigger.eq(irq)', 'self.ev.mbx.trigger.eq(0)'),
+    'csr-irq-unwired': ('Instance', rewired(lambda ports: ports.update(i_csr_irq_i=0))),
+    # the window's interrupt never reaches the ctrl_mbx event: KL_chi_top drives a signal nothing reads
+    'event-unwired': ('Instance', rewired(lambda ports: ports.update(o_irq_o=Signal()))),
     # the record mover's ring operand and memory operand swapped on KL_chi_top's ports
-    'mover-ports-swapped': ('CtrlMailboxDma.wrapper_ports',
-                            'i_mover_cfg_i=self.cfg.storage, i_mover_mem_i=self.mem.storage',
-                            'i_mover_cfg_i=self.mem.storage, i_mover_mem_i=self.cfg.storage'),
+    'mover-ports-swapped': ('Instance', rewired(lambda ports: swap(ports, 'i_mover_cfg_i', 'i_mover_mem_i'))),
 }
 
 
 @contextlib.contextmanager
 def planted(mutant: str) -> Iterator[None]:
-    """milan_soc as shipped (`none`), or with one function rebuilt from its source with the mutant's edit."""
+    """milan_soc as shipped (`none`), or with one name replaced by the mutant's stand-in."""
     if mutant == 'none':
         yield
         return
-    qualname, old, new = MUTANTS[mutant]
+    qualname, stand_in = MUTANTS[mutant]
     owner_name, _, name = qualname.rpartition('.')
     owner = getattr(milan_soc, owner_name) if owner_name else milan_soc
-    source = textwrap.dedent(inspect.getsource(getattr(owner, name)))
-    if source.count(old) != 1:
-        raise RuntimeError(f'mutant {mutant}: {qualname} does not hold its anchor once: {old!r}')
-    defined: dict[str, object] = {}
-    exec(compile(source.replace(old, new), milan_soc.__file__, 'exec'), vars(milan_soc), defined)
-    with patch.object(owner, name, defined[name]):
+    with patch.object(owner, name, stand_in):
         yield
 
 
@@ -154,8 +181,7 @@ def build(build_dir: Path, shape: str, elf: Path, mutant: str) -> dict:
         soc.ctrl_chi_csr = milan_soc.CtrlChiCsr(axil)
         soc.csr_pads = CsrPads(platform.request('csr'), axil)
         irq = platform.request('chi_irq')
-        chi_glue.add_mailbox(soc, platform, {'mailbox': milan_soc.CTRL_MBX_BASE}, contract, n_if,
-                             soc.csr.n_locs - 3, irq.csr)
+        chi_glue.add_mailbox(soc, platform, {'mailbox': milan_soc.CTRL_MBX_BASE}, contract, n_if, irq.csr)
         observe_window(soc, platform.request('win'))
         soc.comb += irq.line.eq(soc.ctrl_mbx.ev.mbx.trigger)
         soc.report = ReportSlave(platform.request('report'))

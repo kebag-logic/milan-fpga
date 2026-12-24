@@ -412,14 +412,14 @@ GLUES = ('discrete', 'product')
 
 
 def add_devices(soc: object, platform: object, addresses: dict[str, int], contract: object, n_if: int,
-                glue: str = 'discrete', irq_csr: Signal | Constant | None = None) -> None:
+                glue: str = 'discrete') -> None:
     """The mailbox and its record mover where the fixture addresses them; the flash and timer0 in the
     split SoC's banks and window. The flash is add_spi_flash's (milan_soc.py: mode 1x, 12.5 MHz, with its
     command master) with the native model as its PHY. The AECP REBOOT's reset port is the split SoC's own
     (milan_soc.add_ctrl_reboot, #871), its level left to the testbench's SoC to observe.
 
     `glue` 'discrete' is StimulusMailbox, the harness's hookup; 'product' is the soft-core SoC's own
-    control host interface window (chi_glue.add_mailbox), `irq_csr` its CSR block's interrupt (held 0 if None)."""
+    control host interface window (chi_glue.add_mailbox), its CSR block's interrupt held 0."""
     if glue not in GLUES:
         raise RuntimeError(f'unknown mailbox glue {glue!r}; the glues are {GLUES}')
     csr_base = soc.mem_map['csr']
@@ -428,8 +428,7 @@ def add_devices(soc: object, platform: object, addresses: dict[str, int], contra
         raise RuntimeError('fixture record mover is not the CSR bank milan_soc.add_ctrl_mailbox pins (n_locs - 3)')
     if glue == 'product':
         import chi_glue
-        chi_glue.add_mailbox(soc, platform, addresses, contract, n_if, loc,
-                             Constant(0, 1) if irq_csr is None else irq_csr)
+        chi_glue.add_mailbox(soc, platform, addresses, contract, n_if, Constant(0, 1))
     else:
         dma = milan_soc.add_ctrl_mailbox_dma(soc, widths(contract, n_if)['addr'], loc)
         dma.add_mover()

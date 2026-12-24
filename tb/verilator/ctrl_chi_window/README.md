@@ -87,16 +87,16 @@ The checks are:
   Neither move can be read back through the window, because the host side cannot read a transmit ring or write a receive ring;
 - the probe ran every probe and stored its end word.
 
-The planted defects (`chi_soc.MUTANTS`) are text edits of one `milan_soc.py` function each, applied in the export's process only.
+The planted defects (`chi_soc.MUTANTS`) are each the shipped code of one `milan_soc.py` name with one edit, patched in for the export's process only.
 Each must fail exactly these checks (`run.py`'s `KILLS`):
 
 | Defect | The edit | The checks it fails |
 | --- | --- | --- |
 | `window-half` | `ctrl_chi_window` maps half the window | every check past the window's first MiB: ID, HOST, FEATURES, SHAPE, DIRECTORY, ABSENT, HOLES, MBX, IRQ, BUS_ERR |
 | `csr-awaddr-words` | `CtrlChiCsr` drives the CSR bus's write address in words | CSR, and IRQ, whose source is raised by a CSR write |
-| `csr-irq-unwired` | `CtrlMailbox` ties `KL_chi_top`'s CSR interrupt input to 0 | IRQ |
-| `event-unwired` | `CtrlMailbox` ties the `ctrl_mbx` event to 0 | IRQ |
-| `mover-ports-swapped` | `CtrlMailboxDma.wrapper_ports` swaps the mover's CFG and MEM operands | MOVER |
+| `csr-irq-unwired` | `KL_chi_top`'s CSR interrupt input tied to 0 | IRQ |
+| `event-unwired` | `KL_chi_top`'s interrupt output left unread, so the `ctrl_mbx` event stays 0 | IRQ |
+| `mover-ports-swapped` | `KL_chi_top`'s mover CFG and MEM operands swapped | MOVER |
 
 The MOVER probes run last, so a defect of the mover reaches no other check.
 

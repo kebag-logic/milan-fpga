@@ -327,11 +327,12 @@ def ledgered_point(shape: str, n_if: int) -> str | None:
 
 
 def firmware(out: Path, shape: str, n_if: int, mutation: str | Plant = 'none', variant: str | Variant = 'none',
-             flash_map: Path | None = None, mailbox: int | None = None) -> Path:
+             link: tuple[Path | None, int | None] = (None, None)) -> Path:
     """The runtime archives, then the linked split image (a planted copy for a control,
-    or the labelled variant arm), planned as the ledgered point at that point only, its flash
-    port on flash_map (gen_flash_port.py's) or, without one, on the RV32 stand-ins; its mailbox at
-    `mailbox` (mailbox_at.py), or None at the fixture's placeholder."""
+    or the labelled variant arm), planned as the ledgered point at that point only. `link` is
+    (flash map, mailbox): its flash port on that map (gen_flash_port.py's) or, with None, on the RV32
+    stand-ins; its mailbox at that address (mailbox_at.py) or, with None, at the fixture's placeholder."""
+    flash_map, mailbox = link
     import pythondata_software_picolibc as picolibc
     import pythondata_software_compiler_rt as compiler_rt
     import litex
@@ -411,7 +412,7 @@ def flash_map(generated: Path, shape: str) -> Path:
     work = generated.parent
     first = firmware(work / 'stand-ins', shape, 1)
     mapped = port_map(soc_export(work / 'stand-ins', shape, first), generated)
-    again = port_map(soc_export(work / 'mapped', shape, firmware(work / 'mapped', shape, 1, flash_map=generated)),
+    again = port_map(soc_export(work / 'mapped', shape, firmware(work / 'mapped', shape, 1, link=(generated, None))),
                      work / 'flash-map-again')
     if again != mapped:
         raise RuntimeError(f'the split SoC exports another flash map with the image linked against it: '
@@ -717,7 +718,7 @@ def config_header(build_dir: Path, spec: dict, table: dict[str, int],
               'constexpr unsigned tx_head_word(unsigned ch) {',
               f"    return (0x{spec['ch_base']:x}u + ch * 0x{spec['ch_stride']:x}u + 0x{spec['tx_head']:x}u) / 4u;",
               '}']
-    lines += host_lines(spec, paths)
+    lines += observers.host_lines(spec, paths)
     rows, beats = fetch_bus(spec)
     lines.append(f'constexpr unsigned fetch_beats = {beats}u;')
     for name, ctype, module, var in rows:
@@ -751,24 +752,6 @@ def config_header(build_dir: Path, spec: dict, table: dict[str, int],
     (build_dir / 'budget_config.hpp').write_text('\n'.join(lines) + '\n')
 
 
-#: KL_mbx's host port as the testbench reads it (sim_main.cpp's host_ accessors): accessor, C++ type, the mbx pad
-#: the harness's own hookup drives from it (split_soc.StimulusMailbox), and KL_mbx's own port.
-HOST_PORT = (('host_req', 'bool', 'mbx_host_req', 'host_req_i'), ('host_we', 'bool', 'mbx_host_we', 'host_we_i'),
-             ('host_addr', 'unsigned', 'mbx_host_addr', 'host_addr_i'),
-             ('host_wdata', 'std::uint32_t', 'mbx_host_wdata', 'host_wdata_i'),
-             ('host_ack', 'bool', 'mbx_host_ack', 'host_ack_o'))
-
-
-def host_lines(spec: dict, paths: dict[str, tuple[str, str]]) -> list[str]:
-    """The host port's accessors: the mbx pads under the harness's own hookup; KL_mbx's own ports, inside
-    KL_chi_top, under the product's (chi_glue), which drives no host pad."""
-    if spec['glue'] == 'discrete':
-        return [f'inline {ctype} {name}(const Vsim& dut) {{ return dut.{pad}; }}' for name, ctype, pad, _ in HOST_PORT]
-    path, prefix = paths['KL_mbx']
-    return [f'inline {ctype} {name}(const Vsim& dut) {{ return {path}->{prefix}{port}; }}'
-            for name, ctype, _, port in HOST_PORT]
-
-
 #: The mailbox's modules, each of whose instances must connect every port it declares.
 MAILBOX_MODULES = ('KL_mbx', 'KL_mbx_wb')
 
@@ -784,12 +767,6 @@ def mailbox_pins_missing(log: str, cwd: Path) -> list[str]:
     return sorted(found)
 
 
-def observe_files(spec: dict) -> list[Path]:
-    """The observers' Verilator configuration: observe.vlt, and under the product's glue observe_product.vlt,
-    KL_mbx's host port inside KL_chi_top."""
-    return [HERE / 'observe.vlt', *([HERE / 'observe_product.vlt'] if spec.get('glue') == 'product' else [])]
-
-
 def verilate(build_dir: Path, spec: dict, table: dict[str, int], jobs: int) -> None:
     """Verilate the exported top, bind the observers, then compile the native model."""
     native = build_dir / 'native'
@@ -798,14 +775,13 @@ def verilate(build_dir: Path, spec: dict, table: dict[str, int], jobs: int) -> N
             '-Wno-BLKANDNBLK', '-Wno-WIDTH', '-Wno-COMBDLY', '-Wno-CASEINCOMPLETE',
             '--top-module', 'sim', '--Mdir', str(native), '-O3',
             '--output-split', '5000', '--output-split-cfuncs', '500', '-CFLAGS', flags,
-            *['-I' + str(i) for i in spec['includes']], *[str(v) for v in observe_files(spec)],
+            *['-I' + str(i) for i in spec['includes']], *[str(v) for v in observers.observe_files(HERE, spec)],
             *spec['sources'], str(HERE / 'sim_main.cpp')]
     run(argv, build_dir / 'verilate.log', cwd=build_dir / 'gateware')
     missing = mailbox_pins_missing((build_dir / 'verilate.log').read_text(), build_dir / 'gateware')
     if missing:
         raise RuntimeError(f'the mailbox instances leave ports unconnected (verilate.log, PINMISSING): {missing}')
-    observed = {**observers.OBSERVED, **(observers.PRODUCT_OBSERVED if spec['glue'] == 'product' else {})}
-    config_header(build_dir, spec, table, observers.member_paths(native, observed),
+    config_header(build_dir, spec, table, observers.member_paths(native, observers.observed(spec)),
                   code_modules(Path(spec['elf']).with_name('ctrl_app.map')))
     # OPT_FAST: Verilator's rule for sim_main.cpp puts OPT_FAST (default -Os) after -CFLAGS, so without it the
     # testbench compiles for size; -O3 as the model (2.5-5 % less CPU on the 8x8/1if fixture, the same output).
@@ -869,8 +845,8 @@ def run_inputs(build_dir: Path, spec: dict) -> list[Path]:
     return [Path(spec['elf']), *([Path(spec['flash_image'])] if spec.get('flash_image') else []),
             *[Path(spec['flash_map']) / name for name in FLASH_MAP_FILES],
             *sorted((build_dir / 'runtime').glob('*.a')), *sorted(gateware.glob('*.init')),
-            build_dir / 'budget_config.hpp', HERE / 'sim_main.cpp', *observe_files(spec), SIBLING / 'flash.hpp',
-            *[Path(s) for s in spec['sources']]]
+            build_dir / 'budget_config.hpp', HERE / 'sim_main.cpp', *observers.observe_files(HERE, spec),
+            SIBLING / 'flash.hpp', *[Path(s) for s in spec['sources']]]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -938,7 +914,7 @@ def build(build_dir: Path, shape: str, n_if: int, mutation: str = 'none', varian
     build_dir.mkdir(parents=True, exist_ok=True)
     flash = flash_map(build_dir / split_soc.FLASH_MAP, shape)
     mailbox = split_soc.milan_soc.CTRL_MBX_BASE if core.glue == 'product' else None
-    elf = firmware(build_dir, shape, n_if, mutation, variant, flash, mailbox)
+    elf = firmware(build_dir, shape, n_if, mutation, variant, (flash, mailbox))
     rom_elf, flash_image = elf, None
     if core.xip:
         elf, rom_elf, flash_image = xip_image(build_dir, elf, split_soc.fixture_addresses(flash)['flash'])

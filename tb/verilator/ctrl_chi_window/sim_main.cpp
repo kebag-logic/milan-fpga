@@ -103,9 +103,14 @@ private:
         std::printf("CSR %llu R %04x %08x %x\n", ull(cycle_), offset, dut.csr_dat_r, unsigned(dut.csr_sel));
     }
 
-    std::uint64_t cycle_ = 0, win_at_ = 0;
-    bool win_open_ = false, line_ = false, done_ = false, mbx_we_ = false;
-    std::uint32_t mbx_addr_ = 0, mbx_wdata_ = 0;
+    std::uint64_t cycle_ = 0;
+    std::uint64_t win_at_ = 0;
+    bool win_open_ = false;
+    bool line_ = false;
+    bool done_ = false;
+    bool mbx_we_ = false;
+    std::uint32_t mbx_addr_ = 0;
+    std::uint32_t mbx_wdata_ = 0;
 };
 
 void initialize(Vsim& dut) {

@@ -252,22 +252,23 @@ def image(out: Path, name: str, point: tuple[str, int], maps: ImageMaps, archive
     return out / name / 'ctrl_app.elf'
 
 
-def exported(out: Path, name: str, point: tuple[str, int], elf: Path, flash_map: Path, plant: str = 'pass',
+def exported(where: Path, point: tuple[str, int], elf: Path, flash_map: Path, plant: str = 'pass',
              glue: str = 'discrete') -> None:
-    """The boot SoC's export of one point (shape, interfaces) for one image, in a child process (the CPU generator
-    patches its class); `plant`, a statement, runs before the build; `glue`, the mailbox's hookup (GLUES)."""
+    """The boot SoC's export of one point (shape, interfaces) for one image into `where`, its log beside it, in a
+    child process (the CPU generator patches its class); `plant`, a statement, runs before the build; `glue`, the
+    mailbox's hookup (GLUES)."""
     shape, n_if = point
     code = ('import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import boot_soc; '
             f'{plant}; print(json.dumps(boot_soc.build(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), '
             'int(sys.argv[5]), Path(sys.argv[6]), sys.argv[7])))')
-    run([sys.executable, '-B', '-c', code, str(HERE), str(out / name), shape, str(elf), str(n_if), str(flash_map),
-         glue], out / f'{name}.log', cwd=ROOT)
+    run([sys.executable, '-B', '-c', code, str(HERE), str(where), shape, str(elf), str(n_if), str(flash_map),
+         glue], where.with_name(f'{where.name}.log'), cwd=ROOT)
 
 
-def export(out: Path, name: str, shape: str, elf: Path, n_if: int, flash_map: Path, glue: str) -> dict:
-    """The boot SoC's export for one image, and its spec."""
-    exported(out, name, (shape, n_if), elf, flash_map, glue=glue)
-    return json.loads((out / name / 'soc.json').read_text())
+def export(where: Path, point: tuple[str, int], elf: Path, flash_map: Path, glue: str) -> dict:
+    """The boot SoC's export for one image into `where`, and its spec."""
+    exported(where, point, elf, flash_map, glue=glue)
+    return json.loads((where / 'soc.json').read_text())
 
 
 def verilate(out: Path, spec: dict) -> Path:
@@ -317,11 +318,11 @@ def build(out: Path, shape: str, n_if: int, plant: str | None = None, glue: str 
     flash_map = budget_build.flash_map(out / 'split-soc/flash-map', shape)
     archives = runtime(out)
     first = image(out, 'image-provisional', (shape, n_if), ImageMaps(PROVISIONAL, flash_map), archives)
-    export(out, 'soc-provisional', shape, first, n_if, flash_map, glue)
+    export(out / 'soc-provisional', (shape, n_if), first, flash_map, glue)
     csr_csv = out / 'soc-provisional/csr.csv'
     elf = image(out, 'image', (shape, n_if), ImageMaps(csr_csv, flash_map), archives,
                 None if plant is None else planted(out, plant))
-    spec = export(out, 'soc', shape, elf, n_if, flash_map, glue)
+    spec = export(out / 'soc', (shape, n_if), elf, flash_map, glue)
     if rows(out / 'soc/csr.csv') != rows(csr_csv):
         raise RuntimeError('the boot SoC\'s csr.csv depends on the image; the map cannot be generated from it')
     spec['elf'] = str(elf)
@@ -586,10 +587,11 @@ def saved_status(out: Path) -> int | None:
         return None
 
 
-def point(out: Path, shape: str, n_if: int, regrade: bool, plant: str | None = None,
+def point(out: Path, at: tuple[str, int], regrade: bool, plant: str | None = None,
           model: tuple[Path, dict] | None = None, glue: str = 'discrete') -> tuple[list[str], list[str]]:
     """Build (unless regrading, or given the model and its spec: a native control's stand-in), run and grade one
-    point, its mailbox hooked up by `glue` (GLUES); its findings and report."""
+    point, `at` its shape and interfaces, its mailbox hooked up by `glue` (GLUES); its findings and report."""
+    shape, n_if = at
     if regrade:
         spec = json.loads((out / 'soc/soc.json').read_text())
     else:
@@ -675,10 +677,10 @@ def native_controls(out: Path, shape: str, n_if: int) -> int:
     for name, control in NATIVE_CONTROLS.items():
         where = out / name
         where.mkdir(parents=True, exist_ok=True)
-        ran, _ = point(where, shape, n_if, False, model=stand_in(where, shape, n_if, control))
+        ran, _ = point(where, (shape, n_if), False, model=stand_in(where, shape, n_if, control))
         if not control.kept:
             (where / STATUS).unlink(missing_ok=True)
-        regraded, _ = point(where, shape, n_if, True)
+        regraded, _ = point(where, (shape, n_if), True)
         got = (verdict(ran), verdict(regraded))
         ok = got == (control.run, control.regrade)
         wrong += not ok
@@ -699,7 +701,7 @@ def soc_plant(out: Path, shape: str, n_if: int) -> bool:
     flash_map = budget_build.flash_map(out / 'split-soc/flash-map', shape)
     elf = image(out, 'image', (shape, n_if), ImageMaps(PROVISIONAL, flash_map), runtime(out))
     try:
-        exported(out, 'soc', (shape, n_if), elf, flash_map, statement)
+        exported(out / 'soc', (shape, n_if), elf, flash_map, statement)
     except RuntimeError:
         refused = words in (out / 'soc.log').read_text()
     else:
@@ -724,7 +726,7 @@ def export_verdict(out: Path, point: tuple[str, int], name: str, plant: str = 'p
     """How boot_soc.build ends on a finished run's image and the map with MOVED moved: REFUSED in its own words and
     naming the register, TAKEN, or OTHER for an export that failed in any other way."""
     try:
-        exported(out, name, point, out / 'image/ctrl_app.elf', edited_map(out, 'register-moved'), plant)
+        exported(out / name, point, out / 'image/ctrl_app.elf', edited_map(out, 'register-moved'), plant)
     except RuntimeError:
         said = (out / f'{name}.log').read_text()
         return 'REFUSED' if DEVIATES in said and MOVED in said else 'OTHER'
@@ -770,7 +772,7 @@ def self_test(out: Path, shape: str, n_if: int) -> int:
     wrong = native_controls(out / 'native', shape, n_if)
     escaped = 0 if soc_plant(out / f'plant-{SOC_PLANT[0]}', shape, n_if) else 1
     for plant, (_, _, _, kind) in PLANTS.items():
-        findings, _ = point(out / f'plant-{plant}', shape, n_if, False, plant)
+        findings, _ = point(out / f'plant-{plant}', (shape, n_if), False, plant)
         completed = not any(f.startswith('NATIVE:') for f in findings)
         caught = completed and any(f.startswith(kind + ':') for f in findings)
         escaped += not caught
@@ -808,7 +810,7 @@ def main() -> int:
             return 1 if placement_controls(out, args.shape, args.interfaces) else 0
         if args.self_test:
             return self_test(out, args.shape, args.interfaces)
-        findings, report = point(out, args.shape, args.interfaces, args.regrade, glue=args.glue)
+        findings, report = point(out, (args.shape, args.interfaces), args.regrade, glue=args.glue)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print(f'REFUSED: {error}')
         return 2
