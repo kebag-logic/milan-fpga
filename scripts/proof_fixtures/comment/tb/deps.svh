@@ -1,5 +1,6 @@
-// A header whose macro state depends on one the files that include it never test.
-`ifndef EXTERNAL
+// A header whose conditional names its macro on the next line.
+`ifndef
+EXTERNAL
 `undef PICK
 `else
 `define PICK

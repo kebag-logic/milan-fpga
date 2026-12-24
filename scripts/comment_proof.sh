@@ -10,20 +10,23 @@
 # Both roots are clean checkouts; the changed paths are git's, from the base's commit to the head's.
 #   View 1, synthesis:  for every top of the gate, sv2v then Yosys `hierarchy; proc; opt_clean`, and the
 #                       two netlists are byte-identical.
-#   View 2, simulation: for every changed file, the simulator's own preprocessor (`verilator -E -P` and
-#                       `--dump-defines`) gives the same text under every setting of the macros it tests.
-# Exit status: 0 same, 1 differs, 2 refused (the pull request takes the normal gates), 3 tool failure.
+#   View 2, simulation: for every changed file, the simulator's own preprocessor (`verilator -E -P`) gives
+#                       the same text. A changed file must hold no directive or macro and no file may include
+#                       it, so its text cannot depend on the macros defined where it is read.
+# Exit status: 0 same, 1 differs, 2 refused (not proven: the pull request takes the normal gates and a human
+# review), 3 tool failure.
 set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 TOOL_ROOT="$(dirname "$HERE")"
 # shellcheck source=move_proof/tool_pins.sh
 source "$HERE/move_proof/tool_pins.sh"  # stage_tools: the versions CI installs
-MAX_MACROS=6
-PRAGMA_WORDS='pragma|synopsys|translate_off|translate_on|full_case|parallel_case'
-DIRECTIVE='`(ifdef|ifndef|elsif)'
-MACRO_NAME='[[:space:]]+[A-Za-z_][A-Za-z0-9_$]*'
+# shellcheck source=move_proof/pragmas.sh
+source "$HERE/move_proof/pragmas.sh"  # pragma_line: the vendor pragmas move_proof.sh refuses too
+# The only directives a changed file may hold, on lines of their own: neither tests nor uses a macro.
+PLAIN_DIRECTIVE_RE='^[[:space:]]*`(default_nettype[[:space:]]+[a-z]+|timescale[[:space:]]+[0-9]+[a-z]+[[:space:]]*/[[:space:]]*[0-9]+[a-z]+)[[:space:]]*$'
 SENTINEL='__comment_proof_tail__'
+BACKTICK='`'  # the first character of every directive and macro
 
 verdict_word() {  # <exit status>
   case "$1" in
@@ -102,123 +105,57 @@ changed_paths() {  # every changed path must be a modified regular HDL file; the
 # ---- the refusals per changed file ----------------------------------------------------------------
 
 refuse_unreadable_forms() {  # <relative path>: what neither view can be trusted to compare
-  local file side
+  local file side hit
   for side in "$BASE_ROOT" "$HEAD_ROOT"; do
     file="$side/$1"
-    [ "$(grep -oE "$DIRECTIVE" "$file" | wc -l)" = "$(grep -oE "$DIRECTIVE$MACRO_NAME" "$file" | wc -l)" ] \
-      || fail 2 "$1: a conditional directive does not name its macro on the same line"
-    ! grep -qwE "$PRAGMA_WORDS" "$file" || fail 2 "$1: a vendor pragma word, which both views drop and a vendor tool may obey"
+    hit="$(pragma_line "$file")"
+    [ -z "$hit" ] || fail 2 "$1: a vendor pragma, which both views drop and a vendor tool may obey: $hit"
     ! grep -qE '\\[[:space:]]*$' "$file" || fail 2 "$1: a line ends in a backslash"
   done
   cmp -s <(grep -F '//!' "$BASE_ROOT/$1" || true) <(grep -F '//!' "$HEAD_ROOT/$1" || true) \
     || fail 2 "$1: a //! line changed"
 }
 
-include_names() {  # <file> <list>: the name of every `include in the file; any other form of include is refused
-  local line
-  : > "$2"
-  grep -F '`include' "$1" > "$2.lines" || true
-  while IFS= read -r line; do
-    [[ $line =~ ^[[:space:]]*\`include[[:space:]]+\"([^\"]+)\"[[:space:]]*(//.*)?$ ]] \
-      || fail 2 "$RELATIVE: an include that is not \`include \"NAME\" on a line of its own: $line"
-    printf '%s\n' "${BASH_REMATCH[1]}" >> "$2"
-  done < "$2.lines"
-}
-
-included_files() {  # <root>: INCLUDED, the changed file and every file it includes, transitively, from the root
-  local root="$1" file name dir found next queue=("$RELATIVE") incdirs=()
-  declare -A visited=()
-  INCLUDED=()
-  mapfile -t incdirs < "$WORK/incdirs.lst"
-  while [ "${#queue[@]}" -gt 0 ]; do
-    file="${queue[0]}"
-    queue=("${queue[@]:1}")
-    [ -z "${visited[$file]:-}" ] || continue
-    visited["$file"]=1
-    INCLUDED+=("$file")
-    include_names "$root/$file" "$WORK/includes.lst"
-    while IFS= read -r name; do
-      found=0
-      # Every directory the preprocessor may search; a name found in several is followed in each.
-      for dir in "$(dirname "$file")" . "$(dirname "$RELATIVE")" "${incdirs[@]}"; do
-        [ -f "$root/$dir/$name" ] || continue
-        found=1
-        next="$(realpath -m --relative-to="$root" "$root/$dir/$name")"
-        case "$next" in ../*) fail 2 "$RELATIVE: $file includes $name, outside the checkout" ;; esac
-        queue+=("$next")
-      done
-      [ "$found" = 1 ] || fail 2 "$RELATIVE: $file includes $name, which is in no include directory"
-    done < "$WORK/includes.lst"
+# A directive or a macro makes the text depend on the macros defined where the file is read: by the files
+# before it, or by the file that includes it. The tool does not establish that state, so it refuses both.
+refuse_macro_state() {  # <relative path>: no backtick but a plain directive line, the same on both sides
+  local side hit
+  for side in "$BASE_ROOT" "$HEAD_ROOT"; do
+    hit="$(grep -n -F -- "$BACKTICK" "$side/$1" | grep -m1 -vE "^[0-9]+:${PLAIN_DIRECTIVE_RE#^}" || true)"
+    [ -z "$hit" ] || fail 2 "$1: a directive or a macro, whose text depends on the macros defined where it is read: $hit"
   done
+  cmp -s <(grep -F -- "$BACKTICK" "$BASE_ROOT/$1" || true) <(grep -F -- "$BACKTICK" "$HEAD_ROOT/$1" || true) \
+    || fail 2 "$1: a \`default_nettype or \`timescale line changed"
 }
 
-# A header the changed file includes may test a macro the changed file never names, or the changed file
-# may set one before the include: the settings cover the conditionals of every included file too.
-tested_macros() {  # macros.lst: the macros the conditionals of the changed file and all it includes test
-  local root file
-  : > "$WORK/conditionals.lst"
-  for root in "$BASE_ROOT" "$HEAD_ROOT"; do
-    included_files "$root"
-    for file in "${INCLUDED[@]}"; do
-      grep -ohE "$DIRECTIVE$MACRO_NAME" "$root/$file" >> "$WORK/conditionals.lst" || true
-    done
+refuse_included() {  # <relative path>: no file of either checkout includes the changed file
+  local side name hit
+  name="$(basename "$1" | sed 's/[][\.*^$]/\\&/g')"
+  for side in "$BASE_ROOT" "$HEAD_ROOT"; do
+    hit="$(git -C "$side" grep -n -E "${BACKTICK}include[[:space:]]*\"([^\"]*/)?$name\"" -- '*.sv' '*.svh' '*.v' '*.vh' \
+      | head -n 1 || true)"
+    [ -z "$hit" ] || fail 2 "$1 is included ($hit): it is read in the macro state of the file that includes it"
   done
-  awk '{print $2}' "$WORK/conditionals.lst" | sort -u > "$WORK/macros.lst"
-}
-
-predefined_macros() {  # the macros the preprocessor defines by itself
-  : > "$WORK/empty.sv"
-  verilator -E --dump-defines "$WORK/empty.sv" 2> "$WORK/predefined.err" | awk '{print $2}' | sort -u > "$WORK/predefined.lst" \
-    || fail 3 "the preprocessor cannot list its own macros"
-  [ -s "$WORK/predefined.lst" ] || fail 3 "the preprocessor lists no macro of its own"
 }
 
 # ---- view 2, simulation: the preprocessor per changed file ----------------------------------------
 
-preprocess() {  # <root> <wrapper> <mode> <output> [defines...]
-  local root="$1" wrapper="$2" mode="$3" output="$4" dir
-  shift 4
-  local includes=(+incdir+. "+incdir+$(dirname "$RELATIVE")")
-  while IFS= read -r dir; do includes+=("+incdir+$dir"); done < "$WORK/incdirs.lst"
-  (cd "$root" && verilator -E "$mode" "$@" "${includes[@]}" "$wrapper") > "$output" 2> "$output.err" \
-    || fail 3 "$RELATIVE does not preprocess on its own: $(grep -m1 Error "$output.err" | cut -c1-160)"
-}
-
-compare_setting() {  # <setting number> <macros...>: one setting of the tested macros, both modes, both sides
-  local setting="$1" defines=() bit=0 macro mode
-  shift
-  for macro in "$@"; do
-    if (( (setting >> bit) & 1 )); then defines+=("-D$macro"); fi
-    bit=$((bit + 1))
-  done
-  for mode in -P --dump-defines; do
-    preprocess "$BASE_ROOT" "$WORK/wrapper.sv" "$mode" "$WORK/base.pp" "${defines[@]}"
-    preprocess "$HEAD_ROOT" "$WORK/wrapper.sv" "$mode" "$WORK/head.pp" "${defines[@]}"
-    if [ "$mode" = -P ]; then
-      grep -qx "$SENTINEL" "$WORK/base.pp" && grep -qx "$SENTINEL" "$WORK/head.pp" \
-        || fail 2 "$RELATIVE: the text after the file is swallowed (an open comment or macro)"
-    fi
-    cmp -s "$WORK/base.pp" "$WORK/head.pp" \
-      || fail 1 "view 2: $RELATIVE preprocesses differently with ${defines[*]:-no define} ($mode)"
-  done
+preprocess() {  # <root> <output>: the wrapper, which includes the changed file and then the sentinel
+  (cd "$1" && verilator -E -P +incdir+. "$WORK/wrapper.sv") > "$2" 2> "$2.err" \
+    || fail 3 "$RELATIVE does not preprocess on its own: $(grep -m1 Error "$2.err" | cut -c1-160)"
+  grep -qx "$SENTINEL" "$2" || fail 2 "$RELATIVE: the text after the file is swallowed (an open comment)"
 }
 
 simulation_view() {  # <relative path>
-  local macros=() count setting
   RELATIVE="$1"
   refuse_unreadable_forms "$1"
-  tested_macros
-  mapfile -t macros < "$WORK/macros.lst"
-  count="${#macros[@]}"
-  [ "$count" -le "$MAX_MACROS" ] || fail 2 "$1 tests $count macros, more than $MAX_MACROS"
-  if [ "$count" -gt 0 ] && printf '%s\n' "${macros[@]}" | grep -qxFf "$WORK/predefined.lst"; then
-    fail 2 "$1 tests a macro the preprocessor defines by itself"
-  fi
+  refuse_included "$1"
+  refuse_macro_state "$1"
   printf '`include "%s"\n%s\n' "$1" "$SENTINEL" > "$WORK/wrapper.sv"
-  for ((setting = 0; setting < (1 << count); setting++)); do
-    compare_setting "$setting" "${macros[@]}"
-  done
-  echo "view 2: $1 is the same under $((1 << count)) settings of ${count} macros"
+  preprocess "$BASE_ROOT" "$WORK/base.pp"
+  preprocess "$HEAD_ROOT" "$WORK/head.pp"
+  cmp -s "$WORK/base.pp" "$WORK/head.pp" || fail 1 "view 2: $1 preprocesses differently"
+  echo "view 2: $1 preprocesses to the same text"
 }
 
 # ---- view 1, synthesis: every gate top ------------------------------------------------------------
@@ -235,12 +172,8 @@ side_record() {  # <side dir> <root> <top>: the top's record, relative to the ro
       incdir=*|src=*)
         case "$value" in "$root"/*) ;; *) fail 2 "$top: $value is outside the checkout $root" ;; esac
         value="${value#"$root"/}"
-        if [ "${line%%=*}" = incdir ]; then
-          printf -- '-I\n%s\n' "$value" >> "$side/$top.args"
-          printf '%s\n' "$value" >> "$WORK/incdirs.all"
-        else
-          printf '%s\n' "$value" >> "$side/$top.args"
-        fi
+        if [ "${line%%=*}" = incdir ]; then printf -- '-I\n' >> "$side/$top.args"; fi
+        printf '%s\n' "$value" >> "$side/$top.args"
         ;;
     esac
   done < "$side/$top.record"
@@ -277,22 +210,12 @@ synthesis_view() {
   echo "view 1: $(wc -l < "$WORK/tops.base") tops, each netlist byte-identical"
 }
 
-collect_incdirs() {  # every include directory of every top's record, for view 2
-  local top
-  : > "$WORK/incdirs.all"
-  mkdir -p "$WORK/records"
-  while IFS= read -r top; do side_record "$WORK/records" "$BASE_ROOT" "$top"; done < "$WORK/tops.base"
-  sort -u "$WORK/incdirs.all" > "$WORK/incdirs.lst"
-}
-
 main() {
   local file
   parse_args "$@"
   stage_tools
   changed_paths
   list_tops
-  collect_incdirs
-  predefined_macros
   while IFS= read -r file; do simulation_view "$file"; done < "$WORK/changed.lst"
   synthesis_view
   echo "$(verdict_word 0) only comments changed, in both views"

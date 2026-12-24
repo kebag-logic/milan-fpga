@@ -1,6 +1,5 @@
 `default_nettype none
-// The comment-proof fixture: a top with a simulation-only check, simulator lint lines and a header.
-`include "defs.svh"
+// The comment-proof fixture: a gate top with simulator lint lines, a documented port and plain comments.
 module p (
   input  wire       clk,
   input  wire [3:0] a,
@@ -14,11 +13,7 @@ module p (
   logic [3:0] r /* verilator public_flat_rd */;
   // verilator lint_on WIDTH
   // the last plain comment
-  always_ff @(posedge clk) r <= a + `STEP;
+  always_ff @(posedge clk) r <= a + 4'd1;
   assign y = r;
-`ifndef SYNTHESIS
-  // simulation only: report a wrap of the sum
-  always @(posedge clk) if (r == 4'd15) $display("wrap");
-`endif
 endmodule
 `default_nettype wire
