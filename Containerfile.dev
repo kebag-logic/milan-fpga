@@ -19,7 +19,11 @@
 #                          place & route a bitstream (needs Vivado, proprietary).
 #                          See QUICKSTART.md track 3.
 
-FROM archlinux:latest
+# The base image is pinned by its manifest digest, so the bootstrap below (its
+# pacman and its keyring, which reach the snapshot) is the same on every host.
+# To move it: pull archlinux:latest, then take the digest from
+# `podman image inspect docker.io/library/archlinux:latest --format '{{.Digest}}'`.
+FROM docker.io/library/archlinux@sha256:5ad8aef51c0535fa9845cce4ae9875624483b868a8aa0fe84b9b1ae3f9dcbb26
 
 LABEL org.opencontainers.image.title="milan-fpga-dev"
 LABEL org.opencontainers.image.description="Verilator + yosys + sv2v simulate/portability environment for milan-fpga"
@@ -35,13 +39,15 @@ LABEL org.opencontainers.image.description="Verilator + yosys + sv2v simulate/po
 #                   ships no yosys-abc, so the abc engines are not available)
 #   python-click  : SymbiYosys imports it at start-up
 #
-# The base image rolls, so the packages come from one dated snapshot of the
-# Arch package archive (archive.archlinux.org), not from the live mirrors.
+# The packages come from one dated snapshot of the Arch package archive
+# (archive.archlinux.org), not from the live mirrors.
 # pacman reads a configuration naming only that snapshot, with Arch's own
 # signature levels, and `-Syyuu` moves every package, the base image's own
 # included, to that day's signed versions.
 # The proof tools are then checked against the versions their self-tests
-# were run on, so a snapshot that drifts from them stops the build here.
+# were run on, each version field compared as a whole string (`test =`, never
+# a pattern, in which 0.66 would also match 0x66), so a snapshot that drifts
+# from them stops the build here.
 # To move the snapshot: change ARCH_SNAPSHOT and the four versions, rebuild,
 # and run `python3 scripts/proof_selftest.py --require-tools` inside.
 ARG ARCH_SNAPSHOT=2026/12/20
@@ -58,9 +64,9 @@ ARG YOSYS_VERSION=0.66
 ARG VERILATOR_VERSION=5.054
 ARG Z3_VERSION=4.16.0
 ARG CLICK_VERSION=8.5.1
-RUN yosys -V | grep -q "^Yosys ${YOSYS_VERSION} " \
- && verilator --version | grep -q "^Verilator ${VERILATOR_VERSION} " \
- && z3 --version | grep -q "^Z3 version ${Z3_VERSION} " \
+RUN test "$(yosys -V | cut -d' ' -f1,2)" = "Yosys ${YOSYS_VERSION}" \
+ && test "$(verilator --version | cut -d' ' -f1,2)" = "Verilator ${VERILATOR_VERSION}" \
+ && test "$(z3 --version | cut -d' ' -f1-3)" = "Z3 version ${Z3_VERSION}" \
  && test "$(pacman -Q python-click | cut -d' ' -f2 | cut -d- -f1)" = "${CLICK_VERSION}" \
  || { echo "a proof tool is not at its recorded version:"; yosys -V; verilator --version; \
       z3 --version; pacman -Q python-click; exit 1; }
@@ -77,7 +83,7 @@ RUN curl -fsSL -o /tmp/sv2v.zip \
  && unzip -q /tmp/sv2v.zip -d /tmp \
  && install -m0755 /tmp/sv2v-Linux/sv2v /usr/local/bin/sv2v \
  && rm -rf /tmp/sv2v.zip /tmp/sv2v-Linux \
- && sv2v --version | grep -qx "sv2v ${SV2V_VERSION}"
+ && test "$(sv2v --version)" = "sv2v ${SV2V_VERSION}"
 
 # SymbiYosys and eqy, for the refactoring proofs above level E1 (a memory kept
 # as a matched black box, a rewritten block proven by induction; see
