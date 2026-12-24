@@ -184,6 +184,30 @@
  		l.WithField("jobResult", "skipped").Debugf("Skipping job '%s' due to '%s'", job.Name, job.If.Value)
  		return false, nil
  	}
+--- a/pkg/runner/expression.go
++++ b/pkg/runner/expression.go
+@@ -386,6 +386,8 @@
+ 	evaluated, err := ee.evaluate(ctx, expr, exprparser.DefaultStatusCheckNone)
+ 	if err != nil {
+ 		common.Logger(ctx).Errorf("Unable to interpolate expression '%s': %s", expr, err)
++		// fail the job, as GitHub does, rather than run it with the expression read as empty text
++		common.RecordJobError(ctx, fmt.Errorf("unable to interpolate expression '%s': %w", expr, err))
+ 		return ""
+ 	}
+ 
+--- a/pkg/runner/step_run.go
++++ b/pkg/runner/step_run.go
+@@ -106,6 +106,10 @@
+ 	step := sr.Step
+ 
+ 	script = sr.RunContext.NewStepExpressionEvaluator(ctx, sr).Interpolate(ctx, step.Run)
++	if strings.TrimSpace(script) == "" {
++		// an empty script (an expression that cannot be evaluated leaves one) runs nothing: fail the step
++		return "", "", fmt.Errorf("the run script of step %q is empty after interpolation", step.String())
++	}
+ 
+ 	scCmd := step.ShellCommand()
+ 
 --- a/pkg/runner/job_executor.go
 +++ b/pkg/runner/job_executor.go
 @@ -3,6 +3,7 @@

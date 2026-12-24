@@ -27,7 +27,7 @@ ACT_COMMIT = "4f411281417e88660bea1c1a1749aa71ae0bd60f"
 ACT_SHA256 = "0d151c0a14455ea2ee1d2bff5258aadef9ac96e35f9756e6bcd8af323780ae98"
 GO_SHA256 = "2852af0cb20a13139b3448992e69b868e50ed0f8a1e5940ee1de9e19a123b613"
 GO_ARCHIVE = "go1.25.0.{}-amd64.tar.gz"
-VERSION = "0.2.89+milan-ci9"
+VERSION = "0.2.89+milan-ci10"
 #: The run-to-completion switch, read from the dispatcher's own Go constant so
 #: the control below, the dispatcher and scripts/act_ci.py name one variable.
 SWITCH = re.search(r'const RunToCompletionVariable = "([A-Z_]+)"',
@@ -37,7 +37,8 @@ SWITCH = re.search(r'const RunToCompletionVariable = "([A-Z_]+)"',
 COMPLETION_RESULTS = {
     "fails": "failure", "slow": "success", "legs[i=1]": "failure", "legs[i=2]": "success",
     "legs[i=3]": "success", "bad-if": "failure", "hangs": "failure", "bad-timeout": "failure",
-    "skipped-timeout": "skipped", "after-fails": "skipped", "aggregate": "success",
+    "skipped-timeout": "skipped", "bad-script": "failure", "empty-script": "failure", "empty-expression": "success",
+    "after-fails": "skipped", "aggregate": "success",
 }
 
 
@@ -127,6 +128,7 @@ def run_to_completion_controls(act: Path, directory: Path) -> dict:
             or not completion["printed"]("slow-finished") or completion["printed"]("hangs-finished")
             or completion["printed"]("hangs-next-ran") or not completion["printed"]("hangs-cleanup-ran")
             or completion["printed"]("bad-timeout-ran") or completion["printed"]("skipped-timeout-ran")
+            or not completion["printed"]("empty-expression-ran[]")
             or not completion["logged"]("job exceeded its timeout-minutes")):
         raise ValueError(f"run-to-completion control misreported: {completion['results']}")
     timeout = replay_control(act, directory, "timeout")
@@ -135,7 +137,7 @@ def run_to_completion_controls(act: Path, directory: Path) -> dict:
         raise ValueError(f"a timeout alone did not fail the run: {timeout['results']}")
     for mode in ("fail-fast", "ambient"):
         stopped = replay_control(act, directory, mode)
-        if (stopped["exit"] == 0 or stopped["results"].get("fails") != "failure"
+        if (stopped["exit"] == 0 or "failure" not in stopped["results"].values()
                 or stopped["results"].get("slow") == "success" or stopped["printed"]("slow-finished")):
             raise ValueError(f"{mode} control did not cancel on the first failure: {stopped['results']}")
     return {"completion_results": completion["results"], "timeout_results": timeout["results"]}

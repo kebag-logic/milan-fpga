@@ -320,3 +320,26 @@ func TestMilanSkippedTimeout(t *testing.T) {
 			results, run.Job().Result, returned)
 	}
 }
+
+// TestMilanInterpolationError: an expression act cannot evaluate fails the job it belongs to, in any field (a run
+// script, an output, a step timeout), instead of reading as empty text; a valid expression that evaluates to
+// empty text does not, and outside a job nothing is recorded (and nothing panics).
+func TestMilanInterpolationError(t *testing.T) {
+	runner := runnerImpl{config: &Config{Workdir: "."}, eventJSON: "{}"}
+	rc := runner.newRunContext(context.Background(), legRun(""), nil)
+	for expression, fails := range map[string]bool{"${{ fromJSON('not-json') }}": true, "[${{ '' }}]": false} {
+		var recorded error
+		err := common.RecordedJobExecutor(func(ctx context.Context) error {
+			rc.ExprEval.Interpolate(ctx, expression)
+			recorded = common.JobError(ctx)
+			return nil
+		})(context.Background())
+		var failed common.StepFailure
+		if fails != (recorded != nil) || fails != errors.As(err, &failed) {
+			t.Errorf("interpolating %q recorded %v and returned %v", expression, recorded, err)
+		}
+	}
+	if got := rc.ExprEval.Interpolate(context.Background(), "${{ fromJSON('not-json') }}"); got != "" {
+		t.Errorf("outside a job an unevaluable expression gave %q", got)
+	}
+}

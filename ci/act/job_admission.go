@@ -32,6 +32,15 @@ func RecordedJobExecutor(executor Executor) Executor {
 	}
 }
 
+// RecordJobError fails the job running under ctx with err, unless it has
+// already failed. Outside a job (no RecordedJobExecutor context) it does
+// nothing, where SetJobError would panic.
+func RecordJobError(ctx context.Context, err error) {
+	if container, ok := ctx.Value(jobErrorContextKeyVal).(map[string]error); ok && container["error"] == nil {
+		container["error"] = err
+	}
+}
+
 type runToCompletionKey struct{}
 
 // WithRunToCompletion marks a plan whose job failures stop nothing else: every

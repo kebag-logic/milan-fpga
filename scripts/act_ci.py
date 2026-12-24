@@ -100,15 +100,16 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: image and skip any other as an unsupported platform, still exiting 0.
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
-#: ci9 adds run-to-completion (RUN_TO_COMPLETION_VARIABLE=1, which also
+#: ci10 adds run-to-completion (RUN_TO_COMPLETION_VARIABLE=1, which also
 #: enforces job timeout-minutes) to ci5's dispatcher. In both modes each matrix
-#: leg reports its own result, a job whose condition cannot be evaluated
-#: concludes failed, and a container Docker would not remove fails its job's
-#: cleanup. Without the variable it schedules and cancels exactly as ci5 did.
-REQUIRED_ACT_BUILD = "0.2.89+milan-ci9"
+#: leg reports its own result, a job whose condition or any other expression
+#: cannot be evaluated concludes failed, a run step whose script is empty
+#: fails, and a container Docker would not remove fails its job's cleanup.
+#: Without the variable it schedules and cancels exactly as ci5 did.
+REQUIRED_ACT_BUILD = "0.2.89+milan-ci10"
 #: The SHA-256 of that build's binary, as scripts/build_ci_act.py's receipt
 #: records it: another binary reporting the same version is refused.
-REQUIRED_ACT_SHA256 = "d48db49b98613f3c0eed61909607662b96bfb0582a247be9edca1e77e45960f0"
+REQUIRED_ACT_SHA256 = "4ddf10f8ede43988896c4a7fa09e951472bb6b0cd7830b4d7ba247450f67af43"
 #: The act --env pair that selects run-to-completion; the dispatcher's
 #: RunToCompletionVariable (ci/act/run_to_completion.go) is the same name.
 RUN_TO_COMPLETION_VARIABLE = "MILAN_CI_RUN_TO_COMPLETION"
@@ -5906,12 +5907,7 @@ def check_run_integrity(
 
 
 class JobFailed(Refusal):
-    """Stop the replay as failed, after the row that caused it was written to the execution events.
-
-    Raised for the first failed job when failing fast, and in either mode for
-    a second result under one act job name, which results keyed by name cannot
-    report faithfully.
-    """
+    """The first observed job failure, after its durable execution event was written."""
 
 
 @dataclass
@@ -5949,26 +5945,12 @@ class ReplayEvents:
             stream.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
             stream.flush()
         if "jobResult" in row:
-            # act names a matrix leg "<name>-<n>", which another job's own name can
-            # repeat; a second result under one name would overwrite the first here
-            # and in every name-keyed report downstream.
-            if row["job"] in self.outcomes:
-                raise JobFailed(f"act reported a second result for the job name {row['job']}, "
-                                "so a result keyed by name could hide a failure")
             self.outcomes[row["job"]] = row["jobResult"]
             if row["jobResult"] not in ("success", "skipped"):
                 if self.first_failure is None:
                     self.first_failure = row["job"]
                 if not self.run_to_completion:
                     raise JobFailed("first failed job: " + row["job"])
-
-
-def failure_summary(events: ReplayEvents) -> str:
-    """The failed jobs a replay recorded, first failure first, as a suffix of its FAILED line; "" for none."""
-    failed = [job for job, outcome in events.outcomes.items() if outcome not in ("success", "skipped")]
-    if events.first_failure is None:
-        return ""
-    return f"; first failed job: {events.first_failure}; failed jobs ({len(failed)}): " + ", ".join(failed)
 
 
 def workflow_selection(layout: RunLayout, workflows: Sequence[str]) -> pathlib.Path:
@@ -6031,8 +6013,11 @@ def stage_evidence_helpers(source: pathlib.Path, readers: pathlib.Path,
 
 
 def emit_local_manifest(run: ValidatedRun, layout: RunLayout, events: ReplayEvents,
-                        artifacts: pathlib.Path, output: pathlib.Path, failed: bool) -> None:
-    """Run only digest-pinned reader code; candidate workflows and ZIP members remain data."""
+                        artifacts: pathlib.Path, output: pathlib.Path, failed: bool) -> dict:
+    """Run only digest-pinned reader code; candidate workflows and ZIP members remain data.
+
+    Returns the collected manifest's payload, which unaccounted_jobs reads.
+    """
     readers = layout.temporary / "evidence-readers"
     stage_evidence_helpers(pathlib.Path(__file__).resolve().parent, readers, EVIDENCE_HELPERS)
     pins = readers / "pins.json"
@@ -6057,6 +6042,40 @@ def emit_local_manifest(run: ValidatedRun, layout: RunLayout, events: ReplayEven
                         description="collect actual local execution manifest")
     print("act-ci: " + collected)
     print("act-ci: durable execution evidence: " + str(output))
+    return json.loads((output / "ci-manifest.json").read_text(encoding="utf-8"))["payload"]
+
+
+#: The only job instance a full run (run to completion) may skip: physical
+#: gPTP runs on a schedule or by dispatch, never on a push or a pull request.
+FULL_RUN_SKIPS = frozenset({".github/workflows/rtl.yml:physical-gptp"})
+
+
+def unaccounted_jobs(payload: Mapping[str, dict], workflows: Sequence[str], full: bool) -> list[str]:
+    """List each expected job instance that did not pass, with its result; [] when all passed.
+
+    The expected instances are those of `workflows` in the collected plan,
+    which ci_local_manifest.py derives from the commit's workflow files and
+    keys by workflow, job ID and matrix values, never by act's display name.
+    The collector refuses a duplicate or unplanned conclusion and records an
+    instance act concluded nothing for as "not_run". Each expected instance
+    passes only as success with at least one step run and every step
+    concluded, or as skipped: in a pull request run any job (its scope step
+    may skip it), in a full run only FULL_RUN_SKIPS. No expected instance at
+    all is a failure too.
+    """
+    selected = {WORKFLOWS[name] for name in workflows}
+    expected = sorted(key for key, entry in payload["plan"].items() if entry["workflow"] in selected)
+    problems = [] if expected else ["no job instance is expected"]
+    for key in expected:
+        result = payload["results"].get(key, "not_run")
+        steps = [step["outcome"] for step in payload["execution"].get(key, [])]
+        if result == "skipped" and (not full or key in FULL_RUN_SKIPS):
+            continue
+        if result != "success":
+            problems.append(f"{key}: {result}")
+        elif "success" not in steps or set(steps) - {"success", "skipped"}:
+            problems.append(f"{key}: success without every step concluded and one run")
+    return problems
 
 
 def execute_workflows(
@@ -6130,8 +6149,11 @@ def execute_workflows(
     if memory is not None and plan.evidence_directory is not None:
         (plan.evidence_directory / "slot-memory.json").write_text(
             json.dumps(memory.evidence(), sort_keys=True) + "\n")
-    if plan.evidence_directory is not None:
-        emit_local_manifest(run, layout, events, artifacts, plan.evidence_directory, result != 0)
+    # Every run is collected, into its scratch when it keeps no evidence: the result needs the account.
+    collected = plan.evidence_directory or layout.temporary / "collected-evidence"
+    collected.mkdir(exist_ok=True)
+    unaccounted = unaccounted_jobs(emit_local_manifest(run, layout, events, artifacts, collected, result != 0),
+                                   plan.workflows, plan.run_to_completion)
     if memory is not None and memory.exhausted:
         print(f"act-ci: slot {memory.slot}: {memory.report()}; valid build: False", flush=True)
         raise Refusal(memory.refusal())
@@ -6140,9 +6162,9 @@ def execute_workflows(
                       "after the combined replay; the runner removed them and refuses the run")
     require_live_pull_request(run.pr, run.repository)
     integrity_check()
-    if result != 0:
-        summary = failure_summary(events) if plan.run_to_completion else ""
-        print(f"act-ci: combined replay: FAILED ({result}){summary}", file=sys.stderr)
+    if result != 0 or unaccounted:
+        summary = f"; {len(unaccounted)} job(s) not passed: " + ", ".join(unaccounted[:20]) if unaccounted else ""
+        print(f"act-ci: combined replay: FAILED ({result or RC_FAILED}){summary}", file=sys.stderr)
         return RC_FAILED
     for workflow in plan.workflows:
         print(f"act-ci: {workflow}: PASS at {run.pr.head_sha}")
@@ -7158,6 +7180,18 @@ class PlantedRun:
     run_to_completion: bool = False
     #: Each manifest the run collects appends (failed, outcomes) here.
     manifests: list[tuple[bool, dict[str, str]]] = field(default_factory=list)
+    #: The payload the collector returns (its plan, results and step outcomes); one passing job per workflow.
+    payload: Mapping[str, dict] = field(default_factory=lambda: collected_payload(
+        *((path + ":check", "success") for path in WORKFLOWS.values())))
+
+
+def collected_payload(*instances: tuple[str, str]) -> dict[str, dict]:
+    """A collected manifest payload planning each (instance key, result): a passing job ran its one step,
+    a failed one failed it, and any other result ran none."""
+    return {"plan": {key: {"workflow": key.partition(":")[0]} for key, _result in instances},
+            "results": dict(instances),
+            "execution": {key: [{"outcome": result if result in ("success", "failure") else "unknown"}]
+                          for key, result in instances}}
 
 
 def run_workflow_control(
@@ -7219,10 +7253,11 @@ def run_workflow_control(
     )
 
     def collected(_run: object, _layout: object, events: ReplayEvents, _artifacts: object,
-                  _evidence: object, failed: bool) -> None:
+                  _evidence: object, failed: bool) -> dict:
         """The manifest collector's call, logged with the verdict and results it was handed."""
         log.append(("manifest",))
         planted.manifests.append((failed, dict(events.outcomes)))
+        return dict(planted.payload)
 
     fakes["emit_local_manifest"] = collected
     if planted.slot_memory is not None:
@@ -7273,7 +7308,7 @@ def selftest_run_to_completion_replay(tally: SelftestTally, resolved: ValidatedR
     check = tally.check
     with tempfile.TemporaryDirectory(prefix="act-ci-completion-") as raw:
         evidence = pathlib.Path(raw)
-        for mode in ("complete", "stopped", "green", "collision", "twice"):
+        for mode in ("complete", "stopped", "green", "collision", "renamed", "missing"):
             (evidence / mode).mkdir()
         selftest_run_to_completion_modes(check, resolved, shipping_root, evidence)
 
@@ -7285,15 +7320,19 @@ def selftest_run_to_completion_modes(check: Callable[[str, bool], None], resolve
                                   ("docs/check", "failure"), ("elaborate/elaborate", "success"))
     every = {"rtl-full/shard-1": "failure", "rtl-full/shard-2": "success",
              "docs/check": "failure", "elaborate/elaborate": "success"}
-    complete = PlantedRun(act_returncode=0, scheduler_rows=rows, run_to_completion=True,
+    account = collected_payload((".github/workflows/docs.yml:check", "failure"),
+                                (".github/workflows/docs.yml:legs[{\"i\":1}]", "failure"),
+                                (".github/workflows/docs.yml:legs[{\"i\":2}]", "success"),
+                                (".github/workflows/elaborate.yml:elaborate", "success"))
+    complete = PlantedRun(act_returncode=0, scheduler_rows=rows, run_to_completion=True, payload=account,
                           evidence_directory=evidence / "complete")
     rc, message, output, _log, _leased = run_workflow_control(
         resolved, shipping_root, leftover_volumes=(), planted=complete)
     check("run to completion: failure rows under act exit 0 fail the run, and every result reaches the manifest",
           rc == RC_FAILED and message == "" and complete.manifests == [(True, every)])
-    check("the FAILED line names the first failed job and every failed job",
-          "act-ci: combined replay: FAILED (1); first failed job: rtl-full/shard-1; "
-          "failed jobs (2): rtl-full/shard-1, docs/check" in output)
+    check("the FAILED line names every expected job that did not pass, by workflow, job ID and matrix",
+          "act-ci: combined replay: FAILED (1); 2 job(s) not passed: .github/workflows/docs.yml:check: failure, "
+          ".github/workflows/docs.yml:legs[{\"i\":1}]: failure\n" in output)
     check("the log names the replay mode before act runs",
           "act-ci: replay mode: run to completion (a failed job cancels no other job)" in output
           and "fail fast" not in output)
@@ -7326,27 +7365,67 @@ COLLIDING_ACT_ROWS = (
     {"job": "Collision/task-2", "jobID": "task", "matrix": {"i": 2}, "jobResult": "success"},
     {"job": "Collision/task-1", "jobID": "task-1", "matrix": {}, "jobResult": "success"},
 )
+#: The same, from ci9, for a passing matrix named `shard-${{ matrix.i }}`
+#: (i: [1, 2]) and a passing job named `shard-1-1`: act suffixes each leg's
+#: name again.
+RENAMED_ACT_ROWS = (
+    {"job": "Check/shard-2-2", "jobID": "task", "matrix": {"i": 2}, "jobResult": "success"},
+    {"job": "Check/shard-1-1", "jobID": "task", "matrix": {"i": 1}, "jobResult": "success"},
+    {"job": "Check/shard-1-1", "jobID": "final", "matrix": {}, "jobResult": "success"},
+)
 
 
 def selftest_job_name_collisions(check: Callable[[str, bool], None], resolved: ValidatedRun,
                                  shipping_root: pathlib.Path, evidence: pathlib.Path) -> None:
-    """Arms: a stream in which a later row would overwrite a failed job's name-keyed result stops the replay red."""
-    collision = PlantedRun(act_returncode=0, scheduler_rows=COLLIDING_ACT_ROWS, run_to_completion=True,
-                           evidence_directory=evidence / "collision")
-    rc, _message, output, _log, _leased = run_workflow_control(
-        resolved, shipping_root, leftover_volumes=(), planted=collision)
-    check("two act jobs sharing a name stop the replay red, the failed leg kept in the manifest and the FAILED line",
-          rc == RC_FAILED and collision.manifests == [(True, {"Collision/task-1": "failure",
-                                                             "Collision/task-2": "success"})]
-          and "act-ci: act reported a second result for the job name Collision/task-1" in output
-          and "first failed job: Collision/task-1; failed jobs (1): Collision/task-1" in output)
-    twice = PlantedRun(act_returncode=0, run_to_completion=True, evidence_directory=evidence / "twice",
-                       scheduler_rows=run_to_completion_rows(("docs/check", "failure"), ("docs/check", "success")))
-    rc, _message, output, _log, _leased = run_workflow_control(
-        resolved, shipping_root, leftover_volumes=(), planted=twice)
-    check("a job concluded twice stops the replay red, its first result kept",
-          rc == RC_FAILED and twice.manifests == [(True, {"docs/check": "failure"})]
-          and "act-ci: act reported a second result for the job name docs/check" in output)
+    """Arms: the result is the account of the expected instances, never of act's display names."""
+    leg, final = ".github/workflows/docs.yml:task[{\"i\":1}]", ".github/workflows/docs.yml:task-1"
+    other = ".github/workflows/docs.yml:task[{\"i\":2}]"
+    for name, rows, account, passes in (
+            ("collision", COLLIDING_ACT_ROWS, ((leg, "failure"), (other, "success"), (final, "success")), False),
+            ("renamed", RENAMED_ACT_ROWS, ((leg, "success"), (other, "success"), (final, "success")), True),
+            ("missing", run_to_completion_rows(("docs/check", "success")),
+             ((".github/workflows/docs.yml:check", "success"), (".github/workflows/docs.yml:mandatory", "not_run")),
+             False)):
+        planted = PlantedRun(act_returncode=0, scheduler_rows=rows, run_to_completion=True,
+                             payload=collected_payload(*account), evidence_directory=evidence / name)
+        rc, _message, output, _log, _leased = run_workflow_control(
+            resolved, shipping_root, leftover_volumes=(), planted=planted)
+        unpassed = [f"{key}: {result}" for key, result in account if result != "success"]
+        check(f"{name}: act exits 0 and the run {'passes' if passes else 'fails, naming ' + ', '.join(unpassed)}",
+              (rc == RC_OK and "act-ci: docs: PASS" in output) if passes else
+              (rc == RC_FAILED and f"not passed: {', '.join(unpassed)}" in output and "PASS" not in output))
+    selftest_unaccounted_jobs(check)
+
+
+def selftest_unaccounted_jobs(check: Callable[[str, bool], None]) -> None:
+    """Arms: each way an expected instance can fail the account, and the skips each kind of run admits."""
+    docs, gptp = ".github/workflows/docs.yml:check", ".github/workflows/rtl.yml:physical-gptp"
+    shard = ".github/workflows/rtl.yml:shard[{\"i\":1}]"
+    passing = collected_payload((docs, "success"), (shard, "success"), (gptp, "skipped"))
+    check("a full run passes with every instance success and only physical gPTP skipped",
+          unaccounted_jobs(passing, ["docs", "rtl-full"], True) == [])
+    skipped = collected_payload((docs, "success"), (shard, "skipped"), (gptp, "skipped"))
+    check("a skipped shard fails a full run, and a pull request run admits it (its scope step may skip it)",
+          unaccounted_jobs(skipped, ["docs", "rtl-full"], True) == [f"{shard}: skipped"]
+          and unaccounted_jobs(skipped, ["docs", "rtl-full"], False) == [])
+    for result in ("not_run", "cancelled", "failure"):
+        account = collected_payload((docs, "success"), (shard, result))
+        check(f"an expected instance concluded {result} fails the run",
+              unaccounted_jobs(account, ["docs", "rtl-full"], False) == [f"{shard}: {result}"])
+    absent = collected_payload((docs, "success"), (shard, "success"))
+    del absent["results"][shard]
+    check("an expected instance with no result at all fails the run as not_run",
+          unaccounted_jobs(absent, ["docs", "rtl-full"], False) == [f"{shard}: not_run"])
+    check("only the selected workflows' instances are expected, and none at all fails the run",
+          unaccounted_jobs(collected_payload((docs, "success"), (shard, "failure")), ["docs"], True) == []
+          and unaccounted_jobs(collected_payload((docs, "success")), ["rtl-full"], True)
+          == ["no job instance is expected"])
+    for label, outcomes in (("no step run", ["skipped"]), ("a step that concluded nothing", ["success", "unknown"])):
+        account = collected_payload((docs, "success"))
+        account["execution"][docs] = [{"outcome": outcome} for outcome in outcomes]
+        check(f"success with {label} fails the run",
+              unaccounted_jobs(account, ["docs"], True)
+              == [f"{docs}: success without every step concluded and one run"])
 
 
 def pr_main_dry_run(fixture: SelftestFixture, resolved: ValidatedRun, *argv: str) -> tuple[int, list[str]]:
@@ -7445,11 +7524,11 @@ def selftest_workflow_order(
             resolved, shipping_root, leftover_volumes=()
         )
     )
-    ordered = ["cpus-on", "gate", "spawn", "cpus-off", "containers", "volumes"]
+    ordered = ["cpus-on", "gate", "spawn", "cpus-off", "containers", "volumes", "manifest"]
     check(
         "a two-workflow run leases both, and starts the CPU-range monitor, gates, "
-        "spawns, stops the monitor, cleans containers, then reconciles volumes, "
-        "once for the shared scheduler in that order",
+        "spawns, stops the monitor, cleans containers, reconciles volumes, then "
+        "collects the manifest, once for the shared scheduler in that order",
         clean_rc == RC_OK
         and clean_message == ""
         and "act-ci: docs: PASS" in clean_output
@@ -7465,7 +7544,7 @@ def selftest_workflow_order(
     check(
         "volumes observed on a workflow's containers reach that workflow's "
         "reconciliation",
-        len(clean_log) == 6
+        len(clean_log) == 7
         and clean_log[5] == ("volumes", "act-docs-observed-" + "0" * 64),
     )
     leftover_rc, leftover_message, _leftover_output, _leftover_log, _l = (
@@ -9697,6 +9776,7 @@ def drive_validation_with_actions(
         job_cpu_range_monitor=cpu_range_monitor_stand_in([]),
         cleanup_owned_containers=lambda *_args, **_kwargs: 0,
         cleanup_act_job_volumes=lambda *_args, **_kwargs: [],
+        emit_local_manifest=lambda *_args, **_kwargs: PlantedRun().payload,
         materialize_workflow_actions=materialize_with_fake_git,
     ), mock.patch.object(os, "cpu_count", return_value=512):
         try:
@@ -12555,7 +12635,9 @@ def selftest_act_version(tally: SelftestTally) -> None:
         parse_act_version("act version 0.2.89") == SUPPORTED_ACT_VERSION,
     )
     require_supported_act_version(SUPPORTED_ACT_VERSION)
-    require_supported_act_build("act version 0.2.89+milan-ci9")
+    require_supported_act_build("act version 0.2.89+milan-ci10")
+    tally.refused("ci9, which runs a step whose script expression cannot be evaluated as empty text, cannot "
+                  "satisfy the pin", lambda: require_supported_act_build("act version 0.2.89+milan-ci9"))
     tally.refused("ci8, which reads a timeout-minutes it cannot evaluate as no limit, cannot satisfy the pin",
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci8"))
     tally.refused("the ci5 dispatcher, which ignores run-to-completion and cancels, cannot satisfy the pin",

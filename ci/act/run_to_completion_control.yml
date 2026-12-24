@@ -5,8 +5,11 @@
 # cannot be evaluated, a job held to its timeout-minutes (its next step is
 # skipped, its always() step still runs), a job whose timeout-minutes cannot be
 # evaluated (it fails without running), a skipped job whose timeout-minutes is
-# invalid (its if is decided first), a skipped dependent, and an aggregate that
-# sees every result. Failing fast, the first failure cancels the sibling.
+# invalid (its if is decided first), a job whose run script cannot be evaluated
+# (it fails rather than run an emptied script), a job whose script is empty
+# text (it fails), a job whose valid expression is empty text (it passes), a
+# skipped dependent, and an aggregate that sees every result. Failing fast, the
+# first failure (whichever job it is) cancels the slow sibling.
 name: control
 on: push
 jobs:
@@ -52,6 +55,20 @@ jobs:
     timeout-minutes: ${{ fromJSON('0') }}
     steps:
       - run: echo skipped-timeout-ran
+  bad-script:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo ${{ fromJSON('not-json') }}
+          exit 1
+  empty-script:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: "${{ '' }}"
+  empty-expression:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "empty-expression-ran[${{ '' }}]"
   after-fails:
     needs: fails
     runs-on: ubuntu-24.04
