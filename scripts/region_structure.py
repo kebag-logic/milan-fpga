@@ -3,43 +3,55 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """What an E1 equivalence proof takes for granted, checked before the proof is believed.
 
-Why this exists. scripts/region_equiv.py pairs the two flattened sides by name
-and proves, with `equiv_simple`, that each paired signal computes the same
-function. Four things lie outside what that proof sees, so they are checked
-here, on the netlists Yosys writes as JSON after flattening and on the sv2v text:
+Why this exists. scripts/region_equiv.py cuts every register into a current
+state both sides share and the inputs of its next state, then proves that the
+two sides compute the same functions (scripts/region_cut.py). That proof is
+only as good as the pairing it starts from and the hardware it can see, so
+the rest is checked here, on the netlists Yosys writes as JSON after
+flattening and on the sv2v text. What the kit cannot prove is refused, never
+passed:
 
-  * clocks: Yosys's flip-flop model advances every register once a step,
-    whatever its clock, so a register moved onto the wrong edge or the wrong
-    clock still proves. Every register is paired one to one with its partner,
-    and the pair must have the same cell type, clock polarity and clock source;
-  * black boxes: the untouched children are read without their bodies and their
-    outputs become inputs both sides share. Their sv2v text must be identical on
-    both sides, and every instance must keep its type and parameters;
+  * registers: every register bit is paired one to one with a partner by
+    name, each side with its own net numbers. A register bit with no name
+    cannot be paired and is refused. A pair must agree in cell type and in
+    every parameter but its width and its reset values, which the proof
+    compares bit by bit;
+  * clocks: every clock must be a bit of a top input port, so the proof sees
+    the same clock on both sides by name. A clock made by logic, by a register
+    or by a black box is refused. More than one clock is refused unless a
+    reviewed clock map pairs every clock of the parent with one of the
+    candidate, and each register pair is clocked through that map;
+  * black boxes: the untouched children keep only their ports, with the
+    widths their elaboration gave them, and their outputs become inputs both
+    sides share. Their sv2v text must be identical on both sides, and every
+    instance must keep its type, its parameters and the width of every
+    connection;
   * the top's ports: equiv_make pairs a port with any signal of the same name,
     so an output demoted to an internal wire would still pair. Both tops must
     declare the same ports, with the same directions and widths;
-  * latches and global-clock flip-flops, which the E1 flow does not model, are
-    refused.
+  * latches, global-clock flip-flops and set-reset cells, which the E1 flow
+    does not model, are refused.
 
-The proof's contract follows from the pairing: every register of one side has
-exactly one partner in the other, and the two sides are equivalent from any
-start in which each register equals its partner.
+The proof's contract follows: from any state in which each register equals its
+partner, both sides produce the same outputs, the same inputs to every
+untouched child, and the same next state with the same clock and controls, so
+they stay equal whatever order the clocks tick in.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-#: Flip-flops with a clock that `async2sync` and `equiv_simple` model.
+#: Flip-flops the cut can take apart: each exposes its clock and controls as ports.
 FLIP_FLOPS = frozenset({"$dff", "$dffe", "$adff", "$adffe", "$sdff", "$sdffe", "$sdffce",
                         "$dffsr", "$dffsre", "$aldff", "$aldffe"})
 #: Storage the E1 flow does not model: latches, and flip-flops on the global clock.
 UNSUPPORTED = frozenset({"$dlatch", "$adlatch", "$dlatchsr", "$sr", "$ff"})
-#: How deep a clock's driving logic is described before it is cut short.
-CLOCK_DEPTH = 24
+#: A register cell's parameters that hold per-bit values; the proof compares them bit by bit.
+VALUE_PARAMETERS = ("ARST_VALUE", "SRST_VALUE")
 #: One module of sv2v's output, from `module` to its `endmodule`.
 MODULE = re.compile(r"^module\s+(\w+)\b.*?^endmodule\b", re.M | re.S)
 #: The source location sv2v writes into each severity task it lowers
@@ -52,13 +64,13 @@ Bit = object  # an int net number, or one of the constants "0", "1", "x", "z"
 
 @dataclass(frozen=True)
 class Netlist:
-    """One flattened top, with every name already given its parent's spelling."""
+    """One flattened top, with every public name already given its parent's spelling."""
 
     ports: dict[str, tuple[str, int]]
     names: dict[Bit, list[str]]
     cells: dict[str, dict]
-    drivers: dict[Bit, tuple[str, str, int]]
     inputs: dict[Bit, str]
+    modules: dict[str, dict]
 
 
 def module_texts(verilog: str) -> dict[str, str]:
@@ -71,38 +83,25 @@ def comparable(text: str) -> str:
     return LOCATION.sub(r'"\1 - ', text)
 
 
-def _renamed(name: str, renames: dict[str, str]) -> str:
-    return renames.get(name, name)
-
-
 def _bit_names(module: dict, renames: dict[str, str]) -> dict[Bit, list[str]]:
     names: dict[Bit, list[str]] = {}
     for name, net in module["netnames"].items():
         if net.get("hide_name"):
             continue
         for index, bit in enumerate(net["bits"]):
-            names.setdefault(bit, []).append(f"{_renamed(name, renames)}[{index}]")
+            names.setdefault(bit, []).append(f"{renames.get(name, name)}[{index}]")
     return names
-
-
-def _drivers(cells: dict[str, dict]) -> dict[Bit, tuple[str, str, int]]:
-    drivers = {}
-    for name, cell in cells.items():
-        for port, bits in cell["connections"].items():
-            if cell.get("port_directions", {}).get(port) == "output":
-                for index, bit in enumerate(bits):
-                    drivers[bit] = (name, port, index)
-    return drivers
 
 
 def load(path: Path, top: str, renames: dict[str, str]) -> Netlist:
     """The flattened `top` of a Yosys `write_json` file, renamed by `renames` (new name to old)."""
-    module = json.loads(path.read_text())["modules"][top]
+    design = json.loads(path.read_text())["modules"]
+    module = design[top]
     ports = {name: (port["direction"], len(port["bits"])) for name, port in module["ports"].items()}
     inputs = {bit: f"{name}[{index}]" for name, port in module["ports"].items()
               if port["direction"] == "input" for index, bit in enumerate(port["bits"])}
-    cells = {_renamed(name, renames): cell for name, cell in module["cells"].items()}
-    return Netlist(ports, _bit_names(module, renames), cells, _drivers(cells), inputs)
+    cells = {renames.get(name, name): cell for name, cell in module["cells"].items()}
+    return Netlist(ports, _bit_names(module, renames), cells, inputs, design)
 
 
 def module_findings(gold: str, gate: str, kept: set[str]) -> list[str]:
@@ -124,127 +123,210 @@ def interface_findings(gold: Netlist, gate: Netlist) -> list[str]:
             for name in sorted(set(gold.ports) | set(gate.ports)) if gold.ports.get(name) != gate.ports.get(name)]
 
 
-def _black_boxes(net: Netlist) -> dict[str, tuple[str, tuple]]:
-    return {name: (cell["type"], tuple(sorted(cell["parameters"].items())))
-            for name, cell in net.cells.items() if not cell["type"].startswith("$")}
+def is_black_box(cell: dict) -> bool:
+    """A cell that is an instance of a module, not a Yosys primitive (specialised modules are `$paramod`)."""
+    return not cell["type"].startswith("$") or cell["type"].startswith("$paramod")
+
+
+def _black_boxes(net: Netlist) -> dict[str, tuple]:
+    return {name: (cell["type"], tuple(sorted(cell["parameters"].items())),
+                   tuple(sorted((port, len(bits)) for port, bits in cell["connections"].items())))
+            for name, cell in net.cells.items() if is_black_box(cell)}
 
 
 def black_box_findings(gold: Netlist, gate: Netlist) -> list[str]:
-    """Black-box instances whose type or parameters differ, or that only one side has."""
+    """Black-box instances whose type, parameters or connection widths differ, or that only one side has."""
     gold_boxes, gate_boxes = _black_boxes(gold), _black_boxes(gate)
     findings = []
     for name in sorted(set(gold_boxes) | set(gate_boxes)):
         before, after = gold_boxes.get(name), gate_boxes.get(name)
         if before != after:
-            describe = [f"{box[0]} {dict(box[1])}" if box else "absent" for box in (before, after)]
+            describe = [f"{box[0]} {dict(box[1])} ports {dict(box[2])}" if box else "absent"
+                        for box in (before, after)]
             findings.append(f"instance {name}: parent {describe[0]}, candidate {describe[1]}")
     return findings
 
 
-def unsupported_findings(net: Netlist, side: str) -> list[str]:
-    """Latches and global-clock flip-flops in the compared logic."""
+def width_refusals(net: Netlist, side: str) -> list[str]:
+    """Black-box connections narrower or wider than the port their elaborated module declares.
+
+    The black boxes are made after the checked elaboration, so each keeps the
+    port widths its parameters gave it; a connection of another width would
+    leave bits the proof cannot see. An output left open (no bits) is allowed:
+    nothing reads it, and both sides must leave it open alike."""
+    refusals = []
+    for name, cell in sorted(net.cells.items()):
+        module = net.modules.get(cell["type"]) if is_black_box(cell) else None
+        if module is None:
+            if is_black_box(cell):
+                refusals.append(f"{side}: instance {name} of {cell['type']} has no elaborated port list")
+            continue
+        for port, bits in sorted(cell["connections"].items()):
+            declared_port = module["ports"].get(port, {})
+            declared = len(declared_port.get("bits", []))
+            if not bits and declared_port.get("direction") == "output":
+                continue
+            if declared != len(bits):
+                refusals.append(f"{side}: instance {name} port {port} connects {len(bits)} bit(s) to a "
+                                f"{declared}-bit port")
+    return refusals
+
+
+def unsupported_cells(net: Netlist, side: str) -> list[str]:
+    """Latches, global-clock flip-flops and set-reset cells in the compared logic."""
     return [f"{side}: {cell['type']} {name} is not modelled at level E1"
             for name, cell in sorted(net.cells.items()) if cell["type"] in UNSUPPORTED]
 
 
-def register_bits(net: Netlist) -> dict[Bit, tuple[str, dict]]:
-    """Every flip-flop output bit, with its cell's name and the cell."""
+def register_bits(net: Netlist) -> dict[Bit, tuple[str, dict, int]]:
+    """Every flip-flop output bit, with its cell's name, the cell and the bit's index in it."""
     bits = {}
     for name, cell in net.cells.items():
         if cell["type"] in FLIP_FLOPS:
-            for bit in cell["connections"]["Q"]:
-                bits[bit] = (name, cell)
+            for index, bit in enumerate(cell["connections"]["Q"]):
+                bits[bit] = (name, cell, index)
     return bits
 
 
 @dataclass
 class Pairing:
-    """Registers matched across the sides, by a name they share."""
+    """Registers matched across the sides by a name they share; each side keeps its own net numbers."""
 
-    pairs: dict[Bit, Bit]
-    canonical: dict[Bit, str]
-    findings: list[str]
+    pairs: dict[Bit, Bit] = field(default_factory=dict)
+    gold_names: dict[Bit, str] = field(default_factory=dict)
+    gate_names: dict[Bit, str] = field(default_factory=dict)
+    findings: list[str] = field(default_factory=list)
+    refusals: list[str] = field(default_factory=list)
 
 
-def _index(net: Netlist, bits: dict[Bit, tuple[str, dict]]) -> dict[str, Bit]:
-    return {name: bit for bit in bits for name in net.names.get(bit, [])}
+def _anonymous(net: Netlist, bits: dict, side: str) -> list[str]:
+    cells = sorted({bits[bit][0] for bit in bits if not net.names.get(bit)})
+    return [f"{side}: register {cell} has bits with no name, which cannot be paired" for cell in cells]
 
 
 def pair_registers(gold: Netlist, gate: Netlist) -> Pairing:
-    """Pair every named register bit of the candidate with exactly one of the parent's."""
+    """Pair every register bit of the candidate with exactly one of the parent's, by name.
+
+    A bit is named by the parent's smallest name for it, on both sides, so
+    the cut gives a pair one shared current-state input."""
     gold_bits, gate_bits = register_bits(gold), register_bits(gate)
-    gold_index = _index(gold, gold_bits)
-    pairs: dict[Bit, Bit] = {}
-    findings = []
+    pairing = Pairing(refusals=_anonymous(gold, gold_bits, "parent") + _anonymous(gate, gate_bits, "candidate"))
+    pairing.gold_names = {bit: min(gold.names[bit]) for bit in gold_bits if gold.names.get(bit)}
+    by_name = {name: bit for bit in gold_bits for name in gold.names.get(bit, [])}
     for bit in gate_bits:
         names = gate.names.get(bit, [])
-        partners = {gold_index[name] for name in names if name in gold_index}
+        partners = {by_name[name] for name in names if name in by_name}
         if names and len(partners) != 1:
             problem = "no partner in the parent" if not partners else "several partners in the parent"
-            findings.append(f"candidate register {min(names)} has {problem}: map its name")
+            pairing.findings.append(f"candidate register {min(names)} has {problem}: map its name")
         elif partners:
-            pairs[bit] = partners.pop()
-    unpaired = [min(gold.names[bit]) for bit in gold_bits if gold.names.get(bit) and bit not in pairs.values()]
-    findings += [f"parent register {name} has no partner in the candidate" for name in sorted(unpaired)]
-    anonymous = [sum(1 for bit in bits if not net.names.get(bit)) for net, bits in
-                 ((gold, gold_bits), (gate, gate_bits))]
-    if anonymous[0] != anonymous[1]:
-        findings.append(f"unnamed register bits: parent {anonymous[0]}, candidate {anonymous[1]}")
-    canonical = {bit: min(gold.names[bit]) for bit in gold_bits if gold.names.get(bit)}
-    canonical.update({bit: canonical[partner] for bit, partner in pairs.items() if partner in canonical})
-    return Pairing(pairs, canonical, findings)
+            partner = partners.pop()
+            pairing.pairs[bit] = partner
+            pairing.gate_names[bit] = pairing.gold_names[partner]
+    twice = {partner for partner in pairing.pairs.values() if list(pairing.pairs.values()).count(partner) > 1}
+    pairing.findings += [f"parent register {pairing.gold_names[bit]} has several partners" for bit in sorted(twice)]
+    unpaired = sorted(pairing.gold_names[bit] for bit in pairing.gold_names if bit not in pairing.pairs.values())
+    pairing.findings += [f"parent register {name} has no partner in the candidate" for name in unpaired]
+    return pairing
 
 
-def signal_key(net: Netlist, bit: Bit, registers: dict[Bit, str], depth: int = 0) -> str:
-    """What drives one bit, spelt so that the same source reads the same on both sides.
-
-    A source is a constant, a top input, a register (by its paired name) or a
-    black-box output; logic between a source and the bit is described cell by
-    cell, so a clock that is a function of other signals is compared as that
-    function."""
-    if bit in ("0", "1", "x", "z") or bit in net.inputs:
-        return f"const {bit}" if bit in ("0", "1", "x", "z") else f"input {net.inputs[bit]}"
-    if bit in registers:
-        return f"register {registers[bit]}"
-    if bit not in net.drivers:
-        return f"undriven {min(net.names.get(bit, ['?']))}"
-    name, port, index = net.drivers[bit]
-    cell = net.cells[name]
-    if not cell["type"].startswith("$"):
-        return f"box {name}.{port}[{index}]"
-    if depth >= CLOCK_DEPTH:
-        return f"logic deeper than {CLOCK_DEPTH} cells"
-    inputs = ", ".join(
-        f"{p}=" + "/".join(signal_key(net, b, registers, depth + 1) for b in bits)
-        for p, bits in sorted(cell["connections"].items()) if cell["port_directions"].get(p) == "input")
-    return f"{cell['type']}{sorted(cell['parameters'].items())}.{port}[{index}]({inputs})"
+def read_clock_map(path: Path) -> set[tuple[str, str]]:
+    """The reviewed clock map: one `PARENT_CLOCK CANDIDATE_CLOCK` pair of top input bits a line."""
+    rows = set()
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        words = line.split("#", 1)[0].split()
+        if not words:
+            continue
+        if len(words) != 2:
+            raise ValueError(f"{path}:{number}: expected PARENT_CLOCK CANDIDATE_CLOCK")
+        rows.add(tuple(word if "[" in word else f"{word}[0]" for word in words))
+    if not rows:
+        raise ValueError(f"{path}: no clock in the clock map")
+    return rows
 
 
-def _clocking(net: Netlist, cell: dict, registers: dict[Bit, str]) -> tuple[str, str, str]:
-    return (cell["type"], str(int(cell["parameters"].get("CLK_POLARITY", "1"), 2)),
-            signal_key(net, cell["connections"]["CLK"][0], registers))
+def register_label(net: Netlist, name: str, cell: dict) -> str:
+    """A register for a reader: the name of its first bit, or its cell's name when the bit has none."""
+    names = net.names.get(cell["connections"]["Q"][0])
+    return min(names).split("[")[0] if names else name
 
 
-def clock_findings(gold: Netlist, gate: Netlist, pairing: Pairing) -> list[str]:
-    """Paired registers that differ in cell type, clock polarity or clock source."""
+def clock_of(net: Netlist, cell: dict) -> str | None:
+    """The top input bit a register's clock is, or None when logic, a register or a box drives it."""
+    return net.inputs.get(cell["connections"]["CLK"][0])
+
+
+def clock_refusals(gold: Netlist, gate: Netlist, clock_map: set[tuple[str, str]] | None) -> list[str]:
+    """Clocks the kit cannot prove: not a top input, or several without a clock map that covers them."""
+    refusals, clocks = [], []
+    for net, side in ((gold, "parent"), (gate, "candidate")):
+        found = set()
+        for name, cell in sorted(net.cells.items()):
+            if cell["type"] not in FLIP_FLOPS:
+                continue
+            source = clock_of(net, cell)
+            if source is None:
+                refusals.append(f"unsupported clock: {side} register {register_label(net, name, cell)} is "
+                                f"clocked by logic, a register or a black box, not a top input bit")
+            else:
+                found.add(source)
+        clocks.append(found)
+    if refusals:
+        return refusals
+    if clock_map is None:
+        every = sorted(clocks[0] | clocks[1])
+        return [f"unsupported: multiple clocks ({', '.join(every)}): give a reviewed --clock-map"] \
+            if len(every) > 1 else []
+    missing = [f"parent clock {c}" for c in sorted(clocks[0] - {row[0] for row in clock_map})]
+    missing += [f"candidate clock {c}" for c in sorted(clocks[1] - {row[1] for row in clock_map})]
+    return [f"unsupported: the clock map does not pair {what}" for what in missing]
+
+
+def control_differences(before: dict, after: dict) -> list[str]:
+    """How two register cells differ in type, polarities or options; widths and reset values are the cut's."""
+    found = [f"type {before['type']} -> {after['type']}"] if before["type"] != after["type"] else []
+    skipped = {"WIDTH", *VALUE_PARAMETERS}
+    for key in sorted((set(before["parameters"]) | set(after["parameters"])) - skipped):
+        old, new = before["parameters"].get(key, "absent"), after["parameters"].get(key, "absent")
+        if old != new:
+            found.append(f"{key} {old} -> {new}")
+    return found
+
+
+def register_findings(gold: Netlist, gate: Netlist, pairing: Pairing,
+                      clock_map: set[tuple[str, str]] | None) -> list[str]:
+    """Register pairs that differ in cell type, polarities or options, or whose clocks are not paired."""
     gold_bits, gate_bits = register_bits(gold), register_bits(gate)
-    findings = []
-    seen = set()
-    for gate_bit, gold_bit in pairing.pairs.items():
-        before = _clocking(gold, gold_bits[gold_bit][1], pairing.canonical)
-        after = _clocking(gate, gate_bits[gate_bit][1], pairing.canonical)
-        name = pairing.canonical.get(gold_bit, "?").split("[")[0]
-        if before != after and name not in seen:
+    findings, seen = [], set()
+    for gate_bit, gold_bit in sorted(pairing.pairs.items(), key=lambda pair: pairing.gold_names[pair[1]]):
+        before, after = gold_bits[gold_bit][1], gate_bits[gate_bit][1]
+        name = pairing.gold_names[gold_bit].split("[")[0]
+        clocks = (clock_of(gold, before), clock_of(gate, after))
+        problems = control_differences(before, after)
+        if clock_map is None and clocks[0] != clocks[1] or clock_map is not None and clocks not in clock_map:
+            problems.append(f"clock {clocks[0]} -> {clocks[1]}")
+        if problems and name not in seen:
             seen.add(name)
-            labels = ("type", "clock polarity", "clock")
-            what = "; ".join(f"{label} {b} -> {a}" for label, b, a in zip(labels, before, after) if b != a)
-            findings.append(f"register {name}: {what}")
+            findings.append(f"register {name}: " + "; ".join(problems))
     return findings
 
 
-def findings(gold: Netlist, gate: Netlist) -> list[str]:
-    """Every structural difference between two renamed, flattened sides."""
+@dataclass
+class Structure:
+    """What the structure check found: what the kit cannot prove, and what differs."""
+
+    pairing: Pairing
+    refusals: list[str]
+    findings: list[str]
+
+
+def check(gold: Netlist, gate: Netlist, clock_map: set[tuple[str, str]] | None = None) -> Structure:
+    """Every refusal and every structural difference between two renamed, flattened sides."""
     pairing = pair_registers(gold, gate)
-    return (interface_findings(gold, gate) + black_box_findings(gold, gate)
-            + unsupported_findings(gold, "parent") + unsupported_findings(gate, "candidate")
-            + pairing.findings + clock_findings(gold, gate, pairing))
+    refusals = (unsupported_cells(gold, "parent") + unsupported_cells(gate, "candidate")
+                + width_refusals(gold, "parent") + width_refusals(gate, "candidate") + pairing.refusals)
+    if not refusals:
+        refusals = clock_refusals(gold, gate, clock_map)
+    findings = (interface_findings(gold, gate) + black_box_findings(gold, gate) + pairing.findings
+                + register_findings(gold, gate, pairing, clock_map))
+    return Structure(pairing, refusals, findings)

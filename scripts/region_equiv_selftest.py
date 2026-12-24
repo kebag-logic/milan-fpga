@@ -81,6 +81,7 @@ class Variant:
     words: tuple[str, ...] = ()
     args: tuple[str, ...] = ()
     map_text: str | None = None
+    clock_map: str | None = None
 
 
 VARIANTS = (
@@ -92,11 +93,15 @@ VARIANTS = (
     Variant("black-box input miswired", STAMP, STAMP.replace("axis_resetn(axis_resetn)", "axis_resetn(axis_clk)"),
             1, ("u_stamp.axis_resetn",)),
     Variant("moved register on the falling edge", QUEUE, QUEUE.replace("posedge axis_clk", "negedge axis_clk"), 1,
-            ("clock polarity 1 -> 0", "pp_ctr_rr_r")),
-    Variant("child clocked by a data input", CHILD_CLOCK, CHILD_CLOCK.replace("(axis_clk)", "(ctr_ckd_dirty_w)"), 1,
-            ("clock input axis_clk[0] -> ", "pp_ctr_rr_r")),
+            ("CLK_POLARITY 1 -> 0", "pp_ctr_rr_r")),
+    Variant("child clocked by a data input", CHILD_CLOCK, CHILD_CLOCK.replace("(axis_clk)", "(ctr_ckd_dirty_w)"), 2,
+            ("unsupported: multiple clocks", "ctr_ckd_dirty_w[0]")),
+    Variant("child clocked by a data input, under a clock map", CHILD_CLOCK,
+            CHILD_CLOCK.replace("(axis_clk)", "(ctr_ckd_dirty_w)"), 1,
+            ("clock axis_clk[0] -> ctr_ckd_dirty_w[0]", "pp_ctr_rr_r"),
+            clock_map="axis_clk axis_clk\nctr_ckd_dirty_w ctr_ckd_dirty_w\n"),
     Variant("asynchronous reset made synchronous", QUEUE, QUEUE.replace(" or negedge axis_resetn", ""), 1,
-            ("type $adff -> ", "pp_ctr_rr_r")),
+            ("type $adff -> $dff", "pp_ctr_rr_r")),
     Variant("black-box body changed", "stamp_o + STEP;", "stamp_o + STEP + 8'd1;", 2, ("module fixture_stamp",)),
     Variant("black-box parameter overridden", "fixture_stamp u_stamp (", "fixture_stamp #(.STEP(8'd3)) u_stamp (",
             1, ("instance u_stamp", "STEP")),
@@ -134,21 +139,26 @@ def run_variant(directory: Path, variant: Variant) -> tuple[int, str]:
     argv = [sys.executable, str(TOOL), "--gold", str(record(work, FIXTURES / "parent.sv")),
             "--gate", str(record(work, source)), "--child", "KL_ctr_change_arb", "--instance", "u_ctr_arb",
             "--work", str(work / "work"), *variant.args]
-    if variant.map_text is not None:
-        (work / "reviewed.map").write_text(variant.map_text)
-        argv += ["--map", str(work / "reviewed.map")]
+    return run_tool(argv, work, variant)
+
+
+def run_tool(argv: list[str], work: Path, variant: Variant | Case) -> tuple[int, str]:
+    """Add the variant's reviewed maps to the command, run it; its exit status and output."""
+    for option, text, name in (("--map", variant.map_text, "reviewed.map"),
+                               ("--clock-map", variant.clock_map, "clocks.map")):
+        if text is not None:
+            (work / name).write_text(text)
+            argv += [option, str(work / name)]
     result = subprocess.run(argv, capture_output=True, text=True, check=False)
     return result.returncode, result.stdout + result.stderr
 
 
 def trial_arm(arms: Arms, work: Path) -> None:
-    """The first trial again: the proven move, with no renames, pairs no moved register and is not proven."""
-    plain = region_structure.findings(region_structure.load(work / "gold.flat.json", "parent", {}),
-                                      region_structure.load(work / "gate.flat.json", "parent", {}))
-    arms.check("without renames the moved registers have no partner",
-               any("u_ctr_arb.pp_ctr_rr_r" in finding for finding in plain), "\n".join(plain))
-    verdict = region_equiv.compare(work, "parent", [])
-    arms.check("without renames the move is not proven", verdict.outcome == "not proven", str(verdict))
+    """The first trial again: the proven move, with no renames, pairs no moved register, so it is not proven."""
+    plain = region_structure.check(region_structure.load(work / "gold.flat.json", "parent", {}),
+                                   region_structure.load(work / "gate.flat.json", "parent", {}))
+    arms.check("without renames the moved registers have no partner, so the move is not proven",
+               any("u_ctr_arb.pp_ctr_rr_r" in finding for finding in plain.findings), "\n".join(plain.findings))
 
 
 #: A move of logic with no register: the planted defect falls back from a
@@ -157,13 +167,98 @@ COMB_PARENT = """module parent (input logic [3:0] a, input logic [3:0] b, output
   assign y = (a ^ b) + 4'd1;
 endmodule
 """
-COMB_MOVED = """module comb_child (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y);
+COMB_CHILD = """module comb_child (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y);
   assign y = (a ^ b) + 4'd1;
 endmodule
-module parent (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y);
+"""
+COMB_TOP = """module parent (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y);
   comb_child u_comb (.a(a), .b(b), .y(y));
 endmodule
 """
+COMB_MOVED = COMB_CHILD + COMB_TOP
+
+
+def comb_pair(ports: str, parent_body: str, moved_body: str, modules: str = "") -> tuple[str, str]:
+    """The combinational move with more ports, the same on both sides, and more logic in each top."""
+    head = f"module parent (input logic [3:0] a, input logic [3:0] b, {ports} output logic [3:0] y);\n"
+    parent = f"{modules}{head}  assign y = (a ^ b) + 4'd1;\n{parent_body}endmodule\n"
+    moved = f"{modules}{COMB_CHILD}{head}  comb_child u_comb (.a(a), .b(b), .y(y));\n{moved_body}endmodule\n"
+    return parent, moved
+
+
+@dataclass(frozen=True)
+class Case:
+    """One run of the tool on its own parent and candidate texts, with u_comb as the moved child."""
+
+    name: str
+    texts: tuple[str, str]
+    status: int
+    words: tuple[str, ...]
+    map_text: str | None = None
+    clock_map: str | None = None
+
+
+TWO_CLOCKS = comb_pair("output logic q, output logic r, output logic z,",
+                       "  always @(posedge a[2]) q <= b[0];\n  always @(posedge a[3]) r <= b[0];\n"
+                       "  assign z = q ^ r;\n",
+                       "  always @(posedge a[2]) q <= b[0];\n  always @(posedge a[3]) r <= b[0];\n"
+                       "  assign z = 1'b0;\n")
+INTERNAL_CLOCK = "  logic q, r;\n  always @(posedge a[2]) q <= b[0];\n  always @(posedge a[3]) r <= b[1];\n" \
+                 "  assign s = q ^ r;\n"
+AND_CHAIN = " & ".join(f"c[{index}]" for index in range(26))
+BOX = "module box #(parameter W = 1) (input wire [W-1:0] i, output wire o);\n  assign o = i[W-1];\nendmodule\n"
+NARROW_BOX = "module nbox #(parameter W = 8) (input wire [W-1:0] i, output wire o);\n  assign o = i[W-1];\nendmodule\n"
+WIDE_BOX = "module wbox #(parameter W = 1) (input wire i, output wire [W-1:0] o);\n  assign o = {W{i}};\nendmodule\n"
+MAP_CHILD = COMB_CHILD.replace("  assign y = (a ^ b) + 4'd1;\n", "  logic [3:0] old, alt;\n"
+                               "  assign old = ~(a ^ b);\n  assign alt = ~old;\n  assign y = alt + 4'd1;\n")
+MAP_PARENT = COMB_PARENT.replace("  assign y = (a ^ b) + 4'd1;\n",
+                                 "  logic [3:0] old;\n  assign old = a ^ b;\n  assign y = old + 4'd1;\n")
+
+#: The cases a reviewer showed proving although the hardware changed; each must now be refused or not proven.
+CASES = (
+    Case("two independent clocks", TWO_CLOCKS, 2, ("unsupported: multiple clocks", "a[2]", "a[3]")),
+    Case("two independent clocks under a clock map", TWO_CLOCKS, 1, ("NOT PROVEN", "z"),
+         clock_map="a[2] a[2]\na[3] a[3]\n"),
+    Case("a first edge seen through two registers", comb_pair(
+        "output logic q, output logic z,", "  always @(posedge a[2]) q <= 1'b0;\n  always @(posedge a[2]) z <= q;\n",
+        "  always @(posedge a[2]) q <= 1'b0;\n  always @(posedge a[2]) z <= 1'b0;\n"), 1, ("NOT PROVEN", "z[0] (D)")),
+    Case("a register clocked by another register", comb_pair(
+        "output logic s, output logic z,", INTERNAL_CLOCK + "  always @(posedge q) z <= a[1];\n",
+        INTERNAL_CLOCK + "  always @(posedge r) z <= a[1];\n"), 2, ("unsupported clock", "register")),
+    Case("a clock under 26 AND gates", comb_pair(
+        "input logic [25:0] c, output logic z,", f"  wire g = a[0] & {AND_CHAIN};\n  always @(posedge g) z <= a[1];\n",
+        f"  wire g = b[0] & {AND_CHAIN};\n  always @(posedge g) z <= a[1];\n"), 2, ("unsupported clock",)),
+    Case("a clock alias replaced by a second register", comb_pair(
+        "output logic z,", "  logic q, qa;\n  always @(posedge a[2]) q <= b[0];\n  assign qa = q;\n"
+        "  always @(posedge qa) z <= a[1];\n",
+        "  logic q, qa;\n  always @(posedge a[2]) q <= b[0];\n  always @(posedge a[2]) qa <= b[0];\n"
+        "  always @(posedge qa) z <= a[1];\n"), 2, ("unsupported clock",)),
+    Case("a high input bit of a widened black box changed", comb_pair(
+        "output logic z,", "  box #(.W(4)) u (.i(a), .o(z));\n", "  box #(.W(4)) u (.i(a ^ 4'd8), .o(z));\n", BOX),
+        1, ("NOT PROVEN", "u.i[3]")),
+    Case("an input bit of a narrowed black box changed", comb_pair(
+        "output logic z,", "  nbox #(.W(2)) u (.i(a[1:0]), .o(z));\n",
+        "  nbox #(.W(2)) u (.i(a[1:0] ^ 2'd2), .o(z));\n", NARROW_BOX), 1, ("NOT PROVEN", "u.i[1]")),
+    Case("a high output bit of a widened black box used differently", comb_pair(
+        "output logic z,", "  logic [3:0] w4;\n  wbox #(.W(4)) v (.i(a[0]), .o(w4));\n  assign z = w4[3];\n",
+        "  logic [3:0] w4;\n  wbox #(.W(4)) v (.i(a[0]), .o(w4));\n  assign z = ~w4[3];\n", WIDE_BOX),
+        1, ("NOT PROVEN", "z")),
+    Case("a reviewed map that sends a derived name to another signal",
+         (MAP_PARENT, MAP_CHILD + COMB_TOP), 2,
+         ("pairs old with u_comb.alt, but the move derives u_comb.old",), map_text="old u_comb.alt\n"),
+)
+
+
+def run_case(directory: Path, case: Case) -> tuple[int, str]:
+    """Write one case's two sides and run the tool on them; its exit status and output."""
+    work = directory / case.name.replace(" ", "_").replace(",", "")
+    work.mkdir()
+    for name, text in zip(("parent", "moved"), case.texts):
+        (work / f"{name}.sv").write_text(text)
+    argv = [sys.executable, str(TOOL), "--gold", str(record(work, work / "parent.sv")),
+            "--gate", str(record(work, work / "moved.sv")), "--child", "comb_child", "--instance", "u_comb",
+            "--work", str(work / "work")]
+    return run_tool(argv, work, case)
 
 
 def stateless_arm(arms: Arms, scratch: Path) -> None:
@@ -177,19 +272,21 @@ def stateless_arm(arms: Arms, scratch: Path) -> None:
             "--work", str(work / "work")]
     result = subprocess.run(argv, capture_output=True, text=True, check=False)
     output = result.stdout + result.stderr
-    arms.check("a move with no register is proven, its defect planted on a cell output",
-               result.returncode == 0 and "planted defect refused" in output and "-port Q" not in output,
-               f"exit {result.returncode}\n{output}")
+    arms.check("a move with no register is proven, its defect planted on an output of a moved cell",
+               result.returncode == 0 and "planted defect refused (output Y[0] of $" in output
+               and "u_comb." in output and "unproven y[" in output, f"exit {result.returncode}\n{output}")
 
 
 def tool_arms(arms: Arms) -> None:
-    """Every variant through the tool, eight at a time."""
+    """Every variant and case through the tool, eight at a time."""
     if not arms.needs("equivalence runs", "sv2v", "yosys"):
         return
     with tempfile.TemporaryDirectory(prefix="region_equiv_selftest.") as scratch:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(lambda v: run_variant(Path(scratch), v), VARIANTS))
-        for variant, (status, output) in zip(VARIANTS, results):
+            jobs = [pool.submit(run_variant, Path(scratch), v) for v in VARIANTS]
+            jobs += [pool.submit(run_case, Path(scratch), c) for c in CASES]
+            results = [job.result() for job in jobs]
+        for variant, (status, output) in zip(VARIANTS + CASES, results):
             ok = status == variant.status and all(word in output for word in variant.words)
             arms.check(f"{variant.name}: exit {variant.status}, names {', '.join(variant.words)}", ok,
                        f"exit {status}\n{output}")
@@ -253,7 +350,7 @@ def map_arms(arms: Arms) -> None:
     arms.check("reviewed map: a dropped row, a port and a name outside the instance are each refused",
                all(any(word in problem for problem in problems) for word in expected), "\n".join(problems))
     try:
-        region_equiv.kept_text("module a;\nendmodule\n", ("a", "b"), "gate")
+        region_equiv.check_kept("module a;\nendmodule\n", ("a", "b"), "gate")
         arms.check("a kept module missing from the sv2v output is refused", False, "accepted")
     except region_equiv.Refused:
         arms.check("a kept module missing from the sv2v output is refused", True)
