@@ -2914,11 +2914,15 @@ self-test runs each scope step on a docs-only push and judges every job
 condition of the four workflows.
 
 `act` replays the commit's own workflows, not the runner's. So before any
-receipt, the runner refuses a commit whose scope steps differ from its own, or
-that has a job condition the runner has not judged. A commit from before the
-whole-tree push scope is therefore refused rather than replayed with fewer
-jobs, and so is a retry or bisect step across a later change to a scope step
-or a job condition. `act` 0.2.89 selects workflows by event name
+receipt, the runner refuses a commit unless every file under
+`.github/workflows/` is byte-identical to the reviewed set, and no other file
+is there. The reviewed set is `BRANCH_WORKFLOWS` in `scripts/act_ci.py`, part
+of the runner's own pinned bytes, and the self-test proves that it runs every
+job in a branch replay. `scripts/generate_ci_evidence_pins.py` writes the set
+from the tree. Its `--check` gate fails a change that edits a workflow without
+regenerating it. A commit with other workflow bytes is out of scope for a
+branch run. That includes a commit from before the whole-tree push scope, and
+a retry or bisect step across any later workflow change. `act` 0.2.89 selects workflows by event name
 and does not apply `branches` filters. Moves of the tip while the run is in
 progress are normal during a batch, and they change nothing the run tested.
 
