@@ -1836,19 +1836,21 @@ def _arms_hosted_rule_spellings(arm):
 def _arms_hosted_rule_elsewhere(arm):
     """Away from the rule files the sentences are text like any other."""
     hosted = [s for s in HOSTED_RULE if HOSTED_RULE_TERM in s]
+    # The code fixtures sit outside the firmware's tree: the firmware boundary
+    # pre-gate reads any program that names that tree as one of its builders.
     for number, sentence in enumerate(hosted):
         for destination, text, needle in (
                 ("docs/other.md", sentence, "docs/other.md:1: [T]"),
                 ("docs/REQUIREMENTS.md", sentence, "docs/REQUIREMENTS.md:1: [T]"),
-                ("sw/firmware/ctrl/plat/host.c", f"/* {sentence} */",
-                 "sw/firmware/ctrl/plat/host.c:1: [T]"),
+                ("sw/control/plat/host.c", f"/* {sentence} */",
+                 "sw/control/plat/host.c:1: [T]"),
                 (PRODUCT_DOCS[0], sentence, "[P] protected product document")):
             arm(f"hosted-rule-elsewhere-{number}-{destination}",
                 lambda r, p=destination, t=text: _write(r, p, t + "\n"),
                 True, needle)
     # A path token, whatever separates it, is the target-os-tree class. The
     # token matcher leaves a word that merely embeds it, as for every class.
-    for path, expect_hit in (("sw/firmware/ctrl/plat/linux/uio.c", True),
+    for path, expect_hit in (("sw/control/plat/linux/uio.c", True),
                              ("sw/milan-linux/README.clean", True),
                              ("sw/ctrl_linux_host.c", True),
                              ("docs/nonlinuxhost/README.clean", False)):
