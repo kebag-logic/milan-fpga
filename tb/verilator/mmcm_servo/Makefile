@@ -16,6 +16,7 @@
 #   make        - run unit, rails, step, policy-slew and phase-runner harnesses
 #   make slew-mutants - run the explicit policy-slew mutation campaign
 #   make ps-seam-plants - run the phase-runner seam's planted defects
+#   make ps-seam-record - write PS1's seam edges as the record (before the move only)
 #   make trace STEP_NS=<n> - the #539 reproduction record: one n ns step at
 #                 mid-window, integrator and written rate traced per window
 #                 (sim_phc_step.cpp names the slew and talker-step traces)
@@ -53,7 +54,7 @@ UNIT_G = -GTICK_CYC_P=3072 -GWIN_LOG2_P=5 "-GNOM_WIN_NS_P=64'd4000000" \
          -GLOCK_THR_P=8192
 
 .PHONY: all run unit-build trace phc_step_build slew slew-mutants mutants clean \
-        ps-seam ps-seam-build ps-seam-plants
+        ps-seam ps-seam-build ps-seam-record ps-seam-plants
 all: run
 
 # the step harness reads integ_r / u_cmd_r / ew_r / pp_seq_r / pp_run_r, so it
@@ -96,7 +97,12 @@ ps-seam-build:
 
 ps-seam: ps-seam-build
 	@echo "======================================================================"
-	./$(PS_SEAM_MDIR)/Vps_seam
+	./$(PS_SEAM_MDIR)/Vps_seam +ps1_expect=ps_seam_ps1.txt
+
+# write PS1's seam edges as the new record: only before the runner moves,
+# never in the change that moves it (README)
+ps-seam-record: ps-seam-build
+	./$(PS_SEAM_MDIR)/Vps_seam +ps1_record=ps_seam_ps1.txt
 
 ps-seam-plants:
 	python3 ps_seam_plants.py
