@@ -12,17 +12,21 @@ no bench lists them by hand and none can be forgotten when a port is added.
 How it works. Verilator declares the ports of the top in the PORTS section of
 `obj_dir/V<top>.h`: one macro per scalar or wide port (`VL_OUT8(&name,msb,lsb);`,
 `VL_OUT16`, `VL_OUT`, `VL_OUT64`, `VL_OUTW(&name,msb,lsb,words);`, the
-`VL_INOUT` and `VL_IN` forms) and a `VlUnpacked<...> &name;` reference per
-unpacked-array port. Every output, inout and unpacked port, in declaration
-order, becomes one `digest.fold(model.name)` in `fold_outputs()`, which ends
-with `digest.end_sample()`. The header gives no direction for an unpacked port,
-so it is folded either way; folding an input costs nothing, since both runs
-drive it alike. A line of the section this script does not recognise is
-refused, so no port can be left out unnoticed.
+`VL_INOUT` and `VL_IN` forms). Every output and inout, in declaration order,
+becomes one `digest.fold(model.name)` in `fold_outputs()`, which ends with
+`digest.end_sample()`.
+
+The script fails closed. An unpacked-array port is declared as a bare
+`VlUnpacked<...> &name;` reference, which gives no direction, so whether it is
+an output cannot be known from the header: such a top is refused (pack the
+array, or digest a wrapper that does). A top with no output is refused, since
+a digest of nothing is equal for every design. A line of the section this
+script does not recognise is refused, so no port can be left out unnoticed.
 
 The sampling contract. The bench calls `fold_outputs()` after every `eval()`
-that follows a clock edge, of any clock it drives; a bench with several clocks
-therefore samples every domain. The two runs compared are the same bench on
+that follows a clock edge, rising and falling, of any clock it drives; a bench
+with several clocks therefore samples every domain, and an output that only
+moves while a clock is low is still seen. The two runs compared are the same bench on
 two trees, so they sample at the same points. A bench must exit 0: a digest
 printed by a run that then fails is not evidence.
 
@@ -37,8 +41,9 @@ Usage:
     python3 scripts/output_digest.py --selftest
 
 Exit 0 = header written, or the digests equal (or self-test passed); 1 = the
-digests differ, or the self-test failed; 2 = the header declares no output or
-a port line this script does not know, or a log has no usable digest.
+digests differ, or the self-test failed; 2 = the header declares no output, an
+unpacked-array port or a port line this script does not know, or a log has no
+usable digest.
 """
 
 from __future__ import annotations
@@ -63,7 +68,7 @@ from proof_selftest import Arms  # noqa: E402
 PORTS_SECTION = re.compile(r"^\s*// PORTS\n(.*?)^\s*// [A-Z]+\n", re.M | re.S)
 #: A scalar or wide port; group 1 is its direction, group 2 its name.
 MACRO_PORT = re.compile(r"^\s*VL_(OUT|INOUT|IN)(?:8|16|64|W)?\(&(\w+),[\d,]+\);$")
-#: An unpacked-array port, whose direction the header does not give.
+#: An unpacked-array port, whose direction the header does not give: refused.
 UNPACKED_PORT = re.compile(r"^\s*::VlUnpacked<.*>\s*&(\w+);$")
 #: The model class a Verilated header declares.
 MODEL = re.compile(r"^class\s+(?:alignas\(\w+\)\s+)?(V\w+)\s+(?:VL_NOT_FINAL\s+)?(?:final\s+)?:", re.M)
@@ -76,7 +81,7 @@ class Unknown(ValueError):
 
 
 def ports(header: str) -> list[tuple[str, str]]:
-    """Every port of the PORTS section as (direction, name); an unpacked port's direction is "unpacked"."""
+    """Every port of the PORTS section as (direction, name); refuses an unpacked-array port."""
     section = PORTS_SECTION.search(header)
     if not section:
         raise Unknown("no PORTS section in the header")
@@ -85,14 +90,16 @@ def ports(header: str) -> list[tuple[str, str]]:
         if not line.strip() or line.strip().startswith("//"):
             continue
         macro, unpacked = MACRO_PORT.match(line), UNPACKED_PORT.match(line)
-        if not (macro or unpacked):
+        if unpacked:
+            raise Unknown(f"unsupported: unpacked-array port {unpacked.group(1)}; the header gives no direction")
+        if not macro:
             raise Unknown(f"port declaration not understood: {line.strip()}")
-        found.append(macro.groups() if macro else ("unpacked", unpacked.group(1)))
+        found.append(macro.groups())
     return found
 
 
 def outputs(header: str) -> list[str]:
-    """The ports to fold: outputs, inouts and unpacked ports, in declaration order."""
+    """The ports to fold: outputs and inouts, in declaration order."""
     return [name for direction, name in ports(header) if direction != "IN"]
 
 
@@ -190,9 +197,11 @@ def main() -> int:
     return generate(args.header, args.output)
 
 
-#: The self-test's top: a counter, an event output, a wide output and an unpacked array.
+#: The self-test's top: a counter, an event output, a wide output, a packed array, and an output that
+#: only moves while the clock is low.
 DESIGN = """module dig_top (input logic clk, input logic rst_n, output logic [3:0] count_o,
-                output logic event_o, output logic [69:0] wide_o, output logic [7:0] lane_o [3]);
+                output logic event_o, output logic [69:0] wide_o, output logic [2:0][7:0] lane_o,
+                output logic low_o);
   logic [3:0] count_r;
   always_ff @(posedge clk) begin : count_step
     if (!rst_n) count_r <= 4'd0;
@@ -207,6 +216,7 @@ DESIGN = """module dig_top (input logic clk, input logic rst_n, output logic [3:
   assign lane_o[0] = 8'(count_r);
   assign lane_o[1] = 8'h11;
   assign lane_o[2] = (count_r == 4'd5) ? 8'h55 : 8'h00;
+  assign low_o = clk ? 1'b0 : (count_r == 4'd7);
 endmodule
 """
 #: The same behaviour with the counter moved into a child: the digest must not change.
@@ -227,7 +237,8 @@ endmodule
 #: Planted defects, each visible on one output only.
 DEFECTS = (
     ("an event one edge early", DESIGN.replace("(count_r == 4'd9)", "(count_r == 4'd8)")),
-    ("a change in the last element of an unpacked output only", DESIGN.replace("8'h55", "8'h56")),
+    ("a change in the last element of a packed-array output only", DESIGN.replace("8'h55", "8'h56")),
+    ("a pulse seen only after a falling edge", DESIGN.replace("(count_r == 4'd7)", "(count_r == 4'd6)")),
     ("a change in the high word of a wide output only", DESIGN.replace("{count_r, 62'd0", "{~count_r, 62'd0")),
 )
 BENCH = """#include "Vdig_top.h"
@@ -240,6 +251,7 @@ int main() {
     for (int cycle = 0; cycle < 40; ++cycle) {
         model.clk = 0;
         model.eval();
+        fold_outputs(digest, model);
         model.clk = 1;
         model.eval();
         fold_outputs(digest, model);
@@ -283,7 +295,6 @@ HEADER = """class alignas(VL_CACHE_LINE_BYTES) Vt VL_NOT_FINAL : public Verilate
     VL_OUT64(&d,40,0);
     VL_OUTW(&e,99,0,4);
     VL_INOUT8(&f,0,0);
-    ::VlUnpacked<::CData/*7:0*/, 3> &g;
     VL_IN(&h,31,0);
 
     // CELLS
@@ -292,7 +303,9 @@ HEADER = """class alignas(VL_CACHE_LINE_BYTES) Vt VL_NOT_FINAL : public Verilate
 
 def parse_arms(arms: Arms) -> None:
     """The header and log readers, without any tool."""
-    arms.check("every output, inout and unpacked form is found, inputs are not", outputs(HEADER) == list("abcdefg"))
+    arms.check("every output and inout form is found, inputs are not", outputs(HEADER) == list("abcdef"))
+    unpacked = HEADER.replace("    VL_IN(&h,31,0);", "    ::VlUnpacked<::CData/*7:0*/, 3> &g;\n    VL_IN(&h,31,0);")
+    arms.check("a header with an unpacked-array port is refused", generate_refuses(unpacked))
     try:
         outputs(HEADER.replace("VL_OUT16(&b,9,0);", "VL_OUTX(b);"))
         arms.check("a port line in an unknown form is refused", False, "accepted")
@@ -326,15 +339,49 @@ def selftest(require_tools: bool = False) -> int:
     runs += [(name, design, 0) for name, design in DEFECTS]
     with tempfile.TemporaryDirectory(prefix="output_digest_selftest.") as scratch:
         with ThreadPoolExecutor(max_workers=6) as pool:
+            refusals = pool.map(lambda case: _verilated_refuses(Path(scratch) / f"refuse{case[0]}", case[1]),
+                                enumerate(ARRAY_TOPS))
             lines = list(pool.map(lambda run: _digest_of(Path(scratch) / f"run{run[0]}", run[1], run[2]),
                                   [(index, design, status) for index, (_, design, status) in enumerate(runs)]))
+            for source, refused in zip(ARRAY_TOPS, list(refusals)):
+                arms.check(f"Verilated `{source.split(';')[0]}` is refused, exit 2", refused)
     parent, moved, failing = lines[:3]
-    arms.check("the digest line is printed over 40 samples", parent.endswith("over 40 samples"), parent)
+    value = _exact_digest(parent)
+    arms.check(f"the digest line is printed over {SAMPLES} samples, both edges", value is not None, parent)
     arms.check("moving the counter into a child leaves the digest unchanged", parent == moved, f"{parent} / {moved}")
     arms.check("a bench that prints its digest and then fails gives no digest", failing == "bench exited 3", failing)
     for (name, _), line in zip(DEFECTS, lines[3:]):
-        arms.check(f"{name} changes the digest", line != parent and "over 40" in line, f"{parent} / {line}")
+        mutant = _exact_digest(line)
+        arms.check(f"{name} changes the digest, over {SAMPLES} samples",
+                   value is not None and mutant is not None and mutant != value, f"{parent} / {line}")
     return arms.report()
+
+
+#: Samples of the self-test bench: 40 cycles, each folded after its falling and its rising edge.
+SAMPLES = 80
+#: Astra's array-only tops: an input-only array and an output-only array, both refused.
+ARRAY_TOPS = ("module inp(input logic [7:0] a[4]); endmodule\n",
+              "module outp(output logic [7:0] a[4]); assign a[0] = 8'h1; assign a[1] = 8'h2; assign a[2] = 8'h3; "
+              "assign a[3] = 8'h4; endmodule\n")
+
+
+def _exact_digest(line: str) -> str | None:
+    """The digest value of a bench's whole output when it is one digest line over SAMPLES samples, else None."""
+    found = DIGEST_LINE.fullmatch(line)
+    return found.group(2) if found and found.group(1) == "dig_top" and int(found.group(3)) == SAMPLES else None
+
+
+def _verilated_refuses(work: Path, source: str) -> bool:
+    """Verilate a top and generate its fold: True when the generator refuses with exit 2."""
+    work.mkdir()
+    top = re.match(r"module (\w+)", source).group(1)
+    (work / f"{top}.sv").write_text(source)
+    build = subprocess.run(["verilator", "--cc", f"{top}.sv", "--top-module", top, "-Mdir", "obj"],
+                           cwd=work, capture_output=True, text=True, check=False)
+    if build.returncode != 0:
+        return False
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        return generate(work / "obj" / f"V{top}.h", work / "obj" / f"V{top}_outputs.hpp") == 2
 
 
 def generate_refuses(header_text: str) -> bool:

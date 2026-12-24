@@ -30,7 +30,7 @@
 //     #include "proof_hooks.hpp"
 //     #include "Vtop_outputs.hpp"         // fold_outputs(), generated
 //     milan::tb::OutputDigest digest;
-//     ... after each rising clock edge's eval():  fold_outputs(digest, *model);
+//     ... after the eval() of every clock edge, rising and falling:  fold_outputs(digest, *model);
 //     ... at the end:  digest.print("top");  milan::tb::write_coverage();
 //
 // The digest line reads `output digest top: 0x<16 hex digits> over <n> samples`.
