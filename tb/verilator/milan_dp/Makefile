@@ -1080,9 +1080,11 @@ exec-qseam8:
 
 # The plane-on leg: the shipping shape elaborated as the gptp leg is (the plane
 # on, the fabric clock compressed to 2 MHz so the plane's boot fits, the PHC at
-# 8 ns), for what needs a grandmaster: the plane's first publication is one
-# grandmaster change (the station is its own from boot), so GET_AS_PATH, the
-# two GSI change pulses and the AVB_INTERFACE event's grandmaster term all move.
+# 8 ns), for what needs a grandmaster that changes. The station's own one from
+# boot is an acquisition, which the datapath does not count. So a peer on the
+# link (qseam_gptp_peer.hpp) wins once the port is asCapable, and its
+# grandmaster is the change GET_AS_PATH, the two GSI change pulses and the
+# AVB_INTERFACE event's grandmaster term are graded across.
 QSEAMGM_MDIR ?= obj_qseamgm
 build-qseamgm: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAMGM_MDIR),Vmilan_dp_qseamgm,$(GPTP_ON_VFLAGS) \

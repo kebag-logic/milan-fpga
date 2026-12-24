@@ -111,7 +111,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #858 ENTITY available_index (the AIDX section of obj_notify)](#the-858-entity-available_index-the-aidx-section-of-obj_notify)** -- READ_DESCRIPTOR(ENTITY)'s available_index against the last ENTITY_AVAILABLE on the wire, through advertisements, a departure and a re-enable, with its four planted arms
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
 - **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its twenty-eight planted defects and its make -j8 gate from a clean tree
-- **[The answer windows at their seam (obj_qseam, obj_qseam8)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, a grandmaster change with the gPTP plane on, the window digest a move compares, and seventy planted defects
+- **[The answer windows at their seam (obj_qseam, obj_qseam8, obj_qseamgm)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8-obj_qseamgm)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, a grandmaster change with the gPTP plane on, the window digest a move compares, and eighty planted defects
 - **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, fifteen plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
 - **[The split image's audio maps on the render store (obj_twin_maps, #923)](#the-split-images-audio-maps-on-the-render-store-obj_twin_maps-923)** -- The platform firmware's ADD and REMOVE_AUDIO_MAPPINGS on the render map store through the EDIT window, the format verdict that follows them, a saved map restored at the next boot, and the planted defect #923 found
@@ -1262,15 +1262,15 @@ firmware.
 that simulation; the split leg writes only the station MAC through it, for
 the `[TX]` checks.
 
-## The answer windows at their seam (`obj_qseam`, `obj_qseam8`)
+## The answer windows at their seam (`obj_qseam`, `obj_qseam8`, `obj_qseamgm`)
 
 **Level: Developer · Characterisation bench · the control windows, clock by clock**
 
 `make qseam` builds `sim_query_seam.cpp` on `milan_datapath` itself, in the
 split placement (`CTRL_SPLIT_P = 1`), at the shipping AX7101 shape and at the
-8x8 shape, and once more at the shipping shape with the gPTP plane on. In that placement the four control windows are plain ports, so the
-bench drives them directly. The answer logic behind them is the same RTL in
-both placements.
+8x8 shape, and once more at the shipping shape with the gPTP plane on. In that
+placement the four control windows are plain ports, so the bench drives them
+directly. The answer logic behind them is the same RTL in both placements.
 
 The bench records how the unchanged datapath answers. A later pull request
 that moves one of these services into its own module shows the same answers
@@ -1321,26 +1321,36 @@ and changes them in the same pull request.
 
 ### The plane-on leg (`obj_qseamgm`)
 
-GET_AS_PATH, the two GSI change pulses and the AVB_INTERFACE event's
-grandmaster term only move when the grandmaster does. With the plane off there
-is none, so `obj_qseamgm` is elaborated as the `gptp` leg is: the plane on,
-the fabric clock compressed to 2 MHz so its timers fit, and the PHC at 8 ns
-per cycle. It runs the `[GM]` section alone.
+GET_AS_PATH needs a grandmaster, and the AVB_INTERFACE event's grandmaster
+term needs one that changes. With the plane off there is none, so
+`obj_qseamgm` is elaborated as the `gptp` leg is: the plane on, the fabric
+clock compressed to 2 MHz so its timers fit, and the PHC at 8 ns per cycle. It
+runs the `[GM]` section alone. The two GSI change pulses move on more than the
+grandmaster: the GET_AVB_INFO one also on asCapable, the pdelay and the
+domain, the GET_AS_PATH one on any change of the served path. The leg grades
+both across a grandmaster change.
 
-The station is its own grandmaster from boot (FPGA-gPTP #82). The datapath
-counts that first publication as an acquisition, not a change, and it lands
-two clocks after reset, before any gather can be open. So the leg puts a peer
-on the link ([`qseam_gptp_peer.hpp`](qseam_gptp_peer.hpp)), cut down from
+The station is its own grandmaster from boot (FPGA-gPTP #82), two clocks
+after reset. That is an acquisition, and the datapath does not count it: its
+grandmaster detector needs a grandmaster before. So a change needs a second
+one, and the leg puts a peer on the link
+([`qseam_gptp_peer.hpp`](qseam_gptp_peer.hpp)), cut down from
 `sim_gmstep.cpp`'s. It stands in for the MAC's launch observer, and it answers
 every Pdelay_Req until the port is asCapable. Then it announces a grandmaster
-with a better priority1.
+with a better priority1, and that grandmaster's win is the change.
+
+A timeline hook records the served grandmaster (`o_ctl_gm_id`, the split
+output beside the windows) and every change output on every clock from reset.
+So the pulses and the event are timed against the grandmaster's move, not
+against each other, and a second move or a stray event anywhere in the run is
+seen.
 
 | Check | What it holds |
 |---|---|
-| from boot | GET_AVB_INFO and GET_AS_PATH serve the station as grandmaster, a path of one |
-| the change | each change pulse fires once, both on the same clock, and one AVB_INTERFACE event follows two clocks later |
-| across it | a gather whose count beat came before the change still serves the entry and the grandmaster it captured |
-| after it | fresh captures serve the peer's grandmaster and a path of three, and GPTP_GM_CHANGED has moved by one |
+| from boot | GET_AVB_INFO serves the station as grandmaster, and GET_AS_PATH walks a path of one, then zero. The acquisition is not counted: GPTP_GM_CHANGED reads 0, and the one AVB_INTERFACE event is the link's, a clock before |
+| the change | the served grandmaster moves once, to the peer's. Each change pulse fires once, on that clock, and one AVB_INTERFACE 0 event follows two clocks later, with none for another index |
+| across it | a gather opened on the count before the change, with req held on it through the change, then serves entry 0, the count again and GET_AVB_INFO selector 0 as captured before it, each beat on its clock |
+| after it | an entry asked alone still serves the last captured path. Fresh captures serve the peer's grandmaster and the path entry by entry (grandmaster, peer, station, then zero), each beat on its clock, and GPTP_GM_CHANGED has moved by one |
 
 ### How to modify
 
@@ -1355,43 +1365,55 @@ with a better priority1.
   same pull request, and say why there.
 - The peer: it sends no Sync, because the leg grades the grandmaster's
   identity, not time. A check that needs time needs Sync and Follow_Up as
-  `sim_gmstep.cpp` sends them.
+  `sim_gmstep.cpp` sends them. Without Sync the peer's grandmaster lasts only
+  the station's syncReceiptTimeout (375 ms, 750000 clocks here). The port then
+  ages and the station takes the grandmaster back, a second change, so a check
+  placed later than that sees it. A `static_assert` keeps the graded tail well
+  inside it.
 - A new or renamed check: give it an arm in `query_seam_plants.py`, and name it
   in every arm whose run fails it. The driver refuses a check that no arm
   names, and an arm whose run fails a check it does not name.
 
 ### Impact and check
 
-`make qseam-plants` runs `query_seam_plants.py`. It plants 70 defects in
+`make qseam-plants` runs `query_seam_plants.py`. It plants 80 defects in
 copies of the datapath, each one clock or one field: a window's live match
 removed, a serve stage skipped and every answer zeroed, the word left out of
 the counters match, the judge fixed, the event queue's pending bit and type,
 the link counters, the GET_AVB_INFO capture, and the edit window's verdicts,
 claims, commit, beat detection and stored maps on each port kind. One arm
 runs on the 8x8 only, where the output walk is longer than an input page.
-Seventeen run on the plane-on leg: the port never enabled, the GET_AVB_INFO and
-GET_AS_PATH snapshots never taken, stuck or read live, each change pulse
-missing, doubled or late, the event's grandmaster term, the event late, and
-GPTP_GM_CHANGED counting two.
+Twenty-seven run on the plane-on leg: the port never enabled; the GET_AVB_INFO
+and GET_AS_PATH snapshots never taken, stuck or read live; the path's tail
+lost, every entry the head, the live match blind to the ordinal or the kind,
+and each AS_PATH capture term dropped on its own; the station's first
+grandmaster counted; the served grandmaster stuck at zero or a bit off; each
+change pulse missing, doubled or late; the event's grandmaster term, the
+event late, both pulses and the event late together, and the event on index
+1; and GPTP_GM_CHANGED counting two.
 
 The driver first refuses made-up runs with one extra failure, one missing, a
-miscounted tally, the wrong exit status and an unmoved digest. Then the clean
-builds must pass, and every check the 1x1 and plane-on legs run must be named
-by an arm.
+miscounted tally, the wrong exit status and an unmoved digest. It also refuses
+clean listings that failed a check, were cut short or died before the tally.
+Then each clean leg runs once, listing its checks: it must pass, print a
+digest and list as many checks as it tallies. Every check the 1x1 and
+plane-on legs list must be named by an arm.
 Each arm must exit with the bench's failure status, fail exactly the checks it
 names, and move the digest.
 
 Reverting the pull request that adds the bench removes the two legs. Its first
 commit, the `test_sim_pool.py` inventory of the sidmove, sidmove8 and split
 legs, stands alone and can stay. Reverting the plane-on pull request removes
-`obj_qseamgm`, the peer and its seventeen arms, and leaves the two legs as
+`obj_qseamgm`, the peer and its twenty-seven arms, and leaves the two legs as
 they were: their digests do not change.
 
 The default run is deterministic and starts from zeroed state. Under
 `+verilator+rand+reset+2`, state the datapath does not reset changes some
 answers: the stream input's current format, and so the judge's proposal, and
 a FRAMES_RX quadlet. The counts of distinct answers, and so of checks, change
-with them.
+with them. The plane-on leg can stop at its boot guard (seeds 1 and 7 do):
+GET_AVB_INFO does not serve the station as grandmaster. That is the intended
+loud stop, and the guard prints what it got.
 
 Not held here:
 
@@ -1401,9 +1423,10 @@ Not held here:
 - In `obj_qseam` and `obj_qseam8`, GET_AS_PATH and the two change pulses:
   with the plane off the AS_PATH count is zero and both pulses are tied low.
   `obj_qseamgm` holds them across a grandmaster change.
-- The other GET_AVB_INFO change terms: a domain change (the register file
-  serves domain 0), a pdelay change and asCapable falling. A second hop in
-  the path beyond the peer's.
+- The other GET_AVB_INFO change terms: asCapable moving (its rise raises a
+  pulse while the leg waits for it, which is not graded), a pdelay change and
+  a domain change (the register file serves domain 0). A second hop in the
+  path beyond the peer's.
 
 ## The two-placement simulation (`obj_twin_*`, #665)
 
