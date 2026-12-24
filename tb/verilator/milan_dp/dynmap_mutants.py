@@ -54,18 +54,30 @@ tree, the plant the processor's own d3_mutants.py VOLATILE arms make, and the
 leg is rebuilt against the copy (PP_DIR). Each is caught by its own
 [VOLATILE] check.
 
-Thirteen more guard the [MAPREC] seam checks, which put one stimulus on one
-clock of the record engine before the engine moves out of milan_datapath. Four
-delete a reset term that matters only when a reset lands inside the map
+Nineteen more guard the [MAPREC] seam checks, which put one stimulus on one
+clock of the record engine before the engine moves out of milan_datapath.
+Four delete a reset term that matters only when a reset lands inside the map
 restore: the walk's edit and record requests, its hold of the edit face and
-the edit server's open transaction. The last two show only when the next boot
-runs no map restore to take the face again. One lets the done of a record's write clear a change that names the
-record on the same clock. Three move the restore's per-wait deadline: a byte
-taken on its clock no longer holds it off, or it fires a millisecond early or
-late. Five change what the reboot controller and the backend read of the
-engine during the three failing writes: the tick, the alarm or the pend one
-clock late, a millisecond restarted by a write error, and a failure that rolls
-the maps back.
+the edit server's open transaction. The last two show only when the next
+boot runs no map restore to take the face again. A fifth makes a completed
+restore mark the output record dirty, so that it is rewritten with the same
+bytes. Two let the done of the input record's write drop a change on its
+clock: one that names the input record, and one that names the output
+record. Three move the restore's per-wait deadline: a byte taken on its
+clock no longer holds it off, or it fires a millisecond early or late. Eight
+change what the reboot controller and the backend read of the engine during
+the three failing writes: the tick, the alarm or the pend one clock late,
+the alarm and the pend one clock late together, the alarm dropped on every
+tick, the ticks stopped by the alarm, a millisecond restarted by a write
+error, and a failure that rolls the maps back. The last drops an output
+change on the clock the third failure gives the input record up.
+
+A seam row is caught only when the leg fails EXACTLY the checks
+dynmap_seam_failures.py lists for it, each as often as listed, with the
+tally's failure count equal to the list's length: an extra failure, a
+missing one or a run with no tally refuses the row. So a seam row cannot
+pass on collateral damage. Two of its rows (fourth attempt, no alarm) are
+older rows that the seam checks also name, held to the same rule.
 
 The empty reset is also planted under the two end-to-end checks the ruling
 asks for, each in its own suite: the listener (tb/verilator/milan_dp_render,
@@ -103,6 +115,7 @@ Usage: make -C tb/verilator/milan_dp dynmap-mutants
 Exit 0 = every selected mutant was caught and the clean leg still passes.
 """
 
+import collections
 import concurrent.futures
 import shutil
 import signal
@@ -135,8 +148,9 @@ LEGS = {
                "Vcoherence_dp", ("--quick",), ("ltn_rom.hex", "ucode.hex")),
 }
 sys.path.insert(0, str(HERE / "../../../scripts"))
-from suite_tally import log_reports_failure  # noqa: E402
+from suite_tally import log_reports_failure, scan  # noqa: E402
 import mutant_stage  # noqa: E402
+from dynmap_seam_failures import SEAM_FAILURES, SEAM_TAGS  # noqa: E402
 
 #: at most two mutant elaborations at once, whatever --jobs says: a build is
 #: the larger share of a mutant's memory and of its CPU
@@ -227,6 +241,19 @@ SEAM_LATE_REGS = ("  end : amr_ms_tick\n",
                   "    amr_alarm_late_r <= amr_alarm_r;\n"
                   "    amr_pend_late_r  <= |amr_dirty_r;\n"
                   "  end\n")
+#: the two places a write's outcome updates the dirty bits, keeping every
+#: change of that clock but the record's own: the done of a write, and the
+#: third failure giving the record up; and the end of a completed restore
+SEAM_KEEP = "amr_dirty_r <= (amr_dirty_r | amr_set_w) & ~amr_rmask_w;"
+SEAM_DROP = "amr_dirty_r <= amr_dirty_r & ~amr_rmask_w;"
+SEAM_DONE = ("            if (!amr_taint_r && !amr_set_r_w)\n"
+             f"              {SEAM_KEEP}\n")
+SEAM_GIVE_UP = ("            if (!amr_set_r_w)\n"
+                f"              {SEAM_KEEP}\n"
+                "            amr_alarm_r <= 1'b1;\n")
+SEAM_RESTORED = ("              amr_own_r     <= 1'b0;\n"
+                 "              amr_rs_hold_r <= 1'b0;\n"
+                 "              amr_st_r      <= AS_SVC;\n")
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
 #  or a tuple of checks that must all fail)
@@ -282,8 +309,7 @@ MUTATIONS = [
      "[MAPREC] empty: the write waited out the 500 ms first-dirty window"),
     ("dynmap", "the restore refuses every framed record",
      [("              || amr_malformed_r || amr_refuse_r) begin", "              || 1'b1) begin")],
-     ("[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings",
-      "[MAPREC] reset inside the restore, the input record's read: SPI 0: number_of_mappings")),
+     "[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings"),
     ("dynmap", "the restore ignores the record's crc16",
      [("(amr_hcrc_r != amr_crc_r)", "1'b0")],
      "[MAPREC] torn input record: SPI 0: number_of_mappings"),
@@ -319,9 +345,7 @@ MUTATIONS = [
     ("dynmap", "a restore write counts as a change",
      [("  assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w && !amr_own_r",
        "  assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w")],
-     ("[MAPREC] saved: the restore itself writes no record",
-      "[MAPREC] reset inside the restore, a reset set coming down: no record is dirty, pending or written",
-      "[MAPREC] reset inside the restore, the output record's request: no record is dirty, pending or written")),
+     "[MAPREC] saved: the restore itself writes no record"),
     ("dynmap", "a change after the latch does not taint the write",
      [("      if (amr_set_r_w) amr_taint_r <= 1'b1;\n", "")],
      "[MAPREC] taint: the window ends on the final list"),
@@ -488,14 +512,15 @@ MUTATIONS = [
     # ---- the seam checks: one stimulus on one clock of the record engine
     ("dynmap", "the walk's edit request survives a reset",
      [("      amr_ed_req_r    <= 1'b0;\n", "")],
-     ("[MAPREC] reset inside the restore, a reset set coming down: PP_STAT fail 0",
-      "[MAPREC] reset inside the restore, the input record's ADD: PP_STAT fail 0")),
+     ("[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0",
+      "[MAPREC] reset inside the restore, the input record's ADD requested: PP_STAT fail 0")),
     ("dynmap", "the walk's record request survives a reset",
      [("      amr_req_r       <= 1'b0;\n", "")],
-     "[MAPREC] reset inside the restore, the output record's request: PP_STAT fail 0"),
+     "[MAPREC] reset inside the restore, the output record's request, not yet granted: PP_STAT fail 0"),
     ("dynmap", "the walk keeps the edit face across a reset",
      [("      amr_own_r       <= 1'b0;\n", "")],
-     "[MAPREC] reset inside the restore, then a boot with no map restore: a controller's REMOVE is SUCCESS"),
+     ("[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face",
+      "[MAPREC] reset inside the restore, then a boot with no map restore: a controller's REMOVE is SUCCESS")),
     ("dynmap", "the edit server's open transaction survives a reset",
      [("\n      amap_edit_txn_active_r <= 1'b0;\n", "\n")],
      "[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input store"),
@@ -504,13 +529,13 @@ MUTATIONS = [
      "[MAPREC] edit at write completion: the window ends on the saved list after every try"),
     ("dynmap", "a byte on the deadline's clock does not hold the deadline off",
      [("  wire amr_expire_w = amr_waiting_w && !amr_prog_w\n", "  wire amr_expire_w = amr_waiting_w\n")],
-     "[MAPREC] expiry at the last lane, on the deadline clock: SPI 0: number_of_mappings"),
+     "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings"),
     ("dynmap", "the restore's wait expires a millisecond early",
      [(SEAM_WAIT, SEAM_WAIT.replace(") > (", ") >= ("))],
-     "[MAPREC] expiry at the last lane, on the deadline clock: SPI 0: number_of_mappings"),
+     "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings"),
     ("dynmap", "the restore's wait expires a millisecond late",
      [(SEAM_WAIT, SEAM_WAIT.replace("AMR_RS_TMO_MS_P :", "AMR_RS_TMO_MS_P + 1 :"))],
-     "[MAPREC] expiry at the last lane, one clock late: SPI 0: number_of_mappings"),
+     "[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings"),
     ("dynmap", "the reboot controller's tick is one clock late",
      [SEAM_LATE_REGS, ("      .ms_tick_i       (amr_tick_r),", "      .ms_tick_i       (amr_tick_late_r),")],
      "[MAPREC] failing writes, clock by clock: the reboot controller's tick is the writer's millisecond"),
@@ -523,10 +548,31 @@ MUTATIONS = [
     ("dynmap", "a write error restarts the millisecond",
      [("      amr_ms_r   <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) ? '0",
        "      amr_ms_r   <= ((32'(amr_ms_r) == AMR_MS_CYC_P - 1) || mrec_err_w) ? '0")],
-     "[MAPREC] failing writes, clock by clock: one tick every millisecond, never moved by a failure"),
+     "[MAPREC] failing writes, clock by clock: one tick every millisecond to the end, never moved by a failure"),
     ("dynmap", "a failed write rolls the maps back",
      [("            amr_alarm_r <= 1'b1;\n", "            amr_alarm_r <= 1'b1;\n            amr_rb_r    <= 1'b1;\n")],
      "[MAPREC] failing writes, clock by clock: the maps hold the REMOVE through the three failures"),
+    # ---- the seam checks, round 2: each caught by exactly its listed failures
+    ("dynmap", "the done drops another record's change on its clock",
+     [(SEAM_DONE, SEAM_DONE.replace(SEAM_KEEP, SEAM_DROP))],
+     "[MAPREC] edit at write completion, an output change: the window ends on both new lists"),
+    ("dynmap", "the give-up drops another record's change on its clock",
+     [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace(SEAM_KEEP, SEAM_DROP))],
+     "[MAPREC] a change on the give-up clock: the output record holds the new list"),
+    ("dynmap", "a completed restore marks the output record dirty",
+     [(SEAM_RESTORED, SEAM_RESTORED + "              amr_dirty_r   <= amr_dirty_r | (AMR_NR_C'(1) << AMR_NI_C);\n")],
+     "[MAPREC] reset inside the restore, the input record's read, a burst in flight: no record is dirty"),
+    ("dynmap", "the alarm and the pend reach the backend one clock late together",
+     [SEAM_LATE_REGS, ("      .amap_unflushed_i  (|amr_dirty_r),", "      .amap_unflushed_i  (amr_pend_late_r),"),
+      ("      .amap_alarm_i      (amr_alarm_r),", "      .amap_alarm_i      (amr_alarm_late_r),")],
+     "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error"),
+    ("dynmap", "the alarm drops at every tick",
+     [("      .amap_alarm_i      (amr_alarm_r),", "      .amap_alarm_i      (amr_alarm_r && !amr_tick_r),")],
+     "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error"),
+    ("dynmap", "the ticks stop once the alarm is up",
+     [("      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
+       "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) && !amr_alarm_r;")],
+     "[MAPREC] failing writes, clock by clock: one tick every millisecond to the end"),
 ]
 
 
@@ -581,9 +627,36 @@ def run_leg(leg: str, exe: Path) -> tuple[int, str]:
     return out.returncode, out.stdout + out.stderr
 
 
-def verdict(rc: int, out: str, must_fail: str | tuple[str, ...] | None) -> str:
+def failed_checks(out: str) -> collections.Counter:
+    """Each `[FAIL]` line's check, the text before its got/exp values, with
+    how many times it failed."""
+    names: collections.Counter = collections.Counter()
+    for line in out.splitlines():
+        text = line.strip()
+        if text.startswith("[FAIL] "):
+            names[text[len("[FAIL] "):].split(" got=", 1)[0].rstrip()] += 1
+    return names
+
+
+def exact_verdict(out: str, listed: tuple[str, ...]) -> str:
+    """'caught' when the run failed exactly the `listed` checks, each as often
+    as listed, under a tally that counts as many failures; else what differs."""
+    want = collections.Counter(listed)
+    got = failed_checks(out)
+    failures = scan(out)[1]
+    if got == want and failures == len(listed):
+        return "caught"
+    missing = sorted((want - got).elements())
+    extra = sorted((got - want).elements())
+    return (f"failed, but not exactly its listed checks: the tally counts {failures} of "
+            f"{len(listed)}; missing {missing}; extra {extra}")
+
+
+def verdict(rc: int, out: str, must_fail: str | tuple[str, ...] | None,
+            listed: tuple[str, ...] | None = None) -> str:
     """'pass', 'caught', or why the run is not evidence. Every named check
-    must be among the failures."""
+    must be among the failures; a row with `listed` failures (a seam row)
+    must fail exactly those."""
     reason, failed = log_reports_failure(out)
     if rc == 0 and not failed:
         return "pass"
@@ -595,7 +668,7 @@ def verdict(rc: int, out: str, must_fail: str | tuple[str, ...] | None) -> str:
             if not any(line.strip().startswith("[FAIL]") and check in line
                        for line in out.splitlines()):
                 return f"failed, but not the named check ({check!r})"
-        return "caught"
+        return exact_verdict(out, listed) if listed is not None else "caught"
     if rc < 0:
         return f"died by signal {-rc} with no harness verdict - a crash is not a catch"
     return f"exited {rc} with no harness verdict - a DUT abort is not a catch"
@@ -661,7 +734,7 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
                    f"proves nothing about the leg")
         return False, log
     rc, out = run_leg(leg, exe)
-    answer = verdict(rc, out, breaks)
+    answer = verdict(rc, out, breaks, SEAM_FAILURES.get(name))
     if answer == "caught":
         log.append(f"[PASS] mutant caught: {name} - breaks \"{breaks}\" "
                    f"({log_reports_failure(out)[0]})")
@@ -671,6 +744,39 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     else:
         log.append(f"[FAIL] mutant {name!r} {answer}")
     return False, log
+
+
+def _fake_log(names: tuple[str, ...], tally: int) -> str:
+    """A leg's log that fails `names` under a tally of `tally` failures."""
+    lines = [f"  [FAIL] {name:<46} got=0x1 exp=0x0" for name in names]
+    return "\n".join(lines + [f"checks: 9   failures: {tally}", "RESULT: FAIL", ""])
+
+
+def exact_rule_problems() -> list[str]:
+    """What the seam rows' exact rule fails to refuse, on made-up logs, and
+    every seam row with no failure list or a list that misses its named
+    checks; empty when the rule is sound."""
+    listed = ("[MAPREC] a: one", "[MAPREC] b: two", "[MAPREC] b: two")
+    cases = (("the listed failures", _fake_log(listed, 3), True),
+             ("an unrelated failure added", _fake_log(listed + ("[MAPREC] c: three",), 4), False),
+             ("a listed failure missing", _fake_log(listed[:2], 2), False),
+             ("one failure seen in place of another", _fake_log(listed[:2] + listed[:1], 3), False),
+             ("a tally that disagrees", _fake_log(listed, 4), False))
+    problems = []
+    for what, out, catch in cases:
+        answer = verdict(1, out, listed[0], listed)
+        if (answer == "caught") != catch:
+            problems.append(f"{what}: {answer}")
+    names = {m[1] for m in MUTATIONS}
+    problems += [f"{name!r} has a failure list but no row" for name in SEAM_FAILURES if name not in names]
+    for m in MUTATIONS:
+        named = (m[3],) if isinstance(m[3], str) else m[3]
+        listed_m = SEAM_FAILURES.get(m[1])
+        if listed_m is None and any(tag in check for check in named for tag in SEAM_TAGS):
+            problems.append(f"the seam row {m[1]!r} has no failure list")
+        elif listed_m is not None and not all(any(c in f for f in listed_m) for c in named):
+            problems.append(f"the failure list of {m[1]!r} misses a check the row names")
+    return problems
 
 
 def selected(argv: list[str]) -> tuple[list[tuple], int] | None:
@@ -709,6 +815,12 @@ def main() -> int:
     signal.signal(signal.SIGTERM, on_sigterm)
     passes = 0
     fails = 0
+    problems = exact_rule_problems()
+    for problem in problems:
+        print(f"[FAIL] the seam rows' exact rule: {problem}")
+    if problems:
+        return 1
+    print("[PASS] the seam rows' exact rule refuses an extra, a missing or a moved failure")
     with mutant_stage.directory("dynmap-mutants-") as td:
         work = Path(td)
         for leg in dict.fromkeys(m[0] for m in mutations):
