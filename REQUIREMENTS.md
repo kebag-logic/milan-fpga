@@ -21,7 +21,22 @@ kept in Git history rather than the tracked product tree (#259).
 
 ## 1. Product ownership
 
-- Bare-metal firmware owns boot policy, CSR initialization, identity,
+- Each image has one control host (NFR-SCOUT-02, owner decision of 2026-12-23).
+  No SoC FPGA image may instantiate VexiiRiscv.
+  Every soft core and MCU-class host MUST run bare metal.
+  FPGA-only products permit only bare-metal control.
+- Only a hard ARM application processor on a qualified SoC FPGA may run the Linux control host.
+  Hosted code MUST stay outside this repository.
+- Zynq's sole control host MUST be the Linux control host (milan-ctrld on the hard Cortex-A9 via CHI/UIO).
+  Missed timing blocks release.
+- On every SoC FPGA, qualified or not, the hard ARM application processor is the image's one control host.
+  The image instantiates no soft-core CPU; qualification only admits that host to release.
+- Hosted code is the software of an SoC FPGA's hosted control host: milan-ctrld, its CHI/UIO glue and its BSP.
+  The #983 host profile and the host-side build and test tools are development tooling, not hosted code.
+- A qualified SoC FPGA is one the [requirements register](docs/reference/FR_NFR.md#34-fabric-scale-out-and-future-ports) lists.
+  It is listed after the bench shows NFR-SCOUT-03 met there.
+  None is listed yet.
+- The control host owns boot policy, CSR initialization, identity,
   saved-state boot read/apply and write-back, and UART diagnostics.
 - The control functions are ADP, ACMP, AECP, MAAP and SRP.
   AECP includes unsolicited notifications and counter serving.
@@ -32,7 +47,7 @@ kept in Git history rather than the tracked product tree (#259).
 - The switch-over needs the full qualification (NFR-SCOUT-02).
   It covers all streams, counters and the audio soak.
 - Requirement approval precedes the switch-over (#664, #665).
-  Mark II then runs these functions as firmware only.
+  Mark II then runs these functions on the image's one control host only.
 - After the switch-over, no all-fabric build remains (#665).
 - Until F6, the fabric gPTP plane is the sole owner.
   It owns the product PHC, protocol, servo and public state.

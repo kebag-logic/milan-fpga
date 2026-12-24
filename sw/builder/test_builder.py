@@ -273,6 +273,14 @@ Gates (gaps item 4, generator round):
       three unreadable declarations each turn their check red.  Where a
       Verilator is on PATH, KL_nvm_backend elaborates at 128, refuses 129,
       and follows a planted N_NAME_MAX_C.
+  43. ONE CONTROL HOST PER IMAGE (gate 43, NFR-SCOUT-02 as amended on
+      2026-12-23): every board names a part in FPGA_PARTS, milan_soc.py's
+      --board choices are BOARDS and each die its --fpga-part accepts is a
+      PL-only part there, and every tracked config's inventory is one
+      soft-core hart on a PL-only part. A board planted on the Zynq-7020 part
+      is refused for its soft core, naming the hard Cortex-A9; a board on a
+      part outside the table is refused rather than read as PL-only; and a
+      hart count of 1.0 or true is refused rather than read as one.
 
 BOTH NEED LiteX, which is why they were worth the trouble: no CI job in this
 repository elaborated the SoC, so a behavioural proof of these chains existed
@@ -31600,6 +31608,109 @@ def test_host_profile_refusals() -> None:
           f"in their own words ({fpga} on the FPGA 1x1, {len(caught) - fpga} on the host example)")
 
 
+#: Boards planted for gate 43, each the AX7101 on another part, and the words
+#: its refusal must carry: an SoC FPGA, and a part the table does not know.
+PLANTED_HOST_BOARDS = (
+    ("zynq7020", "xc7z020", "is an SoC FPGA whose hard Cortex-A9 is the image's one control host"),
+    ("kintex325", "xc7k325t", "part 'xc7k325t' is not in FPGA_PARTS"),
+)
+
+
+def _planted_board_refused(target: str, part: str, words: str) -> None:
+    """The AX7101 1x1 copy moved to a board `target` on `part` is refused, in `words`."""
+    eb.BOARDS[target] = dict(eb.BOARDS["ax7101"], part=part)
+    path = _variant(CONFIGS["ax7101_1x1_tdm8"], lambda cfg: cfg["board"].update(target=target))
+    try:
+        eb.load_config(str(path))
+    except eb.ConfigError as exc:
+        assert words in str(exc), f"gate 43 {target}: refused for another cause: {exc}"
+    except Exception as exc:
+        # Later loaders know no planted board, so only the inventory can refuse it cleanly.
+        raise AssertionError(f"gate 43 {target}: not refused by the control-host inventory: "
+                             f"{type(exc).__name__}: {exc}") from exc
+    else:
+        raise AssertionError(f"gate 43 {target}: accepted")
+    finally:
+        path.unlink()
+        del eb.BOARDS[target]
+
+
+def _soc_option_choices(source: str, flag: str) -> ast.expr:
+    """The `choices` expression of milan_soc.py's `flag` option, read from its
+    source, so the gate needs no LiteX."""
+    for node in ast.walk(ast.parse(source)):
+        if (isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "add_argument"
+                and node.args and getattr(node.args[0], "value", None) == flag):
+            return next(k.value for k in node.keywords if k.arg == "choices")
+    raise AssertionError(f"gate 43: milan_soc.py has no {flag} option with choices")
+
+
+def _literal(path: Path, name: str) -> Any:
+    """The literal value the module at `path` assigns to `name`."""
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"gate 43: {path.relative_to(ROOT)} assigns no {name}")
+
+
+def _selectable_parts_known() -> int:
+    """Every board and die milan_soc.py can be asked for is in BOARDS and
+    FPGA_PARTS as PL-only; returns how many dies it accepts."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    boards = ast.literal_eval(_soc_option_choices(soc, "--board"))
+    assert set(boards) <= set(eb.BOARDS), f"gate 43: milan_soc.py boards outside BOARDS: {boards}"
+    # --fpga-part's choices are the AX7101 platform's BOARD_PARTS (#911)
+    parts = _soc_option_choices(soc, "--fpga-part")
+    assert getattr(parts, "id", None) == "BOARD_PARTS", "gate 43: --fpga-part is no longer BOARD_PARTS"
+    dies = _literal(ROOT / "sw/litex/platforms/ax7101_timing.py", "BOARD_PARTS")
+    families = {die.split("-")[0] for die in dies}
+    unknown = sorted(f for f in families if f not in eb.FPGA_PARTS or eb.FPGA_PARTS[f])
+    assert not unknown, f"gate 43: --fpga-part dies not PL-only in FPGA_PARTS: {unknown}"
+    return len(dies)
+
+
+def _hart_count_refused(value: Any) -> None:
+    """The AX7101 1x1 with soc.cpu_count `value` is refused by name."""
+    path = _variant(CONFIGS["ax7101_1x1_tdm8"], lambda cfg: cfg.setdefault("soc", {}).update(cpu_count=value))
+    try:
+        eb.load_config(str(path))
+    except eb.ConfigError as exc:
+        assert "soc.cpu_count must be an integer" in str(exc), f"gate 43 cpu_count {value!r}: {exc}"
+    except Exception as exc:
+        raise AssertionError(f"gate 43: cpu_count {value!r} not refused by its type check: "
+                             f"{type(exc).__name__}: {exc}") from exc
+    else:
+        raise AssertionError(f"gate 43: cpu_count {value!r} accepted")
+    finally:
+        path.unlink()
+
+
+def test_control_host_inventory() -> None:
+    """Gate 43 (NFR-SCOUT-02): the builder's control-host inventory.
+
+    Every board and every die milan_soc.py accepts names a known PL-only part,
+    and each tracked config carries exactly one control host, its soft-core
+    hart. A planted board is the AX7101 moved to another part: on the
+    Zynq-7020 its soft core is refused beside the hard Cortex-A9, and an
+    unknown part is refused rather than guessed. A hart count that is not an
+    integer is refused before the inventory counts harts."""
+    unknown = sorted(t for t, info in eb.BOARDS.items() if info["part"] not in eb.FPGA_PARTS)
+    assert not unknown, f"gate 43: boards on parts outside FPGA_PARTS: {unknown}"
+    dies = _selectable_parts_known()
+    for name, path in CONFIGS.items():
+        cfg = eb.load_config(str(path))
+        hosts = eb.control_hosts(cfg["board_target"], cfg["soc"])
+        assert hosts == ["vexiiriscv hart 0"], f"gate 43 {name}: control hosts {hosts}"
+    for target, part, words in PLANTED_HOST_BOARDS:
+        _planted_board_refused(target, part, words)
+    for value in (1.0, True):
+        _hart_count_refused(value)
+    print(f"  [gate 43] {len(CONFIGS)} configs carry one soft-core host on a PL-only part; "
+          f"milan_soc.py's boards and {dies} dies are PL-only parts; "
+          f"{len(PLANTED_HOST_BOARDS)}/{len(PLANTED_HOST_BOARDS)} planted boards refused "
+          "(a soft core on the Zynq-7020, an unknown part); hart counts 1.0 and true refused")
+
+
 if __name__ == "__main__":
     from test_declarations import test_declaration_contracts
     from model_id_ledger import test_model_id_follows_descriptor_bytes
@@ -31744,6 +31855,7 @@ if __name__ == "__main__":
                test_model_id_follows_descriptor_bytes,
                test_host_profile_feeds_the_generators,
                test_host_profile_refusals,
+               test_control_host_inventory,
                test_input_loopback_contract)):
         print(f"{fn.__name__}:")
         before = len(SKIPPED)
