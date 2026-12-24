@@ -86,6 +86,7 @@ sys.path.insert(0, str(HERE.parent / "syn" / "yosys"))
 import enforce_elaboration  # noqa: E402
 import proof_name_map  # noqa: E402
 import region_cut  # noqa: E402
+from proof_record import Refused, Side, parse_record  # noqa: E402
 import region_structure  # noqa: E402
 
 #: sv2v's own helper signals; `_sv2v_0` starts every always_comb at time zero
@@ -110,22 +111,6 @@ STATUS_CELL = re.compile(r"^\s*Unproven \$equiv \S+: (.*)$", re.M)
 STATUS_NAME = re.compile(r"\\?(\S+?)_gold(?: \[(\d+)\])?(?: |$)")
 
 
-class Refused(Exception):
-    """The input cannot be proven at level E1, or a tool failed; the message says why."""
-
-
-@dataclass(frozen=True)
-class Side:
-    """One design: the record of one checkout, and the modules kept as logic."""
-
-    label: str
-    top: str
-    defines: tuple[str, ...]
-    incdirs: tuple[str, ...]
-    sources: tuple[str, ...]
-    keep: tuple[str, ...] = ()
-
-
 @dataclass
 class Verdict:
     """What one comparison run showed."""
@@ -134,20 +119,6 @@ class Verdict:
     cells: int = 0
     unproven: list[str] = field(default_factory=list)
     reason: str = ""
-
-
-def parse_record(text: str, label: str) -> Side:
-    """A `run.sh --emit` record: top=, define=, incdir=, derived= and src= lines."""
-    values: dict[str, list[str]] = {"top": [], "define": [], "incdir": [], "src": []}
-    for line in text.splitlines():
-        key, _, value = line.partition("=")
-        key = "src" if key == "derived" else key
-        if key in values and value:
-            values[key].append(value)
-    if len(values["top"]) != 1 or not values["src"]:
-        raise Refused(f"{label}: a record needs exactly one top= line and at least one source")
-    sources = tuple(dict.fromkeys(values["src"]))
-    return Side(label, values["top"][0], tuple(values["define"]), tuple(values["incdir"]), sources)
 
 
 def run_tool(argv: list[str], log: Path, cwd: Path) -> int:
@@ -213,6 +184,7 @@ def elaborate_script(side: Side, params: list[str], instance: str | None) -> str
     parameters gave it."""
     return "\n".join([
         f"read_verilog {side.label}.full.v",
+        f"tee -q -o {side.label}.modules.txt ls",
         f"hierarchy -check -top {side.top} {chparams(params)}".rstrip(),
         *([f"tee -q -o {side.label}.instance.txt dump {side.top}/c:{instance}"] if instance else []),
         f"blackbox {black_boxes(side.top, instance)}",
@@ -268,6 +240,10 @@ def prepare(side: Side, work: Path, params: list[str], move: Move | None = None)
     (work / f"{side.label}.full.v").write_text(READMEM.sub(";", verilog))
     instance = move.instance if move else None
     yosys(elaborate_script(side, params, instance), work, f"{side.label}.elab")
+    inventory = region_structure.inventory_refusals(verilog, (work / f"{side.label}.modules.txt").read_text(),
+                                                    side.label)
+    if inventory:
+        raise Refused("; ".join(inventory))
     check_refusals(side, work)
     if move:
         check_instance(side, work, move.child, move.instance)
@@ -402,6 +378,10 @@ def structure(gold: Side, work: Path, rows: list[proof_name_map.Row], texts: tup
         raise Refused("; ".join(changed))
     gold_net = region_structure.load(work / "gold.flat.json", gold.top, {})
     gate_net = region_structure.load(work / "gate.flat.json", gold.top, {row.new: row.old for row in rows})
+    undefined = (region_structure.definition_refusals(gold_net, region_structure.module_texts(texts[0]), "parent")
+                 + region_structure.definition_refusals(gate_net, region_structure.module_texts(texts[1]), "candidate"))
+    if undefined:
+        raise Refused("; ".join(undefined[:20]))
     clock_map = region_structure.read_clock_map(move.clock_map) if move.clock_map else None
     found = region_structure.check(gold_net, gate_net, clock_map)
     if found.refusals:
@@ -427,13 +407,17 @@ def prove_pair(gold: Side, gate: Side, move: Move, work: Path, params: list[str]
         gold_job = pool.submit(prepare, gold, work, params)
         gate_job = pool.submit(prepare, gate, work, params, move)
         (gold_names, gold_text), (gate_names, gate_text) = gold_job.result(), gate_job.result()
+    if move.child in region_structure.module_texts(gold_text):
+        raise Refused(f"--child {move.child} names a module the parent already has: only a new module can be "
+                      "compared as logic, an existing one is a black box whose body must not change")
     ports = set(region_structure.load(work / "gold.flat.json", gold.top, {}).ports)
     rows = name_map(move, gold_names, gate_names, ports)
     helpers = sum(1 for row in rows if is_sv2v_helper(row))
     print(f"region_equiv: {len(rows) - helpers} moved name(s) mapped from {move.instance}.*, "
           f"{helpers} sv2v helper name(s)")
     try:
-        pairing = structure(gold, work, rows, (gold_text, gate_text), move, set(gate.keep))
+        # Only the modules compared as logic are spared the black-box body check.
+        pairing = structure(gold, work, rows, (gold_text, gate_text), move, {gate.top, move.child})
     except StructureDiffers as differs:
         print("NOT PROVEN: " + "\n  ".join(["the structure differs:", *differs.problems[:20]]))
         return 1
@@ -474,6 +458,8 @@ def run(args: argparse.Namespace) -> int:
         print(f"REFUSED: {', '.join(missing)} not on PATH", file=sys.stderr)
         return 2
     try:
+        if len(args.child) != 1:
+            raise Refused(f"one move per run: --child is given {len(args.child)} times")
         gold = parse_record(args.gold.read_text(), "gold")
         gate = parse_record(args.gate.read_text(), "gate")
         gold = Side(**{**gold.__dict__, "keep": (gold.top,)})
@@ -493,7 +479,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--gold", type=Path, help="run.sh --emit record of the parent checkout")
     parser.add_argument("--gate", type=Path, help="run.sh --emit record of the candidate checkout")
-    parser.add_argument("--child", action="append", default=[], help="new module kept as logic (repeatable)")
+    parser.add_argument("--child", action="append", default=[],
+                        help="the new module the region moved into, kept as logic (exactly once)")
     parser.add_argument("--instance", help="the child's instance name in the top")
     parser.add_argument("--map", type=Path, help="reviewed name map, checked against the prefix map")
     parser.add_argument("--write-map", type=Path, help="write the prefix map here for review")

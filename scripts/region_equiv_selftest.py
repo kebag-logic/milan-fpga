@@ -18,8 +18,10 @@ both the exit status and the words that say why:
   clocks               a moved register on the falling edge; the child clocked
                        by a data input; an asynchronous reset made synchronous
                        (exit 1: the logic alone would prove the first two);
-  black boxes          the untouched child's body changed (exit 2), its
-                       parameter overridden (exit 1);
+  black boxes          the untouched child's body changed (exit 2), also when
+                       it is named as a second or as the only --child (exit 2);
+                       its parameter overridden (exit 1); an attributed or
+                       escaped-name black box whose body changed (exit 2);
   ports                an output demoted to an internal wire (exit 1);
   name map             an empty map, a partial one, one that renames a port
                        (exit 2);
@@ -82,7 +84,11 @@ class Variant:
     args: tuple[str, ...] = ()
     map_text: str | None = None
     clock_map: str | None = None
+    child: str = "KL_ctr_change_arb"
 
+
+#: The untouched child's body changed, which only a body comparison sees.
+STAMP_BODY = ("stamp_o + STEP;", "stamp_o + STEP + 8'd1;")
 
 VARIANTS = (
     Variant("proven", words=("PROVEN", "planted defect refused")),
@@ -102,7 +108,12 @@ VARIANTS = (
             clock_map="axis_clk axis_clk\nctr_ckd_dirty_w ctr_ckd_dirty_w\n"),
     Variant("asynchronous reset made synchronous", QUEUE, QUEUE.replace(" or negedge axis_resetn", ""), 1,
             ("type $adff -> $dff", "pp_ctr_rr_r")),
-    Variant("black-box body changed", "stamp_o + STEP;", "stamp_o + STEP + 8'd1;", 2, ("module fixture_stamp",)),
+    Variant("black-box body changed", *STAMP_BODY, 2, ("module fixture_stamp",)),
+    Variant("black-box body changed, the black box also given as a second --child", *STAMP_BODY, 2,
+            ("one move per run: --child is given 2 times",), args=("--child", "fixture_stamp")),
+    Variant("black-box body changed, the black box given as the moved child", *STAMP_BODY, 2,
+            ("--child fixture_stamp names a module the parent already has",), args=("--instance", "u_stamp"),
+            child="fixture_stamp"),
     Variant("black-box parameter overridden", "fixture_stamp u_stamp (", "fixture_stamp #(.STEP(8'd3)) u_stamp (",
             1, ("instance u_stamp", "STEP")),
     Variant("output demoted to a wire", STAMP_PORT, STAMP_WIRE, 1, ("top port stamp_o",)),
@@ -137,7 +148,7 @@ def run_variant(directory: Path, variant: Variant) -> tuple[int, str]:
     source = work / "moved.sv"
     source.write_text(moved.replace(variant.old, variant.new, 1) if variant.old else moved)
     argv = [sys.executable, str(TOOL), "--gold", str(record(work, FIXTURES / "parent.sv")),
-            "--gate", str(record(work, source)), "--child", "KL_ctr_change_arb", "--instance", "u_ctr_arb",
+            "--gate", str(record(work, source)), "--child", variant.child, "--instance", "u_ctr_arb",
             "--work", str(work / "work"), *variant.args]
     return run_tool(argv, work, variant)
 
@@ -186,6 +197,14 @@ def comb_pair(ports: str, parent_body: str, moved_body: str, modules: str = "") 
     return parent, moved
 
 
+def box_pair(box: str, old: str, new: str, instance: str) -> tuple[str, str]:
+    """Both tops instantiate the black box; the candidate's copy of its body has old replaced by new."""
+    changed = box.replace(old, new)
+    assert changed != box or old == new, old
+    return (comb_pair("output logic z,", instance, "", box)[0],
+            comb_pair("output logic z,", "", instance, changed)[1])
+
+
 @dataclass(frozen=True)
 class Case:
     """One run of the tool on its own parent and candidate texts, with u_comb as the moved child."""
@@ -209,12 +228,18 @@ AND_CHAIN = " & ".join(f"c[{index}]" for index in range(26))
 BOX = "module box #(parameter W = 1) (input wire [W-1:0] i, output wire o);\n  assign o = i[W-1];\nendmodule\n"
 NARROW_BOX = "module nbox #(parameter W = 8) (input wire [W-1:0] i, output wire o);\n  assign o = i[W-1];\nendmodule\n"
 WIDE_BOX = "module wbox #(parameter W = 1) (input wire i, output wire [W-1:0] o);\n  assign o = {W{i}};\nendmodule\n"
+ATTRIBUTED_BOX = ('(* keep_hierarchy = "yes" *) module box #(parameter W=1)\n'
+                  "  (input wire [W-1:0] i, output wire o);\n  assign o=i[W-1];\nendmodule\n")
+ESCAPED_BOX = "module \\box.foo (input wire [3:0] i, output wire o);\n  assign o = i[3];\nendmodule\n"
+BOX_USE = "  box #(.W(4)) u (.i(a), .o(z));\n"
+ESCAPED_USE = "  \\box.foo  u (.i(a), .o(z));\n"
 MAP_CHILD = COMB_CHILD.replace("  assign y = (a ^ b) + 4'd1;\n", "  logic [3:0] old, alt;\n"
                                "  assign old = ~(a ^ b);\n  assign alt = ~old;\n  assign y = alt + 4'd1;\n")
 MAP_PARENT = COMB_PARENT.replace("  assign y = (a ^ b) + 4'd1;\n",
                                  "  logic [3:0] old;\n  assign old = a ^ b;\n  assign y = old + 4'd1;\n")
 
-#: The cases a reviewer showed proving although the hardware changed; each must now be refused or not proven.
+#: Cases that once proved although the hardware changed; each must now be refused or not proven.
+#: The unchanged attributed box is the positive control of the two body checks before it.
 CASES = (
     Case("two independent clocks", TWO_CLOCKS, 2, ("unsupported: multiple clocks", "a[2]", "a[3]")),
     Case("two independent clocks under a clock map", TWO_CLOCKS, 1, ("NOT PROVEN", "z"),
@@ -243,6 +268,12 @@ CASES = (
         "output logic z,", "  logic [3:0] w4;\n  wbox #(.W(4)) v (.i(a[0]), .o(w4));\n  assign z = w4[3];\n",
         "  logic [3:0] w4;\n  wbox #(.W(4)) v (.i(a[0]), .o(w4));\n  assign z = ~w4[3];\n", WIDE_BOX),
         1, ("NOT PROVEN", "z")),
+    Case("an attributed black box whose body changed",
+         box_pair(ATTRIBUTED_BOX, "o=i", "o=~i", BOX_USE), 2, ("module box differs between the two sides",)),
+    Case("a black box with an escaped name whose body changed",
+         box_pair(ESCAPED_BOX, "o = i", "o = ~i", ESCAPED_USE), 2, ("module box.foo differs between the two sides",)),
+    Case("an attributed black box left unchanged",
+         box_pair(ATTRIBUTED_BOX, "o=i", "o=i", BOX_USE), 0, ("PROVEN", "planted defect refused")),
     Case("a reviewed map that sends a derived name to another signal",
          (MAP_PARENT, MAP_CHILD + COMB_TOP), 2,
          ("pairs old with u_comb.alt, but the move derives u_comb.old",), map_text="old u_comb.alt\n"),
@@ -349,6 +380,11 @@ def map_arms(arms: Arms) -> None:
     expected = ("omits a_r", "p_o is a top port", "v.x_w is not inside u")
     arms.check("reviewed map: a dropped row, a port and a name outside the instance are each refused",
                all(any(word in problem for problem in problems) for word in expected), "\n".join(problems))
+    unread = region_structure.inventory_refusals("module a;\nendmodule\n", "\n2 modules:\n  a\n  b\n", "gate")
+    twice = region_structure.inventory_refusals("module a;\nendmodule\nmodule a;\nendmodule\n", "  a\n", "gate")
+    arms.check("module inventory: a module Yosys read but the text reader did not, and one defined twice, "
+               "are refused", any("module b is in the design" in r for r in unread)
+               and any("module a is defined more than once" in r for r in twice), f"{unread} {twice}")
     try:
         region_equiv.check_kept("module a;\nendmodule\n", ("a", "b"), "gate")
         arms.check("a kept module missing from the sv2v output is refused", False, "accepted")

@@ -52,8 +52,12 @@ FLIP_FLOPS = frozenset({"$dff", "$dffe", "$adff", "$adffe", "$sdff", "$sdffe", "
 UNSUPPORTED = frozenset({"$dlatch", "$adlatch", "$dlatchsr", "$sr", "$ff"})
 #: A register cell's parameters that hold per-bit values; the proof compares them bit by bit.
 VALUE_PARAMETERS = ("ARST_VALUE", "SRST_VALUE")
-#: One module of sv2v's output, from `module` to its `endmodule`.
-MODULE = re.compile(r"^module\s+(\w+)\b.*?^endmodule\b", re.M | re.S)
+#: One module of sv2v's output, from its attributes (`(* keep_hierarchy *)`,
+#: which sv2v writes on the `module` line) to its `endmodule`. The name is a
+#: plain identifier or an escaped one (`\box.foo`), which ends at white space.
+MODULE = re.compile(r"^(?:\(\*[^\n]*?\*\)[ \t]*)*module\s+(\\\S+|[A-Za-z_][\w$]*).*?^endmodule\b", re.M | re.S)
+#: The module names Yosys's `ls` prints after reading a file, one per indented line.
+LISTED_MODULE = re.compile(r"^  (\S+)$", re.M)
 #: The source location sv2v writes into each severity task it lowers
 #: (`"Error [elaboration] /abs/path/x.sv:12:5 - "`). It is message text, not
 #: hardware, and it differs between two checkouts of the same tree.
@@ -73,9 +77,48 @@ class Netlist:
     modules: dict[str, dict]
 
 
+def module_definitions(verilog: str) -> list[tuple[str, str]]:
+    """Each module definition of an sv2v output, as (name without an escape backslash, text), in order."""
+    return [(match.group(1).removeprefix("\\"), match.group(0)) for match in MODULE.finditer(verilog)]
+
+
 def module_texts(verilog: str) -> dict[str, str]:
     """Each module of an sv2v output by name."""
-    return {match.group(1): match.group(0) for match in MODULE.finditer(verilog)}
+    return dict(module_definitions(verilog))
+
+
+def inventory_refusals(verilog: str, listing: str, side: str) -> list[str]:
+    """Why the module definitions read from the text cannot be trusted, checked against the
+    names Yosys's own parser read from the same text (`ls`).
+
+    A definition this reader missed would escape the comparison of black-box
+    bodies, so the two lists must be equal and every name defined once."""
+    names = [name for name, _ in module_definitions(verilog)]
+    read = set(LISTED_MODULE.findall(listing))
+    twice = sorted({name for name in names if names.count(name) > 1})
+    refusals = [f"{side}: module {name} is defined more than once" for name in twice]
+    refusals += [f"{side}: module {name} is in the design but its definition could not be read"
+                 for name in sorted(read - set(names))]
+    refusals += [f"{side}: text read as module {name} is no module of the design" for name in sorted(set(names) - read)]
+    return refusals
+
+
+def source_module(name: str, module: dict) -> str:
+    """The module a netlist module was elaborated from: a parameter specialisation names it in `hdlname`."""
+    return module.get("attributes", {}).get("hdlname", name) if name.startswith("$paramod") else name
+
+
+def definition_refusals(net: Netlist, texts: dict[str, str], side: str) -> list[str]:
+    """Black-box instances whose module has no checked definition in the sv2v text."""
+    refusals = []
+    for name, cell in sorted(net.cells.items()):
+        if not is_black_box(cell):
+            continue
+        module = net.modules.get(cell["type"])
+        source = source_module(cell["type"], module) if module is not None else None
+        if source is None or source not in texts:
+            refusals.append(f"{side}: instance {name} of {cell['type']} has no checked module definition")
+    return refusals
 
 
 def comparable(text: str) -> str:
