@@ -89,8 +89,10 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - NFR-SCOUT-01's caches now bind the RV32 soft core only.
 - The control host's boot validates the AEM image (NFR-SCUP-04).
 - NFR-SCOUT-02 now names the split build the shipping default.
-- `check_baremetal_only.py` anchors the rule's exact sentences in three files.
-- Only there may two of them name the operating system.
+- Every SoC FPGA's hard ARM core is its one host.
+- Such an image instantiates no soft-core CPU.
+- `check_baremetal_only.py` anchors the rule's exact text in three files.
+- Only those three copies may name the operating system.
 - The builder refuses a soft core on an SoC FPGA.
 - No RTL or firmware object changes.
 
