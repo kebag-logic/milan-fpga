@@ -8,6 +8,7 @@
 #   ./run.sh                                  # full serial gate, every top
 #   ./run.sh --list                           # print the authoritative inventory
 #   ./run.sh --emit KL_pp_shadow              # one top's record, for a consumer
+#   ./run.sh --roms DIR                       # the generated ROM images, for a consumer
 #   ./run.sh --shard 0/4 --results out/       # one weighted CI worker
 #   ./run.sh --mode elaborate --top TOP       # fast hierarchy/process smoke
 #   YOSYS_SYNTH=synth_ecp5 ./run.sh           # target a real device
@@ -38,6 +39,7 @@ usage: syn/yosys/run.sh [options]
                          yosys or submodule checkout
   --emit NAME            print one top's machine-readable inventory record
                          (top=/define=/incdir=/derived=/src= lines) and exit
+  --roms DIRECTORY       write the generated ROM images into DIRECTORY and exit
   --mode full|elaborate  full synthesis or fast hierarchy/process smoke
   --results DIRECTORY    write one machine-readable result per top/gate
   --cache DIRECTORY      content-addressed result cache (#350): a top whose
@@ -70,6 +72,7 @@ parse_args() {
   MODE="full"
   LIST=0
   EMIT=""
+  ROMS=""
   RESULTS=""
   CACHE=""
   CACHE_SEED=""
@@ -107,6 +110,10 @@ parse_args() {
         [ "$#" -ge 2 ] || { echo "--emit needs a top NAME" >&2; exit 2; }
         EMIT="$2"; shift 2 ;;
       --emit=*) EMIT="${1#--emit=}"; shift ;;
+      --roms)
+        [ "$#" -ge 2 ] || { echo "--roms needs a DIRECTORY" >&2; exit 2; }
+        ROMS="$2"; shift 2 ;;
+      --roms=*) ROMS="${1#--roms=}"; shift ;;
       --no-structural) NO_STRUCTURAL=1; shift ;;
       --selftest-alloc) SELFTEST_ALLOC=1; shift ;;
       -h|--help) usage; exit 0 ;;
@@ -126,6 +133,10 @@ parse_args() {
   # placeholder as if it were a file.
   if [ -n "$EMIT" ] && [ "$LIST" -eq 1 ]; then
     echo "--emit and --list are mutually exclusive" >&2
+    exit 2
+  fi
+  if [ -n "$ROMS" ] && { [ -n "$EMIT" ] || [ "$LIST" -eq 1 ]; }; then
+    echo "--roms is mutually exclusive with --emit and --list" >&2
     exit 2
   fi
   # Same reason as the source guard below: --list must not pull the allocator
@@ -536,6 +547,19 @@ generate_roms() {
   fi
 }
 
+emit_roms() {
+  # `--roms DIRECTORY` HANDS THE ROM IMAGES TO A SECOND CONSUMER the way
+  # `--emit` hands it the record: scripts/move_proof.sh elaborates each side of
+  # a move with the images this block generates, from that side's generators,
+  # instead of keeping its own list of them.
+  if [ -n "$ROMS" ]; then
+    [ -d "$ROMS" ] || { echo "--roms needs an existing DIRECTORY: $ROMS" >&2; exit 2; }
+    TMP="$ROMS"
+    generate_roms
+    exit 0
+  fi
+}
+
 run_tops() {
   if [ "$MODE" = full ]; then
     echo "== Yosys open-synthesis check ($SYNTH, via sv2v; shard $shard_index/$shard_total) =="
@@ -714,6 +738,7 @@ main() {
   derive_sources
   build_inventory
   emit_record          # exits when --emit was asked for
+  emit_roms            # exits when --roms was asked for
   select_tops          # exits when --list was asked for
   require_tools
   prepare_tmp
