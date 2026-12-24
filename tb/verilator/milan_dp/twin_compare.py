@@ -28,9 +28,12 @@ and compares them by #665's two-placement comparison contract:
     802.1Q-2018 10.7.4), each MSRP and MVRP attribute's events as an Applicant's (Table 10-3), and
     MVRP's VID 2 (Milan v1.2 4.3.2, 4.4.1), which is not compared across the halves.
 
-An ADP or MAAP frame, or a CONTROLLER_AVAILABLE command to one controller, that one half sent past the
-other's last is not a difference when the other half's next one was not yet due at the run's end (its
-bound, TAIL_MS).
+An ADP or MAAP frame that one half sent past the other's last is not a difference when the other half's
+next one was not yet due at the run's end (its bound, TAIL_MS). Nor is a CONTROLLER_AVAILABLE command to
+one controller past the other half's last, under the same bound, when it is that command again (every byte
+but the sequence_id) and its own half's history allows it: from that half's previous command to the
+controller, at least the monitor's smallest draw after the controller's successful response to it, or the
+timeout after it when none came (a retry).
 
   twin_compare.py FABRIC.json SPLIT.json [--report OUT.json] [--report-only]
       every finding as "[DIFF] ...", "[SEQ] ...", "[MRP] ...", "[MVRP] ..." or "[TIME] ...", exit 1 on any
@@ -68,6 +71,12 @@ from twin_plants import CAPTURE_PLANTS
 #: command from that controller draws again, so the next one only comes later (#1115: a frame's timing
 #: moves the free-running draw, and the second controller's next one fell past the run's end)
 TAIL_MS = {"ADP": 5000 + 4000, "MAAP": 30000 + 2000, "CONTROLLER_AVAILABLE": 60000 + 2 * 250}
+#: the monitor's smallest draw after a successful response, and the response timeout (Milan v1.2 5.4.5.3)
+CONTROLLER_AVAILABLE_DRAW_MIN_MS = 30000
+CONTROLLER_AVAILABLE_TIMEOUT_MS = 250
+#: a tail rule: (its name in a note, whether it excuses an unpaired run at the end, given the run, its own
+#: half's whole sequence, the other half's and the name of the half that sent the run)
+TailRule = tuple[str, Callable[[list[Sent], list[Sent], list[Sent], str], bool]]
 
 #: each plant's words, which its refusal against the all-fabric capture must carry
 PLANT_WORDS = {
@@ -83,6 +92,9 @@ PLANT_WORDS = {
     "command-sequence": "the CONTROLLER_AVAILABLE commands to the second controller go from sequence_id 0 to 0",
     "response-sequence": "the first controller's CONTROLLER_AVAILABLE response at ms 52806 carries sequence_id 2, its "
                          "command's 1",
+    "controller-available-repeats": "[DIFF] the split sent and the fabric did not: AECP command "
+                                    "CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-destination": "AECP command CONTROLLER_AVAILABLE to the second controller",
     "table-10-3": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 190 is not an Applicant's message: "
                   "from AN, Table 10-3's tx! sends New",
     "received-join": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: "
@@ -110,7 +122,9 @@ SELF_WORDS = {
 PLANTED_PROTOCOL = {"byte-flip": "ADP", "srp-plus-k": "MSRP", "missing-notification": "AECP",
                     "uncovered-field": "AECP", "output-dest-mac-zero": "AECP", "output-notice-dropped": "AECP",
                     "command-byte": "AECP",
-                    "command-sequence": "AECP", "response-sequence": "AECP", "table-10-3": "MSRP",
+                    "command-sequence": "AECP", "response-sequence": "AECP",
+                    "controller-available-repeats": "AECP", "controller-available-destination": "AECP",
+                    "table-10-3": "MSRP",
                     "received-join": "MSRP", "leave-all-declaration": "MSRP", "leave-all-omission": "MSRP",
                     "talker-failed-back": "MSRP", "mvrp-join-in": "MVRP", "mvrp-received-join": "MVRP"}
 
@@ -144,10 +158,10 @@ def raw_ordering(proto: str) -> Ordering:
 
 
 def compare_ordered(proto: str, fab: list[Sent], spl: list[Sent], run_ms: int,
-                    order: Ordering, tail: str | None = None) -> tuple[list[str], list[str]]:
-    """Pair the two sequences in order by key, then compare each pair's bytes; findings and notes. The
-    tail rule takes TAIL_MS[tail], the protocol's own by default."""
-    tail = tail or proto
+                    order: Ordering, tail: TailRule | None = None) -> tuple[list[str], list[str]]:
+    """Pair the two sequences in order by key, then compare each pair's bytes; findings and notes. An
+    unpaired run at the end is judged by the tail rule, the protocol's own TAIL_MS one by default."""
+    name, excused = tail or (proto, lambda run, _own, other, _half: tail_allowed(proto, run, other, run_ms))
     findings: list[str] = []
     notes: list[str] = []
     matcher = difflib.SequenceMatcher(None, [order.key(x) for x in fab], [order.key(x) for x in spl],
@@ -162,10 +176,10 @@ def compare_ordered(proto: str, fab: list[Sent], spl: list[Sent], run_ms: int,
                                     f"split {b[at:at + 8].hex()}): {describe(proto, fab[i])}")
             continue
         last = i2 == len(fab) and j2 == len(spl)
-        if last and j1 == j2 and tail_allowed(tail, fab[i1:i2], spl, run_ms):
-            notes.append(f"[TAIL] {tail}: the fabric's last {i2 - i1} frame(s), the split's next not yet due")
-        elif last and i1 == i2 and tail_allowed(tail, spl[j1:j2], fab, run_ms):
-            notes.append(f"[TAIL] {tail}: the split's last {j2 - j1} frame(s), the fabric's next not yet due")
+        if last and j1 == j2 and excused(fab[i1:i2], fab, spl, "fabric"):
+            notes.append(f"[TAIL] {name}: the fabric's last {i2 - i1} frame(s), the split's next not yet due")
+        elif last and i1 == i2 and excused(spl[j1:j2], spl, fab, "split"):
+            notes.append(f"[TAIL] {name}: the split's last {j2 - j1} frame(s), the fabric's next not yet due")
         else:
             findings += [f"[DIFF] the fabric sent and the split did not: {describe(proto, x)}" for x in fab[i1:i2]]
             findings += [f"[DIFF] the split sent and the fabric did not: {describe(proto, x)}" for x in spl[j1:j2]]
@@ -194,9 +208,46 @@ def notice_ordering(key: tuple) -> Ordering:
     return Ordering(f"AECP notice {name} {pair[0]:#06x}/{pair[1]} frame", lambda s: (recipient(s),), td.without_seq)
 
 
-def compare_aecp(fab: list[Sent], spl: list[Sent], run_ms: int) -> tuple[list[str], list[str]]:
+def answered(cap: Capture) -> dict[int, list[tuple[int, int]]]:
+    """Each controller's successful AEM_RESPONSE to the entity's CONTROLLER_AVAILABLE, as the stimulus
+    applied it: the millisecond and the sequence_id, per controller."""
+    found: dict[int, list[tuple[int, int]]] = {}
+    for s in td.received(cap, "AECP"):
+        f = aecp(s)
+        if f.message_type == 1 and f.command == twin_grades.CONTROLLER_AVAILABLE and f.status == 0:
+            found.setdefault(f.target, []).append((s.ms, f.seq))
+    return found
+
+
+def controller_available_tail(run_ms: int, answers: dict[str, dict[int, list[tuple[int, int]]]]) -> TailRule:
+    """The entity's commands' tail rule: each unpaired command is a CONTROLLER_AVAILABLE, the other half's
+    last command to that controller again but for its sequence_id, past the other half's last within
+    TAIL_MS; and its own half's previous command to the controller came at least the monitor's smallest
+    draw before it after a successful response, or the timeout before it when none came."""
+    def excused(run: list[Sent], own: list[Sent], other: list[Sent], half: str) -> bool:
+        if not tail_allowed("CONTROLLER_AVAILABLE", run, other, run_ms):
+            return False
+        for s in run:
+            f = aecp(s)
+            at = own.index(s)
+            if f.command != twin_grades.CONTROLLER_AVAILABLE or td.without_seq(s) != td.without_seq(other[-1]):
+                return False
+            if at == 0:
+                return False
+            before = own[at - 1]
+            response = [t for t, q in answers[half].get(f.target, []) if q == aecp(before).seq and t >= before.ms]
+            earliest = (response[0] + CONTROLLER_AVAILABLE_DRAW_MIN_MS if response
+                        else before.ms + CONTROLLER_AVAILABLE_TIMEOUT_MS)
+            if s.ms < earliest:
+                return False
+        return True
+    return "CONTROLLER_AVAILABLE", excused
+
+
+def compare_aecp(fab: list[Sent], spl: list[Sent], run_ms: int,
+                 answers: dict[str, dict[int, list[tuple[int, int]]]]) -> tuple[list[str], list[str]]:
     """The responses in order; the notices per (command_type, descriptor) in order, sequence_id
-    excluded; the entity's own commands per controller."""
+    excluded; the entity's own commands per controller, each half's controller answers by its name."""
     findings, notes = compare_ordered("AECP", [x for x in fab if role(x) == "response"],
                                       [x for x in spl if role(x) == "response"], run_ms, RESPONSES)
     keys = sorted({td.notice_key(x) for x in fab + spl if role(x) == "notice"})
@@ -209,7 +260,7 @@ def compare_aecp(fab: list[Sent], spl: list[Sent], run_ms: int) -> tuple[list[st
     for entity in sorted({recipient(x) for x in fab + spl if role(x) == "command"}):
         d, n = compare_ordered("AECP", [x for x in fab if role(x) == "command" and recipient(x) == entity],
                                [x for x in spl if role(x) == "command" and recipient(x) == entity], run_ms,
-                               COMMANDS, tail="CONTROLLER_AVAILABLE")
+                               COMMANDS, controller_available_tail(run_ms, answers))
         findings += d
         notes += n
     return findings, notes
@@ -514,7 +565,7 @@ def compare(fab: Capture, spl: Capture, between_placements: bool = True) -> dict
         aecp_f, aecp_s, owed_msrp, n, d = compare_rows(hf, hs)
         notes += n
         findings += d
-    d, n = compare_aecp(aecp_f, aecp_s, run_ms)
+    d, n = compare_aecp(aecp_f, aecp_s, run_ms, {"fabric": answered(fab), "split": answered(spl)})
     findings += d
     notes += n
     findings += compare_declarations(twin_mrp.grade(fab), twin_mrp.grade(spl), owed_msrp)

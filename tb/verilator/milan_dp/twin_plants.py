@@ -15,6 +15,10 @@ Each plant names the grade or row it is the plant of:
   * output-notice-dropped: the split's STREAM_OUTPUT 0 notices dropped (#936), which the notice comparison refuses;
   * command-byte: the entity's own commands are still byte-compared, sequence_id aside;
   * command-sequence, response-sequence: the commands' sequence_id per controller (grade_commands);
+  * controller-available-repeats, controller-available-destination: the CONTROLLER_AVAILABLE tail rule
+    (twin_compare.controller_available_tail): the split's last command to the second controller sent twice
+    more a millisecond apart, each answered, which its own history refuses, and that command with its
+    destination MAC's last octet inverted, which is not the other half's command again;
   * table-10-3, received-join: an MSRP attribute's trace against Table 10-3, and through a received MRPDU,
     against its Registrar (twin_mrp.py);
   * mvrp-join-in, mvrp-received-join: the same grade of an MVRP attribute, the split's VID 2 (#665);
@@ -169,6 +173,48 @@ def plant_response_sequence(fabric: dict, split: dict) -> dict:
             set_byte(entry, 35, seq & 0xFF)
             return planted(split, "response-sequence")
     raise SystemExit("plant response-sequence: the first controller never answered a CONTROLLER_AVAILABLE")
+
+
+def insert_by_ms(entries: list[dict], entry: dict) -> None:
+    """An entry placed after every entry of its millisecond or earlier, so the list keeps its order."""
+    at = next((k for k, e in enumerate(entries) if e["ms"] > entry["ms"]), len(entries))
+    entries.insert(at, entry)
+
+
+def plant_controller_available_repeats(fabric: dict, split: dict) -> dict:
+    """The split's last CONTROLLER_AVAILABLE command to the second controller sent again one and two
+    milliseconds later with the next two sequence_ids, each answered successfully at once: the monitor's
+    next command comes only its smallest draw after a successful response."""
+    del fabric
+    found = controller_available(split, SECOND)
+    answers = [e for e in split["applied"] if e["what"] == "AECP CONTROLLER_AVAILABLE response, the second controller"]
+    if not found or not answers:
+        raise SystemExit("plant controller-available-repeats: no answered CONTROLLER_AVAILABLE command to the "
+                         "second controller")
+    last = found[-1]
+    seq = int.from_bytes(bytes.fromhex(last["hex"])[34:36], "big")
+    for k in (1, 2):
+        command = dict(last, ms=last["ms"] + k)
+        set_byte(command, 34, ((seq + k) >> 8) & 0xFF)
+        set_byte(command, 35, (seq + k) & 0xFF)
+        insert_by_ms(split["frames"], command)
+        answer = dict(answers[-1], ms=command["ms"])
+        set_byte(answer, 34, ((seq + k) >> 8) & 0xFF)
+        set_byte(answer, 35, (seq + k) & 0xFF)
+        insert_by_ms(split["applied"], answer)
+    return planted(split, "controller-available-repeats")
+
+
+def plant_controller_available_destination(fabric: dict, split: dict) -> dict:
+    """The split's last CONTROLLER_AVAILABLE command to the second controller with its destination MAC's
+    last octet inverted (frame byte 5)."""
+    del fabric
+    found = controller_available(split, SECOND)
+    if not found:
+        raise SystemExit("plant controller-available-destination: no CONTROLLER_AVAILABLE command to the second "
+                         "controller")
+    set_byte(found[-1], 5, bytes.fromhex(found[-1]["hex"])[5] ^ 0xFF)
+    return planted(split, "controller-available-destination")
 
 
 # ---- MSRP --------------------------------------------------------------------------
@@ -358,7 +404,9 @@ SPLIT_PLANTS: dict[str, Plant] = {
     "uncovered-field": plant_uncovered_field, "output-dest-mac-zero": plant_output_dest_mac_zero,
     "output-notice-dropped": plant_output_notice_dropped,
     "command-byte": plant_command_byte, "command-sequence": plant_command_sequence,
-    "response-sequence": plant_response_sequence, "table-10-3": plant_table_10_3,
+    "response-sequence": plant_response_sequence,
+    "controller-available-repeats": plant_controller_available_repeats,
+    "controller-available-destination": plant_controller_available_destination, "table-10-3": plant_table_10_3,
     "received-join": plant_received_join, "leave-all-declaration": plant_leave_all_declaration,
     "leave-all-omission": plant_leave_all_omission, "talker-failed-back": plant_talker_failed_back,
     "mvrp-join-in": plant_mvrp_join_in, "mvrp-received-join": plant_mvrp_received_join,

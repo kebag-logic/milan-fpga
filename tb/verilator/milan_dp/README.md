@@ -1464,7 +1464,12 @@ padded with zeros to 60, as the SoC's MAC pads it (`LiteEthMACCore`
 other's last is not a difference while the other's next was not yet due. The
 same holds for a CONTROLLER_AVAILABLE command to one controller: the next one
 comes 30 to 60 s after the last one's response (Milan v1.2 5.4.5.3), and the
-draw follows each half's own frame timing (#1115).
+draw follows each half's own frame timing (#1115). Only such a command is
+excused, and only when it is the other half's last command to that
+controller again, `sequence_id` aside, and its own half's history allows it:
+at least 30 s after the controller's successful response to that half's
+previous command, or 250 ms after that command when no response came (a
+retry).
 
 [`twin_decode.py`](twin_decode.py) reads the captures, and
 [`twin_grades.py`](twin_grades.py) grades each half on its own:
@@ -1619,7 +1624,7 @@ item 2).
 
 ### The plants
 
-`make twin-plants` runs sixteen plants. Each must be refused by its words
+`make twin-plants` runs eighteen plants. Each must be refused by its words
 twice. Against the unplanted capture of the half it plants, every finding must
 be about the planted protocol. That control also counts each grade finding the
 plant adds to the planted half, or takes from it. Between the placements, the
@@ -1642,6 +1647,8 @@ or moved the traces of, the owed fabric defects #893's pin fixed.
 | `command-byte` | one byte other than `sequence_id` of the first CONTROLLER_AVAILABLE to the first controller | `AECP command 0 differs at byte 33` |
 | `command-sequence` | the second CONTROLLER_AVAILABLE to the second controller given the first's `sequence_id` | `the CONTROLLER_AVAILABLE commands to the second controller go from sequence_id 0 to 0` |
 | `response-sequence` | the first controller's answer to CONTROLLER_AVAILABLE one `sequence_id` higher | `the first controller's CONTROLLER_AVAILABLE response at ms 52806 carries sequence_id 2, its command's 1` |
+| `controller-available-repeats` | the split's last CONTROLLER_AVAILABLE to the second controller sent twice more, 1 and 2 ms later with the next `sequence_id`s, each answered | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-destination` | that command's destination MAC with its last octet inverted | `AECP command CONTROLLER_AVAILABLE to the second controller` |
 | `table-10-3` | the split's second Domain New sent as JoinMt, as the fabric sends it | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 190 is not an Applicant's message: from AN, Table 10-3's tx! sends New` |
 | `received-join` | a peer's Domain JoinIn received at 30500 ms, so the Registrar goes IN | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing` |
 | `leave-all-declaration` | the split's Domain withdrawn after 30 s by a legal trace (Lv, then Mt) | `MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the split's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x1, {none} x3]` |
