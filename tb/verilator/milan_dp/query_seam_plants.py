@@ -144,22 +144,33 @@ PB_MAP = "put back: the map reads back as at power-on"
 LATER_ADD = (PB_ONCE, PB_FIRST, PB_CHANGE, PB_MAP)
 
 
+def gm(what: str, *checks: str) -> tuple[str, ...]:
+    """The [GM] checks of one graded gather: what each beat carries, or the clocks each waits."""
+    return tuple(f"[GM] {what}: {check}" for check in checks)
+
+
+GM_CARRIES = "each beat carries its answer"
+GM_WAITS = "each beat waits for its own selector"
+BOOT_WALK = "from boot GET_AS_PATH walks the station alone"
+HELD = "a gather held across the change serves what was captured before it"
+FRESH_WALK = "a fresh GET_AS_PATH walks the grandmaster, the peer and the station"
 GM_BOOT = "[GM] from boot GET_AVB_INFO serves the station as grandmaster (vacuity guard)"
-GM_BOOT_COUNT = "[GM] from boot GET_AS_PATH counts one entry"
-GM_BOOT_ENTRY = "[GM] from boot GET_AS_PATH entry 0 is the station"
+GM_BOOT_UNCOUNTED = "[GM] from boot GPTP_GM_CHANGED reads 0"
 GM_CAPABLE = "[GM] with PTP_INCR written, the peer's Pdelay answers make the port asCapable"
-GM_PULSE = "[GM] once the peer announces, a change pulse comes within the bound"
+GM_MOVES = "[GM] once the peer announces, the served grandmaster moves within the bound"
+GM_ALONE = "[GM] after the change an entry asked alone serves the path the last count captured"
+GM_FRESH_GM = "[GM] a fresh GET_AVB_INFO selector 0 captures the new grandmaster"
+GM_CHANGED = "[GM] GPTP_GM_CHANGED moves by one"
+GM_BOOT_MOVE = "[GM] from boot the served grandmaster moves once, to the station"
+GM_BOOT_EVT = "[GM] from boot the one AVB_INTERFACE event is the link's, before the grandmaster is published"
+GM_MOVE = "[GM] after the announce the served grandmaster moves once, from the station to the peer's"
 GM_AVB_ONCE = "[GM] the GET_AVB_INFO change pulse fires once"
 GM_ASP_ONCE = "[GM] the GET_AS_PATH change pulse fires once"
-GM_SAME_CLOCK = "[GM] the two change pulses fire on the same clock"
+GM_AVB_CLOCK = "[GM] the GET_AVB_INFO change pulse is on the clock the grandmaster moves"
+GM_ASP_CLOCK = "[GM] the GET_AS_PATH change pulse is on the clock the grandmaster moves"
 GM_EVT = "[GM] one counter-change event names AVB_INTERFACE 0"
-GM_EVT_CLOCK = "[GM] the event is on its fixed clock after the change pulse"
-GM_HELD_ENTRY = "[GM] a gather open across the change serves the AS_PATH entry its count beat captured"
-GM_HELD_GM = "[GM] a gather open across the change serves the grandmaster selector 0 captured before it"
-GM_FRESH_GM = "[GM] a fresh GET_AVB_INFO selector 0 captures the new grandmaster"
-GM_FRESH_COUNT = "[GM] a fresh GET_AS_PATH count captures the grandmaster, the peer and the station"
-GM_FRESH_ENTRY = "[GM] that gather's entry 0 is the new grandmaster"
-GM_CHANGED = "[GM] GPTP_GM_CHANGED moves by one"
+GM_EVT_CLOCK = "[GM] the event is on its fixed clock after the grandmaster moves"
+GM_STRAY = "[GM] no counter-change event names another AVB_INTERFACE"
 
 
 def doubled(output: str, net: str, register: str) -> str:
@@ -167,6 +178,16 @@ def doubled(output: str, net: str, register: str) -> str:
     return (f"    logic {register};\n"
             f"    always_ff @(posedge axis_clk) {register} <= {net};\n"
             f"    assign {output} = {net} || {register};")
+
+
+def late(*outputs: str) -> str:
+    """Split-placement outputs o_ctl_<name>, each registered once more, so each comes a clock late."""
+    regs = "".join(f"    logic [$bits(o_ctl_{o})-1:0] {o}_q_r;\n" for o in outputs)
+    nets = {"ctr_chg_valid": "pp_ctr_evt_valid_w", "ctr_chg_type": "pp_ctr_evt_type_w",
+            "ctr_chg_index": "pp_ctr_evt_index_w", "avb_chg_p": "gsi_avb_chg_w", "asp_chg_p": "gsi_asp_chg_w"}
+    flops = "".join(f"      {o}_q_r <= {nets[o]};\n" for o in outputs)
+    assigns = "\n".join(f"    assign o_ctl_{o} = {o}_q_r;" for o in outputs)
+    return f"{regs}    always_ff @(posedge axis_clk) begin\n{flops}    end\n{assigns}"
 
 
 def both(*whats: str) -> tuple[str, ...]:
@@ -453,32 +474,69 @@ ARMS: tuple[Arm, ...] = (
     Arm("GET_AVB_INFO selector 0 serves the live grandmaster",
         "          4'd0: gsi_ans_raw_w = gsi_gm_snap_r;",
         "          4'd0: gsi_ans_raw_w = cfg_adp_gptp_gm;",
-        (GM_HELD_GM,), leg="qseamgm"),
+        gm(HELD, GM_CARRIES), leg="qseamgm"),
     Arm("the GET_AS_PATH count is never captured",
         "        asp_resp_count_r <= asp_live_count_w;",
         "        asp_resp_count_r <= 4'd0;",
-        (GM_BOOT_COUNT, GM_BOOT_ENTRY, GM_HELD_ENTRY, GM_FRESH_COUNT, GM_FRESH_ENTRY), leg="qseamgm"),
+        gm(BOOT_WALK, GM_CARRIES) + gm(HELD, GM_CARRIES) + gm(FRESH_WALK, GM_CARRIES) + (GM_ALONE,),
+        leg="qseamgm"),
     Arm("the GET_AS_PATH count keeps its first value",
         "        asp_resp_count_r <= asp_live_count_w;",
         "        asp_resp_count_r <= (|asp_resp_count_r) ? asp_resp_count_r : asp_live_count_w;",
-        (GM_FRESH_COUNT,), leg="qseamgm"),
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
     Arm("the GET_AS_PATH head is never captured",
         "        asp_resp_head_r  <= asp_live_head_w;",
         "        asp_resp_head_r  <= 64'd0;",
-        (GM_BOOT_ENTRY, GM_HELD_ENTRY, GM_FRESH_ENTRY), leg="qseamgm"),
+        gm(BOOT_WALK, GM_CARRIES) + gm(HELD, GM_CARRIES) + gm(FRESH_WALK, GM_CARRIES) + (GM_ALONE,),
+        leg="qseamgm"),
     Arm("the GET_AS_PATH head keeps its first value",
         "        asp_resp_head_r  <= asp_live_head_w;",
         "        asp_resp_head_r  <= (|asp_resp_head_r) ? asp_resp_head_r : asp_live_head_w;",
-        (GM_FRESH_ENTRY,), leg="qseamgm"),
-    Arm("the GET_AS_PATH snapshot is taken on every clock kind 2 is asked",
-        "       pp_gsi_req_w && !gsi_req_q_r && (pp_gsi_kind_w == 2'd2)\n"
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
+    Arm("the GET_AS_PATH tail is never captured",
+        "        asp_resp_path_r  <= asp_live_path_w;",
+        "        asp_resp_path_r  <= '0;",
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
+    Arm("every GET_AS_PATH entry is the head",
+        "      if (gsiq_ord_r == 8'd0) asp_served_entry_w = asp_resp_head_r;",
+        "      if (1'b1) asp_served_entry_w = asp_resp_head_r;",
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
+    Arm("the stream-info live match ignores the ordinal",
+        "                      && (gsiq_sel_r   == pp_gsi_sel_w)\n"
+        "                      && (gsiq_ord_r   == pp_gsi_ord_w);",
+        "                      && (gsiq_sel_r   == pp_gsi_sel_w);",
+        gm(BOOT_WALK, GM_CARRIES, GM_WAITS) + gm(FRESH_WALK, GM_CARRIES, GM_WAITS), leg="qseamgm"),
+    Arm("the GET_AS_PATH snapshot is taken on every clock of the count",
+        "       pp_gsi_req_w && !gsi_req_q_r && (pp_gsi_kind_w == 2'd2)",
+        "       pp_gsi_req_w && (pp_gsi_kind_w == 2'd2)",
+        # the held gather's second count recaptures, so the entry asked alone serves the new path
+        gm(HELD, GM_CARRIES) + (GM_ALONE,), leg="qseamgm"),
+    Arm("the stream-info live match ignores the kind",
+        "  wire gsi_sel_match_w = (gsiq_kind_r  == pp_gsi_kind_w)",
+        "  wire gsi_sel_match_w = 1'b1",
+        # only the held gather's last move, from the count to GET_AVB_INFO selector 0, is kind alone
+        gm(HELD, GM_CARRIES, GM_WAITS), leg="qseamgm"),
+    Arm("the GET_AS_PATH snapshot is taken on any selector's rising req",
+        "(pp_gsi_kind_w == 2'd2)\n"
         "       && (pp_gsi_sel_w == 4'd0);",
-        "       pp_gsi_req_w && (pp_gsi_kind_w == 2'd2);",
-        (GM_HELD_ENTRY,), leg="qseamgm"),
+        "(pp_gsi_kind_w == 2'd2);",
+        (GM_ALONE,), leg="qseamgm"),
+    Arm("the station's first grandmaster counts as a change",
+        "  wire pp_gm_id_edge_w  = (|pp_gm_id_q_r) & (pp_gm_id_q_r  != cfg_adp_gptp_gm);",
+        "  wire pp_gm_id_edge_w  = (pp_gm_id_q_r  != cfg_adp_gptp_gm);",
+        (GM_BOOT_UNCOUNTED, GM_BOOT_EVT), leg="qseamgm"),
+    Arm("the served grandmaster output stays zero",
+        "    assign o_ctl_gm_id       = cfg_adp_gptp_gm;",
+        "    assign o_ctl_gm_id       = 64'd0;",
+        (GM_MOVES,), leg="qseamgm"),
+    Arm("the served grandmaster output has a bit flipped",
+        "    assign o_ctl_gm_id       = cfg_adp_gptp_gm;",
+        "    assign o_ctl_gm_id       = cfg_adp_gptp_gm ^ 64'd1;",
+        (GM_BOOT_MOVE, GM_MOVE), leg="qseamgm"),
     Arm("no GET_AVB_INFO change pulse",
         "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;",
         "    assign o_ctl_avb_chg_p     = 1'b0;",
-        (GM_PULSE,), leg="qseamgm"),
+        (GM_AVB_ONCE, GM_AVB_CLOCK), leg="qseamgm"),
     Arm("the GET_AVB_INFO change pulse lasts two clocks",
         "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;",
         doubled("o_ctl_avb_chg_p", "gsi_avb_chg_w", "avb_chg_q_r"),
@@ -486,7 +544,7 @@ ARMS: tuple[Arm, ...] = (
     Arm("no GET_AS_PATH change pulse",
         "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
         "    assign o_ctl_asp_chg_p     = 1'b0;",
-        (GM_ASP_ONCE, GM_SAME_CLOCK), leg="qseamgm"),
+        (GM_ASP_ONCE, GM_ASP_CLOCK), leg="qseamgm"),
     Arm("the GET_AS_PATH change pulse lasts two clocks",
         "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
         doubled("o_ctl_asp_chg_p", "gsi_asp_chg_w", "asp_chg_q_r"),
@@ -496,7 +554,7 @@ ARMS: tuple[Arm, ...] = (
         "    logic asp_chg_q_r;\n"
         "    always_ff @(posedge axis_clk) asp_chg_q_r <= gsi_asp_chg_w;\n"
         "    assign o_ctl_asp_chg_p     = asp_chg_q_r;",
-        (GM_SAME_CLOCK,), leg="qseamgm"),
+        (GM_ASP_CLOCK,), leg="qseamgm"),
     Arm("the AVB_INTERFACE event leaves out the grandmaster term",
         "  wire ctr_avb_dirty_w = ctr_avb_link_edge_w || pp_gm_id_change_p_w;",
         "  wire ctr_avb_dirty_w = ctr_avb_link_edge_w;",
@@ -505,18 +563,21 @@ ARMS: tuple[Arm, ...] = (
         "    assign o_ctl_ctr_chg_valid = pp_ctr_evt_valid_w;\n"
         "    assign o_ctl_ctr_chg_type  = pp_ctr_evt_type_w;\n"
         "    assign o_ctl_ctr_chg_index = pp_ctr_evt_index_w;",
-        "    logic        ctr_chg_valid_q_r;\n"
-        "    logic [15:0] ctr_chg_type_q_r;\n"
-        "    logic [15:0] ctr_chg_index_q_r;\n"
-        "    always_ff @(posedge axis_clk) begin\n"
-        "      ctr_chg_valid_q_r <= pp_ctr_evt_valid_w;\n"
-        "      ctr_chg_type_q_r  <= pp_ctr_evt_type_w;\n"
-        "      ctr_chg_index_q_r <= pp_ctr_evt_index_w;\n"
-        "    end\n"
-        "    assign o_ctl_ctr_chg_valid = ctr_chg_valid_q_r;\n"
-        "    assign o_ctl_ctr_chg_type  = ctr_chg_type_q_r;\n"
-        "    assign o_ctl_ctr_chg_index = ctr_chg_index_q_r;",
-        (GM_EVT_CLOCK,), leg="qseamgm"),
+        late("ctr_chg_valid", "ctr_chg_type", "ctr_chg_index"),
+        (GM_EVT_CLOCK, GM_BOOT_EVT), leg="qseamgm"),
+    Arm("both change pulses and the event come a clock late",
+        "    assign o_ctl_ctr_chg_valid = pp_ctr_evt_valid_w;\n"
+        "    assign o_ctl_ctr_chg_type  = pp_ctr_evt_type_w;\n"
+        "    assign o_ctl_ctr_chg_index = pp_ctr_evt_index_w;\n"
+        "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;\n"
+        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
+        late("ctr_chg_valid", "ctr_chg_type", "ctr_chg_index", "avb_chg_p", "asp_chg_p"),
+        (GM_AVB_CLOCK, GM_ASP_CLOCK, GM_EVT_CLOCK, GM_BOOT_EVT), leg="qseamgm"),
+    Arm("the AVB_INTERFACE event names index 1",
+        "          pp_ctr_evt_type_w  = DESC_AVB_INTERFACE_C;",
+        "          pp_ctr_evt_type_w  = DESC_AVB_INTERFACE_C;\n"
+        "          pp_ctr_evt_index_w = 16'd1;",
+        (GM_BOOT_EVT, GM_EVT, GM_EVT_CLOCK, GM_STRAY), leg="qseamgm"),
     Arm("GPTP_GM_CHANGED counts two per change",
         "      if (pp_gm_id_change_p_w)          ctr_gmchg_r  <= ctr_gmchg_r  + 32'd1;",
         "      if (pp_gm_id_change_p_w)          ctr_gmchg_r  <= ctr_gmchg_r  + 32'd2;",
@@ -575,11 +636,40 @@ def judge(rc: int, out: str, fails: tuple[str, ...], clean_digest: str) -> list[
     return problems
 
 
+def listing_problems(rc: int, out: str) -> list[str]:
+    """Every way a clean --list-checks run falls short of a passing, complete listing; [] = sound."""
+    problems = []
+    if rc != 0:
+        problems.append(f"exit status {rc}, want 0")
+    if digest(out) is None:
+        problems.append("no window digest")
+    tally = TALLY.search(out)
+    if tally is None or int(tally.group(1)) == 0:
+        return problems + ["no tally of a nonzero number of checks"]
+    if int(tally.group(2)) or failed_checks(out)[1]:
+        problems.append("a check failed")
+    listed = sum(1 for line in out.splitlines() if CHECK_LINE.match(line))
+    if listed != int(tally.group(1)):
+        problems.append(f"{listed} CHECK line(s) for a tally of {tally.group(1)} checks")
+    return problems
+
+
 def made_up_run(labels: list[str], failures: int | None = None, rc: int = 1, dig: str = "0x2") -> tuple[int, str]:
     """A seam run's output with these FAIL labels, a tally of `failures` and digest `dig`."""
     lines = [f"FAIL {label}: got 0x1, want 0x0" for label in labels]
     lines.append(f"[QSEAM] window digest {dig} over 9 clocks")
     lines.append(f"checks: 9   failures: {len(labels) if failures is None else failures}")
+    return rc, "\n".join(lines) + "\n"
+
+
+def made_up_listing(listed: int = 9, failed: bool = False, rc: int = 0, tally: bool = True) -> tuple[int, str]:
+    """A clean --list-checks run's output: `listed` CHECK lines of a 9-check tally."""
+    lines = [f"CHECK [X] check {n}" for n in range(listed)]
+    if failed:
+        lines.append("FAIL [X] check 0")
+    lines.append("[QSEAM] window digest 0x2 over 9 clocks")
+    if tally:
+        lines.append(f"checks: 9   failures: {int(failed)}")
     return rc, "\n".join(lines) + "\n"
 
 
@@ -594,8 +684,16 @@ def self_test() -> list[str]:
         ("an exit status other than the bench's failure status", made_up_run(list(named), rc=134), False),
         ("an unmoved digest", made_up_run(list(named), dig="0x1"), False),
     )
-    return [f"FAIL driver: {what} was {'refused' if want else 'accepted'}"
-            for what, (rc, out), want in cases if (not judge(rc, out, named, "0x1")) != want]
+    listings = (
+        ("a complete passing listing", made_up_listing(), True),
+        ("a listing whose run failed a check", made_up_listing(failed=True, rc=1), False),
+        ("a listing cut short", made_up_listing(listed=5), False),
+        ("a listing whose run died before its tally", made_up_listing(rc=-11, tally=False), False),
+    )
+    return ([f"FAIL driver: {what} was {'refused' if want else 'accepted'}"
+             for what, (rc, out), want in cases if (not judge(rc, out, named, "0x1")) != want]
+            + [f"FAIL driver: {what} was {'refused' if want else 'accepted'}"
+               for what, (rc, out), want in listings if (not listing_problems(rc, out)) != want])
 
 
 def run_arm(work: Path, arm: Arm, clean: dict[str, str]) -> tuple[bool, str]:
@@ -623,24 +721,22 @@ def uncovered(listed: set[str]) -> list[str]:
     return sorted(listed - named)
 
 
-def clean_controls(work: Path, legs: set[str]) -> tuple[dict[str, str], list[str]]:
-    """Build each leg clean: the digests, and a problem for each leg whose run does not pass."""
-    digests, problems = {}, []
+def clean_controls(work: Path, legs: set[str]) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Build and run each leg clean, once, listing its checks: the digests, the listings, and a
+    problem for each leg whose run does not pass or does not list every check it tallies."""
+    digests, listings, problems = {}, {}, []
     for leg in sorted(legs):
-        rc, out = build_and_run(work / f"clean-{leg}", None, leg)
-        if rc != 0 or digest(out) is None or failed_checks(out)[1]:
-            problems.append(f"FAIL control: the tracked datapath must pass {leg} (rc {rc})\n{out[-2000:]}")
+        rc, out = build_and_run(work / f"clean-{leg}", None, leg, "--list-checks")
+        if found := listing_problems(rc, out):
+            problems.append(f"FAIL control: the tracked datapath must pass {leg}: {'; '.join(found)}\n{out[-2000:]}")
             continue
-        digests[leg] = digest(out)
-    return digests, problems
+        digests[leg], listings[leg] = digest(out), out
+    return digests, listings, problems
 
 
-def coverage(work: Path) -> list[str]:
-    """A problem for each check a clean coverage leg lists that no arm names (built by clean_controls)."""
-    listed: set[str] = set()
-    for leg in COVERAGE_LEGS:
-        _, out = build_and_run(work / f"clean-{leg}", None, leg, "--list-checks")
-        listed |= listed_checks(out)
+def coverage(listings: dict[str, str]) -> list[str]:
+    """A problem for each check a clean coverage leg lists that no arm names."""
+    listed = set().union(*(listed_checks(listings[leg]) for leg in COVERAGE_LEGS))
     return [f"FAIL coverage: no arm fails {label!r}" for label in uncovered(listed)]
 
 
@@ -661,15 +757,16 @@ def main() -> int:
     if driver_problems := self_test():
         print("\n".join(driver_problems))
         return 1
-    print("ok   driver: refuses an extra, a missing, a miscounted, a wrong-status and an unmoved run")
+    print("ok   driver: refuses an extra, a missing, a miscounted, a wrong-status and an unmoved run, "
+          "and a failed, a short and a dead listing")
     work = Path(mutant_stage.mkdtemp("qseam-plants-", parent=HERE))
     try:
-        clean, problems = clean_controls(work, set(COVERAGE_LEGS) | {arm.leg for arm in arms})
+        clean, listings, problems = clean_controls(work, set(COVERAGE_LEGS) | {arm.leg for arm in arms})
         if problems:
             print("\n".join(problems))
             return 1
         print(f"ok   control: the tracked datapath passes {', '.join(sorted(clean))}")
-        gaps = coverage(work)
+        gaps = coverage(listings)
         print("\n".join(gaps) if gaps else "ok   coverage: every check the bench runs is named by an arm")
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(lambda arm: run_arm(work, arm, clean), arms))
