@@ -405,7 +405,7 @@ Areas follow the directory tree.
 
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
-| [scripts/proof_fixtures/comment/README.md](../scripts/proof_fixtures/comment/README.md) | maintainer | The comment-proof fixture tree, committed into a scratch repository by scripts/move_proof_selftest.sh. | `scripts/proof_fixtures`, `tb`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
+| [scripts/proof_fixtures/comment/README.md](../scripts/proof_fixtures/comment/README.md) | maintainer | The comment-proof fixture tree, committed into a scratch repository by scripts/move_proof_selftest.sh. | `scripts/proof_fixtures`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [scripts/proof_fixtures/move/README.md](../scripts/proof_fixtures/move/README.md) | maintainer | Fixtures of scripts/move_proof.sh | `scripts/proof_fixtures`, `scripts`, `syn/yosys` | current | no recorded contradiction | area lane | module READMEs |
 | [scripts/proof_fixtures/move_p1/README.md](../scripts/proof_fixtures/move_p1/README.md) | maintainer | The P1 move of scripts/move_proof_selftest.sh --heavy | `scripts/proof_fixtures`, `scripts`, `hdl/milan` | current | no recorded contradiction | area lane | module READMEs |
 
