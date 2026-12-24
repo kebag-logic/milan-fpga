@@ -78,7 +78,7 @@
 -		stagePipeline = append(stagePipeline, func(ctx context.Context) error {
 -			pipeline := make([]common.Executor, 0)
 +	return func(ctx context.Context) error {
-+		if runner.config.Env["MILAN_CI_RUN_TO_COMPLETION"] == "1" {
++		if runsToCompletion(runner.config) {
 +			ctx = common.WithRunToCompletion(ctx)
 +		}
 +		admission, err := common.NewCPUJobAdmission(ctx, runner.config.GetConcurrentJobs(),
@@ -119,7 +119,7 @@
 -					})
 -				}
 -				pipeline = append(pipeline, common.NewParallelExecutor(maxParallel, stageExecutor...))
-+						return common.RecordedJobExecutor(executor)(WithJobLogger(ctx, rc.Run.JobID, jobName, rc.Config, &rc.Masks, matrix))
++						return common.RecordedJobExecutor(withJobDeadline(rc, executor))(WithJobLogger(ctx, rc.Run.JobID, jobName, rc.Config, &rc.Masks, matrix))
 +					}))
 +				}
 +				return common.NewFailFastParallelExecutor(maxParallel, stageExecutor...)(ctx)
@@ -159,3 +159,94 @@
  		})
  		if rc.JobContainer == nil {
  			return errors.New("Failed to create job container")
+@@ -722,7 +725,9 @@
+ 	return func(ctx context.Context) error {
+ 		res, err := rc.isEnabled(ctx)
+ 		if err != nil {
+-			return err
++			// a job whose condition cannot be evaluated fails like a failed step, with its own conclusion
++			concludeFailed(ctx, rc, err)
++			return nil
+ 		}
+ 		if res {
+ 			return executor(ctx)
+@@ -805,7 +810,7 @@
+ 	}
+ 
+ 	if !runJob {
+-		rc.result("skipped")
++		foldJobResult(rc, rc, "skipped", false)
+ 		l.WithField("jobResult", "skipped").Debugf("Skipping job '%s' due to '%s'", job.Name, job.If.Value)
+ 		return false, nil
+ 	}
+--- a/pkg/runner/job_executor.go
++++ b/pkg/runner/job_executor.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"context"
+ 	"fmt"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/nektos/act/pkg/common"
+@@ -119,6 +120,7 @@
+ 	}
+ 
+ 	var setJobResultExecutor common.Executor = func(ctx context.Context) error {
++		recordJobTimeout(ctx)
+ 		jobError := common.JobError(ctx)
+ 		setJobResult(ctx, info, rc, jobError == nil)
+ 		setJobOutputs(ctx, rc)
+@@ -154,25 +156,41 @@
+ 					))))).Finally(setJobResultExecutor)
+ }
+ 
++// jobResults serializes every update of a job's one shared result, which all its matrix legs write.
++var jobResults sync.Mutex
++
++// resultRank orders leg results: a matrix job's shared result is the highest of its legs'.
++var resultRank = map[string]int{"skipped": 1, "success": 2, "failure": 3}
++
++// foldJobResult records one leg's result `leg` in its job's shared result, under jobResults, and returns the
++// shared result. Alone a leg's result is the job's; in a matrix a failure stays a failure whichever leg finishes
++// later, and success outranks skipped, as GitHub reports a matrix job. With `caller`, a reusable workflow's caller
++// job gets the same result.
++func foldJobResult(info jobInfo, rc *RunContext, leg string, caller bool) string {
++	jobResults.Lock()
++	defer jobResults.Unlock()
++	aggregate := leg
++	if len(info.matrix()) > 0 && resultRank[rc.Run.Job().Result] > resultRank[leg] {
++		aggregate = rc.Run.Job().Result
++	}
++	info.result(aggregate)
++	if caller && rc.caller != nil {
++		// set reusable workflow job result
++		rc.caller.runContext.result(aggregate)
++	}
++	return aggregate
++}
++
+ func setJobResult(ctx context.Context, info jobInfo, rc *RunContext, success bool) {
+ 	logger := common.Logger(ctx)
+ 
+ 	jobResult := "success"
+-	// we have only one result for a whole matrix build, so we need
+-	// to keep an existing result state if we run a matrix
+-	if len(info.matrix()) > 0 && rc.Run.Job().Result != "" {
+-		jobResult = rc.Run.Job().Result
+-	}
+-
+ 	if !success {
+ 		jobResult = "failure"
+ 	}
+ 
+-	info.result(jobResult)
+-	if rc.caller != nil {
+-		// set reusable workflow job result
+-		rc.caller.runContext.result(jobResult)
+-	}
++	// we have only one result for a whole matrix build; each leg logs its own
++	foldJobResult(info, rc, jobResult, true)
+ 
+ 	jobResultMessage := "succeeded"
+ 	if jobResult != "success" {

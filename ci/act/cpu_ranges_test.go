@@ -98,3 +98,50 @@ func TestCPUFailedCleanupStopsReuse(t *testing.T) {
 		t.Fatalf("failed cleanup reused range: %v %v", ran, err)
 	}
 }
+
+// TestCPUCleanupFailureToCompletion: under run-to-completion a failed job frees its range for the next leg, while
+// a failed cleanup stops admission as by default, without cancelling a job that is already running.
+func TestCPUCleanupFailureToCompletion(t *testing.T) {
+	ctx := WithRunToCompletion(context.Background())
+	gate, err := NewCPUJobAdmission(ctx, 1, "0-11", "12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := StepFailure{fmt.Errorf("step failed")}
+	if err := gate.Wrap(func(context.Context) error { return failed })(ctx); err != failed {
+		t.Fatal(err)
+	}
+	ran := false
+	if err := gate.Wrap(func(context.Context) error { ran = true; return nil })(ctx); err != nil || !ran {
+		t.Fatalf("a failed job's range was not handed on: %v %v", ran, err)
+	}
+	gate.Close()
+
+	gate, err = NewCPUJobAdmission(ctx, 2, "0-11,12-23", "12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	removal := fmt.Errorf("container removal failed")
+	running, release, survived := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		survived <- gate.Wrap(func(job context.Context) error {
+			close(running)
+			<-release
+			return job.Err()
+		})(ctx)
+	}()
+	<-running
+	if err := gate.Wrap(func(context.Context) error { return removal })(ctx); err != removal {
+		t.Fatal(err)
+	}
+	ran = false
+	err = gate.Wrap(func(context.Context) error { ran = true; return nil })(ctx)
+	close(release)
+	if ran || err != removal {
+		t.Fatalf("failed cleanup reused range under run-to-completion: %v %v", ran, err)
+	}
+	if err := <-survived; err != nil {
+		t.Fatalf("failed cleanup cancelled a running job: %v", err)
+	}
+}

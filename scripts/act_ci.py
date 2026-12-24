@@ -100,9 +100,17 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: image and skip any other as an unsupported platform, still exiting 0.
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
-#: ci6 adds run-to-completion (MILAN_CI_RUN_TO_COMPLETION=1) to ci5's dispatcher;
-#: without that variable it schedules and cancels exactly as ci5 did.
-REQUIRED_ACT_BUILD = "0.2.89+milan-ci6"
+#: ci8 adds run-to-completion (RUN_TO_COMPLETION_VARIABLE=1) to ci5's
+#: dispatcher: per-leg matrix results, a failed conclusion for a job whose
+#: condition cannot be evaluated, and job timeout-minutes enforced. Without
+#: that variable it schedules and cancels exactly as ci5 did.
+REQUIRED_ACT_BUILD = "0.2.89+milan-ci8"
+#: The SHA-256 of that build's binary, as scripts/build_ci_act.py's receipt
+#: records it: another binary reporting the same version is refused.
+REQUIRED_ACT_SHA256 = "18cc83df7ee87d44e6c305ce75df6515af520c713d387c14c4936c4060313873"
+#: The act --env pair that selects run-to-completion; the dispatcher's
+#: RunToCompletionVariable (ci/act/run_to_completion.go) is the same name.
+RUN_TO_COMPLETION_VARIABLE = "MILAN_CI_RUN_TO_COMPLETION"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
@@ -754,8 +762,8 @@ class ReplaySlot:
 class LaunchOptions:
     """How the selected workflows are launched: which act, through sudo or not, for real or dry, and in which slot.
 
-    The four travel together from main into run_validation, so they are one
-    value rather than four keywords.
+    They travel together from main into run_validation, so they are one value
+    rather than separate keywords.
     """
 
     act_binary: str
@@ -1151,6 +1159,14 @@ def require_supported_act_build(text: str) -> None:
     require_supported_act_version(parse_act_version(text))
     if text.strip() != "act version " + REQUIRED_ACT_BUILD:
         raise Refusal("act lacks atomic fail-fast admission; build scripts/build_ci_act.py's pinned dispatcher")
+
+
+def require_pinned_act_binary(path: str, expected: str = REQUIRED_ACT_SHA256) -> None:
+    """Refuse an act executable whose bytes are not the pinned build's."""
+    digest = hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+    if digest != expected:
+        raise Refusal(f"act executable {path} has SHA-256 {digest}, not the pinned {REQUIRED_ACT_BUILD} "
+                      f"build's {expected}; build scripts/build_ci_act.py's pinned dispatcher")
 
 
 def resolve_act_binary(value: str) -> str:
@@ -4918,7 +4934,7 @@ def build_act_command(
     """The exact act command line for `workflow` inside `boundary`; an unfit boundary or port is a Refusal.
 
     `run_to_completion` asks the pinned dispatcher to keep scheduling after a
-    failed job (MILAN_CI_RUN_TO_COMPLETION=1); without it the command is
+    failed job (RUN_TO_COMPLETION_VARIABLE=1); without it the command is
     unchanged and the first failure cancels the run.
     """
     if not 1 <= artifact_port <= 65535:
@@ -4986,7 +5002,7 @@ def build_act_command(
         str(min(geometry.jobs, len(BOOKED_CPU_RANGES.get()))),
         "--env", "MILAN_CI_CPU_RANGES=" + ",".join(BOOKED_CPU_RANGES.get()),
         "--env", "MILAN_CI_FALLBACK_CPUS=" + str(geometry.fallback_cpus),
-        *(("--env", "MILAN_CI_RUN_TO_COMPLETION=1") if run_to_completion else ()),
+        *(("--env", RUN_TO_COMPLETION_VARIABLE + "=1") if run_to_completion else ()),
         "--container-options",
         f"--label={DOCKER_OWNER_LABEL}={boundary.token} "
         f"--memory={geometry.container_memory} --memory-swap={geometry.container_memory}",
@@ -5438,7 +5454,8 @@ def require_runtime(
     layout: RunLayout,
     env: Mapping[str, str],
 ) -> list[str]:
-    """The act prefix once the audited act version and a reachable Docker daemon are proven."""
+    """The act prefix once the pinned act build and a reachable Docker daemon are proven."""
+    require_pinned_act_binary(act_binary)
     version_text = capture(
         [act_binary, "--version"],
         cwd=layout.invocation,
@@ -5857,9 +5874,9 @@ def report_job_cpu_ranges(workflow: str, record: JobCpuRanges) -> None:
 class WorkflowPlan:
     """What one validation run executes: the selection it came from, and how each workflow is launched.
 
-    The six travel together from `run_validation` into the helpers it hoists,
-    so a reader checks one value rather than six more keywords. `cpu_ranges`
-    are booked externally and assigned before container creation.
+    They travel together from `run_validation` into the helpers it hoists, so
+    a reader checks one value rather than more keywords. `cpu_ranges` are
+    booked externally and assigned before container creation.
     """
 
     workflows: Sequence[str]
@@ -5932,6 +5949,14 @@ class ReplayEvents:
                     self.first_failure = row["job"]
                 if not self.run_to_completion:
                     raise JobFailed("first failed job: " + row["job"])
+
+
+def failure_summary(events: ReplayEvents) -> str:
+    """The failed jobs a replay recorded, first failure first, as a suffix of its FAILED line; "" for none."""
+    failed = [job for job, outcome in events.outcomes.items() if outcome not in ("success", "skipped")]
+    if events.first_failure is None:
+        return ""
+    return f"; first failed job: {events.first_failure}; failed jobs ({len(failed)}): " + ", ".join(failed)
 
 
 def workflow_selection(layout: RunLayout, workflows: Sequence[str]) -> pathlib.Path:
@@ -6056,8 +6081,9 @@ def execute_workflows(
         return RC_OK
     print(f"act-ci: running {','.join(plan.workflows)} together at {run.pr.head_sha}", flush=True)
     events = ReplayEvents(layout.temporary / "act-execution.jsonl", run_to_completion=plan.run_to_completion)
-    if plan.run_to_completion:
-        print("act-ci: run to completion: a failed job cancels no other job", flush=True)
+    print("act-ci: replay mode: " + ("run to completion (a failed job cancels no other job)"
+                                     if plan.run_to_completion else
+                                     "fail fast (the first failed job cancels the replay)"), flush=True)
 
     def observed_process(argv: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[object]:
         """Observe the real scheduler stream inside the existing process-group boundary."""
@@ -6103,7 +6129,8 @@ def execute_workflows(
     require_live_pull_request(run.pr, run.repository)
     integrity_check()
     if result != 0:
-        print(f"act-ci: combined replay: FAILED ({result})", file=sys.stderr)
+        summary = failure_summary(events) if plan.run_to_completion else ""
+        print(f"act-ci: combined replay: FAILED ({result}){summary}", file=sys.stderr)
         return RC_FAILED
     for workflow in plan.workflows:
         print(f"act-ci: {workflow}: PASS at {run.pr.head_sha}")
@@ -7113,6 +7140,12 @@ class PlantedRun:
     cpu_problems: Sequence[str] = ()
     slot_memory: SlotMemory | None = None
     evidence_directory: pathlib.Path | None = None
+    #: Rows act prints on its JSON stream, fed to the run's real observer
+    #: (ReplayEvents) before act exits with act_returncode.
+    scheduler_rows: Sequence[Mapping[str, object]] = ()
+    run_to_completion: bool = False
+    #: Each manifest the run collects appends (failed, outcomes) here.
+    manifests: list[tuple[bool, dict[str, str]]] = field(default_factory=list)
 
 
 def run_workflow_control(
@@ -7151,15 +7184,35 @@ def run_workflow_control(
     assert callable(spawn_boundary)
 
     def exits_as_planted(command: Sequence[str], **kwargs: object) -> int:
-        """The faked spawn boundary, then act's planted exit status."""
+        """The faked spawn boundary, then act's planted rows through the run's own process seam and observer."""
         spawn_boundary(command, **kwargs)
+        if planted.scheduler_rows:
+            seams = kwargs["seams"]
+            assert isinstance(seams, SpawnSeams)
+            seams.run_process(command, context=kwargs["context"])
         return planted.act_returncode
 
+    def prints_planted_rows(command: Sequence[str], *, seams: ProcessSeams, **_kwargs: object
+                            ) -> subprocess.CompletedProcess[object]:
+        """act's JSON stream, as the planted rows, into the observer the run installed."""
+        assert seams.observe is not None
+        for row in planted.scheduler_rows:
+            seams.observe(json.dumps(row) + "\n")
+        return subprocess.CompletedProcess(list(command), planted.act_returncode)
+
     fakes["execute_act_boundary"] = exits_as_planted
+    fakes["run_act_process"] = prints_planted_rows
     fakes["job_cpu_range_monitor"] = cpu_range_monitor_stand_in(
         log, planted.cpu_outcomes, planted.cpu_problems
     )
-    fakes["emit_local_manifest"] = lambda *_args, **_kwargs: log.append(("manifest",))
+
+    def collected(_run: object, _layout: object, events: ReplayEvents, _artifacts: object,
+                  _evidence: object, failed: bool) -> None:
+        """The manifest collector's call, logged with the verdict and results it was handed."""
+        log.append(("manifest",))
+        planted.manifests.append((failed, dict(events.outcomes)))
+
+    fakes["emit_local_manifest"] = collected
     if planted.slot_memory is not None:
 
         @contextlib.contextmanager
@@ -7180,13 +7233,159 @@ def run_workflow_control(
                     ("docs", "elaborate"),
                     shipping_root,
                     launch=LaunchOptions("/trusted/act", use_sudo=False, dry_run=False,
-                                         evidence_directory=planted.evidence_directory),
+                                         evidence_directory=planted.evidence_directory,
+                                         run_to_completion=planted.run_to_completion),
                 )
         except Refusal as exc:
             message = str(exc)
     leased = tuple(boundaries[0].job_volume_prefixes) if boundaries else ()
     return rc, message, output.getvalue(), log, leased
 
+
+
+def run_to_completion_rows(*results: tuple[str, str]) -> list[dict[str, object]]:
+    """act JSON rows concluding each (job, result) in order, as act --json --verbose prints them."""
+    return [{"job": job, "jobID": job.split("/")[-1].split("-")[0], "matrix": {}, "jobResult": result,
+             "level": "info", "msg": "\U0001F3C1  Job " + ("succeeded" if result == "success" else "failed")}
+            for job, result in results]
+
+
+def selftest_run_to_completion_replay(tally: SelftestTally, resolved: ValidatedRun,
+                                      shipping_root: pathlib.Path) -> None:
+    """Arms: act's rows reach the real observer; a failure row is red even when act exits 0.
+
+    The rows go through execute_workflows' own process seam into its
+    ReplayEvents, as a real act stream does. Under run-to-completion every
+    result is collected and named; by default the first failure cancels.
+    """
+    check = tally.check
+    with tempfile.TemporaryDirectory(prefix="act-ci-completion-") as raw:
+        evidence = pathlib.Path(raw)
+        for mode in ("complete", "stopped", "green"):
+            (evidence / mode).mkdir()
+        selftest_run_to_completion_modes(check, resolved, shipping_root, evidence)
+
+
+def selftest_run_to_completion_modes(check: Callable[[str, bool], None], resolved: ValidatedRun,
+                                     shipping_root: pathlib.Path, evidence: pathlib.Path) -> None:
+    """The arms of selftest_run_to_completion_replay, each run collecting into its own evidence directory."""
+    rows = run_to_completion_rows(("rtl-full/shard-1", "failure"), ("rtl-full/shard-2", "success"),
+                                  ("docs/check", "failure"), ("elaborate/elaborate", "success"))
+    every = {"rtl-full/shard-1": "failure", "rtl-full/shard-2": "success",
+             "docs/check": "failure", "elaborate/elaborate": "success"}
+    complete = PlantedRun(act_returncode=0, scheduler_rows=rows, run_to_completion=True,
+                          evidence_directory=evidence / "complete")
+    rc, message, output, _log, _leased = run_workflow_control(
+        resolved, shipping_root, leftover_volumes=(), planted=complete)
+    check("run to completion: failure rows under act exit 0 fail the run, and every result reaches the manifest",
+          rc == RC_FAILED and message == "" and complete.manifests == [(True, every)])
+    check("the FAILED line names the first failed job and every failed job",
+          "act-ci: combined replay: FAILED (1); first failed job: rtl-full/shard-1; "
+          "failed jobs (2): rtl-full/shard-1, docs/check" in output)
+    check("the log names the replay mode before act runs",
+          "act-ci: replay mode: run to completion (a failed job cancels no other job)" in output
+          and "fail fast" not in output)
+    stopped = PlantedRun(act_returncode=0, scheduler_rows=rows,
+                         evidence_directory=evidence / "stopped")
+    rc, message, output, _log, _leased = run_workflow_control(
+        resolved, shipping_root, leftover_volumes=(), planted=stopped)
+    check("by default the first failure row cancels the replay, and only it is collected",
+          rc == RC_FAILED and stopped.manifests == [(True, {"rtl-full/shard-1": "failure"})]
+          and "first failed job: rtl-full/shard-1; cancelling the complete replay" in output
+          and "act-ci: combined replay: FAILED (1)\n" in output
+          and "act-ci: replay mode: fail fast (the first failed job cancels the replay)" in output)
+    green = PlantedRun(act_returncode=0, run_to_completion=True,
+                       scheduler_rows=run_to_completion_rows(("docs/check", "success")),
+                       evidence_directory=evidence / "green")
+    rc, message, output, _log, _leased = run_workflow_control(
+        resolved, shipping_root, leftover_volumes=(), planted=green)
+    check("run to completion with every job green passes and names no failure",
+          rc == RC_OK and green.manifests == [(False, {"docs/check": "success"})]
+          and "act-ci: docs: PASS" in output and "first failed job" not in output)
+
+
+def pr_main_dry_run(fixture: SelftestFixture, resolved: ValidatedRun, *argv: str) -> tuple[int, list[str]]:
+    """main() for a PR dry run of docs, with the transcript's stand-ins; its status and final act argv."""
+
+    @contextlib.contextmanager
+    def dry_boundary(planned: DockerBoundary, **_kwargs: object) -> Iterator[DockerBoundary]:
+        """The transcript's boundary stand-in."""
+        yield replace(planned, network_id="a" * 64, gateway="172.18.0.1",
+                      toolcache_owned=True, toolcache_seeded=True)
+
+    stdout = io.StringIO()
+    with mock.patch.dict(os.environ, {"PATH": SAFE_PATH}, clear=True), mock.patch.multiple(
+        sys.modules[__name__],
+        query_pull_request=lambda *_a: fixture.pr,
+        validate_pull_request=lambda *_a: None,
+        resolve_validation_base=lambda *_a: resolved,
+        validate_bootstrap_options=lambda *_a, **_k: None,
+        validate_runner=lambda *_a, **_k: None,
+        resolve_act_binary=lambda *_a: "/trusted/act",
+        validate_act_binary=lambda *_a, **_k: None,
+        materialize_remote_head=materialize_for_transcript,
+        validate_checkout=lambda *_a, **_k: None,
+        validate_workflow_sandbox=lambda *_a, **_k: None,
+        initialize_required_submodules=lambda *_a, **_k: None,
+        require_live_pull_request=lambda *_a, **_k: None,
+        inspect_docker_boundary=lambda *_a, **_k: None,
+        temporary_docker_boundary=dry_boundary,
+        allocate_tcp_port=lambda: 43210,
+    ), mock.patch.object(os, "cpu_count", return_value=512), contextlib.redirect_stdout(stdout):
+        status = contextvars.copy_context().run(main, [
+            "act_ci.py", "--pr", str(fixture.pr.number), "--repo", fixture.repository, "--workflow", "docs",
+            "--dry-run", *argv, "--cpu-ranges", ",".join(BOOKED_CPU_RANGES.get())])
+    lines = [line for line in stdout.getvalue().splitlines() if line.startswith("act-ci: combined docs: ")]
+    return status, (shlex.split(lines[0].split(": ", 2)[2]) if len(lines) == 1 else [])
+
+
+def selftest_run_to_completion_cli(tally: SelftestTally, fixture: SelftestFixture, resolved: ValidatedRun,
+                                   shipping_root: pathlib.Path) -> None:
+    """Arms: --run-to-completion reaches the final act argv through main; the pin and the switch are tied."""
+    check = tally.check
+    pair = ["--env", RUN_TO_COMPLETION_VARIABLE + "=1"]
+    status, complete = pr_main_dry_run(fixture, resolved, "--run-to-completion")
+    at = complete.index(pair[1]) - 1 if pair[1] in complete else -1
+    check("main hands --run-to-completion to the final act argv as one --env pair",
+          status == RC_OK and at >= 0 and complete[at:at + 2] == pair
+          and sum(RUN_TO_COMPLETION_VARIABLE in word for word in complete) == 1)
+    status, default = pr_main_dry_run(fixture, resolved)
+    check("without the flag main's final act argv carries no switch",
+          status == RC_OK and default != [] and not any(RUN_TO_COMPLETION_VARIABLE in word for word in default))
+    clean = {"PATH": SAFE_PATH}
+    for mode in ("--selftest", "--interrupt-selftest", "--boundary-selftest"):
+        status, _stderr, reached = main_with_recorded_collaborators([mode, "--run-to-completion"], clean)
+        check(f"{mode} with --run-to-completion is a usage error", status == 2 and reached == [])
+    sources = {}
+    for relative in ("ci/act/run_to_completion.go", "ci/act/fail-fast.patch", "scripts/build_ci_act.py"):
+        raw, _info = read_regular_file_bounded(shipping_root, relative, maximum=1 << 20,
+                                               description="act pin source")
+        sources[relative] = raw.decode("utf-8")
+    named = re.findall(r'^const RunToCompletionVariable = "([A-Z_]+)"$', sources["ci/act/run_to_completion.go"],
+                       re.MULTILINE)
+    version = re.findall(r'^VERSION = "([^"]+)"$', sources["scripts/build_ci_act.py"], re.MULTILINE)
+    check("the runner's switch is the dispatcher's RunToCompletionVariable, and the patch reads it",
+          named == [RUN_TO_COMPLETION_VARIABLE]
+          and sources["ci/act/fail-fast.patch"].count("+\t\tif runsToCompletion(runner.config) {\n") == 1)
+    check("the pinned build is the version the recipe builds", version == [REQUIRED_ACT_BUILD.split()[-1]])
+    with tempfile.TemporaryDirectory(prefix="act-ci-pin-") as raw:
+        binary = pathlib.Path(raw) / "act"
+        binary.write_bytes(b"pinned act bytes\n")
+        require_pinned_act_binary(str(binary), hashlib.sha256(b"pinned act bytes\n").hexdigest())
+        check("the pinned binary's bytes are accepted", True)
+        binary.write_bytes(b"another act reporting the same version\n")
+        tally.refused("a binary whose bytes are not the pinned build's is refused, whatever version it reports",
+                      lambda: require_pinned_act_binary(str(binary),
+                                                        hashlib.sha256(b"pinned act bytes\n").hexdigest()))
+        layout = make_layout(pathlib.Path(raw) / "run", fixture.pr)
+        probes: list[str] = []
+        with mock.patch.multiple(sys.modules[__name__],
+                                 capture=lambda *_a, **_k: probes.append("version") or "",
+                                 run_docker=lambda *_a, **_k: probes.append("docker") or ""):
+            tally.refused("the runtime check refuses an unpinned binary before asking its version",
+                          lambda: require_runtime(str(binary), False, layout, {}))
+        check("no act or Docker probe ran for the unpinned binary", probes == [])
+    check("the pin is a SHA-256", re.fullmatch(r"[0-9a-f]{64}", REQUIRED_ACT_SHA256) is not None)
 
 
 def selftest_workflow_order(
@@ -12311,9 +12510,13 @@ def selftest_act_version(tally: SelftestTally) -> None:
         parse_act_version("act version 0.2.89") == SUPPORTED_ACT_VERSION,
     )
     require_supported_act_version(SUPPORTED_ACT_VERSION)
-    require_supported_act_build("act version 0.2.89+milan-ci6")
+    require_supported_act_build("act version 0.2.89+milan-ci8")
     tally.refused("the ci5 dispatcher, which ignores run-to-completion and cancels, cannot satisfy the pin",
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci5"))
+    tally.refused("ci6, which reports passing matrix legs after a failed leg as failed, cannot satisfy the pin",
+                  lambda: require_supported_act_build("act version 0.2.89+milan-ci6"))
+    tally.refused("ci7 (#1064's build, without run-to-completion) cannot satisfy the pin",
+                  lambda: require_supported_act_build("act version 0.2.89+milan-ci7"))
     tally.refused("the upstream dispatcher cannot claim atomic fail-fast admission",
                   lambda: require_supported_act_build("act version 0.2.89"))
     tally.refused("a different scheduling patch cannot satisfy the runtime pin",
@@ -14522,6 +14725,8 @@ def main_with_recorded_collaborators(
     status: int | None = None
     with mock.patch.dict(os.environ, environ, clear=True), mock.patch.multiple(
         sys.modules[__name__],
+        # A --selftest that slipped past its conflict check is recorded, never run inside this one.
+        selftest_configured=lambda *_a: reached.append("selftest_configured") or RC_OK,
         repository_name=stop("repository_name"),
         query_pull_request=stop("query_pull_request"),
         validate_bootstrap_options=stop("validate_bootstrap_options"),
@@ -16038,6 +16243,8 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
     selftest_slot_validation_path(tally, resolved, shipping_root)
     selftest_dry_run_cpu_ranges(tally, resolved, shipping_root)
     selftest_workflow_order(tally, resolved, shipping_root)
+    selftest_run_to_completion_replay(tally, resolved, shipping_root)
+    selftest_run_to_completion_cli(tally, fixture, resolved, shipping_root)
     selftest_cpu_range_warnings(tally, resolved, shipping_root)
     selftest_slot_memory_evidence(tally, resolved, shipping_root)
     selftest_action_launch_order(tally, resolved, shipping_root)

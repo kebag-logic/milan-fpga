@@ -2609,7 +2609,9 @@ They refuse zero CPUs and prove nested build budgets do not exceed the range.
 One scheduler serves every selected, byte-identical workflow file.
 The job geometry's job count, `--jobs`, bounds admissions across workflows and
 nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci6`.
+The pinned dispatcher is `0.2.89+milan-ci8`. The runner also pins that
+binary's SHA-256 (`REQUIRED_ACT_SHA256`), so another binary that reports the
+same version is refused before act runs.
 Vanilla dispatchers lack this combined admission and placement contract.
 Each job waits only for its declared dependencies and a free range.
 An unrelated job in an earlier plan stage cannot hold it back.
@@ -2619,25 +2621,61 @@ The build recipe verifies upstream source and compiler digests.
 It runs original upstream controls and repeated race-enabled controls.
 Controls prove nonoverlap, stable placement and failed-cleanup refusal.
 Missing, insufficient and too-small ranges are independently refused.
-The first failed job stops further admissions and cancels siblings.
+By default, the first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
 
 `--run-to-completion` is for a batched full run, where one red shard must not
 hide the others. The runner then passes `MILAN_CI_RUN_TO_COMPLETION=1` to the
-dispatcher. In that mode a failed job cancels nothing: the admission gate,
-each matrix and the dependency scheduler keep admitting jobs. A dependent of
-a failed job is still released, so act's own `if:` records it as skipped, as
-GitHub does. `always()` aggregates still run. The runner records every
-result, names the first failure, and exits 1. That is three changes in ci6
-over ci5, at the three places ci5 cancelled. Without the variable, ci6
-schedules and cancels exactly as ci5 did. The recipe's controls run the
-default-mode controls unchanged, and new controls run the same flat and
-nested matrices under run-to-completion. In those, all 40 jobs finish, at most
-four at once, none sees a cancelled context, and the planted failure is still
-the result. The in-workflow cancellation job is already a no-op under act. Two
-builds from the recipe produce the same binary: `binary_sha256`
-`0d5adaa970fb61dd776f72019ee03524de89f945282ec462f3fe0c7ba1589889`.
+dispatcher as an `--env` pair. Nothing else selects the mode, and the invoking
+process's environment does not. In that mode a failed job cancels nothing:
+the admission gate, each matrix and the dependency scheduler keep admitting
+jobs. A failed cleanup still stops admission, because its CPU range may still
+be in use, and the jobs already running finish. A dependent of a failed job is
+still released, so act's own `if:` records it as skipped, as GitHub does.
+`always()` aggregates still run.
+
+Every job then concludes with its own result:
+
+- Each matrix leg logs its own result. The job's shared result, which `needs`
+  reads, is the worst of its legs' results and is updated under a lock. act
+  0.2.89 copied a failed leg's result into every later leg.
+- A job whose `if:` cannot be evaluated concludes as failed, once. act 0.2.89
+  returned before any conclusion, so the failure vanished behind the first
+  one.
+- Each job is held to its `timeout-minutes`, or 360 when it names none. act
+  0.2.89 only logs that limit. At the limit, act's own job cancellation stops
+  the running step and skips the rest. `always()` steps and cleanup still
+  run, and the job fails. A job still running ten minutes later loses its
+  context, which stops admission. In signed full runs the slowest job used
+  0.71 of its limit: a Yosys shard took 20.7 of its 29 minutes.
+
+The runner records every result, and names the first failure and every failed
+job on its FAILED line. It exits 1. On every run its log names the replay mode,
+fail fast or run to completion. Without the variable, ci8 schedules and cancels
+exactly as ci5 did.
+
+The recipe runs the default-mode controls unchanged and the new Go controls
+under the race detector. Those include the flat and nested matrices under
+run-to-completion, where all 40 jobs finish, at most four at once, and none
+sees a cancelled context. Then the recipe replays a planted workflow
+(`ci/act/run_to_completion_control.yml`) with the built binary on act's host
+backend. Under the switch every job concludes with its own result:
+
+- a failed job;
+- a sibling that finishes;
+- two matrix legs that pass after a failed leg;
+- a job whose condition cannot be evaluated;
+- a timed-out job;
+- a skipped dependent;
+- an aggregate that sees every result.
+
+That run exits 1, and a timeout alone also fails a run. Without the switch, or
+with the switch only in act's process environment, the first failure cancels
+the sibling. The ci5 and ci6 builds fail these controls. The in-workflow
+cancellation job is already a no-op under act. Two builds from the recipe
+produce the same binary: `binary_sha256`
+`18cc83df7ee87d44e6c305ce75df6515af520c713d387c14c4936c4060313873`.
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).

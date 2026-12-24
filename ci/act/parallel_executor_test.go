@@ -128,13 +128,14 @@ func TestBoundedRecordedFailure(t *testing.T) {
 
 // verifyRunToCompletion: under WithRunToCompletion a failed job stops nothing.
 // Every one of the 40 jobs is admitted and run to its end, at most four at once,
-// and the planted failure is still the run's result.
+// and the planted failure is still the run's result. The failures are failed
+// jobs, as RecordedJobExecutor reports them (StepFailure).
 func verifyRunToCompletion(t *testing.T, dispatch func(int, ...Executor) Executor) {
 	var started atomic.Int32
 	var running atomic.Int32
 	var peak atomic.Int32
 	var cancelled atomic.Int32
-	failure := errors.New("planted job failure")
+	failure := StepFailure{errors.New("planted job failure")}
 	executors := make([]Executor, 40)
 	for i := range executors {
 		executors[i] = func(ctx context.Context) error {

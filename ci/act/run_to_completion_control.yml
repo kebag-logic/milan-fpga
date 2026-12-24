@@ -1,0 +1,53 @@
+# A planted workflow the build recipe (scripts/build_ci_act.py) replays with the
+# built dispatcher on act's host backend, in both modes. Under run-to-completion
+# every job runs and reports its own result: one failed job, a sibling that
+# finishes, matrix legs that pass after a failed leg, a job whose condition
+# cannot be evaluated, a job held to its timeout-minutes (its next step is
+# skipped, its always() step still runs), a skipped dependent, and an aggregate
+# that sees every result. Failing fast, the first failure
+# cancels the sibling.
+name: control
+on: push
+jobs:
+  fails:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: sleep 2; exit 1
+  slow:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: sleep 8; echo slow-finished
+  legs:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        i: [1, 2, 3]
+    steps:
+      - run: sleep 1; test "${{ matrix.i }}" != 1
+  bad-if:
+    needs: fails
+    if: ${{ always() && fromJSON('not-json') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo bad-if-ran
+  hangs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 0.05
+    steps:
+      - run: sleep 30; echo hangs-finished
+      - run: echo hangs-next-ran
+      - if: ${{ always() }}
+        run: echo hangs-cleanup-ran
+  after-fails:
+    needs: fails
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo after-fails-ran
+  aggregate:
+    needs: [fails, slow, legs, bad-if, hangs]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "aggregate-saw ${{ needs.fails.result }} ${{ needs.slow.result }} ${{ needs.legs.result }} ${{ needs.bad-if.result }} ${{ needs.hangs.result }}"

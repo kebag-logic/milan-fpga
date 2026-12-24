@@ -4,8 +4,18 @@ package common
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
+
+// StepFailure is a job that failed and then finished its cleanup, as
+// RecordedJobExecutor reports it. Any other executor error, such as a failed
+// container setup or removal, may leave the job's CPU range in use.
+type StepFailure struct{ Err error }
+
+func (failure StepFailure) Error() string { return failure.Err.Error() }
+
+func (failure StepFailure) Unwrap() error { return failure.Err }
 
 // RecordedJobExecutor exposes failed steps after the job's cleanup has finished.
 // The upstream job executor records step failures in its context and returns nil.
@@ -15,15 +25,19 @@ func RecordedJobExecutor(executor Executor) Executor {
 		if err := executor(jobContext); err != nil {
 			return err
 		}
-		return JobError(jobContext)
+		if err := JobError(jobContext); err != nil {
+			return StepFailure{err}
+		}
+		return nil
 	}
 }
 
 type runToCompletionKey struct{}
 
-// WithRunToCompletion marks a plan whose failures stop nothing else: every job
-// is still admitted and run, and the first failure is still returned at the end.
-// Batched full runs use it so one red job does not hide every other red job.
+// WithRunToCompletion marks a plan whose job failures stop nothing else: every
+// job is still admitted and run, and the first failure is still returned at the
+// end. A failed cleanup still stops admission (JobAdmission.Wrap). Batched full
+// runs use it so one red job does not hide every other red job.
 func WithRunToCompletion(ctx context.Context) context.Context {
 	return context.WithValue(ctx, runToCompletionKey{}, true)
 }
@@ -96,12 +110,18 @@ func (gate *JobAdmission) Wrap(executor Executor) Executor {
 		}
 		gate.lock.Unlock()
 		err := executor(context.WithValue(ctx, jobCPUKey{}, cpus))
-		if gate.complete {
-			// A failed leg ends only itself; the next leg takes the freed slot.
-			return err
-		}
 		gate.lock.Lock()
 		defer gate.lock.Unlock()
+		if gate.complete {
+			// A failed job ends only itself, and the next leg takes its freed
+			// range. Any other error may leave that range in use, so nothing more
+			// is admitted, while the jobs already running finish.
+			var failed StepFailure
+			if err != nil && !errors.As(err, &failed) && gate.failure == nil {
+				gate.failure = err
+			}
+			return err
+		}
 		if err != nil && gate.failure == nil {
 			gate.failure = err
 			gate.cancel()

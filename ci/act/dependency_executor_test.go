@@ -110,7 +110,8 @@ func TestDependencyRunToCompletion(t *testing.T) {
 	gate := NewJobAdmission(WithRunToCompletion(ctx), 2)
 	defer gate.Close()
 	failed := make(chan struct{})
-	failure := errors.New("planted job failure")
+	// a failed job, as RecordedJobExecutor reports it; a failed cleanup would stop admission
+	failure := StepFailure{errors.New("planted job failure")}
 	var independent, dependent atomic.Bool
 	jobs := []DependencyJob{
 		{ID: "fails", Run: gate.Wrap(func(context.Context) error {
