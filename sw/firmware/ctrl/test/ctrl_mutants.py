@@ -26,6 +26,7 @@ import adp_first_mutants
 import ctrl_arms
 import fw_gtest
 import host_ingress_mutants
+import layer_mutants
 import maap_gate_mutants
 import mbx_dma_mutants
 import plat_arms
@@ -392,10 +393,10 @@ MUTANTS = (
     Mutant("attach-ignores-poll-room", "adp/adp_mbx.c", "&&\n\t       ctrl_loop_add_poll(l, on_poll, m);",
            "&&\n\t       (ctrl_loop_add_poll(l, on_poll, m) || true);",
            "unit", "AdpAdapterUnit.B4LoopWithNoRoomRefused", "B4 a loop with no room for the poll is refused"),
-    Mutant("mmio-offset-as-index", "plat/mbx_mmio.h", "(uintptr_t)(CTRL_MBX_BASE) + byte_offset)",
+    Mutant("mmio-offset-as-index", "hal/mbx_mmio.h", "(uintptr_t)(CTRL_MBX_BASE) + byte_offset)",
            "(uintptr_t)(CTRL_MBX_BASE) + byte_offset / 4u)",
            "unit", "MmioPlatform.M1OneWordAtBasePlusOffset", "M1 a write lands in the word at base + offset"),
-    Mutant("wait-without-wfi", "plat/mbx_plat_mmio.c", "\tCTRL_MBX_WFI();\n", "",
+    Mutant("wait-without-wfi", "plat/litex_vexii/mbx_plat_mmio.c", "\tCTRL_MBX_WFI();\n", "",
            "unit", "MmioPlatform.M2WaitIsThePlatformWfi", "M2 each mbx_hal_wait() waits once"),
     # ---- #665: the driver's whole ring words, and its accesses made in place on the window ----
     Mutant("mbx-rx-word-to-frame-start", "mbx/mbx.c",
@@ -433,50 +434,6 @@ MUTANTS = (
            "port", "Pool.P9BlockIndexByShiftAndByDivide", "P9 a free into the middle of a block is refused, stride 48"),
     Mutant("pool-calloc-members-dropped", "port/ctrl_pool.c", "\tif (nmemb != 1u) {\n", "\tif (nmemb == 0u) {\n",
            "port", "Pool.P3CallocZeroesAndRefusesAWrap", "P3 calloc hands out a zeroed block, even a reused one"),
-    # ---- #665: the platform's word-wide memcpy, memmove and memset (plat/ctrl_mem.c) ----
-    Mutant("mem-merge-lanes-swapped", "plat/ctrl_mem.c", "store(d, (prev >> lo) | (w0 << hi));",
-           "store(d, (prev << lo) | (w0 >> hi));",
-           "unit", "CtrlMem.W1MemcpyEveryAlignmentAndLength", "W1 memcpy byte"),
-    Mutant("mem-move-direction-swapped", "plat/ctrl_mem.c", "if ((uintptr_t)dst - (uintptr_t)src >= n) {",
-           "if ((uintptr_t)src - (uintptr_t)dst >= n) {",
-           "unit", "CtrlMem.W2MemmoveEveryOverlap", "W2 memmove byte"),
-    Mutant("mem-move-merge-lanes-swapped", "plat/ctrl_mem.c", "store(d, (w >> lo) | (prev << hi));",
-           "store(d, (w << hi) | (prev >> lo));",
-           "unit", "CtrlMem.W2MemmoveEveryOverlap", "W2 memmove byte"),
-    Mutant("mem-move-reads-below-source", "plat/ctrl_mem.c",
-           "static void *backward(void *dst, const void *src, size_t n)\n{\n",
-           "static void *backward(void *dst, const void *src, size_t n)\n{\n"
-           "\t(void)*((const volatile unsigned char *)src - 1);\n",
-           "unit", "CtrlMem.W4NoAccessOutsideEitherRange", "crashed on signal"),
-    Mutant("mem-set-half-fill", "plat/ctrl_mem.c", "\tfill |= fill << 16;\n", "",
-           "unit", "CtrlMem.W3MemsetEveryAlignmentLengthAndValue", "W3 memset byte"),
-    Mutant("mem-copy-reads-past-source", "plat/ctrl_mem.c",
-           "static void *forward(void *dst, const void *src, size_t n)\n{\n",
-           "static void *forward(void *dst, const void *src, size_t n)\n{\n"
-           "\t(void)*((const volatile unsigned char *)src + n);\n",
-           "unit", "CtrlMem.W4NoAccessOutsideEitherRange", "crashed on signal"),
-    Mutant("mem-compare-words-unequal", "plat/ctrl_mem.c", "misalignment(x) == 0u && load(x) == load(y)) {",
-           "misalignment(x) == 0u && load(x) != load(y)) {",
-           "unit", "CtrlMem.W6MemcmpEveryAlignmentLengthAndPosition", "W6 memcmp"),
-    Mutant("mem-compare-sign-reversed", "plat/ctrl_mem.c", "\t\t\treturn *x - *y;\n", "\t\t\treturn *y - *x;\n",
-           "unit", "CtrlMem.W6MemcmpEveryAlignmentLengthAndPosition", "W6 memcmp"),
-    Mutant("mem-copy-returns-source", "plat/ctrl_mem.c", "\treturn forward(dst, src, n);\n}\n\nvoid *memmove",
-           "\t(void)forward(dst, src, n);\n\treturn (void *)(uintptr_t)src;\n}\n\nvoid *memmove",
-           "unit", "CtrlMem.W1MemcpyEveryAlignmentAndLength", "W5 memcpy returns dst"),
-    # the bulk turns and the bit steps after them (#665, 2026-10-29)
-    Mutant("mem-copy-bulk-drops-a-word", "plat/ctrl_mem.c", "\t\t\tstore(d + 28, w7);\n", "\t\t\tstore(d + 24, w7);\n",
-           "unit", "CtrlMem.W1MemcpyEveryAlignmentAndLength", "W1 memcpy byte"),
-    Mutant("mem-copy-rest-halfword-dropped", "plat/ctrl_mem.c", "store_half(d, load_half(s));",
-           "(void)load_half(s);",
-           "unit", "CtrlMem.W1MemcpyEveryAlignmentAndLength", "W1 memcpy byte"),
-    Mutant("mem-copy-rest-byte-dropped", "plat/ctrl_mem.c", "\t\t\t*d = *s;\n", "",
-           "unit", "CtrlMem.W1MemcpyEveryAlignmentAndLength", "W1 memcpy byte"),
-    Mutant("mem-set-bulk-drops-a-word", "plat/ctrl_mem.c", "\t\tstore(d + 28, fill);\n", "",
-           "unit", "CtrlMem.W3MemsetEveryAlignmentLengthAndValue", "W3 memset byte"),
-    Mutant("mem-set-rest-steps-overlap", "plat/ctrl_mem.c", "\t\td += 16;\n\t}\n", "\t}\n",
-           "unit", "CtrlMem.W3MemsetEveryAlignmentLengthAndValue", "W3 memset byte"),
-    Mutant("mem-set-rest-halfword-dropped", "plat/ctrl_mem.c", "\t\tstore_half(d, (uint16_t)fill);\n", "",
-           "unit", "CtrlMem.W3MemsetEveryAlignmentLengthAndValue", "W3 memset byte"),
     # ---- #665 lane FC: the full-tuple filter on the model, one defect per rule, the RTL arms' twins ----
     # 1. tagged frames never reach a mailbox: a front end that strips a C-tag
     #    before the filter, and the RTL arm's twin, a TPID taken for any EtherType
@@ -616,6 +573,7 @@ MUTANTS += loop_step_mutants.mutants(Mutant)
 MUTANTS += maap_gate_mutants.MUTANTS
 MUTANTS += adp_first_mutants.MUTANTS
 MUTANTS += sink_mutants.mutants(Mutant)
+MUTANTS += layer_mutants.mutants(Mutant)
 
 MUTANTS += (
     Mutant("pin-adp-short-discovery", ADP_C,

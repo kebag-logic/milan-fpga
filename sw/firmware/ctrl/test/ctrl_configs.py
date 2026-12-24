@@ -181,6 +181,8 @@ OUTSIDE = {
                                              "campaign plants; it compiles nothing",
     "sw/firmware/ctrl/test/sink_mutants.py": "the receive monitor's formats' planted defects (#946), which the "
                                              "control campaign plants; it compiles nothing",
+    "sw/firmware/ctrl/test/layer_mutants.py": "the hardware abstraction layer's planted defects (#1098), which "
+                                              "the control campaign plants; it compiles nothing",
     "sw/firmware/ctrl/test/srp_talker_mutants.py": "SRP's Talker declarations' planted defects (#895), which the "
                                                    "SRP campaign (srp_mutants.py) plants; it compiles nothing",
     "sw/firmware/ctrl/test/srp_listener_mutants.py": "SRP's Listener copies' planted defects (#930), which the "

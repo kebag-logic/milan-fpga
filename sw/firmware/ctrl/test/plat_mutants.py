@@ -25,6 +25,7 @@ from __future__ import annotations
 SOURCES = ("test_plat.cpp", "test_plat_mmio.cpp", "test_plat_boot.cpp", "test_plat_phy.cpp")
 CSR = "plat/ctrl_plat_csr.c"
 CONSOLE = "plat/ctrl_plat_console.c"
+UART_PORT = "plat/litex_vexii/ctrl_plat_uart_port.h"
 PLAT = "plat/ctrl_plat.c"
 FACE = "aecp/aecp_face.c"
 #: GET_AS_PATH's count read, as aecp_face.c holds it (#897).
@@ -119,9 +120,9 @@ def console_mutants(mutant: type) -> tuple:
           "K4 at most TX_PER_PASS bytes out"),
         m("plat-rx-unbounded", CONSOLE, "while (taken < CTRL_PLAT_RX_PER_PASS && !c->waiting) {",
           "while (!c->waiting) {", "plat", K4, "K4 at most RX_PER_PASS bytes in"),
-        m("plat-tx-into-full-fifo", CONSOLE,
-          "\t\tif (ctrl_plat_io_read32(c->uart.txfull) != 0u) {\n\t\t\tbreak;\n\t\t}\n",
-          "\t\t(void)ctrl_plat_io_read32(c->uart.txfull);\n", "plat", K4, "K4 never into a full FIFO"),
+        # the soft-core back end's sink port (hal/ctrl_plat_uart.h), which the console's pass gives each byte to
+        m("plat-tx-into-full-fifo", UART_PORT, "\treturn ctrl_plat_io_read32(uart->txfull) != 0u;\n",
+          "\t(void)ctrl_plat_io_read32(uart->txfull);\n\treturn false;\n", "plat", K4, "K4 never into a full FIFO"),
         m("plat-command-without-room", CONSOLE, "if (c->waiting && room(c) >= CTRL_PLAT_RESPONSE_MAX) {",
           "if (c->waiting) {", "plat", K4, "K4 a command runs only with room for the longest response"),
         m("plat-input-while-waiting", CONSOLE, "while (taken < CTRL_PLAT_RX_PER_PASS && !c->waiting) {",
@@ -130,10 +131,10 @@ def console_mutants(mutant: type) -> tuple:
           "return c->waiting || taken == CTRL_PLAT_RX_PER_PASS || c->head != c->tail;",
           "return c->waiting || c->head != c->tail;", "plat", K4, "K4 a full slice of input is owed another pass"),
         # the MMIO platform
-        m("plat-mmio-read-neighbour", "plat/ctrl_plat_mmio.c", "return *(volatile uint32_t *)address;",
+        m("plat-mmio-read-neighbour", "plat/litex_vexii/ctrl_plat_mmio.c", "return *(volatile uint32_t *)address;",
           "return *((volatile uint32_t *)address + 1);",
           "plat", "PlatMmio.I1ReadIsTheWordAtTheAddress", "I1 a read returns the word at the address"),
-        m("plat-mmio-write-neighbour", "plat/ctrl_plat_mmio.c", "*(volatile uint32_t *)address = value;",
+        m("plat-mmio-write-neighbour", "plat/litex_vexii/ctrl_plat_mmio.c", "*(volatile uint32_t *)address = value;",
           "*((volatile uint32_t *)address + 1) = value;",
           "plat", "PlatMmio.I2WriteIsTheWordAtTheAddressAlone", "I2 a write lands in the word at the address"),
     )
@@ -390,7 +391,7 @@ def phy_mutants(mutant: type) -> tuple:
         # never handed the map's flag, each leaving 100BASE-TX unadvertised on the AX7101
         m("plat-map-mac100-misnamed", GEN, 'MAC_100 = "milan_mac_100m"', 'MAC_100 = "milan_mac_100x"', "platmap",
           "PlatMap.M4TheSocsSpeedConstantTurnsOn100", "M4 the SoC's speed constant turns CTRL_PLAT_MAC_100 on"),
-        m("plat-main-mac100-dropped", "plat/ctrl_plat_main.c", "CTRL_PLAT_LINK_STATUS, CTRL_PLAT_MAC_100}",
+        m("plat-main-mac100-dropped", "plat/litex_vexii/ctrl_plat_main.c", "CTRL_PLAT_LINK_STATUS, CTRL_PLAT_MAC_100}",
           "CTRL_PLAT_LINK_STATUS, 0u}", "platmap", "PlatMap.M6TheImageHandsTheBootTheMapsPhyBus",
           "M6 the image hands the boot the map's PHY bus"),
         # the guard and the paths
@@ -444,8 +445,8 @@ def phy_mutants(mutant: type) -> tuple:
           "\treturn false;", "platboot1", "PlatPhy.P8OwedWhileAFrameIsDue",
           "P8 a probe that missed owes the next"),
         m("plat-phy-half-period-short", PHY,
-          "(CONFIG_CLOCK_FREQUENCY + CTRL_PLAT_PHY_HALF_HZ - 1u) / CTRL_PLAT_PHY_HALF_HZ)",
-          "(CONFIG_CLOCK_FREQUENCY + CTRL_PLAT_PHY_HALF_HZ - 1u) / CTRL_PLAT_PHY_HALF_HZ / 2u)", "platboot1",
+          "(CTRL_PLAT_CPU_HZ + CTRL_PLAT_PHY_HALF_HZ - 1u) / CTRL_PLAT_PHY_HALF_HZ)",
+          "(CTRL_PLAT_CPU_HZ + CTRL_PLAT_PHY_HALF_HZ - 1u) / CTRL_PLAT_PHY_HALF_HZ / 2u)", "platboot1",
           "PlatPhy.P9NoMdioArmsNothing",
           "P9 the half period at 100 MHz: 200 ns, 20 turns"),
         m("plat-phy-timed-run-ignored", PHY, "\t\tphy->spin = 1u;\n", "", "platboot1", "PlatPhy.P9NoMdioArmsNothing",

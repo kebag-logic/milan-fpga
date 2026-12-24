@@ -28,10 +28,10 @@
 #include "mbx_wire.h"
 #include "../plat/ctrl_cc.h"
 #ifdef CTRL_MBX_BASE
-#include "../plat/mbx_mmio.h"
+#include "../hal/mbx_mmio.h"
 #endif
 #ifdef CTRL_MBX_DMA_BASE
-#include "../plat/mbx_dma.h"
+#include "../hal/mbx_dma.h"
 #endif
 
 // The window's two accesses. Built for the memory-mapped window

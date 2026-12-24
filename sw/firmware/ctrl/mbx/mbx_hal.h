@@ -10,7 +10,7 @@
 // decision requires. The other half of the port, memory and the debug sink,
 // is ../port (lwSRP's shlan_* functions on a static pool).
 //
-//   ../plat/mbx_plat_mmio.c   a memory-mapped window: volatile 32-bit loads
+//   ../plat/litex_vexii/mbx_plat_mmio.c   a memory-mapped window: volatile 32-bit loads
 //                             and stores at CTRL_MBX_BASE. The on-chip RISC-V
 //                             reaches it over Wishbone (KL_mbx_wb, the SoC's
 //                             --ctrl-mailbox switch); a hard core reaches the

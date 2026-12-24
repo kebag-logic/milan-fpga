@@ -8,15 +8,14 @@
 #include <stddef.h>
 #include <string.h>
 
-#include <generated/soc.h>
-
+#include "ctrl_plat_cpu.h"
 #include "ctrl_plat_io.h"
 #include "nvm_store.h"
 
-// THE BIT: a half period's turns at one cycle a turn of the clock the CPU runs on, the SoC's (CONFIG_CLOCK_FREQUENCY:
-// the split CPU runs on the bus clock, milan_soc.CTRL_CPU_CD), and the run, in microseconds, past which a turn alone
-// holds 200 ns: ceil(turns us / 200 ns)
-#define CYCLES_HALF ((CONFIG_CLOCK_FREQUENCY + CTRL_PLAT_PHY_HALF_HZ - 1u) / CTRL_PLAT_PHY_HALF_HZ)
+// THE BIT: a half period's turns at one cycle a turn of the clock the CPU runs on (CTRL_PLAT_CPU_HZ, the system
+// port's, hal/ctrl_plat_cpu.h), and the run, in microseconds, past which a turn alone holds 200 ns:
+// ceil(turns us / 200 ns)
+#define CYCLES_HALF ((CTRL_PLAT_CPU_HZ + CTRL_PLAT_PHY_HALF_HZ - 1u) / CTRL_PLAT_PHY_HALF_HZ)
 #define TIMED_ONE ((CTRL_PLAT_PHY_CALIBRATION_TURNS * 1000000u + CTRL_PLAT_PHY_HALF_HZ - 1u) / CTRL_PLAT_PHY_HALF_HZ)
 
 static void spin(uint32_t turns)

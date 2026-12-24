@@ -3,7 +3,7 @@
 //
 // test_mmio_driver.cpp - the mailbox driver as the image builds it: for the
 // memory-mapped window (CTRL_MBX_BASE), with each access made in place
-// (plat/mbx_mmio.h), over a host array (#665; mmio_window.h):
+// (hal/mbx_mmio.h), over a host array (#665; mmio_window.h):
 //
 //   M3  the driver opens on the window's ID and CAPS, takes a record from
 //       its ring and releases it at RX_TAIL, commits a frame to its ring and

@@ -164,7 +164,7 @@
 // before the next, past 22.3.4's 10 ns of hold and setup; MDC is high and low
 // at least 160 ns each in a period of at least 400 ns (22.2.2.13). So each
 // half spins at least 200 ns, counting the bus accesses as none:
-// ceil(CONFIG_CLOCK_FREQUENCY / CTRL_PLAT_PHY_HALF_HZ) turns, a turn taking at
+// ceil(CTRL_PLAT_CPU_HZ / CTRL_PLAT_PHY_HALF_HZ) turns, a turn taking at
 // least one cycle of the clock the CPU runs on; or one turn, where arming
 // times a run of CTRL_PLAT_PHY_CALIBRATION_TURNS turns on the arming clock and
 // finds a turn alone is that long: the run's time, less the clock's one

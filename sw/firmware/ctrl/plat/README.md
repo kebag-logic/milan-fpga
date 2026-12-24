@@ -1,11 +1,10 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # plat: the split placement's control firmware on its target (#665 S3)
 
-This directory is the target side of the [control firmware](../README.md).
-`mbx_plat_mmio.c` is the mailbox HAL on the bus.
+This directory is the target side of the [control firmware](../README.md): the platform the image composes, the boot sequence, the CSR window, the console and the ports.
+It is above [the hardware abstraction layer](../hal/README.md) (#1098) and names no target.
+Its back end on the soft-core SoC is [`litex_vexii/`](litex_vexii/README.md): the image's `main`, the mailbox port on the bus, the CSR and UART accesses, the CPU clock, the image's memory map and reset entry.
 `ctrl_cc.h` is the one file of the firmware outside `test/` that names a compiler extension: `noinline` and `may_alias` behind `CTRL_CC_GNU`, with a portable C11 fallback (#665: the firmware ports to a hard core; the `portable` arm holds it).
-`ctrl_split.ld` and `ctrl_split_start.S` are the image's memory map and reset entry ([split control memory](../../../../docs/design/SPLIT_CONTROL_MEMORY.md)).
-The rest is the image's `main` and the platform it composes: the boot sequence, the CSR window, the console and the ports.
 `milan_baremetal.c` is read and never edited; this platform ports the duties #397's rule allows into the split image.
 `ctrl_plat_phy.c` is the PHY poll (#919).
 
@@ -38,7 +37,7 @@ The rest is the image's `main` and the platform it composes: the boot sequence, 
 A stage that refuses stops the boot there and prints one line naming it.
 Nothing after it runs, ADP never starts, and the loop is never serviced.
 Only the console answers, as the all-fabric image keeps its BIOS console when its fabric stays disabled.
-`ctrl_plat_main.c` is the target's entry: the generated words, the LiteSPI flash port and the endless `ctrl_plat_step()` loop.
+[`litex_vexii/ctrl_plat_main.c`](litex_vexii/ctrl_plat_main.c) is the target's entry: the generated words, the LiteSPI flash port and the endless `ctrl_plat_step()` loop.
 
 ## The CSR window
 
@@ -113,7 +112,7 @@ Without it that word keeps its reset value, link down where the poll owns it (#9
 - The console command `milan_phy` reads the standard and vendor registers between polls. `ctrl_plat_phy_reason()` reports the reason for the last observed status. The `renegotiations` counter counts decisions to renegotiate. A later loss can supersede the restart.
 - **The pace.** A poll starts `CTRL_PLAT_PHY_POLL_US` after the last one started: the release's `PHY_POLL_NS`, by its own derivation, half the writer's 250 ms heartbeat (`MILAN_NVM_HEARTBEAT_MS`), 125 ms. A probe that misses is due again at once.
 - **THE STEP.** A frame is 64 bit periods (`CTRL_PLAT_PHY_FRAME_BITS`): a resolution is up to nine reads, plus up to seven to confirm a changed AX7101 rate (three on a link down: BMSR twice, then register 10 for THE PREFERENCE), and where the advertisement is owed nine more frames, six reads (15, 4, 9, 0, then 4 and 9 back) and three writes (9, 4, 0, the restart's write omitted where the PHY still held the advertisement). A frame is too long to stand beside a pass's records, and MDC has no maximum high or low time (IEEE 802.3 22.2.2.13), so the poll is resumable, one frame a call. `ctrl_plat_phy_store_step` is THE STEP's client the platform binds (`ctrl_loop.h`). A call that owes the saved-state store a centisecond's step (`nvm_store_owed`) takes it first, unchanged, and the PHY's next frame only where that step was none of a save (none, or one from `OFF`, `IDLE` or `HELD`). A call that owes no centisecond's step takes the PHY's owed frame, and the store takes no step past the centisecond's (#920) in it; one that owes neither takes the store's. A frame needs `CTRL_PLAT_PHY_STEP_US` of the pass's share left. No call carries a save's step and a frame, and the centisecond's step keeps its first place, so the store's slowest pace and its stated worst cases stand, and the 125 ms poll keeps its period through a save: it publishes the loss BMSR latched (IEEE 802.3 22.2.4.2.13) and the return that re-enables the gPTP port (IEEE 802.1AS-2011 10.2.4.11, Milan v1.2 4.2.6.2.5), which may not wait a save's 1 to 22 s (#665's [ruling of 2026-11-17](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6950343235)). While a poll owes a frame the client owes a step, so under input that never leaves a pass empty the frames ride THE STEP's age limit, in the passes given whole whose store step is an idle one.
-- **The half period** is at least 200 ns, so MDC is high and low at least 160 ns each in a period of at least 400 ns (22.2.2.13) and a sample follows the PHY's output delay, at most 300 ns after the rising edge (22.3.4). It is `ceil(CONFIG_CLOCK_FREQUENCY / 5 MHz)` turns of a spin at one cycle a turn, or one turn where arming times a run of 1,024 turns on the flash port's clock and finds a turn alone holds 200 ns. On the split CPU a turn is about 27 cycles, so one.
+- **The half period** is at least 200 ns, so MDC is high and low at least 160 ns each in a period of at least 400 ns (22.2.2.13) and a sample follows the PHY's output delay, at most 300 ns after the rising edge (22.3.4). It is `ceil(CTRL_PLAT_CPU_HZ / 5 MHz)` turns (the system port's CPU clock, [`ctrl_plat_cpu.h`](../hal/ctrl_plat_cpu.h)) of a spin at one cycle a turn, or one turn where arming times a run of 1,024 turns on the flash port's clock and finds a turn alone holds 200 ns. On the split CPU a turn is about 27 cycles, so one.
 - **The paths.** The poll is armed past the CSR identity check, so a window that failed it leaves the MDIO pins untouched. Every later stage polls: the ready loop through THE STEP, a refused stage on each turn of its console, as the release publishes the link on every path past its identity check (#70). A SoC whose `csr.csv` has no MDIO pair arms nothing.
 
 The published word reaches every consumer through the datapath's effective link (`milan_datapath.sv`, `eff_link_w`, `link_up` through the SoC's synchroniser and `LINK_CTRL[0]`, which resets 1): the AVB_INTERFACE LINK_UP and LINK_DOWN counters and their GET_COUNTERS notification (the face's COUNTERS_CHANGED, `ctrl_app_aecp.c`), the gPTP plane's port enable, whose toggle ends the Pdelay_Req cease (Milan v1.2 4.2.6.2.5), and the mailbox's LINK level and event, which ADP, MAAP and SRP take.

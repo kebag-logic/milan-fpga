@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 193 |
+| current | 195 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **230** |
+| **total** | **232** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 30 | 29 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 92 | 92 | 0 | 0 | 0 | 0 |
+| module READMEs | 94 | 94 | 0 | 0 | 0 | 0 |
 | overview and guides | 21 | 19 | 2 | 0 | 0 | 12 |
 | reference | 24 | 12 | 12 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -66,10 +66,10 @@ The README count includes subdirectories.
 | `hdl/ieee8021as/` | no | 2 |
 | `hdl/ieee8021q/` | no | 2 |
 | `hdl/milan/` | yes | 3 |
-| `sw/` | yes | 12 |
+| `sw/` | yes | 14 |
 | `sw/builder/` | yes | 1 |
 | `sw/chi/` | no | 0 |
-| `sw/firmware/` | no | 8 |
+| `sw/firmware/` | no | 10 |
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
@@ -113,7 +113,7 @@ Areas follow the directory tree.
 - [docs/testing](#docstesting) (12)
 - [docs/traceability](#docstraceability) (3)
 - [hdl](#hdl) (37)
-- [sw](#sw) (12)
+- [sw](#sw) (14)
 - [syn](#syn) (2)
 - [tb](#tb) (37)
 - [tests](#tests) (1)
@@ -404,8 +404,10 @@ Areas follow the directory tree.
 | [sw/builder/README-parameters.md](../sw/builder/README-parameters.md) | integrator | End-station builder parameters | `sw/builder`, `configs`, `scripts`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/README.md](../sw/firmware/ctrl/README.md) | firmware developer | ctrl: the bare-metal control-plane firmware (#665) | `sw/firmware/ctrl`, `tests`, `third_party/tsn-c-stack`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/aecp/README.md](../sw/firmware/ctrl/aecp/README.md) | firmware developer | AECP firmware owner | `sw/firmware/ctrl`, `tb/verilator/ctrl_service_budget`, `protocol-processor`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
+| [sw/firmware/ctrl/hal/README.md](../sw/firmware/ctrl/hal/README.md) | firmware developer | hal: the control firmware's hardware abstraction layer (#1098) | `sw/firmware/ctrl`, `sw/firmware/ctrl_nvm`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/maap/README.md](../sw/firmware/ctrl/maap/README.md) | firmware developer | Bare-metal MAAP | `sw/firmware/ctrl`, `sw/firmware/gtest`, `third_party/tsn-c-stack`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/plat/README.md](../sw/firmware/ctrl/plat/README.md) | firmware developer | plat: the split placement's control firmware on its target (#665 S3) | `sw/firmware/ctrl`, `tb/verilator/ctrl_split_boot`, `sw/firmware/ctrl_nvm`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
+| [sw/firmware/ctrl/plat/litex_vexii/README.md](../sw/firmware/ctrl/plat/litex_vexii/README.md) | firmware developer | litex_vexii: the soft-core SoC's back end (#1098) | `sw/firmware/ctrl` | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl/srp/README.md](../sw/firmware/ctrl/srp/README.md) | firmware developer | Bare-metal MSRP and MVRP | `sw/firmware/ctrl`, `tb/verilator/ctrl_service_budget`, `configs`, Milan v1.2, 1722.1-2021, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/ctrl_nvm/README.md](../sw/firmware/ctrl_nvm/README.md) | firmware developer | ctrl_nvm: the bare-metal saved-state store (#665 F1) | `sw/firmware/ctrl_nvm`, `sw/firmware/ctrl`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [sw/firmware/gtest/README.md](../sw/firmware/gtest/README.md) | firmware developer | gtest: the host unit tests of the bare-metal firmware (#665 lane FT) | `sw/firmware/gtest`, `sw/firmware/ctrl`, `sw/firmware/ctrl_nvm` | current | no recorded contradiction | area lane | module READMEs |

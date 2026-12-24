@@ -420,7 +420,7 @@ def flash_map(generated: Path, shape: str) -> Path:
     return generated
 
 
-#: The labelled hybrid-XIP arm (#665, decision D3): the anchor in plat/ctrl_split.ld that places all code in rom, and
+#: The labelled hybrid-XIP arm (#665, decision D3): the anchor in ctrl_split.ld that places all code in rom, and
 #: what replaces it. Every other function executes from the QSPI flash window behind the instruction cache. rom keeps
 #: the reset entry, the saved-state flash driver (nvm_flash_litespi.c), .rodata and the initial values of .data, which
 #: the core reads through its cacheless data bus. The driver stays in block RAM as D3 requires: a CPU fetching from the
@@ -442,10 +442,10 @@ def xip_offset() -> int:
 
 
 def xip_script(script: str, flash: int, end: int) -> str:
-    """plat/ctrl_split.ld with its code past the reset entry in a flash region from flash to end."""
+    """plat/litex_vexii/ctrl_split.ld with its code past the reset entry in a flash region from flash to end."""
     if (script.count(XIP_TEXT[0]) != 1 or script.count(XIP_END[0]) != 1 or
             script.count('INCLUDE regions.ld\n') != 1):
-        raise RuntimeError('xip: plat/ctrl_split.ld no longer has its rom code placement')
+        raise RuntimeError('xip: plat/litex_vexii/ctrl_split.ld no longer has its rom code placement')
     return script.replace(XIP_TEXT[0], XIP_TEXT[1]).replace(XIP_END[0], XIP_END[1]).replace(
         'INCLUDE regions.ld\n', f'INCLUDE regions.ld\nMEMORY {{ flash (rx) : ORIGIN = 0x{flash:08x}, '
         f'LENGTH = 0x{end - flash:x} }}\n')
@@ -464,11 +464,12 @@ def xip_image(out: Path, elf: Path, window: int) -> tuple[Path, Path, Path]:
     import fw_rv32
     cc = fw_rv32.compiler()
     src = out / 'xip-source'
-    (src / 'plat').mkdir(parents=True, exist_ok=True)
-    plat = ROOT / 'sw/firmware/ctrl/plat'
-    (src / 'plat/ctrl_split.ld').write_text(xip_script((plat / 'ctrl_split.ld').read_text(), window + xip_offset(),
-                                                       window + 0x1000000))
-    shutil.copy(plat / 'ctrl_split_start.S', src / 'plat/ctrl_split_start.S')
+    backend = 'plat/litex_vexii'
+    (src / backend).mkdir(parents=True, exist_ok=True)
+    plat = ROOT / 'sw/firmware/ctrl' / backend
+    (src / backend / 'ctrl_split.ld').write_text(xip_script((plat / 'ctrl_split.ld').read_text(),
+                                                            window + xip_offset(), window + 0x1000000))
+    shutil.copy(plat / 'ctrl_split_start.S', src / backend / 'ctrl_split_start.S')
     objects = sorted(elf.parent.glob('[0-9]*-*.o'), key=lambda p: int(p.name.split('-', 1)[0]))
     linked = out / 'xip'
     linked.mkdir(exist_ok=True)

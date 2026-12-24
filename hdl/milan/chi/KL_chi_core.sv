@@ -139,7 +139,7 @@ module KL_chi_core
   input  wire                       csr_irq_i,       //! milan_csr's interrupt line
 
   // the record mover's operands from outside the window (DMA_P and not MOVER_P): the SoC's own
-  // register bank, in the words of the MOVER block (sw/firmware/ctrl/plat/mbx_dma.h)
+  // register bank, in the words of the MOVER block (sw/firmware/ctrl/hal/mbx_dma.h)
   input  wire  [31:0]               mover_cfg_i,     //! CFG: [15:0] ring word 0, [31:16] ring words less one
   input  wire  [31:0]               mover_mem_i,     //! MEM: the memory side's first byte, on a word
   input  wire  [31:0]               mover_cmd_i,     //! CMD: [15:0] ring index, [27:16] length, [31] to the ring (the CMD register)
@@ -202,7 +202,7 @@ module KL_chi_core
   localparam int unsigned CSR_W_C = $clog2(CHI_BLK_CSR_BYTES_C / 4);  //! word address bits of the CSR block
 
   //! The record mover's registers, one word each from its block's base, in the order
-  //! sw/litex/milan_soc.py CTRL_MBX_DMA_REGISTERS and sw/firmware/ctrl/plat/mbx_dma.h give them.
+  //! sw/litex/milan_soc.py CTRL_MBX_DMA_REGISTERS and sw/firmware/ctrl/hal/mbx_dma.h give them.
   localparam int unsigned MOVER_CFG_C = 0, MOVER_MEM_C = 1, MOVER_CMD_C = 2, MOVER_STATUS_C = 3;
 
   // ---- elaboration checks -------------------------------------------------

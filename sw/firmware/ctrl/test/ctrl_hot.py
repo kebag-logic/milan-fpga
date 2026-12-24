@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The split image's hot list (#665, NFR-SCOUT-01).
 
-plat/ctrl_split.ld places the functions a service pass runs ahead of the rest of
+plat/litex_vexii/ctrl_split.ld places the functions a service pass runs ahead of the rest of
 the text, each as `*-<stem>.o(.text.<function>)`, in the order
-plat/ctrl_split_hot.txt records with the traces it was learned from. A pattern
+plat/litex_vexii/ctrl_split_hot.txt records with the traces it was learned from. A pattern
 that matches no section places nothing, so a renamed or removed function would
 silently keep its place among the rest. Two rules, each a finding:
 
@@ -33,7 +33,7 @@ import re
 import sys
 from pathlib import Path
 
-PLAT = Path(__file__).resolve().parents[1] / "plat"
+PLAT = Path(__file__).resolve().parents[1] / "plat/litex_vexii"
 SCRIPT = PLAT / "ctrl_split.ld"
 ORDER = PLAT / "ctrl_split_hot.txt"
 START = "_ctrl_hot_start = .;"

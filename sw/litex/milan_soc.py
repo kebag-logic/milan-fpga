@@ -3262,7 +3262,7 @@ def ctrl_mailbox_contract() -> object:
 #: words less one), MEM (the memory side's first byte, on a word), CMD ([15:0]
 #: the ring index of the first word, [27:16] the bytes to move, [31] 1 for
 #: memory to the ring; a write starts the transfer) and STATUS ([0] BUSY,
-#: [1] ERR). sw/firmware/ctrl/plat/mbx_dma.h restates them for the firmware.
+#: [1] ERR). sw/firmware/ctrl/hal/mbx_dma.h restates them for the firmware.
 CTRL_MBX_DMA_REGISTERS = ("cfg", "mem", "cmd", "status")
 
 
@@ -5064,7 +5064,7 @@ def main() -> None:
                          "Needs --ctrl-firmware (#640 M8a).")
     ap.add_argument("--ctrl-firmware", type=Path, default=None,
                     help="#640 M8a: the split placement's control firmware, an ELF linked by "
-                         "sw/firmware/ctrl/plat/ctrl_split.ld. Under --ctrl-mailbox it owns the "
+                         "sw/firmware/ctrl/plat/litex_vexii/ctrl_split.ld. Under --ctrl-mailbox it owns the "
                          "reset entry: no BIOS ROM or SRAM is built, and its image sizes and "
                          "initialises the block RAM of the rom and sram regions "
                          "(sw/litex/ctrl_memory.py). Refused without --ctrl-mailbox. A relative "

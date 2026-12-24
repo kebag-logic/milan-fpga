@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// test_mmio.cpp - plat/mbx_plat_mmio.c, mbx_hal.h on a memory-mapped window,
+// test_mmio.cpp - plat/litex_vexii/mbx_plat_mmio.c, mbx_hal.h on a memory-mapped window,
 // built over a host array through its own configuration macros (#665 lane
 // FT; mmio_window.h):
 //

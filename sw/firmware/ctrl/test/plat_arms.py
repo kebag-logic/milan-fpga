@@ -31,8 +31,8 @@ import os
 import sys
 from pathlib import Path
 
-from ctrl_build import (C_FLAGS, CTRL, HERE, HOST, NVM_DIR, PORTABLE, ROOT, STACK_TESTS, Outcome, Refusal, Tree,
-                        compile_c, compile_tests, execute, link, run, source)
+from ctrl_build import (C_FLAGS, CTRL, HERE, HOST, NVM_DIR, PLAT_INCLUDE_DIRS, PORTABLE, ROOT, STACK_TESTS, Outcome,
+                        Refusal, Tree, compile_c, compile_tests, execute, link, run, source)
 import fw_gtest
 
 #: The shape the boot arm is generated for: the shipping 1x1.
@@ -56,14 +56,14 @@ def arm_plat(tree: Tree) -> Outcome:
     so a read past what the console holds aborts the run, and the harness's signal handler names the test it was in
     (fw_gtest_main.cpp), as nvm_bench runs its prefix binary. The MMIO platform over a host array, without it: its
     planted neighbour accesses stay inside that array, and are caught by their checks' words."""
-    inc = (f"-I{tree.src / 'plat'}",)
+    inc = tuple(f"-I{tree.src / d}" for d in PLAT_INCLUDE_DIRS)
     sanitized = dataclasses.replace(tree, build=dataclasses.replace(tree.build, address_sanitizer=True))
     objs = compile_c(sanitized, [tree.src / n for n in CSR_CONSOLE], "plat", inc)
     exe = link(sanitized, "test_plat", objs + compile_tests(sanitized, ("plat_bus.cpp", "test_plat.cpp"),
                                                             "plat/tests", inc))
     ok, log = fw_gtest.run_binary(exe, env={**os.environ, "ASAN_OPTIONS": "abort_on_error=1"})
     units = Outcome("plat", 0 if ok else 1, log)
-    mmio = compile_c(tree, [tree.src / "plat/ctrl_plat_mmio.c"], "plat/mmio", inc)
+    mmio = compile_c(tree, [tree.src / "plat/litex_vexii/ctrl_plat_mmio.c"], "plat/mmio", inc)
     platform = execute("plat", link(tree, "test_plat_mmio", mmio + compile_tests(
         tree, ("test_plat_mmio.cpp",), "plat/mmio/tests", inc)))
     return Outcome("plat", max(units.rc, platform.rc), f"{units.log}\n{platform.log}")
@@ -105,7 +105,7 @@ def arm_platboot(tree: Tree, interfaces: int) -> Outcome:
     from srp_arms import LWSRP_SOURCES, prepared
     out = tree.out / f"platboot-if{interfaces}"
     variant, inc = prepared(tree, interfaces, out, SHIPPING)
-    inc += [f"-I{variant / d}" for d in ("aecp", "plat")] + generated(tree, SHIPPING, out)
+    inc += [f"-I{variant / d}" for d in ("aecp", *PLAT_INCLUDE_DIRS)] + generated(tree, SHIPPING, out)
     lw = ROOT / "third_party/lwSRP"
     lwsrp_pin(lw)
     inc += ["-DLWSRP_MILAN=1", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}"]
@@ -149,7 +149,7 @@ def arm_platsinks(tree: Tree, config: Path, aaf_above_0: int) -> Outcome:
     from srp_arms import LWSRP_SOURCES, prepared
     out = tree.out / f"platsinks-{config.stem}"
     variant, inc = prepared(tree, 1, out, config)
-    inc += [f"-I{variant / d}" for d in ("aecp", "plat")] + generated(tree, config, out)
+    inc += [f"-I{variant / d}" for d in ("aecp", *PLAT_INCLUDE_DIRS)] + generated(tree, config, out)
     lw = ROOT / "third_party/lwSRP"
     lwsrp_pin(lw)
     inc += ["-DLWSRP_MILAN=1", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}"]
@@ -199,7 +199,7 @@ def arm_platrv32(tree: Tree, require: bool) -> Outcome:
         return Outcome("platrv32", 0, "  SKIPPED: no RV32 compiler; --require-rv32 refuses instead")
     out = tree.out / "platrv32"
     variant, inc = prepared(tree, 1, out, SHIPPING)
-    inc += [f"-I{variant / d}" for d in ("aecp", "plat")] + generated(tree, SHIPPING, out)
+    inc += [f"-I{variant / d}" for d in ("aecp", *PLAT_INCLUDE_DIRS)] + generated(tree, SHIPPING, out)
     lw = ROOT / "third_party/lwSRP"
     lwsrp_pin(lw)
     inc += ["-DLWSRP_MILAN=1", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}", f"-I{NVM_DIR / 'test/rv32'}",
@@ -208,8 +208,8 @@ def arm_platrv32(tree: Tree, require: bool) -> Outcome:
     sources = [source(variant if n.startswith("mbx/") else tree.src, tree.stack, n) for n in PORTABLE]
     sources += [tree.src / "aecp" / n for n in (*AECP_SOURCES, "aecp_mbx.c", "aecp_face.c", "aecp_nvm.c")]
     sources += [tree.src / n for n in ("app/ctrl_app_aecp.c", "app/ctrl_app_srp.c", "srp/srp_mbx.c",
-                                       "plat/mbx_plat_mmio.c", "plat/ctrl_plat_mmio.c", "plat/ctrl_plat.c",
-                                       *CSR_CONSOLE, PHY)]
+                                       "plat/litex_vexii/mbx_plat_mmio.c", "plat/litex_vexii/ctrl_plat_mmio.c",
+                                       "plat/ctrl_plat.c", *CSR_CONSOLE, PHY)]
     sources += [store / "nvm_klj2.c", store / "nvm_store.c", store / "plat/nvm_flash_litespi.c"]
     sources += [lw / "src" / n for n in LWSRP_SOURCES]
     objects = []
@@ -311,13 +311,14 @@ def image_bus(tree: Tree, map_dir: Path, out: Path) -> tuple[dict[str, int], str
     from ctrl_arms import lwsrp_pin
     from srp_arms import prepared
     variant, inc = prepared(tree, 1, out, SHIPPING)
-    inc = [f"-I{map_dir}", *inc, *(f"-I{variant / d}" for d in ("aecp", "plat")), *generated(tree, SHIPPING, out)]
+    inc = [f"-I{map_dir}", *inc, *(f"-I{variant / d}" for d in ("aecp", *PLAT_INCLUDE_DIRS)),
+           *generated(tree, SHIPPING, out)]
     lw = ROOT / "third_party/lwSRP"
     lwsrp_pin(lw)
     inc += ["-DLWSRP_MILAN=1", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}", f"-I{NVM_DIR / 'plat'}"]
     try:
         objs = fw_gtest.compile_c(tree.build, (*C_FLAGS, "-Dmain=ctrl_plat_image_main"), inc,
-                                  [tree.src / "plat/ctrl_plat_main.c"], out / "main", measured=False)
+                                  [tree.src / "plat/litex_vexii/ctrl_plat_main.c"], out / "main", measured=False)
         objs += fw_gtest.compile_c(tree.build, C_FLAGS, inc, [HERE / "plat_main_probe.c"], out / "probe",
                                    measured=False)
         exe = fw_gtest.link(tree.build, objs, out / "plat_main_probe")

@@ -27,7 +27,7 @@ block RAM the SoC builds from them. This file grades nine things:
      window the SoC decodes for a region and so past 224 KiB, answer err in either region and write no bank. An access
      presented on the cycle after an err acks with its data.
   4. THE LINK. With an RV32 compiler (sw/firmware/gtest/fw_rv32.py), a probe linked by
-     `sw/firmware/ctrl/plat/ctrl_split.ld` behind `ctrl_split_start.S` enters at the reset address with the reset
+     `ctrl/plat/litex_vexii/ctrl_split.ld` behind `ctrl_split_start.S` enters at the reset address with the reset
      entry first, loads .data's initial value from rom and is planned, and its rom words are the toolchain's own
      `objcopy -O binary` of it. The same script with `.data`'s `AT > rom` removed, with `.data` linked in rom, or
      entering at `main` is refused by its rule, and so is the linked image with its reset segment's file bytes emptied
@@ -89,7 +89,7 @@ from ctrl_memory_probe import link  # noqa: E402
 import fw_rv32  # noqa: E402
 import milan_soc  # noqa: E402
 
-PLAT = ROOT / "sw/firmware/ctrl/plat"
+PLAT = ROOT / "sw/firmware/ctrl/plat/litex_vexii"
 DOC = ROOT / "docs/design/SPLIT_CONTROL_MEMORY.md"
 GRANULE = 2048
 RAM = ctrl_memory.RAM.origin

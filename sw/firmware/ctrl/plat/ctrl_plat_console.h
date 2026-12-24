@@ -25,18 +25,17 @@
 // defines no CTRL_MBX_WFI (mbx_plat_mmio.c), so its loop never sleeps and
 // this poll runs every pass.
 //
-// The UART is LiteX's (litex/soc/cores/uart.py), polled, its four registers'
-// addresses from the SoC's csr.csv (ctrl_plat_gen.py): a byte is read from
-// RXTX while RXEMPTY is clear and released by writing the RX event bit to
-// EV_PENDING, the FIFO's pop when the UART is built without rx_fifo_rx_we
-// (the generator refuses a csr.csv that says otherwise); a byte is written to
-// RXTX while TXFULL is clear.
+// The bytes come and go through the console and log sink port
+// (hal/ctrl_plat_uart.h); on the soft-core SoC that is LiteX's UART
+// (plat/litex_vexii/ctrl_plat_uart_port.h).
 
 #ifndef CTRL_PLAT_CONSOLE_H
 #define CTRL_PLAT_CONSOLE_H
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "ctrl_plat_uart.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,7 +49,6 @@ extern "C" {
 // The longest response one command queues: milan_status's three lines with
 // every field at its widest. The ring holds it with room to spare.
 #define CTRL_PLAT_RESPONSE_MAX 320u
-#define CTRL_PLAT_UART_EV_RX 0x2u     // EV_PENDING's RX event bit
 
 // THE PHY READOUT's hook (#1032): the line milan_phy, answered by the
 // platform, which owns the PHY poll. False while its response is still owed:
@@ -60,16 +58,8 @@ extern "C" {
 struct ctrl_plat_console;
 typedef bool (*ctrl_plat_console_phy_fn)(void *ctx, struct ctrl_plat_console *c);
 
-// The UART's registers, by bus address.
-struct ctrl_plat_uart {
-	uintptr_t rxtx;
-	uintptr_t txfull;
-	uintptr_t rxempty;
-	uintptr_t ev_pending;
-};
-
 struct ctrl_plat_console {
-	struct ctrl_plat_uart uart;
+	struct ctrl_plat_uart uart;    // the sink's handle (hal/ctrl_plat_uart.h)
 	uintptr_t csr;                 // the datapath CSR window the status reads
 	bool aem_loaded;               // milan_status's AEM field: the image verified
 	ctrl_plat_console_phy_fn phy;  // THE PHY READOUT, or NULL: milan_phy is then refused
