@@ -983,6 +983,16 @@ instead (`PP_DIR`); measured on 2026-10-30 at three jobs: 3 of 3 caught, the
 clean dynmap leg passing at 711 checks. Rows 1 to 63 were measured before
 `[VOLATILE]` added its 25 checks, so their dynmap totals read 686.
 
+Rows 67 to 79 guard the seam checks (below). Rows 15, 25, 27 and 29 now also
+name a seam check each. A seam case needs no new plant there, because no
+reset term or arm is its own. For example, the walk re-initialises every
+register a record read uses before each request, so the reset at the input
+record's read is caught by the restore refusing every framed record. These
+17 rows were measured on 2026-12-24 at nine jobs: 17 of 17 caught, with the
+clean dynmap leg passing at 837 checks. The leg needs the Verilator release
+CI builds (5.050). A later release optimises away top-level nets the bench
+reads, so the build fails.
+
 | # | Leg | Mutant | Named check that fails | Failures |
 |---:|---|---|---|---|
 | 1 | dynmap | an empty reset: the power-on image holds no mapping | `[DYNMAP] power-on SPI 0: number_of_mappings` | 166 of 686 |
@@ -999,7 +1009,7 @@ clean dynmap leg passing at 711 checks. Rows 1 to 63 were measured before
 | 12 | dynmap | the map writer never marks a record dirty | `[MAPREC] empty: the window holds the codec's records and the pend has fallen` | 32 of 686 |
 | 13 | dynmap | an empty saved list reads as an erased record (#763) | `[MAPREC] empty, after the power cycle: SPI 0: number_of_mappings` | 17 of 686 |
 | 14 | dynmap | no first-dirty window: the change is written at the next tick | `[MAPREC] empty: the write waited out the 500 ms first-dirty window` | 2 of 686 |
-| 15 | dynmap | the restore refuses every framed record | `[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings` | 83 of 686 |
+| 15 | dynmap | the restore refuses every framed record | `[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings`; `[MAPREC] reset inside the restore, the input record's read: SPI 0: number_of_mappings` | 120 of 837 |
 | 16 | dynmap | the restore ignores the record's crc16 | `[MAPREC] torn input record: SPI 0: number_of_mappings` | 6 of 686 |
 | 17 | dynmap | a failed walk rolls nothing back | `[MAPREC] roll-back: SPI 0: number_of_mappings` | 26 of 686 |
 | 18 | dynmap | the roll-back sweeps the RAMs and leaves the stores | `[MAPREC] roll-back: SPI 0: number_of_mappings` | 26 of 686 |
@@ -1009,11 +1019,11 @@ clean dynmap leg passing at 711 checks. Rows 1 to 63 were measured before
 | 22 | dynmap | the format judge does not wait for the map restore | `[MAPREC] held SET_STREAM_FORMAT: BAD_ARGUMENTS against the restored list` | 4 of 686 |
 | 23 | dynmap | the entity enable does not wait for the map restore | `[MAPREC] held GET: the entity enable waits for the map restore` | 1 of 686 |
 | 24 | dynmap | every phase-5 beat marks its record, changed or not (DR2b) | `[MAPREC] unchanged: no record write follows an unchanged edit` | 4 of 686 |
-| 25 | dynmap | a restore write counts as a change | `[MAPREC] saved: the restore itself writes no record` | 4 of 686 |
+| 25 | dynmap | a restore write counts as a change | `[MAPREC] saved: the restore itself writes no record`; `[MAPREC] reset inside the restore, a reset set coming down: no record is dirty, pending or written`; `[MAPREC] reset inside the restore, the output record's request: no record is dirty, pending or written` | 10 of 837 |
 | 26 | dynmap | a change after the latch does not taint the write | `[MAPREC] taint: the window ends on the final list` | 5 of 686 |
-| 27 | dynmap | a fourth attempt follows the third failure | `[MAPREC] failing writes: three attempts, then no more` | 1 of 686 |
+| 27 | dynmap | a fourth attempt follows the third failure | `[MAPREC] failing writes: three attempts, then no more`; `[MAPREC] failing writes, clock by clock: three attempts, then the alarm` | 2 of 837 |
 | 28 | dynmap | no backoff between attempts | `[MAPREC] failing writes: the attempts are at least 500 ms apart` | 1 of 686 |
-| 29 | dynmap | the last failed attempt raises no alarm | `[MAPREC] failing writes: PP_STAT[4], the alarm, is raised` | 1 of 686 |
+| 29 | dynmap | the last failed attempt raises no alarm | `[MAPREC] failing writes: PP_STAT[4], the alarm, is raised`; `[MAPREC] failing writes, clock by clock: three attempts, then the alarm` | 3 of 837 |
 | 30 | dynmap | the map restore has no per-wait deadline | `[MAPREC] silent memory: the walk ends at its per-wait deadline` | 1 of 686 |
 | 31 | dynmap | the map restore has no aggregate deadline | `[MAPREC] slow memory: SPI 0: number_of_mappings` | 8 of 686 |
 | 32 | dynmap (arbiter, `KL_pp_shadow.sv`) | the arbiter does not drain a read the map writer abandoned | `[MAPREC] silent memory, late answer: a later change reaches the window` | 1 of 686 |
@@ -1051,6 +1061,19 @@ clean dynmap leg passing at 711 checks. Rows 1 to 63 were measured before
 | 64 | dynmap (processor copy, `KL_aecp_notify.sv`) | the lock survives the power cycle | `[VOLATILE] the lock is clear after the restore: SET_NAME from B is SUCCESS` | 3 of 711 |
 | 65 | dynmap (processor copy, `KL_aecp_notify.sv`) | the registered-controller list survives the power cycle | `[VOLATILE] the registry is empty after the restore: B's accepted change notifies no controller` | 1 of 711 |
 | 66 | dynmap (processor copy, `KL_aecp_dyn_state.sv`) | the IDENTIFY value survives the power cycle | `[VOLATILE] IDENTIFY reads 0 after the restore` | 1 of 711 |
+| 67 | dynmap | the walk's edit request survives a reset | `[MAPREC] reset inside the restore, a reset set coming down: PP_STAT fail 0`; `[MAPREC] reset inside the restore, the input record's ADD: PP_STAT fail 0` | 17 of 837 |
+| 68 | dynmap | the walk's record request survives a reset | `[MAPREC] reset inside the restore, the output record's request: PP_STAT fail 0` | 35 of 841 |
+| 69 | dynmap | the walk keeps the edit face across a reset | `[MAPREC] reset inside the restore, then a boot with no map restore: a controller's REMOVE is SUCCESS` | 1 of 837 |
+| 70 | dynmap | the edit server's open transaction survives a reset | `[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input store` | 1 of 837 |
+| 71 | dynmap | the done clears a record that a change names on its clock | `[MAPREC] edit at write completion: the window ends on the saved list after every try` | 1 of 837 |
+| 72 | dynmap | a byte on the deadline's clock does not hold the deadline off | `[MAPREC] expiry at the last lane, on the deadline clock: SPI 0: number_of_mappings` | 7 of 837 |
+| 73 | dynmap | the restore's wait expires a millisecond early | `[MAPREC] expiry at the last lane, on the deadline clock: SPI 0: number_of_mappings` | 8 of 841 |
+| 74 | dynmap | the restore's wait expires a millisecond late | `[MAPREC] expiry at the last lane, one clock late: SPI 0: number_of_mappings` | 8 of 837 |
+| 75 | dynmap | the reboot controller's tick is one clock late | `[MAPREC] failing writes, clock by clock: the reboot controller's tick is the writer's millisecond` | 1 of 837 |
+| 76 | dynmap | the alarm reaches the backend one clock late | `[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls` | 1 of 837 |
+| 77 | dynmap | the pend reaches the backend one clock late | `[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls` | 1 of 837 |
+| 78 | dynmap | a write error restarts the millisecond | `[MAPREC] failing writes, clock by clock: one tick every millisecond, never moved by a failure` | 1 of 837 |
+| 79 | dynmap | a failed write rolls the maps back | `[MAPREC] failing writes, clock by clock: the maps hold the REMOVE through the three failures` | 1 of 837 |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1146,6 +1169,43 @@ and the window must hold exactly those bytes, every other record erased.
   after each lone record, neither after empty or saved lists, fail after
   each roll-back and both deadlines. Inside the saved case's map restore it
   reads busy, and neither done nor blank.
+
+**The seam checks.** Four more cases each put one stimulus on one clock of
+the record engine. A change that moves the engine out of `milan_datapath.sv`
+must give the same outcome on the same clock. The bench reads the engine's
+state, wait count, millisecond counter and byte count through
+`dynmap_probes.vlt`. It computes the clock it aims at, and a premise check
+says the stimulus landed there.
+
+- **A reset inside the restore.** The power fails while the walk takes the
+  reset set down, reads the input record, ADDs it, and asks for the output
+  record. The next restore brings both saved lists back and does not fail.
+  No record is dirty, pending or written, and the window keeps its bytes.
+  Then the power fails on a beat of the take-down, and the next boot's
+  D3 walk rolls back, so no map restore runs to take the edit face again.
+  The CSR writer and a controller's REMOVE still reach the maps.
+- **An edit at write completion.** The window model holds the write of a
+  REMOVE's last byte. An ADD is sent so that its change reaches the engine
+  on the clock that write completes. The bench measures the two latencies
+  on each try and aims again, up to four tries. The window ends on the saved
+  list after every try.
+- **Expiry at the last lane.** The input record's last lane answers on the
+  clock its 20 ms wait expires: the byte holds the deadline off, and the
+  restore brings both lists back. One clock later the walk has ended, and
+  every map rolls back.
+- **The reboot tick through the third failure.** The failing writes of DR2c
+  are graded on every clock, at what the reboot controller and the backend
+  see. The reboot controller's tick is the writer's millisecond on each
+  clock, one per millisecond, never moved by a failed write. The alarm
+  reaches the backend on the clock the pend falls. The maps hold the REMOVE
+  through all three failures. The bench prints a digest of those signals
+  and the maps, clock by clock, so that a moved engine's run can be compared
+  with this one's.
+
+To modify a case, keep its premise check: a stimulus that misses its clock
+then fails the leg rather than passing on an easier clock. The window model's
+hooks (`nm_rslow`, `nm_whold_addr`) are how a case holds one lane. The seam
+checks add 126 checks to the leg and about 30 s to its run.
 
 The healthy map restore held the faces 598 to 672 clocks after
 `restore_done`, under the processor's 4,096-clock gather watchdog. The window
