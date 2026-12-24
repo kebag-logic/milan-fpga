@@ -123,6 +123,16 @@ class Suite {
         ck_.dec("no bus access went unanswered in the timing checks", b_.bus_timeouts, 0);
     }
 
+    //! The merge's record boundary (#1109): an SRP record committed while
+    //! another channel's frame is part sent waits for that frame's last byte,
+    //! which only a cycle-by-cycle bench shows. sim_main runs it after run();
+    //! the model, whose frames leave whole, never does.
+    void run_tx_timing() {
+        restart();
+        check_srp_behind_a_part_sent_frame();
+        ck_.dec("no bus access went unanswered in the merge timing checks", b_.bus_timeouts, 0);
+    }
+
     //! The face block's timing (contract 2.3): its wait bounds to the cycle and
     //! a commit held as long as its acknowledgement takes, which only a
     //! cycle-by-cycle bench shows. sim_main runs it after run(); the model,
@@ -364,6 +374,8 @@ class Suite {
     void check_rate_limit();
     void check_tx_merge();
     void check_tx_commit_order();
+    void check_tx_mrp_first();
+    void check_srp_behind_a_part_sent_frame();
     void check_tx_refusals();
     void check_bad_host_counters();
     void check_link_and_gm_events();
@@ -922,9 +934,10 @@ inline std::vector<std::uint32_t> channels_of(const std::vector<TxFrame>& frames
     return out;
 }
 
-// Records leave in commit order across channels (the #653 case: an ACMP
-// response before the AECP notification it causes), whichever channel the
-// merge served last and however long the sink stalled.
+// Records leave MRP first, then in commit order across the other channels
+// (#1109; the #653 case: an ACMP response before the AECP notification it
+// causes), whichever channel the merge served last and however long the sink
+// stalled.
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_tx_commit_order() {
     tx_head_.assign(MBX_N_CH, 0);
@@ -979,24 +992,111 @@ void Suite<Bench, Check>::check_tx_commit_order() {
     ck_.that("X2 SEQ 0xFFFF leaves before SEQ 0x0000 (modulo 2^16)",
              b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{MBX_CH_SRP, acmp, aecp});
 
-    // Equal SEQs leave round-robin from the channel served last: after an
-    // ACMP frame, MAAP (channel 3) goes before ADP (channel 0).
+    // Equal SEQs leave by channel index, not round-robin: after an ACMP
+    // frame (channel 1), ADP (channel 0) goes before MAAP (channel 3), where
+    // the channel after the one served last would be MAAP.
     b_.tx_frames.clear();
     b_.tx_ready_pattern(0x00);
     send_tx_seq(acmp, r1, 0x00FFu);
     b_.idle(40);
-    send_tx_seq(kAdp, a, 0x0100u);
     send_tx_seq(MBX_CH_MAAP, mbx_tb::maap(1, 0x91E000000100ull, 8), 0x0100u);
+    send_tx_seq(kAdp, a, 0x0100u);
     b_.idle(40);
     b_.tx_ready_pattern(0xFF);
-    ck_.that("X2 equal SEQs leave round-robin from the channel served last",
-             b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{acmp, MBX_CH_MAAP, kAdp});
+    ck_.that("X2 equal SEQs leave by channel index, not from the channel served last",
+             b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{acmp, kAdp, MBX_CH_MAAP});
+    check_tx_mrp_first();
     b_.idle(8);
     bool drained = true;
     for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
         drained = drained && rd(ch_reg(c, MBX_CH_REG_TX_TAIL)) == tx_head_[c];
     }
     ck_.that("X2 every TX_TAIL reaches its TX_HEAD", drained);
+}
+
+// MRP first at a contested record boundary (#1109): an ACMP frame leaves
+// into a slow sink, which then stalls; behind it another ACMP response, an
+// AECP notification, a MAAP and two SRP records are committed in that order,
+// then an ADP. The SRP records leave next, in their ring's order, and the
+// rest in commit order, so the ACMP response still leaves before the AECP
+// notification committed after it. No frame is cut. (On the model the first
+// frame leaves whole at its commit: the order is the same.) It runs inside
+// check_tx_commit_order, on that group's ring counters.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_tx_mrp_first() {
+    const std::uint32_t acmp = MBX_CH_ACMP;
+    const std::uint32_t aecp = MBX_CH_AECP;
+    const auto r1 = mbx_tb::acmpdu(1, kOwnEid, kForeignEid);
+    const auto r2 = mbx_tb::acmpdu(7, kOwnEid, kForeignEid);
+    const auto note = mbx_tb::aecpdu(kForeignEid);
+    const auto s = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0));
+    const auto a = mbx_tb::adpdu(0, kOwnEid);
+    b_.tx_frames.clear();
+    const auto m = mbx_tb::maap(1, 0x91E000000100ull, 8);
+    const auto s2 = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(36, 0x5A));
+    b_.tx_ready_pattern(0x01);
+    send_tx(acmp, r1, tx_w0(r1.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x00);
+    ck_.that("X2 the first ACMP frame has started before the others are committed",
+             b_.tx_frames.size() == 1 && b_.tx_frames[0].channel == acmp);
+    send_tx(acmp, r2, tx_w0(r2.size(), 0, MBX_TX_KIND), 0);
+    send_tx(aecp, note, tx_w0(note.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_MAAP, m, tx_w0(m.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_SRP, s, tx_w0(s.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_SRP, s2, tx_w0(s2.size(), 0, MBX_TX_KIND), 0);
+    send_tx(kAdp, a, tx_w0(a.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x5A);
+    ck_.that("X2 MRP first at a record boundary, then ACMP, AECP, MAAP and ADP as committed",
+             b_.wait_tx(7) && channels_of(b_.tx_frames) ==
+                                  std::vector<std::uint32_t>{acmp, MBX_CH_SRP, MBX_CH_SRP, acmp, aecp,
+                                                             MBX_CH_MAAP, kAdp});
+    if (b_.tx_frames.size() == 7) {
+        ck_.that("X2 every frame whole, the frame in flight not cut for MRP",
+                 same_bytes(b_.tx_frames[0].bytes, r1) && same_bytes(b_.tx_frames[1].bytes, s) &&
+                 same_bytes(b_.tx_frames[2].bytes, s2) && same_bytes(b_.tx_frames[3].bytes, r2) &&
+                 same_bytes(b_.tx_frames[4].bytes, note) && same_bytes(b_.tx_frames[5].bytes, m) &&
+                 same_bytes(b_.tx_frames[6].bytes, a));
+    }
+}
+
+// An SRP record committed while an AECP frame is part sent waits for that
+// frame's last byte and then goes before the ACMP record committed ahead of
+// it: the sink takes a few of the AECP frame's bytes and then stalls it.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_srp_behind_a_part_sent_frame() {
+    tx_head_.assign(MBX_N_CH, 0);
+    const std::uint32_t acmp = MBX_CH_ACMP;
+    const std::uint32_t aecp = MBX_CH_AECP;
+    const auto r1 = mbx_tb::acmpdu(1, kOwnEid, kForeignEid);
+    const auto note = mbx_tb::aecpdu(kForeignEid);
+    const auto s = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0));
+    b_.tx_frames.clear();
+    b_.tx_ready_pattern(0x00);
+    send_tx(aecp, note, tx_w0(note.size(), 0, MBX_TX_KIND), 0);
+    send_tx(acmp, r1, tx_w0(r1.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x01);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x00);
+    send_tx(MBX_CH_SRP, s, tx_w0(s.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    ck_.that("X3 the AECP frame is part sent when the SRP record is committed",
+             b_.tx_open() && b_.tx_frames.size() == 1 && b_.tx_frames[0].channel == aecp &&
+                 !b_.tx_frames[0].bytes.empty() && b_.tx_frames[0].bytes.size() < note.size());
+    b_.tx_ready_pattern(0xFF);
+    ck_.that("X3 an SRP record committed during an AECP frame leaves after it and before the ACMP committed earlier",
+             b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{aecp, MBX_CH_SRP, acmp});
+    if (b_.tx_frames.size() == 3) {
+        ck_.that("X3 the part-sent AECP frame is whole", same_bytes(b_.tx_frames[0].bytes, note));
+    }
+    b_.idle(8);
+    bool drained = true;
+    for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
+        drained = drained && rd(ch_reg(c, MBX_CH_REG_TX_TAIL)) == tx_head_[c];
+    }
+    ck_.that("X3 every TX_TAIL reaches its TX_HEAD", drained);
 }
 
 template <class Bench, class Check>

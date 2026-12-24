@@ -498,7 +498,7 @@ The two fabric allowances are bounds the design gives, not yet measurements:
 - `T_ingress`, 1 ms for a record that finds a token: `KL_mbx_rx` commits it within 64 mailbox cycles of its last byte, 0.64 us at 100 MHz, as the CPU budget harness requires of such a commit; the receive chain ahead of it is 656 ns in the board's configuration.
   A held record's commit comes at its channel's next refill, at most one refill period after its last byte, so its allowance is that period plus the same 1 ms; the harness requires it of every held record and measures the held path from the frame's last byte (`grade.py`, group `aecp-held`).
   That measurement already contains the held delay, and it is graded against the bound; the held margins above subtract the held `T_ingress` again on top of the bound, which counts the delay twice and is conservative.
-- `T_egress`, 1 ms: `KL_mbx_tx` sends one record at a time in commit order across the channels, so a response waits at most for the records committed ahead of it.
+- `T_egress`, 1 ms: `KL_mbx_tx` sends one record at a time, the SRP channel's first and the others in commit order (#1109), so a response waits at most for the records committed ahead of it and the SRP records committed while it waits.
   The five transmit rings hold 6,144 bytes, at most 256 records of the 14-byte minimum frame; padded, with FCS, preamble and gap, that is 21,504 bytes on the wire.
   At 250 Mb/s, the quarter of the 1000BASE-T link that IEEE 802.1Q-2018 34.3's default 75 % `deltaBandwidth` leaves to unreserved traffic, they leave in under 0.7 ms.
 

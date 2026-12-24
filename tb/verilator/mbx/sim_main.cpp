@@ -44,6 +44,7 @@ int main(int argc, char** argv) {
     mbx_tb::Suite<mbx_tb::Bench> suite(bench, check);
     suite.run();
     suite.run_bound_timing();
+    suite.run_tx_timing();
     suite.run_face_timing();
     suite.run_hold_timing();
     suite.run_read_timing();
