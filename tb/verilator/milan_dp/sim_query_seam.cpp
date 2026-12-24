@@ -26,6 +26,9 @@
 //   [EDIT]  ADD/REMOVE_AUDIO_MAPPINGS: a duplicate REMOVE, conflicting claims in
 //           one command on each port kind, a phase-5 beat held for 16 clocks,
 //           and the map read back after each command
+//   [GM]    the plane-on leg's only section: one grandmaster change, won by a
+//           peer on the link (qseam_gptp_peer.hpp): GET_AS_PATH and both GSI
+//           change pulses across it, and the AVB_INTERFACE event it raises
 //
 // The last line before the tally is a digest of every window output and every
 // event output on every clock. Two builds that answer alike print the same
@@ -43,6 +46,7 @@
 #include <vector>
 
 #include "Vmilan_datapath.h"
+#include "qseam_gptp_peer.hpp"
 #include "verilated.h"
 
 #ifndef QSEAM_N_STREAMS
@@ -51,10 +55,17 @@
 #ifndef QSEAM_IN_PAGE
 #error "the Makefile passes the shape's ADP_DMAP_IN_PAGE_C as QSEAM_IN_PAGE"
 #endif
+#ifndef QSEAM_GPTP_PLANE
+#define QSEAM_GPTP_PLANE 0
+#endif
 
 namespace {
 
 using Dut = Vmilan_datapath;
+
+//! The plane-on leg (the gPTP plane elaborated, a peer on the link) runs the [GM] section
+//! alone; the other legs run every other section.
+constexpr bool kGptpPlane = QSEAM_GPTP_PLANE != 0;
 
 //! Descriptor types of IEEE 1722.1-2021 Table 7-1.
 constexpr std::uint16_t kEntity = 0x0000;
@@ -93,9 +104,14 @@ class Tb {
         d_->eval();
     }
 
+    //! Something to run on every clock, before its edge: the plane-on leg's link peer.
+    void attach(qseam::ClockHook<Dut>* hook) { hook_ = hook; }
+
     //! The rising edge. The outputs seen just before it are folded into the digest.
     void edge() {
+        if (hook_) hook_->drive(d_, cycles_);
         settle();
+        if (hook_) hook_->sample(d_, cycles_);
         fold_outputs();
         set_clocks(true);
         d_->eval();
@@ -122,6 +138,26 @@ class Tb {
         d_->axis_resetn = 1;
         d_->gtx_resetn = 1;
         run(20);
+    }
+
+    //! One AXI4-Lite register write, held until its response; false if none came.
+    bool axi_write(std::uint16_t addr, std::uint32_t value) {
+        d_->s_axi_awaddr = addr;
+        d_->s_axi_awvalid = 1;
+        d_->s_axi_wdata = value;
+        d_->s_axi_wstrb = 0xF;
+        d_->s_axi_wvalid = 1;
+        for (int n = 0; n < kBound; ++n) {
+            settle();
+            const bool aw = d_->s_axi_awvalid && d_->s_axi_awready;
+            const bool w = d_->s_axi_wvalid && d_->s_axi_wready;
+            const bool b = d_->s_axi_bvalid && d_->s_axi_bready;
+            edge();
+            if (aw) d_->s_axi_awvalid = 0;
+            if (w) d_->s_axi_wvalid = 0;
+            if (b) return true;
+        }
+        return false;
     }
 
     //! Returns ok, so a case whose later checks need this one can stop on it.
@@ -177,6 +213,7 @@ class Tb {
 
     Dut* d_;
     bool list_checks_;
+    qseam::ClockHook<Dut>* hook_ = nullptr;
     std::uint64_t cycles_ = 0;
     std::uint64_t digest_ = 0xCBF29CE484222325ull;
     int checks_ = 0;
@@ -715,15 +752,151 @@ void check_map_edits(Tb& tb) {
                 static_cast<std::uint64_t>(desk.waited()), 0);
 }
 
-}  // namespace
 
-int main(int argc, char** argv) {
-    auto ctx = std::make_unique<VerilatedContext>();
-    ctx->commandArgs(argc, argv);
-    auto dut = std::make_unique<Dut>(ctx.get());
-    const bool list_checks = argc > 1 && std::strcmp(argv[1], "--list-checks") == 0;
-    Tb tb(dut.get(), list_checks);
-    tb.reset();
+// ---- the grandmaster change (the plane-on leg) ---------------------------------------------
+
+using Peer = qseam::GptpPeer<Dut>;
+
+//! thisClock of the leg's gptp_ucode.hex (the generator's default MAC 02:A1:B2:C3:D4:E5),
+//! the station's own grandmaster identity from boot (FPGA-gPTP #82).
+constexpr std::uint64_t kThisClock = 0x02A1B2FFFEC3D4E5ull;
+//! The grandmaster the peer announces, and a priority1 that beats the station's.
+constexpr std::uint64_t kPeerGm = 0x00AACCFFFE010203ull;
+constexpr std::uint8_t kPeerPriority1 = 100;
+
+constexpr GsiFace::Sel kAspCount{2, kAvbInterface, 0, 0, 0, 0};  //!< the count, whose rising req captures
+constexpr GsiFace::Sel kAspEntry{2, kAvbInterface, 0, 8, 0, 0};  //!< path entry 0
+constexpr GsiFace::Sel kAspIdle{2, kAvbInterface, 0, 1, 0, 0};   //!< answers zero and captures nothing
+
+//! GET_COUNTERS AVB_INTERFACE word 5, GPTP_GM_CHANGED.
+constexpr std::uint8_t kGmChanged = 5;
+//! PTP_INCR: the PHC's nanoseconds per cycle in bits 31:24. The leg's compressed clock
+//! would otherwise advance it by the 2 MHz period, which no Pdelay peer could match.
+constexpr std::uint16_t kPtpIncr = 0x504;
+
+//! The longest the port may take to become asCapable, and the peer's grandmaster to be
+//! published, in clocks of the 2 MHz model: several Pdelay and Announce intervals.
+constexpr long kGptpBound = 16000000;
+//! The clocks watched after the first change pulse, for a second one or a late event.
+constexpr long kAfterPulse = 4096;
+
+//! GET_AVB_INFO selector 1's flags: bit 0 is as_capable.
+bool as_capable_in(std::uint64_t flags_beat) { return ((flags_beat >> 16) & 1u) != 0; }
+
+//! The change outputs over a stretch of clocks: how often each fired, and the clock of the
+//! first of each, counted from the stretch's start (-1 = never).
+struct ChangeLog {
+    int avb = 0;
+    int asp = 0;
+    int evt = 0;
+    long first_avb = -1;
+    long first_asp = -1;
+    long first_evt = -1;
+
+    void see(const Dut* d, long c) {
+        count(d->o_ctl_avb_chg_p, c, avb, first_avb);
+        count(d->o_ctl_asp_chg_p, c, asp, first_asp);
+        const bool ours = d->o_ctl_ctr_chg_type == kAvbInterface && d->o_ctl_ctr_chg_index == 0;
+        count(d->o_ctl_ctr_chg_valid && ours, c, evt, first_evt);
+    }
+
+ private:
+    static void count(bool fired, long c, int& n, long& first) {
+        if (!fired) return;
+        if (first < 0) first = c;
+        ++n;
+    }
+};
+
+//! A GET_AS_PATH gather as the processor asks it: the count beat captures the path, then
+//! entry 0 follows with req held. Returns entry 0.
+std::uint64_t as_path_entry0(Tb& tb) { return ask_held<GsiFace>(tb, {kAspCount, kAspEntry})[1].data; }
+
+//! Captures GET_AVB_INFO until the peer's Pdelay answers make the port asCapable.
+bool wait_as_capable(Tb& tb) {
+    for (long start = static_cast<long>(tb.cycles()); static_cast<long>(tb.cycles()) - start < kGptpBound;) {
+        if (as_capable_in(capture_avb(tb))) return true;
+        tb.run(65536);
+    }
+    return false;
+}
+
+//! The peer announces its grandmaster while req stays high on the AS_PATH idle selector,
+//! until the first change pulse and kAfterPulse clocks more; the change outputs are logged.
+ChangeLog hold_through_change(Tb& tb, Peer& peer) {
+    Dut* d = tb.dut();
+    ChangeLog log;
+    GsiFace::drive(d, kAspIdle);
+    peer.announce(kPeerGm, kPeerPriority1);
+    for (long c = 0; c < kGptpBound && (log.first_avb < 0 || c < log.first_avb + kAfterPulse); ++c) {
+        tb.settle();
+        log.see(d, c);
+        tb.edge();
+    }
+    return log;
+}
+
+//! Before the change: the station is its own grandmaster from boot, and the peer's Pdelay
+//! answers make the port asCapable. Returns whether the change can be graded.
+bool check_before_change(Tb& tb) {
+    const bool incr_written = tb.axi_write(kPtpIncr, Peer::kPhcTickNs << 24);
+    if (!tb.check("[GM] from boot GET_AVB_INFO serves the station as grandmaster (vacuity guard)",
+                  ask<GsiFace>(tb, kAvbCapture).data == kThisClock))
+        return false;
+    tb.check_eq("[GM] from boot GET_AS_PATH counts one entry", ask<GsiFace>(tb, kAspCount).data, 1);
+    tb.check_eq("[GM] from boot GET_AS_PATH entry 0 is the station", as_path_entry0(tb), kThisClock);
+    const bool capable = incr_written && wait_as_capable(tb);
+    std::printf("-- [GM] asCapable by clock %llu\n", static_cast<unsigned long long>(tb.cycles()));
+    return tb.check("[GM] with PTP_INCR written, the peer's Pdelay answers make the port asCapable", capable);
+}
+
+//! The peer's grandmaster wins once, and a gather open across the change still serves what
+//! its first beats captured: the AS_PATH entry the count beat saw, and the grandmaster an
+//! earlier GET_AVB_INFO selector 0 saw. Each change pulse fires once, on the same clock, and
+//! one counter-change event names AVB_INTERFACE 0. After it, fresh captures serve the peer's.
+void check_gm_change(Tb& tb, Peer& peer) {
+    if (!check_before_change(tb)) return;
+    const std::uint64_t changed0 = counter(tb, kGmChanged);
+    ask<GsiFace>(tb, kAvbCapture);
+
+    GsiFace::drive(tb.dut(), kAspCount);
+    tb.edge();
+    GsiFace::req(tb.dut(), true);
+    take_beat<GsiFace>(tb);
+    const ChangeLog log = hold_through_change(tb, peer);
+    GsiFace::drive(tb.dut(), kAspEntry);
+    const Beat held_entry = take_beat<GsiFace>(tb);
+    GsiFace::drive(tb.dut(), kAvbCapture);
+    const Beat held_gm = take_beat<GsiFace>(tb);
+    GsiFace::req(tb.dut(), false);
+    tb.edge();
+    std::printf("-- [GM] the change pulse on clock %ld of the held gather; AS_PATH pulse %ld, event %ld; "
+                "pulses %d and %d, events %d\n",
+                log.first_avb, log.first_asp, log.first_evt, log.avb, log.asp, log.evt);
+
+    if (!tb.check("[GM] once the peer announces, a change pulse comes within the bound", log.first_avb >= 0)) return;
+    tb.check_eq("[GM] the GET_AVB_INFO change pulse fires once", static_cast<std::uint64_t>(log.avb), 1);
+    tb.check_eq("[GM] the GET_AS_PATH change pulse fires once", static_cast<std::uint64_t>(log.asp), 1);
+    tb.check_eq("[GM] the two change pulses fire on the same clock",
+                static_cast<std::uint64_t>(log.first_asp - log.first_avb), 0);
+    tb.check_eq("[GM] one counter-change event names AVB_INTERFACE 0", static_cast<std::uint64_t>(log.evt), 1);
+    tb.check_eq("[GM] the event is on its fixed clock after the change pulse",
+                static_cast<std::uint64_t>(log.first_evt - log.first_avb), 2);
+    tb.check_eq("[GM] a gather open across the change serves the AS_PATH entry its count beat captured",
+                held_entry.data, kThisClock);
+    tb.check_eq("[GM] a gather open across the change serves the grandmaster selector 0 captured before it",
+                held_gm.data, kThisClock);
+
+    tb.check_eq("[GM] a fresh GET_AVB_INFO selector 0 captures the new grandmaster", ask<GsiFace>(tb, kAvbCapture).data,
+                kPeerGm);
+    tb.check_eq("[GM] a fresh GET_AS_PATH count captures the grandmaster, the peer and the station",
+                ask<GsiFace>(tb, kAspCount).data, 3);
+    tb.check_eq("[GM] that gather's entry 0 is the new grandmaster", as_path_entry0(tb), kPeerGm);
+    tb.check_eq("[GM] GPTP_GM_CHANGED moves by one", counter(tb, kGmChanged), changed0 + 1);
+}
+
+//! Every section but [GM], in order: the windows, the events, the snapshot and the edits.
+void check_all_windows(Tb& tb) {
     wait_edit_ready(tb);
     check_window<CtrFace>(tb, "held gather", CtrFace::candidates());
     check_window<CtrFace>(tb, "held word walk", CtrFace::word_walk());
@@ -732,6 +905,25 @@ int main(int argc, char** argv) {
     check_events(tb);
     check_avb_snapshot(tb);
     check_map_edits(tb);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    auto ctx = std::make_unique<VerilatedContext>();
+    ctx->commandArgs(argc, argv);
+    auto dut = std::make_unique<Dut>(ctx.get());
+    const bool list_checks = argc > 1 && std::strcmp(argv[1], "--list-checks") == 0;
+    Tb tb(dut.get(), list_checks);
+    Peer peer;
+    if (kGptpPlane) {
+        tb.attach(&peer);
+        tb.reset();
+        check_gm_change(tb, peer);
+    } else {
+        tb.reset();
+        check_all_windows(tb);
+    }
     std::printf("ran %llu datapath clocks\n", static_cast<unsigned long long>(tb.cycles()));
     dut->final();
     return tb.finish();
