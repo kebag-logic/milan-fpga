@@ -579,7 +579,10 @@ class TrunkBoundHarness {
         };
         std::smatch gap;
         const bool got_gap = std::regex_search(dp, gap, std::regex(R"(CTL_IFG_GAP_CYCLES_P\s*=\s*(\d+))"));
-        const long ct = dut_->ct_to_o, gc = dut_->gc_to_o, m = dut_->m_to_o, g = dut_->gap_o;
+        const long ct = dut_->ct_to_o;
+        const long gc = dut_->gc_to_o;
+        const long m = dut_->m_to_o;
+        const long g = dut_->gap_o;
         ck("S ctl_tx_mux's window is milan_datapath's (log2 cycles)", ct, window_of("ctl_tx_mux"));
         ck("S gptp_ctl_mux's window is milan_datapath's", gc, window_of("gptp_ctl_mux"));
         ck("S adp_tx_mux's window is milan_datapath's", m, window_of("adp_tx_mux"));
@@ -593,7 +596,9 @@ class TrunkBoundHarness {
             //! at gptp_ctl_mux a refused first beat waits at most the control
             //! bound; at ctl_tx_mux the frame FIFO is full until the frame at
             //! its head starts, the gasket's gap and the control bound
-            const long s_m = long(std::ceil(e)), s_gc = w.ctl, s_ct = w.ctl + g;
+            const long s_m = long(std::ceil(e));
+            const long s_gc = w.ctl;
+            const long s_ct = w.ctl + g;
             printf(" S %s: windows less stretches, ctl_tx %ld us, gptp_ctl %ld us, adp_tx %ld us\n", r.name,
                    ((1L << ct) - s_ct) / kCycPerUs, ((1L << gc) - s_gc) / kCycPerUs,
                    ((1L << m) - s_m) / kCycPerUs);

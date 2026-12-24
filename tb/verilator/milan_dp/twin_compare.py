@@ -225,6 +225,7 @@ def controller_available_tail(run_ms: int, answers: dict[str, dict[int, list[tup
     TAIL_MS; and its own half's previous command to the controller came at least the monitor's smallest
     draw before it after a successful response, or the timeout before it when none came."""
     def excused(run: list[Sent], own: list[Sent], other: list[Sent], half: str) -> bool:
+        """Whether every command of the run is one this rule excuses."""
         if not tail_allowed("CONTROLLER_AVAILABLE", run, other, run_ms):
             return False
         for s in run:

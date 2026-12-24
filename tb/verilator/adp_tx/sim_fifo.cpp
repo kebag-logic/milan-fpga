@@ -166,8 +166,8 @@ class FifoHarness {
         if (dut_->m_tdata != b.data || dut_->m_tkeep != b.keep || bool(dut_->m_tlast) != b.last) {
             if (broken_ < 4)
                 printf("  frame %zu beat %zu: got %016llx/%02x/%d exp %016llx/%02x/%d\n", out_beat_, beat_out_,
-                       (unsigned long long)dut_->m_tdata, dut_->m_tkeep, dut_->m_tlast,
-                       (unsigned long long)b.data, b.keep, b.last);
+                       static_cast<unsigned long long>(dut_->m_tdata), dut_->m_tkeep, dut_->m_tlast,
+                       static_cast<unsigned long long>(b.data), b.keep, b.last);
             broken_++;
         }
         if (++beat_out_ == s.f.size()) {
