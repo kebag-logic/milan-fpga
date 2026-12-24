@@ -117,12 +117,12 @@ static CTRL_CC_INLINE uint32_t below(const struct ctrl_plat_phy *phy)
 	return phy->bus.mac_100 != 0u || !phy->gigabit ? CTRL_PLAT_PHY_ANAR_100_FULL : 0u;
 }
 
-// THE FULL DUPLEX RULE: the modes THE ADVERTISEMENT names, the only ones the MAC runs at: 1000BASE-T full duplex,
-// and 100BASE-TX full duplex where the MAC runs at 100 Mb/s too (THE SPEEDS) or the PHY is a 10/100 PHY (THE RATE
-// FLOOR). No 10 Mb/s mode is one.
-static bool named(const struct ctrl_plat_phy *phy, uint32_t status)
+// THE FULL DUPLEX RULE: the modes THE ADVERTISEMENT names, the only ones the MAC runs at: 1000BASE-T full duplex
+// where this poll read the PHY's ability for it (`able`, THE CAPABILITY), and 100BASE-TX full duplex where the MAC
+// runs at 100 Mb/s too (THE SPEEDS) or the PHY is a 10/100 PHY (THE RATE FLOOR). No 10 Mb/s mode is one.
+static bool named(const struct ctrl_plat_phy *phy, uint32_t status, bool able)
 {
-	return status == up(CTRL_PLAT_PHY_SPEED_1000, 1u) ||
+	return (able && status == up(CTRL_PLAT_PHY_SPEED_1000, 1u)) ||
 	       (below(phy) != 0u && status == up(CTRL_PLAT_PHY_SPEED_100, 1u));
 }
 
@@ -214,6 +214,7 @@ static void take(struct ctrl_plat_phy *phy)
 	uint32_t status = 0u;
 	bool owed = false;     // the negotiation in force is not THE ADVERTISEMENT's (renegotiate)
 	bool judged = false;   // negotiation complete on a link up: the poll publishes the link PHYSR resolved
+	bool able = false;     // the PHY's 1000BASE-T full duplex ability, read in this poll (THE CAPABILITY)
 	switch (stage) {
 	case CTRL_PLAT_PHY_PROBE:
 		if ((uint32_t)v - 1u < 0xfffeu) {   // 1 to 0xfffe: not 0, all ones, or unacknowledged (-1)
@@ -273,22 +274,25 @@ static void take(struct ctrl_plat_phy *phy)
 	case CTRL_PLAT_PHY_CONTROL: {
 		// BMCR (22.2.4.1): a forced mode, an isolated or a resetting PHY is link down and renegotiated, never
 		// published up (#840), a 10/100 PHY's as well (THE RATE FLOOR); else, once negotiation is complete, the link
-		// PHYSR resolved, after the extended status where BMSR offers it
+		// PHYSR resolved, judged here on a PHY without the extended status, else on the extended status read next
 		const uint32_t bmsr = (uint32_t)phy->bmsr;
 		next = CTRL_PLAT_PHY_IDLE;
 		if (v >= 0 && !negotiating(u)) {
 			owed = true;
 		} else if (v >= 0 && (bmsr & CTRL_PLAT_PHY_BMSR_AN_DONE) != 0u) {
-			judged = true;
 			if ((bmsr & CTRL_PLAT_PHY_BMSR_EXTENDED) != 0u) {
 				next = CTRL_PLAT_PHY_EXTENDED;
+			} else {
+				judged = true;
 			}
 		}
 		break;
 	}
 	case CTRL_PLAT_PHY_EXTENDED:
+		// THE CAPABILITY: 1000BASE-T full duplex only on a PHY whose extended status (15.13) offers it as read now
 		next = CTRL_PLAT_PHY_IDLE;
 		judged = v >= 0;
+		able = (u & CTRL_PLAT_PHY_ESTAT_1000T_FULL) != 0u;
 		break;
 	case CTRL_PLAT_PHY_ADV_LOCAL:
 	case CTRL_PLAT_PHY_ADV_CHECK_LOCAL:
@@ -364,16 +368,17 @@ static void take(struct ctrl_plat_phy *phy)
 		next = phy->gigabit ? CTRL_PLAT_PHY_ADV_ABILITY : CTRL_PLAT_PHY_ADV_LOCAL;
 	}
 	// THE FULL DUPLEX RULE (#1032): AVB runs on full duplex alone (IEEE 802.1BA; IEEE 802.1AS-2020 clause 11's
-	// full-duplex point-to-point link), and at 100 Mb/s or more (THE RATE FLOOR, #1135), so the advertisement names no
-	// other mode. The link published is the one PHYSR resolved (THE RESOLUTION), never one the pages share: a link in
-	// a mode the advertisement does not name, half duplex or 10 Mb/s, or none, is published down. With the
-	// advertisement verified it is a negotiation before it (THE OUTCOME): owed again with its restart, counted
-	// (renegotiate, publish). Else, and for a 1000BASE-T half-duplex link, a write the PHY dropped or a misread: the
-	// advertisement owed again with its restart, not counted: `renegotiations` counts THE OUTCOME's and THE
-	// PREFERENCE's judgements, and THE REASON names this one (HALFDUPLEX; NOCOMMON for 10 Mb/s)
+	// full-duplex point-to-point link), and at 100 Mb/s or more (THE RATE FLOOR, #1135), so the advertisement names
+	// no other mode. The link published is the one PHYSR resolved (THE RESOLUTION), never one the pages share: a
+	// link in a mode the advertisement does not name, half duplex or 10 Mb/s, or one this PHY's capability as read
+	// now rules out (THE CAPABILITY), or none, is published down. With the advertisement verified it is a
+	// negotiation before it (THE OUTCOME): owed again with its restart, counted (renegotiate, publish). Else, and
+	// for a 1000BASE-T half-duplex link, a write the PHY dropped or a misread: the advertisement owed again with
+	// its restart, not counted: `renegotiations` counts THE OUTCOME's and THE PREFERENCE's judgements, and THE
+	// REASON names this one (HALFDUPLEX; NOCOMMON for 10 Mb/s)
 	if (judged) {
 		status = resolved(phy);
-		if (!named(phy, status)) {
+		if (!named(phy, status, able)) {
 			owed = phy->adv == 0u && status != up(CTRL_PLAT_PHY_SPEED_1000, 0u);
 			if (status != 0u) {
 				phy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;

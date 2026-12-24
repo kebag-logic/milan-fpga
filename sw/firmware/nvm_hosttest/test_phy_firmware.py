@@ -194,22 +194,26 @@ ADVERTISEMENT_MUTANTS = {
     "forced-published": ("\tif (control < 0 || !(control & PHY_BMCR_AN_ENABLE) || !(bmsr & PHY_BMSR_AN_DONE))\n",
                          "\tif (control < 0 || !(bmsr & PHY_BMSR_AN_DONE))\n",
                          "forced_100_is_link_down"),
-    # THE RESOLUTION (#1135): the pages' word published without the vendor
-    # status register's agreement, as a lost restart leaves them
-    "resolution-ignored": ("\treturn word && phy_vendor_resolved() == word ? word : 0u;\n",
-                           "\treturn word || phy_vendor_resolved() ? word : 0u;\n", "unresolved_pages_are_link_down"),
+    # THE RESOLUTION (#1135): the capability's word published without the
+    # vendor status register's agreement
+    "resolution-ignored": ("\treturn phy_vendor_resolved() == able ? able : 0u;\n",
+                           "\treturn (void)phy_vendor_resolved(), able;\n", "no_link_without_1000base_t"),
+    # THE CAPABILITY ignored: any full-duplex resolution taken, whatever the
+    # PHY's ability as this poll read it
+    "capability-ignored": ("\treturn phy_vendor_resolved() == able ? able : 0u;\n",
+                           "\treturn (void)able, phy_vendor_resolved();\n", "gigabit_100_is_link_down"),
     # the RTL8211E's PHYSR taken without its full duplex bit
     "resolution-any-duplex": ("#define PHY_RTL_RESOLVED_FULL 0x2c00u", "#define PHY_RTL_RESOLVED_FULL 0x0c00u",
-                              "unresolved_pages_are_link_down"),
+                              "negotiated_half_is_link_down"),
     # the RTL8211E's PHYSR taken as 100 Mb/s at any speed below 1000
     "resolution-speed-ignored": ("((unsigned int)status >> 14) == 1u ? 11u : 0u;", "11u;",
-                                 "unresolved_pages_are_link_down"),
+                                 "negotiated_10_is_link_down"),
     # the DP83848's PHYSTS not read
     "resolution-ti-unread": ("\t\treturn status >= 0 && ((unsigned int)status & 7u) == PHY_TI_100_FULL ? 11u : 0u;\n",
                              "\t\t(void)status;\n\t\treturn 11u;\n", "lost_restart_10_is_link_down"),
     # a negotiated half-duplex link published up, as before the rescope
-    "negotiated-half-published": ("\treturn word && phy_vendor_resolved() == word ? word : 0u;\n",
-                                  "\treturn word ? (word && phy_vendor_resolved() == word ? word : 0u) :\n"
+    "negotiated-half-published": ("\treturn phy_vendor_resolved() == able ? able : 0u;\n",
+                                  "\treturn phy_vendor_resolved() == able ? able :\n"
                                   "\t       (((unsigned int)phy_mdio_read(4) & (unsigned int)phy_mdio_read(5)"
                                   " & 0x80u) ? 3u : 0u);\n",
                                   "negotiated_half_is_link_down"),

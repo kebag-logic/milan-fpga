@@ -36,8 +36,8 @@ The split placement's poll also owes the advertisement again and restarts negoti
 
 Both polls decide the published link from the PHY's own resolved speed and duplex, read from its status registers on every poll.
 They never infer it from what was advertised, or from whether a restart completed.
-Only 100BASE-TX full duplex and 1000BASE-T full duplex are published up.
-Any other mode, a forced mode, or a status register that is unreadable or that disagrees is published as link down.
+Only 100BASE-TX full duplex and 1000BASE-T full duplex are published up, and each only on a PHY whose capability, read in the same poll, allows it.
+Any other mode, a forced mode, a mode the capability rules out, or a status register that is unreadable or that disagrees is published as link down.
 
 | Placement | PHY | Register read | Fields |
 |---|---|---|---|
@@ -45,9 +45,12 @@ Any other mode, a forced mode, or a status register that is unreadable or that d
 | All-fabric (`milan_baremetal.c`) | RTL8211E (PHYID1 0x001c) | PHYSR, 17 | the same |
 | All-fabric (`milan_baremetal.c`) | DP83848 (PHYID1 0x2000) | PHYSTS, 16 | link 0, 10 Mb/s 1, full duplex 2 |
 
-The all-fabric poll publishes a link only where the pages' common mode and the status register name the same mode.
+The capability comes from BMSR's extended capability (register 1 bit 8) and the extended status (register 15 bit 13), both read in the same poll.
+1000BASE-T full duplex needs both, so a 10/100 PHY never publishes it.
+The split poll publishes 100BASE-TX full duplex on a 10/100 PHY, or where the MAC runs at 100 Mb/s too.
+The all-fabric poll's gigabit build runs its MAC at 1 Gb/s only, so it publishes 100BASE-TX full duplex only on a 10/100 PHY, the MII build's.
 It publishes link down for a PHY of another family.
-The split poll reads no page to resolve the link.
+Neither poll reads a page to decide the link.
 
 Reading the status register closes one case.
 A restart's own write is never read back, because its bit clears itself (IEEE 802.3-2022 22.2.4.1.7).
@@ -78,9 +81,9 @@ So the floor is recorded here as a product decision, not as a requirement read f
 
 ## Tests
 
-- `sw/firmware/ctrl/test/test_plat_phy.cpp`: P12 (a 10/100 PHY's advertisement, written, restarted and read back, registers 9 and 10 untouched), P23 (its forced modes published down), P43 (a sweep of 10/100 PHYs over registers 0, 4 and 5, dropped writes and a lost restart: every published word is link down or 100BASE-TX full duplex, and 100BASE-TX only while the peer runs at 100 Mb/s), and P44 (an unresolved, unreadable or disagreeing PHYSR is link down).
+- `sw/firmware/ctrl/test/test_plat_phy.cpp`: P12 (a 10/100 PHY's advertisement, written, restarted and read back, registers 9 and 10 untouched), P23 (its forced modes published down), P43 (a sweep of 10/100 PHYs over registers 0, 4 and 5, dropped writes and a lost restart: every published word is link down or 100BASE-TX full duplex, and 100BASE-TX only while the peer runs at 100 Mb/s), P44 (an unresolved, unreadable or disagreeing PHYSR is link down), and P45 (a PHYSR resolving 1000BASE-T full duplex on a PHY without that ability, by register 1 or by register 15, is link down).
 - `sw/firmware/ctrl/test/test_plat_boot.cpp` L10: the composed platform on a PHY held at 10 Mb/s never publishes the link, never raises the effective link, sends no MRPDU and sets no licence for a partner's Listener Ready. This includes a PHY that loses every restart of its new advertisement. The same PHY at 100BASE-TX full duplex declares and sets the licence, and so does one that lost only its first restart, once the restart that the mismatch owes brings the link to 100 Mb/s. Each case runs the peer at the rate it names.
-- `sw/firmware/nvm_hosttest/phy_host.c`: the release poll's 10/100 advertisement, its forced, half-duplex and 10 Mb/s links, a lost restart and a lost register 4 or 9 write, an unreadable or disagreeing status register, and both PHY families.
+- `sw/firmware/nvm_hosttest/phy_host.c`: the release poll's 10/100 advertisement, its forced, half-duplex and 10 Mb/s links, a lost restart and a lost register 4 or 9 write, an unreadable or disagreeing status register, both PHY families, the capability check, and a gigabit PHY whose lost restart gives the same words and one status read per poll whether its register 4 write was taken or lost.
 - `sw/firmware/ctrl/test/plat_mutants.py` and `sw/firmware/nvm_hosttest/test_phy_firmware.py` plant each rule's defect and require its named check to fail.
 
 ## Not covered

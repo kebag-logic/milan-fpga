@@ -1923,6 +1923,68 @@ TEST_F(PlatPhy, P44AnUnresolvedPhysrIsLinkDown) {
     ASSERT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
+TEST_F(PlatPhy, P45TheCapabilityReadNowBoundsTheResolvedSpeed) {
+    // THE CAPABILITY (#1135): P43's 10/100 PHY on the bus of a MAC that runs at 1000 Mb/s alone, negotiating 10BASE-T
+    // full duplex from both base pages (registers 4 and 5 0x0041) and dropping the writes to register 4, its restart
+    // taken: BMSR (1) without the extended capability, or with it and an extended status (15) offering no 1000BASE-T
+    // or 1000BASE-T half duplex alone, registers 9 and 10 zero. For one poll PHYSR (17) reads 1000BASE-T full duplex
+    // resolved, as the test sets it, then the peer's own resolution again: no poll publishes 1000BASE-T full duplex,
+    // the capability as read rules it out. The control: the extended status offering 1000BASE-T full duplex
+    // publishes it on that poll
+    struct Shape {
+        std::uint16_t bmsr, estat;
+        const char* what;
+    };
+    const Shape shapes[] = {{0x002cu, 0x0000u, "without the extended capability"},
+                            {0x012cu, 0x0000u, "with an extended status offering no 1000BASE-T"},
+                            {0x012cu, 0x1000u, "with an extended status offering 1000BASE-T half duplex alone"},
+                            {0x012cu, 0x2000u, "with an extended status offering 1000BASE-T full duplex (the control)"}};
+    for (const Shape& sh : shapes) {
+        const bool able = (sh.estat & 0x2000u) != 0u;
+        bus().reset();
+        peer = phy_peer::Peer{};
+        peer.w = kBus.mdio_w;
+        peer.r = kBus.mdio_r;
+        peer.status = kBus.link_status;
+        peer.word = PLAT_TEST_LINK_RESET;
+        peer.gigabit(7u);
+        peer.regs[0] = 0x1000u;
+        peer.regs[1] = sh.bmsr;
+        peer.regs[15] = sh.estat;
+        peer.regs[9] = 0x0000u;
+        peer.regs[10] = 0x0000u;
+        peer.regs[4] = 0x0041u;
+        peer.regs[5] = 0x0041u;
+        peer.ignored = 4u;
+        peer.negotiates = true;
+        peer.negotiate();
+        bus().phy = &peer;
+        phy = ctrl_plat_phy{};
+        now = 1000u;
+        arm(kBus);
+        (void)poll(now);
+        next();
+        const std::size_t before = peer.published.size();
+        peer.vendor_raw = true;
+        peer.regs[17] = 0xac00u;
+        next();
+        const std::vector<std::uint32_t> injected = words_since(before);
+        peer.vendor_raw = false;
+        next();
+        next();
+        unsigned gig = 0;
+        for (const phy_peer::Publication& p : peer.published) gig += p.word == kGigFull;
+        if (able) {
+            EXPECT_EQ(injected, std::vector<std::uint32_t>{kGigFull})
+                << "P45 a PHYSR resolving 1000BASE-T full duplex is published " << sh.what;
+        } else {
+            EXPECT_EQ(gig, 0u) << "P45 1000BASE-T full duplex is never published on a PHY " << sh.what;
+            EXPECT_EQ(peer.word, 0u) << "P45 and the 10 Mb/s link stays down " << sh.what;
+        }
+        ASSERT_TRUE(peer.fault.empty()) << peer.fault;
+    }
+}
+
 TEST_F(PlatPhy, MissingBoardCapabilityKeepsLinkDown) {
     for (unsigned reg : {1u, 15u}) {
         peer.gigabit(7u);
