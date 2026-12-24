@@ -32,8 +32,8 @@ An ADP or MAAP frame that one half sent past the other's last is not a differenc
 next one was not yet due at the run's end (its bound, TAIL_MS). Nor is a CONTROLLER_AVAILABLE command to
 one controller past the other half's last, under the same bound, when it is that command again (every byte
 but the sequence_id) and its own half's history allows it: from that half's previous command to the
-controller, at least the monitor's smallest draw after the controller's successful response to it, or the
-timeout after it when none came (a retry).
+controller, at least the monitor's smallest draw after the controller's response to it, whatever its status,
+or, when none came, the timeout after it as its one retry, which carries its sequence_id.
 
   twin_compare.py FABRIC.json SPLIT.json [--report OUT.json] [--report-only]
       every finding as "[DIFF] ...", "[SEQ] ...", "[MRP] ...", "[MVRP] ..." or "[TIME] ...", exit 1 on any
@@ -71,7 +71,7 @@ from twin_plants import CAPTURE_PLANTS
 #: command from that controller draws again, so the next one only comes later (#1115: a frame's timing
 #: moves the free-running draw, and the second controller's next one fell past the run's end)
 TAIL_MS = {"ADP": 5000 + 4000, "MAAP": 30000 + 2000, "CONTROLLER_AVAILABLE": 60000 + 2 * 250}
-#: the monitor's smallest draw after a successful response, and the response timeout (Milan v1.2 5.4.5.3)
+#: the monitor's smallest draw after a response, and the response timeout (Milan v1.2 5.4.5.3)
 CONTROLLER_AVAILABLE_DRAW_MIN_MS = 30000
 CONTROLLER_AVAILABLE_TIMEOUT_MS = 250
 #: a tail rule: (its name in a note, whether it excuses an unpaired run at the end, given the run, its own
@@ -94,6 +94,10 @@ PLANT_WORDS = {
                          "command's 1",
     "controller-available-repeats": "[DIFF] the split sent and the fabric did not: AECP command "
                                     "CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-refused-repeats": "[DIFF] the split sent and the fabric did not: AECP command "
+                                            "CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-fresh-retry": "[DIFF] the split sent and the fabric did not: AECP command "
+                                        "CONTROLLER_AVAILABLE to the second controller",
     "controller-available-destination": "AECP command CONTROLLER_AVAILABLE to the second controller",
     "controller-available-type": "[DIFF] the split sent and the fabric did not: AECP command command 0x0002 to "
                                  "the second controller",
@@ -126,7 +130,8 @@ PLANTED_PROTOCOL = {"byte-flip": "ADP", "srp-plus-k": "MSRP", "missing-notificat
                     "command-byte": "AECP",
                     "command-sequence": "AECP", "response-sequence": "AECP",
                     "controller-available-repeats": "AECP", "controller-available-destination": "AECP",
-                    "controller-available-type": "AECP",
+                    "controller-available-type": "AECP", "controller-available-refused-repeats": "AECP",
+                    "controller-available-fresh-retry": "AECP",
                     "table-10-3": "MSRP",
                     "received-join": "MSRP", "leave-all-declaration": "MSRP", "leave-all-omission": "MSRP",
                     "talker-failed-back": "MSRP", "mvrp-join-in": "MVRP", "mvrp-received-join": "MVRP"}
@@ -211,22 +216,13 @@ def notice_ordering(key: tuple) -> Ordering:
     return Ordering(f"AECP notice {name} {pair[0]:#06x}/{pair[1]} frame", lambda s: (recipient(s),), td.without_seq)
 
 
-def answered(cap: Capture) -> dict[int, list[tuple[int, int]]]:
-    """Each controller's successful AEM_RESPONSE to the entity's CONTROLLER_AVAILABLE, as the stimulus
-    applied it: the millisecond and the sequence_id, per controller."""
-    found: dict[int, list[tuple[int, int]]] = {}
-    for s in td.received(cap, "AECP"):
-        f = aecp(s)
-        if f.message_type == 1 and f.command == twin_grades.CONTROLLER_AVAILABLE and f.status == 0:
-            found.setdefault(f.target, []).append((s.ms, f.seq))
-    return found
-
-
 def controller_available_tail(run_ms: int, answers: dict[str, dict[int, list[tuple[int, int]]]]) -> TailRule:
     """The entity's commands' tail rule: each unpaired command is a CONTROLLER_AVAILABLE, the other half's
     last command to that controller again but for its sequence_id, past the other half's last within
-    TAIL_MS; and its own half's previous command to the controller came at least the monitor's smallest
-    draw before it after a successful response, or the timeout before it when none came."""
+    TAIL_MS. Its own half's previous command to the controller was answered, whatever the status, at least
+    the monitor's smallest draw before it (aecp.c's probe_reply re-arms the monitor on any matching
+    response, as twin_grades.answers counts it); or it was not, and this command is its one retry, with its
+    sequence_id, the timeout after it."""
     def excused(run: list[Sent], own: list[Sent], other: list[Sent], half: str) -> bool:
         """Whether every command of the run is one this rule excuses."""
         if not tail_allowed("CONTROLLER_AVAILABLE", run, other, run_ms):
@@ -240,6 +236,9 @@ def controller_available_tail(run_ms: int, answers: dict[str, dict[int, list[tup
                 return False
             before = own[at - 1]
             response = [t for t, q in answers[half].get(f.target, []) if q == aecp(before).seq and t >= before.ms]
+            retry = f.seq == aecp(before).seq and not (at >= 2 and aecp(own[at - 2]).seq == f.seq)
+            if not response and not retry:
+                return False
             earliest = (response[0] + CONTROLLER_AVAILABLE_DRAW_MIN_MS if response
                         else before.ms + CONTROLLER_AVAILABLE_TIMEOUT_MS)
             if s.ms < earliest:
@@ -569,7 +568,7 @@ def compare(fab: Capture, spl: Capture, between_placements: bool = True) -> dict
         aecp_f, aecp_s, owed_msrp, n, d = compare_rows(hf, hs)
         notes += n
         findings += d
-    d, n = compare_aecp(aecp_f, aecp_s, run_ms, {"fabric": answered(fab), "split": answered(spl)})
+    d, n = compare_aecp(aecp_f, aecp_s, run_ms, {"fabric": twin_grades.answers(fab), "split": twin_grades.answers(spl)})
     findings += d
     notes += n
     findings += compare_declarations(twin_mrp.grade(fab), twin_mrp.grade(spl), owed_msrp)

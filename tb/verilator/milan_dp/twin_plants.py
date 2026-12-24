@@ -19,7 +19,10 @@ Each plant names the grade or row it is the plant of:
     (twin_compare.controller_available_tail): the split's last command to the second controller sent twice
     more a millisecond apart, each answered, which its own history refuses, that command with its
     destination MAC's last octet inverted, which is not the other half's command again, and that command
-    as another command type (controller-available-type), which the rule never excuses;
+    as another command type (controller-available-type), which the rule never excuses; the command's answer
+    refused and the command sent twice more with fresh sequence_ids, each refused (a refusal is a response,
+    controller-available-refused-repeats), and its answer dropped and its retry sent with a fresh sequence_id
+    (controller-available-fresh-retry);
   * table-10-3, received-join: an MSRP attribute's trace against Table 10-3, and through a received MRPDU,
     against its Registrar (twin_mrp.py);
   * mvrp-join-in, mvrp-received-join: the same grade of an MVRP attribute, the split's VID 2 (#665);
@@ -185,7 +188,7 @@ def insert_by_ms(entries: list[dict], entry: dict) -> None:
 def plant_controller_available_repeats(fabric: dict, split: dict) -> dict:
     """The split's last CONTROLLER_AVAILABLE command to the second controller sent again one and two
     milliseconds later with the next two sequence_ids, each answered successfully at once: the monitor's
-    next command comes only its smallest draw after a successful response."""
+    next command comes only its smallest draw after a response."""
     del fabric
     found = controller_available(split, SECOND)
     answers = [e for e in split["applied"] if e["what"] == "AECP CONTROLLER_AVAILABLE response, the second controller"]
@@ -204,6 +207,61 @@ def plant_controller_available_repeats(fabric: dict, split: dict) -> dict:
         set_byte(answer, 35, (seq + k) & 0xFF)
         insert_by_ms(split["applied"], answer)
     return planted(split, "controller-available-repeats")
+
+
+#: an AECPDU's status, the top five bits of its frame byte 16 (IEEE 1722.1-2021 9.2.1.1.6), and NOT_IMPLEMENTED
+STATUS_AT, NOT_IMPLEMENTED = 16, 1
+
+
+def second_last(split: dict, name: str) -> tuple[dict, int, list[dict]]:
+    """The split's last CONTROLLER_AVAILABLE command to the second controller, its sequence_id, and the second
+    controller's answers to it."""
+    found = controller_available(split, SECOND)
+    if not found:
+        raise SystemExit(f"plant {name}: no CONTROLLER_AVAILABLE command to the second controller")
+    seq = int.from_bytes(bytes.fromhex(found[-1]["hex"])[34:36], "big")
+    answers = [e for e in split["applied"] if e["what"] == "AECP CONTROLLER_AVAILABLE response, the second controller"
+               and int.from_bytes(bytes.fromhex(e["hex"])[34:36], "big") == seq and e["ms"] >= found[-1]["ms"]]
+    return found[-1], seq, answers
+
+
+def probe(split: dict, last: dict, ms: int, seq: int) -> dict:
+    """`last` sent again at `ms` with `seq`."""
+    command = dict(last, ms=ms)
+    set_byte(command, 34, (seq >> 8) & 0xFF)
+    set_byte(command, 35, seq & 0xFF)
+    insert_by_ms(split["frames"], command)
+    return command
+
+
+def plant_controller_available_refused_repeats(fabric: dict, split: dict) -> dict:
+    """The second controller's answer to the split's last CONTROLLER_AVAILABLE refused (NOT_IMPLEMENTED), and the
+    command sent again the timeout and twice the timeout later with the next two sequence_ids, each refused
+    too: a refusal is a response, which re-arms the monitor for its smallest draw (aecp.c's probe_reply)."""
+    del fabric
+    last, seq, answers = second_last(split, "controller-available-refused-repeats")
+    if not answers:
+        raise SystemExit("plant controller-available-refused-repeats: the second controller never answered the "
+                         "last CONTROLLER_AVAILABLE")
+    template = answers[0]
+    set_byte(template, STATUS_AT, NOT_IMPLEMENTED << 3 | bytes.fromhex(template["hex"])[STATUS_AT] & 0x07)
+    for k in (1, 2):
+        command = probe(split, last, last["ms"] + 250 * k, (seq + k) & 0xFFFF)
+        answer = dict(template, ms=command["ms"])
+        set_byte(answer, 34, bytes.fromhex(command["hex"])[34])
+        set_byte(answer, 35, bytes.fromhex(command["hex"])[35])
+        insert_by_ms(split["applied"], answer)
+    return planted(split, "controller-available-refused-repeats")
+
+
+def plant_controller_available_fresh_retry(fabric: dict, split: dict) -> dict:
+    """The second controller's answer to the split's last CONTROLLER_AVAILABLE dropped, and the command sent
+    again the timeout later with the next sequence_id, unanswered: the one retry carries its command's."""
+    del fabric
+    last, seq, answers = second_last(split, "controller-available-fresh-retry")
+    split["applied"] = [e for e in split["applied"] if not any(e is a for a in answers)]
+    probe(split, last, last["ms"] + 250, (seq + 1) & 0xFFFF)
+    return planted(split, "controller-available-fresh-retry")
 
 
 def plant_controller_available_destination(fabric: dict, split: dict) -> dict:
@@ -419,6 +477,8 @@ SPLIT_PLANTS: dict[str, Plant] = {
     "command-byte": plant_command_byte, "command-sequence": plant_command_sequence,
     "response-sequence": plant_response_sequence,
     "controller-available-repeats": plant_controller_available_repeats,
+    "controller-available-refused-repeats": plant_controller_available_refused_repeats,
+    "controller-available-fresh-retry": plant_controller_available_fresh_retry,
     "controller-available-destination": plant_controller_available_destination,
     "controller-available-type": plant_controller_available_type, "table-10-3": plant_table_10_3,
     "received-join": plant_received_join, "leave-all-declaration": plant_leave_all_declaration,

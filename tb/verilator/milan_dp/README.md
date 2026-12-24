@@ -111,7 +111,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
 - **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its twenty-eight planted defects and its make -j8 gate from a clean tree
 - **[The answer windows at their seam (obj_qseam, obj_qseam8)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, the window digest a move compares, and fifty-three planted defects
-- **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, nineteen plants and what it finds
+- **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, twenty-one plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
 - **[The split image's audio maps on the render store (obj_twin_maps, #923)](#the-split-images-audio-maps-on-the-render-store-obj_twin_maps-923)** -- The platform firmware's ADD and REMOVE_AUDIO_MAPPINGS on the render map store through the EDIT window, the format verdict that follows them, a saved map restored at the next boot, and the planted defect #923 found
 - **[One stream bound to several Stream Inputs on the split half (obj_twin8_\*, #948)](#one-stream-bound-to-several-stream-inputs-on-the-split-half-obj_twin8_-948)** -- The split half at the 8x8 shape with its own firmware: a controller binds two, then three Stream Inputs to one peer talker's stream over ACMP and unbinds one, each bound input counting and receiving every PDU, and the planted defect #948 found
@@ -1467,9 +1467,10 @@ comes 30 to 60 s after the last one's response (Milan v1.2 5.4.5.3), and the
 draw follows each half's own frame timing (#1115). Only such a command is
 excused, and only when it is the other half's last command to that
 controller again, `sequence_id` aside, and its own half's history allows it:
-at least 30 s after the controller's successful response to that half's
-previous command, or 250 ms after that command when no response came (a
-retry).
+at least 30 s after the controller's response to that half's previous
+command, whatever its status, since the firmware's monitor re-arms on any
+answer (`aecp.c`), or, when no response came, 250 ms after that command as
+its one retry, which carries that command's `sequence_id`.
 
 [`twin_decode.py`](twin_decode.py) reads the captures, and
 [`twin_grades.py`](twin_grades.py) grades each half on its own:
@@ -1624,7 +1625,7 @@ item 2).
 
 ### The plants
 
-`make twin-plants` runs nineteen plants. Each must be refused by its words
+`make twin-plants` runs twenty-one plants. Each must be refused by its words
 twice. Against the unplanted capture of the half it plants, every finding must
 be about the planted protocol. That control also counts each grade finding the
 plant adds to the planted half, or takes from it. Between the placements, the
@@ -1648,6 +1649,8 @@ or moved the traces of, the owed fabric defects #893's pin fixed.
 | `command-sequence` | the second CONTROLLER_AVAILABLE to the second controller given the first's `sequence_id` | `the CONTROLLER_AVAILABLE commands to the second controller go from sequence_id 0 to 0` |
 | `response-sequence` | the first controller's answer to CONTROLLER_AVAILABLE one `sequence_id` higher | `the first controller's CONTROLLER_AVAILABLE response at ms 52806 carries sequence_id 2, its command's 1` |
 | `controller-available-repeats` | the split's last CONTROLLER_AVAILABLE to the second controller sent twice more, 1 and 2 ms later with the next `sequence_id`s, each answered | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-refused-repeats` | the second controller's answer to that command refused (NOT_IMPLEMENTED), and the command sent twice more, 250 and 500 ms later with the next `sequence_id`s, each refused: a refusal is a response | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-fresh-retry` | the answer to that command dropped, and the command sent again 250 ms later with the next `sequence_id`, unanswered: a retry carries its command's | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
 | `controller-available-destination` | that command's destination MAC with its last octet inverted | `AECP command CONTROLLER_AVAILABLE to the second controller` |
 | `controller-available-type` | that command sent as ENTITY_AVAILABLE (`command_type` 0x0002), a trailing command of another type | `[DIFF] the split sent and the fabric did not: AECP command command 0x0002 to the second controller` |
 | `table-10-3` | the split's second Domain New sent as JoinMt, as the fabric sends it | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 190 is not an Applicant's message: from AN, Table 10-3's tx! sends New` |
