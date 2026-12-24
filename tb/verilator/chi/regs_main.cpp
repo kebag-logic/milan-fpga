@@ -5,10 +5,12 @@
 // window, read and written on its host port the way KL_chi_core drives it.
 // Every offset, field, key and table comes from the generated C header
 // (chi_contract.h), so this bench reads the contract the way a host does. The
-// Makefile builds it twice: the soft core's form (no PHY pins, no reload, no
-// mover, one interface) and a full form; the CHI_TB_* defines say which.
+// Makefile builds it three times: the soft core's form (no PHY pins, no reload,
+// no mover, one interface) and the full form at two interfaces and at every PHY
+// slot; the CHI_TB_* defines say which.
 //
-// Checks: the identity, features and shape; the directory walk and the empty
+// Checks: the identity, features and shape, and a contract 1.0 host's refusal of
+// this ID (chi_v1_reader.hpp); the directory walk and the empty
 // entries after it; read-only words ignore writes; a partial strobe is
 // refused and counted; holes and the write-only RELOAD read 0; the reload key
 // pulses reload_p_o once only when RELOAD_P, a wrong key is counted; a
@@ -24,6 +26,7 @@
 #include "../../common/verilator_harness.hpp"
 #include "VKL_chi_regs.h"
 #include "chi_contract.h"
+#include "chi_v1_reader.hpp"
 #include "verilated.h"
 
 #ifndef CHI_TB_PHY_PINS
@@ -291,6 +294,14 @@ void ChiRegsHarness::check_identity() {
     const std::uint32_t shape = read32(CHI_REG_SHAPE);
     check_field("SHAPE.INTERFACES", shape, CHI_SHAPE_INTERFACES_LSB,
                 CHI_SHAPE_INTERFACES_WIDTH, CHI_TB_INTERFACES);
+
+    // A host of contract 1.0 (chi_v1_reader.hpp) refuses this ID by its major and accepts a 1.0 ID, its
+    // positive control. Its 3-bit SHAPE.INTERFACES is why: at every slot it reads 8 as 0.
+    check_.that("a contract 1.0 host refuses this ID", !chi_v1::accepts(id));
+    check_.that("a contract 1.0 host accepts a 1.0 ID", chi_v1::accepts(chi_v1::own_id()));
+    if (CHI_TB_INTERFACES == CHI_PHY_SLOTS) {
+        check_.dec("SHAPE.INTERFACES as a contract 1.0 host decodes it", chi_v1::interfaces(shape), 0);
+    }
 
     const std::uint32_t dir_count = read32(CHI_REG_DIR_COUNT);
     check_.hex("DIR_COUNT", dir_count, CHI_N_BLOCKS);

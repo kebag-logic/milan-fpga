@@ -9,13 +9,14 @@
 //  Description : The AXI4-Lite form of the control host interface wrapper's
 //                core, for the open-toolchain portability gate
 //                (syn/yosys/run.sh). That gate builds every top at its
-//                parameter defaults, and KL_chi_top's default is the
-//                Wishbone form, which its own row covers with the mailbox.
-//                This row covers the other adapter: KL_chi_core with
-//                BUS_P = CHI_BUS_AXI4_LITE_C and every optional block built
-//                (the mover with its registers in the window, the PHY pins on
-//                two interfaces, the reload request). The mailbox is the same
-//                in both forms and has its own row.
+//                parameter defaults, and the Wishbone form has its own row
+//                with the mailbox (tb_chi_top_soft). This row covers the
+//                other adapter: KL_chi_core with BUS_P = CHI_BUS_AXI4_LITE_C
+//                and every optional block built (the mover with its
+//                registers in the window, the PHY pins, the reload request),
+//                at the tracked mailbox's one interface, which the core
+//                requires of INTERFACES_P. The mailbox is the same in both
+//                forms and has its own row.
 //
 //                Its outside is the AXI4-Lite slave, the interrupt and the
 //                reload request; every other input of the core is tied off,
@@ -52,7 +53,7 @@ module tb_chi_core_axil
 
   KL_chi_core #(
     .BUS_P(CHI_BUS_AXI4_LITE_C), .CPU_P(CHI_CPU_ZYNQ_PS_C), .DMA_P(1'b1), .MOVER_P(1'b1), .PHY_PINS_P(1'b1),
-    .RELOAD_P(1'b1), .INTERFACES_P(2)
+    .RELOAD_P(1'b1), .INTERFACES_P(1)
   ) u_core (
     .clk_i, .rst_n,
     .wb_cyc_i(1'b0), .wb_stb_i(1'b0), .wb_we_i(1'b0), .wb_adr_i(30'h0), .wb_dat_i(32'h0), .wb_sel_i(4'h0),
@@ -76,7 +77,7 @@ module tb_chi_core_axil
     .dma_arprot_o(), .dma_arqos_o(), .dma_rvalid_i(1'b0), .dma_rready_o(), .dma_rid_i(4'h0),
     .dma_rdata_i(32'h0), .dma_rresp_i(2'b00), .dma_rlast_i(1'b0),
     .ms_tick_p_i(1'b0), .irq_o, .reload_p_o,
-    .phy_mdc_o(), .phy_mdio_o(), .phy_mdio_oe_o(), .phy_mdio_i(2'b00), .phy_rst_o(), .phy_int_i(2'b00)
+    .phy_mdc_o(), .phy_mdio_o(), .phy_mdio_oe_o(), .phy_mdio_i(1'b0), .phy_rst_o(), .phy_int_i(1'b0)
   );
 
 endmodule : tb_chi_core_axil

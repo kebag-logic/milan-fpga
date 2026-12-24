@@ -63,7 +63,7 @@ module KL_chi_core
   parameter bit          RELOAD_P          = 1'b0,  //! the shell maps reload_p_o to a reconfiguration
   parameter int unsigned STREAM_IN_P       = 1,     //! CHI_SHAPE.STREAM_IN: stream inputs
   parameter int unsigned STREAM_OUT_P      = 1,     //! CHI_SHAPE.STREAM_OUT: stream outputs
-  parameter int unsigned INTERFACES_P      = 1,     //! CHI_SHAPE.INTERFACES: AVB interfaces
+  parameter int unsigned INTERFACES_P      = MBX_N_IF_C,  //! CHI_SHAPE.INTERFACES: the mailbox's interfaces
   parameter logic [63:0] BUILD_P           = '0     //! CHI_BUILD_HI:CHI_BUILD_LO, the image identity
 ) (
   input  wire                       clk_i,           //! the control clock
@@ -202,6 +202,10 @@ module KL_chi_core
   if (BUS_P != CHI_BUS_WISHBONE_C && BUS_P != CHI_BUS_AXI4_LITE_C) begin : g_bad_bus
     $error("KL_chi_core: BUS_P is neither CHI_BUS_WISHBONE_C nor CHI_BUS_AXI4_LITE_C");
   end : g_bad_bus
+  // SHAPE.INTERFACES is what a host selects a PHY slot, a link and a face by, so it is the mailbox's own count.
+  if (INTERFACES_P != MBX_N_IF_C) begin : g_bad_if
+    $error("KL_chi_core: INTERFACES_P is not the mailbox's interface count (KL_mbx_pkg MBX_N_IF_C)");
+  end : g_bad_if
   if ((1 << (MBX_ADDR_W_C + 2)) != CHI_BLK_MBX_BYTES_C) begin : g_bad_mbx
     $error("KL_chi_core: the mailbox's window (KL_mbx_pkg) is not the MBX block's size (KL_chi_pkg)");
   end : g_bad_mbx

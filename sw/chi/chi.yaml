@@ -48,7 +48,10 @@
 #     reserved.
 
 name: chi
-version: {major: 1, minor: 0}
+# Major 2 (#1096): SHAPE.INTERFACES widened from 3 bits to 4, so the field can hold CHI_PHY_SLOTS (8). A
+# reader of major 1 decodes 8 as 0 from the 3-bit field, so it must refuse this ID (the major rule above);
+# tb/verilator/chi checks that a major-1 reader does (chi_v1_reader.cpp).
+version: {major: 2, minor: 0}
 magic: 0x4348            # "CH", in CHI_ID.MAGIC
 window_bytes: 0x200000   # the address space one host maps: 2 MiB
 

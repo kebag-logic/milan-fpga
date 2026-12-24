@@ -2,12 +2,13 @@
 
 # Control host interface contract
 
-Contract version 1.0. One window that any control CPU maps to
+Contract version 2.0. One window that any control CPU maps to
 reach the fabric: the on-chip VexiiRiscv, or the processing system of a Zynq-7020. It holds
 the CSR block, the packet mailbox and a small discovery block at fixed offsets from one base.
 
 Source: [`sw/chi/chi.yaml`](../../sw/chi/chi.yaml).
-Outputs: [`hdl/milan/chi/KL_chi_pkg.sv`](../../hdl/milan/chi/KL_chi_pkg.sv), [`sw/firmware/ctrl/chi/chi_contract.h`](../../sw/firmware/ctrl/chi/chi_contract.h) and this page.
+Outputs: [`hdl/milan/chi/KL_chi_pkg.sv`](../../hdl/milan/chi/KL_chi_pkg.sv), [`sw/firmware/ctrl/chi/chi_contract.h`](../../sw/firmware/ctrl/chi/chi_contract.h), the wrapper
+[`hdl/milan/chi/KL_chi_top.sv`](../../hdl/milan/chi/KL_chi_top.sv) and this page.
 Regenerate with `python3 sw/chi/gen_chi.py --write`; `--check --crosscheck` fails on drift.
 
 ## The window
@@ -42,10 +43,11 @@ mapped, not holes; the mailbox contract says how they are read and written.
 The `CSR` block sits at the window's origin and the `MBX` block at the
 distance the soft-core SoC maps it from the CSR block today, so firmware that reaches those two
 blocks keeps its addresses. `gen_chi.py --check` compares both, and the CSR block's size, with
-`sw/litex/milan_soc.py`. Two parts do move: the record mover's registers leave the SoC's own
-register bank for the `MOVER` block, and the PHY pins of `CHI_PHY` have this contract's layout,
-not that of today's MDIO register pair (`sw/firmware/ctrl/plat/ctrl_plat_phy.h`). Both are
-translated when the soft-core SoC moves onto the wrapper (#1097).
+`sw/litex/milan_soc.py`. Two parts move later, each in its own issue: the record mover's
+registers leave the SoC's own register bank for the `MOVER` block (#1103), and the PHY pins and
+the reload request take this contract's `CHI_PHY` and `CHI_RELOAD` in place of today's MDIO
+register pair (`sw/firmware/ctrl/plat/ctrl_plat_phy.h`) and `CtrlReboot` (#1104). Until then the
+soft-core SoC's window reports no `MOVER` block and clears `PHY_PINS` and `RELOAD`.
 
 ## Versions
 
@@ -55,7 +57,7 @@ Three words carry a version:
 |---|---|---|
 | `VERSION` | CSR block, offset `0x004` | the gateware and the entity's firmware string |
 | `ID` | mailbox, offset `0x000` | rings, events, filter, publication and face blocks |
-| `CHI_ID` | CHI block, offset `0x000` | this window's layout, the directory and the CHI block (this page: 1.0) |
+| `CHI_ID` | CHI block, offset `0x000` | this window's layout, the directory and the CHI block (this page: 2.0) |
 
 A change that moves or resizes a block, a register or a field raises the major, and so does
 one that narrows what a field may hold. A change that only adds raises the minor. A host
@@ -284,7 +286,7 @@ Every constant, as `CHI_<name>` in C and `CHI_<name>_C` in SystemVerilog.
 | Constant | Value |
 |---|---|
 | `CHI_MAGIC` | `0x4348` |
-| `CHI_MAJOR` | `0x1` |
+| `CHI_MAJOR` | `0x2` |
 | `CHI_MINOR` | `0x0` |
 | `CHI_RELOAD_KEY` | `0x524c4f44` |
 | `CHI_WINDOW_BYTES` | `0x200000` |

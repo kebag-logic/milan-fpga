@@ -16,7 +16,7 @@ package KL_chi_pkg;
   //! ID.MAGIC
   localparam int unsigned CHI_MAGIC_C = 32'h00004348;
   //! ID.MAJOR
-  localparam int unsigned CHI_MAJOR_C = 32'd1;
+  localparam int unsigned CHI_MAJOR_C = 32'd2;
   //! ID.MINOR
   localparam int unsigned CHI_MINOR_C = 32'd0;
   //! the value a write to RELOAD must carry

@@ -9,7 +9,8 @@
 // reads the window the way a host does. The Makefile builds it once per form;
 // the CHI_TB_* defines say which parameters that build was given.
 //
-// Checks: the identity, host, features, shape and build words; the directory
+// Checks: the identity, host, features, shape and build words, and the shape's
+// interfaces against the mailbox's CAPS.N_IF; the directory
 // walk and each present block's identity at its offset, an absent block reads
 // 0 and reaches nothing; CSR reads and writes reach the CSR master at the
 // block's offset; holes read 0, reach nothing and are not counted; a partial
@@ -617,6 +618,11 @@ void ChiTopHarness::check_identity() {
     // As a host decodes it: the contract's field must be wide enough for the count.
     check_.dec("CHI SHAPE.INTERFACES decodes the interface count",
                field(read_chi(CHI_REG_SHAPE), CHI_SHAPE_INTERFACES_LSB, CHI_SHAPE_INTERFACES_WIDTH), CHI_TB_INTERFACES);
+    // A host selects a PHY slot, a link and a face by SHAPE.INTERFACES, so it is the mailbox's own count, read
+    // back over the bus from both blocks as a host finds them (KL_chi_core refuses a wrapper built otherwise).
+    check_.dec("CHI SHAPE.INTERFACES is the mailbox's CAPS.N_IF",
+               field(read_chi(CHI_REG_SHAPE), CHI_SHAPE_INTERFACES_LSB, CHI_SHAPE_INTERFACES_WIDTH),
+               field(read32(CHI_BLK_MBX_OFFSET + MBX_REG_CAPS), MBX_CAPS_N_IF_LSB, MBX_CAPS_N_IF_WIDTH));
     check_.hex("CHI BUILD_LO", read_chi(CHI_REG_BUILD_LO), static_cast<std::uint32_t>(CHI_TB_BUILD));
     check_.hex("CHI BUILD_HI", read_chi(CHI_REG_BUILD_HI), static_cast<std::uint32_t>(CHI_TB_BUILD >> 32));
 }

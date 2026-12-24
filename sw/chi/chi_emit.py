@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from chi_model import (ALWAYS, C_HEADER, COUNT_REGISTER, DISCOVERY_BLOCK, MAILBOX_BLOCK, ORIGIN_BLOCK, PAGE,
-                       SV_PACKAGE, Block, Constant, Contract, Field, Register, constants, id_label, tables)
+                       SV_PACKAGE, WRAPPER, Block, Constant, Contract, Field, Register, constants, id_label, tables)
 
 SOURCE = "sw/chi/chi.yaml"
 GENERATOR = "sw/chi/gen_chi.py"
@@ -132,10 +132,11 @@ def _window_section(contract: Contract) -> list[str]:
     out += ["", f"The `{ORIGIN_BLOCK}` block sits at the window's origin and the `{MAILBOX_BLOCK}` block at the",
             "distance the soft-core SoC maps it from the CSR block today, so firmware that reaches those two",
             "blocks keeps its addresses. `gen_chi.py --check` compares both, and the CSR block's size, with",
-            "`sw/litex/milan_soc.py`. Two parts do move: the record mover's registers leave the SoC's own",
-            "register bank for the `MOVER` block, and the PHY pins of `CHI_PHY` have this contract's layout,",
-            "not that of today's MDIO register pair (`sw/firmware/ctrl/plat/ctrl_plat_phy.h`). Both are",
-            "translated when the soft-core SoC moves onto the wrapper (#1097).", ""]
+            "`sw/litex/milan_soc.py`. Two parts move later, each in its own issue: the record mover's",
+            "registers leave the SoC's own register bank for the `MOVER` block (#1103), and the PHY pins and",
+            "the reload request take this contract's `CHI_PHY` and `CHI_RELOAD` in place of today's MDIO",
+            "register pair (`sw/firmware/ctrl/plat/ctrl_plat_phy.h`) and `CtrlReboot` (#1104). Until then the",
+            "soft-core SoC's window reports no `MOVER` block and clears `PHY_PINS` and `RELOAD`.", ""]
     return out
 
 
@@ -240,7 +241,8 @@ def emit_doc(contract: Contract) -> str:
              "the CSR block, the packet mailbox and a small discovery block at fixed offsets from one base.",
              "",
              f"Source: [`{SOURCE}`](../../{SOURCE}).",
-             f"Outputs: [`{SV_PACKAGE}`](../../{SV_PACKAGE}), [`{C_HEADER}`](../../{C_HEADER}) and this page.",
+             f"Outputs: [`{SV_PACKAGE}`](../../{SV_PACKAGE}), [`{C_HEADER}`](../../{C_HEADER}), the wrapper",
+             f"[`{WRAPPER}`](../../{WRAPPER}) and this page.",
              f"Regenerate with `python3 {GENERATOR} --write`; `--check --crosscheck` fails on drift.", ""]
     lines += (_window_section(contract) + _rules_section(contract) + _attach_section(contract)
               + _block_sections(contract))

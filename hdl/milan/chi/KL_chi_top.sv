@@ -27,7 +27,7 @@ module KL_chi_top
   parameter bit RELOAD_P = 1'b0,  //! the shell maps reload_p_o to a reconfiguration
   parameter int unsigned STREAM_IN_P = 1,  //! CHI_SHAPE.STREAM_IN: stream inputs
   parameter int unsigned STREAM_OUT_P = 1,  //! CHI_SHAPE.STREAM_OUT: stream outputs
-  parameter int unsigned INTERFACES_P = 1,  //! CHI_SHAPE.INTERFACES: AVB interfaces
+  parameter int unsigned INTERFACES_P = MBX_N_IF_C,  //! CHI_SHAPE.INTERFACES: the mailbox's interfaces
   parameter logic [63:0] BUILD_P = '0  //! CHI_BUILD_HI:CHI_BUILD_LO, the image identity
 ) (
   input  wire                                   clk_i,  //! the control clock

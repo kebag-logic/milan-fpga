@@ -16,7 +16,7 @@
 /* ID.MAGIC */
 #define CHI_MAGIC 0x4348u
 /* ID.MAJOR */
-#define CHI_MAJOR 1u
+#define CHI_MAJOR 2u
 /* ID.MINOR */
 #define CHI_MINOR 0u
 /* the value a write to RELOAD must carry */
