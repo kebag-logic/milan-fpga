@@ -1690,9 +1690,18 @@ class GptpPlaneHarness {
            same_from(head_push, path_new_head, 38), 1);
   }
 
-  //! FPGA-gPTP #120: a delay below this many ns is a bad exchange (the
-  //! engine's NPD_LO_C, the project's own bound; 802.1AS has none)
+  //! FPGA-gPTP #120: the magnitude of the -150 ns lower bound (the engine's
+  //! NPD_LO_C, the project's own bound; 802.1AS has none)
   static constexpr int64_t kDelayLowerNs = 150;
+  //! FPGA-gPTP #109: the magnitude of the -800 ns floor under the engine's
+  //! signed stored and published word
+  static constexpr int64_t kDelayFloorNs = 800;
+  //! how near the engine's signed delay must be to the rated prediction
+  static constexpr int64_t kRatedNearNs = 32;
+  //! the engine's signed link delay word, before the public bank's clamp
+  static int64_t engine_delay(const Vmilan_datapath *dut) {
+    return static_cast<int32_t>(dut->rootp->milan_datapath__DOT__g_gptp_plane__DOT__u_gptp_shadow__DOT__u_engine__DOT__pub_pdelay_r);
+  }
   //! FPGA-gPTP #109 and #120 at the product's public faces. The engine
   //! keeps a negative computed delay signed (floored at -800 ns). From
   //! -150 ns up it is a good exchange (Milan v1.2 4.2.6.2.7 requires -80 to
@@ -1764,6 +1773,22 @@ class GptpPlaneHarness {
                     : "harness precondition: its rate window computes a good delay",
                 pd_expect_rated + pd_bias < -kDelayLowerNs, needed == 3);
         }
+        //! what the engine stored: the rated prediction, floored at -800 ns
+        //! (so the far trial's first ordinary exchange stores the floor)
+        const int64_t rated = pd_expect_rated + pd_bias;
+        const int64_t want = rated < -kDelayFloorNs ? -kDelayFloorNs : rated;
+        const int64_t got = engine_delay(dut);
+        printf("%s%sthe engine stores %lld ns, the rated prediction %lld ns\n",
+               tag.c_str(), ex.c_str(), static_cast<long long>(got),
+               static_cast<long long>(rated));
+        check((ex + "the engine's signed delay is the rated prediction, "
+                    "floored at -800 ns").c_str(),
+              got >= want - kRatedNearNs && got <= want + kRatedNearNs, 1);
+        //! the ordinary exchanges present -40 ns, so every stored value here
+        //! is negative and the public word clamps it to 0 (the -150 ns ruling)
+        check((ex + "harness precondition: the stored delay is negative").c_str(),
+              want < 0, 1);
+        check((ex + "the public CSR reads 0").c_str(), axi_read(dut, 0x6E4), 0);
         check((ex + (k < needed ? "asCapable still clear"
                                 : "it requalifies the port")).c_str(),
               (axi_read(dut, 0x77C) >> 16) & 1, k < needed ? 0 : 1);

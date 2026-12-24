@@ -1,5 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 // sim_gptp.cpp observes the held source before forcing either watchdog verdict.
+// It also reads the engine's signed link delay word, which the public bank
+// clamps, to grade each exchange that requalifies the port (FPGA-gPTP #120).
 `verilator_config
 public_flat_rd -module "adp_tx_arbiter" -var "src_tvalid_w"
+public_flat_rd -module "KL_gptp_engine" -var "pub_pdelay_r"

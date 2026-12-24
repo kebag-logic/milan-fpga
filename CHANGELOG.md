@@ -81,6 +81,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - That exchange is then bad too.
 - The CSR and GET_AVB_INFO still read 0.
 - `gptp_plane`, `gptp_shadow` and the `milan_dp` leg grade it.
+- `milan_dp` also checks the engine's signed delay.
 
 ## Unreleased - gPTP pin da2c4146
 
