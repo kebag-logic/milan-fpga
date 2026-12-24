@@ -44,6 +44,18 @@ public_flat_rd -module "milan_datapath" -var "pp_gsi_sel_w"
 public_flat_rd -module "milan_datapath" -var "amr_stage_r"
 public_flat_rd -module "milan_datapath" -var "amr_st_r"
 public_flat_rd -module "milan_datapath" -var "amr_r_r"
+// The [MAPREC] seam checks place a stimulus on one clock of the record
+// engine: the wait count, the millisecond counter and the byte count say
+// which clock the deadline fires on; the tick, alarm and pend are what the
+// reboot controller and the backend see of the engine, graded clock by clock.
+public_flat_rd -module "milan_datapath" -var "amr_wd_r"
+public_flat_rd -module "milan_datapath" -var "amr_ms_r"
+public_flat_rd -module "milan_datapath" -var "amr_bi_r"
+public_flat_rd -module "milan_datapath" -var "amr_tick_r"
+public_flat_rd -module "milan_datapath" -var "AMR_RS_TMO_MS_P"
+public_flat_rd -module "KL_reboot_ctrl" -var "ms_tick_i"
+public_flat_rd -module "KL_pp_shadow" -var "amap_alarm_i"
+public_flat_rd -module "KL_pp_shadow" -var "amap_unflushed_i"
 // #762: the elaborated stream, audio and prune parameters, read back as
 // constants so the leg's [762-DP] tail logs the geometry it ran on.
 public_flat_rd -module "milan_datapath" -var "N_STREAMS"

@@ -263,6 +263,10 @@ class NxnDatapathHarness {
     uint32_t nm_rslow_hi = 0;
     long nm_rslow_cyc = 0;
     long nm_rwait = 0;
+    //! ...and a held byte: the lane write that carries byte nm_whold_addr
+    //! does not commit until the bench sets nm_wwait to 0
+    uint32_t nm_whold_addr = 0xFFFFFFFFu;
+    static constexpr long kHoldForever = 1L << 40;
 
     uint64_t nmem_beat(uint32_t byte_addr) {
         uint64_t v = 0;
@@ -323,6 +327,8 @@ class NxnDatapathHarness {
             nm_wpend = true;
             nm_wwait = (nm_waddr >= nm_wslow_lo && nm_waddr < nm_wslow_hi)
                        ? nm_wslow_cyc : 0;
+            if (nm_waddr == (nm_whold_addr & ~7u) && ((nm_wstrb >> (nm_whold_addr & 7u)) & 1u))
+                nm_wwait = kHoldForever;
             if (nm_waddr == (nm_watch_addr & ~7u)
                 && ((nm_wstrb >> (nm_watch_addr & 7u)) & 1u))
                 nm_watch_hits.push_back(nm_cycle);
@@ -5121,8 +5127,9 @@ class NxnDatapathHarness {
         return s;
     }
 
-    //! ADD (0x002C) or REMOVE (0x002D) of `set` on Stream Port `ty` `port`
-    long maprec_edit(uint16_t cmd, uint16_t ty, const MapSet& set, uint16_t port = 0) {
+    //! the payload of an ADD or REMOVE of `set` on Stream Port `ty` `port`
+    static std::vector<uint8_t> maprec_edit_payload(uint16_t ty, const MapSet& set,
+                                                    uint16_t port) {
         std::vector<uint8_t> pl = {
             static_cast<uint8_t>(ty >> 8), static_cast<uint8_t>(ty),
             static_cast<uint8_t>(port >> 8), static_cast<uint8_t>(port),
@@ -5132,7 +5139,12 @@ class NxnDatapathHarness {
                 pl.push_back(static_cast<uint8_t>(f >> 8));
                 pl.push_back(static_cast<uint8_t>(f));
             }
-        return aecp_status(aecp_xact(cmd, dynmap_sq++, pl));
+        return pl;
+    }
+
+    //! ADD (0x002C) or REMOVE (0x002D) of `set` on Stream Port `ty` `port`
+    long maprec_edit(uint16_t cmd, uint16_t ty, const MapSet& set, uint16_t port = 0) {
+        return aecp_status(aecp_xact(cmd, dynmap_sq++, maprec_edit_payload(ty, set, port)));
     }
 
     //! "ID=HEX" for gen_nvm_window.py: the set's mappings in GET_AUDIO_MAP
@@ -5950,6 +5962,415 @@ class NxnDatapathHarness {
         maprec_lone_record_case("lone wrong-magic output record", x, 0x70, 0, 0x18);
     }
 
+    // ------------------------------------------------------------------
+    //  [MAPREC] THE SEAM CHECKS. Four cases put one stimulus on one clock
+    //  of the record engine, so that the change which moves the engine out
+    //  of milan_datapath must show the same outcome on the same clock: a
+    //  reset that lands inside the map restore (12); an ADD whose record
+    //  change lands on the clock the record's write completes (13); the
+    //  input record's last lane answered on the clock its wait expires,
+    //  then one clock later (14); and the three failing writes of case 7
+    //  graded clock by clock at what the reboot controller and the backend
+    //  see of the engine (15). dynmap_mutants.py plants a defect under
+    //  each. The engine's state, wait count and millisecond counter are
+    //  read through dynmap_probes.vlt, so each stimulus is aimed at a clock
+    //  the bench computes, and each case checks that it landed there.
+    // ------------------------------------------------------------------
+    //! the engine's states, in the order of amr_st_e (milan_datapath)
+    enum class AmrSt : uint8_t {
+        kBoot, kRnext, kRreq, kRrd, kRjdg, kEcnt, kEp0, kEp0w, kEscan, kEbw,
+        kEp1, kEp1w, kEp2, kEp3, kEend, kRb, kRb2, kSvc, kWlat, kWcrc, kWreq,
+        kWstr, kWwait, kWback, kWbwait
+    };
+    //! how many times a case may aim its stimulus before it gives up
+    static constexpr int kAimTries = 4;
+
+    AmrSt amr_state() {
+        return static_cast<AmrSt>(dut->rootp->milan_datapath__DOT__amr_st_r);
+    }
+    //! the walk's edit request is up: EP0 raises it for the next clock and
+    //! EEND drops it, so a reset aimed here finds a transaction open
+    bool amr_in_edit() {
+        return amr_state() > AmrSt::kEp0 && amr_state() <= AmrSt::kEend;
+    }
+    uint32_t amr_wait_ms() { return dut->rootp->milan_datapath__DOT__amr_wd_r; }
+
+    //! clock until `at` holds, at most `budget` clocks; whether it did
+    bool maprec_clock_until(const std::function<bool()>& at, long budget) {
+        for (long c = 0; c < budget; c++) {
+            if (at()) return true;
+            step();
+        }
+        return at();
+    }
+
+    //! start a restore of the saved window and clock until the walk is at
+    //! `at`, so the power can fail there; the premise check says it got there
+    void maprec_run_the_walk_to(const char* tag, const MaprecCtx& x,
+                                const std::function<bool()>& at) {
+        nmem = x.area_saved;
+        maprec_cut_the_power();
+        axi_write(kPpCtrl, axi_read(kPpCtrl) | 0x2u);
+        char w[220];
+        snprintf(w, sizeof w, "[MAPREC] %s: the walk reached that point (premise)", tag);
+        ck(w, static_cast<unsigned long>(maprec_clock_until(at, 6000000)), 1);
+    }
+
+    //! 12. A RESET INSIDE THE MAP RESTORE: the power fails while the walk
+    //! is at `at`, and comes back. Nothing of the cut walk may survive: the
+    //! next restore brings both saved lists back and does not fail, and
+    //! no record is dirty, pending or written: the window keeps its bytes
+    void maprec_reset_inside_case(const char* tag, const MaprecCtx& x,
+                                  const std::function<bool()>& at) {
+        char t[160];
+        snprintf(t, sizeof t, "reset inside the restore, %s", tag);
+        maprec_run_the_walk_to(t, x, at);
+        nm_watch_addr = NVM_AREA_BASE + x.off60;
+        nm_watch_hits.clear();
+        maprec_power_cycle(t, false);
+        maprec_grade_both(t, x.in_saved, x.out_saved);
+        maprec_grade_stat(t, false, false);
+        //! past a dirty record's 500 ms window and its write
+        for (long c = 0; c < 1500 * kMapMs; c++) step();
+        //! the watch sees a rewrite of the input record's same bytes; the
+        //! comparison sees any other byte of the window move
+        char w[220];
+        snprintf(w, sizeof w,
+                 "[MAPREC] %s: no record is dirty, pending or written, and the window keeps its bytes", t);
+        ck(w, static_cast<unsigned long>(nm_watch_hits.size()
+               + dut->rootp->milan_datapath__DOT__amr_dirty_r
+               + ((axi_read(A_PP_STAT) & kPpPend) ? 1u : 0u)
+               + ((nmem == x.area_saved) ? 0u : 1u)), 0);
+        nm_watch_addr = 0xFFFFFFFFu;
+    }
+
+    //! the same reset on a take-down's beat, then a boot whose D3 walk rolls
+    //! back, so no map restore runs to retake the edit face or to open and
+    //! close a transaction. The face must be the processor's and no
+    //! transaction open: the CSR writer reaches the input store, and a
+    //! controller's REMOVE is served
+    void maprec_reset_then_no_restore_case(const MaprecCtx& x, const std::function<bool()>& at) {
+        const char* t = "reset inside the restore, then a boot with no map restore";
+        maprec_run_the_walk_to(t, x, at);
+        maprec_power_cycle(t, true);
+        char w[220];
+        snprintf(w, sizeof w, "[MAPREC] %s: the D3 walk rolled back (premise)", t);
+        ck(w, static_cast<unsigned long>((axi_read(A_PP_STAT) >> 17) & 1u), 1);   //! PP_STAT[17]
+        //! the sweep after the terminal ends before the CSR writer may write
+        for (int i = 0; i < 4096; i++) step();
+        axi_write(kChmapCtrl, 1);
+        axi_write(kChmapSel, 0);
+        axi_write(kChmapWord, 0x8003);   //! input key 0 from stream channel 3
+        for (int i = 0; i < 64; i++) step();
+        snprintf(w, sizeof w, "[MAPREC] %s: the CSR writer reaches the input store", t);
+        ck(w, dynmap_in_store(0), 0x83);
+        const uint32_t status = maprec_edit(0x002D, 0x000E, {{0, 7, 7, 0}});
+        snprintf(w, sizeof w, "[MAPREC] %s: a controller's REMOVE is SUCCESS and empties "
+                 "its input key", t);
+        ck(w, static_cast<unsigned long>(status == 0 && !(dynmap_in_store(7) & 0x80u)), 1);
+    }
+
+    //! the reset lands with a take-down open, a record read, an ADD open,
+    //! and a record request not yet granted; then on a take-down's beat
+    //! before a boot that skips the map restore
+    void maprec_reset_inside_section(const MaprecCtx& x) {
+        auto stage = [this] { return dut->rootp->milan_datapath__DOT__amr_stage_r; };
+        auto rec = [this] { return dut->rootp->milan_datapath__DOT__amr_r_r; };
+        maprec_reset_inside_case("a reset set coming down", x,
+                                 [&] { return stage() == 0 && amr_in_edit(); });
+        maprec_reset_inside_case("the input record's read", x, [&] {
+            return stage() == 1 && rec() == 0 && amr_state() == AmrSt::kRrd; });
+        maprec_reset_inside_case("the input record's ADD", x,
+                                 [&] { return stage() == 1 && rec() == 0 && amr_in_edit(); });
+        maprec_reset_inside_case("the output record's request", x, [&] {
+            return stage() == 1 && rec() == 1 && amr_state() == AmrSt::kRreq; });
+        //! a beat of the take-down: the server took its phase 0 and holds a
+        //! transaction open, which EP0W's first clock does not yet
+        maprec_reset_then_no_restore_case(x, [&] {
+            return stage() == 0 && amr_state() == AmrSt::kEbw; });
+    }
+
+    //! one aimed ADD, in clocks of nm_cycle: when it was sent, when its
+    //! change reached the engine, when the bench let the write complete and
+    //! the clock the write completed on
+    struct MaprecAim {
+        long sent_at = -1;
+        long set_at = -1;
+        long release_at = -1;
+        long done_at = -1;
+        bool held = false;
+        bool final_list = false;
+    };
+
+    //! clock an ADD in flight while the record's write waits on its held
+    //! last byte, and let that byte commit on clock sent_at + `plan` (when
+    //! the change has reached the engine, for `plan` < 0)
+    void maprec_aim_clock(MaprecAim* a, long plan) {
+        bool tainted = dut->rootp->milan_datapath__DOT__amr_taint_r;
+        //! a change on the done's clock shows as the taint one clock later
+        long after_done = 0;
+        for (long c = 0; c < 4000 * kMapMs && after_done < 4; c++) {
+            const long now = nm_cycle;
+            if (a->release_at >= 0 && amr_state() != AmrSt::kWwait) after_done++;
+            const bool t = dut->rootp->milan_datapath__DOT__amr_taint_r;
+            if (a->set_at < 0 && t && !tainted) a->set_at = now - 1;
+            tainted = t;
+            if (a->release_at < 0 && (plan >= 0 ? now >= a->sent_at + plan : a->set_at >= 0)) {
+                nm_wwait = 0;
+                a->release_at = now;
+            }
+            if (amr_state() == AmrSt::kWwait) a->done_at = now;
+            step();
+        }
+    }
+
+    //! a REMOVE of one mapping, whose record write is held on its last
+    //! byte (the backend writes a byte per lane write), then the ADD that
+    //! puts the mapping back, aimed by `plan`
+    MaprecAim maprec_aim_an_add(const MaprecCtx& x, long plan) {
+        MaprecAim a;
+        const MapSet m = {{0, 6, 0, 0}};
+        nm_whold_addr = NVM_AREA_BASE + x.off60 + x.len60 - 1;
+        a.held = maprec_edit(0x002D, 0x000E, m) == 0 && maprec_clock_until([&] {
+            return amr_state() == AmrSt::kWwait && nm_wpend && nm_wwait > 0; }, 2000 * kMapMs);
+        nm_whold_addr = 0xFFFFFFFFu;
+        if (!a.held) {
+            //! let whatever was held go, so the next try starts clean
+            nm_wwait = 0;
+            maprec_wait_for_the_window(x.area_saved, 4000 * kMapMs);
+            return a;
+        }
+        const std::vector<uint8_t> f = aecp_request(0x002C, dynmap_sq++,
+                                                    maprec_edit_payload(0x000E, m, 0));
+        a.sent_at = nm_cycle;
+        inject(f.data(), f.size(), 12);
+        maprec_aim_clock(&a, plan);
+        a.final_list = maprec_wait_for_the_window(x.area_saved, 4000 * kMapMs) >= 0;
+        return a;
+    }
+
+    //! 13. AN EDIT MEETING WRITE COMPLETION (D3 7.1): the ADD's change
+    //! lands on the clock the record's write completes. That clock's done
+    //! clears the record's dirty bit unless a change names the record on
+    //! it, so the change must win and the record be written again. The
+    //! first try measures when the change arrives and how long the memory's
+    //! commit takes to reach the engine; each next try aims with what the
+    //! last one measured. Every try must end on the saved list
+    void maprec_edit_at_done_section(const MaprecCtx& x) {
+        nmem = x.area_saved;
+        maprec_power_cycle("edit at write completion", false);
+        long plan = -1;
+        bool hit = false;
+        int held = 0;
+        int ended = 0;
+        int tries = 0;
+        for (; tries < kAimTries && !hit; tries++) {
+            const MaprecAim a = maprec_aim_an_add(x, plan);
+            held += a.held ? 1 : 0;
+            ended += a.final_list ? 1 : 0;
+            printf("  [i]    edit at write completion, try %d: the change %ld, the "
+                   "release %ld, the done %ld clocks after the ADD was sent\n", tries + 1,
+                   a.set_at - a.sent_at, a.release_at - a.sent_at, a.done_at - a.sent_at);
+            hit = a.held && a.set_at >= 0 && a.set_at == a.done_at;
+            if (a.set_at >= 0 && a.done_at >= a.release_at)
+                plan = (a.set_at - a.sent_at) - (a.done_at - a.release_at);
+        }
+        ck("[MAPREC] edit at write completion: every REMOVE's write held on its last byte (premise)",
+           static_cast<unsigned long>(held == tries), 1);
+        ck("[MAPREC] edit at write completion: an ADD's change landed on the clock "
+           "its record's write completed (premise)", static_cast<unsigned long>(hit), 1);
+        ck("[MAPREC] edit at write completion: the window ends on the saved list "
+           "after every try", static_cast<unsigned long>(ended == tries), 1);
+    }
+
+    //! one restore whose input record's last whole lane is held and then
+    //! answered: when its wait would expire, when the bench answered and
+    //! when the lane's first byte reached the walk, in clocks of nm_cycle,
+    //! with the wait count on that clock
+    struct MaprecLane {
+        long expire_at = -1;
+        long release_at = -1;
+        long taken_at = -1;
+        uint32_t wait_at_take = 0;
+    };
+
+    //! hold the lane until the wait reaches its bound, then answer on clock
+    //! expire_at - `lead`; the restore is clocked to its end
+    MaprecLane maprec_hold_the_last_lane(const MaprecCtx& x, long lead) {
+        MaprecLane r;
+        const uint32_t lane = ((NVM_AREA_BASE + x.off60 + x.len60) & ~7u) - 8u;
+        const uint32_t bound = dut->rootp->milan_datapath__DOT__AMR_RS_TMO_MS_P;
+        nmem = x.area_saved;
+        nm_rslow_lo = lane;
+        nm_rslow_hi = lane + 8;
+        nm_rslow_cyc = kHoldForever;
+        maprec_cut_the_power();
+        axi_write(kPpCtrl, axi_read(kPpCtrl) | 0x2u);
+        const bool held = maprec_clock_until([&] {
+            return nm_busy && nm_cur == lane && nm_rwait > 0 && amr_state() == AmrSt::kRrd; },
+            6000000) && maprec_clock_until([&] { return amr_wait_ms() == bound; },
+                                           (bound + 2) * kMapMs);
+        nm_rslow_lo = nm_rslow_hi = 0;
+        if (held) {
+            //! the count passes its bound on the clock after the next tick,
+            //! which comes when the millisecond counter wraps
+            const long ms = dut->rootp->milan_datapath__DOT__amr_ms_r;
+            r.expire_at = nm_cycle + (kMapMs - ms) % kMapMs + 1;
+            const uint32_t bytes = dut->rootp->milan_datapath__DOT__amr_bi_r;
+            for (long c = 0; c < 4 * kMapMs && r.taken_at < 0; c++) {
+                const long now = nm_cycle;
+                if (r.release_at < 0 && now >= r.expire_at - lead) {
+                    nm_rwait = 0;
+                    r.release_at = now;
+                }
+                const uint32_t wait = amr_wait_ms();
+                const bool reading = amr_state() == AmrSt::kRrd;
+                step();
+                if (reading && dut->rootp->milan_datapath__DOT__amr_bi_r > bytes) {
+                    r.taken_at = now;
+                    r.wait_at_take = wait;
+                }
+            }
+        }
+        maprec_clock_until([this] { return !dut->rootp->milan_datapath__DOT__amr_rs_hold_r; },
+                           6000000);
+        for (int c = 0; c < 64; c++) step();
+        return r;
+    }
+
+    //! 14. EXPIRY AT THE LAST LANE (D3 8.6): the input record's last whole
+    //! lane answers on the very clock its 20 ms wait expires. A byte taken
+    //! on that clock is progress, so the walk goes on and both lists come
+    //! back. One clock later the wait has expired first: the walk rolls
+    //! every map back and fails. The first try measures how long the
+    //! memory's answer takes to reach the walk; each next try aims with it
+    void maprec_last_lane_section(const MaprecCtx& x) {
+        const uint32_t bound = dut->rootp->milan_datapath__DOT__AMR_RS_TMO_MS_P;
+        long lead = kMapMs / 2;
+        bool hit = false;
+        for (int k = 0; k < kAimTries && !hit; k++) {
+            const MaprecLane r = maprec_hold_the_last_lane(x, lead);
+            printf("  [i]    expiry at the last lane, try %d: answered %ld, taken %ld clocks "
+                   "after the deadline clock, wait count %u\n", k + 1, r.release_at - r.expire_at,
+                   r.taken_at - r.expire_at, r.wait_at_take);
+            hit = r.taken_at >= 0 && r.taken_at == r.expire_at && r.wait_at_take == bound + 1;
+            if (r.taken_at >= 0) lead = r.taken_at - r.release_at;
+        }
+        ck("[MAPREC] expiry at the last lane: its first byte reached the walk on the "
+           "clock its wait expired", static_cast<unsigned long>(hit), 1);
+        maprec_grade_both("expiry at the last lane, on the deadline clock", x.in_saved, x.out_saved);
+        maprec_grade_stat("expiry at the last lane, on the deadline clock", false, false);
+        const MaprecLane late = maprec_hold_the_last_lane(x, lead - 1);
+        ck("[MAPREC] expiry at the last lane, one clock late: the walk ended before "
+           "the byte came", static_cast<unsigned long>(late.expire_at >= 0 && late.taken_at < 0), 1);
+        maprec_grade_both("expiry at the last lane, one clock late", x.in_id, x.out_id);
+        maprec_grade_stat("expiry at the last lane, one clock late", true, false);
+    }
+
+    //! what the reboot controller and the backend see of the engine, and
+    //! the maps and the input record's bytes, on every clock
+    struct MaprecFold {
+        uint64_t h = 0xcbf29ce484222325ull;   //! FNV-1a 64
+        long clocks = 0;
+        long tick_apart = 0;      //! clocks where the two ticks differ
+        long tick_off = 0;        //! ticks not kMapMs clocks after the last
+        long last_tick = -1;
+        long alarm_at = -1;       //! the clock the alarm rose
+        long pend_off_at = -1;    //! the clock the pend fell
+        long map_moves = 0;
+        long record_writes = 0;
+        void add(uint64_t v) {
+            for (int i = 0; i < 8; i++) {
+                h ^= (v >> (8 * i)) & 0xFFu;
+                h *= 0x100000001b3ull;
+            }
+        }
+    };
+
+    //! the maps of both ports as one number, for the fold
+    uint64_t maprec_maps_word() {
+        uint64_t v = 0;
+        for (uint32_t k = 0; k < 8; k++)
+            v = v * 0x9E3779B97F4A7C15ull + (static_cast<uint64_t>(dynmap_in_store(k)) << 20)
+                + dynmap_out_store(k);
+        return v;
+    }
+
+    //! one clock of case 15's fold, read before the clock's edge
+    void maprec_fold_clock(MaprecFold* f, uint64_t* maps, std::vector<uint8_t>* record,
+                           const MaprecCtx& x) {
+        const bool tick = dut->rootp->milan_datapath__DOT__reboot_ctrl__DOT__ms_tick_i;
+        const bool alarm = dut->rootp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__amap_alarm_i;
+        const bool pend = dut->rootp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__amap_unflushed_i;
+        const uint64_t now_maps = maprec_maps_word();
+        const std::vector<uint8_t> now_rec(nmem.begin() + x.off60, nmem.begin() + x.off60 + x.len60);
+        if (tick != static_cast<bool>(dut->rootp->milan_datapath__DOT__amr_tick_r)) f->tick_apart++;
+        if (tick && f->last_tick >= 0 && f->clocks - f->last_tick != kMapMs) f->tick_off++;
+        if (tick) f->last_tick = f->clocks;
+        if (alarm && f->alarm_at < 0) f->alarm_at = f->clocks;
+        if (!pend && f->pend_off_at < 0) f->pend_off_at = f->clocks;
+        if (now_maps != *maps) f->map_moves++;
+        if (now_rec != *record) f->record_writes++;
+        *maps = now_maps;
+        *record = now_rec;
+        f->add((static_cast<uint64_t>(tick) << 2) | (static_cast<uint64_t>(alarm) << 1) | pend);
+        f->add(now_maps);
+        for (uint8_t b : now_rec) f->add(b);
+        f->clocks++;
+    }
+
+    //! 15. THE THREE FAILING WRITES, CLOCK BY CLOCK (DR2c): case 7 again,
+    //! from the REMOVE's answer to 1,000 ms past the third failure, with the
+    //! reboot controller's millisecond, the alarm and pend the backend
+    //! reads, the maps and the input record's bytes folded on every clock.
+    //! The reboot controller's tick is the writer's millisecond on every
+    //! clock, one every kMapMs; the alarm rises on the clock the pend
+    //! falls; the maps hold the REMOVE. The digest is printed for the change
+    //! that moves the engine to reproduce
+    void maprec_failing_writes_by_clock_section(const MaprecCtx& x) {
+        nmem = x.area_saved;
+        maprec_power_cycle("failing writes, clock by clock", false);
+        nm_werr_lo = (NVM_AREA_BASE + x.off60) & ~7u;
+        nm_werr_hi = (NVM_AREA_BASE + x.off60 + x.len60) & ~7u;
+        nm_watch_addr = NVM_AREA_BASE + x.off60;
+        nm_watch_hits.clear();
+        ck("[MAPREC] failing writes, clock by clock: REMOVE one SPI 0 mapping SUCCESS (premise)",
+           static_cast<unsigned long>(maprec_edit(0x002D, 0x000E, {{0, 6, 0, 0}})), 0);
+        MaprecFold f;
+        uint64_t maps = maprec_maps_word();
+        std::vector<uint8_t> record(nmem.begin() + x.off60, nmem.begin() + x.off60 + x.len60);
+        for (long c = 0; c < 4500 * kMapMs; c++) {
+            maprec_fold_clock(&f, &maps, &record, x);
+            step();
+        }
+        nm_werr_lo = nm_werr_hi = 0;
+        nm_watch_addr = 0xFFFFFFFFu;
+        printf("  [i]    failing writes, clock by clock: alarm at %ld, pend off at %ld, %ld "
+               "record write(s), %ld map move(s)\n", f.alarm_at, f.pend_off_at,
+               f.record_writes, f.map_moves);
+        printf("-- [MAPREC] failing writes, clock by clock: digest 0x%016llx over %ld clocks\n",
+               static_cast<unsigned long long>(f.h), f.clocks);
+        ck("[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
+           static_cast<unsigned long>(nm_watch_hits.size() == 3 && f.alarm_at >= 0), 1);
+        ck("[MAPREC] failing writes, clock by clock: the reboot controller's tick is the "
+           "writer's millisecond on every clock", static_cast<unsigned long>(f.tick_apart), 0);
+        ck("[MAPREC] failing writes, clock by clock: one tick every millisecond, never "
+           "moved by a failure", static_cast<unsigned long>(f.tick_off), 0);
+        ck("[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the "
+           "clock the pend falls", static_cast<unsigned long>(f.alarm_at == f.pend_off_at), 1);
+        ck("[MAPREC] failing writes, clock by clock: the maps hold the REMOVE through the "
+           "three failures", static_cast<unsigned long>(f.map_moves), 0);
+    }
+
+    void maprec_seam_section(const MaprecCtx& x) {
+        printf("-- [MAPREC] the seam checks: one stimulus on one clock of the record "
+               "engine --\n");
+        maprec_reset_inside_section(x);
+        maprec_edit_at_done_section(x);
+        maprec_last_lane_section(x);
+        maprec_failing_writes_by_clock_section(x);
+    }
+
     void dynmap_map_records_section() {
         printf("-- [MAPREC] #637: the channel-map records across a planted "
                "power cycle --\n");
@@ -5977,6 +6398,7 @@ class NxnDatapathHarness {
         //! leave its checks unrun rather than failed
         ck("[MAPREC] every page ran (vacuity guard)",
            static_cast<unsigned long>(maprec_pages), 59);
+        maprec_seam_section(x);
         bring_the_datapath_out_of_reset();
     }
 
