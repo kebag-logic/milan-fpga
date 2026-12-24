@@ -75,6 +75,18 @@ constexpr int kStRepair = 2;
 constexpr int kStAcquire = 3;
 constexpr int kStFault = 6;
 constexpr int kDQuiesce = 5;
+
+//! MCSRV_STAT's fields, decoded from a saved word so a check can judge the
+//! edge it was sampled on rather than the bench's current one
+int status_state(uint32_t status) { return static_cast<int>(status & 7u); }
+bool status_verified(uint32_t status) { return ((status >> 3) & 1u) != 0; }
+bool status_drp_fault(uint32_t status) { return ((status >> 8) & 1u) != 0; }
+//! a relock the wait accepted: ACQUIRE, verified, no DRP fault
+bool relocked(uint32_t status) {
+    return status_state(status) == kStAcquire && status_verified(status) && !status_drp_fault(status);
+}
+//! a relock the wait gave up on: FAULT, with the DRP fault
+bool relock_failed(uint32_t status) { return status_state(status) == kStFault && status_drp_fault(status); }
 //! a batch is {PSINCDEC, count[13:0]}; the servo sends its count << 9
 constexpr int kAccShift = 9;
 constexpr uint32_t kIncrement = 1u << 14;
@@ -148,11 +160,11 @@ class PsSeamHarness {
 
     // ---- the servo ---------------------------------------------------
     VKL_mmcm_drp_servo___024root* root() const { return dut->rootp; }
-    int state() const { return static_cast<int>(dut->status_o & 7u); }
+    int state() const { return status_state(dut->status_o); }
     bool busy() const { return ((dut->status_o >> 6) & 1u) != 0; }
     bool fault() const { return ((dut->status_o >> 7) & 1u) != 0; }
-    bool drp_fault() const { return ((dut->status_o >> 8) & 1u) != 0; }
-    bool verified() const { return ((dut->status_o >> 3) & 1u) != 0; }
+    bool drp_fault() const { return status_drp_fault(dut->status_o); }
+    bool verified() const { return status_verified(dut->status_o); }
     bool sending() const { return root()->KL_mmcm_drp_servo__DOT__hs_send_r != 0; }
     int dstate() const { return root()->KL_mmcm_drp_servo__DOT__dstate_r; }
     bool lock_seen() const { return (root()->KL_mmcm_drp_servo__DOT__locked_sync_r >> 1) & 1u; }
@@ -177,7 +189,9 @@ class PsSeamHarness {
     PhaseRun run_phase(double phase_fs, double half_ps);
     static std::string run_key(double half_ps, double phase_fs);
     std::string timeline(const Trace& t) const;
-    std::map<std::string, std::string> recorded_timelines();
+    std::map<std::string, std::string> read_timelines(const std::string& path);
+    bool write_timelines(const std::string& path,
+                         const std::vector<std::pair<std::string, std::string> >& runs);
     long grade_timelines(const std::vector<std::pair<std::string, std::string> >& runs);
     void phase_swept();
     double raced_phase_fs = 0;
@@ -196,6 +210,8 @@ class PsSeamHarness {
         long deadline_clk = -1;  //! D: the relock wait's last clk_i edge
         long seen_clk = -1;      //! the first clk_i edge the servo sees the lock on
         long exit_clk = -1;      //! the clk_i edge the servo left REPAIR on
+        uint32_t on_exit = 0;    //! MCSRV_STAT as that edge left it
+        uint32_t after_exit = 0; //! and as the next edge left it
     };
     RelockTry relock_try(long late);
     void relock_deadline();
@@ -490,13 +506,16 @@ std::string PsSeamHarness::timeline(const Trace& t) const {
     return line;
 }
 
-//! the timelines recorded before the move, by run, from the file named by
-//! +ps1_expect=; empty when it names none or the file cannot be read
-std::map<std::string, std::string> PsSeamHarness::recorded_timelines() {
+//! the path a +name=PATH argument gives, or empty when there is none
+std::string plus_path(const std::string& name) {
+    const std::string arg = Verilated::commandArgsPlusMatch((name + "=").c_str());
+    return arg.empty() ? arg : arg.substr(name.size() + 2);
+}
+
+//! the timelines in a record file, by run; empty when it cannot be read
+std::map<std::string, std::string> PsSeamHarness::read_timelines(const std::string& path) {
     std::map<std::string, std::string> recorded;
-    const std::string arg = Verilated::commandArgsPlusMatch("ps1_expect=");
-    if (arg.empty()) return recorded;
-    std::ifstream in(arg.substr(std::string("+ps1_expect=").size()));
+    std::ifstream in(path);
     std::string line;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -511,19 +530,28 @@ std::map<std::string, std::string> PsSeamHarness::recorded_timelines() {
     return recorded;
 }
 
+//! write `runs` to `path` as the new record; false when the file could not
+//! be opened, written or closed
+bool PsSeamHarness::write_timelines(const std::string& path,
+                                    const std::vector<std::pair<std::string, std::string> >& runs) {
+    std::ofstream out(path);
+    out << "# sim_ps_seam PS1: the phase runner's seam edges at each PSCLK (MHz) and phase (ps),\n"
+           "# recorded before plan M4 moves the runner (+ps1_record=). The move must reproduce them.\n";
+    for (const auto& [key, line] : runs) out << key << " " << line << "\n";
+    out.close();
+    return static_cast<bool>(out);
+}
+
 //! the runs whose timeline is not the recorded one, per PSCLK, each checked
-//! by name; the first mismatch of each PSCLK is printed. With
-//! +ps1_record=FILE the runs are written there instead, as the new record
+//! by name; the first mismatch of each PSCLK is printed. The record is the
+//! file +ps1_expect= names; with +ps1_record=FILE the runs are written there
+//! first and graded against the file read back, so a failed write fails PS1
 long PsSeamHarness::grade_timelines(const std::vector<std::pair<std::string, std::string> >& runs) {
-    const std::string rec = Verilated::commandArgsPlusMatch("ps1_record=");
-    if (!rec.empty()) {
-        std::ofstream out(rec.substr(std::string("+ps1_record=").size()));
-        out << "# sim_ps_seam PS1: the phase runner's seam edges at each PSCLK (MHz) and phase (ps),\n"
-               "# recorded before plan M4 moves the runner (+ps1_record=). The move must reproduce them.\n";
-        for (const auto& [key, line] : runs) out << key << " " << line << "\n";
-    }
-    const std::map<std::string, std::string> recorded = rec.empty() ? recorded_timelines()
-        : std::map<std::string, std::string>(runs.begin(), runs.end());
+    const std::string rec = plus_path("ps1_record");
+    if (!rec.empty() && !write_timelines(rec, runs))
+        printf("  [i]    the PS1 record could not be written to %s\n", rec.c_str());
+    const std::map<std::string, std::string> recorded =
+        read_timelines(rec.empty() ? plus_path("ps1_expect") : rec);
     long off_total = 0;
     for (int rate = 0; rate < kRates; rate++) {
         long off = 0;
@@ -789,7 +817,10 @@ PsSeamHarness::RelockTry PsSeamHarness::relock_try(long late) {
     };
     clock_until([this] { return state() != kStRepair; }, 2 * kRelockClocks);
     r.exit_clk = clk_edges;
-    clocks(4);
+    r.on_exit = dut->status_o;
+    clk_rise();
+    r.after_exit = dut->status_o;
+    clocks(3);
     before_clk_rise = nullptr;
     return r;
 }
@@ -801,14 +832,14 @@ void PsSeamHarness::relock_deadline() {
            "seen on %ld, REPAIR left on %ld\n", r.release_clk, r.deadline_clk, r.seen_clk, r.exit_clk);
     ck("[PS4] lock on the deadline's clock: the servo first sees it on edge D (premise)",
        static_cast<long>(r.release_clk >= 0 && r.seen_clk == r.deadline_clk), 1);
-    ck("[PS4] lock on the deadline's clock: ACQUIRE on edge D, verified, no DRP fault",
-       static_cast<long>(r.exit_clk == r.deadline_clk && state() == kStAcquire && verified()
-                         && !drp_fault()), 1);
+    ck("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
+       static_cast<long>(r.exit_clk == r.deadline_clk && relocked(r.on_exit) && relocked(r.after_exit)), 1);
     const RelockTry late = relock_try(1);
     ck("[PS4] lock one clock late: the servo first sees it on edge D + 1 (premise)",
        static_cast<long>(late.release_clk >= 0 && late.seen_clk == late.deadline_clk + 1), 1);
-    ck("[PS4] lock one clock late: FAULT on edge D, with the DRP fault",
-       static_cast<long>(late.exit_clk == late.deadline_clk && state() == kStFault && drp_fault()), 1);
+    ck("[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
+       static_cast<long>(late.exit_clk == late.deadline_clk && relock_failed(late.on_exit)
+                         && relock_failed(late.after_exit)), 1);
 }
 
 int PsSeamHarness::run() {
