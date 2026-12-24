@@ -337,14 +337,16 @@ def selftest(require_tools: bool = False) -> int:
         return arms.report()
     runs = [("parent", DESIGN, 0), ("moved", MOVED, 0), ("failing", DESIGN, 3)]
     runs += [(name, design, 0) for name, design in DEFECTS]
-    with tempfile.TemporaryDirectory(prefix="output_digest_selftest.") as scratch:
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            refusals = pool.map(lambda case: _verilated_refuses(Path(scratch) / f"refuse{case[0]}", case[1]),
-                                enumerate(ARRAY_TOPS))
-            lines = list(pool.map(lambda run: _digest_of(Path(scratch) / f"run{run[0]}", run[1], run[2]),
-                                  [(index, design, status) for index, (_, design, status) in enumerate(runs)]))
-            for source, refused in zip(ARRAY_TOPS, list(refusals)):
-                arms.check(f"Verilated `{source.split(';')[0]}` is refused, exit 2", refused)
+    # One capture around the whole pool: the generator's progress lines would
+    # otherwise fill the log, and a capture per thread would race on sys.stdout.
+    with tempfile.TemporaryDirectory(prefix="output_digest_selftest.") as scratch, \
+            redirect_stdout(io.StringIO()), ThreadPoolExecutor(max_workers=6) as pool:
+        refusals = list(pool.map(lambda case: _verilated_refuses(Path(scratch) / f"refuse{case[0]}", case[1]),
+                                 enumerate(ARRAY_TOPS)))
+        lines = list(pool.map(lambda run: _digest_of(Path(scratch) / f"run{run[0]}", run[1], run[2]),
+                              [(index, design, status) for index, (_, design, status) in enumerate(runs)]))
+    for source, refused in zip(ARRAY_TOPS, refusals):
+        arms.check(f"Verilated `{source.split(';')[0]}` is refused, exit 2", refused)
     parent, moved, failing = lines[:3]
     value = _exact_digest(parent)
     arms.check(f"the digest line is printed over {SAMPLES} samples, both edges", value is not None, parent)
@@ -359,7 +361,7 @@ def selftest(require_tools: bool = False) -> int:
 
 #: Samples of the self-test bench: 40 cycles, each folded after its falling and its rising edge.
 SAMPLES = 80
-#: Astra's array-only tops: an input-only array and an output-only array, both refused.
+#: Array-only tops: an input-only array and an output-only array, both refused.
 ARRAY_TOPS = ("module inp(input logic [7:0] a[4]); endmodule\n",
               "module outp(output logic [7:0] a[4]); assign a[0] = 8'h1; assign a[1] = 8'h2; assign a[2] = 8'h3; "
               "assign a[3] = 8'h4; endmodule\n")

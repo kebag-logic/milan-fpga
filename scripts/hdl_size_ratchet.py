@@ -495,7 +495,7 @@ def _quiet_run(request: Request) -> tuple[int, str]:
 
 
 def _writer_arms(arms: Arms) -> None:
-    """Astra's cases through the writer and the checker: a block named stale_flag that grew, an invalid
+    """The reviewed cases through the writer and the checker: a block named stale_flag that grew, an invalid
     --base, and a block named line_count."""
     budget_text = "hdl/a.sv  block=stale_flag  lines=110\n"
     files = {"hdl/a.sv": _module(_block(lines=125, name="stale_flag")), "scripts/hdl_size.budget": budget_text}

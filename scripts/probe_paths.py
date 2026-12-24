@@ -486,7 +486,7 @@ DEFECTS = (
     ("a function's local variable", ("top__DOT__seen_r;", "top__DOT__ghost;"), ("top__DOT__ghost", "does not resolve")),
     ("a misspelt top", ("top__DOT__u_a__DOT__count_r", "toop__DOT__missing"), ("toop__DOT__missing", "no module")),
 )
-#: Astra's bench for the command line: a function local and a misspelt top, both findings.
+#: A bench for the command line: a function local and a misspelt top, both findings.
 GHOST_BENCH = "a = rootp->top__DOT__ghost;\nb = rootp->toop__DOT__missing;\n"
 
 

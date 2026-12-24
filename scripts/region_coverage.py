@@ -46,10 +46,12 @@ an input is unreadable or malformed.
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -227,6 +229,14 @@ def bench_counts(command: list[str], dat: Path) -> dict[str, int]:
     return parse(dat.read_text(), str(dat))
 
 
+def _quiet_report(points: list[tuple], wanted: str, lines: tuple[int, int]) -> tuple[int, str]:
+    """Run `report` with its output captured, so the self-test log holds only the arms."""
+    output = io.StringIO()
+    with redirect_stdout(output), redirect_stderr(output):
+        status = report(points, wanted, lines)
+    return status, output.getvalue()
+
+
 def _end_to_end_arms(arms, work: Path) -> None:
     """The recipe on a real Verilator build: the untaken arm is named, toggles exist, a failing bench is refused."""
     failure = _build_counter(work)
@@ -241,7 +251,9 @@ def _end_to_end_arms(arms, work: Path) -> None:
     arms.check("the recipe's bench names its one never-taken else arm", unreached == [(3, "line", "else")],
                str(unreached))
     arms.check("the bench's toggle counters are graded", any(p[1] == "toggle" and p[4] > 0 for p in points))
-    arms.check("a reached line next to a missed arm still fails the region", report(points, "cnt.sv", (1, 5)) == 1)
+    status, output = _quiet_report(points, "cnt.sv", (1, 5))
+    arms.check("a reached line next to a missed arm still fails the region",
+               status == 1 and "cnt.sv:3: line else (TOP.cnt) never reached" in output, f"exit {status}: {output}")
     name = "a bench that writes coverage and then exits 3 is refused for its exit status, not its file"
     try:
         bench_counts([bench, "fail"], work / "fail.dat")
@@ -261,7 +273,8 @@ def selftest(require_tools: bool = False) -> int:
     missed = _fixture(_point(3, "line", "if", 2), _point(4, "line", "else", 0))
     points = region(missed, "aaf/cnt.sv", (3, 4), ALL_TYPES)
     arms.check("an else arm never taken is named", [p[:3] for p in points if p[4] == 0] == [(4, "line", "else")])
-    arms.check("a region with no point is refused", report([], "cnt.sv", (9, 9)) == 2)
+    status, output = _quiet_report([], "cnt.sv", (9, 9))
+    arms.check("a region with no point is refused", status == 2 and "no coverage point in cnt.sv:9-9" in output, output)
     merged = {key: count + full.get(key, 0) for key, count in missed.items()}
     arms.check("a point reached in a second run counts as reached",
                all(p[4] > 0 for p in region(merged, "aaf/cnt.sv", (3, 4), ALL_TYPES)))
