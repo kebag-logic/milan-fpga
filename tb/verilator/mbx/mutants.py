@@ -107,6 +107,10 @@ ARMS = (
     Arm("tx-commit-order-only", "KL_mbx_tx.sv",
         "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",
         "before_w  = !best_v_r || dseq_w[15];", 0, "X2 MRP first at a record boundary"),
+    # The merge's state kept through a reset: the frame the reset cut goes on leaving.
+    Arm("tx-reset-keeps-the-state", "KL_mbx_tx.sv",
+        "      st_r       <= IDLE_S;\n      ch_r       <= '0;\n",
+        "      ch_r       <= '0;\n", 0, "X3 after a reset mid-frame"),
     # MRP first, the rest by channel index: SEQ ignored below the SRP channel.
     Arm("tx-index-not-seq", "KL_mbx_tx.sv",
         "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",

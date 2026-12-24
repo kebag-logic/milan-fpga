@@ -130,6 +130,7 @@ class Suite {
     void run_tx_timing() {
         restart();
         check_srp_behind_a_part_sent_frame();
+        check_reset_during_a_part_sent_frame();
         ck_.dec("no bus access went unanswered in the merge timing checks", b_.bus_timeouts, 0);
     }
 
@@ -376,6 +377,7 @@ class Suite {
     void check_tx_commit_order();
     void check_tx_mrp_first();
     void check_srp_behind_a_part_sent_frame();
+    void check_reset_during_a_part_sent_frame();
     void check_tx_refusals();
     void check_bad_host_counters();
     void check_link_and_gm_events();
@@ -1031,9 +1033,9 @@ void Suite<Bench, Check>::check_tx_mrp_first() {
     const auto note = mbx_tb::aecpdu(kForeignEid);
     const auto s = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0));
     const auto a = mbx_tb::adpdu(0, kOwnEid);
-    b_.tx_frames.clear();
     const auto m = mbx_tb::maap(1, 0x91E000000100ull, 8);
     const auto s2 = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(36, 0x5A));
+    b_.tx_frames.clear();
     b_.tx_ready_pattern(0x01);
     send_tx(acmp, r1, tx_w0(r1.size(), 0, MBX_TX_KIND), 0);
     b_.idle(40);
@@ -1097,6 +1099,58 @@ void Suite<Bench, Check>::check_srp_behind_a_part_sent_frame() {
         drained = drained && rd(ch_reg(c, MBX_CH_REG_TX_TAIL)) == tx_head_[c];
     }
     ck_.that("X3 every TX_TAIL reaches its TX_HEAD", drained);
+}
+
+// A reset while an AECP frame is part sent cuts it and empties every ring. The
+// merge keeps nothing of it: no byte of the cut frame leaves again, and the
+// order holds at once. An ADP frame part sent after the reset, then ACMP and
+// SRP records committed behind it, leave as ADP, SRP and ACMP, each whole.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_reset_during_a_part_sent_frame() {
+    restart();
+    tx_head_.assign(MBX_N_CH, 0);
+    const std::uint32_t acmp = MBX_CH_ACMP;
+    const std::uint32_t aecp = MBX_CH_AECP;
+    const auto r1 = mbx_tb::acmpdu(1, kOwnEid, kForeignEid);
+    const auto note = mbx_tb::aecpdu(kForeignEid);
+    const auto s = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0));
+    const auto a = mbx_tb::adpdu(0, kOwnEid);
+    b_.tx_frames.clear();
+    b_.tx_ready_pattern(0x00);
+    send_tx(aecp, note, tx_w0(note.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x01);
+    b_.idle(40);
+    ck_.that("X3 the AECP frame is part sent when the reset comes",
+             b_.tx_open() && b_.tx_frames.size() == 1 && b_.tx_frames[0].channel == aecp &&
+                 !b_.tx_frames[0].bytes.empty() && b_.tx_frames[0].bytes.size() < note.size());
+    restart();
+    tx_head_.assign(MBX_N_CH, 0);
+    b_.idle(400);
+    ck_.that("X3 after the reset nothing leaves until a record is committed", b_.tx_frames.empty());
+    b_.tx_ready_pattern(0x00);
+    send_tx(kAdp, a, tx_w0(a.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x01);
+    b_.idle(24);
+    b_.tx_ready_pattern(0x00);
+    send_tx(acmp, r1, tx_w0(r1.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_SRP, s, tx_w0(s.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0xFF);
+    ck_.that("X3 after a reset mid-frame, ADP, then SRP before the ACMP committed ahead of it, and nothing else",
+             b_.wait_tx(3) && !b_.wait_tx(4, 400) &&
+                 channels_of(b_.tx_frames) == std::vector<std::uint32_t>{kAdp, MBX_CH_SRP, acmp});
+    if (b_.tx_frames.size() == 3) {
+        ck_.that("X3 every frame after the reset whole", same_bytes(b_.tx_frames[0].bytes, a) &&
+                                                          same_bytes(b_.tx_frames[1].bytes, s) &&
+                                                          same_bytes(b_.tx_frames[2].bytes, r1));
+    }
+    bool drained = true;
+    for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
+        drained = drained && rd(ch_reg(c, MBX_CH_REG_TX_TAIL)) == tx_head_[c];
+    }
+    ck_.that("X3 after the reset every TX_TAIL reaches its TX_HEAD", drained);
 }
 
 template <class Bench, class Check>
