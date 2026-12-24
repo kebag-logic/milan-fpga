@@ -501,6 +501,8 @@ The two fabric allowances are bounds the design gives, not yet measurements:
 - `T_egress`, 1 ms: `KL_mbx_tx` sends one record at a time in commit order across the channels, so a response waits at most for the records committed ahead of it.
   The five transmit rings hold 6,144 bytes, at most 256 records of the 14-byte minimum frame; padded, with FCS, preamble and gap, that is 21,504 bytes on the wire.
   At 250 Mb/s, the quarter of the 1000BASE-T link that IEEE 802.1Q-2018 34.3's default 75 % `deltaBandwidth` leaves to unreserved traffic, they leave in under 0.7 ms.
+  That figure is scoped to 1000BASE-T and to line time alone: the control IFG gasket's 512 cycles after every control frame (2.95 ms for 256 records), the trunk wait behind class A and gPTP ([FPGA_DESIGN.md](../fpga/FPGA_DESIGN.md) 1.2) and the drain at 100 Mb/s (6.9 ms) are not in it.
+  The margins above are therefore conditional on the per-rate commit-to-wire bound of [#1121](https://github.com/kebag-logic/milan-fpga/issues/1121), and so are R4L's 238 ms and the MRPDU rows' 49 ms above, which take the same 1 ms.
 
 The datapath tap that carries both is open ([MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md#open-items)).
 An egress held longer than the allowance, as the composed owed row's 60 ms hold models, is outside this table and open under [tsn-c-stack #26](https://github.com/kebag-logic/tsn-c-stack/issues/26).

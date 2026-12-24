@@ -396,6 +396,7 @@ class GptpPlaneHarness {
     dut->axis_clk = 0; dut->gtx_clk = 0;
     dut->clk_audio_i = 0; dut->clk_tdm_i = 0;
     rmem_drive(dut); dmem_drive(dut); dut->eval();
+    observe_trunk_wires();
     CycleFires fire;
     fire.rx = dut->s_axis_mac_rx_tvalid && dut->s_axis_mac_rx_tready;
     fire.axi_wr = dut->s_axi_awvalid && dut->s_axi_awready
@@ -901,6 +902,117 @@ class GptpPlaneHarness {
     expect("reset publication of thisClock arms the holdover", (clkv >> 3) & 1, 1);
     expect("compatibility CLKV fields read zero", (clkv >> 2) & 0x3FFD, 0);
     expect("legacy asCapable claim is inert", (clkv >> 16) & 1, 0);
+  }
+
+  // #1106: the trunk is strict priority, class A first, then gPTP, then MRP,
+  // then ATDECC and MAAP. Each mux's inputs are named here by the class they
+  // carry, and the elaborated HI_SRC_P (0 = s_data, 1 = s_adp) must rank the
+  // higher class first. The processor's stream carries MRP and ATDECC, so it
+  // ranks as MRP; the gPTP and control lane ranks as gPTP. AAF and CRF are
+  // both class A, and the #1106 tie rule puts CRF first. adp_tx/ proves what
+  // the parameter does at a contested boundary; this reads the elaborated
+  // parameters, and prove_each_trunk_input_carries_its_source below holds the
+  // table's input names to the port connections.
+  enum TrunkRank { kClassA, kGptp, kMrp, kAtdeccMaap };
+  void prove_the_trunk_ranks_the_higher_class_first() {
+    struct Mux { const char *name; TrunkRank s_data, s_adp; int tie_hi; int hi; };
+    const Mux trunk[] = {
+        {"ctl_tx_mux: processor (MRP, ATDECC) vs MAAP", kMrp, kAtdeccMaap, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__ctl_tx_mux__DOT__HI_SRC_P},
+        {"crf_dp_mux: AAF vs CRF, both class A", kClassA, kClassA, 1,
+         Vmilan_datapath___024root::milan_datapath__DOT__crf_dp_mux__DOT__HI_SRC_P},
+        {"gptp_ctl_mux: control lane vs gPTP", kMrp, kGptp, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__HI_SRC_P},
+        {"adp_tx_mux: class A lane vs gPTP and control", kClassA, kGptp, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__adp_tx_mux__DOT__HI_SRC_P},
+    };
+    for (const Mux &m : trunk) {
+      int want = m.s_data < m.s_adp ? 0 : m.s_adp < m.s_data ? 1 : m.tie_hi;
+      char label[128];
+      snprintf(label, sizeof label, "#1106 %s ranks the higher class first", m.name);
+      expect(label, m.hi, want);
+    }
+  }
+
+  // #1106: each trunk merge input against the producer the rank table names
+  // for it. Every cycle the input's tvalid, and its tdata while valid, must
+  // equal the producer's, and every producer must be seen valid at least once,
+  // so an idle trunk cannot pass. An input bundle swapped with HI_SRC_P left
+  // as it is flips the priority at that merge, which the rank table alone does
+  // not see (tb/verilator/milan_dp/trunk_rank_mutants.py plants both kinds).
+  struct TrunkWire {
+    const char *label;   // "<mux> <input> carries <producer>"
+    const CData *in_valid;
+    const QData *in_data;
+    const CData *src_valid;
+    const QData *src_data;
+    uint64_t differ;
+    uint64_t seen;
+  };
+  std::vector<TrunkWire> trunk_wires;
+
+  void bind_trunk_wires(Vmilan_datapath *dut) {
+    auto *r = dut->rootp;
+    trunk_wires = {
+        {"ctl_tx_mux s_data carries the processor stream",
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__pp_tx_tvalid_w, &r->milan_datapath__DOT__pp_tx_tdata_w, 0, 0},
+        {"ctl_tx_mux s_adp carries MAAP",
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__maap_tx_tvalid, &r->milan_datapath__DOT__maap_tx_tdata, 0, 0},
+        {"crf_dp_mux s_data carries AAF",
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__aaf_tx_tvalid, &r->milan_datapath__DOT__aaf_tx_tdata, 0, 0},
+        {"crf_dp_mux s_adp carries CRF",
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__crft_tx_tvalid, &r->milan_datapath__DOT__crft_tx_tdata, 0, 0},
+        {"gptp_ctl_mux s_data carries the control lane",
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__ctlg2_tvalid, &r->milan_datapath__DOT__ctlg2_tdata, 0, 0},
+        {"gptp_ctl_mux s_adp carries the gPTP plane",
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gtx_tvalid_w,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gtx_tdata_w, 0, 0},
+        {"adp_tx_mux s_data carries the class A lane",
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__dpcrf_tvalid, &r->milan_datapath__DOT__dpcrf_tdata, 0, 0},
+        {"adp_tx_mux s_adp carries the gPTP and control lane",
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__ctlg3_tvalid, &r->milan_datapath__DOT__ctlg3_tdata, 0, 0},
+    };
+  }
+
+  void observe_trunk_wires() {
+    for (TrunkWire &w : trunk_wires) {
+      const bool valid = *w.src_valid;
+      if (bool(*w.in_valid) != valid || (valid && *w.in_data != *w.src_data)) w.differ++;
+      if (valid) w.seen++;
+    }
+  }
+
+  void prove_each_trunk_input_carries_its_source(Vmilan_datapath *dut) {
+    // The fabric MAAP sends its first PROBE when it is enabled (KL_maap,
+    // IEEE 1722-2016 Table B.7 Begin!), so the leg's last step gives the
+    // processor-and-MAAP merge both of its producers. A_MAAP_CTRL 0x6CC:
+    // bit 0 enable, bits 15:8 the address count.
+    axi_write(dut, 0x6CC, (8u << 8) | 1u);
+    for (uint64_t n = 0; n < 2000000ull && trunk_wires[1].seen == 0; n++) tick(dut);
+    axi_write(dut, 0x6CC, 0);
+    for (const TrunkWire &w : trunk_wires) {
+      char label[128];
+      snprintf(label, sizeof label, "#1106 %s, every cycle", w.label);
+      expect(label, w.differ, 0);
+      snprintf(label, sizeof label, "#1106 %s, seen valid", w.label);
+      expect(label, w.seen > 0 ? 1 : 0, 1);
+    }
   }
 
   // A_TXARB_DIAG is a public ABI, not a comment about implementation names.
@@ -2155,8 +2267,10 @@ int GptpPlaneHarness::run() {
   const milan::tb::Model<Vmilan_datapath> model;
   Vmilan_datapath *const dut = model.get();
 
+  bind_trunk_wires(dut);
   bring_the_plane_out_of_reset(dut);
   prove_the_retired_publication_writes_are_inert(dut);
+  prove_the_trunk_ranks_the_higher_class_first();
   prove_the_gptp_merge_verdicts_reach_lane_four(dut);
   prove_the_boot_pdelay_req_reaches_the_mac(dut);
   answer_pdelay_until_ascapable_and_grade_the_delay(dut);
@@ -2185,6 +2299,7 @@ int GptpPlaneHarness::run() {
   prove_a_link_loss_inside_the_cease_ends_it(dut);
   prove_the_cease_countdown_exit_is_unchanged(dut);
   prove_ascapable_falls_when_the_guard_loses_the_receive_clock(dut);
+  prove_each_trunk_input_carries_its_source(dut);
 
   return report();
 }

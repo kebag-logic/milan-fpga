@@ -6,17 +6,23 @@
 //  File        : adp_tx_arbiter.sv
 //  Project     : Milan ADP  (MAC TX integration)
 //
-//  Description : Two-input AXI4-Stream *packet* arbiter that merges the ADP
-//                advertiser's frames (`s_adp`) with the normal shaped datapath
-//                (`s_data`) into the single MAC TX stream (`m`). It grants at
-//                frame boundaries and locks the granted source until its `tlast`,
-//                so **a frame is never interrupted mid-packet** and ADP frames are
-//                only ever inserted in inter-frame gaps of the datapath.
+//  Description : Two-input AXI4-Stream *packet* arbiter that merges two
+//                frame streams (`s_data`, `s_adp`) into one (`m`). It grants
+//                at frame boundaries and locks the granted source until its
+//                `tlast`, so **a frame is never interrupted mid-packet**: a
+//                frame from either input starts only at the other's frame
+//                boundary. milan_datapath uses it for every merge of the MAC
+//                TX trunk; each instance states which class each input
+//                carries and HI_SRC_P which of the two ranks first.
 //
-//                Arbitration is round-robin (grant alternates between the two
-//                sources) so neither can be starved: the low-rate ADP stream is
-//                always served in a gap, and the datapath is never blocked by ADP
-//                for more than the ADP frame in flight.
+//                Arbitration is strict priority (IEEE 802.1Q-2022 8.6.8.1):
+//                when both sources present a first beat at a frame boundary,
+//                the source HI_SRC_P names is granted, every time. The other
+//                source is granted only at a boundary where the higher one
+//                presents nothing, so it waits for at most the frame in
+//                flight plus whatever the higher source sends back to back.
+//                The higher source's own bound is the frame in flight: no
+//                frame is cut for it.
 //
 //  Latency     : combinational grant (no start-of-frame bubble); fully
 //                back-pressure safe — `m.tready` is routed only to the granted
@@ -25,8 +31,8 @@
 //  Robustness  : the lock is supervised. A granted source that goes silent
 //                mid-frame (no beat for 2^TO_LOG2_P cycles with `tvalid` low)
 //                would otherwise hold the grant FOREVER and every source
-//                behind this mux — eight of these are cascaded into the one
-//                MAC TX trunk — is dead with it (the 07-29 silicon wedge
+//                behind this mux is dead with it (four of these are cascaded
+//                into the one MAC TX trunk; the 07-29 silicon wedge
 //                class: all TX stops, RX perfect, no reset reaches the lock).
 //                On that timeout the arbiter closes the open frame itself
 //                (one injected zero-data `tlast` beat), releases the lock and
@@ -49,32 +55,35 @@
 module adp_tx_arbiter #(
     parameter int DATA_WIDTH = 64,
     parameter int KEEP_WIDTH = DATA_WIDTH/8,
+    parameter bit HI_SRC_P   = 0,          //! the source a contested frame boundary
+                                           //! grants: 0 = s_data, 1 = s_adp
     parameter bit DRAIN_ABORT_P = 0,       //! upstream can resume an interrupted frame
     parameter int TO_LOG2_P  = 17          //! lock watchdog: 2^N cycles without
                                            //! an accepted beat (~2.6 ms at
-                                           //! 50 MHz — legal stalls are frame
-                                           //! time + the 512-cycle IFG gasket,
-                                           //! orders of magnitude below)
+                                           //! 50 MHz). A refused first beat
+                                           //! may legally wait for the higher
+                                           //! classes' bound, so each instance
+                                           //! states its margin to that bound
 )(
     input  wire                    clk_i,
     input  wire                    rst_n,
     input  wire                    recovery_i, //! pause watchdog during deliberate MAC backpressure
 
-    // ---- slave 0: normal datapath (shaper -> MAC) ----
+    // ---- input 0 (ranks first when HI_SRC_P = 0) ----
     input  wire [DATA_WIDTH-1:0]   s_data_tdata,
     input  wire [KEEP_WIDTH-1:0]   s_data_tkeep,
     input  wire                    s_data_tvalid,
     input  wire                    s_data_tlast,
     output wire                    s_data_tready,
 
-    // ---- slave 1: ADP advertiser ----
+    // ---- input 1 (ranks first when HI_SRC_P = 1) ----
     input  wire [DATA_WIDTH-1:0]   s_adp_tdata,
     input  wire [KEEP_WIDTH-1:0]   s_adp_tkeep,
     input  wire                    s_adp_tvalid,
     input  wire                    s_adp_tlast,
     output wire                    s_adp_tready,
 
-    // ---- master: to MAC TX ----
+    // ---- output: towards the MAC ----
     output wire [DATA_WIDTH-1:0]   m_tdata,
     output wire [KEEP_WIDTH-1:0]   m_tkeep,
     output wire                    m_tvalid,
@@ -96,12 +105,11 @@ module adp_tx_arbiter #(
   // sel: 0 = datapath, 1 = adp
   logic locked_r;       //! a source is granted and being forwarded until tlast
   logic sel_r;          //! the granted source while locked
-  logic last_grant_r;   //! last source granted (for round-robin fairness)
   logic flush_r;        //! closing an abandoned frame with an injected tlast
   logic [TO_LOG2_P:0] to_cnt_r;  //! cycles the held lock has made no progress
 
   // Combinational grant: while locked keep sel_r; else pick a valid source,
-  // preferring the one that was NOT granted last (round-robin).
+  // HI_SRC_P's when both are valid (strict priority).
   logic [1:0] drain_r;
   wire data_valid = s_data_tvalid && !drain_r[0];
   wire adp_valid  = s_adp_tvalid && !drain_r[1];
@@ -112,7 +120,7 @@ module adp_tx_arbiter #(
     active = locked_r;
     if (!locked_r) begin
       active = data_valid | adp_valid;
-      if (data_valid && adp_valid) gsel = ~last_grant_r; // both -> alternate
+      if (data_valid && adp_valid) gsel = HI_SRC_P;  // both -> the higher
       else if (adp_valid)             gsel = 1'b1;
       else                               gsel = 1'b0;
     end
@@ -138,7 +146,7 @@ module adp_tx_arbiter #(
 
   always_ff @(posedge clk_i) begin : lock_fsm
     if (!rst_n) begin
-      locked_r <= 1'b0; sel_r <= 1'b0; last_grant_r <= 1'b0;
+      locked_r <= 1'b0; sel_r <= 1'b0;
       flush_r  <= 1'b0; to_cnt_r <= '0; drain_r <= '0;
       abort_evt_o <= 1'b0; stall_evt_o <= 1'b0;
     end else begin
@@ -157,13 +165,14 @@ module adp_tx_arbiter #(
       // (convoy through the cascade), de-prioritizing the ACMP walker's
       // responses enough that its single-FSM front-end ate every other
       // inbound command (milan_dp nxn E3-unbind + TRAP-1, desk bisect).
-      // Accept-locking decides the grant at stall END - round-robin over
-      // whoever is present - the service order silicon has run for weeks.
+      // Accept-locking decides the grant at stall END: strict priority over
+      // whoever is present on the accepting cycle, so a higher source that
+      // arrives during the stall takes that boundary (#1106).
       // KNOWN BOUNDED DEVIATION: gsel may re-evaluate while a presented
       // beat is stalled, mutating m_tdata/m_tlast under m_tvalid &&
       // !m_tready. Every in-tree consumer (gasket, this cascade, stream
       // CDC) latches only on the accepted cycle; the clean fix is a skid
-      // register (~74 FF x 8 muxes), parked at 99.9% device occupancy.
+      // register (~74 FF x 4 muxes), parked at 99.9% device occupancy.
       if (!locked_r && beat_accepted && !flush_r) begin
         locked_r <= 1'b1; sel_r <= gsel;
       end
@@ -171,14 +180,11 @@ module adp_tx_arbiter #(
       if (flush_r) begin
         // the injected close beat is on the bus; it leaves with m_tready
         if (m_tready) begin
-          flush_r <= 1'b0; locked_r <= 1'b0; last_grant_r <= sel_r;
+          flush_r <= 1'b0; locked_r <= 1'b0;
         end
       end
       // normal release at end-of-frame (wins a same-cycle single-beat frame)
-      else if (active && beat_accepted && m_tlast) begin
-        locked_r     <= 1'b0;
-        last_grant_r <= gsel;
-      end
+      else if (active && beat_accepted && m_tlast) locked_r <= 1'b0;
 
       // No-progress watchdog. It arms in TWO shapes: (a) a HELD LOCK making
       // no progress, and (b) a PRESENTED beat refused downstream before any
@@ -189,7 +195,7 @@ module adp_tx_arbiter #(
       // everything else = the refusal is below this mux (report only -
       // releasing cannot help). The counter counts THROUGH a flush: an
       // injected beat itself refused for a further whole window is a
-      // downstream stall and must say so (Opus verify D4).
+      // downstream stall and must say so.
       if (recovery_i || (!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;
       else if (to_expired_w) begin
         to_cnt_r <= '0;
