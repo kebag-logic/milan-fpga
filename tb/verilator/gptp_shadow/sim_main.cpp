@@ -2983,7 +2983,8 @@ class GptpShadowHarness {
   // the public bank is what is read.
 
   static constexpr int64_t kDelayThreshNs = 800;
-  static constexpr int64_t kDelayFloorNs = 150;
+  //! the -150 ns lower bound (FPGA-gPTP #120, NPD_LO_C), the project's own
+  static constexpr int64_t kDelayLowerNs = 150;
   static constexpr int64_t kFarNegativeNs = -5000000;
   //! How near the offset after a graded pair must be to its expected value,
   //! the offset before it less kGradedOffsetNs: the stamps quantise to the
@@ -3027,7 +3028,7 @@ class GptpShadowHarness {
   //! One exchange the plane computes as exactly `d`, and the pair after it.
   //! `link` is the delay the exchange before it left the Sync path using.
   void delay_trial(const ModelGm &m, int64_t link, int64_t d, bool kept) {
-    const std::string tag = (d < -kDelayFloorNs ? "#120 " : "#109 ") +
+    const std::string tag = (d < -kDelayLowerNs ? "#120 " : "#109 ") +
                             std::to_string(d) + " ns: ";
     const auto check = [&](const char *what, uint64_t got, uint64_t exp) {
       expect((tag + what).c_str(), got, exp);
@@ -3053,7 +3054,7 @@ class GptpShadowHarness {
     const int32_t after = static_cast<int32_t>(dut->pub_offset_o);
     check("the graded Follow_Up is used: its offset is fresh",
           near(after, before, kGradedOffsetNs / 2) ? 0 : 1, 1);
-    check("its offset uses the delay floored at -800 ns",
+    check("its offset uses the graded delay",
           near(after, before - kGradedOffsetNs, kOffsetNearNs), 1);
     check("no PHC step", phc_steps - steps0, 0);
     check("the grandmaster stays elected", slave_of_gmid() ? 1 : 0, 1);
@@ -3089,11 +3090,11 @@ class GptpShadowHarness {
            dut->pub_pdelay_ns_o, D_NOM);
     int64_t link = D_NOM;
     for (const int64_t d : {int64_t{-3}, int64_t{-80}, int64_t{-81},
-                            -kDelayFloorNs}) {
+                            -kDelayLowerNs}) {
       delay_trial(m, link, d, true);
       link = d;
     }
-    for (const int64_t d : {-kDelayFloorNs - 1, int64_t{-263},
+    for (const int64_t d : {-kDelayLowerNs - 1, int64_t{-263},
                             -kDelayThreshNs - 1, kFarNegativeNs}) {
       delay_trial(m, link, d, false);
       expect(("#120 " + std::to_string(d) +

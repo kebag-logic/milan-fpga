@@ -149,9 +149,15 @@ Milan `4.2.6.2.7` requires -80 to 0 ns to keep it.
 
 Below -150 ns the exchange is bad (FPGA-gPTP #120).
 
+That bound is the project's own; 802.1AS has none.
+
 That leaves 70 ns of margin.
 
-Two good exchanges then requalify the port.
+Two good exchanges in a row then requalify the port.
+
+A jump in t3 spoils the next exchange's rate window.
+
+That exchange can then be bad too.
 
 The Sync path uses a good delay signed.
 

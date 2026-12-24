@@ -71,12 +71,14 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Unreleased - gPTP pin 20a12f58
 
-- Issue #1105 adopts gPTP `20a12f58`, from PRs #121, #123 and #124.
+- Issue #1105 adopts gPTP `20a12f58`: PRs #119, #121, #123, #124.
 - A link delay below -150 ns now clears asCapable.
 - Before, a negative delay of any magnitude was good.
 - Milan `4.2.6.2.7` keeps -80 to 0 ns.
 - The lower bound leaves 70 ns of margin.
-- Two good exchanges requalify the port.
+- Two good exchanges in a row requalify the port.
+- A jump in t3 can spoil the next rate window.
+- That exchange is then bad too.
 - The CSR and GET_AVB_INFO still read 0.
 - `gptp_plane`, `gptp_shadow` and the `milan_dp` leg grade it.
 

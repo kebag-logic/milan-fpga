@@ -95,9 +95,11 @@ constexpr int64_t kRateTrackNs = 100;
 
 // Phase 6: neighborPropDelayThresh (Milan v1.2 4.2.6.1.1), which is also the
 // magnitude of the floor under the delay the engine publishes (FPGA-gPTP
-// #109), and the magnitude of the lowest good delay (FPGA-gPTP #120).
+// #109).
 constexpr int64_t kDelayThreshNs = 800;
-constexpr int64_t kDelayFloorNs = 150;
+// The magnitude of the lowest good delay, the -150 ns lower bound (FPGA-gPTP
+// #120, the engine's NPD_LO_C): the project's own bound, as 802.1AS has none.
+constexpr int64_t kDelayLowerNs = 150;
 // The offset every pair but a graded one is built for. A graded pair is built
 // for 0, so a pair the plane refused leaves this value published.
 constexpr int64_t kBackgroundOffsetNs = 11;
@@ -708,12 +710,12 @@ class GptpPlaneHarness {
            ready_for_a_trial() ? 1 : 0, 1);
     int64_t link = 600;
     for (const int64_t d : {int64_t{-3}, int64_t{-80}, int64_t{-81},
-                            -kDelayFloorNs}) {
+                            -kDelayLowerNs}) {
       trial(std::to_string(d).c_str(), link, d, true);
       link = d;
     }
     //! each bad exchange is graded from a requalified port
-    for (const int64_t d : {-kDelayFloorNs - 1, int64_t{-263},
+    for (const int64_t d : {-kDelayLowerNs - 1, int64_t{-263},
                             -kDelayThreshNs, -kDelayThreshNs - 1,
                             int64_t{-5000000}}) {
       const std::string name = std::to_string(d);

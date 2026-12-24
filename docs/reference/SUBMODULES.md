@@ -1283,7 +1283,7 @@ It fast-forwards `da2c4146` on the donor's `main`.
 
 PR #124 keeps the donor within this repository's docs gates.
 
-The donor's README also gains a development note.
+PR #119 adds a development note to the donor's README.
 
 The processor stays at `801ef228`.
 
