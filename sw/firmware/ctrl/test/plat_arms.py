@@ -399,10 +399,19 @@ def moved(fixture: list[str], region: str, address: int) -> list[str]:
     return [place(ln) for ln in fixture]
 
 
+def resized(fixture: list[str], region: str, size: int) -> list[str]:
+    """The fixture with memory_region `region` of `size` bytes."""
+    def size_row(line: str) -> str:
+        """One fixture row, of `size` bytes when it is that region's."""
+        kind, name, origin, _, *rest = line.split(",")
+        return ",".join([kind, name, origin, str(size), *rest]) if (kind, name) == ("memory_region", region) else line
+    return [size_row(ln) for ln in fixture]
+
+
 def window_checks(tree: Tree, fixture: list[str], out: Path) -> list[tuple[str, bool, str]]:
     """The window's two bases (CHI-S03): the contract's block offsets from the window base, the milan_csr region's
-    origin; a ctrl_mbx region elsewhere than the contract's MBX block is refused, naming it, and so is a window base
-    off the window's alignment."""
+    origin; a ctrl_mbx region elsewhere than the contract's MBX block is refused, naming it, and so are a window
+    base off the window's alignment and a ctrl_mbx region of another size than the contract's MBX block."""
     contract = (tree.src / "chi/chi_contract.h").read_text(encoding="utf-8").split()
     value = {contract[i + 1]: int(contract[i + 2].rstrip("u"), 0) for i, word in enumerate(contract[:-2])
              if word == "#define" and contract[i + 2].startswith("0x")}
@@ -420,6 +429,9 @@ def window_checks(tree: Tree, fixture: list[str], out: Path) -> list[tuple[str, 
                                      mbx + value["CHI_BLK_CSR_BYTES"]), out / "window-unaligned")
     checks.append(("PlatMap.M9AnUnalignedWindowIsRefused", rc == 2 and "not aligned" in err,
                    f"M9 a window base off the window's alignment is refused (exit {rc})"))
+    rc, err, _ = map_run(tree, resized(fixture, "ctrl_mbx", 2 * value["CHI_BLK_MBX_BYTES"]), out / "mbx-resized")
+    checks.append(("PlatMap.M10AMailboxOfAnotherSizeIsRefused", rc == 2 and "CHI_BLK_MBX_BYTES" in err,
+                   f"M10 a ctrl_mbx region of another size than the contract's MBX block is refused (exit {rc})"))
     return checks
 
 

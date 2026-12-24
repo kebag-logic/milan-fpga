@@ -55,7 +55,7 @@ from migen.genlib.cdc import MultiReg
 from migen.genlib.record import layout_len
 from migen.genlib.resetsync import AsyncResetSynchronizer
 
-from litex.gen import LiteXModule, Reduce
+from litex.gen import LiteXModule
 from litex.soc.interconnect import stream
 
 from litex.build.io import DDROutput
@@ -3097,10 +3097,11 @@ _CTRL_MAILBOX_SOURCES = [
 
 # ---- #1097: the control host interface window ---------------------------------------------------
 # Under --ctrl-mailbox the window the CPU maps (sw/chi/chi.yaml,
-# docs/reference/CHI_CONTRACT.md) is KL_chi_top: the CSR block at
-# MILAN_CSR_BASE and the mailbox at CTRL_MBX_BASE, as they always were, beside
-# the CHI block. KL_chi_top is generated (sw/chi/gen_chi.py); the Wishbone
-# form builds no AXI4-Lite adapter, so KL_mbx_axil is not a source.
+# docs/reference/CHI_CONTRACT.md) is KL_chi_top, one slave over the whole
+# window: the CSR block at MILAN_CSR_BASE and the mailbox at CTRL_MBX_BASE, as
+# they always were, the CHI block, and the holes and absent blocks between
+# them, which the window answers. KL_chi_top is generated (sw/chi/gen_chi.py);
+# the Wishbone form builds no AXI4-Lite adapter, so KL_mbx_axil is not a source.
 _CTRL_CHI_SOURCES = [
     "hdl/milan/chi/KL_chi_pkg.sv",
     "hdl/milan/chi/KL_chi_regs.sv",
@@ -3377,13 +3378,11 @@ def ctrl_mailbox_face_ports(contract: object) -> dict:
 
 
 class CtrlChiCsr(LiteXModule):
-    """The CSR block of the control host interface window (#1097): the Wishbone slave the SoC maps at
-    MILAN_CSR_BASE, as the milan_csr region always was, and `axil`, the datapath's CSR bus, which the
-    window's CSR master (KL_chi_top's m_csr_) drives toward the datapath's crossing (_cross_csr_bus)."""
+    """The CSR block of the control host interface window (#1097): `axil`, the datapath's CSR bus, which the
+    window's CSR master (KL_chi_top's m_csr_) drives toward the datapath's crossing (_cross_csr_bus). The
+    window's one slave answers the block at MILAN_CSR_BASE, where the milan_csr region always was."""
 
     def __init__(self, axil: axi.AXILiteInterface) -> None:
-        from litex.soc.interconnect import wishbone
-        self.bus = wishbone.Interface(data_width=32, adr_width=30)
         self.axil = axil
 
     def master_ports(self) -> dict:
@@ -3412,8 +3411,9 @@ def _idle_axil_slave() -> dict:
 
 
 def _idle_csr_master() -> dict:
-    """KL_chi_top's CSR master where the SoC has no datapath: never ready, never answering. No region maps
-    the CSR block then, so no access reaches it."""
+    """KL_chi_top's CSR master where the SoC has no datapath: never ready, never answering. The window
+    still decodes the CSR block, so an access to it waits until the bus's timeout answers it with an error,
+    as the CSR window's own slave would with no datapath behind it."""
     ports = {f"o_m_csr_{n}_o": Signal(w) for n, w in (("awvalid", 1), ("awaddr", 16), ("awprot", 3),
                                                       ("wvalid", 1), ("wdata", 32), ("wstrb", 4), ("bready", 1),
                                                       ("arvalid", 1), ("araddr", 16), ("arprot", 3), ("rready", 1))}
@@ -3422,40 +3422,20 @@ def _idle_csr_master() -> dict:
     return ports
 
 
-def _window_bus(module: LiteXModule, regions: list) -> object:
-    """KL_chi_top's one Wishbone slave behind the SoC regions that each map one block of its window.
-
-    LiteX's shared interconnect raises the CYC of one region's slave at a time (its Decoder) and gives
-    each slave the master's other signals, so the window follows the region whose CYC is high and its
-    answer goes back to that region alone. No cycle is added: the mailbox sees the accesses and the timing
-    it saw on its own region."""
-    from litex.soc.interconnect import wishbone
-    window = wishbone.Interface(data_width=32, adr_width=30)
-    module.comb += window.cyc.eq(Reduce("OR", [r.cyc for r in regions]))
-    for name in ("stb", "we", "adr", "dat_w", "sel"):
-        chosen = getattr(regions[-1], name)
-        for region in reversed(regions[:-1]):
-            chosen = Mux(region.cyc, getattr(region, name), chosen)
-        module.comb += getattr(window, name).eq(chosen)
-    for region in regions:
-        module.comb += [region.ack.eq(window.ack & region.cyc), region.err.eq(window.err & region.cyc),
-                        region.dat_r.eq(window.dat_r)]
-    return window
-
-
 class CtrlMailbox(LiteXModule):
     """--ctrl-mailbox (#665): the control host interface window on the CPU's Wishbone bus (#1097), and the
     split datapath's face.
 
     Only the hookup lives here. KL_chi_top (sw/chi/gen_chi.py, around the hand-written KL_chi_core) holds
     the Wishbone adapter, KL_mbx, the record mover and the CHI block; KL_mbx is the SystemVerilog
-    sw/mailbox/gen_mailbox.py checks against the contract, and KL_mbx_cdc is the crossing. The SoC keeps
-    its two regions, milan_csr (the CSR block, the SoC's ctrl_chi_csr) and ctrl_mbx (`bus`, the MBX block),
-    at their addresses, merged into the window's one slave (_window_bus). The window reports the soft core's
-    form (ctrl_chi_form): no MOVER block, so the record mover takes its operands from its own CSR bank
-    (`dma`, CtrlMailboxDma; #1103), and no PHY pins and no reload request (#1104). The `ctrl_mbx` event is
-    the window's one interrupt (irq_o), the OR of the sources CHI_IRQ_ENABLE enables; the shipping firmware
-    polls and enables none.
+    sw/mailbox/gen_mailbox.py checks against the contract, and KL_mbx_cdc is the crossing. `bus` is the
+    window's one slave, which add_ctrl_mailbox maps over the whole window, so every block, hole and absent
+    block is the window's to answer; the milan_csr and ctrl_mbx regions stay at their addresses as the map's
+    names for the CSR and MBX blocks (ctrl_chi_window). The window reports the soft core's form
+    (ctrl_chi_form): no MOVER block, so the record mover takes its operands from its own CSR bank (`dma`,
+    CtrlMailboxDma; #1103), and no PHY pins and no reload request (#1104). The `ctrl_mbx` event is the
+    window's one interrupt (irq_o), the OR of the sources CHI_IRQ_ENABLE enables, which the CPU writes in the
+    CHI block; the shipping firmware polls and enables none.
 
     WITH A DATAPATH (`dp`, the MilanNIC built with CTRL_SPLIT_P = 1; #665)
     the mailbox's datapath side is connected: the control frames both
@@ -3482,14 +3462,14 @@ class CtrlMailbox(LiteXModule):
         self.ev.mbx = EventSourceLevel()
         self.ev.finalize()
         # NOW_MS's one-cycle pulse per millisecond of the mailbox's own clock, sys, the bus
-        # clock, which the split CPU runs on too (#665, CTRL_CPU_CD).
+        # clock, which the split CPU runs on too (#665, CTRL_CPU_CD); `ms_tick`, so a testbench
+        # can count the milliseconds the mailbox counts.
         ms_div = int(sys_clk_freq) // 1000
         ms_cnt = Signal(max=ms_div)
-        ms_tick = Signal()
+        self.ms_tick = ms_tick = Signal()
         self.sync += If(ms_cnt == ms_div - 1, ms_cnt.eq(0), ms_tick.eq(1)).Else(
             ms_cnt.eq(ms_cnt + 1), ms_tick.eq(0))
         # the widths KL_mbx_pkg derives (MBX_ADDR_W_C, MBX_IF_W_C, MBX_CH_W_C)
-        addr_w = (contract.window_bytes // 4 - 1).bit_length()
         if_w = max(1, (contract.interfaces - 1).bit_length())
         ch_w = max(1, (len(contract.channels) - 1).bit_length())
         # the publication block's port widths: per interface, each field's
@@ -3518,11 +3498,16 @@ class CtrlMailbox(LiteXModule):
                     o_tx_if_o=Signal(if_w), o_tx_ch_o=Signal(ch_w))
         if dp is not None:
             self._split(contract, dp, pub, face, side)
-        window = _window_bus(self, [self.bus] + ([csr.bus] if csr is not None else []))
         csr_irq = Signal()
         if dp is not None:
-            # the CSR block's interrupt, a level, into sys (#1097)
-            self.specials += MultiReg(dp.irq_csr, csr_irq)
+            # the CSR block's interrupt, a level: milan_csr drives it from a combinational OR of
+            # IRQ_STATUS and IRQ_MASK, so it is registered once in the datapath's own clock, where no
+            # glitch of that OR reaches the crossing, then synchronised into sys (#1097)
+            held = Signal(name="ctrl_chi_csr_irq_held")
+            datapath_sync = getattr(self.sync, dp.milan_cd)
+            datapath_sync += held.eq(dp.irq_csr)
+            self.specials += MultiReg(held, csr_irq)
+        window = self.bus
         self.specials += Instance("KL_chi_top",
             **{f"p_{name}": value for name, value in chi.items()},
             i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
@@ -3620,16 +3605,19 @@ def add_ctrl_reboot(soc: SoCCore) -> Signal:
     return soc.ctrl_reboot.req.storage
 
 
-def ctrl_chi_form(soc: SoCCore, contract: object, dp: object = None) -> dict:
-    """KL_chi_top's parameters for this SoC (#1097): the soft core's form of the control host interface.
-
-    Wishbone, the CPU the SoC builds, its bus clock in whole MHz, the record mover with its operands in
-    the SoC's own bank (MOVER_P 0, #1103), no PHY pins and no reload request (#1104), the mailbox's
-    interfaces and the datapath's streams (none without one). The contract's addresses must be the SoC's:
-    the window's CSR block at MILAN_CSR_BASE and its MBX block at CTRL_MBX_BASE, the size each region has."""
+def _chi_contract() -> object:
+    """The control host interface contract (sw/chi/chi.yaml, through its model)."""
     sys.path.insert(0, str(REPO_ROOT / "sw" / "chi"))
     import chi_model
-    chi = chi_model.load()
+    return chi_model.load()
+
+
+def ctrl_chi_window(contract: object) -> tuple[int, int]:
+    """The control host interface window's base and size in this SoC (#1097): where the contract's CSR block
+    lands at MILAN_CSR_BASE. The contract's addresses must be the SoC's: its MBX block at CTRL_MBX_BASE, each
+    block the size of the SoC's region for it (milan_csr's, and ctrl_mbx's `contract.window_bytes`), and the
+    window aligned to its size, so that one region of the window's size decodes it whole."""
+    chi = _chi_contract()
     blocks = {b.name: b for b in chi.blocks}
     base = MILAN_CSR_BASE - blocks["CSR"].offset
     placed = {"CSR": (MILAN_CSR_BASE, MILAN_CSR_SIZE), "MBX": (CTRL_MBX_BASE, contract.window_bytes)}
@@ -3640,6 +3628,16 @@ def ctrl_chi_form(soc: SoCCore, contract: object, dp: object = None) -> dict:
     if base % chi.window_bytes:
         raise ValueError(f"the control host interface window at 0x{base:08X} is not aligned to its "
                          f"0x{chi.window_bytes:X} bytes")
+    return base, chi.window_bytes
+
+
+def ctrl_chi_form(soc: SoCCore, contract: object, dp: object = None) -> dict:
+    """KL_chi_top's parameters for this SoC (#1097): the soft core's form of the control host interface.
+
+    Wishbone, the CPU the SoC builds, its bus clock in whole MHz, the record mover with its operands in
+    the SoC's own bank (MOVER_P 0, #1103), no PHY pins and no reload request (#1104), the mailbox's
+    interfaces and the datapath's streams (none without one)."""
+    chi = _chi_contract()
     enum = {kind: {v.name: v.value for v in values} for kind, values in chi.enums.items()}
     cpu = getattr(soc.cpu, "name", None)
     if cpu not in _CTRL_CHI_CPU:
@@ -3651,13 +3649,28 @@ def ctrl_chi_form(soc: SoCCore, contract: object, dp: object = None) -> dict:
                 STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces)
 
 
+def map_ctrl_chi(soc: SoCCore, bus: object, contract: object) -> None:
+    """Map the control host interface window (#1097): `bus`, KL_chi_top's slave, over the whole window.
+
+    The window is one slave, `ctrl_chi`, so the bus hands KL_chi_top every address in it: the CSR and MBX
+    blocks, the CHI block, the absent MOVER block and the holes, which the window answers as the contract
+    says (docs/reference/CHI_CONTRACT.md: no interconnect decode answers inside the window). milan_csr and
+    ctrl_mbx stay as the map's names for the CSR and MBX blocks, at their addresses (csr.csv's memory_region
+    rows, which sw/firmware/ctrl/plat/ctrl_plat_gen.py reads); they are linker regions, which no decoder and
+    no CPU region list holds, so neither takes an access from the window."""
+    origin, size = ctrl_chi_window(contract)
+    soc.bus.add_slave("ctrl_chi", bus, region=SoCRegion(origin=origin, size=size, cached=False))
+    for name, base, block in (("milan_csr", MILAN_CSR_BASE, MILAN_CSR_SIZE),
+                              ("ctrl_mbx", CTRL_MBX_BASE, contract.window_bytes)):
+        soc.bus.add_region(name, SoCRegion(origin=base, size=block, cached=False, linker=True))
+
+
 def add_ctrl_mailbox(soc: SoCCore, platform: object, sys_clk_freq: int, dp: object = None) -> None:
-    """Add the control host interface window (its sources, the mailbox's region beside the CSR block's,
-    its CSR bank and its interrupt), the REBOOT reset port, and with a split datapath `dp` the crossing to
-    its ctl ports and its REBOOT request."""
-    if soc.bus.interconnect != "shared":
-        raise ValueError(f"--ctrl-mailbox: the window's one slave follows the region the shared interconnect "
-                         f"selects (_window_bus); this SoC's interconnect is {soc.bus.interconnect!r}")
+    """Add the control host interface window (its sources, its one slave over the whole window, the
+    mailbox's named region beside the CSR block's, its CSR bank and its interrupt), the REBOOT reset port,
+    and with a split datapath `dp` the crossing to its ctl ports and its REBOOT request.
+
+    The window is mapped by map_ctrl_chi."""
     for f in (_CTRL_MAILBOX_SOURCES + _CTRL_CHI_SOURCES
               + (_CTRL_SPLIT_MAILBOX_SOURCES if dp is not None else [])):
         platform.add_source(str(REPO_ROOT / f))
@@ -3667,8 +3680,7 @@ def add_ctrl_mailbox(soc: SoCCore, platform: object, sys_clk_freq: int, dp: obje
     soc.csr.add("ctrl_mbx", n=soc.csr.n_locs - 2)
     dma = add_ctrl_mailbox_dma(soc, (contract.window_bytes // 4 - 1).bit_length(), soc.csr.n_locs - 3)
     soc.ctrl_mbx = CtrlMailbox(soc, sys_clk_freq, contract, dma, dp=dp)
-    soc.bus.add_slave("ctrl_mbx", soc.ctrl_mbx.bus,
-                      region=SoCRegion(origin=CTRL_MBX_BASE, size=contract.window_bytes, cached=False))
+    map_ctrl_chi(soc, soc.ctrl_mbx.bus, contract)
     if soc.irq.enabled:
         soc.irq.add("ctrl_mbx", use_loc_if_exists=True)
     else:
@@ -4210,15 +4222,16 @@ class MilanSoC(SoCCore):
 
         if with_milan:
             # AXI-Lite bridge from the CPU bus to the Milan CSR window. Under
-            # --ctrl-mailbox the region is the CSR block of the control host
-            # interface window (#1097): its slave is the window's, and `axil`
-            # is driven by the window's CSR master (add_ctrl_mailbox).
+            # --ctrl-mailbox the window is the CSR block of the control host
+            # interface window (#1097): `axil` is driven by the window's CSR
+            # master, and the window's one slave answers the block
+            # (add_ctrl_mailbox, map_ctrl_chi).
             axil = axi.AXILiteInterface(data_width=32, address_width=32)
             if ctrl_mailbox:
                 self.ctrl_chi_csr = CtrlChiCsr(axil)
-            self.bus.add_slave("milan_csr", self.ctrl_chi_csr.bus if ctrl_mailbox else axil,
-                               region=SoCRegion(origin=MILAN_CSR_BASE, size=MILAN_CSR_SIZE,
-                                                cached=False))
+            else:
+                self.bus.add_slave("milan_csr", axil, region=SoCRegion(origin=MILAN_CSR_BASE,
+                                                                     size=MILAN_CSR_SIZE, cached=False))
             milan_cd = "milan" if milan_clk_freq else "sys"
             dp_ports, i2s_pads = _board_audio_ports(platform)
             if with_mac:

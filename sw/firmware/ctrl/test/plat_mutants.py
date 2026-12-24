@@ -489,7 +489,7 @@ ARM_OWED = "\tctrl_plat_io_write32(bus->link_status, 0u);\n\tphy->adv = CTRL_PLA
 
 def window_mutants(mutant: type) -> tuple:
     """The bus map's window bases (CHI-S03): a block's contract offset dropped, the SoC's mailbox region taken
-    wherever it is, and a window base off its alignment accepted."""
+    wherever it is or at any size, and a window base off its alignment accepted."""
     m = mutant
     return (
         m("plat-map-window-offset-dropped", GEN, "        address = base + offsets[block]\n",
@@ -500,6 +500,9 @@ def window_mutants(mutant: type) -> tuple:
           "M8 a ctrl_mbx region off the contract's MBX block is refused"),
         m("plat-map-window-unaligned-accepted", GEN, "    if base % size:\n", "    if False:\n", "platmap",
           "PlatMap.M9AnUnalignedWindowIsRefused", "M9 a window base off the window's alignment is refused"),
+        m("plat-map-window-size-unchecked", GEN, "        if region_bytes.get(region) != sizes[block]:\n",
+          "        if False:\n", "platmap", "PlatMap.M10AMailboxOfAnotherSizeIsRefused",
+          "M10 a ctrl_mbx region of another size than the contract's MBX block is refused"),
     )
 
 
