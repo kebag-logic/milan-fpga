@@ -2890,10 +2890,13 @@ tip with the same exact-ref lookup a PR run uses for its base. That tip is the
 validation base, so the trusted runner must be the copy at that tip. Only the
 branch ref is fetched. `--sha` must be the tip itself or a commit on its
 first-parent history. Pushes to the integration branches cannot be forced, so
-those are exactly the commits that were ever its tip. An unmerged PR head is
-refused, and so is a commit that a merge brought in through its second
-parent. The tip-itself case is a batch. An older first-parent commit is a
-re-run of the same SHA after more merges, or a bisect step.
+no other commit was ever the tip. An unmerged PR head is refused, and so is a
+commit that a merge brought in through its second parent. Not every
+first-parent commit was itself a tip, because a fast-forward or a rebase merge
+lands several commits at once, so the run proves that the commit is on the
+branch's first-parent line. The tip-itself case is a batch. An older
+first-parent commit is a re-run of the same SHA after more merges, or a bisect
+step.
 
 The replay is the `push` event that made the commit a tip, with `created`,
 `deleted` and `forced` false as on a real push. `before` is the commit's first
@@ -2908,20 +2911,38 @@ gate in `docs.yml` reads `before`. A branch run always replays all four
 workflows; `--workflow` applies to PR runs only. The physical gPTP job is the
 one job that skips, because it runs only on schedule or manual dispatch. The
 self-test runs each scope step on a docs-only push and judges every job
-condition of the four workflows. `act` 0.2.89 selects workflows by event name
+condition of the four workflows.
+
+`act` replays the commit's own workflows, not the runner's. So before any
+receipt, the runner refuses a commit whose scope steps differ from its own, or
+that has a job condition the runner has not judged. A commit from before the
+whole-tree push scope is therefore refused rather than replayed with fewer
+jobs, and so is a retry or bisect step across a later change to a scope step
+or a job condition. `act` 0.2.89 selects workflows by event name
 and does not apply `branches` filters. Moves of the tip while the run is in
 progress are normal during a batch, and they change nothing the run tested.
 
 Once every pre-job check has passed, the runner prints one receipt:
 `act-ci: branch receipt <ref> head <sha> tree <tree> before <sha> live tip
-<tip>`. The evidence directory then holds `branch-push.json` beside
-`ci-manifest.json`. It records the schema `milan-act-ci/branch-push-1`, the
-repository, the full ref, head, tree, `before`, the live tip read at
-invocation (`tip_at_invocation`), `drill`, and the workflows replayed. The
-evidence subject has only the four keys of a hosted push manifest
-(repository, head, tree, `event: push`), because the evidence schema refuses
-extra keys, so the ref lives in the record. A consumer must require that the
-record's head and tree equal the subject's.
+<tip> record sha256 <digest>`. The evidence directory then holds
+`branch-push.json` beside `ci-manifest.json`. It records the schema
+`milan-act-ci/branch-push-1`, the repository, the full ref, head, tree,
+`before`, the live tip read at invocation (`tip_at_invocation`), `drill`, and
+the workflows replayed, as sorted-key JSON on one line. The evidence subject
+has only the four keys of a hosted push manifest (repository, head, tree,
+`event: push`), because the evidence schema refuses extra keys, so the ref
+lives in the record.
+
+No signature covers `branch-push.json` itself. The signed log carries the
+receipt, and the receipt carries the SHA-256 of the record's exact bytes. A
+consumer must require both of the following:
+
+- The log has exactly one receipt, and that receipt names the record's
+  SHA-256 (`branch_record_bound` in `scripts/act_ci.py`).
+- The record's head and tree equal the subject's.
+
+A record whose ref or drill flag was edited after the run fails the first
+check.
 
 `--drill` admits one dated `ci-drill/<YYYY-MM-DD>` branch in place of an
 integration branch, for a CI drill. A drill ref without `--drill`, or an
