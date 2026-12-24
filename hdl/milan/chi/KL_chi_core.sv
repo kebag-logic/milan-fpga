@@ -43,6 +43,13 @@
 //                open is accepted and dropped, so a reset with a CSR access
 //                half taken leaves no handshake stuck on either side
 //                (CHI-W08). BREADY and RREADY are always high.
+//                That holds only if the CSR target, and any crossing in front
+//                of it, reset with the core: an answer the target still owes
+//                from before a reset of the core alone arrives once the next
+//                access is open and is taken for that access's answer, which
+//                the core cannot tell apart. So the shell resets them
+//                together, as the soft-core SoC does (MAILBOX_SPLIT.md, the
+//                soft-core SoC's control host interface).
 //---------------------------------------------------------------------------//
 
 `default_nettype none
