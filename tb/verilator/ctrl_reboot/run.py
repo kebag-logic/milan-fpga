@@ -93,8 +93,8 @@ SHAPE = 'endstation_ax7101_1x1_tdm8'
 POINT = (SHAPE, 1)
 JOBS = 4
 #: KL_reboot_ctrl at the AX7101 (docs/design/REBOOT_RESET.md section 3): the drain's deadline, the egress
-#: wait's bound with its tick, and the PHY hold
-DRAIN_MS, EGRESS_MS, HOLD_MS = 10_000, 3, 3_500
+#: wait's bound with its tick (4 ms with the control frame FIFO's line time, #1115), and the PHY hold
+DRAIN_MS, EGRESS_MS, HOLD_MS = 10_000, 5, 3_500
 #: The simulation's own limits: the drain is stopped here (its write completes in milliseconds), and the hold runs
 #: this long before the run ends at the reload
 DRAIN_CAP_MS, HOLD_WINDOW_MS = 1_000, 50

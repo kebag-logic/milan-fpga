@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # reboot_ctrl -- the end-station reset on an AECP REBOOT
 
-`make` - exit 0 = PASS. It builds and runs the harness on two legs, **221 checks on the default leg and 46 on the
-1 Gb/s leg, zero failures**, then `mutants.py`'s golden run and **30 planted mutants, each caught by its own named
+`make` - exit 0 = PASS. It builds and runs the harness on three legs, **226 checks on the default leg, 46 on the
+1 Gb/s leg and 46 on the path leg, zero failures**, then `mutants.py`'s golden runs and **32 planted mutants, each caught by its own named
 check**. The suite carries no `-Wno-*`, so any Verilator warning stops the build.
 
 **What this suite owns.** [`KL_reboot_ctrl`](../../../hdl/milan/KL_reboot_ctrl.sv) as a module (issue #787): the
@@ -13,9 +13,9 @@ same outputs at `milan_datapath`'s ports is [`pp_shadow`](../pp_shadow/README.md
 
 ## Contents
 
-- **[What it drives](#what-it-drives)** -- The module at its shipping waits and two MAC statements, with only the millisecond compressed
-- **[What it grades](#what-it-grades)** -- The nineteen scenarios and the documented values each is held to
-- **[The planted mutants](#the-planted-mutants)** -- 30 defects, the request ignored first, each with the check it must break
+- **[What it drives](#what-it-drives)** -- The module at its shipping waits and three statements, with only the millisecond compressed
+- **[What it grades](#what-it-grades)** -- The twenty scenarios and the documented values each is held to
+- **[The planted mutants](#the-planted-mutants)** -- 32 defects, the request ignored first, each with the check it must break
 
 ## What it drives
 
@@ -23,7 +23,8 @@ The module is built at its **shipping** waits, 10,000 ms of drain and 3,500 ms o
 `ms_tick_i` itself, one pulse every 8 clocks at a phase each scenario chooses, so a millisecond is 8 clocks and the
 bounds are counted in ticks. The harness is also the datapath and the MAC around the module: as the datapath it hands
 the MAC frames at the MAC port, and as the MAC it flips `mac_txend_tgl_i` when a frame it was given reaches its PHY
-and raises `mac_flush_i` for a link-guard episode.
+and raises `mac_flush_i` for a link-guard episode. As the control frame FIFO ahead of the port (#1115) it raises
+`path_busy_i` while it holds a frame.
 
 Each leg is built at one MAC statement, and the Makefile passes the egress bound that statement derives as an
 independent literal, `EGRESS_MS`:
@@ -32,6 +33,7 @@ independent literal, `EGRESS_MS`:
 |---|---|---|---|
 | default (`make run`) | the module's default, 32,768 octets at 10 Mb/s | 27 ms rounded up, plus the quiet millisecond: 28 ms | all |
 | 1 Gb/s (`make run-1g`) | 11,656 octets at 1,000 Mb/s, the AX7101 `MilanMAC`'s statement when the leg was written | 1 ms rounded up, plus the quiet millisecond: 2 ms | U14 and U17 (`--egress-only`) |
+| path (`make run-path`) | the default, and 25,344 octets the path ahead of the port can owe (`PATH_TX_OCTETS_P`, the datapath's default) | 47 ms rounded up, plus the quiet millisecond: 48 ms | U14 and U17 (`--egress-only`) |
 
 The other expected values are literals in `sim_main.cpp`, never read from the RTL: the waits, the stated bounds and
 the eight IPROG configuration words (dummy, sync, NOOP, write WBSTAR, 0, write CMD, IPROG, NOOP), bit-reversed per
@@ -58,11 +60,13 @@ byte by the harness's own function before they are compared with the ICAPE2 bus.
 | U16 | two ends with nothing counted do not wrap the count: a frame taken after them is still waited for |
 | U17 | a writer that never commits and a MAC that never finishes, at two tick phases: the IPROG word inside `REBOOT_DRAIN_MS_P` + the egress bound + `REBOOT_HOLD_MS_P` + 3 ms + 8 clocks |
 | U18 | a frame that comes and goes between two ticks restarts the quiet millisecond: no hold at the next tick, the hold more than one tick after that frame's end |
+| U19 | a frame stored ahead of the port when the wait starts, nothing taken at the port: no hold for 20 ms while it is held, none while it is in the MAC, the hold more than one tick and at most two ticks and the crossing after its end |
 
 ## The planted mutants
 
 `mutants.py` plants each defect in a private copy of the module, builds the default leg against it through this
-directory's `Makefile` (`CTRL_SRC`, `MDIR`) and requires the run to fail on the named check. A copy that does not build
+directory's `Makefile` (`CTRL_SRC`, `MDIR`, `PATH_MDIR`) and requires the run to fail on the named check. The two
+path controls need the path leg's statement and build it instead; the golden runs build both legs. A copy that does not build
 is not caught by a check, so it fails the driver. Mutant logs stay in the private directory.
 
 | Mutant | Named check |
@@ -91,6 +95,8 @@ is not caught by a check, so it fails the driver. Mutant logs stay in the privat
 | `count-wraps-below-zero` | U16 it reaches the PHY: from its end ...and at most two ticks and the crossing later |
 | `flush-ignored` | U15 a flush in the wait: from the flush ...and at most two ticks and the crossing later |
 | `egress-quiet-sampled-only-at-ticks` | U18 ...no PHY hold at the next tick |
+| `egress-ignores-the-path-ahead-of-the-port` | U19 a frame held ahead of the port, none taken at it: no PHY hold 20 ms later |
+| `egress-bound-without-the-path` (path leg) | U14 ...after more than the derived egress bound |
 
 ```sh
 make -C tb/verilator/reboot_ctrl

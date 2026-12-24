@@ -1036,7 +1036,7 @@ class GptpPlaneHarness {
     uint32_t txdiag = axi_read(dut, 0x784);
     expect("TXARB_DIAG presence tag", txdiag >> 24, 0xA7);
     expect("gPTP merge lock is lane 4", (txdiag >> 4) & 1, 1);
-    expect("TXARB lanes 7:5 structural zero", txdiag & 0x00E0E0E0u, 0);
+    expect("TXARB lanes 7:5 read zero (no oversize control frame)", txdiag & 0x00E0E0E0u, 0);
 
     // The byte-to-wide gPTP gearbox may take several clocks to assemble beat 1.
     // Expiring the watchdog in that inter-beat gap is correctly an abandoned-

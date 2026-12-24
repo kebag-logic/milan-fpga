@@ -78,15 +78,15 @@ It counts the datapath's millisecond tick and runs four phases on the processor'
 | Phase | Ends when | Bound |
 |---|---|---|
 | DRAIN | `nvm_backed = 0`, or `nvm_dirty = 0` and `nvm_pend = 0`; otherwise at the deadline | at most `REBOOT_DRAIN_MS_P` = 10,000 ms + 1 tick |
-| EGRESS | ends on a tick once no frame is half taken at the MAC port and none it handed over is still in the MAC, and the path has stayed so since the previous tick: a whole quiet millisecond after the last frame left the MAC's PHY interface; otherwise at the deadline | at most `T_EGRESS_MS_C` + 1 tick, derived from the MAC's statement: 2 ms on the AX7101, 11 ms on the Arty, 28 ms at the datapath's default |
+| EGRESS | ends on a tick once no frame is held in the control frame FIFO ahead of the MAC port, none is half taken at the port and none it handed over is still in the MAC, and the path has stayed so since the previous tick: a whole quiet millisecond after the last frame left the MAC's PHY interface; otherwise at the deadline | at most `T_EGRESS_MS_C` + 1 tick, derived from the MAC's statement and the FIFO's depth: 4 ms on the AX7101, 32 ms on the Arty, 48 ms at the datapath's default |
 | HOLD | `o_reboot_phy_hold` rises at its start and stays up; the phase lasts its bound | more than `REBOOT_HOLD_MS_P` = 3,500 ms, at most 1 tick more |
 | IPROG | eight clocks of ICAPE2 words, CSIB low | 8 clocks; then HOLD again, so the words repeat every 3,500 ms while the device still runs |
 
 **The bound.** From `reboot_req_o` to the clock ICAPE2 takes the IPROG command word: at most
-`REBOOT_DRAIN_MS_P` + `T_EGRESS_MS_C` + `REBOOT_HOLD_MS_P` + 3 ms + 8 clocks. That is 13,505 ms and 8 clocks on the
-AX7101, 13,514 ms on the Arty and 13,531 ms at the datapath's default statement: the 13,502 ms stated before the
+`REBOOT_DRAIN_MS_P` + `T_EGRESS_MS_C` + `REBOOT_HOLD_MS_P` + 3 ms + 8 clocks. That is 13,507 ms and 8 clocks on the
+AX7101, 13,535 ms on the Arty and 13,551 ms at the datapath's default statement: the 13,502 ms stated before the
 egress wait, grown by its bound and its tick. When the saved state is already durable, the usual case on the bench, it is at most
-`T_EGRESS_MS_C` + 3,502 ms and 8 clocks, 3,504 ms on the AX7101; the egress wait itself usually ends on its quiet tick,
+`T_EGRESS_MS_C` + 3,502 ms and 8 clocks, 3,506 ms on the AX7101; the egress wait itself usually ends on its quiet tick,
 one to two milliseconds after the last frame left. The configuration load and the boot that follow are the power-on
 path's.
 
@@ -101,11 +101,14 @@ reset dropped it there. `tb/verilator/pp_shadow` section `[RB]` reproduces it at
 MAC model's wire-side output, the DEPARTING never leaves.
 
 **What it observes.** `KL_reboot_ctrl` keeps an account from reset, because a frame in the MAC when the request rises
-was handed over before it. The datapath's own MAC port counts a frame in on its last beat. The MAC counts it out:
+was handed over before it. The datapath's own MAC port counts a frame in on its last beat. Ahead of the port, the
+control frame FIFO (#1115) stores each control frame whole before the port sees its first beat, and while it holds a
+frame or part of one it raises `path_busy_i`, which keeps the path from counting as empty. The MAC counts a frame out:
 `MilanMAC` flips a reset-less toggle, `ethtxend_tgl`, on the last octet of every frame at LiteEth's `phy.sink`, the
 stream the PHY's transmit register stage consumes and the seam `KL_gptp_gmii_launch` already observes. The toggle
 reaches the datapath as `i_ethtxend_tgl` and is synchronised there like the link guard's three toggles. The wait ends
-on a tick once no frame is half taken at the port and none is in the MAC, and the path has stayed so on every clock
+on a tick once no frame is held ahead of the port, none is half taken at it and none is in the MAC, and the path has
+stayed so on every clock
 since the previous tick: a whole quiet millisecond after the last frame, which covers the PHY's own transmit path.
 Everything is parent code; LiteEth is used as pinned.
 
@@ -127,9 +130,15 @@ Instance to bind exactly what it states, and gate 1f holds the FIFOs to the name
 crossing and stages (34) at 8 octets. It adds, for every frame those beats can belong to (61: one per beat outside
 `tx_sf`, its 8 frame slots and 2 more inside it), padding to 60 octets, the FCS, the preamble and start delimiter,
 and the gap: 84 octets. Last comes one maximum envelope frame on the line, 2,020 octets. The total is 11,656 octets
-(IEEE 802.3-2022 3.2.1, 3.2.2, Table 4-2). `LiteEthPHYGMII` runs at 1 Gb/s only, so the AX7101's bound is 2 ms. The deferred GMII/MII live switch (#1032, #1058, `milan_gmii_mii.py`), built only with `--experimental-mii-live-switch`, states 100 Mb/s, and its bound is still 2 ms;
-`LiteEthPHYMII` runs at 10 or 100 Mb/s, so the Arty's is 11 ms. A MAC that states nothing gets the datapath's
-default, 32,768 octets at 10 Mb/s, and 28 ms.
+(IEEE 802.3-2022 3.2.1, 3.2.2, Table 4-2).
+The datapath adds what its control frame FIFO can still owe, `REBOOT_PATH_OCTETS_C`, from its own depths (#1115).
+A frame is at least one beat, so its 256 beats hold at most 256 frames, and each beat counts 8 octets, the 84-octet framing and the gasket's gap.
+The gap is `CTL_IFG_GAP_CYCLES_P` clocks in octet times at the slowest rate, rounded up: at 50 MHz, 1,280 at 1 Gb/s, 128 at 100 Mb/s and 13 at 10 Mb/s.
+The gap runs while the MAC sends, so adding it over-counts.
+`LiteEthPHYGMII` runs at 1 Gb/s only, so the AX7101's bound is 4 ms (351,232 octets from the FIFO).
+The deferred GMII/MII live switch (#1032, #1058, `milan_gmii_mii.py`), built only with `--experimental-mii-live-switch`, states 100 Mb/s, and its bound is 7 ms.
+`LiteEthPHYMII` runs at 10 or 100 Mb/s, so the Arty's is 32 ms.
+A MAC that states nothing gets the datapath's default, 32,768 octets at 10 Mb/s, and at the default 100 MHz clock 48 ms.
 
 **What can lengthen it, and nothing can shorten it.** A frame the MAC takes and never sends leaves the count high, and
 the wait then runs to its bound: the MAC's internal loopback, or a reset of one side of the MAC only. The count
@@ -251,8 +260,8 @@ The [UART smoke](../integration/BAREMETAL_FIRMWARE.md#uart-commands) grades the 
 
 | Evidence | What it proves |
 |---|---|
-| [`tb/verilator/reboot_ctrl`](../../tb/verilator/reboot_ctrl/README.md) | every drain exit; the egress account (frames in the MAC at the request, a frame in progress held back across ticks, a take on the clock of an end, a flush, a stray end, a frame between two ticks); every bound against the documented and derived values at three tick phases and at two MAC statements, with the stated bound from the request to the IPROG word; the eight words bit-reversed, the PHY hold held through and after them, the retry, a one-clock request, resets during the hold and the words; 30 planted mutants, each caught by its named check |
-| [`tb/verilator/pp_shadow`](../../tb/verilator/pp_shadow/README.md) section `[RB]` | the real wiring from an AECP REBOOT on the MAC RX port, graded at a MAC model's wire-side output: the hold after the processor's request, SUCCESS, the notification and ENTITY_DEPARTING whole and in order before the PHY hold, the hold more than a tick and at most two after the last frame, the words after the hold and their retry; without advertising, no DEPARTING and the hold after the last frame the port started; with a dead transmit clock, the hold at the egress bound; a refused REBOOT resets nothing; no cycle of the rest of the run holds the PHY or drops CSIB. `make reboot-mutant` plants six arms, each caught by its named check: the request ignored, an early request, the PHY hold on the request alone, an egress wait that ignores the MAC FIFO or has no bound, and the toggle unwired |
+| [`tb/verilator/reboot_ctrl`](../../tb/verilator/reboot_ctrl/README.md) | every drain exit; the egress account (frames in the MAC at the request, a frame in progress held back across ticks, a take on the clock of an end, a flush, a stray end, a frame between two ticks, a frame stored ahead of the port); every bound against the documented and derived values at three tick phases and at three statements, one with the path ahead of the port, with the stated bound from the request to the IPROG word; the eight words bit-reversed, the PHY hold held through and after them, the retry, a one-clock request, resets during the hold and the words; 32 planted mutants, each caught by its named check |
+| [`tb/verilator/pp_shadow`](../../tb/verilator/pp_shadow/README.md) section `[RB]` | the real wiring from an AECP REBOOT on the MAC RX port, graded at a MAC model's wire-side output: the hold after the processor's request, SUCCESS, the notification and ENTITY_DEPARTING whole and in order before the PHY hold, the hold more than a tick and at most two after the last frame, the words after the hold and their retry; without advertising, no DEPARTING and the hold after the last frame the port started; with a dead transmit clock, the hold at the egress bound; a refused REBOOT resets nothing; no cycle of the rest of the run holds the PHY or drops CSIB. `make reboot-mutant` plants seven arms, each caught by its named check: the request ignored, an early request, the PHY hold on the request alone, an egress wait that ignores the MAC FIFO, ignores the control frame FIFO ahead of the port or has no bound, and the toggle unwired |
 | `sw/builder/test_builder.py` gates 1f and 23m | the FIFOs built from the named depths, the statement from `_mac_tx_egress_octets` and the PHY table, the toggle reset-less in `eth_tx` on `phy.sink`'s last octet, the no-MAC stub's zero toggle, nine cuts each refused by name; every config's Instance binding exactly the builder's evaluated statement |
 | The shipping route | the resource gate on `route-1x1`, `ooc-1x1` and `ooc-8x8` ([SUBMODULES.md](../reference/SUBMODULES.md), the #787 adoption record) |
 | The bench | the #396 `power` area's 50 soft resets on the shipping image, the manager's step after merge |
@@ -281,8 +290,8 @@ Once every other channel's ring has drained, ADP shuts down, so each advertising
 Nothing follows it until the reset, as the processor's transmit gate closes every lane but ADP's from its last ENTITY_DEPARTING.
 A frame committed before it has already left, so none follows it on the wire either.
 Once ADP's ring has drained too, the platform writes 1 to the reset port.
-From the mailbox to the MAC port the path is cut-through (`KL_mbx_cdc`'s 16-byte FIFO, `KL_ctrl_split`'s packer, `ctl_tx_mux`).
-So a frame that has left the mailbox is already half taken at the MAC port when the request arrives, and the egress wait holds the PHY until it has left.
+From the mailbox to the control frame FIFO the path is cut-through (`KL_mbx_cdc`'s 16-byte FIFO, `KL_ctrl_split`'s packer, `ctl_tx_mux`), and the FIFO stores each frame whole before the MAC port sees it (#1115).
+So a frame that has left the mailbox is already held in the FIFO, or half taken at the MAC port, when the request arrives, and the egress wait holds the PHY until it has left.
 
 **Its record.** The CPU budget harness's answering-ports arm, whose image has a reset port as the platform's does, measures each REBOOT record in its `aecp-reboot` group ([`reboot_group.py`](../../tb/verilator/ctrl_service_budget/reboot_group.py)).
 At 1x1/1if the accepted REBOOT, its notice owed to every registration, is 11,467 CPU cycles, 125 us by the rule (the cycles at the CPU clock, plus 5 %, rounded up to 5 us), and the dearest refusal, ENTITY_LOCKED, 10,511 cycles, 115 us.

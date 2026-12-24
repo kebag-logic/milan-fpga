@@ -4,8 +4,10 @@
  *
  * The lower classes' bound at the MAC TX trunk (#1106), graded on the last two
  * merges as milan_datapath ranks them (trunk_wrap.sv): gptp_ctl_mux puts gPTP
- * above the control lane, adp_tx_mux puts class A above both. The terms and
- * the bounds are the ones milan_datapath states beside the talker terms.
+ * above the control lane, adp_tx_mux puts class A above both. The control
+ * lane reaches gptp_ctl_mux through the product's frame FIFO (#1115) and IFG
+ * gasket, both in the wrapper. The terms and the bounds are the ones
+ * milan_datapath states beside the talker terms.
  *
  * Time is 50 MHz datapath cycles; T, the class A interval, is 125 us. The MAC
  * is modelled as its store-and-forward FIFO is built (sw/litex/milan_soc.py):
@@ -20,11 +22,11 @@
  *   class A  138-octet frames, as many as fit in 75% of T on the line (the
  *            builder's admission, 74.6% and 72.6% here), one beat a cycle;
  *   control  backlogged, fed one octet a cycle into 8-octet beats (nine
- *            cycles a beat, the mailbox and processor packers), and held 512
- *            cycles after each frame (the IFG gasket), so a control frame in
- *            flight is the slow blocker B;
+ *            cycles a beat, the mailbox and processor packers) into the
+ *            frame FIFO, which offers each frame whole, one beat a cycle,
+ *            and the gasket holds 512 cycles after each frame;
  *   gPTP     90-octet frames, one beat a cycle (the plane's frame FIFO).
- * Two runs at each rate:
+ * Three runs at each rate:
  *   T  the MAC starts with all eight slots and all 512 beats full; class A at
  *      every interval start; control a long-to-short mix of 1,518, 576, 1,518
  *      and 64 octets; gPTP every other interval at a phase that sweeps it;
@@ -33,12 +35,18 @@
  *      starts into the MAC, one gPTP frame is offered and the class A
  *      releases begin, so the MAC's whole backlog is ahead of both lower
  *      classes when their wait starts.
+ *   R  the MAC takes every beat it is offered; control backlogged with
+ *      1,514-octet frames, and one class A frame an interval at a phase that
+ *      sweeps it. Class A must wait at most one lower frame's beats, one a
+ *      cycle: the frame FIFO stores each control frame whole, so a frame in
+ *      flight holds the trunk for its 190 beats and not its 1,702-cycle fill.
  * Each gPTP and control frame waits from the cycle its first beat is valid at
- * its merge to the cycle the MAC takes that beat, and must start within
+ * gptp_ctl_mux (a control frame's at the gasket's output) to the cycle the
+ * MAC takes that beat, and must start within
  *   gPTP     W = E + B + H + (floor(W / T) + 1) x 0.75 T
  *   control  W = E + B + G + H + (floor(W / T) + 1) x 0.75 T,
  * E the line time the MAC can owe when the wait starts (_mac_tx_egress_octets,
- * 8-octet beats, crossed), B a maximum control frame's fill and its line time,
+ * 8-octet beats, crossed), B a maximum control frame's line time,
  * G the line time of the six gPTP frames a wait may meet, and H the line's
  * idle while one-beat-a-cycle frames fill, under two maximum frames' fill.
  * Also graded: every frame whole and in order, every frame closed when the run
@@ -76,7 +84,6 @@ constexpr int kClassABytes = 138;
 constexpr int kGptpBytes = 90;          //! the plane's longest, Announce or Follow_Up
 constexpr int kWarmFrames = 13;         //! W's 576-octet frames ahead of the long ones
 constexpr int kCtlFrames = 400;
-constexpr long kGapCyc = 512;           //! the control lane's IFG gasket
 constexpr long kPackerCycPerBeat = 9;   //! eight octets a cycle each, then the hand-off
 constexpr int kGptpPerWait = 6;         //! G's frame count
 constexpr size_t kMacSlots = 8;         //! _MAC_TX_SF_PARAM_DEPTH
@@ -128,6 +135,7 @@ class TrunkBoundHarness {
         for (const Rate& r : kRates) {
             grade_full_start(r);
             grade_warm_up(r);
+            grade_ready_mac(r);
         }
         printf("--------------------------------------------------------------\n");
         printf("checks: %ld   failures: %ld\n", checks_, fails_);
@@ -141,7 +149,6 @@ class TrunkBoundHarness {
         int beat = 0;
         long ready_at = 0;      //! cycle the next beat is ready
         long head_since = -1;   //! cycle the head frame's first beat was first valid
-        long gap_until = 0;     //! control: the gasket's hold after a frame
         long pace = 1;          //! cycles a beat
     };
     struct Port { uint64_t* tdata; uint8_t* tkeep; uint8_t* tvalid; uint8_t* tlast; uint8_t* tready; };
@@ -186,6 +193,8 @@ class TrunkBoundHarness {
         broken_ = outer_lost_ = inner_lost_ = outer_seen_ = inner_seen_ = 0;
         gc_abort_ = gc_stall_ = m_abort_ = m_stall_ = 0;
         long_started_ = -1;
+        ctl_since_ = -1;
+        mac_always_ready_ = false;
         ctl_cutoff_ = kIntervals * kIntervalCyc;
         cycle_ = 0;
     }
@@ -203,7 +212,7 @@ class TrunkBoundHarness {
         //! offered stays valid until it is taken, as AXI4-Stream requires
         const bool admitted = i != kC || s.beat > 0 || s.head_since >= 0 || cycle_ < ctl_cutoff_;
         const bool ready = admitted && !s.q.empty() && s.q.front().release <= cycle_
-                           && cycle_ >= s.gap_until && cycle_ >= s.ready_at;
+                           && cycle_ >= s.ready_at;
         if (!ready) { *p.tvalid = 0; *p.tlast = 0; return; }
         const Frame& f = s.q.front();
         const int beats = beats_of(f.bytes);
@@ -225,6 +234,7 @@ class TrunkBoundHarness {
     //! the MAC takes a beat while it has payload room, and a first beat only
     //! while it also has a frame slot
     bool mac_ready() const {
+        if (mac_always_ready_) return true;
         if (payload_ >= kMacPayloadBeats) return false;
         if (!mac_.empty() && !mac_.back().complete) return true;
         return mac_.size() < kMacSlots;
@@ -258,7 +268,9 @@ class TrunkBoundHarness {
         for (int i = 0; i < 3; i++) acc[i] = *port_[i].tvalid && *port_[i].tready;
         const bool a_first = dut_->a_tvalid && src_[kA].beat == 0;
         const bool g_first = dut_->g_tvalid && src_[kG].beat == 0;
-        const bool c_first = dut_->c_tvalid && src_[kC].beat == 0;
+        //! the control lane's frame is offered at gptp_ctl_mux by the gasket
+        const bool c_first = dut_->cg_tvalid && first_beat(dut_->cg_tdata);
+        if (c_first && ctl_since_ < 0) ctl_since_ = cycle_;
         //! gptp_ctl_mux's boundary: its output takes a first beat
         if (dut_->gc_tvalid && dut_->gc_tready && first_beat(dut_->gc_tdata) && g_first && c_first) {
             inner_seen_++;
@@ -287,7 +299,6 @@ class TrunkBoundHarness {
                 s.q.pop_front();
                 s.head_since = -1;
                 s.ready_at = cycle_ + 1;
-                if (i == kC) s.gap_until = cycle_ + 1 + kGapCyc;
             }
         }
         cycle_++;
@@ -300,9 +311,11 @@ class TrunkBoundHarness {
         payload_++;
         if (open_src_ < 0) {
             if (s < 0 || beat != 0 || id >= int(lens_[s].size())) { broken_++; return; }
-            //! the frame's wait: its first beat valid at its merge to taken here
-            const long wait = cycle_ - src_[s].head_since;
-            worst_[s] = std::max(worst_[s], wait);
+            //! the frame's wait: its first beat valid at gptp_ctl_mux (class A:
+            //! at adp_tx_mux) to taken here
+            const long since = s == kC ? ctl_since_ : src_[s].head_since;
+            if (s == kC) ctl_since_ = -1;
+            worst_[s] = std::max(worst_[s], cycle_ - since);
             open_src_ = s; open_id_ = id; open_beat_ = 0;
             mac_.push_back({lens_[s][id], false});
             if (s == kC && lens_[s][id] == kLongCtlBytes && long_started_ < 0) long_started_ = cycle_;
@@ -341,12 +354,11 @@ class TrunkBoundHarness {
             step();
 
         const double e = double(kBacklogOctets * kOctetUnits) / double(r.units_per_cycle);
-        const double b_fill = double(1 + (beats_of(kMaxFrameBytes) - 1) * kPackerCycPerBeat);
         const double b_line = line_cyc(kMaxFrameBytes, r);
         const double g = kGptpPerWait * line_cyc(kGptpBytes, r);
         const double h = 2.0 * beats_of(kMaxFrameBytes);
-        const long w_gptp = long(std::ceil(bound_cyc(e + b_fill + b_line + h)));
-        const long w_ctl = long(std::ceil(bound_cyc(e + b_fill + b_line + g + h)));
+        const long w_gptp = long(std::ceil(bound_cyc(e + b_line + h)));
+        const long w_ctl = long(std::ceil(bound_cyc(e + b_line + g + h)));
         printf(" %s %s: %ld class A frames per interval; worst gPTP wait %ld of %ld cycles, "
                "worst control wait %ld of %ld; %ld control frames left; watchdog stall reports: "
                "gptp_ctl_mux %ld, adp_tx_mux %ld\n",
@@ -390,6 +402,27 @@ class TrunkBoundHarness {
         finish(r);
     }
 
+    //! R: the MAC never refuses; class A behind backlogged maximum control frames
+    void grade_ready_mac(const Rate& r) {
+        reset(r, "R", false);
+        mac_always_ready_ = true;
+        for (long n = 0; n < kIntervals; n++)
+            queue(kA, kClassABytes, n * kIntervalCyc + (n * 1597) % kIntervalCyc);
+        for (int k = 0; k < kCtlFrames; k++) queue(kC, kLongCtlBytes, 0);
+        const long end = kIntervals * kIntervalCyc + kDrainCyc;
+        while (cycle_ < end && !(src_[kA].q.empty() && closed())) step();
+        //! the control frame in flight when class A arrives: its beats, one a
+        //! cycle, and the grant's cycle
+        const long most = beats_of(kLongCtlBytes) + 1;
+        printf(" R %s: worst class A wait %ld of %ld cycles behind %ld control frames\n",
+               r.name, worst_[kA], most, long(delivered_[kC].size()));
+        ck_label(r, "every frame whole, tlast on its last beat only", broken_, 0);
+        ck_label(r, "every class A frame delivered", long(delivered_[kA].size()), long(lens_[kA].size()));
+        ck_label(r, "class A waits behind control frames", worst_[kA] > 0, 1);
+        ck_label(r, "class A waits at most one lower frame's beats, one a cycle", worst_[kA] <= most, 1);
+        ck_label(r, "no watchdog closes a frame on a legal wait", gc_abort_ + m_abort_, 0);
+    }
+
     //! W: control fills an empty MAC, then gPTP and class A arrive behind it
     void grade_warm_up(const Rate& r) {
         reset(r, "W", false);
@@ -403,9 +436,7 @@ class TrunkBoundHarness {
         ctl_cutoff_ = t0 + kIntervals * kIntervalCyc;
         finish(r);
         //! the counterexample to an allowance of one frame slot (F + B)
-        const double f_b = line_cyc(kMaxFrameBytes, r)
-                           + std::max(double(1 + (beats_of(kMaxFrameBytes) - 1) * kPackerCycPerBeat),
-                                      line_cyc(kMaxFrameBytes, r));
+        const double f_b = 2.0 * line_cyc(kMaxFrameBytes, r);
         if (r.units_per_cycle < 40)
             ck_label(r, "the gPTP wait is past F + B, one frame slot's allowance",
                      worst_[kG] > long(std::ceil(bound_cyc(f_b))), 1);
@@ -442,6 +473,8 @@ class TrunkBoundHarness {
     long m_abort_ = 0;
     long m_stall_ = 0;
     long long_started_ = -1;    //! W: the cycle the first long control frame started into the MAC
+    long ctl_since_ = -1;       //! the cycle the gasket first offered the next control frame
+    bool mac_always_ready_ = false;  //! R: the MAC takes every beat
     long ctl_cutoff_ = 0;       //! no control frame is offered from here on
     long cycle_ = 0;
     long checks_ = 0;

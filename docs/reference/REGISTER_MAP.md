@@ -2891,6 +2891,10 @@ Lane 1 is a structural zero since `0x0056`.
 
 Lane 4 is live with fabric gPTP only.
 
+Lane 5 ABORT: control FIFO dropped an oversize frame (#1115).
+
+Lane 5 LOCKED and STALL are structural zeros.
+
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#txarb_diag-offset-0x784).
 
 ### LWSRP_DOM register (offset 0x788) [reset = 0xXXXXXXXX]

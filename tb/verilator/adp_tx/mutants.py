@@ -8,7 +8,8 @@ s_adp, and sim_trunk.cpp on the two cascaded merges trunk_wrap.sv ranks as
 milan_datapath does. The clean control must pass all three first; each mutant
 then runs the harnesses its row names, and each of them must fail the check its
 row names for it. A compile error or a crash never counts as a kill. No
-checkout file is edited.
+checkout file is edited. The wrapper rows plant their defect in a copy of
+trunk_wrap.sv instead, the control lane ahead of the merges (#1115).
 """
 
 import os
@@ -21,9 +22,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 import mutant_stage  # noqa: E402
 RTL = HERE / "../../../hdl/ieee17221/adp/adp_tx_arbiter.sv"
+WRAP = HERE / "trunk_wrap.sv"
 P1_HI = "P1 every contested boundary granted to the higher source"
 T_CLASS_A = "T 1 Gb/s class A takes every contested boundary at adp_tx_mux"
 T_GPTP = "T 1 Gb/s gPTP takes every contested boundary at gptp_ctl_mux"
+R_HOLD = "R 1 Gb/s class A waits at most one lower frame's beats, one a cycle"
 #: each row: name, anchor, replacement, and the check each named harness must fail
 MUTANTS = (
     # Alternate the grant on a contested boundary instead of using priority.
@@ -52,10 +55,25 @@ MUTANTS = (
 )
 
 
-def run_case(work: Path, name: str, source: str, checks: dict[str, str | None]) -> bool:
+#: the wrapper's rows: name, anchor, replacement, and the trunk check it must fail
+WRAP_MUTANTS = (
+    # Cut the control lane through the FIFO: a frame then holds the trunk for
+    # its packer's whole fill.
+    ("control_fifo_cut_through", ".FRAME_FIFO (1),\n    .DROP_OVERSIZE_FRAME (1)",
+     ".FRAME_FIFO (0),\n    .DROP_OVERSIZE_FRAME (0)", R_HOLD),
+)
+
+
+def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
+             wrap: str | None = None) -> bool:
     """Build the named harnesses and check the required clean or failing outcomes."""
     rtl = work / f"{name}.sv"
     rtl.write_text(source)
+    wrap_args = []
+    if wrap is not None:
+        wrap_copy = work / f"{name}_trunk_wrap.sv"
+        wrap_copy.write_text(wrap)
+        wrap_args = [f"TRUNK_WRAP={wrap_copy}"]
     builds = (
         ("main", "main-build", work / ("obj_main_" + name), "MAIN_MDIR",
          "Vadp_tx_sim"),
@@ -69,7 +87,7 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None]) 
         if binary not in checks:
             continue
         build = ["make", "-s", "-C", str(HERE), target, f"ARB_RTL={rtl}",
-                 f"{option}={mdir}",
+                 f"{option}={mdir}", *wrap_args,
                  f"VERILATOR={os.environ.get('VERILATOR', 'verilator')}"]
         result = subprocess.run(build, capture_output=True, text=True, check=False)
         if result.returncode:
@@ -116,8 +134,16 @@ def main() -> int:
                 continue
             if run_case(work, name, source.replace(anchor, replacement), checks):
                 killed += 1
-    print(f"adp_tx mutants: {killed}/{len(MUTANTS)} killed")
-    return 0 if killed == len(MUTANTS) else 1
+        wrap = WRAP.read_text()
+        for name, anchor, replacement, check in WRAP_MUTANTS:
+            if wrap.count(anchor) != 1:
+                print(f"FAIL {name}: expected exactly one mutation anchor")
+                continue
+            if run_case(work, name, source, {"trunk": check}, wrap.replace(anchor, replacement)):
+                killed += 1
+    total = len(MUTANTS) + len(WRAP_MUTANTS)
+    print(f"adp_tx mutants: {killed}/{total} killed")
+    return 0 if killed == total else 1
 
 
 if __name__ == "__main__":

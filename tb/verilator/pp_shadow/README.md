@@ -129,16 +129,17 @@ Three REBOOTs of ENTITY 0, each after a reset and the boot walk; this harness ha
 
 - **Advertising**, with a second controller registered and KL_maap probing. A REBOOT of ENTITY 1 first is answered
   NO_SUCH_DESCRIPTOR and must raise no request, hold no PHY and send no word. The REBOOT of ENTITY 0 is answered
-  SUCCESS at cdl 16. At the port, `reboot_req_o` rises after the response's last byte and after ENTITY_DEPARTING.
-  The PHY hold follows that request. On the wire, the response, the notification to the other controller and
+  SUCCESS at cdl 16. At the port, `reboot_req_o` rises after the response's last byte, and ENTITY_DEPARTING leaves
+  the port before the PHY hold: the request can rise while it is still stored in the control frame FIFO (#1115).
+  The reset controller starts on that request, not before, and the PHY hold follows it. On the wire, the response, the notification to the other controller and
   ENTITY_DEPARTING leave whole and in that order before the PHY hold. The hold cuts no frame and leaves none in the
   MAC, and rises more than one millisecond and at most two ticks and eight clocks after the last frame, inside the
-  28 ms egress bound of `milan_datapath`'s default MAC statement. KL_maap's probes are counted like any other frame.
+  48 ms egress bound of `milan_datapath`'s default MAC statement and its control frame FIFO. KL_maap's probes are counted like any other frame.
   After more than 3,500 harness milliseconds, and at most one tick more, `o_icap_csib` is low for exactly eight clocks; `o_icap_i` carries the eight IPROG words,
   bit-reversed per byte; they repeat after another hold, and the hold stays up to the end.
 - **Not advertising** (Milan v1.2 Table 5.51): no ENTITY_DEPARTING at the port or on the wire; the response and the
   notification leave whole and in order before the hold, and the hold waits for the last frame the port started.
-- **A dead transmit clock**: nothing reaches the wire, and the hold still rises more than 28 ms and at most one tick
+- **A dead transmit clock**: nothing reaches the wire, and the hold still rises more than 48 ms and at most one tick
   and four clocks after the request, at the egress bound.
 
 No cycle of the run before the REBOOT holds the PHY or drops CSIB.
@@ -156,9 +157,10 @@ defect in a private copy of `milan_datapath.sv` or `KL_reboot_ctrl.sv` and must 
 | Arm | Plant | Named check |
 |---|---|---|
 | `request-ignored` | KL_reboot_ctrl never sees the request | RB advertising: the PHY hold rises |
-| `early-request` | the request at the processor's acceptance, before the response has left | RB advertising: the PHY hold follows the processor's REBOOT request |
+| `early-request` | the request at the processor's acceptance, before the response has left | RB advertising: the reset controller starts on the processor's request, not before |
 | `hold-on-the-request-alone` | the PHY hold on the request, the shape silicon ran | RB advertising: ENTITY_DEPARTING leaves after the notification, before the PHY hold |
 | `egress-ignores-the-mac-fifo` | the wait ends once the port is idle | the same |
+| `path-ahead-of-the-port-unwired` | the wait ignores the control frame FIFO ahead of the port (#1115) | the same |
 | `egress-without-a-bound` | a MAC that never finishes keeps the hold off | RB dead transmit clock: the PHY hold still rises |
 | `txend-unwired` | the frame-end toggle is not connected | RB advertising: ...and at most two ticks and eight clocks after it |
 
