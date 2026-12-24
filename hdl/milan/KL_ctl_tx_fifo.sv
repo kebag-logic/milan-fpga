@@ -61,8 +61,7 @@ module KL_ctl_tx_fifo #(
   localparam int unsigned LANE_W_C = (LANES_C > 1) ? $clog2(LANES_C) : 1;
 
   if (BEATS_P * LANES_C < FRAME_OCTETS_MAX_P + LANES_C) begin : g_refuse_depth
-    $error({"KL_ctl_tx_fifo: %0d beats hold %0d octets, short of a %0d-octet control",
-            " frame and ctl_tx_mux's closing beat."},
+    $error("KL_ctl_tx_fifo: %0d beats hold %0d octets, short of a %0d-octet frame and its closing beat.",
            BEATS_P, BEATS_P * LANES_C, FRAME_OCTETS_MAX_P);
   end
 

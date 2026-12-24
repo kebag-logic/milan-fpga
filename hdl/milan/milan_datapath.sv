@@ -9176,9 +9176,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! Lane order (LSB first): 0 ctl_tx (processor + MAAP -> the control lane),
   //! 1 none (aaf_final, retired, unrenumbered), 2 crf_dp, 3 adp_tx (= the
   //! MAC boundary mux), 4 gptp_ctl (gPTP + the control lane, in builds with
-  //! the fabric gPTP plane). Lane 1, lane 4 without the plane and bits 7:5
-  //! read a STRUCTURAL ZERO - there is no arbiter there to supervise, as
-  //! opposed to arbiters that happen never to have locked.
+  //! the fabric gPTP plane). Lane 1, lane 4 without the plane, lane 5's lock
+  //! and stall bits and bits 7:6 read a STRUCTURAL ZERO - there is no arbiter
+  //! there to supervise, as opposed to arbiters that happen never to have
+  //! locked. Lane 5's abort is the control lane's frame FIFO's (below).
   //! Anything decoding 0x784 by the old lane numbers reads the WRONG mux.
   //!
   //! Watchdog windows stay STAGGERED shortest-upstream where two merges share
@@ -9190,8 +9191,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! fires; its injected tlast propagates down as an accepted beat and clears
   //! every downstream counter normally. The control merge (2^18) shares no
   //! open frame: the frame FIFO passes a frame only once its last beat is in,
-  //! so nothing of a frame ctl_tx closes reaches gptp_ctl, and their windows
-  //! may be equal.
+  //! so while ctl_tx's frame is open gptp_ctl sees none of it, and a frame
+  //! ctl_tx closes reaches gptp_ctl whole, its beats and the injected closing
+  //! beat, one beat a cycle. Their windows may be equal.
   //!
   //! Each window is a NO-PROGRESS detector, not a latency bound: the counter
   //! restarts on every beat the mux hands on, so it sees only a stretch with
