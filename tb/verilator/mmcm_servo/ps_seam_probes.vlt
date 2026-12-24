@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
+// The servo's own signals sim_ps_seam.cpp touches, and only those. Every
+// one stays in KL_mmcm_drp_servo when the phase runner moves out (plan M4),
+// so the bench reads the same names before and after the move: nothing of
+// the runner itself is listed. acc_r is the one signal the bench writes, to
+// send a batch of the size and on the clock it chooses.
+`verilator_config
+public_flat_rw -module "KL_mmcm_drp_servo" -var "acc_r"
+public_flat_rd -module "KL_mmcm_drp_servo" -var "hs_send_r"
+public_flat_rd -module "KL_mmcm_drp_servo" -var "hs_data_r"
+public_flat_rd -module "KL_mmcm_drp_servo" -var "dstate_r"
+public_flat_rd -module "KL_mmcm_drp_servo" -var "relock_r"
+public_flat_rd -module "KL_mmcm_drp_servo" -var "locked_sync_r"
+public_flat_rd -module "KL_mmcm_drp_servo" -var "PS_TOUT_CYC_P"
+public_flat_rd -module "KL_mmcm_drp_servo" -var "RELOCK_TOUT_P"

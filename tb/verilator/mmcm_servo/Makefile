@@ -9,8 +9,13 @@
 #     (the drift-lottery rails cease with the servo engaged)
 #   sim_phc_step.cpp -> Vphc_step       : the servo at its SILICON defaults
 #     (1 ms tick, 512 ms window, NORM_SHIFT_P = 0) against a PHC step (#539)
-#   make        - run unit, rails, step and policy-slew harnesses
+#   sim_ps_seam.cpp -> Vps_seam         : the phase runner's seam, clock by
+#     clock, at the servo's silicon defaults: the PSCLK phase swept, a reset
+#     with a batch pending, PSDONE at the watchdog, the runner against a
+#     repair (ps_seam_probes.vlt: the servo's own signals, none of the runner's)
+#   make        - run unit, rails, step, policy-slew and phase-runner harnesses
 #   make slew-mutants - run the explicit policy-slew mutation campaign
+#   make ps-seam-plants - run the phase-runner seam's planted defects
 #   make trace STEP_NS=<n> - the #539 reproduction record: one n ns step at
 #                 mid-window, integrator and written rate traced per window
 #                 (sim_phc_step.cpp names the slew and talker-step traces)
@@ -33,6 +38,7 @@ VFLAGS = --cc --exe --build -j 0 \
 SERVO_RTL ?= $(RTL_DIR)/ieee1722/crf/KL_mmcm_drp_servo.sv
 UNIT_MDIR ?= obj_dir
 PHC_MDIR ?= obj_phc
+PS_SEAM_MDIR ?= obj_ps_seam
 
 COMMON = $(RTL_DIR)/common/cdc_pulse.sv $(RTL_DIR)/common/cdc_handshake.sv \
          $(SERVO_RTL)
@@ -46,7 +52,8 @@ UNIT_G = -GTICK_CYC_P=3072 -GWIN_LOG2_P=5 "-GNOM_WIN_NS_P=64'd4000000" \
          -GNORM_SHIFT_P=7 -GGAIN_NUM_P=7 -GRELOCK_TOUT_P=20000 \
          -GLOCK_THR_P=8192
 
-.PHONY: all run unit-build trace phc_step_build slew slew-mutants mutants clean
+.PHONY: all run unit-build trace phc_step_build slew slew-mutants mutants clean \
+        ps-seam ps-seam-build ps-seam-plants
 all: run
 
 # the step harness reads integ_r / u_cmd_r / ew_r / pp_seq_r / pp_run_r, so it
@@ -78,6 +85,21 @@ run: unit-build
 	@echo "======================================================================"
 	./$(PHC_MDIR)/Vphc_step
 	./$(PHC_MDIR)/Vphc_step +slew_suite
+	$(MAKE) --no-print-directory ps-seam
+
+# the phase runner's seam (plan M4's test-first bench) at the silicon
+# defaults, clk_i at the product's 100 MHz: the bench chooses each batch
+# through acc_r, and the 512 ms window keeps the trim still while it works
+ps-seam-build:
+	$(VERILATOR) $(VFLAGS) ps_seam_probes.vlt --top-module KL_mmcm_drp_servo \
+	  -GCLK_FREQ_HZ_P=100000000 -Mdir $(PS_SEAM_MDIR) $(COMMON) sim_ps_seam.cpp -o Vps_seam
+
+ps-seam: ps-seam-build
+	@echo "======================================================================"
+	./$(PS_SEAM_MDIR)/Vps_seam
+
+ps-seam-plants:
+	python3 ps_seam_plants.py
 
 # #545 runs the silicon-scale slew and its boundary cases separately, so
 # isolated defects need not repeat every step size in the #539 campaign.
@@ -90,4 +112,4 @@ slew-mutants:
 	python3 slew_mutants.py
 
 clean:
-	rm -rf obj_dir obj_rails obj_phc
+	rm -rf obj_dir obj_rails obj_phc obj_ps_seam
