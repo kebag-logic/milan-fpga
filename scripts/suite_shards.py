@@ -79,7 +79,7 @@ SUITE_SECONDS = {
     "aaf_clock_meter": 1055,
     "aaf_latency_tap_bank": 16,
     "aaf_latency_taps": 15,
-    "adp_tx": 12,
+    "adp_tx": 150,  # #1106 mutation arm + trunk bound: 106 s local x the #998 factor 1.41, until hosted
     "aes3": 6,
     "avtp_parser": 27,
     "avtp_rxmon": 455,

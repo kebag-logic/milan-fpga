@@ -22,6 +22,10 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; plants name capture, replay and pending defects in isolated copies "
         "and requires named value assertions to fail in completed runs; name values and record "
         "ordinals come from an independent fixed inventory, never from RTL text",
+    "tb/verilator/adp_tx/mutants.py":
+        "mutation campaign (#1106); it plants round robin and four other grant defects into copies of "
+        "adp_tx_arbiter.sv and requires the named strict-priority checks to fail after a clean control; "
+        "expected winners and bounds come from each case's scenario, never from the text",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",
@@ -214,6 +218,11 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; it plants one of eight #508 GET_STREAM_INFO seam defects into a copy of "
         "the datapath or of the processor tree and requires a named failure. It is the explicit "
         "gsi-mutants target, outside the default sweep",
+    "tb/verilator/milan_dp/trunk_rank_mutants.py":
+        "mutation campaign (#1106); it flips one TX trunk merge's HI_SRC_P or swaps its two input "
+        "bundles in a copy of milan_datapath.sv, rebuilds the gptp leg on it and requires that "
+        "merge's named rank or connection check to fail after a clean control; the expected ranks "
+        "and producers come from the harness's own table, never from the text",
     "tb/verilator/milan_dp/unb_mutants.py":
         "mutation campaign; it plants one of five #653 unbind defects (the response held behind "
         "the push, a CRF unbind that misses, doubles or mislabels its unlock, or arms no push) "
