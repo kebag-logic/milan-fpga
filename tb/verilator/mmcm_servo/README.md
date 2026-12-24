@@ -13,7 +13,7 @@ lists them, then covers the newest, `sim_ps_seam.cpp`, in full.
 - **[The harnesses](#the-harnesses)** -- The four benches here and what each one holds.
 - **[Why the seam bench exists](#why-the-seam-bench-exists)** -- The phase runner is due to move into its own module; this bench records its seam first.
 - **[How it works](#how-it-works)** -- The four cases, the clocks they run on, the record, and the signals the bench may read.
-- **[Planted defects](#planted-defects)** -- The twenty-six defects the bench must refuse, each on its exact list of failures.
+- **[Planted defects](#planted-defects)** -- The twenty-eight defects the bench must refuse, each on its exact list of failures.
 - **[Running](#running)** -- The commands and what they cost.
 - **[How to modify](#how-to-modify)** -- What to keep when a case changes, and when to record again.
 - **[Impact](#impact)** -- What the bench costs and what it does not cover.
@@ -59,7 +59,7 @@ unchanged after the move.
 | PS1 | Two batches at sixteen phases of each of three PSCLKs: the 200 MHz idelay clock, an unrelated 197 MHz clock, and an unrelated 83 MHz clock | Five PSEN, one PSCLK wide, in each batch's direction. Each next PSEN comes on the PSCLK after its PSDONE. Busy covers every batch to its last PSDONE. Every run's edges are the recorded ones. |
 | PS2 | A reset with a batch in the handshake, in the runner's pending slot, and mid-batch three and two PSCLK edges before a PSEN | The runner sees the reset on the third PSCLK edge after rst_n falls. No PSEN comes after that edge, and the one before it still does. Busy and fault read 0, and a fresh batch then runs whole. |
 | PS3 | PSDONE on the watchdog's last PSCLK, then one PSCLK later | All steps run on the last PSCLK. One PSCLK later the batch ends at its first step. The fault shows on the second clk_i edge after the watchdog's PSCLK edge and holds on every clk_i edge until a reset. |
-| PS4 | A batch still running when a repair starts; the lock back on the relock deadline's clock, then one clock later | The MMCM reset rises once, after the batch's last PSDONE, and no clk_i edge holds it with steps owed. The bench counts the relock deadline D itself: lock on D's clock gives ACQUIRE on edge D, one clock later gives FAULT on edge D. |
+| PS4 | A batch still running when a repair starts; the lock back on the relock deadline's clock, then one clock later | The MMCM reset rises once, after the batch's last PSDONE, and no clk_i edge holds it with steps owed. The bench counts the relock deadline D itself: lock on D's clock gives ACQUIRE on edge D, one clock later gives FAULT on edge D. Each verdict is read from the status word on edge D itself and again on D + 1. |
 
 Busy rises one PSCLK after the handshake's acknowledge, and both cross into
 clk_i. So the servo can see the acknowledge a clock before busy only when
@@ -80,6 +80,10 @@ batch, `a` the handshake's acknowledge, `e` a PSEN, `d` a PSDONE, and `B` and
 `b` busy's rise and fall as clk_i reads it. PS1 checks each PSCLK's sixteen
 runs against it and prints the first run that differs.
 
+`make ps-seam-record` writes the record from the run, then grades the file it
+reads back. So a record that could not be written fails PS1 rather than
+passing against the run's own copy.
+
 The last line before the tally is a digest over the whole run. On every
 clk_i edge it takes the 32-bit status word, the MMCM reset, the handshake's
 send and its 15-bit batch. On every PSCLK edge it takes PSEN, PSINCDEC and
@@ -90,9 +94,11 @@ check on everything the named checks do not reach.
 
 `ps_seam_plants.py` plants each defect in a copy of the servo and rebuilds
 the bench against it. A plant is caught only when the bench fails exactly the
-checks its row lists, each once, under a tally that counts as many failures.
-An extra failure, a missing one, or a run with no tally refuses the plant. So
-no plant passes on collateral damage. The clean build must pass first.
+checks its row lists, each once. Every other check of the clean run must
+report a pass, once, and the tally must count the clean run's checks and the
+row's failures. An extra failure, a missing one, a missing result, a wrong
+tally, or a run with no tally refuses the plant. So no plant passes on
+collateral damage. The clean build must pass first.
 
 Before any plant, `ps_seam_plants.py` checks that rule on made-up runs. It
 also checks that every check the clean run prints is listed by some plant.
@@ -114,11 +120,12 @@ crossing. They:
 - bring the request to the pending slot a PSCLK later;
 - cross busy into clk_i through one more flop.
 
-Seven plants change the servo arms the runner meets. The status word hides
+Nine plants change the servo arms the runner meets. The status word hides
 the fault while busy. The repair's quiesce does not wait for the runner, or
 pulses the MMCM reset on its first clock. The relock wait loads one clock
 short, its deadline comes a clock early, or it takes the lock one flop early,
-or never.
+or never. A relock in time passes through HOLDOVER for a clock before
+ACQUIRE, or a relock given up sets the DRP fault a clock after FAULT.
 
 Two defects are not planted. The first is the handshake's PSCLK side alone
 not reset. `rst_n` is synchronous to clk_i and held for several clocks, so
