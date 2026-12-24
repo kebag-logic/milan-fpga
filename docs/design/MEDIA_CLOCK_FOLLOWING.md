@@ -1858,17 +1858,23 @@ derived, not measured. A maximum tagged frame holds the wire for 12,336 ns
   5,480 ns (1x1) or 6,576 ns (8x8) for an AAF PDU, and 8,167 or 2,990 ns for a
   CRF PDU.
 - **The same frame through the arbiters first.** The MAC's transmit FIFO sends
-  a frame only once it holds it whole. So a maximum frame that took the
+  a frame only once it holds it whole. So a maximum frame from a source that
+  feeds it one beat a cycle, as a buffered source does, that took the
   arbiters just ahead of the PDU, with the other output's PDU between them,
   puts the PDU's egress 16,208 ns (AAF) or 18,040 ns (CRF) past its
   uncontended egress. That leaves 1,608 or 2,704 ns for AAF and 2,463 ns for
   the 1x1 CRF output. The 8x8 CRF output's PDU leaves up to 2,714 ns after
   its timestamp less the applied offset. That is after the hand-over, which is
   Equation (1)'s TT, so it is transit that the stream's latency budget carries.
+  The control lane is not buffered yet: its packer takes 1,702 cycles for a
+  maximum frame, not 190, which adds 30,240 ns to each figure (46,448 and
+  48,280 ns), past every spare. Buffering it is #1115.
 - **Not covered.** More than one maximum frame ahead: the control lane's gasket
-  (512 cycles, 10.24 us) is shorter than one such frame on the wire. The MAC's
-  own crossing and pipeline. 100 Mb/s, where one maximum frame holds the wire
-  for 123,360 ns, more than any spare.
+  (512 cycles, 10.24 us) is shorter than one such frame on the wire, and the
+  MAC's first-in, first-out buffers can already owe 11,656 octets of line
+  time when the PDU arrives, 93 us at 1 Gb/s (#1118). The MAC's own crossing
+  and pipeline. 100 Mb/s, where one maximum frame holds the wire for
+  123,360 ns, more than any spare.
 
 Equation (1)'s lower bound puts the hand-over after the timestamp less the
 offset less TUmax. With TUmax at the 125 us timing uncertainty Milan v1.2
