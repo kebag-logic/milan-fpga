@@ -1747,7 +1747,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //    gPTP        616 us    4473 us
   //    control     622 us    4621 us
   //  The bound is conservative: E takes the MAC as full of the worst frames
-  //  as its buffers allow when the wait starts. A tighter one is #1118. It
+  //  as its buffers allow when the wait starts. A tighter one is #1118.
+  //  docs/fpga/FPGA_DESIGN.md 1.2 grades both against the requirements they
+  //  serve (Pdelay turnaround, Sync spacing, ATDECC and MRP deadlines). It
   //  holds at the port rate the shape is built for: no shaper enforces the
   //  admission (crf_dp_mux, HONEST BOUND), so class A past the line rate (a
   //  link slower than that rate) starves both. tb/verilator/adp_tx
@@ -9175,6 +9177,25 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! would inject its own close beat - runts on the wire per event. With the
   //! stagger only the true origin fires; its injected tlast propagates down as
   //! an accepted beat and clears every downstream counter normally.
+  //!
+  //! Each window is a NO-PROGRESS detector, not a latency bound: the counter
+  //! restarts on every beat the mux hands on, so it sees only a stretch with
+  //! no accepted beat. The longest stretch a legal load makes under strict
+  //! priority (#1106), with the MAC holding its whole buffer E when it starts
+  //! (the lower classes' bound beside the talker terms):
+  //!              window     1 Gb/s  100 Mb/s
+  //!    adp_tx    2,621 us    93 us    932 us  the MAC refuses only while
+  //!                                           full; nothing enters, E drains
+  //!    crf_dp    1,311 us   148 us  1,105 us  E, a control frame's fill and
+  //!                                           line time, one CRF frame, H
+  //!    gptp_ctl  1,311 us   476 us  3,846 us  a class A run, the smallest W
+  //!                                           = E + H + (floor(W/T)+1) 0.75 T
+  //!    ctl_tx      655 us   492 us  4,005 us  that run with G, and the
+  //!                                           gasket's 512 cycles
+  //! A locked control frame adds no more than its packer's 8 idle cycles a
+  //! beat. At 100 Mb/s a class A run that long can set gptp_ctl's and ctl_tx's
+  //! stall bits (#1118). That is a report only: a refused beat keeps tvalid
+  //! high, so a window closes a frame only for a source silent mid-frame.
   wire [7:0] txarb_locked_w, txarb_abort_w, txarb_stall_w;
   //! lanes 0..3 as documented above; lane 4 = the gPTP plane's merge
   //! (a structural zero while GPTP_PLANE_EN_P is off); 7:5 structural
@@ -9223,9 +9244,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! pauses (an enumeration storm) holds MAAP off for as long as it lasts.
   //! IEEE 1722-2016 Annex B gives no MAAP PDU a response deadline; capping
   //! the processor's admitted rate is #1116. The 2^15-cycle watchdog here
-  //! (655 us at 50 MHz) is above the control bound at 1 Gb/s by 33 us and
-  //! under it at 100 Mb/s, so there a legal wait can report stall_evt_o on
-  //! lane 0. That is a report only: nothing is released.
+  //! (655 us at 50 MHz) is a no-progress detector; its margin to the longest
+  //! legal stretch is stated at A_TXARB_DIAG.
   wire [TDATA_WIDTH-1:0]   ctlh_tx_tdata;
   wire [TDATA_WIDTH/8-1:0] ctlh_tx_tkeep;
   wire                     ctlh_tx_tvalid, ctlh_tx_tlast, ctlh_tx_tready;
@@ -9493,10 +9513,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     );
 
     //! strict priority, gPTP (s_adp) above the control lane (#1106). Its
-    //! 2^16-cycle watchdog (1.31 ms at 50 MHz) is above both lower bounds at
-    //! 1 Gb/s, by 689 us, and under them at 100 Mb/s, by up to 3,310 us, so
-    //! there a legal wait can report stall_evt_o on lane 4. That is a report
-    //! only: a refused beat keeps tvalid high, so nothing is closed.
+    //! 2^16-cycle watchdog (1.31 ms at 50 MHz) is a no-progress detector; its
+    //! margin to the longest legal stretch is stated at A_TXARB_DIAG.
     adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) gptp_ctl_mux (
       .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
       .clk_i (axis_clk), .rst_n (axis_resetn),

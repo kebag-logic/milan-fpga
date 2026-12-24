@@ -198,15 +198,33 @@ time, all 8 frame slots, the 512-beat payload limit and the crossings
 4,621 us, while the peer sends at most one Pdelay_Req in 125 ms
 (`tb/verilator/adp_tx/sim_trunk.cpp` grades both, with the MAC full at the
 start and with control filling it first). These figures are conservative; a
-tighter bound is #1118. At 100 Mb/s they exceed the 2^16-cycle `gptp_ctl` and
-2^15-cycle `ctl_tx` watchdogs, so a legal wait there can set a stall bit at
-`0x784`; it never closes a frame. The control
-figure covers the processor and MAAP together. Inside it MAAP waits for one
+tighter bound is #1118. The control figure covers the processor and MAAP
+together. Inside it MAAP waits for one
 back-to-back processor run, which a continuous processor stream can stretch
 (#1116). The bound holds at the port rate the shape is built for: no shaper
 enforces the admission, so class A past a slower link's rate starves both. MRP
 ranks above ATDECC only between these merges; inside the processor and the
 split mailbox their own order applies (#1109, #1111).
+
+The bounds against the requirements they serve. A gPTP frame queued behind the
+plane's other frames waits within the control figure, since G already counts
+them. Egress timestamps do not move with the wait: t1 and t3 are the frame's
+launch as `KL_gptp_gmii_launch` observes it at the MAC's transmit interface,
+after every queue (`KL_gptp_txret`, IEEE 802.1AS 8.4.3).
+
+| Requirement | Limit | 1 Gb/s | 100 Mb/s |
+|---|---|---|---|
+| Pdelay_Resp turnaround, t3 - t2 | the larger of 15 ms (Milan v1.2 4.2.6.2.6) and half the request interval | 0.62 ms and the plane's response time (11.0 to 13.4 us on silicon, #117): pass | 4.62 ms and the same: pass |
+| Pdelay_Resp_Follow_Up after the request | before the peer's next request, 1 s | within 1.3 ms: pass | within 9.3 ms: pass |
+| Sync spacing | 125 ms interval; the peer's receipt timeout, 3 intervals | Sync at most 0.62 ms late, 0.5%: pass | at most 4.62 ms late, 3.7%: pass |
+| Follow_Up after its Sync | before the next Sync, 125 ms | within 1.3 ms: pass | within 9.3 ms: pass |
+| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | margin 178 ms: pass | margin 174 ms: pass |
+| AECP command to response | 240 ms, 250 ms at the controller (IEEE 1722.1-2021 9.3.2.6) | margin 218 ms: pass | margin 214 ms: pass |
+| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11), which leaves `T_egress` 1 ms | 0.62 ms: pass | 4.62 ms bound, 1.33 ms measured: **fails** |
+
+The ATDECC margins are those of [FR_NFR.md](../reference/FR_NFR.md) 3.4.1
+with the control figure in place of `T_egress` where it is larger. The MRP row
+at 100 Mb/s is open (#1121): the 1 ms allowance is derived at 1000BASE-T only.
 
 Two losses remain functional; #74 closed CRF media-clock selection.
 `media_clk_resolve` decodes `SET_CLOCK_SOURCE` through the shape's clock-source tables.
