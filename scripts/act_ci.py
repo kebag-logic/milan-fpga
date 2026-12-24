@@ -81,7 +81,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 EVIDENCE_HELPERS = {
     "ci_local_manifest.py": "5d914692847656d7da6f3e24907c59d6fc0261695fbfa999f2a8dcb1b107b7dd",
     "ci_manifest.py": "b17e183dc920173abc84b38cb6af2eaffee5b609a08b924092010e0f55f7dfa1",
-    "ci_workflow_plan.py": "4d98b26611de437e6b1879543fb2ff20d041e1932434af3b991a5f644e08d933",
+    "ci_workflow_plan.py": "41ef954a9aad17a73f17e237ac6dbae7aa0a8e78e2a5e8374918e932ae68633c",
 }
 # END EVIDENCE HELPER PINS
 DEFAULT_BASE = "dev"
@@ -6051,7 +6051,7 @@ FULL_RUN_SKIPS = frozenset({".github/workflows/rtl.yml:physical-gptp"})
 
 
 def unaccounted_jobs(payload: Mapping[str, dict], workflows: Sequence[str], full: bool) -> list[str]:
-    """List each expected job instance that did not pass, with its result; [] when all passed.
+    """List each job instance that keeps the collected account from passing, with why; [] when it passes.
 
     The expected instances are those of `workflows` in the collected plan,
     which ci_local_manifest.py derives from the commit's workflow files and
@@ -6061,14 +6061,21 @@ def unaccounted_jobs(payload: Mapping[str, dict], workflows: Sequence[str], full
     passes only as success with at least one step run and every step
     concluded, or as skipped: in a pull request run any job (its scope step
     may skip it), in a full run only FULL_RUN_SKIPS. No expected instance at
-    all is a failure too.
+    all is a failure too, and so is any job or step conclusion outside the
+    expected set: an unselected instance passes only as an untouched
+    placeholder (not_run, every step unknown).
     """
     selected = {WORKFLOWS[name] for name in workflows}
-    expected = sorted(key for key, entry in payload["plan"].items() if entry["workflow"] in selected)
+    plan, results, execution = payload["plan"], payload["results"], payload["execution"]
+    expected = sorted(key for key, entry in plan.items() if entry["workflow"] in selected)
     problems = [] if expected else ["no job instance is expected"]
+    for key in sorted((set(results) | set(execution)) - set(expected)):
+        observed = [step["outcome"] for step in execution.get(key, []) if step["outcome"] != "unknown"]
+        if results.get(key, "not_run") != "not_run" or observed:
+            problems.append(f"{key}: concluded outside the selected workflows")
     for key in expected:
-        result = payload["results"].get(key, "not_run")
-        steps = [step["outcome"] for step in payload["execution"].get(key, [])]
+        result = results.get(key, "not_run")
+        steps = [step["outcome"] for step in execution.get(key, [])]
         if result == "skipped" and (not full or key in FULL_RUN_SKIPS):
             continue
         if result != "success":
@@ -7180,9 +7187,10 @@ class PlantedRun:
     run_to_completion: bool = False
     #: Each manifest the run collects appends (failed, outcomes) here.
     manifests: list[tuple[bool, dict[str, str]]] = field(default_factory=list)
-    #: The payload the collector returns (its plan, results and step outcomes); one passing job per workflow.
+    #: The payload the collector returns (its plan, results and step outcomes): one passing job in each
+    #: workflow the controls select, docs and elaborate.
     payload: Mapping[str, dict] = field(default_factory=lambda: collected_payload(
-        *((path + ":check", "success") for path in WORKFLOWS.values())))
+        *((WORKFLOWS[name] + ":check", "success") for name in ("docs", "elaborate"))))
 
 
 def collected_payload(*instances: tuple[str, str]) -> dict[str, dict]:
@@ -7395,6 +7403,64 @@ def selftest_job_name_collisions(check: Callable[[str, bool], None], resolved: V
               (rc == RC_OK and "act-ci: docs: PASS" in output) if passes else
               (rc == RC_FAILED and f"not passed: {', '.join(unpassed)}" in output and "PASS" not in output))
     selftest_unaccounted_jobs(check)
+    selftest_collected_account(check, shipping_root)
+
+
+#: One commit's workflows for the pinned-collector arms: docs.yml is selected
+#: and elaborate.yml is not. docs' two matrix legs share one constant display
+#: name, which only a reader that sees names alone has to refuse.
+COLLECTED_WORKFLOWS = {
+    "docs.yml": "name: Check\non: pull_request\njobs:\n  task:\n    name: shard\n    runs-on: ubuntu-24.04\n"
+                "    strategy:\n      matrix:\n        i: [1, 2]\n    steps:\n      - run: echo ${{ matrix.i }}\n",
+    "elaborate.yml": "name: Elaborate\non: pull_request\njobs:\n  ok:\n    runs-on: ubuntu-24.04\n"
+                     "    steps:\n      - run: echo ok\n",
+}
+
+
+def passing_rows(job: str, job_id: str, matrix: dict[str, int]) -> list[dict[str, object]]:
+    """act's step and job conclusion rows for one passing instance of a one-step job."""
+    return [{"job": job, "jobID": job_id, "matrix": matrix, "stage": "Main", "stepID": ["0"], "stepResult": "success"},
+            {"job": job, "jobID": job_id, "matrix": matrix, "jobResult": "success"}]
+
+
+def selftest_collected_account(check: Callable[[str, bool], None], shipping_root: pathlib.Path) -> None:
+    """Arms: act-shaped rows through the pinned collector and the real planner, then the account of docs."""
+    with tempfile.TemporaryDirectory(prefix="act-ci-account-") as raw:
+        root = pathlib.Path(raw)
+        repo, readers = root / "repo", root / "readers"
+        (repo / ".github/workflows").mkdir(parents=True)
+        for name, text in COLLECTED_WORKFLOWS.items():
+            (repo / ".github/workflows" / name).write_text(text, encoding="utf-8")
+        scope_fixture_git(repo, "init", "--quiet")
+        scope_fixture_git(repo, "add", ".github")
+        scope_fixture_git(repo, "commit", "--quiet", "-m", "Collected account control")
+        head = scope_fixture_git(repo, "rev-parse", "HEAD")
+        stage_evidence_helpers(shipping_root / "scripts", readers, EVIDENCE_HELPERS)
+        (readers / "pins.json").write_text(json.dumps(EVIDENCE_HELPERS))
+        (readers / "subject.json").write_text(json.dumps(
+            {"repository": "kebag-logic/milan-fpga", "head": head, "event": "pull_request",
+             "tree": scope_fixture_git(repo, "rev-parse", "HEAD^{tree}"), "base": head, "merge_base": head}))
+        (root / "artifacts").mkdir()
+        docs = passing_rows("Check/shard", "task", {"i": 1}) + passing_rows("Check/shard", "task", {"i": 2})
+        elaborate = passing_rows("Elaborate/ok", "ok", {})
+
+        def account(name: str, rows: list[dict[str, object]]) -> list[str]:
+            """The docs account of `rows` as the pinned collector records them."""
+            events, output = root / (name + ".jsonl"), root / (name + "-manifest.json")
+            events.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            subprocess.run([sys.executable, "-I", "-X", "pycache_prefix=" + str(readers / "bytecode"),
+                            str(readers / "ci_local_manifest.py"), "--pins", str(readers / "pins.json"),
+                            "--root", str(repo), "--subject", str(readers / "subject.json"),
+                            "--events", str(events), "--artifacts", str(root / "artifacts"),
+                            "--output", str(output)],
+                           check=True, capture_output=True, env=scope_fixture_environment(repo))
+            return unaccounted_jobs(json.loads(output.read_text(encoding="utf-8"))["payload"], ["docs"], False)
+
+        check("through the pinned collector, a constant matrix display name keeps both legs and passes",
+              account("selected", docs) == [])
+        check("through the pinned collector, a conclusion of an unselected workflow fails the run",
+              account("extra", docs + elaborate)
+              == [".github/workflows/elaborate.yml:ok: concluded outside the selected workflows"])
 
 
 def selftest_unaccounted_jobs(check: Callable[[str, bool], None]) -> None:
@@ -7417,9 +7483,17 @@ def selftest_unaccounted_jobs(check: Callable[[str, bool], None]) -> None:
     check("an expected instance with no result at all fails the run as not_run",
           unaccounted_jobs(absent, ["docs", "rtl-full"], False) == [f"{shard}: not_run"])
     check("only the selected workflows' instances are expected, and none at all fails the run",
-          unaccounted_jobs(collected_payload((docs, "success"), (shard, "failure")), ["docs"], True) == []
-          and unaccounted_jobs(collected_payload((docs, "success")), ["rtl-full"], True)
+          unaccounted_jobs(collected_payload((docs, "success"), (shard, "not_run")), ["docs"], True) == []
+          and unaccounted_jobs(collected_payload((docs, "not_run")), ["rtl-full"], True)
           == ["no job instance is expected"])
+    for result in ("success", "failure", "cancelled"):
+        check(f"an unselected instance concluded {result} fails the run",
+              unaccounted_jobs(collected_payload((docs, "success"), (shard, result)), ["docs"], True)
+              == [f"{shard}: concluded outside the selected workflows"])
+    stray_step = collected_payload((docs, "success"), (shard, "not_run"))
+    stray_step["execution"][shard] = [{"outcome": "success"}]
+    check("an unselected placeholder with a concluded step fails the run",
+          unaccounted_jobs(stray_step, ["docs"], True) == [f"{shard}: concluded outside the selected workflows"])
     for label, outcomes in (("no step run", ["skipped"]), ("a step that concluded nothing", ["success", "unknown"])):
         account = collected_payload((docs, "success"))
         account["execution"][docs] = [{"outcome": outcome} for outcome in outcomes]

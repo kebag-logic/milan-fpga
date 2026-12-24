@@ -125,8 +125,8 @@ def context_evidence(source: dict, artifacts: Path) -> tuple[dict, dict, dict]:
 def api_evidence(source: dict, jobs: list[dict], path: str) -> tuple[dict, dict]:
     """Use API conclusions for exact source step names; unknown outcomes stay unknown."""
     execution, results = {}, {}
-    labels = {label: key for key, label in source["labels"].items()
-              if source["plan"][key]["workflow"] == path}
+    from ci_workflow_plan import labelled_keys
+    labels = labelled_keys(source, path)
     skipped = source.get("skipped", {}).get(path, {})
     for job in jobs:
         if job["name"] in skipped:

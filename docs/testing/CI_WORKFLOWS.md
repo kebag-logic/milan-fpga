@@ -2664,13 +2664,18 @@ The runner passes a run only on one positive account, in either mode. It
 collects every run's manifest, into its scratch when it keeps no evidence. The
 expected job instances are those the collected plan derives from the selected
 workflow files, keyed by workflow, job ID and matrix values, never by act's
-display name, so a matrix rename that repeats a name changes nothing. Each
-expected instance needs its one conclusion. A success counts only with at
+display name, so a matrix rename that repeats a name, or a constant name on
+every leg, changes nothing. Only the hosted reader, which sees jobs by name
+alone, refuses two instances that render one name. Each expected instance
+needs its one conclusion. A success counts only with at
 least one step run and every step concluded. A skip counts in a pull request
 run, where the scope step may skip any job, but in a full run
 (run-to-completion) only for physical gPTP. A missing, `not_run`, failed,
 cancelled or unexpectedly skipped instance fails the run, and so does a run
-with no expected instance at all. The collector itself refuses a duplicate or
+with no expected instance at all. The account runs both ways: a job or step
+conclusion of any instance outside the selected workflows fails the run too,
+while an unselected instance that act never touched stays a legal `not_run`
+placeholder. The collector itself refuses a duplicate or
 unplanned conclusion. The FAILED line names every instance that did not pass,
 and the run exits 1. On every run the log names the replay mode, fail fast or
 run to completion.

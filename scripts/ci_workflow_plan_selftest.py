@@ -11,7 +11,7 @@ import tempfile
 
 import yaml
 
-from ci_workflow_plan import committed_plan, expand_workflow, verify_bound_plan
+from ci_workflow_plan import committed_plan, expand_workflow, labelled_keys, verify_bound_plan
 
 SOURCE = """name: fixtures
 on: [push, pull_request]
@@ -88,7 +88,6 @@ def main() -> int:
         "duplicate coordinate": SOURCE.replace("[0, 1, 2, 3]", "[0, 0]"),
         "empty coordinate": SOURCE.replace("[0, 1, 2, 3]", "[]"),
         "name expression": SOURCE.replace("matrix.index", "github.sha"),
-        "name collision": SOURCE.replace("Worker ${{ matrix.index }}/${{ matrix.total }}", "Worker"),
         "missing body": SOURCE.replace("        run: python3 verify.py", "        id: no-body"),
         "alias": SOURCE.replace("index: [0, 1, 2, 3]", "index: &indices [0, 1, 2, 3]"),
     }
@@ -99,6 +98,17 @@ def main() -> int:
             print(f"plan control: {label} refused")
         else:
             raise AssertionError(f"invalid plan accepted: {label}")
+    constant, constant_labels = expand_workflow(PATH, SOURCE.replace("Worker ${{ matrix.index }}/${{ matrix.total }}",
+                                                                     "Worker"))
+    assert constant.keys() == plan.keys() and set(constant_labels.values()) >= {"Worker"}
+    print("plan control: a constant matrix display name keeps every instance key")
+    try:
+        labelled_keys({"plan": constant, "labels": constant_labels}, PATH)
+    except ValueError:
+        print("plan control: a display-name collision refuses where jobs are read by name")
+    else:
+        raise AssertionError("display-name collision accepted by name lookup")
+    assert set(labelled_keys({"plan": plan, "labels": labels}, PATH).values()) == set(plan)
     with tempfile.TemporaryDirectory(prefix="workflow-plan-") as temporary:
         root = Path(temporary)
         def git(*args: str) -> str:

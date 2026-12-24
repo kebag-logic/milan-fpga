@@ -136,7 +136,12 @@ def needs(job: dict) -> list[str]:
 
 
 def expand_workflow(path: str, text: str) -> tuple[dict, dict]:
-    """Return expanded plan entries and independently reproducible API names."""
+    """Return expanded plan entries and independently reproducible API names.
+
+    Instances are keyed by path, job ID and matrix values. Two instances may
+    render the same display name: only a reader that sees names alone needs
+    them distinct, and it asks labelled_keys.
+    """
     jobs = workflow(text)["jobs"]
     plan, labels, coordinates = {}, {}, {}
     for job_id, job in jobs.items():
@@ -148,10 +153,7 @@ def expand_workflow(path: str, text: str) -> tuple[dict, dict]:
         for matrix in matrix_rows(job):
             suffix = "[" + canonical(matrix).decode() + "]" if matrix else ""
             key = path + ":" + job_id + suffix
-            label = rendered_name(job_id, job, matrix)
-            if label in labels.values():
-                raise ValueError(f"{path}: duplicate job display name {label}")
-            labels[key] = label
+            labels[key] = rendered_name(job_id, job, matrix)
             coordinates[job_id].append(key)
             condition = job.get("if", "success()")
             if not isinstance(condition, str):
@@ -176,6 +178,22 @@ def expand_workflow(path: str, text: str) -> tuple[dict, dict]:
     for key in plan:
         visit(key)
     return plan, labels
+
+
+def labelled_keys(source: dict, path: str) -> dict[str, str]:
+    """Map each display name of `path`'s instances to its instance key.
+
+    The hosted API reports jobs by display name, so two instances that render
+    the same name cannot be told apart there and refuse. Local collection
+    keys on instance keys and never calls this.
+    """
+    index = {}
+    for key, label in source["labels"].items():
+        if source["plan"][key]["workflow"] == path:
+            if label in index:
+                raise ValueError(f"{path}: duplicate job display name {label}")
+            index[label] = key
+    return index
 
 
 def committed_plan(root: Path, head: str) -> dict:
