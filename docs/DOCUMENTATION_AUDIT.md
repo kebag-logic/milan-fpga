@@ -87,7 +87,6 @@ The README count includes subdirectories.
 | `configs/generated/` | no | 0 |
 | `configs/host/` | no | 0 |
 | `scripts/` | no | 0 |
-| `scripts/proof_fixtures/` | no | 0 |
 
 ## Inventory
 

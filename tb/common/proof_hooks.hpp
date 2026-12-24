@@ -6,7 +6,7 @@
 //
 // WHY THIS EXISTS. A pull request that moves RTL into a new module claims
 // the design behaves exactly as before. The formal proof
-// (scripts/region_equiv.py) covers the moved logic and its wiring in the
+// (scripts/region_equiv.py, added by P0a-2) covers the moved logic and its wiring in the
 // parent; the regression shows the rest, but only through what each bench
 // chooses to check. The digest closes that gap cheaply: it folds every output
 // of the bench's top into one hash at every clock edge, so two builds whose

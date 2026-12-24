@@ -55,6 +55,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import proof_name_map  # noqa: E402
+import proof_record  # noqa: E402
 from proof_selftest import Arms  # noqa: E402
 
 #: Where readers of internal names live.
@@ -275,8 +276,7 @@ def double_scopes(repo: Path, work: Path) -> dict[str, list[Scope]]:
 def verilator_tree(record: Path, work: Path, config: str = "") -> dict:
     """The elaborated hierarchy of a `run.sh --emit` record, from Verilator's JSON dump, with the
     top's parameters overridden by `config` (`NAME=VALUE,NAME=VALUE`)."""
-    import region_equiv
-    side = region_equiv.parse_record(record.read_text(), "design")
+    side = proof_record.parse_record(record.read_text(), "design")
     overrides = [f"-G{item}" for item in config.split(",") if item]
     argv = ["verilator", "--json-only", "-Wno-fatal", "-Wno-lint", "-Wno-style", "--top-module", side.top, *overrides,
             *(f"-D{d}" for d in side.defines), *(f"-I{i}" for i in side.incdirs), *side.sources, "-Mdir", str(work)]
@@ -383,13 +383,12 @@ def designs_of(args: argparse.Namespace) -> list[Design]:
 
 def run(args: argparse.Namespace) -> int:
     """Resolve every reference of the tree; exit status 0, 1 or 2."""
-    import region_equiv
     try:
-        side = region_equiv.parse_record(args.record.read_text(), "design")
+        side = proof_record.parse_record(args.record.read_text(), "design")
         designs = designs_of(args)
         move = Move(side.top, {row.old: row.new for row in proof_name_map.read(args.map)} if args.map else {})
         defined = defined_modules(args.repo, side.sources) | set(GENERATED)
-    except (ValueError, OSError, region_equiv.Refused) as error:
+    except (ValueError, OSError, proof_record.Refused) as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
     tops = set(args.module) | {side.top}
