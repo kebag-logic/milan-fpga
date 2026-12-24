@@ -393,8 +393,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! ...and the slowest line rate it runs at, in Mbps
   parameter int REBOOT_MAC_MIN_MBPS_P  = 10,
   //! the idle clocks the control lane's gasket holds after every control
-  //! frame (ctl_ifg, the 2026-07-19 silicon workaround). A parameter so the
-  //! bench check that may shorten or retire it (#1115) touches no RTL
+  //! frame (ctl_ifg, the 2026-07-19 silicon workaround); 0 bypasses the
+  //! gasket. A parameter so the bench check that may shorten or retire it
+  //! (#1115) touches no RTL. The lower classes' bounds and the watchdog
+  //! margins at A_TXARB_DIAG are stated at 512, and tb/verilator/adp_tx
+  //! sim_trunk.cpp checks its gasket against this default; the REBOOT egress
+  //! bound is derived from the value built
   parameter int unsigned CTL_IFG_GAP_CYCLES_P = 512,
   //! ---- the control placement (#665) ---------------------------------------
   //! 0, all-fabric: KL_pp_shadow runs ADP, ACMP, AECP and SRP, KL_maap runs
@@ -1718,9 +1722,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //  frame is eligible from the cycle its first beat is valid at its input of
   //  gptp_ctl_mux (a control frame after the frame FIFO and the IFG gasket,
   //  which holds it 512 cycles after the control frame ahead of it), and
-  //  served on the cycle the
-  //  MAC takes that beat from adp_tx_mux, the hand-over above. It waits at
-  //  most W, the smallest solution of
+  //  served on the cycle the MAC takes that beat from adp_tx_mux, the
+  //  hand-over above. It waits at most W, the smallest solution of
   //    gPTP     W = E + B + H + (floor(W / T) + 1) x 0.75 T
   //    control  W = E + B + G + H + (floor(W / T) + 1) x 0.75 T
   //  counted from the start of its busy period, the last cycle at or before
@@ -9178,38 +9181,46 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! opposed to arbiters that happen never to have locked.
   //! Anything decoding 0x784 by the old lane numbers reads the WRONG mux.
   //!
-  //! Watchdog windows stay STAGGERED shortest-upstream (control chain 2^15,
-  //! data merges 2^16, MAC boundary 2^17): an abandoned source starves every
-  //! downstream mux on the SAME cycle (the IFG gasket passes tvalid
-  //! combinationally), so equal windows would expire together and each level
-  //! would inject its own close beat - runts on the wire per event. With the
-  //! stagger only the true origin fires; its injected tlast propagates down as
-  //! an accepted beat and clears every downstream counter normally.
+  //! Watchdog windows stay STAGGERED shortest-upstream where two merges share
+  //! an open frame (the data merge 2^16 and the gPTP merge 2^18 below the MAC
+  //! boundary 2^19): an abandoned source starves every downstream mux on the
+  //! SAME cycle (the IFG gasket passes tvalid combinationally), so equal
+  //! windows would expire together and each level would inject its own close
+  //! beat - runts on the wire per event. With the stagger only the true origin
+  //! fires; its injected tlast propagates down as an accepted beat and clears
+  //! every downstream counter normally. The control merge (2^18) shares no
+  //! open frame: the frame FIFO passes a frame only once its last beat is in,
+  //! so nothing of a frame ctl_tx closes reaches gptp_ctl, and their windows
+  //! may be equal.
   //!
   //! Each window is a NO-PROGRESS detector, not a latency bound: the counter
   //! restarts on every beat the mux hands on, so it sees only a stretch with
   //! no accepted beat. The longest stretch a legal load makes under strict
   //! priority (#1106), with the MAC holding its whole buffer E when it starts
-  //! (the lower classes' bounds beside the talker terms):
-  //!              window     1 Gb/s  100 Mb/s
-  //!    adp_tx    2,621 us    93 us    932 us  the MAC refuses only while
-  //!                                           full; nothing enters, E drains
-  //!    crf_dp    1,311 us   114 us  1,071 us  E, a maximum frame's line
-  //!                                           time, one CRF frame, H
-  //!    gptp_ctl  1,311 us   494 us  4,494 us  a refused first beat: at most
-  //!                                           the control bound, the longer
-  //!    ctl_tx      655 us   504 us  4,504 us  the frame FIFO full: the bound
-  //!                                           of the frame at its head and
-  //!                                           the gasket's 512 cycles
+  //! (the lower classes' bounds beside the talker terms), and the window's
+  //! margin over it:
+  //!              window     1 Gb/s  100 Mb/s  margin 1 Gb/s / 100 Mb/s
+  //!    adp_tx   10,486 us    93 us    932 us  10,392 / 9,553 us
+  //!                         the MAC refuses only while full; nothing
+  //!                         enters, E drains
+  //!    crf_dp    1,311 us   114 us  1,071 us   1,196 /   239 us
+  //!                         E, a maximum frame's line time, one CRF
+  //!                         frame, H
+  //!    gptp_ctl  5,243 us   494 us  4,494 us   4,748 /   748 us
+  //!                         a refused first beat: at most the control
+  //!                         bound, the longer
+  //!    ctl_tx    5,243 us   504 us  4,504 us   4,738 /   738 us
+  //!                         the frame FIFO full: the bound of the frame
+  //!                         at its head and the gasket's 512 cycles
   //! The last two are conservative: the bound counts the class A work pending
   //! when the stretch starts. A locked frame's stretch at the merges behind
   //! the FIFO is the MAC's refusal, at most E (93 / 932 us), since every
   //! source there sends a frame one beat a cycle; at ctl_tx it is the
-  //! FIFO's refusal above, and a packer's 8 idle cycles a beat. At 100 Mb/s
-  //! these do not keep gptp_ctl's and ctl_tx's stall bits clear (#1118
-  //! tightens them). That is a report only:
-  //! a refused beat keeps tvalid high, so a window closes a frame only for a
-  //! source silent mid-frame.
+  //! FIFO's refusal above, and a packer's 8 idle cycles a beat. Every window
+  //! is over its stretch at both rates, so legal traffic sets no stall or
+  //! abort bit at any supported rate (tb/verilator/adp_tx sim_trunk.cpp
+  //! grades each from the built windows). A refused beat keeps tvalid high,
+  //! so a window closes a frame only for a source silent mid-frame.
   wire [7:0] txarb_locked_w, txarb_abort_w, txarb_stall_w;
   //! lanes 0..3 as documented above; lane 4 = the gPTP plane's merge
   //! (a structural zero while GPTP_PLANE_EN_P is off); lane 5's abort =
@@ -9261,13 +9272,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! ready, so a processor that never pauses (an enumeration storm) holds
   //! MAAP off for as long as it lasts.
   //! IEEE 1722-2016 Annex B gives no MAAP PDU a response deadline; capping
-  //! the processor's admitted rate is #1116. The 2^15-cycle watchdog here
-  //! (655 us at 50 MHz) is a no-progress detector; its margin to the longest
-  //! legal stretch is stated at A_TXARB_DIAG.
+  //! the processor's admitted rate is #1116. The 2^18-cycle watchdog here
+  //! (5.24 ms at 50 MHz) is a no-progress detector; its margin to the
+  //! longest legal stretch is stated at A_TXARB_DIAG.
   wire [TDATA_WIDTH-1:0]   ctlh_tx_tdata;
   wire [TDATA_WIDTH/8-1:0] ctlh_tx_tkeep;
   wire                     ctlh_tx_tvalid, ctlh_tx_tlast, ctlh_tx_tready;
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(15)) ctl_tx_mux (
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) ctl_tx_mux (
     .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (pp_tx_tdata_w),  .s_data_tkeep (pp_tx_tkeep_w),
@@ -9324,92 +9335,41 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .abort_evt_o (txarb_abort_w[2]), .stall_evt_o (txarb_stall_w[2])
   );
 
-  //! #1115 THE CONTROL LANE'S FRAME FIFO, between ctl_tx_mux and the gasket.
-  //! A packer feeds a control frame one octet a clock, nine clocks a beat
-  //! (KL_pp_shadow, KL_ctrl_split), so cut through to the trunk a frame held
-  //! adp_tx_mux for its whole fill: 1,702 clocks for 1,518 octets, a wait no
-  //! class A PDU behind it can afford (past every #773 spare). A trunk
-  //! arbiter cannot cut a frame (#1106), so the hold is shortened at its
-  //! source: a frame is stored whole here and then holds the trunk only for
-  //! its beats, one a clock as the MAC takes them. KEEP_ENABLE 0 with the
-  //! beat's highest lane in tuser, as the gPTP plane's FIFOs do (every beat
-  //! but a frame's last is full, its keep contiguous from lane 0), keeps a
-  //! beat at 64 + 1 + 3 bits, one RAMB36 at 256 beats. 256 beats hold the
-  //! longest control frame with ctl_tx_mux's closing beat (the check below);
-  //! a longer one is dropped whole and reported as lane 5's abort at
+  //! #1115 THE CONTROL LANE'S FRAME FIFO, between ctl_tx_mux and the gasket
+  //! (KL_ctl_tx_fifo, which states its layout). A packer feeds a control
+  //! frame one octet a clock, nine clocks a beat (KL_pp_shadow,
+  //! KL_ctrl_split), so cut through to the trunk a frame held adp_tx_mux for
+  //! its whole fill: 1,702 clocks for 1,518 octets, a wait no class A PDU
+  //! behind it can afford (past every #773 spare). A trunk arbiter cannot cut
+  //! a frame (#1106), so the hold is shortened at its source: a frame is
+  //! stored whole here and then holds the trunk only for its beats, one a
+  //! clock as the MAC takes them. 256 beats, one RAMB36, hold the longest
+  //! control frame with ctl_tx_mux's closing beat (the module's elaboration
+  //! check); a longer one is dropped whole and reported as lane 5's abort at
   //! A_TXARB_DIAG. Nothing is dropped for space: while a frame has no room,
   //! ctl_tx_mux waits. The REBOOT egress wait counts what is held here.
   localparam int unsigned CTL_TXF_BEATS_C  = 256;
   localparam int unsigned CTL_TXF_LANES_C  = TDATA_WIDTH / 8;
-  localparam int unsigned CTL_TXF_LANE_W_C = (CTL_TXF_LANES_C > 1) ? $clog2(CTL_TXF_LANES_C) : 1;
-  //! the longest frame any control source offers, without FCS: IEEE
-  //! 802.3-2022 3.2.7's 1,518-octet untagged maximum less its FCS (the
-  //! mailbox contract's MBX_FRAME_BYTES_MAX, the processor's largest slot)
-  localparam int unsigned CTL_FRAME_OCTETS_MAX_C = 1514;
-  if (CTL_TXF_BEATS_C * CTL_TXF_LANES_C < CTL_FRAME_OCTETS_MAX_C + CTL_TXF_LANES_C) begin : g_refuse_ctl_txf
-    $error("milan_datapath: the control frame FIFO holds %0d octets, short of a %0d-octet control frame and ctl_tx_mux's closing beat.",
-           CTL_TXF_BEATS_C * CTL_TXF_LANES_C, CTL_FRAME_OCTETS_MAX_C);
-  end
 
-  //! the highest lane a beat carries (keep is contiguous from lane 0)
-  logic [CTL_TXF_LANE_W_C-1:0] ctlh_top_w;
-  always_comb begin : ctl_txf_top
-    ctlh_top_w = '0;
-    for (int unsigned i = 0; i < CTL_TXF_LANES_C; i++) begin
-      if (ctlh_tx_tkeep[i]) ctlh_top_w = CTL_TXF_LANE_W_C'(i);
-    end
-  end : ctl_txf_top
-
-  wire [TDATA_WIDTH-1:0]       ctlf_tdata;
-  wire [CTL_TXF_LANE_W_C-1:0]  ctlf_top_w;
-  wire                         ctlf_tvalid, ctlf_tlast, ctlf_tready;
+  wire [TDATA_WIDTH-1:0]           ctlf_tdata;
+  wire [TDATA_WIDTH/8-1:0]         ctlf_tkeep;
+  wire                             ctlf_tvalid, ctlf_tlast, ctlf_tready;
   wire [$clog2(CTL_TXF_BEATS_C):0] ctl_txf_depth_w;
-  //! lanes 0 to the beat's highest
-  wire [TDATA_WIDTH/8-1:0]     ctlf_tkeep = {CTL_TXF_LANES_C{1'b1}}
-                                            >> (CTL_TXF_LANE_W_C'(CTL_TXF_LANES_C - 1) - ctlf_top_w);
-  axis_fifo #(
-    .DEPTH               (CTL_TXF_BEATS_C),
-    .DATA_WIDTH          (TDATA_WIDTH),
-    .KEEP_ENABLE         (0),
-    .KEEP_WIDTH          (CTL_TXF_LANES_C),
-    .LAST_ENABLE         (1),
-    .ID_ENABLE           (0),
-    .DEST_ENABLE         (0),
-    .USER_ENABLE         (1),
-    .USER_WIDTH          (CTL_TXF_LANE_W_C),
-    .FRAME_FIFO          (1),
-    //! tuser carries the lane, so no frame is judged bad
-    .USER_BAD_FRAME_VALUE(CTL_TXF_LANE_W_C'(0)),
-    .USER_BAD_FRAME_MASK (CTL_TXF_LANE_W_C'(0)),
-    .DROP_BAD_FRAME      (0),
-    .DROP_OVERSIZE_FRAME (1),
-    .DROP_WHEN_FULL      (0)
-  ) ctl_tx_fifo (
-    .clk                (axis_clk),
-    .rst                (~axis_resetn),
-    .s_axis_tdata       (ctlh_tx_tdata),
-    .s_axis_tkeep       ('1),
-    .s_axis_tvalid      (ctlh_tx_tvalid),
-    .s_axis_tready      (ctlh_tx_tready),
-    .s_axis_tlast       (ctlh_tx_tlast),
-    .s_axis_tid         ('0),
-    .s_axis_tdest       ('0),
-    .s_axis_tuser       (ctlh_top_w),
-    .m_axis_tdata       (ctlf_tdata),
-    .m_axis_tkeep       (),
-    .m_axis_tvalid      (ctlf_tvalid),
-    .m_axis_tready      (ctlf_tready),
-    .m_axis_tlast       (ctlf_tlast),
-    .m_axis_tid         (),
-    .m_axis_tdest       (),
-    .m_axis_tuser       (ctlf_top_w),
-    .status_depth       (ctl_txf_depth_w),
-    .status_depth_commit(),
-    .status_overflow    (txarb_abort_w[5]),
-    .status_bad_frame   (),
-    .status_good_frame  (),
-    .pause_req          (1'b0),
-    .pause_ack          ()
+  KL_ctl_tx_fifo #(.DATA_WIDTH(TDATA_WIDTH), .BEATS_P(CTL_TXF_BEATS_C)) ctl_tx_fifo (
+    .clk_i     (axis_clk),
+    .rst_n     (axis_resetn),
+    .s_tdata   (ctlh_tx_tdata),
+    .s_tkeep   (ctlh_tx_tkeep),
+    .s_tvalid  (ctlh_tx_tvalid),
+    .s_tlast   (ctlh_tx_tlast),
+    .s_tready  (ctlh_tx_tready),
+    .m_tdata   (ctlf_tdata),
+    .m_tkeep   (ctlf_tkeep),
+    .m_tvalid  (ctlf_tvalid),
+    .m_tlast   (ctlf_tlast),
+    .m_tready  (ctlf_tready),
+    .depth_o   (ctl_txf_depth_w),
+    .overflow_o(txarb_abort_w[5])
   );
   //! a control frame is in the datapath ahead of the MAC port: held here
   //! (the depth counts a frame's words from its first, before it is
@@ -9424,12 +9384,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int unsigned CTL_IFG_GAP_OCTETS_C = int'(
       (CTL_IFG_GAP_BITS_C + 64'd8 * longint'(MILAN_CLK_FREQ_HZ) - 64'd1)
       / (64'd8 * longint'(MILAN_CLK_FREQ_HZ)));
-  //! the line time the FIFO can still owe when the REBOOT egress wait
-  //! starts: a frame is at least one beat, so at most one frame a beat, each
-  //! with KL_reboot_ctrl's 84-octet envelope and the gasket's gap. The gap
-  //! runs while the MAC sends, so adding it over-counts
+  //! what the FIFO can still owe when the REBOOT egress wait starts: a
+  //! frame is at least one beat, so at most one frame a beat, each with the
+  //! gasket's gap (KL_reboot_ctrl adds each frame's envelope). The gap runs
+  //! while the MAC sends, so adding it over-counts
   localparam int unsigned REBOOT_PATH_OCTETS_C =
-      CTL_TXF_BEATS_C * (CTL_TXF_LANES_C + 84 + CTL_IFG_GAP_OCTETS_C);
+      CTL_TXF_BEATS_C * (CTL_TXF_LANES_C + CTL_IFG_GAP_OCTETS_C);
 
   //! min-IFG gasket on the CONTROL lane ONLY (2026-07-19): the MilanMAC
   //! (cut-through core + milan_cd->sys CDC) silently eats a frame that
@@ -9496,15 +9456,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // ==========================================================================
   //  the fabric gPTP plane (issue #114, product default ON since #116)
   // ==========================================================================
-  //! Joins the control lane AFTER the min-IFG gasket (the CRF rationale:
-  //! a time-critical frame must not queue 512 cycles per control burst)
-  //! through its own staggered merge (ctl 2^15 -> this 2^16 -> boundary
-  //! 2^17). The egress stamper observes the TRUE MAC boundary; ingress
-  //! rides the same rx_axis_fabric tap every plane uses (input only,
-  //! tvalid && tready qualified). The publication bank directly owns the GM,
-  //! parent, pdelay, tu/asCapable, CSR, and protocol-answer faces. The direct
-  //! option-OFF arm has no owner: those publications are zero, tu is one, and
-  //! every retained publication write is inert.
+  //! Joins the control lane AFTER the min-IFG gasket (the CRF rationale: a
+  //! time-critical frame must not queue 512 cycles per control burst) through
+  //! its own staggered merge (this 2^18 -> boundary 2^19; the frame FIFO
+  //! isolates the control merge's 2^18). The egress stamper observes the TRUE
+  //! MAC boundary; ingress rides the same rx_axis_fabric tap every plane uses
+  //! (input only, tvalid && tready qualified). The publication bank directly
+  //! owns the GM, parent, pdelay, tu/asCapable, CSR, and protocol-answer
+  //! faces. The direct option-OFF arm has no owner: those publications are
+  //! zero, tu is one, and every retained publication write is inert.
   wire [TDATA_WIDTH-1:0]   ctlg3_tdata;
   wire [TDATA_WIDTH/8-1:0] ctlg3_tkeep;
   wire                     ctlg3_tvalid, ctlg3_tlast, ctlg3_tready;
@@ -9638,9 +9598,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     );
 
     //! strict priority, gPTP (s_adp) above the control lane (#1106). Its
-    //! 2^16-cycle watchdog (1.31 ms at 50 MHz) is a no-progress detector; its
+    //! 2^18-cycle watchdog (5.24 ms at 50 MHz) is a no-progress detector; its
     //! margin to the longest legal stretch is stated at A_TXARB_DIAG.
-    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) gptp_ctl_mux (
+    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) gptp_ctl_mux (
       .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
       .clk_i (axis_clk), .rst_n (axis_resetn),
       .s_data_tdata (ctlg2_tdata),  .s_data_tkeep (ctlg2_tkeep),
@@ -9695,8 +9655,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   //! The MAC boundary: strict priority, the class A lane (s_data, AAF and
   //! CRF) above the gPTP and control lane (#1106; the bound the lower lane
-  //! keeps is stated beside the talker terms)
-  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P)) adp_tx_mux (
+  //! keeps is stated beside the talker terms). Its 2^19-cycle watchdog
+  //! (10.49 ms at 50 MHz) stays over gptp_ctl's 2^18 (A_TXARB_DIAG)
+  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(19)) adp_tx_mux (
     .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
     .clk_i (axis_clk),
     .rst_n (axis_resetn),
@@ -10656,6 +10617,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .T_HOLD_MS_P      (REBOOT_HOLD_MS_P),
       .MAC_TX_OCTETS_P  (REBOOT_MAC_TX_OCTETS_P),
       .PATH_TX_OCTETS_P (REBOOT_PATH_OCTETS_C),
+      .PATH_FRAMES_P    (CTL_TXF_BEATS_C),
       .MAC_MIN_MBPS_P   (REBOOT_MAC_MIN_MBPS_P)
     ) reboot_ctrl (
       .clk_i           (axis_clk),

@@ -373,7 +373,7 @@ module gptp_txts_wrap #(
   logic  [7:0] mrg_tkeep_w;
   logic        mrg_tvalid_w, mrg_tlast_w, mrg_tready_w;
 
-  adp_tx_arbiter #(.DATA_WIDTH(64), .HI_SRC_P(1'b1), .TO_LOG2_P(16), .DRAIN_ABORT_P(SWITCH_P)) u_merge (
+  adp_tx_arbiter #(.DATA_WIDTH(64), .HI_SRC_P(1'b1), .TO_LOG2_P(18), .DRAIN_ABORT_P(SWITCH_P)) u_merge (
       .recovery_i   (SWITCH_P && linkg_reinit_w),
       .clk_i        (dp_clk_i),
       .rst_n        (dp_rst_n),

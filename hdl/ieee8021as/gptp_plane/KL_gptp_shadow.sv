@@ -936,7 +936,7 @@ module KL_gptp_shadow #(
   //! THE COST, stated rather than hidden: the merge arbiter downstream is
   //! locked to this source from that frame's first beat to its last, and it
   //! now never sees that last beat. It releases the lock through its own
-  //! no-progress watchdog (2^16 axis cycles at the plane mux, 1.31 ms at
+  //! no-progress watchdog (2^18 axis cycles at the plane mux, 5.24 ms at
   //! 50 MHz), counting one abort. That is well inside the recovery episode
   //! the barrier also requests, and the partial frame it flushes enters a
   //! MAC path that is held in reset for the whole episode.

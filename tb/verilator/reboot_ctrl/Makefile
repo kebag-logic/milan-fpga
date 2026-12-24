@@ -62,7 +62,7 @@ run-1g:
 
 run-path:
 	$(MAKE) --no-print-directory run MDIR=$(PATH_MDIR) EGRESS_MS=48 LEG_ARGS=--egress-only \
-	  LEG_G="-GPATH_TX_OCTETS_P=25344"
+	  LEG_G="-GPATH_TX_OCTETS_P=3840 -GPATH_FRAMES_P=256"
 
 mutants:
 	python3 mutants.py

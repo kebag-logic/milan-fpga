@@ -164,20 +164,33 @@ them, and the shaped CPU lane that `aaf_final` merged is gone too.
 
 | lane | mux | merges | watchdog |
 |---|---|---|---|
-| 0 | `ctl_tx` | `KL_pp_shadow`'s packed TX + `KL_maap` → the control lane | 2^15 |
+| 0 | `ctl_tx` | `KL_pp_shadow`'s packed TX + `KL_maap` → the control lane | 2^18 |
 | 1 | (none) | tied off: `aaf_final` is gone, and the AAF talkers head the data lane | - |
 | 2 | `crf_dp` | the AAF talkers + `KL_crf_tx` (data lane, gasket-free, where a class-A stream belongs) | 2^16 |
-| 3 | `adp_tx` | the MAC boundary: the class A data lane + the gPTP and control lane | 2^17 |
-| 4 | `gptp_ctl` | the gasketed control lane + the gPTP plane; built with the plane only | 2^16 |
+| 3 | `adp_tx` | the MAC boundary: the class A data lane + the gPTP and control lane | 2^19 |
+| 4 | `gptp_ctl` | the gasketed control lane + the gPTP plane; built with the plane only | 2^18 |
 
-Lane 1, bits 7:5 and, without the gPTP plane, lane 4 read a **structural
-zero**: there is no arbiter there, as opposed to one that happens never to
-have locked. The old numbering was 0
+Lane 1, lanes 7:6, lane 5's locked and stall bits and, without the gPTP
+plane, lane 4 read a **structural zero**: there is no arbiter there, as
+opposed to one that happens never to have locked. Lane 5's abort bit (bit 13)
+is the control lane's frame FIFO: it sets when the FIFO drops a frame longer
+than its 256 beats (#1115), which its elaboration check makes unreachable. The old numbering was 0
 `aecp_acmp`, 1 `ctl_tx`, 2 `srp_ctl`, 3 `lstn_ctl`, 4 `maap_ctl`, 5
 `aaf_final`, 6 `crf_dp`, 7 `adp_tx`; **anything decoding `0x784` by those
-numbers reads the wrong mux.** The stagger is deliberate: an abandoned source
+numbers reads the wrong mux.** The stagger is deliberate where two merges share
+an open frame (`crf_dp` and `gptp_ctl` below `adp_tx`): an abandoned source
 starves every downstream mux on the same cycle, so equal windows would each
-inject their own close beat and put a runt on the wire per level.
+inject their own close beat and put a runt on the wire per level. `ctl_tx`
+shares no open frame with `gptp_ctl`: the frame FIFO between them passes a
+frame only once its last beat is in, so their windows may be equal.
+Each window is over the longest stretch legal traffic makes with no beat
+accepted at its mux, at 1 Gb/s and at 100 Mb/s, so legal traffic sets no
+stall or abort bit at either rate; `milan_datapath.sv` states each margin at
+`A_TXARB_DIAG`, and `tb/verilator/adp_tx/sim_trunk.cpp` grades them. At
+100 Mb/s the margins are 239 us (`crf_dp`), 748 us (`gptp_ctl`), 738 us
+(`ctl_tx`) and 9,553 us (`adp_tx`). The longer windows change only when a
+stall is reported and when an abandoned frame is closed: 5.2 ms after its
+last beat at `gptp_ctl` and `ctl_tx`, 10.5 ms at `adp_tx`.
 
 Every mux is **strict priority at frame boundaries** (#1106, IEEE 802.1Q-2022
 8.6.8.1): when both inputs present a first beat, the instance's `HI_SRC_P`

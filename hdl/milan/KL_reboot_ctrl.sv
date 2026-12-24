@@ -32,18 +32,18 @@
                   EGRESS the frames already given to the MAC reach the PHY.
                          When the processor raises its request, its last
                          frame is still in the parent's egress path: the
-                         datapath's own frame FIFO, the MAC's clock crossing and
-                         store-and-forward FIFO, the LiteEth core and the
-                         PHY stage. A PHY reset there drops it, and with it
-                         ENTITY_DEPARTING (Milan v1.2 5.6.3.5.8, 5.6.3.5.11).
-                         The phase ends on a millisecond tick once the
-                         datapath holds no frame ahead of its MAC port
-                         (path_busy_i), no frame is half taken at the port
-                         and none the port handed over is still in the
-                         MAC, and the path has
-                         stayed that way since the previous tick: a whole
-                         quiet millisecond after the last frame left the
-                         MAC's PHY interface covers the PHY's own transmit
+                         datapath's own frame FIFO, the MAC's clock
+                         crossing and store-and-forward FIFO, the LiteEth
+                         core and the PHY stage. A PHY reset there drops
+                         it, and with it ENTITY_DEPARTING (Milan v1.2
+                         5.6.3.5.8, 5.6.3.5.11). The phase ends on a
+                         millisecond tick once the datapath holds no frame
+                         ahead of its MAC port (path_busy_i), no frame is
+                         half taken at the port and none the port handed
+                         over is still in the MAC, and the path has stayed
+                         that way since the previous tick: a whole quiet
+                         millisecond after the last frame left the MAC's
+                         PHY interface covers the PHY's own transmit
                          path. A MAC that never finishes ends it after
                          T_EGRESS_MS_C. The port is not stopped: no gate may
                          sit between the MAC-boundary arbiter and the MAC
@@ -127,12 +127,14 @@ module KL_reboot_ctrl #(
   //! sent. The SoC states it from the depths its FIFOs are built with
   //! (sw/litex/milan_soc.py, _mac_tx_egress_octets)
   parameter int unsigned MAC_TX_OCTETS_P = 32_768,
-  //! the most octets of line time the datapath's own path ahead of the
-  //! MAC port can still owe when the egress wait starts: each frame its
-  //! store can hold, with the same envelope as above and the gap its
-  //! gasket inserts. The datapath states it from its own depths
-  //! (milan_datapath.sv, REBOOT_PATH_OCTETS_C); 0 where nothing is stored
+  //! the most octets the datapath's own path ahead of the MAC port can
+  //! still owe when the egress wait starts, without the envelope: the bytes
+  //! its store holds and the gap its gasket inserts after each frame. The
+  //! datapath states it from its own depths (milan_datapath.sv,
+  //! REBOOT_PATH_OCTETS_C); 0 where nothing is stored
   parameter int unsigned PATH_TX_OCTETS_P = 0,
+  //! the most frames that store can hold; each adds the envelope above
+  parameter int unsigned PATH_FRAMES_P    = 0,
   //! the slowest line rate that MAC runs at, in Mbps
   parameter int unsigned MAC_MIN_MBPS_P  = 10
 ) (
@@ -182,11 +184,14 @@ module KL_reboot_ctrl #(
   //! start delimiter (8) and interPacketGap (12) (IEEE 802.3-2022 3.2.1,
   //! 3.2.2, Table 4-2)
   localparam int unsigned FRAME_OVERHEAD_OCTETS_C = 60 + 4 + 8 + 12;
-  //! THE EGRESS BOUND, derived: the time to send MAC_TX_OCTETS_P and
-  //! PATH_TX_OCTETS_P at MAC_MIN_MBPS_P, rounded up to whole milliseconds (a Mb/s is 1,000 bits
-  //! per millisecond), plus the quiet millisecond the wait ends on
+  //! THE EGRESS BOUND, derived: the time to send MAC_TX_OCTETS_P and the
+  //! path's octets with their envelopes at MAC_MIN_MBPS_P, rounded up to
+  //! whole milliseconds (a Mb/s is 1,000 bits per millisecond), plus the
+  //! quiet millisecond the wait ends on
   localparam int unsigned BITS_PER_MS_C  = MAC_MIN_MBPS_P * 1000;
-  localparam int unsigned T_SEND_MS_C    = ((MAC_TX_OCTETS_P + PATH_TX_OCTETS_P) * 8
+  localparam int unsigned PATH_OWED_C    = PATH_TX_OCTETS_P
+                                           + PATH_FRAMES_P * FRAME_OVERHEAD_OCTETS_C;
+  localparam int unsigned T_SEND_MS_C    = ((MAC_TX_OCTETS_P + PATH_OWED_C) * 8
                                             + BITS_PER_MS_C - 1)
                                            / BITS_PER_MS_C;
   localparam int unsigned T_EGRESS_MS_C  = T_SEND_MS_C + 1;

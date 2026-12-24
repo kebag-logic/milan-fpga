@@ -132,7 +132,8 @@ crossing and stages (34) at 8 octets. It adds, for every frame those beats can b
 and the gap: 84 octets. Last comes one maximum envelope frame on the line, 2,020 octets. The total is 11,656 octets
 (IEEE 802.3-2022 3.2.1, 3.2.2, Table 4-2).
 The datapath adds what its control frame FIFO can still owe, `REBOOT_PATH_OCTETS_C`, from its own depths (#1115).
-A frame is at least one beat, so its 256 beats hold at most 256 frames, and each beat counts 8 octets, the 84-octet framing and the gasket's gap.
+A frame is at least one beat, so its 256 beats hold at most 256 frames. The datapath states 8 octets and the gasket's gap for each beat (`PATH_TX_OCTETS_P`) and the 256 frames (`PATH_FRAMES_P`).
+`KL_reboot_ctrl` adds the 84-octet framing for each frame, from the same constant it uses for the MAC.
 The gap is `CTL_IFG_GAP_CYCLES_P` clocks in octet times at the slowest rate, rounded up: at 50 MHz, 1,280 at 1 Gb/s, 128 at 100 Mb/s and 13 at 10 Mb/s.
 The gap runs while the MAC sends, so adding it over-counts.
 `LiteEthPHYGMII` runs at 1 Gb/s only, so the AX7101's bound is 4 ms (351,232 octets from the FIFO).

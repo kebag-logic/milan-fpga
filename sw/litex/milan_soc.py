@@ -640,6 +640,9 @@ _MILAN_DATAPATH_SOURCES = [
     # the end-station reset on an AECP REBOOT (#787): the datapath drives
     # the PHY hold and the ICAPE2 port MilanMAC instantiates
     "hdl/milan/KL_reboot_ctrl.sv",
+    # the control lane's frame FIFO (#1115): a control frame stored whole
+    # before it requests the trunk
+    "hdl/milan/KL_ctl_tx_fifo.sv",
     # ADP TX arbitration survives the scenario-B substitution: the advertiser
     # itself is the processor's KL_adp_engine now, but the two-source TX merge
     # in front of the MAC is still this module.
