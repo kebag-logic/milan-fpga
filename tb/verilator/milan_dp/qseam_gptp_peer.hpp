@@ -16,6 +16,10 @@
 //   - once told to, it announces a grandmaster with a better priority1.
 //
 // It sends no Sync: the bench grades the grandmaster's identity, not time.
+// So the peer's grandmaster lasts only the station's syncReceiptTimeout
+// (802.1AS-2011 10.6.3.1, three 125 ms intervals, 750000 cycles here): the
+// port then ages, the station takes the grandmaster back, and that is a
+// second change. A check placed that long after the first one sees it.
 // Everything is in fabric cycles of the leg's 2 MHz model.
 
 #pragma once
@@ -85,6 +89,9 @@ class GptpPeer : public ClockHook<Dut> {
     static constexpr std::uint64_t kEpochNs = 20000000000ull;
     static constexpr std::uint64_t kLinkNs = 600;
     static constexpr std::uint64_t kAnnouncePeriodCyc = kClkHz;  //!< one second
+    //! The station ages the peer's grandmaster this long after the last Sync, which this
+    //! peer never sends: syncReceiptTimeout, 3 x 125 ms.
+    static constexpr std::uint64_t kSyncReceiptTimeoutCyc = 3 * kClkHz / 8;
 
     //! From now on, announce gm, with a priority1 better than the station's, once a second.
     void announce(std::uint64_t gm, std::uint8_t priority1) {
@@ -122,8 +129,14 @@ class GptpPeer : public ClockHook<Dut> {
     static constexpr std::uint8_t kPdelayResp = 0x3;
     static constexpr std::uint8_t kPdelayRespFu = 0xA;
     static constexpr std::uint8_t kAnnounce = 0xB;
+    //! logMessageInterval: an Announce carries its own interval, log2 of kAnnouncePeriodCyc's
+    //! one second (802.1AS-2011 10.5.2.2.11); the Pdelay replies carry 0x7F (11.4.2.8).
+    static constexpr std::uint8_t kAnnounceLogInterval = 0;
+    static constexpr std::uint8_t kReplyLogInterval = 0x7F;
+    //! currentUtcOffset, TAI - UTC in seconds. Not used: currentUtcOffsetValid stays clear.
+    static constexpr std::uint16_t kUtcOffsetS = 37;
 
-    //! The common PTP header: the peer's port 1, domain 0, logMessageInterval 0x7F.
+    //! The common PTP header: the peer's port 1, domain 0.
     static Frame header(std::uint8_t type, std::uint16_t seq, std::uint16_t flags, std::uint16_t body) {
         Frame f;
         f.u48(0x0180C200000Eull);
@@ -140,7 +153,7 @@ class GptpPeer : public ClockHook<Dut> {
         f.u16(1);
         f.u16(seq);
         f.u8(5);
-        f.u8(0x7F);
+        f.u8(type == kAnnounce ? kAnnounceLogInterval : kReplyLogInterval);
         return f;
     }
 
@@ -148,7 +161,7 @@ class GptpPeer : public ClockHook<Dut> {
     Frame announce_frame(std::uint16_t seq) const {
         Frame f = header(kAnnounce, seq, 0x0008, 30 + 4 + 16);
         for (int i = 0; i < 10; ++i) f.u8(0);
-        f.u16(0xFFC4);
+        f.u16(kUtcOffsetS);
         f.u8(0);
         f.u8(priority1_);
         f.u32(0xF8FE436A);
