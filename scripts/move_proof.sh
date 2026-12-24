@@ -25,7 +25,8 @@
 #                   it must answer `--emit TOP` with a record and `--roms DIR` with the ROM images
 #
 # Exit status, decided by the stage that stopped the run:
-#   0 proven, 1 not proven (an unproven cell or a timeout), 2 refused, 3 tool failure.
+#   0 proven, 1 not proven (an unproven cell or a timeout), 2 refused (not proven either: the move is
+#   outside what the tool can prove, and a human reviews it), 3 tool failure.
 set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -33,13 +34,19 @@ TOOL_ROOT="$(dirname "$HERE")"
 FIXED_SCRIPTS="$HERE/move_proof"
 # shellcheck source=move_proof/tool_pins.sh
 source "$FIXED_SCRIPTS/tool_pins.sh"  # stage 0: stage_tools
+# shellcheck source=move_proof/pragmas.sh
+source "$FIXED_SCRIPTS/pragmas.sh"  # stage 12: pragma_line, translate_line
 
 # Names the tool puts into Yosys commands. No wildcard character can occur in one.
 MODULE_NAME_RE='^[A-Za-z_][A-Za-z0-9_]*$'
-# A name in the map: a hierarchical path, as scripts/proof_name_map.py writes one. A `[` in it is a
-# character class to `select`, so the free-name check can miss a clash; `rename` itself refuses an
-# existing name, which closes that.
-MAP_NAME_RE='^\\?[A-Za-z_][]A-Za-z0-9_$.:[]*$'
+# A name in the map, exactly as scripts/proof_name_map.py reads one: identifiers joined by dots, each with
+# optional generate indexes such as g_lane[2]. A `[` in it is a character class to `select`, so the
+# free-name check can miss a clash; `rename` itself refuses an existing name, which closes that.
+MAP_NAME_RE='^[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])*(\.[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])*)*$'
+# A file name Yosys may list as an input: anything else (an escaped space, a quote) is refused, never split.
+INPUT_NAME_RE='^[A-Za-z0-9_./+-]+$'
+# Seconds a solver that ignores the timeout's TERM is given before it is killed.
+KILL_AFTER=10
 PARAM_RE='^[A-Za-z_][A-Za-z0-9_]*=-?[0-9]+$'
 HEADER_RE='^[A-Za-z0-9_]+$'
 
@@ -139,9 +146,9 @@ under_root() {  # <root> <path>: true when the path lies inside the root
   esac
 }
 
-relative_to() {  # <root> <path> <stage>: print the path relative to the root; refused when it lies outside
+relative_to() {  # <root> <path> <stage>: RELATIVE, the path relative to the root; refused when it lies outside
   under_root "$1" "$2" || fail 2 "$3: $2 is outside the checkout $1"
-  printf '%s\n' "${2#"$1"/}"
+  RELATIVE="${2#"$1"/}"
 }
 
 record_side() {  # <side> <root>: the gate's record of the top, as lists relative to the root
@@ -157,8 +164,14 @@ record_side() {  # <side> <root>: the gate's record of the top, as lists relativ
     key="${line%%=*}"
     case "$key" in
       define) printf '%s\n' "${line#*=}" >> "$side/defines.lst" ;;
-      incdir) relative_to "$root" "${line#*=}" "stage 1" >> "$side/incdirs.lst" ;;
-      src) relative_to "$root" "${line#*=}" "stage 1" >> "$side/sources.lst" ;;
+      incdir)
+        relative_to "$root" "${line#*=}" "stage 1"
+        printf '%s\n' "$RELATIVE" >> "$side/incdirs.lst"
+        ;;
+      src)
+        relative_to "$root" "${line#*=}" "stage 1"
+        printf '%s\n' "$RELATIVE" >> "$side/sources.lst"
+        ;;
     esac
   done < "$side/record.txt"
   [ -s "$side/sources.lst" ] || fail 3 "stage 1: $1: the record of $TOP names no source"
@@ -218,24 +231,29 @@ lint_shape() {  # <side>: the simulator's lint with the row's sources, defines, 
 
 # ---- stage 12: the source rules (text only: they refuse, they never prove) --------------------------
 #
-# The solver reads the synthesis view only. These rules keep the simulation view the same as well: every
-# line removed from the parent is in the child, in order and in the same comment and conditional context
-# (line_context.awk), and no new line can switch a moved line off or add behaviour of its own. A new line
-# may declare, connect, assign and instantiate; anything else is refused.
+# The solver reads one view of the design, the one sv2v and Yosys build. PROVEN is given only where no
+# other reader of the sources, a simulator or a vendor tool that obeys pragmas, can see a difference
+# either, so these rules narrow a move to plain logic. The region is the lines moved out of the parent, the
+# child's file and the parent's new lines. No line of it sits inside a conditional or a block comment or
+# holds a directive, a macro, a pragma or code only a simulator runs; the files the parent includes are the
+# same on both sides and close what they open; no file a record reads holds a translate pragma. Anything
+# else is refused, for a human to review. docs/testing/MOVE_PROOF.md lists every rule and why.
 
-# Words a new line may not hold: each opens procedural, generate or verification code.
-NEW_LINE_WORDS='if|else|case|casez|casex|endcase|for|foreach|while|do|repeat|forever|begin|end|generate|endgenerate'
-NEW_LINE_WORDS+='|genvar|initial|final|always|always_comb|always_ff|always_latch|assert|assume|cover|restrict|expect'
-NEW_LINE_WORDS+='|property|endproperty|sequence|endsequence|function|endfunction|task|endtask|fork|join|join_any'
-NEW_LINE_WORDS+='|join_none|wait|disable|force|release|deassign|defparam|bind|program|endprogram|interface'
-NEW_LINE_WORDS+='|endinterface|package|endpackage|class|endclass|checker|endchecker|config|endconfig|specify'
-NEW_LINE_WORDS+='|endspecify|primitive|endprimitive|table|endtable|clocking|endclocking'
-# System functions a new line may call: each is a constant of its arguments, the same in both views.
+# Words that open code a simulator runs and synthesis drops or reads in its own way: no line of the region
+# may hold one.
+SIMULATION_WORDS='initial|final|assert|assume|cover|restrict|expect|property|endproperty|sequence|endsequence'
+SIMULATION_WORDS+='|fork|join|join_any|join_none|wait|wait_order|disable|force|release|deassign|defparam|bind'
+SIMULATION_WORDS+='|specify|endspecify|checker|endchecker|clocking|endclocking|program|endprogram|class|endclass'
+# Words a new line may not hold either: each opens procedural or generate code, which only a moved line may hold.
+NEW_LINE_WORDS="$SIMULATION_WORDS|if|else|case|casez|casex|endcase|for|foreach|while|do|repeat|forever|begin|end"
+NEW_LINE_WORDS+='|generate|endgenerate|genvar|always|always_comb|always_ff|always_latch|function|endfunction|task'
+NEW_LINE_WORDS+='|endtask|interface|endinterface|package|endpackage|config|endconfig|primitive|endprimitive|table'
+NEW_LINE_WORDS+='|endtable'
+# System functions a line of the region may call: each is a constant of its arguments, the same in every view.
 PURE_FUNCTIONS='clog2|bits|size|signed|unsigned|high|low|left|right|increment|dimensions'
+# Words after which `#(` opens a delay, not the parameter list of a module or an instance.
+DELAY_KEYWORDS='always|always_comb|always_ff|always_latch|initial|final|forever|repeat|else|begin|fork|do|while|for'
 BACKTICK='`'  # the first character of every directive and macro
-# The only directives a moved line may hold: a conditional on SYNTHESIS, which the record defines and the
-# simulator does not. Any other macro's state at the child's place in the source order is not checked.
-MOVED_DIRECTIVE_RE='^[[:space:]]*`((ifdef|ifndef|elsif)[[:space:]]+SYNTHESIS|else|endif)[[:space:]]*(//[^`]*)?$'
 
 lines_only() {  # <old|new> <file a> <file b>: the lines diff reports as removed from a, or added in b
   local old='' new=''
@@ -243,50 +261,74 @@ lines_only() {  # <old|new> <file a> <file b>: the lines diff reports as removed
   diff --old-line-format="$old" --new-line-format="$new" --unchanged-line-format='' "$2" "$3" || true
 }
 
-annotate() {  # <file> <output>: each line after the context it starts in
-  awk -f "$FIXED_SCRIPTS/line_context.awk" "$1" > "$2" 2> "$2.err" || fail 2 "stage 12: $(head -n 1 "$2.err")"
+annotate() {  # <file> <output> [what the file is]: each line after the context it starts in
+  # A file that does not close what it opens, or opens it in a form the scan cannot follow, is refused.
+  awk -f "$FIXED_SCRIPTS/line_context.awk" "$1" > "$2" 2> "$2.err" || fail 2 "stage 12: ${3:+$3: }$(head -n 1 "$2.err")"
 }
 
 code_of() {  # <annotated file>: the text of each line with its strings emptied and its // comment cut
   cut -f2- "$1" | sed -E 's/"([^"\\]|\\.)*"/""/g; s#//.*$##'
 }
 
-refuse_match() {  # <who> <code file> <extended regex> <what it is>: refused when a line of the file matches
+refuse_match() {  # <lines> <code file> <extended regex> <what it is>: refused when a line of the file matches
   local hit
   hit="$(grep -m1 -E -- "$3" "$2" || true)"
-  [ -z "$hit" ] || fail 2 "stage 12: a new line of the $1 holds $4: $(printf '%s' "$hit" | sed 's/^[[:space:]]*//')"
+  [ -z "$hit" ] || fail 2 "stage 12: $1 holds $4: $(printf '%s' "$hit" | sed 's/^[[:space:]]*//')"
 }
 
-check_new_lines() {  # <child|parent> <annotated new lines>: nothing that can switch code off or act by itself
-  local who="$1" code="$WORK/sources/$1_new.code" outside called
+refuse_outside() {  # <lines> <annotated file>: refused when a line starts inside a conditional or a block comment
+  local outside
   outside="$(grep -m1 -v $'^-\t' "$2" || true)"
-  [ -z "$outside" ] || fail 2 "stage 12: a new line of the $who is inside a conditional or a comment: ${outside#*$'\t'}"
-  code_of "$2" > "$code"
-  refuse_match "$who" "$code" "$BACKTICK" 'a directive'
-  refuse_match "$who" "$code" '/\*|\*/' 'a block comment'
-  refuse_match "$who" "$code" '\(\*' 'an attribute'
-  refuse_match "$who" "$code" "(^|[^A-Za-z0-9_\$])($NEW_LINE_WORDS)([^A-Za-z0-9_\$]|\$)" 'a procedural or generate word'
-  [ "$who" = child ] || refuse_match "$who" "$code" '(^|[^A-Za-z0-9_$])(module|endmodule)([^A-Za-z0-9_$]|$)' 'a module'
-  called="$(grep -oE '(^|[^A-Za-z0-9_$])\$[A-Za-z_][A-Za-z0-9_$]*' "$code" | sed 's/^[^$]*\$//' \
-    | grep -m1 -vxE "$PURE_FUNCTIONS" || true)"
-  [ -z "$called" ] || fail 2 "stage 12: a new line of the $who holds a system task or function: \$$called"
-  sed -E "s/(^|[^A-Za-z0-9_\$])$CHILD[[:space:]]*#[[:space:]]*\(/\1$CHILD (/g" "$code" > "$code.nodelay"
-  refuse_match "$who" "$code.nodelay" '[#]' 'a delay'
-  refuse_match "$who" "$code" '@' 'an event control (@)'
-  refuse_match "$who" "$code" '===|!==|==\?|!=\?' 'a case equality'
-  refuse_match "$who" "$code" '->' 'an event trigger or implication (->)'
+  [ -z "$outside" ] || fail 2 "stage 12: $1 sits inside a conditional or a block comment: ${outside#*$'\t'}"
 }
 
-check_moved_lines() {  # every removed line is in the child body, unchanged, in order and in the same context
-  local dir="$WORK/sources" stray
+delayed_line() {  # <code file>: the first line with a delay; the `#(` after a module's or an instance's name is not one
+  awk -v keywords="^($DELAY_KEYWORDS)\$" '
+    match($0, /^[ \t]*(module[ \t]+)?[A-Za-z_][A-Za-z0-9_$]*[ \t]*#[ \t]*\(/) {
+      word = $0
+      sub(/^[ \t]*/, "", word)
+      sub(/[^A-Za-z0-9_$].*$/, "", word)
+      if (word !~ keywords) $0 = substr($0, RLENGTH + 1)
+    }
+    /#/ { print; exit }
+  ' "$1"
+}
+
+check_plain_code() {  # <lines> <code file>: no directive, macro, simulation-only code, system task or delay
+  local called delayed
+  refuse_match "$1" "$2" "$BACKTICK" 'a directive or a macro'
+  refuse_match "$1" "$2" "(^|[^A-Za-z0-9_\$])($SIMULATION_WORDS)([^A-Za-z0-9_\$]|\$)" 'code only a simulator runs'
+  called="$(grep -oE '(^|[^A-Za-z0-9_$])\$[A-Za-z_][A-Za-z0-9_$]*' "$2" | sed 's/^[^$]*\$//' \
+    | grep -m1 -vxE "$PURE_FUNCTIONS" || true)"
+  [ -z "$called" ] || fail 2 "stage 12: $1 holds a system task or function: \$$called"
+  delayed="$(delayed_line "$2")"
+  [ -z "$delayed" ] || fail 2 "stage 12: $1 holds a delay: $(printf '%s' "$delayed" | sed 's/^[[:space:]]*//')"
+  refuse_match "$1" "$2" '->' 'an event trigger or implication (->)'
+}
+
+check_moved_lines() {  # every removed line is plain code, in the child body unchanged, in order and in the same context
+  local dir="$WORK/sources"
   diff "$dir/removed.ctx" "$dir/child_body.ctx" > "$dir/removed_in_child.diff" || true
   if grep -vqE '^[0-9]+(,[0-9]+)?a[0-9]+(,[0-9]+)?$|^> ' "$dir/removed_in_child.diff"; then
     fail 2 "stage 12: a line removed from the parent is not in the child unchanged, in order and in the same" \
       "comment and conditional context ($dir/removed_in_child.diff)"
   fi
-  stray="$(cut -f2- "$dir/removed.ctx" | grep -F -- "$BACKTICK" | grep -m1 -vE "$MOVED_DIRECTIVE_RE" || true)"
-  [ -z "$stray" ] || fail 2 "stage 12: a moved line holds a directive other than \`ifdef, \`ifndef or" \
-    "\`elsif SYNTHESIS, \`else and \`endif: $stray"
+  refuse_outside 'a moved line' "$dir/removed.ctx"
+  code_of "$dir/removed.ctx" > "$dir/moved.code"
+  check_plain_code 'a moved line' "$dir/moved.code"
+}
+
+check_new_lines() {  # <child|parent> <annotated new lines>: they may declare, connect, assign and instantiate only
+  local lines="a new line of the $1" code="$WORK/sources/$1_new.code"
+  refuse_outside "$lines" "$2"
+  code_of "$2" > "$code"
+  check_plain_code "$lines" "$code"
+  refuse_match "$lines" "$code" '/\*|\*/' 'a block comment'
+  refuse_match "$lines" "$code" '\(\*([^)]|$)' 'an attribute'
+  refuse_match "$lines" "$code" "(^|[^A-Za-z0-9_\$])($NEW_LINE_WORDS)([^A-Za-z0-9_\$]|\$)" 'a procedural or generate word'
+  [ "$1" = child ] || refuse_match "$lines" "$code" '(^|[^A-Za-z0-9_$])(module|endmodule)([^A-Za-z0-9_$]|$)' 'a module'
+  refuse_match "$lines" "$code" '@' 'an event control (@)'
+  refuse_match "$lines" "$code" '===|!==|==\?|!=\?' 'a case equality'
 }
 
 child_body() {  # <annotated child>: the child without its first line and its closing `default_nettype wire
@@ -302,6 +344,76 @@ check_child_file() {  # the child's file: `default_nettype none first, then one 
     count="$(code_of "$WORK/sources/child.ctx" | grep -cw -- "$word" || true)"
     [ "$count" = 1 ] || fail 2 "stage 12: the child's file must declare one module; it holds $count lines with '$word'"
   done
+}
+
+# ---- stage 12, continued: the files the region is read with ---------------------------------------
+
+preprocess_side() {  # <side>: the simulator's preprocessor on the record; read.lst, every file it enters
+  local side="$WORK/$1" root args=(-E) item
+  local -a sources
+  root="$(cat "$side/root")"
+  while IFS= read -r item; do args+=("-D$item"); done < "$side/defines.lst"
+  while IFS= read -r item; do args+=("+incdir+$item"); done < "$side/incdirs.lst"
+  mapfile -t sources < "$side/sources.lst"
+  (cd "$root" && verilator "${args[@]}" "${sources[@]}") > "$side/preprocessed.v" 2> "$side/preprocess.log" \
+    || fail 2 "stage 12: $1: the record does not preprocess: $(first_error "$side/preprocess.log")"
+  awk -f "$FIXED_SCRIPTS/included_files.awk" -v parent="$PARENT_FILE" -v sources="$side/sources.lst" \
+    -v headers="$side/headers.raw" "$side/preprocessed.v" > "$side/read.raw"
+}
+
+relative_paths() {  # <side> <list> <output>: each path of the list resolved, relative to the side's root, once
+  local root file resolved
+  root="$(cat "$WORK/$1/root")"
+  : > "$3"
+  while IFS= read -r file; do
+    resolved="$file"
+    [[ $file == /* ]] || resolved="$root/$file"
+    relative_to "$root" "$(realpath -m -- "$resolved")" "stage 12: $1 reads a file"
+    printf '%s\n' "$RELATIVE" >> "$3"
+  done < "$2"
+  sort -u -o "$3" "$3"
+}
+
+refuse_translate() {  # <side>: no file the side's record reads holds a translate pragma
+  local side="$WORK/$1" root file hit
+  root="$(cat "$side/root")"
+  while IFS= read -r file; do
+    hit="$(translate_line "$root/$file")"
+    [ -z "$hit" ] || fail 2 "stage 12: $1: $file holds a translate pragma, which switches lines off for a vendor tool" \
+      "and not for the converter: $hit"
+  done < "$side/read.lst"
+}
+
+check_headers() {  # the parent includes the same files on both sides, each closing what it opens
+  local header
+  cmp -s "$WORK/base/headers.lst" "$WORK/head/headers.lst" \
+    || fail 2 "stage 12: the parent includes other files in the head than in the base"
+  while IFS= read -r header; do
+    cmp -s "$BASE_ROOT/$header" "$HEAD_ROOT/$header" || fail 2 "stage 12: $header, which the parent includes, differs in the head"
+    annotate "$BASE_ROOT/$header" "$WORK/sources/header.ctx" "$header, which the parent includes, must close all it opens"
+  done < "$WORK/base/headers.lst"
+}
+
+refuse_pragmas() {  # no vendor pragma in the parent, on either side, or in the child's file
+  local hit
+  hit="$(pragma_line "$BASE_ROOT/$PARENT_FILE")"
+  [ -z "$hit" ] || fail 2 "stage 12: the base's $PARENT_FILE holds a vendor pragma, which the converter drops: $hit"
+  hit="$(pragma_line "$HEAD_ROOT/$PARENT_FILE")"
+  [ -z "$hit" ] || fail 2 "stage 12: the head's $PARENT_FILE holds a vendor pragma, which the converter drops: $hit"
+  hit="$(pragma_line "$HEAD_ROOT/$CHILD_FILE")"
+  [ -z "$hit" ] || fail 2 "stage 12: the child's file holds a vendor pragma, which the converter drops: $hit"
+}
+
+check_read_files() {  # the files the region is read with: pragmas, and the parent's headers
+  local side
+  for side in base head; do
+    preprocess_side "$side"
+    relative_paths "$side" "$WORK/$side/read.raw" "$WORK/$side/read.lst"
+    relative_paths "$side" "$WORK/$side/headers.raw" "$WORK/$side/headers.lst"
+    refuse_translate "$side"
+  done
+  refuse_pragmas
+  check_headers
 }
 
 check_sources() {
@@ -324,6 +436,7 @@ check_sources() {
     || fail 2 "stage 12: a new line of the child holds '=' and is not a localparam: a parameter default?"
   ! grep -wF parameter "$dir/parent_new.code" | grep -qF '=' \
     || fail 2 "stage 12: a new parameter line of the parent holds '='"
+  check_read_files
   echo "new lines for the reviewer ($(wc -l < "$dir/child_new.ctx") in the child, $(wc -l < "$dir/parent_new.ctx") in the parent):"
   cut -f2- "$dir/child_new.ctx" | sed 's/^/  child  | /'
   cut -f2- "$dir/parent_new.ctx" | sed 's/^/  parent | /'
@@ -432,18 +545,26 @@ scope_side() {  # <side>: stage 3b, flatten the parent and the child only; every
   need_file "$side/scoped.il" "stage 3b ($1)"
 }
 
+# Yosys lists its inputs as make does, with a backslash before a space in a name. A name it escapes, or any
+# name with a character outside INPUT_NAME_RE, is refused rather than split; a path through a symbolic link
+# is refused too, so each name compared is the very file the design read under that name.
 read_names() {  # <side>: the files its Yosys read outside its module files, as work:NAME or root:NAME
-  local side="$WORK/$1" root file resolved
+  local side="$WORK/$1" root file resolved escaped
   root="$(cat "$side/root")"
+  escaped="$(sed 's/\\$//' "$side/deps.d" | grep -oE '[^[:space:]]*\\.[^[:space:]]*' | head -n 1 || true)"
+  [ -z "$escaped" ] || fail 2 "stage 4: $1: Yosys lists a file name with an escaped character: $escaped"
   sed -e 's/^[^:]*://' -e 's/\\$//' "$side/deps.d" | tr ' ' '\n' > "$side/deps.lst"
   : > "$side/inputs.lst"
   while IFS= read -r file; do
     [ -n "$file" ] || continue
+    [[ $file =~ $INPUT_NAME_RE ]] || fail 2 "stage 4: $1: Yosys read a file whose name is not plain: $file"
     # Yosys runs in the side directory. Every path is resolved before it is placed, so a name such as
     # modules/../rom.hex is the image it reads, not a module file.
     resolved="$file"
     [[ $file == /* ]] || resolved="$side/$file"
-    resolved="$(realpath -m -- "$resolved")"
+    [ "$(realpath -m -- "$resolved")" = "$(realpath -ms -- "$resolved")" ] \
+      || fail 2 "stage 4: $1 read $file through a symbolic link; an input must be the file it names"
+    resolved="$(realpath -ms -- "$resolved")"
     if [ "$(dirname "$resolved")" = "$side/modules" ] && grep -qxF -- "${resolved##*/}" "$side/modules.lst"; then
       continue  # a module file, compared at stage 2
     fi
@@ -502,10 +623,6 @@ stage_side() {  # <side>: stages 1 to 5 for one side
 
 # ---- stage 6: the name map ------------------------------------------------------------------------
 
-plain_name() {  # <map name>: the name without its optional leading backslash
-  printf '%s' "${1#\\}"
-}
-
 write_map_script() {  # check every row of the map and write the rename lines; anything else is refused
   # Rows are in scripts/proof_name_map.py's order, "<parent name> <path under the instance>",
   # the reverse of the design's prototype; the rename runs from the second column to the first.
@@ -519,8 +636,8 @@ write_map_script() {  # check every row of the map and write the rename lines; a
     [ "${#fields[@]}" -gt 0 ] || continue
     [ "${#fields[@]}" = 2 ] || fail 2 "$where: a row is two names, parent then child path"
     [[ ${fields[0]} =~ $MAP_NAME_RE && ${fields[1]} =~ $MAP_NAME_RE ]] || fail 2 "$where: not a name: $line"
-    parent="$(plain_name "${fields[0]}")"
-    child="$(plain_name "${fields[1]}")"
+    parent="${fields[0]}"
+    child="${fields[1]}"
     [[ $child == "$INSTANCE."* ]] || fail 2 "$where: $child is not inside $INSTANCE"
     [[ $parent != "$INSTANCE."* ]] || fail 2 "$where: the parent name $parent is inside $INSTANCE"
     [ -z "${seen[$parent]:-}" ] && [ -z "${seen[$child]:-}" ] || fail 2 "$where: a name appears twice in the map"
@@ -560,10 +677,16 @@ design -copy-from gate -as gate gate; script ../pair.ys"
 }
 
 solve() {  # <proof dir>: stage 9, under the timeout; what is left unproven is written to left.il
-  local dir="$WORK/$1" status=0 started="$SECONDS"
-  (cd "$dir" && timeout "$TIMEOUT" yosys -q -l solve.log -s ../solve.ys) > "$dir/solve.out" 2>&1 || status=$?
-  echo "stage 9: $1: the solver ran $((SECONDS - started)) s of the $TIMEOUT s it may take"
+  local dir="$WORK/$1" status=0 started="$SECONDS" ran
+  (cd "$dir" && timeout --kill-after="$KILL_AFTER" "$TIMEOUT" yosys -q -l solve.log -s ../solve.ys) \
+    > "$dir/solve.out" 2>&1 || status=$?
+  ran=$((SECONDS - started))
+  echo "stage 9: $1: the solver ran $ran s of the $TIMEOUT s it may take"
   [ "$status" != 124 ] || fail 1 "stage 9: $1: the solver did not finish in $TIMEOUT s"
+  # 137 is a KILL: the timeout's, after a solver ignored its TERM for KILL_AFTER s, or a crash before the limit.
+  if [ "$status" = 137 ] && [ "$ran" -ge "$TIMEOUT" ]; then
+    fail 1 "stage 9: $1: the solver did not finish in $TIMEOUT s and was killed $KILL_AFTER s later"
+  fi
   [ "$status" = 0 ] || fail 3 "stage 9: $1: the solver failed: $(first_error "$dir/solve.log")"
   need_file "$dir/left.il" "stage 9 ($1)"
 }
