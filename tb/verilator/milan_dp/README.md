@@ -109,7 +109,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #653 unbind order and Table 5.6 pair (the UNB section of obj_notify)](#the-653-unbind-order-and-table-56-pair-the-unb-section-of-obj_notify)** -- An unbind of each locked input, graded for the response-before-push order and the Table 5.6 pair, with its trace and its mutants
 - **[The #858 ENTITY available_index (the AIDX section of obj_notify)](#the-858-entity-available_index-the-aidx-section-of-obj_notify)** -- READ_DESCRIPTOR(ENTITY)'s available_index against the last ENTITY_AVAILABLE on the wire, through advertisements, a departure and a re-enable, with its four planted arms
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
-- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its twenty-eight planted defects and its make -j8 gate from a clean tree
+- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its thirty-five planted defects and its make -j8 gate from a clean tree
 - **[The answer windows at their seam (obj_qseam, obj_qseam8)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, the window digest a move compares, and fifty-three planted defects
 - **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, twenty-one plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
@@ -1202,6 +1202,7 @@ contract's registers or a datapath net its consumers read:
 | `[RX]` | an ADP frame reaches the adp ring whole; an AAF frame never reaches the mailbox; the datapath's drop count (`pp_rx_drops_w`, `PP_DIAG[15:8]`) reads 0, and a burst at the MAC past its tap's FIFO is counted there, each frame handed out or counted lost |
 | `[TX]` | a frame committed to the adp ring is held while the station MAC is unwritten and with its low half alone (#839's transmit gate, which holds the control lane in both placements), then leaves the MAC byte for byte once the bench writes both halves, as the platform's configure step does, its beats one a clock: the control lane's frame FIFO stores it whole ahead of the trunk (#1115) |
 | `[LINK]` | the effective link sets `LINK.UP`, its loss clears it, and its return sets it again |
+| `[CLA]` | at 1 Gb/s and at 100 Mb/s (the MAC's speed input and a MAC that takes beats at that line rate, with each frame's framing), the shape's AAF talker sending through `AAF_CTRL`'s diagnostic bypass (#1115): two maximum control frames are committed after a class A frame leaves; the MAC refuses once it has taken the first one's first beats, so that frame holds `adp_tx_mux` and the second fills the control lane's frame FIFO, which refuses its input, and a class A frame arrives during that refusal. Class A takes the boundary after the control frame in flight, its first beat within two of the MAC's ready clocks after that frame's last, and its wait from arrival is within the refusal left and one maximum control frame's line time. The MAC then refuses from the end of that class A frame until the second control frame is offered at `adp_tx_mux` and another class A frame arrives, and class A takes that contested boundary. The control frames' valid holds from the first beat to the last, a refused beat unchanged, and `A_TXARB_DIAG` reports no stall and no closed frame |
 | `[POL]` | for every talker of the shape, LICENCE bit s alone reaches ACTIVE, admitted and the stream gate every talker's emission reads as bit s alone; the CRF source's licence term reads the gate's top bit; a cleared LICENCE closes them all. The split's generate drives the two nets the processor drives in the all-fabric build, and the gate and every consumer after it are one RTL in both placements (#867) |
 | `[TAP]` | `u_tap` hands out ADP, AECP, ACMP and MAAP on 0x22F0, MSRP at 01-80-C2-00-00-0E and MVRP at 01-80-C2-00-00-21, each whole and counted; it refuses MSRP's and MVRP's EtherType at the other's group address, MSRP's at a unicast address, AAF and subtype 0xFD; a burst past its 4,096-byte FIFO filled to its last word counts each control frame it loses once and no refused frame or one-beat runt, and the count saturates at 255 |
 
@@ -1224,7 +1225,7 @@ starts long before the link.
 python3 tb/verilator/milan_dp/split_parallel.py --selftest
 ```
 
-`make split-mutants` runs `split_mutants.py`. It plants thirty-two defects
+`make split-mutants` runs `split_mutants.py`. It plants thirty-five defects
 into copies of the datapath's split branch and the #839 transmit gate on its
 control lane, `KL_mbx_cdc`, its window, `KL_ctrl_split` and the control lane's
 frame FIFO (`KL_ctl_tx_fifo`, cut through, #1115). Each is built through the leg's recipe and must fail on the
@@ -1237,7 +1238,10 @@ gate on the firmware's control lane: the lane taken past the gate, and the
 gate opened by the low half alone. Three hold the `EDIT` record's
 capture-source word, which the split registers (#927): the window raising
 req in the clock its fields load, the word registered a clock late, and the
-word encoded from the record's stream channel.
+word encoded from the record's stream channel. Two hold the `[CLA]` row
+(#1135): the frame FIFO pausing a clock once a refused beat is taken, every
+octet kept, which no other check of the leg fails, and `adp_tx_mux` ranking
+the control lane above class A.
 
 `make split-cdc` runs `split_cdc_check.py`. It elaborates `KL_mbx_cdc` with
 the primitives as blackboxes. Every flop's inputs, every output and every
@@ -1259,8 +1263,9 @@ firmware itself. The two-placement simulation below runs the
 firmware.
 
 `tb_split_top` brings the datapath's CSR window (its AXI4-Lite port) out for
-that simulation; the split leg writes only the station MAC through it, for
-the `[TX]` checks.
+that simulation; the split leg writes the station MAC through it, for the
+`[TX]` checks, and `AAF_CTRL`'s enable and diagnostic bypass for the `[CLA]`
+row, which sets them back after it.
 
 ## The answer windows at their seam (`obj_qseam`, `obj_qseam8`)
 

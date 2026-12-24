@@ -29,6 +29,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 import mutant_stage  # noqa: E402
+sys.path.insert(0, str(HERE.parent / "adp_tx"))
+import mutants as trunk  # noqa: E402  the frame FIFO's pause, as the trunk bench plants it
 RTL = HERE.parents[2] / "hdl"
 DP = RTL / "milan/milan_datapath.sv"
 CDC = RTL / "milan/mailbox/KL_mbx_cdc.sv"
@@ -37,7 +39,8 @@ CTLS = RTL / "milan/KL_ctrl_split.sv"
 CTXF = RTL / "milan/KL_ctl_tx_fifo.sv"
 VAR = {DP: "DP_SRC", CDC: "CDC_SRC", CDCW: "CDCW_SRC", CTLS: "CTLS_SRC", CTXF: "CTXF_SRC"}
 
-#: (name, the source, its line as tracked, the planted line, the label of the check that must fail)
+#: (name, the source, its line as tracked, the planted line, the label of the check that must fail); a row
+#: whose line is a tuple plants each of its anchors
 ARMS = (
     ("a class-D consumer on a G tie-off", DP,
      "    assign pp_cd_acmp_declaring_w     = i_ctl_pub_da_gate[ACMP_SRC_C-1:0];",
@@ -179,6 +182,21 @@ ARMS = (
      "    .FRAME_FIFO          (1),\n    .DROP_OVERSIZE_FRAME (1),",
      "    .FRAME_FIFO          (0),\n    .DROP_OVERSIZE_FRAME (0),",
      "[TX] ...its beats on consecutive cycles, stored whole ahead of the trunk (#1115)"),
+    # #1135: the frame FIFO pausing a clock once a refused beat is taken, every
+    # octet kept (the second review's plant), and the MAC boundary ranking the
+    # control lane above class A
+    ("the control lane's frame FIFO pausing on resuming a refused frame", CTXF,
+     (trunk.M_TOP, trunk.M_PORTS),
+     (trunk.M_TOP + trunk.PAUSE_LOGIC.format(pause="refused_q && m_tvalid && m_tready && !m_tlast"),
+      trunk.M_PAUSED),
+     "[CLA] 1 Gb/s: the control frame's valid holds from its first beat to its last, and its refused beat is "
+     "unchanged"),
+    ("the MAC boundary ranking the control lane above class A", DP,
+     "  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), "
+     ".TO_LOG2_P(19)) adp_tx_mux (",
+     "  adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), "
+     ".TO_LOG2_P(19)) adp_tx_mux (",
+     "[CLA] 100 Mb/s: class A takes the contested boundary, ahead of the control frame the FIFO held"),
     # the flip's version chain (#665): the placement must reach milan_csr's VERSION
     ("a split datapath whose CSR keeps the all-fabric VERSION", DP,
      "    .CTRL_SPLIT_P(CTRL_SPLIT_P)",
@@ -221,13 +239,16 @@ def main() -> int:
         print("ok   control: the tracked sources pass the split leg")
         for name, src, old, new, label in arms:
             text = src.read_text()
-            if text.count(old) != 1:
+            olds, news = (old, new) if isinstance(old, tuple) else ((old,), (new,))
+            if any(text.count(o) != 1 for o in olds):
                 print(f"FAIL {name}: its anchor is not in {src.name} once")
                 bad += 1
                 continue
+            for o, n in zip(olds, news):
+                text = text.replace(o, n)
             copy = work / name.replace(" ", "_").replace("'", "") / src.name
             copy.parent.mkdir(parents=True)
-            copy.write_text(text.replace(old, new))
+            copy.write_text(text)
             rc, out = build_and_run(copy.parent / "obj", {VAR[src]: copy})
             caught = rc > 0 and any(line.startswith(f"FAIL {label}") for line in out.splitlines())
             verdict = f"caught by {label}" if caught else f"rc {rc}, not caught by {label}"
