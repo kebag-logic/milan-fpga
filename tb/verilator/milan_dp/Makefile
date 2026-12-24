@@ -1171,7 +1171,7 @@ twin: build-twin
 # which none is left (TWIN_FABRIC_PLANTS)
 TWIN_PLANTS = byte-flip srp-plus-k missing-notification
 TWIN_CAPTURE_PLANTS = uncovered-field output-dest-mac-zero output-notice-dropped command-byte command-sequence \
-  response-sequence controller-available-repeats controller-available-destination table-10-3 received-join leave-all-declaration leave-all-omission mvrp-join-in mvrp-received-join \
+  response-sequence controller-available-repeats controller-available-destination controller-available-type table-10-3 received-join leave-all-declaration leave-all-omission mvrp-join-in mvrp-received-join \
   talker-failed-back
 # none at this head: processor 801ef228 (#893) fixed the owed fabric defects (#857, #858, #860) they planted
 TWIN_FABRIC_PLANTS =

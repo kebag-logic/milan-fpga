@@ -95,6 +95,8 @@ PLANT_WORDS = {
     "controller-available-repeats": "[DIFF] the split sent and the fabric did not: AECP command "
                                     "CONTROLLER_AVAILABLE to the second controller",
     "controller-available-destination": "AECP command CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-type": "[DIFF] the split sent and the fabric did not: AECP command command 0x0002 to "
+                                 "the second controller",
     "table-10-3": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 190 is not an Applicant's message: "
                   "from AN, Table 10-3's tx! sends New",
     "received-join": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: "
@@ -124,6 +126,7 @@ PLANTED_PROTOCOL = {"byte-flip": "ADP", "srp-plus-k": "MSRP", "missing-notificat
                     "command-byte": "AECP",
                     "command-sequence": "AECP", "response-sequence": "AECP",
                     "controller-available-repeats": "AECP", "controller-available-destination": "AECP",
+                    "controller-available-type": "AECP",
                     "table-10-3": "MSRP",
                     "received-join": "MSRP", "leave-all-declaration": "MSRP", "leave-all-omission": "MSRP",
                     "talker-failed-back": "MSRP", "mvrp-join-in": "MVRP", "mvrp-received-join": "MVRP"}

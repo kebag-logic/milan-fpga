@@ -17,8 +17,9 @@ Each plant names the grade or row it is the plant of:
   * command-sequence, response-sequence: the commands' sequence_id per controller (grade_commands);
   * controller-available-repeats, controller-available-destination: the CONTROLLER_AVAILABLE tail rule
     (twin_compare.controller_available_tail): the split's last command to the second controller sent twice
-    more a millisecond apart, each answered, which its own history refuses, and that command with its
-    destination MAC's last octet inverted, which is not the other half's command again;
+    more a millisecond apart, each answered, which its own history refuses, that command with its
+    destination MAC's last octet inverted, which is not the other half's command again, and that command
+    as another command type (controller-available-type), which the rule never excuses;
   * table-10-3, received-join: an MSRP attribute's trace against Table 10-3, and through a received MRPDU,
     against its Registrar (twin_mrp.py);
   * mvrp-join-in, mvrp-received-join: the same grade of an MVRP attribute, the split's VID 2 (#665);
@@ -217,6 +218,18 @@ def plant_controller_available_destination(fabric: dict, split: dict) -> dict:
     return planted(split, "controller-available-destination")
 
 
+def plant_controller_available_type(fabric: dict, split: dict) -> dict:
+    """The split's last CONTROLLER_AVAILABLE command to the second controller sent as ENTITY_AVAILABLE
+    (command_type 0x0002, frame byte 37): an unpaired trailing command of another type."""
+    del fabric
+    found = controller_available(split, SECOND)
+    if not found:
+        raise SystemExit("plant controller-available-type: no CONTROLLER_AVAILABLE command to the second "
+                         "controller")
+    set_byte(found[-1], 37, 0x02)
+    return planted(split, "controller-available-type")
+
+
 # ---- MSRP --------------------------------------------------------------------------
 
 
@@ -406,7 +419,8 @@ SPLIT_PLANTS: dict[str, Plant] = {
     "command-byte": plant_command_byte, "command-sequence": plant_command_sequence,
     "response-sequence": plant_response_sequence,
     "controller-available-repeats": plant_controller_available_repeats,
-    "controller-available-destination": plant_controller_available_destination, "table-10-3": plant_table_10_3,
+    "controller-available-destination": plant_controller_available_destination,
+    "controller-available-type": plant_controller_available_type, "table-10-3": plant_table_10_3,
     "received-join": plant_received_join, "leave-all-declaration": plant_leave_all_declaration,
     "leave-all-omission": plant_leave_all_omission, "talker-failed-back": plant_talker_failed_back,
     "mvrp-join-in": plant_mvrp_join_in, "mvrp-received-join": plant_mvrp_received_join,
