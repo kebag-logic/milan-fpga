@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Kebag Logic
+# SPDX-License-Identifier: CERN-OHL-W-2.0
+"""Write the fixture cases of scripts/move_proof.sh, and their README, from the case modules beside this file.
+
+    python3 -I scripts/proof_fixtures/make_move_fixtures.py scripts/proof_fixtures/move
+
+The directory must hold nothing but gate.sh (the fixture gate, written by hand), so a case removed from
+the modules cannot survive in the tree. scripts/move_proof_selftest.sh writes every case into a scratch
+directory and fails when it differs from the committed tree in a byte, a link or a file type.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import move_cases_circuit  # noqa: E402
+import move_cases_sources  # noqa: E402
+from move_fixture_spec import CHILD_FILES, NONE, WIRE, Case  # noqa: E402
+
+#: The one file of the fixture directory that is not written here.
+HAND_WRITTEN = "gate.sh"
+
+README_HEAD = """# Fixtures of scripts/move_proof.sh
+
+Each directory is one case: base/ and head/ are two checkouts, map is the name map, head/mutant/c.sv is \
+the control when there is one, and expect holds the exit status, a text the output must contain and extra \
+options. gate.sh stands in for syn/yosys/run.sh; each checkout links to it as gate. \
+scripts/move_proof_selftest.sh runs every case.
+
+Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules \
+beside it (move_cases_circuit.py and move_cases_sources.py); gate.sh is written by hand. To change a case, \
+change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a \
+directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when \
+the committed tree is not what the modules write.
+
+Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
+
+| Case | Exit | Must say | What it plants |
+|---|---|---|---|
+"""
+
+
+def all_cases() -> list[Case]:
+    """Every case of both modules, refused when two share a name."""
+    cases = move_cases_circuit.CASES + move_cases_sources.CASES
+    names = [case.name for case in cases]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise SystemExit(f"make_move_fixtures: case names used twice: {', '.join(repeated)}")
+    return cases
+
+
+def write_file(path: Path, text: str) -> None:
+    """Write one file, making its directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def write_checkout(root: Path, files: dict[str, str]) -> None:
+    """One side of a case: its rtl/ files and the link to the fixture gate."""
+    for name, text in files.items():
+        # Every file but the child keeps the tree's convention, `default_nettype none first and wire last:
+        # sv2v writes a directive into the module file that follows it, so only then are untouched files equal.
+        if name not in CHILD_FILES:
+            text = NONE + text + WIRE
+        write_file(root / "rtl" / name, text)
+    (root / "gate").symlink_to(Path("..") / ".." / HAND_WRITTEN)
+
+
+def expect_text(case: Case) -> str:
+    """The expect file the self-test reads: the purpose, the status, the text and any options."""
+    status, says = case.expect
+    lines = [f"# {case.purpose}", f"status {status}", f"says {says}"]
+    if case.args:
+        lines.append(f"args {case.args}")
+    return "\n".join(lines) + "\n"
+
+
+def write_case(directory: Path, case: Case) -> None:
+    """Every file of one case under its own directory."""
+    write_checkout(directory / "base", case.base)
+    write_checkout(directory / "head", case.head)
+    for relative, text in case.extra.items():
+        write_file(directory / relative, text)
+    if case.map_text is not None:
+        write_file(directory / "map", case.map_text)
+    if case.mutant is not None:
+        write_file(directory / "head" / "mutant" / "c.sv", case.mutant)
+    write_file(directory / "expect", expect_text(case))
+
+
+def readme_row(case: Case) -> str:
+    """One row of the README's table; a backtick in a purpose is set off as code."""
+    status, says = case.expect
+    purpose = case.purpose.replace("`", "")
+    return f"| `{case.name}` | {status} | `{says}` | {purpose} |\n"
+
+
+def main(arguments: list[str]) -> int:
+    """Write every case and the README into the one directory named on the command line."""
+    if len(arguments) != 1:
+        print("usage: make_move_fixtures.py DIRECTORY", file=sys.stderr)
+        return 2
+    out = Path(arguments[0])
+    present = sorted(path.name for path in out.iterdir()) if out.is_dir() else []
+    if present not in ([], [HAND_WRITTEN]):
+        print(f"make_move_fixtures: {out} must hold only {HAND_WRITTEN}; it holds {len(present)} entries",
+              file=sys.stderr)
+        return 2
+    cases = sorted(all_cases(), key=lambda case: case.name)
+    for case in cases:
+        write_case(out / case.name, case)
+    write_file(out / "README.md", README_HEAD + "".join(readme_row(case) for case in cases))
+    print(f"{len(cases)} cases written to {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
