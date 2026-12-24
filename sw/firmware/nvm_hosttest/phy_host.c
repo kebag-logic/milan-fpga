@@ -236,19 +236,29 @@ int main(void)
 	/* The resolution arms below grade a PHY whose register 4 still
 	 * advertises 10/100, as before the PHY init wrote it. */
 	registers[4] = 0x01e1;
-	/* Negotiated 100/10, full/half; no extended-status register on MII. */
+	/* Negotiated 100/10, full/half; no extended-status register on MII.
+	 * THE RATE FLOOR (#1135): a 10 Mb/s link is link down. */
 	registers[1] = 0x24;
 	for (i = 0; i < 4; ++i) {
 		static const uint16_t peer_modes[4] = {
 			0x101, 0x81, 0x41, 0x21
 		};
-		static const unsigned int expected[4] = {
-			11, 3, 9, 1
+		static const unsigned int expected[2] = {
+			11, 3
 		};
 
 		registers[5] = peer_modes[i];
 		now += 125000000u;
-		expect_poll(now, expected[i]);
+		if (i < 2u) {
+			expect_poll(now, expected[i]);
+		} else {
+			const unsigned int before = publishes;
+			int negotiated_10_is_link_down;
+
+			phy_link_tick(now);
+			negotiated_10_is_link_down = publishes > before && status_word == 0u;
+			assert(negotiated_10_is_link_down);
+		}
 	}
 	/* NAK after BMSR and BMCR succeed: 0xffff would falsely resolve 100FD. */
 	registers[5] = 0x101;
@@ -270,10 +280,21 @@ int main(void)
 	now += 125000000u;
 	expect_poll(now, 11);
 	assert(ups == up_before + 1u && downs == down_before + 1u);
-	/* Forced 100 full; incomplete negotiation; missing ACK; clock rewind. */
+	/* Forced 100 full, then 10 full and half, link down (THE RATE FLOOR);
+	 * incomplete negotiation; missing ACK; clock rewind. */
 	registers[0] = 0x2100;
 	now += 125000000u;
 	expect_poll(now, 11);
+	for (i = 0; i < 2u; ++i) {
+		registers[0] = i ? 0x0000 : 0x0100;
+		now += 125000000u;
+		phy_link_tick(now);
+		{
+			const int forced_10_is_link_down = status_word == 0u;
+
+			assert(forced_10_is_link_down);
+		}
+	}
 	registers[0] = 0x1000;
 	registers[1] = 4;
 	now += 125000000u;
@@ -285,38 +306,60 @@ int main(void)
 	registers[1] = 0x24;
 	registers[5] = 0x101;
 	expect_poll(1, 11);
-	/* #840: a PHY without 1000BASE-T full duplex ability (IEEE 802.3-2022
-	 * 22.2.4.2.16, 22.2.4.4.3), as the 10/100 PHY of an MII build, keeps its
-	 * own advertisement. Each is discovered afresh, is never written, and
-	 * links at 100BASE-TX full duplex as before the PHY init: first without
-	 * the extended-status register (its register 15 would claim the ability
-	 * if read), then with one lacking bit 15.13, whose register 15 the init
-	 * reads once per boot, so a later poll reads it only to resolve. */
+	/* THE RATE FLOOR (#1135): a PHY without 1000BASE-T full duplex ability
+	 * (IEEE 802.3-2022 22.2.4.2.16, 22.2.4.4.3), as the 10/100 PHY of an MII
+	 * build, advertises 100BASE-TX full duplex alone: register 4 written with
+	 * no 10BASE-T, 100BASE-TX half duplex or 100BASE-T4 and its selector and
+	 * pause bits as read, negotiation restarted once, register 9 never
+	 * written. Each is discovered afresh and links at 100BASE-TX full duplex:
+	 * first without the extended-status register (its register 15 would
+	 * claim the ability if read), then with one lacking bit 15.13, whose
+	 * register 15 the init reads once per boot, so a later poll reads it only
+	 * to resolve. A register 4 or 0 read not acknowledged writes nothing and
+	 * the next poll retries. */
 	for (i = 0; i < 2u; ++i) {
 		const unsigned int writes_before = writes;
 		const unsigned int restarts_before = restarts;
 		unsigned int ability_reads;
-		int not_written;
+		int alone;
+		int restarted;
+		unsigned int k;
 
 		registers[0] = 0x1000;
 		registers[1] = i ? 0x0124 : 0x0024;
-		registers[4] = 0x01e1;
+		registers[4] = 0x0de1;
 		registers[5] = 0x01e1;
 		registers[9] = 0x0300;
 		registers[10] = 0;
 		registers[15] = i ? 0x1000 : 0x3000;
 		rediscover(&now);
+		nak_register = i ? 0 : 4;
 		phy_link_tick(now);
-		not_written = writes == writes_before && restarts == restarts_before &&
-			registers[4] == 0x01e1 && registers[9] == 0x0300;
+		{
+			const int no_10_100_write_before_its_read = writes == writes_before;
+
+			assert(no_10_100_write_before_its_read);
+		}
+		nak_register = 32;
+		now += 125000000u;
+		phy_link_tick(now);
+		alone = last_write(4, writes_before) >= 0 && registers[9] == 0x0300;
+		for (k = writes_before; k < writes; ++k)
+			alone = alone && written_register[k] != 9u &&
+				(written_register[k] != 4u || written_value[k] == 0x0d01u);
+		restarted = restarts == restarts_before + 1u;
 		if (i) {
-			const int no_write_without_1000base_t_full_ability = not_written;
+			const int register_4_100_full_alone_without_1000base_t_full_ability = alone;
+			const int restarted_without_1000base_t_full_ability = restarted;
 
-			assert(no_write_without_1000base_t_full_ability);
+			assert(register_4_100_full_alone_without_1000base_t_full_ability);
+			assert(restarted_without_1000base_t_full_ability);
 		} else {
-			const int no_write_without_extended_status = not_written;
+			const int register_4_100_full_alone_without_extended_status = alone;
+			const int restarted_without_extended_status = restarted;
 
-			assert(no_write_without_extended_status);
+			assert(register_4_100_full_alone_without_extended_status);
+			assert(restarted_without_extended_status);
 		}
 		assert(status_word == 11u);
 		ability_reads = reads_of[15];

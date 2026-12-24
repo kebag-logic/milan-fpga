@@ -154,22 +154,51 @@ ADVERTISEMENT_MUTANTS = {
                              "\tif (bmsr >= 0)\n"
                              "\t\tphy_advertised = phy_advertise_gigabit_only((unsigned int)bmsr);\n",
                              "advertised_once"),
-    # a PHY without the extended-status register (IEEE 802.3-2022
-    # 22.2.4.2.16), the 10/100 PHY of an MII build, written all the same
-    "advertise-without-extended-status": ("\tif (!(bmsr & PHY_BMSR_EXTENDED))\n\t\treturn 1;\n",
-                                          "\t(void)bmsr;\n", "no_write_without_extended_status"),
+    # THE RATE FLOOR (#1135): a PHY without the extended-status register
+    # (IEEE 802.3-2022 22.2.4.2.16), the 10/100 PHY of an MII build, left
+    # with its own advertisement, 10BASE-T in it, as before the floor
+    "10-100-unwritten-without-extended-status": (
+        "\tif (!(bmsr & PHY_BMSR_EXTENDED))\n\t\treturn phy_advertise_100_full_only();\n",
+        "\tif (!(bmsr & PHY_BMSR_EXTENDED))\n\t\treturn 1;\n",
+        "register_4_100_full_alone_without_extended_status"),
     # a PHY whose register 15 lacks 1000BASE-T full duplex (22.2.4.4.3),
-    # written all the same
-    "advertise-without-1000base-t-full": ("\tif (!(extended & PHY_ESTATUS_1000_FULL))\n\t\treturn 1;\n",
-                                          "", "no_write_without_1000base_t_full_ability"),
-    # the ability gate on 1000BASE-T half duplex (bit 15.12), not full (15.13)
+    # left with its own advertisement
+    "10-100-unwritten-without-1000base-t-full": (
+        "\tif (!(extended & PHY_ESTATUS_1000_FULL))\n\t\treturn phy_advertise_100_full_only();\n",
+        "\tif (!(extended & PHY_ESTATUS_1000_FULL))\n\t\treturn 1;\n",
+        "register_4_100_full_alone_without_1000base_t_full_ability"),
+    # the ability gate on 1000BASE-T half duplex (bit 15.12), not full
+    # (15.13): that PHY's register 9 written as a gigabit PHY's
     "gate-on-1000base-t-half": ("#define PHY_ESTATUS_1000_FULL 0x2000u",
                                 "#define PHY_ESTATUS_1000_FULL 0x1000u",
-                                "no_write_without_1000base_t_full_ability"),
+                                "register_4_100_full_alone_without_1000base_t_full_ability"),
     # a 10/100 PHY's register 15 read again by the PHY init on every poll
-    "ability-reread-every-poll": ("\tif (!(extended & PHY_ESTATUS_1000_FULL))\n\t\treturn 1;\n",
-                                  "\tif (!(extended & PHY_ESTATUS_1000_FULL))\n\t\treturn 0;\n",
-                                  "ability_read_once"),
+    "ability-reread-every-poll": (
+        "\tif (!(extended & PHY_ESTATUS_1000_FULL))\n\t\treturn phy_advertise_100_full_only();\n",
+        "\tif (!(extended & PHY_ESTATUS_1000_FULL))\n\t\treturn phy_advertise_100_full_only() && 0;\n",
+        "ability_read_once"),
+    # the 10/100 init keeps 10BASE-T, 100BASE-TX half duplex and 100BASE-T4
+    "10-100-advertises-10base-t": (
+        "~(PHY_ANAR_BELOW_GIGABIT | PHY_ANAR_RESERVED)) |\n\t\t       PHY_ANAR_100_FULL);",
+        "~(PHY_ANAR_RESERVED)) |\n\t\t       PHY_ANAR_100_FULL);",
+        "register_4_100_full_alone_without_extended_status"),
+    # the 10/100 init without its auto-negotiation restart
+    "10-100-no-restart": (
+        "\tphy_mdio_write(0, ((unsigned int)control & ~(PHY_BMCR_RESET | PHY_BMCR_ISOLATE)) | PHY_BMCR_AN_ENABLE |\n"
+        "\t\t       PHY_BMCR_AN_RESTART);\n",
+        "\t(void)control;\n", "restarted_without_extended_status"),
+    # the 10/100 init writing from a read that was not acknowledged
+    "10-100-write-unread": ("\tif (advertisement < 0 || control < 0)\n\t\treturn 0;\n", "",
+                            "no_10_100_write_before_its_read"),
+    # a forced 10 Mb/s link published up, as before the floor
+    "forced-10-published": ("return speed ? 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u) : 0u;",
+                            "return 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u);",
+                            "forced_10_is_link_down"),
+    # a negotiated 10 Mb/s link published up, as before the floor
+    "negotiated-10-published": ("\treturn (common & 0x80u) ? 3u : 0u;\n",
+                                "\treturn (common & 0x80u) ? 3u : (common & 0x40u) ? 9u :"
+                                " (common & 0x20u) ? 1u : 0u;\n",
+                                "negotiated_10_is_link_down"),
     # register 4 never written
     "no-register-4-write": ("\tphy_mdio_write(4, (unsigned int)advertisement &\n"
                             "\t\t       ~(PHY_ANAR_BELOW_GIGABIT | PHY_ANAR_RESERVED));\n",

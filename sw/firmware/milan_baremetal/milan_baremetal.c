@@ -954,6 +954,8 @@ void milan_mac_link_status_write(uint32_t value);
  * Bit 14 is reserved and written as zero (Table 28-2). */
 #define PHY_ANAR_BELOW_GIGABIT 0x03e0u
 #define PHY_ANAR_RESERVED 0x4000u
+/* Table 28B-1: register 4 bit 8, 100BASE-TX full duplex. */
+#define PHY_ANAR_100_FULL 0x0100u
 /* Table 40-3: register 9 keeps its MASTER-SLAVE bits 12 to 10, advertises
  * 1000BASE-T full duplex in bit 9, and leaves half duplex (bit 8), the test
  * mode (bits 15 to 13) and the reserved bits 7 to 0 at zero. */
@@ -1031,16 +1033,37 @@ static void phy_mdio_write(unsigned int reg, unsigned int value)
 	milan_mac_phy_mdio_w_write(0);
 }
 
+/* THE RATE FLOOR (#1135): no AVB below 100 Mb/s
+ * (docs/limitations/LINK_RATE_FLOOR.md). The 10/100 PHY of an MII build,
+ * the Arty's, whose MAC runs at 10 and 100 Mb/s, advertises 100BASE-TX full
+ * duplex alone in register 4 (Table 28B-1), the pause bits and selector as
+ * read, then restarts auto-negotiation as the gigabit init does
+ * (28.2.4.1.3); register 9 is not its own. Returns 0, so the next poll
+ * retries, when a read is not acknowledged. */
+static int phy_advertise_100_full_only(void)
+{
+	const int advertisement = phy_mdio_read(4);
+	const int control = phy_mdio_read(0);
+
+	if (advertisement < 0 || control < 0)
+		return 0;
+	phy_mdio_write(4, ((unsigned int)advertisement & ~(PHY_ANAR_BELOW_GIGABIT | PHY_ANAR_RESERVED)) |
+		       PHY_ANAR_100_FULL);
+	phy_mdio_write(0, ((unsigned int)control & ~(PHY_BMCR_RESET | PHY_BMCR_ISOLATE)) | PHY_BMCR_AN_ENABLE |
+		       PHY_BMCR_AN_RESTART);
+	return 1;
+}
+
 /* The PHY init (#840). The MAC runs at 1 Gb/s only, so the PHY advertises
  * 1000BASE-T full duplex alone (IEEE 802.3-2022 28.2.4.1.3, Table 40-3)
  * and then restarts auto-negotiation (22.2.4.1.7), as 28.2.4.1.3 asks
  * after a change. A partner without 1000BASE-T then gets no link, published
  * as down, rather than a 100 Mb/s link on which the MAC stays silent.
  * A PHY without 1000BASE-T full duplex ability (22.2.4.2.16, 22.2.4.4.3) is
- * the 10/100 PHY of an MII build, whose MAC runs 10 and 100 Mb/s: it keeps
- * its own advertisement and is not written. `bmsr` is the poll's own status
- * read, so a latched link loss (22.2.4.2.13) stays the poll's to publish.
- * Returns 0, so the next poll retries, when a read is not acknowledged. */
+ * the 10/100 PHY of an MII build: THE RATE FLOOR's init above. `bmsr` is the
+ * poll's own status read, so a latched link loss (22.2.4.2.13) stays the
+ * poll's to publish. Returns 0, so the next poll retries, when a read is not
+ * acknowledged. */
 static int phy_advertise_gigabit_only(unsigned int bmsr)
 {
 	int extended;
@@ -1049,12 +1072,12 @@ static int phy_advertise_gigabit_only(unsigned int bmsr)
 	int control;
 
 	if (!(bmsr & PHY_BMSR_EXTENDED))
-		return 1;
+		return phy_advertise_100_full_only();
 	extended = phy_mdio_read(15);
 	if (extended < 0)
 		return 0;
 	if (!(extended & PHY_ESTATUS_1000_FULL))
-		return 1;
+		return phy_advertise_100_full_only();
 	advertisement = phy_mdio_read(4);
 	gigabit = phy_mdio_read(9);
 	control = phy_mdio_read(0);
@@ -1071,7 +1094,8 @@ static int phy_advertise_gigabit_only(unsigned int bmsr)
 }
 
 /* Standard Clause-22 negotiation registers serve both board PHY families.
- * Return only a resolved common mode; incomplete negotiation stays down. */
+ * Return only a resolved common mode; incomplete negotiation stays down, and
+ * so does a 10 Mb/s link, forced or negotiated (THE RATE FLOOR, #1135). */
 static uint32_t phy_resolved_status(unsigned int bmsr)
 {
 	int control = phy_mdio_read(0);
@@ -1084,7 +1108,7 @@ static uint32_t phy_resolved_status(unsigned int bmsr)
 	if (!(control & PHY_BMCR_AN_ENABLE)) {
 		unsigned int speed = (control & 0x40u) ? 2u :
 				     ((control & 0x2000u) ? 1u : 0u);
-		return 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u);
+		return speed ? 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u) : 0u;
 	}
 	if (!(bmsr & PHY_BMSR_AN_DONE))
 		return 0;
@@ -1112,11 +1136,7 @@ static uint32_t phy_resolved_status(unsigned int bmsr)
 	common = (unsigned int)local & (unsigned int)peer;
 	if (common & 0x100u)
 		return 11u;
-	if (common & 0x80u)
-		return 3u;
-	if (common & 0x40u)
-		return 9u;
-	return (common & 0x20u) ? 1u : 0u;
+	return (common & 0x80u) ? 3u : 0u;
 }
 
 static void phy_link_tick(uint64_t now)

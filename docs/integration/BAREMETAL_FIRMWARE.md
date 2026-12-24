@@ -2193,8 +2193,10 @@ That write clears reset and isolate.
 An unacknowledged read of registers 15, 4, 9 or 0 writes nothing; the next poll retries.
 The AX7101 MAC runs at 1 Gb/s only, so a partner without 1000BASE-T gets no link.
 MAC_STATUS then reports the link down, instead of a silent 100 Mb/s link.
-A PHY without that ability is never written and keeps its own advertisement.
-That is the retired Arty's 10/100 PHY, whose MII MAC runs 10 and 100 Mb/s.
+A PHY without that ability is the retired Arty's 10/100 PHY, whose MII MAC runs 10 and 100 Mb/s.
+No AVB runs below 100 Mb/s ([#1135](https://github.com/kebag-logic/milan-fpga/issues/1135), [the link-rate floor](../limitations/LINK_RATE_FLOOR.md)).
+So that PHY's register 4 is written with 100BASE-TX full duplex alone below 1000 Mb/s, the selector and pause bits kept, and auto-negotiation restarted; register 9 is not written.
+A 10 Mb/s link, forced or negotiated, is published as link down.
 The [stricter readings page](../reference/STRICTER_READINGS.md#link-speed) records this choice.
 The poll runs on every boot path that passed the CSR identity check ([#70](https://github.com/kebag-logic/milan-fpga/issues/70)).
 `nvm_boot()` arms it before its shape check, so the persistence-disabled path publishes the link too.
@@ -2206,8 +2208,9 @@ Two gigabit arms start the selector, pause, MASTER-SLAVE, power-down and loopbac
 Forcing or dropping any of those twelve bits fails.
 The init's other pass-through bits are unmodified by construction and not graded: register 4 bits 15, 13 and 12, and register 0 bits 13 and 8 to 0.
 The peer refuses registers 15, 9, 4 and 0 in turn, and each refusal must leave no write.
-The host driver grades each property by name, and fifty-one planted mutants each fail one.
-Two PHYs without 1000BASE-T full duplex ability are discovered afresh and must stay unwritten.
+The host driver grades each property by name, and fifty-six planted mutants each fail one.
+Two PHYs without 1000BASE-T full duplex ability are discovered afresh and must be written with 100BASE-TX full duplex alone and restarted once.
+A refused read of register 4 or 0 there must leave no write, and a 10 Mb/s link, forced or negotiated, must be link down.
 The one with register 15 must have it read once per boot, not on every poll.
 A gigabit PHY with auto-negotiation disabled must have it enabled by the restart.
 The link-status CSR feeds MAC_STATUS and the existing fabric consumers.
