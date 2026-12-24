@@ -2773,6 +2773,7 @@ TEST_F(Core, ALocalIdentifyToggleNotifiesEveryRegisteredController)
     auto notices=[this](unsigned value){
         std::vector<uint64_t> to;
         for(auto &f:sent){
+            if(get(f.second,0,6)==AECP_IDENTIFY_MAC)continue; // a press's identification notifications, tested below
             if(get(f.second,36,2)!=0x8018u||get(f.second,38,2)!=26u||f.second[42]!=value)return std::vector<uint64_t>{};
             to.push_back(get(f.second,26,8));
         }
@@ -2828,6 +2829,15 @@ TEST_F(Core, ALocalIdentifyChangeThatNeverAppliesReleasesTheCore)
     EXPECT_FALSE(a.identify_timer.armed);
     EXPECT_TRUE(sent.empty())<<"a failed press sends no unsolicited frames";
     EXPECT_EQ(ask(25,target(26,0))[42],0u)<<"GET_CONTROL answers while the face is still unavailable";
+
+#ifdef CTRL_IDENTIFY_BUTTON
+    for(unsigned interval:{AECP_IDENTIFY_COPY_MS,AECP_IDENTIFY_REPEAT_MS}){
+        sent.clear();
+        ms+=interval;
+        drain();
+        EXPECT_TRUE(sent.empty())<<"a press that never applied starts no identification copies";
+    }
+#endif
 
     // The timer port must retain whichever of the lock and the local apply is due first.
     ON_CALL(mock,Applied).WillByDefault(Return(true));
@@ -2903,6 +2913,102 @@ TEST_F(Core, TheIdentifyExpiresAtItsAdvertisedResetTime)
     ask(24,on,AECP_IN_PROGRESS);
     EXPECT_FALSE(a.identify_timer.armed)<<"a change that waits undone arms no expiry";
 }
+
+#ifdef CTRL_IDENTIFY_BUTTON
+// A press that sets IDENTIFY starts its identification notifications (IEEE 1722.1-2021 7.4.39, 7.5.1; Milan v1.2
+// 5.4.5.4): AEM unsolicited IDENTIFY_NOTIFICATION responses to the Identification Notifications address (Table B.1)
+// with the controller_entity_id of Table 7-180, the pressed IDENTIFY control as their descriptor, on every interface,
+// after the press's SET_CONTROL notices. txIdentify sends three copies 150 ms apart with one identifySequenceID, which
+// starts at 0 and counts up by one for each three, and the next three follow 1 s after the last (Figure 7-142), each
+// copy at the platform's timer. Once IDENTIFY clears, by a press or a controller, the three under way end and no more
+// start; a controller's SET_CONTROL is no press and starts none.
+TEST_F(Core, APressThatSetsIdentifySendsIdentifyNotifications)
+{
+    std::vector<uint32_t> timers;
+    ON_CALL(mock,Timer).WillByDefault([&](bool on,uint32_t at){if(on)timers.push_back(at);});
+    register_controller(CTLR);
+    //! the sequence_ids of the identification notifications sent since `sent` was cleared, each frame checked
+    auto notes=[&]{
+        std::vector<unsigned> ids;
+        for(auto &[i,f]:sent){
+            if(get(f,0,6)!=0x91e0f0010001ull)continue;
+            EXPECT_EQ(f.size(),42u)<<"an IDENTIFY_NOTIFICATION carries a descriptor_type and index (Figure 7-61)";
+            EXPECT_EQ(get(f,6,6),a.cfg.mac[i])<<"each interface sends its own copy";
+            EXPECT_EQ(f[15],1u)<<"an AEM_RESPONSE";
+            EXPECT_EQ(get(f,16,2),16u)<<"SUCCESS, control_data_length 16";
+            EXPECT_EQ(get(f,18,8),a.cfg.entity_id)<<"the entity's target_entity_id";
+            EXPECT_EQ(get(f,26,8),0x90e0f0fffe010001ull)<<"the controller_entity_id of Table 7-180";
+            EXPECT_EQ(get(f,36,2),0x8026u)<<"u set, IDENTIFY_NOTIFICATION";
+            EXPECT_EQ(get(f,38,2),26u)<<"descriptor_type CONTROL";
+            EXPECT_EQ(get(f,40,2),0u)<<"the pressed IDENTIFY control's index";
+            ids.push_back(unsigned(get(f,34,2)));
+        }
+        return ids;
+    };
+    auto at=[&](uint32_t t){ms=t;sent.clear();drain();return notes();};
+    auto copy=[&](unsigned id){return std::vector<unsigned>(a.cfg.interfaces,id);};
+    const std::vector<unsigned> none;
+    ms=1000;sent.clear();timers.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(notes(),copy(0))<<"the press sends a first copy on every interface, identifySequenceID 0";
+    ASSERT_FALSE(sent.empty());
+    EXPECT_EQ(get(sent.front().second,36,2),0x8018u)<<"after the press's SET_CONTROL notices";
+    EXPECT_TRUE(std::find(timers.begin(),timers.end(),1150u)!=timers.end())
+        <<"the platform's timer is asked for the next copy";
+    a.locked=true;a.lock_deadline=1130;
+    drain();EXPECT_EQ(timers.back(),1130u)<<"an earlier lock expiry precedes the next identification copy";
+    a.locked=false;
+    EXPECT_EQ(at(1149),none)<<"no copy before 150 ms";
+    EXPECT_EQ(at(1150),copy(0))<<"three copies 150 ms apart share identifySequenceID";
+    EXPECT_EQ(at(1300),copy(0))<<"three copies 150 ms apart share identifySequenceID";
+    EXPECT_EQ(at(1450),none)<<"three copies, then 1 s";
+    ASSERT_TRUE(aecp_identify_toggle(&a,0));
+    ON_CALL(mock,Applied).WillByDefault(Return(false));
+    EXPECT_EQ(at(1450+AECP_WAIT_MS),none);
+    EXPECT_EQ(a.identify,255u)<<"the timed-out clear restores the value that started this series";
+    EXPECT_TRUE(sent.empty())<<"the failed clear sends no unsolicited SET_CONTROL";
+    ON_CALL(mock,Applied).WillByDefault(Return(true));
+    EXPECT_EQ(at(2299),none)<<"three copies, then 1 s";
+    EXPECT_EQ(at(2300),copy(1))<<"a failed clear preserves the next group and its incremented identifySequenceID";
+    sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(notes(),none)<<"a press that clears IDENTIFY sends none";
+    EXPECT_EQ(at(2450),copy(1))<<"the three under way end, as txIdentify sends three";
+    EXPECT_EQ(at(2600),copy(1))<<"the three under way end, as txIdentify sends three";
+    EXPECT_EQ(at(3600),none)<<"no more start once IDENTIFY clears";
+    EXPECT_EQ(at(9000),none)<<"no more start once IDENTIFY clears";
+    auto on=target(26,0,5);on[4]=255;auto off=on;off[4]=0;
+    ask(24,on);EXPECT_EQ(at(12000),none)<<"a controller's SET_CONTROL is no press";
+    ask(24,off);ms=13000;sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(notes(),copy(2))<<"identifySequenceID counts on from power up";
+    at(13150);at(13300);ms=13500;ask(24,off);
+    EXPECT_EQ(at(14300),none)<<"a controller clearing IDENTIFY ends them";
+}
+#else
+// Without an identify button (every FPGA image) a toggle still sets and clears IDENTIFY with its SET_CONTROL notices,
+// but sends no IDENTIFY_NOTIFICATION and asks the platform's timer for no copy.
+TEST_F(Core, WithoutAButtonAToggleSendsNoIdentifyNotifications)
+{
+    std::vector<uint32_t> timers;
+    ON_CALL(mock,Timer).WillByDefault([&](bool on,uint32_t at){if(on)timers.push_back(at);});
+    register_controller(CTLR);
+    auto notes=[&]{
+        unsigned n=0;
+        for(auto &[i,f]:sent)n+=get(f,0,6)==AECP_IDENTIFY_MAC;
+        return n;
+    };
+    ms=1000;sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(desc(26).value[108],255u)<<"the toggle sets IDENTIFY";
+    ASSERT_FALSE(sent.empty())<<"the toggle's SET_CONTROL notices";
+    EXPECT_EQ(notes(),0u)<<"no IDENTIFY_NOTIFICATION without a button";
+    for(uint32_t t:{1150u,1300u,2300u,5000u}){
+        ms=t;sent.clear();drain();
+        EXPECT_EQ(notes(),0u)<<"none later either";
+    }
+    EXPECT_TRUE(std::find(timers.begin(),timers.end(),1150u)==timers.end())<<"no copy's timer";
+    ms=6000;sent.clear();ASSERT_TRUE(aecp_identify_toggle(&a,0));drain();
+    EXPECT_EQ(desc(26).value[108],0u)<<"the toggle clears IDENTIFY";
+    EXPECT_EQ(notes(),0u);
+}
+#endif
 
 TEST_F(Core, ChangedScalarValuesAndDamagedLists)
 {

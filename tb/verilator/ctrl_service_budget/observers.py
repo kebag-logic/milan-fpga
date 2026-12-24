@@ -18,6 +18,15 @@ from pathlib import Path
 OBSERVED = {'VexiiRiscv': ('vexiis_0_logic_core', 'WhiteboxerPlugin_logic_commits_ports_0_valid'),
             'KL_mbx_rx': ('u_rx', 'commit_w'), 'KL_mbx_evt': ('u_evt', 'wr_en_o'),
             'RegFileMem': ('integer_RegFilePlugin_logic_regfile_fpga', 'asMem_ram')}
+#: Under the product's glue (chi_glue), KL_mbx inside KL_chi_top, as its u_mbx, whose host port the testbench reads
+#: there (host_lines), since that glue drives no host pad.
+PRODUCT_OBSERVED = {'KL_mbx': ('u_mbx', 'host_req_i')}
+#: KL_mbx's host port as the testbench reads it (sim_main.cpp's host_ accessors): accessor, C++ type, the mbx pad
+#: the harness's own hookup drives from it (split_soc.StimulusMailbox), and KL_mbx's own port.
+HOST_PORT = (('host_req', 'bool', 'mbx_host_req', 'host_req_i'), ('host_we', 'bool', 'mbx_host_we', 'host_we_i'),
+             ('host_addr', 'unsigned', 'mbx_host_addr', 'host_addr_i'),
+             ('host_wdata', 'std::uint32_t', 'mbx_host_wdata', 'host_wdata_i'),
+             ('host_ack', 'bool', 'mbx_host_ack', 'host_ack_o'))
 #: The entries whose expiry the testbench reports with the participant that owns it: the MRP timers' callbacks
 #: (mrpdu_grade.TIMERS).
 OWNED_ENTRIES = ('on_join_timer', 'on_pt_timer', 'on_la_timer')
@@ -40,8 +49,9 @@ def owner_lines(entries: tuple[str, ...], table: dict[str, int], paths: dict[str
             f'inline std::uint32_t reg(const Vsim& dut, unsigned n) {{ return {path}->{prefix}asMem_ram[n]; }}']
 
 
-def member_paths(native: Path) -> dict[str, tuple[str, str]]:
-    """Each observed module's C++ path from the root, and the prefix of its variables there.
+def member_paths(native: Path, observed: dict[str, tuple[str, str]] = OBSERVED) -> dict[str, tuple[str, str]]:
+    """Each observed module's (`observed`, by default OBSERVED) C++ path from the root, and the prefix of its
+    variables there.
 
     Verilator keeps a module as its own class or inlines it into its parent,
     whose members then carry the instance path (KL_mbx__DOT__u_rx__DOT__x);
@@ -63,7 +73,7 @@ def member_paths(native: Path) -> dict[str, tuple[str, str]]:
                 paths[target] = f'{paths[cls]}->{name}'
                 frontier.append(target)
     found: dict[str, tuple[str, str]] = {}
-    for module, (instance, var) in OBSERVED.items():
+    for module, (instance, var) in observed.items():
         cls = 'Vsim_' + module
         if cls in paths and re.search(rf'\b{var};', members[cls]):
             found[module] = (paths[cls], '')
@@ -74,3 +84,24 @@ def member_paths(native: Path) -> dict[str, tuple[str, str]]:
             raise RuntimeError(f'observed module {module} is not reachable once from the root: {hits}')
         found[module] = (paths[hits[0][0]], hits[0][1])
     return found
+
+
+def observed(spec: dict) -> dict[str, tuple[str, str]]:
+    """The modules a build's testbench observes: OBSERVED, and PRODUCT_OBSERVED under the product's glue."""
+    return {**OBSERVED, **(PRODUCT_OBSERVED if spec.get('glue') == 'product' else {})}
+
+
+def observe_files(here: Path, spec: dict) -> list[Path]:
+    """The observers' Verilator configuration in `here`: observe.vlt, and under the product's glue
+    observe_product.vlt, KL_mbx's host port inside KL_chi_top."""
+    return [here / 'observe.vlt', *([here / 'observe_product.vlt'] if spec.get('glue') == 'product' else [])]
+
+
+def host_lines(spec: dict, paths: dict[str, tuple[str, str]]) -> list[str]:
+    """The host port's accessors: the mbx pads under the harness's own hookup; KL_mbx's own ports, inside
+    KL_chi_top, under the product's (chi_glue), which drives no host pad."""
+    if spec.get('glue') != 'product':
+        return [f'inline {ctype} {name}(const Vsim& dut) {{ return dut.{pad}; }}' for name, ctype, pad, _ in HOST_PORT]
+    path, prefix = paths['KL_mbx']
+    return [f'inline {ctype} {name}(const Vsim& dut) {{ return {path}->{prefix}{port}; }}'
+            for name, ctype, _, port in HOST_PORT]

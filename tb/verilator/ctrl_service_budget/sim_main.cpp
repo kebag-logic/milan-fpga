@@ -230,10 +230,10 @@ private:
     struct Sent { unsigned interface; std::vector<std::uint8_t> bytes; };
 
     void host_sample(Vsim& dut) {
-        if (dut.mbx_host_req) host_req_at_ = sys_;
-        if (!dut.mbx_host_ack) return;
+        if (host_req(dut)) host_req_at_ = sys_;
+        if (!host_ack(dut)) return;
         host_.add(sys_ - host_req_at_);
-        const unsigned word = dut.mbx_host_addr;
+        const unsigned word = host_addr(dut);
         if (host_we_) {
             if (word == filter_en_word && host_wdata_) filter_open_ = true;
             for (unsigned ch = 0; ch < n_ch; ++ch)
@@ -825,7 +825,7 @@ private:
 public:
     // The host port's request fields, latched the cycle they are presented.
     void latch_host(const Vsim& dut) {
-        if (dut.mbx_host_req) { host_we_ = dut.mbx_host_we; host_wdata_ = dut.mbx_host_wdata; }
+        if (host_req(dut)) { host_we_ = host_we(dut); host_wdata_ = host_wdata(dut); }
     }
 };
 
