@@ -33,10 +33,11 @@
 //                for one, and among ADP, ACMP, AECP and MAAP a record
 //                committed after another never leaves before it, so an ACMP
 //                response leaves before the AECP notification committed
-//                after it. The cost is theirs: a record of theirs also waits
-//                for the SRP records committed while it waits, at most what
-//                the SRP ring holds at a time and what MRP's timers commit
-//                (the per-rate egress allowance, #1121).
+//                after it. The other channels pay for it: their records also
+//                wait for the SRP records committed while they wait. MRP's
+//                timers bound how many, not the SRP ring's depth, since a
+//                ring refilled as it drains would hold the others off (the
+//                per-rate egress bound is #1121's).
 //---------------------------------------------------------------------------//
 
 `default_nettype none
@@ -135,8 +136,9 @@ module KL_mbx_tx
     rd_ch_o   = ch_r;
     rd_addr_o = '0;
     unique case (st_r)
-      SCAN_S: begin
-        rd_en_o   = scan_rd_w;
+      // the last step only compares: no channel to index, the defaults stay
+      SCAN_S: if (scan_rd_w) begin
+        rd_en_o   = 1'b1;
         rd_ch_o   = scan_ch_w;
         rd_addr_o = MBX_RING_AW_C'((tail_r[scan_ch_w] + 16'd1) & (16'(MBX_CH_TX_WORDS_TBL_C[scan_ch_w]) - 16'd1));
       end
