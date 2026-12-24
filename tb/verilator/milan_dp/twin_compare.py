@@ -28,8 +28,9 @@ and compares them by #665's two-placement comparison contract:
     802.1Q-2018 10.7.4), each MSRP and MVRP attribute's events as an Applicant's (Table 10-3), and
     MVRP's VID 2 (Milan v1.2 4.3.2, 4.4.1), which is not compared across the halves.
 
-An ADP or MAAP frame one half sent past the other's last is not a difference when the other half's
-next one was not yet due at the run's end (its bound, TAIL_MS).
+An ADP or MAAP frame, or a CONTROLLER_AVAILABLE command to one controller, that one half sent past the
+other's last is not a difference when the other half's next one was not yet due at the run's end (its
+bound, TAIL_MS).
 
   twin_compare.py FABRIC.json SPLIT.json [--report OUT.json] [--report-only]
       every finding as "[DIFF] ...", "[SEQ] ...", "[MRP] ...", "[MVRP] ..." or "[TIME] ...", exit 1 on any
@@ -61,8 +62,12 @@ import twin_mrp
 from twin_plants import CAPTURE_PLANTS
 
 #: a periodic frame's latest next departure, for the tail rule: ADP's advertise period and largest
-#: delay (Milan v1.2 Table 5.50), MAAP's announce interval and its variation (IEEE 1722-2016 Table B.8)
-TAIL_MS = {"ADP": 5000 + 4000, "MAAP": 30000 + 2000}
+#: delay (Milan v1.2 Table 5.50), MAAP's announce interval and its variation (IEEE 1722-2016 Table B.8),
+#: and the next CONTROLLER_AVAILABLE to a controller: the monitor's largest draw (Milan v1.2 5.4.5.3,
+#: 30 to 60 s) from the last one's response, which comes within its 250 ms timeout and one retry. A later
+#: command from that controller draws again, so the next one only comes later (#1115: a frame's timing
+#: moves the free-running draw, and the second controller's next one fell past the run's end)
+TAIL_MS = {"ADP": 5000 + 4000, "MAAP": 30000 + 2000, "CONTROLLER_AVAILABLE": 60000 + 2 * 250}
 
 #: each plant's words, which its refusal against the all-fabric capture must carry
 PLANT_WORDS = {
@@ -87,7 +92,7 @@ PLANT_WORDS = {
                              "stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the "
                              "split's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, "
                              "{Domain value 06030002} x1, {none} x3]",
-    "leave-all-omission": "[MRP] split MSRP Domain value 06030002: nothing at ms 27510 (a LeaveAll) is not an "
+    "leave-all-omission": "[MRP] split MSRP Domain value 06030002: nothing at ms 27512 (a LeaveAll) is not an "
                           "Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt",
     "talker-failed-back": "MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise "
                           "stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the "
@@ -139,8 +144,10 @@ def raw_ordering(proto: str) -> Ordering:
 
 
 def compare_ordered(proto: str, fab: list[Sent], spl: list[Sent], run_ms: int,
-                    order: Ordering) -> tuple[list[str], list[str]]:
-    """Pair the two sequences in order by key, then compare each pair's bytes; findings and notes."""
+                    order: Ordering, tail: str | None = None) -> tuple[list[str], list[str]]:
+    """Pair the two sequences in order by key, then compare each pair's bytes; findings and notes. The
+    tail rule takes TAIL_MS[tail], the protocol's own by default."""
+    tail = tail or proto
     findings: list[str] = []
     notes: list[str] = []
     matcher = difflib.SequenceMatcher(None, [order.key(x) for x in fab], [order.key(x) for x in spl],
@@ -155,10 +162,10 @@ def compare_ordered(proto: str, fab: list[Sent], spl: list[Sent], run_ms: int,
                                     f"split {b[at:at + 8].hex()}): {describe(proto, fab[i])}")
             continue
         last = i2 == len(fab) and j2 == len(spl)
-        if last and j1 == j2 and tail_allowed(proto, fab[i1:i2], spl, run_ms):
-            notes.append(f"[TAIL] {proto}: the fabric's last {i2 - i1} frame(s), the split's next not yet due")
-        elif last and i1 == i2 and tail_allowed(proto, spl[j1:j2], fab, run_ms):
-            notes.append(f"[TAIL] {proto}: the split's last {j2 - j1} frame(s), the fabric's next not yet due")
+        if last and j1 == j2 and tail_allowed(tail, fab[i1:i2], spl, run_ms):
+            notes.append(f"[TAIL] {tail}: the fabric's last {i2 - i1} frame(s), the split's next not yet due")
+        elif last and i1 == i2 and tail_allowed(tail, spl[j1:j2], fab, run_ms):
+            notes.append(f"[TAIL] {tail}: the split's last {j2 - j1} frame(s), the fabric's next not yet due")
         else:
             findings += [f"[DIFF] the fabric sent and the split did not: {describe(proto, x)}" for x in fab[i1:i2]]
             findings += [f"[DIFF] the split sent and the fabric did not: {describe(proto, x)}" for x in spl[j1:j2]]
@@ -202,7 +209,7 @@ def compare_aecp(fab: list[Sent], spl: list[Sent], run_ms: int) -> tuple[list[st
     for entity in sorted({recipient(x) for x in fab + spl if role(x) == "command"}):
         d, n = compare_ordered("AECP", [x for x in fab if role(x) == "command" and recipient(x) == entity],
                                [x for x in spl if role(x) == "command" and recipient(x) == entity], run_ms,
-                               COMMANDS)
+                               COMMANDS, tail="CONTROLLER_AVAILABLE")
         findings += d
         notes += n
     return findings, notes

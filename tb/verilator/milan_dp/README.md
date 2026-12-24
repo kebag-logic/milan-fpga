@@ -1298,7 +1298,11 @@ amend it.
 
 The split half's millisecond is one `KL_mbx` tick. The bench services the
 loop until it owes nothing, so the firmware is never late against its own
-clock. The two clocks are never compared.
+clock. The two clocks are never compared. A tick runs only as many datapath
+cycles as that service takes, and ends once the MAC is idle. So a frame held
+whole in the trunk's frame FIFO, or waiting out the gasket's gap, leaves in a
+later tick: the split's times are the loop's, not the RTL's (#1115 moved the
+first LeaveAll from 27510 to 27512 with the frames' bytes unchanged).
 
 ### The stimulus
 
@@ -1346,7 +1350,10 @@ item 6).
 Frames are compared as the wire carries them: one shorter than 60 bytes is
 padded with zeros to 60, as the SoC's MAC pads it (`LiteEthMACCore`
 `with_padding`, `milan_soc.py`). An ADP or MAAP frame one half sent after the
-other's last is not a difference while the other's next was not yet due.
+other's last is not a difference while the other's next was not yet due. The
+same holds for a CONTROLLER_AVAILABLE command to one controller: the next one
+comes 30 to 60 s after the last one's response (Milan v1.2 5.4.5.3), and the
+draw follows each half's own frame timing (#1115).
 
 [`twin_decode.py`](twin_decode.py) reads the captures, and
 [`twin_grades.py`](twin_grades.py) grades each half on its own:
@@ -1528,7 +1535,7 @@ or moved the traces of, the owed fabric defects #893's pin fixed.
 | `received-join` | a peer's Domain JoinIn received at 30500 ms, so the Registrar goes IN | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing` |
 | `leave-all-declaration` | the split's Domain withdrawn after 30 s by a legal trace (Lv, then Mt) | `MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the split's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x1, {none} x3]` |
 | `talker-failed-back` | the split's Talker declared as Talker Failed again, as before #895: each Talker Advertise vector re-encoded in place as Talker Failed of the same StreamID and events, code 2 | `MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the split's [{Talker Failed stream_id 024b4c4b4c010000; Domain value 06030002} x1` |
-| `leave-all-omission` | the split's first MSRP LeaveAll frame after 20 s carrying the declared Domain, sent without the Domain's vector (its LeaveAll kept) | `[MRP] split MSRP Domain value 06030002: nothing at ms 27510 (a LeaveAll) is not an Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt` |
+| `leave-all-omission` | the split's first MSRP LeaveAll frame after 20 s carrying the declared Domain, sent without the Domain's vector (its LeaveAll kept) | `[MRP] split MSRP Domain value 06030002: nothing at ms 27512 (a LeaveAll) is not an Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt` |
 | `mvrp-join-in` | the split's second VID 2 message, a JoinMt with its Registrar MT, sent as JoinIn, as the fabric sends it | `[MRP] split MVRP VID 0002: JoinIn at ms 200 is not an Applicant's message: from AA, Table 10-3's tx! sends JoinMt` |
 | `mvrp-received-join` | a peer's VID 2 JoinIn received at 30500 ms, so MVRP's Registrar goes IN | `[MRP] split MVRP VID 0002: JoinMt at ms 31010 is not an Applicant's message: from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing` |
 
