@@ -13,20 +13,23 @@ Its [next record](#re-baseline-of-2026-10-28-processor-f65c8ff7) adopted process
 Its [next record](#re-baseline-of-2026-11-06-processor-92100657) adopted processor `92100657` for #845 on dev `87e9d03a`, under a maintainer decision.
 Its [next record](#re-baseline-of-2026-11-07-fpga-gptp-1616fc8f) adopted FPGA-gPTP `1616fc8f` for #843 on its merge of dev `1eb5289d`, under the same decision, and kept #845's standalone records.
 Its [next record](#re-baseline-of-2026-11-08-processor-044cb25f-with-fpga-gptp-1616fc8f) adopted processor `044cb25f` for #851 on its merge of dev `0a75aa77`, the first image with all four lab fixes.
-The [current record](#re-baseline-of-2026-11-09-the-control-frame-drop-count) adds #854's control-frame drop count on dev `ac0a01e3`, with no pin moved.
+Its [next record](#re-baseline-of-2026-11-09-the-control-frame-drop-count) added #854's control-frame drop count on dev `ac0a01e3`, with no pin moved.
+Its [next record](#re-baseline-of-2026-11-11-processor-801ef228) adopted processor `801ef228` for #883 on dev `46c971fa`; commit `732726660a` then re-recorded the route alone, with no section here.
+The [current record](#re-baseline-of-2026-12-24-the-control-lanes-frame-fifo) re-records the route alone for #1115's control-lane frame FIFO on its merge of dev `6b996a74`, with no pin moved.
 The later sections preserve combinations A through F as history.
 Those earlier records cover the processor adoption and parent AAF packetizer change.
 The #771 record moved the processor pin from `2cbed0a9` to `93fb0b2d` and the gPTP pin from `e4869fd0` to `55680bff`.
 Dev then moved the processor pin to `ed211803` (#780), and the #799 record moved it to `f65c8ff7`; the gPTP pin stayed `55680bff`.
 Dev then moved the gPTP pin to `135afd04` and the processor pin to `a9e84b66`, and the #845 record moved the processor pin to `92100657`.
 The #843 record moved the gPTP pin to `1616fc8f`, and the #851 record moved the processor pin to `044cb25f`; the #854 record moved no pin.
-The current record, #883's, moves the processor pin to `801ef228`; the gPTP pin stays `1616fc8f`.
+Issue #883's record moved the processor pin to `801ef228`; the gPTP pin stays `1616fc8f`, and no later record moves a pin.
 No processor source is edited.
 The [area budget](../design/AREA_BUDGET.md#protocol-processor-budget-and-resource-gate) states the budget and the gate built on these figures.
 
 ## Contents
 
-- **[Re-baseline of 2026-11-11, processor 801ef228](#re-baseline-of-2026-11-11-processor-801ef228)** -- The current record: #883's processor `801ef228` on dev `46c971fa`, gPTP kept at `1616fc8f`, remeasured at three endpoints, the route on the recipe's three directives with ExtraPostPlacementOpt selected, the change at each directive against the preceding record's own routes, sub-block movements, route-corner timing, worst paths and input receipts.
+- **[Re-baseline of 2026-12-24, the control lane's frame FIFO](#re-baseline-of-2026-12-24-the-control-lanes-frame-fifo)** -- The current record: #1115's frame FIFO on the control lane at lane commit `13ce42ec`, the route alone on the recipe's three directives with ExtraPostPlacementOpt selected, the gate's refusal and its disposition, dev's DSP and RAMB18 moves since `732726660a`, A1's own share against `47184b3a` per directive, route-corner timing, worst paths and run receipts.
+- **[Re-baseline of 2026-11-11, processor 801ef228](#re-baseline-of-2026-11-11-processor-801ef228)** -- The preceding section's record: #883's processor `801ef228` on dev `46c971fa`, gPTP kept at `1616fc8f`, remeasured at three endpoints, the route on the recipe's three directives with ExtraPostPlacementOpt selected, the change at each directive against the preceding record's own routes, sub-block movements, route-corner timing, worst paths and input receipts.
 - **[Re-baseline of 2026-11-09, the control-frame drop count](#re-baseline-of-2026-11-09-the-control-frame-drop-count)** -- The preceding record: #854's control-frame drop count on dev `ac0a01e3`, remeasured at three endpoints, the route on the recipe's three directives with ExtraPostPlacementOpt selected, the change at one directive against the preceding record's own route, the tap's own share, sub-block movements, route-corner timing, worst paths and input receipts.
 - **[Re-baseline of 2026-11-08, processor 044cb25f with FPGA-gPTP 1616fc8f](#re-baseline-of-2026-11-08-processor-044cb25f-with-fpga-gptp-1616fc8f)** -- The preceding record: processor `044cb25f` on the merge of dev `0a75aa77`, the first image with all four lab fixes, remeasured at three endpoints, the route on the recipe's three directives with AltSpreadLogic_high selected, the adoption's share on both bases, sub-block movements, route-corner timing, worst paths and input receipts.
 - **[Re-baseline of 2026-11-07, FPGA-gPTP 1616fc8f](#re-baseline-of-2026-11-07-fpga-gptp-1616fc8f)** -- The preceding route record, under the same maintainer decision: FPGA-gPTP `1616fc8f` with processor `92100657` on the merge of dev `1eb5289d`, the route alone on the recipe's three directives with AltSpreadLogic_high selected, against dev's own route, the engine's share, route-corner timing and input receipts.
@@ -51,6 +54,101 @@ The [area budget](../design/AREA_BUDGET.md#protocol-processor-budget-and-resourc
 - **[Yosys reconciliation](#yosys-reconciliation)** -- The flattened Yosys mapping of the same geometry, and the three contributions that explain its gap to Vivado.
 - **[Reduction ranking](#reduction-ranking)** -- The 1x1 levers by measured cost and estimated saving, with #230, #232, #233 and #639 placed among them.
 - **[Run receipts](#run-receipts)** -- Every Vivado and Yosys run's exit status, duration and log digest.
+
+## Re-baseline of 2026-12-24, the control lane's frame FIFO
+
+This re-baseline records [#1115](https://github.com/kebag-logic/milan-fpga/issues/1115)'s frame FIFO on the control lane (A1), the route alone.
+It measures lane commit `13ce42eceae3b1538adefef4a6cf39663b6f9d7f`, which merges #1112's head `1de1cfde0424a988fffed93de9bbb099d012c1cb` with dev `6b996a742200416195d31d1a2f911259f8a70619`; the lane's later commits change no synthesis input; the processor pin stays `801ef228` and the gPTP pin `1616fc8f`.
+The preceding record is commit `732726660a`'s, a route-only record with no section here; the standalone records stay [#883's](#re-baseline-of-2026-11-11-processor-801ef228), since `KL_pp_shadow` does not change.
+From dev to the lane the synthesis inputs that move are A1's: `milan_datapath.sv` (the `ctl_tx_fifo` instance and its elaboration check) and `KL_reboot_ctrl.sv` (the REBOOT wait counts the FIFO).
+Dev's own moves since `732726660a` are measured at #1112's commit `47184b3a`, routed the same way without A1.
+
+**Gate verdict.** Against the preceding record `check` exits 1 on the route.
+LUTs grew by 572 against a tolerance of 500, RAMB36 by 1 against 0 and DSPs by 2 against 0; FFs, slices, RAMB18 and timing pass.
+The [manager disposition of 2026-12-24](../design/AREA_BUDGET.md#the-control-lanes-frame-fifo-2026-12-24) accepts the LUT and RAMB36 growth as A1's.
+The DSP growth and the RAMB18 fall are dev's ([#1132](https://github.com/kebag-logic/milan-fpga/issues/1132)), recorded below and not counted in A1's figures.
+Every tolerance, floor and ceiling stays unchanged.
+
+The route was measured through the [recipe](../testing/PP_SHADOW_BASELINE_RECIPE.md) with `--single-thread-synthesis`, with `general.maxThreads` 32 and `synth.maxThreads` 1.
+It is judged on its [route set](../testing/PP_SHADOW_BASELINE_RECIPE.md#resource-gate): the shipping route and its two comparison directives, placed from one synthesis checkpoint at the default seed.
+The gate selected ExtraPostPlacementOpt, the shipping directive; the preceding record selected ExtraTimingOpt.
+The resource gate reports matching measurement identities against the preceding record apart from that directive, the one flow difference it allows.
+
+| Endpoint | LUT | FF | Slice | RAMB36 / RAMB18 | DSP | CARRY4 | WNS ns | WHS ns |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `route-1x1` | 54,574 | 55,328 | 15,849 | 72 / 26 | 17 | 3,783 | +0.196 | +0.033 |
+
+| Directive | WNS / WHS, worst corner | LUT | FF | Slice | Free |
+|---|---|---:|---:|---:|---:|
+| ExtraPostPlacementOpt, selected | +0.196 / +0.033 ns | 54,574 | 55,328 | 15,849 | 1 |
+| ExtraTimingOpt | +0.120 / +0.036 ns | 54,581 | 55,328 | 15,850 | 0 |
+| AltSpreadLogic_high | +0.025 / +0.033 ns | 54,595 | 55,328 | 15,850 | 0 |
+
+Every directive routes with no unrouted net and no routing error.
+The selected route and ExtraTimingOpt meet the +0.030 ns WNS floor and the 0 ns WHS floor at every signoff corner; AltSpreadLogic_high misses the WNS floor by 0.005 ns.
+The gate judges the selected route against the floors, and the shipping image is built from that route.
+
+| Difference from the preceding record | LUT | FF | Slice | RAMB36 / RAMB18 | DSP | WNS ns | WHS ns |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `route-1x1` | +572 | +125 | 0 | +1 / -1 | +2 | +0.002 | +0.016 |
+| Tolerance | 500 | 600 | 80 | 0 / 0 | 0 | 0.25 | 0.25 |
+| Of which dev's, at `47184b3a` | - | - | - | 0 / -1 | +2 | - | - |
+
+**Dev's moves.** PR #988's merge `2509db68` reached dev after `732726660a` and moves two primitives.
+`b670b961`'s frame-size product in `KL_avtp_rx_monitor_ctx.sv` maps to two DSP48E1, `avtp_rx_monitor/frame_octets0` and `frame_octets1`, so 15 DSPs become 17.
+`c4e6f7ed` (#948) stores the depacketizer's frame in one RAMB36, `aaf_rx_depkt/fmem_r_reg`, where its frame FIFO used a RAMB36 and a RAMB18, so 27 RAMB18 become 26.
+Synthesis of `732726660a` lists the record's 15 DSPs and 27 RAMB18, and its cell list differs from `47184b3a`'s in exactly those four cells.
+The route of `47184b3a` reads 17 DSPs and 26 RAMB18 on all three directives, so `check` refuses dev itself on the DSP count.
+
+**A1's own share.** Against `47184b3a`, routed with the same recipe, directive by directive:
+
+| Directive | `47184b3a` LUT / FF / slice / WNS | This record LUT / FF / slice / WNS | Change |
+|---|---|---|---|
+| ExtraPostPlacementOpt | 53,926 / 55,280 / 15,845 / +0.178 ns | 54,574 / 55,328 / 15,849 / +0.196 ns | +648 / +48 / +4 / +0.018 ns |
+| AltSpreadLogic_high | 53,955 / 55,282 / 15,849 / +0.352 ns | 54,595 / 55,328 / 15,850 / +0.025 ns | +640 / +46 / +1 / -0.327 ns |
+| ExtraTimingOpt | 53,957 / 55,282 / 15,849 / +0.193 ns | 54,581 / 55,328 / 15,850 / +0.120 ns | +624 / +46 / +1 / -0.073 ns |
+
+A1 adds one RAMB36 on every directive and moves no RAMB18 or DSP; CARRY4 grows from 3,777 to 3,783.
+After synthesis the LUT count moves from 57,021 to 57,650, +629.
+A1's own cells carry about 163 of them: `ctl_tx_fifo` 60 LUTs, 40 FFs and the RAMB36, `reboot_ctrl` 53 and the `gptp_ctl_mux` boundary 50.
+The rest is +232 inside the VexiiRiscv CPU and +232 in the top's own logic, which A1 does not touch; the two trees' synthesis inputs are otherwise identical, the top netlist differing only in its timestamp.
+The 8x8 route moved by -1,966 LUTs for the same change.
+The gate's sub-block rows, which it does not judge, move by at most 73 LUTs, all inside the processor, which A1 does not change.
+
+The selected route uses 85 RAM tiles and leaves 1 of 15,850 slices free, as the preceding record did.
+WNS is 0.166 ns above its +0.030 ns floor; WHS is 0.033 ns above zero.
+
+| Route corner | WNS ns | WHS ns |
+|---|---:|---:|
+| `Slow_0C` | +0.196 | +0.069 |
+| `Slow_85C` | +0.196 | +0.069 |
+| `Fast_0C` | +1.407 | +0.033 |
+| `Fast_85C` | +1.407 | +0.033 |
+
+Each path below is `report_timing`'s worst path of the selected routed checkpoint at the named corners, and its slack equals that corner's WNS or WHS.
+The worst setup path is in the processor's AECP block on the 20 ns clock: from `u_aecp/u_ucpu/desc_base_r_reg[1]` to the reset of `u_aecp/u_d3/deb_cnt_r_reg[17]`, 29 logic levels, data delay 19.355 ns (5.660 ns of logic, 13.695 ns of routing).
+The worst hold path is in the SoC's Ethernet receive converter, from `liteethmaccore_rx_converter_converter_source_payload_data_reg[79]` to the block RAM `storage_22_reg_1`, at +0.033 ns at the fast corners.
+AltSpreadLogic_high's worst setup path is in the VexiiRiscv DMA write bridge and ExtraTimingOpt's in the SoC's read beat count, both on the 10 ns clock.
+
+The route was written with `record --write` after its `check`, which returned 1 against the preceding record as above.
+`check-baseline` passes, and `check` returns 0 on the route against the new record.
+The endpoint note identifies the measured lane commit, the preceding record's figures and the differences.
+
+| Endpoint | Input SHA-256 |
+|---|---|
+| `route-1x1` | `0f2bf5290f7518b7be274d5f26ec7b67f83e3d9553b584604f067c24d6043641` |
+
+The measurement log contains no `Synth 8-4445` diagnostic, only the recipe's command that promotes it to an error.
+Its one `Synth 8-6901` is the parent's `crft_emit_en_w`.
+The two comparison routes ran at once from the shipping route's synthesis checkpoint after it; a first attempt was stopped mid-route and run again from the same checkpoint.
+The largest Vivado memory peak was 8,415 MB, in the shipping route.
+The run times reflect a host shared with other lanes.
+
+| Run | rc | Minutes | Log SHA-256 | Log bytes |
+|---|---|---:|---|---:|
+| `route-1x1`, ExtraPostPlacementOpt, with synthesis | 0 | 92.8 | `52880f60479fcdd0755f06a890bc4df990bc3f96080a4d7de71381ea3be2f2ec` | 970,433 |
+| `route-1x1`, AltSpreadLogic_high | 0 | 31.9 | `97d847a90852001ab209dc3e7c0ae09d4aec67e93124d36babf006434e829193` | 470,334 |
+| `route-1x1`, ExtraTimingOpt | 0 | 36.9 | `da84895441d3420c2145cfb644648a73b05408bc2d716aad01d73a44491ff797` | 442,150 |
 
 ## Re-baseline of 2026-11-11, processor 801ef228
 
