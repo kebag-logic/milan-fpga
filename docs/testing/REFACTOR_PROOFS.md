@@ -39,6 +39,7 @@ Each side is elaborated in full once with `hierarchy -check`. A geometry the RTL
 
 Only then does every module but the top, and the new child on the candidate side, become a black box. Each keeps the port widths its parameters gave it, so a 10,000-line parent is compared in minutes without losing a width.
 The child must be instantiated under the name given with `--instance` and must be of the module given with `--child`.
+One run proves one move, so `--child` is given once, and it must name a module the parent does not have. A module the parent already has would be spared the black-box body check, so an edit to it could hide behind its name.
 Yosys runs `proc -norom`, `memory -nomap` and `flatten`, and writes each side as JSON.
 
 The comparison is combinational. Yosys's sequential model steps every register at once, whatever its clock, so two registers on independent clocks that sample the same input would look equal for ever.
@@ -63,7 +64,9 @@ It refuses, before any proof:
 - a name map that does not hold every derived pair exactly;
 - the clocks, unnamed registers and storage that the structure check below refuses;
 - a black box's body that differs between the sides, or a connection whose width is not its port's;
-- a kept module missing from the sv2v output, or an instance of another type.
+- a module Yosys read whose definition the body check cannot find, or one defined twice;
+- a kept module missing from the sv2v output, or an instance of another type;
+- a second `--child`, or one that names a module the parent already has.
 
 A status that is neither proven nor clearly not proven is refused too, exit 2, rather than read either way.
 
@@ -82,7 +85,7 @@ A difference makes the result NOT PROVEN, exit 1. What the kit cannot prove is r
 - **Registers.** Every register bit is paired one to one with its partner by name, each side with its own net numbers. A register bit with no name cannot be paired and is refused. A pair must have the same cell type and every parameter but its width and reset values, which the proof compares bit by bit. So a falling edge or a reset made synchronous is named.
 - **Clocks.** Every clock must be a bit of a top input port, so both sides see it by name. A clock made by logic, by a register or by a black box is refused: `unsupported clock`.
 - **Several clocks.** A design with more than one clock is refused, `unsupported: multiple clocks`, unless `--clock-map` gives a reviewed file that pairs every clock of the parent with one of the candidate. Each register pair must then be clocked by a pair of that file; otherwise the pair is named.
-- **Black boxes.** Their sv2v text must be identical on both sides, apart from the source location sv2v writes into a lowered message. Every instance must keep its type, its parameters and the width of every connection. An output left open is allowed when both sides leave it open.
+- **Black boxes.** Their sv2v text must be identical on both sides, apart from the source location sv2v writes into a lowered message. The text is cut into modules whatever attribute comes before `module` (`(* keep_hierarchy *)`) and however the name is escaped (`\box.foo`). The names must match the module list Yosys itself read (`ls`), and every black box must have its text, so a module the reader missed is refused rather than skipped. Every instance must keep its type, its parameters and the width of every connection. An output left open is allowed when both sides leave it open.
 - **The top's ports.** Both tops must declare the same ports, with the same directions and widths. Otherwise an output demoted to an internal wire would still pair by name.
 - **Storage the flow does not model.** Latches, set-reset flip-flops and flip-flops on the global clock are refused.
 
@@ -116,7 +119,8 @@ Its own examples are left out.
 
 Each reference is walked down the hierarchy that Verilator elaborates (`--json-only`, about three seconds for the datapath). Each parameter specialisation is kept apart, and the walk must end on a variable.
 The arguments and locals of a function or task are not members of the module and are left out, so `top__DOT__ghost` for a function's local `ghost` is a finding.
-A flattened name whose top is no module at all (`toop__DOT__missing`) is a finding too. One under another bench's top is counted apart.
+A flattened name whose top is no module at all (`toop__DOT__missing`) is a finding too. One under another bench's top is counted apart and not checked; the summary line gives their number.
+So run the tool once per top whose benches read moved names, each with that top's own record (`syn/yosys/run.sh --emit <top>`).
 `--config` adds parameter sets, so a name that exists only in one control placement still resolves.
 A bench test double compiled in place of a design module is listed in `DOUBLES`. A module that a generator writes when a bench builds, such as the LiteX soft core, is listed in `GENERATED` with its reason, and references to it are counted as outside the design.
 `--module` adds a top to check, and a configuration line that names a module no tracked source defines is a finding.
@@ -169,9 +173,11 @@ An arm nobody reaches gets a characterisation check before its region moves.
 
 - **Bytes.** Ordinary comments are removed and the rest must be byte for byte the same, indentation, trailing spaces and blank lines included. A line that held only comments is dropped; a comment at the end of a line goes with the spaces before it; a comment between two pieces of code leaves one space, so `a&/*x*/&b` never becomes `&&`. Escaped identifiers are read before comments, so `\foo//tag` is one name.
 - **Preprocessed text.** Both versions go through Verilator's preprocessor (`verilator -E -P`) with the include directories and defines of the record. This catches what the bytes hide: removing a comment line moves every later `` `__LINE__ ``.
+- **Line numbers.** The preprocessor shows only the branches active for Verilator, so a `` `__LINE__ `` under `` `ifndef VERILATOR `` stays hidden although synthesis reads it. When removing comments moves code to another line, the file is refused if `__LINE__` appears anywhere the compile could read it: either version of the file, any HDL file git lists, any file under the record's include directories or the file's own directory, the record's sources or its defines. No HDL in the tree uses it today. A change that needs it is proven by comparing netlists instead.
 
 String literals, pragmas (`verilator`, `synthesis`, `lint_off` and the rest), `//!` port documentation and SPDX licence lines are code, because tools read them.
 A file the preprocessor cannot read, or one that still uses a macro it could not expand, is refused, exit 2.
+Changed paths come from `git diff -z`, so a file with a non-ASCII name is compared, not skipped.
 
 ### Counts against a fresh parent
 
@@ -230,6 +236,7 @@ python3 scripts/region_equiv.py --gold ../parent.record --gate ../candidate.reco
     --child KL_ctr_change_arb --instance u_ctr_arb --map ../ctr_arb.map --clock-map ../clocks.map \
     --chparam CTRL_SPLIT_P=1
 python3 scripts/probe_paths.py --record ../candidate.record --config CTRL_SPLIT_P=1 --map ../ctr_arb.map
+python3 scripts/probe_paths.py --record ../other-top.record --map ../ctr_arb.map   # each other top named in the summary
 python3 scripts/hdl_size_ratchet.py --base origin/dev-soft-core
 python3 scripts/comment_only_diff.py --record ../candidate.record --base origin/dev-soft-core
 ```
@@ -278,11 +285,11 @@ No CI job runs it yet; until one does, a pull request that uses the kit runs it 
 
 | Tool | Planted defects it must refuse |
 |---|---|
-| `region_equiv.py` | no name map; a step off by one; two inputs swapped in the parent's port map; a black box's input miswired; a falling edge; a register clocked by a data input, with and without a clock map; an asynchronous reset made synchronous; two independent clocks, with and without a clock map; a first-edge change on a register chain; a register clocked by a register or by 26 gates; a clock alias replaced by a second flip-flop; a black box widened, narrowed or read on a wide output; a black box's body or parameter changed; an output demoted to a wire; an empty, partial or port-renaming map, or one row sent to another destination; an initialised variable; a memory; a geometry the RTL's guard rejects; a child of the wrong type; an unclear status |
+| `region_equiv.py` | no name map; a step off by one; two inputs swapped in the parent's port map; a black box's input miswired; a falling edge; a register clocked by a data input, with and without a clock map; an asynchronous reset made synchronous; two independent clocks, with and without a clock map; a first-edge change on a register chain; a register clocked by a register or by 26 gates; a clock alias replaced by a second flip-flop; a black box widened, narrowed or read on a wide output; a black box's body or parameter changed, also when it is given as a second or as the only `--child`; an attributed or escaped-name black box whose body changed; an output demoted to a wire; an empty, partial or port-renaming map, or one row sent to another destination; an initialised variable; a memory; a geometry the RTL's guard rejects; a child of the wrong type; an unclear status |
 | `probe_paths.py` | a misspelt name; a misspelt top; a function's local variable; a path spliced across two specialisations; a path ending on an instance or a block; a configuration line naming no variable or a misspelt module; a moved name; a rewrite to a missing destination |
 | `output_digest.py` | an event one clock edge early; a pulse seen only after a falling edge; the last element of a packed array; the high word of a wide port; an unpacked-array port; input-only and output-only array tops; a port line in an unknown form; a top with no output; a bench that fails after printing; logs that differ, lack a label or have no sample |
 | `region_coverage.py` | an `else` arm never taken, from a real coverage bench beside a reached line; a kind it does not know; a bench that exits 3 after writing; an empty region; a malformed file |
-| `comment_only_diff.py` | a code change beside a comment edit; two tokens joined by removing a comment; an escaped name holding `//` with its driver changed; a comment line removed above `` `__LINE__ ``; trailing spaces; re-indentation; a removed blank line; a removed pragma or licence line; an edited `//!` line; text after `//` inside a string; a change in a macro body; an unterminated string; a macro defined elsewhere; an added file |
+| `comment_only_diff.py` | a code change beside a comment edit; two tokens joined by removing a comment; an escaped name holding `//` with its driver changed; a comment line removed above `` `__LINE__ ``, also in a branch only synthesis reads or through a header's macro; a non-ASCII file name; trailing spaces; re-indentation; a removed blank line; a removed pragma or licence line; an edited `//!` line; text after `//` inside a string; a change in a macro body; an unterminated string; a macro defined elsewhere; an added file |
 | `compare_counts.py` | 65.5 to 66.0 RAMB36; a widened ledger entry; a missing, repeated, unknown or failed point; a FAIL summary or FINDING line anywhere; a malformed POINT line; empty or malformed plans, a key named twice; one LUT, CARRY4, RAMB18 or DSP; half a block RAM tile; a repeated row, a missing section or required row, a table cut inside its last section, a malformed Used cell; one Yosys cell, an AND swapped for an OR at the same total, an empty report |
 | `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line |
 
