@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 197 |
+| current | 198 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **234** |
+| **total** | **235** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 30 | 29 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 94 | 94 | 0 | 0 | 0 | 0 |
+| module READMEs | 95 | 95 | 0 | 0 | 0 | 0 |
 | overview and guides | 21 | 19 | 2 | 0 | 0 | 12 |
 | reference | 24 | 12 | 12 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -87,9 +87,9 @@ The README count includes subdirectories.
 | `configs/` | no | 0 |
 | `configs/generated/` | no | 0 |
 | `configs/host/` | no | 0 |
-| `scripts/` | no | 2 |
+| `scripts/` | no | 3 |
 | `scripts/move_proof/` | no | 0 |
-| `scripts/proof_fixtures/` | no | 2 |
+| `scripts/proof_fixtures/` | no | 3 |
 
 ## Inventory
 
@@ -115,7 +115,7 @@ Areas follow the directory tree.
 - [docs/testing](#docstesting) (14)
 - [docs/traceability](#docstraceability) (3)
 - [hdl](#hdl) (37)
-- [scripts](#scripts) (2)
+- [scripts](#scripts) (3)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
 - [tb](#tb) (37)
@@ -342,7 +342,7 @@ Areas follow the directory tree.
 | [docs/testing/CI_SIGNATURE.md](testing/CI_SIGNATURE.md) | verification | CI execution signatures | `scripts` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_WORKFLOWS.md](testing/CI_WORKFLOWS.md) | verification | CI workflow policy | `scripts`, `sw/builder`, `sw/litex` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MILAN_V12_AUDIT_2026-08-16.md](testing/MILAN_V12_AUDIT_2026-08-16.md) | bench/qualification | Milan v1.2 implementation audit, 2026-08-16 | `tb/verilator/milan_dp`, `hdl/milan`, `protocol-processor`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | testing and CI |
-| [docs/testing/MOVE_PROOF.md](testing/MOVE_PROOF.md) | verification | Move proofs | `scripts`, `scripts/move_proof`, `syn/yosys` | current | no recorded contradiction | area lane | testing and CI |
+| [docs/testing/MOVE_PROOF.md](testing/MOVE_PROOF.md) | verification | Move proofs | `scripts`, `scripts/move_proof`, `scripts/proof_fixtures` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/PP_SHADOW_BASELINE_RECIPE.md](testing/PP_SHADOW_BASELINE_RECIPE.md) | verification | Protocol processor baseline recipe | `syn/ooc`, `configs/generated`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/REFACTOR_PROOFS.md](testing/REFACTOR_PROOFS.md) | verification | Refactoring proofs | `scripts`, `syn/yosys`, `tb/verilator/ctrl_split_boot` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/RUNNING_TESTS.md](testing/RUNNING_TESTS.md) | verification | Running the tests | `scripts`, `sw/litex`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
@@ -405,8 +405,9 @@ Areas follow the directory tree.
 
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
-| [scripts/proof_fixtures/comment/README.md](../scripts/proof_fixtures/comment/README.md) | maintainer | The comment-proof fixture tree, committed into a scratch repository by scripts/move_proof_selftest.sh. | `scripts/proof_fixtures`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
+| [scripts/proof_fixtures/comment/README.md](../scripts/proof_fixtures/comment/README.md) | maintainer | The comment-proof fixture tree, committed into a scratch repository by scripts/move_proof_selftest.sh. | `scripts/proof_fixtures`, `tb`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [scripts/proof_fixtures/move/README.md](../scripts/proof_fixtures/move/README.md) | maintainer | Fixtures of scripts/move_proof.sh | `scripts/proof_fixtures`, `scripts`, `syn/yosys` | current | no recorded contradiction | area lane | module READMEs |
+| [scripts/proof_fixtures/move_p1/README.md](../scripts/proof_fixtures/move_p1/README.md) | maintainer | The P1 move of scripts/move_proof_selftest.sh --heavy | `scripts/proof_fixtures`, `scripts`, `hdl/milan` | current | no recorded contradiction | area lane | module READMEs |
 
 ### sw
 
