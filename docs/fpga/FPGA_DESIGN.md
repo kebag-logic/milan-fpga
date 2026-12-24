@@ -208,23 +208,38 @@ split mailbox their own order applies (#1109, #1111).
 
 The bounds against the requirements they serve. A gPTP frame queued behind the
 plane's other frames waits within the control figure, since G already counts
-them. Egress timestamps do not move with the wait: t1 and t3 are the frame's
-launch as `KL_gptp_gmii_launch` observes it at the MAC's transmit interface,
-after every queue (`KL_gptp_txret`, IEEE 802.1AS 8.4.3).
+them. The figures end where the MAC takes the frame's first beat; the frame is
+launched after what the MAC already holds, at most its whole buffer E once
+more (93 us at 1 Gb/s, 932 us at 100 Mb/s), so the gPTP rows count 0.72 ms and
+5.56 ms to launch. Egress timestamps do not move with the wait: t1 and t3 are
+the frame's launch as `KL_gptp_gmii_launch` observes it at the MAC's transmit
+interface, after every queue (`KL_gptp_txret`, IEEE 802.1AS-2011 8.4.3).
 
 | Requirement | Limit | 1 Gb/s | 100 Mb/s |
 |---|---|---|---|
-| Pdelay_Resp turnaround, t3 - t2 | the larger of 15 ms (Milan v1.2 4.2.6.2.6) and half the request interval | 0.62 ms and the plane's response time (11.0 to 13.4 us on silicon, #117): pass | 4.62 ms and the same: pass |
-| Pdelay_Resp_Follow_Up after the request | before the peer's next request, 1 s | within 1.3 ms: pass | within 9.3 ms: pass |
-| Sync spacing | 125 ms interval; the peer's receipt timeout, 3 intervals | Sync at most 0.62 ms late, 0.5%: pass | at most 4.62 ms late, 3.7%: pass |
-| Follow_Up after its Sync | before the next Sync, 125 ms | within 1.3 ms: pass | within 9.3 ms: pass |
-| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | margin 178 ms: pass | margin 174 ms: pass |
-| AECP command to response | 240 ms, 250 ms at the controller (IEEE 1722.1-2021 9.3.2.6) | margin 218 ms: pass | margin 214 ms: pass |
-| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11), which leaves `T_egress` 1 ms | 0.62 ms: pass | 4.62 ms bound, 1.33 ms measured: **fails** |
+| Pdelay_Resp turnaround, t3 - t2 | the comparison ruled for this project: the larger of 15 ms (Milan v1.2 4.2.6.2.6) and half the request interval | 0.72 ms and the plane's response time (11.0 to 13.4 us, the observed maxima of #117): pass | 5.56 ms and the same: pass |
+| Pdelay_Resp_Follow_Up after the request | before the next request (IEEE 802.1AS-2011 11.2.15.1.4, Figure 11-8); the interval is 1 s nominal, 900 ms at least (Milan v1.2 Table 4.1) | two waits, within 1.5 ms: pass | within 11.2 ms: pass |
+| Sync spacing | 112.5 to 187.5 ms, a receipt timeout of at least 337.5 ms (Milan v1.2 Tables 4.1 and 4.2) | released every 125 ms, each at most 0.72 ms late: 124.28 to 125.72 ms, pass | at most 5.56 ms late: 119.44 to 130.56 ms, pass |
+| Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 1.5 ms: pass | within 11.2 ms: pass |
+| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 168 ms with a token, 163 ms held: **conditional**, #1121 | 164.4 ms, 159.4 ms held: **conditional**, #1121 |
+| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 218 ms, 213 ms held: **conditional**, #1121 | 214.4 ms, 209.4 ms held: **conditional**, #1121 |
+| AECP paced edit (R4L) | the same 240 ms, with R4L's 238 ms at its commit | 1 + 238 + 1 = 240 ms with the 1 ms allowance: **conditional**, #1121 | 1 + 238 + 4.62 = 243.6 ms: **not proven**, #1121 |
+| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 190 + 49 + `T_egress` 1 ms | the trunk wait, 0.62 ms, fits the 1 ms: **conditional**, #1121 | the trunk wait alone is 4.62 ms: **does not yet meet JoinTime**, #1121 |
 
-The ATDECC margins are those of [FR_NFR.md](../reference/FR_NFR.md) 3.4.1
-with the control figure in place of `T_egress` where it is larger. The MRP row
-at 100 Mb/s is open (#1121): the 1 ms allowance is derived at 1000BASE-T only.
+The ATDECC rows take [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
+of `T_ingress` with a token, 6 ms held, the tier-1 bound (30 ms for ACMP, 20 ms
+for AECP's ordinary rows, `tier1_rows.py`) and `T_egress` as the larger of
+its 1 ms and the control figure. **Conditional** means that `T_egress` is not
+yet proven from commit to wire: a response also waits for the records
+committed ahead of it in `KL_mbx_tx`, each paced by the gasket's 512 cycles,
+and at 100 Mb/s for the transmit rings' drain (21,504 octets, 6.9 ms at a
+quarter of the link). The control figure counts one frame from the gasket to
+the MAC's first beat. #1121 derives the bound per rate; its design note
+estimates 4.3 ms at 1 Gb/s and 14.5 ms at 100 Mb/s for a whole ring, which
+would leave the ACMP and ordinary AECP rows at least 159 ms and 149 ms held.
+R4L's 238 ms is 240 ms less `T_ingress` and `T_egress`, so it moves with
+#1121's figure. Until #1121 lands, the split placement at 100 Mb/s (Arty)
+does not meet JoinTime.
 
 Two losses remain functional; #74 closed CRF media-clock selection.
 `media_clk_resolve` decodes `SET_CLOCK_SOURCE` through the shape's clock-source tables.

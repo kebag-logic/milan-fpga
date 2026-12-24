@@ -9182,20 +9182,23 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! restarts on every beat the mux hands on, so it sees only a stretch with
   //! no accepted beat. The longest stretch a legal load makes under strict
   //! priority (#1106), with the MAC holding its whole buffer E when it starts
-  //! (the lower classes' bound beside the talker terms):
+  //! (the lower classes' bounds beside the talker terms):
   //!              window     1 Gb/s  100 Mb/s
   //!    adp_tx    2,621 us    93 us    932 us  the MAC refuses only while
   //!                                           full; nothing enters, E drains
   //!    crf_dp    1,311 us   148 us  1,105 us  E, a control frame's fill and
   //!                                           line time, one CRF frame, H
-  //!    gptp_ctl  1,311 us   476 us  3,846 us  a class A run, the smallest W
-  //!                                           = E + H + (floor(W/T)+1) 0.75 T
-  //!    ctl_tx      655 us   492 us  4,005 us  that run with G, and the
-  //!                                           gasket's 512 cycles
-  //! A locked control frame adds no more than its packer's 8 idle cycles a
-  //! beat. At 100 Mb/s a class A run that long can set gptp_ctl's and ctl_tx's
-  //! stall bits (#1118). That is a report only: a refused beat keeps tvalid
-  //! high, so a window closes a frame only for a source silent mid-frame.
+  //!    gptp_ctl  1,311 us   622 us  4,621 us  a refused first beat: at most
+  //!                                           the control bound, the longer
+  //!    ctl_tx      655 us   632 us  4,632 us  that bound and the gasket's
+  //!                                           512 cycles before eligibility
+  //! The last two are conservative: the bound counts the class A work pending
+  //! when the stretch starts. A locked frame's stretch is the MAC's refusal,
+  //! at most E (93 / 932 us), and its source's gap, at most a packer's 8
+  //! idle cycles a beat. At 100 Mb/s these do not keep gptp_ctl's and
+  //! ctl_tx's stall bits clear (#1118 tightens them). That is a report only:
+  //! a refused beat keeps tvalid high, so a window closes a frame only for a
+  //! source silent mid-frame.
   wire [7:0] txarb_locked_w, txarb_abort_w, txarb_stall_w;
   //! lanes 0..3 as documented above; lane 4 = the gPTP plane's merge
   //! (a structural zero while GPTP_PLANE_EN_P is off); 7:5 structural
