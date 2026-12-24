@@ -1,0 +1,19 @@
+# Stage 5 of scripts/move_proof.sh, run on each side inside the flattened parent.
+# Each line either fixes the model or asserts a precondition; an assertion that fires refuses the move.
+# docs/testing/MOVE_PROOF.md explains every line.
+
+# N1: mark every untouched instance keep, so no clean-up can drop one whose outputs are unused.
+setattr -set keep 1 t:* t:$* %d t:$paramod* %u
+# B2: no second driver, no combinational loop, no undriven wire that is read.
+check -assert
+memory -nomap
+memory_map t:$mem_v2 r:RD_PORTS>1 %i
+memory_map t:$mem_v2 r:WR_PORTS>1 %i
+# M2: no power-up value, checked after memory_map has turned memories into registers.
+select -assert-none w:* a:init %i
+# Clocks and resets become data, so a wrong clock is a difference the solver sees.
+clk2fflogic t:$mem_v2 %n
+# Nothing clocked is left, and no port is an inout.
+select -assert-none t:$*dff* t:$*latch* t:$sr t:$_*
+select -assert-none i:* o:* %i
+opt_clean
