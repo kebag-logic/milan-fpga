@@ -225,7 +225,7 @@ In the simulation view, the source rules keep every moved line live in the child
 
 ### The self-test
 
-`TMPDIR=/a/disk scripts/move_proof_selftest.sh` runs 150 arms in about ten minutes. `--heavy` adds the P1 move on this checkout's datapath, about 10 minutes more, and copies the whole checkout under `$TMPDIR`.
+`TMPDIR=/a/disk scripts/move_proof_selftest.sh` runs 150 arms in 2 to 10 minutes, depending on the load of the host. `--heavy` adds the P1 move on this checkout's datapath, about 10 minutes more, and copies the whole checkout under `$TMPDIR`.
 
 | Arms | What they show |
 |---|---|
@@ -239,24 +239,25 @@ In the simulation view, the source rules keep every moved line live in the child
 
 ### Cost
 
-Measured on P1 with CI's tool versions: a 1x1 row takes 3 to 6 minutes, of which the solve is about 2; the first row adds the control.
-The two directions solve in parallel, two cores and about twice the memory of one; the largest row peaked at 4.6 GB for one direction.
-Each row's timeout in the table is twice the longer direction's measured solve, rounded up to a minute, and at least 600 s.
+Measured on P1 with CI's tool versions, twice: the first run solved forward only, the second both directions at once.
+The whole table took 2 hours 36 minutes in the second run, on two cores, and one solver peaked at 4.7 GB.
+A 1x1 row takes 3 to 6 minutes, of which the solve is about 2; the first row adds the control.
+Each row's timeout in the table is twice the longest solve of that row below, rounded up to a minute, and at least 600 s.
 
-| Row | Forward solve (s) | Timeout (s) |
-|---|---|---|
-| gate-fabric | 276 | 600 |
-| gate-split | 131 | 600 |
-| arty_current-split | 113 | 600 |
-| arty_current-fabric | 147 | 600 |
-| ax7101_1x1_tdm8-split | 148 | 600 |
-| ax7101_1x1_tdm8-fabric | 208 | 600 |
-| arty_4x4-split | 921 | 1,860 |
-| arty_4x4-fabric | 784 | 1,620 |
-| arty_8ch-split | 966 | 1,980 |
-| arty_8ch-fabric | 1,093 | 2,220 |
-| ax7101_8x8-split | 3,261 | 6,540 |
-| ax7101_8x8-fabric | 4,832 | 9,720 |
+| Row | First run, forward (s) | Second run, forward (s) | Second run, reverse (s) | Timeout (s) |
+|---|---|---|---|---|
+| gate-fabric | 276 | 133 | 132 | 600 |
+| gate-split | 131 | 150 | 156 | 600 |
+| arty_current-split | 113 | 76 | 82 | 600 |
+| arty_current-fabric | 147 | 95 | 89 | 600 |
+| ax7101_1x1_tdm8-split | 148 | 94 | 100 | 600 |
+| ax7101_1x1_tdm8-fabric | 208 | 143 | 138 | 600 |
+| arty_4x4-split | 921 | 299 | 313 | 1,860 |
+| arty_4x4-fabric | 784 | 420 | 428 | 1,620 |
+| arty_8ch-split | 966 | 410 | 408 | 1,980 |
+| arty_8ch-fabric | 1,093 | 480 | 452 | 2,220 |
+| ax7101_8x8-split | 3,261 | 1,758 | 1,710 | 6,540 |
+| ax7101_8x8-fabric | 4,832 | 3,898 | 4,013 | 9,720 |
 
 ### Undo
 

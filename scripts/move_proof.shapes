@@ -9,8 +9,9 @@
 # scripts/move_proof_selftest.sh fails when a row and the builder disagree, or a configuration has no row.
 # The 8x8 rows are last, so a 1x1 failure costs no 8x8 run.
 #
-# Each timeout is twice the longer of the two solve directions measured on the P1 move, rounded
-# up to a minute, and never under 600 s. A row over its limit is NOT PROVEN, never proven.
+# Each timeout is twice the longest solve measured on the P1 move in either direction, rounded up to a
+# minute, and never under 600 s; docs/testing/MOVE_PROOF.md lists the times. A row over its limit is NOT
+# PROVEN, never proven.
 gate-fabric - 600
 gate-split - 600 CTRL_SPLIT_P=1
 arty_current-split endstation_arty_current 600 AUDIO_IF_SLOTS_P=0 CTRL_SPLIT_P=1 GPTP_ETH_CYC_PER_OCTET_P=2 GPTP_ETH_TICK_NS_P=40 GPTP_PLANE_EN_P=1 MILAN_CLK_FREQ_HZ=50000000 N_STREAMS=1 PP_DESC_BASE_P=1340080128 PP_RESP_BASE_P=1341124608 REBOOT_MAC_MIN_MBPS_P=10 REBOOT_MAC_TX_OCTETS_P=11656
