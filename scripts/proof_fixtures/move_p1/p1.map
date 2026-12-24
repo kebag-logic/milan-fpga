@@ -1,0 +1,15 @@
+# P1: the change-event arbiter of milan_datapath moved into u_ctr_arb (KL_ctr_change_arb)
+pp_ctr_all_pend_w                              u_ctr_arb.pp_ctr_all_pend_w
+pp_ctr_avb_pend_n                              u_ctr_arb.pp_ctr_avb_pend_n
+pp_ctr_avb_pend_r                              u_ctr_arb.pp_ctr_avb_pend_r
+pp_ctr_ckd_pend_n                              u_ctr_arb.pp_ctr_ckd_pend_n
+pp_ctr_ckd_pend_r                              u_ctr_arb.pp_ctr_ckd_pend_r
+pp_ctr_event_next.sv2v_autoblock_2.s           u_ctr_arb.pp_ctr_event_next.sv2v_autoblock_2.s
+pp_ctr_event_next.sv2v_autoblock_3.s           u_ctr_arb.pp_ctr_event_next.sv2v_autoblock_3.s
+pp_ctr_event_pick.pick                         u_ctr_arb.pp_ctr_event_pick.pick
+pp_ctr_event_pick.sv2v_autoblock_1.off         u_ctr_arb.pp_ctr_event_pick.sv2v_autoblock_1.off
+pp_ctr_rr_r                                    u_ctr_arb.pp_ctr_rr_r
+pp_ctr_sin_pend_n                              u_ctr_arb.pp_ctr_sin_pend_n
+pp_ctr_sin_pend_r                              u_ctr_arb.pp_ctr_sin_pend_r
+pp_ctr_sout_pend_n                             u_ctr_arb.pp_ctr_sout_pend_n
+pp_ctr_sout_pend_r                             u_ctr_arb.pp_ctr_sout_pend_r

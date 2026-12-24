@@ -1,0 +1,436 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Kebag Logic
+# SPDX-License-Identifier: CERN-OHL-W-2.0
+#
+# move_proof_selftest.sh - the arms that show scripts/move_proof.sh, scripts/move_proof_shapes.sh and
+# scripts/comment_proof.sh refuse what they must. docs/testing/MOVE_PROOF.md lists what each arm plants.
+#
+#   scripts/move_proof_selftest.sh            # the small fixtures, the planted tool faults, the shape table
+#   scripts/move_proof_selftest.sh --heavy    # and the P1 move on the real datapath (minutes per arm)
+#
+# One line per arm, then `move_proof self-test: N/M arms passed`. Exit 0 when every arm passed.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO="$(dirname "$HERE")"
+FIXTURES="$HERE/proof_fixtures/move"
+TOOL="$HERE/move_proof.sh"
+PASSED=0
+FAILED=0
+
+arm() {  # <name> <0 when it passed> [detail]
+  if [ "$2" = 0 ]; then
+    PASSED=$((PASSED + 1))
+    echo "  [ ok ] $1"
+  else
+    FAILED=$((FAILED + 1))
+    echo "  [FAIL] $1${3:+: $3}"
+  fi
+}
+
+expect_field() {  # <case dir> <field>: one field of the case's expect file
+  sed -n "s/^$2 //p" "$1/expect"
+}
+
+run_fixture() {  # <case dir> [extra tool arguments...]: the tool's output; its status in LAST_STATUS
+  local dir="$1" extra=()
+  shift
+  read -r -a extra <<< "$(expect_field "$dir" args)"
+  if [ -f "$dir/head/mutant/c.sv" ]; then extra+=(--mutant "$dir/head/mutant/c.sv"); fi
+  LAST_STATUS=0
+  "$TOOL" --base "$dir/base" --head "$dir/head" --top p --child c --instance u_c --map "$dir/map" \
+    --gate gate --work "$SCRATCH" "${extra[@]}" "$@" > "$SCRATCH/last.out" 2>&1 || LAST_STATUS=$?
+}
+
+check_fixture() {  # <case dir> <arm name> [extra tool arguments...]: status and text as its expect file says
+  local dir="$1" name="$2" want_status want_text
+  shift 2
+  want_status="$(expect_field "$dir" status)"
+  want_text="$(expect_field "$dir" says)"
+  run_fixture "$dir" "$@"
+  if [ "$LAST_STATUS" = "$want_status" ] && grep -qF -- "$want_text" "$SCRATCH/last.out"; then
+    arm "$name" 0
+  else
+    arm "$name" 1 "exit $LAST_STATUS, wanted $want_status and '$want_text'; got: $(grep -E 'PROVEN|REFUSED|FAILURE' "$SCRATCH/last.out" | tail -n 1)"
+  fi
+}
+
+small_fixtures() {
+  local dir
+  echo "== small fixtures (scripts/proof_fixtures/move)"
+  for dir in "$FIXTURES"/*/; do
+    check_fixture "${dir%/}" "$(basename "$dir"): $(sed -n '1s/^# //p' "$dir/expect")"
+  done
+}
+
+# ---- planted tool faults: a stand-in on PATH in front of the real tool -------------------------------
+
+shim() {  # <name> <script body>: a stand-in command in the shim directory
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$SHIMS/$1"
+  chmod +x "$SHIMS/$1"
+}
+
+with_shims() {  # <arm name> <wanted status> <wanted text> [extra tool arguments...]: run ok with the shims first
+  local name="$1" want_status="$2" want_text="$3"
+  shift 3
+  PATH="$SHIMS:$PATH" run_fixture "$FIXTURES/ok_control" "$@"
+  if [ "$LAST_STATUS" = "$want_status" ] && grep -qF -- "$want_text" "$SCRATCH/last.out"; then
+    arm "$name" 0
+  else
+    arm "$name" 1 "exit $LAST_STATUS, wanted $want_status and '$want_text': $(tail -n 1 "$SCRATCH/last.out")"
+  fi
+  rm -f "$SHIMS"/*
+}
+
+two_sv2v_pins() {  # a copy of the tool beside a workflow whose sv2v steps disagree
+  local copy="$SCRATCH/pins"
+  rm -rf "$copy"
+  mkdir -p "$copy/scripts"
+  copy_ci_pins "$copy"
+  cp -r "$HERE/move_proof.sh" "$HERE/move_proof" "$copy/scripts/"
+  sed -i '0,/^ *ver=v/s/ver=v[0-9.]*/ver=v0.0.1/' "$copy/.github/workflows/rtl-fast.yml"
+  TOOL="$copy/scripts/move_proof.sh" run_fixture "$FIXTURES/ok"
+  if [ "$LAST_STATUS" = 3 ] && grep -qF 'does not pin one sv2v version' "$SCRATCH/last.out"; then
+    arm "a workflow that pins two converter versions is a tool failure (stage 0)" 0
+  else
+    arm "a workflow that pins two converter versions is a tool failure (stage 0)" 1 "exit $LAST_STATUS: $(tail -n 1 "$SCRATCH/last.out")"
+  fi
+}
+
+planted_faults() {
+  local real_yosys first second
+  real_yosys="$(command -v yosys)"
+  echo "== planted tool faults"
+  shim sv2v 'echo "sv2v v0.0.0"'
+  with_shims "a converter at another version is refused (stage 0)" 2 "stage 0: sv2v"
+  two_sv2v_pins
+  shim yosys "case \"\$*\" in *solve.ys*) kill -9 \$\$ ;; esac; exec $real_yosys \"\$@\""
+  with_shims "a solver killed mid-run is a tool failure, never a pass" 3 "stage 9"
+  shim yosys "case \"\$*\" in *'select -assert-none t:\$equiv'*) kill -9 \$\$ ;; esac; exec $real_yosys \"\$@\""
+  with_shims "a verdict process killed before it reads the residue is a tool failure" 3 "stage 10"
+  shim yosys "case \"\$*\" in *solve.ys*) sleep 5 ;; esac; exec $real_yosys \"\$@\""
+  with_shims "a solver past its timeout is not proven" 1 "did not finish" --timeout 1
+  shim yosys "case \"\$PWD \$*\" in */control*solve.ys*) kill -9 \$\$ ;; esac; exec $real_yosys \"\$@\""
+  with_shims "a tool failure in the control run is not a refusal by the solver" 2 "stage 11"
+  run_fixture "$FIXTURES/ok"
+  first="$(sed -n 's/^work directory: //p' "$SCRATCH/last.out")"
+  run_fixture "$FIXTURES/ok"
+  second="$(sed -n 's/^work directory: //p' "$SCRATCH/last.out")"
+  if [ -n "$first" ] && [ "$first" != "$second" ] && [ -d "$first" ] && [ -d "$second" ]; then
+    arm "every run makes a fresh work directory" 0
+  else
+    arm "every run makes a fresh work directory" 1 "$first then $second"
+  fi
+}
+
+# ---- tool mutants: each fix line, removed from a copy of the tool, lets its counterexample through --------
+
+copy_ci_pins() {  # <copy root>: the workflow stage 0 reads its tool versions from
+  mkdir -p "$1/.github/workflows"
+  cp "$REPO/.github/workflows/rtl-fast.yml" "$1/.github/workflows/"
+}
+
+tool_mutant() {  # <arm name> <file under scripts/> <sed expression> <case> <status without the line>
+  local name="$1" file="$2" expression="$3" case_dir="$FIXTURES/$4" want="$5" copy="$SCRATCH/tool"
+  rm -rf "$copy"
+  mkdir -p "$copy/scripts"
+  copy_ci_pins "$copy"
+  cp -r "$HERE/move_proof.sh" "$HERE/move_proof" "$copy/scripts/"
+  sed -i "$expression" "$copy/scripts/$file"
+  if cmp -s "$copy/scripts/$file" "$HERE/$file"; then
+    arm "$name" 1 "the mutation '$expression' does not apply to $file"
+    return
+  fi
+  TOOL="$copy/scripts/move_proof.sh" run_fixture "$case_dir"
+  if [ "$LAST_STATUS" = "$want" ]; then
+    arm "$name" 0
+  else
+    arm "$name" 1 "exit $LAST_STATUS without the line, wanted $want: $(tail -n 1 "$SCRATCH/last.out")"
+  fi
+}
+
+tool_mutants() {
+  echo "== tool mutants (each line removed; its counterexample must then get through)"
+  tool_mutant "N1: without the keep line h5c is PROVEN" move_proof/preconditions.ys '/^setattr -set keep 1/d' h5c 0
+  tool_mutant "B2: without check -assert h3b is PROVEN" move_proof/preconditions.ys '/^check -assert$/d' h3b 0
+  tool_mutant "M2: without the init line h7 is PROVEN" move_proof/preconditions.ys '/a:init %i$/d' h7 0
+  tool_mutant "M1: without -undef h2 is PROVEN" move_proof/solve.ys 's/^equiv_simple -undef /equiv_simple /' h2 0
+  tool_mutant "B1: with equiv_induct added h1b is PROVEN" move_proof/solve.ys \
+    's/^equiv_simple -undef -ignore-unknown-cells$/&\nequiv_induct/' h1b 0
+  tool_mutant "M3: without the pairing assertion h5 is PROVEN" move_proof/pair.ys '/c:\*_gold/d' h5 0
+  tool_mutant "minor 3: without the minimum-count line an empty compare is PROVEN" move_proof/pair.ys \
+    '/^select -assert-min 1/d' nothing 0
+  tool_mutant "r3 M1: without opt_clean after the hide line h1bok is not proven" move_proof.sh \
+    's/w:\$INSTANCE\.\*; opt_clean;/w:$INSTANCE.*;/' h1bok 1
+  tool_mutant "MEMID: without setting it a correct memory move is refused" move_proof.sh \
+    's/setparam -set MEMID "\\\\%s" t:\$mem_v2 c:%s %%i/# %s %s/' memory 2
+  tool_mutant "M6: without the input compare a changed ROM image is PROVEN" move_proof.sh \
+    's/^  \[ "\$1" = base \] || compare_inputs "\$1"$/  :/' rom_differs 0
+  lint_mutants
+}
+
+lint_mutants() {  # round 2 M2: the lint is the refusal whether or not the converter keeps the shape guard
+  local real_sv2v
+  real_sv2v="$(command -v sv2v)"
+  tool_mutant "round 2 M2: without the lint, CI's sv2v keeps the guard's \$error and the build stops (never PROVEN)" \
+    move_proof.sh '/^  lint_shape /d' shape_mismatch 3
+  shim sv2v "set -o pipefail; $real_sv2v \"\$@\" | sed 's/\\\$error(/initial \\\$display(/'"
+  PATH="$SHIMS:$PATH" tool_mutant "round 2 M2: without the lint, a converter that lowers \$error to a print proves it" \
+    move_proof.sh '/^  lint_shape /d' shape_mismatch 0
+  rm -f "$SHIMS"/*
+}
+
+# ---- the driver and its table ------------------------------------------------------------------------
+
+run_driver() {  # <table> [options...]: the driver on the shapes fixture; its status in LAST_STATUS
+  local dir="$FIXTURES/shapes" table="$1"
+  shift
+  LAST_STATUS=0
+  "$HERE/move_proof_shapes.sh" --base "$dir/base" --head "$dir/head" --top p --child c --instance u_c \
+    --map "$dir/map" --gate gate --work "$SCRATCH" --table "$dir/$table" --mutant "$dir/head/mutant/c.sv" "$@" \
+    > "$SCRATCH/driver.out" 2>&1 \
+    || LAST_STATUS=$?
+}
+
+driver_arm() {  # <arm name> <wanted status> <text that must appear> [text that must not appear]
+  if [ "$LAST_STATUS" = "$2" ] && grep -qF -- "$3" "$SCRATCH/driver.out" \
+      && { [ -z "${4:-}" ] || ! grep -qF -- "$4" "$SCRATCH/driver.out"; }; then
+    arm "$1" 0
+  else
+    arm "$1" 1 "exit $LAST_STATUS, wanted $2 with '$3'$( [ -z "${4:-}" ] || echo " and without '$4'"): $(tail -n 1 "$SCRATCH/driver.out")"
+  fi
+}
+
+table_matches_builder() {  # every configs/*.yaml in both placements, with the builder's own parameters
+  python3 -B - "$REPO" "$HERE/move_proof.shapes" <<'PY'
+import sys
+from pathlib import Path
+repo, table = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(repo / "sw/builder"))
+import endstation_builder as eb
+rows = [line.split() for line in table.read_text().splitlines() if line.strip() and not line.startswith("#")]
+have = {row[0]: (row[1], sorted(row[2:])) for row in rows}
+want = {}
+for path in sorted((repo / "configs").glob("*.yaml")):
+    for placement, tag in (("split", "split"), ("all-fabric", "fabric")):
+        cfg = eb.with_placement(eb.load_config(str(path)), placement)
+        params = sorted(f"{k}={v}" for k, v in eb.datapath_params(cfg).items())
+        want[f"{cfg['name'].removeprefix('endstation_')}-{tag}"] = (cfg["name"], params)
+want["gate-fabric"] = ("endstation_arty_current", [])
+want["gate-split"] = ("endstation_arty_current", ["CTRL_SPLIT_P=1"])
+problems = [f"{name}: table {have.get(name)} builder {want.get(name)}" for name in sorted(set(have) | set(want))
+            if have.get(name) != want.get(name)]
+names = [row[0] for row in rows]
+if any("8x8" not in name for name in names[names.index(next(n for n in names if "8x8" in n)):]):
+    problems.append("a row follows an 8x8 row")
+print("\n".join(problems) or "table agrees with the builder")
+sys.exit(1 if problems else 0)
+PY
+}
+
+driver_arms() {
+  echo "== the driver and its table"
+  run_driver table.proven
+  driver_arm "every row proven, the control with the first" 0 "ALL ROWS PROVEN: 2 of 2"
+  run_driver table.mismatch
+  driver_arm "a row no build makes stops the run, and later rows do not run" 2 "shape-bad" "== row 3"
+  run_driver table.proven --mutant ""
+  driver_arm "no control, no verdict" 2 "needs the author's control"
+  run_driver table.proven --param N_P=8
+  driver_arm "parameters come from the table only" 2 "comes from the shape table"
+  if table_matches_builder > "$SCRATCH/table.out" 2>&1; then
+    arm "the shape table is the builder's statement of every configuration, 8x8 last" 0
+  else
+    arm "the shape table is the builder's statement of every configuration, 8x8 last" 1 "$(head -n 3 "$SCRATCH/table.out" | tr '\n' ' ')"
+  fi
+}
+
+# ---- heavy: the P1 move on this checkout's datapath --------------------------------------------------
+
+P1="$HERE/proof_fixtures/move_p1"
+
+repair_git_links() {  # <copy>: every checkout in the copy gets a git directory whose work tree is the copy
+  local link dir gitdir
+  # A worktree or a submodule names its git directory in a .git file, often by a relative path that a copy
+  # breaks, and a submodule's git directory names its work tree. A plain clone's copy needs neither repair.
+  while IFS= read -r link; do
+    dir="$(dirname "$link")"
+    [ "$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null)" != "$dir" ] || continue
+    gitdir="$(git -C "$REPO${dir#"$1"}" rev-parse --absolute-git-dir)"
+    if git config --file "$gitdir/config" core.worktree > /dev/null; then
+      rm "$link"
+      cp -a "$gitdir" "$link"
+      git config --file "$link/config" --unset core.worktree
+    else
+      printf 'gitdir: %s\n' "$gitdir" > "$link"
+    fi
+  done < <(find "$1" -name .git -type f)
+}
+
+make_p1_head() {  # <dir> [sed expression for the moved datapath]: a copy of this checkout with P1 applied
+  local dir="$1" fault="${2:-}"
+  # A whole copy, git metadata included: the gate derives the processor's sources with git ls-files.
+  cp -a "$REPO/." "$dir/"
+  repair_git_links "$dir"
+  patch -s -d "$dir" -p1 < "$P1/datapath.patch"
+  cp "$P1/KL_ctr_change_arb.sv" "$dir/hdl/milan/"
+  cp "$P1/mutant.sv" "$dir/p1_mutant.sv"
+  sed -i 's#\$R/hdl/milan/milan_datapath\.sv"#$R/hdl/milan/KL_ctr_change_arb.sv $R/hdl/milan/milan_datapath.sv"#' \
+    "$dir/syn/yosys/run.sh"
+  [ "$(grep -c 'KL_ctr_change_arb' "$dir/syn/yosys/run.sh")" = 1 ] || return 1
+  if [ -n "$fault" ]; then
+    cp "$dir/hdl/milan/milan_datapath.sv" "$dir/p1_before_fault.sv"
+    sed -i "$fault" "$dir/hdl/milan/milan_datapath.sv"
+    ! cmp -s "$dir/p1_before_fault.sv" "$dir/hdl/milan/milan_datapath.sv" || return 1
+  fi
+}
+
+p1_arm() {  # <arm name> <wanted status> <wanted text> <header> <fault or ''> [move_proof.sh options...]
+  local name="$1" want_status="$2" want_text="$3" header="$4" fault="$5" head="$SCRATCH/p1_head"
+  shift 5
+  rm -rf "$head"
+  if ! make_p1_head "$head" "$fault"; then
+    arm "$name" 1 "the P1 fixture no longer applies to this checkout; refresh $P1"
+    return
+  fi
+  LAST_STATUS=0
+  "$TOOL" --base "$REPO" --head "$head" --top milan_datapath --child KL_ctr_change_arb --instance u_ctr_arb \
+    --map "$P1/p1.map" --header "$header" --work "$SCRATCH" "$@" > "$SCRATCH/p1.out" 2>&1 || LAST_STATUS=$?
+  cp "$SCRATCH/p1.out" "$SCRATCH/p1.$(echo "$name" | tr -c 'A-Za-z0-9' '_').out"
+  if [ "$LAST_STATUS" = "$want_status" ] && grep -qF -- "$want_text" "$SCRATCH/p1.out"; then
+    arm "$name: $(grep -E '^(PROVEN|NOT PROVEN|REFUSED)' "$SCRATCH/p1.out" | tail -n 1 | cut -c1-90)" 0
+  else
+    arm "$name" 1 "exit $LAST_STATUS, wanted $want_status and '$want_text': $(tail -n 1 "$SCRATCH/p1.out")"
+  fi
+}
+
+heavy_p1() {
+  local swap='s/\.ctr_avb_dirty_w(ctr_avb_dirty_w), \.ctr_ckd_dirty_w(ctr_ckd_dirty_w)/.ctr_avb_dirty_w(ctr_ckd_dirty_w), .ctr_ckd_dirty_w(ctr_avb_dirty_w)/'
+  echo "== heavy: P1 on this checkout's datapath (minutes per arm)"
+  p1_arm "P1 split 1x1, with its control" 0 "control: the solver refuses the mutant" endstation_arty_current '' \
+    --param CTRL_SPLIT_P=1 --mutant "$SCRATCH/p1_head/p1_mutant.sv"
+  p1_arm "P1 all-fabric 1x1" 0 "PROVEN:" endstation_arty_current ''
+  p1_arm "P1 with the child on clk_audio_i" 1 "NOT PROVEN:" endstation_arty_current \
+    's/\.axis_clk(axis_clk), \.axis_resetn(axis_resetn),$/.axis_clk(clk_audio_i), .axis_resetn(axis_resetn),/' \
+    --param CTRL_SPLIT_P=1
+  p1_arm "P1 with two child inputs swapped" 1 "NOT PROVEN:" endstation_arty_current "$swap" --param CTRL_SPLIT_P=1
+  p1_arm "P1 with a wrong clock into an untouched instance" 2 "stage 12" endstation_arty_current \
+    's/^    \.clk_i (clk_audio_i), \.rst_n (axis_resetn), \.adv_i (1'"'"'b1),$/    .clk_i (axis_clk), .rst_n (axis_resetn), .adv_i (1'"'"'b1),/' \
+    --param CTRL_SPLIT_P=1
+  p1_arm "P1 with an inverted input of an untouched instance" 2 "stage 12" endstation_arty_current \
+    's/^    \.servo_en_i   (mnco_servo_en_w),$/    .servo_en_i   (~mnco_servo_en_w),/' --param CTRL_SPLIT_P=1
+  : > "$SCRATCH/empty.map"
+  p1_arm "P1 without its map (reported, not required)" 1 "NOT PROVEN:" endstation_arty_current '' \
+    --param CTRL_SPLIT_P=1 --map "$SCRATCH/empty.map"
+}
+
+# ---- comment_proof.sh -------------------------------------------------------------------------------
+
+COMMENT_TOOL="$HERE/comment_proof.sh"
+
+commit_all() {  # <repository> <message>
+  git -C "$1" add -A
+  git -C "$1" -c user.name=selftest -c user.email=selftest@example.invalid commit -q --allow-empty -m "$2"
+}
+
+comment_repos() {  # the fixture tree committed as the base, and a clone of it as the head
+  rm -rf "$SCRATCH/cbase" "$SCRATCH/chead"
+  mkdir -p "$SCRATCH/cbase"
+  cp -r "$HERE/proof_fixtures/comment/." "$SCRATCH/cbase/"
+  cp "$FIXTURES/gate.sh" "$SCRATCH/cbase/gate"
+  git -C "$SCRATCH/cbase" init -q
+  commit_all "$SCRATCH/cbase" base
+  git clone -q "$SCRATCH/cbase" "$SCRATCH/chead"
+}
+
+comment_arm() {  # <arm name> <wanted status> <wanted text> <edit in the head> [uncommitted]
+  local name="$1" want_status="$2" want_text="$3" edit="$4"
+  comment_repos
+  (cd "$SCRATCH/chead" && eval "$edit")
+  if [ "${5:-}" != uncommitted ]; then commit_all "$SCRATCH/chead" head; fi
+  LAST_STATUS=0
+  "${COMMENT_TOOL}" --base "$SCRATCH/cbase" --head "$SCRATCH/chead" --gate gate --work "$SCRATCH" \
+    > "$SCRATCH/comment.out" 2>&1 || LAST_STATUS=$?
+  if [ "$LAST_STATUS" = "$want_status" ] && grep -qF -- "$want_text" "$SCRATCH/comment.out"; then
+    arm "$name" 0
+  else
+    arm "$name" 1 "exit $LAST_STATUS, wanted $want_status and '$want_text': $(tail -n 1 "$SCRATCH/comment.out")"
+  fi
+}
+
+comment_mutant() {  # <arm name> <wanted status> <wanted text> <edit>: comment_proof.sh without view 2
+  local copy="$SCRATCH/ctool"
+  rm -rf "$copy"
+  mkdir -p "$copy/scripts"
+  copy_ci_pins "$copy"
+  cp -r "$HERE/move_proof" "$copy/scripts/"
+  sed '/simulation_view "\$file"; done/d' "$COMMENT_TOOL" > "$copy/scripts/comment_proof.sh"
+  chmod +x "$copy/scripts/comment_proof.sh"
+  COMMENT_TOOL="$copy/scripts/comment_proof.sh" comment_arm "$@"
+}
+
+comment_arms() {
+  echo "== comment_proof.sh"
+  comment_arm "a reworded comment is the same" 0 "SAME:" "sed -i 's/may reword/may well reword/' rtl/p.sv"
+  comment_arm "removed comment lines are the same" 0 "SAME:" "sed -i '/a plain comment that/d; /a block comment/d' rtl/p.sv"
+  comment_arm "a comment in a file no top reads is compared too" 0 "SAME:" "sed -i 's/no gate top/not one gate top/' tb/bench.sv"
+  comment_arm "B4: an inverted simulation-only check differs" 1 "view 2: rtl/p.sv" "sed -i 's/r == /r != /' rtl/p.sv"
+  comment_arm "a code character differs" 1 "DIFFERS:" "sed -i 's/a + \`STEP/a - \`STEP/' rtl/p.sv"
+  comment_arm "a simulator pragma removed differs" 1 "view 2" "sed -i '/verilator lint_off WIDTH/d' rtl/p.sv"
+  comment_arm "a pragma swallowed by a widened block comment differs" 1 "view 2" \
+    "sed -i 's|/\* a block comment \*/|/* a block comment|; s|// a plain comment after the lint line|*/ // a plain comment after the lint line|' rtl/p.sv"
+  comment_arm "a reordered __LINE__ differs" 1 "view 2: rtl/l.sv" "sed -i '/A top that reads/d' rtl/l.sv"
+  comment_arm "a changed macro body in a header differs" 1 "view 2: rtl/defs.svh" "sed -i \"s/4'd1/4'd2/\" rtl/defs.svh"
+  comment_arm "a comment inside a macro body differs (a false alarm, kept)" 1 "view 2: rtl/defs.svh" \
+    "sed -i 's/the step/the one step/' rtl/defs.svh"
+  comment_arm "a //! line changed is refused" 2 "a //! line changed" "sed -i 's/documented for/documented in/' rtl/p.sv"
+  comment_arm "N2: a vendor pragma word is refused" 2 "vendor pragma word" \
+    "sed -i 's|// the last plain comment|// synopsys translate_off|' rtl/p.sv"
+  comment_arm "a line ending in a backslash is refused" 2 "ends in a backslash" \
+    "sed -i 's|// the last plain comment|// the last plain comment \\\\\\\\|' rtl/p.sv"
+  comment_arm "round 2 minor 5: a backslash followed by spaces is refused" 2 "ends in a backslash" \
+    "sed -i 's|// the last plain comment|// the last plain comment \\\\\\\\   |' rtl/p.sv"
+  comment_arm "a file that is not HDL is refused" 2 "not a SystemVerilog" "echo more >> README.md"
+  comment_arm "a rename is refused" 2 "not a modification" "git mv tb/bench.sv tb/bench2.sv"
+  comment_arm "an added file is refused" 2 "not a modification" "echo '// new' > tb/new.sv"
+  comment_arm "a deleted file is refused" 2 "not a modification" "git rm -q tb/bench.sv"
+  comment_arm "a mode change is refused" 2 "mode change" "chmod +x rtl/p.sv"
+  comment_arm "a submodule entry is refused" 2 "REFUSED:" \
+    "git update-index --add --cacheinfo 160000,$(printf '%040d' 1),sub && mkdir sub"
+  comment_arm "an uncommitted change is refused" 2 "not committed" "echo '// late' >> tb/bench.sv" uncommitted
+  comment_arm "more than six tested macros are refused" 2 "more than 6" \
+    "for m in A B C D E F G; do printf '\`ifdef M_%s\n\`endif\n' \$m >> tb/bench.sv; done"
+  comment_arm "a tested macro the preprocessor predefines is refused" 2 "defines by itself" \
+    "printf '\`ifdef VERILATOR\n\`endif\n' >> tb/bench.sv"
+  comment_arm "a directive whose macro is on the next line is refused" 2 "same line" \
+    "printf '\`ifdef\n  M_SPLIT\n\`endif\n' >> tb/bench.sv"
+  comment_arm "a header ending in an open block comment is not compared" 3 "does not preprocess" \
+    "printf '/* open\n' >> rtl/defs.svh"
+  comment_mutant "without view 2 the inverted simulation-only check reads SAME (the B4 gap)" 0 "SAME:" \
+    "sed -i 's/r == /r != /' rtl/p.sv"
+  comment_mutant "without view 2 a code character still differs in view 1" 1 "view 1: the netlist of p differs" \
+    "sed -i 's/a + \`STEP/a - \`STEP/' rtl/p.sv"
+}
+
+main() {
+  local heavy=0
+  case "${1:-}" in
+    --heavy) heavy=1 ;;
+    '') ;;
+    *) echo "usage: $0 [--heavy]" >&2; exit 2 ;;
+  esac
+  SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/move_proof_selftest.XXXXXX")"
+  SHIMS="$SCRATCH/shims"
+  mkdir -p "$SHIMS"
+  trap 'rm -rf "$SCRATCH"' EXIT
+  small_fixtures
+  planted_faults
+  tool_mutants
+  driver_arms
+  comment_arms
+  if [ "$heavy" = 1 ]; then heavy_p1; fi
+  echo "move_proof self-test: $PASSED/$((PASSED + FAILED)) arms passed"
+  [ "$FAILED" = 0 ]
+}
+
+main "$@"
