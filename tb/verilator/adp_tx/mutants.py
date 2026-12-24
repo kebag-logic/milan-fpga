@@ -4,13 +4,17 @@
 """Plant strict-priority defects in copies of adp_tx_arbiter.sv; require named failures (#1106).
 
 sim_main.cpp is built with the higher source s_data, sim_super.cpp with
-s_adp, sim_trunk.cpp on the trunk trunk_wrap.sv ranks as milan_datapath does,
-and sim_fifo.cpp on the control lane's frame FIFO alone. The clean control
-must pass all four first; each mutant then runs the harnesses its row names,
+s_adp, sim_trunk.cpp on the trunk trunk_wrap.sv ranks as milan_datapath does
+(one build per shipping image), sim_fifo.cpp on the control lane's frame FIFO
+alone and sim_gate.cpp on the MAC's lower-frame gate alone. The clean control
+must pass all five first; each mutant then runs the harnesses its row names,
 and each of them must fail the check its row names for it. A compile error or
 a crash never counts as a kill. No checkout file is edited. The FIFO rows
-plant their defect in a copy of KL_ctl_tx_fifo.sv (#1115), and the wrapper
-rows in a copy of trunk_wrap.sv: a watchdog window shorter than the product's.
+plant their defect in a copy of KL_ctl_tx_fifo.sv (#1115), the gate rows in a
+copy of KL_mac_tx_gate.sv (#1118), the wrapper rows in a copy of
+trunk_wrap.sv (a watchdog window shorter than the product's, the gate's
+timeout or recovery), and the datapath rows in a copy of milan_datapath.sv
+the trunk reads (the gate's derivation).
 """
 
 import os
@@ -128,24 +132,30 @@ FIFO_MUTANTS = (
      {"fifo": F_HELD}),
 )
 
-#: the MAC occupancy gate's rows (#1118, M4): name, anchor, replacement, and the
-#: sim_gate.cpp check it must fail
+#: the MAC occupancy gate's rows (#1118): name, anchor, replacement, and the
+#: sim_gate.cpp check it must fail, or the check each named harness must fail.
+#: One row per edge of its count, its timer and its recovery.
+OPEN = "  assign open_o  = !lo_r && !recovery_i && !rec_r;"
+TAKE = "        if (mac_took_i && !txend_w && cnt_r != CNT_W_C'(CNT_MAX_P)) cnt_r <= cnt_r + 1'b1;"
+END = "        else if (txend_w && !mac_took_i && cnt_r != '0)             cnt_r <= cnt_r - 1'b1;"
+STUCK = "  assign stuck_o = (to_r == TO_W_C'(TO_CYC_P));"
+PULSE = "          to_evt_o <= (to_r == TO_W_C'(TO_CYC_P - 1));"
+V_REOPEN = "V 1 Gb/s the gate opens on the clock after it, with no frame end"
 GATE_MUTANTS = (
     # A modular count: an end with nothing counted wraps it, so the next lower
-    # frame counts phantom frames ahead of it and holds the gate to the timeout.
-    ("gate_count_wraps", "else if (txend_w && !mac_took_i && cnt_r != '0)             cnt_r",
-     "else if (txend_w && !mac_took_i)                             cnt_r", "G5 and its end opens it"),
-    # No timeout: a lost frame closes the gate for good.
-    ("gate_never_times_out", "wire                to_exp_w = (to_r == TO_W_C'(TO_CYC_P));",
-     "wire                to_exp_w = 1'b0;", "G6 the timeout opens it"),
-    # Every frame end restarts the timeout: under steady class A a lost frame
-    # holds the gate closed for good.
-    ("gate_timeout_restarted", "if (mac_flush_i || to_exp_w || !lo_r) to_r <= '0;",
-     "if (mac_flush_i || to_exp_w || !lo_r || txend_w) to_r <= '0;",
-     "G7 the ends did not restart it: open at the timeout"),
-    # A flush leaves the counts standing.
-    ("gate_flush_ignored", "      if (mac_flush_i || to_exp_w) begin\n",
-     "      if (to_exp_w) begin\n", "G8 a flush clears the counts"),
+    # frame counts phantom frames ahead of it.
+    ("gate_count_wraps", END, END.replace(" && cnt_r != '0)", ")           "), "G5 and its end opens it"),
+    # No top: past CNT_MAX_P frames the count wraps to none.
+    ("gate_count_unbounded", TAKE, TAKE.replace(" && cnt_r != CNT_W_C'(CNT_MAX_P)", ""),
+     "G9 closed one end short of CNT_MAX_P + 1"),
+    # A take and an end on one clock count up: the next lower frame waits for
+    # a frame that has left (#1137 round 1, X1).
+    ("gate_take_and_end_counts_up", TAKE, TAKE.replace(" && !txend_w", ""),
+     "G11 its own end opens it (no count gained)"),
+    # A take and an end on one clock count down: the next lower frame's gate
+    # opens on the frame ahead's end, so a second lower frame enters (X2).
+    ("gate_take_and_end_counts_down", END, END.replace(" && !mac_took_i", ""),
+     "G11 the class A frame's end leaves it closed (no count lost)"),
     # Class A frames close the gate too: admitted class A can then hold it shut.
     ("gate_counts_class_a", "        if (mac_took_i && mac_took_lo_i) begin",
      "        if (mac_took_i) begin",
@@ -156,6 +166,48 @@ GATE_MUTANTS = (
     # An end on the admission clock is counted as a frame still ahead.
     ("gate_end_counted_ahead", "(txend_w && cnt_r != '0) ? cnt_r - 1'b1 : cnt_r;",
      "cnt_r;", "G10 its own end, the next, opens it"),
+    # The timer opens the gate (#1137 round 1, B2): a lost frame's successor
+    # then enters with the lost one still counted nowhere.
+    ("gate_timer_reopens", OPEN, OPEN.replace("!lo_r &&", "(!lo_r || stuck_o) &&"),
+     "G6 the timeout leaves it closed"),
+    # Every frame end restarts the timer: under steady class A a lost frame is
+    # never reported.
+    ("gate_timer_restarted_by_ends", "        if (!lo_r || left_w) begin",
+     "        if (!lo_r || txend_w) begin", "G7 the ends did not restart it: the pulse at the timeout"),
+    # The frame's own end does not stop the timer on its clock: an end on the
+    # last clock short of the timeout reports a loss.
+    ("gate_end_on_deadline_reported", "        if (!lo_r || left_w) begin",
+     "        if (!lo_r) begin", "G6 with no pulse"),
+    # The report a clock early (#1137 round 1, M3 moved it three).
+    ("gate_pulse_early", PULSE, PULSE.replace("TO_CYC_P - 1", "TO_CYC_P - 2"),
+     "G6 no pulse a clock short of the timeout"),
+    # The report never comes: its compare past the count's last value.
+    ("gate_pulse_never", PULSE, PULSE.replace("TO_CYC_P - 1", "TO_CYC_P"),
+     "G6 the pulse on the timeout's clock"),
+    # The stuck level a clock early.
+    ("gate_stuck_early", STUCK, STUCK.replace("TO_CYC_P", "TO_CYC_P - 1"), "G6 and not stuck"),
+    # No stuck level: the timer runs on and reports the same loss again.
+    ("gate_stuck_never", STUCK, "  assign stuck_o = 1'b0;", "G6 stuck_o rises"),
+    # The timer runs past the timeout and wraps.
+    ("gate_timer_unbounded", "        end else if (!stuck_o) begin", "        end else begin",
+     "G6 one pulse a closure"),
+    # A recovery leaves the counts standing: a frame its reset lost holds the
+    # gate closed until the timeout and past it.
+    ("gate_recovery_ignored", "      if (recovery_i) begin\n        cnt_r   <= '0;",
+     "      if (1'b0) begin\n        cnt_r   <= '0;",
+     {"gate": "G8 open the clock after, the counts cleared", "trunk": V_REOPEN}),
+    # Open on the clock the recovery falls: a grant in the cycle of the
+    # transition (#1137 round 1, B1).
+    ("gate_recovery_not_held", OPEN, OPEN.replace(" && !rec_r", ""),
+     {"gate": "G8 closed on the clock it falls", "trunk": V_REOPEN}),
+    # Open on a recovery's first clock, until its register follows.
+    ("gate_recovery_registered_only", OPEN, OPEN.replace(" && !recovery_i", ""),
+     "G8 recovery closes an open gate on its first clock"),
+    # A loss reported on a recovery's first clock, for a frame the reset, not
+    # a loss, removed.
+    ("gate_pulse_in_recovery", "      to_evt_o     <= 1'b0;\n      if (recovery_i) begin",
+     "      to_evt_o     <= recovery_i && lo_r && to_r == TO_W_C'(TO_CYC_P - 1);\n      if (recovery_i) begin",
+     "G8 a timeout on recovery's first clock raises no pulse"),
 )
 
 #: the wrapper's rows: name, anchor, replacement, and the trunk check it must fail
@@ -175,6 +227,32 @@ WRAP_MUTANTS = (
     # abandoned frame on the same cycle.
     ("adp_tx_window_unstaggered", "parameter int M_TO_P     = 19,", "parameter int M_TO_P     = 18,",
      "S adp_tx_mux's window is over gptp_ctl_mux's (the stagger)"),
+    # The gate's timeout at a tenth of the image's line time (#1137 round 1,
+    # M2): the AX7101's 1 Gb/s rows then see the gate time out.
+    ("gate_timeout_tenth", "* 8 / REBOOT_MAC_MIN_MBPS_P + 1;", "* 8 / (REBOOT_MAC_MIN_MBPS_P * 10) + 1;",
+     "V 1 Gb/s the gate never times out"),
+    # The recovery not wired to the gate: only a lost frame's end reopens it.
+    ("gate_recovery_unwired", ".recovery_i (recovery_i)", ".recovery_i (1'b0)", V_REOPEN),
+)
+
+#: milan_datapath's rows: name, anchor, replacement, and the trunk check it
+#: must fail. The trunk reads the planted copy (+datapath=) and requires the
+#: gate's derivation to read as the wrapper's, which the rows above grade.
+DATAPATH = HERE / "../../../hdl/milan/milan_datapath.sv"
+DATAPATH_MUTANTS = (
+    # The timeout at 1000 Mb/s whatever the MAC's slowest rate: the Arty's
+    # MII MAC would report a frame still leaving at 100 Mb/s as lost.
+    ("datapath_timeout_at_gigabit", "* 8 / REBOOT_MAC_MIN_MBPS_P + 1;", "* 8 / 1000 + 1;",
+     "S MAC_GATE_TO_US_C reads as milan_datapath's"),
+    # The timeout's clocks at a 100 MHz clock's rate instead of the datapath's.
+    ("datapath_timeout_clock", "int'((longint'(MILAN_CLK_FREQ_HZ) * MAC_GATE_TO_US_C",
+     "int'((longint'(100_000_000) * MAC_GATE_TO_US_C", "S MAC_GATE_TO_CYC_C reads as milan_datapath's"),
+    # The envelope frame without its preamble, start delimiter and gap.
+    ("datapath_frame_unframed", "MAC_GATE_FRAME_OCTETS_C = 2_000 + 8 + 12;", "MAC_GATE_FRAME_OCTETS_C = 2_000;",
+     "S the gate's frame is milan_soc.py's _ETH_MAX_FRAME_LINE_OCTETS"),
+    # The count's top below the frames the MAC can hold.
+    ("datapath_count_top", "MAC_GATE_CNT_MAX_C = REBOOT_MAC_TX_OCTETS_P / 84 + 2;",
+     "MAC_GATE_CNT_MAX_C = 8;", "S MAC_GATE_CNT_MAX_C reads as milan_datapath's"),
 )
 
 
@@ -193,10 +271,12 @@ def edited(text: str, anchor: str | tuple[str, ...], replacement: str | tuple[st
 
 
 def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
-             mutated: dict[str, str] | None = None) -> bool:
+             mutated: dict[str, str] | None = None, run_args: tuple[str, ...] = ()) -> bool:
     """Build the named harnesses and check the required clean or failing outcomes.
 
-    mutated maps an OVERRIDES make variable to the text that replaces its file.
+    mutated maps an OVERRIDES make variable to the text that replaces its file;
+    run_args are passed to every harness run. The trunk is one build per
+    shipping image (the Makefile's trunk-build); its outcome is all of theirs.
     """
     rtl = work / f"{name}.sv"
     rtl.write_text(source)
@@ -211,7 +291,7 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
         ("super", "super-build", work / ("obj_super_" + name), "SUPER_MDIR",
          "Vadp_tx_super"),
         ("trunk", "trunk-build", work / ("obj_trunk_" + name), "TRUNK_MDIR",
-         "Vadp_tx_trunk"),
+         ("_ax7101/Vadp_tx_trunk", "_arty/Vadp_tx_trunk")),
         ("fifo", "fifo-build", work / ("obj_fifo_" + name), "FIFO_MDIR",
          "Vadp_tx_fifo"),
         ("gate", "gate-build", work / ("obj_gate_" + name), "GATE_MDIR",
@@ -229,12 +309,19 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
             print((result.stdout + result.stderr)[-2000:])
             print(f"FAIL {name}: compilation failed")
             return False
-        executables[binary] = mdir / executable
+        executables[binary] = ([Path(f"{mdir}{suffix}") for suffix in executable]
+                               if isinstance(executable, tuple) else [mdir / executable])
     outcomes = {}
     for binary in checks:
-        result = subprocess.run([str(executables[binary])], capture_output=True,
-                                text=True, check=False, cwd=HERE)
-        outcomes[binary] = (result.returncode, result.stdout + result.stderr)
+        rcs, output = [], ""
+        for executable in executables[binary]:
+            result = subprocess.run([str(executable), *run_args], capture_output=True,
+                                    text=True, check=False, cwd=HERE)
+            rcs.append(result.returncode)
+            output += result.stdout + result.stderr
+        #: a failed check in any build is the harness's failure; a crash in any is never a kill
+        rc = 1 if set(rcs) == {0, 1} else max(rcs)
+        outcomes[binary] = (rc, output)
     passed = all(
         (rc == 0 and "RESULT: PASS" in output) if checks[binary] is None
         else (rc == 1 and f"[FAIL] {checks[binary]}" in output)
@@ -293,7 +380,16 @@ def main() -> int:
                 continue
             if run_case(work, name, source, {"trunk": check}, {"TRUNK_WRAP": wrap.replace(anchor, replacement)}):
                 killed += 1
-    total = len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS)
+        datapath = DATAPATH.read_text()
+        for name, anchor, replacement, check in DATAPATH_MUTANTS:
+            if datapath.count(anchor) != 1:
+                print(f"FAIL {name}: expected exactly one mutation anchor")
+                continue
+            copy = work / f"{name}_milan_datapath.sv"
+            copy.write_text(datapath.replace(anchor, replacement))
+            if run_case(work, name, source, {"trunk": check}, run_args=(f"+datapath={copy}",)):
+                killed += 1
+    total = len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS) + len(DATAPATH_MUTANTS)
     print(f"adp_tx mutants: {killed}/{total} killed")
     return 0 if killed == total else 1
 

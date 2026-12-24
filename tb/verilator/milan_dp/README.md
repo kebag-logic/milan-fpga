@@ -119,6 +119,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #839 station MAC from reset (obj_bootsa)](#the-839-station-mac-from-reset-obj_bootsa)** -- The boot leg that drives the firmware's own boot order and grades every frame's source address up to and past the first ENTITY_AVAILABLE, the early-enable boots that hold MAAP, AAF and CRF, the octet comparison across the stamp, what it does not grade, and its twelve planted controls
 - **[The #972 link from reset (obj_linkreset_\*)](#the-972-link-from-reset-obj_linkreset_)** -- The split datapath at 1x1/1if and 8x8/1if from reset with the PHY's link retained: no frame before the firmware's publication, the gPTP plane's frames after it, a refused boot that sends nothing, and a planted reset at link up caught
 - **[The #1032 speed switch (obj_linkreset_\*)](#the-1032-speed-switch-obj_linkreset_)** -- The plane's pair in force and the shadow's ingress correction after each published speed, the shape held across a link-down, and seven plants.
+- **[The #1137 lower-frame gate through a link-guard reset (obj_linkreset_gate1x1)](#the-1137-lower-frame-gate-through-a-link-guard-reset-obj_linkreset_gate1x1)** -- The MAC's lower-frame gate held closed through both phases of the guard's reset and a full control lane, every held frame leaving after it, no lost frame or stall reported, and three plants.
 - **[GM step re-base leg (#387)](#gm-step-re-base-leg-387)** -- A grandmaster change that steps the PHC under CRF selection, graded against the #387 render and #602 restart decisions, with negative controls
 - **[2026-08-13 — the control plane was SUBSTITUTED, and this suite was rewritten around it](#2026-08-13--the-control-plane-was-substituted-and-this-suite-was-rewritten-around-it)** -- What the legacy-plane deletion did to this suite: which checks were repointed to the protocol processor's class-D face and the 0x920 window, and which were deleted because their subject no longer exists
 - **[The device answers AECP now — and what this suite can and cannot see of it](#the-device-answers-aecp-now--and-what-this-suite-can-and-cannot-see-of-it)** -- What the AECP µCPU answers, why every leg here starts with no descriptor memory and AECP held until the restore, and the dynamic-output-map capability that the substitution cost
@@ -2342,6 +2343,51 @@ restored head must pass.
 | `shape-from-refused-word` | the raw speed overrides the applied mode | the refused 100-half word |
 | `shadow-ingress-unswitched` | the shadow removes the GMII ingress latency at every speed | the ingress check at 100 Mb/s |
 | `shadow-shape-tied-off` | the shadow is never told the shape | the ingress check at 100 Mb/s |
+
+Like linkreset, the leg is outside the hosted case inventory: run it by name.
+
+## The #1137 lower-frame gate through a link-guard reset (`obj_linkreset_gate1x1`)
+
+The MAC's lower-frame gate (`KL_mac_tx_gate`) admits a lower-class frame only
+while no other one is inside the MAC. A link-guard reset loses the frames the
+MAC holds, so the gate must not count one there: it holds the lower lanes
+closed for the whole reset and restarts empty at its release.
+
+`sim_link_reset.cpp --gate-reinit 1` runs on a 1x1/1if split model built with
+the shipping AX7101 MAC figures (`../adp_tx/gate_export.py`, without the live
+switch) and `MAC_GATE_P = 1`. The bench MAC takes one frame at a time and loses
+every frame it holds while `o_mac_reinit` is high. The firmware's frames enter
+on the control lane. The firmware publishes the link at 20 ms, and the arms
+then start the reset through `LINK_CTRL[1]` behind the `A_ETH_GUARD` key:
+
+- **HOLD**: a frame offered as `eth_rst` rises;
+- **SETTLE**: a frame offered about 600 clocks before the reset's release,
+  after `eth_rst` falls;
+- **FULL**: 40 frames offered as HOLD starts, more than the control lane's
+  frame FIFO holds, so `ctl_tx_mux` is refused through the reset too.
+
+In HOLD and SETTLE, no lower frame enters the MAC inside the reset, and the gate
+is closed on every clock of it. The frame held through the reset leaves within
+64 clocks of the release. A second frame, offered 8 clocks after the release,
+leaves within the gasket's gap and its fill. In FULL, every frame leaves after
+the release. At the end, lane 6 of `A_TXARB_DIAG` reports neither the gate's
+timeout (bit 14) nor a stuck gate (bit 6), no merge reports a stall
+(`[23:16]`), and every CSR access is answered.
+
+At the #1137 head: 19 checks pass. Each held frame leaves 8 clocks after the
+release and the next one 520 clocks after its offer; 40 of 40 frames leave in
+FULL; `A_TXARB_DIAG` reads `0xa7000000`.
+
+`make gatereinit` builds the model and runs the leg. `make gatereinit-plants`
+runs `gatereinit_plants.py` in a clean checkout. It plants each defect in place,
+rebuilds the model, requires the named check to fail, then restores and
+verifies the source:
+
+| Plant | Defect | Caught by |
+|---|---|---|
+| `gate-recovery-unwired` | the gate is not held by the link guard's reset | `no lower frame enters the MAC inside the reset (HOLD)` |
+| `gptp-ctl-watchdog-runs-through-reset` | `gptp_ctl_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
+| `ctl-tx-watchdog-runs-through-reset` | `ctl_tx_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
 
 Like linkreset, the leg is outside the hosted case inventory: run it by name.
 

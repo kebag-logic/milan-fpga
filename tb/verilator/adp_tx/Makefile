@@ -13,7 +13,10 @@
 # per build feeds the RTL parameter AND the harness's ADP_TX_HI_SRC. The third,
 # sim_trunk.cpp, grades the lower classes' bound on the last two merges of
 # milan_datapath's trunk as it ranks them, behind the control lane's frame FIFO
-# and gasket (trunk_wrap.sv), at 1 Gb/s and 100 Mb/s. The fourth, sim_fifo.cpp,
+# and gasket (trunk_wrap.sv), built once for each shipping image's MAC: the
+# AX7101's at 1 Gb/s and the Arty's at 100 Mb/s, each with the figures its
+# export states (gate_export.py), so the gate's timeout is that image's. The
+# fourth, sim_fifo.cpp,
 # grades that frame FIFO, KL_ctl_tx_fifo, alone, and fifo-depth its depth check.
 # The fifth, sim_gate.cpp, runs the MAC's lower-frame gate (KL_mac_tx_gate.sv,
 # #1118) alone: the rules that make it fail open.
@@ -65,15 +68,28 @@ super-build:
 	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -DADP_TX_HI_SRC=$(SUPER_HI) -Wall -Wextra" \
 	    $(ARB_RTL) sim_super.cpp -o Vadp_tx_super
 
+# each image's gate figures, or an error: no trunk is built without the
+# export's flags. Each build is named by its image's MAC.
+GATE_EXPORT = $(call GATE_CHECKED,$(shell python3 -B gate_export.py ../../../configs/$(1).yaml || echo EXPORT-REFUSED),$(1))
+GATE_CHECKED = $(if $(filter EXPORT-REFUSED,$(1))$(if $(strip $(1)),,empty),$(error trunk: \
+  gate_export.py $(2) refused or stated nothing; no trunk is built without the export's flags),$(1))
+
 trunk: trunk-build
 	@echo "======================================================================"
-	./$(TRUNK_MDIR)/Vadp_tx_trunk
+	./$(TRUNK_MDIR)_ax7101/Vadp_tx_trunk
+	@echo "======================================================================"
+	./$(TRUNK_MDIR)_arty/Vadp_tx_trunk
 
 trunk-build:
-	$(VERILATOR) $(VFLAGS_ALL) --top-module adp_tx_trunk -Mdir $(TRUNK_MDIR) \
+	$(call TRUNK_BUILD,ax7101,endstation_ax7101_1x1_tdm8)
+	$(call TRUNK_BUILD,arty,endstation_arty_current)
+
+define TRUNK_BUILD
+$(VERILATOR) $(VFLAGS_ALL) --top-module adp_tx_trunk $(call GATE_EXPORT,$(2)) -Mdir $(TRUNK_MDIR)_$(1) \
 	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -Wall -Wextra" \
 	    $(ARB_RTL) $(RTL_DIR)/common/tx_ifg_gasket.sv $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v $(GATE_RTL) \
 	    $(TRUNK_WRAP) sim_trunk.cpp -o Vadp_tx_trunk
+endef
 
 fifo: fifo-build
 	@echo "======================================================================"
@@ -109,4 +125,4 @@ mutants:
 	python3 mutants.py
 
 clean:
-	rm -rf obj_dir obj_super obj_trunk obj_fifo obj_gate
+	rm -rf obj_dir obj_super obj_trunk_* obj_fifo obj_gate

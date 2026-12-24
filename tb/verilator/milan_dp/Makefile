@@ -1015,6 +1015,35 @@ speedswitch: build-linkreset-1x1 build-linkreset-8x8
 speedswitch-plants:
 	python3 -B speedswitch_plants.py
 
+# #1137: THE GATE THROUGH A RECOVERY (sim_link_reset.cpp --gate-reinit), on
+# its own 1x1 model of the shipping AX7101 export (no live switch): its MAC's
+# figures from the builder's statement (../adp_tx/gate_export.py, the clock
+# the leg's), the lower-frame gate at its product default (MAC_GATE_P = 1),
+# and a MAC that sends each frame for its line time at 1000 Mb/s, flips
+# i_ethtxend_tgl on its last octet and loses what the link guard's reset
+# holds. A manual reinit runs twice, a firmware frame offered as its eth_rst
+# phase starts and one whole at the boundary late in the phase after it: no
+# lower frame enters the MAC inside the reset, and each frame leaves promptly
+# after it with no lost frame reported. A third offers more control frames
+# than the frame FIFO holds: every one leaves after the reset, and no merge
+# behind the gate reports the reset's hold as a stall.
+GATEREINIT_PUBLISH_MS = 20
+GATEREINIT_EXPORT = $(shell python3 -B ../adp_tx/gate_export.py $(LINKRESET_CONFIG_1X1) || echo EXPORT-REFUSED)
+GATEREINIT_MAC_G = $(filter-out -GMILAN_CLK_FREQ_HZ=%,$(call LINKRESET_CHECKED,$(GATEREINIT_EXPORT),gate_export.py))
+GATEREINIT_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
+  -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000 $(GATEREINIT_MAC_G) -GMAC_GATE_P=1
+.PHONY: gatereinit build-gatereinit gatereinit-plants
+build-gatereinit: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
+	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),gate1x1,1,$(GATEREINIT_G),$(LINKRESET_CONFIG_1X1),)
+gatereinit: build-gatereinit
+	@test -n "$(LINKRESET_WORD)" || { echo "gatereinit: no reset from $(LINKRESET_PY)"; exit 2; }
+	./$(LINKRESET_MDIR)_gate1x1/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --gate-reinit 1 \
+	  --publish-ms $(GATEREINIT_PUBLISH_MS)
+# plants the datapath's wiring of the gate and of the watchdogs behind it in
+# place, in a clean checkout, and requires each to fail its check
+gatereinit-plants:
+	python3 -B gatereinit_plants.py
+
 # #665: THE SPLIT PLACEMENT'S CONTROL PATH. tb_split_top composes
 # KL_mbx on its own clock, KL_mbx_cdc, two byte FIFOs and the datapath with
 # CTRL_SPLIT_P = 1 at the shipping AX7101 shape, as milan_soc.py's split SoC

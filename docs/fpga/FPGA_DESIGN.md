@@ -170,13 +170,19 @@ them, and the shaped CPU lane that `aaf_final` merged is gone too.
 | 3 | `adp_tx` | the MAC boundary: the class A data lane + the gPTP and control lane | 2^19 |
 | 4 | `gptp_ctl` | the gasketed control lane + the gPTP plane; built with the plane only | 2^18 |
 
-Lane 1, lane 7, the locked and stall bits of lanes 5 and 6 and, without the
-gPTP plane, lane 4 read a **structural zero**: there is no arbiter there, as
+Lane 1, lane 7, the locked and stall bits of lane 5, lane 6's stall bit and,
+without the gPTP plane, lane 4 read a **structural zero**: there is no arbiter there, as
 opposed to one that happens never to have locked. Lane 5's abort bit (bit 13)
 is the control lane's frame FIFO: it sets when the FIFO drops a frame longer
 than its 256 beats (#1115), which its elaboration check makes unreachable.
-Lane 6's abort bit (bit 14) is the MAC's lower-frame gate: it sets when the
-gate opens on its timeout, a lower frame that never left the MAC (#1118). The
+Lane 6 is the MAC's lower-frame gate (#1118). Its abort bit (bit 14) sets
+once when a lower frame has held the gate for its timeout without its end, a
+frame the MAC lost; its locked bit (bit 6) reads 1 while the gate stays
+closed past that timeout. The timer never opens the gate: gPTP and control
+wait until the frame's end or the next link-guard reset, and class A is never
+gated. On the Arty's MII MAC the timeout, 10.94 ms, is past the 2^18 windows
+of `gptp_ctl` and `ctl_tx` (5.24 ms), so a lost frame sets their stall bits
+first and then lane 6's abort: together they report one lost frame. The
 old numbering was 0 `aecp_acmp`, 1 `ctl_tx`, 2 `srp_ctl`, 3 `lstn_ctl`, 4
 `maap_ctl`, 5 `aaf_final`, 6 `crf_dp`, 7 `adp_tx`; **anything decoding `0x784` by those
 numbers reads the wrong mux.** The stagger is deliberate where two merges share
@@ -212,9 +218,17 @@ control frame whole after `ctl_tx`, so a control frame holds the trunk for its
 beats, one a cycle, and not for its packer's fill of one octet a cycle.
 The MAC's lower-frame gate (#1118, `KL_mac_tx_gate.sv`) lets a gPTP or
 control frame start at `adp_tx` only once the lower frame before it has left
-the MAC, counted from the MAC's frame-end toggle. So the MAC never holds more
-than one lower frame, ahead of class A or of the next lower frame; class A
-frames in the MAC never close the gate. The bound counts that one frame, the
+the MAC, counted from the MAC's frame-end toggle. Its contract: at most one
+lower-class frame is inside the MAC at any time, so class A waits behind at
+most one lower frame, the non-preemptive one-frame interference of strict
+priority (IEEE 802.1Q-2022 8.6.8). A lower frame that starts behind class A
+does not delay that class A, so it is allowed; class A frames in the MAC
+never close the gate. Its count resynchronises only on a MAC proven empty:
+the link guard's reset, whose every episode holds the MAC's system side and,
+inside it, its Ethernet side, with the crossing into the MAC reset on both
+sides, and on the GMII/MII switch build a flushed frame's discard. The gate
+is closed through that reset and opens on the clock after it, and its timer
+never opens it (lane 6 above). The bound counts that one frame, the
 gate's opening after it, and the class A still queued from earlier intervals,
 which is none at 1 Gb/s. A gPTP frame starts within 111 us at 1 Gb/s and
 2,097 us at 100 Mb/s, a control frame within 122 us and 2,345 us, while the

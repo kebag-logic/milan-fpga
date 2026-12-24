@@ -13,7 +13,12 @@
 // parameter the harness reads back from a port and checks against the
 // product's, and every verdict is a port as well. GATE_P = 1 puts the
 // product's lower-frame gate (KL_mac_tx_gate, #1118) on adp_tx_mux's lower
-// lane, counted from the frame-end toggle the harness's MAC model flips.
+// lane, counted from the frame-end toggle the harness's MAC model flips and
+// resynchronised by the recovery the harness drives. Its timeout and count
+// top are derived as milan_datapath derives them, from the image's MAC
+// figures (the Makefile takes them from the builder's statement of each
+// shipping image, gate_export.py); sim_trunk.cpp requires the three
+// expressions to read as milan_datapath's.
 
 `default_nettype none
 
@@ -26,9 +31,10 @@ module adp_tx_trunk #(
     parameter int M_TO_P     = 19,   //! adp_tx_mux
     parameter int GAP_P      = 512,  //! CTL_IFG_GAP_CYCLES_P
     parameter bit GATE_P     = 1'b1, //! MAC_GATE_P
-    //! the product's gate timeout at 50 MHz for the SoC's 11,656 octets at
-    //! 10 Mb/s (milan_datapath.sv, MAC_GATE_TO_CYC_C)
-    parameter int unsigned GATE_TO_CYC_P = 547_050
+    //! the image's datapath clock and MAC figures, by milan_datapath's names
+    parameter int unsigned MILAN_CLK_FREQ_HZ      = 50_000_000,
+    parameter int          REBOOT_MAC_TX_OCTETS_P = 11_656,
+    parameter int          REBOOT_MAC_MIN_MBPS_P  = 1000
 )(
     input  wire                  clk_i,
     input  wire                  rst_n,
@@ -86,9 +92,24 @@ module adp_tx_trunk #(
 
     //! the MAC flips it on the last octet of every frame it sends
     input  wire                  mac_txend_tgl_i,
+    input  wire                  recovery_i,  //! the link guard's reset, the MAC flushed
     output wire                  gate_open_o, //! KL_mac_tx_gate's verdict, observed
-    output wire                  gate_to_o
+    output wire                  gate_to_o,
+    output wire                  gate_stuck_o,
+    output wire [31:0]           gate_to_cyc_o,  //! the timeout and count top built
+    output wire [15:0]           gate_cnt_max_o,
+    output wire [15:0]           min_mbps_o      //! the image's slowest MAC rate
 );
+
+  localparam int unsigned MAC_GATE_FRAME_OCTETS_C = 2_000 + 8 + 12;
+  localparam int unsigned MAC_GATE_TO_US_C  =
+      (REBOOT_MAC_TX_OCTETS_P + MAC_GATE_FRAME_OCTETS_C) * 8 / REBOOT_MAC_MIN_MBPS_P + 1;
+  localparam int unsigned MAC_GATE_TO_CYC_C =
+      int'((longint'(MILAN_CLK_FREQ_HZ) * MAC_GATE_TO_US_C + 999_999) / 1_000_000);
+  localparam int unsigned MAC_GATE_CNT_MAX_C = REBOOT_MAC_TX_OCTETS_P / 84 + 2;
+  assign gate_to_cyc_o  = 32'(MAC_GATE_TO_CYC_C);
+  assign gate_cnt_max_o = 16'(MAC_GATE_CNT_MAX_C);
+  assign min_mbps_o     = 16'(REBOOT_MAC_MIN_MBPS_P);
 
   assign ct_to_o = 8'(CT_TO_P);
   assign gc_to_o = 8'(GC_TO_P);
@@ -141,15 +162,16 @@ module adp_tx_trunk #(
 
   wire lo_last_w;  //! adp_tx_mux closed a lower frame at the MAC port
   if (GATE_P) begin : g_gate
-    KL_mac_tx_gate #(.TO_CYC_P(GATE_TO_CYC_P)) mac_gate (
+    KL_mac_tx_gate #(.TO_CYC_P(MAC_GATE_TO_CYC_C), .CNT_MAX_P(MAC_GATE_CNT_MAX_C)) mac_gate (
       .clk_i (clk_i), .rst_n (rst_n),
       .mac_took_i (m_tvalid & m_tready & m_tlast), .mac_took_lo_i (lo_last_w),
       .mac_txend_tgl_i (mac_txend_tgl_i),
-      .mac_flush_i (1'b0), .open_o (gate_open_o), .to_evt_o (gate_to_o)
+      .recovery_i (recovery_i), .open_o (gate_open_o), .to_evt_o (gate_to_o), .stuck_o (gate_stuck_o)
     );
   end else begin : g_no_gate
-    assign gate_open_o = 1'b1;
-    assign gate_to_o   = 1'b0;
+    assign gate_open_o  = 1'b1;
+    assign gate_to_o    = 1'b0;
+    assign gate_stuck_o = 1'b0;
   end
 
   adp_tx_arbiter #(.DATA_WIDTH(DATA_WIDTH), .HI_SRC_P(1'b0), .TO_LOG2_P(M_TO_P)) adp_tx_mux (

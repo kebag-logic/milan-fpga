@@ -12,12 +12,15 @@
  * milan_datapath states beside the talker terms; the watchdog windows and
  * margins are the ones it states at A_TXARB_DIAG.
  *
- * Time is 50 MHz datapath cycles; T, the class A interval, is 125 us. The MAC
- * is modelled as its store-and-forward FIFO is built (sw/litex/milan_soc.py,
- * LiteX PacketFIFO): nine frame slots (its param_depth of eight plus one) and
- * 512 beats of payload. A frame takes a slot on its last beat and holds it
- * until its line time ends; while all nine are taken the MAC refuses every
- * beat, a first beat or not. A beat is charged when the MAC takes it and
+ * Time is 50 MHz datapath cycles; T, the class A interval, is 125 us. One
+ * model is built for each shipping image's MAC figures (the AX7101's and the
+ * Arty's, from the builder's export through gate_export.py), and each runs
+ * the rates its image carries. The MAC is modelled as its store-and-forward
+ * FIFO is built (sw/litex/milan_soc.py, LiteX PacketFIFO): ten frame slots
+ * (its param_depth of eight, PacketFIFO's one and the buffered output
+ * register) and 513 beats of payload. A frame takes a slot on its last beat
+ * and holds it until its line time ends; while all ten are taken the MAC
+ * refuses every beat, a first beat or not. A beat is charged when the MAC takes it and
  * freed for every eight payload octets sent after the preamble and start
  * delimiter. A frame is sent only once all of it is in, and each costs its
  * octets plus the FCS, preamble, start delimiter and gap at the line rate.
@@ -62,11 +65,20 @@
  *   A  the class A bursts of both shipping shapes behind a maximum lower
  *      frame that has just started into an empty MAC: 1x1, one CRF PDU (8
  *      beats) and one AAF PDU (30 beats); 8x8, one CRF and eight AAF PDUs.
- *      Each PDU's hand-over is graded against the same burst alone. 1x1 at
- *      both rates waits at most the lower frame's beats; 8x8 is ten frames
- *      for nine slots, so its last AAF PDU waits for the lower frame's slot,
- *      inside the AAF spare at 1 Gb/s and past it at 100 Mb/s, where the row
- *      is not covered.
+ *      Each PDU's hand-over is graded against the same burst alone: every
+ *      PDU of both shapes waits at most the lower frame's beats;
+ *   A9 A with nine slots, one short of the MAC's, as a stress case: 8x8 is
+ *      then ten frames for nine slots, so its last AAF PDU waits for the
+ *      lower frame's slot, inside the AAF spare at 1 Gb/s and past it at
+ *      100 Mb/s, where the row is not covered;
+ *   K  the MAC's capacity: the line held, twelve CRF PDUs back to back. The
+ *      MAC takes ten whole and refuses the next one's first beat; then the
+ *      line runs and every PDU leaves;
+ *   V  the link guard's reset while a lower frame is whole in the MAC: a
+ *      recovery of at least 1,000 clocks that loses the MAC's frames, so the
+ *      lower frame's end never comes. The gate is closed on every clock of
+ *      it, no lower frame starts in it, class A is not gated, and the gate
+ *      opens on the clock after it with no frame end.
  * Each gPTP and control frame waits from the cycle its first beat is valid at
  * gptp_ctl_mux (a control frame's at the gasket's output) to the cycle the
  * MAC takes that beat, and must start within
@@ -91,11 +103,14 @@
  * (ctl_tx_mux, gptp_ctl_mux, adp_tx_mux) reports a stall or closes a frame;
  * at 100 Mb/s a wait runs across more than one class A release; the MAC
  * never holds a second lower frame, the gate opens within its lag of a lower
- * frame's end and never before it, and the gate never times out. Once, from
- * the windows the wrapper is built with: they are the ones milan_datapath
- * builds, the gasket's gap is its default, each window is over the longest
- * stretch a legal load makes at its merge at both rates, and adp_tx_mux's is
- * over gptp_ctl_mux's (the stagger of two merges that share an open frame).
+ * frame's end and never before it, and the gate never times out or sticks,
+ * its timeout over the run's longest stay. Once, from the windows the wrapper
+ * is built with: they are the ones milan_datapath builds, the gasket's gap is
+ * its default, each window is over the longest stretch a legal load makes at
+ * its merge at both rates, and adp_tx_mux's is over gptp_ctl_mux's (the
+ * stagger of two merges that share an open frame); the gate's timeout, count
+ * top and frame are derived as milan_datapath derives them, and the slots and
+ * payload are milan_soc.py's depths.
  *
  * Exit 0 = pass, non-zero = fail.
  */
@@ -135,8 +150,15 @@ constexpr int kWarmFrames = 13;         //! W's 576-octet frames ahead of the lo
 constexpr int kCtlFrames = 400;
 constexpr long kPackerCycPerBeat = 9;   //! eight octets a cycle each, then the hand-off
 constexpr int kGptpPerWait = 6;         //! G's frame count
-constexpr size_t kMacSlots = 8 + 1;     //! _MAC_TX_SF_PARAM_DEPTH, plus PacketFIFO's one
-constexpr long kMacPayloadBeats = 512;  //! _MAC_TX_SF_PAYLOAD_DEPTH
+//! the store-and-forward FIFO as LiteX builds it: _MAC_TX_SF_PARAM_DEPTH
+//! frames, plus PacketFIFO's one and the buffered FIFO's output register,
+//! and _MAC_TX_SF_PAYLOAD_DEPTH beats plus that register's (milan_soc.py's
+//! _mac_tx_egress_octets counts both so; S reads both depths there)
+constexpr size_t kMacSlots = 8 + 2;
+constexpr long kMacPayloadBeats = 512 + 1;
+//! the nine slots the bench modelled before (#1137 round 1): a conservative
+//! stress case, one slot short of the MAC's, run beside A's bursts only
+constexpr size_t kStressSlots = kMacSlots - 1;
 //! cycles from a lower frame's last octet to the gate open: the frame-end
 //! toggle's three synchroniser stages and the gate's register
 constexpr long kGateLagCyc = 4;
@@ -152,6 +174,8 @@ constexpr long kTraceStart = 7002;
 constexpr long kTraceReleases = 14;
 constexpr long kTraceFramesPerRelease = 4;
 constexpr int kTraceClassABytes = 234;
+//! V: the recovery's shortest length, 20 us
+constexpr long kRecoveryCyc = 1000;
 
 //! E, _mac_tx_egress_octets(8, crossed): every beat the MAC's buffers hold
 //! (its datapath crossing, the store-and-forward FIFO and the core's crossing
@@ -168,8 +192,16 @@ constexpr long kBacklogOctets = (kCdcBeats + kSfBeats + kCoreBeats) * 8
                                 + kBacklogFrames * (60 + 4 + 8 + 12) + (2000 + 8 + 12);
 static_assert(kBacklogOctets == 11656, "E as milan_soc.py states it at 8-octet beats");
 
-struct Rate { const char* name; long units_per_cycle; };
-constexpr Rate kRates[] = {{"1 Gb/s", 40}, {"100 Mb/s", 4}};   //! 2.5 and 0.25 octets a cycle
+struct Rate { const char* name; long units_per_cycle; long mbps; };
+constexpr Rate kRates[] = {{"1 Gb/s", 40, 1000}, {"100 Mb/s", 4, 100}};   //! 2.5 and 0.25 octets a cycle
+
+//! the rates a MAC runs, by its slowest: GMII's 1000 Mb/s alone, MII's 10 and
+//! 100, a crossed 10/100/1000 MAC's 100 and 1000 (milan_soc.py's
+//! _PHY_MODEL_MIN_MBPS)
+bool mac_runs(long min_mbps, const Rate& r) {
+    const bool mii = min_mbps < 100;
+    return r.mbps >= min_mbps && !(mii && r.mbps > 100);
+}
 
 enum Src { kA = 0, kG = 1, kC = 2, kQ = 3, kSrcs = 4 };
 constexpr uint8_t kTag[kSrcs] = {0xAA, 0x66, 0xCC, 0x99};
@@ -233,6 +265,13 @@ Bounds bounds_at(const Rate& r) {
             long(std::ceil(bound_cyc(e + b_line + h))), long(std::ceil(bound_cyc(e + b_line + g_line + h))), s};
 }
 
+//! milan_datapath.sv, or the copy +datapath= names (mutants.py's planted ones)
+std::string datapath_path() {
+    const std::string arg = Verilated::commandArgsPlusMatch("datapath=");
+    const std::string key = "+datapath=";
+    return arg.rfind(key, 0) == 0 ? arg.substr(key.size()) : "../../../hdl/milan/milan_datapath.sv";
+}
+
 std::string read_text(const char* path) {
     std::ifstream in(path);
     std::stringstream ss;
@@ -241,22 +280,32 @@ std::string read_text(const char* path) {
 }
 
 struct Frame { int id; int bytes; long release; };
-struct MacFrame { int bytes; bool complete; bool lower; };
+struct MacFrame { int bytes; bool complete; bool lower; long whole_at; };
 struct Shape { const char* name; int aaf; };
 constexpr Shape kShapes[] = {{"1x1", 1}, {"8x8", 8}};
 
 class TrunkBoundHarness {
  public:
     int run() {
+        dut_->eval();
+        printf("the image's MAC: slowest rate %u Mb/s; gate timeout %u cycles (%u us), count top %u\n",
+               unsigned(dut_->min_mbps_o), unsigned(dut_->gate_to_cyc_o),
+               unsigned(dut_->gate_to_cyc_o / kCycPerUs), unsigned(dut_->gate_cnt_max_o));
         grade_windows();
         for (const Rate& r : kRates) {
+            if (!mac_runs(dut_->min_mbps_o, r)) continue;
             grade_full_load(r);
             grade_warm_up(r);
             grade_adversary(r);
             grade_trace(r);
             grade_ready_mac(r, "R", kPackerCycPerBeat);
             grade_ready_mac(r, "P", 1);
-            for (const Shape& sh : kShapes) grade_burst(r, sh);
+            grade_fill(r);
+            grade_recovery(r);
+            for (const Shape& sh : kShapes) {
+                grade_burst(r, sh, kMacSlots);
+                grade_burst(r, sh, kStressSlots);
+            }
         }
         printf("--------------------------------------------------------------\n");
         printf("checks: %ld   failures: %ld\n", checks_, fails_);
@@ -294,6 +343,7 @@ class TrunkBoundHarness {
         for (auto& p : port_) { *p.tvalid = 0; *p.tlast = 0; }
         dut_->m_tready = 0;
         dut_->mac_txend_tgl_i = 0;
+        dut_->recovery_i = 0;
         dut_->rst_n = 0;
         for (int i = 0; i < 3; i++) edge();
         dut_->rst_n = 1;
@@ -321,6 +371,21 @@ class TrunkBoundHarness {
         worst_lag_ = 0;
         early_open_ = 0;
         gate_to_ = 0;
+        gate_stuck_ = 0;
+        worst_stay_ = 0;
+        slots_ = kMacSlots;
+        line_held_ = false;
+        first_refusal_whole_ = -1;
+        first_refusal_beat_ = -1;
+        rec_ = false;
+        rec_from_ = rec_min_end_ = rec_end_ = -1;
+        rec_open_ = 0;
+        rec_lower_taken_ = 0;
+        rec_a_taken_ = 0;
+        open_dropped_ = false;
+        rec_straddled_ = 0;
+        rec_flushed_lower_ = 0;
+        rec_reopen_ = -1;
         was_open_ = true;
         adversary_ = false;
         adv_interval_ = -1;
@@ -366,13 +431,16 @@ class TrunkBoundHarness {
     static bool first_beat(uint64_t d) { return (d & 0xFFFFFF) == 0; }
     static bool is_control(int s) { return s == kC || s == kQ; }
 
-    //! PacketFIFO: every beat waits while the payload is full or all nine
-    //! slots hold whole frames
+    //! PacketFIFO: every beat waits while the payload is full or all its
+    //! slots hold whole frames; a MAC in the recovery's reset takes every
+    //! beat and keeps none
+    size_t whole_in_mac() const {
+        return mac_.size() - ((!mac_.empty() && !mac_.back().complete) ? 1 : 0);
+    }
     bool mac_ready() const {
-        if (mac_always_ready_) return true;
+        if (mac_always_ready_ || rec_) return true;
         if (payload_ >= kMacPayloadBeats) return false;
-        const size_t whole = mac_.size() - ((!mac_.empty() && !mac_.back().complete) ? 1 : 0);
-        return whole < kMacSlots;
+        return whole_in_mac() < slots_;
     }
 
     long lower_in_mac() const {
@@ -381,7 +449,29 @@ class TrunkBoundHarness {
         return n;
     }
 
+    //! V's recovery, the link guard's reset: from rec_from_ until
+    //! rec_min_end_ and no frame open at the MAC port. Its first clock resets
+    //! the MAC, so the frames in it are lost and their ends never come; the
+    //! MAC takes every beat through it and keeps none.
+    void recovery_step() {
+        if (rec_from_ >= 0 && !rec_ && rec_end_ < 0 && cycle_ >= rec_from_) {
+            rec_ = true;
+            if (open_src_ >= 0) rec_straddled_++;
+            for (const MacFrame& f : mac_) rec_flushed_lower_ += f.lower;
+            mac_.clear();
+            payload_ = 0;
+            released_ = 0;
+            sending_ = false;
+            lower_end_ = -1;
+        } else if (rec_ && cycle_ >= rec_min_end_ && open_src_ < 0) {
+            rec_ = false;
+            rec_end_ = cycle_;
+        }
+        dut_->recovery_i = rec_;
+    }
+
     void line_step() {
+        if (line_held_) return;
         if (!sending_ && !mac_.empty() && mac_.front().complete) {
             sending_ = true;
             released_ = 0;
@@ -396,7 +486,10 @@ class TrunkBoundHarness {
         released_ = freed;
         if (line_left_ <= 0) {
             payload_ -= beats_of(f.bytes) - released_;
-            if (f.lower) lower_end_ = cycle_;
+            if (f.lower) {
+                lower_end_ = cycle_;
+                worst_stay_ = std::max(worst_stay_, cycle_ - f.whole_at);
+            }
             mac_.pop_front();
             sending_ = false;
             //! the frame's last octet has left: the MAC's frame-end toggle
@@ -421,8 +514,22 @@ class TrunkBoundHarness {
 
     void step() {
         for (int i = 0; i < kSrcs; i++) present(i);
-        dut_->m_tready = mac_always_ready_ ? 1 : mac_ready();
+        recovery_step();
+        dut_->m_tready = mac_ready();
         dut_->clk_i = 0; dut_->eval();
+        //! the first beat the MAC refuses, and how many whole frames it held
+        if (dut_->m_tvalid && !dut_->m_tready && first_refusal_whole_ < 0) {
+            first_refusal_whole_ = long(whole_in_mac());
+            first_refusal_beat_ = open_src_ < 0 ? 0 : open_beat_;
+        }
+        //! the gate as adp_tx_mux samples it this clock: closed through a
+        //! recovery, and its first opening after one
+        if (rec_) rec_open_ += dut_->gate_open_o;
+        else if (rec_end_ >= 0 && rec_reopen_ < 0 && dut_->gate_open_o) rec_reopen_ = cycle_ - rec_end_;
+        if (rec_ && dut_->m_tvalid && dut_->m_tready && first_beat(dut_->m_tdata)) {
+            if (src_of(dut_->m_tdata) == kA) rec_a_taken_++;
+            else rec_lower_taken_++;
+        }
         bool acc[kSrcs];
         for (int i = 0; i < kSrcs; i++) acc[i] = *port_[i].tvalid && *port_[i].tready;
         if (dut_->c_tvalid && !dut_->c_tready && !dut_->q_tvalid) {
@@ -459,6 +566,7 @@ class TrunkBoundHarness {
         m_stall_ += dut_->m_stall_o;
         overflow_ += dut_->overflow_o;
         gate_to_ += dut_->gate_to_o;
+        gate_stuck_ += dut_->gate_stuck_o;
         //! the gate opens only once the lower frame has left, and soon after
         if (dut_->gate_open_o && !was_open_) {
             if (lower_in_mac() > 0) early_open_++;
@@ -487,7 +595,8 @@ class TrunkBoundHarness {
         const int s = src_of(d);
         const int id = int((d >> 24) & 0xFFFF);
         const int beat = int(d & 0xFFFFFF);
-        payload_++;
+        if (open_src_ < 0) open_dropped_ = rec_;
+        if (!open_dropped_) payload_++;
         if (open_src_ < 0) {
             if (s < 0 || beat != 0 || id >= int(lens_[s].size())) { broken_++; return; }
             //! the frame's wait: its first beat valid at gptp_ctl_mux (class A:
@@ -496,7 +605,7 @@ class TrunkBoundHarness {
             if (is_control(s)) ctl_since_ = -1;
             worst_[s] = std::max(worst_[s], cycle_ - since);
             open_src_ = s; open_id_ = id; open_beat_ = 0;
-            mac_.push_back({lens_[s][id], false, s != kA});
+            if (!open_dropped_) mac_.push_back({lens_[s][id], false, s != kA, -1});
             max_lower_ = std::max(max_lower_, lower_in_mac());
             if (s == kA) a_taken_.push_back(cycle_);
             if (s == kC && c_first_taken_ < 0) c_first_taken_ = cycle_;
@@ -511,7 +620,10 @@ class TrunkBoundHarness {
         if (bool(dut_->m_tlast) != last) broken_++;
         open_beat_++;
         if (dut_->m_tlast) {
-            mac_.back().complete = true;
+            if (!open_dropped_) {
+                mac_.back().complete = true;
+                mac_.back().whole_at = cycle_;
+            }
             delivered_[open_src_].push_back(open_id_);
             open_src_ = -1;
         }
@@ -564,6 +676,11 @@ class TrunkBoundHarness {
         ck_label(r, "the gate never opens before the lower frame has left", early_open_, 0);
         ck_label(r, "the gate opens within its lag of a lower frame's end", worst_lag_ <= kGateLagCyc, 1);
         ck_label(r, "the gate never times out", gate_to_, 0);
+        ck_label(r, "the gate is never stuck", gate_stuck_, 0);
+        printf(" %s %s: the longest a lower frame stayed in the MAC, whole to its end: %ld of the timeout's %u "
+               "cycles\n", run_, r.name, worst_stay_, unsigned(dut_->gate_to_cyc_o));
+        ck_label(r, "the timeout is over the longest a lower frame stays in the MAC",
+                 worst_stay_ < long(dut_->gate_to_cyc_o), 1);
     }
 
     //! run until the releases are out and the path is empty, then grade
@@ -713,12 +830,14 @@ class TrunkBoundHarness {
 
     //! A: one shape's burst behind a maximum lower frame that has just
     //! started into an empty MAC, against the same burst alone
-    void grade_burst(const Rate& r, const Shape& sh) {
-        char run[16];
-        snprintf(run, sizeof run, "A %s", sh.name);
-        reset(r, run);
+    void grade_burst(const Rate& r, const Shape& sh, size_t slots) {
+        //! A at the MAC's slots; A9 at the stress case's nine
+        snprintf(burst_run_, sizeof burst_run_, "%s %s", slots == kMacSlots ? "A" : "A9", sh.name);
+        reset(r, burst_run_);
+        slots_ = slots;
         const std::vector<long> alone = burst(sh, false);
-        reset(r, run);
+        reset(r, burst_run_);
+        slots_ = slots;
         const std::vector<long> behind = burst(sh, true);
         const long one_frame = beats_of(kMaxFrameBytes) + 1;
         long crf = 0;
@@ -735,7 +854,7 @@ class TrunkBoundHarness {
         ck_label(r, "every PDU delivered", long(n), long(1 + sh.aaf));
         grade_path(r);
         ck_label(r, "the CRF PDU waits at most one lower frame's beats", crf <= one_frame, 1);
-        if (sh.aaf + 2 <= int(kMacSlots)) {
+        if (sh.aaf + 2 <= int(slots_)) {
             ck_label(r, "every AAF PDU waits at most one lower frame's beats", aaf <= one_frame, 1);
         } else {
             ck_label(r, "the slots bind: the last AAF PDU waits for the lower frame's", aaf > one_frame, 1);
@@ -746,11 +865,73 @@ class TrunkBoundHarness {
         }
     }
 
+    //! K: the MAC's capacity. The line held, class A offers two CRF PDUs
+    //! more than the MAC's slots, back to back: the MAC takes its slots'
+    //! frames whole and refuses the next one's first beat; then the line runs
+    //! and every frame leaves.
+    void grade_fill(const Rate& r) {
+        reset(r, "K");
+        line_held_ = true;
+        for (size_t k = 0; k < kMacSlots + 2; k++) queue(kA, kCrfBytes, 0);
+        while (first_refusal_whole_ < 0 && cycle_ < kDrainCyc) step();
+        const long taken = long(delivered_[kA].size());
+        line_held_ = false;
+        while (cycle_ < kDrainCyc && !(src_[kA].q.empty() && closed() && path_empty() && mac_.empty())) step();
+        printf(" K %s: the MAC first refused a beat holding %ld whole frames, on beat %ld of the next\n",
+               r.name, first_refusal_whole_, first_refusal_beat_);
+        ck_label(r, "the MAC takes its slots' frames whole before it refuses", first_refusal_whole_,
+                 long(kMacSlots));
+        ck_label(r, "no frame is taken past them", taken, long(kMacSlots));
+        ck_label(r, "its first refusal is a frame's first beat", first_refusal_beat_, 0);
+        ck_label(r, "every PDU delivered", long(delivered_[kA].size()), long(kMacSlots + 2));
+        grade_path(r);
+    }
+
+    //! V: the link guard's reset while a lower frame is in the MAC. The
+    //! processor backlogged with maximum frames, class A at every interval
+    //! start and gPTP every other interval, as in T; from the third interval
+    //! the first clock a lower frame is whole in the MAC, with no frame open
+    //! at the MAC port and no class A offered, starts a recovery of at least
+    //! kRecoveryCyc clocks, and a gPTP frame and a CRF PDU arrive on its next
+    //! clock. The reset loses the MAC's frames, so the lower frame's end never
+    //! comes: only the recovery reopens the gate.
+    void grade_recovery(const Rate& r) {
+        reset(r, "V");
+        for (int k = 0; k < kCtlFrames; k++) queue(kC, kLongCtlBytes, 0);
+        long n = 0;
+        while (cycle_ < ctl_cutoff_) {
+            if (n < kIntervals && cycle_ == n * kIntervalCyc) {
+                for (long k = 0; k < a_frames(r); k++) queue(kA, kClassABytes, cycle_);
+                if (n % 2 == 1) queue(kG, kGptpBytes, cycle_ + (n * 1597) % kIntervalCyc);
+                n++;
+            }
+            const bool a_idle = src_[kA].beat == 0 && (src_[kA].q.empty() || src_[kA].q.front().release > cycle_);
+            const bool g_idle = src_[kG].q.empty();
+            if (rec_from_ < 0 && cycle_ >= 2 * kIntervalCyc && a_idle && g_idle && open_src_ < 0
+                && lower_in_mac() == 1 && mac_.front().complete && mac_.front().lower) {
+                rec_from_ = cycle_;
+                rec_min_end_ = cycle_ + kRecoveryCyc;
+                queue(kG, kGptpBytes, cycle_ + 1);
+                queue(kA, kCrfBytes, cycle_ + 1);
+            }
+            step();
+        }
+        finish(r);
+        printf(" V %s: recovery from cycle %ld to %ld; the gate first open %ld clocks after it\n", r.name,
+               rec_from_, rec_end_, rec_reopen_);
+        ck_label(r, "the recovery starts with a lower frame in the MAC", rec_flushed_lower_, 1);
+        ck_label(r, "no frame is open at the MAC port across its edges", rec_straddled_, 0);
+        ck_label(r, "the gate is closed on every clock of the recovery", rec_open_, 0);
+        ck_label(r, "no lower frame starts inside it", rec_lower_taken_, 0);
+        ck_label(r, "class A is not gated inside it", rec_a_taken_, 1);
+        ck_label(r, "the gate opens on the clock after it, with no frame end", rec_reopen_, 1);
+    }
+
     //! the windows built against the product's and against the stretches
     void grade_windows() {
         run_ = "S";
         dut_->eval();
-        const std::string dp = read_text("../../../hdl/milan/milan_datapath.sv");
+        const std::string dp = read_text(datapath_path().c_str());
         auto window_of = [&](const char* inst) -> long {
             std::smatch m;
             const std::regex re(std::string(R"(\.TO_LOG2_P\((\d+)\)\)\s+)") + inst + R"(\s*\()");
@@ -767,6 +948,37 @@ class TrunkBoundHarness {
         ck("S adp_tx_mux's window is milan_datapath's", m, window_of("adp_tx_mux"));
         ck("S the gasket's gap is milan_datapath's default", g, got_gap ? std::stol(gap[1]) : -1);
         ck("S adp_tx_mux's window is over gptp_ctl_mux's (the stagger)", m > gc, 1);
+        //! the gate's timeout and count top, derived as milan_datapath derives
+        //! them, and the MAC's slots and payload as milan_soc.py builds them
+        const std::string wrap = read_text("trunk_wrap.sv");
+        auto derived = [](const std::string& text, const char* name) -> std::string {
+            std::smatch m;
+            const std::regex re(std::string(R"(localparam\s+int\s+unsigned\s+)") + name + R"(\s*=\s*([^;]*);)");
+            if (!std::regex_search(text, m, re)) return "absent";
+            return std::regex_replace(std::string(m[1]), std::regex(R"(\s+)"), "");
+        };
+        for (const char* name : {"MAC_GATE_FRAME_OCTETS_C", "MAC_GATE_TO_US_C", "MAC_GATE_TO_CYC_C",
+                                 "MAC_GATE_CNT_MAX_C"}) {
+            char what[96];
+            snprintf(what, sizeof what, "S %s reads as milan_datapath's", name);
+            ck(what, derived(dp, name) != "absent" && derived(wrap, name) == derived(dp, name), 1);
+        }
+        const std::string soc = read_text("../../../sw/litex/milan_soc.py");
+        auto depth_of = [&](const char* name) -> long {
+            std::smatch m;
+            const std::regex re(std::string("\n") + name + R"(\s*=\s*(\d+))");
+            return std::regex_search(soc, m, re) ? std::stol(m[1]) : -1;
+        };
+        ck("S the MAC's slots are milan_soc.py's frames plus two", long(kMacSlots),
+           depth_of("_MAC_TX_SF_PARAM_DEPTH") + 2);
+        ck("S the MAC's payload is milan_soc.py's beats plus one", kMacPayloadBeats,
+           depth_of("_MAC_TX_SF_PAYLOAD_DEPTH") + 1);
+        //! the gate's frame, milan_soc.py's maximum envelope frame on the line
+        std::smatch frame;
+        const bool got_frame = std::regex_search(soc, frame, std::regex(R"(\n_ETH_MAX_FRAME_LINE_OCTETS\s*=\s*([^\n]*))"));
+        ck("S the gate's frame is milan_soc.py's _ETH_MAX_FRAME_LINE_OCTETS",
+           got_frame && std::regex_replace(derived(dp, "MAC_GATE_FRAME_OCTETS_C"), std::regex("_"), "") ==
+                            std::regex_replace(std::string(frame[1]), std::regex(R"(\s+)"), ""), 1);
         for (const Rate& r : kRates) {
             const Bounds w = bounds_at(r);
             //! the longest no-progress stretch at each merge: at adp_tx_mux the
@@ -834,6 +1046,24 @@ class TrunkBoundHarness {
     long worst_lag_ = 0;        //! the gate's longest opening after a lower frame's end
     long early_open_ = 0;       //! openings with a lower frame still in the MAC
     long gate_to_ = 0;          //! the gate's timeouts
+    long gate_stuck_ = 0;       //! clocks the gate reported a lost frame
+    long worst_stay_ = 0;       //! the longest a lower frame stayed in the MAC, whole to its end
+    size_t slots_ = kMacSlots;  //! the MAC's frame slots in this run
+    bool line_held_ = false;    //! K: the MAC sends nothing
+    long first_refusal_whole_ = -1;  //! whole frames in the MAC at its first refusal
+    long first_refusal_beat_ = -1;   //! the refused beat's index in its frame
+    bool rec_ = false;          //! V: the recovery is on
+    long rec_from_ = -1;        //! V: its first clock
+    long rec_min_end_ = -1;     //! V: its shortest end
+    long rec_end_ = -1;         //! V: the first clock after it
+    long rec_open_ = 0;         //! V: clocks inside it the gate was open
+    long rec_lower_taken_ = 0;  //! V: lower frames started inside it
+    long rec_a_taken_ = 0;      //! V: class A frames started inside it
+    long rec_straddled_ = 0;    //! V: frames open at the MAC port at its start
+    long rec_flushed_lower_ = 0;  //! V: lower frames its reset lost from the MAC
+    long rec_reopen_ = -1;      //! V: clocks from its end to the gate's first opening
+    bool open_dropped_ = false; //! the frame open at the MAC port is lost in a recovery
+    char burst_run_[16] = "A";  //! A's run name
     bool was_open_ = true;
     bool adversary_ = false;    //! O: class A released as the gate opens
     long adv_interval_ = -1;

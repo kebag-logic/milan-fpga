@@ -1869,17 +1869,21 @@ derived, not measured. A maximum tagged frame holds the wire for 12,336 ns
 - **At most one lower frame.** The MAC's lower-frame gate (#1118) starts a
   gPTP or control frame only once the one before it has left the MAC, so a
   PDU finds at most one lower frame ahead of it there, and never a MAC full of
-  them. The MAC refuses every beat while its nine frame slots hold whole
-  frames. The 1x1 burst (two PDUs) and the lower frame never fill them, so its
-  hand-over waits at most the lower frame's 190 beats at every rate. The 8x8
-  burst (nine PDUs) and the lower frame are ten, so the last AAF PDU waits
-  for the lower frame's slot: 586 cycles (11.7 us) past its uncontended
-  hand-over at 1 Gb/s, inside the 18.9 us AAF spare; the CRF PDU goes first
-  and waits 188 cycles (`tb/verilator/adp_tx/sim_trunk.cpp`, run A).
+  them. The MAC refuses every beat while its ten frame slots hold whole
+  frames: LiteX's PacketFIFO keeps its param_depth of eight, one more, and
+  the buffered FIFO's output register. The 1x1 burst (two PDUs) and the 8x8
+  burst (nine PDUs) each fit them with the lower frame, so every PDU's
+  hand-over waits at most the lower frame's 190 beats at every rate: 188
+  cycles (3.8 us) past its uncontended hand-over
+  (`tb/verilator/adp_tx/sim_trunk.cpp`, run A; run K grades the ten slots
+  and the first refusal, on a frame's first beat). One slot fewer, the
+  bench's conservative stress case (run A9), the 8x8 burst's last AAF PDU
+  waits for the lower frame's slot: 586 cycles (11.7 us) at 1 Gb/s, inside
+  the 18.9 us AAF spare.
 - **Not covered.** The MAC's own crossing and pipeline. 100 Mb/s, where one
-  maximum frame holds the wire for 123,360 ns, more than any spare, and the
-  8x8 burst's last AAF PDU waits 6,137 cycles (122.7 us) for the lower
-  frame's slot.
+  maximum frame holds the wire for 123,360 ns, more than any spare: an
+  isolated burst's hand-over there proves no sustained 8x8 guarantee, and in
+  the stress case the last AAF PDU waits 6,137 cycles (122.7 us).
 
 Equation (1)'s lower bound puts the hand-over after the timestamp less the
 offset less TUmax. With TUmax at the 125 us timing uncertainty Milan v1.2

@@ -2895,7 +2895,19 @@ Lane 5 ABORT: control FIFO dropped an oversize frame (#1115).
 
 Lane 6 ABORT: the MAC gate timed out (#1118).
 
-Lanes 5 and 6 LOCKED and STALL are structural zeros.
+Lane 6 LOCKED: the gate stays closed after it.
+
+Only the frame's end or a link reset opens it.
+
+Class A is never gated (#1137).
+
+On the Arty, lanes 0 and 4 STALL first.
+
+Then lane 6 ABORT sets: one lost frame.
+
+Lane 5 LOCKED and STALL are structural zeros.
+
+Lane 6 STALL is a structural zero.
 
 Lane 7 is a structural zero.
 
