@@ -114,8 +114,56 @@ refuse_unreadable_forms() {  # <relative path>: what neither view can be trusted
     || fail 2 "$1: a //! line changed"
 }
 
-tested_macros() {  # <relative path>: the macros either side's conditionals test, one per line
-  cat "$BASE_ROOT/$1" "$HEAD_ROOT/$1" | grep -ohE "$DIRECTIVE$MACRO_NAME" | awk '{print $2}' | sort -u || true
+include_names() {  # <file> <list>: the name of every `include in the file; any other form of include is refused
+  local line
+  : > "$2"
+  grep -F '`include' "$1" > "$2.lines" || true
+  while IFS= read -r line; do
+    [[ $line =~ ^[[:space:]]*\`include[[:space:]]+\"([^\"]+)\"[[:space:]]*(//.*)?$ ]] \
+      || fail 2 "$RELATIVE: an include that is not \`include \"NAME\" on a line of its own: $line"
+    printf '%s\n' "${BASH_REMATCH[1]}" >> "$2"
+  done < "$2.lines"
+}
+
+included_files() {  # <root>: INCLUDED, the changed file and every file it includes, transitively, from the root
+  local root="$1" file name dir found next queue=("$RELATIVE") incdirs=()
+  declare -A visited=()
+  INCLUDED=()
+  mapfile -t incdirs < "$WORK/incdirs.lst"
+  while [ "${#queue[@]}" -gt 0 ]; do
+    file="${queue[0]}"
+    queue=("${queue[@]:1}")
+    [ -z "${visited[$file]:-}" ] || continue
+    visited["$file"]=1
+    INCLUDED+=("$file")
+    include_names "$root/$file" "$WORK/includes.lst"
+    while IFS= read -r name; do
+      found=0
+      # Every directory the preprocessor may search; a name found in several is followed in each.
+      for dir in "$(dirname "$file")" . "$(dirname "$RELATIVE")" "${incdirs[@]}"; do
+        [ -f "$root/$dir/$name" ] || continue
+        found=1
+        next="$(realpath -m --relative-to="$root" "$root/$dir/$name")"
+        case "$next" in ../*) fail 2 "$RELATIVE: $file includes $name, outside the checkout" ;; esac
+        queue+=("$next")
+      done
+      [ "$found" = 1 ] || fail 2 "$RELATIVE: $file includes $name, which is in no include directory"
+    done < "$WORK/includes.lst"
+  done
+}
+
+# A header the changed file includes may test a macro the changed file never names, or the changed file
+# may set one before the include: the settings cover the conditionals of every included file too.
+tested_macros() {  # macros.lst: the macros the conditionals of the changed file and all it includes test
+  local root file
+  : > "$WORK/conditionals.lst"
+  for root in "$BASE_ROOT" "$HEAD_ROOT"; do
+    included_files "$root"
+    for file in "${INCLUDED[@]}"; do
+      grep -ohE "$DIRECTIVE$MACRO_NAME" "$root/$file" >> "$WORK/conditionals.lst" || true
+    done
+  done
+  awk '{print $2}' "$WORK/conditionals.lst" | sort -u > "$WORK/macros.lst"
 }
 
 predefined_macros() {  # the macros the preprocessor defines by itself
@@ -159,7 +207,8 @@ simulation_view() {  # <relative path>
   local macros=() count setting
   RELATIVE="$1"
   refuse_unreadable_forms "$1"
-  mapfile -t macros < <(tested_macros "$1")
+  tested_macros
+  mapfile -t macros < "$WORK/macros.lst"
   count="${#macros[@]}"
   [ "$count" -le "$MAX_MACROS" ] || fail 2 "$1 tests $count macros, more than $MAX_MACROS"
   if [ "$count" -gt 0 ] && printf '%s\n' "${macros[@]}" | grep -qxFf "$WORK/predefined.lst"; then
