@@ -120,7 +120,11 @@ Firmware therefore does not gate either one on AEM verification. The fabric
 holds every transmitter that takes its source address from `MAC_ADDR_LO/HI`
 until step 2 has written both words (#839); the gPTP plane's address is the
 same station MAC, written into its program ROM by the builder, so it is not
-held. Firmware performs this order:
+held. No gate on the gPTP plane's path to the MAC is the firmware's. Its one
+gate, the MAC's lower-frame gate (#1118), holds a gPTP or control frame only
+while the frame before it is still in the MAC: it is open out of reset, has
+no CSR or firmware enable, and opens by itself when no frame end comes
+(`KL_mac_tx_gate.sv`). Firmware performs this order:
 
 1. Keep both compatibility enable bits clear, leaving the shared AVDECC
    control plane disabled while the PHC and fabric gPTP plane remain active.

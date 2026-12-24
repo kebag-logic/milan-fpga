@@ -1865,16 +1865,21 @@ derived, not measured. A maximum tagged frame holds the wire for 12,336 ns
   the 1x1 CRF output. The 8x8 CRF output's PDU leaves up to 2,714 ns after
   its timestamp less the applied offset. That is after the hand-over, which is
   Equation (1)'s TT, so it is transit that the stream's latency budget carries.
-  The control lane's frame FIFO (#1115) makes it such a source. With the MAC
-  full a PDU behind a control frame waits 16.3 us (AAF) or 16.7 us (CRF), so
-  the 8x8 CRF row rests on #1118, which limits the lower frames the MAC may
-  hold ahead of class A.
-- **Not covered.** More than one maximum frame ahead: the control lane's gasket
-  (512 cycles, 10.24 us) is shorter than one such frame on the wire, and the
-  MAC's first-in, first-out buffers can already owe 11,656 octets of line
-  time when the PDU arrives, 93 us at 1 Gb/s (#1118). The MAC's own crossing
-  and pipeline. 100 Mb/s, where one maximum frame holds the wire for
-  123,360 ns, more than any spare.
+  The control lane's frame FIFO (#1115) makes it such a source.
+- **At most one lower frame.** The MAC's lower-frame gate (#1118) starts a
+  gPTP or control frame only once the one before it has left the MAC, so a
+  PDU finds at most one lower frame ahead of it there, and never a MAC full of
+  them. The MAC refuses every beat while its nine frame slots hold whole
+  frames. The 1x1 burst (two PDUs) and the lower frame never fill them, so its
+  hand-over waits at most the lower frame's 190 beats at every rate. The 8x8
+  burst (nine PDUs) and the lower frame are ten, so the last AAF PDU waits
+  for the lower frame's slot: 586 cycles (11.7 us) past its uncontended
+  hand-over at 1 Gb/s, inside the 18.9 us AAF spare; the CRF PDU goes first
+  and waits 188 cycles (`tb/verilator/adp_tx/sim_trunk.cpp`, run A).
+- **Not covered.** The MAC's own crossing and pipeline. 100 Mb/s, where one
+  maximum frame holds the wire for 123,360 ns, more than any spare, and the
+  8x8 burst's last AAF PDU waits 6,137 cycles (122.7 us) for the lower
+  frame's slot.
 
 Equation (1)'s lower bound puts the hand-over after the timestamp less the
 offset less TUmax. With TUmax at the 125 us timing uncertainty Milan v1.2

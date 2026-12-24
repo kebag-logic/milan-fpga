@@ -170,13 +170,15 @@ them, and the shaped CPU lane that `aaf_final` merged is gone too.
 | 3 | `adp_tx` | the MAC boundary: the class A data lane + the gPTP and control lane | 2^19 |
 | 4 | `gptp_ctl` | the gasketed control lane + the gPTP plane; built with the plane only | 2^18 |
 
-Lane 1, lanes 7:6, lane 5's locked and stall bits and, without the gPTP
-plane, lane 4 read a **structural zero**: there is no arbiter there, as
+Lane 1, lane 7, the locked and stall bits of lanes 5 and 6 and, without the
+gPTP plane, lane 4 read a **structural zero**: there is no arbiter there, as
 opposed to one that happens never to have locked. Lane 5's abort bit (bit 13)
 is the control lane's frame FIFO: it sets when the FIFO drops a frame longer
-than its 256 beats (#1115), which its elaboration check makes unreachable. The old numbering was 0
-`aecp_acmp`, 1 `ctl_tx`, 2 `srp_ctl`, 3 `lstn_ctl`, 4 `maap_ctl`, 5
-`aaf_final`, 6 `crf_dp`, 7 `adp_tx`; **anything decoding `0x784` by those
+than its 256 beats (#1115), which its elaboration check makes unreachable.
+Lane 6's abort bit (bit 14) is the MAC's lower-frame gate: it sets when the
+gate opens on its timeout, a lower frame that never left the MAC (#1118). The
+old numbering was 0 `aecp_acmp`, 1 `ctl_tx`, 2 `srp_ctl`, 3 `lstn_ctl`, 4
+`maap_ctl`, 5 `aaf_final`, 6 `crf_dp`, 7 `adp_tx`; **anything decoding `0x784` by those
 numbers reads the wrong mux.** The stagger is deliberate where two merges share
 an open frame (`crf_dp` and `gptp_ctl` below `adp_tx`): an abandoned source
 starves every downstream mux on the same cycle, so equal windows would each
@@ -186,11 +188,12 @@ frame only once its last beat is in, so their windows may be equal.
 Each window is over the longest stretch legal traffic makes with no beat
 accepted at its mux, at 1 Gb/s and at 100 Mb/s, so legal traffic sets no
 stall or abort bit at either rate; `milan_datapath.sv` states each margin at
-`A_TXARB_DIAG`, and `tb/verilator/adp_tx/sim_trunk.cpp` grades them. At
-100 Mb/s the margins are 239 us (`crf_dp`), 748 us (`gptp_ctl`), 738 us
-(`ctl_tx`) and 9,553 us (`adp_tx`). The longer windows change only when a
-stall is reported and when an abandoned frame is closed: 5.2 ms after its
-last beat at `gptp_ctl` and `ctl_tx`, 10.5 ms at `adp_tx`.
+`A_TXARB_DIAG`, and `tb/verilator/adp_tx/sim_trunk.cpp` grades them. With the
+lower-frame gate (#1118) the margins at 100 Mb/s are 239 us (`crf_dp`),
+3,146 us (`gptp_ctl`), 2,888 us (`ctl_tx`) and 9,553 us (`adp_tx`); the gate
+shortens the stretches and changes no window. The longer windows change only
+when a stall is reported and when an abandoned frame is closed: 5.2 ms after
+its last beat at `gptp_ctl` and `ctl_tx`, 10.5 ms at `adp_tx`.
 
 Every mux is **strict priority at frame boundaries** (#1106, IEEE 802.1Q-2022
 8.6.8.1): when both inputs present a first beat, the instance's `HI_SRC_P`
@@ -206,16 +209,21 @@ first beat is valid at `gptp_ctl`, a control frame once it is through the
 control lane's frame FIFO and the IFG gasket, and either is served when the MAC
 takes that beat. The frame FIFO (#1115, 256 beats, one RAMB36) stores each
 control frame whole after `ctl_tx`, so a control frame holds the trunk for its
-beats, one a cycle, and not for its packer's fill of one octet a cycle. The bound counts
-the MAC's whole buffer as backlog when the wait starts: 11,656 octets of line
-time, all 8 frame slots, the 512-beat payload limit and the crossings
-(`_mac_tx_egress_octets`, the #787 REBOOT figure). A gPTP frame starts within
-489 us at 1 Gb/s and 4,345 us at 100 Mb/s, a control frame within 494 us and
-4,494 us, while the peer sends at most one Pdelay_Req in 125 ms
-(`tb/verilator/adp_tx/sim_trunk.cpp` grades both behind the frame FIFO and
-the gasket, with the MAC full at the start and with control filling it first,
-and class A's wait behind maximum control frames). These figures are conservative; a
-tighter bound is #1118. The control figure covers the processor and MAAP
+beats, one a cycle, and not for its packer's fill of one octet a cycle.
+The MAC's lower-frame gate (#1118, `KL_mac_tx_gate.sv`) lets a gPTP or
+control frame start at `adp_tx` only once the lower frame before it has left
+the MAC, counted from the MAC's frame-end toggle. So the MAC never holds more
+than one lower frame, ahead of class A or of the next lower frame; class A
+frames in the MAC never close the gate. The bound counts that one frame, the
+gate's opening after it, and the class A still queued from earlier intervals,
+which is none at 1 Gb/s. A gPTP frame starts within 111 us at 1 Gb/s and
+2,097 us at 100 Mb/s, a control frame within 122 us and 2,345 us, while the
+peer sends at most one Pdelay_Req in 125 ms. Counting the MAC's whole buffer
+as backlog, as #1112 did, gave 489 / 494 us and 4,345 / 4,494 us
+(`tb/verilator/adp_tx/sim_trunk.cpp` grades both behind the frame FIFO, the
+gasket and the gate, under full load, with control filling the MAC first and
+with class A released as the gate opens, and class A's wait behind maximum
+control frames). The control figure covers the processor and MAAP
 together. Inside it MAAP waits for one
 back-to-back processor run, which a continuous processor stream can stretch
 (#1116). The bound holds at the port rate the shape is built for: no shaper
@@ -226,22 +234,22 @@ split mailbox their own order applies (#1109, #1111).
 The bounds against the requirements they serve. A gPTP frame queued behind the
 plane's other frames waits within the control figure, since G already counts
 them. The figures end where the MAC takes the frame's first beat; the frame is
-launched after what the MAC already holds, at most its whole buffer E once
-more (93 us at 1 Gb/s, 932 us at 100 Mb/s), so the gPTP rows count 0.59 ms and
-5.43 ms to launch. Egress timestamps do not move with the wait: t1 and t3 are
+launched after what the MAC already holds, class A only, at most its whole
+buffer E (93 us at 1 Gb/s, 932 us at 100 Mb/s), so the gPTP rows count
+0.22 ms and 3.28 ms to launch. Egress timestamps do not move with the wait: t1 and t3 are
 the frame's launch as `KL_gptp_gmii_launch` observes it at the MAC's transmit
 interface, after every queue (`KL_gptp_txret`, IEEE 802.1AS-2011 8.4.3).
 
 | Requirement | Limit | 1 Gb/s | 100 Mb/s |
 |---|---|---|---|
-| Pdelay_Resp turnaround, t3 - t2 | the comparison ruled for this project: the larger of 15 ms (Milan v1.2 4.2.6.2.6) and half the request interval | 0.59 ms and the plane's response time (11.0 to 13.4 us, the observed maxima of #117): pass | 5.43 ms and the same: pass |
-| Pdelay_Resp_Follow_Up after the request | before the next request (IEEE 802.1AS-2011 11.2.15.1.4, Figure 11-8); the interval is 1 s nominal, 900 ms at least (Milan v1.2 Table 4.1) | two waits, within 1.2 ms: pass | within 10.9 ms: pass |
-| Sync spacing | 112.5 to 187.5 ms, a receipt timeout of at least 337.5 ms (Milan v1.2 Tables 4.1 and 4.2) | released every 125 ms, each at most 0.59 ms late: 124.41 to 125.59 ms, pass | at most 5.43 ms late: 119.57 to 130.43 ms, pass |
-| Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 1.2 ms: pass | within 10.9 ms: pass |
-| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 168 ms with a token, 163 ms held: **conditional**, #1121 | 164.5 ms, 159.5 ms held: **conditional**, #1121 |
-| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 218 ms, 213 ms held: **conditional**, #1121 | 214.5 ms, 209.5 ms held: **conditional**, #1121 |
-| AECP paced edit (R4L) | the same 240 ms, with R4L's 238 ms at its commit | 1 + 238 + 1 = 240 ms with the 1 ms allowance: **conditional**, #1121 | 1 + 238 + 4.49 = 243.5 ms: **not proven**, #1121 |
-| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 190 + 49 + `T_egress` 1 ms | the trunk wait, 0.49 ms, fits the 1 ms: **conditional**, #1121 | the trunk wait alone is 4.49 ms: **does not yet meet JoinTime**, #1121 |
+| Pdelay_Resp turnaround, t3 - t2 | the comparison ruled for this project: the larger of 15 ms (Milan v1.2 4.2.6.2.6) and half the request interval | 0.22 ms and the plane's response time (11.0 to 13.4 us, the observed maxima of #117): pass | 3.28 ms and the same: pass |
+| Pdelay_Resp_Follow_Up after the request | before the next request (IEEE 802.1AS-2011 11.2.15.1.4, Figure 11-8); the interval is 1 s nominal, 900 ms at least (Milan v1.2 Table 4.1) | two waits, within 0.5 ms: pass | within 6.6 ms: pass |
+| Sync spacing | 112.5 to 187.5 ms, a receipt timeout of at least 337.5 ms (Milan v1.2 Tables 4.1 and 4.2) | released every 125 ms, each at most 0.22 ms late: 124.78 to 125.22 ms, pass | at most 3.28 ms late: 121.72 to 128.28 ms, pass |
+| Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 0.5 ms: pass | within 6.6 ms: pass |
+| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 168 ms with a token, 163 ms held: **conditional**, #1121 | 166.6 ms, 161.6 ms held: **conditional**, #1121 |
+| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 218 ms, 213 ms held: **conditional**, #1121 | 216.6 ms, 211.6 ms held: **conditional**, #1121 |
+| AECP paced edit (R4L) | the same 240 ms, with R4L's 238 ms at its commit | 1 + 238 + 1 = 240 ms with the 1 ms allowance: **conditional**, #1121 | 1 + 238 + 2.35 = 241.4 ms: **not proven**, #1121 |
+| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 190 + 49 + `T_egress` 1 ms | the trunk wait, 0.12 ms, fits the 1 ms: **conditional**, #1121 | the trunk wait alone is 2.35 ms: **does not yet meet JoinTime**, #1121 |
 
 The ATDECC rows take [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
 of `T_ingress` with a token, 6 ms held, the tier-1 bound (30 ms for ACMP, 20 ms

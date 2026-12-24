@@ -643,6 +643,10 @@ _MILAN_DATAPATH_SOURCES = [
     # the control lane's frame FIFO (#1115): a control frame stored whole
     # before it requests the trunk
     "hdl/milan/KL_ctl_tx_fifo.sv",
+    # the MAC's lower-frame gate (#1118): the gPTP and control lane starts a
+    # frame only once the one before it has left the MAC, counted from the
+    # frame-end toggle
+    "hdl/milan/KL_mac_tx_gate.sv",
     # ADP TX arbitration survives the scenario-B substitution: the advertiser
     # itself is the processor's KL_adp_engine now, but the two-source TX merge
     # in front of the MAC is still this module.

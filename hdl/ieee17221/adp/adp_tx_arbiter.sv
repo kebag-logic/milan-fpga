@@ -68,6 +68,13 @@ module adp_tx_arbiter #(
     input  wire                    clk_i,
     input  wire                    rst_n,
     input  wire                    recovery_i, //! pause watchdog during deliberate MAC backpressure
+    //! the lower source (the one HI_SRC_P does not name) may start a frame.
+    //! Read only at a frame boundary, so a frame in flight is never cut
+    //! (KL_mac_tx_gate at the MAC boundary, #1118); tie 1 where nothing gates
+    input  wire                    lo_open_i,
+    //! the lower source's frame closed at the output this clock: its last
+    //! beat, or the watchdog's injected close, was accepted
+    output wire                    lo_last_o,
 
     // ---- input 0 (ranks first when HI_SRC_P = 0) ----
     input  wire [DATA_WIDTH-1:0]   s_data_tdata,
@@ -109,10 +116,12 @@ module adp_tx_arbiter #(
   logic [TO_LOG2_P:0] to_cnt_r;  //! cycles the held lock has made no progress
 
   // Combinational grant: while locked keep sel_r; else pick a valid source,
-  // HI_SRC_P's when both are valid (strict priority).
+  // HI_SRC_P's when both are valid (strict priority). A closed lo_open_i
+  // hides the lower source's first beat; a locked frame never reads it.
   logic [1:0] drain_r;
-  wire data_valid = s_data_tvalid && !drain_r[0];
-  wire adp_valid  = s_adp_tvalid && !drain_r[1];
+  wire lo_held_w  = !locked_r && !lo_open_i;
+  wire data_valid = s_data_tvalid && !drain_r[0] && !(lo_held_w && HI_SRC_P);
+  wire adp_valid  = s_adp_tvalid && !drain_r[1] && !(lo_held_w && !HI_SRC_P);
   logic gsel;           //! source selected this cycle
   logic active;         //! a source is selected (locked or a fresh grant)
   always_comb begin
@@ -139,6 +148,7 @@ module adp_tx_arbiter #(
   assign s_adp_tready  = drain_r[1] | (active &  gsel & m_tready & ~flush_r);
 
   assign diag_locked_o = locked_r;
+  assign lo_last_o     = m_tvalid & m_tready & m_tlast & (gsel != HI_SRC_P);
 
   wire beat_accepted = m_tvalid & m_tready;
   wire src_tvalid_w  = gsel ? s_adp_tvalid : s_data_tvalid;  //! the held source

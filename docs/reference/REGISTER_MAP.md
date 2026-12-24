@@ -2893,9 +2893,11 @@ Lane 4 is live with fabric gPTP only.
 
 Lane 5 ABORT: control FIFO dropped an oversize frame (#1115).
 
-Lane 5 LOCKED and STALL are structural zeros.
+Lane 6 ABORT: the MAC gate timed out (#1118).
 
-Lanes 7:6 are structural zeros.
+Lanes 5 and 6 LOCKED and STALL are structural zeros.
+
+Lane 7 is a structural zero.
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#txarb_diag-offset-0x784).
 
