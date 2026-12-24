@@ -9,6 +9,7 @@ Its contract is S3's acceptance on [#665](https://github.com/kebag-logic/milan-f
 
 - **[Run](#run)** -- The prerequisites, the command, and the regrade.
 - **[The SoC and the testbench](#the-soc-and-the-testbench)** -- What is the CPU budget harness's, what this simulation adds, and what the testbench answers.
+- **[The product's glue](#the-products-glue)** -- The same boot with the mailbox and the CSR window behind the soft-core SoC's control host interface window, and its figures.
 - **[What is graded](#what-is-graded)** -- The model's own verdict, the boot, the trace, each UART duty, the smoke grader's own checks, and the controls of each.
 - **[Results](#results)** -- The two shapes' boot times, traces and UART duties, and the grader's verdicts.
 - **[A gate at every sync](#a-gate-at-every-sync)** -- The boot at both points before any leg at every sync, and why.
@@ -27,6 +28,7 @@ python3 -B tb/verilator/ctrl_split_boot/run.py --build-dir /tmp/split-boot-1x1 -
 python3 -B tb/verilator/ctrl_split_boot/run.py --build-dir /tmp/split-boot-1x1 --placement-controls
 python3 -B tb/verilator/ctrl_split_boot/run.py --build-dir /tmp/split-boot-native --native-controls
 python3 -B tb/verilator/ctrl_split_boot/run.py --build-dir /tmp/split-boot-plants --self-test
+python3 -B tb/verilator/ctrl_split_boot/run.py --build-dir /tmp/split-boot-product --glue product
 ```
 
 The run generates the shape's flash map with `ctrl_service_budget/build.flash_map` from the split SoC export.
@@ -38,6 +40,7 @@ It then builds the native model, runs it, and saves its exit status beside its l
 `--regrade` grades the log and the status a run left in the build directory.
 `--native-controls` grades the native controls, with no build ([What is graded](#what-is-graded)).
 `--placement-controls` runs the placement controls on a finished run in the build directory, with one export for each that needs one.
+`--glue product` builds the mailbox and the CSR window as the soft-core SoC does ([The product's glue](#the-products-glue)).
 `--self-test` grades the native controls, then builds and runs each planted control in a planted copy of the firmware's tree, and requires each to be graded a finding of its own kind. It ends with the placement controls, on one of those builds.
 Exit 0 is a pass, 1 a finding and 2 a refusal.
 
@@ -68,6 +71,26 @@ The testbench is the PHY too: an IEEE 802.3 clause 22 peer at address 1, so the 
 A write at its address sets the register, its restart and reset bits clearing themselves (#840's advertisement); it renegotiates at once, so its link is the script's alone.
 After the commands it holds the link for two polls, latches a loss that has already recovered (BMSR's latched-low link status, 22.2.4.2.13), drops the link until a poll publishes it down and one more, then brings it back, latched, until a poll publishes it up.
 A step of that script that waits past 300 ms says so and moves on, so a run whose firmware never publishes still completes and is graded.
+
+## The product's glue
+
+`--glue product` hooks the mailbox up as `milan_soc.add_ctrl_mailbox` does on the soft-core SoC (#1097), through the CPU budget harness's [`chi_glue`](../ctrl_service_budget/chi_glue.py):
+`KL_chi_top` behind `milan_soc.CtrlMailbox`, the record mover's operands in `CtrlMailboxDma`'s bank, and `milan_soc.map_ctrl_chi`'s one slave over the whole 2 MiB window.
+The CSR block's master, `milan_soc.CtrlChiCsr`'s AXI4-Lite bus, reaches the same register file through LiteX's `AXILite2Wishbone`, so every CSR access of the boot passes through the window.
+The platform image is linked against that SoC's own `csr.csv`, which places the mailbox at `milan_soc.CTRL_MBX_BASE`.
+Everything else, and the grading, is the default's.
+The [window simulation](../ctrl_chi_window/README.md) probes the same glue register by register.
+
+At this head, at the shipping shape, 1x1, with `--interfaces 1` and `--interfaces 2`, each run with either hookup, the two give:
+
+| Interfaces | Hookup | Boot to ready | CPU cycles at 100 MHz | Trace | `milan_status` span / first byte / longest gap |
+|---|---|---:|---:|---|---|
+| 1 | discrete | 27.950 ms | 2,794,952 | 18 of 18 equal | 6.309 / 0.698 / 0.341 ms |
+| 1 | product | 27.951 ms | 2,795,064 | 18 of 18 equal | 6.310 / 0.699 / 0.341 ms |
+| 2 | discrete | 29.092 ms | 2,909,168 | 18 of 18 equal | 7.042 / 0.732 / 0.385 ms |
+| 2 | product | 29.093 ms | 2,909,280 | 18 of 18 equal | 7.043 / 0.733 / 0.385 ms |
+
+Through the window the boot is ready 112 CPU cycles later at both points, with the same 21 window writes before ready, the same PHY script, and the same grader verdicts.
 
 ## What is graded
 

@@ -40,7 +40,8 @@ ADD and REMOVE_AUDIO_MAPPINGS commit each edit through it (#923); the other wind
 events stay idle, so their requests time out as the fabric-less split SoC sees them. KL_mbx_wb
 reaches KL_mbx through the split placement's record mover, milan_soc's own CtrlMailboxDma on the CPU's
 DMA bus with KL_mbx_dma added on its own (add_mover; the product's sits in KL_chi_top, #1097, on the same
-request path, so the mailbox sees the same accesses at the same cycles), its CSR bank where the image addresses it
+request path: run.py --glue product builds that one, chi_glue, and the README compares the two), its CSR
+bank where the image addresses it
 (ctrl_build.SPLIT_MBX_DMA_BASE); the host-port pads are KL_mbx's side, so
 the testbench sees the mover's ring accesses and the CPU's alike. The flash keeps
 LiteSPI's crossbar, memory-mapped reader and command master, in one CSR bank
@@ -406,20 +407,35 @@ class FlashBoundary(LiteXModule):
                       self.source.data.eq(pads.rx_data)]
 
 
-def add_devices(soc: object, platform: object, addresses: dict[str, int], contract: object, n_if: int) -> None:
+#: The mailbox hookups add_devices builds: the harness's own (StimulusMailbox) and the product's (chi_glue).
+GLUES = ('discrete', 'product')
+
+
+def add_devices(soc: object, platform: object, addresses: dict[str, int], contract: object, n_if: int,
+                glue: str = 'discrete', irq_csr: Signal | Constant | None = None) -> None:
     """The mailbox and its record mover where the fixture addresses them; the flash and timer0 in the
     split SoC's banks and window. The flash is add_spi_flash's (milan_soc.py: mode 1x, 12.5 MHz, with its
     command master) with the native model as its PHY. The AECP REBOOT's reset port is the split SoC's own
-    (milan_soc.add_ctrl_reboot, #871), its level left to the testbench's SoC to observe."""
+    (milan_soc.add_ctrl_reboot, #871), its level left to the testbench's SoC to observe.
+
+    `glue` 'discrete' is StimulusMailbox, the harness's hookup; 'product' is the soft-core SoC's own
+    control host interface window (chi_glue.add_mailbox), `irq_csr` its CSR block's interrupt (held 0 if None)."""
+    if glue not in GLUES:
+        raise RuntimeError(f'unknown mailbox glue {glue!r}; the glues are {GLUES}')
     csr_base = soc.mem_map['csr']
     loc, rest = divmod(addresses['mbx_dma'] - csr_base, CSR_BANK_BYTES)
     if rest or loc != soc.csr.n_locs - 3:
         raise RuntimeError('fixture record mover is not the CSR bank milan_soc.add_ctrl_mailbox pins (n_locs - 3)')
-    dma = milan_soc.add_ctrl_mailbox_dma(soc, widths(contract, n_if)['addr'], loc)
-    dma.add_mover()
-    soc.ctrl_mbx = StimulusMailbox(platform.request('mbx'), soc.sys_clk_freq, contract, n_if, dma)
-    soc.bus.add_slave('ctrl_mbx', soc.ctrl_mbx.bus, region=SoCRegion(
-        origin=addresses['mailbox'], size=contract.window_bytes, cached=False))
+    if glue == 'product':
+        import chi_glue
+        chi_glue.add_mailbox(soc, platform, addresses, contract, n_if, loc,
+                             Constant(0, 1) if irq_csr is None else irq_csr)
+    else:
+        dma = milan_soc.add_ctrl_mailbox_dma(soc, widths(contract, n_if)['addr'], loc)
+        dma.add_mover()
+        soc.ctrl_mbx = StimulusMailbox(platform.request('mbx'), soc.sys_clk_freq, contract, n_if, dma)
+        soc.bus.add_slave('ctrl_mbx', soc.ctrl_mbx.bus, region=SoCRegion(
+            origin=addresses['mailbox'], size=contract.window_bytes, cached=False))
     module = N25Q128A13(SpiCodes.READ_1_1_1_FAST)
     if module.total_size != addresses['flash_size']:
         raise RuntimeError("the split SoC's flash window size differs from the shipping part")
@@ -538,7 +554,7 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, core: object) -> di
     (cpu_clk_freq), never the point's milan_clk_hz, which is the datapath's
     and is recorded only as milan_hz.
     """
-    addresses = fixture_addresses(build_dir / FLASH_MAP)
+    addresses = (platform_addresses if core.glue == 'product' else fixture_addresses)(build_dir / FLASH_MAP)
     cfg = capture_soc.eb.load_config(str(ROOT / 'configs' / (shape + '.yaml')))
     clocks, params = cfg['constraints'], cfg['soc']
     contract = milan_soc.ctrl_mailbox_contract()
@@ -565,7 +581,7 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, core: object) -> di
         milan_soc.add_ctrl_memory(soc, elf)
         for path in mailbox_sources(n_if, build_dir / 'mbx-variant'):
             platform.add_source(str(path))
-        add_devices(soc, platform, addresses, contract, n_if)
+        add_devices(soc, platform, addresses, contract, n_if, glue=core.glue)
         if not core.xip:
             milan_soc.ctrl_uncached_flash(soc)
         builder = Builder(soc, output_dir=str(build_dir), compile_software=False, compile_gateware=False,
@@ -581,7 +597,7 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, core: object) -> di
         'sources': [str(Path(s[0]).resolve()) for s in soc.platform.sources],
         'includes': soc.platform.verilog_include_paths,
         'sys_hz': sys_hz, 'cpu_cd': soc.cpu_cd, 'cpu_hz': soc.cpu_clk_freq, 'milan_hz': milan_hz,
-        'shape': shape, 'interfaces': n_if,
+        'shape': shape, 'interfaces': n_if, 'glue': core.glue,
         'addresses': addresses, 'window_bytes': contract.window_bytes,
         'netlist': VexiiRiscv.netlist_name,
         'vexii_soc_args': {k: str(v) for k, v in sorted(vars(VexiiRiscv.soc_args).items())},

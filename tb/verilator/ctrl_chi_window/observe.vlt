@@ -1,0 +1,14 @@
+`verilator_config
+// Passive observation, no source changes: the split CPU's commits and traps, and KL_mbx's host port inside
+// KL_chi_top, which the record mover drives while it moves (run.py's ACCESSORS read them).
+public_flat_rd -module "VexiiRiscv" -var "WhiteboxerPlugin_logic_commits_ports_0_valid"
+public_flat_rd -module "VexiiRiscv" -var "WhiteboxerPlugin_logic_commits_ports_0_pc"
+public_flat_rd -module "VexiiRiscv" -var "WhiteboxerPlugin_logic_trap_ports_0_valid"
+public_flat_rd -module "VexiiRiscv" -var "WhiteboxerPlugin_logic_trap_ports_0_interrupt"
+public_flat_rd -module "VexiiRiscv" -var "WhiteboxerPlugin_logic_trap_ports_0_cause"
+public_flat_rd -module "KL_mbx" -var "host_req_i"
+public_flat_rd -module "KL_mbx" -var "host_we_i"
+public_flat_rd -module "KL_mbx" -var "host_addr_i"
+public_flat_rd -module "KL_mbx" -var "host_wdata_i"
+public_flat_rd -module "KL_mbx" -var "host_ack_o"
+public_flat_rd -module "KL_mbx" -var "host_rdata_o"

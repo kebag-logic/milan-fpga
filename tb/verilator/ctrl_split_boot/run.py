@@ -169,6 +169,8 @@ GUARD_PLANTS = {
 PROVISIONAL = FIRMWARE_TEST / 'ctrl_plat_csr.csv'
 #: The file a run saves the native model's exit status in, beside its log, so that a regrade grades it too.
 STATUS = 'sim.status'
+#: The mailbox's hookups (ctrl_service_budget/split_soc.py's GLUES): the harness's own and the product's.
+GLUES = ('discrete', 'product')
 #: The model's checker's last lines (verilator_harness.hpp), as a native control's stand-in ends its log: a pass,
 #: and the failure sim_main.cpp prints when the simulation passes its time limit.
 PASSED = '== ctrl_split_boot: checks: 1   failures: 0 ==\nRESULT: PASS\n'
@@ -250,20 +252,21 @@ def image(out: Path, name: str, point: tuple[str, int], maps: ImageMaps, archive
     return out / name / 'ctrl_app.elf'
 
 
-def exported(out: Path, name: str, point: tuple[str, int], elf: Path, flash_map: Path, plant: str = 'pass') -> None:
+def exported(out: Path, name: str, point: tuple[str, int], elf: Path, flash_map: Path, plant: str = 'pass',
+             glue: str = 'discrete') -> None:
     """The boot SoC's export of one point (shape, interfaces) for one image, in a child process (the CPU generator
-    patches its class); `plant`, a statement, runs before the build."""
+    patches its class); `plant`, a statement, runs before the build; `glue`, the mailbox's hookup (GLUES)."""
     shape, n_if = point
     code = ('import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import boot_soc; '
             f'{plant}; print(json.dumps(boot_soc.build(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), '
-            'int(sys.argv[5]), Path(sys.argv[6]))))')
-    run([sys.executable, '-B', '-c', code, str(HERE), str(out / name), shape, str(elf), str(n_if), str(flash_map)],
-        out / f'{name}.log', cwd=ROOT)
+            'int(sys.argv[5]), Path(sys.argv[6]), sys.argv[7])))')
+    run([sys.executable, '-B', '-c', code, str(HERE), str(out / name), shape, str(elf), str(n_if), str(flash_map),
+         glue], out / f'{name}.log', cwd=ROOT)
 
 
-def export(out: Path, name: str, shape: str, elf: Path, n_if: int, flash_map: Path) -> dict:
+def export(out: Path, name: str, shape: str, elf: Path, n_if: int, flash_map: Path, glue: str) -> dict:
     """The boot SoC's export for one image, and its spec."""
-    exported(out, name, (shape, n_if), elf, flash_map)
+    exported(out, name, (shape, n_if), elf, flash_map, glue=glue)
     return json.loads((out / name / 'soc.json').read_text())
 
 
@@ -306,7 +309,7 @@ def planted(out: Path, plant: str) -> Path:
     return copy
 
 
-def build(out: Path, shape: str, n_if: int, plant: str | None = None) -> tuple[Path, dict]:
+def build(out: Path, shape: str, n_if: int, plant: str | None = None, glue: str = 'discrete') -> tuple[Path, dict]:
     """Every build step; the native model and the boot SoC's spec."""
     out.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(BUDGET))
@@ -314,11 +317,11 @@ def build(out: Path, shape: str, n_if: int, plant: str | None = None) -> tuple[P
     flash_map = budget_build.flash_map(out / 'split-soc/flash-map', shape)
     archives = runtime(out)
     first = image(out, 'image-provisional', (shape, n_if), ImageMaps(PROVISIONAL, flash_map), archives)
-    export(out, 'soc-provisional', shape, first, n_if, flash_map)
+    export(out, 'soc-provisional', shape, first, n_if, flash_map, glue)
     csr_csv = out / 'soc-provisional/csr.csv'
     elf = image(out, 'image', (shape, n_if), ImageMaps(csr_csv, flash_map), archives,
                 None if plant is None else planted(out, plant))
-    spec = export(out, 'soc', shape, elf, n_if, flash_map)
+    spec = export(out, 'soc', shape, elf, n_if, flash_map, glue)
     if rows(out / 'soc/csr.csv') != rows(csr_csv):
         raise RuntimeError('the boot SoC\'s csr.csv depends on the image; the map cannot be generated from it')
     spec['elf'] = str(elf)
@@ -584,13 +587,13 @@ def saved_status(out: Path) -> int | None:
 
 
 def point(out: Path, shape: str, n_if: int, regrade: bool, plant: str | None = None,
-          model: tuple[Path, dict] | None = None) -> tuple[list[str], list[str]]:
+          model: tuple[Path, dict] | None = None, glue: str = 'discrete') -> tuple[list[str], list[str]]:
     """Build (unless regrading, or given the model and its spec: a native control's stand-in), run and grade one
-    point; its findings and report."""
+    point, its mailbox hooked up by `glue` (GLUES); its findings and report."""
     if regrade:
         spec = json.loads((out / 'soc/soc.json').read_text())
     else:
-        exe, spec = build(out, shape, n_if, plant) if model is None else model
+        exe, spec = build(out, shape, n_if, plant, glue) if model is None else model
         (out / STATUS).unlink(missing_ok=True)
         # the model reads the image's ROM banks from the export's .init files
         with (out / 'sim.log').open('w') as sink:
@@ -786,6 +789,8 @@ def main() -> int:
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--shape', default='endstation_ax7101_1x1_tdm8')
     parser.add_argument('--interfaces', type=int, choices=(1, 2), default=1)
+    parser.add_argument('--glue', choices=GLUES, default='discrete',
+                        help="the mailbox's hookup: the harness's own (default) or the product's window glue")
     parser.add_argument('--regrade', action='store_true', help='grade the log of an earlier run in --build-dir')
     parser.add_argument('--native-controls', action='store_true',
                         help='grade every native control (NATIVE_CONTROLS) under --build-dir, with no build')
@@ -803,7 +808,7 @@ def main() -> int:
             return 1 if placement_controls(out, args.shape, args.interfaces) else 0
         if args.self_test:
             return self_test(out, args.shape, args.interfaces)
-        findings, report = point(out, args.shape, args.interfaces, args.regrade)
+        findings, report = point(out, args.shape, args.interfaces, args.regrade, glue=args.glue)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print(f'REFUSED: {error}')
         return 2

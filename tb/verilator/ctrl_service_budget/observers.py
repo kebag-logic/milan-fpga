@@ -18,6 +18,9 @@ from pathlib import Path
 OBSERVED = {'VexiiRiscv': ('vexiis_0_logic_core', 'WhiteboxerPlugin_logic_commits_ports_0_valid'),
             'KL_mbx_rx': ('u_rx', 'commit_w'), 'KL_mbx_evt': ('u_evt', 'wr_en_o'),
             'RegFileMem': ('integer_RegFilePlugin_logic_regfile_fpga', 'asMem_ram')}
+#: Under the product's glue (chi_glue), KL_mbx inside KL_chi_top, as its u_mbx, whose host port the testbench reads
+#: there (build.host_lines), since that glue drives no host pad.
+PRODUCT_OBSERVED = {'KL_mbx': ('u_mbx', 'host_req_i')}
 #: The entries whose expiry the testbench reports with the participant that owns it: the MRP timers' callbacks
 #: (mrpdu_grade.TIMERS).
 OWNED_ENTRIES = ('on_join_timer', 'on_pt_timer', 'on_la_timer')
@@ -40,8 +43,9 @@ def owner_lines(entries: tuple[str, ...], table: dict[str, int], paths: dict[str
             f'inline std::uint32_t reg(const Vsim& dut, unsigned n) {{ return {path}->{prefix}asMem_ram[n]; }}']
 
 
-def member_paths(native: Path) -> dict[str, tuple[str, str]]:
-    """Each observed module's C++ path from the root, and the prefix of its variables there.
+def member_paths(native: Path, observed: dict[str, tuple[str, str]] = OBSERVED) -> dict[str, tuple[str, str]]:
+    """Each observed module's (`observed`, by default OBSERVED) C++ path from the root, and the prefix of its
+    variables there.
 
     Verilator keeps a module as its own class or inlines it into its parent,
     whose members then carry the instance path (KL_mbx__DOT__u_rx__DOT__x);
@@ -63,7 +67,7 @@ def member_paths(native: Path) -> dict[str, tuple[str, str]]:
                 paths[target] = f'{paths[cls]}->{name}'
                 frontier.append(target)
     found: dict[str, tuple[str, str]] = {}
-    for module, (instance, var) in OBSERVED.items():
+    for module, (instance, var) in observed.items():
         cls = 'Vsim_' + module
         if cls in paths and re.search(rf'\b{var};', members[cls]):
             found[module] = (paths[cls], '')
