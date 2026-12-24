@@ -25,10 +25,12 @@ Typical use, from the candidate worktree::
     python3 -I /path/to/trusted-base/scripts/act_ci.py --pr 268 --dry-run
 
 ``--branch <base> --sha <full>`` replays a commit that was an integration
-branch tip as the push that made it, instead of a PR. The SHA must be on the
-first-parent history of the branch's live tip, and the run's receipt records
-that (ref, SHA) pair. The live tip is the validation base, so the trusted
-runner is the copy at that tip::
+branch tip as the push that made it, instead of a PR, with every workflow in
+full. The SHA must be on the first-parent history of the branch's live tip;
+the evidence directory then holds branch-push.json, the record of that
+(ref, SHA) pair. The live tip is the validation base, so the trusted runner
+is the copy at that tip. ``--drill`` admits a ci-drill/<YYYY-MM-DD> branch
+instead, and its record says so::
 
     python3 -I /path/to/trusted-base/scripts/act_ci.py --branch dev-soft-core --sha <full-sha>
 
@@ -100,6 +102,15 @@ DEFAULT_BASE = "dev"
 #: ref, and requires the trusted runner to be loaded from that tip, so a
 #: worktree at another allowed base's tip is refused like any stale one.
 VALIDATION_BASES = ("dev", "dev-soft-core")
+#: A CI drill's stand-in integration branch: one dated ref per drill, which
+#: only a branch run under --drill may name. Its evidence says so
+#: (BranchPush.drill), and never stands for an integration branch.
+DRILL_REF_RE = re.compile(r"ci-drill/[0-9]{4}-[0-9]{2}-[0-9]{2}")
+#: The structured record of a branch run, written beside ci-manifest.json:
+#: which ref the runner looked up, the live tip it read, and the commit and
+#: push base it replayed (BranchPush.record).
+BRANCH_PUSH_RECORD = "branch-push.json"
+BRANCH_PUSH_SCHEMA = "milan-act-ci/branch-push-1"
 RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: The literal ``runs-on`` labels a candidate job may name; act maps each one
 #: to RUNNER_IMAGE (#784). The workflows pin ``ubuntu-24.04``: hosted
@@ -551,32 +562,53 @@ class PullRequest:
         return cls(**values)  # type: ignore[arg-type]
 
 
+def branch_ref_problem(ref: str, drill: bool) -> str:
+    """Why `ref` cannot be replayed as a branch run, or "" when it can.
+
+    An ordinary branch run names an integration branch (VALIDATION_BASES). A
+    drill names one dated ci-drill/<YYYY-MM-DD> ref, and only a drill may
+    name it, so drill evidence can never be produced under an integration
+    branch's name, nor an integration run under a drill's.
+    """
+    if drill:
+        return "" if DRILL_REF_RE.fullmatch(ref) else (
+            f"drill branch {ref!r} is not ci-drill/<YYYY-MM-DD>")
+    if ref in VALIDATION_BASES:
+        return ""
+    if DRILL_REF_RE.fullmatch(ref):
+        return f"branch {ref!r} is a drill branch; replay it with --drill"
+    return f"branch {ref!r} is not one of {', '.join(VALIDATION_BASES)}"
+
+
 @dataclass(frozen=True)
 class BranchHead:
     """A commit that was an integration branch's tip, replayed as the push that made it the tip.
 
     A batched full run tests what is ON the branch, not a proposal for it, so
     there is no pull request to describe. ``ref`` is the short branch name,
-    on VALIDATION_BASES. ``tip`` is the branch's live tip, which the runner
+    on VALIDATION_BASES, or a drill's ci-drill/<YYYY-MM-DD> ref when ``drill``
+    is set (branch_ref_problem). ``tip`` is the branch's live tip, which the runner
     itself resolved from the remote at invocation. ``head_sha`` is the
     caller's ``--sha``: the tip itself, or for a re-run or a bisect step an
     older commit on the tip's first-parent history. Branch pushes cannot be
     forced, so every first-parent commit of the tip was once the tip, and no
     other commit ever was: an unmerged PR head and a merged PR's own commits
-    are refused (require_first_parent). The recorded (ref, SHA) pair is what
-    a batch result proves. ``before`` is the push's base commit (the first
-    parent unless the caller names an older ancestor, such as the previous
-    batch), checked against the materialized history before any job runs.
+    are refused (verify_branch_history). The recorded (ref, SHA) pair is what
+    a batch result proves. ``before`` is the push's base commit as the caller
+    named it, or None for the commit's first parent; verify_branch_history
+    checks it against the fetched history before any job runs.
     """
 
     ref: str
     head_sha: str
     tip: str
     before: str | None = None
+    drill: bool = False
 
     def __post_init__(self) -> None:
-        if self.ref not in VALIDATION_BASES:
-            raise Refusal(f"branch {self.ref!r} is not one of {', '.join(VALIDATION_BASES)}")
+        problem = branch_ref_problem(self.ref, self.drill)
+        if problem:
+            raise Refusal(problem)
         for name in ("head_sha", "tip", "before"):
             value = getattr(self, name)
             if value is not None and not SHA_RE.fullmatch(value):
@@ -631,7 +663,11 @@ class ValidatedRun:
     @property
     def subject(self) -> "PullRequest | BranchHead":
         """The pull request or branch head this run replays."""
-        return self.pr if self.pr is not None else self.branch  # type: ignore[return-value]
+        if self.pr is not None:
+            return self.pr
+        if self.branch is not None:
+            return self.branch
+        raise Refusal("a validated run names exactly one pull request or one branch head")
 
     @property
     def head_sha(self) -> str:
@@ -641,12 +677,58 @@ class ValidatedRun:
     @property
     def base_ref(self) -> str:
         """The allow-listed branch the trusted runner and the base fetch read."""
-        return self.pr.base_ref if self.pr is not None else self.branch.ref  # type: ignore[union-attr]
+        if self.pr is not None:
+            return self.pr.base_ref
+        if self.branch is not None:
+            return self.branch.ref
+        raise Refusal("a validated run names exactly one pull request or one branch head")
 
     @property
     def event_name(self) -> str:
         """The GitHub event the replay presents: the PR's, or the push that made the tip."""
         return "pull_request" if self.pr is not None else "push"
+
+
+@dataclass(frozen=True)
+class BranchPush:
+    """What a branch run established before any job ran, as its evidence records it.
+
+    verify_branch_history builds it from the fetched history, once. ``ref``
+    is the full ref the runner looked up and ``tip`` the live tip that lookup
+    returned at invocation; ``head`` is the replayed commit, on the tip's
+    first-parent history, and ``tree`` its tree; ``before`` is the push's
+    base, on the head's own first-parent history. ``drill`` marks a CI
+    drill's branch. The record is written into the evidence directory beside
+    ci-manifest.json, whose push subject has no ref key, so the wrapper signs
+    the pair as data rather than as a line of the transcript.
+    """
+
+    repository: str
+    ref: str
+    head: str
+    tree: str
+    tip: str
+    before: str
+    drill: bool
+
+    def record(self, workflows: Sequence[str]) -> dict[str, object]:
+        """The evidence record: this push and the workflows the run replayed."""
+        return {
+            "schema": BRANCH_PUSH_SCHEMA,
+            "repository": self.repository,
+            "ref": self.ref,
+            "head": self.head,
+            "tree": self.tree,
+            "before": self.before,
+            "tip_at_invocation": self.tip,
+            "drill": self.drill,
+            "workflows": list(workflows),
+        }
+
+    def receipt(self) -> str:
+        """The transcript line printed once every pre-job check has passed (execute_workflows)."""
+        return (f"act-ci: branch receipt {self.ref} head {self.head} tree {self.tree} "
+                f"before {self.before} live tip {self.tip}" + (" (drill)" if self.drill else ""))
 
 
 @dataclass(frozen=True)
@@ -959,10 +1041,10 @@ def base_fetch_refs(run: ValidatedRun) -> tuple[str, str]:
     """(fetch refspec, tracking ref) for the run's own base, and no other base."""
     if run.pr is not None:
         base_ref = require_validation_base_ref(run.pr)
-    elif run.branch is not None and run.branch.ref in VALIDATION_BASES:
+    elif run.branch is not None and not branch_ref_problem(run.branch.ref, run.branch.drill):
         base_ref = run.branch.ref
     else:
-        raise Refusal(f"branch run targets {run.base_ref}, not one of {', '.join(VALIDATION_BASES)}")
+        raise Refusal(f"branch run targets {run.base_ref}, which is not replayable")
     tracking = f"refs/remotes/origin/{base_ref}"
     return f"refs/heads/{base_ref}:{tracking}", tracking
 
@@ -1200,40 +1282,54 @@ def resolve_validation_base(
     return ValidatedRun(pr, repository, live)
 
 
+@dataclass(frozen=True)
+class BranchRequest:
+    """What the command line asks a branch run to replay: --branch, --sha, --before and --drill."""
+
+    ref: str
+    sha: str
+    before: str | None = None
+    drill: bool = False
+
+
 def resolve_branch_head(
-    ref: str,
-    expected_sha: str,
+    request: BranchRequest,
     repository: str,
-    before: str | None = None,
     *,
     query_tip: Callable[[str, str], str] = query_remote_base_tip,
     emit: Callable[[str], None] = emit_flushed,
 ) -> ValidatedRun:
-    """Bind a branch run to the branch's live tip, read NOW, and the SHA the caller names.
+    """Bind a branch run to the branch's live tip, read NOW, and the SHA the caller `request`s.
 
-    The runner reads the live tip through the same exact-ref lookup a PR
-    run's base uses. The live tip is the run's validation base, so the
-    trusted runner must be the copy at that tip. The caller's SHA must then
-    be that tip or a commit on its first-parent history; that is checked
-    against the fetched history (require_first_parent), before any job runs.
+    Every argument's shape is checked before the network is read. The runner
+    reads the live tip through the same exact-ref lookup a PR run's base
+    uses. The live tip is the run's validation base, so the trusted runner
+    must be the copy at that tip. The caller's SHA must then be that tip or a
+    commit on its first-parent history; that is checked against the fetched
+    history (verify_branch_history), before any job runs.
     So the run proves "this SHA was a tip of this branch", never a label on an
     unmerged commit, and a re-run of the same SHA after more merges, or a
     bisect step on an older merge, is still accepted. Moves while the run is
     in progress are expected (merges continue during a batch) and do not
     change what was tested.
     """
+    ref, expected_sha, before = request.ref, request.sha, request.before
     if not REPOSITORY_RE.fullmatch(repository):
         raise Refusal(f"invalid repository name: {repository!r}")
-    if ref not in VALIDATION_BASES:
-        raise Refusal(f"branch {ref!r} is not one of {', '.join(VALIDATION_BASES)}")
+    problem = branch_ref_problem(ref, request.drill)
+    if problem:
+        raise Refusal(problem)
     if not SHA_RE.fullmatch(expected_sha):
         raise Refusal(f"--sha must be a full 40-hex commit SHA, not {expected_sha!r}")
+    if before is not None and not SHA_RE.fullmatch(before):
+        raise Refusal(f"--before must be a full 40-hex commit SHA, not {before!r}")
     live = query_tip(repository, ref)
     if not SHA_RE.fullmatch(live):
         raise Refusal(f"live {ref} tip is not a full commit SHA: {live!r}")
-    emit(f"act-ci: branch {ref} live tip {live} (resolved live at invocation); "
-         f"requested commit {expected_sha}")
-    return ValidatedRun(None, repository, live, branch=BranchHead(ref, expected_sha, live, before))
+    emit(f"act-ci: branch {ref} live tip {live} read at invocation; requested commit "
+         f"{expected_sha}, to be checked against the fetched history")
+    return ValidatedRun(None, repository, live,
+                        branch=BranchHead(ref, expected_sha, live, before, request.drill))
 
 
 def select_workflows(requested: Iterable[str] | None) -> tuple[str, ...]:
@@ -1424,15 +1520,15 @@ def validate_file_bytes(root: pathlib.Path, commit: str, relative: str) -> None:
 
 
 def validate_checkout(
-    pr: "PullRequest | BranchHead",
+    subject: "PullRequest | BranchHead",
     root: pathlib.Path,
     workflows: Sequence[str],
     *,
     label: str,
 ) -> None:
-    """Refuse a worktree that is dirty, carries replacement refs, or is not at the exact head.
+    """Refuse a worktree that is dirty, carries replacement refs, or is not at the subject's exact head.
 
-    `pr` is the run's subject: a pull request or a branch head; only its
+    `subject` is the run's pull request or branch head; only its
     ``head_sha`` is read.
     """
     if not root.is_dir():
@@ -1446,14 +1542,14 @@ def validate_checkout(
         raise Refusal(f"{label} is dirty (first entry: {dirty.splitlines()[0]})")
     if not SHA_RE.fullmatch(head):
         raise Refusal(f"{label} HEAD is not a full commit SHA: {head!r}")
-    if head != pr.head_sha:
-        what = "PR head" if isinstance(pr, PullRequest) else f"{pr.ref} tip"
+    if head != subject.head_sha:
+        what = "PR head" if isinstance(subject, PullRequest) else f"{subject.ref} commit"
         raise Refusal(
-            f"{label} HEAD {head} is not {what} {pr.head_sha}; fetch and "
+            f"{label} HEAD {head} is not {what} {subject.head_sha}; fetch and "
             "check out the exact pushed head"
         )
     for workflow in workflows:
-        validate_file_bytes(root, pr.head_sha, WORKFLOWS[workflow])
+        validate_file_bytes(root, subject.head_sha, WORKFLOWS[workflow])
 
 
 def validate_trusted_runner(
@@ -1741,12 +1837,12 @@ def temporary_run_directory(use_sudo: bool) -> Iterator[pathlib.Path]:
                 cleanup_partial_run_directory(lease, use_sudo)
 
 
-def make_layout(run_root: pathlib.Path, pr: "PullRequest | BranchHead") -> RunLayout:
-    """Create the per-run directories and empty input files beneath `run_root` for the subject `pr`."""
-    state = run_root / "state" / pr.head_sha
+def make_layout(run_root: pathlib.Path, subject: "PullRequest | BranchHead") -> RunLayout:
+    """Create the per-run directories and empty input files beneath `run_root` for the run's subject."""
+    state = run_root / "state" / subject.head_sha
     layout = RunLayout(
         root=run_root,
-        checkout=run_root / "candidate" / pr.head_sha,
+        checkout=run_root / "candidate" / subject.head_sha,
         invocation=run_root / "invocation",
         home=run_root / "home",
         xdg_config=run_root / "xdg-config",
@@ -2000,7 +2096,7 @@ def require_exact_fetched_refs(
 
     A branch run fetches one ref, its live tip: the caller passes that tip as
     both `fetched_base` and `fetched_head`, and its commit is checked against
-    the tip's history afterwards (require_first_parent).
+    the tip's history afterwards (verify_branch_history).
     """
     if run.pr is not None and fetched_head != run.head_sha:
         head_ref = run.pr.head_ref
@@ -2016,71 +2112,60 @@ def require_exact_fetched_refs(
         )
 
 
-def require_first_parent(
-    branch: BranchHead,
-    checkout: pathlib.Path,
-    home: pathlib.Path,
-    emit: Callable[[str], None] = emit_flushed,
-) -> None:
-    """Refuse a branch commit that was never that branch's tip; print the run's receipt otherwise.
+def verify_branch_history(run: ValidatedRun, checkout: pathlib.Path, home: pathlib.Path) -> BranchPush:
+    """Check a branch run's commit and push base against the fetched history, once, before any job.
 
     Pushes to an integration branch cannot be forced, so the commits that
-    were ever its tip are exactly the first-parent history of its live tip.
-    A PR head that is not merged is not on it, and neither is any commit a
-    merge brought in through its second parent. The receipt line printed here,
-    after the check, is the (ref, SHA) pair the signed transcript binds.
+    were ever its tip are exactly the first-parent history of its live tip,
+    and the replayed commit must be on it: an unmerged PR head is not, and
+    neither is a commit a merge brought in through its second parent. The
+    commit's own first-parent history is the rest of that list, from the
+    commit on. The push's ``before`` is the commit's first parent, or the
+    caller's ``--before`` (a batch names the previous batch), which must be
+    on that history too, an earlier tip: a side-branch ancestor would narrow
+    the range the push-range gates judge.
     """
-    history = git_capture(
+    branch = run.branch
+    if branch is None:
+        raise Refusal("only a branch run has a branch history to verify")
+    tip_history = git_capture(
         checkout, ["rev-list", "--first-parent", branch.tip],
         home=home, description=f"{branch.ref} first-parent history",
     ).split()
-    if branch.head_sha not in history:
+    if branch.head_sha not in tip_history:
         raise Refusal(
             f"{branch.head_sha} was never a {branch.ref} tip: it is not on the "
             f"first-parent history of the live tip {branch.tip}"
         )
-    emit(f"act-ci: branch {branch.ref} commit {branch.head_sha} is on the first-parent "
-         f"history of the live tip {branch.tip}")
-
-
-def push_before(branch: BranchHead, checkout: pathlib.Path, home: pathlib.Path) -> str:
-    """The push event's ``before``: the named commit, or the tip's first parent.
-
-    A named ``before`` (for a batch, the previous batch's SHA) must be a
-    strict ancestor of the tip in the fetched history, so the push range the
-    workflows judge (``before..tip``) is real; a root tip has no first parent
-    and is refused, since every gate would then read an empty base.
-    """
+    earlier = tip_history[tip_history.index(branch.head_sha) + 1:]
     if branch.before is None:
-        parents = git_capture(
-            checkout, ["rev-list", "--parents", "-n", "1", branch.head_sha],
-            home=home, description="branch tip parents",
-        ).split()
-        if len(parents) < 2:
-            raise Refusal(f"{branch.ref} tip {branch.head_sha} has no parent to push from")
-        return parents[1]
-    if branch.before == branch.head_sha:
-        raise Refusal("--before names the tip itself; a push range must not be empty")
-    try:
-        git_capture(
-            checkout, ["merge-base", "--is-ancestor", branch.before, branch.head_sha],
-            home=home, description="push base ancestry",
-        )
-    except Refusal as exc:
+        if not earlier:
+            raise Refusal(f"{branch.ref} commit {branch.head_sha} has no parent to push from")
+        before = earlier[0]
+    elif branch.before == branch.head_sha:
+        raise Refusal("--before names the replayed commit itself; a push range must not be empty")
+    elif branch.before not in earlier:
         raise Refusal(
-            f"--before {branch.before} is not an ancestor of {branch.ref} tip {branch.head_sha}"
-        ) from exc
-    return branch.before
+            f"--before {branch.before} is not on the first-parent history of {branch.ref} "
+            f"commit {branch.head_sha}: it was never an earlier {branch.ref} tip"
+        )
+    else:
+        before = branch.before
+    tree = git_capture(checkout, ["rev-parse", f"{branch.head_sha}^{{tree}}"],
+                       home=home, description="branch commit tree")
+    return BranchPush(run.repository, f"refs/heads/{branch.ref}", branch.head_sha, tree,
+                      branch.tip, before, branch.drill)
 
 
 def materialize_remote_head(
     run: ValidatedRun, layout: RunLayout
-) -> pathlib.Path:
-    """Fetch the public same-repository refs into a new credential-free repo.
+) -> BranchPush | None:
+    """Fetch the public same-repository refs into a new credential-free repo and check out the candidate.
 
-    A PR run fetches the PR head and its base; a branch run fetches only the
-    branch, whose tip is the candidate, and checks that the push's ``before``
-    commit is an ancestor of it in that history.
+    A PR run fetches the PR head and its base, and returns None. A branch run
+    fetches only the branch, checks its commit and push base against that
+    history before reading the commit's tree (an unmerged PR head is not
+    even fetched), and returns that verified push (verify_branch_history).
     """
     subject = run.subject
     repository = run.repository
@@ -2135,9 +2220,7 @@ def materialize_remote_head(
     else:
         fetched_head = fetched_base
     require_exact_fetched_refs(run, fetched_base, fetched_head)
-    if run.branch is not None:
-        require_first_parent(run.branch, checkout, layout.home)
-        push_before(run.branch, checkout, layout.home)  # refuses an unreadable push range before any job
+    push = None if run.branch is None else verify_branch_history(run, checkout, layout.home)
     tree = git_capture(
         checkout,
         ["ls-tree", "-r", subject.head_sha],
@@ -2167,7 +2250,7 @@ def materialize_remote_head(
         if not target.is_relative_to(checkout):
             raise Refusal(f"candidate gitlink escapes the checkout: {relative}")
         target.mkdir(parents=True, exist_ok=True)
-    return checkout
+    return push
 
 
 def read_regular_file_bounded(
@@ -2616,15 +2699,19 @@ def is_leased_act_job_volume(boundary: DockerBoundary, name: str) -> bool:
     )
 
 
-def build_event(run: ValidatedRun, push_base: str | None = None) -> dict[str, object]:
+def build_event(run: ValidatedRun, push: BranchPush | None = None) -> dict[str, object]:
     """The smallest event payload every repository workflow consumes.
 
-    A branch run presents the push that made its tip: ``ref``, ``before``
-    (`push_base`, from push_before) and ``after``. act takes github.ref and
-    github.sha from those two fields, and every workflow's scope step treats
-    a non-PR event as needing the exhaustive gates, so nothing here selects
-    jobs. The rest of this docstring is about the pull_request payload, which
-    is unchanged byte for byte.
+    A branch run presents the push that made its commit the tip, from the
+    verified `push` (verify_branch_history): ``ref``, ``before`` and
+    ``after``, with ``created``, ``deleted`` and ``forced`` false as on a
+    real push. act v0.2.89 takes github.ref from ``ref`` and, only when
+    ``deleted`` is false, github.sha from ``after``. The workflows then
+    judge the whole tree, not the push range: rtl.yml and elaborate.yml treat
+    any non-PR event as exhaustive, and rtl-fast.yml lists every file as
+    changed for a push under act. Only docs.yml's added-line em-dash gate
+    reads ``before``. The rest of this docstring is about the pull_request
+    payload, which is unchanged byte for byte.
 
     Hosted scope compares the synthetic merge with its first parent, the
     live base that job builds on. Replay checks out the PR head instead,
@@ -2645,17 +2732,21 @@ def build_event(run: ValidatedRun, push_base: str | None = None) -> dict[str, ob
     The recorded oid remains metadata for diagnostics, not a scope input.
     """
     if run.branch is not None:
-        if push_base is None or not SHA_RE.fullmatch(push_base):
-            raise Refusal("a branch run's push event needs its full before SHA")
+        if (push is None or push.head != run.branch.head_sha
+                or push.ref != f"refs/heads/{run.branch.ref}" or push.tip != run.validation_base):
+            raise Refusal("a branch run's push event needs its own verified push (verify_branch_history)")
         return {
-            "ref": f"refs/heads/{run.branch.ref}",
-            "before": push_base,
-            "after": run.branch.head_sha,
+            "ref": push.ref,
+            "before": push.before,
+            "after": push.head,
+            "created": False,
+            "deleted": False,
+            "forced": False,
             "repository": {
                 "full_name": run.repository,
                 "default_branch": DEFAULT_BASE,
             },
-            "head_commit": {"id": run.branch.head_sha},
+            "head_commit": {"id": push.head},
         }
     pr = run.pr  # a run names exactly one subject (ValidatedRun), so this is the PR
     repository = run.repository
@@ -6098,6 +6189,8 @@ class WorkflowPlan:
     evidence_directory: pathlib.Path | None = None
     #: The replay slot's meter (replay_slot); None for slot 0.
     slot_memory: Callable[[], SlotMemory | None] = lambda: None
+    #: A branch run's verified push (verify_branch_history); None for a PR run.
+    branch_push: BranchPush | None = None
 
 
 def check_run_integrity(
@@ -6220,10 +6313,9 @@ def local_manifest_subject(run: ValidatedRun, tree: str, merge_base: str | None)
 
     That schema refuses undocumented keys. A PR subject carries the base and
     merge base the PR was judged against. A push subject is the four keys a
-    hosted push manifest carries: the branch run's (ref, tip) pair is bound
-    by the runner's own receipt line, "act-ci: branch <ref> exact tip <sha>
-    (resolved live at invocation)", in the signed transcript, as a PR run's
-    live base is bound by its "act-ci: base" line.
+    hosted push manifest carries; a branch run's ref, live tip and push base
+    are in its own record beside this manifest (BRANCH_PUSH_RECORD), whose
+    head and tree must equal this subject's.
     """
     subject = {"repository": run.repository, "head": run.head_sha, "event": run.event_name, "tree": tree}
     if run.pr is not None:
@@ -6289,8 +6381,15 @@ def execute_workflows(
     command[command.index("--artifact-server-path") + 1] = str(artifacts)
     command.append("--json")
     command.append("--verbose")
+
+    def print_receipt() -> None:
+        """Print a branch run's receipt, once every pre-job check has passed."""
+        if plan.branch_push is not None:
+            print(plan.branch_push.receipt(), flush=True)
+
     if plan.dry_run:
         integrity_check()
+        print_receipt()
         print(f"act-ci: combined {','.join(plan.workflows)}: {shlex.join(command)}")
         return RC_OK
     print(f"act-ci: running {','.join(plan.workflows)} together at {run.head_sha}", flush=True)
@@ -6303,6 +6402,7 @@ def execute_workflows(
     def lease_gate() -> None:
         """Nothing may acquire any selected workflow's volumes between validation and spawn."""
         require_act_job_volumes_absent(boundary, context=context)
+        print_receipt()  # the spawn boundary runs this gate after every other pre-spawn check
 
     with job_cpu_range_monitor(boundary, plan.cpu_ranges, context=context) as moved:
         try:
@@ -6330,6 +6430,9 @@ def execute_workflows(
         (plan.evidence_directory / "slot-memory.json").write_text(
             json.dumps(memory.evidence(), sort_keys=True) + "\n")
     if plan.evidence_directory is not None:
+        if plan.branch_push is not None:
+            (plan.evidence_directory / BRANCH_PUSH_RECORD).write_text(
+                json.dumps(plan.branch_push.record(plan.workflows), sort_keys=True) + "\n")
         emit_local_manifest(run, layout, events, artifacts, plan.evidence_directory, result != 0)
     if memory is not None and memory.exhausted:
         print(f"act-ci: slot {memory.slot}: {memory.report()}; valid build: False", flush=True)
@@ -6360,7 +6463,7 @@ def run_validation(
     slot = launch.slot
     with temporary_run_directory(use_sudo and not dry_run) as run_root:
         layout = make_layout(run_root, subject)
-        materialize_remote_head(run, layout)
+        branch_push = materialize_remote_head(run, layout)
         validate_checkout(
             subject, candidate_worktree, workflows, label="candidate worktree"
         )
@@ -6373,8 +6476,7 @@ def run_validation(
         validate_checkout(subject, layout.checkout, workflows, label="materialized checkout")
         require_live_subject(run)
 
-        event = build_event(
-            run, push_base=None if run.branch is None else push_before(run.branch, layout.checkout, layout.home))
+        event = build_event(run, branch_push)
         layout.event_path.write_text(
             json.dumps(event, indent=2) + "\n", encoding="utf-8"
         )
@@ -6399,7 +6501,8 @@ def run_validation(
                 )
             else:
                 print(f"act-ci: branch {run.base_ref} push of {run.head_sha} "
-                      f"(before {event['before']}; live tip {run.validation_base})")
+                      f"(before {event['before']}; live tip {run.validation_base}); "
+                      "receipt follows the last pre-job check")
             print("act-ci: credentials=none docker-socket=none caches=ephemeral")
             print(describe_job_cpu_ranges(slot.number, concurrency, cpu_ranges))
             materialize_workflow_actions(layout, workflows, dry_run=dry_run)
@@ -6412,6 +6515,7 @@ def run_validation(
                 cpu_ranges=cpu_ranges,
                 evidence_directory=launch.evidence_directory,
                 slot_memory=slot_memory,
+                branch_push=branch_push,
             )
             with temporary_docker_boundary(
                 planned_boundary,
@@ -6973,10 +7077,19 @@ def selftest_flat_install(tally: SelftestTally, shipping_root: pathlib.Path) -> 
                     print(result.stdout + result.stderr)
 
 
+#: The tree and push base materialize_for_transcript reports for a branch run.
+TRANSCRIPT_TREE = "5" * 40
+TRANSCRIPT_BEFORE = "6" * 40
+
+
 def materialize_for_transcript(
-    _run: ValidatedRun, layout: RunLayout
-) -> pathlib.Path:
-    """A materialization stand-in that writes only the workflow headers the lease reads."""
+    run: ValidatedRun, layout: RunLayout
+) -> BranchPush | None:
+    """A materialization stand-in that writes only the workflow headers the lease reads.
+
+    A branch run gets a verified push of its commit with a fixed tree and
+    push base (TRANSCRIPT_TREE, TRANSCRIPT_BEFORE).
+    """
     # The real job-volume lease reads the declared workflow name from
     # this checkout, so materialize the selected workflow's header.
     for alias in ("docs", "elaborate"):
@@ -6987,7 +7100,10 @@ def materialize_for_transcript(
             "    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n",
             encoding="utf-8",
         )
-    return layout.checkout
+    if run.branch is None:
+        return None
+    return BranchPush(run.repository, f"refs/heads/{run.branch.ref}", run.head_sha, TRANSCRIPT_TREE,
+                      run.validation_base, TRANSCRIPT_BEFORE, run.branch.drill)
 
 
 def selftest_validation_transcript(
@@ -7073,6 +7189,12 @@ def selftest_validation_transcript(
         in transcript.getvalue()
         and f" --memory={JOB_GEOMETRY.get().container_memory}"
         f" --memory-swap={JOB_GEOMETRY.get().container_memory}'" in transcript.getvalue(),
+    )
+    combined = [shlex.split(line.split(": ", 2)[2]) for line in transcript.getvalue().splitlines()
+                if line.startswith("act-ci: combined ")]
+    check(
+        "the PR dry run's act argv is word for word the argv it had before branch runs existed",
+        len(combined) == 1 and normalized_act_argv(combined[0], pr.head_sha) == list(PR_DRY_RUN_ARGV),
     )
 
 
@@ -7161,10 +7283,9 @@ def dry_run_replay(
         boundaries.append(active)
         yield active
 
-    def materialize(_run: ValidatedRun, layout: RunLayout) -> pathlib.Path:
+    def materialize(_run: ValidatedRun, layout: RunLayout) -> None:
         """A materialization stand-in that writes only the docs workflow."""
         write_runs_on_workflow(layout.checkout, runs_on)
-        return layout.checkout
 
     transcript = io.StringIO()
     rc: int | None = None
@@ -9632,14 +9753,13 @@ def drive_validation_with_actions(
     layouts: list[RunLayout] = []
     real_materialize = materialize_workflow_actions
 
-    def materialize_for_actions(_run: ValidatedRun, layout: RunLayout) -> pathlib.Path:
+    def materialize_for_actions(_run: ValidatedRun, layout: RunLayout) -> None:
         """A checkout stand-in carrying the two selected workflows, each using both actions."""
         layouts.append(layout)
         for workflow in ("docs", "elaborate"):
             path = layout.checkout / WORKFLOWS[workflow]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(ACTION_FIXTURE_WORKFLOW, encoding="utf-8")
-        return layout.checkout
 
     @contextlib.contextmanager
     def recording_boundary(
@@ -15942,12 +16062,11 @@ def dry_run_transcript(
     starts, pulls or seeds; an isolated slot runs under --sudo, as it must.
     """
 
-    def materialize(_run: ValidatedRun, layout: RunLayout) -> pathlib.Path:
+    def materialize(_run: ValidatedRun, layout: RunLayout) -> None:
         """Copy the shipping workflow file into the run's checkout."""
         target = layout.checkout / WORKFLOWS[workflow]
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((shipping_root / WORKFLOWS[workflow]).read_bytes())
-        return layout.checkout
 
     @contextlib.contextmanager
     def no_daemon(_selected: ReplaySlot, **_kwargs: object) -> Iterator[None]:
@@ -16232,27 +16351,33 @@ def selftest_configured(shipping_root: pathlib.Path) -> int:
 def selftest_branch_head(tally: SelftestTally, fixture: SelftestFixture, pr_run: ValidatedRun) -> None:
     """Arms: a branch run is bound to the (ref, SHA) pair the remote reports at invocation (R2).
 
-    A batch result proves "this SHA was this branch's tip when the run was
-    dispatched"; it must be impossible to attach a branch label to any other
-    commit, such as an unmerged PR head.
+    A batch result proves "this SHA was this branch's tip"; it must be
+    impossible to attach a branch label to any other commit, such as an
+    unmerged PR head, and every argument's shape is checked before the
+    network is read.
     """
     check, refused = tally.check, tally.refused
     repository = fixture.repository
     tip, unmerged = fixture.live_tip, fixture.head
     notes: list[str] = []
-    run = resolve_branch_head("dev-soft-core", tip, repository,
+    run = resolve_branch_head(BranchRequest("dev-soft-core", tip), repository,
                               query_tip=lambda _repo, _ref: tip, emit=notes.append)
     check(
         "a branch run of the live tip validates that tip: one SHA for base, candidate and runner",
         run.pr is None and run.branch == BranchHead("dev-soft-core", tip, tip)
         and run.validation_base == tip and run.head_sha == tip
         and run.base_ref == "dev-soft-core" and run.event_name == "push"
-        and notes == [f"act-ci: branch dev-soft-core live tip {tip} (resolved live at invocation); "
-                      f"requested commit {tip}"],
+        and notes == [f"act-ci: branch dev-soft-core live tip {tip} read at invocation; requested "
+                      f"commit {tip}, to be checked against the fetched history"],
     )
     asked: list[tuple[str, str]] = []
-    older = resolve_branch_head("dev-soft-core", unmerged, repository,
-                                query_tip=lambda repo, ref: asked.append((repo, ref)) or tip,
+
+    def lookup(repo: str, ref: str) -> str:
+        """The live-tip lookup stand-in: record what was asked, answer the fixture tip."""
+        asked.append((repo, ref))
+        return tip
+
+    older = resolve_branch_head(BranchRequest("dev-soft-core", unmerged), repository, query_tip=lookup,
                                 emit=lambda _m: None)
     check("the lookup read the exact named ref of the named repository",
           asked == [(repository, "dev-soft-core")])
@@ -16260,16 +16385,37 @@ def selftest_branch_head(tally: SelftestTally, fixture: SelftestFixture, pr_run:
           "checked against the tip's first-parent history after the fetch",
           older.validation_base == tip and older.branch is not None and older.branch.tip == tip
           and older.head_sha == unmerged)
-    refused("an abbreviated --sha is refused before any lookup",
-            lambda: resolve_branch_head("dev-soft-core", tip[:12], repository,
-                                        query_tip=lambda *_a: tip, emit=lambda _m: None))
-    refused("a branch outside the allow-list is refused",
-            lambda: resolve_branch_head("main", tip, repository,
-                                        query_tip=lambda *_a: tip, emit=lambda _m: None))
+    asked.clear()
+    for label, ref, sha, before, drill in (
+            ("an abbreviated --sha", "dev-soft-core", tip[:12], None, False),
+            ("an abbreviated --before", "dev-soft-core", tip, tip[:12], False),
+            ("a non-hex --before", "dev-soft-core", tip, "g" * 40, False),
+            ("a branch outside the allow-list", "main", tip, None, False),
+            ("a full ref spelling", "refs/heads/dev-soft-core", tip, None, False),
+            ("a drill branch without --drill", "ci-drill/2026-12-24", tip, None, False),
+            ("an integration branch under --drill", "dev-soft-core", tip, None, True),
+            ("a drill ref with a suffix", "ci-drill/2026-12-24x", tip, None, True),
+            ("a drill ref with a sub-path", "ci-drill/2026-12-24/x", tip, None, True),
+            ("an undated drill ref", "ci-drill/latest", tip, None, True),
+            ("a drill-shaped sibling", "ci-drill-2026-12-24", tip, None, True)):
+        refused(f"{label} is refused before any lookup",
+                lambda ref=ref, sha=sha, before=before, drill=drill: resolve_branch_head(
+                    BranchRequest(ref, sha, before, drill), repository, query_tip=lookup,
+                    emit=lambda _m: None))
+    check("no refused argument reached the network", asked == [])
+    drill = resolve_branch_head(BranchRequest("ci-drill/2026-12-24", tip, drill=True), repository,
+                                query_tip=lookup, emit=lambda _m: None)
+    check("a drill names its dated ref, is marked drill, and fetches that ref alone",
+          drill.branch == BranchHead("ci-drill/2026-12-24", tip, tip, drill=True)
+          and asked == [(repository, "ci-drill/2026-12-24")]
+          and base_fetch_refs(drill) == ("refs/heads/ci-drill/2026-12-24:refs/remotes/origin/ci-drill/2026-12-24",
+                                         "refs/remotes/origin/ci-drill/2026-12-24"))
     refused("a malformed live tip is refused",
-            lambda: resolve_branch_head("dev", tip, repository,
+            lambda: resolve_branch_head(BranchRequest("dev", tip), repository,
                                         query_tip=lambda *_a: "HEAD", emit=lambda _m: None))
     refused("a branch head outside the allow-list cannot be built", lambda: BranchHead("feature", tip, tip))
+    refused("a drill branch head without the drill mark cannot be built",
+            lambda: BranchHead("ci-drill/2026-12-24", tip, tip))
     refused("a branch head with an abbreviated tip cannot be built", lambda: BranchHead("dev", tip, tip[:8]))
     refused("a branch head with an abbreviated before cannot be built",
             lambda: BranchHead("dev", tip, tip, before=tip[:8]))
@@ -16289,21 +16435,27 @@ def selftest_branch_head(tally: SelftestTally, fixture: SelftestFixture, pr_run:
 
 
 def selftest_branch_event(tally: SelftestTally, fixture: SelftestFixture, pr_run: ValidatedRun) -> None:
-    """Arms: a branch run presents a push; the PR payload is unchanged byte for byte."""
+    """Arms: a branch run presents its verified push; the PR payload is unchanged byte for byte."""
     check, refused = tally.check, tally.refused
-    tip, before = fixture.live_tip, fixture.base
-    run = resolve_branch_head("dev-soft-core", tip, fixture.repository,
+    tip, before, tree = fixture.live_tip, fixture.base, "5" * 40
+    run = resolve_branch_head(BranchRequest("dev-soft-core", tip), fixture.repository,
                               query_tip=lambda *_a: tip, emit=lambda _m: None)
-    event = build_event(run, push_base=before)
+    push = BranchPush(fixture.repository, "refs/heads/dev-soft-core", tip, tree, tip, before, False)
+    event = build_event(run, push)
     check(
-        "the push event names the branch ref, the push range and the repository",
+        "the push event names the ref, the verified push range and the repository, and is not a "
+        "deletion, so act takes github.sha from after",
         event == {"ref": "refs/heads/dev-soft-core", "before": before, "after": tip,
+                  "created": False, "deleted": False, "forced": False,
                   "repository": {"full_name": fixture.repository, "default_branch": DEFAULT_BASE},
                   "head_commit": {"id": tip}},
     )
-    refused("a push event without a full before SHA is refused", lambda: build_event(run))
-    refused("a push event with an abbreviated before SHA is refused",
-            lambda: build_event(run, push_base=before[:7]))
+    refused("a push event without a verified push is refused", lambda: build_event(run))
+    for label, other in (("another commit", replace(push, head=before)),
+                         ("another ref", replace(push, ref="refs/heads/dev")),
+                         ("another live tip", replace(push, tip=before))):
+        refused(f"a push event from the push of {label} is refused",
+                lambda other=other: build_event(run, other))
     #: The PR payload this change must not touch, written out in full.
     expected_pr_event = {
         "action": "ready_for_review",
@@ -16317,8 +16469,7 @@ def selftest_branch_event(tally: SelftestTally, fixture: SelftestFixture, pr_run
         },
     }
     check("the PR event is byte-identical to the payload before branch runs existed",
-          json.dumps(build_event(pr_run), indent=2) == json.dumps(expected_pr_event, indent=2)
-          and build_event(pr_run, push_base=before) == expected_pr_event)
+          json.dumps(build_event(pr_run), indent=2) == json.dumps(expected_pr_event, indent=2))
 
 
 def selftest_branch_act_command(tally: SelftestTally, docker: DockerFixture) -> None:
@@ -16338,60 +16489,60 @@ def selftest_branch_act_command(tally: SelftestTally, docker: DockerFixture) -> 
                                       event_name="workflow_dispatch"))
 
 
-def selftest_push_before(tally: SelftestTally, git_fixture: GitFixture, home: pathlib.Path) -> None:
-    """Arms: the push range is read from the fetched history and must be real."""
-    check, refused = tally.check, tally.refused
-    repo, root, tip = git_fixture.repo, git_fixture.first_commit, git_fixture.test_head
-    check("the default before is the tip's first parent",
-          push_before(BranchHead("dev", tip, tip), repo, home) == root)
-    check("a named strict ancestor is accepted as before",
-          push_before(BranchHead("dev", tip, tip, before=root), repo, home) == root)
-    refused("a before equal to the tip (an empty push range) is refused",
-            lambda: push_before(BranchHead("dev", tip, tip, before=tip), repo, home))
-    refused("a root tip with no parent to push from is refused",
-            lambda: push_before(BranchHead("dev", root, root), repo, home))
-    orphan = git_fixture.test_git("commit-tree", "-m", "orphan", f"{tip}^{{tree}}")
-    refused("a before that is not an ancestor of the tip is refused",
-            lambda: push_before(BranchHead("dev", tip, tip, before=orphan), repo, home))
-
-
-def selftest_first_parent(tally: SelftestTally, git_fixture: GitFixture, home: pathlib.Path) -> None:
-    """Arms: only a commit that was once the branch's tip can be replayed as that branch (R2).
+def selftest_branch_history(tally: SelftestTally, git_fixture: GitFixture, home: pathlib.Path) -> None:
+    """Arms: only a commit that was once the branch's tip is replayed, from an earlier tip (R2).
 
     History built here: root -> head -> merge, where the merge's second parent
     is a side commit (a merged PR's own commit), plus one commit off head that
-    nothing merged (an open PR's head). Only root, head and merge were tips.
+    nothing merged (an open PR's head). Only root, head and merge were tips;
+    merge is the live tip.
     """
     check, refused = tally.check, tally.refused
     test_git, repo = git_fixture.test_git, git_fixture.repo
     root, head = git_fixture.first_commit, git_fixture.test_head
-    tree = f"{head}^{{tree}}"
+    tree = test_git("rev-parse", f"{head}^{{tree}}")
     side = test_git("commit-tree", "-p", root, "-m", "merged PR commit", tree)
     merge = test_git("commit-tree", "-p", head, "-p", side, "-m", "merge", tree)
     unmerged = test_git("commit-tree", "-p", head, "-m", "open PR head", tree)
-    receipts: list[str] = []
-    require_first_parent(BranchHead("dev-soft-core", merge, merge), repo, home, emit=receipts.append)
-    check("the live tip itself is accepted, and its receipt names the pair after the check",
-          receipts == [f"act-ci: branch dev-soft-core commit {merge} is on the first-parent "
-                       f"history of the live tip {merge}"])
-    require_first_parent(BranchHead("dev-soft-core", head, merge), repo, home, emit=receipts.append)
-    check("an older tip (a re-run after more merges, or a bisect step) is accepted",
-          len(receipts) == 2 and head in receipts[-1])
-    refused("an unmerged PR head labelled dev-soft-core is refused",
-            lambda: require_first_parent(BranchHead("dev-soft-core", unmerged, merge), repo, home,
-                                         emit=receipts.append))
-    refused("a merged PR's own commit, which was never the tip, is refused",
-            lambda: require_first_parent(BranchHead("dev-soft-core", side, merge), repo, home,
-                                         emit=receipts.append))
-    check("no receipt is printed for a refused commit", len(receipts) == 2)
+    repository = git_fixture.test_pr.head_repo
+
+    def branch(sha: str, before: str | None = None) -> ValidatedRun:
+        """A dev-soft-core run of `sha` whose live tip is the merge."""
+        return resolve_branch_head(BranchRequest("dev-soft-core", sha, before), repository,
+                                   query_tip=lambda *_a: merge, emit=lambda _m: None)
+
+    def push(sha: str, before: str) -> BranchPush:
+        """The push the history check must return for `sha` from `before`."""
+        return BranchPush(repository, "refs/heads/dev-soft-core", sha, tree, merge, before, False)
+
+    check("the live tip is accepted, pushed from its first parent",
+          verify_branch_history(branch(merge), repo, home) == push(merge, head))
+    check("an older tip (a re-run after more merges, or a bisect step) is accepted, from its own "
+          "first parent",
+          verify_branch_history(branch(head), repo, home) == push(head, root))
+    check("a named earlier tip is accepted as before (a batch pushes from the previous batch)",
+          verify_branch_history(branch(merge, before=root), repo, home) == push(merge, root))
+    for label, run, reason in (
+            ("an unmerged PR head labelled dev-soft-core", branch(unmerged), "was never a dev-soft-core tip"),
+            ("a merged PR's own commit, which was never the tip", branch(side), "was never a dev-soft-core tip"),
+            ("the root, which has no parent to push from", branch(root), "has no parent to push from"),
+            ("a before equal to the commit (an empty push range)", branch(merge, before=merge),
+             "must not be empty"),
+            ("a side-branch ancestor as before, which narrows the push range", branch(merge, before=side),
+             "never an earlier dev-soft-core tip"),
+            ("a later tip as before", branch(head, before=merge), "never an earlier dev-soft-core tip"),
+            ("a before that is not an ancestor", branch(merge, before=unmerged),
+             "never an earlier dev-soft-core tip")):
+        check(f"{label} is refused, naming why",
+              reason in refusal_text(lambda run=run: verify_branch_history(run, repo, home)))
 
 
-def selftest_branch_manifest_subject(tally: SelftestTally, fixture: SelftestFixture,
-                                     pr_run: ValidatedRun, shipping_root: pathlib.Path) -> None:
-    """Arms: both subjects satisfy the shipping evidence schema, which refuses any extra key."""
-    check, refused = tally.check, tally.refused
-    tree, merge_base, tip = "5" * 40, "6" * 40, fixture.live_tip
-    branch_run = resolve_branch_head("dev-soft-core", tip, fixture.repository,
+def selftest_branch_record(tally: SelftestTally, fixture: SelftestFixture,
+                           pr_run: ValidatedRun, shipping_root: pathlib.Path) -> None:
+    """Arms: the subject fits the pinned schema; the branch record carries the pair it cannot."""
+    check = tally.check
+    tree, merge_base, tip, before = "5" * 40, "6" * 40, fixture.live_tip, fixture.base
+    branch_run = resolve_branch_head(BranchRequest("dev-soft-core", tip), fixture.repository,
                                      query_tip=lambda *_a: tip, emit=lambda _m: None)
     pr_subject = local_manifest_subject(pr_run, tree, merge_base)
     push_subject = local_manifest_subject(branch_run, tree, None)
@@ -16401,6 +16552,26 @@ def selftest_branch_manifest_subject(tally: SelftestTally, fixture: SelftestFixt
                                        ("base", fixture.base), ("merge_base", merge_base)])
     check("the push subject is exactly the four keys of a hosted push manifest",
           push_subject == {"repository": fixture.repository, "head": tip, "event": "push", "tree": tree})
+    integration = BranchPush(fixture.repository, "refs/heads/dev-soft-core", tip, tree, tip, before, False)
+    other = replace(integration, ref="refs/heads/dev")
+    workflows = tuple(WORKFLOWS)
+    check("the record of a branch run is exactly its push and the workflows it replayed",
+          integration.record(workflows) == {
+              "schema": "milan-act-ci/branch-push-1", "repository": fixture.repository,
+              "ref": "refs/heads/dev-soft-core", "head": tip, "tree": tree, "before": before,
+              "tip_at_invocation": tip, "drill": False,
+              "workflows": ["docs", "elaborate", "rtl-fast", "rtl-full"]})
+    check("two refs sharing one commit have equal manifest subjects but different records and receipts",
+          local_manifest_subject(branch_run, tree, None) == push_subject
+          and {k: v for k, v in other.record(workflows).items() if v != integration.record(workflows)[k]}
+          == {"ref": "refs/heads/dev"}
+          and other.receipt() != integration.receipt())
+    check("the receipt names ref, commit, tree, before and live tip on one line",
+          integration.receipt() == f"act-ci: branch receipt refs/heads/dev-soft-core head {tip} tree {tree} "
+                                   f"before {before} live tip {tip}")
+    drill = replace(integration, ref="refs/heads/ci-drill/2026-12-24", drill=True)
+    check("a drill's record and receipt say drill",
+          drill.record(workflows)["drill"] is True and drill.receipt().endswith(" (drill)"))
     # The worktree is untrusted: read the schema without following links, and
     # execute only bytes equal to this runner's own pin, never the file again.
     raw, _info = read_regular_file_bounded(shipping_root, "scripts/ci_manifest.py", maximum=1 << 20,
@@ -16431,13 +16602,413 @@ def selftest_branch_manifest_subject(tally: SelftestTally, fixture: SelftestFixt
 
     check("the shipping schema accepts both subjects",
           not schema_refuses(pr_subject) and not schema_refuses(push_subject))
-    check("the shipping schema refuses a push subject carrying the PR's base keys or a ref",
+    check("the shipping schema refuses a push subject carrying the PR's base keys or a ref, "
+          "which is why the ref lives in the branch record",
           schema_refuses({**push_subject, "base": tip, "merge_base": tip})
           and schema_refuses({**push_subject, "ref": "refs/heads/dev-soft-core"}))
 
 
+def scope_fixture_push_outputs(root: pathlib.Path, script: str, event: Mapping[str, object],
+                               *, act: bool) -> dict[str, str]:
+    """Execute one shipping scope body for a push `event` and read every output it publishes."""
+    with tempfile.TemporaryDirectory(prefix="scope-push-") as raw:
+        work = pathlib.Path(raw)
+        output = work / "output"
+        env = dict(scope_fixture_environment(root), ACT="true" if act else "false", EVENT_NAME="push",
+                   PUSH_BEFORE_SHA=str(event["before"]), GITHUB_SHA=str(event["after"]),
+                   PR_BASE_REF="", PR_HEAD_SHA="", PR_DRAFT="",
+                   GITHUB_OUTPUT=str(output), RUNNER_TEMP=raw)
+        # Use the interpreter running the gate for the workflow's python3.
+        (work / "python3").symlink_to(sys.executable)
+        env["PATH"] = raw + os.pathsep + env["PATH"]
+        subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=root,
+                       env=env, check=True, capture_output=True, text=True)
+        return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+
+def selftest_branch_scope(tally: SelftestTally, fixture: SelftestFixture, shipping_root: pathlib.Path) -> None:
+    """Arms: a branch replay of a docs-only tip still runs every RTL gate (all three scope steps).
+
+    A batch validates the whole tip, so the push range of its last merge must
+    not decide which gates run. The fixture's tip changes one page; the
+    hosted push scope of rtl-fast.yml judges that range docs-only, which
+    proves the fixture discriminates, and under act every scope step must
+    answer RTL-relevant.
+    """
+    check = tally.check
+    with tempfile.TemporaryDirectory(prefix="act-ci-branch-scope-") as raw:
+        root = pathlib.Path(raw)
+        scope_fixture_git(root, "init", "--quiet")
+        (root / "scripts").mkdir()
+        classifier, _info = read_regular_file_bounded(
+            shipping_root, "scripts/ci_scope.py", maximum=MAX_CHECKED_FILE_BYTES,
+            description="branch scope classifier",
+        )
+        (root / "scripts/ci_scope.py").write_bytes(classifier)
+        (root / "hdl").mkdir()
+        (root / "hdl/x.sv").write_text("// RTL\n", encoding="utf-8")
+        scope_fixture_git(root, "add", ".")
+        scope_fixture_git(root, "commit", "--quiet", "-m", "Batch base")
+        before = scope_fixture_git(root, "rev-parse", "HEAD")
+        tip = scope_fixture_commit_file(root, before, "docs/note.md", "Batch documentation\n")
+        run = resolve_branch_head(BranchRequest("dev-soft-core", tip), fixture.repository,
+                                  query_tip=lambda *_a: tip, emit=lambda _m: None)
+        event = build_event(run, verify_branch_history(run, root, root / ".scope-home"))
+        hosted = scope_fixture_push_outputs(
+            root, scope_fixture_scope_script(shipping_root, "rtl-fast.yml", "changes", "scope"),
+            event, act=False)
+        check("the fixture tip is docs-only for a hosted push of rtl-fast.yml", hosted == {"rtl": "false"})
+        for workflow, job, step, expected in (
+                ("rtl.yml", "full-ci-gate", "gate", {"rtl": "true", "run_full": "true"}),
+                ("rtl-fast.yml", "changes", "scope", {"rtl": "true"}),
+                ("elaborate.yml", "elaborate", "scope", {"rtl": "true"})):
+            script = scope_fixture_scope_script(shipping_root, workflow, job, step)
+            check(f"a branch replay of a docs-only tip runs every RTL gate of {workflow}",
+                  scope_fixture_push_outputs(root, script, event, act=True) == expected)
+
+
+#: Every job-level ``if`` of the four workflows, and whether it lets the job
+#: run in a branch replay: a push event, the scope steps publishing rtl=true
+#: and run_full=true (selftest_branch_scope), and every needed job green.
+#: Only the physical gPTP job, which runs on a schedule or dispatch, skips.
+#: A condition this table does not hold fails the arm until it is judged.
+BRANCH_RUN_CONDITIONS: dict[str | None, bool] = {
+    None: True,
+    "${{ always() }}": True,
+    "${{ always() && !cancelled() }}": True,
+    "${{ always() && (github.event_name == 'push' || github.event_name == 'pull_request') }}": True,
+    "${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' "
+    "&& github.event.pull_request.head.repo.full_name == github.repository)) }}": True,
+    "${{ needs.changes.outputs.rtl == 'true' }}": True,
+    "${{ needs.full-ci-gate.outputs.run_full == 'true' }}": True,
+    "${{ always() && needs.full-ci-gate.outputs.run_full == 'true' }}": True,
+    "${{ always() && (needs.full-ci-gate.result != 'success' "
+    "|| needs.full-ci-gate.outputs.run_full != 'false') }}": True,
+    "${{ needs.full-ci-gate.outputs.run_full == 'true' && (github.event_name == 'schedule' "
+    "|| github.event_name == 'workflow_dispatch') }}": False,
+}
+
+
+def selftest_branch_job_conditions(tally: SelftestTally, shipping_root: pathlib.Path) -> None:
+    """Arms: in a branch replay every job of the four workflows runs, except the physical gPTP job."""
+    check = tally.check
+    unjudged: list[str] = []
+    skipped: list[tuple[str, str]] = []
+    for alias, relative in WORKFLOWS.items():
+        jobs = load_workflow(shipping_root, relative).get("jobs")
+        if not isinstance(jobs, dict):
+            unjudged.append(f"{relative}: no jobs mapping")
+            continue
+        for job_id, job in jobs.items():
+            condition = job.get("if") if isinstance(job, dict) else "malformed job"
+            if condition not in BRANCH_RUN_CONDITIONS:
+                unjudged.append(f"{relative}:{job_id}: {condition!r}")
+            elif not BRANCH_RUN_CONDITIONS[condition]:
+                skipped.append((alias, job_id))
+    check("every job condition of the four workflows is judged for a branch replay: "
+          + ("; ".join(unjudged) or "none unjudged"), unjudged == [])
+    check("a branch replay skips the physical gPTP job and nothing else",
+          skipped == [("rtl-full", "physical-gptp")])
+
+
+def branch_main_remote(root: pathlib.Path) -> dict[str, str]:
+    """A local stand-in for the remote: four workflow headers and an integration branch history.
+
+    First-parent history of the tip: tip -> merge -> older -> root, where the
+    merge's second parent is a side commit; an open PR's head sits on its own
+    branch, and a drill branch and dev point at the same tip.
+    """
+    scope_fixture_git(root, "init", "--quiet")
+    for alias, relative in WORKFLOWS.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"name: {alias}\non: push\njobs:\n  check:\n    runs-on: ubuntu-24.04\n"
+                        "    steps:\n      - run: true\n", encoding="utf-8")
+    scope_fixture_git(root, "add", ".")
+    scope_fixture_git(root, "commit", "--quiet", "-m", "Root")
+    shas = {"root": scope_fixture_git(root, "rev-parse", "HEAD")}
+    shas["older"] = scope_fixture_commit_file(root, shas["root"], "docs/older.md", "Older\n")
+    shas["side"] = scope_fixture_commit_file(root, shas["root"], "docs/side.md", "Side\n")
+    scope_fixture_git(root, "checkout", "--quiet", "--detach", shas["older"])
+    scope_fixture_git(root, "merge", "--quiet", "--no-ff", "--no-edit", shas["side"])
+    shas["merge"] = scope_fixture_git(root, "rev-parse", "HEAD")
+    shas["tip"] = scope_fixture_commit_file(root, shas["merge"], "docs/tip.md", "Tip\n")
+    shas["open"] = scope_fixture_commit_file(root, shas["tip"], "docs/open.md", "Open PR\n")
+    for ref, sha in (("dev-soft-core", shas["tip"]), ("dev", shas["tip"]),
+                     ("ci-drill/2026-12-24", shas["tip"]), ("open-pr", shas["open"])):
+        scope_fixture_git(root, "update-ref", f"refs/heads/{ref}", sha)
+    return shas
+
+
+@dataclass
+class BranchMainResult:
+    """What one main() branch dry run against the local remote did."""
+
+    status: int
+    stdout: str
+    stderr: str
+    resolves: list[dict[str, object]]
+    fetches: list[list[str]]
+    remotes: list[str]
+    events: list[dict[str, object]]
+
+    def combined(self) -> list[str]:
+        """The final act argv the dry run printed, or [] when it printed none."""
+        lines = [line for line in self.stdout.splitlines() if line.startswith("act-ci: combined ")]
+        return shlex.split(lines[0].split(": ", 2)[2]) if len(lines) == 1 else []
+
+    def receipts(self) -> list[str]:
+        """Every branch receipt line the run printed."""
+        return [line for line in self.stdout.splitlines() if line.startswith("act-ci: branch receipt ")]
+
+
+def branch_main_dry_run(remote: pathlib.Path, tip: str, repository: str, *argv: str,
+                        integrity_fails: bool = False) -> BranchMainResult:
+    """main() for a branch dry run, with GitHub answered by the local remote and Docker by stand-ins.
+
+    `integrity_fails` plants a failing final integrity check, the last check
+    before the dry run prints its act argv.
+
+    Only the remote's address is redirected: the fetch argv main builds is
+    recorded as built, then run against the local remote. The trusted-runner,
+    worktree, sandbox and Docker checks are the PR transcript's stand-ins, and
+    the submodule manifest check, which the fixture has no submodules for, is
+    skipped too.
+    """
+    resolves: list[dict[str, object]] = []
+    fetches: list[list[str]] = []
+    remotes: list[str] = []
+    events: list[dict[str, object]] = []
+    real_resolve, real_capture, real_event = resolve_branch_head, capture, build_event
+
+    def resolve(request: BranchRequest, repo: str) -> ValidatedRun:
+        """The real resolve, with the live lookup answered by the local remote's tip."""
+        resolves.append({"request": request, "repository": repo})
+        return real_resolve(request, repo, query_tip=lambda *_a: tip)
+
+    def redirected(arguments: Sequence[str], **kwargs: object) -> str:
+        """Run every command as built, except that origin is the local remote."""
+        words = list(arguments)
+        if words[-4:-1] == ["remote", "add", "origin"]:
+            remotes.append(words[-1])
+            words[-1] = str(remote)
+        if "fetch" in words:
+            at = words.index("fetch")
+            fetches.append(words[at:])
+            words[at:at] = ["-c", "protocol.file.allow=always"]
+        return real_capture(words, **kwargs)  # type: ignore[arg-type]
+
+    def recorded_event(run: ValidatedRun, push: BranchPush | None = None) -> dict[str, object]:
+        """The real event builder, keeping what it built."""
+        event = real_event(run, push)
+        events.append(event)
+        return event
+
+    @contextlib.contextmanager
+    def dry_boundary(planned: DockerBoundary, **_kwargs: object) -> Iterator[DockerBoundary]:
+        """The transcript's boundary stand-in."""
+        yield replace(planned, network_id="a" * 64, gateway="172.18.0.1",
+                      toolcache_owned=True, toolcache_seeded=True)
+
+    def failing_integrity(*_args: object) -> None:
+        """A final integrity check that refuses."""
+        raise Refusal("planted integrity failure")
+
+    stdout, stderr = io.StringIO(), io.StringIO()
+    integrity = {"check_run_integrity": failing_integrity} if integrity_fails else {}
+    with mock.patch.dict(os.environ, {"PATH": SAFE_PATH}, clear=True), mock.patch.multiple(
+        sys.modules[__name__],
+        **integrity,
+        resolve_branch_head=resolve,
+        capture=redirected,
+        build_event=recorded_event,
+        validate_bootstrap_options=lambda *_a, **_k: None,
+        validate_runner=lambda *_a, **_k: None,
+        resolve_act_binary=lambda *_a: "/trusted/act",
+        validate_act_binary=lambda *_a, **_k: None,
+        validate_checkout=lambda *_a, **_k: None,
+        validate_submodule_manifest=lambda *_a, **_k: None,
+        validate_workflow_sandbox=lambda *_a, **_k: None,
+        initialize_required_submodules=lambda *_a, **_k: None,
+        inspect_docker_boundary=lambda *_a, **_k: None,
+        temporary_docker_boundary=dry_boundary,
+        allocate_tcp_port=lambda: 43210,
+    ), mock.patch.object(os, "cpu_count", return_value=512), contextlib.redirect_stdout(
+        stdout
+    ), contextlib.redirect_stderr(stderr):
+        try:
+            status = contextvars.copy_context().run(main, [
+                "act_ci.py", *argv, "--repo", repository, "--dry-run",
+                "--cpu-ranges", ",".join(BOOKED_CPU_RANGES.get())])
+        except SystemExit as exc:
+            status = exc.code if isinstance(exc.code, int) else RC_REFUSED
+    return BranchMainResult(status, stdout.getvalue(), stderr.getvalue(), resolves, fetches, remotes, events)
+
+
+#: The final act argv of the PR transcript's dry run (selftest_validation_transcript),
+#: as printed by the runner before branch runs existed, with its per-run
+#: directory, owner token and head SHA as placeholders (normalized_act_argv).
+#: A branch run's argv is the same word for word except its event word.
+PR_DRY_RUN_ARGV = (
+    "/trusted/act", "pull_request", "--strict", "--no-recurse", "--rm",
+    "--directory", "<run>/candidate/<head>", "--workflows", "<run>/tmp/selected-workflows",
+    "--eventpath", "<run>/state/<head>/event.json",
+    "--platform", "ubuntu-24.04=catthehacker/ubuntu:full-latest",
+    "--artifact-server-path", "<run>/state/<head>/artifacts/combined",
+    "--artifact-server-addr", "172.18.0.1", "--artifact-server-port", "43210",
+    "--action-cache-path", "<run>/state/<head>/actions", "--action-offline-mode",
+    "--cache-server-path", "<run>/state/<head>/workflow-cache",
+    "--cache-server-addr", "172.18.0.1", "--cache-server-port", "0",
+    "--env-file", "<run>/state/<head>/empty.env", "--secret-file", "<run>/state/<head>/empty.secrets",
+    "--var-file", "<run>/state/<head>/empty.vars", "--input-file", "<run>/state/<head>/empty.input",
+    "--secret", "GITHUB_TOKEN=", "--container-daemon-socket", "-", "--concurrent-jobs", "4",
+    "--env", "MILAN_CI_CPU_RANGES=0-15,16-31,32-47,48-63", "--env", "MILAN_CI_FALLBACK_CPUS=12",
+    "--container-options", "--label=org.kebag-logic.milan-act-ci.owner=<owner> --memory=8g --memory-swap=8g",
+    "--network", "milan-act-ci-<owner>", "--json", "--verbose",
+)
+
+
+def normalized_act_argv(argv: Sequence[str], head: str) -> list[str]:
+    """An act argv with its per-run directory, owner token and `head` SHA written as placeholders."""
+    words = []
+    for word in argv:
+        word = re.sub(r"^.*/milan-act-ci-[0-9a-f]{32}/", "<run>/", word)
+        word = word.replace(head, "<head>")
+        words.append(re.sub(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", "<owner>", word))
+    return words
+
+
+def act_event_word(argv: Sequence[str]) -> str:
+    """The event an act argv replays: the word after the act executable, or "" when there is none."""
+    return argv[argv.index("/trusted/act") + 1] if "/trusted/act" in argv[:-1] else ""
+
+
+def selftest_branch_main(tally: SelftestTally, fixture: SelftestFixture, shipping_root: pathlib.Path) -> None:
+    """Arms: main() drives a branch run to its final act argv, event and fetch, and refuses with reasons.
+
+    Each value is read where the run produced it: the arguments main handed
+    the resolve, the fetch argv as materialization built it, the event the
+    run wrote, the receipt it printed and the act argv it would spawn.
+    """
+    check = tally.check
+    repository = fixture.repository
+    with tempfile.TemporaryDirectory(prefix="act-ci-branch-main-") as raw:
+        remote = pathlib.Path(raw) / "remote"
+        remote.mkdir()
+        shas = branch_main_remote(remote)
+        tip = shas["tip"]
+
+        def tree(sha: str) -> str:
+            """The fixture commit's tree."""
+            return scope_fixture_git(remote, "rev-parse", f"{sha}^{{tree}}")
+
+        def push_event(sha: str, before: str, ref: str = "refs/heads/dev-soft-core") -> dict[str, object]:
+            """The push event a branch run of `sha` from `before` must write."""
+            return {"ref": ref, "before": before, "after": sha,
+                    "created": False, "deleted": False, "forced": False,
+                    "repository": {"full_name": repository, "default_branch": DEFAULT_BASE},
+                    "head_commit": {"id": sha}}
+
+        plain = branch_main_dry_run(remote, tip, repository, "--branch", "dev-soft-core", "--sha", tip)
+        argv = plain.combined()
+        check("a branch dry run through main succeeds", plain.status == RC_OK and plain.stderr == "")
+        check("main hands the resolve the branch, the SHA and no before",
+              plain.resolves == [{"request": BranchRequest("dev-soft-core", tip), "repository": repository}])
+        check("the branch run fetches exactly its own branch from the public repository",
+              plain.remotes == [f"https://github.com/{repository}.git"]
+              and plain.fetches == [["fetch", "--force", "--no-tags", "origin",
+                                     "refs/heads/dev-soft-core:refs/remotes/origin/dev-soft-core"]])
+        check("the written event is the push of the tip from its first parent",
+              plain.events == [push_event(tip, shas["merge"])])
+        check("the receipt is printed once, after the lookup and before act",
+              plain.receipts() == [f"act-ci: branch receipt refs/heads/dev-soft-core head {tip} "
+                                   f"tree {tree(tip)} before {shas['merge']} live tip {tip}"]
+              and plain.stdout.index("read at invocation") < plain.stdout.index("branch receipt")
+              < plain.stdout.index("act-ci: combined "))
+        check("act is spawned for a push of every workflow, with the PR run's argv but for the event word",
+              normalized_act_argv(argv, tip)
+              == [("push" if word == "pull_request" else word) for word in PR_DRY_RUN_ARGV]
+              and "act-ci: combined docs,elaborate,rtl-fast,rtl-full: " in plain.stdout)
+
+        late = branch_main_dry_run(remote, tip, repository, "--branch", "dev-soft-core", "--sha", tip,
+                                   integrity_fails=True)
+        check("a run refused by its last pre-job check prints no receipt",
+              late.status == RC_REFUSED and "planted integrity failure" in late.stderr
+              and late.receipts() == [] and late.combined() == [])
+
+        older = branch_main_dry_run(remote, tip, repository, "--branch", "dev-soft-core",
+                                    "--sha", shas["merge"], "--before", shas["root"])
+        check("an older tip from a named earlier tip: main forwards --before and the event carries it",
+              older.status == RC_OK
+              and older.resolves == [{"request": BranchRequest("dev-soft-core", shas["merge"], shas["root"]),
+                                      "repository": repository}]
+              and older.events == [push_event(shas["merge"], shas["root"])]
+              and act_event_word(older.combined()) == "push")
+
+        drill = branch_main_dry_run(remote, tip, repository, "--branch", "ci-drill/2026-12-24",
+                                    "--sha", tip, "--drill")
+        check("a drill run fetches its drill ref and its receipt says drill",
+              drill.status == RC_OK
+              and drill.fetches == [["fetch", "--force", "--no-tags", "origin",
+                                     "refs/heads/ci-drill/2026-12-24:refs/remotes/origin/ci-drill/2026-12-24"]]
+              and drill.events == [push_event(tip, shas["merge"], "refs/heads/ci-drill/2026-12-24")]
+              and len(drill.receipts()) == 1 and drill.receipts()[0].endswith(" (drill)"))
+
+        for label, argv_tail, reason, fetched in (
+                ("an open PR's head", ["--sha", shas["open"]], "was never a dev-soft-core tip", True),
+                ("a merged PR's own commit", ["--sha", shas["side"]], "was never a dev-soft-core tip", True),
+                ("a side-branch before", ["--sha", tip, "--before", shas["side"]],
+                 "never an earlier dev-soft-core tip", True),
+                ("a before that is not an ancestor", ["--sha", tip, "--before", shas["open"]],
+                 "never an earlier dev-soft-core tip", True),
+                ("an abbreviated before", ["--sha", tip, "--before", shas["root"][:12]],
+                 "--before must be a full 40-hex commit SHA", False)):
+            refused_run = branch_main_dry_run(remote, tip, repository, "--branch", "dev-soft-core", *argv_tail)
+            check(f"main refuses {label}, naming why, with no receipt and no act argv",
+                  refused_run.status == RC_REFUSED and reason in refused_run.stderr
+                  and refused_run.receipts() == [] and refused_run.combined() == []
+                  and bool(refused_run.fetches) == fetched)
+        for label, branch_argv in (
+                ("a branch outside the allow-list", ["--branch", "main", "--sha", tip]),
+                ("a drill branch without --drill", ["--branch", "ci-drill/2026-12-24", "--sha", tip])):
+            refused_run = branch_main_dry_run(remote, tip, repository, *branch_argv)
+            check(f"main refuses {label} before any fetch",
+                  refused_run.status == RC_REFUSED and refused_run.fetches == [] and refused_run.events == [])
+
+
+def selftest_branch_record_written(tally: SelftestTally, fixture: SelftestFixture,
+                                   pr_run: ValidatedRun, shipping_root: pathlib.Path) -> None:
+    """Arms: a branch run writes its record into the evidence directory; a PR run writes none."""
+    check = tally.check
+    tip = fixture.live_tip
+    branch_run = resolve_branch_head(BranchRequest("dev-soft-core", tip), fixture.repository,
+                                     query_tip=lambda *_a: tip, emit=lambda _m: None)
+    push = BranchPush(fixture.repository, "refs/heads/dev-soft-core", tip, TRANSCRIPT_TREE, tip,
+                      TRANSCRIPT_BEFORE, False)
+    with tempfile.TemporaryDirectory(prefix="act-ci-branch-record-") as raw:
+        branch_evidence, pr_evidence = pathlib.Path(raw) / "branch", pathlib.Path(raw) / "pr"
+        branch_evidence.mkdir()
+        pr_evidence.mkdir()
+        rc, message, output, log, _leased = run_workflow_control(
+            branch_run, shipping_root, leftover_volumes=(),
+            planted=PlantedRun(evidence_directory=branch_evidence))
+        record = branch_evidence / BRANCH_PUSH_RECORD
+        check("a branch run records its push and workflows beside the manifest it collects",
+              rc == RC_OK and message == "" and record.is_file()
+              and json.loads(record.read_text()) == push.record(("docs", "elaborate"))
+              and ("manifest",) in log)
+        check("its receipt is printed once, by the last pre-spawn gate",
+              output.count("act-ci: branch receipt ") == 1
+              and output.index("act-ci: running ") < output.index("act-ci: branch receipt "))
+        rc, message, output, _log, _leased = run_workflow_control(
+            pr_run, shipping_root, leftover_volumes=(), planted=PlantedRun(evidence_directory=pr_evidence))
+        check("a PR run writes no branch record and prints no receipt",
+              rc == RC_OK and not (pr_evidence / BRANCH_PUSH_RECORD).exists()
+              and "branch receipt" not in output)
+
+
 def selftest_branch_arguments(tally: SelftestTally) -> None:
-    """Arms: the command line names exactly one subject; a branch run needs its SHA."""
+    """Arms: the command line names exactly one subject; a branch run needs its SHA and every workflow."""
     check = tally.check
     sha = "4" * 40
 
@@ -16454,8 +17025,16 @@ def selftest_branch_arguments(tally: SelftestTally) -> None:
     check("--branch without --sha is a usage error", usage_error("--branch", "dev"))
     check("--sha without --branch is a usage error", usage_error("--pr", "5", "--sha", sha))
     check("--before without --branch is a usage error", usage_error("--pr", "5", "--before", sha))
-    check("--branch outside the allow-list is a usage error", usage_error("--branch", "main", "--sha", sha))
-    check("--selftest refuses branch arguments", usage_error("--selftest", "--branch", "dev", "--sha", sha))
+    check("--drill without --branch is a usage error", usage_error("--pr", "5", "--drill"))
+    check("a branch run of one workflow is a usage error: a branch run replays all of them",
+          usage_error("--branch", "dev", "--sha", sha, "--workflow", "docs")
+          and usage_error("--branch", "dev", "--sha", sha, "--workflow", "all", "--workflow", "docs"))
+    check("--selftest refuses branch arguments",
+          usage_error("--selftest", "--branch", "dev", "--sha", sha) and usage_error("--selftest", "--drill"))
+    status, _stderr, reached = main_with_recorded_collaborators(
+        ["--branch", "dev", "--sha", sha, "--workflow", "all"], {"PATH": SAFE_PATH})
+    check("a branch run naming --workflow all proceeds to its first collaborator",
+          status == RC_REFUSED and reached == ["validate_bootstrap_options"])
 
 
 def selftest(shipping_root: pathlib.Path = ROOT) -> int:
@@ -16471,7 +17050,10 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
     selftest_branch_event(tally, fixture, fixture_run)
     selftest_branch_head(tally, fixture, fixture_run)
     selftest_branch_arguments(tally)
-    selftest_branch_manifest_subject(tally, fixture, fixture_run, shipping_root)
+    selftest_branch_record(tally, fixture, fixture_run, shipping_root)
+    selftest_branch_scope(tally, fixture, shipping_root)
+    selftest_branch_job_conditions(tally, shipping_root)
+    selftest_branch_main(tally, fixture, shipping_root)
     tip = fixture.live_tip
     tally.refused("a run naming both a PR and a branch cannot be built",
                   lambda: ValidatedRun(pr, repository, tip, branch=BranchHead("dev", tip, tip)))
@@ -16490,6 +17072,7 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
     selftest_slot_validation_path(tally, resolved, shipping_root)
     selftest_dry_run_cpu_ranges(tally, resolved, shipping_root)
     selftest_workflow_order(tally, resolved, shipping_root)
+    selftest_branch_record_written(tally, fixture, resolved, shipping_root)
     selftest_cpu_range_warnings(tally, resolved, shipping_root)
     selftest_slot_memory_evidence(tally, resolved, shipping_root)
     selftest_action_launch_order(tally, resolved, shipping_root)
@@ -16538,8 +17121,7 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
     with tempfile.TemporaryDirectory(prefix="act-ci-git-selftest-") as raw_temp:
         git_fixture = selftest_git_fixture(pathlib.Path(raw_temp), pr)
         selftest_index_flags(tally, git_fixture)
-        selftest_push_before(tally, git_fixture, pathlib.Path(raw_temp))
-        selftest_first_parent(tally, git_fixture, pathlib.Path(raw_temp))
+        selftest_branch_history(tally, git_fixture, pathlib.Path(raw_temp))
         selftest_submodule_manifest(tally, git_fixture)
         selftest_sandbox_policy(tally, git_fixture.repo)
         selftest_job_volume_scope(tally, git_fixture.repo)
@@ -18111,18 +18693,41 @@ def boundary_selftest(act_binary: str, use_sudo: bool) -> int:
 
 
 
-def build_argument_parser() -> argparse.ArgumentParser:
-    """The runner's command-line parser."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pr", type=int, help="open pull-request number")
+def add_branch_arguments(parser: argparse.ArgumentParser) -> None:
+    """The arguments of a branch run, the subject that replaces --pr (check_subject_arguments)."""
     parser.add_argument(
-        "--branch", choices=VALIDATION_BASES,
-        help="replay a commit of this branch as the push that made it its tip, instead of a PR (requires --sha)")
+        "--branch",
+        help=f"replay a commit of this branch ({', '.join(VALIDATION_BASES)}) as the push that made it "
+             "its tip, instead of a PR, with every workflow (requires --sha)")
     parser.add_argument(
         "--sha", help="with --branch: the full SHA to test, on the first-parent history of the live tip")
     parser.add_argument(
         "--before",
-        help="with --branch: the push's base commit, an ancestor of the tip (default: its first parent)")
+        help="with --branch: the push's base commit, an earlier tip on the SHA's first-parent history "
+             "(default: its first parent)")
+    parser.add_argument(
+        "--drill", action="store_true",
+        help="with --branch: replay a CI drill's ci-drill/<YYYY-MM-DD> branch; its record says drill")
+
+
+def check_subject_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Exit with a usage error unless the command line names one subject: a PR, or a branch and its SHA."""
+    if args.branch is not None:
+        if args.pr is not None:
+            parser.error("--branch and --pr name two different subjects; give one")
+        if args.sha is None:
+            parser.error("--branch requires --sha, the full SHA to test")
+        if args.workflow and args.workflow != ["all"]:
+            parser.error("a branch run replays every workflow; --workflow applies to PR runs only")
+    elif args.sha is not None or args.before is not None or args.drill:
+        parser.error("--sha, --before and --drill apply to --branch runs only")
+
+
+def build_argument_parser() -> argparse.ArgumentParser:
+    """The runner's command-line parser."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pr", type=int, help="open pull-request number")
+    add_branch_arguments(parser)
     parser.add_argument("--repo", help="OWNER/REPO (default: trusted gh repository)")
     parser.add_argument(
         "--worktree",
@@ -18246,6 +18851,7 @@ def main(argv: Sequence[str]) -> int:
             or args.branch is not None
             or args.sha is not None
             or args.before is not None
+            or args.drill
             or args.workflow
             or args.dry_run
             or args.trusted_install_sha256
@@ -18262,14 +18868,7 @@ def main(argv: Sequence[str]) -> int:
             parser.error("--selftest cannot be combined with PR-run arguments")
         shipping_root = (args.worktree or ROOT).expanduser().resolve()
         return selftest_configured(shipping_root)
-    # A run names one subject: a PR, or a branch tip with the SHA the caller means.
-    if args.branch is not None:
-        if args.pr is not None:
-            parser.error("--branch and --pr name two different subjects; give one")
-        if args.sha is None:
-            parser.error("--branch requires --sha, the full SHA to test")
-    elif args.sha is not None or args.before is not None:
-        parser.error("--sha and --before apply to --branch runs only")
+    check_subject_arguments(parser, args)
     try:
         JOB_GEOMETRY.set(job_geometry_arguments(args.jobs, args.job_cpus, args.job_memory))
         BOOKED_CPU_RANGES.set(parse_cpu_ranges(args.cpu_ranges))
@@ -18283,6 +18882,7 @@ def main(argv: Sequence[str]) -> int:
             or args.branch is not None
             or args.sha is not None
             or args.before is not None
+            or args.drill
             or args.workflow
             or args.dry_run
             or args.trusted_install_sha256
@@ -18308,7 +18908,8 @@ def main(argv: Sequence[str]) -> int:
         workflows = select_workflows(args.workflow)
         repository = args.repo or repository_name()
         if args.branch is not None:
-            run = resolve_branch_head(args.branch, args.sha, repository, args.before)
+            run = resolve_branch_head(BranchRequest(args.branch, args.sha, args.before, args.drill),
+                                      repository)
         else:
             pr = query_pull_request(args.pr, repository)
             validate_pull_request(pr, repository)

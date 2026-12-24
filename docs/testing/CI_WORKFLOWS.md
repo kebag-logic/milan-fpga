@@ -2885,33 +2885,54 @@ python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --branch dev-soft-co
   --sha <full-sha> --cpu-ranges "$BOOKED_CPU_RANGES"
 ```
 
-The runner reads the branch's live tip with the same exact-ref lookup a PR run
-uses for its base. That tip is the validation base, so the trusted runner must
-be the copy at that tip. Only the branch ref is fetched. `--sha` must be the
-tip itself or a commit on its first-parent history. Pushes to the integration
-branches cannot be forced, so those are exactly the commits that were ever
-its tip. An unmerged PR head is refused, and so is a commit that a merge
-brought in through its second parent. The tip-itself case is a batch. An
-older first-parent commit is a re-run of the same SHA after more merges, or a
-bisect step. After the check, the runner prints the pair the run proves:
-`act-ci: branch <ref> commit <sha> is on the first-parent history of the live
-tip <tip>`.
+The runner checks the shape of every argument, then reads the branch's live
+tip with the same exact-ref lookup a PR run uses for its base. That tip is the
+validation base, so the trusted runner must be the copy at that tip. Only the
+branch ref is fetched. `--sha` must be the tip itself or a commit on its
+first-parent history. Pushes to the integration branches cannot be forced, so
+those are exactly the commits that were ever its tip. An unmerged PR head is
+refused, and so is a commit that a merge brought in through its second
+parent. The tip-itself case is a batch. An older first-parent commit is a
+re-run of the same SHA after more merges, or a bisect step.
 
-The replay is the `push` event that made the commit a tip. `before` is the
-commit's first parent, or `--before` when that names an older ancestor, such
-as the previous batch. A `before` that is not an ancestor, or a commit with
-no parent, is refused before any job runs. Every workflow's scope step treats
-a non-PR event as needing the exhaustive gates, so a branch run executes all
-four workflows in full. The physical gPTP job stays skipped, because it runs
-only on schedule or manual dispatch. `act` 0.2.89 selects workflows by event
-name and does not apply `branches` filters. Moves of the tip while the run is
-in progress are normal during a batch, and they change nothing the run tested.
-The evidence subject has the four keys of a hosted push manifest (repository,
-head, tree, `event: push`), because the evidence schema refuses extra keys.
-The receipt line in the signed transcript binds the (ref, SHA) pair, as a PR
-run's `act-ci: base` line binds its base. PR runs are unchanged: their event,
-command and subject are byte-identical. The self-test pins the PR payload and
-checks both subjects against the schema.
+The replay is the `push` event that made the commit a tip, with `created`,
+`deleted` and `forced` false as on a real push. `before` is the commit's first
+parent, or `--before` when that names an earlier tip on the commit's own
+first-parent history, such as the previous batch. A side-branch ancestor, a
+later commit, the commit itself, or a commit with no parent is refused before
+any job runs. Every workflow judges the whole tree, never the push range:
+`rtl.yml` and `elaborate.yml` treat a non-PR event as exhaustive, and
+`rtl-fast.yml` lists every tracked file as changed for a push under act. A
+docs-only last merge therefore still runs every RTL gate. Only the em-dash
+gate in `docs.yml` reads `before`. A branch run always replays all four
+workflows; `--workflow` applies to PR runs only. The physical gPTP job is the
+one job that skips, because it runs only on schedule or manual dispatch. The
+self-test runs each scope step on a docs-only push and judges every job
+condition of the four workflows. `act` 0.2.89 selects workflows by event name
+and does not apply `branches` filters. Moves of the tip while the run is in
+progress are normal during a batch, and they change nothing the run tested.
+
+Once every pre-job check has passed, the runner prints one receipt:
+`act-ci: branch receipt <ref> head <sha> tree <tree> before <sha> live tip
+<tip>`. The evidence directory then holds `branch-push.json` beside
+`ci-manifest.json`. It records the schema `milan-act-ci/branch-push-1`, the
+repository, the full ref, head, tree, `before`, the live tip read at
+invocation (`tip_at_invocation`), `drill`, and the workflows replayed. The
+evidence subject has only the four keys of a hosted push manifest
+(repository, head, tree, `event: push`), because the evidence schema refuses
+extra keys, so the ref lives in the record. A consumer must require that the
+record's head and tree equal the subject's.
+
+`--drill` admits one dated `ci-drill/<YYYY-MM-DD>` branch in place of an
+integration branch, for a CI drill. A drill ref without `--drill`, or an
+integration branch with it, is refused. A drill's record has `drill: true`
+and its receipt ends in `(drill)`, so drill evidence never stands for an
+integration branch.
+
+PR runs are unchanged: their event, act command and subject are
+byte-identical, and they write no branch record. The self-test drives a
+branch run through `main` against a local stand-in remote, pins the PR dry
+run's act argv word for word, and checks both subjects against the schema.
 
 ### Parallel replay slots
 
