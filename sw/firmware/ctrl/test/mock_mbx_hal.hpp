@@ -5,7 +5,7 @@
 // GoogleMock object (#665 lane FT).
 //
 // mbx_hal.h is a link seam: the firmware calls three C functions and a
-// platform defines them (plat/mbx_plat_mmio.c on a target, host/
+// platform defines them (plat/litex_vexii/mbx_plat_mmio.c on a target, host/
 // mbx_plat_host.c on the model). A unit-test binary links mock_mbx_hal.cpp
 // in their place, whose three functions forward to the MockMbxHal alive in
 // the test. A call with none alive fails the test that made it.

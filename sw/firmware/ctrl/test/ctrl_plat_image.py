@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Link the split platform's image (#665): plat/ctrl_plat_main.c's main, not a fixture's.
+"""Link the split platform's image (#665): plat/litex_vexii/ctrl_plat_main.c's main, not a fixture's.
 
 The composition is the one ctrl_srp_image.py --with-aecp --layout split links,
 F0-F5 and F1 with the entity-sized lwSRP pool, but its entry is the platform's
@@ -32,15 +32,18 @@ import re
 import sys
 from pathlib import Path
 
-from ctrl_build import CTRL, NVM_DIR, PORTABLE, STACK, Refusal, source
+from ctrl_build import CTRL, NVM_DIR, PLAT_INCLUDE_DIRS, PORTABLE, STACK, Refusal, source
 import ctrl_srp_image as image
 from ctrl_arms import lwsrp_pin
 from srp_arms import LWSRP_SOURCES, prepared
 import fw_rv32
 
 ROOT = CTRL.parents[2]
-PLAT_SOURCES = ("plat/mbx_plat_mmio.c", "plat/ctrl_mem.c", "plat/ctrl_plat_mmio.c", "plat/ctrl_plat_csr.c",
-                "plat/ctrl_plat_console.c", "plat/ctrl_plat_phy.c", "plat/ctrl_plat.c", "plat/ctrl_plat_main.c")
+#: The platform's sources in the image's link order: the soft-core back end's mailbox port, memory primitives and
+#: CSR port, the host-neutral platform (#1098), and the back end's entry.
+PLAT_SOURCES = ("plat/litex_vexii/mbx_plat_mmio.c", "plat/litex_vexii/ctrl_mem.c", "plat/litex_vexii/ctrl_plat_mmio.c",
+                "plat/ctrl_plat_csr.c", "plat/ctrl_plat_console.c", "plat/ctrl_plat_phy.c", "plat/ctrl_plat.c",
+                "plat/litex_vexii/ctrl_plat_main.c")
 #: What the image must hold for the platform's boot to have been linked, not discarded.
 REQUIRED = {"main", "ctrl_plat", "ctrl_plat_boot", "ctrl_plat_step", "ctrl_plat_csr_identity",
             "ctrl_plat_csr_policy", "ctrl_plat_console_poll", "maap_csr_allocation", "ctrl_app_compose",
@@ -148,7 +151,7 @@ def compile_all(cc: str, args: argparse.Namespace, out: Path) -> tuple[list[Path
     lwsrp_pin(lw)
     flags = [f for f in image.layout_flags("split")[1] if not PLACEHOLDER.fullmatch(f)]
     flags += ["-DLWSRP_MILAN=1", "-include", str(out / "ctrl_plat_map_gen.h")]
-    inc += [f"-I{out}", f"-I{tree.src / 'plat'}", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}",
+    inc += [f"-I{out}", *(f"-I{tree.src / d}" for d in PLAT_INCLUDE_DIRS), f"-I{lw / 'src/include'}", f"-I{lw / 'src'}",
             *fw_rv32.includes(cc)]
     extra_inc, aecp_sources = image.aecp_inputs(tree, args.config, out, NVM_DIR, args.flash_map)
     inc += extra_inc
@@ -200,7 +203,7 @@ def main() -> int:
         linked = image.ctrl_memory.read_elf(elf)
         # the point named, else the entry whose symbols the image carries, as the product SoC build plans it
         plan = image.ctrl_memory.plan(linked, ledgered=args.ledgered_point or image.ctrl_memory.own_point(linked))
-        report = {"shape": args.config.stem, "interfaces": args.interfaces, "entry": "plat/ctrl_plat_main.c",
+        report = {"shape": args.config.stem, "interfaces": args.interfaces, "entry": PLAT_SOURCES[-1],
                   "sections": {name: length for name, (_, length) in sections.items()},
                   "largest_bss": largest_bss(symbols, sections, members), "ctrl_plat_members": members,
                   "split": plan.summary(),

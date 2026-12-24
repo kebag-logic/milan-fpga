@@ -9,7 +9,6 @@
 #include <string.h>
 
 #include "ctrl_plat_csr.h"
-#include "ctrl_plat_io.h"
 
 #define RING_MASK (CTRL_PLAT_TX_BYTES - 1u)
 
@@ -190,22 +189,20 @@ bool ctrl_plat_console_poll(void *ctx)
 	struct ctrl_plat_console *c = ctx;
 	unsigned taken = 0;
 	while (taken < CTRL_PLAT_RX_PER_PASS && !c->waiting) {
-		if (ctrl_plat_io_read32(c->uart.rxempty) != 0u) {
+		if (ctrl_plat_uart_empty(&c->uart)) {
 			break;
 		}
-		uint8_t ch = (uint8_t)ctrl_plat_io_read32(c->uart.rxtx);
-		ctrl_plat_io_write32(c->uart.ev_pending, CTRL_PLAT_UART_EV_RX);
-		take(c, ch);
+		take(c, ctrl_plat_uart_take(&c->uart));
 		++taken;
 	}
 	if (c->waiting && room(c) >= CTRL_PLAT_RESPONSE_MAX) {
 		run(c);
 	}
 	for (unsigned n = 0; n < CTRL_PLAT_TX_PER_PASS && c->head != c->tail; ++n) {
-		if (ctrl_plat_io_read32(c->uart.txfull) != 0u) {
+		if (ctrl_plat_uart_full(&c->uart)) {
 			break;
 		}
-		ctrl_plat_io_write32(c->uart.rxtx, c->tx[c->tail & RING_MASK]);
+		ctrl_plat_uart_put(&c->uart, c->tx[c->tail & RING_MASK]);
 		++c->tail;
 	}
 	// a full slice of input may have left more in the FIFO

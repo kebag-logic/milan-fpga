@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// test_ctrl_mem.cpp - plat/ctrl_mem.c, the control core's memcpy, memmove,
+// test_ctrl_mem.cpp - plat/litex_vexii/ctrl_mem.c, the control core's memcpy, memmove,
 // memset and memcmp (#665), built on the host under the names ctrl_mem_* so
 // the host's own C library is untouched:
 //

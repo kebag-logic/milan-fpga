@@ -688,7 +688,7 @@ static void listener_moved(struct srp_interface *i, const struct mrp_transition 
 // An Applicant that moves may request a transmit (Table 10-3 note 6), owed now when its participant's join timer is
 // idle: a build arms that timer, so this owes a participant one pass a JoinTime, and one that moves in the build that
 // sent it owes nothing past that pass, whose end clears its interface. A function of its own, both participants'
-// observers calling it, as the split link script's hot list places it (plat/ctrl_split_hot.txt).
+// observers calling it, as the split link script's hot list places it (plat/litex_vexii/ctrl_split_hot.txt).
 // The Applicant states mrp_reclaim frees an attribute in, a bit each: it observes or has left, declaring nothing.
 #define SRP_FREED_APPL ((1u << MRP_APPL_STATE_VO) | (1u << MRP_APPL_STATE_AO) | (1u << MRP_APPL_STATE_QO))
 _Static_assert(MRP_APPL_STATE_COUNT <= 32u, "SRP_FREED_APPL holds a bit for each Applicant state");

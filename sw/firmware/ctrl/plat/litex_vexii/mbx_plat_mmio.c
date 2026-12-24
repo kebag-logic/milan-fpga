@@ -29,7 +29,7 @@
 #include <stdint.h>
 
 #include "mbx_hal.h"
-#include "mbx_mmio.h"
+#include "../../hal/mbx_mmio.h"
 
 uint32_t mbx_hal_read32(uint32_t byte_offset)
 {

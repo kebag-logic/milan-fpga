@@ -40,7 +40,7 @@ sys.path.insert(0, str(ROOT / "sw/firmware/ctrl/test"))
 
 from aecp_arms import AECP_SOURCES  # noqa: E402
 from ctrl_arms import lwsrp_pin  # noqa: E402
-from ctrl_build import C_FLAGS, CTRL, NVM_DIR, PORTABLE, STACK, Tree, source  # noqa: E402
+from ctrl_build import C_FLAGS, CTRL, NVM_DIR, PLAT_INCLUDE_DIRS, PORTABLE, STACK, Tree, source  # noqa: E402
 from plat_arms import CSR_CONSOLE, PHY, generated  # noqa: E402
 from srp_arms import LWSRP_SOURCES, prepared  # noqa: E402
 
@@ -62,7 +62,7 @@ def include_flags(config: Path, out: Path) -> list[str]:
     """The shape's generated headers and every include the composition needs, as the boot arm sets them."""
     tree = Tree(src=CTRL, out=out, reuse=out / "reuse")
     _, inc = prepared(tree, 1, out, config)
-    inc += [f"-I{CTRL / d}" for d in ("aecp", "plat")] + generated(tree, config, out)
+    inc += [f"-I{CTRL / d}" for d in ("aecp", *PLAT_INCLUDE_DIRS)] + generated(tree, config, out)
     lwsrp_pin(LWSRP)
     return inc + ["-DLWSRP_MILAN=1", f"-I{LWSRP / 'src/include'}", f"-I{LWSRP / 'src'}",
                   f"-I{NVM_DIR / 'host'}"]

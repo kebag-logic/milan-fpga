@@ -89,7 +89,7 @@ blocks:
     offset: 0x110000
     bytes: 0x1000
     present: MOVER
-    reference: sw/firmware/ctrl/plat/mbx_dma.h
+    reference: sw/firmware/ctrl/hal/mbx_dma.h
     doc: "the record mover's registers (KL_mbx_dma), when the image carries the mover"
   - name: CHI
     ident: 4

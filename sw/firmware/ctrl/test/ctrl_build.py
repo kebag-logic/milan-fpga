@@ -65,6 +65,10 @@ PORTABLE = ("mbx/mbx.c", "loop/ctrl_loop.c", "port/ctrl_pool.c", "port/ctrl_debu
 #: The host side: the model and mbx_hal.h on it. Test equipment, never measured.
 HOST = ("host/mbx_model.c", "host/mbx_plat_host.c")
 INCLUDE_DIRS = ("mbx", "host", "port", "loop", "adp", "maap", "acmp", "app", "test")
+#: The platform's include directories (#1098): its host-neutral code, the hardware abstraction layer's headers, and
+#: the soft-core back end, which supplies the layer's port headers (hal/README.md). The host tests build the
+#: platform on that back end's ports over the bus model.
+PLAT_INCLUDE_DIRS = ("plat", "hal", "plat/litex_vexii")
 #: The saved-state store's state port (nvm_state.h), which acmp_nvm.c serves.
 NVM_DIR = ROOT / "sw/firmware/ctrl_nvm"
 C_FLAGS = ("-std=c11", "-O2", "-DNDEBUG", "-Wall", "-Wextra", "-Werror", "-pedantic")
@@ -76,7 +80,7 @@ RV32_FLAGS = ("-march=rv32i", "-mabi=ilp32", "-ffreestanding", "-fno-stack-prote
 #: image (ctrl_srp_image.py --layout split) is built for it. Every other RV32 build here keeps RV32I.
 SPLIT_ISA = "rv32im"
 #: The split placement's record mover (#665, owner decision 2026-10-29): the mailbox driver moves each
-#: record's payload with it (plat/mbx_dma.h). Its CSR bank's address is a placeholder like CTRL_MBX_BASE's,
+#: record's payload with it (hal/mbx_dma.h). Its CSR bank's address is a placeholder like CTRL_MBX_BASE's,
 #: the bank milan_soc.add_ctrl_mailbox pins below the mailbox's (n_locs - 3 of the 64 KiB CSR window).
 SPLIT_MBX_DMA_BASE = 0xF000E800
 SPLIT_RV32_FLAGS = (*(f"-march={SPLIT_ISA}" if flag == "-march=rv32i" else flag for flag in RV32_FLAGS),

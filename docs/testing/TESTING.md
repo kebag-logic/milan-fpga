@@ -953,7 +953,7 @@ planted defect for every rule in `ctrl_memory.RULES` refused by that rule
 (the 56.0 RAMB36 budget accepted and 56.5 refused), the real
 `milan_soc.CtrlMemory` in simulation at the largest image's banks across the
 whole decoded window, and a probe linked by
-[`ctrl_split.ld`](../../sw/firmware/ctrl/plat/ctrl_split.ld), whose rom words
+[`ctrl_split.ld`](../../sw/firmware/ctrl/plat/litex_vexii/ctrl_split.ld), whose rom words
 must equal its `objcopy -O binary` image and whose load segments, emptied or cut
 short, are refused by rule. Its SoC arm runs
 `milan_soc.py`'s own `main()` on the shipping 1x1 config's argv without

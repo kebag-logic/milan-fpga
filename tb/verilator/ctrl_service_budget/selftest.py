@@ -805,7 +805,7 @@ def cache_checks() -> list[Check]:
             refused = str(error)
         out.append(('a cached netlist without its line-aligned refill address is refused', 'refill' in refused,
                     refused or 'accepted'))
-    script = build.xip_script((build.ROOT / 'sw/firmware/ctrl/plat/ctrl_split.ld').read_text(), 0x20410000,
+    script = build.xip_script((build.ROOT / 'sw/firmware/ctrl/plat/litex_vexii/ctrl_split.ld').read_text(), 0x20410000,
                               0x21000000)
     text = script[script.find('\t.text : ALIGN(4)\n\t{\n'):]
     out.append(('the XIP arm keeps the reset entry and the flash driver in rom and moves the other code to flash',

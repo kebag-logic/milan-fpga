@@ -7,7 +7,7 @@ In the split placement (`milan_soc.py --ctrl-mailbox`) the control firmware
 owns the CPU's reset entry and runs from block RAM; the BIOS ROM and SRAM are
 not built. This file is the one statement of that memory map. The SoC reads it
 (`add_ctrl_memory`), the firmware link reads it (`regions.ld` for
-`sw/firmware/ctrl/plat/ctrl_split.ld`) and so does the fit evidence:
+`sw/firmware/ctrl/plat/litex_vexii/ctrl_split.ld`) and so does the fit evidence:
 
 - two regions at the CPU's own origins: `rom` at the reset address holds the
   load image (.text, .rodata and the initial values of .data), and `sram`

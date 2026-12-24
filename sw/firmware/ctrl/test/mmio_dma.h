@@ -6,7 +6,7 @@
 // driver built as the split image builds it, and points the driver's
 // CTRL_MBX_DMA_BASE at ctrl_test_dma_base(), a register model of KL_mbx_dma
 // (test_mbx_dma_driver.cpp). The driver forms each register's address from
-// CTRL_MBX_DMA_BASE at every access (plat/mbx_dma.h), so the model sees each
+// CTRL_MBX_DMA_BASE at every access (hal/mbx_dma.h), so the model sees each
 // access before it is made, and takes a CMD written since the last one as a
 // start.
 

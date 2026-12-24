@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """mbx_dma_mutants.py - planted defects in the mailbox driver's record-mover
-arm (#665): mbx/mbx.c's CTRL_MBX_DMA_BASE arms and plat/mbx_dma.h, and
+arm (#665): mbx/mbx.c's CTRL_MBX_DMA_BASE arms and hal/mbx_dma.h, and
 the notice's fan port over them (aecp/aecp_mbx.c), each caught by the unit
 arm's test of the driver as the split image builds it, over a register
 model of the mover (test_mbx_dma_driver.cpp).
@@ -13,7 +13,7 @@ from __future__ import annotations
 from ctrl_mutant import Mutant
 
 MBX_C = "mbx/mbx.c"
-MBX_DMA_H = "plat/mbx_dma.h"
+MBX_DMA_H = "hal/mbx_dma.h"
 RX_MOVE = "\tif (!mbx_dma_move(rx_base[ch], rx_words[ch], (uint32_t)tail + MBX_RX_HDR_WORDS, f->bytes, len, false)) {\n"
 TX_WAIT = "\tif ((moving & TX_MOVED) != 0u && !mbx_dma_wait()) {\n\t\treturn false;\n\t}\n"
 AECP_MBX_C = "aecp/aecp_mbx.c"
