@@ -7,41 +7,55 @@ Why this exists. The HDL simplification moves the history out of source
 comments and into docs/design/, region by region. Such a pull request touches
 thousands of comment lines, and one changed token among them would be easy to
 miss in review. Its proof is that the sources with their ordinary comments
-removed are identical. Three kinds of comment are not ordinary and count as code:
-pragmas (`/* verilator public_flat_rd */`, `// verilator lint_off WIDTH`), which
-change what the tools build, `//!` port documentation, which the port contract
-gates read, and SPDX licence lines.
+removed are byte-identical. Three kinds of comment are not ordinary and count as
+code: pragmas (`/* verilator public_flat_rd */`, `// verilator lint_off WIDTH`),
+which change what the tools build, `//!` port documentation, which the port
+contract gates read, and SPDX licence lines.
 
 How it works. Each changed `.sv`, `.svh` or `.v` file is read at the base
-revision and in the working tree, and split into the tokens a tool reads. A
-small scanner walks code, string literals, line comments and block comments, so
-`//` inside a string is not a comment. Ordinary comments are dropped but still
-separate tokens, so `a&/*x*/&b` stays two tokens and never becomes `&&`. String
-literals, pragmas, `//!` lines and SPDX licence lines are tokens kept byte for
-byte. White space between tokens is not compared, except a line break that ends
-a preprocessor directive, where it ends a macro body. The two token sequences
-must be equal; the first differing token is reported with its line number in
-the working tree. A file added or deleted is a difference too.
+revision and in the working tree and compared twice; both must agree.
+
+1. Bytes. A small scanner walks code, string literals, escaped identifiers
+   (`\\name` up to white space, so `\\foo//tag` is one name and not a comment)
+   and comments. Ordinary comments are removed. A line that held only comments
+   is dropped; a comment at the end of a line goes with the spaces before it; a
+   comment between two pieces of code leaves one space, so `a&/*x*/&b` never
+   becomes `&&`. Everything else, indentation, trailing spaces and blank lines
+   included, must be byte for byte the same.
+2. Preprocessed text. Both versions go through Verilator's preprocessor
+   (`verilator -E -P`, a real SystemVerilog lexer) with the include directories
+   and defines of a build record. This catches what the source bytes hide:
+   removing a comment line moves every later `__LINE__`. Trailing white space
+   and blank lines of the output are dropped, then the lines must be equal.
+
+The tool fails closed. A file the preprocessor cannot read (an unterminated
+string, a missing include), or one that still uses a macro it could not expand,
+is refused, because its meaning depends on text this tool did not see. A file
+added or deleted is a difference.
 
 Usage:
 
-    python3 scripts/comment_only_diff.py --base "$(git merge-base origin/dev-soft-core HEAD)"
-    python3 scripts/comment_only_diff.py --base <rev> hdl/milan/milan_datapath.sv
+    syn/yosys/run.sh --emit milan_datapath > /tmp/dp.record
+    python3 scripts/comment_only_diff.py --record /tmp/dp.record --base "$(git merge-base origin/dev-soft-core HEAD)"
+    python3 scripts/comment_only_diff.py --record /tmp/dp.record --base <rev> hdl/milan/milan_datapath.sv
     python3 scripts/comment_only_diff.py --selftest
 
 Exit 0 = no code changed; 1 = a code change, an added or a deleted file;
-2 = git failed or a file could not be read.
+2 = refused: git, the preprocessor or a file read failed, or a macro was left
+unexpanded.
 """
 
 from __future__ import annotations
 
 import argparse
 import io
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -59,6 +73,21 @@ _PRAGMA_WORDS = (
     "lint_off",
     "lint_on",
 )
+#: Compiler directives the preprocessor passes through on purpose; any other
+#: backtick word left in its output is a macro it could not expand.
+_PASSED_DIRECTIVES = frozenset({
+    "begin_keywords", "celldefine", "default_nettype", "end_keywords", "endcelldefine", "line",
+    "nounconnected_drive", "pragma", "resetall", "timescale", "unconnected_drive",
+})
+_REMOVED = "\x00"
+_WHITE = " \t\r\f\v\n"
+_REMOVED_RUN = re.compile(r"[ \t]*\x00[ \t\x00]*")
+_STRING_OR_ESCAPED = re.compile(r'"(?:\\.|[^"\\\n])*"|\\\S+')
+_MACRO_USE = re.compile(r"`([A-Za-z_][A-Za-z0-9_$]*)")
+
+
+class Refused(Exception):
+    """A file whose meaning this tool cannot establish."""
 
 
 def _comment_is_kept(comment: str) -> bool:
@@ -81,117 +110,181 @@ def _comment_is_kept(comment: str) -> bool:
     return False
 
 
-@dataclass(frozen=True)
-class Token:
-    """One token of code, with the line it starts on."""
+@dataclass
+class _Stripper:
+    """Copy SystemVerilog line by line, replacing each ordinary comment by one marker.
 
-    line: int
+    A marker stands where a comment was until `_tidy` decides what the
+    comment's removal leaves: nothing, the indentation, or one space."""
+
     text: str
+    index: int = 0
+    line: int = 1
+    buffer: list[str] = field(default_factory=list)
+    start: int = 1
+    lines: list[tuple[int, str]] = field(default_factory=list)
 
-
-class _Scanner:
-    """Split SystemVerilog into the tokens a tool reads, dropping ordinary comments.
-
-    White space only separates tokens, so re-indenting or reflowing code is not
-    a change, but a removed comment separates tokens too: `a&/*x*/&b` is two
-    tokens and `a&&b` one. String literals and kept comments are tokens copied
-    byte for byte. A line break is a token at the end of a preprocessor
-    directive, where it ends a macro body."""
-
-    def __init__(self, text: str) -> None:
-        self.text = text
-        self.index = 0
-        self.line = 1
-        self.tokens: list[Token] = []
-        self.word = ""
-        self.word_line = 1
-        self.directive = False
-        self.fresh = True
-
-    def emit(self, text: str, line: int) -> None:
-        """Append one token; the first token of a line decides whether the line is a directive."""
-        if self.fresh:
-            self.directive = text.startswith("`")
-            self.fresh = False
-        self.tokens.append(Token(line, text))
-
-    def end_word(self) -> None:
-        """Close the code token being collected, if any."""
-        if self.word:
-            self.emit(self.word, self.word_line)
-            self.word = ""
-
-    def newline(self) -> None:
-        """End a line: a directive's end is a token, unless a backslash continues it."""
-        self.end_word()
-        continued = self.directive and bool(self.tokens) and self.tokens[-1].text.endswith("\\")
-        if self.directive and not self.fresh:
-            self.tokens.append(Token(self.line, "\n"))
-        self.line += 1
-        self.fresh = not continued
-        self.index += 1
+    def put(self, chunk: str) -> None:
+        """Copy text; each line break closes an output line."""
+        for char in chunk:
+            if char == "\n":
+                self.lines.append((self.start, "".join(self.buffer)))
+                self.buffer = []
+                self.line += 1
+                self.start = self.line
+            else:
+                self.buffer.append(char)
 
     def string(self) -> None:
-        """A string literal, escapes included, as one token."""
+        """A string literal, escapes and continued lines included, copied whole."""
         end = self.index + 1
         while end < len(self.text) and self.text[end] not in '"\n':
             end += 2 if self.text[end] == "\\" else 1
-        literal = self.text[self.index:end + 1]
-        self.emit(literal, self.line)
-        self.line += literal.count("\n")
+        self.put(self.text[self.index:end + 1])
         self.index = end + 1
 
+    def backslash(self) -> None:
+        """A line continuation (backslash, line break) or an escaped identifier up to white space."""
+        end = self.index + 1
+        if self.text.startswith(("\n", "\r\n"), end):
+            end = self.text.index("\n", end)
+        while end < len(self.text) and self.text[end] not in _WHITE:
+            end += 1
+        self.put(self.text[self.index:end])
+        self.index = end
+
     def comment(self) -> None:
-        """A line or block comment: kept ones become a token, the rest only separate tokens."""
+        """A line or block comment: kept ones are copied, the rest become one marker."""
         if self.text.startswith("//", self.index):
             end = self.text.find("\n", self.index)
-            end = len(self.text) if end < 0 else end
-            body = self.text[self.index:end].rstrip()
+            end = len(self.text) if end < 0 else end - (self.text[end - 1] == "\r")
         else:
             end = self.text.find("*/", self.index + 2)
             end = len(self.text) if end < 0 else end + 2
-            body = self.text[self.index:end]
+        body = self.text[self.index:end]
         if _comment_is_kept(body):
-            self.emit(body, self.line)
-        self.line += self.text.count("\n", self.index, end)
+            self.put(body)
+        else:
+            self.buffer.append(_REMOVED)
+            self.line += body.count("\n")
         self.index = end
 
-    def run(self) -> list[Token]:
-        """Scan the whole text."""
+    def run(self) -> list[tuple[int, str]]:
+        """Scan the whole text into (first source line, text) pairs."""
         while self.index < len(self.text):
             char = self.text[self.index]
-            if char == "\n":
-                self.newline()
-            elif char in " \t\r\f\v" or self.text.startswith(("//", "/*"), self.index) or char == '"':
-                self.end_word()
-                if char == '"':
-                    self.string()
-                elif char in " \t\r\f\v":
-                    self.index += 1
-                else:
-                    self.comment()
+            if char == '"':
+                self.string()
+            elif char == "\\":
+                self.backslash()
+            elif self.text.startswith(("//", "/*"), self.index):
+                self.comment()
             else:
-                self.word_line = self.line if not self.word else self.word_line
-                self.word += char
+                self.put(char)
                 self.index += 1
-        self.end_word()
-        return self.tokens
+        if self.buffer:
+            self.lines.append((self.start, "".join(self.buffer)))
+        return self.lines
 
 
-def tokens(text: str) -> list[Token]:
-    """The tokens of one source text, without its ordinary comments."""
-    return _Scanner(text).run()
+def _tidy(line: str) -> str | None:
+    """What a line keeps once its comment markers go, or None when it held only comments."""
+    if _REMOVED not in line:
+        return line
+    if not line.replace(_REMOVED, "").strip(" \t\r"):
+        return None
+
+    def replace(match: re.Match[str]) -> str:
+        """Nothing at the line's end, the indentation at its start, one space between code."""
+        if not line[match.end():].strip("\r"):
+            return ""
+        if not line[:match.start()].strip(" \t"):
+            run = match.group(0)
+            return run[:len(run) - len(run.lstrip(" \t"))]
+        return " "
+
+    return _REMOVED_RUN.sub(replace, line)
 
 
-def _text_difference(base_text: str, current_text: str) -> tuple[int, str] | None:
-    """The first token that differs, as (line in the current text, token), or None."""
-    base, current = tokens(base_text), tokens(current_text)
-    for index, token in enumerate(current):
-        if index >= len(base) or base[index].text != token.text:
-            return token.line, token.text
+def stripped_lines(text: str) -> list[tuple[int, str]]:
+    """The source without its ordinary comments, as (source line, text) pairs."""
+    kept = ((number, _tidy(line)) for number, line in _Stripper(text).run())
+    return [(number, line) for number, line in kept if line is not None]
+
+
+def byte_difference(base_text: str, current_text: str) -> tuple[int, str] | None:
+    """The first line that differs once comments are removed, as (line in the current text, text), or None."""
+    base, current = stripped_lines(base_text), stripped_lines(current_text)
+    for index, (number, line) in enumerate(current):
+        if index >= len(base) or base[index][1] != line:
+            return number, line
     if len(base) > len(current):
-        return (current[-1].line if current else 1), "<removed: " + base[len(current)].text + ">"
+        return (current[-1][0] if current else 1), "<removed: " + base[len(current)][1] + ">"
     return None
+
+
+@dataclass(frozen=True)
+class Settings:
+    """How to preprocess: the include directories and defines of a build record."""
+
+    incdirs: tuple[str, ...] = ()
+    defines: tuple[str, ...] = ()
+
+
+def read_settings(path: Path) -> Settings:
+    """The incdir= and define= lines of a `run.sh --emit` record."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return Settings(tuple(line[7:] for line in lines if line.startswith("incdir=")),
+                    tuple(line[7:] for line in lines if line.startswith("define=")))
+
+
+def _unexpanded(lines: list[str]) -> list[str]:
+    """Backtick words left in preprocessed code that are not pass-through directives."""
+    words = {word for line in lines for word in _MACRO_USE.findall(_STRING_OR_ESCAPED.sub("", line))}
+    return sorted(words - _PASSED_DIRECTIVES)
+
+
+def _preprocess(source: Path, repo_dir: Path, settings: Settings) -> list[str]:
+    """One file after Verilator's preprocessor, without blank lines or trailing white space.
+
+    The file is named by its absolute path: Verilator searches the include
+    directories before the working directory, so a relative name could read the
+    working-tree copy instead. Raises Refused when the preprocessor fails or
+    leaves a macro unexpanded."""
+    argv = ["verilator", "-E", "-P", f"-I{repo_dir}", *(f"-I{incdir}" for incdir in settings.incdirs),
+            *(f"-D{define}" for define in settings.defines), str(source)]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, check=False)
+    except OSError as error:
+        raise Refused(f"cannot run verilator: {error}") from error
+    if result.returncode != 0:
+        first = next((line for line in result.stderr.splitlines() if "%Error" in line), result.stderr.strip())
+        raise Refused(f"the preprocessor cannot read it: {first}")
+    lines = [line.rstrip() for line in result.stdout.splitlines() if line.strip()]
+    left = _unexpanded(lines)
+    if left:
+        raise Refused("macro(s) left unexpanded, defined in text this tool did not see: "
+                      + ", ".join(f"`{word}" for word in left))
+    return lines
+
+
+def preprocess_both(base: str, current: str, path: str, repo: Path, settings: Settings) -> tuple[list[str], list[str]]:
+    """Both versions preprocessed from the same temporary file, so `__FILE__` reads the same."""
+    repo_dir = (repo / path).parent.resolve()
+    with tempfile.TemporaryDirectory(prefix="comment_only_diff.") as temp_name:
+        source = Path(temp_name) / Path(path).name
+        source.write_text(base, encoding="utf-8")
+        before = _preprocess(source, repo_dir, settings)
+        source.write_text(current, encoding="utf-8")
+        return before, _preprocess(source, repo_dir, settings)
+
+
+def lexer_difference(base: list[str], current: list[str]) -> str | None:
+    """The first preprocessed line that differs, or None."""
+    for index, line in enumerate(current):
+        if index >= len(base) or base[index] != line:
+            return line
+    return None if len(base) == len(current) else "<removed: " + base[len(current)] + ">"
 
 
 def _base_text(repo: Path, revision: str, path: str) -> str | None:
@@ -209,88 +302,118 @@ def changed_sources(repo: Path, revision: str) -> list[str]:
     return [path for path in listing.splitlines() if path.endswith(_SOURCE_SUFFIXES)]
 
 
-def file_verdict(repo: Path, revision: str, path: str) -> str | None:
-    """What changed in one file beyond its comments, or None when nothing did."""
+def file_verdict(repo: Path, revision: str, path: str, settings: Settings) -> str | None:
+    """What changed in one file beyond its comments, or None when nothing did; raises Refused."""
     base = _base_text(repo, revision, path)
-    current = repo / path
+    current_path = repo / path
     if base is None:
-        return "added" if current.exists() else None
-    if not current.exists():
+        return "added" if current_path.exists() else None
+    if not current_path.exists():
         return "deleted"
-    difference = _text_difference(base, current.read_text(encoding="utf-8"))
-    return None if difference is None else f"{difference[0]}: code changed: {difference[1]}"
+    current = current_path.read_text(encoding="utf-8")
+    difference = byte_difference(base, current)
+    if difference is not None:
+        return f"{difference[0]}: code changed: {difference[1]}"
+    try:
+        line = lexer_difference(*preprocess_both(base, current, path, repo, settings))
+    except Refused as error:
+        raise Refused(f"{path}: {error}") from error
+    return None if line is None else f" preprocessed code changed: {line}"
 
 
-def compare(repo: Path, revision: str, paths: list[str] | None = None) -> int:
+def compare(repo: Path, revision: str, settings: Settings, paths: list[str] | None = None) -> int:
     """Compare the given files, or every changed source; exit status 0, 1 or 2."""
     try:
         paths = changed_sources(repo, revision) if paths is None else paths
-        verdicts = {path: file_verdict(repo, revision, path) for path in paths}
-    except (OSError, UnicodeError, subprocess.CalledProcessError) as error:
+        verdicts = {path: file_verdict(repo, revision, path, settings) for path in paths}
+    except (OSError, UnicodeError, subprocess.CalledProcessError, Refused) as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
     changed = {path: verdict for path, verdict in verdicts.items() if verdict is not None}
     for path, verdict in changed.items():
-        print(f"{path}:{verdict}" if verdict[0].isdigit() else f"{path}: {verdict}")
+        print(f"{path}:{verdict}" if verdict[0] in "0123456789 " else f"{path}: {verdict}")
     print(f"comment_only_diff: {len(paths)} file(s) compared, {len(changed)} with a code change")
     return 1 if changed else 0
 
 
-def _quiet_compare(repo: Path, revision: str, paths: list[str]) -> int:
-    """Run a comparison without leaking diagnostics into self-test output."""
-    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-        return compare(repo, revision, paths)
+def _quiet_compare(repo: Path, revision: str, paths: list[str]) -> tuple[int, str]:
+    """Run a comparison, returning its status and everything it printed."""
+    output = io.StringIO()
+    with redirect_stdout(output), redirect_stderr(output):
+        status = compare(repo, revision, Settings(), paths)
+    return status, output.getvalue()
 
 
 def _git(repo: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
-    """Run one git command with the self-test's required error behavior."""
-    return subprocess.run(
-        ["git", "-C", str(repo), *arguments],
-        check=True,
-        capture_output=True,
-    )
+    """Run one git command, raising on failure."""
+    return subprocess.run(["git", "-C", str(repo), *arguments], check=True, capture_output=True)
 
 
-def _git_arm(arms: Arms) -> None:
-    """Exercise the comparison against a temporary git repository."""
-    passed = False
-    detail = ""
-    try:
-        with tempfile.TemporaryDirectory(prefix="comment_only_diff_selftest.") as temp_name:
-            repo = Path(temp_name)
-            _git(repo, "init", "-q")
-            source = repo / "demo.sv"
-            original = "module m;\n// old wording\nassign a = 1'b1;\nendmodule\n"
-            source.write_text(original, encoding="utf-8")
-            _git(repo, "add", "demo.sv")
-            _git(
-                repo,
-                "-c", "user.name=Comment Selftest",
-                "-c", "user.email=comment-selftest@example.invalid",
-                "commit", "-q", "-m", "initial",
-            )
-            source.write_text(original.replace("old wording", "new wording"), encoding="utf-8")
-            comment_status = _quiet_compare(repo, "HEAD", ["demo.sv"])
-            source.write_text(original.replace("1'b1", "1'b0"), encoding="utf-8")
-            code_status = _quiet_compare(repo, "HEAD", ["demo.sv"])
-            (repo / "new.sv").write_text("module n;\nendmodule\n", encoding="utf-8")
-            added_status = _quiet_compare(repo, "HEAD", ["new.sv"])
-            passed = comment_status == 0 and code_status == 1 and added_status == 1
-            detail = f"comment status={comment_status}, code status={code_status}, added status={added_status}"
-    except (OSError, subprocess.CalledProcessError) as error:
-        detail = str(error)
-    arms.check("git arm: a comment edit passes, a code change and an added file fail", passed, detail)
+#: (name, base text, current text, exit status, text the report must hold): run
+#: through the command line in a temporary repository, both layers included.
+CLI_CASES = (
+    ("comment reworded and a trailing comment removed",
+     "module m;\n  // old wording\n  assign a = b; // why\nendmodule\n",
+     "module m;\n  // new wording\n  assign a = b;\nendmodule\n", 0, "0 with a code change"),
+    ("escaped identifier holding // with its driver inverted",
+     "module m(input logic a, output logic y);\n  wire \\foo//tag = a;\n  assign y = \\foo//tag ;\nendmodule\n",
+     "module m(input logic a, output logic y);\n  wire \\foo//tag = ~a;\n  assign y = \\foo//tag ;\nendmodule\n",
+     1, "demo.sv:2: code changed:   wire \\foo//tag = ~a;"),
+    ("comment line removed above __LINE__",
+     "module m;\n  // note\n  localparam int L = `__LINE__;\nendmodule\n",
+     "module m;\n  localparam int L = `__LINE__;\nendmodule\n", 1,
+     "preprocessed code changed:   localparam int L = 2;"),
+    ("trailing spaces added", "module m;\n  assign a = b;\nendmodule\n", "module m;\n  assign a = b;  \nendmodule\n",
+     1, "demo.sv:2: code changed:   assign a = b;  "),
+    ("line re-indented", "module m;\n  assign a = b;\nendmodule\n", "module m;\n    assign a = b;\nendmodule\n",
+     1, "demo.sv:2: code changed:     assign a = b;"),
+    ("unterminated string", 'module m;\n  // x\n  assign s = "abc;\nendmodule\n',
+     'module m;\n  assign s = "abc;\nendmodule\n', 2, "the preprocessor cannot read it"),
+    ("macro defined elsewhere", "module m;\n  // x\n  assign a = `OTHER_FILE;\nendmodule\n",
+     "module m;\n  assign a = `OTHER_FILE;\nendmodule\n", 2,
+     "left unexpanded, defined in text this tool did not see: `OTHER_FILE"),
+)
 
 
-#: (name, base text, current text, whether the change is comments only)
+def _commit(repo: Path, path: str, text: str) -> None:
+    """Commit one file to the temporary repository."""
+    (repo / path).write_text(text, encoding="utf-8")
+    _git(repo, "add", path)
+    _git(repo, "-c", "user.name=Comment Selftest", "-c", "user.email=comment-selftest@example.invalid",
+         "commit", "-q", "--allow-empty", "-m", path)
+
+
+def _cli_arms(arms: Arms) -> None:
+    """Each command-line case against a temporary git repository, then an added file."""
+    with tempfile.TemporaryDirectory(prefix="comment_only_diff_selftest.") as temp_name:
+        repo = Path(temp_name)
+        _git(repo, "init", "-q")
+        for name, base, current, status, expected in CLI_CASES:
+            _commit(repo, "demo.sv", base)
+            (repo / "demo.sv").write_text(current, encoding="utf-8")
+            got, output = _quiet_compare(repo, "HEAD", ["demo.sv"])
+            arms.check(f"CLI: {name} gives exit {status}", got == status and expected in output,
+                       f"exit {got}: {output.strip()}")
+        (repo / "new.sv").write_text("module n;\nendmodule\n", encoding="utf-8")
+        got, output = _quiet_compare(repo, "HEAD", ["new.sv"])
+        arms.check("CLI: an added file gives exit 1", got == 1 and "new.sv: added" in output, f"exit {got}: {output}")
+
+
+#: (name, base text, current text, whether the bytes left after the comments are equal)
 TEXT_CASES = (
     ("comment wording only", "module m;\n  // old wording\n  assign a = 1'b1;\nendmodule\n",
      "module m;\n  // new wording\n  assign a = 1'b1;\nendmodule\n", True),
-    ("comment moved and code re-indented", "assign a = b; // why\n", "// why, reworded\nassign  a  =  b;\n", True),
+    ("comment moved from the line end to its own line", "assign a = b; // why\n", "// why, reworded\nassign a = b;\n",
+     True),
+    ("comment moved and code re-indented", "assign a = b; // why\n", "// why, reworded\nassign  a  =  b;\n", False),
     ("multi-line block comment removed", "module m;\n/* first\n   second */\nassign a = 1;\nendmodule\n",
      "module m;\nassign a = 1;\nendmodule\n", True),
+    ("inline comment between spaced tokens removed", "assign a = b /* x */ + c;\n", "assign a = b + c;\n", True),
+    ("indented comment before code removed", "  /* x */ assign a = b;\n", "  assign a = b;\n", True),
+    ("blank line removed with a comment", "// x\n\nassign a = b;\n", "assign a = b;\n", False),
     ("code change beside a comment edit", "// old\nassign a = 1'b1;\n", "// new\nassign a = 1'b0;\n", False),
     ("removed comment joins two tokens", "assign y = a &/*gap*/&b;\n", "assign y = a &&b;\n", False),
+    ("escaped identifier holding //", "wire \\foo//tag = a;\n", "wire \\foo//tag = ~a;\n", False),
     ("spacing inside a string", 'assign s = "A  B";\n', 'assign s = "A B";\n', False),
     ("comment marker inside a string", 'assign s = "foo // bar";\n', 'assign s = "foo // baz";\n', False),
     ("line pragma removed", "// verilator lint_off WIDTH\nassign a = 1;\n", "assign a = 1;\n", False),
@@ -300,7 +423,7 @@ TEXT_CASES = (
     ("spacing inside port documentation", "//! a  b\nmodule m;\n", "//! a b\nmodule m;\n", False),
     ("licence line removed", "// SPDX-License-Identifier: X\nmodule m;\n", "module m;\n", False),
     ("token moved into a macro body", "`define W 1\n+ 2\n", "`define W 1 + 2\n", False),
-    ("continued macro reflowed", "`define W 1 \\\n  + 2 // why\n", "`define W 1 \\\n  + 2\n", True),
+    ("continued macro comment removed", "`define W 1 \\\n  + 2 // why\n", "`define W 1 \\\n  + 2\n", True),
 )
 
 
@@ -308,14 +431,17 @@ def selftest(require_tools: bool = False) -> int:
     """Run all comment-only comparison arms and return the shared report status."""
     arms = Arms("comment_only_diff", require_tools)
     for name, base, current, comments_only in TEXT_CASES:
-        difference = _text_difference(base, current)
+        difference = byte_difference(base, current)
         verdict = "passes" if comments_only else "is refused"
-        arms.check(f"{name} {verdict}", (difference is None) == comments_only, f"difference {difference}")
-    after_block = _text_difference("/* a\n b */\nassign a = 1;\n", "/* a */\nassign a = 2;\n")
+        arms.check(f"bytes: {name} {verdict}", (difference is None) == comments_only, f"difference {difference}")
+    after_block = byte_difference("/* a\n b */\nassign a = 1;\n", "/* a */\nassign a = 2;\n")
     arms.check("a change after a removed block comment is reported at its own line",
-               after_block == (2, "2;"), f"difference {after_block}")
-    if arms.needs("git arm", "git"):
-        _git_arm(arms)
+               after_block == (2, "assign a = 2;"), f"difference {after_block}")
+    if arms.needs("CLI arms", "git", "verilator"):
+        try:
+            _cli_arms(arms)
+        except (OSError, subprocess.CalledProcessError) as error:
+            arms.check("CLI arms ran", False, str(error))
     return arms.report()
 
 
@@ -323,6 +449,8 @@ def main() -> int:
     """Parse command-line arguments and run the requested operation."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--base", metavar="REV", help="git revision to compare against")
+    parser.add_argument("--record", metavar="FILE", type=Path,
+                        help="`syn/yosys/run.sh --emit` record giving the include directories and defines")
     parser.add_argument("--repo", metavar="DIR", type=Path, default=Path("."), help="repository directory")
     parser.add_argument("--selftest", action="store_true", help="run the self-test arms")
     parser.add_argument("--require-tools", action="store_true", help="make missing self-test tools fail")
@@ -332,7 +460,11 @@ def main() -> int:
         return selftest(args.require_tools)
     if args.base is None:
         parser.error("--base is required unless --selftest is used")
-    return compare(args.repo, args.base, args.paths or None)
+    if shutil.which("verilator") is None:
+        print("REFUSED: verilator is not on PATH", file=sys.stderr)
+        return 2
+    settings = read_settings(args.record) if args.record else Settings()
+    return compare(args.repo, args.base, settings, args.paths or None)
 
 
 if __name__ == "__main__":
