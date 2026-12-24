@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 193 |
+| current | 194 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **230** |
+| **total** | **231** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 30 | 29 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 92 | 92 | 0 | 0 | 0 | 0 |
+| module READMEs | 93 | 93 | 0 | 0 | 0 | 0 |
 | overview and guides | 21 | 19 | 2 | 0 | 0 | 12 |
 | reference | 24 | 12 | 12 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 37 |
+| `tb/` | no | 38 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 34 |
+| `tb/verilator/` | yes | 35 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -115,7 +115,7 @@ Areas follow the directory tree.
 - [hdl](#hdl) (37)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
-- [tb](#tb) (37)
+- [tb](#tb) (38)
 - [tests](#tests) (1)
 
 ### root
