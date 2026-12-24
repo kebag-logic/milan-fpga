@@ -46,7 +46,7 @@ Three details make the result mean something:
 
 - **The name map.** After flattening, a moved register is called `u_child.x`, not `x`, and Yosys cannot pair it with the parent's `x`. The map renames it back. Without the map the same move is not proven; the self-test shows that run.
 - **Black boxes become ports.** Every instance of an untouched module is turned into top-level ports (`expose -evert`). Its outputs feed both sides alike, and its inputs are compared. So the proof covers the child's port map in the parent and the wiring into every other child, not only the moved text.
-- **A planted fault.** After the proof passes, the tool inverts one output inside the moved logic (Yosys `mutate`) and runs the comparison again. That run must be "not proven", over the same cells. A planted fault that is not refused makes the result VACUOUS, exit 1.
+- **A planted fault.** After the proof passes, the tool inverts one output inside the moved logic (Yosys `mutate`) and runs the comparison again. It picks a register's output, or a cell's output when the moved logic has no register. That run must be "not proven", over the same cells. A planted fault that is not refused makes the result VACUOUS, exit 1.
 
 It refuses, before any proof:
 
@@ -57,7 +57,7 @@ It refuses, before any proof:
 
 A status that is neither proven nor clearly not proven is refused too, exit 2, rather than read either way.
 
-Measured on `dev-soft-core`, with a rehearsal that moved the counter-change arbiter into a child: all 36,140 equivalence cells proven in 3 minutes, and the planted fault refused.
+Measured on `dev-soft-core`, with a rehearsal that moved the counter-change arbiter into a child: all 36,140 equivalence cells proven in 2 min 23 s, and the planted fault refused. With `CTRL_SPLIT_P=1`, 34,445 cells are proven in 1 min 28 s.
 The same arbiter with two of its inputs swapped in the parent's port map is not proven, and the two swapped signals are named.
 
 ### What the comparison takes for granted
@@ -114,6 +114,14 @@ The sampling contract: the bench calls `fold_outputs()` after every `eval()` tha
 A bench that opts in prints one line, `output digest <label>: 0x... over <n> samples`, and must exit 0.
 `output_digest.py --compare PARENT_LOG CANDIDATE_LOG` passes only when both logs hold the same labels, every label has a sample, and every digest is equal.
 This covers the parent's wiring on every bench and shape, including outputs no check reads.
+
+Measured on the `milan_dp` bench `ax1x1gptp`, a top with several clocks, with the fold added to its clock routine for the trial (no bench opts in yet).
+That routine runs `eval()` at every quarter period of `i_ps_clk` and steps `axis_clk`, `gtx_clk` and the audio clocks inside it, so the fold samples every domain.
+After one simulated second (400,000,000 samples, about 14 minutes a run):
+
+- the parent printed the same digest twice;
+- the rehearsal move printed the parent's digest;
+- the parent with `o_mac_tx_en` registered one `axis_clk` cycle late printed a different one, and `--compare` refused it.
 
 The hooks live beside `verilator_harness.hpp` rather than in it, because that header has byte-identical copies in the two processor submodules.
 
