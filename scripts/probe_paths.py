@@ -71,8 +71,12 @@ GENERATED = {
     "VexiiRiscv": "the RV32 soft core, written by LiteX when a split-SoC bench builds",
     "RegFileMem": "VexiiRiscv's register file, in the same generated netlist",
 }
-#: A Verilator flattened name: a top, then one or more `__DOT__` steps.
-DOT_NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*?)__DOT__([A-Za-z0-9_]+)")
+#: A Verilator flattened name: a top, then one or more `__DOT__` steps. A
+#: private member carries `__PVT__` before its top.
+DOT_NAME = re.compile(r"\b(?:__PVT__)?([A-Za-z_][A-Za-z0-9_]*?)__DOT__([A-Za-z0-9_]+)")
+#: Scopes whose variables are not members of the module: a function's or a
+#: task's arguments and locals live only while it runs and have no flattened name.
+CALL_SCOPES = ("FUNC", "TASK")
 #: A Verilator configuration line naming one module's variable.
 VLT_VAR = re.compile(r'-module\s+"([^"]+)"\s+-var\s+"([^"]+)"')
 #: A generate-loop index in a flattened name, `g_lane__BRA__2__KET__` for `g_lane[2]`.
@@ -146,6 +150,8 @@ def _fill(scope: Scope, node: dict) -> None:
     """Add everything under `node` to `scope`, descending into named blocks."""
     for child in _children(node):
         kind, name = child.get("type"), child.get("name")
+        if kind in CALL_SCOPES:
+            continue
         if kind == "VAR":
             scope.variables.add(name)
         elif kind == "CELL":
@@ -210,14 +216,13 @@ def resolve(designs: list[Design], module: str, steps: tuple[str, ...]) -> str |
     return None
 
 
-def references(text: str, path: str, tops: set[str]) -> list[Reference]:
-    """Every flattened name under one of `tops`, and every configuration line, in one file's text."""
+def references(text: str, path: str) -> list[Reference]:
+    """Every flattened name, whatever its top, and every configuration line, in one file's text."""
     found = []
     for number, line in enumerate(text.splitlines(), 1):
         for match in DOT_NAME.finditer(line):
-            if match.group(1) in tops:
-                steps = tuple(to_path(match.group(2)).split("."))
-                found.append(Reference(path, number, match.group(0), match.group(1), steps))
+            steps = tuple(to_path(match.group(2)).split("."))
+            found.append(Reference(path, number, match.group(0), match.group(1), steps))
         for match in VLT_VAR.finditer(line):
             found.append(Reference(path, number, match.group(0), match.group(1), (match.group(2),)))
     return found
@@ -309,19 +314,37 @@ def moved_finding(designs: list[Design], ref: Reference, new: str) -> str:
     return f"moved, read {ref.module}__DOT__{to_flat(new)}"
 
 
-def check(designs: list[Design], refs: list[Reference], move: Move, defined: set[str]) -> list[str]:
-    """One finding per reference that names a moved signal, does not resolve, or names no module."""
+def outside(ref: Reference, tops: set[str], known: set[str], defined: set[str]) -> bool:
+    """A reference into a module this run does not check: another bench's top, or a module outside the design.
+
+    A flattened name is checked only under the given tops; under any other
+    module it belongs to another bench. A configuration line is checked when its
+    module is part of the elaboration."""
+    if ref.configuration:
+        return ref.module not in known and ref.module in defined
+    return ref.module not in tops and ref.module in defined | known
+
+
+def check(designs: list[Design], refs: list[Reference], move: Move, defined: set[str],
+          tops: set[str]) -> list[str]:
+    """One finding per reference that names a moved signal, does not resolve, or names no module.
+
+    A flattened name whose top is no module at all (`toop__DOT__x`) is a
+    finding, not a reference to skip: it reads nothing."""
     findings = []
     known = {scope.module for design in designs for scope in design.modules.values()}
     known |= {module for design in designs for module in design.doubles}
     for ref in refs:
         where = f"{ref.path}:{ref.line}: {ref.text}"
         new = move.new_name(ref)
-        if new is not None:
+        if outside(ref, tops, known, defined):
+            continue
+        if not ref.configuration and ref.module not in tops:
+            findings.append(f"{where}: top {ref.module} is no module")
+        elif new is not None:
             findings.append(f"{where}: {moved_finding(designs, ref, new)}")
         elif ref.configuration and ref.module not in known:
-            if ref.module not in defined:
-                findings.append(f"{where}: module {ref.module} does not exist")
+            findings.append(f"{where}: module {ref.module} does not exist")
         elif ref.configuration:
             if not matches_variable(designs, ref):
                 findings.append(f"{where}: module {ref.module} has no such variable")
@@ -370,17 +393,17 @@ def run(args: argparse.Namespace) -> int:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
     tops = set(args.module) | {side.top}
-    refs = [ref for path, text in tracked_texts(args.repo, ROOTS) for ref in references(text, path, tops)]
-    findings = check(designs, refs, move, defined)
+    refs = [ref for path, text in tracked_texts(args.repo, ROOTS) for ref in references(text, path)]
+    findings = check(designs, refs, move, defined, tops)
     if args.rewrite and move.rows:
         print(f"probe_paths: rewrote moved names in {rewrite(args.repo, refs, move, designs)} file(s)")
     for finding in findings:
         print(finding)
     known = {scope.module for design in designs for scope in design.modules.values()}
-    outside = sum(1 for ref in refs if ref.configuration and ref.module not in known and ref.module in defined)
+    skipped = sum(1 for ref in refs if outside(ref, tops, known, defined))
     distinct = len({(ref.module, ref.steps) for ref in refs})
-    print(f"probe_paths: {len(refs)} reference(s) to {distinct} internal name(s), {outside} in modules outside "
-          f"this design, {len(findings)} finding(s)")
+    print(f"probe_paths: {len(refs)} reference(s) to {distinct} internal name(s), {skipped} under other tops or "
+          f"in modules outside this design, {len(findings)} finding(s)")
     return 1 if findings else 0
 
 
@@ -404,7 +427,8 @@ def main() -> int:
     return run(args)
 
 
-#: Two specialisations of `leaf`: only the W=8 one has the block g_wide.
+#: Two specialisations of `leaf`: only the W=8 one has the block g_wide. The
+#: function f's local `ghost` is no member of top.
 FIXTURE = """module leaf #(parameter int W = 4) (input logic clk, output logic [3:0] q);
   logic [3:0] count_r;
   always_ff @(posedge clk) begin : count_step
@@ -424,6 +448,13 @@ module top (input logic clk, output logic [3:0] q, output logic [3:0] p);
     logic lane_w;
     assign lane_w = q[i];
   end
+  function automatic logic [3:0] f(input logic [3:0] arg);
+    logic [3:0] ghost;
+    ghost = arg + 4'd1;
+    return ghost;
+  endfunction
+  logic [3:0] f_w;
+  assign f_w = f(q);
   leaf #(.W(4)) u_a (.clk(clk), .q(q));
   leaf #(.W(8)) u_b (.clk(clk), .q(p));
   always_ff @(posedge clk) seen_r <= q;
@@ -453,7 +484,11 @@ DEFECTS = (
      ("does not resolve",)),
     ("a configuration line naming no variable", ('-var "count_r"', '-var "cnt_r"'), ("no such variable",)),
     ("a configuration line naming no module", ('-module "leaf"', '-module "lef"'), ("module lef does not exist",)),
+    ("a function's local variable", ("top__DOT__seen_r;", "top__DOT__ghost;"), ("top__DOT__ghost", "does not resolve")),
+    ("a misspelt top", ("top__DOT__u_a__DOT__count_r", "toop__DOT__missing"), ("toop__DOT__missing", "no module")),
 )
+#: Astra's bench for the command line: a function local and a misspelt top, both findings.
+GHOST_BENCH = "a = rootp->top__DOT__ghost;\nb = rootp->toop__DOT__missing;\n"
 
 
 def _design(work: Path, name: str, source: str) -> list[Design]:
@@ -466,7 +501,7 @@ def _design(work: Path, name: str, source: str) -> list[Design]:
 def _findings(designs: list[Design], bench: str, map_text: str = "") -> list[str]:
     """The check of one bench text against a fixture design; its findings."""
     move = Move("top", {row.old: row.new for row in proof_name_map.parse(map_text)})
-    return check(designs, references(bench, "bench.cpp", {"top"}), move, {"top", "leaf"})
+    return check(designs, references(bench, "bench.cpp"), move, {"top", "leaf"}, {"top"})
 
 
 def _cli_arm(arms: Arms, work: Path) -> None:
@@ -491,6 +526,22 @@ def _cli_arm(arms: Arms, work: Path) -> None:
                first.stdout + second.stdout)
 
 
+def _cli_ghost_arm(arms: Arms, work: Path) -> None:
+    """The command line on a bench reading a function local and a misspelt top: two findings, exit 1."""
+    repo = work / "ghost"
+    (repo / "tb").mkdir(parents=True)
+    (repo / "tb" / "ghost.cpp").write_text(GHOST_BENCH)
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    result = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--record", str(work / "fixture.record"),
+                             "--repo", str(repo)], capture_output=True, text=True, check=False)
+    expected = ("top__DOT__ghost: does not resolve", "toop__DOT__missing: top toop is no module",
+                "2 reference(s)", "2 finding(s)")
+    arms.check("CLI: a function local and a misspelt top are both findings, exit 1",
+               result.returncode == 1 and all(word in result.stdout for word in expected),
+               f"exit {result.returncode}: {result.stdout}{result.stderr}")
+
+
 def _move_arms(arms: Arms, moved: list[Design]) -> None:
     """A move: each old reference is reported with a new name that exists, and only under the parent."""
     bench = BENCH.replace('"seen_*"', '"seen_r"') + 'public_flat_rd -module "leaf" -var "seen_r"\n'
@@ -506,7 +557,7 @@ def _move_arms(arms: Arms, moved: list[Design]) -> None:
 def selftest(require_tools: bool = False) -> int:
     """Every kind of reference resolves; each planted defect is reported, alone."""
     arms = Arms("probe_paths", require_tools)
-    refs = references(BENCH, "bench.cpp", {"top"})
+    refs = references(BENCH, "bench.cpp")
     arms.check("seven references found, of both kinds", len(refs) == 7, str(refs))
     if not arms.needs("hierarchy arms", "verilator", "git"):
         return arms.report()
@@ -521,6 +572,7 @@ def selftest(require_tools: bool = False) -> int:
         moved = _design(work, "moved", MOVED)
         _move_arms(arms, moved)
         _cli_arm(arms, work)
+        _cli_ghost_arm(arms, work)
     return arms.report()
 
 
