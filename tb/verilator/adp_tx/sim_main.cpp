@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  *
  * Self-checking Verilator harness for adp_tx_arbiter.sv — the 2-input AXIS
- * packet arbiter that merges the ADP advertiser stream with the datapath into
- * the MAC TX stream.
+ * packet arbiter that merges two sources into the MAC TX stream, strict
+ * priority at frame boundaries (#1106).
  *
  * Two sources are offered concurrently (each a queue of multi-beat frames with
  * source-tagged, sequence-encoded data). The sink collects the merged output and
@@ -14,6 +14,8 @@
  *   - each source's frames arrive in order, byte-for-byte, with correct tkeep/tlast
  *   - every offered frame is delivered exactly once
  *   - all of the above holds under toggled m_tready (back-pressure)
+ * then runs the strict-priority cases (strict_priority_cases.hpp) on this
+ * build, whose higher source is s_data (HI_SRC_P = 0, the Makefile's MAIN_HI).
  *
  * Exit 0 = pass, non-zero = fail.
  */
@@ -21,6 +23,7 @@
 #include "Vadp_tx_arbiter.h"
 #include "verilated.h"
 #include "../../common/verilator_harness.hpp"
+#include "strict_priority_cases.hpp"
 #include <cstdio>
 #include <cstdint>
 #include <vector>
@@ -68,6 +71,7 @@ class AdpTxArbiterHarness {
 
         merge_until_every_frame_is_delivered();
         assert_every_offered_frame_arrived_once();
+        adp_tx_prio::StrictPriorityCases<Vadp_tx_arbiter>(dut, checks, fails).run_all();
         return report();
     }
 

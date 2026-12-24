@@ -1,0 +1,182 @@
+# Refactoring proofs
+
+**Level: Developer · Refactoring proof kit · the tools that show a move of RTL changed nothing**
+
+A pull request that only moves RTL claims that the hardware is exactly what it was. An example is moving a block of `hdl/milan/milan_datapath.sv` into a module of its own.
+These tools turn that claim into commands that pass or fail.
+Each one has a self-test that plants a defect and requires the tool to refuse it, because a check that cannot fail proves nothing.
+
+The kit adds no RTL and changes no gate. The pull requests that move logic use it, one module at a time.
+
+Region equivalence and comment-only proofs: P0a-2. The formal proof that a move left the parent the same circuit, and the proof that a comments-only change touched no code, come in the next pull request of the plan. Until it lands, no pull request that moves datapath logic can carry its formal proof.
+
+## Contents
+
+- **[How it works](#how-it-works)** -- What each tool proves, how it reads the design, and what it refuses.
+- **[How to use it on a move](#how-to-use-it-on-a-move)** -- The commands of one move, from the record to the comparison of counts.
+- **[How to modify](#how-to-modify)** -- Where each limit, table and pin lives, and when a change takes effect.
+- **[Impact and check](#impact-and-check)** -- What can break, the self-tests that guard each tool, and how to undo the kit.
+
+## How it works
+
+### The name map
+
+`scripts/proof_name_map.py` reads and writes the map: one row per moved name, the parent's name and then its path in the candidate, both relative to the parent module.
+
+```text
+# KL_ctr_change_arb moved into u_ctr_arb
+pp_ctr_rr_r             u_ctr_arb.pp_ctr_rr_r
+pp_ctr_event_pick.pick  u_ctr_arb.pp_ctr_event_pick.pick
+```
+
+The probe-path check reads it with `--map`. The region-equivalence check of P0a-2 writes it from the move and checks it, so the file is reviewed once and used twice.
+
+### Probes that read internal names
+
+`scripts/probe_paths.py` finds every place a bench or tool reads an internal signal by name and checks that the name still exists.
+It reads Verilator flattened names (`milan_datapath__DOT__pp_ctr_rr_r`) and Verilator configuration lines (`public_flat_rd -module "m" -var "v"`) in every tracked file under `tb/`, `sw/`, `syn/` and `scripts/`.
+Its own examples are left out.
+
+Each reference is walked down the hierarchy that Verilator elaborates (`--json-only`, about three seconds for the datapath). Each parameter specialisation is kept apart, and the walk must end on a variable.
+The arguments and locals of a function or task are not members of the module and are left out, so `top__DOT__ghost` for a function's local `ghost` is a finding.
+A flattened name whose top is no module at all (`toop__DOT__missing`) is a finding too. One under another bench's top is counted apart.
+`--config` adds parameter sets, so a name that exists only in one control placement still resolves.
+A bench test double compiled in place of a design module is listed in `DOUBLES`. A module that a generator writes when a bench builds, such as the LiteX soft core, is listed in `GENERATED` with its reason, and references to it are counted as outside the design.
+`--module` adds a top to check, and a configuration line that names a module no tracked source defines is a finding.
+
+With `--map`, every reference to a moved name under the parent is reported with the name it must become. `--rewrite` changes the flattened names in place.
+The map is relative to the parent, so a signal of the same name in another module is left alone.
+A C++ read of a vanished name fails to compile, but a configuration line or a Python string silently reads nothing; this check catches those.
+
+On `dev-soft-core`, with `--config CTRL_SPLIT_P=1`, it reads 847 references to 411 internal names with no finding; 144 of them are under other benches' tops or outside the design.
+
+### The output digest
+
+`tb/common/proof_hooks.hpp` holds `milan::tb::OutputDigest`, a 64-bit FNV-1a hash of every output of a bench's top.
+`scripts/output_digest.py` reads the PORTS section of `obj_dir/V<top>.h` and writes `fold_outputs()`. That function folds each output and inout in declaration order, then ends the sample.
+It fails closed, exit 2:
+
+- an unpacked-array port is refused, because the header declares it with no direction; pack the array, or digest a wrapper that does;
+- a top with no output is refused, because a digest of nothing is equal for every design;
+- a line of that section the script does not recognise is refused, so a port cannot be left out unnoticed.
+
+The sampling contract: the bench calls `fold_outputs()` after every `eval()` that follows a clock edge, rising and falling, of any clock it drives. So a bench with several clocks samples every domain, and an output that moves only while a clock is low is still seen.
+A bench that opts in prints one line, `output digest <label>: 0x... over <n> samples`, and must exit 0.
+`output_digest.py --compare PARENT_LOG CANDIDATE_LOG` passes only when both logs hold the same labels, every label has a sample, and every digest is equal.
+This covers the parent's wiring on every bench and shape, including outputs no check reads.
+
+Measured on the `milan_dp` bench `ax1x1gptp`, a top with several clocks, with the fold added to its clock routine for the trial (no bench opts in yet).
+That routine runs `eval()` at every quarter period of `i_ps_clk` and steps `axis_clk`, `gtx_clk` and the audio clocks inside it, so the fold samples every domain.
+After one simulated second (400,000,000 samples, about 14 minutes a run):
+
+- the parent printed the same digest twice;
+- the rehearsal move printed the parent's digest;
+- the parent with `o_mac_tx_en` registered one `axis_clk` cycle late printed a different one, and `--compare` refused it.
+
+The hooks live beside `verilator_harness.hpp` rather than in it, because that header has byte-identical copies in the two processor submodules.
+
+### Coverage of the region to move
+
+`scripts/region_coverage.py` lists the points of one file's line range that no bench run reached: lines, branch arms, toggles, and any other kind Verilator writes.
+Every kind is graded unless `--types` narrows the list.
+Most bench Makefiles take their Verilator from `$(VERILATOR)`, so `make VERILATOR="verilator --coverage-line --coverage-toggle"` builds one with coverage.
+Five call `verilator` directly (`i2spb`, `ifg`, `nvm_cosim`, `pcmlpf` and `tcam_csr`); add the two options to their command line instead.
+The bench writes its counters with `milan::tb::write_coverage()`, to `$MILAN_TB_COVERAGE`.
+
+Counts from several runs are summed. Verilator files an `else` arm under the line of its `if`, and a toggle under the line that declares the signal, so give the range from the region's declarations to its last line.
+An arm nobody reaches gets a characterisation check before its region moves.
+
+### Counts against a fresh parent
+
+`scripts/compare_counts.py` accepts only equality between a candidate and its parent, run fresh in the same session.
+A partial or failed run is refused, because two truncated files compare equal.
+
+- `--ledger`: every `POINT` line of `tb/verilator/ctrl_split_boot/plat_ledger.py`. Every line of the log must be one a passing run prints, and the last must be `plat_ledger: PASS (0 finding(s))`. A FINDING, a FAIL summary anywhere, a malformed POINT line or a point missing, repeated or unknown refuses the log. A plan that moves from 65.5 to 66.0 RAMB36 fails here, although its ledger entry allows 66.0.
+- `--plans`: the file `--write-plans <build dir>` prints from a `plat_ledger.py` build. It holds each point's memory plan (banks, bytes, tiles) and the tiles and symbols its ledger entry allows. The log names an entry but not its limit, so a widened entry shows only here. The file must hold exactly the points `plat_ledger.py` builds, each in the shape `--write-plans` writes, with no key named twice.
+- `--util`: the Used column of every row of a Vivado utilization report. Every section of the report's table of contents must be there, every table with rows must reach its closing border, and every Used cell must be a plain count (`1,234` is refused). The rows `Slice LUTs`, `Slice Registers`, `Block RAM Tile`, `RAMB36/FIFO`, `RAMB18` and `DSPs` are required, and `DSP48E1` must repeat the DSP count. A block RAM or DSP difference is marked VETO.
+- `--yosys`: the cell count and the count of every primitive cell type in Yosys `stat -json`. A submodule instance is not a primitive and is left out, since a move adds one. The primitive counts must add up to the total, and an empty report is refused.
+
+### Size limits
+
+`scripts/hdl_size_ratchet.py` holds the simplification's limits for hand-written RTL under `hdl/`:
+
+- 600 lines a file;
+- 100 lines a procedural block;
+- nesting 4 deep, as `scripts/measure_control_flow.py` counts it;
+- 60 ports a module;
+- 40 banner lines before `module`;
+- a name on every procedural block.
+
+Today's breaks are recorded in `scripts/hdl_size.budget`, each where it is: per file, per named block and per module. So one oversized block can neither grow nor hand its allowance to another.
+A number there may only go down, and a number above what is measured is stale and fails too. A file the measurer cannot parse fails, rather than counting lower.
+`--move` carries a verbatim moved block's entry to its new place, the reviewed way to move debt. `--base REV` refuses a raised number, or an entry added without a reason, since REV. A REV that does not resolve is refused, exit 2.
+`--write-budget` lowers a stale number and refuses growth; the two are kept apart, so a block called `stale_flag` that grew still fails. An unnamed block is told apart from a named one by the measurer's own label, so a block named `line_count` keeps its name.
+
+### Tools for levels E2 and E3
+
+`Containerfile.dev` installs SymbiYosys and eqy at the tag of the pinned Yosys release (`v0.66`), each checked against its commit, and the `z3` solver.
+eqy compares a region with a memory kept as a matched black box (E2); SymbiYosys proves a rewritten block by induction (E3).
+Arch's Yosys ships no `yosys-abc`, so use the `smtbmc z3` engine in the image.
+
+The base image is pinned by its manifest digest, and its packages come from one dated snapshot of the Arch package archive (`ARCH_SNAPSHOT`), not from the live mirrors.
+The build then checks Yosys, Verilator, z3, python-click and sv2v against recorded versions, each compared as a whole string, and stops on a mismatch.
+The sv2v release archive is checked against its SHA-256.
+
+## How to use it on a move
+
+In the candidate checkout, write its record, then check every probe against it with the reviewed name map and hold the size limits:
+
+```sh
+syn/yosys/run.sh --emit milan_datapath > ../candidate.record
+python3 scripts/probe_paths.py --record ../candidate.record --config CTRL_SPLIT_P=1 --map ../ctr_arb.map
+python3 scripts/hdl_size_ratchet.py --base origin/dev-soft-core
+```
+
+For the counts, run each producer in both checkouts, then compare:
+
+```sh
+python3 tb/verilator/ctrl_split_boot/plat_ledger.py --build-dir ../parent/ledger > ../parent/ledger.log
+python3 scripts/compare_counts.py --write-plans ../parent/ledger > ../parent/plans.json
+syn/yosys/run.sh --top milan_datapath --cache ../parent/ystat     # a new, empty directory
+python3 scripts/compare_counts.py --ledger ../parent/ledger.log ../candidate/ledger.log \
+    --plans ../parent/plans.json ../candidate/plans.json \
+    --yosys ../parent/ystat/*/stat.json ../candidate/ystat/*/stat.json \
+    --util ../parent/util_8x8.rpt ../candidate/util_8x8.rpt
+```
+
+`syn/yosys/run.sh` deletes its working directory when it ends. With `--cache` it first stores each passing top's `stat.json`, and a new, empty directory has nothing to hit, so the result is fresh.
+
+Commit the reviewed map with the pull request.
+Run heavy jobs on the CPUs you were given, for example under `taskset -c 48-95 nice -n 10`.
+
+## How to modify
+
+- **Required utilization rows.** `REQUIRED_ROWS` in `compare_counts.py`, by section. A report from another Vivado format needs its own rows there and a self-test fixture.
+- **Limits.** The constants at the head of `hdl_size_ratchet.py`. A raised limit takes effect at once for every file; a raised budget line needs a reason after `#` and a reviewer.
+- **Budget after a move.** `python3 scripts/hdl_size_ratchet.py --write-budget` records lower numbers and refuses to raise one. Add `--move FILE:BLOCK=FILE:BLOCK` for a block that moved verbatim.
+- **A new reader of internal names.** `probe_paths.py` searches `ROOTS`; add a directory there. A new bench test double goes in `DOUBLES`, a generated module in `GENERATED` with its reason.
+- **A new kind of count.** Add a reader to `KINDS` in `compare_counts.py` with its self-test arm.
+- **Tool pins.** `SBY_COMMIT` and `EQY_COMMIT` in `Containerfile.dev` follow `YOSYS_VERSION`. To move the package snapshot, change `ARCH_SNAPSHOT` and the four versions together, rebuild, and run the self-tests inside the image.
+
+## Impact and check
+
+The kit changes no RTL, no generated file, no source list and no existing gate, so it cannot change a build.
+The dev image now takes its packages from a dated snapshot; its default command and contents are otherwise unchanged.
+The kit's risk is a tool that passes when it should not. Each self-test plants that case:
+
+```sh
+python3 scripts/proof_selftest.py --require-tools
+```
+
+That command runs all five self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
+No CI job runs it yet; until one does, a pull request that uses the kit runs it locally, and its review checks the output.
+
+| Tool | Planted defects it must refuse |
+|---|---|
+| `probe_paths.py` | a misspelt name; a misspelt top; a function's local variable; a path spliced across two specialisations; a path ending on an instance or a block; a configuration line naming no variable or a misspelt module; a moved name; a rewrite to a missing destination |
+| `output_digest.py` | an event one clock edge early; a pulse seen only after a falling edge; the last element of a packed array; the high word of a wide port; an unpacked-array port; input-only and output-only array tops; a port line in an unknown form; a top with no output; a bench that fails after printing; logs that differ, lack a label or have no sample |
+| `region_coverage.py` | an `else` arm never taken, from a real coverage bench beside a reached line; a kind it does not know; a bench that exits 3 after writing; an empty region; a malformed file |
+| `compare_counts.py` | 65.5 to 66.0 RAMB36; a widened ledger entry; a missing, repeated, unknown or failed point; a FAIL summary or FINDING line anywhere; a malformed POINT line; empty or malformed plans, a key named twice; one LUT, CARRY4, RAMB18 or DSP; half a block RAM tile; a repeated row, a missing section or required row, a table cut inside its last section, a malformed Used cell; one Yosys cell, an AND swapped for an OR at the same total, an empty report |
+| `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line |
+
+Reverting the pull request that added the kit removes it completely.
