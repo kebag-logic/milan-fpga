@@ -100,7 +100,9 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: image and skip any other as an unsupported platform, still exiting 0.
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
-REQUIRED_ACT_BUILD = "0.2.89+milan-ci5"
+#: ci6 adds run-to-completion (MILAN_CI_RUN_TO_COMPLETION=1) to ci5's dispatcher;
+#: without that variable it schedules and cancels exactly as ci5 did.
+REQUIRED_ACT_BUILD = "0.2.89+milan-ci6"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
@@ -761,6 +763,8 @@ class LaunchOptions:
     dry_run: bool
     slot: ReplaySlot = ReplaySlot(0)
     evidence_directory: pathlib.Path | None = None
+    #: Let every job run when one fails (--run-to-completion); default: the first failure cancels the run.
+    run_to_completion: bool = False
 
 
 @dataclass(frozen=True)
@@ -4908,8 +4912,15 @@ def build_act_command(
     layout: RunLayout,
     artifact_port: int,
     boundary: DockerBoundary,
+    *,
+    run_to_completion: bool = False,
 ) -> list[str]:
-    """The exact act command line for `workflow` inside `boundary`; an unfit boundary or port is a Refusal."""
+    """The exact act command line for `workflow` inside `boundary`; an unfit boundary or port is a Refusal.
+
+    `run_to_completion` asks the pinned dispatcher to keep scheduling after a
+    failed job (MILAN_CI_RUN_TO_COMPLETION=1); without it the command is
+    unchanged and the first failure cancels the run.
+    """
     if not 1 <= artifact_port <= 65535:
         raise Refusal(f"invalid artifact-server port: {artifact_port}")
     if not boundary.toolcache_owned:
@@ -4975,6 +4986,7 @@ def build_act_command(
         str(min(geometry.jobs, len(BOOKED_CPU_RANGES.get()))),
         "--env", "MILAN_CI_CPU_RANGES=" + ",".join(BOOKED_CPU_RANGES.get()),
         "--env", "MILAN_CI_FALLBACK_CPUS=" + str(geometry.fallback_cpus),
+        *(("--env", "MILAN_CI_RUN_TO_COMPLETION=1") if run_to_completion else ()),
         "--container-options",
         f"--label={DOCKER_OWNER_LABEL}={boundary.token} "
         f"--memory={geometry.container_memory} --memory-swap={geometry.container_memory}",
@@ -5857,6 +5869,7 @@ class WorkflowPlan:
     dry_run: bool
     cpu_ranges: tuple[str, ...] = ()
     evidence_directory: pathlib.Path | None = None
+    run_to_completion: bool = False
     #: The replay slot's meter (replay_slot); None for slot 0.
     slot_memory: Callable[[], SlotMemory | None] = lambda: None
 
@@ -5885,9 +5898,11 @@ class ReplayEvents:
     path: pathlib.Path
     first_failure: str | None = None
     outcomes: dict[str, str] = field(default_factory=dict)
+    #: When true, a failed job is recorded and the replay goes on (the dispatcher does not cancel either).
+    run_to_completion: bool = False
 
     def observe(self, line: str) -> None:
-        """Record structured step/job results and interrupt on the first failed job."""
+        """Record structured step/job results and interrupt on the first failed job, unless running to completion."""
         print(line, end="", flush=True)
         try:
             value = json.loads(line)
@@ -5913,8 +5928,10 @@ class ReplayEvents:
         if "jobResult" in row:
             self.outcomes[row["job"]] = row["jobResult"]
             if row["jobResult"] not in ("success", "skipped"):
-                self.first_failure = row["job"]
-                raise JobFailed("first failed job: " + row["job"])
+                if self.first_failure is None:
+                    self.first_failure = row["job"]
+                if not self.run_to_completion:
+                    raise JobFailed("first failed job: " + row["job"])
 
 
 def workflow_selection(layout: RunLayout, workflows: Sequence[str]) -> pathlib.Path:
@@ -6025,7 +6042,8 @@ def execute_workflows(
         verify_workflow_selection(layout, plan.workflows, selection)
 
     inspect_docker_boundary(boundary, context=context)
-    command = build_act_command(plan.prefix, plan.workflows[0], layout, allocate_tcp_port(), boundary)
+    command = build_act_command(plan.prefix, plan.workflows[0], layout, allocate_tcp_port(), boundary,
+                                run_to_completion=plan.run_to_completion)
     command[command.index("--workflows") + 1] = str(selection)
     artifacts = layout.artifacts / "combined"
     artifacts.mkdir()
@@ -6037,7 +6055,9 @@ def execute_workflows(
         print(f"act-ci: combined {','.join(plan.workflows)}: {shlex.join(command)}")
         return RC_OK
     print(f"act-ci: running {','.join(plan.workflows)} together at {run.pr.head_sha}", flush=True)
-    events = ReplayEvents(layout.temporary / "act-execution.jsonl")
+    events = ReplayEvents(layout.temporary / "act-execution.jsonl", run_to_completion=plan.run_to_completion)
+    if plan.run_to_completion:
+        print("act-ci: run to completion: a failed job cancels no other job", flush=True)
 
     def observed_process(argv: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[object]:
         """Observe the real scheduler stream inside the existing process-group boundary."""
@@ -6055,7 +6075,7 @@ def execute_workflows(
             print("act-ci: " + str(exc) + "; cancelling the complete replay", file=sys.stderr)
             result = RC_FAILED
     report_job_cpu_ranges("combined", moved)
-    if moved.problems:
+    if moved.problems or events.first_failure is not None:
         result = RC_FAILED
     if plan.evidence_directory is not None:
         (plan.evidence_directory / "cpu-placements.json").write_text(json.dumps(
@@ -6149,6 +6169,7 @@ def run_validation(
                 dry_run=dry_run,
                 cpu_ranges=cpu_ranges,
                 evidence_directory=launch.evidence_directory,
+                run_to_completion=launch.run_to_completion,
                 slot_memory=slot_memory,
             )
             with temporary_docker_boundary(
@@ -7975,6 +7996,21 @@ def selftest_act_command(tally: SelftestTally, docker: DockerFixture) -> None:
         and command[command.index("--action-cache-path") + 1]
         == str(first.action_cache),
     )
+
+
+def selftest_run_to_completion_command(tally: SelftestTally, docker: DockerFixture) -> None:
+    """Arms: only --run-to-completion asks the dispatcher not to cancel; the default command is unchanged."""
+    default = build_act_command(["act"], "rtl-full", docker.layout, docker.port, docker.boundary)
+    complete = build_act_command(["act"], "rtl-full", docker.layout, docker.port, docker.boundary,
+                                 run_to_completion=True)
+    marker = ["--env", "MILAN_CI_RUN_TO_COMPLETION=1"]
+    tally.check("the default command carries no run-to-completion request",
+                not any("MILAN_CI_RUN_TO_COMPLETION" in word for word in default))
+    at = complete.index(marker[1]) - 1 if marker[1] in complete else -1
+    tally.check("--run-to-completion adds exactly one dispatcher variable and changes nothing else",
+                at >= 0 and complete[at:at + 2] == marker
+                and complete[:at] + complete[at + 2:] == default
+                and sum(word == marker[1] for word in complete) == 1)
 
 
 def selftest_container_cpu_bound(tally: SelftestTally, docker: DockerFixture) -> None:
@@ -12275,7 +12311,9 @@ def selftest_act_version(tally: SelftestTally) -> None:
         parse_act_version("act version 0.2.89") == SUPPORTED_ACT_VERSION,
     )
     require_supported_act_version(SUPPORTED_ACT_VERSION)
-    require_supported_act_build("act version 0.2.89+milan-ci5")
+    require_supported_act_build("act version 0.2.89+milan-ci6")
+    tally.refused("the ci5 dispatcher, which ignores run-to-completion and cancels, cannot satisfy the pin",
+                  lambda: require_supported_act_build("act version 0.2.89+milan-ci5"))
     tally.refused("the upstream dispatcher cannot claim atomic fail-fast admission",
                   lambda: require_supported_act_build("act version 0.2.89"))
     tally.refused("a different scheduling patch cannot satisfy the runtime pin",
@@ -15772,6 +15810,7 @@ def selftest_run_directory_stages(
             selftest_runner_platforms(tally, docker)
             selftest_combined_execution(tally, docker)
             selftest_container_cpu_bound(tally, docker)
+            selftest_run_to_completion_command(tally, docker)
             selftest_job_cpu_ranges(tally)
             selftest_job_geometry(tally, docker)
             selftest_job_cpu_record(tally, docker)
@@ -15917,6 +15956,23 @@ def selftest_combined_execution(tally: SelftestTally, docker: DockerFixture) -> 
     tally.check("the first failed job is retained before interrupting and reaping the execution group",
                 caught and events.first_failure == "elaborate/elaborate" and len(recorded) == 3
                 and recorded[-1]["jobResult"] == "failure")
+    complete = ReplayEvents(layout.temporary / "complete.jsonl", run_to_completion=True)
+    second = {**row, "job": "rtl-full/shard 7", "jobResult": "failure"}
+    program = ("import json; print(" + repr(json.dumps(failing)) + ", flush=True); print("
+               + repr(json.dumps(second)) + ", flush=True); print(" + repr(json.dumps(row)) + ", flush=True)")
+    interrupted = False
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            finished = run_act_process([sys.executable, "-c", program], context=context,
+                                       seams=ProcessSeams(observe=complete.observe))
+        except JobFailed:
+            interrupted = True
+    tally.check("run to completion: a failed job interrupts nothing, every later result is recorded, "
+                "and the first failure stays the named one",
+                not interrupted and finished.returncode == 0
+                and complete.first_failure == "elaborate/elaborate"
+                and complete.outcomes == {"elaborate/elaborate": "failure", "rtl-full/shard 7": "failure",
+                                          "docs/check": "success"})
 
 
 def selftest_evidence_boundary(tally: SelftestTally, root: pathlib.Path) -> None:
@@ -17671,6 +17727,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="materialize and print exact act commands without running them",
     )
     parser.add_argument(
+        "--run-to-completion",
+        action="store_true",
+        help="run every job even after one fails, so the run reports every failing job "
+             "(default: the first failed job cancels the run)",
+    )
+    parser.add_argument(
         "--selftest",
         action="store_true",
         help="run offline negative and construction tests",
@@ -17727,6 +17789,7 @@ def main(argv: Sequence[str]) -> int:
             args.pr is not None
             or args.workflow
             or args.dry_run
+            or args.run_to_completion
             or args.trusted_install_sha256
             or args.interrupt_selftest
             or args.boundary_selftest
@@ -17753,6 +17816,7 @@ def main(argv: Sequence[str]) -> int:
             args.pr is not None
             or args.workflow
             or args.dry_run
+            or args.run_to_completion
             or args.trusted_install_sha256
             or args.repo is not None
             or args.worktree is not None
@@ -17788,7 +17852,8 @@ def main(argv: Sequence[str]) -> int:
             candidate_worktree,
             launch=LaunchOptions(act_binary, args.sudo, args.dry_run, slot,
                                  None if args.dry_run else prepare_evidence_directory(
-                                     args.evidence_directory, candidate_worktree)),
+                                     args.evidence_directory, candidate_worktree),
+                                 run_to_completion=args.run_to_completion),
         )
 
     try:

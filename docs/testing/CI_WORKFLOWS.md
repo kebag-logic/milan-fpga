@@ -2609,7 +2609,7 @@ They refuse zero CPUs and prove nested build budgets do not exceed the range.
 One scheduler serves every selected, byte-identical workflow file.
 The job geometry's job count, `--jobs`, bounds admissions across workflows and
 nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci5`.
+The pinned dispatcher is `0.2.89+milan-ci6`.
 Vanilla dispatchers lack this combined admission and placement contract.
 Each job waits only for its declared dependencies and a free range.
 An unrelated job in an earlier plan stage cannot hold it back.
@@ -2622,6 +2622,22 @@ Missing, insufficient and too-small ranges are independently refused.
 The first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
+
+`--run-to-completion` is for a batched full run, where one red shard must not
+hide the others. The runner then passes `MILAN_CI_RUN_TO_COMPLETION=1` to the
+dispatcher. In that mode a failed job cancels nothing: the admission gate,
+each matrix and the dependency scheduler keep admitting jobs. A dependent of
+a failed job is still released, so act's own `if:` records it as skipped, as
+GitHub does. `always()` aggregates still run. The runner records every
+result, names the first failure, and exits 1. That is three changes in ci6
+over ci5, at the three places ci5 cancelled. Without the variable, ci6
+schedules and cancels exactly as ci5 did. The recipe's controls run the
+default-mode controls unchanged, and new controls run the same flat and
+nested matrices under run-to-completion. In those, all 40 jobs finish, at most
+four at once, none sees a cancelled context, and the planted failure is still
+the result. The in-workflow cancellation job is already a no-op under act. Two
+builds from the recipe produce the same binary: `binary_sha256`
+`0d5adaa970fb61dd776f72019ee03524de89f945282ec462f3fe0c7ba1589889`.
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).

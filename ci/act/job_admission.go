@@ -19,13 +19,29 @@ func RecordedJobExecutor(executor Executor) Executor {
 	}
 }
 
+type runToCompletionKey struct{}
+
+// WithRunToCompletion marks a plan whose failures stop nothing else: every job
+// is still admitted and run, and the first failure is still returned at the end.
+// Batched full runs use it so one red job does not hide every other red job.
+func WithRunToCompletion(ctx context.Context) context.Context {
+	return context.WithValue(ctx, runToCompletionKey{}, true)
+}
+
+// RunsToCompletion reports whether ctx carries WithRunToCompletion.
+func RunsToCompletion(ctx context.Context) bool {
+	complete, _ := ctx.Value(runToCompletionKey{}).(bool)
+	return complete
+}
+
 // JobAdmission shares one physical-container limit across nested job matrices.
 type JobAdmission struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	slots   chan string
-	lock    sync.Mutex
-	failure error
+	ctx      context.Context
+	cancel   context.CancelFunc
+	slots    chan string
+	lock     sync.Mutex
+	failure  error
+	complete bool
 }
 
 func NewJobAdmission(ctx context.Context, limit int) *JobAdmission {
@@ -33,7 +49,8 @@ func NewJobAdmission(ctx context.Context, limit int) *JobAdmission {
 		limit = 1
 	}
 	child, cancel := context.WithCancel(ctx)
-	gate := &JobAdmission{ctx: child, cancel: cancel, slots: make(chan string, limit)}
+	gate := &JobAdmission{ctx: child, cancel: cancel, slots: make(chan string, limit),
+		complete: RunsToCompletion(ctx)}
 	for i := 0; i < limit; i++ {
 		gate.slots <- ""
 	}
@@ -79,6 +96,10 @@ func (gate *JobAdmission) Wrap(executor Executor) Executor {
 		}
 		gate.lock.Unlock()
 		err := executor(context.WithValue(ctx, jobCPUKey{}, cpus))
+		if gate.complete {
+			// A failed leg ends only itself; the next leg takes the freed slot.
+			return err
+		}
 		gate.lock.Lock()
 		defer gate.lock.Unlock()
 		if err != nil && gate.failure == nil {

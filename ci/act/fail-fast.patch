@@ -8,13 +8,15 @@
  	"errors"
  	"fmt"
  
-@@ -131,6 +132,49 @@
+@@ -131,6 +132,53 @@
  	}
  }
  
 +// NewFailFastParallelExecutor stops scheduling after the first failed job and joins cleanup.
++// Under WithRunToCompletion it schedules every job and still returns the first failure.
 +func NewFailFastParallelExecutor(parallel int, executors ...Executor) Executor {
 +	return func(parent context.Context) error {
++		complete := RunsToCompletion(parent)
 +		ctx, cancel := context.WithCancel(parent)
 +		defer cancel()
 +		if parallel < 1 {
@@ -30,7 +32,7 @@
 +				defer workers.Done()
 +				for {
 +					lock.Lock()
-+					if firstErr != nil || ctx.Err() != nil || next == len(executors) {
++					if (firstErr != nil && !complete) || ctx.Err() != nil || next == len(executors) {
 +						lock.Unlock()
 +						return
 +					}
@@ -41,7 +43,9 @@
 +					lock.Lock()
 +					if err != nil && firstErr == nil {
 +						firstErr = err
-+						cancel()
++						if !complete {
++							cancel()
++						}
 +					}
 +					lock.Unlock()
 +				}
@@ -60,7 +64,7 @@
  		return exec(WithLogger(ctx, Logger(ctx).WithField(name, value)))
 --- a/pkg/runner/runner.go
 +++ b/pkg/runner/runner.go
-@@ -120,17 +120,20 @@
+@@ -120,17 +120,23 @@
  
  // NewPlanExecutor ...
  func (runner *runnerImpl) NewPlanExecutor(plan *model.Plan) common.Executor {
@@ -74,6 +78,9 @@
 -		stagePipeline = append(stagePipeline, func(ctx context.Context) error {
 -			pipeline := make([]common.Executor, 0)
 +	return func(ctx context.Context) error {
++		if runner.config.Env["MILAN_CI_RUN_TO_COMPLETION"] == "1" {
++			ctx = common.WithRunToCompletion(ctx)
++		}
 +		admission, err := common.NewCPUJobAdmission(ctx, runner.config.GetConcurrentJobs(),
 +			runner.config.Env["MILAN_CI_CPU_RANGES"], runner.config.Env["MILAN_CI_FALLBACK_CPUS"])
 +		if err != nil { return err }
@@ -91,7 +98,7 @@
  				stageExecutor := make([]common.Executor, 0)
  				job := run.Job()
  				log.Debugf("Job.Name: %v", job.Name)
-@@ -193,29 +196,23 @@
+@@ -193,29 +199,23 @@
  					if len(matrixes) > 1 {
  						rc.Name = fmt.Sprintf("%s-%d", rc.Name, i+1)
  					}
