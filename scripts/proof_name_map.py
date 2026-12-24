@@ -108,20 +108,42 @@ class Names:
 def findings(rows: list[Row], derived: list[Row], names: Names) -> list[str]:
     """Why a reviewed map cannot be used; empty when it can.
 
-    A reviewed map may add rows for names the move changed, but it may not drop
-    a row the move derives by prefix: a dropped row leaves its signal unpaired
-    and its comparison silently lost. Every row must name a signal on each side,
-    move it into the instance, and leave the top's ports alone, because ports
-    are compared as they are and never renamed."""
-    given = {row.old for row in rows}
-    problems = [f"omits {row.old} -> {row.new}, which the move derives" for row in derived if row.old not in given]
+    Both columns are checked. Every pair the move derives by prefix must be in
+    the map exactly: a dropped row leaves its signal unpaired, and a row that
+    sends a derived name elsewhere pairs it with a different signal that may
+    compute something else. A row the move does not derive is allowed only for
+    a name that is gone from the candidate, sent to a name inside the instance
+    that no derived row uses. No row may rename a top port, because ports are
+    compared as they are."""
+    given = {row.old: row.new for row in rows}
+    derived_new = {row.new for row in derived}
+    problems = []
+    for row in derived:
+        if row.old not in given:
+            problems.append(f"omits {row.old} -> {row.new}, which the move derives")
+        elif given[row.old] != row.new:
+            problems.append(f"pairs {row.old} with {given[row.old]}, but the move derives {row.new}")
+    derived_old = {row.old for row in derived}
     for row in rows:
-        if row.old in names.ports:
-            problems.append(f"{row.old} is a top port: ports are compared, never renamed")
-        if row.old not in names.old:
-            problems.append(f"{row.old} is not a name in the parent")
-        if row.new not in names.new:
-            problems.append(f"{row.new} is not a name in the candidate")
-        if not row.new.startswith(names.instance + "."):
-            problems.append(f"{row.new} is not inside {names.instance}")
+        problems += _row_findings(row, names)
+        if row.old in derived_old:
+            continue
+        if row.old in names.new:
+            problems.append(f"{row.old} -> {row.new} is not derived, and {row.old} still exists in the candidate")
+        if row.new in derived_new:
+            problems.append(f"{row.new} is already the destination of a derived row")
+    return problems
+
+
+def _row_findings(row: Row, names: Names) -> list[str]:
+    """What is wrong with one row on its own: a port, or a name missing from its side or outside the instance."""
+    problems = []
+    if row.old in names.ports:
+        problems.append(f"{row.old} is a top port: ports are compared, never renamed")
+    if row.old not in names.old:
+        problems.append(f"{row.old} is not a name in the parent")
+    if row.new not in names.new:
+        problems.append(f"{row.new} is not a name in the candidate")
+    if not row.new.startswith(names.instance + "."):
+        problems.append(f"{row.new} is not inside {names.instance}")
     return problems
