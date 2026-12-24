@@ -241,14 +241,16 @@ BOARDS = {
     ),
 }
 
-#: The FPGA part a board carries, and the hard application processor beside
-#: its fabric: None for a PL-only part, the processor for an SoC FPGA. On an
-#: SoC FPGA that processor is the image's one control host, so the image may
-#: not instantiate a soft core (NFR-SCOUT-02; check_control_hosts). Closed on
-#: purpose: a part missing here is refused, so a new SoC FPGA cannot pass as
-#: PL-only by omission.
+#: Each FPGA part a board can carry, and the hard application processor
+#: beside its fabric: None for a PL-only part, the processor for an SoC FPGA.
+#: On an SoC FPGA that processor is the image's one control host, and the
+#: image instantiates no soft-core CPU (NFR-SCOUT-02; check_control_hosts).
+#: Closed on purpose: a part missing here is refused, so a new SoC FPGA cannot
+#: pass as PL-only by omission. Gate 43 holds milan_soc.py's --board and
+#: --fpga-part choices to BOARDS and this table.
 FPGA_PARTS = {
     "xc7a100t": None,           # Artix-7: the AX7101 and the Arty A7-100
+    "xc7a200t": None,           # Artix-7: the AX7101's FBG484 variant (--fpga-part, #911)
     "xc7z020": "Cortex-A9",     # Zynq-7020: no board here builds it yet
 }
 
@@ -4875,6 +4877,10 @@ def _load_soc(cfg, cons):
             raise ConfigError(
                 f"baremetal clock: milan_clk_hz must be {BAREMETAL_CLK_HZ} Hz "
                 "(docs/integration/BAREMETAL_FIRMWARE.md build contract)")
+        # bool is an int and 1.0 == 1, so either would pass the one-hart
+        # check and then break the control-host inventory's hart list
+        if type(soc["cpu_count"]) is not int:
+            raise ConfigError(f"soc.cpu_count must be an integer, not {soc['cpu_count']!r}")
         if soc["cpu"] != "vexiiriscv" or soc["xlen"] != 32 or soc["cpu_count"] != 1:
             raise ConfigError("baremetal SoC requires VexiiRiscv RV32 and one hart")
         if cons["l2_bytes"] != 0 or soc["scala_args"]:
@@ -4884,35 +4890,43 @@ def _load_soc(cfg, cons):
     return soc
 
 
-def control_hosts(target: str, soc: dict[str, Any]) -> list[str]:
-    """The control hosts an FPGA image carries: the hard application
-    processor of an SoC FPGA part, then each soft-core hart the SoC
-    elaborates. A part outside FPGA_PARTS is refused, never guessed."""
+def hard_host(target: str) -> str | None:
+    """The hard application processor of the board's part, None on a PL-only
+    part. A part outside FPGA_PARTS is refused, never guessed."""
     part = BOARDS[target]["part"]
     if part not in FPGA_PARTS:
         raise ConfigError(
             f"board.target '{target}': part '{part}' is not in FPGA_PARTS, "
             f"so the builder cannot tell whether it is an SoC FPGA "
             f"(NFR-SCOUT-02); add the part with its hard processor or None")
-    hard = FPGA_PARTS[part]
-    soft = [f"{soc['cpu']} hart {n}" for n in range(soc["cpu_count"])]
-    return ([f"{hard} ({part})"] if hard else []) + soft
+    return FPGA_PARTS[part]
+
+
+def soft_cores(soc: dict[str, Any]) -> list[str]:
+    """Each soft-core hart the SoC elaborates."""
+    return [f"{soc['cpu']} hart {n}" for n in range(soc["cpu_count"])]
+
+
+def control_hosts(target: str, soc: dict[str, Any]) -> list[str]:
+    """The control hosts an FPGA image carries: the hard application
+    processor of an SoC FPGA part, then each soft-core hart."""
+    hard = hard_host(target)
+    return ([f"{hard} ({BOARDS[target]['part']})"] if hard else []) + soft_cores(soc)
 
 
 def check_control_hosts(target: str, soc: dict[str, Any]) -> list[str]:
     """NFR-SCOUT-02's host inventory, returned when it holds. On an SoC FPGA
-    the hard processor is the one control host, so a soft core beside it is
-    refused. Every FPGA image this builder makes elaborates one soft core
-    (_load_soc), so it builds no SoC FPGA image yet: this check makes that a
-    refusal rather than an image with two hosts."""
-    hosts = control_hosts(target, soc)
-    hard = FPGA_PARTS[BOARDS[target]["part"]]
-    if hard and soc["cpu_count"]:
+    the hard processor is the image's one control host and the image
+    instantiates no soft-core CPU. Every FPGA image this builder makes
+    elaborates one soft core (_load_soc), so it builds no SoC FPGA image yet:
+    this check makes that a refusal rather than an image with two hosts."""
+    hard, soft = hard_host(target), soft_cores(soc)
+    if hard and soft:
         raise ConfigError(
-            f"board.target '{target}' is an SoC FPGA whose control host is "
-            f"its hard {hard}; this config also elaborates {hosts[1:]}, and "
-            f"no SoC FPGA image may instantiate a soft core (NFR-SCOUT-02)")
-    return hosts
+            f"board.target '{target}' is an SoC FPGA whose hard {hard} is the "
+            f"image's one control host; this config also elaborates {soft}, "
+            f"and the image instantiates no soft-core CPU (NFR-SCOUT-02)")
+    return control_hosts(target, soc)
 
 
 #: control.placement (#665): who runs ADP, ACMP, AECP, MAAP and SRP.
