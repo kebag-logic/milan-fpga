@@ -27,11 +27,20 @@ revision and in the working tree and compared twice; both must agree.
    and defines of a build record. This catches what the source bytes hide:
    removing a comment line moves every later `__LINE__`. Trailing white space
    and blank lines of the output are dropped, then the lines must be equal.
+3. Line numbers. The preprocessor shows only the branches active for
+   Verilator, so a `__LINE__` under `ifndef VERILATOR` stays hidden from layer
+   2 although synthesis reads it. When removing comments moves code to another
+   line, the change is refused if `__LINE__` appears anywhere it could be read
+   from: either version of the file, every HDL file git lists, every file under
+   the record's include directories or the file's own directory, the record's
+   sources and its defines. No HDL in the tree uses it, so a real comment change
+   passes; one that does needs a netlist comparison instead.
 
 The tool fails closed. A file the preprocessor cannot read (an unterminated
 string, a missing include), or one that still uses a macro it could not expand,
 is refused, because its meaning depends on text this tool did not see. A file
-added or deleted is a difference.
+added or deleted is a difference. Paths come from `git diff -z`, so a file with
+a non-ASCII name is compared and not skipped.
 
 Usage:
 
@@ -41,8 +50,8 @@ Usage:
     python3 scripts/comment_only_diff.py --selftest
 
 Exit 0 = no code changed; 1 = a code change, an added or a deleted file;
-2 = refused: git, the preprocessor or a file read failed, or a macro was left
-unexpanded.
+2 = refused: git, the preprocessor or a file read failed, a macro was left
+unexpanded, or code moved line where `__LINE__` could read it.
 """
 
 from __future__ import annotations
@@ -84,6 +93,9 @@ _WHITE = " \t\r\f\v\n"
 _REMOVED_RUN = re.compile(r"[ \t]*\x00[ \t\x00]*")
 _STRING_OR_ESCAPED = re.compile(r'"(?:\\.|[^"\\\n])*"|\\\S+')
 _MACRO_USE = re.compile(r"`([A-Za-z_][A-Za-z0-9_$]*)")
+_HDL_SUFFIXES = (".sv", ".svh", ".v", ".vh")
+#: Searched as bytes and in comments too: a stricter search can only refuse more.
+_LINE_MACRO = b"__LINE__"
 
 
 class Refused(Exception):
@@ -229,13 +241,18 @@ class Settings:
 
     incdirs: tuple[str, ...] = ()
     defines: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
 
 
 def read_settings(path: Path) -> Settings:
-    """The incdir= and define= lines of a `run.sh --emit` record."""
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return Settings(tuple(line[7:] for line in lines if line.startswith("incdir=")),
-                    tuple(line[7:] for line in lines if line.startswith("define=")))
+    """The incdir=, define=, src= and derived= lines of a `run.sh --emit` record."""
+    pairs = [line.partition("=")[::2] for line in path.read_text(encoding="utf-8").splitlines()]
+
+    def values(*keys: str) -> tuple[str, ...]:
+        """The values of the record lines with one of these keys, in order."""
+        return tuple(value for key, value in pairs if key in keys)
+
+    return Settings(values("incdir"), values("define"), values("src", "derived"))
 
 
 def _unexpanded(lines: list[str]) -> list[str]:
@@ -279,6 +296,70 @@ def preprocess_both(base: str, current: str, path: str, repo: Path, settings: Se
         return before, _preprocess(source, repo_dir, settings)
 
 
+def line_shift(base_text: str, current_text: str) -> tuple[int, int] | None:
+    """The first code line that removing comments moved, as (base line, current line), or None.
+
+    Called once the bytes are equal, so both texts keep the same code lines."""
+    for (before, _), (after, _) in zip(stripped_lines(base_text), stripped_lines(current_text)):
+        if before != after:
+            return before, after
+    return None
+
+
+def _holding_line_macro(files: list[Path]) -> set[str]:
+    """The files among these whose bytes hold `__LINE__`."""
+    return {str(entry) for entry in files if entry.is_file() and _LINE_MACRO in entry.read_bytes()}
+
+
+def _files_under(directory: Path) -> list[Path]:
+    """Every file under a directory, at any depth (an include may name a subdirectory), git's own aside."""
+    return [entry for entry in directory.rglob("*")
+            if entry.is_file() and ".git" not in entry.relative_to(directory).parts]
+
+
+@dataclass
+class LineScope:
+    """Where a `__LINE__` could be read from, searched only when code moved line, each part once per run."""
+
+    repo: Path
+    settings: Settings
+    shared: list[str] | None = None
+    by_directory: dict[Path, set[str]] = field(default_factory=dict)
+
+    def _shared(self) -> list[str]:
+        """The HDL files git lists, the include directories, the record's sources and its defines."""
+        listing = _git(self.repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard").stdout
+        names = (name.decode("utf-8") for name in listing.split(b"\0") if name)
+        files = [self.repo / name for name in names if name.endswith(_HDL_SUFFIXES)]
+        for directory in map(Path, self.settings.incdirs):
+            files += _files_under(directory)
+        files += [Path(source) for source in self.settings.sources]
+        defines = [f"define={define}" for define in self.settings.defines if _LINE_MACRO.decode() in define]
+        return sorted(_holding_line_macro(files)) + defines
+
+    def readers(self, path: str) -> list[str]:
+        """The files and record defines that hold `__LINE__`, the file's own directory included."""
+        if self.shared is None:
+            self.shared = self._shared()
+        directory = (self.repo / path).parent
+        if directory not in self.by_directory:
+            self.by_directory[directory] = _holding_line_macro(_files_under(directory))
+        return sorted(set(self.shared) | self.by_directory[directory])
+
+
+def line_refusal(base: str, current: str, path: str, scope: LineScope) -> str | None:
+    """Why code moved by removed comments cannot be proven unchanged, or None when it can."""
+    moved = line_shift(base, current)
+    if moved is None:
+        return None
+    readers = [path] if _LINE_MACRO.decode() in base + current else scope.readers(path)
+    if not readers:
+        return None
+    return (f"removing comments moves code from line {moved[0]} to line {moved[1]}, and `__LINE__` "
+            f"appears in {', '.join(readers[:3])}{' ...' if len(readers) > 3 else ''}; "
+            "a branch the preprocessor did not show could read it, so compare the netlists instead")
+
+
 def lexer_difference(base: list[str], current: list[str]) -> str | None:
     """The first preprocessed line that differs, or None."""
     for index, line in enumerate(current):
@@ -297,12 +378,16 @@ def _base_text(repo: Path, revision: str, path: str) -> str | None:
 
 
 def changed_sources(repo: Path, revision: str) -> list[str]:
-    """The SystemVerilog and Verilog files that differ between the revision and the working tree."""
-    listing = _git(repo, "diff", "--name-only", revision, "--").stdout.decode("utf-8")
-    return [path for path in listing.splitlines() if path.endswith(_SOURCE_SUFFIXES)]
+    """The SystemVerilog and Verilog files that differ between the revision and the working tree.
+
+    NUL-separated: without -z, git quotes a non-ASCII name and the quoted name
+    no longer ends in a source suffix, so the file would be skipped unseen."""
+    listing = _git(repo, "diff", "--name-only", "-z", revision, "--").stdout
+    names = (name.decode("utf-8") for name in listing.split(b"\0") if name)
+    return [path for path in names if path.endswith(_SOURCE_SUFFIXES)]
 
 
-def file_verdict(repo: Path, revision: str, path: str, settings: Settings) -> str | None:
+def file_verdict(repo: Path, revision: str, path: str, scope: LineScope) -> str | None:
     """What changed in one file beyond its comments, or None when nothing did; raises Refused."""
     base = _base_text(repo, revision, path)
     current_path = repo / path
@@ -315,17 +400,23 @@ def file_verdict(repo: Path, revision: str, path: str, settings: Settings) -> st
     if difference is not None:
         return f"{difference[0]}: code changed: {difference[1]}"
     try:
-        line = lexer_difference(*preprocess_both(base, current, path, repo, settings))
+        line = lexer_difference(*preprocess_both(base, current, path, repo, scope.settings))
     except Refused as error:
         raise Refused(f"{path}: {error}") from error
-    return None if line is None else f" preprocessed code changed: {line}"
+    if line is not None:
+        return f" preprocessed code changed: {line}"
+    refusal = line_refusal(base, current, path, scope)
+    if refusal is not None:
+        raise Refused(f"{path}: {refusal}")
+    return None
 
 
 def compare(repo: Path, revision: str, settings: Settings, paths: list[str] | None = None) -> int:
     """Compare the given files, or every changed source; exit status 0, 1 or 2."""
     try:
         paths = changed_sources(repo, revision) if paths is None else paths
-        verdicts = {path: file_verdict(repo, revision, path, settings) for path in paths}
+        scope = LineScope(repo, settings)
+        verdicts = {path: file_verdict(repo, revision, path, scope) for path in paths}
     except (OSError, UnicodeError, subprocess.CalledProcessError, Refused) as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
@@ -336,11 +427,12 @@ def compare(repo: Path, revision: str, settings: Settings, paths: list[str] | No
     return 1 if changed else 0
 
 
-def _quiet_compare(repo: Path, revision: str, paths: list[str]) -> tuple[int, str]:
+def _quiet_compare(repo: Path, revision: str, paths: list[str] | None,
+                   settings: Settings = Settings()) -> tuple[int, str]:
     """Run a comparison, returning its status and everything it printed."""
     output = io.StringIO()
     with redirect_stdout(output), redirect_stderr(output):
-        status = compare(repo, revision, Settings(), paths)
+        status = compare(repo, revision, settings, paths)
     return status, output.getvalue()
 
 
@@ -363,6 +455,9 @@ CLI_CASES = (
      "module m;\n  // note\n  localparam int L = `__LINE__;\nendmodule\n",
      "module m;\n  localparam int L = `__LINE__;\nendmodule\n", 1,
      "preprocessed code changed:   localparam int L = 2;"),
+    ("comment line removed above code, nothing reading line numbers",
+     "module m;\n  // note\n  assign a = b;\nendmodule\n", "module m;\n  assign a = b;\nendmodule\n", 0,
+     "0 with a code change"),
     ("trailing spaces added", "module m;\n  assign a = b;\nendmodule\n", "module m;\n  assign a = b;  \nendmodule\n",
      1, "demo.sv:2: code changed:   assign a = b;  "),
     ("line re-indented", "module m;\n  assign a = b;\nendmodule\n", "module m;\n    assign a = b;\nendmodule\n",
@@ -397,6 +492,42 @@ def _cli_arms(arms: Arms) -> None:
         (repo / "new.sv").write_text("module n;\nendmodule\n", encoding="utf-8")
         got, output = _quiet_compare(repo, "HEAD", ["new.sv"])
         arms.check("CLI: an added file gives exit 1", got == 1 and "new.sv: added" in output, f"exit {got}: {output}")
+
+
+#: A comment line removed above a `__LINE__` that only synthesis reads: Verilator
+#: preprocesses the other branch, so the first two layers see no change.
+HIDDEN_LINE = ("module m(output wire [31:0] y);\n// comment\n`ifndef VERILATOR\nassign y = `__LINE__;\n"
+               "`else\nassign y = 0;\n`endif\nendmodule\n")
+HIDDEN_LINE_CUT = HIDDEN_LINE.replace("// comment\n", "")
+#: The same, with the `__LINE__` behind a macro of another file.
+HEADER_LINE = HIDDEN_LINE.replace("`__LINE__", "`HERE").replace("module", '`include "lines.svh"\nmodule', 1)
+
+
+def _line_arms(arms: Arms) -> None:
+    """Code moved line where `__LINE__` could read it is refused; a non-ASCII name is not skipped."""
+    with tempfile.TemporaryDirectory(prefix="comment_only_diff_lines.") as temp_name:
+        repo = Path(temp_name)
+        _git(repo, "init", "-q")
+        record = repo / "demo.record"
+        record.write_text(f"top=m\ndefine=SYNTHESIS\nsrc={repo / 'demo.sv'}\n", encoding="utf-8")
+        _commit(repo, "demo.sv", HIDDEN_LINE)
+        (repo / "demo.sv").write_text(HIDDEN_LINE_CUT, encoding="utf-8")
+        got, output = _quiet_compare(repo, "HEAD", ["demo.sv"], read_settings(record))
+        arms.check("CLI: a comment removed above a `__LINE__` only synthesis reads gives exit 2",
+                   got == 2 and "from line 3 to line 2, and `__LINE__` appears in demo.sv" in output,
+                   f"exit {got}: {output.strip()}")
+        _commit(repo, "lines.svh", "`define HERE `__LINE__\n")
+        _commit(repo, "demo.sv", HEADER_LINE)
+        (repo / "demo.sv").write_text(HEADER_LINE.replace("// comment\n", ""), encoding="utf-8")
+        got, output = _quiet_compare(repo, "HEAD", ["demo.sv"], read_settings(record))
+        arms.check("CLI: the same through a macro of a header gives exit 2, naming the header",
+                   got == 2 and "lines.svh" in output, f"exit {got}: {output.strip()}")
+        _commit(repo, "demo.sv", "module m;\nendmodule\n")
+        _commit(repo, "m\u00f3d.sv", "module m;\n  assign a = b;\nendmodule\n")
+        (repo / "m\u00f3d.sv").write_text("module m;\n  assign a = c;\nendmodule\n", encoding="utf-8")
+        got, output = _quiet_compare(repo, "HEAD", None)
+        arms.check("CLI: a code change in a file with a non-ASCII name, found by git, gives exit 1",
+                   got == 1 and "m\u00f3d.sv:2: code changed" in output, f"exit {got}: {output.strip()}")
 
 
 #: (name, base text, current text, whether the bytes left after the comments are equal)
@@ -440,6 +571,7 @@ def selftest(require_tools: bool = False) -> int:
     if arms.needs("CLI arms", "git", "verilator"):
         try:
             _cli_arms(arms)
+            _line_arms(arms)
         except (OSError, subprocess.CalledProcessError) as error:
             arms.check("CLI arms ran", False, str(error))
     return arms.report()
