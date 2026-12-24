@@ -30,10 +30,10 @@ This page defines parent integration.
 
 | Reader | Parent guide | Engine guide |
 |---|---|---|
-| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/MANAGER.md) |
-| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/INTEGRATION.md) |
-| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/HDL_DEVELOPER.md) |
-| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/TEST_DEVELOPER.md) |
+| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/MANAGER.md) |
+| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/INTEGRATION.md) |
+| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/HDL_DEVELOPER.md) |
+| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/TEST_DEVELOPER.md) |
 
 Parent guides own integration behavior.
 
@@ -132,32 +132,40 @@ Reset is synchronous and active-low.
 
 ### Link delay verdict
 
-Values are the pinned engine's, FPGA-gPTP #109.
+Values are the pinned engine's, FPGA-gPTP #109 and #120.
 
 | Computed delay | asCapable | Used in the Sync path | Public word |
 |---|---|---|---|
 | Above 800 ns | Cleared | The exchange is bad | The measured delay |
 | 0 to 800 ns | Kept | The delay | The delay |
-| -800 to -1 ns | Kept | The delay, signed | 0 |
-| Below -800 ns | Kept | -800 ns | 0 |
+| -150 to -1 ns | Kept | The delay, signed | 0 |
+| Below -150 ns | Cleared | The exchange is bad | 0 |
 
-802.1AS clears asCapable only above the threshold.
+802.1AS clears asCapable above the threshold.
 
 See 802.1AS-2011 11.2.2 b) and Figure 11-8.
 
-Milan `4.2.6.2.7` only sets a minimum tolerance.
+Milan `4.2.6.2.7` requires -80 to 0 ns to keep it.
 
-The Sync path uses the delay signed.
+Below -150 ns the exchange is bad (FPGA-gPTP #120).
+
+That leaves 70 ns of margin.
+
+Two good exchanges then requalify the port.
+
+The Sync path uses a good delay signed.
 
 So two over-stated latency constants cancel in the offset.
 
-The floor bounds what a faulty peer can inject.
+The engine floors its signed word at -800 ns.
 
 `KL_gptp_shadow` clamps the public word, and nothing else does.
 
 So the published and used delays differ by design.
 
 `gptp_plane`'s phase 6 grades asCapable and the used delay.
+
+It also grades the -800 ns floor.
 
 It reads the engine's signed word, to the nanosecond.
 

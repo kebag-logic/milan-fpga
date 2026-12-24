@@ -24,9 +24,11 @@
 //     within 15%), and the counter's advance tracking the master's
 //     over the last four intervals within 100 ns
 //  5  announce silence -> grandmaster; its Follow_Up rides the counter
-//  6  the link delay verdict (FPGA-gPTP #109): a negative delay is a good
-//     exchange, the Sync path uses it signed and floored at -800 ns, the
-//     counter takes no step; +800 ns keeps asCapable, +801 ns clears it
+//  6  the link delay verdict (FPGA-gPTP #120): -150 ns to +800 ns is a good
+//     exchange, the Sync path uses it signed, the counter takes no step;
+//     below -150 ns or above +800 ns clears asCapable, the engine still
+//     publishes the delay floored at -800 ns, and two ordinary exchanges
+//     requalify the port
 //
 // The harness derives every egress-return sequenceId and messageType from
 // the selected transmitted frame. Those checks keep this direct engine
@@ -92,8 +94,10 @@ constexpr int32_t kAddendMaxQ824 = 15434;
 constexpr int64_t kRateTrackNs = 100;
 
 // Phase 6: neighborPropDelayThresh (Milan v1.2 4.2.6.1.1), which is also the
-// magnitude of the floor under the delay the Sync path uses (FPGA-gPTP #109).
+// magnitude of the floor under the delay the engine publishes (FPGA-gPTP
+// #109), and the magnitude of the lowest good delay (FPGA-gPTP #120).
 constexpr int64_t kDelayThreshNs = 800;
+constexpr int64_t kDelayFloorNs = 150;
 // The offset every pair but a graded one is built for. A graded pair is built
 // for 0, so a pair the plane refused leaves this value published.
 constexpr int64_t kBackgroundOffsetNs = 11;
@@ -585,15 +589,17 @@ class GptpPlaneHarness {
            OUR_CQ);
   }
 
-  // ---- 6: the link delay verdict (FPGA-gPTP #109) -----------------------
-  // A negative computed delay is a good exchange whatever its magnitude:
-  // Milan v1.2 4.2.6.2.7 only sets a minimum tolerance (-80 to 0 ns), and
-  // 802.1AS-2011 11.2.2 b) and Figure 11-8 clear asCapable only when the
-  // delay EXCEEDS neighborPropDelayThresh. The delay enters the Sync path
-  // signed (802.1AS-2011 11.2.13.2.1 f)), floored at -800 ns, so a wrong
-  // latency constant or a faulty peer cannot step the counter. This wrapper
-  // has no public bank, so the engine's signed word is what is graded here;
-  // the parent's clamp to 0 is graded by gptp_shadow and milan_dp.
+  // ---- 6: the link delay verdict (FPGA-gPTP #120) -----------------------
+  // A computed delay from -150 ns to +800 ns is a good exchange. Milan v1.2
+  // 4.2.6.2.7 requires -80 to 0 ns to keep asCapable, and the lower bound
+  // leaves 70 ns of margin; 802.1AS-2011 11.2.2 b) and Figure 11-8 clear
+  // asCapable when the delay EXCEEDS neighborPropDelayThresh. A good delay
+  // enters the Sync path signed (802.1AS-2011 11.2.13.2.1 f)). A bad exchange
+  // clears asCapable at once, its Follow_Up is not used, and two good
+  // exchanges requalify the port. Every delay is published floored at -800 ns
+  // (FPGA-gPTP #109). This wrapper has no public bank, so the engine's signed
+  // word is what is graded here; the parent's clamp to 0 is graded by
+  // gptp_shadow and milan_dp.
 
   //! The delay the Sync path uses for a computed delay `d`.
   static int64_t used_delay(int64_t d) {
@@ -683,9 +689,8 @@ class GptpPlaneHarness {
           ride_to_answer(pd_answers + 1, link) ? 1 : 0, 1);
     check(kept ? "asCapable kept" : "asCapable clears",
           dut->pub_flags_o & FL_ASCAP, kept ? FL_ASCAP : 0);
-    if (kept)
-      check("the engine publishes the used delay", dut->pub_pdelay_ns_o,
-            static_cast<uint32_t>(used_delay(d)));
+    check("the engine publishes the used delay", dut->pub_pdelay_ns_o,
+          static_cast<uint32_t>(used_delay(d)));
     const PairResult r = delay_pair(used_delay(d), 0);
     check(kept ? "the next Follow_Up is used" : "the next Follow_Up is not used",
           r.used ? 1 : 0, kept ? 1 : 0);
@@ -702,12 +707,25 @@ class GptpPlaneHarness {
     expect("link delay: ordinary exchanges leave a capable slave",
            ready_for_a_trial() ? 1 : 0, 1);
     int64_t link = 600;
-    for (const int64_t d : {-3, -80, -81, -263, -800, -801, -5000000, 800}) {
+    for (const int64_t d : {int64_t{-3}, int64_t{-80}, int64_t{-81},
+                            -kDelayFloorNs}) {
       trial(std::to_string(d).c_str(), link, d, true);
       link = d;
     }
-    trial("801", link, 801, false);
-    expect("link delay: an ordinary exchange requalifies after 801",
+    //! each bad exchange is graded from a requalified port
+    for (const int64_t d : {-kDelayFloorNs - 1, int64_t{-263},
+                            -kDelayThreshNs, -kDelayThreshNs - 1,
+                            int64_t{-5000000}}) {
+      const std::string name = std::to_string(d);
+      trial(name.c_str(), link, d, false);
+      expect(("link delay: ordinary exchanges requalify after " + name)
+                 .c_str(),
+             ready_for_a_trial() ? 1 : 0, 1);
+      link = 600;
+    }
+    trial("800", link, kDelayThreshNs, true);
+    trial("801", kDelayThreshNs, kDelayThreshNs + 1, false);
+    expect("link delay: ordinary exchanges requalify after 801",
            ready_for_a_trial() ? 1 : 0, 1);
   }
 

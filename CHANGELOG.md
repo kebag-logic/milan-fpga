@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - gPTP pin 20a12f58](#unreleased---gptp-pin-20a12f58)** -- Below -150 ns clears asCapable.
 - **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
 - **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
 - **[Unreleased - 15-bit command_type](#unreleased---15-bit-command_type)** -- Bit 14 is kept.
@@ -67,6 +68,17 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - gPTP pin 20a12f58
+
+- Issue #1105 adopts gPTP `20a12f58`, from PRs #121, #123 and #124.
+- A link delay below -150 ns now clears asCapable.
+- Before, a negative delay of any magnitude was good.
+- Milan `4.2.6.2.7` keeps -80 to 0 ns.
+- The lower bound leaves 70 ns of margin.
+- Two good exchanges requalify the port.
+- The CSR and GET_AVB_INFO still read 0.
+- `gptp_plane`, `gptp_shadow` and the `milan_dp` leg grade it.
 
 ## Unreleased - gPTP pin da2c4146
 
