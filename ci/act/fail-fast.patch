@@ -119,7 +119,7 @@
 -					})
 -				}
 -				pipeline = append(pipeline, common.NewParallelExecutor(maxParallel, stageExecutor...))
-+						return common.RecordedJobExecutor(withJobDeadline(rc, executor))(WithJobLogger(ctx, rc.Run.JobID, jobName, rc.Config, &rc.Masks, matrix))
++						return common.RecordedJobExecutor(executor)(WithJobLogger(ctx, rc.Run.JobID, jobName, rc.Config, &rc.Masks, matrix))
 +					}))
 +				}
 +				return common.NewFailFastParallelExecutor(maxParallel, stageExecutor...)(ctx)
@@ -159,7 +159,7 @@
  		})
  		if rc.JobContainer == nil {
  			return errors.New("Failed to create job container")
-@@ -722,7 +725,9 @@
+@@ -722,10 +725,13 @@
  	return func(ctx context.Context) error {
  		res, err := rc.isEnabled(ctx)
  		if err != nil {
@@ -169,8 +169,13 @@
 +			return nil
  		}
  		if res {
- 			return executor(ctx)
-@@ -805,7 +810,7 @@
+-			return executor(ctx)
++			// only an admitted job reads its timeout-minutes (withJobDeadline)
++			return withJobDeadline(rc, executor)(ctx)
+ 		}
+ 		return nil
+ 	}, nil
+@@ -805,7 +811,7 @@
  	}
  
  	if !runJob {
@@ -250,3 +255,26 @@
  
  	jobResultMessage := "succeeded"
  	if jobResult != "success" {
+--- a/pkg/container/docker_run.go
++++ b/pkg/container/docker_run.go
+@@ -20,6 +20,7 @@
+ 
+ 	"dario.cat/mergo"
+ 	"github.com/Masterminds/semver"
++	cerrdefs "github.com/containerd/errdefs"
+ 	"github.com/docker/cli/cli/connhelper"
+ 	"github.com/docker/go-connections/nat"
+ 	"github.com/go-git/go-billy/v5/helper/polyfill"
+@@ -341,8 +342,10 @@
+ 			RemoveVolumes: true,
+ 			Force:         true,
+ 		})
+-		if err != nil {
+-			logger.Error(fmt.Errorf("failed to remove container: %w", err))
++		if err != nil && !cerrdefs.IsNotFound(err) {
++			// the container may still hold its reserved CPUs: keep its ID and fail the cleanup, so the
++			// admission never hands its range to another job
++			return fmt.Errorf("failed to remove container %s: %w", cr.id, err)
+ 		}
+ 
+ 		logger.Debugf("Removed container: %v", cr.id)

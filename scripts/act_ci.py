@@ -100,14 +100,15 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: image and skip any other as an unsupported platform, still exiting 0.
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
-#: ci8 adds run-to-completion (RUN_TO_COMPLETION_VARIABLE=1) to ci5's
-#: dispatcher: per-leg matrix results, a failed conclusion for a job whose
-#: condition cannot be evaluated, and job timeout-minutes enforced. Without
-#: that variable it schedules and cancels exactly as ci5 did.
-REQUIRED_ACT_BUILD = "0.2.89+milan-ci8"
+#: ci9 adds run-to-completion (RUN_TO_COMPLETION_VARIABLE=1, which also
+#: enforces job timeout-minutes) to ci5's dispatcher. In both modes each matrix
+#: leg reports its own result, a job whose condition cannot be evaluated
+#: concludes failed, and a container Docker would not remove fails its job's
+#: cleanup. Without the variable it schedules and cancels exactly as ci5 did.
+REQUIRED_ACT_BUILD = "0.2.89+milan-ci9"
 #: The SHA-256 of that build's binary, as scripts/build_ci_act.py's receipt
 #: records it: another binary reporting the same version is refused.
-REQUIRED_ACT_SHA256 = "18cc83df7ee87d44e6c305ce75df6515af520c713d387c14c4936c4060313873"
+REQUIRED_ACT_SHA256 = "d48db49b98613f3c0eed61909607662b96bfb0582a247be9edca1e77e45960f0"
 #: The act --env pair that selects run-to-completion; the dispatcher's
 #: RunToCompletionVariable (ci/act/run_to_completion.go) is the same name.
 RUN_TO_COMPLETION_VARIABLE = "MILAN_CI_RUN_TO_COMPLETION"
@@ -5905,7 +5906,12 @@ def check_run_integrity(
 
 
 class JobFailed(Refusal):
-    """The first observed job failure, after its durable execution event was written."""
+    """Stop the replay as failed, after the row that caused it was written to the execution events.
+
+    Raised for the first failed job when failing fast, and in either mode for
+    a second result under one act job name, which results keyed by name cannot
+    report faithfully.
+    """
 
 
 @dataclass
@@ -5943,6 +5949,12 @@ class ReplayEvents:
             stream.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
             stream.flush()
         if "jobResult" in row:
+            # act names a matrix leg "<name>-<n>", which another job's own name can
+            # repeat; a second result under one name would overwrite the first here
+            # and in every name-keyed report downstream.
+            if row["job"] in self.outcomes:
+                raise JobFailed(f"act reported a second result for the job name {row['job']}, "
+                                "so a result keyed by name could hide a failure")
             self.outcomes[row["job"]] = row["jobResult"]
             if row["jobResult"] not in ("success", "skipped"):
                 if self.first_failure is None:
@@ -7261,7 +7273,7 @@ def selftest_run_to_completion_replay(tally: SelftestTally, resolved: ValidatedR
     check = tally.check
     with tempfile.TemporaryDirectory(prefix="act-ci-completion-") as raw:
         evidence = pathlib.Path(raw)
-        for mode in ("complete", "stopped", "green"):
+        for mode in ("complete", "stopped", "green", "collision", "twice"):
             (evidence / mode).mkdir()
         selftest_run_to_completion_modes(check, resolved, shipping_root, evidence)
 
@@ -7302,6 +7314,39 @@ def selftest_run_to_completion_modes(check: Callable[[str, bool], None], resolve
     check("run to completion with every job green passes and names no failure",
           rc == RC_OK and green.manifests == [(False, {"docs/check": "success"})]
           and "act-ci: docs: PASS" in output and "first failed job" not in output)
+    selftest_job_name_collisions(check, resolved, shipping_root, evidence)
+
+
+#: The job results a real act 0.2.89+milan-ci8 replay printed, under
+#: run-to-completion, for a matrix job `task` (fail-fast, max-parallel 1,
+#: i: [1, 2], leg 1 failing) and an always() job whose ID is `task-1`: act
+#: names leg 1 and that job alike.
+COLLIDING_ACT_ROWS = (
+    {"job": "Collision/task-1", "jobID": "task", "matrix": {"i": 1}, "jobResult": "failure"},
+    {"job": "Collision/task-2", "jobID": "task", "matrix": {"i": 2}, "jobResult": "success"},
+    {"job": "Collision/task-1", "jobID": "task-1", "matrix": {}, "jobResult": "success"},
+)
+
+
+def selftest_job_name_collisions(check: Callable[[str, bool], None], resolved: ValidatedRun,
+                                 shipping_root: pathlib.Path, evidence: pathlib.Path) -> None:
+    """Arms: a stream in which a later row would overwrite a failed job's name-keyed result stops the replay red."""
+    collision = PlantedRun(act_returncode=0, scheduler_rows=COLLIDING_ACT_ROWS, run_to_completion=True,
+                           evidence_directory=evidence / "collision")
+    rc, _message, output, _log, _leased = run_workflow_control(
+        resolved, shipping_root, leftover_volumes=(), planted=collision)
+    check("two act jobs sharing a name stop the replay red, the failed leg kept in the manifest and the FAILED line",
+          rc == RC_FAILED and collision.manifests == [(True, {"Collision/task-1": "failure",
+                                                             "Collision/task-2": "success"})]
+          and "act-ci: act reported a second result for the job name Collision/task-1" in output
+          and "first failed job: Collision/task-1; failed jobs (1): Collision/task-1" in output)
+    twice = PlantedRun(act_returncode=0, run_to_completion=True, evidence_directory=evidence / "twice",
+                       scheduler_rows=run_to_completion_rows(("docs/check", "failure"), ("docs/check", "success")))
+    rc, _message, output, _log, _leased = run_workflow_control(
+        resolved, shipping_root, leftover_volumes=(), planted=twice)
+    check("a job concluded twice stops the replay red, its first result kept",
+          rc == RC_FAILED and twice.manifests == [(True, {"docs/check": "failure"})]
+          and "act-ci: act reported a second result for the job name docs/check" in output)
 
 
 def pr_main_dry_run(fixture: SelftestFixture, resolved: ValidatedRun, *argv: str) -> tuple[int, list[str]]:
@@ -12510,7 +12555,9 @@ def selftest_act_version(tally: SelftestTally) -> None:
         parse_act_version("act version 0.2.89") == SUPPORTED_ACT_VERSION,
     )
     require_supported_act_version(SUPPORTED_ACT_VERSION)
-    require_supported_act_build("act version 0.2.89+milan-ci8")
+    require_supported_act_build("act version 0.2.89+milan-ci9")
+    tally.refused("ci8, which reads a timeout-minutes it cannot evaluate as no limit, cannot satisfy the pin",
+                  lambda: require_supported_act_build("act version 0.2.89+milan-ci8"))
     tally.refused("the ci5 dispatcher, which ignores run-to-completion and cancels, cannot satisfy the pin",
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci5"))
     tally.refused("ci6, which reports passing matrix legs after a failed leg as failed, cannot satisfy the pin",

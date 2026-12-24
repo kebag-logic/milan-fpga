@@ -26,15 +26,19 @@ func runsToCompletion(config *Config) bool {
 }
 
 // jobTimeout is a job leg's evaluated timeout-minutes, GitHub's default when it
-// names none. Hosted runners enforce it; act 0.2.89 only logs it.
+// names none. Hosted runners enforce it; act 0.2.89 only logs it. Omission is
+// decided on the written value: act's Interpolate returns "" both for an
+// expression it cannot evaluate and for one that evaluates to nothing, and
+// either is refused rather than read as no limit.
 func jobTimeout(ctx context.Context, rc *RunContext) (time.Duration, error) {
-	raw := rc.ExprEval.Interpolate(ctx, rc.Run.Job().TimeoutMinutes)
-	if raw == "" {
+	written := rc.Run.Job().TimeoutMinutes
+	if written == "" {
 		return defaultJobTimeout, nil
 	}
+	raw := rc.ExprEval.Interpolate(ctx, written)
 	minutes, err := strconv.ParseFloat(raw, 64)
 	if err != nil || minutes <= 0 {
-		return 0, fmt.Errorf("timeout-minutes %q is not a positive number of minutes", raw)
+		return 0, fmt.Errorf("timeout-minutes %q (evaluated %q) is not a positive number of minutes", written, raw)
 	}
 	return time.Duration(minutes * float64(time.Minute)), nil
 }
@@ -69,7 +73,9 @@ type jobDeadline struct {
 // steps and container cleanup run under the leg's live context, as GitHub does
 // for a timed-out job. Only a leg still running jobCleanupGrace later loses its
 // whole context; the error it then returns stops admission (JobAdmission.Wrap).
-// Without run-to-completion the leg runs exactly as before.
+// The job executor applies it only once the job's `if:` has admitted the leg,
+// so a skipped job's timeout-minutes is never read. Without run-to-completion
+// the leg runs exactly as before.
 func withJobDeadline(rc *RunContext, executor common.Executor) common.Executor {
 	return func(ctx context.Context) error {
 		if !common.RunsToCompletion(ctx) {

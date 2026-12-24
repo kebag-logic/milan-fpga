@@ -26,7 +26,10 @@ func jsonLogged(t *testing.T, body func(ctx context.Context)) []string {
 	logger.SetFormatter(&logrus.JSONFormatter{})
 	body(common.WithJobErrorContainer(common.WithLogger(context.Background(), logrus.NewEntry(logger))))
 	var results []string
-	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+	for _, line := range strings.Split(out.String(), "\n") {
+		if line == "" {
+			continue
+		}
 		var entry struct{ JobResult string }
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			t.Fatal(err)
@@ -194,7 +197,8 @@ func TestMilanRunToCompletionSwitch(t *testing.T) {
 }
 
 // TestMilanJobTimeout: a job's timeout-minutes is evaluated per leg, GitHub's 360 minutes when it names none, and
-// a value that is not a positive number of minutes is refused.
+// a value that is not a positive number of minutes is refused, as is an expression that cannot be evaluated or
+// evaluates to nothing (act's Interpolate gives "" for both).
 func TestMilanJobTimeout(t *testing.T) {
 	runner := runnerImpl{config: &Config{Workdir: "."}, eventJSON: "{}"}
 	for raw, want := range map[string]time.Duration{
@@ -208,7 +212,7 @@ func TestMilanJobTimeout(t *testing.T) {
 			t.Errorf("timeout-minutes %q gave %v %v, want %v", raw, got, err, want)
 		}
 	}
-	for _, raw := range []string{"x", "0", "-1"} {
+	for _, raw := range []string{"x", "0", "-1", "${{ fromJSON('not-json') }}", "${{ '' }}"} {
 		run := legRun("")
 		run.Job().TimeoutMinutes = raw
 		rc := runner.newRunContext(context.Background(), run, nil)
@@ -284,12 +288,35 @@ func TestMilanJobDeadline(t *testing.T) {
 	if err := withJobDeadline(rc, unbounded)(context.Background()); err != nil {
 		t.Fatalf("a fail-fast leg was given a deadline: %v", err)
 	}
-	run.Job().TimeoutMinutes = "x"
+	for _, raw := range []string{"x", "${{ fromJSON('not-json') }}"} {
+		run.Job().TimeoutMinutes = raw
+		var returned error
+		results := jsonLogged(t, func(ctx context.Context) {
+			returned = common.RecordedJobExecutor(withJobDeadline(rc, unbounded))(common.WithRunToCompletion(ctx))
+		})
+		if len(results) != 1 || results[0] != "failure" || !errors.As(returned, &failed) {
+			t.Fatalf("invalid timeout %q logged %v and returned %v", raw, results, returned)
+		}
+	}
+}
+
+// TestMilanSkippedTimeout: the job's if is decided before its timeout-minutes is read, so a job that does not run
+// is skipped whatever its timeout says, under run-to-completion as without it.
+func TestMilanSkippedTimeout(t *testing.T) {
+	run := legRun("false")
+	run.Job().TimeoutMinutes = "${{ fromJSON('0') }}"
+	runner := runnerImpl{config: &Config{Workdir: "."}, eventJSON: "{}"}
+	rc := runner.newRunContext(context.Background(), run, nil)
+	executor, err := rc.Executor()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var returned error
 	results := jsonLogged(t, func(ctx context.Context) {
-		returned = common.RecordedJobExecutor(withJobDeadline(rc, unbounded))(common.WithRunToCompletion(ctx))
+		returned = common.RecordedJobExecutor(executor)(common.WithRunToCompletion(ctx))
 	})
-	if len(results) != 1 || results[0] != "failure" || !errors.As(returned, &failed) {
-		t.Fatalf("an invalid timeout logged %v and returned %v", results, returned)
+	if len(results) != 0 || run.Job().Result != "skipped" || returned != nil {
+		t.Fatalf("a skipped job with an invalid timeout logged %v, job result %q, returned %v",
+			results, run.Job().Result, returned)
 	}
 }

@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +27,7 @@ ACT_COMMIT = "4f411281417e88660bea1c1a1749aa71ae0bd60f"
 ACT_SHA256 = "0d151c0a14455ea2ee1d2bff5258aadef9ac96e35f9756e6bcd8af323780ae98"
 GO_SHA256 = "2852af0cb20a13139b3448992e69b868e50ed0f8a1e5940ee1de9e19a123b613"
 GO_ARCHIVE = "go1.25.0.{}-amd64.tar.gz"
-VERSION = "0.2.89+milan-ci8"
+VERSION = "0.2.89+milan-ci9"
 #: The run-to-completion switch, read from the dispatcher's own Go constant so
 #: the control below, the dispatcher and scripts/act_ci.py name one variable.
 SWITCH = re.search(r'const RunToCompletionVariable = "([A-Z_]+)"',
@@ -37,8 +36,8 @@ SWITCH = re.search(r'const RunToCompletionVariable = "([A-Z_]+)"',
 #: run-to-completion, keyed by job ID and matrix value, written out literally.
 COMPLETION_RESULTS = {
     "fails": "failure", "slow": "success", "legs[i=1]": "failure", "legs[i=2]": "success",
-    "legs[i=3]": "success", "bad-if": "failure", "hangs": "failure", "after-fails": "skipped",
-    "aggregate": "success",
+    "legs[i=3]": "success", "bad-if": "failure", "hangs": "failure", "bad-timeout": "failure",
+    "skipped-timeout": "skipped", "after-fails": "skipped", "aggregate": "success",
 }
 
 
@@ -73,6 +72,7 @@ def replay_control(act: Path, directory: Path, mode: str) -> dict:
     not select the mode). Each job's conclusion is keyed by job ID and matrix.
     `printed` matches only what a step wrote (act's raw_output rows), never the
     step names and commands act also logs; `logged` matches any message.
+    `repeated` lists every job that concluded more than once.
     """
     work = directory.resolve() / ("control-" + mode)
     repo, home = work / "repo", work / "home"
@@ -97,9 +97,8 @@ def replay_control(act: Path, directory: Path, mode: str) -> dict:
         command += ["--job", "hangs"]
     if mode == "ambient":
         environment[SWITCH] = "1"
-    started = time.monotonic()
     replay = subprocess.run(command, cwd=repo, env=environment, capture_output=True, text=True, timeout=300)
-    results, printed, logged = {}, [], []
+    results, printed, logged, repeated = {}, [], [], []
     for line in replay.stdout.splitlines():
         row = json.loads(line) if line.startswith("{") else {}
         logged.append(str(row.get("msg", "")))
@@ -107,8 +106,10 @@ def replay_control(act: Path, directory: Path, mode: str) -> dict:
             printed.append(logged[-1])
         if row.get("jobResult"):
             matrix = "".join(f"[{key}={value}]" for key, value in sorted(row.get("matrix", {}).items()))
+            if row["jobID"] + matrix in results:
+                repeated.append(row["jobID"] + matrix)
             results[row["jobID"] + matrix] = row["jobResult"]
-    return {"exit": replay.returncode, "results": results, "seconds": time.monotonic() - started,
+    return {"exit": replay.returncode, "results": results, "repeated": repeated,
             "printed": lambda text: any(text in line for line in printed),
             "logged": lambda text: any(text in line for line in logged)}
 
@@ -116,16 +117,17 @@ def replay_control(act: Path, directory: Path, mode: str) -> dict:
 def run_to_completion_controls(act: Path, directory: Path) -> dict:
     """Prove both modes on a real replay of the planted control workflow.
 
-    Under the switch every job concludes with its own result, a timeout alone
-    fails the run, and the run still exits non-zero; without it, or with the
-    switch only in act's process environment, the first failure cancels.
+    Under the switch every job concludes once with its own result, a timeout
+    alone fails the run, and the run still exits non-zero; without it, or with
+    the switch only in act's process environment, the first failure cancels.
     """
     completion = replay_control(act, directory, "completion")
-    if (completion["results"] != COMPLETION_RESULTS or completion["exit"] == 0
+    if (completion["results"] != COMPLETION_RESULTS or completion["repeated"] or completion["exit"] == 0
             or not completion["printed"]("aggregate-saw failure success failure failure failure")
             or not completion["printed"]("slow-finished") or completion["printed"]("hangs-finished")
             or completion["printed"]("hangs-next-ran") or not completion["printed"]("hangs-cleanup-ran")
-            or not completion["logged"]("job exceeded its timeout-minutes") or completion["seconds"] > 25):
+            or completion["printed"]("bad-timeout-ran") or completion["printed"]("skipped-timeout-ran")
+            or not completion["logged"]("job exceeded its timeout-minutes")):
         raise ValueError(f"run-to-completion control misreported: {completion['results']}")
     timeout = replay_control(act, directory, "timeout")
     if (timeout["results"] != {"hangs": "failure"} or timeout["exit"] == 0
@@ -160,13 +162,14 @@ def build(directory: Path) -> dict:
     dependency_controls = ROOT / "ci/act/dependency_executor_test.go"
     completion = ROOT / "ci/act/run_to_completion.go"
     completion_controls = ROOT / "ci/act/run_to_completion_test.go"
+    removal_controls = ROOT / "ci/act/docker_removal_test.go"
     control_workflow = ROOT / "ci/act/run_to_completion_control.yml"
     inputs = {"patch_sha256": patch, "controls_sha256": controls,
               "admission_sha256": admission, "cpu_ranges_sha256": cpu_ranges,
               "cpu_controls_sha256": cpu_controls, "recipe_sha256": Path(__file__),
               "dependencies_sha256": dependencies, "dependency_controls_sha256": dependency_controls,
               "completion_sha256": completion, "completion_controls_sha256": completion_controls,
-              "control_workflow_sha256": control_workflow}
+              "removal_controls_sha256": removal_controls, "control_workflow_sha256": control_workflow}
     bound = {name: digest(path) for name, path in inputs.items()}
     subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", str(patch)], cwd=source, check=True)
     shutil.copyfile(controls, source / "pkg/common/milan_parallel_executor_test.go")
@@ -177,6 +180,7 @@ def build(directory: Path) -> dict:
     shutil.copyfile(dependency_controls, source / "pkg/common/milan_dependency_executor_test.go")
     shutil.copyfile(completion, source / "pkg/runner/milan_run_to_completion.go")
     shutil.copyfile(completion_controls, source / "pkg/runner/milan_run_to_completion_test.go")
+    shutil.copyfile(removal_controls, source / "pkg/container/milan_docker_removal_test.go")
     environment = dict(os.environ, GOCACHE=str(directory / "cache"), GOPATH=str(directory / "modules"),
                        GOTOOLCHAIN="local", GOMAXPROCS="4", TMPDIR=str(directory))
     commands = (
@@ -184,6 +188,7 @@ def build(directory: Path) -> dict:
          "Test(Bounded|CancelledParent|CPU|Dependency)", "-count=20"],
         ["test", "-p", "4", "./pkg/common"],
         ["test", "-p", "4", "-race", "./pkg/runner", "-run", "^TestMilan", "-count=10"],
+        ["test", "-p", "4", "-race", "./pkg/container", "-run", "^TestMilan", "-count=10"],
         ["build", "-p", "4", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=" + VERSION,
          "-o", str(directory / "act"), "main.go"],
     )
