@@ -522,7 +522,10 @@ int main(void)
 	 * partner's) or lost (it still shares 100BASE-TX full duplex). The word
 	 * is THE RESOLUTION's alone, checked against the capability: the two
 	 * write outcomes publish the same words, link down, since the gigabit
-	 * build's MAC does not run 100 Mb/s, and every poll reads PHYSR once. */
+	 * build's MAC does not run 100 Mb/s. The second poll's capability read
+	 * is refused: an unreadable capability publishes down, its vendor read
+	 * then not required; every poll whose capability was read reads PHYSR
+	 * once. */
 	{
 		unsigned int words[2][3];
 		unsigned int run;
@@ -544,18 +547,27 @@ int main(void)
 			rediscover(&now);
 			for (k = 0; k < 3u; ++k) {
 				const unsigned int vendor_reads = reads_of[PHY_RTL_PHYSR];
+				const unsigned int ability_reads = reads_of[15];
+				const int refused = k == 1u;
 
+				nak_register = refused ? 15u : 32u;
 				now += 125000000u;
 				phy_link_tick(now);
 				words[run][k] = status_word;
 				{
-					const int one_vendor_read_per_poll = reads_of[PHY_RTL_PHYSR] == vendor_reads + 1u;
+					const int capability_asked = reads_of[15] > ability_reads;
+					const int one_vendor_read_per_poll = refused ||
+						reads_of[PHY_RTL_PHYSR] == vendor_reads + 1u;
+					const int unreadable_capability_is_link_down = !refused || status_word == 0u;
 					const int gigabit_100_is_link_down = status_word == 0u && phy_peer_resolution() == 11u;
 
+					assert(capability_asked);
 					assert(one_vendor_read_per_poll);
+					assert(unreadable_capability_is_link_down);
 					assert(gigabit_100_is_link_down);
 				}
 			}
+			nak_register = 32;
 			printf("PHY_ARM write-%s end\n", run ? "dropped" : "taken");
 		}
 		{

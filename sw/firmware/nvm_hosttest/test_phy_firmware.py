@@ -202,6 +202,10 @@ ADVERTISEMENT_MUTANTS = {
     # PHY's ability as this poll read it
     "capability-ignored": ("\treturn phy_vendor_resolved() == able ? able : 0u;\n",
                            "\treturn (void)able, phy_vendor_resolved();\n", "gigabit_100_is_link_down"),
+    # an unacknowledged capability read taken as a 10/100 PHY's
+    "capability-unread-assumed": ("\t\tif (extended < 0)\n\t\t\treturn 0;\n",
+                                  "\t\tif (extended < 0)\n\t\t\textended = 0;\n",
+                                  "unreadable_capability_is_link_down"),
     # the RTL8211E's PHYSR taken without its full duplex bit
     "resolution-any-duplex": ("#define PHY_RTL_RESOLVED_FULL 0x2c00u", "#define PHY_RTL_RESOLVED_FULL 0x0c00u",
                               "negotiated_half_is_link_down"),
