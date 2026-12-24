@@ -6,7 +6,7 @@
 Why this exists. When logic moves from a parent into a child instance, its
 signals keep their names but gain the instance as a prefix: `pp_ctr_rr_r` in
 the parent becomes `u_ctr_arb.pp_ctr_rr_r`. Two tools must know that, and they
-must agree: the equivalence check (scripts/region_equiv.py, added by P0a-2), which pairs each
+must agree: the equivalence check (scripts/region_equiv.py), which pairs each
 old register with its new copy, and the probe-path check
 (scripts/probe_paths.py), which finds every bench and tool that still reads the
 old name. One file, reviewed once, serves both.
