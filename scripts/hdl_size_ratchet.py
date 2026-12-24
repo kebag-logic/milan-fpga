@@ -59,7 +59,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -112,13 +112,22 @@ def banner_lengths(text: str) -> dict[str, int]:
     return lengths
 
 
+def is_unnamed(row: dict) -> bool:
+    """A block without a label: the measurer then calls it `line<its first line>`.
+
+    A real label is never taken for that, so `line_count` is a name. A label
+    spelling exactly `line<its own first line>` is counted as unnamed, which
+    only makes the check stricter."""
+    return str(row["block"]) == f"line{row['line']}"
+
+
 def block_names(rows: list[dict]) -> list[str]:
     """A stable name per block: its label, or its kind and place among the unnamed (`always_ff@2`).
 
     `@` joins them because `#` starts a comment in the budget file."""
     names, seen, unnamed = [], {}, 0
     for row in rows:
-        if str(row["block"]).startswith("line"):
+        if is_unnamed(row):
             unnamed += 1
             name = f"{row['kind']}@{unnamed}"
         else:
@@ -133,7 +142,7 @@ def measure(path: str, text: str) -> tuple[dict[Key, Counts], list[str]]:
     """Every break of one file, by entry, with every count of that entry; and why it cannot be measured."""
     rows, problems = measure_control_flow.measure_sv_source(text)
     line_count = text.count("\n") + (0 if text.endswith("\n") else 1)
-    unnamed = sum(1 for row in rows if str(row["block"]).startswith("line"))
+    unnamed = sum(1 for row in rows if is_unnamed(row))
     entries: dict[Key, Counts] = {(path, "file", ""): {"lines": line_count, "unnamed_blocks": unnamed}}
     for name, row in zip(block_names(rows), rows):
         entries[(path, "block", name)] = {"lines": row["loc"], "depth": row["depth"]}
@@ -191,8 +200,8 @@ def describe(key: Key) -> str:
     return key[0] if key[1] == "file" else f"{key[0]} {key[1]} {key[2]}"
 
 
-def findings(measured: dict[Key, Counts], budget: Budget) -> list[str]:
-    """Every break over its budget, and every recorded number the tree no longer reaches."""
+def growth_findings(measured: dict[Key, Counts], budget: Budget) -> list[str]:
+    """Every break over its budget: a number --write-budget refuses to record."""
     found = []
     for key, counts in measured.items():
         recorded = budget.counts.get(key, {})
@@ -200,6 +209,12 @@ def findings(measured: dict[Key, Counts], budget: Budget) -> list[str]:
             if value > recorded.get(metric, 0):
                 allowed = recorded.get(metric) or f"the limit {LIMITS[key[1]][metric]}"
                 found.append(f"{describe(key)}: {metric} {value} > {allowed}")
+    return found
+
+
+def stale_findings(measured: dict[Key, Counts], budget: Budget) -> list[str]:
+    """Every recorded number the tree no longer reaches: a number --write-budget lowers."""
+    found = []
     for key, recorded in budget.counts.items():
         reached = breaks(measured.get(key, {}), key[1])
         for metric, value in recorded.items():
@@ -207,6 +222,11 @@ def findings(measured: dict[Key, Counts], budget: Budget) -> list[str]:
                 found.append(f"{describe(key)}: budget stale: {metric}={value} recorded, "
                              f"{reached.get(metric, 'within the limit')} measured; run --write-budget")
     return found
+
+
+def findings(measured: dict[Key, Counts], budget: Budget) -> list[str]:
+    """Every break over its budget, and every recorded number the tree no longer reaches."""
+    return growth_findings(measured, budget) + stale_findings(measured, budget)
 
 
 def base_findings(budget: Budget, base: Budget) -> list[str]:
@@ -275,26 +295,42 @@ class Request:
     budget_path: Path = BUDGET
 
 
+def base_budget(request: Request) -> Budget | None:
+    """The budget at the --base revision, or None when that revision predates the budget file.
+
+    Raises ValueError when the revision itself does not resolve: a mistyped
+    base must not turn the comparison off."""
+    git = ["git", "-C", str(request.repo)]
+    if subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{request.base}^{{commit}}"],
+                      capture_output=True, check=False).returncode != 0:
+        raise ValueError(f"--base {request.base} is not a revision of {request.repo}")
+    try:
+        path = request.budget_path.resolve().relative_to(request.repo.resolve()).as_posix()
+    except ValueError:
+        path = "scripts/hdl_size.budget"
+    if subprocess.run([*git, "cat-file", "-e", f"{request.base}:{path}"], capture_output=True,
+                      check=False).returncode != 0:
+        print(f"hdl_size_ratchet: {request.base} has no {path}; nothing to compare it with")
+        return None
+    shown = subprocess.run([*git, "show", f"{request.base}:{path}"], capture_output=True, text=True, check=True)
+    return parse_budget(shown.stdout)
+
+
 def run(request: Request) -> int:
     """Check the tree against the budget, or record its lower numbers; 0, 1 or 2."""
     try:
         budget = parse_budget(request.budget_path.read_text() if request.budget_path.exists() else "")
-        base = None
-        if request.base:
-            shown = subprocess.run(["git", "-C", str(request.repo), "show", f"{request.base}:scripts/hdl_size.budget"],
-                                   capture_output=True, text=True, check=False)
-            if shown.returncode == 0:
-                base = parse_budget(shown.stdout)
-            else:
-                print(f"hdl_size_ratchet: {request.base} has no budget file; nothing to compare it with")
-    except ValueError as error:
+        base = base_budget(request) if request.base else None
+    except (ValueError, subprocess.CalledProcessError) as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
     measured, found = measure_tree(request.repo)
     found += apply_moves(budget, list(request.moves))
     # With no budget yet, the first --write-budget records the tree as it is.
     bootstrap = request.write and not request.budget_path.exists()
-    found += [] if bootstrap else [f for f in findings(measured, budget) if not (request.write and "stale" in f)]
+    if not bootstrap:
+        # --write-budget lowers a stale number; growth it must refuse.
+        found += growth_findings(measured, budget) + ([] if request.write else stale_findings(measured, budget))
     found += base_findings(budget, base) if base is not None else []
     for line in found:
         print(f"FAIL: {line}")
@@ -394,7 +430,8 @@ def _budget_arms(arms: Arms) -> None:
     arms.check("a file shrunk below its recorded number fails until the budget is lowered",
                any("hdl/a.sv: budget stale: lines=700" in f for f in findings(measured, budget)))
     inflated = parse_budget("hdl/a.sv  lines=99999\n")
-    arms.check("a number raised by hand is stale", any("stale" in f for f in findings(measured, inflated)))
+    arms.check("a number raised by hand is stale", len(stale_findings(measured, inflated)) == 1
+               and not growth_findings(measured, inflated), str(findings(measured, inflated)))
     text = render_budget(measured, budget)
     arms.check("a rewritten budget records the lower number, keeps the reason and drops what is fixed",
                "hdl/a.sv  lines=640  # the datapath top" in text and "block=big" not in text, text)
@@ -436,6 +473,52 @@ def _move_arm(arms: Arms) -> None:
                    f"{plain} {moved} {check}\n{text}\n{quiet.getvalue()}")
 
 
+def _scratch_repo(scratch: str, files: dict[str, str]) -> Path:
+    """A throwaway repository holding `files`, committed once."""
+    repo = Path(scratch)
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Ratchet Selftest", "-c",
+                    "user.email=ratchet-selftest@example.invalid", "commit", "-q", "-m", "fixture"], check=True)
+    return repo
+
+
+def _quiet_run(request: Request) -> tuple[int, str]:
+    """One run, with what it printed."""
+    output = io.StringIO()
+    with redirect_stdout(output), redirect_stderr(output):
+        status = run(request)
+    return status, output.getvalue()
+
+
+def _writer_arms(arms: Arms) -> None:
+    """Astra's cases through the writer and the checker: a block named stale_flag that grew, an invalid
+    --base, and a block named line_count."""
+    budget_text = "hdl/a.sv  block=stale_flag  lines=110\n"
+    files = {"hdl/a.sv": _module(_block(lines=125, name="stale_flag")), "scripts/hdl_size.budget": budget_text}
+    with tempfile.TemporaryDirectory(prefix="hdl_size_ratchet_selftest.") as scratch:
+        repo = _scratch_repo(scratch, files)
+        budget = repo / "scripts" / "hdl_size.budget"
+        status, output = _quiet_run(Request(write=True, repo=repo, budget_path=budget))
+        arms.check("--write-budget refuses a block named stale_flag grown from 110 to 125 lines",
+                   status == 1 and "stale_flag: lines 125 > 110" in output and budget.read_text() == budget_text,
+                   f"exit {status}: {output}{budget.read_text()}")
+        status, output = _quiet_run(Request(repo=repo, budget_path=budget, base="no-such-revision"))
+        arms.check("an invalid --base is refused, exit 2", status == 2, f"exit {status}: {output}")
+    files = {"hdl/a.sv": _module(_block(lines=120, name="line_count")), "scripts/README": "the budget's directory\n"}
+    with tempfile.TemporaryDirectory(prefix="hdl_size_ratchet_selftest.") as scratch:
+        repo = _scratch_repo(scratch, files)
+        budget = repo / "scripts" / "hdl_size.budget"
+        status, output = _quiet_run(Request(write=True, repo=repo, budget_path=budget))
+        text = budget.read_text() if budget.exists() else ""
+        arms.check("a block named line_count is recorded by its name, not as unnamed",
+                   status == 0 and "block=line_count  lines=120" in text and "unnamed" not in text,
+                   f"exit {status}: {output}{text}")
+
+
 def selftest(require_tools: bool = False) -> int:
     """Each limit fires on a planted break; the budget holds each break in place and must match the tree."""
     arms = Arms("hdl_size_ratchet", require_tools)
@@ -443,6 +526,8 @@ def selftest(require_tools: bool = False) -> int:
     _budget_arms(arms)
     if arms.needs("--move arm", "git"):
         _move_arm(arms)
+    if arms.needs("writer arms", "git"):
+        _writer_arms(arms)
     arms.check("a generated file is not measured",
                is_generated("hdl/x/gen/a.sv", "") and is_generated("hdl/a.sv", "// GENERATED by g.py; DO NOT EDIT.\n"))
     return arms.report()
