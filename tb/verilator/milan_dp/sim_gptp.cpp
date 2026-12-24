@@ -1696,7 +1696,8 @@ class GptpPlaneHarness {
   //! FPGA-gPTP #109: the magnitude of the -800 ns floor under the engine's
   //! signed stored and published word
   static constexpr int64_t kDelayFloorNs = 800;
-  //! how near the engine's signed delay must be to the rated prediction
+  //! how near the engine's signed delay must be to the unfloored rated
+  //! prediction (it absorbs the harness's estimate of t4)
   static constexpr int64_t kRatedNearNs = 32;
   //! the engine's signed link delay word, before the public bank's clamp
   static int64_t engine_delay(const Vmilan_datapath *dut) {
@@ -1773,21 +1774,33 @@ class GptpPlaneHarness {
                     : "harness precondition: its rate window computes a good delay",
                 pd_expect_rated + pd_bias < -kDelayLowerNs, needed == 3);
         }
-        //! what the engine stored: the rated prediction, floored at -800 ns
-        //! (so the far trial's first ordinary exchange stores the floor)
+        //! The tolerance applies to the prediction, before the floor. A
+        //! prediction below -800 ns stores exactly -800 ns, since the floor is
+        //! deterministic (the far trial's first ordinary exchange). Any other
+        //! prediction is matched within 32 ns, unfloored.
         const int64_t rated = pd_expect_rated + pd_bias;
-        const int64_t want = rated < -kDelayFloorNs ? -kDelayFloorNs : rated;
+        const bool floored = rated < -kDelayFloorNs;
         const int64_t got = engine_delay(dut);
         printf("%s%sthe engine stores %lld ns, the rated prediction %lld ns\n",
                tag.c_str(), ex.c_str(), static_cast<long long>(got),
                static_cast<long long>(rated));
-        check((ex + "the engine's signed delay is the rated prediction, "
-                    "floored at -800 ns").c_str(),
-              got >= want - kRatedNearNs && got <= want + kRatedNearNs, 1);
+        check((ex + "harness precondition: the prediction is clear of the floor")
+                  .c_str(),
+              rated < -kDelayFloorNs - kRatedNearNs ||
+                  rated > -kDelayFloorNs + kRatedNearNs,
+              1);
+        if (floored) {
+          check((ex + "the engine stores exactly the -800 ns floor").c_str(),
+                got == -kDelayFloorNs, 1);
+        } else {
+          check((ex + "the engine's signed delay is the rated prediction").c_str(),
+                got >= rated - kRatedNearNs && got <= rated + kRatedNearNs, 1);
+        }
         //! the ordinary exchanges present -40 ns, so every stored value here
-        //! is negative and the public word clamps it to 0 (the -150 ns ruling)
+        //! is negative, and KL_gptp_shadow clamps a negative public word to 0
+        //! (#109's rule, which #120 keeps)
         check((ex + "harness precondition: the stored delay is negative").c_str(),
-              want < 0, 1);
+              floored || rated + kRatedNearNs < 0, 1);
         check((ex + "the public CSR reads 0").c_str(), axi_read(dut, 0x6E4), 0);
         check((ex + (k < needed ? "asCapable still clear"
                                 : "it requalifies the port")).c_str(),
