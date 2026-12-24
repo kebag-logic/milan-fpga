@@ -25,6 +25,12 @@
  *   F7  the depth holds the mailbox contract's largest frame: the module's
  *       FRAME_OCTETS_MAX_P is no less than MBX_FRAME_BYTES_MAX_C
  *
+ * In every scenario the output keeps two rules on every clock. Inside a frame,
+ * from its first transfer to its last, the output is valid: the frame moves
+ * one beat on every clock the output takes one, which #1121's T_egress counts
+ * on. A refused beat is held, its valid, data, keep and last unchanged until it
+ * is taken (AXI4-Stream's rule).
+ *
  * Exit 0 = pass, non-zero = fail.
  */
 
@@ -113,6 +119,9 @@ class FifoHarness {
         out_beat_ = beat_out_ = 0;
         pace_left_ = 0;
         broken_ = early_ = overflows_ = refused_ = refused_long_ = 0;
+        gaps_ = unheld_ = 0;
+        open_ = false;
+        held_ = Held{};
         delivered_ = 0;
         cycle_ = 0;
     }
@@ -138,6 +147,7 @@ class FifoHarness {
             refused_++;
             if (in_[in_beat_].f.size() > size_t(kBeats)) refused_long_++;
         }
+        watch();
         if (dut_->m_tvalid && dut_->m_tready) sink();
         dut_->clk_i = 1;
         dut_->eval();
@@ -155,6 +165,19 @@ class FifoHarness {
     }
 
     size_t frames_in() const { return in_.size(); }
+
+    //! the output's two rules on this clock: valid inside an open frame, and a
+    //! beat refused on the clock before held as it was
+    void watch() {
+        if (open_ && !dut_->m_tvalid) gaps_++;
+        if (held_.last >= 0 && !(dut_->m_tvalid && dut_->m_tdata == held_.data && dut_->m_tkeep == held_.keep &&
+                                 int(dut_->m_tlast) == held_.last))
+            unheld_++;
+        held_ = Held{};
+        if (dut_->m_tvalid && !dut_->m_tready)
+            held_ = {dut_->m_tdata, uint8_t(dut_->m_tkeep), int(dut_->m_tlast)};
+        if (dut_->m_tvalid && dut_->m_tready) open_ = !dut_->m_tlast;
+    }
 
     void sink() {
         //! skip the frames the FIFO drops
@@ -198,6 +221,12 @@ class FifoHarness {
         chk_.dec(what, early_, 0);
         snprintf(what, sizeof what, "%s the path is empty at the end: nothing offered, depth 0", tag);
         chk_.that(what, !dut_->m_tvalid && dut_->depth_o == 0);
+        snprintf(what, sizeof what, "%s inside a frame the output is valid on every clock, its first transfer to its last",
+                 tag);
+        chk_.dec(what, gaps_, 0);
+        snprintf(what, sizeof what, "%s a refused beat is held: valid, data, keep and last unchanged until it is taken",
+                 tag);
+        chk_.dec(what, unheld_, 0);
     }
 
     uint64_t expected_delivered() const {
@@ -275,6 +304,8 @@ class FifoHarness {
         in_beat_ = beat_in_ = out_beat_ = beat_out_ = 0;
         delivered_ = 0;
         broken_ = early_ = 0;
+        open_ = false;
+        held_ = Held{};
         offer(make_frame(3, 300));
         drain(1, 1.0, "F4 the next frame");
     }
@@ -324,6 +355,12 @@ class FifoHarness {
     long overflows_ = 0;
     long refused_ = 0;
     long refused_long_ = 0;   //! refused beats of frames longer than the FIFO
+    //! a beat the output offered and was refused on the clock before; last -1: none
+    struct Held { uint64_t data = 0; uint8_t keep = 0; int last = -1; };
+    Held held_;
+    bool open_ = false;       //! a frame's first beat has left and its last has not
+    long gaps_ = 0;           //! clocks inside an open frame with the output not valid
+    long unheld_ = 0;         //! refused beats not held on the next clock
     uint64_t delivered_ = 0;
     long cycle_ = 0;
 };

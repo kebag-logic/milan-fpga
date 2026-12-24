@@ -31,6 +31,27 @@ T_GPTP = "T 1 Gb/s gPTP takes every contested boundary at gptp_ctl_mux"
 R_HOLD = "R 1 Gb/s class A waits at most one lower frame's beats, one a cycle"
 T_WHOLE = "T 1 Gb/s every frame whole: data, keep and last as offered"
 F_WHOLE = "F1 every beat as offered: data, keep and last"
+F_OPEN = "F1 inside a frame the output is valid on every clock, its first transfer to its last"
+F_HELD = "F1 a refused beat is held: valid, data, keep and last unchanged until it is taken"
+#: the FIFO's output, the anchors a pause is planted at: the output lane's
+#: declaration and the FIFO's output ports
+M_TOP = "  wire [LANE_W_C-1:0] m_top_w;\n"
+M_PORTS = "    .m_axis_tvalid      (m_tvalid),\n    .m_axis_tready      (m_tready),"
+M_PAUSED = "    .m_axis_tvalid      (fifo_valid_w),\n    .m_axis_tready      (m_tready & ~pause_q),"
+#: a pause of one clock on the output and the RAM's side of it, set by `pause`
+PAUSE_LOGIC = """  wire  fifo_valid_w;
+  logic refused_q, pause_q;
+  always_ff @(posedge clk_i) begin
+    if (!rst_n) begin
+      refused_q <= 1'b0;
+      pause_q   <= 1'b0;
+    end else begin
+      refused_q <= m_tvalid && !m_tready;
+      pause_q   <= {pause};
+    end
+  end
+  assign m_tvalid = fifo_valid_w & ~pause_q;
+"""
 #: each row: name, anchor, replacement, and the check each named harness must fail
 MUTANTS = (
     # Alternate the grant on a contested boundary instead of using priority.
@@ -83,6 +104,19 @@ FIFO_MUTANTS = (
      "    .status_overflow    (overflow_o),",
      "    .status_overflow    (),",
      {"fifo": "F6 one overflow pulse, for the 257-beat frame"}),
+    # Pause one clock after a refused beat is taken, inside a frame: every
+    # octet is kept and the refused beat held, but the frame no longer moves
+    # one beat a clock, which #1121's T_egress counts on (the second review).
+    ("control_fifo_pause_on_resume",
+     (M_TOP, M_PORTS),
+     (M_TOP + PAUSE_LOGIC.format(pause="refused_q && m_tvalid && m_tready && !m_tlast"), M_PAUSED),
+     {"fifo": F_OPEN, "trunk": R_HOLD}),
+    # Drop valid for the clock after a refused one: the refused beat is not
+    # held, against AXI4-Stream's rule (the first review).
+    ("control_fifo_valid_dropped_after_refusal",
+     (M_TOP, M_PORTS),
+     (M_TOP + PAUSE_LOGIC.format(pause="m_tvalid && !m_tready"), M_PAUSED),
+     {"fifo": F_HELD}),
 )
 
 #: the wrapper's rows: name, anchor, replacement, and the trunk check it must fail
@@ -106,6 +140,16 @@ WRAP_MUTANTS = (
     ("adp_tx_window_unstaggered", "parameter int M_TO_P     = 19,", "parameter int M_TO_P     = 18,",
      "S adp_tx_mux's window is over gptp_ctl_mux's (the stagger)"),
 )
+
+
+def edited(text: str, anchor: str | tuple[str, ...], replacement: str | tuple[str, ...]) -> str | None:
+    """text with each anchor replaced by its replacement, or None where an anchor is not there exactly once."""
+    pairs = zip(anchor, replacement) if isinstance(anchor, tuple) else ((anchor, replacement),)
+    for a, r in pairs:
+        if text.count(a) != 1:
+            return None
+        text = text.replace(a, r)
+    return text
 
 
 def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
@@ -186,10 +230,11 @@ def main() -> int:
                 killed += 1
         fifo = FIFO.read_text()
         for name, anchor, replacement, checks in FIFO_MUTANTS:
-            if fifo.count(anchor) != 1:
-                print(f"FAIL {name}: expected exactly one mutation anchor")
+            planted = edited(fifo, anchor, replacement)
+            if planted is None:
+                print(f"FAIL {name}: expected exactly one of each mutation anchor")
                 continue
-            if run_case(work, name, source, checks, fifo=fifo.replace(anchor, replacement)):
+            if run_case(work, name, source, checks, fifo=planted):
                 killed += 1
         wrap = WRAP.read_text()
         for name, anchor, replacement, check in WRAP_MUTANTS:

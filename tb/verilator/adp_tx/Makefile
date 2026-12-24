@@ -80,11 +80,13 @@ fifo-build:
 	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v sim_fifo.cpp -o Vadp_tx_fifo
 
 # the depth refusal: 190 beats cannot hold a maximum control frame and its
-# closing beat, so the module refuses to elaborate; 191 can
+# closing beat, so the module refuses to elaborate, by its own message; 191 can
+FIFO_DEPTH_REFUSAL := 190 beats hold 1520 octets, short of a 1514-octet frame and its closing beat.
 fifo-depth:
 	@echo "======================================================================"
-	! $(VERILATOR) --lint-only -Wno-fatal -Werror-USERERROR --top-module KL_ctl_tx_fifo -GBEATS_P=190 \
-	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v
+	out=$$($(VERILATOR) --lint-only -Wno-fatal -Werror-USERERROR --top-module KL_ctl_tx_fifo -GBEATS_P=190 \
+	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v 2>&1); rc=$$?; printf '%s\n' "$$out"; \
+	    test $$rc -ne 0 && printf '%s\n' "$$out" | grep -qF "$(FIFO_DEPTH_REFUSAL)"
 	$(VERILATOR) --lint-only -Wno-fatal -Werror-USERERROR --top-module KL_ctl_tx_fifo -GBEATS_P=191 \
 	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v
 	@echo "fifo-depth: 190 beats refused, 191 accepted"

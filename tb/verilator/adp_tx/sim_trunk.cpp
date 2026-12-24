@@ -255,7 +255,7 @@ class TrunkBoundHarness {
         open_beat_ = 0;
         broken_ = outer_lost_ = inner_lost_ = outer_seen_ = inner_seen_ = 0;
         ct_abort_ = ct_stall_ = gc_abort_ = gc_stall_ = m_abort_ = m_stall_ = overflow_ = 0;
-        ctl_refused_ = ctl_refused_run_ = ctl_refused_run_max_ = 0;
+        ctl_refused_ = ctl_refused_a_ = ctl_refused_run_ = ctl_refused_run_max_ = 0;
         long_started_ = -1;
         ctl_since_ = -1;
         mac_always_ready_ = false;
@@ -333,6 +333,7 @@ class TrunkBoundHarness {
         for (int i = 0; i < kSrcs; i++) acc[i] = *port_[i].tvalid && *port_[i].tready;
         if (dut_->c_tvalid && !dut_->c_tready && !dut_->q_tvalid) {
             ctl_refused_++;
+            ctl_refused_a_ += dut_->a_tvalid;
             ctl_refused_run_max_ = std::max(ctl_refused_run_max_, ++ctl_refused_run_);
         } else {
             ctl_refused_run_ = 0;
@@ -554,17 +555,19 @@ class TrunkBoundHarness {
         }
         a_on_ctl_grant_ = false;
         while (cycle_ < end && !(src_[kA].q.empty() && closed() && path_empty())) step();
-        //! the control frame in flight when class A arrives: its beats, one a
-        //! cycle, and the grant's cycle
-        const long most = beats_of(kLongCtlBytes) + 1;
+        //! the control frame in flight when class A arrives: on a contested
+        //! boundary class A takes the grant, so at worst it arrives on the
+        //! clock after a control grant and waits that frame's other beats, one
+        //! a clock; a clock of no beat inside the frame is over this
+        const long most = beats_of(kLongCtlBytes) - 1;
         printf(" %s %s: worst class A wait %ld of %ld cycles behind %ld control frames; "
-               "%ld cycles the frame FIFO refused ctl_tx_mux\n",
-               run_, r.name, worst_[kA], most, long(delivered_[kC].size()), ctl_refused_);
+               "%ld cycles the frame FIFO refused ctl_tx_mux, %ld of them with class A offered\n",
+               run_, r.name, worst_[kA], most, long(delivered_[kC].size()), ctl_refused_, ctl_refused_a_);
         grade_path(r);
         ck_label(r, "class A waits behind control frames", worst_[kA] > 0, 1);
         ck_label(r, "class A waits at most one lower frame's beats, one a cycle", worst_[kA] <= most, 1);
         if (pace == 1)
-            ck_label(r, "class A arrives while the frame FIFO refuses ctl_tx_mux", ctl_refused_ > 0, 1);
+            ck_label(r, "class A arrives while the frame FIFO refuses ctl_tx_mux", ctl_refused_a_ > 0, 1);
     }
 
     //! the windows built against the product's and against the stretches
@@ -644,6 +647,7 @@ class TrunkBoundHarness {
     long m_stall_ = 0;
     long overflow_ = 0;
     long ctl_refused_ = 0;      //! cycles the frame FIFO refused the processor's beat
+    long ctl_refused_a_ = 0;    //! ...with a class A frame offered at adp_tx_mux
     long ctl_refused_run_ = 0;  //! ...in a row, now
     long ctl_refused_run_max_ = 0;  //! ...in a row, the longest
     long long_started_ = -1;    //! W: the cycle the first long control frame started into the MAC
