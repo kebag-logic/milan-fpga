@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """query_seam_plants.py - the seam bench's planted defects, each refused by exactly the checks it names.
 
-Each arm plants one defect into a copy of milan_datapath.sv, builds its seam
-leg (`make build-qseam`; `build-qseam8` for an arm that only the 8x8 shape can
+Each arm plants one defect into a copy of milan_datapath.sv, or of the
+change arbiter it instantiates (KL_ctr_change_arb.sv), builds its seam leg
+(`make build-qseam`; `build-qseam8` for an arm that only the 8x8 shape can
 see; `build-qseamgm` for one that needs the gPTP plane and its grandmaster
-change) with DP_SRC pointing at the copy and the object directory of its own,
-and runs it. An arm is caught when:
+change) with DP_SRC or CTRARB_SRC pointing at the copy and the object
+directory of its own, and runs it. An arm is caught when:
 
   - the run exits 1, the bench's failure status;
   - the set of checks that print FAIL is exactly the set the arm names: one
@@ -44,7 +45,11 @@ from typing import NamedTuple
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 import mutant_stage  # noqa: E402
-DP = HERE.parents[2] / "hdl/milan/milan_datapath.sv"
+#: the files an arm can plant in, by name: the source and the Makefile variable that overrides it
+SOURCES = {
+    "dp": (HERE.parents[2] / "hdl/milan/milan_datapath.sv", "DP_SRC"),
+    "arb": (HERE.parents[2] / "hdl/milan/query/KL_ctr_change_arb.sv", "CTRARB_SRC"),
+}
 DIGEST = re.compile(r"^\[QSEAM\] window digest (0x[0-9a-f]+)", re.MULTILINE)
 TALLY = re.compile(r"^checks: (\d+)\s+failures: (\d+)$", re.MULTILINE)
 #: a FAIL line's label: the beat number and the got/want values are not part of it
@@ -62,12 +67,14 @@ COVERAGE_LEGS = ("qseam", "qseamgm")
 
 
 class Arm(NamedTuple):
-    """One planted defect: its anchor as tracked, the planted text, and every check it fails."""
+    """One planted defect: its anchor as tracked, the planted text, every check it fails, the
+    leg that runs it and the file of SOURCES the anchor is in."""
     name: str
     anchor: str
     plant: str
     fails: tuple[str, ...]
     leg: str = "qseam"
+    source: str = "dp"
 
 
 # The checks a plant fails, by window, to keep the table below readable.
@@ -263,11 +270,12 @@ ARMS: tuple[Arm, ...] = (
     Arm("the AVB_INTERFACE pending bit is never cleared",
         "      pp_ctr_avb_pend_n = 1'b0;",
         "      pp_ctr_avb_pend_n = pp_ctr_avb_pend_r | ctr_avb_dirty_w;",
-        evt("down", EVT_ONE, EVT_CLOCK) + evt("up", EVT_ONE, EVT_CLOCK)),
+        evt("down", EVT_ONE, EVT_CLOCK) + evt("up", EVT_ONE, EVT_CLOCK), source="arb"),
     Arm("the AVB_INTERFACE event names the clock domain",
         "          pp_ctr_evt_type_w  = DESC_AVB_INTERFACE_C;",
         "          pp_ctr_evt_type_w  = DESC_CLOCK_DOMAIN_C;",
-        evt("down", EVT_ONE, EVT_OTHER, EVT_CLOCK) + evt("up", EVT_ONE, EVT_OTHER, EVT_CLOCK)),
+        evt("down", EVT_ONE, EVT_OTHER, EVT_CLOCK) + evt("up", EVT_ONE, EVT_OTHER, EVT_CLOCK),
+        source="arb"),
     Arm("LINK_UP counts two per up edge",
         "ctr_linkup_r <= ctr_linkup_r + 32'd1;",
         "ctr_linkup_r <= ctr_linkup_r + 32'd2;",
@@ -577,7 +585,7 @@ ARMS: tuple[Arm, ...] = (
         "          pp_ctr_evt_type_w  = DESC_AVB_INTERFACE_C;",
         "          pp_ctr_evt_type_w  = DESC_AVB_INTERFACE_C;\n"
         "          pp_ctr_evt_index_w = 16'd1;",
-        (GM_BOOT_EVT, GM_EVT, GM_EVT_CLOCK, GM_STRAY), leg="qseamgm"),
+        (GM_BOOT_EVT, GM_EVT, GM_EVT_CLOCK, GM_STRAY), leg="qseamgm", source="arb"),
     Arm("GPTP_GM_CHANGED counts two per change",
         "      if (pp_gm_id_change_p_w)          ctr_gmchg_r  <= ctr_gmchg_r  + 32'd1;",
         "      if (pp_gm_id_change_p_w)          ctr_gmchg_r  <= ctr_gmchg_r  + 32'd2;",
@@ -585,13 +593,14 @@ ARMS: tuple[Arm, ...] = (
 )
 
 
-def build_and_run(mdir: Path, source: Path | None, leg: str = "qseam",
+def build_and_run(mdir: Path, planted: tuple[str, Path] | None, leg: str = "qseam",
                   *flags: str) -> tuple[int, str]:
-    """make the leg into mdir with source, then run it with flags: (rc, output)."""
+    """make the leg into mdir, with the Makefile variable of `planted` pointing at its
+    planted copy, then run it with flags: (rc, output)."""
     target, mdir_var, binary = LEGS[leg]
     args = ["make", "-s", "--no-print-directory", "-C", str(HERE), target, f"{mdir_var}={mdir}"]
-    if source is not None:
-        args.append(f"DP_SRC={source}")
+    if planted is not None:
+        args.append(f"{planted[0]}={planted[1]}")
     env = dict(os.environ)
     env["VERILATOR_JOBS"] = "4"
     built = subprocess.run(args, capture_output=True, text=True, env=env)
@@ -698,14 +707,15 @@ def self_test() -> list[str]:
 
 def run_arm(work: Path, arm: Arm, clean: dict[str, str]) -> tuple[bool, str]:
     """Plant one arm, run its seam leg, and report whether exactly the checks it names refused it."""
-    text = DP.read_text()
+    tracked, variable = SOURCES[arm.source]
+    text = tracked.read_text()
     if text.count(arm.anchor) != 1:
-        return False, f"FAIL {arm.name}: its anchor is not in milan_datapath.sv once"
+        return False, f"FAIL {arm.name}: its anchor is not in {tracked.name} once"
     slug = arm.name.replace(" ", "_").replace("'", "").replace(":", "").replace("(", "").replace(")", "")
-    copy = work / slug / "milan_datapath.sv"
+    copy = work / slug / tracked.name
     copy.parent.mkdir(parents=True, exist_ok=True)
     copy.write_text(text.replace(arm.anchor, arm.plant))
-    rc, out = build_and_run(copy.parent / "obj", copy, arm.leg)
+    rc, out = build_and_run(copy.parent / "obj", (variable, copy), arm.leg)
     problems = judge(rc, out, arm.fails, clean[arm.leg])
     if not problems:
         return True, f"ok   {arm.name}: exactly its {len(arm.fails)} check(s) failed, digest moved"
