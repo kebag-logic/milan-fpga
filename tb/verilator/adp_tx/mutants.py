@@ -25,6 +25,7 @@ import mutant_stage  # noqa: E402
 RTL = HERE / "../../../hdl/ieee17221/adp/adp_tx_arbiter.sv"
 WRAP = HERE / "trunk_wrap.sv"
 FIFO = HERE / "../../../hdl/milan/KL_ctl_tx_fifo.sv"
+GATE = HERE / "../../../hdl/milan/KL_mac_tx_gate.sv"
 P1_HI = "P1 every contested boundary granted to the higher source"
 T_CLASS_A = "T 1 Gb/s class A takes every contested boundary at adp_tx_mux"
 T_GPTP = "T 1 Gb/s gPTP takes every contested boundary at gptp_ctl_mux"
@@ -52,6 +53,7 @@ PAUSE_LOGIC = """  wire  fifo_valid_w;
   end
   assign m_tvalid = fifo_valid_w & ~pause_q;
 """
+O_GPTP = "O 1 Gb/s every gPTP frame starts within its bound"
 #: each row: name, anchor, replacement, and the check each named harness must fail
 MUTANTS = (
     # Alternate the grant on a contested boundary instead of using priority.
@@ -77,6 +79,13 @@ MUTANTS = (
      "      active = HI_SRC_P ? adp_valid : data_valid;",
      {"main": "P4 lower source progress under full admitted load",
       "trunk": "T 1 Gb/s gPTP frames all delivered"}),
+    # Apply the MAC gate to a locked frame too, so a gate that closes
+    # mid-frame stalls the frame in flight (#1118, M4).
+    ("gate_cuts_a_frame", "  wire lo_held_w  = !locked_r && !lo_open_i;", "  wire lo_held_w  = !lo_open_i;",
+     {"super": "c5: closing mid-frame never cuts the frame"}),
+    # Ignore the MAC gate: the lower source starts a frame into a full MAC.
+    ("gate_ignored", "  wire lo_held_w  = !locked_r && !lo_open_i;", "  wire lo_held_w  = 1'b0;",
+     {"super": "c5: closed gate holds the lower first beat"}),
 )
 
 
@@ -119,27 +128,58 @@ FIFO_MUTANTS = (
      {"fifo": F_HELD}),
 )
 
+#: the MAC occupancy gate's rows (#1118, M4): name, anchor, replacement, and the
+#: sim_gate.cpp check it must fail
+GATE_MUTANTS = (
+    # A modular count: an end with nothing counted wraps it, so the next lower
+    # frame counts phantom frames ahead of it and holds the gate to the timeout.
+    ("gate_count_wraps", "else if (txend_w && !mac_took_i && cnt_r != '0)             cnt_r",
+     "else if (txend_w && !mac_took_i)                             cnt_r", "G5 and its end opens it"),
+    # No timeout: a lost frame closes the gate for good.
+    ("gate_never_times_out", "wire                to_exp_w = (to_r == TO_W_C'(TO_CYC_P));",
+     "wire                to_exp_w = 1'b0;", "G6 the timeout opens it"),
+    # Every frame end restarts the timeout: under steady class A a lost frame
+    # holds the gate closed for good.
+    ("gate_timeout_restarted", "if (mac_flush_i || to_exp_w || !lo_r) to_r <= '0;",
+     "if (mac_flush_i || to_exp_w || !lo_r || txend_w) to_r <= '0;",
+     "G7 the ends did not restart it: open at the timeout"),
+    # A flush leaves the counts standing.
+    ("gate_flush_ignored", "      if (mac_flush_i || to_exp_w) begin\n",
+     "      if (to_exp_w) begin\n", "G8 a flush clears the counts"),
+    # Class A frames close the gate too: admitted class A can then hold it shut.
+    ("gate_counts_class_a", "        if (mac_took_i && mac_took_lo_i) begin",
+     "        if (mac_took_i) begin",
+     {"gate": "G2 a class A frame taken leaves it open", "trunk": O_GPTP}),
+    # The first end opens the gate, whichever frame it was.
+    ("gate_ignores_position", "          if (ahead_r == '0) lo_r    <= 1'b0;",
+     "          if (1'b1) lo_r    <= 1'b0;", "G3 closed while the two class A frames end"),
+    # An end on the admission clock is counted as a frame still ahead.
+    ("gate_end_counted_ahead", "(txend_w && cnt_r != '0) ? cnt_r - 1'b1 : cnt_r;",
+     "cnt_r;", "G10 its own end, the next, opens it"),
+)
+
 #: the wrapper's rows: name, anchor, replacement, and the trunk check it must fail
 WRAP_MUTANTS = (
-    # The control merge's window before #1135: the frame FIFO holds its beat
-    # past it on the review's trace at 100 Mb/s.
+    # The windows before #1135. Behind the lower-frame gate (#1118) no run
+    # here reaches them, the review's trace included, so each is graded
+    # against the longest stretch the bounds allow at 100 Mb/s; 2^17 would
+    # clear both, and the windows stay at 2^18 (A_TXARB_DIAG).
     ("ctl_tx_window_2_15", "parameter int CT_TO_P    = 18,", "parameter int CT_TO_P    = 15,",
-     "B 100 Mb/s ctl_tx_mux's watchdog reports no stall"),
-    # The gPTP merge's window before #1135, and 2^17: under the control bound
-    # at 100 Mb/s, the longest stretch a refused control frame can wait there,
-    # so no legal load is proved quiet (no run here reaches it).
+     "S 100 Mb/s ctl_tx_mux's window is over its longest stretch"),
     ("gptp_ctl_window_2_16", "parameter int GC_TO_P    = 18,", "parameter int GC_TO_P    = 16,",
      "S 100 Mb/s gptp_ctl_mux's window is over its longest stretch"),
-    ("gptp_ctl_window_2_17", "parameter int GC_TO_P    = 18,", "parameter int GC_TO_P    = 17,",
-     "S 100 Mb/s gptp_ctl_mux's window is over its longest stretch"),
-    # ctl_tx_mux at 2^17: under the control bound and the gap at 100 Mb/s.
-    ("ctl_tx_window_2_17", "parameter int CT_TO_P    = 18,", "parameter int CT_TO_P    = 17,",
-     "S 100 Mb/s ctl_tx_mux's window is over its longest stretch"),
+    # No lower-frame gate (#1118): the lower lane fills the MAC ahead of class A.
+    ("gate_absent", "parameter bit GATE_P     = 1'b1,", "parameter bit GATE_P     = 1'b0,",
+     "T 1 Gb/s the MAC never holds a second lower frame"),
     # The MAC boundary's window equal to the gPTP merge's: both would close an
     # abandoned frame on the same cycle.
     ("adp_tx_window_unstaggered", "parameter int M_TO_P     = 19,", "parameter int M_TO_P     = 18,",
      "S adp_tx_mux's window is over gptp_ctl_mux's (the stagger)"),
 )
+
+
+#: the make variable that names each mutable file, and its copy's suffix
+OVERRIDES = {"TRUNK_WRAP": "trunk_wrap.sv", "FIFO_RTL": "KL_ctl_tx_fifo.sv", "GATE_RTL": "KL_mac_tx_gate.sv"}
 
 
 def edited(text: str, anchor: str | tuple[str, ...], replacement: str | tuple[str, ...]) -> str | None:
@@ -153,19 +193,18 @@ def edited(text: str, anchor: str | tuple[str, ...], replacement: str | tuple[st
 
 
 def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
-             wrap: str | None = None, fifo: str | None = None) -> bool:
-    """Build the named harnesses and check the required clean or failing outcomes."""
+             mutated: dict[str, str] | None = None) -> bool:
+    """Build the named harnesses and check the required clean or failing outcomes.
+
+    mutated maps an OVERRIDES make variable to the text that replaces its file.
+    """
     rtl = work / f"{name}.sv"
     rtl.write_text(source)
     wrap_args = []
-    if wrap is not None:
-        wrap_copy = work / f"{name}_trunk_wrap.sv"
-        wrap_copy.write_text(wrap)
-        wrap_args.append(f"TRUNK_WRAP={wrap_copy}")
-    if fifo is not None:
-        fifo_copy = work / f"{name}_KL_ctl_tx_fifo.sv"
-        fifo_copy.write_text(fifo)
-        wrap_args.append(f"FIFO_RTL={fifo_copy}")
+    for variable, text in (mutated or {}).items():
+        copy = work / f"{name}_{OVERRIDES[variable]}"
+        copy.write_text(text)
+        wrap_args.append(f"{variable}={copy}")
     builds = (
         ("main", "main-build", work / ("obj_main_" + name), "MAIN_MDIR",
          "Vadp_tx_sim"),
@@ -175,6 +214,8 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
          "Vadp_tx_trunk"),
         ("fifo", "fifo-build", work / ("obj_fifo_" + name), "FIFO_MDIR",
          "Vadp_tx_fifo"),
+        ("gate", "gate-build", work / ("obj_gate_" + name), "GATE_MDIR",
+         "Vadp_tx_gate"),
     )
     executables = {}
     for binary, target, mdir, option, executable in builds:
@@ -220,7 +261,8 @@ def main() -> int:
     killed = 0
     with mutant_stage.directory("adp-tx-mutants-") as directory:
         work = Path(directory)
-        if not run_case(work, "clean", source, {"main": None, "super": None, "trunk": None, "fifo": None}):
+        clean = {"main": None, "super": None, "trunk": None, "fifo": None, "gate": None}
+        if not run_case(work, "clean", source, clean):
             return 1
         for name, anchor, replacement, checks in MUTANTS:
             if source.count(anchor) != 1:
@@ -234,16 +276,24 @@ def main() -> int:
             if planted is None:
                 print(f"FAIL {name}: expected exactly one of each mutation anchor")
                 continue
-            if run_case(work, name, source, checks, fifo=planted):
+            if run_case(work, name, source, checks, {"FIFO_RTL": planted}):
+                killed += 1
+        gate = GATE.read_text()
+        for name, anchor, replacement, check in GATE_MUTANTS:
+            if gate.count(anchor) != 1:
+                print(f"FAIL {name}: expected exactly one mutation anchor")
+                continue
+            checks = check if isinstance(check, dict) else {"gate": check}
+            if run_case(work, name, source, checks, {"GATE_RTL": gate.replace(anchor, replacement)}):
                 killed += 1
         wrap = WRAP.read_text()
         for name, anchor, replacement, check in WRAP_MUTANTS:
             if wrap.count(anchor) != 1:
                 print(f"FAIL {name}: expected exactly one mutation anchor")
                 continue
-            if run_case(work, name, source, {"trunk": check}, wrap.replace(anchor, replacement)):
+            if run_case(work, name, source, {"trunk": check}, {"TRUNK_WRAP": wrap.replace(anchor, replacement)}):
                 killed += 1
-    total = len(MUTANTS) + len(FIFO_MUTANTS) + len(WRAP_MUTANTS)
+    total = len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS)
     print(f"adp_tx mutants: {killed}/{total} killed")
     return 0 if killed == total else 1
 

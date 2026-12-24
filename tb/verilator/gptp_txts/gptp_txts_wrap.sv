@@ -375,6 +375,8 @@ module gptp_txts_wrap #(
 
   adp_tx_arbiter #(.DATA_WIDTH(64), .HI_SRC_P(1'b1), .TO_LOG2_P(18), .DRAIN_ABORT_P(SWITCH_P)) u_merge (
       .recovery_i   (SWITCH_P && linkg_reinit_w),
+      .lo_open_i    (1'b1),
+      .lo_last_o    (),
       .clk_i        (dp_clk_i),
       .rst_n        (dp_rst_n),
       .s_data_tdata (bg_tdata_i),

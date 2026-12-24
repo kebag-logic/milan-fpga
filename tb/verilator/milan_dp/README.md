@@ -1190,6 +1190,13 @@ composes the split SoC's control path on two clocks:
 
 The receive filter is pruned (`RXFILT_P = 0`), the straight wire it is when
 promiscuous. The gPTP plane is off, as in the broad legs: no face here reads it.
+The bench's MAC sends each frame as it takes its last beat, so the top flips
+the datapath's frame-end toggle (`i_ethtxend_tgl`) there, and the MAC's
+lower-frame gate (#1118) runs as built. The broad legs elaborate
+`milan_datapath` with `MAC_GATE_P = 0`: their MAC never flips the toggle, so
+the gate would hold each lower frame to its timeout. The twin's all-fabric
+half flips it as this top does. `tb/verilator/adp_tx` grades the gate against
+a MAC with line time.
 
 Each check writes the contract's registers (`mbx_contract.h`) and reads the
 contract's registers or a datapath net its consumers read:
@@ -1469,7 +1476,8 @@ amend it.
   `CTRL_PLAT_MAAP_PREFERRED`. No product default changes.
 - **Both datapaths elaborate alike** apart from the placement: the receive
   filter pruned and the gPTP plane off, as `tb_split_top` has them. Neither
-  takes the broad legs' `-G` compressions.
+  takes the broad legs' `-G` compressions, and both keep the MAC's lower-frame
+  gate, each flipping the frame-end toggle on a frame's last beat.
 
 The split half's millisecond is one `KL_mbx` tick. The bench services the
 loop until it owes nothing, so the firmware is never late against its own
@@ -2124,8 +2132,9 @@ transmitters that take their source address from that pair (the processor's
 control lane, MAAP, the AAF talkers and the CRF talker) at frame start. It
 also stamps octets 6 to 11 of every control-lane frame from the pair. The stamp is needed because the
 processor builds a PDU into its TX slot before it offers it. The gPTP plane
-is not held: its program ROM carries the same station MAC, and its path to
-the MAC stays free of runtime gates.
+is not held: its program ROM carries the same station MAC, and no gate on its
+path to the MAC is the firmware's (its one gate is the MAC's autonomous
+lower-frame gate, #1118).
 
 The boot is the firmware's, not a copy of it. `gen_boot_fw.py` copies the
 CSR accessors, `configure_fabric()` and `entity_advertise()` out of

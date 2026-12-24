@@ -123,8 +123,12 @@ VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) \
          -Wno-CASEINCOMPLETE -Wno-EOFNEWLINE -Wno-PINMISSING -Wno-SELRANGE \
          -Wno-TIMESCALEMOD \
          -GCLKV_QTICK_CYC_P=4096 -GLDIAG_IVAL_CYC_P=256 \
-         -GDIAG_TICK_CYC_P=256 \
+         -GDIAG_TICK_CYC_P=256 -GMAC_GATE_P=0 \
          -CFLAGS "-std=c++17 -O2 -Wall -Wextra"
+# -GMAC_GATE_P=0: these legs' MAC takes every beat and never flips
+# i_ethtxend_tgl, so the lower-frame gate (#1118) would hold each lower frame
+# to its timeout. The split and twin legs (tb_split_top.sv) flip it and keep
+# the gate; tb/verilator/adp_tx grades it against a MAC with line time
 
 # The broad historical integration legs use the direct option-OFF elaboration:
 # it is an ownerless verification boundary, not an alternate runtime owner.
@@ -220,7 +224,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(C)/cdc_pulse.sv $(C)/cdc_handshake.sv \
        $(CLKV_SRC) \
        $(RTL_DIR)/ieee8021q/filtering/tcam.sv $(RTL_DIR)/ieee8021q/filtering/rx_mac_filter.sv $(C)/tx_ifg_gasket.sv $(RTL_DIR)/ieee1722/aaf/KL_pcm_lpf.sv $(RTL_DIR)/ieee1722/aaf/KL_pcm_route.sv \
-       $(C)/KL_link_guard.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv $(CTXF_SRC) \
+       $(C)/KL_link_guard.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv $(CTXF_SRC) $(RTL_DIR)/milan/KL_mac_tx_gate.sv \
        $(CTLS_SRC) \
        $(RTL_DIR)/ieee17221/adp/adp_tx_arbiter.sv \
        $(RTL_DIR)/ieee1722/aaf/aaf_talker_i2s.sv \

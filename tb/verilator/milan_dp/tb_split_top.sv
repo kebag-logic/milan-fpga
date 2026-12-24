@@ -350,6 +350,11 @@ module tb_split_top
     .s_status_good_frame(), .m_status_depth(), .m_status_depth_commit(), .m_status_overflow(),
     .m_status_bad_frame(), .m_status_good_frame());
 
+  // ---- the MAC's frame-end toggle (#1118): the harness's MAC sends a frame as it
+  // takes its last beat, so it flips the toggle there, reset-less as the SoC's
+  logic txend_tgl_r = 1'b0;
+  always_ff @(posedge dp_clk) if (tx_tvalid && tx_tready && tx_tlast) txend_tgl_r <= !txend_tgl_r;
+
   // ---- the split datapath ----------------------------------------------------------
   milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0)) u_dp (
     .axis_clk(dp_clk), .axis_resetn(dp_rst_n), .gtx_clk(dp_clk), .gtx_resetn(dp_rst_n),
@@ -359,6 +364,7 @@ module tb_split_top
     .m_axis_mac_tx_tdata(tx_tdata), .m_axis_mac_tx_tkeep(tx_tkeep), .m_axis_mac_tx_tvalid(tx_tvalid),
     .m_axis_mac_tx_tlast(tx_tlast), .m_axis_mac_tx_tready(tx_tready),
     .i_mac_mii(1'b0), .i_mac_mode_request(1'b0), .o_mac_mode_grant(), .i_mac_tx_discard(1'b0),
+    .i_ethtxend_tgl(txend_tgl_r),
     .i_mac_speed(mac_speed), .i_link_up(link_up), .i_full_duplex(1'b1),
     .s_axi_awaddr, .s_axi_awvalid, .s_axi_awready, .s_axi_wdata, .s_axi_wstrb, .s_axi_wvalid, .s_axi_wready,
     .s_axi_bresp, .s_axi_bvalid, .s_axi_bready, .s_axi_araddr, .s_axi_arvalid, .s_axi_arready, .s_axi_rdata,

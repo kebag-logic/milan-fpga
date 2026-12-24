@@ -35,6 +35,8 @@ module switch_pads (
   wire valid, last, ready;
   adp_tx_arbiter #(.DRAIN_ABORT_P(1)) arb (
       .recovery_i(reinit),
+      .lo_open_i (1'b1),
+      .lo_last_o (),
       .clk_i(dp_clk), .rst_n(!dp_rst),
       .s_data_tdata(dp_tdata), .s_data_tkeep(dp_tkeep), .s_data_tvalid(dp_tvalid),
       .s_data_tlast(dp_tlast), .s_data_tready(dp_tready),

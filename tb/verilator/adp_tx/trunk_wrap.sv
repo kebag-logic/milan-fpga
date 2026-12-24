@@ -11,7 +11,9 @@
 // the harness can time the control lane's eligibility and grade the
 // boundaries the inner merge decides. Each merge's watchdog window is a
 // parameter the harness reads back from a port and checks against the
-// product's, and every verdict is a port as well.
+// product's, and every verdict is a port as well. GATE_P = 1 puts the
+// product's lower-frame gate (KL_mac_tx_gate, #1118) on adp_tx_mux's lower
+// lane, counted from the frame-end toggle the harness's MAC model flips.
 
 `default_nettype none
 
@@ -22,7 +24,11 @@ module adp_tx_trunk #(
     parameter int CT_TO_P    = 18,   //! ctl_tx_mux
     parameter int GC_TO_P    = 18,   //! gptp_ctl_mux
     parameter int M_TO_P     = 19,   //! adp_tx_mux
-    parameter int GAP_P      = 512   //! CTL_IFG_GAP_CYCLES_P
+    parameter int GAP_P      = 512,  //! CTL_IFG_GAP_CYCLES_P
+    parameter bit GATE_P     = 1'b1, //! MAC_GATE_P
+    //! the product's gate timeout at 50 MHz for the SoC's 11,656 octets at
+    //! 10 Mb/s (milan_datapath.sv, MAC_GATE_TO_CYC_C)
+    parameter int unsigned GATE_TO_CYC_P = 547_050
 )(
     input  wire                  clk_i,
     input  wire                  rst_n,
@@ -76,7 +82,12 @@ module adp_tx_trunk #(
     output wire [7:0]            ct_to_o,    //! the windows and the gap built
     output wire [7:0]            gc_to_o,
     output wire [7:0]            m_to_o,
-    output wire [15:0]           gap_o
+    output wire [15:0]           gap_o,
+
+    //! the MAC flips it on the last octet of every frame it sends
+    input  wire                  mac_txend_tgl_i,
+    output wire                  gate_open_o, //! KL_mac_tx_gate's verdict, observed
+    output wire                  gate_to_o
 );
 
   assign ct_to_o = 8'(CT_TO_P);
@@ -90,7 +101,7 @@ module adp_tx_trunk #(
   wire                  cf_tvalid, cf_tlast, cf_tready, cg_tlast, cg_tready, gc_tlast;
 
   adp_tx_arbiter #(.DATA_WIDTH(DATA_WIDTH), .HI_SRC_P(1'b0), .TO_LOG2_P(CT_TO_P)) ctl_tx_mux (
-    .clk_i (clk_i), .rst_n (rst_n), .recovery_i(1'b0),
+    .clk_i (clk_i), .rst_n (rst_n), .recovery_i(1'b0), .lo_open_i(1'b1), .lo_last_o(),
     .s_data_tdata (c_tdata), .s_data_tkeep (c_tkeep),
     .s_data_tvalid(c_tvalid), .s_data_tlast (c_tlast), .s_data_tready(c_tready),
     .s_adp_tdata (q_tdata), .s_adp_tkeep (q_tkeep),
@@ -118,7 +129,7 @@ module adp_tx_trunk #(
   );
 
   adp_tx_arbiter #(.DATA_WIDTH(DATA_WIDTH), .HI_SRC_P(1'b1), .TO_LOG2_P(GC_TO_P)) gptp_ctl_mux (
-    .clk_i (clk_i), .rst_n (rst_n), .recovery_i(1'b0),
+    .clk_i (clk_i), .rst_n (rst_n), .recovery_i(1'b0), .lo_open_i(1'b1), .lo_last_o(),
     .s_data_tdata (cg_tdata), .s_data_tkeep (cg_tkeep),
     .s_data_tvalid(cg_tvalid), .s_data_tlast (cg_tlast), .s_data_tready(cg_tready),
     .s_adp_tdata (g_tdata), .s_adp_tkeep (g_tkeep),
@@ -128,8 +139,21 @@ module adp_tx_trunk #(
     .diag_locked_o(), .abort_evt_o(gc_abort_o), .stall_evt_o(gc_stall_o)
   );
 
+  wire lo_last_w;  //! adp_tx_mux closed a lower frame at the MAC port
+  if (GATE_P) begin : g_gate
+    KL_mac_tx_gate #(.TO_CYC_P(GATE_TO_CYC_P)) mac_gate (
+      .clk_i (clk_i), .rst_n (rst_n),
+      .mac_took_i (m_tvalid & m_tready & m_tlast), .mac_took_lo_i (lo_last_w),
+      .mac_txend_tgl_i (mac_txend_tgl_i),
+      .mac_flush_i (1'b0), .open_o (gate_open_o), .to_evt_o (gate_to_o)
+    );
+  end else begin : g_no_gate
+    assign gate_open_o = 1'b1;
+    assign gate_to_o   = 1'b0;
+  end
+
   adp_tx_arbiter #(.DATA_WIDTH(DATA_WIDTH), .HI_SRC_P(1'b0), .TO_LOG2_P(M_TO_P)) adp_tx_mux (
-    .clk_i (clk_i), .rst_n (rst_n), .recovery_i(1'b0),
+    .clk_i (clk_i), .rst_n (rst_n), .recovery_i(1'b0), .lo_open_i(gate_open_o), .lo_last_o(lo_last_w),
     .s_data_tdata (a_tdata), .s_data_tkeep (a_tkeep),
     .s_data_tvalid(a_tvalid), .s_data_tlast (a_tlast), .s_data_tready(a_tready),
     .s_adp_tdata (gc_tdata), .s_adp_tkeep (gc_tkeep),

@@ -15,6 +15,8 @@
 # milan_datapath's trunk as it ranks them, behind the control lane's frame FIFO
 # and gasket (trunk_wrap.sv), at 1 Gb/s and 100 Mb/s. The fourth, sim_fifo.cpp,
 # grades that frame FIFO, KL_ctl_tx_fifo, alone, and fifo-depth its depth check.
+# The fifth, sim_gate.cpp, runs the MAC's lower-frame gate (KL_mac_tx_gate.sv,
+# #1118) alone: the rules that make it fail open.
 MAIN_HI  ?= 0
 SUPER_HI ?= 1
 
@@ -36,11 +38,14 @@ TRUNK_MDIR ?= obj_trunk
 TRUNK_WRAP ?= trunk_wrap.sv
 FIFO_MDIR  ?= obj_fifo
 FIFO_RTL   ?= $(RTL_DIR)/milan/KL_ctl_tx_fifo.sv
+GATE_RTL   ?= $(RTL_DIR)/milan/KL_mac_tx_gate.sv
+GATE_MDIR  ?= obj_gate
 
-.PHONY: all run main main-build super super-build trunk trunk-build fifo fifo-build fifo-depth mutants clean
+.PHONY: all run main main-build super super-build trunk trunk-build fifo fifo-build fifo-depth gate gate-build \
+	mutants clean
 all: run mutants
 
-run: main super trunk fifo fifo-depth
+run: main super trunk fifo fifo-depth gate
 
 main: main-build
 	@echo "======================================================================"
@@ -67,8 +72,8 @@ trunk: trunk-build
 trunk-build:
 	$(VERILATOR) $(VFLAGS_ALL) --top-module adp_tx_trunk -Mdir $(TRUNK_MDIR) \
 	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -Wall -Wextra" \
-	    $(ARB_RTL) $(RTL_DIR)/common/tx_ifg_gasket.sv $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v $(TRUNK_WRAP) \
-	    sim_trunk.cpp -o Vadp_tx_trunk
+	    $(ARB_RTL) $(RTL_DIR)/common/tx_ifg_gasket.sv $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v $(GATE_RTL) \
+	    $(TRUNK_WRAP) sim_trunk.cpp -o Vadp_tx_trunk
 
 fifo: fifo-build
 	@echo "======================================================================"
@@ -91,8 +96,17 @@ fifo-depth:
 	    $(FIFO_RTL) $(AXIS_DIR)/axis_fifo.v
 	@echo "fifo-depth: 190 beats refused, 191 accepted"
 
+gate: gate-build
+	@echo "======================================================================"
+	./$(GATE_MDIR)/Vadp_tx_gate
+
+gate-build:
+	$(VERILATOR) $(VFLAGS_ALL) --top-module KL_mac_tx_gate -GTO_CYC_P=64 -GCNT_MAX_P=3 -Mdir $(GATE_MDIR) \
+	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -Wall -Wextra" \
+	    $(GATE_RTL) sim_gate.cpp -o Vadp_tx_gate
+
 mutants:
 	python3 mutants.py
 
 clean:
-	rm -rf obj_dir obj_super obj_trunk obj_fifo
+	rm -rf obj_dir obj_super obj_trunk obj_fifo obj_gate

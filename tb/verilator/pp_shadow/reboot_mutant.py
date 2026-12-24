@@ -69,9 +69,10 @@ ARMS = [
      "      .path_busy_i     (ctl_txf_busy_w),\n",
      "      .path_busy_i     (ctl_txf_busy_w & 1'b0),\n",
      DEPARTING),
+    # the controller's port, not the MAC gate's (#1118), which takes the same toggle
     ("txend-unwired", DATAPATH,
-     "      .mac_txend_tgl_i (i_ethtxend_tgl),\n",
-     "      .mac_txend_tgl_i (i_ethtxend_tgl & 1'b0),\n",
+     "      .mac_tx_frame_i  (tx_mac_last_w),\n      .mac_txend_tgl_i (i_ethtxend_tgl),\n",
+     "      .mac_tx_frame_i  (tx_mac_last_w),\n      .mac_txend_tgl_i (i_ethtxend_tgl & 1'b0),\n",
      "[FAIL] RB advertising: ...and at most two ticks and eight clocks after it"),
 ]
 
