@@ -2198,6 +2198,12 @@ No AVB runs below 100 Mb/s ([#1135](https://github.com/kebag-logic/milan-fpga/is
 So that PHY's register 4 is written with 100BASE-TX full duplex alone below 1000 Mb/s, the selector and pause bits kept, and auto-negotiation restarted; register 9 is not written.
 A 10 Mb/s link, forced or negotiated, is published as link down.
 The [stricter readings page](../reference/STRICTER_READINGS.md#link-speed) records this choice.
+After each write of the advertisement the init reads registers 9 and 4 back, and a read-back that does not hold the advertisement is logged on the console, nothing more.
+The poll publishes only the link the PHY itself resolved ([the resolved link](../limitations/LINK_RATE_FLOOR.md#the-resolved-link)).
+It reads the PHY family's status register on every poll: the RTL8211E's PHYSR (register 17) where PHYID1 reads 0x001c, the DP83848's PHYSTS (register 16) where it reads 0x2000.
+A link is published only where the pages' common mode is 1000BASE-T or 100BASE-TX full duplex and that register resolves the same mode.
+A forced mode, a half-duplex or 10 Mb/s link, an unacknowledged or disagreeing status register and a PHY of another family are published as link down.
+So a restart the PHY lost, which leaves the old 10 Mb/s negotiation on the wire while the new pages share 100BASE-TX full duplex, is published as link down.
 The poll runs on every boot path that passed the CSR identity check ([#70](https://github.com/kebag-logic/milan-fpga/issues/70)).
 `nvm_boot()` arms it before its shape check, so the persistence-disabled path publishes the link too.
 That path also installs the console idle hook; the writer behind it is never admitted.
@@ -2208,9 +2214,13 @@ Two gigabit arms start the selector, pause, MASTER-SLAVE, power-down and loopbac
 Forcing or dropping any of those twelve bits fails.
 The init's other pass-through bits are unmodified by construction and not graded: register 4 bits 15, 13 and 12, and register 0 bits 13 and 8 to 0.
 The peer refuses registers 15, 9, 4 and 0 in turn, and each refusal must leave no write.
-The host driver grades each property by name, and fifty-six planted mutants each fail one.
+The host driver grades each property by name, and sixty-six planted mutants each fail one.
 Two PHYs without 1000BASE-T full duplex ability are discovered afresh and must be written with 100BASE-TX full duplex alone and restarted once.
 A refused read of register 4 or 0 there must leave no write, and a 10 Mb/s link, forced or negotiated, must be link down.
+A forced 100 Mb/s link, a negotiated half-duplex one and a status register that reads another mode or is not acknowledged must be link down.
+On each PHY family, a lost restart over a 10 Mb/s negotiation must keep the link down for four polls.
+A lost register 4 write, with the link down and with it up, must be logged and its half-duplex link kept down, and a lost register 9 write must be logged.
+The host's peer computes registers 16 and 17 from the negotiation in force: a page written takes effect only at a restart the peer takes.
 The one with register 15 must have it read once per boot, not on every poll.
 A gigabit PHY with auto-negotiation disabled must have it enabled by the restart.
 The link-status CSR feeds MAC_STATUS and the existing fabric consumers.

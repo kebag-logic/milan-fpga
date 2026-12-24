@@ -1693,7 +1693,7 @@ TEST_F(Phy, L8TheReadoutPrintsThePollsStateAndTheRegistersInOrder) {
                               hex(p.ms_faults, 2) + " MP=" + hex(p.multiport, 2) + " LINK=0000000d US=" +
                               hex(p.dumped_at, 8) + " WHY=UP\r\n";
     const auto& r = peer.regs;
-    const auto field = [&r](unsigned n) { return "R" + hex(n, 2) + "=" + hex(r[n], 4); };
+    const auto field = [this](unsigned n) { return "R" + hex(n, 2) + "=" + hex(peer.read_register(n), 4); };
     const std::string first = field(0) + " " + field(1) + " " + field(2) + " " + field(3) + " " + field(4) + " " +
                               field(5) + " " + field(6) + " " + field(9) + " " + field(10) + "\r\n";
     const std::string second = field(15) + " " + field(16) + " " + field(17) + " " + field(19) + " " + field(24) +
@@ -1764,37 +1764,52 @@ std::vector<std::uint8_t> listener_ready(const struct ctrl_plat& p) {
 }
 
 TEST_F(Phy, L10NoLinkBelow100MbsCarriesAReservation) {
-    // THE RATE FLOOR (#1135; ctrl_plat_phy.h): a PHY that holds a 10 Mb/s link (the Arty's 10/100 PHY negotiating
-    // 10BASE-T with its register 4 writes dropped, or forced to 10 Mb/s full duplex with its register 0 writes
-    // dropped; the gigabit PHY forced so) never has it published: the datapath's effective link (L2) stays down, so
-    // the gPTP port stays disabled (L4) and the mailbox's LINK level down, SRP sends no MRPDU, declaring nothing, and
-    // a partner's Listener Ready sets no licence, so no class A frame passes the policer. The same 10/100 PHY at
-    // 100BASE-TX full duplex is the control: its link rises and SRP declares.
+    // THE RATE FLOOR (#1135; ctrl_plat_phy.h): a PHY that holds a 10 Mb/s link (a 10/100 PHY negotiating 10BASE-T
+    // with its register 4 writes dropped, or with every restart of its new advertisement lost, so its pages resolve
+    // 100BASE-TX full duplex while PHYSR reads the 10 Mb/s link in force (THE RESOLUTION), or forced to 10 Mb/s
+    // full duplex with its register 0 writes dropped; the gigabit PHY forced so) never has it published: the
+    // datapath's effective link (L2) stays down, so the gPTP port stays disabled (L4) and the mailbox's LINK level
+    // down, SRP sends no MRPDU, declaring nothing, and a partner's Listener Ready sets no licence, so no class A
+    // frame passes the policer. The same 10/100 PHY negotiating 100BASE-TX full duplex is the control: its link
+    // rises and SRP declares; so does the one whose first restart alone was lost, once the restart the mismatch owes
+    // negotiates 100 Mb/s, never before. Each runs the peer at the rate it names; an MII PHY has no gigabit
+    // registers.
     struct Case {
         const char* name;
         std::uint16_t bmsr;
         std::uint16_t bmcr;
+        std::uint16_t anar;      // register 4 as negotiated before the boot
         std::uint16_t partner;
         unsigned dropped;
+        unsigned lost;           // the restart writes the PHY loses
         bool negotiates;
-        bool slow;
+        unsigned speed;          // the negotiated link at the end, Mb/s (0: forced, none negotiated)
     };
-    const Case cases[] = {{"10BASE-T negotiated", 0x002cu, 0x1000u, 0x0061u, 4u, true, true},
-                          {"10 Mb/s forced", 0x002cu, 0x0100u, 0x01e1u, 0u, false, true},
-                          {"the gigabit PHY forced to 10 Mb/s", 0x0124u, 0x0100u, 0x01e1u, 0u, false, true},
-                          {"100BASE-TX full duplex (the control)", 0x002cu, 0x1000u, 0x01e1u, 32u, true, false}};
+    const Case cases[] = {
+        {"10BASE-T negotiated", 0x002cu, 0x1000u, 0x01e1u, 0x0061u, 4u, 0u, true, 10u},
+        {"10BASE-T negotiated, every restart lost", 0x002cu, 0x1000u, 0x0041u, 0x01e1u, 32u, 1000u, true, 10u},
+        {"10BASE-T negotiated, its first restart lost", 0x002cu, 0x1000u, 0x0041u, 0x01e1u, 32u, 1u, true, 100u},
+        {"10 Mb/s forced", 0x002cu, 0x0100u, 0x01e1u, 0x01e1u, 0u, 0u, false, 0u},
+        {"the gigabit PHY forced to 10 Mb/s", 0x0124u, 0x0100u, 0x01e1u, 0x01e1u, 0u, 0u, false, 0u},
+        {"100BASE-TX full duplex (the control)", 0x002cu, 0x1000u, 0x01e1u, 0x01e1u, 32u, 0u, true, 100u}};
     for (const Case& c : cases) {
         if (&c != cases) {
             TearDown();
             SetUp();
         }
         peer.regs[1] = c.bmsr;
-        if ((c.bmsr & 0x0100u) == 0u) peer.regs[15] = 0u;
+        if ((c.bmsr & 0x0100u) == 0u) {
+            peer.regs[9] = 0u;
+            peer.regs[10] = 0u;
+            peer.regs[15] = 0u;
+        }
         peer.regs[0] = c.bmcr;
+        peer.regs[4] = c.anar;
         peer.regs[5] = c.partner;
         peer.ignored = c.dropped;
         peer.negotiates = c.negotiates;
         if (c.negotiates) peer.negotiate();
+        peer.drop_restarts = c.lost;
         ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY) << c.name;
         const std::uint32_t from = fabric.tx_sent;
         // 5 s: on a link that is up, MAAP's probes have claimed the sources' addresses (IEEE 1722-2016 B.3.3) and SRP
@@ -1807,7 +1822,8 @@ TEST_F(Phy, L10NoLinkBelow100MbsCarriesAReservation) {
             run(1u);
             licensed = licensed || ctrl_plat.licences[0] != 0u;
         }
-        if (c.slow) {
+        EXPECT_EQ(peer.active_speed, c.speed) << "L10 " << c.name << ": the link the peer negotiated";
+        if (c.speed < 100u) {
             unsigned up = 0;
             for (const phy_peer::Publication& p : peer.published) up += p.word & 1u;
             EXPECT_EQ(up, 0u) << "L10 " << c.name << ": a 10 Mb/s link is never published up";
@@ -1815,10 +1831,13 @@ TEST_F(Phy, L10NoLinkBelow100MbsCarriesAReservation) {
             EXPECT_EQ(mrpdus(fabric, from), 0u) << "L10 " << c.name << ": SRP sends no MRPDU, no reservation";
             EXPECT_FALSE(licensed) << "L10 " << c.name << ": a Listener Ready sets no licence, so no class A";
         } else {
-            EXPECT_EQ(peer.word, 11u) << "L10 the control publishes 100BASE-TX full duplex";
-            EXPECT_FALSE(edges.empty()) << "L10 the control's effective link rises";
-            EXPECT_NE(mrpdus(fabric, from), 0u) << "L10 the control's SRP declares";
-            EXPECT_TRUE(licensed) << "L10 the control's Listener Ready sets the licence";
+            for (const phy_peer::Publication& p : peer.published) {
+                EXPECT_TRUE((p.word & 1u) == 0u || p.active == 100u) << "L10 " << c.name << ": up only at 100 Mb/s";
+            }
+            EXPECT_EQ(peer.word, 11u) << "L10 " << c.name << ": publishes 100BASE-TX full duplex";
+            EXPECT_FALSE(edges.empty()) << "L10 " << c.name << ": the effective link rises";
+            EXPECT_NE(mrpdus(fabric, from), 0u) << "L10 " << c.name << ": SRP declares";
+            EXPECT_TRUE(licensed) << "L10 " << c.name << ": a Listener Ready sets the licence";
         }
         EXPECT_TRUE(peer.fault.empty()) << c.name << ": " << peer.fault;
     }

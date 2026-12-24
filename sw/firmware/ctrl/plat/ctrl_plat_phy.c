@@ -89,28 +89,24 @@ static uint32_t up(uint32_t speed, uint32_t full)
 	return CTRL_PLAT_PHY_LINK_UP | speed << CTRL_PLAT_PHY_SPEED_LSB | (full != 0u ? CTRL_PLAT_PHY_FULL_DUPLEX : 0u);
 }
 
-// The highest mode the advertisement and the link partner's ability share (22.2.4.3, Annex 28B.3's priority), or
-// link down.
-static uint32_t common_mode(uint32_t common)
+// THE RESOLUTION (#1135): the link PHYSR resolved as this poll read it, as a published word: its speed and duplex
+// where both the resolved bit and the link are set, else link down. A read of all ones resolves speed code 3, a word
+// no resolution publishes.
+static uint32_t resolved(const struct ctrl_plat_phy *phy)
 {
-	if ((common & CTRL_PLAT_PHY_AN_100_FULL) != 0u) {
-		return up(CTRL_PLAT_PHY_SPEED_100, 1u);
-	}
-	if ((common & CTRL_PLAT_PHY_AN_100_HALF) != 0u) {
-		return up(CTRL_PLAT_PHY_SPEED_100, 0u);
-	}
-	if ((common & CTRL_PLAT_PHY_AN_10_FULL) != 0u) {
-		return up(CTRL_PLAT_PHY_SPEED_10, 1u);
-	}
-	return (common & CTRL_PLAT_PHY_AN_10_HALF) != 0u ? up(CTRL_PLAT_PHY_SPEED_10, 0u) : 0u;
+	const uint32_t kept = phy->resolving;
+	return (kept & CTRL_PLAT_PHY_RTL_RESOLVED) == CTRL_PLAT_PHY_RTL_RESOLVED ?
+		       (kept >> CTRL_PLAT_PHY_RTL_SPEED_SHIFT & CTRL_PLAT_PHY_SPEED_MASK << CTRL_PLAT_PHY_SPEED_LSB) |
+			       (kept & CTRL_PLAT_PHY_FULL_DUPLEX) | CTRL_PLAT_PHY_LINK_UP :
+		       0u;
 }
 
 // The register each stage's frame reads or writes, in enum ctrl_plat_phy_stage's order.
-static const uint8_t regs[] = {0u, CTRL_PLAT_PHY_PHYID1, CTRL_PLAT_PHY_BMSR, CTRL_PLAT_PHY_BMSR, CTRL_PLAT_PHY_BMCR,
-			       CTRL_PLAT_PHY_ESTAT, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_GSTAT, CTRL_PLAT_PHY_ANAR,
-			       CTRL_PLAT_PHY_ANLPAR, CTRL_PLAT_PHY_ESTAT, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL,
-			       CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_BMCR,
-			       CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_GSTAT};
+static const uint8_t regs[] = {0u, CTRL_PLAT_PHY_PHYID1, CTRL_PLAT_PHY_BMSR, CTRL_PLAT_PHY_BMSR,
+			       CTRL_PLAT_PHY_RTL_PHYSR, CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_ESTAT, CTRL_PLAT_PHY_ESTAT,
+			       CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL, CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_GCTRL,
+			       CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_BMCR, CTRL_PLAT_PHY_ANAR, CTRL_PLAT_PHY_GCTRL,
+			       CTRL_PLAT_PHY_GSTAT};
 _Static_assert(sizeof regs == CTRL_PLAT_PHY_FAULT + 1u, "a register for every stage");
 
 // Register 4's modes below 1000 Mb/s THE ADVERTISEMENT holds: 100BASE-TX full duplex where the MAC runs at 100 Mb/s
@@ -216,7 +212,8 @@ static void take(struct ctrl_plat_phy *phy)
 	}
 	uint32_t next = stage + 1u;
 	uint32_t status = 0u;
-	bool owed = false;   // the negotiation in force is not THE ADVERTISEMENT's (renegotiate)
+	bool owed = false;     // the negotiation in force is not THE ADVERTISEMENT's (renegotiate)
+	bool judged = false;   // negotiation complete on a link up: the poll publishes the link PHYSR resolved
 	switch (stage) {
 	case CTRL_PLAT_PHY_PROBE:
 		if ((uint32_t)v - 1u < 0xfffeu) {   // 1 to 0xfffe: not 0, all ones, or unacknowledged (-1)
@@ -244,7 +241,7 @@ static void take(struct ctrl_plat_phy *phy)
 		phy->bmsr = v;
 		// link down, all ones or unacknowledged (u at least 0xffff) is the poll's end, link down; a link down on a
 		// gigabit PHY reads the 1000BASE-T status first (THE PREFERENCE)
-		next = (u & CTRL_PLAT_PHY_BMSR_LINK) == 0u || u >= 0xffffu ? CTRL_PLAT_PHY_IDLE : CTRL_PLAT_PHY_CONTROL;
+		next = (u & CTRL_PLAT_PHY_BMSR_LINK) == 0u || u >= 0xffffu ? CTRL_PLAT_PHY_IDLE : CTRL_PLAT_PHY_RESOLVED;
 		if (next == CTRL_PLAT_PHY_IDLE && u < 0xffffu && phy->gigabit) {
 			next = CTRL_PLAT_PHY_FAULT;
 		}
@@ -266,24 +263,33 @@ static void take(struct ctrl_plat_phy *phy)
 			owed = true;
 		}
 		break;
+	case CTRL_PLAT_PHY_RESOLVED:
+		// THE RESOLUTION: the link the PHY itself resolved, its speed and duplex, the word published (resolved())
+		phy->resolving = (uint8_t)(u >> CTRL_PLAT_PHY_RTL_KEPT_LSB);
+		if (v < 0) {
+			next = CTRL_PLAT_PHY_IDLE;
+		}
+		break;
 	case CTRL_PLAT_PHY_CONTROL: {
 		// BMCR (22.2.4.1): a forced mode, an isolated or a resetting PHY is link down and renegotiated, never
-		// published up (#840), a 10/100 PHY's as well (THE RATE FLOOR); else the extended status once it is complete
+		// published up (#840), a 10/100 PHY's as well (THE RATE FLOOR); else, once negotiation is complete, the link
+		// PHYSR resolved, after the extended status where BMSR offers it
 		const uint32_t bmsr = (uint32_t)phy->bmsr;
 		next = CTRL_PLAT_PHY_IDLE;
 		if (v >= 0 && !negotiating(u)) {
 			owed = true;
 		} else if (v >= 0 && (bmsr & CTRL_PLAT_PHY_BMSR_AN_DONE) != 0u) {
-			next = (bmsr & CTRL_PLAT_PHY_BMSR_EXTENDED) != 0u ? CTRL_PLAT_PHY_EXTENDED : CTRL_PLAT_PHY_LOCAL;
+			judged = true;
+			if ((bmsr & CTRL_PLAT_PHY_BMSR_EXTENDED) != 0u) {
+				next = CTRL_PLAT_PHY_EXTENDED;
+			}
 		}
 		break;
 	}
 	case CTRL_PLAT_PHY_EXTENDED:
-		next = v < 0 ? CTRL_PLAT_PHY_IDLE :
-		       (u & CTRL_PLAT_PHY_ESTAT_1000T) != 0u ? CTRL_PLAT_PHY_GIG_LOCAL : CTRL_PLAT_PHY_LOCAL;
+		next = CTRL_PLAT_PHY_IDLE;
+		judged = v >= 0;
 		break;
-	case CTRL_PLAT_PHY_GIG_LOCAL:
-	case CTRL_PLAT_PHY_LOCAL:
 	case CTRL_PLAT_PHY_ADV_LOCAL:
 	case CTRL_PLAT_PHY_ADV_CHECK_LOCAL:
 		phy->local = v;
@@ -342,41 +348,12 @@ static void take(struct ctrl_plat_phy *phy)
 		// one before it (THE OUTCOME judges what the restart negotiated)
 		phy->resume = CTRL_PLAT_PHY_CURRENT;
 		break;
-	case CTRL_PLAT_PHY_ADV_CHECK_GIG:
+	default:   // CTRL_PLAT_PHY_ADV_CHECK_GIG
 		// verified: the read-back holds the advertisement; else it stays owed
 		if (phy->local >= 0 && v >= 0 && advertised(phy, (uint32_t)phy->local, u)) {
 			phy->adv = 0u;
 		}
 		next = phy->resume;
-		break;
-	case CTRL_PLAT_PHY_GIG_PEER: {
-		// 1000BASE-T (40.5.1.1): GCTRL's advertisement two bits below GSTAT's partner ability; a fault is no link
-		const uint32_t common = (uint32_t)phy->local << 2 & u;
-		next = CTRL_PLAT_PHY_IDLE;
-		if (phy->local >= 0 && v >= 0 && (u & CTRL_PLAT_PHY_GSTAT_FAULT) == 0u) {
-			next = (common & (CTRL_PLAT_PHY_G_1000_FULL | CTRL_PLAT_PHY_G_1000_HALF)) != 0u ? CTRL_PLAT_PHY_IDLE :
-			       CTRL_PLAT_PHY_LOCAL;
-			status = next != CTRL_PLAT_PHY_IDLE ? 0u :
-				 up(CTRL_PLAT_PHY_SPEED_1000, common & CTRL_PLAT_PHY_G_1000_FULL);
-			// THE OUTCOME: no 1000BASE-T mode negotiated, the advertisement verified and none below 1000 Mb/s in
-			// it, is the negotiation before a restart the PHY dropped: owed again with its restart, counted
-			// (renegotiate, publish); with 100BASE-TX full duplex in it, the partner's base page decides (PEER)
-			if (next != CTRL_PLAT_PHY_IDLE && phy->adv == 0u && below(phy) == 0u) {
-				owed = true;
-			}
-		}
-		break;
-	}
-	default:   // CTRL_PLAT_PHY_PEER
-		next = CTRL_PLAT_PHY_IDLE;
-		status = phy->local < 0 || v < 0 ? 0u : common_mode((uint32_t)phy->local & u);
-		// THE OUTCOME where the advertisement holds a mode below 1000 Mb/s: a link that is not the one mode it names,
-		// 100BASE-TX full duplex, the advertisement verified, is a negotiation before it: published down, owed
-		// again with its restart, counted (renegotiate, publish)
-		if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {
-			status = 0u;
-			owed = true;
-		}
 		break;
 	}
 	// THE ADVERTISEMENT where it is owed, after the poll's first BMSR read, then the stage that read chose; a PHY
@@ -388,13 +365,21 @@ static void take(struct ctrl_plat_phy *phy)
 	}
 	// THE FULL DUPLEX RULE (#1032): AVB runs on full duplex alone (IEEE 802.1BA; IEEE 802.1AS-2020 clause 11's
 	// full-duplex point-to-point link), and at 100 Mb/s or more (THE RATE FLOOR, #1135), so the advertisement names no
-	// other mode. A link up in a mode it does not name, half duplex or 10 Mb/s, follows a write the PHY dropped or a
-	// misread: published down, the advertisement owed again with its restart (publish). Not counted:
-	// `renegotiations` counts THE OUTCOME's and THE PREFERENCE's judgements, and THE REASON names this one
-	// (HALFDUPLEX; NOCOMMON for 10 Mb/s)
-	if ((status & CTRL_PLAT_PHY_LINK_UP) != 0u && !named(phy, status)) {
-		status = 0u;
-		phy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;
+	// other mode. The link published is the one PHYSR resolved (THE RESOLUTION), never one the pages share: a link in
+	// a mode the advertisement does not name, half duplex or 10 Mb/s, or none, is published down. With the
+	// advertisement verified it is a negotiation before it (THE OUTCOME): owed again with its restart, counted
+	// (renegotiate, publish). Else, and for a 1000BASE-T half-duplex link, a write the PHY dropped or a misread: the
+	// advertisement owed again with its restart, not counted: `renegotiations` counts THE OUTCOME's and THE
+	// PREFERENCE's judgements, and THE REASON names this one (HALFDUPLEX; NOCOMMON for 10 Mb/s)
+	if (judged) {
+		status = resolved(phy);
+		if (!named(phy, status)) {
+			owed = phy->adv == 0u && status != up(CTRL_PLAT_PHY_SPEED_1000, 0u);
+			if (status != 0u) {
+				phy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;
+			}
+			status = 0u;
+		}
 	}
 	if (owed) {
 		renegotiate(phy);

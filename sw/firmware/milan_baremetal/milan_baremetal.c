@@ -963,6 +963,17 @@ void milan_mac_link_status_write(uint32_t value);
 #define PHY_GBCR_1000_FULL 0x0200u
 /* 22.2.4.4.3: register 15 bit 13, the PHY's 1000BASE-T full duplex ability. */
 #define PHY_ESTATUS_1000_FULL 0x2000u
+/* THE RESOLUTION's PHY families, by PHYID1 (22.2.4.3.1): the RTL8211E's
+ * PHYSR (register 17) holds the speed in bits 15:14 (2 1000, 1 100 Mb/s),
+ * full duplex in 13, speed and duplex resolved in 11 and the link in 10; the
+ * DP83848's PHYSTS (register 16) the link in bit 0, 10 Mb/s in 1 and full
+ * duplex in 2. */
+#define PHY_ID1_REALTEK 0x001c
+#define PHY_ID1_TI 0x2000
+#define PHY_RTL_PHYSR 17u
+#define PHY_RTL_RESOLVED_FULL 0x2c00u
+#define PHY_TI_PHYSTS 16u
+#define PHY_TI_100_FULL 5u
 
 /* The fabric passed its identity check and was configured: nvm_boot() sets
  * this first, so the PHY link is published on every boot path from there,
@@ -973,6 +984,7 @@ static int phy_live;
 #ifdef CSR_MILAN_MAC_PHY_MDIO_W_ADDR
 static unsigned int phy_address;
 static int phy_found;
+static int phy_id1;
 static int phy_advertised;
 static uint32_t phy_published;
 static uint64_t phy_last_poll;
@@ -1033,6 +1045,18 @@ static void phy_mdio_write(unsigned int reg, unsigned int value)
 	milan_mac_phy_mdio_w_write(0);
 }
 
+/* THE ADVERTISEMENT's read-back (#1135): register `reg` holds `want` in the
+ * bits `mask` names, or the write is logged as not verified. Logged alone:
+ * the link the poll publishes is THE RESOLUTION's, never what was written. */
+static void phy_verify(unsigned int reg, unsigned int mask, unsigned int want)
+{
+	const int value = phy_mdio_read(reg);
+
+	if (value < 0 || ((unsigned int)value & mask) != want)
+		printf("Milan PHY: register %u reads 0x%04x, not its advertisement 0x%04x in 0x%04x\n", reg,
+		       (unsigned int)value & 0xffffu, want, mask);
+}
+
 /* THE RATE FLOOR (#1135): no AVB below 100 Mb/s
  * (docs/limitations/LINK_RATE_FLOOR.md). The 10/100 PHY of an MII build,
  * the Arty's, whose MAC runs at 10 and 100 Mb/s, advertises 100BASE-TX full
@@ -1051,6 +1075,7 @@ static int phy_advertise_100_full_only(void)
 		       PHY_ANAR_100_FULL);
 	phy_mdio_write(0, ((unsigned int)control & ~(PHY_BMCR_RESET | PHY_BMCR_ISOLATE)) | PHY_BMCR_AN_ENABLE |
 		       PHY_BMCR_AN_RESTART);
+	phy_verify(4, PHY_ANAR_BELOW_GIGABIT, PHY_ANAR_100_FULL);
 	return 1;
 }
 
@@ -1090,27 +1115,47 @@ static int phy_advertise_gigabit_only(unsigned int bmsr)
 	phy_mdio_write(0, ((unsigned int)control | PHY_BMCR_AN_ENABLE |
 			   PHY_BMCR_AN_RESTART) &
 		       ~(PHY_BMCR_RESET | PHY_BMCR_ISOLATE));
+	phy_verify(9, PHY_GBCR_1000_FULL | 0x0100u, PHY_GBCR_1000_FULL);
+	phy_verify(4, PHY_ANAR_BELOW_GIGABIT, 0u);
 	return 1;
 }
 
+/* THE RESOLUTION (#1135): the link the PHY itself resolved, read from its
+ * vendor status register on every poll, by the PHYID1 the probe read:
+ * 1000BASE-T or 100BASE-TX full duplex is its word (13, 11); any other
+ * resolution, an unacknowledged read or another PHY family is link down. */
+static uint32_t phy_vendor_resolved(void)
+{
+	int status;
+
+	if (phy_id1 == PHY_ID1_REALTEK) {
+		status = phy_mdio_read(PHY_RTL_PHYSR);
+		if (status < 0 || ((unsigned int)status & PHY_RTL_RESOLVED_FULL) != PHY_RTL_RESOLVED_FULL)
+			return 0;
+		return ((unsigned int)status >> 14) == 2u ? 13u : ((unsigned int)status >> 14) == 1u ? 11u : 0u;
+	}
+	if (phy_id1 == PHY_ID1_TI) {
+		status = phy_mdio_read(PHY_TI_PHYSTS);
+		return status >= 0 && ((unsigned int)status & 7u) == PHY_TI_100_FULL ? 11u : 0u;
+	}
+	return 0;
+}
+
 /* Standard Clause-22 negotiation registers serve both board PHY families.
- * Return only a resolved common mode; incomplete negotiation stays down, and
- * so does a 10 Mb/s link, forced or negotiated (THE RATE FLOOR, #1135). */
+ * A word is published only where the negotiated common mode is 1000BASE-T or
+ * 100BASE-TX full duplex and THE RESOLUTION reads the same link: incomplete
+ * negotiation, a forced mode, half duplex and 10 Mb/s stay down (THE FULL
+ * DUPLEX RULE, THE RATE FLOOR, #1135), and so do pages that share a mode the
+ * wire does not run, as a lost restart leaves them. */
 static uint32_t phy_resolved_status(unsigned int bmsr)
 {
 	int control = phy_mdio_read(0);
 	int local;
 	int peer;
 	unsigned int common;
+	uint32_t word = 0;
 
-	if (control < 0)
-		return 0;
-	if (!(control & PHY_BMCR_AN_ENABLE)) {
-		unsigned int speed = (control & 0x40u) ? 2u :
-				     ((control & 0x2000u) ? 1u : 0u);
-		return speed ? 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u) : 0u;
-	}
-	if (!(bmsr & PHY_BMSR_AN_DONE))
+	if (control < 0 || !(control & PHY_BMCR_AN_ENABLE) || !(bmsr & PHY_BMSR_AN_DONE))
 		return 0;
 	if (bmsr & PHY_BMSR_EXTENDED) {
 		int extended = phy_mdio_read(15);
@@ -1124,19 +1169,20 @@ static uint32_t phy_resolved_status(unsigned int bmsr)
 				return 0;
 			common = ((unsigned int)local << 2) & (unsigned int)peer;
 			if (common & 0x800u)
-				return 13u;
-			if (common & 0x400u)
-				return 5u;
+				word = 13u;
+			else if (common & 0x400u)
+				return 0;
 		}
 	}
-	local = phy_mdio_read(4);
-	peer = phy_mdio_read(5);
-	if (local < 0 || peer < 0)
-		return 0;
-	common = (unsigned int)local & (unsigned int)peer;
-	if (common & 0x100u)
-		return 11u;
-	return (common & 0x80u) ? 3u : 0u;
+	if (!word) {
+		local = phy_mdio_read(4);
+		peer = phy_mdio_read(5);
+		if (local < 0 || peer < 0)
+			return 0;
+		common = (unsigned int)local & (unsigned int)peer;
+		word = (common & 0x100u) ? 11u : 0u;
+	}
+	return word && phy_vendor_resolved() == word ? word : 0u;
 }
 
 static void phy_link_tick(uint64_t now)
@@ -1159,6 +1205,7 @@ static void phy_link_tick(uint64_t now)
 			return;
 		}
 		phy_found = 1;
+		phy_id1 = id;
 	}
 	bmsr = phy_mdio_read(1);
 	if (!phy_advertised && bmsr >= 0)

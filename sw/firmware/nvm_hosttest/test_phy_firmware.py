@@ -190,15 +190,34 @@ ADVERTISEMENT_MUTANTS = {
     # the 10/100 init writing from a read that was not acknowledged
     "10-100-write-unread": ("\tif (advertisement < 0 || control < 0)\n\t\treturn 0;\n", "",
                             "no_10_100_write_before_its_read"),
-    # a forced 10 Mb/s link published up, as before the floor
-    "forced-10-published": ("return speed ? 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u) : 0u;",
-                            "return 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u);",
-                            "forced_10_is_link_down"),
-    # a negotiated 10 Mb/s link published up, as before the floor
-    "negotiated-10-published": ("\treturn (common & 0x80u) ? 3u : 0u;\n",
-                                "\treturn (common & 0x80u) ? 3u : (common & 0x40u) ? 9u :"
-                                " (common & 0x20u) ? 1u : 0u;\n",
-                                "negotiated_10_is_link_down"),
+    # a forced mode resolved from its pages, as before the rescope (#1135)
+    "forced-published": ("\tif (control < 0 || !(control & PHY_BMCR_AN_ENABLE) || !(bmsr & PHY_BMSR_AN_DONE))\n",
+                         "\tif (control < 0 || !(bmsr & PHY_BMSR_AN_DONE))\n",
+                         "forced_100_is_link_down"),
+    # THE RESOLUTION (#1135): the pages' word published without the vendor
+    # status register's agreement, as a lost restart leaves them
+    "resolution-ignored": ("\treturn word && phy_vendor_resolved() == word ? word : 0u;\n",
+                           "\treturn word || phy_vendor_resolved() ? word : 0u;\n", "unresolved_pages_are_link_down"),
+    # the RTL8211E's PHYSR taken without its full duplex bit
+    "resolution-any-duplex": ("#define PHY_RTL_RESOLVED_FULL 0x2c00u", "#define PHY_RTL_RESOLVED_FULL 0x0c00u",
+                              "unresolved_pages_are_link_down"),
+    # the RTL8211E's PHYSR taken as 100 Mb/s at any speed below 1000
+    "resolution-speed-ignored": ("((unsigned int)status >> 14) == 1u ? 11u : 0u;", "11u;",
+                                 "unresolved_pages_are_link_down"),
+    # the DP83848's PHYSTS not read
+    "resolution-ti-unread": ("\t\treturn status >= 0 && ((unsigned int)status & 7u) == PHY_TI_100_FULL ? 11u : 0u;\n",
+                             "\t\t(void)status;\n\t\treturn 11u;\n", "lost_restart_10_is_link_down"),
+    # a negotiated half-duplex link published up, as before the rescope
+    "negotiated-half-published": ("\treturn word && phy_vendor_resolved() == word ? word : 0u;\n",
+                                  "\treturn word ? (word && phy_vendor_resolved() == word ? word : 0u) :\n"
+                                  "\t       (((unsigned int)phy_mdio_read(4) & (unsigned int)phy_mdio_read(5)"
+                                  " & 0x80u) ? 3u : 0u);\n",
+                                  "negotiated_half_is_link_down"),
+    # THE ADVERTISEMENT's read-back skipped
+    "verify-10-100-skipped": ("\tphy_verify(4, PHY_ANAR_BELOW_GIGABIT, PHY_ANAR_100_FULL);\n", "",
+                              "lost_write_logged_not_verified"),
+    "verify-gigabit-skipped": ("\tphy_verify(9, PHY_GBCR_1000_FULL | 0x0100u, PHY_GBCR_1000_FULL);\n", "",
+                               "lost_gigabit_write_logged_not_verified"),
     # register 4 never written
     "no-register-4-write": ("\tphy_mdio_write(4, (unsigned int)advertisement &\n"
                             "\t\t       ~(PHY_ANAR_BELOW_GIGABIT | PHY_ANAR_RESERVED));\n",
