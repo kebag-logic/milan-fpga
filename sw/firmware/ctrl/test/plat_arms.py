@@ -19,7 +19,9 @@
             and THE SPEEDS' constant (#1032): the SoC's own spelling of it turns
             CTRL_PLAT_MAC_100 on, its absence off, the SoC states it once and on
             the MII-capable MAC alone, and the image's main() hands the boot the
-            map's PHY bus (plat_main_probe.c).
+            map's PHY bus (plat_main_probe.c); and the window's two bases
+            (CHI-S03), the contract's offsets from milan_csr's base, a mailbox
+            region elsewhere and a window base off its alignment refused.
 """
 from __future__ import annotations
 
@@ -353,6 +355,7 @@ def arm_platmap(tree: Tree) -> Outcome:
         checks.append(("PlatMap.M3SomeRowsAreRefused", rc == 2 and missing in err,
                        f"M3 some but not all of the PHY's rows are refused, naming {missing} (exit {rc})"))
     checks += speed_checks(tree, fixture, out)
+    checks += window_checks(tree, fixture, out)
     failures = sum(not ok for _, ok, _ in checks)
     log = [f"  [{'PASS' if ok else 'FAIL'}] {test}: {words}" for test, ok, words in checks]
     log += [f"== ctrl split platform bus map: checks: {len(checks)}   failures: {failures} ==",
@@ -384,6 +387,51 @@ def speed_checks(tree: Tree, fixture: list[str], out: Path) -> list[tuple[str, b
         checks.append(("PlatMap.M6TheImageHandsTheBootTheMapsPhyBus", bus_is_map(bus, defined),
                        f"M6 the image hands the boot the map's PHY bus, CTRL_PLAT_MAC_100 among it, {label} "
                        f"(bus {bus or why[:400]}, map {defined.get('CTRL_PLAT_MAC_100')})"))
+    return checks
+
+
+def moved(fixture: list[str], region: str, address: int) -> list[str]:
+    """The fixture with memory_region `region` at `address`."""
+    def place(line: str) -> str:
+        """One fixture row, at `address` when it is that region's."""
+        kind, name, _, *rest = line.split(",")
+        return ",".join([kind, name, f"0x{address:08x}", *rest]) if (kind, name) == ("memory_region", region) else line
+    return [place(ln) for ln in fixture]
+
+
+def resized(fixture: list[str], region: str, size: int) -> list[str]:
+    """The fixture with memory_region `region` of `size` bytes."""
+    def size_row(line: str) -> str:
+        """One fixture row, of `size` bytes when it is that region's."""
+        kind, name, origin, _, *rest = line.split(",")
+        return ",".join([kind, name, origin, str(size), *rest]) if (kind, name) == ("memory_region", region) else line
+    return [size_row(ln) for ln in fixture]
+
+
+def window_checks(tree: Tree, fixture: list[str], out: Path) -> list[tuple[str, bool, str]]:
+    """The window's two bases (CHI-S03): the contract's block offsets from the window base, the milan_csr region's
+    origin; a ctrl_mbx region elsewhere than the contract's MBX block is refused, naming it, and so are a window
+    base off the window's alignment and a ctrl_mbx region of another size than the contract's MBX block."""
+    contract = (tree.src / "chi/chi_contract.h").read_text(encoding="utf-8").split()
+    value = {contract[i + 1]: int(contract[i + 2].rstrip("u"), 0) for i, word in enumerate(contract[:-2])
+             if word == "#define" and contract[i + 2].startswith("0x")}
+    csr = int(next(ln for ln in fixture if ln.startswith("memory_region,milan_csr,")).split(",")[2], 16)
+    mbx = csr - value["CHI_BLK_CSR_OFFSET"] + value["CHI_BLK_MBX_OFFSET"]
+    rc, _, defined = map_run(tree, fixture, out / "window")
+    checks = [("PlatMap.M7TheWindowBasesAreTheContracts", rc == 0 and defined.get("CTRL_PLAT_CSR_BASE") == csr
+               and defined.get("CTRL_MBX_BASE") == mbx,
+               f"M7 the window's bases are the contract's offsets from milan_csr's base, 0x{csr:08X} and "
+               f"0x{mbx:08X} (exit {rc}, {defined.get('CTRL_PLAT_CSR_BASE')}, {defined.get('CTRL_MBX_BASE')})")]
+    rc, err, _ = map_run(tree, moved(fixture, "ctrl_mbx", mbx + value["CHI_BLK_MBX_BYTES"]), out / "mbx-moved")
+    checks.append(("PlatMap.M8AMailboxOffTheContractIsRefused", rc == 2 and "ctrl_mbx" in err,
+                   f"M8 a ctrl_mbx region off the contract's MBX block is refused, naming it (exit {rc})"))
+    rc, err, _ = map_run(tree, moved(moved(fixture, "milan_csr", csr + value["CHI_BLK_CSR_BYTES"]), "ctrl_mbx",
+                                     mbx + value["CHI_BLK_CSR_BYTES"]), out / "window-unaligned")
+    checks.append(("PlatMap.M9AnUnalignedWindowIsRefused", rc == 2 and "not aligned" in err,
+                   f"M9 a window base off the window's alignment is refused (exit {rc})"))
+    rc, err, _ = map_run(tree, resized(fixture, "ctrl_mbx", 2 * value["CHI_BLK_MBX_BYTES"]), out / "mbx-resized")
+    checks.append(("PlatMap.M10AMailboxOfAnotherSizeIsRefused", rc == 2 and "CHI_BLK_MBX_BYTES" in err,
+                   f"M10 a ctrl_mbx region of another size than the contract's MBX block is refused (exit {rc})"))
     return checks
 
 

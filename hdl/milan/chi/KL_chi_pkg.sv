@@ -16,7 +16,7 @@ package KL_chi_pkg;
   //! ID.MAGIC
   localparam int unsigned CHI_MAGIC_C = 32'h00004348;
   //! ID.MAJOR
-  localparam int unsigned CHI_MAJOR_C = 32'd1;
+  localparam int unsigned CHI_MAJOR_C = 32'd2;
   //! ID.MINOR
   localparam int unsigned CHI_MINOR_C = 32'd0;
   //! the value a write to RELOAD must carry
@@ -153,10 +153,10 @@ package KL_chi_pkg;
   localparam int unsigned CHI_SHAPE_STREAM_OUT_LSB_C = 32'd8;
   //! SHAPE.STREAM_OUT width
   localparam int unsigned CHI_SHAPE_STREAM_OUT_WIDTH_C = 32'd8;
-  //! SHAPE.INTERFACES: AVB interfaces, at most CHI_PHY_SLOTS (lsb)
+  //! SHAPE.INTERFACES: AVB interfaces, 1 to CHI_PHY_SLOTS (lsb)
   localparam int unsigned CHI_SHAPE_INTERFACES_LSB_C = 32'd16;
   //! SHAPE.INTERFACES width
-  localparam int unsigned CHI_SHAPE_INTERFACES_WIDTH_C = 32'd3;
+  localparam int unsigned CHI_SHAPE_INTERFACES_WIDTH_C = 32'd4;
   //! BUILD_LO (ro): Image identity [31:0], computed by the builder for the bitstream and descriptor image pair.
   localparam int unsigned CHI_REG_BUILD_LO_C = 32'h00000010;
   //! BUILD_LO.VALUE: identity[31:0] (lsb)

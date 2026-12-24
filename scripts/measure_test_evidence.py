@@ -669,6 +669,7 @@ def runner_contract(text: str) -> list[str]:
     budget = '''suite_timeout() {
   case "$1" in
     capture_coherence) printf '%s\\n' "${SUITE_TIMEOUT:-2400}" ;;
+    chi)               printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
     milan_dp)          printf '%s\\n' "${SUITE_TIMEOUT:-4800}" ;;
