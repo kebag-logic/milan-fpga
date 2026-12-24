@@ -236,7 +236,7 @@ tool_mutants() {
   tool_mutant "without the rules on the parent's new lines, the solver still does not let an assume narrow the proof" \
     move_proof.sh '/^  check_new_lines parent /d' h9 1
   tool_mutant "without the moved-directive rule, a moved conditional on another macro is PROVEN" move_proof.sh \
-    '/^  \[ -z "\$stray" \] || fail 2/d' moved_macro 0
+    '/^  \[ -z "\$stray" \] || fail 2/,+1d' moved_macro 0
   lint_mutants
 }
 
