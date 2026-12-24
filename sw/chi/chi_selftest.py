@@ -23,6 +23,13 @@ exits 1 when any arm failed.
                     back; text arms change the text itself, for the defects
                     that live in the YAML syntax (an unquoted comma, a key
                     given twice, a syntax error).
+  wrapper arms      KL_chi_top is derived from KL_chi_core's port list (and
+                    the mailbox's): a core whose host port is missing or
+                    differs in width, whose port shares a mailbox port's
+                    name, which lacks a port both modules share, or which
+                    holds a port or parameter line the reader does not
+                    understand must be refused by name (TopError), never
+                    emitted from a list read wrongly.
   drift arms        A scratch tree written by --write must gate clean. Then
                     each output gets a trailing byte, a carriage return
                     before its first line feed, a byte that is not UTF-8, and
@@ -59,8 +66,9 @@ import yaml
 
 import csr_rtl
 from chi_check import SOC, check_drift, crosscheck, gate, generate, layout_findings, parse_c, write_all
-from chi_model import (C_HEADER, CONTRACT, DISCOVERY_BLOCK, OUTPUT_PATHS, PAGE, REPO, SV_PACKAGE, Contract,
-                       ContractError, directory_words, load, parse_yaml, window_target)
+from chi_model import (C_HEADER, CONTRACT, CORE, DISCOVERY_BLOCK, OUTPUT_PATHS, PAGE, REPO, SV_PACKAGE, WRAPPER,
+                       Contract, ContractError, directory_words, load, parse_yaml, window_target)
+from chi_top import TopError, emit_sv_wrapper
 
 
 class Drop:
@@ -142,6 +150,8 @@ def _output_arms(contract: Contract) -> list[tuple[str, str, str, str, str]]:
         ("reference page drops the response rule", PAGE, f"- {response}\n", "", "bus rule RESPONSE"),
         ("reference page table cell with an unescaped pipe", PAGE, "| 1 | `CSR` | `CSR` | milan_csr's interrupt line, "
          "`\\|(", "| 1 | `CSR` | `CSR` | milan_csr's interrupt line, `|(", "table cells, its table has 4"),
+        ("wrapper without a feature's source", WRAPPER, "parameter bit RELOAD_P = 1'b0,",
+         "parameter bit RELOAD_Q = 1'b0,", "feature RELOAD's source RELOAD_P is not a parameter"),
     ]
 
 
@@ -156,6 +166,42 @@ def _run_output_arms(contract: Contract) -> int:
             continue
         found = [f for f in crosscheck(contract, planted) if needle in f]
         failures += _report(bool(found), f"output arm {arm}", found[0] if found else "NOT NAMED")
+    return failures
+
+
+# ---- wrapper arms ------------------------------------------------------------------------------------------------
+
+def _wrapper_arms() -> list[tuple[str, str, str, str]]:
+    """(arm, old, new, the text the refusal must hold): one substitution in KL_chi_core.sv's text."""
+    return [
+        ("host port width differs", "output logic [MBX_ADDR_W_C-1:0]   mbx_addr_o,",
+         "output logic [15:0]   mbx_addr_o,", "mbx_addr_o is [15:0] but host_addr_i is [MBX_ADDR_W_C-1:0]"),
+        ("host port missing", "  input  wire                       mbx_irq_i,       //! the mailbox's interrupt line\n",
+         "", "mbx_irq_i -> irq_o is missing from KL_chi_core"),
+        ("port named like a mailbox port", "csr_irq_i,       //!", "link_up_i,       //!",
+         "both modules have the port name(s) ['link_up_i']"),
+        ("shared port missing", "ms_tick_p_i,     //! one-cycle", "ms_tock_p_i,     //! one-cycle",
+         "ms_tick_p_i is not a port of both modules"),
+        ("port line with an unpacked dimension", "csr_irq_i,       //!", "csr_irq_i [2],   //!",
+         "a port line this reader does not understand"),
+        ("two parameters on one line", "= 100,                  //! CHI_HOST.CTRL_MHZ",
+         "= 100, CTRL_KHZ_P = 1,  //! CHI_HOST.CTRL_MHZ", "a parameter line this reader does not understand"),
+    ]
+
+
+def _run_wrapper_arms(contract: Contract) -> int:
+    """Each damaged core must be refused with a message holding the arm's text; return how many were not."""
+    core = (REPO / CORE).read_text(encoding="utf-8")
+    failures = 0
+    for arm, old, new, needle in _wrapper_arms():
+        if core.count(old) != 1:
+            failures += _report(False, f"wrapper arm {arm}", f"fixture {old!r} does not occur once in {CORE}")
+            continue
+        try:
+            emit_sv_wrapper(contract, core.replace(old, new))
+            failures += _report(False, f"wrapper arm {arm}", "EMITTED")
+        except TopError as exc:
+            failures += _report(needle in str(exc), f"wrapper arm {arm}", f"refused ({exc})")
     return failures
 
 
@@ -237,8 +283,8 @@ def _layout_arms_yaml() -> list[NodeArm]:
         ("two registers on one offset", ((("registers", "BUS_ERR", "offset"), 0x030),), "is also HOST_AGE"),
         ("enum value wider than its field", ((("enums", "CPU", "ZYNQ_PS", "value"), 16),), "do not fit 4 bits"),
         ("PHY pin slots run into the directory", ((("phy_pins", "slots"), 65),), "past the directory"),
-        ("PHY pin slots fewer than SHAPE.INTERFACES reports", ((("phy_pins", "slots"), 6),),
-         "SHAPE.INTERFACES can report 7"),
+        ("SHAPE.INTERFACES too narrow for the PHY pin slots", ((("phy_pins", "slots"), 16),),
+         "4 bits cannot count the 16 interfaces of the PHY pin slots"),
         ("PHY pin stride below one word", ((("phy_pins", "stride"), 2),), "at least one word"),
         ("directory word past its stride", ((("directory", "registers", "BYTES", "offset"), 0x10),),
          "not a word below 0x10"),
@@ -571,7 +617,8 @@ def selftest(contract: Contract) -> int:
     clean = crosscheck(contract, generate(contract)) + layout_findings(contract, soc_text)
     failures = _report(not clean, "positive control", clean[0] if clean else
                        f"generated outputs cross-check clean and the window keeps {SOC}'s map")
-    failures += _run_controls(contract) + _run_output_arms(contract) + _run_contract_arms()
+    failures += _run_controls(contract) + _run_output_arms(contract) + _run_wrapper_arms(contract)
+    failures += _run_contract_arms()
     failures += _run_drift_arms(contract, soc_text) + _run_command_arms(contract, soc_text)
     failures += _run_layout_arms(contract, soc_text) + _run_walk(contract)
     print(f"selftest: {failures} arm(s) failed")

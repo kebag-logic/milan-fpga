@@ -24430,9 +24430,13 @@ IDENTITY_SOC_PLANTS = (
      '            with_dram = True\n            if False:\n'
      '                raise ValueError("--ctrl-mailbox builds no DDR3',
      True),
+    # the window maps the CSR block too (map_ctrl_chi, #1097), so the planted all-fabric SoC gives up its own
+    # milan_csr slave before it adds the mailbox
     ("an all-fabric image with the mailbox", "placement", "MilanSoC",
      "        if ctrl_mailbox:\n            add_ctrl_mailbox(self, platform, sys_clk_freq, "
-     'dp=getattr(self, "milan", None))', "        add_ctrl_mailbox(self, platform, sys_clk_freq)", False),
+     'dp=getattr(self, "milan", None))',
+     '        self.bus.slaves.pop("milan_csr"), self.bus.regions.pop("milan_csr")\n'
+     "        add_ctrl_mailbox(self, platform, sys_clk_freq)", False),
 )
 
 

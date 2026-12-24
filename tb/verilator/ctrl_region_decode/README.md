@@ -42,10 +42,9 @@ The directory has no Makefile, for the CPU budget harness's reason: the serial s
 It uses MilanSoC's own VexiiRiscv path with the DMA port and the split placement's instruction cache, the CPU at the Milan clock and the bus at the system clock.
 Its firmware memory is `milan_soc.add_ctrl_memory`, which hands the generator the split regions as their pieces.
 The split SoC's other CPU-visible regions are slaves that answer `err`.
-They sit at the shipping split SoC's places, in its order: the flash window where LiteX's allocator puts it, the Milan CSR window, then the mailbox.
+They sit at the shipping split SoC's places, in its order: the flash window where LiteX's allocator puts it, then the control host interface window, the one slave `milan_soc.map_ctrl_chi` maps over the Milan CSR window and the mailbox ([#1097](https://github.com/kebag-logic/milan-fpga/issues/1097)).
 So the generator is handed the region list of a split SoC without DDR3, as the Arty's split image is built.
-Its single-mask netlist matches, line for line apart from its name, the CPU netlist of the split image that would not boot on the Arty ([#878](https://github.com/kebag-logic/milan-fpga/issues/878)).
-Its cover netlist is that bring-up's booting diagnostic's own.
+Before #1097 the list named the CSR window and the mailbox apart, and then its single-mask netlist matched, line for line apart from its name, the CPU netlist of the split image that would not boot on the Arty ([#878](https://github.com/kebag-logic/milan-fpga/issues/878)), and its cover netlist was that bring-up's booting diagnostic's own.
 The AX7101 split export also builds DDR3, so its CPU also has `main_ram` on its memory bus; `decode.py` reads that netlist on its own.
 
 Two things differ from the shipping SoC, so the test reads the CPU's decode and nothing else:

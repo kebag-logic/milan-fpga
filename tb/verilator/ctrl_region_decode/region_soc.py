@@ -20,9 +20,11 @@ Two things differ from the boot SoCs, both so the test reads the decode alone:
     does not depend on it, and test_ctrl_memory.py grades the err hole;
   - the split SoC's other CPU-visible regions are slaves that answer err, at
     the shipping split SoC's places and in its order (the spiflash window,
-    placed by LiteX's allocator as add_spi_flash places it, the Milan CSR
-    window and the mailbox), so the CPU generator is handed the region list
-    of a split SoC without DDR3, as the Arty's split image is built (#878).
+    placed by LiteX's allocator as add_spi_flash places it, and the control
+    host interface window, the one slave milan_soc.add_ctrl_mailbox maps over
+    the Milan CSR block and the mailbox), so the CPU generator is handed the
+    region list of a split SoC without DDR3, as the Arty's split image is
+    built (#878).
 
 MUTANTS are the planted decodes: `single-mask` hands the generator the SoC's
 regions without the split (split_soc.CpuPatches 'as-built'), the decode of
@@ -97,6 +99,7 @@ def build(build_dir: Path, shape: str, elf: Path, mutant: str) -> dict:
     cfg = capture_soc.eb.load_config(str(ROOT / 'configs' / (shape + '.yaml')))
     clocks, params = cfg['constraints'], cfg['soc']
     contract = milan_soc.ctrl_mailbox_contract()
+    window_base, window_bytes = milan_soc.ctrl_chi_window(contract)
     platform = split_soc.platform_for(contract, 1)
     geometry = split_soc.fetch_l1_geometry('split')
     scala_args = [*params['scala_args'], *filter(None, [milan_soc.ctrl_cpu_args(geometry)])]
@@ -113,8 +116,7 @@ def build(build_dir: Path, shape: str, elf: Path, mutant: str) -> dict:
             milan_soc.add_ctrl_memory(soc, elf)
             for name, origin, size, kind in (
                     ('spiflash', soc.mem_map.get('spiflash'), milan_soc.FLASH_SIZE, dict(mode='rx', cached=True)),
-                    ('milan_csr', milan_soc.MILAN_CSR_BASE, milan_soc.MILAN_CSR_SIZE, dict(cached=False)),
-                    ('ctrl_mbx', milan_soc.CTRL_MBX_BASE, contract.window_bytes, dict(cached=False))):
+                    ('ctrl_chi', window_base, window_bytes, dict(cached=False))):
                 setattr(soc, name, ErrSlave())
                 soc.bus.add_slave(name, getattr(soc, name).bus, region=SoCRegion(origin=origin, size=size, **kind))
             builder = Builder(soc, output_dir=str(build_dir), compile_software=False, compile_gateware=False,

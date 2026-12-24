@@ -52,7 +52,8 @@ OPEN = ("\tif (!ctrl_app_open_held(&p->app, &p->config)) {\n"
 
 def mutants(mutant: type) -> tuple:
     """The table, built with the campaign's Mutant (ctrl_mutant.py)."""
-    return csr_mutants(mutant) + console_mutants(mutant) + boot_mutants(mutant) + phy_mutants(mutant)
+    return (csr_mutants(mutant) + console_mutants(mutant) + boot_mutants(mutant) + phy_mutants(mutant)
+            + window_mutants(mutant))
 
 
 def csr_mutants(mutant: type) -> tuple:
@@ -484,6 +485,25 @@ P6 = "P6 every frame a Clause-22 read or write, driven as 22.2.4.5 drives it"
 P11 = "PlatPhy.P11TheBootAdvertisesGigabitOnly"
 #: The arm's link-down publication and its advertisement owed with no restart of its own (#972).
 ARM_OWED = "\tctrl_plat_io_write32(bus->link_status, 0u);\n\tphy->adv = CTRL_PLAT_PHY_ADV_OWED;\n"
+
+
+def window_mutants(mutant: type) -> tuple:
+    """The bus map's window bases (CHI-S03): a block's contract offset dropped, the SoC's mailbox region taken
+    wherever it is or at any size, and a window base off its alignment accepted."""
+    m = mutant
+    return (
+        m("plat-map-window-offset-dropped", GEN, "        address = base + offsets[block]\n",
+          "        address = base\n", "platmap", "PlatMap.M7TheWindowBasesAreTheContracts",
+          "M7 the window's bases are the contract's offsets from milan_csr's base"),
+        m("plat-map-window-region-unchecked", GEN, "if mapped is None or int(mapped, 16) != address:",
+          "if mapped is None:", "platmap", "PlatMap.M8AMailboxOffTheContractIsRefused",
+          "M8 a ctrl_mbx region off the contract's MBX block is refused"),
+        m("plat-map-window-unaligned-accepted", GEN, "    if base % size:\n", "    if False:\n", "platmap",
+          "PlatMap.M9AnUnalignedWindowIsRefused", "M9 a window base off the window's alignment is refused"),
+        m("plat-map-window-size-unchecked", GEN, "        if region_bytes.get(region) != sizes[block]:\n",
+          "        if False:\n", "platmap", "PlatMap.M10AMailboxOfAnotherSizeIsRefused",
+          "M10 a ctrl_mbx region of another size than the contract's MBX block is refused"),
+    )
 
 
 def step_yield_mutants(mutant: type) -> tuple:
