@@ -92,6 +92,10 @@ The original nine mutations and six unobservable reasons remain.
 Two more restore the donor defects #106 and #107 repaired.
 They plant them in the pinned engine and its generator.
 The first master Announce waits 2 ms, so phase 20's race fails.
+The ROM lacks room for the beat's two words.
+So that image also drops the -150 ns lower test.
+Phase 22 then fails too, on its own.
+So this control passes only if phase 20's race check fails.
 Word 3 applies only during a slew, so phase 19's settled rate fails.
 A third drops the Announce leg's transmit-credit gate.
 Phase 21's reserve arm then sees a master Announce.

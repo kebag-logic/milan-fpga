@@ -250,6 +250,13 @@ MUTATIONS = [
 ]
 
 
+#: Controls that pass only when their named check fails. Any failing check
+#: is enough for the others, but this one also deletes a second, unrelated
+#: piece of the image: without the #120 lower test, phase 22 fails by itself
+#: (-151, -263, -801 and -5,000,000 ns keep asCapable), so "some check
+#: failed" no longer shows that the #106 race check sees the beat defect.
+NAMED_CHECK_REQUIRED = frozenset({"first_master_announce_waits_for_a_beat"})
+
 #: DEFECTS THIS SUITE CANNOT SEE, and why. Every one of them is a real
 #: change to a real line, and every one of them leaves this suite green -
 #: which is a fact about the suite and about the design, recorded here
@@ -425,6 +432,10 @@ def campaign(private: Path, owner: OwnedProcesses) -> int:
                  for line in output.splitlines() if line.startswith("FAIL ")]
         if caught and named:
             print(f"[ ok ] {name}: caught by \"{expect}\"")
+        elif caught and name in NAMED_CHECK_REQUIRED:
+            print(f"[FAIL] {name}: \"{expect}\" stayed green; only "
+                  f"{sorted(set(broke))[:3]} broke")
+            failures += 1
         elif caught:
             print(f"[ ok ] {name}: caught, though not by \"{expect}\"; "
                   f"broke {sorted(set(broke))[:3]}")
