@@ -39,7 +39,14 @@
 // after a change. A partner with neither mode then gets no link, published
 // down, and a 1000 Mb/s-only MAC is never given a 100 Mb/s link it is silent
 // on. The switchable AX7101 requires gigabit ability on every resolution (#1054).
-// Other boards retain the read-only path for a 10/100 PHY. Setup runs
+// THE RATE FLOOR (#1135): no AVB below 100 Mb/s
+// (docs/limitations/LINK_RATE_FLOOR.md), so a 10/100 PHY (no extended
+// capability, or no 1000BASE-T full duplex ability), as the Arty's MII PHY,
+// advertises 100BASE-TX full duplex alone: register 4 written as above with
+// 100BASE-TX full duplex kept, register 9 never read or written, then
+// register 0, and register 4 read back. Its 10 Mb/s and half-duplex links,
+// negotiated or forced, are never published up (THE FULL DUPLEX RULE, THE
+// OUTCOME, and BMCR's rule below). Setup runs
 // in the poll's first frames after its first BMSR read, before the current
 // state is resolved, as the release's (so a link the PHY formed before the
 // restart is never published), at boot, after every loss of a published link
@@ -93,7 +100,7 @@
 //
 // THE SPEEDS (#1032). The link resolves to the highest mode the pages share
 // (Annex 28B.3): 1000BASE-T full duplex, else 100BASE-TX full duplex under
-// THE SPEEDS, else none. THE OUTCOME below judges a negotiation at the
+// THE SPEEDS or on a 10/100 PHY, else none. THE OUTCOME below judges a negotiation at the
 // partner's base page where 100BASE-TX full duplex is advertised: a link up
 // in a mode other than the two is an earlier negotiation.
 //
@@ -114,8 +121,8 @@
 // negotiation. BMCR not negotiating on a PHY the advertisement is for, a
 // forced mode, isolate or a reset, is no negotiation in force either: link
 // down, counted and owed as THE OUTCOME's, so a forced mode is never published
-// up (#840), a restart the PHY lost included. On a PHY the advertisement is not
-// for, a forced mode is published as the release publishes it.
+// up (#840), a restart the PHY lost included, on a 10/100 PHY as well (THE RATE
+// FLOOR).
 //
 // THE PACE. A poll starts CTRL_PLAT_PHY_POLL_US after the last one started,
 // the release's PHY_POLL_NS by its own derivation: half the writer's 250 ms
@@ -269,10 +276,9 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_DATA_BITS 16u
 #define CTRL_PLAT_PHY_FRAME_BITS 64u
 // THE ADVERTISEMENT's state (struct ctrl_plat_phy's adv), 0 once verified: owed; owed with its restart taken
-// whatever the PHY holds (a check's), unless a published loss drops it; not the PHY's: a 10/100 PHY, never written.
+// whatever the PHY holds (a check's), unless a published loss drops it.
 #define CTRL_PLAT_PHY_ADV_OWED 0x1u
 #define CTRL_PLAT_PHY_ADV_RENEGOTIATE 0x2u
-#define CTRL_PLAT_PHY_ADV_NONE 0x4u
 #define CTRL_PLAT_PHY_ADDRESSES 32u
 // THE PREFERENCE before register 9 was first read: the port type is then the PHY's own.
 #define CTRL_PLAT_PHY_PORT_UNREAD 0xffu
@@ -339,7 +345,8 @@ struct ctrl_plat_phy {
 	bool polled;            // a poll has started since the last probe that missed (the release's phy_last_poll)
 	uint8_t stage;          // enum ctrl_plat_phy_stage
 	uint8_t address;
-	uint8_t adv;            // THE ADVERTISEMENT: 0 verified, else CTRL_PLAT_PHY_ADV_* (owed, or not the PHY's)
+	uint8_t adv;            // THE ADVERTISEMENT: 0 verified, else CTRL_PLAT_PHY_ADV_* (owed)
+	bool gigabit;           // THE ADVERTISEMENT's last ability reads found 1000BASE-T full duplex, else a 10/100 PHY
 	uint8_t resume;         // the stage the poll takes after the advertisement
 	uint16_t renegotiations;   // judgements that owed a restart (THE OUTCOME's, THE PREFERENCE's), saturating
 	uint8_t multiport;      // THE PREFERENCE: register 9.10 written, 0 or CTRL_PLAT_PHY_PORT_UNREAD until 9 is read
@@ -376,7 +383,8 @@ void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy);
 //   MSFAULT   a MASTER-SLAVE configuration fault (10.15, 40.5.1.2)
 //   HALFDUPLEX negotiation complete on a half-duplex mode alone: a write of the advertisement the PHY dropped
 //             (THE FULL DUPLEX RULE)
-//   NOCOMMON  negotiation complete, no full-duplex mode shared with the partner's pages (5, 10; 28B.3)
+//   NOCOMMON  negotiation complete, no mode the advertisement names shared with the partner's pages (5, 10;
+//             28B.3): a 10 Mb/s one is none (THE RATE FLOOR)
 //   TRAINING  negotiation complete on 1000BASE-T and no link: a receiver not OK (10.13, 10.12; 40.4.2.4)
 //   DOWN      none of these: the link is coming up, or a register was unacknowledged
 const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy);

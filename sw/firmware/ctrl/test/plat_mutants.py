@@ -464,8 +464,8 @@ HELD = ("(phy->adv & CTRL_PLAT_PHY_ADV_RENEGOTIATE) == 0u && negotiating((uint32
         "\t\t    advertised(phy, (uint32_t)phy->local, (uint32_t)phy->gig)")
 #: BMCR negotiating as the restart leaves it (#840): autonegotiation enabled, reset and isolate clear.
 NEGOTIATING = "(bmcr & (CTRL_PLAT_PHY_BMCR_AN_ENABLE | CTRL_PLAT_PHY_BMCR_RESET | CTRL_PLAT_PHY_BMCR_ISOLATE))"
-#: CONTROL's rule (#840): on a PHY the advertisement is for, BMCR not negotiating is link down, renegotiated.
-FORCED = "if (v >= 0 && phy->adv != CTRL_PLAT_PHY_ADV_NONE && !negotiating(u)) {"
+#: CONTROL's rule (#840): BMCR not negotiating is link down, renegotiated, a 10/100 PHY's too (THE RATE FLOOR).
+FORCED = "if (v >= 0 && !negotiating(u)) {"
 P22 = "PlatPhy.P22TheBootRestartsAPhyNotNegotiating"
 P23 = "PlatPhy.P23AForcedModeIsNeverPublishedUp"
 #: The repair's restart, as ctrl_plat_phy.c's take() decides it and takes it, and the defect of a restart marked
@@ -563,15 +563,6 @@ def advertisement_mutants(mutant: type) -> tuple:
         m("plat-phy-write-released", PHY, "\t\tdriven = CTRL_PLAT_PHY_FRAME_BITS;\n",
           "\t\tdriven = CTRL_PLAT_PHY_PREAMBLE_BITS + CTRL_PLAT_PHY_COMMAND_BITS;\n", "platboot1",
           "PlatPhy.P6FramesAreClause22Reads", P6),
-        # a 10/100 PHY written
-        m("plat-phy-mii-written", PHY,
-          "\t\tif ((u & CTRL_PLAT_PHY_BMSR_EXTENDED) == 0u) {\n\t\t\tphy->adv = CTRL_PLAT_PHY_ADV_NONE;\n",
-          "\t\tif (false) {\n\t\t\tphy->adv = CTRL_PLAT_PHY_ADV_NONE;\n", "platboot1",
-          "PlatPhy.P12A10100PhyIsNeverWritten",
-          "P12 a PHY without BMSR's extended capability is never written"),
-        m("plat-phy-10-100-written", PHY, "if (v >= 0 && (u & CTRL_PLAT_PHY_ESTAT_1000T_FULL) == 0u) {",
-          "if (v >= 0 && false) {", "platboot1", "PlatPhy.P12A10100PhyIsNeverWritten",
-          "P12 a PHY without 1000BASE-T full duplex ability is never written"),
         # the split's rules: after every loss, verified, its restart once a time it is owed
         m("plat-phy-advertised-once", PHY,
           "\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED;\n\t}\n\tphy->published = word;",
@@ -598,7 +589,8 @@ def advertisement_mutants(mutant: type) -> tuple:
           "if (phy->local >= 0 && v >= 0 && advertised(phy, (uint32_t)phy->local, u)) {", "if (true) {", "platboot1",
           "PlatPhy.P15AnUnverifiedAdvertisementStaysOwed",
           "P15 an advertisement that does not read back is written again each poll"),
-        m("plat-phy-written-before-read", PHY, "if (phy->local < 0 || phy->gig < 0 || v < 0) {", "if (false) {",
+        m("plat-phy-written-before-read", PHY, "if (phy->local < 0 || (phy->gigabit && phy->gig < 0) || v < 0) {",
+          "if (false) {",
           "platboot1", "PlatPhy.P16AnUnacknowledgedReadWritesNothing", "P16 no write before its read"),
         # THE OUTCOME: a restart the PHY lost, seen by what it negotiates
         m("plat-phy-outcome-unchecked", PHY, OUTCOME, "if (false) {", "platboot1", P18,
@@ -620,18 +612,15 @@ def advertisement_mutants(mutant: type) -> tuple:
         # a published link (P36), the only poll that starts it with the link up
         m("plat-phy-resolved-before-restart", PHY, "\t\tphy->resume = CTRL_PLAT_PHY_CURRENT;\n", "", "platboot1",
           "PlatPhy.P36TheLinkAfterARestartIsReadAfterIt", "P36 the poll resolves from the BMSR after the restart"),
-        m("plat-phy-outcome-on-unadvertised", PHY, OUTCOME,
-          OUTCOME.replace("phy->adv == 0u", "(phy->adv & CTRL_PLAT_PHY_ADV_OWED) == 0u"), "platboot1",
-          "PlatPhy.P18OnlyAMissingGigabitLinkOwesARestart", "P18 a PHY the advertisement is not for owes no restart"),
     ) + bmcr_mutants(mutant) + speeds_mutants(mutant) + readout_mutants(mutant) + unread_mutants(mutant) + \
-        full_duplex_mutants(mutant)
+        full_duplex_mutants(mutant) + rate_floor_mutants(mutant)
 
 
 #: THE SPEEDS (#1032), as ctrl_plat_phy.c holds them: register 4's write, the modes below 1000 Mb/s it names, the
 #: resolution's 100BASE-TX full duplex word, THE OUTCOME at PEER; THE READOUT's place between polls and its
 #: registers; THE REASON's first words; and SRP's rate, as ctrl_plat.c sets it.
 SET_LOCAL_100 = "~(CTRL_PLAT_PHY_ANAR_BELOW_GIGABIT | CTRL_PLAT_PHY_ANAR_RESERVED)) | below(phy) :"
-BELOW = "return phy->bus.mac_100 != 0u ? CTRL_PLAT_PHY_ANAR_100_FULL : 0u;"
+BELOW = "return phy->bus.mac_100 != 0u || !phy->gigabit ? CTRL_PLAT_PHY_ANAR_100_FULL : 0u;"
 UP_100 = "\t\treturn up(CTRL_PLAT_PHY_SPEED_100, 1u);\n"
 OUTCOME_100 = "if (below(phy) != 0u && phy->adv == 0u && v >= 0 && status != up(CTRL_PLAT_PHY_SPEED_100, 1u)) {"
 DUMP_BETWEEN = "\t\tif (phy->stage == CTRL_PLAT_PHY_IDLE && !due(phy, now)) {\n\t\t\tdump_frame(phy, now);"
@@ -648,7 +637,7 @@ P38 = "PlatPhy.P38TheReasonNamesTheFaultThePollRead"
 P39 = "PlatPhy.P39TheReasonNamesTheFaultTheDumpRead"
 P40 = "PlatPhy.P40ADumpThatCannotReadRegister10HandsNoFault"
 P41 = "PlatPhy.P41AHandedFaultOutlivesAnUnreadFaultRead"
-FAULT_READ = ("\t\tif (next == CTRL_PLAT_PHY_IDLE && u < 0xffffu && phy->adv != CTRL_PLAT_PHY_ADV_NONE) {\n"
+FAULT_READ = ("\t\tif (next == CTRL_PLAT_PHY_IDLE && u < 0xffffu && phy->gigabit) {\n"
               "\t\t\tnext = CTRL_PLAT_PHY_FAULT;\n\t\t}\n")
 
 
@@ -725,7 +714,7 @@ def speeds_mutants(mutant: type) -> tuple:
           "P29 a configuration fault on a link down flips the port type to multiport",
           also=(("platboot1", P11, "P11 MASTER-SLAVE kept"),)),
         m("plat-phy-port-type-unverified", PHY,
-          " &&\n\t       (gctrl & CTRL_PLAT_PHY_GCTRL_PORT_TYPE) == port_type(phy, gctrl);", ";", "platboot1", P29,
+          " &&\n\t\t (gctrl & CTRL_PLAT_PHY_GCTRL_PORT_TYPE) == port_type(phy, gctrl)));", "));", "platboot1", P29,
           "P29 the flipped port type is verified and held"),
     )
 
@@ -747,8 +736,6 @@ def bmcr_mutants(mutant: type) -> tuple:
         # decision's own mark is the renegotiation it counts
         m("plat-phy-forced-published", PHY, FORCED, "if (false) {", "platboot1", P23,
           "P23 its renegotiation is counted"),
-        m("plat-phy-forced-on-unadvertised", PHY, FORCED, FORCED.replace("phy->adv != CTRL_PLAT_PHY_ADV_NONE && ", ""),
-          "platboot1", P23, "P23 a PHY the advertisement is not for: the forced mode BMCR names"),
     )
 
 
@@ -853,8 +840,7 @@ def unread_mutants(mutant: type) -> tuple:
 
 
 #: THE FULL DUPLEX RULE (ctrl_plat_phy.c, #1032): the rule, and the MAC's speeds it names.
-FULL_DUPLEX = ("\tif ((status & CTRL_PLAT_PHY_LINK_UP) != 0u && phy->adv != CTRL_PLAT_PHY_ADV_NONE && "
-               "!named(phy, status)) {\n\t\tstatus = 0u;\n"
+FULL_DUPLEX = ("\tif ((status & CTRL_PLAT_PHY_LINK_UP) != 0u && !named(phy, status)) {\n\t\tstatus = 0u;\n"
                "\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n\t}\n")
 NAMED_100 = "(below(phy) != 0u && status == up(CTRL_PLAT_PHY_SPEED_100, 1u))"
 HALF_1000 = " ||\n\t\t\t\t  ((uint32_t)d[DUMP_GCTRL] << 2 & (uint32_t)d[DUMP_GSTAT] & CTRL_PLAT_PHY_G_1000_HALF) != 0u;"
@@ -873,8 +859,7 @@ def full_duplex_mutants(mutant: type) -> tuple:
         # each plant keeps named() and its parameter in use: a function or parameter left unused fails the build
         # (-Werror), which the campaign counts an escape
         m("plat-phy-half-duplex-published", PHY, FULL_DUPLEX,
-          FULL_DUPLEX.replace("(status & CTRL_PLAT_PHY_LINK_UP) != 0u && phy->adv != CTRL_PLAT_PHY_ADV_NONE && ",
-                              "false && "),
+          FULL_DUPLEX.replace("(status & CTRL_PLAT_PHY_LINK_UP) != 0u && ", "false && "),
           "platboot1", P35, "P35 a half-duplex link is published down, never up"),
         m("plat-phy-half-duplex-not-negotiated-again", PHY, FULL_DUPLEX,
           FULL_DUPLEX.replace("\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n", ""),
@@ -902,4 +887,53 @@ def full_duplex_mutants(mutant: type) -> tuple:
         m("plat-phy-rate-from-one-read", PHY, "status != 0u && status != phy->published",
           "status != 0u && false", "platboot1", "PlatPhy.ChangedPagesRequireASecondResolution",
           "one changed partner page cannot select the MAC speed"),
+    )
+
+
+#: THE RATE FLOOR (ctrl_plat_phy.c, #1135): a 10/100 PHY's advertisement, register 4 alone, and its links.
+TO_ABILITY = "\t\tnext = phy->gigabit ? CTRL_PLAT_PHY_ADV_ABILITY : CTRL_PLAT_PHY_ADV_LOCAL;\n"
+GIGABIT = "\t\t\tphy->gigabit = (u & CTRL_PLAT_PHY_ESTAT_1000T_FULL) != 0u;\n"
+LOCAL_ALONE = "\t\tif (!phy->gigabit && stage == CTRL_PLAT_PHY_ADV_LOCAL) {\n"
+VERIFIED_ALONE = "\t\t\tif (v >= 0 && advertised(phy, u, 0u)) {\n"
+SET_ALONE = "\t\t} else if (!phy->gigabit) {\n\t\t\tnext = CTRL_PLAT_PHY_ADV_SET_LOCAL;\n"
+P12 = "PlatPhy.P12A10100PhyAdvertises100FullAlone"
+P43 = "PlatPhy.P43NoLinkBelow100MbsIsPublished"
+L10 = "Phy.L10NoLinkBelow100MbsCarriesAReservation"
+
+
+def rate_floor_mutants(mutant: type) -> tuple:
+    """THE RATE FLOOR (#1135), one defect a decision: a 10/100 PHY never written, with or without the extended
+    capability (the round before the floor), taken as gigabit on 1000BASE-T half duplex alone, advertising nothing
+    below 1000 Mb/s, never verified, reading or writing register 9, read for THE PREFERENCE's fault, its forced mode
+    published, and THE FULL DUPLEX RULE left to the gigabit PHY, so a 10 Mb/s link a dropped write leaves is
+    published up and carries a reservation."""
+    m = mutant
+    return (
+        m("plat-phy-mii-unwritten", PHY, TO_ABILITY, TO_ABILITY.replace(": CTRL_PLAT_PHY_ADV_LOCAL;", ": next;"),
+          "platboot1", P12, "P12 a PHY without BMSR's extended capability writes register 4"),
+        m("plat-phy-10-100-unwritten", PHY, GIGABIT, GIGABIT + "\t\t\tnext = phy->gigabit ? next : phy->resume;\n",
+          "platboot1", P12, "P12 a PHY without 1000BASE-T full duplex ability writes register 4"),
+        m("plat-phy-half-gigabit-taken", PHY, GIGABIT, GIGABIT.replace("1000T_FULL", "1000T"), "platboot1", P12,
+          "P12 a PHY without 1000BASE-T full duplex ability: no 9 written",
+          also=(("platboot1", P43, "P43 register 9 is never written"),)),
+        m("plat-phy-10-100-advertises-nothing", PHY, BELOW, BELOW.replace(" || !phy->gigabit", ""), "platboot1", P12,
+          "P12 a PHY without BMSR's extended capability writes register 4 with 100BASE-TX full duplex alone",
+          also=(("platboot1", P43, "P43 the sweep publishes 100BASE-TX full duplex up"),)),
+        m("plat-phy-10-100-unverified", PHY, VERIFIED_ALONE, "\t\t\tif (v >= 0 && false) {\n", "platboot1", P12,
+          "P12 the advertisement verified"),
+        m("plat-phy-10-100-reads-register-9", PHY, LOCAL_ALONE, "\t\tif (false) {\n", "platboot1", P12,
+          "P12 register 4 read, written and read back, register 0 restarted, and no ability read",
+          also=(("platboot1", P43, "P43 register 9 is never written, and without the extended capability"),)),
+        m("plat-phy-10-100-writes-register-9", PHY, SET_ALONE, "\t\t} else if (false) {\n\t\t\tnext = 0u;\n",
+          "platboot1", P43, "P43 register 9 is never written"),
+        m("plat-phy-fault-read-on-10-100", PHY, FAULT_READ, FAULT_READ.replace("phy->gigabit", "true"), "platboot1",
+          P43, "P43 register 9 is never written, and without the extended capability neither 9, 10 nor 15 is read"),
+        m("plat-phy-forced-on-10-100", PHY, FORCED, FORCED.replace("v >= 0 && ", "v >= 0 && phy->gigabit && "),
+          "platboot1", P23, "P23 a 10/100 PHY's forced mode is published down",
+          also=(("platboot1", L10, "L10 10 Mb/s forced: a 10 Mb/s link is never published up"),)),
+        m("plat-phy-full-duplex-on-gigabit-alone", PHY, FULL_DUPLEX,
+          FULL_DUPLEX.replace("!= 0u && !named(", "!= 0u && phy->gigabit && !named("), "platboot1", L10,
+          "L10 10BASE-T negotiated: a 10 Mb/s link is never published up",
+          also=(("platboot1", L10, "L10 10BASE-T negotiated: SRP sends no MRPDU, no reservation"),
+                ("platboot1", P43, "P43 every word published is link down (0) or 100BASE-TX full duplex"))),
     )

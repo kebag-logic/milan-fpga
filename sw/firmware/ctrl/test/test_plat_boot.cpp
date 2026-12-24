@@ -1312,6 +1312,8 @@ struct Phy : Boot {
         bus().phy = &peer;
         env.phy = kPhyBus;
         counters.served = true;
+        // the mailbox's LINK level is the effective link's, from the word's reset (L2)
+        mbx_model_set_link(&fabric, 0, level);
     }
     // Each unsolicited GET_COUNTERS (IEEE 1722.1-2021 7.4.42) of the AVB_INTERFACE the mailbox sent: an AEM_RESPONSE
     // (message_type 1) with the u bit, its block's quadlets 0 and 1
@@ -1728,6 +1730,98 @@ TEST_F(Phy, L9TheReadoutAnswersAtOnceWithNoPhyFound) {
     EXPECT_EQ(out.find("R00="), std::string::npos) << "L9 no register is read with no PHY to read";
     EXPECT_NE(out.find("TAI_NS="), std::string::npos) << "L9 the console then serves the next line";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+// The MRPDUs the mailbox sent on interface 0, the polled PHY's, from frame `k` on: MSRP (EtherType 0x22EA) and MVRP
+// (0x88F5), IEEE 802.1Q-2018 Table 10-2
+unsigned mrpdus(const mbx_model& fabric, std::uint32_t k) {
+    unsigned n = 0;
+    for (; k < fabric.tx_sent; ++k) {
+        const mbx_model_tx* f = mbx_model_tx_frame(&fabric, k);
+        if (f == nullptr || f->interface != 0u || f->len < 14u) continue;
+        const unsigned type = unsigned(f->bytes[12]) << 8 | f->bytes[13];
+        n += type == 0x22eau || type == 0x88f5u;
+    }
+    return n;
+}
+
+// A Listener Ready for source 0's stream from the link partner (IEEE 802.1Q-2018 35.2.2.8: attribute type 3, the
+// StreamID, JoinIn with the Ready four-packed event), as srp_fixture.hpp builds it
+std::vector<std::uint8_t> listener_ready(const struct ctrl_plat& p) {
+    const std::uint8_t* id = p.sources[0][0].value.stream_id.bytes;
+    std::vector<std::uint8_t> f(14 + 1 + 4 + 2 + 8 + 1 + 1 + 2 + 2);
+    const std::uint8_t head[14] = {0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e, 0x02, 0x03, 0x04, 0x01, 0x02, 0x03, 0x22, 0xea};
+    std::memcpy(f.data(), head, sizeof head);
+    std::uint8_t* m = f.data() + 14;
+    m[1] = 3u;                      // Listener
+    m[2] = 8u;                      // its FirstValue, the StreamID
+    m[4] = 2u + 8u + 1u + 1u + 2u;  // the vector attribute's length
+    m[6] = 1u;                      // one value
+    std::memcpy(m + 7, id, 8);
+    m[15] = 1u * 36u;               // JoinIn
+    m[16] = 2u * 64u;               // Ready
+    return f;
+}
+
+TEST_F(Phy, L10NoLinkBelow100MbsCarriesAReservation) {
+    // THE RATE FLOOR (#1135; ctrl_plat_phy.h): a PHY that holds a 10 Mb/s link (the Arty's 10/100 PHY negotiating
+    // 10BASE-T with its register 4 writes dropped, or forced to 10 Mb/s full duplex with its register 0 writes
+    // dropped; the gigabit PHY forced so) never has it published: the datapath's effective link (L2) stays down, so
+    // the gPTP port stays disabled (L4) and the mailbox's LINK level down, SRP sends no MRPDU, declaring nothing, and
+    // a partner's Listener Ready sets no licence, so no class A frame passes the policer. The same 10/100 PHY at
+    // 100BASE-TX full duplex is the control: its link rises and SRP declares.
+    struct Case {
+        const char* name;
+        std::uint16_t bmsr;
+        std::uint16_t bmcr;
+        std::uint16_t partner;
+        unsigned dropped;
+        bool negotiates;
+        bool slow;
+    };
+    const Case cases[] = {{"10BASE-T negotiated", 0x002cu, 0x1000u, 0x0061u, 4u, true, true},
+                          {"10 Mb/s forced", 0x002cu, 0x0100u, 0x01e1u, 0u, false, true},
+                          {"the gigabit PHY forced to 10 Mb/s", 0x0124u, 0x0100u, 0x01e1u, 0u, false, true},
+                          {"100BASE-TX full duplex (the control)", 0x002cu, 0x1000u, 0x01e1u, 32u, true, false}};
+    for (const Case& c : cases) {
+        if (&c != cases) {
+            TearDown();
+            SetUp();
+        }
+        peer.regs[1] = c.bmsr;
+        if ((c.bmsr & 0x0100u) == 0u) peer.regs[15] = 0u;
+        peer.regs[0] = c.bmcr;
+        peer.regs[5] = c.partner;
+        peer.ignored = c.dropped;
+        peer.negotiates = c.negotiates;
+        if (c.negotiates) peer.negotiate();
+        ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY) << c.name;
+        const std::uint32_t from = fabric.tx_sent;
+        // 5 s: on a link that is up, MAAP's probes have claimed the sources' addresses (IEEE 1722-2016 B.3.3) and SRP
+        // declares their Talkers
+        run(5000u);
+        const std::vector<std::uint8_t> ready = listener_ready(ctrl_plat);
+        ASSERT_TRUE(mbx_model_rx(&fabric, ready.data(), ready.size(), 0)) << c.name;
+        bool licensed = false;
+        for (unsigned k = 0; k < 8u * kPollMs; ++k) {
+            run(1u);
+            licensed = licensed || ctrl_plat.licences[0] != 0u;
+        }
+        if (c.slow) {
+            unsigned up = 0;
+            for (const phy_peer::Publication& p : peer.published) up += p.word & 1u;
+            EXPECT_EQ(up, 0u) << "L10 " << c.name << ": a 10 Mb/s link is never published up";
+            EXPECT_TRUE(edges.empty()) << "L10 " << c.name << ": the effective link never rises";
+            EXPECT_EQ(mrpdus(fabric, from), 0u) << "L10 " << c.name << ": SRP sends no MRPDU, no reservation";
+            EXPECT_FALSE(licensed) << "L10 " << c.name << ": a Listener Ready sets no licence, so no class A";
+        } else {
+            EXPECT_EQ(peer.word, 11u) << "L10 the control publishes 100BASE-TX full duplex";
+            EXPECT_FALSE(edges.empty()) << "L10 the control's effective link rises";
+            EXPECT_NE(mrpdus(fabric, from), 0u) << "L10 the control's SRP declares";
+            EXPECT_TRUE(licensed) << "L10 the control's Listener Ready sets the licence";
+        }
+        EXPECT_TRUE(peer.fault.empty()) << c.name << ": " << peer.fault;
+    }
 }
 
 TEST_F(Boot, B28WithoutAPhyTheReadoutIsNone) {
