@@ -71,6 +71,7 @@ public_flat_rd -module "milan_datapath" -var "AMR_NI_C"
 public_flat_rd -module "KL_reboot_ctrl" -var "ms_tick_i"
 public_flat_rd -module "KL_pp_shadow" -var "amap_alarm_i"
 public_flat_rd -module "KL_pp_shadow" -var "amap_unflushed_i"
+public_flat_rd -module "KL_pp_shadow" -var "nvm_pend_w"
 // #762: the elaborated stream, audio and prune parameters, read back as
 // constants so the leg's [762-DP] tail logs the geometry it ran on.
 public_flat_rd -module "milan_datapath" -var "N_STREAMS"
