@@ -26,6 +26,15 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign (#1106); it plants round robin and four other grant defects into copies of "
         "adp_tx_arbiter.sv and requires the named strict-priority checks to fail after a clean control; "
         "expected winners and bounds come from each case's scenario, never from the text",
+    "tb/verilator/adp_tx/sim_fifo.cpp":
+        "agreement check (#1135); F7 reads MBX_FRAME_BYTES_MAX_C from KL_mbx_pkg.sv and FRAME_OCTETS_MAX_P "
+        "from KL_ctl_tx_fifo.sv and requires the FIFO's limit to hold the mailbox's largest frame; every "
+        "beat, refusal and overflow it grades comes from the frames the harness offers, never from the text",
+    "tb/verilator/adp_tx/sim_trunk.cpp":
+        "agreement check (#1135); S reads the three TO_LOG2_P windows and CTL_IFG_GAP_CYCLES_P from "
+        "milan_datapath.sv and requires the trunk wrapper to be built with them; the bounds and the longest "
+        "stretches it grades them against are computed from the line rates and the MAC's buffers, never "
+        "from the text",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",
