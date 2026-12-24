@@ -190,9 +190,17 @@ CRF frame (CRF sends one per 2 ms). The bound the lower lanes keep under the
 maximum admitted class A load (75% of the port) is stated beside the talker
 terms in `milan_datapath.sv`, with its terms. A gPTP frame is eligible once its
 first beat is valid at `gptp_ctl`, a control frame once it is through the IFG
-gasket, and either is served when the MAC takes that beat. A gPTP frame starts
-within 234 us at 1 Gb/s and 997 us at 100 Mb/s, a control frame within 240 us
-and 1,239 us (`tb/verilator/adp_tx/sim_trunk.cpp` grades both). The control
+gasket, and either is served when the MAC takes that beat. The bound counts
+the MAC's whole buffer as backlog when the wait starts: 11,656 octets of line
+time, all 8 frame slots, the 512-beat payload limit and the crossings
+(`_mac_tx_egress_octets`, the #787 REBOOT figure). A gPTP frame starts within
+616 us at 1 Gb/s and 4,473 us at 100 Mb/s, a control frame within 622 us and
+4,621 us, while the peer sends at most one Pdelay_Req in 125 ms
+(`tb/verilator/adp_tx/sim_trunk.cpp` grades both, with the MAC full at the
+start and with control filling it first). These figures are conservative; a
+tighter bound is #1118. At 100 Mb/s they exceed the 2^16-cycle `gptp_ctl` and
+2^15-cycle `ctl_tx` watchdogs, so a legal wait there can set a stall bit at
+`0x784`; it never closes a frame. The control
 figure covers the processor and MAAP together. Inside it MAAP waits for one
 back-to-back processor run, which a continuous processor stream can stretch
 (#1116). The bound holds at the port rate the shape is built for: no shaper

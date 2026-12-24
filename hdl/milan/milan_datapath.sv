@@ -1714,29 +1714,45 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //  cycles after the control frame ahead of it), and served on the cycle the
   //  MAC takes that beat from adp_tx_mux, the hand-over above. It waits at
   //  most W, the smallest solution of
-  //    gPTP     W = F + B + (floor(W / T) + 1) x 0.75 T
-  //    control  W = F + B + G + (floor(W / T) + 1) x 0.75 T
-  //  T is the 125 us class A interval and 0.75 T the class A the builder
-  //  admits in it (IEEE 802.1Q-2022 34.3.1, endstation_builder
-  //  bandwidth_limit_pct); the floor term counts the releases a wait meets.
-  //  F is one maximum frame of line time (1,542 octets with preamble and gap),
-  //  the MAC's wait to free a frame slot. B is the one lower frame that can
-  //  hold class A off: a control frame in flight, or, for a control frame,
-  //  the control frame ahead of it, whose carried-over class A it then meets.
-  //  B is the longer of that frame's line time and its 1,702-cycle fill. G is
-  //  the gPTP a control frame lets past: during any wait shorter than the
-  //  125 ms sync interval the plane sends at most one Sync, one Follow_Up,
-  //  one Announce and one Pdelay_Req of its own, plus a Pdelay_Resp and its
-  //  Follow_Up for each Pdelay_Req its peer sends (one a second at the
-  //  802.1AS default). That is six frames of at most 114 octets of line time
-  //  each. Rounded up:
+  //    gPTP     W = E + B + H + (floor(W / T) + 1) x 0.75 T
+  //    control  W = E + B + G + H + (floor(W / T) + 1) x 0.75 T
+  //  counted from the start of its busy period, the last cycle at or before
+  //  eligibility with no class A beat outside the MAC; from then until
+  //  service class A takes every boundary at adp_tx_mux, so the lower frames
+  //  ahead are the one in flight then and, for a control frame, gPTP. T is
+  //  the 125 us class A interval and 0.75 T the class A line time the
+  //  builder admits in any span of T (IEEE 802.1Q-2022 34.3.1,
+  //  endstation_builder bandwidth_limit_pct); the floor term counts the spans
+  //  a wait meets. E is every octet of line time the MAC can owe at the
+  //  start, 11,656: each beat its datapath crossing, store-and-forward FIFO
+  //  (8 frame slots, 512 beats) and core crossing and stages can hold, the
+  //  framing of every frame those beats can belong to, and one maximum
+  //  envelope frame on the line (sw/litex/milan_soc.py _mac_tx_egress_octets,
+  //  the #787 REBOOT figure, at 8-octet beats with the crossing built). B is
+  //  the lower frame in flight at the start: a maximum control frame's
+  //  1,702-cycle fill plus its line time (1,542 octets with preamble and
+  //  gap), as the line can idle through the fill and then send it. H is the
+  //  line's idle while a frame fed one beat a cycle (class A, gPTP) fills
+  //  into a MAC with no whole frame: the line time queued behind it is at
+  //  least 3.2 times its fill, so each later idle needs a frame over 3.2
+  //  times longer, and the idles sum under two maximum frames' fill, 380
+  //  cycles. G is the gPTP a control frame lets past: in any span shorter
+  //  than the 125 ms sync interval the plane sends at most one Sync, one
+  //  Follow_Up, one Announce and one Pdelay_Req of its own, plus a
+  //  Pdelay_Resp and its Follow_Up for each Pdelay_Req its peer sends. G
+  //  HOLDS WHILE THE PEER SENDS AT MOST ONE Pdelay_Req IN 125 ms (802.1AS
+  //  sends one a second by default); each more adds two frames. That is six
+  //  frames of at most 114 octets of line time each. Rounded up:
   //                1 Gb/s   100 Mb/s
-  //    gPTP        234 us     997 us
-  //    control     240 us    1239 us
-  //  These hold at the port rate the shape is built for: no shaper enforces
-  //  the admission (crf_dp_mux, HONEST BOUND), so class A past the line rate
-  //  (a link slower than that rate) starves both. tb/verilator/adp_tx
-  //  sim_trunk.cpp grades both bounds at both rates.
+  //    gPTP        616 us    4473 us
+  //    control     622 us    4621 us
+  //  The bound is conservative: E takes the MAC as full of the worst frames
+  //  as its buffers allow when the wait starts. A tighter one is #1118. It
+  //  holds at the port rate the shape is built for: no shaper enforces the
+  //  admission (crf_dp_mux, HONEST BOUND), so class A past the line rate (a
+  //  link slower than that rate) starves both. tb/verilator/adp_tx
+  //  sim_trunk.cpp grades both bounds at both rates, with the MAC full at
+  //  the start and with control filling an empty MAC ahead of both classes.
   // --------------------------------------------------------------------------
   localparam int     TLK_LB_PAIRS_C   = LB_STREAMS_C * ((LB_CH_C < 2) ? 1 : LB_CH_C / 2);
   localparam longint TLK_PS_FLOOR_NS_C = 64'd1_000_000_000 / 64'(AUDIO_IF_FS_HZ_P);
@@ -9145,9 +9161,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! and are gone with the planes that fed them.
   //!
   //! Lane order (LSB first): 0 ctl_tx (processor + MAAP -> the control lane),
-  //! 1 aaf_final, 2 crf_dp, 3 adp_tx (= the MAC boundary mux).
-  //! Bits 7:4 read a STRUCTURAL ZERO - there is no fifth..eighth arbiter to
-  //! supervise, as opposed to four arbiters that happen never to have locked.
+  //! 1 none (aaf_final, retired, unrenumbered), 2 crf_dp, 3 adp_tx (= the
+  //! MAC boundary mux), 4 gptp_ctl (gPTP + the control lane, in builds with
+  //! the fabric gPTP plane). Lane 1, lane 4 without the plane and bits 7:5
+  //! read a STRUCTURAL ZERO - there is no arbiter there to supervise, as
+  //! opposed to arbiters that happen never to have locked.
   //! Anything decoding 0x784 by the old lane numbers reads the WRONG mux.
   //!
   //! Watchdog windows stay STAGGERED shortest-upstream (control chain 2^15,
@@ -9205,9 +9223,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! pauses (an enumeration storm) holds MAAP off for as long as it lasts.
   //! IEEE 1722-2016 Annex B gives no MAAP PDU a response deadline; capping
   //! the processor's admitted rate is #1116. The 2^15-cycle watchdog here
-  //! (655 us at 50 MHz) is shorter than the control bound at 100 Mb/s, so
-  //! there a legal wait can report stall_evt_o on lane 0. That is a report
-  //! only: nothing is released.
+  //! (655 us at 50 MHz) is above the control bound at 1 Gb/s by 33 us and
+  //! under it at 100 Mb/s, so there a legal wait can report stall_evt_o on
+  //! lane 0. That is a report only: nothing is released.
   wire [TDATA_WIDTH-1:0]   ctlh_tx_tdata;
   wire [TDATA_WIDTH/8-1:0] ctlh_tx_tkeep;
   wire                     ctlh_tx_tvalid, ctlh_tx_tlast, ctlh_tx_tready;
@@ -9475,8 +9493,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     );
 
     //! strict priority, gPTP (s_adp) above the control lane (#1106). Its
-    //! 2^16-cycle watchdog (1.31 ms at 50 MHz) is above the control bound
-    //! at 100 Mb/s (1,239 us) by 72 us.
+    //! 2^16-cycle watchdog (1.31 ms at 50 MHz) is above both lower bounds at
+    //! 1 Gb/s, by 689 us, and under them at 100 Mb/s, by up to 3,310 us, so
+    //! there a legal wait can report stall_evt_o on lane 4. That is a report
+    //! only: a refused beat keeps tvalid high, so nothing is closed.
     adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) gptp_ctl_mux (
       .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
       .clk_i (axis_clk), .rst_n (axis_resetn),
