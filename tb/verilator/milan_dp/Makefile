@@ -503,14 +503,17 @@ $(SHAPE_DV_F): gen_divergent_shape.py $(SHAPE_4x4_F) ../../../sw/builder/endstat
 gptp: build-gptp
 	$(MAKE) --no-print-directory exec-gptp
 
+# GPTP_MDIR is overridable so trunk_rank_mutants.py builds this leg on a
+# planted datapath (DP_SRC) beside the clean one.
+GPTP_MDIR ?= obj_gptp
 build-gptp: ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
-	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir obj_gptp \
+	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir $(GPTP_MDIR) \
 	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8 \
 	  -CFLAGS "-DGPTP_CLOCK_ACCURACY_TB=$(GPTP_LEG_ACCURACY) -Wall -Wextra" \
 	  gptp_arbiter_probes.vlt $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptp
 
 exec-gptp:
-	./obj_gptp/Vmilan_dp_gptp
+	./$(GPTP_MDIR)/Vmilan_dp_gptp
 
 # issue #387 acceptance 3: the `gptp` leg's elaboration, driven through a
 # grandmaster change that steps the PHC by 1.5 s while the AAF listener is
