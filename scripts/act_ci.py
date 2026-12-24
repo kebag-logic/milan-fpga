@@ -24,12 +24,13 @@ Typical use, from the candidate worktree::
     python3 -I /path/to/trusted-base/scripts/act_ci.py --pr 268 --workflow rtl-full
     python3 -I /path/to/trusted-base/scripts/act_ci.py --pr 268 --dry-run
 
-``--branch <base> --sha <full>`` replays an integration branch tip as the
-push that made it, instead of a PR: the runner refuses unless the SHA is the
-branch's live tip, and the run's evidence records that (ref, SHA) pair. The
-tip is the validation base, so the trusted runner is the copy at that tip::
+``--branch <base> --sha <full>`` replays a commit that was an integration
+branch tip as the push that made it, instead of a PR. The SHA must be on the
+first-parent history of the branch's live tip, and the run's receipt records
+that (ref, SHA) pair. The live tip is the validation base, so the trusted
+runner is the copy at that tip::
 
-    python3 -I /path/to/trusted-base/scripts/act_ci.py --branch dev-soft-core --sha <full-tip-sha>
+    python3 -I /path/to/trusted-base/scripts/act_ci.py --branch dev-soft-core --sha <full-sha>
 
 Use ``--sudo`` only on hosts whose Docker socket is unavailable to the current
 user. ``--slot N`` (1-63, with ``--sudo``) replays against a Docker daemon this
@@ -552,27 +553,31 @@ class PullRequest:
 
 @dataclass(frozen=True)
 class BranchHead:
-    """An integration branch tip, replayed as the push that made it the tip.
+    """A commit that was an integration branch's tip, replayed as the push that made it the tip.
 
     A batched full run tests what is ON the branch, not a proposal for it, so
     there is no pull request to describe. ``ref`` is the short branch name,
-    on VALIDATION_BASES. ``head_sha`` is the tip the runner itself resolved
-    from the remote at invocation and the caller's ``--sha`` named: the
-    recorded pair is what a batch result proves, so a label can never be
-    attached to a commit that was not that branch's tip. ``before`` is the
-    push's base commit (the first parent unless the caller names an older
-    ancestor, such as the previous batch), checked against the materialized
-    history before any job runs.
+    on VALIDATION_BASES. ``tip`` is the branch's live tip, which the runner
+    itself resolved from the remote at invocation. ``head_sha`` is the
+    caller's ``--sha``: the tip itself, or for a re-run or a bisect step an
+    older commit on the tip's first-parent history. Branch pushes cannot be
+    forced, so every first-parent commit of the tip was once the tip, and no
+    other commit ever was: an unmerged PR head and a merged PR's own commits
+    are refused (require_first_parent). The recorded (ref, SHA) pair is what
+    a batch result proves. ``before`` is the push's base commit (the first
+    parent unless the caller names an older ancestor, such as the previous
+    batch), checked against the materialized history before any job runs.
     """
 
     ref: str
     head_sha: str
+    tip: str
     before: str | None = None
 
     def __post_init__(self) -> None:
         if self.ref not in VALIDATION_BASES:
             raise Refusal(f"branch {self.ref!r} is not one of {', '.join(VALIDATION_BASES)}")
-        for name in ("head_sha", "before"):
+        for name in ("head_sha", "tip", "before"):
             value = getattr(self, name)
             if value is not None and not SHA_RE.fullmatch(value):
                 raise Refusal(f"branch run {name} is not a full commit SHA: {value!r}")
@@ -598,9 +603,10 @@ class ValidatedRun:
     the self-test pins that production has exactly one per run kind.
 
     A run is about exactly one subject: a pull request (``pr``) or an
-    integration branch tip (``branch``). A branch run has no separate base:
-    its validation base IS the tip it replays, so the trusted runner, the
-    fetch and the candidate all read one SHA.
+    integration branch commit (``branch``). A branch run's validation base is
+    the branch's live tip, as a PR run's is its base's: the trusted runner is
+    the copy at that tip, and the candidate is a commit on its first-parent
+    history, usually the tip itself.
     """
 
     pr: PullRequest | None
@@ -616,10 +622,10 @@ class ValidatedRun:
             )
         if (self.pr is None) == (self.branch is None):
             raise Refusal("a validated run names exactly one pull request or one branch head")
-        if self.branch is not None and self.branch.head_sha != self.validation_base:
+        if self.branch is not None and self.branch.tip != self.validation_base:
             raise Refusal(
-                f"branch run validates {self.validation_base}, not its own "
-                f"{self.branch.ref} tip {self.branch.head_sha}"
+                f"branch run validates {self.validation_base}, not the live "
+                f"{self.branch.ref} tip {self.branch.tip} it resolved"
             )
 
     @property
@@ -1203,17 +1209,18 @@ def resolve_branch_head(
     query_tip: Callable[[str, str], str] = query_remote_base_tip,
     emit: Callable[[str], None] = emit_flushed,
 ) -> ValidatedRun:
-    """Bind a branch run to the (ref, SHA) pair the remote reports NOW.
+    """Bind a branch run to the branch's live tip, read NOW, and the SHA the caller names.
 
-    The caller names the SHA it means to test, the runner reads the live tip
-    through the same exact-ref lookup a PR run's base uses, and the two must
-    be equal: the run proves "this SHA was the tip of this branch when the
-    run was dispatched", never a label attached to an unmerged commit. A tip
-    that moved since the caller looked is a refusal; the caller resolves the
-    new tip and dispatches again. Later moves, while the run is in progress,
-    are expected (merges continue during a batch) and do not change what was
-    tested. The live tip is the run's validation base, so the trusted runner
-    must also be the copy at that tip.
+    The runner reads the live tip through the same exact-ref lookup a PR
+    run's base uses. The live tip is the run's validation base, so the
+    trusted runner must be the copy at that tip. The caller's SHA must then
+    be that tip or a commit on its first-parent history; that is checked
+    against the fetched history (require_first_parent), before any job runs.
+    So the run proves "this SHA was a tip of this branch", never a label on an
+    unmerged commit, and a re-run of the same SHA after more merges, or a
+    bisect step on an older merge, is still accepted. Moves while the run is
+    in progress are expected (merges continue during a batch) and do not
+    change what was tested.
     """
     if not REPOSITORY_RE.fullmatch(repository):
         raise Refusal(f"invalid repository name: {repository!r}")
@@ -1224,13 +1231,9 @@ def resolve_branch_head(
     live = query_tip(repository, ref)
     if not SHA_RE.fullmatch(live):
         raise Refusal(f"live {ref} tip is not a full commit SHA: {live!r}")
-    if live != expected_sha:
-        raise Refusal(
-            f"live {ref} tip is {live}, not the requested {expected_sha}; a branch run "
-            "tests the branch's own tip only: resolve the tip again and dispatch it"
-        )
-    emit(f"act-ci: branch {ref} exact tip {live} (resolved live at invocation)")
-    return ValidatedRun(None, repository, live, branch=BranchHead(ref, live, before))
+    emit(f"act-ci: branch {ref} live tip {live} (resolved live at invocation); "
+         f"requested commit {expected_sha}")
+    return ValidatedRun(None, repository, live, branch=BranchHead(ref, expected_sha, live, before))
 
 
 def select_workflows(requested: Iterable[str] | None) -> tuple[str, ...]:
@@ -1995,11 +1998,12 @@ def require_exact_fetched_refs(
 ) -> None:
     """Refuse any ref movement since metadata lookup and the base resolve.
 
-    A branch run fetches one ref, so its head and base are the same fetched
-    commit and both comparisons read the one tip resolved at invocation.
+    A branch run fetches one ref, its live tip: the caller passes that tip as
+    both `fetched_base` and `fetched_head`, and its commit is checked against
+    the tip's history afterwards (require_first_parent).
     """
-    if fetched_head != run.head_sha:
-        head_ref = run.pr.head_ref if run.pr is not None else run.base_ref
+    if run.pr is not None and fetched_head != run.head_sha:
+        head_ref = run.pr.head_ref
         raise Refusal(
             f"remote head {head_ref} moved from {run.head_sha} to "
             f"{fetched_head} between metadata lookup and fetch; discard this run"
@@ -2010,6 +2014,33 @@ def require_exact_fetched_refs(
             f"{fetched_base} between the invocation-time base resolve and "
             "fetch; re-run to resolve the new tip"
         )
+
+
+def require_first_parent(
+    branch: BranchHead,
+    checkout: pathlib.Path,
+    home: pathlib.Path,
+    emit: Callable[[str], None] = emit_flushed,
+) -> None:
+    """Refuse a branch commit that was never that branch's tip; print the run's receipt otherwise.
+
+    Pushes to an integration branch cannot be forced, so the commits that
+    were ever its tip are exactly the first-parent history of its live tip.
+    A PR head that is not merged is not on it, and neither is any commit a
+    merge brought in through its second parent. The receipt line printed here,
+    after the check, is the (ref, SHA) pair the signed transcript binds.
+    """
+    history = git_capture(
+        checkout, ["rev-list", "--first-parent", branch.tip],
+        home=home, description=f"{branch.ref} first-parent history",
+    ).split()
+    if branch.head_sha not in history:
+        raise Refusal(
+            f"{branch.head_sha} was never a {branch.ref} tip: it is not on the "
+            f"first-parent history of the live tip {branch.tip}"
+        )
+    emit(f"act-ci: branch {branch.ref} commit {branch.head_sha} is on the first-parent "
+         f"history of the live tip {branch.tip}")
 
 
 def push_before(branch: BranchHead, checkout: pathlib.Path, home: pathlib.Path) -> str:
@@ -2105,6 +2136,7 @@ def materialize_remote_head(
         fetched_head = fetched_base
     require_exact_fetched_refs(run, fetched_base, fetched_head)
     if run.branch is not None:
+        require_first_parent(run.branch, checkout, layout.home)
         push_before(run.branch, checkout, layout.home)  # refuses an unreadable push range before any job
     tree = git_capture(
         checkout,
@@ -6366,8 +6398,8 @@ def run_validation(
                     f"recorded base oid {pr.base_sha}), draft={str(pr.draft).lower()}"
                 )
             else:
-                print(f"act-ci: branch {run.base_ref} push exact tip {run.head_sha} "
-                      f"(before {event['before']})")
+                print(f"act-ci: branch {run.base_ref} push of {run.head_sha} "
+                      f"(before {event['before']}; live tip {run.validation_base})")
             print("act-ci: credentials=none docker-socket=none caches=ephemeral")
             print(describe_job_cpu_ranges(slot.number, concurrency, cpu_ranges))
             materialize_workflow_actions(layout, workflows, dry_run=dry_run)
@@ -16211,25 +16243,23 @@ def selftest_branch_head(tally: SelftestTally, fixture: SelftestFixture, pr_run:
     run = resolve_branch_head("dev-soft-core", tip, repository,
                               query_tip=lambda _repo, _ref: tip, emit=notes.append)
     check(
-        "a branch run validates its own live tip: one SHA for base, candidate and runner",
-        run.pr is None and run.branch == BranchHead("dev-soft-core", tip)
+        "a branch run of the live tip validates that tip: one SHA for base, candidate and runner",
+        run.pr is None and run.branch == BranchHead("dev-soft-core", tip, tip)
         and run.validation_base == tip and run.head_sha == tip
         and run.base_ref == "dev-soft-core" and run.event_name == "push"
-        and notes == [f"act-ci: branch dev-soft-core exact tip {tip} (resolved live at invocation)"],
+        and notes == [f"act-ci: branch dev-soft-core live tip {tip} (resolved live at invocation); "
+                      f"requested commit {tip}"],
     )
     asked: list[tuple[str, str]] = []
-    refused(
-        "a dev-soft-core branch run of an unmerged SHA is refused: the live tip is another commit",
-        lambda: resolve_branch_head("dev-soft-core", unmerged, repository,
-                                    query_tip=lambda repo, ref: asked.append((repo, ref)) or tip,
-                                    emit=lambda _m: None),
-    )
+    older = resolve_branch_head("dev-soft-core", unmerged, repository,
+                                query_tip=lambda repo, ref: asked.append((repo, ref)) or tip,
+                                emit=lambda _m: None)
     check("the lookup read the exact named ref of the named repository",
           asked == [(repository, "dev-soft-core")])
-    moved = resolve_branch_head("dev-soft-core", unmerged, repository,
-                                query_tip=lambda _repo, _ref: unmerged, emit=lambda _m: None)
-    check("the same dispatch is accepted once that SHA is the live tip (retried after the tip moved)",
-          moved.head_sha == unmerged and moved.validation_base == unmerged)
+    check("the live tip, never the caller's SHA, is the validation base; the SHA is the candidate, "
+          "checked against the tip's first-parent history after the fetch",
+          older.validation_base == tip and older.branch is not None and older.branch.tip == tip
+          and older.head_sha == unmerged)
     refused("an abbreviated --sha is refused before any lookup",
             lambda: resolve_branch_head("dev-soft-core", tip[:12], repository,
                                         query_tip=lambda *_a: tip, emit=lambda _m: None))
@@ -16239,9 +16269,10 @@ def selftest_branch_head(tally: SelftestTally, fixture: SelftestFixture, pr_run:
     refused("a malformed live tip is refused",
             lambda: resolve_branch_head("dev", tip, repository,
                                         query_tip=lambda *_a: "HEAD", emit=lambda _m: None))
-    refused("a branch head outside the allow-list cannot be built", lambda: BranchHead("feature", tip))
+    refused("a branch head outside the allow-list cannot be built", lambda: BranchHead("feature", tip, tip))
+    refused("a branch head with an abbreviated tip cannot be built", lambda: BranchHead("dev", tip, tip[:8]))
     refused("a branch head with an abbreviated before cannot be built",
-            lambda: BranchHead("dev", tip, before=tip[:8]))
+            lambda: BranchHead("dev", tip, tip, before=tip[:8]))
     queried: list[object] = []
     require_live_subject(run, lambda *a: queried.append(a))
     check("a branch run in progress does not re-read any PR (the tip may move during a batch)",
@@ -16312,16 +16343,47 @@ def selftest_push_before(tally: SelftestTally, git_fixture: GitFixture, home: pa
     check, refused = tally.check, tally.refused
     repo, root, tip = git_fixture.repo, git_fixture.first_commit, git_fixture.test_head
     check("the default before is the tip's first parent",
-          push_before(BranchHead("dev", tip), repo, home) == root)
+          push_before(BranchHead("dev", tip, tip), repo, home) == root)
     check("a named strict ancestor is accepted as before",
-          push_before(BranchHead("dev", tip, before=root), repo, home) == root)
+          push_before(BranchHead("dev", tip, tip, before=root), repo, home) == root)
     refused("a before equal to the tip (an empty push range) is refused",
-            lambda: push_before(BranchHead("dev", tip, before=tip), repo, home))
+            lambda: push_before(BranchHead("dev", tip, tip, before=tip), repo, home))
     refused("a root tip with no parent to push from is refused",
-            lambda: push_before(BranchHead("dev", root), repo, home))
+            lambda: push_before(BranchHead("dev", root, root), repo, home))
     orphan = git_fixture.test_git("commit-tree", "-m", "orphan", f"{tip}^{{tree}}")
     refused("a before that is not an ancestor of the tip is refused",
-            lambda: push_before(BranchHead("dev", tip, before=orphan), repo, home))
+            lambda: push_before(BranchHead("dev", tip, tip, before=orphan), repo, home))
+
+
+def selftest_first_parent(tally: SelftestTally, git_fixture: GitFixture, home: pathlib.Path) -> None:
+    """Arms: only a commit that was once the branch's tip can be replayed as that branch (R2).
+
+    History built here: root -> head -> merge, where the merge's second parent
+    is a side commit (a merged PR's own commit), plus one commit off head that
+    nothing merged (an open PR's head). Only root, head and merge were tips.
+    """
+    check, refused = tally.check, tally.refused
+    test_git, repo = git_fixture.test_git, git_fixture.repo
+    root, head = git_fixture.first_commit, git_fixture.test_head
+    tree = f"{head}^{{tree}}"
+    side = test_git("commit-tree", "-p", root, "-m", "merged PR commit", tree)
+    merge = test_git("commit-tree", "-p", head, "-p", side, "-m", "merge", tree)
+    unmerged = test_git("commit-tree", "-p", head, "-m", "open PR head", tree)
+    receipts: list[str] = []
+    require_first_parent(BranchHead("dev-soft-core", merge, merge), repo, home, emit=receipts.append)
+    check("the live tip itself is accepted, and its receipt names the pair after the check",
+          receipts == [f"act-ci: branch dev-soft-core commit {merge} is on the first-parent "
+                       f"history of the live tip {merge}"])
+    require_first_parent(BranchHead("dev-soft-core", head, merge), repo, home, emit=receipts.append)
+    check("an older tip (a re-run after more merges, or a bisect step) is accepted",
+          len(receipts) == 2 and head in receipts[-1])
+    refused("an unmerged PR head labelled dev-soft-core is refused",
+            lambda: require_first_parent(BranchHead("dev-soft-core", unmerged, merge), repo, home,
+                                         emit=receipts.append))
+    refused("a merged PR's own commit, which was never the tip, is refused",
+            lambda: require_first_parent(BranchHead("dev-soft-core", side, merge), repo, home,
+                                         emit=receipts.append))
+    check("no receipt is printed for a refused commit", len(receipts) == 2)
 
 
 def selftest_branch_manifest_subject(tally: SelftestTally, fixture: SelftestFixture,
@@ -16412,11 +16474,11 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
     selftest_branch_manifest_subject(tally, fixture, fixture_run, shipping_root)
     tip = fixture.live_tip
     tally.refused("a run naming both a PR and a branch cannot be built",
-                  lambda: ValidatedRun(pr, repository, tip, branch=BranchHead("dev", tip)))
+                  lambda: ValidatedRun(pr, repository, tip, branch=BranchHead("dev", tip, tip)))
     tally.refused("a run naming neither a PR nor a branch cannot be built",
                   lambda: ValidatedRun(None, repository, tip))
-    tally.refused("a branch run cannot validate against anything but its own tip",
-                  lambda: ValidatedRun(None, repository, base, branch=BranchHead("dev", tip)))
+    tally.refused("a branch run cannot validate against anything but the live tip it resolved",
+                  lambda: ValidatedRun(None, repository, base, branch=BranchHead("dev", tip, tip)))
     resolved = selftest_base_resolution(tally, fixture)
     selftest_fetch_window(tally, fixture, resolved)
     selftest_scope_event(tally, fixture, shipping_root)
@@ -16477,6 +16539,7 @@ def selftest(shipping_root: pathlib.Path = ROOT) -> int:
         git_fixture = selftest_git_fixture(pathlib.Path(raw_temp), pr)
         selftest_index_flags(tally, git_fixture)
         selftest_push_before(tally, git_fixture, pathlib.Path(raw_temp))
+        selftest_first_parent(tally, git_fixture, pathlib.Path(raw_temp))
         selftest_submodule_manifest(tally, git_fixture)
         selftest_sandbox_policy(tally, git_fixture.repo)
         selftest_job_volume_scope(tally, git_fixture.repo)
@@ -18054,9 +18117,9 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pr", type=int, help="open pull-request number")
     parser.add_argument(
         "--branch", choices=VALIDATION_BASES,
-        help="replay this branch's live tip as a push instead of a PR (requires --sha)")
+        help="replay a commit of this branch as the push that made it its tip, instead of a PR (requires --sha)")
     parser.add_argument(
-        "--sha", help="with --branch: the full tip SHA to test; refused unless it is the live tip")
+        "--sha", help="with --branch: the full SHA to test, on the first-parent history of the live tip")
     parser.add_argument(
         "--before",
         help="with --branch: the push's base commit, an ancestor of the tip (default: its first parent)")
@@ -18204,7 +18267,7 @@ def main(argv: Sequence[str]) -> int:
         if args.pr is not None:
             parser.error("--branch and --pr name two different subjects; give one")
         if args.sha is None:
-            parser.error("--branch requires --sha, the full tip SHA to test")
+            parser.error("--branch requires --sha, the full SHA to test")
     elif args.sha is not None or args.before is not None:
         parser.error("--sha and --before apply to --branch runs only")
     try:

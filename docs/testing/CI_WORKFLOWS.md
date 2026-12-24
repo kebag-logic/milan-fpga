@@ -2882,34 +2882,36 @@ merged result:
 
 ```sh
 python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --branch dev-soft-core \
-  --sha <full-tip-sha> --cpu-ranges "$BOOKED_CPU_RANGES"
+  --sha <full-sha> --cpu-ranges "$BOOKED_CPU_RANGES"
 ```
 
-The runner reads the live tip of the named branch with the same exact-ref
-lookup a PR run uses for its base, and refuses the run unless it equals
-`--sha`. The run therefore proves one pair: this SHA was this branch's tip
-when the run started. A branch label cannot be put on an unmerged commit.
-If the tip moved since the caller resolved it, the run is refused, and the
-caller resolves the new tip and starts again. A move while the run is in
-progress is normal during a batch, and it changes nothing the run tested.
+The runner reads the branch's live tip with the same exact-ref lookup a PR run
+uses for its base. That tip is the validation base, so the trusted runner must
+be the copy at that tip. Only the branch ref is fetched. `--sha` must be the
+tip itself or a commit on its first-parent history. Pushes to the integration
+branches cannot be forced, so those are exactly the commits that were ever
+its tip. An unmerged PR head is refused, and so is a commit that a merge
+brought in through its second parent. The tip-itself case is a batch. An
+older first-parent commit is a re-run of the same SHA after more merges, or a
+bisect step. After the check, the runner prints the pair the run proves:
+`act-ci: branch <ref> commit <sha> is on the first-parent history of the live
+tip <tip>`.
 
-The tip is also the validation base, so the trusted runner must be the copy
-at that tip. Only the branch ref is fetched. The replay is the `push` event
-that made the tip, with `before` set to its first parent, or to `--before`
-when that is an older ancestor such as the previous batch. A `before` that is
-not an ancestor, or a tip without a parent, is refused before any job runs.
-Every workflow's scope step treats a non-PR event as needing the exhaustive
-gates, so a branch run executes all four workflows in full. The physical gPTP
-job stays skipped, because it runs only on schedule or manual dispatch.
-`act` 0.2.89 selects workflows by event name and does not apply `branches`
-filters, so a push replayed on `dev-soft-core` selects every workflow. The
-evidence subject has the four keys of a hosted push manifest (repository,
+The replay is the `push` event that made the commit a tip. `before` is the
+commit's first parent, or `--before` when that names an older ancestor, such
+as the previous batch. A `before` that is not an ancestor, or a commit with
+no parent, is refused before any job runs. Every workflow's scope step treats
+a non-PR event as needing the exhaustive gates, so a branch run executes all
+four workflows in full. The physical gPTP job stays skipped, because it runs
+only on schedule or manual dispatch. `act` 0.2.89 selects workflows by event
+name and does not apply `branches` filters. Moves of the tip while the run is
+in progress are normal during a batch, and they change nothing the run tested.
+The evidence subject has the four keys of a hosted push manifest (repository,
 head, tree, `event: push`), because the evidence schema refuses extra keys.
-The (ref, SHA) pair is bound by the runner's receipt line in the signed
-transcript, `act-ci: branch <ref> exact tip <sha> (resolved live at
-invocation)`, as a PR run's base is bound by its `act-ci: base` line. PR runs
-are unchanged: their event, command and subject are byte-identical, and the
-self-test pins the PR payload and checks both subjects against the schema.
+The receipt line in the signed transcript binds the (ref, SHA) pair, as a PR
+run's `act-ci: base` line binds its base. PR runs are unchanged: their event,
+command and subject are byte-identical. The self-test pins the PR payload and
+checks both subjects against the schema.
 
 ### Parallel replay slots
 
