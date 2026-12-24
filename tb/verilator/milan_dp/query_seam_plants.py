@@ -4,8 +4,9 @@
 """query_seam_plants.py - the seam bench's planted defects, each refused by exactly the checks it names.
 
 Each arm plants one defect into a copy of milan_datapath.sv, builds its seam
-leg (`make build-qseam`, or `build-qseam8` for an arm that only the 8x8 shape
-can see) with DP_SRC pointing at the copy and the object directory of its own,
+leg (`make build-qseam`; `build-qseam8` for an arm that only the 8x8 shape can
+see; `build-qseamgm` for one that needs the gPTP plane and its grandmaster
+change) with DP_SRC pointing at the copy and the object directory of its own,
 and runs it. An arm is caught when:
 
   - the run exits 1, the bench's failure status;
@@ -19,7 +20,8 @@ A check is named by its label with the beat number and the got/want values
 cut off. Before any arm, the driver refuses a set of made-up runs (one extra
 failure, one missing, a tally that disagrees, the wrong exit status, an
 unmoved digest), the clean builds must pass, and every check the clean 1x1
-run lists must be failed by at least one arm. --jobs N runs N arms at once.
+and plane-on runs list must be failed by at least one arm. --jobs N runs N
+arms at once.
 
     python3 query_seam_plants.py
     python3 query_seam_plants.py --list
@@ -52,7 +54,11 @@ CHECK_LINE = re.compile(r"^CHECK (.*?)(?: \(beat \d+\))?$")
 LEGS = {
     "qseam": ("build-qseam", "QSEAM_MDIR", "Vmilan_dp_qseam"),
     "qseam8": ("build-qseam8", "QSEAM8_MDIR", "Vmilan_dp_qseam8"),
+    "qseamgm": ("build-qseamgm", "QSEAMGM_MDIR", "Vmilan_dp_qseamgm"),
 }
+#: the legs whose checks every arm table entry together must cover: the 8x8 runs the
+#: 1x1's checks, and the plane-on leg runs the [GM] section alone
+COVERAGE_LEGS = ("qseam", "qseamgm")
 
 
 class Arm(NamedTuple):
@@ -136,6 +142,31 @@ PB_MAP = "put back: the map reads back as at power-on"
 #: A refusal or a lost write early in a port's sequence leaves the map other than it should
 #: be, and the later commands of that port run on it: these are what the put-back ADD fails.
 LATER_ADD = (PB_ONCE, PB_FIRST, PB_CHANGE, PB_MAP)
+
+
+GM_BOOT = "[GM] from boot GET_AVB_INFO serves the station as grandmaster (vacuity guard)"
+GM_BOOT_COUNT = "[GM] from boot GET_AS_PATH counts one entry"
+GM_BOOT_ENTRY = "[GM] from boot GET_AS_PATH entry 0 is the station"
+GM_CAPABLE = "[GM] with PTP_INCR written, the peer's Pdelay answers make the port asCapable"
+GM_PULSE = "[GM] once the peer announces, a change pulse comes within the bound"
+GM_AVB_ONCE = "[GM] the GET_AVB_INFO change pulse fires once"
+GM_ASP_ONCE = "[GM] the GET_AS_PATH change pulse fires once"
+GM_SAME_CLOCK = "[GM] the two change pulses fire on the same clock"
+GM_EVT = "[GM] one counter-change event names AVB_INTERFACE 0"
+GM_EVT_CLOCK = "[GM] the event is on its fixed clock after the change pulse"
+GM_HELD_ENTRY = "[GM] a gather open across the change serves the AS_PATH entry its count beat captured"
+GM_HELD_GM = "[GM] a gather open across the change serves the grandmaster selector 0 captured before it"
+GM_FRESH_GM = "[GM] a fresh GET_AVB_INFO selector 0 captures the new grandmaster"
+GM_FRESH_COUNT = "[GM] a fresh GET_AS_PATH count captures the grandmaster, the peer and the station"
+GM_FRESH_ENTRY = "[GM] that gather's entry 0 is the new grandmaster"
+GM_CHANGED = "[GM] GPTP_GM_CHANGED moves by one"
+
+
+def doubled(output: str, net: str, register: str) -> str:
+    """A split-placement pulse output that also stays high on the clock after its pulse."""
+    return (f"    logic {register};\n"
+            f"    always_ff @(posedge axis_clk) {register} <= {net};\n"
+            f"    assign {output} = {net} || {register};")
 
 
 def both(*whats: str) -> tuple[str, ...]:
@@ -406,6 +437,90 @@ ARMS: tuple[Arm, ...] = (
         "                <= amap_edit_iclaim_word_r[amap_edit_in_key_w*8 +: 8] ^ 8'h01;",
         # the REMOVE stores a non-zero word too, so its duplicate beat still finds a change
         edit("input", PB_MAP, RM_DUP_WRITE)),
+    # ---- [GM], the plane-on leg ----
+    Arm("the gPTP port is never enabled",
+        "        .port_enabled_i  (eff_link_w),",
+        "        .port_enabled_i  (1'b0),",
+        (GM_CAPABLE,), leg="qseamgm"),
+    Arm("the GET_AVB_INFO snapshot never takes the grandmaster",
+        "        gsi_gm_snap_r     <= cfg_adp_gptp_gm;",
+        "        gsi_gm_snap_r     <= 64'd0;",
+        (GM_BOOT,), leg="qseamgm"),
+    Arm("the GET_AVB_INFO snapshot keeps its first grandmaster",
+        "        gsi_gm_snap_r     <= cfg_adp_gptp_gm;",
+        "        gsi_gm_snap_r     <= (|gsi_gm_snap_r) ? gsi_gm_snap_r : cfg_adp_gptp_gm;",
+        (GM_FRESH_GM,), leg="qseamgm"),
+    Arm("GET_AVB_INFO selector 0 serves the live grandmaster",
+        "          4'd0: gsi_ans_raw_w = gsi_gm_snap_r;",
+        "          4'd0: gsi_ans_raw_w = cfg_adp_gptp_gm;",
+        (GM_HELD_GM,), leg="qseamgm"),
+    Arm("the GET_AS_PATH count is never captured",
+        "        asp_resp_count_r <= asp_live_count_w;",
+        "        asp_resp_count_r <= 4'd0;",
+        (GM_BOOT_COUNT, GM_BOOT_ENTRY, GM_HELD_ENTRY, GM_FRESH_COUNT, GM_FRESH_ENTRY), leg="qseamgm"),
+    Arm("the GET_AS_PATH count keeps its first value",
+        "        asp_resp_count_r <= asp_live_count_w;",
+        "        asp_resp_count_r <= (|asp_resp_count_r) ? asp_resp_count_r : asp_live_count_w;",
+        (GM_FRESH_COUNT,), leg="qseamgm"),
+    Arm("the GET_AS_PATH head is never captured",
+        "        asp_resp_head_r  <= asp_live_head_w;",
+        "        asp_resp_head_r  <= 64'd0;",
+        (GM_BOOT_ENTRY, GM_HELD_ENTRY, GM_FRESH_ENTRY), leg="qseamgm"),
+    Arm("the GET_AS_PATH head keeps its first value",
+        "        asp_resp_head_r  <= asp_live_head_w;",
+        "        asp_resp_head_r  <= (|asp_resp_head_r) ? asp_resp_head_r : asp_live_head_w;",
+        (GM_FRESH_ENTRY,), leg="qseamgm"),
+    Arm("the GET_AS_PATH snapshot is taken on every clock kind 2 is asked",
+        "       pp_gsi_req_w && !gsi_req_q_r && (pp_gsi_kind_w == 2'd2)\n"
+        "       && (pp_gsi_sel_w == 4'd0);",
+        "       pp_gsi_req_w && (pp_gsi_kind_w == 2'd2);",
+        (GM_HELD_ENTRY,), leg="qseamgm"),
+    Arm("no GET_AVB_INFO change pulse",
+        "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;",
+        "    assign o_ctl_avb_chg_p     = 1'b0;",
+        (GM_PULSE,), leg="qseamgm"),
+    Arm("the GET_AVB_INFO change pulse lasts two clocks",
+        "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;",
+        doubled("o_ctl_avb_chg_p", "gsi_avb_chg_w", "avb_chg_q_r"),
+        (GM_AVB_ONCE,), leg="qseamgm"),
+    Arm("no GET_AS_PATH change pulse",
+        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
+        "    assign o_ctl_asp_chg_p     = 1'b0;",
+        (GM_ASP_ONCE, GM_SAME_CLOCK), leg="qseamgm"),
+    Arm("the GET_AS_PATH change pulse lasts two clocks",
+        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
+        doubled("o_ctl_asp_chg_p", "gsi_asp_chg_w", "asp_chg_q_r"),
+        (GM_ASP_ONCE,), leg="qseamgm"),
+    Arm("the GET_AS_PATH change pulse comes a clock late",
+        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
+        "    logic asp_chg_q_r;\n"
+        "    always_ff @(posedge axis_clk) asp_chg_q_r <= gsi_asp_chg_w;\n"
+        "    assign o_ctl_asp_chg_p     = asp_chg_q_r;",
+        (GM_SAME_CLOCK,), leg="qseamgm"),
+    Arm("the AVB_INTERFACE event leaves out the grandmaster term",
+        "  wire ctr_avb_dirty_w = ctr_avb_link_edge_w || pp_gm_id_change_p_w;",
+        "  wire ctr_avb_dirty_w = ctr_avb_link_edge_w;",
+        (GM_EVT, GM_EVT_CLOCK), leg="qseamgm"),
+    Arm("the counter-change event comes a clock late",
+        "    assign o_ctl_ctr_chg_valid = pp_ctr_evt_valid_w;\n"
+        "    assign o_ctl_ctr_chg_type  = pp_ctr_evt_type_w;\n"
+        "    assign o_ctl_ctr_chg_index = pp_ctr_evt_index_w;",
+        "    logic        ctr_chg_valid_q_r;\n"
+        "    logic [15:0] ctr_chg_type_q_r;\n"
+        "    logic [15:0] ctr_chg_index_q_r;\n"
+        "    always_ff @(posedge axis_clk) begin\n"
+        "      ctr_chg_valid_q_r <= pp_ctr_evt_valid_w;\n"
+        "      ctr_chg_type_q_r  <= pp_ctr_evt_type_w;\n"
+        "      ctr_chg_index_q_r <= pp_ctr_evt_index_w;\n"
+        "    end\n"
+        "    assign o_ctl_ctr_chg_valid = ctr_chg_valid_q_r;\n"
+        "    assign o_ctl_ctr_chg_type  = ctr_chg_type_q_r;\n"
+        "    assign o_ctl_ctr_chg_index = ctr_chg_index_q_r;",
+        (GM_EVT_CLOCK,), leg="qseamgm"),
+    Arm("GPTP_GM_CHANGED counts two per change",
+        "      if (pp_gm_id_change_p_w)          ctr_gmchg_r  <= ctr_gmchg_r  + 32'd1;",
+        "      if (pp_gm_id_change_p_w)          ctr_gmchg_r  <= ctr_gmchg_r  + 32'd2;",
+        (GM_CHANGED,), leg="qseamgm"),
 )
 
 
@@ -521,9 +636,12 @@ def clean_controls(work: Path, legs: set[str]) -> tuple[dict[str, str], list[str
 
 
 def coverage(work: Path) -> list[str]:
-    """A problem for each check the clean 1x1 run lists that no arm names (built by clean_controls)."""
-    _, out = build_and_run(work / "clean-qseam", None, "qseam", "--list-checks")
-    return [f"FAIL coverage: no arm fails {label!r}" for label in uncovered(listed_checks(out))]
+    """A problem for each check a clean coverage leg lists that no arm names (built by clean_controls)."""
+    listed: set[str] = set()
+    for leg in COVERAGE_LEGS:
+        _, out = build_and_run(work / f"clean-{leg}", None, leg, "--list-checks")
+        listed |= listed_checks(out)
+    return [f"FAIL coverage: no arm fails {label!r}" for label in uncovered(listed)]
 
 
 def main() -> int:
@@ -546,7 +664,7 @@ def main() -> int:
     print("ok   driver: refuses an extra, a missing, a miscounted, a wrong-status and an unmoved run")
     work = Path(mutant_stage.mkdtemp("qseam-plants-", parent=HERE))
     try:
-        clean, problems = clean_controls(work, {"qseam"} | {arm.leg for arm in arms})
+        clean, problems = clean_controls(work, set(COVERAGE_LEGS) | {arm.leg for arm in arms})
         if problems:
             print("\n".join(problems))
             return 1
