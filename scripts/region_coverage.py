@@ -242,11 +242,13 @@ def _end_to_end_arms(arms, work: Path) -> None:
                str(unreached))
     arms.check("the bench's toggle counters are graded", any(p[1] == "toggle" and p[4] > 0 for p in points))
     arms.check("a reached line next to a missed arm still fails the region", report(points, "cnt.sv", (1, 5)) == 1)
+    name = "a bench that writes coverage and then exits 3 is refused for its exit status, not its file"
     try:
         bench_counts([bench, "fail"], work / "fail.dat")
-        arms.check("a bench that writes coverage and then fails is refused", False, "accepted")
-    except Malformed:
-        arms.check("a bench that writes coverage and then fails is refused", True)
+        arms.check(name, False, "accepted")
+    except Malformed as error:
+        written = (work / "fail.dat").is_file()
+        arms.check(name, "exited 3" in str(error) and written, f"{error}; file written: {written}")
 
 
 def selftest(require_tools: bool = False) -> int:
