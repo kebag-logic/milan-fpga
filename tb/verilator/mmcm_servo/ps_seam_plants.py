@@ -8,9 +8,10 @@ the phase runner itself, its reset synchroniser and busy crossing, or the
 servo arms the runner meets (the repair's quiesce, its MMCM reset, its
 relock wait and the status word). The bench is rebuilt against the copy,
 and the plant is caught only when the bench fails EXACTLY the checks its
-row lists, each once, under a tally that counts as many failures. An extra
-failure, a missing one or a run with no tally refuses the plant, so a plant
-cannot pass on collateral damage. The clean build must pass first.
+row lists, each once, every other clean check reports a pass once, and the
+tally counts the clean run's checks and the row's failures. An extra failure,
+a missing one, a missing result or a wrong tally refuses the plant, so a
+plant cannot pass on collateral damage. The clean build must pass first.
 
 Before any plant, the runner checks that rule on made-up logs, and that
 every check the clean bench runs is listed by some plant, but for the
@@ -289,14 +290,14 @@ PLANTS = (
     ("the relock wait loads one clock short",
      [("relock_r   <= ($bits(relock_r))'(RELOCK_TOUT_P);",
        "relock_r   <= ($bits(relock_r))'(RELOCK_TOUT_P - 1);")],
-     ("[PS4] lock on the deadline's clock: ACQUIRE on edge D, verified, no DRP fault",
-      "[PS4] lock one clock late: FAULT on edge D, with the DRP fault",
+     ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
+      "[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
       DIGEST)),
     ("the relock deadline a clock early",
      [("          end else if (relock_r == '0) begin",
        "          end else if (relock_r == ($bits(relock_r))'(1)) begin")],
-     ("[PS4] lock on the deadline's clock: ACQUIRE on edge D, verified, no DRP fault",
-      "[PS4] lock one clock late: FAULT on edge D, with the DRP fault",
+     ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
+      "[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
       DIGEST)),
     ("the relock wait takes the lock a flop early",
      [("          if (mmcm_locked_s_w) begin\n"
@@ -305,8 +306,31 @@ PLANTS = (
        "          if (mmcm_locked_s_w || locked_sync_r[0]) begin\n"
        "            verified_r  <= 1'b1;\n"
        "            ps_hold_r   <= 1'b0;")],
-     ("[PS4] lock on the deadline's clock: ACQUIRE on edge D, verified, no DRP fault",
-      "[PS4] lock one clock late: FAULT on edge D, with the DRP fault",
+     ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
+      "[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
+      DIGEST)),
+    ("a relock in time enters HOLDOVER for a clock before ACQUIRE",
+     [("            dstate_r    <= D_IDLE_S;\n"
+       "            state_r     <= ACQUIRE_S;",
+       "            dstate_r    <= D_IDLE_S;\n"
+       "            state_r     <= HOLDOVER_S;")],
+     ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
+      DIGEST)),
+    ("the relock wait's DRP fault set a clock after FAULT",
+     [("            drp_fault_r <= 1'b1;\n"
+       "            ps_hold_r   <= 1'b0;\n"
+       "            dstate_r    <= D_IDLE_S;\n"
+       "            state_r     <= FAULT_S;",
+       "            ps_hold_r   <= 1'b0;\n"
+       "            dstate_r    <= D_IDLE_S;\n"
+       "            state_r     <= FAULT_S;"),
+      ("      if (state_r == REPAIR_S && dstate_r == D_QUIESCE_S)\n"
+       "        repairing_r <= 1'b1;\n",
+       "      if (state_r == REPAIR_S && dstate_r == D_QUIESCE_S)\n"
+       "        repairing_r <= 1'b1;\n"
+       "      if (state_r == FAULT_S && dstate_r == D_IDLE_S && relock_r == '0 && !drp_fault_r)\n"
+       "        drp_fault_r <= 1'b1;\n")],
+     ("[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
       DIGEST)),
     ("the relock wait never takes the lock",
      [("          if (mmcm_locked_s_w) begin\n"
@@ -315,7 +339,7 @@ PLANTS = (
        "          if (1'b0) begin\n"
        "            verified_r  <= 1'b1;\n"
        "            ps_hold_r   <= 1'b0;")],
-     ("[PS4] lock on the deadline's clock: ACQUIRE on edge D, verified, no DRP fault",
+     ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
       "[PS4] the repair then completes: verified, ACQUIRE",
       DIGEST)),
 )
@@ -348,55 +372,76 @@ def failed_checks(output: str) -> collections.Counter:
 
 
 def ran_checks(output: str) -> list[str]:
-    """The checks a clean run passed, by name."""
+    """The checks a run passed, by name."""
     return [line.split("[ ok ] ", 1)[1].rsplit(" = ", 1)[0] for line in output.splitlines()
             if "[ ok ] " in line]
 
 
-def refusal(rc: int, output: str, listed: tuple[str, ...]) -> str | None:
-    """Why a planted run is not a catch of exactly `listed`, or None when it is."""
+def _missing_extra(want: collections.Counter, got: collections.Counter) -> str:
+    """What `got` lacks of `want`, and what it has beyond it."""
+    return f"missing {sorted((want - got).elements())}; extra {sorted((got - want).elements())}"
+
+
+def refusal(rc: int, output: str, listed: tuple[str, ...], clean: tuple[str, ...]) -> str | None:
+    """Why a planted run is not a catch of exactly `listed`, or None when it
+    is: the run must report each of the clean run's checks `clean` once,
+    passed or failed, fail exactly `listed`, and tally both counts."""
     tally = TALLY.search(output)
     if rc != 1 or tally is None:
         return f"exit {rc}, {'a' if tally else 'no'} tally: not a completed failing run"
-    want = collections.Counter(listed)
-    got = failed_checks(output)
-    if got == want and int(tally.group(2)) == len(listed):
-        return None
-    return (f"the tally counts {tally.group(2)} of {len(listed)} failures; "
-            f"missing {sorted((want - got).elements())}; extra {sorted((got - want).elements())}")
+    failed = failed_checks(output)
+    reported = failed + collections.Counter(ran_checks(output))
+    problems = []
+    if reported != collections.Counter(clean):
+        problems.append(f"not one result per clean check ({_missing_extra(collections.Counter(clean), reported)})")
+    if (int(tally.group(1)), int(tally.group(2))) != (len(clean), len(listed)):
+        problems.append(f"the tally reads {tally.group(1)} checks, {tally.group(2)} failures, "
+                        f"not {len(clean)} and {len(listed)}")
+    if failed != collections.Counter(listed):
+        problems.append(f"the failures are not the listed ones ({_missing_extra(collections.Counter(listed), failed)})")
+    return "; ".join(problems) or None
 
 
-def _fake_run(names: tuple[str, ...], failures: int) -> str:
-    """A bench output that fails `names` under a tally of `failures`."""
-    lines = [f"  [FAIL] {name} got=1 exp=0" for name in names]
-    return "\n".join(lines + [f"KL_mmcm_drp_servo phase runner seam: 9 checks, {failures} failures"])
+def _fake_run(passed: tuple[str, ...], failed: tuple[str, ...], tally: tuple[int, int]) -> str:
+    """A bench output that passes `passed`, fails `failed`, and tallies
+    `tally` as (checks, failures)."""
+    lines = [f"  [ ok ] {name} = 1" for name in passed] + [f"  [FAIL] {name} got=1 exp=0" for name in failed]
+    return "\n".join(lines + [f"KL_mmcm_drp_servo phase runner seam: {tally[0]} checks, {tally[1]} failures"])
 
 
-def rule_problems(clean: str) -> list[str]:
+def _rule_cases() -> tuple[tuple[str, int, str, bool], ...]:
+    """Made-up runs of a three-check bench whose plant lists a and b: what
+    each is, its exit status, its output, and whether it is a catch."""
+    a, b, c = "[PS9] a", "[PS9] b", "[PS9] c"
+    return (("the listed failures", 1, _fake_run((c,), (a, b), (3, 2)), True),
+            ("an unrelated failure added", 1, _fake_run((), (a, b, c), (3, 3)), False),
+            ("a listed failure missing", 1, _fake_run((b, c), (a,), (3, 1)), False),
+            ("a failure twice", 1, _fake_run((c,), (a, b, a), (4, 3)), False),
+            ("a tally whose failures disagree", 1, _fake_run((c,), (a, b), (3, 3)), False),
+            ("a tally whose checks disagree", 1, _fake_run((c,), (a, b), (1, 2)), False),
+            ("a passing result missing", 1, _fake_run((), (a, b), (3, 2)), False),
+            ("a run that exits 0", 0, _fake_run((c,), (a, b), (3, 2)), False))
+
+
+def rule_problems(clean: tuple[str, ...]) -> list[str]:
     """What the exact rule fails to refuse on made-up runs, the clean checks
-    no plant lists (premises aside), and the listed checks the clean bench
-    does not run; empty when the plants and their rule are sound."""
-    listed = ("[PS9] a", "[PS9] b")
-    cases = (("the listed failures", 1, _fake_run(listed, 2), True),
-             ("an unrelated failure added", 1, _fake_run(listed + ("[PS9] c",), 3), False),
-             ("a listed failure missing", 1, _fake_run(listed[:1], 1), False),
-             ("a failure twice", 1, _fake_run(listed + listed[:1], 3), False),
-             ("a tally that disagrees", 1, _fake_run(listed, 3), False),
-             ("a run that exits 0", 0, _fake_run(listed, 2), False))
-    problems = [f"the rule takes {what} wrongly" for what, rc, output, catch in cases
-                if (refusal(rc, output, listed) is None) != catch]
-    ran = ran_checks(clean)
+    `clean` that no plant lists (premises aside), and the listed checks the
+    clean bench does not run; empty when the plants and their rule are sound."""
+    fake_clean = ("[PS9] a", "[PS9] b", "[PS9] c")
+    problems = [f"the rule takes {what} wrongly" for what, rc, output, catch in _rule_cases()
+                if (refusal(rc, output, ("[PS9] a", "[PS9] b"), fake_clean) is None) != catch]
     named = {check for plant in PLANTS for check in plant[2]}
-    problems += [f"no plant lists the check {c!r}" for c in ran
+    problems += [f"no plant lists the check {c!r}" for c in clean
                  if "(premise)" not in c and c not in named]
     problems += [f"a plant lists {c!r}, which the bench does not run" for c in sorted(named)
-                 if c not in ran]
+                 if c not in clean]
     return problems
 
 
-def try_plant(work: Path, index: int, plant: tuple, source: str) -> tuple[bool, str]:
-    """Plant one defect and grade the bench: whether it was caught, and the
-    line that says so."""
+def try_plant(work: Path, index: int, plant: tuple, source: str,
+              clean: tuple[str, ...]) -> tuple[bool, str]:
+    """Plant one defect and grade the bench against the clean run's checks
+    `clean`: whether it was caught, and the line that says so."""
     name, edits, listed = plant
     for anchor, replacement in edits:
         if source.count(anchor) != 1:
@@ -405,10 +450,23 @@ def try_plant(work: Path, index: int, plant: tuple, source: str) -> tuple[bool, 
     result = build_and_run(work, f"p{index}", source)
     if result is None:
         return False, f"[FAIL] {name}: did not compile, which proves nothing"
-    why = refusal(*result, listed)
+    why = refusal(*result, listed, clean)
     if why is not None:
         return False, f"[FAIL] {name}: not caught exactly ({why})"
     return True, f"[PASS] {name}: caught, exactly its {len(listed)} failure(s)"
+
+
+def clean_checks(clean: tuple[int, str] | None) -> tuple[str, ...] | None:
+    """The checks of a clean run that passed every one, each once, under a
+    tally that counts them all; None when it did not."""
+    if clean is None or clean[0] != 0:
+        return None
+    tally = TALLY.search(clean[1])
+    ran = tuple(ran_checks(clean[1]))
+    if tally is None or failed_checks(clean[1]) or len(set(ran)) != len(ran) \
+            or (int(tally.group(1)), int(tally.group(2))) != (len(ran), 0):
+        return None
+    return ran
 
 
 def main() -> int:
@@ -426,20 +484,20 @@ def main() -> int:
     source = RTL.read_text()
     with mutant_stage.directory("ps-seam-plants-") as directory:
         work = Path(directory)
-        clean = build_and_run(work, "clean", source)
-        if clean is None or clean[0] != 0 or TALLY.search(clean[1]) is None:
+        clean = clean_checks(build_and_run(work, "clean", source))
+        if clean is None:
             print("[FAIL] the unchanged servo does not pass the bench: the plants prove nothing")
             return 1
         print("[PASS] the unchanged servo passes the bench", flush=True)
-        problems = rule_problems(clean[1])
+        problems = rule_problems(clean)
         for problem in problems:
             print(f"[FAIL] {problem}")
         if problems:
             return 1
-        print("[PASS] the exact rule refuses an extra, a missing or a doubled failure, and "
-              "every check is listed", flush=True)
+        print("[PASS] the exact rule refuses an extra, a missing or a doubled failure, a missing "
+              "result and a wrong tally, and every check is listed", flush=True)
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-            results = list(pool.map(lambda item: try_plant(work, item[0], item[1], source),
+            results = list(pool.map(lambda item: try_plant(work, item[0], item[1], source, clean),
                                     enumerate(PLANTS)))
     for _caught, line in results:
         print(line)

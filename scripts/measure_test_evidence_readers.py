@@ -289,7 +289,7 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; it plants one of four restart-engine defects against the #387 "
         "pending-restart merge and its wire boundary into a copy and requires a named failure",
     "tb/verilator/mmcm_servo/ps_seam_plants.py":
-        "mutation campaign; it plants one of twenty-six phase-runner or servo-arm defects from its own "
+        "mutation campaign; it plants one of twenty-eight phase-runner or servo-arm defects from its own "
         "table into a copy of KL_mmcm_drp_servo.sv, runs the seam bench on it and requires exactly the "
         "checks the plant lists to fail; the unplanted copy runs first and no expected value is read "
         "from RTL. "
