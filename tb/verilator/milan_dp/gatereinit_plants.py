@@ -4,7 +4,8 @@
 """gatereinit_plants.py - the gate-through-a-recovery leg's planted defects (#1137), each required to fail its check.
 
 THE GATE THROUGH A RECOVERY (sim_link_reset.cpp --gate-reinit, `make gatereinit`) runs the link guard's reset with
-firmware frames waiting in each of its phases and the control lane full. Each control below plants ONE defect of the
+firmware frames waiting in each of its phases and the control lane full, then lane 6 through a lost end, a late end,
+a sys-only reset and a recovery, and class A ending on each edge around a release. Each control below plants ONE defect of the
 datapath's wiring in place, rebuilds the gatereinit model, runs it, and requires the run to fail with the control's
 check by its own words. The exact source is restored after each control and verified byte for byte, so a control
 that leaves a file changed is a failure too. The gate's own rules are planted by tb/verilator/adp_tx/mutants.py.
@@ -32,11 +33,30 @@ STALL = "no merge reports a stall through the resets (A_TXARB_DIAG [23:16])"
 
 #: (name, file, the text as the head holds it, the planted text, the check the run must fail)
 CONTROLS = (
-    # the gate not told of the link guard's reset: it stays open through it
+    # the gate not told of the link guard's reset: it is open on the reset's first clock
     ("gate-recovery-unwired", DATAPATH,
      "  wire mac_gate_recovery_w = linkg_reinit_w | (GPTP_MII_SWITCH_P & i_mac_tx_discard);",
      "  wire mac_gate_recovery_w = GPTP_MII_SWITCH_P & i_mac_tx_discard;",
-     "no lower frame enters the MAC inside the reset (HOLD)"),
+     "the gate is closed on every clock of the reset and its crossing's (HOLD)"),
+    # the gate not told of the crossing's reset: it opens while the crossing still destroys what it takes
+    ("gate-xing-reset-unwired", DATAPATH,
+     "  wire mac_gate_drop_w     = mac_gate_recovery_w | i_mac_tx_xing_rst;",
+     "  wire mac_gate_drop_w     = mac_gate_recovery_w;",
+     "the gate is closed on every clock of the reset and its crossing's (HOLD)"),
+    # every reset taken as an empty MAC, the sys side's alone too: a lost frame's gate reopens
+    ("gate-forgets-on-sys-only-reset", DATAPATH,
+     "  wire mac_gate_forget_w   = linkg_reinit_w & linkg_eth_rst_w;",
+     "  wire mac_gate_forget_w   = linkg_reinit_w;",
+     "a sys-only reset leaves the gate stuck (bit 6)"),
+    # lane 6 of A_TXARB_DIAG disconnected from the gate: its lock bit, then its abort bit
+    ("lane6-lock-tied", DATAPATH,
+     "  assign txarb_locked_w[6]   = mac_gate_stuck_w;",
+     "  assign txarb_locked_w[6]   = 1'b0;",
+     "a lost end: lane 6 reads the gate stuck (A_TXARB_DIAG bit 6)"),
+    ("lane6-abort-tied", DATAPATH,
+     "  assign txarb_abort_w [6]   = mac_gate_to_w;",
+     "  assign txarb_abort_w [6]   = 1'b0;",
+     "a lost end: lane 6 latches its timeout (A_TXARB_DIAG bit 14)"),
     # gptp_ctl_mux's watchdog runs through the reset the gate holds it in
     ("gptp-ctl-watchdog-runs-through-reset", DATAPATH,
      "gptp_ctl_mux (\n      .recovery_i(ctl_merge_recovery_w),",

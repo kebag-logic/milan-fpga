@@ -85,6 +85,9 @@
 #error "LINKRESET_CLK_HZ: the model's MILAN_CLK_FREQ_HZ (the Makefile's)"
 #endif
 
+//! the firmware frame --gate-reinit sends (defined with the scenario below)
+std::vector<std::uint8_t> ctl_frame(std::uint8_t mark);
+
 namespace {
 
 constexpr std::uint32_t kLinkUp = 1u;
@@ -126,22 +129,45 @@ struct Bench {
     milan::tb::GptpLaunchObserver observer{kPhcTickNs};
     //! THE GATE THROUGH A RECOVERY (--gate-reinit): the MAC sends each frame for its line time at 1000 Mb/s and
     //! flips i_ethtxend_tgl on its last octet. A frame it takes inside the link guard's reset (o_mac_reinit) is
-    //! lost, and the reset loses every frame not yet sent: their ends never come.
+    //! lost, and the eth side's reset (o_eth_rst) loses every frame not yet sent: their ends never come. A reset
+    //! of the sys side alone keeps the frames already handed to the eth side. The MAC's input crossing
+    //! (milan_soc.py, mac_tx_cdc) resets on its own copy of o_mac_reinit, released through two flops on this
+    //! clock: it stays in reset for the two edges after o_mac_reinit falls, ready high, and destroys every beat
+    //! it takes then. A frame that loses a beat there but keeps its last reaches the line malformed. The end of
+    //! the marked firmware frame withhold_mark names is never reported, as a MAC that lost it would do.
     bool gate_mac = false;
+    bool xing_q0 = false;                  // the crossing's reset synchroniser, asserted with o_mac_reinit
+    bool xing_q1 = false;
+    bool cur_lost = false;                 // the frame being taken lost a beat in the crossing's reset
+    std::vector<std::uint8_t> cur_all;     // every octet of it, kept or lost
+    unsigned malformed = 0;                // lower frames that reached the line with a beat lost
+    unsigned torn_a = 0;                   // class A frames that did: the talkers are not held by the reset
     std::deque<std::uint64_t> ends;        // the cycles the frames in the MAC end
+    std::deque<int> end_mark;              // and each one's firmware mark, -1 for any other frame
+    int withhold_mark = -1;                // the marked frame whose end the MAC never reports
+    bool withheld = false;                 // and that end has come and gone unreported
+    std::vector<std::uint64_t> a_last;     // the cycle the MAC port took each class A frame's last beat
     std::uint64_t line_free = 0;           // the cycle the line is next free
     bool txend = false;
-    bool was_reinit = false;
+    bool was_eth = false;
     unsigned lower_in_reinit = 0;          // lower frames the MAC took inside the reset
     unsigned open_in_reinit = 0;           // clocks the gate was open inside it
     //! the firmware's control frames, a byte a clock (i_ctl_tx), and the cycle each marked one was taken
     std::deque<std::vector<std::uint8_t>> ctl_q;
     std::size_t ctl_pos = 0;
     std::uint64_t ctl_taken[256] = {};
+    //! a marked firmware frame as it was offered, byte for byte, but for the source address the datapath writes
+    static bool intact(const std::vector<std::uint8_t>& f) {
+        const std::vector<std::uint8_t> sent = ctl_frame(f[14]);
+        return f.size() == sent.size() && std::equal(f.begin(), f.begin() + 6, sent.begin()) &&
+               std::equal(f.begin() + 12, f.end(), sent.begin() + 12);
+    }
     static bool lower(const std::vector<std::uint8_t>& f) {
-        //! class A is AVTP's AAF (0x02) and CRF (0x04); everything else at the boundary is gPTP or control
-        const bool avtp = f.size() > 14 && f[12] == 0x22 && f[13] == 0xF0;
-        return !(avtp && ((f[14] & 0x7F) == 0x02 || (f[14] & 0x7F) == 0x04));
+        //! class A is AVTP's AAF (0x02) and CRF (0x04), tagged or not; everything else at the boundary is gPTP or
+        //! control
+        const std::size_t at = f.size() > 16 && f[12] == 0x81 && f[13] == 0x00 ? 16 : 12;
+        const bool avtp = f.size() > at + 2 && f[at] == 0x22 && f[at + 1] == 0xF0;
+        return !(avtp && ((f[at + 2] & 0x7F) == 0x02 || (f[at + 2] & 0x7F) == 0x04));
     }
     std::uint64_t phc_ns() const {
         const auto& acc = dut->rootp->milan_datapath__DOT__ts_counter__DOT__acc;
@@ -154,6 +180,9 @@ struct Bench {
     bool eff_seen_up = false;
 
     void edge() {
+        //! the crossing's reset at this edge: o_mac_reinit (asserting it at once) or the synchroniser's output
+        const bool xing_rst = gate_mac && (dut->o_mac_reinit || xing_q1);
+        dut->i_mac_tx_xing_rst = xing_rst;
         // the PHY's clocks: alive from the first cycle (the link retained)
         dut->i_ethrx_tgl = phy_clocks ? (cyc >> 1) & 1u : 0u;
         dut->i_ethtx_tgl = phy_clocks ? (cyc >> 1) & 1u : 0u;
@@ -171,7 +200,7 @@ struct Bench {
         dut->eval();
         const bool ctl_take = dut->i_ctl_tx_valid && dut->o_ctl_tx_ready;
         const bool reinit = dut->o_mac_reinit;
-        if (gate_mac && reinit) open_in_reinit += dut->rootp->milan_datapath__DOT__mac_gate_open_w;
+        if (xing_rst) open_in_reinit += dut->rootp->milan_datapath__DOT__mac_gate_open_w;
         // the transmit beat taken at this rising edge
         const bool take = dut->m_axis_mac_tx_tvalid && dut->m_axis_mac_tx_tready;
         const std::uint64_t data = dut->m_axis_mac_tx_tdata;
@@ -179,35 +208,54 @@ struct Bench {
         const bool last = dut->m_axis_mac_tx_tlast;
         dut->axis_clk = 1; dut->gtx_clk = 1; dut->clk_audio_i = 1; dut->clk_tdm_i = 1; dut->i_ps_clk = 1;
         dut->eval();
+        if (gate_mac) {
+            xing_q1 = reinit || xing_q0;
+            xing_q0 = reinit;
+        }
         if (take) {
             for (unsigned k = 0; k < 8; ++k) {
-                if (keep & (1u << k)) cur.push_back(static_cast<std::uint8_t>(data >> (8 * k)));
+                if (!(keep & (1u << k))) continue;
+                cur_all.push_back(static_cast<std::uint8_t>(data >> (8 * k)));
+                if (!xing_rst) cur.push_back(static_cast<std::uint8_t>(data >> (8 * k)));
             }
+            cur_lost = cur_lost || xing_rst;
             if (last) {
                 const std::uint16_t type = cur.size() >= 14 ? static_cast<std::uint16_t>(cur[12] << 8 | cur[13]) : 0;
-                if (type == kCtlMarkType && cur.size() > 14) ctl_taken[cur[14]] = cyc;
-                if (gate_mac && reinit) {
-                    lower_in_reinit += lower(cur);
+                if (type == kCtlMarkType && cur.size() > 14 && intact(cur)) ctl_taken[cur[14]] = cyc;
+                const bool lo = lower(cur_all);
+                if (!lo) a_last.push_back(cyc);
+                if (gate_mac && xing_rst) {
+                    //! its last beat is lost: the frame never reaches the line, and it ends nowhere
+                    lower_in_reinit += lo;
                 } else if (gate_mac) {
+                    (lo ? malformed : torn_a) += cur_lost;
                     // its line time: the frame, its FCS, preamble, start delimiter and gap, at 1000 Mb/s
                     const std::uint64_t octets = std::max<std::size_t>(cur.size(), 60) + 24;
                     const std::uint64_t ns = octets * 8;
                     const std::uint64_t cycles = (ns * LINKRESET_CLK_HZ + 999999999ull) / 1000000000ull;
                     line_free = std::max(line_free, cyc) + cycles;
                     ends.push_back(line_free);
+                    end_mark.push_back(type == kCtlMarkType && cur.size() > 14 ? cur[14] : -1);
                 }
                 frames.push_back({cyc, type, cur.size()});
                 observer.offer(cur, cyc);
                 cur.clear();
+                cur_all.clear();
+                cur_lost = false;
             }
         }
         if (ctl_take && ++ctl_pos == ctl_q.front().size()) { ctl_q.pop_front(); ctl_pos = 0; }
         if (gate_mac) {
-            if (reinit && !was_reinit) { ends.clear(); line_free = cyc; }
-            was_reinit = reinit;
+            //! the eth side's own reset loses every frame the MAC holds; a reset of the sys side alone keeps them
+            const bool eth = dut->o_eth_rst;
+            if (eth && !was_eth) { ends.clear(); end_mark.clear(); line_free = cyc; }
+            was_eth = eth;
             if (!ends.empty() && cyc >= ends.front()) {
+                const int mark = end_mark.front();
                 ends.pop_front();
-                txend = !txend;
+                end_mark.pop_front();
+                if (mark >= 0 && mark == withhold_mark) { withheld = true; withhold_mark = -1; }
+                else txend = !txend;
             }
             dut->i_ethtxend_tgl = txend;
         }
@@ -376,7 +424,8 @@ std::vector<std::uint8_t> ctl_frame(std::uint8_t mark) {
 //! second one 8 clocks after the release. No lower frame may enter the MAC inside the reset: its gate holds them
 //! until the release, so a frame the reset loses can never close the gate on a phantom. Each frame then leaves
 //! within its gap after the release, lane 6 of A_TXARB_DIAG reports no lost frame, and no merge behind the gate
-//! reports the reset's hold as a stall.
+//! reports the reset's hold as a stall. Then lane 6 through a lost end, its late end and a recovery; class A
+//! ending on each edge -1 to +3 of a release, two lower frames behind it; and the datapath's reset clearing lane 6.
 int gate_reinit(Bench& b, milan::tb::Checker& check, std::uint64_t boot_ms, std::uint64_t publish_ms) {
     b.gate_mac = true;
     std::uint32_t version = 0;
@@ -428,7 +477,8 @@ int gate_reinit(Bench& b, milan::tb::Checker& check, std::uint64_t boot_ms, std:
         const std::string at = std::string(" (") + phase + ")";
         check.that(("the guard's reset ran and fell" + at).c_str(), fall - start < kCap && fall > eth_fall);
         check.dec(("no lower frame enters the MAC inside the reset" + at).c_str(), b.lower_in_reinit - lower0, 0);
-        check.dec(("the gate is closed on every clock of the reset" + at).c_str(), b.open_in_reinit - open0, 0);
+        check.dec(("the gate is closed on every clock of the reset and its crossing's" + at).c_str(),
+                  b.open_in_reinit - open0, 0);
         //! after the release: the frame the reset held leaves first, then the next after the gasket's gap
         //! (CTL_IFG_GAP_CYCLES_P, 512 clocks), each within its fill
         check.that(("the frame offered inside the reset leaves after its release" + at).c_str(), t1 >= fall);
@@ -459,6 +509,147 @@ int gate_reinit(Bench& b, milan::tb::Checker& check, std::uint64_t boot_ms, std:
     check.dec("lane 6 is not stuck (A_TXARB_DIAG bit 6)", (diag >> 6) & 1u, 0);
     //! the merges behind the gate pause their watchdogs through the reset that holds them
     check.hex("no merge reports a stall through the resets (A_TXARB_DIAG [23:16])", (diag >> 16) & 0xFFu, 0);
+    //! one manual episode of the guard: the write that starts it to its reset's release
+    auto episode = [&]() -> std::uint64_t {
+        b.axi_write(kLinkCtrl, 3u);
+        b.axi_write(kLinkCtrl, 1u);
+        const std::uint64_t start = b.cyc;
+        while (b.cyc - start < kCap && !b.dut->o_mac_reinit) b.edge();
+        while (b.cyc - start < kCap && b.dut->o_mac_reinit) b.edge();
+        return b.cyc;
+    };
+    //! LANE 6: a lower frame whose end the MAC never reports holds the gate past its timeout. Lane 6's lock bit
+    //! (6) reads 1 while the gate stays closed and its abort bit (14) latches; the late end opens the gate, and so
+    //! does the next recovery. Each lost end is polled for at a tenth of a millisecond, so the closure stays far
+    //! inside the merges' watchdog windows.
+    auto lose_end = [&](std::uint8_t mark) -> std::uint32_t {
+        b.withhold_mark = mark;
+        b.ctl_q.push_back(ctl_frame(mark));
+        std::uint32_t d = b.axi_read(kTxarbDiag);
+        const std::uint64_t t0 = b.cyc;
+        while (b.cyc - t0 < 20 * kCyclesPerMs && !((d >> 6) & 1u)) {
+            for (std::uint64_t k = 0; k < kCyclesPerMs / 10; ++k) b.edge();
+            d = b.axi_read(kTxarbDiag);
+        }
+        return d;
+    };
+    {
+        const std::uint32_t held = lose_end(0x81);
+        const bool lost = b.withheld;
+        b.txend = !b.txend;   // the end comes, late
+        b.withheld = false;
+        for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();
+        const std::uint32_t late = b.axi_read(kTxarbDiag);
+        const std::uint32_t held2 = lose_end(0x82);
+        b.withheld = false;
+        //! a reset of the sys side alone: the guard disabled (LINK_CTRL[2]), LINK_CTRL[1] held 200 clocks
+        b.axi_write(kLinkCtrl, 5u);
+        b.axi_write(kLinkCtrl, 7u);
+        for (int k = 0; k < 10; ++k) b.edge();
+        const bool sys_only = b.dut->o_mac_reinit && !b.dut->o_eth_rst;
+        for (int k = 0; k < 190; ++k) b.edge();
+        b.axi_write(kLinkCtrl, 5u);
+        for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();
+        const std::uint32_t after_sys = b.axi_read(kTxarbDiag);
+        b.axi_write(kLinkCtrl, 1u);
+        episode();
+        for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();
+        const std::uint32_t recovered = b.axi_read(kTxarbDiag);
+        b.ctl_q.push_back(ctl_frame(0x83));
+        const std::uint64_t offered = b.cyc;
+        for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();
+        std::printf("GATE LANE 6: a lost end 0x%08x, its late end 0x%08x, a second lost end 0x%08x, after a sys-only "
+                    "reset 0x%08x, after a recovery 0x%08x\n", held, late, held2, after_sys, recovered);
+        check.that("the MAC model lost the marked frame's end", lost);
+        check.dec("a lost end: lane 6 reads the gate stuck (A_TXARB_DIAG bit 6)", (held >> 6) & 1u, 1);
+        check.dec("a lost end: lane 6 latches its timeout (A_TXARB_DIAG bit 14)", (held >> 14) & 1u, 1);
+        check.dec("the late end opens the gate (bit 6 clears)", (late >> 6) & 1u, 0);
+        check.dec("the timeout stays latched after it (bit 14)", (late >> 14) & 1u, 1);
+        check.dec("a second lost end: lane 6 reads the gate stuck again (bit 6)", (held2 >> 6) & 1u, 1);
+        check.that("LINK_CTRL[1] with the guard disabled resets the sys side alone", sys_only);
+        check.dec("a sys-only reset leaves the gate stuck (bit 6)", (after_sys >> 6) & 1u, 1);
+        check.dec("the next recovery opens the gate (bit 6 clears)", (recovered >> 6) & 1u, 0);
+        check.that("a frame offered after that recovery leaves within the gap and its fill",
+                   b.ctl_taken[0x83] > offered && b.ctl_taken[0x83] - offered <= 512 + 64 + 64);
+    }
+    //! CLASS A AT THE CROSSING'S RELEASE: the talkers are not held by the reset, so a class A frame's last beat can
+    //! land on any edge around the release. The crossing destroys what it takes on the two edges after
+    //! o_mac_reinit falls; the gate must count none of it, or its count stays one too high and the second of two
+    //! lower frames behind it never leaves. Each episode below starts so that a class A last beat lands on edge d
+    //! of the release, d = -1 to +3: the talker's cadence runs through the reset, so each miss moves the next
+    //! episode's start by its error. The release moves in steps of two clocks, so an odd miss instead aims at a
+    //! frame one more period on, whose phase against that step is another. Two firmware frames follow it.
+    //! the AAF talker enabled (AAF_CTRL[0]) and opened by its diagnostic bypass (AAF_CTRL[1]), MAAP off: the
+    //! split builds no MAAP of its own to claim the address its gate would wait for
+    b.axi_write(CTRL_PLAT_CSR_MAAP_CTRL, b.axi_read(CTRL_PLAT_CSR_MAAP_CTRL) & ~1u);
+    b.axi_write(CTRL_PLAT_CSR_AAF_CTRL, b.axi_read(CTRL_PLAT_CSR_AAF_CTRL) | 3u);
+    for (std::uint64_t k = 0; k < 5 * kCyclesPerMs; ++k) b.edge();
+    const std::size_t a0 = b.a_last.size();
+    for (std::uint64_t k = 0; k < 5 * kCyclesPerMs; ++k) b.edge();
+    const bool a_flows = b.a_last.size() >= a0 + 2;
+    check.that("class A flows (the AAF talker, enabled and opened by AAF_CTRL[1:0])", a_flows);
+    if (a_flows) {
+        const long long period = static_cast<long long>(b.a_last.back() - b.a_last[a0]) /
+                                 static_cast<long long>(b.a_last.size() - 1 - a0);
+        //! the class A last beat nearest edge d of a release, as its offset from the release
+        auto nearest = [&](std::uint64_t fall, int d) -> long long {
+            long long best = 1ll << 40;
+            for (const std::uint64_t t : b.a_last) {
+                const long long o = static_cast<long long>(t) - static_cast<long long>(fall);
+                if (std::llabs(o - d) < std::llabs(best - d)) best = o;
+            }
+            return best;
+        };
+        long long shift = 0;
+        for (int d = -1; d <= 3; ++d) {
+            long long off = 1ll << 40;
+            std::uint64_t fall = 0;
+            int tries = 0;
+            long long ahead = 1;
+            for (; tries < 16 && off != d; ++tries) {
+                // a start some periods after the last frame, moved by what the episodes before missed by
+                const long long base = static_cast<long long>(b.a_last.back()) + ahead * period;
+                while (static_cast<long long>(b.cyc) < base + shift - d) b.edge();
+                fall = episode();
+                for (int k = 0; k < 64; ++k) b.edge();
+                off = nearest(fall, d);
+                if (off != d) {
+                    std::printf("GATE CLASS A at %+d, episode %d: the nearest class A last beat at %+lld of the "
+                                "release\n", d, tries + 1, off);
+                    if ((off - d) % 2 != 0) ahead = ahead % 7 + 1;
+                    else if (std::llabs(off - d) < period) shift += off - d;
+                }
+            }
+            const std::uint8_t m1 = static_cast<std::uint8_t>(0xA0 + 2 * (d + 1));
+            const std::uint8_t m2 = static_cast<std::uint8_t>(m1 + 1);
+            b.ctl_q.push_back(ctl_frame(m1));
+            b.ctl_q.push_back(ctl_frame(m2));
+            for (std::uint64_t k = 0; k < 2 * kCyclesPerMs; ++k) b.edge();
+            const std::uint32_t dg = b.axi_read(kTxarbDiag);
+            const long long t1 = static_cast<long long>(b.ctl_taken[m1]) - static_cast<long long>(fall);
+            const long long t2 = static_cast<long long>(b.ctl_taken[m2]) - static_cast<long long>(fall);
+            std::printf("GATE CLASS A at %+d: its last beat at %+lld of the release after %d episodes; the firmware "
+                        "frames behind it taken %+lld and %+lld clocks after the release; lane 6 %u\n", d, off, tries,
+                        t1, t2, (dg >> 6) & 1u);
+            const std::string at = std::string(" (class A at ") + (d < 0 ? "" : "+") + std::to_string(d) + ")";
+            check.that(("a class A last beat lands on that edge of the release" + at).c_str(), off == d);
+            check.that(("both firmware frames behind it leave within 2 ms" + at).c_str(),
+                       t1 >= 0 && t2 > t1 && t2 < static_cast<long long>(2 * kCyclesPerMs));
+            check.dec(("the gate is not left stuck (A_TXARB_DIAG bit 6)" + at).c_str(), (dg >> 6) & 1u, 0);
+        }
+    }
+    std::printf("GATE class A frames that reached the line with a beat the crossing's reset destroyed: %u (the "
+                "talkers are not held by the reset)\n", b.torn_a);
+    check.dec("no lower frame reaches the line with a beat the crossing's reset destroyed", b.malformed, 0);
+    //! the register is forensics: only the datapath's reset clears lane 6's abort bit
+    b.dut->axis_resetn = 0; b.dut->gtx_resetn = 0;
+    for (int k = 0; k < 64; ++k) b.edge();
+    b.dut->axis_resetn = 1; b.dut->gtx_resetn = 1;
+    for (std::uint64_t k = 0; k < 2 * kCyclesPerMs; ++k) b.edge();
+    const std::uint32_t cleared = b.axi_read(kTxarbDiag);
+    std::printf("GATE A_TXARB_DIAG after the datapath's reset 0x%08x\n", cleared);
+    check.dec("the datapath's reset clears lane 6 (A_TXARB_DIAG bits 6 and 14)",
+              ((cleared >> 6) & 1u) | ((cleared >> 14) & 1u), 0);
     check.dec("every CSR access answered", b.faults, 0);
     return check.report();
 }
