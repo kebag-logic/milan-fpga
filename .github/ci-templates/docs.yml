@@ -504,6 +504,18 @@ jobs:
           python3 sw/chi/gen_chi.py --check --crosscheck
           python3 sw/chi/gen_chi.py --selftest
 
+      # Mailbox contract gate (#922): KL_mbx_pkg.sv, KL_mbx.sv, mbx_contract.h
+      # and docs/reference/MAILBOX_CONTRACT.md are generated from
+      # sw/mailbox/mailbox.yaml, and so are the written cells of FR_NFR 3.4.1's
+      # response-margin table. --check regenerates them in memory and fails on
+      # any difference; --crosscheck reads the constants back by name;
+      # --selftest plants stale outputs, mismatches and contract defects and
+      # requires each to be caught. Reads first-party files only.
+      - name: Mailbox contract gate
+        run: |
+          python3 sw/mailbox/gen_mailbox.py --check --crosscheck
+          python3 sw/mailbox/gen_mailbox.py --selftest
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check

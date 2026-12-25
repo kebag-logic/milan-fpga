@@ -261,7 +261,7 @@ generates from `sw/mailbox/mailbox.yaml` and reads its constant table back
 It also compares the response-margin table of
 [FR_NFR.md 3.4.1](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing)
 with the ingress allowances and margins the contract gives (#917).
-No `docs-check` step runs it.
+The docs job's mailbox contract gate runs it and its `--selftest` (#922).
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
@@ -270,7 +270,7 @@ The docs job's control host interface contract gate runs it and its
 `sw/litex/test_ctrl_memory.py`, in the LiteX aggregate of `elaborate`,
 requires the rule table in section 3 of
 [SPLIT_CONTROL_MEMORY.md](../design/SPLIT_CONTROL_MEMORY.md) to equal
-`ctrl_memory.RULES` (#640). No `docs-check` step runs it either.
+`ctrl_memory.RULES` (#640). No `docs-check` step runs it.
 `sw/firmware/ctrl/test/ctrl_service_bounds.py` runs in `firmware-unit`.
 It checks [MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md) against compiled service bounds.
 Its controls reject stale figures and conclusions (#665 F3b).
