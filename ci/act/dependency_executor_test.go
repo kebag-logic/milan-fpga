@@ -103,3 +103,41 @@ func TestDependencyPreflightFailureCancelsAdmittedJobs(t *testing.T) {
 		t.Fatal("preflight failure did not cancel the admitted job promptly")
 	}
 }
+
+func TestDependencyRunToCompletion(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	gate := NewJobAdmission(WithRunToCompletion(ctx), 2)
+	defer gate.Close()
+	failed := make(chan struct{})
+	// a failed job, as RecordedJobExecutor reports it; a failed cleanup would stop admission
+	failure := StepFailure{errors.New("planted job failure")}
+	var independent, dependent atomic.Bool
+	jobs := []DependencyJob{
+		{ID: "fails", Run: gate.Wrap(func(context.Context) error {
+			close(failed)
+			return failure
+		})},
+		// Still running when the other job fails: it must be left to finish, not cancelled.
+		{ID: "independent", Run: gate.Wrap(func(ctx context.Context) error {
+			<-failed
+			time.Sleep(20 * time.Millisecond)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			independent.Store(true)
+			return nil
+		})},
+		// Released after its need failed, so act's own `if:` can record it as skipped.
+		{ID: "after-failure", Needs: []string{"fails"}, Run: gate.Wrap(func(context.Context) error {
+			dependent.Store(true)
+			return nil
+		})},
+	}
+	if err := NewDependencyExecutor(jobs)(WithRunToCompletion(ctx)); !errors.Is(err, failure) {
+		t.Fatalf("lost the failure: %v", err)
+	}
+	if !independent.Load() || !dependent.Load() {
+		t.Fatalf("independent finished=%v dependent released=%v", independent.Load(), dependent.Load())
+	}
+}

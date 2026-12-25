@@ -2610,7 +2610,9 @@ They refuse zero CPUs and prove nested build budgets do not exceed the range.
 One scheduler serves every selected, byte-identical workflow file.
 The job geometry's job count, `--jobs`, bounds admissions across workflows and
 nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci5`.
+The pinned dispatcher is `0.2.89+milan-ci10`. The runner also pins that
+binary's SHA-256 (`REQUIRED_ACT_SHA256`), so another binary that reports the
+same version is refused before act runs.
 Vanilla dispatchers lack this combined admission and placement contract.
 Each job waits only for its declared dependencies and a free range.
 An unrelated job in an earlier plan stage cannot hold it back.
@@ -2619,10 +2621,98 @@ dependent job starts, so a stage barrier fails the control.
 The build recipe verifies upstream source and compiler digests.
 It runs original upstream controls and repeated race-enabled controls.
 Controls prove nonoverlap, stable placement and failed-cleanup refusal.
+A container Docker refuses to remove fails its job's cleanup and keeps its ID,
+so its range is never handed on. act 0.2.89 logged that error and went on.
 Missing, insufficient and too-small ranges are independently refused.
-The first failed job stops further admissions and cancels siblings.
+By default, the first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
+
+`--run-to-completion` is for a batched full run, where one red shard must not
+hide the others. The runner then passes `MILAN_CI_RUN_TO_COMPLETION=1` to the
+dispatcher as an `--env` pair. Nothing else selects the mode, and the invoking
+process's environment does not. In that mode a failed job cancels nothing:
+the admission gate, each matrix and the dependency scheduler keep admitting
+jobs. A failed cleanup still stops admission, because its CPU range may still
+be in use, and the jobs already running finish. A dependent of a failed job is
+still released, so act's own `if:` records it as skipped, as GitHub does.
+`always()` aggregates still run.
+
+In both modes, every job concludes with its own result:
+
+- Each matrix leg logs its own result. The job's shared result, which `needs`
+  reads, is the worst of its legs' results and is updated under a lock. act
+  0.2.89 copied a failed leg's result into every later leg.
+- A job whose `if:` cannot be evaluated concludes as failed, once. act 0.2.89
+  returned before any conclusion, so the failure vanished behind the first
+  one.
+- Any other expression act cannot evaluate fails the job it belongs to, in a
+  run script, an output, a step timeout or any other field. act 0.2.89 logged
+  the error and used empty text, so a script could vanish and its job pass.
+- A run step whose script is empty fails rather than running nothing.
+
+Under run-to-completion, each job is also held to its `timeout-minutes`, or
+360 when it names none. act 0.2.89 only logs that limit. At the limit, act's
+own job cancellation stops the running step and skips the rest. `always()`
+steps and cleanup still run, and the job fails. A job still running ten
+minutes later loses its context, which stops admission. A `timeout-minutes`
+that cannot be evaluated, or evaluates to nothing, fails the job once, before
+any step. The job's `if:` is decided first, so a skipped job stays skipped. In
+signed full runs the slowest job used 0.71 of its limit: a Yosys shard took
+20.7 of its 29 minutes.
+
+The runner passes a run only on one positive account, in either mode. It
+collects every run's manifest, into its scratch when it keeps no evidence. The
+expected job instances are those the collected plan derives from the selected
+workflow files, keyed by workflow, job ID and matrix values, never by act's
+display name, so a matrix rename that repeats a name, or a constant name on
+every leg, changes nothing. Only the hosted reader, which sees jobs by name
+alone, refuses two instances that render one name. Each expected instance
+needs its one conclusion. A success counts only with at
+least one step run and every step concluded. A skip counts in a pull request
+run, where the scope step may skip any job, but in a full run
+(run-to-completion) only for physical gPTP. A missing, `not_run`, failed,
+cancelled or unexpectedly skipped instance fails the run, and so does a run
+with no expected instance at all. The account runs both ways: a job or step
+conclusion of any instance outside the selected workflows fails the run too,
+while an unselected instance that act never touched stays a legal `not_run`
+placeholder. The collector itself refuses a duplicate or
+unplanned conclusion. The FAILED line names every instance that did not pass,
+and the run exits 1. On every run the log names the replay mode, fail fast or
+run to completion.
+
+Without the variable, ci10 schedules and cancels exactly as ci5 did. Its result
+rows differ only as listed above for both modes: each leg's own result, a
+failed job wherever an expression cannot be evaluated, and a failed step for an
+empty script. A container Docker would not remove now fails its job's cleanup
+in both modes.
+
+The recipe runs the default-mode controls unchanged and the new Go controls
+under the race detector. Those include the flat and nested matrices under
+run-to-completion, where all 40 jobs finish, at most four at once, and none
+sees a cancelled context. Then the recipe replays a planted workflow
+(`ci/act/run_to_completion_control.yml`) with the built binary on act's host
+backend. Under the switch every job concludes with its own result:
+
+- a failed job;
+- a sibling that finishes;
+- two matrix legs that pass after a failed leg;
+- a job whose condition cannot be evaluated;
+- a timed-out job;
+- a job whose `timeout-minutes` cannot be evaluated, which fails without running;
+- a skipped job whose `timeout-minutes` is invalid;
+- a job whose run script cannot be evaluated, which fails;
+- a job whose run script is empty text, which fails;
+- a job whose valid expression is empty text, which passes;
+- a skipped dependent;
+- an aggregate that sees every result.
+
+Each job concludes once. That run exits 1, and a timeout alone also fails a run. Without the switch, or
+with the switch only in act's process environment, the first failure cancels
+the sibling. The ci5, ci6, ci8 and ci9 builds fail these controls. The in-workflow
+cancellation job is already a no-op under act. Two builds from the recipe
+produce the same binary: `binary_sha256`
+`4ddf10f8ede43988896c4a7fa09e951472bb6b0cd7830b4d7ba247450f67af43`.
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).

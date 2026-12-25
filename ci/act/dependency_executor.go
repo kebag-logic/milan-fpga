@@ -17,8 +17,12 @@ type DependencyJob struct {
 }
 
 // NewDependencyExecutor joins every started job and preserves the first failure.
+// Under WithRunToCompletion a failure cancels nothing: a failed job still
+// releases its dependents, whose own `if:` (act's default `success()` over
+// their needs) then records them as skipped, as GitHub does.
 func NewDependencyExecutor(jobs []DependencyJob) Executor {
 	return func(parent context.Context) error {
+		complete := RunsToCompletion(parent)
 		ctx, cancel := context.WithCancel(parent)
 		defer cancel()
 		byID := map[string]DependencyJob{}
@@ -78,7 +82,9 @@ func NewDependencyExecutor(jobs []DependencyJob) Executor {
 					lock.Lock()
 					if firstErr == nil {
 						firstErr = err
-						cancel()
+						if !complete {
+							cancel()
+						}
 					}
 					lock.Unlock()
 				}

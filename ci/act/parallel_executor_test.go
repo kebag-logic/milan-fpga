@@ -125,3 +125,53 @@ func TestBoundedRecordedFailure(t *testing.T) {
 		return nestedDispatch(limit, wrapped...)
 	})
 }
+
+// verifyRunToCompletion: under WithRunToCompletion a failed job stops nothing.
+// Every one of the 40 jobs is admitted and run to its end, at most four at once,
+// and the planted failure is still the run's result. The failures are failed
+// jobs, as RecordedJobExecutor reports them (StepFailure).
+func verifyRunToCompletion(t *testing.T, dispatch func(int, ...Executor) Executor) {
+	var started atomic.Int32
+	var running atomic.Int32
+	var peak atomic.Int32
+	var cancelled atomic.Int32
+	failure := StepFailure{errors.New("planted job failure")}
+	executors := make([]Executor, 40)
+	for i := range executors {
+		executors[i] = func(ctx context.Context) error {
+			active := running.Add(1)
+			defer running.Add(-1)
+			for old := peak.Load(); active > old && !peak.CompareAndSwap(old, active); old = peak.Load() {
+			}
+			index := started.Add(1)
+			time.Sleep(time.Millisecond)
+			if ctx.Err() != nil {
+				cancelled.Add(1)
+			}
+			if index == 1 || index == 17 {
+				return failure
+			}
+			return nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := dispatch(4, executors...)(WithRunToCompletion(ctx)); !errors.Is(err, failure) {
+		t.Fatalf("lost the failure: %v", err)
+	}
+	if started.Load() != 40 || running.Load() != 0 || peak.Load() > 4 || cancelled.Load() != 0 {
+		t.Fatalf("started=%d running=%d peak=%d cancelled=%d",
+			started.Load(), running.Load(), peak.Load(), cancelled.Load())
+	}
+}
+
+func TestBoundedRunToCompletion(t *testing.T) {
+	for name, dispatch := range map[string]func(int, ...Executor) Executor{
+		"flat": NewFailFastParallelExecutor, "nested": nestedDispatch,
+	} {
+		t.Run(name, func(t *testing.T) { verifyRunToCompletion(t, dispatch) })
+	}
+	if RunsToCompletion(context.Background()) || !RunsToCompletion(WithRunToCompletion(context.Background())) {
+		t.Fatal("run-to-completion marker is not carried by its context only")
+	}
+}

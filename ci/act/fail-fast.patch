@@ -8,13 +8,15 @@
  	"errors"
  	"fmt"
  
-@@ -131,6 +132,49 @@
+@@ -131,6 +132,53 @@
  	}
  }
  
 +// NewFailFastParallelExecutor stops scheduling after the first failed job and joins cleanup.
++// Under WithRunToCompletion it schedules every job and still returns the first failure.
 +func NewFailFastParallelExecutor(parallel int, executors ...Executor) Executor {
 +	return func(parent context.Context) error {
++		complete := RunsToCompletion(parent)
 +		ctx, cancel := context.WithCancel(parent)
 +		defer cancel()
 +		if parallel < 1 {
@@ -30,7 +32,7 @@
 +				defer workers.Done()
 +				for {
 +					lock.Lock()
-+					if firstErr != nil || ctx.Err() != nil || next == len(executors) {
++					if (firstErr != nil && !complete) || ctx.Err() != nil || next == len(executors) {
 +						lock.Unlock()
 +						return
 +					}
@@ -41,7 +43,9 @@
 +					lock.Lock()
 +					if err != nil && firstErr == nil {
 +						firstErr = err
-+						cancel()
++						if !complete {
++							cancel()
++						}
 +					}
 +					lock.Unlock()
 +				}
@@ -60,7 +64,7 @@
  		return exec(WithLogger(ctx, Logger(ctx).WithField(name, value)))
 --- a/pkg/runner/runner.go
 +++ b/pkg/runner/runner.go
-@@ -120,17 +120,20 @@
+@@ -120,17 +120,23 @@
  
  // NewPlanExecutor ...
  func (runner *runnerImpl) NewPlanExecutor(plan *model.Plan) common.Executor {
@@ -74,6 +78,9 @@
 -		stagePipeline = append(stagePipeline, func(ctx context.Context) error {
 -			pipeline := make([]common.Executor, 0)
 +	return func(ctx context.Context) error {
++		if runsToCompletion(runner.config) {
++			ctx = common.WithRunToCompletion(ctx)
++		}
 +		admission, err := common.NewCPUJobAdmission(ctx, runner.config.GetConcurrentJobs(),
 +			runner.config.Env["MILAN_CI_CPU_RANGES"], runner.config.Env["MILAN_CI_FALLBACK_CPUS"])
 +		if err != nil { return err }
@@ -91,7 +98,7 @@
  				stageExecutor := make([]common.Executor, 0)
  				job := run.Job()
  				log.Debugf("Job.Name: %v", job.Name)
-@@ -193,29 +196,23 @@
+@@ -193,29 +199,23 @@
  					if len(matrixes) > 1 {
  						rc.Name = fmt.Sprintf("%s-%d", rc.Name, i+1)
  					}
@@ -152,3 +159,146 @@
  		})
  		if rc.JobContainer == nil {
  			return errors.New("Failed to create job container")
+@@ -722,10 +725,13 @@
+ 	return func(ctx context.Context) error {
+ 		res, err := rc.isEnabled(ctx)
+ 		if err != nil {
+-			return err
++			// a job whose condition cannot be evaluated fails like a failed step, with its own conclusion
++			concludeFailed(ctx, rc, err)
++			return nil
+ 		}
+ 		if res {
+-			return executor(ctx)
++			// only an admitted job reads its timeout-minutes (withJobDeadline)
++			return withJobDeadline(rc, executor)(ctx)
+ 		}
+ 		return nil
+ 	}, nil
+@@ -805,7 +811,7 @@
+ 	}
+ 
+ 	if !runJob {
+-		rc.result("skipped")
++		foldJobResult(rc, rc, "skipped", false)
+ 		l.WithField("jobResult", "skipped").Debugf("Skipping job '%s' due to '%s'", job.Name, job.If.Value)
+ 		return false, nil
+ 	}
+--- a/pkg/runner/expression.go
++++ b/pkg/runner/expression.go
+@@ -386,6 +386,8 @@
+ 	evaluated, err := ee.evaluate(ctx, expr, exprparser.DefaultStatusCheckNone)
+ 	if err != nil {
+ 		common.Logger(ctx).Errorf("Unable to interpolate expression '%s': %s", expr, err)
++		// fail the job, as GitHub does, rather than run it with the expression read as empty text
++		common.RecordJobError(ctx, fmt.Errorf("unable to interpolate expression '%s': %w", expr, err))
+ 		return ""
+ 	}
+ 
+--- a/pkg/runner/step_run.go
++++ b/pkg/runner/step_run.go
+@@ -106,6 +106,10 @@
+ 	step := sr.Step
+ 
+ 	script = sr.RunContext.NewStepExpressionEvaluator(ctx, sr).Interpolate(ctx, step.Run)
++	if strings.TrimSpace(script) == "" {
++		// an empty script (an expression that cannot be evaluated leaves one) runs nothing: fail the step
++		return "", "", fmt.Errorf("the run script of step %q is empty after interpolation", step.String())
++	}
+ 
+ 	scCmd := step.ShellCommand()
+ 
+--- a/pkg/runner/job_executor.go
++++ b/pkg/runner/job_executor.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"context"
+ 	"fmt"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/nektos/act/pkg/common"
+@@ -119,6 +120,7 @@
+ 	}
+ 
+ 	var setJobResultExecutor common.Executor = func(ctx context.Context) error {
++		recordJobTimeout(ctx)
+ 		jobError := common.JobError(ctx)
+ 		setJobResult(ctx, info, rc, jobError == nil)
+ 		setJobOutputs(ctx, rc)
+@@ -154,25 +156,41 @@
+ 					))))).Finally(setJobResultExecutor)
+ }
+ 
++// jobResults serializes every update of a job's one shared result, which all its matrix legs write.
++var jobResults sync.Mutex
++
++// resultRank orders leg results: a matrix job's shared result is the highest of its legs'.
++var resultRank = map[string]int{"skipped": 1, "success": 2, "failure": 3}
++
++// foldJobResult records one leg's result `leg` in its job's shared result, under jobResults, and returns the
++// shared result. Alone a leg's result is the job's; in a matrix a failure stays a failure whichever leg finishes
++// later, and success outranks skipped, as GitHub reports a matrix job. With `caller`, a reusable workflow's caller
++// job gets the same result.
++func foldJobResult(info jobInfo, rc *RunContext, leg string, caller bool) string {
++	jobResults.Lock()
++	defer jobResults.Unlock()
++	aggregate := leg
++	if len(info.matrix()) > 0 && resultRank[rc.Run.Job().Result] > resultRank[leg] {
++		aggregate = rc.Run.Job().Result
++	}
++	info.result(aggregate)
++	if caller && rc.caller != nil {
++		// set reusable workflow job result
++		rc.caller.runContext.result(aggregate)
++	}
++	return aggregate
++}
++
+ func setJobResult(ctx context.Context, info jobInfo, rc *RunContext, success bool) {
+ 	logger := common.Logger(ctx)
+ 
+ 	jobResult := "success"
+-	// we have only one result for a whole matrix build, so we need
+-	// to keep an existing result state if we run a matrix
+-	if len(info.matrix()) > 0 && rc.Run.Job().Result != "" {
+-		jobResult = rc.Run.Job().Result
+-	}
+-
+ 	if !success {
+ 		jobResult = "failure"
+ 	}
+ 
+-	info.result(jobResult)
+-	if rc.caller != nil {
+-		// set reusable workflow job result
+-		rc.caller.runContext.result(jobResult)
+-	}
++	// we have only one result for a whole matrix build; each leg logs its own
++	foldJobResult(info, rc, jobResult, true)
+ 
+ 	jobResultMessage := "succeeded"
+ 	if jobResult != "success" {
+--- a/pkg/container/docker_run.go
++++ b/pkg/container/docker_run.go
+@@ -20,6 +20,7 @@
+ 
+ 	"dario.cat/mergo"
+ 	"github.com/Masterminds/semver"
++	cerrdefs "github.com/containerd/errdefs"
+ 	"github.com/docker/cli/cli/connhelper"
+ 	"github.com/docker/go-connections/nat"
+ 	"github.com/go-git/go-billy/v5/helper/polyfill"
+@@ -341,8 +342,10 @@
+ 			RemoveVolumes: true,
+ 			Force:         true,
+ 		})
+-		if err != nil {
+-			logger.Error(fmt.Errorf("failed to remove container: %w", err))
++		if err != nil && !cerrdefs.IsNotFound(err) {
++			// the container may still hold its reserved CPUs: keep its ID and fail the cleanup, so the
++			// admission never hands its range to another job
++			return fmt.Errorf("failed to remove container %s: %w", cr.id, err)
+ 		}
+ 
+ 		logger.Debugf("Removed container: %v", cr.id)
