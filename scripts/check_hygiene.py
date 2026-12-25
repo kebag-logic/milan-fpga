@@ -78,6 +78,11 @@ check of its own, so new processor debt is first seen here, at the pin bump
 that brings it. The pin refusal in code_quality_scope looks at a submodule's
 HEAD only: a working-tree edit inside a pinned checkout is scanned as-is.
 
+NO SYMBOLIC LINK, in any directory and whatever its suffix: --check refuses
+every one git tracks in this repository, with no ratchet. CI's local runner
+takes no tree that holds one, and says so only once a run is due; this says it
+in seconds. A submodule's own links are not in this tree and are not judged.
+
 THE FIXER operates on bytes. A byte that is not UTF-8 comes out exactly as it
 went in, and a file is written only when a finding in it was repaired. It
 refuses processor-submodule paths (their repair is upstream), and it REPORTS
@@ -94,14 +99,16 @@ Usage:
     python3 scripts/check_hygiene.py --selftest # fixture arms
 
 Exit 0 = every population at or under its ratchets in scripts/hygiene.budget.
-Exit 1 = a finding over its ratchet, a missing ratchet, or a repair that only
-the owning repository can make. Exit 2 = an unusable population: a processor
+Exit 1 = a finding over its ratchet, a missing ratchet, a tracked symbolic
+link, or a repair that only the owning repository can make. Exit 2 = an unusable population: a processor
 submodule off its pin, or a population with no file in it.
 """
 
 import argparse
 import re
+import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import NoReturn
@@ -382,6 +389,18 @@ def read_budget(text: str | None = None) -> dict[str, dict[str, int]]:
     return out
 
 
+def tracked_links(root: Path = REPO) -> list[str]:
+    """Every symbolic link in the index of the repository at `root`, sorted; mode 120000 is git's for a link."""
+    listed = subprocess.run(["git", "ls-files", "--stage", "-z"], cwd=root, capture_output=True, text=True, check=True)
+    entries = (entry.split("\t", 1) for entry in listed.stdout.split("\0") if entry)
+    return sorted({path for stage, path in entries if stage.startswith("120000 ")})
+
+
+def link_verdicts(links: list[str]) -> list[str]:
+    """The --check verdicts on tracked links: one line each, none when there is no link."""
+    return [f"FAIL: {path} is a symbolic link; commit the file, or have its user copy it" for path in links]
+
+
 def compare(totals: dict[str, dict[str, int]],
             budget: dict[str, dict[str, int]]) -> list[str]:
     """The --check verdicts: empty when every population is within its own section."""
@@ -511,6 +530,25 @@ def _ratchet_arms(ck):
     ck("a processor off its pin is refused before anything is read",
        tree is None and why == "off pin", f"{tree!r} {why!r}")
 
+def _link_arms(ck):
+    """The arms on tracked symbolic links, in a repository of their own."""
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        (root / "case").mkdir()
+        (root / "gate.sh").write_text("true\n")
+        (root / "case" / "gate").symlink_to("../gate.sh")
+        for command in (["init", "-q"], ["add", "."]):
+            subprocess.run(["git", *command], cwd=root, check=True)
+        found = tracked_links(root)
+        ck("a tracked symbolic link is caught, with no suffix and in a directory", found == ["case/gate"], f"{found}")
+        ck("...and --check fails on it",
+           link_verdicts(found) == ["FAIL: case/gate is a symbolic link; commit the file, or have its user copy it"])
+        (root / "case" / "gate").unlink()
+        (root / "case" / "gate").write_text("true\n")
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        ck("a copy in the link's place passes", link_verdicts(tracked_links(root)) == [])
+
+
 def _live_tree_arms(ck):
     """The arms that read the real tree; 2 when the population is refused, else None."""
     # -- the live tree ---------------------------------------------------------
@@ -565,6 +603,7 @@ def selftest() -> int:
     _generated_banner_arms(ck)
     _fixer_arms(ck)
     _ratchet_arms(ck)
+    _link_arms(ck)
     refused = _live_tree_arms(ck)
     if refused is not None:
         return refused
@@ -645,7 +684,7 @@ def main() -> int:
     if not args.check:
         return 0
 
-    verdicts = compare(totals, read_budget())
+    verdicts = compare(totals, read_budget()) + link_verdicts(tracked_links())
     if verdicts:
         print()
         for line in verdicts:
@@ -656,7 +695,7 @@ def main() -> int:
     for pop in POPULATIONS:
         print(f"  {pop}: " + ", ".join(
             f"{name} {totals[pop][name]}<={budget[pop][name]}" for name in CHECK_NAMES))
-    print(f"HYGIENE RATCHET: PASS ({len(POPULATIONS)} population(s), {len(tree)} file(s))")
+    print(f"HYGIENE RATCHET: PASS ({len(POPULATIONS)} population(s), {len(tree)} file(s), no symbolic link)")
     return 0
 
 

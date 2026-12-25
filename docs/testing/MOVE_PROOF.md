@@ -276,7 +276,7 @@ The inputs are the committed files on each side's input list, the only ones sv-e
 
 | Arms | What they show |
 |---|---|
-| 1 regeneration arm | The committed fixtures are byte for byte, link for link and mode for mode what `make_move_fixtures.py` writes |
+| 1 regeneration arm | The committed fixtures are byte for byte, type for type and mode for mode what `make_move_fixtures.py` writes. None holds a symbolic link: the self-test copies the fixture gate into each checkout |
 | 120 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven, two of them with an untouched instance the reader numbers in another order. One correct move is refused, for two equal assertions no name tells apart. The reviewers' cases are imported byte for byte |
 | 1 claim arm | The verdict prints the claim line this page quotes |
 | 8 planted-netlist arms | Each assertion line of `checks.ys` and `preconditions.ys` refuses its planted netlist, and passes it once removed; every assertion line has one |
