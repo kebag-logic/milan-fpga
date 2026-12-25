@@ -408,7 +408,7 @@ p1_head() {  # <head> [sed expression for the moved datapath]: the base snapshot
   local head="$1" fault="${2:-}"
   rm -rf "$head"
   cp -a "$SCRATCH/p1/base" "$head"
-  patch -s -d "$head" -p1 < "$P1/datapath.patch" || return 1
+  patch -s --no-backup-if-mismatch -d "$head" -p1 < "$P1/datapath.patch" || return 1
   cp "$P1/KL_ctr_change_arb.sv" "$head/hdl/milan/"
   sed -i 's#\$R/hdl/milan/milan_datapath\.sv"#$R/hdl/milan/KL_ctr_change_arb.sv $R/hdl/milan/milan_datapath.sv"#' \
     "$head/syn/yosys/run.sh"
