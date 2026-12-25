@@ -1432,7 +1432,11 @@ CANONICAL_FAST_SCOPE_SCRIPT = (
     'fi',
     'else',
     'base="$PUSH_BEFORE_SHA"',
-    'if [ -n "$base" ] && [ "$base" != '
+    'if [ "${ACT:-false}" = true ]; then',
+    '# A local push replay (act_ci.py --branch) validates the whole',
+    '# tip for a batch, never the last merge alone: every file counts.',
+    'git ls-files > "$RUNNER_TEMP/changed-files"',
+    'elif [ -n "$base" ] && [ "$base" != '
     '0000000000000000000000000000000000000000 ] && '
     'git cat-file -e "$base^{commit}" 2>/dev/null; then',
     'git diff --no-renames --name-only "$base" "$GITHUB_SHA" > "$RUNNER_TEMP/changed-files"',
