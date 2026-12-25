@@ -240,18 +240,20 @@ refuse_new_lint() {  # a warning of LINT_CODES_RE the head has and the base does
 
 # ---- inputs: what the readers take from each checkout -----------------------------------------------
 
-# inputs.lst: "<sha256>  <path>" for every file of the dependency list, Verilator's own files left out.
-# Each must be a committed file of the side's checkout: an ignored, new or outside file never feeds a proof.
+# inputs.lst: "<sha256>  <path>" for every file of the dependency list, less Verilator's own: its binary and
+# the files of its include directory. Each must be a committed file of the side's checkout: an ignored, new
+# or outside file never feeds a proof.
 list_inputs() {  # <side>
-  local side="$WORK/$1" root prefix file real files=()
+  local side="$WORK/$1" root own_include own_binary file real files=()
   read -r root < "$side/root"
-  prefix="$(cd "$(dirname "$(command -v verilator)")/.." && pwd -P)"
+  own_include="$(realpath -e "$(verilator --getenv VERILATOR_ROOT)/include")"
+  own_binary="$(realpath -e "$(dirname "$(command -v verilator)")/verilator_bin")"
   # One make rule, "<targets> : <dependencies>", which a long list continues with a backslash.
   read -r -a files <<< "$(sed 's/\\$//' "$side"/lint.d/*__ver.d | tr '\n' ' ' | sed 's/^.* : //')"
   : > "$side/inputs.lst"
   for file in "${files[@]}"; do
     real="$(realpath -e "$file")"
-    [[ $real != "$prefix"/* ]] || continue
+    [[ $real != "$own_include"/* && $real != "$own_binary" ]] || continue
     [[ $real == "$root"/* && ${real#"$root"/} =~ $INPUT_NAME_RE ]] \
       || fail 2 "inputs: $1: the readers read $file, which is not a plain path inside the checkout"
     git -C "$(dirname "$real")" ls-files --error-unmatch -- "$(basename "$real")" > /dev/null 2>&1 \
@@ -261,8 +263,9 @@ list_inputs() {  # <side>
   echo "inputs: $1: $(grep -c . "$side/inputs.lst") files read, list sha256 $(sha256sum < "$side/inputs.lst" | cut -d' ' -f1)"
 }
 
-# sv-elab finds a header as the simulator does, in the including file's directory or an include directory,
-# but nothing shows which file it took: so no file git does not track may sit in any of those directories.
+# sv-elab looks for a header in the including file's directory first, the simulator in the include
+# directories first, and nothing shows which file sv-elab took: so no file git does not track may sit in
+# any of those directories.
 refuse_loose_files() {  # <side>: the include directories, the row's header among them, and every read file's
   local side="$WORK/$1" root dir path hit
   read -r root < "$side/root"
@@ -271,6 +274,7 @@ refuse_loose_files() {  # <side>: the include directories, the row's header amon
     while read -r _ path; do [[ $path == */* ]] && echo "${path%/*}" || echo .; done < "$side/inputs.lst"
   } | sort -u > "$side/directories.lst"
   while IFS= read -r dir; do
+    [ -d "$root/$dir" ] || continue  # an include directory that is not there holds nothing
     hit="$(git -C "$root/$dir" status --porcelain --ignored=matching --untracked-files=all -- .)"
     [ -z "$hit" ] || fail 2 "inputs: $1: a file git does not track where the readers look, $dir: ${hit%%$'\n'*}"
   done < "$side/directories.lst"
