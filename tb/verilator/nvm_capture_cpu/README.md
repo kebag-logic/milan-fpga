@@ -157,7 +157,7 @@ Substitutions and limits:
   These all precede measurement.
 
 The [receipt](measurements.json) identifies simulator version and input hashes.
-The recorded measurements use Verilator 5.052.
+The recorded measurements use Verilator 5.050.
 These are simulation measurements, with physical timing still unmeasured.
 They do not establish silicon memory ordering.
 

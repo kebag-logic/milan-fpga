@@ -23,7 +23,7 @@ adopted a repair for: the first master Announce waiting for a beat
 A third drops the Announce leg's transmit-credit gate. One more is planted
 in this suite's own harness: its lane, held across the race, delivers the
 master Announce only after the re-election. It shows the race check grades
-that order, not only that the Announce exists. Three more grade phase 22 (FPGA-gPTP #109): the
+that order, not only that the Announce exists. Three more grade phase 22 (FPGA-gPTP #109, #120): the
 public bank's clamp of a negative link delay removed, the public bank
 keeping a stale offset, and the harness not sending the graded
 Follow_Up. The engine's own #109 defects are planted by
@@ -74,6 +74,11 @@ SELF_TAIL = ("    p.emit(\"COMMIT\")\n"
 #: BECOME's Sync arm, behind which the old engine also armed the Announce beat
 BECOME_SYNC = ("    p.emit(\"WRST\", ra=RT, imm=RG_TMR | 1, fmt=FMT_Q)"
                "  # sync now\n")
+#: the verdict's -150 ns lower test (FPGA-gPTP #120), four words
+LOWER_TEST = ("    p.emit(\"ALU\", rd=RT, ra=RD_, rb=0, cnd=ALU_ADD, imm=NPD_LO_C)\n"
+              "    p.emit(\"ALU\", rd=RT, ra=RT, rb=0, cnd=ALU_SHR, imm=63)\n"
+              "    p.emit(\"CMP\", ra=RT, rb=0, fmt=FMT_D, imm=1)\n"
+              "    p.emit(\"BRS\", cnd=BRS_Z, label=\"bad\")            # D + NPD_LO_C < 0\n")
 #: ANNTX's gates, whose credit gate the third control drops
 ANNTX_GATES = ("    e_flag_gate(p, FL_ASCAP_C, FL_ASCAP_C, \"ac\", \"skip\")\n"
                "    e_credit_gate(p, \"skip\")\n"
@@ -170,13 +175,16 @@ MUTATIONS = [
     (
         #: #106's defect: the first master Announce waits 2 ms for a beat,
         #: so an Announce queued at the receipt timeout instant re-elects
-        #: first and disarms it
+        #: first and disarms it. The ROM has no room for the beat's two
+        #: words, so this image also leaves out the -150 ns lower test
+        #: (FPGA-gPTP #120), which no #106 check reads
         "first_master_announce_waits_for_a_beat",
         GENERATOR,
-        (SELF_TAIL, BECOME_SYNC),
+        (SELF_TAIL, BECOME_SYNC, LOWER_TEST),
         ("    p.emit(\"COMMIT\")\n    p.emit(\"END\")\n",
          BECOME_SYNC + "    p.emit(\"MOVE\", rd=RT, ra=0, imm=2)\n"
-                       "    p.emit(\"WRST\", ra=RT, imm=RG_TMR | 3, fmt=FMT_Q)\n"),
+                       "    p.emit(\"WRST\", ra=RT, imm=RG_TMR | 3, fmt=FMT_Q)\n",
+         ""),
         "#106 race: one master Announce reaches the lane before the re-election",
     ),
     (
@@ -215,14 +223,14 @@ MUTATIONS = [
     ),
     (
         #: the public bank without its clamp to 0: a negative link delay,
-        #: which the engine keeps signed (FPGA-gPTP #109), reads as about
+        #: which the engine publishes signed (FPGA-gPTP #109), reads as about
         #: 4.29 s at the CSR and in GET_AVB_INFO
         "public_bank_publishes_a_negative_delay",
         BANK,
         "        pub_pdelay_ns_o <= pub_pdelay_raw_w[31] ? 32'd0\n"
         "                                                : pub_pdelay_raw_w;\n",
         "        pub_pdelay_ns_o <= pub_pdelay_raw_w;\n",
-        "#109 -263 ns: the public bank reads 0",
+        "#120 -263 ns: the public bank reads 0",
     ),
     (
         #: the public bank keeps a stale offset: every later Sync/Follow_Up
@@ -231,7 +239,7 @@ MUTATIONS = [
         BANK,
         "        pub_offset_o    <= pub_offset_raw_w;\n",
         "        pub_offset_o    <= pub_offset_o;\n",
-        "#109 -263 ns: the graded Follow_Up is used: its offset is fresh",
+        "#109 -150 ns: the graded Follow_Up is used: its offset is fresh",
     ),
     (
         #: this suite's own harness never sends the graded pair after a
@@ -240,7 +248,7 @@ MUTATIONS = [
         HARNESS,
         "    gm_pair(m, D_NOM - used_delay(d) + kGradedOffsetNs);\n",
         "",
-        "#109 -263 ns: the graded Follow_Up is used: its offset is fresh",
+        "#109 -150 ns: the graded Follow_Up is used: its offset is fresh",
     ),
     (
         #: the transmit FIFO popped on the raw downstream ready (#1137, #714):
@@ -263,6 +271,13 @@ MUTATIONS = [
     ),
 ]
 
+
+#: Controls that pass only when their named check fails. Any failing check
+#: is enough for the others, but this one also deletes a second, unrelated
+#: piece of the image: without the #120 lower test, phase 22 fails by itself
+#: (-151, -263, -801 and -5,000,000 ns keep asCapable), so "some check
+#: failed" no longer shows that the #106 race check sees the beat defect.
+NAMED_CHECK_REQUIRED = frozenset({"first_master_announce_waits_for_a_beat"})
 
 #: DEFECTS THIS SUITE CANNOT SEE, and why. Every one of them is a real
 #: change to a real line, and every one of them leaves this suite green -
@@ -439,6 +454,10 @@ def campaign(private: Path, owner: OwnedProcesses) -> int:
                  for line in output.splitlines() if line.startswith("FAIL ")]
         if caught and named:
             print(f"[ ok ] {name}: caught by \"{expect}\"")
+        elif caught and name in NAMED_CHECK_REQUIRED:
+            print(f"[FAIL] {name}: \"{expect}\" stayed green; only "
+                  f"{sorted(set(broke))[:3]} broke")
+            failures += 1
         elif caught:
             print(f"[ ok ] {name}: caught, though not by \"{expect}\"; "
                   f"broke {sorted(set(broke))[:3]}")

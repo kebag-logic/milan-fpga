@@ -3075,18 +3075,22 @@ class GptpShadowHarness {
                   static_cast<int64_t>(kAnnTicks), kMsTicks), 1);
   }
 
-  // ---- 22: FPGA-gPTP #109 through this slice and the real PHC -----------
-  // The computed link delay is judged only against the 800 ns threshold
-  // (802.1AS-2011 11.2.2 b), Figure 11-8; Milan v1.2 4.2.6.1.1): a negative
-  // one, whatever its magnitude, keeps asCapable (Milan v1.2 4.2.6.2.7 is a
-  // minimum tolerance). The Sync path uses it signed (802.1AS-2011
-  // 11.2.13.2.1 f)), floored at -800 ns. This slice's public bank is the
-  // only clamp to 0: the unsigned word the CSR and GET_AVB_INFO serve.
+  // ---- 22: FPGA-gPTP #120 through this slice and the real PHC -----------
+  // A computed link delay from -150 ns to the 800 ns threshold is a good
+  // exchange (802.1AS-2011 11.2.2 b), Figure 11-8; Milan v1.2 4.2.6.1.1).
+  // Milan v1.2 4.2.6.2.7 requires -80 to 0 ns to keep asCapable, and the lower
+  // bound leaves 70 ns of margin. A good delay enters the Sync path signed
+  // (802.1AS-2011 11.2.13.2.1 f)). Below -150 ns asCapable clears and two
+  // ordinary exchanges requalify the port. This slice's public bank is the
+  // only clamp to 0: the unsigned word the CSR and GET_AVB_INFO serve, so
+  // every negative delay reads 0, kept or not.
   // gptp_plane grades the engine's signed word to the nanosecond; here the
   // transport, the tap's stamps and the real counter make the delay, and
   // the public bank is what is read.
 
   static constexpr int64_t kDelayThreshNs = 800;
+  //! the -150 ns lower bound (FPGA-gPTP #120, NPD_LO_C), the project's own
+  static constexpr int64_t kDelayLowerNs = 150;
   static constexpr int64_t kFarNegativeNs = -5000000;
   //! How near the offset after a graded pair must be to its expected value,
   //! the offset before it less kGradedOffsetNs: the stamps quantise to the
@@ -3130,7 +3134,8 @@ class GptpShadowHarness {
   //! One exchange the plane computes as exactly `d`, and the pair after it.
   //! `link` is the delay the exchange before it left the Sync path using.
   void delay_trial(const ModelGm &m, int64_t link, int64_t d, bool kept) {
-    const std::string tag = "#109 " + std::to_string(d) + " ns: ";
+    const std::string tag = (d < -kDelayLowerNs ? "#120 " : "#109 ") +
+                            std::to_string(d) + " ns: ";
     const auto check = [&](const char *what, uint64_t got, uint64_t exp) {
       expect((tag + what).c_str(), got, exp);
     };
@@ -3155,10 +3160,23 @@ class GptpShadowHarness {
     const int32_t after = static_cast<int32_t>(dut->pub_offset_o);
     check("the graded Follow_Up is used: its offset is fresh",
           near(after, before, kGradedOffsetNs / 2) ? 0 : 1, 1);
-    check("its offset uses the delay floored at -800 ns",
+    check("its offset uses the graded delay",
           near(after, before - kGradedOffsetNs, kOffsetNearNs), 1);
     check("no PHC step", phc_steps - steps0, 0);
     check("the grandmaster stays elected", slave_of_gmid() ? 1 : 0, 1);
+  }
+
+  //! Two ordinary exchanges, then GMID's Announce until the port is a
+  //! capable slave of it again
+  bool requalify(const ModelGm &m) {
+    pd_target = D_NOM;
+    const bool answered = ride_to_answer(m, pd_answers + 2, D_NOM);
+    for (int k = 0; k < 24 && !slave_of_gmid(); k++) {
+      if (k % 6 == 0) announce(tk_seq++, 100, GMID);
+      run_svc(kSyncTicks);
+      gm_pair_on_link(m, D_NOM);
+    }
+    return answered && slave_of_gmid();
   }
 
   void check_the_link_delay_verdict() {
@@ -3178,12 +3196,20 @@ class GptpShadowHarness {
            dut->pub_pdelay_ns_o, D_NOM);
     int64_t link = D_NOM;
     for (const int64_t d : {int64_t{-3}, int64_t{-80}, int64_t{-81},
-                            int64_t{-263}, -kDelayThreshNs - 1,
-                            kFarNegativeNs, kDelayThreshNs}) {
+                            -kDelayLowerNs}) {
       delay_trial(m, link, d, true);
       link = d;
     }
-    delay_trial(m, link, kDelayThreshNs + 1, false);
+    for (const int64_t d : {-kDelayLowerNs - 1, int64_t{-263},
+                            -kDelayThreshNs - 1, kFarNegativeNs}) {
+      delay_trial(m, link, d, false);
+      expect(("#120 " + std::to_string(d) +
+              " ns: ordinary exchanges requalify the port").c_str(),
+             requalify(m) ? 1 : 0, 1);
+      link = D_NOM;
+    }
+    delay_trial(m, link, kDelayThreshNs, true);
+    delay_trial(m, kDelayThreshNs, kDelayThreshNs + 1, false);
     pd_exact = false;
   }
 
