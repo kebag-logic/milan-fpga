@@ -2,14 +2,15 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 #
-# move_proof_shapes.sh - the verdict of a verbatim move: scripts/move_proof.sh once for every row of
-# the shape table, in the table's order. docs/testing/MOVE_PROOF.md.
+# move_proof_shapes.sh - the verdict of a verbatim move, or of a change that must keep the design (a
+# comment-only change, for one): scripts/move_proof.sh once for every row of the shape table, in the
+# table's order. docs/testing/MOVE_PROOF.md.
 #
-#   scripts/move_proof_shapes.sh --base ROOT --head ROOT --top MODULE --child MODULE --instance NAME \
-#       --map FILE --mutant FILE [--work DIRECTORY] [--table FILE] [--gate PATH]
+#   scripts/move_proof_shapes.sh --base ROOT --head ROOT --top MODULE [--child MODULE --instance NAME \
+#       --map FILE --mutant FILE] [--work DIRECTORY] [--table FILE] [--gate PATH]
 #   scripts/move_proof_shapes.sh --list-rows [--table FILE]
 #
-# The author's control (--mutant) runs with the first row: what it shows, that the solver refuses a
+# A move's control (--mutant) runs with the first row: what it shows, that the solver refuses a
 # one-line fault in this child, does not depend on the shape. The run stops at the first row that is
 # not proven, so a 1x1 failure costs no 8x8 run. Only `ALL ROWS PROVEN` with the default table is the
 # verdict of a pull request; --table exists for the self-test. --list-rows prints the rows as the run
@@ -48,7 +49,9 @@ parse_args() {  # every option goes on to move_proof.sh except --table, --mutant
     shift 2
   done
   [ -f "$TABLE" ] || refuse "no shape table at $TABLE"
-  [ "$LIST_ONLY" = 1 ] || [ -n "$MUTANT" ] || refuse "a move's verdict needs the author's control, --mutant FILE"
+  if [ "$LIST_ONLY" = 0 ] && [[ " ${PASS_ON[*]} " == *" --child "* ]] && [ -z "$MUTANT" ]; then
+    refuse "a move's verdict needs the author's control, --mutant FILE"
+  fi
 }
 
 read_table() {  # ROWS: every row of the table, each checked; a last line without a newline is a row too
@@ -76,7 +79,7 @@ run_row() {  # <row number> <name> <header or -> <timeout> [parameters...]: one 
   for param in "$@"; do args+=(--param "$param"); done
   # "-": the record's own header, as the gate builds it; the record is never rewritten.
   if [ "$header" != - ]; then args+=(--header "$header"); fi
-  if [ "$number" = 1 ]; then args+=(--mutant "$MUTANT"); fi
+  if [ "$number" = 1 ] && [ -n "$MUTANT" ]; then args+=(--mutant "$MUTANT"); fi
   echo "== row $number, $name"
   ROW_STATUS=0
   "$HERE/move_proof.sh" "${PASS_ON[@]}" --timeout "$timeout" "${args[@]}" | tee "$ROW_LOG" || ROW_STATUS=$?

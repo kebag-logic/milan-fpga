@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 #
-# The tools stage of both proofs (sourced by scripts/move_proof.sh and scripts/comment_proof.sh):
+# The tools stage of the proof (sourced by scripts/move_proof.sh):
 # the tools must be the versions the rtl-fast workflow installs, because a proof must agree with CI, and the
 # reader must be the sv-elab build sv_elab.pin names. The caller defines fail <status> <message> and TOOL_ROOT,
-# the checkout that holds the tool. stage_tools sets SV_ELAB, the plugin both proofs load.
-set -Eeuo pipefail  # as both callers already run; sourcing must not loosen it
+# the checkout that holds the tool. stage_tools sets SV_ELAB, the plugin the proof loads.
+set -Eeuo pipefail  # as the caller already runs; sourcing must not loosen it
 
 read_ci_pin() {  # <tool>: set CI_PIN to the one version .github/workflows/rtl-fast.yml installs, no leading v
   local workflow="$TOOL_ROOT/.github/workflows/rtl-fast.yml" pattern

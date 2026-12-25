@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 #
-# sides.sh - what both proofs do on each side, sourced by scripts/move_proof.sh and scripts/comment_proof.sh:
+# sides.sh - what the proof does on each side, sourced by scripts/move_proof.sh:
 # the two commits and what changed between them, the gate's record of a top, the images the gate binds on it,
 # and the netlist sv-elab elaborates from them. The caller defines fail <status> <message>, BASE_ROOT,
 # HEAD_ROOT, WORK and GATE, and has run stage_tools (tool_pins.sh), which sets SV_ELAB.
-set -Eeuo pipefail  # as both callers already run; sourcing must not loosen it
+set -Eeuo pipefail  # as the caller already runs; sourcing must not loosen it
 
 SIDES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 MODULE_NAME_RE='^[A-Za-z_][A-Za-z0-9_]*$'

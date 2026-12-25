@@ -2,16 +2,20 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 #
-# move_proof.sh - prove that moving logic out of a parent module into a new child module kept, at the top,
-# the same circuit, for one shape: or say why not. How it works and what PROVEN means:
-# docs/testing/MOVE_PROOF.md. scripts/move_proof_shapes.sh runs it once for every row of the shape table.
+# move_proof.sh - prove, for one shape, that a change kept the same circuit at the top, or say why not:
+# a move of logic out of a parent module into a new child module, or a change that must keep the design as it
+# is, a comment-only change for one. How it works and what PROVEN means: docs/testing/MOVE_PROOF.md.
+# scripts/move_proof_shapes.sh runs it once for every row of the shape table.
 #
-#   scripts/move_proof.sh --base ROOT --head ROOT --top MODULE --child MODULE --instance NAME --map FILE \
-#       [--mutant FILE] [--header DIRECTORY] [--param NAME=VALUE]... [--timeout SECONDS] [--work DIRECTORY] \
+#   scripts/move_proof.sh --base ROOT --head ROOT --top MODULE [--child MODULE --instance NAME --map FILE
+#       [--mutant FILE]] [--header DIRECTORY] [--param NAME=VALUE]... [--timeout SECONDS] [--work DIRECTORY]
 #       [--gate PATH]
 #
 #   --base, --head  two clean git checkouts; the head's repository holds the base's commit
-#   --map           rows "<name in the parent> <path under the instance>" for what the move renamed
+#   --child, --instance, --map
+#                   a move: the head adds the child's file and an instance of it in the top; the map's rows,
+#                   "<name in the parent> <path under the instance>", name what the move renamed. Without
+#                   them the head must read the base's sources, and only modify files the row reads
 #   --mutant        the child's file with one line changed: the solver must refuse it (the control)
 #   --header        the shape's directory under configs/generated, put in the record's one header slot;
 #                   the images are then that configuration's own
@@ -22,8 +26,8 @@
 #                   it must answer `--emit TOP` with a record and `--roms DIR [--config NAME]` with images
 #
 # Exit status, decided by the stage that stopped the run:
-#   0 proven, 1 not proven (an unproven cell or a timeout), 2 refused (not proven either: the move is
-#   outside what the tool can prove, and a human reviews it), 3 tool failure.
+#   0 proven, 1 not proven (an unproven cell, an inout port or a timeout), 2 refused (not proven either:
+#   the change is outside what the tool can prove, and a human reviews it), 3 tool failure.
 set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -48,8 +52,8 @@ LINT_CODES_RE='^%Warning-(UNDRIVEN|UNUSEDSIGNAL): '
 # Seconds a solver that ignores the timeout's TERM is given before it is killed.
 KILL_AFTER=10
 CLAIM="netlist semantics as sv-elab reads the sources with the fixed reader line, use before declaration \
-allowed, and SYNTHESIS defined; not Vivado's reading; prints, checks, delays and x in a simulator are never \
-claimed; builds without SYNTHESIS are not covered"
+allowed, the record's defines and SYNTHESIS defined; not Vivado's reading; prints, checks, delays and x in a \
+simulator are never claimed; builds with other defines, without SYNTHESIS among them, are not covered"
 
 verdict_word() {  # <exit status>: the word a stop with that status is printed under
   case "$1" in
@@ -72,10 +76,16 @@ trap 'fail 3 "line $LINENO: an unchecked command failed"' ERR
 
 # ---- arguments ------------------------------------------------------------------------------------
 
+usage() {  # the head of this file, its comment
+  sed -n '3,/^set -Eeuo/{/^set -Eeuo/d; s/^# \{0,1\}//; p}' "$0"
+  exit 0
+}
+
 parse_args() {
   BASE_ROOT="" HEAD_ROOT="" TOP="" CHILD="" INSTANCE="" MAP="" MUTANT="" HEADER=""
   TIMEOUT=6600 WORK_PARENT="${TMPDIR:-/tmp}" GATE="syn/yosys/run.sh"
   PARAMS=()
+  case "${1:-}" in --help|-h) usage ;; esac
   while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || fail 2 "$1 needs a value"
     case "$1" in
@@ -101,7 +111,9 @@ parse_args() {
 check_args() {
   local name param
   declare -A given=()
+  check_mode
   for name in TOP CHILD INSTANCE; do
+    [ "$name" = TOP ] || [ "$MOVE" = 1 ] || continue
     [[ ${!name} =~ $MODULE_NAME_RE ]] || fail 2 "--${name,,} '${!name}' is not a plain identifier"
   done
   for param in "${PARAMS[@]}"; do
@@ -113,12 +125,25 @@ check_args() {
   [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || fail 2 "--timeout '$TIMEOUT' is not a number of seconds"
   [[ $GATE =~ $INPUT_NAME_RE ]] || fail 2 "--gate '$GATE' is not a plain relative path"
   [ -d "$BASE_ROOT" ] && [ -d "$HEAD_ROOT" ] || fail 2 "--base and --head must be checkouts"
-  [ -f "$MAP" ] || fail 2 "--map '$MAP' is not a file"
+  [ "$MOVE" = 0 ] || [ -f "$MAP" ] || fail 2 "--map '$MAP' is not a file"
   [ -z "$MUTANT" ] || [ -f "$MUTANT" ] || fail 2 "--mutant '$MUTANT' is not a file"
   BASE_ROOT="$(cd "$BASE_ROOT" && pwd -P)"
   HEAD_ROOT="$(cd "$HEAD_ROOT" && pwd -P)"
-  MAP="$(realpath "$MAP")"
+  [ "$MOVE" = 0 ] || MAP="$(realpath "$MAP")"
   [ -z "$MUTANT" ] || MUTANT="$(realpath "$MUTANT")"
+}
+
+# MOVE: 1 for a move, 0 for a change that must keep the design. CHANGES: the kinds of change git may
+# report, A(dded) and M(odified) for a move, M alone otherwise.
+check_mode() {
+  if [ -n "$CHILD$INSTANCE$MAP" ]; then
+    [ -n "$CHILD" ] && [ -n "$INSTANCE" ] && [ -n "$MAP" ] \
+      || fail 2 "a move needs --child, --instance and --map; a change that keeps the design takes none of them"
+    MOVE=1 CHANGES=AM
+  else
+    [ -z "$MUTANT" ] || fail 2 "--mutant is the control of a move: it needs --child, --instance and --map"
+    MOVE=0 CHANGES=M
+  fi
 }
 
 make_work() {
@@ -128,12 +153,22 @@ make_work() {
   echo "work directory: $WORK"
 }
 
-# ---- record: the head reads the base's sources plus the child's file --------------------------------
+# ---- record: the head reads the base's sources, plus the child's file for a move -------------------
 
-compare_records() {  # CHILD_FILE and PARENT_FILE; only the move changed, and the record shows it
-  local base="$WORK/base" head="$WORK/head" added others
+compare_records() {  # CHILD_FILE and PARENT_FILE for a move; only the change changed, and the record shows it
+  local base="$WORK/base" head="$WORK/head"
   cmp -s "$base/defines.lst" "$head/defines.lst" || fail 2 "record: the head's record has other defines"
   cmp -s "$base/incdirs.lst" "$head/incdirs.lst" || fail 2 "record: the head's record has other include directories"
+  if [ "$MOVE" = 1 ]; then
+    compare_move_sources
+  else
+    cmp -s "$base/sources.lst" "$head/sources.lst" \
+      || fail 2 "record: a change that keeps the design must read the base's sources, in the base's order"
+  fi
+}
+
+compare_move_sources() {  # the head reads the base's sources plus the child's file, and changed the parent's
+  local base="$WORK/base" head="$WORK/head" added others
   added="$(grep -vxF -f "$base/sources.lst" "$head/sources.lst" || true)"
   [ -n "$added" ] && [ "$(printf '%s\n' "$added" | wc -l)" = 1 ] \
     || fail 2 "record: the head's record must add exactly one source, the child's; it adds: ${added:-none}"
@@ -148,15 +183,6 @@ here: $(tr '\n' ' ' < "$WORK/changed.lst")"
   PARENT_FILE="${others#M }"
   grep -qxF "$PARENT_FILE" "$base/sources.lst" || fail 2 "record: the changed file $PARENT_FILE is not in the record"
   echo "parent file: $PARENT_FILE; child file: $CHILD_FILE"
-}
-
-refuse_ignored_headers() {  # <side>: no file git ignores may sit where the reader looks for headers
-  local root dir hit
-  root="$(cat "$WORK/$1/root")"
-  while IFS= read -r dir; do
-    hit="$(git -C "$root" status --porcelain --ignored=matching --untracked-files=all -- "$dir" | head -n 1)"
-    [ -z "$hit" ] || fail 2 "record: $1: an ignored file in the include directory $dir: $hit"
-  done < "$WORK/$1/incdirs.lst"
 }
 
 # Only after compare_records: the records are compared as the gate wrote them, so a header option
@@ -184,8 +210,6 @@ record_sides() {  # the record stage on both sides, then the mutant's
   record_top "$WORK/base" "$BASE_ROOT" "$TOP"
   record_top "$WORK/head" "$HEAD_ROOT" "$TOP"
   compare_records
-  refuse_ignored_headers base
-  refuse_ignored_headers head
   apply_header base
   apply_header head
   [ -z "$MUTANT" ] || record_mutant
@@ -193,8 +217,10 @@ record_sides() {  # the record stage on both sides, then the mutant's
 
 # ---- lint: the simulator's lint, with the row's parameters and images ---------------------------------
 
+# The lint also writes the preprocessor's dependency list, every file it read, into lint.d (see list_inputs).
 lint_side() {  # <side>: the lint must pass, and lint.codes keeps the warnings that count, without positions
-  local side="$WORK/$1" args=(--lint-only -Wall -Wno-fatal -Werror-USERERROR --top-module "$TOP") item
+  local side="$WORK/$1" item
+  local args=(--lint-only -Wall -Wno-fatal -Werror-USERERROR --top-module "$TOP" --MMD --Mdir "$side/lint.d")
   while IFS= read -r item; do args+=("-D$item"); done < "$side/defines.lst"
   while IFS= read -r item; do args+=("+incdir+$(source_path "$side" "$item")"); done < "$side/incdirs.lst"
   for item in "${PARAMS[@]}"; do args+=("-G$item"); done
@@ -212,13 +238,70 @@ refuse_new_lint() {  # a warning of LINT_CODES_RE the head has and the base does
   [ -z "$new" ] || fail 2 "lint: the head's lint says a net lost its driver or its reader: $new"
 }
 
+# ---- inputs: what the readers take from each checkout -----------------------------------------------
+
+# inputs.lst: "<sha256>  <path>" for every file of the dependency list, Verilator's own files left out.
+# Each must be a committed file of the side's checkout: an ignored, new or outside file never feeds a proof.
+list_inputs() {  # <side>
+  local side="$WORK/$1" root prefix file real files=()
+  read -r root < "$side/root"
+  prefix="$(cd "$(dirname "$(command -v verilator)")/.." && pwd -P)"
+  # One make rule, "<targets> : <dependencies>", which a long list continues with a backslash.
+  read -r -a files <<< "$(sed 's/\\$//' "$side"/lint.d/*__ver.d | tr '\n' ' ' | sed 's/^.* : //')"
+  : > "$side/inputs.lst"
+  for file in "${files[@]}"; do
+    real="$(realpath -e "$file")"
+    [[ $real != "$prefix"/* ]] || continue
+    [[ $real == "$root"/* && ${real#"$root"/} =~ $INPUT_NAME_RE ]] \
+      || fail 2 "inputs: $1: the readers read $file, which is not a plain path inside the checkout"
+    git -C "$(dirname "$real")" ls-files --error-unmatch -- "$(basename "$real")" > /dev/null 2>&1 \
+      || fail 2 "inputs: $1: the readers read ${real#"$root"/}, which is not committed (new, or ignored by git)"
+    printf '%s  %s\n' "$(sha256sum < "$real" | cut -d' ' -f1)" "${real#"$root"/}" >> "$side/inputs.lst"
+  done
+  echo "inputs: $1: $(grep -c . "$side/inputs.lst") files read, list sha256 $(sha256sum < "$side/inputs.lst" | cut -d' ' -f1)"
+}
+
+# sv-elab finds a header as the simulator does, in the including file's directory or an include directory,
+# but nothing shows which file it took: so no file git does not track may sit in any of those directories.
+refuse_loose_files() {  # <side>: the include directories, the row's header among them, and every read file's
+  local side="$WORK/$1" root dir path hit
+  read -r root < "$side/root"
+  {
+    cat "$side/incdirs.lst"
+    while read -r _ path; do [[ $path == */* ]] && echo "${path%/*}" || echo .; done < "$side/inputs.lst"
+  } | sort -u > "$side/directories.lst"
+  while IFS= read -r dir; do
+    hit="$(git -C "$root/$dir" status --porcelain --ignored=matching --untracked-files=all -- .)"
+    [ -z "$hit" ] || fail 2 "inputs: $1: a file git does not track where the readers look, $dir: ${hit%%$'\n'*}"
+  done < "$side/directories.lst"
+}
+
+refuse_unread_changes() {  # every changed file but the gate is one the head reads in this row
+  local kind path
+  while read -r kind path; do
+    [ "$path" != "$GATE" ] || continue
+    awk -v path="$path" '$2 == path { found = 1 } END { exit !found }' "$WORK/head/inputs.lst" \
+      || fail 2 "inputs: $path changed, but this row does not read it, so the proof would say nothing of it"
+  done < "$WORK/changed.lst"
+}
+
+check_inputs() {
+  local side
+  for side in base head; do
+    list_inputs "$side"
+    refuse_loose_files "$side"
+  done
+  refuse_unread_changes
+}
+
 # ---- identity: which untouched instances keep their netlist -----------------------------------------
 
 # instances.lst: the module of every instance in the top, as Yosys lists them. instance/<n>.il: what
 # Yosys writes for the n-th of them with everything below it, `hierarchy -top` on that module, after the
 # passes that drop source positions (of wires and cells, then of modules) and number internal names.
 # opt_clean drops dead logic and rebuilds the connection list, which write_rtlil -sort leaves in the
-# reader's order: that order can change behind a changed parent, the netlist being the same.
+# reader's order: that order can change behind a changed parent, the netlist being the same. The line
+# `autoidx N` is the process's name counter, not netlist, and is left out.
 write_instances() {  # <side>
   local side="$WORK/$1" module number=0
   yosys_in "$side" 3 "identity list" -p "read_rtlil netlist.il; tee -q -o instances.lst select -list-mod $TOP/c:* %M"
@@ -232,6 +315,7 @@ write_instances() {  # <side>
       >> "$side/instances.ys"
   done < "$side/instances.lst"
   yosys_in "$side" 3 "identity write" -s instances.ys
+  if [ "$number" -gt 0 ]; then sed -i '/^autoidx [0-9]*$/d' "$side"/instance/*.il; fi
 }
 
 instance_file() {  # <side> <module>: the file write_instances wrote for it, or nothing
@@ -256,18 +340,30 @@ match_instances() {  # <side>: matched.lst, the base's instances whose netlist t
   echo "identity: $1: $kept of $total untouched instances keep their netlist and stay black boxes"
 }
 
-# A move takes instances out of the top and adds one, the child's: any other new instance is refused,
-# even one with no output, which no port would show.
-check_new_instances() {  # <side>: the instances in the top that the base lacks are exactly the child's
+# A move takes instances out of the top and adds one, the child's; a change that keeps the design adds
+# none. Any other new instance is refused, even one with no output, which no port would show.
+check_new_instances() {  # <side>: the instances in the top that the base lacks
   local module="$CHILD\$$TOP.$INSTANCE" added
   added="$(grep -vxF -f "$WORK/base/instances.lst" "$WORK/$1/instances.lst" || true)"
-  [ "$added" = "$module" ] || fail 2 "identity: $1: the instances the head adds in $TOP must be $INSTANCE of \
+  if [ "$MOVE" = 1 ]; then
+    [ "$added" = "$module" ] || fail 2 "identity: $1: the instances the head adds in $TOP must be $INSTANCE of \
 $CHILD alone; it adds: $(tr '\n' ' ' <<< "${added:-none}")"
+  else
+    sort "$WORK/base/instances.lst" | cmp -s - <(sort "$WORK/$1/instances.lst") \
+      || fail 2 "identity: $1: a change that keeps the design keeps the instances of $TOP; it adds: ${added:-none}"
+  fi
 }
 
-elaborate_child_side() {  # <head or mutant>: elaboration and identity on a side that holds the child
+# The pairing joins the two sides' nets on an inout port of a black box and compares nothing there, and
+# the solver models no inout: one anywhere below the top, black boxes included, is not proven.
+refuse_inout() {  # <side>
+  yosys_in "$WORK/$1" 1 "inout ports" -p 'read_rtlil netlist.il; select -assert-none =*/i:* =*/o:* %i'
+}
+
+elaborate_head_side() {  # <head or mutant>: elaboration and identity on the side the change made
   write_reader_args "$WORK/$1" "${PARAMS[@]}"
   elaborate "$WORK/$1" "$WORK/head/images" "$TOP"
+  [ "$1" = mutant ] || refuse_inout "$1"
   write_instances "$1"
   check_new_instances "$1"
   match_instances "$1"
@@ -293,12 +389,13 @@ cd $TOP; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil sid
 
 # ---- map: the names the move changed ----------------------------------------------------------------
 
+# Rows are in scripts/proof_name_map.py's order, "<parent name> <path under the instance>", the reverse of
+# the design's prototype; the rename runs from the second column to the first. No map, no row: not a move.
 write_map_script() {  # check every row of the map and write the rename lines; anything else is refused
-  # Rows are in scripts/proof_name_map.py's order, "<parent name> <path under the instance>",
-  # the reverse of the design's prototype; the rename runs from the second column to the first.
   local line fields parent child where number=0
   declare -A seen=()
   : > "$WORK/map.ys"
+  [ "$MOVE" = 1 ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
     where="map: $MAP:$number"
@@ -319,24 +416,14 @@ write_map_script() {  # check every row of the map and write the rename lines; a
 }
 
 map_side() {  # <side>: the map on a head side; the hide line and the clean-up rebuild the aliases
-  yosys_in "$WORK/$1" 2 "map" -p "read_rtlil side.il; cd $TOP; script ../map.ys; \
-rename -hide w:$INSTANCE.*; opt_clean; cd ..; write_rtlil mapped.il"
+  local hide=""
+  [ "$MOVE" = 0 ] || hide="rename -hide w:$INSTANCE.*; "
+  yosys_in "$WORK/$1" 2 "map" -p "read_rtlil side.il; cd $TOP; script ../map.ys; ${hide}opt_clean; cd ..; \
+write_rtlil mapped.il"
   need_file "$WORK/$1/mapped.il" "map ($1)"
 }
 
-# ---- stubs, pairing, solve and verdict ------------------------------------------------------------
-
-write_stub() {  # <side> <netlist>: every module, the top included, as a port-only stub
-  yosys_in "$WORK/$1" 2 "stubs" -p "read_rtlil $2; blackbox; write_verilog -noattr -blackboxes stub.v"
-  need_file "$WORK/$1/stub.v" "stubs ($1)"
-}
-
-compare_stubs() {  # <side>: after the map, the ports of the top and of every black box are the same
-  [ -s "$WORK/base/stub.v" ] || write_stub base side.il
-  write_stub "$1" mapped.il
-  cmp -s "$WORK/base/stub.v" "$WORK/$1/stub.v" \
-    || fail 2 "stubs: $1: the ports of the top or of a black box differ from the base ($WORK/$1/stub.v)"
-}
+# ---- pairing, solve and verdict ------------------------------------------------------------------
 
 pair_sides() {  # <proof dir> <gold netlist> <gate netlist>: the two parents paired by Yosys
   mkdir -p "$WORK/$1"
@@ -404,11 +491,10 @@ run_control() {  # the mutant goes from elaboration to the solver with the head'
   (
     CONTROL_PREFIX="control: "
     cp "$WORK/head/images.f" "$WORK/mutant/"
-    elaborate_child_side mutant
+    elaborate_head_side mutant
     cmp -s "$WORK/head/matched.lst" "$WORK/mutant/matched.lst" || fail 2 "the mutant changes an untouched instance"
     side_netlist mutant
     map_side mutant
-    compare_stubs mutant
     pair_sides control base/side.il mutant/mapped.il
     solve control
   ) || status=$?
@@ -432,16 +518,16 @@ image_and_lint_sides() {  # the images of the row's configuration, bound on both
   refuse_new_lint
 }
 
-prove_sides() {  # elaboration, identity, netlist, map, stubs and pairing, then the solver both ways
+prove_sides() {  # elaboration, inout ports, identity, netlist, map and pairing, then the solver both ways
   write_reader_args "$WORK/base" "${PARAMS[@]}"
   elaborate "$WORK/base" "$WORK/base/images" "$TOP"
+  refuse_inout base
   write_instances base
-  elaborate_child_side head
+  elaborate_head_side head
   cp "$WORK/head/matched.lst" "$WORK/base/matched.lst"
   side_netlist base
   side_netlist head
   map_side head
-  compare_stubs head
   pair_sides proof base/side.il head/mapped.il
   pair_sides reverse head/mapped.il base/side.il
   solve_both
@@ -460,11 +546,12 @@ main() {
   make_work
   stage_tools
   read_commits
-  list_changes AM
+  list_changes "$CHANGES"
   refuse_vendor_strings "$GATE"
   record_sides
   write_map_script
   image_and_lint_sides
+  check_inputs
   prove_sides
   run_control
   print_claim
