@@ -699,7 +699,9 @@ _MILAN_DATAPATH_SOURCES = [
     # listed here because add_milan_datapath is the one place RTL sources are
     # registered, and the STAT window is meaningless without it)
     "hdl/common/eth_event_counter/KL_mac_rmon_events.sv",
-    "hdl/common/csr/milan_csr.sv", "hdl/milan/milan_datapath.sv",
+    "hdl/common/csr/milan_csr.sv",
+    # the GET_COUNTERS change arbiter, an instance inside milan_datapath
+    "hdl/milan/query/KL_ctr_change_arb.sv", "hdl/milan/milan_datapath.sv",
 ]
 
 

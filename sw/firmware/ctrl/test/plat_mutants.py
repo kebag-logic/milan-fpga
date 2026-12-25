@@ -923,7 +923,7 @@ def full_duplex_mutants(mutant: type) -> tuple:
 #: THE RATE FLOOR (ctrl_plat_phy.c, #1135): a 10/100 PHY's advertisement, register 4 alone, and its links.
 TO_ABILITY = "\t\tnext = phy->gigabit ? CTRL_PLAT_PHY_ADV_ABILITY : CTRL_PLAT_PHY_ADV_LOCAL;\n"
 GIGABIT = "\t\t\tphy->gigabit = (u & CTRL_PLAT_PHY_ESTAT_1000T_FULL) != 0u;\n"
-LOCAL_ALONE = "\t\tif (!phy->gigabit && stage == CTRL_PLAT_PHY_ADV_LOCAL) {\n"
+LOCAL_ALONE = "stage == CTRL_PLAT_PHY_ADV_LOCAL) {\n\t\t\tnext = CTRL_PLAT_PHY_ADV_CONTROL;\n"
 VERIFIED_ALONE = "\t\t\tif (v >= 0 && advertised(phy, u, 0u)) {\n"
 SET_ALONE = "\t\t} else if (!phy->gigabit) {\n\t\t\tnext = CTRL_PLAT_PHY_ADV_SET_LOCAL;\n"
 P12 = "PlatPhy.P12A10100PhyAdvertises100FullAlone"
@@ -935,9 +935,9 @@ L10 = "Phy.L10NoLinkBelow100MbsCarriesAReservation"
 def rate_floor_mutants(mutant: type) -> tuple:
     """THE RATE FLOOR (#1135), one defect a decision: a 10/100 PHY never written, with or without the extended
     capability (the round before the floor), taken as gigabit on 1000BASE-T half duplex alone, advertising nothing
-    below 1000 Mb/s, never verified, reading or writing register 9, read for THE PREFERENCE's fault, its forced mode
-    published, and THE FULL DUPLEX RULE left to the gigabit PHY, so a 10 Mb/s link a dropped write leaves is
-    published up and carries a reservation."""
+    below 1000 Mb/s, never verified, verified by an unread read-back, its agreed mode missed by THE REASON, reading or
+    writing register 9, read for THE PREFERENCE's fault, its forced mode published, and THE FULL DUPLEX RULE left to
+    the gigabit PHY, so a 10 Mb/s link a dropped write leaves is published up and carries a reservation."""
     m = mutant
     return (
         m("plat-phy-mii-unwritten", PHY, TO_ABILITY, TO_ABILITY.replace(": CTRL_PLAT_PHY_ADV_LOCAL;", ": next;"),
@@ -952,7 +952,15 @@ def rate_floor_mutants(mutant: type) -> tuple:
           also=(("platboot1", P43, "P43 the sweep publishes 100BASE-TX full duplex up"),)),
         m("plat-phy-10-100-unverified", PHY, VERIFIED_ALONE, "\t\t\tif (v >= 0 && false) {\n", "platboot1", P12,
           "P12 the advertisement verified"),
-        m("plat-phy-10-100-reads-register-9", PHY, LOCAL_ALONE, "\t\tif (false) {\n", "platboot1", P12,
+        m("plat-phy-10-100-unread-check-verified", PHY, VERIFIED_ALONE,
+          "\t\t\tif (v < 0 || advertised(phy, u, 0u)) {\n", "platboot1",
+          "PlatPhy.P16AnUnacknowledgedReadWritesNothing",
+          "P16 a 10/100 PHY's read-back unacknowledged verifies nothing"),
+        m("plat-phy-reason-misses-the-10-100-mode", PHY, "if (!gig && (pages & below(phy)) == 0u) {",
+          "if (!gig && (phy->bus.mac_100 == 0u || (pages & below(phy)) == 0u)) {", "platboot1", P34,
+          "P34 a 10/100 PHY, 100BASE-TX full duplex in both pages"),
+        m("plat-phy-10-100-reads-register-9", PHY, LOCAL_ALONE, LOCAL_ALONE.replace("ADV_CONTROL", "ADV_GIG"),
+          "platboot1", P12,
           "P12 register 4 read, written and read back, register 0 restarted, PHYSR, and no ability read",
           also=(("platboot1", P43, "P43 register 9 is never written, and without the extended capability"),)),
         m("plat-phy-10-100-writes-register-9", PHY, SET_ALONE, "\t\t} else if (false) {\n\t\t\tnext = 0u;\n",

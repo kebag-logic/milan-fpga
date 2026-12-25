@@ -48,7 +48,8 @@
 //       written and restarted once
 //   P15 an advertisement that does not read back stays owed, written again
 //       and negotiation restarted each poll, until it reads back
-//   P16 a read the advertisement needs unacknowledged writes nothing; the
+//   P16 a read the advertisement needs unacknowledged writes nothing, and a
+//       read-back unacknowledged verifies nothing, a 10/100 PHY's as well; the
 //       next poll retries
 //   P17 the abilities in force are the verified advertisement: with
 //       register 4's writes dropped through a try, at boot and after a loss,
@@ -127,7 +128,8 @@
 //   P34 THE REASON is DOWN where negotiation agreed and the link is not up
 //       yet: 100BASE-TX full duplex in both pages (Annex 28B.3), or
 //       1000BASE-T with both receivers OK (40.5.1.1, register 10 bits 13
-//       and 12); TRAINING only while a receiver is not OK
+//       and 12); TRAINING only while a receiver is not OK; on a 10/100 PHY,
+//       100BASE-TX full duplex in both pages at any MAC speed (THE RATE FLOOR)
 //   P35 THE FULL DUPLEX RULE (#1032; IEEE 802.1BA, IEEE 802.1AS-2020 clause
 //       11's full-duplex point-to-point link): the advertisement names full
 //       duplex alone, so a half-duplex link can only follow a write the PHY
@@ -828,6 +830,25 @@ TEST_F(PlatPhy, P16AnUnacknowledgedReadWritesNothing) {
         EXPECT_EQ(writes_since(again).size(), 2u)
             << "P16 a read-back unacknowledged leaves the advertisement owed: register " << reg;
     }
+    // a 10/100 PHY's one read-back, register 4's (THE RATE FLOOR), unacknowledged
+    peer.gigabit(7u);
+    peer.regs[1] = 0x002cu;
+    arm_again();
+    for (unsigned k = 0; k < 64u && !(peer.frames.back().write && peer.frames.back().reg == 0u); ++k) (void)call(now);
+    ASSERT_EQ(phy.stage, CTRL_PLAT_PHY_ADV_CHECK_LOCAL) << "the next frame reads register 4 back";
+    peer.nak = 4u;
+    (void)call(now);
+    peer.nak = 32u;
+    (void)poll(now);
+    EXPECT_NE(phy.adv & CTRL_PLAT_PHY_ADV_OWED, 0u) << "P16 a 10/100 PHY's read-back unacknowledged verifies nothing";
+    const std::size_t again = peer.frames.size();
+    next();
+    const std::vector<phy_peer::Frame> writes = writes_since(again);
+    ASSERT_EQ(writes.size(), 1u) << "P16 the next poll writes a 10/100 PHY's register 4 again, and restarts nothing";
+    EXPECT_EQ(writes[0].reg, 4u) << "P16 the next poll writes a 10/100 PHY's register 4 again";
+    EXPECT_EQ(writes[0].value, 0x0101u) << "P16 with 100BASE-TX full duplex alone";
+    EXPECT_EQ(phy.adv, 0u) << "P16 and its read-back, acknowledged, verifies it";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
 // P17's oracle: after a repair, the registers, the verification and the abilities in force (phy_peer.hpp
@@ -1564,6 +1585,25 @@ TEST_F(PlatPhy, P34TheReasonIsDownWhereNegotiationAgreed) {
         dump(*this);
         EXPECT_STREQ(ctrl_plat_phy_reason(&phy), c.why) << c.what;
     }
+    // a 10/100 PHY on a MAC that runs at 1000 Mb/s alone: 100BASE-TX full duplex is its advertisement's mode too
+    // (THE RATE FLOOR), so the partner's page decides between agreed and no mode in common
+    peer.gigabit(7u);
+    peer.regs[1] = 0x002cu;
+    peer.regs[9] = 0x0000u;
+    peer.regs[10] = 0x0000u;
+    arm(kBus);
+    (void)poll(now);
+    ASSERT_EQ(peer.word, kFull100) << "the 10/100 PHY's link";
+    ASSERT_EQ(peer.regs[4], 0x0101u) << "the 10/100 PHY's advertisement";
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    ASSERT_EQ(peer.word, 0u) << "the loss published";
+    dump(*this);
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "DOWN") << "P34 a 10/100 PHY, 100BASE-TX full duplex in both pages";
+    peer.regs[5] = 0x0041u;
+    dump(*this);
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "NOCOMMON") << "P34 a 10/100 PHY, the partner at 10 Mb/s alone";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
