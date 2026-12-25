@@ -51,8 +51,8 @@
 #                        milan_dp_mclk 3600 s, milan_dp 4800 s, the
 #                        scheduled milan_dp_gptp 6900 s, media_phase
 #                        1400 s, reboot_ctrl, input_loopback and
-#                        input_loopback_dp 300 s, and chi and
-#                        ctr_change_arb 240 s
+#                        input_loopback_dp 300 s, and chi,
+#                        ctr_change_arb and counter_query 240 s
 #                        (suite_timeout below).
 #                        See docs/testing/TESTING.md for the physical timer floor.
 #   SUITE_SWEEP_LOCK     lock file path. Defaults to one per repo root, which
@@ -295,6 +295,7 @@ suite_timeout() {
   case "$1" in
     capture_coherence) printf '%s\n' "${SUITE_TIMEOUT:-2400}" ;;
     chi)               printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
+    counter_query)     printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     ctr_change_arb)    printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\n' "${SUITE_TIMEOUT:-300}" ;;

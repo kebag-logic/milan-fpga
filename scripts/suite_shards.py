@@ -94,6 +94,7 @@ SUITE_SECONDS = {
     "clkvalid": 18,
     "cls": 6,
     "controller_rate": 9,
+    "counter_query": 240,
     "crf_rx": 832,
     "crf_tx": 6,
     "csr": 329,
@@ -147,8 +148,8 @@ SUITE_SECONDS = {
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of the module docstring's new-suite steps).
-PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "ctr_change_arb", "input_loopback", "input_loopback_dp",
-                                                "reboot_ctrl"})
+PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "counter_query", "ctr_change_arb", "input_loopback",
+                                                "input_loopback_dp", "reboot_ctrl"})
 
 #: Seconds of each worker's job outside its suite windows in the same dev run: checkout, the Verilator cache, tsn-gen
 #: on worker 1, Yosys and sv2v on worker 3, the ownership step and the sweep's preflight self-tests, then the tally.

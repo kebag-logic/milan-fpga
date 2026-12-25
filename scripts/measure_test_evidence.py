@@ -670,6 +670,7 @@ def runner_contract(text: str) -> list[str]:
   case "$1" in
     capture_coherence) printf '%s\\n' "${SUITE_TIMEOUT:-2400}" ;;
     chi)               printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
+    counter_query)     printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     ctr_change_arb)    printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
