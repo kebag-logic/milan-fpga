@@ -54,7 +54,7 @@ tree, the plant the processor's own d3_mutants.py VOLATILE arms make, and the
 leg is rebuilt against the copy (PP_DIR). Each is caught by its own
 [VOLATILE] check.
 
-Nineteen more guard the [MAPREC] seam checks, which put one stimulus on one
+Twenty-nine more guard the [MAPREC] seam checks, which put one stimulus on one
 clock of the record engine before the engine moves out of milan_datapath.
 Four delete a reset term that matters only when a reset lands inside the map
 restore: the walk's edit and record requests, its hold of the edit face and
@@ -71,6 +71,15 @@ the alarm and the pend one clock late together, the alarm dropped on every
 tick, the ticks stopped by the alarm, a millisecond restarted by a write
 error, and a failure that rolls the maps back. The last drops an output
 change on the clock the third failure gives the input record up.
+
+Five more test the state an aimed edge leaves: the done and the give-up
+keep their record dirty on another record's change, a boot with nothing to
+restore or a reset's first clock gives the walk the edit face, and the
+give-up drops a change that names its own record. Two test a change
+against the input record's bit instead of the record in hand, at the done
+and at the give-up, which only an aim at the output record shows. Three
+move the writer's own bound: its expiry wins over a done on the deadline
+clock, it fires a millisecond early, or it no longer abandons the write.
 
 A seam row is caught only when the leg fails EXACTLY the checks
 dynmap_seam_failures.py lists for it, each as often as listed, with the
@@ -150,7 +159,8 @@ LEGS = {
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure, scan  # noqa: E402
 import mutant_stage  # noqa: E402
-from dynmap_seam_failures import SEAM_COLLATERAL, SEAM_FAILURES, SEAM_TAGS  # noqa: E402
+from dynmap_seam_collateral import SEAM_COLLATERAL  # noqa: E402
+from dynmap_seam_failures import SEAM_FAILURES, SEAM_TAGS  # noqa: E402
 
 #: at most two mutant elaborations at once, whatever --jobs says: a build is
 #: the larger share of a mutant's memory and of its CPU
@@ -260,6 +270,32 @@ SEAM_FSM = "  always_ff @(posedge axis_clk or negedge axis_resetn) begin : amr_f
 SEAM_RESTORED = ("              amr_own_r     <= 1'b0;\n"
                  "              amr_rs_hold_r <= 1'b0;\n"
                  "              amr_st_r      <= AS_SVC;\n")
+#: the writer's wait for a record write's done, its expiry and the walk's
+#: event that restarts the wait count
+SEAM_PROGRESS = "  wire amr_prog_w = mrec_gnt_w || mrec_done_w || mrec_err_w\n"
+SEAM_WWAIT = ("          if (mrec_done_w) begin\n"
+              "            //! the backend holds the record from this done (D3 7.1); an\n"
+              "            //! untainted write clears it, a change on this edge wins\n"
+              + SEAM_DONE +
+              "            amr_r_r  <= (32'(amr_r_r) >= AMR_NR_C - 1) ? '0 : amr_r_r + AMR_RW_C'(1);\n"
+              "            amr_st_r <= AS_SVC;\n"
+              "          end else if (mrec_err_w || amr_expire_w) begin\n"
+              "            amr_abort_r <= amr_expire_w;\n"
+              "            amr_st_r    <= AS_WBACK;\n"
+              "          end\n"
+              "        end\n"
+              "        AS_WBACK: begin\n")
+#: the same state with its expiry tested before its done
+SEAM_WWAIT_EXPIRY_FIRST = ("          if (mrec_err_w || amr_expire_w) begin\n"
+                           "            amr_abort_r <= amr_expire_w;\n"
+                           "            amr_st_r    <= AS_WBACK;\n"
+                           "          end else if (mrec_done_w) begin\n"
+                           + SEAM_DONE +
+                           "            amr_r_r  <= (32'(amr_r_r) >= AMR_NR_C - 1) ? '0 : amr_r_r + AMR_RW_C'(1);\n"
+                           "            amr_st_r <= AS_SVC;\n"
+                           "          end\n"
+                           "        end\n"
+                           "        AS_WBACK: begin\n")
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
 #  or a tuple of checks that must all fail)
@@ -602,6 +638,30 @@ MUTATIONS = [
                  "    else              amr_first_r <= 1'b0;\n" + SEAM_FSM),
       ("        AS_BOOT: begin\n", "        AS_BOOT: begin\n          amr_own_r <= amr_first_r;\n")],
      "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face"),
+    # ---- the seam checks, P0c gaps: the output record's own outcome, and the writer's expiry
+    ("dynmap", "the done tests an input change, not the record in hand",
+     [(SEAM_DONE, SEAM_DONE.replace("!amr_set_r_w", "!amr_set_w[0]"))],
+     "[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty"),
+    ("dynmap", "the give-up tests an input change, not the record in hand",
+     [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace("!amr_set_r_w", "!amr_set_w[0]"))],
+     "[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four times"),
+    ("dynmap", "the writer's expiry wins over a done on the deadline clock",
+     [(SEAM_WWAIT, SEAM_WWAIT_EXPIRY_FIRST),
+      (SEAM_PROGRESS, SEAM_PROGRESS.replace(" || mrec_done_w", ""))],
+     "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress"),
+    ("dynmap", "the writer's wait expires a millisecond early",
+     [(SEAM_WAIT, "(amr_rs_w ? (32'(amr_wd_r) > AMR_RS_TMO_MS_P) : (32'(amr_wd_r) >= AMR_MEM_TMO_MS_P))")],
+     "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress"),
+    ("dynmap", "the writer's expiry does not abandon the write",
+     [(SEAM_WWAIT, SEAM_WWAIT.replace("            amr_abort_r <= amr_expire_w;\n"
+                                      "            amr_st_r    <= AS_WBACK;\n"
+                                      "          end\n"
+                                      "        end\n",
+                                      "            amr_abort_r <= 1'b0;\n"
+                                      "            amr_st_r    <= AS_WBACK;\n"
+                                      "          end\n"
+                                      "        end\n"))],
+     "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry"),
 ]
 
 

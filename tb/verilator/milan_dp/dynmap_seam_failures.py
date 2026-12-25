@@ -12,7 +12,8 @@ how each seam check is shown to fail for its own reason, not for
 collateral damage.
 
 Any other row whose plant also breaks seam checks lists exactly those in
-SEAM_COLLATERAL; its other failures stay its own rule's business. A row
+SEAM_COLLATERAL (dynmap_seam_collateral.py, kept apart so neither table
+outgrows a module); its other failures stay its own rule's business. A row
 whose run fails a seam check that neither table lists for it is refused,
 so no seam failure goes unlisted, and none can vanish unseen.
 
@@ -35,11 +36,15 @@ SEAM_TAGS = (
     "[MAPREC] expiry at the last beat",
     "[MAPREC] failing writes, clock by clock",
     "[MAPREC] a change on the give-up clock",
+    "[MAPREC] edit at the output record's write completion",
+    "[MAPREC] a change on the output record's give-up clock",
+    "[MAPREC] expiry at the record's last byte",
+    "[MAPREC] three writes ended by expiry",
 )
 
 #: each seam row's name in MUTATIONS, and every check its leg must fail
 SEAM_FAILURES: dict[str, tuple[str, ...]] = {
-    # row 15, 143 failure(s)
+    # row 15, 186 failure(s)
     "the restore refuses every framed record": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -58,12 +63,49 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "(premise)",
         "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
         "[MAPREC] a change on the give-up clock: the third attempt's write held (premise)",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the aimed try writes the output "
+        "record three times, none after the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the change landed on the clock "
+        "the output record was given up (premise)",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the third attempt's write held "
+        "(premise)",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four "
+        "times, the last after the give-up",
+        "[MAPREC] a change on the output record's give-up clock: the change landed on the clock the output record "
+        "was given up (premise)",
+        "[MAPREC] a change on the output record's give-up clock: the changed record holds its new list and no "
+        "record is dirty",
+        "[MAPREC] a change on the output record's give-up clock: the third attempt's write held (premise)",
         "[MAPREC] conflicting keys, input: SPO 0: number_of_mappings",
         "[MAPREC] conflicting keys, input: SPO 0: the mappings are the expected list",
         "[MAPREC] conflicting keys, input: capture RAM keys 0..7 hold the output list",
         "[MAPREC] conflicting keys, output: SPI 0: number_of_mappings",
         "[MAPREC] conflicting keys, output: SPI 0: the mappings are the expected list",
         "[MAPREC] conflicting keys, output: render RAM keys 2..9 hold the input list",
+        "[MAPREC] edit at the output record's write completion, an input change: every output write held on its "
+        "last byte (premise)",
+        "[MAPREC] edit at the output record's write completion, an input change: every try writes the output "
+        "record once, until no record is dirty",
+        "[MAPREC] edit at the output record's write completion, an input change: that clock's edge leaves the "
+        "input record dirty, and no other",
+        "[MAPREC] edit at the output record's write completion, an input change: the change landed on the clock "
+        "the output record's write completed (premise)",
+        "[MAPREC] edit at the output record's write completion, an input change: the window ends on its lists "
+        "after every try",
+        "[MAPREC] edit at the output record's write completion: every output write held on its last byte "
+        "(premise)",
+        "[MAPREC] edit at the output record's write completion: every try writes the output record twice, for the "
+        "REMOVE and the ADD",
+        "[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty, "
+        "and no other",
+        "[MAPREC] edit at the output record's write completion: the change landed on the clock the output "
+        "record's write completed (premise)",
         "[MAPREC] edit at write completion, an output change: every input write held on its last byte (premise)",
         "[MAPREC] edit at write completion, an output change: every try writes the input record once, until no "
         "record is dirty",
@@ -90,6 +132,30 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] expiry at the last beat, on the deadline clock: SPO 0: the mappings are the expected list",
         "[MAPREC] expiry at the last beat, on the deadline clock: capture RAM keys 0..7 hold the output list",
         "[MAPREC] expiry at the last beat, on the deadline clock: render RAM keys 2..9 hold the input list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPO 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: capture RAM keys 0..7 hold the output "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: render RAM keys 2..9 hold the input "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
+        "write of the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: the mappings are the expected list",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPO 0: the mappings are the expected list",
+        "[MAPREC] expiry at the record's last byte, one clock late: capture RAM keys 0..7 hold the output list",
+        "[MAPREC] expiry at the record's last byte, one clock late: render RAM keys 2..9 hold the input list",
+        "[MAPREC] expiry at the record's last byte, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and the done reached it on the next clock",
+        "[MAPREC] expiry at the record's last byte, one clock late: the record is written again 500 ms or more "
+        "after the deadline clock, with the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte: the done reached the engine on the clock its 1,000 ms wait "
+        "expired (premise)",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: number_of_mappings",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: the mappings are the expected "
         "list",
@@ -204,6 +270,15 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] taint: REMOVE the second while the record is written SUCCESS",
         "[MAPREC] taint: the second change landed after the latch",
         "[MAPREC] taint: the window ends on the final list",
+        "[MAPREC] three writes ended by expiry, after the third: SPI 0: number_of_mappings",
+        "[MAPREC] three writes ended by expiry, after the third: SPI 0: the mappings are the expected list",
+        "[MAPREC] three writes ended by expiry, after the third: SPO 0: number_of_mappings",
+        "[MAPREC] three writes ended by expiry, after the third: SPO 0: the mappings are the expected list",
+        "[MAPREC] three writes ended by expiry, after the third: capture RAM keys 0..7 hold the output list",
+        "[MAPREC] three writes ended by expiry, after the third: render RAM keys 2..9 hold the input list",
+        "[MAPREC] three writes ended by expiry: REMOVE one SPI 0 mapping SUCCESS (premise)",
+        "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
+        "fourth",
         "[MAPREC] torn input record: SPO 0: number_of_mappings",
         "[MAPREC] torn input record: SPO 0: the mappings are the expected list",
         "[MAPREC] torn input record: capture RAM keys 0..7 hold the output list",
@@ -221,7 +296,7 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] wrong layout, output: SPI 0: the mappings are the expected list",
         "[MAPREC] wrong layout, output: render RAM keys 2..9 hold the input list",
     ),
-    # row 25, 12 failure(s)
+    # row 25, 13 failure(s)
     "a restore write counts as a change": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -240,10 +315,14 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] saved: the restore itself writes no record",
         "[MAPREC] saved: the write waited out the 500 ms first-dirty window",
         "[MAPREC] silent memory, late answer: a later change reaches the window",
+        "[MAPREC] three writes ended by expiry: no abandoned write's done reached the engine",
         "[VOLATILE] premise: the cut lands inside the processor's debounce: the window still holds the saved set",
     ),
-    # row 26, 7 failure(s)
+    # row 26, 9 failure(s)
     "a change after the latch does not taint the write": (
+        "[MAPREC] edit at the output record's write completion: every try writes the output record twice, for the "
+        "REMOVE and the ADD",
+        "[MAPREC] edit at the output record's write completion: the window ends on its lists after every try",
         "[MAPREC] edit at write completion: every try writes the input record twice, for the REMOVE and the ADD",
         "[MAPREC] edit at write completion: the window ends on the saved list after every try",
         "[MAPREC] taint, after the power cycle: SPI 0: number_of_mappings",
@@ -252,7 +331,7 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] taint: the second change landed after the latch",
         "[MAPREC] taint: the window ends on the final list",
     ),
-    # row 27, 6 failure(s)
+    # row 27, 11 failure(s)
     "a fourth attempt follows the third failure": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -260,12 +339,22 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "and raises the alarm",
         "[MAPREC] a change on the give-up clock: the aimed try writes the input record three times, none after "
         "the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the aimed try writes the output "
+        "record three times, none after the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
         "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
         "[MAPREC] failing writes: three attempts, then no more",
+        "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
+        "fourth",
     ),
-    # row 28, 11 failure(s)
+    # row 28, 23 failure(s)
     "no backoff between attempts": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -284,19 +373,47 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "(premise)",
         "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
         "[MAPREC] a change on the give-up clock: the third attempt's write held (premise)",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the aimed try writes the output "
+        "record three times, none after the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the change landed on the clock "
+        "the output record was given up (premise)",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the third attempt's write held "
+        "(premise)",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four "
+        "times, the last after the give-up",
+        "[MAPREC] a change on the output record's give-up clock: the change landed on the clock the output record "
+        "was given up (premise)",
+        "[MAPREC] a change on the output record's give-up clock: the changed record holds its new list and no "
+        "record is dirty",
+        "[MAPREC] a change on the output record's give-up clock: the third attempt's write held (premise)",
+        "[MAPREC] expiry at the record's last byte, one clock late: the record is written again 500 ms or more "
+        "after the deadline clock, with the new list and no alarm",
         "[MAPREC] failing writes: the attempts are at least 500 ms apart",
+        "[MAPREC] three writes ended by expiry: each next attempt 500 ms or more after the last expiry",
     ),
-    # row 29, 6 failure(s)
+    # row 29, 9 failure(s)
     "the last failed attempt raises no alarm": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
         "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
         "and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
         "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
         "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
         "[MAPREC] failing writes: PP_STAT[4], the alarm, is raised",
+        "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
+        "fourth",
     ),
     # row 67, 18 failure(s)
     "the walk's edit request survives a reset": (
@@ -328,7 +445,7 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] reset inside the restore, the input record's ADD requested: render RAM keys 2..9 hold the input "
         "list",
     ),
-    # row 68, 58 failure(s)
+    # row 68, 101 failure(s)
     "the walk's record request survives a reset": (
         "[BOOT] PP_STAT the restore walk sequenced (done 1, CLOSED 0)",
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
@@ -348,6 +465,43 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "(premise)",
         "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
         "[MAPREC] a change on the give-up clock: the third attempt's write held (premise)",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the aimed try writes the output "
+        "record three times, none after the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the change landed on the clock "
+        "the output record was given up (premise)",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the third attempt's write held "
+        "(premise)",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four "
+        "times, the last after the give-up",
+        "[MAPREC] a change on the output record's give-up clock: the change landed on the clock the output record "
+        "was given up (premise)",
+        "[MAPREC] a change on the output record's give-up clock: the changed record holds its new list and no "
+        "record is dirty",
+        "[MAPREC] a change on the output record's give-up clock: the third attempt's write held (premise)",
+        "[MAPREC] edit at the output record's write completion, an input change: every output write held on its "
+        "last byte (premise)",
+        "[MAPREC] edit at the output record's write completion, an input change: every try writes the output "
+        "record once, until no record is dirty",
+        "[MAPREC] edit at the output record's write completion, an input change: that clock's edge leaves the "
+        "input record dirty, and no other",
+        "[MAPREC] edit at the output record's write completion, an input change: the change landed on the clock "
+        "the output record's write completed (premise)",
+        "[MAPREC] edit at the output record's write completion, an input change: the window ends on its lists "
+        "after every try",
+        "[MAPREC] edit at the output record's write completion: every output write held on its last byte "
+        "(premise)",
+        "[MAPREC] edit at the output record's write completion: every try writes the output record twice, for the "
+        "REMOVE and the ADD",
+        "[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty, "
+        "and no other",
+        "[MAPREC] edit at the output record's write completion: the change landed on the clock the output "
+        "record's write completed (premise)",
         "[MAPREC] edit at write completion, an output change: every input write held on its last byte (premise)",
         "[MAPREC] edit at write completion, an output change: every try writes the input record once, until no "
         "record is dirty",
@@ -373,6 +527,30 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "the byte reached the engine on the next clock",
         "[MAPREC] expiry at the last beat: its first byte reached the engine on the clock its 20 ms wait expired "
         "(premise)",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: SPO 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: capture RAM keys 0..7 hold the output "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: render RAM keys 2..9 hold the input "
+        "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
+        "write of the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: the mappings are the expected list",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the record's last byte, one clock late: SPO 0: the mappings are the expected list",
+        "[MAPREC] expiry at the record's last byte, one clock late: capture RAM keys 0..7 hold the output list",
+        "[MAPREC] expiry at the record's last byte, one clock late: render RAM keys 2..9 hold the input list",
+        "[MAPREC] expiry at the record's last byte, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and the done reached it on the next clock",
+        "[MAPREC] expiry at the record's last byte, one clock late: the record is written again 500 ms or more "
+        "after the deadline clock, with the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte: the done reached the engine on the clock its 1,000 ms wait "
+        "expired (premise)",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: number_of_mappings",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: the mappings are the expected "
         "list",
@@ -403,6 +581,15 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "hold the input list",
         "[MAPREC] reset inside the restore, then a boot with no map restore: the walk reached that point "
         "(premise)",
+        "[MAPREC] three writes ended by expiry, after the third: SPI 0: number_of_mappings",
+        "[MAPREC] three writes ended by expiry, after the third: SPI 0: the mappings are the expected list",
+        "[MAPREC] three writes ended by expiry, after the third: SPO 0: number_of_mappings",
+        "[MAPREC] three writes ended by expiry, after the third: SPO 0: the mappings are the expected list",
+        "[MAPREC] three writes ended by expiry, after the third: capture RAM keys 0..7 hold the output list",
+        "[MAPREC] three writes ended by expiry, after the third: render RAM keys 2..9 hold the input list",
+        "[MAPREC] three writes ended by expiry: REMOVE one SPI 0 mapping SUCCESS (premise)",
+        "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
+        "fourth",
         "[VOLATILE] premise: AECP_STAT0 reads the lock held",
         "[VOLATILE] premise: B's change notifies A, the registered controller",
         "[VOLATILE] premise: GET_CONTROL reads IDENTIFY 255",
@@ -426,8 +613,13 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input "
         "store",
     ),
-    # row 71, 3 failure(s)
+    # row 71, 6 failure(s)
     "the done clears a record that a change names on its clock": (
+        "[MAPREC] edit at the output record's write completion: every try writes the output record twice, for the "
+        "REMOVE and the ADD",
+        "[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty, "
+        "and no other",
+        "[MAPREC] edit at the output record's write completion: the window ends on its lists after every try",
         "[MAPREC] edit at write completion: every try writes the input record twice, for the REMOVE and the ADD",
         "[MAPREC] edit at write completion: that clock's edge leaves the input record dirty, and no other",
         "[MAPREC] edit at write completion: the window ends on the saved list after every try",
@@ -442,7 +634,7 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] expiry at the last beat, on the deadline clock: capture RAM keys 0..7 hold the output list",
         "[MAPREC] expiry at the last beat, on the deadline clock: render RAM keys 2..9 hold the input list",
     ),
-    # row 73, 9 failure(s)
+    # row 73, 12 failure(s)
     "the restore's wait expires a millisecond early": (
         "[MAPREC] expiry at the last beat, on the deadline clock: PP_STAT fail 0",
         "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings",
@@ -455,6 +647,12 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "the byte reached the engine on the next clock",
         "[MAPREC] expiry at the last beat: its first byte reached the engine on the clock its 20 ms wait expired "
         "(premise)",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
+        "write of the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and the done reached it on the next clock",
+        "[MAPREC] expiry at the record's last byte: the done reached the engine on the clock its 1,000 ms wait "
+        "expired (premise)",
     ),
     # row 74, 8 failure(s)
     "the restore's wait expires a millisecond late": (
@@ -473,12 +671,16 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] failing writes, clock by clock: the reboot controller's tick is the writer's millisecond on "
         "every clock",
     ),
-    # row 76, 4 failure(s)
+    # row 76, 6 failure(s)
     "the alarm reaches the backend one clock late": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
         "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
         "and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
         "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
@@ -493,11 +695,15 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
     "a write error restarts the millisecond": (
         "[MAPREC] failing writes, clock by clock: one tick every millisecond to the end, never moved by a failure",
     ),
-    # row 79, 9 failure(s)
+    # row 79, 17 failure(s)
     "a failed write rolls the maps back": (
         "[MAPREC] a change on the give-up clock, an input change: the changed record holds its new list and no "
         "record is dirty",
         "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock: the changed record holds its new list and no "
+        "record is dirty",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: number_of_mappings",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: the mappings are the expected "
         "list",
@@ -509,21 +715,35 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] failing writes, clock by clock, after the third failure: render RAM keys 2..9 hold the input "
         "list",
         "[MAPREC] failing writes, clock by clock: the maps hold the REMOVE through the three failures",
+        "[MAPREC] three writes ended by expiry, after the third: SPI 0: number_of_mappings",
+        "[MAPREC] three writes ended by expiry, after the third: SPI 0: the mappings are the expected list",
+        "[MAPREC] three writes ended by expiry, after the third: SPO 0: number_of_mappings",
+        "[MAPREC] three writes ended by expiry, after the third: SPO 0: the mappings are the expected list",
+        "[MAPREC] three writes ended by expiry, after the third: capture RAM keys 0..7 hold the output list",
+        "[MAPREC] three writes ended by expiry, after the third: render RAM keys 2..9 hold the input list",
     ),
-    # row 80, 2 failure(s)
+    # row 80, 4 failure(s)
     "the done drops another record's change on its clock": (
+        "[MAPREC] edit at the output record's write completion, an input change: that clock's edge leaves the "
+        "input record dirty, and no other",
+        "[MAPREC] edit at the output record's write completion, an input change: the window ends on its lists "
+        "after every try",
         "[MAPREC] edit at write completion, an output change: that clock's edge leaves the output record dirty, "
         "and no other",
         "[MAPREC] edit at write completion, an output change: the window ends on both new lists, the pend fallen, "
         "after every try",
     ),
-    # row 81, 2 failure(s)
+    # row 81, 4 failure(s)
     "the give-up drops another record's change on its clock": (
         "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
         "and raises the alarm",
         "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
     ),
-    # row 82, 10 failure(s)
+    # row 82, 11 failure(s)
     "a completed restore marks the output record dirty": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -540,14 +760,19 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] reset inside the restore, the output record's request, not yet granted: no record is dirty, "
         "pending or written, and the window keeps its bytes",
         "[MAPREC] saved: the write waited out the 500 ms first-dirty window",
+        "[MAPREC] three writes ended by expiry: no abandoned write's done reached the engine",
         "[VOLATILE] premise: the cut lands inside the processor's debounce: the window still holds the saved set",
     ),
-    # row 83, 3 failure(s)
+    # row 83, 5 failure(s)
     "the alarm and the pend reach the backend one clock late together": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
         "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
         "and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
     ),
@@ -556,29 +781,41 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
     ),
-    # row 85, 1 failure(s)
+    # row 85, 2 failure(s)
     "the ticks stop once the alarm is up": (
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
         "[MAPREC] failing writes, clock by clock: one tick every millisecond to the end, never moved by a failure",
     ),
-    # row 86, 2 failure(s)
+    # row 86, 4 failure(s)
     "the done keeps its record dirty on another record's change": (
+        "[MAPREC] edit at the output record's write completion, an input change: every try writes the output "
+        "record once, until no record is dirty",
+        "[MAPREC] edit at the output record's write completion, an input change: that clock's edge leaves the "
+        "input record dirty, and no other",
         "[MAPREC] edit at write completion, an output change: every try writes the input record once, until no "
         "record is dirty",
         "[MAPREC] edit at write completion, an output change: that clock's edge leaves the output record dirty, "
         "and no other",
     ),
-    # row 87, 2 failure(s)
+    # row 87, 5 failure(s)
     "the give-up keeps its record dirty on another record's change": (
         "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
         "and raises the alarm",
         "[MAPREC] a change on the give-up clock: the aimed try writes the input record three times, none after "
         "the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the aimed try writes the output "
+        "record three times, none after the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
     ),
     # row 88, 1 failure(s)
     "a boot with nothing to restore takes the edit face for a clock": (
         "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face",
     ),
-    # row 89, 3 failure(s)
+    # row 89, 6 failure(s)
     "the give-up drops a change that names its own record": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -586,370 +823,63 @@ SEAM_FAILURES: dict[str, tuple[str, ...]] = {
         "times, the last after the give-up",
         "[MAPREC] a change on the give-up clock, an input change: the changed record holds its new list and no "
         "record is dirty",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
+        "dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four "
+        "times, the last after the give-up",
+        "[MAPREC] a change on the output record's give-up clock: the changed record holds its new list and no "
+        "record is dirty",
     ),
     # row 90, 1 failure(s)
     "a reset gives the walk the edit face for its first clock": (
         "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face",
     ),
-}
-
-#: each other row whose plant also breaks seam checks, and exactly those
-#: seam checks: its other failures are its own rule's business
-SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
-    # row 1, 9 of its 175 failure(s)
-    "an empty reset: the power-on image holds no mapping": (
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, one clock late: render RAM keys 2..9 hold the input list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: the walk reached that point "
-        "(premise)",
-        "[MAPREC] reset inside the restore, then a boot with no map restore: a controller's REMOVE is SUCCESS and "
-        "empties its input key",
-        "[MAPREC] reset inside the restore, then a boot with no map restore: the walk reached that point "
-        "(premise)",
-    ),
-    # row 4, 71 of its 250 failure(s)
-    "the boot writer never fills the crossbar RAMs": (
-        "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
-        "dirty, and no other, and raises the alarm",
-        "[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four "
-        "times, the last after the give-up",
-        "[MAPREC] a change on the give-up clock, an input change: the change landed on the clock the input record "
-        "was given up (premise)",
-        "[MAPREC] a change on the give-up clock, an input change: the changed record holds its new list and no "
-        "record is dirty",
-        "[MAPREC] a change on the give-up clock, an input change: the third attempt's write held (premise)",
-        "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
-        "and raises the alarm",
-        "[MAPREC] a change on the give-up clock: the aimed try writes the input record three times, none after "
-        "the give-up",
-        "[MAPREC] a change on the give-up clock: the change landed on the clock the input record was given up "
-        "(premise)",
-        "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
-        "[MAPREC] a change on the give-up clock: the third attempt's write held (premise)",
-        "[MAPREC] edit at write completion, an output change: every input write held on its last byte (premise)",
-        "[MAPREC] edit at write completion, an output change: every try writes the input record once, until no "
-        "record is dirty",
-        "[MAPREC] edit at write completion, an output change: it landed on the clock the input record's write "
-        "completed (premise)",
-        "[MAPREC] edit at write completion, an output change: that clock's edge leaves the output record dirty, "
+    # row 91, 5 failure(s)
+    "the done tests an input change, not the record in hand": (
+        "[MAPREC] edit at the output record's write completion, an input change: every try writes the output "
+        "record once, until no record is dirty",
+        "[MAPREC] edit at the output record's write completion, an input change: that clock's edge leaves the "
+        "input record dirty, and no other",
+        "[MAPREC] edit at the output record's write completion: every try writes the output record twice, for the "
+        "REMOVE and the ADD",
+        "[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty, "
         "and no other",
-        "[MAPREC] edit at write completion, an output change: the window ends on both new lists, the pend fallen, "
-        "after every try",
-        "[MAPREC] edit at write completion: an ADD's change landed on the clock its record's write completed "
-        "(premise)",
-        "[MAPREC] edit at write completion: every REMOVE's write held on its last byte (premise)",
-        "[MAPREC] edit at write completion: every try writes the input record twice, for the REMOVE and the ADD",
-        "[MAPREC] edit at write completion: that clock's edge leaves the input record dirty, and no other",
-        "[MAPREC] expiry at the last beat, on the deadline clock: PP_STAT fail 0",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPO 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPO 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, on the deadline clock: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, on the deadline clock: render RAM keys 2..9 hold the input list",
-        "[MAPREC] expiry at the last beat, one clock late: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, one clock late: render RAM keys 2..9 hold the input list",
-        "[MAPREC] expiry at the last beat, one clock late: the deadline clock's edge rolled the walk back, and "
-        "the byte reached the engine on the next clock",
-        "[MAPREC] expiry at the last beat: its first byte reached the engine on the clock its 20 ms wait expired "
-        "(premise)",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: number_of_mappings",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: the mappings are the expected "
-        "list",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPO 0: number_of_mappings",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPO 0: the mappings are the expected "
-        "list",
-        "[MAPREC] failing writes, clock by clock, after the third failure: capture RAM keys 0..7 hold the output "
-        "list",
-        "[MAPREC] failing writes, clock by clock, after the third failure: render RAM keys 2..9 hold the input "
-        "list",
-        "[MAPREC] failing writes, clock by clock: REMOVE one SPI 0 mapping SUCCESS (premise)",
-        "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
-        "error, then the alarm without the pend on every clock",
-        "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
-        "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPI 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPI 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPO 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPO 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: capture RAM keys 0..7 hold the "
-        "output list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: render RAM keys 2..9 hold the "
-        "input list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPI 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPI 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPO 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPO 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: capture RAM keys 0..7 hold the "
-        "output list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: render RAM keys 2..9 hold the input "
-        "list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: the walk reached that point "
-        "(premise)",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPI 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPI 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPO 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPO 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: capture RAM keys 0..7 "
-        "hold the output list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: render RAM keys 2..9 hold "
-        "the input list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: the walk reached that "
-        "point (premise)",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPI 0: "
-        "number_of_mappings",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPI 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPO 0: "
-        "number_of_mappings",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPO 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: capture RAM keys 0..7 "
-        "hold the output list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: render RAM keys 2..9 "
-        "hold the input list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: the walk reached that "
-        "point (premise)",
+        "[MAPREC] edit at the output record's write completion: the window ends on its lists after every try",
     ),
-    # row 12, 22 of its 54 failure(s)
-    "the map writer never marks a record dirty": (
-        "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
+    # row 92, 6 failure(s)
+    "the give-up tests an input change, not the record in hand": (
+        "[MAPREC] a change on the output record's give-up clock, an input change: that clock's edge leaves the "
+        "input record dirty, and no other, and raises the alarm",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the aimed try writes the output "
+        "record three times, none after the give-up",
+        "[MAPREC] a change on the output record's give-up clock, an input change: the changed record holds its "
+        "new list and no record is dirty",
+        "[MAPREC] a change on the output record's give-up clock: that clock's edge leaves the output record "
         "dirty, and no other, and raises the alarm",
-        "[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four "
+        "[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four "
         "times, the last after the give-up",
-        "[MAPREC] a change on the give-up clock, an input change: the change landed on the clock the input record "
-        "was given up (premise)",
-        "[MAPREC] a change on the give-up clock, an input change: the changed record holds its new list and no "
+        "[MAPREC] a change on the output record's give-up clock: the changed record holds its new list and no "
         "record is dirty",
-        "[MAPREC] a change on the give-up clock, an input change: the third attempt's write held (premise)",
-        "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
-        "and raises the alarm",
-        "[MAPREC] a change on the give-up clock: the aimed try writes the input record three times, none after "
-        "the give-up",
-        "[MAPREC] a change on the give-up clock: the change landed on the clock the input record was given up "
-        "(premise)",
-        "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
-        "[MAPREC] a change on the give-up clock: the third attempt's write held (premise)",
-        "[MAPREC] edit at write completion, an output change: every input write held on its last byte (premise)",
-        "[MAPREC] edit at write completion, an output change: every try writes the input record once, until no "
-        "record is dirty",
-        "[MAPREC] edit at write completion, an output change: it landed on the clock the input record's write "
-        "completed (premise)",
-        "[MAPREC] edit at write completion, an output change: that clock's edge leaves the output record dirty, "
-        "and no other",
-        "[MAPREC] edit at write completion, an output change: the window ends on both new lists, the pend fallen, "
-        "after every try",
-        "[MAPREC] edit at write completion: an ADD's change landed on the clock its record's write completed "
-        "(premise)",
-        "[MAPREC] edit at write completion: every REMOVE's write held on its last byte (premise)",
-        "[MAPREC] edit at write completion: every try writes the input record twice, for the REMOVE and the ADD",
-        "[MAPREC] edit at write completion: that clock's edge leaves the input record dirty, and no other",
-        "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
-        "error, then the alarm without the pend on every clock",
-        "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
-        "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
     ),
-    # row 14, 1 of its 3 failure(s)
-    "no first-dirty window: the change is written at the next tick": (
-        "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
-        "error, then the alarm without the pend on every clock",
+    # row 93, 1 failure(s)
+    "the writer's expiry wins over a done on the deadline clock": (
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
+        "write of the new list and no alarm",
     ),
-    # row 17, 6 of its 32 failure(s)
-    "a failed walk rolls nothing back": (
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, one clock late: render RAM keys 2..9 hold the input list",
+    # row 94, 3 failure(s)
+    "the writer's wait expires a millisecond early": (
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
+        "write of the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and the done reached it on the next clock",
+        "[MAPREC] expiry at the record's last byte: the done reached the engine on the clock its 1,000 ms wait "
+        "expired (premise)",
     ),
-    # row 18, 6 of its 32 failure(s)
-    "the roll-back sweeps the RAMs and leaves the stores": (
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, one clock late: render RAM keys 2..9 hold the input list",
-    ),
-    # row 19, 2 of its 10 failure(s)
-    "the roll-back puts the stores back and never sweeps the RAMs": (
-        "[MAPREC] expiry at the last beat, one clock late: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, one clock late: render RAM keys 2..9 hold the input list",
-    ),
-    # row 20, 2 of its 8 failure(s)
-    "the map restore runs over the D3 walk's roll-back": (
-        "[MAPREC] reset inside the restore, then a boot with no map restore: a controller's REMOVE is SUCCESS and "
-        "empties its input key",
-        "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face",
-    ),
-    # row 21, 71 of its 182 failure(s)
-    "GET_AUDIO_MAP does not wait for the map restore": (
-        "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
-        "dirty, and no other, and raises the alarm",
-        "[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four "
-        "times, the last after the give-up",
-        "[MAPREC] a change on the give-up clock, an input change: the change landed on the clock the input record "
-        "was given up (premise)",
-        "[MAPREC] a change on the give-up clock, an input change: the changed record holds its new list and no "
-        "record is dirty",
-        "[MAPREC] a change on the give-up clock, an input change: the third attempt's write held (premise)",
-        "[MAPREC] a change on the give-up clock: that clock's edge leaves the output record dirty, and no other, "
-        "and raises the alarm",
-        "[MAPREC] a change on the give-up clock: the aimed try writes the input record three times, none after "
-        "the give-up",
-        "[MAPREC] a change on the give-up clock: the change landed on the clock the input record was given up "
-        "(premise)",
-        "[MAPREC] a change on the give-up clock: the changed record holds its new list and no record is dirty",
-        "[MAPREC] a change on the give-up clock: the third attempt's write held (premise)",
-        "[MAPREC] edit at write completion, an output change: every input write held on its last byte (premise)",
-        "[MAPREC] edit at write completion, an output change: every try writes the input record once, until no "
-        "record is dirty",
-        "[MAPREC] edit at write completion, an output change: it landed on the clock the input record's write "
-        "completed (premise)",
-        "[MAPREC] edit at write completion, an output change: that clock's edge leaves the output record dirty, "
-        "and no other",
-        "[MAPREC] edit at write completion, an output change: the window ends on both new lists, the pend fallen, "
-        "after every try",
-        "[MAPREC] edit at write completion: an ADD's change landed on the clock its record's write completed "
-        "(premise)",
-        "[MAPREC] edit at write completion: every REMOVE's write held on its last byte (premise)",
-        "[MAPREC] edit at write completion: every try writes the input record twice, for the REMOVE and the ADD",
-        "[MAPREC] edit at write completion: that clock's edge leaves the input record dirty, and no other",
-        "[MAPREC] expiry at the last beat, on the deadline clock: PP_STAT fail 0",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPO 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, on the deadline clock: SPO 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, on the deadline clock: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, on the deadline clock: render RAM keys 2..9 hold the input list",
-        "[MAPREC] expiry at the last beat, one clock late: the deadline clock's edge rolled the walk back, and "
-        "the byte reached the engine on the next clock",
-        "[MAPREC] expiry at the last beat: its first byte reached the engine on the clock its 20 ms wait expired "
-        "(premise)",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: number_of_mappings",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: the mappings are the expected "
-        "list",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPO 0: number_of_mappings",
-        "[MAPREC] failing writes, clock by clock, after the third failure: SPO 0: the mappings are the expected "
-        "list",
-        "[MAPREC] failing writes, clock by clock, after the third failure: capture RAM keys 0..7 hold the output "
-        "list",
-        "[MAPREC] failing writes, clock by clock, after the third failure: render RAM keys 2..9 hold the input "
-        "list",
-        "[MAPREC] failing writes, clock by clock: REMOVE one SPI 0 mapping SUCCESS (premise)",
-        "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
-        "error, then the alarm without the pend on every clock",
-        "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
-        "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPI 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPI 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPO 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: SPO 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: capture RAM keys 0..7 hold the "
-        "output list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: render RAM keys 2..9 hold the "
-        "input list",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: the walk reached that point "
-        "(premise)",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPI 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPI 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPO 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: SPO 0: the mappings are the "
-        "expected list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: capture RAM keys 0..7 hold the "
-        "output list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: render RAM keys 2..9 hold the input "
-        "list",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: the walk reached that point "
-        "(premise)",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPI 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPI 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPO 0: number_of_mappings",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: SPO 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: capture RAM keys 0..7 "
-        "hold the output list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: render RAM keys 2..9 hold "
-        "the input list",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: the walk reached that "
-        "point (premise)",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: PP_STAT fail 0",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPI 0: "
-        "number_of_mappings",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPI 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPO 0: "
-        "number_of_mappings",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: SPO 0: the mappings are "
-        "the expected list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: capture RAM keys 0..7 "
-        "hold the output list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: render RAM keys 2..9 "
-        "hold the input list",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: the walk reached that "
-        "point (premise)",
-        "[MAPREC] reset inside the restore, then a boot with no map restore: the walk reached that point "
-        "(premise)",
-    ),
-    # row 24, 4 of its 9 failure(s)
-    "every phase-5 beat marks its record, changed or not (DR2b)": (
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: no record is dirty, pending or "
-        "written, and the window keeps its bytes",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: no record is dirty, pending or "
-        "written, and the window keeps its bytes",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: no record is dirty, "
-        "pending or written, and the window keeps its bytes",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: no record is dirty, "
-        "pending or written, and the window keeps its bytes",
-    ),
-    # row 30, 8 of its 9 failure(s)
-    "the map restore has no per-wait deadline": (
-        "[MAPREC] expiry at the last beat, one clock late: PP_STAT fail 1",
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPI 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: number_of_mappings",
-        "[MAPREC] expiry at the last beat, one clock late: SPO 0: the mappings are the expected list",
-        "[MAPREC] expiry at the last beat, one clock late: capture RAM keys 0..7 hold the output list",
-        "[MAPREC] expiry at the last beat, one clock late: render RAM keys 2..9 hold the input list",
-        "[MAPREC] expiry at the last beat, one clock late: the deadline clock's edge rolled the walk back, and "
-        "the byte reached the engine on the next clock",
-    ),
-    # row 38, 1 of its 5 failure(s)
-    "the map restore's roll-back is not composed into PP_STAT fail": (
-        "[MAPREC] expiry at the last beat, one clock late: PP_STAT fail 1",
-    ),
-    # row 39, 5 of its 21 failure(s)
-    "PP_STAT blank ignores a validated map record": (
-        "[MAPREC] expiry at the last beat, on the deadline clock: PP_STAT blank 0",
-        "[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT blank 0",
-        "[MAPREC] reset inside the restore, the input record's ADD requested: PP_STAT blank 0",
-        "[MAPREC] reset inside the restore, the input record's read, a burst in flight: PP_STAT blank 0",
-        "[MAPREC] reset inside the restore, the output record's request, not yet granted: PP_STAT blank 0",
-    ),
-    # row 40, 1 of its 2 failure(s)
-    "PP_STAT blank ignores the map restore's failure": (
-        "[MAPREC] expiry at the last beat, one clock late: PP_STAT blank 0",
+    # row 95, 2 failure(s)
+    "the writer's expiry does not abandon the write": (
+        "[MAPREC] expiry at the record's last byte, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and the done reached it on the next clock",
+        "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
+        "fourth",
     ),
 }
