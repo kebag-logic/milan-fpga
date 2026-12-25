@@ -143,6 +143,20 @@ module KL_nvm_backend #(
     //! the capture hold bound: the longest a mutating producer request is
     //! deferred by ONE capture, in milliseconds (snapshot-ownership section 5)
     parameter int unsigned T_HOLD_MS_P    = 50,
+    //! the starved-write bound: how long the byte pump waits for an
+    //! initiator's next WRITE byte, the memory owing it nothing, before it
+    //! ends the write with err, in milliseconds. An initiator that abandons
+    //! a write mid-record (the map writer's expiry, the processor port's
+    //! own abandon) feeds no more bytes, and without this bound the write
+    //! would hold the device face until reset. The longest live gap between
+    //! two bytes of one WRITE, measured 2026-12-25 with bench probes at this
+    //! module's device face:
+    //!   milan_dp dynmap (both initiators), maprec8 and maprec4 (the map
+    //!     writer): 1 cycle of clk_i, the datapath's clock;
+    //!   nvm_cosim, both shipped shapes, the real processor port: 296
+    //!     cycles of its 1 MHz model clock, 0.296 ms.
+    //! 50 ms is about 168 times the longer one.
+    parameter int unsigned T_WSTARVE_MS_P = 50,
     //! width of the capture identity an acknowledgement quotes
     parameter int unsigned CAP_ID_W_P     = 16
 ) (
@@ -303,6 +317,9 @@ module KL_nvm_backend #(
   end else if (T_HOLD_MS_P < 1 || T_HOLD_MS_P >= T_COMMIT_MS_P) begin : g_refuse_hold
     $error("KL_nvm_backend: T_HOLD_MS_P=%0d must be at least 1 and below T_COMMIT_MS_P=%0d: the hold bounds a copy, never a flash transaction.",
            T_HOLD_MS_P, T_COMMIT_MS_P);
+  end else if (T_WSTARVE_MS_P < 1 || T_WSTARVE_MS_P > 65535) begin : g_refuse_wstarve
+    $error("KL_nvm_backend: T_WSTARVE_MS_P=%0d outside 1..65535: a write starved for no millisecond would end between two live bytes.",
+           T_WSTARVE_MS_P);
   end else if (CAP_ID_W_P < 2 || CAP_ID_W_P > 16) begin : g_refuse_capid
     $error("KL_nvm_backend: CAP_ID_W_P=%0d outside 2..16: the identity rides the acknowledgement word's upper half.",
            CAP_ID_W_P);
@@ -872,6 +889,28 @@ module KL_nvm_backend #(
     else        mut_defer_r <= mut_wait_w;
   end
 
+  //! A WRITE whose initiator stops feeding it. The pump waits for a byte in
+  //! S_WTAKE (or S_WDISCARD) with nothing owed by the memory, so no late
+  //! response can arrive: after T_WSTARVE_MS_P it ends the write with err,
+  //! the device's own terminal, which both initiators already take (the
+  //! arbiter ends its drain, the processor port serves again). The count
+  //! restarts on every byte and in every other state, so it never runs
+  //! while the memory owes a beat (S_WREQ, S_WDONE: the ruled quarantine).
+  //! It expires on the tick after the bound's last, more than
+  //! T_WSTARVE_MS_P after the last byte and at most a millisecond later.
+  //! The err leaves the record open (no done), so no capture copies the
+  //! half record; the retry's whole-record WRITE closes it.
+  localparam int unsigned WSTARVE_W_C = $clog2(T_WSTARVE_MS_P + 1);
+  logic [WSTARVE_W_C-1:0] wstarve_r;
+  logic                   wstarving_w, wstarve_exp_w;
+  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;
+  assign wstarve_exp_w = wstarving_w && ms_tick_w && (wstarve_r == '0);
+
+  always_ff @(posedge clk_i) begin
+    if (!rst_n || !wstarving_w)            wstarve_r <= WSTARVE_W_C'(T_WSTARVE_MS_P);
+    else if (ms_tick_w && wstarve_r != '0) wstarve_r <= wstarve_r - 1'b1;
+  end
+
   always_ff @(posedge clk_i) begin
     if (!rst_n) begin
       st_r        <= S_IDLE;
@@ -969,6 +1008,8 @@ module KL_nvm_backend #(
           if (dev_wvalid_i) begin
             byte_r <= dev_wdata_i;
             st_r   <= S_WREQ;
+          end else if (wstarve_exp_w) begin
+            st_r <= S_ERR;
           end
         end
         S_WREQ: begin
@@ -1000,6 +1041,8 @@ module KL_nvm_backend #(
           if (dev_wvalid_i) begin
             if (cnt_r <= 16'd1) st_r <= S_FIN;
             else                cnt_r <= cnt_r - 16'd1;
+          end else if (wstarve_exp_w) begin
+            st_r <= S_ERR;
           end
         end
         S_EREQ: begin
