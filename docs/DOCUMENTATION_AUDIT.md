@@ -410,7 +410,7 @@ Areas follow the directory tree.
 |---|---|---|---|---|---|---|---|
 | [scripts/proof_fixtures/comment_cases/README.md](../scripts/proof_fixtures/comment_cases/README.md) | maintainer | Comment cases reviewers wrote, for the comment-only form of scripts/move_proof.sh | `scripts/proof_fixtures`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [scripts/proof_fixtures/move/README.md](../scripts/proof_fixtures/move/README.md) | maintainer | Fixtures of scripts/move_proof.sh | `scripts/proof_fixtures`, `scripts`, `configs/generated` | current | no recorded contradiction | area lane | module READMEs |
-| [scripts/proof_fixtures/move_p1/README.md](../scripts/proof_fixtures/move_p1/README.md) | maintainer | The P1 move of scripts/move_proof_selftest.sh --heavy | `scripts/proof_fixtures`, `scripts`, `hdl/milan` | current | no recorded contradiction | area lane | module READMEs |
+| [scripts/proof_fixtures/move_p1/README.md](../scripts/proof_fixtures/move_p1/README.md) | maintainer | The P1 move of scripts/move_proof_selftest.sh --heavy and --docs | `scripts/proof_fixtures`, `scripts`, `syn/yosys` | current | no recorded contradiction | area lane | module READMEs |
 
 ### sw
 

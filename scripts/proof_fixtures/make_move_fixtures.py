@@ -30,7 +30,8 @@ README_HEAD = """# Fixtures of scripts/move_proof.sh
 Each directory is one case: base/ and head/ are two checkouts, map is the name map of a move (a case \
 without one is a change that keeps the design), head/mutant/c.sv is the control when there is one, late/ \
 holds files the self-test puts into both checkouts after their commits, as files git does not track, outside/ \
-holds a repository beside the two checkouts, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for \
+holds a repository beside the two checkouts, and expect holds the exit status, a text the output must contain \
+and extra options. gate.sh stands in for \
 syn/yosys/run.sh; each checkout links to it as gate, except a head that changes the gate as a move may, which \
 holds its own copy. \
 scripts/move_proof_selftest.sh runs every case.

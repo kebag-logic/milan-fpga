@@ -472,7 +472,9 @@ driver_arms() {
 
 # ---- heavy: the P1 move on a snapshot of this checkout ----------------------------------------------
 
-P1="$HERE/proof_fixtures/move_p1"
+P1_CHILD="hdl/milan/query/KL_ctr_change_arb.sv"
+P1_MAP="$HERE/proof_fixtures/move_p1/p1.map"
+P1_STALE="P1 can no longer be undone or faulted in this checkout; refresh the P1 lines of $0"
 
 snapshot() {  # <checkout> <destination>: its tracked and new files, each initialised submodule nested, committed
   local source="$1" destination="$2" module
@@ -490,46 +492,63 @@ snapshot() {  # <checkout> <destination>: its tracked and new files, each initia
   "${GIT[@]}" -C "$destination" commit -q -m snapshot
 }
 
-p1_head() {  # <head> [sed expression for the moved datapath]: the base snapshot with P1 applied and committed
-  local head="$1" fault="${2:-}"
-  rm -rf "$head"
-  cp -a "${P1_BASE:-$SCRATCH/p1/base}" "$head"
-  patch -s --no-backup-if-mismatch -d "$head" -p1 < "$P1/datapath.patch" || return 1
-  cp "$P1/KL_ctr_change_arb.sv" "$head/hdl/milan/"
-  sed -i 's#\$R/hdl/milan/milan_datapath\.sv"#$R/hdl/milan/KL_ctr_change_arb.sv $R/hdl/milan/milan_datapath.sv"#' \
-    "$head/syn/yosys/run.sh"
-  [ "$(grep -c 'KL_ctr_change_arb' "$head/syn/yosys/run.sh")" = 1 ] || return 1
-  if [ -n "$fault" ]; then
-    cp "$head/hdl/milan/milan_datapath.sv" "$SCRATCH/p1_before_fault.sv"
-    sed -i "$fault" "$head/hdl/milan/milan_datapath.sv"
-    ! cmp -s "$SCRATCH/p1_before_fault.sv" "$head/hdl/milan/milan_datapath.sv" || return 1
+# The tree holds P1 already, so the base is the tree with the move undone: the child's lines, which are the
+# moved lines as they were, stand again where the instance is, and the child's file and its record entry go.
+p1_base() {  # <destination>: a snapshot of this checkout, and on top of it a commit that undoes P1
+  local parent="$1/hdl/milan/milan_datapath.sv" gate="$1/syn/yosys/run.sh"
+  snapshot "$REPO" "$1"
+  sed -n '/^  localparam int unsigned PP_CTR_EVT_N_C /,/^endmodule$/{/^endmodule$/!p}' "$1/$P1_CHILD" > "$1.lines"
+  sed -i -e "/^  KL_ctr_change_arb #($/,/^    );$/{/^    );$/r $1.lines" -e 'd}' "$parent"
+  sed -i "s# \$R/$P1_CHILD##" "$gate"
+  rm -f "$1/$P1_CHILD"
+  if grep -q KL_ctr_change_arb "$parent" "$gate" || ! grep -q '^  end : pp_ctr_event_queue$' "$parent"; then return 1; fi
+  commit_all "$1" "P1 undone"
+}
+
+p1_head() {  # <base> <head> [sed expression for the moved datapath]: the base with the tree's P1 files back
+  local parent="$2/hdl/milan/milan_datapath.sv"
+  rm -rf "$2"
+  cp -a "$1" "$2"
+  "${GIT[@]}" -C "$2" checkout -q HEAD~1 -- hdl/milan syn/yosys/run.sh
+  if [ -n "${3:-}" ]; then
+    sed -i "$3" "$parent"
+    if git -C "$2" diff --quiet -- hdl/milan; then return 1; fi
   fi
-  commit_all "$head" "P1"
+  commit_all "$2" "P1"
+}
+
+p1_mutant() {  # <file>: the control, the child with the pointer moved two past a served input
+  sed "s/<= PP_CTR_RR_W_C'(32'(pp_ctr_evt_index_w) + 1);/<= PP_CTR_RR_W_C'(32'(pp_ctr_evt_index_w) + 2);/" \
+    "$REPO/$P1_CHILD" > "$1"
 }
 
 p1_arm() {  # <arm name> <wanted status> <wanted text> <fault or ''> [move_proof.sh options...]: the gate-fabric row
   local name="$1" want_status="$2" want_text="$3" fault="$4" head="$SCRATCH/p1/head"
   shift 4
-  if ! p1_head "$head" "$fault"; then
-    arm "$name" 1 "the P1 fixture no longer applies to this checkout; refresh $P1"
+  if ! p1_head "$SCRATCH/p1/base" "$head" "$fault"; then
+    arm "$name" 1 "$P1_STALE"
     return
   fi
   LAST_STATUS=0
   "$TOOL" --base "$SCRATCH/p1/base" --head "$head" --top milan_datapath --child KL_ctr_change_arb --instance u_ctr_arb \
-    --map "$P1/p1.map" --timeout 1200 --work "$SCRATCH" "$@" > "$SCRATCH/p1.out" 2>&1 || LAST_STATUS=$?
+    --map "$P1_MAP" --timeout 1200 --work "$SCRATCH" "$@" > "$SCRATCH/p1.out" 2>&1 || LAST_STATUS=$?
   cp "$SCRATCH/p1.out" "$SCRATCH/p1.$(echo "$name" | tr -c 'A-Za-z0-9' '_').out"
   answered "$name" "$want_status" "$want_text" "$SCRATCH/p1.out"
 }
 
 heavy_p1() {
-  local swap='s/\.ctr_avb_dirty_w(ctr_avb_dirty_w), \.ctr_ckd_dirty_w(ctr_ckd_dirty_w)/'
-  swap+='.ctr_avb_dirty_w(ctr_ckd_dirty_w), .ctr_ckd_dirty_w(ctr_avb_dirty_w)/'
+  local instance='/^    ) u_ctr_arb ($/,/^    );$/'
   echo "== heavy: P1 on a snapshot of this checkout, gate-fabric (minutes per arm)"
-  snapshot "$REPO" "$SCRATCH/p1/base"
-  p1_arm "P1 with its control" 0 "control: the solver refuses the mutant" '' --mutant "$P1/mutant.sv"
+  if ! p1_base "$SCRATCH/p1/base"; then
+    arm "the P1 base" 1 "$P1_STALE"
+    return
+  fi
+  p1_mutant "$SCRATCH/p1/mutant.sv"
+  p1_arm "P1 with its control" 0 "control: the solver refuses the mutant" '' --mutant "$SCRATCH/p1/mutant.sv"
   p1_arm "P1 with the child on clk_audio_i" 1 "NOT PROVEN:" \
-    's/\.axis_clk(axis_clk), \.axis_resetn(axis_resetn),$/.axis_clk(clk_audio_i), .axis_resetn(axis_resetn),/'
-  p1_arm "P1 with two child inputs swapped" 1 "NOT PROVEN:" "$swap"
+    "$instance"'s/(axis_clk),$/(clk_audio_i),/'
+  p1_arm "P1 with two child inputs swapped" 1 "NOT PROVEN:" \
+    "$instance"'{s/(ctr_avb_dirty_w)/(swapped)/;s/(ctr_ckd_dirty_w)/(ctr_avb_dirty_w)/;s/(swapped)/(ctr_ckd_dirty_w)/}'
   p1_arm "P1 with a wrong clock into an untouched instance" 1 "NOT PROVEN:" \
     's/^    \.clk_i (clk_audio_i), \.rst_n (axis_resetn), \.adv_i (1'"'"'b1),$/    .clk_i (axis_clk), .rst_n (axis_resetn), .adv_i (1'"'"'b1),/'
   # The inverted input renumbers private names in two other instances, which then fail identity and are
@@ -569,11 +588,10 @@ comment_cases() {
 # runs a proof, on a comment changed in the base; any other on the P1 head. No plugin is set: the build
 # block puts one where the tools stage looks, in a fresh cache.
 docs_layout() {  # <dir>: move/ and comment/, each base, head and proof
-  snapshot "$REPO" "$1/move/base"
-  P1_BASE="$1/move/base" p1_head "$1/move/head" || return 1
+  p1_base "$1/move/base" && p1_head "$1/move/base" "$1/move/head" || return 1
   mkdir -p "$1/move/proof" "$1/comment"
-  cp "$P1/p1.map" "$1/move/proof/p1.map"
-  cp "$P1/mutant.sv" "$1/move/proof/p1_mutant.sv"
+  cp "$P1_MAP" "$1/move/proof/p1.map"
+  p1_mutant "$1/move/proof/p1_mutant.sv"
   ln -s ../move/base "$1/comment/base"
   cp -a "$1/move/base" "$1/comment/head"
   sed -i '0,/^\/\/ /s//\/\/ (a comment the docs test rewords) /' "$1/comment/head/hdl/milan/milan_datapath.sv"
@@ -590,7 +608,7 @@ docs_blocks() {
   echo "== docs: the page's command blocks, as written (hours: the verdict block runs every row)"
   mkdir -p "$dir"
   if ! docs_layout "$dir"; then
-    arm "the P1 layout of the page" 1 "the P1 fixture no longer applies to this checkout; refresh $P1"
+    arm "the P1 layout of the page" 1 "$P1_STALE"
     return
   fi
   page_blocks "$dir"

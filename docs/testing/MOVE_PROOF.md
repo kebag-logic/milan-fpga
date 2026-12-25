@@ -49,12 +49,12 @@ flowchart LR
 | commits | Both checkouts are clean. `git diff --raw` between the two commits: a move adds the child's file, modifies the parent's and may modify the gate; a change that keeps the design only modifies files. Only regular files. The one text rule (below) | 2 |
 | record | Each side's `syn/yosys/run.sh --emit TOP`. The defines and include directories are equal. A move's head reads the base's sources plus the child's file, in the base's order; any other head reads the base's sources. Only then does a row's header go into the record's one `configs/generated` slot | 2 |
 | images, lint | `run.sh --roms DIR [--config NAME]` writes the images and their bindings, as the SoC build binds them. Each bound image is a non-empty regular file, and no two of one top are equal. Verilator 5.050 `--lint-only -Wall --MMD` with the row: an `UNDRIVEN` or `UNUSEDSIGNAL` warning the head has and the base lacks refuses | 2 |
-| inputs | The lint's dependency list, the files its preprocessor read, is each side's input list (below) | 2 |
+| inputs | The lint's dependency list, the files its preprocessor read, is each side's input list, and sv-elab reads a copy of those files alone (below) | 2 |
 | elaboration, inout | `read_slang` with `scripts/move_proof/reader.f`, the record, the row's parameters and the images, then `hierarchy -check`. An elaboration error refuses. An inout port anywhere below the top, black boxes included, is not proven | 2; 1 for an inout |
 | identity | Per instance of the top, the netlist of its module and everything below it (below) | 2 |
 | netlist | The matched instances become black boxes; `keep` on every other instance and state element; `flatten`; `checks.ys`, then `preconditions.ys` | 2 |
 | map | A move's checked map rows as `rename` lines, `rename -hide` of the rest of the child, `opt_clean` | 2 |
-| pairing | `pair.ys`, twice: the base as gold, then the head as gold. Every port matches a port of the other side, every named cell pairs, and at least one `$equiv` cell exists | 2 |
+| pairing | `pair.ys`, twice: the base as gold, then the head as gold. Every named cell pairs, and at least one `$equiv` cell exists. The ports of the top and of every black box are then compared with the base's, by name, direction and width | 2 |
 | solve, verdict | `solve.ys` on both pairings at once under the row's timeout; a new process reads each residue | 1; 3 if a solver fails |
 | control | A move's mutant goes through elaboration to the solver; at least one cell must be left unproven | 2 |
 
@@ -73,9 +73,7 @@ Each side's input list is the lint's dependency list, less Verilator's own files
 Each must be a committed file inside the checkout, reached by a plain path, through no link that leaves it.
 A file that git ignores, a new file and a file outside are refused.
 
-sv-elab reads the same record, but it looks for a header in the including file's directory first, and Verilator in the include directories first.
-So the list cannot show which header sv-elab took.
-No file git does not track may therefore sit in an include directory, the row's header directory among them, or in the directory of any file on the list.
+sv-elab reads a copy that holds the listed files alone.
 
 Every changed file but the gate must be on the head's list: a change the row does not read would be proven without being looked at.
 
@@ -208,7 +206,7 @@ scripts/move_proof_selftest.sh
 | The reader line | `scripts/move_proof/reader.f` | next run |
 | The reader's pin | `scripts/move_proof/sv_elab.pin`; `build_sv_elab.sh` builds it against CI's Yosys | next run, after a rebuild |
 | Tool pins | `YOSYS_VERSION` and `VERILATOR_VERSION` in `.github/workflows/rtl-fast.yml`, read by `scripts/move_proof/tool_pins.sh` | next run |
-| The input rules | `list_inputs`, `refuse_loose_files` and `refuse_unread_changes` in `scripts/move_proof.sh` | next run |
+| The input rules | `list_inputs`, `refuse_unread_changes` and `check_inputs` in `scripts/move_proof.sh` | next run |
 | A shape, or its timeout | `scripts/move_proof.shapes`; the self-test fails when the rows and the builder disagree | next verdict |
 | Images | `generate_roms` and the bindings in `syn/yosys/run.sh`, which `--roms` writes | both the gate and the proof |
 | The text rule | `VENDOR_STRINGS` in `scripts/move_proof/sides.sh` | next run |
@@ -228,7 +226,7 @@ For every shape of the table, every top output is the same in every cycle, an x 
 So is every input of every black box, clocks and resets included, and every paired register and kept instance.
 That holds from any state in which paired registers start equal.
 `equiv_simple` proves each point from the shared points one step back, and assumes nothing about the point it proves.
-The inputs are the committed files on each side's input list, and the images whose sha256 the verdict prints.
+The inputs are the committed files on each side's input list, the only ones sv-elab can read, and the images whose sha256 the verdict prints.
 
 ### What it does not guarantee
 
@@ -243,18 +241,18 @@ The inputs are the committed files on each side's input list, and the images who
 
 ### The self-test
 
-`scripts/move_proof_selftest.sh` runs 194 arms in about 10 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
-`--heavy` adds 6 arms of the P1 move on this checkout's datapath, about 25 minutes more.
+`scripts/move_proof_selftest.sh` runs 200 arms in about 10 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
+`--heavy` adds 6 arms of the P1 move, undone in this checkout for the base and as it stands for the head, about 25 minutes more.
 `--docs` runs only the `sh` blocks of this page, as written, on P1: it builds the plugin, runs every row and the self-test, about three hours.
 
 | Arms | What they show |
 |---|---|
 | 1 regeneration arm | The committed fixtures are byte for byte, link for link and mode for mode what `make_move_fixtures.py` writes |
-| 110 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven. The reviewers' cases are imported byte for byte |
+| 113 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven. The reviewers' cases are imported byte for byte |
 | 1 claim arm | The verdict prints the claim line this page quotes |
 | 8 planted-netlist arms | Each assertion line of `checks.ys` and `preconditions.ys` refuses its planted netlist, and passes it once removed; every assertion line has one |
 | 13 planted tool faults | No plugin, another sv-elab or slang, another Yosys, no Yosys or Verilator, a workflow with two pins, a killed solver or verdict, a timeout, a solver that ignores TERM, a failed control run, a fresh work directory |
-| 30 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses; without the committed-file check, the untracked-file rule still refuses |
+| 33 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses one of its two fixtures; without the outside-file rule, sv-elab does not find the file |
 | 16 driver arms | Table rules, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
 | 15 comment cases | The reviewers' comment cases, each a change in a file under `tb/` that no row reads, each refused for that reason |
 | 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs or an empty map not proven; an inverted input of an untouched instance refused: two neighbours renumber, are flattened and their ROM is refused |
