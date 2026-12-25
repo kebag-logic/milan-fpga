@@ -46,7 +46,7 @@ def evaluated(workflow: dict, edited: dict[str, bytes]) -> str:
 
     key = re.sub(r"\$\{\{ hashFiles\(([^)]*)\) \}\}", digest, tool_key(workflow))
     key = re.sub(r"\$\{\{ env\.(\w+) \}\}", lambda name: workflow["env"][name.group(1)], key)
-    key = key.replace("${{ runner.os }}", "Linux")
+    key = key.replace("${{ runner.os }}", "runner-os")
     assert "${{" not in key, key
     return key
 
