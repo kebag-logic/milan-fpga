@@ -9311,7 +9311,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire ctl_merge_recovery_w = (MAC_GATE_P || GPTP_MII_SWITCH_P) && linkg_reinit_w;
   adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) ctl_tx_mux (
     .recovery_i(ctl_merge_recovery_w),
-    .lo_open_i (1'b1), .lo_last_o (),
+    .lo_open_i (1'b1), .lo_last_o (),  // only adp_tx_mux, at the MAC, is gated (#1137)
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (pp_tx_tdata_w),  .s_data_tkeep (pp_tx_tkeep_w),
     .s_data_tvalid(pp_tx_tvalid_w), .s_data_tlast (pp_tx_tlast_w),
@@ -9354,7 +9354,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire                     dpcrf_tvalid, dpcrf_tlast, dpcrf_tready;
   adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(16)) crf_dp_mux (
     .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),
-    .lo_open_i (1'b1), .lo_last_o (),
+    .lo_open_i (1'b1), .lo_last_o (),  // only adp_tx_mux, at the MAC, is gated (#1137)
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (aaf_tx_tdata),  .s_data_tkeep (aaf_tx_tkeep),
     .s_data_tvalid(aaf_tx_tvalid), .s_data_tlast (aaf_tx_tlast),
@@ -9635,7 +9635,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     //! margin to the longest legal stretch is stated at A_TXARB_DIAG.
     adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) gptp_ctl_mux (
       .recovery_i(ctl_merge_recovery_w),
-      .lo_open_i (1'b1), .lo_last_o (),
+      .lo_open_i (1'b1), .lo_last_o (),  // only adp_tx_mux, at the MAC, is gated (#1137)
       .clk_i (axis_clk), .rst_n (axis_resetn),
       .s_data_tdata (ctlg2_tdata),  .s_data_tkeep (ctlg2_tkeep),
       .s_data_tvalid(ctlg2_tvalid), .s_data_tlast (ctlg2_tlast),

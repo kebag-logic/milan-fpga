@@ -323,6 +323,12 @@ DUT_READER_DISPOSITIONS = {
         "rebuilds the 1x1 linkreset model and requires the check it names to fail, then restores and "
         "verifies the source; expected values come from the builder's export statement, never from the "
         "text it mutates",
+    "tb/verilator/milan_dp/gatereinit_plants.py":
+        "mutation campaign (#1137); it plants one of three defects of the lower-frame gate's datapath "
+        "wiring (the gate's recovery unwired, either control merge's watchdog running through the "
+        "link-guard reset) in place in a clean checkout, rebuilds the gatereinit model and requires the "
+        "check it names to fail, then restores and verifies the source; expected values come from the "
+        "run's own frames and the reset's phases, never from the text it mutates",
     "tb/verilator/milan_dp/split_mutants.py":
         "mutation campaign; it plants one defect of the split placement's control path from its own "
         "table into an isolated copy and requires the check the arm names to fail in a completed run; "
