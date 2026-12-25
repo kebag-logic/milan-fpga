@@ -255,6 +255,23 @@ enforces the admission, so class A past a slower link's rate starves both. MRP
 ranks above ATDECC only between these merges; inside the processor and the
 split mailbox their own order applies (#1109, #1111).
 
+The bound after a reset depends on its length. After a recovery whose
+crossing reset is still asserted 2^18 clocks after the tear, which every
+completed guard episode is, class A and control are prompt and gPTP follows
+its unseal. If the reset ends sooner (a manual reset with the guard off, or
+an episode cut by LINK_CTRL[2]) and a gPTP frame was in flight at its start,
+`adp_tx_mux` stays locked: all transmit, class A included, waits up to 2^18
+clocks (5.2 ms) from the tear. Then one all-zero 60-octet frame leaves on the
+fixed-rate images (the boundary discards it on gmii_mii), and the gate counts
+it. gPTP stays held by the plane until the guard is on again. This is the
+one case in which a reset sends a zero frame into a live MAC; the fence
+leaves both grants to a watchdog (#1152). Also outside the gate's contract,
+and on the fixed-rate images only: a class A frame in flight across the
+release leaves as a headless suffix with a good FCS, since talkers are not
+held, and the gate counts it correctly. A control packer that resumes after
+5.2 ms of silence at `ctl_tx_mux` likewise has its suffix stored and sent
+whole as a headless frame with a good FCS (#1153).
+
 The bounds against the requirements they serve. A gPTP frame queued behind the
 plane's other frames waits within the control figure, since G already counts
 them. The figures end where the MAC takes the frame's first beat; the frame is

@@ -950,7 +950,8 @@ module KL_gptp_shadow #(
   //! 2^18 clocks from the tear, then one all-zero 60-octet frame leaves on
   //! the fixed-rate images (gmii_mii discards it) and the gate counts it.
   //! gPTP itself stays held by the plane until the guard is on again
-  //! (KL_gptp_txret.sv requests no episode while it is disabled).
+  //! (KL_gptp_txret.sv requests no episode while it is disabled). Retiring
+  //! the torn frame here instead of through the watchdog is #1152.
   typedef enum logic [1:0] {FN_OPEN, FN_DISCARD, FN_HELD} fn_state_e;
   fn_state_e fn_S;
   logic fence_held_w;
