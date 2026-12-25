@@ -62,6 +62,16 @@ class MacTxGateHarness {
     int run_cases() {
         printf("== KL_mac_tx_gate (TO_CYC_P=%d, CNT_MAX_P=%d) ==\n", kToCyc, kCntMax);
         reset();
+        position_cases();
+        timeout_cases();
+        recovery_cases();
+        count_cases();
+        return report();
+    }
+
+ private:
+    //! G1-G5: the gate tracks the lower frame's position among the MAC's frames
+    void position_cases() {
         ck("G1 open out of reset", dut->open_o, 1);
 
         take(1, false);
@@ -92,7 +102,10 @@ class MacTxGateHarness {
         ck("G5 the next lower frame closes the gate (no wrap)", dut->open_o, 0);
         frame_end();
         ck("G5 and its end opens it", dut->open_o, 1);
+    }
 
+    //! G6-G7: the timer pulses once and never reopens the gate; ends never restart it
+    void timeout_cases() {
         // G6: the close is the clock after the take; to_evt_o is read after
         // each clock, so the pulse is the TO_CYC_P-th clock of the closure
         to_evts = 0;
@@ -141,7 +154,10 @@ class MacTxGateHarness {
         ck("G7 and it stays closed", dut->open_o, 0);
         frame_end();
         ck("G7 the lower frame's own end opens it", dut->open_o, 1);
+    }
 
+    //! G8: a recovery closes the gate from its first clock and opens it empty the clock after
+    void recovery_cases() {
         // G8: recovery rises on an open gate: closed on that clock, the
         // lower lane granted nothing into a MAC being emptied
         dut->recovery_i = 1;
@@ -192,7 +208,10 @@ class MacTxGateHarness {
         ck("G8 and opens it after", dut->open_o, 1);
         frame_end();
         ck("G8 the lost frame's late end leaves it open", dut->open_o, 1);
+    }
 
+    //! G9-G11: the bounded count, and a take and an end on the same clock
+    void count_cases() {
         take(kCntMax + 2, false);
         take(1, true);
         for (int i = 0; i < kCntMax; i++) frame_end();
@@ -232,10 +251,8 @@ class MacTxGateHarness {
         ck("G11 the class A frame's end leaves it closed (no count lost)", dut->open_o, 0);
         frame_end();
         ck("G11 its own end opens it (no count gained)", dut->open_o, 1);
-        return report();
     }
 
- private:
     void ck(const char* what, long got, long exp) {
         checks++;
         if (got != exp) { fails++; printf("  [FAIL] %-50s got=%ld exp=%ld\n", what, got, exp); }

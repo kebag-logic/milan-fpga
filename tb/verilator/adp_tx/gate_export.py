@@ -36,6 +36,7 @@ def export(config: Path) -> dict[str, int]:
 
 
 def main() -> int:
+    """Print the named config's PARAMS as Verilator -G flags; 2 when the export refuses it."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config", type=Path)
     args = parser.parse_args()

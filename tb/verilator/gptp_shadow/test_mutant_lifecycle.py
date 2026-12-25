@@ -164,7 +164,8 @@ def normal(parent: Path, mode: str, repeat: bool = False) -> None:
                 assert f'{name}: caught by "{expect}"' in output, output
             assert f"controls: {len(MUTATIONS)}   failures: 0\nRESULT: PASS" in output, output
         else:
-            assert "RESULT: PASS" not in output and f"controls: {len(MUTATIONS)}   failures: {len(MUTATIONS)}" in output, output
+            assert "RESULT: PASS" not in output, output
+            assert f"controls: {len(MUTATIONS)}   failures: {len(MUTATIONS)}" in output, output
             assert ("no completed suite tally" if mode == "build" else "stayed green") in output, output
         probe.save(dict(exit=status, iteration=iteration, mutations=seen,
                         source_unchanged=True, scratch_removed=True))
