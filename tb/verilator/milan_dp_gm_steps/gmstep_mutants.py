@@ -269,6 +269,14 @@ CONTROLS = [
             "                         (gm_recentre_q_r != " + THIS_CLOCK + ");",
             "boot grandmaster: the detector pulsed once, at this station's own identity -> GM A",
             False, stays_clean=("baseline: the talker streams",)),
+    # The harness offers a command again only when the receive FIFO reports
+    # dropping it (sim_gmstep.cpp). A command the processor took, whose answer
+    # is lost, must still fail: the source changes and nothing answers.
+    Control("the processor's answers never reach the wire", "datapath",
+            "  assign pp_tx_tvalid_w    = pp_txs_tvalid_w   & tx_sa_ok_w;",
+            "  assign pp_tx_tvalid_w    = 1'b0;",
+            "media: SET_CLOCK_SOURCE to the CRF answers SUCCESS", False,
+            stays_clean=("source control: a real source change toggles mr once",)),
 ]
 
 
