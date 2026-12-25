@@ -67,7 +67,7 @@ The module takes fourteen parameters and gives none a default, so `milan_datapat
 | Parameter | Meaning | Comes from |
 |---|---|---|
 | `AMAP_IN_PORTS_C`, `AMAP_OUT_PORTS_C` | the stream ports of each direction | `milan_datapath`, from the generated shape header |
-| `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | the keys of the input map and of the capture map, eight per stream | `milan_datapath`, from the shape header and `N_STREAMS` |
+| `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | the keys of the input map, one per declared cluster, and of the capture map, eight per stream | `milan_datapath`, from the shape header and `N_STREAMS` |
 | `AMAP_OUT_KEY_W_C` | the width of a capture key | `milan_datapath` |
 | `DESC_STREAM_PORT_IN_C`, `DESC_STREAM_PORT_OUT_C` | the two descriptor types it answers for | `milan_datapath`; the map edits compare the same two |
 | `ADP_DMAP_IN_PAGE_C` | an input page's length in clusters, 8 at most | the generated shape header |
@@ -96,7 +96,7 @@ These suites would see it:
   static port each way, every page and record, the beat's timing, the restore's hold, a reference model on every clock,
   and 29 planted defects;
 - `milan_dp`. Its `nxn`, `nxn8` and `notify` legs read the maps through the processor. The `qseam` legs hold a request
-  while it changes on the accepting edge and fold every beat into their digest (`[AMAP]` lines). Four of
+  while it changes on the accepting edge and fold every beat into their digest (`[AMAP]` lines). Six of
   `query_seam_plants.py`'s arms and one of `dynmap_mutants.py`'s plant their defect in this file;
 - the publication census, `sw/mailbox/publication_census.py`, which reads this module with the datapath
   (`census_elab.MOVED`). It reads no class-D net, and five planted defects hold that.

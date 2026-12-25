@@ -6,7 +6,7 @@
 // cluster offset is computed in 32 bits and answered in the 16 its field
 // has; a shape's offsets are below 128. The walk registers each slot's
 // capture word, and no answer reads the register; removing it is for a pull
-// request that is not a move. The lint ratchet counted both in the datapath's
-// sweep. Every other warning stays fatal.
+// request that is not a move. The lint ratchet does not count this rule, so
+// only this file names them. Every other warning stays fatal.
 lint_off -rule UNUSEDSIGNAL -file "*/KL_map_query.sv" -match "Bits of signal are not used: 'offq_c'*"
 lint_off -rule UNUSEDSIGNAL -file "*/KL_map_query.sv" -match "Signal is not used: 'amap_out_ent_q_r'*"

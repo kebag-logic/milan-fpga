@@ -261,6 +261,12 @@ canonical_arms() {
     's/^(    connect \\i) \$119$/\1\t$119/'
   canonical_arm "a parameter with an internal name is an error" \
     "exit 1: ValueError: an attribute or a parameter with an internal name: .*" 's/^(    parameter) \\CLK_POLARITY 1$/\1 $1009 1/'
+  canonical_arm "an unsized parameter with an internal name is an error" \
+    "exit 1: ValueError: an attribute or a parameter with an internal name: .*" 's/^(    parameter) \\CLK_POLARITY 1$/\1 unsized $1009 1/'
+  canonical_arm "two spaces before a parameter's internal name, which would hide it from the rule, are an error" \
+    "exit 1: ValueError: not words and spaces: .*" 's/^(    parameter) \\CLK_POLARITY 1$/\1  $1009 1/'
+  canonical_arm "two spaces before a cell port's internal name are an error" "exit 1: ValueError: not words and spaces: .*" \
+    's/^(    connect) \\i (\$119)$/\1  $1009 \2/'
   canonical_arm "an attribute with an internal name is an error" \
     "exit 1: ValueError: an attribute or a parameter with an internal name: .*" 's/^(  attribute) \\hdlname "u_n"$/\1 $1009 "u_n"/'
   canonical_arm "a line the script does not know is an error, never skipped" "exit 1: ValueError: not a line of a module: .*" \

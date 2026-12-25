@@ -33,8 +33,8 @@ What is never renamed: a declared name (this format starts it with a backslash,
 and an internal one with a dollar sign), a module's name, a cell's type, the
 name of a memory, which cells quote in a string, and any other name a string
 quotes. All of it stays in the comparison as written. A source name that itself
-starts with a dollar sign, `\\$5 `, reaches the netlist as `$5` and is renamed
-like an internal one: still the same circuit.
+starts with a dollar sign, `\\$5 `, reaches the netlist as `$5`. The reader
+quotes it in the wire's `hdlname`, so it is one of those names and stays too.
 
 Exit status: 0 written, 4 two names cannot be told apart, anything else a failure.
 """
@@ -54,7 +54,8 @@ _WORD = re.compile(r'"(?:[^"\\]|\\.)*"(?![^ ])|[^ "][^ ]*')
 #: White space the writer never puts in a line, though Yosys would read it as the end of a word.
 _OTHER_SPACE = re.compile(r"[\t\v\f\r]")
 #: An attribute or a parameter whose own name looks like an internal wire's: not a use, and never written by the reader.
-_DOLLAR_SETTING = re.compile(r" *(?:attribute|parameter(?: signed| real)?) \$")
+#: Yosys writes `signed`, `real` or `unsized` before a parameter's name.
+_DOLLAR_SETTING = re.compile(r" *(?:attribute|parameter(?: [a-z]+)*) \$")
 _ESCAPED = re.compile(r"\\(.)")
 _QUOTED_NAME = re.compile(r"\$[^ ]+")
 _PORT_WORDS = {"input", "output", "inout"}
@@ -71,9 +72,12 @@ _TIED = 4
 
 
 def _words(line: str) -> list[re.Match[str]]:
-    """The words of one line; a line that is not words and spaces is an error."""
+    """The words of one line. The writer puts an indent, then one space between two words, and one after a bare
+    `case`; a line with other white space, or with text that is no word, is an error: Yosys would read names there
+    that the rules on a line's start do not see."""
     words = list(_WORD.finditer(line))
-    if _OTHER_SPACE.search(line) or "".join(word[0] for word in words).replace(" ", "") != line.replace(" ", ""):
+    indent = line[:len(line) - len(line.lstrip(" "))]
+    if _OTHER_SPACE.search(line) or indent + " ".join(word[0] for word in words) != line.removesuffix(" "):
         raise ValueError(f"not words and spaces: {line!r}")
     return words
 

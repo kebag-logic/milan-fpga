@@ -108,7 +108,7 @@ Yosys therefore writes an instance that differs in bytes once more, on both side
 - The replacement is one for one on each side, and the two results are compared byte for byte. So only equal netlists match, whatever the labels are, as long as every use of a name is replaced and a name means nothing outside its module.
 - The script checks both. One tokenizer finds the names and replaces them. Before it writes, it puts every name back, cutting the words by itself: this must give the lines it read, and no replaced name may be left. An internal name on a port, of a module or of a cell, or in the place of a parameter's or an attribute's own name is an error, and so is a line that is not words and spaces, a tab for one. An error ends the run with exit 3, never with a kept instance.
 - Two names that end with one label cannot be told apart, and neither can the names of a module that needs more than 500 rounds of refinement (the 8x8 datapath's need up to 56). Nothing is written then, and the instance is flattened.
-- Declared names, ports, module names, cell types, memory names, parameters, attributes, contents and the order of the bits in a port are compared as written. The netlist format marks an internal name with a dollar sign. A source name that itself starts with one, `\$5 `, is renamed like an internal name, which still leaves the same circuit; on a port it is an error.
+- Declared names, ports, module names, cell types, memory names, parameters, attributes, contents and the order of the bits in a port are compared as written. The netlist format marks an internal name with a dollar sign. A source name that itself starts with one, `\$5 `, is kept as written, because the reader quotes it in the wire's `hdlname` attribute; on a port it is an error.
 
 An instance that matches neither way is flattened and compared.
 The report names each instance that did not match byte for byte: `the same after renaming its internal names`, `flattened, its netlist changed`, `flattened, its internal names cannot be told apart` (not compared), or `no longer in the top` (one that moved into the child). `identity.lst` in each side's directory has a line for every one.
@@ -270,7 +270,7 @@ The inputs are the committed files on each side's input list, the only ones sv-e
 
 ### The self-test
 
-`scripts/move_proof_selftest.sh` runs 243 arms in about 12 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
+`scripts/move_proof_selftest.sh` runs 246 arms in about 12 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
 `--heavy` adds 6 arms of the P1 move, undone in this checkout for the base and as it stands for the head, about 25 minutes more.
 `--docs` runs only the `sh` blocks of this page, as written, on P1: it builds the plugin, runs every row and the self-test, about three hours.
 
