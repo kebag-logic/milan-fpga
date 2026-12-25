@@ -32,7 +32,9 @@ on a cell that connects to one, is an error.
 What is never renamed: a declared name (this format starts it with a backslash,
 and an internal one with a dollar sign), a module's name, a cell's type, the
 name of a memory, which cells quote in a string, and any other name a string
-quotes. All of it stays in the comparison as written.
+quotes. All of it stays in the comparison as written. A source name that itself
+starts with a dollar sign, `\\$5 `, reaches the netlist as `$5` and is renamed
+like an internal one: still the same circuit.
 
 Exit status: 0 written, 4 two names cannot be told apart, anything else a failure.
 """
@@ -49,6 +51,10 @@ from pathlib import Path
 #: A word of a line: a string, or anything else up to the next space. Only a string that starts a word is one: the
 #: writer puts an escaped name as it is, and that may hold a `"`. The one white space it puts between words is a space.
 _WORD = re.compile(r'"(?:[^"\\]|\\.)*"(?![^ ])|[^ "][^ ]*')
+#: White space the writer never puts in a line, though Yosys would read it as the end of a word.
+_OTHER_SPACE = re.compile(r"[\t\v\f\r]")
+#: An attribute or a parameter whose own name looks like an internal wire's: not a use, and never written by the reader.
+_DOLLAR_SETTING = re.compile(r" *(?:attribute|parameter(?: signed| real)?) \$")
 _ESCAPED = re.compile(r"\\(.)")
 _QUOTED_NAME = re.compile(r"\$[^ ]+")
 _PORT_WORDS = {"input", "output", "inout"}
@@ -67,7 +73,7 @@ _TIED = 4
 def _words(line: str) -> list[re.Match[str]]:
     """The words of one line; a line that is not words and spaces is an error."""
     words = list(_WORD.finditer(line))
-    if "".join(word[0] for word in words).replace(" ", "") != line.replace(" ", ""):
+    if _OTHER_SPACE.search(line) or "".join(word[0] for word in words).replace(" ", "") != line.replace(" ", ""):
         raise ValueError(f"not words and spaces: {line!r}")
     return words
 
@@ -86,6 +92,8 @@ class Item:
         for line in lines:
             if line.startswith("    connect $"):
                 raise ValueError(f"a cell's port with an internal name, which its module may rename: {line!r}")
+            if _DOLLAR_SETTING.match(line):
+                raise ValueError(f"an attribute or a parameter with an internal name: {line!r}")
             for place, word in enumerate(_words(line)):
                 if word[0].startswith('"'):
                     self.strings.append(_ESCAPED.sub(r"\1", word[0][1:-1]))
