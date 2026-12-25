@@ -26,6 +26,12 @@
  *      lower source's first beat while the higher source's frame passes and
  *      reports no stall; closed mid-frame it never cuts the lower frame in
  *      flight, and holds that source's next frame until it opens again
+ *   6. recovery_i (a reset the datapath holds the MAC in): a refused beat
+ *      raises no stall for three windows; a source silent in its locked
+ *      frame is still closed after one window (one abort), its close beat
+ *      parked at a refusing MAC raises no stall either, and once the
+ *      recovery ends the beat leaves, the lock frees and the source's next
+ *      frame flows whole (DRAIN_ABORT_P = 0: nothing of it is drained)
  * then the strict-priority cases (strict_priority_cases.hpp) on this build,
  * whose higher source is s_adp (HI_SRC_P = 1, the Makefile's SUPER_HI), the
  * opposite of sim_main.cpp's.
@@ -76,6 +82,7 @@ class AdpTxLockSupervisionHarness {
         abandoned_frame_is_closed_and_the_trunk_survives();
         downstream_refusal_is_reported_never_recovered();
         the_gate_holds_a_first_beat_and_never_cuts_a_frame();
+        recovery_pauses_the_stall_verdict_only();
         adp_tx_prio::StrictPriorityCases<Vadp_tx_arbiter>(dut, checks, fails).run_all();
         return report();
     }
@@ -127,6 +134,7 @@ class AdpTxLockSupervisionHarness {
         dut->s_adp_tvalid = 0;
         dut->m_tready = 1;
         dut->lo_open_i = 1;
+        dut->recovery_i = 0;
         run(kResetCycles);
         dut->rst_n = 1; run(2);
     }
@@ -278,6 +286,55 @@ class AdpTxLockSupervisionHarness {
         run(2);
         ck("c5: and leaves once open", static_cast<long>(sink.size()), 5);
         ck("c5: no abort, no stall", aborts + stalls, 0);
+    }
+
+    // ---- case 6: under recovery only the abort is timed --------------------
+    void recovery_pauses_the_stall_verdict_only() {
+        sink.clear(); aborts = stalls = 0;
+        // a refused beat under recovery: no verdict at all
+        dut->recovery_i = 1;
+        dut->m_tready = 0;
+        dut->s_data_tdata  = (static_cast<uint64_t>(0xC8) << 56);
+        dut->s_data_tkeep  = 0xFF;
+        dut->s_data_tlast  = 1;
+        dut->s_data_tvalid = 1;
+        run(3 * kRefusalCycles);
+        ck("c6: a refusal under recovery is no stall", stalls, 0);
+        ck("c6: and no abort", aborts, 0);
+        dut->recovery_i = 0;
+        dut->m_tready = 1;
+        wait_accept(d_acc);
+        dut->s_data_tvalid = 0; dut->s_data_tlast = 0;
+        run(2);
+        // a frame torn as the recovery starts: two beats taken, then silence
+        sink.clear(); aborts = stalls = 0;
+        for (int b = 0; b < 2; b++) {
+            dut->s_data_tdata  = (static_cast<uint64_t>(0xC9) << 56) | static_cast<uint64_t>(b);
+            dut->s_data_tlast  = 0;
+            dut->s_data_tvalid = 1;
+            wait_accept(d_acc);
+        }
+        dut->s_data_tvalid = 0;
+        dut->recovery_i = 1;
+        dut->m_tready = 0;
+        run(kRefusalCycles);
+        ck("c6: a source silent in its locked frame is closed under recovery", aborts, 1);
+        run(3 * kRefusalCycles);
+        ck("c6: its close beat parked at a refusing MAC is no stall", stalls, 0);
+        ck("c6: one abort", aborts, 1);
+        dut->recovery_i = 0;
+        dut->m_tready = 1;
+        run(2);
+        ck("c6: the close beat leaves once the recovery ends",
+           (sink.size() == 3 && sink[2].last && sink[2].data == 0) ? 1 : 0, 1);
+        ck("c6: the lock frees", static_cast<long>(dut->diag_locked_o), 0);
+        // the same source's next frame, whole: nothing of it is drained
+        sink.clear();
+        send_data_frame(0xCA, 3);
+        run(2);
+        ck("c6: the source's next frame flows whole",
+           (sink.size() == 3 && (sink[0].data >> 56) == 0xCA && sink[2].last) ? 1 : 0, 1);
+        ck("c6: no stall", stalls, 0);
     }
 
     int report() {

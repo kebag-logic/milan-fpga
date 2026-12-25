@@ -6,14 +6,16 @@
 sim_main.cpp is built with the higher source s_data, sim_super.cpp with
 s_adp, sim_trunk.cpp on the trunk trunk_wrap.sv ranks as milan_datapath does
 (one build per shipping image), sim_fifo.cpp on the control lane's frame FIFO
-alone and sim_gate.cpp on the MAC's lower-frame gate alone. The clean control
-must pass all five first; each mutant then runs the harnesses its row names,
+alone, sim_gate.cpp on the MAC's lower-frame gate alone and sim_torn.cpp on a
+gPTP frame torn as the guard's reset starts. The clean control must pass all
+six first; each mutant then runs the harnesses its row names,
 and each of them must fail the check its row names for it. A compile error or
 a crash never counts as a kill. No checkout file is edited. The FIFO rows
 plant their defect in a copy of KL_ctl_tx_fifo.sv (#1115), the gate rows in a
 copy of KL_mac_tx_gate.sv (#1118), the wrapper rows in a copy of
 trunk_wrap.sv (a watchdog window shorter than the product's, the gate's
-timeout or recovery), and the datapath rows in a copy of milan_datapath.sv
+timeout or recovery), the torn rows in a copy of torn_wrap.sv (the merge
+recovery's wiring, #1137), and the datapath rows in a copy of milan_datapath.sv
 the trunk reads (the gate's derivation).
 """
 
@@ -58,6 +60,9 @@ PAUSE_LOGIC = """  wire  fifo_valid_w;
   assign m_tvalid = fifo_valid_w & ~pause_q;
 """
 O_GPTP = "O 1 Gb/s every gPTP frame starts within its bound"
+#: the watchdog's zeroing, the anchor of the recovery rows
+RECOVERY_ZERO = ("      if ((!locked_r && !m_tvalid) || beat_accepted ||\n"
+                 "          (recovery_i && !(locked_r && !flush_r && !src_tvalid_w))) to_cnt_r <= '0;")
 #: each row: name, anchor, replacement, and the check each named harness must fail
 MUTANTS = (
     # Alternate the grant on a contested boundary instead of using priority.
@@ -90,6 +95,21 @@ MUTANTS = (
     # Ignore the MAC gate: the lower source starts a frame into a full MAC.
     ("gate_ignored", "  wire lo_held_w  = !locked_r && !lo_open_i;", "  wire lo_held_w  = 1'b0;",
      {"super": "c5: closed gate holds the lower first beat"}),
+    # The whole watchdog paused under recovery, as before #1137 round 3: a
+    # frame torn as a reset starts holds the merges until after it ends.
+    ("watchdog_paused_in_recovery", RECOVERY_ZERO,
+     "      if (recovery_i || (!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;",
+     {"super": "c6: a source silent in its locked frame is closed under recovery",
+      "torn": "E1 gptp_ctl_mux closes the torn frame inside the reset"}),
+    # The count runs through the parked close beat under recovery: a torn
+    # episode on gmii_mii then sets lane 4's stall bit.
+    ("stall_timed_through_flush_in_recovery", RECOVERY_ZERO,
+     RECOVERY_ZERO.replace("!(locked_r && !flush_r && !src_tvalid_w)", "!(locked_r && !src_tvalid_w)"),
+     {"super": "c6: its close beat parked at a refusing MAC is no stall", "torn": "E1 no merge reports a stall"}),
+    # The stall verdict not paused at all under recovery.
+    ("stall_reported_in_recovery", RECOVERY_ZERO,
+     RECOVERY_ZERO.replace(" ||\n          (recovery_i && !(locked_r && !flush_r && !src_tvalid_w))", ""),
+     {"super": "c6: a refusal under recovery is no stall"}),
 )
 
 
@@ -196,6 +216,24 @@ GATE_MUTANTS = (
     ("gate_forget_ignored", "      if (forget_i) begin\n        cnt_r   <= '0;",
      "      if (1'b0) begin\n        cnt_r   <= '0;",
      {"gate": "G8 open the clock after, the counts cleared", "trunk": V_REOPEN}),
+    # Every recovery forgets, the sys side's alone too (#1137 round 3, B3): a
+    # lower frame still in the MAC's eth side is forgotten and a second enters.
+    ("gate_forgets_on_any_recovery", "      if (forget_i) begin\n",
+     "      if (forget_i || recovery_i) begin\n",
+     "G13 a lower frame still in the MAC holds the gate past it"),
+    # No end is counted while the sys side is in reset: the frame that ends
+    # inside it holds the gate after it.
+    ("gate_ends_paused_in_recovery", "      end else begin\n        if (took_w",
+     "      end else if (!recovery_i) begin\n        if (took_w",
+     "G13 an end inside a sys-only reset is counted: open after it"),
+    # A frame the crossing destroys is counted (#1137 round 3, B1, Opus's S2):
+    # the next lower frame waits for an end that never comes.
+    ("gate_counts_dropped", "  wire                took_w   = mac_took_i && !drop_i;",
+     "  wire                took_w   = mac_took_i;", "G12 the class A frames it destroyed are not counted"),
+    # The gate opens as the guard's reset falls, while the crossing still
+    # destroys what it takes.
+    ("gate_lag_unheld", "      rec_r        <= drop_i;", "      rec_r        <= recovery_i;",
+     "G12 closed on its second"),
     # Open on the clock the recovery falls: a grant in the cycle of the
     # transition (#1137 round 1, B1).
     ("gate_recovery_not_held", OPEN, OPEN.replace(" && !rec_r", ""),
@@ -216,24 +254,6 @@ WRAP_MUTANTS = (
     # here reaches them, the review's trace included, so each is graded
     # against the longest stretch the bounds allow at 100 Mb/s; 2^17 would
     # clear both, and the windows stay at 2^18 (A_TXARB_DIAG).
-    # Every recovery forgets, the sys side's alone too (#1137 round 3, B3): a
-    # lower frame still in the MAC's eth side is forgotten and a second enters.
-    ("gate_forgets_on_any_recovery", "      if (forget_i) begin\n",
-     "      if (forget_i || recovery_i) begin\n",
-     "G13 a lower frame still in the MAC holds the gate past it"),
-    # No end is counted while the sys side is in reset: the frame that ends
-    # inside it holds the gate after it.
-    ("gate_ends_paused_in_recovery", "      end else begin\n        if (took_w",
-     "      end else if (!recovery_i) begin\n        if (took_w",
-     "G13 an end inside a sys-only reset is counted: open after it"),
-    # A frame the crossing destroys is counted (#1137 round 3, B1, Opus's S2):
-    # the next lower frame waits for an end that never comes.
-    ("gate_counts_dropped", "  wire                took_w   = mac_took_i && !drop_i;",
-     "  wire                took_w   = mac_took_i;", "G12 the class A frames it destroyed are not counted"),
-    # The gate opens as the guard's reset falls, while the crossing still
-    # destroys what it takes.
-    ("gate_lag_unheld", "      rec_r        <= drop_i;", "      rec_r        <= recovery_i;",
-     "G12 closed on its second"),
     ("ctl_tx_window_2_15", "parameter int CT_TO_P    = 18,", "parameter int CT_TO_P    = 15,",
      "S 100 Mb/s ctl_tx_mux's window is over its longest stretch"),
     ("gptp_ctl_window_2_16", "parameter int GC_TO_P    = 18,", "parameter int GC_TO_P    = 16,",
@@ -252,6 +272,23 @@ WRAP_MUTANTS = (
     # The recovery not wired to the gate: only a lost frame's end reopens it.
     ("gate_recovery_unwired", ".recovery_i (recovery_i), .drop_i (recovery_i), .forget_i (recovery_i),",
      ".recovery_i (1'b0), .drop_i (1'b0), .forget_i (1'b0),", V_REOPEN),
+)
+
+#: the torn wrapper's rows (#1137 round 3): name, anchor, replacement, and the torn check it must fail
+TORN_WRAP = HERE / "torn_wrap.sv"
+TORN_MUTANTS = (
+    # gptp_ctl_mux drains after its abort, as on the switching build before:
+    # gPTP's next whole frame is eaten as the torn one's suffix.
+    ("torn_gptp_ctl_drains", "parameter bit GC_DRAIN_P = 1'b0,", "parameter bit GC_DRAIN_P = 1'b1,",
+     "E2 gPTP's next frame, offered 3 clocks after the release, leaves whole"),
+    # The gate not told of the crossing's reset: a close beat the crossing
+    # destroys on edge +0 is counted, and the gate waits for its end.
+    ("torn_xing_reset_unwired", ".drop_i (gate_recovery_w | xing_rst_i),", ".drop_i (gate_recovery_w),",
+     "E3 close beat at +0: uncounted, the gate opens on +3"),
+    # The boundary's discard taken as evidence the MAC is empty: a sys-only
+    # reset forgets the frame still in the eth side (Fable's B3 counterexample).
+    ("torn_discard_forgets", ".forget_i (reinit_i & eth_rst_i),", ".forget_i ((reinit_i & eth_rst_i) | discard_w),",
+     "E5 the gate holds the second control frame until the first one's end"),
 )
 
 #: milan_datapath's rows: name, anchor, replacement, and the trunk check it
@@ -276,7 +313,8 @@ DATAPATH_MUTANTS = (
 
 
 #: the make variable that names each mutable file, and its copy's suffix
-OVERRIDES = {"TRUNK_WRAP": "trunk_wrap.sv", "FIFO_RTL": "KL_ctl_tx_fifo.sv", "GATE_RTL": "KL_mac_tx_gate.sv"}
+OVERRIDES = {"TRUNK_WRAP": "trunk_wrap.sv", "FIFO_RTL": "KL_ctl_tx_fifo.sv", "GATE_RTL": "KL_mac_tx_gate.sv",
+             "TORN_WRAP": "torn_wrap.sv"}
 
 
 def edited(text: str, anchor: str | tuple[str, ...], replacement: str | tuple[str, ...]) -> str | None:
@@ -315,6 +353,8 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
          "Vadp_tx_fifo"),
         ("gate", "gate-build", work / ("obj_gate_" + name), "GATE_MDIR",
          "Vadp_tx_gate"),
+        ("torn", "torn-build", work / ("obj_torn_" + name), "TORN_MDIR",
+         ("_fixed/Vadp_tx_torn", "_switch/Vadp_tx_torn")),
     )
     executables = {}
     for binary, target, mdir, option, executable in builds:
@@ -367,7 +407,7 @@ def main() -> int:
     killed = 0
     with mutant_stage.directory("adp-tx-mutants-") as directory:
         work = Path(directory)
-        clean = {"main": None, "super": None, "trunk": None, "fifo": None, "gate": None}
+        clean = {"main": None, "super": None, "trunk": None, "fifo": None, "gate": None, "torn": None}
         if not run_case(work, "clean", source, clean):
             return 1
         for name, anchor, replacement, checks in MUTANTS:
@@ -399,6 +439,13 @@ def main() -> int:
                 continue
             if run_case(work, name, source, {"trunk": check}, {"TRUNK_WRAP": wrap.replace(anchor, replacement)}):
                 killed += 1
+        torn = TORN_WRAP.read_text()
+        for name, anchor, replacement, check in TORN_MUTANTS:
+            if torn.count(anchor) != 1:
+                print(f"FAIL {name}: expected exactly one mutation anchor")
+                continue
+            if run_case(work, name, source, {"torn": check}, {"TORN_WRAP": torn.replace(anchor, replacement)}):
+                killed += 1
         datapath = DATAPATH.read_text()
         for name, anchor, replacement, check in DATAPATH_MUTANTS:
             if datapath.count(anchor) != 1:
@@ -408,7 +455,8 @@ def main() -> int:
             copy.write_text(datapath.replace(anchor, replacement))
             if run_case(work, name, source, {"trunk": check}, run_args=(f"+datapath={copy}",)):
                 killed += 1
-    total = len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS) + len(DATAPATH_MUTANTS)
+    total = (len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS) + len(TORN_MUTANTS)
+             + len(DATAPATH_MUTANTS))
     print(f"adp_tx mutants: {killed}/{total} killed")
     return 0 if killed == total else 1
 

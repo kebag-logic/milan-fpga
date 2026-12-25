@@ -48,6 +48,10 @@
 //                flush whose injected beat is itself refused for a further
 //                whole window reports `stall_evt_o` too — the block is
 //                below, and the abort verdict alone would misattribute it.
+//                Under `recovery_i` (a reset the datapath holds the MAC in)
+//                only the abort is timed: the stall verdict, an injected
+//                beat's included, is paused, and an abandoned frame is still
+//                closed inside the reset.
 //---------------------------------------------------------------------------//
 
 `default_nettype none
@@ -67,7 +71,7 @@ module adp_tx_arbiter #(
 )(
     input  wire                    clk_i,
     input  wire                    rst_n,
-    input  wire                    recovery_i, //! pause watchdog during deliberate MAC backpressure
+    input  wire                    recovery_i, //! deliberate MAC backpressure: only an abandoned frame is timed
     //! the lower source (the one HI_SRC_P does not name) may start a frame.
     //! Read only at a frame boundary, so a frame in flight is never cut
     //! (KL_mac_tx_gate at the MAC boundary, #1118); tie 1 where nothing gates
@@ -205,8 +209,13 @@ module adp_tx_arbiter #(
       // everything else = the refusal is below this mux (report only -
       // releasing cannot help). The counter counts THROUGH a flush: an
       // injected beat itself refused for a further whole window is a
-      // downstream stall and must say so.
-      if (recovery_i || (!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;
+      // downstream stall and must say so. Under recovery_i the refusal is
+      // deliberate, so only the abort's shape is timed: a source silent in
+      // its own locked frame is closed even then (its close beat lands in a
+      // MAC that is in reset, or in the boundary's discard), and a refusal,
+      // the injected beat's included, is never reported as a stall.
+      if ((!locked_r && !m_tvalid) || beat_accepted ||
+          (recovery_i && !(locked_r && !flush_r && !src_tvalid_w))) to_cnt_r <= '0;
       else if (to_expired_w) begin
         to_cnt_r <= '0;
         if (locked_r && !flush_r && !src_tvalid_w) begin

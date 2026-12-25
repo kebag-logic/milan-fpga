@@ -939,9 +939,18 @@ module KL_gptp_shadow #(
   //! locked to this source from that frame's first beat to its last, and it
   //! now never sees that last beat. It releases the lock through its own
   //! no-progress watchdog (2^18 axis cycles at the plane mux, 5.24 ms at
-  //! 50 MHz), counting one abort. That is well inside the recovery episode
-  //! the barrier also requests, and the partial frame it flushes enters a
-  //! MAC path that is held in reset for the whole episode.
+  //! 50 MHz), counting one abort; the watchdog times an abandoned frame
+  //! through the reset too, and the mux does not drain after it, so the next
+  //! whole frame from here is kept. In a completed guard episode (41.94 ms
+  //! at 50 MHz) the close beat lands inside the reset: the fixed-rate
+  //! crossing destroys it and the gmii_mii boundary discards it, and the
+  //! MAC sends nothing of the torn frame. A reset that ends sooner
+  //! (LINK_CTRL[1] with the guard off, or an episode cut by LINK_CTRL[2])
+  //! leaves adp_tx_mux locked: all transmit, class A included, waits up to
+  //! 2^18 clocks from the tear, then one all-zero 60-octet frame leaves on
+  //! the fixed-rate images (gmii_mii discards it) and the gate counts it.
+  //! gPTP itself stays held by the plane until the guard is on again
+  //! (KL_gptp_txret.sv requests no episode while it is disabled).
   typedef enum logic [1:0] {FN_OPEN, FN_DISCARD, FN_HELD} fn_state_e;
   fn_state_e fn_S;
   logic fence_held_w;

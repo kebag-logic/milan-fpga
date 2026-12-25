@@ -19,7 +19,11 @@
 # fourth, sim_fifo.cpp,
 # grades that frame FIFO, KL_ctl_tx_fifo, alone, and fifo-depth its depth check.
 # The fifth, sim_gate.cpp, runs the MAC's lower-frame gate (KL_mac_tx_gate.sv,
-# #1118) alone: the rules that make it fail open.
+# #1118) alone: its count, its timer, which never opens it, and its three
+# recovery inputs. The sixth, sim_torn.cpp, tears a gPTP frame as the link
+# guard's reset starts, on the last two merges and the gate wired as
+# milan_datapath wires them (torn_wrap.sv), against the fixed-rate crossing
+# and the gmii_mii boundary (#1137).
 MAIN_HI  ?= 0
 SUPER_HI ?= 1
 
@@ -43,12 +47,14 @@ FIFO_MDIR  ?= obj_fifo
 FIFO_RTL   ?= $(RTL_DIR)/milan/KL_ctl_tx_fifo.sv
 GATE_RTL   ?= $(RTL_DIR)/milan/KL_mac_tx_gate.sv
 GATE_MDIR  ?= obj_gate
+TORN_WRAP  ?= torn_wrap.sv
+TORN_MDIR  ?= obj_torn
 
 .PHONY: all run main main-build super super-build trunk trunk-build fifo fifo-build fifo-depth gate gate-build \
-	mutants clean
+	torn torn-build mutants clean
 all: run mutants
 
-run: main super trunk fifo fifo-depth gate
+run: main super trunk fifo fifo-depth gate torn
 
 main: main-build
 	@echo "======================================================================"
@@ -121,8 +127,24 @@ gate-build:
 	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -Wall -Wextra" \
 	    $(GATE_RTL) sim_gate.cpp -o Vadp_tx_gate
 
+torn: torn-build
+	@echo "======================================================================"
+	./$(TORN_MDIR)_fixed/Vadp_tx_torn
+	@echo "======================================================================"
+	./$(TORN_MDIR)_switch/Vadp_tx_torn
+
+torn-build:
+	$(call TORN_BUILD,fixed,0,)
+	$(call TORN_BUILD,switch,1,-DTORN_SWITCH)
+
+define TORN_BUILD
+$(VERILATOR) $(VFLAGS_ALL) --top-module adp_tx_torn -GSWITCH_P=$(2) -Mdir $(TORN_MDIR)_$(1) \
+	    -CFLAGS "-std=c++17 -O2 -I$(CURDIR) -Wall -Wextra $(3)" \
+	    $(ARB_RTL) $(GATE_RTL) $(TORN_WRAP) sim_torn.cpp -o Vadp_tx_torn
+endef
+
 mutants:
 	python3 mutants.py
 
 clean:
-	rm -rf obj_dir obj_super obj_trunk_* obj_fifo obj_gate
+	rm -rf obj_dir obj_super obj_trunk_* obj_fifo obj_gate obj_torn_*

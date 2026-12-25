@@ -9635,8 +9635,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
     //! strict priority, gPTP (s_adp) above the control lane (#1106). Its
     //! 2^18-cycle watchdog (5.24 ms at 50 MHz) is a no-progress detector; its
-    //! margin to the longest legal stretch is stated at A_TXARB_DIAG.
-    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) gptp_ctl_mux (
+    //! margin to the longest legal stretch is stated at A_TXARB_DIAG. It never
+    //! drains after an abort: neither source resumes a frame it cut (the
+    //! shadow's departure fence consumes a torn frame's suffix itself and the
+    //! control lane's frame FIFO never pauses inside a frame), so the frame
+    //! after an abort is whole and is kept (#1137).
+    adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(1'b0), .TO_LOG2_P(18)) gptp_ctl_mux (
       .recovery_i(ctl_merge_recovery_w),
       .lo_open_i (1'b1), .lo_last_o (),  // only adp_tx_mux, at the MAC, is gated (#1137)
       .clk_i (axis_clk), .rst_n (axis_resetn),
