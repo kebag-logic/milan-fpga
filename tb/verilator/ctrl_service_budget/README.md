@@ -409,7 +409,7 @@ python3 -B tb/verilator/ctrl_service_budget/run.py --point 1x1 \
 ```
 
 The directory has no Makefile on purpose.
-The serial sweep discovers every Makefile, and `scripts/suite_shards.py` must then register the suite.
+The serial sweep discovers every Makefile, and the suite must then be registered in `scripts/suite_durations.py`.
 That is a CI change, outside this lane.
 
 ## The test SoC
