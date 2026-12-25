@@ -30,7 +30,7 @@ from cosim_checks import (
     _c_refused_ack, _c_refused_open, _c_reload_retried,
     _c_repeat_stops_when_live, _c_reset_row, _c_restart_stays_retired,
     _c_restart_takes_no_cold_boot, _c_restore, _c_slow_copy, _c_stable,
-    _c_stale_id_refused, _c_stuck_reported, _c_terminal_row,
+    _c_stale_id_refused, _c_starved_write_ended, _c_stuck_reported, _c_terminal_row,
     _c_unmaterialized, _c_unres_bits, _c_write_spans_fill,
     _c_writer_retired, _ck, _strobes)
 
@@ -69,7 +69,7 @@ CHECKS = {
                                    _ck("never_written_record_stays_erased@end:0x20",
                                       lambda c: (_erased(c.rec("end", 0x20)), "record 0x20 erased"))],
     "B9_abandoned_write_stream": [_later("abandoned", 0x20, "X2"), _kept("abandoned", 0x21, "Z"),
-                                  _c_stuck_reported("abandoned"),
+                                  _c_starved_write_ended("abandoned", 0x21, 10),
                                   _c_converged("end", {0x20: "X2", 0x21: "Z2"})],
     "B10_partial_write_never_closes": [_kept("end", 0x20, "X"), _later("end", 0x21, "Z2")],
     "C1_request_during_hold_is_deferred": [_c_deferred(0x21),

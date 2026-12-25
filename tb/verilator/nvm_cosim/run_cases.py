@@ -70,7 +70,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "sw" / "firmware" / "nvm_hosttest"))
 import test_nvm_firmware as ref   # noqa: E402  (the repository's own host gate)
 from writer_restart import host_restart   # noqa: E402  (the writer's CPU-only reset, shared with it)
-from cosim_oracle import CLK_HZ, Run, ShapeInfo, T_HOLD_MS   # noqa: E402
+from cosim_oracle import CLK_HZ, Run, ShapeInfo, T_HOLD_MS, T_WSTARVE_MS   # noqa: E402
 from cosim_case_map import (     # noqa: E402
     CHECKS, CONTRACT_ONLY, CORE_8X8, DEPENDENT, POWER_CYCLE, PROD_MUST_FAIL,
     grade)
@@ -240,7 +240,8 @@ def do_build(b: Build, shapes: dict[str, ShapeInfo], jobs: int) -> Build:
               "-o", str(work / "fw.o")], BUILD / "logs" / f"{b.name}-fw.log")
     gparams = [f"-G{k}={v}" for k, v in s.params.items()] + [f"-GCLK_HZ_P={CLK_HZ}"]
     if b.contract:
-        gparams += [f"-GT_HOLD_MS_P={T_HOLD_MS}", f"-GCAP_ID_W_P={b.cap_id_w}"]
+        gparams += [f"-GT_HOLD_MS_P={T_HOLD_MS}", f"-GCAP_ID_W_P={b.cap_id_w}",
+                    f"-GT_WSTARVE_MS_P={T_WSTARVE_MS}"]
     #! -Werror-USERERROR beside -Wno-fatal, never -Wno-fatal alone: the
     #! backend states its legal parameter ranges as elaboration $errors
     #! (KL_nvm_backend.sv, the g_refuse_* guards), and -Wno-fatal on its own
@@ -323,7 +324,7 @@ MUTANTS = {
     'F04_ack_without_identity':
         ('fw', 'A1_stable_no_change', "", 'stable_no_churn'),
     'F05_device_busy_gate_kept':
-        ('fw', 'B9_abandoned_write_stream', "", 'later_record_persists@abandoned:0x20'),
+        ('fw', 'D4c_accepted_write_silent', "", 'later_record_persists@stuck:0x20'),
     'F06_ack_after_failed_slot':
         ('fw', 'F2_reported_flash_failure', "", 'converged@end'),
     'F07_reload_refusal_ignored':
@@ -338,6 +339,8 @@ MUTANTS = {
         ('fw', 'U12_window_live_stops_the_repeat', "", 'window_live_stops_the_repeat@boot'),
     'G01_edge_detected_change':
         ('glue', 'E1_dyn_change_ack_then_second_change', "", 'no_durable_claim_unmaterialized@end'),
+    'M21_starved_write_held':
+        ('rtl', 'B9_abandoned_write_stream', "", 'starved_write_ended@abandoned:0x21'),
     'M01_open_at_erase_completion':
         ('rtl', 'B1_erase_error_full_span', "", 'last_verified_kept@end:0x20'),
     'M02_close_on_any_completion':

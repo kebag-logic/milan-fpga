@@ -70,6 +70,7 @@ module cosim_top
     parameter int unsigned N_CLK_DOM_P    = 1,
     parameter int unsigned N_NAME_P       = 38,
     parameter int unsigned T_HOLD_MS_P    = 50,
+    parameter int unsigned T_WSTARVE_MS_P = 50,
     parameter int unsigned CAP_ID_W_P     = 16
 ) (
     input  wire         clk_i,
@@ -494,6 +495,7 @@ module cosim_top
       .N_NAME_P       (N_NAME_P)
 `ifdef NVM_CONTRACT_3
      ,.T_HOLD_MS_P    (T_HOLD_MS_P)
+     ,.T_WSTARVE_MS_P (T_WSTARVE_MS_P)
      ,.CAP_ID_W_P     (CAP_ID_W_P)
 `endif
   ) u_nvm (

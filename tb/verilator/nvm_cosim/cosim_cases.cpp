@@ -567,9 +567,13 @@ static void capture_cases() {
     idle(700);                       // flushed; the writer's debounce runs
     bfm_erase(0x21);
     bfm_write(0x21, bind_frame(Z2), 10);   // ten bytes, then silence
+    // the backend ends the starved WRITE with err (T_WSTARVE_MS_P), and what
+    // the memory holds then is all the stream writes
+    idle_until(bfm_done, 4000);
+    note("accepts_at_starved_end", evlog.mem_accepts);
     idle(4000);
     snap("abandoned");
-    bfm_resume();
+    bfm_write(0x21, bind_frame(Z2));       // the retry: the whole record
     idle(4000);
     snap("end");
   };

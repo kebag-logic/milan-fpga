@@ -19,7 +19,7 @@ import struct
 
 from cosim_oracle import (      # noqa: F401  (B and F are the case file's own
     B, CLK_HZ, Ctx, F, Run,     #  bindings, framed here for the checks below)
-    ShapeInfo, TAG_C3, T_HOLD_MS, VD_OK, _bind_frame, _crc16, _erased,
+    ShapeInfo, TAG_C3, T_HOLD_MS, T_WSTARVE_MS, VD_OK, _bind_frame, _crc16, _erased,
     _frame, klj2_decode)
 
 def _ck(name, fn):
@@ -162,6 +162,34 @@ def _c_stuck_reported(tag):
             f"dev_busy {o['dev_busy']} durable claim "
             f"{c.durable_claim(tag)}")
     return _ck(f"stuck_record_reported@{tag}", _f)
+
+
+def _c_starved_write_ended(tag, rid, fed):
+    """B9: the BFM stops its WRITE of `rid` after `fed` bytes. The backend
+    ends it with err once T_WSTARVE_MS_P has passed with no byte and the
+    memory owing nothing: no sooner, and at most a millisecond more plus the
+    time the fed bytes took. It writes nothing more and frees the device,
+    and the record stays open, so the half record is never claimed
+    durable."""
+    def _f(c):
+        at = c.o(tag)
+        ops = [o for o in _op_evts(c, "bfm", rid, 1) if o["gnt"] < at["cycle"]]
+        if len(ops) != 1:
+            return False, f"{len(ops)} BFM WRITE(s) of 0x{rid:02x} before {tag}"
+        op, ms = ops[0], CLK_HZ // 1000
+        took = op["end"] - op["gnt"] if op["end"] else None
+        timely = took is not None and T_WSTARVE_MS * ms < took <= (T_WSTARVE_MS + 2) * ms
+        ended = f"{took} cycles from the grant" if took is not None else "never ended"
+        end_accepts = c.r.notes.get("accepts_at_starved_end", {}).get("value")
+        quiet = at["mem_accepts"] == end_accepts
+        free = at["dev_busy"] == 0
+        held_open = _own_bit(c, tag, rid) == 1 and not c.durable_claim(tag)
+        ok = op["res"] == "err" and op["bytes"] == fed and timely and quiet and free and held_open
+        return ok, (f"{op['res']} after {op['bytes']} of the stream's bytes, {ended} "
+                    f"(bound {T_WSTARVE_MS} ms), memory writes after it "
+                    f"{at['mem_accepts'] - (end_accepts or 0)}, device busy {at['dev_busy']}, "
+                    f"record open {_own_bit(c, tag, rid)}, durable claim {c.durable_claim(tag)}")
+    return _ck(f"starved_write_ended@{tag}:0x{rid:02x}", _f)
 
 
 def _c_unres_bits(tag, rids):
