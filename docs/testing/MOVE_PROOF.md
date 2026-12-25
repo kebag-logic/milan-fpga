@@ -257,7 +257,7 @@ The inputs are the committed files on each side's input list, and the images who
 | 30 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses; without the committed-file check, the untracked-file rule still refuses |
 | 16 driver arms | Table rules, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
 | 15 comment cases | The reviewers' comment cases, each a change in a file under `tb/` that no row reads, each refused for that reason |
-| 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs, a changed untouched instance or an empty map not proven |
+| 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs or an empty map not proven; an inverted input of an untouched instance refused: two neighbours renumber, are flattened and their ROM is refused |
 
 ### Cost
 

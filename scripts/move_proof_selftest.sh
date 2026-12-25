@@ -522,9 +522,10 @@ heavy_p1() {
   p1_arm "P1 with two child inputs swapped" 1 "NOT PROVEN:" "$swap"
   p1_arm "P1 with a wrong clock into an untouched instance" 1 "NOT PROVEN:" \
     's/^    \.clk_i (clk_audio_i), \.rst_n (axis_resetn), \.adv_i (1'"'"'b1),$/    .clk_i (axis_clk), .rst_n (axis_resetn), .adv_i (1'"'"'b1),/'
-  # The inverted input renumbers private names in other instances, which then fail identity and are flattened:
-  # a ROM among them is refused by the netlist checks. Either way the fault is not proven.
-  p1_arm "P1 with an inverted input of an untouched instance is not proven, or refused" "1|2" "" \
+  # The inverted input renumbers private names in two other instances, which then fail identity and are
+  # flattened: the ROM inside pp_shadow is refused by the memory-contents check before any solve.
+  p1_arm "P1 with an inverted input of an untouched instance: two instances flattened, their ROM refused" 2 \
+    "t:\$meminit t:\$meminit_v2" \
     's/^    \.servo_en_i   (mnco_servo_en_w),$/    .servo_en_i   (~mnco_servo_en_w),/'
   : > "$SCRATCH/empty.map"
   p1_arm "P1 with an empty map is not proven" 1 "NOT PROVEN:" '' --map "$SCRATCH/empty.map"
