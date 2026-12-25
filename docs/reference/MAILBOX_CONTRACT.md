@@ -796,7 +796,7 @@ Channel c's block starts at `0x100 + 0x20 * c`.
 
 One received frame, Ethernet header first, FCS stripped. The fabric writes the payload words, then the two header words, then advances RX_HEAD past the whole record, so the core never sees a partial record.
 
-One frame to transmit, Ethernet header first, without FCS or padding. The core writes the whole record, then advances TX_HEAD past it. Records leave in commit order across every channel: of the records committed and not yet sent, the merge sends the one whose SEQ comes first modulo 2^16, so a response committed before the notification it causes leaves before it. Records with equal SEQ leave round-robin by channel.
+One frame to transmit, Ethernet header first, without FCS or padding. The core writes the whole record, then advances TX_HEAD past it. Records leave MRP first, then in commit order across the other channels: of the records committed and not yet sent, the merge sends the SRP channel's oldest if it holds one, and otherwise the one whose SEQ comes first modulo 2^16, so a response committed before the notification it causes leaves before it. A frame in flight is never cut. Records with equal SEQ leave by channel index, lowest first.
 
 One fabric event, four words. Sources are coalesced: a source that fires again before its record is posted posts once, with its state at posting time, so the ring never overflows and no current state is lost.
 

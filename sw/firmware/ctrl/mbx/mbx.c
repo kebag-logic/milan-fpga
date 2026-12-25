@@ -9,8 +9,10 @@
 // registers, so a restart of the firmware resumes where the fabric is.
 //
 // Every TX record carries the next value of one count over all channels
-// (SEQ), which is the order the merge sends them in: a frame committed
-// before another leaves before it, whatever channels they are on. The count
+// (SEQ). At each record boundary the merge sends the SRP channel's record
+// first, then the others in SEQ order: among ADP, ACMP, AECP and MAAP a frame
+// committed before another leaves before it, whatever channels they are on
+// (#1109). The count
 // belongs to one run of the firmware; the transmit rings are not readable,
 // so a restart cannot resume it, and records a previous run left committed
 // are not ordered against the new run's.
