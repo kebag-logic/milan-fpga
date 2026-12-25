@@ -165,9 +165,11 @@ tool_copy() {  # <copy root>: the tool's scripts and the workflow its pins come 
 }
 
 plugin_shim() {  # <sv-elab revision> <slang revision>: a yosys whose loaded plugin reports these revisions
+  local real_yosys
+  real_yosys="$(command -v yosys)"
   shim yosys "case \"\$*\" in *slang_version*) printf 'sv-elab revision %s\nslang revision %s\n' '$1' '$2'; exit 0 ;;
 esac
-exec $(command -v yosys) \"\$@\""
+exec '$real_yosys' \"\$@\""
 }
 
 pin_faults() {  # the reader and the tools must be exactly the pinned builds
