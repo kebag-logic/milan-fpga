@@ -5,10 +5,11 @@
 
 THE GATE THROUGH A RECOVERY (sim_link_reset.cpp --gate-reinit, `make gatereinit`) runs the link guard's reset with
 firmware frames waiting in each of its phases and the control lane full, then lane 6 through a lost end, a late end,
-a sys-only reset and a recovery, and class A ending on each edge around a release. Each control below plants ONE defect of the
-datapath's wiring in place, rebuilds the gatereinit model, runs it, and requires the run to fail with the control's
-check by its own words. The exact source is restored after each control and verified byte for byte, so a control
-that leaves a file changed is a failure too. The gate's own rules are planted by tb/verilator/adp_tx/mutants.py.
+a sys-only reset and a recovery, and class A ending on each edge around a release. Each control below plants ONE
+defect of the datapath's wiring in place, rebuilds the gatereinit model, runs it, and requires the run to fail with
+the control's check by its own words. The exact source is restored after each control and verified byte for
+byte, so a control that leaves a file changed is a failure too. The gate's own rules are planted by
+tb/verilator/adp_tx/mutants.py.
 
 Run it in a clean checkout: a tracked file with changes of its own is a refusal, not a mutation of unknown work.
 
@@ -33,11 +34,12 @@ STALL = "no merge reports a stall through the resets (A_TXARB_DIAG [23:16])"
 
 #: (name, file, the text as the head holds it, the planted text, the check the run must fail)
 CONTROLS = (
-    # the gate not told of the link guard's reset: it is open on the reset's first clock
+    # the gate not told of the link guard's reset: the crossing's reset closes it a clock late, so it is open on
+    # the reset's first clock in whichever episode finds it open as the reset starts
     ("gate-recovery-unwired", DATAPATH,
      "  wire mac_gate_recovery_w = linkg_reinit_w | (GPTP_MII_SWITCH_P & i_mac_tx_discard);",
      "  wire mac_gate_recovery_w = GPTP_MII_SWITCH_P & i_mac_tx_discard;",
-     "the gate is closed on every clock of the reset and its crossing's (HOLD)"),
+     "the gate is closed on every clock of the reset and its crossing's"),
     # the gate not told of the crossing's reset: it opens while the crossing still destroys what it takes
     ("gate-xing-reset-unwired", DATAPATH,
      "  wire mac_gate_drop_w     = mac_gate_recovery_w | i_mac_tx_xing_rst;",
