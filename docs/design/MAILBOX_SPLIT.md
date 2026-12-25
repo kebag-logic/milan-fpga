@@ -1108,7 +1108,17 @@ clock and its processor memory window:
 
 The hierarchy is kept. Every module but the datapath is read as a blackbox,
 so the processor wrapper, the CSR block and every other instance stay cells
-whose ports have directions. The census describes the all-fabric build, so it
+whose ports have directions. The modules that a verbatim move took out of the
+datapath's text are the exception (`census_elab.MOVED`: today
+`KL_ctr_change_arb` and `KL_counter_query`). Each is read with the datapath
+and flattened into it after the proc passes, so a cone crosses a moved block
+as it crossed the same text before the move. A net inside a moved block is
+named `<instance>.<net>`, and a read that enters the block is keyed by the
+instance's port (`u_ctr_query.ctr_linkup_r`). The census refuses a listed
+module that nothing instantiates, and any module left after the flatten. A
+move PR adds its module to the list. Removing a name, or listing a module
+that was a blackbox before the moves, needs an architect's ruling, because
+either moves where the wire is. The census describes the all-fabric build, so it
 reads a name inside that placement's generate scopes (`g_af_*`) without the
 scope. The wrapper cell stays `pp_shadow`, and two names that would meet are
 refused. The datapath is read deferred and bound to the
