@@ -425,8 +425,12 @@ names by its label only. No timeout was raised for this.
 
 `rtl-full` and `rtl-fast` build the same Yosys, each in its own `yosys-tool`, under one cache key. The generator
 takes both keys from the build inputs above and refuses to write any workflow while they differ. In any other job or
-step it also refuses a step that names the upstream repository or its source directory, another cache of `/opt/yosys`,
-and another `YOSYS_VERSION`. So the tool job that starts after the other one has saved its tree restores it.
+step it also refuses three known things: a command that names the upstream repository or its source directory, as the
+build does; a cache whose `path` holds the literal `/opt/yosys`; and another `YOSYS_VERSION`. It does not read a
+checkout's `repository` or resolve a path given another way. The event contract refuses those, and every other step
+added to a job of `rtl.yml`'s or `rtl-fast.yml`'s template, because it records each job's whole step list
+(`ci_events.py`, `RTL_SEQUENCE_PINS`). Both checks run in the same gates.
+So the tool job that starts after the other one has saved its tree restores it.
 Two workflows cannot `needs` each other: when both tool jobs start before either has saved, each builds once.
 On GitHub, two builds that end together can also turn `rtl-fast` red. While `rtl-full`'s job uploads its tree under
 the key, `rtl-fast`'s job cannot save, and its consumers then miss. Re-run all of the workflow's jobs.
@@ -576,7 +580,7 @@ relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
 Verilator schedules 98 units on twenty-eight workers: twenty-seven matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 68 suites. CI expands eight long suites
+serial command still runs the original 69 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
