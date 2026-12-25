@@ -271,12 +271,16 @@ CONTROLS = [
             False, stays_clean=("baseline: the talker streams",)),
     # The harness offers a command again only when the receive FIFO reports
     # dropping it (sim_gmstep.cpp). A command the processor took, whose answer
-    # is lost, must still fail: the source changes and nothing answers.
+    # is lost, must still fail: the source changes and nothing answers. The
+    # processor's frames stop once the talker's gate opens: before that the
+    # peer answers a Pdelay_Req when the next frame leaves, often the
+    # processor's, so without any the leg would not acquire.
     Control("the processor's answers never reach the wire", "datapath",
             "  assign pp_tx_tvalid_w    = pp_txs_tvalid_w   & tx_sa_ok_w;",
-            "  assign pp_tx_tvalid_w    = 1'b0;",
+            "  assign pp_tx_tvalid_w    = pp_txs_tvalid_w   & tx_sa_ok_w & ~(|aaf_stream_en_raw_w);",
             "media: SET_CLOCK_SOURCE to the CRF answers SUCCESS", False,
-            stays_clean=("source control: a real source change toggles mr once",)),
+            stays_clean=("acquisition: CLKV healthy",
+                         "source control: a real source change toggles mr once")),
 ]
 
 
