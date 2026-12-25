@@ -53,14 +53,16 @@ public_flat_rd -module "milan_datapath" -var "amr_ms_r"
 public_flat_rd -module "milan_datapath" -var "amr_bi_r"
 public_flat_rd -module "milan_datapath" -var "amr_tick_r"
 // Each aimed case reads the event it aims at, not a state number alone:
-// the change that names a record and the record face's grant, byte, done
-// and error as the engine sees them; the walk's edit request, the edit
-// server's open transaction and the walk's hold of the edit face; the
-// attempt count and the abort; and where the output records start.
+// the change that names a record and the record face's grant, byte, done,
+// error and write-byte accept as the engine sees them; the walk's edit
+// request, the edit server's open transaction and the walk's hold of the
+// edit face; the attempt count and the abort; and where the output records
+// start.
 public_flat_rd -module "milan_datapath" -var "amr_set_w"
 public_flat_rd -module "milan_datapath" -var "mrec_gnt_w"
 public_flat_rd -module "milan_datapath" -var "mrec_rvalid_w"
 public_flat_rd -module "milan_datapath" -var "mrec_done_w"
+public_flat_rd -module "milan_datapath" -var "mrec_wready_w"
 public_flat_rd -module "milan_datapath" -var "mrec_err_w"
 public_flat_rd -module "milan_datapath" -var "amr_ed_req_r"
 public_flat_rd -module "milan_datapath" -var "amap_edit_txn_active_r"
