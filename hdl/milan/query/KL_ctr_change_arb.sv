@@ -20,12 +20,13 @@
 // n+1, with no handshake: the consumer takes it on the clock it is offered.
 // Stores: the pending bits and the round-robin pointer, owned here only.
 //
-// The parameters are the top's numbers under the top's names, so the
-// moved text reads unchanged. PP_CTR_SIN_N_C is the served STREAM_INPUT
-// rows (the AAF inputs, then the CRF input when the shape declares it),
-// ACMP_SRC_C the STREAM_OUTPUT rows, and the DESC_* the descriptor types
-// of IEEE 1722.1-2021 Table 7-4. None has a default, so an instance must
-// name every one. The page is doc/KL_ctr_change_arb.md.
+// The parameters are the top's numbers and the ports the top's nets, each
+// under the top's name (so _w, not _i or _o), so the moved text reads
+// unchanged. PP_CTR_SIN_N_C is the served STREAM_INPUT rows (the AAF
+// inputs, then the CRF input when the shape declares it), ACMP_SRC_C the
+// STREAM_OUTPUT rows, and the DESC_* the descriptor types of IEEE
+// 1722.1-2021 Table 7-4. None has a default, so an instance must name every
+// one. The page is doc/KL_ctr_change_arb.md.
 module KL_ctr_change_arb #(
   parameter int unsigned  PP_CTR_SIN_N_C,
   parameter int           ACMP_SRC_C,

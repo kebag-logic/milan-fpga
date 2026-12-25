@@ -39,15 +39,18 @@ leaves one out does not elaborate.
 
 | This parameter | Must pair with | Failure mode when violated |
 |----------------|----------------|----------------------------|
-| `PP_CTR_SIN_N_C` | the processor's dirty bits per STREAM_INPUT (`KL_pp_shadow`'s `N_STREAM_IN_P = ACMP_SINKS_C`) | an input the processor has no bit for is notified for nothing, or one it has is never notified |
-| `ACMP_SRC_C` | the talker diagnostics' pulses, `tkd_dirty_p_w`, one per STREAM_OUTPUT | a mismatched width does not elaborate at the instance |
+| `PP_CTR_SIN_N_C` | the processor's dirty bits per STREAM_INPUT (`KL_pp_shadow`'s `N_STREAM_IN_P = ACMP_SINKS_C`). They are equal only when a shape has at least as many listeners as talkers: the builder sets `N_STREAMS` to the larger of the two counts (`sw/builder/endstation_builder.py`, `datapath_params`) and `ACMP_SINKS_C` to the listeners plus the CRF input. Every shipped shape has equal counts | an input the processor has no bit for is notified for nothing, or one it has is never notified; with 2 listeners and 4 talkers and a CRF input, the CRF input's pulse is dropped |
+| `ACMP_SRC_C` | the talker diagnostics' pulses, `tkd_dirty_p_w`, one per STREAM_OUTPUT | a mismatched width still elaborates, padded or cut, with a Verilator width warning at the instance |
 | `DESC_*` | the types `milan_datapath`'s GET_COUNTERS face answers for | an offer names a descriptor the face does not answer, and the processor reports the wrong descriptor |
 
 ## Validation
 
-- **Elaboration.** A missing parameter, or a pulse vector of another width, does not elaborate.
-- **Simulation.** `tb/verilator/ctr_change_arb` runs four shapes against a reference model, with 13 planted
+- **Elaboration.** A missing parameter does not elaborate: none has a default.
+- **Lint.** A pulse vector of another width elaborates, with a `WIDTHEXPAND` or `WIDTHTRUNC` warning at the
+  instance. `scripts/lint_rtl.py --check` counts it against `hdl/milan`'s ratchet and fails, and every bench built
+  without `-Wno-fatal` stops on it.
+- **Simulation.** `tb/verilator/ctr_change_arb` runs five shapes against a reference model, with 17 planted
   defects; `milan_dp` reads the offer at the datapath's level.
-- **UNCHECKED.** The module holds no assertion of its own: the move that made it may add no new procedural
-  or generate line (`scripts/move_proof.sh`, stage 12). The relation between `PP_CTR_SIN_N_C` and the
-  processor's row count is checked only by the datapath benches.
+- **UNCHECKED.** The module holds no assertion of its own, because it was made by a verbatim move; the
+  elaboration assert of the `PP_CTR_SIN_N_C` relation follows in a pull request that is not a move. Until then
+  the relation is checked only by the datapath benches, at the shipped shapes.

@@ -4,7 +4,7 @@
 
 [`KL_ctr_change_arb`](../KL_ctr_change_arb.sv) hands the protocol processor every descriptor whose counters changed,
 one per clock, so the processor can send its unsolicited GET_COUNTERS response (Milan v1.2 Table 5.22).
-It is an instance of `milan_datapath`, `u_ctr_arb`, in both control placements.
+It is instantiated in `milan_datapath` as `u_ctr_arb`, in both control placements.
 Its harness is [`tb/verilator/ctr_change_arb`](../../../../tb/verilator/ctr_change_arb/README.md).
 
 ## Contents
@@ -57,10 +57,10 @@ The module decides when the processor sends an unsolicited GET_COUNTERS response
 - A wrong type or index notifies the wrong descriptor.
 
 These suites would see it:
-- the module harness, `tb/verilator/ctr_change_arb`: four shapes, a reference model on every clock, 13 planted defects;
-- `milan_dp`, whose benches read the offer at `milan_datapath`'s level (`pp_ctr_evt_*`, `public_flat_rd`);
+- the module harness, `tb/verilator/ctr_change_arb`: five shapes, among them the Arty shape whose two counts differ, a reference model on every clock, and 17 planted defects;
+- `milan_dp`, whose benches read the offer at `milan_datapath`'s level (`pp_ctr_evt_*`, `public_flat_rd`). Its `nxn` and `nxn8` legs check that real STREAM_INPUT, CRF input and STREAM_OUTPUT counter changes reach the arbiter, and that two kinds of write do not. Its `qseam` legs fold the offer into their digest on every clock;
 - the split placement's face census, `sw/mailbox/census_split.py`, which maps the `o_ctl_ctr_chg_*` ports that carry the offer to the controller.
 
-The module was moved out of `milan_datapath` verbatim. The move was proven equal by the move proof of #1130,
-`scripts/move_proof_shapes.sh`, at every row of its shape table, with the map and the control in `tb/verilator/ctr_change_arb/move_proof/`.
+The module's lines were moved out of `milan_datapath` verbatim: each removed line is in this file unchanged and in
+order. The `milan_dp` legs pass before and after the move, and the `qseam` digests did not move.
 Reverting the pull request that made the module puts the lines back in `milan_datapath` unchanged.
