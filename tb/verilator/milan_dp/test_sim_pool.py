@@ -72,7 +72,8 @@ from suite_tally import FAIL_MARKER, log_reports_failure, scan  # noqa: E402
 #: The ordinary legs and banners at dev 5c78ce2e, including #508 and #530,
 #: the #658 leg dev 30e3c018 (PR #670) added, #637's two multi-port legs, and
 #: #774's per-source TSpec leg on the 8x8 shape, processor #202's two Stream ID
-#: move legs, #665's split leg, #839's boot leg and the three seam legs.
+#: move legs, #665's split leg, #839's boot leg, the three seam legs and the
+#: starved-write drain leg (#1154).
 #: The rebase retains this full inventory and each existing execution phase.
 LEGACY_LEGS = (
     (None, "./obj_dir/Vmilan_dp_sim"),
@@ -108,6 +109,8 @@ LEGACY_LEGS = (
      "./obj_maprec8/Vmilan_dp_maprec8"),
     ("---- #637 the map records across the 4x4 shape's four input ports ----",
      "./obj_maprec4/Vmilan_dp_maprec4"),
+    ("---- the map writer's abandoned write, ended by the backend's starved-write bound ----",
+     "./obj_drain/Vmilan_dp_drain"),
     ("---- #665: the split placement's control path, KL_mbx through KL_mbx_cdc to the "
      "CTRL_SPLIT_P = 1 datapath ----",
      "./obj_split/Vmilan_dp_split"),

@@ -59,6 +59,14 @@ one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
 
+Three more, last, plant one defect each in the backend's starved-write bound
+(KL_nvm_backend's T_WSTARVE_MS_P, #1154) and run on the drain leg, whose
+fabric clock gives the writer's, the processor's and the backend's
+milliseconds one length: the bound removed, so a write the map writer
+abandons before its last byte holds the device face; the bound running while
+the memory owes a beat; and the starved write ended with done, closing its
+half record. Each is caught by its own [DRAIN] check.
+
 A seam row is caught only when the leg fails EXACTLY the checks its failure
 list holds (dynmap_seam_failures.py, or dynmap_seam_writer_failures.py for a
 row on the map writer's own clocks), each as often as listed, with the
@@ -116,6 +124,7 @@ HERE = Path(__file__).resolve().parent
 DP_RTL = HERE / "../../../hdl/milan/milan_datapath.sv"
 #: the #637 arbiter's file, planted through the suite's SHADOW_SRC
 SHADOW_RTL = HERE / "../../../hdl/milan/KL_pp_shadow.sv"
+BACKEND_RTL = HERE / "../../../hdl/milan/KL_nvm_backend.sv"
 #: the processor's hdl/ tree, copied whole for a "pp:<file>" arm and handed
 #: to the recipe as PP_DIR; the submodule checkout is never edited
 PP_HDL = HERE / "../../../protocol-processor/hdl"
@@ -129,6 +138,8 @@ LEGS = {
                 "Vmilan_dp_maprec8", (), ("ltn_rom.hex", "ucode.hex")),
     "maprec4": (HERE, "maprec4-build", "MAPREC4_MDIR", "obj_maprec4",
                 "Vmilan_dp_maprec4", (), ("ltn_rom.hex", "ucode.hex")),
+    "drain": (HERE, "drain-build", "DRAIN_MDIR", "obj_drain",
+              "Vmilan_dp_drain", (), ("ltn_rom.hex", "ucode.hex")),
     "listener": (HERE / "../milan_dp_render", "tdm8render-build", "TDM8R_MDIR",
                  "obj_tdm8r", "Vmilan_dp_tdm8r", (),
                  ("ltn_rom.hex", "ucode.hex", "tdm8r_aemi.bin")),
@@ -482,6 +493,35 @@ MUTATIONS = [
 #: the seam rows come last, so they keep their numbers (67 on)
 MUTATIONS += SEAM_ROWS
 
+#: the backend's starved-write expiry in S_WTAKE, the text the drain rows plant
+WTAKE_EXPIRY = ("          end else if (wstarve_exp_w) begin\n"
+                "            st_r <= S_ERR;\n"
+                "          end\n"
+                "        end\n"
+                "        S_WREQ: begin\n")
+#: the end of S_WDONE, where the bound's second plant ends the wait too
+WDONE_END = ("          end\n"
+             "        end\n"
+             "        S_WDISCARD: begin\n")
+DRAIN_ROWS = [
+    ("drain", "a starved write is never ended: the backend holds the device face until reset",
+     [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("          end else if (wstarve_exp_w) begin\n"
+                                          "            st_r <= S_ERR;\n", ""))],
+     "[DRAIN] the starved write ends: the backend ended the write with one err", "backend"),
+    ("drain", "the starve bound runs while the memory owes a beat, and ends that wait",
+     [("  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;\n",
+       "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)\n"
+       "                       || (st_r == S_WREQ) || (st_r == S_WDONE)) && !dev_wvalid_i;\n"),
+      (WDONE_END, "          end else if (wstarve_exp_w) begin\n"
+                  "            st_r <= S_ERR;\n" + WDONE_END)],
+     "[DRAIN] the memory never answers: the backend gave no terminal", "backend"),
+    ("drain", "a starved write ends with done, closing its half record",
+     [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("S_ERR", "S_FIN"))],
+     "[DRAIN] the starved write ends: the err left the record open", "backend"),
+]
+#: the drain rows come after the seam rows, so every earlier row keeps its number
+MUTATIONS += DRAIN_ROWS
+
 
 def prepare(leg: str) -> str | None:
     """Make the generated inputs `leg` reads, through its suite's own rules, so every build of it (the clean
@@ -499,9 +539,10 @@ def prepare(leg: str) -> str | None:
 
 def build(leg: str, dp_path: Path, mdir: Path,
           shadow_path: Path | None = None, log: list[str] | None = None,
-          pp_dir: Path | None = None) -> Path | None:
-    """Build `leg` against `dp_path` (and `shadow_path` for KL_pp_shadow and
-    `pp_dir` for the processor's hdl/ tree, the suite's own when None)
+          pp_dir: Path | None = None, backend_path: Path | None = None) -> Path | None:
+    """Build `leg` against `dp_path` (and `shadow_path` for KL_pp_shadow,
+    `backend_path` for KL_nvm_backend and `pp_dir` for the processor's hdl/
+    tree, the suite's own when None)
     through its suite's own recipe; the executable, or None when the recipe
     failed or left none, its output's tail then appended to `log`. The
     generated inputs the leg reads are the clean build's: `-o` keeps them
@@ -515,6 +556,8 @@ def build(leg: str, dp_path: Path, mdir: Path,
         cmd += [f"SHADOW_SRC={shadow_path}"]
     if pp_dir is not None:
         cmd += [f"PP_DIR={pp_dir}"]
+    if backend_path is not None:
+        cmd += [f"BACKEND_SRC={backend_path}"]
     with BUILD_SLOTS:
         out = subprocess.run(cmd, capture_output=True, text=True, check=False)
     exe = mdir / exe_name
@@ -561,7 +604,7 @@ def exact_verdict(out: str, listed: tuple[str, ...]) -> str:
 
 #: the exit status of a leg whose harness counted a failure: sim_nxn's
 #: main returns 1 then, so any other status is an abort or a crash
-FAILING_EXIT = {"dynmap": 1, "maprec8": 1, "maprec4": 1}
+FAILING_EXIT = {"dynmap": 1, "maprec8": 1, "maprec4": 1, "drain": 1}
 
 
 def seam_failures(out: str) -> list[str]:
@@ -605,8 +648,8 @@ def verdict(rc: int, out: str, must_fail: str | tuple[str, ...] | None,
 def plant(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
           source: Path, log: list[str]) -> Path | None:
     """Write the mutant's copy of `source` (the datapath unless the arm names
-    KL_pp_shadow); None when a pattern no longer matches exactly once, so the
-    mutant would mutate nothing."""
+    KL_pp_shadow or KL_nvm_backend); None when a pattern no longer matches
+    exactly once, so the mutant would mutate nothing."""
     text = source.read_text()
     for pattern, replacement in edits:
         count = text.count(pattern)
@@ -638,10 +681,12 @@ def plant_pp(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
 def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     """Plant one mutation, build and run its leg; (caught, the lines to
     print). A fifth element "shadow" plants it in KL_pp_shadow instead of
-    the datapath, and "pp:<file>" in that file of a processor copy."""
+    the datapath, "backend" in KL_nvm_backend, and "pp:<file>" in that file
+    of a processor copy."""
     leg, name, edits, breaks = mutation[:4]
     where = mutation[4] if len(mutation) > 4 else ""
     in_shadow = where == "shadow"
+    source = {"shadow": SHADOW_RTL, "backend": BACKEND_RTL}.get(where, DP_RTL)
     tag = "".join(c if c.isalnum() else "_" for c in name)[:48]
     log: list[str] = []
     if where.startswith("pp:"):
@@ -650,11 +695,13 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
             return False, log
         exe = build(leg, DP_RTL, work / f"obj_{tag}", None, log, pp_dir)
     else:
-        planted = plant(name, edits, work, tag, SHADOW_RTL if in_shadow else DP_RTL, log)
+        planted = plant(name, edits, work, tag, source, log)
         if planted is None:
             return False, log
         if in_shadow:
             exe = build(leg, DP_RTL, work / f"obj_{tag}", planted, log)
+        elif where == "backend":
+            exe = build(leg, DP_RTL, work / f"obj_{tag}", None, log, backend_path=planted)
         else:
             exe = build(leg, planted, work / f"obj_{tag}", None, log)
     if exe is None:

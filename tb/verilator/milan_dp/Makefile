@@ -25,6 +25,8 @@
 #                 and the maprec legs', outside the sweep's deadline
 #   make maprec8 / maprec4 - run only a #637 multi-port leg: the map records
 #                 across the 8x8's output ports or the 4x4's input ports
+#   make drain - run only the [DRAIN] leg: the map writer's abandoned write,
+#                 ended by the backend's starved-write bound
 #   make gmstep - run only the #387 GM step re-base leg. The sweep runs it,
 #                 and its acceptance controls, in ../milan_dp_gm_steps, which
 #                 also holds its whole control inventory (gmstep-mutants)
@@ -200,9 +202,11 @@ endif
 # SHADOW_SRC is overridable for the same reason DP_SRC is: dynmap_mutants.py
 # plants the device-face arbiter's controls in a copy of it (#637)
 SHADOW_SRC ?= $(RTL_DIR)/milan/KL_pp_shadow.sv
+# BACKEND_SRC likewise: the drain leg's controls are planted in the backend
+BACKEND_SRC ?= $(RTL_DIR)/milan/KL_nvm_backend.sv
 PP_SRCS := $(PP_DERIVED) \
        $(SHADOW_SRC) $(RTL_DIR)/milan/KL_pp_maap_shim.sv \
-       $(RTL_DIR)/milan/KL_nvm_backend.sv
+       $(BACKEND_SRC)
 
 # the gPTP plane (issue #114): parsed by every leg (the instantiation
 # must resolve), elaborated only where -GGPTP_PLANE_EN_P=1
@@ -268,7 +272,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(DP_SRC)
 CPP  = sim_main.cpp
 
-.PHONY: all run gptp gmstep gmstep-build option-off ax1x1 aclk aclk-build crflic crflic-build crflic-mutants tspec8 tspec8-build sidmove sidmove-build sidmove8 sidmove8-build notify notify-build gsi-mutants unb-mutants dynmap dynmap-build dynmap-mutants maprec8 maprec8-build maprec4 maprec4-build ax1x1gptp ax1x1gptp-build ax1x1gptp-extended ax1x1gptp-aemi bootsa bootsa-build bootsa-mutants clean option-off-build
+.PHONY: all run gptp gmstep gmstep-build option-off ax1x1 aclk aclk-build crflic crflic-build crflic-mutants tspec8 tspec8-build sidmove sidmove-build sidmove8 sidmove8-build notify notify-build gsi-mutants unb-mutants dynmap dynmap-build dynmap-mutants maprec8 maprec8-build maprec4 maprec4-build drain drain-build ax1x1gptp ax1x1gptp-build ax1x1gptp-extended ax1x1gptp-aemi bootsa bootsa-build bootsa-mutants clean option-off-build
 all: run
 
 # tier-1 optional blocks, ALL pruned at once (docs/design/AREA_BUDGET.md).
@@ -438,6 +442,33 @@ $(VERILATOR) dynmap_probes.vlt $(SHAPE_AX1x1) $(GPTP_OFF_VFLAGS) --Mdir $(DYNMAP
   -GAMR_MS_CYC_P=$(DYNMAP_MS_CYC) -GAMR_RS_AGG_MS_P=$(DYNMAP_AGG_MS) \
   -CFLAGS "-DNSTREAMS_TB=1 -DDYNMAP_DEFAULT_TB=1 -DAMR_MS_CYC_TB=$(DYNMAP_MS_CYC) -DAMR_AGG_MS_TB=$(DYNMAP_AGG_MS) -Wall -Wextra" \
   $(SRCS) sim_nxn.cpp -o Vmilan_dp_dynmap
+endef
+
+# #1154: the [DRAIN] section, the map writer's write abandoned before its
+# last byte and ended by the backend's starved-write bound, on its own boot,
+# exiting right after it. The fabric clock is 2 MHz and no millisecond is
+# compressed, so the map writer's, the processor's and the backend's are all
+# 2,000 clocks and the bound meets the writer's waits at their shipped
+# ratio; the dynmap leg compresses the writer's alone. The bound is read from
+# the backend's source, so the harness cannot drift from it.
+# drain_probes.vlt opens the arbiter's drain, the backend's terminals and
+# its open vector.
+DRAIN_MDIR ?= obj_drain
+DRAIN_CLK_HZ = 2000000
+DRAIN_MS_CYC = $(shell echo $$(( $(DRAIN_CLK_HZ) / 1000 )))
+DRAIN_WSTARVE_MS := $(shell sed -n 's/.*parameter int unsigned T_WSTARVE_MS_P = \([0-9]*\),.*/\1/p' $(BACKEND_SRC))
+ifeq (,$(DRAIN_WSTARVE_MS))
+$(error T_WSTARVE_MS_P was not read from KL_nvm_backend.sv)
+endif
+define DRAIN_BUILD
+$(VERILATOR) dynmap_probes.vlt drain_probes.vlt $(SHAPE_AX1x1) $(GPTP_OFF_VFLAGS) --Mdir $(DRAIN_MDIR) \
+  -GTALKER_WIRE_CHANS_P=$(AX_CHANS) -GAUDIO_IF_SLOTS_P=$(AX_SLOTS) \
+  -GAUDIO_IF_MASTER_P=1 \
+  -GLOOPBACK_P=1 -GI2SPB_P=$(AX_I2SPB) -GLPF_P=0 \
+  -GMILAN_CLK_FREQ_HZ=$(DRAIN_CLK_HZ) -GGPTP_PHC_TICK_NS_P=8 \
+  -GAMR_MS_CYC_P=$(DRAIN_MS_CYC) -GAMR_RS_AGG_MS_P=$(DYNMAP_AGG_MS) \
+  -CFLAGS "-DNSTREAMS_TB=1 -DMAPREC_DRAIN_TB=1 -DAMR_MS_CYC_TB=$(DRAIN_MS_CYC) -DAMR_AGG_MS_TB=$(DYNMAP_AGG_MS) -DT_WSTARVE_MS_TB=$(DRAIN_WSTARVE_MS) -Wall -Wextra" \
+  $(SRCS) sim_nxn.cpp -o Vmilan_dp_drain
 endef
 
 # #637: the [MAPREC] section's multi-port half (MAPREC_MP_TB) on the shapes
@@ -730,6 +761,13 @@ dynmap-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 dynmap: dynmap-build
 	$(abspath $(DYNMAP_MDIR))/Vmilan_dp_dynmap
 
+# #1154 (see DRAIN_BUILD); `run` builds and runs the same leg.
+drain-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
+	$(DRAIN_BUILD)
+
+drain: drain-build
+	$(abspath $(DRAIN_MDIR))/Vmilan_dp_drain
+
 # #637 (see MAPREC_MP_BUILD); `run` builds and runs the same legs.
 maprec8-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_8x8_F)
 	$(call MAPREC_MP_BUILD,$(SHAPE_8x8),$(MAPREC8_MDIR),8,Vmilan_dp_maprec8)
@@ -743,14 +781,15 @@ maprec4-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_4x4_F)
 maprec4: maprec4-build
 	$(abspath $(MAPREC4_MDIR))/Vmilan_dp_maprec4
 
-# An EXPLICIT campaign like gsi-mutants, outside the sweep's deadline: 101
+# An EXPLICIT campaign like gsi-mutants, outside the sweep's deadline: 104
 # mutated elaborations, 92 of the dynmap leg (three against a processor copy,
-# PP_DIR), 5 of maprec8, 2 of maprec4 and
+# PP_DIR), 5 of maprec8, 2 of maprec4, 3 of the drain leg (against a backend
+# copy, BACKEND_SRC) and
 # one each of the two end-to-end legs it names (milan_dp_render's and
 # capture_coherence's datapath leg), each leg with its clean control run.
 # DYNMAP_MUTANT_JOBS mutants run at once (at most two of them building).
 DYNMAP_MUTANT_JOBS ?= 1
-dynmap-mutants: dynmap maprec8 maprec4
+dynmap-mutants: dynmap maprec8 maprec4 drain
 	python3 dynmap_mutants.py --jobs $(DYNMAP_MUTANT_JOBS)
 
 # Build once for the independent positive and failure-control runs.
@@ -776,7 +815,7 @@ ax1x1gptp-extended: ax1x1gptp
 # One inventory owns default execution and CI selection.
 COUNTER_CASES = counters-1 counters-8 counters-1-frames counters-8-frames
 PREFIX_CASES = gptp gptp-lat $(COUNTER_CASES)
-ORDINARY_CASES = base notify crflic tspec8 sidmove sidmove8 dynmap nxn nxndv nxn8 nxn4c nolpf prune ax1x1 aclk maprec8 maprec4 split bootsa qseam qseam8 qseamgm
+ORDINARY_CASES = base notify crflic tspec8 sidmove sidmove8 dynmap nxn nxndv nxn8 nxn4c nolpf prune ax1x1 aclk maprec8 maprec4 drain split bootsa qseam qseam8 qseamgm
 SUFFIX_CASES = render-mutants
 CASE_COMMAND_render-mutants = python3 -c 'import sys; import render_mutants as r; sys.exit(r.main(r.PhaseLog(stream=sys.stderr)))'
 $(foreach case,$(COUNTER_CASES),$(eval RECEIPT_$(case) = result-stdout))
@@ -791,6 +830,7 @@ CASE_OPTIONS_tspec8 = --banner "---- \#774 per-source TSpec MaxFrameSize on the 
 CASE_OPTIONS_dynmap = --banner "---- \#658 the power-on audio maps, Milan 5.4.2.7 and a restored format ----" ./$(DYNMAP_MDIR)/Vmilan_dp_dynmap
 CASE_OPTIONS_maprec8 = --banner "---- \#637 the map records across the 8x8 shape's eight output ports ----" ./$(MAPREC8_MDIR)/Vmilan_dp_maprec8
 CASE_OPTIONS_maprec4 = --banner "---- \#637 the map records across the 4x4 shape's four input ports ----" ./$(MAPREC4_MDIR)/Vmilan_dp_maprec4
+CASE_OPTIONS_drain = --banner "---- the map writer's abandoned write, ended by the backend's starved-write bound ----" ./$(DRAIN_MDIR)/Vmilan_dp_drain
 CASE_OPTIONS_nxn = ./obj_nxn/Vmilan_dp_nxn
 CASE_OPTIONS_nxndv = --banner "---- the DIVERGENT shape: input row 1 declares the 96 kHz base ----" ./obj_nxndv/Vmilan_dp_nxndv
 CASE_OPTIONS_nxn8 = ./obj_nxn8/Vmilan_dp_nxn8
@@ -1395,6 +1435,12 @@ build-dynmap: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_
 exec-dynmap:
 	./$(DYNMAP_MDIR)/Vmilan_dp_dynmap
 
+build-drain: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(DRAIN_BUILD)
+
+exec-drain:
+	./$(DRAIN_MDIR)/Vmilan_dp_drain
+
 build-bootsa: bootsa-build
 
 exec-bootsa:
@@ -1489,4 +1535,4 @@ counters-mutants: | stack-pin
 	python3 stream_counter_f5.py --stack $(STACK_DIR) --variant fixed-grid
 
 clean:
-	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT)
+	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_drain obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT)

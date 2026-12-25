@@ -725,11 +725,14 @@ class NxnDatapathHarness {
         lo();
         hi();
         tkd_dirty_seen |= dut->rootp->milan_datapath__DOT__tkd_dirty_p_w;
-        #ifdef DYNMAP_DEFAULT_TB
+        #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_DRAIN_TB)
         if (maprec_quiet_armed) maprec_quiet_step();
         if (maprec_expiry_watch.armed) maprec_expiry_watch_step();
         #endif
-        #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB)
+        #ifdef MAPREC_DRAIN_TB
+        if (maprec_drain_watch.armed) maprec_drain_watch_step();
+        #endif
+        #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB) || defined(MAPREC_DRAIN_TB)
         //! on every clock, so the reads and writes a case makes in between
         //! (each clocks the design itself) cannot hide one
         if (dut->rootp->milan_datapath__DOT__amr_own_r) maprec_walk_owned = true;
@@ -3169,7 +3172,7 @@ class NxnDatapathHarness {
             dut->i_mac_speed = 2; dut->i_link_up = 1; dut->i_full_duplex = 1;
             dut->i_mac_events = 0;
             for (int i = 0; i < 8; i++) step();
-            #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB)
+            #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB) || defined(MAPREC_DRAIN_TB)
             //! the walk of this boot starts at the release itself: the clocks
             //! below and the station writes are this boot's, so a face the
             //! walk holds on any of them must count
@@ -3511,6 +3514,15 @@ class NxnDatapathHarness {
         dynmap_map_records_section();
         //! #70: the volatile set across one, on a fresh boot of its own
         volatile_set_across_a_power_cycle_section();
+        printf("--------------------------------------------------------------\n");
+        printf("checks: %ld   failures: %ld\n", checks, fails);
+        printf("RESULT: %s\n", fails ? "FAIL" : "PASS");
+        return true;
+        #endif
+        #ifdef MAPREC_DRAIN_TB
+        //! THE DRAIN LEG ENDS HERE: the map writer's abandoned write on a
+        //! clock where every millisecond is one length ([DRAIN])
+        maprec_drain_section();
         printf("--------------------------------------------------------------\n");
         printf("checks: %ld   failures: %ld\n", checks, fails);
         printf("RESULT: %s\n", fails ? "FAIL" : "PASS");
@@ -4809,8 +4821,9 @@ class NxnDatapathHarness {
     }
 
     //! the guard arms reach state only dynmap_probes.vlt opens, and they
-    //! read the stores at the shipping shape's widths: the dynmap leg alone
-    #ifdef DYNMAP_DEFAULT_TB
+    //! read the stores at the shipping shape's widths: the dynmap leg, and
+    //! the drain leg, which takes the same probes on the same shape
+    #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_DRAIN_TB)
     // ==================================================================
     //  THE BOOT WINDOW'S GUARD ARMS (#658 review R490-1 F1). Four arms keep
     //  the stores and the crossbar RAMs one map across the window's end:
@@ -5109,7 +5122,7 @@ class NxnDatapathHarness {
 
     #endif
 
-    #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB)
+    #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB) || defined(MAPREC_DRAIN_TB)
     // ==================================================================
     //  [MAPREC] #637: THE CHANNEL-MAP RECORDS ACROSS A PLANTED POWER CYCLE
     //  (Milan v1.2 5.3.9.1 and 5.3.10.1; D3 8.3, 8.6, 8.7 and 18.4). The
@@ -5365,7 +5378,7 @@ class NxnDatapathHarness {
     }
     #endif
 
-    #ifdef DYNMAP_DEFAULT_TB
+    #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_DRAIN_TB)
     //! both crossbar RAMs against two lists: input cluster c's render key
     //! 2 + c holds {en, AVB, stream, channel}; output stream channel k's
     //! capture key k holds the TDM capture slot of its cluster
@@ -7426,6 +7439,270 @@ class NxnDatapathHarness {
         //! leave the next section a fresh boot, as [MAPREC] does
         bring_the_datapath_out_of_reset();
     }
+
+    #ifdef MAPREC_DRAIN_TB
+    // ==================================================================
+    //  [DRAIN] THE WRITE THE MAP WRITER ABANDONS BEFORE ITS LAST BYTE
+    //  (#1154; KL_nvm_backend's T_WSTARVE_MS_P, KL_pp_shadow's drain, D3
+    //  6.4). This leg's fabric clock is 2 MHz and no millisecond is
+    //  overridden, so the map writer's, the processor's and the backend's
+    //  are one length (2,000 clocks): the backend's starved-write bound
+    //  meets the writer's 1,000 ms wait and 500 ms back-off at their
+    //  shipped ratio. The dynmap leg compresses the writer's millisecond
+    //  alone, where the bound would end the drain long after the give-up.
+    // ==================================================================
+    //! the backend's bound, read from its source by the Makefile
+    static constexpr long kStarveMs = T_WSTARVE_MS_TB;
+    //! clocks between two events the bench and the watch see on the same
+    //! edge: the watch reads after the edge, the cases before it
+    static constexpr long kEdgeSlack = 3;
+
+    //! what the watch sees on every clock while it is armed: the drain's
+    //! level, the backend's terminals with the record's open bit on each,
+    //! what reaches the two initiators, and the map writer's grants and
+    //! dones, each at its clock, and the clock the alarm rose
+    struct MaprecDrainWatch {
+        bool armed = false;
+        long drain_rose_at = -1;
+        long drain_fell_at = -1;
+        std::vector<long> be_errs;
+        std::vector<bool> open_on_err;
+        long be_dones = 0;
+        long engine_errs = 0;
+        long pp_errs = 0;
+        std::vector<long> pp_dones;
+        std::vector<long> grants;
+        long dones = 0;
+        long alarm_at = -1;
+    };
+    MaprecDrainWatch maprec_drain_watch;
+
+    //! the backend's open bit of record `id`
+    bool maprec_record_open(unsigned id) {
+        const auto& open = dut->rootp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__u_nvm__DOT__open_r;
+        return (open[id >> 5] >> (id & 31u)) & 1u;
+    }
+
+    void maprec_drain_watch_step() {
+        MaprecDrainWatch& w = maprec_drain_watch;
+        const auto* t = dut->rootp;
+        const bool drain = t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__da_drain_r;
+        if (drain && w.drain_rose_at < 0) w.drain_rose_at = nm_cycle;
+        if (!drain && w.drain_rose_at >= 0 && w.drain_fell_at < 0) w.drain_fell_at = nm_cycle;
+        if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__nvm_err_w) {
+            w.be_errs.push_back(nm_cycle);
+            w.open_on_err.push_back(maprec_record_open(0x60));
+        }
+        if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__nvm_done_w) w.be_dones++;
+        if (t->milan_datapath__DOT__mrec_err_w) w.engine_errs++;
+        if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_err_w) w.pp_errs++;
+        if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_done_w) w.pp_dones.push_back(nm_cycle);
+        if (t->milan_datapath__DOT__mrec_gnt_w) w.grants.push_back(nm_cycle);
+        if (t->milan_datapath__DOT__mrec_done_w) w.dones++;
+        if (amr_alarm_out() && w.alarm_at < 0) w.alarm_at = nm_cycle;
+    }
+
+    //! one arm's hold: the deadline of the held write, the clock of its
+    //! expiry, and the clock the memory committed the held lane, or -1
+    struct MaprecDrainRun {
+        MaprecDeadline dl;
+        long expired_at = -1;
+        long answered_at = -1;
+    };
+
+    //! boot the saved window, hold the input record's write at its
+    //! second-last byte's lane (the backend writes one byte a lane) and
+    //! REMOVE one input mapping, the watch armed; clock until the writer
+    //! waits on that lane, call `at_lead` `lead_ms` before the deadline
+    //! clock, and clock to the expiry. With `release_ms` of 0 or more, the
+    //! memory answers that long after the expiry
+    MaprecDrainRun maprec_drain_hold(const MaprecCtx& x, const char* tag, long release_ms,
+                                     const std::function<void()>& at_lead = {}, long lead_ms = 0) {
+        const std::string p = std::string("[DRAIN] ") + tag + ": ";
+        MaprecDrainRun d;
+        const MaprecRec r = maprec_input_rec(x);
+        nmem = x.area_saved;
+        maprec_power_cycle(tag, false);
+        maprec_count_writes(r);
+        nm_whold_addr = NVM_AREA_BASE + r.off + r.len - 2;
+        maprec_drain_watch = MaprecDrainWatch();
+        maprec_drain_watch.armed = true;
+        ck((p + "REMOVE one SPI 0 mapping SUCCESS (premise)").c_str(),
+           static_cast<unsigned long>(maprec_edit(0x002D, r.ty, r.first)), 0);
+        const bool held = maprec_wait_on_the_held_lane(&d.dl, AmrSt::kWstr, 2000 * kMapMs);
+        nm_whold_addr = 0xFFFFFFFFu;
+        if (!held) return d;
+        if (at_lead) {
+            while (nm_cycle < d.dl.d - lead_ms * kMapMs) step();
+            at_lead();
+        }
+        while (d.expired_at < 0 && nm_cycle <= d.dl.d + 1) {
+            const long now = nm_cycle;
+            step();
+            if (amr_write_expired()) d.expired_at = now;
+        }
+        if (release_ms < 0 || d.expired_at < 0) return d;
+        while (nm_cycle < d.expired_at + release_ms * kMapMs) step();
+        nm_wwait = 0;
+        if (maprec_clock_until([this] { return !nm_wpend; }, 4 * kMapMs)) d.answered_at = nm_cycle;
+        return d;
+    }
+
+    //! the window's bytes of record `r` are those of `want`
+    bool maprec_window_holds(const std::vector<uint8_t>& want, const MaprecRec& r) {
+        return want.size() >= r.off + r.len && nmem.size() >= r.off + r.len
+               && std::equal(want.begin() + r.off, want.begin() + r.off + r.len, nmem.begin() + r.off);
+    }
+
+    //! the processor's dones inside [from, to)
+    static long maprec_count_in(const std::vector<long>& at, long from, long to) {
+        return std::count_if(at.begin(), at.end(), [&](long c) { return c >= from && c < to; });
+    }
+
+    //! a SET_NAME of the entity, its payload a 64-byte name
+    long maprec_set_entity_name(const char* name) {
+        std::vector<uint8_t> pl(72, 0);
+        memcpy(pl.data() + 8, name, strlen(name));
+        return aecp_status(aecp_xact(0x0010, dynmap_sq++, pl));
+    }
+
+    //! [DRAIN] 1. THE STARVED WRITE ENDS. The input record's write is held
+    //! at its second-last byte's lane past the writer's expiry, as case 19
+    //! one clock late holds it, and the memory answers 100 ms after the
+    //! expiry. The backend then owes nothing and waits for a byte the
+    //! arbiter's drain never gives: more than T_WSTARVE_MS_P after that
+    //! answer, and within the millisecond after, it ends the write with one
+    //! err. That err ends the drain and reaches neither initiator, and the
+    //! record stays open. The second attempt, granted after its back-off,
+    //! writes the record whole: done, the record clean and closed, no
+    //! alarm. A SET_NAME 480 ms before the expiry has the processor ask the
+    //! device for its name about 20 ms into the drain (its 500 ms
+    //! debounce); it is served once the drain falls, with no err at its port
+    void maprec_drain_released_section(const MaprecCtx& x) {
+        const std::string p = "[DRAIN] the starved write ends: ";
+        const MapSet in_left = maprec_without(x.in_saved, maprec_aim_mapping());
+        std::vector<uint8_t> want;
+        const bool framed = maprec_window_of(in_left, x.out_saved, &want);
+        long name_status = -1;
+        const MaprecDrainRun d = maprec_drain_hold(x, "the starved write ends", 100,
+            [&] { name_status = maprec_set_entity_name("Drain-name"); }, 480);
+        maprec_writes_to_quiet(4000);
+        const MaprecDrainWatch w = maprec_drain_watch;
+        maprec_drain_watch.armed = false;
+        const MaprecRec r = maprec_input_rec(x);
+        const long err_at = w.be_errs.empty() ? -1 : w.be_errs[0];
+        const long waited = (err_at < 0 || d.answered_at < 0) ? -1 : err_at - d.answered_at;
+        const long fell = w.drain_fell_at;
+        printf("  [i]    %sexpired %s clocks after the deadline clock, answered %s after it; "
+               "backend err(s) %zu, the first %ld clocks after the answer; drain from %s to %s "
+               "after the expiry; grants %zu, dones %ld; processor dones in the drain %ld, after "
+               "it %ld, errs %ld; alarm %s\n", p.c_str(), maprec_after(d.expired_at, d.dl.d).c_str(),
+               maprec_after(d.answered_at, d.expired_at).c_str(), w.be_errs.size(), waited,
+               maprec_after(w.drain_rose_at, d.expired_at).c_str(), maprec_after(fell, d.expired_at).c_str(),
+               w.grants.size(), w.dones, maprec_count_in(w.pp_dones, w.drain_rose_at, fell),
+               maprec_count_in(w.pp_dones, fell, nm_cycle + 1), w.pp_errs,
+               maprec_after(w.alarm_at, d.expired_at).c_str());
+        ck((p + "SET_NAME of the entity SUCCESS (premise)").c_str(), static_cast<unsigned long>(name_status), 0);
+        ck((p + "the writer's wait expired on its deadline clock and the memory answered the held "
+            "lane after it (premise)").c_str(),
+           static_cast<unsigned long>(d.dl.d >= 0 && d.expired_at == d.dl.d && d.answered_at > d.expired_at), 1);
+        ck((p + "the backend ended the write with one err, more than T_WSTARVE_MS_P after the "
+            "memory's answer and within the millisecond after").c_str(),
+           static_cast<unsigned long>(w.be_errs.size() == 1 && waited > kStarveMs * kMapMs
+                                      && waited <= (kStarveMs + 1) * kMapMs + kEdgeSlack), 1);
+        ck((p + "the drain rose at the expiry and fell at the err").c_str(),
+           static_cast<unsigned long>(w.drain_rose_at > d.expired_at && w.drain_rose_at <= d.expired_at + kEdgeSlack
+                                      && err_at >= 0 && fell >= err_at && fell <= err_at + kEdgeSlack), 1);
+        ck((p + "the err reached neither the map writer nor the processor").c_str(),
+           static_cast<unsigned long>(w.engine_errs + w.pp_errs), 0);
+        ck((p + "the err left the record open").c_str(),
+           static_cast<unsigned long>(!w.open_on_err.empty() && w.open_on_err[0]), 1);
+        ck((p + "the second attempt was granted after the err and done, two writes in all").c_str(),
+           static_cast<unsigned long>(w.grants.size() == 2 && err_at >= 0 && w.grants[1] > err_at
+                                      && w.dones == 1 && nm_watch_hits.size() == 2), 1);
+        ck((p + "the record holds its new list, clean and closed, and no alarm").c_str(),
+           static_cast<unsigned long>(framed && amr_dirty() == 0 && maprec_window_holds(want, r)
+                                      && !maprec_record_open(0x60) && w.alarm_at < 0), 1);
+        ck((p + "the processor's name commit was served after the drain fell, with done and no "
+            "err at its port").c_str(),
+           static_cast<unsigned long>(fell >= 0 && maprec_count_in(w.pp_dones, w.drain_rose_at, fell) == 0
+                                      && maprec_count_in(w.pp_dones, fell, nm_cycle + 1) >= 2
+                                      && w.pp_errs == 0), 1);
+        maprec_grade_both("the starved write ends", in_left, x.out_saved);
+    }
+
+    //! [DRAIN] 2. THE MEMORY NEVER ANSWERS. The same hold, never released:
+    //! the backend owes the memory's answer for the whole run, so the
+    //! starve bound never runs (the ruled quarantine). Today's outcome: the
+    //! drain rises at the expiry and stays up, the backend gives no
+    //! terminal, no later attempt is granted, each ends by its 1,000 ms
+    //! wait for the grant after a 500 ms back-off, and the third failure
+    //! raises the alarm; the case runs 1,000 ms past it
+    void maprec_drain_held_section(const MaprecCtx& x) {
+        const std::string p = "[DRAIN] the memory never answers: ";
+        const MaprecDrainRun d = maprec_drain_hold(x, "the memory never answers", -1);
+        std::vector<long> fails;   //! the clocks whose edge took the writer to its back-off
+        if (d.expired_at >= 0) fails.push_back(d.expired_at);
+        AmrSt was = amr_state();
+        while (!fails.empty() && fails.size() < 3 && nm_cycle < d.expired_at + 4000 * kMapMs) {
+            const long now = nm_cycle;
+            step();
+            if (amr_state() == AmrSt::kWback && was != AmrSt::kWback) fails.push_back(now);
+            was = amr_state();
+        }
+        const long end = fails.size() == 3 ? fails[2] + 1000 * kMapMs : -1;
+        while (nm_cycle < end) step();
+        const MaprecDrainWatch w = maprec_drain_watch;
+        maprec_drain_watch.armed = false;
+        nm_wwait = 0;
+        maprec_clock_until([this] { return !nm_wpend; }, 4 * kMapMs);
+        nm_watch_addr = 0xFFFFFFFFu;
+        const auto apart = [&](size_t i) { return fails.size() > i ? fails[i] - fails[i - 1] : -1L; };
+        printf("  [i]    %sfailures %zu, %ld and %ld clocks apart; drain fell %s after the expiry; "
+               "backend errs %zu, dones %ld; grants %zu; alarm %s after the third\n", p.c_str(),
+               fails.size(), apart(1), apart(2), maprec_after(w.drain_fell_at, d.expired_at).c_str(),
+               w.be_errs.size(), w.be_dones, w.grants.size(),
+               fails.size() == 3 ? maprec_after(w.alarm_at, fails[2]).c_str() : "-");
+        ck((p + "the writer's wait expired on its deadline clock (premise)").c_str(),
+           static_cast<unsigned long>(d.dl.d >= 0 && d.expired_at == d.dl.d), 1);
+        ck((p + "the drain rose at the expiry and never fell").c_str(),
+           static_cast<unsigned long>(w.drain_rose_at > d.expired_at && w.drain_rose_at <= d.expired_at + kEdgeSlack
+                                      && w.drain_fell_at < 0), 1);
+        ck((p + "the backend gave no terminal").c_str(),
+           static_cast<unsigned long>(w.be_errs.size() + w.be_dones), 0);
+        ck((p + "no later attempt granted: three failures 1,500 ms or more apart, the alarm at the "
+            "third and nothing dirty").c_str(),
+           static_cast<unsigned long>(w.grants.size() == 1 && fails.size() == 3
+                                      && apart(1) >= 1500 * kMapMs && apart(2) >= 1500 * kMapMs
+                                      && w.alarm_at > fails[2] && w.alarm_at <= fails[2] + kEdgeSlack
+                                      && amr_dirty() == 0), 1);
+    }
+
+    //! the saved lists are ADDed onto an empty map, as the dynmap leg's
+    //! empty section leaves it: an ADD onto the power-on identity map
+    //! answers BAD_ARGUMENTS. Its records are written before the saved
+    //! section's change, so that change opens its own first-dirty window
+    void maprec_drain_clear(const MaprecCtx& x) {
+        const MapSet none;
+        ck("[DRAIN] REMOVE every SPI 0 mapping SUCCESS (premise)",
+           static_cast<unsigned long>(maprec_edit(0x002D, 0x000E, x.in_id)), 0);
+        ck("[DRAIN] REMOVE every SPO 0 mapping SUCCESS (premise)",
+           static_cast<unsigned long>(maprec_edit(0x002D, 0x000F, x.out_id)), 0);
+        std::vector<uint8_t> area_empty;
+        RecAt at;
+        maprec_await_records("drain, emptied", none, none, &area_empty, &at);
+    }
+
+    void maprec_drain_section() {
+        printf("-- [DRAIN] the write the map writer abandons before its last byte --\n");
+        MaprecCtx x;
+        if (!maprec_first_boot()) return;
+        maprec_drain_clear(x);
+        if (!maprec_saved_section(x)) return;
+        maprec_drain_released_section(x);
+        maprec_drain_held_section(x);
+    }
+    #endif
     #endif
 
     #ifdef MAPREC_MP_TB

@@ -26,13 +26,13 @@ elaborations (shapes 1 and 8, `uncertain` and `frames-only`) under `TMPDIR`,
 each printing `RESULT: PASS`.
 See [the stream counter measurements](../../../docs/testing/726_STREAM_COUNTERS.md).
 
-Eight `sim_nxn` legs write only unique `milan_nxn_*` scratch directories:
+Nine `sim_nxn` legs write only unique `milan_nxn_*` scratch directories:
 `obj_notify`, `obj_dynmap`, `obj_nxn`, `obj_nxndv`, `obj_nxn8`, `obj_nxn4c`,
-then `obj_maprec8` and `obj_maprec4`.
+then `obj_maprec8`, `obj_maprec4` and `obj_drain`.
 Each writes `generator.log`, `image.bin`, `image.json`, and eleven builder files.
 Those include the private `gen/adp_shape_defaults.svh` shape header.
-`obj_dynmap`, `obj_maprec8` and `obj_maprec4` also write one unique
-`milan_nvm_*` directory each: its saved-state window.
+`obj_dynmap`, `obj_maprec8`, `obj_maprec4` and `obj_drain` also write one
+unique `milan_nvm_*` directory each: its saved-state window.
 Timestamp and file-operation audits found no repository writes.
 The other six legs write no data files.
 All private write sets are disjoint; no exclusive marks remain.
@@ -84,6 +84,7 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_dynmap` | `sim_nxn.cpp` (`DYNMAP_DEFAULT_TB`), `dynmap_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the `obj_ax1x1` geometry, direct option OFF | `[DYNMAP]` (#658): the power-on audio maps on STREAM_PORT_INPUT 0 and STREAM_PORT_OUTPUT 0, over the wire and in both crossbar RAMs; SET_STREAM_FORMAT under Milan 5.4.2.7; the output clip in the boot window; a restored 4-channel input format; the boot window's guard arms, each staged on its own clock. Then, on a fresh boot, `[762-DP]` (#762) on this shipping geometry, with the elaborated parameters logged. Then `[MAPREC]` (#637): the channel-map records written and restored across a planted power cycle, the EMPTY list in both directions included. Then `[VOLATILE]` (#70): the lock, the registered-controller list and IDENTIFY, each proved set first, do not survive a planted power cycle (Milan v1.2 5.3.4.1, 5.3.4.2, 5.3.12). Its planted controls are `make dynmap-mutants`; see [the section below](#the-658-power-on-audio-maps-obj_dynmap) |
 | `obj_maprec8` | `sim_nxn.cpp` (`MAPREC_MP_TB`), `dynmap_probes.vlt` | `endstation_ax7101_8x8`, eight dynamic output ports, direct option OFF | `[MAPREC]` (#637) across ports: a stream channel moved between output ports in both port orders and around a cycle, saved by the writer and restored, graded on GET_AUDIO_MAP, every key's owner and cluster, and the capture RAM; keys two records claim; a refused put-back that rolls every map back; PP_STAT's composed verdicts |
 | `obj_maprec4` | `sim_nxn.cpp` (`MAPREC_MP_TB`), `dynmap_probes.vlt` | `endstation_arty_4x4`, four dynamic input ports, direct option OFF | `[MAPREC]` (#637) across ports: the first and last input ports' records and an emptied port between them, saved and restored, graded on GET_AUDIO_MAP, the stores and the render RAM; the last port's put-back under a restored 2-channel format |
+| `obj_drain` | `sim_nxn.cpp` (`MAPREC_DRAIN_TB`), `dynmap_probes.vlt`, `drain_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the `obj_ax1x1` geometry, direct option OFF, a 2 MHz fabric clock with no millisecond compressed | `[DRAIN]` (#1154): a write the map writer abandons before its last byte, ended by `KL_nvm_backend`'s starved-write bound once the memory has answered, and held for ever when the memory never answers; see [the section below](#the-write-the-map-writer-abandons-obj_drain-1154) |
 | `obj_crflic` | `sim_crf_licence.cpp` | `endstation_ax7101_1x1_tdm8`, direct option OFF, the processor and `KL_maap` millisecond on one 100-cycle grid, a 2000 ms Table 5.4 interval | #530: nothing is emitted before a Listener Ready, the CRF and AAF gates require ACTIVE AND their per-source real grant every cycle (#551); changed-TSpec refusal keeps both licences closed with processor #112, and a bound CRF talker keeps its Talker Advertise through the Run B per-type LeaveAll exchange; and `[TSPEC]` (#774) grades every Talker Advertise the DUT declares against its own source's Milan v1.2 Table 4.4 TSpec and the AVTPDU that source emits; and `[ONEVEC]` (#851, processor #214) that every MSRP and MVRP MRPDU the DUT sends carries each attribute value at most once; and `[MRPAPP]` and `[MVRPLA]` (#883, processor #216) that a declaration sends New on two transmissions and then the Join its Registrar gives, and that with every declaration withdrawn MVRP still sends a LeaveAll every 9.5 to 15.5 s; its mutation campaign is `make crflic-mutants` |
 | `obj_tspec8` | `sim_crf_licence.cpp` (`TSPEC_ONLY_TB`) | `endstation_ax7101_8x8`, eight AAF talkers of 8 wire channels and the CRF Media Clock Output, the `obj_crflic` compressed grid | #774: `[TSPEC]` alone on the largest shape. Every source is probed once, MAAP grants nine addresses, and each of the nine sources' Talker Advertise values must carry its own format's Table 4.4 TSpec: 217 for each AAF talker, 29 for the CRF output, MaxIntervalFrames 1. Its planted control is in `make crflic-mutants` |
 | `obj_sidmove` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the shipping shape, AAF talker 0 and the CRF Media Clock Output, the `obj_crflic` compressed grid | processor #202: a peer takes the claimed MAAP block while the sources stream; each declaring source moves to a new Stream ID at its grant, and the AVTP stream_id on the wire, the PROBE_TX answer, GET_STREAM_INFO selector 2 and the Talker Advertise name each source's published `src_stream_id_o` before the move and after it. `make sidmove` runs it alone |
@@ -1009,7 +1010,7 @@ ordinary rule. Any other row that fails a seam
 check is refused. So no seam failure goes unlisted, and none can vanish
 unseen.
 
-On the three legs built from `sim_nxn.cpp` (dynmap, maprec8 and maprec4), a
+On the four legs built from `sim_nxn.cpp` (dynmap, maprec8, maprec4 and drain), a
 catch also needs exit 1, the harness's own failing status. A signal, or any
 other exit, is an abort, whatever the log says.
 
@@ -1165,6 +1166,9 @@ the build fails.
 | 99 | dynmap | the writer's bound grows by 300 ms after a failure | `[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte` | 5 of 1007 |
 | 100 | dynmap | a failure rotates the dirty bits onto another record | `[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the third error, then none, on every clock` | 2 of 1007 |
 | 101 | dynmap | a write byte's accept is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is progress, so no abort, one write of the new list and no alarm` | 16 of 1019 |
+| 102 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write is never ended | `[DRAIN] the starved write ends: the backend ended the write with one err` | 6 of 116 |
+| 103 | drain (backend copy, `KL_nvm_backend.sv`) | the starve bound runs while the memory owes a beat | `[DRAIN] the memory never answers: the backend gave no terminal` | 4 of 116 |
+| 104 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write ends with done | `[DRAIN] the starved write ends: the err left the record open` | 4 of 116 |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1422,6 +1426,61 @@ under a 2-channel format record that refuses its saved set, against a
 reference boot over the format record alone. At 8x8 the three stages held
 the faces about 13,700 clocks, past the processor's 4,096-clock gather
 watchdog; that stays open with the other 8x8 obligations (D3 18.4).
+
+### The write the map writer abandons (`obj_drain`, #1154)
+
+Level: a reviewer of `KL_nvm_backend.sv`'s write states or of the device-face
+arbiter's drain in `KL_pp_shadow.sv`.
+
+When the map writer's 1,000 ms wait expires in the middle of a record, the
+writer abandons the write, and the arbiter's drain holds the device face
+until the backend ends it. The backend then waits for bytes nobody sends. Its
+starved-write bound, `T_WSTARVE_MS_P` (50 ms), ends that wait with an err
+once the backend owes the memory nothing.
+
+`make drain` builds `sim_nxn.cpp` with `MAPREC_DRAIN_TB` and runs the
+`[DRAIN]` section alone, on its own boot. The fabric clock is 2 MHz and no
+millisecond is compressed, so the writer's, the processor's and the
+backend's milliseconds are all 2,000 clocks. The bound then meets the
+writer's waits at their shipped ratio. The dynmap leg compresses the
+writer's millisecond alone; there the bound would end a drain long after the
+writer gave up. The Makefile reads the bound from the backend's source, so
+the harness cannot drift from it.
+
+The leg empties both maps and saves a list across a power cycle, as the
+dynmap leg does. Each arm then boots that window, holds the input record's
+write at its second-last byte's lane and removes one mapping. The writer's
+wait expires on its deadline clock with the lane still owed.
+
+- **The starved write ends.** The memory answers 100 ms after the expiry.
+  More than 50 ms after that answer, and within the millisecond after, the
+  backend ends the write with one err. The drain falls on that clock. The
+  err reaches neither initiator, and it leaves the record open. The second
+  attempt is granted and done, and the record holds its new list, clean and
+  closed, with no alarm. A SET_NAME 480 ms before the expiry makes the
+  processor ask for the device during the drain; it is served after the
+  drain falls, with done and no err.
+- **The memory never answers.** The backend owes the memory's answer for the
+  whole run, so the bound never runs. This is today's outcome: the drain
+  stays up, the backend gives no terminal, no later attempt is granted, and
+  the writer's third failure, each 1,500 ms or more after the last, raises
+  the alarm.
+
+Measured on 2026-12-25: 116 checks, 0 failures, about 110 s. The err came
+101,999 clocks (51 ms) after the answer. Rows 102 to 104 were caught that day
+at three jobs, the clean drain leg passing beside them.
+
+Rows 102 to 104 of `make dynmap-mutants` plant in a copy of
+`KL_nvm_backend.sv` (`BACKEND_SRC`) and run on this leg. Each must fail its
+`[DRAIN]` check with the harness's failing exit:
+
+- the bound removed, so the drain holds the face until reset;
+- the bound running while the memory owes a beat, which ends that wait too;
+- the starved write ended with done, closing its half record.
+
+To change the bound, change `T_WSTARVE_MS_P` in `KL_nvm_backend.sv`; the leg
+follows it. To change an arm, edit `maprec_drain_released_section` or
+`maprec_drain_held_section` in `sim_nxn.cpp`, then rerun rows 102 to 104.
 
 ## The split placement's control path (`obj_split`, #665)
 
