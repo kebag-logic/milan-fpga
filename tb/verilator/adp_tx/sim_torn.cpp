@@ -331,7 +331,9 @@ class TornHarness {
         ctl.q.push_back({frame(0x23, 8), 40});
         a.q.push_back({frame(0x44, 8), 30});
         constexpr long kSlowEnd = 3000;   //! the first control frame's end: the eth side is slow
-        constexpr long kFrom = 33, kTo = 60;   //! the sys-only reset: class A is mid-boundary at its start
+        //! the sys-only reset: class A is mid-boundary at its start
+        constexpr long kFrom = 33;
+        constexpr long kTo = 60;
         bool q0 = false;
         bool q1 = false;
         bool partial = false;
