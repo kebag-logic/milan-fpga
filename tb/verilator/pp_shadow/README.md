@@ -139,7 +139,8 @@ Three REBOOTs of ENTITY 0, each after a reset and the boot walk; this harness ha
   bit-reversed per byte; they repeat after another hold, and the hold stays up to the end.
 - **Not advertising** (Milan v1.2 Table 5.51): no ENTITY_DEPARTING at the port or on the wire; the response and the
   notification leave whole and in order before the hold, and the hold waits for the last frame the port started.
-- **A dead transmit clock**: nothing reaches the wire, and the hold still rises more than 48 ms and at most one tick
+- **A dead transmit clock**: the response reaches the port, which can be after the request (#1115); nothing reaches
+  the wire, and the hold still rises more than 48 ms and at most one tick
   and four clocks after the request, at the egress bound.
 
 No cycle of the run before the REBOOT holds the PHY or drops CSIB.
