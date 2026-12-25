@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  *
  * The MAC's lower-frame gate, KL_mac_tx_gate.sv (#1118), alone: its contract,
- * at most one lower frame inside the MAC, the position count, its three
- * recovery inputs and the timer. Built with -GTO_CYC_P=64 -GCNT_MAX_P=3, so the timeout and the
- * saturation are reachable in a few hundred clocks. "Class A" below is any
+ * at most one lower frame inside the MAC, the position count, its recovery
+ * inputs, the timer and the quarantine. Built with -GTO_CYC_P=64 -GCNT_MAX_P=3,
+ * so the timeout and the saturation are reachable in a few hundred clocks. "Class A" below is any
  * frame taken with mac_took_lo_i low.
  *
  *   G1  open out of reset
@@ -43,10 +43,17 @@
  *       on both and the clock after, open the next; a class A frame taken
  *       on either is not counted, so the next lower frame opens the gate
  *       at its own end
- *   G13 A SYS-ONLY RESET (recovery_i and drop_i, no forget_i): closed
- *       through it; an end inside it is counted; a lower frame still in
- *       the MAC holds the gate past it until its end; a stuck gate stays
- *       stuck through it, and the next full recovery clears it
+ *   G13 THE QUARANTINE, after a sys-only reset (recovery_i, drop_i and
+ *       reinit_i, no forget_i): the gate stays closed although its lower
+ *       frame ended inside the reset, with stuck_o at once and one to_evt_o
+ *       pulse; neither an end nor a second sys-only reset opens it; the next
+ *       full recovery does, and the gate then works as before
+ *   G14 NO QUARANTINE: forget_i on the reset's second clock only; forget_i
+ *       first, then the reset level alone, then its release; a one-clock full
+ *       reset; a flushed frame's discard (recovery_i and drop_i, no reinit_i),
+ *       inside which an end is counted and past which a lower frame still in
+ *       the MAC holds the gate; and a sys-only reset after them is still
+ *       quarantined
  *
  * Exit 0 = pass, non-zero = fail.
  */
@@ -75,7 +82,8 @@ class MacTxGateHarness {
         recovery_cases();
         count_cases();
         lag_cases();
-        sys_only_cases();
+        quarantine_cases();
+        no_quarantine_cases();
         return report();
     }
 
@@ -286,38 +294,95 @@ class MacTxGateHarness {
         ck("G12 the class A frames it destroyed are not counted", dut->open_o, 1);
     }
 
-    //! G13: the sys side reset alone keeps the count; only a full recovery clears it
-    void sys_only_cases() {
+    //! G13: after a reset of the sys side alone no end is evidence; only a full recovery opens the gate
+    void quarantine_cases() {
         take(1, true);
+        to_evts = 0;
         sys_only(true);
         run(8);
         frame_end();
+        ck("G13 no pulse inside a sys-only reset", to_evts, 0);
         sys_only(false);
+        run(1);
+        ck("G13 stuck_o on the clock after it", dut->stuck_o, 1);
         run(2);
-        ck("G13 an end inside a sys-only reset is counted: open after it", dut->open_o, 1);
-        take(1, true);
-        sys_only(true);
-        run(8);
-        sys_only(false);
-        run(2);
-        ck("G13 a lower frame still in the MAC holds the gate past it", dut->open_o, 0);
+        ck("G13 closed after it, though its frame ended inside it", dut->open_o, 0);
+        run(3 * kToCyc);
+        ck("G13 one pulse", to_evts, 1);
         frame_end();
-        ck("G13 and its end opens it", dut->open_o, 1);
-        take(1, true);
-        run(kToCyc + 4);
-        ck("G13 stuck before a sys-only reset", dut->stuck_o, 1);
+        ck("G13 an end after it opens nothing", dut->open_o, 0);
+        take(1, false);
+        frame_end();
+        ck("G13 nor does a class A frame's", dut->open_o, 0);
         sys_only(true);
         run(4);
         sys_only(false);
         run(2);
-        ck("G13 a sys-only reset leaves it stuck", dut->stuck_o, 1);
-        ck("G13 and closed", dut->open_o, 0);
+        ck("G13 nor does a second sys-only reset", dut->open_o, 0);
+        ck("G13 and it stays stuck", dut->stuck_o, 1);
         full(true);
         run(1);
         full(false);
         run(2);
         ck("G13 the next full recovery clears it", dut->stuck_o, 0);
         ck("G13 and opens it", dut->open_o, 1);
+        take(1, true);
+        ck("G13 a lower frame then closes it", dut->open_o, 0);
+        frame_end();
+        ck("G13 and its end opens it", dut->open_o, 1);
+    }
+
+    //! G14: a reset with forget_i anywhere inside it, or no reset at all, leaves no quarantine
+    void no_quarantine_cases() {
+        to_evts = 0;
+        sys_only(true);
+        run(1);
+        full(true);
+        run(1);
+        sys_only(true);
+        run(1);
+        sys_only(false);
+        run(2);
+        ck("G14 forget_i on the reset's second clock: open after it", dut->open_o, 1);
+        full(true);
+        run(4);
+        sys_only(true);
+        run(8);
+        sys_only(false);
+        run(2);
+        ck("G14 forget_i first, then the reset level alone: open after it", dut->open_o, 1);
+        full(true);
+        run(1);
+        full(false);
+        run(2);
+        ck("G14 a one-clock full reset: open after it", dut->open_o, 1);
+        take(1, true);
+        discard(true);
+        run(4);
+        frame_end();
+        discard(false);
+        run(2);
+        ck("G14 an end inside a discard is counted: open after it", dut->open_o, 1);
+        take(1, true);
+        discard(true);
+        run(4);
+        discard(false);
+        run(2);
+        ck("G14 a lower frame still in the MAC holds the gate past a discard", dut->open_o, 0);
+        frame_end();
+        ck("G14 and its end opens it", dut->open_o, 1);
+        ck("G14 none of them raises a pulse", to_evts, 0);
+        ck("G14 nor stuck_o", dut->stuck_o, 0);
+        sys_only(true);
+        run(4);
+        sys_only(false);
+        run(2);
+        ck("G14 a sys-only reset after them is still quarantined", dut->open_o, 0);
+        full(true);
+        run(1);
+        full(false);
+        run(2);
+        ck("G14 and a full recovery opens it", dut->open_o, 1);
     }
 
     //! the guard's reset with its eth side: every input of the recovery
@@ -325,12 +390,19 @@ class MacTxGateHarness {
         dut->recovery_i = on;
         dut->drop_i = on;
         dut->forget_i = on;
+        dut->reinit_i = on;
     }
     //! the sys side alone (LINK_CTRL[1] with the guard off): nothing forgotten
     void sys_only(bool on) {
+        full(on);
+        dut->forget_i = 0;
+    }
+    //! a flushed frame's suffix discarded: neither MAC side is in reset
+    void discard(bool on) {
         dut->recovery_i = on;
         dut->drop_i = on;
         dut->forget_i = 0;
+        dut->reinit_i = 0;
     }
 
     void ck(const char* what, long got, long exp) {

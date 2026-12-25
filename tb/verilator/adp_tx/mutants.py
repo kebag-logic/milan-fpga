@@ -16,7 +16,7 @@ copy of KL_mac_tx_gate.sv (#1118), the wrapper rows in a copy of
 trunk_wrap.sv (a watchdog window shorter than the product's, the gate's
 timeout or recovery), the torn rows in a copy of torn_wrap.sv (the merge
 recovery's wiring, #1137), and the datapath rows in a copy of milan_datapath.sv
-the trunk reads (the gate's derivation).
+the trunk or the torn harness reads (the gate's derivation, gptp_ctl_mux's drain).
 """
 
 import os
@@ -155,10 +155,11 @@ FIFO_MUTANTS = (
 #: the MAC occupancy gate's rows (#1118): name, anchor, replacement, and the
 #: sim_gate.cpp check it must fail, or the check each named harness must fail.
 #: One row per edge of its count, its timer and its recovery.
-OPEN = "  assign open_o  = !lo_r && !recovery_i && !rec_r;"
+OPEN = "  assign open_o  = !lo_r && !recovery_i && !rec_r && !quar_r;"
 TAKE = "        if (took_w && !txend_w && cnt_r != CNT_W_C'(CNT_MAX_P)) cnt_r <= cnt_r + 1'b1;"
 END = "        else if (txend_w && !took_w && cnt_r != '0)             cnt_r <= cnt_r - 1'b1;"
-STUCK = "  assign stuck_o = (to_r == TO_W_C'(TO_CYC_P));"
+STUCK = "  assign stuck_o = (to_r == TO_W_C'(TO_CYC_P)) || quar_r;"
+QUAR = "        if (rst_r && !reinit_i && !seen_r) begin"
 PULSE = "          to_evt_o <= (to_r == TO_W_C'(TO_CYC_P - 1));"
 V_REOPEN = "V 1 Gb/s the gate opens on the clock after it, with no frame end"
 GATE_MUTANTS = (
@@ -216,16 +217,33 @@ GATE_MUTANTS = (
     ("gate_forget_ignored", "      if (forget_i) begin\n        cnt_r   <= '0;",
      "      if (1'b0) begin\n        cnt_r   <= '0;",
      {"gate": "G8 open the clock after, the counts cleared", "trunk": V_REOPEN}),
-    # Every recovery forgets, the sys side's alone too (#1137 round 3, B3): a
-    # lower frame still in the MAC's eth side is forgotten and a second enters.
+    # Every recovery forgets, a discard and the sys side's reset too (#1137
+    # round 3, B3): a lower frame still in the MAC's eth side is forgotten and
+    # a second enters.
     ("gate_forgets_on_any_recovery", "      if (forget_i) begin\n",
      "      if (forget_i || recovery_i) begin\n",
-     "G13 a lower frame still in the MAC holds the gate past it"),
-    # No end is counted while the sys side is in reset: the frame that ends
-    # inside it holds the gate after it.
+     "G14 a lower frame still in the MAC holds the gate past a discard"),
+    # No end is counted through a discard: the frame that ends inside it holds
+    # the gate after it.
     ("gate_ends_paused_in_recovery", "      end else begin\n        if (took_w",
      "      end else if (!recovery_i) begin\n        if (took_w",
-     "G13 an end inside a sys-only reset is counted: open after it"),
+     "G14 an end inside a discard is counted: open after it"),
+    # No quarantine: after a reset of the sys side alone the next end, an old
+    # frame's sent again or a class A frame's, opens the gate.
+    ("gate_quarantine_never", "          quar_r   <= 1'b1;", "          quar_r   <= 1'b0;",
+     "G13 closed after it, though its frame ended inside it"),
+    # Quarantined, and open all the same.
+    ("gate_quarantine_not_gating", OPEN, OPEN.replace(" && !quar_r", ""),
+     "G13 an end after it opens nothing"),
+    # Every reset quarantines, the guard's whole one too: no reset opens it.
+    ("gate_quarantine_after_full_reset", QUAR, QUAR.replace(" && !seen_r", ""),
+     "G14 forget_i first, then the reset level alone: open after it"),
+    # A forget seen once excuses every later reset of the sys side alone.
+    ("gate_forget_seen_forever", "        if (!reinit_i) seen_r <= 1'b0;", "        if (1'b0) seen_r <= 1'b0;",
+     "G14 a sys-only reset after them is still quarantined"),
+    # The quarantine outlives the next whole reset.
+    ("gate_quarantine_outlives_forget", "        seen_r  <= 1'b1;\n        quar_r  <= 1'b0;\n",
+     "        seen_r  <= 1'b1;\n", "G13 and opens it"),
     # A frame the crossing destroys is counted (#1137 round 3, B1, Opus's S2):
     # the next lower frame waits for an end that never comes.
     ("gate_counts_dropped", "  wire                took_w   = mac_took_i && !drop_i;",
@@ -270,8 +288,9 @@ WRAP_MUTANTS = (
     ("gate_timeout_tenth", "* 8 / REBOOT_MAC_MIN_MBPS_P + 1;", "* 8 / (REBOOT_MAC_MIN_MBPS_P * 10) + 1;",
      "V 1 Gb/s the gate never times out"),
     # The recovery not wired to the gate: only a lost frame's end reopens it.
-    ("gate_recovery_unwired", ".recovery_i (recovery_i), .drop_i (recovery_i), .forget_i (recovery_i),",
-     ".recovery_i (1'b0), .drop_i (1'b0), .forget_i (1'b0),", V_REOPEN),
+    ("gate_recovery_unwired",
+     ".recovery_i (recovery_i), .drop_i (recovery_i), .forget_i (recovery_i),\n      .reinit_i (recovery_i),",
+     ".recovery_i (1'b0), .drop_i (1'b0), .forget_i (1'b0),\n      .reinit_i (1'b0),", V_REOPEN),
 )
 
 #: the torn wrapper's rows (#1137 round 3): name, anchor, replacement, and the torn check it must fail
@@ -288,12 +307,18 @@ TORN_MUTANTS = (
     # The boundary's discard taken as evidence the MAC is empty: a sys-only
     # reset forgets the frame still in the eth side (Fable's B3 counterexample).
     ("torn_discard_forgets", ".forget_i (reinit_i & eth_rst_i),", ".forget_i ((reinit_i & eth_rst_i) | discard_w),",
-     "E5 the gate holds the second control frame until the first one's end"),
+     "E5 the gate holds the second control frame past the first one's end"),
+    # The gate not told of the guard's reset level: no quarantine, and the
+    # first one's end lets the second in.
+    ("torn_quarantine_unwired", ".reinit_i (reinit_i),", ".reinit_i (1'b0),",
+     "E5 the gate holds the second control frame past the first one's end"),
 )
 
 #: milan_datapath's rows: name, anchor, replacement, and the trunk check it
-#: must fail. The trunk reads the planted copy (+datapath=) and requires the
-#: gate's derivation to read as the wrapper's, which the rows above grade.
+#: must fail, or the check each named harness must fail. The harness reads the
+#: planted copy (+datapath=) and requires it to read as its wrapper, which the
+#: rows above grade: the trunk the gate's derivation, the torn harness
+#: gptp_ctl_mux's drain.
 DATAPATH = HERE / "../../../hdl/milan/milan_datapath.sv"
 DATAPATH_MUTANTS = (
     # The timeout at 1000 Mb/s whatever the MAC's slowest rate: the Arty's
@@ -309,6 +334,11 @@ DATAPATH_MUTANTS = (
     # The count's top below the frames the MAC can hold.
     ("datapath_count_top", "MAC_GATE_CNT_MAX_C = REBOOT_MAC_TX_OCTETS_P / 84 + 2;",
      "MAC_GATE_CNT_MAX_C = 8;", "S MAC_GATE_CNT_MAX_C reads as milan_datapath's"),
+    # gptp_ctl_mux drains after its abort on the switch build again: gPTP's
+    # next whole frame is eaten there (E2), which the wrapper alone would miss.
+    ("datapath_gptp_ctl_drains", ".DRAIN_ABORT_P(1'b0), .TO_LOG2_P(18)) gptp_ctl_mux (",
+     ".DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) gptp_ctl_mux (",
+     {"torn": "S gptp_ctl_mux drains after an abort as milan_datapath's does"}),
 )
 
 
@@ -453,7 +483,8 @@ def main() -> int:
                 continue
             copy = work / f"{name}_milan_datapath.sv"
             copy.write_text(datapath.replace(anchor, replacement))
-            if run_case(work, name, source, {"trunk": check}, run_args=(f"+datapath={copy}",)):
+            checks = check if isinstance(check, dict) else {"trunk": check}
+            if run_case(work, name, source, checks, run_args=(f"+datapath={copy}",)):
                 killed += 1
     total = (len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS) + len(TORN_MUTANTS)
              + len(DATAPATH_MUTANTS))

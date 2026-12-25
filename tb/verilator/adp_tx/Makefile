@@ -19,8 +19,8 @@
 # fourth, sim_fifo.cpp,
 # grades that frame FIFO, KL_ctl_tx_fifo, alone, and fifo-depth its depth check.
 # The fifth, sim_gate.cpp, runs the MAC's lower-frame gate (KL_mac_tx_gate.sv,
-# #1118) alone: its count, its timer, which never opens it, and its three
-# recovery inputs. The sixth, sim_torn.cpp, tears a gPTP frame as the link
+# #1118) alone: its count, its timer, which never opens it, its
+# recovery inputs and its quarantine. The sixth, sim_torn.cpp, tears a gPTP frame as the link
 # guard's reset starts, on the last two merges and the gate wired as
 # milan_datapath wires them (torn_wrap.sv), against the fixed-rate crossing
 # and the gmii_mii boundary (#1137).

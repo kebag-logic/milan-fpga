@@ -38,8 +38,10 @@
  *      build and none on gmii_mii
  *   E5 (gmii_mii) a sys-only reset with a control frame in the MAC's eth side
  *      and a class A frame mid-boundary: the boundary discards its suffix,
- *      and the gate still holds the next control frame until the first one's
- *      end
+ *      and the gate holds the next control frame past the first one's end,
+ *      until a full episode; it leaves within 16 clocks of that release
+ *   S  gptp_ctl_mux's DRAIN_ABORT_P in milan_datapath.sv (or the copy
+ *      +datapath= names) is this build's GC_DRAIN_P, so E2 grades the product
  * In every case neither merge reports a stall, and adp_tx_mux reports no
  * abort: gptp_ctl_mux closes the frame first.
  *
@@ -52,7 +54,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <fstream>
 #include <memory>
+#include <regex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -91,6 +96,16 @@ struct Source {
     }
 };
 
+//! milan_datapath.sv, or the copy +datapath= names (mutants.py's planted one)
+std::string datapath_text() {
+    const std::string arg = Verilated::commandArgsPlusMatch("datapath=");
+    const std::string key = "+datapath=";
+    std::ifstream in(arg.rfind(key, 0) == 0 ? arg.substr(key.size()) : "../../../hdl/milan/milan_datapath.sv");
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
 struct LineFrame {
     long at;                              //! the clock its last beat reached the MAC
     std::vector<std::uint64_t> beats;
@@ -128,6 +143,7 @@ class TornHarness {
     int run() {
         printf("== a gPTP frame torn as the guard's reset starts (%s, gptp_ctl_mux window 2^18) ==\n",
                kSwitch ? "gmii_mii boundary" : "fixed-rate crossing");
+        product_drain();
         completed_episode();
         close_beat_edges();
         short_reset();
@@ -144,6 +160,19 @@ class TornHarness {
 #else
     static constexpr bool kSwitch = false;
 #endif
+
+    //! S: the wrapper's gptp_ctl_mux drains after an abort exactly where the product's does
+    void product_drain() {
+        const milan::tb::Model<Vadp_tx_torn> model;
+        model.get()->eval();
+        const std::string dp = datapath_text();
+        std::smatch m;
+        const bool found = std::regex_search(
+            dp, m, std::regex(R"(\.DRAIN_ABORT_P\(([^)\n]*)\)[^\n]*\)\s+gptp_ctl_mux\s*\()"));
+        const std::string text = found ? m[1].str() : "absent";
+        const long product = text == "1'b0" ? 0 : text == "GPTP_MII_SWITCH_P" ? (kSwitch ? 1 : 0) : -1;
+        ck("S gptp_ctl_mux drains after an abort as milan_datapath's does", model.get()->gc_drain_o, product);
+    }
 
     //! one run from reset: a 12-beat gPTP frame offered 2 clocks before the tear, torn after 2 beats
     Outcome simulate(const Case& c) {
@@ -334,6 +363,9 @@ class TornHarness {
         //! the sys-only reset: class A is mid-boundary at its start
         constexpr long kFrom = 33;
         constexpr long kTo = 60;
+        //! and the full episode after it, its eth side released half-way
+        constexpr long kFullFrom = 4500;
+        constexpr long kFullTo = 4700;
         bool q0 = false;
         bool q1 = false;
         bool partial = false;
@@ -346,13 +378,15 @@ class TornHarness {
         for (int k = 0; k < 4; ++k) { d->clk_i = 0; d->eval(); d->clk_i = 1; d->eval(); }
         d->rst_n = 1;
         for (long cyc = 0; cyc < 6000; ++cyc) {
-            const bool reinit = cyc >= kFrom && cyc < kTo;
+            const bool full = cyc >= kFullFrom && cyc < kFullTo;
+            const bool reinit = (cyc >= kFrom && cyc < kTo) || full;
             const bool xrst = reinit || q1;
             d->g_tvalid = 0; d->g_tdata = 0; d->g_tlast = 0;
             d->c_tvalid = ctl.valid(cyc); d->c_tdata = d->c_tvalid ? ctl.data() : 0;
             d->c_tlast = d->c_tvalid && ctl.last();
             d->a_tvalid = a.valid(cyc); d->a_tdata = d->a_tvalid ? a.data() : 0; d->a_tlast = d->a_tvalid && a.last();
-            d->reinit_i = reinit; d->eth_rst_i = 0; d->xing_rst_i = xrst; d->discard_i = discard;
+            d->reinit_i = reinit; d->eth_rst_i = full && cyc < (kFullFrom + kFullTo) / 2;
+            d->xing_rst_i = xrst; d->discard_i = discard;
             d->m_tready = !xrst;
             if (cyc == kSlowEnd) { tgl = !tgl; ended = true; }
             d->mac_txend_tgl_i = tgl;
@@ -373,10 +407,14 @@ class TornHarness {
             q0 = reinit;
         }
         printf("E5 sys-only reset %ld..%ld: the class A suffix discarded %d; the second control frame at the MAC "
-               "port %ld, the first one's end %ld\n", kFrom, kTo, discarded, second_at, kSlowEnd);
+               "port %ld, the first one's end %ld, the full episode %ld..%ld\n", kFrom, kTo, discarded, second_at,
+               kSlowEnd, kFullFrom, kFullTo);
         that("E5 the boundary discards the class A suffix", discarded);
         that("E5 the first control frame's end comes", ended);
-        that("E5 the gate holds the second control frame until the first one's end", second_at > kSlowEnd);
+        that("E5 the gate holds the second control frame past the first one's end",
+             second_at < 0 || second_at >= kFullFrom);
+        that("E5 and it leaves within 16 clocks of a full episode's release",
+             second_at >= kFullTo && second_at - kFullTo <= 16);
     }
 
     long checks_ = 0;
