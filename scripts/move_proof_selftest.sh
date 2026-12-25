@@ -2,11 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 #
-# move_proof_selftest.sh - the arms that show scripts/move_proof.sh, scripts/move_proof_shapes.sh and
-# scripts/comment_proof.sh refuse what they must. docs/testing/MOVE_PROOF.md lists what each arm plants.
+# move_proof_selftest.sh - the arms that show scripts/move_proof.sh and scripts/move_proof_shapes.sh refuse
+# what they must. docs/testing/MOVE_PROOF.md lists what each arm plants.
 #
-#   TMPDIR=/a/disk scripts/move_proof_selftest.sh            # fixtures, tool faults and mutants, tables, comments
-#   TMPDIR=/a/disk scripts/move_proof_selftest.sh --heavy    # and the P1 move on this checkout's datapath
+#   scripts/move_proof_selftest.sh            # fixtures, planted netlists, tool faults and mutants, tables
+#   scripts/move_proof_selftest.sh --heavy    # and the P1 move on this checkout's datapath
+#   scripts/move_proof_selftest.sh --docs     # and every command block of the page, as written, on P1 (hours)
 #
 # The scratch directory is made under $TMPDIR (default /tmp); --heavy snapshots the checkout there, about
 # 300 MB, so point TMPDIR at a disk when /tmp is memory. Every fixture becomes two commits of one scratch
@@ -18,11 +19,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(dirname "$HERE")"
 FIXTURES="$HERE/proof_fixtures/move"
 TOOL="$HERE/move_proof.sh"
-COMMENT_TOOL="$HERE/comment_proof.sh"
+PLANTED="$HERE/proof_fixtures/planted"
 GIT=(git -c user.name=selftest -c user.email=selftest@example.invalid -c gc.auto=0 -c maintenance.auto=false)
 PASSED=0
 FAILED=0
-VERDICT_RE='^(control: )?(PROVEN|NOT PROVEN|REFUSED|TOOL FAILURE|SAME|DIFFERS)'
+VERDICT_RE='^(control: )?(PROVEN|NOT PROVEN|REFUSED|TOOL FAILURE)'
 
 arm() {  # <name> <0 when it passed> [detail]
   if [ "$2" = 0 ]; then
@@ -60,13 +61,20 @@ base_commit() {  # <tree> <destination>: destination/base, the tree committed wi
   cp -a "$2/base" "$2/head"
 }
 
-move_checkouts() {  # <case dir> <destination>: the case's two trees as base and head; the mutant stays outside
+# The case's two trees as base and head; the mutant stays outside. Files under the case's late/ go into
+# both checkouts after their commits, as files git does not track.
+move_checkouts() {  # <case dir> <destination>
   base_commit "$1/base" "$2"
   (cd "$2/head" && git ls-files -z | grep -zvx gate | xargs -0 -r rm -f)
   (cd "$1/head" && tar --exclude=./mutant --exclude=./gate -cf - .) | tar -C "$2/head" -xf -
   # A head that changes the gate, as a move may, holds its own; every other links to the fixture gate.
   if [ ! -L "$1/head/gate" ]; then cp "$1/head/gate" "$2/head/gate"; fi
   commit_all "$2/head" head
+  if [ -d "$1/late" ]; then cp -r "$1/late/." "$2/base/"; cp -r "$1/late/." "$2/head/"; fi
+}
+
+move_args() {  # <case dir>: a case with a map is a move of u_c into c; one without keeps the design
+  if [ -f "$1/map" ]; then printf '%s\n' --child c --instance u_c --map "$1/map"; fi
 }
 
 expect_field() {  # <case dir> <field>: one field of the case's expect file
@@ -74,14 +82,15 @@ expect_field() {  # <case dir> <field>: one field of the case's expect file
 }
 
 run_fixture() {  # <case dir> [extra tool arguments...]: the tool's output in last.out, its status in LAST_STATUS
-  local dir="$1" extra=()
+  local dir="$1" extra=() move=()
   shift
   read -r -a extra <<< "$(expect_field "$dir" args)"
+  mapfile -t move < <(move_args "$dir")
   if [ -f "$dir/head/mutant/c.sv" ]; then extra+=(--mutant "$dir/head/mutant/c.sv"); fi
   move_checkouts "$dir" "$SCRATCH/co"
   LAST_STATUS=0
-  "$TOOL" --base "$SCRATCH/co/base" --head "$SCRATCH/co/head" --top p --child c --instance u_c --map "$dir/map" \
-    --gate gate --work "$SCRATCH" "${extra[@]}" "$@" > "$SCRATCH/last.out" 2>&1 || LAST_STATUS=$?
+  "$TOOL" --base "$SCRATCH/co/base" --head "$SCRATCH/co/head" --top p "${move[@]}" --gate gate --work "$SCRATCH" \
+    "${extra[@]}" "$@" > "$SCRATCH/last.out" 2>&1 || LAST_STATUS=$?
 }
 
 check_fixture() {  # <case dir> <arm name>: status and text as its expect file says
@@ -109,6 +118,18 @@ fixtures_regenerate() {  # the committed cases are exactly what make_move_fixtur
   fi
 }
 
+# The page quotes the claim line on a line of its own, after "> ": a PROVEN prints that line, word for word.
+claim_arm() {
+  local claim name="the verdict prints the claim line the page quotes"
+  claim="$(sed -n 's/^> \(netlist semantics .*\)$/\1/p' "$REPO/docs/testing/MOVE_PROOF.md")"
+  run_fixture "$FIXTURES/ok"
+  if [ -n "$claim" ] && [ "$LAST_STATUS" = 0 ] && grep -qxF -- "claim: $claim" "$SCRATCH/last.out"; then
+    arm "$name" 0
+  else
+    arm "$name" 1 "exit $LAST_STATUS; the page's claim: '${claim:-none}'"
+  fi
+}
+
 small_fixtures() {
   local dir
   echo "== small fixtures (scripts/proof_fixtures/move)"
@@ -116,6 +137,40 @@ small_fixtures() {
   for dir in "$FIXTURES"/*/; do
     check_fixture "${dir%/}" "$(basename "$dir"): $(sed -n '1s/^# //p' "$dir/expect")"
   done
+  claim_arm
+}
+
+# ---- planted netlists: every assertion line of the netlist scripts fires on one ----------------------
+
+run_planted() {  # <netlist> <script>: 0 when the script passes on the netlist's top p
+  (cd "$SCRATCH" && yosys -q -p "read_rtlil $1; cd p; script $2") > "$SCRATCH/planted.out" 2>&1
+}
+
+# Each planted netlist names the line it fires. The script with that line fails on it, and the script
+# without the line passes it: the line, and only the line, refuses what the netlist plants.
+planted_netlists() {
+  local planted line script name scripts=("$HERE/move_proof/checks.ys" "$HERE/move_proof/preconditions.ys")
+  local named="$SCRATCH/planted.named" missing
+  echo "== planted netlists (scripts/proof_fixtures/planted)"
+  : > "$named"
+  for planted in "$PLANTED"/*.il; do
+    line="$(sed -n 's/^# fires: //p' "$planted")"
+    name="$(basename "$planted"): $(sed -n 's/^# plants: //p' "$planted"), fires '$line'"
+    printf '%s\n' "$line" >> "$named"
+    script="$(grep -lxF -- "$line" "${scripts[@]}" || true)"
+    if [ -z "$script" ] || [[ $script == *$'\n'* ]]; then
+      arm "$name" 1 "the line is in ${script:-no netlist script}"
+    elif run_planted "$planted" "$script"; then
+      arm "$name" 1 "$(basename "$script") passes the planted netlist"
+    elif ! { grep -vxF -- "$line" "$script" > "$SCRATCH/without.ys" && run_planted "$planted" "$SCRATCH/without.ys"; }; then
+      arm "$name" 1 "without the line, $(basename "$script") still refuses it: $(grep -m1 ERROR "$SCRATCH/planted.out")"
+    else
+      arm "$name" 0
+    fi
+  done
+  missing="$(grep -hE '^(select|check) -assert' "${scripts[@]}" | grep -vxF -f "$named" | tr '\n' ';' || true)"
+  arm "every assertion line of checks.ys and preconditions.ys has a planted netlist" "$([ -z "$missing" ]; echo $?)" \
+    "none for: $missing"
 }
 
 # ---- planted tool faults: a stand-in on PATH in front of the real tool -------------------------------
@@ -161,7 +216,7 @@ tool_copy() {  # <copy root>: the tool's scripts and the workflow its pins come 
   rm -rf "$1"
   mkdir -p "$1/scripts" "$1/.github/workflows"
   cp "$REPO/.github/workflows/rtl-fast.yml" "$1/.github/workflows/"
-  cp -r "$HERE/move_proof.sh" "$HERE/comment_proof.sh" "$HERE/move_proof" "$1/scripts/"
+  cp -r "$HERE/move_proof.sh" "$HERE/move_proof" "$1/scripts/"
 }
 
 plugin_shim() {  # <sv-elab revision> <slang revision>: a yosys whose loaded plugin reports these revisions
@@ -238,7 +293,13 @@ netlist_mutants() {  # every netlist check, removed, lets the fixture that fires
     move_proof/checks.ys '/t:\$meminit/d' memory_init 2 "memids_pool"
   tool_mutant "without the print and check line sim_print is PROVEN" move_proof/checks.ys '/t:\$print/d' sim_print 0
   tool_mutant "without check -assert h3b is PROVEN" move_proof/preconditions.ys '/^check -assert$/d' h3b 0
-  tool_mutant "without the init line h7_reg is PROVEN" move_proof/preconditions.ys '/a:init %i$/d' h7_reg 0
+  tool_mutant "without the init line h7_reg is PROVEN" move_proof/checks.ys '/a:init %i$/d' h7_reg 0
+  tool_mutant "without the init line a power-up value on a memory's read register is PROVEN" move_proof/checks.ys \
+    '/a:init %i$/d' memory_read_init 0
+  tool_mutant "without the inout check an untouched instance's inout port, driven otherwise, is PROVEN" move_proof.sh \
+    '/^  refuse_inout base$/d; s/^  \[ "\$1" = mutant \] || refuse_inout "\$1"$/  :/' inout_box 0
+  tool_mutant "without the read-port line a RAM whose read ports the sides number apart is not proven" \
+    move_proof/preconditions.ys '/^memory_map t:\$mem_v2 r:RD_PORTS>1 %i$/d' memory_read_order 1
   tool_mutant "without the tri-state line z_parent reaches the solver" move_proof/preconditions.ys '/t:\$tribuf/d' z_parent 1
   tool_mutant "without clk2fflogic the clocked-cell check refuses the correct move" move_proof/preconditions.ys \
     '/^clk2fflogic/d' ok 2
@@ -258,7 +319,7 @@ solver_mutants() {  # the solver's options, the map's clean-up and the reverse d
   tool_mutant "with equiv_induct added h1b is PROVEN" move_proof/solve.ys \
     's/^equiv_simple -undef -ignore-unknown-cells$/&\nequiv_induct/' h1b 0
   tool_mutant "without opt_clean after the hide line h1bok is not proven" move_proof.sh \
-    's/w:\$INSTANCE\.\*; opt_clean;/w:$INSTANCE.*;/' h1bok 1
+    's/\${hide}opt_clean; //' h1bok 1
   tool_mutant "without setting MEMID a correct memory move is refused" move_proof.sh \
     's/setparam -set MEMID "\\\\%s" t:\$mem_v2 c:%s %%i/# %s %s/' memory 2
   tool_mutant "without the reverse verdict an x reset turned into 0 is PROVEN" move_proof.sh \
@@ -281,6 +342,16 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     '/^  refuse_vendor_strings "\$GATE"$/d' pragma_synthesis 1
   tool_mutant "without the map's name check a row with a second command reaches Yosys" move_proof.sh \
     '/=~ \$MAP_NAME_RE && /d' map_command 2 "map, head: ERROR"
+  input_mutants
+}
+
+input_mutants() {  # what the readers take from the checkouts
+  tool_mutant "without the untracked-file rule a stale header beside the sources makes a changed sum PROVEN" \
+    move_proof.sh '/^    refuse_loose_files "\$side"$/d' include_order 0
+  tool_mutant "without the committed-file check the untracked-file rule still refuses a stale row header" \
+    move_proof.sh '/ls-files --error-unmatch/,+1d' ignored_row_header 2 "a file git does not track where the readers look"
+  tool_mutant "without the unread-change rule a change in a file no row reads is PROVEN" move_proof.sh \
+    '/^  refuse_unread_changes$/d' same_unread 0
 }
 
 tool_mutants() {
@@ -293,14 +364,15 @@ tool_mutants() {
 # ---- the driver and its tables -----------------------------------------------------------------------
 
 run_driver() {  # <case> <table or ''> [options...]: the driver on a fixture; its status in LAST_STATUS
-  local dir="$FIXTURES/$1" table=()
+  local dir="$FIXTURES/$1" table=() move=() control=()
   [ -z "$2" ] || table=(--table "$dir/$2")
   shift 2
+  mapfile -t move < <(move_args "$dir")
+  if [ -f "$dir/map" ]; then control=(--mutant "$dir/head/mutant/c.sv"); fi
   move_checkouts "$dir" "$SCRATCH/co"
   LAST_STATUS=0
-  "$HERE/move_proof_shapes.sh" --base "$SCRATCH/co/base" --head "$SCRATCH/co/head" --top p --child c --instance u_c \
-    --map "$dir/map" --gate gate --work "$SCRATCH" "${table[@]}" --mutant "$dir/head/mutant/c.sv" "$@" \
-    > "$SCRATCH/driver.out" 2>&1 || LAST_STATUS=$?
+  "$HERE/move_proof_shapes.sh" --base "$SCRATCH/co/base" --head "$SCRATCH/co/head" --top p "${move[@]}" --gate gate \
+    --work "$SCRATCH" "${table[@]}" "${control[@]}" "$@" > "$SCRATCH/driver.out" 2>&1 || LAST_STATUS=$?
 }
 
 driver_arm() {  # <arm name> <wanted status> <text that must appear> [text that must not appear]
@@ -368,6 +440,8 @@ table_arms() {  # the driver's own rules on its tables
   driver_arm "timeouts come from the table only" 2 "comes from the shape table"
   TMPDIR="$SCRATCH/nonexistent" run_driver shapes table.proven
   driver_arm "a failure of the driver itself is a tool failure, never a row's status" 3 "TOOL FAILURE: line"
+  run_driver same_comment '' --table "$FIXTURES/shapes/table.record"
+  driver_arm "a change that keeps the design needs no control: every row proven" 0 "ALL ROWS PROVEN: 1 of 1"
 }
 
 driver_arms() {
@@ -409,7 +483,7 @@ snapshot() {  # <checkout> <destination>: its tracked and new files, each initia
 p1_head() {  # <head> [sed expression for the moved datapath]: the base snapshot with P1 applied and committed
   local head="$1" fault="${2:-}"
   rm -rf "$head"
-  cp -a "$SCRATCH/p1/base" "$head"
+  cp -a "${P1_BASE:-$SCRATCH/p1/base}" "$head"
   patch -s --no-backup-if-mismatch -d "$head" -p1 < "$P1/datapath.patch" || return 1
   cp "$P1/KL_ctr_change_arb.sv" "$head/hdl/milan/"
   sed -i 's#\$R/hdl/milan/milan_datapath\.sv"#$R/hdl/milan/KL_ctr_change_arb.sv $R/hdl/milan/milan_datapath.sv"#' \
@@ -456,125 +530,91 @@ heavy_p1() {
   p1_arm "P1 with an empty map is not proven" 1 "NOT PROVEN:" '' --map "$SCRATCH/empty.map"
 }
 
-# ---- comment_proof.sh -------------------------------------------------------------------------------
+# ---- the reviewers' comment cases, through the same proof ------------------------------------------
 
-run_comment_proof() {  # <base tree> <edit in the head> [uncommitted]: its output in comment.out, LAST_STATUS
-  base_commit "$1" "$SCRATCH/cco"
-  (cd "$SCRATCH/cco/head" && eval "$2")
-  if [ "${3:-}" != uncommitted ]; then commit_all "$SCRATCH/cco/head" head; fi
-  LAST_STATUS=0
-  "$COMMENT_TOOL" --base "$SCRATCH/cco/base" --head "$SCRATCH/cco/head" --gate gate --work "$SCRATCH" \
-    > "$SCRATCH/comment.out" 2>&1 || LAST_STATUS=$?
+# Each case changes one file under tb/, which no record reads. A change that keeps the design must only
+# change files the row reads, so each is refused, and for that reason.
+comment_cases() {
+  local dir top path
+  echo "== the reviewers' comment cases (scripts/proof_fixtures/comment_cases)"
+  for dir in "$HERE"/proof_fixtures/comment_cases/*/; do
+    base_commit "${dir}base" "$SCRATCH/cco"
+    (cd "$SCRATCH/cco/head" && git apply "${dir}head.patch")
+    commit_all "$SCRATCH/cco/head" head
+    read -r top _ < "${dir}base/tops"
+    path="$(sed -n 's#^+++ b/##p' "${dir}head.patch")"
+    LAST_STATUS=0
+    "$TOOL" --base "$SCRATCH/cco/base" --head "$SCRATCH/cco/head" --top "$top" --gate gate --work "$SCRATCH" \
+      > "$SCRATCH/comment.out" 2>&1 || LAST_STATUS=$?
+    answered "comment case $(basename "$dir"): $path, which no row reads, is refused" 2 \
+      "inputs: $path changed, but this row does not read it" "$SCRATCH/comment.out"
+  done
 }
 
-comment_run() {  # <arm name> <wanted status> <wanted text> <base tree> <edit in the head> [uncommitted]
-  run_comment_proof "$4" "$5" "${6:-}"
-  answered "$1" "$2" "$3" "$SCRATCH/comment.out"
+# ---- docs: every command block of the page, as written, on P1 ---------------------------------------
+
+# The blocks run from a head checkout with ../base, ../proof and ../proof-runs beside it, as the page says.
+# A block that names --child runs on the P1 move, with the map and the mutant in ../proof; another that
+# runs a proof, on a comment changed in the base; any other on the P1 head. No plugin is set: the build
+# block puts one where the tools stage looks, in a fresh cache.
+docs_layout() {  # <dir>: move/ and comment/, each base, head and proof
+  snapshot "$REPO" "$1/move/base"
+  P1_BASE="$1/move/base" p1_head "$1/move/head" || return 1
+  mkdir -p "$1/move/proof" "$1/comment"
+  cp "$P1/p1.map" "$1/move/proof/p1.map"
+  cp "$P1/mutant.sv" "$1/move/proof/p1_mutant.sv"
+  ln -s ../move/base "$1/comment/base"
+  cp -a "$1/move/base" "$1/comment/head"
+  sed -i '0,/^\/\/ /s//\/\/ (a comment the docs test rewords) /' "$1/comment/head/hdl/milan/milan_datapath.sv"
+  commit_all "$1/comment/head" "a comment"
 }
 
-comment_arm() {  # <arm name> <wanted status> <wanted text> <edit in the head> [uncommitted]: on the comment fixture
-  local name="$1" want_status="$2" want_text="$3"
-  shift 3
-  comment_run "$name" "$want_status" "$want_text" "$HERE/proof_fixtures/comment" "$@"
+page_blocks() {  # <dir>: block.1, block.2, ... the page's sh blocks in order
+  awk -v dir="$1" '/^```sh$/ { n++; inside = 1; next } /^```$/ { inside = 0 } inside { print > (dir "/block." n) }' \
+    "$REPO/docs/testing/MOVE_PROOF.md"
 }
 
-comment_mutant() {  # <file under scripts/> <sed expression> <arm name> <wanted status> <wanted text> <edit>
-  local copy="$SCRATCH/ctool" file="$1" expression="$2"
-  shift 2
-  tool_copy "$copy"
-  sed -i "$expression" "$copy/scripts/$file"
-  if cmp -s "$copy/scripts/$file" "$HERE/$file"; then
-    arm "$1" 1 "the mutation '$expression' does not apply to $file"
+docs_blocks() {
+  local dir="$SCRATCH/docs" block where name
+  echo "== docs: the page's command blocks, as written (hours: the verdict block runs every row)"
+  mkdir -p "$dir"
+  if ! docs_layout "$dir"; then
+    arm "the P1 layout of the page" 1 "the P1 fixture no longer applies to this checkout; refresh $P1"
     return
   fi
-  COMMENT_TOOL="$copy/scripts/comment_proof.sh" comment_arm "$@"
-}
-
-INVERT_CHECK="sed -i 's/r == 4.d15/r != 4\\x27d15/' rtl/p.sv"
-CODE_CHARACTER="sed -i \"s/a + 4'd1/a - 4'd1/\" rtl/p.sv"
-MACRO_BODY="sed -i \"s/4'd9/4'd8/\" rtl/defs.svh"
-TRACE_CODE="sed -i \"s/a + 4'd1/a + 4'd2/\" rtl/t.sv"
-BENCH_CODE="sed -i 's/\"bench\"/\"bench!\"/' tb/bench.sv"
-TRANSLATE_OFF="sed -i 's|// the last plain comment|// synopsys translate_off|' rtl/p.sv"
-TRANSLATE_PAIR="sed -i 's|// the last plain comment|// synopsys translate_off\\n&\\n// synopsys translate_on|' rtl/p.sv"
-# view 2's two comparisons made true, so the views still run and list what they read
-VIEW2_COMPARES='s/^    cmp -s "\$WORK\/base\/\$1\/\$set\.[a-z]*" "\$WORK\/head\/\$1\/\$set\.[a-z]*" \\$/    true \\/'
-
-comment_arms() {
-  echo "== comment_proof.sh"
-  comment_arm "a reworded comment is the same" 0 "SAME:" "sed -i 's/may reword/may well reword/' rtl/p.sv"
-  comment_arm "removed comment lines are the same" 0 "SAME:" "sed -i '/a plain comment that/d; /a block comment/d' rtl/p.sv"
-  comment_arm "a comment in a header a top includes is the same" 0 "SAME:" "sed -i 's/a bench that/any bench that/' rtl/defs.svh"
-  comment_arm "a mode change alone is the same" 0 "SAME:" "chmod +x rtl/p.sv"
-  comment_arm "an inverted simulation-only check differs in the benches' set" 1 \
-    "view 2: p preprocesses differently with the bench defines" "$INVERT_CHECK"
-  comment_arm "a code character differs" 1 "DIFFERS:" "$CODE_CHARACTER"
-  comment_arm "a changed macro no top expands leaves other macros defined" 1 "leaves other macros defined" "$MACRO_BODY"
-  comment_arm "a comment above a line-number macro moves the number" 1 "DIFFERS:" "sed -i '2i // one more line' rtl/l.sv"
-  comment_arm "a simulator pragma removed differs" 1 "view 2" "sed -i '/verilator lint_off WIDTH/d' rtl/p.sv"
-  comment_arm "a pragma swallowed by a widened block comment differs" 1 "view 2" \
-    "sed -i 's|/\* a block comment \*/|/* a block comment|; s|// a plain comment after the lint line|*/ // a plain comment after the lint line|' rtl/p.sv"
-  comment_arm "code under a macro no known build sets is refused" 2 "tests a macro no known build sets" "$TRACE_CODE"
-  comment_arm "a comment in a file no known build reads is refused" 2 "no known build reads tb/bench.sv" \
-    "sed -i 's/no gate top/not one gate top/' tb/bench.sv"
-  comment_arm "a vendor pragma is refused" 2 "holds 'translate_'" "$TRANSLATE_OFF"
-  comment_arm "a backslash is refused" 2 "holds '\\'" "sed -i 's|// the last plain comment|// the last plain comment \\\\\\\\|' rtl/p.sv"
-  comment_arm "an open block comment at the end of a top is refused" 2 "view 2: p does not preprocess" "printf '/* open\n' >> rtl/p.sv"
-  comment_change_arms
-  comment_mutants
-  comment_cases
-}
-
-comment_change_arms() {  # what git says changed must be a modified HDL file of a clean, committed head
-  comment_arm "a file that is not HDL is refused" 2 "not a SystemVerilog" "echo more >> README.md"
-  comment_arm "a rename is refused" 2 "may only modify files" "git mv tb/bench.sv tb/bench2.sv"
-  comment_arm "an added file is refused" 2 "may only modify files" "echo '// new' > tb/new.sv"
-  comment_arm "a deleted file is refused" 2 "may only modify files" "git rm -q tb/bench.sv"
-  comment_arm "a submodule entry is refused" 2 "may only modify files" \
-    "git update-index --add --cacheinfo 160000,$(printf '%040d' 1),sub && mkdir sub"
-  comment_arm "an uncommitted change is refused" 2 "not committed" "echo '// late' >> rtl/p.sv" uncommitted
-}
-
-comment_mutants() {  # each rule of the comment proof, removed, lets its counterexample through
-  comment_mutant comment_proof.sh 's/^  for set in record bench; do$/  for set in record; do/' \
-    "without the benches' set the inverted simulation-only check reads SAME" 0 "SAME:" "$INVERT_CHECK"
-  comment_mutant comment_proof.sh "$VIEW2_COMPARES" \
-    "without view 2's comparisons the inverted simulation-only check reads SAME" 0 "SAME:" "$INVERT_CHECK"
-  comment_mutant comment_proof.sh '/cmp -s "\$WORK\/base\/\$1\/\$set.defines"/,+1d' \
-    "without the macro table a changed macro no top expands reads SAME" 0 "SAME:" "$MACRO_BODY"
-  comment_mutant comment_proof.sh '/^  check_changed_files$/d' \
-    "without the macro rule code under an unset macro reads SAME" 0 "SAME:" "$TRACE_CODE"
-  comment_mutant comment_proof.sh '/^  refuse_unread_files$/d' \
-    "without the known-build rule a bench code change reads SAME" 0 "SAME:" "$BENCH_CODE"
-  comment_mutant comment_proof.sh '/^  refuse_vendor_strings$/d' \
-    "without the text rule a translate pair around a comment reads SAME" 0 "SAME:" "$TRANSLATE_PAIR"
-}
-
-comment_cases() {  # the reviewers' comment cases: each changes code a known build may read, or a bench file
-  local dir
-  for dir in "$HERE"/proof_fixtures/comment_cases/*/; do
-    comment_run "comment case $(basename "$dir") differs or is refused" "1|2" "" "${dir}base" \
-      "git apply '${dir}head.patch'"
+  page_blocks "$dir"
+  for block in "$dir"/block.*; do
+    where="$dir/move/head"
+    if ! grep -q -- '--child' "$block" && grep -qE 'move_proof(_shapes)?\.sh' "$block"; then where="$dir/comment/head"; fi
+    name="page block ${block##*.}, $(head -n 1 "$block" | cut -c1-70), runs as written in ${where#"$dir"/}"
+    LAST_STATUS=0
+    (cd "$where" && env -u SV_ELAB_PLUGIN XDG_CACHE_HOME="$dir/cache" bash -eo pipefail "$block") \
+      > "$block.out" 2>&1 || LAST_STATUS=$?
+    answered "$name" 0 "" "$block.out"
   done
 }
 
 main() {
-  local heavy=0
-  case "${1:-}" in
-    --heavy) heavy=1 ;;
-    '') ;;
-    *) echo "usage: $0 [--heavy]" >&2; exit 2 ;;
+  local mode="${1:-light}"
+  case "$mode" in
+    light|--heavy|--docs) ;;
+    *) echo "usage: $0 [--heavy | --docs]" >&2; exit 2 ;;
   esac
   SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/move_proof_selftest.XXXXXX")"
   SHIMS="$SCRATCH/shims"
   mkdir -p "$SHIMS"
   trap 'rm -rf "$SCRATCH"' EXIT
-  small_fixtures
-  planted_faults
-  tool_mutants
-  driver_arms
-  comment_arms
-  if [ "$heavy" = 1 ]; then heavy_p1; fi
+  if [ "$mode" = --docs ]; then
+    docs_blocks
+  else
+    small_fixtures
+    planted_netlists
+    planted_faults
+    tool_mutants
+    driver_arms
+    comment_cases
+  fi
+  if [ "$mode" = --heavy ]; then heavy_p1; fi
   echo "move_proof self-test: $PASSED/$((PASSED + FAILED)) arms passed"
   [ "$FAILED" = 0 ]
 }
