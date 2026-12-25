@@ -834,7 +834,10 @@ TEST_F(PlatPhy, P16AnUnacknowledgedReadWritesNothing) {
     peer.gigabit(7u);
     peer.regs[1] = 0x002cu;
     arm_again();
-    for (unsigned k = 0; k < 64u && !(peer.frames.back().write && peer.frames.back().reg == 0u); ++k) (void)call(now);
+    for (unsigned k = 0; k < 64u && !(!peer.frames.empty() && peer.frames.back().write &&
+                                      peer.frames.back().reg == 0u); ++k) {
+        (void)call(now);
+    }
     ASSERT_EQ(phy.stage, CTRL_PLAT_PHY_ADV_CHECK_LOCAL) << "the next frame reads register 4 back";
     peer.nak = 4u;
     (void)call(now);
