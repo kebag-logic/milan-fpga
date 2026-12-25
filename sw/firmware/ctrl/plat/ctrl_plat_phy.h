@@ -24,18 +24,20 @@
 // status (15) where BMSR offers it; incomplete negotiation, an unacknowledged
 // read and a link PHYSR has not resolved stay link down.
 //
-// THE RESOLUTION (#1135). The word published is the link PHYSR, the
-// RTL8211E's PHY-specific status (register 17), resolved as this poll read
-// it, its speed (17.15:14) and duplex (17.13) where it resolved both (17.11)
-// on a link up (17.10), and THE FULL DUPLEX RULE names it; never a mode the
-// pages share. The poll reads registers 4 and 9 for THE ADVERTISEMENT alone,
-// and the partner's 5 and 10 only in THE READOUT: where the PHY lost a
-// restart, the new advertisement and the partner's page share a mode while the
-// wire runs the old negotiation's, and a link at 10 Mb/s read as one at 100.
-// A link PHYSR does not resolve in a mode the advertisement names, half
-// duplex, 10 Mb/s or none, is published down and the advertisement owed again
-// with its restart; on a MAC that runs at 100 Mb/s too a changed resolution is
-// read again before it is published (THE SPEEDS).
+// THE RESOLUTION (#1135). The word published is the link PHYSR, the RTL8211E's
+// PHY-specific status (register 17), resolved as this poll read it, its speed
+// (17.15:14) and duplex (17.13) where it resolved both (17.11) on a link up
+// (17.10), and THE FULL DUPLEX RULE names it; never a mode the pages share.
+// THE CAPABILITY: 1000BASE-T full duplex only where the extended status
+// (15.13, behind BMSR's extended capability, 1.8) as this poll read it offers
+// it, so a 10/100 PHY never publishes it. The poll reads registers 4 and 9 for
+// THE ADVERTISEMENT alone, and the partner's 5 and 10 only in THE READOUT:
+// where the PHY lost a restart, the new advertisement and the partner's page
+// share a mode while the wire runs the old negotiation's, and a link at 10
+// Mb/s read as one at 100. A link PHYSR does not resolve in a mode the
+// advertisement names, half duplex, 10 Mb/s or none, is published down and the
+// advertisement owed again with its restart; on a MAC that runs at 100 Mb/s
+// too a changed resolution is read again before it is published (THE SPEEDS).
 //
 // THE ADVERTISEMENT (#840, #1032), the release's PHY init: a PHY with
 // 1000BASE-T full duplex ability (the extended status, 22.2.4.4.3, behind

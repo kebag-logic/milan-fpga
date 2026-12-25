@@ -1141,48 +1141,30 @@ static uint32_t phy_vendor_resolved(void)
 	return 0;
 }
 
-/* Standard Clause-22 negotiation registers serve both board PHY families.
- * A word is published only where the negotiated common mode is 1000BASE-T or
- * 100BASE-TX full duplex and THE RESOLUTION reads the same link: incomplete
- * negotiation, a forced mode, half duplex and 10 Mb/s stay down (THE FULL
- * DUPLEX RULE, THE RATE FLOOR, #1135), and so do pages that share a mode the
- * wire does not run, as a lost restart leaves them. */
+/* The word published (#1135): THE RESOLUTION's, on a link whose negotiation
+ * is complete, checked against the PHY's capability as this poll reads it.
+ * A PHY with 1000BASE-T full duplex ability (22.2.4.2.16, 22.2.4.4.3) is the
+ * gigabit build's, whose MAC runs at 1 Gb/s only: 1000BASE-T full duplex is
+ * its one word. Any other PHY is the 10/100 PHY of an MII build: 100BASE-TX
+ * full duplex is its one word. A forced mode, an incomplete negotiation, an
+ * unacknowledged read and any other resolution stay down (THE FULL DUPLEX
+ * RULE, THE RATE FLOOR). The pages are never read here: what was advertised,
+ * and whether its write or restart took, does not decide the link. */
 static uint32_t phy_resolved_status(unsigned int bmsr)
 {
-	int control = phy_mdio_read(0);
-	int local;
-	int peer;
-	unsigned int common;
-	uint32_t word = 0;
+	const int control = phy_mdio_read(0);
+	int extended = 0;
+	uint32_t able;
 
 	if (control < 0 || !(control & PHY_BMCR_AN_ENABLE) || !(bmsr & PHY_BMSR_AN_DONE))
 		return 0;
 	if (bmsr & PHY_BMSR_EXTENDED) {
-		int extended = phy_mdio_read(15);
-
+		extended = phy_mdio_read(15);
 		if (extended < 0)
 			return 0;
-		if (extended & 0x3000u) {
-			local = phy_mdio_read(9);
-			peer = phy_mdio_read(10);
-			if (local < 0 || peer < 0 || (peer & 0x8000u))
-				return 0;
-			common = ((unsigned int)local << 2) & (unsigned int)peer;
-			if (common & 0x800u)
-				word = 13u;
-			else if (common & 0x400u)
-				return 0;
-		}
 	}
-	if (!word) {
-		local = phy_mdio_read(4);
-		peer = phy_mdio_read(5);
-		if (local < 0 || peer < 0)
-			return 0;
-		common = (unsigned int)local & (unsigned int)peer;
-		word = (common & 0x100u) ? 11u : 0u;
-	}
-	return word && phy_vendor_resolved() == word ? word : 0u;
+	able = (extended & PHY_ESTATUS_1000_FULL) ? 13u : 11u;
+	return phy_vendor_resolved() == able ? able : 0u;
 }
 
 static void phy_link_tick(uint64_t now)

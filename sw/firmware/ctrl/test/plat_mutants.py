@@ -476,7 +476,7 @@ RESTARTED_EARLY = ("\t\tif ((phy->adv & 0x8u) != 0u || (" + HELD + ")) {\n\t\t\t
 #: THE OUTCOME's judgement (#919): a completed negotiation sharing no 1000BASE-T mode, the advertisement verified.
 OUTCOME = "\t\t\towed = phy->adv == 0u && status != up(CTRL_PLAT_PHY_SPEED_1000, 0u);\n"
 #: THE FULL DUPLEX RULE's judgement of the link PHYSR resolved (THE RESOLUTION, #1135), THE OUTCOME in it.
-JUDGE = "\t\tstatus = resolved(phy);\n\t\tif (!named(phy, status)) {\n" + OUTCOME
+JUDGE = "\t\tstatus = resolved(phy);\n\t\tif (!named(phy, status, able)) {\n" + OUTCOME
 RULE_OWED = ("\t\t\tif (status != 0u) {\n\t\t\t\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n"
              "\t\t\t}\n")
 OUTCOME_OWED = ("\tphy->adv = CTRL_PLAT_PHY_ADV_OWED | CTRL_PLAT_PHY_ADV_RENEGOTIATE;\n"
@@ -614,7 +614,8 @@ def advertisement_mutants(mutant: type) -> tuple:
           "P18 the count saturates at 0xffff"),
         # THE OUTCOME judging a link in a mode the advertisement names, 1000BASE-T or 100BASE-TX full duplex
         m("plat-phy-outcome-at-gigabit", PHY, JUDGE,
-          "\t\tstatus = resolved(phy);\n" + OUTCOME.replace("\t\t\t", "\t\t") + "\t\tif (!named(phy, status)) {\n",
+          "\t\tstatus = resolved(phy);\n" + OUTCOME.replace("\t\t\t", "\t\t") +
+          "\t\tif (!named(phy, status, able)) {\n",
           "platboot1", "PlatPhy.P18OnlyAMissingGigabitLinkOwesARestart",
           "P18 a negotiation at 1000BASE-T owes no restart",
           also=(("platboot1", "PlatPhy.P25TheSpeedsResolveTheHighestCommonMode",
@@ -904,9 +905,15 @@ def full_duplex_mutants(mutant: type) -> tuple:
           "PlatPhy.P44AnUnresolvedPhysrIsLinkDown", "P44 a PHYSR that has not resolved the link publishes it down"),
         m("plat-phy-resolution-unread", PHY, TO_RESOLVED, "CTRL_PLAT_PHY_IDLE : CTRL_PLAT_PHY_CONTROL;", "platboot1",
           "PlatPhy.P4ResolvedModesAreTheReleases", "P4 the release's registers in order, PHYSR after BMSR"),
+        # THE CAPABILITY: 1000BASE-T full duplex taken whatever the extended status read, or on a PHY without one
+        m("plat-phy-capability-ignored", PHY, "able = (u & CTRL_PLAT_PHY_ESTAT_1000T_FULL) != 0u;", "able = true;",
+          "platboot1", P45, "P45 1000BASE-T full duplex is never published on a PHY with an extended status offering"),
+        m("plat-phy-capability-unread", PHY, "if (!named(phy, status, able)) {",
+          "if (!named(phy, status, able || stage == CTRL_PLAT_PHY_CONTROL)) {", "platboot1", P45,
+          "P45 1000BASE-T full duplex is never published on a PHY without the extended capability"),
         m("plat-phy-board-capability-ignored", PHY, "if (phy->bus.mac_100 != 0u &&\n",
           "if (false &&\n", "platboot1", "PlatPhy.MissingBoardCapabilityKeepsLinkDown",
-          "cold start with missing capability"),
+          "inconsistent capability on established gigabit link"),
         m("plat-phy-rate-from-one-read", PHY, "status != 0u && status != phy->published",
           "status != 0u && false", "platboot1", "PlatPhy.ChangedPagesRequireASecondResolution",
           "one changed resolution cannot select the MAC speed"),
@@ -921,6 +928,7 @@ VERIFIED_ALONE = "\t\t\tif (v >= 0 && advertised(phy, u, 0u)) {\n"
 SET_ALONE = "\t\t} else if (!phy->gigabit) {\n\t\t\tnext = CTRL_PLAT_PHY_ADV_SET_LOCAL;\n"
 P12 = "PlatPhy.P12A10100PhyAdvertises100FullAlone"
 P43 = "PlatPhy.P43NoLinkBelow100MbsIsPublished"
+P45 = "PlatPhy.P45TheCapabilityReadNowBoundsTheResolvedSpeed"
 L10 = "Phy.L10NoLinkBelow100MbsCarriesAReservation"
 
 

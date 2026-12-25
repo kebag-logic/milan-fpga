@@ -176,17 +176,17 @@ int main(void)
 
 		assert(no_write_before_its_ability_read);
 	}
+	/* The resolution reads neither register 9 nor register 4 (#1135), so
+	 * these two polls publish the link PHYSR resolves: only the absent
+	 * write is the property here. */
 	nak_register = 9;
 	now += 125000000u;
-	expect_poll(now, 0);
+	phy_link_tick(now);
 	{
 		const int no_write_before_its_read = writes == 0u;
 
 		assert(no_write_before_its_read);
 	}
-	/* The gigabit resolution reads no register 4, so this poll resolves
-	 * the peer's unwritten register 9 and publishes a link: only the
-	 * absent write is the property here. */
 	nak_register = 4;
 	now += 125000000u;
 	phy_link_tick(now);
@@ -286,9 +286,10 @@ int main(void)
 			}
 		}
 	}
-	/* NAK after BMSR and BMCR succeed: 0xffff would falsely resolve 100FD. */
+	/* NAK of the vendor status after BMSR and BMCR succeed: 0xffff would
+	 * read as resolved (#1135: the pages are not read to resolve). */
 	registers[5] = 0x101;
-	nak_register = 5;
+	nak_register = PHY_RTL_PHYSR;
 	now += 125000000u;
 	expect_poll(now, 0);
 	nak_register = 32;
@@ -515,6 +516,106 @@ int main(void)
 		}
 		drop_writes_of = 32;
 	}
+	/* M1 (#1135): a gigabit PHY whose init's restart is lost, so the pages
+	 * before it stay in force and the wire runs 100BASE-TX full duplex, its
+	 * register 4 write taken (the new page shares no mode with the
+	 * partner's) or lost (it still shares 100BASE-TX full duplex). The word
+	 * is THE RESOLUTION's alone, checked against the capability: the two
+	 * write outcomes publish the same words, link down, since the gigabit
+	 * build's MAC does not run 100 Mb/s. The second poll's capability read
+	 * is refused: an unreadable capability publishes down, its vendor read
+	 * then not required; every poll whose capability was read reads PHYSR
+	 * once. */
+	{
+		unsigned int words[2][3];
+		unsigned int run;
+		unsigned int k;
+
+		for (run = 0; run < 2u; ++run) {
+			registers[0] = 0x1000;
+			registers[1] = 0x0124;
+			registers[2] = 0x001c;
+			registers[4] = 0x01e1;
+			registers[5] = 0x01e1;
+			registers[9] = 0x0300;
+			registers[10] = 0;
+			registers[15] = 0x3000;
+			page_pending = 0;
+			drop_restarts = 1;
+			drop_writes_of = run ? 4u : 32u;
+			printf("PHY_ARM write-%s begin\n", run ? "dropped" : "taken");
+			rediscover(&now);
+			for (k = 0; k < 3u; ++k) {
+				const unsigned int vendor_reads = reads_of[PHY_RTL_PHYSR];
+				const unsigned int ability_reads = reads_of[15];
+				const int refused = k == 1u;
+
+				nak_register = refused ? 15u : 32u;
+				now += 125000000u;
+				phy_link_tick(now);
+				words[run][k] = status_word;
+				{
+					const int capability_asked = reads_of[15] > ability_reads;
+					const int one_vendor_read_per_poll = refused ||
+						reads_of[PHY_RTL_PHYSR] == vendor_reads + 1u;
+					const int unreadable_capability_is_link_down = !refused || status_word == 0u;
+					const int gigabit_100_is_link_down = status_word == 0u && phy_peer_resolution() == 11u;
+
+					assert(capability_asked);
+					assert(one_vendor_read_per_poll);
+					assert(unreadable_capability_is_link_down);
+					assert(gigabit_100_is_link_down);
+				}
+			}
+			nak_register = 32;
+			printf("PHY_ARM write-%s end\n", run ? "dropped" : "taken");
+		}
+		{
+			const int write_outcome_same_words = memcmp(words[0], words[1], sizeof(words[0])) == 0;
+
+			assert(write_outcome_same_words);
+		}
+		drop_restarts = 0;
+		drop_writes_of = 32;
+	}
+	/* THE CAPABILITY (#1135): PHYSR, as the test sets it, resolves
+	 * 1000BASE-T full duplex on a PHY without that ability as this poll
+	 * reads it: without the extended capability, or with an extended status
+	 * offering no 1000BASE-T or its half duplex alone. Link down; the
+	 * control, an extended status offering 1000BASE-T full duplex, is
+	 * published. */
+	vendor_raw = 1;
+	registers[17] = 0xac00;
+	for (i = 0; i < 4u; ++i) {
+		static const uint16_t bmsr[4] = {
+			0x002c, 0x012c, 0x012c, 0x012c
+		};
+		static const uint16_t estat[4] = {
+			0x0000, 0x0000, 0x1000, 0x2000
+		};
+
+		registers[0] = 0x1000;
+		registers[1] = bmsr[i];
+		registers[2] = 0x001c;
+		registers[4] = 0x01e1;
+		registers[5] = 0x01e1;
+		registers[9] = 0;
+		registers[10] = 0;
+		registers[15] = estat[i];
+		rediscover(&now);
+		now += 125000000u;
+		phy_link_tick(now);
+		if (i < 3u) {
+			const int no_ability_1000_is_link_down = status_word == 0u;
+
+			assert(no_ability_1000_is_link_down);
+		} else {
+			const int ability_1000_is_published = status_word == 13u;
+
+			assert(ability_1000_is_published);
+		}
+	}
+	vendor_raw = 0;
 	/* The DP83848 (PHYID1 0x2000): its PHYSTS resolves 100BASE-TX full
 	 * duplex, published; forced, link down. */
 	{
