@@ -674,6 +674,7 @@ def runner_contract(text: str) -> list[str]:
     ctr_change_arb)    printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
+    map_query)         printf '%s\\n' "${SUITE_TIMEOUT:-360}" ;;
     milan_dp)          printf '%s\\n' "${SUITE_TIMEOUT:-4800}" ;;
     milan_dp_gptp)     printf '%s\\n' "${SUITE_TIMEOUT:-6900}" ;;
     milan_dp_mclk)     printf '%s\\n' "${SUITE_TIMEOUT:-3600}" ;;
@@ -684,7 +685,7 @@ def runner_contract(text: str) -> list[str]:
   esac
 }'''
     if budget not in text or 'TMO=$(suite_timeout "$suite")' not in text:
-        problems.append("the declared 300/1400/1800/2400/3600/4800/6900-second suite budgets changed")
+        problems.append("the declared 300/360/1400/1800/2400/3600/4800/6900-second suite budgets changed")
     selection = ('selector=(python3 "$ROOT/scripts/suite_shards.py"',
                  '--suite-root "$ROOT/tb/verilator" --shard "$SHARD")',
                  '[ "$PHYSICAL_GPTP" = 1 ] && selector+=(--physical-gptp)',

@@ -1,20 +1,22 @@
-# README-parameters: `KL_ctr_change_arb`, `KL_counter_query`, `KL_stream_query`, `KL_query_pkg`
+# README-parameters: `KL_ctr_change_arb`, `KL_counter_query`, `KL_stream_query`, `KL_map_query`, `KL_query_pkg`
 
 Filled from the [parameters template](../../../docs/templates/README-parameters.template.md).
 
 Module(s): `hdl/milan/query/KL_ctr_change_arb.sv`, `hdl/milan/query/KL_counter_query.sv`,
-`hdl/milan/query/KL_stream_query.sv`, and the package `hdl/milan/query/KL_query_pkg.sv`
-Instantiated by: `hdl/milan/milan_datapath.sv` (`u_ctr_arb`, `u_ctr_query`, `u_stream_query`), in both control
-placements.
+`hdl/milan/query/KL_stream_query.sv`, `hdl/milan/query/KL_map_query.sv`, and the package
+`hdl/milan/query/KL_query_pkg.sv`
+Instantiated by: `hdl/milan/milan_datapath.sv` (`u_ctr_arb`, `u_ctr_query`, `u_stream_query`, `u_map_query`), in
+both control placements.
 
 The modules' pages are [doc/KL_ctr_change_arb.md](doc/KL_ctr_change_arb.md),
-[doc/KL_counter_query.md](doc/KL_counter_query.md) and [doc/KL_stream_query.md](doc/KL_stream_query.md).
+[doc/KL_counter_query.md](doc/KL_counter_query.md), [doc/KL_stream_query.md](doc/KL_stream_query.md) and
+[doc/KL_map_query.md](doc/KL_map_query.md).
 
 ## Contents
 
-- **[Parameters](#parameters)** -- The 23 parameters of the three modules, all set by `milan_datapath`, none with a default.
+- **[Parameters](#parameters)** -- The 37 parameters of the four modules, all set by `milan_datapath`, none with a default.
 - **[Derived localparams that matter](#derived-localparams-that-matter)** -- The arbiter's sources and pointer, the faces' masks, columns and index widths, and the package's descriptor types.
-- **[Cross-parameter / cross-module pairings (STRICT)](#cross-parameter--cross-module-pairings-strict)** -- The rows the processor keeps, the read ports the faces drive, the formats and maps the stream face reads, and the descriptor types.
+- **[Cross-parameter / cross-module pairings (STRICT)](#cross-parameter--cross-module-pairings-strict)** -- The rows the processor keeps, the read ports the faces drive, the formats and maps the stream and map faces read, and the descriptor types.
 - **[Validation](#validation)** -- Where each value is checked, and which ones are not.
 
 ## Parameters
@@ -38,6 +40,14 @@ The modules' pages are [doc/KL_ctr_change_arb.md](doc/KL_ctr_change_arb.md),
 | `ADP_STRIN_NFMT_C`, `ADP_STROUT_NFMT_C` | `int`, at least 1 | none | `milan_datapath:u_stream_query`, the shape header's | (builder policy): the generated shape header | the sizes of the two format arrays |
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C` | `logic [63:0]` arrays, `[0:NFMT-1]` | none | `milan_datapath:u_stream_query`, the shape header's | (builder policy): the generated shape header, one declared format per row | the current format a row answers at reset, and its verdict's base |
 | `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` | `logic [63:0]` | none | `milan_datapath:u_stream_query`, the shape header's | (builder policy): the generated shape header | the only format each CRF row accepts |
+| `AMAP_IN_PORTS_C`, `AMAP_OUT_PORTS_C` | `int`, 1 to 64 | none | `milan_datapath:u_map_query`, its own: `ADP_DMAP_IN_NPORTS_C` and `ADP_DMAP_OUT_NPORTS_C` | (builder policy): the generated shape header | the stream ports of each direction the map face answers for |
+| `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | `int`, at least 1 | none | `milan_datapath:u_map_query`, its own: `ADP_DMAP_IN_KEYS_C`, and `N_STREAMS * 8` | (builder policy): the generated shape header, and the stream count | the keys of the input map and of the capture map; an output port's beat walks all of the latter |
+| `AMAP_OUT_KEY_W_C` | `int`, `$clog2(AMAP_OUT_KEYS_C)` | none | `milan_datapath:u_map_query`, its own | (builder policy): derived in `milan_datapath` | the width of a capture key |
+| `DESC_STREAM_PORT_IN_C`, `DESC_STREAM_PORT_OUT_C` | `logic [15:0]`, `16'h000E` and `16'h000F` | none | `milan_datapath:u_map_query`, its own | (builder policy): IEEE 1722.1-2021 Table 7-1 | the two types the map face answers; the map edits compare the same two |
+| `ADP_DMAP_IN_PAGE_C` | `int`, 1 to 8 | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header | an input page's length in clusters, and the walk of every request but an output port's |
+| `ADP_DMAP_IN_MASK_C`, `ADP_DMAP_OUT_MASK_C` | `logic [63:0]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header | bit n set: port n has a dynamic map; a port whose bit is 0 answers zero |
+| `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C` | `logic [6:0]` arrays, `[0:AMAP_IN_PORTS_C-1]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header, one entry per input port | the port's first key of the input map, its clusters and its pages |
+| `ADP_DMAP_OUT_PCLS_C` | `logic [6:0]` array, `[0:AMAP_OUT_PORTS_C-1]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header, one entry per output port | the port's clusters |
 
 The names are `milan_datapath`'s own, so the moved text reads unchanged; none has a default, so an instance that
 leaves one out does not elaborate. The face's descriptor types are not parameters: it imports them from
@@ -57,6 +67,9 @@ from the package is a change for a pull request that is not a move.
 | `GSI_SNK_W_C`, `GSI_SRC_W_C` (stream face) | `$clog2` of `ACMP_SINKS_C` and `ACMP_SRC_C`, at least 1 | the index widths the stream face reads its per-row vectors with; a one-row shape's vectors are never part-selected with a wider index |
 | `SFMT_VAR_MASK_C` (stream face) | fixed: the channels field, bits 31:22, and the ut bit, bit 52 | the bits a proposal may differ from its row's base in |
 | `SFV_KEYS_C`, `SFV_KW_C` (stream face) | `ADP_DMAP_IN_KEYS_C`, and its `$clog2`, at least 1 | the length and the cursor width of the verdict's rolling scan of the render map |
+| `AMAP_PAGE_C` (map face) | `ADP_DMAP_IN_PAGE_C` | the slots of an input page's walk |
+| `AMAP_WALK_W_C` (map face) | `$clog2(AMAP_OUT_KEYS_C + 1)`, at least 1 | the width of the walk's cursors, which must also count an input page |
+| `AMAP_OUT_NMAPS_C` (map face) | fixed: 1 | an output port's number_of_maps: a Stream Output has at most eight audio channels |
 
 ## Cross-parameter / cross-module pairings (STRICT)
 
@@ -71,6 +84,10 @@ from the package is a change for a pull request that is not a move.
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C`, `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` (stream face) | the formats the descriptors advertise, from the same generated header | the verdict accepts a format a controller was never offered, or refuses the one it was |
 | `ADP_DMAP_IN_KEYS_C` (stream face) | the width of the render map store it scans, `amap_in_store_r`, which the datapath sizes from the same constant | the scan reads past the store, or never reaches its last keys |
 | `ASP_SLOTS_C` | the path port, `asp_live_path_w`, which is 7 entries wide, and the CSR's path width it is derived from | a gather past the port's entries reads zero, or an entry the port carries is never served |
+| `AMAP_IN_KEYS_C` (map face) | the width of the input map store, `amap_in_store_r`, which the map edits write by the same key | a key past the store reads no mapping, or another key's |
+| `AMAP_OUT_KEYS_C`, `AMAP_OUT_KEY_W_C` (map face) | the owner stores (`amap_out_owner_v_r`, `amap_out_owner_r`, `amap_out_cluster_r`), one entry per capture key, and eight channels per stream | the walk stops before the last streams, or an entry names another stream |
+| `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C`, `ADP_DMAP_OUT_PCLS_C` (map face) | the stream port descriptors, from the same generated header, and the map edits' range check | a controller reads a cluster the port does not have, or cannot remove a mapping it reads |
+| `ADP_DMAP_IN_PAGE_C`, `AMAP_OUT_KEYS_C` (map face) | `AMAP_WALK_W_C`, sized from the capture keys alone: a page may not be longer than them. Eight keys per stream and a page of 8 at most keep it so | a longer page's cursor wraps, and the walk of an input port never ends |
 
 ## Validation
 
@@ -80,8 +97,9 @@ from the package is a change for a pull request that is not a move.
   without `-Wno-fatal` stops on it.
 - **Simulation.** `tb/verilator/ctr_change_arb` runs five shapes against a reference model, with 17 planted
   defects; `tb/verilator/counter_query` runs five shapes of the face against its own, with 20;
-  `tb/verilator/stream_query` runs five shapes of the stream face against its own, with 29; `milan_dp` reads the
-  offer and the answers at the datapath's level.
+  `tb/verilator/stream_query` runs five shapes of the stream face against its own, with 29;
+  `tb/verilator/map_query` runs four shapes of the map face against its own, with 29; `milan_dp` reads the offer
+  and the answers at the datapath's level.
 - **UNCHECKED.** No module holds an assertion of its own, because each was made by a verbatim move; the
   elaboration asserts of the relations above (`PP_CTR_SIN_N_C`, and the face's `ACMP_SINKS_C` and `CRF_SNK_IDX_C`)
   follow in a pull request that is not a move. Until then the relations are checked only by the datapath benches,

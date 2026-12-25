@@ -21,7 +21,7 @@ test is possible and is reproduced verbatim below.
 
 Legend: ✅ dedicated Verilator TB · ➰ exercised transitively in a broader TB's design · 🔬 in the tsn_fuzz field campaign · 📦 package · 🗄️ archived by a stated decision · ⚪ not compiled by any TB.
 
-**Totals:** 90 modules · 89 with a dedicated TB · 0 exercised-only · 32 field-fuzzed · 0 archived · **0 not in any TB**
+**Totals:** 91 modules · 90 with a dedicated TB · 0 exercised-only · 32 field-fuzzed · 0 archived · **0 not in any TB**
 
 ## Coverage by spec family
 
@@ -32,8 +32,8 @@ xychart-beta
     title "Modules per spec family: dedicated testbenches vs total"
     x-axis ["ieee1722", "ieee17221", "ieee8021q", "ieee8021as", "common", "milan"]
     y-axis "modules" 0 --> 41
-    bar [40, 1, 8, 9, 10, 22]
-    bar [39, 1, 8, 9, 10, 22]
+    bar [40, 1, 8, 9, 10, 23]
+    bar [39, 1, 8, 9, 10, 23]
 ```
 
 The solid bar is the modules carrying a dedicated Verilator testbench; the pale sliver above it is the shortfall against the family total. Exact numbers, including the archived and fuzzed columns the chart cannot show:
@@ -45,7 +45,7 @@ The solid bar is the modules carrying a dedicated Verilator testbench; the pale 
 | IEEE 802.1Q | 8 | 8 | 0 | 0 | 0 | 0 |
 | IEEE 802.1AS | 9 | 9 | 0 | 0 | 0 | 0 |
 | Common / integration | 10 | 10 | 0 | 0 | 0 | 0 |
-| Milan integration | 22 | 22 | 0 | 0 | 0 | 0 |
+| Milan integration | 23 | 23 | 0 | 0 | 0 | 0 |
 
 ## IEEE 1722.1 (ATDECC)
 
@@ -182,6 +182,7 @@ _datapath + top wrappers_
 | ✅ `milan_datapath` | `milan/milan_datapath.sv` | `capture_coherence` · `milan_dp` · `milan_dp_mclk` · `milan_dp_render` | 34.4, 35.2.2.8.4, 35.2.7, 4.3.3.2 |
 | ✅ `KL_counter_query` | `milan/query/KL_counter_query.sv` | `counter_query` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | ✅ `KL_ctr_change_arb` | `milan/query/KL_ctr_change_arb.sv` | `ctr_change_arb` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
+| ✅ `KL_map_query` | `milan/query/KL_map_query.sv` | `map_query` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | 📦 `KL_query_pkg` | `milan/query/KL_query_pkg.sv` | -- | -- |
 | ✅ `KL_stream_query` | `milan/query/KL_stream_query.sv` | `milan_dp` · `stream_query` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 

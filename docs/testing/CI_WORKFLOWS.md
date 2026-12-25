@@ -538,8 +538,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 97 units on twenty-eight native matrix workers. The ordinary
-serial command still runs the original 68 suites. CI expands eight long suites
+Verilator schedules 98 units on twenty-eight native matrix workers. The ordinary
+serial command still runs the original 69 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -742,6 +742,7 @@ margin sets each named entry:
 | `ctr_change_arb` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 139 s, about 196 s at the hosted factor of 1.41 |
 | `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
 | `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
+| `map_query` | 360 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs of a loaded host, its 29 mutants built four at a time, took 171 s, about 241 s at the hosted factor of 1.41 |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -3591,32 +3592,32 @@ workers', which is #998's budget (below).
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
 | `verilator-shards 0/28` | 1275 | 1276 | 1 |
-| `verilator-shards 1/28` | 1210 | 1276 | 66 |
+| `verilator-shards 1/28` | 1254 | 1276 | 22 |
 | `verilator-shards 2/28` | 1267 | 1276 | 9 |
-| `verilator-shards 3/28` | 1169 | 1276 | 107 |
-| `verilator-shards 4/28` | 1217 | 1276 | 59 |
-| `verilator-shards 5/28` | 1197 | 1276 | 79 |
-| `verilator-shards 6/28` | 1177 | 1276 | 99 |
-| `verilator-shards 7/28` | 1173 | 1276 | 103 |
-| `verilator-shards 8/28` | 1168 | 1276 | 108 |
-| `verilator-shards 9/28` | 1167 | 1276 | 109 |
-| `verilator-shards 10/28` | 1165 | 1276 | 111 |
-| `verilator-shards 11/28` | 1209 | 1276 | 67 |
-| `verilator-shards 12/28` | 1202 | 1276 | 74 |
-| `verilator-shards 13/28` | 1215 | 1276 | 61 |
-| `verilator-shards 14/28` | 1205 | 1276 | 71 |
-| `verilator-shards 15/28` | 1164 | 1276 | 112 |
-| `verilator-shards 16/28` | 1166 | 1276 | 110 |
-| `verilator-shards 17/28` | 1163 | 1276 | 113 |
-| `verilator-shards 18/28` | 1166 | 1276 | 110 |
-| `verilator-shards 19/28` | 1164 | 1276 | 112 |
-| `verilator-shards 20/28` | 1166 | 1276 | 110 |
-| `verilator-shards 21/28` | 1210 | 1276 | 66 |
-| `verilator-shards 22/28` | 1213 | 1276 | 63 |
-| `verilator-shards 23/28` | 1227 | 1276 | 49 |
-| `verilator-shards 24/28` | 1164 | 1276 | 112 |
-| `verilator-shards 25/28` | 1163 | 1276 | 113 |
-| `verilator-shards 26/28` | 1163 | 1276 | 113 |
+| `verilator-shards 3/28` | 1240 | 1276 | 36 |
+| `verilator-shards 4/28` | 1238 | 1276 | 38 |
+| `verilator-shards 5/28` | 1237 | 1276 | 39 |
+| `verilator-shards 6/28` | 1240 | 1276 | 36 |
+| `verilator-shards 7/28` | 1237 | 1276 | 39 |
+| `verilator-shards 8/28` | 1237 | 1276 | 39 |
+| `verilator-shards 9/28` | 1268 | 1276 | 8 |
+| `verilator-shards 10/28` | 1255 | 1276 | 21 |
+| `verilator-shards 11/28` | 1246 | 1276 | 30 |
+| `verilator-shards 12/28` | 1239 | 1276 | 37 |
+| `verilator-shards 13/28` | 1236 | 1276 | 40 |
+| `verilator-shards 14/28` | 1236 | 1276 | 40 |
+| `verilator-shards 15/28` | 1238 | 1276 | 38 |
+| `verilator-shards 16/28` | 1236 | 1276 | 40 |
+| `verilator-shards 17/28` | 1235 | 1276 | 41 |
+| `verilator-shards 18/28` | 1235 | 1276 | 41 |
+| `verilator-shards 19/28` | 1236 | 1276 | 40 |
+| `verilator-shards 20/28` | 1237 | 1276 | 39 |
+| `verilator-shards 21/28` | 1238 | 1276 | 38 |
+| `verilator-shards 22/28` | 1263 | 1276 | 13 |
+| `verilator-shards 23/28` | 1262 | 1276 | 14 |
+| `verilator-shards 24/28` | 1271 | 1276 | 5 |
+| `verilator-shards 25/28` | 1274 | 1276 | 2 |
+| `verilator-shards 26/28` | 1275 | 1276 | 1 |
 | `verilator-shards 27/28` | 1530 | 2160 | 630 |
 
 Verilator figures already include their 122-second overhead allowance.
@@ -3632,6 +3633,7 @@ over the budget, up to 1306 seconds. They run on workers 14 and 15
 The twenty-eighth makes room for the `stream_query` bench's provisional 720-second
 figure: at twenty-seven workers it leaves seven regular workers over the budget,
 up to 1304 seconds ([provenance](TESTING.md)).
+The `map_query` bench's provisional 360-second figure needs no further worker.
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector

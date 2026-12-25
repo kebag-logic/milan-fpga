@@ -65,7 +65,7 @@ cell and port, stop it; every other input, every datapath output and a cell
 with no output are the wire. Each read must map to a block field or a ruled
 exclusion, and a status or answer-face read must stay off the wire, in every
 shape; the shapes must agree on the population, the reads and each read's
-classes of cone end. Its self-test elaborates a planted copy for each of 123
+classes of cone end. Its self-test elaborates a planted copy for each of 128
 defects, among them every escaping probe of the reviews and the reads only a
 multi-stream or loopback shape builds, each at a shape that builds it, runs
 two against tool stand-ins off their pins, and plants two in its table; each
