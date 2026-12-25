@@ -1,6 +1,6 @@
 # Fixtures of scripts/move_proof.sh
 
-Each directory is one case: base/ and head/ are two checkouts, map is the name map, head/mutant/c.sv is the control when there is one, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for syn/yosys/run.sh; each checkout links to it as gate, except a head that changes the gate as a move may, which holds its own copy. scripts/move_proof_selftest.sh runs every case.
+Each directory is one case: base/ and head/ are two checkouts, map is the name map of a move (a case without one is a change that keeps the design), head/mutant/c.sv is the control when there is one, late/ holds files the self-test puts into both checkouts after their commits, as files git does not track, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for syn/yosys/run.sh; each checkout links to it as gate, except a head that changes the gate as a move may, which holds its own copy. scripts/move_proof_selftest.sh runs every case.
 
 Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
 
@@ -36,9 +36,12 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `h9` | 2 | `t:$check` | an immediate assume in the head's parent, which could narrow the proof: sv-elab makes it a check cell, which the netlist checks refuse |
 | `header_spans` | 0 | `PROVEN:` | an ifdef SYNTHESIS opened by one header the parent includes and closed by another, around the moved lines: they differ only without SYNTHESIS |
 | `identity_deep` | 2 | `t:$meminit` | the head's gate changes the image of a module two levels below an untouched instance: its netlist with everything below it differs, so it is flattened and refused |
+| `ignored_row_header` | 2 | `configs/generated/eight/k.svh, which is not committed` | the same sums, and a stale k.svh that git ignores in the row's header directory, which comes first: the readers take it, so the dependency list names a file that is not committed |
 | `images_link` | 2 | `images: the image b.hex of B_HEX is missing, empty or a link` | a bound image that is a symbolic link |
 | `images_ok` | 0 | `PROVEN:` | two bound images with different contents are proven |
 | `images_twins` | 2 | `two image parameters of p read the same contents` | two bound images with the same contents, so a swap could not be seen |
+| `include_order` | 2 | `a file git does not track where the readers look, rtl` | the base adds KA (1) and the child KB (2), from the committed inc/k.svh; a stale rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh and sv-elab the file beside the including one, so only the rule on untracked files where the readers look refuses it |
+| `inout_box` | 1 | `NOT PROVEN: inout ports` | an untouched instance reads its input through an inout port, and the head drives it with another sum: the pairing joins an inout and compares nothing there, so an inout port anywhere below the top is not proven |
 | `map_columns` | 2 | `a row is two names` | a map row with a third column |
 | `map_command` | 2 | `not a name` | a map row that carries a second command |
 | `map_comment` | 0 | `PROVEN:` | a map row with a trailing comment, as scripts/proof_name_map.py reads one, is proven |
@@ -52,6 +55,9 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `memory` | 0 | `PROVEN:` | a one-port RAM kept as a memory cell moves; the map renames it and the tool sets its MEMID |
 | `memory_init` | 2 | `t:$meminit` | the same RAM with an initial word from a parameter (1 against 9): the memory is shared by name, so only the check right after flattening sees its contents, and refuses them |
 | `memory_nomap` | 2 | `pairing, proof` | the same RAM without its map row: the memory cell is unpaired and named |
+| `memory_read_init` | 2 | `w:* a:init %i` | the one-port RAM with the same power-up value (1) on its read register on both sides: memory_dff would fold it into the memory cell, so the check runs right after flattening and refuses it |
+| `memory_read_init_differs` | 2 | `w:* a:init %i` | the same with another power-up value in the head (1 against 9): refused by the same check, not by an assertion inside Yosys |
+| `memory_read_order` | 0 | `PROVEN:` | a RAM with two read ports stays in the parent, its read lines in the other order: the sides number its ports differently, so it becomes registers before the pairing, and the move is proven |
 | `moved_from_conditional` | 0 | `PROVEN:` | a plain line moves out of an ifdef SYNTHESIS that stays in the parent, so only the head drives s in simulation: outside the claim |
 | `moved_macro` | 0 | `PROVEN:` | a moved print under a macro no build defines: not in the netlist, and prints are never claimed |
 | `nettype` | 0 | `PROVEN:` | the child does not start with default_nettype none; the reader carries the directive across files as Vivado does, and the netlists are equal |
@@ -78,6 +84,11 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `rom_outside` | 0 | `PROVEN:` | an image read from outside the checkout lands in the netlist like any other, where identity compares it |
 | `rom_same` | 0 | `PROVEN:` | the same move with the same image is proven |
 | `row12` | 0 | `PROVEN:` | Review A, round 2: the parent inverts the child's input only when N_STREAMS is 8 and the control is in the fabric, so only the ax7101_8x8-fabric row differs; in the record's own row it is proven |
+| `same_added_file` | 2 | `may only modify files` | a change that keeps the design adds no file |
+| `same_code` | 1 | `NOT PROVEN:` | the same without a move, but a code character changed: not proven |
+| `same_comment` | 0 | `PROVEN:` | a comment-only change, without a child or a map: the head reads the base's sources and the netlists are compared as for a move |
+| `same_hidden_code` | 0 | `the record's defines` | code under a macro the record does not set changes: no build of this row reads it, so the netlists are equal and the proof says so for this row alone; the claim line names the record's defines |
+| `same_unread` | 2 | `inputs: tb/bench.sv changed, but this row does not read it` | a comment in a file the row does not read: the proof would say nothing about it, so it is refused |
 | `second_module` | 2 | `elaboration: head:` | the child's file also defines a module the base defines elsewhere: the reader refuses |
 | `shape_default` | 0 | `PROVEN:` | the record's own header at the default parameters |
 | `shape_header_only` | 2 | `lint: base: the shape fails the simulator's lint` | the second header at the default parameters |
@@ -97,6 +108,7 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `sim_print` | 2 | `t:$print` | a moved print outside any conditional: a print cell in the netlist, which the checks refuse |
 | `stub` | 0 | `PROVEN:` | an untouched instance moves into the child one bit wider; the port reads the low four bits, which are equal |
 | `table` | 0 | `PROVEN:` | a constant table moves: it stays a mux the solver reads bit by bit, so it is proven; a memory pass that made it a ROM would hide it from the solver |
+| `top_port_added` | 2 | `Can't match gate port `w_gate' to a gold port` | the head's parent gains an output port: the pairing matches every port of one side to the other's and refuses the new one; a black box's ports are equal by identity |
 | `two_changed` | 2 | `record: a move modifies the parent's file, adds the child's` | two existing sources change |
 | `two_sources` | 2 | `record: the head's record must add exactly one source` | the head's record adds a second new source |
 | `wdir` | 2 | `elaboration: base:` | two untouched files define the same module: the reader refuses |

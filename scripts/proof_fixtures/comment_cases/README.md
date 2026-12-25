@@ -1,11 +1,11 @@
-# Comment cases reviewers wrote, for scripts/comment_proof.sh
+# Comment cases reviewers wrote, for the comment-only form of scripts/move_proof.sh
 
-Each directory is one case from the reviews of #1130: `base/` is the tree as the reviewer committed it, less
-its copy of the fixture's README, which no case reads or changes, and `head.patch` is the reviewer's head
-commit, one changed file. scripts/move_proof_selftest.sh commits the base with the fixture gate
-(../move/gate.sh) as `gate`, applies the patch, commits the head and runs the comment proof. Every case
-changes a file under `tb/`, which no gate record reads, so every one must be refused or found to differ;
-none may be SAME.
+Each directory is one case from the reviews of #1130, written for the comment proof the kit no longer has:
+`base/` is the tree as the reviewer committed it, less its copy of the fixture's README, which no case reads
+or changes, and `head.patch` is the reviewer's head commit, one changed file. scripts/move_proof_selftest.sh
+commits the base with the fixture gate (../move/gate.sh) as `gate`, applies the patch, commits the head and
+runs scripts/move_proof.sh without a child, on the first top of `tops`. Every case changes a file under `tb/`,
+which no gate record reads, so every one must be refused, because the row does not read the changed file.
 
 | Case | Review | The change |
 |---|---|---|

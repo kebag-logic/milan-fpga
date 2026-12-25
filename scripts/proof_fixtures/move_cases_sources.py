@@ -478,3 +478,49 @@ CASES.append(Case("shapes_record", "the driver's fixture of a changed record: th
                   (2, "record: the head's record has other include directories"), "",
                   mutant=SHAPE_CHILD.replace("a + 8'(SRC_C)", "a - 8'(SRC_C)"),
                   extra=SHAPE_EXTRA | TABLES | {"head/record.extra": "incdir=@ROOT@/configs/generated/eight\n"}))
+
+# ---- a change that keeps the design: no child, no map; the head reads the base's sources -------------
+
+SAME_COMMENT = OK_BASE.replace("  assign s = r + 4'd3;\n", "  // the sum the box reads\n  assign s = r + 4'd3;\n")
+SAME_TRACE = OK_BASE.replace("  assign y = s;\n",
+                             "  assign y = s;\n`ifdef FIXTURE_TRACE\n  initial $display(\"r %d\", r);\n`endif\n")
+CASES.append(Case("same_comment", "a comment-only change, without a child or a map: the head reads the base's "
+                  "sources and the netlists are compared as for a move", OK_BASE_FILES,
+                  {"box.sv": BOX, "p.sv": SAME_COMMENT}, (0, "PROVEN:")))
+CASES.append(Case("same_code", "the same without a move, but a code character changed: not proven",
+                  OK_BASE_FILES, {"box.sv": BOX, "p.sv": OK_BASE.replace("r + 4'd3", "r + 4'd2")},
+                  (1, "NOT PROVEN:")))
+CASES.append(Case("same_hidden_code", "code under a macro the record does not set changes: no build of this row "
+                  "reads it, so the netlists are equal and the proof says so for this row alone; the claim line "
+                  "names the record's defines", {"box.sv": BOX, "p.sv": SAME_TRACE},
+                  {"box.sv": BOX, "p.sv": SAME_TRACE.replace('"r %d"', '"r = %d"')}, (0, "the record's defines")))
+CASES.append(Case("same_unread", "a comment in a file the row does not read: the proof would say nothing about it, "
+                  "so it is refused", OK_BASE_FILES, OK_BASE_FILES,
+                  (2, "inputs: tb/bench.sv changed, but this row does not read it"),
+                  extra={"base/tb/bench.sv": "// a bench\nmodule bench; endmodule\n",
+                         "head/tb/bench.sv": "// a bench no top reads\nmodule bench; endmodule\n"}))
+CASES.append(Case("same_added_file", "a change that keeps the design adds no file", OK_BASE_FILES,
+                  {"box.sv": BOX, "p.sv": OK_BASE, "x.sv": "module x; endmodule\n"}, (2, "may only modify files")))
+
+# ---- inputs: what the readers take must be committed --------------------------------------------------
+
+K_GUARDED = "`ifndef K_SVH\n`define K_SVH\n`define KA 4'd1\n`define KB 4'd{kb}\n`endif\n"
+K_BASE = '`include "k.svh"\n' + OK_BASE.replace("r + 4'd3", "r + `KA")
+K_CHILD = '`include "k.svh"\n' + OK_CHILD.replace("r + 4'd3", "r + `KB")
+K_TRACKED = {f"{side}/inc/k.svh": K_GUARDED.format(kb=2) for side in ("base", "head")}
+K_STALE = K_GUARDED.format(kb=1)
+CASES.append(Case("include_order", "the base adds KA (1) and the child KB (2), from the committed inc/k.svh; a stale "
+                  "rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh and "
+                  "sv-elab the file beside the including one, so only the rule on untracked files where the "
+                  "readers look refuses it", {"box.sv": BOX, "p.sv": K_BASE}, ok_head(kid=K_CHILD),
+                  (2, "a file git does not track where the readers look, rtl"), OK_MAP,
+                  extra=K_TRACKED | {"late/rtl/k.svh": K_STALE} | {
+                      f"{side}/{name}": text for side in ("base", "head")
+                      for name, text in (("record.extra", "incdir=@ROOT@/inc\n"), (".gitignore", "rtl/k.svh\n"))}))
+CASES.append(Case("ignored_row_header", "the same sums, and a stale k.svh that git ignores in the row's header "
+                  "directory, which comes first: the readers take it, so the dependency list names a file that "
+                  "is not committed", {"box.sv": BOX, "p.sv": K_BASE}, ok_head(kid=K_CHILD),
+                  (2, "configs/generated/eight/k.svh, which is not committed"), OK_MAP, args="--header eight",
+                  extra=K_TRACKED | {f"{side}/{name}": text for side in ("base", "head") for name, text in (
+                      ("record.extra", "incdir=@ROOT@/configs/generated/one\nincdir=@ROOT@/inc\n"),
+                      (".gitignore", "configs/generated/*/*\n"))} | {"late/configs/generated/eight/k.svh": K_STALE}))

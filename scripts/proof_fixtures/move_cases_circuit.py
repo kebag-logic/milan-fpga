@@ -648,3 +648,75 @@ CASES.append(Case("nothing", "a parent with no output, no state and no net, so n
                   "proven",
                   {"p.sv": NOTHING_BASE}, {"p.sv": NOTHING_HEAD, "c.sv": NOTHING_CHILD},
                   (2, "less than the minimum number 1"), ""))
+
+# ---- what the solver does not model: an inout port, a power-up value on a memory's read register -------
+
+INOUT_BOX = BOX.replace("input wire [3:0] i", "inout wire [3:0] i")
+INOUT_BASE = OK_BASE.replace("  box u_box(.clk(clk), .i(s), .o(z));\n",
+                             "  wire [3:0] s_n;\n  assign s_n = s + 4'd1;\n  box u_box(.clk(clk), .i(s_n), .o(z));\n")
+INOUT_HEAD = OK_HEAD.replace("  box u_box(.clk(clk), .i(s), .o(z));\n",
+                             "  wire [3:0] s_m;\n  assign s_m = s + 4'd2;\n  box u_box(.clk(clk), .i(s_m), .o(z));\n")
+CASES.append(Case("inout_box", "an untouched instance reads its input through an inout port, and the head drives "
+                  "it with another sum: the pairing joins an inout and compares nothing there, so an inout port "
+                  "anywhere below the top is not proven", {"box.sv": INOUT_BOX, "p.sv": INOUT_BASE},
+                  {"box.sv": INOUT_BOX, "p.sv": INOUT_HEAD, "c.sv": OK_CHILD}, (1, "NOT PROVEN: inout ports"),
+                  OK_MAP))
+
+RAM1_READ = "  always_ff @(posedge clk) y <= mem[ra];\n"
+
+
+def ram1_read_init(text: str, value: str) -> str:
+    """The one-port RAM with a power-up value on its read register y."""
+    return text.replace("output logic [3:0] y", f"output logic [3:0] y = {value}")
+
+
+CASES.append(Case("memory_read_init", "the one-port RAM with the same power-up value (1) on its read register on "
+                  "both sides: memory_dff would fold it into the memory cell, so the check runs right after "
+                  "flattening and refuses it",
+                  {"p.sv": ram1_read_init(RAM1_BASE, "4'd1")},
+                  {"p.sv": RAM1_HEAD, "c.sv": ram1_read_init(RAM1_CHILD, "4'd1")}, (2, "w:* a:init %i"),
+                  "mem  u_c.mem\n"))
+CASES.append(Case("memory_read_init_differs", "the same with another power-up value in the head (1 against 9): "
+                  "refused by the same check, not by an assertion inside Yosys",
+                  {"p.sv": ram1_read_init(RAM1_BASE, "4'd1")},
+                  {"p.sv": RAM1_HEAD, "c.sv": ram1_read_init(RAM1_CHILD, "4'd9")}, (2, "w:* a:init %i"),
+                  "mem  u_c.mem\n"))
+
+# ---- the ports of the top, and a memory with two read ports ------------------------------------------
+
+CASES.append(Case("top_port_added", "the head's parent gains an output port: the pairing matches every port of "
+                  "one side to the other's and refuses the new one; a black box's ports are equal by identity",
+                  OK_BASE_FILES,
+                  ok_head(OK_HEAD.replace("output wire [3:0] z);", "output wire [3:0] z, output wire [3:0] w);")
+                          .replace("  assign y = s;\n", "  assign y = s;\n  assign w = s;\n")),
+                  (2, "Can't match gate port `w_gate' to a gold port"), OK_MAP))
+
+RAM2_BASE = """module p(input wire clk, input wire we, input wire [1:0] wa, input wire [3:0] wd, input wire [1:0] ra,
+         input wire [1:0] rb, input wire [3:0] a, output logic [3:0] y, output logic [3:0] z, output wire [3:0] w);
+  logic [3:0] mem [0:3];
+  logic [3:0] r;
+  always_ff @(posedge clk) if (we) mem[wa] <= wd;
+  always_ff @(posedge clk) y <= mem[ra];
+  always_ff @(posedge clk) z <= mem[rb];
+  always_ff @(posedge clk) r <= a;
+  assign w = r;
+endmodule
+"""
+RAM2_READS = "  always_ff @(posedge clk) y <= mem[ra];\n  always_ff @(posedge clk) z <= mem[rb];\n"
+RAM2_HEAD = (RAM2_BASE.replace("  logic [3:0] r;\n", "").replace("  assign w = r;\n", "")
+             .replace("  always_ff @(posedge clk) r <= a;\n", "  c u_c(.clk(clk), .a(a), .w(w));\n")
+             .replace(RAM2_READS, "".join(reversed(RAM2_READS.splitlines(keepends=True)))))
+RAM2_CHILD = child("""module c(
+  input  wire       clk,
+  input  wire [3:0] a,
+  output wire [3:0] w
+);
+  logic [3:0] r;
+  always_ff @(posedge clk) r <= a;
+  assign w = r;
+endmodule
+""")
+CASES.append(Case("memory_read_order", "a RAM with two read ports stays in the parent, its read lines in the other "
+                  "order: the sides number its ports differently, so it becomes registers before the pairing, and "
+                  "the move is proven", {"p.sv": RAM2_BASE}, {"p.sv": RAM2_HEAD, "c.sv": RAM2_CHILD},
+                  (0, "PROVEN:"), "r  u_c.r\n"))

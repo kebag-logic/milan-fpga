@@ -1,0 +1,3 @@
+# the base adds KA (1) and the child KB (2), from the committed inc/k.svh; a stale rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh and sv-elab the file beside the including one, so only the rule on untracked files where the readers look refuses it
+status 2
+says a file git does not track where the readers look, rtl
