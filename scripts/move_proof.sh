@@ -264,23 +264,6 @@ list_inputs() {  # <side>
   echo "inputs: $1: $(grep -c . "$side/inputs.lst") files read, list sha256 $(sha256sum < "$side/inputs.lst" | cut -d' ' -f1)"
 }
 
-# sv-elab looks for a header in the including file's directory first, the simulator in the include
-# directories first, and nothing shows which file sv-elab took: so no file git does not track may sit in
-# any of those directories.
-refuse_loose_files() {  # <side>: the include directories, the row's header among them, and every read file's
-  local side="$WORK/$1" root dir path hit
-  read -r root < "$side/root"
-  {
-    cat "$side/incdirs.lst"
-    while read -r _ path; do [[ $path == */* ]] && echo "${path%/*}" || echo .; done < "$side/inputs.lst"
-  } | sort -u > "$side/directories.lst"
-  while IFS= read -r dir; do
-    [ -d "$root/$dir" ] || continue  # an include directory that is not there holds nothing
-    hit="$(git -C "$root/$dir" status --porcelain --ignored=matching --untracked-files=all -- .)"
-    [ -z "$hit" ] || fail 2 "inputs: $1: a file git does not track where the readers look, $dir: ${hit%%$'\n'*}"
-  done < "$side/directories.lst"
-}
-
 refuse_unread_changes() {  # every changed file but the gate is one the head reads in this row
   local kind path
   while read -r kind path; do
@@ -292,10 +275,7 @@ refuse_unread_changes() {  # every changed file but the gate is one the head rea
 
 check_inputs() {
   local side
-  for side in base head; do
-    list_inputs "$side"
-    refuse_loose_files "$side"
-  done
+  for side in base head; do list_inputs "$side"; done
   refuse_unread_changes
   # From here sv-elab reads the copy that holds the listed files alone: it cannot take a file the list lacks.
   for side in base head; do echo "$WORK/$side/tree" > "$WORK/$side/root"; done

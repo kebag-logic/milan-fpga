@@ -1,6 +1,6 @@
 # Fixtures of scripts/move_proof.sh
 
-Each directory is one case: base/ and head/ are two checkouts, map is the name map of a move (a case without one is a change that keeps the design), head/mutant/c.sv is the control when there is one, late/ holds files the self-test puts into both checkouts after their commits, as files git does not track, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for syn/yosys/run.sh; each checkout links to it as gate, except a head that changes the gate as a move may, which holds its own copy. scripts/move_proof_selftest.sh runs every case.
+Each directory is one case: base/ and head/ are two checkouts, map is the name map of a move (a case without one is a change that keeps the design), head/mutant/c.sv is the control when there is one, late/ holds files the self-test puts into both checkouts after their commits, as files git does not track, outside/ holds a repository beside the two checkouts, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for syn/yosys/run.sh; each checkout links to it as gate, except a head that changes the gate as a move may, which holds its own copy. scripts/move_proof_selftest.sh runs every case.
 
 Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
 
@@ -40,7 +40,7 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `images_link` | 2 | `images: the image b.hex of B_HEX is missing, empty or a link` | a bound image that is a symbolic link |
 | `images_ok` | 0 | `PROVEN:` | two bound images with different contents are proven |
 | `images_twins` | 2 | `two image parameters of p read the same contents` | two bound images with the same contents, so a swap could not be seen |
-| `include_order` | 2 | `a file git does not track where the readers look, rtl` | the base adds KA (1) and the child KB (2), from the committed inc/k.svh; a stale rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh and sv-elab the file beside the including one, so only the rule on untracked files where the readers look refuses it |
+| `include_order` | 1 | `NOT PROVEN:` | the base adds KA (1) and the child KB (2), from the committed inc/k.svh; a stale rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh, and sv-elab, which would take the file beside the including one, reads a copy without it |
 | `inout_box` | 1 | `NOT PROVEN: inout ports` | an untouched instance reads its input through an inout port, and the head drives it with another sum: the pairing joins an inout and compares nothing there, so an inout port anywhere below the top is not proven |
 | `map_columns` | 2 | `a row is two names` | a map row with a third column |
 | `map_command` | 2 | `not a name` | a map row that carries a second command |
@@ -65,6 +65,7 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `nothing` | 2 | `less than the minimum number 1` | a parent with no output, no state and no net, so nothing to compare: refused, never proven |
 | `ok` | 0 | `PROVEN:` | a correct move: a register and its sum into the child; an untouched instance reads the child's output |
 | `ok_control` | 0 | `control: the solver refuses the mutant` | the correct move with the author's control: the sum off by one in the mutant |
+| `outside_header` | 2 | `k.svh, which is not a plain path inside the checkout` | a comment change in a source that includes a header outside both checkouts, which another repository tracks |
 | `param_twice` | 2 | `--param N_P is given twice` | a parameter given twice: the verdict line must name the shape that was proven |
 | `parent_hunks` | 2 | `lint: the head's lint says a net lost its driver or its reader` | the parent gains a wire nothing drives or reads: the lint refuses the new warning |
 | `pd` | 2 | `lint: head: the shape fails the simulator's lint` | a child parameter without a default and its override missing; the shape lint refuses |
@@ -109,6 +110,8 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `stub` | 0 | `PROVEN:` | an untouched instance moves into the child one bit wider; the port reads the low four bits, which are equal |
 | `table` | 0 | `PROVEN:` | a constant table moves: it stays a mux the solver reads bit by bit, so it is proven; a memory pass that made it a ROM would hide it from the solver |
 | `top_port_added` | 2 | `Can't match gate port `w_gate' to a gold port` | the head's parent gains an output port: the pairing matches every port of one side to the other's and refuses the new one; a black box's ports are equal by identity |
+| `top_port_dropped` | 2 | `stubs: head: the ports of the top or of a black box differ` | the head's parent drops its input a and ties a net of that name to b, so r takes b ^ b: the pairing joins the net to the base's port and compares nothing there, and only the compare of the ports refuses it |
+| `twin_header` | 1 | `NOT PROVEN:` | two committed headers of one name, inc/k.svh and rtl/k.svh; the head changes KA in inc/k.svh, the one the simulator takes and the list names, and not in rtl/k.svh, the one sv-elab would take from the checkout |
 | `two_changed` | 2 | `record: a move modifies the parent's file, adds the child's` | two existing sources change |
 | `two_sources` | 2 | `record: the head's record must add exactly one source` | the head's record adds a second new source |
 | `wdir` | 2 | `elaboration: base:` | two untouched files define the same module: the reader refuses |

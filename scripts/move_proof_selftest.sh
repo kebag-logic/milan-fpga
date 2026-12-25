@@ -62,7 +62,7 @@ base_commit() {  # <tree> <destination>: destination/base, the tree committed wi
 }
 
 # The case's two trees as base and head; the mutant stays outside. Files under the case's late/ go into
-# both checkouts after their commits, as files git does not track.
+# both checkouts after their commits, as files git does not track; outside/ becomes a repository beside them.
 move_checkouts() {  # <case dir> <destination>
   base_commit "$1/base" "$2"
   (cd "$2/head" && git ls-files -z | grep -zvx gate | xargs -0 -r rm -f)
@@ -71,6 +71,11 @@ move_checkouts() {  # <case dir> <destination>
   if [ ! -L "$1/head/gate" ]; then cp "$1/head/gate" "$2/head/gate"; fi
   commit_all "$2/head" head
   if [ -d "$1/late" ]; then cp -r "$1/late/." "$2/base/"; cp -r "$1/late/." "$2/head/"; fi
+  if [ -d "$1/outside" ]; then
+    cp -r "$1/outside" "$2/"
+    "${GIT[@]}" init -q "$2/outside"
+    commit_all "$2/outside" outside
+  fi
 }
 
 move_args() {  # <case dir>: a case with a map is a move of u_c into c; one without keeps the design
@@ -291,6 +296,7 @@ netlist_mutants() {  # every netlist check, removed, lets the fixture that fires
   # Behind this check only an internal assertion of Yosys's pairing stands: two memories of one name.
   tool_mutant "without the memory-contents check memory_init falls to an assertion inside Yosys" \
     move_proof/checks.ys '/t:\$meminit/d' memory_init 2 "memids_pool"
+  tool_mutant "without the memory-contents check h7 is PROVEN" move_proof/checks.ys '/t:\$meminit/d' h7 0
   tool_mutant "without the print and check line sim_print is PROVEN" move_proof/checks.ys '/t:\$print/d' sim_print 0
   tool_mutant "without check -assert h3b is PROVEN" move_proof/preconditions.ys '/^check -assert$/d' h3b 0
   tool_mutant "without the init line h7_reg is PROVEN" move_proof/checks.ys '/a:init %i$/d' h7_reg 0
@@ -342,14 +348,18 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     '/^  refuse_vendor_strings "\$GATE"$/d' pragma_synthesis 1
   tool_mutant "without the map's name check a row with a second command reaches Yosys" move_proof.sh \
     '/=~ \$MAP_NAME_RE && /d' map_command 2 "map, head: ERROR"
+  tool_mutant "without the port compare a top input the head drops and ties inside is PROVEN" move_proof.sh \
+    '/^  compare_stubs head$/d' top_port_dropped 0
   input_mutants
 }
 
 input_mutants() {  # what the readers take from the checkouts
-  tool_mutant "without the untracked-file rule a stale header beside the sources makes a changed sum PROVEN" \
-    move_proof.sh '/^    refuse_loose_files "\$side"$/d' include_order 0
-  tool_mutant "without the committed-file check the untracked-file rule still refuses a stale row header" \
-    move_proof.sh '/ls-files --error-unmatch/,+1d' ignored_row_header 2 "a file git does not track where the readers look"
+  tool_mutant "without the committed-file check a stale row header makes a changed sum PROVEN" move_proof.sh \
+    '/ls-files --error-unmatch/,+1d' ignored_row_header 0
+  tool_mutant "with sv-elab reading the checkout, a changed header only the lint reads is PROVEN" move_proof.sh \
+    '/tree" > "\$WORK\/\$side\/root"/d' twin_header 0
+  tool_mutant "without the outside-file rule only the listed copy, which lacks the file, stops an outside header" \
+    move_proof.sh '/^    \[\[ \$real == "\$root"/,+1d' outside_header 2 "elaboration: "
   tool_mutant "without the unread-change rule a change in a file no row reads is PROVEN" move_proof.sh \
     '/^  refuse_unread_changes$/d' same_unread 0
 }

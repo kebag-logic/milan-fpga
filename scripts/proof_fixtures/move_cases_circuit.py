@@ -690,6 +690,12 @@ CASES.append(Case("top_port_added", "the head's parent gains an output port: the
                   ok_head(OK_HEAD.replace("output wire [3:0] z);", "output wire [3:0] z, output wire [3:0] w);")
                           .replace("  assign y = s;\n", "  assign y = s;\n  assign w = s;\n")),
                   (2, "Can't match gate port `w_gate' to a gold port"), OK_MAP))
+CASES.append(Case("top_port_dropped", "the head's parent drops its input a and ties a net of that name to b, so r "
+                  "takes b ^ b: the pairing joins the net to the base's port and compares nothing there, and only "
+                  "the compare of the ports refuses it", OK_BASE_FILES,
+                  ok_head(OK_HEAD.replace("input wire [3:0] a, ", "")
+                          .replace("  logic [3:0] s;\n", "  logic [3:0] s;\n  wire [3:0] a = b;\n")),
+                  (2, "stubs: head: the ports of the top or of a black box differ"), OK_MAP))
 
 RAM2_BASE = """module p(input wire clk, input wire we, input wire [1:0] wa, input wire [3:0] wd, input wire [1:0] ra,
          input wire [1:0] rb, input wire [3:0] a, output logic [3:0] y, output logic [3:0] z, output wire [3:0] w);

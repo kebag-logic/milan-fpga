@@ -510,10 +510,9 @@ K_CHILD = '`include "k.svh"\n' + OK_CHILD.replace("r + 4'd3", "r + `KB")
 K_TRACKED = {f"{side}/inc/k.svh": K_GUARDED.format(kb=2) for side in ("base", "head")}
 K_STALE = K_GUARDED.format(kb=1)
 CASES.append(Case("include_order", "the base adds KA (1) and the child KB (2), from the committed inc/k.svh; a stale "
-                  "rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh and "
-                  "sv-elab the file beside the including one, so only the rule on untracked files where the "
-                  "readers look refuses it", {"box.sv": BOX, "p.sv": K_BASE}, ok_head(kid=K_CHILD),
-                  (2, "a file git does not track where the readers look, rtl"), OK_MAP,
+                  "rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh, and "
+                  "sv-elab, which would take the file beside the including one, reads a copy without it",
+                  {"box.sv": BOX, "p.sv": K_BASE}, ok_head(kid=K_CHILD), (1, "NOT PROVEN:"), OK_MAP,
                   extra=K_TRACKED | {"late/rtl/k.svh": K_STALE} | {
                       f"{side}/{name}": text for side in ("base", "head")
                       for name, text in (("record.extra", "incdir=@ROOT@/inc\n"), (".gitignore", "rtl/k.svh\n"))}))
@@ -524,3 +523,17 @@ CASES.append(Case("ignored_row_header", "the same sums, and a stale k.svh that g
                   extra=K_TRACKED | {f"{side}/{name}": text for side in ("base", "head") for name, text in (
                       ("record.extra", "incdir=@ROOT@/configs/generated/one\nincdir=@ROOT@/inc\n"),
                       (".gitignore", "configs/generated/*/*\n"))} | {"late/configs/generated/eight/k.svh": K_STALE}))
+K_LISTED = {f"{side}/record.extra": "incdir=@ROOT@/inc\n" for side in ("base", "head")}
+K_TWIN = {f"{side}/rtl/k.svh": K_GUARDED.format(kb=2) for side in ("base", "head")}
+CASES.append(Case("twin_header", "two committed headers of one name, inc/k.svh and rtl/k.svh; the head changes KA in "
+                  "inc/k.svh, the one the simulator takes and the list names, and not in rtl/k.svh, the one sv-elab "
+                  "would take from the checkout", {"box.sv": BOX, "p.sv": K_BASE}, {"box.sv": BOX, "p.sv": K_BASE},
+                  (1, "NOT PROVEN:"), extra=K_TRACKED | K_TWIN | K_LISTED | {
+                      "head/inc/k.svh": K_GUARDED.format(kb=2).replace("KA 4'd1", "KA 4'd7")}))
+K_OUTSIDE = K_BASE.replace('"k.svh"', '"../../outside/k.svh"')
+CASES.append(Case("outside_header", "a comment change in a source that includes a header outside both checkouts, which "
+                  "another repository tracks", {"box.sv": BOX, "p.sv": K_OUTSIDE},
+                  {"box.sv": BOX, "p.sv": K_OUTSIDE.replace("  assign s", "  // the sum\n  assign s")},
+                  (2, "k.svh, which is not a plain path inside the checkout"),
+                  extra={"outside/k.svh": K_GUARDED.format(kb=2)} | {
+                      f"{side}/record.extra": "incdir=@ROOT@/rtl\n" for side in ("base", "head")}))
