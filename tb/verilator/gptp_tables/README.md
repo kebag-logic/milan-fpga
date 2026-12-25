@@ -73,12 +73,14 @@ writes this table from the list, and `make` fails if the table is stale.
 | `results` `gen` | `0x1` | The generation moves only at a barrier, and a reset restores 1; this stimulus raises no barrier (the run prints 0 barriers). The engine carries the generation at event bits 27:24, above its masked claim compare (`TXQ_MASK_C`), and it has no consumer past that compare. | none |
 <!-- one-valued-columns:end -->
 
-Coverage is graded over the whole run, not per reset segment. The plane's
-transmit FIFO can pop under the departure fence, which can wedge the plane
-after a warm reset ([#714](https://github.com/kebag-logic/milan-fpga/issues/714)).
-Whether a run reaches it depends on timing. At this seed the plane stays live
-after both warm resets, but a regression that silenced it after a reset would
-still leave every check green. Per-segment coverage follows the fix of #714.
+Coverage is graded over the whole run, not per reset segment. Until #1137 the
+plane's transmit FIFO popped on the raw downstream ready, so it could pop under
+the departure fence and wedge the plane after a warm reset
+([#714](https://github.com/kebag-logic/milan-fpga/issues/714)). It now pops on
+the fence's ready, and the reference FIFO here is read on that ready too.
+`gptp_shadow` grades the fence itself (its phase 23). A regression that
+silenced the plane after a reset would still leave every check here green: per
+reset segment coverage is not graded yet.
 
 `mutants.py` plants three defects in each table: a wrong depth, a wrong read
 latency and an index alias. Two more aim at what those leave unexercised. The
