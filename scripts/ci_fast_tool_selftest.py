@@ -32,6 +32,8 @@ FAST_VERDICT_STEP = "Require every applicable fast gate to pass"
 GENERATED_FAST = ".github/workflows/rtl-fast.yml"
 VERSION_PROOF = "Install the pinned Yosys and prove the version"
 TOOL_RESTORE = "Restore the pinned Yosys build"
+#: The template jobs whose Yosys recipe must stay yosys-elaboration's, since they restore the tree it describes.
+RECIPE_TWINS = ("publication-census", "split-cdc")
 SELF_TEST = "Prove the result cache refuses a planted entry"
 #: The bound recipe in place of the stand-in: its digest and the optional `hashFiles` of the scripts it reads.
 BOUND_RECIPE = r"(recipe-[0-9a-f]{64}(?:-\$\{\{ hashFiles\('[^']+'(?:, '[^']+')*\) \}\})?)"
@@ -439,12 +441,12 @@ def fast_tool_emission_planted(template: dict, generated: dict) -> None:
 
 
 def shared_recipe_edit(template: dict, step_name: str, old: str, new: str) -> dict:
-    """The rtl-fast template with one yosys-elaboration step's text replaced, in the census too when the step is
-    of the Yosys recipe the census legs share (#1008)."""
+    """The rtl-fast template with one yosys-elaboration step's text replaced, in RECIPE_TWINS too when the step is
+    of the Yosys recipe they share (#1008)."""
     changed = copy.deepcopy(template)
     step = named_step(changed["jobs"][FAST_TOOL_CONSUMER], step_name)
     assert step["run"].count(old) == 1, (step_name, old)
-    twins = [named_step(changed["jobs"]["publication-census"], step_name)] if step_name in YOSYS_BUILD_STEPS else []
+    twins = [named_step(changed["jobs"][twin], step_name) for twin in RECIPE_TWINS if step_name in YOSYS_BUILD_STEPS]
     assert all(twin == step for twin in twins), step_name
     for each in (step, *twins):
         each["run"] = each["run"].replace(old, new)
@@ -496,10 +498,10 @@ def fast_tool_key_inputs(template: dict, generated: dict) -> None:
     shelled["defaults"] = {"run": {"shell": "bash --noprofile --norc -euo pipefail {0}"}}
     standard = copy.deepcopy(template)
     standard["jobs"][FAST_TOOL_CONSUMER]["env"] = {"CXXSTD": "c++23"}
-    scripted =template_with(YOSYS_BUILD_STEPS[1], "make -C /tmp/yosys-src config-gcc",
+    scripted = template_with(YOSYS_BUILD_STEPS[1], "make -C /tmp/yosys-src config-gcc",
                              "python3 scripts/ci_scope.py --selftest\nmake -C /tmp/yosys-src config-gcc")
     moved = copy.deepcopy(template)
-    for job_id in (FAST_TOOL_CONSUMER, "publication-census"):     # the census legs restore on the same image
+    for job_id in (FAST_TOOL_CONSUMER, *RECIPE_TWINS):     # every job restores on the same image
         moved["jobs"][job_id]["runs-on"] = "ubuntu-22.04"
     missed = []
     for label, changed in (
@@ -586,6 +588,9 @@ def fast_tool_template_refusals(template: dict) -> None:
                     run=named_step(changed["jobs"]["publication-census"], YOSYS_BUILD_STEPS[1])["run"].replace(
                         "ENABLE_PLUGINS := 0", "ENABLE_PLUGINS := 1")),
              "publication-census-legs: its Yosys recipe is not yosys-elaboration's"),
+            ("split-cdc recipe that is not the consumer's", lambda changed: named_step(
+                changed["jobs"]["split-cdc"], YOSYS_BUILD_STEPS[1]).update(run="true\n"),
+             "split-cdc: its Yosys recipe is not yosys-elaboration's"),
             ("verdict without the elaboration pair", lambda changed: verdict_step(changed["jobs"]).update(
                 run=verdict_step(changed["jobs"])["run"].replace(
                     '"yosys-elaboration:$YOSYS_ELABORATION_RESULT" \\\n', "")),
@@ -644,13 +649,13 @@ def fast_tool_controls() -> None:
             assert derived[job_id] == scheduling["jobs"][job_id], "the derivation changed " + job_id
     found = shared_tool_findings(scheduling["jobs"], derived)
     assert found == [], found
-    print("Fast Yosys tool: each census leg restores the tool tree in its build's place, needs the tool job,"
-          " and keeps every other step")
+    print("Fast Yosys tool: each census leg and split-cdc restore the tool tree in the build's place, need the tool"
+          " job and keep every other step")
     docs_only = {job_id: "skipped" for job_id in order if "if" in scheduling["jobs"][job_id]}
     del docs_only[FAST_AGGREGATE]
     assert verdict_exit(generated["jobs"][FAST_AGGREGATE], {**docs_only, FAST_TOOL_JOB: "skipped"}, "false") == 0, \
         "rtl-fast verdict refuses a docs-only run"
-    print("Fast Yosys tool: only yosys-elaboration and the verdict change; a docs-only run stays green")
+    print("Fast Yosys tool: only the jobs that take its tree and the verdict change; a docs-only run stays green")
     fast_tool_planted(template, generated)
     fast_tool_retention_planted(template, derived)
     fast_tool_emission_planted(template, generated)

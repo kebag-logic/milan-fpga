@@ -89,7 +89,11 @@ FAST_TOOL_JOB = "yosys-tool"
 FAST_TOOL_CONSUMER = "yosys-elaboration"
 #: The census legs carry the consumer's own Yosys recipe and restore the same tree (#1008). Built in each
 #: of five legs on a miss, it took 732 to 838 s of a leg's window in 6 of the 20 measured runs.
-FAST_TOOL_SHARED = ("publication-census-legs",)
+#: split-cdc built its own on a miss too, which made it 2 or 9 min long depending on which job came first.
+FAST_TOOL_SHARED = ("publication-census-legs", "split-cdc")
+#: The workflows that build the pinned Yosys, each once and in its FAST_TOOL_JOB, under one key: main() refuses
+#: two keys, so whichever tool job runs second restores the first one's tree. No other job builds it.
+TOOL_WORKFLOWS = ("rtl-fast", "rtl")
 FAST_AGGREGATE = "rtl-fast"
 #: The owner's 30-minute hosted budget (#789); no job's timeout is raised.
 FAST_TOOL_TIMEOUT = 30
@@ -353,27 +357,30 @@ def recipe_digest(inputs: dict) -> str:
     return hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def fast_tool_key(cache: dict, image: str) -> str:
+def fast_tool_key(cache: dict, image: str, owner: str = FAST_TOOL_CONSUMER) -> str:
     """The template key, its workflow-file digest replaced by the recipe stand-in and the runner image."""
     key = cache["with"]["key"]
     if key.count(WORKFLOW_FILES_DIGEST) != 1:
-        raise ValueError(FAST_TOOL_CONSUMER + ": Yosys cache key lacks its one workflow-file digest")
+        raise ValueError(owner + ": Yosys cache key lacks its one workflow-file digest")
     return key.replace(WORKFLOW_FILES_DIGEST, FAST_TOOL_RECIPE + "-" + image)
 
 
-def fast_tool_inputs(workflow: dict) -> tuple[dict, list[str]]:
+def fast_tool_inputs(workflow: dict, packaging: list[dict]) -> tuple[dict, list[str]]:
     """What the emitted tool job feeds its build, and the repository files those steps name.
 
     The inputs are the workflow's `env` and `defaults`, the tool job's keys other than its scheduling ones,
     and every step up to and including the build as it runs, the moved cache step's own key aside. Make
     reads every environment variable as a variable of the same name, so no `env` entry is left out as
-    unrelated (#789)."""
+    unrelated (#789). `packaging` is what the job may run after the build beside its evidence pair, each step
+    exactly as given: rtl's archive of the built tree, which only reads it."""
     tool = workflow["jobs"][FAST_TOOL_JOB]
     names = [step.get("name") for step in tool["steps"]]
     if [name for name in names if name in YOSYS_BUILD_STEPS] != list(YOSYS_BUILD_STEPS):
         raise ValueError(FAST_TOOL_JOB + ": missing or reordered Yosys build recipe")
     end = names.index(YOSYS_BUILD_STEPS[1]) + 1
     after = tool["steps"][end:]
+    if [{key: value for key, value in step.items() if key != "id"} for step in after[:len(packaging)]] == packaging:
+        after = after[len(packaging):]
     if [step.get("id") for step in after] != list(FAST_TOOL_EVIDENCE):
         raise ValueError(FAST_TOOL_JOB + ": steps after the build that its key does not bind: " + ", ".join(
             str(step.get("name", step.get("id"))) for step in after if step.get("id") not in FAST_TOOL_EVIDENCE))
@@ -385,23 +392,45 @@ def fast_tool_inputs(workflow: dict) -> tuple[dict, list[str]]:
     return inputs, sorted({path for step in steps for path in REPOSITORY_READ.findall(step.get("run", ""))})
 
 
-def bind_fast_tool_key(workflow: dict) -> None:
-    """Replace the recipe stand-in in the tool cache and its one restore with the digest of the build inputs.
+def bind_fast_tool_key(workflow: dict, restores: tuple[str, ...] = (FAST_TOOL_CONSUMER, *FAST_TOOL_SHARED),
+                       packaging: list[dict] | None = None) -> None:
+    """Replace the recipe stand-in in the tool cache and its `restores` with the digest of the build inputs.
 
-    A repository file the build's steps name is bound by its content through `hashFiles`, which both jobs
-    evaluate on the same checkout; the workflow files are never among them."""
-    inputs, reads = fast_tool_inputs(workflow)
+    A repository file the build's steps name is bound by its content through `hashFiles`, which every job
+    evaluates on the same checkout; the workflow files are never among them."""
+    inputs, reads = fast_tool_inputs(workflow, packaging or [])
     recipe = "recipe-" + recipe_digest(inputs)
     if reads:
         recipe += "-${{ hashFiles(" + ", ".join("'" + path + "'" for path in reads) + ") }}"
     keyed = [(job_id, step.get("name")) for job_id, job in workflow["jobs"].items() for step in job["steps"]
              if FAST_TOOL_RECIPE in str(step.get("with", {}).get("key", ""))]
-    if keyed != [(FAST_TOOL_JOB, YOSYS_BUILD_STEPS[0]), (FAST_TOOL_CONSUMER, FAST_TOOL_RESTORE),
-                 *((shared, FAST_TOOL_RESTORE) for shared in FAST_TOOL_SHARED)]:
+    if keyed != [(FAST_TOOL_JOB, YOSYS_BUILD_STEPS[0]), *((job_id, FAST_TOOL_RESTORE) for job_id in restores)]:
         raise ValueError(FAST_TOOL_JOB + ": the recipe stand-in must key exactly its cache and its restores")
     for job_id, name in keyed:
         step = next(step for step in workflow["jobs"][job_id]["steps"] if step.get("name") == name)
         step["with"]["key"] = step["with"]["key"].replace(FAST_TOOL_RECIPE, recipe)
+
+
+def tool_key(workflow: dict) -> str:
+    """The key under which a generated workflow's tool job caches the pinned Yosys."""
+    step, = (step for step in workflow["jobs"][FAST_TOOL_JOB]["steps"] if step.get("name") == YOSYS_BUILD_STEPS[0])
+    return step["with"]["key"]
+
+
+def require_one_tool_key(workflows: dict[str, dict]) -> None:
+    """One key for every workflow that builds the pinned Yosys, and no build of it outside their tool jobs.
+
+    Equal keys mean equal build inputs, so the tool job that runs second restores the other's tree. Unequal
+    ones would only cost a second build, but nothing else would tell that the two recipes had parted."""
+    keys = {name: tool_key(workflows[name]) for name in TOOL_WORKFLOWS}
+    if len(set(keys.values())) != 1:
+        raise ValueError("the pinned Yosys has more than one cache key, so its build inputs differ between: "
+                         + "; ".join(name + " " + key for name, key in keys.items()))
+    builders = [(name, job_id) for name, workflow in workflows.items() for job_id, job in workflow["jobs"].items()
+                if any("/tmp/yosys-src" in step.get("run", "") for step in job["steps"])]
+    if sorted(builders) != sorted((name, FAST_TOOL_JOB) for name in TOOL_WORKFLOWS):
+        raise ValueError("the pinned Yosys is built outside its tool jobs: " + ", ".join(
+            name + " " + job_id for name, job_id in builders if job_id != FAST_TOOL_JOB))
 
 
 def result_binding(job_id: str) -> tuple[str, str]:
@@ -579,6 +608,9 @@ def generate(name: str, template: dict) -> dict:
     result = runtime_workflows(name, builder_caches(name, install_workflows(gate_graph(name, template))))
     if name == "rtl-fast":
         bind_fast_tool_key(result)
+    if name == "rtl":
+        from ci_suite_workflows import package_tool
+        bind_fast_tool_key(result, (), package_tool())
     scala_deadline(name, template, result)
     check_inventory_dependencies(result)
     return result
@@ -592,9 +624,8 @@ def load_template(root: Path, name: str) -> dict:
     return value
 
 
-def rendered(name: str, template: dict) -> str:
+def rendered(name: str, value: dict) -> str:
     """Only this generator writes the derived hosted workflow."""
-    value = generate(name, template)
     if True in value:
         value["on"] = value.pop(True)
     return ("# Generated by scripts/ci_gate_workflows.py from " + TEMPLATES[name] + ".\n"
@@ -609,9 +640,11 @@ def main() -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     failed = False
+    workflows = {name: generate(name, load_template(args.root, name)) for name in TEMPLATES}
+    require_one_tool_key(workflows)
     for name in TEMPLATES:
         target = args.root / ".github/workflows" / (name + ".yml")
-        expected = rendered(name, load_template(args.root, name))
+        expected = rendered(name, workflows[name])
         if args.check:
             if target.read_text() != expected:
                 print(str(target.relative_to(args.root)) + ": regenerate the gate jobs")

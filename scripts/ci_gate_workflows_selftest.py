@@ -27,6 +27,8 @@ from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_bu
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
 from ci_gate_workflows import LITEX_SPLIT, LITEX_WORKERS, gate_graph
 from ci_fast_tool_selftest import fast_tool_controls
+from ci_one_tool_selftest import one_tool_controls
+from ci_suite_workflows import NETLIST_SHARD
 import ci_litex_legs_selftest as litex_legs
 import ci_suite_pieces
 from ci_suite_workflows import check_inventory_dependencies, inventory_dependencies
@@ -88,7 +90,8 @@ def scheduling_controls() -> None:
     for name in ("Cache the pinned Yosys build", "Build Yosys from source on cache miss"):
         original = next(step for step in source["jobs"]["yosys-shards"]["steps"] if step.get("name") == name)
         moved = next(step for step in tool["steps"] if step.get("name") == name)
-        assert {key: value for key, value in moved.items() if key != "id" or "id" in original} == original
+        # The derivation rewrites one value, the cache key; ci_fast_tool_selftest.py holds the bound key.
+        assert {**moved, "with": original["with"]} == original if "with" in original else moved == original
         assert not any(step.get("name") == name for step in worker["steps"])
     upload = next(step for step in tool["steps"] if step.get("name") == "Upload the pinned Yosys build")
     download = next(step for step in worker["steps"] if step.get("name") == "Download the pinned Yosys build")
@@ -126,8 +129,10 @@ def suite_generator_controls() -> None:
     source = load_template(ROOT, "rtl")
     jobs = generate("rtl", source)["jobs"]
     matrix = jobs["verilator-shards"]["strategy"]["matrix"]
-    workers = len(matrix["shard"])
-    assert matrix == {"shard": list(range(workers)), "total": [workers]}, matrix
+    workers = len(matrix["shard"]) + 1
+    # The netlist worker runs outside the matrix, under its own index (ci_one_tool_selftest.py).
+    legs = [index for index in range(workers) if index != NETLIST_SHARD]
+    assert matrix == {"shard": legs, "total": [workers]}, matrix
     ownership, = (step["run"] for step in jobs["verilator-shards"]["steps"]
                   if step.get("name") == "Prove specialized suite ownership")
     assert "= milan_dp ;;" not in ownership, ownership
@@ -633,6 +638,7 @@ def main() -> int:
     inventory_controls()
     scheduling_controls()
     fast_tool_controls()
+    one_tool_controls()
     from ci_fast_legs_selftest import main as fast_leg_controls
     assert fast_leg_controls() == 0
     builder_split_controls()
