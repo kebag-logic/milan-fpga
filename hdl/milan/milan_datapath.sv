@@ -9305,10 +9305,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [TDATA_WIDTH/8-1:0] ctlh_tx_tkeep;
   wire                     ctlh_tx_tvalid, ctlh_tx_tlast, ctlh_tx_tready;
   //! The lower-frame gate holds the lower lanes through every link-guard
-  //! reset (#1137), so this watchdog and gptp_ctl_mux's pause through it on
-  //! every build, as all four pause on the switch build's mode change.
+  //! reset (#1137), so where it is built this watchdog and gptp_ctl_mux's
+  //! pause through the reset, as all four pause on the switch build's mode
+  //! change. Without either, nothing holds them there.
+  wire ctl_merge_recovery_w = (MAC_GATE_P || GPTP_MII_SWITCH_P) && linkg_reinit_w;
   adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) ctl_tx_mux (
-    .recovery_i(linkg_reinit_w),
+    .recovery_i(ctl_merge_recovery_w),
     .lo_open_i (1'b1), .lo_last_o (),
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .s_data_tdata (pp_tx_tdata_w),  .s_data_tkeep (pp_tx_tkeep_w),
@@ -9632,7 +9634,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     //! 2^18-cycle watchdog (5.24 ms at 50 MHz) is a no-progress detector; its
     //! margin to the longest legal stretch is stated at A_TXARB_DIAG.
     adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b1), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) gptp_ctl_mux (
-      .recovery_i(linkg_reinit_w),
+      .recovery_i(ctl_merge_recovery_w),
       .lo_open_i (1'b1), .lo_last_o (),
       .clk_i (axis_clk), .rst_n (axis_resetn),
       .s_data_tdata (ctlg2_tdata),  .s_data_tkeep (ctlg2_tkeep),

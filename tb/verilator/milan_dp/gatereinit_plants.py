@@ -39,11 +39,11 @@ CONTROLS = (
      "no lower frame enters the MAC inside the reset (HOLD)"),
     # gptp_ctl_mux's watchdog runs through the reset the gate holds it in
     ("gptp-ctl-watchdog-runs-through-reset", DATAPATH,
-     "gptp_ctl_mux (\n      .recovery_i(linkg_reinit_w),",
+     "gptp_ctl_mux (\n      .recovery_i(ctl_merge_recovery_w),",
      "gptp_ctl_mux (\n      .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),", STALL),
     # ctl_tx_mux's, refused by the full frame FIFO through the reset
     ("ctl-tx-watchdog-runs-through-reset", DATAPATH,
-     "ctl_tx_mux (\n    .recovery_i(linkg_reinit_w),",
+     "ctl_tx_mux (\n    .recovery_i(ctl_merge_recovery_w),",
      "ctl_tx_mux (\n    .recovery_i(GPTP_MII_SWITCH_P && linkg_reinit_w),", STALL),
 )
 
