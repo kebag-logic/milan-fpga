@@ -61,6 +61,9 @@ HERE = Path(__file__).resolve().parent
 #: The rules whose removal changes the elaboration: an arm judged without one is elaborated again.
 ELABORATION = frozenset({"shapes", "shape-params", "shape-header", "opener-guard", "keep-names",
                          "moved-modules"})
+#: The rules that judge finished surveys (publication_census.verdict()): an arm judged without one of them
+#: is judged on the surveys it has, and nothing is elaborated or followed again.
+SURVEYS_ALONE = frozenset({"held-modules"})
 #: The modules whose live() tests are the census's rules.
 ENFORCERS = ("census_elab.py", "publication_census.py", "census_ports.py", "census_split.py")
 LIVE = re.compile(r'\blive\("([^"]+)"\)')
@@ -143,12 +146,12 @@ def pinned(name: str, line: str) -> list[str]:
             os.environ[name.upper()] = saved
 
 
-def outcome(arm: Arm, known: set[str], nets: dict) -> list[str]:
+def outcome(arm: Arm, known: set[str], nets: dict | None, svs: list | None = None) -> list[str]:
     """Every finding the census makes on one arm; a refusal, or a failure, as one finding."""
     try:
         if arm.tool:
             return pinned(*arm.tool)
-        plan = pc.Plan(pick(arm.at), 1, nets, arm.ports, arm.excluded, arm.plant, arm.split)
+        plan = pc.Plan(pick(arm.at), 1, nets, arm.ports, arm.excluded, arm.plant, arm.split, svs)
         got, _ = pc.census(arm.src, arm.table, known, plan)
         return got
     except CensusError as exc:
@@ -168,10 +171,14 @@ def refused(arm: Arm, got: list[str]) -> tuple[bool, str]:
 
 def run_arm(job: tuple[Arm, set[str], tuple[Arm, ...]]) -> list[tuple[Arm, bool, str, bool | None]]:
     """One arm, then each arm riding on its netlist: (the arm, its verdict, its line,
-    whether removing its rule let it through; None when it names no rule)."""
+    whether removing its rule let it through; None when it names no rule). The worker
+    keeps no netlist between two jobs."""
     arm, known, riders = job
     nets: dict = {}
-    return [judge_arm(a, known, nets) for a in (arm, *riders)]
+    try:
+        return [judge_arm(a, known, nets) for a in (arm, *riders)]
+    finally:
+        pc.forget()
 
 
 def judge_arm(arm: Arm, known: set[str], nets: dict) -> tuple[Arm, bool, str, bool | None]:
@@ -189,13 +196,18 @@ def judge_arm(arm: Arm, known: set[str], nets: dict) -> tuple[Arm, bool, str, bo
                 planted[id(net)] = (net, plant(net))
             return planted[id(net)][1]
         arm = replace(arm, plant=once)
-    ok, why = refused(arm, outcome(arm, known, nets))
+    # an arm over every shape keeps none of its netlists: they are two for each shape, several GB
+    every = "every" in arm.at
+    svs: list = []
+    ok, why = refused(arm, outcome(arm, known, None if every else nets, svs))
     line = f"[{'ok' if ok else 'BAD'}] {'' if arm.word is None else 'planted '}{arm.what}: {why}"
     if arm.rule is None:
         return given, ok, line, None
     census_rules.OFF.add(arm.rule)
     try:
-        held, _ = refused(arm, outcome(arm, known, {} if arm.rule in ELABORATION else nets))
+        # an elaboration made without the rule is read once, so nothing keeps it either
+        held, _ = refused(arm, outcome(arm, known, None if every or arm.rule in ELABORATION else nets,
+                                       svs if arm.rule in SURVEYS_ALONE else None))
     finally:
         census_rules.OFF.discard(arm.rule)
     return given, ok, line, not held

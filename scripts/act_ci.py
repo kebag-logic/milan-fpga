@@ -2347,7 +2347,7 @@ def materialize_remote_head(
 BRANCH_WORKFLOWS = {
     ".github/workflows/docs.yml": "4cf312bf4fb3ffb2493276afdeea812a4adf2ac98fb0efb7f48a856b6607fb66",
     ".github/workflows/elaborate.yml": "e18cce3ab330e559f76fd97b85fc33e161bf45bdf4f6a6eee14f123977b4901b",
-    ".github/workflows/rtl-fast.yml": "730a0219b516f3fda2c309c20614735fda46d351763cf4ff765859ac0bef553c",
+    ".github/workflows/rtl-fast.yml": "9b49a029f1c27e1064e714d6f513b1e270ca9dfb1e53b37d7c566ca647cf3e2e",
     ".github/workflows/rtl.yml": "469ebd856a32df079b744b5594563eb987fde202911f3b9b0fe7a5e61d7f4136",
 }
 # END BRANCH WORKFLOW PINS

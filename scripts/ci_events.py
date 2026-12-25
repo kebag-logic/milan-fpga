@@ -1385,7 +1385,7 @@ FIRMWARE_BOUNDARY_STRATEGY = {"fail-fast": True, "matrix": {"leg": list(FIRMWARE
 #: leg runs on a runner of its own under GitHub's own fail-fast; the census legs' judge needs them, and the verdict
 #: reads the legs' result itself, since a failed leg skips the judge. Issue #1008; REQ-VER-01 and REQ-VER-04.
 FAST_LEG_JOBS = {"firmware-unit": 3, "firmware-control-mutants": 4, "firmware-aecp-mutants": 2,
-                 "firmware-srp-mutants": 2, "publication-census-legs": 5}
+                 "firmware-srp-mutants": 2, "publication-census-legs": 9}
 FAST_LEG_JUDGE = {"publication-census-legs": "publication-census"}
 #: The divided mutation jobs: each runs its phase once, as `--campaign-shard "${{ matrix.leg }}" COUNT`, and COUNT
 #: must be its own matrix's leg count. A COUNT above the matrix's would leave a share of the phase in no leg,

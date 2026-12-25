@@ -195,14 +195,14 @@ keep each complete command). Over the 20 successful hosted runs measured, the co
   legs together plant each defect of the phase once and that a dropped or a duplicated leg is refused.
 - `firmware-unit` runs three legs, each step whole and unchanged on one leg: the tally proof and the
   control-plane suites, the saved-state suites, and the coverage ratchet.
-- `publication-census-legs` runs five legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-4
-  the self-test's arms, each netlist rider beside its host (`sw/mailbox/census_legs.py`). Each leg uploads a
-  receipt of its source, inventory, selection and verdicts. `publication-census` then judges the union: every
-  arm exactly once and passing, the same source and inventory, and each rule's removal by the unchanged judge. A
-  planted failed, missing or duplicated leg, a changed head, tree, inventory or selection, and a rule removal
-  that escapes, are each refused. The legs restore the tree `yosys-tool` built (`fail-on-cache-miss`), so a
-  cache miss builds Yosys once, not in each leg; in 6 of the 20 runs that build took 732-838 s of the census
-  job's window.
+- `publication-census-legs` runs nine legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-8
+  the self-test's arms, dealt by cost, each netlist rider beside its host (`sw/mailbox/census_legs.py`).
+  Each leg uploads a receipt of its source, inventory, selection and verdicts. `publication-census` then judges
+  the union: every arm exactly once and passing, the same source and inventory, and each rule's removal by the
+  unchanged judge. A planted failed, missing or duplicated leg, a changed head, tree, inventory or selection,
+  and a rule removal that escapes, are each refused. The legs restore the tree `yosys-tool` built
+  (`fail-on-cache-miss`), so a cache miss builds Yosys once, not in each leg; in 6 of the 20 runs that build took
+  732-838 s of the census job's window.
 Every matrix keeps GitHub's own `fail-fast: true`, so a failed leg cancels its siblings on every event, a
 fork's included, with no token, and the matrix result fails the aggregate. The aggregate also requires
 `publication-census-legs`, since a failed leg skips the judge. `ci_events.py` holds each matrix exactly,
@@ -2585,9 +2585,9 @@ gives each job whose steps name `CI_CENSUS_JOBS`, today only
 `publication-census`, a `Set memory-derived census workers` step after the
 CPU budget step. It takes the job's memory M as the smaller of `MemTotal`
 and every numeric `memory.max` from the job's own cgroup up to the root
-the job can see, so an act job container reads its eight-GiB limit and a
+the job can see, so an act job container reads its own limit and a
 hosted runner without a cgroup limit reads its RAM. It then sets
-`CI_CENSUS_JOBS` to `min(nproc, floor(2 * M / (3 * 1242214400)))`, and to
+`CI_CENSUS_JOBS` to `min(nproc, floor(2 * M / (3 * 2027560960)))`, and to
 one when that is zero. The constant is `CENSUS_WORKER_BYTES` in
 `scripts/ci_runtime_workflows.py`, the measured sv2v peak given below; the
 other third of M is headroom for the driver, the Yosys that follows each
@@ -2597,8 +2597,8 @@ or at any ancestor, fails the step before `CI_CENSUS_JOBS` is written, and
 so does a cgroup directory on the walk that cannot be searched. A
 non-numeric limit, a missing `MemTotal` or zero CPUs also fail the step.
 `scripts/ci_gate_workflows_selftest.py` executes the emitted shell over
-planted meminfo and cgroup files: four workers in an eight-GiB container at
-sixteen CPUs and on a four-CPU hosted runner, two under a lower ancestor
+planted meminfo and cgroup files: two workers in an eight-GiB container, one
+in a four-GiB one, four on a four-CPU hosted runner, two under a lower ancestor
 limit, two at two CPUs, one below one worker's memory, and sixteen with no
 memory controller. It refuses a mode-000 limit at the leaf and at an
 ancestor, a mode-000 ancestor cgroup, a limit that is a directory, and each
@@ -3155,9 +3155,19 @@ Resource bounds:
   141 Yosys runs, passed the same way. Of those sv2v runs, 10 exited nonzero,
   120 peaked at 1168056 to 1212036 KiB, and 20 were above 1205884 KiB.
   The largest of them, 1212036 KiB, was that run's largest process.
-  `CENSUS_WORKER_BYTES` is the larger of the two runs' largest processes,
+  `CENSUS_WORKER_BYTES` was then the larger of the two runs' largest processes,
   1213100 KiB or 1242214400 bytes. Yosys peaked at 380492 KiB, and the scope
   at 5569384448 bytes.
+- By `342d3359` the datapath's text had outgrown that figure. `/usr/bin/time`
+  around sv2v, over the six shapes in both placements, gives peaks of 1741976
+  to 1980040 KiB, and `CENSUS_WORKER_BYTES` is the largest, 2027560960 bytes.
+  With the old figure a four-GiB job container ran two workers, and leg 2 was
+  killed there. Without that limit, `census_legs.py run --leg 2 --jobs 2` peaked
+  at 8.5 GB: the self-test's arms that run the full census kept every shape's
+  netlist, up to 4.9 GB in one worker. Those arms now keep
+  their surveys, not their netlists, and a worker holds one netlist at a time.
+- Take the figure again when the datapath grows: it is the peak of one sv2v,
+  and an old figure shows first as a killed census leg, not as a slow one.
 - The same command at `--jobs 16` under the same cap reproduces #742: 113 of
   120 arms failed with sv2v `exit -9`, and the scope recorded 209 OOM kills,
   2298 OOM events and a peak at the cap. These are native measurements, not a
