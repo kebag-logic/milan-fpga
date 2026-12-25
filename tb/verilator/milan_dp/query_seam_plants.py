@@ -377,7 +377,7 @@ ARMS: tuple[Arm, ...] = (
     Arm("the output walk lists no mapping",
         "      amap_out_hit_w = 1'b1;",
         "      amap_out_hit_w = 1'b0;",
-        edit("output", MAP_GUARD)),
+        edit("output", MAP_GUARD), source="mapq"),
     Arm("an output ADD on a claimed channel ignores the claim",
         "          amap_edit_accept_w = !ostreaming_c\n"
         "                               && (oclaim_c\n"
@@ -425,7 +425,7 @@ ARMS: tuple[Arm, ...] = (
     Arm("the input walk lists no mapping",
         "      amap_in_hit_w = 1'b1;",
         "      amap_in_hit_w = 1'b0;",
-        edit("input", MAP_GUARD)),
+        edit("input", MAP_GUARD), source="mapq"),
     Arm("an input record ignores the claims before it",
         "        iclaim_c = amap_edit_iclaim_v_r[ikey_c];",
         "        iclaim_c = 1'b0;",
