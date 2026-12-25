@@ -31,7 +31,7 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "[MAPREC] reset inside the restore, then a boot with no map restore: the walk reached that point "
         "(premise)",
     ),
-    # row 4, 114 of its 293 failure(s)
+    # row 4, 140 of its 319 failure(s)
     "the boot writer never fills the crossbar RAMs": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -114,6 +114,35 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "the byte reached the engine on the next clock",
         "[MAPREC] expiry at the last beat: its first byte reached the engine on the clock its 20 ms wait expired "
         "(premise)",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPI 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPO 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: capture RAM keys 0..7 hold the output "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: its edge took the last byte's accept "
+        "as progress, to the wait on its done with no abort, the record still dirty and no alarm",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: render RAM keys 2..9 hold the input "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is progress, so "
+        "no abort, one write of the new list and no alarm",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPI 0: the mappings are the expected list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPO 0: the mappings are the expected list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: capture RAM keys 0..7 hold the output list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: render RAM keys 2..9 hold the input list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face, so "
+        "no later attempt is granted, and the third gives the record up with the alarm",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and its last byte was never taken",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the wait expired more than 1,000 ms after the "
+        "last byte accepted, and within the millisecond after",
+        "[MAPREC] expiry at the last byte's accept: the last byte's accept reached the engine on the clock its "
+        "1,000 ms wait expired (premise)",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: number_of_mappings",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: the mappings are the expected "
         "list",
@@ -122,10 +151,13 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "list",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: capture RAM keys 0..7 hold the output "
         "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: its edge took the done as progress, to "
+        "service with no abort, the record clean and no alarm",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: render RAM keys 2..9 hold the input "
         "list",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
         "write of the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the wait never expired",
         "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: number_of_mappings",
         "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: the mappings are the expected list",
         "[MAPREC] expiry at the record's last byte, one clock late: SPO 0: number_of_mappings",
@@ -136,6 +168,8 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "its back-off with the abort, and the done reached it on the next clock",
         "[MAPREC] expiry at the record's last byte, one clock late: the record is written again 500 ms or more "
         "after the deadline clock, with the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, one clock late: the wait expired more than 1,000 ms after the "
+        "last byte accepted, and within the millisecond after",
         "[MAPREC] expiry at the record's last byte: the done reached the engine on the clock its 1,000 ms wait "
         "expired (premise)",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: number_of_mappings",
@@ -152,6 +186,8 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
         "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
+        "[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the "
+        "third error, then none, on every clock",
         "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
         "[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0",
         "[MAPREC] reset inside the restore, a reset set's take-down requested: SPI 0: number_of_mappings",
@@ -212,10 +248,15 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "[MAPREC] three writes ended by expiry, after the third: capture RAM keys 0..7 hold the output list",
         "[MAPREC] three writes ended by expiry, after the third: render RAM keys 2..9 hold the input list",
         "[MAPREC] three writes ended by expiry: REMOVE one SPI 0 mapping SUCCESS (premise)",
+        "[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte",
+        "[MAPREC] three writes ended by expiry: each held lane answered after its expiry and drained before the "
+        "next attempt",
+        "[MAPREC] three writes ended by expiry: the record dirty without the alarm to the give-up's edge, then "
+        "the alarm with nothing dirty, on every clock",
         "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
         "fourth",
     ),
-    # row 12, 46 of its 78 failure(s)
+    # row 12, 60 of its 92 failure(s)
     "the map writer never marks a record dirty": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -285,25 +326,52 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "[MAPREC] edit at write completion: every REMOVE's write held on its last byte (premise)",
         "[MAPREC] edit at write completion: every try writes the input record twice, for the REMOVE and the ADD",
         "[MAPREC] edit at write completion: that clock's edge leaves the input record dirty, and no other",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: its edge took the last byte's accept "
+        "as progress, to the wait on its done with no abort, the record still dirty and no alarm",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is progress, so "
+        "no abort, one write of the new list and no alarm",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face, so "
+        "no later attempt is granted, and the third gives the record up with the alarm",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and its last byte was never taken",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the wait expired more than 1,000 ms after the "
+        "last byte accepted, and within the millisecond after",
+        "[MAPREC] expiry at the last byte's accept: the last byte's accept reached the engine on the clock its "
+        "1,000 ms wait expired (premise)",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: its edge took the done as progress, to "
+        "service with no abort, the record clean and no alarm",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
         "write of the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the wait never expired",
         "[MAPREC] expiry at the record's last byte, one clock late: the deadline clock's edge took the writer to "
         "its back-off with the abort, and the done reached it on the next clock",
         "[MAPREC] expiry at the record's last byte, one clock late: the record is written again 500 ms or more "
         "after the deadline clock, with the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, one clock late: the wait expired more than 1,000 ms after the "
+        "last byte accepted, and within the millisecond after",
         "[MAPREC] expiry at the record's last byte: the done reached the engine on the clock its 1,000 ms wait "
         "expired (premise)",
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
         "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
+        "[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the "
+        "third error, then none, on every clock",
         "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
+        "[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte",
+        "[MAPREC] three writes ended by expiry: each held lane answered after its expiry and drained before the "
+        "next attempt",
+        "[MAPREC] three writes ended by expiry: the record dirty without the alarm to the give-up's edge, then "
+        "the alarm with nothing dirty, on every clock",
         "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
         "fourth",
     ),
-    # row 14, 1 of its 3 failure(s)
+    # row 14, 2 of its 4 failure(s)
     "no first-dirty window: the change is written at the next tick": (
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
+        "[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the "
+        "third error, then none, on every clock",
     ),
     # row 17, 6 of its 32 failure(s)
     "a failed walk rolls nothing back": (
@@ -334,7 +402,7 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "empties its input key",
         "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face",
     ),
-    # row 21, 114 of its 225 failure(s)
+    # row 21, 140 of its 251 failure(s)
     "GET_AUDIO_MAP does not wait for the map restore": (
         "[MAPREC] a change on the give-up clock, an input change: that clock's edge leaves the input record "
         "dirty, and no other, and raises the alarm",
@@ -415,6 +483,35 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "the byte reached the engine on the next clock",
         "[MAPREC] expiry at the last beat: its first byte reached the engine on the clock its 20 ms wait expired "
         "(premise)",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPI 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: SPO 0: the mappings are the expected "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: capture RAM keys 0..7 hold the output "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: its edge took the last byte's accept "
+        "as progress, to the wait on its done with no abort, the record still dirty and no alarm",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: render RAM keys 2..9 hold the input "
+        "list",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is progress, so "
+        "no abort, one write of the new list and no alarm",
+        "[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPI 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPI 0: the mappings are the expected list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPO 0: number_of_mappings",
+        "[MAPREC] expiry at the last byte's accept, one clock late: SPO 0: the mappings are the expected list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: capture RAM keys 0..7 hold the output list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: render RAM keys 2..9 hold the input list",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face, so "
+        "no later attempt is granted, and the third gives the record up with the alarm",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the deadline clock's edge took the writer to "
+        "its back-off with the abort, and its last byte was never taken",
+        "[MAPREC] expiry at the last byte's accept, one clock late: the wait expired more than 1,000 ms after the "
+        "last byte accepted, and within the millisecond after",
+        "[MAPREC] expiry at the last byte's accept: the last byte's accept reached the engine on the clock its "
+        "1,000 ms wait expired (premise)",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: number_of_mappings",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: SPI 0: the mappings are the expected "
         "list",
@@ -423,10 +520,13 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "list",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: capture RAM keys 0..7 hold the output "
         "list",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: its edge took the done as progress, to "
+        "service with no abort, the record clean and no alarm",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: render RAM keys 2..9 hold the input "
         "list",
         "[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one "
         "write of the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, on the deadline clock: the wait never expired",
         "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: number_of_mappings",
         "[MAPREC] expiry at the record's last byte, one clock late: SPI 0: the mappings are the expected list",
         "[MAPREC] expiry at the record's last byte, one clock late: SPO 0: number_of_mappings",
@@ -437,6 +537,8 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "its back-off with the abort, and the done reached it on the next clock",
         "[MAPREC] expiry at the record's last byte, one clock late: the record is written again 500 ms or more "
         "after the deadline clock, with the new list and no alarm",
+        "[MAPREC] expiry at the record's last byte, one clock late: the wait expired more than 1,000 ms after the "
+        "last byte accepted, and within the millisecond after",
         "[MAPREC] expiry at the record's last byte: the done reached the engine on the clock its 1,000 ms wait "
         "expired (premise)",
         "[MAPREC] failing writes, clock by clock, after the third failure: SPI 0: number_of_mappings",
@@ -453,6 +555,8 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third "
         "error, then the alarm without the pend on every clock",
         "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls",
+        "[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the "
+        "third error, then none, on every clock",
         "[MAPREC] failing writes, clock by clock: three attempts, then the alarm",
         "[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0",
         "[MAPREC] reset inside the restore, a reset set's take-down requested: SPI 0: number_of_mappings",
@@ -517,6 +621,11 @@ SEAM_COLLATERAL: dict[str, tuple[str, ...]] = {
         "[MAPREC] three writes ended by expiry, after the third: capture RAM keys 0..7 hold the output list",
         "[MAPREC] three writes ended by expiry, after the third: render RAM keys 2..9 hold the input list",
         "[MAPREC] three writes ended by expiry: REMOVE one SPI 0 mapping SUCCESS (premise)",
+        "[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte",
+        "[MAPREC] three writes ended by expiry: each held lane answered after its expiry and drained before the "
+        "next attempt",
+        "[MAPREC] three writes ended by expiry: the record dirty without the alarm to the give-up's edge, then "
+        "the alarm with nothing dirty, on every clock",
         "[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no "
         "fourth",
     ),
