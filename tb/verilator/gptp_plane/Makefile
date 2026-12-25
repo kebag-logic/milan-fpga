@@ -33,7 +33,7 @@ all: run phc-step link-delay
 phc-step:
 	python3 phc_step.py --mutants
 
-#: phase 6's planted defects (FPGA-gPTP #109), each against an image of its
+#: phase 6's planted defects (FPGA-gPTP #120), each against an image of its
 #: own, on the binary `run` built
 link-delay: run
 	python3 link_delay.py

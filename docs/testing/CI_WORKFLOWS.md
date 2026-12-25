@@ -538,8 +538,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 96 units on twenty-seven native matrix workers. The ordinary
-serial command still runs the original 67 suites. CI expands eight long suites
+Verilator schedules 97 units on twenty-eight native matrix workers. The ordinary
+serial command still runs the original 68 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -666,7 +666,7 @@ figure its worker would project 1922 seconds, over the 1620-second bound. The
 selector then placed it on worker 3, projected at 1538 seconds. The template keeps
 dev's six-worker matrix, its shard 5/6 `milan_dp` ownership arm and its
 `--expect 6`; the generator replaces the matrix and `--expect` with the
-twenty-seven workers and removes the arm; the selector's self-test proves that the
+twenty-eight workers and removes the arm; the selector's self-test proves that the
 last worker runs `milan_dp_mclk__0` alone.
 
 The selector refuses a missing or extra duration, duplicate ownership, a
@@ -708,7 +708,7 @@ current driver inventory, and requires every case exactly once. Dropping a
 case from every leg and every claimed inventory still fails against that fresh
 inventory. The union checks verdicts and checked-output digests, then assembles
 the original physical suite log. The final `verilator-suites` aggregate requires
-all twenty-seven workers and all eight unions. It rechecks raw case evidence against
+all twenty-eight workers and all eight unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
 skipped workers cannot release the protected context.
@@ -863,7 +863,7 @@ The `physical-gptp` job owns the physical-rate `milan_dp_gptp` suite.
 It runs nightly at 01:17 UTC and on manual dispatch.
 PR and push events exclude this job from execution.
 Physical regressions therefore report nightly, outside the required PR aggregate.
-The twenty-seven default workers retain every other suite.
+The twenty-eight default workers retain every other suite.
 
 The physical suite has a 6900-second build-and-run deadline.
 Its separate four-core `ubuntu-24.04` job permits 145 minutes total.
@@ -2628,10 +2628,10 @@ Hosted matrices retain `fail-fast: true`, including fork PRs.
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
-`verilator-shards` names six, so its twenty-seven legs can fill every range of a six-job geometry.
+`verilator-shards` names six, so its twenty-eight legs can fill every range of a six-job geometry.
 At act's default of four, a full replay at six jobs of eight CPUs can leave two ranges idle while legs wait.
 The cap is six rather than the leg count because a leg waiting for a range is admitted before the jobs that become ready after it.
-Twenty-seven waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
+Twenty-eight waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
 Each leg keeps its range and the geometry's memory cap.
 In a measured full replay at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
 On GitHub the same literal limits the matrix to six hosted runners at once, so a hosted full run is slower.
@@ -2861,7 +2861,7 @@ Docker teardown remains paused until absence is actually established, with the
 PGID and operator recovery action printed. Docker-daemon-owned containers are
 independently contained by the same verified cleanup.
 
-The sharded exhaustive workers (twenty-seven Verilator, four Yosys) carry their
+The sharded exhaustive workers (twenty-eight Verilator, four Yosys) carry their
 checked denominator through the singleton `matrix.total` dimension.
 `scripts/ci_events.py` proves that value
 equals the `matrix.shard` list length and that every job name and shard command
@@ -3590,33 +3590,34 @@ workers', which is #998's budget (below).
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
-| `verilator-shards 0/27` | 1275 | 1276 | 1 |
-| `verilator-shards 1/27` | 1254 | 1276 | 22 |
-| `verilator-shards 2/27` | 1267 | 1276 | 9 |
-| `verilator-shards 3/27` | 1191 | 1276 | 85 |
-| `verilator-shards 4/27` | 1217 | 1276 | 59 |
-| `verilator-shards 5/27` | 1197 | 1276 | 79 |
-| `verilator-shards 6/27` | 1192 | 1276 | 84 |
-| `verilator-shards 7/27` | 1191 | 1276 | 85 |
-| `verilator-shards 8/27` | 1191 | 1276 | 85 |
-| `verilator-shards 9/27` | 1191 | 1276 | 85 |
-| `verilator-shards 10/27` | 1255 | 1276 | 21 |
-| `verilator-shards 11/27` | 1246 | 1276 | 30 |
-| `verilator-shards 12/27` | 1233 | 1276 | 43 |
-| `verilator-shards 13/27` | 1223 | 1276 | 53 |
-| `verilator-shards 14/27` | 1206 | 1276 | 70 |
-| `verilator-shards 15/27` | 1193 | 1276 | 83 |
-| `verilator-shards 16/27` | 1191 | 1276 | 85 |
-| `verilator-shards 17/27` | 1190 | 1276 | 86 |
-| `verilator-shards 18/27` | 1191 | 1276 | 85 |
-| `verilator-shards 19/27` | 1193 | 1276 | 83 |
-| `verilator-shards 20/27` | 1193 | 1276 | 83 |
-| `verilator-shards 21/27` | 1263 | 1276 | 13 |
-| `verilator-shards 22/27` | 1242 | 1276 | 34 |
-| `verilator-shards 23/27` | 1193 | 1276 | 83 |
-| `verilator-shards 24/27` | 1192 | 1276 | 84 |
-| `verilator-shards 25/27` | 1275 | 1276 | 1 |
-| `verilator-shards 26/27` | 1530 | 2160 | 630 |
+| `verilator-shards 0/28` | 1275 | 1276 | 1 |
+| `verilator-shards 1/28` | 1210 | 1276 | 66 |
+| `verilator-shards 2/28` | 1267 | 1276 | 9 |
+| `verilator-shards 3/28` | 1169 | 1276 | 107 |
+| `verilator-shards 4/28` | 1217 | 1276 | 59 |
+| `verilator-shards 5/28` | 1197 | 1276 | 79 |
+| `verilator-shards 6/28` | 1177 | 1276 | 99 |
+| `verilator-shards 7/28` | 1173 | 1276 | 103 |
+| `verilator-shards 8/28` | 1168 | 1276 | 108 |
+| `verilator-shards 9/28` | 1167 | 1276 | 109 |
+| `verilator-shards 10/28` | 1165 | 1276 | 111 |
+| `verilator-shards 11/28` | 1209 | 1276 | 67 |
+| `verilator-shards 12/28` | 1202 | 1276 | 74 |
+| `verilator-shards 13/28` | 1215 | 1276 | 61 |
+| `verilator-shards 14/28` | 1205 | 1276 | 71 |
+| `verilator-shards 15/28` | 1164 | 1276 | 112 |
+| `verilator-shards 16/28` | 1166 | 1276 | 110 |
+| `verilator-shards 17/28` | 1163 | 1276 | 113 |
+| `verilator-shards 18/28` | 1166 | 1276 | 110 |
+| `verilator-shards 19/28` | 1164 | 1276 | 112 |
+| `verilator-shards 20/28` | 1166 | 1276 | 110 |
+| `verilator-shards 21/28` | 1210 | 1276 | 66 |
+| `verilator-shards 22/28` | 1213 | 1276 | 63 |
+| `verilator-shards 23/28` | 1227 | 1276 | 49 |
+| `verilator-shards 24/28` | 1164 | 1276 | 112 |
+| `verilator-shards 25/28` | 1163 | 1276 | 113 |
+| `verilator-shards 26/28` | 1163 | 1276 | 113 |
+| `verilator-shards 27/28` | 1530 | 2160 | 630 |
 
 Verilator figures already include their 122-second overhead allowance.
 A regular worker's bound is #998's 1276-second budget, below 60% of its
@@ -3628,6 +3629,9 @@ The twenty-seventh worker is #979's: its two new suites carry provisional
 300-second figures, and at twenty-six workers they leave four regular workers
 over the budget, up to 1306 seconds. They run on workers 14 and 15
 ([provenance](TESTING.md)).
+The twenty-eighth makes room for the `stream_query` bench's provisional 720-second
+figure: at twenty-seven workers it leaves seven regular workers over the budget,
+up to 1304 seconds ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
