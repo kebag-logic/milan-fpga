@@ -147,6 +147,8 @@ struct Bench {
     int withhold_mark = -1;                // the marked frame whose end the MAC never reports
     bool withheld = false;                 // and that end has come and gone unreported
     std::vector<std::uint64_t> a_last;     // the cycle the MAC port took each class A frame's last beat
+    std::uint64_t a_waits = 0;             // clocks a class A beat was offered at the MAC's mux and not taken
+    std::uint64_t lower_taken = 0;         // lower frames the MAC port took
     std::uint64_t line_free = 0;           // the cycle the line is next free
     bool txend = false;
     bool was_eth = false;
@@ -201,6 +203,7 @@ struct Bench {
         const bool ctl_take = dut->i_ctl_tx_valid && dut->o_ctl_tx_ready;
         const bool reinit = dut->o_mac_reinit;
         if (xing_rst) open_in_reinit += dut->rootp->milan_datapath__DOT__mac_gate_open_w;
+        a_waits += dut->rootp->milan_datapath__DOT__dpcrf_tvalid && !dut->rootp->milan_datapath__DOT__dpcrf_tready;
         // the transmit beat taken at this rising edge
         const bool take = dut->m_axis_mac_tx_tvalid && dut->m_axis_mac_tx_tready;
         const std::uint64_t data = dut->m_axis_mac_tx_tdata;
@@ -224,6 +227,7 @@ struct Bench {
                 if (type == kCtlMarkType && cur.size() > 14 && intact(cur)) ctl_taken[cur[14]] = cyc;
                 const bool lo = lower(cur_all);
                 if (!lo) a_last.push_back(cyc);
+                lower_taken += lo;
                 if (gate_mac && xing_rst) {
                     //! its last beat is lost: the frame never reaches the line, and it ends nowhere
                     lower_in_reinit += lo;
@@ -425,8 +429,8 @@ std::vector<std::uint8_t> ctl_frame(std::uint8_t mark) {
 //! until the release, so a frame the reset loses can never close the gate on a phantom. Each frame then leaves
 //! within its gap after the release, lane 6 of A_TXARB_DIAG reports no lost frame, and no merge behind the gate
 //! reports the reset's hold as a stall. Then lane 6 through a lost end, its late end and a recovery; class A
-//! ending on each edge -1 to +3 of a release, two lower frames behind it; and the datapath's reset clearing lane 6.
-//! Each stage is a function below; gate_reinit runs them in that order.
+//! ending on each edge -1 to +3 of a release, two lower frames behind it; the datapath's reset clearing lane 6; and
+//! the quarantine a reset of the sys side alone leaves, under class A. Each stage is a function below; gate_reinit runs them in that order.
 
 constexpr std::uint64_t kCap = 64000000;   //!< 6.4 s: well past an episode at this clock
 
@@ -570,6 +574,92 @@ void gate_lost_ends(Bench& b, milan::tb::Checker& check) {
                b.ctl_taken[0x83] > offered && b.ctl_taken[0x83] - offered <= 512 + 64 + 64);
 }
 
+//! class A on: the AAF talker enabled (AAF_CTRL[0]) and opened by its diagnostic bypass (AAF_CTRL[1]), MAAP off: the
+//! split builds no MAAP of its own to claim the address its gate would wait for. Whether it flows, from a0 on.
+bool gate_talker_on(Bench& b, std::size_t& a0) {
+    b.axi_write(CTRL_PLAT_CSR_MAAP_CTRL, b.axi_read(CTRL_PLAT_CSR_MAAP_CTRL) & ~1u);
+    b.axi_write(CTRL_PLAT_CSR_AAF_CTRL, b.axi_read(CTRL_PLAT_CSR_AAF_CTRL) | 3u);
+    for (std::uint64_t k = 0; k < 5 * kCyclesPerMs; ++k) b.edge();
+    a0 = b.a_last.size();
+    for (std::uint64_t k = 0; k < 5 * kCyclesPerMs; ++k) b.edge();
+    return b.a_last.size() >= a0 + 2;
+}
+
+//! THE QUARANTINE: LINK_CTRL[1] held 200 clocks with the guard disabled, a reset of the sys side alone, and
+//! A_TXARB_DIAG as soon as it has ended
+std::uint32_t gate_sys_only(Bench& b, bool& sys_only) {
+    b.axi_write(kLinkCtrl, 7u);
+    for (int k = 0; k < 10; ++k) b.edge();
+    sys_only = b.dut->o_mac_reinit && !b.dut->o_eth_rst;
+    for (int k = 0; k < 190; ++k) b.edge();
+    b.axi_write(kLinkCtrl, 5u);
+    return b.axi_read(kTxarbDiag);
+}
+
+//! A firmware frame is in the MAC, counted, its end never to come, when such a reset starts, before the gate's
+//! timeout and with class A flowing: its frames go on ending and none of their ends is that frame's. From the
+//! reset's end lane 6 reads the gate closed (bit 6) and reported (bit 14), no lower frame enters the MAC and class A
+//! waits for nothing, through a second such reset too, until an episode with the guard on. Run from the datapath's
+//! reset, so bit 14 is this reset's.
+void gate_quarantine(Bench& b, milan::tb::Checker& check) {
+    std::size_t a0 = 0;
+    check.that("quarantine: class A flows", gate_talker_on(b, a0));
+    const std::uint32_t before = b.axi_read(kTxarbDiag);
+    b.axi_write(kLinkCtrl, 5u);
+    //! offered right behind a class A frame, so the reset starts before the next one ends
+    const std::size_t seen = b.a_last.size();
+    const std::uint64_t t0 = b.cyc;
+    while (b.cyc - t0 < kCyclesPerMs && b.a_last.size() == seen) b.edge();
+    b.withheld = false;
+    b.withhold_mark = 0x91;
+    b.ctl_q.push_back(ctl_frame(0x91));
+    while (b.cyc - t0 < 2 * kCyclesPerMs && !b.ctl_taken[0x91]) b.edge();
+    const std::uint64_t lower0 = b.lower_taken;
+    const std::size_t a_at = b.a_last.size();
+    bool one = false;
+    const std::uint32_t at_once = gate_sys_only(b, one);
+    const bool counted = b.ctl_taken[0x91] != 0 && b.withheld && b.a_last.size() <= a_at + 1;
+    const std::uint64_t waits0 = b.a_waits;
+    const std::size_t a1 = b.a_last.size();
+    b.ctl_q.push_back(ctl_frame(0x92));
+    b.ctl_q.push_back(ctl_frame(0x93));
+    //! a millisecond: nine of this build's gate timeouts
+    for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();
+    const std::uint32_t later = b.axi_read(kTxarbDiag);
+    bool two = false;
+    gate_sys_only(b, two);
+    for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();
+    const std::uint32_t second = b.axi_read(kTxarbDiag);
+    const std::size_t a_frames = b.a_last.size() - a1;
+    const std::uint64_t waits = b.a_waits - waits0;
+    const std::uint64_t entered = b.lower_taken - lower0;
+    b.axi_write(kLinkCtrl, 1u);
+    const std::uint64_t fall = gate_episode(b);
+    for (std::uint64_t k = 0; k < kCyclesPerMs; ++k) b.edge();
+    const std::uint32_t recovered = b.axi_read(kTxarbDiag);
+    std::printf("GATE QUARANTINE: before 0x%08x, after a sys-only reset 0x%08x, a millisecond on 0x%08x, after a second "
+                "one 0x%08x, after a recovery 0x%08x; meanwhile %zu class A frames, their beats held %llu clocks, "
+                "%llu lower frames; the held ones taken %lld and %lld clocks after the recovery\n", before, at_once,
+                later, second, recovered, a_frames, static_cast<unsigned long long>(waits),
+                static_cast<unsigned long long>(entered),
+                static_cast<long long>(b.ctl_taken[0x92]) - static_cast<long long>(fall),
+                static_cast<long long>(b.ctl_taken[0x93]) - static_cast<long long>(fall));
+    check.hex("quarantine: lane 6 clear before it (A_TXARB_DIAG bits 6 and 14)", before & 0x4040u, 0);
+    check.that("quarantine: a lower frame is counted, its end lost, as the reset starts", counted);
+    check.that("quarantine: both resets hold the sys side alone", one && two);
+    check.hex("quarantine: lane 6 closed and reported at once after a sys-only reset (bits 6 and 14)",
+              at_once & 0x4040u, 0x4040u);
+    check.hex("quarantine: and still so a millisecond on, class A ending meanwhile", later & 0x4040u, 0x4040u);
+    check.hex("quarantine: and after a second sys-only reset", second & 0x4040u, 0x4040u);
+    check.dec("quarantine: no lower frame enters the MAC", static_cast<long long>(entered), 0);
+    check.that("quarantine: class A flows through it", a_frames >= 8);
+    check.dec("quarantine: no class A beat waits", static_cast<long long>(waits), 0);
+    check.dec("quarantine: a recovery opens the gate (bit 6 clears)", (recovered >> 6) & 1u, 0);
+    check.that("quarantine: the lower frames held through it leave within the gap and their fill of the recovery",
+               b.ctl_taken[0x92] >= fall && b.ctl_taken[0x93] > b.ctl_taken[0x92] &&
+                   b.ctl_taken[0x93] - fall <= 2 * (512 + 64 + 64));
+}
+
 //! CLASS A AT THE CROSSING'S RELEASE: the talkers are not held by the reset, so a class A frame's last beat can
     //! land on any edge around the release. The crossing destroys what it takes on the two edges after
     //! o_mac_reinit falls; the gate must count none of it, or its count stays one too high and the second of two
@@ -578,14 +668,8 @@ void gate_lost_ends(Bench& b, milan::tb::Checker& check) {
     //! episode's start by its error. The release moves in steps of two clocks, so an odd miss instead aims at a
     //! frame one more period on, whose phase against that step is another. Two firmware frames follow it.
 void gate_class_a(Bench& b, milan::tb::Checker& check) {
-    //! the AAF talker enabled (AAF_CTRL[0]) and opened by its diagnostic bypass (AAF_CTRL[1]), MAAP off: the
-    //! split builds no MAAP of its own to claim the address its gate would wait for
-    b.axi_write(CTRL_PLAT_CSR_MAAP_CTRL, b.axi_read(CTRL_PLAT_CSR_MAAP_CTRL) & ~1u);
-    b.axi_write(CTRL_PLAT_CSR_AAF_CTRL, b.axi_read(CTRL_PLAT_CSR_AAF_CTRL) | 3u);
-    for (std::uint64_t k = 0; k < 5 * kCyclesPerMs; ++k) b.edge();
-    const std::size_t a0 = b.a_last.size();
-    for (std::uint64_t k = 0; k < 5 * kCyclesPerMs; ++k) b.edge();
-    const bool a_flows = b.a_last.size() >= a0 + 2;
+    std::size_t a0 = 0;
+    const bool a_flows = gate_talker_on(b, a0);
     check.that("class A flows (the AAF talker, enabled and opened by AAF_CTRL[1:0])", a_flows);
     if (!a_flows) return;
     const long long period = static_cast<long long>(b.a_last.back() - b.a_last[a0]) /
@@ -666,6 +750,16 @@ int gate_reinit(Bench& b, milan::tb::Checker& check, std::uint64_t boot_ms, std:
     std::printf("GATE A_TXARB_DIAG after the datapath's reset 0x%08x\n", cleared);
     check.dec("the datapath's reset clears lane 6 (A_TXARB_DIAG bits 6 and 14)",
               ((cleared >> 6) & 1u) | ((cleared >> 14) & 1u), 0);
+    //! the boot's writes again, and what the reset cut in the harness's sources
+    b.cur.clear();
+    b.cur_all.clear();
+    b.cur_lost = false;
+    b.ctl_q.clear();
+    b.ctl_pos = 0;
+    b.axi_write(0x504, kPhcTickNs << 24);
+    ctrl_plat_csr_policy(kCsr, &policy);
+    b.axi_write(kEthGuard, 0x554E4C4Bu);
+    gate_quarantine(b, check);
     check.dec("every CSR access answered", b.faults, 0);
     return check.report();
 }

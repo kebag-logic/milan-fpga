@@ -12,3 +12,6 @@ public_flat_rd -module "KL_gptp_shadow" -var "ts_arr_corr_w"
 public_flat_rd -module "milan_datapath" -var "gptp_mii_w"
 // #1137: the lower-frame gate's verdict, read only by sim_link_reset.cpp --gate-reinit.
 public_flat_rd -module "milan_datapath" -var "mac_gate_open_w"
+// #1137: class A at adp_tx_mux's input, whose waits --gate-reinit counts.
+public_flat_rd -module "milan_datapath" -var "dpcrf_tvalid"
+public_flat_rd -module "milan_datapath" -var "dpcrf_tready"

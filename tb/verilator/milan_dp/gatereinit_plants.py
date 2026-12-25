@@ -5,7 +5,7 @@
 
 THE GATE THROUGH A RECOVERY (sim_link_reset.cpp --gate-reinit, `make gatereinit`) runs the link guard's reset with
 firmware frames waiting in each of its phases and the control lane full, then lane 6 through a lost end, a late end,
-a sys-only reset and a recovery, and class A ending on each edge around a release. Each control below plants ONE
+a sys-only reset and a recovery, class A ending on each edge around a release, and the quarantine under class A. Each control below plants ONE
 defect of the datapath's wiring in place, rebuilds the gatereinit model, runs it, and requires the run to fail with
 the control's check by its own words. The exact source is restored after each control and verified byte for
 byte, so a control that leaves a file changed is a failure too. The gate's own rules are planted by
@@ -59,6 +59,16 @@ CONTROLS = (
      "  assign txarb_abort_w [6]   = mac_gate_to_w;",
      "  assign txarb_abort_w [6]   = 1'b0;",
      "a lost end: lane 6 latches its timeout (A_TXARB_DIAG bit 14)"),
+    # the gate not told of the guard's reset level: no quarantine after a reset of the sys side alone
+    ("gate-reinit-unwired", DATAPATH,
+     "      .reinit_i        (linkg_reinit_w),",
+     "      .reinit_i        (1'b0),",
+     "quarantine: lane 6 closed and reported at once after a sys-only reset (bits 6 and 14)"),
+    # class A held while lane 6 reads the gate closed: the gate is the lower classes' alone
+    ("class-a-gated-while-stuck", DATAPATH,
+     "    .s_data_tvalid(dpcrf_tvalid),",
+     "    .s_data_tvalid(dpcrf_tvalid & ~mac_gate_stuck_w),",
+     "quarantine: no class A beat waits"),
     # gptp_ctl_mux's watchdog runs through the reset the gate holds it in
     ("gptp-ctl-watchdog-runs-through-reset", DATAPATH,
      "gptp_ctl_mux (\n      .recovery_i(ctl_merge_recovery_w),",
