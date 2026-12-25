@@ -301,7 +301,7 @@ static void take(struct ctrl_plat_phy *phy)
 		// owed again, by its read-back
 		if (!phy->gigabit && stage == CTRL_PLAT_PHY_ADV_LOCAL) {
 			next = CTRL_PLAT_PHY_ADV_CONTROL;
-		} else if (!phy->gigabit && stage == CTRL_PLAT_PHY_ADV_CHECK_LOCAL) {
+		} else if (!phy->gigabit) {   // CTRL_PLAT_PHY_ADV_CHECK_LOCAL
 			if (v >= 0 && advertised(phy, u, 0u)) {
 				phy->adv = 0u;
 			}
