@@ -17,6 +17,12 @@ no longer touches.
               the published bit masked by (backed and not dirty)
   blind_read  a READ serves image bytes before the firmware validated the
               image, instead of answering blank flash
+  wstarve_off   a WRITE whose initiator stopped feeding it is never ended,
+                so it holds the device face until reset (the starve bound's
+                expiry removed)
+  wstarve_owed  the starve bound also runs while the memory owes the backend
+                a beat, and ends that wait with err
+  wstarve_fin   a starved WRITE ends with done, closing its half record
 
 usage: mutate.py <name> <source.sv> <destination.sv>
 """
@@ -56,6 +62,42 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
     "blind_read": [
         ("                OP_READ_C:  st_r <= img_live_w ? S_RDFETCH : S_RDBLANK;\n",
          "                OP_READ_C:  st_r <= (img_live_w | ~img_live_w) ? S_RDFETCH : S_RDBLANK;\n"),
+    ],
+    "wstarve_off": [
+        ("          end else if (wstarve_exp_w) begin\n"
+         "            st_r <= S_ERR;\n"
+         "          end\n"
+         "        end\n"
+         "        S_WREQ: begin\n",
+         "          end\n"
+         "        end\n"
+         "        S_WREQ: begin\n"),
+    ],
+    "wstarve_owed": [
+        ("  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;\n",
+         "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)\n"
+         "                       || (st_r == S_WREQ) || (st_r == S_WDONE)) && !dev_wvalid_i;\n"),
+        # the wait for the memory's answer ends on the expiry too
+        ("          end\n"
+         "        end\n"
+         "        S_WDISCARD: begin\n",
+         "          end else if (wstarve_exp_w) begin\n"
+         "            st_r <= S_ERR;\n"
+         "          end\n"
+         "        end\n"
+         "        S_WDISCARD: begin\n"),
+    ],
+    "wstarve_fin": [
+        ("          end else if (wstarve_exp_w) begin\n"
+         "            st_r <= S_ERR;\n"
+         "          end\n"
+         "        end\n"
+         "        S_WREQ: begin\n",
+         "          end else if (wstarve_exp_w) begin\n"
+         "            st_r <= S_FIN;\n"
+         "          end\n"
+         "        end\n"
+         "        S_WREQ: begin\n"),
     ],
 }
 
