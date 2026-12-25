@@ -43,7 +43,7 @@ The module takes six parameters and gives none a default, so `milan_datapath` na
 |---|---|---|
 | `PP_CTR_SIN_N_C` | the served STREAM_INPUT rows: the AAF inputs, then the CRF input when the shape declares it | `milan_datapath`, from `N_STREAMS` and the generated shape header |
 | `ACMP_SRC_C` | the STREAM_OUTPUT rows | the generated shape header |
-| `DESC_STREAM_INPUT_C`, `DESC_STREAM_OUTPUT_C`, `DESC_AVB_INTERFACE_C`, `DESC_CLOCK_DOMAIN_C` | the descriptor types | IEEE 1722.1-2021 Table 7-4, as `milan_datapath` declares them for its GET_COUNTERS face |
+| `DESC_STREAM_INPUT_C`, `DESC_STREAM_OUTPUT_C`, `DESC_AVB_INTERFACE_C`, `DESC_CLOCK_DOMAIN_C` | the descriptor types | IEEE 1722.1-2021 Table 7-4, as [`KL_query_pkg`](../KL_query_pkg.sv) declares them for the GET_COUNTERS face; `milan_datapath` passes them on |
 
 A new kind of source needs a pending bit, a branch in `pp_ctr_event_pick`, a clear in `pp_ctr_event_next` and a
 pointer rule in `pp_ctr_event_queue`, a port, and the matching row in the processor. A shape change takes effect at the
