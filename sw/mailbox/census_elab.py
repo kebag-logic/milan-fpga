@@ -407,6 +407,8 @@ class Work:
         self.root: Path | None = None
         # sha256 of a library's text -> its RTLIL and its modules (one per shape's header, and per changed module)
         self.libs: dict[str, tuple[Path, dict[str, str]]] = {}
+        # the last input of sv2v (the recipe and the planted texts) and what it wrote
+        self.read: tuple[tuple[Recipe, dict[Path, str]], str] | None = None
 
     def path(self) -> Path:
         """The scratch directory, made on first use and removed at exit by the process that made it."""
@@ -485,6 +487,17 @@ def shadow(rcp: Recipe, overlay: dict[Path, str], tree: Path) -> list[str]:
             *(str(tree / Path(s).resolve().relative_to(REPO)) for s in rcp.sources)]
 
 
+def front_end(rcp: Recipe, overlay: dict[Path, str], arm: Path) -> str:
+    """The text sv2v writes for the recipe with overlay's texts planted. It is the census's longest and largest
+    step, and a shape's two placements give it one input (Yosys binds the parameter that tells them apart), so
+    the last text is kept for the elaboration that follows."""
+    given = (rcp, overlay)
+    if WORK.read is None or WORK.read[0] != given:
+        WORK.read = None
+        WORK.read = (given, run(shadow(rcp, overlay, arm / "tree"), arm, "the front end (sv2v) refused the datapath"))
+    return WORK.read[1]
+
+
 def library(mods: dict[str, str], arm: Path) -> list[str]:
     """The Yosys commands that read mods, every module sv2v wrote but the
     datapath and the MOVED ones take_moved took out, as blackboxes: the RTLIL of
@@ -557,8 +570,7 @@ def elaborate(overlay: dict[Path, str], shape: Shape = RECIPE) -> Netlist:
         guard(overlay, rcp)
     arm = Path(tempfile.mkdtemp(prefix="arm-", dir=WORK.path()))
     try:
-        argv = shadow(rcp, overlay, arm / "tree")
-        top, mods = split(run(argv, arm, "the front end (sv2v) refused the datapath"))
+        top, mods = split(front_end(rcp, overlay, arm))
         moved = take_moved(mods) if live("moved-modules") else ""
         script = library(mods, arm)
         (arm / "top.v").write_text(top + moved, encoding="utf-8")

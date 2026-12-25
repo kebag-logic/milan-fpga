@@ -146,7 +146,7 @@ import time
 from collections import defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -547,14 +547,11 @@ _SURVEYED: list[tuple[Netlist, frozenset[str], str, Flow, Survey]] = []
 
 @dataclass(frozen=True)
 class SplitPlan:
-    """The second population's run (census_split.py): its table (census_split.SPLIT_PORTS when None), a
-    function of the split netlist planting a defect into it after its elaboration (a self-test arm), and
-    the shape's split netlist when the caller elaborated it; without it survey() keeps only the all-fabric
-    netlist's face, for split_surveyed()."""
+    """The second population's run (census_split.py): its table (census_split.SPLIT_PORTS when None), and a
+    function of the split netlist planting a defect into it after its elaboration (a self-test arm)."""
 
     ports: dict | None = None
     plant: Callable[[Netlist], Netlist] | None = None
-    net: Netlist | None = None
 
 
 def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, ports: dict | None = None,
@@ -562,8 +559,8 @@ def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, port
     """The population, its reads and their cones, and every port of the wrapper
     against the port table ports (census_ports.PORTS when None), from the
     datapath as elaborated in shape, or from net when that elaboration is
-    already done. With split, the shape's split netlist (split.net) has its
-    control face censused against this one."""
+    already done. With split, it keeps this netlist's control face, which
+    split_survey() holds the split netlist against."""
     net = net or elaborate(overlay(src), shape)
     # census_ports.py's rules shape only the port census, which is judged again below
     off = frozenset(census_rules.OFF - census_ports.RULES)
@@ -586,11 +583,20 @@ def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, port
                  held=base.held)
     if split is not None:
         out.face = census_split.af_face(fl, sys.modules[__name__], base.reads)
-        if split.net is not None:
-            snet = split.plant(split.net) if split.plant else split.net
-            out.split = census_split.survey_split(flow(snet), sys.modules[__name__], out.face, shape.name,
-                                                  split.ports)
     return out
+
+
+def forget() -> None:
+    """Drop the netlist survey() keeps for the next call. It and its edges take up to a GB, which a process
+    must not hold while it elaborates another one."""
+    _SURVEYED[:] = []
+
+
+def split_survey(snet: Netlist, face: census_split.AfFace | None, shape: Shape,
+                 split: SplitPlan) -> census_split.SplitSurvey:
+    """The split census of one shape: its split netlist against the face of its all-fabric one."""
+    snet = split.plant(snet) if split.plant else snet
+    return census_split.survey_split(flow(snet), sys.modules[__name__], face, shape.name, split.ports)
 
 
 def surveyed(job: tuple[Sources, Shape, dict | None, tuple[str, ...] | None, SplitPlan | None]) -> Survey:
@@ -601,16 +607,14 @@ def surveyed(job: tuple[Sources, Shape, dict | None, tuple[str, ...] | None, Spl
     except CensusError as exc:
         raise CensusError(f"in the shape {shape.name}: {exc}") from exc
     finally:
-        _SURVEYED[:] = []               # a worker holds one netlist at a time: the split one comes next
+        forget()                        # a worker holds one netlist at a time: the split one comes next
 
 
 def split_surveyed(job: tuple[Sources, Shape, census_split.AfFace | None, SplitPlan]) -> census_split.SplitSurvey:
     """The split census of one shape in a worker process, from the face its all-fabric survey kept."""
     src, shape, face, split = job
     try:
-        snet = elaborate(overlay(src), census_split.split_shape(shape))
-        snet = split.plant(snet) if split.plant else snet
-        return census_split.survey_split(flow(snet), sys.modules[__name__], face, shape.name, split.ports)
+        return split_survey(elaborate(overlay(src), census_split.split_shape(shape)), face, shape, split)
     except CensusError as exc:
         raise CensusError(f"in the shape {shape.name} at {census_split.SPLIT_PARAM} = 1: {exc}") from exc
 
@@ -721,7 +725,8 @@ class Plan:
     by name, elaborated only when missing. ports and excluded replace the port census's
     table and exclusion; plant, a function of a netlist, plants a defect into each
     netlist after its elaboration (the self-test's netlist arms). split, when given,
-    censuses each shape's split elaboration too (census_split.py)."""
+    censuses each shape's split elaboration too (census_split.py). svs, when given, holds
+    the surveys of a run: an empty list is filled, and a full one is judged again as it is."""
 
     at: tuple[Shape, ...] | None = None
     jobs: int = 1
@@ -730,15 +735,42 @@ class Plan:
     excluded: tuple[str, ...] | None = None
     plant: Callable[[Netlist], Netlist] | None = None
     split: SplitPlan | None = None
+    svs: list[Survey] | None = None
+
+
+def netlist_of(src: Sources, shape: Shape, nets: dict[str, Netlist] | None) -> Netlist:
+    """The shape's netlist: the one nets holds, else elaborated now and, when nets is given, kept there."""
+    net = nets.get(shape.name) if nets is not None else None
+    if net is None:
+        net = elaborate(overlay(src), shape)
+        if nets is not None:
+            nets[shape.name] = net
+    return net
+
+
+def survey_here(src: Sources, shape: Shape, plan: Plan, alone: bool) -> Survey:
+    """One shape's survey in this process, then its split census. Unless the shape is alone in its run, this
+    keeps one netlist at a time: the all-fabric one is dropped before the split one is elaborated."""
+    net = netlist_of(src, shape, plan.nets)
+    sv = survey(src, shape, plan.plant(net) if plan.plant else net, plan.ports, plan.excluded, plan.split)
+    del net
+    if not alone:
+        forget()
+    if plan.split is not None:
+        snet = netlist_of(src, census_split.split_shape(shape), plan.nets)
+        sv.split = split_survey(snet, sv.face, shape, plan.split)
+    return sv
 
 
 def census(src: Sources, table: dict[tuple[str, str], Row], known: set[str],
            plan: Plan | None = None) -> tuple[list[str], list[Survey]]:
     """Every finding over the shapes plan names, and each shape's survey."""
     plan = Plan() if plan is None else plan
-    jobs, nets, ports, excluded, plant, split = plan.jobs, plan.nets, plan.ports, plan.excluded, plan.plant, plan.split
+    jobs, ports, excluded, split = plan.jobs, plan.ports, plan.excluded, plan.split
     at = shapes() if plan.at is None else plan.at
-    if nets is None and jobs > 1 and len(at) > 1:
+    if plan.svs:
+        svs = plan.svs
+    elif plan.nets is None and jobs > 1 and len(at) > 1:
         # the most streams first: the largest netlist is the longest elaboration
         order = sorted(at, key=lambda s: -dict(s.params).get("N_STREAMS", 1))
         WORK.roms()                    # once, here: the workers share this process's scratch directory
@@ -751,23 +783,9 @@ def census(src: Sources, table: dict[tuple[str, str], Row], known: set[str],
                     done[s.name].split = ss
         svs = [done[s.name] for s in at]
     else:
-        svs = []
-        for shape in at:
-            net = nets.get(shape.name) if nets is not None else None
-            if net is None:
-                net = elaborate(overlay(src), shape)
-                if nets is not None:
-                    nets[shape.name] = net
-            run = split
-            if split is not None:
-                at_split = census_split.split_shape(shape)
-                snet = nets.get(at_split.name) if nets is not None else None
-                if snet is None:
-                    snet = elaborate(overlay(src), at_split)
-                    if nets is not None:
-                        nets[at_split.name] = snet
-                run = replace(split, net=snet)
-            svs.append(survey(src, shape, plant(net) if plant else net, ports, excluded, run))
+        svs = [survey_here(src, shape, plan, len(at) == 1) for shape in at]
+    if plan.svs is not None:
+        plan.svs[:] = svs
     return verdict(svs, table, known, full_run(at, split)), svs
 
 
