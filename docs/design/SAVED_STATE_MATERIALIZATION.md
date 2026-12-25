@@ -896,15 +896,20 @@ port's own deadline ends the drain and every later change is given up with
 `nvm_alarm` after its three attempts, never written (section 8.8 and
 section 15 item 4, amended). Nothing in this contract makes that port
 reusable before the device ends the operation; only its own terminal or a
-reset does. An abandoned WRITE whose memory has answered every byte it was
-given owes nothing: the backend ends it with err after `T_WSTARVE_MS_P`
-(50 ms) with no byte, its own terminal, and that ends the parent arbiter's
-drain (#1154). While the memory owes a beat it is held as above. EXECUTED
-in section 8.8; D01_abandoned_read_not_drained withholds rready from the
-writer's drained read, the late response then wedges the port, and a later
-change never reaches a slot: "latest 0076adf1, newest
-verified slot 0016e360". B03_binding_abort_not_drained does the same to the
-binding manager's abandoned read, and W13c kills it with the same reading.
+reset does. EXECUTED in section 8.8; D01_abandoned_read_not_drained
+withholds rready from the writer's drained read, the late response then
+wedges the port, and a later change never reaches a slot: "latest 0076adf1,
+newest verified slot 0016e360". B03_binding_abort_not_drained does the same
+to the binding manager's abandoned read, and W13c kills it with the same
+reading.
+
+An abandoned WRITE whose memory has answered every byte it was given is
+owed nothing: the backend ends it with err after `T_WSTARVE_MS_P` (50 ms)
+with no byte, its own terminal, and that ends the parent arbiter's drain
+(#1154). While the memory owes a beat it is held as above. This is not part
+of section 8.8's campaign: the datapath's drain leg runs it for the map
+writer's and the processor port's abandoned writes, and the co-simulation's
+case B9 for a stream its bus model stops feeding.
 
 The evidence's first arbiter also held a binding request that met a taken
 port. That path was unreachable under the rule above, so its mutant could
@@ -2933,7 +2938,8 @@ ports: transfers in both port orders, a cyclic swap, keys two records
 claim, a refused put-back, and the first and last input ports. The drain
 leg runs a write the map writer abandons before its last byte, ended by
 the backend's starved-write bound once the memory has answered, and held
-while it never answers (#1154). Their planted controls run in
+while it never answers, and the processor port's own abandoned write,
+ended the same way (#1154). Their planted controls run in
 `make dynmap-mutants`. The board cold cycle, the
 measured DDR hold, the 8x8 hold against the gather watchdog and the 8x8
 post-place obligation above remain open.

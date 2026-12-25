@@ -15,7 +15,7 @@
 #   Vnvm1x1  the shipping default, where the single input port has eight
 #            clusters (a 72-byte framed record) against a
 #            136-byte output payload -- the same asymmetry, the other way up.
-#   seven NEGATIVE CONTROLS, each a copy of the shipping source with one
+#   ten NEGATIVE CONTROLS, each a copy of the shipping source with one
 #            defect planted by mutate.py (exact text match, so a moved line
 #            breaks the build rather than passing vacuously), and each of
 #            which MUST fail:
@@ -86,7 +86,8 @@ SHAPE_1X1 = $(WSTARVE) -GCLK_HZ_P=10000 -GT_ALIVE_MS_P=4 -GT_COMMIT_MS_P=6 -GT_H
             -GN_SPORT_IN_P=1 -GN_SPORT_OUT_P=1 \
             -GN_AUDIO_UNIT_P=1 -GN_CLK_DOM_P=1 -GN_NAME_P=$(N_NAME_1X1)
 
-MUTANTS = alias stride stale_mask blind_read wstarve_off wstarve_owed wstarve_fin
+MUTANTS = alias stride stale_mask blind_read wstarve_off wstarve_owed wstarve_fin \
+          wstarve_discard wstarve_noreload wstarve_late_byte
 
 .PHONY: all run lint clean
 all: run

@@ -23,6 +23,15 @@ no longer touches.
   wstarve_owed  the starve bound also runs while the memory owes the backend
                 a beat, and ends that wait with err
   wstarve_fin   a starved WRITE ends with done, closing its half record
+  wstarve_discard    the bound never runs in S_WDISCARD, so a discarded
+                     WRITE its initiator stopped feeding holds the face
+  wstarve_noreload   the count reloads only when the pump leaves its two
+                     waiting states, so a byte that keeps it in S_WDISCARD
+                     does not restart the bound
+  wstarve_late_byte  on the expiry's clock the expiry wins over a byte
+                     offered with it (a byte still reloads the count): the
+                     handshake transfers the byte and the write errs
+                     without it
 
 usage: mutate.py <name> <source.sv> <destination.sv>
 """
@@ -30,6 +39,9 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+
+#: the starve bound's running condition, which two controls edit
+STARVING = "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;\n"
 
 MUTATIONS: dict[str, list[tuple[str, str]]] = {
     "alias": [
@@ -74,7 +86,7 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
          "        S_WREQ: begin\n"),
     ],
     "wstarve_owed": [
-        ("  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;\n",
+        (STARVING,
          "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)\n"
          "                       || (st_r == S_WREQ) || (st_r == S_WDONE)) && !dev_wvalid_i;\n"),
         # the wait for the memory's answer ends on the expiry too
@@ -98,6 +110,27 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
          "          end\n"
          "        end\n"
          "        S_WREQ: begin\n"),
+    ],
+    "wstarve_discard": [
+        (STARVING, "  assign wstarving_w   = (st_r == S_WTAKE) && !dev_wvalid_i;\n"),
+    ],
+    "wstarve_noreload": [
+        ("    if (!rst_n || !wstarving_w)            wstarve_r <= WSTARVE_W_C'(T_WSTARVE_MS_P);\n",
+         "    if (!rst_n || ((st_r != S_WTAKE) && (st_r != S_WDISCARD)))\n"
+         "      wstarve_r <= WSTARVE_W_C'(T_WSTARVE_MS_P);\n"),
+    ],
+    "wstarve_late_byte": [
+        ("  assign wstarve_exp_w = wstarving_w && ms_tick_w && (wstarve_r == '0);\n",
+         "  assign wstarve_exp_w = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && ms_tick_w\n"
+         "                       && (wstarve_r == '0);\n"),
+        ("          if (dev_wvalid_i) begin\n"
+         "            byte_r <= dev_wdata_i;\n",
+         "          if (dev_wvalid_i && !wstarve_exp_w) begin\n"
+         "            byte_r <= dev_wdata_i;\n"),
+        ("          if (dev_wvalid_i) begin\n"
+         "            if (cnt_r <= 16'd1) st_r <= S_FIN;\n",
+         "          if (dev_wvalid_i && !wstarve_exp_w) begin\n"
+         "            if (cnt_r <= 16'd1) st_r <= S_FIN;\n"),
     ],
 }
 

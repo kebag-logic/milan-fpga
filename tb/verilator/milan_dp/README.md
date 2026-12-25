@@ -1471,7 +1471,8 @@ When the map writer's 1,000 ms wait expires in the middle of a record, the
 writer abandons the write, and the arbiter's drain holds the device face
 until the backend ends it. The backend then waits for bytes nobody sends. Its
 starved-write bound, `T_WSTARVE_MS_P` (50 ms), ends that wait with an err
-once the backend owes the memory nothing.
+once the memory owes the backend nothing. The processor port's own abandoned
+write ends the same way.
 
 `make drain` builds `sim_nxn.cpp` with `MAPREC_DRAIN_TB` and runs the
 `[DRAIN]` section alone, on its own boot. The fabric clock is 2 MHz and no
@@ -1483,43 +1484,78 @@ writer gave up. The Makefile reads the bound from the backend's source, so
 the harness cannot drift from it.
 
 The leg empties both maps and saves a list across a power cycle, as the
-dynmap leg does. Each arm then boots that window, holds the input record's
-write at its second-last byte's lane and removes one mapping. The writer's
-wait expires on its deadline clock with the lane still owed.
+dynmap leg does. A watch that `step()` keeps on every clock records the
+drain, the backend's terminals, record 0x60's open bit, the processor's
+requests, grants and answers, its port's own terminals, the map writer's
+grants and dones, and the alarm. The first and last arms boot that window,
+hold the input record's write at its second-last byte's lane and remove one
+mapping. The writer's wait expires on its deadline clock with the lane still
+owed, and the watch of case 19's attempts runs from there.
 
 - **The starved write ends.** The memory answers 100 ms after the expiry.
   More than 50 ms after that answer, and within the millisecond after, the
   backend ends the write with one err. The drain falls on that clock. The
-  err reaches neither initiator, and it leaves the record open. The second
-  attempt is granted and done, and the record holds its new list, clean and
-  closed, with no alarm. A SET_NAME 480 ms before the expiry makes the
-  processor ask for the device during the drain; it is served after the
-  drain falls, with done, and the processor port gives no err, so no
-  DEADLINE.
-- **The memory never answers.** The backend owes the memory's answer for the
-  whole run, so the bound never runs. This is today's outcome: the drain
-  stays up, the backend gives no terminal, no later attempt is granted, and
-  the writer's third failure, each 1,500 ms or more after the last, raises
-  the alarm.
+  err reaches neither initiator. The record reads open on every clock from
+  the err to the second attempt's done, and that done closes it: the record
+  holds its new list, clean and closed, with no alarm. A SET_NAME 480 ms
+  before the expiry makes the processor ask for the device during the
+  drain. Its request waits there with no grant or done, and after the drain
+  the name's ERASE and WRITE are each granted and answered by exactly one
+  done. The port finishes the commit once and gives no err, so no DEADLINE.
+- **The port abandons its write, twice.** A SET_NAME has the processor port
+  write the name record, and the memory withholds its answer to the
+  WRITE's second-last byte past the port's 1,000 ms DEADLINE. A REMOVE on
+  the DEADLINE has the map writer ask for the face meanwhile. The memory
+  answers 100 ms, then 700 ms, after the DEADLINE. Each time the backend
+  ends the abandoned write with one err in the same window from the answer,
+  the port's retry and the map writer's write are each served once, both
+  records end whole and closed, and there is no alarm.
+- **The memory never answers.** The memory owes the backend its answer for
+  the whole run, so the bound never runs. The drain stays up and the
+  backend gives no terminal. The writer then fails as in case 19 one clock
+  late, graded by the same checks: each of the two later attempts relatches
+  500 ms after the last failure, within the millisecond after, requests, is
+  never granted and ends on the deadline clock of its own request. The third
+  failure gives the record up. The record stays dirty and the alarm low up
+  to that edge; then the alarm holds on every clock of the 1,000 ms the arm
+  runs on, nothing is dirty, and there is no fourth attempt.
 
-Measured on 2026-12-25: 116 checks, 0 failures, about 160 CPU seconds. The
-err came 101,999 clocks (51 ms) after the answer. A processor copy whose
-port deadline is 100 ms fails the name-commit check alone, with one port
-err, so that check reads the port's own terminals. That copy is a one-off
-control, not a row. Rows 102 to 104, now 109 to 111, were caught that day
-at three jobs, the clean drain leg passing beside them.
+Measured on 2026-12-25: 139 checks, 0 failures, about 200 CPU seconds. In
+the first arm the err came 101,999 clocks (51 ms) after the answer, the
+record read open on every clock to the done and closed on the clock after
+it, and the processor asked for the face on 261,897 of the drain's 301,999
+clocks with no grant.
+In the port's two arms the err came 101,533 clocks after the answer. In the
+last arm each relatch came 1,001,999 clocks after its failure and each
+request's wait expired 3,004,000 clocks after it, and the alarm rose on the
+clock after the third failure and stayed up. On the first form of this leg
+a processor copy whose port deadline is 100 ms failed the name-commit check,
+with one port err, so that check reads the port's own terminals; that copy
+was a one-off control, not a row. Each of rows 109 to 118 was caught that
+day by its own check.
 
-Rows 109 to 111 of `make dynmap-mutants` plant in a copy of
-`KL_nvm_backend.sv` (`BACKEND_SRC`) and run on this leg. Each must fail its
-`[DRAIN]` check with the harness's failing exit:
+Rows 109 to 118 of `make dynmap-mutants` run on this leg. Rows 109 to 113
+plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114 and 115 in
+a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to 118 in the
+datapath. Each must fail its `[DRAIN]` check with the harness's failing
+exit:
 
-- the bound removed, so the drain holds the face until reset;
-- the bound running while the memory owes a beat, which ends that wait too;
-- the starved write ended with done, closing its half record.
+- 109: the bound removed, so the drain holds the face until reset;
+- 110: the bound running while the memory owes a beat, which ends that
+  wait too;
+- 111: the starved write ended with done, closing its half record;
+- 112: the err closes its record, which the retry then reopens;
+- 113: the input map record's whole-record WRITE leaves it open;
+- 114: a second done for each command on a name record;
+- 115: no done for a command on a name record once the restore walk is over;
+- 116: the alarm a pulse that falls on the clock after the give-up;
+- 117: the wait for a grant expiring after 1,400 ms;
+- 118: the back-off lasting 900 ms.
 
 To change the bound, change `T_WSTARVE_MS_P` in `KL_nvm_backend.sv`; the leg
-follows it. To change an arm, edit `maprec_drain_released_section` or
-`maprec_drain_held_section` in `sim_nxn.cpp`, then rerun rows 109 to 111.
+follows it. To change an arm, edit `maprec_drain_released_section`,
+`maprec_drain_port_section` or `maprec_drain_held_section` in `sim_nxn.cpp`,
+then rerun rows 109 to 118.
 
 ## The split placement's control path (`obj_split`, #665)
 

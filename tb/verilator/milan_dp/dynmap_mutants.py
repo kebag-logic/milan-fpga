@@ -59,13 +59,17 @@ one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
 
-Three more, last, plant one defect each in the backend's starved-write bound
-(KL_nvm_backend's T_WSTARVE_MS_P, #1154) and run on the drain leg, whose
-fabric clock gives the writer's, the processor's and the backend's
-milliseconds one length: the bound removed, so a write the map writer
-abandons before its last byte holds the device face; the bound running while
-the memory owes a beat; and the starved write ended with done, closing its
-half record. Each is caught by its own [DRAIN] check.
+Ten more, last, run on the drain leg (#1154), whose fabric clock gives the
+writer's, the processor's and the backend's milliseconds one length. Five
+plant in the backend: its starved-write bound (T_WSTARVE_MS_P) removed, so a
+write the map writer abandons before its last byte holds the device face;
+the bound running while the memory owes a beat; the starved write ended with
+done, closing its half record; the err closing the record; and the input map
+record's whole-record WRITE leaving it open. Two plant in KL_pp_shadow: a
+second done, or none, for the processor's commands on a name record. Three
+plant in the datapath, on the write the memory never answers: the alarm a
+pulse, the wait for a grant 1,400 ms, and the back-off 900 ms. Each is
+caught by its own [DRAIN] check.
 
 A seam row is caught only when the leg fails EXACTLY the checks its failure
 list holds (dynmap_seam_failures.py, or dynmap_seam_writer_failures.py for a
@@ -499,6 +503,8 @@ WTAKE_EXPIRY = ("          end else if (wstarve_exp_w) begin\n"
                 "          end\n"
                 "        end\n"
                 "        S_WREQ: begin\n")
+#: the processor's done at the shared face, which two drain rows plant
+PP_DONE = "  assign pp_dev_done_w   = !da_map_r && nvm_done_w;\n"
 #: the end of S_WDONE, where the bound's second plant ends the wait too
 WDONE_END = ("          end\n"
              "        end\n"
@@ -517,7 +523,40 @@ DRAIN_ROWS = [
      "[DRAIN] the memory never answers: the backend gave no terminal", "backend"),
     ("drain", "a starved write ends with done, closing its half record",
      [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("S_ERR", "S_FIN"))],
-     "[DRAIN] the starved write ends: the err left the record open", "backend"),
+     "[DRAIN] the starved write ends: the record stayed open on every clock from the err to the "
+     "second attempt's done", "backend"),
+    ("drain", "a starved write's err closes its record, so a capture could copy the half record",
+     [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
+       "  assign rec_close_w = (done_r || err_r) & was_write_r & op_mut_r & op_full_r;\n")],
+     "[DRAIN] the starved write ends: the record stayed open on every clock from the err to the "
+     "second attempt's done", "backend"),
+    ("drain", "the input map record's whole-record WRITE leaves it open",
+     [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
+       "  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r & (op_region_r != 8'h60);\n")],
+     "[DRAIN] the starved write ends: the second attempt's done closed the record", "backend"),
+    ("drain", "the processor gets a second done for each command on a name record",
+     [(PP_DONE, "  logic pp_last_done;\n"
+                "  always_ff @(posedge clk_i) pp_last_done <= rst_n && !da_map_r && nvm_done_w && nvm_region_w[7];\n"
+                "  assign pp_dev_done_w   = !da_map_r && (nvm_done_w || pp_last_done);\n")],
+     "[DRAIN] the starved write ends: no done reached the processor beyond one per grant", "shadow"),
+    ("drain", "the processor gets no done for a command on a name record after the restore",
+     [(PP_DONE, "  assign pp_dev_done_w   = !da_map_r && nvm_done_w && !(nvm_region_w[7] && !restore_busy_o);\n")],
+     "[DRAIN] the starved write ends: no grant of the processor's went without its done", "shadow"),
+    ("drain", "the alarm is a pulse: it falls on the clock after the give-up",
+     [("      amr_dirty_r <= amr_dirty_r | amr_set_w;\n",
+       "      amr_dirty_r <= amr_dirty_r | amr_set_w;\n      amr_alarm_r <= 1'b0;\n")],
+     "[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and "
+     "no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt"),
+    ("drain", "the wait for a grant expires after 1,400 ms",
+     [("      && ((32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P))\n",
+       "      && ((32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P\n"
+       "                                     : ((amr_st_r == AS_WREQ) ? 1400 : AMR_MEM_TMO_MS_P)))\n")],
+     "[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, "
+     "each a request never granted and ended by its expiry on the deadline clock of its own request"),
+    ("drain", "the back-off after a failure lasts 900 ms",
+     [("            if (amr_mscnt_r == 10'd500) amr_st_r <= AS_WLAT;\n",
+       "            if (amr_mscnt_r == 10'd900) amr_st_r <= AS_WLAT;\n")],
+     "[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms"),
 ]
 #: the drain rows come after the seam rows, so every earlier row keeps its number
 MUTATIONS += DRAIN_ROWS
