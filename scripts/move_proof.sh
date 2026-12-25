@@ -332,10 +332,11 @@ canonical_file() {  # <n>.il, one netlist: <n>.canonical beside it, or no such f
 # module of differ.lst, on both sides with other bytes, is written again with the names the reader gave, and
 # canonical_names.py names each internal wire and cell after what it is. That is one-to-one on each side, and
 # the comparison stays byte for byte: only equal netlists come out equal. With names it cannot tell apart, the
-# instance counts as changed.
-match_renamed() {  # <side>: renamed.lst, the modules of differ.lst whose netlists are the same under those names
+# instance is flattened like a changed one.
+match_renamed() {  # <side>: of differ.lst, renamed.lst, the same netlist under those names, and tied.lst, not compared
   local side="$WORK/$1" copies="canonical_$1" module number=0 base_pid  # a side's own copies of the base's netlists
   : > "$side/renamed.lst"
+  : > "$side/tied.lst"
   [ -s "$side/differ.lst" ] || return 0
   write_netlists base "$side/differ.lst" "$copies" "identity $copies"
   write_netlists "$1" "$side/differ.lst" canonical "identity canonical"
@@ -345,20 +346,26 @@ match_renamed() {  # <side>: renamed.lst, the modules of differ.lst whose netlis
     base_pid=$!
     canonical_file "$side/canonical/$number.il"
     wait "$base_pid" || exit "$?"
+    if [ ! -e "$WORK/base/$copies/$number.canonical" ] || [ ! -e "$side/canonical/$number.canonical" ]; then
+      echo "$module" >> "$side/tied.lst"
+      continue
+    fi
     if cmp -s "$WORK/base/$copies/$number.canonical" "$side/canonical/$number.canonical"; then
       echo "$module" >> "$side/renamed.lst"
     fi
   done < "$side/differ.lst"
 }
 
-compare_instances() {  # <side>: same.lst, the base's instances this side has byte for byte; differ.lst, with other bytes
+compare_instances() {  # <side>: the base's instances here: same.lst, byte for byte; differ.lst, other bytes; gone.lst, none
   local side="$WORK/$1" module theirs
+  : > "$side/gone.lst"
   : > "$side/same.lst"
   : > "$side/differ.lst"
   while IFS= read -r module; do
     theirs="$(instance_file "$1" "$module")"
-    [ -n "$theirs" ] || continue
-    if cmp -s "$(instance_file base "$module")" "$theirs"; then
+    if [ -z "$theirs" ]; then
+      echo "$module" >> "$side/gone.lst"
+    elif cmp -s "$(instance_file base "$module")" "$theirs"; then
       echo "$module" >> "$side/same.lst"
     else
       echo "$module" >> "$side/differ.lst"
@@ -366,23 +373,34 @@ compare_instances() {  # <side>: same.lst, the base's instances this side has by
   done < "$WORK/base/instances.lst"
 }
 
+how_compared() {  # <side> <module>: what the report says of one of the base's instances
+  local side="$WORK/$1"
+  listed() { grep -qxF -- "$2" "$side/$1.lst"; }
+  if listed same "$2"; then echo "byte for byte"
+  elif listed renamed "$2"; then echo "the same after renaming its internal names"
+  elif listed tied "$2"; then echo "flattened, its internal names cannot be told apart"
+  elif listed gone "$2"; then echo "no longer in the top"
+  else echo "flattened, its netlist changed"
+  fi
+}
+
 # matched.lst: the base's instances whose netlist this side has unchanged. identity.lst says for each of the
 # base's instances how it compared; the ones that did not match byte for byte are printed too.
 match_instances() {  # <side>
-  local side="$WORK/$1" module kept=0 total=0 how
+  local side="$WORK/$1" module kept total=0 how
   compare_instances "$1"
   match_renamed "$1"
   : > "$side/matched.lst"
   : > "$side/identity.lst"
   while IFS= read -r module; do
     total=$((total + 1))
-    how="flattened, its netlist changed"
-    if grep -qxF -- "$module" "$side/same.lst"; then how="byte for byte"; fi
-    if grep -qxF -- "$module" "$side/renamed.lst"; then how="the same after renaming its internal names"; fi
+    how="$(how_compared "$1" "$module")"
     echo "$how: $module" >> "$side/identity.lst"
-    if [[ $how != flattened* ]]; then echo "$module" >> "$side/matched.lst"; kept=$((kept + 1)); fi
+    # In the base's order: the two sides' lists, and a control's, are compared as files.
+    case "$how" in "byte for byte" | "the same after"*) echo "$module" >> "$side/matched.lst" ;; esac
     [ "$how" = "byte for byte" ] || echo "identity: $1: $how: $module"
   done < "$WORK/base/instances.lst"
+  kept="$(grep -c . "$side/matched.lst" || true)"
   echo "identity: $1: $kept of $total untouched instances keep their netlist and stay black boxes:" \
     "$(grep -c . "$side/same.lst" || true) byte for byte, $(grep -c . "$side/renamed.lst" || true) after renaming" \
     "internal names ($side/identity.lst)"

@@ -77,13 +77,16 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `pragma_moved` | 2 | `holds 'translate_'` | the base hides the sum between a pragma pair; the child moves the pair verbatim and adds a closing and an opening line inside it, so the sum is no longer hidden |
 | `pragma_off` | 2 | `holds 'translate_'` | new child lines put the moved register between translate_off and translate_on, so the bitstream flow would build the head without it |
 | `pragma_synthesis` | 2 | `holds 'translate_'` | the same with Vivado's own spelling, synthesis translate_off |
+| `quoted_module` | 1 | `NOT PROVEN:` | no move: another parameter exchanges the two inputs of an instance whose module and ports have a double quote in their names |
 | `r3_kept_check` | 2 | `lint: the head's lint says a net lost its driver or its reader` | Review B, round 3: the counter a kept simulation check reads moves into the child, so the parent's copy has no driver: the lint refuses |
 | `record_header` | 2 | `record: the head's record has other include directories` | the head's gate selects another header directory than the base's; a header option must not hide that, because the records are compared before any header is put in |
 | `removed_changed` | 0 | `PROVEN:` | a moved line reaches the child with other white space |
 | `renumbered` | 0 | `the same after renaming its internal names: box$p.u_box` | a correct move behind which the reader numbers an untouched instance in another order: the same under canonical names, so it stays a black box |
 | `renumbered_constant` | 1 | `NOT PROVEN:` | the renumbered instance also gets another constant (9 for 1): it differs under canonical names, is flattened and not proven |
+| `renumbered_quote` | 1 | `NOT PROVEN:` | an adder and a subtractor change places in an untouched file, inside an instance whose names hold a double quote: no use of an internal name may be taken for a string |
 | `renumbered_rom` | 0 | `the same after renaming its internal names: box$p.u_box` | the same move with a table with contents in that instance: flattened, it would be refused |
 | `renumbered_rom_word` | 2 | `t:$meminit` | the renumbered instance also gets another table word (9 for 1): it differs under canonical names, is flattened, and its contents are refused |
+| `renumbered_twins` | 2 | `flattened, its internal names cannot be told apart: box$p.u_box` | the correct move behind an instance with two cells nothing tells apart: it is flattened, the report says why, and its assertions are refused |
 | `resetall` | 0 | `PROVEN:` | an untouched file in the style of the vendored AXI files, resetall and timescale around its module |
 | `rom_differs` | 2 | `t:$meminit` | an untouched module reads a ROM image the head's gate writes differently: the instance's netlist changes, so it is flattened, and the memory with contents is refused |
 | `rom_outside` | 0 | `PROVEN:` | an image read from outside the checkout lands in the netlist like any other, where identity compares it |

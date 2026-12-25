@@ -23,6 +23,12 @@ a poor label can only make equal circuits look different. When two names keep
 one label, no order between them follows from the circuit. Nothing is written
 then, and the caller treats the instance as changed.
 
+That rests on two things. Every use of a name is found: one tokenizer serves
+the search and the replacement, and before anything is written the names are put
+back, word by word without that tokenizer, and must give the lines read. And a name
+means nothing outside its module: a port with an internal name, on a module or
+on a cell that connects to one, is an error.
+
 What is never renamed: a declared name (this format starts it with a backslash,
 and an internal one with a dollar sign), a module's name, a cell's type, the
 name of a memory, which cells quote in a string, and any other name a string
@@ -40,17 +46,30 @@ from collections.abc import Callable
 from hashlib import blake2b
 from pathlib import Path
 
-#: What may hold a `$`: a string, a cell's type and a name. Only the last, the group, is ever renamed.
-_DOLLAR = re.compile(r'"(?:[^"\\]|\\.)*"|^  cell \S+|(?<!\S)(\$\S+)', re.MULTILINE)
-_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
-_QUOTED_NAME = re.compile(r'\$[^\s"]+')
+#: A word of a line: a string, or anything else up to the next space. Only a string that starts a word is one: the
+#: writer puts an escaped name as it is, and that may hold a `"`. The one white space it puts between words is a space.
+_WORD = re.compile(r'"(?:[^"\\]|\\.)*"(?![^ ])|[^ "][^ ]*')
+_ESCAPED = re.compile(r"\\(.)")
+_QUOTED_NAME = re.compile(r"\$[^ ]+")
+_PORT_WORDS = {"input", "output", "inout"}
 #: An item inside a module, at its two-space indent. `cell` and `process` run to an `end` at that indent.
 _ONE_LINE = ("wire", "memory", "connect", "parameter")
 _BLOCKS = ("cell", "process")
 #: The start of every name this script gives.
 _CANONICAL = "$canonical$"
+#: Rounds of refinement, each over the whole module. The 8x8 datapath's modules settle in 56 or fewer. One that does
+#: not settle in this many, a long chain of like cells for one, ends as a tie instead of holding the run.
+_MAX_ROUNDS = 500
 #: The exit status for two names that cannot be told apart; an uncaught error is Python's 1.
 _TIED = 4
+
+
+def _words(line: str) -> list[re.Match[str]]:
+    """The words of one line; a line that is not words and spaces is an error."""
+    words = list(_WORD.finditer(line))
+    if "".join(word[0] for word in words).replace(" ", "") != line.replace(" ", ""):
+        raise ValueError(f"not words and spaces: {line!r}")
+    return words
 
 
 class Item:
@@ -58,18 +77,31 @@ class Item:
 
     def __init__(self, lines: list[str]) -> None:
         self.text = "\n".join(lines)
+        #: Where a word starts with a dollar sign and is no cell's type: every use of an internal name.
+        self.uses: list[tuple[int, int]] = []
+        self.strings: list[str] = []
         self.pieces: list[str] = []
         self.names: list[str] = []
+        start = 0
+        for line in lines:
+            if line.startswith("    connect $"):
+                raise ValueError(f"a cell's port with an internal name, which its module may rename: {line!r}")
+            for place, word in enumerate(_words(line)):
+                if word[0].startswith('"'):
+                    self.strings.append(_ESCAPED.sub(r"\1", word[0][1:-1]))
+                elif word[0].startswith("$") and not (place == 1 and line.startswith("  cell ")):
+                    self.uses.append((start + word.start(), start + word.end()))
+            start += len(line) + 1
 
     def split(self, renamed: set[str]) -> None:
         """Cut the text at every use of one of these names."""
-        start = 0
-        for match in _DOLLAR.finditer(self.text):
-            if match[1] in renamed:
-                self.pieces.append(self.text[start:match.start(1)])
-                self.names.append(match[1])
-                start = match.end(1)
-        self.pieces.append(self.text[start:])
+        cut = 0
+        for start, end in self.uses:
+            if self.text[start:end] in renamed:
+                self.pieces.append(self.text[cut:start])
+                self.names.append(self.text[start:end])
+                cut = end
+        self.pieces.append(self.text[cut:])
 
     def with_names(self, name_of: Callable[[str], str]) -> str:
         """The item's text with each internal name replaced."""
@@ -110,29 +142,55 @@ def _read_items(lines: list[str]) -> list[Item]:
 
 def _internal_names(items: list[Item]) -> set[str]:
     """The names to replace: internal wires and cells that no string quotes."""
-    declared = {line.rsplit(None, 1)[1] for item in items for line in item.text.split("\n")
-                if line.startswith(("  wire ", "  cell "))}
-    quoted = {name for item in items for text in _STRING.findall(item.text) for name in _QUOTED_NAME.findall(text)}
-    names = {name for name in declared if name.startswith("$")}
-    if any(name.startswith(_CANONICAL) for name in names | quoted):
-        raise ValueError(f"the netlist already uses names that start with {_CANONICAL}")
+    declared = [line.split(" ") for item in items for line in item.text.split("\n")
+                if line.startswith(("  wire ", "  cell "))]
+    names = {words[-1] for words in declared if words[-1].startswith("$")}
+    for words in declared:
+        if words[2] == "wire" and words[-1] in names and _PORT_WORDS.intersection(words[3:-1]):
+            raise ValueError(f"a port with an internal name, which another module may use: {words[-1]}")
+    quoted = {name for item in items for text in item.strings for name in _QUOTED_NAME.findall(text)}
+    if any(_CANONICAL in item.text for item in items):
+        raise ValueError(f"the netlist already uses a name with {_CANONICAL}")
     return names - quoted
 
 
 def _labels(items: list[Item], names: set[str]) -> dict[str, str]:
-    """A label per name, refined until each is its own or no round tells more of them apart."""
+    """A label per name, refined until each is its own, no round tells more of them apart, or the rounds are used up."""
     uses: dict[str, list[tuple[int, int]]] = defaultdict(list)
     for number, item in enumerate(items):
         for place, name in enumerate(item.names):
             uses[name].append((number, place))
     label = dict.fromkeys(names, "")
     told_apart = 0
-    while told_apart < len(set(label.values())) < len(names):
+    for _ in range(_MAX_ROUNDS):
+        if not told_apart < len(set(label.values())) < len(names):
+            break
         told_apart = len(set(label.values()))
         prints = [_digest(item.with_names(label.__getitem__)) for item in items]
         label = {name: _digest(" ".join([label[name], *sorted(f"{prints[item]}.{place}" for item, place in where)]))
                  for name, where in uses.items()}
     return label
+
+
+def _check_renaming(lines: list[str], canonical: dict[str, str], texts: list[str]) -> None:
+    """Raise unless `texts` is the module's lines as read, in their order, under this one-for-one renaming.
+
+    This check cuts the words itself, at every space, and uses nothing of Item: one mistake cannot hide in both.
+    No string holds a replaced name, so none may be left as a word, and every canonical name put back must give
+    the lines that were read.
+    """
+    original = {new: name for name, new in canonical.items()}
+    if len(original) != len(canonical):
+        raise ValueError("two internal names have one canonical name")
+    put_back = []
+    for line in (line for text in texts for line in text.split("\n")):
+        words = line.split(" ")
+        left = [word for word in words if word in canonical]
+        if left:
+            raise ValueError(f"a use of {left[0]} was not replaced")
+        put_back.append(" ".join(original.get(word, word) for word in words))
+    if put_back != lines:
+        raise ValueError("the output is not the input under other names")
 
 
 def _rename_module(lines: list[str]) -> list[str] | None:
@@ -145,7 +203,9 @@ def _rename_module(lines: list[str]) -> list[str] | None:
     if len(set(label.values())) < len(names):
         return None
     canonical = {name: f"{_CANONICAL}{number}" for number, name in enumerate(sorted(names, key=label.__getitem__))}
-    return sorted(item.with_names(canonical.__getitem__) for item in items)
+    texts = [item.with_names(canonical.__getitem__) for item in items]
+    _check_renaming(lines, canonical, texts)
+    return sorted(texts)
 
 
 def rename(text: str) -> str | None:

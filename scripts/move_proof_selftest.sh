@@ -223,6 +223,12 @@ canonical_arms() {
   local merge_wires='/^  wire width 4 \$149$/d; s/\$149$/$119/'
   local swap_leaves='s/^(    connect \\i) \$119$/\1 LEAF/; s/^(    connect \\i) \$109y$/\1 $119/; s/LEAF/$109y/'
   local twins='s/^  connect \\y \\m$/&\n  wire $1009\n  wire $1019\n  cell $not $1029\n    connect \\Y $1009\n    connect \\A \\we\n  end\n  cell $not $1039\n    connect \\Y $1019\n    connect \\A \\we\n  end/'
+  # A declared name with a double quote, which starts a string only as the first character of a word.
+  local quotes='s/ \\m( |$)/ \\m"\1/; s/ \\we( |$)/ \\we"\1/; s/ \\n( |$)/ \\n"\1/'
+  local inner_port='s/^  wire \$5$/  wire input 7 $1009/'
+  # One instance quotes the name of the internal wire $5; one cell reads two wires only their places tell apart.
+  local quoting='s/^  attribute \\hdlname "u_n"$/  attribute \\hdlname "u_n $5"/'
+  local by_place="$twins"'; s/^  wire \$5$/&\n  wire $1059\n  cell $sub $1049\n    connect \\Y $1059\n    connect \\B $1019\n    connect \\A $1009\n  end/'
   # Memories with names of the reader's own, of 4 and 8 words; then the sizes exchanged.
   local own_memories='/^  attribute \\hdlname "r[ao]m"$/d; s/^  memory width 4 size 4 \\rom$/  memory width 4 size 8 $rom/; s/^(  memory .*) \\ram$/\1 $ram/; s/"\\\\(ram|rom)"/"$\1"/'
   local swap_sizes='s/^  memory width 4 size 4 /  memory width 4 size EIGHT /; s/^  memory width 4 size 8 /  memory width 4 size 4 /; s/EIGHT/8/'
@@ -239,12 +245,34 @@ canonical_arms() {
   canonical_arm "a changed attribute: differs" differs 's/^  attribute \\hdlname "u_n"$/  attribute \\hdlname "u_o"/'
   canonical_arm "two memories with internal names, their sizes exchanged: differs" differs "$swap_sizes" "$own_memories"
   canonical_arm "two cells nothing tells apart: tied, so the instance counts as changed" tied '' "$twins"
+  canonical_arm "a renumbered netlist with double quotes in its names is the same" same '' "$quotes"
+  canonical_arm "the same with two internal wires exchanged: differs" differs "$swap_wires" "$quotes"
+  canonical_arm "a port with an internal name, which another module may use, is an error" \
+    "exit 1: ValueError: a port with an internal name, .*" '' "$inner_port"
+  canonical_arm "a cell's port with an internal name, which its module may rename, is an error" \
+    "exit 1: ValueError: a cell's port with an internal name, .*" 's/^    connect \\i \$119$/    connect $1009 $119/'
+  canonical_arm "a name with the canonical prefix, on a memory no cell uses, is an error" \
+    "exit 1: ValueError: the netlist already uses .*" 's/^  connect \\y \\m$/&\n  memory width 4 size 4 $canonical$0/'
+  canonical_arm "a wire renumbered but not the string that quotes it: differs" differs 's/"u_n \$59"/"u_n $5"/' "$quoting"
+  canonical_arm "two wires only their places in one cell tell apart: the same" same '' "$by_place"
+  canonical_arm "another value of the writer's name counter: the same" same 's/^autoidx 7$/autoidx 8/' '1s/^/autoidx 7\n/'
+  canonical_arm "a string that does not end is an error" "exit 1: ValueError: not words and spaces: .*" \
+    's/^  attribute \\hdlname "u_n"$/  attribute \\hdlname "u_n/'
   canonical_arm "a line the script does not know is an error, never skipped" "exit 1: ValueError: not a line of a module: .*" \
     's/^  connect \\y \\m$/&\n  latch \\n/'
   canonical_arm "without the tie rule two cells nothing tells apart get names by chance" 'same|differs' '' "$twins" \
     's/^    if len\(set\(label.values\(\)\)\) < len\(names\):$/    if False:/'
-  canonical_arm "with every name replaced by one, two exchanged wires are the same" same "$swap_wires" '' \
+  canonical_arm "with every name replaced by one and no check, two exchanged wires are the same" same "$swap_wires" '' \
+    's/\{_CANONICAL\}\{number\}/{_CANONICAL}/; /^    _check_renaming\(/d'
+  canonical_arm "with a quoted name replaced too, the wire renumbered but not the string is the same" same \
+    's/"u_n \$59"/"u_n $5"/' "$quoting" 's/return names - quoted$/return names/'
+  canonical_arm "a module that needs more rounds than the bound ends as a tie" tied '' '' 's/^_MAX_ROUNDS = .*$/_MAX_ROUNDS = 0/'
+  canonical_arm "the check refuses every name replaced by one" "exit 1: ValueError: two internal names have one .*" '' '' \
     's/\{_CANONICAL\}\{number\}/{_CANONICAL}/'
+  canonical_arm "the check refuses a use that was not replaced" "exit 1: ValueError: a use of .* was not replaced" '' '' \
+    's/^(    texts = \[item.with_names\()canonical.__getitem__/\1lambda name: name if canonical[name][-2:] == "$0" else canonical[name]/'
+  canonical_arm "the check refuses an item left out" "exit 1: ValueError: the output is not the input under other names" '' '' \
+    's/^(    texts = .*) for item in items\]$/\1 for item in items[1:]]/'
   canonical_arm "with internal memory names replaced too, two exchanged sizes are the same" same "$swap_sizes" "$own_memories" \
     's/startswith\(\("  wire ", "  cell "\)\)/startswith(("  wire ", "  cell ", "  memory "))/; s/return names - quoted$/return names/'
 }
