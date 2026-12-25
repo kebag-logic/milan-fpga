@@ -87,16 +87,18 @@ from the package is a change for a pull request that is not a move.
 | `AMAP_IN_KEYS_C` (map face) | the width of the input map store, `amap_in_store_r`, which the map edits write by the same key | a key past the store reads no mapping, or another key's |
 | `AMAP_OUT_KEYS_C`, `AMAP_OUT_KEY_W_C` (map face) | the owner stores (`amap_out_owner_v_r`, `amap_out_owner_r`, `amap_out_cluster_r`), one entry per capture key, and eight channels per stream | the walk stops before the last streams, or an entry names another stream |
 | `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C`, `ADP_DMAP_OUT_PCLS_C` (map face) | the stream port descriptors, from the same generated header, and the map edits' range check | a controller reads a cluster the port does not have, or cannot remove a mapping it reads |
-| `ADP_DMAP_IN_PAGE_C`, `AMAP_OUT_KEYS_C` (map face) | `AMAP_WALK_W_C`, sized from the capture keys alone: a page may not be longer than them. Eight keys per stream and a page of 8 at most keep it so | a longer page's cursor wraps, and the walk of an input port never ends |
+| `ADP_DMAP_IN_PAGE_C`, `AMAP_OUT_KEYS_C` (map face) | `AMAP_WALK_W_C`, sized from the capture keys alone: a page may not be longer than them, and a longer one does not elaborate. Eight keys per stream and a page of 8 at most keep it so | without the guard, a longer page's cursor wraps, and the walk of an input port never ends |
 
 ## Validation
 
-- **Elaboration.** A missing parameter does not elaborate: none has a default. Two relations have a guard in each
-  face, a named `gen_guard_*` block whose `$error` stops Verilator, Yosys and Vivado:
-  - `gen_guard_sink_rows`: `ACMP_SINKS_C` is `N_STREAMS` or `N_STREAMS + 1`.
-  - `gen_guard_crf_index`: `CRF_SNK_IDX_C` is `N_STREAMS` with a CRF input, else 0.
+- **Elaboration.** A missing parameter does not elaborate: none has a default. Four relations have a guard,
+  a named `gen_guard_*` block whose `$error` stops Verilator, Yosys and Vivado:
+  - `gen_guard_sink_rows` (counter and stream faces): `ACMP_SINKS_C` is `N_STREAMS` or `N_STREAMS + 1`.
+  - `gen_guard_crf_index` (counter and stream faces): `CRF_SNK_IDX_C` is `N_STREAMS` with a CRF input, else 0.
+  - `gen_guard_page_walk` (map face): `ADP_DMAP_IN_PAGE_C` is not above `AMAP_OUT_KEYS_C`.
+  - `gen_guard_key_width` (map face): `AMAP_OUT_KEY_W_C` bits count every one of the `AMAP_OUT_KEYS_C` keys.
 
-  `milan_datapath` gives both faces the numbers it derives `PP_CTR_SIN_N_C` from, so the first guard holds the
+  `milan_datapath` gives the first two faces the numbers it derives `PP_CTR_SIN_N_C` from, so the first guard holds the
   arbiter's rows too. `make refusals` in each face's bench builds a shape each guard must refuse.
 - **Lint.** A pulse vector of another width elaborates, with a `WIDTHEXPAND` or `WIDTHTRUNC` warning at the
   instance. `scripts/lint_rtl.py --check` counts it against `hdl/milan`'s ratchet and fails, and every bench built
@@ -106,6 +108,6 @@ from the package is a change for a pull request that is not a move.
   `tb/verilator/stream_query` runs five shapes of the stream face against its own, with 29;
   `tb/verilator/map_query` runs four shapes of the map face against its own, with 29; `milan_dp` reads the offer
   and the answers at the datapath's level.
-- **UNCHECKED.** An entity with exactly one listener fewer than talkers and a CRF input passes both guards: its sink
+- **UNCHECKED.** An entity with exactly one listener fewer than talkers and a CRF input passes the first two guards: its sink
   count equals `N_STREAMS`, as a shape without a CRF input has it. The other pairings above, those with a store, a
   header table or another module's contexts, have no guard; the datapath benches check them, at the shipped shapes.

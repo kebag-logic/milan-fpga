@@ -67,8 +67,10 @@ VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) \
 
 CPP = sim_main.cpp
 
-.PHONY: all build run run-arty4x4 run-ax1x1 run-pages mutants clean
-all: run run-arty4x4 run-ax1x1 run-pages mutants
+include ../../common/refusal.mk
+
+.PHONY: all build run run-arty4x4 run-ax1x1 run-pages refusals refuse-page mutants clean
+all: run run-arty4x4 run-ax1x1 run-pages refusals mutants
 
 build:
 	$(VERILATOR) $(VFLAGS) $(SHAPE_G) --Mdir $(MDIR) lint_waivers.vlt $(MAPQ_SRC) tb_map_query.sv $(CPP) \
@@ -89,8 +91,19 @@ run-pages:
 	$(MAKE) --no-print-directory run MDIR=obj_pages STREAMS_N=2 PAGE_N=4 KEYS_N=24 \
 	  IN_PORTS_N=3 IN_CL_N=11 IN_STEP_N=3 IN_MASK_N=5 OUT_PORTS_N=3 OUT_CL_N=5 OUT_STEP_N=3 OUT_MASK_N=5
 
+# The shapes the guards refuse. One stream has 8 capture keys, which size the
+# walk's cursors, and an input page of 9 clusters would wrap them. And 64 keys
+# need 6 bits, of which the wrapper leaves one off.
+refusals:
+	$(MAKE) --no-print-directory refuse-page STREAMS_N=1 PAGE_N=9 KEYS_N=9
+	$(call refuse,key-width,$(TOP),$(SHAPE_G) -GKEY_W_SHORT_P=1 lint_waivers.vlt $(MAPQ_SRC) tb_map_query.sv,AMAP_OUT_KEY_W_C=5 bits cannot name each of the 64 capture keys)
+	@echo "== map_query elaboration refusals: checks: 2   failures: 0 =="
+
+refuse-page:
+	$(call refuse,page-walk,$(TOP),$(SHAPE_G) lint_waivers.vlt $(MAPQ_SRC) tb_map_query.sv,ADP_DMAP_IN_PAGE_C=9 is longer than AMAP_OUT_KEYS_C (8))
+
 mutants:
 	python3 mutants.py --jobs $(MUTANT_JOBS)
 
 clean:
-	rm -rf obj_dir obj_arty4x4 obj_ax1x1 obj_pages
+	rm -rf obj_dir obj_arty4x4 obj_ax1x1 obj_pages obj_refusals

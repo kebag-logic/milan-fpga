@@ -22,7 +22,8 @@ module tb_map_query #(
   parameter int IN_CL_P            = 1,
   parameter int IN_STEP_P          = 0,
   parameter int OUT_CL_P           = 9,
-  parameter int OUT_STEP_P         = 0
+  parameter int OUT_STEP_P         = 0,
+  parameter int KEY_W_SHORT_P      = 0   // bits left off the key width: a refused shape alone sets it
 ) (
   input  wire                           axis_clk,
   input  wire                           axis_resetn,
@@ -76,7 +77,7 @@ module tb_map_query #(
       .AMAP_IN_KEYS_C         (AMAP_IN_KEYS_C),
       .AMAP_OUT_PORTS_C       (AMAP_OUT_PORTS_C),
       .AMAP_OUT_KEYS_C        (AMAP_OUT_KEYS_C),
-      .AMAP_OUT_KEY_W_C       ($clog2(AMAP_OUT_KEYS_C)),
+      .AMAP_OUT_KEY_W_C       ($clog2(AMAP_OUT_KEYS_C) - KEY_W_SHORT_P),
       .DESC_STREAM_PORT_IN_C  (16'h000E),
       .DESC_STREAM_PORT_OUT_C (16'h000F),
       .ADP_DMAP_IN_PAGE_C     (ADP_DMAP_IN_PAGE_C),

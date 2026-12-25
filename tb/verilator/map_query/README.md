@@ -34,6 +34,7 @@ independent literals.
 | `make run-arty4x4` | 4 | 4 | 4 | 4, all static | 32 | the Arty 4x4 shape: no output port answers |
 | `make run-ax1x1` | 1 | 8 | 8 | 1 | 8 | the AX7101 1x1 TDM8 shape: an input and an output walk of one length |
 | `make run-pages` | 3, the middle one static | 11, 8 and 5 | 4 | 3, the middle one static | 16 | no shipped shape has it: ports of several pages and of unequal size, where a page, a port's own geometry and a static port each show |
+| `make refusals` | 8 | 1 | 9, then 1 | 8 | 8, then 64 | two shapes the elaboration guards must refuse: a page longer than the capture keys that size the walk's cursors, and a key width one bit short |
 
 The reference model in `sim_main.cpp` is written from the face's contract, not from its RTL:
 
@@ -114,8 +115,8 @@ The first four plant the same defects as the `[AMAP]` arms of the seam bench
 - **A case:** a member function of the bench class in `sim_main.cpp`, called from `execute()`, with its own check
   labels. The reference comparison covers it with no extra code.
 - **A shape:** a `run-<name>` target in the `Makefile` with its ports, clusters, masks, page and keys, added to `all`
-  and to `clean`. `KEYS_N` is the input ports' clusters together, and `*_STEP_N` makes each port that many clusters
-  smaller than the one before. The harness refuses a sum that does not match at compile time.
+  and to `clean`. `KEYS_N` is the input ports' clusters together, and a step makes each port that many clusters
+  smaller (`IN_STEP_N`) or larger (`OUT_STEP_N`) than the one before. The harness refuses a sum that does not match at compile time.
 - **A mutant:** a row of `MUTATIONS` in `mutants.py`: its name, the module text to replace, which must occur exactly
   once, the replacement, the check label it must break, and the leg's variables (`{}` for the default).
 

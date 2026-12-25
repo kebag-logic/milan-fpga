@@ -23,18 +23,21 @@
 // map restore holds the maps (amr_rs_hold_r).
 // Stores, owned here only: the request copy, the walk's two cursors, the
 // slot registers between its two stages, the record count, the record kept,
-// the answer and the serve flag. The three stores the walk reads stay in the
+// the answer and the serve flag. The stores the walk reads stay in the
 // datapath, which writes them: the input map (amap_in_store_r) and, per
 // capture key, the owner port and cluster (amap_out_owner_v_r,
-// amap_out_owner_r, amap_out_cluster_r) and the source word (cmap_flat_w),
-// which the walk registers and no answer reads.
+// amap_out_owner_r, amap_out_cluster_r). The walk also registers each key's
+// source word (cmap_flat_w, KL_chan_map_capture's), which no answer reads.
 //
 // The parameters are the top's numbers and the ports the top's nets, each
 // under the top's name, so the moved text reads unchanged. The AMAP_ numbers
 // are the ports and keys of each direction, the DESC_ constants their
 // descriptor types, and the ADP_ numbers the shape header's geometry. None
 // has a default, so an instance must name every one. The map edits
-// (ADD/REMOVE_AUDIO_MAPPINGS) stay in the datapath. The page is
+// (ADD/REMOVE_AUDIO_MAPPINGS) stay in the datapath. The comments below the
+// guards are the datapath's words, moved with the code: "above" and "the
+// banner" mean milan_datapath, "the counters face" KL_counter_query, and
+// their clock counts an older walk (Latency, here, is right). The page is
 // doc/KL_map_query.md.
 module KL_map_query #(
   parameter int          AMAP_IN_PORTS_C,
@@ -75,6 +78,19 @@ module KL_map_query #(
   //! the map restore holds the maps, and so every answer
   input  wire                           amr_rs_hold_r
 );
+  //! ELABORATION GUARDS, before the moved text. The walk's cursors are sized
+  //! from the capture keys, and an input page walks them too: a longer page
+  //! would wrap them, and the wait of an input request would never end. A key
+  //! width that cannot count the keys would read another key's owner bit.
+  if (ADP_DMAP_IN_PAGE_C > AMAP_OUT_KEYS_C) begin : gen_guard_page_walk
+    $error("KL_map_query: ADP_DMAP_IN_PAGE_C=%0d is longer than AMAP_OUT_KEYS_C (%0d), which sizes the walk's cursors: the walk of an input page would not end.",
+           ADP_DMAP_IN_PAGE_C, AMAP_OUT_KEYS_C);
+  end
+  if (AMAP_OUT_KEY_W_C < 1 || (AMAP_OUT_KEYS_C - 1) >> AMAP_OUT_KEY_W_C != 0) begin : gen_guard_key_width
+    $error("KL_map_query: AMAP_OUT_KEY_W_C=%0d bits cannot name each of the %0d capture keys, so an output port would read another key's owner.",
+           AMAP_OUT_KEY_W_C, AMAP_OUT_KEYS_C);
+  end
+
   localparam int AMAP_PAGE_C     = ADP_DMAP_IN_PAGE_C;
   //! WHICH OBJECT WE ARE ALLOWED TO ANSWER FOR - the counters-face rule
   //! restated: a port or page this fabric has no context for answers an
