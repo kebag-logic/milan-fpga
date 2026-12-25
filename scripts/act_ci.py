@@ -101,6 +101,12 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
 REQUIRED_ACT_BUILD = "0.2.89+milan-ci11"
+#: The SHA-256 of the static executable scripts/build_ci_act.py builds as
+#: REQUIRED_ACT_BUILD. The version text alone proves nothing about the bytes:
+#: any build can print it through `-X main.version`. So the executable about to
+#: run is hashed first and any other bytes are refused before it is invoked.
+#: The trusted base's copy of this constant is the anchor.
+REQUIRED_ACT_SHA256 = "91e9c249a1e09c81e9c63516cac2fc291403216cb35435351ce70dfcecdca4cf"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
@@ -1149,6 +1155,15 @@ def require_supported_act_build(text: str) -> None:
         raise Refusal(f"act is not the pinned dispatcher {REQUIRED_ACT_BUILD}, which carries atomic "
                       "fail-fast admission and the shared .gitignore fix; build scripts/build_ci_act.py's "
                       "pinned dispatcher")
+
+
+def require_pinned_act_binary(path: str, expected: str | None = None) -> None:
+    """Refuse an act executable whose bytes are not the pinned build; it has not been run yet."""
+    expected = REQUIRED_ACT_SHA256 if expected is None else expected
+    digest = hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+    if digest != expected:
+        raise Refusal(f"act executable {path} has SHA-256 {digest}, not the pinned {REQUIRED_ACT_BUILD} "
+                      f"build's {expected}; build scripts/build_ci_act.py's pinned dispatcher")
 
 
 def resolve_act_binary(value: str) -> str:
@@ -2319,7 +2334,9 @@ def materialize_workflow_actions(
     `actions-cache@v4`; `__dirname` undefined in a truncated
     `dist/restore/index.js`). So the runner performs every clone itself,
     one at a time, and launches act with `--action-offline-mode` so no job
-    fetches or checks out again. The audited set is re-checked here rather
+    fetches again. Each job still force-checks-out and hard-resets the
+    populated clone to the same ref, which restores tracked files such as
+    `.gitignore`. The audited set is re-checked here rather
     than inherited from the sandbox scan's position in the sequence: this
     is the step that puts candidate-named repositories on the network.
     """
@@ -5428,7 +5445,8 @@ def require_runtime(
     layout: RunLayout,
     env: Mapping[str, str],
 ) -> list[str]:
-    """The act prefix once the audited act version and a reachable Docker daemon are proven."""
+    """The act prefix once the pinned act bytes, its version and a reachable Docker daemon are proven."""
+    require_pinned_act_binary(act_binary)
     version_text = capture(
         [act_binary, "--version"],
         cwd=layout.invocation,
@@ -12268,6 +12286,27 @@ def selftest_job_volume_leftovers(
     )
 
 
+def selftest_act_binary_pin(tally: SelftestTally) -> None:
+    """Arms: an executable printing the pinned version text with other bytes is refused unrun."""
+    check = tally.check
+    with temporary_run_directory(False) as root:
+        layout = make_layout(root, boundary_selftest_pull_request())
+        marker = root / "forged-act-ran"
+        forged = root / "forged-act"
+        forged.write_text(f"#!/bin/sh\n: > '{marker}'\necho 'act version {REQUIRED_ACT_BUILD}'\n",
+                          encoding="utf-8")
+        forged.chmod(0o700)
+        tally.refused("an executable with the pinned version text but other bytes is refused",
+                      lambda: require_runtime(str(forged), False, layout, {"PATH": SAFE_PATH}))
+        check("the refused executable was never invoked", not marker.exists())
+        tally.refused("a mismatched digest is refused without a runtime",
+                      lambda: require_pinned_act_binary(str(forged)))
+        require_pinned_act_binary(str(forged), hashlib.sha256(forged.read_bytes()).hexdigest())
+        check("an executable whose bytes match the pinned digest is accepted", True)
+        require_supported_act_build(f"act version {REQUIRED_ACT_BUILD}\n")
+        check("the version text the refused executable prints satisfies the label pin alone", True)
+
+
 def selftest_act_version(tally: SelftestTally) -> None:
     """Arms: only the audited act version is accepted."""
     check = tally.check
@@ -12284,6 +12323,7 @@ def selftest_act_version(tally: SelftestTally) -> None:
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci1"))
     tally.refused("the build without the shared .gitignore fix cannot satisfy the runtime pin",
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci5"))
+    selftest_act_binary_pin(tally)
     check("the audited act version is accepted", True)
     refused(
         "an unaudited newer act version is refused",

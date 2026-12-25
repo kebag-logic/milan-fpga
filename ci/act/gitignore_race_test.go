@@ -59,16 +59,26 @@ func TestMilanGitIgnoreRemovalAbsent(t *testing.T) {
 	}
 }
 
-func TestMilanGitIgnoreRemovalOtherError(t *testing.T) {
-	directory := t.TempDir()
-	gitIgnore := filepath.Join(directory, ".gitignore")
-	if err := os.Mkdir(gitIgnore, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(gitIgnore, "keep"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := removeGitIgnore(context.Background(), directory); err == nil {
-		t.Fatal("a .gitignore that cannot be removed was reported as removed")
+// A directory named .gitignore is not the file the step removes. Removing it
+// with os.Remove would rmdir an empty one silently, so both an empty and a
+// non-empty directory must fail the step and survive it.
+func TestMilanGitIgnoreRemovalDirectory(t *testing.T) {
+	for _, entries := range []int{0, 1} {
+		directory := t.TempDir()
+		gitIgnore := filepath.Join(directory, ".gitignore")
+		if err := os.Mkdir(gitIgnore, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if entries > 0 {
+			if err := os.WriteFile(filepath.Join(gitIgnore, "keep"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := removeGitIgnore(context.Background(), directory); err == nil {
+			t.Errorf("a .gitignore directory with %d entries was reported as removed", entries)
+		}
+		if info, err := os.Lstat(gitIgnore); err != nil || !info.IsDir() {
+			t.Errorf("a .gitignore directory with %d entries did not survive (%v)", entries, err)
+		}
 	}
 }

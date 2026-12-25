@@ -1,13 +1,23 @@
 --- a/pkg/runner/action.go
 +++ b/pkg/runner/action.go
-@@ -229,15 +229,15 @@
+@@ -13,6 +13,7 @@
+ 	"regexp"
+ 	"runtime"
+ 	"strings"
++	"syscall"
+ 
+ 	"github.com/kballard/go-shellquote"
+ 
+@@ -229,15 +230,17 @@
  // files in .gitignore are not copied in a Docker container
  // this causes issues with actions that ignore other important resources
  // such as `node_modules` for example
 +//
 +// Parallel jobs that use one remote action share its directory and remove the
-+// same file at once, so the file is removed without a prior existence check
-+// and a file another job already removed counts as removed.
++// same file at once, so the file is unlinked without a prior existence check
++// and a file another job already removed counts as removed. It is unlinked,
++// not removed with os.Remove, which would rmdir an empty directory of that
++// name: a directory, or any other error, still fails the step.
  func removeGitIgnore(ctx context.Context, directory string) error {
  	gitIgnorePath := path.Join(directory, ".gitignore")
 -	if _, err := os.Stat(gitIgnorePath); err == nil {
@@ -18,8 +28,8 @@
 -			return err
 -		}
 +	common.Logger(ctx).Debugf("Removing %s before docker cp", gitIgnorePath)
-+	if err := os.Remove(gitIgnorePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-+		return err
++	if err := syscall.Unlink(gitIgnorePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
++		return &fs.PathError{Op: "unlink", Path: gitIgnorePath, Err: err}
  	}
  	return nil
  }

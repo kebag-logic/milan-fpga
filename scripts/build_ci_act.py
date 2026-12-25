@@ -4,8 +4,12 @@
 """Build the pinned local dispatcher with atomic fail-fast job admission.
 
 All downloads, compiler caches and binaries stay beneath the supplied scratch
-directory. Existing upstream tests are unchanged. The patch adds a separate
-dispatcher and selects it only for workflow job scheduling.
+directory. Existing upstream tests are unchanged. Two patches apply in order:
+fail-fast.patch adds a separate dispatcher and selects it only for workflow job
+scheduling, and gitignore-race.patch makes parallel jobs that share one remote
+action's directory tolerate each other's removal of its .gitignore. The binary
+is built without cgo, and its SHA-256 is pinned as act_ci.py's
+REQUIRED_ACT_SHA256.
 """
 
 from __future__ import annotations
@@ -90,23 +94,31 @@ def build(directory: Path) -> dict:
     shutil.copyfile(dependency_controls, source / "pkg/common/milan_dependency_executor_test.go")
     environment = dict(os.environ, GOCACHE=str(directory / "cache"), GOPATH=str(directory / "modules"),
                        GOTOOLCHAIN="local", GOMAXPROCS="4", TMPDIR=str(directory))
+    # The race-enabled controls need cgo; the dispatcher itself is built without it, so the
+    # binary is static and its digest does not depend on the build host's C toolchain.
+    static = dict(environment, CGO_ENABLED="0")
     commands = (
-        ["test", "-p", "4", "-race", "./pkg/common", "-run",
-         "Test(Bounded|CancelledParent|CPU|Dependency)", "-count=20"],
-        ["test", "-p", "4", "./pkg/common"],
-        ["test", "-p", "4", "-race", "./pkg/runner", "-run", "TestMilanGitIgnore", "-count=20"],
-        ["build", "-p", "4", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=" + VERSION,
-         "-o", str(directory / "act"), "main.go"],
+        (environment, ["test", "-p", "4", "-race", "./pkg/common", "-run",
+                       "Test(Bounded|CancelledParent|CPU|Dependency)", "-count=20"]),
+        (environment, ["test", "-p", "4", "./pkg/common"]),
+        (environment, ["test", "-p", "4", "-race", "./pkg/runner", "-run", "TestMilanGitIgnore", "-count=20"]),
+        (static, ["build", "-p", "4", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=" + VERSION,
+                  "-o", str(directory / "act"), "main.go"]),
     )
-    for command in commands:
-        subprocess.run([str(go), *command], cwd=source, env=environment, check=True)
+    for command_environment, command in commands:
+        subprocess.run([str(go), *command], cwd=source, env=command_environment, check=True)
+    toolchain = subprocess.check_output([str(go), "version"], env=static, text=True).strip()
+    build_settings = subprocess.check_output([str(go), "version", "-m", str(directory / "act")],
+                                             env=static, text=True)
+    if "\tbuild\tCGO_ENABLED=0\n" not in build_settings:
+        raise ValueError("the dispatcher was not built with CGO_ENABLED=0")
     version = subprocess.check_output([str(directory / "act"), "--version"], text=True).strip()
     if version != "act version " + VERSION:
         raise ValueError("built dispatcher version differs")
     if bound != {name: digest(path) for name, path in inputs.items()}:
         raise ValueError("dispatcher source or recipe changed during the build")
     return {"version": VERSION, "source_commit": ACT_COMMIT, "source_sha256": ACT_SHA256,
-            "compiler_sha256": GO_SHA256, **bound,
+            "compiler_sha256": GO_SHA256, "toolchain": toolchain, "cgo_enabled": "0", **bound,
             "binary_sha256": digest(directory / "act"), "binary_bytes": (directory / "act").stat().st_size}
 
 
