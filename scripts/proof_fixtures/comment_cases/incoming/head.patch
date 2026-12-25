@@ -1,0 +1,9 @@
+diff --git a/tb/part.svh b/tb/part.svh
+index be70e0b..9c9c0e9 100644
+--- a/tb/part.svh
++++ b/tb/part.svh
+@@ -1,3 +1,3 @@
+ `ifdef OFFSET
+-initial $display("%d", 5 `OFFSET);
++initial $display("%d", 5 );
+ `endif
