@@ -4521,6 +4521,9 @@ class PpShadowHarness {
         0xFFFFFFFFu, 0x5599AA66u, 0x04000000u, 0x0C400080u,
         0x00000000u, 0x0C000180u, 0x000000F0u, 0x04000000u};
 
+    //! The processor raises its request once the response has left it, and the
+    //! control frame FIFO and the gasket's gap (#1115) can still hold the
+    //! response then: it is waited for at the port until the PHY hold.
     std::vector<uint8_t> reboot_command(uint16_t index, uint16_t seq) {
         uint8_t frame[96];
         uint8_t pl[4];
@@ -4529,7 +4532,7 @@ class PpShadowHarness {
         const size_t at = tx_frames.size();
         const size_t n = build_aecp(frame, 0, TEST_EID, 0x002A, seq, pl, sizeof pl);
         inject_rx(frame, n, 400);
-        for (int i = 0; i < 400 && !rb.req_seen; ++i) {
+        for (int i = 0; i < 400 && !rb.hold_seen; ++i) {
             run_idle(64);
             for (size_t k = at; k < tx_frames.size(); ++k)
                 if (classify(tx_frames[k]) == FR_AECP && tx_frames[k].bytes.size() >= 38
@@ -4815,7 +4818,7 @@ class PpShadowHarness {
                "bound (%llu, %llu]\n", static_cast<unsigned long long>(waited),
                static_cast<unsigned long long>(RB_EGRESS_MS * PP_MS_CYCLES),
                static_cast<unsigned long long>((RB_EGRESS_MS + 1) * PP_MS_CYCLES + 4));
-        ck_true("RB dead transmit clock: ...more than the 28 ms egress bound after the request",
+        ck_true("RB dead transmit clock: ...more than the 48 ms egress bound after the request",
                 rb.hold_seen && waited > RB_EGRESS_MS * PP_MS_CYCLES, "the bound");
         ck_true("RB dead transmit clock: ...and at most one tick and four clocks more",
                 rb.hold_seen && waited <= (RB_EGRESS_MS + 1) * PP_MS_CYCLES + 4, "the bound");
