@@ -198,8 +198,9 @@ uint8_t mbx_rx_next_byte(unsigned ch, unsigned at);
 // Write one frame as a TX record of channel ch and commit it (TX_HEAD).
 // FULL when the ring lacks the room now; BAD for a length outside 14 to the
 // channel's max_frame_bytes or an unknown interface, and for a frame the
-// record mover failed to move. Frames leave in the order they were
-// committed, across every channel.
+// record mover failed to move. An SRP frame leaves first at each record
+// boundary; the other channels' frames leave in the order they were
+// committed, across those channels.
 enum mbx_status mbx_tx_send(unsigned ch, unsigned interface, const uint8_t *frame, uint16_t len);
 // mbx_tx_send in two halves (#665: a notice to every recipient): mbx_tx_begin
 // commits the record before it and starts this one, and mbx_tx_commit, or the
