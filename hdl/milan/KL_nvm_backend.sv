@@ -143,7 +143,7 @@ module KL_nvm_backend #(
     //! the capture hold bound: the longest a mutating producer request is
     //! deferred by ONE capture, in milliseconds (snapshot-ownership section 5)
     parameter int unsigned T_HOLD_MS_P    = 50,
-    //! the starved-write bound: how long the byte pump waits for an
+    //! the starved-write bound (#1154): how long the byte pump waits for an
     //! initiator's next WRITE byte, the memory owing it nothing, before it
     //! ends the write with err, in milliseconds. An initiator that abandons
     //! a write mid-record (the map writer's expiry, the processor port's
