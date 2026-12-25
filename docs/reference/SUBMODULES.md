@@ -21,7 +21,7 @@ Dirty submodules invalidate local evidence.
 | Path | Pin | Purpose | Root integration |
 |---|---|---|---|
 | `external` | `efeb541ae5fe1e078332d8462dca2fc2d9cb8db5` | Historical Ethernet MAC RTL | No active product consumer |
-| `gptp-processor` | `da2c41465f1672bcb6106d5a673bd1559af3f4b7` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
+| `gptp-processor` | `20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
 | `protocol-processor` | `801ef2283ec793e35a2590fc6593c90313a64041` | ADP, ACMP, AECP, and SRP | `KL_pp_shadow.sv` |
 | `third_party/lwSRP` | `e27b34c9231abaa862bdb73f807238b330aa4c51` | Bare-metal MRP, MSRP and MVRP | `sw/firmware/ctrl/srp/srp_mbx.c` |
 | `third_party/tsn-c-stack` | `5a07d9b7d87298f04b15aa28f0304ec88b0aef81` | Portable ADP, ACMP and MAAP cores | `sw/firmware/ctrl` mailbox adapters |
@@ -1275,6 +1275,38 @@ Its cut shortens ACMP's completion of each sink.
 
 It adds margin under the [8x8/1if load ceiling](https://github.com/kebag-logic/milan-fpga/issues/977#issuecomment-7213594113).
 
+Issue #1105 moves the gPTP gitlink to `20a12f58`.
+
+It fast-forwards `da2c4146` on the donor's `main`.
+
+`20a12f58` merges PRs #121, #123 and #124 for [FPGA-gPTP #120](https://github.com/Mister-M-alt/FPGA-gPTP/issues/120).
+
+PR #124 keeps the donor within this repository's docs gates.
+
+PR #119 adds a development note to the donor's README.
+
+The processor stays at `801ef228`.
+
+| gPTP issue | Merged PR | Parent-visible result |
+|---|---|---|
+| #120, a link delay below -150 ns clears asCapable | [#121](https://github.com/Mister-M-alt/FPGA-gPTP/pull/121), [#123](https://github.com/Mister-M-alt/FPGA-gPTP/pull/123) and [#124](https://github.com/Mister-M-alt/FPGA-gPTP/pull/124) | A computed link delay below -150 ns is a bad exchange: asCapable clears at that exchange, its Follow_Up is not used, and two good exchanges requalify the port. Milan v1.2 4.2.6.2.7 requires -80 to 0 ns to keep asCapable, so the lower bound leaves 70 ns of margin. It supersedes #109's rule that a negative delay of any magnitude is good. The engine's word stays floored at -800 ns, and the public bank still reads 0 |
+
+Only `gptp-processor/hdl/ucode/gen_gptp_ucode.py` changes in `hdl/`.
+
+Its verdict gains a four-word lower test.
+
+No engine port or parameter changes.
+
+No top-level port, parameter or register changes.
+
+The generator's options are unchanged, so the builder is too.
+
+`gptp_ucode.hex` changes; its new ledger row matches the donor's image.
+
+`gptp_plane` phase 6 grades -150 ns kept and -151 ns cleared.
+
+`gptp_shadow` phase 22 and the `milan_dp` leg grade the public faces.
+
 ## Initialize safely
 
 Firmware and root gates use these five submodules.
@@ -1380,10 +1412,10 @@ The parent carries it to the CRF servo (#545).
 
 Window overlap preserves lock until measured correction completes.
 
-- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/MANAGER.md)
-- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/INTEGRATION.md)
-- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/HDL_DEVELOPER.md)
-- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/da2c41465f1672bcb6106d5a673bd1559af3f4b7/docs/TEST_DEVELOPER.md)
+- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/MANAGER.md)
+- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/INTEGRATION.md)
+- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/HDL_DEVELOPER.md)
+- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/TEST_DEVELOPER.md)
 
 Processor PR 156 resolves both former RX-interface contradictions.
 
