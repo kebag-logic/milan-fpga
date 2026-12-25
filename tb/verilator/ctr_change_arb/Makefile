@@ -5,8 +5,11 @@
 # milan_datapath, at its own ports against a reference model.
 #   make             - build and run every leg, then every planted mutant
 #   make run         - the default leg alone
-#   make run-1x1     - 1 STREAM_INPUT and 1 STREAM_OUTPUT, no CRF rows: 4 sources
-#   make run-crf1x1  - 2 and 2, the 1x1 shape with its CRF rows: 6 sources
+#   make run-no-crf  - 1 STREAM_INPUT and 1 STREAM_OUTPUT, no CRF rows: 4
+#                      sources. No shipped shape has it; it is the smallest.
+#   make run-crf1x1  - 2 and 2, the AX7101 1x1 shape with its CRF rows: 6 sources
+#   make run-arty    - 2 and 1, the Arty shape (a CRF input, no CRF output):
+#                      the two counts differ, so a mix-up of them shows
 #   make run-pow2    - 3 and 3: 8 sources, a power of two, so the pointer
 #                      takes every value of its 3 bits
 #   make mutants     - the planted mutants alone (mutants.py)
@@ -39,8 +42,8 @@ VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) \
 
 CPP = sim_main.cpp
 
-.PHONY: all build run run-1x1 run-crf1x1 run-pow2 mutants clean
-all: run run-1x1 run-crf1x1 run-pow2 mutants
+.PHONY: all build run run-no-crf run-crf1x1 run-arty run-pow2 mutants clean
+all: run run-no-crf run-crf1x1 run-arty run-pow2 mutants
 
 build:
 	$(VERILATOR) $(VFLAGS) $(SHAPE_G) --Mdir $(MDIR) $(ARB_SRC) $(CPP) -o Vctr_change_arb_sim
@@ -48,11 +51,14 @@ build:
 run: build
 	$(abspath $(MDIR))/Vctr_change_arb_sim
 
-run-1x1:
-	$(MAKE) --no-print-directory run MDIR=obj_1x1 SIN_N=1 SRC_N=1
+run-no-crf:
+	$(MAKE) --no-print-directory run MDIR=obj_no_crf SIN_N=1 SRC_N=1
 
 run-crf1x1:
 	$(MAKE) --no-print-directory run MDIR=obj_crf1x1 SIN_N=2 SRC_N=2
+
+run-arty:
+	$(MAKE) --no-print-directory run MDIR=obj_arty SIN_N=2 SRC_N=1
 
 run-pow2:
 	$(MAKE) --no-print-directory run MDIR=obj_pow2 SIN_N=3 SRC_N=3
@@ -61,4 +67,4 @@ mutants:
 	python3 mutants.py
 
 clean:
-	rm -rf obj_dir obj_1x1 obj_crf1x1 obj_pow2
+	rm -rf obj_dir obj_no_crf obj_crf1x1 obj_arty obj_pow2

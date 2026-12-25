@@ -22,12 +22,14 @@
 //   A3  the first two sources pulsing on every clock starve no other source
 //   A4  a pulse while its source is pending, or on the clock its source is
 //       offered, adds no second offer
-//   A5  a reset clears every pending source
+//   A5  a reset clears every pending source, on the clock after they were
+//       all pulsed
 //   A6  with the pointer past the middle, a lone pulse below it is offered
 //       on the next clock: the pick wraps
 //   R1  random pulses and resets: every pulse is offered within N clocks
-//       of it, no source is offered without a pulse since its last offer,
-//       and none is left unoffered after N quiet clocks
+//       of it, graded on every clock and not only when the offer comes; no
+//       source is offered without a pulse since its last offer; and none is
+//       left unoffered after N quiet clocks
 //   R0  on every clock of every case, the offer equals the reference's
 //
 // N is the number of sources, PP_CTR_SIN_N_C + ACMP_SRC_C + 2. The shape
@@ -259,10 +261,10 @@ void ArbBench::absorption() {
     check_.dec("A4 a pulse on the clock its source is offered adds no second offer", first + after, 1);
 }
 
-//! A5: a reset with every source pending.
+//! A5: a reset on the clock after every source was pulsed, so every pending
+//! bit is still set when it comes, the first source's included.
 void ArbBench::reset_clears() {
     clock(kAll);
-    clock(0);
     reset();
     check_.dec("A5 a reset clears every pending source: nothing is offered after it", offers_in(2 * kN), 0);
 }
@@ -279,18 +281,58 @@ void ArbBench::wrap_below() {
     offers_in(2 * kN);
 }
 
+//! R1's bookkeeping, kept apart from the reference: the clock of each
+//! source's oldest pulse not yet offered, and the ways the contract breaks.
+class Deadlines {
+ public:
+    //! one clock: its pulses and what it offered. A pulse on the clock its
+    //! source is offered is absorbed, as the contract allows.
+    void clock(long now, uint32_t pulses, const Offer& got) {
+        const unsigned s = source_of(got);
+        if (got.valid && (s == kN || owed_[s] < 0)) ++spurious;
+        if (s < kN) {
+            owed_[s] = -1;
+            overdue_[s] = false;
+        }
+        for (unsigned p = 0; p < kN; ++p)
+            if ((pulses & bit(p)) && p != s && owed_[p] < 0) owed_[p] = now;
+        age(now);
+    }
+    //! a reset drops every pending pulse, so nothing is owed after it
+    void clear() {
+        std::fill(owed_.begin(), owed_.end(), -1);
+        std::fill(overdue_.begin(), overdue_.end(), false);
+    }
+    long left() const {
+        return std::count_if(owed_.begin(), owed_.end(), [](long o) { return o >= 0; });
+    }
+    long late = 0;       //! pulses still unoffered N clocks after them, each counted once
+    long spurious = 0;   //! offers with no pulse since the source's last offer
+
+ private:
+    //! after clock `now`, a source owed since N clocks ago can no longer be on time
+    void age(long now) {
+        for (unsigned p = 0; p < kN; ++p)
+            if (owed_[p] >= 0 && !overdue_[p] && now - owed_[p] >= static_cast<long>(kN)) {
+                overdue_[p] = true;
+                ++late;
+            }
+    }
+    std::vector<long> owed_ = std::vector<long>(kN, -1);
+    std::vector<bool> overdue_ = std::vector<bool>(kN, false);
+};
+
 //! R1: random pulses at three densities, with an occasional reset, graded
-//! against the contract's bound without the reference.
+//! against the contract's bound without the reference. The quiet clocks at
+//! the end are graded the same way.
 void ArbBench::random_pulses() {
     std::mt19937 rng(0x6b6c);
-    std::vector<long> owed(kN, -1);   //! the clock of the oldest pulse not yet offered
-    long late = 0;
-    long spurious = 0;
+    Deadlines due;
     const unsigned dens[3] = {16, 4, 2};   //! one source in this many pulses per clock
     for (long c = 0; c < 60000; ++c) {
         if (c % 7919 == 7918) {
             reset();
-            std::fill(owed.begin(), owed.end(), -1);
+            due.clear();
             continue;
         }
         const unsigned d = dens[(c / 5000) % 3];
@@ -298,24 +340,15 @@ void ArbBench::random_pulses() {
         for (unsigned s = 0; s < kN; ++s)
             if (rng() % d == 0) pulses |= bit(s);
         const long now = clocks_;
-        const unsigned s = source_of(clock(pulses));
-        if (s < kN) {
-            if (owed[s] < 0) ++spurious;
-            else if (now - owed[s] > static_cast<long>(kN)) ++late;
-            owed[s] = -1;
-        }
-        for (unsigned p = 0; p < kN; ++p)
-            if ((pulses & bit(p)) && p != s && owed[p] < 0) owed[p] = now;
+        due.clock(now, pulses, clock(pulses));
     }
     for (unsigned k = 0; k < kN; ++k) {
-        const unsigned s = source_of(clock(0));
-        if (s < kN) owed[s] = -1;
+        const long now = clocks_;
+        due.clock(now, 0, clock(0));
     }
-    long left = 0;
-    for (long o : owed) left += (o >= 0) ? 1 : 0;
-    check_.dec("R1 random pulses: every pulse is offered within N clocks of it", late, 0);
-    check_.dec("R1 random pulses: no source is offered without a pulse since its last offer", spurious, 0);
-    check_.dec("R1 random pulses: none is left unoffered after N quiet clocks", left, 0);
+    check_.dec("R1 random pulses: every pulse is offered within N clocks of it", due.late, 0);
+    check_.dec("R1 random pulses: no source is offered without a pulse since its last offer", due.spurious, 0);
+    check_.dec("R1 random pulses: none is left unoffered after N quiet clocks", due.left(), 0);
 }
 
 int ArbBench::execute() {
