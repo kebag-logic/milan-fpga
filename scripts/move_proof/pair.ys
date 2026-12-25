@@ -1,4 +1,4 @@
-# Stage 8 of scripts/move_proof.sh: pair the base (gold) and the head (gate) parent.
+# The pairing stage of scripts/move_proof.sh: pair the base (gold) and the head (gate) parent.
 # Yosys pairs an untouched instance only on the same name, the same derived type and the same ports.
 equiv_make gold gate equiv
 hierarchy -check -top equiv

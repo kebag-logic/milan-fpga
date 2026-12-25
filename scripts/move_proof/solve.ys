@@ -1,4 +1,4 @@
-# Stage 9 of scripts/move_proof.sh: prove each paired point from the shared points one step back.
+# The solve stage of scripts/move_proof.sh: prove each paired point from the shared points one step back.
 # x and z are modelled (-undef). Never induction: equiv_simple alone assumes nothing about the point it proves.
 read_rtlil paired.il
 equiv_simple -undef -ignore-unknown-cells

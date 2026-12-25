@@ -83,7 +83,7 @@ run_row() {  # <row number> <name> <header or -> <timeout> [parameters...]: one 
 }
 
 solve_seconds() {  # the seconds each direction's solver ran in the last row, as move_proof.sh prints them
-  sed -n 's/^stage 9: \([a-z]*\): the solver ran \([0-9]*\) s .*/\1 \2 s/p' "$ROW_LOG" | tr '\n' ' '
+  sed -n 's/^solve: \([a-z]*\): the solver ran \([0-9]*\) s .*/\1 \2 s/p' "$ROW_LOG" | tr '\n' ' '
 }
 
 main() {
@@ -100,7 +100,8 @@ main() {
     read -r -a fields <<< "$row"
     number=$((number + 1))
     run_row "$number" "${fields[@]}"
-    results+=("$(printf '%-24s exit %s  solve %s(limit %s s)' "${fields[0]}" "$ROW_STATUS" "$(solve_seconds)" "${fields[2]}")")
+    results+=("$(printf '%-24s exit %s  solve %s(limit %s s)' "${fields[0]}" "$ROW_STATUS" "$(solve_seconds)" \
+      "${fields[2]}")")
     [ "$ROW_STATUS" = 0 ] || break
   done
   echo "== shapes of $TABLE"
