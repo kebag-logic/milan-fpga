@@ -945,10 +945,12 @@ records:
     doc: >-
       One frame to transmit, Ethernet header first, without FCS or padding. The
       core writes the whole record, then advances TX_HEAD past it. Records leave
-      in commit order across every channel: of the records committed and not yet
-      sent, the merge sends the one whose SEQ comes first modulo 2^16, so a
-      response committed before the notification it causes leaves before it.
-      Records with equal SEQ leave round-robin by channel.
+      MRP first, then in commit order across the other channels: of the records
+      committed and not yet sent, the merge sends the SRP channel's oldest if it
+      holds one, and otherwise the one whose SEQ comes first modulo 2^16, so a
+      response committed before the notification it causes leaves before it. A
+      frame in flight is never cut. Records with equal SEQ leave by channel
+      index, lowest first.
     header:
       - index: 0
         fields:

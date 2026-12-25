@@ -15,9 +15,10 @@
 //               has no token for held past RX_HEAD and committed by the next
 //               refill, which it spends, and RATE_DROP for one that finds the
 //               bucket empty behind a held record (#917);
-//   KL_mbx_tx   the record whose SEQ comes first modulo 2^16 among each
-//               channel's oldest, scanned from the channel after the one
-//               served last (so equal SEQs go round-robin), a record checked
+//   KL_mbx_tx   the SRP channel's oldest record first (MRP first, #1109),
+//               else the record whose SEQ comes first modulo 2^16 among each
+//               channel's oldest, scanned from channel 0 (so the channel
+//               index breaks an equal SEQ), a record checked
 //               before a byte leaves, a refused record counted and the ring
 //               flushed to TX_HEAD;
 //   KL_mbx_evt  timers expiring at their deadline, every source coalesced,
@@ -375,8 +376,7 @@ static void tx_drain(struct mbx_model *m)
 	while (!m->tx_paused) {
 		unsigned c = MBX_N_CH;
 		uint16_t best = 0;
-		for (unsigned k = 1; k <= MBX_N_CH; ++k) {
-			unsigned cand = (m->tx_last_ch + k) % MBX_N_CH;
+		for (unsigned cand = 0; cand < MBX_N_CH; ++cand) {
 			struct mbx_model_channel *cc = &m->ch[cand];
 			if (cc->tx_head == cc->tx_tail) {
 				continue;
@@ -384,7 +384,9 @@ static void tx_drain(struct mbx_model *m)
 			uint16_t seq = (uint16_t)mbx_field(*ring_word(m, tx_base[cand], tx_words[cand],
 								     (uint32_t)cc->tx_tail + 1u),
 							   MBX_TXREC_W1_SEQ_LSB, MBX_TXREC_W1_SEQ_WIDTH);
-			if (c == MBX_N_CH || ((uint16_t)(seq - best) & 0x8000u) != 0u) {
+			// the SRP record displaces any other; a held SRP record is never displaced
+			if (c == MBX_N_CH ||
+			    (c != MBX_CH_SRP && (cand == MBX_CH_SRP || ((uint16_t)(seq - best) & 0x8000u) != 0u))) {
 				c = cand;
 				best = seq;
 			}
@@ -404,7 +406,6 @@ static void tx_drain(struct mbx_model *m)
 			m->err = true;
 			ch->tx_tail = ch->tx_head;
 		}
-		m->tx_last_ch = (uint8_t)c;
 	}
 }
 
@@ -650,7 +651,6 @@ void mbx_model_reset(struct mbx_model *m)
 	for (unsigned c = 0; c < MBX_N_CH; ++c) {
 		m->ch[c].tokens = (uint8_t)burst_of(m, c);
 	}
-	m->tx_last_ch = MBX_N_CH - 1u;
 }
 
 void mbx_model_set_rate(struct mbx_model *m, unsigned ch, unsigned burst_tokens, unsigned refill)
