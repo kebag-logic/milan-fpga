@@ -100,7 +100,7 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: image and skip any other as an unsupported platform, still exiting 0.
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
-REQUIRED_ACT_BUILD = "0.2.89+milan-ci5"
+REQUIRED_ACT_BUILD = "0.2.89+milan-ci11"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
@@ -1146,7 +1146,9 @@ def require_supported_act_build(text: str) -> None:
     """The scheduling patch is part of the runtime pin, not an optional performance setting."""
     require_supported_act_version(parse_act_version(text))
     if text.strip() != "act version " + REQUIRED_ACT_BUILD:
-        raise Refusal("act lacks atomic fail-fast admission; build scripts/build_ci_act.py's pinned dispatcher")
+        raise Refusal(f"act is not the pinned dispatcher {REQUIRED_ACT_BUILD}, which carries atomic "
+                      "fail-fast admission and the shared .gitignore fix; build scripts/build_ci_act.py's "
+                      "pinned dispatcher")
 
 
 def resolve_act_binary(value: str) -> str:
@@ -12275,11 +12277,13 @@ def selftest_act_version(tally: SelftestTally) -> None:
         parse_act_version("act version 0.2.89") == SUPPORTED_ACT_VERSION,
     )
     require_supported_act_version(SUPPORTED_ACT_VERSION)
-    require_supported_act_build("act version 0.2.89+milan-ci5")
+    require_supported_act_build("act version 0.2.89+milan-ci11")
     tally.refused("the upstream dispatcher cannot claim atomic fail-fast admission",
                   lambda: require_supported_act_build("act version 0.2.89"))
     tally.refused("a different scheduling patch cannot satisfy the runtime pin",
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci1"))
+    tally.refused("the build without the shared .gitignore fix cannot satisfy the runtime pin",
+                  lambda: require_supported_act_build("act version 0.2.89+milan-ci5"))
     check("the audited act version is accepted", True)
     refused(
         "an unaudited newer act version is refused",

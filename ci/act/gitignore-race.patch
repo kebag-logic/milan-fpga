@@ -1,0 +1,25 @@
+--- a/pkg/runner/action.go
++++ b/pkg/runner/action.go
+@@ -229,15 +229,15 @@
+ // files in .gitignore are not copied in a Docker container
+ // this causes issues with actions that ignore other important resources
+ // such as `node_modules` for example
++//
++// Parallel jobs that use one remote action share its directory and remove the
++// same file at once, so the file is removed without a prior existence check
++// and a file another job already removed counts as removed.
+ func removeGitIgnore(ctx context.Context, directory string) error {
+ 	gitIgnorePath := path.Join(directory, ".gitignore")
+-	if _, err := os.Stat(gitIgnorePath); err == nil {
+-		// .gitignore exists
+-		common.Logger(ctx).Debugf("Removing %s before docker cp", gitIgnorePath)
+-		err := os.Remove(gitIgnorePath)
+-		if err != nil {
+-			return err
+-		}
++	common.Logger(ctx).Debugf("Removing %s before docker cp", gitIgnorePath)
++	if err := os.Remove(gitIgnorePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
++		return err
+ 	}
+ 	return nil
+ }

@@ -2609,8 +2609,16 @@ They refuse zero CPUs and prove nested build budgets do not exceed the range.
 One scheduler serves every selected, byte-identical workflow file.
 The job geometry's job count, `--jobs`, bounds admissions across workflows and
 nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci5`.
+The pinned dispatcher is `0.2.89+milan-ci11`.
 Vanilla dispatchers lack this combined admission and placement contract.
+Parallel jobs that use one remote action share its directory.
+Each job removes that action's `.gitignore` before copying it.
+Upstream checks for the file and then removes it.
+So a job that lost that race failed its setup with ENOENT.
+`ci/act/gitignore-race.patch` removes the file directly instead.
+A file that another job already removed counts as removed.
+Sixteen goroutines remove one file at once, 200 times over.
+That control fails on upstream and passes on the pinned build.
 Each job waits only for its declared dependencies and a free range.
 An unrelated job in an earlier plan stage cannot hold it back.
 The dependency control keeps an independent job running until a ready
