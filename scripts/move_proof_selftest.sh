@@ -451,7 +451,7 @@ heavy_p1() {
   p1_arm "P1 with an inverted input of an untouched instance is not proven, or refused" "1|2" "" \
     's/^    \.servo_en_i   (mnco_servo_en_w),$/    .servo_en_i   (~mnco_servo_en_w),/'
   : > "$SCRATCH/empty.map"
-  p1_arm "P1 without its map (reported, not required)" 1 "NOT PROVEN:" '' --map "$SCRATCH/empty.map"
+  p1_arm "P1 with an empty map is not proven" 1 "NOT PROVEN:" '' --map "$SCRATCH/empty.map"
 }
 
 # ---- comment_proof.sh -------------------------------------------------------------------------------
