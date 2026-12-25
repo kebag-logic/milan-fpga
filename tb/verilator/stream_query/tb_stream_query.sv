@@ -4,11 +4,14 @@
 //
 // tb_stream_query: the harness top around KL_stream_query. Verilator sets
 // only scalar parameters from its command line, and the module takes each
-// direction's declared formats as an array, so this wrapper builds them: row
-// r's format is FMT_BASE_P with octet [47:40] XOR r, so no two rows share a
-// base, and channels_per_frame ([31:22]) the r-th member of {1, 2, 4, 6, 8}
-// (sim_main.cpp's declared_format() states the same rule). Every port is the
-// module's, under its name, connected by .*.
+// direction's declared formats as an array, so this wrapper builds them. Row
+// r's format is its direction's base with octet [47:40] XOR r, so no two rows
+// share a base, and channels_per_frame ([31:22]) is the r-th member of
+// {1, 2, 4, 6, 8} for an input, the (r+2)-th for an output. The two directions
+// of one index therefore differ in base and in channels, as a shape's listeners
+// and talkers may: an answer from the wrong array shows. sim_main.cpp's
+// input_format() and output_format() state the same rule on their own. Every
+// port is the module's, under its name, connected by .*.
 module tb_stream_query #(
   parameter int          N_STREAMS          = 8,
   parameter int          ACMP_SRC_C         = 9,
@@ -18,7 +21,8 @@ module tb_stream_query #(
   parameter int          ADP_DMAP_IN_KEYS_C = 8,
   parameter int          NFMT_IN_P          = 8,
   parameter int          NFMT_OUT_P         = 8,
-  parameter logic [63:0] FMT_BASE_P         = 64'h0205022002006000,
+  parameter logic [63:0] FMT_IN_BASE_P      = 64'h0205022002006000,
+  parameter logic [63:0] FMT_OUT_BASE_P     = 64'h0205021802006000,
   parameter logic [63:0] CRF_FMT_P          = 64'h041060010000BB80,
   parameter logic [63:0] CRF_OUT_FMT_P      = 64'h041060010000BB81
 ) (
@@ -71,26 +75,27 @@ module tb_stream_query #(
   typedef logic [63:0] fmts_in_t [0:NFMT_IN_P-1];
   typedef logic [63:0] fmts_out_t [0:NFMT_OUT_P-1];
 
-  //! row r's declared format: its own base octet and the r-th family member
-  function automatic logic [63:0] declared(int r);
+  //! row r's format on a direction's base: its own octet, and the family's
+  //! member-th channel count
+  function automatic logic [63:0] declared(logic [63:0] base, int r, int member);
     logic [9:0] channels;
-    case (r % 5)
+    case (member % 5)
       0: channels = 10'd1;
       1: channels = 10'd2;
       2: channels = 10'd4;
       3: channels = 10'd6;
       default: channels = 10'd8;
     endcase
-    declared = FMT_BASE_P ^ (64'(r & 8'hFF) << 40);
+    declared = base ^ (64'(r & 8'hFF) << 40);
     declared[31:22] = channels;
   endfunction
 
   function automatic fmts_in_t in_formats();
-    for (int r = 0; r < NFMT_IN_P; r++) in_formats[r] = declared(r);
+    for (int r = 0; r < NFMT_IN_P; r++) in_formats[r] = declared(FMT_IN_BASE_P, r, r);
   endfunction
 
   function automatic fmts_out_t out_formats();
-    for (int r = 0; r < NFMT_OUT_P; r++) out_formats[r] = declared(r);
+    for (int r = 0; r < NFMT_OUT_P; r++) out_formats[r] = declared(FMT_OUT_BASE_P, r, r + 2);
   endfunction
 
   localparam fmts_in_t  FMT_IN_C  = in_formats();

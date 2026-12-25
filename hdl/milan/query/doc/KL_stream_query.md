@@ -57,8 +57,11 @@ stream references still exists in it. Anything below 3 is refused by the process
 
 The verdict also waits while the map restore runs (`amr_rs_run_w`), so it never judges a map that is half written.
 
-Three STREAM_INPUT fields are the processor's, not this module's: selectors 5 and 7 and the failure-code byte of
-selector 4 (`#508`). The module answers neither selector for an input and leaves that byte zero.
+For a STREAM_INPUT, the word on `pp_gsi_data_w` is not yet the controller's. The processor owns selectors 5 and 7 and
+the failure-code byte of selector 4 (`#508`): the module answers neither selector and leaves that byte zero. The
+processor also replaces selector 6's VLAN with all 16 received bits, or zero while the stream is unsettled (`#708`).
+While unsettled it also zeroes selector 2's stream_id and selector 4's destination address, and clears the
+stream_id, destination address and VLAN validity flags in selector 0.
 
 The clock is `axis_clk`. `axis_resetn` is asynchronous and active low, and clears every register here: the request
 copy, the two serve flags, the answer, both snapshots and the scan. The maps, formats and processor views it reads
@@ -70,9 +73,9 @@ The module takes thirteen parameters and gives none a default, so `milan_datapat
 
 | Parameter | Meaning | Comes from |
 |---|---|---|
-| `N_STREAMS` | the AAF inputs | the datapath's parameter, from the builder |
+| `N_STREAMS` | the AAF inputs: the larger of the listener and talker counts | the datapath's parameter, from the builder |
 | `ACMP_SINKS_C` | the STREAM_INPUT rows, the CRF input included | the generated shape header |
-| `CRF_SNK_IDX_C` | the CRF input's index: `N_STREAMS` when the shape has one, otherwise 0 | `milan_datapath`, from the two above |
+| `CRF_SNK_IDX_C` | the CRF input's index: `N_STREAMS` when `ACMP_SINKS_C > N_STREAMS`, otherwise 0. A shape with fewer listeners than talkers fails that comparison even with a CRF input | `milan_datapath`, from the two above |
 | `ACMP_SRC_C` | the STREAM_OUTPUT rows, the CRF output included | the generated shape header |
 | `CRF_TUID_C` | the CRF output's index, `N_STREAMS` | `milan_datapath` |
 | `ASP_SLOTS_C` | the path entries after the head | `milan_datapath`, from the CSR's path port width |
@@ -81,11 +84,13 @@ The module takes thirteen parameters and gives none a default, so `milan_datapat
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C` | each row's declared format, an array | the generated shape header |
 | `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` | the CRF input's and output's formats | the generated shape header |
 
-Their pairings with other modules are in [README-parameters.md](../README-parameters.md).
+Their pairings with other modules, and what fewer listeners than talkers does, are in
+[README-parameters.md](../README-parameters.md#cross-parameter--cross-module-pairings-strict).
 
 A new GET_STREAM_INFO field needs its net as a port, an arm in the answer word for its selector, its validity flag
-where the tables name one, and the matching layout in the processor. A new kind needs a selector term in the serve
-match and its own arm. A shape change takes effect at the next elaboration; nothing here is configured at run time.
+where the tables name one, and the matching layout in the processor. A new kind needs its own arm in `gsi_answer`,
+ahead of the `default` arm that serves GET_AS_PATH, and a capture term if it is a snapshot; the serve match already
+compares the kind. A shape change takes effect at the next elaboration; nothing here is configured at run time.
 
 ## Impact and check
 
@@ -98,11 +103,11 @@ This module is what a controller reads about a stream, the AVB interface and the
 These suites would see it:
 - the module harness, `tb/verilator/stream_query`: five shapes, among them the Arty shape with more inputs than
   outputs and one with no CRF row, every row's flags and fields, both snapshots, the verdict, the beat's timing, a
-  reference model on every clock, and 27 planted defects;
+  reference model on every clock, and 29 planted defects;
 - `milan_dp`. Its `notify` and `qseam` legs read the face through the processor (`[GSI]`, `[AVB]` and `[ASPATH]`
   lines). The `qseam` legs hold a request while it changes on the accepting edge and fold every beat into their
-  digest, and `make gsi-mutants` runs `gsi_mutants.py` after the `notify` leg. 23 of `query_seam_plants.py`'s arms and 4 of `gsi_mutants.py`'s plant
-  their defect in this file;
+  digest, and `make gsi-mutants` runs `gsi_mutants.py` after the `notify` leg. 23 of `query_seam_plants.py`'s arms
+  and 3 of `gsi_mutants.py`'s plant their defect in this file;
 - the publication census, `sw/mailbox/publication_census.py`, which reads this module with the datapath
   (`census_elab.MOVED`) and holds its 15 class-D reads to the processor's answer face.
 

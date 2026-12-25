@@ -741,7 +741,7 @@ margin sets each named entry:
 | `chi` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 113 s, about 160 s at the hosted factor of 1.41 |
 | `ctr_change_arb` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 139 s, about 196 s at the hosted factor of 1.41 |
 | `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
-| `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 27 mutants built four at a time, took 172 s, about 242 s at the hosted factor of 1.41 |
+| `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |

@@ -3,8 +3,8 @@
 
 **Level: Developer · Module harness · KL_stream_query at its own ports against a reference model**
 
-`make` - exit 0 = PASS. It builds and runs the harness on five legs, **36 checks on each, zero failures**, then
-`mutants.py`'s golden run and **27 planted mutants, each caught by its named check**. The legs carry no `-Wno-*`;
+`make` - exit 0 = PASS. It builds and runs the harness on five legs, **38 checks on each, zero failures**, then
+`mutants.py`'s golden run and **29 planted mutants, each caught by its named check**. The legs carry no `-Wno-*`;
 warnings are fatal apart from the single waiver in `lint_waivers.vlt`.
 
 **What this suite owns.** [`KL_stream_query`](../../../hdl/milan/query/KL_stream_query.sv) as a module: the
@@ -17,7 +17,7 @@ module with the datapath) and the split census's (`sw/mailbox/census_split.py`).
 
 - **[What it drives](#what-it-drives)** -- The module alone, at five shapes, with a reference model on every clock
 - **[What it grades](#what-it-grades)** -- The 13 cases and the exact checks that hold them
-- **[The planted mutants](#the-planted-mutants)** -- 27 defects, each with the check it must break
+- **[The planted mutants](#the-planted-mutants)** -- 29 defects, each with the check it must break
 - **[How to modify](#how-to-modify)** -- Adding a case, a shape or a mutant
 - **[The name map](#the-name-map)** -- The moved names' new paths, for the probe-path check
 
@@ -27,7 +27,9 @@ The harness is the datapath around the module. It plays the processor, holding a
 ordinal}`, the proposed format, and `req`. It also holds every net the face reads: the processor's binding and SRP
 views, the stored formats, the two audio maps, the map restore's run level, the presentation offsets, the MAAP block,
 the gPTP values and the selected owner's path. The module's parameters have no defaults, so the wrapper names every
-one. The descriptor types, flag positions and formats are written in `sim_main.cpp` as independent literals.
+one. The descriptor types, flag positions and formats are written in `sim_main.cpp` as independent literals. The two
+directions of one stream index declare different formats, in base and in channel count, as a shape's listeners and
+talkers may.
 
 | Leg | AAF inputs | CRF input index | Outputs | Input map keys | Why this shape |
 |---|---|---|---|---|---|
@@ -61,14 +63,14 @@ On every clock of every case the harness compares every output with the model's.
 | Case | Graded |
 |---|---|
 | A0 | after a reset with no request, wait is low and the answer is zero |
-| A1 | every AAF STREAM_INPUT row answers its flags and each field as stated; every AAF STREAM_OUTPUT row answers its flags and each field as stated; the CRF input, where the shape has one, answers as stated; the CRF output, where the shape has one, answers as stated |
+| A1 | every AAF STREAM_INPUT row answers its flags and each field as stated; every AAF STREAM_OUTPUT row answers its flags and each field as stated; the CRF input, where the shape has one, answers as stated; the CRF output, where the shape has one, answers as stated; after a reset, each AAF row answers its own direction's declared format |
 | A2 | an object with no row answers zero on every selector but the verdict; and its verdict supports nothing (survives only, 0b10); every GET_AVB_INFO and GET_AS_PATH selector no table lists answers zero |
 | A3 | a fresh selector 0 answers the grandmaster it snapshots; selectors 1 and 8 asked after it serve that snapshot, not the live values; selector 0 reached with the request held captures nothing; the next fresh selector 0 captures the live values |
 | A4 | a fresh count request answers the count it snapshots; a gather's entries come from that snapshot, past its count zero, not from a later publish; at a full path, entry 0 is the head and entries 1 to 7 the tail, in order |
 | A5 | a new request held with req is taken on the fourth clock; after a one-clock gap in req, the same request is taken on the third clock |
 | A6 | a request change on the accepting edge raises wait on the clock it appears; and its beat is taken on the fourth clock with the new request's answer |
-| A7 | an input supports its own base at 1, 2, 4, 6 or 8 channels with the ut bit clear, and no other; an output supports exactly its declared format's channel count; a CRF row supports exactly its own CRF format; each row's verdict base is its own declared format, not another row's; an input's proposal survives only with the channels its render map uses; an output's proposal survives only with the channels its capture map uses |
-| A8 | an input map change reaches the verdict within one scan of the map's keys and two clocks; a capture map change reaches the verdict on the next clock |
+| A7 | an input supports its own base at 1, 2, 4, 6 or 8 channels with the ut bit clear, and no other; an output supports exactly its declared format's channel count; a CRF row supports exactly its own CRF format; each row's verdict base is its own declared format, not another row's; each AAF row accepts its own direction's declared format and refuses the other's; an input's proposal survives only with the channels its render map uses; an output's proposal survives only with the channels its capture map uses |
+| A8 | a change of the input map's last key reaches the verdict within one scan and two clocks (a key the scan has just passed waits for the next scan to reach it and wrap); a capture map change reaches the verdict on the next clock |
 | A9 | the verdict waits for the whole map restore; every other selector, a GET_AVB_INFO selector 15 included, is served on its fourth clock; the held verdict is taken on the first clock the restore is over |
 | A10 | a reset during a beat clears the answer; and both snapshots: AVB_INFO's SR class and the path's first entry read zero |
 | R1 | random: every beat taken carries its answer, from the nets one clock earlier; random: no beat is taken before three clocks of req and four of one request; random: no beat is held once it has had them, the verdict during a restore apart |
@@ -107,6 +109,8 @@ default, `mutants.py --jobs`), each in its own directory, and prints their lines
 | `output-admits-the-family` | an output accepts every channel count of the input family | A7 |
 | `crf-formats-swapped` | CRF input and output formats swap | A7 |
 | `every-input-row-judged-by-row-0` | every input verdict uses row 0's base | A7 |
+| `format-arrays-swapped` | each direction's declared format comes from the other's array | A7 |
+| `output-answers-the-input-declaration` | an output with no stored format answers the input's declaration | A1 |
 | `input-scan-never-publishes` | published input needs stay zero | A7 |
 | `capture-need-from-the-wrong-bit` | capture enable reads bit 11 | A7 |
 | `crf-input-row-from-the-output-count` | CRF input presence uses output count (Arty leg) | A7 |
@@ -114,7 +118,7 @@ default, `mutants.py --jobs`), each in its own directory, and prints their lines
 
 The first two plant the same defects as two `[GSI]` arms of the seam bench
 (`tb/verilator/milan_dp/query_seam_plants.py`), here at the module's ports. The last two run at the Arty leg, where
-the input rows outnumber the outputs; the other 25 use the default leg.
+the input rows outnumber the outputs; the other 27 use the default leg.
 
 ## How to modify
 

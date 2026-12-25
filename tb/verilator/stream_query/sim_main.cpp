@@ -3,7 +3,7 @@
 //
 // KL_stream_query self-checking harness: the GET_STREAM_INFO, GET_AVB_INFO
 // and GET_AS_PATH answer face of milan_datapath (Milan v1.2 5.4.2.10,
-// 5.4.2.16, 5.4.2.17), and its SET_STREAM_FORMAT verdict, driven at its own
+// 5.4.2.23, 5.4.2.24), and its SET_STREAM_FORMAT verdict, driven at its own
 // ports through tb_stream_query.sv.
 //
 // The bench plays the processor (a request {kind, type, index, selector,
@@ -34,7 +34,8 @@
 //
 // Graded, each by its own labelled checks:
 //   A0  after a reset with no request, wait is low and the answer is zero
-//   A1  every row the shape has answers every kind-0 selector as stated
+//   A1  every row the shape has answers every kind-0 selector as stated, and
+//       after a reset its own direction's declared format
 //   A2  objects with no row, and unlisted selectors, answer zero (the
 //       verdict judges nothing supported)
 //   A3  GET_AVB_INFO serves its snapshot: taken at a fresh selector 0 only
@@ -44,8 +45,10 @@
 //   A6  a request change on the accepting edge, in any of its five fields,
 //       raises wait on the clock it appears; its beat is the fourth clock's
 //   A7  the verdict: the input family, an output's own count, the CRF rows'
-//       own formats, each row's own base, and the channels the maps use
-//   A8  a map change reaches the verdict within one scan of the input map
+//       own formats, each row's own base, each direction's own declaration,
+//       and the channels the maps use
+//   A8  a change of the input map's last key reaches the verdict within one
+//       scan, a capture map change on the next clock
 //   A9  the verdict waits out the map restore; nothing else does
 //   A10 a reset during a beat clears the answer and both snapshots
 //   R1  random requests, views, proposals, restores and resets: every beat
@@ -108,7 +111,8 @@ constexpr unsigned kNeedMask = (1u << (kStreams > 1 ? clog2(kStreams) : 1)) - 1;
 
 constexpr uint16_t kStreamInput = 0x0005;    //! IEEE 1722.1-2021 Table 7-4
 constexpr uint16_t kStreamOutput = 0x0006;
-constexpr uint64_t kFmtBase = 0x0205022002006000ull;   //! tb_stream_query.sv's FMT_BASE_P
+constexpr uint64_t kInputBase = 0x0205022002006000ull;    //! tb_stream_query.sv's FMT_IN_BASE_P
+constexpr uint64_t kOutputBase = 0x0205021802006000ull;   //! its FMT_OUT_BASE_P
 constexpr uint64_t kCrfFmt = 0x041060010000BB80ull;    //! its CRF_FMT_P
 constexpr uint64_t kCrfOutFmt = 0x041060010000BB81ull; //! its CRF_OUT_FMT_P
 constexpr std::array<unsigned, 5> kFamily = {1, 2, 4, 6, 8};   //! Milan 6.2's 48 kHz channel family
@@ -123,9 +127,13 @@ uint64_t with_channels(uint64_t fmt, unsigned ch) {
 }
 unsigned channels(uint64_t fmt) { return static_cast<unsigned>((fmt & kChMask) >> kChShift); }
 
-//! Row r's declared format, as tb_stream_query.sv builds it.
-uint64_t declared_format(unsigned r) {
-    return with_channels(kFmtBase ^ (static_cast<uint64_t>(r & 0xFF) << 40), kFamily[r % 5]);
+//! Input row r's declared format, as tb_stream_query.sv builds it.
+uint64_t input_format(unsigned r) {
+    return with_channels(kInputBase ^ (static_cast<uint64_t>(r & 0xFF) << 40), kFamily[r % 5]);
+}
+//! Output row r's: another base and another channel count than input r's.
+uint64_t output_format(unsigned r) {
+    return with_channels(kOutputBase ^ (static_cast<uint64_t>(r & 0xFF) << 40), kFamily[(r + 2) % 5]);
 }
 
 //! Milan Tables 5.9 and 5.11 flags, by the bit each occupies in the word.
@@ -241,8 +249,8 @@ template <typename T>
 T at(const std::array<T, 16>& a, unsigned i, unsigned rows) { return i < rows ? a[i] : T{}; }
 
 uint64_t declared(const Request& c, const Row& r) {
-    if (r.in) return c.index < kStreams ? declared_format(c.index) : 0;
-    if (r.out) return c.index < kStreams ? declared_format(c.index) : 0;
+    if (r.in) return c.index < kStreams ? input_format(c.index) : 0;
+    if (r.out) return c.index < kStreams ? output_format(c.index) : 0;
     return 0;
 }
 
@@ -456,12 +464,14 @@ class StreamBench {
     Outputs clock(bool req, const Request& r);
     void reset();
     void settle();
+    uint64_t any_proposal(std::mt19937& rng);
     void randomise(std::mt19937& rng);
     uint64_t take(const Request& r, long& clocks);
     uint64_t ask(const Request& r);
     long wrong_selectors(uint16_t type, const std::vector<uint16_t>& indices);
     void idle_after_reset();
     void rows_answer();
+    void directions_apart();
     void no_row_answers();
     void avb_snapshot();
     void path_snapshot();
@@ -567,6 +577,13 @@ void StreamBench::settle() {
     for (unsigned c = 0; c < 2 * kKeys + 2; ++c) clock(false, Request{});
 }
 
+//! A proposal on some row's declared base, of either direction.
+uint64_t StreamBench::any_proposal(std::mt19937& rng) {
+    const unsigned row = rng() % 8;
+    const uint64_t base = rng() % 2 == 0 ? input_format(row) : output_format(row);
+    return with_channels(base, rng() % 10);
+}
+
 //! Every net a new random value; a third of the inputs bound with a zero
 //! stream_id, so settled and bound differ.
 void StreamBench::randomise(std::mt19937& rng) {
@@ -607,7 +624,7 @@ void StreamBench::randomise(std::mt19937& rng) {
     v_.live_path.head = wide();
     v_.live_path.count = rng() % 9;
     for (auto& t : v_.live_path.tail) t = wide();
-    v_.proposal = bit(2) ? with_channels(declared_format(rng() % 8), rng() % 10) : wide();
+    v_.proposal = bit(2) ? any_proposal(rng) : wide();
 }
 
 //! Holds `r` with the request until a clock takes it (wait low), at most 16
@@ -676,6 +693,27 @@ void StreamBench::rows_answer() {
     check_.dec("A1 every AAF STREAM_OUTPUT row answers its flags and each field as stated", out, 0);
     check_.dec("A1 the CRF input, where the shape has one, answers as stated", crf_in, 0);
     check_.dec("A1 the CRF output, where the shape has one, answers as stated", crf_out, 0);
+}
+
+//! A1 and A7: the two directions of one index declare different formats. After
+//! a reset, with no format stored, each answers its own, and the verdict
+//! accepts its own and refuses the other's.
+void StreamBench::directions_apart() {
+    v_ = View{};
+    reset();
+    long answers = 0;
+    long verdicts = 0;
+    auto grade = [&](uint16_t type, uint16_t index, uint64_t own, uint64_t other) {
+        if (ask(info(type, index, 1)) != own) ++answers;
+        v_.proposal = own;
+        if ((ask(info(type, index, 15)) & 1u) != 1) ++verdicts;
+        v_.proposal = other;
+        if ((ask(info(type, index, 15)) & 1u) != 0) ++verdicts;
+    };
+    for (uint16_t i : rows().inputs) grade(kStreamInput, i, input_format(i), output_format(i));
+    for (uint16_t o : rows().outputs) grade(kStreamOutput, o, output_format(o), input_format(o));
+    check_.dec("A1 after a reset, each AAF row answers its own direction's declared format", answers, 0);
+    check_.dec("A7 each AAF row accepts its own direction's declared format and refuses the other's", verdicts, 0);
 }
 
 //! A2: objects with no row, and the selectors no table lists.
@@ -819,27 +857,27 @@ void StreamBench::verdict_formats() {
     for (uint16_t i : rows().inputs) {
         for (unsigned ch = 0; ch < 12; ++ch) {
             const bool member = ch == 1 || ch == 2 || ch == 4 || ch == 6 || ch == 8;
-            if (judge(kStreamInput, i, with_channels(declared_format(i), ch)) != (member ? 1u : 0u)) ++family;
+            if (judge(kStreamInput, i, with_channels(input_format(i), ch)) != (member ? 1u : 0u)) ++family;
         }
-        if (judge(kStreamInput, i, declared_format(i) | kUtBit) != 0) ++family;
-        if (judge(kStreamInput, i, declared_format(i + 1)) != 0) ++base;   //! the next row's base
+        if (judge(kStreamInput, i, input_format(i) | kUtBit) != 0) ++family;
+        if (judge(kStreamInput, i, input_format(i + 1)) != 0) ++base;   //! the next row's base
     }
     for (uint16_t o : rows().outputs) {
         for (unsigned ch = 0; ch < 12; ++ch)
-            if (judge(kStreamOutput, o, with_channels(declared_format(o), ch)) !=
-                (ch == channels(declared_format(o)) ? 1u : 0u))
+            if (judge(kStreamOutput, o, with_channels(output_format(o), ch)) !=
+                (ch == channels(output_format(o)) ? 1u : 0u))
                 ++own;
-        if (judge(kStreamOutput, o, declared_format(o + 1)) != 0) ++base;
+        if (judge(kStreamOutput, o, output_format(o + 1)) != 0) ++base;
     }
     if (kHasCrfIn) {
         crf += judge(kStreamInput, kCrfIn, kCrfFmt) != 1;
         crf += judge(kStreamInput, kCrfIn, kCrfOutFmt) != 0;
-        crf += judge(kStreamInput, kCrfIn, declared_format(0)) != 0;
+        crf += judge(kStreamInput, kCrfIn, input_format(0)) != 0;
     }
     if (kHasCrfOut) {
         crf += judge(kStreamOutput, kCrfOut, kCrfOutFmt) != 1;
         crf += judge(kStreamOutput, kCrfOut, kCrfFmt) != 0;
-        crf += judge(kStreamOutput, kCrfOut, declared_format(0)) != 0;
+        crf += judge(kStreamOutput, kCrfOut, output_format(0)) != 0;
     }
     check_.dec("A7 an input supports its own base at 1, 2, 4, 6 or 8 channels with the ut bit clear, and no other",
                family, 0);
@@ -862,9 +900,10 @@ void StreamBench::verdict_needs() {
         settle();
         for (unsigned ch : kFamily) {
             const bool survives = ch >= need;
-            v_.proposal = with_channels(declared_format(stream), ch);
+            v_.proposal = with_channels(input_format(stream), ch);
             if (((ask(info(kStreamInput, static_cast<uint16_t>(stream), 15)) >> 1) & 1u) != (survives ? 1u : 0u))
                 ++in_wrong;
+            v_.proposal = with_channels(output_format(stream), ch);
             if (stream < kOutputs &&
                 ((ask(info(kStreamOutput, static_cast<uint16_t>(stream), 15)) >> 1) & 1u) != (survives ? 1u : 0u))
                 ++out_wrong;
@@ -874,10 +913,13 @@ void StreamBench::verdict_needs() {
     check_.dec("A7 an output's proposal survives only with the channels its capture map uses", out_wrong, 0);
 }
 
-//! A8: how soon a map change reaches a verdict held on every clock.
+//! A8: how soon a map change reaches a verdict held on every clock. The last
+//! key is read just before the scan publishes, so its change has the shortest
+//! bound; a key the scan has just passed waits for the next scan to reach it
+//! and wrap (R0 compares every phase with the reference).
 void StreamBench::scan_reach() {
     v_ = View{};
-    v_.proposal = with_channels(declared_format(0), 4);
+    v_.proposal = with_channels(input_format(0), 4);
     settle();
     long clocks = 0;
     const Request in = info(kStreamInput, 0, 15);
@@ -886,7 +928,7 @@ void StreamBench::scan_reach() {
     long reach = 0;
     for (long c = 1; c <= 4 * static_cast<long>(kKeys) && reach == 0; ++c)
         if (!((clock(true, in).data >> 1) & 1u)) reach = c;
-    check_.that("A8 an input map change reaches the verdict within one scan of the map's keys and two clocks",
+    check_.that("A8 a change of the input map's last key reaches the verdict within one scan and two clocks",
                 reach >= 1 && reach <= static_cast<long>(kKeys) + 2);
     const Request out = info(kStreamOutput, 0, 15);
     take(out, clocks);
@@ -974,7 +1016,7 @@ void StreamBench::random_traffic() {
         if (rng() % 5 == 0) r = pool[rng() % pool.size()];
         const bool req = rng() % 8 != 0;
         if (rng() % 40 == 0) randomise(rng);
-        if (rng() % 7 == 0) v_.proposal = with_channels(declared_format(rng() % 8), rng() % 10);
+        if (rng() % 7 == 0) v_.proposal = any_proposal(rng);
         if (rng() % 97 == 0) v_.restore = !v_.restore;
         seen = {r, seen[0], seen[1], seen[2]};
         asked = {req, asked[0], asked[1]};
@@ -1000,6 +1042,7 @@ int StreamBench::execute() {
     dut_->axis_clk = 0;
     idle_after_reset();
     rows_answer();
+    directions_apart();
     no_row_answers();
     avb_snapshot();
     path_snapshot();

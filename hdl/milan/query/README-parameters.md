@@ -68,7 +68,6 @@ from the package is a change for a pull request that is not a move.
 | `N_STREAMS` (face) | the stream monitor's contexts, `KL_avtp_rx_monitor_ctx`'s `N_LISTENERS_P` | the monitor clamps an index it has no context for to sink 0, so an input past its contexts answers sink 0's counters |
 | `ACMP_SINKS_C`, `CRF_SNK_IDX_C` (face) | the processor's STREAM_INPUT rows and the builder's CRF index. As for the arbiter, they line up only when a shape has at least as many listeners as talkers | with 2 listeners, 4 talkers and a CRF input, `ACMP_SINKS_C` is not above `N_STREAMS`, so the CRF input's row answers nothing |
 | `ACMP_SRC_C` (face) | the talker diagnostics' contexts, `KL_talker_diag_ctx`'s `N_CTX_P`, which `milan_datapath` sets from the same `ACMP_SRC_C`; they read at the low four bits of `ctrq_index_o` | the diagnostics clamp an index past their contexts to 0, so an output the face answers but they lack reports output 0's counters |
-
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C`, `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` (stream face) | the formats the descriptors advertise, from the same generated header | the verdict accepts a format a controller was never offered, or refuses the one it was |
 | `ADP_DMAP_IN_KEYS_C` (stream face) | the width of the render map store it scans, `amap_in_store_r`, which the datapath sizes from the same constant | the scan reads past the store, or never reaches its last keys |
 | `ASP_SLOTS_C` | the path port, `asp_live_path_w`, which is 7 entries wide, and the CSR's path width it is derived from | a gather past the port's entries reads zero, or an entry the port carries is never served |
@@ -81,7 +80,7 @@ from the package is a change for a pull request that is not a move.
   without `-Wno-fatal` stops on it.
 - **Simulation.** `tb/verilator/ctr_change_arb` runs five shapes against a reference model, with 17 planted
   defects; `tb/verilator/counter_query` runs five shapes of the face against its own, with 20;
-  `tb/verilator/stream_query` runs five shapes of the stream face against its own, with 27; `milan_dp` reads the
+  `tb/verilator/stream_query` runs five shapes of the stream face against its own, with 29; `milan_dp` reads the
   offer and the answers at the datapath's level.
 - **UNCHECKED.** No module holds an assertion of its own, because each was made by a verbatim move; the
   elaboration asserts of the relations above (`PP_CTR_SIN_N_C`, and the face's `ACMP_SINKS_C` and `CRF_SNK_IDX_C`)

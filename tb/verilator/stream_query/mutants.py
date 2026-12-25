@@ -50,6 +50,8 @@ RAISES = "A6 a request change on the accepting edge raises wait on the clock it 
 FAMILY = "A7 an input supports its own base at 1, 2, 4, 6 or 8 channels with the ut bit clear, and no other"
 OWN = "A7 an output supports exactly its declared format's channel count"
 CRF_FORMAT = "A7 a CRF row supports exactly its own CRF format"
+RESET_FORMAT = "A1 after a reset, each AAF row answers its own direction's declared format"
+OWN_DIRECTION = "A7 each AAF row accepts its own direction's declared format and refuses the other's"
 INPUT_NEED = "A7 an input's proposal survives only with the channels its render map uses"
 OUTPUT_NEED = "A7 an output's proposal survives only with the channels its capture map uses"
 NEXT_CLOCK = "A8 a capture map change reaches the verdict on the next clock"
@@ -143,6 +145,16 @@ MUTATIONS = [
     ("every-input-row-judged-by-row-0",
      "      if (gsiq_index_r == 16'(r)) sfv_decl_in_w = ADP_STRIN_FMT_C[r];",
      "      if (gsiq_index_r == 16'(r)) sfv_decl_in_w = ADP_STRIN_FMT_C[0];", FAMILY, {}),
+    ("format-arrays-swapped",
+     "sfv_decl_in_w = ADP_STRIN_FMT_C[r];\n"
+     "    for (int r = 0; r < ADP_STROUT_NFMT_C; r++)\n"
+     "      if (gsiq_index_r == 16'(r)) sfv_decl_out_w = ADP_STROUT_FMT_C[r];",
+     "sfv_decl_in_w = ADP_STROUT_FMT_C[r];\n"
+     "    for (int r = 0; r < ADP_STROUT_NFMT_C; r++)\n"
+     "      if (gsiq_index_r == 16'(r)) sfv_decl_out_w = ADP_STRIN_FMT_C[r];", OWN_DIRECTION, {}),
+    ("output-answers-the-input-declaration",
+     "                           : sfv_decl_out_w)",
+     "                           : sfv_decl_in_w)", RESET_FORMAT, {}),
     ("input-scan-never-publishes",
      "        sfv_need_in_r[s] <= sfv_nxt_w[s];",
      "        sfv_need_in_r[s] <= 4'd0;", INPUT_NEED, {}),
