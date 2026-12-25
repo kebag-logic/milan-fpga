@@ -52,7 +52,7 @@ It writes `results.json` and `table.md` only once the record is validated (`run.
 A refused run leaves `refused.json` alone in their place (`run.refuse`).
 That file holds the refusal's words as `refused` and the refused record, if one was made, as `record`; it has no clocks or results at its top, so it reads as no accepted record.
 
-The directory has no Makefile on purpose: the serial sweep discovers every Makefile, and `scripts/suite_shards.py` must then register the suite.
+The directory has no Makefile on purpose: the serial sweep discovers every Makefile, and the suite must then be registered in `scripts/suite_durations.py`.
 
 ## The flash port's map
 

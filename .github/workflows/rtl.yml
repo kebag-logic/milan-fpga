@@ -213,7 +213,7 @@ jobs:
     needs: full-ci-gate
     if: ${{ needs.full-ci-gate.outputs.run_full == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.shard == 26 && 60 || 45 }}
+    timeout-minutes: ${{ matrix.shard == 27 && 60 || 45 }}
     strategy:
       fail-fast: true
       max-parallel: 6
@@ -246,8 +246,9 @@ jobs:
           - 24
           - 25
           - 26
-        total:
           - 27
+        total:
+          - 28
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -703,7 +704,7 @@ jobs:
         run: |
           shopt -s nullglob
           roots=("$RUNNER_TEMP"/all-suite-logs/suite-logs-*)
-          python3 scripts/ci_events.py --require-target-sha --expect 27 \
+          python3 scripts/ci_events.py --require-target-sha --expect 28 \
             --sha gate="$GATE_SHA" --sha run="$GITHUB_SHA" \
             --sha checkout="$(git rev-parse HEAD)" -- "${roots[@]}"
         id: ci_step_5
