@@ -259,6 +259,7 @@ list_inputs() {  # <side>
     git -C "$(dirname "$real")" ls-files --error-unmatch -- "$(basename "$real")" > /dev/null 2>&1 \
       || fail 2 "inputs: $1: the readers read ${real#"$root"/}, which is not committed (new, or ignored by git)"
     printf '%s  %s\n' "$(sha256sum < "$real" | cut -d' ' -f1)" "${real#"$root"/}" >> "$side/inputs.lst"
+    install -D -m 444 "$real" "$side/tree/${real#"$root"/}"
   done
   echo "inputs: $1: $(grep -c . "$side/inputs.lst") files read, list sha256 $(sha256sum < "$side/inputs.lst" | cut -d' ' -f1)"
 }
@@ -296,6 +297,9 @@ check_inputs() {
     refuse_loose_files "$side"
   done
   refuse_unread_changes
+  # From here sv-elab reads the copy that holds the listed files alone: it cannot take a file the list lacks.
+  for side in base head; do echo "$WORK/$side/tree" > "$WORK/$side/root"; done
+  [ -z "$MUTANT" ] || echo "$WORK/head/tree" > "$WORK/mutant/root"
 }
 
 # ---- identity: which untouched instances keep their netlist -----------------------------------------
@@ -427,7 +431,21 @@ write_rtlil mapped.il"
   need_file "$WORK/$1/mapped.il" "map ($1)"
 }
 
-# ---- pairing, solve and verdict ------------------------------------------------------------------
+# ---- stubs, pairing, solve and verdict ------------------------------------------------------------
+
+# The pairing joins a port of one side to a net of that name on the other, port or not, and compares
+# nothing there: a top input the head drops and ties inside would pair with the base's port.
+write_stub() {  # <side> <netlist>: every module, the top included, as a port-only stub
+  yosys_in "$WORK/$1" 2 "stubs" -p "read_rtlil $2; blackbox; write_verilog -noattr -blackboxes stub.v"
+  need_file "$WORK/$1/stub.v" "stubs ($1)"
+}
+
+compare_stubs() {  # <side>: after the map, the ports of the top and of every black box are the base's
+  write_stub base side.il
+  write_stub "$1" mapped.il
+  cmp -s "$WORK/base/stub.v" "$WORK/$1/stub.v" \
+    || fail 2 "stubs: $1: the ports of the top or of a black box differ from the base ($WORK/$1/stub.v)"
+}
 
 pair_sides() {  # <proof dir> <gold netlist> <gate netlist>: the two parents paired by Yosys
   mkdir -p "$WORK/$1"
@@ -534,6 +552,7 @@ prove_sides() {  # elaboration, inout ports, identity, netlist, map and pairing,
   map_side head
   pair_sides proof base/side.il head/mapped.il
   pair_sides reverse head/mapped.il base/side.il
+  compare_stubs head
   solve_both
   verdict proof ""
   verdict reverse "reverse: "
