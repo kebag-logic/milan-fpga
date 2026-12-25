@@ -33,9 +33,11 @@ TWO CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS.
                 selects (#870). This is the check that sees a FIELD MISMATCH
                 between outputs, whatever produced it.
 
-``--selftest`` proves both can fail: it plants a field mismatch into a copy of
-each output and requires the cross-check to name the planted constant, and it
-plants contract defects into copies of the YAML (an overlapping field, a ring
+``--selftest`` proves both can fail: it leaves each output stale in a copy of
+the tree (a hand edit, a missing file, a contract change nobody regenerated)
+and requires --check to name the file (#922), it plants a field mismatch into a
+copy of each output and requires the cross-check to name the planted constant,
+and it plants contract defects into copies of the YAML (an overlapping field, a ring
 that is not a power of two, two channels claiming one EtherType, a register
 with no fabric source, a match tuple naming a VLAN tag's TPID or no
 destination, an own-MAC block that spills or collides, message types named
@@ -520,6 +522,35 @@ def _margin_selftest(contract: Contract) -> int:
     return failures
 
 
+def _drift_selftest(contract: Contract) -> int:
+    """--check on a copy of the tree (#922): the regenerated outputs are clean; a line added by hand to any one
+    of them, a missing one, and a contract change nobody regenerated are each named by the stale file's path."""
+    page = "docs/reference/MAILBOX_CONTRACT.md"
+    slow = _with_refill(contract, "aecp", next(ch.refill_ms for ch in contract.channels if ch.name == "aecp") + 5)
+    edited = {path: text + "stale\n" for path, text in generate(contract).items()}
+    arms: list[tuple[str, Contract, dict[str, str | None], str]] = [
+        (f"{path} edited by hand", contract, {path: text}, f"{path}: differs") for path, text in edited.items()]
+    arms += [(f"{page} missing", contract, {page: None}, f"{page}: missing"),
+             ("aecp refill_ms 5 ms longer, not regenerated", slow, {}, f"{page}: differs")]
+    failures = 0
+    for arm, variant, planted, needle in [("", contract, {}, ""), *arms]:
+        with tempfile.TemporaryDirectory(prefix="mbx-drift-") as tmp:
+            margins = (REPO / mailbox_margins.PAGE).read_text(encoding="utf-8")
+            tree = {**generate(contract), mailbox_margins.PAGE: margins, **planted}
+            for path, text in tree.items():
+                target = Path(tmp) / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if text is not None:
+                    target.write_text(text, encoding="utf-8")
+            found = check_drift(variant, Path(tmp))
+        named = [f for f in found if needle in f]
+        bit = bool(named) if arm else not found
+        label = f"drift arm {arm}" if arm else "positive control: a regenerated tree has no drift"
+        print(f"[{'ok' if bit else 'FAIL'}] {label}: {(named or found or ['nothing found'])[0]}")
+        failures += not bit
+    return failures
+
+
 def selftest() -> int:
     """Every arm must bite, and the tracked outputs must pass."""
     contract = load()
@@ -527,6 +558,7 @@ def selftest() -> int:
     clean = crosscheck(contract, generate(contract))
     print(f"[{'ok' if not clean else 'FAIL'}] positive control: generated outputs cross-check clean")
     failures += bool(clean)
+    failures += _drift_selftest(contract)
     failures += _margin_selftest(contract)
     for arm, planted, needle in _output_arms(contract):
         found = crosscheck(contract, planted)
