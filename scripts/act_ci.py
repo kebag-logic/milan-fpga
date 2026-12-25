@@ -120,7 +120,14 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: image and skip any other as an unsupported platform, still exiting 0.
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
-REQUIRED_ACT_BUILD = "0.2.89+milan-ci5"
+REQUIRED_ACT_BUILD = "0.2.89+milan-ci11"
+#: The SHA-256 of the static executable scripts/build_ci_act.py builds as
+#: REQUIRED_ACT_BUILD. The version text alone proves nothing about the bytes:
+#: any build can print it through `-X main.version`. So the executable is read
+#: once and those bytes are hashed; any other bytes are refused before act is
+#: invoked, and the run starts only a private copy of the verified bytes.
+#: The trusted base's copy of this constant is the anchor.
+REQUIRED_ACT_SHA256 = "91e9c249a1e09c81e9c63516cac2fc291403216cb35435351ce70dfcecdca4cf"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
@@ -1401,7 +1408,58 @@ def require_supported_act_build(text: str) -> None:
     """The scheduling patch is part of the runtime pin, not an optional performance setting."""
     require_supported_act_version(parse_act_version(text))
     if text.strip() != "act version " + REQUIRED_ACT_BUILD:
-        raise Refusal("act lacks atomic fail-fast admission; build scripts/build_ci_act.py's pinned dispatcher")
+        raise Refusal(f"act is not the pinned dispatcher {REQUIRED_ACT_BUILD}, which carries atomic "
+                      "fail-fast admission and the shared .gitignore fix; build scripts/build_ci_act.py's "
+                      "pinned dispatcher")
+
+
+def require_pinned_act_bytes(content: bytes, path: str, expected: str | None = None) -> None:
+    """Refuse act bytes read from `path` that are not the pinned build; they have not been run."""
+    expected = REQUIRED_ACT_SHA256 if expected is None else expected
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != expected:
+        raise Refusal(f"act executable {path} has SHA-256 {digest}, not the pinned {REQUIRED_ACT_BUILD} "
+                      f"build's {expected}; build scripts/build_ci_act.py's pinned dispatcher")
+
+
+def private_act_directory(directory: pathlib.Path) -> None:
+    """Create `directory` fresh, mode 0700 and owned by the runner, or refuse."""
+    try:
+        directory.mkdir(mode=0o700)
+        os.chmod(directory, 0o700)
+        info = directory.lstat()
+    except OSError as exc:
+        raise Refusal(f"cannot create the private act directory {directory}: {exc}") from exc
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise Refusal(f"private act directory {directory} is not a 0700 directory owned by the runner")
+
+
+def stage_pinned_act_binary(path: str, directory: pathlib.Path, expected: str | None = None) -> str:
+    """Read `path` once, refuse other bytes, and return a private 0500 copy of exactly those bytes.
+
+    The copy is the only act executable the run starts. Hashing `path` and
+    starting `path` later would run whatever sits there at spawn time, so an
+    install by rename between the check and a spawn would run unverified bytes.
+    `directory` lies in the run directory, which is removed when the run ends.
+    """
+    try:
+        with open(path, "rb") as source:
+            content = source.read()
+    except OSError as exc:
+        raise Refusal(f"cannot read act executable {path}: {exc}") from exc
+    require_pinned_act_bytes(content, path, expected)
+    private_act_directory(directory)
+    copy = directory / "act"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        with os.fdopen(os.open(copy, flags, 0o500), "wb") as target:
+            target.write(content)
+            target.flush()
+            os.fchmod(target.fileno(), 0o500)
+            os.fsync(target.fileno())
+    except OSError as exc:
+        raise Refusal(f"cannot write the private act copy {copy}: {exc}") from exc
+    return str(copy)
 
 
 def resolve_act_binary(value: str) -> str:
@@ -2685,7 +2743,9 @@ def materialize_workflow_actions(
     `actions-cache@v4`; `__dirname` undefined in a truncated
     `dist/restore/index.js`). So the runner performs every clone itself,
     one at a time, and launches act with `--action-offline-mode` so no job
-    fetches or checks out again. The audited set is re-checked here rather
+    fetches again. Each job still force-checks-out and hard-resets the
+    populated clone to the same ref, which restores tracked files such as
+    `.gitignore`. The audited set is re-checked here rather
     than inherited from the sandbox scan's position in the sequence: this
     is the step that puts candidate-named repositories on the network.
     """
@@ -5830,9 +5890,15 @@ def require_runtime(
     layout: RunLayout,
     env: Mapping[str, str],
 ) -> list[str]:
-    """The act prefix once the audited act version and a reachable Docker daemon are proven."""
+    """The act prefix once the pinned act bytes, its version and a reachable Docker daemon are proven.
+
+    The prefix names the run's private copy of the verified bytes, never
+    `act_binary`, so the version probe and every later spawn run those bytes
+    even if the operator's file is replaced meanwhile.
+    """
+    private_act = stage_pinned_act_binary(act_binary, layout.root / "act-bin")
     version_text = capture(
-        [act_binary, "--version"],
+        [private_act, "--version"],
         cwd=layout.invocation,
         env=env,
         description="act version check",
@@ -5844,7 +5910,7 @@ def require_runtime(
         context=CommandContext(use_sudo=use_sudo, cwd=layout.invocation, env=env),
         description="Docker daemon check",
     )
-    return act_prefix(act_binary, use_sudo, env)
+    return act_prefix(private_act, use_sudo, env)
 
 
 @dataclass(frozen=True)
@@ -12731,6 +12797,59 @@ def selftest_job_volume_leftovers(
     )
 
 
+def selftest_act_binary_pin(tally: SelftestTally) -> None:
+    """Arms: other bytes are refused unrun, and only a private copy of the verified bytes runs."""
+    check = tally.check
+    with temporary_run_directory(False) as root:
+        layout = make_layout(root, boundary_selftest_pull_request())
+        marker = root / "forged-act-ran"
+        forged = root / "forged-act"
+        forged.write_text(f"#!/bin/sh\n: > '{marker}'\necho 'act version {REQUIRED_ACT_BUILD}'\n",
+                          encoding="utf-8")
+        forged.chmod(0o700)
+        tally.refused("an executable with the pinned version text but other bytes is refused",
+                      lambda: require_runtime(str(forged), False, layout, {"PATH": SAFE_PATH}))
+        check("the refused executable was never invoked", not marker.exists())
+        check("a refused executable leaves no private act directory", not (root / "act-bin").exists())
+        selftest_private_act_copy(tally, root, forged, marker)
+        copy = root / "verified-bin" / "act"
+        require_supported_act_build(f"act version {REQUIRED_ACT_BUILD}\n")
+        check("the version text the refused executable prints satisfies the label pin alone", True)
+    check("the private act copy is removed with the run directory", not copy.exists())
+
+
+def selftest_private_act_copy(tally: SelftestTally, root: pathlib.Path, forged: pathlib.Path,
+                              marker: pathlib.Path) -> None:
+    """Arms: the staged copy holds the verified bytes and keeps running them after a replacement."""
+    check = tally.check
+    installed = root / "installed-act"
+    installed.write_text(f"#!/bin/sh\necho 'act version {REQUIRED_ACT_BUILD}'\necho verified\n",
+                         encoding="utf-8")
+    installed.chmod(0o700)
+    verified = installed.read_bytes()
+    digest = hashlib.sha256(verified).hexdigest()
+    tally.refused("staging other bytes is refused",
+                  lambda: stage_pinned_act_binary(str(forged), root / "refused-bin"))
+    check("a refused staging creates no private directory", not (root / "refused-bin").exists())
+    copy = pathlib.Path(stage_pinned_act_binary(str(installed), root / "verified-bin", digest))
+    directory_info, copy_info = copy.parent.lstat(), copy.lstat()
+    check("the private act directory is 0700 and owned by the runner",
+          stat.S_IMODE(directory_info.st_mode) == 0o700 and directory_info.st_uid == os.getuid())
+    check("the private act copy is a 0500 regular file holding the verified bytes",
+          stat.S_ISREG(copy_info.st_mode) and stat.S_IMODE(copy_info.st_mode) == 0o500
+          and copy.read_bytes() == verified)
+    replacement = root / "installed-act.new"
+    replacement.write_bytes(forged.read_bytes())
+    replacement.chmod(0o700)
+    os.replace(replacement, installed)
+    ran = subprocess.run([str(copy)], check=True, capture_output=True, text=True).stdout
+    check("after the original is replaced, the private copy still runs the verified bytes",
+          ran.splitlines()[-1:] == ["verified"] and not marker.exists())
+    tally.refused("the private act directory must be fresh",
+                  lambda: stage_pinned_act_binary(str(installed), root / "verified-bin",
+                                                  hashlib.sha256(installed.read_bytes()).hexdigest()))
+
+
 def selftest_act_version(tally: SelftestTally) -> None:
     """Arms: only the audited act version is accepted."""
     check = tally.check
@@ -12740,11 +12859,14 @@ def selftest_act_version(tally: SelftestTally) -> None:
         parse_act_version("act version 0.2.89") == SUPPORTED_ACT_VERSION,
     )
     require_supported_act_version(SUPPORTED_ACT_VERSION)
-    require_supported_act_build("act version 0.2.89+milan-ci5")
+    require_supported_act_build("act version 0.2.89+milan-ci11")
     tally.refused("the upstream dispatcher cannot claim atomic fail-fast admission",
                   lambda: require_supported_act_build("act version 0.2.89"))
     tally.refused("a different scheduling patch cannot satisfy the runtime pin",
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci1"))
+    tally.refused("the build without the shared .gitignore fix cannot satisfy the runtime pin",
+                  lambda: require_supported_act_build("act version 0.2.89+milan-ci5"))
+    selftest_act_binary_pin(tally)
     check("the audited act version is accepted", True)
     refused(
         "an unaudited newer act version is refused",

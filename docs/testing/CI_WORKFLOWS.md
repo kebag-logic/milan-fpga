@@ -2448,7 +2448,9 @@ derives from the `uses:` string (`actions-cache@v4` for `actions/cache@v4`).
 Each action is reported with its resolved SHA; a failure refuses the run before
 a container exists; `--dry-run` prints the plan and clones nothing. Every `act`
 invocation then carries `--action-offline-mode`, so sibling jobs read the
-populated directory and never fetch or check out. Without this, `act` clones
+populated directory and never fetch. Each job still checks out the pinned ref
+in place, a forced checkout and hard reset of the populated clone, so it
+restores tracked files such as `.gitignore`. Without this, `act` clones
 and checks out an action from whichever sibling job reaches it first while the
 others copy the same directory into their containers; a copy taken
 mid-checkout sees the default branch's file set or a torn bundle, which is how
@@ -2610,7 +2612,7 @@ They refuse zero CPUs and prove nested build budgets do not exceed the range.
 One scheduler serves every selected, byte-identical workflow file.
 The job geometry's job count, `--jobs`, bounds admissions across workflows and
 nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci5`.
+The pinned dispatcher is `0.2.89+milan-ci11`.
 Vanilla dispatchers lack this combined admission and placement contract.
 Each job waits only for its declared dependencies and a free range.
 An unrelated job in an earlier plan stage cannot hold it back.
@@ -2623,6 +2625,29 @@ Missing, insufficient and too-small ranges are independently refused.
 The first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
+
+Parallel jobs that use one remote action share its directory.
+Each job removes that action's `.gitignore` before copying it.
+Each job's checkout restores the file first, even in offline mode.
+Upstream checks for the file and then removes it.
+So a job that lost that race failed its setup with ENOENT.
+`ci/act/gitignore-race.patch` unlinks the file with no prior check instead.
+A file that another job already removed counts as removed.
+Any other error fails the job, so a `.gitignore` directory survives, empty or not.
+Sixteen goroutines remove one file at once, 200 times over.
+At the recipe's four processors that control failed 20 of 20 runs on upstream.
+It passes on the pinned build, as do the absent-file and directory controls.
+
+The recipe builds act with `CGO_ENABLED=0`, so the static executable does not depend on the host's C toolchain.
+Its receipt records the Go toolchain version, and two clean builds are byte-identical.
+`REQUIRED_ACT_SHA256` in `scripts/act_ci.py` pins that executable's SHA-256, and is the only place the digest is written.
+The runner reads the act executable once, before it first invokes it, and refuses bytes with any other digest.
+The version text alone proves nothing, because any build can print it.
+The runner writes the verified bytes to `act-bin/act` in the run directory: a fresh 0700 directory it owns, and a 0500 file.
+The version probe and every act invocation of the run start only that copy, by absolute path.
+So replacing the operator's executable during a run cannot change which bytes run.
+The copy is removed with the run directory when the run ends.
+The trusted base's copy of the constant is the anchor, as for the rest of the runner.
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
