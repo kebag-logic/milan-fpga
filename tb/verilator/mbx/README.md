@@ -49,7 +49,8 @@
 6100024293). It elaborates `milan_datapath.sv` with the recipe, the sv2v and
 the Yosys of CI's elaboration gate
 ([`census_elab.py`](../../../sw/mailbox/census_elab.py)), every other module a
-blackbox cell, in every shape the builder builds: run.sh's recipe at the
+blackbox cell but the ones a move took out of the datapath
+(`census_elab.MOVED`, flattened in), in every shape the builder builds: run.sh's recipe at the
 module's default parameters, and each `configs/*.yaml` (five at this head,
 from one to eight streams) with its generated header directory, the
 parameters `endstation_builder.datapath_params()` states for it and the

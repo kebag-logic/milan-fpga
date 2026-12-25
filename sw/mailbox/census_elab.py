@@ -65,7 +65,11 @@ carry the scratch directory's path into the netlist, so two runs would
 differ. Leaving a module off the list fails closed: the module's inputs
 become the wire. The elaboration refuses a listed module that nothing
 instantiates, and any module left after ``flatten`` that is neither the
-datapath nor a blackbox. Only an architect's ruling may make a module that
+datapath nor a blackbox. Before the flatten it records which listed modules
+the hierarchy holds (``Netlist.held``): sv2v still writes a module whose only
+instance sits in a generate branch the shape does not build, or inside a
+blackbox, and the hierarchy then holds none of it. The census refuses a listed
+module that no shape or placement it elaborates holds. Only an architect's ruling may make a module that
 was a blackbox before the moves (csr, pp_shadow, a packetizer) a listed one,
 because that moves where the wire is.
 
@@ -356,6 +360,7 @@ class Netlist:
     ports: dict[str, tuple[str, tuple]]   # port -> (direction, bits)
     modules: dict[str, dict[str, str]]    # each blackbox module -> {port: direction}
     bit_name: dict[int, tuple[str, int]] = field(default_factory=dict)
+    held: frozenset[str] = frozenset()    # the MOVED modules the hierarchy held before the flatten
 
 
 def netlist(doc: dict) -> Netlist:
@@ -479,9 +484,10 @@ def shadow(rcp: Recipe, overlay: dict[Path, str], tree: Path) -> list[str]:
 
 
 def library(mods: dict[str, str], arm: Path) -> list[str]:
-    """The Yosys commands that read every module but the datapath as a blackbox:
-    the RTLIL of a library already read whose every module is unchanged (plus
-    any module a plant adds), else the whole library afresh."""
+    """The Yosys commands that read mods, every module sv2v wrote but the
+    datapath and the MOVED ones take_moved took out, as blackboxes: the RTLIL of
+    a library already read whose every module is unchanged (plus any module a
+    plant adds), else the whole library afresh."""
     for lib, base in WORK.libs.values():
         if all(mods.get(n) == t for n, t in base.items()):
             extra = {n: t for n, t in mods.items() if n not in base}
@@ -509,6 +515,19 @@ def take_moved(mods: dict[str, str]) -> str:
         raise CensusError(f"census_elab.MOVED lists {', '.join(missing)}, which nothing the datapath elaborates "
                           f"instantiates: a moved module is read with the datapath, so a stale name is refused")
     return "".join(mods.pop(name) for name in MOVED)
+
+
+def held_commands(arm: Path) -> list[str]:
+    """The Yosys commands that write, for each MOVED module, the modules the
+    hierarchy derived from it: a module bound to parameters is renamed
+    ``$paramod...``, and its ``hdlname`` keeps the name its text gave it."""
+    return [f"tee -q -o {arm / f'held-{name}.txt'} select -list-mod A:hdlname={name}" for name in MOVED]
+
+
+def held_modules(arm: Path) -> frozenset[str]:
+    """The MOVED modules held_commands found in the hierarchy: one an inactive
+    generate branch or a blackbox instantiates holds none there."""
+    return frozenset(name for name in MOVED if (arm / f"held-{name}.txt").read_text(encoding="utf-8").strip())
 
 
 def left_modules(doc: dict) -> list[str]:
@@ -545,11 +564,13 @@ def elaborate(overlay: dict[Path, str], shape: Shape = RECIPE) -> Netlist:
         # deferred, so the module is elaborated once, at the shape's parameters;
         # hierarchy names a bound top $paramod$..., and rename gives it its name back
         script += [f"read_verilog -defer {arm / 'top.v'}", f"hierarchy -check -top {TOP}{bind}", f"rename -top {TOP}",
-                   *(PROC if live("keep-names") else ("proc",)), *(("flatten -noscopeinfo", "insbuf") if moved else ()),
-                   f"write_json {arm / 'net.json'}"]
+                   *(held_commands(arm) if moved else ()), *(PROC if live("keep-names") else ("proc",)),
+                   *(("flatten -noscopeinfo", "insbuf") if moved else ()), f"write_json {arm / 'net.json'}"]
         run([tool("yosys"), "-q", "-p", "; ".join(script)], WORK.path(), "the elaborator (Yosys) refused the datapath")
         with (arm / "net.json").open(encoding="utf-8") as handle:
-            return netlist(json.load(handle))
+            net = netlist(json.load(handle))
+        net.held = held_modules(arm) if moved else frozenset()
+        return net
     except CensusError as exc:
         raise CensusError(str(exc).replace(f"{arm / 'tree'}/", "").replace(f"{arm}/", "")) from exc
     finally:

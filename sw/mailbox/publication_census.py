@@ -155,7 +155,7 @@ sys.path.insert(0, str(HERE))
 import census_ports  # noqa: E402
 import census_split  # noqa: E402
 import mailbox_model  # noqa: E402
-from census_elab import (REPO, RECIPE, WORK, Cell, CensusError, Netlist, Shape, elaborate,  # noqa: E402
+from census_elab import (MOVED, REPO, RECIPE, WORK, Cell, CensusError, Netlist, Shape, elaborate,  # noqa: E402
                          recipe, shapes, toolchain)
 import census_rules  # noqa: E402
 from census_rules import live  # noqa: E402
@@ -314,6 +314,7 @@ class Survey:
     ports: census_ports.PortSurvey | None = None
     split: census_split.SplitSurvey | None = None
     face: census_split.AfFace | None = None
+    held: frozenset[str] = frozenset()    # the moved modules this shape's elaboration held (Netlist.held)
 
 
 @dataclass
@@ -564,11 +565,12 @@ def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, port
             unread += [wire] if not hits else []
             reads += [Read(wire, c, cone(fl, at)) for c, at in sorted(hits.items())]
         size = f"{len(net.cells)} cells, {len(net.names) - len(net.hidden)} named nets"
-        hit = (net, off, src.wrapper, fl, Survey(pop, reads, unread, problems, size, shape.name))
+        hit = (net, off, src.wrapper, fl, Survey(pop, reads, unread, problems, size, shape.name, held=net.held))
         _SURVEYED[:] = [hit]
     fl, base = hit[3], hit[4]
     port_survey = census_ports.survey_ports(fl, sys.modules[__name__], ports, excluded, shape.name)
-    out = Survey(base.population, base.reads, base.unread, list(base.problems), base.size, shape.name, port_survey)
+    out = Survey(base.population, base.reads, base.unread, list(base.problems), base.size, shape.name, port_survey,
+                 held=base.held)
     if split is not None:
         out.face = census_split.af_face(fl, sys.modules[__name__], base.reads)
         if split.net is not None:
@@ -672,7 +674,19 @@ def verdict(svs: list[Survey], table: dict[tuple[str, str], Row], known: set[str
             grouped[f].append(sv.shape)
     out = [f if len(svs) == 1 else f"{f} [{'every shape' if len(at) == len(svs) else ', '.join(at)}]"
            for f, at in grouped.items()]
-    return out + compare(svs)
+    return out + unheld(svs) + compare(svs)
+
+
+def unheld(svs: list[Survey]) -> list[str]:
+    """Each MOVED module no elaboration of the run held, in either placement: its
+    text is read, but a generate branch no shape builds, or a blackbox, holds its
+    only instance, so nothing is followed through it. A module only one shape or
+    one placement builds is held there, and passes."""
+    if not svs or not live("moved-modules"):
+        return []
+    held = frozenset().union(*(sv.held | (sv.split.held if sv.split else frozenset()) for sv in svs))
+    return [f"census_elab.MOVED lists {name}, which no shape or placement the census elaborated holds: its only "
+            f"instance is in a generate branch none builds, or in a blackbox" for name in MOVED if name not in held]
 
 
 @dataclass(frozen=True)

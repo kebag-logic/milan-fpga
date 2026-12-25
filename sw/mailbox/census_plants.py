@@ -77,6 +77,15 @@ CTRQ_HEAD = "  KL_counter_query #("
 ARB_DIRTY = "      .tkd_dirty_p_w      (tkd_dirty_p_w),"
 ARB_HEAD = "  KL_ctr_change_arb #("
 ARB_TAIL = "      .pp_ctr_evt_index_w (pp_ctr_evt_index_w)\n    );"
+#: The processor wrapper's last line, and an arbiter instance with every input tied off: inside a blackbox it
+#: reaches sv2v's output but holds nothing in the elaborated hierarchy.
+WRAPPER_END = "\nendmodule\n\n`default_nettype wire\n"
+HIDDEN_ARB = ("\n  KL_ctr_change_arb #(\n    .PP_CTR_SIN_N_C(1), .ACMP_SRC_C(1), .DESC_STREAM_INPUT_C(16'h0005),\n"
+              "    .DESC_STREAM_OUTPUT_C(16'h0006), .DESC_AVB_INTERFACE_C(16'h0009), .DESC_CLOCK_DOMAIN_C(16'h0024)\n"
+              "  ) u_probe_arb (\n    .axis_clk(1'b0), .axis_resetn(1'b0),\n"
+              "    .pp_ctr_sin_dirty_w(1'b0), .tkd_dirty_p_w(1'b0),\n"
+              "    .ctr_avb_dirty_w(1'b0), .ctr_ckd_dirty_w(1'b0),\n"
+              "    .pp_ctr_evt_valid_w(), .pp_ctr_evt_type_w(), .pp_ctr_evt_index_w()\n  );\n")
 #: The included files the include plants write into: one the module body
 #: includes, one included before the module.
 SHAPE_INCLUDE = "gen/adp_shape_defaults.svh"
@@ -464,7 +473,8 @@ PLANTS = (
           (SV2V, "probe_missing.svh")),
     # ---- the moved modules: elaborated and flattened with the datapath -----
     # With the rule removed, each moved module is a blackbox again: the first two
-    # plants' reads then end at the module's input, and the last two pass.
+    # plants' reads then end at the module's input, not at the wrapper the
+    # expected line names, and the last four pass.
     Plant("a status read fed into KL_counter_query, followed through it to the wrapper", "datapath",
           ((CTRQ_LINKUP, CTRQ_LINKUP.replace("(ctr_linkup_r)", f"(ctr_linkup_r ^ 32'({TALKER_DECLARED}))")),),
           reaches(TALKER_DECLARED, "pp_shadow.ctr_data_i"), rule="moved-modules"),
@@ -476,6 +486,15 @@ PLANTS = (
           ((ARB_HEAD, "`ifdef CENSUS_PLANT_NEVER\n" + ARB_HEAD), (ARB_TAIL, ARB_TAIL + "\n`endif")),
           "census_elab.MOVED lists KL_ctr_change_arb, which nothing the datapath elaborates instantiates",
           rule="moved-modules"),
+    Plant("a moved module whose only instance is in a generate branch no shape builds", "datapath",
+          ((ARB_HEAD, "  if (N_STREAMS > 64) begin : g_probe_dead\n" + ARB_HEAD), (ARB_TAIL, ARB_TAIL + "\n  end")),
+          "census_elab.MOVED lists KL_ctr_change_arb, which no shape or placement the census elaborated holds",
+          rule="moved-modules"),
+    Plant("a moved module whose only instance is inside a blackbox", "wrapper",
+          ((WRAPPER_END, HIDDEN_ARB + WRAPPER_END),),
+          "census_elab.MOVED lists KL_ctr_change_arb, which no shape or placement the census elaborated holds",
+          rule="moved-modules",
+          also=((ARB_HEAD, "`ifdef CENSUS_PLANT_NEVER\n" + ARB_HEAD), (ARB_TAIL, ARB_TAIL + "\n`endif"))),
     Plant("a moved module kept out of the flatten", "datapath",
           ((CTRQ_HEAD, "  (* keep_hierarchy *) KL_counter_query #("),),
           "KL_counter_query beside milan_datapath, neither flattened nor a blackbox", rule="moved-modules"),
