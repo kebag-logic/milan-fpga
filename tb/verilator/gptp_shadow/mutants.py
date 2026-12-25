@@ -243,14 +243,14 @@ MUTATIONS = [
         "#109 -263 ns: the graded Follow_Up is used: its offset is fresh",
     ),
     (
-        #: the transmit FIFO popped on the raw downstream ready (#1137): a
-        #: held fence then drops the frames behind it, uncounted, while the
+        #: the transmit FIFO popped on the raw downstream ready (#1137, #714):
+        #: a held fence then drops the frame it holds, uncounted, while the
         #: merge locked to the plane keeps ready high
         "fence_pops_on_raw_ready",
         BANK,
         "    .m_axis_tready      (txf_out_ready_w),\n",
         "    .m_axis_tready      (tx_tready_i),\n",
-        "fence on a first beat: every entry was resolved, none left owed",
+        "fence on a waiting frame: every entry was resolved, none left owed",
     ),
     (
         #: the fence decides on the boundary before the clock's transfer
