@@ -110,7 +110,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #653 unbind order and Table 5.6 pair (the UNB section of obj_notify)](#the-653-unbind-order-and-table-56-pair-the-unb-section-of-obj_notify)** -- An unbind of each locked input, graded for the response-before-push order and the Table 5.6 pair, with its trace and its mutants
 - **[The #858 ENTITY available_index (the AIDX section of obj_notify)](#the-858-entity-available_index-the-aidx-section-of-obj_notify)** -- READ_DESCRIPTOR(ENTITY)'s available_index against the last ENTITY_AVAILABLE on the wire, through advertisements, a departure and a re-enable, with its four planted arms
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
-- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its forty-two planted defects and its make -j8 gate from a clean tree
+- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its forty-four planted defects and its make -j8 gate from a clean tree
 - **[The answer windows at their seam (obj_qseam, obj_qseam8, obj_qseamgm)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8-obj_qseamgm)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, a grandmaster change with the gPTP plane on, the window digest a move compares, and eighty planted defects
 - **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, fifteen plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
@@ -1365,7 +1365,7 @@ contract's registers or a datapath net its consumers read:
 | `[LINK]` | the effective link sets `LINK.UP`, its loss clears it, and its return sets it again |
 | `[POL]` | for every talker of the shape, LICENCE bit s alone reaches ACTIVE, admitted and the stream gate every talker's emission reads as bit s alone; the CRF source's licence term reads the gate's top bit; a cleared LICENCE closes them all. The split's generate drives the two nets the processor drives in the all-fabric build, and the gate and every consumer after it are one RTL in both placements (#867) |
 | `[TAP]` | `u_tap` hands out ADP, AECP, ACMP and MAAP on 0x22F0, MSRP at 01-80-C2-00-00-0E and MVRP at 01-80-C2-00-00-21, each whole and counted; it refuses MSRP's and MVRP's EtherType at the other's group address, MSRP's at a unicast address, AAF and subtype 0xFD; a burst past its 4,096-byte FIFO filled to its last word counts each control frame it loses once and no refused frame or one-beat runt, and the count saturates at 255 |
-| `[RBT]` | last of all, the platform's reboot request, with the PHY hold and ICAPE2's CSIB looked at on every datapath clock. Without a request both stay idle over two millisecond ticks. A request holds the PHY on the second tick after it. A reset in that hold, off a tick, ends it on its first clock, restarts the millisecond and leaves nothing behind. A fresh request then runs to its reload: CSIB falls three milliseconds after the hold rises (`REBOOT_HOLD_MS_P` = 2 in this leg, and the tick that ends the last one), is low for eight clocks in a row, and the PHY stays held up to the next reset. In the split only `KL_reboot_ctrl` counts this millisecond |
+| `[RBT]` | last of all, the platform's reboot request, with the PHY hold and ICAPE2's CSIB looked at on every datapath clock. Without a request both stay idle over two millisecond ticks. A request holds the PHY on the second tick the controller can count, and it stays held until a reset. That reset comes off a tick; both pins are idle from its first clock to its last, it restarts the millisecond and it leaves nothing behind. A fresh request then runs to its reload: CSIB falls three milliseconds after the hold rises (`REBOOT_HOLD_MS_P` = 2 in this leg, and the tick that ends the last one), is low for eight clocks in a row, and the PHY stays held up to the next reset. In the split only `KL_reboot_ctrl` counts this millisecond |
 
 `make split` runs the binary only once it has linked. The rule builds it
 (`build-split`), then runs it in a make of its own (`exec-split`). Both were
@@ -1386,7 +1386,7 @@ starts long before the link.
 python3 tb/verilator/milan_dp/split_parallel.py --selftest
 ```
 
-`make split-mutants` runs `split_mutants.py`. It plants forty-two defects
+`make split-mutants` runs `split_mutants.py`. It plants forty-four defects
 into copies of the datapath's split branch and the #839 transmit gate on its
 control lane, `KL_mbx_cdc`, its window and `KL_ctrl_split`. Each is built through the leg's recipe and must fail on the
 check it names, after a clean control passes. Eleven of them hold the Talker
@@ -1398,11 +1398,12 @@ gate on the firmware's control lane: the lane taken past the gate, and the
 gate opened by the low half alone. Three hold the `EDIT` record's
 capture-source word, which the split registers (#927): the window raising
 req in the clock its fields load, the word registered a clock late, and the
-word encoded from the record's stream channel. Ten hold the reboot path. Four
+word encoded from the record's stream channel. Twelve hold the reboot path. Four
 plant the millisecond: a tick that never comes, one a clock early, a period a
 clock short, and a divider no reset restarts. Three tie the platform's request
-off or on, or invert it. Three plant the controller's wiring: its reset tied off, the PHY
-released while CSIB is low, and CSIB falling on a tick before the hold.
+off or on, or invert it. Five plant the controller's wiring: its reset tied off,
+the PHY released before the reset or while CSIB is low, and CSIB falling on a
+tick before the hold or while the reset lasts.
 
 `make split-cdc` runs `split_cdc_check.py`. It elaborates `KL_mbx_cdc` with
 the primitives as blackboxes. Every flop's inputs, every output and every

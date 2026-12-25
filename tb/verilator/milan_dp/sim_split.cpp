@@ -744,20 +744,19 @@ RebootPins watch_reboot(Tb& tb, std::uint64_t n) {
     return p;
 }
 
-//! The clocks from a request made now to the PHY hold: the hold rises on the second tick, a whole quiet
-//! millisecond after the first, and a tick is registered, so it follows its millisecond by one clock.
+//! The clocks from a request made now to the PHY hold. The hold rises on the second tick the controller can count,
+//! a whole quiet millisecond after the first. A tick is registered, so it is read one clock after its millisecond;
+//! the request takes two clocks to pass the drain, so a tick read on either of those is not counted.
 std::uint64_t clocks_to_hold(const Tb& tb) {
     const std::uint64_t now = tb.dp_since_reset();
-    return (now / kDpCyclesPerMs + 2) * kDpCyclesPerMs + 1 - now;
+    return ((now + 1) / kDpCyclesPerMs + 2) * kDpCyclesPerMs + 1 - now;
 }
 
-//! The datapath's reset on the clock after this one, the request released with it: true if both pins are idle
-//! after that one clock. The reset is held a few clocks more, then released.
+//! Ten clocks of the datapath's reset, the request released with it: true if both pins are idle on every one.
 bool reset_ends_reboot(Tb& tb) {
     tb.dut()->reboot_req = 0;
     tb.dut()->dp_rst_n = 0;
-    const bool idle = watch_reboot(tb, 1).idle();
-    for (int i = 0; i < 9; ++i) tb.dp_clock();
+    const bool idle = watch_reboot(tb, 10).idle();
     tb.release_dp();
     return idle;
 }
@@ -776,6 +775,7 @@ void check_reload(Tb& tb) {
     if (p.csib_fell == 0) return;
     tb.check("[RBT] ...and is low for eight clocks in a row, once",
              p.csib_low == 8 && p.csib_last - p.csib_fell == 7);
+    if (p.csib_fell < p.hold_rose) return;  // no interval to report: the check above has named the early fall
     std::printf("[RBT] held %llu datapath clocks after the request, CSIB low %llu later for %llu\n",
                 static_cast<unsigned long long>(p.hold_rose),
                 static_cast<unsigned long long>(p.csib_fell - p.hold_rose),
@@ -786,17 +786,22 @@ void check_reload(Tb& tb) {
 //! what is timed is the datapath's millisecond, which only KL_reboot_ctrl counts in the split. The first reboot is
 //! cut short by a reset in its hold, off a tick; the second runs to its reload.
 void check_reboot(Tb& tb) {
-    constexpr std::uint64_t kTwoTicks = 2 * kDpCyclesPerMs + kDpCyclesPerMs / 4;  // two ticks and more, from anywhere
+    // both requests come a quarter of a millisecond after a tick, wherever the checks before this one have ended
+    constexpr std::uint64_t kPhase = kDpCyclesPerMs / 4;
+    constexpr std::uint64_t kTwoTicks = 2 * kDpCyclesPerMs + kPhase;
+    const std::uint64_t to_phase = (kDpCyclesPerMs + kPhase - tb.dp_since_reset() % kDpCyclesPerMs) % kDpCyclesPerMs;
     tb.check("[RBT] no request: over two ticks the PHY is not held and CSIB stays high",
-             watch_reboot(tb, kTwoTicks).idle());
+             watch_reboot(tb, 2 * kDpCyclesPerMs + to_phase).idle());
 
     const std::uint64_t to_hold = clocks_to_hold(tb);
     tb.dut()->reboot_req = 1;
     const RebootPins cut = watch_reboot(tb, to_hold + kDpCyclesPerMs / 8);
-    tb.check_eq("[RBT] a request holds the PHY on the second tick after it, to the clock", cut.hold_rose, to_hold);
+    tb.check_eq("[RBT] a request holds the PHY on the second tick it can count, to the clock", cut.hold_rose, to_hold);
+    tb.check("[RBT] ...and it stays held until the reset", cut.hold_lost == 0);
     tb.check("[RBT] ...and CSIB stays high up to there and into the hold", cut.csib_fell == 0);
 
-    tb.check("[RBT] a reset in the hold ends it on the reset's first clock", reset_ends_reboot(tb));
+    tb.check("[RBT] a reset in the hold ends it, and both pins are idle from the reset's first clock to its last",
+             reset_ends_reboot(tb));
     tb.check("[RBT] ...and leaves nothing behind: over two ticks both pins stay idle",
              watch_reboot(tb, kTwoTicks).idle());
 

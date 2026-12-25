@@ -180,7 +180,7 @@ ARMS = (
     ("a millisecond tick that never comes", DP,
      "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
      "      amr_tick_r <= 1'b0;",
-     "[RBT] a request holds the PHY on the second tick after it, to the clock"),
+     "[RBT] a request holds the PHY on the second tick it can count, to the clock"),
     ("a millisecond one clock short", DP,
      "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);\n"
      "      amr_ms_r   <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) ? '0",
@@ -190,7 +190,7 @@ ARMS = (
     ("a tick one clock early in a whole millisecond", DP,
      "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
      "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 2);",
-     "[RBT] a request holds the PHY on the second tick after it, to the clock"),
+     "[RBT] a request holds the PHY on the second tick it can count, to the clock"),
     ("a millisecond that a reset does not restart", DP,
      "begin : amr_ms_tick\n    if (!axis_resetn) begin",
      "begin : amr_ms_tick\n    if (1'b0) begin",
@@ -198,7 +198,7 @@ ARMS = (
     ("the platform's reboot request tied off", DP,
      "    assign pp_reboot_req_w      = i_reboot_req;",
      "    assign pp_reboot_req_w      = 1'b0;",
-     "[RBT] a request holds the PHY on the second tick after it, to the clock"),
+     "[RBT] a request holds the PHY on the second tick it can count, to the clock"),
     ("the platform's reboot request tied on", DP,
      "    assign pp_reboot_req_w      = i_reboot_req;",
      "    assign pp_reboot_req_w      = 1'b1;",
@@ -210,7 +210,7 @@ ARMS = (
     ("a reboot controller that no reset reaches", DP,
      "      .rst_n           (axis_resetn),\n      .ms_tick_i       (amr_tick_r),",
      "      .rst_n           (1'b1),\n      .ms_tick_i       (amr_tick_r),",
-     "[RBT] a reset in the hold ends it on the reset's first clock"),
+     "[RBT] a reset in the hold ends it, and both pins are idle from the reset's first clock to its last"),
     ("a PHY released while the reload words go out", DP,
      "      .phy_hold_o      (o_reboot_phy_hold),\n      .icap_csib_o     (o_icap_csib),\n"
      "      .icap_i_o        (o_icap_i)\n    );",
@@ -218,6 +218,21 @@ ARMS = (
      "      .icap_i_o        (o_icap_i)\n    );\n"
      "  wire rbt_hold_w;\n  assign o_reboot_phy_hold = rbt_hold_w & o_icap_csib;",
      "[RBT] ...and the PHY stays held from there on, through the reload"),
+    # the TX checks have set tx_sa_ok_w and the reset clears it, so only the first hold drops
+    ("a first hold that ends before the reset", DP,
+     "      .phy_hold_o      (o_reboot_phy_hold),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );",
+     "      .phy_hold_o      (rbt_hold_w),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );\n  wire rbt_hold_w;\n"
+     "  assign o_reboot_phy_hold = rbt_hold_w & ~(tx_sa_ok_w && (32'(amr_ms_r) >= 10_000));",
+     "[RBT] ...and it stays held until the reset"),
+    ("a CSIB that is low while the reset lasts", DP,
+     "      .icap_csib_o     (o_icap_csib),\n      .icap_i_o        (o_icap_i)\n    );",
+     "      .icap_csib_o     (rbt_csib_w),\n      .icap_i_o        (o_icap_i)\n    );\n"
+     "  wire rbt_csib_w;\n  logic [1:0] rbt_rst_r;\n"
+     "  always_ff @(posedge axis_clk) rbt_rst_r <= {rbt_rst_r[0], axis_resetn};\n"
+     "  assign o_icap_csib = rbt_csib_w & (axis_resetn | rbt_rst_r[1]);",
+     "[RBT] a reset in the hold ends it, and both pins are idle from the reset's first clock to its last"),
     ("a CSIB that falls on a tick before the hold", DP,
      "      .icap_csib_o     (o_icap_csib),\n      .icap_i_o        (o_icap_i)\n    );",
      "      .icap_csib_o     (rbt_csib_w),\n      .icap_i_o        (o_icap_i)\n    );\n"
