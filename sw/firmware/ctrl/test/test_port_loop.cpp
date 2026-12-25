@@ -497,6 +497,17 @@ TEST_F(Driver, D3HeldMergeFillsAndOrderAcrossChannels) {
     EXPECT_TRUE(t0 != nullptr && t1 != nullptr && t2 != nullptr && t0->channel == MBX_CH_ACMP &&
                 t1->channel == MBX_CH_ACMP && t2->channel == MBX_CH_AECP)
         << "D3 ACMP, ACMP, AECP committed by the driver behind a held merge leave in that order";
+    // and against the channel index, which breaks an equal SEQ (#1109), so only the SEQ the driver stamps orders them
+    const std::uint32_t next = model.tx_sent;
+    mbx_model_tx_pause(&model, true);
+    static_cast<void>(mbx_tx_send(MBX_CH_AECP, 0, aecp, sizeof aecp));
+    static_cast<void>(mbx_tx_send(MBX_CH_ACMP, 0, acmp, sizeof acmp));
+    mbx_model_tx_pause(&model, false);
+    const mbx_model_tx* u0 = mbx_model_tx_frame(&model, next);
+    const mbx_model_tx* u1 = mbx_model_tx_frame(&model, next + 1u);
+    EXPECT_TRUE(u0 != nullptr && u1 != nullptr && u0->channel == MBX_CH_AECP && u1->channel == MBX_CH_ACMP)
+        << "D3 AECP, then ACMP, committed by the driver behind a held merge leave in that order, against the channel "
+           "index";
 }
 
 TEST_F(Driver, D4EveryEventTypeDecoded) {

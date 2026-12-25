@@ -58,13 +58,16 @@ class Bench {
     //! `host` is the adapter the top was built with: 0 Wishbone, 1 AXI4-Lite.
     Bench(Vtb_mbx_top* dut, unsigned host) : dut_(dut), host_(host) {}
 
-    //! Hold reset for a few clocks with every input idle.
+    //! Hold reset for a few clocks with every input idle. A reset cuts the
+    //! frame on the TX stream: its bytes stay as sent, and the next byte
+    //! starts a new frame.
     void reset() {
         dut_->rst_n = 0;
         idle_inputs();
         for (int i = 0; i < 4; ++i) {
             step();
         }
+        tx_open_ = false;
         dut_->rst_n = 1;
         step();
     }
@@ -591,7 +594,7 @@ class Bench {
     }
 
     void take_tx_byte() {
-        if (!tx_open_) {
+        if (!tx_open_ || tx_frames.empty()) {
             tx_frames.push_back(TxFrame{{}, dut_->tx_if_o, dut_->tx_ch_o});
             tx_open_ = true;
         }
