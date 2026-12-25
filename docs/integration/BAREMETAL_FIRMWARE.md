@@ -125,8 +125,10 @@ gate, the MAC's lower-frame gate (#1118), holds a gPTP or control frame only
 while the frame before it is still in the MAC: it is open out of reset and has
 no CSR or firmware enable. Its timer never opens it: a frame the MAC lost
 keeps gPTP and control waiting, reported at `A_TXARB_DIAG` lane 6, until the
-next link-guard reset, which the fabric runs on a lost clock and firmware can
-request through `LINK_CTRL[1]` once `ETH_GUARD` is unlocked
+next link-guard reset with the guard on, which the fabric runs on a lost clock
+and firmware can request through `LINK_CTRL[1]` once `ETH_GUARD` is unlocked.
+With the guard disabled (`LINK_CTRL[2]`), `LINK_CTRL[1]` resets the MAC's
+system side alone, and the gate does not take that as an empty MAC
 (`KL_mac_tx_gate.sv`). Firmware performs this order:
 
 1. Keep both compatibility enable bits clear, leaving the shared AVDECC

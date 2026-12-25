@@ -179,10 +179,14 @@ Lane 6 is the MAC's lower-frame gate (#1118). Its abort bit (bit 14) sets
 once when a lower frame has held the gate for its timeout without its end, a
 frame the MAC lost; its locked bit (bit 6) reads 1 while the gate stays
 closed past that timeout. The timer never opens the gate: gPTP and control
-wait until the frame's end or the next link-guard reset, and class A is never
-gated. On the Arty's MII MAC the timeout, 10.94 ms, is past the 2^18 windows
-of `gptp_ctl` and `ctl_tx` (5.24 ms), so a lost frame sets their stall bits
-first and then lane 6's abort: together they report one lost frame. The
+wait until the frame's end or the next link-guard reset with the guard on, and
+class A is never gated. A lower frame the MAC's loopback (`milan_mac_loopback`)
+diverts never ends either, so it holds the gate the same way after loopback is
+cleared, until such a reset (LINK_CTRL[1] with LINK_CTRL[2] = 0). On the
+Arty's MII MAC the timeout, 10.94 ms, is past the 2^18 windows of `gptp_ctl`
+and `ctl_tx` (5.24 ms): when a lower frame waits refused at one of those merges
+for a whole window, its stall bit sets before lane 6's abort and together they
+report one lost frame; with both merges idle only lane 6 reports it. The
 old numbering was 0 `aecp_acmp`, 1 `ctl_tx`, 2 `srp_ctl`, 3 `lstn_ctl`, 4
 `maap_ctl`, 5 `aaf_final`, 6 `crf_dp`, 7 `adp_tx`; **anything decoding `0x784` by those
 numbers reads the wrong mux.** The stagger is deliberate where two merges share
@@ -224,11 +228,17 @@ most one lower frame, the non-preemptive one-frame interference of strict
 priority (IEEE 802.1Q-2022 8.6.8). A lower frame that starts behind class A
 does not delay that class A, so it is allowed; class A frames in the MAC
 never close the gate. Its count resynchronises only on a MAC proven empty:
-the link guard's reset, whose every episode holds the MAC's system side and,
-inside it, its Ethernet side, with the crossing into the MAC reset on both
-sides, and on the GMII/MII switch build a flushed frame's discard. The gate
-is closed through that reset and opens on the clock after it, and its timer
-never opens it (lane 6 above). The bound counts that one frame, the
+while the link guard holds both of the MAC's sides in reset, which every
+episode with the guard on does. It is closed through the guard's reset and,
+on the GMII/MII switch build, a flushed frame's discard; it counts nothing
+the crossing into the MAC takes in that crossing's own reset, which releases
+two clocks after the guard's, and opens on the clock after it. A reset of
+the system side alone (LINK_CTRL[1] with the guard disabled) keeps the
+count, so the frames still in the Ethernet side keep the gate until they
+end; the counted frames such a reset destroys never end, and afterwards the
+gate opens late, or stays closed with lane 6 set for the lower classes
+only, until a reset with the guard on (LINK_CTRL[2] = 0, then
+LINK_CTRL[1]). Its timer never opens it (lane 6 above). The bound counts that one frame, the
 gate's opening after it, and the class A still queued from earlier intervals,
 which is none at 1 Gb/s. A gPTP frame starts within 111 us at 1 Gb/s and
 2,097 us at 100 Mb/s, a control frame within 122 us and 2,345 us, while the

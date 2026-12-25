@@ -2379,7 +2379,7 @@ RTL name: `A_LINK_CTRL`.
 | 31:4 | `RESERVED` | R/W | 0 | Reserved; stored and read back, drives nothing. |
 | 3 | `LINKG_FREEZE` | R/W | 0 | linkg_freeze (test hook: fake eth clock death drills the full FSM with no cable) |
 | 2 | `LINKG_DIS` | R/W | 0 | linkg_dis (1 = guard disabled) |
-| 1 | `MAC_REINIT` | R/W | 0 | manual mac_reinit (hold MAC sys-side in reset). A write stores 0 here while `ETH_GUARD[0]` is 1. |
+| 1 | `MAC_REINIT` | R/W | 0 | manual mac_reinit (hold MAC sys-side in reset). With the guard on it runs a full episode, both sides; with `LINKG_DIS` set it resets the sys side alone, which the TX gate does not take as an empty MAC (`TXARB_DIAG` lane 6). A write stores 0 here while `ETH_GUARD[0]` is 1. |
 | 0 | `SW_LINK` | R/W | 1h | firmware link qualification (assumed up at reset) |
 
 ### RST_EPOCH register (offset 0x720) [reset = 0x000000XX]
@@ -2897,13 +2897,23 @@ Lane 6 ABORT: the MAC gate timed out (#1118).
 
 Lane 6 LOCKED: the gate stays closed after it.
 
-Only the frame's end or a link reset opens it.
+Only the frame's end or a guard-on reset opens it.
+
+A sys-only reset (`LINK_CTRL[2]` = 1) does not.
+
+A frame the MAC loopback diverts never ends.
+
+It holds the gate the same way.
+
+Remedy: `LINK_CTRL[1]` with `LINK_CTRL[2]` = 0.
 
 Class A is never gated (#1137).
 
-On the Arty, lanes 0 and 4 STALL first.
+Arty: a whole-window refusal STALLs lane 0 or 4 first.
 
 Then lane 6 ABORT sets: one lost frame.
+
+Idle merges: only lane 6 reports it.
 
 Lane 5 LOCKED and STALL are structural zeros.
 
@@ -4548,7 +4558,7 @@ LiteX assigns these banks; each spans one CSR page.
 | `0xF000180C` | `milan_mac_core_preamble_crc` | 1 | RO | LiteEth status, reset 1: the MAC core inserts and checks preamble and CRC. |
 | `0xF0001810` | `milan_mac_core_rx_datapath_preamble_errors` | 1 | RO | LiteEth RX preamble error count. |
 | `0xF0001814` | `milan_mac_core_rx_datapath_crc_errors` | 1 | RO | LiteEth RX CRC error count. |
-| `0xF0001818` | `milan_mac_loopback` | 1 | RW | 1 = internal MAC TX to MAC RX loopback. |
+| `0xF0001818` | `milan_mac_loopback` | 1 | RW | 1 = internal MAC TX to MAC RX loopback. A lower frame it diverts never ends, so it holds the TX gate (`TXARB_DIAG` lane 6) after loopback is cleared, until `LINK_CTRL[1]` with the guard on. |
 | `0xF000181C` | `milan_mac_link_status` | 1 | RW | Link, speed and duplex published by firmware; mirrored into `MAC_STATUS` (0x110). Reset: link up, 1000 Mb/s on GMII (100 on MII), full duplex; link down where firmware owns the PHY, the split placement with an MDIO pair (#972, `sw/litex/mac_link_status.py`). |
 | `0xF000F800` | `ppmem_desc_req` | 1 | RO | descriptor-image read bridge: `[31:16]` accesses **ISSUED** (one per bus access, counted at its start, not per held cycle), `[15:0]` accesses the bus **ACKED** without `err` |
 | `0xF000F804` | `ppmem_desc_fault` | 1 | RO | `[31:16]` accesses answered with **err**, `[15:0]` accesses the watchdog **abandoned** with no answer at all |
