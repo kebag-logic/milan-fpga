@@ -70,6 +70,13 @@ SHADOW_OVER_LIMIT = ("    output logic                         srp_over_limit_o,
 SHADOW_EID = ("    output logic [N_STREAM_IN_P*64-1:0]  acmp_bound_eid_o,        "
               "//! per-sink bound talker entity_id\n")
 SHADOW_OBSERVABILITY = "    //! ---- observability ----\n"
+#: The instances of the moved modules (census_elab.MOVED): an input of each that a
+#: plant feeds a status read into, and the first and last lines of each instance.
+CTRQ_LINKUP = "      .ctr_linkup_r        (ctr_linkup_r),"
+CTRQ_HEAD = "  KL_counter_query #("
+ARB_DIRTY = "      .tkd_dirty_p_w      (tkd_dirty_p_w),"
+ARB_HEAD = "  KL_ctr_change_arb #("
+ARB_TAIL = "      .pp_ctr_evt_index_w (pp_ctr_evt_index_w)\n    );"
 #: The included files the include plants write into: one the module body
 #: includes, one included before the module.
 SHAPE_INCLUDE = "gen/adp_shape_defaults.svh"
@@ -455,6 +462,23 @@ PLANTS = (
     Plant("an include the front end cannot find", "datapath",
           ((CRF_DECL, '  `include "probe_missing.svh"\n' + CRF_DECL),),
           (SV2V, "probe_missing.svh")),
+    # ---- the moved modules: elaborated and flattened with the datapath -----
+    # With the rule removed, each moved module is a blackbox again: the first two
+    # plants' reads then end at the module's input, and the last two pass.
+    Plant("a status read fed into KL_counter_query, followed through it to the wrapper", "datapath",
+          ((CTRQ_LINKUP, CTRQ_LINKUP.replace("(ctr_linkup_r)", f"(ctr_linkup_r ^ 32'({TALKER_DECLARED}))")),),
+          reaches(TALKER_DECLARED, "pp_shadow.ctr_data_i"), rule="moved-modules"),
+    Plant("a status read fed into KL_ctr_change_arb, followed through it to the wrapper", "datapath",
+          ((ARB_DIRTY, ARB_DIRTY.replace("(tkd_dirty_p_w)",
+                                        "(tkd_dirty_p_w ^ {ACMP_SRC_C{" + TALKER_DECLARED + "}})")),),
+          reaches(TALKER_DECLARED, "pp_shadow.ctr_change_i"), rule="moved-modules"),
+    Plant("a moved module that nothing instantiates", "datapath",
+          ((ARB_HEAD, "`ifdef CENSUS_PLANT_NEVER\n" + ARB_HEAD), (ARB_TAIL, ARB_TAIL + "\n`endif")),
+          "census_elab.MOVED lists KL_ctr_change_arb, which nothing the datapath elaborates instantiates",
+          rule="moved-modules"),
+    Plant("a moved module kept out of the flatten", "datapath",
+          ((CTRQ_HEAD, "  (* keep_hierarchy *) KL_counter_query #("),),
+          "KL_counter_query beside milan_datapath, neither flattened nor a blackbox", rule="moved-modules"),
     # ---- the shapes: a branch the recipe's shape does not build ------------
     Plant("R583-5 S1: a read inside a generate branch only N_STREAMS > 1 builds", "datapath",
           routed(f"  wire probe_w;\n  if (N_STREAMS > 1) begin : g_probe_ns\n    assign probe_w = {WIRE};\n"

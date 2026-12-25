@@ -26,6 +26,8 @@ RULES = {
     "opener-guard": "an escaped name holding // or /* is refused before elaboration",
     "keep-names": "insbuf runs before proc_prune, before proc_dff and last, and proc's closing opt_expr does "
                   "not, so every read keeps its source name",
+    "moved-modules": "the modules census_elab.MOVED lists are elaborated and flattened with the datapath, so a "
+                     "cone crosses a moved block as it crossed its text before the move",
     # ---- the population -----------------------------------------------------
     "one-wrapper": "the datapath holds one KL_pp_shadow cell, named pp_shadow",
     "csr-cell": "the datapath holds a milan_csr cell named csr",

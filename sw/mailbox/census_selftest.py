@@ -55,7 +55,8 @@ from census_rules import RULES
 
 HERE = Path(__file__).resolve().parent
 #: The rules whose removal changes the elaboration: an arm judged without one is elaborated again.
-ELABORATION = frozenset({"shapes", "shape-params", "shape-header", "opener-guard", "keep-names"})
+ELABORATION = frozenset({"shapes", "shape-params", "shape-header", "opener-guard", "keep-names",
+                         "moved-modules"})
 #: The modules whose live() tests are the census's rules.
 ENFORCERS = ("census_elab.py", "publication_census.py", "census_ports.py", "census_split.py")
 LIVE = re.compile(r'\blive\("([^"]+)"\)')

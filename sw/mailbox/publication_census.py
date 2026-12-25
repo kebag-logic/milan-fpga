@@ -14,10 +14,11 @@ datapath every time, in every shape the builder builds, and fails closed
 
 THE NETLIST, not the text (#665, comment 6097292237). census_elab.py
 elaborates the datapath with the recipe, the sv2v and the Yosys of CI's
-elaboration gate, every other module a blackbox cell, its processes turned
-into cells by the passes ``proc`` runs (``insbuf`` before each that would
-rename a read, the closing ``opt_expr`` left out, as census_elab.py says), and
-reads the netlist back.
+elaboration gate, every other module a blackbox cell but the ones a move
+took out of the datapath's text (census_elab.MOVED, flattened in), its
+processes turned into cells by the passes ``proc`` runs (``insbuf`` before
+each that would rename a read, the closing ``opt_expr`` left out, as
+census_elab.py says), and reads the netlist back.
 
 THE SHAPES. ``--check`` elaborates the recipe's own shape (run.sh's
 milan_datapath row: the module's default parameters, define ``SYNTHESIS``,
