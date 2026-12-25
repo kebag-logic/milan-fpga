@@ -2654,6 +2654,16 @@ accept phase. At head `471892a9`, both round-2 reviews measured 103 checks
 and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
 [R367-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861301512)).
 
+**A command the full receive FIFO drops is offered again.** The processor's
+receive tap stores every 0x22F0 frame, the peer's AAF PDUs too. It reads its
+FIFO one octet a cycle, so a 230-octet PDU costs it 259 cycles. At 2 MHz one
+arrives every 250 cycles: the FIFO stays full and drops a whole frame about
+every 5250 cycles. At 50 MHz a PDU arrives every 6250 cycles.
+An AECP command is dropped or not by its phase against that pattern.
+The harness reads the FIFO's own drop report and offers that command again.
+A command the processor took and did not answer is not offered again, so its checks fail.
+The run prints how many commands it offered again.
+
 **It runs in the default sweep, with its negative controls, in its own suite.**
 `run` here no longer runs it: the #621 phase made it this suite's costliest leg.
 The [`milan_dp_gm_steps`](../milan_dp_gm_steps) suite runs the clean leg once.
@@ -2685,15 +2695,16 @@ Each control must fail its named check:
 | PHC adjtime becomes an `mr` cause 256 cycles later | datapath | CLKV: PHC-only steps leave INTERNAL mr unchanged (#602) | `gmstep-mutants`, option-off leg |
 | a PHC step suppresses a coincident CRF restart | datapath | coincident: a PHC step does not suppress the CRF restart | `gmstep-mutants` |
 | the detector exempts this station's own boot identity | datapath | boot grandmaster: the detector pulsed once, at this station's own identity -> GM A | `gmstep-mutants` |
+| the processor's answers never reach the wire | datapath | media: SET_CLOCK_SOURCE to the CRF answers SUCCESS | `gmstep-mutants` |
 
 Each control costs one datapath elaboration.
 The sweep carries five controls named by the two acceptances.
 
-The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-one controls.
+The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-two controls.
 Each runs on the whole leg, the #621 phase included.
 The `CONTROLS` list in [`gmstep_mutants.py`](../milan_dp_gm_steps/gmstep_mutants.py) defines that inventory.
 
-It includes the eighteen tabulated above, plus three #545 controls.
+It includes the nineteen tabulated above, plus three #545 controls.
 The additions cover the policy level and applied-rate tail.
 
 See the [explicit-campaign rule](../../../docs/testing/TESTING.md#1-verilator-rtl-harnesses---tbverilator-the-live-regression).
