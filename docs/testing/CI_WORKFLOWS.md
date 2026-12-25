@@ -2639,9 +2639,13 @@ It passes on the pinned build, as do the absent-file and directory controls.
 
 The recipe builds act with `CGO_ENABLED=0`, so the static executable does not depend on the host's C toolchain.
 Its receipt records the Go toolchain version, and two clean builds are byte-identical.
-`REQUIRED_ACT_SHA256` in `scripts/act_ci.py` pins that executable's SHA-256, `91e9c249a1e09c81e9c63516cac2fc291403216cb35435351ce70dfcecdca4cf`.
-The runner hashes the act executable before it first invokes it and refuses any other bytes.
+`REQUIRED_ACT_SHA256` in `scripts/act_ci.py` pins that executable's SHA-256, and is the only place the digest is written.
+The runner reads the act executable once, before it first invokes it, and refuses bytes with any other digest.
 The version text alone proves nothing, because any build can print it.
+The runner writes the verified bytes to `act-bin/act` in the run directory: a fresh 0700 directory it owns, and a 0500 file.
+The version probe and every act invocation of the run start only that copy, by absolute path.
+So replacing the operator's executable during a run cannot change which bytes run.
+The copy is removed with the run directory when the run ends.
 The trusted base's copy of the constant is the anchor, as for the rest of the runner.
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
