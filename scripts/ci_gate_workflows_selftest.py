@@ -302,19 +302,20 @@ def census_controls() -> None:
     """Execute the emitted census budget shell: bounded by the job's memory, never above nproc,
     refusing a limit that is present but unreadable or non-numeric, each refusal for its own stated reason."""
     gib = 1024 * 1024
-    container = {"": str(8 * 2**30)}
+    small, container, large = ({"": str(n * 2**30)} for n in (4, 8, 16))
     hosted = {"": "max", "system.slice": "max", "system.slice/runner.service": "max"}
-    ancestor = {"": "max", "a": str(4 * 2**30), "a/b": "max"}
+    ancestor = {"": "max", "a": str(8 * 2**30), "a/b": "max"}
     with tempfile.TemporaryDirectory(prefix="census-budgets-") as temporary:
         root = Path(temporary)
         denies = mode_zero_denies(root)
         for described, cpus, kib, cgroup, limits, denied, want in (
-            # #742: sixteen CPUs in an eight-GiB act job container on a 61 GiB host.
-            ("act job container", 16, 61 * gib, "/", container, {}, "4"),
+            # #742: sixteen CPUs in an act job container on a 61 GiB host; the container has had eight GiB and four.
+            ("eight-GiB act job container", 16, 61 * gib, "/", container, {}, "2"),
+            ("four-GiB act job container", 6, 61 * gib, "/", small, {}, "1"),
             ("hosted runner without a cgroup limit", 4, 16 * gib, "/system.slice/runner.service", hosted, {}, "4"),
-            ("host memory below its cgroup's", 16, 4 * gib, "/", container, {}, "2"),
+            ("host memory below its cgroup's", 16, 8 * gib, "/", large, {}, "2"),
             ("a lower ancestor limit", 16, 61 * gib, "/a/b", ancestor, {}, "2"),
-            ("fewer CPUs than memory allows", 2, 61 * gib, "/", container, {}, "2"),
+            ("fewer CPUs than memory allows", 2, 61 * gib, "/", large, {}, "2"),
             ("memory for less than one worker", 16, 61 * gib, "/", {"": str(2**30)}, {}, "1"),
             ("a cgroup without a memory controller", 16, 61 * gib, "/", {}, {}, "16"),
             ("a mode-000 limit", 16, 61 * gib, "/", container, {"": "limit"},
@@ -344,7 +345,9 @@ def census_controls() -> None:
                 # the refusal is this case's own, not one an earlier step made for another reason
                 assert got is None and stderr[-1:] == [want], (described, got, stderr, want)
                 print(f"Census budget: {described}: refused: {want}")
-    assert 4 * CENSUS_WORKER_BYTES * 3 <= 2 * 8 * 2**30 < 5 * CENSUS_WORKER_BYTES * 3
+    # two thirds of eight GiB hold two workers, two thirds of four GiB one
+    assert 2 * CENSUS_WORKER_BYTES * 3 <= 2 * 8 * 2**30 < 3 * CENSUS_WORKER_BYTES * 3
+    assert CENSUS_WORKER_BYTES * 3 <= 2 * 4 * 2**30 < 2 * CENSUS_WORKER_BYTES * 3
     owners = [(name, job_id) for name in ("docs", "elaborate", "rtl", "rtl-fast")
               for job_id, job in generate(name, load_template(ROOT, name))["jobs"].items()
               if any(step.get("name") == census_budget_step()["name"] for step in job["steps"])]
