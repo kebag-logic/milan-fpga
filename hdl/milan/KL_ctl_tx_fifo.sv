@@ -36,15 +36,22 @@ module KL_ctl_tx_fifo #(
     //! mailbox contract's MBX_FRAME_BYTES_MAX, the processor's largest slot)
     parameter int unsigned FRAME_OCTETS_MAX_P = 1514
 )(
+    //! the control lane's clock and its active-low reset
     input  wire                                clk_i,
     input  wire                                rst_n,
 
+    //! a control frame from ctl_tx_mux: every beat but its last full, the
+    //! last's keep contiguous from lane 0; s_tready is low while the frame
+    //! has no room
     input  wire [DATA_WIDTH-1:0]               s_tdata,
     input  wire [DATA_WIDTH/8-1:0]             s_tkeep,
     input  wire                                s_tvalid,
     input  wire                                s_tlast,
     output wire                                s_tready,
 
+    //! a whole stored frame towards the IFG gasket: no beat is offered until
+    //! its frame's last beat is held, and m_tkeep is lanes 0 to the beat's
+    //! highest valid lane
     output wire [DATA_WIDTH-1:0]               m_tdata,
     output wire [DATA_WIDTH/8-1:0]             m_tkeep,
     output wire                                m_tvalid,
