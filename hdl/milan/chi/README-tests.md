@@ -10,4 +10,7 @@ hand-edit. Part of the Milan integration family; rolled up in
 
 | module | file | test | clauses |
 |---|---|---|---|
+| ✅ `KL_chi_core` | `KL_chi_core.sv` | `chi` · `mbx` | -- |
 | 📦 `KL_chi_pkg` | `KL_chi_pkg.sv` | -- | -- |
+| ✅ `KL_chi_regs` | `KL_chi_regs.sv` | `chi` · `mbx` | -- |
+| ✅ `KL_chi_top` | `KL_chi_top.sv` | `chi` · `mbx` | -- |

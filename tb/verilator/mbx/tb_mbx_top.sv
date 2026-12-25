@@ -36,6 +36,19 @@
 //                is sampled, so the bench sees how many of them are set; and
 //                whether a channel holds a frame its bucket had no token for
 //                (#917), and whether one does while its bucket holds a token.
+//
+//                WRAP_P = 1 (#1096): the same ports reach the mailbox through
+//                the control host interface wrapper instead, KL_chi_top built
+//                with the adapter HOST_P names (and the record mover on the
+//                mailbox port when WRAP_DMA_P), so the mailbox suite runs
+//                unchanged through the window; tb/verilator/chi builds it. The
+//                bench addresses the mailbox from 0, so this top places each
+//                address at the MBX block's offset. The probes read the
+//                mailbox inside the wrapper, and irq_o is the mailbox's own
+//                line: the wrapper's summary interrupt is enabled by
+//                CHI_IRQ_ENABLE, which the chi suite grades. The noise is not
+//                driven: the host port lies inside the wrapper, and the bare
+//                forms keep that check.
 //---------------------------------------------------------------------------//
 
 `default_nettype none
@@ -43,8 +56,10 @@
 module tb_mbx_top
   import KL_mbx_pkg::*;
 #(
-  parameter int unsigned HOST_P  = 0,  //! 0 Wishbone (KL_mbx_wb), 1 AXI4-Lite (KL_mbx_axil)
-  parameter int unsigned BENCH_P = 0   //! 1 the bench's noise and probes (#870), 0 the SoC's wiring
+  parameter int unsigned HOST_P     = 0,  //! 0 Wishbone (KL_mbx_wb), 1 AXI4-Lite (KL_mbx_axil)
+  parameter int unsigned BENCH_P    = 0,  //! 1 the bench's noise and probes (#870), 0 the SoC's wiring
+  parameter int unsigned WRAP_P     = 0,  //! 1 the mailbox inside KL_chi_top (#1096), 0 the mailbox alone
+  parameter int unsigned WRAP_DMA_P = 0   //! with WRAP_P: 1 the record mover on the mailbox port (DMA_P)
 ) (
   input  wire                        clk_i,          //! the mailbox clock
   input  wire                        rst_n,          //! synchronous active-low reset
@@ -214,249 +229,329 @@ module tb_mbx_top
                                                        //! a frame while its bucket holds a token
 );
 
-  logic                    host_req_w;
-  logic                    host_we_w;
-  logic [MBX_ADDR_W_C-1:0] host_addr_w;
-  logic [31:0]             host_wdata_w;
-  logic [3:0]              host_be_w;
-  logic                    host_ack_w;
-  logic [31:0]             host_rdata_w;
+  if (WRAP_P == 0) begin : g_bare
+    logic                    host_req_w;
+    logic                    host_we_w;
+    logic [MBX_ADDR_W_C-1:0] host_addr_w;
+    logic [31:0]             host_wdata_w;
+    logic [3:0]              host_be_w;
+    logic                    host_ack_w;
+    logic [31:0]             host_rdata_w;
 
-  if (HOST_P == 0) begin : g_wb
-    KL_mbx_wb u_wb (
-      .clk_i        (clk_i),
-      .rst_n        (rst_n),
-      .wb_cyc_i     (wb_cyc_i),
-      .wb_stb_i     (wb_stb_i),
-      .wb_we_i      (wb_we_i),
-      .wb_adr_i     (wb_adr_i),
-      .wb_dat_i     (wb_dat_i),
-      .wb_sel_i     (wb_sel_i),
-      .wb_ack_o     (wb_ack_o),
-      .wb_dat_o     (wb_dat_o),
-      .wb_err_o     (wb_err_o),
-      .host_req_o   (host_req_w),
-      .host_we_o    (host_we_w),
-      .host_addr_o  (host_addr_w),
-      .host_wdata_o (host_wdata_w),
-      .host_be_o    (host_be_w),
-      .host_ack_i   (host_ack_w),
-      .host_rdata_i (host_rdata_w)
-    );
-    assign s_awready_o = 1'b0;
-    assign s_wready_o  = 1'b0;
-    assign s_bvalid_o  = 1'b0;
-    assign s_bresp_o   = 2'b00;
-    assign s_arready_o = 1'b0;
-    assign s_rvalid_o  = 1'b0;
-    assign s_rdata_o   = '0;
-    assign s_rresp_o   = 2'b00;
-    logic unused_axil_w;
-    assign unused_axil_w = ^{s_awvalid_i, s_awaddr_i, s_wvalid_i, s_wdata_i, s_wstrb_i, s_bready_i,
-                             s_arvalid_i, s_araddr_i, s_rready_i};
-  end : g_wb
-  else begin : g_axil
-    KL_mbx_axil u_axil (
-      .clk_i        (clk_i),
-      .rst_n        (rst_n),
-      .s_awvalid_i  (s_awvalid_i),
-      .s_awready_o  (s_awready_o),
-      .s_awaddr_i   (s_awaddr_i),
-      .s_wvalid_i   (s_wvalid_i),
-      .s_wready_o   (s_wready_o),
-      .s_wdata_i    (s_wdata_i),
-      .s_wstrb_i    (s_wstrb_i),
-      .s_bvalid_o   (s_bvalid_o),
-      .s_bready_i   (s_bready_i),
-      .s_bresp_o    (s_bresp_o),
-      .s_arvalid_i  (s_arvalid_i),
-      .s_arready_o  (s_arready_o),
-      .s_araddr_i   (s_araddr_i),
-      .s_rvalid_o   (s_rvalid_o),
-      .s_rready_i   (s_rready_i),
-      .s_rdata_o    (s_rdata_o),
-      .s_rresp_o    (s_rresp_o),
-      .host_req_o   (host_req_w),
-      .host_we_o    (host_we_w),
-      .host_addr_o  (host_addr_w),
-      .host_wdata_o (host_wdata_w),
-      .host_be_o    (host_be_w),
-      .host_ack_i   (host_ack_w),
-      .host_rdata_i (host_rdata_w)
-    );
-    assign wb_ack_o = 1'b0;
-    assign wb_dat_o = '0;
-    assign wb_err_o = 1'b0;
-    logic unused_wb_w;
-    assign unused_wb_w = ^{wb_cyc_i, wb_stb_i, wb_we_i, wb_adr_i, wb_dat_i, wb_sel_i};
-  end : g_axil
+    if (HOST_P == 0) begin : g_wb
+      KL_mbx_wb u_wb (
+        .clk_i        (clk_i),
+        .rst_n        (rst_n),
+        .wb_cyc_i     (wb_cyc_i),
+        .wb_stb_i     (wb_stb_i),
+        .wb_we_i      (wb_we_i),
+        .wb_adr_i     (wb_adr_i),
+        .wb_dat_i     (wb_dat_i),
+        .wb_sel_i     (wb_sel_i),
+        .wb_ack_o     (wb_ack_o),
+        .wb_dat_o     (wb_dat_o),
+        .wb_err_o     (wb_err_o),
+        .host_req_o   (host_req_w),
+        .host_we_o    (host_we_w),
+        .host_addr_o  (host_addr_w),
+        .host_wdata_o (host_wdata_w),
+        .host_be_o    (host_be_w),
+        .host_ack_i   (host_ack_w),
+        .host_rdata_i (host_rdata_w)
+      );
+      assign s_awready_o = 1'b0;
+      assign s_wready_o  = 1'b0;
+      assign s_bvalid_o  = 1'b0;
+      assign s_bresp_o   = 2'b00;
+      assign s_arready_o = 1'b0;
+      assign s_rvalid_o  = 1'b0;
+      assign s_rdata_o   = '0;
+      assign s_rresp_o   = 2'b00;
+      logic unused_axil_w;
+      assign unused_axil_w = ^{s_awvalid_i, s_awaddr_i, s_wvalid_i, s_wdata_i, s_wstrb_i, s_bready_i,
+                               s_arvalid_i, s_araddr_i, s_rready_i};
+    end : g_wb
+    else begin : g_axil
+      KL_mbx_axil u_axil (
+        .clk_i        (clk_i),
+        .rst_n        (rst_n),
+        .s_awvalid_i  (s_awvalid_i),
+        .s_awready_o  (s_awready_o),
+        .s_awaddr_i   (s_awaddr_i),
+        .s_wvalid_i   (s_wvalid_i),
+        .s_wready_o   (s_wready_o),
+        .s_wdata_i    (s_wdata_i),
+        .s_wstrb_i    (s_wstrb_i),
+        .s_bvalid_o   (s_bvalid_o),
+        .s_bready_i   (s_bready_i),
+        .s_bresp_o    (s_bresp_o),
+        .s_arvalid_i  (s_arvalid_i),
+        .s_arready_o  (s_arready_o),
+        .s_araddr_i   (s_araddr_i),
+        .s_rvalid_o   (s_rvalid_o),
+        .s_rready_i   (s_rready_i),
+        .s_rdata_o    (s_rdata_o),
+        .s_rresp_o    (s_rresp_o),
+        .host_req_o   (host_req_w),
+        .host_we_o    (host_we_w),
+        .host_addr_o  (host_addr_w),
+        .host_wdata_o (host_wdata_w),
+        .host_be_o    (host_be_w),
+        .host_ack_i   (host_ack_w),
+        .host_rdata_i (host_rdata_w)
+      );
+      assign wb_ack_o = 1'b0;
+      assign wb_dat_o = '0;
+      assign wb_err_o = 1'b0;
+      logic unused_wb_w;
+      assign unused_wb_w = ^{wb_cyc_i, wb_stb_i, wb_we_i, wb_adr_i, wb_dat_i, wb_sel_i};
+    end : g_axil
 
-  logic                    mbx_we_w;
-  logic [MBX_ADDR_W_C-1:0] mbx_addr_w;
-  logic [31:0]             mbx_wdata_w;
-  logic [3:0]              mbx_be_w;
-  if (BENCH_P != 0) begin : g_bench
-    // the request in its own cycle, the bench's noise in every other
-    assign mbx_we_w    = host_req_w ? host_we_w : noise_ctl_i[4];
-    assign mbx_addr_w  = host_req_w ? host_addr_w : noise_addr_i;
-    assign mbx_wdata_w = host_req_w ? host_wdata_w : noise_data_i;
-    assign mbx_be_w    = host_req_w ? host_be_w : noise_ctl_i[3:0];
-    // the receive side as KL_mbx sees it: the ring write port its rings take,
-    // and the heads and tails its registers read
-    assign probe_rx_head_o  = u_mbx.rx_head_w;
-    assign probe_rx_tail_o  = u_mbx.rx_tail_w;
-    assign probe_rxw_en_o   = u_mbx.rxw_en_w;
-    assign probe_rxw_ch_o   = u_mbx.rxw_ch_w;
-    assign probe_rxw_addr_o = u_mbx.rxw_addr_w;
-    assign probe_rxw_data_o = u_mbx.rxw_data_w;
-    assign probe_rx_vrd_o   = {u_mbx.u_rx.act_w, u_mbx.u_rx.fin_ready_w};
-    // the read multiplexer's selects in the cycle it is sampled (rd_q_r)
-    assign probe_rd_sel_o   = {u_mbx.rd_q_r && !$onehot0(u_mbx.rd_hit_w), u_mbx.rd_q_r && |u_mbx.rd_hit_w,
-                               u_mbx.rd_q_r};
-    // the held records (#917): a channel holds one only while its bucket is empty
+    logic                    mbx_we_w;
+    logic [MBX_ADDR_W_C-1:0] mbx_addr_w;
+    logic [31:0]             mbx_wdata_w;
+    logic [3:0]              mbx_be_w;
+    if (BENCH_P != 0) begin : g_bench
+      // the request in its own cycle, the bench's noise in every other
+      assign mbx_we_w    = host_req_w ? host_we_w : noise_ctl_i[4];
+      assign mbx_addr_w  = host_req_w ? host_addr_w : noise_addr_i;
+      assign mbx_wdata_w = host_req_w ? host_wdata_w : noise_data_i;
+      assign mbx_be_w    = host_req_w ? host_be_w : noise_ctl_i[3:0];
+      // the receive side as KL_mbx sees it: the ring write port its rings take,
+      // and the heads and tails its registers read
+      assign probe_rx_head_o  = u_mbx.rx_head_w;
+      assign probe_rx_tail_o  = u_mbx.rx_tail_w;
+      assign probe_rxw_en_o   = u_mbx.rxw_en_w;
+      assign probe_rxw_ch_o   = u_mbx.rxw_ch_w;
+      assign probe_rxw_addr_o = u_mbx.rxw_addr_w;
+      assign probe_rxw_data_o = u_mbx.rxw_data_w;
+      assign probe_rx_vrd_o   = {u_mbx.u_rx.act_w, u_mbx.u_rx.fin_ready_w};
+      // the read multiplexer's selects in the cycle it is sampled (rd_q_r)
+      assign probe_rd_sel_o   = {u_mbx.rd_q_r && !$onehot0(u_mbx.rd_hit_w), u_mbx.rd_q_r && |u_mbx.rd_hit_w,
+                                 u_mbx.rd_q_r};
+      // the held records (#917): a channel holds one only while its bucket is empty
+      always_comb begin : hold_probe
+        probe_rx_hold_o = '0;
+        for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
+          if (u_mbx.u_rx.held_r[c]) probe_rx_hold_o[0] = 1'b1;
+          if (u_mbx.u_rx.held_r[c] && u_mbx.u_rx.tokens_r[c] != 8'd0) probe_rx_hold_o[1] = 1'b1;
+        end
+      end : hold_probe
+    end : g_bench
+    else begin : g_soc
+      assign mbx_we_w         = host_we_w;
+      assign mbx_addr_w       = host_addr_w;
+      assign mbx_wdata_w      = host_wdata_w;
+      assign mbx_be_w         = host_be_w;
+      assign probe_rx_head_o  = '0;
+      assign probe_rx_tail_o  = '0;
+      assign probe_rxw_en_o   = 1'b0;
+      assign probe_rxw_ch_o   = '0;
+      assign probe_rxw_addr_o = '0;
+      assign probe_rxw_data_o = '0;
+      assign probe_rx_vrd_o   = '0;
+      assign probe_rd_sel_o   = '0;
+      assign probe_rx_hold_o  = '0;
+      logic unused_noise_w;
+      assign unused_noise_w = ^{noise_addr_i, noise_data_i, noise_ctl_i};
+    end : g_soc
+
+    KL_mbx u_mbx (
+      .clk_i         (clk_i),
+      .rst_n         (rst_n),
+      .host_req_i    (host_req_w),
+      .host_we_i     (mbx_we_w),
+      .host_addr_i   (mbx_addr_w),
+      .host_wdata_i  (mbx_wdata_w),
+      .host_be_i     (mbx_be_w),
+      .host_ack_o    (host_ack_w),
+      .host_rdata_o  (host_rdata_w),
+      .irq_o         (irq_o),
+      .ms_tick_p_i   (ms_tick_p_i),
+      .link_up_i     (link_up_i),
+      .gm_change_p_i (gm_change_p_i),
+      .gm_id_i       (gm_id_i),
+      .gptp_domain_i (gptp_domain_i),
+      .rx_valid_i    (rx_valid_i),
+      .rx_ready_o    (rx_ready_o),
+      .rx_data_i     (rx_data_i),
+      .rx_last_i     (rx_last_i),
+      .rx_if_i       (rx_if_i),
+      .tx_valid_o    (tx_valid_o),
+      .tx_ready_i    (tx_ready_i),
+      .tx_data_o     (tx_data_o),
+      .tx_last_o     (tx_last_o),
+      .tx_if_o       (tx_if_o),
+      .tx_ch_o       (tx_ch_o),
+      .pub_da_gate_o     (pub_da_gate_o),
+      .pub_licence_o     (pub_licence_o),
+      .pub_idle_slope_bps_o (pub_idle_slope_bps_o),
+      .pub_dom_vid_o     (pub_dom_vid_o),
+      .pub_dom_prio_o    (pub_dom_prio_o),
+      .pub_dom_adopted_o (pub_dom_adopted_o),
+      .pub_talker_decl_o (pub_talker_decl_o),
+      .pub_src_sid_o     (pub_src_sid_o),
+      .pub_bound_o       (pub_bound_o),
+      .pub_sid_valid_o   (pub_sid_valid_o),
+      .pub_started_o     (pub_started_o),
+      .pub_sid_o         (pub_sid_o),
+      .fw_send_o                (fw_send_o),
+      .fw_ack_p_i               (fw_ack_p_i),
+      .fw_ctrl_ready_o          (fw_ctrl_ready_o),
+      .fw_entity_cur_config_o   (fw_entity_cur_config_o),
+      .fw_entity_identify_o     (fw_entity_identify_o),
+      .fw_clock_source_index_o  (fw_clock_source_index_o),
+      .fw_aecp_lock_held_o      (fw_aecp_lock_held_o),
+      .fw_aecp_dyn_dirty_o      (fw_aecp_dyn_dirty_o),
+      .fw_restore_busy_o        (fw_restore_busy_o),
+      .fw_restore_done_o        (fw_restore_done_o),
+      .fw_restore_fail_o        (fw_restore_fail_o),
+      .fw_restore_blank_o       (fw_restore_blank_o),
+      .fw_restore_closed_o      (fw_restore_closed_o),
+      .fw_restore_rb_o          (fw_restore_rb_o),
+      .fw_restore_rs_cause_o    (fw_restore_rs_cause_o),
+      .fw_restore_cause_o       (fw_restore_cause_o),
+      .fw_nvm_backed_o          (fw_nvm_backed_o),
+      .fw_nvm_alarm_o           (fw_nvm_alarm_o),
+      .fw_nvm_dirty_o           (fw_nvm_dirty_o),
+      .fw_nvm_stale_o           (fw_nvm_stale_o),
+      .fw_nvm_pend_o            (fw_nvm_pend_o),
+      .fw_nvm_img_valid_o       (fw_nvm_img_valid_o),
+      .fw_nvm_verdict_o         (fw_nvm_verdict_o),
+      .fw_pt_offset_ns_o        (fw_pt_offset_ns_o),
+      .fw_pt_offset_v_o         (fw_pt_offset_v_o),
+      .fw_fmt_out_o             (fw_fmt_out_o),
+      .fw_fmt_out_v_o           (fw_fmt_out_v_o),
+      .fw_fmt_in_o              (fw_fmt_in_o),
+      .fw_fmt_in_v_o            (fw_fmt_in_v_o),
+      .ctr_req_o                (ctr_req_o),
+      .ctr_tag_o                (ctr_tag_o),
+      .ctr_type_o               (ctr_type_o),
+      .ctr_index_o              (ctr_index_o),
+      .ctr_word_o               (ctr_word_o),
+      .ctr_ans_p_i              (ctr_ans_p_i),
+      .ctr_ans_tag_i            (ctr_ans_tag_i),
+      .ctr_ans_data_i           (ctr_ans_data_i),
+      .amap_req_o               (amap_req_o),
+      .amap_tag_o               (amap_tag_o),
+      .amap_type_o              (amap_type_o),
+      .amap_index_o             (amap_index_o),
+      .amap_map_index_o         (amap_map_index_o),
+      .amap_sel_o               (amap_sel_o),
+      .amap_rec_o               (amap_rec_o),
+      .amap_ans_p_i             (amap_ans_p_i),
+      .amap_ans_tag_i           (amap_ans_tag_i),
+      .amap_ans_data_i          (amap_ans_data_i),
+      .edit_req_o               (edit_req_o),
+      .edit_tag_o               (edit_tag_o),
+      .edit_type_o              (edit_type_o),
+      .edit_index_o             (edit_index_o),
+      .edit_phase_o             (edit_phase_o),
+      .edit_remove_o            (edit_remove_o),
+      .edit_rec_o               (edit_rec_o),
+      .edit_count_o             (edit_count_o),
+      .edit_record_o            (edit_record_o),
+      .edit_value_o             (edit_value_o),
+      .edit_ans_p_i             (edit_ans_p_i),
+      .edit_ans_tag_i           (edit_ans_tag_i),
+      .edit_ans_data_i          (edit_ans_data_i),
+      .gsi_req_o                (gsi_req_o),
+      .gsi_tag_o                (gsi_tag_o),
+      .gsi_type_o               (gsi_type_o),
+      .gsi_index_o              (gsi_index_o),
+      .gsi_kind_o               (gsi_kind_o),
+      .gsi_sel_o                (gsi_sel_o),
+      .gsi_ord_o                (gsi_ord_o),
+      .gsi_prop_o               (gsi_prop_o),
+      .gsi_ans_p_i              (gsi_ans_p_i),
+      .gsi_ans_tag_i            (gsi_ans_tag_i),
+      .gsi_ans_data_i           (gsi_ans_data_i),
+      .ctr_chg_p_i              (ctr_chg_p_i),
+      .ctr_chg_type_i           (ctr_chg_type_i),
+      .ctr_chg_index_i          (ctr_chg_index_i),
+      .avb_chg_p_i              (avb_chg_p_i),
+      .asp_chg_p_i              (asp_chg_p_i),
+      .amap_wr_p_i              (amap_wr_p_i)
+    );
+  end : g_bare
+  else begin : g_wrap
+    logic [29:0] win_adr_w;     //! the Wishbone word address in the window
+    logic [31:0] win_awaddr_w;  //! the AXI4-Lite write byte address in the window
+    logic [31:0] win_araddr_w;  //! the AXI4-Lite read byte address in the window
+    tb_chi_mbx_window #(.HOST_P(HOST_P)) u_window (
+      .wb_adr_i, .s_awaddr_i, .s_araddr_i,
+      .wb_adr_o(win_adr_w), .s_awaddr_o(win_awaddr_w), .s_araddr_o(win_araddr_w));
+
+    // The CSR master, the mover's memory port and the PHY pins are not this bench's: the chi suite grades them.
+    /* verilator lint_off PINCONNECTEMPTY */
+    KL_chi_top #(
+      .BUS_P(HOST_P), .DMA_P(WRAP_DMA_P != 0)  // tb_chi_mbx_window checks HOST_P is the CHI_HOST.BUS value
+    ) u_chi (
+      .clk_i, .rst_n,
+      .wb_cyc_i, .wb_stb_i, .wb_we_i, .wb_adr_i(win_adr_w), .wb_dat_i, .wb_sel_i, .wb_ack_o, .wb_dat_o, .wb_err_o,
+      .s_awvalid_i, .s_awready_o, .s_awaddr_i(win_awaddr_w), .s_wvalid_i, .s_wready_o, .s_wdata_i, .s_wstrb_i,
+      .s_bvalid_o, .s_bready_i, .s_bresp_o, .s_arvalid_i, .s_arready_o, .s_araddr_i(win_araddr_w),
+      .s_rvalid_o, .s_rready_i, .s_rdata_o, .s_rresp_o,
+      .m_csr_awvalid_o(), .m_csr_awready_i(1'b0), .m_csr_awaddr_o(), .m_csr_awprot_o(), .m_csr_wvalid_o(),
+      .m_csr_wready_i(1'b0), .m_csr_wdata_o(), .m_csr_wstrb_o(), .m_csr_bvalid_i(1'b0), .m_csr_bready_o(),
+      .m_csr_bresp_i(2'b00), .m_csr_arvalid_o(), .m_csr_arready_i(1'b0), .m_csr_araddr_o(), .m_csr_arprot_o(),
+      .m_csr_rvalid_i(1'b0), .m_csr_rready_o(), .m_csr_rdata_i(32'h0), .m_csr_rresp_i(2'b00), .csr_irq_i(1'b0),
+      .mover_cfg_i(32'h0), .mover_mem_i(32'h0), .mover_cmd_i(32'h0), .mover_start_p_i(1'b0), .mover_busy_o(),
+      .mover_err_o(),
+      .dma_awvalid_o(), .dma_awready_i(1'b0), .dma_awid_o(), .dma_awaddr_o(), .dma_awlen_o(), .dma_awsize_o(),
+      .dma_awburst_o(), .dma_awlock_o(), .dma_awcache_o(), .dma_awprot_o(), .dma_awqos_o(), .dma_wvalid_o(),
+      .dma_wready_i(1'b0), .dma_wdata_o(), .dma_wstrb_o(), .dma_wlast_o(), .dma_bvalid_i(1'b0), .dma_bready_o(),
+      .dma_bid_i(4'h0), .dma_bresp_i(2'b00), .dma_arvalid_o(), .dma_arready_i(1'b0), .dma_arid_o(),
+      .dma_araddr_o(), .dma_arlen_o(), .dma_arsize_o(), .dma_arburst_o(), .dma_arlock_o(), .dma_arcache_o(),
+      .dma_arprot_o(), .dma_arqos_o(), .dma_rvalid_i(1'b0), .dma_rready_o(), .dma_rid_i(4'h0),
+      .dma_rdata_i(32'h0), .dma_rresp_i(2'b00), .dma_rlast_i(1'b0),
+      .ms_tick_p_i, .irq_o(), .reload_p_o(), .phy_mdc_o(), .phy_mdio_o(), .phy_mdio_oe_o(), .phy_mdio_i(1'b0),
+      .phy_rst_o(), .phy_int_i(1'b0),
+      .link_up_i, .gm_change_p_i, .gm_id_i, .gptp_domain_i, .rx_valid_i, .rx_ready_o, .rx_data_i, .rx_last_i,
+      .rx_if_i, .tx_valid_o, .tx_ready_i, .tx_data_o, .tx_last_o, .tx_if_o, .tx_ch_o,
+      .pub_da_gate_o, .pub_licence_o, .pub_idle_slope_bps_o, .pub_dom_vid_o, .pub_dom_prio_o, .pub_dom_adopted_o,
+      .pub_talker_decl_o, .pub_src_sid_o, .pub_bound_o, .pub_sid_valid_o, .pub_started_o, .pub_sid_o,
+      .fw_send_o, .fw_ack_p_i, .fw_ctrl_ready_o, .fw_entity_cur_config_o, .fw_entity_identify_o,
+      .fw_clock_source_index_o, .fw_aecp_lock_held_o, .fw_aecp_dyn_dirty_o, .fw_restore_busy_o,
+      .fw_restore_done_o, .fw_restore_fail_o, .fw_restore_blank_o, .fw_restore_closed_o, .fw_restore_rb_o,
+      .fw_restore_rs_cause_o, .fw_restore_cause_o, .fw_nvm_backed_o, .fw_nvm_alarm_o, .fw_nvm_dirty_o,
+      .fw_nvm_stale_o, .fw_nvm_pend_o, .fw_nvm_img_valid_o, .fw_nvm_verdict_o, .fw_pt_offset_ns_o,
+      .fw_pt_offset_v_o, .fw_fmt_out_o, .fw_fmt_out_v_o, .fw_fmt_in_o, .fw_fmt_in_v_o,
+      .ctr_req_o, .ctr_tag_o, .ctr_type_o, .ctr_index_o, .ctr_word_o, .ctr_ans_p_i, .ctr_ans_tag_i, .ctr_ans_data_i,
+      .amap_req_o, .amap_tag_o, .amap_type_o, .amap_index_o, .amap_map_index_o, .amap_sel_o, .amap_rec_o,
+      .amap_ans_p_i, .amap_ans_tag_i, .amap_ans_data_i,
+      .edit_req_o, .edit_tag_o, .edit_type_o, .edit_index_o, .edit_phase_o, .edit_remove_o, .edit_rec_o,
+      .edit_count_o, .edit_record_o, .edit_value_o, .edit_ans_p_i, .edit_ans_tag_i, .edit_ans_data_i,
+      .gsi_req_o, .gsi_tag_o, .gsi_type_o, .gsi_index_o, .gsi_kind_o, .gsi_sel_o, .gsi_ord_o, .gsi_prop_o,
+      .gsi_ans_p_i, .gsi_ans_tag_i, .gsi_ans_data_i,
+      .ctr_chg_p_i, .ctr_chg_type_i, .ctr_chg_index_i, .avb_chg_p_i, .asp_chg_p_i, .amap_wr_p_i
+    );
+    /* verilator lint_on PINCONNECTEMPTY */
+
+    // the mailbox's own interrupt line, as the bare forms give it (see the description)
+    assign irq_o = u_chi.u_mbx.irq_o;
+
+    // the bare forms' probes (g_bench), read from the mailbox inside the wrapper
+    assign probe_rx_head_o  = u_chi.u_mbx.rx_head_w;
+    assign probe_rx_tail_o  = u_chi.u_mbx.rx_tail_w;
+    assign probe_rxw_en_o   = u_chi.u_mbx.rxw_en_w;
+    assign probe_rxw_ch_o   = u_chi.u_mbx.rxw_ch_w;
+    assign probe_rxw_addr_o = u_chi.u_mbx.rxw_addr_w;
+    assign probe_rxw_data_o = u_chi.u_mbx.rxw_data_w;
+    assign probe_rx_vrd_o   = {u_chi.u_mbx.u_rx.act_w, u_chi.u_mbx.u_rx.fin_ready_w};
+    assign probe_rd_sel_o   = {u_chi.u_mbx.rd_q_r && !$onehot0(u_chi.u_mbx.rd_hit_w),
+                               u_chi.u_mbx.rd_q_r && |u_chi.u_mbx.rd_hit_w, u_chi.u_mbx.rd_q_r};
     always_comb begin : hold_probe
       probe_rx_hold_o = '0;
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
-        if (u_mbx.u_rx.held_r[c]) probe_rx_hold_o[0] = 1'b1;
-        if (u_mbx.u_rx.held_r[c] && u_mbx.u_rx.tokens_r[c] != 8'd0) probe_rx_hold_o[1] = 1'b1;
+        if (u_chi.u_mbx.u_rx.held_r[c]) probe_rx_hold_o[0] = 1'b1;
+        if (u_chi.u_mbx.u_rx.held_r[c] && u_chi.u_mbx.u_rx.tokens_r[c] != 8'd0) probe_rx_hold_o[1] = 1'b1;
       end
     end : hold_probe
-  end : g_bench
-  else begin : g_soc
-    assign mbx_we_w         = host_we_w;
-    assign mbx_addr_w       = host_addr_w;
-    assign mbx_wdata_w      = host_wdata_w;
-    assign mbx_be_w         = host_be_w;
-    assign probe_rx_head_o  = '0;
-    assign probe_rx_tail_o  = '0;
-    assign probe_rxw_en_o   = 1'b0;
-    assign probe_rxw_ch_o   = '0;
-    assign probe_rxw_addr_o = '0;
-    assign probe_rxw_data_o = '0;
-    assign probe_rx_vrd_o   = '0;
-    assign probe_rd_sel_o   = '0;
-    assign probe_rx_hold_o  = '0;
-    logic unused_noise_w;
-    assign unused_noise_w = ^{noise_addr_i, noise_data_i, noise_ctl_i};
-  end : g_soc
 
-  KL_mbx u_mbx (
-    .clk_i         (clk_i),
-    .rst_n         (rst_n),
-    .host_req_i    (host_req_w),
-    .host_we_i     (mbx_we_w),
-    .host_addr_i   (mbx_addr_w),
-    .host_wdata_i  (mbx_wdata_w),
-    .host_be_i     (mbx_be_w),
-    .host_ack_o    (host_ack_w),
-    .host_rdata_o  (host_rdata_w),
-    .irq_o         (irq_o),
-    .ms_tick_p_i   (ms_tick_p_i),
-    .link_up_i     (link_up_i),
-    .gm_change_p_i (gm_change_p_i),
-    .gm_id_i       (gm_id_i),
-    .gptp_domain_i (gptp_domain_i),
-    .rx_valid_i    (rx_valid_i),
-    .rx_ready_o    (rx_ready_o),
-    .rx_data_i     (rx_data_i),
-    .rx_last_i     (rx_last_i),
-    .rx_if_i       (rx_if_i),
-    .tx_valid_o    (tx_valid_o),
-    .tx_ready_i    (tx_ready_i),
-    .tx_data_o     (tx_data_o),
-    .tx_last_o     (tx_last_o),
-    .tx_if_o       (tx_if_o),
-    .tx_ch_o       (tx_ch_o),
-    .pub_da_gate_o     (pub_da_gate_o),
-    .pub_licence_o     (pub_licence_o),
-    .pub_idle_slope_bps_o (pub_idle_slope_bps_o),
-    .pub_dom_vid_o     (pub_dom_vid_o),
-    .pub_dom_prio_o    (pub_dom_prio_o),
-    .pub_dom_adopted_o (pub_dom_adopted_o),
-    .pub_talker_decl_o (pub_talker_decl_o),
-    .pub_src_sid_o     (pub_src_sid_o),
-    .pub_bound_o       (pub_bound_o),
-    .pub_sid_valid_o   (pub_sid_valid_o),
-    .pub_started_o     (pub_started_o),
-    .pub_sid_o         (pub_sid_o),
-    .fw_send_o                (fw_send_o),
-    .fw_ack_p_i               (fw_ack_p_i),
-    .fw_ctrl_ready_o          (fw_ctrl_ready_o),
-    .fw_entity_cur_config_o   (fw_entity_cur_config_o),
-    .fw_entity_identify_o     (fw_entity_identify_o),
-    .fw_clock_source_index_o  (fw_clock_source_index_o),
-    .fw_aecp_lock_held_o      (fw_aecp_lock_held_o),
-    .fw_aecp_dyn_dirty_o      (fw_aecp_dyn_dirty_o),
-    .fw_restore_busy_o        (fw_restore_busy_o),
-    .fw_restore_done_o        (fw_restore_done_o),
-    .fw_restore_fail_o        (fw_restore_fail_o),
-    .fw_restore_blank_o       (fw_restore_blank_o),
-    .fw_restore_closed_o      (fw_restore_closed_o),
-    .fw_restore_rb_o          (fw_restore_rb_o),
-    .fw_restore_rs_cause_o    (fw_restore_rs_cause_o),
-    .fw_restore_cause_o       (fw_restore_cause_o),
-    .fw_nvm_backed_o          (fw_nvm_backed_o),
-    .fw_nvm_alarm_o           (fw_nvm_alarm_o),
-    .fw_nvm_dirty_o           (fw_nvm_dirty_o),
-    .fw_nvm_stale_o           (fw_nvm_stale_o),
-    .fw_nvm_pend_o            (fw_nvm_pend_o),
-    .fw_nvm_img_valid_o       (fw_nvm_img_valid_o),
-    .fw_nvm_verdict_o         (fw_nvm_verdict_o),
-    .fw_pt_offset_ns_o        (fw_pt_offset_ns_o),
-    .fw_pt_offset_v_o         (fw_pt_offset_v_o),
-    .fw_fmt_out_o             (fw_fmt_out_o),
-    .fw_fmt_out_v_o           (fw_fmt_out_v_o),
-    .fw_fmt_in_o              (fw_fmt_in_o),
-    .fw_fmt_in_v_o            (fw_fmt_in_v_o),
-    .ctr_req_o                (ctr_req_o),
-    .ctr_tag_o                (ctr_tag_o),
-    .ctr_type_o               (ctr_type_o),
-    .ctr_index_o              (ctr_index_o),
-    .ctr_word_o               (ctr_word_o),
-    .ctr_ans_p_i              (ctr_ans_p_i),
-    .ctr_ans_tag_i            (ctr_ans_tag_i),
-    .ctr_ans_data_i           (ctr_ans_data_i),
-    .amap_req_o               (amap_req_o),
-    .amap_tag_o               (amap_tag_o),
-    .amap_type_o              (amap_type_o),
-    .amap_index_o             (amap_index_o),
-    .amap_map_index_o         (amap_map_index_o),
-    .amap_sel_o               (amap_sel_o),
-    .amap_rec_o               (amap_rec_o),
-    .amap_ans_p_i             (amap_ans_p_i),
-    .amap_ans_tag_i           (amap_ans_tag_i),
-    .amap_ans_data_i          (amap_ans_data_i),
-    .edit_req_o               (edit_req_o),
-    .edit_tag_o               (edit_tag_o),
-    .edit_type_o              (edit_type_o),
-    .edit_index_o             (edit_index_o),
-    .edit_phase_o             (edit_phase_o),
-    .edit_remove_o            (edit_remove_o),
-    .edit_rec_o               (edit_rec_o),
-    .edit_count_o             (edit_count_o),
-    .edit_record_o            (edit_record_o),
-    .edit_value_o             (edit_value_o),
-    .edit_ans_p_i             (edit_ans_p_i),
-    .edit_ans_tag_i           (edit_ans_tag_i),
-    .edit_ans_data_i          (edit_ans_data_i),
-    .gsi_req_o                (gsi_req_o),
-    .gsi_tag_o                (gsi_tag_o),
-    .gsi_type_o               (gsi_type_o),
-    .gsi_index_o              (gsi_index_o),
-    .gsi_kind_o               (gsi_kind_o),
-    .gsi_sel_o                (gsi_sel_o),
-    .gsi_ord_o                (gsi_ord_o),
-    .gsi_prop_o               (gsi_prop_o),
-    .gsi_ans_p_i              (gsi_ans_p_i),
-    .gsi_ans_tag_i            (gsi_ans_tag_i),
-    .gsi_ans_data_i           (gsi_ans_data_i),
-    .ctr_chg_p_i              (ctr_chg_p_i),
-    .ctr_chg_type_i           (ctr_chg_type_i),
-    .ctr_chg_index_i          (ctr_chg_index_i),
-    .avb_chg_p_i              (avb_chg_p_i),
-    .asp_chg_p_i              (asp_chg_p_i),
-    .amap_wr_p_i              (amap_wr_p_i)
-  );
+    logic unused_wrap_w;  //! the noise: the host port it would ride is inside the wrapper
+    assign unused_wrap_w = ^{noise_addr_i, noise_data_i, noise_ctl_i};
+  end : g_wrap
 
 endmodule : tb_mbx_top
 

@@ -10,15 +10,16 @@ layout      The window against the soft-core SoC as it is mapped today
             (sw/litex/milan_soc.py, read as text and never imported): the CSR
             block at the window's origin with the SoC's CSR size, and the
             mailbox at the SoC's distance from the CSR block.
-crosscheck  The three tracked outputs read back by name: every constant
-            carries the contract's value in all three, every table lists the
-            blocks in directory order by their full identifiers (CHI_..._C in
-            SystemVerilog, indexed from entry 0), and the page's prose states
-            the addresses, the version words and the bus rules the contract
-            holds.
+crosscheck  The tracked outputs read back by name: every constant carries
+            the contract's value in the package, the header and the page,
+            every table lists the blocks in directory order by their full
+            identifiers (CHI_..._C in SystemVerilog, indexed from entry 0),
+            the page's prose states the addresses, the version words and the
+            bus rules the contract holds, and every feature bit's source is a
+            parameter of the wrapper (KL_chi_top).
 
 An output that is missing or not UTF-8 is a finding by its path; the
-cross-check, which reads all three, then does not run.
+cross-check, which reads every output, then does not run.
 """
 
 from __future__ import annotations
@@ -30,13 +31,15 @@ from pathlib import Path
 
 from chi_emit import emit_c_header, emit_doc, emit_sv_package
 from chi_model import (C_HEADER, CONTRACT, DISCOVERY_BLOCK, MAILBOX_BLOCK, ORIGIN_BLOCK, PAGE, REPO, SV_PACKAGE,
-                       Contract, constants, id_label, tables)
+                       WRAPPER, Contract, constants, id_label, tables)
+from chi_top import TopError, emit_sv_wrapper, parameters
 
 #: Every output: repository path -> emitter.
 OUTPUTS: dict[str, Callable[[Contract], str]] = {
     SV_PACKAGE: emit_sv_package,
     C_HEADER: emit_c_header,
     PAGE: emit_doc,
+    WRAPPER: emit_sv_wrapper,
 }
 
 #: The soft-core SoC whose present map the window must keep.
@@ -145,7 +148,7 @@ def table_findings(page: str) -> list[str]:
 
 
 def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
-    """Every name, every value and every table across the three outputs, and the page's statements."""
+    """Every name, every value and every table across the outputs, the page's statements, the wrapper's sources."""
     want = {c.name: c.value for c in constants(contract)}
     c_consts, c_tables = parse_c(texts[C_HEADER])
     sv_consts, sv_tables = parse_sv(texts[SV_PACKAGE])
@@ -154,7 +157,17 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
     findings += _table_findings(contract, c_tables, sv_tables)
     findings += [f"reference page: {what} is not stated as `{text.strip()}`"
                  for what, text in page_statements(contract) if texts[PAGE].count(text) != 1]
-    return findings + table_findings(texts[PAGE])
+    return findings + table_findings(texts[PAGE]) + source_findings(contract, texts[WRAPPER])
+
+
+def source_findings(contract: Contract, wrapper: str) -> list[str]:
+    """Every feature bit that is not reserved names a parameter of KL_chi_top (chi.yaml's feature rule)."""
+    try:
+        names = {name for _, name, _, _ in parameters(wrapper, "KL_chi_top")}
+    except TopError as exc:
+        return [f"wrapper: {exc}"]
+    return [f"wrapper: feature {f.name}'s source {f.source} is not a parameter of KL_chi_top"
+            for f in contract.features if f.source and f.source not in names]
 
 
 def soc_map(text: str) -> dict[str, int]:
@@ -239,7 +252,7 @@ def write_all(contract: Contract, root: Path = REPO, report: bool = True) -> Non
 
 def gate(contract: Contract, root: Path = REPO, drift: bool = True, cross: bool = True) -> int:
     """The gate a CI step runs: print every finding of the selected checks; 1 when there is one, else 0.
-    An output missing or not UTF-8 is one finding; the cross-check, which reads all three, is then not run."""
+    An output missing or not UTF-8 is one finding; the cross-check, which reads every output, is then not run."""
     findings = check_drift(contract, root) if drift else []
     if cross:
         bad = unreadable(root)

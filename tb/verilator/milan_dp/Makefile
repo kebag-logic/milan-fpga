@@ -34,6 +34,10 @@
 #   make split - #665: the split placement's control path, end to end
 #   make split-mutants - that leg's planted defects (split_mutants.py)
 #   make split-cdc - every KL_mbx_cdc crossing through an approved primitive
+#   make qseam  - the answer windows at their seam, on two shapes: the split
+#                 datapath driven clock by clock as the all-fabric processor
+#                 drives it (sim_query_seam.cpp)
+#   make qseam-plants - that leg's planted defects (query_seam_plants.py)
 #   make twin   - #665: the two-placement simulation, one stimulus on the
 #                 all-fabric and the split datapath, compared protocol by
 #                 protocol (twin_compare.py); exit 1 on any difference
@@ -499,14 +503,17 @@ $(SHAPE_DV_F): gen_divergent_shape.py $(SHAPE_4x4_F) ../../../sw/builder/endstat
 gptp: build-gptp
 	$(MAKE) --no-print-directory exec-gptp
 
+# GPTP_MDIR is overridable so trunk_rank_mutants.py builds this leg on a
+# planted datapath (DP_SRC) beside the clean one.
+GPTP_MDIR ?= obj_gptp
 build-gptp: ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
-	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir obj_gptp \
+	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir $(GPTP_MDIR) \
 	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8 \
 	  -CFLAGS "-DGPTP_CLOCK_ACCURACY_TB=$(GPTP_LEG_ACCURACY) -Wall -Wextra" \
 	  gptp_arbiter_probes.vlt $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptp
 
 exec-gptp:
-	./obj_gptp/Vmilan_dp_gptp
+	./$(GPTP_MDIR)/Vmilan_dp_gptp
 
 # issue #387 acceptance 3: the `gptp` leg's elaboration, driven through a
 # grandmaster change that steps the PHC by 1.5 s while the AAF listener is
@@ -765,7 +772,7 @@ ax1x1gptp-extended: ax1x1gptp
 # One inventory owns default execution and CI selection.
 COUNTER_CASES = counters-1 counters-8 counters-1-frames counters-8-frames
 PREFIX_CASES = gptp gptp-lat $(COUNTER_CASES)
-ORDINARY_CASES = base notify crflic tspec8 sidmove sidmove8 dynmap nxn nxndv nxn8 nxn4c nolpf prune ax1x1 aclk maprec8 maprec4 split bootsa
+ORDINARY_CASES = base notify crflic tspec8 sidmove sidmove8 dynmap nxn nxndv nxn8 nxn4c nolpf prune ax1x1 aclk maprec8 maprec4 split bootsa qseam qseam8 qseamgm
 SUFFIX_CASES = render-mutants
 CASE_COMMAND_render-mutants = python3 -c 'import sys; import render_mutants as r; sys.exit(r.main(r.PhaseLog(stream=sys.stderr)))'
 $(foreach case,$(COUNTER_CASES),$(eval RECEIPT_$(case) = result-stdout))
@@ -790,6 +797,9 @@ CASE_OPTIONS_ax1x1 = --banner "---- THE SHIPPING ALINX SHAPE: 1 stream x 8 wire 
 CASE_OPTIONS_aclk = --banner "---- the same shape at the TRUE clk_audio ratio (391/1591) ----" ./obj_aclk/Vmilan_dp_aclk
 CASE_OPTIONS_split = --banner "---- \#665: the split placement's control path, KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath ----" ./$(SPLIT_MDIR)/Vmilan_dp_split
 CASE_OPTIONS_bootsa = --banner "---- \#839 every frame from reset carries the station MAC, through milan_init()'s own boot order ----" ./$(BOOTSA_MDIR)/Vmilan_dp_bootsa
+CASE_OPTIONS_qseam = --banner "---- the answer windows at their seam, clock by clock, on the shipping AX7101 shape ----" ./$(QSEAM_MDIR)/Vmilan_dp_qseam
+CASE_OPTIONS_qseam8 = --banner "---- the answer windows at their seam, clock by clock, on the 8x8 shape ----" ./$(QSEAM8_MDIR)/Vmilan_dp_qseam8
+CASE_OPTIONS_qseamgm = --banner "---- the answer windows at their seam across a grandmaster change, the gPTP plane on ----" ./$(QSEAMGM_MDIR)/Vmilan_dp_qseamgm
 
 # Keep the original ordered build and bounded simulation phases.
 # Each selected CI invocation prepares shared inputs before building cases.
@@ -1038,6 +1048,61 @@ split-mutants: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE
 # and Yosys, which not every hosted suite shard installs, so it is not a case.
 split-cdc:
 	python3 split_cdc_check.py --selftest
+
+# THE ANSWER WINDOWS AT THEIR SEAM (sim_query_seam.cpp). The split datapath is
+# the top, so the bench drives the four windows' ports clock by clock, with req
+# held and the selector moved on the accepting edge as the all-fabric processor
+# drives the same nets. The mailbox crossing never does that, so the split leg
+# cannot reach the stale-beat window. Two shapes: the shipping AX7101 one and
+# the 8x8, whose page walks differ. The page length comes from the shape's
+# generated header, as IN0_FMT_TB does. QSEAM_MDIR and QSEAM8_MDIR are
+# overridable so query_seam_plants.py builds a planted copy (DP_SRC) through
+# this same recipe.
+QSEAM_MDIR ?= obj_qseam
+QSEAM8_MDIR ?= obj_qseam8
+in_page = $(shell sed -n "s/.*ADP_DMAP_IN_PAGE_C *= *\([0-9]*\);.*/\1/p" $(1))
+# $(1) shape include, $(2) its generated header, $(3) N_STREAMS, $(4) object dir, $(5) binary,
+# $(6) the elaboration flags, $(7) further bench defines
+define QSEAM_BUILD
+$(VERILATOR) $(1) $(6) --Mdir $(4) -GCTRL_SPLIT_P=1 -GRXFILT_P=0 -GN_STREAMS=$(3) \
+  -CFLAGS "-DQSEAM_N_STREAMS=$(3) -DQSEAM_IN_PAGE=$(call in_page,$(2)) $(7) -Wall -Wextra" \
+  $(SRCS) sim_query_seam.cpp -o $(5)
+endef
+
+build-qseam: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAM_MDIR),Vmilan_dp_qseam,$(DP_VFLAGS))
+
+exec-qseam:
+	./$(QSEAM_MDIR)/Vmilan_dp_qseam
+
+build-qseam8: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(call QSEAM_BUILD,$(SHAPE_8x8),$(SHAPE_8x8_F),8,$(QSEAM8_MDIR),Vmilan_dp_qseam8,$(DP_VFLAGS))
+
+exec-qseam8:
+	./$(QSEAM8_MDIR)/Vmilan_dp_qseam8
+
+# The plane-on leg: the shipping shape elaborated as the gptp leg is (the plane
+# on, the fabric clock compressed to 2 MHz so the plane's boot fits, the PHC at
+# 8 ns), for what needs a grandmaster that changes. The station's own one from
+# boot is an acquisition, which the datapath does not count. So a peer on the
+# link (qseam_gptp_peer.hpp) wins once the port is asCapable, and its
+# grandmaster is the change GET_AS_PATH, the two GSI change pulses and the
+# AVB_INTERFACE event's grandmaster term are graded across.
+QSEAMGM_MDIR ?= obj_qseamgm
+build-qseamgm: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAMGM_MDIR),Vmilan_dp_qseamgm,$(GPTP_ON_VFLAGS) \
+	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8,-DQSEAM_GPTP_PLANE=1)
+
+exec-qseamgm:
+	./$(QSEAMGM_MDIR)/Vmilan_dp_qseamgm
+
+.PHONY: qseam qseam-plants
+qseam: build-qseam build-qseam8 build-qseamgm
+	$(MAKE) --no-print-directory exec-qseam exec-qseam8 exec-qseamgm
+
+# the seam bench's planted defects, each refused by exactly the checks it names
+qseam-plants: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	python3 -B query_seam_plants.py
 
 # #665: THE TWO-PLACEMENT SIMULATION, the host-compiled firmware on the RTL
 # mailbox. One stimulus (twin.hpp) runs on two halves at the
@@ -1420,4 +1485,4 @@ counters-mutants: | stack-pin
 	python3 stream_counter_f5.py --stack $(STACK_DIR) --variant fixed-grid
 
 clean:
-	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT)
+	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT)

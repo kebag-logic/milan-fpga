@@ -1832,14 +1832,21 @@ ready and no other frame ahead, as the ruling counts it:
 | CRF: `KL_crf_tx`, the pulse to the last beat | 8 beats + 1 cycle (`PIPE_CYC_C`) | 180 ns | 180 ns |
 | **CRF: TC** | the fewest periods covering 21,164 and 5,508 ns | **2 (41,667 ns), 20,503 ns spare** | **1 (20,834 ns), 15,326 ns spare** |
 
-A frame ahead at the transmit arbiters is not a term. `crf_dp_mux` and
-`adp_tx_mux` are round-robin packet arbiters, and the control lane's IFG gasket
-spaces its frames 512 cycles apart. So a PDU waits for at most one frame on the
-other input of each: an AAF PDU waits for a CRF PDU and one maximum tagged
-frame (8 + 190 beats, 3,960 ns), and a CRF PDU for an 8-channel AAF PDU and one
-maximum frame (30 + 190 beats, 4,400 ns). The spare covers that at both
-shipping shapes. A test shape whose fabric clock is compressed (`milan_dp_mclk`
-at 4 MHz, five periods) has no such cover. With that wait counted as a term,
+A frame ahead at the transmit arbiters is outside this count, which is #773's
+hand-over with the MAC ready and no frame ahead. `crf_dp_mux` and `adp_tx_mux`
+are strict-priority packet arbiters that never cut a frame (#1106): class A
+ranks first at `adp_tx_mux`, and CRF ranks first at `crf_dp_mux`. So a PDU waits
+for the frame in flight at each, for as long as its source takes to feed it. At
+`crf_dp_mux` a CRF PDU waits for at most an 8-channel AAF PDU (30 beats) and an
+AAF PDU for at most one CRF PDU (8 beats; CRF sends one per 2 ms), each one beat
+a cycle. At `adp_tx_mux` the frame in flight is a gPTP frame, one beat a cycle,
+or a control frame, which its packer feeds one octet a cycle: a 1,518-octet
+frame holds the trunk 1,702 cycles, 34.0 us at 50 MHz. A PDU behind one waits
+about 1,710 (AAF) or 1,732 (CRF) cycles, more than every spare in the table (by
+up to 19.3 us, CRF at 8x8). Buffering control frames before they request the
+trunk, as the gPTP plane's frame FIFO does, brings that to one beat a cycle
+(#1115). A test shape whose fabric clock is compressed (`milan_dp_mclk`
+at 4 MHz, five periods) has less margin still: with that wait counted as a term,
 its derivation would pass 125 us and refuse to build, although it grades no
 stamp.
 
@@ -1851,17 +1858,23 @@ derived, not measured. A maximum tagged frame holds the wire for 12,336 ns
   5,480 ns (1x1) or 6,576 ns (8x8) for an AAF PDU, and 8,167 or 2,990 ns for a
   CRF PDU.
 - **The same frame through the arbiters first.** The MAC's transmit FIFO sends
-  a frame only once it holds it whole. So a maximum frame that took the
+  a frame only once it holds it whole. So a maximum frame from a source that
+  feeds it one beat a cycle, as a buffered source does, that took the
   arbiters just ahead of the PDU, with the other output's PDU between them,
   puts the PDU's egress 16,208 ns (AAF) or 18,040 ns (CRF) past its
   uncontended egress. That leaves 1,608 or 2,704 ns for AAF and 2,463 ns for
   the 1x1 CRF output. The 8x8 CRF output's PDU leaves up to 2,714 ns after
   its timestamp less the applied offset. That is after the hand-over, which is
   Equation (1)'s TT, so it is transit that the stream's latency budget carries.
+  The control lane is not buffered yet: its packer takes 1,702 cycles for a
+  maximum frame, not 190, which adds 30,240 ns to each figure (46,448 and
+  48,280 ns), past every spare. Buffering it is #1115.
 - **Not covered.** More than one maximum frame ahead: the control lane's gasket
-  (512 cycles, 10.24 us) is shorter than one such frame on the wire. The MAC's
-  own crossing and pipeline. 100 Mb/s, where one maximum frame holds the wire
-  for 123,360 ns, more than any spare.
+  (512 cycles, 10.24 us) is shorter than one such frame on the wire, and the
+  MAC's first-in, first-out buffers can already owe 11,656 octets of line
+  time when the PDU arrives, 93 us at 1 Gb/s (#1118). The MAC's own crossing
+  and pipeline. 100 Mb/s, where one maximum frame holds the wire for
+  123,360 ns, more than any spare.
 
 Equation (1)'s lower bound puts the hand-over after the timestamp less the
 offset less TUmax. With TUmax at the 125 us timing uncertainty Milan v1.2

@@ -200,6 +200,9 @@ OUTSIDE = {
                            "generator; it compiles nothing",
     "sw/chi/chi_emit.py": "writes the text of the control host interface contract's outputs (#1095), and its "
                           "reference page names a firmware header; it compiles nothing",
+    "tb/verilator/chi/Makefile": "the control host interface wrapper's bench (#1096): its model includes the "
+                                 "generated contract headers chi_contract.h and mbx_contract.h, constants alone, and "
+                                 "compiles none of the firmware's sources",
     "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job can run (the "
                                            "CPU budget harness's prerequisites): build.flash_map delegates map images "
                                            "to ctrl_srp_image.py; it delegates every platform compile of the "
@@ -382,6 +385,15 @@ SUITES = {
                                                            "run.py --variant): ctrl_srp_image.py's compiles, the size "
                                                            "fixture read from build.py's edited copy outside the "
                                                            "checkout",
+    "tb/verilator/ctrl_service_budget/mailbox_at.py": "runs ctrl_srp_image.py unchanged but for its one "
+                                                      "CTRL_MBX_BASE flag, in ctrl_build's RV32 flags and its own, "
+                                                      "at the product window's address (#1097, run.py --glue "
+                                                      "product); it compiles nothing itself",
+    "tb/verilator/ctrl_chi_window/run.py": "the window simulation (#1097), which no hosted job can run (the CPU "
+                                           "budget harness's prerequisites): it reads the generated contract headers "
+                                           "chi_contract.h and mbx_contract.h, constants alone, and its own compiles "
+                                           "build its probe (probe.S) with the RV32 compiler fw_rv32.py finds and the "
+                                           "test SoC's Verilator model; it compiles no firmware or stack source",
     "tb/verilator/milan_dp/twin_fw.py": "the two-placement simulation's split firmware (#665, make -C "
                                         "tb/verilator/milan_dp twin): the platform composition plat_arms.arm_platboot "
                                         "lists, and lwSRP, compiled for the host with CTRL_PLAT_MAAP_PREFERRED defined",

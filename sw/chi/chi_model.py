@@ -54,7 +54,11 @@ CONTRACT = HERE / "chi.yaml"
 SV_PACKAGE = "hdl/milan/chi/KL_chi_pkg.sv"
 C_HEADER = "sw/firmware/ctrl/chi/chi_contract.h"
 PAGE = "docs/reference/CHI_CONTRACT.md"
-OUTPUT_PATHS = (SV_PACKAGE, C_HEADER, PAGE)
+WRAPPER = "hdl/milan/chi/KL_chi_top.sv"
+OUTPUT_PATHS = (SV_PACKAGE, C_HEADER, PAGE, WRAPPER)
+
+#: The hand-written half of the wrapper, whose port list the generated half (WRAPPER) is derived from.
+CORE = "hdl/milan/chi/KL_chi_core.sv"
 
 #: The block at the window's origin, whose ID a host reads first.
 ORIGIN_BLOCK = "CSR"
@@ -687,8 +691,9 @@ def _check_directory(contract: Contract) -> None:
 
 
 def _check_regions(contract: Contract) -> None:
-    """Registers, then the PHY pin slots, then the directory, in order and inside the discovery block; the PHY
-    slots cover every interface count SHAPE.INTERFACES can report."""
+    """Registers, then the PHY pin slots, then the directory, in order and inside the discovery block;
+    SHAPE.INTERFACES can count every interface the PHY slots serve. (The RTL refuses more interfaces than
+    slots, so a wider field never reports a count without its slots.)"""
     chi = next(b for b in contract.blocks if b.name == DISCOVERY_BLOCK)
     phy, directory = contract.phy, contract.directory
     phy_end = phy.base + phy.count * phy.stride
@@ -706,9 +711,9 @@ def _check_regions(contract: Contract) -> None:
     if len(contract.blocks) > directory.count:
         raise ContractError(f"directory: {len(contract.blocks)} blocks need more than its {directory.count} entries")
     shape = [f for r in contract.registers if r.name == "SHAPE" for f in r.fields if f.name == "INTERFACES"]
-    if shape and phy.count < (1 << shape[0].width) - 1:
-        raise ContractError(f"phy_pins: {phy.count} slots, but SHAPE.INTERFACES can report "
-                            f"{(1 << shape[0].width) - 1} interfaces")
+    if shape and phy.count > (1 << shape[0].width) - 1:
+        raise ContractError(f"registers.SHAPE.INTERFACES: {shape[0].width} bits cannot count the {phy.count} "
+                            f"interfaces of the PHY pin slots")
 
 
 def check(contract: Contract) -> None:

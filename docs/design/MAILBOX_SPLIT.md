@@ -457,7 +457,9 @@ flowchart TB
 
 - **The bus port** is three functions (`mbx_hal.h`): a 32-bit read, a 32-bit
   write, and a wait that may return early. The MMIO implementation takes the
-  window base from the SoC's generated memory map (`CTRL_MBX_BASE`); the host
+  window base from the platform's generated bus map (`CTRL_MBX_BASE`,
+  `ctrl_plat_map_gen.h`): the control host interface window's base plus the
+  mailbox block's offset in its contract (`chi_contract.h`, #1097); the host
   implementation drives the mailbox model and counts every access.
 - **lwSRP's port layer** is provided here, with lwSRP's own prototypes, as
   of lwSRP `d1bb4f4e5954af6dabe7f210a6bf7adbb76bdd6b`, unchanged at the pin
@@ -1897,15 +1899,18 @@ each fail by their kind:
 
 `--ctrl-mailbox` in [`milan_soc.py`](../../sw/litex/milan_soc.py) is off by
 default. Off, the SoC adds no source, no instance, no bus region, no CSR bank
-and no interrupt. On, it adds the eight mailbox sources, `KL_mbx` behind
-`KL_mbx_wb` and the record mover in the IO region, a CSR bank pinned below the
+and no interrupt. On, it adds the eight mailbox sources and the control host
+interface's four, and puts the CSR window and the mailbox behind one
+[`KL_chi_top`](../../hdl/milan/chi/KL_chi_top.sv) in its Wishbone form
+([control host interface](#the-soft-core-socs-control-host-interface)), with the
+record mover inside it, one slave over the whole window in the IO region; a CSR bank pinned below the
 existing observer's page so no existing bank moves, the mover's bank below
 it, the REBOOT reset port's one-bit bank below the mover's (#871), the mover's
 master on the CPU's DMA bus, and one interrupt. It also regenerates the
 CPU netlist: the VexiiRiscv wrapper hashes the SoC's memory-region list into
 the netlist's name and hands each region to the CPU generator
-(`--memory-region`), and the new uncached `ctrl_mbx` region changes that
-list, so a switch-on build carries a different `VexiiRiscvLitex_<hash>` from
+(`--memory-region`), and the uncached `ctrl_chi` region, the whole window,
+changes that list, so a switch-on build carries a different `VexiiRiscvLitex_<hash>` from
 the shipping one. Since the placement switch, the switch also builds the
 datapath with `CTRL_SPLIT_P = 1` and connects it
 ([The placement switch](#the-placement-switch)).
@@ -1929,6 +1934,74 @@ equal too.
 The placement switch changes the datapath itself, so its proof adds the
 elaborated netlist. `placement_identity.py --dump` writes each shape's
 digest of one tree, and `--compare` requires every digest equal.
+
+### The soft-core SoC's control host interface
+
+Under `--ctrl-mailbox` the SoC's CSR window and mailbox are the CSR and MBX
+blocks of one control host interface window
+([`chi.yaml`](../../sw/chi/chi.yaml), #1095), answered by `KL_chi_top`'s
+Wishbone slave (`milan_soc.CtrlMailbox`, #1097).
+
+- **The decode.** `milan_soc.map_ctrl_chi` maps the whole 2 MiB window, from
+  `MILAN_CSR_BASE`, to that one slave, `ctrl_chi`, as the contract requires
+  ([`CHI_CONTRACT.md`](../reference/CHI_CONTRACT.md#bus-rules)). So the CHI
+  block, the absent MOVER block and every hole between blocks are answered by
+  the window, not by the interconnect's timeout. `milan_csr` and `ctrl_mbx`
+  stay as names only (LiteX linker regions): the bus decodes neither and the
+  CPU is not handed them, but `csr.csv` keeps both rows at their addresses
+  and sizes. `csr.csv` gains the `ctrl_chi` row, the CPU netlist is
+  generated for the window's one region, and the platform's bus map and
+  every RV32 object are unchanged. The map generator derives both bases and
+  sizes from the contract's blocks and refuses a `csr.csv` that maps either
+  elsewhere or at another size (CHI-S03, `ctrl_plat_gen.py map`).
+- **The CSR block** forwards each 32-bit access to the datapath's AXI4-Lite
+  register slave (`milan_soc.CtrlChiCsr`); a partial write is refused and
+  counted, as the CSR block's contract states.
+- **The MBX block** is `KL_mbx` with the record mover in front of it, the
+  chain the discrete hookup builds. Its build takes its interface count from
+  the window's `SHAPE.INTERFACES`, and an instance whose two differ does not
+  elaborate. The mover keeps its own CSR bank (`CTRL_MBX_DMA_REGISTERS`) and
+  the window reports the MOVER block absent (`MOVER_P = 0`); moving its
+  registers into the window is #1103.
+- **The interrupt** the CPU's `ctrl_mbx` event takes is the window's summary
+  (`irq_o`), the mailbox's line and the datapath's CSR interrupt among its
+  sources; the CSR interrupt is registered in the datapath's clock before it
+  crosses. The shipping firmware polls the mailbox and takes no interrupt, so
+  its behaviour is unchanged.
+- **The PHY pins and the reload request** stay with LiteEth's MDIO and
+  `CtrlReboot` (`PHY_PINS_P = RELOAD_P = 0`); their move is #1104.
+- **The build identity** (`CHI_BUILD_LO/HI`, `BUILD_P`) reads 0: no builder
+  feeds the soft-core SoC's image identity to the window yet, and a host must
+  not read 0 as a verified build.
+- **Reset.** `KL_chi_top`, the CSR block's crossing and the datapath reset
+  with the CPU on the board's reset and the PLL's lock, which reset `sys` and
+  the datapath's clock together, and a REBOOT reloads the whole
+  configuration. LiteX's controller resets the CPU alone (`cpu_rst`,
+  `soc_rst`), so after such a reset the window, the mailbox and a move in
+  flight are as the CPU left them, as the PHY's link word is
+  (`ctrl_plat_phy.h`). The shipping firmware never requests it.
+
+Three simulations run this glue itself, through the CPU, beside the mailbox
+suite's run of every check through `KL_chi_top` (`tb/verilator/mbx`,
+`make run-wrap`):
+
+- the [window simulation](../../tb/verilator/ctrl_chi_window/README.md)
+  probes every block, the holes, the CSR block's far side, the interrupt,
+  the refusal counter and the record mover, with planted defects of the
+  glue (half the window mapped, the CSR write address in words, the CSR
+  interrupt or the event unwired, the mover's operands swapped), each of
+  which fails exactly its named checks;
+- the [split boot simulation](../../tb/verilator/ctrl_split_boot/README.md#the-products-glue)
+  boots the platform image through it (`--glue product`): ready 112 CPU
+  cycles later than through the discrete hookup, at one and two interfaces,
+  with the same CSR trace and grader verdicts;
+- the [CPU service budget](../../tb/verilator/ctrl_service_budget/README.md#the-test-soc)
+  runs its scenarios through it (`--glue product`); at 1x1 its
+  `datapath-events` group grades as the discrete hookup's does.
+
+Every other figure of those harnesses, and the hooks harnesses, are the
+discrete `KL_mbx_wb`, `KL_mbx_dma` and `KL_mbx` hookup
+(`split_soc.add_devices`).
 
 ## Measured area
 
