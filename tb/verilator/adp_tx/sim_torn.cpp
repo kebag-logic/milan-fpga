@@ -108,8 +108,12 @@ struct Case {
 
 struct Outcome {
     std::vector<LineFrame> line;
-    long gc_abort = -1, gc_stalls = 0, m_aborts = 0, m_stalls = 0;
-    long c_first = -1, a_first = -1;   //! the first beat each class put on the line
+    long gc_abort = -1;
+    long gc_stalls = 0;
+    long m_aborts = 0;
+    long m_stalls = 0;
+    long c_first = -1;
+    long a_first = -1;   //! the first beat each class put on the line
     long zero_at = -1;                 //! the clock the close beat reached the MAC port
     long zero_end = -1;                //! and the end of the all-zero frame it made, if one left
     long open_after = -1;              //! the first clock from the release the gate was open
@@ -152,7 +156,13 @@ class TornHarness {
         if (c.control) ctl.q.push_back({frame(0x22, 8), kTear + 100});
         if (c.a_after >= 0) a.q.push_back({frame(0x44, 8), c.rel + c.a_after});
         Outcome o;
-        bool q0 = false, q1 = false, partial = false, discard = false, tgl = false, lost = false, mid = false;
+        bool q0 = false;
+        bool q1 = false;
+        bool partial = false;
+        bool discard = false;
+        bool tgl = false;
+        bool lost = false;
+        bool mid = false;
         std::vector<std::uint64_t> kept;
         std::deque<long> ends;
         long line_free = 0;
@@ -175,7 +185,9 @@ class TornHarness {
             d->m_tready = kSwitch ? !xrst : 1;
             d->mac_txend_tgl_i = tgl;
             d->clk_i = 0; d->eval();
-            const bool gt = d->g_tvalid && d->g_tready, ct = d->c_tvalid && d->c_tready, at = d->a_tvalid && d->a_tready;
+            const bool gt = d->g_tvalid && d->g_tready;
+            const bool ct = d->c_tvalid && d->c_tready;
+            const bool at = d->a_tvalid && d->a_tready;
             const bool mb = d->m_tvalid && d->m_tready;
             const std::uint64_t md = d->m_tdata;
             const bool ml = d->m_tlast;
@@ -320,7 +332,13 @@ class TornHarness {
         a.q.push_back({frame(0x44, 8), 30});
         constexpr long kSlowEnd = 3000;   //! the first control frame's end: the eth side is slow
         constexpr long kFrom = 33, kTo = 60;   //! the sys-only reset: class A is mid-boundary at its start
-        bool q0 = false, q1 = false, partial = false, discard = false, tgl = false, ended = false, discarded = false;
+        bool q0 = false;
+        bool q1 = false;
+        bool partial = false;
+        bool discard = false;
+        bool tgl = false;
+        bool ended = false;
+        bool discarded = false;
         long second_at = -1;
         d->rst_n = 0;
         for (int k = 0; k < 4; ++k) { d->clk_i = 0; d->eval(); d->clk_i = 1; d->eval(); }
@@ -337,7 +355,8 @@ class TornHarness {
             if (cyc == kSlowEnd) { tgl = !tgl; ended = true; }
             d->mac_txend_tgl_i = tgl;
             d->clk_i = 0; d->eval();
-            const bool ct = d->c_tvalid && d->c_tready, at = d->a_tvalid && d->a_tready;
+            const bool ct = d->c_tvalid && d->c_tready;
+            const bool at = d->a_tvalid && d->a_tready;
             const bool mb = d->m_tvalid && d->m_tready;
             const std::uint64_t md = d->m_tdata;
             const bool ml = d->m_tlast;
