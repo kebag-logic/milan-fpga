@@ -176,6 +176,21 @@ ARMS = (
      "    .CTRL_SPLIT_P(CTRL_SPLIT_P)",
      "    .CTRL_SPLIT_P(0)",
      "[ID] the split datapath reads VERSION major 0x0003 (VERSION >> 16)"),
+    # the datapath's millisecond, which only KL_reboot_ctrl counts in the split
+    ("a millisecond tick that never comes", DP,
+     "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
+     "      amr_tick_r <= 1'b0;",
+     "[RBT] a request holds the PHY after one to two milliseconds"),
+    ("a millisecond one clock short", DP,
+     "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);\n"
+     "      amr_ms_r   <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) ? '0",
+     "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 2);\n"
+     "      amr_ms_r   <= (32'(amr_ms_r) == AMR_MS_CYC_P - 2) ? '0",
+     "[RBT] the reload words follow after the hold's milliseconds, to the clock"),
+    ("the platform's reboot request tied off", DP,
+     "    assign pp_reboot_req_w      = i_reboot_req;",
+     "    assign pp_reboot_req_w      = 1'b0;",
+     "[RBT] a request holds the PHY after one to two milliseconds"),
 )
 
 

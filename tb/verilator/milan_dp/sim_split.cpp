@@ -28,6 +28,9 @@
 //   [TX]    a frame committed to the adp ring is held until both halves of the
 //           station MAC are written (#839), then leaves the MAC byte for byte
 //   [LINK]  the datapath's effective link sets LINK.UP, and its loss clears it
+//   [RBT]   the platform's reboot request, timed at the pins in the datapath's
+//           milliseconds: the PHY held once the MAC has been quiet for one, and
+//           the reload words after the hold's own count
 //   [TAP]   KL_ctrl_split alone (tb_split_top's u_tap): each tuple class it
 //           accepts is handed out whole and each it refuses is not; a burst
 //           past its FIFO loses frames, and each lost control frame is
@@ -52,6 +55,8 @@
 namespace {
 
 constexpr std::uint64_t kOwnEid = 0x0011223344556677ull;
+constexpr std::uint64_t kDpCyclesPerMs = 100000; //!< AMR_MS_CYC_P at the leg's MILAN_CLK_FREQ_HZ, the default 100 MHz
+constexpr std::uint64_t kRebootHoldMs = 2;       //!< the leg's REBOOT_HOLD_MS_P (Makefile, SPLIT_BUILD)
 
 class Tb {
  public:
@@ -89,7 +94,10 @@ class Tb {
             }
             d_->dp_clk = rising;
             d_->eval();
-            if (rising) on_dp_rise();
+            if (rising) {
+                ++dp_cycles_;
+                on_dp_rise();
+            }
         }
     }
 
@@ -106,6 +114,8 @@ class Tb {
         d_->rx_tvalid = 0;
         d_->tx_tready = 1;
         d_->link_up = 1;
+        d_->reboot_req = 0;
+        d_->txend_tgl = 0;
         // the CSR window is idle but for csr_wr and csr_rd: no request, every response taken
         d_->s_axi_awvalid = 0;
         d_->s_axi_wvalid = 0;
@@ -199,6 +209,7 @@ class Tb {
     std::vector<std::vector<std::uint8_t>> tx_frames;   //!< every frame the MAC sent
     std::vector<std::vector<std::uint8_t>> tap_out;     //!< every frame u_tap handed out
     std::uint64_t sys_cycles() const { return sys_cycles_; }
+    std::uint64_t dp_cycles() const { return dp_cycles_; }
     Vtb_split_top* dut() { return d_; }
 
     void check(const char* label, bool ok) {
@@ -282,6 +293,7 @@ class Tb {
             if (tx_last_) {
                 tx_frames.push_back(tx_cur_);
                 tx_cur_.clear();
+                d_->txend_tgl = !d_->txend_tgl;  // this MAC sends each frame as soon as it has it
             }
         }
     }
@@ -289,6 +301,7 @@ class Tb {
     Vtb_split_top* d_;
     std::uint64_t u_ = 0;
     std::uint64_t sys_cycles_ = 0;
+    std::uint64_t dp_cycles_ = 0;
     std::vector<Beat> rx_q_;
     bool rx_take_ = false;
     bool aw_take_ = false;
@@ -689,6 +702,38 @@ void check_link(Tb& tb) {
                 static_cast<unsigned long long>(again));
 }
 
+//! Run until pred() holds, looking after every datapath edge; the datapath cycles it took, or limit + 1.
+template <class Pred>
+std::uint64_t dp_cycles_until(Tb& tb, Pred pred, std::uint64_t limit) {
+    const std::uint64_t from = tb.dp_cycles();
+    while (!pred()) {
+        if (tb.dp_cycles() - from > limit) return limit + 1;
+        tb.unit();
+    }
+    return tb.dp_cycles() - from;
+}
+
+//! The platform's reboot request, last of all: only a reset ends it. No writer backs the saved state here, so the
+//! drain ends at once, and what is timed is the datapath's millisecond, which only KL_reboot_ctrl counts in the split.
+void check_reboot(Tb& tb) {
+    auto* d = tb.dut();
+    tb.check("[RBT] no request: the PHY is not held and no reload word is sent", !d->phy_hold && d->icap_csib);
+    d->reboot_req = 1;
+    // the hold starts on a tick that ends a whole quiet millisecond: between one and two of them after the request
+    const std::uint64_t held = dp_cycles_until(tb, [&] { return d->phy_hold; }, 3 * kDpCyclesPerMs);
+    tb.check("[RBT] a request holds the PHY after one to two milliseconds",
+             held > kDpCyclesPerMs && held <= 2 * kDpCyclesPerMs + 8);
+    // the hold's count starts on that tick, and the tick after its last millisecond ends it
+    const std::uint64_t wait_cycles = (kRebootHoldMs + 1) * kDpCyclesPerMs;
+    const std::uint64_t to_reload = dp_cycles_until(tb, [&] { return !d->icap_csib; }, 2 * wait_cycles);
+    tb.check_eq("[RBT] the reload words follow after the hold's milliseconds, to the clock", to_reload, wait_cycles);
+    const std::uint64_t words = dp_cycles_until(tb, [&] { return d->icap_csib; }, 100);
+    tb.check_eq("[RBT] ...eight of them, one per clock", words, 8);
+    tb.check("[RBT] ...with the PHY still held", d->phy_hold);
+    std::printf("[RBT] held after %llu datapath cycles, reloaded %llu later\n",
+                static_cast<unsigned long long>(held), static_cast<unsigned long long>(to_reload));
+}
+
 //! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.
 std::vector<std::uint8_t> tap_frame(std::uint64_t da, std::uint16_t etype, std::uint8_t subtype, unsigned tag,
                                     std::size_t n = 64) {
@@ -851,6 +896,7 @@ int main(int argc, char** argv) {
     check_tap_drops(tb);
     check_dp_drops(tb);
     check_identity(tb);
+    check_reboot(tb);
     std::printf("ran %llu mailbox cycles\n", static_cast<unsigned long long>(tb.sys_cycles()));
     dut->final();
     return tb.finish();
