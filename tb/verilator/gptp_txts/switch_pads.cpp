@@ -62,9 +62,14 @@ static bool transition(bool initial_mii, unsigned pause_ns, unsigned expected_ab
 
 int main() {
     const bool short_pause = transition(false, 50000, 0);
-    const bool down = transition(false, 3100000, 0);
-    const bool up = transition(true, 3100000, 0);
-    // Producer still absent one watchdog window after the guard releases.
+    // A pause shorter than the watchdog window (2^17 clocks, 2.62 ms) spans
+    // the switch's recovery and is not aborted.
+    const bool within = transition(false, 2400000, 0);
+    // A silence longer than the window is timed through the recovery and
+    // closed inside it (#1137): its close beat and the resumed suffix are
+    // dropped, and the eight frames after it leave whole.
+    const bool down = transition(false, 3100000, 1);
+    const bool up = transition(true, 3100000, 1);
     const bool aborted = transition(false, 48000000, 1);
-    return short_pause && down && up && aborted ? 0 : 1;
+    return short_pause && within && down && up && aborted ? 0 : 1;
 }
