@@ -9245,8 +9245,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the control lane's frame FIFO dropped a frame longer than it holds
   //! (#1115; unreachable while its elaboration check holds); lane 6's abort =
   //! a lower frame held the MAC's lower-frame gate past its timeout, a frame
-  //! lost between the MAC port and the PHY (#1118, KL_mac_tx_gate), and lane
-  //! 6's lock = the gate is held closed past its timeout now; lane 5's lock,
+  //! lost between the MAC port and the PHY (#1118, KL_mac_tx_gate), or a reset
+  //! of the MAC's sys side alone closed it, and lane 6's lock = the gate is
+  //! held closed past its timeout or after such a reset now; lane 5's lock,
   //! lanes 5 and 6's stall bits and lane 7 structural zero. Lane 1 WAS
   //! aaf_final_mux, the merge of the shaped general-data lane with AAF: with
   //! the general-data chain gone AAF enters crf_dp_mux directly, so lane 1 is
@@ -9273,8 +9274,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! path to the MAC has no gate firmware controls (the boot contract in
   //! docs/integration/BAREMETAL_FIRMWARE.md). Its one gate is the MAC's
   //! lower-frame gate (KL_mac_tx_gate, #1118): autonomous, open out of
-  //! reset, with no CSR or firmware enable; a lost frame holds it closed,
-  //! for the lower classes alone, and reports it at A_TXARB_DIAG lane 6.
+  //! reset, with no CSR or firmware enable; a lost frame or a reset of the
+  //! MAC's sys side alone holds it closed, for the lower classes alone, and
+  //! reports it at A_TXARB_DIAG lane 6.
   assign pp_tx_tvalid_w    = pp_txs_tvalid_w   & tx_sa_ok_w;
   assign pp_txs_tready_w   = pp_tx_tready_w    & tx_sa_ok_w;
   assign maap_tx_tvalid    = maap_txs_tvalid_w & tx_sa_ok_w;
@@ -9308,9 +9310,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [TDATA_WIDTH/8-1:0] ctlh_tx_tkeep;
   wire                     ctlh_tx_tvalid, ctlh_tx_tlast, ctlh_tx_tready;
   //! The lower-frame gate holds the lower lanes through every link-guard
-  //! reset (#1137), so where it is built this watchdog and gptp_ctl_mux's
-  //! pause through the reset, as all four pause on the switch build's mode
-  //! change. Without either, nothing holds them there.
+  //! reset (#1137), so where it is built this mux and gptp_ctl_mux report no
+  //! stall in the reset, as none of the four does in the switch build's mode
+  //! change. A frame its source abandons is still timed there and closed.
+  //! Without either, nothing holds them there.
   wire ctl_merge_recovery_w = (MAC_GATE_P || GPTP_MII_SWITCH_P) && linkg_reinit_w;
   adp_tx_arbiter #(.DATA_WIDTH(TDATA_WIDTH), .HI_SRC_P(1'b0), .DRAIN_ABORT_P(GPTP_MII_SWITCH_P), .TO_LOG2_P(18)) ctl_tx_mux (
     .recovery_i(ctl_merge_recovery_w),
@@ -9758,8 +9761,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire tx_mac_beat_w = m_axis_mac_tx_tvalid & m_axis_mac_tx_tready;
   wire tx_mac_last_w = tx_mac_beat_w & m_axis_mac_tx_tlast;
   wire tx_mac_good_w = mac_tx_good_frame(tx_mac_last_w, GPTP_MII_SWITCH_P & i_mac_tx_discard);
-  //! every frame the MAC held is gone: the link guard holds its whole
-  //! transmit side in reset, or a flushed frame's suffix is discarded
+  //! what reboot's line-time count drops: the link guard holds the MAC's whole
+  //! transmit side in reset, so every frame it held is gone, or a flushed
+  //! frame's suffix is discarded, which does not empty the MAC
   wire mac_tx_flush_w = (linkg_reinit_w & linkg_eth_rst_w) | (GPTP_MII_SWITCH_P & i_mac_tx_discard);
 
   //! #1118 THE MAC'S LOWER-FRAME GATE. At most one lower (gPTP or control)
@@ -9776,13 +9780,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //!     counts nothing the MAC's input crossing takes in its own reset (two
   //!     clocks longer, i_mac_tx_xing_rst), and opens on the clock after
   //!     that. A reset of the sys side alone (LINK_CTRL[1] with the guard
-  //!     off) keeps the count; see KL_mac_tx_gate.sv for what it leaves.
+  //!     off) proves nothing empty: it closes it until the next episode with
+  //!     the guard on, and lane 6 reports it (the quarantine,
+  //!     KL_mac_tx_gate.sv).
   //!   - Its timer never opens it. A lower frame that holds it
   //!     MAC_GATE_TO_CYC_C clocks without its end sets lane 6's abort bit at
   //!     A_TXARB_DIAG, and lane 6's lock bit reads 1 while it stays closed:
-  //!     gPTP and control wait, class A does not, until the frame's end or
-  //!     the next episode with the guard on. The timeout is the longest a lower frame takes
-  //!     to leave: the line time the MAC can owe ahead of it
+  //!     gPTP and control wait, class A does not, until a frame end finds
+  //!     none counted ahead or the next episode with the guard on. The timeout
+  //!     is the longest a lower frame takes to leave: the line time the MAC can owe ahead of it
   //!     (REBOOT_MAC_TX_OCTETS_P) and its own maximum envelope frame (2,020
   //!     octets with preamble, start delimiter and gap, IEEE 802.3-2022
   //!     Table 4-2), at the slowest rate the MAC runs (REBOOT_MAC_MIN_MBPS_P).
@@ -9817,6 +9823,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .recovery_i      (mac_gate_recovery_w),
       .drop_i          (mac_gate_drop_w),
       .forget_i        (mac_gate_forget_w),
+      .reinit_i        (linkg_reinit_w),
       .open_o          (mac_gate_open_w),
       .to_evt_o        (mac_gate_to_w),
       .stuck_o         (mac_gate_stuck_w)

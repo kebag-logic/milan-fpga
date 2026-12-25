@@ -47,14 +47,23 @@
                   - forget_i: every frame the MAC held is gone (the guard's
                     reset with its eth-side reset, inside every episode with
                     the guard on). Only then are the counts cleared.
-                Ends are counted on every clock but forget_i's. So a reset of
-                the sys side alone (LINK_CTRL[1] with the guard off) keeps
-                the count of the frames still in the MAC's eth side, which
-                go on ending. The counted frames such a reset destroys in the
-                sys side never end: after it the gate opens late (one class
-                A end too many per destroyed class A frame) or stays closed
-                with lane 6 set, for the lower classes only, until a reset
-                with the guard on (LINK_CTRL[2] = 0, then LINK_CTRL[1]).
+                Ends are counted on every clock but forget_i's.
+
+                THE QUARANTINE. A reset (reinit_i) that ends with no forget_i
+                in it held the sys side alone: LINK_CTRL[1] with the guard
+                off. The counted frames it destroyed never end, and the eth
+                side may send old frames again, so no end after it is
+                evidence. From its end the gate is closed for the lower
+                classes, with to_evt_o raised once and stuck_o high, until
+                the next forget_i: any episode with the guard on
+                (LINK_CTRL[2] = 0, then LINK_CTRL[1]).
+
+                A FRAME LOST WITHOUT A RESET (the MAC's loopback diverts it).
+                The gate cannot tell whose end it sees. After a lower frame
+                is lost, the next frame end of any class opens it, and each
+                lost frame leaves the count one high: every later lower frame
+                holds the gate that many ends beyond its own, until a
+                guard-on reset.
 
                 ITS TIMER NEVER OPENS IT. A lower frame normally leaves in
                 less than TO_CYC_P clocks: all the line time the MAC can owe
@@ -62,10 +71,10 @@
                 Closed for TO_CYC_P clocks with no end of its own, the gate
                 raises to_evt_o once (the datapath's sticky abort bit) and
                 stuck_o while it stays closed, and stays closed for the lower
-                classes alone: an end that comes late still opens it, and so
-                does the next forget. A lost frame then stops gPTP and
-                control loudly, never class A, and never lets a second lower
-                frame into the MAC.
+                classes alone: outside the quarantine an end that comes late
+                still opens it, and so does the next forget. The timer then
+                stops gPTP and control loudly, never class A, and never lets
+                a second lower frame into the MAC by itself.
 
                 The counts saturate: an end with nothing counted (a late end
                 after a forget) never wraps them. CNT_MAX_P is above the
@@ -114,12 +123,18 @@ module KL_mac_tx_gate #(
   input  wire  drop_i,
   //! every frame the MAC held is gone: the counts are cleared
   input  wire  forget_i,
+  //! the link guard's reset level (the MAC's sys side is in reset). A reset
+  //! that ends with no forget_i in it held the sys side alone: the gate is
+  //! closed from its end until the next forget_i
+  input  wire  reinit_i,
   //! the MAC holds no lower frame the datapath handed it, and takes whole
   //! what it is handed
   output wire  open_o,
-  //! pulse: a lower frame has held the gate TO_CYC_P clocks without its end
+  //! pulse: a lower frame has held the gate TO_CYC_P clocks without its end,
+  //! or the quarantine starts
   output logic to_evt_o,
-  //! the gate is held closed past TO_CYC_P clocks, until an end or a forget
+  //! the gate is held closed past TO_CYC_P clocks, until an end or a forget,
+  //! or by the quarantine, until a forget
   output wire  stuck_o
 );
 
@@ -136,6 +151,9 @@ module KL_mac_tx_gate #(
   logic [CNT_W_C-1:0] ahead_r;      //! frames ahead of it, not yet sent
   logic [TO_W_C-1:0]  to_r;         //! clocks the gate has been closed, to TO_CYC_P
   logic               rec_r;        //! drop_i a clock ago
+  logic               rst_r;        //! reinit_i a clock ago
+  logic               seen_r;       //! forget_i seen in the reset now asserted
+  logic               quar_r;       //! a reset ended without one: closed until the next
   logic [2:0]         txend_sync_r;
   wire                txend_w  = txend_sync_r[2] ^ txend_sync_r[1];
   //! a frame the MAC port admitted whole: what it takes under drop_i is gone
@@ -145,8 +163,8 @@ module KL_mac_tx_gate #(
   //! the lower frame's own end: the gate opens on this clock's edge
   wire                left_w   = lo_r && txend_w && ahead_r == '0;
 
-  assign open_o  = !lo_r && !recovery_i && !rec_r;
-  assign stuck_o = (to_r == TO_W_C'(TO_CYC_P));
+  assign open_o  = !lo_r && !recovery_i && !rec_r && !quar_r;
+  assign stuck_o = (to_r == TO_W_C'(TO_CYC_P)) || quar_r;
 
   always_ff @(posedge clk_i) begin : account
     if (!rst_n) begin
@@ -156,16 +174,22 @@ module KL_mac_tx_gate #(
       ahead_r      <= '0;
       to_r         <= '0;
       rec_r        <= 1'b0;
+      rst_r        <= 1'b0;
+      seen_r       <= 1'b0;
+      quar_r       <= 1'b0;
       to_evt_o     <= 1'b0;
     end else begin
       txend_sync_r <= {txend_sync_r[1:0], mac_txend_tgl_i};
       rec_r        <= drop_i;
+      rst_r        <= reinit_i;
       to_evt_o     <= 1'b0;
       if (forget_i) begin
         cnt_r   <= '0;
         lo_r    <= 1'b0;
         ahead_r <= '0;
         to_r    <= '0;
+        seen_r  <= 1'b1;
+        quar_r  <= 1'b0;
       end else begin
         if (took_w && !txend_w && cnt_r != CNT_W_C'(CNT_MAX_P)) cnt_r <= cnt_r + 1'b1;
         else if (txend_w && !took_w && cnt_r != '0)             cnt_r <= cnt_r - 1'b1;
@@ -183,6 +207,16 @@ module KL_mac_tx_gate #(
         end else if (!stuck_o) begin
           to_r     <= to_r + 1'b1;
           to_evt_o <= (to_r == TO_W_C'(TO_CYC_P - 1));
+        end
+        //! THE QUARANTINE. A reset that ends with no forget_i in it held the
+        //! sys side alone: the eth side may replay old frames, whose ends are
+        //! not the counted frames', and the counted frames it destroyed never
+        //! end. No end is evidence after it, so the gate stays closed, and
+        //! reports it, until the next forget_i
+        if (!reinit_i) seen_r <= 1'b0;
+        if (rst_r && !reinit_i && !seen_r) begin
+          quar_r   <= 1'b1;
+          to_evt_o <= 1'b1;
         end
       end
     end

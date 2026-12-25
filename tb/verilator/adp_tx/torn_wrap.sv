@@ -3,13 +3,14 @@
 //
 // torn_wrap.sv - the last two merges of milan_datapath's transmit trunk and the
 // MAC's lower-frame gate between them, wired as milan_datapath wires them
-// (#1137), for sim_torn.cpp: gptp_ctl_mux (gPTP over the control lane, its
-// watchdog paused by the guard's reset, never draining after an abort),
-// KL_mac_tx_gate (closed through the guard's reset and a flushed frame's
-// discard, dropping what the MAC's input crossing takes in its own reset,
-// forgetting only while both MAC sides are in reset) and adp_tx_mux (class A
-// over the lower lane, gated; paused, and draining, only on the switching
-// build). SWITCH_P is GPTP_MII_SWITCH_P: 1 for the gmii_mii boundary, which
+// (#1137), for sim_torn.cpp: gptp_ctl_mux (gPTP over the control lane; in the
+// guard's reset its stall verdict is paused and its abort still timed; it
+// never drains after an abort), KL_mac_tx_gate (closed through the guard's
+// reset and a flushed frame's discard, dropping what the MAC's input crossing
+// takes in its own reset, forgetting only while both MAC sides are in reset,
+// closed after a reset of one side until it does) and adp_tx_mux (class A
+// over the lower lane, gated; its stall verdict paused, and draining, only on
+// the switching build). SWITCH_P is GPTP_MII_SWITCH_P: 1 for the gmii_mii boundary, which
 // discards a flushed frame's suffix, 0 for the fixed-rate crossing.
 `default_nettype none
 module adp_tx_torn #(
@@ -33,8 +34,10 @@ module adp_tx_torn #(
     input  wire        mac_txend_tgl_i,  //! the MAC's frame-end toggle
     output wire        gc_abort_o, output wire gc_stall_o, output wire gc_locked_o,
     output wire        m_abort_o,  output wire m_stall_o,  output wire m_locked_o,
-    output wire        gate_open_o, output wire gate_to_o, output wire gate_stuck_o
+    output wire        gate_open_o, output wire gate_to_o, output wire gate_stuck_o,
+    output wire        gc_drain_o        //! GC_DRAIN_P as built, for the product's row (sim_torn.cpp, S)
 );
+  assign gc_drain_o = GC_DRAIN_P;
   wire [63:0] gc_tdata;
   wire [7:0]  gc_tkeep, m_tkeep;
   wire        gc_tvalid, gc_tlast, gc_tready, lo_last_w;
@@ -56,6 +59,7 @@ module adp_tx_torn #(
     .mac_took_i (m_tvalid & m_tready & m_tlast & ~discard_w), .mac_took_lo_i (lo_last_w),
     .mac_txend_tgl_i (mac_txend_tgl_i),
     .recovery_i (gate_recovery_w), .drop_i (gate_recovery_w | xing_rst_i), .forget_i (reinit_i & eth_rst_i),
+    .reinit_i (reinit_i),
     .open_o (gate_open_o), .to_evt_o (gate_to_o), .stuck_o (gate_stuck_o)
   );
 
