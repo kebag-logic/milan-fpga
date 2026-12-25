@@ -15,9 +15,24 @@ The method replaces the one of #1122, and the text layer and the comment proof o
 ## Contents
 
 - **[How it works](#how-it-works)** -- The stages of one proof, the inputs, identity, the netlist checks, the map, the shape table and the control.
+  - [One proof](#one-proof) -- The stages of one run, what each checks, and which exit status it stops with.
+  - [The reader](#the-reader) -- The one sv-elab option line every netlist comes from, and why each option is there.
+  - [The inputs](#the-inputs) -- Which files a proof reads, and which ones it refuses.
+  - [Identity: what stays a black box](#identity-what-stays-a-black-box) -- How an untouched instance is shown to be unchanged, and what happens when it is not.
+  - [The netlist checks](#the-netlist-checks) -- The cells the solver would skip or misread, and the lines that refuse them.
+  - [Both directions](#both-directions) -- Why every proof runs twice, with the sides swapped.
+  - [The name map](#the-name-map) -- The file that pairs each moved register with its old name, and how a row is checked.
+  - [The shape table](#the-shape-table) -- The 12 configurations a verdict covers, and the rule that all of them must pass.
+  - [The control](#the-control) -- The faulty copy of the child that the solver must refuse.
+  - [The text rule](#the-text-rule) -- The four strings that refuse a change because Vivado may read them otherwise.
 - **[How to use it](#how-to-use-it)** -- The commands an author runs, for a move and for a change that keeps the design.
 - **[How to modify](#how-to-modify)** -- Where each fixed line, pin, rule and table lives.
 - **[Impact](#impact)** -- What PROVEN guarantees and what it does not, the self-test and the cost.
+  - [What PROVEN guarantees](#what-proven-guarantees) -- The claim line, and what it says about outputs, registers and inputs.
+  - [What it does not guarantee](#what-it-does-not-guarantee) -- The readers, builds, shapes and dead logic that a proof leaves out.
+  - [The self-test](#the-self-test) -- The arms, what each group shows, and how long they take.
+  - [Cost](#cost) -- The solver's time and the timeout of each row.
+  - [Undo](#undo) -- What to delete to take the kit out.
 
 ## How it works
 
