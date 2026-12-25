@@ -330,7 +330,8 @@ DUT_READER_DISPOSITIONS = {
     "tb/verilator/milan_dp/gatereinit_plants.py":
         "mutation campaign (#1137); it plants one of nine defects of the lower-frame gate's datapath "
         "wiring (its recovery, crossing, whole-reset and reset-level inputs, lane 6's two bits, class A held "
-        "while it is stuck, either control merge's watchdog running through the link-guard reset) in place in a clean checkout, rebuilds the gatereinit model and requires the "
+        "while it is stuck, either control merge's watchdog running through the link-guard reset) in place "
+        "in a clean checkout, rebuilds the gatereinit model and requires the "
         "check it names to fail, then restores and verifies the source; expected values come from the "
         "run's own frames and the reset's phases, never from the text it mutates",
     "tb/verilator/milan_dp/split_mutants.py":

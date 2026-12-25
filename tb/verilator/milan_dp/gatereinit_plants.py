@@ -4,12 +4,12 @@
 """gatereinit_plants.py - the gate-through-a-recovery leg's planted defects (#1137), each required to fail its check.
 
 THE GATE THROUGH A RECOVERY (sim_link_reset.cpp --gate-reinit, `make gatereinit`) runs the link guard's reset with
-firmware frames waiting in each of its phases and the control lane full, then lane 6 through a lost end, a late end,
-a sys-only reset and a recovery, class A ending on each edge around a release, and the quarantine under class A. Each control below plants ONE
-defect of the datapath's wiring in place, rebuilds the gatereinit model, runs it, and requires the run to fail with
-the control's check by its own words. The exact source is restored after each control and verified byte for
-byte, so a control that leaves a file changed is a failure too. The gate's own rules are planted by
-tb/verilator/adp_tx/mutants.py.
+firmware frames waiting in each of its phases and the control lane full, then lane 6 through a lost end, a late end, a
+sys-only reset and a recovery, class A ending on each edge around a release, and the quarantine under class A. Each
+control below plants ONE defect of the datapath's wiring in place, rebuilds the gatereinit model, runs it, and
+requires the run to fail with the control's check by its own words. The exact source is restored after each control
+and verified byte for byte, so a control that leaves a file changed is a failure too. The gate's own rules are planted
+by tb/verilator/adp_tx/mutants.py.
 
 Run it in a clean checkout: a tracked file with changes of its own is a refusal, not a mutation of unknown work.
 
