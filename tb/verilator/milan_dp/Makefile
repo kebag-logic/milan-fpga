@@ -156,6 +156,9 @@ CTRARB_SRC ?= $(RTL_DIR)/milan/query/KL_ctr_change_arb.sv
 # package both read (listed first: a package precedes its users)
 CTRQ_SRC ?= $(RTL_DIR)/milan/query/KL_counter_query.sv
 QUERY_PKG_SRC = $(RTL_DIR)/milan/query/KL_query_pkg.sv
+# its Milan-info answer face, overridable so gsi_mutants.py and
+# query_seam_plants.py elaborate a planted copy of it
+STQ_SRC ?= $(RTL_DIR)/milan/query/KL_stream_query.sv
 # #443: selector controls mutate only a disposable CSR source.
 CSR_SRC ?= $(RTL_DIR)/common/csr/milan_csr.sv
 # #602: override only a disposable restart-engine copy for source-change mutants.
@@ -270,6 +273,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(CSR_SRC) \
        $(QUERY_PKG_SRC) \
        $(CTRQ_SRC) \
+       $(STQ_SRC) \
        $(CTRARB_SRC) \
        $(DP_SRC)
 CPP  = sim_main.cpp

@@ -146,7 +146,7 @@ import time
 from collections import defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -180,6 +180,17 @@ CLASS_D_PORTS = frozenset({
 #: Each sink's started level, which the ruling of comment 6092086337 adds, and the wire the rows name it by.
 STARTED_PORT = "aecp_strm_started_o"
 STARTED = "pp_aecp_strm_started_w"
+#: The Milan-info answer face, moved out of the datapath's text into
+#: KL_stream_query (census_elab.MOVED): a read into it is keyed by the
+#: instance's port it enters, which carries the net's own name.
+STQ_CELL = "u_stream_query"
+
+
+def stq(wire: str) -> tuple[str, str]:
+    """The census key of a read of wire into the answer face."""
+    return wire, f"{STQ_CELL}.{wire}"
+
+
 census_ports.CLASS_D = CLASS_D_PORTS | {STARTED_PORT}
 
 
@@ -239,23 +250,23 @@ CENSUS: dict[tuple[str, str], Row] = {
     ("pp_cd_acmp_bound_vlan_w", "acmpl_vlan_w"): Row("status", "", "ACMPL_STATE"),
     ("pp_cd_adp_avail_index_w", "adp_available_index"): Row("status", "", "ADP_STATUS"),
     # ---- the wrapper's own GET_STREAM_INFO face -----------------------------
-    ("pp_cd_acmp_bound_w", "gsi_bnd_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_acmp_bound_sid_w", "gsi_sid_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_src_stream_id_w", "gsi_osid_w"):
+    # read into the moved answer face, u_stream_query, and followed through it
+    stq("pp_cd_acmp_bound_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_acmp_bound_sid_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_src_stream_id_w"):
         Row("processor", "", "GET_STREAM_INFO, an output's current stream_id (IEEE 1722.1-2021 7.4.16.2)"),
-    ("pp_cd_acmp_bound_dmac_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_acmp_bound_vlan_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_acmp_declaring_w", "gsi_decl_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_tk_reg_state_w", "gsi_tkreg_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_lstn_reg_state_w", "gsi_lreg_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_tk_decl_state_w", "gsi_tkdcl_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_acc_latency_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_src_fail_code_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_src_fail_bridge_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_class_a_vid_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_class_a_prio_w", "gsi_prio_snap_r"): Row("processor", "", "GET_AVB_INFO's Domain snapshot"),
-    ("pp_cd_srp_class_a_vid_w", "gsi_vid_snap_r"): Row("processor", "", "GET_AVB_INFO's Domain snapshot"),
-    (STARTED, "gsi_flags_w"): Row("processor", "", "GET_STREAM_INFO, Milan v1.2 Table 5.9 bit 28"),
+    stq("pp_cd_acmp_bound_dmac_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_acmp_bound_vlan_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_acmp_declaring_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_tk_reg_state_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_lstn_reg_state_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_tk_decl_state_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_acc_latency_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_src_fail_code_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_src_fail_bridge_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_class_a_vid_w"): Row("processor", "", "GET_STREAM_INFO and GET_AVB_INFO's Domain snapshot"),
+    stq("pp_cd_srp_class_a_prio_w"): Row("processor", "", "GET_AVB_INFO's Domain snapshot"),
+    stq(STARTED): Row("processor", "", "GET_STREAM_INFO, Milan v1.2 Table 5.9 bit 28"),
 }
 
 #: The CSR block's inputs the status reads reach: each is read back through
@@ -283,12 +294,14 @@ INCLUDE = re.compile(r"`include\s+\"([^\"]+)\"")
 
 @dataclass(frozen=True)
 class Sources:
-    """What the census elaborates: the datapath, the wrapper, and every copy of each
-    file the datapath includes, the one the front end reads first."""
+    """What the census elaborates: the datapath, the wrapper, every copy of each
+    file the datapath includes, the one the front end reads first, and the file
+    of each moved module (census_elab.MOVED) by module name."""
 
     datapath: str
     wrapper: str
     included: dict[str, tuple[tuple[str, str], ...]]
+    moved: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -606,7 +619,8 @@ def overlay(src: Sources) -> dict[Path, str]:
     """Each file whose text in src differs from the checkout's, by path."""
     out = {}
     for path, text in ((DATAPATH, src.datapath), (WRAPPER_SV, src.wrapper),
-                       *((REPO / p, t) for copies in src.included.values() for p, t in copies)):
+                       *((REPO / p, t) for copies in src.included.values() for p, t in copies),
+                       *((REPO / p, t) for p, t in src.moved.values())):
         if path.read_text(encoding="utf-8") != text:
             out[path] = text
     return out
@@ -763,7 +777,19 @@ def load(datapath: Path, wrapper: Path) -> Sources:
         hits = [Path(r) / name for r in roots if (Path(r) / name).is_file()]
         found[name] = tuple((p.resolve().relative_to(REPO).as_posix(), p.read_text(encoding="utf-8"))
                             for p in dict.fromkeys(h.resolve() for h in hits))
-    return Sources(text, wrapper.read_text(encoding="utf-8"), found)
+    return Sources(text, wrapper.read_text(encoding="utf-8"), found, moved_sources())
+
+
+def moved_sources() -> dict[str, tuple[str, str]]:
+    """Each moved module's file among the recipe's sources, by module name: its
+    path in the checkout and its text, which a plant inside the module edits."""
+    out = {}
+    for name in MOVED:
+        hits = [Path(p).resolve() for p in recipe().sources if Path(p).stem == name]
+        if len(hits) != 1:
+            raise CensusError(f"the recipe reads {len(hits)} files named {name}.sv, not the one file of a moved module")
+        out[name] = (hits[0].relative_to(REPO).as_posix(), hits[0].read_text(encoding="utf-8"))
+    return out
 
 
 def report(svs: list[Survey], out: list[str], listing: bool, checking: bool) -> None:

@@ -3,7 +3,9 @@
 """census_plants.py - the defects publication_census.py --selftest elaborates, each refused by its own words.
 
 Each plant edits a copy of one source the census elaborates: the datapath,
-the processor wrapper, or the first copy of a file the datapath includes.
+the processor wrapper, the first copy of a file the datapath includes, or
+the file of a moved module (census_elab.MOVED), which the census reads with
+the datapath.
 Every edit's old text must occur exactly once, so a plant whose fixture moved
 fails the self-test instead of passing it unplanted. The reviewers' probes of
 #665 are reproduced form for form: R582-2's census_probes.py and R583-2's
@@ -60,6 +62,11 @@ AVAIL_INDEX = "    .i_adp_available_index(adp_available_index),"
 STARTED_DECL = "    output logic [N_STREAM_IN_P-1:0]   aecp_strm_started_o,"
 STARTED_INNER = "      .aecp_strm_started_o (aecp_strm_started_o),"
 STARTED_CONN = "      .aecp_strm_started_o (pp_aecp_strm_started_w),"
+#: The datapath output a plant drives from the answer face's data, and the
+#: moved answer face's last lines, before which a plant inside it goes.
+IDENTIFY = "  assign o_identify = 1'b0;"
+STQ = "KL_stream_query"
+STQ_END = "endmodule\n`default_nettype wire\n"
 STREAM_GATE = "           (acmp_talker_active_aaf_w[gs] & lwsrp_stream_gate[gs]));"
 #: The shapes a branch needs: more than one stream, the loopback lane.
 STREAMS = ("N_STREAMS", 2)
@@ -95,10 +102,13 @@ EVENTS_INCLUDE = "ethernet_events.svh"
 
 #: The status and answer-face consumers the cone plants route, and the row each read is keyed by.
 TALKER_DECLARED = "lwsrp_talker_declared"
-GSI_TKDCL = "gsi_tkdcl_w"
+#: The answer face's data, which every GET_STREAM_INFO read reaches through
+#: u_stream_query: a plant routing it is refused by the registrar's declare
+#: state's read into that cell.
+GSI_DATA = "pp_gsi_data_w"
 RES_ACTIVE = "lwsrp_res_active"
 ROW = {TALKER_DECLARED: ("pp_cd_srp_tk_decl_state_w -> lwsrp_talker_declared:", "status"),
-       GSI_TKDCL: ("pp_cd_srp_tk_decl_state_w -> gsi_tkdcl_w:", "processor"),
+       GSI_DATA: ("pp_cd_srp_tk_decl_state_w -> u_stream_query.pp_cd_srp_tk_decl_state_w:", "processor"),
        RES_ACTIVE: ("pp_cd_srp_active_w -> lwsrp_res_active:", "status")}
 #: R583-3's sink: another module's input port, which is the wire.
 SINK = "  KL_probe_sink u_probe_sink (.a_i(probe_q));\n"
@@ -117,7 +127,8 @@ class Plant:
     the rule whose removal lets it through, and the shapes it is elaborated in."""
 
     what: str
-    where: str                              # "datapath", "wrapper", "toolchain" or an included file's name
+    where: str                              # "datapath", "wrapper", "toolchain", an included file's name
+                                            # or a moved module's name
     edits: tuple[tuple[str, str], ...]
     word: str | tuple[str, ...]
     rule: str | None = None                 # None: refused by sv2v or Yosys, no census rule
@@ -163,9 +174,13 @@ def on_crf(decl: str, term: str) -> tuple[tuple[str, str], ...]:
     return ((CRF_DECL, decl + CRF_DECL.replace("=", f"= {term} &", 1)),)
 
 
+#: The width of each routed net that is not two bits: an implicit .name connection takes the net's own.
+WIDTH = {GSI_DATA: 64}
+
+
 def dot_mod(port: str) -> str:
-    """A probe module with an input named port, for an implicit .name connection."""
-    return f"module KL_probe_dot (input logic [1:0] {port}, output logic y_o);\nendmodule\n"
+    """A probe module with an input named port, as wide as that net, for an implicit .name connection."""
+    return f"module KL_probe_dot (input logic [{WIDTH.get(port, 2) - 1}:0] {port}, output logic y_o);\nendmodule\n"
 
 
 def cone_plants(sig: str) -> list[Plant]:
@@ -274,9 +289,6 @@ PLANTS = (
     Plant("a status read on the wire", "datapath",
           ((VLAN_EN, "    .vlan_en_i  (lwsrp_talker_declared),"),),
           reaches(TALKER_DECLARED, "crf_tx.vlan_en_i"), rule="off-wire"),
-    Plant("a GET_STREAM_INFO read on the wire", "datapath",
-          ((VLAN_EN, "    .vlan_en_i  (gsi_tkdcl_w[0]),"),),
-          reaches(GSI_TKDCL, "crf_tx.vlan_en_i"), rule="off-wire"),
     Plant("the started level dropped from the accept", "datapath",
           ((STARTED_ACCEPT.format("pp_aecp_strm_started_w"), STARTED_ACCEPT.format("pp_cd_acmp_bound_w")),),
           unmapped("acmpl_stopped_v_w", "pp_cd_acmp_bound_w"), rule="unmapped"),
@@ -317,7 +329,7 @@ PLANTS = (
           unmapped("probe_w"), rule="unmapped"),
     # ---- the cone: R582-3's and R583-3's probes ----------------------------
     *cone_plants(TALKER_DECLARED),
-    *cone_plants(GSI_TKDCL),
+    *cone_plants(GSI_DATA),
     Plant("R582-3 part 2: a positional port naming a status consumer, its output unused", "datapath",
           anchored(f"  wire probe_w;\n  KL_probe_buf u_probe_pos ({TALKER_DECLARED}, probe_w);\n", BUF_MOD),
           reaches(TALKER_DECLARED, "u_probe_pos.a"), rule="off-wire"),
@@ -388,9 +400,9 @@ PLANTS = (
           reaches(TALKER_DECLARED, "pp_shadow.cfg_maap_internal_i"), rule="processor-face"),
     # ---- the procedural block: R582-4's and R583-4's probes ---------------
     *block_plants(TALKER_DECLARED),
-    *block_plants(GSI_TKDCL),
+    *block_plants(GSI_DATA),
     *beginless_plants(TALKER_DECLARED),
-    *beginless_plants(GSI_TKDCL),
+    *beginless_plants(GSI_DATA),
     # ---- the first hop: R583-4's probes -----------------------------------
     Plant("R583-4: a token-paste macro defined in an included file", EVENTS_INCLUDE,
           (("", "\n`define PROBE_CD(n) pp_cd_``n``_w\n"),
@@ -498,6 +510,22 @@ PLANTS = (
     Plant("a moved module kept out of the flatten", "datapath",
           ((CTRQ_HEAD, "  (* keep_hierarchy *) KL_counter_query #("),),
           "KL_counter_query beside milan_datapath, neither flattened nor a blackbox", rule="moved-modules"),
+    # The moved answer face reads the GET_STREAM_INFO inputs: a class-D bit
+    # that reaches the wire inside it, or through one of its outputs, is refused.
+    Plant("inside the moved answer face, a class-D input bit printed", STQ,
+          ((STQ_END, "  always @(posedge axis_clk) if (pp_cd_srp_tk_decl_state_w[0]) $display(\"probe\");\n"
+                     + STQ_END),),
+          reaches(GSI_DATA, "$print"), rule="no-output-end"),
+    Plant("inside the moved answer face, class-D input bits into another module's input", STQ,
+          ((STQ_END, "  KL_probe_sink u_probe_sink (.a_i(pp_cd_srp_tk_decl_state_w[1:0]), .a_o(2'b00));\n"
+                     + STQ_END + SINK_MOD),),
+          reaches(GSI_DATA, "u_stream_query.u_probe_sink.a_i"), rule="off-wire"),
+    Plant("the answer face's data driven to a datapath output", "datapath",
+          ((IDENTIFY, "  assign o_identify = pp_gsi_data_w[0];"),),
+          reaches(GSI_DATA, "the datapath output o_identify"), rule="output-is-wire"),
+    Plant("the answer face's data into another module's input", "datapath",
+          ((VLAN_EN, "    .vlan_en_i  (pp_gsi_data_w[0]),"),),
+          reaches(GSI_DATA, "crf_tx.vlan_en_i"), rule="off-wire"),
     # ---- the shapes: a branch the recipe's shape does not build ------------
     Plant("R583-5 S1: a read inside a generate branch only N_STREAMS > 1 builds", "datapath",
           routed(f"  wire probe_w;\n  if (N_STREAMS > 1) begin : g_probe_ns\n    assign probe_w = {WIRE};\n"
@@ -675,6 +703,10 @@ def apply(src: Any, plant: Plant) -> Any:
         return src
     if plant.where in ("datapath", "wrapper"):
         out, edits = src, plant.edits
+    elif plant.where in src.moved:
+        out, edits = edit_moved(src, plant), ()
+        if isinstance(out, str):
+            return out
     else:
         copies = src.included.get(plant.where, ())
         if not copies:
@@ -690,6 +722,16 @@ def apply(src: Any, plant: Plant) -> Any:
             text = text.replace(old, new, 1)
         out = replace(out, **{where: text})
     return out
+
+
+def edit_moved(src: Any, plant: Plant) -> Any:
+    """src with the plant's edits made to the moved module it names, or why they cannot be."""
+    path, text = src.moved[plant.where]
+    for old, new in plant.edits:
+        if text.count(old) != 1:
+            return f"its fixture occurs {text.count(old)} times in {plant.where}"
+        text = text.replace(old, new, 1)
+    return replace(src, moved={**src.moved, plant.where: (path, text)})
 
 
 # ---- every port of the wrapper (census_ports.py) -----------------------------
