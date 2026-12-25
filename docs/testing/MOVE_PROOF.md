@@ -1,21 +1,21 @@
 # Move proofs
 
-**Level: Developer · HDL simplification P0a-2 · the proof that a verbatim move, or a change of comments only, left the hardware the same**
+**Level: Developer · HDL simplification P0a-2 · the proof that a verbatim move, or a change that must keep the design (a comment-only change, for one), left the hardware the same**
 
 A move takes logic out of a top module and puts it in a new child module.
 `scripts/move_proof.sh` proves that the top is still the same circuit.
-`scripts/comment_proof.sh` proves that a pull request changed comments and nothing else.
+Without a child it proves the same of a change that must keep the design, such as a change of comments.
 
 PROVEN comes only from netlists that a standard reader elaborates and Yosys compares.
 The reader is sv-elab, a Yosys plugin built on slang, pinned by commit.
 No code of ours reads SystemVerilog. One text rule may refuse a change; nothing textual can prove one.
 
-The method replaces the one of #1122, and the text layer of earlier rounds of #1130.
+The method replaces the one of #1122, and the text layer and the comment proof of earlier rounds of #1130.
 
 ## Contents
 
-- **[How it works](#how-it-works)** -- The stages of one proof, identity, the netlist checks, the map, the shape table, the control and the comment proof.
-- **[How to use it on a move](#how-to-use-it-on-a-move)** -- The commands an author runs.
+- **[How it works](#how-it-works)** -- The stages of one proof, the inputs, identity, the netlist checks, the map, the shape table and the control.
+- **[How to use it](#how-to-use-it)** -- The commands an author runs, for a move and for a change that keeps the design.
 - **[How to modify](#how-to-modify)** -- Where each fixed line, pin, rule and table lives.
 - **[Impact](#impact)** -- What PROVEN guarantees and what it does not, the self-test and the cost.
 
@@ -25,7 +25,7 @@ The method replaces the one of #1122, and the text layer of earlier rounds of #1
 
 One proof compares the base commit with the head commit for one shape.
 The stage that stops the run decides the exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
-A refusal is not proven either: the move lies outside what the tool can prove, and a human reviews it.
+A refusal is not proven either: the change lies outside what the tool can prove, and a human reviews it.
 Every message names its stage.
 
 ```mermaid
@@ -33,10 +33,11 @@ flowchart LR
   tools["tools"] --> commits["commits"]
   commits --> record["record"]
   record --> lint["images, lint"]
-  lint --> elab["elaboration"]
+  lint --> inputs["inputs"]
+  inputs --> elab["elaboration, inout"]
   elab --> ident["identity"]
   ident --> net["netlist"]
-  net --> map["map, stubs"]
+  net --> map["map"]
   map --> pair["pairing, both ways"]
   pair --> solve["solve, verdict"]
   solve --> control["control"]
@@ -45,18 +46,19 @@ flowchart LR
 | Stage | What runs | Stops with |
 |---|---|---|
 | tools | `yosys -V` and `verilator --version` equal the versions `.github/workflows/rtl-fast.yml` installs. The loaded plugin's `slang_version` equals both commits of `scripts/move_proof/sv_elab.pin` | 2; 3 for a missing tool |
-| commits | Both checkouts are clean. `git diff --raw` between the two commits: the head adds the child's file, modifies the parent's and may modify the gate; nothing else, and only regular files. The one text rule (below) | 2 |
-| record | Each side's `syn/yosys/run.sh --emit TOP`. The defines and include directories are equal; the head's sources are the base's plus the child's file, in the base's order. Only then does a row's header go into the record's one `configs/generated` slot | 2 |
-| images, lint | `run.sh --roms DIR [--config NAME]` writes the images and their bindings, as the SoC build binds them. Each bound image is a non-empty regular file, and no two of one top are equal. Verilator 5.050 `--lint-only -Wall` with the row: an `UNDRIVEN` or `UNUSEDSIGNAL` warning the head has and the base lacks refuses | 2 |
-| elaboration | `read_slang` with `scripts/move_proof/reader.f`, the record, the row's parameters and the images, then `hierarchy -check`. An elaboration error refuses | 2 |
+| commits | Both checkouts are clean. `git diff --raw` between the two commits: a move adds the child's file, modifies the parent's and may modify the gate; a change that keeps the design only modifies files. Only regular files. The one text rule (below) | 2 |
+| record | Each side's `syn/yosys/run.sh --emit TOP`. The defines and include directories are equal. A move's head reads the base's sources plus the child's file, in the base's order; any other head reads the base's sources. Only then does a row's header go into the record's one `configs/generated` slot | 2 |
+| images, lint | `run.sh --roms DIR [--config NAME]` writes the images and their bindings, as the SoC build binds them. Each bound image is a non-empty regular file, and no two of one top are equal. Verilator 5.050 `--lint-only -Wall --MMD` with the row: an `UNDRIVEN` or `UNUSEDSIGNAL` warning the head has and the base lacks refuses | 2 |
+| inputs | The lint's dependency list, the files its preprocessor read, is each side's input list (below) | 2 |
+| elaboration, inout | `read_slang` with `scripts/move_proof/reader.f`, the record, the row's parameters and the images, then `hierarchy -check`. An elaboration error refuses. An inout port anywhere below the top, black boxes included, is not proven | 2; 1 for an inout |
 | identity | Per instance of the top, the netlist of its module and everything below it (below) | 2 |
 | netlist | The matched instances become black boxes; `keep` on every other instance and state element; `flatten`; `checks.ys`, then `preconditions.ys` | 2 |
-| map, stubs | The checked map rows as `rename` lines, `rename -hide` of the rest of the child, `opt_clean`. The ports of the top and of every black box are byte-identical | 2 |
-| pairing | `pair.ys`, twice: the base as gold, then the head as gold. Every named cell pairs, and at least one `$equiv` cell exists | 2 |
+| map | A move's checked map rows as `rename` lines, `rename -hide` of the rest of the child, `opt_clean` | 2 |
+| pairing | `pair.ys`, twice: the base as gold, then the head as gold. Every port matches a port of the other side, every named cell pairs, and at least one `$equiv` cell exists | 2 |
 | solve, verdict | `solve.ys` on both pairings at once under the row's timeout; a new process reads each residue | 1; 3 if a solver fails |
-| control | The author's mutant goes through elaboration to the solver; at least one cell must be left unproven | 2 |
+| control | A move's mutant goes through elaboration to the solver; at least one cell must be left unproven | 2 |
 
-The verdict prints both commits, the Yosys, sv-elab and slang revisions, the plugin's sha256, the sha256 of every image and the claim line.
+The verdict prints both commits, each side's input count and the sha256 of its input list, the Yosys, sv-elab and slang revisions, the plugin's sha256, the sha256 of every image and the claim line.
 
 ### The reader
 
@@ -65,32 +67,47 @@ The verdict prints both commits, the Yosys, sv-elab and slang revisions, the plu
 `milan_datapath.sv` uses names before it declares them, so the reading is relaxed; #1140 removes that.
 sv-elab defines `SYNTHESIS`, as Vivado does. No ignore option is passed, so a delay or a run-time `$fatal` outside `ifndef SYNTHESIS` stops the row.
 
+### The inputs
+
+Each side's input list is the lint's dependency list, less Verilator's own files: every source and header the preprocessor read.
+Each must be a committed file inside the checkout, reached by a plain path, through no link that leaves it.
+A file that git ignores, a new file and a file outside are refused.
+
+sv-elab reads the same record, but it looks for a header in the including file's directory first, and Verilator in the include directories first.
+So the list cannot show which header sv-elab took.
+No file git does not track may therefore sit in an include directory, the row's header directory among them, or in the directory of any file on the list.
+
+Every changed file but the gate must be on the head's list: a change the row does not read would be proven without being looked at.
+
 ### Identity: what stays a black box
 
 Yosys lists the module of every instance in the top.
 For each, it runs `hierarchy -top` on that module and writes it with everything below.
-Source positions are dropped, internal names numbered afresh and dead logic dropped first, because these shift behind a changed parent.
+Source positions are dropped, internal names numbered afresh and dead logic dropped first, because these shift behind a changed parent; the line `autoidx`, a counter of the writing process, is left out.
 An instance whose written netlist is byte-identical on both sides becomes a black box; any other is flattened and compared.
 So a difference two levels down unmatches the instance, whatever its name.
-The head may add exactly one instance, the child: any other new instance is refused, even one with no output.
+A move may add exactly one instance to the top, the child; a change that keeps the design adds none. Any other new instance in the top is refused, even one with no output.
+An instance inside a generate block of the top has a name the tool does not hand Yosys, and is refused.
 
 ### The netlist checks
 
 `checks.ys` runs right after `flatten`, before any memory pass:
 
 - no `$meminit` or `$meminit_v2`: a memory with contents, from an image or an initial block;
+- no `init` attribute on any wire: a power-up value is refused, before `memory_dff` can fold the one of a memory's read register into the memory cell;
 - no `$print`, `$check` or formal cell: the solver skips each one silently.
 
 `preconditions.ys` follows:
 
 - `check -assert`: no second driver, no combinational loop, no undriven wire that is read;
-- `memory -norom -nomap`, then `memory_map` of every memory with several ports;
-- no `init` attribute on any wire: a power-up value is refused, not proven;
+- `memory -norom -nomap`, then `memory_map` of every memory with several read ports, which the two sides may number in another order;
 - `clk2fflogic`, so clocks and resets are data;
-- no tri-state buffer, no clocked cell and no inout port left, then `opt_clean`.
+- no tri-state buffer, no clocked cell and no gate-level cell left, then `opt_clean`.
 
 `-norom` keeps a constant table a `$bmux` cell that the solver reads bit by bit.
 Without it, the table becomes a ROM that the solver skips.
+A memory left as a memory cell is shared by name in the pairing, with a `$equiv` on each of its inputs.
+Every assertion line of both scripts has a planted netlist in `scripts/proof_fixtures/planted` that fires it, because sv-elab at its pin cannot make several of those cells.
 
 ### Both directions
 
@@ -100,7 +117,7 @@ A point is proven only when both runs prove it.
 
 ### The name map
 
-The map is the file `scripts/proof_name_map.py` reads: per row, the parent's name, then its path in the head.
+The map of a move is the file `scripts/proof_name_map.py` reads: per row, the parent's name, then its path in the head.
 A `#` starts a comment.
 
 ```text
@@ -116,15 +133,16 @@ A free-name assertion and `rename` follow; for a memory, `MEMID` is set to the n
 `scripts/move_proof.shapes` holds one row per shape: a name, the header (`-` for the record's own), the solver's timeout in seconds, and the top parameters.
 The rows are the gate's own record in both placements, and every `configs/*.yaml` in both placements, with the parameters `endstation_builder.datapath_params()` states.
 `scripts/move_proof_shapes.sh` checks every row first, then runs one proof per row and stops at the first that is not proven.
-The 8x8 rows are last. The control runs with the first row.
-Only `ALL ROWS PROVEN: 12 of 12` over the default table is the verdict of a move.
-A refused, timed-out or unelaborated row makes the move not proven.
+The 8x8 rows are last. A move's control runs with the first row.
+Only `ALL ROWS PROVEN: 12 of 12` over the default table is the verdict of a change.
+A refused, timed-out or unelaborated row makes the change not proven.
 
 ### The control
 
-The author commits a mutant: a copy of the child with exactly one line changed.
+The author of a move writes a mutant: a copy of the child with exactly one line changed.
 The solver must leave at least one of its cells unproven.
 A mutant that does not elaborate, a killed tool or a timeout fails the control (exit 2).
+A change that keeps the design has no child, so it has no control.
 
 ### The text rule
 
@@ -132,49 +150,71 @@ A fixed-string search over the raw bytes of every changed file, the gate's scrip
 It knows no comments, strings or lines, and it can only refuse.
 Vivado may read those otherwise than sv-elab does.
 
-### Comment-only pull requests
+## How to use it
 
-`comment_proof.sh` takes two clean commits.
-Every changed path must be a modified `.sv`, `.svh`, `.v` or `.vh` file. The text rule applies.
-A changed file that tests a macro other than `SYNTHESIS` is refused: no known build sets it, so neither view would read the code under it.
+Run the tool from the head's checkout, with the base's checkout at `../base`.
+The proved head holds the change alone: for a move, the child's new file, the parent's file and the gate's file list.
+The map and the mutant are not part of either commit, so they sit outside both, in `../proof`.
 
-The known builds are the gate's records, one per top of `run.sh --list`.
-
-- **View 2, simulation:** for every record, `verilator -E -P` with the record's defines, and again with `SYNTHESIS` undefined, the benches' set. Each text and each final macro table (`--dump-defines`) must be byte-identical.
-- **View 1, synthesis:** for every top, the sv-elab netlist with the move proof's reader line and the gate's images, source positions dropped, must be byte-identical.
-
-Every changed file must be one the preprocessor read for a known build; a bench's file list is not a known build.
-Exit 0 means SAME, 1 DIFFERS, 2 refused, 3 tool failure.
-
-## How to use it on a move
-
-1. Move the lines into `hdl/.../<child>.sv` and add its file to the top's row in `syn/yosys/run.sh`, before the parent's.
+1. Move the lines into `hdl/.../<child>.sv` and add its file to the top's row in `syn/yosys/run.sh`, before the parent's. Commit.
 2. Write the map by hand, one row per register and memory the move renamed; [p1.map](../../scripts/proof_fixtures/move_p1/p1.map) is an example. Write a one-line mutant of the child.
-3. Build the plugin once: `scripts/move_proof/build_sv_elab.sh`, or set `SV_ELAB_PLUGIN`.
-4. Commit both sides, then run the verdict:
+3. Build the plugin once, from the pinned commit (it fetches the source); a build takes a few minutes:
 
 ```sh
-nice -n 10 scripts/move_proof_shapes.sh --base ../base --head . \
-  --top milan_datapath --child KL_ctr_change_arb --instance u_ctr_arb \
-  --map proof/p1.map --mutant proof/p1_mutant.sv --work ../proof-runs
+scripts/move_proof/build_sv_elab.sh
 ```
 
+4. Check one row first, the gate's own record, in a few minutes:
+
+```sh
+nice -n 10 scripts/move_proof.sh --base ../base --head . --top milan_datapath \
+  --child KL_ctr_change_arb --instance u_ctr_arb --map ../proof/p1.map --mutant ../proof/p1_mutant.sv \
+  --work ../proof-runs
+```
+
+5. Run the verdict, every row of the shape table, in about three hours:
+
+```sh
+nice -n 10 scripts/move_proof_shapes.sh --base ../base --head . --top milan_datapath \
+  --child KL_ctr_change_arb --instance u_ctr_arb --map ../proof/p1.map --mutant ../proof/p1_mutant.sv \
+  --work ../proof-runs
+```
+
+For a change that keeps the design, leave out the child, the instance, the map and the mutant.
+One row of a comment change in `milan_datapath`:
+
+```sh
+nice -n 10 scripts/move_proof.sh --base ../base --head . --top milan_datapath --work ../proof-runs
+```
+
+Its verdict is `scripts/move_proof_shapes.sh` with the same options. Run it for every top that reads a changed file.
+
+The verdict binds to the two commits it prints.
+A pull request whose last commits add more, such as generated files, cites the proved commit; its review checks that no later commit changes a file on the head's input list.
 Put the work directory on a disk, not on a `/tmp` held in memory.
-Each row's directory is kept, with every log, netlist and the unproven cells of each direction (`proof/` forward, `reverse/`).
+Each row's directory is kept, with every log, netlist, input list and the unproven cells of each direction (`proof/` forward, `reverse/`).
+
+The self-test needs no setup beyond CI's tools on `PATH` and the plugin:
+
+```sh
+scripts/move_proof_selftest.sh
+```
 
 ## How to modify
 
 | What | Where | Takes effect |
 |---|---|---|
-| A netlist check or fixed line | `scripts/move_proof/checks.ys`, `preconditions.ys`, `pair.ys`, `solve.ys` | next run; add a fixture that fires it and a tool mutant that removes it |
-| The reader line | `scripts/move_proof/reader.f`, shared by both proofs | next run |
+| A netlist check or fixed line | `scripts/move_proof/checks.ys`, `preconditions.ys`, `pair.ys`, `solve.ys`; the `keep` lines and the black-box count in `side_netlist`, the hide line in `map_side` and the map's lines in `write_map_script`, all in `scripts/move_proof.sh` | next run; add a fixture that fires it, or a planted netlist for an assertion line, and a tool mutant that removes it |
+| The reader line | `scripts/move_proof/reader.f` | next run |
 | The reader's pin | `scripts/move_proof/sv_elab.pin`; `build_sv_elab.sh` builds it against CI's Yosys | next run, after a rebuild |
 | Tool pins | `YOSYS_VERSION` and `VERILATOR_VERSION` in `.github/workflows/rtl-fast.yml`, read by `scripts/move_proof/tool_pins.sh` | next run |
+| The input rules | `list_inputs`, `refuse_loose_files` and `refuse_unread_changes` in `scripts/move_proof.sh` | next run |
 | A shape, or its timeout | `scripts/move_proof.shapes`; the self-test fails when the rows and the builder disagree | next verdict |
-| Images | `generate_roms` and the bindings in `syn/yosys/run.sh`, which `--roms` writes | both the gate and the proofs |
-| The text rule | `VENDOR_STRINGS` in `scripts/move_proof/sides.sh`, read by both proofs | next run |
+| Images | `generate_roms` and the bindings in `syn/yosys/run.sh`, which `--roms` writes | both the gate and the proof |
+| The text rule | `VENDOR_STRINGS` in `scripts/move_proof/sides.sh` | next run |
 | The map grammar, the lint codes | `MAP_NAME_RE` and `LINT_CODES_RE` in `scripts/move_proof.sh` | next run |
 | A fixture case | `scripts/proof_fixtures/move_cases_*.py`, then `make_move_fixtures.py`, as [the fixture table](../../scripts/proof_fixtures/move/README.md) says | next self-test |
+| This page's commands | the `sh` blocks above; `scripts/move_proof_selftest.sh --docs` runs each as written | next docs run |
 
 ## Impact
 
@@ -182,36 +222,41 @@ Each row's directory is kept, with every log, netlist and the unproven cells of 
 
 The claim line, printed with every verdict:
 
-> netlist semantics as sv-elab reads the sources with the fixed reader line, use before declaration allowed, and SYNTHESIS defined; not Vivado's reading; prints, checks, delays and x in a simulator are never claimed; builds without SYNTHESIS are not covered
+> netlist semantics as sv-elab reads the sources with the fixed reader line, use before declaration allowed, the record's defines and SYNTHESIS defined; not Vivado's reading; prints, checks, delays and x in a simulator are never claimed; builds with other defines, without SYNTHESIS among them, are not covered
 
 For every shape of the table, every top output is the same in every cycle, an x only where the other side has one.
 So is every input of every black box, clocks and resets included, and every paired register and kept instance.
 That holds from any state in which paired registers start equal.
 `equiv_simple` proves each point from the shared points one step back, and assumes nothing about the point it proves.
+The inputs are the committed files on each side's input list, and the images whose sha256 the verdict prints.
 
 ### What it does not guarantee
 
 - **Other readers.** Vivado's own reading, a simulator's prints, checks and delays, and four-state x are outside the claim.
-- **Builds without `SYNTHESIS`.** The benches' define set does not elaborate at this pin (14 procedural `$error` in gPTP files), so it is not covered.
-- **Start state.** A power-up value and a memory with contents are refused, not proven.
+- **Other defines.** Code under a macro the record does not set is read by no row, so a change there is proven for these builds and says nothing of others. The benches' define set, without `SYNTHESIS`, does not elaborate at this pin (14 procedural `$error` in gPTP files), so it is not covered.
+- **Start state.** A power-up value and a memory with contents in the compared part are refused, not proven. Inside a black box both sides are the same netlist, contents included.
 - **Shapes outside the table.** A generate branch no row turns on is not compared.
-- **Unnamed dead logic.** Output-less logic inside the child that has no paired name is not compared; an output-less instance the head adds is refused.
+- **Other tops.** A proof is of one top. A changed file another top reads is proven for that top only when it is run for it.
+- **Unnamed dead logic.** Output-less logic inside the child, or below a changed instance, that has no paired name is not compared; an output-less instance the head adds to the top is refused.
 - **Every correct move.** A change in the parent can change the order in which sv-elab writes an untouched instance's internal names, and so their numbers. That instance then fails identity and is flattened: compared by the solver, or refused by a netlist check. It is never kept by name, so this can refuse a correct move but not prove a wrong one.
 - **Trusted tools.** sv-elab, Yosys and Verilator at their pins.
-- **The comment proof** covers the known builds only. A bench's file list is not one, so a change there is refused.
 
 ### The self-test
 
-`TMPDIR=/a/disk scripts/move_proof_selftest.sh` runs 193 arms in about 10 minutes. `--heavy` adds 6 arms of the P1 move on this checkout's datapath, about 25 minutes more, and copies the checkout under `$TMPDIR`.
+`scripts/move_proof_selftest.sh` runs 194 arms in about 10 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
+`--heavy` adds 6 arms of the P1 move on this checkout's datapath, about 25 minutes more.
+`--docs` runs only the `sh` blocks of this page, as written, on P1: it builds the plugin, runs every row and the self-test, about three hours.
 
 | Arms | What they show |
 |---|---|
 | 1 regeneration arm | The committed fixtures are byte for byte, link for link and mode for mode what `make_move_fixtures.py` writes |
-| 98 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move is proven. The reviewers' cases are imported byte for byte |
+| 110 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven. The reviewers' cases are imported byte for byte |
+| 1 claim arm | The verdict prints the claim line this page quotes |
+| 8 planted-netlist arms | Each assertion line of `checks.ys` and `preconditions.ys` refuses its planted netlist, and passes it once removed; every assertion line has one |
 | 13 planted tool faults | No plugin, another sv-elab or slang, another Yosys, no Yosys or Verilator, a workflow with two pins, a killed solver or verdict, a timeout, a solver that ignores TERM, a failed control run, a fresh work directory |
-| 24 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, text rule and map check, removed from a copy of the tool, lets its counterexample through |
-| 15 driver arms | Table rules, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, and the rows equal to the builder's |
-| 42 comment arms | SAME and DIFFERS in both views, each refusal, each rule removed letting its case through, and the reviewers' 15 comment cases differing or refused |
+| 30 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses; without the committed-file check, the untracked-file rule still refuses |
+| 16 driver arms | Table rules, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
+| 15 comment cases | The reviewers' comment cases, each a change in a file under `tb/` that no row reads, each refused for that reason |
 | 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs, a changed untouched instance or an empty map not proven |
 
 ### Cost
@@ -237,5 +282,5 @@ Each row's timeout is twice the longest solve measured with the earlier kit, whi
 
 ### Undo
 
-Delete `scripts/move_proof*`, `scripts/comment_proof.sh`, `scripts/proof_fixtures/` and this page, and drop `--roms` and `--config` from `syn/yosys/run.sh`.
+Delete `scripts/move_proof*`, `scripts/proof_fixtures/` and this page, and drop `--roms` and `--config` from `syn/yosys/run.sh`.
 No gate calls these tools; the plan's P1+ moves name them as their proof.
