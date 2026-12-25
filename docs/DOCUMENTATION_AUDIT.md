@@ -27,11 +27,11 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 194 |
+| current | 195 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **231** |
+| **total** | **232** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
