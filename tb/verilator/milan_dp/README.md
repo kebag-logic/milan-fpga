@@ -987,20 +987,26 @@ instead (`PP_DIR`); measured on 2026-10-30 at three jobs: 3 of 3 caught, the
 clean dynmap leg passing at 711 checks. Rows 1 to 63 were measured before
 `[VOLATILE]` added its 25 checks, so their dynmap totals read 686.
 
-Rows 67 to 90 guard the seam checks (below). So do rows 27 and 29, because
+Rows 67 to 108 guard the seam checks (below). So do rows 27 and 29, because
 the clock-by-clock case also catches a fourth attempt and a missing alarm.
+The seam rows and the RTL text they plant live in `dynmap_seam_rows.py`,
+which the campaign appends to its own rows, so they keep their numbers. To
+add a seam row, add it there and its failure list to
+`dynmap_seam_failures.py` (a row on the restore) or
+`dynmap_seam_writer_failures.py` (a row on the map writer's own clocks).
 
 A seam row is held to a stricter rule than the other rows. The leg must fail
-exactly the checks `dynmap_seam_failures.py` lists for the row, each as often
-as listed, and the tally must count as many failures. An extra failure, a
+exactly the checks its failure list holds, each as often as listed, and the
+tally must count as many failures. An extra failure, a
 missing one or a run with no tally refuses the row, so a seam row cannot pass
 on collateral damage. Rows 15, 25, 26 and 28 break seam checks as well as
 their own, so they are held to the same rule.
 
-Fourteen older rows (1, 4, 12, 14, 17 to 21, 24, 30 and 38 to 40) break seam
-checks on the way to their own, because a seam case boots, edits and writes
-records like every other case. Each lists exactly those seam checks, and its
-other failures stay under the ordinary rule. Any other row that fails a seam
+Fifteen older rows (1, 4, 12, 14, 17 to 21, 24, 30, 32 and 38 to 40) break
+seam checks on the way to their own, because a seam case boots, edits and
+writes records like every other case. Each lists exactly those seam checks
+in `dynmap_seam_collateral.py`, and its other failures stay under the
+ordinary rule. Any other row that fails a seam
 check is refused. So no seam failure goes unlisted, and none can vanish
 unseen.
 
@@ -1036,11 +1042,42 @@ the campaign beside them: 89 of 89 caught, the clean dynmap leg passing at
 reset's release instead of after the reset's clocks, and row 90 was added.
 On that bench, row 90 and the rows that touch the ownership or the boot's
 reset (20, 25, 67 to 69, 82 and 88) were caught with their lists unchanged,
-the clean leg still at 882 checks. Before the change, row 90 passed. Rows 15, 28, 68 and 73 report more than 882 checks, because
-under those defects an aim takes more tries, and each try adds a power
-cycle's checks. The leg needs the Verilator release CI builds (5.050). A
-later release optimises away top-level nets the bench reads, so the build
-fails.
+the clean leg still at 882 checks. Before the change, row 90 passed.
+
+On 2026-12-25 the seam checks gained cases 13 and 16 on the output record
+and the writer's three expiry cases, the per-clock dirty bits of case 15,
+and rows 91 to 101. Each new row passed the dynmap, maprec8 and maprec4
+legs on the bench before it: rows 91 to 95 on the base, and rows 96 to 101
+on the first form of cases 17 and 18, which trusted the engine's own wait
+count and graded the levels at the end of the run. On the new bench every
+dynmap row was recorded again, and both tables were regenerated from those
+runs: 92 of 92 caught, the clean dynmap leg passing at 1007 checks with the
+digest unchanged, maprec8 at 219 and maprec4 at 137. Run whole at 10
+jobs, on this change merged with a base that also carries a mailbox
+transmit change, the campaign passed the rule, the five clean legs and 101
+of 101 rows.
+
+Later that day cases 17 to 19 began grading each attempt after a failure,
+from a watch that `step()` keeps on every clock: each failure, relatch,
+request with the deadline clock of its own wait for the grant, and grant,
+and the edges that raise the alarm and clear the record's dirty bit. Rows
+102 to 108 were added. Rows 102 to 107 each passed the dynmap, maprec8 and
+maprec4 legs on the bench before it. Row 108 already failed its named check
+there: it is the control that check lacked. A grant on the deadline clock,
+taken as progress, has no row: in case 19 the face is never granted after
+the abandoned write, so a plant that stops a grant from counting passes. It
+needs a stimulus that offers a grant on the deadline clock. On the new bench
+every dynmap row was recorded again, and both tables were regenerated from
+those runs: 99 of 99 caught, the clean dynmap leg passing at 1010 checks
+with the digest unchanged, maprec8 at 219 and maprec4 at 137. Run whole at
+10 jobs, the campaign passed the rule, the five clean legs and 108 of 108
+rows.
+
+Rows 4, 12, 15, 21, 28, 68, 73, 94, 96 and 101 report more than 1010
+checks, because under those defects an aim takes more tries, and each try
+adds a power cycle's checks. The leg needs the Verilator release CI builds
+(5.050). A later release optimises away top-level nets the bench reads, so
+the build fails.
 
 | # | Leg | Mutant | Named check that fails | Failures |
 |---:|---|---|---|---|
@@ -1134,6 +1171,24 @@ fails.
 | 88 | dynmap | a boot with nothing to restore takes the edit face for a clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` | 1 of 882 |
 | 89 | dynmap | the give-up drops a change that names its own record | `[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four times` | 3 of 882 |
 | 90 | dynmap | a reset gives the walk the edit face for its first clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` | 1 of 882 |
+| 91 | dynmap | the done tests an input change, not the record in hand | `[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty, and no other` | 5 of 1010 |
+| 92 | dynmap | the give-up tests an input change, not the record in hand | `[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four times, the last after the give-up` | 6 of 1010 |
+| 93 | dynmap | the writer's expiry wins over a done on the deadline clock | `[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one write of the new list and no alarm` | 3 of 1010 |
+| 94 | dynmap | the writer's wait expires a millisecond early | `[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one write of the new list and no alarm` | 16 of 1022 |
+| 95 | dynmap | the writer's expiry does not abandon the write | `[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no fourth` | 5 of 1010 |
+| 96 | dynmap | the writer's wait counts from one after a byte | `[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte` | 15 of 1022 |
+| 97 | dynmap | a done on the deadline clock still raises the abort | `[MAPREC] expiry at the record's last byte, on the deadline clock: its edge took the done as progress, to service with no abort, the record clean and no alarm` | 1 of 1010 |
+| 98 | dynmap | the second expiry raises the alarm | `[MAPREC] three writes ended by expiry: the record dirty without the alarm to the give-up's edge, then the alarm with nothing dirty, on every clock` | 2 of 1010 |
+| 99 | dynmap | the writer's bound grows by 300 ms after a failure | `[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte` | 7 of 1010 |
+| 100 | dynmap | a failure rotates the dirty bits onto another record | `[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the third error, then none, on every clock` | 3 of 1010 |
+| 101 | dynmap | a write byte's accept is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is progress, so no abort, one write of the new list and no alarm` | 15 of 1022 |
+| 102 | dynmap | an expiry before the last byte gives the record up at once | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 3 of 1010 |
+| 103 | dynmap | the first expiry of a wait for a grant gives the record up | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 3 of 1010 |
+| 104 | dynmap | an expiry before the last byte raises the alarm at once | `[MAPREC] expiry at the last byte's accept, one clock late: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm, nothing dirty, no fourth attempt and one write in all` | 1 of 1010 |
+| 105 | dynmap | the wait for a grant expires after 100 ms | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 1010 |
+| 106 | dynmap | the wait for a grant takes the restore's bound | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 1010 |
+| 107 | dynmap | the back-off after a whole record relatches before its last millisecond | `[MAPREC] three writes ended by expiry: each next attempt relatched 500 ms or more after the last expiry, with no request or grant before it` | 2 of 1010 |
+| 108 | dynmap | a byte accepted on the deadline clock is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired` | 3 of 1010 |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1230,13 +1285,13 @@ and the window must hold exactly those bytes, every other record erased.
   each roll-back and both deadlines. Inside the saved case's map restore it
   reads busy, and neither done nor blank.
 
-**The seam checks.** Five more cases each put one stimulus on one clock of
+**The seam checks.** Eight more cases each put one stimulus on one clock of
 the record engine. A change that moves the engine out of `milan_datapath.sv`
 must give the same outcome on the same clock. The bench reads the engine
 through `dynmap_probes.vlt`: its state, counts and millisecond counter, and
 the events each case aims at, which are the change that names a record and
-the record face's grant, byte, done and error. It computes the clock it aims
-at, and a premise check says the stimulus landed there.
+the record face's grant, byte, done, error and write-byte accept. It computes
+the clock it aims at, and a premise check says the stimulus landed there.
 
 - **A reset inside the restore.** The power fails at four points of the
   walk, each read off the signals it names. The walk presents its edit
@@ -1254,8 +1309,8 @@ at, and a premise check says the stimulus landed there.
   that boot, on every clock, the walk never takes the edit face. The bench
   samples ownership inside its clock step and clears the sample at the
   release itself, so neither the reset's own clocks nor the register reads
-  and writes a case makes in between can hide a clock of it. The CSR writer and a
-  controller's REMOVE still reach the maps.
+  and writes a case makes in between can hide a clock of it. The CSR writer
+  and a controller's REMOVE still reach the maps.
 - **An edit at write completion.** The window model holds the write of a
   REMOVE's last byte. A change is sent so that it names its record on the
   clock that write's done reaches the engine. The bench reads both events
@@ -1279,9 +1334,12 @@ at, and a premise check says the stimulus landed there.
   see. The reboot controller's tick is the writer's millisecond on each
   clock, one per millisecond to the end of the run, never moved by a failed
   write. The pend and no alarm hold until the second clock after the third
-  write error, then the alarm and no pend hold on every clock to the end. The
-  maps hold the REMOVE through all three failures, and read the REMOVE's
-  lists after them.
+  write error, then the alarm and no pend hold on every clock to the end. On
+  the same clocks the input record alone is dirty, then none: the bench reads
+  the writer's dirty bits on every clock but does not fold them, so a
+  failure that moves the record's bit fails the case and the digest stays
+  the same. The maps hold the REMOVE through all three failures, and read
+  the REMOVE's lists after them.
 - **A change on the give-up clock.** The input record's writes fail three
   times, and a change lands on the clock the third failure gives the input
   record up. That clock's edge raises the alarm, and clears the input
@@ -1297,6 +1355,68 @@ at, and a premise check says the stimulus landed there.
   dropped by the give-up, which, unlike the done, does not read the taint.
   The backend's own pend stays up after a failed write (case 7), so the case
   waits for the writer's dirty bits instead.
+- **The same changes on the output record.** The edit at write completion
+  and the change on the give-up clock run again with the output record's
+  write held or failing, so the change lands on that record's own done or
+  give-up. Both clocks test the change against the record in hand
+  (`amr_set_r_w`). On the input record's clocks that is the input bit, so a
+  test of the input bit alone passed every case before. An ADD naming the
+  output record must win over its done, and a second output mapping removed
+  must win over its give-up, each writing the record again. An input change
+  must keep its own bit on either clock, and let the output record's bit
+  clear as it would alone.
+- **Expiry at the record's last byte.** This is the writer's bound, the
+  port's T-NVM-PORT-DEADLINE (D3 section 18.4), as expiry at the last beat is
+  the restore's. The input record's write is held on its last byte, and its
+  done reaches the engine on the clock D its wait expires. The bench pins the
+  specified 1,000 ms itself, and works D out without the engine's wait
+  count: from the clock the engine last had a byte accepted, and the
+  millisecond counter's phase on that clock. A done on D is progress. The
+  wait never expires, and D's edge takes the writer to its service with no
+  abort, the record clean and no alarm, each read on its own. The record is
+  written once, with its new list, and the writer goes quiet. One clock
+  later D's edge, and no clock before it, has taken the writer to its
+  back-off with the abort, more than 1,000 ms after the last byte and within
+  the millisecond after. The done reaches the engine on the next clock. That
+  is a failure. The writer relatches no sooner than 500 ms after it, with no
+  request or grant before, and writes the record again with its new list and
+  still no alarm.
+- **Three writes ended by expiry.** These are DR2c's three failures, made by
+  the writer's bound instead of a write error. Every write of the input
+  record is held on its last byte. Each attempt's wait must expire on the D
+  the bench works out from that attempt's own last byte. The bench answers
+  the held lane on the clock after D, whatever the engine did, and waits for
+  the lane to drain before the next attempt. The abort makes the backend
+  drain each abandoned write, so no done reaches the engine. Each attempt
+  relatches 500 ms or more after the last expiry, with no request or grant
+  before. The third gives the record up
+  with the alarm, and no fourth begins in the 1,000 ms after it: the case
+  runs that long, and fails if it cannot. On every clock the input record is
+  dirty with no alarm until the give-up's edge, then the alarm with nothing
+  dirty, and the maps hold the REMOVE.
+- **Expiry at the last byte's accept.** The same deadline, met by a byte
+  instead of a done: every event of the device restarts the wait, and so
+  does each byte the engine has accepted. The backend writes one byte per
+  lane, so the case holds the lane of the record's second-last byte, and the
+  engine waits on the accept of its last byte. The accept on D is progress:
+  the wait never expires, and D's edge takes the writer on to its wait for
+  the done, with no abort and no alarm, and the record is written once. One
+  clock later D's edge has taken the writer to its back-off with the abort,
+  and the last byte is never taken. A write abandoned before its last byte
+  stays open in the backend, and the arbiter drains it until the backend
+  ends it (`KL_pp_shadow.sv`, D3 section 6.4). This memory never ends it.
+  Each of the two later attempts relatches 500 ms or more after the last
+  failure and requests the port. It is never granted, and its wait for the
+  grant expires on the D the bench works out from that request's own clock
+  and phase. The third failure gives the record up: the record stays dirty
+  with no alarm up to that edge, and then the alarm rises, nothing is dirty,
+  and no fourth attempt comes.
+
+The bench sees each attempt through a watch that `step()` keeps on every
+clock: each failure, relatch, request and grant, at the clock it happened.
+The 500 ms is counted from the failure's edge to the first relatch, request
+or grant after it, so an attempt that requests early fails even when its
+first byte is late.
 
 The clock-by-clock case prints a digest of what it folds, on every clock:
 `0x75a56ce8bbcf29b5 over 450000 clocks`, on the dynmap leg built with
@@ -1309,7 +1429,7 @@ hooks (`nm_rslow`, `nm_whold_addr`, the write count `nm_wcount` and the
 first-byte watch `nm_watch_addr`) are how a case holds one lane, counts the
 writes or counts a record's writes begun. A failing lane write answers its
 error only when it commits, so a held lane holds its error too. The seam
-checks add 171 checks to the leg.
+checks add 296 checks to the leg.
 
 The healthy map restore held the faces 598 to 672 clocks after
 `restore_done`, under the processor's 4,096-clock gather watchdog. The window
