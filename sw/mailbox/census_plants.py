@@ -86,6 +86,11 @@ HIDDEN_ARB = ("\n  KL_ctr_change_arb #(\n    .PP_CTR_SIN_N_C(1), .ACMP_SRC_C(1),
               "    .pp_ctr_sin_dirty_w(1'b0), .tkd_dirty_p_w(1'b0),\n"
               "    .ctr_avb_dirty_w(1'b0), .ctr_ckd_dirty_w(1'b0),\n"
               "    .pp_ctr_evt_valid_w(), .pp_ctr_evt_type_w(), .pp_ctr_evt_index_w()\n  );\n")
+#: The words refusing a moved module no elaboration of the full census holds.
+UNHELD = "census_elab.MOVED lists KL_ctr_change_arb, which no shape or placement the census elaborated holds"
+#: Generate conditions the recipe's all-fabric shape does not build but another elaboration
+#: of the full census does: the arbiter's only instance under one is legal.
+HELD_ELSEWHERE = (("N_STREAMS > 1", "the multi-stream shapes"), ("CTRL_SPLIT_P != 0", "the split placement"))
 #: The included files the include plants write into: one the module body
 #: includes, one included before the module.
 SHAPE_INCLUDE = "gen/adp_shape_defaults.svh"
@@ -119,9 +124,9 @@ class Plant:
     what: str
     where: str                              # "datapath", "wrapper", "toolchain" or an included file's name
     edits: tuple[tuple[str, str], ...]
-    word: str | tuple[str, ...]
-    rule: str | None = None                 # None: refused by sv2v or Yosys, no census rule
-    at: tuple[Any, ...] = ("recipe",)       # "recipe", or (parameter, least) for the first shape binding it so
+    word: str | tuple[str, ...] | None      # None: a control, which must give no finding
+    rule: str | None = None                 # None: refused by sv2v or Yosys, or a control
+    at: tuple[Any, ...] = ("recipe",)       # "recipe", "every" shape, or (parameter, least) for the first binding it
     also: tuple[tuple[str, str], ...] = ()  # a wrapper plant's edits to the datapath
     split: bool = False                     # also censused in the split elaboration (census_split.py)
 
@@ -144,6 +149,11 @@ def reaches(sig: str, end: str) -> tuple[str, str, str]:
 def modules(*text: str) -> tuple[str, str]:
     """The edit defining probe modules after the datapath."""
     return TAIL, TAIL + "".join(text)
+
+
+def arb_under(opener: str, closer: str) -> tuple[tuple[str, str], ...]:
+    """The edits placing the arbiter's only instance between opener and closer: a generate branch or an ifdef."""
+    return (ARB_HEAD, f"{opener}\n{ARB_HEAD}"), (ARB_TAIL, f"{ARB_TAIL}\n{closer}")
 
 
 def routed(decl: str, *mods: str) -> tuple[tuple[str, str], ...]:
@@ -474,7 +484,7 @@ PLANTS = (
     # ---- the moved modules: elaborated and flattened with the datapath -----
     # With the rule removed, each moved module is a blackbox again: the first two
     # plants' reads then end at the module's input, not at the wrapper the
-    # expected line names, and the last four pass.
+    # expected line names, and the last two pass.
     Plant("a status read fed into KL_counter_query, followed through it to the wrapper", "datapath",
           ((CTRQ_LINKUP, CTRQ_LINKUP.replace("(ctr_linkup_r)", f"(ctr_linkup_r ^ 32'({TALKER_DECLARED}))")),),
           reaches(TALKER_DECLARED, "pp_shadow.ctr_data_i"), rule="moved-modules"),
@@ -482,22 +492,20 @@ PLANTS = (
           ((ARB_DIRTY, ARB_DIRTY.replace("(tkd_dirty_p_w)",
                                         "(tkd_dirty_p_w ^ {ACMP_SRC_C{" + TALKER_DECLARED + "}})")),),
           reaches(TALKER_DECLARED, "pp_shadow.ctr_change_i"), rule="moved-modules"),
-    Plant("a moved module that nothing instantiates", "datapath",
-          ((ARB_HEAD, "`ifdef CENSUS_PLANT_NEVER\n" + ARB_HEAD), (ARB_TAIL, ARB_TAIL + "\n`endif")),
+    Plant("a moved module that nothing instantiates", "datapath", arb_under("`ifdef CENSUS_PLANT_NEVER", "`endif"),
           "census_elab.MOVED lists KL_ctr_change_arb, which nothing the datapath elaborates instantiates",
           rule="moved-modules"),
-    Plant("a moved module whose only instance is in a generate branch no shape builds", "datapath",
-          ((ARB_HEAD, "  if (N_STREAMS > 64) begin : g_probe_dead\n" + ARB_HEAD), (ARB_TAIL, ARB_TAIL + "\n  end")),
-          "census_elab.MOVED lists KL_ctr_change_arb, which no shape or placement the census elaborated holds",
-          rule="moved-modules"),
-    Plant("a moved module whose only instance is inside a blackbox", "wrapper",
-          ((WRAPPER_END, HIDDEN_ARB + WRAPPER_END),),
-          "census_elab.MOVED lists KL_ctr_change_arb, which no shape or placement the census elaborated holds",
-          rule="moved-modules",
-          also=((ARB_HEAD, "`ifdef CENSUS_PLANT_NEVER\n" + ARB_HEAD), (ARB_TAIL, ARB_TAIL + "\n`endif"))),
     Plant("a moved module kept out of the flatten", "datapath",
           ((CTRQ_HEAD, "  (* keep_hierarchy *) KL_counter_query #("),),
           "KL_counter_query beside milan_datapath, neither flattened nor a blackbox", rule="moved-modules"),
+    # Only a full census concludes that no elaboration holds a module, so these
+    # two are elaborated in every shape and both placements, as --check is.
+    Plant("a moved module whose only instance is in a generate branch no shape builds", "datapath",
+          arb_under("  if (N_STREAMS > 64) begin : g_probe_arb", "  end"), UNHELD, rule="held-modules",
+          at=("every",), split=True),
+    Plant("a moved module whose only instance is inside a blackbox", "wrapper",
+          ((WRAPPER_END, HIDDEN_ARB + WRAPPER_END),), UNHELD, rule="held-modules",
+          at=("every",), split=True, also=arb_under("`ifdef CENSUS_PLANT_NEVER", "`endif")),
     # ---- the shapes: a branch the recipe's shape does not build ------------
     Plant("R583-5 S1: a read inside a generate branch only N_STREAMS > 1 builds", "datapath",
           routed(f"  wire probe_w;\n  if (N_STREAMS > 1) begin : g_probe_ns\n    assign probe_w = {WIRE};\n"
@@ -663,6 +671,15 @@ SPLIT_PLANTS = (
           "unmapped split port: i_ctl_probe (input) is in no class", rule="split-unmapped", split=True),
 )
 PLANTS = (*PLANTS, *SPLIT_PLANTS)
+
+#: The held-module controls (#1146): the arbiter's only instance under a branch the recipe's
+#: shape does not build. A run of the recipe alone, as the self-test's own controls are, must
+#: not conclude it is absent, and the full census holds it in the shapes that build it.
+HELD_CONTROLS = tuple(
+    Plant(f"held-module control: the arbiter built only in {where}, {run}", "datapath",
+          arb_under(f"  if ({cond}) begin : g_probe_arb", "  end"), None, at=at, split=split)
+    for cond, where in HELD_ELSEWHERE
+    for run, at, split in (("the recipe alone", ("recipe",), False), ("the full census", ("every",), True)))
 
 
 def apply(src: Any, plant: Plant) -> Any:

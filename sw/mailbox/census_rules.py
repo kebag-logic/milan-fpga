@@ -28,6 +28,8 @@ RULES = {
                   "not, so every read keeps its source name",
     "moved-modules": "the modules census_elab.MOVED lists are elaborated and flattened with the datapath, so a "
                      "cone crosses a moved block as it crossed its text before the move",
+    "held-modules": "a full census (every shape, both placements) fails a module census_elab.MOVED lists that "
+                    "no elaboration holds",
     # ---- the population -----------------------------------------------------
     "one-wrapper": "the datapath holds one KL_pp_shadow cell, named pp_shadow",
     "csr-cell": "the datapath holds a milan_csr cell named csr",
