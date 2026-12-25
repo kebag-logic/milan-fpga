@@ -494,14 +494,14 @@ Each row states its deadline, the channel its command arrives on, its timeout, i
 | AECP MVU command to its response (Milan v1.2 5.4.3.4) | `aecp` | 240 ms | 20 ms | 1 ms | 1 ms | 218 ms | 228 ms | 6 ms | 213 ms | 223 ms |
 <!-- response-margins:end -->
 
-The two fabric allowances are bounds the design gives, not yet measurements:
+Neither fabric allowance is a measurement. `T_ingress` is a bound the design gives; `T_egress` is a budget assumption, not yet a bound:
 - `T_ingress`, 1 ms for a record that finds a token: `KL_mbx_rx` commits it within 64 mailbox cycles of its last byte, 0.64 us at 100 MHz, as the CPU budget harness requires of such a commit; the receive chain ahead of it is 656 ns in the board's configuration.
   A held record's commit comes at its channel's next refill, at most one refill period after its last byte, so its allowance is that period plus the same 1 ms; the harness requires it of every held record and measures the held path from the frame's last byte (`grade.py`, group `aecp-held`).
   That measurement already contains the held delay, and it is graded against the bound; the held margins above subtract the held `T_ingress` again on top of the bound, which counts the delay twice and is conservative.
-- `T_egress`, 1 ms: `KL_mbx_tx` sends one record at a time in commit order across the channels, so a response waits at most for the records committed ahead of it.
+- `T_egress`, 1 ms: `KL_mbx_tx` sends one record at a time, the SRP channel's first and the others in commit order (#1109), so a response waits at most for the records committed ahead of it and for the SRP records committed while it waits.
   The five transmit rings hold 6,144 bytes, at most 256 records of the 14-byte minimum frame; padded, with FCS, preamble and gap, that is 21,504 bytes on the wire.
   At 250 Mb/s, the quarter of the 1000BASE-T link that IEEE 802.1Q-2018 34.3's default 75 % `deltaBandwidth` leaves to unreserved traffic, they leave in under 0.7 ms.
-  That figure is scoped to 1000BASE-T and to line time alone: the control IFG gasket's 512 cycles after every control frame (2.95 ms for 256 records), the trunk wait behind class A and gPTP ([FPGA_DESIGN.md](../fpga/FPGA_DESIGN.md) 1.2) and the drain at 100 Mb/s (6.9 ms) are not in it.
+  That figure is scoped to 1000BASE-T and to line time alone: the SRP records committed during the wait, which MRP's timers bound and no ring's depth does, the control IFG gasket's 512 cycles after every control frame (2.95 ms for 256 records), the trunk wait behind class A and gPTP ([FPGA_DESIGN.md](../fpga/FPGA_DESIGN.md) 1.2) and the drain at 100 Mb/s (6.9 ms) are not in it.
   The margins above are therefore conditional on the per-rate commit-to-wire bound of [#1121](https://github.com/kebag-logic/milan-fpga/issues/1121), and so are R4L's 238 ms and the MRPDU rows' 49 ms above, which take the same 1 ms.
 
 The datapath tap that carries both is open ([MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md#open-items)).

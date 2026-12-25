@@ -88,13 +88,47 @@ ARMS = (
         "X1 a malformed TX record counts once in TX_ERR"),
     Arm("tx-refusal-no-flush", "KL_mbx_tx.sv", "tail_r[ch_r] <= tx_head_words_i[16*ch_r +: 16];",
         "tail_r[ch_r] <= tail_r[ch_r];", 0, "X1 and flushes the ring to TX_HEAD"),
-    # The merge before commit order: plain round-robin over the channels.
-    Arm("tx-round-robin", "KL_mbx_tx.sv", "before_w  = !best_v_r || dseq_w[15];", "before_w  = !best_v_r;", 0,
+    # The merge before commit order: plain round-robin over the channels, from the one served last, SEQ and
+    # SRP ignored (the scan's origin to the read, its pick the first pending channel).
+    Arm("tx-round-robin", "KL_mbx_tx.sv",
+        "    scan_ch_w = MBX_CH_W_C'(scan_k_r);\n"
+        "    scan_rd_w = (st_r == SCAN_S) && int'(scan_k_r) < int'(MBX_N_CH_C) && pend_w[scan_ch_w];\n"
+        "    seq_w     = 16'(rd_data_i >> MBX_TXREC_W1_SEQ_LSB_C);\n"
+        "    dseq_w    = seq_w - best_seq_r;\n"
+        "    // the SRP record displaces any other; a held SRP record is never displaced\n"
+        "    before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));\n",
+        "    scan_ch_w = MBX_CH_W_C'((int'(ch_r) + 1 + int'(scan_k_r)) % int'(MBX_N_CH_C));\n"
+        "    scan_rd_w = (st_r == SCAN_S) && int'(scan_k_r) < int'(MBX_N_CH_C) && pend_w[scan_ch_w];\n"
+        "    seq_w     = 16'(rd_data_i >> MBX_TXREC_W1_SEQ_LSB_C);\n"
+        "    dseq_w    = seq_w - best_seq_r;\n"
+        "    before_w  = !best_v_r;\n", 0,
         "X2 ACMP, ACMP, then AECP committed behind a stalled ACMP frame leave as 1, 1, 2"),
-    Arm("tx-seq-wrap-unsigned", "KL_mbx_tx.sv", "before_w  = !best_v_r || dseq_w[15];",
-        "before_w  = !best_v_r || seq_w < best_seq_r;", 0, "X2 SEQ 0xFFFF leaves before SEQ 0x0000"),
-    Arm("tx-ties-fixed-priority", "KL_mbx_tx.sv", "sum       = int'(last_ch_r) + int'(scan_k_r);",
-        "sum       = int'(scan_k_r) - 1;", 0, "X2 equal SEQs leave round-robin"),
+    # Commit order kept, ties round-robin from the channel served last, as before #1109.
+    Arm("tx-ties-round-robin", "KL_mbx_tx.sv",
+        "scan_ch_w = MBX_CH_W_C'(scan_k_r);",
+        "scan_ch_w = MBX_CH_W_C'((int'(ch_r) + 1 + int'(scan_k_r)) % int'(MBX_N_CH_C));", 0,
+        "X2 equal SEQs leave by channel index"),
+    # The merge before #1109: commit order across every channel, MRP behind earlier ATDECC and MAAP records.
+    Arm("tx-commit-order-only", "KL_mbx_tx.sv",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",
+        "before_w  = !best_v_r || dseq_w[15];", 0, "X2 MRP first at a record boundary"),
+    # The merge's state kept through a reset: the frame the reset cut goes on leaving.
+    Arm("tx-reset-keeps-the-state", "KL_mbx_tx.sv",
+        "      st_r       <= IDLE_S;\n      ch_r       <= '0;\n",
+        "      ch_r       <= '0;\n", 0, "X3 after a reset mid-frame"),
+    # MRP first, the rest by channel index: SEQ ignored below the SRP channel.
+    Arm("tx-index-not-seq", "KL_mbx_tx.sv",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && scan_c_r == FIRST_CH_C);", 0,
+        "X2 after an SRP frame, AECP, ACMP and ADP leave in the order they were committed"),
+    Arm("tx-seq-wrap-unsigned", "KL_mbx_tx.sv",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || seq_w < best_seq_r));",
+        0, "X2 SEQ 0xFFFF leaves before SEQ 0x0000"),
+    # Equal SEQs from the last channel scanned, not the first: the tie goes to the higher index.
+    Arm("tx-ties-last-index", "KL_mbx_tx.sv",
+        "(scan_c_r == FIRST_CH_C || dseq_w[15])", "(scan_c_r == FIRST_CH_C || dseq_w[15] || dseq_w == 16'd0)", 0,
+        "X2 equal SEQs leave by channel index"),
     Arm("evt-rearm-keeps-tag", "KL_mbx_evt.sv", "          tag_r[SW_C'(tmr_slot_i)] <= tmr_tag_i;\n", "", 0,
         "M1 a re-armed slot expires once, with the second arm's tag"),
     Arm("evt-cancel-arms", "KL_mbx_evt.sv", "armed_r[SW_C'(tmr_slot_i)] <= (32'(tmr_op_i) == MBX_TMR_OP_ARM_C);",
@@ -702,11 +736,12 @@ ARMS += (
 
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
-#: and the held record's (#917): the arms the suite's default target runs.
+#: the held record's (#917) and the merge's MRP first (#1109): the arms the suite's default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
          "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
          "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
-         "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold")
+         "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
+         "tx-commit-order-only")
 
 
 def recipe() -> list[str]:
