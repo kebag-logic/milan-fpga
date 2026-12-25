@@ -134,7 +134,7 @@ Each protocol channel has receive and transmit block RAM rings.
 Counter writes act as doorbells; one interrupt combines enabled causes.
 The host uses 32-bit accesses only, with no DMA.
 Records publish atomically after their payload words are complete.
-TX records leave in commit order across channels, using `SEQ`.
+TX records leave MRP first, then in commit order across the other channels, using `SEQ` (#1109).
 This preserves response-before-notification order despite egress stalls.
 
 An ingress filter applies protocol-specific acceptance and rate limits.

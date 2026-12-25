@@ -540,8 +540,9 @@ extern "C" {
 #define CTRL_LOOP_JOIN_CS 19u
 // The fabric's allowances in ms (FR_NFR.md 3.4.1, the numeric response
 // deadlines' table): T_ingress, from a frame's last byte to its record's commit
-// (KL_mbx_rx), and T_egress, from a record's commit to the wire (KL_mbx_tx),
-// bounds the design gives, not measurements. A bound held at the commit that
+// (KL_mbx_rx), a bound the design gives, and T_egress, from a record's commit
+// to the wire (KL_mbx_tx), a budget assumption #1121 replaces with a bound per
+// rate; neither is a measurement. A bound held at the commit that
 // serves a deadline on the wire leaves them room (#894's egress ruling of
 // 2026-11-13, item 1): THE TRANSMIT's below, and R4L's 238 ms by every source,
 // IEEE 1722.1-2021 9.3.2.6's 240 ms less both (paced_rows.py).
