@@ -68,10 +68,12 @@ instantiates, and any module left after ``flatten`` that is neither the
 datapath nor a blackbox. Before the flatten it records which listed modules
 the hierarchy holds (``Netlist.held``): sv2v still writes a module whose only
 instance sits in a generate branch the shape does not build, or inside a
-blackbox, and the hierarchy then holds none of it. The census refuses a listed
-module that no shape or placement it elaborates holds. Only an architect's ruling may make a module that
-was a blackbox before the moves (csr, pp_shadow, a packetizer) a listed one,
-because that moves where the wire is.
+blackbox, and the hierarchy then holds none of it. A full census, over every
+shape in both placements, refuses a listed module that none of its
+elaborations holds; a run of fewer shapes concludes nothing, since another
+shape may build the instance. Only an architect's ruling may make a module
+that was a blackbox before the moves (csr, pp_shadow, a packetizer) a listed
+one, because that moves where the wire is.
 
 Yosys writes the result as JSON: every cell with its type, its ports'
 directions and the bits each port connects, and every net's name. With no

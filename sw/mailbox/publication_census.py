@@ -680,23 +680,34 @@ def compare(svs: list[Survey]) -> list[str]:
     return out
 
 
-def verdict(svs: list[Survey], table: dict[tuple[str, str], Row], known: set[str]) -> list[str]:
-    """Every shape's findings, each once with the shapes it holds in, then the shapes' disagreements."""
+def verdict(svs: list[Survey], table: dict[tuple[str, str], Row], known: set[str],
+            full: bool = False) -> list[str]:
+    """Every shape's findings, each once with the shapes it holds in, then, when the run is full
+    (full_run()), each moved module none of them holds, then the shapes' disagreements."""
     grouped: dict[str, list[str]] = defaultdict(list)
     for sv in svs:
         for f in judge(sv, table, known):
             grouped[f].append(sv.shape)
     out = [f if len(svs) == 1 else f"{f} [{'every shape' if len(at) == len(svs) else ', '.join(at)}]"
            for f, at in grouped.items()]
-    return out + unheld(svs) + compare(svs)
+    return out + (unheld(svs) if full else []) + compare(svs)
+
+
+def full_run(at: tuple[Shape, ...], split: SplitPlan | None) -> bool:
+    """Whether a run elaborates every shape the builder builds in both placements, as --check
+    does. Only such a run can conclude that no elaboration holds a moved module: a run of
+    fewer shapes (a self-test arm builds the recipe's) misses the instance another shape or
+    the split placement builds, and would refuse a legal module."""
+    return split is not None and {s.name for s in shapes()} <= {s.name for s in at}
 
 
 def unheld(svs: list[Survey]) -> list[str]:
-    """Each MOVED module no elaboration of the run held, in either placement: its
+    """Each MOVED module no elaboration of a full run held, in either placement: its
     text is read, but a generate branch no shape builds, or a blackbox, holds its
     only instance, so nothing is followed through it. A module only one shape or
-    one placement builds is held there, and passes."""
-    if not svs or not live("moved-modules"):
+    one placement builds is held there, and passes. The held lists exist only while
+    the moved modules are elaborated (census_elab.held_modules())."""
+    if not svs or not live("moved-modules") or not live("held-modules"):
         return []
     held = frozenset().union(*(sv.held | (sv.split.held if sv.split else frozenset()) for sv in svs))
     return [f"census_elab.MOVED lists {name}, which no shape or placement the census elaborated holds: its only "
@@ -757,7 +768,7 @@ def census(src: Sources, table: dict[tuple[str, str], Row], known: set[str],
                         nets[at_split.name] = snet
                 run = replace(split, net=snet)
             svs.append(survey(src, shape, plant(net) if plant else net, ports, excluded, run))
-    return verdict(svs, table, known), svs
+    return verdict(svs, table, known, full_run(at, split)), svs
 
 
 def findings(src: Sources, table: dict[tuple[str, str], Row], known: set[str]) -> tuple[list[str], Survey]:
