@@ -786,7 +786,7 @@ void check_tx(Tb& tb) {
     tb.check_eq("[TX] the packer counts one frame", d->p_tx_frames, static_cast<std::uint16_t>(frames0 + 1));
 }
 
-//! Commit frame f to channel ch's TX ring, as the firmware does: its record at TX_HEAD, then TX_HEAD past it.
+//! Commit frame f to channel ch's mailbox transmit ring, as the firmware does: its record at TX_HEAD, then TX_HEAD past it.
 void commit(Tb& tb, unsigned ch, const std::vector<std::uint8_t>& f) {
     static const std::uint32_t base[MBX_N_CH] = MBX_CH_TX_BASE_TBL;
     static const std::uint32_t words[MBX_N_CH] = MBX_CH_TX_WORDS_TBL;
