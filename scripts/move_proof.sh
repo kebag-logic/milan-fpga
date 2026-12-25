@@ -217,6 +217,8 @@ refuse_new_lint() {  # a warning of LINT_CODES_RE the head has and the base does
 # instances.lst: the module of every instance in the top, as Yosys lists them. instance/<n>.il: what
 # Yosys writes for the n-th of them with everything below it, `hierarchy -top` on that module, after the
 # passes that drop source positions (of wires and cells, then of modules) and number internal names.
+# opt_clean drops dead logic and rebuilds the connection list, which write_rtlil -sort leaves in the
+# reader's order: that order can change behind a changed parent, the netlist being the same.
 write_instances() {  # <side>
   local side="$WORK/$1" module number=0
   yosys_in "$side" 3 "identity list" -p "read_rtlil netlist.il; tee -q -o instances.lst select -list-mod $TOP/c:* %M"
@@ -226,7 +228,7 @@ write_instances() {  # <side>
   while IFS= read -r module; do
     [[ $module =~ $NETLIST_MODULE_RE ]] || fail 2 "identity: $1: a module name the tool cannot hand Yosys: $module"
     number=$((number + 1))
-    printf 'design -load clean\nhierarchy -top %s\nwrite_rtlil -sort instance/%s.il\n' "$module" "$number" \
+    printf 'design -load clean\nhierarchy -top %s\nopt_clean\nwrite_rtlil -sort instance/%s.il\n' "$module" "$number" \
       >> "$side/instances.ys"
   done < "$side/instances.lst"
   yosys_in "$side" 3 "identity write" -s instances.ys
