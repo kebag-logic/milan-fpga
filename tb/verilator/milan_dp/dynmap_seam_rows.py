@@ -40,8 +40,8 @@ dirty bits onto another record; and a write byte's accept is no longer
 progress, so the wait runs from the grant across the record's bytes.
 
 dynmap_mutants.py appends SEAM_ROWS to its own rows, so the seam rows are
-numbered from 67 on, and holds each to its lists in dynmap_seam_failures.py
-and dynmap_seam_collateral.py. This is data, not machinery.
+numbered from 67 on, and holds each to its list in dynmap_seam_failures.py
+or dynmap_seam_writer_failures.py. This is data, not machinery.
 """
 
 #: the seam checks: the restore's wait bound, and one-clock-late copies of

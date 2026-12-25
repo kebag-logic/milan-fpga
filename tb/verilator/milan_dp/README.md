@@ -991,11 +991,12 @@ the clock-by-clock case also catches a fourth attempt and a missing alarm.
 The seam rows and the RTL text they plant live in `dynmap_seam_rows.py`,
 which the campaign appends to its own rows, so they keep their numbers. To
 add a seam row, add it there and its failure list to
-`dynmap_seam_failures.py`.
+`dynmap_seam_failures.py` (a row on the restore) or
+`dynmap_seam_writer_failures.py` (a row on the map writer's own clocks).
 
 A seam row is held to a stricter rule than the other rows. The leg must fail
-exactly the checks `dynmap_seam_failures.py` lists for the row, each as often
-as listed, and the tally must count as many failures. An extra failure, a
+exactly the checks its failure list holds, each as often as listed, and the
+tally must count as many failures. An extra failure, a
 missing one or a run with no tally refuses the row, so a seam row cannot pass
 on collateral damage. Rows 15, 25, 26 and 28 break seam checks as well as
 their own, so they are held to the same rule.

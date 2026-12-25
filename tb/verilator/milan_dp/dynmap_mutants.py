@@ -59,8 +59,9 @@ one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
 
-A seam row is caught only when the leg fails EXACTLY the checks
-dynmap_seam_failures.py lists for it, each as often as listed, with the
+A seam row is caught only when the leg fails EXACTLY the checks its failure
+list holds (dynmap_seam_failures.py, or dynmap_seam_writer_failures.py for a
+row on the map writer's own clocks), each as often as listed, with the
 tally's failure count equal to the list's length: an extra failure, a
 missing one or a run with no tally refuses the row. So a seam row cannot
 pass on collateral damage. Two of its rows (fourth attempt, no alarm) are
@@ -138,8 +139,12 @@ sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure, scan  # noqa: E402
 import mutant_stage  # noqa: E402
 from dynmap_seam_collateral import SEAM_COLLATERAL  # noqa: E402
-from dynmap_seam_failures import SEAM_FAILURES, SEAM_TAGS  # noqa: E402
+from dynmap_seam_failures import SEAM_FAILURES as SEAM_EARLIER_FAILURES, SEAM_TAGS  # noqa: E402
 from dynmap_seam_rows import SEAM_ROWS  # noqa: E402
+from dynmap_seam_writer_failures import SEAM_WRITER_FAILURES  # noqa: E402
+
+#: every seam row's exact failure list: the writer's rows beside the restore's and the older rows
+SEAM_FAILURES = {**SEAM_EARLIER_FAILURES, **SEAM_WRITER_FAILURES}
 
 #: at most two mutant elaborations at once, whatever --jobs says: a build is
 #: the larger share of a mutant's memory and of its CPU
