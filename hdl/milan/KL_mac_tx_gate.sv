@@ -32,16 +32,29 @@
                 An admission and an end on the same clock leave the count as
                 it was; the end is the oldest frame's.
 
-                ONLY A PROVEN-EMPTY MAC RESYNCHRONISES IT. recovery_i is high
-                while the MAC's transmit side is being emptied: the link
-                guard holds it in reset (every link-guard reset episode,
-                whose eth-side reset only ever runs inside it), or a flushed
-                frame's suffix is being discarded. Through it the counts are
-                cleared, nothing is counted and the gate is CLOSED; it opens
-                on the clock after recovery_i falls, when the MAC holds
-                nothing. So no lower frame is granted on the clock a recovery
-                starts or ends, and a frame the MAC port takes inside one,
-                which the reset destroys, is never counted.
+                ONLY A PROVEN-EMPTY MAC RESYNCHRONISES IT. Three inputs:
+                  - recovery_i: the MAC's transmit side is in reset (the
+                    link guard's reset, automatic or LINK_CTRL[1]'s) or a
+                    flushed frame's suffix is being discarded. The gate is
+                    CLOSED on these clocks.
+                  - drop_i: the MAC port destroys what it takes on this
+                    clock. It is recovery_i ORed with the reset of the
+                    crossing into the MAC, which releases two clocks after
+                    the guard's reset falls. No admission is counted on
+                    these clocks, and the gate stays closed on the clock
+                    after them, so the first lower beat comes on the clock
+                    after the crossing's release.
+                  - forget_i: every frame the MAC held is gone (the guard's
+                    reset with its eth-side reset, inside every episode with
+                    the guard on). Only then are the counts cleared.
+                Ends are counted on every clock but forget_i's. So a reset of
+                the sys side alone (LINK_CTRL[1] with the guard off) keeps
+                the count of the frames still in the MAC's eth side, which
+                go on ending. The counted frames such a reset destroys in the
+                sys side never end: after it the gate opens late (one class
+                A end too many per destroyed class A frame) or stays closed
+                with lane 6 set, for the lower classes only, until a reset
+                with the guard on (LINK_CTRL[2] = 0, then LINK_CTRL[1]).
 
                 ITS TIMER NEVER OPENS IT. A lower frame normally leaves in
                 less than TO_CYC_P clocks: all the line time the MAC can owe
@@ -50,12 +63,12 @@
                 raises to_evt_o once (the datapath's sticky abort bit) and
                 stuck_o while it stays closed, and stays closed for the lower
                 classes alone: an end that comes late still opens it, and so
-                does the next recovery. A lost frame then stops gPTP and
+                does the next forget. A lost frame then stops gPTP and
                 control loudly, never class A, and never lets a second lower
                 frame into the MAC.
 
                 The counts saturate: an end with nothing counted (a late end
-                after a recovery) never wraps them. CNT_MAX_P is above the
+                after a forget) never wraps them. CNT_MAX_P is above the
                 frames the MAC can hold, so the top is never reached. Out of
                 reset the counts are 0 and the gate open. Nothing here has a
                 firmware enable: the gate is autonomous.
@@ -92,15 +105,21 @@ module KL_mac_tx_gate #(
   //! hands its PHY. Frames end at least 84 octet times apart (IEEE 802.3
   //! minFrameSize, preamble, start delimiter and gap), 672 ns at 1 Gb/s
   input  wire  mac_txend_tgl_i,
-  //! the MAC's transmit side is being emptied; it holds nothing once this
-  //! falls (the link guard's reset, a flushed frame's discard)
+  //! the MAC's transmit side is in reset or a flushed frame's suffix is
+  //! being discarded: the gate is closed on this clock
   input  wire  recovery_i,
-  //! the MAC holds no lower frame the datapath handed it, and is not in a
-  //! recovery
+  //! the MAC port destroys what it takes on this clock: recovery_i ORed with
+  //! the reset of the crossing into the MAC, which rises only under
+  //! recovery_i. Nothing it takes is counted; the gate opens a clock after it
+  input  wire  drop_i,
+  //! every frame the MAC held is gone: the counts are cleared
+  input  wire  forget_i,
+  //! the MAC holds no lower frame the datapath handed it, and takes whole
+  //! what it is handed
   output wire  open_o,
   //! pulse: a lower frame has held the gate TO_CYC_P clocks without its end
   output logic to_evt_o,
-  //! the gate is held closed past TO_CYC_P clocks, until an end or recovery
+  //! the gate is held closed past TO_CYC_P clocks, until an end or a forget
   output wire  stuck_o
 );
 
@@ -116,9 +135,11 @@ module KL_mac_tx_gate #(
   logic               lo_r;         //! a lower frame is in the MAC
   logic [CNT_W_C-1:0] ahead_r;      //! frames ahead of it, not yet sent
   logic [TO_W_C-1:0]  to_r;         //! clocks the gate has been closed, to TO_CYC_P
-  logic               rec_r;        //! recovery_i a clock ago
+  logic               rec_r;        //! drop_i a clock ago
   logic [2:0]         txend_sync_r;
   wire                txend_w  = txend_sync_r[2] ^ txend_sync_r[1];
+  //! a frame the MAC port admitted whole: what it takes under drop_i is gone
+  wire                took_w   = mac_took_i && !drop_i;
   //! frames ahead of one admitted now: an end this clock is the oldest's
   wire [CNT_W_C-1:0]  ahead_w  = (txend_w && cnt_r != '0) ? cnt_r - 1'b1 : cnt_r;
   //! the lower frame's own end: the gate opens on this clock's edge
@@ -138,17 +159,17 @@ module KL_mac_tx_gate #(
       to_evt_o     <= 1'b0;
     end else begin
       txend_sync_r <= {txend_sync_r[1:0], mac_txend_tgl_i};
-      rec_r        <= recovery_i;
+      rec_r        <= drop_i;
       to_evt_o     <= 1'b0;
-      if (recovery_i) begin
+      if (forget_i) begin
         cnt_r   <= '0;
         lo_r    <= 1'b0;
         ahead_r <= '0;
         to_r    <= '0;
       end else begin
-        if (mac_took_i && !txend_w && cnt_r != CNT_W_C'(CNT_MAX_P)) cnt_r <= cnt_r + 1'b1;
-        else if (txend_w && !mac_took_i && cnt_r != '0)             cnt_r <= cnt_r - 1'b1;
-        if (mac_took_i && mac_took_lo_i) begin
+        if (took_w && !txend_w && cnt_r != CNT_W_C'(CNT_MAX_P)) cnt_r <= cnt_r + 1'b1;
+        else if (txend_w && !took_w && cnt_r != '0)             cnt_r <= cnt_r - 1'b1;
+        if (took_w && mac_took_lo_i) begin
           lo_r    <= 1'b1;
           ahead_r <= ahead_w;
         end else if (lo_r && txend_w) begin

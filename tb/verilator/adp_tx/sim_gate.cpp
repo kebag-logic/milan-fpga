@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  *
  * The MAC's lower-frame gate, KL_mac_tx_gate.sv (#1118), alone: its contract,
- * at most one lower frame inside the MAC, the position count, recovery and the
- * timer. Built with -GTO_CYC_P=64 -GCNT_MAX_P=3, so the timeout and the
+ * at most one lower frame inside the MAC, the position count, its three
+ * recovery inputs and the timer. Built with -GTO_CYC_P=64 -GCNT_MAX_P=3, so the timeout and the
  * saturation are reachable in a few hundred clocks. "Class A" below is any
  * frame taken with mac_took_lo_i low.
  *
@@ -26,12 +26,12 @@
  *   G7  frame ends do not restart the timer: class A frames ahead ending
  *       inside TO_CYC_P each, the pulse comes TO_CYC_P clocks after the close,
  *       and the gate stays closed until the lower frame's own end
- *   G8  RECOVERY: closed on its first clock, on an open gate too, and on
- *       the clock it falls (no fresh grant on either), and through it; open
- *       the clock after, with
- *       the counts cleared; a frame taken inside it is not counted; a
- *       timeout on its first clock raises no pulse; a stuck gate is cleared
- *       by it
+ *   G8  A FULL RECOVERY (recovery_i, drop_i and forget_i together, the
+ *       guard's reset with its eth side): closed on its first clock, on an
+ *       open gate too, and on the clock it falls (no fresh grant on either),
+ *       and through it; open the clock after, with the counts cleared; a
+ *       frame taken inside it is not counted; a timeout on its first clock
+ *       raises no pulse; a stuck gate is cleared by it
  *   G9  the count saturates at CNT_MAX_P: more class A frames than that ahead
  *       of a lower one open the gate early, never late
  *   G10 a lower frame taken on the clock an end reaches the count: the end
@@ -39,6 +39,14 @@
  *   G11 a class A frame taken on the clock an end reaches the count: the
  *       count stays, so a lower frame taken next waits for the class A
  *       frame's end and then its own, neither one early nor one late
+ *   G12 THE CROSSING'S LAG: drop_i two clocks past a full recovery. Closed
+ *       on both and the clock after, open the next; a class A frame taken
+ *       on either is not counted, so the next lower frame opens the gate
+ *       at its own end
+ *   G13 A SYS-ONLY RESET (recovery_i and drop_i, no forget_i): closed
+ *       through it; an end inside it is counted; a lower frame still in
+ *       the MAC holds the gate past it until its end; a stuck gate stays
+ *       stuck through it, and the next full recovery clears it
  *
  * Exit 0 = pass, non-zero = fail.
  */
@@ -66,6 +74,8 @@ class MacTxGateHarness {
         timeout_cases();
         recovery_cases();
         count_cases();
+        lag_cases();
+        sys_only_cases();
         return report();
     }
 
@@ -160,17 +170,17 @@ class MacTxGateHarness {
     void recovery_cases() {
         // G8: recovery rises on an open gate: closed on that clock, the
         // lower lane granted nothing into a MAC being emptied
-        dut->recovery_i = 1;
+        full(true);
         dut->eval();
         ck("G8 recovery closes an open gate on its first clock", dut->open_o, 0);
         run(1);
-        dut->recovery_i = 0;
+        full(false);
         run(1);
         ck("G8 and it opens the clock after it falls", dut->open_o, 1);
         // G8: recovery rises with a lower frame and two class A frames counted
         take(2, false);
         take(1, true);
-        dut->recovery_i = 1;
+        full(true);
         dut->eval();
         ck("G8 closed on recovery's first clock", dut->open_o, 0);
         run(1);
@@ -178,7 +188,7 @@ class MacTxGateHarness {
         take(1, false);
         frame_end();
         ck("G8 closed through it", dut->open_o, 0);
-        dut->recovery_i = 0;
+        full(false);
         dut->eval();
         ck("G8 closed on the clock it falls", dut->open_o, 0);
         run(1);
@@ -190,9 +200,9 @@ class MacTxGateHarness {
         to_evts = 0;
         take(1, true);
         run(kToCyc - 2);
-        dut->recovery_i = 1;
+        full(true);
         run(2);
-        dut->recovery_i = 0;
+        full(false);
         run(2);
         ck("G8 a timeout on recovery's first clock raises no pulse", to_evts, 0);
         ck("G8 and leaves it open after", dut->open_o, 1);
@@ -200,9 +210,9 @@ class MacTxGateHarness {
         take(1, true);
         run(kToCyc + 4);
         ck("G8 stuck before the recovery", dut->stuck_o, 1);
-        dut->recovery_i = 1;
+        full(true);
         run(1);
-        dut->recovery_i = 0;
+        full(false);
         run(2);
         ck("G8 a recovery clears a stuck gate", dut->stuck_o, 0);
         ck("G8 and opens it after", dut->open_o, 1);
@@ -253,6 +263,76 @@ class MacTxGateHarness {
         ck("G11 its own end opens it (no count gained)", dut->open_o, 1);
     }
 
+    //! G12: the crossing into the MAC stays in reset two clocks past the guard's
+    void lag_cases() {
+        full(true);
+        run(4);
+        full(false);
+        dut->drop_i = 1;
+        dut->eval();
+        ck("G12 closed on the crossing's first clock past the reset", dut->open_o, 0);
+        dut->mac_took_i = 1;             // a class A frame's last beat, destroyed
+        step();
+        ck("G12 closed on its second", dut->open_o, 0);
+        step();                          // and another
+        dut->mac_took_i = 0;
+        dut->drop_i = 0;
+        dut->eval();
+        ck("G12 closed on the clock after it", dut->open_o, 0);
+        step();
+        ck("G12 open the next", dut->open_o, 1);
+        take(1, true);
+        frame_end();
+        ck("G12 the class A frames it destroyed are not counted", dut->open_o, 1);
+    }
+
+    //! G13: the sys side reset alone keeps the count; only a full recovery clears it
+    void sys_only_cases() {
+        take(1, true);
+        sys_only(true);
+        run(8);
+        frame_end();
+        sys_only(false);
+        run(2);
+        ck("G13 an end inside a sys-only reset is counted: open after it", dut->open_o, 1);
+        take(1, true);
+        sys_only(true);
+        run(8);
+        sys_only(false);
+        run(2);
+        ck("G13 a lower frame still in the MAC holds the gate past it", dut->open_o, 0);
+        frame_end();
+        ck("G13 and its end opens it", dut->open_o, 1);
+        take(1, true);
+        run(kToCyc + 4);
+        ck("G13 stuck before a sys-only reset", dut->stuck_o, 1);
+        sys_only(true);
+        run(4);
+        sys_only(false);
+        run(2);
+        ck("G13 a sys-only reset leaves it stuck", dut->stuck_o, 1);
+        ck("G13 and closed", dut->open_o, 0);
+        full(true);
+        run(1);
+        full(false);
+        run(2);
+        ck("G13 the next full recovery clears it", dut->stuck_o, 0);
+        ck("G13 and opens it", dut->open_o, 1);
+    }
+
+    //! the guard's reset with its eth side: every input of the recovery
+    void full(bool on) {
+        dut->recovery_i = on;
+        dut->drop_i = on;
+        dut->forget_i = on;
+    }
+    //! the sys side alone (LINK_CTRL[1] with the guard off): nothing forgotten
+    void sys_only(bool on) {
+        dut->recovery_i = on;
+        dut->drop_i = on;
+        dut->forget_i = 0;
+    }
+
     void ck(const char* what, long got, long exp) {
         checks++;
         if (got != exp) { fails++; printf("  [FAIL] %-50s got=%ld exp=%ld\n", what, got, exp); }
@@ -269,7 +349,7 @@ class MacTxGateHarness {
         dut->mac_took_i = 0;
         dut->mac_took_lo_i = 0;
         dut->mac_txend_tgl_i = 0;
-        dut->recovery_i = 0;
+        full(false);
         run(3);
         dut->rst_n = 1;
         run(kSyncCyc);

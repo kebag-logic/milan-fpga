@@ -166,7 +166,9 @@ module adp_tx_trunk #(
       .clk_i (clk_i), .rst_n (rst_n),
       .mac_took_i (m_tvalid & m_tready & m_tlast), .mac_took_lo_i (lo_last_w),
       .mac_txend_tgl_i (mac_txend_tgl_i),
-      .recovery_i (recovery_i), .open_o (gate_open_o), .to_evt_o (gate_to_o), .stuck_o (gate_stuck_o)
+      // the harness's recovery is the guard's whole reset: both MAC sides, so it drops and forgets too
+      .recovery_i (recovery_i), .drop_i (recovery_i), .forget_i (recovery_i),
+      .open_o (gate_open_o), .to_evt_o (gate_to_o), .stuck_o (gate_stuck_o)
     );
   end else begin : g_no_gate
     assign gate_open_o  = 1'b1;

@@ -136,8 +136,8 @@ FIFO_MUTANTS = (
 #: sim_gate.cpp check it must fail, or the check each named harness must fail.
 #: One row per edge of its count, its timer and its recovery.
 OPEN = "  assign open_o  = !lo_r && !recovery_i && !rec_r;"
-TAKE = "        if (mac_took_i && !txend_w && cnt_r != CNT_W_C'(CNT_MAX_P)) cnt_r <= cnt_r + 1'b1;"
-END = "        else if (txend_w && !mac_took_i && cnt_r != '0)             cnt_r <= cnt_r - 1'b1;"
+TAKE = "        if (took_w && !txend_w && cnt_r != CNT_W_C'(CNT_MAX_P)) cnt_r <= cnt_r + 1'b1;"
+END = "        else if (txend_w && !took_w && cnt_r != '0)             cnt_r <= cnt_r - 1'b1;"
 STUCK = "  assign stuck_o = (to_r == TO_W_C'(TO_CYC_P));"
 PULSE = "          to_evt_o <= (to_r == TO_W_C'(TO_CYC_P - 1));"
 V_REOPEN = "V 1 Gb/s the gate opens on the clock after it, with no frame end"
@@ -154,11 +154,11 @@ GATE_MUTANTS = (
      "G11 its own end opens it (no count gained)"),
     # A take and an end on one clock count down: the next lower frame's gate
     # opens on the frame ahead's end, so a second lower frame enters (X2).
-    ("gate_take_and_end_counts_down", END, END.replace(" && !mac_took_i", ""),
+    ("gate_take_and_end_counts_down", END, END.replace(" && !took_w", ""),
      "G11 the class A frame's end leaves it closed (no count lost)"),
     # Class A frames close the gate too: admitted class A can then hold it shut.
-    ("gate_counts_class_a", "        if (mac_took_i && mac_took_lo_i) begin",
-     "        if (mac_took_i) begin",
+    ("gate_counts_class_a", "        if (took_w && mac_took_lo_i) begin",
+     "        if (took_w) begin",
      {"gate": "G2 a class A frame taken leaves it open", "trunk": O_GPTP}),
     # The first end opens the gate, whichever frame it was.
     ("gate_ignores_position", "          if (ahead_r == '0) lo_r    <= 1'b0;",
@@ -191,9 +191,9 @@ GATE_MUTANTS = (
     # The timer runs past the timeout and wraps.
     ("gate_timer_unbounded", "        end else if (!stuck_o) begin", "        end else begin",
      "G6 one pulse a closure"),
-    # A recovery leaves the counts standing: a frame its reset lost holds the
+    # A forget leaves the counts standing: a frame its reset lost holds the
     # gate closed until the timeout and past it.
-    ("gate_recovery_ignored", "      if (recovery_i) begin\n        cnt_r   <= '0;",
+    ("gate_forget_ignored", "      if (forget_i) begin\n        cnt_r   <= '0;",
      "      if (1'b0) begin\n        cnt_r   <= '0;",
      {"gate": "G8 open the clock after, the counts cleared", "trunk": V_REOPEN}),
     # Open on the clock the recovery falls: a grant in the cycle of the
@@ -205,8 +205,8 @@ GATE_MUTANTS = (
      "G8 recovery closes an open gate on its first clock"),
     # A loss reported on a recovery's first clock, for a frame the reset, not
     # a loss, removed.
-    ("gate_pulse_in_recovery", "      to_evt_o     <= 1'b0;\n      if (recovery_i) begin",
-     "      to_evt_o     <= recovery_i && lo_r && to_r == TO_W_C'(TO_CYC_P - 1);\n      if (recovery_i) begin",
+    ("gate_pulse_in_recovery", "      to_evt_o     <= 1'b0;\n      if (forget_i) begin",
+     "      to_evt_o     <= forget_i && lo_r && to_r == TO_W_C'(TO_CYC_P - 1);\n      if (forget_i) begin",
      "G8 a timeout on recovery's first clock raises no pulse"),
 )
 
@@ -216,6 +216,24 @@ WRAP_MUTANTS = (
     # here reaches them, the review's trace included, so each is graded
     # against the longest stretch the bounds allow at 100 Mb/s; 2^17 would
     # clear both, and the windows stay at 2^18 (A_TXARB_DIAG).
+    # Every recovery forgets, the sys side's alone too (#1137 round 3, B3): a
+    # lower frame still in the MAC's eth side is forgotten and a second enters.
+    ("gate_forgets_on_any_recovery", "      if (forget_i) begin\n",
+     "      if (forget_i || recovery_i) begin\n",
+     "G13 a lower frame still in the MAC holds the gate past it"),
+    # No end is counted while the sys side is in reset: the frame that ends
+    # inside it holds the gate after it.
+    ("gate_ends_paused_in_recovery", "      end else begin\n        if (took_w",
+     "      end else if (!recovery_i) begin\n        if (took_w",
+     "G13 an end inside a sys-only reset is counted: open after it"),
+    # A frame the crossing destroys is counted (#1137 round 3, B1, Opus's S2):
+    # the next lower frame waits for an end that never comes.
+    ("gate_counts_dropped", "  wire                took_w   = mac_took_i && !drop_i;",
+     "  wire                took_w   = mac_took_i;", "G12 the class A frames it destroyed are not counted"),
+    # The gate opens as the guard's reset falls, while the crossing still
+    # destroys what it takes.
+    ("gate_lag_unheld", "      rec_r        <= drop_i;", "      rec_r        <= recovery_i;",
+     "G12 closed on its second"),
     ("ctl_tx_window_2_15", "parameter int CT_TO_P    = 18,", "parameter int CT_TO_P    = 15,",
      "S 100 Mb/s ctl_tx_mux's window is over its longest stretch"),
     ("gptp_ctl_window_2_16", "parameter int GC_TO_P    = 18,", "parameter int GC_TO_P    = 16,",
@@ -232,7 +250,8 @@ WRAP_MUTANTS = (
     ("gate_timeout_tenth", "* 8 / REBOOT_MAC_MIN_MBPS_P + 1;", "* 8 / (REBOOT_MAC_MIN_MBPS_P * 10) + 1;",
      "V 1 Gb/s the gate never times out"),
     # The recovery not wired to the gate: only a lost frame's end reopens it.
-    ("gate_recovery_unwired", ".recovery_i (recovery_i)", ".recovery_i (1'b0)", V_REOPEN),
+    ("gate_recovery_unwired", ".recovery_i (recovery_i), .drop_i (recovery_i), .forget_i (recovery_i),",
+     ".recovery_i (1'b0), .drop_i (1'b0), .forget_i (1'b0),", V_REOPEN),
 )
 
 #: milan_datapath's rows: name, anchor, replacement, and the trunk check it

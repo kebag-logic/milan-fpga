@@ -364,6 +364,7 @@ module tb_split_top
     .m_axis_mac_tx_tdata(tx_tdata), .m_axis_mac_tx_tkeep(tx_tkeep), .m_axis_mac_tx_tvalid(tx_tvalid),
     .m_axis_mac_tx_tlast(tx_tlast), .m_axis_mac_tx_tready(tx_tready),
     .i_mac_mii(1'b0), .i_mac_mode_request(1'b0), .o_mac_mode_grant(), .i_mac_tx_discard(1'b0),
+    .i_mac_tx_xing_rst(1'b0),
     .i_ethtxend_tgl(txend_tgl_r),
     .i_mac_speed(mac_speed), .i_link_up(link_up), .i_full_duplex(1'b1),
     .s_axi_awaddr, .s_axi_awvalid, .s_axi_awready, .s_axi_wdata, .s_axi_wstrb, .s_axi_wvalid, .s_axi_wready,

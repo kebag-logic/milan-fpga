@@ -628,6 +628,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire        i_mac_mode_request,  //! synchronized AX7101 clock-change request
   output wire        o_mac_mode_grant,    //! both resets held for the requesting MAC
   input  wire        i_mac_tx_discard,    //! consuming the suffix of a flushed TX frame
+  //! the MAC's input crossing is in reset (its write side, on this clock): it
+  //! releases two clocks after o_mac_reinit falls, and destroys what it takes
+  input  wire        i_mac_tx_xing_rst,
   output wire        o_mac_reinit,     //! link guard | LINK_CTRL[1] -> SoC MAC sys-side reset
   output wire        o_eth_rst,        //! link guard sequenced eth-side CDC reset request
   output wire        o_eth_guard,      //! ETH GUARD (CSR 0x7D8): 1 = CPU eth-disruption levers refused
@@ -9762,17 +9765,19 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! lane from a lower frame's admission until that frame has left; class A
   //! is never gated and class A frames in the MAC never close it
   //! (KL_mac_tx_gate.sv).
-  //!   - Its count resynchronises only on a MAC proven empty: through the
-  //!     link guard's reset (linkg_reinit_w: every episode, automatic or
-  //!     LINK_CTRL[1]'s, holds the sys side and, inside it, the eth side;
-  //!     the crossing into the MAC resets on both sides with it) and a
-  //!     flushed frame's discard. The gate is closed through it and opens
-  //!     on the clock after it.
+  //!   - Its count resynchronises only on a MAC proven empty: while the
+  //!     link guard holds both of the MAC's sides in reset (linkg_reinit_w
+  //!     with linkg_eth_rst_w, inside every episode with the guard on). It
+  //!     is closed through the guard's reset and a flushed frame's discard,
+  //!     counts nothing the MAC's input crossing takes in its own reset (two
+  //!     clocks longer, i_mac_tx_xing_rst), and opens on the clock after
+  //!     that. A reset of the sys side alone (LINK_CTRL[1] with the guard
+  //!     off) keeps the count; see KL_mac_tx_gate.sv for what it leaves.
   //!   - Its timer never opens it. A lower frame that holds it
   //!     MAC_GATE_TO_CYC_C clocks without its end sets lane 6's abort bit at
   //!     A_TXARB_DIAG, and lane 6's lock bit reads 1 while it stays closed:
   //!     gPTP and control wait, class A does not, until the frame's end or
-  //!     the next recovery. The timeout is the longest a lower frame takes
+  //!     the next episode with the guard on. The timeout is the longest a lower frame takes
   //!     to leave: the line time the MAC can owe ahead of it
   //!     (REBOOT_MAC_TX_OCTETS_P) and its own maximum envelope frame (2,020
   //!     octets with preamble, start delimiter and gap, IEEE 802.3-2022
@@ -9791,7 +9796,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int unsigned MAC_GATE_TO_CYC_C =
       int'((longint'(MILAN_CLK_FREQ_HZ) * MAC_GATE_TO_US_C + 999_999) / 1_000_000);
   localparam int unsigned MAC_GATE_CNT_MAX_C = REBOOT_MAC_TX_OCTETS_P / 84 + 2;
+  //! closed through the link guard's reset and a flushed frame's discard
   wire mac_gate_recovery_w = linkg_reinit_w | (GPTP_MII_SWITCH_P & i_mac_tx_discard);
+  //! and the two clocks the MAC's input crossing stays in reset after it,
+  //! which destroys what it takes; its reset rises only under linkg_reinit_w
+  wire mac_gate_drop_w     = mac_gate_recovery_w | i_mac_tx_xing_rst;
+  //! the MAC is empty only while the guard holds both of its sides in reset
+  wire mac_gate_forget_w   = linkg_reinit_w & linkg_eth_rst_w;
   if (MAC_GATE_P) begin : g_mac_gate
     KL_mac_tx_gate #(.TO_CYC_P(MAC_GATE_TO_CYC_C), .CNT_MAX_P(MAC_GATE_CNT_MAX_C)) mac_gate (
       .clk_i           (axis_clk),
@@ -9800,6 +9811,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .mac_took_lo_i   (mac_lo_last_w),
       .mac_txend_tgl_i (i_ethtxend_tgl),
       .recovery_i      (mac_gate_recovery_w),
+      .drop_i          (mac_gate_drop_w),
+      .forget_i        (mac_gate_forget_w),
       .open_o          (mac_gate_open_w),
       .to_evt_o        (mac_gate_to_w),
       .stuck_o         (mac_gate_stuck_w)
