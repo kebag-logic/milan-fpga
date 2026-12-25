@@ -478,6 +478,24 @@ static void acknowledgement_cases() {
   acknowledgement_cases_2();
 }
 
+// B9: a WRITE stream its initiator stops feeding after ten bytes. The
+// backend ends the starved WRITE with err (T_WSTARVE_MS_P); what the memory
+// holds then is all the stream wrote, and the retry writes the whole record.
+static void abandoned_write_stream_case() {                       // real + bfm
+  base();
+  bind(X2);
+  idle(700);                         // flushed; the writer's debounce runs
+  bfm_erase(0x21);
+  bfm_write(0x21, bind_frame(Z2), 10);     // ten bytes, then silence
+  idle_until(bfm_done, 4000);
+  note("accepts_at_starved_end", evlog.mem_accepts);
+  idle(4000);
+  snap("abandoned");
+  bfm_write(0x21, bind_frame(Z2));         // the retry: the whole record
+  idle(4000);
+  snap("end");
+}
+
 static void capture_cases() {
   // B. CAPTURE, ERASE AND FAILED OPERATIONS -------------------------------
   auto erase_fault_case = [](unsigned byte, int kind) {
@@ -561,23 +579,7 @@ static void capture_cases() {
     idle(3000);
     snap("end");
   };
-  cases["B9_abandoned_write_stream"] = [] {                      // real + bfm
-    base();
-    bind(X2);
-    idle(700);                       // flushed; the writer's debounce runs
-    bfm_erase(0x21);
-    bfm_write(0x21, bind_frame(Z2), 10);   // ten bytes, then silence
-    // the backend ends the starved WRITE with err (T_WSTARVE_MS_P), and what
-    // the memory holds then is all the stream writes
-    idle_until(bfm_done, 4000);
-    note("accepts_at_starved_end", evlog.mem_accepts);
-    idle(4000);
-    snap("abandoned");
-    bfm_write(0x21, bind_frame(Z2));       // the retry: the whole record
-    idle(4000);
-    snap("end");
-  };
-
+  cases["B9_abandoned_write_stream"] = abandoned_write_stream_case;
 }
 
 static void hold_cases_1a() {
