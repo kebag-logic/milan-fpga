@@ -51,11 +51,10 @@ commit_all() {  # <work tree> <message>
   "${GIT[@]}" -C "$1" commit -q --allow-empty -m "$2"
 }
 
-base_commit() {  # <tree> <destination>: destination/base, the tree committed with the fixture gate as a file
+base_commit() {  # <tree> <destination>: destination/base, the tree committed with a copy of the fixture gate
   rm -rf "$2"
   mkdir -p "$2/base"
   cp -r "$1/." "$2/base/"
-  rm -f "$2/base/gate"
   cp "$FIXTURES/gate.sh" "$2/base/gate"
   "${GIT[@]}" init -q "$2/base"
   commit_all "$2/base" base
@@ -68,8 +67,8 @@ move_checkouts() {  # <case dir> <destination>
   base_commit "$1/base" "$2"
   (cd "$2/head" && git ls-files -z | grep -zvx gate | xargs -0 -r rm -f)
   (cd "$1/head" && tar --exclude=./mutant --exclude=./gate -cf - .) | tar -C "$2/head" -xf -
-  # A head that changes the gate, as a move may, holds its own; every other links to the fixture gate.
-  if [ ! -L "$1/head/gate" ]; then cp "$1/head/gate" "$2/head/gate"; fi
+  # A head that changes the gate, as a move may, holds its own; every other keeps the base's copy.
+  if [ -f "$1/head/gate" ]; then cp "$1/head/gate" "$2/head/gate"; fi
   commit_all "$2/head" head
   if [ -d "$1/late" ]; then cp -r "$1/late/." "$2/base/"; cp -r "$1/late/." "$2/head/"; fi
   if [ -d "$1/outside" ]; then

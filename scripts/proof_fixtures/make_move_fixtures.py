@@ -7,7 +7,7 @@
 
 The directory must hold nothing but gate.sh (the fixture gate, written by hand), so a case removed from
 the modules cannot survive in the tree. scripts/move_proof_selftest.sh writes every case into a scratch
-directory and fails when it differs from the committed tree in a byte, a link or a file type.
+directory and fails when it differs from the committed tree in a byte, a file type or a mode.
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ without one is a change that keeps the design), head/mutant/c.sv is the control 
 holds files the self-test puts into both checkouts after their commits, as files git does not track, outside/ \
 holds a repository beside the two checkouts, and expect holds the exit status, a text the output must contain \
 and extra options. gate.sh stands in for \
-syn/yosys/run.sh; each checkout links to it as gate, except a head that changes the gate as a move may, which \
-holds its own copy. \
+syn/yosys/run.sh: the self-test copies it into both checkouts as gate, except into a head that holds a gate of \
+its own, because its move changes the gate as a move may. No case holds a symbolic link. \
 scripts/move_proof_selftest.sh runs every case.
 
 Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules \
@@ -70,14 +70,13 @@ def write_file(path: Path, text: str) -> None:
 
 
 def write_checkout(root: Path, files: dict[str, str], raw: bool) -> None:
-    """One side of a case: its rtl/ files and the link to the fixture gate."""
+    """One side of a case: its rtl/ files."""
     for name, text in files.items():
         # Every source but the child keeps the tree's convention, `default_nettype none first and wire last,
         # unless the case is a reviewer's, written as given. A header (.svh) is written as it is.
         if name.endswith(".sv") and name not in CHILD_FILES and not raw:
             text = NONE + text + WIRE
         write_file(root / "rtl" / name, text)
-    (root / "gate").symlink_to(Path("..") / ".." / HAND_WRITTEN)
 
 
 def expect_text(case: Case) -> str:
@@ -101,7 +100,6 @@ def write_case(directory: Path, case: Case) -> None:
         write_file(directory / "head" / "mutant" / "c.sv", case.mutant)
     if case.head_gate is not None:
         gate = directory / "head" / "gate"
-        gate.unlink()
         write_file(gate, case.head_gate)
         gate.chmod(0o755)
     write_file(directory / "expect", expect_text(case))
