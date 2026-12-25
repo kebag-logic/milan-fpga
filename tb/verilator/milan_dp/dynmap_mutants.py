@@ -59,17 +59,19 @@ one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
 
-Ten more, last, run on the drain leg (#1154), whose fabric clock gives the
+Twelve more, last, run on the drain leg (#1154), whose fabric clock gives the
 writer's, the processor's and the backend's milliseconds one length. Five
 plant in the backend: its starved-write bound (T_WSTARVE_MS_P) removed, so a
 write the map writer abandons before its last byte holds the device face;
 the bound running while the memory owes a beat; the starved write ended with
 done, closing its half record; the err closing the record; and the input map
-record's whole-record WRITE leaving it open. Two plant in KL_pp_shadow: a
-second done, or none, for the processor's commands on a name record. Three
-plant in the datapath, on the write the memory never answers: the alarm a
-pulse, the wait for a grant 1,400 ms, and the back-off 900 ms. Each is
-caught by its own [DRAIN] check.
+record's whole-record WRITE leaving it open. Three plant in KL_pp_shadow: a
+second done, or none, for the processor's commands on a name record, and its
+request withdrawn in a drain before its grant. Four plant in the datapath:
+on the write the memory never answers, the alarm a pulse, the wait for a
+grant 1,400 ms and the back-off 900 ms; and the map writer's request
+withdrawn 20 ms into its wait for the grant. Each is caught by its own
+[DRAIN] check.
 
 A seam row is caught only when the leg fails EXACTLY the checks its failure
 list holds (dynmap_seam_failures.py, or dynmap_seam_writer_failures.py for a
@@ -523,13 +525,13 @@ DRAIN_ROWS = [
      "[DRAIN] the memory never answers: the backend gave no terminal", "backend"),
     ("drain", "a starved write ends with done, closing its half record",
      [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("S_ERR", "S_FIN"))],
-     "[DRAIN] the starved write ends: the record stayed open on every clock from the err to the "
-     "second attempt's done", "backend"),
+     "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
+     "the second attempt's done", "backend"),
     ("drain", "a starved write's err closes its record, so a capture could copy the half record",
      [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
        "  assign rec_close_w = (done_r || err_r) & was_write_r & op_mut_r & op_full_r;\n")],
-     "[DRAIN] the starved write ends: the record stayed open on every clock from the err to the "
-     "second attempt's done", "backend"),
+     "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
+     "the second attempt's done", "backend"),
     ("drain", "the input map record's whole-record WRITE leaves it open",
      [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
        "  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r & (op_region_r != 8'h60);\n")],
@@ -557,6 +559,26 @@ DRAIN_ROWS = [
      [("            if (amr_mscnt_r == 10'd500) amr_st_r <= AS_WLAT;\n",
        "            if (amr_mscnt_r == 10'd900) amr_st_r <= AS_WLAT;\n")],
      "[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms"),
+    ("drain", "the map writer withdraws its request 20 ms into its wait for the grant",
+     [("        AS_WREQ: begin\n          if (mrec_gnt_w) begin\n",
+       "        AS_WREQ: begin\n          if (amr_wd_r == 11'd20) amr_req_r <= 1'b0;\n"
+       "          if (mrec_gnt_w) begin\n")],
+     ("[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, "
+      "each a request never granted and ended by its expiry on the deadline clock of its own request",
+      "[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one "
+      "request stood on every clock from its rise to its grant, with no failure")),
+    ("drain", "in a drain the processor's request reaches the face for 1,023 clocks, then not until the "
+     "drain falls",
+     [("  logic        pp_dev_req_w, pp_dev_gnt_w, pp_dev_wvalid_w, pp_dev_wready_w;\n",
+       "  logic        pp_dev_req_w, pp_dev_gnt_w, pp_dev_wvalid_w, pp_dev_wready_w;\n"
+       "  logic        pp_dev_req_raw_w;\n  logic [9:0]  pp_req_seen_r;\n"
+       "  always_ff @(posedge clk_i)\n"
+       "    if (!rst_n || !da_drain_r) pp_req_seen_r <= '0;\n"
+       "    else if (pp_dev_req_raw_w && !(&pp_req_seen_r)) pp_req_seen_r <= pp_req_seen_r + 1'b1;\n"
+       "  assign pp_dev_req_w = pp_dev_req_raw_w && !(da_drain_r && (&pp_req_seen_r));\n"),
+      ("      .nvm_dev_req_o       (pp_dev_req_w),\n", "      .nvm_dev_req_o       (pp_dev_req_raw_w),\n")],
+     "[DRAIN] the starved write ends: the processor's name request stood on every clock from its first "
+     "ask in the drain to its grant", "shadow"),
 ]
 #: the drain rows come after the seam rows, so every earlier row keeps its number
 MUTATIONS += DRAIN_ROWS

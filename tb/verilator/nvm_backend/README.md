@@ -112,8 +112,8 @@ unreachable on every cycle of the stale test, not at sample points.
 
 An initiator that abandons a WRITE mid-record sends no more bytes: the map
 writer when its 1,000 ms bound expires, and the processor port's own abandon.
-Once the memory has answered the last byte, the backend owes nothing and waits
-only for the next one. `T_WSTARVE_MS_P` bounds that wait: after it, the backend
+Once the memory has answered the last byte, it owes the backend nothing, and
+the backend waits only for the next byte. `T_WSTARVE_MS_P` bounds that wait: after it, the backend
 ends the write with err, its own terminal, which both initiators already take.
 This suite builds with the bound at 5 ms (50 clocks), set once in the
 `Makefile` for the module and the harness.

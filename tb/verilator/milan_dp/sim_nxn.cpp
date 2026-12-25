@@ -6625,7 +6625,8 @@ class NxnDatapathHarness {
     //! watch is armed. Each failure (an edge into the back-off) with whether
     //! it aborted, each relatch (an edge into WLAT), each request raised
     //! with the deadline clock of its wait for the grant, which restarts on
-    //! the request's edge as on a byte's accept, and the first edges that
+    //! the request's edge as on a byte's accept, each request's fall (the
+    //! face's contract holds a request up to its grant), and the first edges that
     //! raised the alarm and cleared the record's dirty bit: each at the
     //! clock whose edge made it, the watch reading one clock on. Each grant
     //! at the clock it is offered on
@@ -6640,6 +6641,7 @@ class NxnDatapathHarness {
         std::vector<long> relatches;
         std::vector<long> requests;
         std::vector<long> request_d;
+        std::vector<long> request_ends;
         std::vector<long> grants;
         long alarm_rose = -1;
         long dirty_fell = -1;
@@ -6666,6 +6668,7 @@ class NxnDatapathHarness {
             a.aborted.push_back(dut->rootp->milan_datapath__DOT__amr_abort_r);
         }
         if (now == AmrSt::kWlat && a.was != AmrSt::kWlat) a.relatches.push_back(edge);
+        if (!req && a.req) a.request_ends.push_back(edge);
         if (req && !a.req) {
             a.requests.push_back(edge);
             a.request_d.push_back(maprec_deadline_of(edge, a.phase));
@@ -6854,13 +6857,14 @@ class NxnDatapathHarness {
             const long f = a.fails[i];
             const long rl = maprec_first_after(f, {&a.relatches});
             const long rq = maprec_first_after(f, {&a.requests});
+            const long rf = maprec_first_after(f, {&a.request_ends});
             const long gn = maprec_first_after(f, {&a.grants});
             const auto it = std::upper_bound(a.requests.begin(), a.requests.end(), f);
             const long d = it == a.requests.end() ? -1 : a.request_d[it - a.requests.begin()];
-            printf("  [i]      %s: failure %zu (abort %d); then relatch %s, request %s, grant %s clocks "
-                   "after it, the request's deadline clock %s\n", tag, i + 1, a.aborted[i] ? 1 : 0,
-                   maprec_after(rl, f).c_str(), maprec_after(rq, f).c_str(), maprec_after(gn, f).c_str(),
-                   maprec_after(d, f).c_str());
+            printf("  [i]      %s: failure %zu (abort %d); then relatch %s, request %s, its fall %s, grant %s "
+                   "clocks after it, the request's deadline clock %s\n", tag, i + 1, a.aborted[i] ? 1 : 0,
+                   maprec_after(rl, f).c_str(), maprec_after(rq, f).c_str(), maprec_after(rf, f).c_str(),
+                   maprec_after(gn, f).c_str(), maprec_after(d, f).c_str());
         }
         printf("  [i]      %s: the alarm rose and the record's dirty bit fell on the edges %s and %s "
                "clocks after the last failure\n", tag, maprec_after(a.alarm_rose, a.fails.back()).c_str(),
@@ -6884,13 +6888,16 @@ class NxnDatapathHarness {
                                       && !w.alarm), 1);
     }
 
-    //! case 19's two attempts after D: each a request with no grant, ended
-    //! by its expiry on the deadline clock of its own request, and the
-    //! third failure the give-up, the record dirty and no alarm to its edge
+    //! case 19's two attempts after D: each a request with no grant, up
+    //! until its expiry and ended by it, both on the deadline clock of its
+    //! own request; a request withdrawn early could not take a face freed
+    //! meanwhile, though the writer waits on
     static bool maprec_ungranted_retries(const MaprecAttempts& a) {
-        if (a.fails.size() != 3 || a.requests.size() != 2 || !a.grants.empty()) return false;
+        if (a.fails.size() != 3 || a.requests.size() != 2 || a.request_ends.size() != 2
+            || !a.grants.empty()) return false;
         for (size_t i = 0; i < 2; i++) {
-            if (a.requests[i] <= a.fails[i] || a.fails[i + 1] != a.request_d[i] || !a.aborted[i + 1])
+            if (a.requests[i] <= a.fails[i] || a.request_ends[i] != a.request_d[i]
+                || a.fails[i + 1] != a.request_d[i] || !a.aborted[i + 1])
                 return false;
         }
         return true;
@@ -7603,9 +7610,10 @@ class NxnDatapathHarness {
     static constexpr long kEdgeSlack = 3;
 
     //! what the watch sees on every clock while it is armed: the drain's
-    //! level, the backend's terminals, record 0x60's open bit from the first
-    //! err to the map writer's done and after it, the processor's asks in
-    //! the drain, its grants and what reaches it, its port's own op errs
+    //! level, the backend's terminals, record 0x60's open bit from the
+    //! drain's rise to the map writer's done and after it, the processor's
+    //! asks in the drain and whether its request stood from its first ask
+    //! there to its grant, its grants and what reaches it, its port's own op errs
     //! (its DEADLINE among them) and dones, and the map writer's grants and
     //! dones, each at its clock, and the clocks the alarm rose and fell
     struct MaprecDrainWatch {
@@ -7614,10 +7622,12 @@ class NxnDatapathHarness {
         long drain_fell_at = -1;
         std::vector<long> be_errs;
         long be_dones = 0;
-        long open_lost_at = -1;     //! the first clock from the first err to the done it read closed
+        long open_lost_at = -1;     //! the first clock from the drain's rise to the done it read closed
         long closed_at = -1;        //! the first clock after the done it read closed
         long engine_errs = 0;
         long pp_asks_in_drain = 0;  //! clocks the processor asked for the face in the drain
+        long pp_asked_at = -1;      //! the first clock it asked in the drain
+        long pp_unasked_at = -1;    //! the first clock after that it did not ask, before a grant
         std::vector<long> pp_grants;
         long pp_errs = 0;
         std::vector<long> pp_dones;
@@ -7655,11 +7665,17 @@ class NxnDatapathHarness {
         if (!alarm && w.alarm_at >= 0 && w.alarm_fell_at < 0) w.alarm_fell_at = nm_cycle;
     }
 
-    //! the processor's side of the face: its asks in the drain, its grants,
+    //! the processor's side of the face: its asks in the drain, the first
+    //! clock after its first ask there that it did not ask before a grant
+    //! (the face's contract holds a request up to its grant), its grants,
     //! the dones and errs that reach it, and its port's own op terminals
     void maprec_drain_watch_pp(MaprecDrainWatch* w, bool drain) {
         const auto* t = dut->rootp;
-        if (drain && t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_req_w) w->pp_asks_in_drain++;
+        const bool req = t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_req_w;
+        if (drain && req) w->pp_asks_in_drain++;
+        if (drain && req && w->pp_asked_at < 0) w->pp_asked_at = nm_cycle;
+        if (w->pp_asked_at >= 0 && !req && w->pp_grants.empty() && w->pp_unasked_at < 0)
+            w->pp_unasked_at = nm_cycle;
         if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_gnt_w) w->pp_grants.push_back(nm_cycle);
         if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_err_w) w->pp_errs++;
         if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_done_w) w->pp_dones.push_back(nm_cycle);
@@ -7668,12 +7684,13 @@ class NxnDatapathHarness {
             w->port_dones.push_back(nm_cycle);
     }
 
-    //! record 0x60's open bit once the first err has shown. The bit is a
-    //! register, so a terminal's close shows on the clock after it: through
-    //! the map writer's done's own clock the bit must read open, and the
-    //! first clock after it that reads closed is the close
+    //! record 0x60's open bit once the drain has risen, so a terminal other
+    //! than the err is seen too. The bit is a register, so a terminal's
+    //! close shows on the clock after it: through the map writer's done's
+    //! own clock the bit must read open, and the first clock after it that
+    //! reads closed is the close
     void maprec_drain_watch_open(MaprecDrainWatch* w) {
-        if (w->be_errs.empty()) return;
+        if (w->drain_rose_at < 0) return;
         const bool open = maprec_record_open(0x60);
         if (w->done_at < 0 || w->done_at == nm_cycle) {
             if (!open && w->open_lost_at < 0) w->open_lost_at = nm_cycle;
@@ -7828,7 +7845,7 @@ class NxnDatapathHarness {
                                       && w.drain_fell_at <= err_at + kEdgeSlack), 1);
         ck((p + "the err reached neither the map writer nor the processor").c_str(),
            static_cast<unsigned long>(w.engine_errs + w.pp_errs), 0);
-        ck((p + "the record stayed open on every clock from the err to the second attempt's done").c_str(),
+        ck((p + "the record stayed open on every clock from the drain's rise to the second attempt's done").c_str(),
            static_cast<unsigned long>(err_at >= 0 && w.done_at > err_at && w.open_lost_at < 0), 1);
         ck((p + "the second attempt's done closed the record").c_str(),
            static_cast<unsigned long>(w.done_at >= 0 && w.closed_at > w.done_at
@@ -7851,18 +7868,19 @@ class NxnDatapathHarness {
                "backend err(s) %zu, the first %ld clocks after the answer; drain from %s to %s "
                "after the expiry; record open to the done %d, closed %s clocks after it; grants %zu, "
                "dones %ld; the processor asked %ld clocks in the drain, grants %zu, dones in the drain "
-               "%ld, after it %ld, unanswered grants %ld, extra dones %ld, errs %ld; port op dones %zu, "
-               "errs %ld; alarm %s\n", p.c_str(), maprec_after(d.expired_at, d.dl.d).c_str(),
+               "%ld, after it %ld, unanswered grants %ld, extra dones %ld, errs %ld; its request stood to "
+               "its grant %d; port op dones %zu, errs %ld; alarm %s\n", p.c_str(), maprec_after(d.expired_at, d.dl.d).c_str(),
                maprec_after(d.answered_at, d.expired_at).c_str(), w.be_errs.size(), waited,
                maprec_after(w.drain_rose_at, d.expired_at).c_str(), maprec_after(fell, d.expired_at).c_str(),
                w.open_lost_at < 0 ? 1 : 0, maprec_after(w.closed_at, w.done_at).c_str(), w.grants.size(),
                w.dones, w.pp_asks_in_drain, w.pp_grants.size(), maprec_count_in(w.pp_dones, w.drain_rose_at, fell),
                maprec_count_in(w.pp_dones, fell, nm_cycle + 1), pair.missing, pair.extra, w.pp_errs,
-               w.port_dones.size(), w.port_errs, maprec_after(w.alarm_at, d.expired_at).c_str());
+               w.pp_unasked_at < 0 ? 1 : 0, w.port_dones.size(), w.port_errs, maprec_after(w.alarm_at, d.expired_at).c_str());
     }
 
     //! the processor's name commit beside the drain: its request waits at
-    //! the face while the drain is up, then the name's ERASE and WRITE are
+    //! the face while the drain is up, standing from its first ask there to
+    //! its grant, then the name's ERASE and WRITE are
     //! each granted and answered by one done, and its port finishes the
     //! commit once. A missing done and a doubled one are refused apart
     void maprec_grade_name_commit(const std::string& p, const MaprecDrainWatch& w) {
@@ -7873,6 +7891,10 @@ class NxnDatapathHarness {
            static_cast<unsigned long>(fell >= 0 && w.pp_asks_in_drain > 0
                                       && maprec_count_in(w.pp_grants, w.drain_rose_at, fell) == 0
                                       && maprec_count_in(w.pp_dones, w.drain_rose_at, fell) == 0), 1);
+        ck((p + "the processor's name request stood on every clock from its first ask in the drain to its "
+            "grant").c_str(),
+           static_cast<unsigned long>(w.pp_asked_at >= 0 && !w.pp_grants.empty()
+                                      && w.pp_grants[0] > w.pp_asked_at && w.pp_unasked_at < 0), 1);
         ck((p + "after the drain the processor was granted the name's ERASE and WRITE, and its port "
             "finished the commit once, with no err at its device face or its port").c_str(),
            static_cast<unsigned long>(fell >= 0 && w.pp_grants.size() == 2 && w.pp_grants[0] >= fell
@@ -7889,11 +7911,13 @@ class NxnDatapathHarness {
     //! memory withholds its answer to the WRITE's second-last byte past the
     //! port's 1,000 ms DEADLINE, which abandons the write, then answers
     //! `release_ms` after it. A REMOVE on the DEADLINE has the map writer
-    //! ask for the face meanwhile. The memory then owes the backend nothing,
-    //! and the backend ends the abandoned write with one err, more than
-    //! T_WSTARVE_MS_P after the answer and within the millisecond after.
-    //! The port's retry and the map writer's write are each served once,
-    //! both records whole and closed, and no alarm
+    //! ask for the face meanwhile, the attempts watch armed from it. The
+    //! memory then owes the backend nothing, and the backend ends the
+    //! abandoned write with one err, more than T_WSTARVE_MS_P after the
+    //! answer and within the millisecond after. The port's retry and the
+    //! map writer's write are each served once, the writer's one request up
+    //! on every clock from its rise to its grant with no failure, both
+    //! records whole and closed, and no alarm
     struct MaprecPortRun {
         bool framed = false;
         long name_status = -1;
@@ -7943,6 +7967,7 @@ class NxnDatapathHarness {
         nm_whold_addr = 0xFFFFFFFFu;
         if (run.held_at < 0 || !maprec_clock_until([&] { return w.port_errs == 1; }, 1200 * kMapMs)) return run;
         run.deadline_at = nm_cycle;
+        maprec_attempts_arm(1u << maprec_input_rec(x).bit);
         run.remove_status = maprec_edit(0x002D, 0x000E, maprec_aim_mapping());
         while (nm_cycle < run.deadline_at + release_ms * kMapMs) step();
         nm_wwait = 0;
@@ -7951,12 +7976,30 @@ class NxnDatapathHarness {
         return run;
     }
 
+    //! one request, up from its rise to its first grant, and no failure
+    static bool maprec_request_stood(const MaprecAttempts& a) {
+        return a.fails.empty() && a.requests.size() == 1 && !a.grants.empty() && a.grants[0] > a.requests[0]
+               && (a.request_ends.empty() || a.request_ends[0] >= a.grants[0]);
+    }
+
+    //! the map writer's request, its fall and its grant, counted from `from`
+    void maprec_print_writer_wait(const std::string& p, const MaprecAttempts& a, long from) {
+        const long rq = a.requests.empty() ? -1 : a.requests[0];
+        const long rf = a.request_ends.empty() ? -1 : a.request_ends[0];
+        const long gn = a.grants.empty() ? -1 : a.grants[0];
+        printf("  [i]    %sthe map writer's request %s, its fall %s, its grant %s clocks after the DEADLINE; "
+               "requests %zu, failures %zu\n", p.c_str(), maprec_after(rq, from).c_str(),
+               maprec_after(rf, from).c_str(), maprec_after(gn, from).c_str(), a.requests.size(), a.fails.size());
+    }
+
     void maprec_drain_port_section(const MaprecCtx& x, long release_ms) {
         const std::string p = "[DRAIN] the port abandons its write, answered " + std::to_string(release_ms)
                               + " ms after its DEADLINE: ";
         const MaprecPortRun run = maprec_port_hold(x, release_ms);
         maprec_drain_watch.armed = false;
+        maprec_attempts.armed = false;
         const MaprecDrainWatch& w = maprec_drain_watch;
+        const MaprecAttempts& a = maprec_attempts;
         const long err_at = w.be_errs.empty() ? -1 : w.be_errs[0];
         const long waited = (err_at < 0 || run.answered_at < 0) ? -1 : err_at - run.answered_at;
         printf("  [i]    %sheld %s clocks before the DEADLINE; backend errs %zu, the first %ld clocks after "
@@ -7965,6 +8008,7 @@ class NxnDatapathHarness {
                w.be_errs.size(), waited, w.port_errs, w.port_dones.size(),
                maprec_after(w.port_dones.empty() ? -1 : w.port_dones[0], run.answered_at).c_str(),
                w.grants.size(), w.dones, w.engine_errs, maprec_after(w.alarm_at, run.answered_at).c_str());
+        maprec_print_writer_wait(p, a, run.deadline_at);
         ck((p + "SET_NAME and the REMOVE SUCCESS, the window framed (premise)").c_str(),
            static_cast<unsigned long>(run.name_status == 0 && run.remove_status == 0 && run.framed), 1);
         ck((p + "the memory withheld the name's second-last byte and the port abandoned the write on "
@@ -7978,6 +8022,8 @@ class NxnDatapathHarness {
             "writer's write was granted once and done, no alarm").c_str(),
            static_cast<unsigned long>(w.port_errs == 1 && w.port_dones.size() == 1 && w.engine_errs == 0
                                       && w.grants.size() == 1 && w.dones == 1 && w.alarm_at < 0), 1);
+        ck((p + "the map writer's one request stood on every clock from its rise to its grant, with no "
+            "failure").c_str(), static_cast<unsigned long>(maprec_request_stood(a)), 1);
         ck((p + "both records whole and closed").c_str(),
            static_cast<unsigned long>(nmem == run.want && !maprec_record_open(0x80)
                                       && !maprec_record_open(0x60)), 1);

@@ -158,7 +158,7 @@ module KL_nvm_backend #(
     //! shows are its bus model's own pace, which drives the face in place
     //! of the port in two cases. The bound is in whole milliseconds of the
     //! tick below, so it is exact only when CLK_HZ_P is a whole number of
-    //! kHz, as both shipped clocks are; otherwise the tick runs fast.
+    //! kHz, as the shipped 50 MHz is; otherwise the tick runs fast.
     parameter int unsigned T_WSTARVE_MS_P = 50,
     //! width of the capture identity an acknowledgement quotes
     parameter int unsigned CAP_ID_W_P     = 16
