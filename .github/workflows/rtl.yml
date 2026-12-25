@@ -517,35 +517,39 @@ jobs:
         run: |
           sudo tar -C /opt -xzf "$RUNNER_TEMP/yosys-tool/yosys.tar.gz"
         id: ci_step_11
-      - name: Resolve exact package downloads 9
-        id: ci_packages_9
+      - name: Check the pinned Yosys tree
         run: |
-          python3 scripts/ci_install_cache.py --packages libjemalloc2 --recipe 059a32a5bea6f851e8deff0d497a3b47323f7053ddee7c9139d4be8525e29d87 --directory "$RUNNER_TEMP/ci_packages_9" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 9
+          python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51
+        id: ci_step_12
+      - name: Resolve exact package downloads 10
+        id: ci_packages_10
+        run: |
+          python3 scripts/ci_install_cache.py --packages libjemalloc2 --recipe 059a32a5bea6f851e8deff0d497a3b47323f7053ddee7c9139d4be8525e29d87 --directory "$RUNNER_TEMP/ci_packages_10" --output "$GITHUB_OUTPUT"
+      - name: Cache exact package downloads 10
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ci_packages_9
-          key: ${{ runner.os }}-${{ steps.ci_packages_9.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+          path: ${{ runner.temp }}/ci_packages_10
+          key: ${{ runner.os }}-${{ steps.ci_packages_10.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}
-        id: ci_step_13
+        id: ci_step_14
       - name: Install the pinned Yosys and prove the version
         run: |
           set -euo pipefail
           : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_9" install -y --no-install-recommends libjemalloc2
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_10" install -y --no-install-recommends libjemalloc2
           sudo ln -sf /opt/yosys/bin/yosys /opt/yosys/bin/yosys-abc /usr/local/bin/
           test -x /opt/yosys/bin/yosys-abc
           echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
           yosys -V
           yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
-        id: ci_step_14
+        id: ci_step_15
       - name: Cache verified sv2v archive
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}-${{ runner.os }}
-        id: ci_step_15
+        id: ci_step_16
       - name: Install sv2v for the netlist-level suite owner
         run: |
           set -euo pipefail
@@ -560,12 +564,12 @@ jobs:
           sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
             /usr/local/bin/sv2v
           sv2v --version
-        id: ci_step_16
+        id: ci_step_17
       - name: Run this exhaustive suite shard
         run: |
           scripts/run_all_suites.sh "$RUNNER_TEMP/suite-logs" \
             --ci-pieces --no-preflight --shard "3/28"
-        id: ci_step_17
+        id: ci_step_18
       - name: Upload this shard's suite logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -574,7 +578,7 @@ jobs:
           path: ${{ runner.temp }}/suite-logs
           if-no-files-found: error
           retention-days: 3
-        id: ci_step_18
+        id: ci_step_19
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -943,35 +947,39 @@ jobs:
         run: |
           sudo tar -C /opt -xzf "$RUNNER_TEMP/yosys-tool/yosys.tar.gz"
         id: ci_step_5
-      - name: Resolve exact package downloads 5
-        id: ci_packages_5
+      - name: Check the pinned Yosys tree
         run: |
-          python3 scripts/ci_install_cache.py --packages libjemalloc2 --recipe 059a32a5bea6f851e8deff0d497a3b47323f7053ddee7c9139d4be8525e29d87 --directory "$RUNNER_TEMP/ci_packages_5" --output "$GITHUB_OUTPUT"
-      - name: Cache exact package downloads 5
+          python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51
+        id: ci_step_6
+      - name: Resolve exact package downloads 6
+        id: ci_packages_6
+        run: |
+          python3 scripts/ci_install_cache.py --packages libjemalloc2 --recipe 059a32a5bea6f851e8deff0d497a3b47323f7053ddee7c9139d4be8525e29d87 --directory "$RUNNER_TEMP/ci_packages_6" --output "$GITHUB_OUTPUT"
+      - name: Cache exact package downloads 6
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ci_packages_5
-          key: ${{ runner.os }}-${{ steps.ci_packages_5.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+          path: ${{ runner.temp }}/ci_packages_6
+          key: ${{ runner.os }}-${{ steps.ci_packages_6.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}
-        id: ci_step_7
+        id: ci_step_8
       - name: Install the pinned Yosys and prove the version
         run: |
           set -euo pipefail
           : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_5" install -y --no-install-recommends libjemalloc2
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_6" install -y --no-install-recommends libjemalloc2
           sudo ln -sf /opt/yosys/bin/yosys /opt/yosys/bin/yosys-abc /usr/local/bin/
           test -x /opt/yosys/bin/yosys-abc
           echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
           yosys -V
           yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
-        id: ci_step_8
+        id: ci_step_9
       - name: Cache verified sv2v archive
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}-${{ runner.os }}
-        id: ci_step_9
+        id: ci_step_10
       - name: Install the pinned sv2v release
         run: |
           set -euo pipefail
@@ -986,20 +994,20 @@ jobs:
           sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
             /usr/local/bin/sv2v
           sv2v --version
-        id: ci_step_10
+        id: ci_step_11
       - name: Restore the portability result cache seeded from dev
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/yosys-result-cache
           key: yosys-results-${{ env.YOSYS_VERSION }}-shard${{ matrix.shard }}-${{ github.sha }}
           restore-keys: yosys-results-${{ env.YOSYS_VERSION }}-shard${{ matrix.shard }}-
-        id: ci_step_11
+        id: ci_step_12
       - name: Run this weighted portability shard
         run: |
           syn/yosys/run.sh --shard "${{ matrix.shard }}/${{ matrix.total }}" \
             --results "$RUNNER_TEMP/yosys-results" \
             --cache "$RUNNER_TEMP/yosys-result-cache"
-        id: ci_step_12
+        id: ci_step_13
       - name: Upload per-top and structural evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -1008,7 +1016,7 @@ jobs:
           path: ${{ runner.temp }}/yosys-results
           if-no-files-found: error
           retention-days: 3
-        id: ci_step_13
+        id: ci_step_14
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1187,10 +1195,14 @@ jobs:
           # runner-owned so the cache action's save and restore are symmetric
           sudo chown -R "$(id -u):$(id -g)" /opt/yosys
         id: ci_step_5
+      - name: Check the pinned Yosys tree
+        run: |
+          python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51
+        id: ci_step_6
       - name: Package the pinned Yosys build
         run: |
           tar -C /opt -czf "$RUNNER_TEMP/yosys.tar.gz" yosys
-        id: ci_step_6
+        id: ci_step_7
       - name: Upload the pinned Yosys build
         uses: actions/upload-artifact@v4
         with:
@@ -1198,7 +1210,7 @@ jobs:
           path: ${{ runner.temp }}/yosys.tar.gz
           if-no-files-found: error
           retention-days: 3
-        id: ci_step_7
+        id: ci_step_8
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}

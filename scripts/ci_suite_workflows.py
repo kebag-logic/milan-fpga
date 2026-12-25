@@ -21,6 +21,7 @@ YOSYS_BUILD = "Build Yosys from source on cache miss"
 YOSYS_CACHE = "Cache the pinned Yosys build"
 NETLIST_CACHE = YOSYS_CACHE + " for the netlist-level suite owner"
 YOSYS_INSTALL = "Install the pinned Yosys and prove the version"
+YOSYS_UNPACK = "Restore the pinned Yosys build"
 #: The one workflow variable that only the workers' tsn-gen step reads. It moves to their job, so the tool job
 #: runs under the environment of rtl-fast's, and the two share one cache key with every variable still in it.
 WORKER_VARIABLE = "TSN_GEN_REV"
@@ -150,20 +151,21 @@ def package_tool() -> list[dict]:
                       "if-no-files-found": "error", "retention-days": 3}}]
 
 
-def take_tool(worker: dict) -> None:
-    """Unpack the tool job's tree before the worker's version proof, and wait for that job."""
+def take_tool(worker: dict, check: dict) -> None:
+    """Unpack and check the tool job's tree before the worker's version proof, and wait for that job."""
     worker["needs"] = ["full-ci-gate", "yosys-tool"]
     position = next(index for index, step in enumerate(worker["steps"]) if step.get("name") == YOSYS_INSTALL)
     worker["steps"][position:position] = [
         {"name": "Download the pinned Yosys build", "uses": "actions/download-artifact@v4",
          "with": {"name": "pinned-yosys-${{ github.sha }}", "path": "${{ runner.temp }}/yosys-tool"}},
-        {"name": "Restore the pinned Yosys build",
-         "run": 'sudo tar -C /opt -xzf "$RUNNER_TEMP/yosys-tool/yosys.tar.gz"\n'}]
+        {"name": YOSYS_UNPACK,
+         "run": 'sudo tar -C /opt -xzf "$RUNNER_TEMP/yosys-tool/yosys.tar.gz"\n'},
+        copy.deepcopy(check)]
 
 
 def separate_yosys_build(source: dict) -> None:
     """Build the unchanged pinned tool once before the timed synthesis workers."""
-    from ci_gate_workflows import fast_tool_key
+    from ci_gate_workflows import fast_tool_key, tool_check
     worker = source["jobs"]["yosys-shards"]
     build_names = {YOSYS_CACHE, YOSYS_BUILD}
     build_steps = [copy.deepcopy(step) for step in worker["steps"] if step.get("name") in build_names]
@@ -173,9 +175,9 @@ def separate_yosys_build(source: dict) -> None:
     source["jobs"]["yosys-tool"] = {
         "name": "Prepare pinned Yosys", "runs-on": worker["runs-on"], "timeout-minutes": 29,
         "needs": "full-ci-gate", "if": worker["if"],
-        "steps": [{"uses": "actions/checkout@v4"}, *build_steps, *package_tool()]}
+        "steps": [{"uses": "actions/checkout@v4"}, *build_steps, tool_check(build_steps[1]), *package_tool()]}
     worker["steps"] = [step for step in worker["steps"] if step.get("name") not in build_names]
-    take_tool(worker)
+    take_tool(worker, tool_check(build_steps[1]))
 
 
 def step_shard(step: dict) -> int | None:
@@ -204,6 +206,7 @@ def separate_netlist_shard(source: dict) -> None:
     The steps that name one worker stay only where that worker runs, so no matrix leg can build Yosys. It is a
     plain job, not a matrix of one: GitHub reports a skipped matrix by its unexpanded name, and two matrices
     under one name template could not be told apart."""
+    from ci_gate_workflows import tool_check
     worker, synthesis = source["jobs"][WORKERS], source["jobs"]["yosys-shards"]
     own = [step for step in worker["steps"] if step_shard(step) == NETLIST_SHARD]
     built = [step for step in own if step.get("name") in (NETLIST_CACHE, YOSYS_BUILD)]
@@ -220,7 +223,7 @@ def separate_netlist_shard(source: dict) -> None:
         NETLIST_SHARD, matrix["total"][0])
     if "matrix." in str(netlist):
         raise ValueError(NETLIST_JOB + ": reads a matrix it does not have")
-    take_tool(netlist)
+    take_tool(netlist, tool_check(built[1]))
     matrix["shard"].remove(NETLIST_SHARD)
     worker["steps"] = [step for step in worker["steps"] if step not in own]
     worker["env"] = {WORKER_VARIABLE: source["env"].pop(WORKER_VARIABLE)}

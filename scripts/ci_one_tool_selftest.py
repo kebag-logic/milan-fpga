@@ -16,13 +16,16 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 
 from collections.abc import Callable
+from pathlib import Path
 from unittest.mock import patch
 
 import ci_suite_workflows
 
 from ci_gate_workflows import FAST_TOOL_JOB, ROOT, TEMPLATES, TOOL_WORKFLOWS, YOSYS_BUILD_STEPS
+from ci_gate_workflows import FAST_TOOL_RESTORE, TOOL_CHECK, tool_check
 from ci_gate_workflows import gate_graph, generate, load_template, require_one_tool_key, tool_key
 from ci_suite_workflows import NETLIST_CACHE, NETLIST_JOB, NETLIST_SHARD, WORKER_VARIABLE, WORKERS
 from ci_suite_workflows import package_tool, settled
@@ -30,14 +33,14 @@ from ci_suite_workflows import package_tool, settled
 SOURCE_COMMIT = "86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51"
 UNION_STEP = "Require every case union to succeed"
 #: What the netlist worker runs in place of the template's cache and build steps.
-UNPACK = ["Download the pinned Yosys build", "Restore the pinned Yosys build"]
+UNPACK = ["Download the pinned Yosys build", "Restore the pinned Yosys build", TOOL_CHECK]
 
 
 def evaluated(workflow: dict, edited: dict[str, bytes]) -> str:
     """The tool key as the runner evaluates it, with `edited` in place of those files' contents."""
     def digest(call: re.Match) -> str:
         """`hashFiles` of plain paths; a pattern or a missing file fails here rather than hash nothing."""
-        content = b"".join(edited.get(path) or ROOT.joinpath(path).read_bytes()
+        content = b"".join(edited[path] if path in edited else ROOT.joinpath(path).read_bytes()
                            for path in re.findall(r"'([^']*)'", call.group(1)))
         return hashlib.sha256(content).hexdigest()
 
@@ -88,7 +91,8 @@ def cache_controls(templates: dict[str, dict]) -> None:
             ("the pinned source commit", recipe_edit(SOURCE_COMMIT, "0" * 40), None),
             ("a build option", recipe_edit("ENABLE_PLUGINS := 0", "ENABLE_PLUGINS := 1"), None),
             ("a build dependency", recipe_edit("pkg-config zlib1g-dev", "pkg-config"), None),
-            ("the package script the build runs", None, {script: ROOT.joinpath(script).read_bytes() + b"#\n"})):
+            ("the package script the build runs", None, {script: ROOT.joinpath(script).read_bytes() + b"#\n"}),
+            ("the package script to an empty file", None, {script: b""})):
         changed = keys(edit, edited)
         assert len(set(changed.values())) == 1, (label, changed)
         assert not cache & set(changed.values()), (label, changed)
@@ -142,8 +146,62 @@ def one_key_controls(templates: dict[str, dict], generated: dict[str, dict]) -> 
         print("One Yosys refused a build in each other job of " + name)
 
 
+def inventory_controls(templates: dict[str, dict], generated: dict[str, dict]) -> None:
+    """A second cache, a build elsewhere, a loose restore, another version or a writer, in any job, is refused."""
+    build = next(step for step in generated["rtl"]["jobs"][FAST_TOOL_JOB]["steps"]
+                 if step.get("name") == YOSYS_BUILD_STEPS[1])
+    moved = build["run"].replace("/tmp/yosys-src", "$RUNNER_TEMP/tool")
+    key = tool_key(generated["rtl"])
+    cache = {"uses": "actions/cache@v4", "with": {"path": "/opt/yosys", "key": "yosys-other"}}
+    for label, words, step in (
+            ("a second cache of the tree", "has another cache", {"name": "Other cache", **cache}),
+            ("a restore of another key", "has another cache", {"name": "Restore the pinned Yosys build", **cache}),
+            ("a restore that accepts a miss", "has another cache",
+             {"name": "Restore the pinned Yosys build", **cache, "with": {"path": "/opt/yosys", "key": key}}),
+            ("a build in another directory under another name", "is built outside its tool jobs",
+             {"name": "Rebuild", "run": moved}),
+            ("a build under the proof step's name", "is built outside its tool jobs",
+             {"name": "Install the pinned Yosys and prove the version", "run": moved}),
+            ("a step that writes the tree", "is written by an unknown step",
+             {"name": "Touch", "run": "touch /opt/yosys/planted\n"}),
+            ("a step under another version", "has its version set again",
+             {"name": "Version", "env": {"YOSYS_VERSION": "v0.67"}, "run": "true\n"}),
+            ("a step that exports another version", "has its version set again",
+             {"name": "Version", "run": 'echo "YOSYS_VERSION=v0.67" >> "$GITHUB_ENV"\n'})):
+        for name, job_id in (("rtl-fast", "split-cdc"), ("rtl", NETLIST_JOB), ("rtl", FAST_TOOL_JOB),
+                             ("docs", "docs-check")):
+            if job_id == FAST_TOOL_JOB and "restore" in label:
+                continue
+            changed = copy.deepcopy(generated)
+            changed[name]["jobs"][job_id]["steps"].append(copy.deepcopy(step))
+            refused(label + " in " + name + " " + job_id, words, lambda changed=changed: require_one_tool_key(changed))
+    takers = [(name, job_id) for name, workflow in generated.items() for job_id, job in workflow["jobs"].items()
+              if any(step.get("name") in (FAST_TOOL_RESTORE, YOSYS_BUILD_STEPS[1]) for step in job["steps"])]
+    assert sorted(takers) == sorted([
+        *(("rtl", job_id) for job_id in (FAST_TOOL_JOB, NETLIST_JOB, "yosys-shards")),
+        *(("rtl-fast", job_id) for job_id in (FAST_TOOL_JOB, "yosys-elaboration", "publication-census-legs",
+                                              "split-cdc"))]), takers
+    for name, job_id in takers:
+        changed = copy.deepcopy(generated)
+        steps = changed[name]["jobs"][job_id]["steps"]
+        steps.append(steps.pop([step.get("name") for step in steps].index(TOOL_CHECK)))
+        refused("a tree check moved from its place in " + name + " " + job_id, "tree is not checked after",
+                lambda changed=changed: require_one_tool_key(changed))
+    template = copy.deepcopy(templates["rtl-fast"])
+    template["jobs"]["split-cdc"]["env"] = {"YOSYS_VERSION": "v0.67"}
+    refused("a job under another version", "has its version set again",
+            lambda: require_one_tool_key({**generated, "rtl-fast": generate("rtl-fast", template)}))
+
+
 def packaging_controls(template: dict) -> None:
     """The archive steps run before rtl's cache save, so any other step or body there is refused."""
+    # Written out here, since the generator and its own check both read package_tool().
+    assert [step.get("run", step.get("with")) for step in package_tool()] == [
+        'tar -C /opt -czf "$RUNNER_TEMP/yosys.tar.gz" yosys\n',
+        {"name": "pinned-yosys-${{ github.sha }}", "path": "${{ runner.temp }}/yosys.tar.gz",
+         "if-no-files-found": "error", "retention-days": 3}], package_tool()
+    print("One Yosys: the archive steps only read the tree")
+
     def planted(steps: list[dict]) -> None:
         """Generate rtl with these steps after the build."""
         with patch.object(ci_suite_workflows, "package_tool", side_effect=[steps, package_tool()]):
@@ -157,6 +215,67 @@ def packaging_controls(template: dict) -> None:
         refused(label, "steps after the build that its key does not bind", lambda steps=steps: planted(steps))
 
 
+def tree_controls(template: dict) -> None:
+    """The check step's own command, on a stand-in tree: whole passes; each missing or foreign part is red.
+
+    Another Yosys of the pinned version always leads PATH, so a check that looked there would pass."""
+    build = next(step for step in template["jobs"]["yosys-shards"]["steps"] if step.get("name") == YOSYS_BUILD_STEPS[1])
+    command = tool_check(build)["run"].rstrip("\n")
+    version = template["env"]["YOSYS_VERSION"]
+
+    def program(path: Path, body: str) -> None:
+        """One executable shell stand-in."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+
+    def judged(edit: Callable[[Path], None]) -> subprocess.CompletedProcess:
+        """The check's result on a whole tree after one edit."""
+        with tempfile.TemporaryDirectory(prefix="yosys-tree-") as directory:
+            tree = Path(directory) / "yosys"
+            says = 'echo "Yosys ' + version.removeprefix("v") + " (git sha1 " + SOURCE_COMMIT[:9] + ', g++ 13.3.0)"\n'
+            program(tree / "bin/yosys", says)
+            program(tree / "bin/yosys-abc", 'echo "UC Berkeley, ABC 1.01"\n')
+            (tree / "ABC_REV").write_text("5" * 40 + "\n")
+            (tree / "share/yosys").mkdir(parents=True)
+            for name in ("simcells.v", "simlib.v", "techmap.v"):
+                (tree / "share/yosys" / name).write_text("// cell\n")
+            for name in ("yosys", "yosys-abc"):
+                program(Path(directory) / "path" / name, (tree / "bin" / name).read_text())
+            edit(tree)
+            env = {**os.environ, "TREE": str(tree), "YOSYS_VERSION": version,
+                   "PATH": str(Path(directory) / "path") + ":" + os.environ["PATH"]}
+            return subprocess.run(["bash", "-c", command + ' --tree "$TREE"'], cwd=ROOT, check=False, text=True,
+                                  capture_output=True, env=env)
+
+    whole = judged(lambda tree: None)
+    assert whole.returncode == 0, whole.stderr
+    print("One Yosys: a whole tree passes its check")
+    text = 'echo "Yosys {} (git sha1 {}, g++)"\n'
+    for label, words, edit in (
+            ("an empty yosys-abc", "bin/yosys-abc is missing, empty",
+             lambda tree: (tree / "bin/yosys-abc").write_bytes(b"")),
+            ("no yosys, with another on PATH", "bin/yosys is missing, empty",
+             lambda tree: (tree / "bin/yosys").unlink()),
+            ("no ABC_REV", "ABC_REV does not record", lambda tree: (tree / "ABC_REV").unlink()),
+            ("an empty share file", "share/yosys/techmap.v is missing",
+             lambda tree: (tree / "share/yosys/techmap.v").write_bytes(b"")),
+            ("another version", "is not " + version,
+             lambda tree: program(tree / "bin/yosys", text.format("0.67", SOURCE_COMMIT[:9]))),
+            ("another commit", "is not " + version,
+             lambda tree: program(tree / "bin/yosys", text.format(version[1:], "0" * 9))),
+            ("a build of the commit with local changes", "is not " + version,
+             lambda tree: program(tree / "bin/yosys", text.format(version[1:], SOURCE_COMMIT[:9] + "-dirty"))),
+            ("a yosys-abc that fails", "bin/yosys-abc does not answer",
+             lambda tree: program(tree / "bin/yosys-abc", "exit 3\n")),
+            ("share data that Yosys cannot read", "cannot read its share data",
+             lambda tree: program(tree / "bin/yosys", '[ "$1" = -V ] || exit 1\n' + text.format(
+                 version[1:], SOURCE_COMMIT[:9])))):
+        ran = judged(edit)
+        assert ran.returncode == 1 and words in ran.stderr, (label, ran.returncode, ran.stderr)
+        print("One Yosys: the tree check refused " + label)
+
+
 def netlist_controls(template: dict) -> None:
     """The netlist worker is the template's worker with the tool job's tree, and no matrix leg names Yosys."""
     jobs = gate_graph("rtl", template)["jobs"]
@@ -166,7 +285,14 @@ def netlist_controls(template: dict) -> None:
     assert netlist["name"] == source["name"].replace("${{ matrix.shard }}", str(NETLIST_SHARD)).replace(
         "${{ matrix.total }}", str(total)), netlist["name"]
     assert netlist["needs"] == ["full-ci-gate", FAST_TOOL_JOB] and netlist["if"] == source["if"], netlist["needs"]
-    assert "strategy" not in netlist and matrix["needs"] == source["needs"], matrix["needs"]
+    # The whole key set of both jobs: a limit, an `env` or a `continue-on-error` added to either is a change here.
+    assert {key: value for key, value in netlist.items() if key != "steps"} == {
+        "name": netlist["name"], "needs": netlist["needs"], "if": source["if"], "runs-on": source["runs-on"],
+        "timeout-minutes": 45}, netlist.keys()
+    assert {key: value for key, value in matrix.items() if key != "steps"} == {
+        "name": source["name"], "needs": source["needs"], "if": source["if"], "runs-on": source["runs-on"],
+        "timeout-minutes": "${{ matrix.shard == " + str(total - 1) + " && 60 || 45 }}", "strategy": matrix["strategy"],
+        "env": {WORKER_VARIABLE: template["env"][WORKER_VARIABLE]}}, matrix.keys()
     own = "${{ matrix.shard == " + str(NETLIST_SHARD) + " }}"
     expected, common = [], []
     for step in source["steps"]:
@@ -231,7 +357,9 @@ def one_tool_controls() -> None:
     generated = {name: generate(name, template) for name, template in templates.items()}
     cache_controls(templates)
     one_key_controls(templates, generated)
+    inventory_controls(templates, generated)
     packaging_controls(templates["rtl"])
+    tree_controls(templates["rtl"])
     netlist_controls(templates["rtl"])
     netlist_refusals(templates["rtl"])
     print("One Yosys: one key for " + " and ".join(TOOL_WORKFLOWS) + ", bound to its pin and recipe PASS")

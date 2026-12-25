@@ -22,7 +22,7 @@ import ci_install_workflows
 import ci_runtime_workflows
 from ci_gate_workflows import ROOT, generate, gate_graph, load_template
 from ci_gate_workflows import FAST_AGGREGATE, FAST_TOOL_CONSUMER, FAST_TOOL_JOB, FAST_TOOL_RECIPE, YOSYS_BUILD_STEPS
-from ci_gate_workflows import FAST_TOOL_SHARED
+from ci_gate_workflows import FAST_TOOL_SHARED, TOOL_CHECK, tool_check
 
 
 #: The owner's hosted budget for every job (#789), held here rather than read
@@ -225,20 +225,23 @@ def step_findings(owner: str, expected: list[dict], actual: list[dict], steps: s
 
 def fast_tool_retention(template: dict, derived: dict) -> list[str]:
     """yosys-elaboration after the derivation runs every template step but the moved pair, in order and
-    unchanged, with the one exact restore in the pair's place; the tool job runs exactly the checkout and the
-    two moved steps. Each deviation is refused by name; empty is a pass (#789)."""
+    unchanged, with the one exact restore and the tree check in the pair's place; the tool job runs exactly the
+    checkout, the two moved steps and the tree check. Each deviation is refused by name; empty is a pass (#789)."""
     original = template["jobs"][FAST_TOOL_CONSUMER]
     consumer, tool = derived[FAST_TOOL_CONSUMER], derived.get(FAST_TOOL_JOB, {"steps": []})
     at = [step.get("name") for step in original["steps"]].index(YOSYS_BUILD_STEPS[0])
     cache, build = original["steps"][at:at + 2]
     kept = [*original["steps"][:at], *original["steps"][at + 2:]]
-    live = [step for step in consumer["steps"] if step.get("name") != TOOL_RESTORE]
+    live = [step for step in consumer["steps"] if step.get("name") not in (TOOL_RESTORE, TOOL_CHECK)]
     labels, kept_labels = [step_label(step) for step in live], [step_label(step) for step in kept]
     findings = step_findings(FAST_TOOL_CONSUMER, kept, live, "retained steps")
     key = (named_step(tool, YOSYS_BUILD_STEPS[0]) or {"with": {}})["with"].get("key")
     restore = {"name": TOOL_RESTORE, "uses": cache["uses"],
                "with": {"path": cache["with"]["path"], "key": key, "fail-on-cache-miss": True}}
     places = [index for index, step in enumerate(consumer["steps"]) if step.get("name") == TOOL_RESTORE]
+    check = tool_check(build)
+    if [consumer["steps"][place + 1:place + 2] for place in places] != [[check]] or consumer["steps"].count(check) != 1:
+        findings.append("yosys-elaboration does not check the tree right after its restore")
     if (len(places) != 1 or consumer["steps"][places[0]] != restore
             or [step_label(step) for step in consumer["steps"][:places[0]]]
             != [label for label in kept_labels[:at] if label in labels]):
@@ -248,8 +251,8 @@ def fast_tool_retention(template: dict, derived: dict) -> list[str]:
         findings.append("yosys-elaboration's job keys differ from the template's")
     moved = copy.deepcopy(cache)
     moved["with"]["key"] = key
-    if tool["steps"] != [original["steps"][0], moved, build]:
-        findings.append("tool job steps are not the checkout and the two moved steps")
+    if tool["steps"] != [original["steps"][0], moved, build, check]:
+        findings.append("tool job steps are not the checkout and the two moved steps with their tree check")
     return findings
 
 
@@ -296,6 +299,10 @@ def fast_tool_retention_planted(template: dict, derived: dict) -> None:
              "yosys-elaboration's one exact restore is not in its build's place"),
             ("the restore accepting a miss", lambda jobs: tool_restore(jobs).pop("fail-on-cache-miss"),
              "yosys-elaboration's one exact restore is not in its build's place"),
+            ("the tree check dropped", lambda jobs: consumer(jobs).remove(
+                named_step(jobs[FAST_TOOL_CONSUMER], TOOL_CHECK)), "does not check the tree right after its restore"),
+            ("the tool job's tree check dropped", lambda jobs: jobs[FAST_TOOL_JOB]["steps"].pop(),
+             "tool job steps are not the checkout and the two moved"),
             ("a consumer job key added", lambda jobs: jobs[FAST_TOOL_CONSUMER].update({"env": {"X": "1"}}),
              "yosys-elaboration's job keys differ from the template's"),
             ("a tool job step added", lambda jobs: jobs[FAST_TOOL_JOB]["steps"].append(
@@ -429,9 +436,9 @@ def fast_tool_emission_planted(template: dict, generated: dict) -> None:
     # The same judge on the generator itself: a key binding stage that drops a self-test is named.
     bind = ci_gate_workflows.bind_fast_tool_key
 
-    def dropping(workflow: dict) -> None:
+    def dropping(workflow: dict, **given: object) -> None:
         """The real key binding, then one retained self-test removed from yosys-elaboration."""
-        bind(workflow)
+        bind(workflow, **given)
         drop(FAST_TOOL_CONSUMER, SELF_TEST)(workflow["jobs"])
 
     with patch.object(ci_gate_workflows, "bind_fast_tool_key", dropping):
@@ -618,7 +625,8 @@ def shared_tool_findings(scheduled: dict, derived: dict) -> list[str]:
         if names[at + 1] != YOSYS_BUILD_STEPS[1]:
             findings.append(job_id + " does not carry the template build pair")
             continue
-        if after["steps"] != [*before["steps"][:at], restore, *before["steps"][at + 2:]]:
+        check = tool_check(before["steps"][at + 1])
+        if after["steps"] != [*before["steps"][:at], restore, check, *before["steps"][at + 2:]]:
             findings.append(job_id + " does not restore exactly the tool tree in its build's place")
         needs = before["needs"]
         if after["needs"] != [*([needs] if isinstance(needs, str) else needs), FAST_TOOL_JOB]:
@@ -638,7 +646,7 @@ def fast_tool_controls() -> None:
              + fast_tool_findings(template, generated))
     assert found == [], found
     print("Fast Yosys tool: yosys-elaboration keeps every other template step in order, the tool job runs"
-          " the checkout and the two moved steps, and the emitted workflow changes only their two keys")
+          " the checkout, the two moved steps and the tree check, and the emitted workflow changes only their two keys")
     from ci_fast_legs import generate as fast_legs
     scheduling = fast_legs(copy.deepcopy(template))
     order = list(scheduling["jobs"])

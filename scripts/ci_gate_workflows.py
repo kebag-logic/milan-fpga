@@ -94,6 +94,9 @@ FAST_TOOL_SHARED = ("publication-census-legs", "split-cdc")
 #: The workflows that build the pinned Yosys, each once and in its FAST_TOOL_JOB, under one key: main() refuses
 #: two keys, so whichever tool job runs second restores the first one's tree. No other job builds it.
 TOOL_WORKFLOWS = ("rtl-fast", "rtl")
+TOOL_TREE = "/opt/yosys"
+#: Every job that builds, restores or unpacks the tree runs this check (scripts/ci_yosys_tree.py) as its next step.
+TOOL_CHECK = "Check the pinned Yosys tree"
 FAST_AGGREGATE = "rtl-fast"
 #: The owner's 30-minute hosted budget (#789); no job's timeout is raised.
 FAST_TOOL_TIMEOUT = 30
@@ -357,6 +360,13 @@ def recipe_digest(inputs: dict) -> str:
     return hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def tool_check(build: dict) -> dict:
+    """The step that refuses an incomplete or foreign tree, bound to the commit the build step checks out."""
+    commit, = re.findall(r'rev-parse HEAD\)" = "([0-9a-f]{40})"', build["run"])
+    return {"name": TOOL_CHECK,
+            "run": 'python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit ' + commit + "\n"}
+
+
 def fast_tool_key(cache: dict, image: str, owner: str = FAST_TOOL_CONSUMER) -> str:
     """The template key, its workflow-file digest replaced by the recipe stand-in and the runner image."""
     key = cache["with"]["key"]
@@ -372,7 +382,7 @@ def fast_tool_inputs(workflow: dict, packaging: list[dict]) -> tuple[dict, list[
     and every step up to and including the build as it runs, the moved cache step's own key aside. Make
     reads every environment variable as a variable of the same name, so no `env` entry is left out as
     unrelated (#789). `packaging` is what the job may run after the build beside its evidence pair, each step
-    exactly as given: rtl's archive of the built tree, which only reads it."""
+    exactly as given: the tree check and rtl's archive of the tree, which only read it."""
     tool = workflow["jobs"][FAST_TOOL_JOB]
     names = [step.get("name") for step in tool["steps"]]
     if [name for name in names if name in YOSYS_BUILD_STEPS] != list(YOSYS_BUILD_STEPS):
@@ -418,7 +428,7 @@ def tool_key(workflow: dict) -> str:
 
 
 def require_one_tool_key(workflows: dict[str, dict]) -> None:
-    """One key for every workflow that builds the pinned Yosys, and no build of it outside their tool jobs.
+    """One key for every workflow that builds the pinned Yosys, and no other build, cache or version of it.
 
     Equal keys mean equal build inputs, so the tool job that runs second restores the other's tree. Unequal
     ones would only cost a second build, but nothing else would tell that the two recipes had parted."""
@@ -426,11 +436,47 @@ def require_one_tool_key(workflows: dict[str, dict]) -> None:
     if len(set(keys.values())) != 1:
         raise ValueError("the pinned Yosys has more than one cache key, so its build inputs differ between: "
                          + "; ".join(name + " " + key for name, key in keys.items()))
-    builders = [(name, job_id) for name, workflow in workflows.items() for job_id, job in workflow["jobs"].items()
-                if any("/tmp/yosys-src" in step.get("run", "") for step in job["steps"])]
-    if sorted(builders) != sorted((name, FAST_TOOL_JOB) for name in TOOL_WORKFLOWS):
-        raise ValueError("the pinned Yosys is built outside its tool jobs: " + ", ".join(
-            name + " " + job_id for name, job_id in builders if job_id != FAST_TOOL_JOB))
+    key, = set(keys.values())
+    check = tool_check(next(step for step in workflows[TOOL_WORKFLOWS[0]]["jobs"][FAST_TOOL_JOB]["steps"]
+                            if step.get("name") == YOSYS_BUILD_STEPS[1]))
+    for name, workflow in workflows.items():
+        for job_id, job in workflow["jobs"].items():
+            for step in job["steps"]:
+                if problem := tool_step_problem(step, job_id == FAST_TOOL_JOB and name in TOOL_WORKFLOWS, key):
+                    raise ValueError("the pinned Yosys " + problem + ": " + name + " " + job_id + ", "
+                                     + str(step.get("name")))
+            unchecked = [step.get("name") for step, after in zip(job["steps"], [*job["steps"][1:], {}])
+                         if step.get("name") in (FAST_TOOL_RESTORE, YOSYS_BUILD_STEPS[1])
+                         and {key: value for key, value in after.items() if key != "id"} != check]
+            if unchecked:
+                raise ValueError("the pinned Yosys tree is not checked after " + unchecked[0] + ": " + name + " "
+                                 + job_id)
+            if "YOSYS_VERSION" in job.get("env", {}):
+                raise ValueError("the pinned Yosys has its version set again: " + name + " " + job_id)
+
+
+def tool_step_problem(step: dict, tool: bool, key: str) -> str | None:
+    """What a step does to the pinned Yosys that only the tool jobs may do, or None.
+
+    A tool job caches the tree under the one key and builds it in its one build step. Any other step may only
+    restore that exact key or, by the names below, unpack this run's archive and link the binaries. A build is
+    known by the upstream repository or its source directory, wherever it is checked out."""
+    from ci_suite_workflows import YOSYS_INSTALL, YOSYS_UNPACK, package_tool
+    name, run, given = step.get("name"), step.get("run", ""), step.get("with", {})
+    if "YOSYS_VERSION" in step.get("env", {}) or re.search(r"\bYOSYS_VERSION=", run):
+        return "has its version set again"
+    if re.search(r"yosyshq/yosys|yosys-src", run, re.IGNORECASE):
+        return None if tool and name == YOSYS_BUILD_STEPS[1] else "is built outside its tool jobs"
+    if TOOL_TREE in str(given.get("path", "")):
+        exact = {"path": TOOL_TREE, "key": key}
+        if tool and name == YOSYS_BUILD_STEPS[0] and given == exact:
+            return None
+        restores = not tool and name == FAST_TOOL_RESTORE and given == {**exact, "fail-on-cache-miss": True}
+        return None if restores else "has another cache"
+    linked = [YOSYS_INSTALL, YOSYS_UNPACK] if not tool else [packed["name"] for packed in package_tool()]
+    if re.search(r"/opt\b", run) and "yosys" in run and name not in linked:
+        return "is written by an unknown step"
+    return None
 
 
 def result_binding(job_id: str) -> tuple[str, str]:
@@ -486,13 +532,13 @@ def fast_yosys_tool(source: dict) -> dict:
     tool = {"name": "Prepare pinned Yosys", "runs-on": consumer["runs-on"], "timeout-minutes": FAST_TOOL_TIMEOUT,
             "needs": copy.deepcopy(consumer["needs"]), "if": consumer["if"],
             **{carried: copy.deepcopy(consumer[carried]) for carried in FAST_TOOL_CARRIED[1:] if carried in consumer},
-            "steps": [copy.deepcopy(checkout), moved, copy.deepcopy(build)]}
+            "steps": [copy.deepcopy(checkout), moved, copy.deepcopy(build), tool_check(build)]}
     needs = consumer["needs"]
     consumer["needs"] = [*([needs] if isinstance(needs, str) else needs), FAST_TOOL_JOB]
     # The tool job's exact tree or a refusal: no fallback key, and no build here.
     restore = {"name": FAST_TOOL_RESTORE, "uses": cache["uses"],
                "with": {"path": cache["with"]["path"], "key": key, "fail-on-cache-miss": True}}
-    consumer["steps"][at:at + 2] = [restore]
+    consumer["steps"][at:at + 2] = [restore, tool_check(build)]
     for shared_id in FAST_TOOL_SHARED:
         # A job restores the tree only if it carries the consumer's recipe unchanged, on the same runner.
         shared = jobs[shared_id]
@@ -502,7 +548,7 @@ def fast_yosys_tool(source: dict) -> dict:
                 or shared["steps"][held.index(YOSYS_BUILD_STEPS[0]):][:2] != [cache, build]):
             raise ValueError(shared_id + ": its Yosys recipe is not " + FAST_TOOL_CONSUMER + "'s")
         where = held.index(YOSYS_BUILD_STEPS[0])
-        shared["steps"][where:where + 2] = [copy.deepcopy(restore)]
+        shared["steps"][where:where + 2] = [copy.deepcopy(restore), tool_check(build)]
         needs = shared["needs"]
         shared["needs"] = [*([needs] if isinstance(needs, str) else needs), FAST_TOOL_JOB]
     require_fast_tool(jobs[FAST_AGGREGATE])
@@ -606,11 +652,13 @@ def generate(name: str, template: dict) -> dict:
     from ci_install_workflows import generate as install_workflows
     from ci_suite_workflows import check_inventory_dependencies
     result = runtime_workflows(name, builder_caches(name, install_workflows(gate_graph(name, template))))
-    if name == "rtl-fast":
-        bind_fast_tool_key(result)
-    if name == "rtl":
+    if name in TOOL_WORKFLOWS:
         from ci_suite_workflows import package_tool
-        bind_fast_tool_key(result, (), package_tool())
+        build, = (step for step in result["jobs"][FAST_TOOL_JOB]["steps"] if step.get("name") == YOSYS_BUILD_STEPS[1])
+        if name == "rtl-fast":
+            bind_fast_tool_key(result, packaging=[tool_check(build)])
+        else:
+            bind_fast_tool_key(result, (), [tool_check(build), *package_tool()])
     scala_deadline(name, template, result)
     check_inventory_dependencies(result)
     return result
