@@ -4,10 +4,11 @@
 """query_seam_plants.py - the seam bench's planted defects, each refused by exactly the checks it names.
 
 Each arm plants one defect into a copy of milan_datapath.sv, or of the
-change arbiter it instantiates (KL_ctr_change_arb.sv), builds its seam leg
+GET_COUNTERS answer face or change arbiter it instantiates
+(KL_counter_query.sv, KL_ctr_change_arb.sv), builds its seam leg
 (`make build-qseam`; `build-qseam8` for an arm that only the 8x8 shape can
 see; `build-qseamgm` for one that needs the gPTP plane and its grandmaster
-change) with DP_SRC or CTRARB_SRC pointing at the copy and the object
+change) with DP_SRC, CTRQ_SRC or CTRARB_SRC pointing at the copy and the object
 directory of its own, and runs it. An arm is caught when:
 
   - the run exits 1, the bench's failure status;
@@ -49,6 +50,7 @@ import mutant_stage  # noqa: E402
 SOURCES = {
     "dp": (HERE.parents[2] / "hdl/milan/milan_datapath.sv", "DP_SRC"),
     "arb": (HERE.parents[2] / "hdl/milan/query/KL_ctr_change_arb.sv", "CTRARB_SRC"),
+    "ctrq": (HERE.parents[2] / "hdl/milan/query/KL_counter_query.sv", "CTRQ_SRC"),
 }
 DIGEST = re.compile(r"^\[QSEAM\] window digest (0x[0-9a-f]+)", re.MULTILINE)
 TALLY = re.compile(r"^checks: (\d+)\s+failures: (\d+)$", re.MULTILINE)
@@ -207,21 +209,21 @@ ARMS: tuple[Arm, ...] = (
     Arm("the counters window takes a beat without its live match",
         "  assign pp_ctr_wait_w = pp_ctr_req_w && !(ctr_srv2_r && ctr_sel_match_w);",
         "  assign pp_ctr_wait_w = pp_ctr_req_w && !ctr_srv2_r;",
-        (CTR_CARRIES, CTR_WAITS, WALK_CARRIES, WALK_WAITS)),
+        (CTR_CARRIES, CTR_WAITS, WALK_CARRIES, WALK_WAITS), source="ctrq"),
     Arm("the counters window serves one stage early",
         "      ctr_srv2_r   <= pp_ctr_req_w && ctr_sel_match_w && ctr_srv1_r;",
         "      ctr_srv2_r   <= pp_ctr_req_w && ctr_sel_match_w;",
-        (CTR_ONCE, CTR_WAITS, WALK_WAITS)),
+        (CTR_ONCE, CTR_WAITS, WALK_WAITS), source="ctrq"),
     Arm("the counters live match ignores the word",
         "                      && (ctrq_index_r == pp_ctr_desc_index_w)\n"
         "                      && (ctrq_word_r  == pp_ctr_word_w);",
         "                      && (ctrq_index_r == pp_ctr_desc_index_w);",
-        (WALK_CARRIES, WALK_WAITS)),
+        (WALK_CARRIES, WALK_WAITS), source="ctrq"),
     Arm("every counters answer reads zero",
         "  assign pp_ctr_data_w = ctr_data_r;",
         "  assign pp_ctr_data_w = 32'd0;",
         # the link counters are read through the same window
-        (CTR_GUARD, WALK_GUARD, EVT_REST) + evt("down", EVT_DOWN) + evt("up", EVT_UP)),
+        (CTR_GUARD, WALK_GUARD, EVT_REST) + evt("down", EVT_DOWN) + evt("up", EVT_UP), source="ctrq"),
     # ---- [AMAP] ----
     Arm("the audio-map window takes a beat without its live match",
         "                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
