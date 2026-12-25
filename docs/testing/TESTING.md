@@ -1026,7 +1026,9 @@ suite sweep so a lint break is a one-minute verdict rather than an hour's wait.
 
 A module whose header gives a parameter no default, such as a block moved out of
 `milan_datapath`, cannot elaborate on its own. It is linted inside the modules
-that instantiate it, at their values, and `--check` fails if nothing does.
+that instantiate it, at their values. `--check` fails unless Verilator's own
+elaborated tree of a swept top holds it, so an instance under a generate branch
+that is off at the parent's defaults does not count.
 
 ```sh
 python3 scripts/lint_rtl.py            # sweep + census; lowers the ratchet

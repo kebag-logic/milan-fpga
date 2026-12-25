@@ -101,8 +101,8 @@ Consequences worth knowing:
     instantiated by nothing (see `coverage_gaps`), so nothing escapes the sweep
     silently.
   * a module whose header gives a parameter no default is linted only inside
-    the modules that instantiate it; `--check` FAILS if nothing does (see
-    `scripts/lint_instance_only.py`).
+    the modules that instantiate it; `--check` FAILS if no lint run elaborates
+    it, as Verilator's own tree shows (see `scripts/lint_instance_only.py`).
   * third_party/verilog-axis is on the `-y` path for RESOLUTION ONLY.  It is
     upstream code (alexforencich), we do not patch it, and diagnostics whose
     file lands under third_party/ are counted nowhere and waived nowhere - but
@@ -140,7 +140,7 @@ from pathlib import Path
 from lint_rtl_policy import (ELAB_BLOCKERS, EXTRA_WARNINGS, LINT_EXCLUDE,
                              PRAGMA_WAIVERS, RULE_WAIVERS)
 #: Which modules cannot be a top, and whether something instantiates them.
-from lint_instance_only import code_only, instance_gaps, instance_only
+from lint_instance_only import code_only, instance_only, lost_modules, report_unreached
 from lint_instance_only import self_test as instance_only_self_test
 
 #: TWO PATH TYPES, and which is which is a contract. An ANCHOR - this file, the
@@ -429,25 +429,17 @@ def coverage_gaps(decls: dict[str, list[tuple[str, str]]]) -> list[tuple[str, st
                      if o != rel and re.search(r"\b%s\b" % re.escape(name), b)]
             if not users:
                 gaps.append((rel, "%s %s is instantiated by nothing" % (kind, name)))
-    return sorted(gaps + instance_gaps(bodies))
+    return gaps
 
 
 DIAG_RE = re.compile(r"^%(Warning|Error)-([A-Z][A-Z0-9_]*): (\S+?):(\d+):(\d+): (.*)$")
 HARD_RE = re.compile(r"^%Error(?!: Exiting due to)")
 
 
-def lint_one(mod: str, incdirs: list[str], sources: list[str],
-             verilator: str) -> tuple[str, list[Violation], list[str]]:
-    """Lint `mod` as a top; return (raw stdout, [Violation], [hard error])."""
-    cmd = [verilator, "--lint-only", "--sv", "--top-module", mod]
-    for w in EXTRA_WARNINGS:
-        cmd.append("-Wwarn-" + w)
-    for d in incdirs:
-        cmd.append("-I" + d)
-    axis = axis_lib()
-    if axis:
-        cmd += ["-y", axis]
-    cmd += sources
+def lint_one(mod: str, base: list[str]) -> tuple[str, list[Violation], list[str]]:
+    """Lint `mod` as a top with the sweep's `base` command (Verilator, paths and
+    sources); return (raw stdout, [Violation], [hard error])."""
+    cmd = base + ["--lint-only", "--top-module", mod] + ["-Wwarn-" + w for w in EXTRA_WARNINGS]
     p = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, universal_newlines=True)
     lines = p.stdout.split("\n")
@@ -485,11 +477,12 @@ def lint_one(mod: str, incdirs: list[str], sources: list[str],
 
 
 def sweep(verilator: str, jobs: int) -> tuple[
-        dict[str, list[tuple[str, str]]], list[Violation], list[str], int]:
+        dict[str, list[tuple[str, str]]], list[Violation], list[str], int, list[tuple[str, str]]]:
     """Lint every module as its own top, in parallel; an `instance_only` module
     is reached through the modules that instantiate it.
 
-    Returns (declarations, deduped violations, hard errors, n_lints).  The
+    Returns (declarations, deduped violations, hard errors, n_lints, the
+    `instance_only` modules no lint run elaborates, as (file, why)).  The
     dedup key is (file, line, col, code): a leaf module is elaborated both on
     its own and inside every parent, so the same finding arrives many times and
     must be counted once or the ratchet would move with the hierarchy."""
@@ -502,19 +495,23 @@ def sweep(verilator: str, jobs: int) -> tuple[
                + [r for r in sorted(decls)
                   if r not in pkgs and Path(r).name not in inc]
                + submodule_sources())
-    only = instance_only({rel: _read_text(ROOT / rel) for rel in decls})
-    tasks = [name for rel, ds in sorted(decls.items())
-             for kind, name in ds if kind == "module" and name not in only]
+    texts = {rel: _read_text(ROOT / rel) for rel in decls}
+    only = instance_only(texts)
+    tops = {name: rel for rel, ds in decls.items()
+            for kind, name in ds if kind == "module" and name not in only}
+    axis = axis_lib()
+    base = ([verilator, "--sv"] + ["-I" + d for d in incdirs]
+            + (["-y", axis] if axis else []) + sources)
     vios, hard = {}, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
-        futs = {ex.submit(lint_one, m, incdirs, sources, verilator): m
-                for m in tasks}
+        futs = {ex.submit(lint_one, m, base): m for m in tops}
         for f in concurrent.futures.as_completed(futs):
             _, vv, hh = f.result()
             hard += hh
             for v in vv:
                 vios.setdefault(v.key, v)
-    return decls, list(vios.values()), sorted(set(hard)), len(tasks)
+    lost = lost_modules(base, ROOT, texts, only, tops)
+    return decls, list(vios.values()), sorted(set(hard)), len(tops), lost
 
 
 def apply_waivers(vios: list[Violation]) -> tuple[list[Violation], list[Violation], list[Violation]]:
@@ -749,7 +746,7 @@ def self_test(verilator: str) -> int:
         else:
             print("  [self-test] empty-tree-is-absent      OK (a present but "
                   "source-empty tree reads as absent)")
-    return rc | instance_only_self_test()
+    return rc | instance_only_self_test(verilator)
 
 
 # ---- reporting --------------------------------------------------------------
@@ -935,7 +932,8 @@ def main() -> int:
         print("LINT COVERAGE: FAIL - %d file(s) reachable by no lint run." % len(gaps))
         rc = 1
 
-    decls, vios, hard, n_lints = sweep(verilator, a.jobs)
+    decls, vios, hard, n_lints, lost = sweep(verilator, a.jobs)
+    rc |= report_unreached(lost)
     counted, waived, external = apply_waivers(vios)
     for h in hard:
         print("  [ERROR] " + h)
