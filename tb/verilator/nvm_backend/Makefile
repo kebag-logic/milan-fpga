@@ -74,7 +74,7 @@ endif
 # The starved-write bound, scaled like the deadlines above (a millisecond is
 # ten clocks here); the harness reads the same value, so it is set once.
 T_WSTARVE_MS = 5
-WSTARVE = -GT_WSTARVE_MS_P=$(T_WSTARVE_MS) -CFLAGS -DT_WSTARVE_MS_TB=$(T_WSTARVE_MS)
+WSTARVE = -GT_WSTARVE_MS_P=$(T_WSTARVE_MS) -CFLAGS "-DT_WSTARVE_MS_TB=$(T_WSTARVE_MS) -Wall -Wextra"
 
 SHAPE_8X8 = $(WSTARVE) -GCLK_HZ_P=10000 -GT_ALIVE_MS_P=4 -GT_COMMIT_MS_P=6 -GT_HOLD_MS_P=2 \
             -GN_STREAM_IN_P=9 -GN_STREAM_OUT_P=9 \
