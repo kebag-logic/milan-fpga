@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 198 |
+| current | 200 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **235** |
+| **total** | **237** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 30 | 29 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 95 | 95 | 0 | 0 | 0 | 0 |
+| module READMEs | 97 | 97 | 0 | 0 | 0 | 0 |
 | overview and guides | 21 | 19 | 2 | 0 | 0 | 12 |
 | reference | 24 | 12 | 12 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 37 |
+| `tb/` | no | 38 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 34 |
+| `tb/verilator/` | yes | 35 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -87,9 +87,9 @@ The README count includes subdirectories.
 | `configs/` | no | 0 |
 | `configs/generated/` | no | 0 |
 | `configs/host/` | no | 0 |
-| `scripts/` | no | 3 |
+| `scripts/` | no | 4 |
 | `scripts/move_proof/` | no | 0 |
-| `scripts/proof_fixtures/` | no | 3 |
+| `scripts/proof_fixtures/` | no | 4 |
 
 ## Inventory
 
@@ -115,10 +115,10 @@ Areas follow the directory tree.
 - [docs/testing](#docstesting) (14)
 - [docs/traceability](#docstraceability) (3)
 - [hdl](#hdl) (37)
-- [scripts](#scripts) (3)
+- [scripts](#scripts) (4)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
-- [tb](#tb) (37)
+- [tb](#tb) (38)
 - [tests](#tests) (1)
 
 ### root
@@ -230,7 +230,7 @@ Areas follow the directory tree.
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
 | [docs/fpga/DATAPLANE_WALKTHROUGH.md](fpga/DATAPLANE_WALKTHROUGH.md) | maintainer | One AAF frame, hop by hop | `hdl/milan`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
-| [docs/fpga/FPGA_DESIGN.md](fpga/FPGA_DESIGN.md) | maintainer | FPGA design reference - every module in `hdl/`, and how they compose | `hdl/milan`, `hdl/common`, `hdl/common/csr`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | stale | 1 finding(s): D0-057 | area lane | design |
+| [docs/fpga/FPGA_DESIGN.md](fpga/FPGA_DESIGN.md) | maintainer | FPGA design reference - every module in `hdl/`, and how they compose | `hdl/milan`, `hdl/common`, `hdl/common/csr`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 1 finding(s): D0-057 | area lane | design |
 
 ### docs/guides
 
@@ -406,6 +406,7 @@ Areas follow the directory tree.
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
 | [scripts/proof_fixtures/comment/README.md](../scripts/proof_fixtures/comment/README.md) | maintainer | The comment-proof fixture tree, committed into a scratch repository by scripts/move_proof_selftest.sh. | `scripts/proof_fixtures`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
+| [scripts/proof_fixtures/comment_cases/README.md](../scripts/proof_fixtures/comment_cases/README.md) | maintainer | Comment cases reviewers wrote, for scripts/comment_proof.sh | `scripts/proof_fixtures`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [scripts/proof_fixtures/move/README.md](../scripts/proof_fixtures/move/README.md) | maintainer | Fixtures of scripts/move_proof.sh | `scripts/proof_fixtures`, `scripts`, `syn/yosys` | current | no recorded contradiction | area lane | module READMEs |
 | [scripts/proof_fixtures/move_p1/README.md](../scripts/proof_fixtures/move_p1/README.md) | maintainer | The P1 move of scripts/move_proof_selftest.sh --heavy | `scripts/proof_fixtures`, `scripts`, `hdl/milan` | current | no recorded contradiction | area lane | module READMEs |
 
@@ -467,6 +468,7 @@ Areas follow the directory tree.
 | [tb/verilator/milan_dp_gm_steps/README.md](../tb/verilator/milan_dp_gm_steps/README.md) | verification | milan_dp_gm_steps: the GM step leg and its controls (#387, #602, #621) | `tb/verilator/milan_dp_gm_steps`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/milan_dp_gptp/README.md](../tb/verilator/milan_dp_gptp/README.md) | verification | AX7101 physical gPTP integration suite | `tb/verilator/milan_dp_gptp`, `scripts`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/milan_dp_mclk/README.md](../tb/verilator/milan_dp_mclk/README.md) | verification | milan_dp_mclk: media-clock following at the root (#629) | `tb/verilator/milan_dp_mclk`, `tb/verilator/milan_dp`, `tb/verilator/follow_ring`, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/mmcm_servo/README.md](../tb/verilator/mmcm_servo/README.md) | verification | The media-clock servo's harnesses, and its phase runner clock by clock | `tb/verilator/mmcm_servo` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/nvm_backend/README.md](../tb/verilator/nvm_backend/README.md) | verification | nvm_backend -- the saved-state backing store, graded on bytes | `tb/verilator/nvm_backend`, `scripts`, `hdl/milan` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/nvm_capture_cpu/README.md](../tb/verilator/nvm_capture_cpu/README.md) | verification | Product CPU capture measurement | `tb/verilator/nvm_capture_cpu`, `scripts`, `sw/litex` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/nvm_cosim/README.md](../tb/verilator/nvm_cosim/README.md) | verification | nvm_cosim -- the saved-state snapshot ownership co-simulation | `tb/verilator/nvm_cosim`, `hdl/milan`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
