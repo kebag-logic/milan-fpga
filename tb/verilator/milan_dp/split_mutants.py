@@ -176,21 +176,53 @@ ARMS = (
      "    .CTRL_SPLIT_P(CTRL_SPLIT_P)",
      "    .CTRL_SPLIT_P(0)",
      "[ID] the split datapath reads VERSION major 0x0003 (VERSION >> 16)"),
-    # the datapath's millisecond, which only KL_reboot_ctrl counts in the split
+    # the datapath's millisecond, which only KL_reboot_ctrl counts in the split, and that controller's pins
     ("a millisecond tick that never comes", DP,
      "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
      "      amr_tick_r <= 1'b0;",
-     "[RBT] a request holds the PHY after one to two milliseconds"),
+     "[RBT] a request holds the PHY on the second tick after it, to the clock"),
     ("a millisecond one clock short", DP,
      "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);\n"
      "      amr_ms_r   <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) ? '0",
      "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 2);\n"
      "      amr_ms_r   <= (32'(amr_ms_r) == AMR_MS_CYC_P - 2) ? '0",
-     "[RBT] the reload words follow after the hold's milliseconds, to the clock"),
+     "[RBT] CSIB falls once the hold's milliseconds are over, to the clock"),
+    ("a tick one clock early in a whole millisecond", DP,
+     "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
+     "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 2);",
+     "[RBT] a request holds the PHY on the second tick after it, to the clock"),
+    ("a millisecond that a reset does not restart", DP,
+     "begin : amr_ms_tick\n    if (!axis_resetn) begin",
+     "begin : amr_ms_tick\n    if (1'b0) begin",
+     "[RBT] after a reset, the hold rises on the second tick of the restarted millisecond"),
     ("the platform's reboot request tied off", DP,
      "    assign pp_reboot_req_w      = i_reboot_req;",
      "    assign pp_reboot_req_w      = 1'b0;",
-     "[RBT] a request holds the PHY after one to two milliseconds"),
+     "[RBT] a request holds the PHY on the second tick after it, to the clock"),
+    ("the platform's reboot request tied on", DP,
+     "    assign pp_reboot_req_w      = i_reboot_req;",
+     "    assign pp_reboot_req_w      = 1'b1;",
+     "[RBT] no request: over two ticks the PHY is not held and CSIB stays high"),
+    ("the platform's reboot request inverted", DP,
+     "    assign pp_reboot_req_w      = i_reboot_req;",
+     "    assign pp_reboot_req_w      = ~i_reboot_req;",
+     "[RBT] no request: over two ticks the PHY is not held and CSIB stays high"),
+    ("a reboot controller that no reset reaches", DP,
+     "      .rst_n           (axis_resetn),\n      .ms_tick_i       (amr_tick_r),",
+     "      .rst_n           (1'b1),\n      .ms_tick_i       (amr_tick_r),",
+     "[RBT] a reset in the hold ends it on the reset's first clock"),
+    ("a PHY released while the reload words go out", DP,
+     "      .phy_hold_o      (o_reboot_phy_hold),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );",
+     "      .phy_hold_o      (rbt_hold_w),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );\n"
+     "  wire rbt_hold_w;\n  assign o_reboot_phy_hold = rbt_hold_w & o_icap_csib;",
+     "[RBT] ...and the PHY stays held from there on, through the reload"),
+    ("a CSIB that falls on a tick before the hold", DP,
+     "      .icap_csib_o     (o_icap_csib),\n      .icap_i_o        (o_icap_i)\n    );",
+     "      .icap_csib_o     (rbt_csib_w),\n      .icap_i_o        (o_icap_i)\n    );\n"
+     "  wire rbt_csib_w;\n  assign o_icap_csib = rbt_csib_w & ~(amr_tick_r & pp_reboot_req_w & ~o_reboot_phy_hold);",
+     "[RBT] ...and CSIB stays high up to there and into the hold"),
 )
 
 
