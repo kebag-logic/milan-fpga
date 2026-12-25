@@ -66,7 +66,7 @@ flowchart LR
 | images, lint | `run.sh --roms DIR [--config NAME]` writes the images and their bindings, as the SoC build binds them. Each bound image is a non-empty regular file, and no two of one top are equal. Verilator 5.050 `--lint-only -Wall --MMD` with the row: an `UNDRIVEN` or `UNUSEDSIGNAL` warning the head has and the base lacks refuses | 2 |
 | inputs | The lint's dependency list, the files its preprocessor read, is each side's input list, and sv-elab reads a copy of those files alone (below) | 2 |
 | elaboration, inout | `read_slang` with `scripts/move_proof/reader.f`, the record, the row's parameters and the images, then `hierarchy -check`. An elaboration error refuses. An inout port anywhere below the top, black boxes included, is not proven | 2; 1 for an inout |
-| identity | Per instance of the top, the netlist of its module and everything below it (below) | 2 |
+| identity | Per instance of the top, the netlist of its module and everything below it, byte for byte or under canonical internal names (below) | 2; 3 if the renaming fails |
 | netlist | The matched instances become black boxes; `keep` on every other instance and state element; `flatten`; `checks.ys`, then `preconditions.ys` | 2 |
 | map | A move's checked map rows as `rename` lines, `rename -hide` of the rest of the child, `opt_clean` | 2 |
 | pairing | `pair.ys`, twice: the base as gold, then the head as gold. Every named cell pairs, and at least one `$equiv` cell exists. The ports of the top and of every black box are then compared with the base's, by name, direction and width | 2 |
@@ -95,10 +95,23 @@ Every changed file but the gate must be on the head's list: a change the row doe
 ### Identity: what stays a black box
 
 Yosys lists the module of every instance in the top.
-For each, it runs `hierarchy -top` on that module and writes it with everything below.
+For each, it runs `hierarchy -top` on that module and writes it with everything below. So a difference two levels down unmatches the instance, whatever its name.
 Source positions are dropped, internal names numbered afresh and dead logic dropped first, because these shift behind a changed parent; the line `autoidx`, a counter of the writing process, is left out.
-An instance whose written netlist is byte-identical on both sides becomes a black box; any other is flattened and compared.
-So a difference two levels down unmatches the instance, whatever its name.
+An instance whose written netlist is byte-identical on both sides becomes a black box.
+
+The numbers can still move while the netlist stays the same.
+The reader numbers its internal names with one counter that runs through the instances, so a parent with a few muxes less, or a child that stands elsewhere, moves the numbers of the instances behind it.
+Names sort as text, `$procmux$10` before `$procmux$8`, so the order moves too.
+Yosys therefore writes an instance that differs in bytes once more, on both sides, with the names the reader gave, and `scripts/move_proof/canonical_names.py` replaces them:
+
+- Each internal wire and cell gets a label from the text of every item that uses it, and the labels of its neighbours refine it until each label is its own. The names are numbered in label order and the items sorted.
+- The replacement is one for one on each side, and the two results are compared byte for byte. So only equal netlists match, whatever the labels are, as long as every use of a name is replaced and a name means nothing outside its module.
+- The script checks both. One tokenizer finds the names and replaces them. Before it writes, it puts every name back, cutting the words by itself: this must give the lines it read, and no replaced name may be left. A port with an internal name, on a module or on a cell, is an error, and so is a line that is not words and spaces. An error ends the run with exit 3, never with a kept instance.
+- Two names that end with one label cannot be told apart, and neither can the names of a module that needs more than 500 rounds of refinement (the 8x8 datapath's need up to 56). Nothing is written then, and the instance is flattened.
+- Declared names, ports, module names, cell types, memory names, parameters, attributes, contents and the order of the bits in a port are compared as written. The netlist format marks an internal name with a dollar sign, so no declared name can be taken for one.
+
+An instance that matches neither way is flattened and compared.
+The report names each instance that did not match byte for byte: `the same after renaming its internal names`, `flattened, its netlist changed`, `flattened, its internal names cannot be told apart` (not compared), or `no longer in the top` (one that moved into the child). `identity.lst` in each side's directory has a line for every one.
 A move may add exactly one instance to the top, the child; a change that keeps the design adds none. Any other new instance in the top is refused, even one with no output.
 An instance inside a generate block of the top has a name the tool does not hand Yosys, and is refused.
 
@@ -225,6 +238,7 @@ scripts/move_proof_selftest.sh
 | A shape, or its timeout | `scripts/move_proof.shapes`; the self-test fails when the rows and the builder disagree | next verdict |
 | Images | `generate_roms` and the bindings in `syn/yosys/run.sh`, which `--roms` writes | both the gate and the proof |
 | The text rule | `VENDOR_STRINGS` in `scripts/move_proof/sides.sh` | next run |
+| How internal names are labelled, and what is never renamed | `scripts/move_proof/canonical_names.py`; `canonical_arms` in the self-test holds each rule | next run |
 | The map grammar, the lint codes | `MAP_NAME_RE` and `LINT_CODES_RE` in `scripts/move_proof.sh` | next run |
 | A fixture case | `scripts/proof_fixtures/move_cases_*.py`, then `make_move_fixtures.py`, as [the fixture table](../../scripts/proof_fixtures/move/README.md) says | next self-test |
 | This page's commands | the `sh` blocks above; `scripts/move_proof_selftest.sh --docs` runs each as written | next docs run |
@@ -251,26 +265,27 @@ The inputs are the committed files on each side's input list, the only ones sv-e
 - **Shapes outside the table.** A generate branch no row turns on is not compared.
 - **Other tops.** A proof is of one top. A changed file another top reads is proven for that top only when it is run for it.
 - **Unnamed dead logic.** Output-less logic inside the child, or below a changed instance, that has no paired name is not compared; an output-less instance the head adds to the top is refused.
-- **Every correct move.** A change in the parent can change the order in which sv-elab writes an untouched instance's internal names, and so their numbers. That instance then fails identity and is flattened: compared by the solver, or refused by a netlist check. It is never kept by name, so this can refuse a correct move but not prove a wrong one.
-- **Trusted tools.** sv-elab, Yosys and Verilator at their pins.
+- **Every correct move.** An untouched instance is kept when only the reader's numbering of it moved. It is still flattened when two of its internal names cannot be told apart, or when a changed parent makes the reader write it otherwise, with another cell for one. The same holds when the number of a name that is compared as written moves: an internal memory's, or one a string quotes, as an `hdlname` in the event router does. Then the solver compares it, or a netlist check refuses it. So the tool can refuse a correct move, but not prove a wrong one.
+- **Trusted tools.** sv-elab, Yosys and Verilator at their pins, and `canonical_names.py`, which must replace names one for one.
 
 ### The self-test
 
-`scripts/move_proof_selftest.sh` runs 200 arms in about 10 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
+`scripts/move_proof_selftest.sh` runs 240 arms in about 12 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
 `--heavy` adds 6 arms of the P1 move, undone in this checkout for the base and as it stands for the head, about 25 minutes more.
 `--docs` runs only the `sh` blocks of this page, as written, on P1: it builds the plugin, runs every row and the self-test, about three hours.
 
 | Arms | What they show |
 |---|---|
 | 1 regeneration arm | The committed fixtures are byte for byte, link for link and mode for mode what `make_move_fixtures.py` writes |
-| 113 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven. The reviewers' cases are imported byte for byte |
+| 120 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven, two of them with an untouched instance the reader numbers in another order. One correct move is refused, for two equal assertions no name tells apart. The reviewers' cases are imported byte for byte |
 | 1 claim arm | The verdict prints the claim line this page quotes |
 | 8 planted-netlist arms | Each assertion line of `checks.ys` and `preconditions.ys` refuses its planted netlist, and passes it once removed; every assertion line has one |
+| 30 canonical-name arms | One netlist of the reader's against a renumbered copy. Alone, it is the same. With two internal wires exchanged or merged, two instances' connections exchanged, a constant, a ROM word, a parameter, an attribute, a declared name, the bits of a port or two memories' sizes changed as well, it differs. Double quotes in declared names change none of this. Two cells nothing tells apart are tied; an unknown line, a string that does not end, a port with an internal name and a name with the script's own prefix are errors. With the tie rule, the memory rule, the rule on quoted names, or the one-for-one rule and its check removed, each counterexample gets through. The check alone stops one name for all, a use left as it was, and an item left out |
 | 13 planted tool faults | No plugin, another sv-elab or slang, another Yosys, no Yosys or Verilator, a workflow with two pins, a killed solver or verdict, a timeout, a solver that ignores TERM, a failed control run, a fresh work directory |
-| 33 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses one of its two fixtures; without the outside-file rule, sv-elab does not find the file |
+| 36 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses one of its two fixtures; without the outside-file rule, sv-elab does not find the file |
 | 16 driver arms | Table rules, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
 | 15 comment cases | The reviewers' comment cases, each a change in a file under `tb/` that no row reads, each refused for that reason |
-| 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs or an empty map not proven; an inverted input of an untouched instance refused: two neighbours renumber, are flattened and their ROM is refused |
+| 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs or an empty map not proven; an inverted input of an untouched instance not proven, while its two neighbours, which only renumber, stay black boxes |
 
 ### Cost
 
@@ -292,6 +307,8 @@ Each row's timeout is twice the longest solve measured with the earlier kit, whi
 | arty_8ch-fabric | 480 | 452 | 375 | 360 | 2,220 |
 | ax7101_8x8-split | 1,758 | 1,710 | 1,314 | 1,380 | 6,540 |
 | ax7101_8x8-fabric | 3,898 | 4,013 | 2,561 | 2,586 | 9,720 |
+
+An instance the reader renumbered adds the time of its canonical names on each side, the two sides at once: under a second for a small one, 7 to 13 s for `KL_pp_shadow`, which holds the processor, and about 25 s for it at 8x8, on one core and 200 MB.
 
 ### Undo
 
