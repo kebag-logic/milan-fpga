@@ -739,6 +739,7 @@ margin sets each named entry:
 | `input_loopback`, `input_loopback_dp` | 300 s each | provisional at their own arm under the new-suite steps in the selector's docstring (`scripts/suite_shards.py`), from cold local runs; their hosted windows are owed and replace these figures |
 | `reboot_ctrl` | 300 s | provisional at its own arm under the same new-suite steps |
 | `chi` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 113 s, about 160 s at the hosted factor of 1.41 |
+| `ctr_change_arb` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 139 s, about 196 s at the hosted factor of 1.41 |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -2447,7 +2448,9 @@ derives from the `uses:` string (`actions-cache@v4` for `actions/cache@v4`).
 Each action is reported with its resolved SHA; a failure refuses the run before
 a container exists; `--dry-run` prints the plan and clones nothing. Every `act`
 invocation then carries `--action-offline-mode`, so sibling jobs read the
-populated directory and never fetch or check out. Without this, `act` clones
+populated directory and never fetch. Each job still checks out the pinned ref
+in place, a forced checkout and hard reset of the populated clone, so it
+restores tracked files such as `.gitignore`. Without this, `act` clones
 and checks out an action from whichever sibling job reaches it first while the
 others copy the same directory into their containers; a copy taken
 mid-checkout sees the default branch's file set or a torn bundle, which is how
@@ -2609,7 +2612,7 @@ They refuse zero CPUs and prove nested build budgets do not exceed the range.
 One scheduler serves every selected, byte-identical workflow file.
 The job geometry's job count, `--jobs`, bounds admissions across workflows and
 nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci5`.
+The pinned dispatcher is `0.2.89+milan-ci11`.
 Vanilla dispatchers lack this combined admission and placement contract.
 Each job waits only for its declared dependencies and a free range.
 An unrelated job in an earlier plan stage cannot hold it back.
@@ -2622,6 +2625,29 @@ Missing, insufficient and too-small ranges are independently refused.
 The first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
+
+Parallel jobs that use one remote action share its directory.
+Each job removes that action's `.gitignore` before copying it.
+Each job's checkout restores the file first, even in offline mode.
+Upstream checks for the file and then removes it.
+So a job that lost that race failed its setup with ENOENT.
+`ci/act/gitignore-race.patch` unlinks the file with no prior check instead.
+A file that another job already removed counts as removed.
+Any other error fails the job, so a `.gitignore` directory survives, empty or not.
+Sixteen goroutines remove one file at once, 200 times over.
+At the recipe's four processors that control failed 20 of 20 runs on upstream.
+It passes on the pinned build, as do the absent-file and directory controls.
+
+The recipe builds act with `CGO_ENABLED=0`, so the static executable does not depend on the host's C toolchain.
+Its receipt records the Go toolchain version, and two clean builds are byte-identical.
+`REQUIRED_ACT_SHA256` in `scripts/act_ci.py` pins that executable's SHA-256, and is the only place the digest is written.
+The runner reads the act executable once, before it first invokes it, and refuses bytes with any other digest.
+The version text alone proves nothing, because any build can print it.
+The runner writes the verified bytes to `act-bin/act` in the run directory: a fresh 0700 directory it owns, and a 0500 file.
+The version probe and every act invocation of the run start only that copy, by absolute path.
+So replacing the operator's executable during a run cannot change which bytes run.
+The copy is removed with the run directory when the run ends.
+The trusted base's copy of the constant is the anchor, as for the rest of the runner.
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
@@ -2873,6 +2899,91 @@ manufactured GitHub status. The runner does not publish commit statuses. The
 contexts to pass before GitHub enables merging, whatever the local run says,
 and a hosted-only failure is investigated, never ignored. Nobody waits for
 them during review, and nobody polls an unfinished hosted run.
+
+### Branch tip runs
+
+A PR run tests a proposal. A branch run tests what is already on an
+integration branch, so a batch of merges can take one exhaustive run on the
+merged result:
+
+```sh
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --branch dev-soft-core \
+  --sha <full-sha> --cpu-ranges "$BOOKED_CPU_RANGES"
+```
+
+The runner checks the shape of every argument, then reads the branch's live
+tip with the same exact-ref lookup a PR run uses for its base. That tip is the
+validation base, so the trusted runner must be the copy at that tip. Only the
+branch ref is fetched. `--sha` must be the tip itself or a commit on its
+first-parent history. Pushes to the integration branches cannot be forced, so
+no other commit was ever the tip. An unmerged PR head is refused, and so is a
+commit that a merge brought in through its second parent. Not every
+first-parent commit was itself a tip, because a fast-forward or a rebase merge
+lands several commits at once, so the run proves that the commit is on the
+branch's first-parent line. The tip-itself case is a batch. An older
+first-parent commit is a re-run of the same SHA after more merges, or a bisect
+step.
+
+The replay is the `push` event that made the commit a tip, with `created`,
+`deleted` and `forced` false as on a real push. `before` is the commit's first
+parent, or `--before` when that names an earlier tip on the commit's own
+first-parent history, such as the previous batch. A side-branch ancestor, a
+later commit, the commit itself, or a commit with no parent is refused before
+any job runs. Every workflow judges the whole tree, never the push range:
+`rtl.yml` and `elaborate.yml` treat a non-PR event as exhaustive, and
+`rtl-fast.yml` lists every tracked file as changed for a push under act. A
+docs-only last merge therefore still runs every RTL gate. Only the em-dash
+gate in `docs.yml` reads `before`. A branch run always replays all four
+workflows; `--workflow` applies to PR runs only. The physical gPTP job is the
+one job that skips, because it runs only on schedule or manual dispatch. The
+self-test runs each scope step on a docs-only push and judges every job
+condition of the four workflows.
+
+`act` replays the commit's own workflows, not the runner's. So before any
+receipt, the runner refuses a commit unless every file under
+`.github/workflows/` is byte-identical to the reviewed set, and no other file
+is there. The reviewed set is `BRANCH_WORKFLOWS` in `scripts/act_ci.py`, part
+of the runner's own pinned bytes, and the self-test proves that it runs every
+job in a branch replay. `scripts/generate_ci_evidence_pins.py` writes the set
+from the tree. Its `--check` gate fails a change that edits a workflow without
+regenerating it. A commit with other workflow bytes is out of scope for a
+branch run. That includes a commit from before the whole-tree push scope, and
+a retry or bisect step across any later workflow change. `act` 0.2.89 selects workflows by event name
+and does not apply `branches` filters. Moves of the tip while the run is in
+progress are normal during a batch, and they change nothing the run tested.
+
+Once every pre-job check has passed, the runner prints one receipt:
+`act-ci: branch receipt <ref> head <sha> tree <tree> before <sha> live tip
+<tip> record sha256 <digest>`. The evidence directory then holds
+`branch-push.json` beside `ci-manifest.json`. It records the schema
+`milan-act-ci/branch-push-1`, the repository, the full ref, head, tree,
+`before`, the live tip read at invocation (`tip_at_invocation`), `drill`, and
+the workflows replayed, as sorted-key JSON on one line. The evidence subject
+has only the four keys of a hosted push manifest (repository, head, tree,
+`event: push`), because the evidence schema refuses extra keys, so the ref
+lives in the record.
+
+No signature covers `branch-push.json` itself. The signed log carries the
+receipt, and the receipt carries the SHA-256 of the record's exact bytes. A
+consumer must require both of the following:
+
+- The log has exactly one receipt, and that receipt names the record's
+  SHA-256 (`branch_record_bound` in `scripts/act_ci.py`).
+- The record's head and tree equal the subject's.
+
+A record whose ref or drill flag was edited after the run fails the first
+check.
+
+`--drill` admits one dated `ci-drill/<YYYY-MM-DD>` branch in place of an
+integration branch, for a CI drill. A drill ref without `--drill`, or an
+integration branch with it, is refused. A drill's record has `drill: true`
+and its receipt ends in `(drill)`, so drill evidence never stands for an
+integration branch.
+
+PR runs are unchanged: their event, act command and subject are
+byte-identical, and they write no branch record. The self-test drives a
+branch run through `main` against a local stand-in remote, pins the PR dry
+run's act argv word for word, and checks both subjects against the schema.
 
 ### Parallel replay slots
 

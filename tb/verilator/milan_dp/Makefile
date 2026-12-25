@@ -149,6 +149,9 @@ GPTP_ON_VFLAGS = $(filter-out -GCLKV_QTICK_CYC_P=4096,$(VFLAGS)) \
 # either through this same recipe
 RQ_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_render_queue.sv
 DP_SRC  ?= $(RTL_DIR)/milan/milan_datapath.sv
+# the datapath's GET_COUNTERS change arbiter, overridable the same way so
+# query_seam_plants.py elaborates a planted copy of it through the seam legs
+CTRARB_SRC ?= $(RTL_DIR)/milan/query/KL_ctr_change_arb.sv
 # #443: selector controls mutate only a disposable CSR source.
 CSR_SRC ?= $(RTL_DIR)/common/csr/milan_csr.sv
 # #602: override only a disposable restart-engine copy for source-change mutants.
@@ -261,6 +264,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(RTL_DIR)/common/eth_event_counter/ethernet_events.sv \
        $(RTL_DIR)/common/eth_event_counter/event_counter.sv \
        $(CSR_SRC) \
+       $(CTRARB_SRC) \
        $(DP_SRC)
 CPP  = sim_main.cpp
 
