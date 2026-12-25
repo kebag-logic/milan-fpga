@@ -195,14 +195,14 @@ keep each complete command). Over the 20 successful hosted runs measured, the co
   legs together plant each defect of the phase once and that a dropped or a duplicated leg is refused.
 - `firmware-unit` runs three legs, each step whole and unchanged on one leg: the tally proof and the
   control-plane suites, the saved-state suites, and the coverage ratchet.
-- `publication-census-legs` runs five legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-4
-  the self-test's arms, each netlist rider beside its host (`sw/mailbox/census_legs.py`). Each leg uploads a
-  receipt of its source, inventory, selection and verdicts. `publication-census` then judges the union: every
-  arm exactly once and passing, the same source and inventory, and each rule's removal by the unchanged judge. A
-  planted failed, missing or duplicated leg, a changed head, tree, inventory or selection, and a rule removal
-  that escapes, are each refused. The legs restore the tree `yosys-tool` built (`fail-on-cache-miss`), so a
-  cache miss builds Yosys once, not in each leg; in 6 of the 20 runs that build took 732-838 s of the census
-  job's window.
+- `publication-census-legs` runs nine legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-8
+  the self-test's arms, dealt by cost, each netlist rider beside its host (`sw/mailbox/census_legs.py`).
+  Each leg uploads a receipt of its source, inventory, selection and verdicts. `publication-census` then judges
+  the union: every arm exactly once and passing, the same source and inventory, and each rule's removal by the
+  unchanged judge. A planted failed, missing or duplicated leg, a changed head, tree, inventory or selection,
+  and a rule removal that escapes, are each refused. The legs restore the tree `yosys-tool` built
+  (`fail-on-cache-miss`), so a cache miss builds Yosys once, not in each leg; in 6 of the 20 runs that build took
+  732-838 s of the census job's window.
 Every matrix keeps GitHub's own `fail-fast: true`, so a failed leg cancels its siblings on every event, a
 fork's included, with no token, and the matrix result fails the aggregate. The aggregate also requires
 `publication-census-legs`, since a failed leg skips the judge. `ci_events.py` holds each matrix exactly,
