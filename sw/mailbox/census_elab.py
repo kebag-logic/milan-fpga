@@ -122,7 +122,7 @@ import endstation_builder as eb  # noqa: E402
 TOP = "milan_datapath"
 #: The modules a verbatim move took out of milan_datapath (hdl/milan/query/, hdl/milan/map/): elaborated and
 #: flattened with it, never blackboxes. A move PR adds its module here; removing one needs an architect's ruling.
-MOVED = ("KL_ctr_change_arb", "KL_counter_query", "KL_stream_query")
+MOVED = ("KL_ctr_change_arb", "KL_counter_query", "KL_stream_query", "KL_map_query")
 RUN_SH = REPO / "syn/yosys/run.sh"
 #: The workflow whose census job installs the pinned sv2v and Yosys.
 WORKFLOW = REPO / ".github/workflows/rtl-fast.yml"

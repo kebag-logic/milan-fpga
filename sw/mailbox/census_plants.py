@@ -62,11 +62,12 @@ AVAIL_INDEX = "    .i_adp_available_index(adp_available_index),"
 STARTED_DECL = "    output logic [N_STREAM_IN_P-1:0]   aecp_strm_started_o,"
 STARTED_INNER = "      .aecp_strm_started_o (aecp_strm_started_o),"
 STARTED_CONN = "      .aecp_strm_started_o (pp_aecp_strm_started_w),"
-#: The datapath output a plant drives from the answer face's data, and the
-#: moved answer face's last lines, before which a plant inside it goes.
+#: The datapath output a plant drives from an answer face's data, and the
+#: last lines of each moved answer face, before which a plant inside it goes.
 IDENTIFY = "  assign o_identify = 1'b0;"
 STQ = "KL_stream_query"
-STQ_END = "endmodule\n`default_nettype wire\n"
+MAPQ = "KL_map_query"
+FACE_END = "endmodule\n`default_nettype wire\n"
 STREAM_GATE = "           (acmp_talker_active_aaf_w[gs] & lwsrp_stream_gate[gs]));"
 #: The shapes a branch needs: more than one stream, the loopback lane.
 STREAMS = ("N_STREAMS", 2)
@@ -84,6 +85,7 @@ CTRQ_HEAD = "  KL_counter_query #("
 ARB_DIRTY = "      .tkd_dirty_p_w      (tkd_dirty_p_w),"
 ARB_HEAD = "  KL_ctr_change_arb #("
 ARB_TAIL = "      .pp_ctr_evt_index_w (pp_ctr_evt_index_w)\n    );"
+MAPQ_OWNED = "      .amap_out_owner_v_r   (amap_out_owner_v_r),"
 #: The processor wrapper's last line, and an arbiter instance with every input tied off: inside a blackbox it
 #: reaches sv2v's output but holds nothing in the elaborated hierarchy.
 WRAPPER_END = "\nendmodule\n\n`default_nettype wire\n"
@@ -120,6 +122,9 @@ SINK = "  KL_probe_sink u_probe_sink (.a_i(probe_q));\n"
 #: The probe modules, defined after the datapath.
 SINK_MOD = "module KL_probe_sink (input logic [1:0] a_i, input logic [1:0] a_o);\nendmodule\n"
 BUF_MOD = "module KL_probe_buf (input logic [1:0] a, output logic y_o);\n  assign y_o = |a;\nendmodule\n"
+#: The edit feeding a status read into the moved map face, through the owner bits of its capture entries.
+MAPQ_FED = (MAPQ_OWNED, MAPQ_OWNED.replace("(amap_out_owner_v_r)",
+                                           f"(amap_out_owner_v_r ^ {{AMAP_OUT_KEYS_C{{{TALKER_DECLARED}}}}})"))
 #: The words of a form the front end refuses, and of one the elaborator refuses.
 SV2V = "the front end (sv2v) refused the datapath"
 YOSYS = "the elaborator (Yosys) refused the datapath"
@@ -513,12 +518,12 @@ PLANTS = (
     # The moved answer face reads the GET_STREAM_INFO inputs: a class-D bit
     # that reaches the wire inside it, or through one of its outputs, is refused.
     Plant("inside the moved answer face, a class-D input bit printed", STQ,
-          ((STQ_END, "  always @(posedge axis_clk) if (pp_cd_srp_tk_decl_state_w[0]) $display(\"probe\");\n"
-                     + STQ_END),),
+          ((FACE_END, "  always @(posedge axis_clk) if (pp_cd_srp_tk_decl_state_w[0]) $display(\"probe\");\n"
+                     + FACE_END),),
           reaches(GSI_DATA, "$print"), rule="no-output-end"),
     Plant("inside the moved answer face, class-D input bits into another module's input", STQ,
-          ((STQ_END, "  KL_probe_sink u_probe_sink (.a_i(pp_cd_srp_tk_decl_state_w[1:0]), .a_o(2'b00));\n"
-                     + STQ_END + SINK_MOD),),
+          ((FACE_END, "  KL_probe_sink u_probe_sink (.a_i(pp_cd_srp_tk_decl_state_w[1:0]), .a_o(2'b00));\n"
+                     + FACE_END + SINK_MOD),),
           reaches(GSI_DATA, "u_stream_query.u_probe_sink.a_i"), rule="off-wire"),
     Plant("the answer face's data driven to a datapath output", "datapath",
           ((IDENTIFY, "  assign o_identify = pp_gsi_data_w[0];"),),
@@ -526,6 +531,23 @@ PLANTS = (
     Plant("the answer face's data into another module's input", "datapath",
           ((VLAN_EN, "    .vlan_en_i  (pp_gsi_data_w[0]),"),),
           reaches(GSI_DATA, "crf_tx.vlan_en_i"), rule="off-wire"),
+    # The moved GET_AUDIO_MAP face reads no class-D net, so each plant first
+    # feeds it a status read: refused inside the face, and through its answer.
+    Plant("a status read fed into KL_map_query, followed through it to the wrapper", "datapath", (MAPQ_FED,),
+          reaches(TALKER_DECLARED, "pp_shadow.amap_data_i"), rule="moved-modules"),
+    Plant("inside the moved map face, a status read printed", MAPQ,
+          ((FACE_END, "  always @(posedge axis_clk) if (amap_out_owner_v_r[0]) $display(\"probe\");\n" + FACE_END),),
+          reaches(TALKER_DECLARED, "$print"), rule="no-output-end", also=(MAPQ_FED,)),
+    Plant("inside the moved map face, a status read into another module's input", MAPQ,
+          ((FACE_END, "  KL_probe_sink u_probe_sink (.a_i(amap_out_owner_v_r[1:0]), .a_o(2'b00));\n"
+                      + FACE_END + SINK_MOD),),
+          reaches(TALKER_DECLARED, "u_map_query.u_probe_sink.a_i"), rule="off-wire", also=(MAPQ_FED,)),
+    Plant("the map face's data, a status read in it, driven to a datapath output", "datapath",
+          (MAPQ_FED, (IDENTIFY, "  assign o_identify = pp_amap_data_w[0];")),
+          reaches(TALKER_DECLARED, "the datapath output o_identify"), rule="output-is-wire"),
+    Plant("the map face's data, a status read in it, into another module's input", "datapath",
+          (MAPQ_FED, (VLAN_EN, "    .vlan_en_i  (pp_amap_data_w[0]),")),
+          reaches(TALKER_DECLARED, "crf_tx.vlan_en_i"), rule="off-wire"),
     # Only a full census concludes that no elaboration holds a module, so these
     # two are elaborated in every shape and both placements, as --check is.
     Plant("a moved module whose only instance is in a generate branch no shape builds", "datapath",

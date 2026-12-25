@@ -132,12 +132,16 @@ SHADOW_RTL = HERE / "../../../hdl/milan/KL_pp_shadow.sv"
 #: the Milan-info answer face, moved out of the datapath verbatim, planted
 #: through the suite's STQ_SRC
 STQ_RTL = HERE / "../../../hdl/milan/query/KL_stream_query.sv"
+#: the GET_AUDIO_MAP answer face, moved out the same way, planted through the
+#: suite's MAPQ_SRC
+MAPQ_RTL = HERE / "../../../hdl/milan/query/KL_map_query.sv"
 #: the processor's hdl/ tree, copied whole for a "pp:<file>" arm and handed
 #: to the recipe as PP_DIR; the submodule checkout is never edited
 PP_HDL = HERE / "../../../protocol-processor/hdl"
 #: where a mutation's fifth element plants it: the make variable that points
 #: the leg's recipe at the planted copy, and the file copied; none is the datapath
-PLANT_SITES = {"shadow": ("SHADOW_SRC", SHADOW_RTL), "stq": ("STQ_SRC", STQ_RTL)}
+PLANT_SITES = {"shadow": ("SHADOW_SRC", SHADOW_RTL), "stq": ("STQ_SRC", STQ_RTL),
+               "mapq": ("MAPQ_SRC", MAPQ_RTL)}
 #: each leg's suite, build target, objdir variable, clean objdir, executable,
 #: the arguments it runs with and the generated inputs its build may not remake,
 #: which prepare() makes first
@@ -269,7 +273,7 @@ SEAM_RESTORED = ("              amr_own_r     <= 1'b0;\n"
                  "              amr_st_r      <= AS_SVC;\n")
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
-#  or a tuple of checks that must all fail[, where: "shadow", "stq" or "pp:<file>"])
+#  or a tuple of checks that must all fail[, where: "shadow", "stq", "mapq" or "pp:<file>"])
 MUTATIONS = [
     ("dynmap", "an empty reset: the power-on image holds no mapping", EMPTY,
      "[DYNMAP] power-on SPI 0: number_of_mappings"),
@@ -341,7 +345,7 @@ MUTATIONS = [
     ("dynmap", "GET_AUDIO_MAP does not wait for the map restore",
      [("                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
        "                          && !(amap_srv_r && amap_sel_match_w);")],
-     "[MAPREC] held GET: answered with the restored list"),
+     "[MAPREC] held GET: answered with the restored list", "mapq"),
     ("dynmap", "the format judge does not wait for the map restore",
      [("                             || (amr_rs_run_w && (pp_gsi_kind_w == 2'd0)",
        "                             || (1'b0 && (pp_gsi_kind_w == 2'd0)")],
@@ -629,10 +633,10 @@ def prepare(leg: str) -> str | None:
 def build(leg: str, mdir: Path, log: list[str] | None = None,
           planted: dict[str, Path] | None = None) -> Path | None:
     """Build `leg` into `mdir` through its suite's own recipe, each make
-    variable `planted` names (DP_SRC, SHADOW_SRC, STQ_SRC, PP_DIR) set to a
-    planted copy, every other source the suite's own; the executable, or None
-    when the recipe failed or left none, its output's tail then appended to
-    `log`. The generated inputs the leg reads are the clean build's: `-o`
+    variable `planted` names (DP_SRC, SHADOW_SRC, STQ_SRC, MAPQ_SRC, PP_DIR)
+    set to a planted copy, every other source the suite's own; the executable,
+    or None when the recipe failed or left none, its output's tail then
+    appended to `log`. The generated inputs the leg reads are the clean build's: `-o`
     keeps them unmade."""
     suite, target, mvar, _clean, exe_name, _args, keep = LEGS[leg]
     cmd = ["make", "-s", "-C", str(suite)]
@@ -763,8 +767,8 @@ def plant_pp(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
 def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     """Plant one mutation, build and run its leg; (caught, the lines to
     print). A fifth element "shadow" plants it in KL_pp_shadow instead of
-    the datapath, "stq" in KL_stream_query, and "pp:<file>" in that file of a
-    processor copy."""
+    the datapath, "stq" in KL_stream_query, "mapq" in KL_map_query, and
+    "pp:<file>" in that file of a processor copy."""
     leg, name, edits, breaks = mutation[:4]
     where = mutation[4] if len(mutation) > 4 else ""
     tag = "".join(c if c.isalnum() else "_" for c in name)[:48]

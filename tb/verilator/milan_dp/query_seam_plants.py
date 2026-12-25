@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """query_seam_plants.py - the seam bench's planted defects, each refused by exactly the checks it names.
 
-Each arm plants one defect into a copy of milan_datapath.sv, or of the
-GET_COUNTERS answer face, the Milan-info answer face or the change arbiter it
-instantiates (KL_counter_query.sv, KL_stream_query.sv, KL_ctr_change_arb.sv),
-builds its seam leg (`make build-qseam`; `build-qseam8` for an arm that only
-the 8x8 shape can see; `build-qseamgm` for one that needs the gPTP plane and
-its grandmaster change) with DP_SRC, CTRQ_SRC, STQ_SRC or CTRARB_SRC pointing
-at the copy and the object directory of its own, and runs it. An arm is caught when:
+Each arm plants one defect into a copy of milan_datapath.sv, or of an answer
+face or the change arbiter it instantiates (GET_COUNTERS KL_counter_query.sv,
+Milan-info KL_stream_query.sv, GET_AUDIO_MAP KL_map_query.sv,
+KL_ctr_change_arb.sv), builds its seam leg (`make build-qseam`;
+`build-qseam8` for an arm that only the 8x8 shape can see; `build-qseamgm`
+for one that needs the gPTP plane and its grandmaster change) with DP_SRC,
+CTRQ_SRC, STQ_SRC, MAPQ_SRC or CTRARB_SRC pointing at the copy and the object
+directory of its own, and runs it. An arm is caught when:
 
   - the run exits 1, the bench's failure status;
   - the set of checks that print FAIL is exactly the set the arm names: one
@@ -52,6 +53,7 @@ SOURCES = {
     "arb": (HERE.parents[2] / "hdl/milan/query/KL_ctr_change_arb.sv", "CTRARB_SRC"),
     "ctrq": (HERE.parents[2] / "hdl/milan/query/KL_counter_query.sv", "CTRQ_SRC"),
     "stq": (HERE.parents[2] / "hdl/milan/query/KL_stream_query.sv", "STQ_SRC"),
+    "mapq": (HERE.parents[2] / "hdl/milan/query/KL_map_query.sv", "MAPQ_SRC"),
 }
 DIGEST = re.compile(r"^\[QSEAM\] window digest (0x[0-9a-f]+)", re.MULTILINE)
 TALLY = re.compile(r"^checks: (\d+)\s+failures: (\d+)$", re.MULTILINE)
@@ -229,22 +231,22 @@ ARMS: tuple[Arm, ...] = (
     Arm("the audio-map window takes a beat without its live match",
         "                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
         "                          && (amr_rs_hold_r || !amap_srv_r);",
-        (AMAP_CARRIES, AMAP_WAITS)),
+        (AMAP_CARRIES, AMAP_WAITS), source="mapq"),
     Arm("the audio-map window serves on the walk's last clock",
         "                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
         "                          && (amr_rs_hold_r || !(amap_done_r && amap_sel_match_w));",
         # the data register loads on the edge after the walk ends, so every beat is the last one's
-        (AMAP_ONCE, AMAP_CARRIES, AMAP_WAITS) + both(MAP_GUARD)),
+        (AMAP_ONCE, AMAP_CARRIES, AMAP_WAITS) + both(MAP_GUARD), source="mapq"),
     Arm("every audio-map answer reads zero",
         "  assign pp_amap_data_w = amap_data_r;",
         "  assign pp_amap_data_w = 64'd0;",
         # every map then reads back empty
-        (AMAP_GUARD,) + both(MAP_GUARD)),
+        (AMAP_GUARD,) + both(MAP_GUARD), source="mapq"),
     Arm("the output walk ends after one input page (8x8 only: the 1x1's lengths agree)",
         "                    && (32'(amap_walk_jq_r) == AMAP_OUT_KEYS_C - 1))))",
         "                    && (32'(amap_walk_jq_r) == AMAP_PAGE_C - 1))))",
         (AMAP_ONCE,) + edit("output", MAP_GUARD),
-        leg="qseam8"),
+        leg="qseam8", source="mapq"),
     # ---- [GSI] ----
     Arm("the stream-info window takes a beat without its live match",
         "                         && (!(gsi_srv2_r && gsi_sel_match_w)",

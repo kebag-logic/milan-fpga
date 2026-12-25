@@ -694,10 +694,12 @@ _MILAN_DATAPATH_SOURCES = [
     "hdl/common/eth_event_counter/KL_mac_rmon_events.sv",
     "hdl/common/csr/milan_csr.sv",
     # the query faces' shared layouts, the GET_COUNTERS answer face, the
-    # Milan-info answer face and the GET_COUNTERS change arbiter, all
-    # instances (or the package) inside milan_datapath
+    # Milan-info answer face, the GET_AUDIO_MAP answer face and the
+    # GET_COUNTERS change arbiter, all instances (or the package) inside
+    # milan_datapath
     "hdl/milan/query/KL_query_pkg.sv", "hdl/milan/query/KL_counter_query.sv",
-    "hdl/milan/query/KL_stream_query.sv", "hdl/milan/query/KL_ctr_change_arb.sv",
+    "hdl/milan/query/KL_stream_query.sv", "hdl/milan/query/KL_map_query.sv",
+    "hdl/milan/query/KL_ctr_change_arb.sv",
     "hdl/milan/milan_datapath.sv",
 ]
 
