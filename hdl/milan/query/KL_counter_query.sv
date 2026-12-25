@@ -73,6 +73,20 @@ module KL_counter_query #(
 );
   import KL_query_pkg::*;
 
+  //! ELABORATION GUARDS. The CRF input is the row after the AAF inputs, so
+  //! a shape has N_STREAMS input rows, or one more. N_STREAMS is the larger
+  //! of the listener and talker counts: a shape with fewer listeners than
+  //! talkers breaks this, and its CRF input would answer no counters.
+  //! One format string each: $error takes every later argument as a value.
+  if (ACMP_SINKS_C != N_STREAMS && ACMP_SINKS_C != N_STREAMS + 1) begin : gen_guard_sink_rows
+    $error("KL_counter_query: ACMP_SINKS_C=%0d is neither N_STREAMS (%0d) nor N_STREAMS+1, so the CRF input is not the row after the AAF inputs.",
+           ACMP_SINKS_C, N_STREAMS);
+  end
+  if (CRF_SNK_IDX_C != ((ACMP_SINKS_C > N_STREAMS) ? N_STREAMS : 0)) begin : gen_guard_crf_index
+    $error("KL_counter_query: CRF_SNK_IDX_C=%0d is not the CRF input's row: it is N_STREAMS (%0d) when ACMP_SINKS_C (%0d) is above it, else 0.",
+           CRF_SNK_IDX_C, N_STREAMS, ACMP_SINKS_C);
+  end
+
   // ------------------------------------------------------------------------
   //  GET_COUNTERS (1722.1-2021 7.4.42, Milan v1.2 5.4.2.25 / Table 5.16)
   // ------------------------------------------------------------------------

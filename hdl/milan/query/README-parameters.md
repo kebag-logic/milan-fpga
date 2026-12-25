@@ -66,7 +66,7 @@ from the package is a change for a pull request that is not a move.
 | `ACMP_SRC_C` | the talker diagnostics' pulses, `tkd_dirty_p_w`, one per STREAM_OUTPUT | a mismatched width still elaborates, padded or cut, with a Verilator width warning at the instance |
 | `DESC_*` | the types the GET_COUNTERS face answers for; both now read `KL_query_pkg` | an offer names a descriptor the face does not answer, and the processor reports the wrong descriptor |
 | `N_STREAMS` (face) | the stream monitor's contexts, `KL_avtp_rx_monitor_ctx`'s `N_LISTENERS_P` | the monitor clamps an index it has no context for to sink 0, so an input past its contexts answers sink 0's counters |
-| `ACMP_SINKS_C`, `CRF_SNK_IDX_C` (face) | the processor's STREAM_INPUT rows and the builder's CRF index. As for the arbiter, they line up only when a shape has at least as many listeners as talkers | with 2 listeners, 4 talkers and a CRF input, `ACMP_SINKS_C` is not above `N_STREAMS`, so the CRF input's row answers nothing |
+| `ACMP_SINKS_C`, `CRF_SNK_IDX_C` (face) | the processor's STREAM_INPUT rows and the builder's CRF index. As for the arbiter, they line up only when a shape has at least as many listeners as talkers | without the guards, with 2 listeners, 4 talkers and a CRF input, `ACMP_SINKS_C` is not above `N_STREAMS`, so the CRF input's row answers nothing |
 | `ACMP_SRC_C` (face) | the talker diagnostics' contexts, `KL_talker_diag_ctx`'s `N_CTX_P`, which `milan_datapath` sets from the same `ACMP_SRC_C`; they read at the low four bits of `ctrq_index_o` | the diagnostics clamp an index past their contexts to 0, so an output the face answers but they lack reports output 0's counters |
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C`, `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` (stream face) | the formats the descriptors advertise, from the same generated header | the verdict accepts a format a controller was never offered, or refuses the one it was |
 | `ADP_DMAP_IN_KEYS_C` (stream face) | the width of the render map store it scans, `amap_in_store_r`, which the datapath sizes from the same constant | the scan reads past the store, or never reaches its last keys |
@@ -74,7 +74,13 @@ from the package is a change for a pull request that is not a move.
 
 ## Validation
 
-- **Elaboration.** A missing parameter does not elaborate: none has a default.
+- **Elaboration.** A missing parameter does not elaborate: none has a default. Two relations have a guard in each
+  face, a named `gen_guard_*` block whose `$error` stops Verilator, Yosys and Vivado:
+  - `gen_guard_sink_rows`: `ACMP_SINKS_C` is `N_STREAMS` or `N_STREAMS + 1`.
+  - `gen_guard_crf_index`: `CRF_SNK_IDX_C` is `N_STREAMS` with a CRF input, else 0.
+
+  `milan_datapath` gives both faces the numbers it derives `PP_CTR_SIN_N_C` from, so the first guard holds the
+  arbiter's rows too. `make refusals` in each face's bench builds a shape each guard must refuse.
 - **Lint.** A pulse vector of another width elaborates, with a `WIDTHEXPAND` or `WIDTHTRUNC` warning at the
   instance. `scripts/lint_rtl.py --check` counts it against `hdl/milan`'s ratchet and fails, and every bench built
   without `-Wno-fatal` stops on it.
@@ -82,7 +88,6 @@ from the package is a change for a pull request that is not a move.
   defects; `tb/verilator/counter_query` runs five shapes of the face against its own, with 20;
   `tb/verilator/stream_query` runs five shapes of the stream face against its own, with 29; `milan_dp` reads the
   offer and the answers at the datapath's level.
-- **UNCHECKED.** No module holds an assertion of its own, because each was made by a verbatim move; the
-  elaboration asserts of the relations above (`PP_CTR_SIN_N_C`, and the face's `ACMP_SINKS_C` and `CRF_SNK_IDX_C`)
-  follow in a pull request that is not a move. Until then the relations are checked only by the datapath benches,
-  at the shipped shapes.
+- **UNCHECKED.** An entity with exactly one listener fewer than talkers and a CRF input passes both guards: its sink
+  count equals `N_STREAMS`, as a shape without a CRF input has it. The other pairings above, those with a store, a
+  header table or another module's contexts, have no guard; the datapath benches check them, at the shipped shapes.
