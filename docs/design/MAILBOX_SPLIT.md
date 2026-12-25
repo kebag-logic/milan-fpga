@@ -1115,15 +1115,35 @@ clock and its processor memory window:
 | `endstation_ax7101_1x1_tdm8` | 1 | TDM8 master, 8-slot render | 8-channel talkers, the loopback lane, I2S playback and its filter pruned, the gPTP latencies |
 | `endstation_ax7101_8x8` | 8 | TDM32 master | 8-channel talkers, the latency taps, I2S playback, its filter and the datapath probes pruned, the gPTP latencies |
 
-The hierarchy is kept. Every module but the datapath is read as a blackbox,
-so the processor wrapper, the CSR block and every other instance stay cells
-whose ports have directions. The census describes the all-fabric build, so it
-reads a name inside that placement's generate scopes (`g_af_*`) without the
-scope. The wrapper cell stays `pp_shadow`, and two names that would meet are
-refused. The datapath is read deferred and bound to the
-shape's parameters by `hierarchy -check -chparam`, which refuses an unknown
-module or port. The passes `proc` runs, in its order, turn every process into
-cells, with two changes that keep a read under the name the source gave it:
+The hierarchy is kept. Every module but the datapath is read as a blackbox, so
+the processor wrapper, the CSR block and every other instance stay cells whose
+ports have directions. The modules that a verbatim move took out of the
+datapath's text are the exception (`census_elab.MOVED`: today
+`KL_ctr_change_arb`, `KL_counter_query` and `KL_stream_query`). Each is read
+with the datapath and flattened into it after the proc passes, so a cone
+crosses a moved block as it crossed the same text before the move. A net
+inside a moved block is named `<instance>.<net>`, and a read that enters the
+block is keyed by the first instance input it reaches (`u_<instance>.<port>`,
+such as `u_stream_query.pp_cd_srp_tk_decl_state_w`). The census refuses a
+listed module that sv2v did not write because nothing instantiates it. Each
+elaboration records which listed modules its hierarchy holds before the
+flatten; an instance in a generate branch the shape does not build, or inside
+a blackbox, holds none. The full census, every shape in both placements as
+`--check` runs it, refuses a listed module that none of its elaborations
+holds. A module only one shape or one placement builds passes, since that
+elaboration holds it, and a run of fewer shapes (a self-test arm builds the
+recipe's) concludes nothing. After the flatten only the datapath and the
+blackboxes may be left; the census refuses any other module. A move PR adds
+its module to the list.
+Removing a name, or listing a module that was a blackbox before the moves,
+needs an architect's ruling, because either moves where the wire is. The
+census describes the all-fabric build, so it reads a name inside that
+placement's generate scopes (`g_af_*`) without the scope. The wrapper cell
+stays `pp_shadow`, and two names that would meet are refused. The datapath is
+read deferred and bound to the shape's parameters by
+`hierarchy -check -chparam`, which refuses an unknown module or port. The
+passes `proc` runs, in its order, turn every process into cells, with two
+changes that keep a read under the name the source gave it:
 
 - `insbuf` turns every connection into a buffer cell before `proc_prune`,
   before `proc_dff` and after the last pass, because those two passes
@@ -1216,21 +1236,22 @@ that is not the same in every shape fails. Which CSR input or which
 instance's input a cone ends at is not compared: from four streams up, the
 AAF stream gate also reaches the CSR read-back input `i_tlk_lobs_v`, which no
 one-stream shape builds. At this head every shape has the same 26 population
-nets and the same 41 reads, and four nets are unread. Of the 41 reads, 11 are
-on the wire and map to the block, 14 are CSR status, and 16 are the answer
+nets and the same 40 reads, and four nets are unread. Of the 40 reads, 11 are
+on the wire and map to the block, 14 are CSR status, and 15 are the answer
 face.
 
 [`census_rules.py`](../../sw/mailbox/census_rules.py) names every rule above,
-the shapes' and the tools' included, 31 in all. It adds the port census's 12
-([below](#every-port-one-class)) and the split census's 14
-([The split's control face](#the-splits-control-face)), 57 in all. The census
+the shapes', the tools' and the moved modules' included, 33 in all. It adds
+the port census's 12 ([below](#every-port-one-class)) and the split census's
+14 ([The split's control face](#the-splits-control-face)), 59 in all. The census
 enforces each only where it tests that name.
 
 The census's self-test
 ([`census_selftest.py`](../../sw/mailbox/census_selftest.py)) elaborates a
-planted copy for each of 116 defects, plants two more in its table, and
-requires each refused by its own words: a cone plant by its read's row and
-the port it reaches, a refused form by the tool's words. A plant whose branch
+planted copy for each of 123 defects, runs two more against tool stand-ins
+that print another version, plants two in its table, and requires each
+refused by its own words: a cone plant by its read's row and the port it
+reaches, a refused form by the tool's words. A plant whose branch
 only another shape builds is elaborated in the first shape that binds what it
 needs: R583-5's reads under `N_STREAMS > 1`, in a loop with no iteration at
 one stream and under `LOOPBACK_P != 0`, R582-5's arm B and its arm E (a
@@ -1255,16 +1276,32 @@ probe reached: a status read on a new datapath output, a status read into the
 answer face's change strobe, a field read whose wire is cut, a second driver
 of a net outside the population, two class-D ports on one net, the wrapper's
 or the CSR block's cell renamed, a class-D output named twice in the port
-list, the started port renamed, and an sv2v or a Yosys off its pin.
+list, the started port renamed, and an sv2v or a Yosys off its pin. Four
+plants hold the moved modules to their rule: a status read fed into each of
+the two and followed through it to the wrapper, a listed module nothing
+instantiates, and one kept out of the flatten. Four more follow class-D bits
+through the third, `KL_stream_query`, to the wire: an input bit printed
+inside it, input bits into another module's input inside it, and its answer
+driven to a datapath output and into another module's input. Two more, run
+as the full census, hold the held-module rule: a listed module whose only
+instance sits in a generate branch no shape builds, and one whose only
+instance sits inside the processor wrapper (a blackbox). Four controls put the
+arbiter's only instance under `N_STREAMS > 1` (the multi-stream shapes build
+it) or under `CTRL_SPLIT_P != 0` (only the split placement does), each run at
+the recipe alone and as the full census; none may give a finding.
 
 Each arm names the rule whose removal must let it through. The self-test then
 removes each rule in turn, judges that rule's arms again, and fails unless
-every one is accepted; it fails too on a rule no arm names, and on a name
-`census_rules.py` and the census's code do not both hold, so a rule added
-without a plant fails CI. The census runs in `rtl-fast`'s own
-`publication-census` job, with as many workers as the job's memory holds
-and never more than its CPUs (#744), with the same Yosys cache and sv2v
-release as `yosys-elaboration`, and by `make census` in the mailbox bench.
+every one is accepted, that is, unless the arm's own words are gone. Another
+finding may remain: with the moved modules read as blackboxes again, the two
+cone plants fed into a moved module still reach the wire, but at that
+module's input, not at the wrapper port their lines name. It fails too on a
+rule no arm names, and on a name `census_rules.py` and the census's code do
+not both hold, so a rule added without a plant fails CI. The census runs in
+`rtl-fast`'s own `publication-census` job, with as many workers as the job's
+memory holds and never more than its CPUs (#744), with the same Yosys cache
+and sv2v release as `yosys-elaboration`, and by `make census` in the mailbox
+bench.
 
 The idle slope's one read is status, for LWSRP_SLOPE: no shaper consumes it,
 and the block carries it as ruled. This census covers the class-D face and the
@@ -1875,7 +1912,7 @@ each fail by their kind:
 
 | Evidence | What it shows |
 |---|---|
-| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 41 reads of 22 of the 26 class-D nets (4 are unread), and each of the wrapper cell's 219 ports in one class (C 26, F 28, R 34, E 6, M 14, G 111), every G output's cone ending only at its terminals and the two exclusions; its self-test's 163 arms, each refused by its own words: the class-D census's 118 plants, the [port census's](#every-port-one-class) 19, the [split census's](#the-splits-control-face) 23, a positive and a negative control and a positive control in both placements; each of its 57 rules (31 of the class-D census, 12 of the port census, 14 of the split census) removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
+| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each of the wrapper cell's 219 ports in one class (C 26, F 28, R 34, E 6, M 14, G 111), every G output's cone ending only at its terminals and the two exclusions; its self-test's 177 arms: the class-D census's 127 plants (123 elaborated, two against tool stand-ins, two in its table), the [port census's](#every-port-one-class) 19 and the [split census's](#the-splits-control-face) 24, each refused by its own words, and seven controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its 59 rules (33 of the class-D census, 12 of the port census, 14 of the split census) removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
 | [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 635 at one interface and 642 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 680 at one interface, 687 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |

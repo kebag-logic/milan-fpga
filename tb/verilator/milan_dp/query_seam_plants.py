@@ -4,11 +4,12 @@
 """query_seam_plants.py - the seam bench's planted defects, each refused by exactly the checks it names.
 
 Each arm plants one defect into a copy of milan_datapath.sv, or of the
-change arbiter it instantiates (KL_ctr_change_arb.sv), builds its seam leg
-(`make build-qseam`; `build-qseam8` for an arm that only the 8x8 shape can
-see; `build-qseamgm` for one that needs the gPTP plane and its grandmaster
-change) with DP_SRC or CTRARB_SRC pointing at the copy and the object
-directory of its own, and runs it. An arm is caught when:
+GET_COUNTERS answer face, the Milan-info answer face or the change arbiter it
+instantiates (KL_counter_query.sv, KL_stream_query.sv, KL_ctr_change_arb.sv),
+builds its seam leg (`make build-qseam`; `build-qseam8` for an arm that only
+the 8x8 shape can see; `build-qseamgm` for one that needs the gPTP plane and
+its grandmaster change) with DP_SRC, CTRQ_SRC, STQ_SRC or CTRARB_SRC pointing
+at the copy and the object directory of its own, and runs it. An arm is caught when:
 
   - the run exits 1, the bench's failure status;
   - the set of checks that print FAIL is exactly the set the arm names: one
@@ -49,6 +50,8 @@ import mutant_stage  # noqa: E402
 SOURCES = {
     "dp": (HERE.parents[2] / "hdl/milan/milan_datapath.sv", "DP_SRC"),
     "arb": (HERE.parents[2] / "hdl/milan/query/KL_ctr_change_arb.sv", "CTRARB_SRC"),
+    "ctrq": (HERE.parents[2] / "hdl/milan/query/KL_counter_query.sv", "CTRQ_SRC"),
+    "stq": (HERE.parents[2] / "hdl/milan/query/KL_stream_query.sv", "STQ_SRC"),
 }
 DIGEST = re.compile(r"^\[QSEAM\] window digest (0x[0-9a-f]+)", re.MULTILINE)
 TALLY = re.compile(r"^checks: (\d+)\s+failures: (\d+)$", re.MULTILINE)
@@ -207,21 +210,21 @@ ARMS: tuple[Arm, ...] = (
     Arm("the counters window takes a beat without its live match",
         "  assign pp_ctr_wait_w = pp_ctr_req_w && !(ctr_srv2_r && ctr_sel_match_w);",
         "  assign pp_ctr_wait_w = pp_ctr_req_w && !ctr_srv2_r;",
-        (CTR_CARRIES, CTR_WAITS, WALK_CARRIES, WALK_WAITS)),
+        (CTR_CARRIES, CTR_WAITS, WALK_CARRIES, WALK_WAITS), source="ctrq"),
     Arm("the counters window serves one stage early",
         "      ctr_srv2_r   <= pp_ctr_req_w && ctr_sel_match_w && ctr_srv1_r;",
         "      ctr_srv2_r   <= pp_ctr_req_w && ctr_sel_match_w;",
-        (CTR_ONCE, CTR_WAITS, WALK_WAITS)),
+        (CTR_ONCE, CTR_WAITS, WALK_WAITS), source="ctrq"),
     Arm("the counters live match ignores the word",
         "                      && (ctrq_index_r == pp_ctr_desc_index_w)\n"
         "                      && (ctrq_word_r  == pp_ctr_word_w);",
         "                      && (ctrq_index_r == pp_ctr_desc_index_w);",
-        (WALK_CARRIES, WALK_WAITS)),
+        (WALK_CARRIES, WALK_WAITS), source="ctrq"),
     Arm("every counters answer reads zero",
         "  assign pp_ctr_data_w = ctr_data_r;",
         "  assign pp_ctr_data_w = 32'd0;",
         # the link counters are read through the same window
-        (CTR_GUARD, WALK_GUARD, EVT_REST) + evt("down", EVT_DOWN) + evt("up", EVT_UP)),
+        (CTR_GUARD, WALK_GUARD, EVT_REST) + evt("down", EVT_DOWN) + evt("up", EVT_UP), source="ctrq"),
     # ---- [AMAP] ----
     Arm("the audio-map window takes a beat without its live match",
         "                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
@@ -247,25 +250,25 @@ ARMS: tuple[Arm, ...] = (
         "                         && (!(gsi_srv2_r && gsi_sel_match_w)",
         "                         && (!gsi_srv2_r",
         # the snapshot is read through the same window, with req held
-        (GSI_CARRIES, GSI_WAITS, AVB_ALONE, AVB_HELD, AVB_DOWN)),
+        (GSI_CARRIES, GSI_WAITS, AVB_ALONE, AVB_HELD, AVB_DOWN), source="stq"),
     Arm("the stream-info window serves one stage early",
         "      gsi_srv2_r   <= pp_gsi_req_w && gsi_sel_match_w && gsi_srv1_r;",
         "      gsi_srv2_r   <= pp_gsi_req_w && gsi_sel_match_w;",
-        (GSI_ONCE, GSI_WAITS)),
+        (GSI_ONCE, GSI_WAITS), source="stq"),
     Arm("every stream-info answer reads zero",
         "  assign pp_gsi_data_w = gsi_data_r;",
         "  assign pp_gsi_data_w = 64'd0;",
         # a zero beat reads as link up, so only the down capture fails
-        (GSI_GUARD, JUDGE_GUARD, AVB_DOWN)),
+        (GSI_GUARD, JUDGE_GUARD, AVB_DOWN), source="stq"),
     Arm("every format verdict is the same",
         "          4'd15: gsi_ans_raw_w = sfv_verdict_w;",
         "          4'd15: gsi_ans_raw_w = 64'd3;",
-        (JUDGE_GUARD,)),
+        (JUDGE_GUARD,), source="stq"),
     Arm("the judge waits out a proposal its data register has not judged (the hazard fixed)",
         "                             || (amr_rs_run_w && (pp_gsi_kind_w == 2'd0)",
         "                             || ((amr_rs_run_w || (gsi_data_r != gsi_ans_raw_w))"
         " && (pp_gsi_kind_w == 2'd0)",
-        (JUDGE_AT_ONCE, JUDGE_STALE)),
+        (JUDGE_AT_ONCE, JUDGE_STALE), source="stq"),
     # ---- [EVT] ----
     Arm("the AVB_INTERFACE pending bit is never cleared",
         "      pp_ctr_avb_pend_n = 1'b0;",
@@ -301,23 +304,23 @@ ARMS: tuple[Arm, ...] = (
     Arm("the GET_AVB_INFO snapshot is taken on any selector's rising req",
         "       && (pp_gsi_kind_w == 2'd1) && (pp_gsi_sel_w == 4'd0);",
         "       && (pp_gsi_kind_w == 2'd1);",
-        (AVB_ALONE, AVB_HELD)),
+        (AVB_ALONE, AVB_HELD), source="stq"),
     Arm("the GET_AVB_INFO snapshot is taken on every clock of selector 0",
         "  wire gsi_avb_capture_w = pp_gsi_req_w && !gsi_req_q_r",
         "  wire gsi_avb_capture_w = pp_gsi_req_w",
-        (AVB_HELD,)),
+        (AVB_HELD,), source="stq"),
     Arm("GET_AVB_INFO serves the live link instead of the snapshot",
         "{3'd0, 1'b1, !gsi_link_snap_r, 1'b1, 1'b1,",
         "{3'd0, 1'b1, !eff_link_w, 1'b1, 1'b1,",
-        (AVB_ALONE, AVB_HELD)),
+        (AVB_ALONE, AVB_HELD), source="stq"),
     Arm("the GET_AVB_INFO snapshot, once up, stays up",
         "        gsi_link_snap_r   <= eff_link_w;",
         "        gsi_link_snap_r   <= gsi_link_snap_r | eff_link_w;",
-        (AVB_DOWN,)),
+        (AVB_DOWN,), source="stq"),
     Arm("the GET_AVB_INFO snapshot never holds the link",
         "        gsi_link_snap_r   <= eff_link_w;",
         "        gsi_link_snap_r   <= 1'b0;",
-        (AVB_UP,)),
+        (AVB_UP,), source="stq"),
     # ---- [EDIT] ----
     Arm("the edit window never leaves the boot wait",
         "  assign pp_amap_edit_wait_w = amap_boot_busy_w;",
@@ -474,61 +477,61 @@ ARMS: tuple[Arm, ...] = (
     Arm("the GET_AVB_INFO snapshot never takes the grandmaster",
         "        gsi_gm_snap_r     <= cfg_adp_gptp_gm;",
         "        gsi_gm_snap_r     <= 64'd0;",
-        (GM_BOOT,), leg="qseamgm"),
+        (GM_BOOT,), leg="qseamgm", source="stq"),
     Arm("the GET_AVB_INFO snapshot keeps its first grandmaster",
         "        gsi_gm_snap_r     <= cfg_adp_gptp_gm;",
         "        gsi_gm_snap_r     <= (|gsi_gm_snap_r) ? gsi_gm_snap_r : cfg_adp_gptp_gm;",
-        (GM_FRESH_GM,), leg="qseamgm"),
+        (GM_FRESH_GM,), leg="qseamgm", source="stq"),
     Arm("GET_AVB_INFO selector 0 serves the live grandmaster",
         "          4'd0: gsi_ans_raw_w = gsi_gm_snap_r;",
         "          4'd0: gsi_ans_raw_w = cfg_adp_gptp_gm;",
-        gm(HELD, GM_CARRIES), leg="qseamgm"),
+        gm(HELD, GM_CARRIES), leg="qseamgm", source="stq"),
     Arm("the GET_AS_PATH count is never captured",
         "        asp_resp_count_r <= asp_live_count_w;",
         "        asp_resp_count_r <= 4'd0;",
         gm(BOOT_WALK, GM_CARRIES) + gm(HELD, GM_CARRIES) + gm(FRESH_WALK, GM_CARRIES) + (GM_ALONE,),
-        leg="qseamgm"),
+        leg="qseamgm", source="stq"),
     Arm("the GET_AS_PATH count keeps its first value",
         "        asp_resp_count_r <= asp_live_count_w;",
         "        asp_resp_count_r <= (|asp_resp_count_r) ? asp_resp_count_r : asp_live_count_w;",
-        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm", source="stq"),
     Arm("the GET_AS_PATH head is never captured",
         "        asp_resp_head_r  <= asp_live_head_w;",
         "        asp_resp_head_r  <= 64'd0;",
         gm(BOOT_WALK, GM_CARRIES) + gm(HELD, GM_CARRIES) + gm(FRESH_WALK, GM_CARRIES) + (GM_ALONE,),
-        leg="qseamgm"),
+        leg="qseamgm", source="stq"),
     Arm("the GET_AS_PATH head keeps its first value",
         "        asp_resp_head_r  <= asp_live_head_w;",
         "        asp_resp_head_r  <= (|asp_resp_head_r) ? asp_resp_head_r : asp_live_head_w;",
-        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm", source="stq"),
     Arm("the GET_AS_PATH tail is never captured",
         "        asp_resp_path_r  <= asp_live_path_w;",
         "        asp_resp_path_r  <= '0;",
-        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm", source="stq"),
     Arm("every GET_AS_PATH entry is the head",
         "      if (gsiq_ord_r == 8'd0) asp_served_entry_w = asp_resp_head_r;",
         "      if (1'b1) asp_served_entry_w = asp_resp_head_r;",
-        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm"),
+        gm(FRESH_WALK, GM_CARRIES), leg="qseamgm", source="stq"),
     Arm("the stream-info live match ignores the ordinal",
         "                      && (gsiq_sel_r   == pp_gsi_sel_w)\n"
         "                      && (gsiq_ord_r   == pp_gsi_ord_w);",
         "                      && (gsiq_sel_r   == pp_gsi_sel_w);",
-        gm(BOOT_WALK, GM_CARRIES, GM_WAITS) + gm(FRESH_WALK, GM_CARRIES, GM_WAITS), leg="qseamgm"),
+        gm(BOOT_WALK, GM_CARRIES, GM_WAITS) + gm(FRESH_WALK, GM_CARRIES, GM_WAITS), leg="qseamgm", source="stq"),
     Arm("the GET_AS_PATH snapshot is taken on every clock of the count",
         "       pp_gsi_req_w && !gsi_req_q_r && (pp_gsi_kind_w == 2'd2)",
         "       pp_gsi_req_w && (pp_gsi_kind_w == 2'd2)",
         # the held gather's second count recaptures, so the entry asked alone serves the new path
-        gm(HELD, GM_CARRIES) + (GM_ALONE,), leg="qseamgm"),
+        gm(HELD, GM_CARRIES) + (GM_ALONE,), leg="qseamgm", source="stq"),
     Arm("the stream-info live match ignores the kind",
         "  wire gsi_sel_match_w = (gsiq_kind_r  == pp_gsi_kind_w)",
         "  wire gsi_sel_match_w = 1'b1",
         # only the held gather's last move, from the count to GET_AVB_INFO selector 0, is kind alone
-        gm(HELD, GM_CARRIES, GM_WAITS), leg="qseamgm"),
+        gm(HELD, GM_CARRIES, GM_WAITS), leg="qseamgm", source="stq"),
     Arm("the GET_AS_PATH snapshot is taken on any selector's rising req",
         "(pp_gsi_kind_w == 2'd2)\n"
         "       && (pp_gsi_sel_w == 4'd0);",
         "(pp_gsi_kind_w == 2'd2);",
-        (GM_ALONE,), leg="qseamgm"),
+        (GM_ALONE,), leg="qseamgm", source="stq"),
     Arm("the station's first grandmaster counts as a change",
         "  wire pp_gm_id_edge_w  = (|pp_gm_id_q_r) & (pp_gm_id_q_r  != cfg_adp_gptp_gm);",
         "  wire pp_gm_id_edge_w  = (pp_gm_id_q_r  != cfg_adp_gptp_gm);",

@@ -278,6 +278,7 @@ class SplitSurvey:
 
     counts: dict[str, int]
     findings: list[str]
+    held: frozenset[str] = frozenset()   # the moved modules the split elaboration held (Netlist.held)
 
 
 class Back:
@@ -531,7 +532,7 @@ def survey_split(fl: Any, pc: ModuleType, face: AfFace | None, shape: str,
         out.append(f"the split datapath holds {len(frames)} {CTRL_SPLIT} cells, not one")
     if face is None:
         out.append(f"the all-fabric netlist of the shape {shape} holds no pp_shadow cell to read the faces from")
-        return SplitSurvey({}, out)
+        return SplitSurvey({}, out, net.held)
     out += _table_findings(table, net.ports, contract)
     out += _face_findings(table)
     rows = {port: (cls, row) for cls in CLASSES for port, row in table.get(cls, {}).items() if port in net.ports}
@@ -548,7 +549,7 @@ def survey_split(fl: Any, pc: ModuleType, face: AfFace | None, shape: str,
     counts["ports"] = sum(1 for p in net.ports if CTL.match(p))
     counts["consumed"] = consumed
     counts["unread"] = sum(1 for p in UNREAD_BOTH if p in rows)
-    return SplitSurvey(counts, out)
+    return SplitSurvey(counts, out, net.held)
 
 
 def _drives(ctx: _Ctx) -> list[str]:

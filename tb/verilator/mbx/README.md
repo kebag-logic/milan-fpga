@@ -49,7 +49,8 @@
 6100024293). It elaborates `milan_datapath.sv` with the recipe, the sv2v and
 the Yosys of CI's elaboration gate
 ([`census_elab.py`](../../../sw/mailbox/census_elab.py)), every other module a
-blackbox cell, in every shape the builder builds: run.sh's recipe at the
+blackbox cell but the ones a move took out of the datapath
+(`census_elab.MOVED`, flattened in), in every shape the builder builds: run.sh's recipe at the
 module's default parameters, and each `configs/*.yaml` (five at this head,
 from one to eight streams) with its generated header directory, the
 parameters `endstation_builder.datapath_params()` states for it and the
@@ -64,20 +65,23 @@ cell and port, stop it; every other input, every datapath output and a cell
 with no output are the wire. Each read must map to a block field or a ruled
 exclusion, and a status or answer-face read must stay off the wire, in every
 shape; the shapes must agree on the population, the reads and each read's
-classes of cone end. Its self-test elaborates a planted copy for each of 116
+classes of cone end. Its self-test elaborates a planted copy for each of 123
 defects, among them every escaping probe of the reviews and the reads only a
-multi-stream or loopback shape builds, each at a shape that builds it, and
-plants two in its table; each must be refused by its own words. It then
-removes each rule of [`census_rules.py`](../../../sw/mailbox/census_rules.py)
-in turn and requires the arms planted against it to be let through. Since
+multi-stream or loopback shape builds, each at a shape that builds it, runs
+two against tool stand-ins off their pins, and plants two in its table; each
+must be refused by its own words. Its controls must give no finding, among
+them a moved module that only another shape or the split placement builds.
+It then removes each rule of
+[`census_rules.py`](../../../sw/mailbox/census_rules.py) in turn and requires
+the arms planted against it to be let through. Since
 contract 2.3 it also names every port of the wrapper cell under one class
 ([`census_ports.py`](../../../sw/mailbox/census_ports.py)) and follows each G
-output's cone to its ruled terminals; its 18 plants ride on arms that already
+output's cone to its ruled terminals; its 19 plants ride on arms that already
 elaborate the tracked sources. Its second population
 ([`census_split.py`](../../../sw/mailbox/census_split.py)) elaborates each shape
 again with `CTRL_SPLIT_P = 1` and requires every `i_ctl_*` and `o_ctl_*` port
 of that datapath in one class, each consumed as the wrapper port it stands for
-was, with its own 14 rules and 23 arms. It needs
+was, with its own 14 rules and 24 arms. It needs
 sv2v and Yosys on `PATH` (or named by `SV2V=` and `YOSYS=`) at the versions
 `rtl-fast.yml` pins, and refuses any other, which is why `make` does not run
 it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`

@@ -261,7 +261,7 @@ generates from `sw/mailbox/mailbox.yaml` and reads its constant table back
 It also compares the response-margin table of
 [FR_NFR.md 3.4.1](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing)
 with the ingress allowances and margins the contract gives (#917).
-No `docs-check` step runs it.
+The docs job's mailbox contract gate runs it and its `--selftest` (#922).
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
@@ -270,7 +270,7 @@ The docs job's control host interface contract gate runs it and its
 `sw/litex/test_ctrl_memory.py`, in the LiteX aggregate of `elaborate`,
 requires the rule table in section 3 of
 [SPLIT_CONTROL_MEMORY.md](../design/SPLIT_CONTROL_MEMORY.md) to equal
-`ctrl_memory.RULES` (#640). No `docs-check` step runs it either.
+`ctrl_memory.RULES` (#640). No `docs-check` step runs it.
 `sw/firmware/ctrl/test/ctrl_service_bounds.py` runs in `firmware-unit`.
 It checks [MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md) against compiled service bounds.
 Its controls reject stale figures and conclusions (#665 F3b).
@@ -538,8 +538,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 96 units on twenty-seven native matrix workers. The ordinary
-serial command still runs the original 67 suites. CI expands eight long suites
+Verilator schedules 97 units on twenty-eight native matrix workers. The ordinary
+serial command still runs the original 68 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -666,7 +666,7 @@ figure its worker would project 1922 seconds, over the 1620-second bound. The
 selector then placed it on worker 3, projected at 1538 seconds. The template keeps
 dev's six-worker matrix, its shard 5/6 `milan_dp` ownership arm and its
 `--expect 6`; the generator replaces the matrix and `--expect` with the
-twenty-seven workers and removes the arm; the selector's self-test proves that the
+twenty-eight workers and removes the arm; the selector's self-test proves that the
 last worker runs `milan_dp_mclk__0` alone.
 
 The selector refuses a missing or extra duration, duplicate ownership, a
@@ -708,7 +708,7 @@ current driver inventory, and requires every case exactly once. Dropping a
 case from every leg and every claimed inventory still fails against that fresh
 inventory. The union checks verdicts and checked-output digests, then assembles
 the original physical suite log. The final `verilator-suites` aggregate requires
-all twenty-seven workers and all eight unions. It rechecks raw case evidence against
+all twenty-eight workers and all eight unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
 skipped workers cannot release the protected context.
@@ -740,6 +740,8 @@ margin sets each named entry:
 | `reboot_ctrl` | 300 s | provisional at its own arm under the same new-suite steps |
 | `chi` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 113 s, about 160 s at the hosted factor of 1.41 |
 | `ctr_change_arb` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 139 s, about 196 s at the hosted factor of 1.41 |
+| `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
+| `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -861,7 +863,7 @@ The `physical-gptp` job owns the physical-rate `milan_dp_gptp` suite.
 It runs nightly at 01:17 UTC and on manual dispatch.
 PR and push events exclude this job from execution.
 Physical regressions therefore report nightly, outside the required PR aggregate.
-The twenty-seven default workers retain every other suite.
+The twenty-eight default workers retain every other suite.
 
 The physical suite has a 6900-second build-and-run deadline.
 Its separate four-core `ubuntu-24.04` job permits 145 minutes total.
@@ -2448,7 +2450,9 @@ derives from the `uses:` string (`actions-cache@v4` for `actions/cache@v4`).
 Each action is reported with its resolved SHA; a failure refuses the run before
 a container exists; `--dry-run` prints the plan and clones nothing. Every `act`
 invocation then carries `--action-offline-mode`, so sibling jobs read the
-populated directory and never fetch or check out. Without this, `act` clones
+populated directory and never fetch. Each job still checks out the pinned ref
+in place, a forced checkout and hard reset of the populated clone, so it
+restores tracked files such as `.gitignore`. Without this, `act` clones
 and checks out an action from whichever sibling job reaches it first while the
 others copy the same directory into their containers; a copy taken
 mid-checkout sees the default branch's file set or a torn bundle, which is how
@@ -2610,7 +2614,7 @@ They refuse zero CPUs and prove nested build budgets do not exceed the range.
 One scheduler serves every selected, byte-identical workflow file.
 The job geometry's job count, `--jobs`, bounds admissions across workflows and
 nested matrices: four by default, at most `MAX_CONCURRENT_JOBS=8`.
-The pinned dispatcher is `0.2.89+milan-ci5`.
+The pinned dispatcher is `0.2.89+milan-ci11`.
 Vanilla dispatchers lack this combined admission and placement contract.
 Each job waits only for its declared dependencies and a free range.
 An unrelated job in an earlier plan stage cannot hold it back.
@@ -2624,12 +2628,35 @@ The first failed job stops further admissions and cancels siblings.
 Successful controls require every scheduled job to complete.
 Hosted matrices retain `fail-fast: true`, including fork PRs.
 
+Parallel jobs that use one remote action share its directory.
+Each job removes that action's `.gitignore` before copying it.
+Each job's checkout restores the file first, even in offline mode.
+Upstream checks for the file and then removes it.
+So a job that lost that race failed its setup with ENOENT.
+`ci/act/gitignore-race.patch` unlinks the file with no prior check instead.
+A file that another job already removed counts as removed.
+Any other error fails the job, so a `.gitignore` directory survives, empty or not.
+Sixteen goroutines remove one file at once, 200 times over.
+At the recipe's four processors that control failed 20 of 20 runs on upstream.
+It passes on the pinned build, as do the absent-file and directory controls.
+
+The recipe builds act with `CGO_ENABLED=0`, so the static executable does not depend on the host's C toolchain.
+Its receipt records the Go toolchain version, and two clean builds are byte-identical.
+`REQUIRED_ACT_SHA256` in `scripts/act_ci.py` pins that executable's SHA-256, and is the only place the digest is written.
+The runner reads the act executable once, before it first invokes it, and refuses bytes with any other digest.
+The version text alone proves nothing, because any build can print it.
+The runner writes the verified bytes to `act-bin/act` in the run directory: a fresh 0700 directory it owns, and a 0500 file.
+The version probe and every act invocation of the run start only that copy, by absolute path.
+So replacing the operator's executable during a run cannot change which bytes run.
+The copy is removed with the run directory when the run ends.
+The trusted base's copy of the constant is the anchor, as for the rest of the runner.
+
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
-`verilator-shards` names six, so its twenty-seven legs can fill every range of a six-job geometry.
+`verilator-shards` names six, so its twenty-eight legs can fill every range of a six-job geometry.
 At act's default of four, a full replay at six jobs of eight CPUs can leave two ranges idle while legs wait.
 The cap is six rather than the leg count because a leg waiting for a range is admitted before the jobs that become ready after it.
-Twenty-seven waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
+Twenty-eight waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
 Each leg keeps its range and the geometry's memory cap.
 In a measured full replay at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
 On GitHub the same literal limits the matrix to six hosted runners at once, so a hosted full run is slower.
@@ -2859,7 +2886,7 @@ Docker teardown remains paused until absence is actually established, with the
 PGID and operator recovery action printed. Docker-daemon-owned containers are
 independently contained by the same verified cleanup.
 
-The sharded exhaustive workers (twenty-seven Verilator, four Yosys) carry their
+The sharded exhaustive workers (twenty-eight Verilator, four Yosys) carry their
 checked denominator through the singleton `matrix.total` dimension.
 `scripts/ci_events.py` proves that value
 equals the `matrix.shard` list length and that every job name and shard command
@@ -2874,6 +2901,91 @@ manufactured GitHub status. The runner does not publish commit statuses. The
 contexts to pass before GitHub enables merging, whatever the local run says,
 and a hosted-only failure is investigated, never ignored. Nobody waits for
 them during review, and nobody polls an unfinished hosted run.
+
+### Branch tip runs
+
+A PR run tests a proposal. A branch run tests what is already on an
+integration branch, so a batch of merges can take one exhaustive run on the
+merged result:
+
+```sh
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --branch dev-soft-core \
+  --sha <full-sha> --cpu-ranges "$BOOKED_CPU_RANGES"
+```
+
+The runner checks the shape of every argument, then reads the branch's live
+tip with the same exact-ref lookup a PR run uses for its base. That tip is the
+validation base, so the trusted runner must be the copy at that tip. Only the
+branch ref is fetched. `--sha` must be the tip itself or a commit on its
+first-parent history. Pushes to the integration branches cannot be forced, so
+no other commit was ever the tip. An unmerged PR head is refused, and so is a
+commit that a merge brought in through its second parent. Not every
+first-parent commit was itself a tip, because a fast-forward or a rebase merge
+lands several commits at once, so the run proves that the commit is on the
+branch's first-parent line. The tip-itself case is a batch. An older
+first-parent commit is a re-run of the same SHA after more merges, or a bisect
+step.
+
+The replay is the `push` event that made the commit a tip, with `created`,
+`deleted` and `forced` false as on a real push. `before` is the commit's first
+parent, or `--before` when that names an earlier tip on the commit's own
+first-parent history, such as the previous batch. A side-branch ancestor, a
+later commit, the commit itself, or a commit with no parent is refused before
+any job runs. Every workflow judges the whole tree, never the push range:
+`rtl.yml` and `elaborate.yml` treat a non-PR event as exhaustive, and
+`rtl-fast.yml` lists every tracked file as changed for a push under act. A
+docs-only last merge therefore still runs every RTL gate. Only the em-dash
+gate in `docs.yml` reads `before`. A branch run always replays all four
+workflows; `--workflow` applies to PR runs only. The physical gPTP job is the
+one job that skips, because it runs only on schedule or manual dispatch. The
+self-test runs each scope step on a docs-only push and judges every job
+condition of the four workflows.
+
+`act` replays the commit's own workflows, not the runner's. So before any
+receipt, the runner refuses a commit unless every file under
+`.github/workflows/` is byte-identical to the reviewed set, and no other file
+is there. The reviewed set is `BRANCH_WORKFLOWS` in `scripts/act_ci.py`, part
+of the runner's own pinned bytes, and the self-test proves that it runs every
+job in a branch replay. `scripts/generate_ci_evidence_pins.py` writes the set
+from the tree. Its `--check` gate fails a change that edits a workflow without
+regenerating it. A commit with other workflow bytes is out of scope for a
+branch run. That includes a commit from before the whole-tree push scope, and
+a retry or bisect step across any later workflow change. `act` 0.2.89 selects workflows by event name
+and does not apply `branches` filters. Moves of the tip while the run is in
+progress are normal during a batch, and they change nothing the run tested.
+
+Once every pre-job check has passed, the runner prints one receipt:
+`act-ci: branch receipt <ref> head <sha> tree <tree> before <sha> live tip
+<tip> record sha256 <digest>`. The evidence directory then holds
+`branch-push.json` beside `ci-manifest.json`. It records the schema
+`milan-act-ci/branch-push-1`, the repository, the full ref, head, tree,
+`before`, the live tip read at invocation (`tip_at_invocation`), `drill`, and
+the workflows replayed, as sorted-key JSON on one line. The evidence subject
+has only the four keys of a hosted push manifest (repository, head, tree,
+`event: push`), because the evidence schema refuses extra keys, so the ref
+lives in the record.
+
+No signature covers `branch-push.json` itself. The signed log carries the
+receipt, and the receipt carries the SHA-256 of the record's exact bytes. A
+consumer must require both of the following:
+
+- The log has exactly one receipt, and that receipt names the record's
+  SHA-256 (`branch_record_bound` in `scripts/act_ci.py`).
+- The record's head and tree equal the subject's.
+
+A record whose ref or drill flag was edited after the run fails the first
+check.
+
+`--drill` admits one dated `ci-drill/<YYYY-MM-DD>` branch in place of an
+integration branch, for a CI drill. A drill ref without `--drill`, or an
+integration branch with it, is refused. A drill's record has `drill: true`
+and its receipt ends in `(drill)`, so drill evidence never stands for an
+integration branch.
+
+PR runs are unchanged: their event, act command and subject are
+byte-identical, and they write no branch record. The self-test drives a
+branch run through `main` against a local stand-in remote, pins the PR dry
+run's act argv word for word, and checks both subjects against the schema.
 
 ### Parallel replay slots
 
@@ -3588,33 +3700,34 @@ workers', which is #998's budget (below).
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
-| `verilator-shards 0/27` | 1275 | 1276 | 1 |
-| `verilator-shards 1/27` | 1254 | 1276 | 22 |
-| `verilator-shards 2/27` | 1267 | 1276 | 9 |
-| `verilator-shards 3/27` | 1191 | 1276 | 85 |
-| `verilator-shards 4/27` | 1217 | 1276 | 59 |
-| `verilator-shards 5/27` | 1197 | 1276 | 79 |
-| `verilator-shards 6/27` | 1192 | 1276 | 84 |
-| `verilator-shards 7/27` | 1191 | 1276 | 85 |
-| `verilator-shards 8/27` | 1191 | 1276 | 85 |
-| `verilator-shards 9/27` | 1191 | 1276 | 85 |
-| `verilator-shards 10/27` | 1255 | 1276 | 21 |
-| `verilator-shards 11/27` | 1246 | 1276 | 30 |
-| `verilator-shards 12/27` | 1233 | 1276 | 43 |
-| `verilator-shards 13/27` | 1223 | 1276 | 53 |
-| `verilator-shards 14/27` | 1206 | 1276 | 70 |
-| `verilator-shards 15/27` | 1193 | 1276 | 83 |
-| `verilator-shards 16/27` | 1191 | 1276 | 85 |
-| `verilator-shards 17/27` | 1190 | 1276 | 86 |
-| `verilator-shards 18/27` | 1191 | 1276 | 85 |
-| `verilator-shards 19/27` | 1193 | 1276 | 83 |
-| `verilator-shards 20/27` | 1193 | 1276 | 83 |
-| `verilator-shards 21/27` | 1263 | 1276 | 13 |
-| `verilator-shards 22/27` | 1242 | 1276 | 34 |
-| `verilator-shards 23/27` | 1193 | 1276 | 83 |
-| `verilator-shards 24/27` | 1192 | 1276 | 84 |
-| `verilator-shards 25/27` | 1275 | 1276 | 1 |
-| `verilator-shards 26/27` | 1530 | 2160 | 630 |
+| `verilator-shards 0/28` | 1275 | 1276 | 1 |
+| `verilator-shards 1/28` | 1210 | 1276 | 66 |
+| `verilator-shards 2/28` | 1267 | 1276 | 9 |
+| `verilator-shards 3/28` | 1169 | 1276 | 107 |
+| `verilator-shards 4/28` | 1217 | 1276 | 59 |
+| `verilator-shards 5/28` | 1197 | 1276 | 79 |
+| `verilator-shards 6/28` | 1177 | 1276 | 99 |
+| `verilator-shards 7/28` | 1173 | 1276 | 103 |
+| `verilator-shards 8/28` | 1168 | 1276 | 108 |
+| `verilator-shards 9/28` | 1167 | 1276 | 109 |
+| `verilator-shards 10/28` | 1165 | 1276 | 111 |
+| `verilator-shards 11/28` | 1209 | 1276 | 67 |
+| `verilator-shards 12/28` | 1202 | 1276 | 74 |
+| `verilator-shards 13/28` | 1215 | 1276 | 61 |
+| `verilator-shards 14/28` | 1205 | 1276 | 71 |
+| `verilator-shards 15/28` | 1164 | 1276 | 112 |
+| `verilator-shards 16/28` | 1166 | 1276 | 110 |
+| `verilator-shards 17/28` | 1163 | 1276 | 113 |
+| `verilator-shards 18/28` | 1166 | 1276 | 110 |
+| `verilator-shards 19/28` | 1164 | 1276 | 112 |
+| `verilator-shards 20/28` | 1166 | 1276 | 110 |
+| `verilator-shards 21/28` | 1210 | 1276 | 66 |
+| `verilator-shards 22/28` | 1213 | 1276 | 63 |
+| `verilator-shards 23/28` | 1227 | 1276 | 49 |
+| `verilator-shards 24/28` | 1164 | 1276 | 112 |
+| `verilator-shards 25/28` | 1163 | 1276 | 113 |
+| `verilator-shards 26/28` | 1163 | 1276 | 113 |
+| `verilator-shards 27/28` | 1530 | 2160 | 630 |
 
 Verilator figures already include their 122-second overhead allowance.
 A regular worker's bound is #998's 1276-second budget, below 60% of its
@@ -3626,6 +3739,9 @@ The twenty-seventh worker is #979's: its two new suites carry provisional
 300-second figures, and at twenty-six workers they leave four regular workers
 over the budget, up to 1306 seconds. They run on workers 14 and 15
 ([provenance](TESTING.md)).
+The twenty-eighth makes room for the `stream_query` bench's provisional 720-second
+figure: at twenty-seven workers it leaves seven regular workers over the budget,
+up to 1304 seconds ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector

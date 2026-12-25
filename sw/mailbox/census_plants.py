@@ -3,7 +3,9 @@
 """census_plants.py - the defects publication_census.py --selftest elaborates, each refused by its own words.
 
 Each plant edits a copy of one source the census elaborates: the datapath,
-the processor wrapper, or the first copy of a file the datapath includes.
+the processor wrapper, the first copy of a file the datapath includes, or
+the file of a moved module (census_elab.MOVED), which the census reads with
+the datapath.
 Every edit's old text must occur exactly once, so a plant whose fixture moved
 fails the self-test instead of passing it unplanted. The reviewers' probes of
 #665 are reproduced form for form: R582-2's census_probes.py and R583-2's
@@ -60,6 +62,11 @@ AVAIL_INDEX = "    .i_adp_available_index(adp_available_index),"
 STARTED_DECL = "    output logic [N_STREAM_IN_P-1:0]   aecp_strm_started_o,"
 STARTED_INNER = "      .aecp_strm_started_o (aecp_strm_started_o),"
 STARTED_CONN = "      .aecp_strm_started_o (pp_aecp_strm_started_w),"
+#: The datapath output a plant drives from the answer face's data, and the
+#: moved answer face's last lines, before which a plant inside it goes.
+IDENTIFY = "  assign o_identify = 1'b0;"
+STQ = "KL_stream_query"
+STQ_END = "endmodule\n`default_nettype wire\n"
 STREAM_GATE = "           (acmp_talker_active_aaf_w[gs] & lwsrp_stream_gate[gs]));"
 #: The shapes a branch needs: more than one stream, the loopback lane.
 STREAMS = ("N_STREAMS", 2)
@@ -70,6 +77,27 @@ SHADOW_OVER_LIMIT = ("    output logic                         srp_over_limit_o,
 SHADOW_EID = ("    output logic [N_STREAM_IN_P*64-1:0]  acmp_bound_eid_o,        "
               "//! per-sink bound talker entity_id\n")
 SHADOW_OBSERVABILITY = "    //! ---- observability ----\n"
+#: The instances of the moved modules (census_elab.MOVED): an input of each that a
+#: plant feeds a status read into, and the first and last lines of each instance.
+CTRQ_LINKUP = "      .ctr_linkup_r        (ctr_linkup_r),"
+CTRQ_HEAD = "  KL_counter_query #("
+ARB_DIRTY = "      .tkd_dirty_p_w      (tkd_dirty_p_w),"
+ARB_HEAD = "  KL_ctr_change_arb #("
+ARB_TAIL = "      .pp_ctr_evt_index_w (pp_ctr_evt_index_w)\n    );"
+#: The processor wrapper's last line, and an arbiter instance with every input tied off: inside a blackbox it
+#: reaches sv2v's output but holds nothing in the elaborated hierarchy.
+WRAPPER_END = "\nendmodule\n\n`default_nettype wire\n"
+HIDDEN_ARB = ("\n  KL_ctr_change_arb #(\n    .PP_CTR_SIN_N_C(1), .ACMP_SRC_C(1), .DESC_STREAM_INPUT_C(16'h0005),\n"
+              "    .DESC_STREAM_OUTPUT_C(16'h0006), .DESC_AVB_INTERFACE_C(16'h0009), .DESC_CLOCK_DOMAIN_C(16'h0024)\n"
+              "  ) u_probe_arb (\n    .axis_clk(1'b0), .axis_resetn(1'b0),\n"
+              "    .pp_ctr_sin_dirty_w(1'b0), .tkd_dirty_p_w(1'b0),\n"
+              "    .ctr_avb_dirty_w(1'b0), .ctr_ckd_dirty_w(1'b0),\n"
+              "    .pp_ctr_evt_valid_w(), .pp_ctr_evt_type_w(), .pp_ctr_evt_index_w()\n  );\n")
+#: The words refusing a moved module no elaboration of the full census holds.
+UNHELD = "census_elab.MOVED lists KL_ctr_change_arb, which no shape or placement the census elaborated holds"
+#: Generate conditions the recipe's all-fabric shape does not build but another elaboration
+#: of the full census does: the arbiter's only instance under one is legal.
+HELD_ELSEWHERE = (("N_STREAMS > 1", "the multi-stream shapes"), ("CTRL_SPLIT_P != 0", "the split placement"))
 #: The included files the include plants write into: one the module body
 #: includes, one included before the module.
 SHAPE_INCLUDE = "gen/adp_shape_defaults.svh"
@@ -79,10 +107,13 @@ EVENTS_INCLUDE = "ethernet_events.svh"
 
 #: The status and answer-face consumers the cone plants route, and the row each read is keyed by.
 TALKER_DECLARED = "lwsrp_talker_declared"
-GSI_TKDCL = "gsi_tkdcl_w"
+#: The answer face's data, which every GET_STREAM_INFO read reaches through
+#: u_stream_query: a plant routing it is refused by the registrar's declare
+#: state's read into that cell.
+GSI_DATA = "pp_gsi_data_w"
 RES_ACTIVE = "lwsrp_res_active"
 ROW = {TALKER_DECLARED: ("pp_cd_srp_tk_decl_state_w -> lwsrp_talker_declared:", "status"),
-       GSI_TKDCL: ("pp_cd_srp_tk_decl_state_w -> gsi_tkdcl_w:", "processor"),
+       GSI_DATA: ("pp_cd_srp_tk_decl_state_w -> u_stream_query.pp_cd_srp_tk_decl_state_w:", "processor"),
        RES_ACTIVE: ("pp_cd_srp_active_w -> lwsrp_res_active:", "status")}
 #: R583-3's sink: another module's input port, which is the wire.
 SINK = "  KL_probe_sink u_probe_sink (.a_i(probe_q));\n"
@@ -101,11 +132,12 @@ class Plant:
     the rule whose removal lets it through, and the shapes it is elaborated in."""
 
     what: str
-    where: str                              # "datapath", "wrapper", "toolchain" or an included file's name
+    where: str                              # "datapath", "wrapper", "toolchain", an included file's name
+                                            # or a moved module's name
     edits: tuple[tuple[str, str], ...]
-    word: str | tuple[str, ...]
-    rule: str | None = None                 # None: refused by sv2v or Yosys, no census rule
-    at: tuple[Any, ...] = ("recipe",)       # "recipe", or (parameter, least) for the first shape binding it so
+    word: str | tuple[str, ...] | None      # None: a control, which must give no finding
+    rule: str | None = None                 # None: refused by sv2v or Yosys, or a control
+    at: tuple[Any, ...] = ("recipe",)       # "recipe", "every" shape, or (parameter, least) for the first binding it
     also: tuple[tuple[str, str], ...] = ()  # a wrapper plant's edits to the datapath
     split: bool = False                     # also censused in the split elaboration (census_split.py)
 
@@ -130,6 +162,11 @@ def modules(*text: str) -> tuple[str, str]:
     return TAIL, TAIL + "".join(text)
 
 
+def arb_under(opener: str, closer: str) -> tuple[tuple[str, str], ...]:
+    """The edits placing the arbiter's only instance between opener and closer: a generate branch or an ifdef."""
+    return (ARB_HEAD, f"{opener}\n{ARB_HEAD}"), (ARB_TAIL, f"{ARB_TAIL}\n{closer}")
+
+
 def routed(decl: str, *mods: str) -> tuple[tuple[str, str], ...]:
     """R583-2's probe shape: decl placed before the CRF talker's C-TAG enable,
     and probe_w ANDed into that talker's vlan_en_i, which is on the wire."""
@@ -147,9 +184,13 @@ def on_crf(decl: str, term: str) -> tuple[tuple[str, str], ...]:
     return ((CRF_DECL, decl + CRF_DECL.replace("=", f"= {term} &", 1)),)
 
 
+#: The width of each routed net that is not two bits: an implicit .name connection takes the net's own.
+WIDTH = {GSI_DATA: 64}
+
+
 def dot_mod(port: str) -> str:
-    """A probe module with an input named port, for an implicit .name connection."""
-    return f"module KL_probe_dot (input logic [1:0] {port}, output logic y_o);\nendmodule\n"
+    """A probe module with an input named port, as wide as that net, for an implicit .name connection."""
+    return f"module KL_probe_dot (input logic [{WIDTH.get(port, 2) - 1}:0] {port}, output logic y_o);\nendmodule\n"
 
 
 def cone_plants(sig: str) -> list[Plant]:
@@ -258,9 +299,6 @@ PLANTS = (
     Plant("a status read on the wire", "datapath",
           ((VLAN_EN, "    .vlan_en_i  (lwsrp_talker_declared),"),),
           reaches(TALKER_DECLARED, "crf_tx.vlan_en_i"), rule="off-wire"),
-    Plant("a GET_STREAM_INFO read on the wire", "datapath",
-          ((VLAN_EN, "    .vlan_en_i  (gsi_tkdcl_w[0]),"),),
-          reaches(GSI_TKDCL, "crf_tx.vlan_en_i"), rule="off-wire"),
     Plant("the started level dropped from the accept", "datapath",
           ((STARTED_ACCEPT.format("pp_aecp_strm_started_w"), STARTED_ACCEPT.format("pp_cd_acmp_bound_w")),),
           unmapped("acmpl_stopped_v_w", "pp_cd_acmp_bound_w"), rule="unmapped"),
@@ -301,7 +339,7 @@ PLANTS = (
           unmapped("probe_w"), rule="unmapped"),
     # ---- the cone: R582-3's and R583-3's probes ----------------------------
     *cone_plants(TALKER_DECLARED),
-    *cone_plants(GSI_TKDCL),
+    *cone_plants(GSI_DATA),
     Plant("R582-3 part 2: a positional port naming a status consumer, its output unused", "datapath",
           anchored(f"  wire probe_w;\n  KL_probe_buf u_probe_pos ({TALKER_DECLARED}, probe_w);\n", BUF_MOD),
           reaches(TALKER_DECLARED, "u_probe_pos.a"), rule="off-wire"),
@@ -372,9 +410,9 @@ PLANTS = (
           reaches(TALKER_DECLARED, "pp_shadow.cfg_maap_internal_i"), rule="processor-face"),
     # ---- the procedural block: R582-4's and R583-4's probes ---------------
     *block_plants(TALKER_DECLARED),
-    *block_plants(GSI_TKDCL),
+    *block_plants(GSI_DATA),
     *beginless_plants(TALKER_DECLARED),
-    *beginless_plants(GSI_TKDCL),
+    *beginless_plants(GSI_DATA),
     # ---- the first hop: R583-4's probes -----------------------------------
     Plant("R583-4: a token-paste macro defined in an included file", EVENTS_INCLUDE,
           (("", "\n`define PROBE_CD(n) pp_cd_``n``_w\n"),
@@ -455,6 +493,47 @@ PLANTS = (
     Plant("an include the front end cannot find", "datapath",
           ((CRF_DECL, '  `include "probe_missing.svh"\n' + CRF_DECL),),
           (SV2V, "probe_missing.svh")),
+    # ---- the moved modules: elaborated and flattened with the datapath -----
+    # With the rule removed, each moved module is a blackbox again: the first two
+    # plants' reads then end at the module's input, not at the wrapper the
+    # expected line names, and the last two pass.
+    Plant("a status read fed into KL_counter_query, followed through it to the wrapper", "datapath",
+          ((CTRQ_LINKUP, CTRQ_LINKUP.replace("(ctr_linkup_r)", f"(ctr_linkup_r ^ 32'({TALKER_DECLARED}))")),),
+          reaches(TALKER_DECLARED, "pp_shadow.ctr_data_i"), rule="moved-modules"),
+    Plant("a status read fed into KL_ctr_change_arb, followed through it to the wrapper", "datapath",
+          ((ARB_DIRTY, ARB_DIRTY.replace("(tkd_dirty_p_w)",
+                                        "(tkd_dirty_p_w ^ {ACMP_SRC_C{" + TALKER_DECLARED + "}})")),),
+          reaches(TALKER_DECLARED, "pp_shadow.ctr_change_i"), rule="moved-modules"),
+    Plant("a moved module that nothing instantiates", "datapath", arb_under("`ifdef CENSUS_PLANT_NEVER", "`endif"),
+          "census_elab.MOVED lists KL_ctr_change_arb, which nothing the datapath elaborates instantiates",
+          rule="moved-modules"),
+    Plant("a moved module kept out of the flatten", "datapath",
+          ((CTRQ_HEAD, "  (* keep_hierarchy *) KL_counter_query #("),),
+          "KL_counter_query beside milan_datapath, neither flattened nor a blackbox", rule="moved-modules"),
+    # The moved answer face reads the GET_STREAM_INFO inputs: a class-D bit
+    # that reaches the wire inside it, or through one of its outputs, is refused.
+    Plant("inside the moved answer face, a class-D input bit printed", STQ,
+          ((STQ_END, "  always @(posedge axis_clk) if (pp_cd_srp_tk_decl_state_w[0]) $display(\"probe\");\n"
+                     + STQ_END),),
+          reaches(GSI_DATA, "$print"), rule="no-output-end"),
+    Plant("inside the moved answer face, class-D input bits into another module's input", STQ,
+          ((STQ_END, "  KL_probe_sink u_probe_sink (.a_i(pp_cd_srp_tk_decl_state_w[1:0]), .a_o(2'b00));\n"
+                     + STQ_END + SINK_MOD),),
+          reaches(GSI_DATA, "u_stream_query.u_probe_sink.a_i"), rule="off-wire"),
+    Plant("the answer face's data driven to a datapath output", "datapath",
+          ((IDENTIFY, "  assign o_identify = pp_gsi_data_w[0];"),),
+          reaches(GSI_DATA, "the datapath output o_identify"), rule="output-is-wire"),
+    Plant("the answer face's data into another module's input", "datapath",
+          ((VLAN_EN, "    .vlan_en_i  (pp_gsi_data_w[0]),"),),
+          reaches(GSI_DATA, "crf_tx.vlan_en_i"), rule="off-wire"),
+    # Only a full census concludes that no elaboration holds a module, so these
+    # two are elaborated in every shape and both placements, as --check is.
+    Plant("a moved module whose only instance is in a generate branch no shape builds", "datapath",
+          arb_under("  if (N_STREAMS > 64) begin : g_probe_arb", "  end"), UNHELD, rule="held-modules",
+          at=("every",), split=True),
+    Plant("a moved module whose only instance is inside a blackbox", "wrapper",
+          ((WRAPPER_END, HIDDEN_ARB + WRAPPER_END),), UNHELD, rule="held-modules",
+          at=("every",), split=True, also=arb_under("`ifdef CENSUS_PLANT_NEVER", "`endif")),
     # ---- the shapes: a branch the recipe's shape does not build ------------
     Plant("R583-5 S1: a read inside a generate branch only N_STREAMS > 1 builds", "datapath",
           routed(f"  wire probe_w;\n  if (N_STREAMS > 1) begin : g_probe_ns\n    assign probe_w = {WIRE};\n"
@@ -621,6 +700,15 @@ SPLIT_PLANTS = (
 )
 PLANTS = (*PLANTS, *SPLIT_PLANTS)
 
+#: The held-module controls (#1146): the arbiter's only instance under a branch the recipe's
+#: shape does not build. A run of the recipe alone, as the self-test's own controls are, must
+#: not conclude it is absent, and the full census holds it in the shapes that build it.
+HELD_CONTROLS = tuple(
+    Plant(f"held-module control: the arbiter built only in {where}, {run}", "datapath",
+          arb_under(f"  if ({cond}) begin : g_probe_arb", "  end"), None, at=at, split=split)
+    for cond, where in HELD_ELSEWHERE
+    for run, at, split in (("the recipe alone", ("recipe",), False), ("the full census", ("every",), True)))
+
 
 def apply(src: Any, plant: Plant) -> Any:
     """A copy of the census's Sources with the plant's edits made, or a string
@@ -632,6 +720,10 @@ def apply(src: Any, plant: Plant) -> Any:
         return src
     if plant.where in ("datapath", "wrapper"):
         out, edits = src, plant.edits
+    elif plant.where in src.moved:
+        out, edits = edit_moved(src, plant), ()
+        if isinstance(out, str):
+            return out
     else:
         copies = src.included.get(plant.where, ())
         if not copies:
@@ -647,6 +739,16 @@ def apply(src: Any, plant: Plant) -> Any:
             text = text.replace(old, new, 1)
         out = replace(out, **{where: text})
     return out
+
+
+def edit_moved(src: Any, plant: Plant) -> Any:
+    """src with the plant's edits made to the moved module it names, or why they cannot be."""
+    path, text = src.moved[plant.where]
+    for old, new in plant.edits:
+        if text.count(old) != 1:
+            return f"its fixture occurs {text.count(old)} times in {plant.where}"
+        text = text.replace(old, new, 1)
+    return replace(src, moved={**src.moved, plant.where: (path, text)})
 
 
 # ---- every port of the wrapper (census_ports.py) -----------------------------

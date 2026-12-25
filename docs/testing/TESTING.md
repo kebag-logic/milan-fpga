@@ -467,7 +467,7 @@ That run built the case and ran it, with ci-prepare's three entity images.
 Its hosted window is owed by the first hosted run of a head that carries it.
 
 #979 adds two default suites, `input_loopback` and `input_loopback_dp`.
-Both are provisional under the new-suite steps in the selector's docstring: each figure in `scripts/suite_shards.py` is 300 s.
+Both are provisional under the new-suite steps in the selector's docstring: each figure in `scripts/suite_durations.py` is 300 s.
 That is the `suite_timeout` arm `scripts/run_all_suites.sh` gives each suite, as for `reboot_ctrl`.
 The `*` arm's 1800 s cannot be the figure, because no regular worker holds it within #998's 1276 s budget.
 The sweep's own `make -C tb/verilator/<suite>` command, run cold on four pinned CPUs, took at most 34.2 s and 98.0 s.
@@ -483,6 +483,12 @@ The largest regular worker stays at 1275 s, and `input_loopback_dp` and `input_l
 Its `make -C tb/verilator/chi`, run cold on four pinned CPUs without ccache, took 113 s, about 160 s at the hosted factor of 1.41.
 The planted copies build unoptimised (the Makefile's `OPT`), since an arm only has to fail; the legs build at `-O2`.
 At 300 s one regular worker would project 1299 s, past the 1276 s budget; at 240 s every worker fits.
+
+A twenty-eighth worker makes room for the `stream_query` bench, whose 29 planted mutants stay in the sweep.
+Its suite took 415.6 s cold on four CPUs, about 586 s at the hosted factor of 1.41, so it registers a provisional 720 s.
+At 720 s, twenty-seven workers leave seven regular workers over the 1276 s budget, up to 1304 s.
+At twenty-eight every regular worker fits: the largest stays at 1275 s, and `stream_query` lands on worker 16 at 1200 s.
+The worker comes first, so the bench's own change registers the suite without touching the CI files.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
@@ -680,22 +686,22 @@ watching the printed total not move). Rerun the sweep for both figures.
 With no options the script remains the mandatory serial local sweep. Its
 preflight runs `scripts/suite_shards.py --selftest`, and so does every hosted
 worker's ownership step before its suites. That self-test refuses to start until the selector's
-`SUITE_SECONDS` names every default suite, so a change that adds a suite first
+`SUITE_SECONDS` (in `scripts/suite_durations.py`) names every default suite, so a change that adds a suite first
 records a provisional figure for it, by the new-suite steps in the selector's
-docstring. GitHub runs twenty-seven isolated `--ci-pieces --shard INDEX/27`
+docstring. GitHub runs twenty-eight isolated `--ci-pieces --shard INDEX/28`
 workers to reduce wall time. `--ci-pieces` expands eight long suites into
 driver-derived case partitions, so `milan_dp` runs as eight legs on separate
 workers, and the last worker runs media-clock leg A, `milan_dp_mclk__0`,
 alone. The workflow template's six-worker matrix is generator input only;
-`scripts/ci_gate_workflows.py` writes the twenty-seven-worker workflow from it
+`scripts/ci_gate_workflows.py` writes the twenty-eight-worker workflow from it
 ([CI workflow policy](CI_WORKFLOWS.md#exhaustive-validation)). GitHub then
 keeps `verilator-suites` as a small aggregate required check. That aggregate
 requires every divided suite's case union, compares the uploaded log names with
 the live default suite inventory, and fails on a missing, unexpected, or
 multiply-owned suite before trusting the combined tally.
-`scripts/run_all_suites.sh --ci-pieces --shard 0/27 --list` shows a worker's
+`scripts/run_all_suites.sh --ci-pieces --shard 0/28 --list` shows a worker's
 deterministic selection without building it; sharding is a scheduling detail,
-not permission to validate only one twenty-seventh locally.
+not permission to validate only one twenty-eighth locally.
 
 **Case start order in a piece.** `scripts/ci_make_cases.py` runs a piece's
 cases on two workers. It starts them longest first by its `CASE_SECONDS`
@@ -785,6 +791,7 @@ verdicts and for check counts.
 | [`tb/verilator/clkvalid`](../../tb/verilator/clkvalid) | `KL_ptp_clock_validity` — the AVTP `tu` verdict, two shapes |
 | [`tb/verilator/cls`](../../tb/verilator/cls) | classification incl. the reserved-DMAC control table and the tagged-0x22F0 negative |
 | [`tb/verilator/controller_rate`](../../tb/verilator/controller_rate) | the gating regression born from the CBS datapath bug |
+| [`tb/verilator/counter_query`](../../tb/verilator/counter_query) | `KL_counter_query`, the GET_COUNTERS answer face, at five shapes, one with more inputs than outputs, against a reference model on every clock: every word of every row and of the indices with no row, the read ports' index and column, the beat taken on its fourth clock, a selector change on the accepting edge, the answer from the counters of the clock before, reset; 20 planted mutants, each caught by its own check |
 | [`tb/verilator/crf_rx`](../../tb/verilator/crf_rx) | CRF input counters and rate history; talker-only and both-end GM steps, including a 600 ms listener lag. Locked-sink validation errors retain lock but cannot extend the 100 ms timeout. The default gate includes `validation_error_unlocks`, `validation_error_refreshes_timeout`, tu, jump, refill, sample-edge and servo-validity mutants, and #762's STREAM_INTERRUPTED mutants run on the counter harness: an uncounted silence, an uncounted gap, a counted unbind, an unbind on the timeout edge and a counted stopped silence (`[762-ST]`, the stopped-input ruling). `[762-SG]` grades the ruling's extension to sequence gaps by count: a stopped sink's gap counts nothing (one SEQ_NUM_MISMATCH interval still counts), a started sink's gap counts once, after START a gap counts again, and a STOP or START on the gap's own edge decides it while one an edge later does not; its two mutants, a counted stopped gap and a STOP that disarms the gap until the next bind, are planted in the engine and in the harness's replica alike. Its `[FMT]` cases grade #765: an AAF PDU on the input's stream_id counts UNSUPPORTED_FORMAT and is discarded, and a matching CRF PDU is accepted, each with a planted mutant. Its `[SQ]` cases grade #775: an AAF PDU mid-stream, carrying a toggled mr, tu and a late or early reference timestamp, counts UNSUPPORTED_FORMAT +1, presents no timing point and advances the sequence cursor, so over the following observation intervals SEQ_NUM_MISMATCH, MEDIA_RESET, TIMESTAMP_UNCERTAIN, LATE_TIMESTAMP, EARLY_TIMESTAMP and STREAM_INTERRUPTED hold; a gap of one after it counts SEQ_NUM_MISMATCH and no STREAM_INTERRUPTED; and an AAF PDU first in an era seeds nothing. Its two mutants are a reject that does not advance the cursor and one that seeds it |
 | [`tb/verilator/crf_tx`](../../tb/verilator/crf_tx) | — |
 | [`tb/verilator/csr`](../../tb/verilator/csr) | the executable form of [REGISTER_MAP.md](../reference/REGISTER_MAP.md). Its `obj_live` leg is **deleted** - that leg drove the old control-plane windows live. The `obj_pps` leg re-runs the same harness with `PPS_P=1` (#260): the 0x548 block decodes in every build, but `PTP_PPS_CTRL[0]`, its RO built bit `[16]` and `PTP_PPS_WIDTH` are gated, so the default leg grades the **UNSUPPORTED** arm (a structural zero at `o_pps_enable` whatever software writes) and this one grades the supported arm, from one set of expectations rather than two that drift |
@@ -827,6 +834,7 @@ verdicts and for check counts.
 | [`tb/verilator/render_queue`](../../tb/verilator/render_queue) | `KL_render_queue`, the #632 listener presentation stage, byte-exact against a reference model of the law: each event in the frame its timestamp names (rounded to the nearest), each interface reading the frame its out-lead names, the late (judged per event, a PDU stamped behind the latest event included: `[behind]`, to the late reach and one frame past it), too-early and untimed rules with their counters (and `refused_o`, the PDUs with a late or too-early event `RENDER_STAT` reads, once each), a frame read once a lap, a flush, the slips, the 32-bit timestamp wrap, PDUs of 40, 300 and 504 events and the observability taps, for channel counts of 8, 6, 3, 2, 1 and 12, run on a two-stream, two-interface 8-lane shape and on the shipping one-stream, one-interface shape at 7 lanes (an odd count: the pad lane is a virtual channel) -- and a twenty-six-mutant arm that proves every one of those checks can fail. The datapath-level law rides `milan_dp_render`'s pins and `milan_dp`'s true-ratio leg, each with its own mutant arm |
 | [`tb/verilator/rx_filter`](../../tb/verilator/rx_filter) | — |
 | [`tb/verilator/shaper_core`](../../tb/verilator/shaper_core) | FQTSS/arbitration, incl. the gPTP-not-starved measurement |
+| [`tb/verilator/stream_query`](../../tb/verilator/stream_query) | `KL_stream_query`, the GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH answer face, at five shapes, one with more inputs than outputs and one with no CRF row, against a reference model on every clock: every row's flags and fields, an object with no row, the AVB and path snapshots, the SET_STREAM_FORMAT verdict and its wait for the map restore, the beat taken on its fourth clock, a request change on the accepting edge, reset; the two directions of one index declaring different formats; 29 planted mutants, each caught by its own check |
 | [`tb/verilator/tcam`](../../tb/verilator/tcam) | the ternary CAM behind the receive shield: exact and ternary match, priority, the multi-hit vector, add/remove/update, a clean miss — **and its mutation arm**: `make` runs `run` then `mutants` (~25 s, four extra Verilator builds), three injected RTL defects must each make the same harness fail by its own verdict, the clean build must pass, and a DUT abort or a hang is not a catch |
 | [`tb/verilator/tcam_csr`](../../tb/verilator/tcam_csr) | — |
 | [`tb/verilator/tdm`](../../tb/verilator/tdm) | — |

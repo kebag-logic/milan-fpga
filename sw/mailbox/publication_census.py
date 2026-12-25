@@ -14,10 +14,11 @@ datapath every time, in every shape the builder builds, and fails closed
 
 THE NETLIST, not the text (#665, comment 6097292237). census_elab.py
 elaborates the datapath with the recipe, the sv2v and the Yosys of CI's
-elaboration gate, every other module a blackbox cell, its processes turned
-into cells by the passes ``proc`` runs (``insbuf`` before each that would
-rename a read, the closing ``opt_expr`` left out, as census_elab.py says), and
-reads the netlist back.
+elaboration gate, every other module a blackbox cell but the ones a move
+took out of the datapath's text (census_elab.MOVED, flattened in), its
+processes turned into cells by the passes ``proc`` runs (``insbuf`` before
+each that would rename a read, the closing ``opt_expr`` left out, as
+census_elab.py says), and reads the netlist back.
 
 THE SHAPES. ``--check`` elaborates the recipe's own shape (run.sh's
 milan_datapath row: the module's default parameters, define ``SYNTHESIS``,
@@ -145,7 +146,7 @@ import time
 from collections import defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -154,7 +155,7 @@ sys.path.insert(0, str(HERE))
 import census_ports  # noqa: E402
 import census_split  # noqa: E402
 import mailbox_model  # noqa: E402
-from census_elab import (REPO, RECIPE, WORK, Cell, CensusError, Netlist, Shape, elaborate,  # noqa: E402
+from census_elab import (MOVED, REPO, RECIPE, WORK, Cell, CensusError, Netlist, Shape, elaborate,  # noqa: E402
                          recipe, shapes, toolchain)
 import census_rules  # noqa: E402
 from census_rules import live  # noqa: E402
@@ -179,6 +180,17 @@ CLASS_D_PORTS = frozenset({
 #: Each sink's started level, which the ruling of comment 6092086337 adds, and the wire the rows name it by.
 STARTED_PORT = "aecp_strm_started_o"
 STARTED = "pp_aecp_strm_started_w"
+#: The Milan-info answer face, moved out of the datapath's text into
+#: KL_stream_query (census_elab.MOVED): a read into it is keyed by the
+#: instance's port it enters, which carries the net's own name.
+STQ_CELL = "u_stream_query"
+
+
+def stq(wire: str) -> tuple[str, str]:
+    """The census key of a read of wire into the answer face."""
+    return wire, f"{STQ_CELL}.{wire}"
+
+
 census_ports.CLASS_D = CLASS_D_PORTS | {STARTED_PORT}
 
 
@@ -238,23 +250,23 @@ CENSUS: dict[tuple[str, str], Row] = {
     ("pp_cd_acmp_bound_vlan_w", "acmpl_vlan_w"): Row("status", "", "ACMPL_STATE"),
     ("pp_cd_adp_avail_index_w", "adp_available_index"): Row("status", "", "ADP_STATUS"),
     # ---- the wrapper's own GET_STREAM_INFO face -----------------------------
-    ("pp_cd_acmp_bound_w", "gsi_bnd_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_acmp_bound_sid_w", "gsi_sid_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_src_stream_id_w", "gsi_osid_w"):
+    # read into the moved answer face, u_stream_query, and followed through it
+    stq("pp_cd_acmp_bound_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_acmp_bound_sid_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_src_stream_id_w"):
         Row("processor", "", "GET_STREAM_INFO, an output's current stream_id (IEEE 1722.1-2021 7.4.16.2)"),
-    ("pp_cd_acmp_bound_dmac_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_acmp_bound_vlan_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_acmp_declaring_w", "gsi_decl_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_tk_reg_state_w", "gsi_tkreg_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_lstn_reg_state_w", "gsi_lreg_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_tk_decl_state_w", "gsi_tkdcl_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_acc_latency_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_src_fail_code_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_src_fail_bridge_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_class_a_vid_w", "gsi_ans_raw_w"): Row("processor", "", "GET_STREAM_INFO"),
-    ("pp_cd_srp_class_a_prio_w", "gsi_prio_snap_r"): Row("processor", "", "GET_AVB_INFO's Domain snapshot"),
-    ("pp_cd_srp_class_a_vid_w", "gsi_vid_snap_r"): Row("processor", "", "GET_AVB_INFO's Domain snapshot"),
-    (STARTED, "gsi_flags_w"): Row("processor", "", "GET_STREAM_INFO, Milan v1.2 Table 5.9 bit 28"),
+    stq("pp_cd_acmp_bound_dmac_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_acmp_bound_vlan_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_acmp_declaring_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_tk_reg_state_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_lstn_reg_state_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_tk_decl_state_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_acc_latency_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_src_fail_code_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_src_fail_bridge_w"): Row("processor", "", "GET_STREAM_INFO"),
+    stq("pp_cd_srp_class_a_vid_w"): Row("processor", "", "GET_STREAM_INFO and GET_AVB_INFO's Domain snapshot"),
+    stq("pp_cd_srp_class_a_prio_w"): Row("processor", "", "GET_AVB_INFO's Domain snapshot"),
+    stq(STARTED): Row("processor", "", "GET_STREAM_INFO, Milan v1.2 Table 5.9 bit 28"),
 }
 
 #: The CSR block's inputs the status reads reach: each is read back through
@@ -282,12 +294,14 @@ INCLUDE = re.compile(r"`include\s+\"([^\"]+)\"")
 
 @dataclass(frozen=True)
 class Sources:
-    """What the census elaborates: the datapath, the wrapper, and every copy of each
-    file the datapath includes, the one the front end reads first."""
+    """What the census elaborates: the datapath, the wrapper, every copy of each
+    file the datapath includes, the one the front end reads first, and the file
+    of each moved module (census_elab.MOVED) by module name."""
 
     datapath: str
     wrapper: str
     included: dict[str, tuple[tuple[str, str], ...]]
+    moved: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -313,6 +327,7 @@ class Survey:
     ports: census_ports.PortSurvey | None = None
     split: census_split.SplitSurvey | None = None
     face: census_split.AfFace | None = None
+    held: frozenset[str] = frozenset()    # the moved modules this shape's elaboration held (Netlist.held)
 
 
 @dataclass
@@ -563,11 +578,12 @@ def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, port
             unread += [wire] if not hits else []
             reads += [Read(wire, c, cone(fl, at)) for c, at in sorted(hits.items())]
         size = f"{len(net.cells)} cells, {len(net.names) - len(net.hidden)} named nets"
-        hit = (net, off, src.wrapper, fl, Survey(pop, reads, unread, problems, size, shape.name))
+        hit = (net, off, src.wrapper, fl, Survey(pop, reads, unread, problems, size, shape.name, held=net.held))
         _SURVEYED[:] = [hit]
     fl, base = hit[3], hit[4]
     port_survey = census_ports.survey_ports(fl, sys.modules[__name__], ports, excluded, shape.name)
-    out = Survey(base.population, base.reads, base.unread, list(base.problems), base.size, shape.name, port_survey)
+    out = Survey(base.population, base.reads, base.unread, list(base.problems), base.size, shape.name, port_survey,
+                 held=base.held)
     if split is not None:
         out.face = census_split.af_face(fl, sys.modules[__name__], base.reads)
         if split.net is not None:
@@ -603,7 +619,8 @@ def overlay(src: Sources) -> dict[Path, str]:
     """Each file whose text in src differs from the checkout's, by path."""
     out = {}
     for path, text in ((DATAPATH, src.datapath), (WRAPPER_SV, src.wrapper),
-                       *((REPO / p, t) for copies in src.included.values() for p, t in copies)):
+                       *((REPO / p, t) for copies in src.included.values() for p, t in copies),
+                       *((REPO / p, t) for p, t in src.moved.values())):
         if path.read_text(encoding="utf-8") != text:
             out[path] = text
     return out
@@ -663,15 +680,38 @@ def compare(svs: list[Survey]) -> list[str]:
     return out
 
 
-def verdict(svs: list[Survey], table: dict[tuple[str, str], Row], known: set[str]) -> list[str]:
-    """Every shape's findings, each once with the shapes it holds in, then the shapes' disagreements."""
+def verdict(svs: list[Survey], table: dict[tuple[str, str], Row], known: set[str],
+            full: bool = False) -> list[str]:
+    """Every shape's findings, each once with the shapes it holds in, then, when the run is full
+    (full_run()), each moved module none of them holds, then the shapes' disagreements."""
     grouped: dict[str, list[str]] = defaultdict(list)
     for sv in svs:
         for f in judge(sv, table, known):
             grouped[f].append(sv.shape)
     out = [f if len(svs) == 1 else f"{f} [{'every shape' if len(at) == len(svs) else ', '.join(at)}]"
            for f, at in grouped.items()]
-    return out + compare(svs)
+    return out + (unheld(svs) if full else []) + compare(svs)
+
+
+def full_run(at: tuple[Shape, ...], split: SplitPlan | None) -> bool:
+    """Whether a run elaborates every shape the builder builds in both placements, as --check
+    does. Only such a run can conclude that no elaboration holds a moved module: a run of
+    fewer shapes (a self-test arm builds the recipe's) misses the instance another shape or
+    the split placement builds, and would refuse a legal module."""
+    return split is not None and {s.name for s in shapes()} <= {s.name for s in at}
+
+
+def unheld(svs: list[Survey]) -> list[str]:
+    """Each MOVED module no elaboration of a full run held, in either placement: its
+    text is read, but a generate branch no shape builds, or a blackbox, holds its
+    only instance, so nothing is followed through it. A module only one shape or
+    one placement builds is held there, and passes. The held lists exist only while
+    the moved modules are elaborated (census_elab.held_modules())."""
+    if not svs or not live("moved-modules") or not live("held-modules"):
+        return []
+    held = frozenset().union(*(sv.held | (sv.split.held if sv.split else frozenset()) for sv in svs))
+    return [f"census_elab.MOVED lists {name}, which no shape or placement the census elaborated holds: its only "
+            f"instance is in a generate branch none builds, or in a blackbox" for name in MOVED if name not in held]
 
 
 @dataclass(frozen=True)
@@ -728,7 +768,7 @@ def census(src: Sources, table: dict[tuple[str, str], Row], known: set[str],
                         nets[at_split.name] = snet
                 run = replace(split, net=snet)
             svs.append(survey(src, shape, plant(net) if plant else net, ports, excluded, run))
-    return verdict(svs, table, known), svs
+    return verdict(svs, table, known, full_run(at, split)), svs
 
 
 def findings(src: Sources, table: dict[tuple[str, str], Row], known: set[str]) -> tuple[list[str], Survey]:
@@ -748,7 +788,19 @@ def load(datapath: Path, wrapper: Path) -> Sources:
         hits = [Path(r) / name for r in roots if (Path(r) / name).is_file()]
         found[name] = tuple((p.resolve().relative_to(REPO).as_posix(), p.read_text(encoding="utf-8"))
                             for p in dict.fromkeys(h.resolve() for h in hits))
-    return Sources(text, wrapper.read_text(encoding="utf-8"), found)
+    return Sources(text, wrapper.read_text(encoding="utf-8"), found, moved_sources())
+
+
+def moved_sources() -> dict[str, tuple[str, str]]:
+    """Each moved module's file among the recipe's sources, by module name: its
+    path in the checkout and its text, which a plant inside the module edits."""
+    out = {}
+    for name in MOVED:
+        hits = [Path(p).resolve() for p in recipe().sources if Path(p).stem == name]
+        if len(hits) != 1:
+            raise CensusError(f"the recipe reads {len(hits)} files named {name}.sv, not the one file of a moved module")
+        out[name] = (hits[0].relative_to(REPO).as_posix(), hits[0].read_text(encoding="utf-8"))
+    return out
 
 
 def report(svs: list[Survey], out: list[str], listing: bool, checking: bool) -> None:
