@@ -145,10 +145,11 @@ module KL_counter_query #(
   //! terms are over a nanosecond deep), and landed back in the engine's
   //! gather register in the same cycle. The faces' OWN wait contract is the
   //! cut: selectors register HERE, the deep mux computes from the REGISTERED
-  //! copy into a data register, and wait holds each beat for the two cycles
-  //! that takes. The engine's gather beats are HOLD-tolerant by design (the
-  //! integrator-hold checks in the harnesses), and the per-beat cost is two
-  //! 10 ns cycles against millisecond commands.
+  //! copy into a data register, and wait holds each beat until it is there:
+  //! a held request is taken on its fourth clock. The engine's gather beats
+  //! are HOLD-tolerant by design (the integrator-hold checks in the
+  //! harnesses), and the per-beat cost is a few 10 ns clocks against
+  //! millisecond commands.
   wire  [31:0] ctr_ans_raw_w;
   logic [15:0] ctrq_type_r, ctrq_index_r;
   logic  [5:0] ctrq_word_r;
@@ -303,7 +304,7 @@ module KL_counter_query #(
                        : ctr_avb_w ? ctr_avb_blk_w
                        : ctr_ckd_w ? ctr_ckd_blk_w
                        : 32'd0;
-  //! HOLD per the face contract: two cycles per beat while the registered
+  //! HOLD per the face contract: three clocks per beat while the registered
   //! server settles, then the answer is stable in ctr_data_r.
   assign pp_ctr_data_w = ctr_data_r;
   //! the LIVE match term closes the stale-beat window: the engine may

@@ -791,7 +791,7 @@ ax1x1gptp-extended: ax1x1gptp
 COUNTER_CASES = counters-1 counters-8 counters-1-frames counters-8-frames
 PREFIX_CASES = gptp gptp-lat $(COUNTER_CASES)
 ORDINARY_CASES = base notify crflic tspec8 sidmove sidmove8 dynmap nxn nxndv nxn8 nxn4c nolpf prune ax1x1 aclk maprec8 maprec4 split bootsa qseam qseam8 qseamgm
-SUFFIX_CASES = render-mutants
+SUFFIX_CASES = refusals render-mutants
 CASE_COMMAND_render-mutants = python3 -c 'import sys; import render_mutants as r; sys.exit(r.main(r.PhaseLog(stream=sys.stderr)))'
 $(foreach case,$(COUNTER_CASES),$(eval RECEIPT_$(case) = result-stdout))
 RECEIPT_render-mutants = tally-stdout
@@ -825,6 +825,7 @@ run: ci-prepare
 	$(MAKE) --no-print-directory $(addprefix run-,$(PREFIX_CASES))
 	$(foreach case,$(ORDINARY_CASES),$(MAKE) --no-print-directory build-$(case) &&) true
 	@exec python3 sim_pool.py --jobs="$(SIM_JOBS)" $(foreach case,$(ORDINARY_CASES),$(CASE_OPTIONS_$(case)))
+	$(MAKE) --no-print-directory run-refusals
 	python3 render_mutants.py
 
 ci-prepare: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
@@ -1426,6 +1427,27 @@ build-maprec4: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE
 exec-maprec4:
 	./$(MAPREC4_MDIR)/Vmilan_dp_maprec4
 
+# The shapes the datapath's STREAM_INPUT guards refuse, both on four streams:
+# the 8x8 entity, whose nine rows the arbiter would notify five of, and an
+# entity of 3 listeners beside 4 talkers (gen_short_inputs_shape.py). The same
+# flags as the legs, so what refuses here refuses in every build of this suite.
+define REFUSED_BUILD
+! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 $(SRCS) sim_nxn.cpp \
+  -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
+endef
+build-refusals: stack-pin $(GEN_ALL)
+	mkdir -p obj_refusals
+	python3 gen_short_inputs_shape.py
+	$(call REFUSED_BUILD,ctr-sink-rows,$(SHAPE_8x8))
+	$(call REFUSED_BUILD,aaf-sink-rows,+incdir+obj_refusals)
+
+exec-refusals:
+	grep -qF "milan_datapath: 5 STREAM_INPUT rows notify the processor, which keeps 9" obj_refusals/ctr-sink-rows.log
+	@echo "[PASS] ctr-sink-rows: refused at elaboration by its own guard"
+	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
+	@echo "[PASS] aaf-sink-rows: refused at elaboration by its own guard"
+	@echo "== milan_dp elaboration refusals: checks: 2   failures: 0 =="
+
 build-render-mutants: build-aclk
 
 exec-render-mutants:
@@ -1503,4 +1525,4 @@ counters-mutants: | stack-pin
 	python3 stream_counter_f5.py --stack $(STACK_DIR) --variant fixed-grid
 
 clean:
-	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT)
+	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT) obj_refusals

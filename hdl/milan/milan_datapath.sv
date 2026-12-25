@@ -2058,6 +2058,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the AAF sinks plus the pinned CRF sink at listener_unique_id =
   //! N_STREAMS.
   localparam int ACMP_SINKS_C = ADP_LISTENER_SINK_C;
+  //! ELABORATION GUARD: every AAF row 0..N_STREAMS-1 is a declared listener.
+  //! N_STREAMS is the larger of the listener and talker counts, so an entity
+  //! with fewer listeners puts its CRF input at an index this module gives to
+  //! an audio stream. The sink count cannot show it: 3 listeners and a CRF
+  //! input beside 4 talkers make 4 sinks, as 4 listeners without one do.
+  if (ADP_STRIN_NFMT_C != N_STREAMS) begin : gen_guard_aaf_sink_rows
+    $error("milan_datapath: the entity definition declares %0d AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=%0d. An entity with fewer listeners than talkers has its CRF input at a row this module gives to an audio stream.",
+           ADP_STRIN_NFMT_C, N_STREAMS);
+  end
   localparam int ACMP_SIDXW_C = $clog2(ACMP_SINKS_C);
   wire [ACMP_SRC_C-1:0]    acmp_talker_active_v, acmp_probe_armed_v;
   wire                     acmp_talker_active, acmp_probe_armed;
@@ -4129,7 +4138,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //  GET_AUDIO_MAP (1722.1-2021 7.4.44, Milan v1.2 5.4.2.26 / 5.3.3.9)
   // ------------------------------------------------------------------------
   //! The processor parses the command, enforces the 7.4.44.1 page rule and
-  //! lays out the response; THIS file says what a dynamic mapping IS,
+  //! lays out the response; u_map_query below answers it from the stores this
+  //! file keeps, and THIS file says what a dynamic mapping IS,
   //! because the live state is the render crossbar's map RAM - the same
   //! flops CHMAP_LOOP 0x914 reads back, so the wire answer and the CSR
   //! readback are two independent readers of one store.
@@ -4239,7 +4249,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .pp_amap_data_w       (pp_amap_data_w),
       .pp_amap_wait_w       (pp_amap_wait_w),
       .amap_in_store_r      (amap_in_store_r),
-      .cmap_flat_w          (cmap_flat_w),
       .amap_out_owner_v_r   (amap_out_owner_v_r),
       .amap_out_owner_r     (amap_out_owner_r),
       .amap_out_cluster_r   (amap_out_cluster_r),
@@ -9005,6 +9014,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! it has no descriptor to notify about.
   localparam int unsigned PP_CTR_SIN_N_C = N_STREAMS
                                          + ((ACMP_SINKS_C > N_STREAMS) ? 1 : 0);
+  //! ELABORATION GUARD: one pending bit here for each input row there. They
+  //! differ when a shape has fewer listeners than talkers (N_STREAMS is the
+  //! larger count), and the CRF input's changes would then be lost.
+  if (PP_CTR_SIN_N_C != ACMP_SINKS_C) begin : gen_guard_ctr_sink_rows
+    $error("milan_datapath: %0d STREAM_INPUT rows notify the processor, which keeps %0d (ADP_LISTENER_SINK_C). N_STREAMS (%0d) must be the AAF listener count.",
+           PP_CTR_SIN_N_C, ACMP_SINKS_C, N_STREAMS);
+  end
   wire  [PP_CTR_SIN_N_C-1:0] pp_ctr_sin_dirty_w;
   if (PP_CTR_SIN_N_C > N_STREAMS) begin : g_ctr_crf_dirty
     assign pp_ctr_sin_dirty_w = {crf_dirty_p_w, avtprx_dirty_p_w};
@@ -9125,8 +9141,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .ctr_change_i      (pp_ctr_evt_valid_w),
       .ctr_change_desc_type_i (pp_ctr_evt_type_w),
       .ctr_change_desc_index_i(pp_ctr_evt_index_w),
-      //! GET_AUDIO_MAP: the processor asks, this file answers from the
-      //! render map RAM (see the 7.4.44 answer block above)
+      //! GET_AUDIO_MAP: the processor asks, u_map_query answers from the
+      //! protocol map stores (see the 7.4.44 banner above)
       .amap_req_o        (pp_amap_req_w),
       .amap_desc_type_o  (pp_amap_desc_type_w),
       .amap_desc_index_o (pp_amap_desc_index_w),
@@ -9167,7 +9183,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .amap_unflushed_i  (|amr_dirty_r),
       .amap_alarm_i      (amr_alarm_r),
       //! the Milan-info face: GET_STREAM_INFO / GET_AVB_INFO / GET_AS_PATH
-      //! answered from the gsi_answer block above
+      //! answered by u_stream_query above
       .gsi_req_o         (pp_gsi_req_w),
       .gsi_kind_o        (pp_gsi_kind_w),
       .gsi_desc_type_o   (pp_gsi_desc_type_w),

@@ -37,6 +37,7 @@ TOP        = tb_stream_query
 # STQ_SRC and MDIR are overridable so mutants.py builds a mutated copy of the
 # module through this exact recipe, into its own directory.
 STQ_SRC   ?= $(RTL_DIR)/milan/query/KL_stream_query.sv
+PKG_SRC    = $(RTL_DIR)/milan/query/KL_query_pkg.sv
 MDIR      ?= obj_dir
 LINT_FLAGS ?=
 MUTANT_JOBS ?= 4
@@ -65,7 +66,7 @@ include ../../common/refusal.mk
 all: run run-arty4x4 run-arty run-ax1x1 run-no-crf refusals mutants
 
 build:
-	$(VERILATOR) $(VFLAGS) $(SHAPE_G) --Mdir $(MDIR) lint_waivers.vlt $(STQ_SRC) tb_stream_query.sv $(CPP) \
+	$(VERILATOR) $(VFLAGS) $(SHAPE_G) --Mdir $(MDIR) lint_waivers.vlt $(PKG_SRC) $(STQ_SRC) tb_stream_query.sv $(CPP) \
 	  -o Vstream_query_sim
 
 run: build
@@ -89,8 +90,8 @@ run-no-crf:
 refusals: STREAMS_N = 4
 refusals: SRC_N = 5
 refusals:
-	$(call refuse,sink-rows,$(TOP),-GN_STREAMS=$(STREAMS_N) -GACMP_SRC_C=$(SRC_N) -GCRF_TUID_C=$(STREAMS_N) -GADP_DMAP_IN_KEYS_C=$(KEYS_N) -GNFMT_IN_P=$(STREAMS_N) -GNFMT_OUT_P=$(STREAMS_N) -GACMP_SINKS_C=3 -GCRF_SNK_IDX_C=0 lint_waivers.vlt $(STQ_SRC) tb_stream_query.sv,ACMP_SINKS_C=3 is neither N_STREAMS (4) nor N_STREAMS+1)
-	$(call refuse,crf-index,$(TOP),-GN_STREAMS=$(STREAMS_N) -GACMP_SRC_C=$(SRC_N) -GCRF_TUID_C=$(STREAMS_N) -GADP_DMAP_IN_KEYS_C=$(KEYS_N) -GNFMT_IN_P=$(STREAMS_N) -GNFMT_OUT_P=$(STREAMS_N) -GACMP_SINKS_C=5 -GCRF_SNK_IDX_C=0 lint_waivers.vlt $(STQ_SRC) tb_stream_query.sv,CRF_SNK_IDX_C=0 is not the CRF input's row)
+	$(call refuse,sink-rows,$(TOP),-GN_STREAMS=$(STREAMS_N) -GACMP_SRC_C=$(SRC_N) -GCRF_TUID_C=$(STREAMS_N) -GADP_DMAP_IN_KEYS_C=$(KEYS_N) -GNFMT_IN_P=$(STREAMS_N) -GNFMT_OUT_P=$(STREAMS_N) -GACMP_SINKS_C=3 -GCRF_SNK_IDX_C=0 lint_waivers.vlt $(PKG_SRC) $(STQ_SRC) tb_stream_query.sv,ACMP_SINKS_C=3 is neither N_STREAMS (4) nor N_STREAMS+1)
+	$(call refuse,crf-index,$(TOP),-GN_STREAMS=$(STREAMS_N) -GACMP_SRC_C=$(SRC_N) -GCRF_TUID_C=$(STREAMS_N) -GADP_DMAP_IN_KEYS_C=$(KEYS_N) -GNFMT_IN_P=$(STREAMS_N) -GNFMT_OUT_P=$(STREAMS_N) -GACMP_SINKS_C=5 -GCRF_SNK_IDX_C=0 lint_waivers.vlt $(PKG_SRC) $(STQ_SRC) tb_stream_query.sv,CRF_SNK_IDX_C=0 is not the CRF input's row)
 	@echo "== stream_query elaboration refusals: checks: 2   failures: 0 =="
 
 mutants:
