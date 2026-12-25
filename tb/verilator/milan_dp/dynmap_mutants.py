@@ -537,13 +537,12 @@ def prepare(leg: str) -> str | None:
     return None
 
 
-def build(leg: str, dp_path: Path, mdir: Path,
-          shadow_path: Path | None = None, log: list[str] | None = None,
-          pp_dir: Path | None = None, backend_path: Path | None = None) -> Path | None:
-    """Build `leg` against `dp_path` (and `shadow_path` for KL_pp_shadow,
-    `backend_path` for KL_nvm_backend and `pp_dir` for the processor's hdl/
-    tree, the suite's own when None)
-    through its suite's own recipe; the executable, or None when the recipe
+def build(leg: str, dp_path: Path, mdir: Path, log: list[str] | None = None,
+          copy: tuple[str, Path] | None = None) -> Path | None:
+    """Build `leg` against `dp_path` through its suite's own recipe, `copy`
+    (a make variable and a path) handing it a planted copy in place of the
+    suite's own: KL_pp_shadow (SHADOW_SRC), KL_nvm_backend (BACKEND_SRC) or
+    the processor's hdl/ tree (PP_DIR). The executable, or None when the recipe
     failed or left none, its output's tail then appended to `log`. The
     generated inputs the leg reads are the clean build's: `-o` keeps them
     unmade."""
@@ -552,12 +551,8 @@ def build(leg: str, dp_path: Path, mdir: Path,
     for name in keep:
         cmd += ["-o", name]
     cmd += [target, f"DP_SRC={dp_path}", f"{mvar}={mdir}"]
-    if shadow_path is not None:
-        cmd += [f"SHADOW_SRC={shadow_path}"]
-    if pp_dir is not None:
-        cmd += [f"PP_DIR={pp_dir}"]
-    if backend_path is not None:
-        cmd += [f"BACKEND_SRC={backend_path}"]
+    if copy is not None:
+        cmd += [f"{copy[0]}={copy[1]}"]
     with BUILD_SLOTS:
         out = subprocess.run(cmd, capture_output=True, text=True, check=False)
     exe = mdir / exe_name
@@ -685,25 +680,23 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     of a processor copy."""
     leg, name, edits, breaks = mutation[:4]
     where = mutation[4] if len(mutation) > 4 else ""
-    in_shadow = where == "shadow"
     source = {"shadow": SHADOW_RTL, "backend": BACKEND_RTL}.get(where, DP_RTL)
+    copy_var = {"shadow": "SHADOW_SRC", "backend": "BACKEND_SRC"}.get(where)
     tag = "".join(c if c.isalnum() else "_" for c in name)[:48]
     log: list[str] = []
     if where.startswith("pp:"):
         pp_dir = plant_pp(name, edits, work, tag, where[3:], log)
         if pp_dir is None:
             return False, log
-        exe = build(leg, DP_RTL, work / f"obj_{tag}", None, log, pp_dir)
+        exe = build(leg, DP_RTL, work / f"obj_{tag}", log, ("PP_DIR", pp_dir))
     else:
         planted = plant(name, edits, work, tag, source, log)
         if planted is None:
             return False, log
-        if in_shadow:
-            exe = build(leg, DP_RTL, work / f"obj_{tag}", planted, log)
-        elif where == "backend":
-            exe = build(leg, DP_RTL, work / f"obj_{tag}", None, log, backend_path=planted)
+        if copy_var is None:
+            exe = build(leg, planted, work / f"obj_{tag}", log)
         else:
-            exe = build(leg, planted, work / f"obj_{tag}", None, log)
+            exe = build(leg, DP_RTL, work / f"obj_{tag}", log, (copy_var, planted))
     if exe is None:
         log.append(f"[FAIL] mutation {name!r} did not compile; a mutant that cannot build "
                    f"proves nothing about the leg")
@@ -837,8 +830,7 @@ def main() -> int:
                       f"meaningless")
                 continue
             clean = suite / clean_mdir / exe_name
-            exe = clean if clean.is_file() else build(leg, DP_RTL, work / f"obj_clean_{leg}",
-                                                      None, None)
+            exe = clean if clean.is_file() else build(leg, DP_RTL, work / f"obj_clean_{leg}")
             answer = verdict(*run_leg(leg, exe), None) if exe else "did not compile"
             if answer == "pass":
                 passes += 1
