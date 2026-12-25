@@ -2,7 +2,7 @@
 
 Each directory is one case: base/ and head/ are two checkouts, map is the name map of a move (a case without one is a change that keeps the design), head/mutant/c.sv is the control when there is one, late/ holds files the self-test puts into both checkouts after their commits, as files git does not track, outside/ holds a repository beside the two checkouts, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for syn/yosys/run.sh; each checkout links to it as gate, except a head that changes the gate as a move may, which holds its own copy. scripts/move_proof_selftest.sh runs every case.
 
-Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
+Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_identity.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
 
 Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 
@@ -80,6 +80,10 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `r3_kept_check` | 2 | `lint: the head's lint says a net lost its driver or its reader` | Review B, round 3: the counter a kept simulation check reads moves into the child, so the parent's copy has no driver: the lint refuses |
 | `record_header` | 2 | `record: the head's record has other include directories` | the head's gate selects another header directory than the base's; a header option must not hide that, because the records are compared before any header is put in |
 | `removed_changed` | 0 | `PROVEN:` | a moved line reaches the child with other white space |
+| `renumbered` | 0 | `the same after renaming its internal names: box$p.u_box` | a correct move behind which the reader numbers an untouched instance in another order: the same under canonical names, so it stays a black box |
+| `renumbered_constant` | 1 | `NOT PROVEN:` | the renumbered instance also gets another constant (9 for 1): it differs under canonical names, is flattened and not proven |
+| `renumbered_rom` | 0 | `the same after renaming its internal names: box$p.u_box` | the same move with a table with contents in that instance: flattened, it would be refused |
+| `renumbered_rom_word` | 2 | `t:$meminit` | the renumbered instance also gets another table word (9 for 1): it differs under canonical names, is flattened, and its contents are refused |
 | `resetall` | 0 | `PROVEN:` | an untouched file in the style of the vendored AXI files, resetall and timescale around its module |
 | `rom_differs` | 2 | `t:$meminit` | an untouched module reads a ROM image the head's gate writes differently: the instance's netlist changes, so it is flattened, and the memory with contents is refused |
 | `rom_outside` | 0 | `PROVEN:` | an image read from outside the checkout lands in the netlist like any other, where identity compares it |

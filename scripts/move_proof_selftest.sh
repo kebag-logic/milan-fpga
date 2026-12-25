@@ -20,6 +20,7 @@ REPO="$(dirname "$HERE")"
 FIXTURES="$HERE/proof_fixtures/move"
 TOOL="$HERE/move_proof.sh"
 PLANTED="$HERE/proof_fixtures/planted"
+CIRCUIT="$HERE/proof_fixtures/canonical/circuit.il"
 GIT=(git -c user.name=selftest -c user.email=selftest@example.invalid -c gc.auto=0 -c maintenance.auto=false)
 PASSED=0
 FAILED=0
@@ -178,6 +179,76 @@ planted_netlists() {
     "none for: $missing"
 }
 
+# ---- canonical names: one netlist, renumbered and changed ---------------------------------------------
+
+# Every number the reader gave gets another digit, so each internal name changes and some sort in another order.
+RENUMBER='s/\$([0-9]+)/$\19/g'
+
+compared() {  # <canonical_names.py> <one.il> <other.il>: same, differs or tied, as match_renamed decides it
+  local file status
+  for file in "$2" "$3"; do
+    status=0
+    python3 -I "$1" "$file" "$file.canonical" > "$SCRATCH/canonical.out" 2>&1 || status=$?
+    case "$status" in
+      0) ;;
+      4) echo tied; return ;;
+      *) echo "exit $status: $(tail -n 1 "$SCRATCH/canonical.out")"; return ;;
+    esac
+  done
+  if cmp -s "$2.canonical" "$3.canonical"; then echo same; else echo differs; fi
+}
+
+# The circuit against a renumbered copy with one change more. With a mutation, canonical_names.py has it.
+canonical_arm() {  # <arm name> <same, differs or tied, as a pattern> <change> [change of both] [mutation of canonical_names.py]
+  local script="$HERE/move_proof/canonical_names.py" one="$SCRATCH/one.il" other="$SCRATCH/other.il" got
+  sed -E "${4:-}" "$CIRCUIT" > "$one"
+  sed -E "$RENUMBER" "$one" > "$SCRATCH/renumbered.il"
+  sed -E "$3" "$SCRATCH/renumbered.il" > "$other"
+  if [ -n "$3" ] && cmp -s "$SCRATCH/renumbered.il" "$other"; then
+    arm "$1" 1 "the change '$3' does not apply"
+    return
+  fi
+  if [ -n "${5:-}" ]; then
+    sed -E "$5" "$script" > "$SCRATCH/canonical_mutant.py"
+    if cmp -s "$script" "$SCRATCH/canonical_mutant.py"; then arm "$1" 1 "the mutation '$5' does not apply"; return; fi
+    script="$SCRATCH/canonical_mutant.py"
+  fi
+  got="$(compared "$script" "$one" "$other")"
+  arm "$1" "$([[ $got =~ ^($2)$ ]]; echo $?)" "wanted $2, got $got"
+}
+
+canonical_arms() {
+  # RAM_READ and ROM_READ, the memories' read data, are two internal wires of one width; so are the leaves' inputs.
+  local swap_wires='s/(DATA) \$149$/\1 RAM_READ/; s/(DATA) \$119$/\1 $149/; s/RAM_READ/$119/'
+  local merge_wires='/^  wire width 4 \$149$/d; s/\$149$/$119/'
+  local swap_leaves='s/^(    connect \\i) \$119$/\1 LEAF/; s/^(    connect \\i) \$109y$/\1 $119/; s/LEAF/$109y/'
+  local twins='s/^  connect \\y \\m$/&\n  wire $1009\n  wire $1019\n  cell $not $1029\n    connect \\Y $1009\n    connect \\A \\we\n  end\n  cell $not $1039\n    connect \\Y $1019\n    connect \\A \\we\n  end/'
+  # Memories with names of the reader's own, of 4 and 8 words; then the sizes exchanged.
+  local own_memories='/^  attribute \\hdlname "r[ao]m"$/d; s/^  memory width 4 size 4 \\rom$/  memory width 4 size 8 $rom/; s/^(  memory .*) \\ram$/\1 $ram/; s/"\\\\(ram|rom)"/"$\1"/'
+  local swap_sizes='s/^  memory width 4 size 4 /  memory width 4 size EIGHT /; s/^  memory width 4 size 8 /  memory width 4 size 4 /; s/EIGHT/8/'
+  echo "== canonical names (scripts/move_proof/canonical_names.py on scripts/proof_fixtures/canonical)"
+  canonical_arm "a renumbered netlist is the same under canonical names" same ''
+  canonical_arm "two internal wires of one width exchanged: differs" differs "$swap_wires"
+  canonical_arm "two internal wires merged into one: differs" differs "$merge_wires"
+  canonical_arm "a changed constant: differs" differs "s/4'0101$/4'0111/"
+  canonical_arm "a changed ROM word: differs" differs "s/4'1001$/4'1000/"
+  canonical_arm "two instances with their connections exchanged: differs" differs "$swap_leaves"
+  canonical_arm "the bits of one port in another order: differs" differs 's/\{ \\d \[3\] (.*) \\d \[0\] \}$/{ \\d [0] \1 \\d [3] }/'
+  canonical_arm "a declared wire under another name: differs" differs 's/ \\n$/ \\n2/'
+  canonical_arm "a changed parameter: differs" differs 's/CLK_POLARITY 1$/CLK_POLARITY 0/'
+  canonical_arm "a changed attribute: differs" differs 's/^  attribute \\hdlname "u_n"$/  attribute \\hdlname "u_o"/'
+  canonical_arm "two memories with internal names, their sizes exchanged: differs" differs "$swap_sizes" "$own_memories"
+  canonical_arm "two cells nothing tells apart: tied, so the instance counts as changed" tied '' "$twins"
+  canonical_arm "a line the script does not know is an error, never skipped" "exit 1: ValueError: not a line of a module: .*" \
+    's/^  connect \\y \\m$/&\n  latch \\n/'
+  canonical_arm "without the tie rule two cells nothing tells apart get names by chance" 'same|differs' '' "$twins" \
+    's/^    if len\(set\(label.values\(\)\)\) < len\(names\):$/    if False:/'
+  canonical_arm "with every name replaced by one, two exchanged wires are the same" same "$swap_wires" '' \
+    's/\{_CANONICAL\}\{number\}/{_CANONICAL}/'
+  canonical_arm "with internal memory names replaced too, two exchanged sizes are the same" same "$swap_sizes" "$own_memories" \
+    's/startswith\(\("  wire ", "  cell "\)\)/startswith(("  wire ", "  cell ", "  memory "))/; s/return names - quoted$/return names/'
+}
+
 # ---- planted tool faults: a stand-in on PATH in front of the real tool -------------------------------
 
 shim() {  # <name> <script body>: a stand-in command in the shim directory
@@ -334,7 +405,7 @@ solver_mutants() {  # the solver's options, the map's clean-up and the reverse d
 
 source_mutants() {  # identity, the records, the lint, the text rule and the map
   tool_mutant "identity from the instance's own module only: a difference two levels down is PROVEN" move_proof.sh \
-    's#hierarchy -top %s\\nopt_clean\\nwrite_rtlil -sort instance/%s.il#cd %s\\nwrite_rtlil -sort -selected instance/%s.il\\ncd ..#' \
+    's#hierarchy -top %s\\nopt_clean\\nwrite_rtlil -sort %s/%s.il#cd %s\\nwrite_rtlil -sort -selected %s/%s.il\\ncd ..#' \
     identity_deep 0
   tool_mutant "without the new-instance rule an added output-less monitor is PROVEN" move_proof.sh \
     '/^  check_new_instances "\$1"$/d' h5 0
@@ -350,6 +421,12 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     '/=~ \$MAP_NAME_RE && /d' map_command 2 "map, head: ERROR"
   tool_mutant "without the port compare a top input the head drops and ties inside is PROVEN" move_proof.sh \
     '/^  compare_stubs head$/d' top_port_dropped 0
+  tool_mutant "without the comparison under canonical names a renumbered instance is flattened, and its table refused" \
+    move_proof.sh 's/^    if cmp -s "\$WORK\/base\/\$copies.*$/    if false; then/' renumbered_rom 2 't:$meminit'
+  tool_mutant "with every renumbered instance kept unread, another constant in it is PROVEN" move_proof.sh \
+    's/^    if cmp -s "\$WORK\/base\/\$copies.*$/    if true; then/' renumbered_constant 0
+  tool_mutant "with canonical_names.py failing, the run is a tool failure, never a kept instance" \
+    move_proof/canonical_names.py 's/^    written: list\[str\] = \[\]$/    raise ValueError("planted")/' renumbered 3 "planted"
   input_mutants
 }
 
@@ -551,10 +628,9 @@ heavy_p1() {
     "$instance"'{s/(ctr_avb_dirty_w)/(swapped)/;s/(ctr_ckd_dirty_w)/(ctr_avb_dirty_w)/;s/(swapped)/(ctr_ckd_dirty_w)/}'
   p1_arm "P1 with a wrong clock into an untouched instance" 1 "NOT PROVEN:" \
     's/^    \.clk_i (clk_audio_i), \.rst_n (axis_resetn), \.adv_i (1'"'"'b1),$/    .clk_i (axis_clk), .rst_n (axis_resetn), .adv_i (1'"'"'b1),/'
-  # The inverted input renumbers private names in two other instances, which then fail identity and are
-  # flattened: the ROM inside pp_shadow is refused by the memory-contents check before any solve.
-  p1_arm "P1 with an inverted input of an untouched instance: two instances flattened, their ROM refused" 2 \
-    "t:\$meminit t:\$meminit_v2" \
+  # The inverted input also moves the internal numbers of two other instances. Under canonical names they are
+  # the same, so they stay black boxes, one of them with its ROM, and the solver finds the inverted input.
+  p1_arm "P1 with an inverted input of an untouched instance: not proven, its renumbered neighbours kept" 1 "NOT PROVEN:" \
     's/^    \.servo_en_i   (mnco_servo_en_w),$/    .servo_en_i   (~mnco_servo_en_w),/'
   : > "$SCRATCH/empty.map"
   p1_arm "P1 with an empty map is not proven" 1 "NOT PROVEN:" '' --map "$SCRATCH/empty.map"
@@ -638,6 +714,7 @@ main() {
   else
     small_fixtures
     planted_netlists
+    canonical_arms
     planted_faults
     tool_mutants
     driver_arms

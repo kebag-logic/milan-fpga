@@ -284,26 +284,32 @@ check_inputs() {
 
 # ---- identity: which untouched instances keep their netlist -----------------------------------------
 
-# instances.lst: the module of every instance in the top, as Yosys lists them. instance/<n>.il: what
-# Yosys writes for the n-th of them with everything below it, `hierarchy -top` on that module, after the
-# passes that drop source positions (of wires and cells, then of modules) and number internal names.
-# opt_clean drops dead logic and rebuilds the connection list, which write_rtlil -sort leaves in the
-# reader's order: that order can change behind a changed parent, the netlist being the same. The line
-# `autoidx N` is the process's name counter, not netlist, and is left out.
-write_instances() {  # <side>
-  local side="$WORK/$1" module number=0
-  yosys_in "$side" 3 "identity list" -p "read_rtlil netlist.il; tee -q -o instances.lst select -list-mod $TOP/c:* %M"
-  mkdir -p "$side/instance"
-  printf '%s\n' "read_rtlil netlist.il" "attrmap -remove src" "attrmap -modattr -remove src" "rename -enumerate" \
-    "design -save clean" > "$side/instances.ys"
+# <dir>/<n>.il: what Yosys writes for the n-th module of the list with everything below it, `hierarchy -top`
+# on that module, after the passes that drop source positions (of wires and cells, then of modules) and
+# [commands]. opt_clean drops dead logic and rebuilds the connection list, which write_rtlil -sort leaves in
+# the reader's order: that order can change behind a changed parent, the netlist being the same.
+write_netlists() {  # <side> <list of modules> <dir> <stage> [commands]
+  local side="$WORK/$1" list="$2" dir="$3" stage="$4" module number=0
+  mkdir -p "$side/$dir"
+  printf '%s\n' "read_rtlil netlist.il" "attrmap -remove src" "attrmap -modattr -remove src" ${5:+"$5"} \
+    "design -save clean" > "$side/$dir.ys"
   while IFS= read -r module; do
     [[ $module =~ $NETLIST_MODULE_RE ]] || fail 2 "identity: $1: a module name the tool cannot hand Yosys: $module"
     number=$((number + 1))
-    printf 'design -load clean\nhierarchy -top %s\nopt_clean\nwrite_rtlil -sort instance/%s.il\n' "$module" "$number" \
-      >> "$side/instances.ys"
-  done < "$side/instances.lst"
-  yosys_in "$side" 3 "identity write" -s instances.ys
-  if [ "$number" -gt 0 ]; then sed -i '/^autoidx [0-9]*$/d' "$side"/instance/*.il; fi
+    printf 'design -load clean\nhierarchy -top %s\nopt_clean\nwrite_rtlil -sort %s/%s.il\n' "$module" "$dir" "$number" \
+      >> "$side/$dir.ys"
+  done < "$list"
+  yosys_in "$side" 3 "$stage" -s "$dir.ys"
+}
+
+# instances.lst: the module of every instance in the top, as Yosys lists them. instance/<n>.il: the n-th of
+# them, its internal names numbered in the reader's order. The line `autoidx N` is the process's name counter,
+# not netlist, and is left out.
+write_instances() {  # <side>
+  local side="$WORK/$1"
+  yosys_in "$side" 3 "identity list" -p "read_rtlil netlist.il; tee -q -o instances.lst select -list-mod $TOP/c:* %M"
+  write_netlists "$1" "$side/instances.lst" instance "identity write" "rename -enumerate"
+  if [ -s "$side/instances.lst" ]; then sed -i '/^autoidx [0-9]*$/d' "$side"/instance/*.il; fi
 }
 
 instance_file() {  # <side> <module>: the file write_instances wrote for it, or nothing
@@ -312,20 +318,74 @@ instance_file() {  # <side> <module>: the file write_instances wrote for it, or 
   [ -z "$number" ] || echo "$WORK/$1/instance/$number.il"
 }
 
-match_instances() {  # <side>: matched.lst, the base's instances whose netlist this side has unchanged
-  local module theirs kept=0 total=0
-  : > "$WORK/$1/matched.lst"
+canonical_file() {  # <n>.il, one netlist: <n>.canonical beside it, or no such file when two names cannot be told apart
+  local status=0
+  python3 -I "$FIXED_SCRIPTS/canonical_names.py" "$1" "${1%.il}.canonical" > "${1%.il}.log" 2>&1 || status=$?
+  case "$status" in
+    0) ;;
+    4) rm -f "${1%.il}.canonical" ;;  # _TIED in canonical_names.py
+    *) fail 3 "identity: canonical names of $1: $(tail -n 1 "${1%.il}.log")" ;;
+  esac
+}
+
+# A changed parent can move the order in which the reader numbers an untouched instance's internal names. So a
+# module of differ.lst, on both sides with other bytes, is written again with the names the reader gave, and
+# canonical_names.py names each internal wire and cell after what it is. That is one-to-one on each side, and
+# the comparison stays byte for byte: only equal netlists come out equal. With names it cannot tell apart, the
+# instance counts as changed.
+match_renamed() {  # <side>: renamed.lst, the modules of differ.lst whose netlists are the same under those names
+  local side="$WORK/$1" copies="canonical_$1" module number=0 base_pid  # a side's own copies of the base's netlists
+  : > "$side/renamed.lst"
+  [ -s "$side/differ.lst" ] || return 0
+  write_netlists base "$side/differ.lst" "$copies" "identity $copies"
+  write_netlists "$1" "$side/differ.lst" canonical "identity canonical"
   while IFS= read -r module; do
-    total=$((total + 1))
+    number=$((number + 1))
+    canonical_file "$WORK/base/$copies/$number.il" &
+    base_pid=$!
+    canonical_file "$side/canonical/$number.il"
+    wait "$base_pid" || exit "$?"
+    if cmp -s "$WORK/base/$copies/$number.canonical" "$side/canonical/$number.canonical"; then
+      echo "$module" >> "$side/renamed.lst"
+    fi
+  done < "$side/differ.lst"
+}
+
+compare_instances() {  # <side>: same.lst, the base's instances this side has byte for byte; differ.lst, with other bytes
+  local side="$WORK/$1" module theirs
+  : > "$side/same.lst"
+  : > "$side/differ.lst"
+  while IFS= read -r module; do
     theirs="$(instance_file "$1" "$module")"
-    if [ -n "$theirs" ] && cmp -s "$(instance_file base "$module")" "$theirs"; then
-      echo "$module" >> "$WORK/$1/matched.lst"
-      kept=$((kept + 1))
+    [ -n "$theirs" ] || continue
+    if cmp -s "$(instance_file base "$module")" "$theirs"; then
+      echo "$module" >> "$side/same.lst"
     else
-      echo "identity: $1: flattened, its netlist changed: $module"
+      echo "$module" >> "$side/differ.lst"
     fi
   done < "$WORK/base/instances.lst"
-  echo "identity: $1: $kept of $total untouched instances keep their netlist and stay black boxes"
+}
+
+# matched.lst: the base's instances whose netlist this side has unchanged. identity.lst says for each of the
+# base's instances how it compared; the ones that did not match byte for byte are printed too.
+match_instances() {  # <side>
+  local side="$WORK/$1" module kept=0 total=0 how
+  compare_instances "$1"
+  match_renamed "$1"
+  : > "$side/matched.lst"
+  : > "$side/identity.lst"
+  while IFS= read -r module; do
+    total=$((total + 1))
+    how="flattened, its netlist changed"
+    if grep -qxF -- "$module" "$side/same.lst"; then how="byte for byte"; fi
+    if grep -qxF -- "$module" "$side/renamed.lst"; then how="the same after renaming its internal names"; fi
+    echo "$how: $module" >> "$side/identity.lst"
+    if [[ $how != flattened* ]]; then echo "$module" >> "$side/matched.lst"; kept=$((kept + 1)); fi
+    [ "$how" = "byte for byte" ] || echo "identity: $1: $how: $module"
+  done < "$WORK/base/instances.lst"
+  echo "identity: $1: $kept of $total untouched instances keep their netlist and stay black boxes:" \
+    "$(grep -c . "$side/same.lst" || true) byte for byte, $(grep -c . "$side/renamed.lst" || true) after renaming" \
+    "internal names ($side/identity.lst)"
 }
 
 # A move takes instances out of the top and adds one, the child's; a change that keeps the design adds
