@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The dynmap campaign's [MAPREC] seam rows, and the RTL text they plant.
 
-The thirty-five rows guard the [MAPREC] seam checks, which put one stimulus
+The forty-two rows guard the [MAPREC] seam checks, which put one stimulus
 on one clock of the record engine before the engine moves out of
 milan_datapath. Four delete a reset term that matters only when a reset
 lands inside the map restore: the walk's edit and record requests, its hold
@@ -38,6 +38,13 @@ deadline clock still raises the abort; the second expiry raises the alarm;
 the bound grows by 300 ms after a failure; a nonterminal failure rotates the
 dirty bits onto another record; and a write byte's accept is no longer
 progress, so the wait runs from the grant across the record's bytes.
+
+Seven more answer the review after that, on the attempts after a failure: an
+expiry before the last byte gives the record up at once, or raises the
+alarm at once; the first expiry of a wait for a grant gives the record up;
+the wait for a grant expires after 100 ms, or takes the restore's bound;
+the back-off after a whole record relatches before its last millisecond;
+and a byte accepted on the deadline clock is not progress.
 
 dynmap_mutants.py appends SEAM_ROWS to its own rows, so the seam rows are
 numbered from 67 on, and holds each to its list in dynmap_seam_failures.py
@@ -107,6 +114,21 @@ SEAM_WWAIT_OPEN = "        AS_WWAIT: begin\n"
 SEAM_WBACK_OPEN = "        AS_WBACK: begin\n"
 SEAM_FAIL_NEXT = "            amr_fails_r <= amr_fails_r + 2'd1;\n"
 SEAM_PROG_ACCEPT = "                    || (amr_wvalid_w && mrec_wready_w);\n"
+#: a failure before the last byte, the wait for a grant's expiry, the
+#: back-off's first line and the abort a failure records
+SEAM_WSTR_FAIL = ("          if (mrec_err_w || amr_expire_w) begin\n"
+                  "            amr_abort_r <= amr_expire_w;\n"
+                  "            amr_st_r    <= AS_WBACK;\n"
+                  "          end\n"
+                  "        end\n"
+                  "        AS_WWAIT: begin\n")
+SEAM_WREQ_FAIL = ("            amr_req_r   <= 1'b0;\n"
+                  "            amr_abort_r <= 1'b1;\n"
+                  "            amr_st_r    <= AS_WBACK;\n")
+SEAM_WBWAIT_OPEN = "        AS_WBWAIT: begin\n"
+SEAM_ABORT = "            amr_abort_r <= amr_expire_w;\n"
+#: the bound the writer's wait takes: the restore's, else the port's
+SEAM_BOUND = "(amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P)"
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
 #  or a tuple of checks that must all fail), as dynmap_mutants.MUTATIONS
@@ -245,4 +267,41 @@ SEAM_ROWS = [
      [(SEAM_PROG_ACCEPT, "                    ;\n")],
      "[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is "
      "progress, so no abort, one write of the new list and no alarm"),
+    # ---- the seam checks, the writer's attempts after a failure, review round 3
+    ("dynmap", "an expiry before the last byte gives the record up at once",
+     [(SEAM_WSTR_FAIL, SEAM_WSTR_FAIL.replace(SEAM_ABORT, SEAM_ABORT
+                                              + "            if (amr_expire_w) amr_fails_r <= 2'd2;\n"))],
+     "[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more "
+     "attempts, each a request never granted and ended by its expiry on the deadline clock of its own "
+     "request"),
+    ("dynmap", "the first expiry of a wait for a grant gives the record up",
+     [(SEAM_WREQ_FAIL, SEAM_WREQ_FAIL + "            amr_fails_r <= 2'd2;\n")],
+     "[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more "
+     "attempts, each a request never granted and ended by its expiry on the deadline clock of its own "
+     "request"),
+    ("dynmap", "an expiry before the last byte raises the alarm at once",
+     [(SEAM_WSTR_FAIL, SEAM_WSTR_FAIL.replace(SEAM_ABORT, SEAM_ABORT
+                                              + "            if (amr_expire_w) amr_alarm_r <= 1'b1;\n"))],
+     "[MAPREC] expiry at the last byte's accept, one clock late: the third failure gives the record up: the record "
+     "dirty and no alarm to its edge, then the alarm, nothing dirty, no fourth attempt and one write in all"),
+    ("dynmap", "the wait for a grant expires after 100 ms",
+     [(SEAM_BOUND, "(amr_rs_w ? AMR_RS_TMO_MS_P : ((amr_st_r == AS_WREQ) ? 100 : AMR_MEM_TMO_MS_P))")],
+     "[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more "
+     "attempts, each a request never granted and ended by its expiry on the deadline clock of its own "
+     "request"),
+    ("dynmap", "the wait for a grant takes the restore's bound",
+     [(SEAM_BOUND, "(amr_rs_w || (amr_st_r == AS_WREQ) ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P)")],
+     "[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more "
+     "attempts, each a request never granted and ended by its expiry on the deadline clock of its own "
+     "request"),
+    ("dynmap", "the back-off after a whole record relatches before its last millisecond",
+     [(SEAM_WBWAIT_OPEN, SEAM_WBWAIT_OPEN + "          if (amr_bi_r == amr_plen_b_w + 11'd8 && "
+                                            "amr_mscnt_r == 10'd499 && 32'(amr_ms_r) == 27) "
+                                            "amr_st_r <= AS_WLAT;\n")],
+     "[MAPREC] three writes ended by expiry: each next attempt relatched 500 ms or more after the last "
+     "expiry, with no request or grant before it"),
+    ("dynmap", "a byte accepted on the deadline clock is not progress",
+     [(SEAM_PROG_ACCEPT, "                    || (amr_wvalid_w && mrec_wready_w && "
+                         "(32'(amr_wd_r) <= AMR_MEM_TMO_MS_P));\n")],
+     "[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired"),
 ]

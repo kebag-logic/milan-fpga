@@ -54,7 +54,7 @@ tree, the plant the processor's own d3_mutants.py VOLATILE arms make, and the
 leg is rebuilt against the copy (PP_DIR). Each is caught by its own
 [VOLATILE] check.
 
-Thirty-five more guard the [MAPREC] seam checks, which put one stimulus on
+Forty-two more guard the [MAPREC] seam checks, which put one stimulus on
 one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
