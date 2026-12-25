@@ -13,6 +13,7 @@
 #                       1x1 shape
 #   make run-no-crf   - 2 AAF inputs, no CRF input, 2 outputs. No shipped
 #                       shape has it; it is the one where the CRF row is absent.
+#   make refusals     - the shapes the elaboration guards must refuse
 #   make mutants      - the planted mutants alone (mutants.py)
 #   make clean        - remove build artifacts
 #
@@ -50,8 +51,10 @@ VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) \
 
 CPP = sim_main.cpp
 
-.PHONY: all build run run-arty4x4 run-arty run-ax1x1 run-no-crf mutants clean
-all: run run-arty4x4 run-arty run-ax1x1 run-no-crf mutants
+include ../../common/refusal.mk
+
+.PHONY: all build run run-arty4x4 run-arty run-ax1x1 run-no-crf refusals mutants clean
+all: run run-arty4x4 run-arty run-ax1x1 run-no-crf refusals mutants
 
 build:
 	$(VERILATOR) $(VFLAGS) $(SHAPE_G) --Mdir $(MDIR) $(PKG_SRC) $(CTRQ_SRC) $(CPP) -o Vcounter_query_sim
@@ -71,8 +74,18 @@ run-ax1x1:
 run-no-crf:
 	$(MAKE) --no-print-directory run MDIR=obj_no_crf STREAMS_N=2 SINKS_N=2 CRF_N=0 SRC_N=2
 
+# The two shapes the guards refuse. Each breaks one relation and keeps the
+# other: 2 AAF inputs and a CRF input beside 4 talkers, which make N_STREAMS
+# 4; and a CRF input whose index is not the row after the AAF inputs.
+refusals: STREAMS_N = 4
+refusals: SRC_N = 5
+refusals:
+	$(call refuse,sink-rows,$(TOP),-GN_STREAMS=$(STREAMS_N) -GACMP_SRC_C=$(SRC_N) -GACMP_SINKS_C=3 -GCRF_SNK_IDX_C=0 $(PKG_SRC) $(CTRQ_SRC),ACMP_SINKS_C=3 is neither N_STREAMS (4) nor N_STREAMS+1)
+	$(call refuse,crf-index,$(TOP),-GN_STREAMS=$(STREAMS_N) -GACMP_SRC_C=$(SRC_N) -GACMP_SINKS_C=5 -GCRF_SNK_IDX_C=0 $(PKG_SRC) $(CTRQ_SRC),CRF_SNK_IDX_C=0 is not the CRF input's row)
+	@echo "== counter_query elaboration refusals: checks: 2   failures: 0 =="
+
 mutants:
 	python3 mutants.py
 
 clean:
-	rm -rf obj_dir obj_arty4x4 obj_arty obj_ax1x1 obj_no_crf
+	rm -rf obj_dir obj_arty4x4 obj_arty obj_ax1x1 obj_no_crf obj_refusals

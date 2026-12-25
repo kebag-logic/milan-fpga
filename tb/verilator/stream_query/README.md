@@ -38,6 +38,7 @@ talkers may.
 | `make run-arty` | 1 | index 1 | 1 | 8 | the input rows outnumber the outputs |
 | `make run-ax1x1` | 1 | index 1 | 2 | 8 | the AX7101 1x1 shape |
 | `make run-no-crf` | 2 | none | 2 | 8 | neither CRF row exists |
+| `make refusals` | 4 | index 0 | 5 | 8 | two shapes the elaboration guards must refuse: 3 input rows for 4 streams, and a CRF index that is not the row after the AAF inputs |
 
 The reference model in `sim_main.cpp` is written from the face's contract, not from its RTL:
 
