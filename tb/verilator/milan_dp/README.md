@@ -2537,7 +2537,12 @@ start the reset through `LINK_CTRL[1]` behind the `A_ETH_GUARD` key:
 - **CLASS A**: the AAF talker opened by `AAF_CTRL[1]`, each episode started so
   that a class A last beat lands on edge d of the release, d = -1 to +3
   (each miss moves the next episode's start by its error), two firmware
-  frames behind it.
+  frames behind it;
+- **QUARANTINE**, from the datapath's reset: the AAF talker on, a firmware
+  frame counted in the MAC whose end never comes, and `LINK_CTRL` 5, 7, 5, a
+  reset of the sys side alone, before the gate's timeout; two more firmware
+  frames offered, a second such reset a millisecond later, then a reset with
+  the guard on.
 
 In HOLD and SETTLE, no lower frame enters the MAC inside the reset, and the gate
 is closed on every clock of it and of the crossing's reset. The frame held
@@ -2551,15 +2556,21 @@ gate stuck; a reset with the guard on clears bit 6, and a frame after it
 leaves within its gap. With class A ending on each edge, both firmware frames
 behind it leave and the gate is never left stuck. No lower frame reaches the
 line with a destroyed beat (class A frames do, with a count reported: the
-talkers are not held by the reset). The datapath's reset clears lane 6, and
-every CSR access is answered.
+talkers are not held by the reset). The datapath's reset clears lane 6. In
+QUARANTINE, bits 6 and 14 read 1 as soon as the reset has ended, a
+millisecond on and after the second reset, although class A frames go on
+ending; no lower frame enters the MAC and no class A beat waits; the reset
+with the guard on clears bit 6 and the two held frames leave. Every CSR access
+is answered.
 
-At the #1137 head: 47 checks pass. Each held frame leaves 10 clocks after the
+At the #1137 head: 59 checks pass. Each held frame leaves 10 clocks after the
 release and the next one 522 clocks after its offer; 40 of 40 frames leave in
 FULL; `A_TXARB_DIAG` reads `0xa7000000`, then `0xa7004040` at a lost end,
 `0xa7004000` after its late end and after the recovery, and `0xa7004040` after
 the sys-only reset. Class A lands on each edge within four episodes, and the
-two firmware frames behind it leave 145 and 665 clocks after the release.
+two firmware frames behind it leave 145 and 665 clocks after the release. In
+QUARANTINE it reads `0xa7004040` throughout while 16 class A frames leave, and
+the held frames leave 10 and 530 clocks after the recovery.
 
 `make gatereinit` builds the model and runs the leg. `make gatereinit-plants`
 runs `gatereinit_plants.py` in a clean checkout. It plants each defect in place,
@@ -2573,6 +2584,8 @@ verifies the source:
 | `gate-forgets-on-sys-only-reset` | every reset is taken as an empty MAC | `a sys-only reset leaves the gate stuck (bit 6)` |
 | `lane6-lock-tied` | lane 6's lock bit tied to 0 | `a lost end: lane 6 reads the gate stuck (A_TXARB_DIAG bit 6)` |
 | `lane6-abort-tied` | lane 6's abort bit tied to 0 | `a lost end: lane 6 latches its timeout (A_TXARB_DIAG bit 14)` |
+| `gate-reinit-unwired` | the gate is not told of the guard's reset level | `quarantine: lane 6 closed and reported at once after a sys-only reset (bits 6 and 14)` |
+| `class-a-gated-while-stuck` | class A is held while lane 6 reads the gate closed | `quarantine: no class A beat waits` |
 | `gptp-ctl-watchdog-runs-through-reset` | `gptp_ctl_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
 | `ctl-tx-watchdog-runs-through-reset` | `ctl_tx_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
 

@@ -177,12 +177,15 @@ is the control lane's frame FIFO: it sets when the FIFO drops a frame longer
 than its 256 beats (#1115), which its elaboration check makes unreachable.
 Lane 6 is the MAC's lower-frame gate (#1118). Its abort bit (bit 14) sets
 once when a lower frame has held the gate for its timeout without its end, a
-frame the MAC lost; its locked bit (bit 6) reads 1 while the gate stays
-closed past that timeout. The timer never opens the gate: gPTP and control
-wait until the frame's end or the next link-guard reset with the guard on, and
-class A is never gated. A lower frame the MAC's loopback (`milan_mac_loopback`)
-diverts never ends either, so it holds the gate the same way after loopback is
-cleared, until such a reset (LINK_CTRL[1] with LINK_CTRL[2] = 0). On the
+frame the MAC lost, and when a reset of the MAC's system side alone ends (the
+quarantine below); its locked bit (bit 6) reads 1 while the gate stays closed
+after either. The timer never opens the gate, and class A is never gated: only
+gPTP and control wait. A frame is lost without a reset when the MAC's loopback
+(`milan_mac_loopback`) diverts it. The gate cannot tell whose end it sees.
+After a lower frame is lost, the next frame end of any class opens it, and
+each lost frame leaves the count one high: every later lower frame holds the
+gate that many ends beyond its own, until a guard-on reset (LINK_CTRL[1] with
+LINK_CTRL[2] = 0). On the
 Arty's MII MAC the timeout, 10.94 ms, is past the 2^18 windows of `gptp_ctl`
 and `ctl_tx` (5.24 ms): when a lower frame waits refused at one of those merges
 for a whole window, its stall bit sets before lane 6's abort and together they
@@ -233,13 +236,13 @@ episode with the guard on does. It is closed through the guard's reset and,
 on the GMII/MII switch build, a flushed frame's discard; it counts nothing
 the crossing into the MAC takes in that crossing's own reset, which releases
 two clocks after the guard's, and opens on the clock after it. A reset of
-the system side alone (LINK_CTRL[1] with the guard disabled) keeps the
-count, so the frames still in the Ethernet side keep the gate until they
-end; the counted frames such a reset destroys never end, and afterwards the
-gate opens late, or stays closed with lane 6 set for the lower classes
-only, until a reset with the guard on (LINK_CTRL[2] = 0, then
-LINK_CTRL[1]). Its timer never opens it (lane 6 above). The bound counts that one frame, the
-gate's opening after it, and the class A still queued from earlier intervals,
+the system side alone (LINK_CTRL[1] with the guard disabled) proves nothing
+empty: the counted frames it destroyed never end, and the Ethernet side may
+send old frames again. So the gate goes into quarantine: from that reset's end
+it is closed for the lower classes, with bits 6 and 14 of lane 6 set, whatever
+ends the MAC reports, until a reset with the guard on (LINK_CTRL[2] = 0, then
+LINK_CTRL[1]). Its timer never opens it (lane 6 above). The bound counts that
+one lower frame, the gate's opening after it, and the class A still queued from earlier intervals,
 which is none at 1 Gb/s. A gPTP frame starts within 111 us at 1 Gb/s and
 2,097 us at 100 Mb/s, a control frame within 122 us and 2,345 us, while the
 peer sends at most one Pdelay_Req in 125 ms. Counting the MAC's whole buffer
@@ -263,14 +266,19 @@ an episode cut by LINK_CTRL[2]) and a gPTP frame was in flight at its start,
 `adp_tx_mux` stays locked: all transmit, class A included, waits up to 2^18
 clocks (5.2 ms) from the tear. Then one all-zero 60-octet frame leaves on the
 fixed-rate images (the boundary discards it on gmii_mii), and the gate counts
-it. gPTP stays held by the plane until the guard is on again. This is the
+it. gPTP stays held by the plane until the guard is on again, and after a
+manual reset with the guard off control waits too, behind the gate's
+quarantine, until a reset with the guard on. This is the
 one case in which a reset sends a zero frame into a live MAC; the fence
 leaves both grants to a watchdog (#1152). Also outside the gate's contract,
 and on the fixed-rate images only: a class A frame in flight across the
 release leaves as a headless suffix with a good FCS, since talkers are not
 held, and the gate counts it correctly. A control packer that resumes after
 5.2 ms of silence at `ctl_tx_mux` likewise has its suffix stored and sent
-whole as a headless frame with a good FCS (#1153).
+whole as a headless frame with a good FCS (#1153). So does, on the fixed-rate
+images, a control frame in flight across a whole guard-off or cut reset that
+is shorter than the frame (at most 190 beats); a completed episode cannot do
+that (#1153).
 
 The bounds against the requirements they serve. A gPTP frame queued behind the
 plane's other frames waits within the control figure, since G already counts

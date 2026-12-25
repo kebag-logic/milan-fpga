@@ -124,12 +124,16 @@ held. No gate on the gPTP plane's path to the MAC is the firmware's. Its one
 gate, the MAC's lower-frame gate (#1118), holds a gPTP or control frame only
 while the frame before it is still in the MAC: it is open out of reset and has
 no CSR or firmware enable. Its timer never opens it: a frame the MAC lost
-keeps gPTP and control waiting, reported at `A_TXARB_DIAG` lane 6, until the
-next link-guard reset with the guard on, which the fabric runs on a lost clock
-and firmware can request through `LINK_CTRL[1]` once `ETH_GUARD` is unlocked.
-With the guard disabled (`LINK_CTRL[2]`), `LINK_CTRL[1]` resets the MAC's
-system side alone, and the gate does not take that as an empty MAC
-(`KL_mac_tx_gate.sv`). Firmware performs this order:
+keeps gPTP and control waiting, reported at `A_TXARB_DIAG` lane 6. The gate
+cannot tell whose end it sees. After a lower frame is lost, the next frame end
+of any class opens it, and each lost frame leaves the count one high: every
+later lower frame holds the gate that many ends beyond its own, until a
+guard-on reset, which the fabric runs on a lost clock and firmware can request
+through `LINK_CTRL[1]` once `ETH_GUARD` is unlocked. With the guard disabled
+(`LINK_CTRL[2]`), `LINK_CTRL[1]` resets the MAC's system side alone: from its
+end the gate is closed for gPTP and control, with lane 6's abort and locked
+bits set, until a reset with the guard on (`KL_mac_tx_gate.sv`).
+Firmware performs this order:
 
 1. Keep both compatibility enable bits clear, leaving the shared AVDECC
    control plane disabled while the PHC and fabric gPTP plane remain active.
