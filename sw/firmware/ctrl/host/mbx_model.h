@@ -169,7 +169,6 @@ struct mbx_model {
 	uint64_t ctr_pending[MBX_N_IF];                 // bit b: COUNTERS_CHANGED pending bit b
 	uint64_t ctr_seen[MBX_N_IF];                    // posted in this holdoff epoch
 	uint16_t ctr_epoch_ms;
-	uint8_t tx_last_ch;
 	bool tx_paused;
 	bool evt_paused;
 	// harness view
