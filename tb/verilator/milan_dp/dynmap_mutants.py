@@ -54,26 +54,14 @@ tree, the plant the processor's own d3_mutants.py VOLATILE arms make, and the
 leg is rebuilt against the copy (PP_DIR). Each is caught by its own
 [VOLATILE] check.
 
-Nineteen more guard the [MAPREC] seam checks, which put one stimulus on one
-clock of the record engine before the engine moves out of milan_datapath.
-Four delete a reset term that matters only when a reset lands inside the map
-restore: the walk's edit and record requests, its hold of the edit face and
-the edit server's open transaction. The last two show only when the next
-boot runs no map restore to take the face again. A fifth makes a completed
-restore mark the output record dirty, so that it is rewritten with the same
-bytes. Two let the done of the input record's write drop a change on its
-clock: one that names the input record, and one that names the output
-record. Three move the restore's per-wait deadline: a byte taken on its
-clock no longer holds it off, or it fires a millisecond early or late. Eight
-change what the reboot controller and the backend read of the engine during
-the three failing writes: the tick, the alarm or the pend one clock late,
-the alarm and the pend one clock late together, the alarm dropped on every
-tick, the ticks stopped by the alarm, a millisecond restarted by a write
-error, and a failure that rolls the maps back. The last drops an output
-change on the clock the third failure gives the input record up.
+Forty-two more guard the [MAPREC] seam checks, which put one stimulus on
+one clock of the record engine before the engine moves out of
+milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
+each plants.
 
-A seam row is caught only when the leg fails EXACTLY the checks
-dynmap_seam_failures.py lists for it, each as often as listed, with the
+A seam row is caught only when the leg fails EXACTLY the checks its failure
+list holds (dynmap_seam_failures.py, or dynmap_seam_writer_failures.py for a
+row on the map writer's own clocks), each as often as listed, with the
 tally's failure count equal to the list's length: an extra failure, a
 missing one or a run with no tally refuses the row. So a seam row cannot
 pass on collateral damage. Two of its rows (fourth attempt, no alarm) are
@@ -150,7 +138,13 @@ LEGS = {
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure, scan  # noqa: E402
 import mutant_stage  # noqa: E402
-from dynmap_seam_failures import SEAM_COLLATERAL, SEAM_FAILURES, SEAM_TAGS  # noqa: E402
+from dynmap_seam_collateral import SEAM_COLLATERAL  # noqa: E402
+from dynmap_seam_failures import SEAM_FAILURES as SEAM_EARLIER_FAILURES, SEAM_TAGS  # noqa: E402
+from dynmap_seam_rows import SEAM_ROWS  # noqa: E402
+from dynmap_seam_writer_failures import SEAM_WRITER_FAILURES  # noqa: E402
+
+#: every seam row's exact failure list: the writer's rows beside the restore's and the older rows
+SEAM_FAILURES = {**SEAM_EARLIER_FAILURES, **SEAM_WRITER_FAILURES}
 
 #: at most two mutant elaborations at once, whatever --jobs says: a build is
 #: the larger share of a mutant's memory and of its CPU
@@ -229,37 +223,6 @@ ROUND1_ORDER = [
      "            amr_st_r   <= AS_ECNT;\n"
      "          end else if (amr_ok_r || (amr_step_r == 2'd1)) begin"),
 ]
-
-#: the seam checks: the restore's wait bound, and one-clock-late copies of
-#: what the reboot controller and the backend read of the engine
-SEAM_WAIT = "(32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P))"
-SEAM_LATE_REGS = ("  end : amr_ms_tick\n",
-                  "  end : amr_ms_tick\n"
-                  "  logic amr_tick_late_r, amr_alarm_late_r, amr_pend_late_r;\n"
-                  "  always_ff @(posedge axis_clk) begin\n"
-                  "    amr_tick_late_r  <= amr_tick_r;\n"
-                  "    amr_alarm_late_r <= amr_alarm_r;\n"
-                  "    amr_pend_late_r  <= |amr_dirty_r;\n"
-                  "  end\n")
-#: the two places a write's outcome updates the dirty bits, keeping every
-#: change of that clock but the record's own: the done of a write, and the
-#: third failure giving the record up; and the end of a completed restore
-SEAM_KEEP = "amr_dirty_r <= (amr_dirty_r | amr_set_w) & ~amr_rmask_w;"
-SEAM_DROP = "amr_dirty_r <= amr_dirty_r & ~amr_rmask_w;"
-SEAM_DONE = ("            if (!amr_taint_r && !amr_set_r_w)\n"
-             f"              {SEAM_KEEP}\n")
-SEAM_GIVE_UP = ("            if (!amr_set_r_w)\n"
-                f"              {SEAM_KEEP}\n"
-                "            amr_alarm_r <= 1'b1;\n")
-#: the boot that has nothing to restore, which never takes the edit face
-SEAM_NO_RESTORE = ("            amr_rs_hold_r <= 1'b0;\n"
-                   "            amr_st_r      <= AS_SVC;\n"
-                   "          end else if (pp_restore_done_w) begin\n")
-#: the engine's state machine, which the first-clock plant precedes with its register
-SEAM_FSM = "  always_ff @(posedge axis_clk or negedge axis_resetn) begin : amr_fsm\n"
-SEAM_RESTORED = ("              amr_own_r     <= 1'b0;\n"
-                 "              amr_rs_hold_r <= 1'b0;\n"
-                 "              amr_st_r      <= AS_SVC;\n")
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
 #  or a tuple of checks that must all fail)
@@ -515,94 +478,9 @@ MUTATIONS = [
      [("      for (int unsigned i = 0; i < N_CONTROL_P;    i++) ident_r[i]  <= 8'd0;\n", "")],
      "[VOLATILE] IDENTIFY reads 0 after the restore",
      "pp:aecp/KL_aecp_dyn_state.sv"),
-    # ---- the seam checks: one stimulus on one clock of the record engine
-    ("dynmap", "the walk's edit request survives a reset",
-     [("      amr_ed_req_r    <= 1'b0;\n", "")],
-     ("[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0",
-      "[MAPREC] reset inside the restore, the input record's ADD requested: PP_STAT fail 0")),
-    ("dynmap", "the walk's record request survives a reset",
-     [("      amr_req_r       <= 1'b0;\n", "")],
-     "[MAPREC] reset inside the restore, the output record's request, not yet granted: PP_STAT fail 0"),
-    ("dynmap", "the walk keeps the edit face across a reset",
-     [("      amr_own_r       <= 1'b0;\n", "")],
-     ("[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face",
-      "[MAPREC] reset inside the restore, then a boot with no map restore: a controller's REMOVE is SUCCESS")),
-    ("dynmap", "the edit server's open transaction survives a reset",
-     [("\n      amap_edit_txn_active_r <= 1'b0;\n", "\n")],
-     "[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input store"),
-    ("dynmap", "the done clears a record that a change names on its clock",
-     [("            if (!amr_taint_r && !amr_set_r_w)\n", "            if (!amr_taint_r)\n")],
-     "[MAPREC] edit at write completion: the window ends on the saved list after every try"),
-    ("dynmap", "a byte on the deadline's clock does not hold the deadline off",
-     [("  wire amr_expire_w = amr_waiting_w && !amr_prog_w\n", "  wire amr_expire_w = amr_waiting_w\n")],
-     "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings"),
-    ("dynmap", "the restore's wait expires a millisecond early",
-     [(SEAM_WAIT, SEAM_WAIT.replace(") > (", ") >= ("))],
-     "[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings"),
-    ("dynmap", "the restore's wait expires a millisecond late",
-     [(SEAM_WAIT, SEAM_WAIT.replace("AMR_RS_TMO_MS_P :", "AMR_RS_TMO_MS_P + 1 :"))],
-     "[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings"),
-    ("dynmap", "the reboot controller's tick is one clock late",
-     [SEAM_LATE_REGS, ("      .ms_tick_i       (amr_tick_r),", "      .ms_tick_i       (amr_tick_late_r),")],
-     "[MAPREC] failing writes, clock by clock: the reboot controller's tick is the writer's millisecond"),
-    ("dynmap", "the alarm reaches the backend one clock late",
-     [SEAM_LATE_REGS, ("      .amap_alarm_i      (amr_alarm_r),", "      .amap_alarm_i      (amr_alarm_late_r),")],
-     "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls"),
-    ("dynmap", "the pend reaches the backend one clock late",
-     [SEAM_LATE_REGS, ("      .amap_unflushed_i  (|amr_dirty_r),", "      .amap_unflushed_i  (amr_pend_late_r),")],
-     "[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls"),
-    ("dynmap", "a write error restarts the millisecond",
-     [("      amr_ms_r   <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) ? '0",
-       "      amr_ms_r   <= ((32'(amr_ms_r) == AMR_MS_CYC_P - 1) || mrec_err_w) ? '0")],
-     "[MAPREC] failing writes, clock by clock: one tick every millisecond to the end, never moved by a failure"),
-    ("dynmap", "a failed write rolls the maps back",
-     [("            amr_alarm_r <= 1'b1;\n", "            amr_alarm_r <= 1'b1;\n            amr_rb_r    <= 1'b1;\n")],
-     "[MAPREC] failing writes, clock by clock: the maps hold the REMOVE through the three failures"),
-    # ---- the seam checks, round 2: each caught by exactly its listed failures
-    ("dynmap", "the done drops another record's change on its clock",
-     [(SEAM_DONE, SEAM_DONE.replace(SEAM_KEEP, SEAM_DROP))],
-     "[MAPREC] edit at write completion, an output change: the window ends on both new lists"),
-    ("dynmap", "the give-up drops another record's change on its clock",
-     [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace(SEAM_KEEP, SEAM_DROP))],
-     "[MAPREC] a change on the give-up clock: the changed record holds its new list"),
-    ("dynmap", "a completed restore marks the output record dirty",
-     [(SEAM_RESTORED, SEAM_RESTORED + "              amr_dirty_r   <= amr_dirty_r | (AMR_NR_C'(1) << AMR_NI_C);\n")],
-     "[MAPREC] reset inside the restore, the input record's read, a burst in flight: no record is dirty"),
-    ("dynmap", "the alarm and the pend reach the backend one clock late together",
-     [SEAM_LATE_REGS, ("      .amap_unflushed_i  (|amr_dirty_r),", "      .amap_unflushed_i  (amr_pend_late_r),"),
-      ("      .amap_alarm_i      (amr_alarm_r),", "      .amap_alarm_i      (amr_alarm_late_r),")],
-     "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error"),
-    ("dynmap", "the alarm drops at every tick",
-     [("      .amap_alarm_i      (amr_alarm_r),", "      .amap_alarm_i      (amr_alarm_r && !amr_tick_r),")],
-     "[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error"),
-    ("dynmap", "the ticks stop once the alarm is up",
-     [("      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1);",
-       "      amr_tick_r <= (32'(amr_ms_r) == AMR_MS_CYC_P - 1) && !amr_alarm_r;")],
-     "[MAPREC] failing writes, clock by clock: one tick every millisecond to the end"),
-    # ---- the seam checks, round 3: the state each aimed edge leaves
-    ("dynmap", "the done keeps its record dirty on another record's change",
-     [(SEAM_DONE, SEAM_DONE.replace("!amr_set_r_w", "!(|amr_set_w)"))],
-     "[MAPREC] edit at write completion, an output change: every try writes the input record once"),
-    ("dynmap", "the give-up keeps its record dirty on another record's change",
-     [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace("!amr_set_r_w", "!(|amr_set_w)"))],
-     "[MAPREC] a change on the give-up clock: the aimed try writes the input record three times"),
-    ("dynmap", "a boot with nothing to restore takes the edit face for a clock",
-     [(SEAM_NO_RESTORE, SEAM_NO_RESTORE.replace("            amr_st_r ",
-                                                "            amr_own_r     <= pp_restore_done_w;\n"
-                                                "            amr_st_r ")),
-      ("        AS_SVC: begin\n", "        AS_SVC: begin\n          amr_own_r <= 1'b0;\n")],
-     "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face"),
-    ("dynmap", "the give-up drops a change that names its own record",
-     [(SEAM_GIVE_UP, SEAM_GIVE_UP.replace("if (!amr_set_r_w)", "if (1'b1)"))],
-     "[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four times"),
-    ("dynmap", "a reset gives the walk the edit face for its first clock",
-     [(SEAM_FSM, "  logic amr_first_r;   //! high from the reset to the first clock after it\n"
-                 "  always_ff @(posedge axis_clk or negedge axis_resetn)\n"
-                 "    if (!axis_resetn) amr_first_r <= 1'b1;\n"
-                 "    else              amr_first_r <= 1'b0;\n" + SEAM_FSM),
-      ("        AS_BOOT: begin\n", "        AS_BOOT: begin\n          amr_own_r <= amr_first_r;\n")],
-     "[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face"),
 ]
+#: the seam rows come last, so they keep their numbers (67 on)
+MUTATIONS += SEAM_ROWS
 
 
 def prepare(leg: str) -> str | None:
