@@ -1,3 +1,3 @@
-# the moved check wrapped in a new `ifdef SYNTHESIS, so it never runs in simulation
-status 2
-says stage 12:
+# the moved check wrapped in a new `ifdef SYNTHESIS: it differs only without SYNTHESIS
+status 0
+says PROVEN:

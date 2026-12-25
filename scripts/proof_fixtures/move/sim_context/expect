@@ -1,3 +1,3 @@
-# the parent keeps a conditional's synthesis line, now unconditional, and the child gets the rest; both drive t in simulation
+# the parent keeps a conditional's synthesis line, now unconditional, and the child gets the rest, so with SYNTHESIS the child's output t has no driver: the lint refuses
 status 2
-says stage 12: a line removed from the parent is not in the child
+says lint: the head's lint says a net lost its driver or its reader

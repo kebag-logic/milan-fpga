@@ -6,7 +6,7 @@ module p(input wire clk, input wire [3:0] a, input wire b, input wire k, output 
   c u_c(.clk(clk), .a(a), .r(r), .lk(lk_c));
   wire l;
   assign l = b ? l : ~l;
-  assign lk = l & k;
+  assign lk = (l & k) | lk_c;
   assign y = b ? r : (r ^ {4{lk}});
 endmodule
 `default_nettype wire

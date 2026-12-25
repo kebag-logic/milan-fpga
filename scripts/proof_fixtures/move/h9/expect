@@ -1,3 +1,3 @@
-# an immediate assume in the head's new lines is refused by the source rules; without them the solver still does not let it narrow the proof
+# an immediate assume in the head's parent, which could narrow the proof: sv-elab makes it a check cell, which the netlist checks refuse
 status 2
-says stage 12: a new line of the parent holds
+says t:$check

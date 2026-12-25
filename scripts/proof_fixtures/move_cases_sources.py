@@ -1,13 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Fixture cases of scripts/move_proof.sh decided before the solver: records, sources, inputs and shapes.
+"""Fixture cases of scripts/move_proof.sh about what the netlists are read from: records, sources, images, shapes.
 
-Records and module files (stages 1 and 2), the source rules (stage 12) that keep a move to plain logic,
-refusing the simulation-only code and vendor pragmas the solver cannot see, the other inputs a build reads
-(stage 4), and the shapes of the lint (stage 0b).
+The commits and the record, the reader and its one text rule (vendor pragmas), the lint, the images the gate
+binds, and the shapes. Several cases differ only where the claim does not reach (builds without SYNTHESIS, a
+check only a simulator runs); they are PROVEN, and their purpose says why.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from move_fixture_spec import (BOX, OK_BASE, OK_BASE_FILES, OK_CHILD, OK_HEAD, OK_MAP, REG_CHILD, WIRE, Case,
                                child, ok_head)
@@ -47,17 +49,18 @@ endmodule
 
 TWO_PARAMS = "  parameter int unsigned W,\n  parameter bit TDM_P"
 CASES.append(Case("pd", "a child parameter without a default and its override missing; the shape lint refuses",
-                  {"p.sv": PD_BASE}, {"p.sv": pd_head(".W(4)"), "c.sv": pd_child(TWO_PARAMS)}, (2, "stage 0b"), ""))
+                  {"p.sv": PD_BASE}, {"p.sv": pd_head(".W(4)"), "c.sv": pd_child(TWO_PARAMS)},
+                  (2, "lint: head: the shape fails the simulator's lint"), ""))
 CASES.append(Case("pd_ok", "the same child with every override given is proven",
                   {"p.sv": PD_BASE}, {"p.sv": pd_head(".W(4), .TDM_P(TDM_P)"), "c.sv": pd_child(TWO_PARAMS)},
                   (0, "PROVEN:"), ""))
-CASES.append(Case("pd_default", "a child parameter with a default is refused (stage 12)",
-                  {"p.sv": PD_BASE},
+CASES.append(Case("pd_default", "a child parameter with a default, and the parent passes the same value: the "
+                  "netlists are equal", {"p.sv": PD_BASE},
                   {"p.sv": pd_head(".W(4), .TDM_P(TDM_P)"), "c.sv": pd_child(TWO_PARAMS + " = 1'b0")},
-                  (2, "stage 12: a new line of the child holds '='"), ""))
-CASES.append(Case("pdsplit", "a parameter default written on its own line is refused too",
-                  {"p.sv": PD_BASE}, {"p.sv": pd_head(".W(4)"), "c.sv": pd_child(TWO_PARAMS + "\n      = 1'b0")},
-                  (2, "stage 12: a new line of the child holds '='"), ""))
+                  (0, "PROVEN:"), ""))
+CASES.append(Case("pdsplit", "the default, written on its own line, left to apply: every row elaborates the real "
+                  "shape, so the default is what the solver compares", {"p.sv": PD_BASE},
+                  {"p.sv": pd_head(".W(4)"), "c.sv": pd_child(TWO_PARAMS + "\n      = 1'b0")}, (0, "PROVEN:"), ""))
 
 # ---- module files, records, ports ------------------------------------------------------------------
 
@@ -68,12 +71,12 @@ BOX_AGAIN = """module box(input wire clk, input wire [3:0] i, output wire [3:0] 
   not n3 (o[3], i[3]);
 endmodule
 """
-CASES.append(Case("wdir", "two untouched files define the same module; the split refuses a module defined twice",
+CASES.append(Case("wdir", "two untouched files define the same module: the reader refuses",
                   OK_BASE_FILES | {"box2.sv": BOX_AGAIN}, ok_head() | {"box2.sv": BOX_AGAIN},
-                  (2, "stage 2: base: module box is defined twice"), OK_MAP))
-CASES.append(Case("second_module", "the child's file also defines a second module; the source rules refuse it",
-                  OK_BASE_FILES, ok_head(kid=OK_CHILD.replace(WIRE, BOX_AGAIN + WIRE)),
-                  (2, "stage 12: the child's file must declare one module"), OK_MAP))
+                  (2, "elaboration: base:"), OK_MAP))
+CASES.append(Case("second_module", "the child's file also defines a module the base defines elsewhere: the reader "
+                  "refuses", OK_BASE_FILES, ok_head(kid=OK_CHILD.replace(WIRE, BOX_AGAIN + WIRE)),
+                  (2, "elaboration: head:"), OK_MAP))
 
 BOXW = """module boxw #(parameter int W = 4) (input wire clk, input wire [W-1:0] i, output reg [W-1:0] o);
   always @(posedge clk) o <= i + 1'b1;
@@ -99,37 +102,37 @@ STUB_CHILD = child("""module c #(
   boxw #(.W(W_C)) u_box(.clk(clk), .i(a), .o(z));
 endmodule
 """)
-CASES.append(Case("stub", "an untouched instance moves into the child with another parameter value; its black box "
-                  "differs", {"boxw.sv": BOXW, "p.sv": STUB_BASE},
-                  {"boxw.sv": BOXW, "p.sv": STUB_HEAD, "c.sv": STUB_CHILD}, (2, "stage 7"), "u_box  u_c.u_box\n"))
+CASES.append(Case("stub", "an untouched instance moves into the child one bit wider; the port reads the low four "
+                  "bits, which are equal", {"boxw.sv": BOXW, "p.sv": STUB_BASE},
+                  {"boxw.sv": BOXW, "p.sv": STUB_HEAD, "c.sv": STUB_CHILD}, (0, "PROVEN:"), "u_box  u_c.u_box\n"))
 
 CASES.append(Case("wrong_instance", "--instance names an untouched instance, not the child's", OK_BASE_FILES,
-                  ok_head(), (2, "stage 3b scope"), "r  u_box.r\n", args="--instance u_box"))
+                  ok_head(), (2, "identity: head: the instances the head adds"), "r  u_box.r\n",
+                  args="--instance u_box"))
 CASES.append(Case("two_sources", "the head's record adds a second new source", OK_BASE_FILES,
                   ok_head() | {"extra.sv": "module extra(input wire a);\nendmodule\n"},
-                  (2, "stage 1: the head's record must add exactly one source"), OK_MAP))
+                  (2, "record: the head's record must add exactly one source"), OK_MAP))
 CASES.append(Case("two_changed", "two existing sources change", OK_BASE_FILES,
                   ok_head() | {"box.sv": BOX.replace("4'd1", "4'd2")},
-                  (2, "stage 1: exactly one source must change"), OK_MAP))
+                  (2, "record: a move modifies the parent's file, adds the child's"), OK_MAP))
 
-# ---- the source rules ------------------------------------------------------------------------------
+# ---- what the lint and the reader decide -----------------------------------------------------------
 
-CASES.append(Case("parent_hunks", "the parent gains lines in two places", OK_BASE_FILES,
-                  ok_head(OK_HEAD.replace("  assign y = s;\n", "  assign y = s;\n  wire spare;\n")),
-                  (2, "stage 12: the parent's added lines must sit in one hunk"), OK_MAP))
-CASES.append(Case("attribute", "a new line carries an attribute", OK_BASE_FILES,
-                  ok_head(OK_HEAD.replace("  c u_c(", "  (* keep *) c u_c(")),
-                  (2, "stage 12: a new line of the parent holds an attribute"), OK_MAP))
-CASES.append(Case("nettype", "the child does not start with `default_nettype none", OK_BASE_FILES,
-                  ok_head(kid=OK_CHILD.removeprefix("`default_nettype none\n")),
-                  (2, "stage 12: the child's first line"), OK_MAP))
-CASES.append(Case("removed_changed", "a removed line reaches the child changed", OK_BASE_FILES,
-                  ok_head(kid=OK_CHILD.replace("r <= a ^ b;", "r <= a ^  b;")),
-                  (2, "stage 12: a line removed from the parent is not in the child"), OK_MAP))
+CASES.append(Case("parent_hunks", "the parent gains a wire nothing drives or reads: the lint refuses the new warning",
+                  OK_BASE_FILES, ok_head(OK_HEAD.replace("  assign y = s;\n", "  assign y = s;\n  wire spare;\n")),
+                  (2, "lint: the head's lint says a net lost its driver or its reader"), OK_MAP))
+CASES.append(Case("attribute", "a keep attribute on the new instance line, which cannot change what the circuit "
+                  "computes", OK_BASE_FILES, ok_head(OK_HEAD.replace("  c u_c(", "  (* keep *) c u_c(")),
+                  (0, "PROVEN:"), OK_MAP))
+CASES.append(Case("nettype", "the child does not start with `default_nettype none; the reader carries the directive "
+                  "across files as Vivado does, and the netlists are equal", OK_BASE_FILES,
+                  ok_head(kid=OK_CHILD.removeprefix("`default_nettype none\n")), (0, "PROVEN:"), OK_MAP))
+CASES.append(Case("removed_changed", "a moved line reaches the child with other white space", OK_BASE_FILES,
+                  ok_head(kid=OK_CHILD.replace("r <= a ^ b;", "r <= a ^  b;")), (0, "PROVEN:"), OK_MAP))
 
-# Simulation-only code. The solver reads the synthesis view only, so a move is proven only when the region
-# holds none: no directive, no conditional around a moved line, no system task, nothing a simulator alone
-# runs. Each case below is refused at stage 12; the first is the plain move of a check, verbatim.
+# Simulation-only code. PROVEN is a claim about builds with SYNTHESIS defined, and never about a check or a
+# print a simulator runs, so each case below that differs only there is PROVEN; the cases that change the
+# synthesis view, or leave a print or a check in it, are not.
 CHECK = """`ifndef SYNTHESIS
   always @(posedge clk) if (r == 4'd15) $fatal(1, "r wrapped");
 `endif
@@ -138,28 +141,31 @@ SUM = "  assign s = r + 4'd3;\n"
 SIM_BASE = OK_BASE.replace(SUM, SUM + CHECK)
 SIM_CHILD = OK_CHILD.replace(SUM, SUM + CHECK)
 SIM_BASE_FILES = OK_BASE_FILES | {"p.sv": SIM_BASE}
-CASES.append(Case("sim_moved", "a simulation-only check moved verbatim with the logic: the solver cannot see it, so "
-                  "it is refused", SIM_BASE_FILES, ok_head(kid=SIM_CHILD),
-                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
+CASES.append(Case("sim_moved", "a simulation-only check moved verbatim with the logic: it differs in no build with "
+                  "SYNTHESIS", SIM_BASE_FILES, ok_head(kid=SIM_CHILD),
+                  (0, "PROVEN:"), OK_MAP))
 CASES.append(Case("sim_commented", "the moved check kept verbatim inside a new block comment, so it never runs in "
-                  "simulation", SIM_BASE_FILES, ok_head(kid=SIM_CHILD.replace(CHECK, "/*\n" + CHECK + "*/\n")),
-                  (2, "stage 12:"), OK_MAP))
-CASES.append(Case("sim_ifdef", "the moved check wrapped in a new `ifdef SYNTHESIS, so it never runs in simulation",
+                  "simulation: it differs only without SYNTHESIS", SIM_BASE_FILES,
+                  ok_head(kid=SIM_CHILD.replace(CHECK, "/*\n" + CHECK + "*/\n")),
+                  (0, "PROVEN:"), OK_MAP))
+CASES.append(Case("sim_ifdef", "the moved check wrapped in a new `ifdef SYNTHESIS: it differs only without SYNTHESIS",
                   SIM_BASE_FILES, ok_head(kid=SIM_CHILD.replace(CHECK, "`ifdef SYNTHESIS\n" + CHECK + "`endif\n")),
-                  (2, "stage 12:"), OK_MAP))
-CASES.append(Case("sim_genoff", "the moved check inside a new generate branch that is never on",
+                  (0, "PROVEN:"), OK_MAP))
+CASES.append(Case("sim_genoff", "the moved check inside a new generate branch that is never on: it differs only "
+                  "without SYNTHESIS",
                   SIM_BASE_FILES,
                   ok_head(kid=SIM_CHILD.replace(CHECK, "  if (1'b0) begin : g_off\n" + CHECK + "  end\n")),
-                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
+                  (0, "PROVEN:"), OK_MAP))
 SIM_ONLY_BOX = "`ifdef SYNTHESIS\n" + SUM + "`else\n  box u_sim(.clk(clk), .i(r), .o(s));\n`endif\n"
 CASES.append(Case("sim_behaviour", "in the child the moved sum is synthesis-only and another circuit drives it in "
-                  "simulation", OK_BASE_FILES, ok_head(kid=OK_CHILD.replace(SUM, SIM_ONLY_BOX)),
-                  (2, "stage 12:"), OK_MAP))
+                  "simulation: outside the claim", OK_BASE_FILES, ok_head(kid=OK_CHILD.replace(SUM, SIM_ONLY_BOX)),
+                  (0, "PROVEN:"), OK_MAP))
 INSTANCE = "  c u_c(.clk(clk), .rst_n(rst_n), .a(a), .b(b), .s(s));\n"
 SIM_ONLY_INSTANCE = "`ifdef SYNTHESIS\n" + INSTANCE + "`else\n  box u_sim(.clk(clk), .i(a), .o(s));\n`endif\n"
 CASES.append(Case("sim_parent", "in the parent the instance is synthesis-only and another circuit drives its output "
-                  "in simulation", OK_BASE_FILES, ok_head(OK_HEAD.replace(INSTANCE, SIM_ONLY_INSTANCE)),
-                  (2, "stage 12: a new line of the parent sits inside a conditional"), OK_MAP))
+                  "in simulation: outside the claim", OK_BASE_FILES,
+                  ok_head(OK_HEAD.replace(INSTANCE, SIM_ONLY_INSTANCE)),
+                  (0, "PROVEN:"), OK_MAP))
 
 # The moved check reads a value only simulation uses, which the head ties off through a new port or
 # parameter: no new line holds a directive or a system task, and the solver cannot see either value.
@@ -172,9 +178,10 @@ CHK_BASE = OK_BASE.replace(PORTS, "input wire chk,\n         " + PORTS).replace(
 CHK_HEAD = OK_HEAD.replace(PORTS, "input wire chk,\n         " + PORTS).replace(".b(b),", ".b(b), .chk(1'b0),")
 CHK_CHILD = OK_CHILD.replace("  input  wire [3:0] b,\n", "  input  wire [3:0] b,\n  input  wire       chk,\n") \
     .replace(SUM, SUM + PORT_CHECK)
-CASES.append(Case("sim_port", "the moved check reads a top input, which the head ties to 0 through a new child port",
+CASES.append(Case("sim_port", "the moved check reads a top input, which the head ties to 0 through a new child port: "
+                  "only a simulator runs the check",
                   OK_BASE_FILES | {"p.sv": CHK_BASE}, ok_head(CHK_HEAD, CHK_CHILD),
-                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
+                  (0, "PROVEN:"), OK_MAP))
 LIMIT_CHECK = PORT_CHECK.replace("chk && r == 4'd15", "r > LIMIT")
 LIMIT_BASE = OK_BASE.replace("  logic [3:0] r;\n", "  localparam logic [3:0] LIMIT = 4'd15;\n  logic [3:0] r;\n") \
     .replace(SUM, SUM + LIMIT_CHECK)
@@ -183,14 +190,15 @@ LIMIT_HEAD = OK_HEAD.replace("  logic [3:0] s;\n", "  localparam logic [3:0] LIM
 LIMIT_CHILD = OK_CHILD.replace("module c(\n", "module c #(\n  parameter logic [3:0] LIMIT\n) (\n") \
     .replace(SUM, SUM + LIMIT_CHECK)
 CASES.append(Case("sim_param", "the moved check compares with a parent constant, which the head passes changed "
-                  "through a new child parameter", OK_BASE_FILES | {"p.sv": LIMIT_BASE},
-                  ok_head(LIMIT_HEAD, LIMIT_CHILD), (2, "stage 12: a moved line sits inside a conditional"),
-                  OK_MAP))
+                  "through a new child parameter: only a simulator runs the check",
+                  OK_BASE_FILES | {"p.sv": LIMIT_BASE},
+                  ok_head(LIMIT_HEAD, LIMIT_CHILD), (0, "PROVEN:"), OK_MAP))
 PRINT = "  always @(posedge clk) if (r == 4'd15) $display(\"r wrapped\");\n"
-CASES.append(Case("sim_print", "a moved print outside any conditional: a system task only a simulator runs",
+CASES.append(Case("sim_print", "a moved print outside any conditional: a print cell in the netlist, which the checks "
+                  "refuse",
                   OK_BASE_FILES | {"p.sv": OK_BASE.replace(SUM, SUM + PRINT)},
                   ok_head(kid=OK_CHILD.replace(SUM, SUM + PRINT)),
-                  (2, "stage 12: a moved line holds a system task or function: $display"), OK_MAP))
+                  (2, "t:$print"), OK_MAP))
 
 # The parent keeps the synthesis branch of a conditional and the child gets its simulation branch:
 # no new line holds a directive, but an unchanged line of the parent left its conditional.
@@ -237,27 +245,27 @@ CTX_CHILD = child("""module c(
 endmodule
 """)
 CASES.append(Case("sim_context", "the parent keeps a conditional's synthesis line, now unconditional, and the child "
-                  "gets the rest; both drive t in simulation", {"box.sv": BOX, "p.sv": CTX_BASE},
-                  {"box.sv": BOX, "p.sv": CTX_HEAD, "c.sv": CTX_CHILD},
-                  (2, "stage 12: a line removed from the parent is not in the child"), OK_MAP))
+                  "gets the rest, so with SYNTHESIS the child's output t has no driver: the lint refuses",
+                  {"box.sv": BOX, "p.sv": CTX_BASE}, {"box.sv": BOX, "p.sv": CTX_HEAD, "c.sv": CTX_CHILD},
+                  (2, "lint: the head's lint says a net lost its driver or its reader"), OK_MAP))
 
 # A plain line moved out of a conditional the parent keeps: in the head it is live in simulation too.
 FROM_BASE = OK_BASE.replace(SUM, "`ifdef SYNTHESIS\n" + SUM + "`endif\n")
 FROM_HEAD = OK_HEAD.replace("  logic [3:0] s;\n", "  logic [3:0] s;\n`ifdef SYNTHESIS\n`endif\n")
 CASES.append(Case("moved_from_conditional", "a plain line moves out of an `ifdef SYNTHESIS that stays in the parent, "
-                  "so only the head drives s in simulation", OK_BASE_FILES | {"p.sv": FROM_BASE},
-                  ok_head(FROM_HEAD), (2, "stage 12: a line removed from the parent is not in the child"), OK_MAP))
-CASES.append(Case("new_generate", "the moved sum inside a new generate branch that is always on: a new line may "
-                  "declare, connect and instantiate, never open a block", OK_BASE_FILES,
+                  "so only the head drives s in simulation: outside the claim", OK_BASE_FILES | {"p.sv": FROM_BASE},
+                  ok_head(FROM_HEAD), (0, "PROVEN:"), OK_MAP))
+CASES.append(Case("new_generate", "the moved sum inside a new generate branch that is always on: the same netlist",
+                  OK_BASE_FILES,
                   ok_head(kid=OK_CHILD.replace(SUM, "  if (1'b1) begin : g_on\n" + SUM + "  end\n")),
-                  (2, "stage 12: a new line of the child holds a procedural or generate word"), OK_MAP))
+                  (0, "PROVEN:"), OK_MAP))
 
 TRACE = "`ifdef KL_TRACE\n  always @(posedge clk) $display(\"r=%0d\", r);\n`endif\n"
-CASES.append(Case("moved_macro", "a moved conditional tests a macro other than SYNTHESIS, whose state at the "
-                  "child's place in the source order no text rule can check",
+CASES.append(Case("moved_macro", "a moved print under a macro no build defines: not in the netlist, and prints are "
+                  "never claimed",
                   OK_BASE_FILES | {"p.sv": OK_BASE.replace(SUM, SUM + TRACE)},
                   ok_head(kid=OK_CHILD.replace(SUM, SUM + TRACE)),
-                  (2, "stage 12: a moved line sits inside a conditional"), OK_MAP))
+                  (0, "PROVEN:"), OK_MAP))
 
 # The parent's headers: the same on both sides, each closing what it opens. Here one opens an `ifdef
 # SYNTHESIS before the moved lines and another closes it after them, so they are synthesis-only in the
@@ -268,12 +276,14 @@ SPAN_BASE = OK_BASE.replace(DECLARE_S, DECLARE_S + "`include \"open.svh\"\n") \
 SPAN_HEAD = OK_HEAD.replace(DECLARE_S, DECLARE_S + "`include \"open.svh\"\n`include \"close.svh\"\n")
 SPAN_FILES = {"open.svh": "`ifdef SYNTHESIS\n", "close.svh": "`endif\n"}
 SPAN_RECORD = {"base/record.extra": "incdir=@ROOT@/rtl\n", "head/record.extra": "incdir=@ROOT@/rtl\n"}
-CASES.append(Case("header_spans", "a conditional opened by one header the parent includes and closed by another, "
-                  "around the moved lines", OK_BASE_FILES | SPAN_FILES | {"p.sv": SPAN_BASE},
-                  ok_head(SPAN_HEAD) | SPAN_FILES, (2, "which the parent includes, must close all it opens"), OK_MAP,
+CASES.append(Case("header_spans", "an `ifdef SYNTHESIS opened by one header the parent includes and closed by "
+                  "another, around the moved lines: they differ only without SYNTHESIS",
+                  OK_BASE_FILES | SPAN_FILES | {"p.sv": SPAN_BASE},
+                  ok_head(SPAN_HEAD) | SPAN_FILES, (0, "PROVEN:"), OK_MAP,
                   extra=SPAN_RECORD))
 
-# Vendor pragmas: a vendor tool that reads the SystemVerilog obeys them, and sv2v drops every comment.
+# Vendor pragmas: a vendor tool that reads the SystemVerilog obeys them, and the proof's readers do not. The
+# one text rule refuses the strings in every changed file; an unpaired pair is the reader's own error.
 ALWAYS = "  always_ff @(posedge clk or negedge rst_n)\n    if (!rst_n) r <= '0; else r <= a ^ b;\n"
 
 
@@ -286,30 +296,31 @@ CASES.append(Case("pragma_off", "new child lines put the moved register between 
                   "so the bitstream flow would build the head without it", OK_BASE_FILES,
                   ok_head(kid=OK_CHILD.replace(ALWAYS, hidden("synopsys translate_off", "synopsys translate_on",
                                                               ALWAYS))),
-                  (2, "holds a translate pragma"), OK_MAP))
+                  (2, "holds 'translate_'"), OK_MAP))
 CASES.append(Case("pragma_synthesis", "the same with Vivado's own spelling, synthesis translate_off", OK_BASE_FILES,
                   ok_head(kid=OK_CHILD.replace(ALWAYS, hidden("synthesis translate_off", "synthesis translate_on",
                                                               ALWAYS))),
-                  (2, "holds a translate pragma"), OK_MAP))
+                  (2, "holds 'translate_'"), OK_MAP))
 HIDDEN_SUM = hidden("synopsys translate_off", "synopsys translate_on", SUM)
 UNHIDDEN_SUM = hidden("synopsys translate_off", "synopsys translate_on",
                       "  // synopsys translate_on\n" + SUM + "  // synopsys translate_off\n")
 CASES.append(Case("pragma_moved", "the base hides the sum between a pragma pair; the child moves the pair verbatim "
                   "and adds a closing and an opening line inside it, so the sum is no longer hidden",
                   OK_BASE_FILES | {"p.sv": OK_BASE.replace(SUM, HIDDEN_SUM)},
-                  ok_head(kid=OK_CHILD.replace(SUM, UNHIDDEN_SUM)), (2, "holds a translate pragma"), OK_MAP))
+                  ok_head(kid=OK_CHILD.replace(SUM, UNHIDDEN_SUM)), (2, "holds 'translate_'"), OK_MAP))
 # A translate_off left open at the end of one untouched file and closed at the start of another sorted
 # after the child's: the switch runs across files in a vendor tool, so in the head it hides the child too.
 ACROSS = {"box.sv": BOX + "// synopsys translate_off\n",
           "d.sv": "// synopsys translate_on\nmodule d(input wire a);\nendmodule\n"}
 CASES.append(Case("pragma_across", "an untouched file ends in translate_off and a later one starts with translate_on; "
-                  "in the head the child's file sorts between them", OK_BASE_FILES | ACROSS, ok_head() | ACROSS,
-                  (2, "holds a translate pragma"), OK_MAP))
-CASES.append(Case("pragma_comment", "the new instance line ends in a synthesis pragma comment", OK_BASE_FILES,
+                  "the reader refuses the unpaired directive", OK_BASE_FILES | ACROSS, ok_head() | ACROSS,
+                  (2, "elaboration: base:"), OK_MAP))
+CASES.append(Case("pragma_comment", "the new instance line ends in a synthesis comment that holds none of the four "
+                  "strings and cannot change what the circuit computes", OK_BASE_FILES,
                   ok_head(OK_HEAD.replace(INSTANCE, INSTANCE.replace(";\n", ";  // synthesis syn_noprune\n"))),
-                  (2, "holds a vendor pragma"), OK_MAP))
+                  (0, "PROVEN:"), OK_MAP))
 
-# ---- other inputs ----------------------------------------------------------------------------------
+# ---- images ----------------------------------------------------------------------------------------
 
 ROMBOX = """module rombox(input wire [3:0] i, output wire [3:0] o);
   reg [3:0] t [0:0];
@@ -331,57 +342,64 @@ ROM_HEAD = """module p(input wire clk, input wire [3:0] a, output wire [3:0] y, 
   assign y = r;
 endmodule
 """
+# The fixture gate writes an image a line "// image NAME TEXT" of rtl/p.sv names, as a generator that reads
+# the RTL would: so the head's parent, the one file a move may change, changes the head's image.
+NEW_IMAGE = "// image rom.hex 2\n"
 
 
-def rom_case(name: str, purpose: str, rom_path: str, images: tuple[str, str], expect: tuple[int, str]) -> Case:
-    """A move beside an untouched module that reads the given path, with the base's and head's images."""
+def rom_case(name: str, purpose: str, rom_path: str, head_image_line: str, expect: tuple[int, str]) -> Case:
+    """A move beside an untouched module that reads the given path; the head's parent may change the image."""
     rombox = ROMBOX.replace('"rom.hex"', f'"{rom_path}"')
     return Case(name, purpose, {"rombox.sv": rombox, "p.sv": ROM_BASE},
-                {"rombox.sv": rombox, "p.sv": ROM_HEAD, "c.sv": REG_CHILD}, expect, "",
-                extra={"base/roms/rom.hex": images[0], "head/roms/rom.hex": images[1]})
+                {"rombox.sv": rombox, "p.sv": head_image_line + ROM_HEAD, "c.sv": REG_CHILD}, expect, "",
+                extra={"base/roms/rom.hex": "1\n", "head/roms/rom.hex": "1\n"})
 
 
-CASES.append(rom_case("rom_differs", "an untouched module reads a ROM image the head's gate generates differently; "
-                      "the solver never sees it, the input compare does", "rom.hex", ("1\n", "2\n"),
-                      (2, "stage 4: head: rom.hex differs")))
-CASES.append(rom_case("rom_alias", "the same changed image read through a path that starts in the module "
-                      "directory, modules/../rom.hex: every path is resolved before it is compared",
-                      "modules/../rom.hex", ("1\n", "2\n"), (2, "stage 4: head: rom.hex differs")))
-CASES.append(rom_case("rom_same", "the same move with the same image is proven", "rom.hex", ("1\n", "1\n"),
-                      (0, "PROVEN:")))
-CASES.append(rom_case("rom_outside", "an input read from outside the checkout is refused", "/dev/null",
-                      ("1\n", "1\n"), (2, "outside its checkout")))
+CASES.append(rom_case("rom_differs", "an untouched module reads a ROM image the head's gate writes differently: the "
+                      "instance's netlist changes, so it is flattened, and the memory with contents is refused",
+                      "rom.hex", NEW_IMAGE, (2, "t:$meminit")))
+CASES.append(rom_case("rom_same", "the same move with the same image is proven", "rom.hex", "", (0, "PROVEN:")))
+CASES.append(rom_case("rom_outside", "an image read from outside the checkout lands in the netlist like any other, "
+                      "where identity compares it", "/dev/null", "", (0, "PROVEN:")))
 
-# The images the gate stages, by roms.list (see gate.sh), so no file in the tree has a strange name or is a link.
-# Yosys lists a space in a name as "\ ": split at every space, "rom word.hex" would be the two zero images
-# "rom\" and "word.hex", which both sides hold, and the changed image would never be compared.
-SPACE_ROMS = "copy image.hex rom word.hex\ncopy zero.hex rom\\\ncopy zero.hex word.hex\n"
-CASES.append(Case("rom_space", "an untouched module reads a changed image whose name holds a space; two zero "
-                  "images named like its halves sit beside it on both sides",
-                  {"rombox.sv": ROMBOX.replace('"rom.hex"', '"rom word.hex"'), "p.sv": ROM_BASE},
-                  {"rombox.sv": ROMBOX.replace('"rom.hex"', '"rom word.hex"'), "p.sv": ROM_HEAD, "c.sv": REG_CHILD},
-                  (2, "stage 4: base: Yosys lists a file name with an escaped character"), "",
-                  extra={f"{side}/roms/{name}": text for side, image in (("base", "1\n"), ("head", "2\n"))
-                         for name, text in (("image.hex", image), ("zero.hex", "0\n"))}
-                  | {"base/roms.list": SPACE_ROMS, "head/roms.list": SPACE_ROMS}))
-
-# Two names linked to two images, the links swapped in the head: the set of files read is the same.
-ROMBOX2 = """module rombox(input wire [3:0] i, output wire [3:0] o);
-  reg [3:0] t [0:0];
-  reg [3:0] u [0:0];
-  initial $readmemh("a.hex", t);
-  initial $readmemh("b.hex", u);
-  assign o = i ^ t[0] ^ (u[0] << 1);
+# A difference two levels down: the image read by the rombox inside an untouched outer instance. Identity
+# compares what Yosys writes for the outer instance with everything below it, so the change unmatches it.
+OUTER = """module outer(input wire [3:0] i, output wire [3:0] o);
+  rombox u_in(.i(i), .o(o));
 endmodule
 """
-LINK_IMAGES = "copy left.hex left.hex\ncopy right.hex right.hex\n"
-LINK_EXTRA = {f"{side}/roms/{name}": text for side in ("base", "head")
-              for name, text in (("left.hex", "1\n"), ("right.hex", "2\n"))}
-CASES.append(Case("rom_links", "an untouched module reads two images through links that the head swaps",
-                  {"rombox.sv": ROMBOX2, "p.sv": ROM_BASE}, {"rombox.sv": ROMBOX2, "p.sv": ROM_HEAD, "c.sv": REG_CHILD},
-                  (2, "stage 4: base read a.hex through a symbolic link"), "",
-                  extra=LINK_EXTRA | {"base/roms.list": LINK_IMAGES + "link left.hex a.hex\nlink right.hex b.hex\n",
-                                      "head/roms.list": LINK_IMAGES + "link right.hex a.hex\nlink left.hex b.hex\n"}))
+CASES.append(Case("identity_deep", "the head's gate changes the image of a module two levels below an untouched "
+                  "instance: its netlist with everything below it differs, so it is flattened and refused",
+                  {"rombox.sv": ROMBOX, "outer.sv": OUTER, "p.sv": ROM_BASE.replace("rombox u_rom", "outer u_rom")},
+                  {"rombox.sv": ROMBOX, "outer.sv": OUTER, "c.sv": REG_CHILD,
+                   "p.sv": NEW_IMAGE + ROM_HEAD.replace("rombox u_rom", "outer u_rom")},
+                  (2, "t:$meminit"), "", extra={"base/roms/rom.hex": "1\n", "head/roms/rom.hex": "1\n"}))
+
+# The images the gate binds on the top, by images.bind: each must be a plain file with contents, and no two
+# may read the same contents, or a swap of the two parameters could not be seen.
+IMAGE_PARENT = 'module p #(parameter A_HEX = "a.hex", parameter B_HEX = "b.hex")'
+BIND = "p A_HEX a.hex\np B_HEX b.hex\n"
+
+
+def image_case(name: str, purpose: str, roms_list: str, expect: tuple[int, str]) -> Case:
+    """The correct move with two image parameters on the top, the images staged by roms_list."""
+    base = OK_BASE.replace("module p(", IMAGE_PARENT + " (")
+    head = OK_HEAD.replace("module p(", IMAGE_PARENT + " (")
+    extra = {f"{side}/{path}": text for side in ("base", "head")
+             for path, text in (("roms/one.hex", "1\n"), ("roms/two.hex", "2\n"), ("roms/images.bind", BIND),
+                                ("roms.list", roms_list))}
+    return Case(name, purpose, OK_BASE_FILES | {"p.sv": base}, ok_head(head), expect, OK_MAP, extra=extra)
+
+
+STAGE_BIND = "copy images.bind images.bind\n"
+CASES.append(image_case("images_ok", "two bound images with different contents are proven",
+                        STAGE_BIND + "copy one.hex a.hex\ncopy two.hex b.hex\n", (0, "PROVEN:")))
+CASES.append(image_case("images_twins", "two bound images with the same contents, so a swap could not be seen",
+                        STAGE_BIND + "copy one.hex a.hex\ncopy one.hex b.hex\n",
+                        (2, "two image parameters of p read the same contents")))
+CASES.append(image_case("images_link", "a bound image that is a symbolic link",
+                        STAGE_BIND + "copy one.hex a.hex\nlink a.hex b.hex\n",
+                        (2, "images: the image b.hex of B_HEX is missing, empty or a link")))
 
 # ---- shapes ----------------------------------------------------------------------------------------
 
@@ -424,18 +442,24 @@ SHAPE_HEAD_FILES = {"p.sv": SHAPE_HEAD, "c.sv": SHAPE_CHILD}
 for name, args, expect, purpose in (
         ("shape_default", "--header one", (0, "PROVEN:"), "the record's own header at the default parameters"),
         ("shape_real", "--header eight --param N_P=8", (0, "PROVEN:"), "a second header with its own parameter"),
-        ("shape_mismatch", "--header one --param N_P=8", (2, "stage 0b"),
-         "a header and a parameter that no build pairs; the design's own guard, made fatal by the lint"),
-        ("shape_header_only", "--header eight", (2, "stage 0b"), "the second header at the default parameters"),
+        ("shape_mismatch", "--header one --param N_P=8", (2, "lint: base: the shape fails the simulator's lint"),
+         "a header and a parameter that no build pairs; the design's own guard, an error in the lint"),
+        ("shape_header_only", "--header eight", (2, "lint: base: the shape fails the simulator's lint"),
+         "the second header at the default parameters"),
         ("param_twice", "--header eight --param N_P=8 --param N_P=8", (2, "--param N_P is given twice"),
          "a parameter given twice: the verdict line must name the shape that was proven")):
     CASES.append(Case(name, purpose, SHAPE_BASE_FILES, SHAPE_HEAD_FILES, expect, "", args=args, extra=SHAPE_EXTRA))
 
-CASES.append(Case("record_header", "the head's record selects another header directory than the base's; a header "
+# The head's gate, which a move may modify, selects the header directory eight where the base's selects one.
+GATE_SCRIPT = (Path(__file__).resolve().parent / "move" / "gate.sh").read_text()
+RECORD_LINE = 'sed "s#@ROOT@#$root#g" "$root/record.extra"'
+assert RECORD_LINE in GATE_SCRIPT, "gate.sh no longer prints record.extra as this case expects"
+CASES.append(Case("record_header", "the head's gate selects another header directory than the base's; a header "
                   "option must not hide that, because the records are compared before any header is put in",
                   SHAPE_BASE_FILES, SHAPE_HEAD_FILES,
-                  (2, "stage 1: the head's record has other include directories"), "", args="--header one",
-                  extra=SHAPE_EXTRA | {"head/record.extra": "incdir=@ROOT@/configs/generated/eight\n"}))
+                  (2, "record: the head's record has other include directories"), "", args="--header one",
+                  extra=SHAPE_EXTRA,
+                  head_gate=GATE_SCRIPT.replace(RECORD_LINE, RECORD_LINE.replace('#g"', '#g; s#/one\\$#/eight#"'))))
 
 TABLES = {
     "table.proven": "# both headers with their own parameter\nshape-one one 600\nshape-eight eight 600 N_P=8\n",
@@ -450,7 +474,7 @@ CASES.append(Case("shapes", "the driver's fixture: the shape case with a control
                   "(move_proof_selftest.sh)", SHAPE_BASE_FILES, SHAPE_HEAD_FILES, (0, "PROVEN:"), "",
                   mutant=SHAPE_CHILD.replace("a + 8'(SRC_C)", "a - 8'(SRC_C)"), extra=SHAPE_EXTRA | TABLES))
 CASES.append(Case("shapes_record", "the driver's fixture of a changed record: the gate-style row, which uses the "
-                  "record's own header, is refused at stage 1", SHAPE_BASE_FILES, SHAPE_HEAD_FILES,
-                  (2, "stage 1: the head's record has other include directories"), "",
+                  "record's own header, is refused at the record stage", SHAPE_BASE_FILES, SHAPE_HEAD_FILES,
+                  (2, "record: the head's record has other include directories"), "",
                   mutant=SHAPE_CHILD.replace("a + 8'(SRC_C)", "a - 8'(SRC_C)"),
                   extra=SHAPE_EXTRA | TABLES | {"head/record.extra": "incdir=@ROOT@/configs/generated/eight\n"}))

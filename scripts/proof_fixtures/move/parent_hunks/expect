@@ -1,3 +1,3 @@
-# the parent gains lines in two places
+# the parent gains a wire nothing drives or reads: the lint refuses the new warning
 status 2
-says stage 12: the parent's added lines must sit in one hunk
+says lint: the head's lint says a net lost its driver or its reader

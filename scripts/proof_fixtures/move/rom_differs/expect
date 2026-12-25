@@ -1,3 +1,3 @@
-# an untouched module reads a ROM image the head's gate generates differently; the solver never sees it, the input compare does
+# an untouched module reads a ROM image the head's gate writes differently: the instance's netlist changes, so it is flattened, and the memory with contents is refused
 status 2
-says stage 4: head: rom.hex differs
+says t:$meminit

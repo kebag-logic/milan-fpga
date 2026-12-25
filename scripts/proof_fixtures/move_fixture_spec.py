@@ -4,7 +4,7 @@
 
 A case is two small checkouts (base and head), a name map, an optional control (the author's mutant
 of the child) and what the tool must answer: an exit status and a text its output contains.
-make_move_fixtures.py writes every case of move_cases_circuit.py and move_cases_sources.py.
+make_move_fixtures.py writes every case of move_cases_circuit.py, move_cases_sources.py and move_cases_reviews.py.
 """
 
 from __future__ import annotations
@@ -31,6 +31,10 @@ class Case:
     mutant: str | None = None
     args: str = ""
     extra: dict[str, str] = field(default_factory=dict)
+    #: True when the files are written as given, a reviewer's case: no `default_nettype lines are added.
+    raw: bool = False
+    #: The head's own gate script, for a case whose move changes the record in the gate, as a move may.
+    head_gate: str | None = None
 
 
 def child(text: str) -> str:

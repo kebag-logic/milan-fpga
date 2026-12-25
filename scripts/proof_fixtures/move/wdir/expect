@@ -1,3 +1,3 @@
-# two untouched files define the same module; the split refuses a module defined twice
+# two untouched files define the same module: the reader refuses
 status 2
-says stage 2: base: module box is defined twice
+says elaboration: base:

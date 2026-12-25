@@ -18,30 +18,29 @@ CASES: list[Case] = []
 CASES.append(Case("ok", "a correct move: a register and its sum into the child; an untouched instance reads the "
                   "child's output", OK_BASE_FILES, ok_head(), (0, "PROVEN:"), OK_MAP))
 
-# An untouched file in the style of third_party/verilog-axis; sv2v keeps its `resetall lines.
+# An untouched file in the style of third_party/verilog-axis, its `resetall lines around the module.
 AX_BOX = "`resetall\n`timescale 1ns / 1ps\n`default_nettype none\n" + BOX + "`resetall\n"
 CASES.append(Case("resetall", "an untouched file in the style of the vendored AXI files, `resetall and `timescale "
-                  "around its module; the split reads `resetall as default_nettype wire",
+                  "around its module",
                   {"box.sv": AX_BOX, "p.sv": OK_BASE}, {"box.sv": AX_BOX, "p.sv": OK_HEAD, "c.sv": OK_CHILD},
                   (0, "PROVEN:"), OK_MAP))
 
 CELL_BOX = "`celldefine\n" + BOX + "`endcelldefine\n"
-CASES.append(Case("directive", "an untouched file has a directive the split does not know (`celldefine) between "
-                  "modules: a tool failure, never a guess", {"box.sv": CELL_BOX, "p.sv": OK_BASE},
-                  {"box.sv": CELL_BOX, "p.sv": OK_HEAD, "c.sv": OK_CHILD}, (3, "a line outside every module"),
-                  OK_MAP))
+CASES.append(Case("directive", "an untouched module inside `celldefine, which sv-elab reads as an empty black box "
+                  "that no identity matched: the black-box count refuses it", {"box.sv": CELL_BOX, "p.sv": OK_BASE},
+                  {"box.sv": CELL_BOX, "p.sv": OK_HEAD, "c.sv": OK_CHILD}, (2, "=A:blackbox"), OK_MAP))
 
 CASES.append(Case("ok_control", "the correct move with the author's control: the sum off by one in the mutant",
                   OK_BASE_FILES, ok_head(), (0, "control: the solver refuses the mutant"), OK_MAP,
                   mutant=OK_CHILD.replace("assign s = r + 4'd3;", "assign s = r + 4'd2;")))
 CASES.append(Case("control_equivalent", "a mutant the solver proves equal (a reworded comment) fails the control",
-                  OK_BASE_FILES, ok_head(), (2, "stage 11: the solver proved the mutant"), OK_MAP,
+                  OK_BASE_FILES, ok_head(), (2, "control: the solver proved the mutant"), OK_MAP,
                   mutant=OK_CHILD.replace("  logic [3:0] r;", "  logic [3:0] r; // the same register")))
-CASES.append(Case("control_broken", "a mutant that does not convert is a stopped control, never a passed one",
-                  OK_BASE_FILES, ok_head(), (2, "stage 11: the run on the mutant stopped"), OK_MAP,
+CASES.append(Case("control_broken", "a mutant that does not elaborate is a stopped control, never a passed one",
+                  OK_BASE_FILES, ok_head(), (2, "control: the run on the mutant stopped"), OK_MAP,
                   mutant=OK_CHILD.replace("assign s = r + 4'd3;", "assign s = r + ;")))
 CASES.append(Case("control_two_lines", "a mutant must differ from the child in exactly one line",
-                  OK_BASE_FILES, ok_head(), (2, "stage 11: the mutant must differ from the child in exactly one line"),
+                  OK_BASE_FILES, ok_head(), (2, "control: the mutant must differ from the child in exactly one line"),
                   OK_MAP, mutant=OK_CHILD.replace("assign s = r + 4'd3;", "assign s = r + 4'd2;")
                   .replace("r <= a ^ b;", "r <= a | b;")))
 
@@ -107,10 +106,9 @@ endmodule
 """)
 CASES.append(Case("h1bok", "a correct move whose child output is a register; proven only with opt_clean after the "
                   "hide line", {"p.sv": H1BOK_BASE}, {"p.sv": H1BOK_HEAD, "c.sv": H1BOK_CHILD}, (0, "PROVEN:"), ""))
-CASES.append(Case("h1b_parent", "the parent's own output line changes as well, which the source rules refuse before "
-                  "any solver runs", {"p.sv": H1BOK_BASE},
-                  {"p.sv": H1BOK_HEAD.replace("4'd0;", "4'd7;"), "c.sv": H1BOK_CHILD},
-                  (2, "stage 12: a line removed from the parent is not in the child"), ""))
+CASES.append(Case("h1b_parent", "the parent's own output line changes as well (0 against 7): the solver finds the 3 "
+                  "differing bits", {"p.sv": H1BOK_BASE},
+                  {"p.sv": H1BOK_HEAD.replace("4'd0;", "4'd7;"), "c.sv": H1BOK_CHILD}, (1, "3 of"), ""))
 
 INV_BASE = """module p(input wire clk, input wire [3:0] a, output wire [3:0] y);
   localparam logic [3:0] MASK_C = 4'h0;
@@ -153,8 +151,6 @@ endmodule
 def x_head(upper: str) -> str:
     """The parent of the x case, the child's two upper input bits tied to the given literal."""
     return f"""module p(input wire clk, input wire [3:0] a, output wire [3:0] y);
-  logic [3:0] a_m;
-  assign a_m = {{2'b00, a[1:0]}};
   logic [3:0] r;
   c u_c(.clk(clk), .a_m({{{upper}, a[1:0]}}), .r(r));
   assign y = r;
@@ -172,12 +168,11 @@ endmodule
 """)
 CASES.append(Case("h2", "two child input bits tied to x where the base had 0; the solver models x, so they are "
                   "unproven", {"p.sv": X_BASE}, {"p.sv": x_head("2'bxx"), "c.sv": X_CHILD}, (1, "NOT PROVEN:"), ""))
-CASES.append(Case("z_input", "the same two bits tied to high impedance: tri-state logic is refused before the solver, "
-                  "which would read z as x", {"p.sv": X_BASE}, {"p.sv": x_head("2'bzz"), "c.sv": X_CHILD},
-                  (2, "stage 5: head: a constant holds high impedance"), ""))
-CASES.append(Case("z_constant", "the flag's idle output released (4'bzzzz) where the base drives 0: refused as "
-                  "tri-state", {"p.sv": FLAG_BASE}, {"p.sv": FLAG_HEAD, "c.sv": flag_child("4'bzzzz")},
-                  (2, "stage 5: head: a constant holds high impedance"), "seen  u_c.seen\n"))
+CASES.append(Case("z_input", "the same two bits tied to high impedance, which sv-elab reads as x: unproven like h2",
+                  {"p.sv": X_BASE}, {"p.sv": x_head("2'bzz"), "c.sv": X_CHILD}, (1, "NOT PROVEN:"), ""))
+CASES.append(Case("z_constant", "the flag's idle output released (4'bzzzz) where the base drives 0: sv-elab makes "
+                  "a tri-state buffer, which the preconditions refuse", {"p.sv": FLAG_BASE},
+                  {"p.sv": FLAG_HEAD, "c.sv": flag_child("4'bzzzz")}, (2, "t:$tribuf"), "seen  u_c.seen\n"))
 
 Z_IDLE = "  localparam logic [3:0] IDLE = 4'bzzzz;\n"
 Z_SUM = ("assign s = r + 4'd3;", "assign s = rst_n ? r + 4'd3 : IDLE;")
@@ -186,7 +181,7 @@ Z_HEAD = OK_HEAD.replace("  logic [3:0] s;\n", Z_IDLE + "  logic [3:0] s;\n")
 Z_CHILD = OK_CHILD.replace("  logic [3:0] r;\n", Z_IDLE.replace("zzzz", "0000") + "  logic [3:0] r;\n").replace(*Z_SUM)
 CASES.append(Case("z_parent", "the base's parent releases its output in reset and the child drives 0: the base is "
                   "refused as tri-state", OK_BASE_FILES | {"p.sv": Z_BASE}, ok_head(Z_HEAD, Z_CHILD),
-                  (2, "stage 5: base: a constant holds high impedance"), OK_MAP))
+                  (2, "netlist, base: ERROR: Assertion failed: selection is not empty: t:$tribuf"), OK_MAP))
 
 X_RESET_BASE = OK_BASE.replace("  logic [3:0] s;\n", "  localparam logic [3:0] IDLE_C = 4'bxxxx;\n  logic [3:0] s;\n"
                                ).replace("r <= '0;", "r <= IDLE_C;")
@@ -196,7 +191,7 @@ X_RESET_CHILD = OK_CHILD.replace("  logic [3:0] r;\n", "  localparam logic [3:0]
 CASES.append(Case("x_reset", "the base resets its register to x and the child to 0: proven one way, so the reverse "
                   "solve (the head as the reference) leaves the register unproven",
                   OK_BASE_FILES | {"p.sv": X_RESET_BASE}, ok_head(X_RESET_HEAD, X_RESET_CHILD),
-                  (1, "stage 10: reverse:"), OK_MAP))
+                  (1, "verdict: reverse:"), OK_MAP))
 
 X_OFF_BASE = OK_BASE.replace("  logic [3:0] s;\n", "  localparam logic [3:0] OFF_C = 4'bxxxx;\n  logic [3:0] s;\n"
                              ).replace("assign s = r + 4'd3;", "assign s = rst_n ? r + 4'd3 : OFF_C;")
@@ -206,7 +201,7 @@ X_OFF_CHILD = OK_CHILD.replace("  logic [3:0] r;\n", "  localparam logic [3:0] O
 CASES.append(Case("x_refine", "the base's sum is x in reset and the child's is 0: a refinement synthesis may make, "
                   "but not the same circuit; the reverse solve refuses it",
                   OK_BASE_FILES | {"p.sv": X_OFF_BASE}, ok_head(X_OFF_HEAD, X_OFF_CHILD),
-                  (1, "stage 10: reverse:"), OK_MAP))
+                  (1, "verdict: reverse:"), OK_MAP))
 
 # ---- a second driver, a loop -----------------------------------------------------------------------
 
@@ -235,10 +230,10 @@ endmodule
 
 CASES.append(Case("h3", "a constant driven onto the top input b; the simulator's lint already refuses it "
                   "(ASSIGNIN)", {"p.sv": DRV_BASE}, {"p.sv": drv_head("assign b = 1'b1;"), "c.sv": REG_CHILD},
-                  (2, "stage 0b"), ""))
+                  (2, "lint: head: the shape fails the simulator's lint"), ""))
 CASES.append(Case("h3b", "a second constant driver on an internal net; check -assert refuses",
                   {"p.sv": DRV_BASE}, {"p.sv": drv_head("assign bb = 1'b1;"), "c.sv": REG_CHILD},
-                  (2, "stage 5 preconditions"), ""))
+                  (2, "check -assert"), ""))
 
 LOOP_BASE = """module p(input wire clk, input wire [3:0] a, input wire b, input wire k, output wire [3:0] y);
   logic [3:0] r;
@@ -255,7 +250,7 @@ LOOP_HEAD = """module p(input wire clk, input wire [3:0] a, input wire b, input 
   c u_c(.clk(clk), .a(a), .r(r), .lk(lk_c));
   wire l;
   assign l = b ? l : ~l;
-  assign lk = l & k;
+  assign lk = (l & k) | lk_c;
   assign y = b ? r : (r ^ {4{lk}});
 endmodule
 """
@@ -271,7 +266,7 @@ endmodule
 """)
 CASES.append(Case("h4", "a combinational loop with no solution exactly where the head differs; check -assert "
                   "refuses", {"p.sv": LOOP_BASE}, {"p.sv": LOOP_HEAD, "c.sv": LOOP_CHILD},
-                  (2, "stage 5 preconditions"), ""))
+                  (2, "check -assert"), ""))
 
 # ---- unpaired and unused instances -----------------------------------------------------------------
 
@@ -304,9 +299,9 @@ MON_CHILD = child("""module c(
 endmodule
 """)
 CASES.append(Case("h5", "the output-less monitor moves into the child and a second one with an inverted input "
-                  "appears in the parent; the pairing assertion names it",
+                  "appears in the parent, which no port shows: an instance the head adds besides the child is refused",
                   {"mon.sv": MON, "p.sv": MON_BASE}, {"mon.sv": MON, "p.sv": MON_HEAD, "c.sv": MON_CHILD},
-                  (2, "stage 8 pairing"), "u_mon  u_c.u_mon\n"))
+                  (2, "identity: head: the instances the head adds"), "u_mon  u_c.u_mon\n"))
 
 SYNC = """module sync(input wire clk, input wire d, output reg q);
   always @(posedge clk) q <= d;
@@ -392,7 +387,7 @@ MOVED_CHILD = child("""module c(
 endmodule
 """)
 CASES.append(Case("h5c_moved", "the unused untouched instance moved into the child and renamed back by the map; "
-                  "its inverted input is still found", {"sync.sv": SYNC, "p.sv": MOVED_BASE},
+                  "its kept register still finds the inverted input", {"sync.sv": SYNC, "p.sv": MOVED_BASE},
                   {"sync.sv": SYNC, "p.sv": MOVED_HEAD, "c.sv": MOVED_CHILD}, (1, "1 of"), "u_s  u_c.u_s\n"))
 
 # ---- the map ---------------------------------------------------------------------------------------
@@ -421,7 +416,8 @@ endmodule
 SWAP_BASE_FILES = {"p.sv": SWAP_BASE}
 SWAP_HEAD_FILES = {"p.sv": SWAP_HEAD, "c.sv": SWAP_CHILD}
 CASES.append(Case("h6", "the instance swaps two outputs and three map rows would swap them back; a row whose child "
-                  "path is not inside the instance is refused", SWAP_BASE_FILES, SWAP_HEAD_FILES, (2, "stage 6"),
+                  "path is not inside the instance is refused", SWAP_BASE_FILES, SWAP_HEAD_FILES,
+                  (2, "is not inside u_c"),
                   "tmp_y  y\ny  z\nz  tmp_y\n"))
 CASES.append(Case("h6_nomap", "the same swap with an honest map is not proven", SWAP_BASE_FILES, SWAP_HEAD_FILES,
                   (1, "NOT PROVEN:"), "r  u_c.r\n"))
@@ -435,8 +431,8 @@ for name, purpose, expect, map_text in (
         ("map_comment", "a map row with a trailing comment, as scripts/proof_name_map.py reads one, is proven",
          (0, "PROVEN:"), "r  u_c.r  # the register\n"),
         ("map_duplicate", "a name twice in the map", (2, "appears twice"), "r  u_c.r\nr  u_c.s\n"),
-        ("map_port", "a map row whose parent name is a top port", (2, "stage 6 map"), "y  u_c.r\n"),
-        ("map_missing", "a map row whose child path does not exist", (2, "stage 6 map"), "r  u_c.nothing\n"),
+        ("map_port", "a map row whose parent name is a top port", (2, "map, head"), "y  u_c.r\n"),
+        ("map_missing", "a map row whose child path does not exist", (2, "map, head"), "r  u_c.nothing\n"),
         ("map_none", "the correct move without its map: reported, not required to fail", (1, "NOT PROVEN:"), "")):
     CASES.append(Case(name, purpose, OK_BASE_FILES, ok_head(), expect, map_text))
 
@@ -477,10 +473,9 @@ RAM2_CHILD = child("""module c #(
   assign z = mem[rb];
 endmodule
 """)
-CASES.append(Case("h7", "a two-read-port RAM with initial contents, word 0 from a parameter (1 against 9); the "
-                  "moved initial block is code the source rules refuse",
-                  {"p.sv": RAM2_BASE}, {"p.sv": RAM2_HEAD, "c.sv": RAM2_CHILD},
-                  (2, "stage 12: a moved line holds code only a simulator runs"),
+CASES.append(Case("h7", "a two-read-port RAM with initial contents, word 0 from a parameter (1 against 9): a "
+                  "memory with contents is refused right after flattening",
+                  {"p.sv": RAM2_BASE}, {"p.sv": RAM2_HEAD, "c.sv": RAM2_CHILD}, (2, "t:$meminit"),
                   "mem[0]  u_c.mem[0]\nmem[1]  u_c.mem[1]\nmem[2]  u_c.mem[2]\nmem[3]  u_c.mem[3]\n"))
 
 INIT_BASE = """module p(input wire clk, input wire [3:0] a, output wire [3:0] y);
@@ -509,7 +504,7 @@ endmodule
 """)
 CASES.append(Case("h7_reg", "a register whose declared power-up value comes from a parameter (1 against 9); the "
                   "init line refuses a register with an init value",
-                  {"p.sv": INIT_BASE}, {"p.sv": INIT_HEAD, "c.sv": INIT_CHILD}, (2, "stage 5 preconditions"),
+                  {"p.sv": INIT_BASE}, {"p.sv": INIT_HEAD, "c.sv": INIT_CHILD}, (2, "a:init"),
                   "r  u_c.r\n"))
 
 RAM1_BASE = """module p(input wire clk, input wire we, input wire [1:0] wa, input wire [3:0] wd,
@@ -540,33 +535,75 @@ endmodule
 CASES.append(Case("memory", "a one-port RAM kept as a memory cell moves; the map renames it and the tool sets its "
                   "MEMID", {"p.sv": RAM1_BASE}, {"p.sv": RAM1_HEAD, "c.sv": RAM1_CHILD}, (0, "PROVEN:"),
                   "mem  u_c.mem\n"))
+RAM1_INIT = "  initial mem[0] = V0_C;\n"
+RAM1_WRITE = "  always_ff @(posedge clk) if (we) mem[wa] <= wd;\n"
+CASES.append(Case("memory_init", "the same RAM with an initial word from a parameter (1 against 9): the memory is "
+                  "shared by name, so only the check right after flattening sees its contents, and refuses them",
+                  {"p.sv": RAM1_BASE.replace(RAM1_WRITE, RAM1_WRITE + RAM1_INIT)
+                   .replace("  logic [3:0] mem [0:3];\n",
+                            "  localparam logic [3:0] V0_C = 4'd1;\n  logic [3:0] mem [0:3];\n")},
+                  {"p.sv": RAM1_HEAD.replace("  c u_c(", "  c #(.V0_C(4'd9)) u_c("),
+                   "c.sv": RAM1_CHILD.replace(RAM1_WRITE, RAM1_WRITE + RAM1_INIT)
+                   .replace("module c(\n", "module c #(\n  parameter logic [3:0] V0_C\n) (\n")},
+                  (2, "t:$meminit"), "mem  u_c.mem\n"))
 CASES.append(Case("memory_nomap", "the same RAM without its map row: the memory cell is unpaired and named",
-                  {"p.sv": RAM1_BASE}, {"p.sv": RAM1_HEAD, "c.sv": RAM1_CHILD}, (2, "stage 8 pairing"), ""))
+                  {"p.sv": RAM1_BASE}, {"p.sv": RAM1_HEAD, "c.sv": RAM1_CHILD}, (2, "pairing, proof"), ""))
+
+TABLE_LINES = """  localparam logic [3:0] TBL [0:7] = '{4'd3, 4'd9, 4'd1, 4'd14, 4'd7, 4'd0, 4'd12, 4'd5};
+  assign t = TBL[a];
+"""
+TABLE_BASE = f"""module p(input wire clk, input wire [2:0] a, output logic [3:0] y);
+  logic [3:0] t;
+{TABLE_LINES}  always_ff @(posedge clk) y <= t;
+endmodule
+"""
+TABLE_HEAD = """module p(input wire clk, input wire [2:0] a, output logic [3:0] y);
+  logic [3:0] t;
+  c u_c(.a(a), .t(t));
+  always_ff @(posedge clk) y <= t;
+endmodule
+"""
+TABLE_CHILD = child(f"""module c(
+  input  wire [2:0] a,
+  output wire [3:0] t
+);
+{TABLE_LINES}endmodule
+""")
+CASES.append(Case("table", "a constant table moves: it stays a mux the solver reads bit by bit, so it is proven; a "
+                  "memory pass that made it a ROM would hide it from the solver",
+                  {"p.sv": TABLE_BASE}, {"p.sv": TABLE_HEAD, "c.sv": TABLE_CHILD}, (0, "PROVEN:"), ""))
 
 # ---- clocks, assumptions, nothing to compare -------------------------------------------------------
 
-CLK_BASE = """module p(input wire clk, input wire clk_b, input wire [3:0] a, output wire [3:0] y);
+CLK_BASE = """module p(input wire clk, input wire clk_b, input wire [3:0] a, output wire [3:0] y, output wire [3:0] z);
   logic [3:0] r;
+  logic [3:0] q;
   always_ff @(posedge clk) r <= a;
+  always_ff @(posedge clk_b) q <= a;
   assign y = r;
+  assign z = q;
 endmodule
 """
 
 
-def clk_head(clock: str) -> str:
-    """The parent of the clock cases with the child on the given clock."""
-    return f"""module p(input wire clk, input wire clk_b, input wire [3:0] a, output wire [3:0] y);
+def clk_head(clock: str, kept_clock: str) -> str:
+    """The parent of the clock cases, the child and the untouched register q on the given clocks."""
+    return f"""module p(input wire clk, input wire clk_b, input wire [3:0] a, output wire [3:0] y, output wire [3:0] z);
   logic [3:0] r;
+  logic [3:0] q;
   c u_c(.clk({clock}), .a(a), .r(r));
+  always_ff @(posedge {kept_clock}) q <= a;
   assign y = r;
+  assign z = q;
 endmodule
 """
 
 
-CASES.append(Case("clock", "the child on the other clock: clocks are data, so the difference is seen",
-                  {"p.sv": CLK_BASE}, {"p.sv": clk_head("clk_b"), "c.sv": REG_CHILD}, (1, "NOT PROVEN:"), ""))
+CASES.append(Case("clock", "the child and an untouched register trade clocks: clocks are data, so the difference "
+                  "is seen",
+                  {"p.sv": CLK_BASE}, {"p.sv": clk_head("clk_b", "clk"), "c.sv": REG_CHILD}, (1, "NOT PROVEN:"), ""))
 CASES.append(Case("clock_ok", "the child on its own clock is proven",
-                  {"p.sv": CLK_BASE}, {"p.sv": clk_head("clk"), "c.sv": REG_CHILD}, (0, "PROVEN:"), ""))
+                  {"p.sv": CLK_BASE}, {"p.sv": clk_head("clk", "clk_b"), "c.sv": REG_CHILD}, (0, "PROVEN:"), ""))
 
 ASSUME_BASE = """module p(input wire clk, input wire [3:0] a, input wire b, output wire [3:0] y);
   logic [3:0] r;
@@ -590,20 +627,24 @@ ASSUME_CHILD = child("""module c(
   assign y = b ? r : 4'd0;
 endmodule
 """)
-CASES.append(Case("h9", "an immediate assume in the head's new lines is refused by the source rules; without them "
-                  "the solver still does not let it narrow the proof", {"p.sv": ASSUME_BASE},
-                  {"p.sv": ASSUME_HEAD, "c.sv": ASSUME_CHILD}, (2, "stage 12: a new line of the parent holds"),
+CASES.append(Case("h9", "an immediate assume in the head's parent, which could narrow the proof: sv-elab makes "
+                  "it a check cell, which the netlist checks refuse", {"p.sv": ASSUME_BASE},
+                  {"p.sv": ASSUME_HEAD, "c.sv": ASSUME_CHILD}, (2, "t:$check"),
                   "r  u_c.r\n"))
 
-NOTHING_BASE = """module p(input wire clk, input wire [3:0] a);
-  logic [3:0] r;
-  always_ff @(posedge clk) r <= a;
+NOTHING_BASE = """module p(input wire [3:0] a);
 endmodule
 """
-NOTHING_HEAD = """module p(input wire clk, input wire [3:0] a);
-  logic [3:0] r;
-  c u_c(.clk(clk), .a(a), .r(r));
+NOTHING_HEAD = """module p(input wire [3:0] a);
+  c u_c(.a(a));
 endmodule
 """
-CASES.append(Case("nothing", "a parent with nothing to compare is refused, never proven",
-                  {"p.sv": NOTHING_BASE}, {"p.sv": NOTHING_HEAD, "c.sv": REG_CHILD}, (2, "stage 8 pairing"), ""))
+NOTHING_CHILD = child("""module c(
+  input  wire [3:0] a
+);
+endmodule
+""")
+CASES.append(Case("nothing", "a parent with no output, no state and no net, so nothing to compare: refused, never "
+                  "proven",
+                  {"p.sv": NOTHING_BASE}, {"p.sv": NOTHING_HEAD, "c.sv": NOTHING_CHILD},
+                  (2, "less than the minimum number 1"), ""))

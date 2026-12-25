@@ -1,4 +1,4 @@
-# the head's record selects another header directory than the base's; a header option must not hide that, because the records are compared before any header is put in
+# the head's gate selects another header directory than the base's; a header option must not hide that, because the records are compared before any header is put in
 status 2
-says stage 1: the head's record has other include directories
+says record: the head's record has other include directories
 args --header one
