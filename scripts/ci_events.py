@@ -1191,6 +1191,11 @@ CARRIER_STEP_LISTS = {
              'python3 sw/chi/gen_chi.py --check --crosscheck',
              'python3 sw/chi/gen_chi.py --selftest',
          )},
+        {"name": "Mailbox contract gate",
+         "run": (
+             'python3 sw/mailbox/gen_mailbox.py --check --crosscheck',
+             'python3 sw/mailbox/gen_mailbox.py --selftest',
+         )},
         {"name": "CI scheduling and evidence controls",
          "run": (
              'python3 scripts/ci_gate_workflows.py --check',
@@ -7804,7 +7809,7 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#295 docs-check inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
-         "job `docs-check` must carry exactly 54 steps"),
+         "job `docs-check` must carry exactly 55 steps"),
         ("#295 docs-check-no-git inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check-no-git",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
@@ -7818,7 +7823,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `elaborate` must carry exactly 22 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
-         "job `docs-check` must carry exactly 54 steps"),
+         "job `docs-check` must carry exactly 55 steps"),
         ("#295 wire-accountability inserted step of benign content",
          _m_insert_step(DOCS, "wire-accountability", {"name": "tidy", "run": "true"}),
          "job `wire-accountability` must carry exactly 3 steps"),
@@ -7831,10 +7836,10 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
-         "job `docs-check` must carry exactly 54 steps, in the recorded order (found 53)"),
+         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
         ("#295 docs-check recognised step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_baremetal_only")),
-         "job `docs-check` must carry exactly 54 steps, in the recorded order (found 53)"),
+         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
          "job `elaborate` must carry exactly 22 steps, in the recorded order (found 21)"),
@@ -7852,7 +7857,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "(`Bare-metal scope gate`) must carry no `if`"),
         ("#559 capture measurement gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_nvm_capture.py")),
-         "job `docs-check` must carry exactly 54 steps, in the recorded order (found 53)"),
+         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
         ("#559 capture measurement gate reordered",
          _m_swap_steps(DOCS, "docs-check", 26, 27),
          "job `docs-check` step 28 must be the step named `Capture measurement census and clock gate`"),
@@ -7892,7 +7897,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          f"(`{EM_DASH_GATE_NAME}`) must carry no `if`"),
         ("#378 em-dash gate step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_em_dash.py")),
-         "job `docs-check` must carry exactly 54 steps, in the recorded order (found 53)"),
+         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
     ]
 
 
@@ -8430,7 +8435,7 @@ RV32_REQUIRED_STEPS = {
 def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
-    for path, jid, count in ((DOCS, "docs-check", 54),
+    for path, jid, count in ((DOCS, "docs-check", 55),
                              (ELABORATE, "elaborate", 22),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),
