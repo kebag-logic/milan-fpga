@@ -11,13 +11,19 @@ the netlist owner at worker 3. Leg A, one continuous media-clock history, runs a
 explicit timing exception. Every other worker must project at most CI_BUDGET_SECONDS including setup. The older
 60-percent timeout bound remains an additional gate, including for the exception.
 
-New suites must enter both the discovered inventory and the duration table
-(scripts/suite_durations.py). Until a hosted window is measured, register the
-exact run_all_suites.sh timeout as a provisional estimate; the selftest checks
-that value against the driver. Never hide a new suite by omitting it from
-selection. A changed count or timeout is read from the generated workflow, and
-omission, ownership, overflow and deterministic selection controls must still
-pass.
+Every discovered suite needs a figure in the duration table,
+scripts/suite_durations.py: its hosted wall-clock window in seconds, rounded
+up. A new suite takes three steps:
+  1. record its exact run_all_suites.sh suite_timeout as its SUITE_SECONDS
+     figure and name it in PROVISIONAL_SUITES; the selftest checks that figure
+     against the driver;
+  2. if a worker is then predicted over its bound (CI_BUDGET_SECONDS for a
+     regular worker, and 60 percent of its timeout-minutes), add a worker;
+  3. when the change's own hosted run has measured the suite, replace the
+     figure with that window and remove the name from PROVISIONAL_SUITES.
+Never hide a new suite by omitting it from selection. A changed count or
+timeout is read from the generated workflow, and omission, ownership, overflow
+and deterministic selection controls must still pass.
 
     python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/28
     python3 scripts/suite_shards.py --measure worker.log

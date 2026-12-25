@@ -87,7 +87,7 @@ def fixture(parent: Path, label: str) -> tuple[Path, Probe]:
     """Keep real driver, selector and tally; replace only expensive commands."""
     root = parent / (label + " input [523]")
     root.mkdir()
-    for relative in (DRIVER, "scripts/owned_process.py"):
+    for relative in (DRIVER, "scripts/owned_process.py", "scripts/suite_durations.py"):
         install(root, relative)
     probe = Probe(root, label)
     source = Path(__file__).resolve().parent
@@ -95,7 +95,6 @@ def fixture(parent: Path, label: str) -> tuple[Path, Probe]:
     write(probe.control / "real_selector.py", (source / "suite_shards.py").read_text())
     write(root / "scripts/suite_tally.py", TALLY)
     write(root / "scripts/suite_shards.py", SELECTOR)
-    write(root / "scripts/suite_durations.py", (source / "suite_durations.py").read_text())  # the selector's table
     for name in ("check_merge_containment", "check_results_fresh", "xvlog_gate", "check_merge_review_integrity"):
         write(root / f"scripts/{name}.py", "print('bounded prerequisite fixture')\n")
     # The recursive test call is replaced only IN THIS disposable fixture.
