@@ -7459,7 +7459,8 @@ class NxnDatapathHarness {
 
     //! what the watch sees on every clock while it is armed: the drain's
     //! level, the backend's terminals with the record's open bit on each,
-    //! what reaches the two initiators, and the map writer's grants and
+    //! what reaches the two initiators, the processor port's own op errs
+    //! (its DEADLINE among them) and dones, and the map writer's grants and
     //! dones, each at its clock, and the clock the alarm rose
     struct MaprecDrainWatch {
         bool armed = false;
@@ -7471,6 +7472,8 @@ class NxnDatapathHarness {
         long engine_errs = 0;
         long pp_errs = 0;
         std::vector<long> pp_dones;
+        long port_errs = 0;
+        std::vector<long> port_dones;
         std::vector<long> grants;
         long dones = 0;
         long alarm_at = -1;
@@ -7497,6 +7500,8 @@ class NxnDatapathHarness {
         if (t->milan_datapath__DOT__mrec_err_w) w.engine_errs++;
         if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_err_w) w.pp_errs++;
         if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_dev_done_w) w.pp_dones.push_back(nm_cycle);
+        if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__u_pp__DOT__u_nvm_port__DOT__nvm_err_o) w.port_errs++;
+        if (t->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__u_pp__DOT__u_nvm_port__DOT__nvm_done_o) w.port_dones.push_back(nm_cycle);
         if (t->milan_datapath__DOT__mrec_gnt_w) w.grants.push_back(nm_cycle);
         if (t->milan_datapath__DOT__mrec_done_w) w.dones++;
         if (amr_alarm_out() && w.alarm_at < 0) w.alarm_at = nm_cycle;
@@ -7577,7 +7582,8 @@ class NxnDatapathHarness {
     //! writes the record whole: done, the record clean and closed, no
     //! alarm. A SET_NAME 480 ms before the expiry has the processor ask the
     //! device for its name about 20 ms into the drain (its 500 ms
-    //! debounce); it is served once the drain falls, with no err at its port
+    //! debounce); it is served once the drain falls, with no err at the
+    //! device face and no DEADLINE at the processor port
     void maprec_drain_released_section(const MaprecCtx& x) {
         const std::string p = "[DRAIN] the starved write ends: ";
         const MapSet in_left = maprec_without(x.in_saved, maprec_aim_mapping());
@@ -7596,11 +7602,11 @@ class NxnDatapathHarness {
         printf("  [i]    %sexpired %s clocks after the deadline clock, answered %s after it; "
                "backend err(s) %zu, the first %ld clocks after the answer; drain from %s to %s "
                "after the expiry; grants %zu, dones %ld; processor dones in the drain %ld, after "
-               "it %ld, errs %ld; alarm %s\n", p.c_str(), maprec_after(d.expired_at, d.dl.d).c_str(),
+               "it %ld, errs %ld; port op errs %ld; alarm %s\n", p.c_str(), maprec_after(d.expired_at, d.dl.d).c_str(),
                maprec_after(d.answered_at, d.expired_at).c_str(), w.be_errs.size(), waited,
                maprec_after(w.drain_rose_at, d.expired_at).c_str(), maprec_after(fell, d.expired_at).c_str(),
                w.grants.size(), w.dones, maprec_count_in(w.pp_dones, w.drain_rose_at, fell),
-               maprec_count_in(w.pp_dones, fell, nm_cycle + 1), w.pp_errs,
+               maprec_count_in(w.pp_dones, fell, nm_cycle + 1), w.pp_errs, w.port_errs,
                maprec_after(w.alarm_at, d.expired_at).c_str());
         ck((p + "SET_NAME of the entity SUCCESS (premise)").c_str(), static_cast<unsigned long>(name_status), 0);
         ck((p + "the writer's wait expired on its deadline clock and the memory answered the held "
@@ -7623,11 +7629,12 @@ class NxnDatapathHarness {
         ck((p + "the record holds its new list, clean and closed, and no alarm").c_str(),
            static_cast<unsigned long>(framed && amr_dirty() == 0 && maprec_window_holds(want, r)
                                       && !maprec_record_open(0x60) && w.alarm_at < 0), 1);
-        ck((p + "the processor's name commit was served after the drain fell, with done and no "
-            "err at its port").c_str(),
+        ck((p + "the processor's name commit was served after the drain fell, with done, no "
+            "err at its device face and no DEADLINE or other err at its port").c_str(),
            static_cast<unsigned long>(fell >= 0 && maprec_count_in(w.pp_dones, w.drain_rose_at, fell) == 0
                                       && maprec_count_in(w.pp_dones, fell, nm_cycle + 1) >= 2
-                                      && w.pp_errs == 0), 1);
+                                      && maprec_count_in(w.port_dones, fell, nm_cycle + 1) >= 1
+                                      && w.pp_errs == 0 && w.port_errs == 0), 1);
         maprec_grade_both("the starved write ends", in_left, x.out_saved);
     }
 

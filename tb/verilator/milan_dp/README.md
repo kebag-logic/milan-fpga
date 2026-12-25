@@ -1459,15 +1459,19 @@ wait expires on its deadline clock with the lane still owed.
   attempt is granted and done, and the record holds its new list, clean and
   closed, with no alarm. A SET_NAME 480 ms before the expiry makes the
   processor ask for the device during the drain; it is served after the
-  drain falls, with done and no err.
+  drain falls, with done, and the processor port gives no err, so no
+  DEADLINE.
 - **The memory never answers.** The backend owes the memory's answer for the
   whole run, so the bound never runs. This is today's outcome: the drain
   stays up, the backend gives no terminal, no later attempt is granted, and
   the writer's third failure, each 1,500 ms or more after the last, raises
   the alarm.
 
-Measured on 2026-12-25: 116 checks, 0 failures, about 110 s. The err came
-101,999 clocks (51 ms) after the answer. Rows 102 to 104 were caught that day
+Measured on 2026-12-25: 116 checks, 0 failures, about 160 CPU seconds. The
+err came 101,999 clocks (51 ms) after the answer. A processor copy whose
+port deadline is 100 ms fails the name-commit check alone, with one port
+err, so that check reads the port's own terminals. That copy is a one-off
+control, not a row. Rows 102 to 104 were caught that day
 at three jobs, the clean drain leg passing beside them.
 
 Rows 102 to 104 of `make dynmap-mutants` plant in a copy of
