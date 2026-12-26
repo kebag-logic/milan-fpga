@@ -296,6 +296,16 @@ jobs:
           python3 scripts/measure_fail_fast.py --check
           python3 scripts/measure_fail_fast.py --selftest
 
+      # A hand-written file under hdl/ over 600 lines, a procedural block over
+      # 100 lines or 4 levels, a module over 60 ports or 40 banner lines, and a
+      # block without a name are refused. Today's breaks are recorded one by
+      # one in scripts/hdl_size.budget, whose numbers may only go down: a
+      # raised one needs a reason beside it and a reviewer.
+      - name: HDL size ratchet
+        run: |
+          python3 scripts/hdl_size_ratchet.py
+          python3 scripts/hdl_size_ratchet.py --selftest
+
       # Rule 7: a marker in first-party code names the issue that owns it, and
       # every occurrence on a line is judged on its own. The definition is
       # narrow on purpose: at the head this comment was written against, the

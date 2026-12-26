@@ -110,6 +110,8 @@ A partial or failed run is refused, because two truncated files compare equal.
 Today's breaks are recorded in `scripts/hdl_size.budget`, each where it is: per file, per named block and per module. So one oversized block can neither grow nor hand its allowance to another.
 A number there may only go down, and a number above what is measured is stale and fails too. A file the measurer cannot parse fails, rather than counting lower.
 `--move` carries a verbatim moved block's entry to its new place, the reviewed way to move debt. `--base REV` refuses a raised number, or an entry added without a reason, since REV. A REV that does not resolve is refused, exit 2.
+`docs.yml` runs the check and its self-test on every pull request. `--base` stays a reviewer's tool: it refuses every raised number, with a reason or without one.
+A generated file is not measured. Its first twelve lines say `GENERATED ... DO NOT EDIT`, on one line or on two.
 `--write-budget` lowers a stale number and refuses growth; the two are kept apart, so a block called `stale_flag` that grew still fails. An unnamed block is told apart from a named one by the measurer's own label, so a block named `line_count` keeps its name.
 
 ### Tools for levels E2 and E3
@@ -169,7 +171,7 @@ python3 scripts/proof_selftest.py --require-tools
 ```
 
 That command runs all five self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
-No CI job runs it yet; until one does, a pull request that uses the kit runs it locally, and its review checks the output.
+CI runs one of the five, that of `hdl_size_ratchet.py`. For the other four, a pull request that uses the kit runs the command locally, and its review checks the output.
 
 | Tool | Planted defects it must refuse |
 |---|---|
