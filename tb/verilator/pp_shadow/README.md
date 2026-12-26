@@ -143,6 +143,8 @@ Three REBOOTs of ENTITY 0, each after a reset and the boot walk; this harness ha
   the wire, and the hold still rises more than 48 ms and at most one tick
   and four clocks after the request, at the egress bound.
 
+Every REBOOT, the refused one too, is answered exactly once at the port, and an accepted one's answer ends before the
+PHY hold rises (#1163).
 No cycle of the run before the REBOOT holds the PHY or drops CSIB.
 The waits are the shipping ones; the harness millisecond is the datapath tick's, `PP_MS_CYCLES` clocks.
 The drain's other exits and the egress account's corners are [`reboot_ctrl`](../reboot_ctrl/README.md)'s.

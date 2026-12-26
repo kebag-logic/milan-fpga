@@ -4543,6 +4543,28 @@ class PpShadowHarness {
         return k >= 0 ? tx_frames[k].bytes : std::vector<uint8_t>{};
     }
 
+    //! REBOOT `seq`'s answer at the port, among the frames from `at` on: it
+    //! comes once, and before the PHY hold where the REBOOT is accepted
+    void grade_reboot_answered_once(const char* tag, size_t at, uint16_t seq, bool accepted) {
+        unsigned answers = 0;
+        uint64_t end = 0;
+        for (size_t k = at; k < tx_frames.size(); ++k) {
+            const TxFrame& t = tx_frames[k];
+            //! command_type REBOOT with u = 0: not the notification
+            if (classify(t) != FR_AECP || t.bytes.size() < 38 || get_be(t.bytes, 34, 2) != seq
+                || get_be(t.bytes, 36, 2) != 0x002A)
+                continue;
+            ++answers;
+            end = t.end_cycle;
+        }
+        char w[160];
+        snprintf(w, sizeof w, "RB %s: the REBOOT is answered exactly once at the port", tag);
+        ck(w, answers, 1u);
+        if (!accepted) return;
+        snprintf(w, sizeof w, "RB %s: ...and the answer ends before the PHY hold rises", tag);
+        ck_true(w, end != 0 && rb.hold_seen && end < rb.hold_rise, "order");
+    }
+
     //! the [RB] REBOOT's three frames as the wire carried them, in the
     //! frames the MAC model sent from `from` on
     struct RbWire {
@@ -4696,10 +4718,12 @@ class PpShadowHarness {
         rb.armed = true;
 
         // a REBOOT the processor refuses resets nothing
+        const size_t refused_at = tx_frames.size();
         const std::vector<uint8_t> refused = reboot_command(1, 0x0B01);
         ck("RB REBOOT of ENTITY 1 is answered NO_SUCH_DESCRIPTOR",
            refused.size() >= 38 ? (refused[16] >> 3) & 31u : 255u, 2u);
         run_idle(50 * PP_MS_CYCLES);
+        grade_reboot_answered_once("refused", refused_at, 0x0B01, false);
         ck("RB ...and raises no request", rb.req_seen, 0u);
         ck("RB ...and holds no PHY", rb.hold_seen, 0u);
         ck("RB ...and sends no IPROG word", static_cast<uint32_t>(rb.words.size()), 0u);
@@ -4722,6 +4746,7 @@ class PpShadowHarness {
         const uint64_t limit = (2 * (RB_HOLD_MS + 1) + RB_EGRESS_MS + 100) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && rb.words.size() < 16; c += 64) run_idle(64);
 
+        grade_reboot_answered_once("advertising", at, 0x0B02, true);
         uint64_t resp_end = 0;
         uint64_t dep_end = 0;
         for (size_t k = at; k < tx_frames.size(); ++k) {
@@ -4772,6 +4797,7 @@ class PpShadowHarness {
         const uint64_t limit = (RB_EGRESS_MS + 10) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && !rb.hold_seen; c += 16) run_idle(16);
         run_idle(10 * PP_MS_CYCLES);
+        grade_reboot_answered_once("not advertising", at, 0x0B21, true);
         ck_true("RB not advertising: the processor raises its REBOOT request", rb.req_seen,
                 "reboot_req_o");
         unsigned port_deps = 0;
@@ -4800,12 +4826,15 @@ class PpShadowHarness {
         reboot_from_reset("dead transmit clock");
         rb.armed = true;
         mac.dead = true;
+        const size_t at = tx_frames.size();
         const size_t wire_at = mac.wire.size();
         const std::vector<uint8_t> resp = reboot_command(0, 0x0B31);
         ck("RB dead transmit clock: REBOOT of ENTITY 0 is answered SUCCESS at the port",
            resp.size() >= 38 ? (resp[16] >> 3) & 31u : 255u, 0u);
         const uint64_t limit = (RB_EGRESS_MS + 10) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && !rb.hold_seen; c += 16) run_idle(16);
+        run_idle(10 * PP_MS_CYCLES);
+        grade_reboot_answered_once("dead transmit clock", at, 0x0B31, true);
         mac.dead = false;
         ck_true("RB dead transmit clock: the processor raises its REBOOT request", rb.req_seen,
                 "reboot_req_o");
