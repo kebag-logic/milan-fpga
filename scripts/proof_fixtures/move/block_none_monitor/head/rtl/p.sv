@@ -8,7 +8,7 @@ module p #(parameter int S = 0)
     assign s = b;
   end
   box u_box(.clk(clk), .i(s), .o(z));
-  box u_spare(.clk(clk), .i(a), .o());
+  box u_spare(.clk(clk), .i(b), .o());
   assign y = s;
 endmodule
 `default_nettype wire

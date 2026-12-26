@@ -1,0 +1,3 @@
+# the correct move, but an untouched module in the parent's file gains a register nobody reads, which the clean-up before the identity check would drop
+status 2
+says state: the head holds 12 bits of registers and memories, the base 8
