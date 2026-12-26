@@ -579,8 +579,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 101 units on twenty-nine workers: twenty-eight matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 72 suites. CI expands eight long suites
+Verilator schedules 102 units on twenty-nine workers: twenty-eight matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 73 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
