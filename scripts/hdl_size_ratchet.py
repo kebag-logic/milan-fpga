@@ -315,8 +315,9 @@ def base_budget(request: Request) -> Budget | None:
         path = request.budget_path.resolve().relative_to(request.repo.resolve()).as_posix()
     except ValueError:
         path = "scripts/hdl_size.budget"
-    if subprocess.run([*git, "cat-file", "-e", f"{request.base}:{path}"], capture_output=True,
-                      check=False).returncode != 0:
+    # The tree says whether the list is there; content that a partial clone lacks then fails in `git show`.
+    if not subprocess.run([*git, "ls-tree", "--full-tree", request.base, "--", path], capture_output=True,
+                          check=True).stdout:
         print(f"hdl_size_ratchet: {request.base} has no {path}; nothing to compare it with")
         return None
     shown = subprocess.run([*git, "show", f"{request.base}:{path}"], capture_output=True, text=True, check=True)
@@ -404,10 +405,20 @@ def _limit_arms(arms: Arms) -> None:
     for name, header in (("the name on the next line", "module\nm ("), ("a lifetime", "module automatic m ("),
                          ("an attribute before it", '(* keep_hierarchy = "yes" *) module m ('),
                          ("a comment inside it", "module /* the */ m ("),
-                         ("an import before it", "import p::*; module m (")):
+                         ("an import before it", "import p::*; module m ("),
+                         ("the keyword macromodule", "macromodule m (")):
         found = _entries(big.replace("module m (", header, 1)).get(("hdl/m.sv", "module", "m"), {})
         arms.check(f"61 ports and 41 banner lines are seen in a header with {name}",
                    found == {"ports": 61, "banner": 41}, str(found))
+    listed = _module(_block(), ports=60).replace("module m (\n", "module m (\naxi_stream_if.slave s_axis,\n")
+    for name, text in (("on its own line", listed), ("behind the opening", listed.replace("(\naxi", "( axi")),
+                       ("behind a comma", listed.replace("(\naxi", "(input logic q, axi"))):
+        found = _entries(text).get(("hdl/m.sv", "module", "m"), {})
+        arms.check(f"an interface port {name} counts beside 60 others",
+                   found == {"ports": 62 if "comma" in name else 61}, str(found))
+    for name, header in (("with parameters alone", "module m #(parameter int N = 1);"),
+                         ("with an empty port list", "module m ();"), ("without any list", "module m;")):
+        arms.check(f"a header {name} can be measured, and has no ports", not _entries(header + "\nendmodule\n"))
     prose = _entries("/* the\n   module and\n   its ports */\n// see hdl/*.sv\n" + _module(_block(), banner=37))
     arms.check("a comment that says module names none, and does not end the banner",
                set(prose) == {("hdl/m.sv", "module", "m")}, str(prose))
@@ -421,6 +432,9 @@ def _limit_arms(arms: Arms) -> None:
                str([_entries(text) for text in edges]))
     for name, text in (("an unclosed block", _module("  always_ff @(posedge p0) begin : open\n    p1 <= p0;\n")),
                        ("an escaped module name", _module(_block()).replace("module m", "module \\m ", 1)),
+                       ("a port with a dollar in its name",
+                        _module(_block()).replace("input logic p1\n", "input p$1\n", 1)),
+                       ("an interface port without a modport", "module m (my_if s, input a);\nendmodule\n"),
                        ("a header that only names its ports",
                         "module m (a, b);\n  input a;\n  output b;\nendmodule\n")):
         try:
@@ -540,6 +554,12 @@ def _writer_arms(arms: Arms) -> None:
             status, output = _quiet_run(Request(repo=repo, budget_path=budget, base=base))
             arms.check(f"--base {base!r}, which names no revision, is refused, exit 2", status == 2,
                        f"exit {status}: {output}")
+        # A clone without blobs has the list's name in the base, and not its text.
+        blob = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD:scripts/hdl_size.budget"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        status, output = _quiet_run(Request(repo=repo, budget_path=budget, base="HEAD"))
+        arms.check("a base whose list cannot be read is refused, exit 2", status == 2, f"exit {status}: {output}")
     files = {"hdl/a.sv": _module(_block(lines=120, name="line_count")), "scripts/README": "the budget's directory\n"}
     with tempfile.TemporaryDirectory(prefix="hdl_size_ratchet_selftest.") as scratch:
         repo = _scratch_repo(scratch, files)
