@@ -267,17 +267,19 @@ its licence closes first, its `TALKER_DECL` bit and bandwidth go before the
 Leave is sent. MSRP does not support a changed FirstValue on a StreamID (IEEE
 802.1Q-2018 35.2.2.8): a source valid again with an unchanged destination
 declares at once, while a changed destination waits `SRP_REDECLARE_CS` after
-the Leave's request: two nominal longest LeaveAll periods less a JoinTime and
-THE TRANSMIT's MRPDU by every source, `CTRL_LOOP_TX_MS`, the most the count's
-end leaves before the declaration is committed. Both terms are counted inside
-the two periods (#956, the owner's decision of 2026-11-21), so the declaration
-is made two longest periods less both terms after the request and committed no
-later than 30 s after it; its frame's last octet is on the line up to
-`T_egress` later. That is 2,978 cs at 1x1/1if (35 ms), 2,974 at
-8x8/1if (80 ms) and 2,971 at two interfaces (105 ms), each figure stated for its
-shape (THE SHAPES, `ctrl_loop.h`) and held to its row by `flip_grade.py --check`
-(`rows_tiers.tx_statements`, and at 8x8/1if `tx_held`, apart from that point's
-reported rows;
+the Leave's request: two nominal longest LeaveAll periods less a JoinTime,
+THE TRANSMIT's MRPDU by every source, `CTRL_LOOP_TX_MS`, and `T_egress`,
+`CTRL_LOOP_T_EGRESS_MS`, the most the count's end leaves before the
+declaration's last octet is on the wire. All three are counted inside the two
+periods (#956, the owner's decision of 2026-11-21), so the declaration is made
+two longest periods less the three terms after the request and is on the wire
+no later than 30 s after it. That is 2,977 cs at 1x1/1if (35 ms), 2,973 at
+8x8/1if (80 ms) and 2,970 at two interfaces (105 ms), each figure stated for its
+shape (THE SHAPES, `ctrl_loop.h`). `flip_grade.py --check` holds it to the
+shape's row (`rows_tiers.tx_statements`, and at 8x8/1if `tx_held`, apart from
+that point's reported rows). 1x1 with two interfaces has no row: it takes
+8x8/2if's figure, which nothing proves for it, and `shape_costs.py` refuses a
+lower one;
 [#895's ruling of 2026-11-15 on that figure](https://github.com/kebag-logic/milan-fpga/issues/895#issuecomment-6895331865),
 items 1 and 2). A destination that changes while valid withdraws the old one
 first. 35.2.2.8 asks for at least two LeaveAllTime periods, and 10.7.4.3 draws
@@ -286,7 +288,7 @@ nominal periods span 20 to 30 s. The hold-off spans the nominal longest two,
 1.5 times the LeaveAllTime the participants are configured with
 (`SRP_LEAVEALL_CS`, 1000 cs, Table 10-7 and Milan v1.2 Table 4.3) each, 3,000 cs
 ([#665's ruling of 2026-11-19](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-7007273447),
-item 2; #951), from the request to the commit. #951 added both terms past the two
+item 2; #951), from the request to the wire. #951 added both terms past the two
 periods, 3,023 cs at 1x1/1if, so its declaration reached the wire about 30.26 s
 after the Leave at 8x8/1if on the flip bench (#956). Milan v1.2 Table 4.3 also
 tolerates a leavealltimer up to 15.5 s. The hold-off does not cover that

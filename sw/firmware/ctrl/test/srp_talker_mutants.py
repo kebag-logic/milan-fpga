@@ -84,9 +84,15 @@ WITHDRAWS = "        if ((i->talkers & bit) != 0u && (!valid || (i->readdressed 
 WAITS = "        const bool waits = (i->readdressed & bit) != 0u && m->held_cs[n] != 0u;\n"
 DECLARES = ("        if (valid && !waits && (how != SRP_DECLARE_CHANGED || (i->talkers & bit) == 0u || "
             "admitted != was)) {\n")
-#: the withdrawn Talker's hold-off, as srp_mbx.c derives it: two of the longest LeaveAll periods (#951) with a JoinTime
-#: and THE TRANSMIT's MRPDU by every source, rounded up to the centisecond, counted inside them (#956).
-REDECLARE = "#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)\n"
+#: the withdrawn Talker's hold-off, as srp_mbx.c derives it: two of the longest LeaveAll periods (#951) with a JoinTime,
+#: and THE TRANSMIT's MRPDU by every source and T_egress, rounded up to the centisecond, counted inside them (#956).
+REDECLARE = ("#define SRP_REDECLARE_CS \\\n"
+             "    (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - "
+             "(CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u)\n")
+#: the spread both ends of the hold-off leave on the wire, as srp_mbx.c derives it, and both without T_egress.
+SPREAD = ("#define SRP_REDECLARE_SPREAD_CS "
+          "(SRP_JOIN_CS + (CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u)\n")
+TO_THE_COMMIT = "#undef SRP_REDECLARE_CS\n" + (REDECLARE + SPREAD).replace(" + CTRL_LOOP_T_EGRESS_MS", "")
 #: #951's hold-off: both terms added past the two periods, about 30.2 s at one interface.
 ADDED = REDECLARE.replace(" - SRP_JOIN_CS - ", " + SRP_JOIN_CS + ")
 #: the hold-off before #951: two LeaveAllTime periods, the shortest two LeaveAll periods can be (10.7.4.3), and both
@@ -222,7 +228,7 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
     def refused(name: str, new: str) -> T:
         """Grade an out-of-bounds hold-off by its own compile-time diagnostic."""
         return d(name, "Build.refused", REDECLARE, new,
-                 "the Leave-to-declaration gap, commit to commit, stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)")
+                 "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)")
 
     return (
         d("talker-hold-off-skipped", CHANGED, "                m->held_cs[n] = SRP_REDECLARE_CS;\n",
@@ -243,15 +249,20 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
         d("talker-hold-off-a-centisecond-short", CHANGED, REDECLARE, REDECLARE.replace(" / 10u)", " / 10u - 1u)"),
           "TALKER_DECL holds a changed destination withdrawn while it waits"),
         d("talker-hold-off-takes-its-terms-twice", CHANGED, REDECLARE,
-          REDECLARE.replace(" - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)",
-                            " - 2u * (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u))"),
+          REDECLARE.replace(" - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u)",
+                            " - 2u * (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u))"),
           "no Talker of a changed destination is declared before the hold-off ends"),
         refused("talker-hold-off-drops-the-transmit-term",
-                REDECLARE.replace(" - (CTRL_LOOP_TX_MS + 9u) / 10u)", ")")),
+                REDECLARE.replace(" - (CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u)", ")")),
+        refused("talker-hold-off-drops-the-egress-term", REDECLARE.replace(" + CTRL_LOOP_T_EGRESS_MS", "")),
+        # the hold-off to the commit, its spread agreeing, so that the assertion passes
+        d("talker-hold-off-ends-at-the-commit", RUNNING, SPREAD, TO_THE_COMMIT,
+          "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
+          "withdrawal, at the latest"),
         refused("talker-hold-off-drops-the-join-and-transmit-terms",
                 "#define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS)\n"),
         refused("talker-hold-off-rounds-the-transmit-term-down",
-                REDECLARE.replace("(CTRL_LOOP_TX_MS + 9u) / 10u", "CTRL_LOOP_TX_MS / 10u")),
+                REDECLARE.replace(" + 9u) / 10u", ") / 10u")),
         d("talker-hold-off-never-ends", CHANGED,
           "                if (((i->gate & i->readdressed) >> n & 1u) != 0u) {\n",
           "                if (((i->gate & i->readdressed) >> n & 1u) != 0u && n > CTRL_SRP_SOURCES) {\n",

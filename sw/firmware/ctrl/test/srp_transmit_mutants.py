@@ -32,7 +32,7 @@ SENT = "    if (result > 0) {\n        m->join_left[slot] = SRP_JOIN_CS;\n    }\
 BUILT = ("            const unsigned bit = 1u << n;\n"
          "            m->tx_due = (uint8_t)((m->tx_due & ~bit) | (m->owed_len != 0u ? bit : again));\n")
 #: The least the loop arms the join timer at.
-ARMED = "_Static_assert(CTRL_LOOP_JOIN_CS >= 18u, "
+ARMED = "_Static_assert(CTRL_LOOP_JOIN_CS >= 18u,\n"
 #: A build stopped at a slice boundary, which the next slice resumes.
 PAUSED = "            if (m->tx_resume != 0u) {\n                break;\n            }\n"
 
@@ -154,7 +154,8 @@ def defects(kind: Callable[..., T]) -> tuple[T, ...]:
              "at most three MRPDUs of a participant within 270 ms", suite="srp_own_leaveall.cpp"),
         kind("transmit-join-time-under-the-least", "Build.refused", ARMED,
              "#undef CTRL_LOOP_JOIN_CS\n#define CTRL_LOOP_JOIN_CS 17u\n" + ARMED,
-             "the join timer is armed at Milan v1.2 Table 4.3's least, 180 ms, or longer", path="loop/ctrl_loop.c"),
+             "the join timer is armed at 180 ms, the least JoinTime of Milan v1.2 Table 4.3, or longer",
+             path="loop/ctrl_loop.c"),
         # a frame owed comes first
         kind("transmit-aged-beside-an-owed-frame", OWED, "return m->tx_owed != 0u && !m->owed_len",
              "return m->tx_owed != 0u", "no pass goes to the build while a frame is owed"),

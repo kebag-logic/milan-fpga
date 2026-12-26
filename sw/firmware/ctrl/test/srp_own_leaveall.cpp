@@ -241,10 +241,10 @@ TEST_P(OwnLeaveAllWithdrawal, TheLvGoesOutWithinJoinTimeOnEveryInput) {
                 if (board[n].listener[k]==static_cast<int>(kEvLv)) { sent = true; lv = board[n].ms; }
             }
         }
-        EXPECT_TRUE(sent) << "input " << k << ": no Lv within " << kLvBoundMs << " ms of a withdrawal " << offset
-                          << " ms after the board's LeaveAll";
+        EXPECT_TRUE(sent) << "input " << k << ": no Lv committed within " << kLvBoundMs << " ms of a withdrawal "
+                          << offset << " ms after the board's LeaveAll";
         if (sent) {
-            EXPECT_LE(lv-asked,kLvBoundMs) << "input " << k << ", offset " << offset;
+            EXPECT_LE(lv-asked,kLvBoundMs) << "input " << k << ", offset " << offset << ": the Lv's commit";
         }
         std::printf("OWN-LA input=%u offset_ms=%u leaveall_ms=%u withdrawn_ms=%u lv_ms=%s%u peer_left_ms=%u\n",
                     k,offset,leave_all,asked,sent ? "" : "none>",sent ? lv : asked+kLvBoundMs+50u,
@@ -264,11 +264,11 @@ TEST_P(OwnLeaveAllWithdrawal, TheLvGoesOutWithinJoinTimeOnEveryInput) {
     EXPECT_EQ(peer_record.registered,0u);
 }
 
-// 5 to 200 ms in 5 ms steps, the qualification's 129 ms, and either side of the board's 190 ms join timer.
+// 5 to 200 ms in 5 ms steps, the qualification's 129 ms, and either side of the board's join timer.
 std::vector<unsigned> offsets() {
     std::vector<unsigned> o;
     for (unsigned ms=5;ms<=200;ms+=5) o.push_back(ms);
-    for (unsigned ms : {129u,189u,191u}) o.push_back(ms);
+    for (unsigned ms : {129u,10u*CTRL_LOOP_JOIN_CS-1u,10u*CTRL_LOOP_JOIN_CS+1u}) o.push_back(ms);
     return o;
 }
 INSTANTIATE_TEST_SUITE_P(FiveTo200Ms, OwnLeaveAllWithdrawal, ::testing::ValuesIn(offsets()));
