@@ -3240,6 +3240,73 @@ TEST_F(Core, HeldRetryIsAgedAtTheRoundsPaceWhenTheRoundCouldTakeIt)
     EXPECT_TRUE(aecp_retry_aged(&a,0u))<<"and aged at the pace";
 }
 
+// #1186: the core keeps the end of a counters notice's second (Milan v1.2 5.4.5.2, Table 5.22) and of a round's pace
+// for good, in 32 bits of milliseconds. Neither may hold anything back once it is over, however long ago that was, and
+// each must hold until then, the clock's wrap between the two included.
+namespace {
+constexpr uint32_t DAY=86400000u;
+constexpr uint32_t ROUND_PACE=4u;
+// the clock at the last one: any, at 0, wrapping within the second after it, and at 0 as that second ends
+constexpr uint32_t LAST[]={5000u,0u,UINT32_MAX-400u,0u-1000u};
+struct OldWaits : Core {
+    // An entity that has served for a day, each frame of a notice in a round's pass (`hold`) or the poll's.
+    void serve(uint32_t at,bool hold) {
+        ms=at-DAY;ASSERT_TRUE(aecp_init(&a,&cfg,&ports));a.retry_hold=hold;aecp_open(&a);
+        ASSERT_EQ(change(ms),1u)<<"the first counters notice waits on none before it";
+    }
+    // The passes at this moment. A frame sent in them leaves `late` ms after the time the core last read.
+    unsigned passes(uint32_t late=0) {
+        sent.clear();
+        for(unsigned n=0;n<4;++n){
+            (void)aecp_poll(&a);
+            if(a.retry_hold&&aecp_retry_aged(&a,ROUND_PACE))(void)aecp_retry(&a,1u,1000000);
+            for(auto c:completions)aecp_tx_complete(&a,c,ms+late);
+            completions.clear();
+        }
+        return std::count_if(sent.begin(),sent.end(),[](auto &s){return get(s.second,36,2)==(0x8000u|41u);});
+    }
+    // STREAM_INPUT 0's counters change at `at`, a controller registered: how many counters notices go then.
+    unsigned change(uint32_t at,uint32_t late=0) {
+        ms=at;register_controller();aecp_changed(&a,5,0,8);return passes(late);
+    }
+};
+}
+
+TEST_F(OldWaits, CountersNoticeGoesHoweverOldTheLastOneIs)
+{
+    for(bool hold:{false,true})for(uint32_t last:LAST)for(unsigned days:{1,20,26,45,49,51}){
+        serve(last,hold);ASSERT_EQ(change(last),1u);
+        EXPECT_EQ(change(last+days*DAY),1u)<<"a counters notice goes "<<days<<" days after the last, sent at "<<last
+                                          <<(hold?", in a round":", in the poll");
+    }
+}
+
+TEST_F(OldWaits, CountersNoticesKeepASecondAcrossTheClocksWrap)
+{
+    for(bool hold:{false,true})for(uint32_t last:LAST)for(uint32_t late:{0u,7u}){
+        serve(last,hold);ASSERT_EQ(change(last,late),1u);
+        const uint32_t end=last+late+1000u;
+        EXPECT_CALL(mock,Timer(_,_)).Times(testing::AnyNumber());
+        EXPECT_CALL(mock,Timer(true,end)).Times(testing::AtLeast(1));
+        EXPECT_EQ(change(last+ROUND_PACE+1u),0u)<<"a counters notice waits out the second after one that left "<<late
+                                                <<" ms late, at "<<last;
+        testing::Mock::VerifyAndClearExpectations(&mock);
+        ms=end-1u;EXPECT_EQ(passes(),0u)<<"to its last millisecond";
+        ms=end;EXPECT_EQ(passes(),1u)<<"and goes as the second ends";
+    }
+}
+
+TEST_F(OldWaits, RoundIsAgedHoweverOldTheLastOneIs)
+{
+    for(uint32_t last:LAST)for(unsigned days:{0,20,26,45,51}){
+        serve(last,true);ms=last;register_controller();aecp_changed(&a,5,0,8);(void)aecp_poll(&a);
+        ASSERT_TRUE(aecp_retry_aged(&a,ROUND_PACE));
+        ms=last+ROUND_PACE-1u;EXPECT_FALSE(aecp_retry_aged(&a,ROUND_PACE))<<"a round keeps the pace after one at "<<last;
+        ms=last+ROUND_PACE+days*DAY;
+        EXPECT_TRUE(aecp_retry_aged(&a,ROUND_PACE))<<"a round is aged "<<days<<" days after the last, at "<<last;
+    }
+}
+
 // #665: the event and registry scans walk aecp.live and aecp.used only, so
 // each must hold exactly what the full scans visited: the events holding a
 // notice or a retry, in descriptor order, and the used registrations.
