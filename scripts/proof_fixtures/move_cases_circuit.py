@@ -546,6 +546,13 @@ CASES.append(Case("memory_init", "the same RAM with an initial word from a param
                    "c.sv": RAM1_CHILD.replace(RAM1_WRITE, RAM1_WRITE + RAM1_INIT)
                    .replace("module c(\n", "module c #(\n  parameter logic [3:0] V0_C\n) (\n")},
                   (2, "t:$meminit"), "mem  u_c.mem\n"))
+CASES.append(Case("suffix_paired", "an untouched instance whose name ends in _gate, the suffix Yosys gives a cell it "
+                  "cannot pair", {"box.sv": BOX, "p.sv": OK_BASE.replace("u_box", "u_box_gate")},
+                  ok_head(OK_HEAD.replace("u_box", "u_box_gate")), (0, "PROVEN:"), OK_MAP))
+CASES.append(Case("suffix_unpaired", "the RAM without its map row, under a name that ends in _gate: still seen as "
+                  "unpaired", {"p.sv": RAM1_BASE.replace("mem", "mem_gate")},
+                  {"p.sv": RAM1_HEAD, "c.sv": RAM1_CHILD.replace("mem", "mem_gate")}, (2, "_gate_gate"),
+                  "# the row of mem_gate is missing\n"))
 CASES.append(Case("memory_nomap", "the same RAM without its map row: the memory cell is unpaired and named",
                   {"p.sv": RAM1_BASE}, {"p.sv": RAM1_HEAD, "c.sv": RAM1_CHILD}, (2, "pairing, proof"), ""))
 

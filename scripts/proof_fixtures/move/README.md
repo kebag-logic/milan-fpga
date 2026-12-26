@@ -9,15 +9,19 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | Case | Exit | Must say | What it plants |
 |---|---|---|---|
 | `attribute` | 0 | `PROVEN:` | a keep attribute on the new instance line, which cannot change what the circuit computes |
-| `block_child` | 0 | `kind: a move, g_here.u_c of c in the top` | a correct move into a child inside a generate block, named by its path, with its control |
+| `block_child` | 0 | `parameters none; a move, g_here.u_c of c in the top` | a correct move into a child inside a generate block, named by its path, with its control |
 | `block_child_denied` | 2 | `--expect-child no, so the head must keep the instances of p; it adds: c$p.g_here.u_c` | the caller states a shape without the child, and the child is there |
 | `block_child_fault` | 1 | `NOT PROVEN:` | the same move with another constant in the child (5 for 3) |
+| `block_child_state` | 2 | `state: the head holds 8 bits of registers and memories, the base 4` | the correct move, but the head adds a register nobody reads, hidden from lint |
+| `block_default_name` | 0 | `a move, genblk1.u_c of c in the top` | a correct move into a child inside a block without a name, by the default one |
 | `block_loop` | 2 | `has a generate index: a child inside a generate loop cannot be proven` | a correct move of each lane of a generate loop: an instance with an index is refused |
-| `block_none` | 0 | `kind: a kept design, no g_here.u_c in this shape, as the caller states` | the shape without the block, stated by the caller: the top keeps its circuit, no child |
+| `block_none` | 0 | `parameters S=1; a kept design, no g_here.u_c in this shape, as the caller states` | the shape without the block, stated by the caller: the top keeps its circuit, no child |
 | `block_none_control` | 2 | `--mutant needs a shape that holds the child` | a mutant given for a shape stated to have no child, which would never read it |
 | `block_none_fault` | 1 | `NOT PROVEN:` | the shape without the child, stated, but the block it builds instead has changed |
 | `block_none_monitor` | 2 | `--expect-child no, so the head must keep the instances of p; it adds: box$p.u_spare` | the shape without the child, stated, but the head adds an instance no port shows |
-| `block_none_unnamed` | 2 | `the instances the head adds in p must be g_here.u_c of c alone; it adds: none` | the shape without the block, not stated: a missing child is never taken as right |
+| `block_none_removed` | 2 | `keep the instances of p; it adds: none; it removes: box$p.u_spare` | the shape without the child, stated, but the head drops an instance no port shows |
+| `block_none_state` | 2 | `state: the head holds 4 bits of registers and memories, the base 0` | the shape without the child, stated, but the head adds a register nobody reads |
+| `block_none_unnamed` | 2 | `the instances the head adds in p must be g_here.u_c of c alone; it adds: none; it removes: none` | the shape without the block, not stated: a missing child is never taken as right |
 | `block_second_child` | 2 | `the instances the head adds in p must be g_here.u_c of c alone` | the head builds the child twice, once outside the block |
 | `block_shapes` | 0 | `PROVEN:` | the driver's fixture of the two shapes, with a control (move_proof_selftest.sh) |
 | `block_statement` | 2 | `is neither yes nor no` | a statement that is neither yes nor no |
@@ -110,6 +114,8 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `same_code` | 1 | `NOT PROVEN:` | the same without a move, but a code character changed: not proven |
 | `same_comment` | 0 | `PROVEN:` | a comment-only change, without a child or a map: the head reads the base's sources and the netlists are compared as for a move |
 | `same_hidden_code` | 0 | `the record's defines` | code under a macro the record does not set changes: no build of this row reads it, so the netlists are equal and the proof says so for this row alone; the claim line names the record's defines |
+| `same_state` | 2 | `state: the head holds 8 bits of registers and memories, the base 4: a move adds none` | a change that keeps the design adds a register nobody reads, hidden from the lint |
+| `same_state_memory` | 2 | `state: the head holds 32 bits of registers and memories, the base 16: a move adds none` | a change that keeps the design doubles a memory's words, the new ones unused |
 | `same_unread` | 2 | `inputs: tb/bench.sv changed, but this row does not read it` | a comment in a file the row does not read: the proof would say nothing about it, so it is refused |
 | `second_module` | 2 | `elaboration: head:` | the child's file also defines a module the base defines elsewhere: the reader refuses |
 | `shape_default` | 0 | `PROVEN:` | the record's own header at the default parameters |
@@ -128,7 +134,9 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `sim_parent` | 0 | `PROVEN:` | in the parent the instance is synthesis-only and another circuit drives its output in simulation: outside the claim |
 | `sim_port` | 0 | `PROVEN:` | the moved check reads a top input, which the head ties to 0 through a new child port: only a simulator runs the check |
 | `sim_print` | 2 | `t:$print` | a moved print outside any conditional: a print cell in the netlist, which the checks refuse |
-| `stub` | 0 | `PROVEN:` | an untouched instance moves into the child one bit wider; the port reads the low four bits, which are equal |
+| `stub` | 2 | `state: the head holds 5 bits of registers and memories, the base 4` | an untouched instance moves into the child one bit wider; the port reads the low four bits, which are equal, but a move adds no state |
+| `suffix_paired` | 0 | `PROVEN:` | an untouched instance whose name ends in _gate, the suffix Yosys gives a cell it cannot pair |
+| `suffix_unpaired` | 2 | `_gate_gate` | the RAM without its map row, under a name that ends in _gate: still seen as unpaired |
 | `table` | 0 | `PROVEN:` | a constant table moves: it stays a mux the solver reads bit by bit, so it is proven; a memory pass that made it a ROM would hide it from the solver |
 | `top_port_added` | 2 | `Can't match gate port `w_gate' to a gold port` | the head's parent gains an output port: the pairing matches every port of one side to the other's and refuses the new one; a black box's ports are equal by identity |
 | `top_port_dropped` | 2 | `stubs: head: the ports of the top or of a black box differ` | the head's parent drops its input a and ties a net of that name to b, so r takes b ^ b: the pairing joins the net to the base's port and compares nothing there, and only the compare of the ports refuses it |

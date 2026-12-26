@@ -91,6 +91,16 @@ def ok_head(parent: str = OK_HEAD, kid: str = OK_CHILD) -> dict[str, str]:
     return {"box.sv": BOX, "p.sv": parent, "c.sv": kid}
 
 
+def spare_register(parent: str) -> str:
+    """The parent with one more register, which nothing reads and a comment hides from the lint."""
+    register = """  /* verilator lint_off UNUSEDSIGNAL */
+  logic [3:0] spare;
+  always_ff @(posedge clk) spare <= a;
+  /* verilator lint_on UNUSEDSIGNAL */
+"""
+    return parent.replace("  assign y", register + "  assign y")
+
+
 # ---- a child with one register and nothing else ------------------------------------------------------
 
 REG_CHILD = child("""module c(
