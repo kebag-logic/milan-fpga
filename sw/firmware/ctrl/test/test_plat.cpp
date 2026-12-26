@@ -227,6 +227,14 @@ TEST_F(Plat, K1MilanStatusAnswersTheGradersLines) {
     EXPECT_NE(answer("milan_status\n").find(" AEM=disabled\r\n"), std::string::npos)
         << "K1 an unverified image reads AEM=disabled";
     EXPECT_EQ(console.commands, 2u) << "K1 each line ran once";
+    console.tx_refused = [] { return std::uint32_t{0u}; };
+    EXPECT_EQ(answer("milan_status\r").find("MBX_TX_REFUSED"), std::string::npos)
+        << "K1 no frame refused, no line for it";
+    console.tx_refused = [] { return std::uint32_t{0x2au}; };
+    const std::string refused = answer("milan_status\r");
+    const std::string line = "MBX_TX_REFUSED=0000002a\r\n";
+    EXPECT_TRUE(refused.size() > line.size() && refused.substr(refused.size() - line.size()) == line)
+        << "K1 the frames the mailbox driver refused are its last line";
 }
 
 TEST_F(Plat, K2MilanGettimeAnswersTaiNs) {

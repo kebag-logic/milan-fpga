@@ -11,6 +11,7 @@
 //   Leave indication (IEEE 802.1Q-2018 10.8 NOTE 2: a LeaveAll precedes the messages of its MRPDU).
 // Run at 8x8/1if, every input, and at 1x1/1if (test_ctrl_firmware.py).
 #include "srp_fixture.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdio>
 FW_TALLY_LABEL("ctrl SRP own LeaveAll");
@@ -126,6 +127,24 @@ protected:
         peer = nullptr;
         EXPECT_EQ(ctrl_pool_in_use(&peer_pool),0u);
         Srp::TearDown();
+    }
+    // The least MRPDU length a participant sends over its first two LeaveAlls, no attribute declared.
+    static int least_send(void *ctx, uint8_t, const uint8_t *, size_t len) {
+        auto *least = static_cast<size_t *>(ctx);
+        *least = std::min(*least,len);
+        return 0;
+    }
+    size_t least_mrpdu(mrp_app *app) {
+        size_t least = peer_frame.size();
+        EXPECT_NE(app,nullptr);
+        if (!app) return 0;
+        EXPECT_EQ(mrp_port_configure(app,0,20,500,1000,0x5eedu,true),0);
+        for (unsigned cs=0;cs<4000u;++cs) {
+            mrp_tick(app,0);
+            EXPECT_GE(mrp_transmit(app,0,peer_frame.data(),peer_frame.size(),least_send,&least),0);
+        }
+        mrp_app_destroy(app);
+        return least;
     }
     static int peer_send(void *ctx, uint8_t, const uint8_t *pdu, size_t len) {
         auto *t = static_cast<OwnLeaveAll *>(ctx);
@@ -245,6 +264,17 @@ std::vector<unsigned> offsets() {
     return o;
 }
 INSTANTIATE_TEST_SUITE_P(FiveTo200Ms, OwnLeaveAllWithdrawal, ::testing::ValuesIn(offsets()));
+
+// The mailbox driver's floor is the shortest MRPDU's frame (#1121): an MVRP LeaveAll with no value.
+TEST_F(OwnLeaveAll, TheShortestMrpduIsTheMailboxFloor) {
+    ASSERT_TRUE(ctrl_pool_init(&peer_pool,peer_arena,sizeof(peer_arena),srp_pool_classes,SRP_POOL_N_CLASSES));
+    as_peer([&] {
+        mvrp_ctx vlans{};
+        msrp_ctx streams{};
+        EXPECT_EQ(least_mrpdu(mvrp_app_create(1,&vlans))+14u,size_t{MBX_TX_LEAST_BYTES});
+        EXPECT_GT(least_mrpdu(msrp_app_create(1,&streams))+14u,size_t{MBX_TX_LEAST_BYTES});
+    });
+}
 
 TEST_F(OwnLeaveAll, EveryListenerStaysRegisteredAcrossBothStationsLeaveAlls) {
     // Both stations' LeaveAllTime is 10 s, so each sends LeaveAlls of its own (the other's restarts its timer).

@@ -219,7 +219,7 @@ protected:
     unsigned fill_ring() {
         mbx_model_tx_pause(&model,true);
         unsigned taken=0;
-        for (unsigned len : {200u, 60u, 18u}) {
+        for (unsigned len : {200u, 60u, MBX_TX_LEAST_BYTES}) {
             std::vector<uint8_t> f(len);
             wire_put_be(f.data(),0x0180c200000eull,6);
             wire_put_be(f.data()+6,config.mac[0],6);
