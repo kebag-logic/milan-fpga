@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Check concise prose inside current audience documentation."""
+"""Check concise prose inside current audience documentation.
+
+A page in READER_PAGES has the reader's form instead: it names its level and
+says how the thing works, how to modify it and what a change affects. Its
+sentences have no limit of their own, only its paragraphs.
+"""
 
 from __future__ import annotations
 
@@ -32,13 +37,18 @@ DOCUMENTS = (
     ROOT / "docs" / "design" / "GM_LOSS_RECOVERY.md",
     ROOT / "docs" / "traceability" / "ieee8021as.md",
     ROOT / "docs" / "integration" / "INTEGRATION_GUIDE.md",
-    ROOT / "docs" / "litex" / "CLOCK_DOMAINS.md",
     ROOT / "docs" / "reference" / "SUBMODULES.md",
     ROOT / "docs" / "reference" / "REGISTER_MAP.md",
     ROOT / "docs" / "reference" / "STRICTER_READINGS.md",
     ROOT / "docs" / "DOCUMENTATION_AUDIT.md",
     ROOT / "docs" / "history" / "v1" / "README.md",
 )
+READER_PAGES = (
+    ROOT / "docs" / "litex" / "CLOCK_DOMAINS.md",
+)
+READER_SECTIONS = ("How it works", "How to modify", "What a change affects")
+READER_PARAGRAPH_WORDS = 30
+LEVEL = re.compile(r"^\*\*Level: (?:Entry|Medium|Developer)\b")
 MAX_SENTENCE_WORDS = 10
 MAX_PARAGRAPH_WORDS = 20
 MAX_PARAGRAPH_SENTENCES = 2
@@ -142,6 +152,38 @@ def sentences(text: str) -> list[str]:
     return [part.strip() for part in re.split(r"(?<=[.!?])\s+", normalized) if part.strip()]
 
 
+def word_count(text: str) -> int:
+    """The words of one block that a reader reads as prose."""
+    return len(WORD.findall(normalized_prose(text)))
+
+
+def sections(text: str) -> list[str]:
+    """The page's `##` titles, without those that only stand in fenced code."""
+    titles: list[str] = []
+    fenced = False
+    for raw in text.splitlines():
+        if raw.strip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and raw.startswith("## "):
+            titles.append(raw[3:].strip())
+    return titles
+
+
+def analyze_reader_page(text: str) -> list[Finding]:
+    """Every rule of the reader's form one page breaks."""
+    blocks = prose_blocks(text)
+    findings = [
+        Finding(block.line, f"paragraph has {words} words; maximum is {READER_PARAGRAPH_WORDS}", block.text)
+        for block in blocks
+        if (words := word_count(block.text)) > READER_PARAGRAPH_WORDS
+    ]
+    if not blocks or not LEVEL.match(blocks[0].text):
+        findings.append(Finding(1, "the first paragraph names no level", "**Level: Entry|Medium|Developer**"))
+    present = sections(text)
+    findings += [Finding(1, "missing section", title) for title in READER_SECTIONS if title not in present]
+    return findings
+
+
 def analyze(text: str) -> list[Finding]:
     """Every limit one document breaks: sentence words, then paragraph words
     and paragraph sentences, which only whole paragraphs are held to."""
@@ -180,6 +222,31 @@ def analyze(text: str) -> list[Finding]:
     return findings
 
 
+def reader_selftest() -> list[str]:
+    """What the reader's form fails to refuse, or refuses wrongly."""
+    level = "**Level: Entry.** For everyone."
+    limit = " ".join(["word"] * READER_PARAGRAPH_WORDS)
+    body = "".join(f"## {title}\n\n{limit}.\n\n" for title in READER_SECTIONS)
+    page = f"# Title\n\n{level}\n\n{body}"
+    refused = {
+        "long paragraph": (page.replace(limit, limit + " more", 1), "paragraph has 31 words"),
+        "long list item": (page.replace(limit, f"- {limit} more", 1), "paragraph has 31 words"),
+        "no level": (page.replace(level, "For everyone."), "names no level"),
+        "unknown level": (page.replace("Entry", "Expert"), "names no level"),
+        "late level": (page.replace(level, f"For everyone.\n\n{level}"), "names no level"),
+    }
+    for title in READER_SECTIONS:
+        heading = f"## {title}\n"
+        refused[f"no section {title}"] = (page.replace(heading, ""), "missing section")
+        refused[f"fenced section {title}"] = (page.replace(heading, f"```text\n{heading}```\n"), "missing section")
+    failures = [] if not analyze_reader_page(page) else ["a page in the reader's form was refused"]
+    for name, (planted, reason) in refused.items():
+        found = analyze_reader_page(planted)
+        if len(found) != 1 or reason not in found[0].reason:
+            failures.append(f"{name}: expected one finding '{reason}', got {[item.reason for item in found]}")
+    return failures
+
+
 def selftest() -> int:
     """Prove the limits fire at eleven words and never on exempt material."""
     ten_words = "One two three four five six seven eight nine ten."
@@ -212,6 +279,11 @@ one very long command line remains exempt from prose policy checks
     if "paragraph has too many sentences" not in reasons:
         print("selftest: long paragraph escaped")
         return 1
+    reader_failures = reader_selftest()
+    for failure in reader_failures:
+        print(f"selftest: {failure}")
+    if reader_failures:
+        return 1
     print("documentation style selftest: OK")
     return 0
 
@@ -224,22 +296,23 @@ def main() -> int:
         print(__doc__)
         return 2
 
-    missing = [path for path in DOCUMENTS if not path.is_file()]
+    checks = [(path, analyze) for path in DOCUMENTS] + [(path, analyze_reader_page) for path in READER_PAGES]
+    missing = [path for path, _ in checks if not path.is_file()]
     if missing:
         for path in missing:
             print(f"missing current document: {path.relative_to(ROOT)}")
         return 1
 
     failures = 0
-    for path in DOCUMENTS:
-        for finding in analyze(path.read_text(encoding="utf-8")):
+    for path, check in checks:
+        for finding in check(path.read_text(encoding="utf-8")):
             failures += 1
             excerpt = " ".join(finding.text.split())
             print(f"{path.relative_to(ROOT)}:{finding.line}: {finding.reason}: {excerpt}")
     if failures:
         print(f"documentation style: FAIL ({failures} findings)")
         return 1
-    print(f"documentation style: OK ({len(DOCUMENTS)} current documents)")
+    print(f"documentation style: OK ({len(checks)} current documents, {len(READER_PAGES)} of them in the reader's form)")
     return 0
 
 
