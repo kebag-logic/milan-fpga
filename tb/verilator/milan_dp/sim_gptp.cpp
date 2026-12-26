@@ -435,9 +435,9 @@ class GptpPlaneHarness {
     rmem_edge(dut); dmem_edge(dut);
     dut->axis_clk = 1; dut->gtx_clk = 1;
     dut->clk_audio_i = 1; dut->clk_tdm_i = 1; dut->eval();
-    if (dut->rootp->milan_datapath__DOT__asp_resp_entry_w)
+    if (dut->rootp->milan_datapath__DOT__u_stream_query__DOT__asp_resp_entry_w)
       asp_entry_cyc = sim_cyc;
-    if (hold_gsi_beat) dut->rootp->milan_datapath__DOT__gsi_srv1_r = 0;
+    if (hold_gsi_beat) dut->rootp->milan_datapath__DOT__u_stream_query__DOT__gsi_srv1_r = 0;
     sim_cyc++;
     return fire;
   }
@@ -1625,7 +1625,7 @@ class GptpPlaneHarness {
     bool cut_capture = false;
     for (int n = 0; n < 200000 && !cut_capture; n++) {
       tick(dut);
-      cut_capture = dut->rootp->milan_datapath__DOT__asp_resp_capture_w;
+      cut_capture = dut->rootp->milan_datapath__DOT__u_stream_query__DOT__asp_resp_capture_w;
     }
     expect("in-flight fabric response reached first-count snapshot",
            cut_capture, 1);

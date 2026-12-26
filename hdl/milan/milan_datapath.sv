@@ -3988,128 +3988,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign aecp_odmap_wr_slot_w = amap_edit_owr_slot_r;
   assign aecp_odmap_wr_word_w = amap_edit_owr_word_r;
   assign aecp_odmap_dyn_w     = |ADP_DMAP_OUT_MASK_C;
-  // ------------------------------------------------------------------------
-  //  GET_COUNTERS (1722.1-2021 7.4.42, Milan v1.2 5.4.2.25 / Table 5.16)
-  // ------------------------------------------------------------------------
-  //! The processor parses the command and lays out the response; THIS file
-  //! says what the numbers mean, because the events Table 5.6 counts happen
-  //! here. One quadlet is asked for at a time on ctr_word_o: 0..31 is the
-  //! Table 7-157 counters_block quadlet at block byte 4*n, and 32 is the
-  //! counters_valid mask itself.
-  //!
-  //! TWO ORDERS, AND THEY DIFFER. KL_avtp_rx_monitor_ctx publishes its twelve
-  //! tallies in its OWN order (its C_*_C localparams: ..., UF, LT, ET, FRX,
-  //! then TV, TNV last, because the tv pair was added after the rest). The
-  //! standard interleaves them: TIMESTAMP_VALID and TIMESTAMP_NOT_VALID sit
-  //! at offsets 24 and 28, BEFORE UNSUPPORTED_FORMAT at 32. The case below is
-  //! written in the standard's offset order with the monitor's own symbol
-  //! names on the right, so the two orderings are visible side by side rather
-  //! than fused into a transcribed table of numbers.
-  //!
-  //! MASK BIT == QUADLET INDEX. Table 7-156 numbers MEDIA_LOCKED bit #31 and
-  //! Table 7-157 puts it at offset 0; TIMESTAMP_VALID is bit #25 at offset
-  //! 24. So the table's bit # is 31 - n and its weight is 2^n, which makes
-  //! the counters_valid bit for quadlet n exactly bit n of a conventional
-  //! LSB-0 word. 0xFFF is quadlets 0..11 = every counter Table 7-157 defines
-  //! for a STREAM_INPUT before the reserved span at offset 48.
-  //!
-  //! ALL TWELVE, not the ten Milan makes mandatory. Milan v1.2 Table 5.6
-  //! does not require TIMESTAMP_VALID / TIMESTAMP_NOT_VALID (they are an IEEE
-  //! set Milan declines to compel, NOT a Milan addition), but this monitor
-  //! genuinely counts them per sink, and 7.4.42.2's bit means "this counter
-  //! exists and is valid". Claiming a counter we keep is honest; the failure
-  //! mode this face exists to avoid is the reverse - a mask of ones over a
-  //! block that never moves.
-  localparam int MON_ML_C  = 0, MON_MU_C  = 1, MON_SI_C = 2, MON_SM_C  = 3,
-                 MON_MR_C  = 4, MON_TU_C  = 5, MON_UF_C = 6, MON_LT_C  = 7,
-                 MON_ET_C  = 8, MON_FRX_C = 9, MON_TV_C = 10, MON_TNV_C = 11;
-  localparam logic [31:0] CTR_VALID_SIN_C = 32'h0000_0FFF;
-  localparam logic [15:0] DESC_STREAM_INPUT_C = 16'h0005;  //! Table 7-4
 
   //! the monitor serves ONE counter per read, named by sink and column
   wire [31:0] mon_diag_q_w;
-
-  //! WHICH OBJECT WE ARE ALLOWED TO ANSWER FOR. There is no NO_SUCH_DESCRIPTOR
-  //! arm on this face - it carries data and a mask, nothing else - so an
-  //! index the monitor has no context for MUST come back as an empty mask
-  //! rather than as some other sink's numbers. aecp_diag_idx_w is only four
-  //! bits and KL_avtp_rx_monitor_ctx CLAMPS an out-of-range value to 0, so
-  //! feeding it ctr_desc_index_o unguarded would answer a GET_COUNTERS for
-  //! STREAM_INPUT 9 with sink 0's counters under a full mask: a wrong-object
-  //! answer, which is the same class of lie as an advertised zero. The guard
-  //! is the reason the index is qualified before it is narrowed.
-  //!
-  //! N_STREAMS is the monitor's N_LISTENERS_P. The CRF sink appended after the
-  //! AAF inputs has no monitor context, so this guard stops below it; its row
-  //! is KL_crf_rx's and is served by ctr_crf_w further down.
-  //! -------------------------------------------------------------------
-  //! REGISTERED ANSWER SERVER (USER 2026-08-15: pipeline the failing
-  //! endpoints). The v48 route failed at WNS -1.7 on ONE cone: the engine's
-  //! captured selectors left the processor, ran the answer muxes below
-  //! combinationally (the audio-map page scans and the Tables 5.9-5.12 flag
-  //! terms are over a nanosecond deep), and landed back in the engine's
-  //! gather register in the same cycle. The faces' OWN wait contract is the
-  //! cut: selectors register HERE, the deep mux computes from the REGISTERED
-  //! copy into a data register, and wait holds each beat for the two cycles
-  //! that takes. The engine's gather beats are HOLD-tolerant by design (the
-  //! integrator-hold checks in the harnesses), and the per-beat cost is two
-  //! 10 ns cycles against millisecond commands.
-  wire  [31:0] ctr_ans_raw_w;
-  logic [15:0] ctrq_type_r, ctrq_index_r;
-  logic  [5:0] ctrq_word_r;
-  logic        ctr_srv1_r, ctr_srv2_r;
-  logic [31:0] ctr_data_r;
-  wire ctr_sel_match_w = (ctrq_type_r  == pp_ctr_desc_type_w)
-                      && (ctrq_index_r == pp_ctr_desc_index_w)
-                      && (ctrq_word_r  == pp_ctr_word_w);
-  always_ff @(posedge axis_clk or negedge axis_resetn) begin : ctr_answer_srv
-    if (!axis_resetn) begin
-      ctrq_type_r <= 16'd0; ctrq_index_r <= 16'd0; ctrq_word_r <= 6'd0;
-      ctr_srv1_r  <= 1'b0;  ctr_srv2_r   <= 1'b0;  ctr_data_r  <= 32'd0;
-    end else begin
-      ctrq_type_r  <= pp_ctr_desc_type_w;
-      ctrq_index_r <= pp_ctr_desc_index_w;
-      ctrq_word_r  <= pp_ctr_word_w;
-      ctr_srv1_r   <= pp_ctr_req_w && ctr_sel_match_w;
-      ctr_srv2_r   <= pp_ctr_req_w && ctr_sel_match_w && ctr_srv1_r;
-      ctr_data_r   <= ctr_ans_raw_w;
-    end
-  end
-
-  wire ctr_sin_w = (ctrq_type_r == DESC_STREAM_INPUT_C)
-                && (ctrq_index_r < 16'(N_STREAMS));
-
-  assign aecp_diag_idx_w = ctr_sin_w ? ctrq_index_r[3:0] : 4'd0;
-
-  //! The quadlet names a monitor COLUMN, and the monitor reads that one
-  //! counter of the sink (#640 M6: one table read, no word multiplexer).
-  logic [3:0]  mon_diag_col_w;
-  logic        ctr_col_v_w;   //! the quadlet is one of the twelve counters
-  always_comb begin
-    ctr_col_v_w = 1'b1;
-    unique case (ctrq_word_r)
-      6'd0    : mon_diag_col_w = 4'(MON_ML_C);  // @0   MEDIA_LOCKED
-      6'd1    : mon_diag_col_w = 4'(MON_MU_C);  // @4   MEDIA_UNLOCKED
-      6'd2    : mon_diag_col_w = 4'(MON_SI_C);  // @8   STREAM_INTERRUPTED
-      6'd3    : mon_diag_col_w = 4'(MON_SM_C);  // @12  SEQ_NUM_MISMATCH
-      6'd4    : mon_diag_col_w = 4'(MON_MR_C);  // @16  MEDIA_RESET
-      6'd5    : mon_diag_col_w = 4'(MON_TU_C);  // @20  TIMESTAMP_UNCERTAIN
-      6'd6    : mon_diag_col_w = 4'(MON_TV_C);  // @24  TIMESTAMP_VALID
-      6'd7    : mon_diag_col_w = 4'(MON_TNV_C); // @28  TIMESTAMP_NOT_VALID
-      6'd8    : mon_diag_col_w = 4'(MON_UF_C);  // @32  UNSUPPORTED_FORMAT
-      6'd9    : mon_diag_col_w = 4'(MON_LT_C);  // @36  LATE_TIMESTAMP
-      6'd10   : mon_diag_col_w = 4'(MON_ET_C);  // @40  EARLY_TIMESTAMP
-      6'd11   : mon_diag_col_w = 4'(MON_FRX_C); // @44  FRAMES_RX
-      default : begin              // counters_valid, @48..@92 reserved,
-        mon_diag_col_w = 4'(MON_ML_C);  // @96.. ENTITY_SPECIFIC
-        ctr_col_v_w    = 1'b0;
-      end
-    endcase
-  end
-  logic [31:0] ctr_blk_w;
-  assign ctr_blk_w = ctr_col_v_w              ? mon_diag_q_w
-                   : (ctrq_word_r == 6'd32)   ? CTR_VALID_SIN_C   // counters_valid
-                   : 32'd0;
 
   // ------------------------------------------------------------------------
   //  AVB_INTERFACE and CLOCK_DOMAIN counters (Milan v1.2 5.3.6.3 Table 5.1,
@@ -4161,14 +4042,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //!     clock was always INTERNAL and the two questions were one. tu resets 1
   //!     (unknown is NOT valid), so locked still resets LOW, and the counters
   //!     are still edges of ONE registered level.
-  localparam logic [15:0] DESC_AVB_INTERFACE_C = 16'h0009;  //! Table 7-4
-  localparam logic [15:0] DESC_CLOCK_DOMAIN_C  = 16'h0024;  //! Table 7-4
-  //! Table 7-158 numbers LINK_UP bit #31 (quadlet 0), LINK_DOWN #30 (1),
-  //! GPTP_GM_CHANGED #26 (5, block byte 20); Table 7-160 LOCKED #31 (0),
-  //! UNLOCKED #30 (1). Mask bit n = quadlet n, LSB-0 (the Table 7-156
-  //! arithmetic in the Stream Input section above).
-  localparam logic [31:0] CTR_VALID_AVB_C  = 32'h0000_0023;
-  localparam logic [31:0] CTR_VALID_CKD_C  = 32'h0000_0003;
 
   logic        ctr_link_q_r, ctr_mclk_q_r;
   //! THE EDGES THE TWO FAMILIES COUNT, named once so the Milan Table 5.22
@@ -4209,107 +4082,48 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     end
   end
 
-  //! ONE interface and ONE clock domain in every shipped shape, so index 0
-  //! is the only object either family can answer for - the same
-  //! wrong-object rule as the Stream Input clamp above: any other index is
-  //! an EMPTY mask over a zero block, never quadlets that belong to 0.
-  wire ctr_avb_w = (ctrq_type_r == DESC_AVB_INTERFACE_C)
-                && (ctrq_index_r == 16'd0);
-  wire ctr_ckd_w = (ctrq_type_r == DESC_CLOCK_DOMAIN_C)
-                && (ctrq_index_r == 16'd0);
-
-  logic [31:0] ctr_avb_blk_w;
-  always_comb begin
-    unique case (ctrq_word_r)
-      6'd0    : ctr_avb_blk_w = ctr_linkup_r;    // @0   LINK_UP
-      6'd1    : ctr_avb_blk_w = ctr_linkdn_r;    // @4   LINK_DOWN
-      6'd5    : ctr_avb_blk_w = ctr_gmchg_r;     // @20  GPTP_GM_CHANGED
-      6'd32   : ctr_avb_blk_w = CTR_VALID_AVB_C; //      counters_valid
-      default : ctr_avb_blk_w = 32'd0;  // FRAMES_TX/RX + RX_CRC_ERROR live
-                                        // in mac_rmon's domain: unclaimed
-                                        // here rather than claimed-zero
-    endcase
-  end
-
-  logic [31:0] ctr_ckd_blk_w;
-  always_comb begin
-    unique case (ctrq_word_r)
-      6'd0    : ctr_ckd_blk_w = ctr_mlock_r;     // @0   LOCKED
-      6'd1    : ctr_ckd_blk_w = ctr_munlock_r;   // @4   UNLOCKED
-      6'd32   : ctr_ckd_blk_w = CTR_VALID_CKD_C; //      counters_valid
-      default : ctr_ckd_blk_w = 32'd0;
-    endcase
-  end
-
-  //! Stream Output uses Milan Table 5.17, not IEEE Table 7-159. Milan removes
-  //! three IEEE counters and compacts the surviving five into quadlets 0..4.
-  localparam logic [15:0] DESC_STREAM_OUTPUT_C = 16'h0006; //! Table 7-4
-  localparam logic [31:0] CTR_VALID_SOUT_C = 32'h0000_001F;
-  wire ctr_sout_w = (ctrq_type_r == DESC_STREAM_OUTPUT_C)
-                 && (32'(ctrq_index_r) < ACMP_SRC_C);
-  logic [31:0] ctr_sout_blk_w;
-  always_comb begin
-    unique case (ctrq_word_r)
-      6'd0    : ctr_sout_blk_w = tkdiag_cnt_w[0*32 +: 32]; // STREAM_START
-      6'd1    : ctr_sout_blk_w = tkdiag_cnt_w[1*32 +: 32]; // STREAM_STOP
-      6'd2    : ctr_sout_blk_w = tkdiag_cnt_w[2*32 +: 32]; // MEDIA_RESET
-      6'd3    : ctr_sout_blk_w = tkdiag_cnt_w[3*32 +: 32]; // TIMESTAMP_UNCERTAIN
-      6'd4    : ctr_sout_blk_w = tkdiag_cnt_w[4*32 +: 32]; // FRAMES_TX
-      6'd32   : ctr_sout_blk_w = CTR_VALID_SOUT_C;
-      default : ctr_sout_blk_w = 32'd0;
-    endcase
-  end
-
-  //! THE CRF MEDIA CLOCK INPUT (#529). The shape appends it as the Stream
-  //! Input at CRF_SNK_IDX_C = N_STREAMS, and Milan 5.3.8.10 owes it the
-  //! Table 5.6 counters "for each Stream Input" with no CRF exemption, so
-  //! Table 5.16 applies to it as to any AAF input. Its ten tallies are
-  //! KL_crf_rx's, 32-bit and wrapping (gh #61). Milan keeps the IEEE Table
-  //! 7-157 offsets for a Stream Input (only Table 5.17 compacts, and only for
-  //! Stream Outputs), so the quadlets below are the AAF rows' and only the
-  //! mask differs. 0xF3F claims the ten and leaves TIMESTAMP_VALID and
-  //! TIMESTAMP_NOT_VALID (quadlets 6 and 7) unclaimed: the CRF engine keeps
-  //! no tally for them, and claiming a counter nothing moves is the lie this
-  //! face exists to prevent. A shape that declares no CRF sink has no such
-  //! row, and the guard keeps the neighbouring index from answering for it.
-  localparam logic [31:0] CTR_VALID_CRF_C = 32'h0000_0F3F;
-  wire ctr_crf_w = (ACMP_SINKS_C > N_STREAMS)
-                && (ctrq_type_r == DESC_STREAM_INPUT_C)
-                && (32'(ctrq_index_r) == CRF_SNK_IDX_C);
-  logic [31:0] ctr_crf_blk_w;
-  always_comb begin : ctr_crf_block
-    unique case (ctrq_word_r)
-      6'd0    : ctr_crf_blk_w = crf_lockcnt_w;   // @0   MEDIA_LOCKED
-      6'd1    : ctr_crf_blk_w = crf_unlockcnt_w; // @4   MEDIA_UNLOCKED
-      6'd2    : ctr_crf_blk_w = crf_intrcnt_w;   // @8   STREAM_INTERRUPTED
-      6'd3    : ctr_crf_blk_w = crf_seqerr_w;    // @12  SEQ_NUM_MISMATCH
-      6'd4    : ctr_crf_blk_w = crf_mrcnt_w;     // @16  MEDIA_RESET
-      6'd5    : ctr_crf_blk_w = crf_tucnt_w;     // @20  TIMESTAMP_UNCERTAIN
-      6'd8    : ctr_crf_blk_w = crf_fmterr_w;    // @32  UNSUPPORTED_FORMAT
-      6'd9    : ctr_crf_blk_w = crf_latecnt_w;   // @36  LATE_TIMESTAMP
-      6'd10   : ctr_crf_blk_w = crf_earlycnt_w;  // @40  EARLY_TIMESTAMP
-      6'd11   : ctr_crf_blk_w = crf_pducnt_w;    // @44  FRAMES_RX
-      6'd32   : ctr_crf_blk_w = CTR_VALID_CRF_C; //      counters_valid
-      default : ctr_crf_blk_w = 32'd0;  // @24/@28 unclaimed, @48.. reserved
-    endcase
-  end : ctr_crf_block
-
-  //! Everything else, including ENTITY and out-of-range indices, answers zero data
-  //! AND an empty mask on the same term, so the two can never disagree.
-  assign ctr_ans_raw_w = ctr_sin_w ? ctr_blk_w
-                       : ctr_crf_w ? ctr_crf_blk_w
-                       : ctr_sout_w ? ctr_sout_blk_w
-                       : ctr_avb_w ? ctr_avb_blk_w
-                       : ctr_ckd_w ? ctr_ckd_blk_w
-                       : 32'd0;
-  //! HOLD per the face contract: two cycles per beat while the registered
-  //! server settles, then the answer is stable in ctr_data_r.
-  assign pp_ctr_data_w = ctr_data_r;
-  //! the LIVE match term closes the stale-beat window: the engine may
-  //! advance its selector in the same cycle it consumes a beat, and srv2
-  //! stays high one cycle past the change - without this term that one
-  //! cycle accepted the NEW word with the OLD answer
-  assign pp_ctr_wait_w = pp_ctr_req_w && !(ctr_srv2_r && ctr_sel_match_w);
+  //! The GET_COUNTERS answer face: the selector copy, the answer muxes and
+  //! the registered answer (KL_counter_query). The counters above stay
+  //! here. The descriptor types it shares with the change arbiter below
+  //! are KL_query_pkg's, imported here, before their first use.
+  import KL_query_pkg::*;
+  wire [15:0] ctrq_index_r;
+  wire  [3:0] mon_diag_col_w;
+  KL_counter_query #(
+      .N_STREAMS     (N_STREAMS),
+      .ACMP_SRC_C    (ACMP_SRC_C),
+      .ACMP_SINKS_C  (ACMP_SINKS_C),
+      .CRF_SNK_IDX_C (CRF_SNK_IDX_C)
+    ) u_ctr_query (
+      .axis_clk            (axis_clk),
+      .axis_resetn         (axis_resetn),
+      .pp_ctr_req_w        (pp_ctr_req_w),
+      .pp_ctr_desc_type_w  (pp_ctr_desc_type_w),
+      .pp_ctr_desc_index_w (pp_ctr_desc_index_w),
+      .pp_ctr_word_w       (pp_ctr_word_w),
+      .pp_ctr_data_w       (pp_ctr_data_w),
+      .pp_ctr_wait_w       (pp_ctr_wait_w),
+      .aecp_diag_idx_w     (aecp_diag_idx_w),
+      .mon_diag_col_o      (mon_diag_col_w),
+      .mon_diag_q_w        (mon_diag_q_w),
+      .ctrq_index_o        (ctrq_index_r),
+      .tkdiag_cnt_w        (tkdiag_cnt_w),
+      .ctr_linkup_r        (ctr_linkup_r),
+      .ctr_linkdn_r        (ctr_linkdn_r),
+      .ctr_gmchg_r         (ctr_gmchg_r),
+      .ctr_mlock_r         (ctr_mlock_r),
+      .ctr_munlock_r       (ctr_munlock_r),
+      .crf_lockcnt_w       (crf_lockcnt_w),
+      .crf_unlockcnt_w     (crf_unlockcnt_w),
+      .crf_intrcnt_w       (crf_intrcnt_w),
+      .crf_seqerr_w        (crf_seqerr_w),
+      .crf_mrcnt_w         (crf_mrcnt_w),
+      .crf_tucnt_w         (crf_tucnt_w),
+      .crf_fmterr_w        (crf_fmterr_w),
+      .crf_latecnt_w       (crf_latecnt_w),
+      .crf_earlycnt_w      (crf_earlycnt_w),
+      .crf_pducnt_w        (crf_pducnt_w)
+    );
 
   // ------------------------------------------------------------------------
   //  GET_AUDIO_MAP (1722.1-2021 7.4.44, Milan v1.2 5.4.2.26 / 5.3.3.9)
@@ -4358,248 +4172,17 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int AMAP_IN_KEYS_C  = ADP_DMAP_IN_KEYS_C;
   localparam int AMAP_IN_KEY_W_C = (AMAP_IN_KEYS_C <= 2)
                                   ? 1 : $clog2(AMAP_IN_KEYS_C);
-  localparam int AMAP_PAGE_C     = ADP_DMAP_IN_PAGE_C;
   localparam logic [15:0] DESC_STREAM_PORT_IN_C = 16'h000E;  //! Table 7-1
 
   //! Protocol-visible input mapping image. The render map RAM is a physical
   //! projection of this store, not the model itself.
   logic [AMAP_IN_KEYS_C*8-1:0] amap_in_store_r;
 
-  //! WHICH OBJECT WE ARE ALLOWED TO ANSWER FOR - the counters-face rule
-  //! restated: a port or page this fabric has no context for answers an
-  //! EMPTY page (number_of_mappings 0, zero records), never another
-  //! object's data. number_of_maps 0 for an unknown port is what lets the
-  //! processor agree with its descriptor store instead of this guard.
-  //! REGISTERED ANSWER SERVER - same cut as the counters face above (the
-  //! v48 -1.7 ns cone): selectors register in, the page walks below compute
-  //! from the registered copy, the answer lands in a register, wait holds
-  //! two cycles per beat under the face's own HOLD contract.
-  logic [15:0] amapq_type_r, amapq_index_r, amapq_map_r;
-  logic  [1:0] amapq_sel_r;
-  logic  [7:0] amapq_rec_r;
-  logic [63:0] amap_data_r;
-  logic [63:0] amap_ans_raw_w;  //! written by the amap_answer comb block
-  wire amap_sel_match_w = (amapq_type_r  == pp_amap_desc_type_w)
-                       && (amapq_index_r == pp_amap_desc_index_w)
-                       && (amapq_map_r   == pp_amap_map_index_w)
-                       && (amapq_sel_r   == pp_amap_sel_w)
-                       && (amapq_rec_r   == pp_amap_rec_w);
-  //! SEQUENTIAL page walk (v48b verdict: the 8-slot combinational scans -
-  //! eight parallel indexed reads of the flat map exports - were the
-  //! worst path at WNS -1.3 all by themselves; registering the selectors
-  //! in front changed nothing about the scan's own depth). One slot per
-  //! cycle under the face's hold: per-cycle logic is ONE indexed read plus
-  //! an increment, and a beat costs ten cycles against ms-scale commands.
   localparam int AMAP_OUT_KEYS_C = N_STREAMS * 8;
   localparam int AMAP_OUT_KEY_W_C = (AMAP_OUT_KEYS_C <= 2)
                                    ? 1 : $clog2(AMAP_OUT_KEYS_C);
-  localparam int AMAP_WALK_W_C = (AMAP_OUT_KEYS_C <= 2)
-                                ? 1 : $clog2(AMAP_OUT_KEYS_C + 1);
-  logic [AMAP_WALK_W_C-1:0] amap_walk_j_r;  //! stage-A slot cursor
-  logic [AMAP_WALK_W_C-1:0] amap_walk_jq_r; //! stage-B cursor (one behind)
-  logic        amap_stageb_v_r;    //! stage B holds a valid entry
-  logic [7:0]  amap_in_ent_q_r;    //! stage-A registered render-map entry
-  logic [12:0] amap_out_ent_q_r;   //! stage-A registered capture-map entry
-  logic        amap_out_owner_v_q_r;
-  logic [15:0] amap_out_owner_q_r;
-  logic [15:0] amap_out_cluster_q_r;
-  logic        amap_done_r;
-  logic [7:0]  amap_seen_r;
-  logic [15:0] amap_cnt_r;
-  logic [63:0] amap_rec_r2;
-  //! amap_in_ent_w: the stage-A render-map entry, declared ahead of the
-  //! amap_answer_srv pipeline, its first reader (#193); driven by
-  //! amap_page_slot below.
-  logic [7:0] amap_in_ent_w;
-  //! amap_out_ent_w/amap_out_owner_v_w/amap_out_owner_w/amap_out_cluster_w:
-  //! the stage-A capture-map entry terms, declared ahead of
-  //! amap_answer_srv, their first reader (#193); driven by amap_out_slot
-  //! below.
-  logic [12:0] amap_out_ent_w;
-  logic        amap_out_owner_v_w;
-  logic [15:0] amap_out_owner_w;
-  logic [15:0] amap_out_cluster_w;
-  //! amap_slot_hit_w/amap_slot_rec_w: the direction select the sequential
-  //! accumulator consumes, declared ahead of amap_answer_srv, their first
-  //! reader (#193); the expressions stay below, past the terms they read.
-  wire        amap_slot_hit_w;
-  wire [63:0] amap_slot_rec_w;
-  //! amap_spo_w: the STREAM_PORT_OUTPUT selector, declared ahead of
-  //! amap_answer_srv, its first reader (#193); the expression stays below
-  //! with the OUTPUT-half constants it reads.
-  wire amap_spo_w;
-  always_ff @(posedge axis_clk or negedge axis_resetn) begin : amap_answer_srv
-    if (!axis_resetn) begin
-      amapq_type_r <= 16'd0; amapq_index_r <= 16'd0; amapq_map_r <= 16'd0;
-      amapq_sel_r  <= 2'd0;  amapq_rec_r   <= 8'd0;
-      amap_walk_j_r <= '0; amap_walk_jq_r <= '0; amap_done_r <= 1'b0;
-      amap_stageb_v_r <= 1'b0; amap_in_ent_q_r <= 8'd0; amap_out_ent_q_r <= 13'd0;
-      amap_out_owner_v_q_r <= 1'b0; amap_out_owner_q_r <= 16'd0;
-      amap_out_cluster_q_r <= 16'd0;
-      amap_seen_r <= 8'd0; amap_cnt_r <= 16'd0; amap_rec_r2 <= 64'd0;
-      amap_data_r <= 64'd0;
-    end else begin
-      amapq_type_r  <= pp_amap_desc_type_w;
-      amapq_index_r <= pp_amap_desc_index_w;
-      amapq_map_r   <= pp_amap_map_index_w;
-      amapq_sel_r   <= pp_amap_sel_w;
-      amapq_rec_r   <= pp_amap_rec_w;
-      if (!amap_sel_match_w) begin
-        //! a fresh beat restarts the walk against the newly latched selector
-        amap_walk_j_r <= '0;
-        amap_walk_jq_r <= '0;
-        amap_stageb_v_r <= 1'b0;
-        amap_done_r   <= 1'b0;
-        amap_seen_r   <= 8'd0;
-        amap_cnt_r    <= 16'd0;
-        amap_rec_r2   <= 64'd0;
-      end else if (!amap_done_r) begin
-        //! two-stage overlapped slot pipeline (v48c verdict: the per-slot
-        //! logic alone - the 512-bit indexed read PLUS the resolver, range
-        //! compares and record formatting - was still 0.7 ns over). Stage A
-        //! registers the RAW entry for slot j; stage B, one cycle behind on
-        //! j_q, formats and accumulates from the registered entry. The walk
-        //! grows to nine cycles; the per-cycle depth halves.
-        amap_in_ent_q_r  <= amap_in_ent_w;
-        amap_out_ent_q_r <= amap_out_ent_w;
-        amap_out_owner_v_q_r <= amap_out_owner_v_w;
-        amap_out_owner_q_r <= amap_out_owner_w;
-        amap_out_cluster_q_r <= amap_out_cluster_w;
-        amap_walk_jq_r   <= amap_walk_j_r;
-        amap_stageb_v_r  <= 1'b1;
-        if (amap_stageb_v_r && amap_slot_hit_w) begin
-          if (amap_seen_r == amapq_rec_r) amap_rec_r2 <= amap_slot_rec_w;
-          amap_seen_r <= amap_seen_r + 8'd1;
-          amap_cnt_r  <= amap_cnt_r + 16'd1;
-        end
-        if (amap_stageb_v_r
-            && (((!amap_spo_w)
-                 && (32'(amap_walk_jq_r) == AMAP_PAGE_C - 1))
-                || (amap_spo_w
-                    && (32'(amap_walk_jq_r) == AMAP_OUT_KEYS_C - 1))))
-          amap_done_r <= 1'b1;
-        if (((!amap_spo_w) && (32'(amap_walk_j_r) < AMAP_PAGE_C))
-            || (amap_spo_w && (32'(amap_walk_j_r) < AMAP_OUT_KEYS_C)))
-          amap_walk_j_r <= amap_walk_j_r + AMAP_WALK_W_C'(1);
-      end else begin
-        amap_data_r <= amap_ans_raw_w;
-      end
-    end
-  end
-  //! served = walked + one data-register cycle behind it
-  logic amap_srv_r;
-  always_ff @(posedge axis_clk or negedge axis_resetn) begin : amap_srv_track
-    if (!axis_resetn) amap_srv_r <= 1'b0;
-    else amap_srv_r <= amap_done_r && amap_sel_match_w;
-  end
-
-  logic [6:0] amap_in_pbase_w, amap_in_pcls_w, amap_in_nmaps_w;
-  always_comb begin : amap_in_port_shape
-    amap_in_pbase_w = 7'd0;
-    amap_in_pcls_w = 7'd0;
-    amap_in_nmaps_w = 7'd0;
-    for (int p = 0; p < AMAP_IN_PORTS_C; p++) begin
-      if (amapq_index_r == 16'(p)) begin
-        amap_in_pbase_w = ADP_DMAP_IN_PBASE_C[p];
-        amap_in_pcls_w = ADP_DMAP_IN_PCLS_C[p];
-        amap_in_nmaps_w = ADP_DMAP_IN_PNMAPS_C[p];
-      end
-    end
-  end : amap_in_port_shape
-
-  wire amap_spi_w = (amapq_type_r == DESC_STREAM_PORT_IN_C)
-                 && (32'(amapq_index_r) < AMAP_IN_PORTS_C)
-                 && (amapq_index_r < 16'd64)
-                 && ADP_DMAP_IN_MASK_C[amapq_index_r[5:0]];
-  wire amap_page_ok_w = amap_spi_w
-                     && (32'(amapq_map_r) < 32'(amap_in_nmaps_w));
-
-  //! the page walk, combinational over the flat map export: page P covers
-  //! port-relative offsets [P*PAGE, min((P+1)*PAGE, clusters)); the generated
-  //! base translates that offset into the model's global cluster key.
-  //! At most PAGE (<= 8) candidate slots, so the popcount and the k-th
-  //! select are a handful of LUTs, and the answer never holds the beat.
-  //! per-slot terms of the SEQUENTIAL walk: slot j of the queried page,
-  //! one indexed read per cycle (the whole point of the sequential form)
-  //! stage A of the slot pipeline: the ADDRESS MATH and the 512-bit
-  //! indexed read, nothing else - the result registers into
-  //! amap_in_ent_q_r and stage B consumes it a cycle later
-  //! (amap_in_ent_w is declared above amap_answer_srv, its first
-  //! reader, #193)
-  always_comb begin : amap_page_slot
-    int unsigned off_c, g_c;
-    off_c = (amap_page_ok_w ? 32'(amapq_map_r) : 32'd0)
-            * AMAP_PAGE_C + 32'(amap_walk_j_r);
-    g_c   = 32'(amap_in_pbase_w) + off_c;
-    //! A slot outside the page, port or protocol store reads as
-    //! UNMAPPED - its en bit is 0, so stage B cannot count or match it
-    amap_in_ent_w = (amap_page_ok_w && (32'(amap_walk_j_r) < AMAP_PAGE_C)
-                     && (off_c < 32'(amap_in_pcls_w))
-                     && (g_c < AMAP_IN_KEYS_C))
-                    ? amap_in_store_r[g_c*8 +: 8] : 8'd0;
-  end : amap_page_slot
-
-  //! stage B: hit + record formatting from the REGISTERED entry and the
-  //! stage-B cursor. en && !src: an AVB listener mapping (the banner above)
-  logic        amap_in_hit_w;
-  logic [63:0] amap_in_rec_w;
-  always_comb begin : amap_page_fmt
-    int unsigned offq_c;
-    amap_in_hit_w = 1'b0;
-    amap_in_rec_w = 64'd0;
-    offq_c = (amap_page_ok_w ? 32'(amapq_map_r) : 32'd0)
-             * AMAP_PAGE_C + 32'(amap_walk_jq_r);
-    if (amap_in_ent_q_r[7] && !amap_in_ent_q_r[6]) begin
-      amap_in_hit_w = 1'b1;
-      amap_in_rec_w = {13'd0, amap_in_ent_q_r[5:3], // mapping_stream_index
-                       13'd0, amap_in_ent_q_r[2:0], // mapping_stream_channel
-                       16'(offq_c),                 // mapping_cluster_offset
-                       16'd0};                      // mapping_cluster_channel
-    end
-  end : amap_page_fmt
-
-  //! Output mappings need one fixed subset because a Stream Output has at
-  //! most eight audio channels (the OUTPUT half of the answer is below);
-  //! declared ahead of amap_answer, its first reader, because Vivado's
-  //! front-end rejects a constant used before its declaration (#193).
-  localparam int AMAP_OUT_NMAPS_C = 1;
-
-  //! amap_opage_ok_w belongs to the OUTPUT half below; it is declared
-  //! here because amap_answer is its first reader (#193).
-  wire amap_opage_ok_w = amap_spo_w
-                      && (amapq_map_r == 16'd0);
-  always_comb begin : amap_answer
-    unique case (amapq_sel_r)
-      2'd0:    amap_ans_raw_w = {48'd0,
-                                 amap_spi_w ? {9'd0, amap_in_nmaps_w}
-                               : amap_spo_w ? 16'(AMAP_OUT_NMAPS_C)
-                                            : 16'd0};
-      2'd1:    amap_ans_raw_w = {32'd0,
-                                 amap_spi_w ? {9'd0, amap_in_nmaps_w}
-                               : amap_spo_w ? 16'(AMAP_OUT_NMAPS_C) : 16'd0,
-                                 (amap_page_ok_w || amap_opage_ok_w)
-                                   ? amap_cnt_r : 16'd0};
-      2'd2:    amap_ans_raw_w = (amap_page_ok_w || amap_opage_ok_w)
-                                   ? amap_rec_r2 : 64'd0;
-      default: amap_ans_raw_w = 64'd0;
-    endcase
-  end : amap_answer
-  //! ---- the OUTPUT half of the same answer (Milan 5.4.2.26's second
-  //! sentence: "for each Stream Port Output of the currently set
-  //! Configuration"). The capture-side RAM is STREAM-channel indexed while
-  //! the command names a port-relative cluster. The generated CSRC table is
-  //! the exact bridge between those coordinate systems and is emitted from
-  //! the same role pools as the descriptor image. Output mappings need one
-  //! fixed subset because a Stream Output has at most eight audio channels.
   localparam int AMAP_OUT_PORTS_C = ADP_DMAP_OUT_NPORTS_C;
   localparam logic [15:0] DESC_STREAM_PORT_OUT_C = 16'h000F;
-
-  //! (amap_spo_w is declared above amap_answer_srv, its first reader, #193)
-  assign amap_spo_w = (amapq_type_r == DESC_STREAM_PORT_OUT_C)
-                   && (32'(amapq_index_r) < AMAP_OUT_PORTS_C)
-                   && (amapq_index_r < 16'd64)
-                   && ADP_DMAP_OUT_MASK_C[amapq_index_r[5:0]];
-  //! (amap_opage_ok_w is declared above amap_answer, its first reader, #193)
 
   //! Resolve a vendor CSR write back into the addressed output port's AEM
   //! cluster coordinate. Transactional AECP writes already carry that
@@ -4626,71 +4209,42 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     end
   endfunction
 
-  //! page walk over the port's 8 stream channels: a record exists where the
-  //! entry is enabled, its source resolves to a cluster, and that cluster
-  //! falls inside the queried page - 7.4.44.2.1 read back off live routing
-  //! per-slot terms of the OUTPUT walk, same sequential form
-  //! stage A, output side: the 13-bit indexed read only
-  //! (amap_out_ent_w, amap_out_owner_v_w, amap_out_owner_w and
-  //! amap_out_cluster_w are declared above amap_answer_srv, their first
-  //! reader, #193)
-  always_comb begin : amap_out_slot
-    amap_out_ent_w = (amap_opage_ok_w
-             && (32'(amap_walk_j_r) < AMAP_OUT_KEYS_C))
-            ? cmap_flat_w[32'(amap_walk_j_r) * 13 +: 13]
-            : 13'd0;
-    amap_out_owner_v_w = (amap_opage_ok_w
-                           && (32'(amap_walk_j_r) < AMAP_OUT_KEYS_C))
-                          ? amap_out_owner_v_r[
-                              amap_walk_j_r[AMAP_OUT_KEY_W_C-1:0]] : 1'b0;
-    amap_out_owner_w = (amap_opage_ok_w
-                        && (32'(amap_walk_j_r) < AMAP_OUT_KEYS_C))
-                       ? amap_out_owner_r[32'(amap_walk_j_r) * 16 +: 16]
-                       : 16'd0;
-    amap_out_cluster_w = (amap_opage_ok_w
-                          && (32'(amap_walk_j_r) < AMAP_OUT_KEYS_C))
-                         ? amap_out_cluster_r[32'(amap_walk_j_r) * 16 +: 16]
-                         : 16'd0;
-  end : amap_out_slot
-
-  //! stage B, output side: resolver + page range + record, off the
-  //! registered entry and the stage-B cursor
-  logic        amap_out_hit_w;
-  logic [63:0] amap_out_rec_w;
-  always_comb begin : amap_out_fmt
-    logic port_cluster_ok_c;
-    amap_out_hit_w = 1'b0;
-    amap_out_rec_w = 64'd0;
-    port_cluster_ok_c = 1'b0;
-    for (int p = 0; p < AMAP_OUT_PORTS_C; p++) begin
-      if ((amapq_index_r == 16'(p))
-          && (32'(amap_out_cluster_q_r)
-              < 32'(ADP_DMAP_OUT_PCLS_C[p])))
-        port_cluster_ok_c = 1'b1;
-    end
-    if (amap_out_owner_v_q_r && (amap_out_owner_q_r == amapq_index_r)
-        && port_cluster_ok_c) begin
-      amap_out_hit_w = 1'b1;
-      amap_out_rec_w = {16'(32'(amap_walk_jq_r) / 8), // stream_index
-                        16'(32'(amap_walk_jq_r) % 8), // stream_channel
-                        amap_out_cluster_q_r,    // cluster_offset
-                        16'd0};                  // cluster_channel
-    end
-  end : amap_out_fmt
-
-  //! the direction select the sequential accumulator consumes
-  //! (both nets are declared above amap_answer_srv, their first reader, #193)
-  assign      amap_slot_hit_w = amap_spi_w ? amap_in_hit_w
-                              : amap_spo_w ? amap_out_hit_w : 1'b0;
-  assign      amap_slot_rec_w = amap_spi_w ? amap_in_rec_w : amap_out_rec_w;
-
-  //! HOLD, not a ready - combinational flops again, never held
-  assign pp_amap_data_w = amap_data_r;
-  //! live-match: see the counters face. While the #637 map restore holds
-  //! the maps a GET waits (the processor's 07 §5.1: held on the face's
-  //! wait within the AECP watchdog), so it never reads a half-restored port.
-  assign pp_amap_wait_w = pp_amap_req_w
-                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));
+  //! The GET_AUDIO_MAP answer face: the registered request, the page walk
+  //! over the maps and the registered answer (KL_map_query). The stores it
+  //! walks stay here, with their writers.
+  KL_map_query #(
+      .AMAP_IN_PORTS_C        (AMAP_IN_PORTS_C),
+      .AMAP_IN_KEYS_C         (AMAP_IN_KEYS_C),
+      .AMAP_OUT_PORTS_C       (AMAP_OUT_PORTS_C),
+      .AMAP_OUT_KEYS_C        (AMAP_OUT_KEYS_C),
+      .AMAP_OUT_KEY_W_C       (AMAP_OUT_KEY_W_C),
+      .DESC_STREAM_PORT_IN_C  (DESC_STREAM_PORT_IN_C),
+      .DESC_STREAM_PORT_OUT_C (DESC_STREAM_PORT_OUT_C),
+      .ADP_DMAP_IN_PAGE_C     (ADP_DMAP_IN_PAGE_C),
+      .ADP_DMAP_IN_MASK_C     (ADP_DMAP_IN_MASK_C),
+      .ADP_DMAP_OUT_MASK_C    (ADP_DMAP_OUT_MASK_C),
+      .ADP_DMAP_IN_PBASE_C    (ADP_DMAP_IN_PBASE_C),
+      .ADP_DMAP_IN_PCLS_C     (ADP_DMAP_IN_PCLS_C),
+      .ADP_DMAP_IN_PNMAPS_C   (ADP_DMAP_IN_PNMAPS_C),
+      .ADP_DMAP_OUT_PCLS_C    (ADP_DMAP_OUT_PCLS_C)
+    ) u_map_query (
+      .axis_clk             (axis_clk),
+      .axis_resetn          (axis_resetn),
+      .pp_amap_req_w        (pp_amap_req_w),
+      .pp_amap_desc_type_w  (pp_amap_desc_type_w),
+      .pp_amap_desc_index_w (pp_amap_desc_index_w),
+      .pp_amap_map_index_w  (pp_amap_map_index_w),
+      .pp_amap_sel_w        (pp_amap_sel_w),
+      .pp_amap_rec_w        (pp_amap_rec_w),
+      .pp_amap_data_w       (pp_amap_data_w),
+      .pp_amap_wait_w       (pp_amap_wait_w),
+      .amap_in_store_r      (amap_in_store_r),
+      .cmap_flat_w          (cmap_flat_w),
+      .amap_out_owner_v_r   (amap_out_owner_v_r),
+      .amap_out_owner_r     (amap_out_owner_r),
+      .amap_out_cluster_r   (amap_out_cluster_r),
+      .amr_rs_hold_r        (amr_rs_hold_r)
+    );
 
   //! ======================================================================
   //! ADD/REMOVE_AUDIO_MAPPINGS transaction server
@@ -6411,474 +5965,74 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign pp_stat_blank_w = pp_restore_blank_w && !amr_rs_hold_r
                            && !amr_rs_fail_r && !amr_rs_valid_r;
 
-  //! ==== the Milan-info answer block (06 SS6.2/SS6.10) ====================
-  //! GET_STREAM_INFO / GET_AVB_INFO / GET_AS_PATH, one word at a time; the
-  //! processor lays the responses out and THIS fabric owns every value and
-  //! every validity flag it is asked for, because the truth lives here: the
-  //! pp's own class-D binding view and SRP registrars (read back on the same
-  //! nets every other consumer reads), the declared stream identities, the
-  //! gPTP CSR pair and the clock-validator's asCapable.
-  //!
-  //! THREE STREAM_INPUT FIELDS ARE THE PROCESSOR'S, NOT THIS FACE'S (#508,
-  //! processor issues 43 and 49). It never asks for a STREAM_INPUT's
-  //! selector 5 (msrp_failure_bridge_id, from its SRP registrar) or
-  //! selector 7 (probing_status and acmp_status, from its listener's
-  //! committed record), and it replaces selector 4's failure-code byte
-  //! [15:8] from the same registrar. This face therefore answers neither
-  //! selector for an input and leaves that byte zero: a second copy here
-  //! would be a second state owner, and it was one - a bound/settled
-  //! approximation of pbsta that never said ACTIVE, and a zero bridge id.
-  //! The MSRP_FAILURE_VALID and REGISTERING_FAILED flags stay this face's.
-  //!
-  //! HONESTY LEDGER (what this face says and why):
-  //!  - an input's stream_id, DA and VLAN and their STREAM_ID_VALID,
-  //!    STREAM_DEST_MAC_VALID and STREAM_VLAN_ID_VALID flags are valid only
-  //!    while the sink is settled, probing_status PROBING_COMPLETED (Milan
-  //!    v1.2 5.4.2.10.1, Table 5.9; 5.3.8.5, Table 5.5). This face cannot
-  //!    see probing_status, so the PROCESSOR applies that rule to the words
-  //!    below (processor #206, #790): while its committed status is not
-  //!    PROBING_COMPLETED it clears 0x52000000 in selector 0 and answers
-  //!    0 for selector 2 and selector 4 [63:16]. This face's own gate,
-  //!    gsi_setl_w (bound, and the binding view's stream_id nonzero), is
-  //!    wider: the view latches the identity at settle and zeroes it only
-  //!    at unbind, so a sink back in probing still reads "settled" here.
-  //!  - an output's stream_id is the processor's CURRENT ID for that
-  //!    source, src_stream_id_o (processor #202: moved after a MAAP
-  //!    conflict), the one its frames carry and PROBE_TX answers; IEEE
-  //!    1722.1-2021 7.4.16.2, "the current id of the stream".
-  //!  - stream_format at reset is the addressed ROW's generated declared
-  //!    format (ADP_STRIN_FMT_C / ADP_STROUT_FMT_C - the config accepts
-  //!    independent per-row format lists, so row 0's fact must never
-  //!    answer for row k), and a SET_STREAM_FORMAT setting overlays it
-  //!    through the processor's published rows.
-  //!  - a source's declared DA is the block-allocator law the maap shim
-  //!    already applies (blk_addr + source), valid while a claim is held.
-  //!  - propagation_delay is the fabric gPTP measurement when that owner is
-  //!    present, otherwise zero.
-  //!  - GET_AS_PATH answers one coherent selected-owner snapshot. Fabric mode
-  //!    serves the engine-selected full bounded PathTrace; option off serves
-  //!    an empty sequence.
-
-  //! CLAMPED index widths - a 1-sink shape's 2-bit vectors must never be
-  //! part-selected with a wider index (the lint ratchet's own catch)
-  localparam int GSI_SNK_W_C = (ACMP_SINKS_C > 1) ? $clog2(ACMP_SINKS_C) : 1;
-  localparam int GSI_SRC_W_C = (ACMP_SRC_C  > 1) ? $clog2(ACMP_SRC_C)  : 1;
-  wire [3:0]             gsi_ix_w  = pp_gsi_desc_index_w[3:0];
-  wire [GSI_SNK_W_C-1:0] gsi_six_w = pp_gsi_desc_index_w[GSI_SNK_W_C-1:0];
-  //! REGISTERED ANSWER SERVER - the third face, same v48 cut. The info
-  //! flags (Tables 5.9-5.12) and the iterated AVB/path records compute from
-  //! REGISTERED selectors into a register; wait holds two cycles per beat.
-  logic  [1:0] gsiq_kind_r;
-  logic [15:0] gsiq_type_r, gsiq_index_r;
-  logic  [3:0] gsiq_sel_r;
-  logic  [7:0] gsiq_ord_r;
-  logic        gsi_srv1_r, gsi_srv2_r;
-  logic [63:0] gsi_data_r;
-  logic [63:0] gsi_ans_raw_w;   //! written by the answer comb block below
-  //! A GET_AS_PATH response gathers its count and then each entry on separate
-  //! requests. Snapshot the complete published path at the first count request
-  //! so a concurrent PUBLISH can select the next response but cannot splice
-  //! its bytes into one already in flight.
-  logic        gsi_req_q_r;
-  logic [63:0] asp_resp_head_r;
-  logic [3:0]  asp_resp_count_r;
-  logic [7*64-1:0] asp_resp_path_r;
-  logic [63:0] gsi_gm_snap_r;
-  logic [31:0] gsi_pdelay_snap_r;
-  logic  [7:0] gsi_domain_snap_r;
-  logic        gsi_link_snap_r, gsi_ascap_snap_r;
-  logic  [2:0] gsi_prio_snap_r;
-  logic [11:0] gsi_vid_snap_r;
-  //! Public to the integration harness so it can place a PUBLISH on the exact
-  //! edge between the count capture and the remaining in-flight gathers.
-  wire asp_resp_capture_w /* verilator public_flat_rd */ =
-       pp_gsi_req_w && !gsi_req_q_r && (pp_gsi_kind_w == 2'd2)
-       && (pp_gsi_sel_w == 4'd0);
-  wire gsi_avb_capture_w = pp_gsi_req_w && !gsi_req_q_r
-       && (pp_gsi_kind_w == 2'd1) && (pp_gsi_sel_w == 4'd0);
-  //! The harness watches this independently of TX backpressure. Its in-flight
-  //! cut must complete PUBLISH after the count snapshot but before the first
-  //! path-entry request, otherwise an all-old response would be a false-green
-  //! consequence of publishing after the gather had already finished.
-  wire asp_resp_entry_w /* verilator public_flat_rd */ =
-       pp_gsi_req_w && (pp_gsi_kind_w == 2'd2) && (pp_gsi_sel_w == 4'd8);
-  wire gsi_sel_match_w = (gsiq_kind_r  == pp_gsi_kind_w)
-                      && (gsiq_type_r  == pp_gsi_desc_type_w)
-                      && (gsiq_index_r == pp_gsi_desc_index_w)
-                      && (gsiq_sel_r   == pp_gsi_sel_w)
-                      && (gsiq_ord_r   == pp_gsi_ord_w);
-  always_ff @(posedge axis_clk or negedge axis_resetn) begin : gsi_answer_srv
-    if (!axis_resetn) begin
-      gsiq_kind_r <= 2'd0;  gsiq_type_r <= 16'd0; gsiq_index_r <= 16'd0;
-      gsiq_sel_r  <= 4'd0;  gsiq_ord_r  <= 8'd0;
-      gsi_srv1_r  <= 1'b0;  gsi_srv2_r  <= 1'b0;  gsi_data_r <= 64'd0;
-      gsi_req_q_r <= 1'b0;
-      asp_resp_head_r <= 64'd0;
-      asp_resp_count_r <= 4'd0;
-      asp_resp_path_r <= '0;
-      gsi_gm_snap_r     <= 64'd0;
-      gsi_pdelay_snap_r <= 32'd0;
-      gsi_domain_snap_r <= 8'd0;
-      gsi_link_snap_r   <= 1'b0;
-      gsi_ascap_snap_r  <= 1'b0;
-      gsi_prio_snap_r   <= 3'd0;
-      gsi_vid_snap_r    <= 12'd0;
-    end else begin
-      gsi_req_q_r  <= pp_gsi_req_w;
-      gsiq_kind_r  <= pp_gsi_kind_w;
-      gsiq_type_r  <= pp_gsi_desc_type_w;
-      gsiq_index_r <= pp_gsi_desc_index_w;
-      gsiq_sel_r   <= pp_gsi_sel_w;
-      gsiq_ord_r   <= pp_gsi_ord_w;
-      gsi_srv1_r   <= pp_gsi_req_w && gsi_sel_match_w;
-      gsi_srv2_r   <= pp_gsi_req_w && gsi_sel_match_w && gsi_srv1_r;
-      gsi_data_r   <= gsi_ans_raw_w;
-      if (asp_resp_capture_w) begin
-        asp_resp_head_r  <= asp_live_head_w;
-        asp_resp_count_r <= asp_live_count_w;
-        asp_resp_path_r  <= asp_live_path_w;
-      end
-      if (gsi_avb_capture_w) begin
-        gsi_gm_snap_r     <= cfg_adp_gptp_gm;
-        gsi_pdelay_snap_r <= eff_gptp_pdelay_w;
-        gsi_domain_snap_r <= cfg_adp_gptp_domain;
-        gsi_link_snap_r   <= eff_link_w;
-        gsi_ascap_snap_r  <= clkv_as_cap_w;
-        gsi_prio_snap_r   <= pp_cd_srp_class_a_prio_w;
-        gsi_vid_snap_r    <= pp_cd_srp_class_a_vid_w;
-      end
-    end
-  end
-
-  wire [GSI_SRC_W_C-1:0] gsi_oix_w = gsiq_index_r[GSI_SRC_W_C-1:0];
-  wire        gsi_in_w   = (gsiq_type_r == 16'h0005)
-                           && (32'(gsiq_index_r) < ACMP_SINKS_C);
-  wire        gsi_out_w  = (gsiq_type_r == 16'h0006)
-                           && (32'(gsiq_index_r) < ACMP_SRC_C);
-  //! the CRF Media Clock Output's row (only where the shape has one: an
-  //! index past the AAF talkers is gsi_out_w only then)
-  wire        gsi_crf_out_w = gsi_out_w && (32'(gsiq_index_r) == CRF_TUID_C);
-  wire        gsi_bnd_w  = gsi_in_w && pp_cd_acmp_bound_w[gsi_six_w];
-  wire [63:0] gsi_sid_w  = pp_cd_acmp_bound_sid_w[64*gsi_six_w +: 64];
-  wire        gsi_setl_w = gsi_bnd_w && (gsi_sid_w != 64'd0);
-  wire [1:0]  gsi_tkreg_w = pp_cd_srp_tk_reg_state_w[2*gsi_six_w +: 2];
-  wire        gsi_tkfail_w = gsi_in_w && (gsi_tkreg_w == 2'd2);
-  wire        gsi_reging_w = gsi_in_w && (gsi_tkreg_w != 2'd0);
-  wire        gsi_decl_w  = gsi_out_w && pp_cd_acmp_declaring_w[gsi_oix_w];
-  wire [1:0]  gsi_lreg_w  = pp_cd_srp_lstn_reg_state_w[2*gsi_oix_w +: 2];
-  wire [1:0]  gsi_tkdcl_w = pp_cd_srp_tk_decl_state_w[2*gsi_oix_w +: 2];
-  wire        gsi_oreging_w = gsi_decl_w && (gsi_lreg_w != 2'd0);
-  wire        gsi_ofail_w   = gsi_out_w && (gsi_tkdcl_w == 2'd2);
-
-  //! Milan Tables 5.9/5.11 flags + Tables 5.10/5.12 flags_ex, per direction
-  logic [31:0] gsi_flags_w, gsi_flags_ex_w;
   //! pp_aecp_strm_started_w belongs to the KL_pp_shadow face below; it
   //! is declared here because gsi_flag_law is its first reader (#193).
   logic [ACMP_SINKS_C-1:0]  pp_aecp_strm_started_w;
-  always_comb begin : gsi_flag_law
-    gsi_flags_w    = 32'd0;
-    gsi_flags_ex_w = 32'd0;
-    if (gsi_in_w) begin
-      gsi_flags_w = {1'b1,                    // STREAM_FORMAT_VALID
-                     gsi_setl_w,              // STREAM_ID_VALID
-                     gsi_reging_w,            // MSRP_ACC_LAT_VALID
-                     gsi_setl_w,              // STREAM_DEST_MAC_VALID
-                     gsi_tkfail_w,            // MSRP_FAILURE_VALID
-                     gsi_bnd_w,               // BOUND
-                     gsi_setl_w,              // STREAM_VLAN_ID_VALID
-                     18'd0,
-                     gsi_tkfail_w,            // REGISTERING_FAILED
-                     2'b0,
-                     //! Milan Table 5.9 bit 28: "0 if the Stream Input is
-                     //! bound and started, 1 if the Stream Input is bound and
-                     //! stopped, undefined if the Stream Input is not bound."
-                     //! This was a hardcoded 0 justified as "bound = started",
-                     //! which was true only while stopped was unreachable;
-                     //! with §5.4.2.20 served it would report a stopped sink
-                     //! as started. It reads the SAME bit the admission gate
-                     //! above does, so the answer and the behaviour cannot
-                     //! disagree.
-                     gsi_bnd_w && !pp_aecp_strm_started_w[gsi_six_w],
-                     gsi_bnd_w,               // SAVED_STATE (recommended)
-                     gsi_bnd_w,               // FAST_CONNECT (= bound, T5.9)
-                     1'b0};                   // CLASS_B
-      gsi_flags_ex_w = {31'd0, gsi_reging_w}; // REGISTERING
-    end else if (gsi_out_w) begin
-      gsi_flags_w = {1'b1,                    // STREAM_FORMAT_VALID
-                     gsi_decl_w,              // STREAM_ID_VALID
-                     1'b1,                    // MSRP_ACC_LAT_VALID (always)
-                     gsi_decl_w,              // STREAM_DEST_MAC_VALID
-                     gsi_ofail_w,             // MSRP_FAILURE_VALID
-                     1'b0,                    // BOUND (outputs: always 0)
-                     gsi_decl_w,              // STREAM_VLAN_ID_VALID
-                     18'd0,
-                     gsi_decl_w && (gsi_lreg_w == 2'd1),  // REGISTERING_FAILED
-                     6'd0};
-      gsi_flags_ex_w = {31'd0, gsi_oreging_w};
-    end
-  end : gsi_flag_law
-
-  wire [47:0] gsi_odmac_w = maap_addr + 48'(gsi_ix_w);
-  wire [63:0] gsi_osid_w  = pp_cd_src_stream_id_w[64*gsi_oix_w +: 64];
-
-  //! ---- the SET_STREAM_FORMAT verdict (kind 0 selector 15, issue #67) ----
-  //! The processor presents the PROPOSED format on `pp_gsi_prop_fmt_w` and
-  //! asks this fabric to judge it: bit 0 = a format this build can serve for
-  //! the addressed stream, bit 1 = every channel an existing audio mapping
-  //! references still exists in it (Milan §5.4.2.7's SHALL). Anything less
-  //! than 3 refuses BAD_ARGUMENTS processor-side.
-  //!
-  //! SUPPORTED is a family decode, not a list walk: the descriptors
-  //! advertise the generated base (`ADP_STRIN0_FMT_C`) plus Milan §6.2's
-  //! 48 kHz channel family {1,2,4,6,8} through the ut-bit entry, so a
-  //! proposal is supported when it equals the base outside the
-  //! channels_per_frame field (qword [31:22]) with the ut bit CLEAR (a SET
-  //! names one concrete format, never a family string) and its channel
-  //! count is a family member. Inputs take the whole family - the RX
-  //! monitor already adapts to any wire count 1..8 under the declared base.
-  //! An OUTPUT is talker truth: the framer emits exactly the generated wire
-  //! shape, so only the base's own channel count is accepted until talker
-  //! adaptation exists. The CRF rows admit exactly the advertised CRF
-  //! format (`ADP_CRF_FMT_C`) - §5.3.3.4 keeps the AAF and CRF families
-  //! disjoint per stream.
-  //! channels_per_frame lives at qword [31:22] (the builder's aaf_pcm32
-  //! encoder is the gate-proven authority; the generated 2/4/8ch constants
-  //! differ ONLY there). The first cut read [47:38] - the format octet plus
-  //! bit_depth - which froze the family compare shut and the channel counts
-  //! at a constant 8; the review's mutation run is what caught it.
-  localparam logic [63:0] SFMT_VAR_MASK_C = (64'h3FF << 22) | (64'h1 << 52);
-  wire [63:0] sfv_prop_w  = pp_gsi_prop_fmt_w;
-  wire [9:0]  sfv_ch_w    = sfv_prop_w[31:22];
-  //! the addressed ROW's declared first format, per direction: the config
-  //! accepts independent per-row format lists, so row k's verdict base and
-  //! the current format its GET serves at reset are row k's OWN generated
-  //! fact, never row 0's. Out-of-range rows read zero and fail closed.
-  logic [63:0] sfv_decl_in_w, sfv_decl_out_w;
-  always_comb begin : sfv_decl_rows
-    sfv_decl_in_w  = 64'd0;
-    sfv_decl_out_w = 64'd0;
-    for (int r = 0; r < ADP_STRIN_NFMT_C; r++)
-      if (gsiq_index_r == 16'(r)) sfv_decl_in_w = ADP_STRIN_FMT_C[r];
-    for (int r = 0; r < ADP_STROUT_NFMT_C; r++)
-      if (gsiq_index_r == 16'(r)) sfv_decl_out_w = ADP_STROUT_FMT_C[r];
-  end
-  wire [63:0] sfv_decl_w = gsi_in_w ? sfv_decl_in_w
-                         : gsi_out_w ? sfv_decl_out_w : 64'd0;
-  wire sfv_base_ok_w = ((sfv_prop_w & ~SFMT_VAR_MASK_C)
-                        == (sfv_decl_w & ~SFMT_VAR_MASK_C))
-                       && !sfv_prop_w[52];
-  wire sfv_fam_ch_w  = (sfv_ch_w == 10'd1) || (sfv_ch_w == 10'd2)
-                    || (sfv_ch_w == 10'd4) || (sfv_ch_w == 10'd6)
-                    || (sfv_ch_w == 10'd8);
-  wire sfv_crf_row_w = (gsi_in_w  && (32'(gsiq_index_r) == CRF_SNK_IDX_C)
-                        && (ACMP_SINKS_C > N_STREAMS))
-                    || (gsi_out_w && (32'(gsiq_index_r) == CRF_TUID_C));
-  wire sfv_supported_w =
-      sfv_crf_row_w ? (sfv_prop_w == (gsi_out_w ? ADP_CRF_OUT_FMT_C
-                                                : ADP_CRF_FMT_C))
-    : gsi_in_w      ? (sfv_base_ok_w && sfv_fam_ch_w)
-    //! talker truth, per row: an output admits exactly the format its own
-    //! descriptor declares (base AND channel count) until talker adaptation
-    //! exists - the framer emits the declared wire shape and nothing else
-    : gsi_out_w     ? (sfv_base_ok_w
-                       && (sfv_ch_w == sfv_decl_w[31:22]))
-                    : 1'b0;
-  //! sfv_need_in_r belongs to the INPUT-side reduction below; it is
-  //! declared here because sfv_need_w is its first reader (#193).
-  logic [3:0] sfv_need_in_r [N_STREAMS];
-  //! sfv_need_out_w belongs to the OUTPUT-side reduction below; it is
-  //! declared here because sfv_need_w is its first reader (#193).
-  logic [ACMP_SRC_C*4-1:0] sfv_need_out_w;
-  //! SURVIVES: the per-stream channels-required reductions below, judged
-  //! against the proposal's channel count. The CRF rows carry no audio
-  //! mappings, so they survive by construction.
-  wire [3:0] sfv_need_w = sfv_crf_row_w ? 4'd0
-                        : gsi_in_w  ? sfv_need_in_r[gsi_six_w]
-                        : gsi_out_w ? sfv_need_out_w[4*gsi_oix_w +: 4]
-                                    : 4'd0;
-  wire sfv_survives_w = 32'(sfv_need_w) <= 32'(sfv_ch_w);
-  wire [63:0] sfv_verdict_w = {62'd0, sfv_survives_w, sfv_supported_w};
-
-  //! ---- channels-required reductions feeding the verdict ------------------
-  //! INPUT side: the render map is keyed by global cluster and its 8-bit
-  //! entries carry {en, src, stream[2:0], channel[2:0]}, so the per-stream
-  //! maximum needs a scan. One ROLLING key per cycle into per-stream
-  //! accumulators, published at each wrap: a full sweep is
-  //! ADP_DMAP_IN_KEYS_C cycles, far under any command's lifetime, and map
-  //! edits cannot race the verdict - the engine runs one AECP command at a
-  //! time, and the vendor-CSR chmap path is bring-up-only (state is set
-  //! over ATDECC). One shared read mux instead of per-stream trees: the
-  //! amap page walk's timing verdict priced parallel indexed reads out.
-  localparam int SFV_KEYS_C = ADP_DMAP_IN_KEYS_C;
-  localparam int SFV_KW_C = (SFV_KEYS_C <= 2) ? 1 : $clog2(SFV_KEYS_C);
-  logic [SFV_KW_C-1:0] sfv_cur_r;
-  logic [3:0] sfv_acc_r     [N_STREAMS];
-  //! (sfv_need_in_r is declared above sfv_need_w, its first reader, #193)
-  logic [3:0] sfv_nxt_w     [N_STREAMS];
-  wire  [7:0] sfv_ent_w = amap_in_store_r[32'(sfv_cur_r)*8 +: 8];
-  wire  [3:0] sfv_ent_need_w = {1'b0, sfv_ent_w[2:0]} + 4'd1;
-  always_comb begin : sfv_in_next
-    for (int s = 0; s < N_STREAMS; s++) begin
-      sfv_nxt_w[s] = sfv_acc_r[s];
-      if (sfv_ent_w[7] && !sfv_ent_w[6] && (32'(sfv_ent_w[5:3]) == s)
-          && (sfv_ent_need_w > sfv_acc_r[s]))
-        sfv_nxt_w[s] = sfv_ent_need_w;
-    end
-  end
-  always_ff @(posedge axis_clk or negedge axis_resetn) begin : sfv_in_sweep
-    if (!axis_resetn) begin
-      sfv_cur_r <= '0;
-      for (int s = 0; s < N_STREAMS; s++) begin
-        sfv_acc_r[s]     <= 4'd0;
-        sfv_need_in_r[s] <= 4'd0;
-      end
-    end else if (32'(sfv_cur_r) == SFV_KEYS_C - 1) begin
-      sfv_cur_r <= '0;
-      for (int s = 0; s < N_STREAMS; s++) begin
-        sfv_need_in_r[s] <= sfv_nxt_w[s];
-        sfv_acc_r[s]     <= 4'd0;
-      end
-    end else begin
-      sfv_cur_r <= sfv_cur_r + SFV_KW_C'(1);
-      for (int s = 0; s < N_STREAMS; s++)
-        sfv_acc_r[s] <= sfv_nxt_w[s];
-    end
-  end
-  //! OUTPUT side: the capture map is ALREADY stream-channel keyed
-  //! (key = stream*8 + channel), so the requirement is a per-stream
-  //! priority over eight enable bits - combinational, no sweep. The CRF
-  //! row's nibble stays zero: no audio mapping can reference it.
-  //! (sfv_need_out_w is declared above sfv_need_w, its first reader, #193)
-  always_comb begin : sfv_out_need
-    sfv_need_out_w = '0;
-    for (int s = 0; s < N_STREAMS; s++)
-      for (int c = 0; c < 8; c++)
-        if (cmap_flat_w[(s*8 + c)*13 + 12])
-          sfv_need_out_w[4*s +: 4] = 4'(c + 1);
-  end
-
-  //! ---- the served 802.1AS path (Milan 5.4.2.17 GET_AS_PATH) ----------
-  //! Entry 0, when count is nonzero, is the head of the selected owner's
-  //! pathTrace: the received head, never replaced by the grandmaster identity
-  //! (IEEE 802.1AS-2011 10.3.10.2.1 d), FPGA-gPTP #88), or thisClock; entries
-  //! 1.. follow it. No grandmaster is always empty. Option-off aliases are
-  //! structural zero, so software writes cannot create either a count or an
-  //! entry.
-  wire [3:0] asp_served_count_w = asp_resp_count_r;
-  logic [63:0] asp_served_entry_w;
-  always_comb begin : asp_entry_pick
-    asp_served_entry_w = 64'd0;
-    if (32'(gsiq_ord_r) < 32'(asp_served_count_w)) begin
-      if (gsiq_ord_r == 8'd0) asp_served_entry_w = asp_resp_head_r;
-      else
-        for (int unsigned k = 1; k < ASP_SLOTS_C + 1; k++)
-          if (32'(gsiq_ord_r) == k)
-            asp_served_entry_w = asp_resp_path_r[64*(k-1) +: 64];
-    end
-  end : asp_entry_pick
-
-  always_comb begin : gsi_answer
-    gsi_ans_raw_w = 64'd0;
-    unique case (gsiq_kind_r)
-      2'd0: begin                            // ---- GET_STREAM_INFO ----
-        unique case (gsiq_sel_r)
-          4'd0: gsi_ans_raw_w = {32'd0, gsi_flags_w};
-          //! the CURRENT format: a valid settings row IS the current format
-          //! (SET_STREAM_FORMAT stored it); until then the generated base -
-          //! and the CRF rows report the CRF format, never the AAF base
-          4'd1: gsi_ans_raw_w =
-                    gsi_in_w
-                      ? (sfv_crf_row_w ? ADP_CRF_FMT_C
-                         : pp_aecp_fmt_in_v_w[gsi_six_w]
-                           ? pp_aecp_fmt_in_w[64*gsi_six_w +: 64]
-                           : sfv_decl_in_w)
-                  : gsi_out_w
-                      ? (sfv_crf_row_w ? ADP_CRF_OUT_FMT_C
-                         : pp_aecp_fmt_out_v_w[gsi_oix_w]
-                           ? pp_aecp_fmt_out_w[64*gsi_oix_w +: 64]
-                           : sfv_decl_out_w)
-                      : 64'd0;
-          4'd2: gsi_ans_raw_w = gsi_in_w  ? gsi_sid_w
-                              : gsi_decl_w ? gsi_osid_w : 64'd0;
-          //! an output's accumulated latency reads the SAME transit entry
-          //! its framer stamps, so the answer and the wire cannot disagree
-          //! (Milan v1.2 5.4.2.10.2, "the presentation time offset currently
-          //! used by the talker"): an AAF talker's row as set, the CRF
-          //! output's as applied, whole media clock periods by Eq. (14)
-          //! (#632), 0xFFFFFFFF once that passes 32 bits (pres_round)
-          4'd3: gsi_ans_raw_w = gsi_in_w
-                              ? {32'd0, gsi_reging_w
-                                 ? pp_cd_srp_acc_latency_w[32*gsi_six_w +: 32]
-                                 : 32'd0}
-                              : {32'd0, !gsi_out_w ? 32'd0
-                                        : gsi_crf_out_w ? pres_crf_rb_ns_w
-                                        : aecp_pres_offset[32*gsi_oix_w +: 32]};
-          //! an input's failure-code byte [15:8] is left zero: the
-          //! processor replaces it from its SRP registrar (#508)
-          4'd4: gsi_ans_raw_w = gsi_setl_w
-                              ? {pp_cd_acmp_bound_dmac_w[48*gsi_six_w +: 48],
-                                 16'd0}
-                              : gsi_decl_w
-                              ? {(maap_addr_valid ? gsi_odmac_w : 48'd0),
-                                 gsi_ofail_w
-                                 ? pp_cd_srp_src_fail_code_w[8*gsi_oix_w +: 8]
-                                 : 8'd0, 8'd0}
-                              : 64'd0;
-          //! a STREAM_OUTPUT's own FailureInformation; an input's selector 5
-          //! is never asked of this face (#508)
-          4'd5: gsi_ans_raw_w = gsi_ofail_w
-                              ? pp_cd_srp_src_fail_bridge_w[64*gsi_oix_w +: 64]
-                              : 64'd0;
-          //! an input's stream_vlan_id [63:48] is unused: the processor
-          //! replaces it with all 16 received VLAN bits (#708)
-          4'd6: gsi_ans_raw_w = {gsi_setl_w
-                                 ? {4'd0, pp_cd_acmp_bound_vlan_w[12*gsi_six_w +: 12]}
-                                 : gsi_decl_w
-                                 ? {4'd0, pp_cd_srp_class_a_vid_w}
-                                 : 16'd0,
-                                 16'd0, gsi_flags_ex_w};
-          //! SET_STREAM_FORMAT's verdict on the proposed format (issue #67)
-          4'd15: gsi_ans_raw_w = sfv_verdict_w;
-          //! selector 7 lands here: an input's probing_status and acmp_status
-          //! are the processor's (#508), and an output's are zero
-          default: gsi_ans_raw_w = 64'd0;
-        endcase
-      end
-      2'd1: begin                            // ---- GET_AVB_INFO ----
-        unique case (gsiq_sel_r)
-          4'd0: gsi_ans_raw_w = gsi_gm_snap_r;
-          4'd1: gsi_ans_raw_w = {gsi_pdelay_snap_r,
-                                 gsi_domain_snap_r,
-                                 {3'd0, 1'b1, !gsi_link_snap_r, 1'b1, 1'b1,
-                                  gsi_ascap_snap_r},
-                                 16'd1};     // one msrp mapping: class A
-          4'd8: gsi_ans_raw_w = (gsiq_ord_r == 8'd0)
-                              ? {32'd0, 8'd6,       // SRclassID A
-                                 {5'd0, gsi_prio_snap_r},
-                                 {4'd0, gsi_vid_snap_r}}
-                              : 64'd0;
-          default: gsi_ans_raw_w = 64'd0;
-        endcase
-      end
-      default: begin                         // ---- GET_AS_PATH ----
-        unique case (gsiq_sel_r)
-          4'd0: gsi_ans_raw_w = {60'd0, asp_served_count_w};
-          4'd8: gsi_ans_raw_w = asp_served_entry_w;
-          default: gsi_ans_raw_w = 64'd0;
-        endcase
-      end
-    endcase
-  end : gsi_answer
-  assign pp_gsi_data_w = gsi_data_r;
-  //! live-match: see the counters face. The format judge (kind 0, selector
-  //! 15) also waits while the #637 map restore runs (after the D3 terminal
-  //! only, so the D3 walk's own judge is never held): a SET_STREAM_FORMAT
-  //! dispatched at the terminal is judged against the restored maps, never
-  //! between a port's saved set and its reset set (D3 8.4).
-  assign pp_gsi_wait_w = pp_gsi_req_w
-                         && (!(gsi_srv2_r && gsi_sel_match_w)
-                             || (amr_rs_run_w && (pp_gsi_kind_w == 2'd0)
-                                 && (pp_gsi_sel_w == 4'd15)));
+  //! The Milan-info answer face: the registered request, the flags, the
+  //! SET_STREAM_FORMAT verdict and the answer word (KL_stream_query). The
+  //! change strobes below stay here: they compare the live values, never the
+  //! answer's registers.
+  KL_stream_query #(
+      .N_STREAMS          (N_STREAMS),
+      .ACMP_SRC_C         (ACMP_SRC_C),
+      .ACMP_SINKS_C       (ACMP_SINKS_C),
+      .CRF_SNK_IDX_C      (CRF_SNK_IDX_C),
+      .CRF_TUID_C         (CRF_TUID_C),
+      .ASP_SLOTS_C        (ASP_SLOTS_C),
+      .ADP_DMAP_IN_KEYS_C (ADP_DMAP_IN_KEYS_C),
+      .ADP_STRIN_NFMT_C   (ADP_STRIN_NFMT_C),
+      .ADP_STROUT_NFMT_C  (ADP_STROUT_NFMT_C),
+      .ADP_STRIN_FMT_C    (ADP_STRIN_FMT_C),
+      .ADP_STROUT_FMT_C   (ADP_STROUT_FMT_C),
+      .ADP_CRF_FMT_C      (ADP_CRF_FMT_C),
+      .ADP_CRF_OUT_FMT_C  (ADP_CRF_OUT_FMT_C)
+    ) u_stream_query (
+      .axis_clk                    (axis_clk),
+      .axis_resetn                 (axis_resetn),
+      .pp_gsi_req_w                (pp_gsi_req_w),
+      .pp_gsi_kind_w               (pp_gsi_kind_w),
+      .pp_gsi_desc_type_w          (pp_gsi_desc_type_w),
+      .pp_gsi_desc_index_w         (pp_gsi_desc_index_w),
+      .pp_gsi_sel_w                (pp_gsi_sel_w),
+      .pp_gsi_ord_w                (pp_gsi_ord_w),
+      .pp_gsi_prop_fmt_w           (pp_gsi_prop_fmt_w),
+      .pp_gsi_data_w               (pp_gsi_data_w),
+      .pp_gsi_wait_w               (pp_gsi_wait_w),
+      .pp_cd_acmp_bound_w          (pp_cd_acmp_bound_w),
+      .pp_cd_acmp_bound_sid_w      (pp_cd_acmp_bound_sid_w),
+      .pp_cd_acmp_bound_dmac_w     (pp_cd_acmp_bound_dmac_w),
+      .pp_cd_acmp_bound_vlan_w     (pp_cd_acmp_bound_vlan_w),
+      .pp_cd_srp_tk_reg_state_w    (pp_cd_srp_tk_reg_state_w),
+      .pp_cd_srp_acc_latency_w     (pp_cd_srp_acc_latency_w),
+      .pp_aecp_strm_started_w      (pp_aecp_strm_started_w),
+      .pp_cd_acmp_declaring_w      (pp_cd_acmp_declaring_w),
+      .pp_cd_src_stream_id_w       (pp_cd_src_stream_id_w),
+      .pp_cd_srp_lstn_reg_state_w  (pp_cd_srp_lstn_reg_state_w),
+      .pp_cd_srp_tk_decl_state_w   (pp_cd_srp_tk_decl_state_w),
+      .pp_cd_srp_src_fail_code_w   (pp_cd_srp_src_fail_code_w),
+      .pp_cd_srp_src_fail_bridge_w (pp_cd_srp_src_fail_bridge_w),
+      .pp_cd_srp_class_a_prio_w    (pp_cd_srp_class_a_prio_w),
+      .pp_cd_srp_class_a_vid_w     (pp_cd_srp_class_a_vid_w),
+      .pp_aecp_fmt_in_w            (pp_aecp_fmt_in_w),
+      .pp_aecp_fmt_in_v_w          (pp_aecp_fmt_in_v_w),
+      .pp_aecp_fmt_out_w           (pp_aecp_fmt_out_w),
+      .pp_aecp_fmt_out_v_w         (pp_aecp_fmt_out_v_w),
+      .amap_in_store_r             (amap_in_store_r),
+      .cmap_flat_w                 (cmap_flat_w),
+      .amr_rs_run_w                (amr_rs_run_w),
+      .aecp_pres_offset            (aecp_pres_offset),
+      .pres_crf_rb_ns_w            (pres_crf_rb_ns_w),
+      .maap_addr                   (maap_addr),
+      .maap_addr_valid             (maap_addr_valid),
+      .cfg_adp_gptp_gm             (cfg_adp_gptp_gm),
+      .eff_gptp_pdelay_w           (eff_gptp_pdelay_w),
+      .cfg_adp_gptp_domain         (cfg_adp_gptp_domain),
+      .clkv_as_cap_w               (clkv_as_cap_w),
+      .eff_link_w                  (eff_link_w),
+      .asp_live_head_w             (asp_live_head_w),
+      .asp_live_count_w            (asp_live_count_w),
+      .asp_live_path_w             (asp_live_path_w)
+    );
 
   //! ---- the Table 5.22 trigger pins this fabric owns -------------------
   //! ONE effective source per served GET_AVB_INFO field, and the SAME wire
