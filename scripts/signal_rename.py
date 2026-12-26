@@ -49,7 +49,8 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import sv_ports  # noqa: E402
-from comment_change import HDL_FILE, PIECE, code_lines  # noqa: E402
+from comment_change import ODD_BYTES, PIECE, TOOL_WORDS  # noqa: E402
+from hdl_size_ratchet import SUFFIXES  # noqa: E402
 from proof_selftest import Arms  # noqa: E402
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
@@ -61,23 +62,24 @@ TOKEN = re.compile(
     r"|<=|>=|==|!=|&&|\|\||~&|~\||~\^|\^~|<<|>>|->|=>|\+:|-:|[+\-*/%&|^]=|\S")
 #: IEEE 1800-2017 Annex B
 KEYWORDS = frozenset("""
-    accept_on alias always always_comb always_ff always_latch and assert assign assume automatic before begin bind bins
-    binsof bit break buf bufif0 bufif1 byte case casex casez cell chandle checker class clocking cmos config const
-    constraint context continue cover covergroup coverpoint cross deassign default defparam design disable dist do edge
-    else end endcase endchecker endclass endclocking endconfig endfunction endgenerate endgroup endinterface endmodule
-    endpackage endprimitive endprogram endproperty endspecify endsequence endtable endtask enum event eventually expect
-    export extends extern final first_match for force foreach forever fork forkjoin function generate genvar global
-    highz0 highz1 if iff ifnone ignore_bins illegal_bins implements implies import incdir include initial inout input
-    inside instance int integer interconnect interface intersect join join_any join_none large let liblist library local
-    localparam logic longint macromodule matches medium modport module nand negedge nettype new nexttime nmos nor
-    noshowcancelled not notif0 notif1 null or output package packed parameter pmos posedge primitive priority program
-    property protected pull0 pull1 pulldown pullup pulsestyle_ondetect pulsestyle_onevent pure rand randc randcase
-    randsequence rcmos real realtime ref reg reject_on release repeat restrict return rnmos rpmos rtran rtranif0 rtranif1
-    s_always s_eventually s_nexttime s_until s_until_with scalared sequence shortint shortreal showcancelled signed small
-    soft solve specify specparam static string strong strong0 strong1 struct super supply0 supply1 sync_accept_on
-    sync_reject_on table tagged task this throughout time timeprecision timeunit tran tranif0 tranif1 tri tri0 tri1
-    triand trior trireg type typedef union unique unique0 unsigned until until_with untyped use uwire var vectored
-    virtual void wait wait_order wand weak weak0 weak1 while wildcard wire with within wor xnor xor""".split())
+    accept_on alias always always_comb always_ff always_latch and assert assign assume automatic before begin bind
+    bins binsof bit break buf bufif0 bufif1 byte case casex casez cell chandle checker class clocking cmos config
+    const constraint context continue cover covergroup coverpoint cross deassign default defparam design disable
+    dist do edge else end endcase endchecker endclass endclocking endconfig endfunction endgenerate endgroup
+    endinterface endmodule endpackage endprimitive endprogram endproperty endspecify endsequence endtable endtask
+    enum event eventually expect export extends extern final first_match for force foreach forever fork forkjoin
+    function generate genvar global highz0 highz1 if iff ifnone ignore_bins illegal_bins implements implies import
+    incdir include initial inout input inside instance int integer interconnect interface intersect join join_any
+    join_none large let liblist library local localparam logic longint macromodule matches medium modport module
+    nand negedge nettype new nexttime nmos nor noshowcancelled not notif0 notif1 null or output package packed
+    parameter pmos posedge primitive priority program property protected pull0 pull1 pulldown pullup
+    pulsestyle_ondetect pulsestyle_onevent pure rand randc randcase randsequence rcmos real realtime ref reg
+    reject_on release repeat restrict return rnmos rpmos rtran rtranif0 rtranif1 s_always s_eventually s_nexttime
+    s_until s_until_with scalared sequence shortint shortreal showcancelled signed small soft solve specify
+    specparam static string strong strong0 strong1 struct super supply0 supply1 sync_accept_on sync_reject_on table
+    tagged task this throughout time timeprecision timeunit tran tranif0 tranif1 tri tri0 tri1 triand trior trireg
+    type typedef union unique unique0 unsigned until until_with untyped use uwire var vectored virtual void wait
+    wait_order wand weak weak0 weak1 while wildcard wire with within wor xnor xor""".split())
 
 
 class MapError(ValueError):
@@ -112,6 +114,23 @@ def read_map(text: str) -> Rename:
     if not rename.names:
         raise MapError("no name in the map")
     return rename
+
+
+def is_hdl(path: str) -> bool:
+    """Whether `path` is a source under hdl/."""
+    return path.startswith("hdl/") and path.endswith(SUFFIXES)
+
+
+def code_lines(text: str) -> list[str]:
+    """The lines of `text` that hold code or a comment a tool reads, without the free comments."""
+    def keep(match: re.Match[str]) -> str:
+        """The piece, or for a free comment a blank, its line ends and the backslash that carries a macro on."""
+        piece = match.group(0)
+        if piece[0] in '"\\' or TOOL_WORDS.search(piece):
+            return piece
+        return "\\" if piece.endswith("\\") else "\n" * piece.count("\n") or " "
+
+    return [line.rstrip() for line in PIECE.sub(keep, text).split("\n") if line.strip()]
 
 
 def tokens(text: str) -> list[str]:
@@ -229,13 +248,15 @@ def user_problems(path: str, after: str, rename: Rename, texts: dict[str, str]) 
     instances = {name for user, text in texts.items() if user.endswith((".sv", ".v")) and rename.module in text
                  for name in re.findall(rf"\b{rename.module}\s*(?:#\s*\(.*?\)\s*)?(\w+)\s*\(",
                                         "\n".join(code_lines(text)), re.S)}
-    speaks = re.compile(rf"\b(?:{'|'.join([rename.module, *instances])})\b|(?:{'|'.join([rename.module, *instances])})__DOT__")
+    spoken = "|".join([rename.module, *instances])
+    speaks = re.compile(rf"\b(?:{spoken})\b|(?:{spoken})__DOT__")
     matched = set()
     for user, text in texts.items():
         if user == path or not speaks.search(text):
             continue
-        if HDL_FILE.match(user) or user.endswith(".sv"):    # its own signals are its own: only a path reaches in
-            text = "\n".join(re.findall(rf"\b(?:{'|'.join(instances) or rename.module})\.[\w.$]+", text)).replace(".", "\n")
+        if is_hdl(user) or user.endswith(".sv"):    # its own signals are its own: only a path reaches in
+            reached = re.findall(rf"\b(?:{'|'.join(instances) or rename.module})\.[\w.$]+", text)
+            text = "\n".join(reached).replace(".", "\n")
         for name in sorted(uses(rename.names, text)):
             if (user, name) in rename.elsewhere:
                 matched.add((user, name))
@@ -247,6 +268,8 @@ def user_problems(path: str, after: str, rename: Rename, texts: dict[str, str]) 
 
 def judge(path: str, before: str, after: str, rename: Rename, texts: dict[str, str]) -> tuple[list[str], list[str]]:
     """(what refuses the change, what a person should look at); `texts` is every tracked file, by its path."""
+    if ODD_BYTES.search((before + after).encode()):
+        return ["a carriage return or a macro that makes strings: tools read these in two ways"], []
     old, new = tokens(before), tokens(after)
     wanted = renamed(old, rename)
     problems = text_problems(old, rename)
@@ -254,7 +277,7 @@ def judge(path: str, before: str, after: str, rename: Rename, texts: dict[str, s
         at = next((k for k, pair in enumerate(zip(wanted, new)) if pair[0] != pair[1]), min(len(wanted), len(new)))
         problems.append(f"more than the names changed: expected '{' '.join(wanted[at:at + 8])}', "
                         f"found '{' '.join(new[at:at + 8])}'")
-    problems += map_problems(before, rename, {p: t for p, t in texts.items() if HDL_FILE.match(p) and p != path})
+    problems += map_problems(before, rename, {p: t for p, t in texts.items() if is_hdl(p) and p != path})
     problems += user_problems(path, after, rename, texts)
     notes = [f"a string says {name}: {word}" for word in new if word.startswith('"')
              for name in sorted(uses(rename.names, word))]
@@ -263,21 +286,21 @@ def judge(path: str, before: str, after: str, rename: Rename, texts: dict[str, s
 
 def git(*args: str) -> str:
     """The output of one git command in this checkout."""
-    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=True).stdout
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, check=True).stdout.decode()
 
 
 def check(base: str, map_path: Path) -> int:
     """Compare the module of the map with `base`; the exit status."""
     rename = read_map(map_path.read_text(encoding="utf-8"))
     tracked = [p for p in git("ls-files", "-z").split("\0") if p and (REPO / p).is_file()]
-    texts = {p: (REPO / p).read_text(encoding="utf-8", errors="replace") for p in tracked
+    texts = {p: (REPO / p).read_bytes().decode("utf-8", "replace") for p in tracked
              if (REPO / p).resolve() != map_path.resolve() and not p.startswith("docs/history/")}
     paths = [p for p, text in texts.items()
-             if HDL_FILE.match(p) and re.search(rf"^\s*module\s+{rename.module}\b", text, re.M)]
+             if is_hdl(p) and re.search(rf"^\s*module\s+{rename.module}\b", text, re.M)]
     if len(paths) != 1:
         raise MapError(f"{rename.module} is declared in {len(paths)} files under hdl/")
     problems, notes = judge(paths[0], git("show", f"{base}:{paths[0]}"), texts[paths[0]], rename, texts)
-    changed = [p for p in git("diff", "--no-renames", "--name-only", base).splitlines() if HDL_FILE.match(p)]
+    changed = [p for p in git("diff", "--no-renames", "--name-only", base).splitlines() if is_hdl(p)]
     problems += [f"{p} changed too: one module, one map" for p in changed if p != paths[0]]
     print(f"{paths[0]}: {'REFUSED' if problems else 'only names changed'}, {len(rename.names)} names")
     for line in problems + notes:
@@ -315,6 +338,7 @@ GOOD = "module m\nhit_w zero_w\n"
 CASES = (
     ("a signal renamed in the module and its bench", GOOD, (), {}, None),
     ("a line aligned again", GOOD, (("assign zero_w =", "assign  zero_w   ="),), {}, None),
+    ("a macro that makes strings", GOOD, (("  assign", "`define S(x) `\"x`\"\n  assign"),), {}, "makes strings"),
     ("a second change beside the name", GOOD, (("4'd0", "4'd1"),), {}, "more than the names changed"),
     ("the name of the instance's port renamed too", GOOD, ((".hit_w (", ".zero_w ("),), {}, "more than the names"),
     ("two operators joined", GOOD, (("4'd0 && !", "4'd0 & & !"),), {}, "more than the names changed"),
@@ -364,12 +388,15 @@ def selftest(require_tools: bool = False) -> int:
         judged = not problems if refusal is None else any(refusal in line for line in problems)
         arms.check(f"{name}: {'passes' if refusal is None else 'refused'}", judged, str(problems))
     wild = SAMPLE.replace(".y_o)", ".*)")
-    arms.check("a module with '.*': refused", any("'.*'" in line for line in text_problems(tokens(wild), read_map(GOOD))))
+    problems = text_problems(tokens(wild), read_map(GOOD))
+    arms.check("a module with '.*': refused", any("'.*'" in line for line in problems))
     after = re.sub(r"(?<!\.)\bhit_w\b(?! %b)", "zero_w", SAMPLE)
     _, notes = judge("hdl/m.sv", SAMPLE, after, read_map(GOOD), AROUND)
     arms.check("a string with the old name is printed", notes == ['a string says hit_w: "hit_w %b"'], str(notes))
-    for name, text in (("two old names for one new one", "module m\na c\nb c\n"), ("a name twice", "module m\na b\na c\n"),
-                       ("no module", "a b\n"), ("no name", "module m\n"), ("a row of three names", "module m\na b c\n")):
+    for name, text in (("two old names for one new one", "module m\na c\nb c\n"),
+                       ("a name twice", "module m\na b\na c\n"),
+                       ("no module", "a b\n"), ("no name", "module m\n"),
+                       ("a row of three names", "module m\na b c\n")):
         try:
             read_map(text)
             arms.check(f"a map with {name}: refused", False)
