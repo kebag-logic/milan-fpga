@@ -36,6 +36,9 @@ VERDICTS = "verdicts.tsv"
 #: new simulation cannot join a leg unmeasured.
 SECONDS = {
     "test_cpu_memory_port_cdc": 70,
+    #: #1171: measured locally (116 s, the CPU metadata cached) and doubled for a cold one, a stand-in until its
+    #: first hosted leg's verdict row
+    "test_ctrl_ledger": 240,
     "test_ctrl_memory": 280,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 461,
@@ -53,6 +56,7 @@ SECONDS = {
 #: rule a later hosted measurement follows (#737).
 LARGEST = {
     "test_cpu_memory_port_cdc": 72,
+    "test_ctrl_ledger": 240,
     "test_ctrl_memory": 284,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 477,
