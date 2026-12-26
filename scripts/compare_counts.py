@@ -66,8 +66,10 @@ POINT = re.compile(rf"POINT (\S+): rom ({BYTES}) B, sram ({BYTES}) B, (\d+(?:\.\
                    r"ctrl_plat (\d+) B: (PASS|FAIL)")
 #: plat_ledger.py's last line when every point passed; nothing may follow it.
 LEDGER_PASS = "plat_ledger: PASS (0 finding(s))"
-#: The other lines plat_ledger.py prints on a passing run: each build step, and its controls.
-LEDGER_OTHER = re.compile(r"COMMAND \S.*|CONTROL \S.*: as required .*|plat_ledger controls: (\d+) of \1 as required")
+#: The other lines plat_ledger.py prints on a passing run: each build step, each point's room, which its
+#: byte counts give, and its controls.
+LEDGER_OTHER = re.compile(r"COMMAND \S.*|ROOM \S+: rom [\d,]+ B, sram [\d,]+ B before another granule|"
+                          r"CONTROL \S.*: as required .*|plat_ledger controls: (\d+) of \1 as required")
 #: A numbered section title of a Vivado utilization report, such as `1. Slice Logic` or `3.1 Summary`.
 SECTION = re.compile(r"^(\d+(?:\.\d+)*\.?)\s+(\S.*)$")
 #: A Used cell: a whole count, or a block RAM tile count with its half.
@@ -212,7 +214,9 @@ def _point_problems(name: str, entry: object, expected: str | None) -> list[str]
     keys = {"rom", "sram", "tiles", "budget_tiles"} | ({"ledgered", "ledgered_tiles"} if expected else set())
     if not isinstance(plan, dict) or set(plan) != keys:
         return [f"{name}.plan is not {{{', '.join(sorted(keys))}}}"]
-    problems = [] if _whole(entry["ctrl_plat"]) else [f"{name}.ctrl_plat is not a byte count"]
+    # the size fixture's image holds no ctrl_plat, which reads 0
+    platform = not name.startswith("fixture-")
+    problems = [] if _whole(entry["ctrl_plat"], platform) else [f"{name}.ctrl_plat is not a byte count"]
     problems += _region_problems(plan["rom"], f"{name}.plan.rom") + _region_problems(plan["sram"], f"{name}.plan.sram")
     problems += [f"{name}.plan.{key} is not a tile count" for key in ("tiles", "budget_tiles") if not _count(plan[key])]
     problems += _override_problems(override, expected, f"{name}.override")
@@ -265,7 +269,7 @@ def write_plans(out: Path) -> dict[str, object]:
             raise Unreadable(f"{out}: point {ledger.name(point)}: its plan is refused ({error})") from error
         held = memory.LEDGERED.get(point.override) if point.override else None
         points[ledger.name(point)] = {
-            "plan": plan.summary(), "ctrl_plat": image.symbols.get("ctrl_plat", (0, None))[1],
+            "plan": plan.summary(), "ctrl_plat": image.symbols.get("ctrl_plat", (0, 0))[1],
             "override": None if held is None else {"name": point.override, "tiles": held.tiles,
                                                    "symbols": [list(s) for s in held.symbols]}}
     return {"points": points}
@@ -475,6 +479,9 @@ POINT 1x1-if1: rom 47,104 B, sram 20,480 B, 47 RAMB36 (the 56-RAMB36 budget), ct
 POINT 1x1-if2: rom 48,128 B, sram 22,528 B, 48 RAMB36 (the 56-RAMB36 budget), ctrl_plat 3136 B: PASS
 POINT 8x8-if1: rom 148,800 B, sram 59,392 B, 61.5 RAMB36 (platform-8x8-one-interface), ctrl_plat 6080 B: PASS
 POINT 8x8-if2: rom 149,312 B, sram 61,440 B, 65.5 RAMB36 (platform-8x8-two-interfaces), ctrl_plat 6144 B: PASS
+ROOM 8x8-if2: rom 0 B, sram 0 B before another granule
+POINT fixture-8x8-if1: rom 137,704 B, sram 98,896 B, 58.5 RAMB36 (8x8-one-interface), ctrl_plat 0 B: PASS
+POINT fixture-8x8-if2: rom 137,512 B, sram 116,448 B, 62.5 RAMB36 (8x8-two-interfaces), ctrl_plat 0 B: PASS
 plat_ledger: PASS (0 finding(s))
 """
 UTIL = """Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
@@ -567,11 +574,12 @@ def _point(rom: dict, sram: dict, tiles: float, ctrl_plat: int, override: str | 
     if override is None:
         return {"plan": plan, "ctrl_plat": ctrl_plat, "override": None}
     plan.update(ledgered=override, ledgered_tiles=tiles)
-    held = {"name": override, "tiles": tiles, "symbols": [["nvm_stage", 14250], ["ctrl_plat", ctrl_plat]]}
+    own = ["ctrl_plat", ctrl_plat] if ctrl_plat else ["image_allocation", 8]
+    held = {"name": override, "tiles": tiles, "symbols": [["nvm_stage", 14250], own]}
     return {"plan": plan, "ctrl_plat": ctrl_plat, "override": held}
 
 
-#: A `--write-plans` file of the four points, as write_plans() writes it.
+#: A `--write-plans` file of the six points, as write_plans() writes it.
 PLANS = {"points": {
     "1x1-if1": _point(_region(134312, [131072, 4096], 33, 0), _region(57120, [32768, 16384, 8192], 14, 0), 47.0, 18368),
     "1x1-if2": _point(_region(134848, [131072, 4096], 33, 0), _region(59616, [32768, 16384, 8192, 4096], 15, 0),
@@ -579,7 +587,11 @@ PLANS = {"points": {
     "8x8-if1": _point(_region(149464, [131072, 16384, 2048], 36, 1), _region(100608, [65536, 32768, 4096], 25, 0),
                       61.5, 19648, "platform-8x8-one-interface"),
     "8x8-if2": _point(_region(149312, [131072, 16384, 2048], 36, 1),
-                      _region(118528, [65536, 32768, 16384, 4096], 29, 0), 65.5, 22784, "platform-8x8-two-interfaces")}}
+                      _region(118528, [65536, 32768, 16384, 4096], 29, 0), 65.5, 22784, "platform-8x8-two-interfaces"),
+    "fixture-8x8-if1": _point(_region(137704, [131072, 8192], 34, 0), _region(98896, [65536, 32768, 2048], 24, 1),
+                              58.5, 0, "8x8-one-interface"),
+    "fixture-8x8-if2": _point(_region(137512, [131072, 8192], 34, 0),
+                              _region(116448, [65536, 32768, 16384, 2048], 28, 1), 62.5, 0, "8x8-two-interfaces")}}
 
 
 def _refused(reader: object, text: str) -> bool:
@@ -618,6 +630,7 @@ BAD_LEDGERS = (
 )
 #: Plan files that are no evidence: (name, JSON text).
 BAD_PLANS = (
+    ("a platform point without its ctrl_plat", _edited(lambda d: d["points"]["8x8-if2"].update(ctrl_plat=0))),
     ("a file without every point", json.dumps({"points": {"1x1-if1": PLANS["points"]["1x1-if1"]}})),
     ("every point an empty object", json.dumps({"points": {name: {} for name in PLANS["points"]}})),
     ("a key named twice", json.dumps(PLANS).replace('"ctrl_plat": 18368', '"ctrl_plat": 18368, "ctrl_plat": 1')),

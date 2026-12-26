@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""The target platform's image at every point, against the memory ledger (#665).
+"""The target platform's image at every point and the size fixture's at both 8x8 ones, against the memory ledger
+(#665, #1171).
 
 Builds, all outside the checkout under --build-dir:
   1. each shape's flash port map and the csr.csv of the split SoC's export it is generated from (the CPU budget
      harness's build.flash_map, as the split boot simulation builds them);
   2. the bare-metal runtime archives, once (the split boot simulation's runtime());
   3. the platform image (ctrl_plat_image.py) at each of POINTS, against its shape's csr.csv and flash map, naming the
-     override the point takes (ctrl_memory.LEDGERED, --ledgered-point) where POINTS names one.
+     override the point takes (ctrl_memory.LEDGERED, --ledgered-point) where POINTS names one;
+  4. the size fixture's image (ctrl_srp_image.py) at 8x8 with one and two interfaces, each at its own override.
 Then grades each image, each check apart, so that one finding does not hide another (#665: a stale ctrl_plat size in
 the platform's override refused its 8x8 image with two interfaces by its key, so that image's plan, past the tiles
 the override then held, was never read):
   LINK   ctrl_plat_image.py exited 0, and the image's plan as it plans it, with the point's override, is accepted;
-  KEY    the image's ctrl_plat is the size ctrl_memory_ledger.py records for its point (the memory test's cases), and
-         at an override's point the image carries every symbol of that override at its listed size;
+  KEY    the platform image's ctrl_plat is the size ctrl_memory_ledger.py records for its point (the memory test's
+         cases), and at an override's point the image carries every symbol of that override at its listed size;
   TILES  the image's plan, read with no budget, is within its override's tiles, or without one within
          ctrl_memory.BUDGET_TILES, the 56-RAMB36 budget;
-  LEDGER every override of the platform's image (an entry that lists ctrl_plat) is linked at a point.
+  LEDGER every override is linked at a point.
+Each point also prints its ROOM: the bytes `rom` and `sram` can grow before one of them takes another granule.
 --controls grades a finished run's images again, in this process, under each planted ledger of CONTROLS, and
 requires each to be graded as the control says: the findings of its kinds at its points and none other. --self-test
 builds and grades, then runs the controls.
@@ -43,31 +46,33 @@ import ctrl_memory  # noqa: E402
 import ctrl_memory_ledger as ledgers  # noqa: E402
 
 BUDGET = ROOT / 'tb/verilator/ctrl_service_budget'
-IMAGE = ROOT / 'sw/firmware/ctrl/test/ctrl_plat_image.py'
+IMAGES = ROOT / 'sw/firmware/ctrl/test'
 
 
 class Point(NamedTuple):
     """One point of the ledger: its shape, its interfaces, the override it takes (None for the budget) and the name of
-    ctrl_memory_ledger.py's record of its ctrl_plat size."""
+    ctrl_memory_ledger.py's record of its ctrl_plat size, None for the size fixture's image, which holds none."""
 
     shape: str
     interfaces: int
     override: str | None
-    plat: str
+    plat: str | None
 
 
-#: The four points the ledger names (ctrl_memory_ledger.PLAT_*): the shipping 1x1 shape and the 8x8 one, each with
+#: The platform's four points (ctrl_memory_ledger.PLAT_*): the shipping 1x1 shape and the 8x8 one, each with
 #: one and two interfaces; each 8x8 image takes its own override, the one-interface one a product image's, which the
-#: product build plans by the image's symbols too (#919, #923's ruling of 2026-11-16).
+#: product build plans by the image's symbols too (#919, #923's ruling of 2026-11-16). Then the size fixture's two.
 POINTS = (Point('endstation_ax7101_1x1_tdm8', 1, None, 'PLAT_1X1_1'),
           Point('endstation_ax7101_1x1_tdm8', 2, None, 'PLAT_1X1_2'),
           Point('endstation_ax7101_8x8', 1, 'platform-8x8-one-interface', 'PLAT_8X8_1'),
-          Point('endstation_ax7101_8x8', 2, 'platform-8x8-two-interfaces', 'PLAT_8X8_2'))
+          Point('endstation_ax7101_8x8', 2, 'platform-8x8-two-interfaces', 'PLAT_8X8_2'),
+          Point('endstation_ax7101_8x8', 1, '8x8-one-interface', None),
+          Point('endstation_ax7101_8x8', 2, '8x8-two-interfaces', None))
 
 
 def name(point: Point) -> str:
-    """The point's directory and label: its shape and its interfaces."""
-    return f"{'8x8' if '8x8' in point.shape else '1x1'}-if{point.interfaces}"
+    """The point's directory and label: its shape and its interfaces, and the size fixture's marked as such."""
+    return f"{'fixture-' if point.plat is None else ''}{'8x8' if '8x8' in point.shape else '1x1'}-if{point.interfaces}"
 
 
 def run(argv: list[str], log: Path, cwd: Path = ROOT) -> int:
@@ -87,11 +92,13 @@ def maps(out: Path, shape: str) -> tuple[Path, Path]:
 
 
 def link(out: Path, point: Point, csr_csv: Path, flash_map: Path, archives: tuple[Path, Path]) -> int:
-    """The platform image at one point, naming its override where it takes one; ctrl_plat_image.py's exit status,
-    saved beside its log."""
+    """The image at one point, naming its override where it takes one; its script's exit status, saved beside its
+    log."""
     where = out / name(point)
-    rc = run([sys.executable, '-B', str(IMAGE), '--config', str(ROOT / 'configs' / f'{point.shape}.yaml'),
-              '--interfaces', str(point.interfaces), '--csr-csv', str(csr_csv), '--flash-map', str(flash_map),
+    script, own = (('ctrl_srp_image.py', ['--with-aecp', '--layout', 'split']) if point.plat is None else
+                   ('ctrl_plat_image.py', ['--csr-csv', str(csr_csv), '--flash-map', str(flash_map)]))
+    rc = run([sys.executable, '-B', str(IMAGES / script), '--config', str(ROOT / 'configs' / f'{point.shape}.yaml'),
+              '--interfaces', str(point.interfaces), *own,
               '--output', str(where), '--libc', str(archives[0]), '--compiler-runtime', str(archives[1]),
               *([] if point.override is None else ['--ledgered-point', point.override])], where.with_suffix('.log'))
     where.with_suffix('.rc').write_text(f'{rc}\n')
@@ -116,11 +123,6 @@ def refused(log: Path) -> str:
     return next((ln for ln in lines if ln.startswith('REFUSED')), lines[-1] if lines else 'an empty log')
 
 
-def overrides() -> set[str]:
-    """The ledger's overrides of the platform's image: each entry whose symbols list ctrl_plat."""
-    return {n for n, p in ctrl_memory.LEDGERED.items() if any(s == 'ctrl_plat' for s, _ in p.symbols)}
-
-
 def grade_point(out: Path, point: Point) -> Iterator[str]:
     """Each finding at one point: LINK, KEY and TILES, each read apart."""
     where = out / name(point)
@@ -130,15 +132,15 @@ def grade_point(out: Path, point: Point) -> Iterator[str]:
         yield f'LINK {name(point)}: no image (exit {rc}: {refused(where.with_suffix(".log"))})'
         return
     if rc != '0':
-        yield f'LINK {name(point)}: ctrl_plat_image.py exited {rc}: {refused(where.with_suffix(".log"))}'
+        yield f'LINK {name(point)}: its image script exited {rc}: {refused(where.with_suffix(".log"))}'
     image = ctrl_memory.read_elf(elf)
     try:
         ctrl_memory.plan(image, ledgered=point.override)
     except ctrl_memory.Refusal as error:
         yield f'LINK {name(point)}: its plan is refused ({error})'
     carried = image.symbols.get('ctrl_plat', (0, None))[1]
-    recorded = getattr(ledgers, point.plat)
-    if carried != recorded:
+    recorded = None if point.plat is None else getattr(ledgers, point.plat)
+    if recorded is not None and carried != recorded:
         yield f'KEY {name(point)}: ctrl_memory_ledger.{point.plat} records {recorded:,} B, the image carries {carried}'
     held = None if point.override is None else ctrl_memory.LEDGERED.get(point.override)
     if point.override is not None and held is None:
@@ -156,7 +158,7 @@ def grade_point(out: Path, point: Point) -> Iterator[str]:
 
 
 def grade(out: Path) -> tuple[list[str], list[str]]:
-    """Every point's findings and its report line, and LEDGER: every platform override linked at a point."""
+    """Every point's findings and its report lines, and LEDGER: every override linked at a point."""
     findings, report = [], []
     for point in POINTS:
         found = list(grade_point(out, point))
@@ -167,10 +169,12 @@ def grade(out: Path) -> tuple[list[str], list[str]]:
             plan = ctrl_memory.plan(image, budget=math.inf)
             report.append(f'POINT {name(point)}: rom {plan.rom_bytes:,} B, sram {plan.ram_bytes:,} B, '
                           f'{plan.tiles:g} RAMB36 ({point.override or "the 56-RAMB36 budget"}), ctrl_plat '
-                          f'{image.symbols.get("ctrl_plat", (0, None))[1]} B: {"PASS" if not found else "FAIL"}')
-    unlinked = overrides() - {p.override for p in POINTS}
+                          f'{image.symbols.get("ctrl_plat", (0, 0))[1]} B: {"PASS" if not found else "FAIL"}')
+            report.append(f'ROOM {name(point)}: rom {sum(plan.rom_banks) - plan.rom_bytes:,} B, '
+                          f'sram {sum(plan.ram_banks) - plan.ram_bytes:,} B before another granule')
+    unlinked = set(ctrl_memory.LEDGERED) - {p.override for p in POINTS}
     if unlinked:
-        findings.append(f'LEDGER: {sorted(unlinked)} override(s) of the platform\'s image linked at no point')
+        findings.append(f'LEDGER: {sorted(unlinked)} override(s) linked at no point')
     return findings, report
 
 
@@ -185,11 +189,11 @@ def planted(module: object, attribute: str, value: object) -> Iterator[None]:
         setattr(module, attribute, saved)
 
 
-def entry(change: Callable[[ctrl_memory.Ledgered], ctrl_memory.Ledgered]) -> dict[str, ctrl_memory.Ledgered]:
-    """The ledger with the platform's 8x8 two-interface entry changed."""
+def entry(change: Callable[[ctrl_memory.Ledgered], ctrl_memory.Ledgered],
+          point: Point = POINTS[3]) -> dict[str, ctrl_memory.Ledgered]:
+    """The ledger with one point's entry changed, the platform's 8x8 two-interface one by default."""
     held = ctrl_memory.LEDGERED
-    point = POINTS[-1].override
-    return {**held, point: change(held[point])}
+    return {**held, point.override: change(held[point.override])}
 
 
 def stale(p: ctrl_memory.Ledgered) -> ctrl_memory.Ledgered:
@@ -197,9 +201,9 @@ def stale(p: ctrl_memory.Ledgered) -> ctrl_memory.Ledgered:
     return dataclasses.replace(p, symbols=tuple((s, n - 64 if s == 'ctrl_plat' else n) for s, n in p.symbols))
 
 
-def short(out: Path) -> Callable[[ctrl_memory.Ledgered], ctrl_memory.Ledgered]:
+def short(out: Path, point: Point = POINTS[3]) -> Callable[[ctrl_memory.Ledgered], ctrl_memory.Ledgered]:
     """The entry's tiles half a tile under its image's plan."""
-    plan = ctrl_memory.plan(ctrl_memory.read_elf(out / name(POINTS[-1]) / 'ctrl_app.elf'), budget=math.inf)
+    plan = ctrl_memory.plan(ctrl_memory.read_elf(out / name(point) / 'ctrl_app.elf'), budget=math.inf)
     return lambda p: dataclasses.replace(p, tiles=plan.tiles - 0.5)
 
 
@@ -211,12 +215,13 @@ class Control(NamedTuple):
     want: frozenset[tuple[str, str]]
 
 
-LAST, FIRST, TWO1, ONE8 = name(POINTS[-1]), name(POINTS[0]), name(POINTS[1]), name(POINTS[2])
+LAST, FIRST, TWO1, ONE8 = name(POINTS[3]), name(POINTS[0]), name(POINTS[1]), name(POINTS[2])
+FIXTURE2 = name(POINTS[5])
 #: The planted ledgers: a stale key alone, a plan past its tiles alone, both at once (the case that hid, #665), a
 #: stale record in ctrl_memory_ledger.py, the budget under the plan of the largest point it holds (read by TILES; the
 #: link plans against ctrl_memory.plan's own default, which a rebinding of the name does not move), each override
-#: not taken, and an override of the platform's image that no point links, at a point's own ctrl_plat and at a size no
-#: image has.
+#: not taken, an override that no point links, at a point's own ctrl_plat and at a size no image has, and the size
+#: fixture's plan past its tiles.
 CONTROLS = {
     'stale-key': Control(lambda out: planted(ctrl_memory, 'LEDGERED', entry(stale)),
                          frozenset({('LINK', LAST), ('KEY', LAST)})),
@@ -231,20 +236,24 @@ CONTROLS = {
         ctrl_memory.read_elf(out / TWO1 / 'ctrl_app.elf'), budget=math.inf).tiles - 0.5),
                                     frozenset({('TILES', TWO1)})),
     'override-not-taken': Control(lambda out: planted(sys.modules[__name__], 'POINTS',
-                                                      (*POINTS[:-1], POINTS[-1]._replace(override=None))),
+                                                      (*POINTS[:3], POINTS[3]._replace(override=None),
+                                                       *POINTS[4:])),
                                   frozenset({('LINK', LAST), ('TILES', LAST), ('LEDGER', '')})),
     'product-override-not-taken': Control(lambda out: planted(sys.modules[__name__], 'POINTS',
                                                               (*POINTS[:2], POINTS[2]._replace(override=None),
-                                                               POINTS[3])),
+                                                               *POINTS[3:])),
                                           frozenset({('LINK', ONE8), ('TILES', ONE8), ('LEDGER', '')})),
     'override-unlinked': Control(lambda out: planted(ctrl_memory, 'LEDGERED', {
         **ctrl_memory.LEDGERED, 'platform-1x1-two-interfaces': dataclasses.replace(
-            ctrl_memory.LEDGERED[POINTS[-1].override], symbols=(('ctrl_plat', ledgers.PLAT_1X1_2),))}),
+            ctrl_memory.LEDGERED[POINTS[3].override], symbols=(('ctrl_plat', ledgers.PLAT_1X1_2),))}),
         frozenset({('LEDGER', '')})),
     'override-unlinked-no-image': Control(lambda out: planted(ctrl_memory, 'LEDGERED', {
         **ctrl_memory.LEDGERED, 'platform-planted-unlinked': dataclasses.replace(
-            ctrl_memory.LEDGERED[POINTS[-1].override], symbols=(('ctrl_plat', ledgers.PLAT_8X8_1 + 64),))}),
+            ctrl_memory.LEDGERED[POINTS[3].override], symbols=(('ctrl_plat', ledgers.PLAT_8X8_1 + 64),))}),
         frozenset({('LEDGER', '')})),
+    'fixture-past-its-tiles': Control(lambda out: planted(ctrl_memory, 'LEDGERED',
+                                                          entry(short(out, POINTS[5]), POINTS[5])),
+                                      frozenset({('LINK', FIXTURE2), ('TILES', FIXTURE2)})),
 }
 
 
