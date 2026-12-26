@@ -532,7 +532,7 @@ jobs:
             if [ "$cgroup" = /sys/fs/cgroup ]; then break; fi
             cgroup="${cgroup%/*}"
           done
-          census=$(( memory * 2 / (3 * 1242214400) ))
+          census=$(( memory * 2 / (3 * 2027560960) ))
           census=$(( census < cpus ? census : cpus ))
           census=$(( census > 0 ? census : 1 ))
           echo "census workers: $census of $cpus CPU(s) within $memory bytes of memory"
@@ -635,6 +635,10 @@ jobs:
           - 2
           - 3
           - 4
+          - 5
+          - 6
+          - 7
+          - 8
     env:
       PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   publication-census:

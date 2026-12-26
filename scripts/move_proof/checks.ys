@@ -1,0 +1,14 @@
+# The netlist stage of scripts/move_proof.sh, in the flattened parent and child, right after flatten and
+# before any memory pass. Each line refuses what the solver would skip or could not see. docs/testing/MOVE_PROOF.md.
+# Every assertion line has a planted netlist under scripts/proof_fixtures/planted that fires it.
+
+# No memory with contents: a ROM image or an initial block would sit where the solver cannot compare it.
+# sv-elab at its pin makes only $meminit_v2; $meminit is named so a newer reader cannot add one.
+select -assert-none t:$meminit t:$meminit_v2
+# No power-up value, on any register: checked before memory_dff can fold a memory's read register, and
+# its value with it, into the memory cell.
+select -assert-none w:* a:init %i
+# No print, check or formal cell: the solver skips each one without a word. sv-elab at its pin makes only
+# $print and $check (from assert, assume and cover); the others are named so a newer reader cannot add one.
+select -assert-none t:$print t:$check t:$assert t:$assume t:$cover t:$live t:$fair
+select -assert-none t:$initstate t:$anyconst t:$anyseq t:$allconst t:$allseq t:$anyinit

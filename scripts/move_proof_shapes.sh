@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Kebag Logic
+# SPDX-License-Identifier: CERN-OHL-W-2.0
+#
+# move_proof_shapes.sh - the verdict of a verbatim move, or of a change that must keep the design (a
+# comment-only change, for one): scripts/move_proof.sh once for every row of the shape table, in the
+# table's order. docs/testing/MOVE_PROOF.md.
+#
+#   scripts/move_proof_shapes.sh --base ROOT --head ROOT --top MODULE [--child MODULE --instance NAME \
+#       --map FILE --mutant FILE] [--work DIRECTORY] [--table FILE] [--gate PATH]
+#   scripts/move_proof_shapes.sh --list-rows [--table FILE]
+#
+# A move's control (--mutant) runs with the first row: what it shows, that the solver refuses a
+# one-line fault in this child, does not depend on the shape. The run stops at the first row that is
+# not proven, so a 1x1 failure costs no 8x8 run. Only `ALL ROWS PROVEN` with the default table is the
+# verdict of a pull request; --table exists for the self-test. --list-rows prints the rows as the run
+# reads them, one per line, and runs nothing.
+#
+# Exit status: 0 when every row is proven, else the status of the first row that is not; 2 when the
+# table itself is refused; 3 when the driver itself fails.
+set -Eeuo pipefail
+# Any command of the driver that fails unchecked is a tool failure, never a status a row could have.
+trap 'echo "TOOL FAILURE: line $LINENO of the driver: an unchecked command failed"; exit 3' ERR
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+TABLE="$HERE/move_proof.shapes"
+ROW_NAME_RE='^[A-Za-z0-9_.-]+$'
+HEADER_RE='^([A-Za-z0-9_]+|-)$'
+TIMEOUT_RE='^[1-9][0-9]*$'
+
+refuse() {  # <message>
+  echo "REFUSED: $*"
+  exit 2
+}
+
+parse_args() {  # every option goes on to move_proof.sh except --table, --mutant and --list-rows
+  PASS_ON=()
+  MUTANT=""
+  LIST_ONLY=0
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --list-rows ]; then LIST_ONLY=1; shift; continue; fi
+    [ "$#" -ge 2 ] || refuse "$1 needs a value"
+    case "$1" in
+      --table) TABLE="$2" ;;
+      --mutant) MUTANT="$2" ;;
+      --param|--header|--timeout) refuse "$1 comes from the shape table, not the command line" ;;
+      *) PASS_ON+=("$1" "$2") ;;
+    esac
+    shift 2
+  done
+  [ -f "$TABLE" ] || refuse "no shape table at $TABLE"
+  if [ "$LIST_ONLY" = 0 ] && [[ " ${PASS_ON[*]} " == *" --child "* ]] && [ -z "$MUTANT" ]; then
+    refuse "a move's verdict needs the author's control, --mutant FILE"
+  fi
+}
+
+read_table() {  # ROWS: every row of the table, each checked; a last line without a newline is a row too
+  local line number=0 fields=()
+  declare -A seen=()
+  ROWS=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
+    read -r -a fields <<< "${line%%#*}"
+    [ "${#fields[@]}" -gt 0 ] || continue
+    [ "${#fields[@]}" -ge 3 ] || refuse "$TABLE:$number: a row is a name, a header and a timeout, then parameters"
+    [[ ${fields[0]} =~ $ROW_NAME_RE ]] || refuse "$TABLE:$number: '${fields[0]}' is not a row name"
+    [[ ${fields[1]} =~ $HEADER_RE ]] || refuse "$TABLE:$number: '${fields[1]}' is not a header directory or -"
+    [[ ${fields[2]} =~ $TIMEOUT_RE ]] || refuse "$TABLE:$number: '${fields[2]}' is not a timeout in seconds"
+    [ -z "${seen[${fields[0]}]:-}" ] || refuse "$TABLE:$number: the row ${fields[0]} appears twice"
+    seen["${fields[0]}"]=1
+    ROWS+=("${fields[*]}")
+  done < "$TABLE"
+  [ "${#ROWS[@]}" -gt 0 ] || refuse "the shape table has no row"
+}
+
+run_row() {  # <row number> <name> <header or -> <timeout> [parameters...]: one proof; status in ROW_STATUS
+  local number="$1" name="$2" header="$3" timeout="$4" args=() param
+  shift 4
+  for param in "$@"; do args+=(--param "$param"); done
+  # "-": the record's own header, as the gate builds it; the record is never rewritten.
+  if [ "$header" != - ]; then args+=(--header "$header"); fi
+  if [ "$number" = 1 ] && [ -n "$MUTANT" ]; then args+=(--mutant "$MUTANT"); fi
+  echo "== row $number, $name"
+  ROW_STATUS=0
+  "$HERE/move_proof.sh" "${PASS_ON[@]}" --timeout "$timeout" "${args[@]}" | tee "$ROW_LOG" || ROW_STATUS=$?
+}
+
+solve_seconds() {  # the seconds each direction's solver ran in the last row, as move_proof.sh prints them
+  sed -n 's/^solve: \([a-z]*\): the solver ran \([0-9]*\) s .*/\1 \2 s/p' "$ROW_LOG" | tr '\n' ' '
+}
+
+main() {
+  local row number=0 fields=() results=()
+  parse_args "$@"
+  read_table
+  if [ "$LIST_ONLY" = 1 ]; then
+    printf '%s\n' "${ROWS[@]}"
+    exit 0
+  fi
+  ROW_LOG="$(mktemp)"
+  trap 'rm -f "$ROW_LOG"' EXIT
+  for row in "${ROWS[@]}"; do
+    read -r -a fields <<< "$row"
+    number=$((number + 1))
+    run_row "$number" "${fields[@]}"
+    results+=("$(printf '%-24s exit %s  solve %s(limit %s s)' "${fields[0]}" "$ROW_STATUS" "$(solve_seconds)" \
+      "${fields[2]}")")
+    [ "$ROW_STATUS" = 0 ] || break
+  done
+  echo "== shapes of $TABLE"
+  printf '  %s\n' "${results[@]}"
+  if [ "$ROW_STATUS" = 0 ]; then
+    echo "ALL ROWS PROVEN: $number of ${#ROWS[@]}"
+  fi
+  exit "$ROW_STATUS"
+}
+
+main "$@"

@@ -11,9 +11,10 @@ names. Since processor pin a8f8ce81 those fields are the processor's: its top
 serves selectors 5 and 7 and the failure-code byte of selector 4 for a
 STREAM_INPUT, and milan_datapath answers none of them. So each defect #508
 names is planted where it would now live - in a COPY of the processor's hdl/
-tree, in a copy of milan_datapath, or in both - and the SAME leg is rebuilt
-through the Makefile's own recipe (`make notify-build` with PP_DIR, DP_SRC and
-NOTIFY_MDIR overridden) and run. Each mutant must make the leg FAIL by its OWN
+tree, in a copy of milan_datapath's Milan-info answer face (KL_stream_query),
+or in both - and the SAME leg is rebuilt through the Makefile's own recipe
+(`make notify-build` with PP_DIR, DP_SRC, STQ_SRC and NOTIFY_MDIR overridden)
+and run. Each mutant must make the leg FAIL by its OWN
 verdict (a `[FAIL]` line or a tally with failures, read by
 scripts/suite_tally.py), and the named check must be among the failures; a
 crash or an abort is not a catch. The positive control is the clean leg
@@ -82,6 +83,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DP_RTL = HERE / "../../../hdl/milan/milan_datapath.sv"
+#: the datapath's Milan-info answer face, where every "stq" edit below lands
+STQ_RTL = HERE / "../../../hdl/milan/query/KL_stream_query.sv"
 PP_HDL = HERE / "../../../protocol-processor/hdl"
 #: the processor top, relative to its hdl/ tree
 PP_TOP = Path("top") / "protocol_processor_top.sv"
@@ -156,10 +159,13 @@ DP_GSI_WORD = ("                              : {32'd0, !gsi_out_w ? 32'd0\n"
                "                                        : gsi_crf_out_w ? pres_crf_rb_ns_w\n"
                "                                        : aecp_pres_offset[32*gsi_oix_w +: 32]};\n")
 DP_GSI_CRF_OUT = "  wire        gsi_crf_out_w = gsi_out_w && (32'(gsiq_index_r) == CRF_TUID_C);\n"
-#: #632: every output's row through one rounder, read back so
+#: #632: every output's row through one rounder, read back so. It lands in
+#: KL_stream_query, which has no audio rate: the leg elaborates the datapath at
+#: its default AUDIO_IF_FS_HZ_P, so the plant names that rate
+NOTIFY_FS_HZ = 48000
 DP_ALL_ROWS_ROUNDER = (
     "  wire [31:0] mut_rb_ns_w;\n"
-    "  KL_mtt_round #(.N_P (ACMP_SRC_C), .BASE_HZ_P (AUDIO_IF_FS_HZ_P)) mut_round (\n"
+    f"  KL_mtt_round #(.N_P (ACMP_SRC_C), .BASE_HZ_P ({NOTIFY_FS_HZ})) mut_round (\n"
     "    .clk_i (axis_clk), .rst_n (axis_resetn),\n"
     "    .raw_ns_i (aecp_pres_offset[ACMP_SRC_C*32-1:0]), .ofs_ns_o (), .ofs_c_o (),\n"
     "    .rb_row_i (gsi_oix_w[0 +: ((ACMP_SRC_C > 1) ? $clog2(ACMP_SRC_C) : 1)]),\n"
@@ -180,8 +186,9 @@ AIDX_A1 = "[AIDX] A1 after an ENTITY_AVAILABLE: available_index (octets 36..39) 
 AIDX_D = "[AIDX] D after ENTITY_DEPARTING: available_index (octets 36..39) is the wire's"
 
 # (name, [(file, the text it replaces, its replacement)], the check it must fail).
-# `file` is "dp" for milan_datapath or a PP_FILES key: "pp" for the processor
-# top, "uc" for its microcode generator, "adp" and "aecp" for those engines.
+# `file` is "dp" for milan_datapath, "stq" for its KL_stream_query, or a
+# PP_FILES key: "pp" for the processor top, "uc" for its microcode generator,
+# "adp" and "aecp" for those engines.
 MUTATIONS = [
     ("the processor ties a sink's failure bridge id to zero",
      [("pp", PP_SEL5, "        4'd5: aecp_gsi_data_w = 64'd0;")],
@@ -205,7 +212,7 @@ MUTATIONS = [
     ("the parent's bound/settled approximation answers selector 7 again",
      [("pp", PP_INTERNAL, "                           && (gsi_sel_o == 4'd5);"),
       ("pp", PP_SEL7, "        4'd7: aecp_gsi_data_w = gsi_data_i;"),
-      ("dp", DP_SEL15, DP_OLD_SEL7 + DP_SEL15)],
+      ("stq", DP_SEL15, DP_OLD_SEL7 + DP_SEL15)],
      "[GSI] G1 sink 0 bound: probing_status"),
     ("the processor duplicates the withdrawal push after 4096 cycles",
      [("pp", PP_STRI_EVENTS, PP_DUPLICATE_WITHDRAWAL + PP_STRI_EVENTS),
@@ -216,12 +223,12 @@ MUTATIONS = [
      [("uc", UC_SINFO_STORED, UC_SINFO_APPLIED)],
      "[NOTIFY] SET_STREAM_INFO CRF step 3: 2,010,000 ns again modifies nothing"),
     ("GET_STREAM_INFO reads the CRF output's offset as set, not applied",
-     [("dp", DP_GSI_CRF,
+     [("stq", DP_GSI_CRF,
        "                                        : gsi_crf_out_w ? aecp_pres_offset[32*CRF_TUID_C +: 32]\n")],
      "[NOTIFY] SET_STREAM_INFO CRF step 2: GET_STREAM_INFO reads the offset applied, whole periods"),
     ("GET_STREAM_INFO reads every output's offset rounded by Equation 14 again",
-     [("dp", DP_GSI_CRF_OUT, DP_GSI_CRF_OUT + DP_ALL_ROWS_ROUNDER),
-      ("dp", DP_GSI_WORD, "                              : {32'd0, !gsi_out_w ? 32'd0 : mut_rb_ns_w};\n")],
+     [("stq", DP_GSI_CRF_OUT, DP_GSI_CRF_OUT + DP_ALL_ROWS_ROUNDER),
+      ("stq", DP_GSI_WORD, "                              : {32'd0, !gsi_out_w ? 32'd0 : mut_rb_ns_w};\n")],
      "[NOTIFY] SET_STREAM_INFO step 2: GET_STREAM_INFO reads the offset as set"),
     ("the processor passes selectors 0, 2 and 4 through while unsettled (#790)",
      [("pp", PP_SETTLED_GATE, "      if (1'b0) begin")],
@@ -248,14 +255,14 @@ MUTATIONS = [
 ]
 
 
-def build(dp_path: Path, pp_dir: Path, mdir: Path) -> Path | None:
-    """Build the leg against `dp_path` and the processor tree `pp_dir`
-    through the suite's own recipe; the executable, or None when the recipe
-    failed or left none. The ROM images the leg reads are the clean build's:
+def build(dp_path: Path, pp_dir: Path, mdir: Path, stq_path: Path = STQ_RTL) -> Path | None:
+    """Build the leg against `dp_path`, its answer face `stq_path` and the
+    processor tree `pp_dir` through the suite's own recipe; the executable,
+    or None when the recipe failed or left none. The ROM images the leg reads are the clean build's:
     `-o` keeps a copied generator's newer timestamp from rewriting them."""
     out = subprocess.run(
         ["make", "-s", "-C", str(HERE), "-o", "ltn_rom.hex", "-o", "ucode.hex",
-         "notify-build", f"DP_SRC={dp_path}", f"PP_DIR={pp_dir}",
+         "notify-build", f"DP_SRC={dp_path}", f"STQ_SRC={stq_path}", f"PP_DIR={pp_dir}",
          f"NOTIFY_MDIR={mdir}"],
         capture_output=True, text=True, check=False)
     exe = mdir / EXE_NAME
@@ -309,12 +316,13 @@ def verdict(rc: int, out: str, must_fail: str | None) -> str:
 
 
 def plant(name: str, edits: list[tuple[str, str, str]], work: Path,
-          tag: str) -> tuple[Path, Path] | None:
-    """Write the mutant's datapath and processor tree; None when a pattern
-    no longer matches exactly once, so the mutant would mutate nothing."""
-    texts = {"dp": DP_RTL.read_text()}
+          tag: str) -> tuple[Path, Path, Path] | None:
+    """Write the mutant's datapath, answer face and processor tree; None when
+    a pattern no longer matches exactly once, so the mutant would mutate
+    nothing."""
+    texts = {"dp": DP_RTL.read_text(), "stq": STQ_RTL.read_text()}
     texts.update({key: (PP_HDL / rel).read_text() for key, rel in PP_FILES.items()})
-    files = {"dp": "milan_datapath.sv"}
+    files = {"dp": "milan_datapath.sv", "stq": "KL_stream_query.sv"}
     files.update({key: rel.name for key, rel in PP_FILES.items()})
     for where, pattern, replacement in edits:
         count = texts[where].count(pattern)
@@ -327,11 +335,13 @@ def plant(name: str, edits: list[tuple[str, str, str]], work: Path,
         texts[where] = texts[where].replace(pattern, replacement)
     dp_path = work / f"milan_datapath_{tag}.sv"
     dp_path.write_text(texts["dp"])
+    stq_path = work / f"KL_stream_query_{tag}.sv"
+    stq_path.write_text(texts["stq"])
     pp_dir = work / f"pp_hdl_{tag}"
     shutil.copytree(PP_HDL, pp_dir)
     for key, rel in PP_FILES.items():
         (pp_dir / rel).write_text(texts[key])
-    return dp_path, pp_dir
+    return dp_path, pp_dir, stq_path
 
 
 def run_mutant(mutation: tuple[str, list[tuple[str, str, str]], str], work: Path) -> bool:
@@ -347,7 +357,7 @@ def run_mutant(mutation: tuple[str, list[tuple[str, str, str]], str], work: Path
         if not exe.is_file():
             exe = build(DP_RTL, PP_HDL, work / "obj_clean")
     else:
-        exe = build(planted[0], planted[1], work / f"obj_{tag}")
+        exe = build(planted[0], planted[1], work / f"obj_{tag}", planted[2])
     if exe is None:
         print(f"[FAIL] mutation {name!r} did not compile; a mutant that cannot build "
               f"proves nothing about the leg")

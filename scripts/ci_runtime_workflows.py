@@ -43,10 +43,11 @@ tool_build=$(( cpus < 8 ? cpus : 8 ))
 
 
 #: One publication census worker's resident peak: the largest sv2v v0.0.12 front
-#: end at the datapath of #744 under /usr/bin/time, over the six shapes and the
-#: self-test's arms, 1213100 KiB (the shapes alone peaked at 1205884 KiB). A
-#: worker runs one sv2v, then one smaller Yosys, at a time.
-CENSUS_WORKER_BYTES = 1242214400
+#: end under /usr/bin/time, over the six shapes in both placements, 1980040 KiB
+#: (docs/testing/CI_WORKFLOWS.md). It grows with the datapath's text: it was
+#: 1213100 KiB at #744. A worker runs one sv2v, then one smaller Yosys, at a time,
+#: and holds at most one netlist beside them.
+CENSUS_WORKER_BYTES = 2027560960
 
 
 def census_budget_step() -> dict:

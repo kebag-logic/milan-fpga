@@ -84,7 +84,8 @@ CASE_SECONDS: dict[str, dict[str, int]] = {
         "counters-8": 300, "counters-8-frames": 296, "crflic": 247, "nxn8": 242, "counters-1": 144,
         "counters-1-frames": 142, "nxn": 101, "nxn4c": 99, "bootsa": 96, "nxndv": 92, "sidmove8": 45,
         "ax1x1": 26, "base": 23, "nolpf": 22, "sidmove": 22, "maprec8": 15, "tspec8": 14, "maprec4": 9,
-        "prune": 3, "split": 1,
+        "split": 5,  # 2026-12-25, retaken with its reboot section, the same way
+        "prune": 3,
     },
     # 2026-11-24, at 45d5c35a: each case's log span in one `make -C tb/verilator/media_phase`, three cases at once on
     # four CPUs, wall seconds of its one single-threaded simulation.

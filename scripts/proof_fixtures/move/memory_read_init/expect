@@ -1,0 +1,3 @@
+# the one-port RAM with the same power-up value (1) on its read register on both sides: memory_dff would fold it into the memory cell, so the check runs right after flattening and refuses it
+status 2
+says w:* a:init %i
