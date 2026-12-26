@@ -1,0 +1,11 @@
+`verilator_config
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
+//
+// The two warnings the moved text carries into this harness. amr_owned
+// compares the low bits that name a port, and an owner register or a port
+// number never holds a value above them; the module says why at AMR_PW_C.
+// The lint ratchet does not count this rule, so only this file names them.
+// Every other warning stays fatal.
+lint_off -rule UNUSEDSIGNAL -file "*/KL_map_records.sv" -match "Bits of function variable are not used: 'owner_i'*"
+lint_off -rule UNUSEDSIGNAL -file "*/KL_map_records.sv" -match "Bits of function variable are not used: 'port_i'*"
