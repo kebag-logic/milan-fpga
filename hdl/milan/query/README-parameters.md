@@ -73,11 +73,11 @@ import them from `KL_query_pkg`, and `milan_datapath` passes the same constants 
 
 | This parameter | Must pair with | Failure mode when violated |
 |----------------|----------------|----------------------------|
-| `PP_CTR_SIN_N_C` | the processor's dirty bits per STREAM_INPUT (`KL_pp_shadow`'s `N_STREAM_IN_P = ACMP_SINKS_C`). They are equal only when a shape has at least as many listeners as talkers: the builder sets `N_STREAMS` to the larger of the two counts (`sw/builder/endstation_builder.py`, `datapath_params`) and `ACMP_SINKS_C` to the listeners plus the CRF input. Every shipped shape has equal counts, and an entity with fewer listeners does not elaborate | without the guard, an input the processor has no bit for is notified for nothing, or one it has is never notified; with 2 listeners and 4 talkers and a CRF input, the CRF input's pulse is dropped |
+| `PP_CTR_SIN_N_C` | the processor's dirty bits per STREAM_INPUT (`KL_pp_shadow`'s `N_STREAM_IN_P = ACMP_SINKS_C`), row for row. A shape that elaborates keeps the same rows in both (Validation) | without the guards, an input the processor has no bit for is notified for nothing, or one it has is never notified; with 2 listeners and 4 talkers and a CRF input, the CRF input's pulse is dropped |
 | `ACMP_SRC_C` | the talker diagnostics' pulses, `tkd_dirty_p_w`, one per STREAM_OUTPUT | a mismatched width still elaborates, padded or cut, with a Verilator width warning at the instance |
 | `DESC_*` | the types the GET_COUNTERS face answers for; both now read `KL_query_pkg` | an offer names a descriptor the face does not answer, and the processor reports the wrong descriptor |
 | `N_STREAMS` (face) | the stream monitor's contexts, `KL_avtp_rx_monitor_ctx`'s `N_LISTENERS_P` | the monitor clamps an index it has no context for to sink 0, so an input past its contexts answers sink 0's counters |
-| `ACMP_SINKS_C`, `CRF_SNK_IDX_C` (face) | the processor's STREAM_INPUT rows and the builder's CRF index. As for the arbiter, they line up only when a shape has at least as many listeners as talkers, and another does not elaborate | without the guards, with 2 listeners, 4 talkers and a CRF input, `ACMP_SINKS_C` is not above `N_STREAMS`, so the CRF input's row answers nothing |
+| `ACMP_SINKS_C`, `CRF_SNK_IDX_C` (face) | the processor's STREAM_INPUT rows and the builder's CRF index, as for the arbiter (Validation) | without the guards, with 2 listeners, 4 talkers and a CRF input, `ACMP_SINKS_C` is not above `N_STREAMS`, so the CRF input's row answers nothing |
 | `ACMP_SRC_C` (face) | the talker diagnostics' contexts, `KL_talker_diag_ctx`'s `N_CTX_P`, which `milan_datapath` sets from the same `ACMP_SRC_C`; they read at the low four bits of `ctrq_index_o` | the diagnostics clamp an index past their contexts to 0, so an output the face answers but they lack reports output 0's counters |
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C`, `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` (stream face) | the formats the descriptors advertise, from the same generated header | the verdict accepts a format a controller was never offered, or refuses the one it was |
 | `ADP_DMAP_IN_KEYS_C` (stream face) | the width of the render map store it scans, `amap_in_store_r`, which the datapath sizes from the same constant | the scan reads past the store, or never reaches its last keys |
@@ -93,17 +93,26 @@ import them from `KL_query_pkg`, and `milan_datapath` passes the same constants 
   `gen_guard_*` block whose `$error` stops Verilator, Yosys and Vivado:
   - `gen_guard_sink_rows` (counter and stream faces): `ACMP_SINKS_C` is `N_STREAMS` or `N_STREAMS + 1`.
   - `gen_guard_crf_index` (counter and stream faces): `CRF_SNK_IDX_C` is `N_STREAMS` with a CRF input, else 0.
-  - `gen_guard_ctr_sink_rows` (`milan_datapath`): `PP_CTR_SIN_N_C` equals `ACMP_SINKS_C`.
   - `gen_guard_aaf_sink_rows` (`milan_datapath`): the shape header declares `N_STREAMS` AAF listeners
     (`ADP_STRIN_NFMT_C`).
+  - `gen_guard_aaf_source_rows` (`milan_datapath`): it declares `N_STREAMS` AAF talkers (`ADP_STROUT_NFMT_C`).
   - `gen_guard_page_walk` (map face): `ADP_DMAP_IN_PAGE_C` is not above `AMAP_OUT_KEYS_C`.
   - `gen_guard_key_width` (map face): `AMAP_OUT_KEY_W_C` bits count every one of the `AMAP_OUT_KEYS_C` keys.
 
-  The fourth refuses every entity with fewer listeners than talkers. The datapath cannot serve one: it gives the CRF
-  input the row after `N_STREAMS`, the larger count, and the builder gives it the row after the listeners. The first
-  three see most of these entities, but not one with exactly one listener fewer and a CRF input: its sink count equals
-  `N_STREAMS`. `make refusals` in each face's bench, and `make run-refusals` in `milan_dp`, build a shape each guard
-  must refuse. The talker side has no such guard: `milan_datapath` checks `ACMP_SRC_C` against `N_STREAMS` alone.
+  The two `milan_datapath` guards refuse an entity whose listener and talker counts differ. The builder sets
+  `N_STREAMS` to the larger count (`sw/builder/endstation_builder.py`, `datapath_params`), and the datapath takes
+  every row below it for an audio stream. The builder puts a CRF row right after its own direction's audio rows, so on
+  the shorter side the two disagree about which row is which. Equal row counts do not prove equal rows: with one
+  stream fewer and a CRF row, the count is `N_STREAMS`, as without either. Only the count of AAF rows tells the two
+  apart. On four streams, without the guards:
+
+  | Entity | What it would answer wrongly |
+  |---|---|
+  | 3 listeners, 4 talkers, a CRF input | input 3 is the CRF input, and is served as a fourth audio input: its format reads 0, and SET_STREAM_FORMAT refuses its own CRF format |
+  | 4 listeners, 3 talkers, a CRF output | output 3 is the CRF output, and is served as a fourth audio talker: the same two answers, and the CRF stream gets no reservation |
+
+  Without a CRF row on the shorter side, the missing rows are streams no descriptor names. `make refusals` in each
+  face's bench, and `make run-refusals` in `milan_dp`, build a shape each guard must refuse.
 - **Lint.** A pulse vector of another width elaborates, with a `WIDTHEXPAND` or `WIDTHTRUNC` warning at the
   instance. `scripts/lint_rtl.py --check` counts it against `hdl/milan`'s ratchet and fails, and every bench built
   without `-Wno-fatal` stops on it.

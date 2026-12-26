@@ -1427,25 +1427,25 @@ build-maprec4: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE
 exec-maprec4:
 	./$(MAPREC4_MDIR)/Vmilan_dp_maprec4
 
-# The shapes the datapath's STREAM_INPUT guards refuse, both on four streams:
-# the 8x8 entity, whose nine rows the arbiter would notify five of, and an
-# entity of 3 listeners beside 4 talkers (gen_short_inputs_shape.py). The same
-# flags as the legs, so what refuses here refuses in every build of this suite.
+# The shapes the datapath's row guards refuse, both on four streams: 3
+# listeners beside 4 talkers, and 4 listeners beside 3 talkers
+# (gen_uneven_shapes.py). The same flags as the legs, so what refuses here
+# refuses in every build of this suite.
 define REFUSED_BUILD
 ! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 $(SRCS) sim_nxn.cpp \
   -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
 endef
 build-refusals: stack-pin $(GEN_ALL)
 	mkdir -p obj_refusals
-	python3 gen_short_inputs_shape.py
-	$(call REFUSED_BUILD,ctr-sink-rows,$(SHAPE_8x8))
-	$(call REFUSED_BUILD,aaf-sink-rows,+incdir+obj_refusals)
+	python3 gen_uneven_shapes.py
+	$(call REFUSED_BUILD,aaf-sink-rows,+incdir+obj_refusals/short_inputs)
+	$(call REFUSED_BUILD,aaf-source-rows,+incdir+obj_refusals/short_outputs)
 
 exec-refusals:
-	grep -qF "milan_datapath: 5 STREAM_INPUT rows notify the processor, which keeps 9" obj_refusals/ctr-sink-rows.log
-	@echo "[PASS] ctr-sink-rows: refused at elaboration by its own guard"
 	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
 	@echo "[PASS] aaf-sink-rows: refused at elaboration by its own guard"
+	grep -qF "declares 3 AAF talkers (ADP_STROUT_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-source-rows.log
+	@echo "[PASS] aaf-source-rows: refused at elaboration by its own guard"
 	@echo "== milan_dp elaboration refusals: checks: 2   failures: 0 =="
 
 build-render-mutants: build-aclk

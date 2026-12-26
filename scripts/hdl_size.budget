@@ -115,7 +115,7 @@ hdl/milan/mailbox/KL_mbx_evt.sv  module=KL_mbx_evt  banner=50
 hdl/milan/mailbox/KL_mbx_rx.sv  lines=807
 hdl/milan/mailbox/KL_mbx_rx.sv  module=KL_mbx_rx  banner=118
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=107
-hdl/milan/milan_datapath.sv  lines=9684 unnamed_blocks=1
+hdl/milan/milan_datapath.sv  lines=9697 unnamed_blocks=1  # from 9684: the two guards that refuse an entity whose listener and talker counts differ
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=225 banner=63
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=163 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=187
