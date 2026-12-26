@@ -4409,7 +4409,7 @@ class PpShadowHarness {
     //
     // THE PROVOCATION IS A ONE-BYTE IMAGE. Writing PP_NVM_SEL = 1 selects the
     // backend's IMG_LEN register and PP_NVM_DATA = 1 gives it a length of one
-    // byte: configured (img_cfg_w high) but far too small to hold any framed
+    // byte: configured (img_configured_w high) but far too small to hold any framed
     // record, so the FIRST record the walk asks for fails span_ok_w in S_IDLE
     // and is refused before any main-memory access. That matters here, because
     // this harness models no bridge on the backend's memory face - the reason

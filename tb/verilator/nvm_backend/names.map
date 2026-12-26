@@ -1,0 +1,93 @@
+# The inner names of KL_nvm_backend that changed, old and new. scripts/signal_rename.py checks them.
+module KL_nvm_backend
+
+# where a record is
+MAPI_IW_C       MAP_IN_IDX_W_C
+MAPO_IW_C       MAP_OUT_IDX_W_C
+IDW_C           REGION_W_C
+mapi_pref_r     map_in_prefix_r
+mapi_len_r      map_in_len_r
+mapo_pref_r     map_out_prefix_r
+mapo_len_r      map_out_len_r
+mapi_idx_w      map_in_port_w
+mapo_idx_w      map_out_port_w
+b_mapo_w        map_out_base_w
+b_name_w        name_base_w
+rec_hit_w       rec_known_w
+
+# the firmware's strobes, and what this module makes of them
+hb_kick_w       heartbeat_w
+img_cfg_w       img_configured_w
+img_live_w      img_readable_w
+fail_rep_w      flash_failed_w
+att_ok_w        attest_ok_w
+ack_ref_r       ack_refused_r
+arm_ref_r       arm_refused_r
+rl_ref_r        reload_refused_r
+
+# the capture
+cap_att_r       cap_attested_r
+hold_r          hold_ms_r
+hold_exp_w      hold_expired_w
+void_grant_w    cap_spoiled_w
+void_hard_w     img_replaced_w
+close_w         cap_close_w
+drop_w          cap_dropped_w
+
+# writes and erases, here "mutations"
+mut_req_w       mutation_req_w
+mut_wait_w      mutation_waits_w
+mut_defer_r     mutation_deferred_r
+gnt_opmut_w     grant_mutation_w
+gnt_now_w       grant_w
+inflight_w      mutation_busy_w
+op_mut_r        op_mutates_r
+op_full_r       op_whole_rec_r
+
+# open records
+set_q_r         open_set_r
+rec_close_w     rec_written_w
+unres_w         any_open_w
+hit_w           this_rec_w
+open_n_w        open_next_w
+pend_r          producer_pend_r
+pend_w          pending_w
+
+# the window load
+ld_ok_r         load_clean_r
+ld_pend_r       load_pending_r
+ld_acc_r        load_accepted_r
+win_live_w      window_used_w
+
+# deadlines and evidence
+alive_r         alive_ms_r
+commit_r        commit_ms_r
+alive_exp_w     alive_expired_w
+commit_exp_w    commit_expired_w
+loss_ev_w       loss_event_w
+backed_n_w      backed_next_w
+stale_n_w       stale_next_w
+comp_n_w        dirty_next_w
+dirty_live_n_w  dirty_live_next_w
+dirty_cap_n_w   dirty_cap_next_w
+
+# the byte pump
+st_r            state_r
+addr_r          byte_addr_r
+cnt_r           bytes_left_r
+eff_len_w       op_len_w
+wc_valid_r      word_valid_r
+wc_addr_r       word_addr_r
+wc_data_r       word_data_r
+wc_hit_w        word_cached_w
+WSTARVE_W_C     STARVE_W_C
+wstarve_r       starve_ms_r
+wstarving_w     starving_w
+wstarve_exp_w   starve_expired_w
+
+# files that say an old name and mean something else
+elsewhere  docs/findings/PP_SHADOW_BASELINE.md                 pend_r    # u_notify's register
+elsewhere  docs/findings/PP_SHADOW_BASELINE_50MHZ_INPUTS.json  pend_r    # aaf_packetizer's register
+elsewhere  docs/testing/REFACTOR_PROOFS.md                     cnt_r     # the example of the rules
+elsewhere  docs/testing/REFACTOR_PROOFS.md                     wc_hit_w  # the example of the rules
+elsewhere  tb/verilator/nvm_cosim/mutate.py                    pend_w    # a wire of cosim_top.sv

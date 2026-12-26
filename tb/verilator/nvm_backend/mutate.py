@@ -41,43 +41,43 @@ import sys
 from pathlib import Path
 
 #: the starve bound's running condition, which two controls edit
-STARVING = "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;\n"
+STARVING = "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && !dev_wvalid_i;\n"
 
 MUTATIONS: dict[str, list[tuple[str, str]]] = {
     "alias": [
-        ("      rec_base_w = b_mapo_w + 18'(mapo_pref_r[mapo_idx_w]);\n"
-         "      rec_len_w  = 12'(mapo_len_r[mapo_idx_w]);\n",
-         "      rec_base_w = b_mapo_w + 18'(mapi_pref_r[MAPI_IW_C'(mapo_idx_w)]);\n"
-         "      rec_len_w  = 12'(mapi_len_r[MAPI_IW_C'(mapo_idx_w)]);\n"),
+        ("      rec_base_w  = map_out_base_w + 18'(map_out_prefix_r[map_out_port_w]);\n"
+         "      rec_len_w   = 12'(map_out_len_r[map_out_port_w]);\n",
+         "      rec_base_w  = map_out_base_w + 18'(map_in_prefix_r[MAP_IN_IDX_W_C'(map_out_port_w)]);\n"
+         "      rec_len_w   = 12'(map_in_len_r[MAP_IN_IDX_W_C'(map_out_port_w)]);\n"),
     ],
     "stride": [
-        ("  assign b_mapo_w = 18'(B_MAPI_C)\n"
-         "                  + 18'(mapi_pref_r[MAPI_IW_C'(N_SPORT_IN_P  - 1)])\n"
-         "                  + 18'(mapi_len_r [MAPI_IW_C'(N_SPORT_IN_P  - 1)]);\n",
-         "  assign b_mapo_w = 18'(B_MAPI_C) + 18'(N_SPORT_IN_P * (REC_HDR_C + 256));\n"),
+        ("  assign map_out_base_w = 18'(B_MAPI_C)\n"
+         "                        + 18'(map_in_prefix_r[MAP_IN_IDX_W_C'(N_SPORT_IN_P  - 1)])\n"
+         "                        + 18'(map_in_len_r   [MAP_IN_IDX_W_C'(N_SPORT_IN_P  - 1)]);\n",
+         "  assign map_out_base_w = 18'(B_MAPI_C) + 18'(N_SPORT_IN_P * (REC_HDR_C + 256));\n"),
     ],
     "stale_mask": [
-        ("  assign stale_n_w = loss_w                   ? 1'b1\n"
-         "                   : (backed_n_w & ~comp_n_w) ? 1'b0\n"
-         "                                              : stale_r;\n",
-         "  assign stale_n_w = loss_w ? 1'b1 : stale_r;\n"),
+        ("  assign stale_next_w = loss_w                          ? 1'b1\n"
+         "                      : (backed_next_w & ~dirty_next_w) ? 1'b0\n"
+         "                                                        : stale_r;\n",
+         "  assign stale_next_w = loss_w ? 1'b1 : stale_r;\n"),
         # the recovery arm was the only reader of the composite next dirty,
         # so the mutant retires it too: this suite builds with -Wall and NO
         # -Wno-fatal, and a dangling signal would stop the build instead of
         # producing the red run the control exists to produce
-        ("  logic backed_n_w, stale_n_w, comp_n_w;\n",
-         "  logic backed_n_w, stale_n_w;\n"),
-        ("  assign comp_n_w  = dirty_live_n_w | dirty_cap_n_w;\n", ""),
+        ("  logic backed_next_w, stale_next_w, dirty_next_w;\n",
+         "  logic backed_next_w, stale_next_w;\n"),
+        ("  assign dirty_next_w = dirty_live_next_w | dirty_cap_next_w;\n", ""),
         ("  assign nvm_stale_o   = stale_r;\n",
          "  assign nvm_stale_o   = stale_r & ~(backed_r & ~dirty_img_w);\n"),
     ],
     "blind_read": [
-        ("                OP_READ_C:  st_r <= img_live_w ? S_RDFETCH : S_RDBLANK;\n",
-         "                OP_READ_C:  st_r <= (img_live_w | ~img_live_w) ? S_RDFETCH : S_RDBLANK;\n"),
+        ("                OP_READ_C:  state_r <= img_readable_w ? S_RDFETCH : S_RDBLANK;\n",
+         "                OP_READ_C:  state_r <= (img_readable_w | ~img_readable_w) ? S_RDFETCH : S_RDBLANK;\n"),
     ],
     "wstarve_off": [
-        ("          end else if (wstarve_exp_w) begin\n"
-         "            st_r <= S_ERR;\n"
+        ("          end else if (starve_expired_w) begin\n"
+         "            state_r <= S_ERR;\n"
          "          end\n"
          "        end\n"
          "        S_WREQ: begin\n",
@@ -87,50 +87,50 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
     ],
     "wstarve_owed": [
         (STARVING,
-         "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)\n"
-         "                       || (st_r == S_WREQ) || (st_r == S_WDONE)) && !dev_wvalid_i;\n"),
+         "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)\n"
+         "                           || (state_r == S_WREQ) || (state_r == S_WDONE)) && !dev_wvalid_i;\n"),
         # the wait for the memory's answer ends on the expiry too
         ("          end\n"
          "        end\n"
          "        S_WDISCARD: begin\n",
-         "          end else if (wstarve_exp_w) begin\n"
-         "            st_r <= S_ERR;\n"
+         "          end else if (starve_expired_w) begin\n"
+         "            state_r <= S_ERR;\n"
          "          end\n"
          "        end\n"
          "        S_WDISCARD: begin\n"),
     ],
     "wstarve_fin": [
-        ("          end else if (wstarve_exp_w) begin\n"
-         "            st_r <= S_ERR;\n"
+        ("          end else if (starve_expired_w) begin\n"
+         "            state_r <= S_ERR;\n"
          "          end\n"
          "        end\n"
          "        S_WREQ: begin\n",
-         "          end else if (wstarve_exp_w) begin\n"
-         "            st_r <= S_FIN;\n"
+         "          end else if (starve_expired_w) begin\n"
+         "            state_r <= S_FIN;\n"
          "          end\n"
          "        end\n"
          "        S_WREQ: begin\n"),
     ],
     "wstarve_discard": [
-        (STARVING, "  assign wstarving_w   = (st_r == S_WTAKE) && !dev_wvalid_i;\n"),
+        (STARVING, "  assign starving_w       = (state_r == S_WTAKE) && !dev_wvalid_i;\n"),
     ],
     "wstarve_noreload": [
-        ("    if (!rst_n || !wstarving_w)            wstarve_r <= WSTARVE_W_C'(T_WSTARVE_MS_P);\n",
-         "    if (!rst_n || ((st_r != S_WTAKE) && (st_r != S_WDISCARD)))\n"
-         "      wstarve_r <= WSTARVE_W_C'(T_WSTARVE_MS_P);\n"),
+        ("    if (!rst_n || !starving_w)               starve_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);\n",
+         "    if (!rst_n || ((state_r != S_WTAKE) && (state_r != S_WDISCARD)))\n"
+         "      starve_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);\n"),
     ],
     "wstarve_late_byte": [
-        ("  assign wstarve_exp_w = wstarving_w && ms_tick_w && (wstarve_r == '0);\n",
-         "  assign wstarve_exp_w = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && ms_tick_w\n"
-         "                       && (wstarve_r == '0);\n"),
+        ("  assign starve_expired_w = starving_w && ms_tick_w && (starve_ms_r == '0);\n",
+         "  assign starve_expired_w = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && ms_tick_w\n"
+         "                          && (starve_ms_r == '0);\n"),
         ("          if (dev_wvalid_i) begin\n"
-         "            byte_r <= dev_wdata_i;\n",
-         "          if (dev_wvalid_i && !wstarve_exp_w) begin\n"
-         "            byte_r <= dev_wdata_i;\n"),
+         "            byte_r  <= dev_wdata_i;\n",
+         "          if (dev_wvalid_i && !starve_expired_w) begin\n"
+         "            byte_r  <= dev_wdata_i;\n"),
         ("          if (dev_wvalid_i) begin\n"
-         "            if (cnt_r <= 16'd1) st_r <= S_FIN;\n",
-         "          if (dev_wvalid_i && !wstarve_exp_w) begin\n"
-         "            if (cnt_r <= 16'd1) st_r <= S_FIN;\n"),
+         "            if (bytes_left_r <= 16'd1) state_r <= S_FIN;\n",
+         "          if (dev_wvalid_i && !starve_expired_w) begin\n"
+         "            if (bytes_left_r <= 16'd1) state_r <= S_FIN;\n"),
     ],
 }
 
