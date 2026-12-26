@@ -249,6 +249,7 @@ git submodule update --init third_party/verilog-axis protocol-processor gptp-pro
 
 # 2 · tier-1 toolchain, once (Arch shown — see Prerequisites for your distro)
 sudo pacman -S --needed gcc make python python-yaml verilator git
+python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler
 
 # 3 · run a self-checking testbench — no vendor tools, exit 0 = PASS
 make -C tb/verilator/milan_dp
@@ -265,7 +266,6 @@ python3 -m pip install -r sw/litex/litex_pins.txt -r sw/litex/platform_image_pin
 python3 scripts/ci_litex_env.py                     # the VexiiRiscv source LiteX pins
 sw/litex/patches/apply.sh                           # the product patch series
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
-python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler, once
 python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml   # the control firmware
 sw/litex/build.sh ax7101                            # Vivado: ~/Xilinx2/2026.1/Vivado/settings64.sh
 ```
