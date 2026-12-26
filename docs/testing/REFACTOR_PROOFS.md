@@ -142,7 +142,7 @@ Arch's Yosys ships no `yosys-abc`, so use the `smtbmc z3` engine in the image.
 
 The base image is pinned by its manifest digest, and its packages come from one dated snapshot of the Arch package archive (`ARCH_SNAPSHOT`), not from the live mirrors.
 The build then checks Yosys, Verilator, z3, python-click and sv2v against recorded versions, each compared as a whole string, and stops on a mismatch.
-The sv2v release archive is checked against its SHA-256.
+The sv2v release archive is checked against its SHA-256. Release and digest are the ones CI installs, and `python3 scripts/ci_events.py --check` holds the two equal.
 
 ## How to use it on a move
 

@@ -801,6 +801,9 @@ SV2V_INSTALL = (
     'sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" /usr/local/bin/sv2v',
     "sv2v --version",
 )
+#: The image for a host without the tools. It installs the same sv2v: another release converts the design in another
+#: way, so a local count or proof would not be CI's.
+DEV_IMAGE = "Containerfile.dev"
 #: THE GATE STEPS OF THE NON-RTL REQUIRED CONTEXTS (#295). PR #293 holds the
 #: four carrier JOBS to the no-neuter-key rule and binds each name to its
 #: id; the [R3] rounds on that PR then measured the same levers one level
@@ -4683,6 +4686,14 @@ def check(parsed: World) -> Contract:
     # #1008: the generator makes these legs, so they are held in the generated file, which no template holds.
     check_fast_legs(c, parsed[RTL_FAST])
     return check_semantic(project_gate_templates(parsed, c), c)
+
+
+def check_dev_image(c: Contract, text: str) -> None:
+    """The development image names the sv2v release and the archive digest SV2V_INSTALL holds, each once."""
+    install = dict(line.split("=", 1) for line in SV2V_INSTALL if line.startswith(("ver=", "sha256=")))
+    for name, wanted in (("SV2V_VERSION", install["ver"]), ("SV2V_SHA256", install["sha256"])):
+        found = re.findall(rf"^\s*ARG\s+{name}\b(?:=(\S*))?", text, re.M)
+        c.item(found == [wanted], DEV_IMAGE, f"ARG {name} must be CI's {wanted}, once (found {found})")
 
 
 # --------------------------------------------------------------------------
@@ -9356,6 +9367,25 @@ def _selftest_fast_legs(pristine: World) -> tuple[list[str], int]:
     return problems, arms
 
 
+def _selftest_dev_image(root: pathlib.Path) -> tuple[list[str], int]:
+    """The image as it is passes; another release, another digest, a missing pin and a second one are each refused."""
+    text = (root / DEV_IMAGE).read_text(encoding="utf-8")
+    version, digest = (re.search(rf"^ARG {name}=.*\n", text, re.M)[0] for name in ("SV2V_VERSION", "SV2V_SHA256"))
+    cases = (("as it is", text, 0), ("another release", text.replace(version, "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("another digest", text.replace(digest, "ARG SV2V_SHA256=" + "0" * 64 + "\n"), 1),
+             ("no release", text.replace(version, ""), 1),
+             ("a second release after the first", text.replace(version, version + "ARG SV2V_VERSION=v0.0.13\n"), 1))
+    problems = []
+    for name, planted, wanted in cases:
+        c = Contract()
+        check_dev_image(c, planted)
+        if len(c.findings) == wanted:
+            print(f"  ok   development image: {name}")
+        else:
+            problems.append(f"development image: {name}: {wanted} finding(s) expected, got {c.findings}")
+    return problems, len(cases)
+
+
 def selftest(root: pathlib.Path) -> int:
     """`--selftest`: the gate's own proof, stage by stage in the order it
     prints. Returns the exit code: 0 when every arm bit, 1 when any did not,
@@ -9393,7 +9423,8 @@ def selftest(root: pathlib.Path) -> int:
                         _selftest_rtl_script_pins(pristine),
                         _selftest_whitespace(pristine),
                         _selftest_rtl_script_whitespace(pristine),
-                        _selftest_default_branch()):
+                        _selftest_default_branch(),
+                        _selftest_dev_image(root)):
         problems.extend(found)
         checked_arms += arms
 
@@ -9418,7 +9449,8 @@ def run_check(root: pathlib.Path) -> int:
     try:
         parsed = parse_world(read_tree(root))
         c = check(parsed)
-    except CannotRun as exc:
+        check_dev_image(c, (root / DEV_IMAGE).read_text(encoding="utf-8"))
+    except (CannotRun, OSError) as exc:
         print(f"ci_events: cannot run: {exc}")
         return RC_CANNOT_RUN
     for note in c.notes:
