@@ -1,4 +1,4 @@
 # the shape without the block, stated by the caller: the top keeps its circuit, no child
 status 0
-says kind: a kept design, no g_here.u_c in this shape, as the caller states
+says parameters S=1; a kept design, no g_here.u_c in this shape, as the caller states
 args --instance g_here.u_c --param S=1 --expect-child no

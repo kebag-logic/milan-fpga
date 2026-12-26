@@ -362,6 +362,44 @@ pin_faults() {  # the reader and the tools must be exactly the pinned builds
   answered "a workflow that pins two Yosys versions is a tool failure" 3 "does not pin one yosys version" "$SCRATCH/last.out"
 }
 
+idle_shim() {  # <pattern of "directory arguments">: a yosys that does nothing there, and says it went well
+  shim yosys "case \"\$PWD \$*\" in $1) exit 0 ;; esac; exec $(command -v yosys) \"\$@\""
+}
+
+idle_yosys() {  # the stages that only assert: status 0 alone would read as a pass
+  idle_shim "*'=*/i:* =*/o:* %i'*"
+  with_shims "a Yosys that does nothing in the inout stage is a tool failure" 3 "inout ports"
+  idle_shim "*/proof*unproven.lst*"
+  with_shims "a Yosys that does nothing in the verdict is a tool failure" 3 \
+    "verdict: proof: the residue could not be read"
+  idle_shim "*/control*unproven.lst*"
+  with_shims "a Yosys that does nothing on the control's residue is a tool failure" 3 \
+    "control: the residue could not be read"
+}
+
+grep_fault() {  # <arm name> <case> <list> <other list>: grep prints its first line there, then fails
+  shim grep "case \"\$*\" in '-vxF -f '*'/$4/instances.lst '*'/$3/instances.lst') \
+  $(command -v grep) \"\$@\" | head -n 1; exit 2 ;; esac; exec $(command -v grep) \"\$@\""
+  PATH="$SHIMS:$PATH" run_fixture "$FIXTURES/$2"
+  answered "$1" 2 "the instances of p could not be compared with the base's" "$SCRATCH/last.out"
+  rm -f "$SHIMS"/*
+}
+
+cut_reads() {  # a file read in part, or a report written in part, says less than there is
+  grep_fault "an error while the added instances are listed is refused" block_second_child_stateless head base
+  grep_fault "an error while the removed instances are listed is refused" block_none_removed base head
+  shim grep "case \"\$*\" in '-nxF -- '*/head/instances.lst) exit 2 ;; esac; exec $(command -v grep) \"\$@\""
+  PATH="$SHIMS:$PATH" run_fixture "$FIXTURES/ok"
+  answered "an error while an instance of the base is looked up is refused" 2 \
+    "the instances of p could not be compared with the base's" "$SCRATCH/last.out"
+  rm -f "$SHIMS"/*
+  shim sed "case \"\$*\" in */head/lint.log) exit 2 ;; esac; exec $(command -v sed) \"\$@\""
+  with_shims "an error while the head's lint is read is a tool failure" 3 "an unchecked command failed"
+  shim yosys "$(command -v yosys) \"\$@\" || exit; case \"\$PWD \$*\" in
+  */head*state.json*) head -n 4 state.json > cut; mv cut state.json ;; esac"
+  with_shims "a state report cut after its first lines is a tool failure" 3 "state: head: not a whole report"
+}
+
 planted_faults() {
   local real_yosys first second
   real_yosys="$(command -v yosys)"
@@ -371,6 +409,8 @@ planted_faults() {
   with_shims "a solver killed mid-run is a tool failure, never a pass" 3 "solve: proof: the solver failed"
   shim yosys "case \"\$*\" in *'select -assert-none t:\$equiv'*) kill -9 \$\$ ;; esac; exec $real_yosys \"\$@\""
   with_shims "a verdict process killed before it reads the residue is a tool failure" 3 "verdict: proof"
+  idle_yosys
+  cut_reads
   shim yosys "case \"\$*\" in *solve.ys*) sleep 5 ;; esac; exec $real_yosys \"\$@\""
   with_shims "a solver past its timeout is not proven" 1 "did not finish" --timeout 1
   shim yosys "case \"\$*\" in *solve.ys*) trap '' TERM; exec sleep 60 ;; esac; exec $real_yosys \"\$@\""
@@ -430,6 +470,15 @@ netlist_mutants() {  # every netlist check, removed, lets the fixture that fires
     's/setattr -set keep 1 t:\\\$\*ff\* t:\\\$\*latch\* t:\\\$sr t:\\\$mem\*; //' h5c_moved 0
 }
 
+suffix_mutants() {  # names that end as Yosys marks an unpaired cell
+  tool_mutant "without the attribute on its own suffix a paired cell is refused" move_proof/pair.ys \
+    '/^setattr -set own_suffix/d' suffix_paired 2 "u_box_gate"
+  tool_mutant "with the attribute of the sources kept, an unpaired memory that differs is PROVEN" \
+    move_proof/pair.ys '/^setattr -unset own_suffix/d' memory_nomap_marked 0
+  tool_mutant "without the line on two suffixes an unpaired cell reaches the solver" move_proof/pair.ys \
+    '/c:\*_gate_gate/d' suffix_unpaired 1
+}
+
 solver_mutants() {  # the solver's options, the map's clean-up and the reverse direction
   tool_mutant "without -undef h2 is PROVEN" move_proof/solve.ys 's/^equiv_simple -undef /equiv_simple /' h2 0
   tool_mutant "with equiv_induct added h1b is PROVEN" move_proof/solve.ys \
@@ -446,8 +495,8 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
   tool_mutant "identity from the instance's own module only: a difference two levels down is PROVEN" move_proof.sh \
     's#hierarchy -top %s\\nopt_clean\\nwrite_rtlil -sort %s/%s.il#cd %s\\nwrite_rtlil -sort -selected %s/%s.il\\ncd ..#' \
     identity_deep 0
-  tool_mutant "without the new-instance rule an added output-less monitor is PROVEN" move_proof.sh \
-    '/^  check_new_instances "\$1"$/d' h5 0
+  tool_mutant "without the new-instance rule an added output-less monitor is PROVEN" \
+    move_proof.sh '/^  check_new_instances "\$1"$/d' h5_stateless 0
   tool_mutant "with the header put in before the records are compared, a changed record is PROVEN" move_proof.sh \
     's#^compare_records() {.*#&\n  apply_header base; apply_header head#' record_header 0
   tool_mutant "without the lint comparison r3_kept_check is still not proven: its kept counter pairs" move_proof.sh \
@@ -462,6 +511,10 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     '/^  compare_stubs head$/d' top_port_dropped 0
   tool_mutant "without the comparison under canonical names a renumbered instance is flattened, and its table refused" \
     move_proof.sh 's/^    if cmp -s "\$WORK\/base\/\$copies.*$/    if false; then/' renumbered_rom 2 't:$meminit'
+  tool_mutant "without the state count a register nobody reads, hidden from the lint, is PROVEN" move_proof.sh \
+    '/^  compare_state$/d' same_state 0
+  tool_mutant "without the state count such a register in an untouched module is PROVEN" move_proof.sh \
+    '/^  compare_state$/d' box_state 0
   tool_mutant "with every renumbered instance kept unread, another constant in it is PROVEN" move_proof.sh \
     's/^    if cmp -s "\$WORK\/base\/\$copies.*$/    if true; then/' renumbered_constant 0
   tool_mutant "with canonical_names.py failing, the run is a tool failure, never a kept instance" \
@@ -474,8 +527,8 @@ child_mutants() {  # which rows hold the child: the caller's statement, checked 
   tool_mutant "with a missing child taken as right the unstated shape is PROVEN" move_proof.sh \
     's/^    \[ "\$added" = "\$module" \] ||/    [ -z "$added" ] || &/; s/^  \[ "\$HAS_CHILD" = 1 \] || : > .*$/  : > "$WORK\/map.ys"/' \
     block_none_unnamed 0
-  tool_mutant "with the stated shape's instances unchecked an added output-less instance is PROVEN" move_proof.sh \
-    's/^    same_instances "\$1" || fail 2 "identity: \$1: --expect-child no/    true || fail 2 "/' block_none_monitor 0
+  tool_mutant "with the stated shape's instances unchecked an added output-less one is PROVEN" \
+    move_proof.sh 's/^    same_instances "\$1" \\$/    true \\/' block_none_monitor_stateless 0
   tool_mutant "with the path's end alone compared, another block's child is taken for the named one" move_proof.sh \
     's/^    \[ "\$added" = "\$module" \] ||/    [ "${added##*.}" = "${module##*.}" ] ||/' block_wrong_path 2 "map, head: "
 }
@@ -494,6 +547,7 @@ input_mutants() {  # what the readers take from the checkouts
 tool_mutants() {
   echo "== tool mutants (each rule removed; its counterexample must then get through)"
   netlist_mutants
+  suffix_mutants
   solver_mutants
   source_mutants
 }
@@ -599,6 +653,8 @@ block_arms() {  # a table of which one row has no child, named by the caller, th
   driver_arm "a named row that has the child is refused" 2 "it adds: c\$p.g_here.u_c" "== row 2"
   run_driver block_shapes table.blocks "${there[@]}" --no-child-in shape-ther
   driver_arm "a named row the table lacks refuses the run" 2 "the table has no such row" "== row 1"
+  run_driver block_shapes table.blocks "${there[@]}" --no-child-in "shape-there shape-here"
+  driver_arm "two rows named in one word refuse the run" 2 "the table has no such row" "== row 1"
   run_driver block_shapes table.blocks "${there[@]}" --expect-child no
   driver_arm "the statement for every row at once is refused" 2 "name the rows without the child with --no-child-in" "== row 1"
 }

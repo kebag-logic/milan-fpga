@@ -1,97 +1,28 @@
-/*
- * SPDX-FileCopyrightText: 2026 Kebag Logic
- * SPDX-License-Identifier: CERN-OHL-W-2.0
- */
-//---------------------------------------------------------------------------//
-/*
-------------------------------------------------------------------------------
-  File        : KL_mac_tx_gate.sv
-  Description : THE MAC'S LOWER-FRAME GATE (#1118, #1115 G).
-
-                THE CONTRACT. At most one lower-class (gPTP or control)
-                frame is inside the MAC at any time. So a class A PDU waits
-                behind at most one lower frame, the one-frame interference a
-                non-preemptive strict-priority port has (IEEE 802.1Q-2022
-                8.6.8.1), never behind a MAC filled with lower frames. A
-                lower frame that starts behind class A delays no class A
-                frame, so it is allowed: class A frames in the MAC never
-                close the gate. Counting them would also let admitted class
-                A, timed to arrive as the gate opens, keep it shut, and a
-                lower frame would have no bound.
-
-                THE POSITION. The MAC sends frames in the order it takes
-                them. The gate counts the frames the MAC has taken and not
-                sent: one up on each frame the MAC port admits (its last
-                beat), one down on each flip of mac_txend_tgl_i, which the
-                MAC makes on the last octet of every frame it hands its PHY.
-                When a lower frame is admitted (mac_took_lo_i) the count is
-                the number of frames ahead of it. Each later end counts that
-                number down, and the end that finds it at 0 is the lower
-                frame's own: the gate opens. So a lower frame holds the gate
-                until it has LEFT the MAC, not until it starts on the line.
-                An admission and an end on the same clock leave the count as
-                it was; the end is the oldest frame's.
-
-                ONLY A PROVEN-EMPTY MAC RESYNCHRONISES IT. Three inputs:
-                  - recovery_i: the MAC's transmit side is in reset (the
-                    link guard's reset, automatic or LINK_CTRL[1]'s) or a
-                    flushed frame's suffix is being discarded. The gate is
-                    CLOSED on these clocks.
-                  - drop_i: the MAC port destroys what it takes on this
-                    clock. It is recovery_i ORed with the reset of the
-                    crossing into the MAC, which releases two clocks after
-                    the guard's reset falls. No admission is counted on
-                    these clocks, and the gate stays closed on the clock
-                    after them, so the first lower beat comes on the clock
-                    after the crossing's release.
-                  - forget_i: every frame the MAC held is gone (the guard's
-                    reset with its eth-side reset, inside every episode with
-                    the guard on). Only then are the counts cleared.
-                Ends are counted on every clock but forget_i's.
-
-                THE QUARANTINE. A reset (reinit_i) that ends with no forget_i
-                in it held the sys side alone: LINK_CTRL[1] with the guard
-                off. The counted frames it destroyed never end, and the eth
-                side may send old frames again, so no end after it is
-                evidence. From its end the gate is closed for the lower
-                classes, with to_evt_o raised once and stuck_o high, until
-                the next forget_i: any episode with the guard on
-                (LINK_CTRL[2] = 0, then LINK_CTRL[1]).
-
-                A FRAME LOST WITHOUT A RESET (the MAC's loopback diverts it).
-                The gate cannot tell whose end it sees. After a lower frame
-                is lost, the next frame end of any class opens it, and each
-                lost frame leaves the count one high: every later lower frame
-                holds the gate that many ends beyond its own, until a
-                guard-on reset.
-
-                ITS TIMER NEVER OPENS IT. A lower frame normally leaves in
-                less than TO_CYC_P clocks: all the line time the MAC can owe
-                ahead of it plus its own, at the slowest rate the MAC runs.
-                Closed for TO_CYC_P clocks with no end of its own, the gate
-                raises to_evt_o once (the datapath's sticky abort bit) and
-                stuck_o while it stays closed, and stays closed for the lower
-                classes alone: outside the quarantine an end that comes late
-                still opens it, and so does the next forget. The timer then
-                stops gPTP and control loudly, never class A, and never lets
-                a second lower frame into the MAC by itself.
-
-                The counts saturate: an end with nothing counted (a late end
-                after a forget) never wraps them. CNT_MAX_P is above the
-                frames the MAC can hold, so the top is never reached. Out of
-                reset the counts are 0 and the gate open. Nothing here has a
-                firmware enable: the gate is autonomous.
-
-                IT NEVER CUTS A FRAME. The arbiter applies open_o to a first
-                beat only, in its unlocked grant (adp_tx_arbiter.sv, lo_open_i).
-
-  Spec refs   : IEEE 802.1Q-2022 8.6.8.1 (strict priority); IEEE 802.3-2022
-                3.2.1, 4.4.2 (Table 4-2); docs/fpga/FPGA_DESIGN.md 1.2
-  Company     : Kebag Logic
-  Project     : Milan AVB endstation
-------------------------------------------------------------------------------
-*/
-//---------------------------------------------------------------------------//
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
+//
+// KL_mac_tx_gate: the MAC's lower-frame gate (#1118, #1115 G). At most one
+// lower-class frame (gPTP or control) is inside the MAC at any time, so a
+// class A PDU waits behind at most one, the interference of non-preemptive
+// strict priority (IEEE 802.1Q-2022 8.6.8.1).
+//
+// Clock and reset: clk_i; rst_n, synchronous, active low. Out of reset the
+// counts are 0 and the gate is open. mac_txend_tgl_i is asynchronous.
+// It counts the frames the MAC has taken and not sent. A lower frame closes
+// the gate when it is admitted, and its own end opens it: it holds the gate
+// until it has LEFT the MAC. Class A frames never close the gate.
+// recovery_i and drop_i: closed on their clocks, and on the one after drop_i.
+// forget_i: every frame the MAC held is gone. Only it clears the counts.
+// THE QUARANTINE: a reset (reinit_i) with no forget_i in it leaves no end that
+// can be trusted, so the gate is closed from its end until the next forget_i.
+// THE TIMER NEVER OPENS THE GATE. After TO_CYC_P clocks without the frame's
+// end it raises to_evt_o once, and stuck_o while the gate stays closed.
+// The counts saturate and never wrap. No firmware enable: it is autonomous.
+// It never cuts a frame: the arbiter reads open_o at a first beat only.
+//
+// How each rule follows, and what a lost frame does: doc/KL_mac_tx_gate.md.
+// Spec refs: IEEE 802.1Q-2022 8.6.8.1; IEEE 802.3-2022 3.2.1, 4.4.2 (Table
+// 4-2); docs/fpga/FPGA_DESIGN.md 1.2.
 
 `default_nettype none
 
