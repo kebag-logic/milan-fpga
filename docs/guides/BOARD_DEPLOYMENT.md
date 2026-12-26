@@ -236,7 +236,7 @@ Build one image set per board.
    ```
 
    `build.sh` refuses the copy without this step.
-4. Build the control firmware, then the bitstream, which takes about one hour:
+4. Build the control firmware, then the bitstream:
 
    ```sh
    python3 sw/litex/platform_image.py build \
@@ -245,8 +245,13 @@ Build one image set per board.
        sw/litex/build.sh ax7101
    ```
 
-   After a change of `mac_address`, build the control firmware again: it holds
-   the address, and `build.sh` refuses the old one.
+   The bitstream takes about one hour.
+
+   The control firmware holds `mac_address`.
+
+   Build it again after each change of the configuration.
+
+   `build.sh` refuses the old one.
 
    The build prints its directory under `~/litex-milan/work/`.
 

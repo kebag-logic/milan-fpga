@@ -242,9 +242,10 @@ exactly: `podman build -t milan-fpga-dev -f Containerfile.dev . && podman run --
 ## Quickstart — copy/paste
 
 ```sh
-# 1. clone and initialize required RTL submodules
+# 1. clone and initialize required RTL and firmware submodules
 git clone https://github.com/kebag-logic/milan-fpga && cd milan-fpga
-git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+git submodule update --init third_party/verilog-axis protocol-processor gptp-processor \
+    third_party/lwSRP third_party/tsn-c-stack
 
 # 2 · tier-1 toolchain, once (Arch shown — see Prerequisites for your distro)
 sudo pacman -S --needed gcc make python python-yaml verilator git
@@ -265,7 +266,6 @@ python3 scripts/ci_litex_env.py                     # the VexiiRiscv source Lite
 sw/litex/patches/apply.sh                           # the product patch series
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler, once
-git submodule update --init third_party/lwSRP third_party/tsn-c-stack
 python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml   # the control firmware
 sw/litex/build.sh ax7101                            # Vivado: ~/Xilinx2/2026.1/Vivado/settings64.sh
 ```
