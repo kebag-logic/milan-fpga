@@ -171,7 +171,17 @@ The saved-state store's 100 ms window for its binding records (#1009) adds 72 B 
 With #1009's window composed on #977's images (`dev-soft-core` `71bad8c0` merged), #977's population bound (40 B of `rom` at each platform 8x8 point: `plat_ledger.py` reads 147,136 and 146,744 B at `aad9a682`, the merge without it) and the hot list relearned on them, every image stays within its entry. The platform's 8x8 images are 60.5 and 65.0 (147,176 and 146,784 B of `rom`, one and two interfaces), its 1x1 images 132,032 and 132,720 B within the 56-RAMB36 budget (`plat_ledger.py` at `07c4575e`). The size fixture's one-interface image is 58.5 (137,816 to 138,600 B of `rom` over the arms, 98,944 to 99,008 B of `sram`), its two-interface image 62.5 (137,360 to 138,184 B, 116,544 to 116,608 B of `sram`). The relearn moves no byte of `rom`: the one-interface arms plan the same bytes at `7ae3ac2d` and `07c4575e`, and the two-interface figures are `7ae3ac2d`'s.
 Each stream's SRP values for GET_STREAM_INFO (#1050: a Talker Failed's FailureInformation for each source, and each sink's accumulated latencies and FailureInformation) add 64 B to `ctrl_plat` at 1x1 with one interface, 128 B with two, 320 B at 8x8 with one and 640 B with two: 18,368, 20,160, 19,648 and 22,720 B, over the 18,304, 20,032, 19,328 and 22,080 B that the PHY poll's readout (#1032) leaves. #1032 set the platform's 8x8 entries at 61.5 and 66.0. With the saved-state store reset from a zero literal, AECP's cold reads through one copy of each wire reader and each sink's FailureInformation in its padding, the platform's 8x8 images plan 61.5 and 65.5 (149,368 and 149,168 B of `rom`, 100,608 and 118,464 B of `sram`; `plat_ledger.py`), and no entry moves.
 An ACMP timer expiry served at its pass's poll (#1045: each interface's ACMP mailbox notes the current arm's expiry) adds 64 B to `ctrl_plat` with two interfaces and none with one: 18,368, 20,224, 19,648 and 22,784 B. The platform's 8x8 images plan 61.5 and 65.5 (149,376 and 149,224 B of `rom`, 100,608 and 118,528 B of `sram`; `plat_ledger.py`), its 1x1 images 47 and 48 RAMB36 within the 56-RAMB36 budget, and no entry moves.
-The size fixture's two-interface 8x8 image held the SRP sources twice, in the adapter and in the table it was initialised from, and #1050 lengthened each by 8 B a source: 63.0 tiles, past its 62.5. The table is now on the frame of the start-up function that hands it over (#1171): 116,448 B of `sram` where it held 117,168, and 62.5 tiles, with 288 B of `sram` left before the next granule.
+#1050's records took the size fixture's two-interface 8x8 image to 63.0 tiles, past its 62.5: 608 B more `sram`, where 192 were left.
+A source record grew from 32 to 40 B and a sink record from 26 to 44 B, and the image holds 18 of each. The sources were there twice, in the adapter and in the table it was initialised from (2 x 144 B), and the sinks once (320 B with their alignment).
+The table is now on the frame of the start-up function that hands it over (#1171), and the image is back at 62.5 tiles:
+
+| Size fixture, 8x8, two interfaces | `sram`, B | Left before the next granule, B | RAMB36 | SRP adapter, B | Source table, B |
+|---|---:|---:|---:|---:|---:|
+| before #1050 (`97376e0d`) | 116,544 | 192 | 62.0 | 5,808 | 576 |
+| with #1050 (`b8246ca8`) | 117,152 | 1,632 | 63.0 | 6,272 | 720 |
+| before #1171 (`db70b184`) | 117,168 | 1,616 | 63.0 | 6,272 | 720 |
+| with the table on the frame | 116,448 | 288 | 62.5 | 6,272 | on the frame |
+
 The platform's images keep the same table in `ctrl_plat` and were never past their entries. The least room among them is at 8x8 with one interface, 61.5 of 61.5 tiles: 136 B of `rom` before the next granule, and 40 B with #1121's firmware, 96 B longer there.
 Each image is refused half a tile past its entry, at 63.0 and 59.0 (the size fixture's), 66.5 and 62.0 (the platform's), as `ctrl_memory_ledger.py`'s boundary cases hold them.
 
@@ -184,7 +194,7 @@ A change to that struct changes the size, so the override refuses the image unti
 A point's own measurement names its override, through `ctrl_memory.py plan --ledgered-point`, `ctrl_srp_image.py --ledgered-point` or `ctrl_plat_image.py --ledgered-point`.
 The product SoC build plans an image at the entry whose every symbol it carries at its listed size (`ctrl_memory.own_point`, called by `add_ctrl_memory`; #923's ruling of 2026-11-16), and every other image at the budget, so every unledgered product SoC build is still held to 56 RAMB36. `ctrl_plat_image.py` without `--ledgered-point` plans the same way. `plan` itself names no point.
 The [CPU budget harness](../../tb/verilator/ctrl_service_budget/README.md) names the size fixture's for that point only, for its image and its SoC plan (`build.py`, `LEDGERED_POINTS`).
-The platform image's ledger gate, [`plat_ledger.py`](../../tb/verilator/ctrl_split_boot/plat_ledger.py), links the platform's image at every point and the size fixture's at both 8x8 points, names each override at its own point only, prints each image's room, and runs in CI as `sw/litex/test_ctrl_ledger.py` (#1171) ([section 6](#6-reproduce)).
+The platform image's ledger gate, [`plat_ledger.py`](../../tb/verilator/ctrl_split_boot/plat_ledger.py), links the platform's image at every point and the size fixture's at both 8x8 points, names each override at its own point only, prints each image's room and the tiles left of its entry, and runs in CI as `sw/litex/test_ctrl_ledger.py` (#1171) ([section 6](#6-reproduce)).
 `budget` refuses either override on any other image, the other override's image among them, and refuses its point past its tiles.
 `rom`'s contents are the load segments' file bytes and nothing else.
 So `entry bytes` reads them as well as the sections: the first word at the reset address must be in them.
@@ -783,7 +793,7 @@ python3 sw/litex/ctrl_memory.py plan "$OUT/ctrl_app.elf" --stage-bytes 14250 \
 
 This is the ledgered point, so both commands name its override.
 Without `--ledgered-point`, both refuse it, past the 56-RAMB36 budget.
-At this branch's head the image plans 59.0 RAMB36, within its entry's 59.5, and the CPU budget harness's arms on it 59.5 ([section 5](#5-fit)); half a tile past the entry is refused under its override too.
+The image plans 62.5 RAMB36, its entry's 62.5 ([section 3](#3-named-refusals)); half a tile past the entry is refused under its override too.
 Every other point takes no override, and refuses one.
 
 Link the target platform's image at the same point, against the `csr.csv` of a split export of that shape (`$SOC`) and the [flash map](../../sw/firmware/ctrl/plat/README.md#generated-inputs) `gen_flash_port.py` writes from that export (`$FLASH_MAP`):
@@ -794,16 +804,16 @@ python3 sw/firmware/ctrl/test/ctrl_plat_image.py --config configs/endstation_ax7
   --output "$OUT" --libc "$RUNTIME/libc.a" --compiler-runtime "$RUNTIME/libcompiler_rt.a"
 ```
 
-It names the platform's own override, under which it plans 60.0 RAMB36, the 60.0 ledgered; half a tile more is refused under its override too, and without it, or with the fixture's, it is refused.
+It names the platform's own override, under which it plans 65.5 RAMB36 of the 66.0 ledgered; half a tile past the entry is refused under its override too, and without it, or with the fixture's, it is refused.
 Its report (`$OUT/size.json`) holds the plan and the five largest `.bss` objects, with `ctrl_plat` counted by member.
 
-Link the platform's image at all four points against the ledger, each against its shape's own split SoC export and flash map, then grade the nine planted ledgers on the images it linked:
+Link all six images against the ledger, the platform's at its four points and the size fixture's at both 8x8 ones, each against its shape's own split SoC export and flash map, then grade the ten planted ledgers on them:
 
 ```sh
 python3 tb/verilator/ctrl_split_boot/plat_ledger.py --build-dir "$OUT" --self-test
 ```
 
-It prints a `POINT` line for each point, a `CONTROL` line for each planted ledger and `plat_ledger: PASS` when every point passes; `--controls` grades the planted ledgers alone on a finished run, and `--regrade` grades its images again.
+It prints a `POINT` and a `ROOM` line for each point, a `CONTROL` line for each planted ledger and `plat_ledger: PASS` when every point passes; `--controls` grades the planted ledgers alone on a finished run, and `--regrade` grades its images again.
 
 `ctrl_image_runtime.py` builds the runtime archives; see the [control firmware](../../sw/firmware/ctrl/README.md#linked-size).
 

@@ -96,6 +96,7 @@ TAIL_SKIP = {
     "Cache exact package downloads": "only the LiteX aggregate reads Verilator",
     "Build Verilator from source": "only the LiteX aggregate reads Verilator",
     "Put Verilator on PATH": "only the LiteX aggregate reads Verilator",
+    "Install the control firmware's runtime packages": "only the LiteX aggregate reads them",
     "Standalone LiteX simulation aggregate": "needs the pinned Verilator build; it runs "
                                              "the interpreter the probe places",
     "Record executed gate outcomes": "writes the hosted receipt under RUNNER_TEMP",

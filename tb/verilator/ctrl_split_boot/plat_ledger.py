@@ -10,7 +10,8 @@ Builds, all outside the checkout under --build-dir:
   2. the bare-metal runtime archives, once (the split boot simulation's runtime());
   3. the platform image (ctrl_plat_image.py) at each of POINTS, against its shape's csr.csv and flash map, naming the
      override the point takes (ctrl_memory.LEDGERED, --ledgered-point) where POINTS names one;
-  4. the size fixture's image (ctrl_srp_image.py) at 8x8 with one and two interfaces, each at its own override.
+  4. the size fixture's image (ctrl_srp_image.py) at 8x8 with one and two interfaces, each at its own override and
+     against its shape's flash map, as the CPU budget harness links it.
 Then grades each image, each check apart, so that one finding does not hide another (#665: a stale ctrl_plat size in
 the platform's override refused its 8x8 image with two interfaces by its key, so that image's plan, past the tiles
 the override then held, was never read):
@@ -20,7 +21,8 @@ the override then held, was never read):
   TILES  the image's plan, read with no budget, is within its override's tiles, or without one within
          ctrl_memory.BUDGET_TILES, the 56-RAMB36 budget;
   LEDGER every override is linked at a point.
-Each point also prints its ROOM: the bytes `rom` and `sram` can grow before one of them takes another granule.
+Each point also prints its ROOM: the bytes `rom` and `sram` can grow before one of them takes another granule, and the
+tiles its plan leaves of its override's, or of the budget.
 --controls grades a finished run's images again, in this process, under each planted ledger of CONTROLS, and
 requires each to be graded as the control says: the findings of its kinds at its points and none other. --self-test
 builds and grades, then runs the controls.
@@ -96,9 +98,9 @@ def link(out: Path, point: Point, csr_csv: Path, flash_map: Path, archives: tupl
     log."""
     where = out / name(point)
     script, own = (('ctrl_srp_image.py', ['--with-aecp', '--layout', 'split']) if point.plat is None else
-                   ('ctrl_plat_image.py', ['--csr-csv', str(csr_csv), '--flash-map', str(flash_map)]))
+                   ('ctrl_plat_image.py', ['--csr-csv', str(csr_csv)]))
     rc = run([sys.executable, '-B', str(IMAGES / script), '--config', str(ROOT / 'configs' / f'{point.shape}.yaml'),
-              '--interfaces', str(point.interfaces), *own,
+              '--interfaces', str(point.interfaces), *own, '--flash-map', str(flash_map),
               '--output', str(where), '--libc', str(archives[0]), '--compiler-runtime', str(archives[1]),
               *([] if point.override is None else ['--ledgered-point', point.override])], where.with_suffix('.log'))
     where.with_suffix('.rc').write_text(f'{rc}\n')
@@ -121,6 +123,12 @@ def refused(log: Path) -> str:
     """The REFUSED line a link printed, or its last line."""
     lines = log.read_text().splitlines() if log.is_file() else ['no log']
     return next((ln for ln in lines if ln.startswith('REFUSED')), lines[-1] if lines else 'an empty log')
+
+
+def held_tiles(point: Point) -> float:
+    """The tiles the point may take: its override's, or the budget where it has none or the ledger lacks it."""
+    held = ctrl_memory.LEDGERED.get(point.override)
+    return ctrl_memory.BUDGET_TILES if held is None else held.tiles
 
 
 def grade_point(out: Path, point: Point) -> Iterator[str]:
@@ -151,7 +159,7 @@ def grade_point(out: Path, point: Point) -> Iterator[str]:
         if actual != listed:
             yield f'KEY {name(point)}: {point.override!r} lists {listed}, the image carries {actual}'
     tiles = ctrl_memory.plan(image, budget=math.inf).tiles
-    limit = ctrl_memory.BUDGET_TILES if held is None else held.tiles
+    limit = held_tiles(point)
     if tiles > limit:
         yield (f'TILES {name(point)}: {tiles:g} RAMB36 past the {limit:g} '
                f'{"budget" if held is None else "its override ledgers"}')
@@ -171,7 +179,8 @@ def grade(out: Path) -> tuple[list[str], list[str]]:
                           f'{plan.tiles:g} RAMB36 ({point.override or "the 56-RAMB36 budget"}), ctrl_plat '
                           f'{image.symbols.get("ctrl_plat", (0, 0))[1]} B: {"PASS" if not found else "FAIL"}')
             report.append(f'ROOM {name(point)}: rom {sum(plan.rom_banks) - plan.rom_bytes:,} B, '
-                          f'sram {sum(plan.ram_banks) - plan.ram_bytes:,} B before another granule')
+                          f'sram {sum(plan.ram_banks) - plan.ram_bytes:,} B before another granule, '
+                          f'{held_tiles(point) - plan.tiles:g} of {held_tiles(point):g} RAMB36 spare')
     unlinked = set(ctrl_memory.LEDGERED) - {p.override for p in POINTS}
     if unlinked:
         findings.append(f'LEDGER: {sorted(unlinked)} override(s) linked at no point')
@@ -300,7 +309,7 @@ def main() -> int:
             return 1 if controls(out) else 0
         findings, report = grade(out)
         wrong = controls(out) if args.self_test else 0
-    except (RuntimeError, OSError, ValueError, KeyError) as error:
+    except (ImportError, RuntimeError, OSError, ValueError, KeyError) as error:
         print(f'REFUSED: {error}')
         return 2
     print('\n'.join(report))

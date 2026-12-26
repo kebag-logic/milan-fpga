@@ -217,11 +217,12 @@ OUTSIDE = {
                                        "checkout, and the runtime to runtime_ssp.py; its own compiles build the "
                                        "REBOOT SoC's Verilator model, whose testbench reads the mailbox's register "
                                        "offsets from mbx_contract.h and compiles no firmware or stack source",
-    "tb/verilator/ctrl_split_boot/plat_ledger.py": "the platform image's ledger gate (#665), which no hosted job can "
-                                                   "run (the CPU budget harness's prerequisites): build.flash_map "
+    "tb/verilator/ctrl_split_boot/plat_ledger.py": "the ledger gate of the platform's and the size fixture's images "
+                                                   "(#665, #1171), which a hosted LiteX worker runs: build.flash_map "
                                                    "delegates map images to ctrl_srp_image.py; it delegates every "
-                                                   "platform compile of the firmware to ctrl_plat_image.py, unchanged, "
-                                                   "and the runtime to runtime_ssp.py; it compiles nothing itself",
+                                                   "platform compile of the firmware to ctrl_plat_image.py and every "
+                                                   "fixture compile to ctrl_srp_image.py, unchanged, and the runtime "
+                                                   "to runtime_ssp.py; it compiles nothing itself",
     "sw/litex/platform_image.py": "the launch's platform image (#1178), which no hosted job can run (the CPU budget "
                                   "harness's prerequisites): build.flash_map delegates map images to "
                                   "ctrl_srp_image.py; it delegates the platform compile of the firmware to "

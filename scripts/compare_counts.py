@@ -68,7 +68,8 @@ POINT = re.compile(rf"POINT (\S+): rom ({BYTES}) B, sram ({BYTES}) B, (\d+(?:\.\
 LEDGER_PASS = "plat_ledger: PASS (0 finding(s))"
 #: The other lines plat_ledger.py prints on a passing run: each build step, each point's room, which its
 #: byte counts give, and its controls.
-LEDGER_OTHER = re.compile(r"COMMAND \S.*|ROOM \S+: rom [\d,]+ B, sram [\d,]+ B before another granule|"
+LEDGER_OTHER = re.compile(r"COMMAND \S.*|ROOM \S+: rom [\d,]+ B, sram [\d,]+ B before another granule, "
+                          r"-?[\d.]+ of [\d.]+ RAMB36 spare|"
                           r"CONTROL \S.*: as required .*|plat_ledger controls: (\d+) of \1 as required")
 #: A numbered section title of a Vivado utilization report, such as `1. Slice Logic` or `3.1 Summary`.
 SECTION = re.compile(r"^(\d+(?:\.\d+)*\.?)\s+(\S.*)$")
@@ -479,7 +480,7 @@ POINT 1x1-if1: rom 47,104 B, sram 20,480 B, 47 RAMB36 (the 56-RAMB36 budget), ct
 POINT 1x1-if2: rom 48,128 B, sram 22,528 B, 48 RAMB36 (the 56-RAMB36 budget), ctrl_plat 3136 B: PASS
 POINT 8x8-if1: rom 148,800 B, sram 59,392 B, 61.5 RAMB36 (platform-8x8-one-interface), ctrl_plat 6080 B: PASS
 POINT 8x8-if2: rom 149,312 B, sram 61,440 B, 65.5 RAMB36 (platform-8x8-two-interfaces), ctrl_plat 6144 B: PASS
-ROOM 8x8-if2: rom 0 B, sram 0 B before another granule
+ROOM 8x8-if2: rom 0 B, sram 0 B before another granule, 0.5 of 66 RAMB36 spare
 POINT fixture-8x8-if1: rom 137,704 B, sram 98,896 B, 58.5 RAMB36 (8x8-one-interface), ctrl_plat 0 B: PASS
 POINT fixture-8x8-if2: rom 137,512 B, sram 116,448 B, 62.5 RAMB36 (8x8-two-interfaces), ctrl_plat 0 B: PASS
 plat_ledger: PASS (0 finding(s))

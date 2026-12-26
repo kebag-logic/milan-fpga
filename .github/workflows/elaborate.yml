@@ -78,7 +78,8 @@ jobs:
           echo "rtl=$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed")" >> "$GITHUB_OUTPUT"
       - name: Fetch the source dependencies the elaboration reads
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+          third_party/tsn-c-stack
         id: ci_step_4
       - name: Cache verified sv2v archive
         uses: actions/cache@v4
@@ -305,7 +306,8 @@ jobs:
           echo "rtl=$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed")" >> "$GITHUB_OUTPUT"
       - name: Fetch the source dependencies the elaboration reads
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+          third_party/tsn-c-stack
         id: ci_step_4
       - name: Cache verified sv2v archive
         uses: actions/cache@v4
@@ -547,7 +549,8 @@ jobs:
           echo "rtl=$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed")" >> "$GITHUB_OUTPUT"
       - name: Fetch the source dependencies the elaboration reads
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+          third_party/tsn-c-stack
         id: ci_step_4
       - name: Install the pinned sv2v release
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -683,12 +686,16 @@ jobs:
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
         id: ci_step_20
+      - name: Install the control firmware's runtime packages
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt
+        id: ci_step_21
       - name: Standalone LiteX simulation aggregate, leg 0 of 3
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           scripts/run_litex_sims.sh --selftest
           python3 scripts/ci_litex_legs.py run 0 --receipt "$RUNNER_TEMP/gate-results/litex-leg-0.json" -- scripts/run_litex_sims.sh "$RUNNER_TEMP/litex-sim-logs"
-        id: gate_20_0
+        id: gate_21_0
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -696,7 +703,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 2 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_22
+        id: ci_step_23
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -706,7 +713,7 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
           if-no-files-found: error
-        id: ci_step_23
+        id: ci_step_24
       - name: Upload the gate logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -716,7 +723,7 @@ jobs:
             ${{ runner.temp }}/scala-deps/
             ${{ runner.temp }}/litex-sim-logs/
           if-no-files-found: ignore
-        id: ci_step_24
+        id: ci_step_25
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -808,7 +815,8 @@ jobs:
           echo "rtl=$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed")" >> "$GITHUB_OUTPUT"
       - name: Fetch the source dependencies the elaboration reads
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+          third_party/tsn-c-stack
         id: ci_step_4
       - name: Install the pinned sv2v release
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -944,12 +952,16 @@ jobs:
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
         id: ci_step_20
+      - name: Install the control firmware's runtime packages
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt
+        id: ci_step_21
       - name: Standalone LiteX simulation aggregate, leg 1 of 3
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           scripts/run_litex_sims.sh --selftest
           python3 scripts/ci_litex_legs.py run 1 --receipt "$RUNNER_TEMP/gate-results/litex-leg-1.json" -- scripts/run_litex_sims.sh "$RUNNER_TEMP/litex-sim-logs"
-        id: gate_20_1
+        id: gate_21_1
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -957,7 +969,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 3 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_22
+        id: ci_step_23
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -967,7 +979,7 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
           if-no-files-found: error
-        id: ci_step_23
+        id: ci_step_24
       - name: Upload the gate logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -977,7 +989,7 @@ jobs:
             ${{ runner.temp }}/scala-deps/
             ${{ runner.temp }}/litex-sim-logs/
           if-no-files-found: ignore
-        id: ci_step_24
+        id: ci_step_25
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1069,7 +1081,8 @@ jobs:
           echo "rtl=$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed")" >> "$GITHUB_OUTPUT"
       - name: Fetch the source dependencies the elaboration reads
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+          third_party/tsn-c-stack
         id: ci_step_4
       - name: Install the pinned sv2v release
         if: ${{ steps.scope.outputs.rtl == 'true' }}
@@ -1205,12 +1218,16 @@ jobs:
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
         id: ci_step_20
+      - name: Install the control firmware's runtime packages
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt
+        id: ci_step_21
       - name: Standalone LiteX simulation aggregate, leg 2 of 3
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           scripts/run_litex_sims.sh --selftest
           python3 scripts/ci_litex_legs.py run 2 --receipt "$RUNNER_TEMP/gate-results/litex-leg-2.json" -- scripts/run_litex_sims.sh "$RUNNER_TEMP/litex-sim-logs"
-        id: gate_20_2
+        id: gate_21_2
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -1218,7 +1235,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow elaborate --leg 4 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_22
+        id: ci_step_23
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -1228,7 +1245,7 @@ jobs:
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/litex-leg-*.json
           if-no-files-found: error
-        id: ci_step_23
+        id: ci_step_24
       - name: Upload the gate logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -1238,7 +1255,7 @@ jobs:
             ${{ runner.temp }}/scala-deps/
             ${{ runner.temp }}/litex-sim-logs/
           if-no-files-found: ignore
-        id: ci_step_24
+        id: ci_step_25
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}

@@ -1998,8 +1998,6 @@ The RV32 SDK this job installs serves two members.
 `test_ctrl_memory` (#640 M8a) links a probe through the split placement's
 link script with it, found by `sw/firmware/gtest/fw_rv32.py` at the path the
 SDK step installs; without a compiler that member declares a skip too.
-`test_ctrl_ledger` (#1171) links every image the memory ledger names with it and
-plans each against its entry; without a compiler or the LiteX stack it fails.
 Its SoC arm runs the end-station builder, so it needs the PyYAML this job
 installs, and exports the split 1x1 SoC through the LiteX the pins install and
 the patch series patches. It needs no firmware data package: as
@@ -2009,11 +2007,20 @@ make inputs, which name picolibc and compiler-rt. So the arm grades the same in
 this job and on a host that has those packages. The split CPU is its own
 VexiiRiscv argument set, so a cold metadata cache pays one more Scala run for it.
 
+`test_ctrl_ledger` (#1171) links every image the memory ledger names with that
+SDK and plans each against its entry; without a compiler or the LiteX stack it
+fails. It does need the firmware data packages: it builds the C library and the
+compiler helpers of its links from them. So each LiteX worker, and no builder
+worker, installs
+[`sw/litex/platform_image_pins.txt`](../../sw/litex/platform_image_pins.txt)
+in a step of its own, and the job's submodule step also initializes
+`third_party/lwSRP` and `third_party/tsn-c-stack`, whose sources it links.
+
 `actions/checkout` does not populate submodules. Both this job and the hosted
 `docs-check` job run the full builder, whose source gates consume
 `protocol-processor`, `gptp-processor`, and the five shipping primitives under
 `third_party/verilog-axis`. Each job therefore initializes exactly those three
-trees in one step before its builder call; the elaboration setup step carries
+trees, and this job the two above, in one step before its builder call; the elaboration setup step carries
 the same live RTL-scope `if` as the call. `scripts/ci_events.py --check` pins
 checkout-before-setup-before-call order, the event-pinned checkout shape and
 action version, the exact setup and builder commands, their execution controls,

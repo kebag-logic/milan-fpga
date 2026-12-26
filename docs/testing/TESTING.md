@@ -910,7 +910,9 @@ duplicates beats.
 ledger names, the target platform's four and the size fixture's two at 8x8, and
 plans each against its entry (`tb/verilator/ctrl_split_boot/plat_ledger.py`). It
 prints the bytes each image can still grow before a region takes another
-granule.
+granule, and the tiles left of its entry. Beside the LiteX stack and the RV32
+SDK it needs the packages of `sw/litex/platform_image_pins.txt` and the lwSRP
+and tsn-c-stack checkouts.
 
 `test_soc_timing_cuts.py` (#814) grades the three register boundaries on the
 SoC's `sys` paths that set the route WNS. It builds each path on the real
