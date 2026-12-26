@@ -44,7 +44,7 @@ import re
 #: A comment or a string, whichever starts first: `// hdl/*.sv` opens no block comment, "//" no line comment.
 _NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
 #: `module` is a reserved word, so each one in code starts a header; group 1 is empty where no plain name follows.
-_MODULE = re.compile(r"\bmodule\b(?:\s+(?:automatic|static)\b)?(?:\s+([A-Za-z_]\w*))?")
+_MODULE = re.compile(r"\b(?:macro)?module\b(?:\s+(?:automatic|static)\b)?(?:\s+([A-Za-z_]\w*))?")
 _DIRECTION = re.compile(r"\b(input|output|inout)\b")
 _PARAM_KW = re.compile(r"\b(?:parameter|localparam)\b")
 _TYPE_WORDS = {"wire", "logic", "reg", "var", "bit", "int", "integer", "byte",
@@ -102,26 +102,37 @@ def module_headers(text: str) -> list[tuple[str, str, int]]:
     return [header for header in _scan_headers(text) if header[0]]
 
 
-def _port_list(header: str) -> str:
-    """The text inside the last parentheses of a header, which hold its ports."""
-    code = code_only(header).rstrip()
-    depth = 0
-    for i in range(len(code) - 1, -1, -1) if code.endswith(")") else ():
+def port_list(header: str) -> str:
+    """The text inside a header's port list, comments and strings blanked; "" without one, also where the last
+    parentheses are a parameter list's."""
+    code = code_only(header)
+    end, depth = code.rfind(")"), 0
+    for i in range(end, -1, -1):
         depth += (code[i] == ")") - (code[i] == "(")
         if depth == 0:
-            return code[i + 1:-1]
+            return "" if code[:i].rstrip().endswith("#") else code[i + 1:end]
     return ""
 
 
+def _entries(ports: str) -> int:
+    """The entries of a port list: the texts between the commas that stand in no bracket."""
+    depth, commas = 0, 0
+    for ch in ports:
+        depth += (ch in "([{") - (ch in ")]}")
+        commas += ch == "," and depth == 0
+    return commas + 1 if ports.strip() else 0
+
+
 def unreadable_headers(text: str) -> list[int]:
-    """The line of each `module` whose name or ports cannot be read: an escaped or macro name, or ports
-    that are only named in the header and declared in the body."""
+    """The line of each `module` whose name or ports cannot be read: an escaped or macro name, or a port list with
+    another number of entries than the names read from it, so that no port is left out of a count."""
     return [line for name, header, line in _scan_headers(text)
-            if not name or (_port_list(header).strip()
-                            and not any(kind != "param" for kind, _ in _split_decls(header)[1]))]
+            if not name or _entries(port_list(header)) != sum(
+                kind != "param" for *_, kind in _header_declarations(name, header))]
 
 
-_IFACE_PORT = re.compile(r"^[ \t]*([A-Za-z_]\w*\.[A-Za-z_]\w*)[ \t]+[A-Za-z_]\w*", re.M)
+#: An `interface.modport name` port: first on its line, or first after the list's opening or a comma.
+_IFACE_PORT = re.compile(r"(?:^|[(,])\s*([A-Za-z_]\w*\.[A-Za-z_]\w*)\s+[A-Za-z_]\w*", re.M)
 
 
 def _split_decls(header):
@@ -288,23 +299,25 @@ def _parse_chunk(kind, chunk, carried_doc):
     return rows, carried_doc, False
 
 
-def declarations(text: str) -> list[tuple[str, str, str, bool, str]]:
-    """[(module, name, doc, multibit, kind)] for every port/parameter in `text`."""
+def _header_declarations(module: str, header: str) -> list[tuple[str, str, str, bool, str]]:
+    """What `declarations` returns, for one header."""
     out = []
-    for module, header, _ in module_headers(text):
-        preamble, chunks = _split_decls(header)
-        carried, fresh, last_kind = _group_comment_in(preamble), True, None
-        for kind, chunk in chunks:
-            # the `)(` between the parameter list and the port list ends a
-            # bundle: a comment inherited through a parameter is not a port's
-            # contract, nor a port's a parameter's - unless a fresh `//!` run
-            # was written after it
-            if last_kind is not None and not fresh and (kind == "param") != (last_kind == "param"):
-                carried = None
-            rows, carried, fresh = _parse_chunk(kind, chunk, carried)
-            last_kind = kind
-            for name, doc, multibit, _own in rows:
-                out.append((module, name, doc, multibit, kind))
+    preamble, chunks = _split_decls(header)
+    carried, fresh, last_kind = _group_comment_in(preamble), True, None
+    for kind, chunk in chunks:
+        # the `)(` between the parameter list and the port list ends a
+        # bundle: a comment inherited through a parameter is not a port's
+        # contract, nor a port's a parameter's - unless a fresh `//!` run
+        # was written after it
+        if last_kind is not None and not fresh and (kind == "param") != (last_kind == "param"):
+            carried = None
+        rows, carried, fresh = _parse_chunk(kind, chunk, carried)
+        last_kind = kind
+        for name, doc, multibit, _own in rows:
+            out.append((module, name, doc, multibit, kind))
     return out
 
 
+def declarations(text: str) -> list[tuple[str, str, str, bool, str]]:
+    """[(module, name, doc, multibit, kind)] for every port/parameter in `text`."""
+    return [row for module, header, _ in module_headers(text) for row in _header_declarations(module, header)]

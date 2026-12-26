@@ -23,8 +23,8 @@ own bound is the frame in flight: no frame is cut for it.
 
 The grant is combinational, with no bubble at the start of a frame. In normal forwarding `m_tready` reaches the granted
 source only, and the other sees `tready` = 0. The one exception is a source that is being drained after an abort
-(`DRAIN_ABORT_P`): it sees `tready` = 1 on its own, whoever is granted. A closed `lo_open_i` hides the lower source's first beat, and a frame in flight never reads
-it ([`KL_mac_tx_gate`](../../../milan/doc/KL_mac_tx_gate.md)).
+(`DRAIN_ABORT_P`): it sees `tready` = 1 on its own, whoever is granted. A closed `lo_open_i` hides the lower source's
+first beat, and a frame in flight never reads it ([`KL_mac_tx_gate`](../../../milan/doc/KL_mac_tx_gate.md)).
 
 **The lock is supervised.** A granted source that goes silent in the middle of a frame would hold the grant for ever,
 and every source behind this mux would be dead with it. Up to three of these stand between a control frame and the one
@@ -46,7 +46,8 @@ leaves as a well-formed short frame with a zeroed tail: one malformed frame for 
 as a step in the sequence number. That is the price of a port that does not stay dead.
 
 **A reset of the MAC.** Under `recovery_i` the datapath holds the MAC in reset and refuses beats on purpose. Only the
-abort is timed then. The stall verdict is paused, that of an injected beat too, and an abandoned frame is still closed
+abort is timed then. The stall timer restarts, that of an injected beat too, so a refusal is timed afresh after the
+reset. An abandoned frame is still closed
 inside the reset. Its closing beat can be discarded there with the rest, and then no frame leaves for that abort.
 
 ## How to modify
