@@ -1,111 +1,32 @@
-/*
- * SPDX-FileCopyrightText: 2026 Kebag Logic
- *
- * SPDX-License-Identifier: CERN-OHL-W-2.0
- */
-
-//---------------------------------------------------------------------------//
-/*
-------------------------------------------------------------------------------
-  File        : KL_reboot_ctrl.sv
-  Description : THE END-STATION RESET ON AN AECP REBOOT (issue #787). The
-                protocol processor answers a controller's REBOOT of ENTITY 0
-                with SUCCESS (IEEE 1722.1-2021 7.4.43), sends its
-                notifications and, where advertising, ENTITY_DEPARTING
-                (Milan v1.2 5.6.3.3). Once the last frame it started has
-                left its own transmit face it holds reboot_req_i (processor
-                #203). This block turns that level into a configuration
-                reload from flash: the same configuration a power-on runs,
-                so the fabric, the CPU, the MMCMs and the gPTP timestamping
-                path all start as from a cold boot
-                (docs/design/REBOOT_RESET.md, the (b) decision).
-
-                FOUR PHASES, one millisecond counter.
-                  DRAIN  the saved state settles. The phase ends when no
-                         live writer exists (nvm_backed_i = 0) or nothing
-                         accepted is outside a slot (nvm_dirty_i = 0 and
-                         nvm_pend_i = 0), or after T_DRAIN_MS_P. A commit in
-                         flight therefore completes, and one that does not
-                         complete in time is abandoned exactly where a cold
-                         cut would leave it: the A/B journal keeps the
-                         previous slot (SAVED_STATE_FASTCONNECT.md 7).
-                  EGRESS the frames already given to the MAC reach the PHY.
-                         When the processor raises its request, its last
-                         frame is still in the parent's egress path: the
-                         datapath's own frame FIFO, the MAC's clock
-                         crossing and store-and-forward FIFO, the LiteEth
-                         core and the PHY stage. A PHY reset there drops
-                         it, and with it ENTITY_DEPARTING (Milan v1.2
-                         5.6.3.5.8, 5.6.3.5.11). The phase ends on a
-                         millisecond tick once the datapath holds no frame
-                         ahead of its MAC port (path_busy_i), no frame is
-                         half taken at the port and none the port handed
-                         over is still in the MAC, and the path has stayed
-                         that way since the previous tick: a whole quiet
-                         millisecond after the last frame left the MAC's
-                         PHY interface covers the PHY's own transmit
-                         path. A MAC that never finishes ends it after
-                         T_EGRESS_MS_C. The port is not stopped: no gate may
-                         sit between the MAC-boundary arbiter and the MAC
-                         handshake (the gPTP plane's direct path, #187), and
-                         every frame the REBOOT owes the network was handed
-                         over before the request. A frame other sources
-                         start later is waited for while the path still
-                         empties, and is lost with the reset after that, as
-                         at a cut.
-                  HOLD   phy_hold_o rises and stays up until the
-                         reconfiguration takes the pins away, so the PHY is
-                         held in reset and the link drops as after a cut.
-                         The phase lasts T_HOLD_MS_P, at least the media's
-                         worst-case sector erase, so a flash operation
-                         started before it has finished before the
-                         configuration logic reads the flash.
-                  IPROG  eight words on the ICAPE2 X32 port, one per clock:
-                         dummy, sync, NOOP, write WBSTAR, 0 (the bitstream's
-                         flash offset), write CMD, IPROG, NOOP. Each word
-                         leaves with the bits of every byte reversed, the
-                         ICAPE2 data-bus order. The sequence repeats after
-                         every further T_HOLD_MS_P for as long as the device
-                         is still running.
-
-                THE EGRESS ACCOUNT runs from reset, because a frame in the
-                MAC when the request rises was handed over before it. The
-                port's own handshake counts each frame in on its last beat;
-                the MAC flips mac_txend_tgl_i on the last octet of every
-                frame it hands its PHY (a reset-less toggle, synchronised
-                here like the link guard's), which counts it out. A frame
-                the MAC never sends (its internal loopback, or a reset of
-                one side only) leaves the count high, and the wait then ends
-                at its bound: the count can only make the wait longer, never
-                shorter. While the link guard holds the MAC's whole transmit
-                side in reset (mac_flush_i) every frame it held is gone, and
-                the count is cleared.
-
-                AHEAD OF THE PORT the datapath stores each control frame
-                whole before the port sees its first beat (#1115), so a
-                frame the processor finished can wait there with nothing
-                taken at the port. path_busy_i is that store's level, and
-                PATH_TX_OCTETS_P is the line time it can still owe, which
-                T_EGRESS_MS_C adds to the MAC's.
-
-                THE BOUND. From reboot_req_i to the IPROG word: at most
-                T_DRAIN_MS_P + T_EGRESS_MS_C + T_HOLD_MS_P + 3 ms + 8 clocks
-                (one tick of each wait is the tick phase; the sampling and
-                the IPROG word's place in the sequence add the clocks).
-
-                VENDOR-NEUTRAL. Nothing here names a primitive: the SoC
-                instantiates ICAPE2 on icap_csib_o / icap_i_o with RDWRB
-                tied to write, and drives the PHY reset from phy_hold_o.
-
-  Spec refs   : IEEE 1722.1-2021 7.4.43; Milan v1.2 5.6.3.3, 5.6.3.5.8,
-                5.6.3.5.11; IEEE 802.3-2022 3.2.1, 3.2.2, 4.4.2 (Table 4-2);
-                docs/design/REBOOT_RESET.md;
-                docs/design/SAVED_STATE_FASTCONNECT.md sections 7, 9.2 and 9.4
-  Company     : Kebag Logic
-  Project     : Milan AVB endstation
-------------------------------------------------------------------------------
-*/
-//---------------------------------------------------------------------------//
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
+//
+// KL_reboot_ctrl: the end-station reset on an AECP REBOOT (#787). It turns the
+// processor's held reboot_req_i into a configuration reload from flash, the
+// configuration a power-on runs (IEEE 1722.1-2021 7.4.43).
+//
+// Four phases, one millisecond counter:
+//   DRAIN   the saved state settles: no live writer, or nothing accepted is
+//           outside a slot; at most T_DRAIN_MS_P.
+//   EGRESS  the frames already given to the MAC reach the PHY, and the path
+//           stays quiet for a whole millisecond; at most T_EGRESS_MS_C.
+//   HOLD    phy_hold_o rises and stays up; T_HOLD_MS_P, at least the media's
+//           worst-case sector erase.
+//   IPROG   eight words on the ICAPE2 X32 port, one per clock, the bits of
+//           every byte reversed; again after every further T_HOLD_MS_P.
+// The egress account runs from reset: the port's last beat counts a frame in,
+// a flip of mac_txend_tgl_i counts it out, path_busy_i is the store ahead of
+// the port, and mac_flush_i clears the count. An error in it can only make
+// the wait longer, never shorter. The port is not stopped (#187).
+// THE BOUND, from reboot_req_i to the IPROG word: at most T_DRAIN_MS_P +
+// T_EGRESS_MS_C + T_HOLD_MS_P + 3 ms + 8 clocks.
+// Vendor-neutral: the SoC instantiates ICAPE2 on icap_csib_o / icap_i_o with
+// RDWRB tied to write, and drives the PHY reset from phy_hold_o.
+//
+// Why each phase is there, and every bound: docs/design/REBOOT_RESET.md.
+// Spec refs: IEEE 1722.1-2021 7.4.43; Milan v1.2 5.6.3.3, 5.6.3.5.8,
+// 5.6.3.5.11; IEEE 802.3-2022 3.2.1, 3.2.2, 4.4.2 (Table 4-2);
+// docs/design/SAVED_STATE_FASTCONNECT.md sections 7, 9.2 and 9.4.
 
 `default_nettype none
 
