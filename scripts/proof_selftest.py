@@ -30,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 #: The kit's self-tests, each a module with selftest(require_tools) -> exit status.
-SELFTESTS = ("probe_paths", "output_digest", "compare_counts", "region_coverage", "hdl_size_ratchet")
+SELFTESTS = ("probe_paths", "output_digest", "compare_counts", "compare_cells", "region_coverage", "hdl_size_ratchet")
 
 
 class Arms:
