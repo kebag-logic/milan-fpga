@@ -4521,6 +4521,13 @@ class PpShadowHarness {
         0xFFFFFFFFu, 0x5599AA66u, 0x04000000u, 0x0C400080u,
         0x00000000u, 0x0C000180u, 0x000000F0u, 0x04000000u};
 
+    //! REBOOT `seq`'s answer: an AEM_RESPONSE with command_type REBOOT and
+    //! u = 0, so neither the command nor the notification
+    bool is_reboot_answer(const TxFrame& t, uint16_t seq) {
+        return classify(t) == FR_AECP && t.bytes.size() >= 38 && (t.bytes[15] & 0x0F) == 1
+            && get_be(t.bytes, 34, 2) == seq && get_be(t.bytes, 36, 2) == 0x002A;
+    }
+
     //! The processor raises its request once the response has left it, and the
     //! control frame FIFO and the gasket's gap (#1115) can still hold the
     //! response then: it is waited for at the port until the PHY hold.
@@ -4535,12 +4542,27 @@ class PpShadowHarness {
         for (int i = 0; i < 400 && !rb.hold_seen; ++i) {
             run_idle(64);
             for (size_t k = at; k < tx_frames.size(); ++k)
-                if (classify(tx_frames[k]) == FR_AECP && tx_frames[k].bytes.size() >= 38
-                    && get_be(tx_frames[k].bytes, 34, 2) == seq)
-                    return tx_frames[k].bytes;
+                if (is_reboot_answer(tx_frames[k], seq)) return tx_frames[k].bytes;
         }
-        const int k = last_aecp(at);
-        return k >= 0 ? tx_frames[k].bytes : std::vector<uint8_t>{};
+        return {};
+    }
+
+    //! REBOOT `seq`'s answer at the port, among the frames from `at` on: it
+    //! comes once, and before the PHY hold where the REBOOT is accepted
+    void grade_reboot_answered_once(const char* tag, size_t at, uint16_t seq, bool accepted) {
+        unsigned answers = 0;
+        uint64_t end = 0;
+        for (size_t k = at; k < tx_frames.size(); ++k) {
+            if (!is_reboot_answer(tx_frames[k], seq)) continue;
+            ++answers;
+            end = tx_frames[k].end_cycle;
+        }
+        char w[160];
+        snprintf(w, sizeof w, "RB %s: the REBOOT is answered exactly once at the port", tag);
+        ck(w, answers, 1u);
+        if (!accepted) return;
+        snprintf(w, sizeof w, "RB %s: ...and the answer ends before the PHY hold rises", tag);
+        ck_true(w, end != 0 && rb.hold_seen && end < rb.hold_rise, "order");
     }
 
     //! the [RB] REBOOT's three frames as the wire carried them, in the
@@ -4559,12 +4581,11 @@ class PpShadowHarness {
             TxFrame t;
             t.bytes = w.bytes;
             const FrClass c = classify(t);
-            //! command_type REBOOT, u = 0 on the response, 1 on the notification
-            if (c == FR_AECP && t.bytes.size() >= 38 && (get_be(t.bytes, 36, 2) & 0x7FFF) == 0x002A) {
-                const bool u = (t.bytes[36] & 0x80) != 0;
-                if (!u && get_be(t.bytes, 34, 2) == seq && r.resp_end == 0) r.resp_end = w.end;
-                if (u && memcmp(t.bytes.data(), C2_MAC, 6) == 0 && r.ntf_end == 0) r.ntf_end = w.end;
-            }
+            if (is_reboot_answer(t, seq) && r.resp_end == 0) r.resp_end = w.end;
+            //! command_type REBOOT with u = 1: the notification
+            if (c == FR_AECP && t.bytes.size() >= 38 && get_be(t.bytes, 36, 2) == 0x802A
+                && memcmp(t.bytes.data(), C2_MAC, 6) == 0 && r.ntf_end == 0)
+                r.ntf_end = w.end;
             if (c == FR_ADP && (t.bytes[15] & 0x0F) == 1) {
                 ++r.deps;
                 if (r.dep_end == 0) r.dep_end = w.end;
@@ -4696,6 +4717,7 @@ class PpShadowHarness {
         rb.armed = true;
 
         // a REBOOT the processor refuses resets nothing
+        const size_t refused_at = tx_frames.size();
         const std::vector<uint8_t> refused = reboot_command(1, 0x0B01);
         ck("RB REBOOT of ENTITY 1 is answered NO_SUCH_DESCRIPTOR",
            refused.size() >= 38 ? (refused[16] >> 3) & 31u : 255u, 2u);
@@ -4722,12 +4744,15 @@ class PpShadowHarness {
         const uint64_t limit = (2 * (RB_HOLD_MS + 1) + RB_EGRESS_MS + 100) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && rb.words.size() < 16; c += 64) run_idle(64);
 
+        //! the refused REBOOT's count ends here too: a second answer to it
+        //! can come during the accepted one
+        grade_reboot_answered_once("refused", refused_at, 0x0B01, false);
+        grade_reboot_answered_once("advertising", at, 0x0B02, true);
         uint64_t resp_end = 0;
         uint64_t dep_end = 0;
         for (size_t k = at; k < tx_frames.size(); ++k) {
             const TxFrame& t = tx_frames[k];
-            if (classify(t) == FR_AECP && t.bytes.size() >= 38 && get_be(t.bytes, 34, 2) == 0x0B02)
-                resp_end = t.end_cycle;
+            if (is_reboot_answer(t, 0x0B02)) resp_end = t.end_cycle;
             if (classify(t) == FR_ADP && (t.bytes[15] & 0x0F) == 1 && dep_end == 0)
                 dep_end = t.end_cycle;
         }
@@ -4772,6 +4797,7 @@ class PpShadowHarness {
         const uint64_t limit = (RB_EGRESS_MS + 10) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && !rb.hold_seen; c += 16) run_idle(16);
         run_idle(10 * PP_MS_CYCLES);
+        grade_reboot_answered_once("not advertising", at, 0x0B21, true);
         ck_true("RB not advertising: the processor raises its REBOOT request", rb.req_seen,
                 "reboot_req_o");
         unsigned port_deps = 0;
@@ -4800,12 +4826,15 @@ class PpShadowHarness {
         reboot_from_reset("dead transmit clock");
         rb.armed = true;
         mac.dead = true;
+        const size_t at = tx_frames.size();
         const size_t wire_at = mac.wire.size();
         const std::vector<uint8_t> resp = reboot_command(0, 0x0B31);
         ck("RB dead transmit clock: REBOOT of ENTITY 0 is answered SUCCESS at the port",
            resp.size() >= 38 ? (resp[16] >> 3) & 31u : 255u, 0u);
         const uint64_t limit = (RB_EGRESS_MS + 10) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && !rb.hold_seen; c += 16) run_idle(16);
+        run_idle(10 * PP_MS_CYCLES);
+        grade_reboot_answered_once("dead transmit clock", at, 0x0B31, true);
         mac.dead = false;
         ck_true("RB dead transmit clock: the processor raises its REBOOT request", rb.req_seen,
                 "reboot_req_o");
