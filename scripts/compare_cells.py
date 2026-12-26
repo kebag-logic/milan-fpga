@@ -18,7 +18,10 @@ fresh, and Yosys writes the design out just before it maps gates. Then:
                      times. Only the running numbers and the source places in
                      Yosys's own names are renamed, each one in the order it
                      appears, so two names never become one. Declared names,
-                     ports, parameters, attributes and strings stay as they are;
+                     ports, parameters, attributes and strings stay as they are.
+                     Yosys can take the cells of an equal module in another
+                     order. Then the statements must be the same in any order,
+                     each number named by the statements that hold it;
   touched modules    their cells after mapping, all instances together, may
                      differ by at most 0.1 % of the parent's whole count;
   tools              both sides must have used the sv2v and the Yosys that
@@ -44,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -51,7 +55,8 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
@@ -105,17 +110,14 @@ def plain(name: str) -> str:
     return match.group(1) if match else name.lstrip("\\")
 
 
-def renamed(lines: list[str]) -> str:
-    """A module's lines, each source place and running number in Yosys's own names renamed by the order it first
-    appears in. A specialised module's name holds neither: its hash stands for the parameters."""
-    places: dict[str, int] = {}
-    numbers: dict[str, int] = {}
+def renamed(text: str, stand_in: Callable[[str, str], str]) -> str:
+    """RTLIL lines, each source place and running number in Yosys's own names replaced by `stand_in("place" or
+    "number", it)`. A specialised module's name holds neither: its hash stands for the parameters."""
 
     def rename(match: re.Match[str]) -> str:
         """What stands for one place, one number, or a place and its number."""
         place, number = match["place"], match["number"]
-        return (f"@{places.setdefault(place, len(places))}" if place else "") + (
-            f"$#{numbers.setdefault(number, len(numbers))}" if number else "")
+        return (f"@{stand_in('place', place)}" if place else "") + (f"$#{stand_in('number', number)}" if number else "")
 
     def name(match: re.Match[str]) -> str:
         """One name; of a declared one, only the place and number of a function's call are renamed."""
@@ -130,18 +132,71 @@ def renamed(lines: list[str]) -> str:
         port = PORT.match(text)
         kept = port[0] if port else ""
         return kept + NAME.sub(name, text[len(kept):])
-    return "\n".join(map(line, lines))
+    return "\n".join(map(line, text.split("\n")))
+
+
+def in_order(text: str) -> str:
+    """A module's text, its places and numbers renamed by the order they first appear in."""
+    seen: dict[str, dict[str, int]] = {"place": {}, "number": {}}
+    return renamed(text, lambda kind, value: str(seen[kind].setdefault(value, len(seen[kind]))))
+
+
+def statements(text: str) -> list[str]:
+    """A module's statements: a cell with all its lines, or one line, each behind its attributes."""
+    found, lines, in_cell = [], [], False
+    for line in text.split("\n"):
+        lines.append(line)
+        in_cell = line != "  end" and (in_cell or line.startswith("  cell "))
+        if not in_cell and not line.startswith("  attribute "):
+            found.append("\n".join(lines))
+            lines = []
+    return found + lines
+
+
+def in_any_order(text: str) -> Counter[str] | None:
+    """A module's statements, each place and number named by the statements that hold it. Equal results are one netlist,
+    for the names pair the numbers of both one to one. Two with the same name are a tie. When each stands alone in its
+    statements, such as a leftover wire, either pairing is right; when two share a statement, the result is None."""
+    parts = []
+    for part in statements(text):
+        held: set[tuple[str, str]] = set()
+        renamed(part, lambda kind, value: held.add((kind, value)) or "")
+        parts.append((part, held))
+    names: dict[tuple[str, str], str] = {}
+    known = -1
+    while known < len(set(names.values())):
+        known = len(set(names.values()))
+        uses: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for part, held in parts:
+            for this in held:
+                uses[this].append(renamed(
+                    part, lambda kind, value: "this" if (kind, value) == this else names.get((kind, value), "")))
+        # its last name goes in too, so that two that were told apart stay apart
+        names = {this: hashlib.sha256(repr((names.get(this), sorted(where))).encode()).hexdigest()
+                 for this, where in uses.items()}
+    many = Counter(names.values())
+    if any(sum(many[names[this]] > 1 for this in held) > 1 for _, held in parts):
+        return None
+    return Counter(renamed(part, lambda kind, value: names[kind, value]) for part, _ in parts)
+
+
+def same_module(before: str, after: str) -> bool:
+    """True when two modules are the same netlist but for Yosys's own numbers, places and order of the statements."""
+    if in_order(before) == in_order(after):
+        return True
+    parts = in_any_order(before)
+    return parts is not None and parts == in_any_order(after)
 
 
 def rtlil_modules(text: str, source: str) -> dict[str, str]:
-    """Every module of a file `write_rtlil` wrote, renamed, with its attributes but without the source places."""
+    """Every module of a file `write_rtlil` wrote, with its attributes but without those of the source places."""
     modules: dict[str, str] = {}
     name, body = None, []
     for line in text.splitlines():
         if line.lstrip().startswith("attribute \\src "):
             continue
         if name is not None and line == "end":
-            modules[name], name, body = renamed(body), None, []
+            modules[name], name, body = "\n".join(body), None, []
         elif name is None and line.startswith("module "):
             name = line.split(None, 1)[1].strip()
             if name in modules:
@@ -206,7 +261,7 @@ def judge(base: Side, head: Side, moved: list[str]) -> tuple[list[str], list[str
         if before is None or after is None:
             side = "head" if before is None else "base"
             problems.append(f"{name}: only the {side} has it, and --moved does not name it")
-        elif before != after:
+        elif not same_module(before, after):
             problems.append(f"{name}: not the same before gates are mapped, and --moved does not name it")
         many, now = base.copies.get(name, 0), head.copies.get(name, 0)
         if before is not None and after is not None and many != now:
@@ -322,6 +377,20 @@ end
 #: The same module from another run: other numbers, another directory, other lines.
 RTLIL_AGAIN = RTLIL.replace("$12", "$408").replace("$31", "$77").replace("$40", "$90").replace("$41", "$91").replace(
     "/tmp/a/x.v:5", "/tmp/b/x.v:8")
+ADDER, INVERTER = (RTLIL[RTLIL.index(first):RTLIL.index(after)] for first, after in (
+    ("  cell $add", "  cell $not"), ("  cell $not", "  wire \\f$func")))
+#: The same module when Yosys took its cells in the other order.
+RTLIL_TURNED = RTLIL.replace(ADDER + INVERTER, INVERTER + ADDER)
+#: Two wires of Yosys's own that nothing uses: a tie, but either pairing is right.
+LEFTOVERS = "  wire $procmux$50_Y\n  wire $procmux$51_Y\n"
+#: A module that a change did not touch, from both sides of that change, its cells in another order.
+REAL_PAIR = tuple(REPO / "scripts/proof_fixtures/cells_order" / f"{side}.il" for side in ("base", "head"))
+#: Changes of the second one, as (what, text, its replacement).
+REAL_CHANGES = (("a wire taken from another cell", "connect \\A $or$/tmp/head/milan_datapath.v:34045$234136_Y",
+                 "connect \\A $or$/tmp/head/milan_datapath.v:34022$234125_Y"),
+                ("a comparison inverted", "cell $eq $eq$/tmp/head/milan_datapath.v:34060$234141",
+                 "cell $ne $eq$/tmp/head/milan_datapath.v:34060$234141"),
+                ("a constant changed", "connect \\B 2'11", "connect \\B 2'10"))
 #: Changes of one module that must each be seen, as (what, text, its replacement).
 CHANGES = (("a cell of another type", "cell $not", "cell $neg"),
            ("another width", "\\Y_WIDTH 4", "\\Y_WIDTH 5"),
@@ -417,6 +486,37 @@ def _text_arms(arms: Arms) -> None:
         arms.check(f"{what} is no evidence", _refused(rtlil_modules, text, "fixture"))
 
 
+def _rings(*links: tuple[int, int]) -> str:
+    """RTLIL with one inverter of Yosys's own for each (input, output)."""
+    cells = "".join(f"  cell $not $auto$ring$9{source}\n    connect \\A $ring${source}_Y\n"
+                    f"    connect \\Y $ring${sink}_Y\n  end\n" for source, sink in links)
+    return RTLIL.replace("  cell $add", cells + "  cell $add")
+
+
+def _order_arms(arms: Arms) -> None:
+    """An equal module whose cells stand in another order passes; a change of it, or a tie that matters, does not."""
+    def refused(before: str, after: str) -> bool:
+        """The verdict on an untouched module whose text in order differs."""
+        if in_order(before) == in_order(after):
+            raise ValueError("a case of this list must differ in order")
+        return bool(judge(_side(before, {}), _side(after, {}), [])[1])
+    arms.check("cells in another order are no difference", not refused(RTLIL, RTLIL_TURNED))
+    for what, old, new in CHANGES:
+        arms.check(f"cells in another order: {what} is refused", refused(RTLIL, RTLIL_TURNED.replace(old, new, 1)))
+    before, after = (path.read_text() for path in REAL_PAIR)
+    arms.check("the real pair is no difference", not refused(before, after))
+    for what, old, new in REAL_CHANGES:
+        arms.check(f"the real pair: {what} is refused", after.count(old) == 1 and refused(
+            before, after.replace(old, new)))
+    arms.check("two leftover wires, each alone in its statement, are no difference", not refused(
+        *(text.replace("  cell $add", LEFTOVERS + "  cell $add") for text in (RTLIL, RTLIL_TURNED))))
+    two_rings = (1, 2), (2, 1), (3, 4), (4, 3)
+    arms.check("two rings of inverters that became one are refused", refused(
+        _rings(*two_rings), _rings((1, 2), (2, 3), (3, 4), (4, 1))))
+    arms.check("a tie that shares a statement is refused, though the module is equal", refused(
+        _rings(*two_rings), _rings((1, 2), (3, 4), (2, 1), (4, 3))))
+
+
 def _count_arms(arms: Arms) -> None:
     """The touched modules are graded together, against the whole; a report that does not add up is refused."""
     def grade(after: int) -> list[str]:
@@ -502,6 +602,7 @@ def selftest(require_tools: bool = False) -> int:
     """Equal modules pass; every planted change beside a move, count beyond the limit and foreign tool is refused."""
     arms = Arms("compare_cells", require_tools)
     _text_arms(arms)
+    _order_arms(arms)
     _count_arms(arms)
     arms.check("a run that names no sv2v is no evidence", _refused(require_pin, "sv2v", None, "v1", "log"))
     arms.check("another version is no evidence", _refused(require_pin, "sv2v", "v2", "v1", "log"))
