@@ -8159,6 +8159,7 @@ class NxnDatapathHarness {
     static constexpr uint32_t kNvmCaptureValid = 1u << 18;
     static constexpr uint32_t kNvmAttested = 1u << 19;
     static constexpr uint32_t kNvmAckRefused = 1u << 20;
+    static constexpr uint32_t kNvmArmRefused = 1u << 21;
     static constexpr uint32_t kNvmPend = 1u << 22;
 
     //! a REBOOT of the entity (IEEE 1722.1-2021 7.4.43), its payload the
@@ -8176,10 +8177,12 @@ class NxnDatapathHarness {
     }
 
     //! one commit of the window by the firmware: the copy taken under the
-    //! capture's hold, the status before the acknowledgement, the clock its
-    //! write began, and the status after it
+    //! capture's hold, the status between the attestation and the start, the
+    //! status before the acknowledgement, the clock its write began, and the
+    //! status after it
     struct MaprecCommit {
         std::vector<uint8_t> copy;
+        uint32_t attested = 0;
         uint32_t committing = 0;
         long ack_at = -1;
         uint32_t acked = 0;
@@ -8198,6 +8201,7 @@ class NxnDatapathHarness {
         axi_write(kNvmStat, kNvmArm);
         c.copy = nmem;
         axi_write(kNvmStat, kNvmAttest);
+        c.attested = axi_read(kNvmStat);
         axi_write(kNvmStat, kNvmStart);
         for (long k = 0; k < kFlashClocks; k++) step();
         axi_write(kNvmSel, 5);
@@ -8210,11 +8214,12 @@ class NxnDatapathHarness {
         return c;
     }
 
-    //! the capture attested and the record dirty while the flash is written
-    static bool maprec_commit_open(const MaprecCommit& c) {
-        constexpr uint32_t kOpen = kNvmBacked | kNvmDirty | kNvmCommitting | kNvmCaptured | kNvmCaptureValid
-                                   | kNvmAttested;
-        return (c.committing & (kOpen | kNvmAckRefused | kNvmPend)) == kOpen;
+    //! an open, valid and attested capture of dirty work under a live writer,
+    //! nothing pending or refused, and `committing` kNvmCommitting or 0
+    static bool maprec_capture_stands(uint32_t stat, uint32_t committing) {
+        constexpr uint32_t kStands = kNvmBacked | kNvmDirty | kNvmCaptured | kNvmCaptureValid | kNvmAttested;
+        constexpr uint32_t kRead = kStands | kNvmCommitting | kNvmAckRefused | kNvmArmRefused | kNvmPend;
+        return (stat & kRead) == (kStands | committing);
     }
 
     //! the acknowledgement retired the capture with no refusal, and the
@@ -8230,8 +8235,9 @@ class NxnDatapathHarness {
     //! before the expiry, while the record's write is held. The reload waits
     //! through the abandoned write, its err and the back-off to the second
     //! attempt's done, then for the firmware's commit of the window, to the
-    //! accepted acknowledgement and no longer. A reload that left before it
-    //! boots from the old slot, without the edit
+    //! accepted acknowledgement and no longer. A reload that left before it,
+    //! or a flash write of a copy not yet attested, leaves the next boot the
+    //! old slot, without the edit
     void maprec_drain_reboot_section(const MaprecCtx& x) {
         const std::string p = "[DRAIN] a REBOOT during the starved write: ";
         const MapSet in_left = maprec_without(x.in_saved, maprec_aim_mapping());
@@ -8265,11 +8271,16 @@ class NxnDatapathHarness {
             "written but not committed").c_str(),
            static_cast<unsigned long>(at_done.done_at >= 0 && at_done.reboot_at >= 0 && at_done.reboot_left_at < 0
                                       && (stat & (kNvmBacked | kNvmDirty | kNvmPend)) == (kNvmBacked | kNvmDirty)), 1);
+        const bool attested = maprec_capture_stands(commit.attested, 0);
+        const bool committing = maprec_capture_stands(commit.committing, kNvmCommitting);
+        const bool acknowledged = maprec_commit_ended_the_wait(commit, w);
+        ck((p + "the capture attested and the record dirty before the firmware starts the flash write").c_str(),
+           static_cast<unsigned long>(attested), 1);
         ck((p + "the capture attested and the record dirty while the firmware writes the flash").c_str(),
-           static_cast<unsigned long>(maprec_commit_open(commit)), 1);
-        const bool durable = maprec_commit_ended_the_wait(commit, w);
+           static_cast<unsigned long>(committing), 1);
         ck((p + "the reload waited on every clock to the acknowledgement that quotes the capture, which the "
-            "backend accepted").c_str(), static_cast<unsigned long>(durable), 1);
+            "backend accepted").c_str(), static_cast<unsigned long>(acknowledged), 1);
+        const bool durable = attested && committing && acknowledged;
         nmem = durable ? commit.copy : x.area_saved;
         maprec_power_cycle("a REBOOT during the starved write, the next boot", false);
         maprec_grade_both("a REBOOT during the starved write, the next boot", in_left, x.out_saved);

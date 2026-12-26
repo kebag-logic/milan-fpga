@@ -1187,6 +1187,7 @@ the build fails.
 | 122 | drain (backend copy, `KL_nvm_backend.sv`) | the alarm does not revoke nvm_backed | `[DRAIN] a REBOOT after the give-up: the reload waited for nothing: its wait lasted one clock` |
 | 123 | drain (backend copy, `KL_nvm_backend.sv`) | the reboot controller sees no dirty record while a capture holds it | `[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the acknowledgement that quotes the capture, which the backend accepted` |
 | 124 | drain (backend copy, `KL_nvm_backend.sv`) | the alarm revokes nvm_backed only on a heartbeat | `[DRAIN] a REBOOT after the give-up: the alarm alone makes the writer not live, before the next heartbeat, and the record stays pending` |
+| 125 | drain (backend copy, `KL_nvm_backend.sv`) | a running commit attests its capture, the firmware's attestation does not | `[DRAIN] a REBOOT during the starved write: the capture attested and the record dirty before the firmware starts the flash write` |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1539,10 +1540,11 @@ watch of case 19's attempts runs from there.
   writer: a heartbeat and a REBOOT come 100 ms before the expiry. The reload
   waits through the abandoned write, its err and the back-off to the second
   attempt's done, then through the firmware's commit of the window. The
-  firmware's acknowledgement comes more than 64 clocks after its start. Until
-  then the capture is attested and the record dirty. The reload leaves on the
-  acknowledgement that quotes the capture, once the backend has accepted it,
-  and not before. Only then does the next boot get the committed copy, and it
+  firmware's acknowledgement comes more than 64 clocks after its start. The
+  capture must read attested and the record dirty before the start, and still
+  before the acknowledgement. The reload leaves on the acknowledgement that
+  quotes the capture, once the backend has accepted it, and not before. Only
+  when all of that holds does the next boot get the committed copy, and it
   restores the edit.
 - **A REBOOT after the give-up.** The memory never answers and the heartbeats
   go on. The abandoned record stays open, so `nvm_pend` stays 1 until a
@@ -1564,7 +1566,7 @@ wait expired 3,004,000 clocks after it, on the clock the request fell, and
 the alarm rose on the clock after the third failure and stayed up. The REBOOT
 during the starved write began its wait 199,280 clocks before the expiry. The
 second attempt's done came 1,002,290 clocks after the expiry, the
-acknowledgement began 4,085 clocks after that done, and the wait ended 4,088
+acknowledgement began 4,089 clocks after that done, and the wait ended 4,092
 after it, one clock after the capture closed. The REBOOT after the give-up
 waited one clock.
 
@@ -1572,8 +1574,8 @@ On the first form of this leg a processor copy whose port deadline is 100 ms
 failed the name-commit check, with one port err, so that check reads the
 port's own terminals; that copy was a one-off control, not a row.
 
-Rows 109 to 124 of `make dynmap-mutants` run on this leg. Rows 109 to 113 and
-122 to 124 plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114,
+Rows 109 to 125 of `make dynmap-mutants` run on this leg. Rows 109 to 113 and
+122 to 125 plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114,
 115 and 120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to
 119 and 121 in the datapath. Each must fail its `[DRAIN]` check with the
 harness's failing exit:
@@ -1601,13 +1603,15 @@ harness's failing exit:
 - 123: the backend's dirty output without the captured half, so the reload
   leaves as the firmware arms its capture, before the flash holds the edit;
 - 124: the alarm revokes `nvm_backed` only when a heartbeat comes with it, so
-  a REBOOT between the two would wait.
+  a REBOOT between the two would wait;
+- 125: the capture attested by the running commit, so the firmware writes the
+  flash from a copy that nothing has attested yet.
 
 To change the bound, change `T_WSTARVE_MS_P` in `KL_nvm_backend.sv`; the leg
 follows it. To change an arm, edit `maprec_drain_released_section`,
 `maprec_drain_port_section`, `maprec_drain_held_section`,
 `maprec_drain_reboot_section` or `maprec_drain_reboot_given_up_section` in
-`sim_nxn.cpp`, then rerun rows 109 to 124.
+`sim_nxn.cpp`, then rerun rows 109 to 125.
 
 ## The split placement's control path (`obj_split`, #665)
 
