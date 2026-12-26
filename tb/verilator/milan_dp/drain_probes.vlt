@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 // The drain leg's own probes, beside dynmap_probes.vlt: KL_pp_shadow's
 // drain of an abandoned command, the backend's two terminals and the
-// processor port's side of them with its request and grant, the processor port's own op terminals (a
-// DEADLINE is one of its errs), the backend's open vector, and the reboot
-// controller's state. Read only;
-// the dynmap leg does not take this file, so its build is unchanged.
+// processor port's side of them with its request and grant, the processor
+// port's own op terminals (a DEADLINE is one of its errs), the backend's open
+// vector and its capture's open bit, and the reboot controller's state. Read
+// only; the dynmap leg does not take this file, so its build is unchanged.
 `verilator_config
 public_flat_rd -module "KL_pp_shadow" -var "da_drain_r"
 public_flat_rd -module "KL_pp_shadow" -var "nvm_err_w"
@@ -17,4 +17,5 @@ public_flat_rd -module "KL_pp_shadow" -var "pp_dev_gnt_w"
 public_flat_rd -module "KL_pp_nvm_port" -var "nvm_err_o"
 public_flat_rd -module "KL_pp_nvm_port" -var "nvm_done_o"
 public_flat_rd -module "KL_nvm_backend" -var "open_r"
+public_flat_rd -module "KL_nvm_backend" -var "cap_open_r"
 public_flat_rd -module "KL_reboot_ctrl" -var "state_r"

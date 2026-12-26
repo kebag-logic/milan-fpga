@@ -60,14 +60,15 @@ one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
 
-Fourteen more, last, run on the drain leg (#1154), whose fabric clock gives the
-writer's, the processor's and the backend's milliseconds one length. Six
+Sixteen more, last, run on the drain leg (#1154), whose fabric clock gives the
+writer's, the processor's and the backend's milliseconds one length. Eight
 plant in the backend: its starved-write bound (T_WSTARVE_MS_P) removed, so a
 write the map writer abandons before its last byte holds the device face;
 the bound running while the memory owes a beat; the starved write ended with
 done, closing its half record; the err closing the record; the input map
-record's whole-record WRITE leaving it open; and the alarm left out of what
-revokes nvm_backed. Three plant in KL_pp_shadow: a second done, or none, for
+record's whole-record WRITE leaving it open; the alarm left out of what
+revokes nvm_backed, or tied there to a heartbeat; and the dirty output without
+the captured half. Three plant in KL_pp_shadow: a second done, or none, for
 the processor's commands on a name record, and its request withdrawn in a
 drain before its grant. Five plant in the datapath:
 on the write the memory never answers, the alarm a pulse, the wait for a
@@ -600,6 +601,15 @@ DRAIN_ROWS = [
      [("  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | alarm_i;\n",
        "  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w;\n")],
      "[DRAIN] a REBOOT after the give-up: the reload waited for nothing: its wait lasted one clock", "backend"),
+    ("drain", "the reboot controller sees no dirty record while a capture holds it",
+     [("  assign nvm_dirty_o   = dirty_img_w;\n", "  assign nvm_dirty_o   = dirty_live_r;\n")],
+     "[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the acknowledgement "
+     "that quotes the capture, which the backend accepted", "backend"),
+    ("drain", "the alarm revokes nvm_backed only on a heartbeat",
+     [("  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | alarm_i;\n",
+       "  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | (alarm_i & hb_kick_w);\n")],
+     "[DRAIN] a REBOOT after the give-up: the alarm alone makes the writer not live, before the next "
+     "heartbeat, and the record stays pending", "backend"),
 ]
 #: the drain rows come after the seam rows, so every earlier row keeps its number
 MUTATIONS += DRAIN_ROWS

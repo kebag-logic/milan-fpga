@@ -801,9 +801,9 @@ maprec4-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_4x4_F)
 maprec4: maprec4-build
 	$(abspath $(MAPREC4_MDIR))/Vmilan_dp_maprec4
 
-# An EXPLICIT campaign like gsi-mutants, outside the sweep's deadline: 122
+# An EXPLICIT campaign like gsi-mutants, outside the sweep's deadline: 124
 # mutated elaborations, 99 of the dynmap leg (three against a processor copy,
-# PP_DIR), 5 of maprec8, 2 of maprec4, 14 of the drain leg (six against a
+# PP_DIR), 5 of maprec8, 2 of maprec4, 16 of the drain leg (eight against a
 # backend copy, BACKEND_SRC, and three against a shadow copy, SHADOW_SRC) and
 # one each of the two end-to-end legs it names (milan_dp_render's and
 # capture_coherence's datapath leg), each leg with its clean control run.
