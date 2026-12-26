@@ -86,7 +86,10 @@ module KL_map_query #(
     $error("KL_map_query: ADP_DMAP_IN_PAGE_C=%0d is longer than AMAP_OUT_KEYS_C (%0d), which sizes the walk's cursors: the walk of an input page would not end.",
            ADP_DMAP_IN_PAGE_C, AMAP_OUT_KEYS_C);
   end
-  if (AMAP_OUT_KEY_W_C < 1 || (AMAP_OUT_KEYS_C - 1) >> AMAP_OUT_KEY_W_C != 0) begin : gen_guard_key_width
+  //! Yosys, after sv2v, first reads this file with every parameter 0: a module
+  //! without keys is one that no instance has sized yet, and it passes.
+  if (AMAP_OUT_KEYS_C > 0
+      && (AMAP_OUT_KEY_W_C < 1 || (AMAP_OUT_KEYS_C - 1) >> AMAP_OUT_KEY_W_C != 0)) begin : gen_guard_key_width
     $error("KL_map_query: AMAP_OUT_KEY_W_C=%0d bits cannot name each of the %0d capture keys, so an output port would read another key's owner.",
            AMAP_OUT_KEY_W_C, AMAP_OUT_KEYS_C);
   end
