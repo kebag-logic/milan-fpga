@@ -1458,7 +1458,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! #443: packed listener words, declared before the CSR consumer.
   wire [N_STREAMS*32-1:0] render_status_w;
 
-  wire [N_STREAMS*8*13-1:0] cmap_flat_w;   //! GET_AUDIO_MAP OUTPUT walk
+  wire [N_STREAMS*8*13-1:0] cmap_flat_w;   //! the capture map, for the map edits and the stream face
   logic [N_STREAMS*8-1:0] amap_out_owner_v_r;
   logic [N_STREAMS*8*16-1:0] amap_out_owner_r;
   logic [N_STREAMS*8*16-1:0] amap_out_cluster_r;
@@ -2080,6 +2080,20 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the AAF sinks plus the pinned CRF sink at listener_unique_id =
   //! N_STREAMS.
   localparam int ACMP_SINKS_C = ADP_LISTENER_SINK_C;
+  //! ELABORATION GUARDS: every AAF row 0..N_STREAMS-1 is a declared listener
+  //! and a declared talker. N_STREAMS is the larger of the two counts, so an
+  //! entity with fewer of either puts that direction's CRF row at an index
+  //! this module gives to an audio stream. The row counts cannot show it: 3
+  //! listeners and a CRF input make 4 sinks, as 4 listeners without one do,
+  //! and the sources count the same way.
+  if (ADP_STRIN_NFMT_C != N_STREAMS) begin : gen_guard_aaf_sink_rows
+    $error("milan_datapath: the entity definition declares %0d AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=%0d. An entity with fewer listeners than talkers has its CRF input at a row this module gives to an audio stream.",
+           ADP_STRIN_NFMT_C, N_STREAMS);
+  end
+  if (ADP_STROUT_NFMT_C != N_STREAMS) begin : gen_guard_aaf_source_rows
+    $error("milan_datapath: the entity definition declares %0d AAF talkers (ADP_STROUT_NFMT_C) for N_STREAMS=%0d. An entity with fewer talkers than listeners has its CRF output at a row this module gives to an audio stream.",
+           ADP_STROUT_NFMT_C, N_STREAMS);
+  end
   localparam int ACMP_SIDXW_C = $clog2(ACMP_SINKS_C);
   wire [ACMP_SRC_C-1:0]    acmp_talker_active_v, acmp_probe_armed_v;
   wire                     acmp_talker_active, acmp_probe_armed;
@@ -4151,10 +4165,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //  GET_AUDIO_MAP (1722.1-2021 7.4.44, Milan v1.2 5.4.2.26 / 5.3.3.9)
   // ------------------------------------------------------------------------
   //! The processor parses the command, enforces the 7.4.44.1 page rule and
-  //! lays out the response; THIS file says what a dynamic mapping IS,
-  //! because the live state is the render crossbar's map RAM - the same
-  //! flops CHMAP_LOOP 0x914 reads back, so the wire answer and the CSR
-  //! readback are two independent readers of one store.
+  //! lays out the response; u_map_query below answers it from the stores this
+  //! file keeps, and THIS file says what a dynamic mapping IS. The input map
+  //! is amap_in_store_r. The render crossbar's map RAM, which CHMAP_LOOP
+  //! 0x914 reads back, is a physical projection of it and not the model.
   //!
   //! THE INDEX LAW IS 0x001C's: the dynamic map is keyed by the GLOBAL
   //! cluster index = the addressed port's base_cluster + the record's
@@ -4261,7 +4275,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .pp_amap_data_w       (pp_amap_data_w),
       .pp_amap_wait_w       (pp_amap_wait_w),
       .amap_in_store_r      (amap_in_store_r),
-      .cmap_flat_w          (cmap_flat_w),
       .amap_out_owner_v_r   (amap_out_owner_v_r),
       .amap_out_owner_r     (amap_out_owner_r),
       .amap_out_cluster_r   (amap_out_cluster_r),
@@ -9329,8 +9342,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .ctr_change_i      (pp_ctr_evt_valid_w),
       .ctr_change_desc_type_i (pp_ctr_evt_type_w),
       .ctr_change_desc_index_i(pp_ctr_evt_index_w),
-      //! GET_AUDIO_MAP: the processor asks, this file answers from the
-      //! render map RAM (see the 7.4.44 answer block above)
+      //! GET_AUDIO_MAP: the processor asks, u_map_query answers from the
+      //! protocol map stores (see the 7.4.44 banner above)
       .amap_req_o        (pp_amap_req_w),
       .amap_desc_type_o  (pp_amap_desc_type_w),
       .amap_desc_index_o (pp_amap_desc_index_w),
@@ -9371,7 +9384,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .amap_unflushed_i  (|amr_dirty_r),
       .amap_alarm_i      (amr_alarm_r),
       //! the Milan-info face: GET_STREAM_INFO / GET_AVB_INFO / GET_AS_PATH
-      //! answered from the gsi_answer block above
+      //! answered by u_stream_query above
       .gsi_req_o         (pp_gsi_req_w),
       .gsi_kind_o        (pp_gsi_kind_w),
       .gsi_desc_type_o   (pp_gsi_desc_type_w),

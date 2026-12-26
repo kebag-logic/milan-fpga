@@ -26,18 +26,14 @@
 // the answer and the serve flag. The stores the walk reads stay in the
 // datapath, which writes them: the input map (amap_in_store_r) and, per
 // capture key, the owner port and cluster (amap_out_owner_v_r,
-// amap_out_owner_r, amap_out_cluster_r). The walk also registers each key's
-// source word (cmap_flat_w, KL_chan_map_capture's), which no answer reads.
+// amap_out_owner_r, amap_out_cluster_r).
 //
 // The parameters are the top's numbers and the ports the top's nets, each
 // under the top's name, so the moved text reads unchanged. The AMAP_ numbers
 // are the ports and keys of each direction, the DESC_ constants their
 // descriptor types, and the ADP_ numbers the shape header's geometry. None
 // has a default, so an instance must name every one. The map edits
-// (ADD/REMOVE_AUDIO_MAPPINGS) stay in the datapath. The comments below the
-// guards are the datapath's words, moved with the code: "above" and "the
-// banner" mean milan_datapath, "the counters face" KL_counter_query, and
-// their clock counts an older walk (Latency, here, is right). The page is
+// (ADD/REMOVE_AUDIO_MAPPINGS) stay in the datapath. The page is
 // doc/KL_map_query.md.
 module KL_map_query #(
   parameter int          AMAP_IN_PORTS_C,
@@ -69,8 +65,6 @@ module KL_map_query #(
   output wire                           pp_amap_wait_w,
   //! the input map: one {en, src, stream, channel} byte per cluster key
   input  wire [AMAP_IN_KEYS_C*8-1:0]    amap_in_store_r,
-  //! the capture map: one source word per output stream channel
-  input  wire [AMAP_OUT_KEYS_C*13-1:0]  cmap_flat_w,
   //! the port and cluster that own each capture entry, and its valid bit
   input  wire [AMAP_OUT_KEYS_C-1:0]     amap_out_owner_v_r,
   input  wire [AMAP_OUT_KEYS_C*16-1:0]  amap_out_owner_r,
@@ -78,10 +72,10 @@ module KL_map_query #(
   //! the map restore holds the maps, and so every answer
   input  wire                           amr_rs_hold_r
 );
-  //! ELABORATION GUARDS, before the moved text. The walk's cursors are sized
-  //! from the capture keys, and an input page walks them too: a longer page
-  //! would wrap them, and the wait of an input request would never end. A key
-  //! width that cannot count the keys would read another key's owner bit.
+  //! ELABORATION GUARDS. The walk's cursors are sized from the capture keys,
+  //! and an input page walks them too: a longer page would wrap them, and the
+  //! wait of an input request would never end. A key width that cannot count
+  //! the keys would read another key's owner bit.
   if (ADP_DMAP_IN_PAGE_C > AMAP_OUT_KEYS_C) begin : gen_guard_page_walk
     $error("KL_map_query: ADP_DMAP_IN_PAGE_C=%0d is longer than AMAP_OUT_KEYS_C (%0d), which sizes the walk's cursors: the walk of an input page would not end.",
            ADP_DMAP_IN_PAGE_C, AMAP_OUT_KEYS_C);
@@ -95,15 +89,16 @@ module KL_map_query #(
   end
 
   localparam int AMAP_PAGE_C     = ADP_DMAP_IN_PAGE_C;
-  //! WHICH OBJECT WE ARE ALLOWED TO ANSWER FOR - the counters-face rule
+  //! WHICH OBJECT WE ARE ALLOWED TO ANSWER FOR - KL_counter_query's rule
   //! restated: a port or page this fabric has no context for answers an
   //! EMPTY page (number_of_mappings 0, zero records), never another
   //! object's data. number_of_maps 0 for an unknown port is what lets the
   //! processor agree with its descriptor store instead of this guard.
-  //! REGISTERED ANSWER SERVER - same cut as the counters face above (the
+  //! REGISTERED ANSWER SERVER - same cut as KL_counter_query's (the
   //! v48 -1.7 ns cone): selectors register in, the page walks below compute
-  //! from the registered copy, the answer lands in a register, wait holds
-  //! two cycles per beat under the face's own HOLD contract.
+  //! from the registered copy, the answer lands in a register, and wait
+  //! holds each beat until it is there (the header's Latency) under the
+  //! face's own HOLD contract.
   logic [15:0] amapq_type_r, amapq_index_r, amapq_map_r;
   logic  [1:0] amapq_sel_r;
   logic  [7:0] amapq_rec_r;
@@ -119,14 +114,14 @@ module KL_map_query #(
   //! worst path at WNS -1.3 all by themselves; registering the selectors
   //! in front changed nothing about the scan's own depth). One slot per
   //! cycle under the face's hold: per-cycle logic is ONE indexed read plus
-  //! an increment, and a beat costs ten cycles against ms-scale commands.
+  //! an increment, and a beat costs the slots walked plus four clocks (68
+  //! for an output port of the 8x8 shape) against ms-scale commands.
   localparam int AMAP_WALK_W_C = (AMAP_OUT_KEYS_C <= 2)
                                 ? 1 : $clog2(AMAP_OUT_KEYS_C + 1);
   logic [AMAP_WALK_W_C-1:0] amap_walk_j_r;  //! stage-A slot cursor
   logic [AMAP_WALK_W_C-1:0] amap_walk_jq_r; //! stage-B cursor (one behind)
   logic        amap_stageb_v_r;    //! stage B holds a valid entry
   logic [7:0]  amap_in_ent_q_r;    //! stage-A registered render-map entry
-  logic [12:0] amap_out_ent_q_r;   //! stage-A registered capture-map entry
   logic        amap_out_owner_v_q_r;
   logic [15:0] amap_out_owner_q_r;
   logic [15:0] amap_out_cluster_q_r;
@@ -138,11 +133,10 @@ module KL_map_query #(
   //! amap_answer_srv pipeline, its first reader (#193); driven by
   //! amap_page_slot below.
   logic [7:0] amap_in_ent_w;
-  //! amap_out_ent_w/amap_out_owner_v_w/amap_out_owner_w/amap_out_cluster_w:
+  //! amap_out_owner_v_w/amap_out_owner_w/amap_out_cluster_w:
   //! the stage-A capture-map entry terms, declared ahead of
   //! amap_answer_srv, their first reader (#193); driven by amap_out_slot
   //! below.
-  logic [12:0] amap_out_ent_w;
   logic        amap_out_owner_v_w;
   logic [15:0] amap_out_owner_w;
   logic [15:0] amap_out_cluster_w;
@@ -160,7 +154,7 @@ module KL_map_query #(
       amapq_type_r <= 16'd0; amapq_index_r <= 16'd0; amapq_map_r <= 16'd0;
       amapq_sel_r  <= 2'd0;  amapq_rec_r   <= 8'd0;
       amap_walk_j_r <= '0; amap_walk_jq_r <= '0; amap_done_r <= 1'b0;
-      amap_stageb_v_r <= 1'b0; amap_in_ent_q_r <= 8'd0; amap_out_ent_q_r <= 13'd0;
+      amap_stageb_v_r <= 1'b0; amap_in_ent_q_r <= 8'd0;
       amap_out_owner_v_q_r <= 1'b0; amap_out_owner_q_r <= 16'd0;
       amap_out_cluster_q_r <= 16'd0;
       amap_seen_r <= 8'd0; amap_cnt_r <= 16'd0; amap_rec_r2 <= 64'd0;
@@ -186,9 +180,8 @@ module KL_map_query #(
         //! compares and record formatting - was still 0.7 ns over). Stage A
         //! registers the RAW entry for slot j; stage B, one cycle behind on
         //! j_q, formats and accumulates from the registered entry. The walk
-        //! grows to nine cycles; the per-cycle depth halves.
+        //! grows by one clock; the per-cycle depth halves.
         amap_in_ent_q_r  <= amap_in_ent_w;
-        amap_out_ent_q_r <= amap_out_ent_w;
         amap_out_owner_v_q_r <= amap_out_owner_v_w;
         amap_out_owner_q_r <= amap_out_owner_w;
         amap_out_cluster_q_r <= amap_out_cluster_w;
@@ -267,7 +260,8 @@ module KL_map_query #(
   end : amap_page_slot
 
   //! stage B: hit + record formatting from the REGISTERED entry and the
-  //! stage-B cursor. en && !src: an AVB listener mapping (the banner above)
+  //! stage-B cursor. en && !src: an AVB listener mapping (milan_datapath's
+  //! GET_AUDIO_MAP banner says what each field of an entry means)
   logic        amap_in_hit_w;
   logic [63:0] amap_in_rec_w;
   always_comb begin : amap_page_fmt
@@ -313,11 +307,12 @@ module KL_map_query #(
   end : amap_answer
   //! ---- the OUTPUT half of the same answer (Milan 5.4.2.26's second
   //! sentence: "for each Stream Port Output of the currently set
-  //! Configuration"). The capture-side RAM is STREAM-channel indexed while
-  //! the command names a port-relative cluster. The generated CSRC table is
-  //! the exact bridge between those coordinate systems and is emitted from
-  //! the same role pools as the descriptor image. Output mappings need one
-  //! fixed subset because a Stream Output has at most eight audio channels.
+  //! Configuration"). The command names a port and its records name a
+  //! port-relative cluster, while the capture map is indexed by stream
+  //! channel. The owner stores hold both for each stream channel: whether a
+  //! mapping exists, the port that owns it and its cluster. Output mappings
+  //! need one fixed subset because a Stream Output has at most eight audio
+  //! channels.
   //! (amap_spo_w is declared above amap_answer_srv, its first reader, #193)
   assign amap_spo_w = (amapq_type_r == DESC_STREAM_PORT_OUT_C)
                    && (32'(amapq_index_r) < AMAP_OUT_PORTS_C)
@@ -325,19 +320,15 @@ module KL_map_query #(
                    && ADP_DMAP_OUT_MASK_C[amapq_index_r[5:0]];
   //! (amap_opage_ok_w is declared above amap_answer, its first reader, #193)
 
-  //! page walk over the port's 8 stream channels: a record exists where the
-  //! entry is enabled, its source resolves to a cluster, and that cluster
-  //! falls inside the queried page - 7.4.44.2.1 read back off live routing
+  //! walk over every stream channel, AMAP_OUT_KEYS_C of them: a record exists
+  //! where the channel has an owner, the owner is the queried port, and the
+  //! owner's cluster is one the port has (7.4.44.2.1)
   //! per-slot terms of the OUTPUT walk, same sequential form
-  //! stage A, output side: the 13-bit indexed read only
-  //! (amap_out_ent_w, amap_out_owner_v_w, amap_out_owner_w and
+  //! stage A, output side: the indexed reads only
+  //! (amap_out_owner_v_w, amap_out_owner_w and
   //! amap_out_cluster_w are declared above amap_answer_srv, their first
   //! reader, #193)
   always_comb begin : amap_out_slot
-    amap_out_ent_w = (amap_opage_ok_w
-             && (32'(amap_walk_j_r) < AMAP_OUT_KEYS_C))
-            ? cmap_flat_w[32'(amap_walk_j_r) * 13 +: 13]
-            : 13'd0;
     amap_out_owner_v_w = (amap_opage_ok_w
                            && (32'(amap_walk_j_r) < AMAP_OUT_KEYS_C))
                           ? amap_out_owner_v_r[
@@ -352,7 +343,7 @@ module KL_map_query #(
                          : 16'd0;
   end : amap_out_slot
 
-  //! stage B, output side: resolver + page range + record, off the
+  //! stage B, output side: owner, cluster bound and record, off the
   //! registered entry and the stage-B cursor
   logic        amap_out_hit_w;
   logic [63:0] amap_out_rec_w;
@@ -385,7 +376,7 @@ module KL_map_query #(
 
   //! HOLD, not a ready - combinational flops again, never held
   assign pp_amap_data_w = amap_data_r;
-  //! live-match: see the counters face. While the #637 map restore holds
+  //! live-match: see KL_counter_query. While the #637 map restore holds
   //! the maps a GET waits (the processor's 07 §5.1: held on the face's
   //! wait within the AECP watchdog), so it never reads a half-restored port.
   assign pp_amap_wait_w = pp_amap_req_w

@@ -19,6 +19,7 @@ The method replaces the one of #1122, and the text layer and the comment proof o
   - [The reader](#the-reader) -- The one sv-elab option line every netlist comes from, and why each option is there.
   - [The inputs](#the-inputs) -- Which files a proof reads, and which ones it refuses.
   - [Identity: what stays a black box](#identity-what-stays-a-black-box) -- How an untouched instance is shown to be unchanged, and what happens when it is not.
+  - [A child inside a generate block](#a-child-inside-a-generate-block) -- The path that names it, and the rows the caller must name because their shape builds no child.
   - [The netlist checks](#the-netlist-checks) -- The cells the solver would skip or misread, and the lines that refuse them.
   - [Both directions](#both-directions) -- Why every proof runs twice, with the sides swapped.
   - [The name map](#the-name-map) -- The file that pairs each moved register with its old name, and how a row is checked.
@@ -113,7 +114,26 @@ Yosys therefore writes an instance that differs in bytes once more, on both side
 An instance that matches neither way is flattened and compared.
 The report names each instance that did not match byte for byte: `the same after renaming its internal names`, `flattened, its netlist changed`, `flattened, its internal names cannot be told apart` (not compared), or `no longer in the top` (one that moved into the child). `identity.lst` in each side's directory has a line for every one.
 A move may add exactly one instance to the top, the child; a change that keeps the design adds none. Any other new instance in the top is refused, even one with no output.
-An instance inside a generate block of the top has a name the tool does not hand Yosys, and is refused.
+An instance inside a generate loop of the top has an index in its name, which the tool does not hand Yosys, and is refused.
+
+### A child inside a generate block
+
+A move may take logic out of a named generate block and leave the child there.
+`--instance` is then the path of names to it, such as `g_block.u_child`, and the map's second column starts with that path.
+The path must name the one instance the head adds; a path with an index is refused.
+
+A shape whose generate condition leaves that block out builds no child.
+The tool never decides that this is right: the caller names each such row, with `--no-child-in ROW` for the shape table or `--expect-child no` for one row.
+
+| Row | The child is there | The child is missing |
+|---|---|---|
+| not named | proven as a move | refused |
+| named | refused | proven as a kept design |
+
+A kept design has no child, so the map has nothing to rename and no mutant can be judged.
+What the top builds instead of the child must still be the base's circuit, and the same instances.
+The control runs with the first row that has the child, and at least one row must have it.
+Each row's result says which proof it was: `a move, ... in the top` or `a kept design, no ... in this shape, as the caller states`.
 
 ### The netlist checks
 
@@ -159,7 +179,7 @@ A free-name assertion and `rename` follow; for a memory, `MEMID` is set to the n
 `scripts/move_proof.shapes` holds one row per shape: a name, the header (`-` for the record's own), the solver's timeout in seconds, and the top parameters.
 The rows are the gate's own record in both placements, and every `configs/*.yaml` in both placements, with the parameters `endstation_builder.datapath_params()` states.
 `scripts/move_proof_shapes.sh` checks every row first, then runs one proof per row and stops at the first that is not proven.
-The 8x8 rows are last. A move's control runs with the first row.
+The 8x8 rows are last. A move's control runs with the first row that has the child.
 Only `ALL ROWS PROVEN: 12 of 12` over the default table is the verdict of a change.
 A refused, timed-out or unelaborated row makes the change not proven.
 
@@ -206,6 +226,12 @@ nice -n 10 scripts/move_proof_shapes.sh --base ../base --head . --top milan_data
   --work ../proof-runs
 ```
 
+For a child inside a generate block, give its path and name every row whose shape leaves the block out:
+
+```text
+  --instance g_block.u_child ... --no-child-in gate-split --no-child-in arty_current-split
+```
+
 For a change that keeps the design, leave out the child, the instance, the map and the mutant.
 One row of a comment change in `milan_datapath`:
 
@@ -239,6 +265,7 @@ scripts/move_proof_selftest.sh
 | Images | `generate_roms` and the bindings in `syn/yosys/run.sh`, which `--roms` writes | both the gate and the proof |
 | The text rule | `VENDOR_STRINGS` in `scripts/move_proof/sides.sh` | next run |
 | How internal names are labelled, and what is never renamed | `scripts/move_proof/canonical_names.py`; `canonical_arms` in the self-test holds each rule | next run |
+| Which rows hold the child, and the path's grammar | `check_expect_child`, `check_new_instances` and `INSTANCE_RE` in `scripts/move_proof.sh`; `check_childless` in `scripts/move_proof_shapes.sh` | next run |
 | The map grammar, the lint codes | `MAP_NAME_RE` and `LINT_CODES_RE` in `scripts/move_proof.sh` | next run |
 | A fixture case | `scripts/proof_fixtures/move_cases_*.py`, then `make_move_fixtures.py`, as [the fixture table](../../scripts/proof_fixtures/move/README.md) says | next self-test |
 | This page's commands | the `sh` blocks above; `scripts/move_proof_selftest.sh --docs` runs each as written | next docs run |
@@ -270,20 +297,20 @@ The inputs are the committed files on each side's input list, the only ones sv-e
 
 ### The self-test
 
-`scripts/move_proof_selftest.sh` runs 246 arms in about 12 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
+`scripts/move_proof_selftest.sh` runs 273 arms in about 13 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
 `--heavy` adds 6 arms of the P1 move, undone in this checkout for the base and as it stands for the head, about 25 minutes more.
 `--docs` runs only the `sh` blocks of this page, as written, on P1: it builds the plugin, runs every row and the self-test, about three hours.
 
 | Arms | What they show |
 |---|---|
 | 1 regeneration arm | The committed fixtures are byte for byte, type for type and mode for mode what `make_move_fixtures.py` writes. None holds a symbolic link: the self-test copies the fixture gate into each checkout |
-| 120 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven, two of them with an untouched instance the reader numbers in another order. One correct move is refused, for two equal assertions no name tells apart. The reviewers' cases are imported byte for byte |
+| 134 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven, two of them with an untouched instance the reader numbers in another order. One correct move is refused, for two equal assertions no name tells apart. The reviewers' cases are imported byte for byte |
 | 1 claim arm | The verdict prints the claim line this page quotes |
 | 8 planted-netlist arms | Each assertion line of `checks.ys` and `preconditions.ys` refuses its planted netlist, and passes it once removed; every assertion line has one |
 | 36 canonical-name arms | One netlist of the reader's against a renumbered copy. Alone, it is the same. With two internal wires exchanged or merged, two instances' connections exchanged, a constant, a ROM word, a parameter, an attribute, a declared name, the bits of a port or two memories' sizes changed as well, it differs. Double quotes in declared names change none of this. Two cells nothing tells apart are tied; an unknown line, a string that does not end, a tab, two spaces before a word, an internal name on a port, a parameter or an attribute, and a name with the script's own prefix are errors. With the tie rule, the memory rule, the rule on quoted names, or the one-for-one rule and its check removed, each counterexample gets through. The check alone stops one name for all, a use left as it was, and an item left out |
 | 13 planted tool faults | No plugin, another sv-elab or slang, another Yosys, no Yosys or Verilator, a workflow with two pins, a killed solver or verdict, a timeout, a solver that ignores TERM, a failed control run, a fresh work directory |
-| 36 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses one of its two fixtures; without the outside-file rule, sv-elab does not find the file |
-| 16 driver arms | Table rules, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
+| 39 tool mutants | Each netlist check, solver option, identity rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses one of its two fixtures; without the outside-file rule, sv-elab does not find the file |
+| 26 driver arms | Table rules, a table with a row without the child named, not named, wrongly named, every row named and a row the table lacks, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
 | 15 comment cases | The reviewers' comment cases, each a change in a file under `tb/` that no row reads, each refused for that reason |
 | 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs or an empty map not proven; an inverted input of an untouched instance not proven, while its two neighbours, which only renumber, stay black boxes |
 

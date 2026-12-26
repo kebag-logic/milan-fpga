@@ -7,11 +7,14 @@
 # table's order. docs/testing/MOVE_PROOF.md.
 #
 #   scripts/move_proof_shapes.sh --base ROOT --head ROOT --top MODULE [--child MODULE --instance NAME \
-#       --map FILE --mutant FILE] [--work DIRECTORY] [--table FILE] [--gate PATH]
+#       --map FILE --mutant FILE [--no-child-in ROW]...] [--work DIRECTORY] [--table FILE] [--gate PATH]
 #   scripts/move_proof_shapes.sh --list-rows [--table FILE]
 #
-# A move's control (--mutant) runs with the first row: what it shows, that the solver refuses a
-# one-line fault in this child, does not depend on the shape. The run stops at the first row that is
+# --no-child-in names a row whose generate condition leaves the child out; name each one. Such a row proves
+# that the top kept its circuit without the child, and it is refused when the child is there. In every other
+# row the child must be there. The result says for each row which of the two proofs it was.
+# A move's control (--mutant) runs with the first row that has the child: what it shows, that the solver
+# refuses a one-line fault in this child, does not depend on the shape. The run stops at the first row that is
 # not proven, so a 1x1 failure costs no 8x8 run. Only `ALL ROWS PROVEN` with the default table is the
 # verdict of a pull request; --table exists for the self-test. --list-rows prints the rows as the run
 # reads them, one per line, and runs nothing.
@@ -33,9 +36,10 @@ refuse() {  # <message>
   exit 2
 }
 
-parse_args() {  # every option goes on to move_proof.sh except --table, --mutant and --list-rows
+parse_args() {  # every option goes on to move_proof.sh except --table, --mutant, --no-child-in and --list-rows
   PASS_ON=()
   MUTANT=""
+  declare -gA CHILDLESS=()
   LIST_ONLY=0
   while [ "$#" -gt 0 ]; do
     if [ "$1" = --list-rows ]; then LIST_ONLY=1; shift; continue; fi
@@ -43,6 +47,8 @@ parse_args() {  # every option goes on to move_proof.sh except --table, --mutant
     case "$1" in
       --table) TABLE="$2" ;;
       --mutant) MUTANT="$2" ;;
+      --no-child-in) CHILDLESS["$2"]=1 ;;
+      --expect-child) refuse "name the rows without the child with --no-child-in" ;;
       --param|--header|--timeout) refuse "$1 comes from the shape table, not the command line" ;;
       *) PASS_ON+=("$1" "$2") ;;
     esac
@@ -52,6 +58,17 @@ parse_args() {  # every option goes on to move_proof.sh except --table, --mutant
   if [ "$LIST_ONLY" = 0 ] && [[ " ${PASS_ON[*]} " == *" --child "* ]] && [ -z "$MUTANT" ]; then
     refuse "a move's verdict needs the author's control, --mutant FILE"
   fi
+}
+
+# Every row named by --no-child-in is one of the table, and at least one row has the child: a run in which
+# none has it would prove nothing of the child.
+check_childless() {
+  local row names=" "
+  for row in "${ROWS[@]}"; do names+="${row%% *} "; done
+  for row in "${!CHILDLESS[@]}"; do
+    [[ $names == *" $row "* ]] || refuse "--no-child-in $row: the table has no such row"
+  done
+  [ "${#CHILDLESS[@]}" -lt "${#ROWS[@]}" ] || refuse "--no-child-in names every row, so no row would prove the child"
 }
 
 read_table() {  # ROWS: every row of the table, each checked; a last line without a newline is a row too
@@ -73,13 +90,19 @@ read_table() {  # ROWS: every row of the table, each checked; a last line withou
   [ "${#ROWS[@]}" -gt 0 ] || refuse "the shape table has no row"
 }
 
-run_row() {  # <row number> <name> <header or -> <timeout> [parameters...]: one proof; status in ROW_STATUS
+# One proof; its status goes to ROW_STATUS. CONTROL holds the mutant until a row with the child has taken it.
+run_row() {  # <row number> <name> <header or -> <timeout> [parameters...]
   local number="$1" name="$2" header="$3" timeout="$4" args=() param
   shift 4
   for param in "$@"; do args+=(--param "$param"); done
   # "-": the record's own header, as the gate builds it; the record is never rewritten.
   if [ "$header" != - ]; then args+=(--header "$header"); fi
-  if [ "$number" = 1 ] && [ -n "$MUTANT" ]; then args+=(--mutant "$MUTANT"); fi
+  if [ -n "${CHILDLESS[$name]:-}" ]; then
+    args+=(--expect-child no)
+  elif [ -n "$CONTROL" ]; then
+    args+=(--mutant "$CONTROL")
+    CONTROL=""
+  fi
   echo "== row $number, $name"
   ROW_STATUS=0
   "$HERE/move_proof.sh" "${PASS_ON[@]}" --timeout "$timeout" "${args[@]}" | tee "$ROW_LOG" || ROW_STATUS=$?
@@ -89,28 +112,35 @@ solve_seconds() {  # the seconds each direction's solver ran in the last row, as
   sed -n 's/^solve: \([a-z]*\): the solver ran \([0-9]*\) s .*/\1 \2 s/p' "$ROW_LOG" | tr '\n' ' '
 }
 
+row_kind() {  # the kind of proof the last row was, as move_proof.sh prints it once the row is proven
+  sed -n 's/^kind: //p' "$ROW_LOG"
+}
+
 main() {
   local row number=0 fields=() results=()
   parse_args "$@"
   read_table
+  check_childless
   if [ "$LIST_ONLY" = 1 ]; then
     printf '%s\n' "${ROWS[@]}"
     exit 0
   fi
+  CONTROL="$MUTANT"
   ROW_LOG="$(mktemp)"
   trap 'rm -f "$ROW_LOG"' EXIT
   for row in "${ROWS[@]}"; do
     read -r -a fields <<< "$row"
     number=$((number + 1))
     run_row "$number" "${fields[@]}"
-    results+=("$(printf '%-24s exit %s  solve %s(limit %s s)' "${fields[0]}" "$ROW_STATUS" "$(solve_seconds)" \
-      "${fields[2]}")")
+    results+=("$(printf '%-24s exit %s  solve %s(limit %s s)  %s' "${fields[0]}" "$ROW_STATUS" "$(solve_seconds)" \
+      "${fields[2]}" "$(row_kind)")")
     [ "$ROW_STATUS" = 0 ] || break
   done
   echo "== shapes of $TABLE"
   printf '  %s\n' "${results[@]}"
   if [ "$ROW_STATUS" = 0 ]; then
-    echo "ALL ROWS PROVEN: $number of ${#ROWS[@]}"
+    echo "ALL ROWS PROVEN: $number of ${#ROWS[@]}$([ "${#CHILDLESS[@]}" = 0 ] \
+      || echo ", ${#CHILDLESS[@]} of them without the child, as named")"
   fi
   exit "$ROW_STATUS"
 }
