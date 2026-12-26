@@ -43,9 +43,10 @@ with the guard off. The counted frames it destroyed never end, and the eth side 
 after it is evidence. From its end the gate is closed for the lower classes, with `to_evt_o` raised once and `stuck_o`
 high, until the next `forget_i`: any episode with the guard on (`LINK_CTRL[2]` = 0, then `LINK_CTRL[1]`).
 
-**A frame lost without a reset.** The MAC's loopback diverts frames, and the gate cannot tell whose end it sees. After
-a lower frame is lost, the next end of any class opens the gate. Each lost frame leaves the count one high, so every
-later lower frame holds the gate that many ends beyond its own, until a guard-on reset.
+**A frame lost without a reset.** The MAC's loopback diverts frames, and the gate cannot tell whose end it sees. A lost
+lower frame's gate opens on a later end of any class: the next one if the gate counts nothing ahead of that frame,
+otherwise one end later for each frame it counts ahead. Each lost frame leaves the count one high, so every later lower
+frame holds the gate that many ends beyond its own, until a guard-on reset.
 
 **The timer never opens the gate.** A lower frame normally leaves in less than `TO_CYC_P` clocks: all the line time the
 MAC can owe ahead of it plus its own, at the slowest rate the MAC runs. After `TO_CYC_P` closed clocks without its
@@ -55,7 +56,8 @@ So the timer reports that gPTP and control have stopped, never stops class A, an
 the MAC.
 
 **The counts saturate.** An end with nothing counted, such as a late one after a forget, never wraps them.
-`CNT_MAX_P` is above the frames the MAC can hold, so the top is never reached.
+`CNT_MAX_P` is above the frames the MAC can hold, so while no frame is lost the top is never reached. Repeated losses
+can bring the count there, even with an empty MAC; it then stays at the top until ends or a guard-on reset lower it.
 
 **It never cuts a frame.** [`adp_tx_arbiter`](../../ieee17221/adp/doc/adp_tx_arbiter.md) applies `open_o` to a first
 beat only, in its unlocked grant (`lo_open_i`).

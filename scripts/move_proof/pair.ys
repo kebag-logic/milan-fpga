@@ -1,7 +1,9 @@
 # The pairing stage of scripts/move_proof.sh: pair the base (gold) and the head (gate) parent.
 # Yosys pairs an untouched instance only on the same name, the same derived type and the same ports.
 # equiv_make marks a cell it cannot pair by a suffix on its name, _gold or _gate. A cell whose own name ends
-# so gets an attribute first: paired, it keeps its name; unpaired, it ends with two suffixes.
+# so gets an attribute first: paired, it keeps its name; unpaired, it ends with two suffixes. The attribute is
+# cleared on every cell before that, for one the sources set would exempt its cell from the check.
+setattr -unset own_suffix gold/c:* gate/c:*
 setattr -set own_suffix 1 gold/c:*_gold gold/c:*_gate gate/c:*_gold gate/c:*_gate
 equiv_make gold gate equiv
 hierarchy -check -top equiv

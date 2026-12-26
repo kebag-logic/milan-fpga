@@ -12,13 +12,15 @@
 //
 // Clock and reset: clk_i; rst_n, synchronous, active low.
 // Latency: the grant is combinational, with no bubble at the start of a frame.
-// Only the granted source sees m_tready.
+// Only the granted source sees m_tready; under DRAIN_ABORT_P a source whose
+// frame was closed here sees ready to its own tlast, and its beats are dropped.
 //
-// THE LOCK IS SUPERVISED. A granted source silent mid-frame for 2^TO_LOG2_P
-// clocks would hold every source behind this mux for ever. The arbiter then
-// closes the frame with one injected zero-data tlast beat, releases the lock
-// and pulses abort_evt_o. HONEST BOUND: the MAC puts a valid CRC on the
-// truncated frame, so one malformed frame leaves per abort.
+// THE LOCK IS SUPERVISED. A granted source silent mid-frame would hold every
+// source behind this mux for ever. After 2^TO_LOG2_P such clocks, the next
+// one pulses abort_evt_o and starts one injected zero-data tlast beat; the
+// lock is released when that beat is accepted. HONEST BOUND: in normal
+// transmit the MAC puts a valid CRC on the truncated frame, so one malformed
+// frame leaves per abort; under recovery the close can be discarded.
 // The same time with a beat presented and refused is a stall below this mux:
 // it pulses stall_evt_o and releases nothing.
 // Under recovery_i only the abort is timed.

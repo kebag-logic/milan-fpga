@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Compare the Yosys cells of a move with its parent's: touched modules by count, the others before gates are mapped.
 
-Why this exists. A move never gives the parent's exact cell count. Yosys does
-not share logic across a module boundary, so the new boundary costs a few
+Why this exists. A move can change the parent's exact cell count. Yosys does
+not share logic across a module boundary, so the new boundary may cost a few
 cells. And its gate mapping gives one netlist another count when something
 else stands beside it: with KL_map_records the total grew by 1,855 cells, and
 1,547 of them were in three modules that move did not touch. A limit on the
@@ -14,15 +14,18 @@ How it works. In each checkout, syn/yosys/run.sh synthesises milan_datapath
 fresh, and Yosys writes the design out just before it maps gates. Then:
 
   untouched modules  every module not named by --moved must be the same text on
-                     both sides before gates are mapped. Only Yosys's running
-                     numbers and the source places in its names are renamed,
-                     each one in the order it appears, so two names never
-                     become one;
+                     both sides before gates are mapped, and be used as many
+                     times. Only the running numbers and the source places in
+                     Yosys's own names are renamed, each one in the order it
+                     appears, so two names never become one. Declared names,
+                     ports, parameters, attributes and strings stay as they are;
   touched modules    their cells after mapping, all instances together, may
                      differ by at most 0.1 % of the parent's whole count;
   tools              both sides must have used the sv2v and the Yosys that
                      .github/workflows/rtl-fast.yml pins. run.sh puts
-                     ~/.local/bin first in PATH, so another sv2v is easily used.
+                     ~/.local/bin first in PATH, so another sv2v is easily used;
+  files              the design before mapping must hold every module of the
+                     statistics, so a cut file is no evidence.
 
 The whole count, the flip-flops and the untouched modules that were mapped
 another way are printed, not judged. The gates of the FPGA build decide
@@ -40,6 +43,8 @@ Both sides run at once, for about 15 minutes and 3 GB each. Exit 0 = passed;
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -49,6 +54,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -60,9 +66,17 @@ TOP = "milan_datapath"
 LIMIT = 0.001
 #: run.sh's synthesis in two parts, with the design written out between them; run.sh appends `-top <top>`.
 SYNTH = f"synth -run begin:fine -top {TOP}; write_rtlil {{il}}; synth -run fine:"
-#: The two things in a name that differ between equal modules: a source place, and a running number. The hash in
-#: `$paramod$<hash>` is neither: it stands for the parameters, and it may start with digits.
-RUNNING = re.compile(r"(?<=\$)(?P<place>/[^\s$:]+:[\d.\-]+)|(?<!\$paramod)\$(?P<number>\d+)(?![0-9A-Za-z])")
+#: A name in a line of RTLIL: `\\` starts a declared one, `$` one of Yosys's own.
+NAME = re.compile(r"[\\$]\S+")
+#: The two things in a name of Yosys's own that differ between equal modules: a source place and a running number.
+RUNNING = re.compile(r"(?<=\$)(?P<place>/[^\s$:]+:[\d.\-]+)|\$(?P<number>\d+)(?![0-9A-Za-z])")
+#: The same two where Yosys gives a function's locals a name for each call: `\\f$func$<place>$<number>.x`.
+CALL = re.compile(r"(?<=\$func\$)(?P<place>/[^\s$:]+:[\d.\-]+)\$(?P<number>\d+)(?=\.)")
+#: A declared port. One whose name looks like such a call is refused, for its number is a part of the name.
+DECLARED = re.compile(r"  wire .*\b(?:input|output|inout) \d+ (\\\S+)$")
+#: A line whose names stay as they are, and the port a cell's `connect` names. `\\MEMID` holds a memory's name.
+LITERAL = re.compile(r"\s*(?:attribute |parameter (?!\\MEMID ))")
+PORT = re.compile(r"    connect \S+ ")
 #: The name in a specialised module's name: `$paramod$<hash>\NAME` or `$paramod\NAME\P=...`.
 SPECIALISED = re.compile(r"\$paramod(?:\$[0-9a-f]+)?\\([^\\]+)")
 #: A gate-level flip-flop or latch, such as $_DFFE_PN0P_ or $_DLATCH_P_.
@@ -75,9 +89,11 @@ class NoEvidence(Exception):
 
 @dataclass(frozen=True)
 class Side:
-    """One checkout: each module's text before mapping, its cells after it (all instances), flip-flops and total."""
+    """One checkout: each module's text before mapping, its instances, its cells after mapping (all instances),
+    flip-flops and total."""
 
     modules: dict[str, str]
+    copies: dict[str, int]
     cells: dict[str, int]
     flops: int
     total: int
@@ -89,17 +105,32 @@ def plain(name: str) -> str:
     return match.group(1) if match else name.lstrip("\\")
 
 
-def renamed(text: str) -> str:
-    """`text` with each source place and each running number renamed by the order it first appears in."""
+def renamed(lines: list[str]) -> str:
+    """A module's lines, each source place and running number in Yosys's own names renamed by the order it first
+    appears in. A specialised module's name holds neither: its hash stands for the parameters."""
     places: dict[str, int] = {}
     numbers: dict[str, int] = {}
 
     def rename(match: re.Match[str]) -> str:
-        """The new name of one place or number."""
-        if match["place"]:
-            return f"@{places.setdefault(match['place'], len(places))}"
-        return f"$#{numbers.setdefault(match['number'], len(numbers))}"
-    return RUNNING.sub(rename, text)
+        """What stands for one place, one number, or a place and its number."""
+        place, number = match["place"], match["number"]
+        return (f"@{places.setdefault(place, len(places))}" if place else "") + (
+            f"$#{numbers.setdefault(number, len(numbers))}" if number else "")
+
+    def name(match: re.Match[str]) -> str:
+        """One name; of a declared one, only the place and number of a function's call are renamed."""
+        if match[0].startswith("$paramod"):
+            return match[0]
+        return (RUNNING if match[0][0] == "$" else CALL).sub(rename, match[0])
+
+    def line(text: str) -> str:
+        """One line, its literal part kept."""
+        if LITERAL.match(text):
+            return text
+        port = PORT.match(text)
+        kept = port[0] if port else ""
+        return kept + NAME.sub(name, text[len(kept):])
+    return "\n".join(map(line, lines))
 
 
 def rtlil_modules(text: str, source: str) -> dict[str, str]:
@@ -110,11 +141,13 @@ def rtlil_modules(text: str, source: str) -> dict[str, str]:
         if line.lstrip().startswith("attribute \\src "):
             continue
         if name is not None and line == "end":
-            modules[name], name, body = renamed("\n".join(body)), None, []
+            modules[name], name, body = renamed(body), None, []
         elif name is None and line.startswith("module "):
             name = line.split(None, 1)[1].strip()
             if name in modules:
                 raise NoEvidence(f"{source}: module {name} twice")
+        elif (port := DECLARED.match(line)) and CALL.search(port[1]):
+            raise NoEvidence(f"{source}: module {name}: the port {port[1]} is named like a function's numbered call")
         elif name is not None or line.startswith("attribute "):
             body.append(line)
         elif line and not line.startswith(("#", "autoidx ")):
@@ -124,8 +157,8 @@ def rtlil_modules(text: str, source: str) -> dict[str, str]:
     return modules
 
 
-def mapped_cells(text: str, source: str) -> tuple[dict[str, int], int, int]:
-    """From `stat -json`: each module's own cells times its instances, the flip-flops, and the design's total."""
+def mapped_cells(text: str, source: str) -> tuple[dict[str, int], dict[str, int], int, int]:
+    """From `stat -json`: each module's instances, its own cells times them, the flip-flops, the design's total."""
     try:
         report = json.loads(text)
         total = report["design"]["num_cells"]
@@ -145,7 +178,16 @@ def mapped_cells(text: str, source: str) -> tuple[dict[str, int], int, int]:
         raise NoEvidence(f"{source}: not a Yosys stat -json report of {TOP} ({error!r})") from error
     if not total or sum(cells.values()) != total:
         raise NoEvidence(f"{source}: the modules add up to {sum(cells.values())} cells, not {total}")
-    return cells, flops, total
+    return dict(copies), cells, flops, total
+
+
+def side_of(il: str, il_source: str, stats: str, stats_source: str) -> Side:
+    """The two files of one run, which must speak of the same modules."""
+    side = Side(rtlil_modules(il, il_source), *mapped_cells(stats, stats_source))
+    apart = {name.lstrip("\\") for name in side.modules} ^ set(side.copies)
+    if apart:
+        raise NoEvidence(f"{il_source} and {stats_source} do not hold the same modules: {', '.join(sorted(apart)[:3])}")
+    return side
 
 
 def share(change: int, whole: int) -> str:
@@ -166,6 +208,9 @@ def judge(base: Side, head: Side, moved: list[str]) -> tuple[list[str], list[str
             problems.append(f"{name}: only the {side} has it, and --moved does not name it")
         elif before != after:
             problems.append(f"{name}: not the same before gates are mapped, and --moved does not name it")
+        many, now = base.copies.get(name, 0), head.copies.get(name, 0)
+        if before is not None and after is not None and many != now:
+            problems.append(f"{name}: {many} instance(s), then {now}, and --moved does not name it")
     before, after = (sum(count for name, count in side.cells.items() if plain(name) in moved) for side in (base, head))
     if abs(after - before) > LIMIT * base.total:
         problems.append(f"the touched modules changed by {after - before:+,} cells, over {LIMIT:.1%} of {base.total:,}")
@@ -186,7 +231,10 @@ def pins() -> tuple[str, str]:
     """(sv2v, Yosys) as CI pins them, read by the publication census's own reader."""
     sys.path.insert(0, str(REPO / "sw" / "mailbox"))
     import census_elab
-    return census_elab.pins()
+    try:
+        return census_elab.pins()
+    except census_elab.CensusError as error:
+        raise NoEvidence(str(error)) from error
 
 
 def require_pin(tool: str, used: str | None, pinned: str, source: str) -> None:
@@ -219,7 +267,7 @@ def read_side(work: Path, pinned: tuple[str, str]) -> Side:
     text = il.read_text()
     yosys = re.match(r"# Generated by Yosys (\S+)", text)
     require_pin("Yosys", yosys and yosys[1], pinned[1], str(il))
-    return Side(rtlil_modules(text, str(il)), *mapped_cells(stats[0].read_text(), str(stats[0])))
+    return side_of(text, str(il), stats[0].read_text(), str(stats[0]))
 
 
 def compare(base: Path, head: Path, moved: list[str], work: Path) -> int:
@@ -260,10 +308,20 @@ module $paramod$67a0ea\\box
   cell $not $auto$opt.cc:7:make$31
     connect \\A $add$/tmp/a/x.v:5$12_Y
   end
+  wire \\f$func$/tmp/a/x.v:5$12.x
+  attribute \\style "style$1"
+  cell \\leaf \\u_leaf
+    connect \\y$1 \\f$func$/tmp/a/x.v:5$12.x
+    connect \\y$2 \\n$1
+  end
+  cell $mem_v2 $auto$proc_rom.cc:1:rom$40
+    parameter \\MEMID "$auto$proc_rom.cc:1:rom$41"
+  end
 end
 """
 #: The same module from another run: other numbers, another directory, other lines.
-RTLIL_AGAIN = RTLIL.replace("$12", "$408").replace("$31", "$77").replace("/tmp/a/x.v:5", "/tmp/b/x.v:8")
+RTLIL_AGAIN = RTLIL.replace("$12", "$408").replace("$31", "$77").replace("$40", "$90").replace("$41", "$91").replace(
+    "/tmp/a/x.v:5", "/tmp/b/x.v:8")
 #: Changes of one module that must each be seen, as (what, text, its replacement).
 CHANGES = (("a cell of another type", "cell $not", "cell $neg"),
            ("another width", "\\Y_WIDTH 4", "\\Y_WIDTH 5"),
@@ -273,7 +331,10 @@ CHANGES = (("a cell of another type", "cell $not", "cell $neg"),
            ("a source place that no longer ties two names", "connect \\A $add$/tmp/a/x.v:5$12_Y",
             "connect \\A $add$/tmp/a/x.v:6$12_Y"),
            ("an attribute of the module", "attribute \\keep 1\n", ""),
-           ("another parameter hash that starts with digits", "$paramod$67a0ea", "$paramod$68a0ea"))
+           ("another parameter hash that starts with digits", "$paramod$67a0ea", "$paramod$68a0ea"),
+           ("another port with a number in its declared name", "connect \\y$2 ", "connect \\y$3 "),
+           ("another declared wire with a number in its name", "\\n$1", "\\n$2"),
+           ("a string with a number", '"style$1"', '"style$2"'))
 #: A parent and the same design with its registered sum moved into a child. `box` is not part of the move.
 PARENT = """module box #(parameter W = 4) (input clk, input [W-1:0] a, b, output reg [W-1:0] y);
   always @(posedge clk) y <= a & ~b;
@@ -286,6 +347,32 @@ endmodule
 MOVE = PARENT.replace("output reg [3:0] s", "output [3:0] s").replace(
     "  always @(posedge clk) s <= a + b;\n", "  sum u_sum (.clk(clk), .a(a), .b(b), .s(s));\n") + (
     "module sum(input clk, input [3:0] a, b, output reg [3:0] s);\n  always @(posedge clk) s <= a + b;\nendmodule\n")
+#: A second `box` beside the first, each giving two bits of y: more cells, in a module the move does not name.
+SECOND_BOX = MOVE.replace("  box #(.W(4)) u_box (.clk(clk), .a(a), .b(b), .y(y));\n",
+                          "  wire [3:0] y0, y1;\n  assign y = {y1[3:2], y0[1:0]};\n"
+                          "  box #(.W(4)) u_box (.clk(clk), .a(a), .b(b), .y(y0));\n"
+                          "  box #(.W(4)) u_box2 (.clk(clk), .a(a), .b(b), .y(y1));\n")
+#: `box` with a child that has two outputs, told apart by the number in their names; and the same on the other one.
+LEAF = """module leaf(input [3:0] a, output [3:0] \\y$1 , \\y$2 );
+  assign \\y$1 = a;
+  assign \\y$2 = ~a;
+endmodule
+"""
+
+
+def with_leaf(text: str, port: str) -> str:
+    """`text` with a `leaf` in its `box`, whose output `port` is the one used."""
+    return LEAF + text.replace("  always @(posedge clk) y <= a & ~b;\n",
+                               f"  wire [3:0] n;\n  leaf u_leaf (.a(a), .\\{port} (n));\n"
+                               "  always @(posedge clk) y <= n & ~b;\n")
+
+
+def with_input(text: str, port: str) -> str:
+    """`text` with the input `a` of its `box` under the name `port`."""
+    return text.replace("a, b, output reg [W-1:0] y", f"{port}, b, output reg [W-1:0] y").replace(
+        "y <= a & ~b", f"y <= {port} & ~b").replace("u_box (.clk(clk), .a(a)", f"u_box (.clk(clk), .{port}(a)")
+
+
 #: run.sh as this tool uses it, for one Verilog file. STUB_SV2V is the version it says it used.
 STUB = """#!/usr/bin/env bash
 set -euo pipefail
@@ -294,6 +381,7 @@ here="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir -p "$5/entry"
 echo "   sv2v: sv2v $STUB_SV2V (a stand-in)"
 yosys -q -p "read_verilog $here/top.v; $YOSYS_SYNTH -top $2; tee -q -o $5/entry/stat.json stat -top $2 -json"
+[ ! -e "$here/cut" ] || sed -i '/^module .*sum$/,$d' "$5/../premap.il"
 """
 
 
@@ -306,9 +394,10 @@ def _refused(reader: object, *args: object) -> bool:
     return False
 
 
-def _side(text: str, cells: dict[str, int], total: int = 100_000) -> Side:
+def _side(text: str, cells: dict[str, int], total: int = 100_000, copies: int = 1) -> Side:
     """A side made of one RTLIL text and cell counts; the rest of its total lies in no module."""
-    return Side(rtlil_modules(text, "fixture"), cells, 0, total)
+    modules = rtlil_modules(text, "fixture")
+    return Side(modules, {name.lstrip("\\"): copies for name in modules}, cells, 0, total)
 
 
 def _text_arms(arms: Arms) -> None:
@@ -341,33 +430,67 @@ def _count_arms(arms: Arms) -> None:
     stat = {"design": {"num_cells": 13}, "modules": {
         "\\milan_datapath": {"num_cells": 3, "num_cells_by_type": {"$_AND_": 3, "box": 2}},
         "\\box": {"num_cells": 5, "num_cells_by_type": {"$_DFFE_PN0P_": 4, "$_XOR_": 1}}}}
-    arms.check("two instances of a module count twice",
-               mapped_cells(json.dumps(stat), "s") == ({"milan_datapath": 3, "box": 10}, 8, 13))
+    arms.check("two instances of a module count twice", mapped_cells(json.dumps(stat), "s") == (
+        {"milan_datapath": 1, "box": 2}, {"milan_datapath": 3, "box": 10}, 8, 13))
+    whole = "module \\milan_datapath\nend\nmodule \\box\nend\n"
+    arms.check("two files that hold the same modules are evidence",
+               side_of(whole, "il", json.dumps(stat), "s").copies == {"milan_datapath": 1, "box": 2})
+    arms.check("a design cut before its last module is no evidence",
+               _refused(side_of, whole[:whole.index("module \\box")], "il", json.dumps(stat), "s"))
+    more = judge(_side(RTLIL, {}), _side(RTLIL_AGAIN, {}, copies=2), [])[1]
+    arms.check("another number of instances of an untouched module is refused", "1 instance(s), then 2" in str(more),
+               str(more))
     stat["design"]["num_cells"] = 14
     arms.check("modules that do not add up to the total are no evidence", _refused(mapped_cells, json.dumps(stat), "s"))
     arms.check("a report without the top is no evidence", _refused(mapped_cells, '{"design": {}, "modules": {}}', "s"))
+
+
+def _pin_arm(arms: Arms) -> None:
+    """A workflow that pins no release is no evidence, exit 2, not a refused move."""
+    pins()  # puts the census reader on the path
+    import census_elab
+    census_elab.pins.cache_clear()
+    said = io.StringIO()
+    with tempfile.TemporaryDirectory(prefix="compare_cells.") as scratch, contextlib.redirect_stderr(said):
+        workflow = Path(scratch, "rtl-fast.yml")
+        workflow.write_text("jobs: {}\n")
+        with mock.patch.multiple(census_elab, WORKFLOW=workflow, REPO=Path(scratch)):
+            status = compare(REPO, REPO, [TOP], Path(scratch, "work"))
+    arms.check("a workflow that pins no sv2v: exit 2", status == 2 and "NO EVIDENCE" in said.getvalue(),
+               f"exit {status}: {said.getvalue()}")
 
 
 def _run_arms(arms: Arms) -> None:
     """The whole tool on two small checkouts: a move passes; a change beside it and another tool version do not."""
     if not arms.needs("the whole tool on two small checkouts", "yosys", "bash"):
         return
-    pinned = pins()
-    cases = (("a move", MOVE, ["milan_datapath", "sum"], pinned[0], 0),
-             ("a move whose new child --moved leaves out", MOVE, ["milan_datapath"], pinned[0], 1),
-             ("a move that also changes a module beside it", MOVE.replace("a & ~b", "a | ~b"),
-              ["milan_datapath", "sum"], pinned[0], 1),
-             ("a move that also gives that module another parameter", MOVE.replace(".W(4)", ".W(3)"),
-              ["milan_datapath", "sum"], pinned[0], 1),
-             ("the move with another sv2v", MOVE, ["milan_datapath", "sum"], pinned[0] + "0", 2),
-             ("a head Yosys refuses", MOVE + "module", ["milan_datapath", "sum"], pinned[0], 2))
-    for name, head, moved, sv2v, wanted in cases:
+    pinned, both = pins(), ["milan_datapath", "sum"]
+    leaf = with_leaf(PARENT, "y$1")
+    # Numbers no cell here has: one that is also a cell's differs by that alone.
+    called = [with_input(text, f"\\f$func$/src/a.v:5${number}.a ") for number, text in ((901, PARENT), (902, MOVE))]
+    cases = (("a move", PARENT, MOVE, both, pinned[0], 0),
+             ("a move whose new child --moved leaves out", PARENT, MOVE, ["milan_datapath"], pinned[0], 1),
+             ("a move that also changes a module beside it", PARENT, MOVE.replace("a & ~b", "a | ~b"), both,
+              pinned[0], 1),
+             ("a move that also gives that module another parameter", PARENT, MOVE.replace(".W(4)", ".W(3)"), both,
+              pinned[0], 1),
+             ("a move that also adds a second instance of that module", PARENT, SECOND_BOX, both, pinned[0], 1),
+             ("a move beside a module with numbered ports", leaf, with_leaf(MOVE, "y$1"), both, pinned[0], 0),
+             ("a move that also takes that module's other numbered port", leaf, with_leaf(MOVE, "y$2"), both, pinned[0],
+              1),
+             ("a move with a port named like a numbered call", *called, both, pinned[0], 2),
+             ("a move whose design before mapping is cut", PARENT, MOVE, both, pinned[0], 2),
+             ("the move with another sv2v", PARENT, MOVE, both, pinned[0] + "0", 2),
+             ("a head Yosys refuses", PARENT, MOVE + "module", both, pinned[0], 2))
+    for name, base, head, moved, sv2v, wanted in cases:
         with tempfile.TemporaryDirectory(prefix="compare_cells.") as scratch:
-            for side, text in (("p", PARENT), ("c", head)):
+            for side, text in (("p", base), ("c", head)):
                 stub = Path(scratch, side, "syn/yosys/run.sh")
                 stub.parent.mkdir(parents=True)
                 stub.write_text(STUB)
                 Path(scratch, side, "top.v").write_text(text)
+            if "is cut" in name:
+                Path(scratch, "c", "cut").touch()
             done = subprocess.run(
                 [sys.executable, __file__, "--base", f"{scratch}/p", "--head", f"{scratch}/c", "--work", f"{scratch}/w",
                  "--moved", *moved], env={**os.environ, "STUB_SV2V": sv2v}, capture_output=True, text=True, check=False)
@@ -382,6 +505,7 @@ def selftest(require_tools: bool = False) -> int:
     _count_arms(arms)
     arms.check("a run that names no sv2v is no evidence", _refused(require_pin, "sv2v", None, "v1", "log"))
     arms.check("another version is no evidence", _refused(require_pin, "sv2v", "v2", "v1", "log"))
+    _pin_arm(arms)
     _run_arms(arms)
     return arms.report()
 

@@ -256,8 +256,7 @@ lint_side() {  # <side>: the lint must pass, and lint.codes keeps the warnings t
   while IFS= read -r item; do args+=("$(source_path "$side" "$item")"); done < "$side/sources.lst"
   verilator "${args[@]}" > "$side/lint.log" 2>&1 \
     || fail 2 "lint: $1: the shape fails the simulator's lint: $(first_error "$side/lint.log")"
-  { grep -E "$LINT_CODES_RE" "$side/lint.log" || true; } | sed -E 's/: [^ ]+:[0-9]+:[0-9]+: /: /' | sort -u \
-    > "$side/lint.codes"
+  sed -nE "/$LINT_CODES_RE/{s/: [^ ]+:[0-9]+:[0-9]+: /: /;p}" "$side/lint.log" | sort -u > "$side/lint.codes"
 }
 
 refuse_new_lint() {  # a warning of LINT_CODES_RE the head has and the base does not
@@ -340,10 +339,11 @@ write_instances() {  # <side>
   if [ -s "$side/instances.lst" ]; then sed -i '/^autoidx [0-9]*$/d' "$side"/instance/*.il; fi
 }
 
-instance_file() {  # <side> <module>: the file write_instances wrote for it, or nothing
-  local number
-  number="$(grep -nxF -- "$2" "$WORK/$1/instances.lst" | cut -d: -f1 || true)"
-  [ -z "$number" ] || echo "$WORK/$1/instance/$number.il"
+instance_file() {  # <side> <module>: the file write_instances wrote for it, or nothing; another status when grep fails
+  local number status=0
+  number="$(grep -nxF -- "$2" "$WORK/$1/instances.lst")" || status=$?
+  if [ "$status" -gt 1 ]; then return "$status"; fi  # 1: there is no such line
+  [ -z "$number" ] || echo "$WORK/$1/instance/${number%%:*}.il"
 }
 
 canonical_file() {  # <n>.il, one netlist: <n>.canonical beside it, or no such file when two names cannot be told apart
@@ -385,15 +385,16 @@ match_renamed() {  # <side>: of differ.lst, renamed.lst, the same netlist under 
 }
 
 compare_instances() {  # <side>: the base's instances here: same.lst, byte for byte; differ.lst, other bytes; gone.lst, none
-  local side="$WORK/$1" module theirs
+  local side="$WORK/$1" module ours theirs
   : > "$side/gone.lst"
   : > "$side/same.lst"
   : > "$side/differ.lst"
   while IFS= read -r module; do
-    theirs="$(instance_file "$1" "$module")"
+    ours="$(instance_file base "$module")" && theirs="$(instance_file "$1" "$module")" \
+      || fail 2 "identity: $1: the instances of $TOP could not be compared with the base's"
     if [ -z "$theirs" ]; then
       echo "$module" >> "$side/gone.lst"
-    elif cmp -s "$(instance_file base "$module")" "$theirs"; then
+    elif cmp -s "$ours" "$theirs"; then
       echo "$module" >> "$side/same.lst"
     else
       echo "$module" >> "$side/differ.lst"
@@ -438,10 +439,11 @@ match_instances() {  # <side>
 # and neither does a move in a shape stated to have no child. Any other new instance is refused, even one with
 # no output, which no port would show. The module's name holds the whole path, so one instance alone can match.
 check_new_instances() {  # <side>: the instances in the top that the base lacks, and those it alone has
-  local module="$CHILD\$$TOP.$INSTANCE" added changes
-  added="$(only_in "$WORK/$1/instances.lst" "$WORK/base/instances.lst")"
-  changes="it adds: $(on_one_line "$added")"
-  changes+="; it removes: $(on_one_line "$(only_in "$WORK/base/instances.lst" "$WORK/$1/instances.lst")")"
+  local module="$CHILD\$$TOP.$INSTANCE" added removed changes
+  added="$(only_in "$WORK/$1/instances.lst" "$WORK/base/instances.lst")" \
+    && removed="$(only_in "$WORK/base/instances.lst" "$WORK/$1/instances.lst")" \
+    || fail 2 "identity: $1: the instances of $TOP could not be compared with the base's"
+  changes="it adds: $(on_one_line "$added"); it removes: $(on_one_line "$removed")"
   if [ "$HAS_CHILD" = 1 ]; then
     [ "$added" = "$module" ] || fail 2 "identity: $1: the instances the head adds in $TOP must be $INSTANCE of \
 $CHILD alone; $changes"
@@ -453,8 +455,10 @@ $CHILD alone; $changes"
   fi
 }
 
-only_in() {  # <list> <other list>: the lines of the first that the second lacks
-  grep -vxF -f "$2" "$1" || true
+only_in() {  # <list> <other list>: the lines of the first that the second lacks; another status when grep fails
+  local status=0
+  grep -vxF -f "$2" "$1" || status=$?
+  if [ "$status" -gt 1 ]; then return "$status"; fi  # 1: there is no such line
 }
 
 on_one_line() {  # <lines>: the same names with a space between them, or none
@@ -464,6 +468,28 @@ on_one_line() {  # <lines>: the same names with a space between them, or none
 
 same_instances() {  # <side>: the top holds the base's instances, no more and no fewer
   sort "$WORK/base/instances.lst" | cmp -s - <(sort "$WORK/$1/instances.lst")
+}
+
+# state.bits: the bits of registers, latches and memories in the whole design, as the reader wrote it. Identity and
+# netlist both clean it, and a register nobody reads is gone after that, one inside a later black box too.
+count_state() {  # <side>
+  yosys_in "$WORK/$1" 3 "state" -p "read_rtlil netlist.il; hierarchy -top $TOP; tee -q -o state.json stat -json \
+-width -top $TOP"
+  python3 -I "$FIXED_SCRIPTS/state_bits.py" "$WORK/$1/state.json" > "$WORK/$1/state.bits" 2> "$WORK/$1/state.err" \
+    || fail 3 "state: $1: $(tail -n 1 "$WORK/$1/state.err")"
+}
+
+# A register nobody reads pairs with nothing and drives nothing, so the solver has no point on it, and a lint_off
+# comment hides it from the lint. A move takes state along and makes none.
+compare_state() {  # the head holds no more state than the base; less is said, for a clean-up may drop a dead register
+  local before after
+  count_state base
+  count_state head
+  read -r before < "$WORK/base/state.bits"
+  read -r after < "$WORK/head/state.bits"
+  [ "$after" -le "$before" ] \
+    || fail 2 "state: the head holds $after bits of registers and memories, the base $before: a move adds none"
+  echo "state: $after bits of registers and memories in the head, $before in the base"
 }
 
 # The pairing joins the two sides' nets on an inout port of a black box and compares nothing there, and
@@ -496,26 +522,8 @@ side_netlist() {  # <side>: side.il, the top with the matched instances as black
 ${boxes:+blackbox $boxes; hierarchy -top $TOP;} setattr -set keep 1 t:* t:\$* %d; \
 setattr -set keep 1 t:\$*ff* t:\$*latch* t:\$sr t:\$mem*; flatten; hierarchy -top $TOP; \
 select -assert-mod-count $count =A:blackbox; select -assert-mod-count $((count + 1)) =*; \
-cd $TOP; tee -q -o state.stat stat -width; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil side.il"
+cd $TOP; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil side.il"
   need_file "$side/side.il" "netlist ($1)"
-  need_file "$side/state.stat" "netlist ($1)"
-}
-
-state_bits() {  # <side>: the bits of its registers, latches and memories, black boxes not counted
-  awk '$2 ~ /^[$][a-z]*(ff|latch|sr)[a-z]*_[0-9]+$/ { sub(/.*_/, "", $2); bits += $1 * $2 }
-    $2 == "memory" && $3 == "bits" { bits += $1 }
-    END { print bits + 0 }' "$WORK/$1/state.stat"
-}
-
-# A register nobody reads pairs with nothing and drives nothing, so the solver has no point on it, and a lint_off
-# comment hides it from the lint. A move takes state along and makes none.
-compare_state() {  # the head holds no more state than the base; less is said, for a clean-up may drop a dead register
-  local before after
-  before="$(state_bits base)"
-  after="$(state_bits head)"
-  [ "$after" -le "$before" ] \
-    || fail 2 "state: the head holds $after bits of registers and memories, the base $before: a move adds none"
-  echo "state: $after bits of registers and memories in the head, $before in the base"
 }
 
 # ---- map: the names the move changed ----------------------------------------------------------------

@@ -101,19 +101,40 @@ generated("block_child_denied", "the caller states a shape without the child, an
 generated("block_none_monitor", "the shape without the child, stated, but the head adds an instance no port shows",
           head(rest=spare_box(REST)),
           (2, "--expect-child no, so the head must keep the instances of p; it adds: box$p.u_spare"), NONE_HERE)
+#: A module without state, and an instance of it whose output nothing reads, both in the head's parent file alone.
+STATELESS = REST.replace("  assign y", "  inv u_spare(.i(b), .o());\n  assign y") + (
+    "module inv(input wire [3:0] i, output wire [3:0] o);\n  assign o = ~i;\nendmodule\n")
+generated("block_none_monitor_stateless", "the same with an instance that holds no state, so the state count says "
+          "nothing of it", head(rest=STATELESS),
+          (2, "--expect-child no, so the head must keep the instances of p; it adds: inv$p.u_spare"), NONE_HERE)
 CASES.append(Case("block_none_removed", "the shape without the child, stated, but the head drops an instance no port "
                   "shows",
                   {"box.sv": BOX, "p.sv": PORTS + BLOCK + REGISTER + OTHER_BLOCK + spare_box(REST)}, head(),
                   (2, "keep the instances of p; it adds: none; it removes: box$p.u_spare"), MAP, args=NONE_HERE))
 generated("block_child_state", "the correct move, but the head adds a register nobody reads, hidden from lint",
           head(rest=spare_register(REST)),
-          (2, "state: the head holds 8 bits of registers and memories, the base 4"))
+          (2, "state: the head holds 12 bits of registers and memories, the base 8"))
 generated("block_none_state", "the shape without the child, stated, but the head adds a register nobody reads",
           head(rest=spare_register(REST)),
-          (2, "state: the head holds 4 bits of registers and memories, the base 0"), NONE_HERE)
+          (2, "state: the head holds 8 bits of registers and memories, the base 4"), NONE_HERE)
 generated("block_second_child", "the head builds the child twice, once outside the block",
           head(rest=REST.replace("  assign y", "  c u_c(.clk(clk), .a(a), .b(b), .s());\n  assign y")),
           (2, "the instances the head adds in p must be g_here.u_c of c alone"))
+
+
+def stateless(text: str) -> str:
+    """The same logic without its register."""
+    return text.replace("always_ff @(posedge clk) r <= a ^ b;", "assign r = a ^ b ^ {4{clk}};")
+
+
+CASES.append(Case("block_second_child_stateless", "the same with a child that holds no state, so the state count says "
+                  "nothing of the second one",
+                  {"box.sv": BOX, "p.sv": stateless(BASE["p.sv"])},
+                  head(rest=REST.replace("  assign y", "  c u_c(.clk(clk), .a(a), .b(b), .s());\n  assign y"),
+                       kid=stateless(CHILD)),
+                  (2, "the instances the head adds in p must be g_here.u_c of c alone; it adds: c$p.g_here.u_c "
+                      "c$p.u_c"),
+                  MAP, args=PATH))
 CASES.append(Case("block_wrong_path", "the path names another block than the one the child is in", BASE, head(),
                   (2, "the instances the head adds in p must be g_there.u_c of c alone; it adds: c$p.g_here.u_c"),
                   MAP.replace("g_here.u_c.r", "g_there.u_c.r"), args="--instance g_there.u_c"))

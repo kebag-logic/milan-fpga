@@ -502,7 +502,7 @@ CASES.append(Case("same_unread", "a comment in a file the row does not read: the
                          "head/tb/bench.sv": "// a bench no top reads\nmodule bench; endmodule\n"}))
 CASES.append(Case("same_state", "a change that keeps the design adds a register nobody reads, hidden from the lint",
                   OK_BASE_FILES, {"box.sv": BOX, "p.sv": spare_register(OK_BASE)},
-                  (2, "state: the head holds 8 bits of registers and memories, the base 4: a move adds none")))
+                  (2, "state: the head holds 12 bits of registers and memories, the base 8: a move adds none")))
 STATE_RAM = """module p(input wire clk, input wire [3:0] a, input wire [3:0] b, output wire [3:0] y);
   logic [3:0] ram [4];
   always_ff @(posedge clk) ram[b[1:0]] <= a;
