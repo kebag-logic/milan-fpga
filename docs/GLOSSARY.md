@@ -61,6 +61,17 @@ Current product terminology for the bare-metal Milan v1.2 end station.
 | **CDC** | Clock-domain crossing implemented with a reviewed synchronizer, toggle, handshake, or asynchronous FIFO. |
 | **AXI4 / AXI-Lite / AXIS** | Burst memory, register-access, and streaming interfaces. |
 | **CSR** | Control/status register. The Milan window starts at `0x9000_0000`; LiteX peripheral CSRs occupy a separate space. |
+| **PLL** | A circuit in the FPGA that makes one clock from another. |
+| **PHY** | The chip between the network cable and the FPGA. |
+| **MAC** | The logic that sends and receives Ethernet frames. |
+| **LiteEth** | The Ethernet MAC used here, from the LiteX project. |
+| **FIFO** | A queue in logic: what goes in first comes out first. |
+| **Handshake** | The sender holds a value until the receiver says it has taken it. |
+| **I2S** | Serial audio bus for two channels. |
+| **TDM** | Serial audio bus for more channels, one after the other. TDM8 has eight. |
+| **Slot** | The place of one channel in a TDM frame, 32 bits here. |
+| **Media clock** | The clock that sets the audio sample rate. |
+| **ppm** | Parts per million: 10 ppm of 48 kHz is 0.48 Hz. |
 | **GMII** | Parallel MAC-to-PHY interface used by the product board. |
 | **MDIO** | Clause-22 PHY management interface. |
 | **FCS** | Ethernet frame check sequence. |
@@ -74,6 +85,9 @@ Current product terminology for the bare-metal Milan v1.2 end station.
 | Term | Meaning |
 |---|---|
 | **Bare-metal firmware** | RV32I program that owns boot policy, identity, CSR setup, diagnostics, and persistence orchestration. |
+| **Split build** | The build that ships: control in firmware, audio and time in logic. `placement: split` selects it. |
+| **All-fabric build** | The [older build](overview/FULL_FPGA_SOLUTION.md) with the control part in logic too. |
+| **Mailbox** | The memory between logic and CPU, with one queue for each control protocol. |
 | **VexiiRiscv** | Cacheless RV32I softcore used by shipping configurations. |
 | **LiteX** | SoC construction framework used to integrate the softcore, memories, UART, flash, and Milan datapath. |
 | **Protocol processor** | Pinned fabric engine implementing IEEE 1722.1 and SRP, wrapped by `KL_pp_shadow`. |

@@ -71,7 +71,7 @@
                 a transmitted event message is the beginning of the first
                 symbol following the start-of-frame delimiter - the instant
                 every result below is reconstructed to);
-                docs/design/GPTP_PLANE.md; docs/litex/CLOCK_DOMAINS.md
+                docs/design/GPTP_PLANE.md
   Company     : Kebag Logic
   Project     : Milan AVB endstation
 ------------------------------------------------------------------------------

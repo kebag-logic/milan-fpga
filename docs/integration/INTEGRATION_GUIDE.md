@@ -203,8 +203,8 @@ sequenceDiagram
 - Release resets only with stable clocks.
 - Read `MILN` from offset zero.
 - Exercise one writable CSR afterward.
-- Load and verify descriptor memory before `PP_CTRL[1]`; a restore started
-  without it cannot prove the image and ends CLOSED.
+- Load and verify descriptor memory before `PP_CTRL[1]`.
+- A restore without it cannot prove the image. It ends CLOSED.
 - Connect response memory before entity enablement.
 - Start the restore walk with `PP_CTRL[1]` on every boot.
 - The ACMP listener answers nothing until that walk ends.
