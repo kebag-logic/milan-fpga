@@ -15,11 +15,12 @@ THE TIERS as ctrl_loop.h builds them, #894), or THE DRAIN before them (rows_grad
 comparison. The built design's rows also hold each tier-1 channel's last record of its burst (#894's ruling of
 2026-11-13, item 2: AECP's with its largest legal notice at tier 1's 20 ms, ACMP's, ADP's and MAAP's at 30 ms by the
 owner's decision of 2026-11-13, option A, FR_NFR.md 3.4.1)
-and THE TRANSMIT's MRPDU at the MRP timer budget's bound (item 1: CTRL_LOOP_TX_BOUND_MS, 49 ms at 19 cs with the
-1 ms egress allowance, the contingent ruling's item 3 and the egress ruling's item 1), by its stated notice
+and THE TRANSMIT's MRPDU at the MRP timer budget's bound (item 1: CTRL_LOOP_TX_BOUND_MS, 52 ms at 18 cs with the
+100 Mb/s T_egress, 8 ms, the egress ruling's item 1 and #1121's rulings of 2026-12-24), by its stated notice
 and with every AECP notice the largest legal one (txL, #894's slice ruling of 2026-11-13), and the check fails
 when a channel the loop serves has no row (rows_tiers.unrowed, the channels read from the firmware's bindings) or
-when ctrl_loop.h states THE TRANSMIT's figure under its row. The flip at 1x1/1if must pass --check --point 1x1/1if;
+when ctrl_loop.h states THE TRANSMIT's figure under its row, or a T_egress not the bound egress_bound.py derives
+from the hardware's constants at each rate (#1121). The flip at 1x1/1if must pass --check --point 1x1/1if;
 8x8/2if's rows by every source are reported, not held (#894, the owner's decision of 2026-11-12, owed to #872).
 
 8x8/1if is the flip's other point (#894's shape ruling, items (a) and (b)), held by --check --point
@@ -55,6 +56,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import load_grade  # noqa: E402
 import rows_grade  # noqa: E402
+import egress_bound  # noqa: E402
 import paced_rows  # noqa: E402
 import rows_tiers  # noqa: E402
 import queued_bound  # noqa: E402
@@ -131,7 +133,7 @@ def row_findings(root: Path, points: tuple[str, ...], design: str = DESIGNS[0]) 
         return rows_grade.findings(root, points)
     return rows_tiers.findings(root, rows_tiers.BUILT, points) + rows_tiers.unrowed(root, rows_tiers.BUILT, points) + \
         rows_tiers.tx_statements(root, points) + paced_rows.count_findings() + \
-        (queued_bound.statements(root) if queued_bound.POINT in points else [])
+        (queued_bound.statements(root) if queued_bound.POINT in points else []) + egress_bound.statements(root)
 
 
 def row_report(root: Path, points: tuple[str, ...], design: str = DESIGNS[0]) -> list[str]:
@@ -273,10 +275,10 @@ def channel_controls(root: Path) -> list[str]:
             held.append(any(f'CTRL_LOOP_TX_MS states {said} ms' in f for f in row_findings(root, (point,))))
     if not all(held):
         escaped.append(CHANNEL_CONTROLS[1])
-    # THE TRANSMIT's: Table 4.3's 240 ms less the armed join time, 19 cs, and T_egress; R4L's paced: 9.3.2.6's 240 ms
-    # less T_ingress and T_egress (#894's contingent ruling of 2026-11-13, item 3; its egress ruling, item 1)
-    if rows_tiers.CHANNEL_BOUNDS != {'R4L': 20, 'ACMP': 30, 'ADP': 30, 'MAAP': 30} or rows_tiers.TX_BUDGET_MS != 49 or \
-            paced_rows.PACED_BOUNDS != {'R4L': 238}:
+    # THE TRANSMIT's: Table 4.3's 240 ms less the armed join time, 18 cs, and T_egress; R4L's paced: 9.3.2.6's 240 ms
+    # less T_ingress and T_egress (#894's egress ruling of 2026-11-13, item 1; #1121's rulings of 2026-12-24)
+    if rows_tiers.CHANNEL_BOUNDS != {'R4L': 20, 'ACMP': 30, 'ADP': 30, 'MAAP': 30} or rows_tiers.TX_BUDGET_MS != 52 or \
+            paced_rows.PACED_BOUNDS != {'R4L': 231}:
         escaped.append(CHANNEL_CONTROLS[2])
     aecp = 'sw/firmware/ctrl/aecp/aecp.h'
     text, slot = (root / aecp).read_text(), '#define AECP_OWED_BYTES 552u'
@@ -342,6 +344,9 @@ def row_controls(root: Path) -> list[str]:
     if not any(f.startswith('1x1/1if last:') for f in rows_grade.findings(root, ('1x1/1if',), texts=planted)):
         escaped.append('the last queued notice past its bound')
     escaped += queued_bound.controls(root)
+    # T_egress at each rate is the bound the hardware's constants give (#1121): refused for a trunk without the
+    # frame FIFO or the MAC's gate, for a shorter least record and with any one of its terms left out
+    escaped += egress_bound.controls(root)
     # every source the method's docstring names is counted in every solved row, and every term it counts has one
     if rows_grade.unsourced(root):
         escaped.append('a source the rows do not count')
@@ -445,7 +450,7 @@ def row_control_names(root: Path) -> tuple[str, ...]:
             names += [f'{point} {row}: the source {term} not counted' for term, v in terms.items()
                       if v > 0 and w is not None]
     return (*names, 'a stated cost not read', 'the rows read on the column graded with tsn-c-stack#32',
-            'the last queued notice past its bound',
+            'the last queued notice past its bound', *egress_bound.CONTROLS,
             'a source the rows do not count', "the tier bounds or the points not decision D's", *RULE_CONTROLS)
 
 

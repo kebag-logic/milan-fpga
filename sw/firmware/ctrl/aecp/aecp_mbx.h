@@ -46,7 +46,8 @@ extern "C" {
 // AECP_PACE_MS) of them (#894's egress ruling of 2026-11-13, item 2; paced_rows.py, edits). An edit's record grows with
 // its mappings, so the rows that count every AECP command as the largest legal one, R4L and txL, take at most that
 // many; the tier model holds the pace to the smallest, at most 13 ms, that holds txL within THE TRANSMIT's bound and
-// R4L within 238 ms at 1x1/1if (paced_rows.py, choice): 8 ms did before #810's re-measured costs; at them, with the
+// R4L within its bound at 1x1/1if, and THE TRANSMIT's row within its stated figure at 8x8/1if (paced_rows.py, choice;
+// #1121): 8 ms did before #810's re-measured costs; at them, with the
 // join timer at 20 cs, none did; with it at 19 cs (ctrl_loop.h, CTRL_LOOP_JOIN_CS; #894's contingent ruling of
 // 2026-11-13, item 3) 6 ms did, and with T_egress counted, txL's bound 49 ms (CTRL_LOOP_TX_BOUND_MS; the egress ruling,
 // item 1), and the largest legal command's record re-measured under the bounded map work (item 3), 7 ms did; with each
@@ -54,10 +55,13 @@ extern "C" {
 // cost re-measured at 30 us, txL was 49.69 ms at 7 ms, and 8 ms did (#894, #908); with MAAP's record at SRP's Talker
 // declarations' 115 us, a range lost to a peer's ANNOUNCE, and AECP's timer slot and the TICK re-measured on their
 // merge with the tiers, txL is 49.46 ms at 8 ms, and 9 ms did (#895, the ruling of 2026-11-14 on that merge, items 1
-// and 2), as it does with #894's SET_CONFIGURATION cut composed, txL 52.09 ms at 8 ms (#895). The gate reads the
-// core's clock, which each pass's poll moves on, so a held record is taken at most two passes late, and a burst of
-// AECP_REGISTRATIONS edits answers its last within 15 paces, their passes and its own row: within 238 ms at its
-// commit, IEEE 1722.1-2021 9.3.2.6's 240 ms less T_ingress and T_egress (ctrl_loop.h).
+// and 2), as it did with #894's SET_CONFIGURATION cut composed, txL 52.09 ms at 8 ms (#895). With the join timer at
+// 18 cs and T_egress the 100 Mb/s one (ctrl_loop.h; #1121's rulings of 2026-12-24), THE TRANSMIT's bound is 52 ms and
+// R4L's 231 ms, and 8 ms would do at 1x1/1if, txL 49.65 ms; but at 8x8/1if it puts one more edit in THE TRANSMIT's
+// window, 84.12 ms, over the 80 ms stated there (CTRL_LOOP_TX_MS), so 9 ms does, 79.49 ms there and txL 48.08. The gate reads the core's clock, which each pass's poll
+// moves on, so a held record is taken at most two passes late, and a burst of AECP_REGISTRATIONS edits answers its
+// last within 15 paces, their passes and its own row: within 231 ms at its commit, IEEE 1722.1-2021 9.3.2.6's 240 ms
+// less T_ingress and T_egress (ctrl_loop.h).
 #define AECP_PACE_MS 9u
 #define AECP_ROUND_YIELD_PACE_MS 4u
 #define AECP_ROUND_YIELD_NOTICES 1u

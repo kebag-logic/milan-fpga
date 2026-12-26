@@ -112,7 +112,7 @@ ADDED_ROWS = ('R4L', 'ACMP', 'ADP', 'MAAP', *TX_ROWS)
 #: The rows that charge each of AECP's owed frames the largest legal notice (LONG_NOTICE_US).
 LONG_ROWS = ('R4L', 'txL')
 #: The MRP timer budget's bound on THE TRANSMIT's MRPDU in ms, which CTRL_LOOP_TX_BOUND_MS states (#894's ruling of
-#: 2026-11-13, item 1): Table 4.3's 240 ms less the armed join time and T_egress (tier1_rows.tx_budget_ms), 49 ms.
+#: 2026-11-13, item 1): Table 4.3's 240 ms less the armed join time and T_egress (tier1_rows.tx_budget_ms), 52 ms.
 TX_BUDGET_MS = tx_budget_ms((ROOT / 'sw/firmware/ctrl/loop/ctrl_loop.h').read_text())
 TIER1_ROWS = ('R4', 'R4L', 'ACMP', 'ADP', 'MAAP', 'first')
 TIER1_ORDERS = ('turn', 'aecp-first', 'aecp-quota', 'wrr', 'others-first')

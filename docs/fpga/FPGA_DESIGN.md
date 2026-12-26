@@ -295,25 +295,23 @@ interface, after every queue (`KL_gptp_txret`, IEEE 802.1AS-2011 8.4.3).
 | Pdelay_Resp_Follow_Up after the request | before the next request (IEEE 802.1AS-2011 11.2.15.1.4, Figure 11-8); the interval is 1 s nominal, 900 ms at least (Milan v1.2 Table 4.1) | two waits, within 0.5 ms: pass | within 6.6 ms: pass |
 | Sync spacing | 112.5 to 187.5 ms, a receipt timeout of at least 337.5 ms (Milan v1.2 Tables 4.1 and 4.2) | released every 125 ms, each at most 0.22 ms late: 124.78 to 125.22 ms, pass | at most 3.28 ms late: 121.72 to 128.28 ms, pass |
 | Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 0.5 ms: pass | within 6.6 ms: pass |
-| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 168 ms with a token, 163 ms held: **conditional**, #1121 | 166.6 ms, 161.6 ms held: **conditional**, #1121 |
-| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 218 ms, 213 ms held: **conditional**, #1121 | 216.6 ms, 211.6 ms held: **conditional**, #1121 |
-| AECP paced edit (R4L) | the same 240 ms, with R4L's 238 ms at its commit | 1 + 238 + 1 = 240 ms with the 1 ms allowance: **conditional**, #1121 | 1 + 238 + 2.35 = 241.4 ms: **not proven**, #1121 |
-| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 190 + 49 + `T_egress` 1 ms | the trunk wait, 0.12 ms, fits the 1 ms: **conditional**, #1121 | the trunk wait alone is 2.35 ms: **does not yet meet JoinTime**, #1121 |
+| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 163 ms left with a token, 158 ms held: pass | 161 ms left, 156 ms held: pass |
+| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 213 ms left, 208 ms held: pass | 211 ms left, 206 ms held: pass |
+| AECP paced edit (R4L) | the same 240 ms, with R4L's 231 ms at its commit | 1 + 231 + 6 = 238 ms: pass | 1 + 231 + 8 = 240 ms: pass, no margin |
+| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 180 + 52 + `T_egress` | 180 + 52 + 6 = 238 ms: pass | 180 + 52 + 8 = 240 ms: pass, no margin |
 
-The ATDECC rows take [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
+The last four rows take [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
 of `T_ingress` with a token, 6 ms held, the tier-1 bound (30 ms for ACMP, 20 ms
-for AECP's ordinary rows, `tier1_rows.py`) and `T_egress` as the larger of
-its 1 ms and the control figure. **Conditional** means that `T_egress` is not
-yet proven from commit to wire: a response also waits for the records
-committed ahead of it in `KL_mbx_tx`, each paced by the gasket's 512 cycles,
-and at 100 Mb/s for the transmit rings' drain (21,504 octets, 6.9 ms at a
-quarter of the link). The control figure counts one frame from the gasket to
-the MAC's first beat. #1121 derives the bound per rate; its design note
-estimates 4.3 ms at 1 Gb/s and 14.5 ms at 100 Mb/s for a whole ring, which
-would leave the ACMP and ordinary AECP rows at least 159 ms and 149 ms held.
-R4L's 238 ms is 240 ms less `T_ingress` and `T_egress`, so it moves with
-#1121's figure. Until #1121 lands, the split placement at 100 Mb/s (Arty)
-does not meet JoinTime.
+for AECP's ordinary rows, `tier1_rows.py`) and `T_egress`, from a record's
+commit in the mailbox to the MAC's first beat of it, 6 ms at 1 Gb/s and 8 ms
+at 100 Mb/s (#1121). `T_egress` counts more than the control figure above,
+which is one frame's wait from the gasket: it adds the frames in the control
+lane's frame FIFO, the record in the packer and the SRP ring's own records,
+each paced by the gasket and the MAC's gate. `egress_bound.py`
+(`tb/verilator/ctrl_service_budget`) derives it for an MRPDU, whose ring is
+sent first (#1109). A record of another channel also waits for the SRP records
+committed while it waits, which MRP's timers bound, and for the records
+committed ahead of it.
 
 Two losses remain functional; #74 closed CRF media-clock selection.
 `media_clk_resolve` decodes `SET_CLOCK_SOURCE` through the shape's clock-source tables.

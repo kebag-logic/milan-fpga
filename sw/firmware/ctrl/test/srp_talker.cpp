@@ -56,8 +56,8 @@ constexpr uint64_t kBaseB=0x91e0f000bb00ull;
 // 802.1Q-2018 10.7.4.3 draws every leavealltimer below it) of 10 s (Table 10-7; Milan v1.2 Table 4.3), 30,000 ms, the
 // latest a changed destination reaches the wire after its Leave's request. srp_mbx.c counts the hold-off from that
 // request with a JoinTime and THE TRANSMIT's MRPDU by every source counted inside the two periods in whole
-// centiseconds (ctrl_loop.h, CTRL_LOOP_JOIN_CS and CTRL_LOOP_TX_MS), the owner's decision of 2026-11-21: 29,770 ms at
-// 1x1/1if, 29,730 at 8x8/1if and 29,700 at two interfaces. #951's added both terms past the two periods, 30,230 ms at
+// centiseconds (ctrl_loop.h, CTRL_LOOP_JOIN_CS and CTRL_LOOP_TX_MS), the owner's decision of 2026-11-21: 29,780 ms at
+// 1x1/1if, 29,740 at 8x8/1if and 29,710 at two interfaces. #951's added both terms past the two periods, 30,230 ms at
 // 1x1/1if; two LeaveAllTime periods and both terms, 20,230 ms there, is the hold-off before #951.
 constexpr uint32_t kLeaveAllTimeMs=10000u;
 constexpr uint32_t kTwoLongestLeaveAllMs=2u*(kLeaveAllTimeMs+kLeaveAllTimeMs/2u);

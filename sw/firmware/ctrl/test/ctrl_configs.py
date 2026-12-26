@@ -313,6 +313,10 @@ OUTSIDE = {
                                                         "AECP_QUEUED_MS as ctrl_loop.h's table states it "
                                                         "(CTRL_LOOP_QUEUED_MS), and its controls plant it in "
                                                         "memory; it compiles nothing",
+    "tb/verilator/ctrl_service_budget/egress_bound.py": "T_egress at each rate from the hardware's constants "
+                                                        "(#1121): it reads ctrl_loop.h's CTRL_LOOP_T_EGRESS_*_MS, "
+                                                        "and its controls plant them and the datapath in memory; "
+                                                        "it compiles nothing",
     "tb/verilator/ctrl_service_budget/flip_grade.py": "the flip check, the rows rows_tiers.py solves, and its "
                                                       "controls plant ctrl_loop.h's and aecp.h's text in memory; it "
                                                       "compiles nothing",
