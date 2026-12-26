@@ -195,14 +195,14 @@ keep each complete command). Over the 20 successful hosted runs measured, the co
   legs together plant each defect of the phase once and that a dropped or a duplicated leg is refused.
 - `firmware-unit` runs three legs, each step whole and unchanged on one leg: the tally proof and the
   control-plane suites, the saved-state suites, and the coverage ratchet.
-- `publication-census-legs` runs five legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-4
-  the self-test's arms, each netlist rider beside its host (`sw/mailbox/census_legs.py`). Each leg uploads a
-  receipt of its source, inventory, selection and verdicts. `publication-census` then judges the union: every
-  arm exactly once and passing, the same source and inventory, and each rule's removal by the unchanged judge. A
-  planted failed, missing or duplicated leg, a changed head, tree, inventory or selection, and a rule removal
-  that escapes, are each refused. The legs restore the tree `yosys-tool` built (`fail-on-cache-miss`), so a
-  cache miss builds Yosys once, not in each leg; in 6 of the 20 runs that build took 732-838 s of the census
-  job's window.
+- `publication-census-legs` runs nine legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-8
+  the self-test's arms, dealt by cost, each netlist rider beside its host (`sw/mailbox/census_legs.py`).
+  Each leg uploads a receipt of its source, inventory, selection and verdicts. `publication-census` then judges
+  the union: every arm exactly once and passing, the same source and inventory, and each rule's removal by the
+  unchanged judge. A planted failed, missing or duplicated leg, a changed head, tree, inventory or selection,
+  and a rule removal that escapes, are each refused. The legs and `split-cdc` restore the tree
+  `yosys-tool` built (`fail-on-cache-miss`), so a cache miss builds Yosys once, not in each job; in 6 of the 20
+  runs that build took 732-838 s of the census job's window.
 Every matrix keeps GitHub's own `fail-fast: true`, so a failed leg cancels its siblings on every event, a
 fork's included, with no token, and the matrix result fails the aggregate. The aggregate also requires
 `publication-census-legs`, since a failed leg skips the judge. `ci_events.py` holds each matrix exactly,
@@ -385,7 +385,7 @@ portability pass.
 The smoke's Yosys is built by `yosys-tool` ("Prepare pinned Yosys", #789), a
 job of its own. `scripts/ci_gate_workflows.py` derives it from
 `yosys-elaboration`'s template cache and build steps, the way `rtl-full`
-derives its own tool job. `yosys-elaboration` needs it and restores the built
+derives its own tool job, [under the same key](#one-pinned-yosys). `yosys-elaboration` needs it and restores the built
 tree with `fail-on-cache-miss` and no fallback key; it never builds Yosys.
 The tool's cache key binds the pinned version and source commit, then
 `recipe-` and the SHA-256 of the build's inputs, then the runner image label
@@ -409,8 +409,8 @@ compact JSON with every key, are:
 A repository file those steps name by its relative path is bound by its
 content through `hashFiles`, which follows the digest: today that is
 `scripts/ci_install_cache.py`, which prepares the package index the build
-installs from. After the build the job runs only the runtime evidence pair,
-which writes under `$RUNNER_TEMP`, and the generator refuses any other step
+installs from. After the build the job runs only the tree check, which reads
+the tree, and the runtime evidence pair, which writes under `$RUNNER_TEMP`, and the generator refuses any other step
 there, since it would run before the cache save and outside the key. The
 generator recognises the pair by its two ids, `ci_record` and `ci_upload`, not
 by its content; `fast_tool_emission` (below) holds the content to the runtime
@@ -420,6 +420,47 @@ restores the same tree, and an edit of any of them rebuilds it inside the tool
 job's own 30-minute limit. The distribution's package versions, the compiler's
 among them, are not in the key: they follow the runner image, which the key
 names by its label only. No timeout was raised for this.
+
+#### One pinned Yosys
+
+`rtl-full` and `rtl-fast` build the same Yosys, each in its own `yosys-tool`, under one cache key. The generator
+takes both keys from the build inputs above and refuses to write any workflow while they differ. In any other job or
+step it also refuses three known things: a command that names the upstream repository or its source directory, as the
+build does; a cache whose `path` holds the literal `/opt/yosys`; and another `YOSYS_VERSION`. It does not read a
+checkout's `repository` or resolve a path given another way. The event contract refuses those, and every other step
+added to a job of `rtl.yml`'s or `rtl-fast.yml`'s template, because it records each job's whole step list
+(`ci_events.py`, `RTL_SEQUENCE_PINS`). Both checks run in the same gates.
+So the tool job that starts after the other one has saved its tree restores it.
+Two workflows cannot `needs` each other: when both tool jobs start before either has saved, each builds once.
+On GitHub, two builds that end together can also turn `rtl-fast` red. While `rtl-full`'s job uploads its tree under
+the key, `rtl-fast`'s job cannot save, and its consumers then miss. Re-run all of the workflow's jobs.
+
+- `TSN_GEN_REV` was the one difference between the two build environments. Only the Verilator workers read it, so
+  the generator moves it from the workflow's `env` to that job. No variable is left out of the key.
+- `scripts/ci_yosys_tree.py` checks the tree after each build, restore and unpack, before any other step. It calls
+  `yosys` and `yosys-abc` by their path under `/opt/yosys`, never through `PATH`. It requires the pinned version and
+  commit from that binary, a recorded ABC commit, and share data that Yosys can read. Anything else is red, with no
+  fallback. On GitHub a tree that fails stays under its key until that cache entry is deleted.
+- In `rtl-full`, `yosys-tool` also packs the tree as the run's artifact after that check. The generator holds the
+  check and the two archive steps whole, since they run before the cache save.
+- The compiler and image revisions are still not in the key, only the image label (above). On GitHub an image update
+  can therefore reuse a tree from an older compiler, now in both workflows. A signed local run cannot: it starts with
+  an empty cache.
+- The netlist-level Verilator worker, `Verilator shard 3/28`, is a job of its own, `verilator-netlist-shard`. It
+  needs `yosys-tool` and unpacks that artifact, as the synthesis workers do. Inside the matrix it could not wait
+  alone, because a job's `needs` holds every leg. It then built its own Yosys, for 9 min 40 s in one local run,
+  whenever it started before the tool job had finished. Its index, name, suites and `suite-logs-3` artifact are
+  unchanged; its execution receipt now carries the new job's name. `suite_shards.py` holds it to its own timeout and
+  requires the matrix and this job together to own each index once. Every
+  case union and `verilator-suites` need it, and are red unless it succeeded.
+- The other 27 workers do not wait and no longer carry a Yosys step.
+- `split-cdc` restores `yosys-tool`'s tree like the census legs. Before, it built its own on a miss.
+
+`scripts/ci_one_tool_selftest.py` evaluates the key as a runner does, against a stand-in cache. The tree that either
+workflow saves is a hit in the other. A change of the version, the source commit, a build option, a build
+dependency or `scripts/ci_install_cache.py` misses in both; an edit outside the recipe still hits. It also changes
+one workflow alone, plants each of the steps above, and requires each refusal. It runs the tree check on a stand-in
+tree with one part missing, empty or foreign at a time, while another Yosys of the pinned version leads `PATH`.
 
 Before #789 the key hashed
 `.github/workflows/*.yml`, so every workflow edit rebuilt Yosys cold inside
@@ -447,8 +488,8 @@ stage of `generate()`.
 - `fast_tool_retention` holds the derived lists, the derivation's own output
   before any later stage, against the template. `yosys-elaboration` must run
   every template step but the moved pair, in order and unchanged, with the one
-  exact restore in the pair's place and its other job keys unchanged.
-  `yosys-tool` must run exactly the checkout and the two moved steps. Each
+  exact restore and its tree check in the pair's place and its other job keys unchanged.
+  `yosys-tool` must run exactly the checkout, the two moved steps and the tree check. Each
   deviation is refused by name: each retained step dropped in turn, a
   rewritten body, an added, swapped or repeated step, a misplaced restore, and
   an extra or rewritten tool step, plus a derivation that drops a self-test.
@@ -538,8 +579,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 97 units on twenty-eight native matrix workers. The ordinary
-serial command still runs the original 68 suites. CI expands eight long suites
+Verilator schedules 98 units on twenty-eight workers: twenty-seven matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 69 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -740,6 +781,9 @@ margin sets each named entry:
 | `reboot_ctrl` | 300 s | provisional at its own arm under the same new-suite steps |
 | `chi` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 113 s, about 160 s at the hosted factor of 1.41 |
 | `ctr_change_arb` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 139 s, about 196 s at the hosted factor of 1.41 |
+| `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
+| `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
+| `map_query` | 360 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs of a loaded host, its 29 mutants built four at a time, took 171 s, about 241 s at the hosted factor of 1.41 |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -1093,7 +1137,8 @@ the instrumented job:
    transforms' output on the derivation, with only the two tool key strings
    different. For what those shared transforms emit in any job of the four
    files, the comparison is the only whole-list hold.
-   In `rtl.yml` they are `yosys-tool`, the case-union jobs, and the shard
+   In `rtl.yml` they are `yosys-tool`, `verilator-netlist-shard`
+   ([One pinned Yosys](#one-pinned-yosys)), the case-union jobs, and the shard
    workers and `verilator-suites` aggregate whose steps the generator
    rewrites. There the comparison is the only whole-list hold, and a change
    to the generator regenerates past it. In `docs.yml` and `elaborate.yml` the
@@ -1702,7 +1747,7 @@ validates one tree. The workflow makes that explicit and machine-checked
   reads it;
 - both aggregates run `scripts/ci_events.py --require-target-sha` over the
   downloaded shards before they tally anything, passing `--expect` the
-  worker matrix size (`--expect 19` for Verilator, `--expect 4` for Yosys)
+  worker count (`--expect 28` for Verilator, `--expect 4` for Yosys)
   and exactly three sources, `--sha gate="$GATE_SHA"`
   (the gate's `target_sha` through the step env), `--sha run="$GITHUB_SHA"`
   and `--sha checkout="$(git rev-parse HEAD)"`, and print the SHA in their
@@ -1717,7 +1762,8 @@ passes `--shard ${{ matrix.shard }}/${{ matrix.total }}` and names itself the
 same way. `--check` requires that singleton to equal the shard-list length and
 derives the aggregate's `--expect` from the list. It refuses a missing or stale
 total and any literal or `strategy.job-total` denominator in a script or job
-name. With a matrix of seven and a stale total of six, the check fails before
+name. These rules hold the template. In the generated `rtl.yml` the Verilator list has twenty-seven entries under a
+total of twenty-eight, because worker 3 is `verilator-netlist-shard`. With a matrix of seven and a stale total of six, the check fails before
 shard 6/7's suites or tops can be omitted while the artifact counts agree.
 
 The aggregates refuse, and the check fails rather than skips:
@@ -2582,9 +2628,9 @@ gives each job whose steps name `CI_CENSUS_JOBS`, today only
 `publication-census`, a `Set memory-derived census workers` step after the
 CPU budget step. It takes the job's memory M as the smaller of `MemTotal`
 and every numeric `memory.max` from the job's own cgroup up to the root
-the job can see, so an act job container reads its eight-GiB limit and a
+the job can see, so an act job container reads its own limit and a
 hosted runner without a cgroup limit reads its RAM. It then sets
-`CI_CENSUS_JOBS` to `min(nproc, floor(2 * M / (3 * 1242214400)))`, and to
+`CI_CENSUS_JOBS` to `min(nproc, floor(2 * M / (3 * 2027560960)))`, and to
 one when that is zero. The constant is `CENSUS_WORKER_BYTES` in
 `scripts/ci_runtime_workflows.py`, the measured sv2v peak given below; the
 other third of M is headroom for the driver, the Yosys that follows each
@@ -2594,8 +2640,8 @@ or at any ancestor, fails the step before `CI_CENSUS_JOBS` is written, and
 so does a cgroup directory on the walk that cannot be searched. A
 non-numeric limit, a missing `MemTotal` or zero CPUs also fail the step.
 `scripts/ci_gate_workflows_selftest.py` executes the emitted shell over
-planted meminfo and cgroup files: four workers in an eight-GiB container at
-sixteen CPUs and on a four-CPU hosted runner, two under a lower ancestor
+planted meminfo and cgroup files: two workers in an eight-GiB container, one
+in a four-GiB one, four on a four-CPU hosted runner, two under a lower ancestor
 limit, two at two CPUs, one below one worker's memory, and sixteen with no
 memory controller. It refuses a mode-000 limit at the leaf and at an
 ancestor, a mode-000 ancestor cgroup, a limit that is a directory, and each
@@ -2651,13 +2697,14 @@ The trusted base's copy of the constant is the anchor, as for the rest of the ru
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
-`verilator-shards` names six, so its twenty-eight legs can fill every range of a six-job geometry.
+`verilator-shards` names six, so its twenty-seven legs can fill every range of a six-job geometry.
+The twenty-eighth worker, `verilator-netlist-shard`, is a job of its own and outside that cap.
 At act's default of four, a full replay at six jobs of eight CPUs can leave two ranges idle while legs wait.
 The cap is six rather than the leg count because a leg waiting for a range is admitted before the jobs that become ready after it.
-Twenty-eight waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
+Twenty-seven waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
 Each leg keeps its range and the geometry's memory cap.
 In a measured full replay at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
-On GitHub the same literal limits the matrix to six hosted runners at once, so a hosted full run is slower.
+On GitHub the same literal limits the matrix to six hosted runners at once, beside the netlist worker's one, so a hosted full run is slower.
 Uncapped, GitHub runs 15 to 19 legs at once and the matrix takes 29 to 54 minutes; the same legs six at a time, in matrix order, take 70 to 85.
 The cap spends that hosted time to shorten the local replay.
 
@@ -2887,8 +2934,8 @@ independently contained by the same verified cleanup.
 The sharded exhaustive workers (twenty-eight Verilator, four Yosys) carry their
 checked denominator through the singleton `matrix.total` dimension.
 `scripts/ci_events.py` proves that value
-equals the `matrix.shard` list length and that every job name and shard command
-uses it. Sharded matrices may not use `include` or `exclude`, because either can
+equals the template's `matrix.shard` list length and that every job name and shard command
+uses it. The generator then moves Verilator worker 3 to a job of its own, with its index and the total written out. Sharded matrices may not use `include` or `exclude`, because either can
 change the produced job set independently of that list and carrier. This retains
 GitHub's worker counts and avoids the negative `strategy.job-total`
 values produced by `act` 0.2.89 without a local workflow edit.
@@ -3152,9 +3199,19 @@ Resource bounds:
   141 Yosys runs, passed the same way. Of those sv2v runs, 10 exited nonzero,
   120 peaked at 1168056 to 1212036 KiB, and 20 were above 1205884 KiB.
   The largest of them, 1212036 KiB, was that run's largest process.
-  `CENSUS_WORKER_BYTES` is the larger of the two runs' largest processes,
+  `CENSUS_WORKER_BYTES` was then the larger of the two runs' largest processes,
   1213100 KiB or 1242214400 bytes. Yosys peaked at 380492 KiB, and the scope
   at 5569384448 bytes.
+- By `342d3359` the datapath's text had outgrown that figure. `/usr/bin/time`
+  around sv2v, over the six shapes in both placements, gives peaks of 1741976
+  to 1980040 KiB, and `CENSUS_WORKER_BYTES` is the largest, 2027560960 bytes.
+  With the old figure a four-GiB job container ran two workers, and leg 2 was
+  killed there. Without that limit, `census_legs.py run --leg 2 --jobs 2` peaked
+  at 8.5 GB: the self-test's arms that run the full census kept every shape's
+  netlist, up to 4.9 GB in one worker. Those arms now keep
+  their surveys, not their netlists, and a worker holds one netlist at a time.
+- Take the figure again when the datapath grows: it is the peak of one sv2v,
+  and an old figure shows first as a killed census leg, not as a slow one.
 - The same command at `--jobs 16` under the same cap reproduces #742: 113 of
   120 arms failed with sv2v `exit -9`, and the scope recorded 209 OOM kills,
   2298 OOM events and a peak at the cap. These are native measurements, not a
@@ -3668,10 +3725,10 @@ generated earlier in the same job. Verilator is now the only cache a LiteX
 worker restores.
 
 Yosys compilation now runs once in prerequisite `yosys-tool`.
-Its pinned source and cache-key construction are preserved. Source compilation
+Its pinned source is preserved; its cache key is `rtl-fast`'s ([One pinned Yosys](#one-pinned-yosys)). Source compilation
 uses the measured compiler bound described above.
-The four synthesis workers download the head-bound archive and prove versions.
-A cache miss therefore adds no source build inside a timed synthesis worker.
+The four synthesis workers and `verilator-netlist-shard` download the head-bound archive and prove versions.
+A cache miss therefore adds no source build inside a timed worker.
 The cold tool projection uses the review's conservative 600-second build estimate
 plus 120 seconds; the bounded sixteen-CPU local build measured 360.05 seconds.
 This is a projection for standard hosted runners, not a hosted cold-build result.
@@ -3679,7 +3736,8 @@ Synthesis workers retain their measured 494/25/32/31-second baseline windows,
 plus 60 seconds for download, extraction and execution evidence.
 Each row's own bound is 60% of its job's limit, except the elaborate workers',
 which is their 45-minute limit itself (#737), and the regular Verilator
-workers', which is #998's budget (below).
+workers', which is #998's budget (below). The Verilator rows are the projection at 97 units; a later suite moves
+them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
@@ -3699,32 +3757,32 @@ workers', which is #998's budget (below).
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
 | `verilator-shards 0/28` | 1275 | 1276 | 1 |
-| `verilator-shards 1/28` | 1210 | 1276 | 66 |
+| `verilator-shards 1/28` | 1254 | 1276 | 22 |
 | `verilator-shards 2/28` | 1267 | 1276 | 9 |
-| `verilator-shards 3/28` | 1169 | 1276 | 107 |
-| `verilator-shards 4/28` | 1217 | 1276 | 59 |
-| `verilator-shards 5/28` | 1197 | 1276 | 79 |
-| `verilator-shards 6/28` | 1177 | 1276 | 99 |
-| `verilator-shards 7/28` | 1173 | 1276 | 103 |
-| `verilator-shards 8/28` | 1168 | 1276 | 108 |
-| `verilator-shards 9/28` | 1167 | 1276 | 109 |
-| `verilator-shards 10/28` | 1165 | 1276 | 111 |
-| `verilator-shards 11/28` | 1209 | 1276 | 67 |
-| `verilator-shards 12/28` | 1202 | 1276 | 74 |
-| `verilator-shards 13/28` | 1215 | 1276 | 61 |
-| `verilator-shards 14/28` | 1205 | 1276 | 71 |
-| `verilator-shards 15/28` | 1164 | 1276 | 112 |
-| `verilator-shards 16/28` | 1166 | 1276 | 110 |
-| `verilator-shards 17/28` | 1163 | 1276 | 113 |
-| `verilator-shards 18/28` | 1166 | 1276 | 110 |
-| `verilator-shards 19/28` | 1164 | 1276 | 112 |
-| `verilator-shards 20/28` | 1166 | 1276 | 110 |
-| `verilator-shards 21/28` | 1210 | 1276 | 66 |
-| `verilator-shards 22/28` | 1213 | 1276 | 63 |
-| `verilator-shards 23/28` | 1227 | 1276 | 49 |
-| `verilator-shards 24/28` | 1164 | 1276 | 112 |
-| `verilator-shards 25/28` | 1163 | 1276 | 113 |
-| `verilator-shards 26/28` | 1163 | 1276 | 113 |
+| `verilator-netlist-shard` (3/28) | 1240 | 1276 | 36 |
+| `verilator-shards 4/28` | 1238 | 1276 | 38 |
+| `verilator-shards 5/28` | 1237 | 1276 | 39 |
+| `verilator-shards 6/28` | 1240 | 1276 | 36 |
+| `verilator-shards 7/28` | 1237 | 1276 | 39 |
+| `verilator-shards 8/28` | 1237 | 1276 | 39 |
+| `verilator-shards 9/28` | 1268 | 1276 | 8 |
+| `verilator-shards 10/28` | 1255 | 1276 | 21 |
+| `verilator-shards 11/28` | 1246 | 1276 | 30 |
+| `verilator-shards 12/28` | 1239 | 1276 | 37 |
+| `verilator-shards 13/28` | 1236 | 1276 | 40 |
+| `verilator-shards 14/28` | 1236 | 1276 | 40 |
+| `verilator-shards 15/28` | 1238 | 1276 | 38 |
+| `verilator-shards 16/28` | 1236 | 1276 | 40 |
+| `verilator-shards 17/28` | 1235 | 1276 | 41 |
+| `verilator-shards 18/28` | 1235 | 1276 | 41 |
+| `verilator-shards 19/28` | 1236 | 1276 | 40 |
+| `verilator-shards 20/28` | 1237 | 1276 | 39 |
+| `verilator-shards 21/28` | 1238 | 1276 | 38 |
+| `verilator-shards 22/28` | 1263 | 1276 | 13 |
+| `verilator-shards 23/28` | 1262 | 1276 | 14 |
+| `verilator-shards 24/28` | 1271 | 1276 | 5 |
+| `verilator-shards 25/28` | 1274 | 1276 | 2 |
+| `verilator-shards 26/28` | 1275 | 1276 | 1 |
 | `verilator-shards 27/28` | 1530 | 2160 | 630 |
 
 Verilator figures already include their 122-second overhead allowance.
@@ -3740,6 +3798,7 @@ over the budget, up to 1306 seconds. They run on workers 14 and 15
 The twenty-eighth makes room for the `stream_query` bench's provisional 720-second
 figure: at twenty-seven workers it leaves seven regular workers over the budget,
 up to 1304 seconds ([provenance](TESTING.md)).
+The `map_query` bench's provisional 360-second figure needs no further worker.
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
@@ -4156,8 +4215,8 @@ These are Git object digests, verified after the release checkout.
 A changed workflow invalidates the recipe digest automatically.
 Cache hits still require the existing installed-version checks.
 
-One key differs: `rtl-fast`'s `yosys-tool` (#789, see
-[Fast feedback](#fast-feedback)). Its recipe digest is not of the workflow
+One key differs: the one of both `yosys-tool` jobs (#789, see
+[One pinned Yosys](#one-pinned-yosys)). Its recipe digest is not of the workflow
 files. It is the SHA-256 of the build's inputs in the generated tool job: the
 workflow's `env` and `defaults`, the tool job's keys but those that only
 schedule it, and every step up to and including the build as it runs, the
@@ -4167,6 +4226,7 @@ workflow edit that changes none of these leaves the key unchanged; an edit of
 any of them changes it. The generated-graph comparison in `ci_events.py`
 holds that key to the generator's output, and `ci_fast_tool_selftest.py` (run
 by `ci_gate_workflows_selftest.py`) removes each input from it and requires a
-refusal, and edits each input and requires a new key. `yosys-elaboration` restores the same key and refuses a miss. If the
+refusal, and edits each input and requires a new key. In `rtl-fast`, `yosys-elaboration`, the census legs and
+`split-cdc` restore the same key and refuse a miss. If the
 tool job's cache save did not complete, re-run all of the workflow's jobs, not
 only the failed ones: re-running the consumer alone cannot rebuild the tree.

@@ -1947,6 +1947,16 @@ Neither processor runs a hygiene check of its own, so new processor debt is
 first seen here, at the pin bump that brings it. That is the recorded state,
 not a plan: whether the owning repositories adopt the check is their decision.
 
+### No symbolic link is tracked
+
+`--check` also refuses every symbolic link git tracks in this repository, in
+any directory and whatever its name; there is no ratchet for it. CI's local
+runner takes no tree that holds one, and it says so only when a run is due: a
+pull request with 225 of them passed its reviews first. A file that several
+directories need is copied by the script that needs it, as
+`scripts/move_proof_selftest.sh` copies its fixture gate. A submodule's own
+links belong to its repository and are not judged.
+
 ### The rewrite is isolated, and the isolation is proven
 
 The gate and its ratchets landed first, at the measured values. The mechanical

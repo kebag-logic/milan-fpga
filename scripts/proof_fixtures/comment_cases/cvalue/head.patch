@@ -1,0 +1,9 @@
+diff --git a/tb/bench.sv b/tb/bench.sv
+index 49656cc..cff5a23 100644
+--- a/tb/bench.sv
++++ b/tb/bench.sv
+@@ -1,3 +1,3 @@
+ `ifdef EXTERNAL
+-module bench; initial $display("%d", `EXTERNAL); endmodule
++module bench; initial $display("%d", 1); endmodule
+ `endif

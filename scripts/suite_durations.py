@@ -38,6 +38,7 @@ SUITE_SECONDS = {
     "clkvalid": 18,
     "cls": 6,
     "controller_rate": 9,
+    "counter_query": 240,
     "crf_rx": 832,
     "crf_tx": 6,
     "csr": 329,
@@ -58,6 +59,7 @@ SUITE_SECONDS = {
     "link_guard": 7,
     "maap": 1375,
     "mac_rmon": 12,
+    "map_query": 360,
     "mbx": 299,
     "media_grid_align": 255,
     "media_nco": 17,
@@ -81,6 +83,7 @@ SUITE_SECONDS = {
     "render_queue": 126,
     "rx_filter": 18,
     "shaper_core": 7,
+    "stream_query": 720,
     "tcam": 29,
     "tcam_csr": 6,
     "tdm": 7,
@@ -91,5 +94,5 @@ SUITE_SECONDS = {
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of suite_shards.py's new-suite steps).
-PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "ctr_change_arb", "input_loopback", "input_loopback_dp",
-                                                "reboot_ctrl"})
+PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "counter_query", "ctr_change_arb", "input_loopback",
+                                                "input_loopback_dp", "map_query", "reboot_ctrl", "stream_query"})

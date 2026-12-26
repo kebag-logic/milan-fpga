@@ -30,7 +30,8 @@ module tb_split_top
   import KL_mbx_pkg::*;
 #(
   parameter int SPLIT_P = 1,    //! the datapath's CTRL_SPLIT_P
-  parameter int N_STREAMS_P = 1 //! the datapath's N_STREAMS (#948: 8 for the twin's 8x8 fan-out leg)
+  parameter int N_STREAMS_P = 1, //! the datapath's N_STREAMS (#948: 8 for the twin's 8x8 fan-out leg)
+  parameter int REBOOT_HOLD_MS_P = 3_500 //! the datapath's PHY hold before a reboot's reload, in milliseconds
 ) (
   input  wire                     sys_clk,
   input  wire                     sys_rst_n,
@@ -57,6 +58,10 @@ module tb_split_top
   output wire                     tx_tlast,
   input  wire                     tx_tready,
   input  wire                     link_up,
+  //! ---- the platform's reboot request, and what KL_reboot_ctrl does with it
+  input  wire                     reboot_req,
+  output wire                     phy_hold,
+  output wire                     icap_csib,
   input  wire  [1:0]              mac_speed,          //! the MAC's speed indication: 2 1000, 1 100 Mb/s
   //! ---- the datapath's CSR window (AXI4-Lite, on dp_clk): the platform
   //! firmware's ctrl_plat_io.h reaches it here in the two-placement
@@ -356,7 +361,8 @@ module tb_split_top
   always_ff @(posedge dp_clk) if (tx_tvalid && tx_tready && tx_tlast) txend_tgl_r <= !txend_tgl_r;
 
   // ---- the split datapath ----------------------------------------------------------
-  milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0)) u_dp (
+  milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0),
+                   .REBOOT_HOLD_MS_P(REBOOT_HOLD_MS_P)) u_dp (
     .axis_clk(dp_clk), .axis_resetn(dp_rst_n), .gtx_clk(dp_clk), .gtx_resetn(dp_rst_n),
     .clk_audio_i(dp_clk), .clk_tdm_i(dp_clk), .i_ps_clk(dp_clk), .i_mmcm_locked(1'b1),
     .s_axis_mac_rx_tdata(rx_tdata), .s_axis_mac_rx_tkeep(rx_tkeep), .s_axis_mac_rx_tvalid(rx_tvalid),
@@ -366,6 +372,7 @@ module tb_split_top
     .i_mac_mii(1'b0), .i_mac_mode_request(1'b0), .o_mac_mode_grant(), .i_mac_tx_discard(1'b0),
     .i_mac_tx_xing_rst(1'b0),
     .i_ethtxend_tgl(txend_tgl_r),
+    .i_reboot_req(reboot_req), .o_reboot_phy_hold(phy_hold), .o_icap_csib(icap_csib),
     .i_mac_speed(mac_speed), .i_link_up(link_up), .i_full_duplex(1'b1),
     .s_axi_awaddr, .s_axi_awvalid, .s_axi_awready, .s_axi_wdata, .s_axi_wstrb, .s_axi_wvalid, .s_axi_wready,
     .s_axi_bresp, .s_axi_bvalid, .s_axi_bready, .s_axi_araddr, .s_axi_arvalid, .s_axi_arready, .s_axi_rdata,

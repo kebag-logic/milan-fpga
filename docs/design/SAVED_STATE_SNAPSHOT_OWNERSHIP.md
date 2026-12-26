@@ -336,7 +336,8 @@ id is a constant 0. Read by the writer as words 8 to 15 of the backend face
 | ERASE on r ends with done | no change: open[r] stays set | - |
 | WRITE or ERASE on r ends with err and no done | no change | - |
 | partial WRITE on r ends with done | no change | - |
-| stream abandoned, accepted write silent, readiness withheld | no change (the operation never ends) | - |
+| WRITE stream abandoned: no byte for `T_WSTARVE_MS_P`, the memory owing none | no change: the backend ends it with err, as the err row (#1154) | - |
+| accepted write silent, readiness withheld | no change (the operation never ends) | - |
 | any READ | no change | - |
 
 A grant on the same edge as a close or an accepted reload wins, because its
@@ -1074,7 +1075,8 @@ implements it:
    for the debounce window and no commit bracket is open. dev_busy does NOT
    block a commit: an open record keeps its last verified bytes, so a wedged
    producer cannot stop every other record from being saved (mutant
-   F05_device_busy_gate_kept, the tracked gate, is killed by B9).
+   F05_device_busy_gate_kept, the tracked gate, is killed by D4c: since the
+   backend ends a starved WRITE (#1154), B9's device no longer stays busy).
 3. Capture.
    1. Prefill the stage from the authoritative slot, or with the
       [section 6.1](SAVED_STATE_FASTCONNECT.md#61-the-container) blank image
@@ -1219,7 +1221,7 @@ strobe the harness writes on the control face.
 | Two failed records, then an operation on a third | B6, B6b | real + BFM | last_verified_kept (0x20, 0x30), later_record_persists@end:0x21, open_records_named@end | FAILS |
 | First boot, erased records | B7 | real | first_boot_erased_image_accepted@blank_commit | passes |
 | First boot, failed ERASE | B8 | real + BFM | never_written_record_stays_erased@end:0x20 | passes |
-| Abandoned WRITE stream | B9 | real + BFM | later_record_persists@abandoned:0x20, stuck_record_reported | FAILS |
+| Abandoned WRITE stream | B9 | real + BFM | later_record_persists@abandoned:0x20, starved_write_ended@abandoned:0x21 | FAILS |
 | Partial WRITE | B10 | real + BFM | later_record_persists@end:0x21 | FAILS |
 | Power cycle after B1, B2, B4, B9 | R_power_cycle | slots of the run | restores_last_verified@restored | FAILS (B1, B2, B4) |
 | Writer loss and recovery | D1 | real | status rows (0,0,1), (1,0,0), (0,1,1), (1,0,0) | passes |
@@ -1484,7 +1486,7 @@ the real port in C1r, C2r, C2e and C1g) or for the alarm (already exported).
 | The tracked rule (an ACK pulse clears dirty; the live image is the copy) | The issue #418 race and the round-1 counterexample | EXECUTED: A2 and B1 fail on the tracked build (section 2) |
 | Round 2 as written (an attestation the flash write does not depend on) | A stale mask attests an erased span | EXECUTED: M08 and F01 are killed by C2 and fail C2e |
 | A content rule (an erased span means "in progress") | Contradicts the ratified KLJ2 [6.1](SAVED_STATE_FASTCONNECT.md#61-the-container) erased-record rule: first-boot erased records are legitimate, and an erased span validates | EXECUTED: B7 passes only because erased records are accepted; C2e under M08 promotes an erased span that validates |
-| Device idle as the record boundary; the tracked device-busy gate | Device idle occurs inside a logical record, and a gate on it lets one wedged record stop every other record | EXECUTED: C1g (idle between ERASE done and WRITE grant); F05 is killed by B9 |
+| Device idle as the record boundary; the tracked device-busy gate | Device idle occurs inside a logical record, and a gate on it lets one wedged record stop every other record | EXECUTED: C1g (idle between ERASE done and WRITE grant); F05 is killed by D4c |
 | A completion counter, generation or sticky identity alone, without a per-record open bit | A counter of completions cannot see a record that is not completing, which is exactly the ERASE-error counterexample; the per-record open bit is the smallest sticky identity that names the record | EXECUTED proxies: M01 (open at completion) killed by B1, M02 (close on any completion) killed by C1g |
 | Freezing the producer for the whole flash transaction | [Section 9.4](SAVED_STATE_FASTCONNECT.md#94-the-deadlines)'s worst case is 3.07 s at 1x1 and 3.26 s at 8x8, one erase dominating; the control plane would stall for seconds | EXECUTED: M07 (hold never expires) killed by C2 : hold_bounded; F3 keeps the producer's longest request-to-grant wait at 1 cycle with no flash at all; A9 keeps nvm_backed and a 250 ms heartbeat gap through a 3 s erase |
 | An edge-detected producer change (the tracked parent glue) | A second change while the level is high is lost | EXECUTED: G01 killed by E1 |
@@ -1870,6 +1872,9 @@ Physical timing and memory ordering remain UNRESOLVED 6.
    write wedges the single-outstanding device face, so no later record
    operation of any record is granted until reset; a device-face timeout that
    ends such an operation with err is a possible follow-up, not proposed here.
+   A WRITE whose initiator stops feeding it, the memory owing nothing, is no
+   longer such a case: the backend ends it with err after `T_WSTARVE_MS_P`
+   (#1154; B9, and mutant M21_starved_write_held, which keeps it open).
 5. The JEDEC identity-mismatch revocation cause of
    [section 9.2](SAVED_STATE_FASTCONNECT.md#92-when-it-sets-when-it-is-revoked-and-when-the-loss-is-forgiven)
    has no reporter at the current source.

@@ -28,14 +28,18 @@
 //     concatenates records with no padding;
 //   * nvm_stale as a latch cleared only by reset with the published bit masked,
 //     so a clean recovery republishes stale=1 on the next ordinary change;
-//   * a READ served out of an image nobody validated, instead of blank flash.
+//   * a READ served out of an image nobody validated, instead of blank flash;
+//   * a WRITE whose initiator stopped feeding it held open until reset, the
+//     starve bound running while the memory owes a beat, or a starved WRITE
+//     ended with done, closing its half record.
 // Each has a negative control (tb/verilator/nvm_backend/mutate.py) that MUST
-// fail; the Makefile runs all four and reddens if any of them passes.
+// fail; the Makefile runs all seven and reddens if any of them passes.
 
 #include "Vnvm.h"
 #include "verilated.h"
 #include "../../common/verilator_harness.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstdint>
@@ -110,6 +114,29 @@ struct Bridge {
   std::set<uint32_t> poisoned;  // word addresses that answer err
 };
 
+// A WRITE as its initiator feeds it: `fed` of the frame's bytes and then
+// nothing, as the map writer and the processor port do when they abandon a
+// write mid-record. Byte `pause_at` may be held back for `pause_ms` from the
+// memory's answer to the byte before it, the moment the backend starts to
+// wait on the initiator alone.
+struct FedWrite {
+  unsigned fed = 0;
+  unsigned pause_at = ~0u;  // the initiator pauses after this many bytes
+  bool pause_each = false;  // or after every byte
+  int pause_ms = 0;
+  int pause_clk = 0;        // clocks added to the pause
+  // no image configured (S_WDISCARD): nothing reaches memory, so the pause
+  // counts from the paused byte's transfer instead of the memory's answer
+  bool discard = false;
+  // what the run saw, in clocks counted by the harness
+  int ended = 0;            // +1 done, -1 err, 0 neither within the guard
+  long ended_at = -1;       // the clock the terminal pulse showed
+  long last_answer_at = -1; // the clock of the memory's last write commit
+  long last_take_at = -1;   // the clock of the last byte transferred
+  unsigned answers = 0;     // memory write commits during the command
+  unsigned taken = 0;       // bytes the handshake transferred
+};
+
 // One graded run against one record table.
 class NvmBackendHarness {
  public:
@@ -132,6 +159,10 @@ class NvmBackendHarness {
   void set_valid(bool valid, unsigned verdict);
   bool dev_cmd(int op, unsigned region, unsigned offset, unsigned len,
                std::vector<uint8_t> *rd, const uint8_t *wr);
+  void cmd_edge(int n);
+  void dev_write_fed(unsigned region, const std::vector<uint8_t> &frame,
+                     FedWrite &w);
+  bool record_open(unsigned id);
   void program_map_tables();
   void test_unconfigured();
   void test_validity_gate();
@@ -153,6 +184,14 @@ class NvmBackendHarness {
   void test_stale();
   void test_stale_deadlines();
   void test_ownership();
+  void test_starved_write();
+  void test_starve_slow_answer();
+  void test_starve_pause();
+  void test_starve_edge(bool discard);
+  void test_starve_discard_pauses();
+  void test_starved_discard();
+  void test_starve_never_fed();
+  void test_starve_reset();
 
   static constexpr uint32_t IMG_BASE = 0x40000000u;
   static constexpr int RESET_CYCLES = 8;
@@ -160,6 +199,8 @@ class NvmBackendHarness {
   // Section 9.2. CLK_HZ_P is 10 kHz in this build, so a "millisecond" is 10
   // clocks and T_ALIVE_MS_P is 4.
   static constexpr int MS = 10;
+  //! T_WSTARVE_MS_P of this build (the Makefile passes one value to both)
+  static constexpr int T_WSTARVE_MS = T_WSTARVE_MS_TB;
   // R_STAT bit positions of the backend's status word (KL_nvm_backend.sv)
   static constexpr uint32_t STAT_BACKED = 1u << 6;
   static constexpr uint32_t STAT_IMG_VALID = 1u << 7;
@@ -184,6 +225,7 @@ class NvmBackendHarness {
   //! heartbeat the backend from inside a long device-face command: see
   //! dev_cmd(). Off by default, so every existing case is unchanged.
   bool hb_during_cmd_ = false;
+  long clk_ = 0;  // clock edges since the model was built
   int checks_ = 0;
   int fails_ = 0;
 
@@ -404,6 +446,7 @@ void NvmBackendHarness::posedge() {
   dut_->eval();
   dut_->clk_i = 0;
   dut_->eval();
+  clk_++;
   if (watch_stale_ && dut_->nvm_backed_o && !dut_->nvm_dirty_o &&
       dut_->nvm_stale_o)
     bad_pair_++;
@@ -483,27 +526,7 @@ bool NvmBackendHarness::dev_cmd(int op, unsigned region, unsigned offset,
     // and ready are high, so the next byte may only appear after that edge --
     // exactly as KL_pp_nvm_port drives its device face
     bool took = wr && dut_->dev_wvalid_i && dut_->dev_wready_o;
-    //! A live writer answers the liveness deadline THROUGH a long operation
-    //! (design page 9.4, and case A9 of the snapshot-ownership page keeps a
-    //! 250 ms heartbeat gap through a 3 s erase). At this suite's scaled
-    //! clock one "millisecond" is ten clocks, so a whole-record WRITE
-    //! outlives T_ALIVE_MS_P, and section 9.2's rows would be measuring the
-    //! scaled deadline instead of the rule under test. The strobe rides THIS
-    //! cycle's edge: it must add no edge of its own, or the byte handshake
-    //! below loses a byte and the command never completes.
-    bool hb_now = hb_during_cmd_ && guard && (guard % 8) == 0;
-    if (hb_now) {
-      dut_->csr_sel_i = 1;
-      dut_->csr_we_i = 1;
-      dut_->csr_addr_i = 4;
-      dut_->csr_wdata_i = 1u;
-      settle();
-    }
-    posedge();
-    if (hb_now) {
-      dut_->csr_sel_i = 0;
-      dut_->csr_we_i = 0;
-    }
+    cmd_edge(guard);
     if (took) {
       wi++;
       if (wi < len) dut_->dev_wdata_i = wr[wi];
@@ -519,6 +542,90 @@ bool NvmBackendHarness::dev_cmd(int op, unsigned region, unsigned offset,
   check(false, "%s: a command on region 0x%02X never completed",
         shape_.c_str(), region);
   return false;
+}
+
+// The clock edge of cycle `n` of a device-face command.
+void NvmBackendHarness::cmd_edge(int n) {
+  //! A live writer answers the liveness deadline THROUGH a long operation
+  //! (design page 9.4, and case A9 of the snapshot-ownership page keeps a
+  //! 250 ms heartbeat gap through a 3 s erase). At this suite's scaled
+  //! clock one "millisecond" is ten clocks, so a whole-record WRITE
+  //! outlives T_ALIVE_MS_P, and section 9.2's rows would be measuring the
+  //! scaled deadline instead of the rule under test. The strobe rides THIS
+  //! cycle's edge: it must add no edge of its own, or the command's byte
+  //! handshake loses a byte and the command never completes.
+  bool hb_now = hb_during_cmd_ && n && (n % 8) == 0;
+  if (hb_now) {
+    dut_->csr_sel_i = 1;
+    dut_->csr_we_i = 1;
+    dut_->csr_addr_i = 4;
+    dut_->csr_wdata_i = 1u;
+    settle();
+  }
+  posedge();
+  if (hb_now) {
+    dut_->csr_sel_i = 0;
+    dut_->csr_we_i = 0;
+  }
+}
+
+// A whole-frame WRITE into `region`, fed as `w` says. The byte handshake is
+// dev_cmd's; what it adds is an initiator that stops, or pauses, and the
+// clocks of the memory's answers and of the terminal.
+void NvmBackendHarness::dev_write_fed(unsigned region,
+                                      const std::vector<uint8_t> &frame,
+                                      FedWrite &w) {
+  dut_->dev_req_i = 1;
+  dut_->dev_op_i = 1;  // WRITE
+  dut_->dev_region_i = region;
+  dut_->dev_offset_i = 0;
+  dut_->dev_len_i = static_cast<uint16_t>(frame.size());
+  dut_->dev_wvalid_i = w.fed ? 1 : 0;
+  dut_->dev_wdata_i = frame[0];
+  tick();
+  dut_->dev_req_i = 0;
+
+  const unsigned writes_before = br_.writes;
+  unsigned wi = 0;
+  bool paused = false;
+  long resume_at = -1;
+  for (int n = 0; n < CMD_GUARD_CYCLES; n++) {
+    settle();
+    const bool done = dut_->dev_done_o != 0;
+    const bool err = dut_->dev_err_o != 0;
+    const bool took = dut_->dev_wvalid_i && dut_->dev_wready_o;
+    const unsigned writes = br_.writes;
+    cmd_edge(n);
+    if (br_.writes != writes) {
+      w.last_answer_at = clk_;
+      if (paused && resume_at < 0) resume_at = clk_ + w.pause_ms * MS + w.pause_clk;
+    }
+    if (took) {
+      w.taken++;
+      w.last_take_at = clk_;
+      wi++;
+      paused = wi < w.fed && (wi == w.pause_at || w.pause_each);
+      //! the pause counts from the memory's answer, set above when it comes
+      if (paused) resume_at = w.discard ? clk_ + w.pause_ms * MS + w.pause_clk : -1;
+      dut_->dev_wvalid_i = (wi < w.fed && !paused) ? 1 : 0;
+      if (wi < frame.size()) dut_->dev_wdata_i = frame[wi];
+    }
+    if (paused && resume_at >= 0 && clk_ >= resume_at) {
+      paused = false;
+      dut_->dev_wvalid_i = wi < w.fed ? 1 : 0;
+    }
+    if (done || err) {
+      w.ended = done ? 1 : -1;
+      w.ended_at = clk_ - 1;  // the pulse showed in the cycle before this edge
+      break;
+    }
+  }
+  dut_->dev_wvalid_i = 0;
+  w.answers = br_.writes - writes_before;
+}
+
+bool NvmBackendHarness::record_open(unsigned id) {
+  return (csr_read(R_OWN0 + (id >> 5)) >> (id & 31u)) & 1u;
 }
 
 // ---------------------------------------------------------------------------
@@ -1146,6 +1253,261 @@ void NvmBackendHarness::test_ownership() {
         shape_.c_str());
 }
 
+// The starved-write bound (T_WSTARVE_MS_P). An initiator that abandons a
+// WRITE mid-record feeds no more bytes, and the memory owes nothing once it
+// has answered the last one: the backend ends the write with err more than
+// T_WSTARVE_MS_P after that answer and at most a millisecond (and the two
+// clocks of S_ERR) later. The err is the device's own terminal: it writes
+// nothing more and leaves the record open (no done, so no capture copies the
+// half record), and the next whole-record WRITE succeeds and closes it.
+void NvmBackendHarness::test_starved_write() {
+  reset_dut();
+  boot_load();
+  hb_during_cmd_ = true;
+  const Rec &r = recs_[0];
+  std::vector<uint8_t> frame(area_.begin() + r.off, area_.begin() + r.off + r.flen);
+  for (auto &byte : frame) byte ^= 0x3C;
+  const auto before = mem_;
+  FedWrite w;
+  w.fed = r.flen / 2;
+  dev_write_fed(r.id, frame, w);
+  const long waited = w.ended_at - w.last_answer_at;
+  check(w.ended == -1,
+        "%s: a WRITE whose initiator stopped after %u of %u bytes ended %s, "
+        "wanted err", shape_.c_str(), w.fed, r.flen,
+        w.ended > 0 ? "with done" : "never");
+  check(w.ended != -1 || (waited > T_WSTARVE_MS * MS && waited <= (T_WSTARVE_MS + 1) * MS + 2),
+        "%s: the starved WRITE ended %ld clocks after the memory's last answer, "
+        "wanted more than %d and at most %d", shape_.c_str(), waited,
+        T_WSTARVE_MS * MS, (T_WSTARVE_MS + 1) * MS + 2);
+  check(w.answers == w.fed,
+        "%s: the starved WRITE made %u memory write(s) for its %u bytes",
+        shape_.c_str(), w.answers, w.fed);
+  const unsigned writes = br_.writes;
+  int pulses = 0;
+  for (int i = 0; i < 2 * T_WSTARVE_MS * MS; i++) {
+    settle();
+    pulses += dut_->dev_err_o + dut_->dev_done_o;
+    cmd_edge(i + 1);
+  }
+  check(pulses == 0 && br_.writes == writes,
+        "%s: after the starved WRITE's err the backend gave %d more terminal(s) "
+        "and %u more memory write(s)", shape_.c_str(), pulses, br_.writes - writes);
+  check(std::equal(frame.begin(), frame.begin() + w.fed, mem_.begin() + r.off) &&
+            std::equal(before.begin() + r.off + w.fed, before.begin() + r.off + r.flen,
+                       mem_.begin() + r.off + w.fed),
+        "%s: the starved WRITE did not leave exactly its %u fed bytes in memory",
+        shape_.c_str(), w.fed);
+  check(record_open(r.id) && !dut_->nvm_dirty_o,
+        "%s: the starved WRITE's err %s", shape_.c_str(),
+        record_open(r.id) ? "made the image committable" : "closed its half record");
+  check(dev_cmd(1 /*WRITE*/, r.id, 0, r.flen, 0, frame.data()) && !record_open(r.id) &&
+            dut_->nvm_dirty_o,
+        "%s: the whole-record WRITE after a starved one did not succeed and "
+        "close the record", shape_.c_str());
+  hb_during_cmd_ = false;
+}
+
+// The bound never runs while the memory owes the backend a beat (S_WREQ,
+// S_WDONE: the ruled quarantine). The memory takes longer than the bound to
+// answer the last fed byte; the err still comes only the bound after that
+// answer, and the byte is in memory.
+void NvmBackendHarness::test_starve_slow_answer() {
+  reset_dut();
+  boot_load();
+  hb_during_cmd_ = true;
+  const Rec &r = recs_[0];
+  std::vector<uint8_t> frame(area_.begin() + r.off, area_.begin() + r.off + r.flen);
+  br_.latency = (T_WSTARVE_MS + 2) * MS;
+  FedWrite w;
+  w.fed = 2;
+  dev_write_fed(r.id, frame, w);
+  br_.latency = 3;
+  check(w.ended == -1 && w.answers == w.fed,
+        "%s: a starved WRITE whose memory answered each byte %d ms late ended "
+        "%s after %u of its %u answers, wanted err after the last",
+        shape_.c_str(), T_WSTARVE_MS + 2,
+        w.ended < 0 ? "with err" : w.ended > 0 ? "with done" : "never",
+        w.answers, w.fed);
+  const long waited = w.ended_at - w.last_answer_at;
+  check(w.ended != -1 || waited > T_WSTARVE_MS * MS,
+        "%s: the starved WRITE behind a slow memory ended %ld clocks after its "
+        "last answer, wanted more than %d", shape_.c_str(), waited,
+        T_WSTARVE_MS * MS);
+  // a beat the backend gave up on (a planted defect) drains before the next test
+  for (int i = 0; i < 4 * (T_WSTARVE_MS + 2) * MS; i++) tick();
+  hb_during_cmd_ = false;
+}
+
+// A byte one millisecond inside the bound is a live byte: the pump takes it
+// and the write completes and closes the record.
+void NvmBackendHarness::test_starve_pause() {
+  reset_dut();
+  boot_load();
+  hb_during_cmd_ = true;
+  const Rec &r = recs_[0];
+  std::vector<uint8_t> frame(area_.begin() + r.off, area_.begin() + r.off + r.flen);
+  FedWrite w;
+  w.fed = r.flen;
+  w.pause_at = r.flen / 2;
+  w.pause_ms = T_WSTARVE_MS - 1;
+  dev_write_fed(r.id, frame, w);
+  check(w.ended == 1 && w.answers == r.flen && !record_open(r.id) &&
+            std::equal(frame.begin(), frame.end(), mem_.begin() + r.off),
+        "%s: a WRITE whose byte %u came %d ms after the memory's answer, a "
+        "millisecond inside the bound, did not complete and close the record",
+        shape_.c_str(), w.pause_at, w.pause_ms);
+  hb_during_cmd_ = false;
+}
+
+// The bound at its edge. The initiator pauses after half the record and
+// offers its next byte on each clock from a millisecond inside the bound to
+// two past it, counted from the memory's answer, or with no image
+// configured (S_WDISCARD) from the paused byte's transfer. A byte the
+// handshake transfers is a live byte: it wins over the expiry on its own
+// clock, and the write ends done, every byte in memory (none when
+// discarded). A byte offered after the expiry is never transferred, and the
+// write ends err with the fed bytes alone. The window holds both outcomes,
+// so it straddles the edge.
+void NvmBackendHarness::test_starve_edge(bool discard) {
+  const Rec &r = recs_[0];
+  const std::vector<uint8_t> frame(area_.begin() + r.off, area_.begin() + r.off + r.flen);
+  const char *where = discard ? "a discarded WRITE" : "a WRITE";
+  int dones = 0;
+  int errs = 0;
+  int wrong = 0;
+  int first_wrong = 0;
+  FedWrite seen;
+  for (int extra = -MS - 2; extra <= 2 * MS + 4; extra++) {
+    reset_dut();
+    if (!discard) boot_load();
+    hb_during_cmd_ = !discard;
+    FedWrite w;
+    w.fed = r.flen;
+    w.pause_at = r.flen / 2;
+    w.pause_ms = T_WSTARVE_MS;
+    w.pause_clk = extra;
+    w.discard = discard;
+    dev_write_fed(r.id, frame, w);
+    hb_during_cmd_ = false;
+    const unsigned in_memory = discard ? 0u : w.taken;
+    const bool whole = w.ended == 1 && w.taken == r.flen;
+    const bool cut = w.ended == -1 && w.taken == w.pause_at;
+    if (w.answers != in_memory || !(whole || cut)) {
+      if (!wrong++) { first_wrong = extra; seen = w; }
+    }
+    (w.ended == 1 ? dones : errs)++;
+  }
+  check(wrong == 0,
+        "%s: %s whose byte came %d clocks past the bound ended %s with %u byte(s) "
+        "transferred and %u in memory, wanted done with all %u or err with the %u "
+        "fed (%d such run(s))", shape_.c_str(), where, first_wrong,
+        seen.ended > 0 ? "done" : seen.ended < 0 ? "err" : "never",
+        seen.taken, seen.answers, r.flen, r.flen / 2, wrong);
+  check(dones && errs,
+        "%s: %s paused across the bound's edge gave %d done(s) and %d err(s), "
+        "wanted both", shape_.c_str(), where, dones, errs);
+}
+
+// With no image configured the pump stays in S_WDISCARD for the whole write,
+// so only a byte restarts the count. Each byte comes a millisecond inside
+// the bound after the last: the write outlives the bound several times over
+// and still ends done, with nothing in memory.
+void NvmBackendHarness::test_starve_discard_pauses() {
+  reset_dut();
+  const Rec &r = recs_[0];
+  const std::vector<uint8_t> frame(8, 0x5A);
+  FedWrite w;
+  w.fed = static_cast<unsigned>(frame.size());
+  w.pause_each = true;
+  w.pause_ms = T_WSTARVE_MS - 1;
+  w.discard = true;
+  dev_write_fed(r.id, frame, w);
+  check(w.ended == 1 && w.taken == frame.size() && w.answers == 0,
+        "%s: a discarded WRITE whose every byte came %d ms after the last ended "
+        "%s after %u of its %zu bytes, wanted done", shape_.c_str(),
+        T_WSTARVE_MS - 1, w.ended > 0 ? "done" : w.ended < 0 ? "err" : "never",
+        w.taken, frame.size());
+}
+
+// A discarded WRITE starved after two bytes ends with one err, more than the
+// bound after its last byte and within the millisecond after, writes
+// nothing, and the next command is served.
+void NvmBackendHarness::test_starved_discard() {
+  reset_dut();
+  const Rec &r = recs_[0];
+  const std::vector<uint8_t> frame(r.flen, 0x5A);
+  FedWrite w;
+  w.fed = 2;
+  w.discard = true;
+  dev_write_fed(r.id, frame, w);
+  const long waited = w.ended_at - w.last_take_at;
+  check(w.ended == -1 && w.answers == 0 && waited > T_WSTARVE_MS * MS &&
+            waited <= (T_WSTARVE_MS + 1) * MS + 2,
+        "%s: a discarded WRITE starved after 2 bytes ended %s %ld clocks after its "
+        "last byte, wanted err after more than %d and at most %d", shape_.c_str(),
+        w.ended > 0 ? "with done" : w.ended < 0 ? "with err" : "never", waited,
+        T_WSTARVE_MS * MS, (T_WSTARVE_MS + 1) * MS + 2);
+  const std::array<uint8_t, 4> pat = {1, 2, 3, 4};
+  check(dev_cmd(1 /*WRITE*/, r.id, 0, 4, nullptr, pat.data()),
+        "%s: the WRITE after a starved discard was refused", shape_.c_str());
+}
+
+// A WRITE granted and never fed (an initiator that abandoned it on its
+// grant) is owed nothing by the memory: it ends with err, writes
+// nothing and leaves the record open.
+void NvmBackendHarness::test_starve_never_fed() {
+  reset_dut();
+  boot_load();
+  hb_during_cmd_ = true;
+  const Rec &r = recs_[0];
+  const std::vector<uint8_t> frame(area_.begin() + r.off, area_.begin() + r.off + r.flen);
+  FedWrite w;
+  dev_write_fed(r.id, frame, w);
+  hb_during_cmd_ = false;
+  check(w.ended == -1 && w.answers == 0 && record_open(r.id),
+        "%s: a WRITE granted and never fed ended %d with %u memory write(s), the "
+        "record %s", shape_.c_str(), w.ended, w.answers,
+        record_open(r.id) ? "open" : "closed");
+}
+
+// A reset a millisecond before the bound ends the wait with no terminal and
+// no busy face, and the next starved WRITE waits the whole bound again.
+void NvmBackendHarness::test_starve_reset() {
+  reset_dut();
+  boot_load();
+  hb_during_cmd_ = true;
+  const Rec &r = recs_[0];
+  const std::vector<uint8_t> frame(area_.begin() + r.off, area_.begin() + r.off + r.flen);
+  dut_->dev_req_i = 1;
+  dut_->dev_op_i = 1;  // WRITE
+  dut_->dev_region_i = r.id;
+  dut_->dev_offset_i = 0;
+  dut_->dev_len_i = r.flen;
+  tick();
+  dut_->dev_req_i = 0;
+  for (int i = 0; i < (T_WSTARVE_MS - 1) * MS; i++) tick();
+  reset_dut();
+  int pulses = 0;
+  for (int i = 0; i < 3 * T_WSTARVE_MS * MS; i++) {
+    settle();
+    pulses += dut_->dev_err_o + dut_->dev_done_o + dut_->dev_busy_o;
+    tick();
+  }
+  boot_load();
+  FedWrite w;
+  w.fed = 2;
+  dev_write_fed(r.id, frame, w);
+  hb_during_cmd_ = false;
+  check(pulses == 0 && w.ended == -1 && w.ended_at - w.last_answer_at > T_WSTARVE_MS * MS,
+        "%s: after a reset inside the wait the backend gave %d terminal or busy "
+        "clock(s), then "
+        "a starved WRITE ended %d %ld clocks after its last answer", shape_.c_str(),
+        pulses, w.ended, w.ended_at - w.last_answer_at);
+  reset_dut();
+  boot_load();
+}
+
 // ---------------------------------------------------------------------------
 int NvmBackendHarness::run(int argc, char **argv) {
   if (argc < 2) {
@@ -1178,6 +1540,15 @@ int NvmBackendHarness::run(int argc, char **argv) {
   test_status_word();
   test_stale();
   test_ownership();
+  test_starved_write();
+  test_starve_slow_answer();
+  test_starve_pause();
+  test_starve_edge(false);
+  test_starve_edge(true);
+  test_starve_discard_pauses();
+  test_starved_discard();
+  test_starve_never_fed();
+  test_starve_reset();
 
   test_output_boundaries();
 

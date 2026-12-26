@@ -1385,7 +1385,7 @@ FIRMWARE_BOUNDARY_STRATEGY = {"fail-fast": True, "matrix": {"leg": list(FIRMWARE
 #: leg runs on a runner of its own under GitHub's own fail-fast; the census legs' judge needs them, and the verdict
 #: reads the legs' result itself, since a failed leg skips the judge. Issue #1008; REQ-VER-01 and REQ-VER-04.
 FAST_LEG_JOBS = {"firmware-unit": 3, "firmware-control-mutants": 4, "firmware-aecp-mutants": 2,
-                 "firmware-srp-mutants": 2, "publication-census-legs": 5}
+                 "firmware-srp-mutants": 2, "publication-census-legs": 9}
 FAST_LEG_JUDGE = {"publication-census-legs": "publication-census"}
 #: The divided mutation jobs: each runs its phase once, as `--campaign-shard "${{ matrix.leg }}" COUNT`, and COUNT
 #: must be its own matrix's leg count. A COUNT above the matrix's would leave a share of the phase in no leg,
@@ -8229,6 +8229,12 @@ def _sequence_pin_coverage_arms() -> list[Arm]:
          _m_job_key(RTL_FAST, "verilator-lint", "name", FAST_AGGREGATE_JOB),
          f"public check name `{FAST_AGGREGATE_JOB}` must be carried by "
          "exactly one job"),
+        # The workflow generator does not read a checkout's repository, so this pin is what refuses a second Yosys.
+        ("another Yosys checked out beside the restored one",
+         _m_insert_step(RTL_FAST, SPLIT_CDC_JOB, {
+             "name": "Check out another Yosys", "uses": "actions/checkout@v4",
+             "with": {"repository": "YosysHQ/yosys", "path": "tool-src", "submodules": "recursive"}}, 99),
+         "job `split-cdc` step 8 must be no step (found `Check out another Yosys`"),
     ]
 
 

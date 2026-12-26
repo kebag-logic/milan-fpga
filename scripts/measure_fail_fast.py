@@ -478,6 +478,10 @@ INTENTIONAL = (
     (".github/workflows/rtl.yml",
      '/opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"',
      "the grep IS the version assertion; its status is the verdict"),
+    # rtl.yml carries the line in two jobs, the Verilator matrix and `verilator-netlist-shard`: one row per site.
+    (".github/workflows/rtl.yml",
+     '/opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"',
+     "the grep IS the version assertion; its status is the verdict"),
 )
 
 #: quoted spans, arithmetic, command substitutions and parameter expansions,

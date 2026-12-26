@@ -30,6 +30,9 @@
 //           its beats one a clock: the control lane's frame FIFO stores it
 //           whole ahead of the trunk (#1115)
 //   [LINK]  the datapath's effective link sets LINK.UP, and its loss clears it
+//   [RBT]   the platform's reboot request, timed at the pins in the datapath's
+//           milliseconds: the PHY held once the MAC has been quiet for one, and
+//           the reload words after the hold's own count
 //   [CLA]   at 1 Gb/s and 100 Mb/s, with the shape's AAF talker sending: a
 //           class A frame arriving while a maximum control frame holds the
 //           MAC boundary and the control lane's frame FIFO refuses its input
@@ -61,6 +64,8 @@
 namespace {
 
 constexpr std::uint64_t kOwnEid = 0x0011223344556677ull;
+constexpr std::uint64_t kDpCyclesPerMs = 100000; //!< AMR_MS_CYC_P at the leg's MILAN_CLK_FREQ_HZ, the default 100 MHz
+constexpr std::uint64_t kRebootHoldMs = 2;       //!< the leg's REBOOT_HOLD_MS_P (Makefile, SPLIT_BUILD)
 
 class Tb {
  public:
@@ -104,7 +109,10 @@ class Tb {
             }
             d_->dp_clk = rising;
             d_->eval();
-            if (rising) on_dp_rise();
+            if (rising) {
+                ++dp_cycles_;
+                on_dp_rise();
+            }
         }
     }
 
@@ -121,6 +129,7 @@ class Tb {
         d_->rx_tvalid = 0;
         d_->tx_tready = 1;
         d_->link_up = 1;
+        d_->reboot_req = 0;
         d_->mac_speed = 2;
         // the CSR window is idle but for csr_wr and csr_rd: no request, every response taken
         d_->s_axi_awvalid = 0;
@@ -132,8 +141,21 @@ class Tb {
         d_->tap_ready = 1;
         sys(20);
         d_->sys_rst_n = 1;
-        d_->dp_rst_n = 1;
+        release_dp();
         sys(20);
+    }
+
+    //! The datapath's own reset released, and the clock it counts its milliseconds from.
+    void release_dp() {
+        d_->dp_rst_n = 1;
+        dp_released_ = dp_cycles_;
+    }
+    std::uint64_t dp_since_reset() const { return dp_cycles_ - dp_released_; }
+
+    //! Run to just past the next rising edge of the datapath clock.
+    void dp_clock() {
+        const std::uint64_t now = dp_cycles_;
+        while (dp_cycles_ == now) unit();
     }
 
     //! One host access: the request for one sys cycle, then the cycle its ack arrives.
@@ -325,7 +347,6 @@ class Tb {
             d_->rx_tkeep = rx_q_.front().keep;
             d_->rx_tlast = rx_q_.front().last;
         }
-        ++dp_cycles_;
         if (tx_ready_) ++ready_cycles_;
         // inside a frame: an idle clock the MAC was ready, or a refused beat that changed before it was taken
         if (!tx_cur_.empty() && tx_ready_ && !tx_valid_) sent_.bubble = true;
@@ -378,6 +399,8 @@ class Tb {
     Vtb_split_top* d_;
     std::uint64_t u_ = 0;
     std::uint64_t sys_cycles_ = 0;
+    std::uint64_t dp_cycles_ = 0;
+    std::uint64_t dp_released_ = 0;  //!< dp_cycles_ when the datapath's reset was last released
     std::vector<Beat> rx_q_;
     bool rx_take_ = false;
     bool aw_take_ = false;
@@ -412,7 +435,6 @@ class Tb {
     unsigned rate_ = 0;
     long credit_ = 0;
     bool hold_ = false;
-    std::uint64_t dp_cycles_ = 0;
     std::uint64_t tx_prev_cycle_ = 0;
     std::deque<Beat> tap_q_;
     bool tap_beat_ = false;
@@ -961,6 +983,100 @@ void check_link(Tb& tb) {
                 static_cast<unsigned long long>(again));
 }
 
+//! What the reboot path's two pins did over a run of datapath clocks. Clocks count from 1; 0 means never.
+struct RebootPins {
+    std::uint64_t hold_rose = 0;   //!< the first clock with the PHY held
+    std::uint64_t hold_lost = 0;   //!< the clocks after that one with the PHY not held
+    std::uint64_t csib_fell = 0;   //!< the first clock with ICAPE2's CSIB low
+    std::uint64_t csib_last = 0;   //!< the last one
+    std::uint64_t csib_low = 0;    //!< how many there were
+    bool idle() const { return hold_rose == 0 && csib_fell == 0; }
+};
+
+//! Run n datapath clocks, looking at both pins after every one.
+RebootPins watch_reboot(Tb& tb, std::uint64_t n) {
+    RebootPins p;
+    for (std::uint64_t k = 1; k <= n; ++k) {
+        tb.dp_clock();
+        if (tb.dut()->phy_hold) {
+            if (p.hold_rose == 0) p.hold_rose = k;
+        } else if (p.hold_rose != 0) {
+            ++p.hold_lost;
+        }
+        if (!tb.dut()->icap_csib) {
+            if (p.csib_fell == 0) p.csib_fell = k;
+            p.csib_last = k;
+            ++p.csib_low;
+        }
+    }
+    return p;
+}
+
+//! The clocks from a request made now to the PHY hold. The hold rises on the second tick the controller can count,
+//! a whole quiet millisecond after the first. A tick is registered, so it is read one clock after its millisecond;
+//! the request takes two clocks to pass the drain, so a tick read on either of those is not counted.
+std::uint64_t clocks_to_hold(const Tb& tb) {
+    const std::uint64_t now = tb.dp_since_reset();
+    return ((now + 1) / kDpCyclesPerMs + 2) * kDpCyclesPerMs + 1 - now;
+}
+
+//! Ten clocks of the datapath's reset, the request released with it: true if both pins are idle on every one.
+bool reset_ends_reboot(Tb& tb) {
+    tb.dut()->reboot_req = 0;
+    tb.dut()->dp_rst_n = 0;
+    const bool idle = watch_reboot(tb, 10).idle();
+    tb.release_dp();
+    return idle;
+}
+
+//! A reboot run to its reload: the hold on its tick, then CSIB low for the eight words' clocks, the PHY held all along.
+void check_reload(Tb& tb) {
+    const std::uint64_t to_hold = clocks_to_hold(tb);
+    // the hold's count starts on that tick, and the tick after its last millisecond ends it
+    const std::uint64_t to_csib = to_hold + (kRebootHoldMs + 1) * kDpCyclesPerMs;
+    tb.dut()->reboot_req = 1;
+    const RebootPins p = watch_reboot(tb, to_csib + kDpCyclesPerMs / 4);
+    tb.check_eq("[RBT] after a reset, the hold rises on the second tick of the restarted millisecond", p.hold_rose, to_hold);
+    if (p.hold_rose == 0) return;  // nothing below has a start to be timed from
+    tb.check("[RBT] ...and the PHY stays held from there on, through the reload", p.hold_lost == 0);
+    tb.check_eq("[RBT] CSIB falls once the hold's milliseconds are over, to the clock", p.csib_fell, to_csib);
+    if (p.csib_fell == 0) return;
+    tb.check("[RBT] ...and is low for eight clocks in a row, once",
+             p.csib_low == 8 && p.csib_last - p.csib_fell == 7);
+    if (p.csib_fell < p.hold_rose) return;  // no interval to report: the check above has named the early fall
+    std::printf("[RBT] held %llu datapath clocks after the request, CSIB low %llu later for %llu\n",
+                static_cast<unsigned long long>(p.hold_rose),
+                static_cast<unsigned long long>(p.csib_fell - p.hold_rose),
+                static_cast<unsigned long long>(p.csib_low));
+}
+
+//! The platform's reboot request, last of all. No writer backs the saved state here, so the drain ends at once, and
+//! what is timed is the datapath's millisecond, which only KL_reboot_ctrl counts in the split. The first reboot is
+//! cut short by a reset in its hold, off a tick; the second runs to its reload.
+void check_reboot(Tb& tb) {
+    // both requests come a quarter of a millisecond after a tick, wherever the checks before this one have ended
+    constexpr std::uint64_t kPhase = kDpCyclesPerMs / 4;
+    constexpr std::uint64_t kTwoTicks = 2 * kDpCyclesPerMs + kPhase;
+    const std::uint64_t to_phase = (kDpCyclesPerMs + kPhase - tb.dp_since_reset() % kDpCyclesPerMs) % kDpCyclesPerMs;
+    tb.check("[RBT] no request: over two ticks the PHY is not held and CSIB stays high",
+             watch_reboot(tb, 2 * kDpCyclesPerMs + to_phase).idle());
+
+    const std::uint64_t to_hold = clocks_to_hold(tb);
+    tb.dut()->reboot_req = 1;
+    const RebootPins cut = watch_reboot(tb, to_hold + kDpCyclesPerMs / 8);
+    tb.check_eq("[RBT] a request holds the PHY on the second tick it can count, to the clock", cut.hold_rose, to_hold);
+    tb.check("[RBT] ...and it stays held until the reset", cut.hold_lost == 0);
+    tb.check("[RBT] ...and CSIB stays high up to there and into the hold", cut.csib_fell == 0);
+
+    tb.check("[RBT] a reset in the hold ends it, and both pins are idle from the reset's first clock to its last",
+             reset_ends_reboot(tb));
+    tb.check("[RBT] ...and leaves nothing behind: over two ticks both pins stay idle",
+             watch_reboot(tb, kTwoTicks).idle());
+
+    check_reload(tb);
+    tb.check("[RBT] a reset after the reload releases the PHY", reset_ends_reboot(tb));
+}
+
 //! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.
 std::vector<std::uint8_t> tap_frame(std::uint64_t da, std::uint16_t etype, std::uint8_t subtype, unsigned tag,
                                     std::size_t n = 64) {
@@ -1125,6 +1241,7 @@ int main(int argc, char** argv) {
     check_tap_drops(tb);
     check_dp_drops(tb);
     check_identity(tb);
+    check_reboot(tb);
     std::printf("ran %llu mailbox cycles\n", static_cast<unsigned long long>(tb.sys_cycles()));
     dut->final();
     return tb.finish();

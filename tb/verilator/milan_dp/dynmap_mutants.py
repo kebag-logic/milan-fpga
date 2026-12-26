@@ -18,8 +18,9 @@ face's wait. Each is caught by the staged arm that places its stimulus on
 the clock the guard owns.
 
 Twenty-four more, the #637 controls, plant one defect each in the parent's
-channel-map record writer and restore (milan_datapath's amr_* blocks) or in
-the device-face arbiter KL_pp_shadow adds in front of the backend, and each
+channel-map record writer and restore (milan_datapath's amr_* blocks), in
+the device-face arbiter KL_pp_shadow adds in front of the backend, or in the
+format judge's wait, which moved to KL_stream_query, and each
 is caught by its named [MAPREC] check: the trigger, the debounce, the empty
 list read as an erased record (#763), every framed record refused, the
 crc16 ignored, both roll-backs, the faces' waits, the change qualification
@@ -58,6 +59,20 @@ Forty-two more guard the [MAPREC] seam checks, which put one stimulus on
 one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
+
+Twelve more, last, run on the drain leg (#1154), whose fabric clock gives the
+writer's, the processor's and the backend's milliseconds one length. Five
+plant in the backend: its starved-write bound (T_WSTARVE_MS_P) removed, so a
+write the map writer abandons before its last byte holds the device face;
+the bound running while the memory owes a beat; the starved write ended with
+done, closing its half record; the err closing the record; and the input map
+record's whole-record WRITE leaving it open. Three plant in KL_pp_shadow: a
+second done, or none, for the processor's commands on a name record, and its
+request withdrawn in a drain before its grant. Four plant in the datapath:
+on the write the memory never answers, the alarm a pulse, the wait for a
+grant 1,400 ms and the back-off 900 ms; and the map writer's request
+withdrawn 20 ms into its wait for the grant. Each is caught by its own
+[DRAIN] check.
 
 A seam row is caught only when the leg fails EXACTLY the checks its failure
 list holds (dynmap_seam_failures.py, or dynmap_seam_writer_failures.py for a
@@ -116,9 +131,21 @@ HERE = Path(__file__).resolve().parent
 DP_RTL = HERE / "../../../hdl/milan/milan_datapath.sv"
 #: the #637 arbiter's file, planted through the suite's SHADOW_SRC
 SHADOW_RTL = HERE / "../../../hdl/milan/KL_pp_shadow.sv"
+#: the NVM backend's file, planted through the suite's BACKEND_SRC
+BACKEND_RTL = HERE / "../../../hdl/milan/KL_nvm_backend.sv"
+#: the Milan-info answer face, moved out of the datapath verbatim, planted
+#: through the suite's STQ_SRC
+STQ_RTL = HERE / "../../../hdl/milan/query/KL_stream_query.sv"
+#: the GET_AUDIO_MAP answer face, moved out the same way, planted through the
+#: suite's MAPQ_SRC
+MAPQ_RTL = HERE / "../../../hdl/milan/query/KL_map_query.sv"
 #: the processor's hdl/ tree, copied whole for a "pp:<file>" arm and handed
 #: to the recipe as PP_DIR; the submodule checkout is never edited
 PP_HDL = HERE / "../../../protocol-processor/hdl"
+#: where a mutation's fifth element plants it: the make variable that points
+#: the leg's recipe at the planted copy, and the file copied; none is the datapath
+PLANT_SITES = {"shadow": ("SHADOW_SRC", SHADOW_RTL), "backend": ("BACKEND_SRC", BACKEND_RTL),
+               "stq": ("STQ_SRC", STQ_RTL), "mapq": ("MAPQ_SRC", MAPQ_RTL)}
 #: each leg's suite, build target, objdir variable, clean objdir, executable,
 #: the arguments it runs with and the generated inputs its build may not remake,
 #: which prepare() makes first
@@ -129,6 +156,8 @@ LEGS = {
                 "Vmilan_dp_maprec8", (), ("ltn_rom.hex", "ucode.hex")),
     "maprec4": (HERE, "maprec4-build", "MAPREC4_MDIR", "obj_maprec4",
                 "Vmilan_dp_maprec4", (), ("ltn_rom.hex", "ucode.hex")),
+    "drain": (HERE, "drain-build", "DRAIN_MDIR", "obj_drain",
+              "Vmilan_dp_drain", (), ("ltn_rom.hex", "ucode.hex")),
     "listener": (HERE / "../milan_dp_render", "tdm8render-build", "TDM8R_MDIR",
                  "obj_tdm8r", "Vmilan_dp_tdm8r", (),
                  ("ltn_rom.hex", "ucode.hex", "tdm8r_aemi.bin")),
@@ -225,7 +254,7 @@ ROUND1_ORDER = [
 ]
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
-#  or a tuple of checks that must all fail)
+#  or a tuple of checks that must all fail[, where: "shadow", "backend", "stq", "mapq" or "pp:<file>"])
 MUTATIONS = [
     ("dynmap", "an empty reset: the power-on image holds no mapping", EMPTY,
      "[DYNMAP] power-on SPI 0: number_of_mappings"),
@@ -297,11 +326,11 @@ MUTATIONS = [
     ("dynmap", "GET_AUDIO_MAP does not wait for the map restore",
      [("                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
        "                          && !(amap_srv_r && amap_sel_match_w);")],
-     "[MAPREC] held GET: answered with the restored list"),
+     "[MAPREC] held GET: answered with the restored list", "mapq"),
     ("dynmap", "the format judge does not wait for the map restore",
      [("                             || (amr_rs_run_w && (pp_gsi_kind_w == 2'd0)",
        "                             || (1'b0 && (pp_gsi_kind_w == 2'd0)")],
-     "[MAPREC] held SET_STREAM_FORMAT: BAD_ARGUMENTS against the restored list"),
+     "[MAPREC] held SET_STREAM_FORMAT: BAD_ARGUMENTS against the restored list", "stq"),
     ("dynmap", "the entity enable does not wait for the map restore",
      [("      .enable_i          ((pp_enable_w | cfg_adp_enable) && !amr_rs_hold_r),",
        "      .enable_i          (pp_enable_w | cfg_adp_enable),")],
@@ -482,6 +511,90 @@ MUTATIONS = [
 #: the seam rows come last, so they keep their numbers (67 on)
 MUTATIONS += SEAM_ROWS
 
+#: the backend's starved-write expiry in S_WTAKE, the text the drain rows plant
+WTAKE_EXPIRY = ("          end else if (wstarve_exp_w) begin\n"
+                "            st_r <= S_ERR;\n"
+                "          end\n"
+                "        end\n"
+                "        S_WREQ: begin\n")
+#: the processor's done at the shared face, which two drain rows plant
+PP_DONE = "  assign pp_dev_done_w   = !da_map_r && nvm_done_w;\n"
+#: the end of S_WDONE, where the bound's second plant ends the wait too
+WDONE_END = ("          end\n"
+             "        end\n"
+             "        S_WDISCARD: begin\n")
+DRAIN_ROWS = [
+    ("drain", "a starved write is never ended: the backend holds the device face until reset",
+     [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("          end else if (wstarve_exp_w) begin\n"
+                                          "            st_r <= S_ERR;\n", ""))],
+     "[DRAIN] the starved write ends: the backend ended the write with one err", "backend"),
+    ("drain", "the starve bound runs while the memory owes a beat, and ends that wait",
+     [("  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;\n",
+       "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)\n"
+       "                       || (st_r == S_WREQ) || (st_r == S_WDONE)) && !dev_wvalid_i;\n"),
+      (WDONE_END, "          end else if (wstarve_exp_w) begin\n"
+                  "            st_r <= S_ERR;\n" + WDONE_END)],
+     "[DRAIN] the memory never answers: the backend gave no terminal", "backend"),
+    ("drain", "a starved write ends with done, closing its half record",
+     [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("S_ERR", "S_FIN"))],
+     "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
+     "the second attempt's done", "backend"),
+    ("drain", "a starved write's err closes its record, so a capture could copy the half record",
+     [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
+       "  assign rec_close_w = (done_r || err_r) & was_write_r & op_mut_r & op_full_r;\n")],
+     "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
+     "the second attempt's done", "backend"),
+    ("drain", "the input map record's whole-record WRITE leaves it open",
+     [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
+       "  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r & (op_region_r != 8'h60);\n")],
+     "[DRAIN] the starved write ends: the second attempt's done closed the record", "backend"),
+    ("drain", "the processor gets a second done for each command on a name record",
+     [(PP_DONE, "  logic pp_last_done;\n"
+                "  always_ff @(posedge clk_i) pp_last_done <= rst_n && !da_map_r && nvm_done_w && nvm_region_w[7];\n"
+                "  assign pp_dev_done_w   = !da_map_r && (nvm_done_w || pp_last_done);\n")],
+     "[DRAIN] the starved write ends: no done reached the processor beyond one per grant", "shadow"),
+    ("drain", "the processor gets no done for a command on a name record after the restore",
+     [(PP_DONE, "  assign pp_dev_done_w   = !da_map_r && nvm_done_w && !(nvm_region_w[7] && !restore_busy_o);\n")],
+     "[DRAIN] the starved write ends: no grant of the processor's went without its done", "shadow"),
+    ("drain", "the alarm is a pulse: it falls on the clock after the give-up",
+     [("      amr_dirty_r <= amr_dirty_r | amr_set_w;\n",
+       "      amr_dirty_r <= amr_dirty_r | amr_set_w;\n      amr_alarm_r <= 1'b0;\n")],
+     "[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and "
+     "no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt"),
+    ("drain", "the wait for a grant expires after 1,400 ms",
+     [("      && ((32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P))\n",
+       "      && ((32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P\n"
+       "                                     : ((amr_st_r == AS_WREQ) ? 1400 : AMR_MEM_TMO_MS_P)))\n")],
+     "[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, "
+     "each a request never granted and ended by its expiry on the deadline clock of its own request"),
+    ("drain", "the back-off after a failure lasts 900 ms",
+     [("            if (amr_mscnt_r == 10'd500) amr_st_r <= AS_WLAT;\n",
+       "            if (amr_mscnt_r == 10'd900) amr_st_r <= AS_WLAT;\n")],
+     "[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms"),
+    ("drain", "the map writer withdraws its request 20 ms into its wait for the grant",
+     [("        AS_WREQ: begin\n          if (mrec_gnt_w) begin\n",
+       "        AS_WREQ: begin\n          if (amr_wd_r == 11'd20) amr_req_r <= 1'b0;\n"
+       "          if (mrec_gnt_w) begin\n")],
+     ("[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, "
+      "each a request never granted and ended by its expiry on the deadline clock of its own request",
+      "[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one "
+      "request stood on every clock from its rise to its grant, with no failure")),
+    ("drain", "in a drain the processor's request reaches the face for 1,023 clocks, then not until the "
+     "drain falls",
+     [("  logic        pp_dev_req_w, pp_dev_gnt_w, pp_dev_wvalid_w, pp_dev_wready_w;\n",
+       "  logic        pp_dev_req_w, pp_dev_gnt_w, pp_dev_wvalid_w, pp_dev_wready_w;\n"
+       "  logic        pp_dev_req_raw_w;\n  logic [9:0]  pp_req_seen_r;\n"
+       "  always_ff @(posedge clk_i)\n"
+       "    if (!rst_n || !da_drain_r) pp_req_seen_r <= '0;\n"
+       "    else if (pp_dev_req_raw_w && !(&pp_req_seen_r)) pp_req_seen_r <= pp_req_seen_r + 1'b1;\n"
+       "  assign pp_dev_req_w = pp_dev_req_raw_w && !(da_drain_r && (&pp_req_seen_r));\n"),
+      ("      .nvm_dev_req_o       (pp_dev_req_w),\n", "      .nvm_dev_req_o       (pp_dev_req_raw_w),\n")],
+     "[DRAIN] the starved write ends: the processor's name request stood on every clock from its first "
+     "ask in the drain to its grant", "shadow"),
+]
+#: the drain rows come after the seam rows, so every earlier row keeps its number
+MUTATIONS += DRAIN_ROWS
+
 
 def prepare(leg: str) -> str | None:
     """Make the generated inputs `leg` reads, through its suite's own rules, so every build of it (the clean
@@ -497,24 +610,20 @@ def prepare(leg: str) -> str | None:
     return None
 
 
-def build(leg: str, dp_path: Path, mdir: Path,
-          shadow_path: Path | None = None, log: list[str] | None = None,
-          pp_dir: Path | None = None) -> Path | None:
-    """Build `leg` against `dp_path` (and `shadow_path` for KL_pp_shadow and
-    `pp_dir` for the processor's hdl/ tree, the suite's own when None)
-    through its suite's own recipe; the executable, or None when the recipe
-    failed or left none, its output's tail then appended to `log`. The
-    generated inputs the leg reads are the clean build's: `-o` keeps them
-    unmade."""
+def build(leg: str, mdir: Path, log: list[str] | None = None,
+          planted: dict[str, Path] | None = None) -> Path | None:
+    """Build `leg` into `mdir` through its suite's own recipe, each make
+    variable `planted` names (a PLANT_SITES one, DP_SRC or PP_DIR) set to a
+    planted copy, every other source the suite's own; the executable,
+    or None when the recipe failed or left none, its output's tail then
+    appended to `log`. The generated inputs the leg reads are the clean build's: `-o`
+    keeps them unmade."""
     suite, target, mvar, _clean, exe_name, _args, keep = LEGS[leg]
     cmd = ["make", "-s", "-C", str(suite)]
     for name in keep:
         cmd += ["-o", name]
-    cmd += [target, f"DP_SRC={dp_path}", f"{mvar}={mdir}"]
-    if shadow_path is not None:
-        cmd += [f"SHADOW_SRC={shadow_path}"]
-    if pp_dir is not None:
-        cmd += [f"PP_DIR={pp_dir}"]
+    cmd += [target, f"{mvar}={mdir}"]
+    cmd += [f"{var}={path}" for var, path in {"DP_SRC": DP_RTL, **(planted or {})}.items()]
     with BUILD_SLOTS:
         out = subprocess.run(cmd, capture_output=True, text=True, check=False)
     exe = mdir / exe_name
@@ -561,7 +670,7 @@ def exact_verdict(out: str, listed: tuple[str, ...]) -> str:
 
 #: the exit status of a leg whose harness counted a failure: sim_nxn's
 #: main returns 1 then, so any other status is an abort or a crash
-FAILING_EXIT = {"dynmap": 1, "maprec8": 1, "maprec4": 1}
+FAILING_EXIT = {"dynmap": 1, "maprec8": 1, "maprec4": 1, "drain": 1}
 
 
 def seam_failures(out: str) -> list[str]:
@@ -605,8 +714,8 @@ def verdict(rc: int, out: str, must_fail: str | tuple[str, ...] | None,
 def plant(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
           source: Path, log: list[str]) -> Path | None:
     """Write the mutant's copy of `source` (the datapath unless the arm names
-    KL_pp_shadow); None when a pattern no longer matches exactly once, so the
-    mutant would mutate nothing."""
+    a file of PLANT_SITES); None when a pattern no longer matches exactly once,
+    so the mutant would mutate nothing."""
     text = source.read_text()
     for pattern, replacement in edits:
         count = text.count(pattern)
@@ -638,25 +747,23 @@ def plant_pp(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
 def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     """Plant one mutation, build and run its leg; (caught, the lines to
     print). A fifth element "shadow" plants it in KL_pp_shadow instead of
-    the datapath, and "pp:<file>" in that file of a processor copy."""
+    the datapath, "backend" in KL_nvm_backend, "stq" in KL_stream_query,
+    "mapq" in KL_map_query, and "pp:<file>" in that file of a processor copy."""
     leg, name, edits, breaks = mutation[:4]
     where = mutation[4] if len(mutation) > 4 else ""
-    in_shadow = where == "shadow"
     tag = "".join(c if c.isalnum() else "_" for c in name)[:48]
     log: list[str] = []
     if where.startswith("pp:"):
         pp_dir = plant_pp(name, edits, work, tag, where[3:], log)
         if pp_dir is None:
             return False, log
-        exe = build(leg, DP_RTL, work / f"obj_{tag}", None, log, pp_dir)
+        exe = build(leg, work / f"obj_{tag}", log, {"PP_DIR": pp_dir})
     else:
-        planted = plant(name, edits, work, tag, SHADOW_RTL if in_shadow else DP_RTL, log)
+        var, source = PLANT_SITES.get(where, ("DP_SRC", DP_RTL))
+        planted = plant(name, edits, work, tag, source, log)
         if planted is None:
             return False, log
-        if in_shadow:
-            exe = build(leg, DP_RTL, work / f"obj_{tag}", planted, log)
-        else:
-            exe = build(leg, planted, work / f"obj_{tag}", None, log)
+        exe = build(leg, work / f"obj_{tag}", log, {var: planted})
     if exe is None:
         log.append(f"[FAIL] mutation {name!r} did not compile; a mutant that cannot build "
                    f"proves nothing about the leg")
@@ -790,8 +897,7 @@ def main() -> int:
                       f"meaningless")
                 continue
             clean = suite / clean_mdir / exe_name
-            exe = clean if clean.is_file() else build(leg, DP_RTL, work / f"obj_clean_{leg}",
-                                                      None, None)
+            exe = clean if clean.is_file() else build(leg, work / f"obj_clean_{leg}")
             answer = verdict(*run_leg(leg, exe), None) if exe else "did not compile"
             if answer == "pass":
                 passes += 1

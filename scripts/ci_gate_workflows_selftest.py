@@ -27,6 +27,8 @@ from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_bu
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
 from ci_gate_workflows import LITEX_SPLIT, LITEX_WORKERS, gate_graph
 from ci_fast_tool_selftest import fast_tool_controls
+from ci_one_tool_selftest import one_tool_controls
+from ci_suite_workflows import NETLIST_SHARD
 import ci_litex_legs_selftest as litex_legs
 import ci_suite_pieces
 from ci_suite_workflows import check_inventory_dependencies, inventory_dependencies
@@ -88,7 +90,8 @@ def scheduling_controls() -> None:
     for name in ("Cache the pinned Yosys build", "Build Yosys from source on cache miss"):
         original = next(step for step in source["jobs"]["yosys-shards"]["steps"] if step.get("name") == name)
         moved = next(step for step in tool["steps"] if step.get("name") == name)
-        assert {key: value for key, value in moved.items() if key != "id" or "id" in original} == original
+        # The derivation rewrites one value, the cache key; ci_fast_tool_selftest.py holds the bound key.
+        assert {**moved, "with": original["with"]} == original if "with" in original else moved == original
         assert not any(step.get("name") == name for step in worker["steps"])
     upload = next(step for step in tool["steps"] if step.get("name") == "Upload the pinned Yosys build")
     download = next(step for step in worker["steps"] if step.get("name") == "Download the pinned Yosys build")
@@ -126,8 +129,10 @@ def suite_generator_controls() -> None:
     source = load_template(ROOT, "rtl")
     jobs = generate("rtl", source)["jobs"]
     matrix = jobs["verilator-shards"]["strategy"]["matrix"]
-    workers = len(matrix["shard"])
-    assert matrix == {"shard": list(range(workers)), "total": [workers]}, matrix
+    workers = len(matrix["shard"]) + 1
+    # The netlist worker runs outside the matrix, under its own index (ci_one_tool_selftest.py).
+    legs = [index for index in range(workers) if index != NETLIST_SHARD]
+    assert matrix == {"shard": legs, "total": [workers]}, matrix
     ownership, = (step["run"] for step in jobs["verilator-shards"]["steps"]
                   if step.get("name") == "Prove specialized suite ownership")
     assert "= milan_dp ;;" not in ownership, ownership
@@ -302,19 +307,20 @@ def census_controls() -> None:
     """Execute the emitted census budget shell: bounded by the job's memory, never above nproc,
     refusing a limit that is present but unreadable or non-numeric, each refusal for its own stated reason."""
     gib = 1024 * 1024
-    container = {"": str(8 * 2**30)}
+    small, container, large = ({"": str(n * 2**30)} for n in (4, 8, 16))
     hosted = {"": "max", "system.slice": "max", "system.slice/runner.service": "max"}
-    ancestor = {"": "max", "a": str(4 * 2**30), "a/b": "max"}
+    ancestor = {"": "max", "a": str(8 * 2**30), "a/b": "max"}
     with tempfile.TemporaryDirectory(prefix="census-budgets-") as temporary:
         root = Path(temporary)
         denies = mode_zero_denies(root)
         for described, cpus, kib, cgroup, limits, denied, want in (
-            # #742: sixteen CPUs in an eight-GiB act job container on a 61 GiB host.
-            ("act job container", 16, 61 * gib, "/", container, {}, "4"),
+            # #742: sixteen CPUs in an act job container on a 61 GiB host; the container has had eight GiB and four.
+            ("eight-GiB act job container", 16, 61 * gib, "/", container, {}, "2"),
+            ("four-GiB act job container", 6, 61 * gib, "/", small, {}, "1"),
             ("hosted runner without a cgroup limit", 4, 16 * gib, "/system.slice/runner.service", hosted, {}, "4"),
-            ("host memory below its cgroup's", 16, 4 * gib, "/", container, {}, "2"),
+            ("host memory below its cgroup's", 16, 8 * gib, "/", large, {}, "2"),
             ("a lower ancestor limit", 16, 61 * gib, "/a/b", ancestor, {}, "2"),
-            ("fewer CPUs than memory allows", 2, 61 * gib, "/", container, {}, "2"),
+            ("fewer CPUs than memory allows", 2, 61 * gib, "/", large, {}, "2"),
             ("memory for less than one worker", 16, 61 * gib, "/", {"": str(2**30)}, {}, "1"),
             ("a cgroup without a memory controller", 16, 61 * gib, "/", {}, {}, "16"),
             ("a mode-000 limit", 16, 61 * gib, "/", container, {"": "limit"},
@@ -344,7 +350,9 @@ def census_controls() -> None:
                 # the refusal is this case's own, not one an earlier step made for another reason
                 assert got is None and stderr[-1:] == [want], (described, got, stderr, want)
                 print(f"Census budget: {described}: refused: {want}")
-    assert 4 * CENSUS_WORKER_BYTES * 3 <= 2 * 8 * 2**30 < 5 * CENSUS_WORKER_BYTES * 3
+    # two thirds of eight GiB hold two workers, two thirds of four GiB one
+    assert 2 * CENSUS_WORKER_BYTES * 3 <= 2 * 8 * 2**30 < 3 * CENSUS_WORKER_BYTES * 3
+    assert CENSUS_WORKER_BYTES * 3 <= 2 * 4 * 2**30 < 2 * CENSUS_WORKER_BYTES * 3
     owners = [(name, job_id) for name in ("docs", "elaborate", "rtl", "rtl-fast")
               for job_id, job in generate(name, load_template(ROOT, name))["jobs"].items()
               if any(step.get("name") == census_budget_step()["name"] for step in job["steps"])]
@@ -633,6 +641,7 @@ def main() -> int:
     inventory_controls()
     scheduling_controls()
     fast_tool_controls()
+    one_tool_controls()
     from ci_fast_legs_selftest import main as fast_leg_controls
     assert fast_leg_controls() == 0
     builder_split_controls()
