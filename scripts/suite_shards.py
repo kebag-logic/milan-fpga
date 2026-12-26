@@ -72,6 +72,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "rtl.yml"
 SUITE_ROOT = ROOT / "tb" / "verilator"
 DRIVER = ROOT / "scripts" / "run_all_suites.sh"
 VERILATOR_JOB = "verilator-shards"
+#: The one worker outside the matrix (scripts/ci_suite_workflows.py), with its own timeout and its index in its name.
+NETLIST_JOB = "verilator-netlist-shard"
 
 #: The duration table and its provisional suites are data in suite_durations.py. SUITE_SECONDS is this module's
 #: own copy of the table, in which the CI legs replace their parents below; SERIAL_SUITE_SECONDS keeps the table.
@@ -228,25 +230,63 @@ def select_suites(suites: Sequence[str], index: int, total: int,
     return [suite for suite in suites if owners[suite] == index]
 
 
+def job_block(workflow: str, job: str) -> list[str] | None:
+    """The lines of rtl.yml's one job of that name, or None without it."""
+    lines = workflow.splitlines()
+    starts = [n for n, line in enumerate(lines) if line.rstrip() == f"  {job}:"]
+    if not starts:
+        return None
+    if len(starts) != 1:
+        raise ValueError(f"rtl.yml has {len(starts)} `{job}:` jobs, not one")
+    block = []
+    for line in lines[starts[0] + 1:]:
+        if line.strip() and not line.startswith("   ") and not line.lstrip().startswith("#"):
+            break
+        block.append(line)
+    return block
+
+
+def standalone_worker(workflow: str) -> tuple[int, int, int] | None:
+    """(index, total, timeout-minutes) of the worker outside the matrix, or None when every worker is a leg."""
+    if (block := job_block(workflow, NETLIST_JOB)) is None:
+        return None
+    names, limits = ([match for line in block if (match := re.fullmatch(pattern, line))] for pattern in (
+        r"    name: Verilator shard ([0-9]+)/([0-9]+) *", r"    timeout-minutes: ([1-9][0-9]*) *"))
+    if len(names) != 1 or len(limits) != 1:
+        raise ValueError(f"rtl.yml job `{NETLIST_JOB}` lacks one literal worker name and one timeout-minutes")
+    return int(names[0][1]), int(names[0][2]), int(limits[0][1])
+
+
 def verilator_worker_limits(workflow: str) -> tuple[int, ...]:
-    """Read each worker own timeout without borrowing another matrix leg limit."""
+    """Each worker's own timeout: the matrix legs' from their job, the standalone worker's from its own.
+
+    A matrix that lists its indexes and the standalone worker must together own each index exactly once."""
+    limits = list(matrix_worker_limits(workflow))
+    alone = standalone_worker(workflow)
+    matrix = "\n".join([*(job_block(workflow, VERILATOR_JOB) or ()), ""])
+    listed = re.search(r"(?m)^        shard:\n((?:          - [0-9]+ *\n)+)", matrix)
+    if alone is not None and alone[1] != len(limits):
+        raise ValueError(f"rtl.yml job `{NETLIST_JOB}` counts {alone[1]} workers, the matrix {len(limits)}")
+    if listed or alone is not None:
+        legs = [int(index) for index in re.findall(r"[0-9]+", listed[1])] if listed else []
+        owned = sorted([*legs, *([alone[0]] if alone else [])])
+        if owned != list(range(len(limits))):
+            raise ValueError(f"rtl.yml's Verilator workers do not own each of {len(limits)} indexes once: {owned}")
+    if alone is not None:
+        limits[alone[0]] = alone[2]
+    return tuple(limits)
+
+
+def matrix_worker_limits(workflow: str) -> tuple[int, ...]:
+    """One limit per worker of the matrix total, as the matrix job's timeout gives it."""
     concrete = concrete_job_limits(workflow)
     if concrete is not None:
         return concrete
     # Generated YAML uses block arrays and a literal two-budget expression.
     workflow = re.sub(r"(?m)^        total:\n          - ([0-9]+) *$", r"        total: [\1]", workflow)
-    lines = workflow.splitlines()
-    starts = [n for n, line in enumerate(lines)
-              if line.rstrip() == f"  {VERILATOR_JOB}:"]
-    if len(starts) != 1:
-        raise ValueError(f"rtl.yml has {len(starts)} `{VERILATOR_JOB}:` jobs, "
-                         "not one")
-    block = []
-    for line in lines[starts[0] + 1:]:
-        if line.strip() and not line.startswith("   ") \
-                and not line.lstrip().startswith("#"):
-            break
-        block.append(line)
+    block = job_block(workflow, VERILATOR_JOB)
+    if block is None:
+        raise ValueError(f"rtl.yml has 0 `{VERILATOR_JOB}:` jobs, not one")
     found = {}
     for key, pattern in (("timeout-minutes", r"    timeout-minutes: *(.*?) *"),
                          ("matrix total", r"        total: *\[ *([0-9]+) *\] *")):
@@ -613,6 +653,37 @@ def with_verilator_key(workflow: str, key: str, value: object) -> str:
             f"    strategy:\n      matrix:\n        total: [{workers}]\n")
 
 
+def with_netlist_worker(workflow: str, old: str, new: str) -> str:
+    """rtl.yml's text with one line of the standalone worker's job replaced."""
+    head, mark, tail = workflow.partition(f"\n  {NETLIST_JOB}:\n")
+    return head + mark + tail.replace(old, new, 1)
+
+
+def standalone_selftest(suites: Sequence[str], workflow: str) -> int:
+    """The standalone worker is held to its own timeout, and each index to one owner; the defects let through."""
+    if (alone := standalone_worker(workflow)) is None:
+        return report(f"rtl.yml has no `{NETLIST_JOB}`", False)
+    index, total, minutes = alone
+    limit = f"    timeout-minutes: {minutes}\n"
+    found, _, bounds = headroom_problems(suites, with_netlist_worker(workflow, limit, "    timeout-minutes: 1\n"))
+    bad = report(f"standalone worker {index}/{total} at 1 minute is held to its own 36 s and refused",
+                 bounds[index] == 36 and [p.split(" is ")[0] for p in found] == [f"worker {index}/{total}"])
+    name = f"    name: Verilator shard {index}/{total}\n"
+    for label, changed in (
+            ("a standalone worker under a matrix leg's index", with_netlist_worker(
+                workflow, name, f"    name: Verilator shard {index + 1}/{total}\n")),
+            ("a standalone worker counting another total", with_netlist_worker(
+                workflow, name, f"    name: Verilator shard {index}/{total + 1}\n")),
+            ("an index that no worker owns", workflow.replace(f"\n  {NETLIST_JOB}:\n", "\n  renamed-worker:\n")),
+            ("an index that two workers own", workflow.replace(
+                "          - 0\n", f"          - 0\n          - {index}\n", 1))):
+        try:
+            bad += report(label + " is refused", not verilator_worker_limits(changed))
+        except ValueError:
+            bad += report(label + " is refused", True)
+    return bad
+
+
 def with_driver_arm(driver: str, name: str, value: int) -> str:
     """run_all_suites.sh's text with suite_timeout's arm for `name` (or `*`)
     set to `value`, added just before the `*` arm when it has none."""
@@ -711,7 +782,8 @@ def planted_selftest(suites: Sequence[str], workflow: str,
                                     {**SUITE_SECONDS, heavy: grown})
     bad += report(f"{heavy} grown by {spare + 1} s to {grown} s puts a balanced "
                   "worker over and is refused", bool(found))
-    own = workflow.replace("|| 45", "|| 29")
+    own = with_netlist_worker(workflow.replace("|| 45", "|| 29"), "    timeout-minutes: 45\n",
+                              "    timeout-minutes: 29\n")
     found, _, actual_bounds = headroom_problems(suites, own)
     bad += report("regular 29-minute workers retain their own 1044-second bound",
                   actual_bounds[:-1] == [1044] * (workers - 1)
@@ -729,7 +801,7 @@ def planted_selftest(suites: Sequence[str], workflow: str,
                   any(f"exceeds the {CI_BUDGET_SECONDS} s CI budget" in problem for problem in found))
     bad += report(f"the budget {CI_BUDGET_SECONDS} s is 1800 s / 1.41 rounded down, computed without the constant",
                   CI_BUDGET_SECONDS == 1276 and 1276 * 1.41 <= 1800 < 1277 * 1.41)
-    return bad
+    return bad + standalone_selftest(suites, workflow)
 
 
 def provisional_selftest(driver: str) -> int:

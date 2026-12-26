@@ -8229,6 +8229,12 @@ def _sequence_pin_coverage_arms() -> list[Arm]:
          _m_job_key(RTL_FAST, "verilator-lint", "name", FAST_AGGREGATE_JOB),
          f"public check name `{FAST_AGGREGATE_JOB}` must be carried by "
          "exactly one job"),
+        # The workflow generator does not read a checkout's repository, so this pin is what refuses a second Yosys.
+        ("another Yosys checked out beside the restored one",
+         _m_insert_step(RTL_FAST, SPLIT_CDC_JOB, {
+             "name": "Check out another Yosys", "uses": "actions/checkout@v4",
+             "with": {"repository": "YosysHQ/yosys", "path": "tool-src", "submodules": "recursive"}}, 99),
+         "job `split-cdc` step 8 must be no step (found `Check out another Yosys`"),
     ]
 
 
