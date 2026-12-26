@@ -3,8 +3,8 @@
 """Planted defects of the SRP adapter's side of THE TRANSMIT (#665, ctrl_loop.h): the MRPDU build, and the
 declarations it sends, out of the poll and into a pass given whole; what owes that pass, a join count's end, a LeaveAll
 with no join timer running, a declaration or an Applicant moved with its own join timer idle, each reported owed; the
-count, restarted by what a build sent; a frame owed ahead of a build; both of an interface's MRPDUs a pass, or
-what its slice holds, resumed with the same frames (THE TIERS, #894).
+count, restarted by what a build sent, and the JoinTime it counts; a frame owed ahead of a build; both of an
+interface's MRPDUs a pass, or what its slice holds, resumed with the same frames (THE TIERS, #894).
 
 srp_mutants.py plants them with the rest of its table: each must fail its named observable, never only a build.
 """
@@ -31,6 +31,8 @@ SENT = "    if (result > 0) {\n        m->join_left[slot] = SRP_JOIN_CS;\n    }\
 #: while a frame the ring refused is owed (A3).
 BUILT = ("            const unsigned bit = 1u << n;\n"
          "            m->tx_due = (uint8_t)((m->tx_due & ~bit) | (m->owed_len != 0u ? bit : again));\n")
+#: The least the loop arms the join timer at.
+ARMED = "_Static_assert(CTRL_LOOP_JOIN_CS >= 18u,\n"
 #: A build stopped at a slice boundary, which the next slice resumes.
 PAUSED = "            if (m->tx_resume != 0u) {\n                break;\n            }\n"
 
@@ -145,6 +147,15 @@ def defects(kind: Callable[..., T]) -> tuple[T, ...]:
         kind("transmit-hold-beside-a-join-timer", "AJoinTimeOwesAnInterfaceAPass",
              "if (m->join_left[2u * i->index] == 0u || !m->loop->retry_queued) {", "if (m != NULL) {",
              "an interface's passes given whole, a JoinTime"),
+        # the join timer itself: an end sooner commits more than T_egress counts (#1121)
+        kind("transmit-four-in-one-and-a-half-join-times",
+             "OwnLeaveAll.NoParticipantCommitsMoreThanThreeMrpdusInOneAndAHalfJoinTimes",
+             "#define SRP_JOIN_CS CTRL_LOOP_JOIN_CS\n", "#define SRP_JOIN_CS 8u\n",
+             "at most three MRPDUs of a participant within 270 ms", suite="srp_own_leaveall.cpp"),
+        kind("transmit-join-time-under-the-least", "Build.refused", ARMED,
+             "#undef CTRL_LOOP_JOIN_CS\n#define CTRL_LOOP_JOIN_CS 17u\n" + ARMED,
+             "the join timer is armed at 180 ms, the least JoinTime of Milan v1.2 Table 4.3, or longer",
+             path="loop/ctrl_loop.c"),
         # a frame owed comes first
         kind("transmit-aged-beside-an-owed-frame", OWED, "return m->tx_owed != 0u && !m->owed_len",
              "return m->tx_owed != 0u", "no pass goes to the build while a frame is owed"),

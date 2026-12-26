@@ -252,9 +252,10 @@ def offer_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
 def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
                 tx_record: Callable[..., list[str]]) -> list[Check]:
     """A join interval is two consecutive MRPDUs of one participant, an interface and an MRP application, with a join
-    timer's run-out between them and neither the periodic nor the LeaveAll timer's; each outside Table 4.3's 180.0 to
-    240.0 ms narrowed by T_egress at each end, 181.0 to 239.0 ms commit to commit, is named and fails the run (#894's
-    contingent ruling of 2026-11-13, item 4; its egress ruling, item 1)."""
+    timer's run-out between them and neither the periodic nor the LeaveAll timer's; each over Table 4.3's 240.0 ms less
+    T_egress at a rate the PHY negotiates, commit to commit, is named and fails the run, and so are a participant's
+    fourth commit within 270 ms, 1.5 x the least JoinTime, and a loop that arms under 18 cs; no single interval has a
+    floor (#1121's rulings of 2026-12-24, which replace #894's contingent ruling of 2026-11-13, item 4)."""
     srp, ms, ratio = scenario.CH['srp'], sys_hz // 1000, sys_hz // cpu_hz
 
     def joins(sends: tuple, timers: tuple = (), idle: tuple = (), ordinary: tuple = (), owed: tuple = ()) -> dict:
@@ -279,19 +280,31 @@ def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
         return join_grade.held(grade.parse(synthetic(lines), sys_hz, cpu_hz))
 
     msrp, mvrp = 0x22EA, 0x88F5
-    # the first MRPDU built at 989 ms arms the join timer to 1,179 ms, each run-out at its owner's opportunity
-    edge = joins(((1_000, 0, msrp, 989), (1_181, 0, msrp), (1_420, 0, msrp)), ((1_180, 'on_join_timer'),
+    # the first MRPDU built at 989 ms arms the join timer to 1,169 ms, each run-out at its owner's opportunity
+    edge = joins(((1_000, 0, msrp, 989), (1_170, 0, msrp), (1_402, 0, msrp)), ((1_169, 'on_join_timer'),
                                                                              (1_400, 'on_join_timer')))
-    out = [('a join interval is two MRPDUs of one participant, the second one a join timer released: 181 and 239 ms, '
-            "Table 4.3's 180 and 240 less T_egress, hold", (join_grade.LEAST_MS, join_grade.MOST_MS) == (181.0, 239.0)
-            and edge['count'] == 2 and edge['shortest'] == 181.0 and edge['longest'] == 239.0 and edge['over'] == [],
-            str(edge))]
-    short = joins(((1_000, 0, msrp, 989), (1_180, 0, msrp)), ((1_179, 'on_join_timer'),))
-    long = joins(((1_000, 0, mvrp), (1_240, 0, mvrp)), ((1_230, 'on_join_timer', 'if0 MVRP'),))
+    out = [('a join interval is two MRPDUs of one participant, the second one a join timer released: 170 ms holds, '
+            "no single interval has a floor, and 232 ms, Table 4.3's 240 less the 100 Mb/s T_egress, holds",
+            join_grade.MOST_MS == {1000: 234.0, 100: 232.0} and edge['count'] == 2 and edge['shortest'] == 170.0
+            and edge['longest'] == 232.0 and edge['over'] == [] and edge['crowded'] == [], str(edge))]
+    short = joins(((1_000, 0, msrp, 989), (1_233, 0, msrp)), ((1_232, 'on_join_timer'),))
+    long = joins(((1_000, 0, mvrp), (1_235, 0, mvrp)), ((1_231, 'on_join_timer', 'if0 MVRP'),))
     named = run.stated_misses([dict(group='j', passes=dict(joins=short)), dict(group='k', passes=dict(joins=long))])
-    out.append(('a join interval under 181.0 ms or over 239.0 ms is named with its participant',
-                named == ['j: a join interval of 180.000 ms (if0 MSRP), outside 181.0 to 239.0 ms',
-                          'k: a join interval of 240.000 ms (if0 MVRP), outside 181.0 to 239.0 ms'], str(named)))
+    out.append(('a join interval over 240 ms less a rate\'s T_egress is named with its participant and the rate, '
+                'each rate graded on the same run',
+                named == ['j: a join interval of 233.000 ms (if0 MSRP), over 232.0 ms at 100 Mb/s',
+                          'k: a join interval of 235.000 ms (if0 MVRP), over 234.0 ms at 1000 Mb/s',
+                          'k: a join interval of 235.000 ms (if0 MVRP), over 232.0 ms at 100 Mb/s'], str(named)))
+    four = joins(tuple((at, 0, msrp) for at in (1_000, 1_090, 1_180, 1_269)))
+    spread = joins(tuple((at, 0, msrp) for at in (1_000, 1_090, 1_180, 1_270)))
+    crowd = run.stated_misses([dict(group='c', passes=dict(joins=four)), dict(group='d', passes=dict(joins=spread))])
+    out.append(('four commits of a participant within 270 ms, 1.5 x JoinTime\'s least, are named; four over 270 ms '
+                'are not (802.1Q-2018 10.7.11)',
+                crowd == ['c: 4 commits of if0 MSRP within 269.000 ms, under 270.0 ms'], str(crowd)))
+    out.append(('the join timer armed under 18 cs is refused, at 18 cs it is not',
+                join_grade.armed('#define CTRL_LOOP_JOIN_CS 17u\n') == [
+                    'ctrl_loop.h arms the join timer at 17 cs, under 18 cs']
+                and join_grade.armed('#define CTRL_LOOP_JOIN_CS 18u\n') == [], ''))
     apart = joins(((1_000, 0, msrp), (1_050, 0, mvrp), (1_100, 1, msrp), (1_190, 0, msrp)),
                   ((1_180, 'on_join_timer'),))
     # the join timer's run-out at its owner's opportunity, 1,190 ms, a periodic one at 1,100 ms between the two
@@ -300,6 +313,7 @@ def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
     out.append(("a participant's join intervals are its own, and two MRPDUs with a periodic or LeaveAll timer, or no "
                 'join timer, between them are none', apart['count'] == 1 and apart['shortest'] == 190.0 and
                 other['count'] == 0 and none['count'] == 0, str((apart, other, none))))
+    out.append(participant_check(joins, msrp, mvrp))
     idle = joins(((1_000, 0, msrp), (1_700, 0, msrp)), ((1_190, 'on_join_timer'),), idle=(1_191,))
     out.append(('a join timer that runs out with nothing to send, its build sending no frame, releases nothing and is '
                 'empty, and the MRPDU a later request sends ends no join interval',
@@ -310,6 +324,27 @@ def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
     out.append(('a join interval outside its range fails a run whatever findings it records',
                 run.verdict(args, [scenario.Group('j')], [], [], [], named[:1]) == 1, ''))
     return out + redeclare_checks(synthetic, sys_hz, cpu_hz, tx_record)
+
+
+def participant_check(joins: Callable[..., dict], msrp: int, mvrp: int) -> Check:
+    """The same 235 ms interval of if0 MSRP, over both rates' bounds, alone and beside each unrelated timer: another
+    interface's or application's periodic or LeaveAll timer between its commits hides it from neither rate, and its own
+    does end it."""
+    pair, own = ((1_000, 0, msrp), (1_235, 0, msrp)), (1_190, 'on_join_timer')
+    strangers = {(interface, kind): f"if{interface} {'MSRP' if kind == msrp else 'MVRP'}"
+                 for interface, kind in ((0, mvrp), (1, msrp), (1, mvrp))}
+    cases = [joins(pair, (own,))]
+    cases += [joins((pair[0], (1_101, *who), pair[1]), (own, (1_100, timer, name)))
+              for who, name in strangers.items() for timer in join_grade.OTHERS]
+    over = [[(o['ms'], o['who'], o['mbps']) for o in r['over']] for r in cases]
+    ended = [joins(pair, (own, (1_100, timer)))['count'] for timer in join_grade.OTHERS]
+    # two participants' MRPDUs in one commit, if0 MVRP's join timer alone run out before it
+    both = joins(tuple((at, 0, kind) for at in (1_000, 1_235) for kind in (msrp, mvrp)),
+                 ((1_190, 'on_join_timer', 'if0 MVRP'),))
+    return ("another participant's periodic or LeaveAll timer hides no join interval, its join timer makes none, and "
+            "the participant's own periodic or LeaveAll timer ends one",
+            all(o == [(235.0, 'if0 MSRP', mbps) for mbps in join_grade.MOST_MS] for o in over) and ended == [0, 0]
+            and {o['who'] for o in both['over']} == {'if0 MVRP'}, str((over, ended, both)))
 
 
 def redeclare_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
@@ -365,15 +400,17 @@ def horizon_checks(joins: Callable[..., dict], msrp: int) -> list[Check]:
     def at(end: int) -> dict:
         """One participant's MRPDUs at 1,000 ms and `end`, a join timer's run-out at 1,190 ms between them."""
         return joins(((1_000, 0, msrp), (end, 0, msrp)), ((1_190, 'on_join_timer'),))
-    cases = {end: at(end) for end in (1_191, 1_239, 1_241, 1_289, 1_291, 1_500)}
+    cases = {end: at(end) for end in (1_191, 1_232, 1_241, 1_243, 1_289, 1_291, 1_500)}
     late = {end: (r['count'], [o['ms'] for o in r['over']], [(o['outcome'], o['after_ms']) for o in r['failing']])
             for end, r in cases.items()}
-    out = [("a run-out's build past THE TRANSMIT's bound is late and named, and its interval is graded, on either "
-            "side of the 100 ms the search once stopped at: 241, 289, 291 and 500 ms fail, 191 and 239 hold",
-            mrpdu_grade.LATE_MS == 49 and late == {
-                1_191: (1, [], []), 1_239: (1, [], []), 1_241: (1, [241.0], [('late', 51.0)]),
-                1_289: (1, [289.0], [('late', 99.0)]), 1_291: (1, [291.0], [('late', 101.0)]),
-                1_500: (1, [500.0], [('late', 310.0)])}, str(late))]
+    out = [("a run-out's build past THE TRANSMIT's bound is late and named, and its interval is graded at each rate, "
+            "on either side of the 100 ms the search once stopped at: 243, 289, 291 and 500 ms are late, 241 ms is "
+            "over the interval's bound and not late, 191 and 232 hold",
+            mrpdu_grade.LATE_MS == 52 and late == {
+                1_191: (1, [], []), 1_232: (1, [], []), 1_241: (1, [241.0, 241.0], []),
+                1_243: (1, [243.0, 243.0], [('late', 53.0)]), 1_289: (1, [289.0, 289.0], [('late', 99.0)]),
+                1_291: (1, [291.0, 291.0], [('late', 101.0)]), 1_500: (1, [500.0, 500.0], [('late', 310.0)])},
+            str(late))]
     absent = joins(((1_000, 0, msrp),), ((1_190, 'on_join_timer'),), ordinary=(1_300,))
     pending = joins(((1_000, 0, msrp),), ((1_190, 'on_join_timer'),), ordinary=(1_230,))
     named = run.stated_misses([dict(group='a', passes=dict(joins=absent)), dict(group='u', passes=dict(joins=pending))])
@@ -430,7 +467,7 @@ def reference_run_check(name: str) -> Check:
     and runs the control's group alone there."""
     calls: list = []
     planted = argparse.Namespace(mutation=name, variant=build.MUTATIONS[name][4], point='8x8', cpu_regions='cover',
-                                 fetch_l1='split', xip=False, reuse_build=False, regrade=False)
+                                 fetch_l1='split', xip=False, glue='discrete', reuse_build=False, regrade=False)
     groups = [scenario.Group(build.MUTATIONS[name][3]), scenario.Group('other')]
     spec = dict(flash_image='-')
     with tempfile.TemporaryDirectory() as tmp, \

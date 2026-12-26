@@ -34,6 +34,15 @@ def slice_held(root: Path) -> list[str]:
     return [] if held else ['a slice chosen at which txL is over its bound']
 
 
+def range_held(root: Path) -> list[str]:
+    """The slice rule's planted defect not refused: with txL's bound doubled it binds no more, and the grid's largest
+    least margin lies past RULED_RANGE_US; the rule must still choose within it."""
+    first = rt.bounds_at
+    with mock.patch.object(rt, 'bounds_at', lambda i: {**first(i), 'txL': 2 * first(i)['txL']}):
+        us = rt.slice_choice(root)[0]
+    return [] if rt.RULED_RANGE_US[0] <= us <= rt.RULED_RANGE_US[1] else ['a slice chosen outside the ruled range']
+
+
 def records_counted(root: Path) -> list[str]:
     """Each LONG_ROWS row whose AECP records are not the largest legal command's, measured (rows_tiers.LONG_RECORD_US):
     charged as an ordinary record each row must be shorter, or solved where it was not."""
@@ -49,4 +58,4 @@ def records_counted(root: Path) -> list[str]:
 
 def controls(root: Path) -> list[str]:
     """Every control of this module not refused."""
-    return slice_held(root) + records_counted(root)
+    return slice_held(root) + range_held(root) + records_counted(root)

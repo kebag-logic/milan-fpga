@@ -399,7 +399,8 @@ extern "C" {
 // stays 8 cs), 77 ms for the 76.86 ms with #977's walk at its 120 us again (78 for the
 // 77.37 ms of its 190 us walk, 77 for the 76.81 ms of #665's final head,
 // #665's ruling of 2026-11-18, item 2a; 75 for #894's 74.26), at most 80 so the
-// transmit term a withdrawn Talker's hold-off counts stays 8 cs (srp_mbx.c), and
+// transmit term a withdrawn Talker's hold-off counts stays 8 cs (srp_mbx.c), which
+// also holds AECP's pace at 9 ms (aecp_mbx.h, AECP_PACE_MS; #1121), and
 // both two-interface shapes 8x8/2if's, 62 and 105 ms.
 #ifdef CTRL_SRP_SOURCES
 #define CTRL_LOOP_SOURCES CTRL_SRP_SOURCES
@@ -532,38 +533,75 @@ extern "C" {
 // makes the other.
 #define CTRL_LOOP_BUILD_MOST (CTRL_LOOP_SLICE_US >= CTRL_LOOP_BUILD_PASS_US ? 2u : 1u)
 // The JoinTime every SRP participant is armed with, in centiseconds (srp_mbx.c,
-// create_participants; lwSRP arms it as an MRPDU is committed, mrp_mad.c): 19,
-// within Milan v1.2 Table 4.3's 180 to 240 ms, which IEEE 802.1Q-2018 10.7.11
-// lets an implementation modify (#894's contingent ruling of 2026-11-13, item
-// 3: at 20 cs no pace held THE TRANSMIT's MRPDU with every AECP notice the
-// largest legal one within 40 ms). #908 stays open until 20 cs holds again.
-#define CTRL_LOOP_JOIN_CS 19u
+// create_participants; lwSRP arms it as an MRPDU is committed, mrp_mad.c): 18,
+// the least of Milan v1.2 Table 4.3's 180 to 240 ms, at the 1 cs timer
+// resolution IEEE 802.1Q-2018 10.7.11 allows (#1121's ruling of 2026-12-24).
+// Both texts bound the timer's value at the participant, not MRPDUs on the
+// wire: the join timer "controls the interval between transmit opportunities"
+// (10.7.4.1), and a requested opportunity "shall occur within the value
+// specified for JoinTime", with "not more than three such transmission
+// opportunities" in any 1.5 x JoinTime (10.7.11). So one interval between a
+// participant's MRPDUs on the wire may be under 180 ms; three in 270 ms may
+// not. At 19 cs (#894's contingent ruling of 2026-11-13, item 3) THE
+// TRANSMIT's bound left T_egress 1 ms, which holds at neither rate (#1121). #908
+// stays open until 20 cs holds again.
+#define CTRL_LOOP_JOIN_CS 18u
 // The fabric's allowances in ms (FR_NFR.md 3.4.1, the numeric response
 // deadlines' table): T_ingress, from a frame's last byte to its record's commit
 // (KL_mbx_rx), a bound the design gives, and T_egress, from a record's commit
-// to the wire (KL_mbx_tx), a budget assumption #1121 replaces with a bound per
-// rate; neither is a measurement. A bound held at the commit that
-// serves a deadline on the wire leaves them room (#894's egress ruling of
-// 2026-11-13, item 1): THE TRANSMIT's below, and R4L's 238 ms by every source,
-// IEEE 1722.1-2021 9.3.2.6's 240 ms less both (paced_rows.py).
+// to its frame's last octet on the line, a bound at each port rate (#1121);
+// neither is a measurement. T_egress is egress_bound.py's bound
+// (tb/verilator/ctrl_service_budget, which states its terms and refuses a tree
+// that states another figure), rounded up to the us and to the ms. It has two
+// figures, because KL_mbx_tx sends the SRP ring first and the other channels in
+// commit order (#1109):
+// - an SRP record's, T_EGRESS: behind the frames past the rings, the record
+//   being read and the rest of the SRP ring;
+// - any other channel's, T_EGRESS_OTHER: behind those too, the SRP records
+//   committed while it waits (three a participant, 802.1Q-2018 10.7.11, which
+//   join_grade.py holds) and every other channel's ring, its own included.
+// No record is under MBX_TX_LEAST_BYTES. The trunk's bench measures the SRP
+// record's longest wait against its us (tb/verilator/adp_tx, run M).
+// The rates (docs/limitations/LINK_RATE_FLOOR.md): a shipping AX7101 image's
+// MAC runs 1000 Mb/s alone and an MII image's PHY links at 100 alone; only the
+// deferred live switch (#1058) runs both, and 10 Mb/s is published as link
+// down. An image does not state its rate here, so every image takes the slowest
+// rate's figure, which holds at the faster one (#1121's ruling of 2026-12-24).
+// The bounds hold while class A is within 75 % of the rate the link runs. The
+// builder admits it against the board's rate, so they do not hold for a live
+// switch image admitted for 1000 Mb/s on a 100 Mb/s link.
+// A bound held at the commit that serves a deadline on the wire leaves them
+// room (#894's egress ruling of 2026-11-13, item 1): THE TRANSMIT's below, less
+// T_EGRESS, and R4L's by every source, IEEE 1722.1-2021 9.3.2.6's 240 ms less
+// T_INGRESS and T_EGRESS_OTHER (paced_rows.py).
 #define CTRL_LOOP_T_INGRESS_MS 1u
-#define CTRL_LOOP_T_EGRESS_MS 1u
+#define CTRL_LOOP_T_EGRESS_1000_US 5222u
+#define CTRL_LOOP_T_EGRESS_100_US 7749u
+#define CTRL_LOOP_T_EGRESS_1000_MS 6u
+#define CTRL_LOOP_T_EGRESS_100_MS 8u
+#define CTRL_LOOP_T_EGRESS_MS CTRL_LOOP_T_EGRESS_100_MS
+#define CTRL_LOOP_T_EGRESS_OTHER_1000_US 9865u
+#define CTRL_LOOP_T_EGRESS_OTHER_100_US 17854u
+#define CTRL_LOOP_T_EGRESS_OTHER_1000_MS 10u
+#define CTRL_LOOP_T_EGRESS_OTHER_100_MS 18u
+#define CTRL_LOOP_T_EGRESS_OTHER_MS CTRL_LOOP_T_EGRESS_OTHER_100_MS
 // THE TRANSMIT's bound under THE TIERS, in ms from the centisecond that owes an
 // MRPDU to its commit: the most lateness the MRP timers keep their budget at
 // (#894's ruling of 2026-11-13, item 1: tier 2's 90 ms, or the tightest value
 // that budget holds at). The join timer runs CTRL_LOOP_JOIN_CS from a commit,
-// so the next transmit opportunity comes 180 to 190 ms after it and its MRPDU
-// this much later, then T_egress more to the wire: JoinTime stays within Table
-// 4.3's 180 to 240 ms, which IEEE 802.1Q-2018 10.7.11 requires a requested
-// opportunity within, only up to 240 ms less the armed value and T_egress,
-// 49 ms, derived and never typed (the contingent ruling, item 3; #894's egress
-// ruling, item 1). The periodic and LeaveAll timers restart at their expiry
-// (802.1Q-2018 Tables 10-6 and 10-5), so each of their MRPDUs is late on the
-// wire by at most this and T_egress against a fixed schedule: 1,000 ms +/- 50
-// within 900 to 1,500, and 10.01 to 14.99 s +/- 0.05 within 9.5 to 15.5 s; and
-// 802.1Q-2018 10.7.11 a) holds, 2 x 240 + 6 x 10 = 540 ms under LeaveTime's
-// least, 4,500 ms (Milan) and 600 ms (802.1Q Table 10-7). At 90 ms JoinTime
-// would reach 281 ms.
+// so the next transmit opportunity comes 170 to 180 ms after it and its MRPDU
+// this much later, then T_egress more to the wire: a requested opportunity is
+// on the wire within Table 4.3's 240 ms JoinTime maximum (802.1Q-2018 10.7.11;
+// on the wire, as #894's egress ruling, item 1, holds it) only up to 240 ms
+// less the armed value and T_egress: 52 ms at the image's T_egress, the
+// 100 Mb/s one (54 ms would hold at 1 Gb/s alone), derived and never typed
+// (#1121's ruling), so 180 + 52 + 8 is 240 ms with no margin. The periodic
+// and LeaveAll timers restart at their expiry (802.1Q-2018 Tables 10-6 and
+// 10-5), so each of their MRPDUs is late on the wire by at most this and
+// T_egress against a fixed schedule, 60 ms: 1,000 ms +/- 60 within 900 to
+// 1,500, and 10.01 to 14.99 s +/- 0.06 within 9.5 to 15.5 s; and 802.1Q-2018
+// 10.7.11 a) holds, 2 x 240 + 6 x 10 = 540 ms under LeaveTime's least, 4,500 ms
+// (Milan) and 600 ms (802.1Q Table 10-7). At 90 ms JoinTime would reach 278 ms.
 #define CTRL_LOOP_TX_BOUND_MS (240u - 10u * CTRL_LOOP_JOIN_CS - CTRL_LOOP_T_EGRESS_MS)
 // THE TRANSMIT's MRPDU by every source at the built design, in ms rounded up
 // (tb/verilator/ctrl_service_budget/rows_tiers.py, tx_statements, the tx row,
@@ -571,9 +609,8 @@ extern "C" {
 // 1x1/1if and 8x8/2if with their rows and at 8x8/1if apart from its reported
 // rows, tx_held), CTRL_LOOP_TX_MS, stated for each shape in THE SHAPES above:
 // 35 ms at 1x1/1if for its 34.20 with GET_AS_PATH's read composed on SRP's
-// Talker declarations (#897; 34 before, its 34.00), 75 ms at 8x8/1if for its
-// 74.26 (its own polls since #930's
-// measurement), and 105 ms at 8x8/2if for its 104.25 there (#895's ruling of
+// Talker declarations (#897; 34 before, its 34.00), 80 ms at 8x8/1if for its
+// 79.49, and 105 ms at 8x8/2if for its 104.69 there (#895's ruling of
 // 2026-11-15 on that figure, item 1). A withdrawn Talker's hold-off counts it
 // (srp_mbx.c, SRP_REDECLARE_CS), so the hold-off follows the row. At
 // 8x8/2if and at 8x8/1if, whose rows by every source are reported and not held

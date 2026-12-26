@@ -29,7 +29,7 @@ LONG_NOTICE_BYTES = 550
 #: of ACMP's 200 ms command timeout (Milan v1.2 5.5.2.3, Table 5.26), where neither ADP (a random 0 to 4 s delay before
 #: AVAILABLE, Milan v1.2 5.6.3.5.4) nor MAAP (500 to 600 ms between probes, IEEE 1722-2016 B.3.4.2) has a response
 #: deadline; and tier 1's 20 ms for AECP's with its largest legal notice, the one row that counts it, which THE PACE
-#: restates at the response time less the fabric's allowances, 238 ms (paced_rows.PACED_BOUNDS; #894's pace ruling of
+#: restates at the response time less the fabric's allowances, 221 ms (paced_rows.PACED_BOUNDS; #894's pace ruling of
 #: 2026-11-13, item 1, and its egress ruling, item 1).
 CHANNEL_BOUNDS = {'R4L': 20, 'ACMP': 30, 'ADP': 30, 'MAAP': 30}
 #: THE TRANSMIT's MRPDU rows: tx, and txL with every AECP notice the largest legal one (#894's ruling of 2026-11-13 on
@@ -226,12 +226,25 @@ def join_cs(text: str) -> int:
 
 
 #: The fabric's allowances ctrl_loop.h states, in ms (FR_NFR.md 3.4.1; #894's egress ruling of 2026-11-13, item 1).
-ALLOWANCES = ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_MS')
+ALLOWANCES = ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_MS', 'CTRL_LOOP_T_EGRESS_OTHER_MS')
+
+
+#: The port rates, in Mb/s, ctrl_loop.h states T_egress at (CTRL_LOOP_T_EGRESS_<rate>_MS, #1121): every rate a link is
+#: published up at (LINK_RATE_FLOOR.md), the slowest last.
+RATES_MBPS = (1000, 100)
 
 
 def allowance(text: str, name: str) -> int:
-    """One of the fabric's allowances (ALLOWANCES) a header's text states, in ms."""
-    return int(re.search(rf'^#define {name} (\d+)u', text, re.M)[1])
+    """One of the fabric's allowances (ALLOWANCES) a header's text states, in ms: a number, or the name of another
+    of its statements, as CTRL_LOOP_T_EGRESS_MS names the slowest rate's (#1121)."""
+    value = re.search(rf'^#define {name} (\w+)$', text, re.M)[1]
+    return int(value[:-1]) if re.fullmatch(r'\d+u', value) else allowance(text, value)
+
+
+def egress_at(text: str, record: str = '') -> dict[int, int]:
+    """T_egress at each port rate (RATES_MBPS) a header's text states, in ms: an SRP record's, or with record 'OTHER_'
+    any other channel's."""
+    return {mbps: allowance(text, f'CTRL_LOOP_T_EGRESS_{record}{mbps}_MS') for mbps in RATES_MBPS}
 
 
 def built_value(text: str, name: str, n_if: int, burst: int) -> int:

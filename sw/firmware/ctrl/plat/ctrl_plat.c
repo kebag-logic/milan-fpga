@@ -454,6 +454,7 @@ enum ctrl_plat_stage ctrl_plat_boot(const struct ctrl_plat_env *env)
 	ctrl_plat_console_init(&p->console, &env->uart, env->csr);
 	ctrl_plat_console_puts(&p->console, CTRL_PLAT_BANNER);
 	p->console.phy = phy_readout;
+	p->console.tx_refused = mbx_tx_refused;
 	p->console.phy_ctx = p;
 	if (!ctrl_plat_csr_identity(env->csr, &p->version)) {
 		return reach(p, CTRL_PLAT_IDENTITY, "Milan split: CSR identity mismatch; fabric remains disabled\r\n");

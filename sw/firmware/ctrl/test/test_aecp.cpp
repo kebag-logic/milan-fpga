@@ -36,7 +36,7 @@ extern "C" {
 #include "acmp_nvm.h"
 #include "srp_mbx.h"
 #endif
-#include "mbx_contract.h"
+#include "mbx.h"
 }
 // The core under test is given AECP_TEST_INTERFACES interfaces, so it is compiled at that many: its contract's, and
 // so the shape whose costs it charges (THE SHAPES, ctrl_loop.h; aecp.h, AECP_ATTEMPT_US; #894's retry-cost ruling,
@@ -146,6 +146,7 @@ struct Core : testing::Test {
                 (type==5?family:channels==((declared>>22)&1023));
         });
         ON_CALL(mock,Send).WillByDefault([this](unsigned i,const uint8_t*p,size_t n,uint32_t c){
+            EXPECT_GE(n,size_t{AECP_HEADER_BYTES})<<"AECP's shortest frame, which T_egress counts in its ring (#1121)";
             if(room) { sent.emplace_back(i,Bytes(p,p+n)); completions.push_back(c); } return room;});
         ON_CALL(mock,Now).WillByDefault([this]{
             if(!a.response_owed&&!a.notify)std::memset(a.response,poison,sizeof a.response);

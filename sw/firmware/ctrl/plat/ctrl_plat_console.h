@@ -47,9 +47,9 @@ extern "C" {
 #define CTRL_PLAT_RX_PER_PASS 16u     // the UART's receive FIFO depth
 #define CTRL_PLAT_TX_PER_PASS 16u     // and its transmit FIFO's
 #define CTRL_PLAT_TX_BYTES 512u       // the transmit ring, a power of two
-// The longest response one command queues: milan_status's three lines with
+// The longest response one command queues: milan_status's four lines with
 // every field at its widest. The ring holds it with room to spare.
-#define CTRL_PLAT_RESPONSE_MAX 320u
+#define CTRL_PLAT_RESPONSE_MAX 345u
 #define CTRL_PLAT_UART_EV_RX 0x2u     // EV_PENDING's RX event bit
 
 // THE PHY READOUT's hook (#1032): the line milan_phy, answered by the
@@ -73,6 +73,7 @@ struct ctrl_plat_console {
 	uintptr_t csr;                 // the datapath CSR window the status reads
 	bool aem_loaded;               // milan_status's AEM field: the image verified
 	ctrl_plat_console_phy_fn phy;  // THE PHY READOUT, or NULL: milan_phy is then refused
+	uint32_t (*tx_refused)(void);  // mbx_tx_refused, or NULL: the status then reports none
 	void *phy_ctx;
 	char line[CTRL_PLAT_LINE_MAX];
 	uint8_t len;
