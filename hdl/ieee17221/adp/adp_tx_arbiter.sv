@@ -48,6 +48,10 @@
 //                flush whose injected beat is itself refused for a further
 //                whole window reports `stall_evt_o` too — the block is
 //                below, and the abort verdict alone would misattribute it.
+//                Under `recovery_i` (a reset the datapath holds the MAC in)
+//                only the abort is timed: the stall verdict, an injected
+//                beat's included, is paused, and an abandoned frame is still
+//                closed inside the reset.
 //---------------------------------------------------------------------------//
 
 `default_nettype none
@@ -67,7 +71,14 @@ module adp_tx_arbiter #(
 )(
     input  wire                    clk_i,
     input  wire                    rst_n,
-    input  wire                    recovery_i, //! pause watchdog during deliberate MAC backpressure
+    input  wire                    recovery_i, //! deliberate MAC backpressure: only an abandoned frame is timed
+    //! the lower source (the one HI_SRC_P does not name) may start a frame.
+    //! Read only at a frame boundary, so a frame in flight is never cut
+    //! (KL_mac_tx_gate at the MAC boundary, #1118); tie 1 where nothing gates
+    input  wire                    lo_open_i,
+    //! the lower source's frame closed at the output this clock: its last
+    //! beat, or the watchdog's injected close, was accepted
+    output wire                    lo_last_o,
 
     // ---- input 0 (ranks first when HI_SRC_P = 0) ----
     input  wire [DATA_WIDTH-1:0]   s_data_tdata,
@@ -109,10 +120,12 @@ module adp_tx_arbiter #(
   logic [TO_LOG2_P:0] to_cnt_r;  //! cycles the held lock has made no progress
 
   // Combinational grant: while locked keep sel_r; else pick a valid source,
-  // HI_SRC_P's when both are valid (strict priority).
+  // HI_SRC_P's when both are valid (strict priority). A closed lo_open_i
+  // hides the lower source's first beat; a locked frame never reads it.
   logic [1:0] drain_r;
-  wire data_valid = s_data_tvalid && !drain_r[0];
-  wire adp_valid  = s_adp_tvalid && !drain_r[1];
+  wire lo_held_w  = !locked_r && !lo_open_i;
+  wire data_valid = s_data_tvalid && !drain_r[0] && !(lo_held_w && HI_SRC_P);
+  wire adp_valid  = s_adp_tvalid && !drain_r[1] && !(lo_held_w && !HI_SRC_P);
   logic gsel;           //! source selected this cycle
   logic active;         //! a source is selected (locked or a fresh grant)
   always_comb begin
@@ -139,6 +152,7 @@ module adp_tx_arbiter #(
   assign s_adp_tready  = drain_r[1] | (active &  gsel & m_tready & ~flush_r);
 
   assign diag_locked_o = locked_r;
+  assign lo_last_o     = m_tvalid & m_tready & m_tlast & (gsel != HI_SRC_P);
 
   wire beat_accepted = m_tvalid & m_tready;
   wire src_tvalid_w  = gsel ? s_adp_tvalid : s_data_tvalid;  //! the held source
@@ -195,8 +209,13 @@ module adp_tx_arbiter #(
       // everything else = the refusal is below this mux (report only -
       // releasing cannot help). The counter counts THROUGH a flush: an
       // injected beat itself refused for a further whole window is a
-      // downstream stall and must say so.
-      if (recovery_i || (!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;
+      // downstream stall and must say so. Under recovery_i the refusal is
+      // deliberate, so only the abort's shape is timed: a source silent in
+      // its own locked frame is closed even then (its close beat lands in a
+      // MAC that is in reset, or in the boundary's discard), and a refusal,
+      // the injected beat's included, is never reported as a stall.
+      if ((!locked_r && !m_tvalid) || beat_accepted ||
+          (recovery_i && !(locked_r && !flush_r && !src_tvalid_w))) to_cnt_r <= '0;
       else if (to_expired_w) begin
         to_cnt_r <= '0;
         if (locked_r && !flush_r && !src_tvalid_w) begin

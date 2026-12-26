@@ -16,6 +16,8 @@ a frame is still in the MAC fail there, not at the datapath's port:
   hold-on-the-request-alone    the PHY hold on the request, the shape silicon
                                ran: no egress wait at all
   egress-ignores-the-mac-fifo  the wait ends once the datapath's port is idle
+  path-ahead-of-the-port-unwired  the wait ignores the control frame FIFO
+                               ahead of the port (#1115)
   egress-without-a-bound       a MAC that never finishes keeps the hold off
   txend-unwired                the MAC's frame-end toggle is not connected
 
@@ -44,25 +46,33 @@ ARMS = [
      "      .reboot_req_i    (pp_reboot_req_w),\n",
      "      .reboot_req_i    (pp_reboot_req_w & 1'b0),\n",
      "[FAIL] RB advertising: the PHY hold rises"),
+    # graded where the controller starts: the control frame FIFO (#1115) keeps
+    # the path busy through the gasket's gaps between the REBOOT's frames, so
+    # an early start no longer shows on this harness's wire
     ("early-request", DATAPATH,
      "      .reboot_req_i    (pp_reboot_req_w),\n",
-     "      .reboot_req_i    (pp_reboot_req_w | (pp_shadow.u_pp.rbt_st_r != 3'd0)),\n",
-     "[FAIL] RB advertising: the PHY hold follows the processor's REBOOT request"),
+     "      .reboot_req_i    (pp_reboot_req_w | (g_af_pp.pp_shadow.u_pp.rbt_st_r != 3'd0)),\n",
+     "[FAIL] RB advertising: the reset controller starts on the processor's request, not before"),
     ("hold-on-the-request-alone", CTRL,
      "            state_r <= S_EGRESS;\n            ms_r    <= '0;\n            quiet_r <= 1'b0;",
      "            state_r <= S_HOLD;\n            ms_r    <= '0;\n            hold_r  <= 1'b1;",
      DEPARTING),
     ("egress-ignores-the-mac-fifo", CTRL,
-     "assign idle_w       = ~in_frame_r & (fly_r == '0);",
-     "assign idle_w       = ~in_frame_r & ((fly_r == '0) | 1'b1);",
+     "assign idle_w       = ~path_busy_i & ~in_frame_r & (fly_r == '0);",
+     "assign idle_w       = ~path_busy_i & ~in_frame_r & ((fly_r == '0) | 1'b1);",
      DEPARTING),
     ("egress-without-a-bound", CTRL,
      "assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C));",
      "assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C)) & 1'b0;",
      "[FAIL] RB dead transmit clock: the PHY hold still rises"),
+    ("path-ahead-of-the-port-unwired", DATAPATH,
+     "      .path_busy_i     (ctl_txf_busy_w),\n",
+     "      .path_busy_i     (ctl_txf_busy_w & 1'b0),\n",
+     DEPARTING),
+    # the controller's port, not the MAC gate's (#1118), which takes the same toggle
     ("txend-unwired", DATAPATH,
-     "      .mac_txend_tgl_i (i_ethtxend_tgl),\n",
-     "      .mac_txend_tgl_i (i_ethtxend_tgl & 1'b0),\n",
+     "      .mac_tx_frame_i  (tx_mac_last_w),\n      .mac_txend_tgl_i (i_ethtxend_tgl),\n",
+     "      .mac_tx_frame_i  (tx_mac_last_w),\n      .mac_txend_tgl_i (i_ethtxend_tgl & 1'b0),\n",
      "[FAIL] RB advertising: ...and at most two ticks and eight clocks after it"),
 ]
 

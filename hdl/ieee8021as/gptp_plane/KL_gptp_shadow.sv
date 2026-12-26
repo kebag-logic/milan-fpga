@@ -883,7 +883,9 @@ module KL_gptp_shadow #(
     .m_axis_tdata       (tx_tdata_o),
     .m_axis_tkeep       (),
     .m_axis_tvalid      (txf_out_valid_w),
-    .m_axis_tready      (tx_tready_i),
+    //! the fence's ready, never the raw downstream one: a held fence pops
+    //! nothing and a discard pops every beat, as the departures count them
+    .m_axis_tready      (txf_out_ready_w),
     .m_axis_tlast       (txf_out_last_w),
     .m_axis_tid         (),
     .m_axis_tdest       (),
@@ -936,14 +938,30 @@ module KL_gptp_shadow #(
   //! THE COST, stated rather than hidden: the merge arbiter downstream is
   //! locked to this source from that frame's first beat to its last, and it
   //! now never sees that last beat. It releases the lock through its own
-  //! no-progress watchdog (2^16 axis cycles at the plane mux, 1.31 ms at
-  //! 50 MHz), counting one abort. That is well inside the recovery episode
-  //! the barrier also requests, and the partial frame it flushes enters a
-  //! MAC path that is held in reset for the whole episode.
+  //! no-progress watchdog (2^18 axis cycles at the plane mux, 5.24 ms at
+  //! 50 MHz), counting one abort; the watchdog times an abandoned frame
+  //! through the reset too, and the mux does not drain after it, so the next
+  //! whole frame from here is kept. In a completed guard episode (41.94 ms
+  //! at 50 MHz) the close beat lands inside the reset: the fixed-rate
+  //! crossing destroys it and the gmii_mii boundary discards it, and the
+  //! MAC sends nothing of the torn frame. A reset that ends sooner
+  //! (LINK_CTRL[1] with the guard off, or an episode cut by LINK_CTRL[2])
+  //! leaves adp_tx_mux locked: all transmit, class A included, waits up to
+  //! 2^18 clocks from the tear, then one all-zero 60-octet frame leaves on
+  //! the fixed-rate images (gmii_mii discards it) and the gate counts it.
+  //! gPTP itself stays held by the plane until the guard is on again
+  //! (KL_gptp_txret.sv requests no episode while it is disabled). Retiring
+  //! the torn frame here instead of through the watchdog is #1152.
   typedef enum logic [1:0] {FN_OPEN, FN_DISCARD, FN_HELD} fn_state_e;
   fn_state_e fn_S;
   logic fence_held_w;
   logic egress_hold_w;
+
+  //! the boundary after this clock's transfer, which the fence decides on:
+  //! a first beat taken on the clock the hold rises tears its frame, and a
+  //! last beat taken then completes its frame, so the next one is held whole
+  logic txo_sof_next_w;
+  assign txo_sof_next_w = (txf_out_valid_w && txf_out_ready_w) ? txf_out_last_w : txo_sof_r;
 
   assign fence_held_w = (fn_S == FN_HELD);
   assign txf_out_ready_w = (fn_S == FN_DISCARD) ? 1'b1
@@ -961,8 +979,8 @@ module KL_gptp_shadow #(
           if (egress_hold_w) begin
             //! at a frame boundary the fence is immediate; mid-frame it
             //! takes one local discard first
-            fn_S <= txo_sof_r ? FN_HELD : FN_DISCARD;
-            if (!txo_sof_r) dbg_txts_torn_o <= dbg_txts_torn_o + 16'd1;
+            fn_S <= txo_sof_next_w ? FN_HELD : FN_DISCARD;
+            if (!txo_sof_next_w) dbg_txts_torn_o <= dbg_txts_torn_o + 16'd1;
           end
         end
         FN_DISCARD: begin

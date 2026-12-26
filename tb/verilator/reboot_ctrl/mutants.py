@@ -7,9 +7,12 @@ A harness that cannot go red proves nothing. Each control below plants one
 defect in a private copy of hdl/milan/KL_reboot_ctrl.sv, builds the harness
 against that copy through this directory's Makefile (CTRL_SRC, MDIR), and
 requires the run to fail on the control's OWN named check. The first control
-is the one the issue names: a reset controller that ignores the request.
+is the one the issue names: a reset controller that ignores the request. A
+control runs on the default leg unless it names the Makefile leg whose
+statement it needs (PATH_LEG: a path ahead of the port, #1115).
 
-The committed module is built first as the golden run and must pass. A
+The committed module is built first as the golden run of each leg a control
+uses, and both must pass. A
 mutated copy that fails to build is not caught by a check, so it fails this
 driver. Mutant logs stay in the private directory: their failing lines would
 otherwise read as failures of this suite.
@@ -59,8 +62,13 @@ BOUND_LONG = "U14 ...and at most one tick more"
 FLUSH = "U15 a flush in the wait: from the flush ...and at most two ticks and the crossing later"
 WRAP = "U16 it reaches the PHY: from its end ...and at most two ticks and the crossing later"
 QUIET_GAP = "U18 ...no PHY hold at the next tick"
+AHEAD = "U19 a frame held ahead of the port, none taken at it: no PHY hold 20 ms later"
 
-#: (name, old text, new text, the named check this must break)
+#: the Makefile target of the default leg, and of the leg with a path
+DEFAULT_LEG = "run"
+PATH_LEG = "run-path"
+
+#: (name, old text, new text, the named check this must break[, leg])
 MUTATIONS = [
     ("request-ignored",
      "if (reboot_req_i) state_r <= S_DRAIN;",
@@ -118,8 +126,8 @@ MUTATIONS = [
      "            state_r <= S_HOLD;\n            ms_r    <= '0;\n            hold_r  <= 1'b1;",
      IN_MAC),
     ("egress-ignores-the-mac-fifo",
-     "assign idle_w       = ~in_frame_r & (fly_r == '0);",
-     "assign idle_w       = ~in_frame_r & ((fly_r == '0) | 1'b1);", IN_MAC),
+     "assign idle_w       = ~path_busy_i & ~in_frame_r & (fly_r == '0);",
+     "assign idle_w       = ~path_busy_i & ~in_frame_r & ((fly_r == '0) | 1'b1);", IN_MAC),
     ("egress-without-a-bound",
      "assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C));",
      "assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C)) & 1'b0;", NO_BOUND),
@@ -130,15 +138,25 @@ MUTATIONS = [
      "assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C));",
      "assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C + 1));", BOUND_LONG),
     ("egress-bound-rounded-down",
-     "localparam int unsigned T_SEND_MS_C    = (MAC_TX_OCTETS_P * 8 + BITS_PER_MS_C - 1)",
-     "localparam int unsigned T_SEND_MS_C    = (MAC_TX_OCTETS_P * 8 + 0 * BITS_PER_MS_C)",
+     "\n                                            + BITS_PER_MS_C - 1)",
+     "\n                                            + 0 * BITS_PER_MS_C)",
      BOUND_SHORT),
+    ("egress-bound-without-the-path",
+     "((MAC_TX_OCTETS_P + PATH_OWED_C) * 8",
+     "((MAC_TX_OCTETS_P + 0 * PATH_OWED_C) * 8", BOUND_SHORT, PATH_LEG),
+    ("path-frames-without-the-envelope",
+     "\n                                           + PATH_FRAMES_P * FRAME_OVERHEAD_OCTETS_C;",
+     "\n                                           + 0 * PATH_FRAMES_P * FRAME_OVERHEAD_OCTETS_C;",
+     BOUND_SHORT, PATH_LEG),
+    ("egress-ignores-the-path-ahead-of-the-port",
+     "assign idle_w       = ~path_busy_i & ~in_frame_r & (fly_r == '0);",
+     "assign idle_w       = ~(path_busy_i & 1'b0) & ~in_frame_r & (fly_r == '0);", AHEAD),
     ("egress-without-the-quiet-tick",
      "          if ((ms_tick_i && quiet_r && idle_w) || egress_exp_w) begin",
      "          if ((ms_tick_i && (quiet_r | 1'b1) && idle_w) || egress_exp_w) begin", QUIET),
     ("egress-ignores-the-frame-at-the-port",
-     "assign idle_w       = ~in_frame_r & (fly_r == '0);",
-     "assign idle_w       = ~(in_frame_r & 1'b0) & (fly_r == '0);", IN_PROGRESS),
+     "assign idle_w       = ~path_busy_i & ~in_frame_r & (fly_r == '0);",
+     "assign idle_w       = ~path_busy_i & ~(in_frame_r & 1'b0) & (fly_r == '0);", IN_PROGRESS),
     ("frames-taken-not-counted",
      "assign took_w       = mac_tx_beat_i & mac_tx_frame_i;",
      "assign took_w       = mac_tx_beat_i & mac_tx_frame_i & 1'b0;", IN_MAC),
@@ -160,10 +178,10 @@ MUTATIONS = [
 ]
 
 
-def run_harness(source: Path, work: Path) -> tuple[int, str]:
-    """Build and run the harness against `source`; return (status, log)."""
-    command = ["make", "--no-print-directory", "run",
-               f"CTRL_SRC={source}", f"MDIR={work / 'obj'}"]
+def run_harness(source: Path, work: Path, leg: str = DEFAULT_LEG) -> tuple[int, str]:
+    """Build and run the harness's `leg` against `source`; return (status, log)."""
+    command = ["make", "--no-print-directory", leg, f"CTRL_SRC={source}",
+               f"MDIR={work / 'obj'}", f"PATH_MDIR={work / 'obj_path'}"]
     log_path = work / "run.log"
     with log_path.open("w") as log:
         result = subprocess.run(command, cwd=HERE, stdout=log,
@@ -192,8 +210,8 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="name the controls and stop")
     args = parser.parse_args()
     if args.list:
-        for name, _old, _new, check in MUTATIONS:
-            print(f"{name}: {check}")
+        for name, _old, _new, check, *leg in MUTATIONS:
+            print(f"{name}: {check}" + (f" ({leg[0]})" if leg else ""))
         return 0
 
     original = SOURCE.read_text()
@@ -202,13 +220,14 @@ def main() -> int:
         root = Path(scratch)
         golden = root / "golden"
         golden.mkdir()
-        status, text = run_harness(SOURCE, golden)
-        golden_ok = status == 0 and "RESULT: PASS" in text
-        print(f"golden: {'PASS' if golden_ok else 'NOT PASS'} (exit {status})")
-        if not golden_ok:
-            print("\n".join(text.splitlines()[-20:]))
-            missed.append("golden")
-        for name, old, new, check in MUTATIONS:
+        for leg in (DEFAULT_LEG, PATH_LEG):
+            status, text = run_harness(SOURCE, golden, leg)
+            golden_ok = status == 0 and "RESULT: PASS" in text
+            print(f"golden {leg}: {'PASS' if golden_ok else 'NOT PASS'} (exit {status})")
+            if not golden_ok:
+                print("\n".join(text.splitlines()[-20:]))
+                missed.append(f"golden {leg}")
+        for name, old, new, check, *leg in MUTATIONS:
             if original.count(old) != 1:
                 print(f"{name}: REFUSED, its planted text occurs {original.count(old)} times")
                 missed.append(name)
@@ -217,7 +236,7 @@ def main() -> int:
             work.mkdir()
             mutant = work / SOURCE.name
             mutant.write_text(original.replace(old, new))
-            status, text = run_harness(mutant, work)
+            status, text = run_harness(mutant, work, *leg)
             labels = failed_checks(text)
             if status != 0 and caught_by(labels, check):
                 print(f"{name}: KILLED by its named check, {len(labels)} failing checks")
@@ -229,7 +248,7 @@ def main() -> int:
                 for label in labels[:5]:
                     print(f"  failing: {label}")
                 missed.append(name)
-    controls = len(MUTATIONS) + 1
+    controls = len(MUTATIONS) + 2
     print(f"== reboot_ctrl mutants: checks: {controls}   failures: {len(missed)} ==")
     if missed:
         print("RESULT: FAIL (" + ", ".join(missed) + ")")

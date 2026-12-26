@@ -1,6 +1,7 @@
-// tx_ifg_gasket: two back-to-back frames in -> both emerge with >= GAP idle
-// cycles between them; no beats lost; passthrough byte-exact.
-#include "Vtx_ifg_gasket.h"
+// tx_ifg_gasket at each gap ifg_wrap.sv builds (0, 1 and the shipping 512):
+// two frames fed back to back emerge with exactly GAP_CYCLES idle cycles
+// between them (none at 0), no beat lost, the passthrough byte-exact.
+#include "Vifg_wrap.h"
 #include "verilated.h"
 #include "../../common/verilator_harness.hpp"
 #include <cstdio>
@@ -9,9 +10,9 @@
 constexpr int kFrames = 2;
 constexpr int kBeatsPerFrame = 3;
 constexpr int kTotalBeats = kFrames * kBeatsPerFrame;
-// The gasket must hold the second frame off by at least this many idle cycles.
-constexpr int kMinGapCycles = 500;
-// Cycle budget for the whole run.
+// The gaskets ifg_wrap.sv builds, by sel_i.
+constexpr int kGaskets = 3;
+// Cycle budget for one gasket's run.
 constexpr int kMaxCycles = 800;
 // Larger than any gap the budget above can measure, so the first gap seen wins.
 constexpr int kGapUnmeasured = 999999;
@@ -26,16 +27,17 @@ class IfgGasketHarness {
  private:
     void ck(const char* w,long g,long e){checks++; if(g!=e){fails++;printf("  [FAIL] %s got=%ld exp=%ld\n",w,g,e);} else printf("  [ ok ] %s=%ld\n",w,g);}
     void step(){dut->clk_i=0;dut->eval();dut->clk_i=1;dut->eval();}
+    void run_gasket(int sel);
 
-    Vtx_ifg_gasket* dut = nullptr;
+    Vifg_wrap* dut = nullptr;
     long checks=0;
     long fails=0;
 };
 
-int IfgGasketHarness::run(){
-    const milan::tb::Model<Vtx_ifg_gasket> model;
-    dut = model.get();
-    dut->rst_n=0; dut->s_tvalid=0; dut->m_tready=1; step(); step(); dut->rst_n=1; step();
+void IfgGasketHarness::run_gasket(int sel){
+    dut->sel_i=sel; dut->rst_n=0; dut->s_tvalid=0; dut->m_tready=1; step(); step(); dut->rst_n=1; step();
+    const int gap=dut->gap_o;
+    printf("== GAP_CYCLES %d ==\n", gap);
     // feed 2 frames of 3 beats each, back-to-back (no idle between)
     std::vector<std::pair<uint64_t,int>> in; // (data,last)
     for(int f=0;f<kFrames;f++) for(int b=0;b<kBeatsPerFrame;b++) in.push_back({static_cast<uint64_t>(f*10+b), b==kBeatsPerFrame-1});
@@ -64,8 +66,13 @@ int IfgGasketHarness::run(){
     bool eq=got.size()==kTotalBeats;
     for(size_t k=0;k<got.size()&&eq;k++) eq=(got[k]==(k/kBeatsPerFrame)*10+(k%kBeatsPerFrame));
     ck("byte-exact passthrough", eq?1:0, 1);
-    ck("gap >= 500 cycles between frames", gap_min>=kMinGapCycles?1:0, 1);
-    printf("gap measured=%d\n", gap_min);
+    ck("idle cycles between frames, exactly GAP_CYCLES", gap_min, gap);
+}
+
+int IfgGasketHarness::run(){
+    const milan::tb::Model<Vifg_wrap> model;
+    dut = model.get();
+    for(int sel=0; sel<kGaskets; sel++) run_gasket(sel);
     printf("ifg: %ld checks, %ld failures\n", checks, fails);
     return fails?1:0;
 }

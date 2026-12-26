@@ -32,16 +32,18 @@
                   EGRESS the frames already given to the MAC reach the PHY.
                          When the processor raises its request, its last
                          frame is still in the parent's egress path: the
-                         packer's last beat, the MAC's clock crossing and
-                         store-and-forward FIFO, the LiteEth core and the
-                         PHY stage. A PHY reset there drops it, and with it
-                         ENTITY_DEPARTING (Milan v1.2 5.6.3.5.8, 5.6.3.5.11).
-                         The phase ends on a millisecond tick once no frame
-                         is half taken at the MAC port and none the port
-                         handed over is still in the MAC, and the path has
-                         stayed that way since the previous tick: a whole
-                         quiet millisecond after the last frame left the
-                         MAC's PHY interface covers the PHY's own transmit
+                         datapath's own frame FIFO, the MAC's clock
+                         crossing and store-and-forward FIFO, the LiteEth
+                         core and the PHY stage. A PHY reset there drops
+                         it, and with it ENTITY_DEPARTING (Milan v1.2
+                         5.6.3.5.8, 5.6.3.5.11). The phase ends on a
+                         millisecond tick once the datapath holds no frame
+                         ahead of its MAC port (path_busy_i), no frame is
+                         half taken at the port and none the port handed
+                         over is still in the MAC, and the path has stayed
+                         that way since the previous tick: a whole quiet
+                         millisecond after the last frame left the MAC's
+                         PHY interface covers the PHY's own transmit
                          path. A MAC that never finishes ends it after
                          T_EGRESS_MS_C. The port is not stopped: no gate may
                          sit between the MAC-boundary arbiter and the MAC
@@ -78,6 +80,13 @@
                 shorter. While the link guard holds the MAC's whole transmit
                 side in reset (mac_flush_i) every frame it held is gone, and
                 the count is cleared.
+
+                AHEAD OF THE PORT the datapath stores each control frame
+                whole before the port sees its first beat (#1115), so a
+                frame the processor finished can wait there with nothing
+                taken at the port. path_busy_i is that store's level, and
+                PATH_TX_OCTETS_P is the line time it can still owe, which
+                T_EGRESS_MS_C adds to the MAC's.
 
                 THE BOUND. From reboot_req_i to the IPROG word: at most
                 T_DRAIN_MS_P + T_EGRESS_MS_C + T_HOLD_MS_P + 3 ms + 8 clocks
@@ -118,6 +127,14 @@ module KL_reboot_ctrl #(
   //! sent. The SoC states it from the depths its FIFOs are built with
   //! (sw/litex/milan_soc.py, _mac_tx_egress_octets)
   parameter int unsigned MAC_TX_OCTETS_P = 32_768,
+  //! the most octets the datapath's own path ahead of the MAC port can
+  //! still owe when the egress wait starts, without the envelope: the bytes
+  //! its store holds and the gap its gasket inserts after each frame. The
+  //! datapath states it from its own depths (milan_datapath.sv,
+  //! REBOOT_PATH_OCTETS_C); 0 where nothing is stored
+  parameter int unsigned PATH_TX_OCTETS_P = 0,
+  //! the most frames that store can hold; each adds the envelope above
+  parameter int unsigned PATH_FRAMES_P    = 0,
   //! the slowest line rate that MAC runs at, in Mbps
   parameter int unsigned MAC_MIN_MBPS_P  = 10
 ) (
@@ -142,6 +159,8 @@ module KL_reboot_ctrl #(
   input  wire        mac_txend_tgl_i,
   //! the link guard holds the MAC's whole transmit side in reset
   input  wire        mac_flush_i,
+  //! the datapath holds a frame, or part of one, ahead of its MAC port
+  input  wire        path_busy_i,
 
   //! hold the PHY in reset: rises when the egress wait ends, held until reset
   output logic       phy_hold_o,
@@ -165,11 +184,15 @@ module KL_reboot_ctrl #(
   //! start delimiter (8) and interPacketGap (12) (IEEE 802.3-2022 3.2.1,
   //! 3.2.2, Table 4-2)
   localparam int unsigned FRAME_OVERHEAD_OCTETS_C = 60 + 4 + 8 + 12;
-  //! THE EGRESS BOUND, derived: the time to send MAC_TX_OCTETS_P at
-  //! MAC_MIN_MBPS_P, rounded up to whole milliseconds (a Mb/s is 1,000 bits
-  //! per millisecond), plus the quiet millisecond the wait ends on
+  //! THE EGRESS BOUND, derived: the time to send MAC_TX_OCTETS_P and the
+  //! path's octets with their envelopes at MAC_MIN_MBPS_P, rounded up to
+  //! whole milliseconds (a Mb/s is 1,000 bits per millisecond), plus the
+  //! quiet millisecond the wait ends on
   localparam int unsigned BITS_PER_MS_C  = MAC_MIN_MBPS_P * 1000;
-  localparam int unsigned T_SEND_MS_C    = (MAC_TX_OCTETS_P * 8 + BITS_PER_MS_C - 1)
+  localparam int unsigned PATH_OWED_C    = PATH_TX_OCTETS_P
+                                           + PATH_FRAMES_P * FRAME_OVERHEAD_OCTETS_C;
+  localparam int unsigned T_SEND_MS_C    = ((MAC_TX_OCTETS_P + PATH_OWED_C) * 8
+                                            + BITS_PER_MS_C - 1)
                                            / BITS_PER_MS_C;
   localparam int unsigned T_EGRESS_MS_C  = T_SEND_MS_C + 1;
   //! every frame occupies at least FRAME_OVERHEAD_OCTETS_C of line time, so
@@ -236,8 +259,9 @@ module KL_reboot_ctrl #(
   assign txend_w      = txend_sync_r[2] ^ txend_sync_r[1];
   //! the port handed the MAC a whole frame
   assign took_w       = mac_tx_beat_i & mac_tx_frame_i;
-  //! nothing on its way to the PHY: no frame half taken, none in the MAC
-  assign idle_w       = ~in_frame_r & (fly_r == '0);
+  //! nothing on its way to the PHY: none stored ahead of the port, no
+  //! frame half taken, none in the MAC
+  assign idle_w       = ~path_busy_i & ~in_frame_r & (fly_r == '0);
   //! a wait expires on the tick past its bound, so it never ends early
   assign drain_exp_w  = ms_tick_i & (ms_r == MS_W_C'(T_DRAIN_MS_P));
   assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C));

@@ -86,6 +86,8 @@ CASE_SECONDS: dict[str, dict[str, int]] = {
         "ax1x1": 26, "base": 23, "nolpf": 22, "sidmove": 22, "maprec8": 15, "tspec8": 14, "maprec4": 9,
         "split": 5,  # 2026-12-25, retaken with its reboot section, the same way
         "prune": 3,
+        # 2026-12-25: the drain leg (#1154), its `exec-drain` alone on one core, CPU seconds.
+        "drain": 197,
     },
     # 2026-11-24, at 45d5c35a: each case's log span in one `make -C tb/verilator/media_phase`, three cases at once on
     # four CPUs, wall seconds of its one single-threaded simulation.

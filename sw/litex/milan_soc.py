@@ -640,6 +640,13 @@ _MILAN_DATAPATH_SOURCES = [
     # the end-station reset on an AECP REBOOT (#787): the datapath drives
     # the PHY hold and the ICAPE2 port MilanMAC instantiates
     "hdl/milan/KL_reboot_ctrl.sv",
+    # the control lane's frame FIFO (#1115): a control frame stored whole
+    # before it requests the trunk
+    "hdl/milan/KL_ctl_tx_fifo.sv",
+    # the MAC's lower-frame gate (#1118): the gPTP and control lane starts a
+    # frame only once the one before it has left the MAC, counted from the
+    # frame-end toggle
+    "hdl/milan/KL_mac_tx_gate.sv",
     # ADP TX arbitration survives the scenario-B substitution: the advertiser
     # itself is the processor's KL_adp_engine now, but the two-source TX merge
     # in front of the MAC is still this module.
@@ -932,7 +939,7 @@ def add_milan_datapath(host: Module, platform: object,
         # structurally silent" at CSR 0x204, except the two good-frame lanes
         # milan_datapath derives itself and forces supported. MilanMAC overrides
         # BOTH ties with the live KL_mac_rmon_events vector + mask.
-        i_i_mac_mode_request = 0, i_i_mac_mii = 0, i_i_mac_tx_discard = 0,
+        i_i_mac_mode_request = 0, i_i_mac_mii = 0, i_i_mac_tx_discard = 0, i_i_mac_tx_xing_rst = 0,
         i_i_mac_speed = 0b10, i_i_link_up = 1, i_i_full_duplex = 1, i_i_mac_events = 0,
         i_i_mac_events_cap = 0,
         # no PHY in the stub: static toggles keep the link guard unarmed/inert,
@@ -2060,9 +2067,12 @@ class MilanMAC(LiteXModule):
                              rename=mac_cdc_rename)  # dp -> MAC
         tx_input = tx_dp.dp
         tx_discard = 0
+        # The reset of the side that takes the datapath's TX beats: it releases two
+        # clocks after reinit falls and drops what it takes until then, so the
+        # datapath's lower-frame gate stays closed through it (#1137).
+        tx_xing_rst = ResetSignal("macsys" if milan_cd == "sys" else "macdp")
         if phy_model == "gmii_mii":
-            fifo_reset = ResetSignal("macsys" if milan_cd == "sys" else "macdp")
-            tx_input, tx_discard = _mac_tx_boundary(self, L, tx_dp.dp, milan_cd, fifo_reset)
+            tx_input, tx_discard = _mac_tx_boundary(self, L, tx_dp.dp, milan_cd, tx_xing_rst)
         rx_dp = _axis_dp_cdc(self, "mac_rx_cdc", L, milan_cd, to_datapath=True,
                              rename=mac_cdc_rename)  # MAC -> dp
         if milan_cd != "sys":
@@ -2372,6 +2382,7 @@ class MilanMAC(LiteXModule):
             i_i_mac_mii = self.mii_mode,
             o_o_mac_mode_grant = mode_grant,
             i_i_mac_tx_discard = tx_discard,
+            i_i_mac_tx_xing_rst = tx_xing_rst,
             o_o_mac_reinit      = self.reinit,
             o_o_eth_rst         = self.eth_rst,
             # gPTP egress launch records and the seal that re-bases the

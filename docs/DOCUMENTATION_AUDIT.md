@@ -27,11 +27,11 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 209 |
+| current | 210 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **246** |
+| **total** | **247** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -39,7 +39,7 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 | design | 30 | 29 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 106 | 106 | 0 | 0 | 0 | 0 |
-| overview and guides | 21 | 19 | 2 | 0 | 0 | 12 |
+| overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
 | reference | 24 | 12 | 12 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
 | testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
@@ -107,7 +107,7 @@ Areas follow the directory tree.
 - [docs/guides](#docsguides) (10)
 - [docs/history](#docshistory) (22)
 - [docs/integration](#docsintegration) (7)
-- [docs/limitations](#docslimitations) (2)
+- [docs/limitations](#docslimitations) (3)
 - [docs/litex](#docslitex) (2)
 - [docs/overview](#docsoverview) (3)
 - [docs/reference](#docsreference) (12)
@@ -290,6 +290,7 @@ Areas follow the directory tree.
 
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
+| [docs/limitations/LINK_RATE_FLOOR.md](limitations/LINK_RATE_FLOOR.md) | maintainer | The link-rate floor: no AVB below 100 Mb/s | `sw/firmware/ctrl`, `sw/firmware/nvm_hosttest`, `tb/verilator/adp_tx`, Milan v1.2, 802.1BA | current | no recorded contradiction | area lane | overview and guides |
 | [docs/limitations/RECURRING_DEFECT_PATTERNS.md](limitations/RECURRING_DEFECT_PATTERNS.md) | maintainer | Recurring defect patterns - how this project's bugs actually look | `sw/litex`, `scripts`, `sw/builder`, 1722.1-2021 | current | no recorded contradiction | area lane | overview and guides |
 | [docs/limitations/TROUBLESHOOTING.md](limitations/TROUBLESHOOTING.md) | bench/qualification | Troubleshooting - every problem hit bringing up the full-FPGA solution, and its fix | `tb/verilator/milan_dp`, `hdl/common`, `hdl/milan`, 1722.1-2021, 802.1Q | current | no recorded contradiction | area lane | overview and guides |
 

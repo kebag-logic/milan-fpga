@@ -411,7 +411,9 @@ module KL_pp_shadow #(
     //! until the grant, one byte per handshake, one done or err per
     //! command), shared with that port by the arbiter below. mrec_abort_i
     //! abandons the granted command: the arbiter drains a READ's bytes and
-    //! never pads a WRITE (the processor port's containment rule).
+    //! never pads a WRITE (the processor port's containment rule). The
+    //! backend ends a WRITE left with no byte after its T_WSTARVE_MS_P, and
+    //! that err ends the drain.
     input  wire         mrec_req_i,       //! command request, held until mrec_gnt_o
     output logic        mrec_gnt_o,       //! the backend accepted the command
     input  wire  [1:0]  mrec_op_i,        //! READ 0 / WRITE 1
@@ -1067,10 +1069,12 @@ module KL_pp_shadow #(
   //!     while its side is selected;
   //!   * the map writer's abandon: a command the backend took for it (busy or
   //!     granted in the abort's cycle) is DRAINED here until the backend ends
-  //!     it. A READ's bytes are swallowed; a WRITE gets no byte, so the
-  //!     backend holds it open, as the processor port contains an abandoned
-  //!     write, and every later request waits for that terminal or a reset
-  //!     (D3 6.4, the drain; section 15 item 4, amended).
+  //!     it. A READ's bytes are swallowed; a WRITE gets no byte, and the
+  //!     backend ends it with err once T_WSTARVE_MS_P has passed with no
+  //!     byte and nothing owed by the memory, as it ends the processor
+  //!     port's abandoned write. Every later request waits for that
+  //!     terminal, or for a reset while the memory still owes a beat (D3
+  //!     6.4, the drain; section 15 item 4, amended).
   logic        pp_dev_req_w, pp_dev_gnt_w, pp_dev_wvalid_w, pp_dev_wready_w;
   logic        pp_dev_rvalid_w, pp_dev_rready_w, pp_dev_busy_w;
   logic        pp_dev_done_w, pp_dev_err_w;
