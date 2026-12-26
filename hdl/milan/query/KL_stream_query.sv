@@ -17,8 +17,9 @@
 // registers on the first edge; the answer, computed from that copy, and the
 // first serve flag register on the second; the second flag on the third.
 // Wait is then low while the live request equals the copy, and a change
-// raises it on the clock the change appears. The verdict (kind 0, selector
-// 15) also waits while the map restore runs (amr_rs_run_w).
+// raises it on the clock the change appears. A repeat of the copied request,
+// after a clock without one, is taken on the third. The verdict (kind 0,
+// selector 15) also waits while the map restore runs (amr_rs_run_w).
 // Stores, owned here only: the request copy, the two serve flags, the answer
 // register, the AS path snapshot (taken at the first count request of a
 // GET_AS_PATH), the AVB snapshot (taken at the first request of a
@@ -181,7 +182,8 @@ module KL_stream_query #(
   wire [GSI_SNK_W_C-1:0] gsi_six_w = pp_gsi_desc_index_w[GSI_SNK_W_C-1:0];
   //! REGISTERED ANSWER SERVER - the third face, same v48 cut. The info
   //! flags (Tables 5.9-5.12) and the iterated AVB/path records compute from
-  //! REGISTERED selectors into a register; wait holds three clocks per beat.
+  //! REGISTERED selectors into a register; wait holds each beat for the
+  //! clocks the header's Latency paragraph counts.
   logic  [1:0] gsiq_kind_r;
   logic [15:0] gsiq_type_r, gsiq_index_r;
   logic  [3:0] gsiq_sel_r;

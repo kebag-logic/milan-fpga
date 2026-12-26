@@ -307,11 +307,12 @@ module KL_map_query #(
   end : amap_answer
   //! ---- the OUTPUT half of the same answer (Milan 5.4.2.26's second
   //! sentence: "for each Stream Port Output of the currently set
-  //! Configuration"). The capture-side RAM is STREAM-channel indexed while
-  //! the command names a port-relative cluster. The generated CSRC table is
-  //! the exact bridge between those coordinate systems and is emitted from
-  //! the same role pools as the descriptor image. Output mappings need one
-  //! fixed subset because a Stream Output has at most eight audio channels.
+  //! Configuration"). The command names a port and its records name a
+  //! port-relative cluster, while the capture map is indexed by stream
+  //! channel. The owner stores hold both for each stream channel: whether a
+  //! mapping exists, the port that owns it and its cluster. Output mappings
+  //! need one fixed subset because a Stream Output has at most eight audio
+  //! channels.
   //! (amap_spo_w is declared above amap_answer_srv, its first reader, #193)
   assign amap_spo_w = (amapq_type_r == DESC_STREAM_PORT_OUT_C)
                    && (32'(amapq_index_r) < AMAP_OUT_PORTS_C)
@@ -319,9 +320,9 @@ module KL_map_query #(
                    && ADP_DMAP_OUT_MASK_C[amapq_index_r[5:0]];
   //! (amap_opage_ok_w is declared above amap_answer, its first reader, #193)
 
-  //! page walk over the port's 8 stream channels: a record exists where the
-  //! entry is enabled, its source resolves to a cluster, and that cluster
-  //! falls inside the queried page - 7.4.44.2.1 read back off live routing
+  //! walk over every stream channel, AMAP_OUT_KEYS_C of them: a record exists
+  //! where the channel has an owner, the owner is the queried port, and the
+  //! owner's cluster is one the port has (7.4.44.2.1)
   //! per-slot terms of the OUTPUT walk, same sequential form
   //! stage A, output side: the indexed reads only
   //! (amap_out_owner_v_w, amap_out_owner_w and
@@ -342,7 +343,7 @@ module KL_map_query #(
                          : 16'd0;
   end : amap_out_slot
 
-  //! stage B, output side: resolver + page range + record, off the
+  //! stage B, output side: owner, cluster bound and record, off the
   //! registered entry and the stage-B cursor
   logic        amap_out_hit_w;
   logic [63:0] amap_out_rec_w;

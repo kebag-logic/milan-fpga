@@ -18,7 +18,9 @@
 // clock. It registers on the first edge; the answer, computed from that
 // copy, and the first serve flag register on the second; the second flag
 // on the third. Wait is then low while the live selector equals the copy,
-// and a selector change raises it on the clock the change appears.
+// and a selector change raises it on the clock the change appears. A repeat
+// of the copied selector, after a clock without a request, finds its answer
+// ready and is taken on the third clock.
 // Stores: the selector copy, the two serve flags and the answer register,
 // owned here only. The counters it reads stay in the datapath.
 //
@@ -146,10 +148,10 @@ module KL_counter_query #(
   //! gather register in the same cycle. The faces' OWN wait contract is the
   //! cut: selectors register HERE, the deep mux computes from the REGISTERED
   //! copy into a data register, and wait holds each beat until it is there:
-  //! a held request is taken on its fourth clock. The engine's gather beats
-  //! are HOLD-tolerant by design (the integrator-hold checks in the
-  //! harnesses), and the per-beat cost is a few 10 ns clocks against
-  //! millisecond commands.
+  //! the header's Latency paragraph counts the clocks. The engine's gather
+  //! beats are HOLD-tolerant by design (the integrator-hold checks in the
+  //! harnesses), and the per-beat cost is a few clocks against millisecond
+  //! commands.
   wire  [31:0] ctr_ans_raw_w;
   logic [15:0] ctrq_type_r, ctrq_index_r;
   logic  [5:0] ctrq_word_r;
@@ -304,8 +306,8 @@ module KL_counter_query #(
                        : ctr_avb_w ? ctr_avb_blk_w
                        : ctr_ckd_w ? ctr_ckd_blk_w
                        : 32'd0;
-  //! HOLD per the face contract: three clocks per beat while the registered
-  //! server settles, then the answer is stable in ctr_data_r.
+  //! HOLD per the face contract while the registered server settles (the
+  //! header's Latency paragraph), then the answer is stable in ctr_data_r.
   assign pp_ctr_data_w = ctr_data_r;
   //! the LIVE match term closes the stale-beat window: the engine may
   //! advance its selector in the same cycle it consumes a beat, and srv2
