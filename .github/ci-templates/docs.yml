@@ -300,11 +300,32 @@ jobs:
       # 100 lines or 4 levels, a module over 60 ports or 40 banner lines, and a
       # block without a name are refused. Today's breaks are recorded one by
       # one in scripts/hdl_size.budget, whose numbers may only go down: a
-      # raised one needs a reason beside it and a reviewer.
+      # raised one needs a new reason beside it, and so does a new row. "New"
+      # is judged from the base, derived as the em-dash step above derives it.
       - name: HDL size ratchet
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
-          python3 scripts/hdl_size_ratchet.py
-          python3 scripts/hdl_size_ratchet.py --selftest
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request)
+              if [ -z "$PR_BASE_REF" ]; then
+                echo "the pull_request event names no base branch"; exit 2
+              fi
+              git fetch --quiet origin "$PR_BASE_REF"
+              base="$(git merge-base HEAD FETCH_HEAD || true)"
+              ;;
+            push) base="$PUSH_BEFORE_SHA" ;;
+            *) echo "a $EVENT_NAME event carries no base to judge from"; exit 2 ;;
+          esac
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            echo "the $EVENT_NAME event names no base commit"; exit 2
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$base"
+          python3 scripts/hdl_size_ratchet.py --base "$base"
+          python3 scripts/hdl_size_ratchet.py --selftest --require-tools
 
       # Rule 7: a marker in first-party code names the issue that owns it, and
       # every occurrence on a line is judged on its own. The definition is
