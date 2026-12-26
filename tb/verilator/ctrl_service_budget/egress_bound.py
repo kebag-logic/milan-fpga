@@ -23,10 +23,11 @@ In the split placement the mailbox is the FIFO's one writer (KL_ctrl_split; KL_m
 shorter than its driver sends (mbx.h, MBX_TX_LEAST_BYTES).
 
 SRP_COMMITS: IEEE 802.1Q-2018 10.7.11 gives a participant at most three transmit opportunities in any 1.5 x JoinTime,
-and THE TRANSMIT makes one MRPDU at each. Two tests hold the firmware to that count: join_grade.py every run of the
-budget harness, by COUNT_MOST in COUNT_MS, which this reads there, and srp_own_leaveall.cpp the SRP adapter. A wait is
-shorter than COUNT_MS, so it meets at most COUNT_MOST of each participant's, a participant being an MRP application on
-an interface, INTERFACES of them; each is counted as a maximum frame.
+and THE TRANSMIT makes one MRPDU at each. Two tests hold the firmware to that count. join_grade.py holds every run of
+the budget harness, at the point it runs and on each interface, by COUNT_MOST in COUNT_MS, which this reads there.
+srp_own_leaveall.cpp holds the SRP adapter on interface 0, at 1x1/1if and 8x8/1if; its mutant runs at 1x1/2if. A wait
+is shorter than COUNT_MS, so it meets at most COUNT_MOST of each participant's, a participant being an MRP application
+on an interface, as many interfaces as the widest shape ctrl_loop.h lists; each is counted as a maximum frame.
 
 THE BOUND, in clocks:
 
@@ -79,8 +80,6 @@ SENDERS = {'adp': ('third_party/tsn-c-stack/include/adp.h', 'ADP_FRAME_BYTES'),
            'acmp': ('third_party/tsn-c-stack/include/acmp.h', 'ACMP_FRAME_BYTES'),
            'maap': ('third_party/tsn-c-stack/include/maap.h', 'MAAP_FRAME_BYTES'),
            'aecp': ('sw/firmware/ctrl/aecp/aecp_internal.h', 'AECP_HEADER_BYTES')}
-#: The AVB interfaces SRP_COMMITS counts participants on: the most any shape has (8x8/2if).
-INTERFACES = 2
 #: join_grade.py's window for a participant's commits, 1.5 x the least JoinTime, in ms.
 COUNT_MS = 270
 AXIS_FIFO = 'third_party/verilog-axis/rtl/axis_fifo.v'
@@ -196,12 +195,21 @@ def tied(t: dict[str, str]) -> dict[str, int]:
     return out
 
 
+def interfaces(t: dict[str, str]) -> int:
+    """The AVB interfaces SRP_COMMITS counts participants on: the most of any shape ctrl_loop.h lists (THE SHAPES), and
+    an image of a shape it does not list does not build."""
+    shapes = re.findall(r'^#(?:el)?if CTRL_LOOP_SHAPE\((\d+)u, \d+u, \d+u\)', t[LOOP], re.M)
+    if not shapes:
+        raise Missing(f'{LOOP} lists no shape')
+    return max(int(n) for n in shapes)
+
+
 def srp_commits(t: dict[str, str]) -> int:
     """SRP_COMMITS: join_grade.py's count for a participant in a window longer than any wait here, times the
     participants."""
     most = int(find(r'^COUNT_MOST, COUNT_MS = (\d+), 1\.5 \* JOIN_TIME_MS\[0\]$', t[JOINS], JOINS, re.M)[1])
     applications = find(r'^APPLICATIONS = \{(.*)\}$', t[JOINS], JOINS, re.M)[1].count(':')
-    commits = most * applications * INTERFACES
+    commits = most * applications * interfaces(t)
     graded = int(find(r'constexpr size_t kSrpCommits = (\d+);', t[TRUNK], TRUNK)[1])
     if graded != commits:
         raise Missing(f'{TRUNK} commits {graded} SRP records during a wait, {JOINS} counts {commits}')
@@ -432,6 +440,11 @@ def with_least(t: dict[str, str], least: int) -> dict[str, str]:
     return {**t, DRIVER_H: re.sub(r'^(#define MBX_TX_LEAST_BYTES )\d+u$', rf'\g<1>{least}u', t[DRIVER_H], flags=re.M)}
 
 
+def with_interface(t: dict[str, str]) -> dict[str, str]:
+    """The tree with ctrl_loop.h's two-interface shapes at three."""
+    return {**t, LOOP: re.sub(r'^(#(?:el)?if CTRL_LOOP_SHAPE\()2u', r'\g<1>3u', t[LOOP], flags=re.M)}
+
+
 def with_egress(t: dict[str, str], read: Callable[[dict[str, str]], Hardware]) -> dict[str, str]:
     """The tree with ctrl_loop.h stating the bound of the hardware read gives."""
     loop = t[LOOP]
@@ -466,16 +479,19 @@ def lacking(name: str) -> Callable[[dict[str, str]], Hardware]:
 
 
 #: The controls, each a tree the check must refuse: a trunk without #1115's frame FIFO or #1118's gate, for which the
-#: bound is not derived; the driver sending the contract's least record, 14 bytes; and one term's figures each.
+#: bound is not derived; the driver sending the contract's least record, 14 bytes; a shape with an interface more than
+#: the SRP records are counted on; and one term's figures each.
 WITHOUT_FIFO, WITHOUT_GATE = 'T_egress without the frame FIFO', 'T_egress without the MAC gate'
 LEAST = 'T_egress at 14-byte records'
-CONTROLS = (WITHOUT_FIFO, WITHOUT_GATE, LEAST, *TERMS)
+THIRD = 'T_egress at a shape of three interfaces'
+CONTROLS = (WITHOUT_FIFO, WITHOUT_GATE, LEAST, THIRD, *TERMS)
 
 
 def escapes(t: dict[str, str]) -> list[tuple[str, str]]:
     """Each control the tree's check does not refuse, with why."""
     trees = {WITHOUT_FIFO: without(t, 'KL_ctl_tx_fifo'), WITHOUT_GATE: without(t, 'KL_mac_tx_gate'),
-             LEAST: with_least(t, 14), **{name: with_egress(t, lacking(name)) for name in TERMS}}
+             LEAST: with_least(t, 14), THIRD: with_interface(t),
+             **{name: with_egress(t, lacking(name)) for name in TERMS}}
     return [(name, 'not refused') for name, tree in trees.items() if not findings(tree)]
 
 
@@ -495,6 +511,7 @@ def mutants(t: dict[str, str]) -> list[str]:
         WITHOUT_GATE: (without(t, 'KL_mac_tx_gate'), mock.patch(f'{here}.find', blind('KL_mac_tx_gate'))),
         LEAST: (with_least(t, 14),
                 mock.patch(f'{here}.hardware', lambda tree: replace(read(tree), record_bytes=least))),
+        THIRD: (with_interface(t), mock.patch(f'{here}.interfaces', lambda tree: 2)),
         **{name: (with_egress(t, lacking(name)), mock.patch(f'{here}.hardware', lacking(name))) for name in TERMS},
     }
     out = []

@@ -297,7 +297,7 @@ interface, after every queue (`KL_gptp_txret`, IEEE 802.1AS-2011 8.4.3).
 | Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 0.5 ms: pass | within 6.6 ms: pass |
 | ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 159 ms left with a token, 154 ms held: pass | 152 ms left, 147 ms held: pass |
 | AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 209 ms left, 204 ms held: pass | 202 ms left, 197 ms held: pass |
-| AECP paced edit (R4L) | the same 240 ms, with R4L's 222 ms at its commit, its row at most 211.12 ms | 1 + 222 + 10 = 233 ms: pass | 1 + 222 + 17 = 240 ms: pass; the row leaves 10.88 ms |
+| AECP paced edit (R4L) | the same 240 ms, with R4L's 222 ms at its commit; its row is 203.59 ms at 1x1/1if, held | 1 + 222 + 10 = 233 ms: pass | 1 + 222 + 17 = 240 ms: pass; the held row leaves 18.41 ms |
 | MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 180 + 52 + `T_egress` | 180 + 52 + 6 = 238 ms: pass | 180 + 52 + 8 = 240 ms: pass, no margin |
 
 The last four rows take [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms

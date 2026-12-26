@@ -29,7 +29,7 @@ from tier1_rows import allowance
 if TYPE_CHECKING:
     from rows_tiers import Inputs
 
-#: The pace's ceiling in ms, the ruling's: 15 paces and a row of 20 ms within 240.
+#: The pace's ceiling in ms, the ruling's: 15 paces and a row of 20 ms, 215 ms, within R4L's 222 (PACED_BOUNDS).
 PACE_MOST_MS = 13
 #: The passes a paced record's take may wait past its pace: the pass in which the pace opens, whose poll moves the
 #: core's clock on, and the next, whose tier 1 takes it (ctrl_loop.c), each within THE SHARE.
