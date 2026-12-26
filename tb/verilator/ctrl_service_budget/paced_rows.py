@@ -29,7 +29,7 @@ from tier1_rows import allowance
 if TYPE_CHECKING:
     from rows_tiers import Inputs
 
-#: The pace's ceiling in ms, the ruling's: 15 paces and a row of 20 ms, 215 ms, within R4L's 222 (PACED_BOUNDS).
+#: The pace's ceiling in ms, the ruling's: 15 paces and a row of 20 ms, 215 ms, within R4L's 221 (PACED_BOUNDS).
 PACE_MOST_MS = 13
 #: The passes a paced record's take may wait past its pace: the pass in which the pace opens, whose poll moves the
 #: core's clock on, and the next, whose tier 1 takes it (ctrl_loop.c), each within THE SHARE.
@@ -40,7 +40,7 @@ RESPONSE_MS = 240
 LOOP = Path(__file__).resolve().parents[3] / 'sw/firmware/ctrl/loop/ctrl_loop.h'
 #: R4L's bound under the pace, in ms (#894's pace ruling of 2026-11-13, item 1): its commands are paced edits, each
 #: answered on the wire within the response time, so by every source at its commit within that less T_ingress and an
-#: AECP record's T_egress, 222 ms, derived (#894's egress ruling of 2026-11-13, item 1); AECP's ordinary rows keep
+#: AECP record's T_egress, 221 ms, derived (#894's egress ruling of 2026-11-13, item 1); AECP's ordinary rows keep
 #: tier 1's 20 ms.
 PACED_BOUNDS = {'R4L': RESPONSE_MS - sum(allowance(LOOP.read_text(), name)
                                          for name in ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_OTHER_MS'))}

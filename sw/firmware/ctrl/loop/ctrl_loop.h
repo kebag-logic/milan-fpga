@@ -580,10 +580,10 @@ extern "C" {
 #define CTRL_LOOP_T_EGRESS_1000_MS 6u
 #define CTRL_LOOP_T_EGRESS_100_MS 8u
 #define CTRL_LOOP_T_EGRESS_MS CTRL_LOOP_T_EGRESS_100_MS
-#define CTRL_LOOP_T_EGRESS_OTHER_1000_US 9738u
-#define CTRL_LOOP_T_EGRESS_OTHER_100_US 16720u
+#define CTRL_LOOP_T_EGRESS_OTHER_1000_US 9865u
+#define CTRL_LOOP_T_EGRESS_OTHER_100_US 17851u
 #define CTRL_LOOP_T_EGRESS_OTHER_1000_MS 10u
-#define CTRL_LOOP_T_EGRESS_OTHER_100_MS 17u
+#define CTRL_LOOP_T_EGRESS_OTHER_100_MS 18u
 #define CTRL_LOOP_T_EGRESS_OTHER_MS CTRL_LOOP_T_EGRESS_OTHER_100_MS
 // THE TRANSMIT's bound under THE TIERS, in ms from the centisecond that owes an
 // MRPDU to its commit: the most lateness the MRP timers keep their budget at
@@ -601,7 +601,7 @@ extern "C" {
 // T_egress against a fixed schedule, 60 ms: 1,000 ms +/- 60 within 900 to
 // 1,500, and 10.01 to 14.99 s +/- 0.06 within 9.5 to 15.5 s; and 802.1Q-2018
 // 10.7.11 a) holds, 2 x 240 + 6 x 10 = 540 ms under LeaveTime's least, 4,500 ms
-// (Milan) and 600 ms (802.1Q Table 10-7). At 90 ms JoinTime would reach 279 ms.
+// (Milan) and 600 ms (802.1Q Table 10-7). At 90 ms JoinTime would reach 278 ms.
 #define CTRL_LOOP_TX_BOUND_MS (240u - 10u * CTRL_LOOP_JOIN_CS - CTRL_LOOP_T_EGRESS_MS)
 // THE TRANSMIT's MRPDU by every source at the built design, in ms rounded up
 // (tb/verilator/ctrl_service_budget/rows_tiers.py, tx_statements, the tx row,

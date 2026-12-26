@@ -31,8 +31,8 @@ on an interface, as many interfaces as the widest shape ctrl_loop.h lists; each 
 
 THE BOUND, in clocks:
 
-    T = W(S + D + G + sum over the frames ahead of r_j + b + L)
-    r_j = b_j + max(GAP, L_j + O, PACKER b_(j+1))
+    T = W(S + D + G + sum over the frames ahead of r_j + max(0, PACKER b - GAP) + b + L)
+    r_j = b_j + max(GAP, L_j + O) + max(0, PACKER b_j - GAP)
 
 with b_j a frame's beats, L_j its line time (b and L the record's own) and W(x) the smallest w with w = x + (floor(w /
 I) + 1) A, I the class A interval and A the class A line time admitted in it. O is the gate's opening after a lower
@@ -42,9 +42,12 @@ terms milan_datapath.sv states (THE LOWER CLASSES' BOUND) and sim_trunk.cpp grad
 
 Why r_j is enough. Frame j + 1 starts once three things are past, all counted from frame j's last beat: the gasket's
 gap; frame j leaving the MAC, which is its own line time after the class A ahead of it (in W), then the opening; and
-its own store in the FIFO. The FIFO may refuse it, but only while frame j's beats are still there, so its store starts
-by frame j's last beat. The maximum record's store starts earlier, as the FIFO's frames leave: only what is left of it
-at the last one's last beat counts (store_left).
+its own store in the FIFO. So frame j takes b_j + max(GAP, L_j + O, PACKER b_(j+1)), at most b_j + max(GAP, L_j + O) +
+max(0, PACKER b_(j+1) - GAP): each frame pays its own line time and its own store's excess over the gap once, whatever
+stands before it, so the sum holds in any order of the frames (in_order takes them one by one). The FIFO may refuse
+frame j + 1, but only while frame j's beats are still there, so its store starts by frame j's last beat. The maximum
+record's store starts earlier, as the FIFO's frames leave: only what is left of it at the last one's last beat counts
+(store_left).
 
 It holds while: class A stays within CLASS_A_PCT of the rate the link runs, which the builder admits against the
 board's rate; the peer sends at most one Pdelay_Req in 125 ms (G); the mailbox's clock is at least 10/9 of the
@@ -63,6 +66,7 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -87,7 +91,7 @@ CONFIGS = 'configs'
 #: The port rates in Mb/s a link is published up at, the slowest last (LINK_RATE_FLOOR.md); tier1_rows.RATES_MBPS reads
 #: the same statements.
 RATES_MBPS = (1000, 100)
-#: The class A interval in us (IEEE 802.1Q-2022 34.4, SR class A's 125 us observation interval).
+#: The class A interval in us (IEEE 802.1Q-2022 34.5, SR class A's default 125 us).
 CLASS_A_INTERVAL_US = 125
 #: The trunk's terms milan_datapath.sv states in its comment (THE LOWER CLASSES' BOUND, read as one line), each with the
 #: bench's constant it must equal, which sim_trunk.cpp grades on the RTL (tied).
@@ -282,10 +286,12 @@ def spill(d: float, interval: float, admitted: float) -> float:
 
 @dataclass(frozen=True)
 class Bound:
-    """A bound at one rate: its cycles and ms, and the records ahead: outside the rings and in them, by their octets."""
+    """A bound at one rate: its cycles and ms, the record's own octets, and the records ahead: outside the rings and in
+    them, by their octets."""
     mbps: int
     cycles: float
     ms: float
+    own: int
     outside: tuple[int, int]
     rings: tuple[tuple[int, int], ...]
 
@@ -309,8 +315,10 @@ class Line:
         return self.hw.header_words + -(-octets // 4)
 
     def turn(self, octets: int, store: float) -> float:
-        """r_j: a frame's beats, then the longest of the gap, its line time with the opening, and the next's store."""
-        return self.beats(octets) + max(self.hw.gap_cycles, self.line(octets) + self.hw.opening_cycles, store)
+        """r_j: a frame's beats, the longer of the gap and its line time with the opening, and a store's excess over the
+        gap."""
+        return self.beats(octets) + max(self.hw.gap_cycles, self.line(octets) + self.hw.opening_cycles) \
+            + max(0.0, store - self.hw.gap_cycles)
 
     def store(self, octets: int) -> int:
         """A frame's store in the FIFO at the packer's pace."""
@@ -326,7 +334,7 @@ class Line:
                           for j in (0, last)))
 
     def queue(self, octets: int, count: int) -> float:
-        """count records of a size, one behind the other."""
+        """count records of a size, wherever they stand."""
         return count * self.turn(octets, self.store(octets))
 
 
@@ -337,19 +345,24 @@ def sizes(least: int, most: int, minimum: int) -> list[int]:
     return sorted({*range(least, min(most, 2 * minimum) + 1), *steps, most})
 
 
-def wait(at: Line, outside: tuple[int, int], rings: float, own: int) -> float:
-    """T in clocks: outside, a count of records of a size past the rings; the record being read; rings, the clocks of
-    those in them; and the record itself, own octets."""
+def clear(at: Line, ahead: float) -> float:
+    """T in clocks, ahead the clocks of the frames ahead of the record and its own: with the lower frame in the MAC, the
+    gPTP and the class A."""
     hw = at.hw
     interval = CLASS_A_INTERVAL_US * hw.clock_hz / 1e6
     admitted = interval * hw.class_a_pct / 100
     d = hw.line_time * hw.maximum_line_octets / at.per_cycle + hw.maximum_beats + hw.opening_cycles
     g = hw.gptp_frames * (at.line(hw.gptp_bytes) + at.beats(hw.gptp_bytes) + hw.opening_cycles)
-    octets, count = outside
-    reading = hw.max_lower_bytes
-    ahead = (at.queue(octets, count - 1) + at.turn(octets, at.store_left(reading, octets, count)) if count else 0) \
-        + at.turn(reading, at.store(own)) + rings + at.beats(own) + at.line(own)
     return busy(spill(d, interval, admitted) + d + g + ahead, interval, admitted)
+
+
+def wait(at: Line, outside: tuple[int, int], rings: float, own: int) -> float:
+    """T in clocks: outside, a count of records of a size past the rings; the record being read; rings, the clocks of
+    those in them; and the record itself, own octets."""
+    octets, count = outside
+    reading = at.hw.max_lower_bytes
+    past = at.queue(octets, count - 1) + at.turn(octets, at.store_left(reading, octets, count)) if count else 0
+    return clear(at, past + at.turn(reading, at.store(own)) + rings + at.beats(own) + at.line(own))
 
 
 def bound(hw: Hardware, mbps: int, other: bool = False) -> Bound:
@@ -358,24 +371,41 @@ def bound(hw: Hardware, mbps: int, other: bool = False) -> Bound:
     at = Line(hw, mbps)
     least, most = hw.record_bytes
 
+    @cache
     def full(words: int, low: int, high: int) -> tuple[float, int, int]:
         """The slowest content of a ring's words: its clocks, its records and their octets, the shortest on a tie."""
         counts = ((max(0, words) // at.words(n), n) for n in sizes(low, high, hw.min_octets))
         return max(((at.queue(n, count), count, n) for count, n in counts), key=lambda c: (c[0], -c[2]))
-    past = [(n, (hw.fifo_beats + hw.outside_beats) // at.beats(n) if hw.fifo_beats else 0)
-            for n in sizes(least, most, hw.min_octets)]
+    # what is past the rings adds the same clocks whatever the record, so its worst is the worst at any
+    outside = max(((n, (hw.fifo_beats + hw.outside_beats) // at.beats(n) if hw.fifo_beats else 0)
+                   for n in sizes(least, most, hw.min_octets)), key=lambda past: wait(at, past, 0, most))
     cases = []
     for own_ring, (words, low, high) in enumerate(hw.others if other else ((hw.ring_words, least, most),)):
-        for own in (low, high):
+        for own in sizes(low, high, hw.min_octets):
             rings = [full(words - at.words(own), low, high)]
             if other:
                 rings += [full(hw.ring_words, least, most), (at.queue(most, hw.srp_commits), hw.srp_commits, most)]
                 rings += [full(*ring) for n, ring in enumerate(hw.others) if n != own_ring]
-            for outside in past:
-                cycles = wait(at, outside, sum(clocks for clocks, _, _ in rings), own)
-                cases.append(Bound(mbps, cycles, cycles / hw.clock_hz * 1e3, outside,
-                                   tuple((count, n) for _, count, n in rings)))
+            cycles = wait(at, outside, sum(clocks for clocks, _, _ in rings), own)
+            cases.append(Bound(mbps, cycles, cycles / hw.clock_hz * 1e3, own, outside,
+                               tuple((count, n) for _, count, n in rings)))
     return max(cases, key=lambda b: b.cycles)
+
+
+def in_order(hw: Hardware, b: Bound, apart: int) -> float:
+    """T in ms of a bound's own frames taken one by one, each step the longest of the gap, the frame's line time with
+    the opening and the store of the very next, with no closed form: the records of the rings with the maximum frames
+    behind one short record but for apart of them, each behind a short one of its own."""
+    at, most = Line(hw, b.mbps), hw.max_lower_bytes
+    records = [size for count, size in b.rings for _ in range(count)]
+    short, long = [n for n in records if n != most], [n for n in records if n == most]
+    behind = [n for pair in zip(short[1:], long[:apart]) for n in pair]
+    frames = [b.outside[0]] * b.outside[1] + [most] + short[:1] + long[apart:] + behind + short[1 + apart:] + [b.own]
+    stores = [at.store(n) for n in frames[1:]]
+    stores[b.outside[1] - 1] = at.store_left(most, *b.outside)
+    ahead = sum(at.beats(n) + max(hw.gap_cycles, at.line(n) + hw.opening_cycles, store)
+                for n, store in zip(frames, stores))
+    return clear(at, ahead + at.beats(b.own) + at.line(b.own)) / hw.clock_hz * 1e3
 
 
 #: The two figures' names in ctrl_loop.h, by whether the record is another channel's than SRP's.
@@ -427,6 +457,20 @@ def findings(t: dict[str, str], read: Callable[[dict[str, str]], Hardware] | Non
         slowest = have[other, RATES_MBPS[-1], 'MS']
         if have[other, 0, 'MS'] != slowest:
             out.append(f"ctrl_loop.h's {name}_MS is {have[other, 0, 'MS']} ms, not the slowest rate's, {slowest} ms")
+    return out
+
+
+def orders(t: dict[str, str]) -> list[str]:
+    """Where ctrl_loop.h states less than another channel's record takes with the frames ahead of it in the worst order
+    tried: its maximum frames, SRP's committed during the wait, all together, then one more of them apart at a time
+    (in_order)."""
+    hw, have, out = hardware(t), stated(t[LOOP]), []
+    for mbps in RATES_MBPS:
+        b = bound(hw, mbps, True)
+        ms, apart = max((in_order(hw, b, n), n) for n in range(hw.srp_commits))
+        if ms * 1e3 > have[True, mbps, 'US']:
+            out.append(f"ctrl_loop.h states {FIGURES[True]}_{mbps}_US {have[True, mbps, 'US']}, the frames ahead in "
+                       f'order, {apart} of the maximum ones apart, take {ms:.3f} ms')
     return out
 
 
@@ -484,6 +528,7 @@ def lacking(name: str) -> Callable[[dict[str, str]], Hardware]:
 WITHOUT_FIFO, WITHOUT_GATE = 'T_egress without the frame FIFO', 'T_egress without the MAC gate'
 LEAST = 'T_egress at 14-byte records'
 THIRD = 'T_egress at a shape of three interfaces'
+COPIES = 'T_egress with each frame paying for a copy of itself behind it'
 CONTROLS = (WITHOUT_FIFO, WITHOUT_GATE, LEAST, THIRD, *TERMS)
 
 
@@ -519,14 +564,28 @@ def mutants(t: dict[str, str]) -> list[str]:
         with patch:
             if findings(tree):
                 out.append(f'MUTANT {name}: planted, and the check still refuses its tree')
-    return out
+    return out + own_size_only(t)
+
+
+def own_size_only(t: dict[str, str]) -> list[str]:
+    """The defect of each frame paying for a copy of itself behind it, whatever its successor, planted with ctrl_loop.h
+    stating what it derives: the frames taken in order must pass that."""
+    from unittest import mock
+
+    def copies(at: Line, octets: int, store: float) -> float:
+        """Line.turn with one store in the maximum, its own size's in a queue."""
+        return at.beats(octets) + max(at.hw.gap_cycles, at.line(octets) + at.hw.opening_cycles, store)
+    with mock.patch.object(Line, 'turn', copies):
+        tree = with_egress(t, hardware)
+        return [f"MUTANT {COPIES}: not caught at {mbps} Mb/s" for mbps in RATES_MBPS
+                if findings(tree) or not any(f'_{mbps}_US' in line for line in orders(tree))]
 
 
 def selftest(t: dict[str, str]) -> list[str]:
-    """The tree, which must pass; the controls, each of which must be refused; and the mutants, each of which its
-    control must catch."""
+    """The tree, which must pass, the frames ahead taken in order too; the controls, each of which must be refused; and
+    the mutants, each of which its control must catch."""
     hardware(t)
-    return (findings(t) + [f'CONTROL {name}: {why}' for name, why in escapes(t)] + mutants(t))
+    return (findings(t) + orders(t) + [f'CONTROL {name}: {why}' for name, why in escapes(t)] + mutants(t))
 
 
 def statements(root: Path = ROOT) -> list[str]:

@@ -57,10 +57,10 @@ extern "C" {
 // merge with the tiers, txL is 49.46 ms at 8 ms, and 9 ms did (#895, the ruling of 2026-11-14 on that merge, items 1
 // and 2), as it did with #894's SET_CONFIGURATION cut composed, txL 52.09 ms at 8 ms (#895). With the join timer at
 // 18 cs and T_egress the 100 Mb/s one (ctrl_loop.h; #1121's rulings of 2026-12-24), THE TRANSMIT's bound is 52 ms and
-// R4L's 222 ms, and 8 ms would do at 1x1/1if, txL 49.65 ms; but at 8x8/1if it puts one more edit in THE TRANSMIT's
+// R4L's 221 ms, and 8 ms would do at 1x1/1if, txL 49.65 ms; but at 8x8/1if it puts one more edit in THE TRANSMIT's
 // window, 84.12 ms, over the 80 ms stated there (CTRL_LOOP_TX_MS), so 9 ms does, 79.49 ms there and txL 48.08. The
 // gate reads the core's clock, which each pass's poll moves on, so a held record is taken at most two passes late, and
-// a burst of AECP_REGISTRATIONS edits answers its last within 15 paces, their passes and its own row: within 222 ms at
+// a burst of AECP_REGISTRATIONS edits answers its last within 15 paces, their passes and its own row: within 221 ms at
 // its commit, IEEE 1722.1-2021 9.3.2.6's 240 ms less T_ingress and an AECP record's T_egress (ctrl_loop.h).
 #define AECP_PACE_MS 9u
 #define AECP_ROUND_YIELD_PACE_MS 4u

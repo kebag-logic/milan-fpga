@@ -1348,9 +1348,9 @@ them:
   as the processor does (`KL_srp_talker_fsm.sv`, the record capture). A Leave
   lwSRP refuses (its participant holding an MRPDU the ring refused) keeps the
   bit set and the withdrawal owed until lwSRP takes it. A
-  changed destination is committed within two nominal longest LeaveAll
-  periods, 1.5 LeaveAllTime each, of the Leave's request, its JoinTime and THE
-  TRANSMIT's terms counted inside them (IEEE 802.1Q-2018 35.2.2.8, 10.7.4.3;
+  changed destination reaches the wire within two nominal longest LeaveAll
+  periods, 1.5 LeaveAllTime each, of the Leave's request, its JoinTime, THE
+  TRANSMIT's MRPDU and `T_egress` counted inside them (IEEE 802.1Q-2018 35.2.2.8, 10.7.4.3;
   #951, #956); Milan v1.2 Table 4.3's further tolerance, a leavealltimer up to
   15.5 s, is not covered. The CRF talker's C-TAG reads this level. Its
   frames leave under the licence, which needs a declaration in both

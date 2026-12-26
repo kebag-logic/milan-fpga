@@ -27,9 +27,15 @@ MUTANTS: dict[str, Callable[[], list]] = {
     'joins: the count over 1.5 x 190 ms': lambda: [patch.object(join_grade, 'COUNT_MS', 285.0)],
     'joins: the join timer\'s arming not checked': lambda: [patch.object(join_grade, 'armed', lambda text: [])],
     "joins: an MRPDU a join timer did not release taken for a join's": lambda: [patch.object(
-        join_grade, 'released', lambda log: {c: max((e for e, n in log.entries if n == join_grade.JOIN and e < c),
-                                                    default=c) for c, _, _, _ in log.tx})],
+        join_grade, 'released', lambda log: {
+            (c, who): max((e for e, n in log.entries if n == join_grade.JOIN and e < c), default=c)
+            for who, cycles in join_grade.commits(log).items() for c in cycles})],
     "joins: a periodic or LeaveAll timer's MRPDU taken for a join's": lambda: [patch.object(join_grade, 'OTHERS', ())],
+    "joins: any participant's periodic or LeaveAll timer ending a participant's interval": lambda: [patch.object(
+        join_grade, 'other_timers', lambda log, who: sorted(c for c, n in log.entries if n in join_grade.OTHERS))],
+    "joins: a commit's release taken for every participant's in it": lambda: [patch.object(
+        join_grade, 'released', lambda log, f=join_grade.released: {
+            (c, who): e for (c, _), e in f(log).items() for who in join_grade.commits(log)})],
     "joins: the participants' applications not told apart": lambda: [patch.dict(
         join_grade.APPLICATIONS, {0x22EA: 'MRP', 0x88F5: 'MRP'})],
     'joins: any two MRPDUs, with no join timer between': lambda: [patch.object(

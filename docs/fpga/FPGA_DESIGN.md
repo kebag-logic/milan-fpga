@@ -295,24 +295,60 @@ interface, after every queue (`KL_gptp_txret`, IEEE 802.1AS-2011 8.4.3).
 | Pdelay_Resp_Follow_Up after the request | before the next request (IEEE 802.1AS-2011 11.2.15.1.4, Figure 11-8); the interval is 1 s nominal, 900 ms at least (Milan v1.2 Table 4.1) | two waits, within 0.5 ms: pass | within 6.6 ms: pass |
 | Sync spacing | 112.5 to 187.5 ms, a receipt timeout of at least 337.5 ms (Milan v1.2 Tables 4.1 and 4.2) | released every 125 ms, each at most 0.22 ms late: 124.78 to 125.22 ms, pass | at most 3.28 ms late: 121.72 to 128.28 ms, pass |
 | Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 0.5 ms: pass | within 6.6 ms: pass |
-| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 159 ms left with a token, 154 ms held: pass | 152 ms left, 147 ms held: pass |
-| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 209 ms left, 204 ms held: pass | 202 ms left, 197 ms held: pass |
-| AECP paced edit (R4L) | the same 240 ms, with R4L's 222 ms at its commit; its row is 203.59 ms at 1x1/1if, held | 1 + 222 + 10 = 233 ms: pass | 1 + 222 + 17 = 240 ms: pass; the held row leaves 18.41 ms |
-| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 180 + 52 + `T_egress` | 180 + 52 + 6 = 238 ms: pass | 180 + 52 + 8 = 240 ms: pass, no margin |
 
-The last four rows take [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
-of `T_ingress` with a token, 6 ms held, the tier-1 bound (30 ms for ACMP, 20 ms
-for AECP's ordinary rows, `tier1_rows.py`) and `T_egress`, from a record's
-commit in the mailbox to its frame's last octet on the line (#1121). For an
-MRPDU, whose ring is sent first (#1109), `T_egress` is 6 ms at 1 Gb/s and 8 ms
-at 100 Mb/s. For a record of another channel it is 10 and 17 ms. It counts
+A control record's deadline follows from the bound its commit is held to.
+[`wire_rows.py`](../../tb/verilator/ctrl_service_budget/wire_rows.py) writes
+this table from the tree's own figures, and the flip check refuses any other
+(#1121):
+
+<!-- wire-rows:start -->
+| Requirement | Limit | Bound at the commit | 1 Gb/s | 100 Mb/s | Guaranteed, by every source: 1x1/1if | Reported only | Not proved |
+|---|---|---|---|---|---|---|---|
+| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 30 ms | 159 ms left with a token, 154 ms held | 151 ms left with a token, 146 ms held | 29.51 ms: pass | 8x8/1if 56.20 ms; 8x8/2if 69.22 ms | 1x1/2if |
+| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 20 ms | 209 ms left with a token, 204 ms held | 201 ms left with a token, 196 ms held | 13.51 and 14.83 ms: pass | 8x8/1if 22.77 and 20.01 ms; 8x8/2if 45.24 and 21.13 ms | 1x1/2if |
+| AECP paced edit to response (R4L) | the same 240 ms | 221 ms | 1 + 221 + 10 = 232 ms | 1 + 221 + 18 = 240 ms | 203.59 ms: pass | 8x8/1if 209.68 ms; 8x8/2if 211.12 ms | 1x1/2if |
+| MRPDU of a join timer, split placement | a requested transmit opportunity within JoinTime, at most 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11); its last octet on the line by then is this project's rule | 52 ms | 180 + 52 + 6 = 238 ms | 180 + 52 + 8 = 240 ms | 33.89 and 48.08 ms: pass | 8x8/1if 79.49 and 194.22 ms; 8x8/2if 104.69 and 474.19 ms | 1x1/2if |
+<!-- wire-rows:end -->
+
+The rates' columns add [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
+of `T_ingress` with a token, 6 ms held, the bound at the commit and `T_egress`,
+from a record's commit in the mailbox to its frame's last octet on the line.
+Where a cell gives two rows, AECP's are its ordinary record and a queue's first
+notice, and the MRPDU's second counts every AECP notice as the largest legal
+one. The sums hold where the commit's bound does:
+
+- **At 1x1/1if** every row is within its bound by every source, which
+  `flip_grade.py --check` holds. The paced edit leaves the network nothing at
+  its bound and the join timer's MRPDU nothing at 100 Mb/s.
+- **At both 8x8 shapes** the rows by every source are reported and not held
+  (#872). All but the paced edit's are over their bounds there, so this table
+  promises none of them.
+- **1x1 with two interfaces** has no row. `ctrl_loop.h` gives it the figures of
+  8x8 with two, and nothing proves them for it.
+
+`T_egress` has two figures at each rate, which `egress_bound.py` derives. An
+MRPDU's ring is sent first (#1109): 6 ms at 1 Gb/s and 8 ms at 100 Mb/s. Any
+other channel's record takes 10 and 18 ms, since it also waits for the records
+in every other ring and for the SRP records committed while it waits. Both count
 more than the control figure above, which is one frame's wait from the gasket:
-it adds the frames in the control lane's frame FIFO, the one in the packer or
+they add the frames in the control path's frame FIFO, the one in the packer or
 the crossing, the record being read and the SRP ring's own records, each paced
-by the gasket and the MAC's gate. A record of another channel also waits for
-the records in every other ring and for the SRP records committed while it
-waits, which MRP's timers bound. `egress_bound.py`
-(`tb/verilator/ctrl_service_budget`) derives both.
+by the gasket and the MAC's gate.
+
+The figures assume, all of them:
+
+- Class A is within 75 % of the rate the link runs. The builder admits it
+  against the board's rate, so a live switch image (#1058) admitted at 1 Gb/s
+  and linked down to 100 Mb/s is outside.
+- The peer sends at most one Pdelay_Req in 125 ms.
+- The mailbox's clock is at least 10/9 of the datapath's (`egress_bound.py`
+  checks the configurations).
+- No frame is lost, no link guard reset runs and the station MAC address is
+  written.
+- No MRP participant commits more than three MRPDUs in 270 ms (IEEE 802.1Q-2018
+  10.7.11), which `join_grade.py` and `srp_own_leaveall.cpp` test.
+- The MAC's own delay from a frame's last beat to its first octet is not in the
+  sums and is not measured. A row with no margin leaves nothing for it.
 
 A shipping image built for 1 Gb/s never runs these paths at 100 Mb/s: its MAC
 runs at 1000 Mb/s alone, and a 100 Mb/s partner gives link down

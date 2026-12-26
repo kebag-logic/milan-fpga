@@ -313,6 +313,7 @@ def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
     out.append(("a participant's join intervals are its own, and two MRPDUs with a periodic or LeaveAll timer, or no "
                 'join timer, between them are none', apart['count'] == 1 and apart['shortest'] == 190.0 and
                 other['count'] == 0 and none['count'] == 0, str((apart, other, none))))
+    out.append(participant_check(joins, msrp, mvrp))
     idle = joins(((1_000, 0, msrp), (1_700, 0, msrp)), ((1_190, 'on_join_timer'),), idle=(1_191,))
     out.append(('a join timer that runs out with nothing to send, its build sending no frame, releases nothing and is '
                 'empty, and the MRPDU a later request sends ends no join interval',
@@ -323,6 +324,27 @@ def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
     out.append(('a join interval outside its range fails a run whatever findings it records',
                 run.verdict(args, [scenario.Group('j')], [], [], [], named[:1]) == 1, ''))
     return out + redeclare_checks(synthetic, sys_hz, cpu_hz, tx_record)
+
+
+def participant_check(joins: Callable[..., dict], msrp: int, mvrp: int) -> Check:
+    """The same 235 ms interval of if0 MSRP, over both rates' bounds, alone and beside each unrelated timer: another
+    interface's or application's periodic or LeaveAll timer between its commits hides it from neither rate, and its own
+    does end it."""
+    pair, own = ((1_000, 0, msrp), (1_235, 0, msrp)), (1_190, 'on_join_timer')
+    strangers = {(interface, kind): f"if{interface} {'MSRP' if kind == msrp else 'MVRP'}"
+                 for interface, kind in ((0, mvrp), (1, msrp), (1, mvrp))}
+    cases = [joins(pair, (own,))]
+    cases += [joins((pair[0], (1_101, *who), pair[1]), (own, (1_100, timer, name)))
+              for who, name in strangers.items() for timer in join_grade.OTHERS]
+    over = [[(o['ms'], o['who'], o['mbps']) for o in r['over']] for r in cases]
+    ended = [joins(pair, (own, (1_100, timer)))['count'] for timer in join_grade.OTHERS]
+    # two participants' MRPDUs in one commit, if0 MVRP's join timer alone run out before it
+    both = joins(tuple((at, 0, kind) for at in (1_000, 1_235) for kind in (msrp, mvrp)),
+                 ((1_190, 'on_join_timer', 'if0 MVRP'),))
+    return ("another participant's periodic or LeaveAll timer hides no join interval, its join timer makes none, and "
+            "the participant's own periodic or LeaveAll timer ends one",
+            all(o == [(235.0, 'if0 MSRP', mbps) for mbps in join_grade.MOST_MS] for o in over) and ended == [0, 0]
+            and {o['who'] for o in both['over']} == {'if0 MVRP'}, str((over, ended, both)))
 
 
 def redeclare_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,

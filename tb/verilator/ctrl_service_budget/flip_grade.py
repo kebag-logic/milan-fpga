@@ -20,7 +20,8 @@ and THE TRANSMIT's MRPDU at the MRP timer budget's bound (item 1: CTRL_LOOP_TX_B
 and with every AECP notice the largest legal one (txL, #894's slice ruling of 2026-11-13), and the check fails
 when a channel the loop serves has no row (rows_tiers.unrowed, the channels read from the firmware's bindings) or
 when ctrl_loop.h states THE TRANSMIT's figure under its row, or a T_egress not the bound egress_bound.py derives
-from the hardware's constants at each rate (#1121). The flip at 1x1/1if must pass --check --point 1x1/1if;
+from the hardware's constants at each rate (#1121), or FPGA_DESIGN.md's table of the deadlines on the wire is not the
+one these rows give (wire_rows.py). The flip at 1x1/1if must pass --check --point 1x1/1if;
 8x8/2if's rows by every source are reported, not held (#894, the owner's decision of 2026-11-12, owed to #872).
 
 8x8/1if is the flip's other point (#894's shape ruling, items (a) and (b)), held by --check --point
@@ -61,6 +62,7 @@ import paced_rows  # noqa: E402
 import rows_tiers  # noqa: E402
 import queued_bound  # noqa: E402
 import shape_costs  # noqa: E402
+import wire_rows  # noqa: E402
 
 ROOT = load_grade.ROOT
 #: The points whose load the flip check holds, and each one's ceiling: 8x8/2if's 0.70 (#665, option D) and 8x8/1if's
@@ -213,7 +215,8 @@ def controls(root: Path) -> list[str]:
     # ctrl_loop.h's table of shapes, which the flip check holds at every point (#894's shape ruling,
     # item (b): the slice at most 1,600 us, a shape not listed failing the build)
     escaped += [f'the table of shapes: {name}' for name in shape_costs.controls(root)]
-    return escaped + tx_held_controls(root) + check_held_control(root) + row_controls(root) + built_controls(root)
+    return escaped + wire_rows.controls(root) + tx_held_controls(root) + check_held_control(root) + \
+        row_controls(root) + built_controls(root)
 
 
 def built_controls(root: Path) -> list[str]:
@@ -278,7 +281,7 @@ def channel_controls(root: Path) -> list[str]:
     # THE TRANSMIT's: Table 4.3's 240 ms less the armed join time, 18 cs, and T_egress; R4L's paced: 9.3.2.6's 240 ms
     # less T_ingress and T_egress, each the record's own (#894's egress ruling of 2026-11-13, item 1; #1121)
     if rows_tiers.CHANNEL_BOUNDS != {'R4L': 20, 'ACMP': 30, 'ADP': 30, 'MAAP': 30} or rows_tiers.TX_BUDGET_MS != 52 or \
-            paced_rows.PACED_BOUNDS != {'R4L': 222}:
+            paced_rows.PACED_BOUNDS != {'R4L': 221}:
         escaped.append(CHANNEL_CONTROLS[2])
     aecp = 'sw/firmware/ctrl/aecp/aecp.h'
     text, slot = (root / aecp).read_text(), '#define AECP_OWED_BYTES 552u'
@@ -433,7 +436,7 @@ CONTROLS = ('an over-ceiling row', 'a row within its ceiling', 'a cost raised ov
             'a stated cost missing', CEILINGS_CONTROL, EDGE_CONTROL,
             'the graded column read, not the pin', 'an over-ceiling row at 8x8/1if',
             'a row within its ceiling at 8x8/1if', *(f'the table of shapes: {name}' for name in shape_costs.CONTROLS),
-            *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
+            *wire_rows.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
 
 
 def row_control_names(root: Path) -> tuple[str, ...]:
@@ -501,7 +504,8 @@ def main() -> int:
             print(f'HELD {point}: THE TRANSMIT\'s figure CTRL_LOOP_TX_MS {i.tx_stated} ms against its tx row by every '
                   f'source {"none" if w is None else f"{w:.2f}"} ms (tx_held; the hold-off counts the figure)')
         found = (findings(ROOT, ceiling=load) if load else []) + row_findings(ROOT, rowed, args.design) + \
-            rows_grade.rule_findings(ROOT, rowed) + tx_held(ROOT, points) + shape_costs.findings(ROOT)
+            rows_grade.rule_findings(ROOT, rowed) + tx_held(ROOT, points) + shape_costs.findings(ROOT) + \
+            wire_rows.findings(ROOT)
         for line in found:
             print('OVER', line)
         print('RESULT: FAIL' if found else 'RESULT: PASS')

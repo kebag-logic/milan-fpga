@@ -225,7 +225,8 @@ static unsigned service_rx(struct ctrl_loop *l, unsigned ch, unsigned most, uint
 }
 
 _Static_assert(CTRL_LOOP_SHARE_US == 2000u, "THE SHARE is not amended");
-_Static_assert(CTRL_LOOP_JOIN_CS >= 18u, "the join timer is armed at Milan v1.2 Table 4.3's least, 180 ms, or longer");
+_Static_assert(CTRL_LOOP_JOIN_CS >= 18u,
+	       "the join timer is armed at 180 ms, the least JoinTime of Milan v1.2 Table 4.3, or longer");
 _Static_assert(CTRL_LOOP_SLICE_US <= CTRL_LOOP_SHARE_US - CTRL_LOOP_SHARE_MARGIN_US, "a slice must fit THE SHARE");
 _Static_assert(CTRL_LOOP_BUILD_ONE_PASS_US <= CTRL_LOOP_SLICE_US && CTRL_LOOP_SRP_UNIT_US <= CTRL_LOOP_SLICE_US,
 	       "a slice must hold one of each tier-2 unit, or it never starts one");

@@ -996,8 +996,10 @@ class TrunkBoundHarness {
         Behind mrpdu{"an SRP record", "CTRL_LOOP_T_EGRESS_", {}, int(least)};
         mrpdu.ahead.assign(fits(srp, least) - 1, int(least));
         Behind other{"another channel's record", "CTRL_LOOP_T_EGRESS_OTHER_", {}, 0};
-        other.ahead.assign(fits(srp, least), int(least));
-        other.ahead.insert(other.ahead.end(), kSrpCommits, kLongCtlBytes);
+        //! each maximum frame behind a short one, the order egress_bound.py's
+        //! step makes the longest
+        for (size_t k = 0; k < kSrpCommits; k++) other.ahead.insert(other.ahead.end(), {int(least), kLongCtlBytes});
+        other.ahead.insert(other.ahead.end(), fits(srp, least) - kSrpCommits, int(least));
         for (const Ring& ring : others) {
             const long words = header_value(contract, ring.words);
             const long record = header_value(ring.header.c_str(), ring.record);

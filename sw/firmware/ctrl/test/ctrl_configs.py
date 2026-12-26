@@ -318,6 +318,11 @@ OUTSIDE = {
                                                         "figures and the mailbox's and the engines' headers, "
                                                         "and its controls plant them and the datapath in memory; "
                                                         "it compiles nothing",
+    "tb/verilator/ctrl_service_budget/wire_rows.py": "FPGA_DESIGN.md's table of the deadlines on the wire (#1121): it "
+                                                     "reads ctrl_loop.h's T_ingress, T_egress and join time, and its "
+                                                     "controls plant them in memory; it compiles nothing",
+    "sw/mailbox/mailbox_margins.py": "FR_NFR.md's response-margin table (#917, #1121): it reads ctrl_loop.h's "
+                                     "CTRL_LOOP_T_EGRESS_OTHER_* figures; it compiles nothing",
     "tb/verilator/ctrl_service_budget/flip_grade.py": "the flip check, the rows rows_tiers.py solves, and its "
                                                       "controls plant ctrl_loop.h's and aecp.h's text in memory; it "
                                                       "compiles nothing",

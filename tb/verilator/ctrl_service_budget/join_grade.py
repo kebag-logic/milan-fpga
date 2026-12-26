@@ -9,14 +9,16 @@ CTRL_LOOP_JOIN_CS, at least ARMED_LEAST_CS (armed, a static check of ctrl_loop.h
 COUNT_MOST transmit opportunities in any 1.5 x JoinTime, COUNT_MS (10.7.11), counted over all its commits; no single
 interval has a floor, and an interval on the wire may be under 180 ms. A participant is an interface and an MRP
 application, told by its MRPDU's EtherType (MSRP or MVRP). A join interval is the time from one of its MRPDUs' commit
-to the next, where that next is a frame a join timer's run-out between them released (lwSRP's on_join_timer,
-mrp_mad.c; the frames of the builds after it, mrpdu_grade.released, with no horizon) and neither the periodic nor the
-LeaveAll timer ran out between them: the transmit opportunity the join timer armed at the first commit gave, since
-lwSRP arms it at a commit alone. A run-out with nothing to send releases nothing, and the MRPDU a later request then
-sends at once (its join timer idle) ends no interval. The harness reports each group's shortest and longest and its
-MRP timers' run-outs by outcome (run.py, JOINS); a group with an interval over MOST_MS at a rate, or more than
-COUNT_MOST commits of a participant within COUNT_MS, or a run-out whose build is late or absent or whose owner the
-testbench did not record at the expiry (mrpdu_grade.FAILING), fails the run whatever findings it records.
+to the next, where that next is a frame the participant's join timer's run-out between them released (lwSRP's
+on_join_timer, mrp_mad.c; the frames of the builds after it, mrpdu_grade.released, with no horizon) and neither the
+participant's periodic nor its LeaveAll timer ran out between them: the transmit opportunity the join timer armed at
+the first commit gave, since lwSRP arms it at a commit alone. Another participant's timers change nothing: each
+run-out counts for the owner the testbench recorded at it (mrpdu_grade.recorded_owner). A run-out with nothing to send
+releases nothing, and the MRPDU a later request then sends at once (its join timer idle) ends no interval. The harness
+reports each group's shortest and longest and its MRP timers' run-outs by outcome (run.py, JOINS); a group with an
+interval over MOST_MS at a rate, or more than COUNT_MOST commits of a participant within COUNT_MS, or a run-out whose
+build is late or absent or whose owner the testbench did not record at the expiry (mrpdu_grade.FAILING), fails the run
+whatever findings it records.
 """
 from __future__ import annotations
 
@@ -48,11 +50,21 @@ APPLICATIONS = {0x22EA: 'MSRP', 0x88F5: 'MVRP'}
 JOIN, OTHERS = 'on_join_timer', ('on_pt_timer', 'on_la_timer')
 
 
-def released(log: grade.Log) -> dict[int, int]:
-    """Each MRPDU a join timer's run-out released, late or not, by its commit's bus cycle: the latest such run-out's
-    (mrpdu_grade.released, which has no horizon)."""
-    joins = sorted(c for c, name in log.entries if name == JOIN)
-    return {cycle: entry for entry in joins for cycle, _ in mrpdu_grade.released(log, entry)}
+def released(log: grade.Log) -> dict[tuple[int, str], int]:
+    """Each MRPDU a join timer's run-out released, late or not, by its commit's bus cycle and its participant, the
+    timer's owner: the latest such run-out's (mrpdu_grade.released, which has no horizon). A run-out with no owner
+    recorded, which fails the run, counts for every participant its commits carry, so that its intervals still show."""
+    at, out = mrpdu_grade.sends(log)[1], {}
+    for entry in sorted(c for c, name in log.entries if name == JOIN):
+        owner = mrpdu_grade.recorded_owner(log, entry)
+        for frame in mrpdu_grade.released(log, entry):
+            out |= {(frame[0], who): entry for who in ([owner] if owner else at.get(frame, ()))}
+    return out
+
+
+def other_timers(log: grade.Log, who: str) -> list[int]:
+    """The run-outs of a participant's own periodic and LeaveAll timers, by bus cycle, in order."""
+    return sorted(c for c, name in log.entries if name in OTHERS and log.owners.get((c, name)) == who)
 
 
 def commits(log: grade.Log) -> dict[str, list[int]]:
@@ -85,12 +97,12 @@ def armed(text: str) -> list[str]:
 
 def intervals(log: grade.Log) -> list[tuple[float, str, int]]:
     """Each join interval of the log in ms, with its participant (`if<n> MSRP`) and the bus cycle it ended."""
-    others = sorted(c for c, name in log.entries if name in OTHERS)
     by = released(log)
     out = []
     for who, cycles in commits(log).items():
+        others = other_timers(log, who)
         for a, b in zip(cycles, cycles[1:]):
-            if a < by.get(b, a) and bisect_left(others, b) == bisect_left(others, a):
+            if a < by.get((b, who), a) and bisect_left(others, b) == bisect_left(others, a):
                 out.append(((b - a) * 1000 / log.sys_hz, who, b))
     return sorted(out)
 
