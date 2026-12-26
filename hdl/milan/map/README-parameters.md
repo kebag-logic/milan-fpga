@@ -31,7 +31,7 @@ The module's page is [doc/KL_map_records.md](doc/KL_map_records.md).
 | `AMR_RS_AGG_MS_P` | `int`, 1 to 2000 | none | `milan_datapath:u_map_records`, its parameter: 1000 | (not yet driven): a top-level parameter of the datapath | the milliseconds the whole restore may take, counted from the start of the processor's own |
 | `AMR_MEM_TMO_MS_P` | `int`, 1 to 2000 | none | `milan_datapath:u_map_records`, its parameter: 1000 | (not yet driven): a top-level parameter of the datapath | the milliseconds a write waits for the memory's next move |
 
-The names are `milan_datapath`'s own, so the moved text reads unchanged; none has a default, so an instance that
+The names are `milan_datapath`'s own; none has a default, so an instance that
 leaves one out does not elaborate.
 
 ## Derived localparams that matter
@@ -57,11 +57,17 @@ leaves one out does not elaborate.
 ## Validation
 
 - **Elaboration.** A missing parameter does not elaborate. `g_amr_shape_check` stops the build when the output map has
-  more than 127 stream channels, when a port count or a cluster count is above 127, when an output record is shorter
-  than the output map, or when a deadline is above 2000 ms.
-- **Records.** `scripts/check_nvm_record_space.py` checks the ids, the layout number and the lengths against the
-  processor's record space.
-- **Simulation.** `tb/verilator/map_records` runs four shapes and builds five that the guard must refuse; `milan_dp`
-  runs the shipped ones from the controller to the memory window.
-- **UNCHECKED.** `AMR_NR_C` has no guard of its own here. The bases and clusters of the ports are read as the shape
-  header gives them.
+  more than 127 stream channels (`AMAP_OUT_KEYS_C`), when there are more than 127 output ports (`AMR_NO_C`), when an
+  output record would be shorter than the output map (`ADP_TALKER_SRC_C` below `N_STREAMS`), or when a deadline is
+  above 2000 ms. `milan_datapath` has the same guard outside the placement choice, so the split placement refuses the
+  same numbers, though it builds no instance.
+- **Records.** `scripts/check_nvm_record_space.py` compares `AMR_LAYOUT_C` with the processor's number. It checks the
+  ids and the lengths of each config's records in a model of its own, not in this module.
+- **Simulation.** `tb/verilator/map_records` runs four shapes, holds each record's id, length and bytes, and builds five
+  shapes that the guard must refuse. `milan_dp` runs the shipped shapes from the controller to the memory window, and
+  its `run-refusals` holds the datapath's guard in both placements.
+- **UNCHECKED.** The ranges the guard does not test come from the shape header alone:
+  - `AMR_NI_C` has no guard, and `AMR_NO_C` none between 17 and 127. Port 16 of a direction would write another record.
+  - A cluster count and a first cluster are seven-bit entries: 128 reads as 0, so the guard's test of the largest input
+    port can never fail.
+  - `AMR_NR_C` and `AMAP_IN_KEYS_C` are not compared with the ports they are the sums of.

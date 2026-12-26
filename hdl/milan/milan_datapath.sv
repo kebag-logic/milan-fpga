@@ -5037,6 +5037,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int AMR_NI_C = AMAP_IN_PORTS_C;
   localparam int AMR_NO_C = AMAP_OUT_PORTS_C;
   localparam int AMR_NR_C = AMR_NI_C + AMR_NO_C;
+  //! Refused here for both placements: KL_map_records has the same guard, but
+  //! the split placement does not build it. A port's cluster count needs no
+  //! term: its table entry holds seven bits.
+  if ((AMAP_OUT_KEYS_C > 127) || (AMR_NO_C > 127) || (ADP_TALKER_SRC_C < N_STREAMS)
+      || (AMR_RS_TMO_MS_P > 2000) || (AMR_RS_AGG_MS_P > 2000)
+      || (AMR_MEM_TMO_MS_P > 2000)) begin : g_amr_shape_check
+    $error("milan_datapath: a channel-map set this shape allows would not fit its record or the map writer's cursors, or a map writer deadline exceeds its 11-bit millisecond count");
+  end
   logic  [7:0] amr_rid_w;
   logic [15:0] amr_plen_w;
   logic  [7:0] amr_fbyte_w;

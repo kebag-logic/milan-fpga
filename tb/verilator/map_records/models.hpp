@@ -54,7 +54,7 @@ struct Fault {
 
 //! One command as the memory saw it.
 struct Command {
-    enum class End { open, done, error, aborted } end = End::open;
+    enum class End { open, done, error, aborted, withdrawn } end = End::open;
     bool write = false;
     uint8_t id = 0;
     uint16_t length = 0;
@@ -65,7 +65,9 @@ struct Command {
 };
 
 //! The record memory: one command at a time, and a written record replaces
-//! the old one when its command is done.
+//! the old one when its command is done. The request, with its direction,
+//! record and length, must stand until the grant: the datapath's arbiter
+//! passes on what is asked now, not what was asked when it began to choose.
 class RecordMemory {
  public:
     Memory records{};
@@ -74,6 +76,7 @@ class RecordMemory {
     //! commands came before it
     std::function<Fault(const Command&, std::size_t)> plan{};
     unsigned longest_gap = 0;   //! idle clocks before a grant, a byte or a done
+    long withdrawn = 0;         //! commands dropped or changed before their grant
 
     const RecordIn& answer() const { return in_; }
     bool idle() const { return state_ == State::idle; }
@@ -104,6 +107,10 @@ class RecordMemory {
         if (out.abort) {
             if (state_ != State::idle) close(Command::End::aborted, now);
             return;
+        }
+        if ((state_ == State::asked || state_ == State::granted) && !stands(out)) {
+            ++withdrawn;
+            return close(Command::End::withdrawn, now);
         }
         switch (state_) {
             case State::idle:
@@ -138,6 +145,11 @@ class RecordMemory {
         commands.push_back(c);
         state_ = State::asked;
         pause();
+    }
+
+    bool stands(const RecordOut& out) const {
+        const Command& c = commands.back();
+        return out.req && out.write == c.write && out.id == c.id && out.length == c.length;
     }
 
     void close(Command::End end, long now) {
@@ -211,9 +223,9 @@ struct EditOut {
 
 //! The datapath's edit server: a transaction is opened (phase 0), each of its
 //! mappings is judged (4), it is committed (1), each mapping is written (5)
-//! and it is finished (2) or aborted (3). A beat is new when the request
-//! rises or its phase or ordinal changes. The server also counts what a
-//! well-formed client never does.
+//! and it is finished (2) or aborted (3); no other phase does anything. A
+//! beat is new when the request rises or its phase or ordinal changes. The
+//! server also counts what a well-formed client never does.
 class EditServer {
  public:
     std::optional<Refusal> refusal{};
@@ -234,10 +246,13 @@ class EditServer {
     bool verdict(const EditOut& e, const Maps& maps) const {
         const Port p = port(e);
         switch (e.phase) {
-            case 0: return dynamic(p);
+            case 0: return known_type(e) && dynamic(p);
             case 1: return in_context(e) && !(refused_ && refusal->at_commit);
             case 4: return in_context(e) && !(refused_ && last_mapping(e)) && acceptable(e, maps);
-            default: return in_context(e);
+            case 2:
+            case 3:
+            case 5: return in_context(e);
+            default: return false;
         }
     }
 
@@ -254,6 +269,7 @@ class EditServer {
     }
 
  private:
+    static bool known_type(const EditOut& e) { return e.type == kPortInput || e.type == kPortOutput; }
     static Port port(const EditOut& e) { return {e.type == kPortOutput, e.index}; }
     static Mapping mapping(const EditOut& e) {
         return {static_cast<unsigned>(e.mapping >> 48), static_cast<unsigned>((e.mapping >> 32) & 0xFFFF),
@@ -272,34 +288,40 @@ class EditServer {
     //! Holds the client to the order of a transaction, and logs each one.
     void follow(const EditOut& e, bool agreed, bool idle_before) {
         if (e.phase == 0) {
-            if (open_ || !idle_before) ++malformed;
+            if (open_ || !idle_before || !known_type(e)) ++malformed;
             first_ = e;
             open_ = agreed;
             judged_.clear();
             written_.clear();
+            moved_.clear();
             committed_ = failed_ = false;
             refused_ = refusal && refusal->port == port(e) && refusal->remove == e.remove && asked_++ == refusal->nth;
         } else if (!in_context(e) || (failed_ && e.phase != 3)) {
             ++malformed;
         } else if (e.phase == 4) {
             if (committed_ || e.record != judged_.size()) ++malformed;
-            judged_.push_back(mapping(e));
+            judged_.push_back(e.mapping);
         } else if (e.phase == 1) {
             if (committed_ || judged_.size() != e.count) ++malformed;
             committed_ = true;
         } else if (e.phase == 5) {
-            if (!committed_ || e.record != written_.size()) ++malformed;
-            written_.push_back(mapping(e));
-        } else {
+            if (!committed_ || e.record >= judged_.size() || e.record != written_.size()
+                || e.mapping != judged_[e.record])
+                ++malformed;
+            written_.push_back(e.mapping);
+            moved_.push_back(mapping(e));
+        } else if (e.phase == 2 || e.phase == 3) {
             finish(e);
+        } else {
+            ++malformed;
         }
         failed_ |= !agreed;
     }
 
     void finish(const EditOut& e) {
         const bool aborted = e.phase == 3;
-        if (aborted != failed_ || (!aborted && !(written_ == judged_))) ++malformed;
-        steps.push_back({e.remove ? Step::Kind::remove : Step::Kind::add, port(e), aborted, written_});
+        if (aborted != failed_ || (!aborted && written_.size() != judged_.size())) ++malformed;
+        steps.push_back({e.remove ? Step::Kind::remove : Step::Kind::add, port(e), aborted, moved_});
         open_ = false;
     }
 
@@ -311,8 +333,9 @@ class EditServer {
     unsigned asked_ = 0;
     EditOut first_{};
     EditOut last_{};
-    Set judged_{};
-    Set written_{};
+    std::vector<uint64_t> judged_{};    //! the 64 bits of each mapping, as phase 4 gave them
+    std::vector<uint64_t> written_{};   //! and as phase 5 gave them again
+    Set moved_{};                       //! what phase 5 wrote, for the log
 };
 
 }  // namespace map_records

@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
 // KL_map_records: the saved channel maps of milan_datapath, written and
-// restored.
+// restored (Milan v1.2 5.3.9.1 and 5.3.10.1). Input port p has the record
+// 0x60 + p, output port p the record 0x70 + p.
 //
 // The writer keeps one dirty bit per Stream Port record. 500 ms after the
 // first change it latches each dirty port's mappings, frames them with a
@@ -12,11 +13,13 @@
 // good ones through the map edit face and puts the reset set back for the
 // others. A failed walk rolls every map back.
 //
-// Clock and reset: axis_clk; axis_resetn, asynchronous, active low, clears
-// every register here and sets the restore's hold (amr_rs_hold_r).
-// Requests: the record face takes amr_req_r on the clock mrec_gnt_w is high,
-// then one byte per clock of valid and ready. An edit beat is on the face
-// for one clock, and its verdict (pp_amap_edit_data_w bit 0) is read on it.
+// Clock and reset: axis_clk; axis_resetn, asynchronous, active low, gives
+// every register its first value: the restore's hold (amr_rs_hold_r) is 1,
+// every request, dirty bit and verdict 0.
+// Requests: amr_req_r stands, with its record and length, until mrec_gnt_w;
+// then one byte moves per clock of valid and ready. An edit beat is new when
+// amr_ed_req_r rises, or when its phase or ordinal changes while it stands;
+// its verdict (pp_amap_edit_data_w bit 0) is read on that first clock.
 // Time: the deadlines, the debounce and the retry wait count amr_tick_r, the
 // datapath's millisecond tick, which stays there: the reboot controller
 // counts it too, in both placements.
@@ -30,10 +33,8 @@
 // one latch, and the module goes when the all-fabric placement does.
 //
 // The parameters are the top's numbers and the ports the top's nets, each
-// under the top's name, so the moved text reads unchanged. None has a
-// default, so an instance must name every one. The comments below the ports
-// are the datapath's words, moved with the code: "this parent" and "above"
-// mean milan_datapath. The page is doc/KL_map_records.md.
+// under the top's name. None has a default, so an instance must name every
+// one. The page is doc/KL_map_records.md.
 module KL_map_records #(
   parameter int          AMR_NI_C,
   parameter int          AMR_NO_C,
@@ -114,67 +115,9 @@ module KL_map_records #(
   output logic [AMR_NR_C-1:0]           amr_dirty_r,
   output logic                          amr_alarm_r
 );
-  //! ==== #637: the channel-map records ====================================
-  //! THE OWNER (the processor's ruling on its issue 83, 2026-10-03; D3 15
-  //! item 2, amended; the processor's 07 §5.1). The map plane is this
-  //! parent's, so its records are too: 0x60 + p for STREAM_PORT_INPUT p and
-  //! 0x70 + p for STREAM_PORT_OUTPUT p, written and restored here through
-  //! KL_pp_shadow's record face (the backend's device face, shared with the
-  //! processor's NVM port). Milan v1.2 5.3.9.1 and 5.3.10.1: each Stream
-  //! Port's dynamic mapping list is saved in non-volatile memory and
-  //! restored after a power cycle, the EMPTY list included. Only a dynamic
-  //! port's record is ever written; a static port's stays erased, and its
-  //! map is its descriptor's.
-  //!
-  //! THE RECORD (FASTCONNECT 4.2 and 6.1, D3 8.3; #637 changes neither).
-  //! F07.8 framing {magic 0x1722, layout_version, record_id,
-  //! payload_length, crc16 CCITT-FALSE over the header without its crc and
-  //! the payload}, big-endian. The payload is the port's set as 8-byte
-  //! mappings {stream_index, stream_channel, cluster_offset,
-  //! cluster_channel} in GET_AUDIO_MAP order, then UNUSED entries of exactly
-  //! eight 0xFF bytes up to the capacity: the port's cluster count for an
-  //! input, max(clusters, STREAM_OUTPUT * 8) for a dynamic output (#501).
-  //! The empty set is a framed record of UNUSED entries (V3g), never an
-  //! erased span, so empty and erased stay apart.
-  //!
-  //! THE WRITER (D3 3 rules 2 to 4, 6.1, 7.1; DR2a to DR2c). One dirty bit
-  //! per record, set by the accepted phase-5 change (amap_edit_live_wr_p,
-  //! which an unchanged mapping never raises: DR2b) and reported to pend
-  //! from that edge (KL_pp_shadow). A first-dirty window of 500 ms arms one
-  //! burst that drains every dirty record in round-robin order. A record is
-  //! LATCHED in one clock with no edit transaction open, so the latched set
-  //! is one a completed command left; a change from that clock on TAINTS the
-  //! write, whose done then clears nothing, and a change on the done edge
-  //! wins. The write is one whole-record WRITE: the backend overwrites the
-  //! record's span in place and closes it at the done. An attempt that errs
-  //! or misses its deadline waits 500 ms and relatches; the third failure
-  //! gives the record up with the reset-sticky alarm.
-  //!
-  //! THE RESTORE (D3 8.3, 8.4, 8.6, 8.8, 18.4; the processor's 07 §5.1). It
-  //! runs after the D3 walk's COMPLETE terminal only: DEFAULTS, a D3 abort
-  //! and CLOSED keep every reset set. It is one transaction over the map
-  //! records alone, in three stages through the transaction server above:
-  //!   0. every dynamic port's reset set (the #658 image clipped to the
-  //!      formats the D3 walk restored) is REMOVEd;
-  //!   1. each dynamic port's record is read whole, once. A well-formed
-  //!      one's set is ADDed, judged by the ADD rule against those formats.
-  //!      An erased or unframed record (magic, length), a framed one whose
-  //!      layout, id, crc16, padding (UNUSED is eight 0xFF bytes, and nothing
-  //!      but UNUSED follows one) or field ranges fail, and a set the ADD
-  //!      rule refuses, each mark the port;
-  //!   2. every marked port's reset set is ADDed back.
-  //! So a saved set never meets another port's reset set: a key one port
-  //! gave up and another took is free when the taker's set is ADDed,
-  //! whatever the port order (Milan v1.2 5.3.10.1; #637 ruling, PR #768
-  //! comment 6269988820). A failure of the walk (a device error, a short
-  //! read, a wait past AMR_RS_TMO_MS_P, the aggregate AMR_RS_AGG_MS_P from
-  //! PP_CTRL[1], a refused REMOVE, or a refused put-back) ROLLS BACK every
-  //! map to its reset set, so no partial restore survives. One read pass is
-  //! enough (the same ruling): this roll-back reaches every map, and the
-  //! faces wait meanwhile (amap_boot_busy_w, pp_amap_wait_w, the format
-  //! judge) and the entity enable is held, so no command edits or reads a
-  //! map, and no ADPDU leaves, before the restore has ended. PP_STAT
-  //! composes its verdicts with the processor's (pp_stat_*_w).
+  //! The record, the writer and the walk: doc/KL_map_records.md. Why they are
+  //! so: docs/design/SAVED_STATE_MATERIALIZATION.md, section 18.4.
+
   //! wide enough to hold AMR_NR_C itself, the end of the walk
   localparam int AMR_RW_C = $clog2(AMR_NR_C + 1);
   //! KL_acmp_nvm_shadow's LAYOUT_VER_P, which the D3 writer shares; the
@@ -222,7 +165,7 @@ module KL_map_records #(
   if ((AMR_ICL_C > 127) || (AMR_OK_C > 127) || (AMR_NO_C > 127)
       || (ADP_TALKER_SRC_C < N_STREAMS) || (AMR_RS_TMO_MS_P > 2000)
       || (AMR_RS_AGG_MS_P > 2000) || (AMR_MEM_TMO_MS_P > 2000)) begin : g_amr_shape_check
-    $error("milan_datapath: a channel-map set this shape allows would not fit its record or the map writer's cursors, or a map writer deadline exceeds its 11-bit millisecond count");
+    $error("KL_map_records: a channel-map set this shape allows would not fit its record or the map writer's cursors, or a map writer deadline exceeds its 11-bit millisecond count");
   end
 
   //! ---- the record in hand: its port, id, length and key range ---------
@@ -416,8 +359,10 @@ module KL_map_records #(
   wire [AMR_NR_C-1:0] amr_rmask_w = AMR_NR_C'(1) << amr_r_r;
   wire amr_set_r_w = |(amr_set_w & amr_rmask_w);
 
-  //! ---- deadlines, in milliseconds: the wait in hand, and the restore's
-  //! aggregate from the accepted PP_CTRL[1]
+  //! ---- two millisecond counts: amr_wd_r, the wait in hand, from its last
+  //! progress; amr_agg_r, the whole restore from its accepted start
+  //! (PP_CTRL[1]), in every state. Both act in a waiting state alone
+  //! (amr_expire_w), so a walk that needs no more of the memory may end late
   logic [10:0] amr_wd_r, amr_agg_r;
   logic        amr_go_r, amr_agg_x_r;
 
@@ -718,7 +663,7 @@ module KL_map_records #(
           end
         end
 
-        //! ---- one transaction through the server above -----------------
+        //! ---- one transaction through the datapath's edit server -------
         AS_ECNT: begin
           //! count the source's mappings: phase 0 carries the count
           amr_idx_r <= amr_cnt_w;
@@ -865,7 +810,7 @@ module KL_map_records #(
         end
         AS_WLAT: begin
           //! one clock with no edit transaction open: the set a completed
-          //! command left; a change on this clock taints it (above)
+          //! command left; a change on this clock taints it
           if (!amap_edit_txn_active_r && !pp_amap_edit_req_w) begin
             amr_li_r    <= amr_li_live_w;
             amr_lo_r    <= amr_lo_live_w;

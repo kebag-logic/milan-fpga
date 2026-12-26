@@ -3,8 +3,8 @@
 
 **Level: Developer · Module harness · KL_map_records at its own ports against a reference model**
 
-`make` - exit 0 = PASS. It builds and runs the harness on four legs, **64 checks on each, zero failures**, then five
-shapes the module's guard must refuse, then `mutants.py`'s golden run and **75 planted mutants, each caught by its
+`make` - exit 0 = PASS. It builds and runs the harness on four legs, **66 checks on each, zero failures**, then five
+shapes the module's guard must refuse, then `mutants.py`'s golden run and **82 planted mutants, each caught by its
 named check**. The legs carry no `-Wno-*`; warnings are fatal apart from the two waivers in `lint_waivers.vlt`, for
 bits the moved text leaves unread.
 
@@ -17,7 +17,7 @@ window and back is `milan_dp`'s, in its `dynmap`, `maprec8` and `maprec4` legs.
 
 - **[What it drives](#what-it-drives)** -- The module alone, at four shapes, between a record memory and an edit server
 - **[What it grades](#what-it-grades)** -- The restore, the bad records, the failing memory, the writer, and the rules of every clock
-- **[The planted mutants](#the-planted-mutants)** -- 75 defects, and the group each belongs to
+- **[The planted mutants](#the-planted-mutants)** -- 82 defects, and the group each belongs to
 - **[How to modify](#how-to-modify)** -- Adding a case, a defect of a record, a shape or a mutant
 - **[The name map](#the-name-map)** -- The moved names' new paths, for the probe-path check
 
@@ -65,8 +65,14 @@ here, so that a second of waiting is 16,000 clocks.
 | F1, F2, F3 | one, two and three failures in a row, for each port; the alarm, and the next change after it |
 | F4 | a change on the clock a record is given up |
 | F5, F6 | a write the memory leaves at four points; a slow write that must not be abandoned |
-| G1, G2 | thirty power cycles, a third of them cut without waiting for the writer, over random changes and errors |
-| R1 to R7 | on every clock of every case: reset levels, who owns the edit face, no edit in a sweep, well-formed transactions, each command's record and length, and what raises and clears a dirty bit |
+| G1, G2 | thirty power cycles, a third of them at a random moment after a change, over random changes and errors; which of them meet a write is chance |
+| G3 | for each port, a power cut between the two bytes in which a new record differs from the old one: the memory keeps the new header and crc with one old byte, and the record is refused |
+| R1 to R7 | on every clock of every case: reset levels, who owns the edit face, no edit in a sweep, well-formed transactions, each command's record, length and grant, and what raises and clears a dirty bit |
+
+The two models are as strict as the datapath where a wrong step would do nothing there (R4 and R5). The edit server takes
+the six phases and the two descriptor types the datapath knows; a mapping's 64 bits must be the same when it is judged
+and when it is written. The memory grants only a request that still stands, with the direction, record and length it was
+made with.
 
 ## The planted mutants
 
@@ -80,11 +86,13 @@ each with its check.
 | Group | Mutants | Checks they break |
 |---|---|---|
 | the restore's start and its steps | 9 | A1, A3, A5, R3, R5 |
-| what a record must be to be applied | 21 | A2, and a B1 or B2 line each |
+| what a record must be to be applied | 22 | A2, G3, and a B1 or B2 line each |
 | sets and steps the datapath refuses | 6 | A5, A6, C4 |
+| edits the datapath would not take as they are meant | 3 | R4 |
 | a walk that fails | 10 | C1, C2, C3, R2 |
 | what is written, and when | 15 | A2, D1, D2, D4, D5, D6, R5, R6 |
 | a change that meets a write | 3 | E1, E2, E3 |
+| a request withdrawn before its grant | 3 | R5 |
 | a write that fails | 8 | F1, F2, F4, F5, F6 |
 | the reset | 3 | R1 |
 

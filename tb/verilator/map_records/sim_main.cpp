@@ -17,9 +17,10 @@
 //   D  the writer: when it writes, what, and in which order
 //   E  a change that meets a write
 //   F  a write that fails
-//   G  random power cycles over all of it
+//   G  power cycles: random ones over all of it, and one that tears a record
 //   R  the rules of every clock
 
+#include <algorithm>
 #include <cstdio>
 #include <random>
 #include <string>
@@ -132,6 +133,7 @@ class RecordsBench {
     static long longest_record();
     bool quiet(long limit);
     bool settled(const Port& p);
+    bool holds_record(const Port& p, const Bytes& bytes) const;
 
     void no_walk();
     void saved_sets();
@@ -151,6 +153,7 @@ class RecordsBench {
     void write_deadlines();
     void no_starvation();
     void power_cycles();
+    void torn_record();
     void clock_rules();
 
     World w_;
@@ -224,10 +227,13 @@ bool RecordsBench::quiet(long limit) {
     return rests && w_.dirty() == 0;
 }
 
-bool RecordsBench::settled(const Port& p) {
+//! Whether the memory holds exactly these bytes as the port's record.
+bool RecordsBench::holds_record(const Port& p, const Bytes& bytes) const {
     const auto record = w_.memory.records.find(p.record_id());
-    return record != w_.memory.records.end() && record->second == encode(p, set_of(p, w_.maps()));
+    return record != w_.memory.records.end() && record->second == bytes;
 }
+
+bool RecordsBench::settled(const Port& p) { return holds_record(p, encode(p, set_of(p, w_.maps()))); }
 
 //! A1: the processor's own restore did not complete, so nothing is read.
 void RecordsBench::no_walk() {
@@ -686,8 +692,39 @@ void RecordsBench::power_cycles() {
     }
     w_.memory.plan = nullptr;
     w_.memory.longest_gap = 0;
-    check_.dec("G1 every power cycle restores what the memory holds, a record cut in its write included", restores, 0);
+    check_.dec("G1 every power cycle restores what the memory holds", restores, 0);
     check_.dec("G2 every changed map is in the memory once the writer rests", writes, 0);
+}
+
+//! G3: the power goes between the two bytes in which a new record differs
+//! from the one it replaces. The new header and its crc are then in the
+//! memory with one old byte behind them, an error every crc16 sees.
+void RecordsBench::torn_record() {
+    long untorn = 0;
+    long applied = 0;
+    for (const Port& p : dynamic_ports()) {
+        const Set before{{0, 0, 0}};
+        const Set after{p.output ? Mapping{0, 1, 1} : Mapping{1, 1, 0}};
+        const Bytes old_record = encode(p, before);
+        Bytes torn = encode(p, after);
+        const std::size_t last = std::mismatch(torn.rbegin(), torn.rend(), old_record.rbegin()).first.base()
+                                 - torn.begin() - 1;
+        torn[last] = old_record[last];
+
+        boot_erased();
+        w_.change(p, before);
+        untorn += !quiet(4 * write_deadline()) || !holds_record(p, old_record);
+        const std::size_t writes = w_.memory.commands.size();
+        w_.change(p, after);
+        untorn += !w_.until([&] { return w_.memory.commands.size() > writes && w_.memory.moved() == last; },
+                            2 * write_deadline());
+        const Maps reset = random_reset();
+        w_.power_up(reset);
+        untorn += !holds_record(p, torn);
+        applied += !w_.restore() || !(w_.maps() == reset) || w_.failed() || w_.validated();
+    }
+    check_.dec("G3 a power cut between two changed bytes leaves the new record with an old byte", untorn, 0);
+    check_.dec("G3 a record torn by a power cut is refused, and its port gets its reset set", applied, 0);
 }
 
 void RecordsBench::clock_rules() {
@@ -696,8 +733,9 @@ void RecordsBench::clock_rules() {
     check_.dec("R2 the walk owns the edit face from its first clock to its last, and only then uses it", r.owner, 0);
     check_.dec("R3 no edit beat while the boot writer sweeps", r.sweep, 0);
     check_.dec("R4 every edit is a well-formed transaction, one beat a step", w_.server.malformed, 0);
-    check_.dec("R5 every command names a dynamic port's record at its length, reads in the walk, writes after it",
-               r.command, 0);
+    check_.dec("R5 every command names a dynamic port's record at its length, reads in the walk, writes after it, "
+               "and stands until its grant",
+               r.command + w_.memory.withdrawn, 0);
     check_.dec("R6 a dirty bit rises with each change of its port, and with nothing else", r.raised, 0);
     check_.dec("R7 a dirty bit falls only with the live set in the memory, or its record given up", r.cleared, 0);
 }
@@ -723,6 +761,7 @@ int RecordsBench::execute() {
     failing_writes();
     write_deadlines();
     power_cycles();
+    torn_record();
     clock_rules();
     std::printf("  [i]    %ld clocks\n", w_.now());
     return check_.report();

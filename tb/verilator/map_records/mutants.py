@@ -68,7 +68,10 @@ LONG_WRITE = "F6 a write that moves within each second is not abandoned, however
 RESET = "R1 a reset clears every flag and request at once, and holds the maps"
 OWNER = "R2 the walk owns the edit face from its first clock to its last, and only then uses it"
 SWEEP = "R3 no edit beat while the boot writer sweeps"
-COMMAND = "R5 every command names a dynamic port's record at its length, reads in the walk, writes after it"
+TORN = "G3 a record torn by a power cut is refused, and its port gets its reset set"
+WELL_FORMED = "R4 every edit is a well-formed transaction, one beat a step"
+COMMAND = ("R5 every command names a dynamic port's record at its length, reads in the walk, writes after it, "
+           "and stands until its grant")
 RAISED = "R6 a dirty bit rises with each change of its port, and with nothing else"
 
 #: the AX7101 8x8 shape, the Makefile's default: many ports of one geometry
@@ -158,6 +161,7 @@ MUTATIONS = [
      "amr_refuse_r <= 1'b0;   //! one cluster, two mappings", "B2 one place with two mappings", UNEVEN),
     ("second-mapping-of-a-stream-channel-wins", "amr_refuse_r <= 1'b1;   //! one stream channel, two clusters",
      "amr_refuse_r <= 1'b0;   //! one stream channel, two clusters", "B2 one place with two mappings", UNEVEN),
+    ("torn-record-is-applied", REFUSED_RECORD, "          if (!amr_hframe_r || !amr_hid_r\n", TORN, UNEVEN),
     # sets and steps the datapath refuses
     ("refused-record-is-not-put-back", "            amr_pb_r <= amr_pb_r | amr_rmask_w;\n", "", ERASED, UNEVEN),
     ("refused-set-is-not-put-back", "            if (!amr_ok_r) amr_pb_r <= amr_pb_r | amr_rmask_w;\n", "", REFUSED_SET,
@@ -174,6 +178,13 @@ MUTATIONS = [
     ("refused-put-back-goes-on",
      "          if (amr_ok_r || (amr_step_r == 2'd1)) begin", "          if (amr_ok_r || (amr_step_r != 2'd0)) begin",
      PUT_BACK, UNEVEN),
+    # edits the datapath would not take as they are meant
+    ("edit-ends-in-a-phase-that-does-nothing", "          amr_ed_phase_r <= 3'd2;", "          amr_ed_phase_r <= 3'd6;",
+     WELL_FORMED, UNEVEN),
+    ("edit-names-another-descriptor-type", "amr_out_w ? DESC_STREAM_PORT_OUT_C : DESC_STREAM_PORT_IN_C;",
+     "amr_out_w ? DESC_STREAM_PORT_OUT_C : 16'h0000;", WELL_FORMED, UNEVEN),
+    ("written-mapping-is-not-the-judged-one", "            amr_ed_record_r <= amr_srec_w;",
+     "            amr_ed_record_r <= amr_srec_w | {63'd0, amr_ph5_r};", WELL_FORMED, UNEVEN),
     # a walk that fails
     ("failed-walk-rolls-nothing-back", "          amr_rb_r      <= 1'b1;", "          amr_rb_r      <= 1'b0;", BROKEN,
      UNEVEN),
@@ -237,6 +248,13 @@ MUTATIONS = [
     ("change-at-the-done-is-forgotten", "            if (!amr_taint_r && !amr_set_r_w)",
      "            if (!amr_taint_r)",
      AT_DONE, UNEVEN),
+    # a request withdrawn before its grant
+    ("read-request-lasts-one-clock", "        AS_RREQ: begin\n",
+     "        AS_RREQ: begin\n          amr_req_r <= 1'b0;\n", COMMAND, UNEVEN),
+    ("write-request-lasts-one-clock", "        AS_WREQ: begin\n",
+     "        AS_WREQ: begin\n          amr_req_r <= 1'b0;\n", COMMAND, UNEVEN),
+    ("write-request-withdrawn-after-20-ms", "        AS_WREQ: begin\n",
+     "        AS_WREQ: begin\n          if (amr_wd_r == 11'd20) amr_req_r <= 1'b0;\n", COMMAND, UNEVEN),
     # a write that fails
     ("no-wait-between-attempts", "            amr_st_r    <= AS_WBWAIT;", "            amr_st_r    <= AS_WLAT;", SPACED,
      UNEVEN),

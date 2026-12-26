@@ -35,7 +35,7 @@ An empty map is a record of unused entries, so it is not the same as an erased o
 3. It waits for a clock with no edit open or asked for, and latches the port's live map in that clock. The latched set
    is therefore one that a finished command left.
 4. It runs the record once through the crc, then asks for the memory with `amr_req_r`. `amr_rid_w` names the record and
-   `amr_plen_w` gives the length of its payload in bytes.
+   `amr_plen_w` gives the length of its payload in bytes. All three stand until the grant.
 5. `mrec_gnt_w` answers, and the bytes go out, one per clock of `amr_wvalid_w` and `mrec_wready_w`.
 6. `mrec_done_w` clears the dirty bit, unless the port changed after the latch. Such a record stays dirty and is
    written again.
@@ -55,16 +55,27 @@ roll-back). After any other end there is nothing to restore, and `amr_rs_hold_r`
 | 1 | read the record once; ADD its set when it is well formed | the edit server judges each mapping as it judges a controller's |
 | 2 | ADD the reset set back to each port whose record was erased, malformed or refused | such a port must not end empty |
 
-Each edit is one transaction on the map edit face: open, every mapping judged, commit, every mapping written, finish.
-The walk drives that face while `amr_own_r` is high.
+Each edit is one transaction on the map edit face: open (phase 0), every mapping judged (4), commit (1), every mapping
+written (5), finish (2), or abort (3) after a refusal. The walk drives that face while `amr_own_r` is high.
+`amr_ed_req_r` stands from the open to the finish, also while the walk looks for the next mapping. So a new beat is a
+rise of the request, or a change of the phase or of the ordinal while it stands, and not each clock of it.
 
-The walk fails when the memory reports an error, ends a read early, makes no move for `AMR_RS_TMO_MS_P`
-milliseconds, or keeps the whole restore longer than `AMR_RS_AGG_MS_P`. It also fails when the server refuses stage 0
-or stage 2. Then `amr_rb_r` pulses for one clock, the datapath puts every map back to its reset set, and
-`amr_rs_fail_r` stays up. No partly restored map remains.
+The walk fails when the memory reports an error or ends a read early, when one of the two deadlines below expires, or
+when the server refuses stage 0 or stage 2. Then `amr_rb_r` pulses for one clock, the datapath puts every map back to
+its reset set, and `amr_rs_fail_r` stays up. No partly restored map remains.
 
-The clock is `axis_clk`. `axis_resetn` is asynchronous and active low. It clears every register here and sets
-`amr_rs_hold_r`.
+**The deadlines.** Two registers count `amr_tick_r`, the millisecond tick:
+
+- `amr_wd_r` is the wait in hand. It starts again at every move of the memory and in every state that does not wait
+  for it. The limit is `AMR_RS_TMO_MS_P` in the restore and `AMR_MEM_TMO_MS_P` in the writer.
+- `amr_agg_r` is the whole restore. It counts from the start of the processor's own restore, `pp_restore_go_w`, and
+  in every state: the boot writer's sweep and the edits count too. The limit is `AMR_RS_AGG_MS_P`.
+
+Either limit acts only in a state that waits for the memory, on a clock without a move. So a restore that passes the
+second limit after its last read is not stopped: it finishes stage 2 and succeeds.
+
+The clock is `axis_clk`. `axis_resetn` is asynchronous and active low. It gives every register its first value:
+`amr_rs_hold_r` is 1, and every request, dirty bit and verdict is 0.
 
 ## How to modify
 
@@ -75,7 +86,8 @@ The module takes seventeen parameters and gives none a default, so `milan_datapa
   together. `scripts/check_nvm_record_space.py` compares that number with the processor's own layout, and the page
   [SAVED_STATE_MATERIALIZATION.md](../../../../docs/design/SAVED_STATE_MATERIALIZATION.md) describes the format.
 - **A larger shape.** The cursors are eight bits and the byte counter eleven. `g_amr_shape_check` stops the build when
-  a map would not fit them or its record.
+  the output map would not fit them or its record. `milan_datapath` has the same guard outside the placement choice, so
+  change both. [README-parameters.md](../README-parameters.md#validation) says what neither checks.
 - **Another deadline.** The three `*_MS_P` parameters, at most 2000 ms. The 500 ms of the window and of the wait
   between attempts are fixed in the machine.
 - **Another step of the walk.** Add a state to `amr_st_e`. If it waits for the memory, add it to `amr_waiting_w`: the
@@ -91,11 +103,13 @@ This module decides which audio routes an entity has after a power cycle.
 - A hold that never falls keeps the entity silent on the network.
 
 These suites would see it:
-- the module harness, `tb/verilator/map_records`: four shapes, every defect a record can have, every way the memory can
-  fail, a change on each clock of a write, random power cycles, and 75 planted defects;
+- the module harness, `tb/verilator/map_records`: four shapes, nine defects of a record's header and eleven of its
+  entries, a memory that errs, stops or is slow, random power cycles and a record torn by one, and 82 planted defects.
+  A second change comes before the write's first byte, after its sixth, before its last and on the clock of its done,
+  and on each clock from before the latch to the request. The record ids and every byte are held here;
 - `milan_dp`. Its `dynmap`, `maprec8` and `maprec4` legs run the same paths from the controller's command to the
   memory window and back (`[MAPREC]` lines). `dynmap_mutants.py` plants most of its map record defects in this file;
-- `scripts/check_nvm_record_space.py`, which reads the record ids and the layout number from this file;
+- `scripts/check_nvm_record_space.py`, which reads one thing from this file, the layout number;
 - the publication census, `sw/mailbox/publication_census.py`, which reads this module with the datapath
   (`census_elab.MOVED`). Five planted defects hold that.
 
