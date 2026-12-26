@@ -555,7 +555,9 @@ def _run_version_arms() -> int:
             ("VERSION reads 0", arm_text, arm_text.replace("VERSION_C", "32'h0"), "CTRL_SPLIT_P = 0"),
             ("all-fabric image reads another word", constant, ": 32'h0002_0061;", "CTRL_SPLIT_P = 0"),
             ("split image reads the all-fabric major", arm_text, arm_text.replace("VERSION_C", "VERSION"),
-             "CTRL_SPLIT_P = 1"))
+             "CTRL_SPLIT_P = 1"),
+            ("VERSION reads an unknown value", arm_text, arm_text.replace("VERSION_C", "32'hx"), "an unknown value"),
+            ("VERSION reads an unknown name", arm_text, arm_text.replace("VERSION_C", "NOPE_C"), "cannot be read"))
     failures = 0
     for arm, old, new, needle in arms:
         with tempfile.TemporaryDirectory(prefix="chi-version-") as tmp:
