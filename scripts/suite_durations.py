@@ -42,7 +42,7 @@ SUITE_SECONDS = {
     "crf_rx": 832,
     "crf_tx": 6,
     "csr": 329,
-    "csr_page": 480,
+    "csr_page": 720,
     "ctr_change_arb": 240,
     "datapath": 6,
     "eth_tx_reset": 6,

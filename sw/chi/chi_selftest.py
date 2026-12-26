@@ -540,9 +540,7 @@ def _version_tree(root: Path) -> None:
     """The sources csr_rtl.read() takes its facts from, copied under `root`."""
     rtl = csr_rtl.register_rtl
     shape = json.loads((REPO / csr_rtl.SOC_RECORD).read_text(encoding="utf-8"))["shape"]
-    folders = (rtl.CSR_INCLUDE_DIR, rtl.SHAPE_INCLUDE_DIR.format(shape=shape))
-    headers = [path.relative_to(REPO).as_posix() for folder in folders
-               for path in (REPO / folder / "gen").glob("*.svh")]
+    headers = rtl.csr_includes(REPO, shape, rtl.csr_source(REPO))
     for rel in (*rtl.csr_files(REPO), rtl.DATAPATH, rtl.ETH_PKG, csr_rtl.SOC_RECORD, *headers):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / rel, root / rel)

@@ -176,8 +176,9 @@ A text can be misread. So the compiled block judges the page.
 
 | What the page says | Who vouches for it |
 |---|---|
-| Reset digits, X digits, read tables | [`csr_page`](../tb/verilator/csr_page/README.md), a simulation |
-| Names, access types, side effects, descriptions | The reader and its self-test |
+| Reset values, X included, and read tables | [`csr_page`](../tb/verilator/csr_page/README.md), a simulation |
+| Names, access types, side effects of a write | The reader and its self-test |
+| Descriptions | Nothing: they are written by hand |
 
 **How to modify.**
 

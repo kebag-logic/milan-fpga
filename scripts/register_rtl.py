@@ -684,6 +684,18 @@ def csr_files(root: Path) -> list[str]:
     return sorted(path.relative_to(root).as_posix() for path in (root / CSR_INCLUDE_DIR).glob("*.sv"))
 
 
+def csr_includes(root: Path, shape: str, text: str) -> list[str]:
+    """The files that the block's text includes, each beside the block or in the shape's folder."""
+    paths = []
+    for name in re.findall(r'`include\s+"([^"]+)"', text):
+        candidates = [f"{CSR_INCLUDE_DIR}/{name}", f"{SHAPE_INCLUDE_DIR.format(shape=shape)}/{name}"]
+        found = [path for path in candidates if (root / path).is_file()]
+        if not found:
+            raise Refusal(f"{RTL} includes {name}, found in neither {candidates}")
+        paths.append(found[0])
+    return sorted(paths)
+
+
 def csr_source(root: Path) -> str:
     """The CSR block as one comment-stripped text, each child's body in place of
     its instance. A file of the folder that no instance uses is refused."""
@@ -714,11 +726,7 @@ def load_rtl(root: Path, shape: str, overrides: dict[str, int]) -> RtlFacts:
     text = csr_source(root)
     sym = Symbols()
     define_constants(strip_comments(read_text(root, ETH_PKG)), sym)
-    for inc in re.findall(r'`include\s+"([^"]+)"', text):
-        candidates = [f"{CSR_INCLUDE_DIR}/{inc}", f"{SHAPE_INCLUDE_DIR.format(shape=shape)}/{inc}"]
-        path = next((c for c in candidates if (root / c).is_file()), None)
-        if path is None:
-            raise Refusal(f"{RTL} includes {inc}, found in neither {candidates}")
+    for path in csr_includes(root, shape, text):
         define_constants(strip_comments(read_text(root, path)), sym)
     params = define_header_parameters(text, "milan_csr", sym)
     body_start = text.index(");", text.index("module milan_csr"))
@@ -864,12 +872,12 @@ def csr_parameters(root: Path, soc: dict) -> tuple[dict[str, int], list[tuple[st
         raise Refusal(f"{DATAPATH} instantiates no milan_csr")
     block = body[m.end():matching(body, m.end() - 1, "(", ")")]
     overrides, table = {}, []
-    for p in re.finditer(r"\.(\w+)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)", block):
-        expr = " ".join(p.group(2).split())
+    for item in split_top(block, ","):
+        connection = " ".join(item.split())
         try:
-            value = Expr(expr, sym).value()[0]
-        except Refusal:
-            continue
-        overrides[p.group(1)] = value
-        table.append((p.group(1), expr, value))
+            name, expr = re.fullmatch(r"\.(\w+) ?\( ?(.*?) ?\)", connection).groups()
+            overrides[name] = Expr(expr, sym).value()[0]
+        except (AttributeError, Refusal) as exc:
+            raise Refusal(f"{DATAPATH}: this reader cannot evaluate milan_csr's parameter {connection}") from exc
+        table.append((name, expr, overrides[name]))
     return overrides, table

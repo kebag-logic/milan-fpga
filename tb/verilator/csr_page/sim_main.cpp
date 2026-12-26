@@ -5,21 +5,15 @@
 // harness, generates inputs.h for the build, and judges what is printed here,
 // one line a word:
 //
-//   <address> <first read> <second read> <bits an input sets>
+//   <address> <first read> <second read> <bits an input sets at edge 0> ... <at edge 4>
 //
 // The two reads come from two models whose flops start at different random
-// values, the second one reset eighteen times. For the last column every input is
-// driven for the one clock edge at which the read samples it. A register that
-// an event sets on that edge is too late to show in this read, so the column
-// holds only the bits that an input feeds directly.
-//
-// Usage: Vcsr_page [<address>:<edge>]...   the edge, counted from the accepted
-// address, at which a read of that word samples its inputs; 1 when not named.
+// values, the second one reset many times. For the last columns every input is
+// driven for one clock edge of the read, counted from the accepted address.
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <map>
 #include <random>
 
 #include "../../common/verilator_harness.hpp"
@@ -33,10 +27,11 @@ constexpr uint32_t MAP_BYTES = 0x1000;
 constexpr int RESET_CLOCKS = 8;
 // After a reset the block writes the 512 defaults into its store, a clock each.
 constexpr int STORE_FILL_CLOCKS = 600;
-// RST_EPOCH counts the resets: 0x12 differs from the first model's 0x01 in both digits.
-constexpr int MANY_RESETS = 18;
+// RST_EPOCH counts the resets: 0xFE differs from the first model's 0x01 in every bit.
+constexpr int MANY_RESETS = 0xFE;
 constexpr int READ_LIMIT = 1000;
 constexpr int PULSES = 16;
+constexpr int EDGES = 5;
 constexpr int NO_PULSE = -1;
 
 class Bench {
@@ -57,15 +52,15 @@ class Bench {
         dut().s_axi_arvalid = 1;
         dut().eval();
         wait_for(dut().s_axi_arready, address);
-        for (int edge = 0; edge == 0 || !dut().s_axi_rvalid; edge++) {
-            if (edge == pulse) {
+        for (edges_ = 0; edges_ == 0 || !dut().s_axi_rvalid; edges_++) {
+            if (edges_ == pulse) {
                 drive_inputs(dut(), [&] { return all_ones ? ~uint64_t{0} : values_(); });
             }
             tick();
             idle_inputs();
             dut().s_axi_arvalid = 0;
             dut().eval();
-            limit(edge, address);
+            limit(edges_, address);
         }
         const uint32_t word = dut().s_axi_rdata;
         dut().s_axi_rready = 1;
@@ -75,11 +70,14 @@ class Bench {
         return word;
     }
 
-    // The bits of a word that change with the inputs at the edge it samples them.
+    // The bits of a word that change with the inputs at one edge of its read.
     uint32_t set_by_inputs(uint32_t address, int edge) {
         uint32_t moved = 0;
         for (int n = 0; n < PULSES; n++) {
             const uint32_t before = read(address);
+            if (edge >= edges_) {
+                break;  // the read is over before this edge
+            }
             moved |= before ^ read(address, edge, n == 0);
         }
         return moved;
@@ -140,28 +138,21 @@ class Bench {
 
     milan::tb::Model<Vmilan_csr> model_;
     std::mt19937_64 values_;
+    int edges_ = 0;  // the clock edges that the last read took
 };
 
 }  // namespace
 
-int main(int argc, char** argv) {
-    std::map<uint32_t, int> edges;
-    for (int n = 1; n < argc; n++) {
-        unsigned address = 0;
-        int edge = 0;
-        if (std::sscanf(argv[n], "%x:%d", &address, &edge) != 2) {
-            std::fprintf(stderr, "not <address>:<edge>: %s\n", argv[n]);
-            return 2;
-        }
-        edges[address] = edge;
-    }
+int main() {
     Bench first(1, 1);
     Bench second(2, MANY_RESETS);
     Bench pulsed(3, 1);
     for (uint32_t address = 0; address < MAP_BYTES; address += 4) {
-        const int edge = edges.count(address) != 0 ? edges[address] : 1;
-        std::printf("%03x %08x %08x %08x\n", address, first.read(address), second.read(address),
-                    pulsed.set_by_inputs(address, edge));
+        std::printf("%03x %08x %08x", address, first.read(address), second.read(address));
+        for (int edge = 0; edge < EDGES; edge++) {
+            std::printf(" %08x", pulsed.set_by_inputs(address, edge));
+        }
+        std::printf("\n");
     }
     return 0;
 }

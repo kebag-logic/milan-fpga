@@ -208,6 +208,16 @@ def child_controls(entry: Entry) -> list[Control]:
         (root / CSR_INCLUDE_DIR / "KL_planted_alone.sv").write_text("module KL_planted_alone;\nendmodule\n",
                                                                     encoding="utf-8")
 
+    def edited_include(root: Path) -> None:
+        """Move a constant into a new include beside the block, regenerate, then change its value."""
+        constant, include = "  localparam [5:0] PP_NVM_W_ACK_C  = 6'd4;", root / CSR_INCLUDE_DIR / "planted.svh"
+        swap(root, RTL, constant, '  `include "planted.svh"\n')
+        include.write_text(f"{constant}\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            if entry(["--write"], root=root) != 0:
+                raise AssertionError("the tree with a new include does not regenerate")
+        include.write_text(constant.replace("6'd4", "6'd1") + "\n", encoding="utf-8")
+
     def example_of_the_page(root: Path) -> None:
         """Plant the child and the instance that DOC_GENERATION.md shows."""
         page = (ROOT / "docs/DOC_GENERATION.md").read_text(encoding="utf-8")
@@ -226,6 +236,7 @@ def child_controls(entry: Entry) -> list[Control]:
         ("generate block opened on a line of its own", under_a_condition("  if (0)\n  begin : g_off\n", "  end\n"), 2,
          LAYOUT),
         ("instance under a condition without a block", under_a_condition("  if (1)\n", ""), 2, LAYOUT),
+        ("edit of an include beside the block", edited_include, 1, DIGEST_ONLY),
         ("module that nothing instantiates", without_an_instance, 2, "has no instance of"),
         ("snapshot walker moved to a child", lambda r: cut(r, SNAPSHOT), 1, DIGEST_ONLY),
         ("both moved", lambda r: (cut(r, SNAPSHOT), cut(r, SHADOW)), 1, DIGEST_ONLY),

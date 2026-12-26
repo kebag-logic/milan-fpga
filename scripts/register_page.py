@@ -573,9 +573,10 @@ def reading(model: Model) -> list[str]:
     for para in page.get("intro", []):
         out += [para, ""]
     open_digits = sum("X" in reg.reset for reg in model.registers)
-    out += [f"`{JUDGE}` proves every reset digit and read table here. "
+    out += [f"`{JUDGE}` checks reset values and read tables against the compiled block. "
             f"{open_digits} of {len(model.registers)} registers have an X digit.", "",
-            "Names and access types rest on the RTL reader alone. So do side effects and descriptions.", ""]
+            "It checks no write, side effect, name or access type. "
+            "Descriptions are written by hand and not checked.", ""]
     out += mechanism_blocks(model, "reading")
     out += notes_block(page.get("notes", []), "###", model.soc)
     return out + record_link(page, "Design record")

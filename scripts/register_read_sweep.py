@@ -12,8 +12,8 @@ sweep reads each clause as the page prints it.
 What it does:
 
   * elaborates `hdl/common/csr/milan_csr.sv` alone with Verilator, at the
-    parameters the page's "Build parameters" table prints, and at the same
-    parameters with two listeners and two talkers;
+    parameters the page's "Build parameters" table prints, and once more in
+    the split control placement with two listeners and two talkers;
   * drives the selection, the ACMP and SRP table answers, a running snapshot,
     the counter kinds and the channel-map readback through the block's own
     ports and registers, and reads every word that has a read table. The SRP
@@ -63,16 +63,18 @@ CSR_INCLUDE = "hdl/common/csr"
 #: The shape headers each build includes; the window decode reads none of them.
 SHAPE_INCLUDE = {"ship": "configs/generated/endstation_ax7101_1x1_tdm8",
                  "2x2": "configs/generated/endstation_arty_4x4"}
-#: The 2x2 build: two streams each way. SRP_LSN0_ROW_C at N_STREAMS 2 with
+#: What each build changes in the page's parameters. The 2x2 build has two streams
+#: each way, in the split control placement. SRP_LSN0_ROW_C at N_STREAMS 2 with
 #: the CRF source is 2 + 3 - 1 (hdl/milan/milan_datapath.sv, SRP_LSN0_ROW_C).
-WIDE = {"N_LISTENERS_P": 2, "N_TALKERS_P": 2, "SRP_LSN0_ROW_P": 4}
+SHAPES = {"ship": {}, "2x2": {"N_LISTENERS_P": 2, "N_TALKERS_P": 2, "SRP_LSN0_ROW_P": 4, "CTRL_SPLIT_P": 1}}
 #: Selections swept: both directions, indices in and out of range on either build.
 INDICES = (0, 1, 2, 3, 15)
 #: Distinct constants driven on the read-data inputs, by the name a value cell prints.
-DRIVEN = {"i_lctx_rd_data": 0x11111111, "i_tctx_rd_data": 0x22222222, "i_lwsrp_status": 0x33333333,
-          "i_srp_ctx_rd_stat": 0x4444, "i_srp_ctx_rd_sid": 0x5555555566666666,
-          "aaf_ctrl": 0x00000001, "aaf_dmlo": 0x12345678, "aaf_dmhi": 0x0000ABCD,
-          "i_chmap_rd_data": 0x2ABC, "render": 0x70000000, "shadow": 0x5A000000}
+#: No digit repeats within a 32-bit word, so two parts of a word that change places show.
+DRIVEN = {"i_lctx_rd_data": 0x12345678, "i_tctx_rd_data": 0x9ABCDEF0, "i_lwsrp_status": 0x2468ACE1,
+          "i_srp_ctx_rd_stat": 0x5A3C, "i_srp_ctx_rd_sid": 0x13579BDF80C4E2A6,
+          "aaf_ctrl": 0x00000001, "aaf_dmlo": 0x76543210, "aaf_dmhi": 0x0000ABCD,
+          "i_chmap_rd_data": 0x2ABC, "ctx": 0xF1E2D3C4, "render": 0x7C94E350, "shadow": 0x5A1C3E70}
 
 State = dict[str, int]
 #: The state columns of a harness log line, as numbers.
@@ -181,6 +183,11 @@ def field(word: int, lo: int, width: int) -> int:
     return word >> lo & ((1 << width) - 1)
 
 
+def driven(name: str, index: int) -> int:
+    """Word `index` of a driven array: the constant with each digit changed alike, so none repeats in it."""
+    return DRIVEN[name] ^ 0x11111111 * (index % 16)
+
+
 def fields_above(reg: str, s: State, k: dict[str, int]) -> int:
     """What a register's field table names, from what the harness drove."""
     ctx = s["ctx"]
@@ -191,9 +198,9 @@ def fields_above(reg: str, s: State, k: dict[str, int]) -> int:
     if reg == "STRMW_BIND":
         return field(ctx, k["ACMP_CTX_FLAGS_LO_C"], 16) << 16 | field(ctx, k["ACMP_CTX_TUID_LO_C"], 16)
     if reg in ("STRMW_STATE", "STRMW_PDUS", "STRMW_CNTn"):
-        return DRIVEN["shadow"] + s["word"]
+        return driven("shadow", s["word"])
     if reg == "RENDER_STAT":
-        return DRIVEN["render"] + s["idx"]
+        return driven("render", s["idx"])
     if reg == "CHMAP_LOOP":
         side, addr, data = s["cmside"], s["cmaddr"], s["cmdata"]
         fed, mapped = data >> 14 & 1, data >> 13 & 1
@@ -235,6 +242,8 @@ HARNESS = r'''#include "Vmilan_csr.h"
 #include <cstdio>
 #include <cstdlib>
 static Vmilan_csr* t;
+// Word `index` of a driven array, as driven() in the script.
+static uint32_t word_of(uint32_t base, int index) { return base ^ 0x11111111u * (index % 16); }
 template <class T> static void setv(T& v, int on) { v = on; }
 template <std::size_t N> static void setv(VlWide<N>& v, int on) { for (std::size_t i = 0; i < N; i++) v[i] = on; }
 static void put32(CData& v, int, uint32_t x) { v = x; }
@@ -306,11 +315,11 @@ int main(int argc, char** argv) {
   Verilated::commandArgs(argc, argv); t = new Vmilan_csr; auto* r = t->rootp;
   t->s_axi_awvalid = 0; t->s_axi_wvalid = 0; t->s_axi_arvalid = 0; t->s_axi_bready = 1; t->s_axi_rready = 0;
 @INIT@
-  for (int i = 0; i < (int)(sizeof(t->i_acmp_tbl_ctx) / 4); i++) t->i_acmp_tbl_ctx[i] = 0xA5000000u + 0x01010101u * i;
+  for (int i = 0; i < (int)(sizeof(t->i_acmp_tbl_ctx) / 4); i++) t->i_acmp_tbl_ctx[i] = word_of(@ctx@u, i);
   printf("ctxwords %d\n", (int)(sizeof(t->i_acmp_tbl_ctx) / 4));
   t->i_lctx_rd_data = @i_lctx_rd_data@u; t->i_tctx_rd_data = @i_tctx_rd_data@u; t->i_lwsrp_status = @i_lwsrp_status@u;
   t->i_srp_ctx_rd_stat = @i_srp_ctx_rd_stat@u; t->i_srp_ctx_rd_sid = @i_srp_ctx_rd_sid@ULL;
-  for (int s = 0; s < @N_LISTENERS_P@; s++) put32(t->i_render_status, s, @render@u + s);
+  for (int s = 0; s < @N_LISTENERS_P@; s++) put32(t->i_render_status, s, word_of(@render@u, s));
   t->i_chmap_rd_data = @i_chmap_rd_data@u;
   t->aresetn = 0; ticks(8); t->aresetn = 1; ticks(530);
   wr(0x654, @aaf_ctrl@u); wr(0x658, @aaf_dmlo@u); wr(0x65C, @aaf_dmhi@u);
@@ -385,7 +394,7 @@ int main(int argc, char** argv) {
       r->milan_csr__DOT__snap_kind_r[1 + n] = k; kinds[n] = '0' + k;
     }
     kinds[10] = 0;
-    for (int w = 0; w < 12; w++) r->milan_csr__DOT__snap_shadow_r[w] = @shadow@u + w;
+    for (int w = 0; w < 12; w++) r->milan_csr__DOT__snap_shadow_r[w] = word_of(@shadow@u, w);
     t->eval();
     uint32_t busy = rd(0x804) & 1;
     for (uint32_t a : WORDS) {
@@ -443,17 +452,17 @@ def harness(text: str, words: list[int], params: dict[str, int], k: dict[str, in
     return code
 
 
-def build_and_run(shape: str, params: dict[str, int], code: str, work: Path) -> list[str]:
-    """Build one shape with Verilator and return its log lines."""
+def build_and_run(root: Path, shape: str, params: dict[str, int], code: str, work: Path) -> list[str]:
+    """Build one shape of the block in `root` with Verilator and return its log lines."""
     obj = work / shape
     obj.mkdir(parents=True, exist_ok=True)
     (obj / "sweep.cpp").write_text(code, encoding="utf-8")
     cmd = [os.environ.get("VERILATOR", "verilator"), "--cc", "--exe", "--build",
            "-j", os.environ.get("VERILATOR_JOBS", "2"), "-O2", "-Wno-fatal", "-Wno-lint", "-Wno-style",
-           "--public-flat-rw", "--top-module", "milan_csr", f"+incdir+{ROOT / CSR_INCLUDE}",
-           f"+incdir+{ROOT / SHAPE_INCLUDE[shape]}", "--Mdir", str(obj / "obj"), "-o", "Vsweep",
-           "-y", str(ROOT / CSR_INCLUDE), *[f"-G{name}={value}" for name, value in params.items()],
-           str(ROOT / RTL), str(obj / "sweep.cpp")]
+           "--public-flat-rw", "--top-module", "milan_csr", f"+incdir+{root / CSR_INCLUDE}",
+           f"+incdir+{root / SHAPE_INCLUDE[shape]}", "--Mdir", str(obj / "obj"), "-o", "Vsweep",
+           "-y", str(root / CSR_INCLUDE), *[f"-G{name}={value}" for name, value in params.items()],
+           str(root / RTL), str(obj / "sweep.cpp")]
     built = subprocess.run(cmd, capture_output=True, text=True, check=False)
     (obj / "build.log").write_text(built.stdout + built.stderr, encoding="utf-8")
     if built.returncode:
@@ -466,13 +475,15 @@ def build_and_run(shape: str, params: dict[str, int], code: str, work: Path) -> 
 
 
 # --------------------------------------------------------------- the compare --
-def compare(shape: str, lines: list[str], tables: dict, params: dict[str, int], k: dict[str, int]) -> int:
-    """Check every read in one log against the page; print per-table counts."""
+def compare(shape: str, lines: list[str], tables: dict, params: dict[str, int],
+            k: dict[str, int]) -> tuple[list[str], list[str]]:
+    """Check every read in one log against the page: the disagreements, and the counts per table."""
     ctxwords = int(lines[0].split()[1])
-    ctx = sum((0xA5000000 + 0x01010101 * i) % (1 << 32) << (32 * i) for i in range(ctxwords))
+    ctx = sum(driven("ctx", i) << (32 * i) for i in range(ctxwords))
     keys = lines[1].split()
     reads: dict[str, int] = {}
     wrong: dict[str, int] = {}
+    disagreements, counts = [], [f"{shape}: table, reads, disagreements"]
     hits: dict[tuple[str, str], int] = {}
     for line in lines[2:]:
         got = dict(zip(keys, line.split()))
@@ -501,19 +512,26 @@ def compare(shape: str, lines: list[str], tables: dict, params: dict[str, int], 
         if note:
             wrong[reg] = wrong.get(reg, 0) + 1
             state = " ".join(f"{name}={got[name]}" for name in LOGGED[:-3])
-            print(f"DISAGREE {shape} {reg} 0x{addr:03X} {state} read 0x{value:08X}: {note}")
+            disagreements.append(f"DISAGREE {shape} {reg}: 0x{addr:03X} {state} read 0x{value:08X}: {note}")
     seen = {reg for reg, _ in tables.values()}
     for reg in sorted(seen - set(reads)):
         raise Refusal(f"{shape}: the read table of {reg} was not swept")
-    print(f"{shape}: table, reads, disagreements")
     for reg in sorted(seen, key=lambda r: min(a for a, t in tables.items() if t[0] == r)):
-        print(f"  {reg} {reads[reg]} {wrong.get(reg, 0)}")
+        counts.append(f"  {reg} {reads[reg]} {wrong.get(reg, 0)}")
         rows = next(t[1] for t in tables.values() if t[0] == reg)
-        for when, cell in rows:
-            print(f"    hits={hits.get((reg, when), 0):5d} | {when} | {cell}")
-    total = sum(wrong.values())
-    print(f"{shape}: {len(seen)} tables, {sum(reads.values())} reads, {total} disagreements")
-    return total
+        counts += [f"    hits={hits.get((reg, when), 0):5d} | {when} | {cell}" for when, cell in rows]
+    counts.append(f"{shape}: {len(seen)} tables, {sum(reads.values())} reads, {len(disagreements)} disagreements")
+    return disagreements, counts
+
+
+def sweep(root: Path, page: list[str], shape: str, work: Path) -> tuple[int, list[str], list[str]]:
+    """Read every read table of `page` in one shape of the block in `root`:
+    the number of reads, the disagreements, and the counts per table."""
+    tables, text = read_tables(page), (root / RTL).read_text(encoding="utf-8")
+    params, k = build_parameters(page) | SHAPES[shape], rtl_constants(text)
+    words = sorted(address for address in tables if address != 0x914)
+    lines = build_and_run(root, shape, params, harness(text, words, params, k), work)
+    return len(lines) - 2, *compare(shape, lines, tables, params, k)
 
 
 def main() -> int:
@@ -524,18 +542,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         page = Path(args.page).read_text(encoding="utf-8").splitlines()
-        tables = read_tables(page)
-        text = (ROOT / RTL).read_text(encoding="utf-8")
-        k = rtl_constants(text)
-        ship = build_parameters(page)
-        words = sorted(a for a in tables if a != 0x914)
         with tempfile.TemporaryDirectory() as scratch:
-            work = Path(args.work or scratch)
             total = reads = 0
-            for shape, params in (("ship", ship), ("2x2", {**ship, **WIDE})):
-                lines = build_and_run(shape, params, harness(text, words, params, k), work)
-                reads += len(lines) - 2
-                total += compare(shape, lines, tables, params, k)
+            for shape in SHAPES:
+                read, disagreements, counts = sweep(ROOT, page, shape, Path(args.work or scratch))
+                print("\n".join([*disagreements, *counts]))
+                reads += read
+                total += len(disagreements)
     except Refusal as refusal:
         print(f"register_read_sweep: REFUSED: {refusal}")
         return 2
