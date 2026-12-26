@@ -34,7 +34,8 @@ new wording or a new table cannot pass unswept. The counter kinds and the
 latched snapshot words are deposited, the one state the harness sets inside
 the block; the clause that reads them names the recorded kind.
 
-Not a gate: it needs Verilator and a C++ compiler.
+The bench tb/verilator/csr_page runs it, beside the sweep of the reset values.
+VERILATOR and VERILATOR_JOBS select the tool and its build jobs.
 
 Usage:
     python3 scripts/register_read_sweep.py
@@ -47,6 +48,7 @@ build.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -446,10 +448,11 @@ def build_and_run(shape: str, params: dict[str, int], code: str, work: Path) -> 
     obj = work / shape
     obj.mkdir(parents=True, exist_ok=True)
     (obj / "sweep.cpp").write_text(code, encoding="utf-8")
-    cmd = ["verilator", "--cc", "--exe", "--build", "-j", "8", "-O2", "-Wno-fatal", "-Wno-lint", "-Wno-style",
+    cmd = [os.environ.get("VERILATOR", "verilator"), "--cc", "--exe", "--build",
+           "-j", os.environ.get("VERILATOR_JOBS", "2"), "-O2", "-Wno-fatal", "-Wno-lint", "-Wno-style",
            "--public-flat-rw", "--top-module", "milan_csr", f"+incdir+{ROOT / CSR_INCLUDE}",
            f"+incdir+{ROOT / SHAPE_INCLUDE[shape]}", "--Mdir", str(obj / "obj"), "-o", "Vsweep",
-           *[f"-G{name}={value}" for name, value in params.items()],
+           "-y", str(ROOT / CSR_INCLUDE), *[f"-G{name}={value}" for name, value in params.items()],
            str(ROOT / RTL), str(obj / "sweep.cpp")]
     built = subprocess.run(cmd, capture_output=True, text=True, check=False)
     (obj / "build.log").write_text(built.stdout + built.stderr, encoding="utf-8")
@@ -528,14 +531,15 @@ def main() -> int:
         words = sorted(a for a in tables if a != 0x914)
         with tempfile.TemporaryDirectory() as scratch:
             work = Path(args.work or scratch)
-            total = 0
+            total = reads = 0
             for shape, params in (("ship", ship), ("2x2", {**ship, **WIDE})):
                 lines = build_and_run(shape, params, harness(text, words, params, k), work)
+                reads += len(lines) - 2
                 total += compare(shape, lines, tables, params, k)
     except Refusal as refusal:
         print(f"register_read_sweep: REFUSED: {refusal}")
         return 2
-    print(f"register_read_sweep: {total} disagreement(s)")
+    print(f"== register read tables: checks: {reads}   failures: {total} ==")
     return 1 if total else 0
 
 

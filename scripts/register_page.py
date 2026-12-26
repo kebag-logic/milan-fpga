@@ -30,6 +30,8 @@ MEMORY_MAP_SVG = "docs/diagrams/memory_map.svg"
 RECORD = "docs/design/CSR_REGISTER_NOTES.md"
 SPLIT_MAP = "docs/design/SPLIT_CONTROL_MEMORY.md#1-memory-map"
 GENERATOR = "scripts/gen_register_reference.py"
+#: The bench that holds the page to the compiled block.
+JUDGE = "tb/verilator/csr_page"
 DESCRIPTIONS = "scripts/register_descriptions.json"
 SOC = "scripts/register_map_soc.json"
 
@@ -570,6 +572,10 @@ def reading(model: Model) -> list[str]:
     out = ["## Reading this page", ""]
     for para in page.get("intro", []):
         out += [para, ""]
+    open_digits = sum("X" in reg.reset for reg in model.registers)
+    out += [f"`{JUDGE}` proves every reset digit and read table here. "
+            f"{open_digits} of {len(model.registers)} registers have an X digit.", "",
+            "Names and access types rest on the RTL reader alone. So do side effects and descriptions.", ""]
     out += mechanism_blocks(model, "reading")
     out += notes_block(page.get("notes", []), "###", model.soc)
     return out + record_link(page, "Design record")

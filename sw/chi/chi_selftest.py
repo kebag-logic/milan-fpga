@@ -543,7 +543,7 @@ def _version_tree(root: Path) -> None:
     folders = (rtl.CSR_INCLUDE_DIR, rtl.SHAPE_INCLUDE_DIR.format(shape=shape))
     headers = [path.relative_to(REPO).as_posix() for folder in folders
                for path in (REPO / folder / "gen").glob("*.svh")]
-    for rel in (*rtl.csr_source(REPO)[1], rtl.DATAPATH, rtl.ETH_PKG, csr_rtl.SOC_RECORD, *headers):
+    for rel in (*rtl.csr_files(REPO), rtl.DATAPATH, rtl.ETH_PKG, csr_rtl.SOC_RECORD, *headers):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / rel, root / rel)
 

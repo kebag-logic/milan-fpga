@@ -100,6 +100,10 @@ The AEM descriptor tree has no CSR here. The processor fetches it from main memo
 
 Queue 4 is the highest priority, queue 0 the lowest.
 
+`tb/verilator/csr_page` proves every reset digit and read table here. 79 of 203 registers have an X digit.
+
+Names and access types rest on the RTL reader alone. So do side effects and descriptions.
+
 ### How a read is served
 
 A read takes one of three paths. The address decides which.

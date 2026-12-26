@@ -172,6 +172,13 @@ It writes [`REGISTER_MAP.md`](reference/REGISTER_MAP.md) and its diagrams.
 - Its body takes the instance's place.
 - The digest file has one line per source.
 
+A text can be misread. So the compiled block judges the page.
+
+| What the page says | Who vouches for it |
+|---|---|
+| Reset digits, X digits, read tables | [`csr_page`](../tb/verilator/csr_page/README.md), a simulation |
+| Names, access types, side effects, descriptions | The reader and its self-test |
+
 **How to modify.**
 
 Add the module's file and its instance.
@@ -214,6 +221,7 @@ endmodule
 - Type a parameter `int` or `logic [N:0]`.
 - Give each port and parameter its net's name.
 - Give it its net's width too.
+- The simulation does not build with another width.
 - Declare signals as `logic` or `wire [N:0]`.
 - Write each reset as `if (!aresetn)`.
 - Give other names that `milan_csr.sv` does not use.
@@ -222,6 +230,7 @@ endmodule
 - Decode the register bus in no new place.
 
 Any other line is refused with its number.
+So is a file in that folder without an instance.
 
 **Impact and check.**
 
@@ -234,6 +243,12 @@ python3 scripts/gen_register_reference.py --selftest
 ```
 
 It rehearses such moves and plants defects.
+
+```sh
+make -C tb/verilator/csr_page
+```
+
+It compares the page with the compiled block.
 
 ## Drawio diagrams
 
