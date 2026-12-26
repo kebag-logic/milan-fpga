@@ -2912,16 +2912,17 @@ keeps that one offset across the event.
 
 **Start phase.** The binary's optional second argument, `GMSTEP_FEED_DELAY`
 through `make`, idles that many fabric cycles before the peer's media feed
-starts. One media tick is 41.67 cycles at 2 MHz, so delays 0 to 41 cover every
-accept phase. At head `471892a9`, both round-2 reviews measured 103 checks
-and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
+starts. One media tick is 41.67 cycles at 2 MHz, and its divider's pattern
+repeats after 125 cycles (three ticks). Delays 0 to 41 start the feed at 42
+different phases of that pattern, not at every one. At head `471892a9`, both
+round-2 reviews measured 103 checks and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
 [R367-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861301512)).
 
 **The peer's streams are tagged.** Its AAF and CRF PDUs carry a VLAN tag, PCP 3
-and VID 2, as class A streams do on the wire. The processor's receive tap keeps
-the untagged 0x22F0 frames alone, so its FIFO holds the AECP commands and no
-stream PDU. Each command is sent once, and one that is not answered fails its
-checks (#1163).
+and VID 2, as class A streams do on the wire. Of the frames this peer sends, the
+processor's receive tap keeps only the untagged AECP commands, so its FIFO holds
+no stream PDU. Each command is sent once, and one that is not answered fails a
+check that names its opcode and sequence (#1163).
 
 **It runs in the default sweep, with its negative controls, in its own suite.**
 `run` here no longer runs it: the #621 phase made it this suite's costliest leg.
@@ -2955,15 +2956,17 @@ Each control must fail its named check:
 | a PHC step suppresses a coincident CRF restart | datapath | coincident: a PHC step does not suppress the CRF restart | `gmstep-mutants` |
 | the detector exempts this station's own boot identity | datapath | boot grandmaster: the detector pulsed once, at this station's own identity -> GM A | `gmstep-mutants` |
 | the processor's answers never reach the wire | datapath | media: SET_CLOCK_SOURCE to the CRF answers SUCCESS | `gmstep-mutants` |
+| the answers to one pair of GET_COUNTERS are lost, sequences 0x7402 and 0x7406 | datapath | AECP command 0x0029, sequence 0x7402, is answered | `gmstep-mutants` |
 
 Each control costs one datapath elaboration.
 The sweep carries five controls named by the two acceptances.
 
-The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-two controls.
-Each runs on the whole leg, the #621 phase included.
+The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-three controls, each at feed delay 0.
+Eighteen run the whole gmstep leg, the #621 phase included.
+Five run the option-off leg, which has no such phase.
 The `CONTROLS` list in [`gmstep_mutants.py`](../milan_dp_gm_steps/gmstep_mutants.py) defines that inventory.
 
-It includes the nineteen tabulated above, plus three #545 controls.
+It includes the twenty tabulated above, plus three #545 controls.
 The additions cover the policy level and applied-rate tail.
 
 See the [explicit-campaign rule](../../../docs/testing/TESTING.md#1-verilator-rtl-harnesses---tbverilator-the-live-regression).

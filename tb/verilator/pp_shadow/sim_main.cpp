@@ -4521,6 +4521,13 @@ class PpShadowHarness {
         0xFFFFFFFFu, 0x5599AA66u, 0x04000000u, 0x0C400080u,
         0x00000000u, 0x0C000180u, 0x000000F0u, 0x04000000u};
 
+    //! REBOOT `seq`'s answer: an AEM_RESPONSE with command_type REBOOT and
+    //! u = 0, so neither the command nor the notification
+    bool is_reboot_answer(const TxFrame& t, uint16_t seq) {
+        return classify(t) == FR_AECP && t.bytes.size() >= 38 && (t.bytes[15] & 0x0F) == 1
+            && get_be(t.bytes, 34, 2) == seq && get_be(t.bytes, 36, 2) == 0x002A;
+    }
+
     //! The processor raises its request once the response has left it, and the
     //! control frame FIFO and the gasket's gap (#1115) can still hold the
     //! response then: it is waited for at the port until the PHY hold.
@@ -4535,12 +4542,9 @@ class PpShadowHarness {
         for (int i = 0; i < 400 && !rb.hold_seen; ++i) {
             run_idle(64);
             for (size_t k = at; k < tx_frames.size(); ++k)
-                if (classify(tx_frames[k]) == FR_AECP && tx_frames[k].bytes.size() >= 38
-                    && get_be(tx_frames[k].bytes, 34, 2) == seq)
-                    return tx_frames[k].bytes;
+                if (is_reboot_answer(tx_frames[k], seq)) return tx_frames[k].bytes;
         }
-        const int k = last_aecp(at);
-        return k >= 0 ? tx_frames[k].bytes : std::vector<uint8_t>{};
+        return {};
     }
 
     //! REBOOT `seq`'s answer at the port, among the frames from `at` on: it
@@ -4549,13 +4553,9 @@ class PpShadowHarness {
         unsigned answers = 0;
         uint64_t end = 0;
         for (size_t k = at; k < tx_frames.size(); ++k) {
-            const TxFrame& t = tx_frames[k];
-            //! command_type REBOOT with u = 0: not the notification
-            if (classify(t) != FR_AECP || t.bytes.size() < 38 || get_be(t.bytes, 34, 2) != seq
-                || get_be(t.bytes, 36, 2) != 0x002A)
-                continue;
+            if (!is_reboot_answer(tx_frames[k], seq)) continue;
             ++answers;
-            end = t.end_cycle;
+            end = tx_frames[k].end_cycle;
         }
         char w[160];
         snprintf(w, sizeof w, "RB %s: the REBOOT is answered exactly once at the port", tag);
@@ -4581,12 +4581,11 @@ class PpShadowHarness {
             TxFrame t;
             t.bytes = w.bytes;
             const FrClass c = classify(t);
-            //! command_type REBOOT, u = 0 on the response, 1 on the notification
-            if (c == FR_AECP && t.bytes.size() >= 38 && (get_be(t.bytes, 36, 2) & 0x7FFF) == 0x002A) {
-                const bool u = (t.bytes[36] & 0x80) != 0;
-                if (!u && get_be(t.bytes, 34, 2) == seq && r.resp_end == 0) r.resp_end = w.end;
-                if (u && memcmp(t.bytes.data(), C2_MAC, 6) == 0 && r.ntf_end == 0) r.ntf_end = w.end;
-            }
+            if (is_reboot_answer(t, seq) && r.resp_end == 0) r.resp_end = w.end;
+            //! command_type REBOOT with u = 1: the notification
+            if (c == FR_AECP && t.bytes.size() >= 38 && get_be(t.bytes, 36, 2) == 0x802A
+                && memcmp(t.bytes.data(), C2_MAC, 6) == 0 && r.ntf_end == 0)
+                r.ntf_end = w.end;
             if (c == FR_ADP && (t.bytes[15] & 0x0F) == 1) {
                 ++r.deps;
                 if (r.dep_end == 0) r.dep_end = w.end;
@@ -4723,7 +4722,6 @@ class PpShadowHarness {
         ck("RB REBOOT of ENTITY 1 is answered NO_SUCH_DESCRIPTOR",
            refused.size() >= 38 ? (refused[16] >> 3) & 31u : 255u, 2u);
         run_idle(50 * PP_MS_CYCLES);
-        grade_reboot_answered_once("refused", refused_at, 0x0B01, false);
         ck("RB ...and raises no request", rb.req_seen, 0u);
         ck("RB ...and holds no PHY", rb.hold_seen, 0u);
         ck("RB ...and sends no IPROG word", static_cast<uint32_t>(rb.words.size()), 0u);
@@ -4746,13 +4744,15 @@ class PpShadowHarness {
         const uint64_t limit = (2 * (RB_HOLD_MS + 1) + RB_EGRESS_MS + 100) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && rb.words.size() < 16; c += 64) run_idle(64);
 
+        //! the refused REBOOT's count ends here too: a second answer to it
+        //! can come during the accepted one
+        grade_reboot_answered_once("refused", refused_at, 0x0B01, false);
         grade_reboot_answered_once("advertising", at, 0x0B02, true);
         uint64_t resp_end = 0;
         uint64_t dep_end = 0;
         for (size_t k = at; k < tx_frames.size(); ++k) {
             const TxFrame& t = tx_frames[k];
-            if (classify(t) == FR_AECP && t.bytes.size() >= 38 && get_be(t.bytes, 34, 2) == 0x0B02)
-                resp_end = t.end_cycle;
+            if (is_reboot_answer(t, 0x0B02)) resp_end = t.end_cycle;
             if (classify(t) == FR_ADP && (t.bytes[15] & 0x0F) == 1 && dep_end == 0)
                 dep_end = t.end_cycle;
         }

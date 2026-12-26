@@ -67,9 +67,10 @@
 // last PDU to the end of the graded window.
 //
 // The peer's AAF and CRF PDUs carry a VLAN tag, as class A streams do on the
-// wire. The processor's receive tap (KL_pp_shadow) keeps the untagged 0x22F0
-// frames alone, so its FIFO holds the AECP commands and no stream PDU. Each
-// command is sent once; one that is not answered fails its checks.
+// wire. Of the frames this peer sends, the processor's receive tap
+// (KL_pp_shadow) keeps only the untagged AECP commands, so its FIFO holds no
+// stream PDU. Each command is sent once; one that is not answered fails a
+// check that names it.
 //
 // Issue #621: after the GM change a further phase steps the grandmaster by
 // +10 ms and -10 ms under CRF and then INTERNAL selection, and grades
@@ -844,7 +845,8 @@ uint32_t GmStepHarness::read(uint16_t addr) {
     throw std::runtime_error("AXI read response timeout");
 }
 
-//! One command, sent once, and its answer.
+//! One command, sent once, and its answer: the solicited response, u = 0. None
+//! fails a check of its own, since a pair of lost counter reads shows no change.
 std::vector<uint8_t> GmStepHarness::aecp_transaction(uint16_t command, uint16_t seq,
                                                      const std::vector<uint8_t>& payload) {
     const size_t first = tx_frames_.size();
@@ -855,10 +857,13 @@ std::vector<uint8_t> GmStepHarness::aecp_transaction(uint16_t command, uint16_t 
             const auto& f = tx_frames_[i];
             if (f.size() > 37 && be(f, 12, 2) == 0x22F0 && f[14] == 0xFB
                     && (f[15] & 0xF) == 1 && be(f, 34, 2) == seq
-                    && (be(f, 36, 2) & 0x7FFF) == command)
+                    && be(f, 36, 2) == command)
                 return f;
         }
     }
+    char name[64];
+    snprintf(name, sizeof name, "AECP command 0x%04X, sequence 0x%04X, is answered", command, seq);
+    check_.that(name, false);
     return {};
 }
 
