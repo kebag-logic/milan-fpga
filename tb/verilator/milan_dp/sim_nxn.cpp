@@ -7684,13 +7684,14 @@ class NxnDatapathHarness {
             w->port_dones.push_back(nm_cycle);
     }
 
-    //! record 0x60's open bit once the drain has risen, so a terminal other
-    //! than the err is seen too. The bit is a register, so a terminal's
+    //! record 0x60's open bit from the drain's rise, so a terminal other
+    //! than the err is seen too, or from the first err if the drain never
+    //! rose. The bit is a register, so a terminal's
     //! close shows on the clock after it: through the map writer's done's
     //! own clock the bit must read open, and the first clock after it that
     //! reads closed is the close
     void maprec_drain_watch_open(MaprecDrainWatch* w) {
-        if (w->drain_rose_at < 0) return;
+        if (w->drain_rose_at < 0 && w->be_errs.empty()) return;
         const bool open = maprec_record_open(0x60);
         if (w->done_at < 0 || w->done_at == nm_cycle) {
             if (!open && w->open_lost_at < 0) w->open_lost_at = nm_cycle;
@@ -7951,6 +7952,9 @@ class NxnDatapathHarness {
         static const char kName[] = "Drain-port";
         MaprecPortRun run;
         uint32_t off = 0;
+        //! a hold or a DEADLINE never seen returns before the watch is armed:
+        //! the arm must not grade the attempts of the one before it
+        maprec_attempts = MaprecAttempts();
         run.framed = maprec_port_window(x, kName, &run.want, &off);
         nmem = x.area_saved;
         maprec_power_cycle("the port abandons its write", false);
