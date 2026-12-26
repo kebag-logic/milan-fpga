@@ -305,7 +305,8 @@ def main() -> int:
     if failures:
         print(f"documentation style: FAIL ({failures} findings)")
         return 1
-    print(f"documentation style: OK ({len(checks)} current documents, {len(READER_PAGES)} of them in the reader's form)")
+    print(f"documentation style: OK ({len(checks)} current documents, "
+          f"{len(READER_PAGES)} of them in the reader's form)")
     return 0
 
 
