@@ -410,6 +410,14 @@ class _CRG(LiteXModule):
                         f"Supported: 24.576e6 (TDM8), 49.152e6 (TDM16), "
                         f"98.304e6 (TDM32), all x 32-bit slots at 48 kHz.")
                 self.cd_audio_tdm = ClockDomain()
+            # The factors above fit a 100 MHz reference and no other rate.
+            audio_hz = audio_src_hz * 23 / 2 / pre_div * mmcm_mult / audio_div
+            if abs(audio_hz - AUDIO_CLK_HZ) / AUDIO_CLK_HZ > 20e-6:
+                raise ValueError(
+                    f"_CRG: the audio clock would be {audio_hz/1e6:.6f} MHz, not "
+                    f"{AUDIO_CLK_HZ/1e6:.3f} MHz, from a reference of "
+                    f"{audio_src_hz/1e6:g} MHz. The factors of the audio PLLs fit "
+                    f"100 MHz only: keep that rate, or give _CRG new factors.")
             pll_audio_fb  = Signal()
             audio_ref_raw = Signal()
             audio_ref     = Signal()

@@ -136,7 +136,7 @@ The audio logic can also take its bit clock from outside, at `tdm_bclk_i`. No bo
 
 | You want to change | Change this | Then run |
 |---|---|---|
-| the rate of `sys` | `sys_clk_hz` in the [configuration](../../configs), and the audio PLL factors in `_CRG` of `milan_soc.py` | a build; it stops if the main PLL cannot reach the rate exactly, but for I2S and TDM8 **not** if the audio rate is wrong |
+| the rate of `sys` | `sys_clk_hz` in the [configuration](../../configs), and the audio PLL factors in `_CRG` of `milan_soc.py` | a build; it stops if the main PLL cannot reach the rate exactly, or if the audio rate is wrong |
 | the rate of `milan` | not possible today: `milan_soc.py` refuses every rate but 50 MHz | |
 | a crossing in `milan_soc.py` | `_axis_dp_cdc` for a stream, `MultiReg` for one level | `test_retained_cdc_storage.py`, which covers only the two MAC FIFOs and the register crossing; the others have no test of their own |
 | a crossing in the logic | use [`cdc_pulse`](../../hdl/common/cdc_pulse.sv), [`cdc_handshake`](../../hdl/common/cdc_handshake.sv) or [`cdc_pair_fifo`](../../hdl/common/cdc_pair_fifo.sv) | `tb/verilator/cdc` and the bench of the module |
@@ -150,7 +150,7 @@ Then read the [CDC census](../diagrams/cdc_census.svg) again. It cannot find a c
 | Change | Also affects |
 |---|---|
 | rate of `milan` | every time that is counted in cycles: network time, stream pacing, the link guard |
-| rate of `sys` | the firmware's timing, the flash read clock, and the audio rate: with `sys` at 80 MHz, TDM8 runs at 38.4 kHz, not 48 kHz |
+| rate of `sys` | the firmware's timing, the flash read clock, and the audio rate: the audio PLL factors fit 100 MHz only |
 | `gtx_clk` on another clock than `axis_clk` | network time: the gPTP logic reads the time directly, without a crossing |
 | a new crossing between `sys` and `milan` | nothing warns you: the timing tool ignores all paths between the two |
 

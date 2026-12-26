@@ -40,6 +40,28 @@ def test_crg_clock_sources() -> None:
     print("[constraints] actual CRG clock sources and optional DDR/audio domains PASS")
 
 
+def test_crg_audio_rate() -> None:
+    """A system clock that gives a wrong audio rate stops the build, whatever the audio bus."""
+    from milan_soc import _CRG
+    from platforms.alinx_ax7101 import Platform
+
+    tdm16_hz, tdm32_hz = 49_152_000, 98_304_000
+    for tdm_hz in (None, tdm16_hz, tdm32_hz):
+        _CRG(Platform(), 100_000_000, milan_clk_freq=50_000_000, audio_tdm_hz=tdm_hz)
+    # Without the audio logic there is no audio clock to get wrong.
+    _CRG(Platform(), 50_000_000)
+    # At 200 MHz the TDM16 serial clock is right and only the audio clock is not.
+    for sys_hz, tdm_hz, audio_mhz in ((80_000_000, None, "19.660591"), (75_000_000, None, "18.431804"),
+                                      (200_000_000, tdm16_hz, "49.151967")):
+        try:
+            _CRG(Platform(), sys_hz, milan_clk_freq=50_000_000, audio_tdm_hz=tdm_hz)
+        except ValueError as exc:
+            assert f"audio clock would be {audio_mhz} MHz" in str(exc), exc
+        else:
+            raise AssertionError(f"sys at {sys_hz} Hz accepted with an audio clock of {audio_mhz} MHz")
+    print("[constraints] CRG refuses each system clock that gives a wrong audio rate PASS")
+
+
 def test_generated_constraints() -> None:
     """Use the real platform and namespace; changing object names changes the hook."""
     from migen import ClockDomain, Module
@@ -352,6 +374,7 @@ if __name__ == "__main__":
     parser.add_argument("--evidence-dir", type=Path)
     args = parser.parse_args()
     test_crg_clock_sources()
+    test_crg_audio_rate()
     test_generated_constraints()
     test_scoped_exceptions()
     test_servo_reset_sync()
