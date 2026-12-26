@@ -10,6 +10,12 @@ It watches the receive stream and never holds it. It stores each frame whole and
 
 The ports and parameters have their texts in the module. This page does not repeat them.
 
+## Contents
+
+- **[How it works](#how-it-works)** -- One frame from the receive stream to the samples of each input, in four steps.
+- **[How to modify](#how-to-modify)** -- What must follow when the parser, the frame size or the rule of acceptance changes.
+- **[Impact and check](#impact-and-check)** -- Who takes the samples, the timestamp and the counts, and the benches to run.
+
 ## How it works
 
 1. **Store.** The frame goes into a store of `FIFO_DEPTH_BYTES`, three cycles behind the stream. At its last beat it is kept only if the monitor has pulsed `pdu_enq_p_i` for it.
