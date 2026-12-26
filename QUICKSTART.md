@@ -310,8 +310,14 @@ python3 -m pip install -r sw/litex/litex_pins.txt   # the pinned LiteX, not mast
 python3 scripts/ci_litex_env.py                     # the VexiiRiscv source LiteX pins
 sw/litex/patches/apply.sh                           # the product patch series
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler, once
+python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml   # the control firmware
 cd sw/litex && ./build.sh ax7101          # or: ./build.sh arty
 ```
+
+The AX7101 ships the split placement, whose control firmware is part of the
+bitstream. So its image is built first, in about a minute and without Vivado.
+Without it `build.sh` refuses and names the command. The Arty needs none.
 
 > Run builds from **any directory except** the litex-repos parent, or
 > `import litex` resolves to the repo root (a namespace package) and

@@ -33,7 +33,7 @@
 #                                      # ship the split placement, whose launch reads
 #                                      # the platform image the builder's argv names
 #                                      # (sw/builder/out/<config>/ctrl_app.elf,
-#                                      # sw/firmware/ctrl/plat/README.md); the
+#                                      # built by platform_image.py); the
 #                                      # all-fabric build stays built and gated here.
 #
 # Discipline encoded here (docs/integration/BUILDING.md):
@@ -506,6 +506,23 @@ expand_jobs() {
     [ ${#JOBS[@]} -le 3 ] || { echo "refusing ${#JOBS[@]} parallel builds (box saturates at 3 x 32 threads); split the call" >&2; exit 2; }
 }
 
+check_platform_images() {
+    # ---- a split launch reads a platform image: is it there? (#1178) ---------------
+    # Asked for every job before the first one starts, because milan_soc.py's
+    # own error would land in a background log under a LAUNCHED line. A dry run
+    # launches nothing, so it previews the refusal, as the shape gate does.
+    for job in "${JOBS[@]}"; do
+        # shellcheck disable=SC2086
+        why=$(python3 "$SOC_DIR/platform_image.py" check ${job#*|} ${EXTRA[*]:-} 2>&1) && continue
+        if [ "$DRY" = 1 ]; then
+            echo "DRY [${job%%|*}] a launch would be REFUSED: $why"
+        else
+            echo "refusing to build '${job%%|*}': $why" >&2
+            exit 2
+        fi
+    done
+}
+
 launch_jobs() {
     # ---- launch ---------------------------------------------------------------------
     first=1
@@ -540,6 +557,7 @@ main() {
     parse_args "$@"
     check_entity_shapes
     expand_jobs
+    check_platform_images
     launch_jobs
 }
 main "$@"

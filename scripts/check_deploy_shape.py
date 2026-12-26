@@ -60,6 +60,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_sweep_shape import (  # noqa: E402  (path set above)
     FLOW_FLAGS, design_flags, design_opts_expected, parse_flags)
+import platform_image_selftest  # noqa: E402  (path set above)
 
 DEPLOY = ROOT / "sw/litex/deploy.sh"
 #: The end-station config deploy.sh is bound to, exactly as
@@ -403,8 +404,10 @@ def main() -> int:
         return 1
     print("deploy shape gate: OK")
     if args.selftest:
-        status = _selftest_agrees()
-        return status or _selftest_plants(DEPLOY.read_text())
+        # The other two launchers' platform image check (#1178) runs here too: deploy.sh
+        # builds in the foreground, so it needs none.
+        return (_selftest_agrees() or _selftest_plants(DEPLOY.read_text())
+                or platform_image_selftest.main())
     return 0
 
 
