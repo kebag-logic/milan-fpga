@@ -146,7 +146,7 @@ struct Core : testing::Test {
                 (type==5?family:channels==((declared>>22)&1023));
         });
         ON_CALL(mock,Send).WillByDefault([this](unsigned i,const uint8_t*p,size_t n,uint32_t c){
-            EXPECT_GE(n,size_t{MBX_TX_LEAST_BYTES})<<"no frame of AECP's is one the mailbox driver refuses";
+            EXPECT_GE(n,size_t{AECP_HEADER_BYTES})<<"AECP's shortest frame, which T_egress counts in its ring (#1121)";
             if(room) { sent.emplace_back(i,Bytes(p,p+n)); completions.push_back(c); } return room;});
         ON_CALL(mock,Now).WillByDefault([this]{
             if(!a.response_owed&&!a.notify)std::memset(a.response,poison,sizeof a.response);

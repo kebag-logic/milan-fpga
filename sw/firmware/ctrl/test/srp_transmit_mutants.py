@@ -3,8 +3,8 @@
 """Planted defects of the SRP adapter's side of THE TRANSMIT (#665, ctrl_loop.h): the MRPDU build, and the
 declarations it sends, out of the poll and into a pass given whole; what owes that pass, a join count's end, a LeaveAll
 with no join timer running, a declaration or an Applicant moved with its own join timer idle, each reported owed; the
-count, restarted by what a build sent; a frame owed ahead of a build; both of an interface's MRPDUs a pass, or
-what its slice holds, resumed with the same frames (THE TIERS, #894).
+count, restarted by what a build sent, and the JoinTime it counts; a frame owed ahead of a build; both of an
+interface's MRPDUs a pass, or what its slice holds, resumed with the same frames (THE TIERS, #894).
 
 srp_mutants.py plants them with the rest of its table: each must fail its named observable, never only a build.
 """
@@ -145,6 +145,11 @@ def defects(kind: Callable[..., T]) -> tuple[T, ...]:
         kind("transmit-hold-beside-a-join-timer", "AJoinTimeOwesAnInterfaceAPass",
              "if (m->join_left[2u * i->index] == 0u || !m->loop->retry_queued) {", "if (m != NULL) {",
              "an interface's passes given whole, a JoinTime"),
+        # the join timer itself: an end sooner commits more than T_egress counts (#1121)
+        kind("transmit-four-in-one-and-a-half-join-times",
+             "OwnLeaveAll.NoParticipantCommitsMoreThanThreeMrpdusInOneAndAHalfJoinTimes",
+             "#define SRP_JOIN_CS CTRL_LOOP_JOIN_CS\n", "#define SRP_JOIN_CS 8u\n",
+             "at most three MRPDUs of a participant within 270 ms", suite="srp_own_leaveall.cpp"),
         # a frame owed comes first
         kind("transmit-aged-beside-an-owed-frame", OWED, "return m->tx_owed != 0u && !m->owed_len",
              "return m->tx_owed != 0u", "no pass goes to the build while a frame is owed"),
