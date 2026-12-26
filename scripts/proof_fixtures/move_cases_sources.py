@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from move_fixture_spec import (BOX, OK_BASE, OK_BASE_FILES, OK_CHILD, OK_HEAD, OK_MAP, REG_CHILD, WIRE, Case,
-                               child, ok_head)
+                               child, ok_head, spare_register)
 
 CASES: list[Case] = []
 
@@ -103,8 +103,9 @@ STUB_CHILD = child("""module c #(
 endmodule
 """)
 CASES.append(Case("stub", "an untouched instance moves into the child one bit wider; the port reads the low four "
-                  "bits, which are equal", {"boxw.sv": BOXW, "p.sv": STUB_BASE},
-                  {"boxw.sv": BOXW, "p.sv": STUB_HEAD, "c.sv": STUB_CHILD}, (0, "PROVEN:"), "u_box  u_c.u_box\n"))
+                  "bits, which are equal, but a move adds no state", {"boxw.sv": BOXW, "p.sv": STUB_BASE},
+                  {"boxw.sv": BOXW, "p.sv": STUB_HEAD, "c.sv": STUB_CHILD},
+                  (2, "state: the head holds 5 bits of registers and memories, the base 4"), "u_box  u_c.u_box\n"))
 
 CASES.append(Case("wrong_instance", "--instance names an untouched instance, not the child's", OK_BASE_FILES,
                   ok_head(), (2, "identity: head: the instances the head adds"), "r  u_box.r\n",
@@ -499,6 +500,19 @@ CASES.append(Case("same_unread", "a comment in a file the row does not read: the
                   (2, "inputs: tb/bench.sv changed, but this row does not read it"),
                   extra={"base/tb/bench.sv": "// a bench\nmodule bench; endmodule\n",
                          "head/tb/bench.sv": "// a bench no top reads\nmodule bench; endmodule\n"}))
+CASES.append(Case("same_state", "a change that keeps the design adds a register nobody reads, hidden from the lint",
+                  OK_BASE_FILES, {"box.sv": BOX, "p.sv": spare_register(OK_BASE)},
+                  (2, "state: the head holds 12 bits of registers and memories, the base 8: a move adds none")))
+STATE_RAM = """module p(input wire clk, input wire [3:0] a, input wire [3:0] b, output wire [3:0] y);
+  logic [3:0] ram [4];
+  always_ff @(posedge clk) ram[b[1:0]] <= a;
+  assign y = ram[b[3:2]];
+endmodule
+"""
+CASES.append(Case("same_state_memory", "a change that keeps the design doubles a memory's words, the new ones unused",
+                  {"p.sv": STATE_RAM},
+                  {"p.sv": STATE_RAM.replace("[4]", "[8]").replace("ram[b", "ram[3'b0 | b")},
+                  (2, "state: the head holds 32 bits of registers and memories, the base 16: a move adds none")))
 CASES.append(Case("same_added_file", "a change that keeps the design adds no file", OK_BASE_FILES,
                   {"box.sv": BOX, "p.sv": OK_BASE, "x.sv": "module x; endmodule\n"}, (2, "may only modify files")))
 

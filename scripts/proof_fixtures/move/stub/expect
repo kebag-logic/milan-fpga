@@ -1,3 +1,3 @@
-# an untouched instance moves into the child one bit wider; the port reads the low four bits, which are equal
-status 0
-says PROVEN:
+# an untouched instance moves into the child one bit wider; the port reads the low four bits, which are equal, but a move adds no state
+status 2
+says state: the head holds 5 bits of registers and memories, the base 4

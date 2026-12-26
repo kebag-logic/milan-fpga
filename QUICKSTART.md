@@ -214,14 +214,15 @@ deliberately broken fixture first).
 **You need `sv2v` on `PATH`** — yosys's Verilog frontend cannot read SystemVerilog
 interfaces and packages. On Arch `sv2v` is **AUR-only, not in the official
 repositories**, so the least painful route on any distribution is the upstream
-prebuilt static binary:
+prebuilt static binary. Take the release that CI pins, because another one
+converts the design in another way:
 
 ```sh
 mkdir -p ~/.local/bin
 curl -fsSL -o /tmp/sv2v.zip \
-  https://github.com/zachjs/sv2v/releases/download/v0.0.13/sv2v-Linux.zip
+  https://github.com/zachjs/sv2v/releases/download/v0.0.12/sv2v-Linux.zip
 unzip -q /tmp/sv2v.zip -d /tmp && install -m0755 /tmp/sv2v-Linux/sv2v ~/.local/bin/sv2v
-sv2v --version                  # -> sv2v v0.0.13   (needs ~/.local/bin on PATH)
+sv2v --version                  # -> sv2v v0.0.12   (needs ~/.local/bin on PATH)
 ```
 
 (Releases: [github.com/zachjs/sv2v/releases](https://github.com/zachjs/sv2v/releases).)

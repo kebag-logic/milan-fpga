@@ -1,56 +1,37 @@
-/*
- * SPDX-FileCopyrightText: 2026 Kebag Logic
- * SPDX-License-Identifier: CERN-OHL-W-2.0
- */
-//---------------------------------------------------------------------------//
-//  File        : KL_chi_core.sv
-//  Project     : Milan FPGA Platform (control host interface, #1096)
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-//  Description : The hand-written half of the control host interface
-//                wrapper: the window a control CPU maps (sw/chi/chi.yaml,
-//                docs/reference/CHI_CONTRACT.md) up to the mailbox's host
-//                port. The generated KL_chi_top instantiates it beside
-//                KL_mbx.
+// KL_chi_core.sv, Milan FPGA Platform (control host interface, #1096)
 //
-//                One bus slave, chosen by BUS_P: the Wishbone adapter
-//                (KL_mbx_wb) or the AXI4-Lite adapter (KL_mbx_axil), built
-//                at the whole window's width; the other is not built and its
-//                inputs are not read. Behind it, one access at a time is
-//                decoded by block on the high address bits:
-//                  CSR    an AXI4-Lite master toward milan_csr (the shell
-//                         keeps the crossing into the datapath's clock)
-//                  MBX    the mailbox's host port, passed through in the
-//                         request's own cycle, so the mailbox sees exactly
-//                         the accesses and the timing it sees without the
-//                         wrapper; through the record mover (KL_mbx_dma)
-//                         when DMA_P, as the soft-core SoC has it today
-//                  MOVER  the record mover's four registers, when MOVER_P;
-//                         without it the mover takes its operands from the
-//                         SoC's own register bank (mover_*_i)
-//                  CHI    KL_chi_regs
-//                Any other address is a hole: it reads 0, ignores a write
-//                and is answered the next cycle. An absent block is a hole.
+// The hand-written half of the control host interface wrapper: the window a control CPU maps (sw/chi/chi.yaml,
+// docs/reference/CHI_CONTRACT.md) up to the mailbox's host port. The generated KL_chi_top instantiates it
+// beside KL_mbx.
 //
-//                Every access is answered with ACK or OKAY (the RESPONSE
-//                rule). A write with a partial byte strobe to the CSR block
-//                or the mover is refused here, changes nothing and is
-//                counted in CHI_BUS_ERR; the mailbox and the CHI block
-//                refuse their own (PARTIAL_WRITE).
+// One bus slave, chosen by BUS_P: the Wishbone adapter (KL_mbx_wb) or the AXI4-Lite adapter (KL_mbx_axil),
+// built at the whole window's width; the other is not built and its inputs are not read. Behind it, one access
+// at a time is decoded by block on the high address bits:
+//   CSR    an AXI4-Lite master toward milan_csr (the shell keeps the crossing into the datapath's
+//          clock)
+//   MBX    the mailbox's host port, passed through in the request's own cycle, so the mailbox sees
+//          exactly the accesses and the timing it sees without the wrapper; through the record mover
+//          (KL_mbx_dma) when DMA_P, as the soft-core SoC has it today
+//   MOVER  the record mover's four registers, when MOVER_P; without it the mover takes its operands
+//          from the SoC's own register bank (mover_*_i)
+//   CHI    KL_chi_regs
+// Any other address is a hole: it reads 0, ignores a write and is answered the next cycle. An absent block is
+// a hole.
 //
-//                The one decision that matters: the core holds no transfer
-//                across a reset. Its CSR master's outputs are registers that
-//                reset low, and a B or R that arrives while no CSR access is
-//                open is accepted and dropped, so a reset with a CSR access
-//                half taken leaves no handshake stuck on either side
-//                (CHI-W08). BREADY and RREADY are always high.
-//                That holds only if the CSR target, and any crossing in front
-//                of it, reset with the core: an answer the target still owes
-//                from before a reset of the core alone arrives once the next
-//                access is open and is taken for that access's answer, which
-//                the core cannot tell apart. So the shell resets them
-//                together, as the soft-core SoC does (MAILBOX_SPLIT.md, the
-//                soft-core SoC's control host interface).
-//---------------------------------------------------------------------------//
+// Every access is answered with ACK or OKAY (the RESPONSE rule). A write with a partial byte strobe to the CSR
+// block or the mover is refused here, changes nothing and is counted in CHI_BUS_ERR; the mailbox and the CHI
+// block refuse their own (PARTIAL_WRITE).
+//
+// The one decision that matters: the core holds no transfer across a reset. Its CSR master's outputs are
+// registers that reset low, and a B or R that arrives while no CSR access is open is accepted and dropped, so
+// a reset with a CSR access half taken leaves no handshake stuck on either side (CHI-W08). BREADY and RREADY
+// are always high. That holds only if the CSR target, and any crossing in front of it, reset with the core: an
+// answer the target still owes from before a reset of the core alone arrives once the next access is open and
+// is taken for that access's answer, which the core cannot tell apart. So the shell resets them together, as
+// the soft-core SoC does (MAILBOX_SPLIT.md, the soft-core SoC's control host interface).
 
 `default_nettype none
 
