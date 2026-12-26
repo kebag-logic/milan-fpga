@@ -801,6 +801,22 @@ SV2V_INSTALL = (
     'sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" /usr/local/bin/sv2v',
     "sv2v --version",
 )
+#: The image for a host without the tools. It installs the same sv2v: another release converts the design in another
+#: way, so a local count or proof would not be CI's. These lines are the only ones of the image that may name sv2v,
+#: but for a comment or the label, and they stand together: ENV wins over ARG, and an instruction is read in small
+#: letters too, so a rule on the two pins alone lets another release in.
+DEV_IMAGE = "Containerfile.dev"
+DEV_SV2V_INSTALL = (
+    "ARG SV2V_VERSION=" + SV2V_INSTALL[1].removeprefix("ver="),
+    "ARG SV2V_SHA256=" + SV2V_INSTALL[2].removeprefix("sha256="),
+    "RUN curl -fsSL -o /tmp/sv2v.zip \\",
+    '      "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip" \\',
+    ' && echo "${SV2V_SHA256}  /tmp/sv2v.zip" | sha256sum -c --quiet \\',
+    " && unzip -q /tmp/sv2v.zip -d /tmp \\",
+    " && install -m0755 /tmp/sv2v-Linux/sv2v /usr/local/bin/sv2v \\",
+    " && rm -rf /tmp/sv2v.zip /tmp/sv2v-Linux \\",
+    ' && test "$(sv2v --version)" = "sv2v ${SV2V_VERSION}"',
+)
 #: THE GATE STEPS OF THE NON-RTL REQUIRED CONTEXTS (#295). PR #293 holds the
 #: four carrier JOBS to the no-neuter-key rule and binds each name to its
 #: id; the [R3] rounds on that PR then measured the same levers one level
@@ -4692,6 +4708,20 @@ def check(parsed: World) -> Contract:
     # #1008: the generator makes these legs, so they are held in the generated file, which no template holds.
     check_fast_legs(c, parsed[RTL_FAST])
     return check_semantic(project_gate_templates(parsed, c), c)
+
+
+def check_dev_image(c: Contract, text: str) -> None:
+    """The development image installs the sv2v release CI does, from the same archive digest, and in no other line."""
+    lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    naming = [line for line in lines if "sv2v" in line.lower() and not line.startswith("LABEL ")]
+    other = [line for line in naming if line not in DEV_SV2V_INSTALL]
+    code = "\n".join(lines)
+    # A continued line is joined to the next before a name is read, so no name may come into being there.
+    if re.sub(r"\\\s*\n\s*", "", code).lower().count("sv2v") != code.lower().count("sv2v"):
+        other.append("a name parted by a continued line")
+    c.item(naming == list(DEV_SV2V_INSTALL) and not other and "\n".join(DEV_SV2V_INSTALL) in code, DEV_IMAGE,
+           f"must install sv2v by the {len(DEV_SV2V_INSTALL)} recorded lines (DEV_SV2V_INSTALL), together and once, "
+           f"and name it in no other; not one of them: {other or 'none, so a line is missing, moved or twice'}")
 
 
 # --------------------------------------------------------------------------
@@ -9362,6 +9392,40 @@ def _selftest_fast_legs(pristine: World) -> tuple[list[str], int]:
     return problems, arms
 
 
+def _selftest_dev_image(root: pathlib.Path) -> tuple[list[str], int]:
+    """The image as it is passes; each way to install another sv2v, or this one unchecked, is refused."""
+    text = (root / DEV_IMAGE).read_text(encoding="utf-8")
+    version, digest, run = DEV_SV2V_INSTALL[0] + "\n", DEV_SV2V_INSTALL[1] + "\n", DEV_SV2V_INSTALL[2]
+    install = "\n".join(DEV_SV2V_INSTALL[2:])
+    check = DEV_SV2V_INSTALL[4] + "\n"
+    planted_last = text + "RUN curl -o /usr/local/bin/sv2v https://example.invalid/sv2v\n"
+    cases = (("as it is", text, 0),
+             ("another release", text.replace(version, "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("another digest", text.replace(digest, "ARG SV2V_SHA256=" + "0" * 64 + "\n"), 1),
+             ("no release", text.replace(version, ""), 1),
+             ("a second release after the first", text.replace(version, version + "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("a second release in small letters", text.replace(run, "arg SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release set by ENV, which wins over ARG", text.replace(run, "ENV SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release whose name is parted by a continued line",
+              text.replace(version, "ENV SV2\\\nV_VERSION=v0.0.13\n" + version), 1),
+             ("a release set as the second name of a line",
+              text.replace(run, "ARG X=1 SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("the pins without the install", text.replace(install, "RUN true"), 1),
+             ("another owner of the release", text.replace("zachjs/sv2v", "other/sv2v"), 1),
+             ("no digest check", text.replace(check, ""), 1),
+             ("a digest check whose failure is ignored", text.replace(check, check + " || true \\\n"), 1),
+             ("a second install at the end", planted_last, 1))
+    problems = []
+    for name, planted, wanted in cases:
+        c = Contract()
+        check_dev_image(c, planted)
+        if len(c.findings) == wanted:
+            print(f"  ok   development image: {name}")
+        else:
+            problems.append(f"development image: {name}: {wanted} finding(s) expected, got {c.findings}")
+    return problems, len(cases)
+
+
 def selftest(root: pathlib.Path) -> int:
     """`--selftest`: the gate's own proof, stage by stage in the order it
     prints. Returns the exit code: 0 when every arm bit, 1 when any did not,
@@ -9399,7 +9463,8 @@ def selftest(root: pathlib.Path) -> int:
                         _selftest_rtl_script_pins(pristine),
                         _selftest_whitespace(pristine),
                         _selftest_rtl_script_whitespace(pristine),
-                        _selftest_default_branch()):
+                        _selftest_default_branch(),
+                        _selftest_dev_image(root)):
         problems.extend(found)
         checked_arms += arms
 
@@ -9424,7 +9489,8 @@ def run_check(root: pathlib.Path) -> int:
     try:
         parsed = parse_world(read_tree(root))
         c = check(parsed)
-    except CannotRun as exc:
+        check_dev_image(c, (root / DEV_IMAGE).read_text(encoding="utf-8"))
+    except (CannotRun, OSError) as exc:
         print(f"ci_events: cannot run: {exc}")
         return RC_CANNOT_RUN
     for note in c.notes:
