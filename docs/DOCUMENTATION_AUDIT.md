@@ -298,7 +298,7 @@ Areas follow the directory tree.
 
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
-| [docs/litex/CLOCK_DOMAINS.md](litex/CLOCK_DOMAINS.md) | integrator | Clocks: which part runs on which clock | `hdl/common`, `hdl/milan`, `configs` | current | no recorded contradiction | area lane | design |
+| [docs/litex/CLOCK_DOMAINS.md](litex/CLOCK_DOMAINS.md) | integrator | Clocks: which part runs on which clock | `hdl/common`, `sw/litex`, `configs` | current | no recorded contradiction | area lane | design |
 | [docs/litex/LITEX_SOC.md](litex/LITEX_SOC.md) | integrator | LiteX bare-metal SoC | `sw/litex`, `configs`, `scripts` | current | no recorded contradiction | area lane | design |
 
 ### docs/overview

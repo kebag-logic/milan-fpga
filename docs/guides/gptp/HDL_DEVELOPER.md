@@ -55,8 +55,8 @@ Clock-domain precondition:
 
 - The PHC counts on `gtx_clk`.
 - The shadow samples `phc_ns_i` on `axis_clk`.
-- Every real instantiation ties `gtx_clk` to `axis_clk`, and
-  `sw/builder/test_builder.py` gate 1d refuses a build that does not.
+- Every real instantiation ties `gtx_clk` to `axis_clk`.
+- Gate 1d of `sw/builder/test_builder.py` refuses any other build.
 - The egress reconstruction subtracts whole PHC ticks.
 - A bench may run the counter at another rate.
 - It must then declare `GPTP_PHC_TICK_NS_P`.

@@ -15,6 +15,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from gen_toc import RendererError, headings
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENTS = (
@@ -81,21 +83,21 @@ def prose_blocks(text: str) -> list[Block]:
     Fenced code, HTML comments, headings, tables, block quotes, indented code
     and a line that is only an image are flushed rather than measured. None of
     them is prose, and counting them would have the gate demand that a table
-    row or a command line be rewritten shorter.
+    row or a command line be rewritten shorter. A list item that goes over
+    several lines is one block.
     """
     blocks: list[Block] = []
-    paragraph: list[str] = []
-    paragraph_line = 0
+    lines: list[str] = []
+    first_line = 0
+    is_paragraph = True
     fenced = False
     comment = False
 
     def flush() -> None:
-        """Emit the paragraph accumulated so far; anything non-prose ends one."""
-        nonlocal paragraph, paragraph_line
-        if paragraph:
-            blocks.append(Block(paragraph_line, " ".join(paragraph), True))
-            paragraph = []
-            paragraph_line = 0
+        """Emit the paragraph or list item read so far; anything non-prose ends one."""
+        if lines:
+            blocks.append(Block(first_line, " ".join(lines), is_paragraph))
+            lines.clear()
 
     for line_number, raw in enumerate(text.splitlines(), start=1):
         stripped = raw.strip()
@@ -118,18 +120,19 @@ def prose_blocks(text: str) -> list[Block]:
             continue
         if (
             stripped.startswith(("#", "|", ">"))
-            or raw.startswith("    ")
+            or (raw.startswith("    ") and not lines)
             or IMAGE.match(stripped)
         ):
             flush()
             continue
         if LIST_ITEM.match(raw):
             flush()
-            blocks.append(Block(line_number, LIST_ITEM.sub("", raw), False))
+            first_line, is_paragraph = line_number, False
+            lines.append(LIST_ITEM.sub("", raw))
             continue
-        if not paragraph:
-            paragraph_line = line_number
-        paragraph.append(stripped)
+        if not lines:
+            first_line, is_paragraph = line_number, True
+        lines.append(stripped)
     flush()
     return blocks
 
@@ -157,18 +160,6 @@ def word_count(text: str) -> int:
     return len(WORD.findall(normalized_prose(text)))
 
 
-def sections(text: str) -> list[str]:
-    """The page's `##` titles, without those that only stand in fenced code."""
-    titles: list[str] = []
-    fenced = False
-    for raw in text.splitlines():
-        if raw.strip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced and raw.startswith("## "):
-            titles.append(raw[3:].strip())
-    return titles
-
-
 def analyze_reader_page(text: str) -> list[Finding]:
     """Every rule of the reader's form one page breaks."""
     blocks = prose_blocks(text)
@@ -179,7 +170,7 @@ def analyze_reader_page(text: str) -> list[Finding]:
     ]
     if not blocks or not LEVEL.match(blocks[0].text):
         findings.append(Finding(1, "the first paragraph names no level", "**Level: Entry|Medium|Developer**"))
-    present = sections(text)
+    present = {title for level, title, _ in headings(text) if level == 2}
     findings += [Finding(1, "missing section", title) for title in READER_SECTIONS if title not in present]
     return findings
 
@@ -231,6 +222,7 @@ def reader_selftest() -> list[str]:
     refused = {
         "long paragraph": (page.replace(limit, limit + " more", 1), "paragraph has 31 words"),
         "long list item": (page.replace(limit, f"- {limit} more", 1), "paragraph has 31 words"),
+        "long list item over two lines": (page.replace(limit, f"- {limit}\n  more", 1), "paragraph has 31 words"),
         "no level": (page.replace(level, "For everyone."), "names no level"),
         "unknown level": (page.replace("Entry", "Expert"), "names no level"),
         "late level": (page.replace(level, f"For everyone.\n\n{level}"), "names no level"),
@@ -239,6 +231,7 @@ def reader_selftest() -> list[str]:
         heading = f"## {title}\n"
         refused[f"no section {title}"] = (page.replace(heading, ""), "missing section")
         refused[f"fenced section {title}"] = (page.replace(heading, f"```text\n{heading}```\n"), "missing section")
+        refused[f"commented section {title}"] = (page.replace(heading, f"<!--\n{heading}-->\n"), "missing section")
     failures = [] if not analyze_reader_page(page) else ["a page in the reader's form was refused"]
     for name, (planted, reason) in refused.items():
         found = analyze_reader_page(planted)
@@ -317,4 +310,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except RendererError as error:
+        raise SystemExit(f"documentation style: {error}") from error
