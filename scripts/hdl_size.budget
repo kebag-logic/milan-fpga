@@ -1,6 +1,6 @@
 # HDL size ratchet: every break of the limits in hand-written hdl/ files. EVERY NUMBER MAY ONLY GO DOWN.
 # Format and limits: scripts/hdl_size_ratchet.py. Rewrite with --write-budget, which refuses to raise
-# a number; a new entry needs a reason after '#'.
+# a number; a raised one, by hand, needs a new reason after '#', and so does a new entry.
 hdl/common/KL_link_guard.sv  module=KL_link_guard  banner=73
 hdl/common/KL_link_guard.sv  block=guard_fsm  depth=5
 hdl/common/cdc_handshake.sv  unnamed_blocks=4
@@ -27,8 +27,6 @@ hdl/ieee1722/aaf/KL_aes3_rx.sv  block=t_recover  lines=175 depth=6
 hdl/ieee1722/aaf/KL_aes3_tx.sv  module=KL_aes3_tx  banner=80
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=1528
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  module=KL_chan_map_capture  banner=378
-hdl/ieee1722/aaf/KL_chan_map_capture.sv  module=and  banner=309
-hdl/ieee1722/aaf/KL_chan_map_capture.sv  module=at  banner=235
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=emit_engine  depth=5
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=loop_queue_engine  lines=144
 hdl/ieee1722/aaf/KL_chan_map_render.sv  module=KL_chan_map_render  banner=80

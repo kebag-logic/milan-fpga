@@ -1369,12 +1369,13 @@ the instrumented job:
     job named `docs-check` passed with no finding -- the unique carrier had
     no neuter key, the id-named job kept its pinned steps, and the required
     context ran nothing. So the job whose id is the public name must carry
-    it. The six gate steps inside the four jobs are pinned too (#295, #303
-    and #378): `docs-check`'s ci_events, imported-gPTP and em-dash steps,
+    it. The seven gate steps inside the four jobs are pinned too (#295, #303,
+    #378 and #1166): `docs-check`'s ci_events, imported-gPTP, em-dash and
+    HDL size steps,
     `wire-accountability`'s gate step, `docs-check-no-git`'s single step,
     and `elaborate`'s scope step. The four documentation
-    steps each carry exactly `name` and `run`, the em-dash step `name`,
-    `env` and `run`. Their scripts equal the recorded
+    steps each carry exactly `name` and `run`, the em-dash and the HDL size
+    step `name`, `env` and `run`. Their scripts equal the recorded
     canonical forms after whitespace normalization, so a
     step-level `if`,
     `shell`, `continue-on-error` or `working-directory`, and a `|| true`
@@ -1388,7 +1389,9 @@ the instrumented job:
     event selection, its null and empty base refusals, the fetch of a base
     the shallow checkout lacks and the gate call are one script -- `--base
     HEAD` judges no line and a `|| true` reports none, and each left every
-    recorded key, name and binding in place;
+    recorded key, name and binding in place; the HDL size body derives its
+    base in the same words, because without it a number raised with no
+    reason passes;
     `elaborate`'s scope step is held as the decide step is (item 7, the
     #209 precedent) -- keys exactly `name`, `id`, `env` and `run`, its three
     env bindings (`EVENT_NAME`, `PR_BASE_REF`, `PR_HEAD_SHA`) pinned to
@@ -1409,10 +1412,11 @@ the instrumented job:
     env bindings, each recorded `if` verbatim (the scope guard on
     `elaborate`'s gated steps, `always()` plus the guard on its cache
     write-back) and each recorded `with` mapping exactly -- `docs-check`'s
-    em-dash gate (#378) is the one documentation step recorded with an
-    `env`, its `EVENT_NAME`, `PR_BASE_REF` and `PUSH_BEFORE_SHA` bound to
-    their source expressions, and `docs-check`'s checkout carries
-    `fetch-depth: 0` because that step derives its base by merge-base
+    em-dash gate (#378) and HDL size ratchet (#1166) are the two
+    documentation steps recorded with an `env`, their `EVENT_NAME`,
+    `PR_BASE_REF` and `PUSH_BEFORE_SHA` bound to their source expressions,
+    and `docs-check`'s checkout carries `fetch-depth: 0` because these two
+    steps derive their base by merge-base
     against the base BRANCH: GitHub freezes `pull_request.base.sha` when the
     request opens while the job checks out the merge into the current base
     tip, so the recorded oid attributed other pull requests' lines to the
@@ -1465,7 +1469,8 @@ the instrumented job:
     gate's five, the workers' shard and target names, the aggregates'
     `GATE_SHA` and `SHARD_RESULT`, the selectors' event names, the verdict
     step's result bindings, `elaborate`'s scope triple, `docs-check`'s
-    em-dash gate triple (`EVENT_NAME`, `PR_BASE_REF`, `PUSH_BEFORE_SHA`),
+    em-dash and size-ratchet triple (`EVENT_NAME`, `PR_BASE_REF`,
+    `PUSH_BEFORE_SHA`),
     and nothing else in the documentation jobs). Each
     refusal names the scope, the job or step, and
     the surplus names. Measured under act: a job-level `BASH_ENV` on
@@ -1710,7 +1715,9 @@ hard-coded, its `PR_BASE_REF` rebound to the frozen `base.sha`, its
 judging from the frozen recorded base, swallowing its exit status, its push
 base rewritten, its base-branch fetch, its null-base refusal and its
 by-SHA fetch removed, and its body moved under another recorded
-name; every recognized non-RTL carrier body (#407) replaced by `true`,
+name; the same body edits on the HDL size ratchet, which is also refused
+when it runs without a base, when its self-test may skip an arm, with
+`PR_BASE_REF` rebound and with `if: false`; every recognized non-RTL carrier body (#407) replaced by `true`,
 given an appended command, and made `continue-on-error`;
 every normalized line separately given `|| true`, including non-last calls;
 multi-command bodies stripped of their last command and distinct lines swapped;
@@ -2981,7 +2988,7 @@ any job runs. Every workflow judges the whole tree, never the push range:
 `rtl.yml` and `elaborate.yml` treat a non-PR event as exhaustive, and
 `rtl-fast.yml` lists every tracked file as changed for a push under act. A
 docs-only last merge therefore still runs every RTL gate. Only the em-dash
-gate in `docs.yml` reads `before`. A branch run always replays all four
+gate and the HDL size ratchet in `docs.yml` read `before`. A branch run always replays all four
 workflows; `--workflow` applies to PR runs only. The physical gPTP job is the
 one job that skips, because it runs only on schedule or manual dispatch. The
 self-test runs each scope step on a docs-only push and judges every job

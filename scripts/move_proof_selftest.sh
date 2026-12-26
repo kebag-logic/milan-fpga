@@ -377,6 +377,22 @@ idle_yosys() {  # the stages that only assert: status 0 alone would read as a pa
     "control: the residue could not be read"
 }
 
+grep_fault() {  # <arm name> <case> <list> <other list>: grep prints its first line there, then fails
+  shim grep "case \"\$*\" in '-vxF -f '*'/$4/instances.lst '*'/$3/instances.lst') \
+  $(command -v grep) \"\$@\" | head -n 1; exit 2 ;; esac; exec $(command -v grep) \"\$@\""
+  PATH="$SHIMS:$PATH" run_fixture "$FIXTURES/$2"
+  answered "$1" 2 "the instances of p could not be compared with the base's" "$SCRATCH/last.out"
+  rm -f "$SHIMS"/*
+}
+
+cut_reads() {  # a file read in part, or a report written in part, says less than there is
+  grep_fault "an error while the added instances are listed is refused" block_second_child_stateless head base
+  grep_fault "an error while the removed instances are listed is refused" block_none_removed base head
+  shim yosys "$(command -v yosys) \"\$@\" || exit; case \"\$PWD \$*\" in
+  */head*state.json*) head -n 4 state.json > cut; mv cut state.json ;; esac"
+  with_shims "a state report cut after its first lines is a tool failure" 3 "state: head: not a whole report"
+}
+
 planted_faults() {
   local real_yosys first second
   real_yosys="$(command -v yosys)"
@@ -387,6 +403,7 @@ planted_faults() {
   shim yosys "case \"\$*\" in *'select -assert-none t:\$equiv'*) kill -9 \$\$ ;; esac; exec $real_yosys \"\$@\""
   with_shims "a verdict process killed before it reads the residue is a tool failure" 3 "verdict: proof"
   idle_yosys
+  cut_reads
   shim yosys "case \"\$*\" in *solve.ys*) sleep 5 ;; esac; exec $real_yosys \"\$@\""
   with_shims "a solver past its timeout is not proven" 1 "did not finish" --timeout 1
   shim yosys "case \"\$*\" in *solve.ys*) trap '' TERM; exec sleep 60 ;; esac; exec $real_yosys \"\$@\""
@@ -449,6 +466,8 @@ netlist_mutants() {  # every netlist check, removed, lets the fixture that fires
 suffix_mutants() {  # names that end as Yosys marks an unpaired cell
   tool_mutant "without the attribute on its own suffix a paired cell is refused" move_proof/pair.ys \
     '/^setattr -set own_suffix/d' suffix_paired 2 "u_box_gate"
+  tool_mutant "with the attribute of the sources kept, an unpaired memory that differs is PROVEN" \
+    move_proof/pair.ys '/^setattr -unset own_suffix/d' memory_nomap_marked 0
   tool_mutant "without the line on two suffixes an unpaired cell reaches the solver" move_proof/pair.ys \
     '/c:\*_gate_gate/d' suffix_unpaired 1
 }
@@ -469,8 +488,8 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
   tool_mutant "identity from the instance's own module only: a difference two levels down is PROVEN" move_proof.sh \
     's#hierarchy -top %s\\nopt_clean\\nwrite_rtlil -sort %s/%s.il#cd %s\\nwrite_rtlil -sort -selected %s/%s.il\\ncd ..#' \
     identity_deep 0
-  tool_mutant "without the new-instance rule only the state count stops an added output-less monitor" \
-    move_proof.sh '/^  check_new_instances "\$1"$/d' h5 2 "state: "
+  tool_mutant "without the new-instance rule an added output-less monitor is PROVEN" \
+    move_proof.sh '/^  check_new_instances "\$1"$/d' h5_stateless 0
   tool_mutant "with the header put in before the records are compared, a changed record is PROVEN" move_proof.sh \
     's#^compare_records() {.*#&\n  apply_header base; apply_header head#' record_header 0
   tool_mutant "without the lint comparison r3_kept_check is still not proven: its kept counter pairs" move_proof.sh \
@@ -487,6 +506,8 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     move_proof.sh 's/^    if cmp -s "\$WORK\/base\/\$copies.*$/    if false; then/' renumbered_rom 2 't:$meminit'
   tool_mutant "without the state count a register nobody reads, hidden from the lint, is PROVEN" move_proof.sh \
     '/^  compare_state$/d' same_state 0
+  tool_mutant "without the state count such a register in an untouched module is PROVEN" move_proof.sh \
+    '/^  compare_state$/d' box_state 0
   tool_mutant "with every renumbered instance kept unread, another constant in it is PROVEN" move_proof.sh \
     's/^    if cmp -s "\$WORK\/base\/\$copies.*$/    if true; then/' renumbered_constant 0
   tool_mutant "with canonical_names.py failing, the run is a tool failure, never a kept instance" \
@@ -499,8 +520,8 @@ child_mutants() {  # which rows hold the child: the caller's statement, checked 
   tool_mutant "with a missing child taken as right the unstated shape is PROVEN" move_proof.sh \
     's/^    \[ "\$added" = "\$module" \] ||/    [ -z "$added" ] || &/; s/^  \[ "\$HAS_CHILD" = 1 \] || : > .*$/  : > "$WORK\/map.ys"/' \
     block_none_unnamed 0
-  tool_mutant "with the stated shape's instances unchecked only the state count stops an added output-less one" \
-    move_proof.sh 's/^    same_instances "\$1" \\$/    true \\/' block_none_monitor 2 "state: "
+  tool_mutant "with the stated shape's instances unchecked an added output-less one is PROVEN" \
+    move_proof.sh 's/^    same_instances "\$1" \\$/    true \\/' block_none_monitor_stateless 0
   tool_mutant "with the path's end alone compared, another block's child is taken for the named one" move_proof.sh \
     's/^    \[ "\$added" = "\$module" \] ||/    [ "${added##*.}" = "${module##*.}" ] ||/' block_wrong_path 2 "map, head: "
 }
