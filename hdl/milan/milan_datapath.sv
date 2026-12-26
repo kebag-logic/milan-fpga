@@ -63,173 +63,63 @@
 
 module milan_datapath import ethernet_packet_pkg::*; #(
   parameter int TDATA_WIDTH = 64,
-  //! axis_clk frequency (AX7101 100 MHz, Arty 50 MHz) — AECP lock-timer divider.
-  parameter int MILAN_CLK_FREQ_HZ = 100_000_000,
-  //! the fabric gPTP plane (issue #110/#114): elaboration-time option.
-  //! Fabric owns gPTP in the product shape; the 0 side is permanently
-  //! ownerless and publishes uncertainty. ON splices
-  //! KL_gptp_shadow onto the control TX (gasket-free, like CRF) and hands it
-  //! the PHC's adjfine/adjtime; settime stays with the CSR face.
+  parameter int MILAN_CLK_FREQ_HZ = 100_000_000, //! frequency of axis_clk
+
+  // --- gPTP -----------------------------------------------------------------
+  //! 1: KL_gptp_shadow runs gPTP and steers the PHC. 0: nobody does, and the time counts as uncertain
   parameter bit GPTP_PLANE_EN_P = 1'b1,
   //! Absolute in SoC builds, relative in self-contained Verilator benches.
   //! The image bakes in the config's station MAC, priority1 and fabric clock.
   parameter string GPTP_UCODE_HEX_P = "gptp_ucode.hex",
-  //! THE PHC'S OWN TICK in whole nanoseconds, when it is not the fabric
-  //! period (issue #360). The egress reconstruction subtracts whole ticks of
-  //! the period the counter really advances by, and the counter's nominal
-  //! increment is derived from MILAN_CLK_FREQ_HZ, so in the product these
-  //! are the same number and 0 selects it. A BENCH that compresses the
-  //! fabric clock to shorten a protocol timer while programming the counter
-  //! at the real rate has to say so here: a plane told the compressed
-  //! period would subtract that period from every timestamp, and
-  //! KL_gptp_txret refuses the mismatch at elaboration rather than
-  //! reconstructing from it.
+  //! nanoseconds that the PHC advances in a clock. 0: one period of MILAN_CLK_FREQ_HZ. Only a bench
+  //! whose clock and PHC do not agree sets it (#360)
   parameter int unsigned GPTP_PHC_TICK_NS_P = 0,
-  //! THE MAC'S TRANSMIT SHAPE at the launch observer (issue #829): the clock
-  //! period in nanoseconds and the clocks one octet holds there. The defaults
-  //! are the 1 Gb/s GMII shape; the MII shape states 40 and 2. The plane's
-  //! egress reconstruction subtracts whole periods of this clock.
+  //! the MAC's transmit clock where launches are seen: its period, and its clocks for an octet (#829).
+  //! 8 and 1 at 1 Gb/s (GMII), 40 and 2 at 100 Mb/s (MII)
   parameter int unsigned GPTP_ETH_TICK_NS_P = 8,
   parameter int unsigned GPTP_ETH_CYC_PER_OCTET_P = 1,
-  //! THIS BOARD'S TIMESTAMP LATENCY CORRECTIONS, nanoseconds (issue #358).
-  //! Per-board physical facts - PHY receive and transmit latency, plus the
-  //! receive path ahead of the plane's tap - declared in the board
-  //! configuration's `gptp:` section and carried here by the builder. The
-  //! plane SUBTRACTS the ingress value from every arrival stamp and ADDS
-  //! the egress value to every reconstructed launch. THE FABRIC IS THE ONLY
-  //! OWNER: `PTP_INGRESS_LAT`/`PTP_EGRESS_LAT` (0x540/0x544) stay inert
-  //! scratch with no timestamp consumer, so nothing can apply a correction
-  //! twice. Both are published read-only at `A_GPTP_LAT` (0x7F0) so a
-  //! controller host and the UART status read what is actually applied.
-  //! The defaults are zero, which is the uncorrected build.
+  //! latency of the board's PHY, and of the receive path before the time stamp, in nanoseconds (#358). The
+  //! first is subtracted from every arrival, the second added to every launch. Software reads both at 0x7F0
   parameter int unsigned GPTP_INGRESS_LAT_NS_P = 0,
   parameter int unsigned GPTP_EGRESS_LAT_NS_P  = 0,
-  //! THE RESOLVED SPEED'S SHAPE (#1032): 1 where the MAC runs its GMII bus
-  //! as MII too, by the applied clock selection (i_mac_mii), with this board's
-  //! MII latency pair below. 0: the one shape the parameters state
-  // The two GMII parameters above then state the 1 Gb/s shape, and at
-  // 100 Mb/s the plane takes the MII shape (two 40 ns clocks an octet) and
-  // the pair below; the CSR's is_1g follows the same speed for the shaper
-  // and the SRP gate.
-  // DEFERRED (#1058): no shipping or lab image sets it; only milan_soc.py's
-  // --experimental-mii-live-switch builds the AX7101's switching MAC.
+  //! 1: the MAC also runs at 100 Mb/s, as i_mac_mii says, with the two latencies below (#1032). No image
+  //! sets it yet (#1058)
   parameter bit          GPTP_MII_SWITCH_P         = 1'b0,
   parameter int unsigned GPTP_INGRESS_LAT_MII_NS_P = 0,
   parameter int unsigned GPTP_EGRESS_LAT_MII_NS_P  = 0,
-  //! NxN dataplane width (docs/fpga/FPGA_DESIGN.md section 2): AAF stream contexts
-  //! per shared engine (listener sinks = talker sources = N_STREAMS). The
-  //! N = 1 default is today's shape, bit-compatible (no-regression axiom).
+
+  // --- the audio streams and the audio inputs --------------------------------
+  //! AAF Stream Inputs, and as many AAF Stream Outputs
   parameter int N_STREAMS = 1,
-  //! THE WIRE CHANNEL CONSTANT (docs/ENDSTATION_BUILDER.md section 3).
-  //! channels_per_frame this fabric puts in every talker's AAF PDU - the
-  //! 7.3.3 field and the 24*C payload both. It sits beside N_STREAMS
-  //! deliberately: a stream COUNT and a stream WIDTH are the same kind of
-  //! fact about a built bitstream, and until 2026-07-27 only the count was
-  //! expressed. The width lived in a `4'd2` inside KL_aaf_packetizer, so the
-  //! 8x8 config could advertise 8-channel AAF with every gate in this repo
-  //! green - config, svh, CSR and descriptor counts all agreed with each
-  //! other, and not one of them could see the wire. A Milan-validated
-  //! listener bound to talker 0, passed the 5.5.1.2 format check, returned
-  //! ACMP SUCCESS, and discarded 296,294 of 296,294 frames as
-  //! UNSUPPORTED_FORMAT.
-  //!
-  //! It is NOT a free declaration. It DRIVES the packetizer (the chans reset
-  //! for every talker), and the elaboration guard below refuses any value the
-  //! selected capture front-end cannot actually feed. Raising
-  //! it therefore requires raising the framer - which is roadmap item 5.
-  //! Default 2 = today's stereo framer, byte-identical.
+  //! channels in every talker's frames (channels_per_frame, IEEE 1722-2016 7.3.3): 2, 4, 6 or 8. The
+  //! entity advertises this number, so a build is refused when its audio inputs supply fewer
   parameter int TALKER_WIRE_CHANS_P = 2,
-  //! item-4 audio-interface family: capture front-end generate select.
-  //! 0 = stereo I2S master (KL_aaf_capture_i2s, the default - byte/pin
-  //! compatible); 8/16/32 = TDM slave with that many slots
-  //! (KL_tdm_capture; tdm_* pins live, i2s sclk/lrck parked, i2s_mclk_o
-  //! carries the codec MCLK, TONE_CTRL pilot override has no effect).
+  //! the audio input. 0: I2S, one pair, the FPGA is the clock master. 8, 16, 32: a TDM bus with so many slots
   parameter int AUDIO_IF_SLOTS_P = 0,
-  //! item-4 audio-interface family: the TDM bus ROLE, and the reason the TDM
-  //! front-end can be a fabric fact instead of a declaration. 0 (default) =
-  //! SLAVE (KL_tdm_capture) - it waits for a codec/DSP to drive bclk/fsync,
-  //! and on EVERY SoC in this tree those are tied to 0, so its fsync never
-  //! toggles, it yields no pairs, and a talker built on it emits NO FRAME AT
-  //! ALL. 1 = MASTER (KL_tdm_capture_master) - the fabric GENERATES bclk and
-  //! fsync out of clk_tdm_i and needs nobody to drive it, which is what turns
-  //! the interface into something the wire-accountability gate can count.
-  //! Only meaningful with AUDIO_IF_SLOTS_P > 0.
+  //! who drives the clocks of the TDM bus. 1: the FPGA, from clk_tdm_i. 0: the codec; the SoC ties its clock
+  //! pins to 0 today, so such a talker sends no frame
   parameter int AUDIO_IF_MASTER_P = 0,
-  //! MASTER-only: the frequency of clk_tdm_i, in Hz, and the sample rate its
-  //! frame sync must run at. Together with AUDIO_IF_SLOTS_P they FIX the bclk
-  //! divider - bclk = SLOTS x WORD_BITS x fs and clk_tdm_i = 2 x BCLK_HALF x
-  //! bclk - and the guard below REFUSES any combination that is not an exact
-  //! integer division. That refusal is the whole point: TDM32 x 32-bit slots
-  //! at 48 kHz needs a 49.152 MHz bit clock and therefore a 98.304 MHz
-  //! clk_tdm_i, which the shipping 24.576 MHz audio MMCM cannot divide down
-  //! to. A silent wrong-rate front-end is exactly the class of defect roadmap
-  //! item 00 exists to make loud. Defaults describe the shipping audio clock,
-  //! at which only TDM8 x 32 @ 48 kHz is realisable (24.576 MHz = 2 x 1 x
-  //! 12.288 MHz).
+  //! frequency of clk_tdm_i, and the sample rate. When the FPGA drives the bus, clk_tdm_i must be an exact
+  //! even multiple of slots times AUDIO_IF_WORD_BITS_P times the rate; another set is refused. So TDM32 at
+  //! 48 kHz needs 98.304 MHz
   parameter int AUDIO_IF_CLK_HZ_P = 24576000,
   parameter int AUDIO_IF_FS_HZ_P  = 48000,
-  //! BIT CLOCKS PER TDM SLOT (issue #399) - the SLOT WIDTH, not the sample's
-  //! valid-bit count. The two are different facts and the config declares the
-  //! second: `audio_interface.word_length_bits: 24` means 24 valid bits
-  //! MSB-aligned inside a 32-bclk slot ("24-in-32"), which is what the
-  //! default here elaborates and what every shipping build runs. The
-  //! front-ends take the top 24 bits of the slot whatever this is, so a
-  //! narrower valid-bit declaration needs no parameter; a narrower BUS does,
-  //! and that is this one. Feeds the KL_tdm_capture[_master] WORD_BITS_P and
-  //! the bclk arithmetic below, so the master's clock guard follows it.
+  //! bit clocks of a TDM slot, not the valid bits of a sample: the sample is always the top 24 (#399)
   parameter int AUDIO_IF_WORD_BITS_P = 32,
-  //! HANDOVER 8.3b (USER 2026-07-28) - the Arty audio shape: 1 = keep the
-  //! stereo I2S front-end ALIVE BESIDE a TDM MASTER and blend the two pair
-  //! streams (KL_pair_blend): the I2S pair is pair slot 0 - "channels 1/2
-  //! stay the I2S Pmod", the bench analog loop - and the TDM pairs follow at
-  //! slots 1..S/2. Supply = 1 + S/2 pairs. Only meaningful with
-  //! AUDIO_IF_MASTER_P = 1 (a SLAVE bus shares the i2s mclk pin; the guard
-  //! below refuses the combination). 0 (default) = every existing shape,
-  //! byte-identical.
+  //! 1: the I2S pair beside a TDM bus that the FPGA drives. It becomes pair 0, and the TDM pairs follow
   parameter int AUDIO_IF_I2S_PAIR_P = 0,
-  //! issue #447: the RENDER half of the audio interface - how many TDM slots
-  //! this build actually SERIALIZES onto tdm_dout_o. A separate quantity from
-  //! AUDIO_IF_SLOTS_P (the bus width the capture front-end frames), because a
-  //! board may back the header in one direction only, and NOT inferred from a
-  //! channel count: the builder emits it from the same
-  //! audio_interface.physical_channels.render fact that sizes the advertised
-  //! cluster pool, so the width the entity ADVERTISES and the width the fabric
-  //! BACKS come from one place.
-  //!   0 (default) = the render lane is PRUNED and tdm_dout_o is driven low.
-  //!                 Every shape that declares no TDM render lane behaves
-  //!                 exactly as it does today: the parked KL_tdm_render
-  //!                 instance filled a bank that could never shift, because a
-  //!                 MASTER build ties its tdm_bclk_i/tdm_fsync_i to 0.
-  //!   > 0 with AUDIO_IF_MASTER_P != 0 = KL_tdm_render_master, scheduled from
-  //!                 the capture master's exported bit-clock enables.
-  //!   > 0 with AUDIO_IF_MASTER_P == 0 = the proven slave KL_tdm_render on the
-  //!                 externally driven bus.
+  //! TDM slots that are played on tdm_dout_o. 0: none, the pin stays low. When the codec drives the bus it
+  //! is all slots or none (#447)
   parameter int AUDIO_IF_RENDER_SLOTS_P = 0,
-  //! task #65: wire KL_chan_map_capture's rx -> talker LOOPBACK bucket
-  //! (SRC_LOOP = 5) to the depacketizer payload clone, so a talker slot
-  //! naming a loopback AUDIO_CLUSTER really carries that received channel
-  //! pair. 0 (default) ties the feed off AND elaborates the bucket at its
-  //! minimum: functionally identical to the pre-task-#65 shape (the bucket
-  //! could never be fed there either) and measurably 36 LUT SMALLER than it,
-  //! because that shape elaborated the 8x8 bank and relied on the tie-off to
-  //! prune it. Priced at the instantiation below (+2303 LUT / +1542 FF OOC
-  //! at 8x8) - a real feature with a real bill, not a free connection.
+  //! 1: a talker can send a received stream again (src 5 in KL_chan_map_capture)
   parameter int LOOPBACK_P = 0,
-  parameter int INPUT_LOOPBACK_P = 0, //! mapped block-RAM source, default absent
-  //! BANKED AREA LEVER (docs/CHANNEL_MAP_64.md): 1 (default) keeps the
-  //! render-tap Butterworth LPF; 0 prunes KL_pcm_lpf and ties its outputs to
-  //! the exact nets the runtime bypass (LPF_CTRL[0] = 0) already produces, so
-  //! a pruned build behaves like a shipped build with the filter switched
-  //! off - no new state, no new behaviour. Priced from the shipping place
-  //! report at 428 LUT / 756 FF / 0 DSP; spend it only when space-bound, and
-  //! remember the -72.7 dB analog loop record was measured THROUGH the
-  //! filter, so a pruned bitstream is not the one that number belongs to.
+  parameter int INPUT_LOOPBACK_P = 0, //! 1: the same from the input buffer (src 6)
+  //! the low-pass filter before the DAC, KL_pcm_lpf. 0 leaves it out, as LPF_CTRL[0] = 0 switches it off
   parameter int LPF_P = 1,
-  //! KL_ptp_clock_validity time base: cycles per 250 ms quarter-tick. The
-  //! real value is MILAN_CLK_FREQ_HZ/4; simulation shapes shrink it so a
-  //! grandmaster holdover and an observation interval are reachable in a TB
-  //! run. Never shrink it in a real build - the Milan Annex B.1.1 holdover is
-  //! 0.25 s of WALL time.
+
+  // --- intervals that a bench shortens; hardware keeps the default -------------
+  //! a quarter of a second for KL_ptp_clock_validity, in clocks. It measures the 0.25 s after a new
+  //! grandmaster (Milan v1.2 Annex B.1.1), which are real time
   parameter int CLKV_QTICK_CYC_P = MILAN_CLK_FREQ_HZ / 4,
   // ==========================================================================
   //  OPTIONAL-BLOCK PRUNE PARAMETERS (docs/design/AREA_BUDGET.md tier 1).
@@ -257,73 +147,28 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! Milan Table 5.4 observation interval (KL_talker_diag_ctx), in datapath
   //! clock cycles; the clause bounds it at <= 1 s. TBs shrink it.
   parameter int DIAG_TICK_CYC_P = MILAN_CLK_FREQ_HZ,
-  //! Milan Table 5.6 observation interval (every server of the Stream
-  //! Input clause: KL_avtp_rx_monitor_ctx for the AAF listeners AND
-  //! KL_crf_rx for the CRF Media Clock Input), in datapath clock cycles;
-  //! <= 1 s. TBs shrink it so counter checks see interval boundaries.
+  //! the same for a Stream Input, AAF and CRF (Milan v1.2 Table 5.6)
   parameter int LDIAG_IVAL_CYC_P = MILAN_CLK_FREQ_HZ,
+
+  // --- blocks that can be left out; docs/design/DATAPATH_FACE.md says what is missing then -----
+  //! KL_mmcm_drp_servo, which makes the audio clock follow a received one. 0 only when the media clock is
+  //! internal: the MMCM then gets no phase step and no DRP access in any of its cycles
   parameter int MCSERVO_P = 1,
-  //! PPS metrology output (#260). 0 prunes the comparator, the target
-  //! register, the pulse stretcher and the CSR-side crossing, and parks
-  //! pps_o at a STRUCTURAL zero - the same distinction LTAP_P draws. 1
-  //! builds them; PTP_PPS_CTRL[0] then decides whether the pin ever fires,
-  //! so "not built" and "built but idle" stay separately observable.
+  //! 1: a pulse on pps_o at each second of the PHC, while PTP_PPS_CTRL[0] is set (#260)
   parameter bit PPS_P = 1'b0,
-  //! PPS pulse width in gtx_clk CYCLES, not seconds: width = this / f_gtx.
-  //! The default is one millisecond of the datapath clock, which is the
-  //! conventional PPS width and wide enough for any scope to trigger on.
-  //! Only the RISING edge carries time.
+  //! the length of that pulse in gtx_clk cycles. Only its rising edge marks the time
   parameter int PPS_WIDTH_CYC_P = MILAN_CLK_FREQ_HZ / 1000,
-  //! AAF latency taps (KL_aaf_latency_taps, 696 LUT / 614 FF measured).
-  //! PURE INSTRUMENTATION: nothing in the media path reads a tap output -
-  //! the whole block feeds the LTAP CSR window 0x870-0x8B0 and nothing else.
-  //! 0 prunes it and every LTAP word reads 0 (a STRUCTURAL zero, not a
-  //! measurement - the same distinction STATS_CAP draws for the RMON lanes).
-  //! Pruning FORCES RE-MEASUREMENT of nothing in the media path and of
-  //! EVERYTHING in docs/AAF_LATENCY_TAPS.md: the CAP-SOF/SOF-EOF/EOF-MAC
-  //! silicon numbers cannot be reproduced on a pruned bitstream.
+  //! probes of the talker's latency, registers 0x870 to 0x8B0. No stream depends on them
   parameter int LTAP_P = 1,
-  //! MAAP engine (KL_maap). Measured area: docs/design/MAAP_FABRIC.md.
-  //! 0 prunes it, ties addr_valid_o = 0 and parks its low-rate TX port. Term-by-term
-  //! that is the state a build with MAAP_CTRL.en = 0 is in today:
-  //! eff_aaf_dmac falls back to the CSR-provisioned AAF_DMAC and the
-  //! admission gate's MAAP term (~cfg_maap_enable | maap_addr_valid) is
-  //! satisfied by its first half.
-  //! CAUTION: with the engine pruned, setting MAAP_CTRL.en = 1 would pin
-  //! admission SHUT (the claim can never complete), so the CSR bit is
-  //! effectively reserved. The builder requires MAAP for every supported
-  //! configuration; numeric stream_dmac_base values are legacy scratch.
+  //! KL_maap. The builder refuses a configuration without it
   parameter int MAAP_P = 1,
-  //! KL_maap's millisecond base, for SIMULATION time compression only (the
-  //! CLKV_QTICK_CYC_P / PP_TIM_DIV_*_P precedent). DERIVED from the real
-  //! clock declaration, never mirrored, so a silicon build is bit-identical
-  //! to what shipped. A harness lowers it so the four-PROBE Annex B claim
-  //! walk (three 500..600 ms probe intervals) completes in a few hundred
-  //! thousand cycles instead of the 1.6e8 a real 100 MHz clock needs - the
-  //! ONLY way a testbench can see addr_valid_o assert at all.
+  //! the frequency in Hz that KL_maap takes its timers from; a bench lowers it to see a claim succeed
   parameter int MAAP_CLK_HZ_P = MILAN_CLK_FREQ_HZ,
-  //! I2S DAC playback (KL_i2s_playback, 552 LUT / 624 FF measured). 0 prunes
-  //! the serializer and its rate servo: the four i2s_dac_* pins park at 0 and
-  //! the I2SPB CSR group (0x6D8 stat / 0x6E0 trim+fill / 0x6F0 dbg) reads 0.
-  //! Legal when the board has no DAC. NOTE the second-order effect:
-  //! i2spb_converged is KL_avtp_rx_monitor(_ctx)'s servo_conv_i, and its
-  //! media-lock rule is `clk_src == 0 || servo_conv` - so on a pruned build
-  //! an EXTERNAL media clock NEVER reaches media lock. That is consistent
-  //! (there is no render device to converge) but it IS a behavioural
-  //! consequence; internal-clock media lock is immediate and unaffected.
+  //! KL_i2s_playback, the way to the I2S DAC
   parameter int I2SPB_P = 1,
-  //! RX station-address filter (rx_mac_filter + tcam, 504-569 LUT /
-  //! 1568-1570 FF measured). 0 prunes it and wires the post-PTP RX stream
-  //! STRAIGHT to the fabric-observer tap - which is bit-for-bit what the shipping
-  //! filter does with promisc_i = 1 (or with TCAM_CTRL[1] = 0 and
-  //! default_pass = 1). Hardware presence is independently selected by
-  //! board.features.rx_mac_filter. The supported receive policy remains
-  //! promiscuous with either setting; pruned TCAM_* words have no consumer.
+  //! rx_mac_filter, the receive filter by address. 0: every frame passes
   parameter int RXFILT_P = 1,
-  //! Area-budget static-conversion record (2026-07-29): the APRB
-  //! (0x8B4-0x8C4) and PBK (0x8C8-0x8D0) probe groups - closed-finding
-  //! diagnostics whose counters/latches die with the parameter; the CSR
-  //! range reads 0 on a pruned build (the LTAP precedent).
+  //! debug registers 0x8B4 to 0x8D0
   parameter int DPROBES_P = 1,
   //! Protocol-processor timer compression for SIMULATION only (the
   //! CLKV_QTICK_CYC_P precedent). Defaults are REAL time and are what silicon
@@ -333,65 +178,35 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! control plane (the legacy 1722.1/SRP plane is deleted, USER 2026-08-13).
   parameter int PP_TIM_DIV_US_P = MILAN_CLK_FREQ_HZ / 1_000_000,
   parameter int PP_TIM_DIV_MS_P = 1000,
-  //! ---- #637: the channel-map record writer and restore ------------------
-  //! Clocks per millisecond of the map writer's timers: its debounce (DR2a,
-  //! 500 ms), its retry backoff (DR2c, 500 ms) and its deadlines (DR3a's
-  //! 20 ms per wait and 1,000 ms aggregate, the port's 1,000 ms). Real time
-  //! by default, as the processor's own timebase derives it; a harness may
-  //! compress it alone.
+  //! the writer of the channel maps into the saved state (#637): clocks in 1 ms of its timers, which are
+  //! its debounce (DR2a, 500 ms), its retry (DR2c, 500 ms) and the three limits below
   parameter int AMR_MS_CYC_P = PP_TIM_DIV_US_P * PP_TIM_DIV_MS_P,
-  //! the deadlines, in those milliseconds: DR3a's ratified 20 ms per restore
-  //! wait and 1,000 ms for the whole restore from PP_CTRL[1] (the
-  //! processor's NVM_RS_AGG_CYC_P counts from the same start, so the map
-  //! restore keeps what the D3 walk left of it), and the port's
-  //! T-NVM-PORT-DEADLINE, 1,000 ms, per record-write wait in service. A wait
-  //! expires one tick past its bound, so it never ends early. Product builds
-  //! keep these values.
+  //! its longest waits in these milliseconds: for one answer while it restores (DR3a), for the whole restore
+  //! from PP_CTRL[1] on, and for one answer while it writes. A wait may take 1 ms more, never less
   parameter int AMR_RS_TMO_MS_P  = 20,
   parameter int AMR_RS_AGG_MS_P  = 1000,
   parameter int AMR_MEM_TMO_MS_P = 1000,
-  //! ACMP listener transition-ROM image. The processor $readmemh's it by this
-  //! name, and Vivado resolves a RELATIVE name against its own run directory -
-  //! so the integration hands over an ABSOLUTE path and the build stops
-  //! depending on where the tool was launched from.
+  //! the table of the ACMP listener's state machine. An absolute path, because the FPGA tool looks for a
+  //! relative one in the directory of its own run
   parameter string PP_TROM_HEX_P = "ltn_rom.hex",
-  //! ---- AECP descriptor store (protocol-processor 07 §3.3) ----------------
-  //! The uCPU microcode image and the geometry/base of the entity-model image
-  //! the descriptor store FETCHES FROM MAIN MEMORY. On this board that memory
-  //! is DDR3 and the SoC bridges the master (sw/litex/milan_soc.py); the base
-  //! is COMPILE-TIME by the processor's design, so there is no base register
-  //! for software to get wrong. The integration overrides PP_DESC_BASE_P to a
-  //! region the SoC reserves and software loads before enabling the entity.
+  //! the protocol processor's program, then the entity's descriptors in the main memory: their address,
+  //! the size of a line, the entries of the index and the longest wait. The SoC reserves the region, and
+  //! software fills it before it enables the entity
   parameter string PP_UCODE_HEX_P        = "ucode.hex",
   parameter logic [31:0] PP_DESC_BASE_P  = 32'h2000_0000,
   parameter int PP_DESC_LINE_BYTES_P     = 576,
   parameter int PP_DESC_IDX_ENTRIES_P    = 32,
   parameter int PP_DESC_MEM_TMO_CYC_P    = 4096,
-  //! ---- AECP response buffer (protocol-processor 03 §7) -------------------
-  //! Base of the response buffer's own main-memory region - a SECOND window,
-  //! 16 + PP_DESC_LINE_BYTES_P bytes wide, that the processor WRITES as well
-  //! as reads. Compile-time for the same reason PP_DESC_BASE_P is, and the
-  //! integration overrides it to a region reserved for the processor alone:
-  //! unlike the read-only descriptor image, an overlap here is silent
-  //! corruption of whatever it lands on. The SoC derives BOTH bases from its
-  //! own main_ram map and states why they cannot collide.
+  //! address of the processor's work area for AECP responses in the main memory, 16 + PP_DESC_LINE_BYTES_P
+  //! bytes. The processor writes there, so nothing else may
   parameter logic [31:0] PP_RESP_BASE_P  = 32'h2010_0000,
-  //! ---- the end-station reset on an AECP REBOOT (#787) -------------------
-  //! KL_reboot_ctrl's two waits, in the datapath's milliseconds (the tick
-  //! AMR_MS_CYC_P clocks long): the saved-state drain bound and the PHY
-  //! hold before each IPROG. Product builds keep these values; the bound
-  //! and the reasons are in docs/design/REBOOT_RESET.md
+  //! an AECP REBOOT (#787): the longest wait for the saved state, and how long the PHY is then held in reset
   parameter int REBOOT_DRAIN_MS_P = 10_000,
   parameter int REBOOT_HOLD_MS_P  = 3_500,
-  //! the MAC's statement of its transmit side, from which KL_reboot_ctrl
-  //! derives how long the PHY hold may wait for the frames already in it,
-  //! and the lower-frame gate its timeout and count top (MAC_GATE_*_C).
-  //! The SoC states it from the FIFOs it builds; the defaults are the
-  //! assumption for a MAC that states nothing. First the most octets of
-  //! line time the MAC can owe: every buffer, each buffered frame's framing,
-  //! one maximum frame being sent
+  //! what the MAC can still owe the line, in octets with the framing: a REBOOT waits so long for the last
+  //! frames. The SoC works it out from the FIFOs that it builds
   parameter int REBOOT_MAC_TX_OCTETS_P = 32_768,
-  //! ...and the slowest line rate it runs at, in Mbps
+  //! the slowest line rate of the MAC, in Mbps, for the same wait
   parameter int REBOOT_MAC_MIN_MBPS_P  = 10,
   //! the idle clocks the control lane's gasket holds after every control
   //! frame (ctl_ifg, the 2026-07-19 silicon workaround); 0 bypasses the
@@ -401,38 +216,19 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! sim_trunk.cpp checks its gasket against this default; the REBOOT egress
   //! bound is derived from the value built
   parameter int unsigned CTL_IFG_GAP_CYCLES_P = 512,
-  //! 1: the MAC boundary starts a gPTP or control frame only once the one
-  //! before it has left the MAC, counted from i_ethtxend_tgl (KL_mac_tx_gate,
-  //! #1118). 0 for an integration whose MAC does not flip i_ethtxend_tgl: no
-  //! gate, as before
+  //! 1: a gPTP or control frame starts only when the one before it has left the MAC, as i_ethtxend_tgl says
+  //! (#1118). 0 for a MAC that does not flip that signal
   parameter bit MAC_GATE_P = 1'b1,
-  //! ---- the control placement (#665) ---------------------------------------
-  //! 0, all-fabric: KL_pp_shadow runs ADP, ACMP, AECP and SRP, KL_maap runs
-  //! MAAP, and the i_ctl_*/o_ctl_* ports below are read by nothing and driven
-  //! 0. 1, split: the firmware owns every control protocol through the
-  //! mailbox (#665), so neither KL_pp_shadow,
-  //! KL_maap, KL_pp_maap_shim nor the map writer is built. Each face the
-  //! wrapper served is read from the ctl ports instead: the publication
-  //! block (contract 2.2 and 2.4), the face block (2.3) and the control
-  //! frames (docs/design/MAILBOX_SPLIT.md). Every ctl port is in this
-  //! module's clock; the SoC crosses them from the mailbox's.
+  //! who runs the control protocols (#665). 0: the hardware; the i_ctl_* inputs are not read, the o_ctl_*
+  //! outputs are 0. 1: the firmware, over these ports; KL_pp_shadow, KL_maap and the writer of the channel
+  //! maps are not built. docs/design/MAILBOX_SPLIT.md
   parameter int CTRL_SPLIT_P = 0,
-  //! the mailbox contract's source and sink entries per interface
-  //! (sw/mailbox/mailbox.yaml): the width of each per-entry ctl bus.
-  //! milan_soc.py refuses a contract with another count.
+  //! places in the i_ctl_* buses for sources and for sinks, as in sw/mailbox/mailbox.yaml
   parameter int CTRL_ENTRIES_P = 16
 )(
-  //! ---- AECP descriptor-image READ master (to the SoC's main memory) -----
-  //! The protocol processor's entity model lives in DDR3. This is its fetch
-  //! path, surfaced at the wrapper boundary rather than tied off inside it:
-  //! ONE outstanding request, responses IN ORDER, `rsp_last` ends the burst,
-  //! and a beat carries its LOWEST byte address in bits [63:56].
-  //! o_desc_mem_rsp_ready is tied 1 by the processor - it always sinks.
-  //! An integration with no memory to offer may tie i_desc_mem_req_ready to
-  //! 0: the store's watchdog then abandons the burst and every
-  //! READ_DESCRIPTOR degrades to NO_SUCH_DESCRIPTOR instead of hanging. That
-  //! is a legal wiring, but it must be DELIBERATE and stated, because the
-  //! entity then serves no descriptors at all.
+  //! --- the entity's descriptors, read from the main memory ---------------------
+  //! One burst at a time, its beats in order. The lowest address is in bits [63:56]. Without a memory, tie
+  //! i_desc_mem_req_ready to 0: every READ_DESCRIPTOR then fails, and nothing hangs
   output wire        o_desc_mem_req_valid,
   input  wire        i_desc_mem_req_ready,
   output wire [31:0] o_desc_mem_req_addr,
@@ -443,33 +239,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire        i_desc_mem_rsp_last,
   input  wire        i_desc_mem_rsp_err,
 
-  //! ---- AECP response-buffer READ+WRITE master (to the SoC's main memory) -
-  //! The SECOND main-memory master, and the reason it exists is area: the
-  //! response an AECP command builds is up to 16 + PP_DESC_LINE_BYTES_P bytes
-  //! and, held as fabric flops, it was the state that failed placement on a
-  //! die whose block RAM was already 100% used. It is a separate face from the
-  //! descriptor image above BY CONTRACT, not by convenience - both are
-  //! watchdog-bounded one-transaction clients and the SoC's memory system is
-  //! the arbiter.
-  //!
-  //! READ: same shape as the descriptor face - ONE outstanding request,
-  //! responses IN ORDER, `rsp_last` ends the burst, a beat carries its LOWEST
-  //! byte address in bits [63:56] - EXCEPT that o_resp_mem_rsp_ready is REAL
-  //! BACKPRESSURE and is NOT tied 1. A bridge SHALL hold a beat until it is
-  //! taken.
-  //! WRITE: ONE outstanding SINGLE-BEAT write. o_resp_mem_wr_addr is 8-byte
-  //! aligned, o_resp_mem_wr_data is the same big-endian lane as a read beat
-  //! (byte addr+n = bits [63-8n -: 8]), o_resp_mem_wr_strb bit n enables byte
-  //! n and A ZERO-STROBE BYTE SHALL NOT BE MODIFIED. i_resp_mem_wr_done is a
-  //! ONE-CYCLE COMMIT PULSE - same cycle as i_resp_mem_wr_ready for a posted
-  //! bridge, any later cycle for an acknowledged one - and no further write is
-  //! issued until it arrives. ORDERING: a read accepted after a write reported
-  //! done SHALL observe that write.
-  //! An integration with no memory to offer may tie i_resp_mem_req_ready and
-  //! i_resp_mem_wr_ready to 0: the buffer's watchdog then voids the response
-  //! and the AECP engine answers a well-formed ENTITY_MISBEHAVING instead of
-  //! hanging. Legal, but it must be DELIBERATE and stated - every AECP
-  //! response the entity builds is lost that way.
+  //! --- the work area for AECP responses, read and written ------------------------
+  //! It reads as above, but a beat must be held until it is taken. It writes eight bytes at a time, at an
+  //! address that is a multiple of 8. Bit n of the strobe is for the byte at address + n; a byte without its
+  //! bit must keep its value. i_resp_mem_wr_done pulses when the write is made, and a later read must see
+  //! it. Without a memory, tie both ready inputs to 0: every AECP response is then lost, and nothing hangs
   output wire        o_resp_mem_req_valid,
   input  wire        i_resp_mem_req_ready,
   output wire [31:0] o_resp_mem_req_addr,
@@ -487,21 +261,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire        i_resp_mem_wr_done,
   input  wire        i_resp_mem_wr_err,
 
-  //! ---- saved-state record image READ+WRITE master (to the SoC's main memory)
-  //! The THIRD main-memory master, KL_nvm_backend's (KL_pp_shadow): the
-  //! persisted record image lives in the reserved ppmem window
-  //! (docs/design/SAVED_STATE_FASTCONNECT.md section 8.1) and this face moves
-  //! record bytes between the processor's NVM port and that image. SAME
-  //! CONTRACT as the response face above, to the letter: one outstanding read
-  //! burst of 64-bit big-endian beats (this master only ever asks for one),
-  //! real `rsp_ready` backpressure, one outstanding single-beat 8-byte-aligned
-  //! write whose zero-strobe bytes SHALL NOT be modified, and a one-cycle
-  //! `wr_done` commit pulse in or after the `wr_ready` cycle. A separate face
-  //! for the same reason the response buffer is: one-transaction clients and
-  //! the SoC's memory system as the arbiter. An integration with no memory
-  //! to offer may tie i_nvm_mem_req_ready and i_nvm_mem_wr_ready to 0: the
-  //! backend then holds every configured operation until they arrive, and a
-  //! firmware that never configures an image never issues one.
+  //! --- the records of the saved state, read and written, with the same contract ----
   output wire        o_nvm_mem_req_valid,  //! read request, held until i_nvm_mem_req_ready
   input  wire        i_nvm_mem_req_ready,  //! the bridge accepts the request
   output wire [31:0] o_nvm_mem_req_addr,   //! lane address of the read, low three bits zero
@@ -519,25 +279,19 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire        i_nvm_mem_wr_done,    //! one-cycle commit pulse, in or after the ready cycle
   input  wire        i_nvm_mem_wr_err,     //! ...and the write failed: rides the done pulse
 
-  //! axis_clk domain (system clock, ~100 MHz) + active-low sync reset
+  //! --- clocks and resets; the resets are synchronous and active low -----------------
+  //! the clock of every signal here that names no other
   input  wire axis_clk,
-  input  wire        clk_audio_i,      //! clean MMCM audio clock (24.576 MHz nominal) for the I2S DAC serializer
-  //! item-4 TDM MASTER serial-domain clock (AUDIO_IF_MASTER_P != 0 only).
-  //! A SEPARATE net from clk_audio_i on purpose: clk_audio_i is 24.576 MHz by
-  //! CONTRACT, not by convention - KL_i2s_playback divides it /2 /8 /512 for
-  //! the DAC, the I2S capture /512 for its frame (on the I2S shapes the
-  //! domain grid KL_crf_tx stamps, #632), and
-  //! KL_mmcm_drp_servo measures it. A TDM32 master needs 98.304 MHz and
-  //! re-rating clk_audio_i would silently move all three. Left open on every
-  //! slave/I2S build (AUDIO_IF_CLK_HZ_P then only describes a divider nothing
-  //! uses).
+  input  wire        clk_audio_i,      //! 24.576 MHz for the DAC, the I2S input and the CRF
+  //! the TDM bus's clock when the FPGA drives it, AUDIO_IF_CLK_HZ_P. It is not clk_audio_i, whose frequency
+  //! the DAC, the I2S input and the servo rely on
   input  wire        clk_tdm_i,
   input  wire axis_resetn,
-  //! gtx_clk domain (125 MHz) used by the MAC-RX timestamping in ptp_ts_top
+  //! the clock of the PHC and of pps_o. The SoC connects axis_clk's clock here too
   input  wire gtx_clk,
   input  wire gtx_resetn,
 
-  // ---- AXI4-Lite CSR slave (from the CPU bus bridge; low 16 bits = offset) ----
+  // --- the registers, for the CPU: AXI4-Lite, byte addresses ---------------------
   input  wire [15:0] s_axi_awaddr,
   input  wire        s_axi_awvalid,
   output wire        s_axi_awready,
@@ -556,61 +310,48 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        s_axi_rvalid,
   input  wire        s_axi_rready,
 
-  // ---- Pmod I2S2 (AAF talker audio in; fabric is I2S clock master) ----
+  // --- the I2S audio input; the FPGA drives its clocks -----------------------------
   output wire                     i2s_mclk_o,
   output wire                     i2s_sclk_o,
   output wire                     i2s_lrck_o,
   input  wire                     i2s_sdout_i,
-  // ---- TDM bus (AUDIO_IF_SLOTS_P > 0) ------------------------------------
-  //  BOTH ROLES ARE WIRED OUT AND BOTH SETS OF PINS ALWAYS EXIST: a port's
-  //  DIRECTION cannot be parameterized in SystemVerilog, so a build that is
-  //  the bus MASTER cannot turn tdm_bclk_i around into an output. The slave
-  //  inputs are read only when AUDIO_IF_MASTER_P == 0 and the master outputs
-  //  are driven to 0 otherwise, so the SoC connects the pair its role needs
-  //  and leaves the other open (an unconnected port does not appear in the
-  //  generated top .v at all - the no-regression axiom holds by construction).
+  // --- the TDM bus -----------------------------------------------------------------
+  // A port cannot change its direction, so both sets of clock pins exist. The inputs are read when the codec
+  // drives the bus; the outputs are 0 then.
   input  wire                     tdm_bclk_i,     //! SLAVE role: bit clock in
   input  wire                     tdm_fsync_i,    //! SLAVE role: frame sync in
   output wire                     tdm_bclk_o,     //! MASTER role: generated bit clock
   output wire                     tdm_fsync_o,    //! MASTER role: generated frame sync (1-bclk pulse)
-  //! MEDIA-GRID TEST POINT (AX7101 J11.9). Toggles on every media sample
-  //! tick, so it is a 50%-duty square at fs/2 = 24 kHz. This is the ONLY
-  //! external view of media_tick_p: no CSR carries the grid's rate, and on a
-  //! TDM8-master shape tdm_fsync_o above rides clk_audio instead - a
-  //! different clock, -10.64 ppm by construction. Probing the two together
-  //! measures that difference with no peer device involved.
+  //! test point: toggles at every media tick, so 24 kHz at 48 kHz. Beside tdm_fsync_o it shows how the media
+  //! grid stands to the audio clock
   output wire                     media_lrclk_o,
-  //! PPS METROLOGY OUTPUT (AX7101 J11.35, ball C17 - issue #260). One rising
-  //! edge per PHC second, emitted by the timestamp counter's own comparator in
-  //! gtx_clk, so the edge is deterministic to a single tick rather than
-  //! carrying any engine's dispatch latency. This is the ONLY way this device's
-  //! gPTP accuracy can be measured against an external reference instead of
-  //! read back from its own servo. Structural 0 unless PPS_P = 1.
+  //! one rising edge at each second of the PHC, to compare the device's time with a reference outside (#260).
+  //! 0 without PPS_P
   output wire                     pps_o,
-  output wire                     tdm_mclk_o,     //! MASTER role: codec master clock (clk_tdm_i/2). On a blend build (AUDIO_IF_I2S_PAIR_P) the TDM header gets its OWN mclk pad so i2s_mclk_o can stay on the Pmod I2S2 (Arty D13, the CS5343 - HANDOVER 8.3b work item 1); solo-master builds keep mclk on i2s_mclk_o exactly as before and may leave this open.
-  output wire                     tdm_dout_o,     //! chmap follow-up 4: KL_tdm_render serial out (TDM8, ext-clocked by tdm_bclk/fsync)
+  output wire                     tdm_mclk_o,     //! MASTER role with AUDIO_IF_I2S_PAIR_P: the codec's master clock, half of clk_tdm_i. Without the I2S pair that clock is on i2s_mclk_o
+  output wire                     tdm_dout_o,     //! the played TDM slots
   input  wire                     tdm_data_i,
-  // ---- Pmod I2S2 DAC (line-out): zero-CPU playback of the bound stream ----
+  // --- the I2S audio output, to the DAC ----------------------------------------------
   output wire                     i2s_dac_mclk_o,
   output wire                     i2s_dac_sclk_o,
   output wire                     i2s_dac_lrck_o,
   output wire                     i2s_dac_sdin_o,
 
-  // ---- MAC-facing TX: datapath (shaper→PTP→ADP arbiter) → external MAC ----
+  // --- frames to the MAC ---------------------------------------------------------------
   output wire [TDATA_WIDTH-1:0]   m_axis_mac_tx_tdata,
   output wire [TDATA_WIDTH/8-1:0] m_axis_mac_tx_tkeep,
   output wire                     m_axis_mac_tx_tvalid,
   output wire                     m_axis_mac_tx_tlast,
   input  wire                     m_axis_mac_tx_tready,
 
-  // ---- MAC-facing RX: external MAC → datapath (into PTP-RX timestamping) ----
+  // --- frames from the MAC -------------------------------------------------------------
   input  wire [TDATA_WIDTH-1:0]   s_axis_mac_rx_tdata,
   input  wire [TDATA_WIDTH/8-1:0] s_axis_mac_rx_tkeep,
   input  wire                     s_axis_mac_rx_tvalid,
   input  wire                     s_axis_mac_rx_tlast,
   output wire                     s_axis_mac_rx_tready,
 
-  // ---- MAC configuration (to the external MAC) ----
+  // --- settings for the MAC and the PHY ------------------------------------------------
   output wire        o_mac_tx_en,
   output wire        o_mac_rx_en,
   output wire        o_mac_promisc,
@@ -621,55 +362,38 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire [63:0] o_mc_hash,
   output wire        o_phy_reset_n,
 
-  // ---- MAC status (from the external MAC) ----
+  // --- what the MAC and the PHY report ----------------------------------------------------
   input  wire [1:0]  i_mac_speed,
   input  wire        i_link_up,
   input  wire        i_mac_mii,           //! applied MAC clock selection (sys domain)
   input  wire        i_mac_mode_request,  //! synchronized AX7101 clock-change request
   output wire        o_mac_mode_grant,    //! both resets held for the requesting MAC
   input  wire        i_mac_tx_discard,    //! consuming the suffix of a flushed TX frame
-  //! the MAC's input crossing is in reset (its write side, on this clock): it
-  //! releases two clocks after o_mac_reinit falls, and destroys what it takes
+  //! the crossing into the MAC is in reset, so it loses every frame it takes. It is released two clocks after
+  //! o_mac_reinit falls
   input  wire        i_mac_tx_xing_rst,
-  output wire        o_mac_reinit,     //! link guard | LINK_CTRL[1] -> SoC MAC sys-side reset
-  output wire        o_eth_rst,        //! link guard sequenced eth-side CDC reset request
-  output wire        o_eth_guard,      //! ETH GUARD (CSR 0x7D8): 1 = CPU eth-disruption levers refused
-                                       //! (SoC syncs it into eth_tx/eth_rx as the MAC's
-                                       //! eth-domain reset; released BEFORE o_mac_reinit)
-  input  wire        i_full_duplex,
-  //! THE END-STATION RESET ON AN AECP REBOOT (#787, docs/design/REBOOT_RESET.md).
-  //! o_reboot_phy_hold is the reset-control bit: 1 = hold the PHY in reset
-  //! (the SoC sets the LiteEth PHY reset from it), rising once the saved
-  //! state has drained and every frame given to the MAC has reached its
-  //! PHY, and held until the reconfiguration. The ICAPE2 port carries the
-  //! IPROG sequence that reloads the configuration from flash: the SoC
-  //! instantiates the primitive on it, RDWRB tied to write.
+  output wire        o_mac_reinit,     //! reset of the MAC's side in this clock: the link guard's, or LINK_CTRL[1]
+  output wire        o_eth_rst,        //! reset of the MAC's Ethernet side; the SoC takes it into those clocks. Ends before o_mac_reinit
+  output wire        o_eth_guard,      //! ETH_GUARD (0x7D8): 1 = the SoC refuses the CPU's own reset of the PHY
+  input  wire        i_full_duplex,    //! the link is full duplex
+  //! an AECP REBOOT (#787, docs/design/REBOOT_RESET.md): 1 holds the PHY in reset, from when the saved state is
+  //! written and the last frame has left, until the FPGA has loaded itself again through the ICAP port below
   output wire        o_reboot_phy_hold,
   output wire        o_icap_csib,      //! ICAPE2 CSIB, active low
   output wire [31:0] o_icap_i,         //! ICAPE2 I, bits of each byte reversed
-  //! async: the MAC flips it on the last octet of every frame it hands its
-  //! PHY (a reset-less toggle in the MAC's transmit domain). Tie 0 on a
-  //! build without a MAC: the REBOOT's egress wait then runs to its bound
+  //! in no clock of this module: flips at the last octet of each frame that the MAC gives the PHY. Without a
+  //! MAC tie it to 0; a REBOOT then waits its full time
   input  wire        i_ethtxend_tgl,
-  //! the split placement's REBOOT request (CTRL_SPLIT_P = 1; #871): the
-  //! firmware's reset port, a level in axis_clk (the SoC synchronises it),
-  //! held until the reload. It stands for the processor's reboot_req_o, and
-  //! KL_reboot_ctrl reads it as reboot_req_i. The all-fabric datapath reads
-  //! the processor's request instead and leaves this port unread; tie 0
+  //! with CTRL_SPLIT_P = 1: the firmware asks for the REBOOT, a level until the FPGA loads itself again.
+  //! Otherwise the protocol processor asks and this input is not read; tie it to 0
   input  wire        i_reboot_req,
-  //! async divide-by-2 toggles from the SoC's eth clock domains (link guard
-  //! liveness sensing; tie high on TBs/tops without a PHY - a static level
-  //! reads as a dead clock only until the guard is disabled via LINK_CTRL[2])
+  //! in no clock of this module: toggles from the Ethernet clocks, by which the link guard sees that they run.
+  //! Without a PHY a fixed level will do, with the guard switched off by LINK_CTRL[2]
   input  wire        i_ethrx_tgl,
   input  wire        i_ethtx_tgl,
   input  wire        i_ethact_tgl,
-  //! gPTP EGRESS LAUNCH RECORDS from the SoC's first-party observer at the
-  //! MAC's own transmit stream (KL_gptp_gmii_launch, issue #360). The
-  //! observer owns the clock-domain crossing, so these arrive already
-  //! synchronised into axis_clk; one record per frame the MAC launched,
-  //! plus the echo that re-establishes the observer position after a reset.
-  //! Tie 0 on a build with no MAC attached: a plane that receives no record
-  //! delivers no timestamp and says so through its counters.
+  //! what KL_gptp_gmii_launch saw at the MAC's transmit output (#360): a record for each frame, and an echo
+  //! after a reset. Without a MAC tie them to 0; gPTP then has no transmit times, and its counters show it
   input  wire        i_gptp_txrec_valid,
   input  wire        i_gptp_txrec_kind,     //! 0 = frame, 1 = echo
   input  wire [11:0] i_gptp_txrec_oidx,  //! observer position of this frame
@@ -678,44 +402,28 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [15:0] i_gptp_txrec_seq,   //! sequenceId read off the wire
   input  wire  [7:0] i_gptp_txrec_delta, //! measured cycle distance
   input  wire        i_gptp_txrec_abort, //! no measurement in this record
-  //! the seal the plane offers that observer, and the crossing's delivery
-  //! report. The observer's ECHO is the acknowledgement the plane waits for;
-  //! this input reports only that the crossing delivered the generation.
+  //! the generation that the gPTP plane offers this observer. The acknowledge says only that it arrived; the
+  //! observer's answer is its echo
   output wire        o_gptp_txseal_req,
   output wire  [3:0] o_gptp_txseal_gen,
   input  wire        i_gptp_txseal_ack,
-  //! RMON event pulses from the external MAC (lane index == ethernet_events_t
-  //! enum). Lanes TX_FIFO_GOOD_FRAME/RX_FIFO_GOOD_FRAME are IGNORED here: the
-  //! datapath derives them itself from the MAC AXIS boundary handshake (RMON
-  //! never-worked-on-silicon fix, 2026-07-22 - the LiteX SoC glue tied this
-  //! whole bus to 0 because LiteEth exposes no Forencich-style event pulses,
-  //! so every lane counted nothing on both boards). Integrations supply only
-  //! the MAC-internal lanes (underflow/overflow/bad-frame/bad-FCS); tie 0
-  //! when the MAC exposes none.
+  //! pulses from the MAC, one bit for each event of ethernet_events_t. The bits of the two good-frame events
+  //! are not read, because the datapath counts those frames itself. Without such a MAC tie them to 0
   input  wire [_ETH_EVENT_COUNTER-1:0] i_mac_events,
-  //! RMON per-lane CAPABILITY mask from the integration (CSR 0x204 STATS_CAP):
-  //! bit n = 1 means lane n has a real event source in THIS build. A lane whose
-  //! bit is 0 is structurally silent - its STAT word is not a measurement, and
-  //! software must report "not supported" rather than "no errors". The two
-  //! good-frame lanes are OR-ed in below because the datapath derives them
-  //! itself, so they are supported on every integration by construction. Tie 0
-  //! together with i_mac_events when no MAC is attached at this boundary; the
-  //! SoC's KL_mac_rmon_events publishes the real mask.
+  //! 1 for each event that has a source in this build (STATS_CAP, 0x204). The counter of another one reads 0
+  //! and says nothing. The two good-frame events always count as present
   input  wire [_ETH_EVENT_COUNTER-1:0] i_mac_events_cap,
 
-  // ---- interrupt (milan_csr aggregate: tx_ts_ready | link_change | rmon_rollover) ----
+  //! milan_csr's interrupt, a level
   output wire        o_irq_csr,
 
-  // ---- AECP IDENTIFY control (Milan FR-MGT-01): board LED blink hook ----
+  //! for the LED of AECP IDENTIFY. Always 0 today: nothing connects the processor's value to it yet
   output wire        o_identify,
 
-  // ---- audio-MMCM media-clock servo (KL_mmcm_drp_servo -> MMCME2_ADV at
-  //      the SoC layer; UG472 PS + XAPP888 DRP interfaces). i_ps_clk is
-  //      the MMCM PSCLK domain (SoC: 200 MHz idelay; DS181 MMCM_FMAX_PSCLK
-  //      450 MHz at -1); the DRP DCLK is axis_clk. Tops without the MMCM
-  //      tie: ps_clk = axis_clk, drp_rdy/do = 0, locked = 1, ps_done = 0.
-  //      The servo engages while a CRF or AAF CLOCK_SOURCE is followed
-  //      (media_clk_resolve below, #74 and #629). ----
+  // --- the MMCM of the audio clock, for KL_mmcm_drp_servo -----------------------------------
+  // i_ps_clk is the MMCM's PSCLK; the DRP port is in this module's clock. The servo works while a received
+  // stream is the clock source (#74, #629). Without an MMCM: i_ps_clk = axis_clk, i_mmcm_locked = 1, and 0
+  // on the other inputs.
   input  wire        i_ps_clk,
   output wire [6:0]  o_mmcm_drp_addr,
   output wire        o_mmcm_drp_en,
@@ -728,31 +436,26 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        o_mmcm_ps_en,
   output wire        o_mmcm_ps_incdec,
   input  wire        i_mmcm_ps_done,
-
-  // ---- the split placement's control face (CTRL_SPLIT_P = 1, #665) --------
-  //! Read by nothing and driven 0 while CTRL_SPLIT_P = 0. In the split, the
-  //! SoC's KL_mbx_cdc carries each across from the mailbox (sys) into this
-  //! clock with cdc_handshake or toggle+sync, and the frames through async
-  //! FIFOs. Per-source and per-sink buses carry CTRL_ENTRIES_P entries, the
-  //! contract's count; this shape reads the first ACMP_SRC_C or ACMP_SINKS_C.
-  //! The control frames' ingress: a byte stream, the frame's last byte with
-  //! o_ctl_rx_last (no FCS), held until i_ctl_rx_ready
+  // --- the control protocols in firmware, CTRL_SPLIT_P = 1 (#665) ------------------------------
+  // KL_mbx_cdc brings every signal from the mailbox's clock into this one. "Contract" is
+  // sw/mailbox/mailbox.yaml, explained in docs/design/MAILBOX_SPLIT.md. A bus for sources or sinks has
+  // CTRL_ENTRIES_P places, and this build reads the first of them.
+  //! received control frames, one octet a beat, without the FCS; held until i_ctl_rx_ready
   output wire        o_ctl_rx_valid,
   output wire [7:0]  o_ctl_rx_data,
   output wire        o_ctl_rx_last,
   input  wire        i_ctl_rx_ready,
-  //! ...and their egress, one byte a beat, into the control lane
+  //! control frames to send, one octet a beat
   input  wire        i_ctl_tx_valid,
   input  wire [7:0]  i_ctl_tx_data,
   input  wire        i_ctl_tx_last,
   output wire        o_ctl_tx_ready,
-  //! the mailbox's LINK and GM events (IEEE 802.1AS-2011 clause 10: a new
-  //! grandmaster from best master selection)
+  //! for the mailbox's LINK and GM events; a new grandmaster by IEEE 802.1AS-2011 clause 10
   output wire        o_ctl_link_up,
   output wire        o_ctl_gm_change_p,
   output wire [63:0] o_ctl_gm_id,
   output wire [7:0]  o_ctl_gptp_domain,
-  //! the class-D publication block (contract 2.2, 2.4), sampled whole
+  //! what the firmware publishes (contract 2.2 and 2.4), always whole
   input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_da_gate,     //! DA_GATE.OPEN per source
   input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_licence,     //! LICENCE.ACTIVE per source
   input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_talker_decl, //! TALKER_DECL.DECLARED per source
@@ -765,10 +468,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_sid_valid,   //! BINDING.SID_VALID per sink
   input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_started,     //! BINDING.STARTED per sink
   input  wire [CTRL_ENTRIES_P*64-1:0] i_ctl_pub_sid,         //! SID per sink, read only while SID_VALID
-  //! the face block's settings (contract 2.3, class F), each the value of
-  //! the last commit the datapath took. F_CTRL.READY stands for the
-  //! processor's enable and restore start, which no fabric block reads, so
-  //! it has no port: the firmware opens AECP on it itself.
+  //! the settings (contract 2.3), each from the last commit. F_CTRL.READY has no port: nothing here needs it
   input  wire [15:0]                  i_ctl_cur_config,      //! F_ENTITY.CUR_CONFIG
   input  wire [7:0]                   i_ctl_identify,        //! F_ENTITY.IDENTIFY
   input  wire [15:0]                  i_ctl_clk_src_index,   //! F_CLOCK.SOURCE_INDEX
@@ -780,26 +480,23 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_fmt_out_v,       //! F_SRC_VALID.FMT_OUT per source
   input  wire [CTRL_ENTRIES_P*64-1:0] i_ctl_fmt_in,          //! F_FMT_IN per sink
   input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_fmt_in_v,        //! F_SNK_VALID.FMT_IN per sink
-  //! F_RESTORE and F_NVM: the saved-state store's status, read back by CSR
-  //! and the REBOOT drain
+  //! F_RESTORE and F_NVM: the state of the saved-state store, for software and for the REBOOT
   input  wire [5:0]                   i_ctl_restore,         //! {RB, CLOSED, BLANK, FAIL, DONE, BUSY}
   input  wire [2:0]                   i_ctl_rs_cause,        //! F_RESTORE.RS_CAUSE
   input  wire [1:0]                   i_ctl_restore_cause,   //! F_RESTORE.CAUSE
   input  wire [5:0]                   i_ctl_nvm,             //! {IMG_VALID, PEND, STALE, DIRTY, ALARM, BACKED}
   input  wire [3:0]                   i_ctl_nvm_verdict,     //! F_NVM.VERDICT
-  //! the four request and answer windows (class R), each held by its
-  //! requester from req until the answer it reads while wait is low
+  // --- four windows, each a request and its answer (contract, class R) ------------------------
+  // The request and all that belongs to it hold until the answer, which is valid while wait is low.
   input  wire        i_ctl_ctr_req,                          //! GET_COUNTERS
-  //! the request's descriptor type, index and quadlet, held from req; the
-  //! answer, taken while wait is low
+  //! the descriptor and which counter; then the answer
   input  wire [15:0] i_ctl_ctr_type,
   input  wire [15:0] i_ctl_ctr_index,
   input  wire [5:0]  i_ctl_ctr_word,
   output wire [31:0] o_ctl_ctr_data,
   output wire        o_ctl_ctr_wait,
   input  wire        i_ctl_amap_req,                         //! GET_AUDIO_MAP
-  //! the request's descriptor, map, selector and record, held from req; the
-  //! answer, taken while wait is low
+  //! the descriptor, the map, what is asked and which record; then the answer
   input  wire [15:0] i_ctl_amap_type,
   input  wire [15:0] i_ctl_amap_index,
   input  wire [15:0] i_ctl_amap_map_index,
@@ -808,10 +505,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire [63:0] o_ctl_amap_data,
   output wire        o_ctl_amap_wait,
   input  wire        i_ctl_edit_req,                         //! ADD/REMOVE_AUDIO_MAPPINGS, a beat
-  //! the beat's phase, removal, descriptor, count, record and value, held
-  //! from the clock before req rises until req falls (the record's
-  //! capture-source word is registered, #927); the answer, taken while wait
-  //! is low
+  //! the beat's phase, 1 to remove, the descriptor, the number of records, this record and its value. They are
+  //! there one clock before the request, because the record's capture source passes a register (#927); then
+  //! the answer
   input  wire [2:0]  i_ctl_edit_phase,
   input  wire        i_ctl_edit_remove,
   input  wire [15:0] i_ctl_edit_type,
@@ -823,8 +519,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire [63:0] o_ctl_edit_data,
   output wire        o_ctl_edit_wait,
   input  wire        i_ctl_gsi_req,                          //! GET_STREAM_INFO, GET_AVB_INFO, GET_AS_PATH
-  //! the request's kind, descriptor, selector, ordinal and property, held
-  //! from req; the answer, taken while wait is low
+  //! what is asked, the descriptor, which part, which entry and the property; then the answer
   input  wire [1:0]  i_ctl_gsi_kind,
   input  wire [15:0] i_ctl_gsi_type,
   input  wire [15:0] i_ctl_gsi_index,
@@ -833,8 +528,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [63:0] i_ctl_gsi_prop,
   output wire [63:0] o_ctl_gsi_data,
   output wire        o_ctl_gsi_wait,
-  //! the face events (class E): the Table 5.22 counter-change arbiter's
-  //! descriptor, one a cycle while any is pending, and three pulses
+  // --- events for the firmware (contract, class E) -----------------------------------------------
+  //! a descriptor with a changed counter (Milan v1.2 Table 5.22), one a cycle while any waits; then three
+  //! pulses: AVB information, AS path, audio map
   output wire        o_ctl_ctr_chg_valid,
   output wire [15:0] o_ctl_ctr_chg_type,
   output wire [15:0] o_ctl_ctr_chg_index,
@@ -842,11 +538,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        o_ctl_asp_chg_p,
   output wire        o_ctl_amap_wr_p
 );
-  // P12 (docs/fpga/FPGA_DESIGN.md section 2): the 0x800 window's LCTX/TCTX port-B
-  // read/snap/write bundles and the ACMP context-table port are wired to
-  // the REAL engines inside this module (KL_avtp_rx_monitor_ctx /
-  // KL_aaf_packetizer / KL_acmp_lstn_ctx via its wrapper) — the P11
-  // boundary ports and their SoC inert ties are GONE.
 
   // ==========================================================================
   //  Internal AXIS hops for the fabric endpoint
