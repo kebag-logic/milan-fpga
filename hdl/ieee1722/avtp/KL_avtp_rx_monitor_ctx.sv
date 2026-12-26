@@ -111,7 +111,7 @@ module KL_avtp_rx_monitor_ctx #(
   output wire [31:0] cnt_ts_not_valid_o,
   output logic        media_locked_o,    //! context 0 is locked
   //! per context, one cycle: one of its counters changed (Milan v1.2 5.4.5.2 Table 5.22). The
-  //! notification scheduler merges them and sends at most one a second (#726)
+  //! notification scheduler merges them and sends at most one per second (#726)
   output logic [N_LISTENERS_P-1:0] dirty_p_o,
   output logic        pdu_accept_p_o,    //! pulse: a context accepted a PDU
   output logic [3:0]  pdu_accept_idx_o,  //! that context
