@@ -107,7 +107,7 @@ def main() -> None:
     """Temporary source fixtures never touch repository RTL or generated files."""
     with tempfile.TemporaryDirectory(prefix='elaboration-guards-') as directory:
         count = controls(Path(directory))
-    require(first_read.main() == 0, 'a module without defaults is refused before any instance sizes it')
+    require(first_read.main() == 0, 'a module of hdl/ is refused before any instance sizes it, or was never read')
     print(f'elaboration guard self-test: {count} controls passed')
 
 
