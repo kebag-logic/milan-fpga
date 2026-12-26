@@ -25,9 +25,16 @@
 // the link stay the last negotiation's (22.2.4.1.7: the restart bit clears
 // itself, so no read-back tells the two apart). BMSR's link status
 // latches low (22.2.4.2.13): a loss the test latches reads as link down once,
-// at the PHY's own address. Every frame and every publication is recorded with
-// the bus access it ended at, and the first violation of the frame is kept as
-// a finding instead of aborting the test.
+// at the PHY's own address. A Realtek PHY's (PHYID1, register 2, 0x001c)
+// PHYSR, register 17 as the RTL8211E's, reads the link the PHY resolved: the
+// abilities in force where it `negotiates`, else registers 4 and 9 as they
+// stand, shared with the partner's (1000BASE-T only on a PHY with BMSR's
+// extended capability and 1000BASE-T in register 15), or BMCR's forced mode;
+// none on a link down, a negotiation incomplete or a MASTER-SLAVE fault. Where
+// `vendor_raw` it reads register 17 as the test set it. Every frame and every
+// publication is recorded with the bus access it ended at, a publication with
+// the link negotiated then, and the first violation of the frame is kept as a
+// finding instead of aborting the test.
 
 #ifndef PHY_PEER_HPP
 #define PHY_PEER_HPP
@@ -51,6 +58,7 @@ struct Frame {
 struct Publication {
     std::uint32_t word;
     std::size_t at;
+    unsigned active = 0;   // the peer's `active_speed` as it was published
 };
 
 struct Peer {
@@ -66,6 +74,7 @@ struct Peer {
     unsigned restarts = 0;
     bool negotiates = false;                   // a restart latches the abilities in force and sets the link
     bool fault_latches = false;                // 10.15 latches high and a read at the PHY's address clears it
+    bool vendor_raw = false;                   // PHYSR reads as set, not as resolved
     std::uint16_t active_anar = 0, active_gctrl = 0;
     unsigned active_speed = 0;                 // Mb/s of the link negotiated on them, 0: none
     std::uint32_t word = 13u;                  // link_status's value; a suite sets the reset it models
@@ -101,7 +110,7 @@ struct Peer {
     void write(std::uintptr_t a, std::uint32_t v, std::size_t at) {
         if (a == status) {
             word = v;
-            published.push_back({v, at});
+            published.push_back({v, at, active_speed});
             return;
         }
         if (a != w) return;
@@ -140,7 +149,7 @@ private:
             if ((command >> 10) != 6u) violate("not a Clause-22 read or write");
             if (edge == 46u) {
                 const unsigned reg = command & 31u;
-                input = regs[reg];
+                input = read_register(reg);
                 if (reg == 1u && latched_down && addressed) {
                     input &= ~4u;
                     latched_down = false;
@@ -172,6 +181,34 @@ private:
     }
 
 public:
+    // PHYSR's register on a Realtek PHY, 32 (none) on another.
+    unsigned vendor_register() const { return regs[2] == 0x001cu ? 17u : 32u; }
+    // The link the PHY resolved, as PHYSR reads it.
+    std::uint16_t vendor_status() const {
+        unsigned speed = 0, full = 0;   // speed: 1000, 100 or 10 Mb/s, 0 for none
+        if ((regs[1] & 0x0004u) == 0u) return 0u;
+        if ((regs[0] & 0x1000u) == 0u) {
+            speed = (regs[0] & 0x0040u) != 0u ? 1000u : (regs[0] & 0x2000u) != 0u ? 100u : 10u;
+            full = (regs[0] & 0x0100u) != 0u;
+        } else if ((regs[1] & 0x0020u) != 0u) {
+            if ((regs[1] & 0x0100u) != 0u && (regs[15] & 0x3000u) != 0u && (regs[10] & 0x8000u) != 0u) return 0u;
+            const unsigned anar = negotiates ? active_anar : regs[4];
+            const unsigned gctrl = negotiates ? active_gctrl : regs[9];
+            const bool gigabit = (regs[1] & 0x0100u) != 0u && (regs[15] & 0x3000u) != 0u;
+            const unsigned gig = gigabit ? (gctrl << 2) & regs[10] & 0x0c00u : 0u;
+            const unsigned base = anar & regs[5] & 0x03e0u;
+            speed = gig != 0u ? 1000u : (base & 0x0180u) != 0u ? 100u : base != 0u ? 10u : 0u;
+            full = (gig & 0x0800u) != 0u || (gig == 0u && (base & 0x0100u) != 0u) ||
+                   (gig == 0u && (base & 0x0180u) == 0u && (base & 0x0040u) != 0u);
+        }
+        if (speed == 0u) return 0u;
+        const unsigned code = speed == 1000u ? 2u : speed == 100u ? 1u : 0u;
+        return static_cast<std::uint16_t>(code << 14 | (full ? 0x2000u : 0u) | 0x0c00u);
+    }
+    // Register `reg` as a read at the PHY's address returns it (a latched loss apart).
+    std::uint16_t read_register(unsigned reg) const {
+        return reg == vendor_register() && !vendor_raw ? vendor_status() : regs[reg];
+    }
     // A negotiation on the registers as they are now: registers 4 and 9 latched as the abilities in force, the link
     // the highest mode they share with the partner's, or none, and BMSR's autonegotiation complete.
     void negotiate() {

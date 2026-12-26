@@ -120,7 +120,20 @@ Firmware therefore does not gate either one on AEM verification. The fabric
 holds every transmitter that takes its source address from `MAC_ADDR_LO/HI`
 until step 2 has written both words (#839); the gPTP plane's address is the
 same station MAC, written into its program ROM by the builder, so it is not
-held. Firmware performs this order:
+held. No gate on the gPTP plane's path to the MAC is the firmware's. Its one
+gate, the MAC's lower-frame gate (#1118), holds a gPTP or control frame only
+while the frame before it is still in the MAC: it is open out of reset and has
+no CSR or firmware enable. Its timer never opens it: a frame the MAC lost
+keeps gPTP and control waiting, reported at `A_TXARB_DIAG` lane 6. The gate
+cannot tell whose end it sees. After a lower frame is lost, the next frame end
+of any class opens it, and each lost frame leaves the count one high: every
+later lower frame holds the gate that many ends beyond its own, until a
+guard-on reset, which the fabric runs on a lost clock and firmware can request
+through `LINK_CTRL[1]` once `ETH_GUARD` is unlocked. With the guard disabled
+(`LINK_CTRL[2]`), `LINK_CTRL[1]` resets the MAC's system side alone: from its
+end the gate is closed for gPTP and control, with lane 6's abort and locked
+bits set, until a reset with the guard on (`KL_mac_tx_gate.sv`).
+Firmware performs this order:
 
 1. Keep both compatibility enable bits clear, leaving the shared AVDECC
    control plane disabled while the PHC and fabric gPTP plane remain active.
@@ -2193,9 +2206,21 @@ That write clears reset and isolate.
 An unacknowledged read of registers 15, 4, 9 or 0 writes nothing; the next poll retries.
 The AX7101 MAC runs at 1 Gb/s only, so a partner without 1000BASE-T gets no link.
 MAC_STATUS then reports the link down, instead of a silent 100 Mb/s link.
-A PHY without that ability is never written and keeps its own advertisement.
-That is the retired Arty's 10/100 PHY, whose MII MAC runs 10 and 100 Mb/s.
+A PHY without that ability is the retired Arty's 10/100 PHY, whose MII MAC runs 10 and 100 Mb/s.
+No AVB runs below 100 Mb/s ([#1135](https://github.com/kebag-logic/milan-fpga/issues/1135), [the link-rate floor](../limitations/LINK_RATE_FLOOR.md)).
+So that PHY's register 4 is written with 100BASE-TX full duplex alone below 1000 Mb/s, the selector and pause bits kept, and auto-negotiation restarted; register 9 is not written.
+A 10 Mb/s link, forced or negotiated, is published as link down.
 The [stricter readings page](../reference/STRICTER_READINGS.md#link-speed) records this choice.
+After each write of the advertisement the init reads registers 9 and 4 back, and a read-back that does not hold the advertisement is logged on the console, nothing more.
+The poll publishes only the link the PHY itself resolved ([the resolved link](../limitations/LINK_RATE_FLOOR.md#the-resolved-link)).
+It reads the PHY family's status register on every poll whose capability it read: the RTL8211E's PHYSR (register 17) where PHYID1 reads 0x001c, the DP83848's PHYSTS (register 16) where it reads 0x2000.
+Once negotiation is complete, the word is that register's, checked against the PHY's capability as the same poll reads it.
+A capability read the PHY does not acknowledge publishes link down, and the status register is then not read.
+A PHY with 1000BASE-T full duplex ability is the gigabit build's, whose MAC runs at 1 Gb/s only, so 1000BASE-T full duplex is its one word up.
+Any other PHY is the 10/100 PHY of an MII build, so 100BASE-TX full duplex is its one word up.
+The poll reads no page to decide the link, so whether the advertisement's write or its restart took does not change the word.
+A forced mode, a half-duplex or 10 Mb/s link, an unacknowledged or disagreeing status register and a PHY of another family are published as link down.
+So a restart the PHY lost, which leaves the old 10 Mb/s negotiation on the wire while the new pages share 100BASE-TX full duplex, is published as link down.
 The poll runs on every boot path that passed the CSR identity check ([#70](https://github.com/kebag-logic/milan-fpga/issues/70)).
 `nvm_boot()` arms it before its shape check, so the persistence-disabled path publishes the link too.
 That path also installs the console idle hook; the writer behind it is never admitted.
@@ -2206,9 +2231,16 @@ Two gigabit arms start the selector, pause, MASTER-SLAVE, power-down and loopbac
 Forcing or dropping any of those twelve bits fails.
 The init's other pass-through bits are unmodified by construction and not graded: register 4 bits 15, 13 and 12, and register 0 bits 13 and 8 to 0.
 The peer refuses registers 15, 9, 4 and 0 in turn, and each refusal must leave no write.
-The host driver grades each property by name, and fifty-one planted mutants each fail one.
-Two PHYs without 1000BASE-T full duplex ability are discovered afresh and must stay unwritten.
-The one with register 15 must have it read once per boot, not on every poll.
+The host driver grades each property by name, and sixty-eight planted mutants each fail one.
+Two PHYs without 1000BASE-T full duplex ability are discovered afresh and must be written with 100BASE-TX full duplex alone and restarted once.
+A refused read of register 4 or 0 there must leave no write, and a 10 Mb/s link, forced or negotiated, must be link down.
+A forced 100 Mb/s link, a negotiated half-duplex one and a status register that reads another mode or is not acknowledged must be link down.
+On each PHY family, a lost restart over a 10 Mb/s negotiation must keep the link down for four polls.
+A lost register 4 write, with the link down and with it up, must be logged and its half-duplex link kept down, and a lost register 9 write must be logged.
+The host's peer computes registers 16 and 17 from the negotiation in force: a page written takes effect only at a restart the peer takes.
+The one with register 15 must have the init read it once per boot; each later poll reads it once, for the capability.
+A gigabit PHY that loses the init's restart, with its register 4 write taken and with it lost, must publish the same words, link down for the 100BASE-TX link left on the wire, and read its status register once per poll.
+A status register resolving 1000BASE-T full duplex must be link down on a PHY without the extended capability or whose register 15 offers no 1000BASE-T full duplex, and published on one whose register 15 offers it.
 A gigabit PHY with auto-negotiation disabled must have it enabled by the restart.
 The link-status CSR feeds MAC_STATUS and the existing fabric consumers.
 The stated maximum publication period is 250 ms for the measured duties.

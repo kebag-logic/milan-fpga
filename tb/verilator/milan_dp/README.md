@@ -111,15 +111,16 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #653 unbind order and Table 5.6 pair (the UNB section of obj_notify)](#the-653-unbind-order-and-table-56-pair-the-unb-section-of-obj_notify)** -- An unbind of each locked input, graded for the response-before-push order and the Table 5.6 pair, with its trace and its mutants
 - **[The #858 ENTITY available_index (the AIDX section of obj_notify)](#the-858-entity-available_index-the-aidx-section-of-obj_notify)** -- READ_DESCRIPTOR(ENTITY)'s available_index against the last ENTITY_AVAILABLE on the wire, through advertisements, a departure and a re-enable, with its four planted arms
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
-- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its forty-four planted defects and its make -j8 gate from a clean tree
+- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its forty-seven planted defects and its make -j8 gate from a clean tree
 - **[The answer windows at their seam (obj_qseam, obj_qseam8, obj_qseamgm)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8-obj_qseamgm)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, a grandmaster change with the gPTP plane on, the window digest a move compares, and eighty planted defects
-- **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, fifteen plants and what it finds
+- **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, twenty-one plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
 - **[The split image's audio maps on the render store (obj_twin_maps, #923)](#the-split-images-audio-maps-on-the-render-store-obj_twin_maps-923)** -- The platform firmware's ADD and REMOVE_AUDIO_MAPPINGS on the render map store through the EDIT window, the format verdict that follows them, a saved map restored at the next boot, and the planted defect #923 found
 - **[One stream bound to several Stream Inputs on the split half (obj_twin8_\*, #948)](#one-stream-bound-to-several-stream-inputs-on-the-split-half-obj_twin8_-948)** -- The split half at the 8x8 shape with its own firmware: a controller binds two, then three Stream Inputs to one peer talker's stream over ACMP and unbinds one, each bound input counting and receiving every PDU, and the planted defect #948 found
 - **[The #839 station MAC from reset (obj_bootsa)](#the-839-station-mac-from-reset-obj_bootsa)** -- The boot leg that drives the firmware's own boot order and grades every frame's source address up to and past the first ENTITY_AVAILABLE, the early-enable boots that hold MAAP, AAF and CRF, the octet comparison across the stamp, what it does not grade, and its twelve planted controls
 - **[The #972 link from reset (obj_linkreset_\*)](#the-972-link-from-reset-obj_linkreset_)** -- The split datapath at 1x1/1if and 8x8/1if from reset with the PHY's link retained: no frame before the firmware's publication, the gPTP plane's frames after it, a refused boot that sends nothing, and a planted reset at link up caught
 - **[The #1032 speed switch (obj_linkreset_\*)](#the-1032-speed-switch-obj_linkreset_)** -- The plane's pair in force and the shadow's ingress correction after each published speed, the shape held across a link-down, and seven plants.
+- **[The #1137 lower-frame gate through a link-guard reset (obj_linkreset_gate1x1)](#the-1137-lower-frame-gate-through-a-link-guard-reset-obj_linkreset_gate1x1)** -- The MAC's lower-frame gate held closed through both phases of the guard's reset and a full control lane, every held frame leaving after it, no lost frame or stall reported, and three plants.
 - **[GM step re-base leg (#387)](#gm-step-re-base-leg-387)** -- A grandmaster change that steps the PHC under CRF selection, graded against the #387 render and #602 restart decisions, with negative controls
 - **[2026-08-13 — the control plane was SUBSTITUTED, and this suite was rewritten around it](#2026-08-13--the-control-plane-was-substituted-and-this-suite-was-rewritten-around-it)** -- What the legacy-plane deletion did to this suite: which checks were repointed to the protocol processor's class-D face and the 0x920 window, and which were deleted because their subject no longer exists
 - **[The device answers AECP now — and what this suite can and cannot see of it](#the-device-answers-aecp-now--and-what-this-suite-can-and-cannot-see-of-it)** -- What the AECP µCPU answers, why every leg here starts with no descriptor memory and AECP held until the restore, and the dynamic-output-map capability that the substitution cost
@@ -1591,6 +1592,13 @@ composes the split SoC's control path on two clocks:
 
 The receive filter is pruned (`RXFILT_P = 0`), the straight wire it is when
 promiscuous. The gPTP plane is off, as in the broad legs: no face here reads it.
+The bench's MAC sends each frame as it takes its last beat, so the top flips
+the datapath's frame-end toggle (`i_ethtxend_tgl`) there, and the MAC's
+lower-frame gate (#1118) runs as built. The broad legs elaborate
+`milan_datapath` with `MAC_GATE_P = 0`: their MAC never flips the toggle, so
+the gate would hold each lower frame to its timeout. The twin's all-fabric
+half flips it as this top does. `tb/verilator/adp_tx` grades the gate against
+a MAC with line time.
 
 Each check writes the contract's registers (`mbx_contract.h`) and reads the
 contract's registers or a datapath net its consumers read:
@@ -1602,8 +1610,9 @@ contract's registers or a datapath net its consumers read:
 | `[WIN]` | `CTR`, `AMAP` and `GSI` close `DONE` under their own tag; one request answered twice gives one non-empty word |
 | `[EDIT]` | the `EDIT` window on STREAM_PORT_OUTPUT 0 (#927), every beat closing `DONE` under its own tag. Phase 4 beat after beat, its records' cluster offsets alternating between one past the port's clusters (refused) and a mapping the live map holds (accepted): each verdict is its own record's. A REMOVE and an ADD through phases 0, 4, 1, 5 and 2 move channel 1 from cluster 1 to cluster 2, the live map then holding cluster 2's capture-source word, and two more put it back |
 | `[RX]` | an ADP frame reaches the adp ring whole; an AAF frame never reaches the mailbox; the datapath's drop count (`pp_rx_drops_w`, `PP_DIAG[15:8]`) reads 0, and a burst at the MAC past its tap's FIFO is counted there, each frame handed out or counted lost |
-| `[TX]` | a frame committed to the adp ring is held while the station MAC is unwritten and with its low half alone (#839's transmit gate, which holds the control lane in both placements), then leaves the MAC byte for byte once the bench writes both halves, as the platform's configure step does |
+| `[TX]` | a frame committed to the adp ring is held while the station MAC is unwritten and with its low half alone (#839's transmit gate, which holds the control lane in both placements), then leaves the MAC byte for byte once the bench writes both halves, as the platform's configure step does, its beats one a clock: the control lane's frame FIFO stores it whole ahead of the trunk (#1115) |
 | `[LINK]` | the effective link sets `LINK.UP`, its loss clears it, and its return sets it again |
+| `[CLA]` | at 1 Gb/s and at 100 Mb/s (the MAC's speed input and a MAC that takes beats at that line rate, with each frame's framing), the shape's AAF talker sending through `AAF_CTRL`'s diagnostic bypass (#1115): two maximum control frames are committed after a class A frame leaves; the MAC refuses once it has taken the first one's first beats, so that frame holds `adp_tx_mux` and the second fills the control lane's frame FIFO, which refuses its input, and a class A frame arrives during that refusal. Class A takes the boundary after the control frame in flight, its first beat within two of the MAC's ready clocks after that frame's last, and its wait from arrival is within the refusal left and one maximum control frame's line time. The MAC then refuses from the end of that class A frame until the second control frame is offered at `adp_tx_mux` and another class A frame arrives, and class A takes that contested boundary. The control frames' valid holds from the first beat to the last, a refused beat unchanged, and `A_TXARB_DIAG` reports no stall and no closed frame |
 | `[POL]` | for every talker of the shape, LICENCE bit s alone reaches ACTIVE, admitted and the stream gate every talker's emission reads as bit s alone; the CRF source's licence term reads the gate's top bit; a cleared LICENCE closes them all. The split's generate drives the two nets the processor drives in the all-fabric build, and the gate and every consumer after it are one RTL in both placements (#867) |
 | `[TAP]` | `u_tap` hands out ADP, AECP, ACMP and MAAP on 0x22F0, MSRP at 01-80-C2-00-00-0E and MVRP at 01-80-C2-00-00-21, each whole and counted; it refuses MSRP's and MVRP's EtherType at the other's group address, MSRP's at a unicast address, AAF and subtype 0xFD; a burst past its 4,096-byte FIFO filled to its last word counts each control frame it loses once and no refused frame or one-beat runt, and the count saturates at 255 |
 | `[RBT]` | last of all, the platform's reboot request, with the PHY hold and ICAPE2's CSIB looked at on every datapath clock. Without a request both stay idle over two millisecond ticks. A request holds the PHY on the second tick the controller can count, and it stays held until a reset. That reset comes off a tick; both pins are idle from its first clock to its last, it restarts the millisecond and it leaves nothing behind. A fresh request then runs to its reload: CSIB falls three milliseconds after the hold rises (`REBOOT_HOLD_MS_P` = 2 in this leg, and the tick that ends the last one), is low for eight clocks in a row, and the PHY stays held up to the next reset. In the split only `KL_reboot_ctrl` counts this millisecond |
@@ -1627,9 +1636,10 @@ starts long before the link.
 python3 tb/verilator/milan_dp/split_parallel.py --selftest
 ```
 
-`make split-mutants` runs `split_mutants.py`. It plants forty-four defects
+`make split-mutants` runs `split_mutants.py`. It plants forty-seven defects
 into copies of the datapath's split branch and the #839 transmit gate on its
-control lane, `KL_mbx_cdc`, its window and `KL_ctrl_split`. Each is built through the leg's recipe and must fail on the
+control lane, `KL_mbx_cdc`, its window, `KL_ctrl_split` and the control lane's
+frame FIFO (`KL_ctl_tx_fifo`, cut through, #1115). Each is built through the leg's recipe and must fail on the
 check it names, after a clean control passes. Eleven of them hold the Talker
 declaration's encoding, the tap's tuples and its drop count, and the
 datapath's own count wired to `PP_DIAG[15:8]`. Two hold the licence's path to
@@ -1644,7 +1654,10 @@ plant the millisecond: a tick that never comes, one a clock early, a period a
 clock short, and a divider no reset restarts. Three tie the platform's request
 off or on, or invert it. Five plant the controller's wiring: its reset tied off,
 the PHY released before the reset or while CSIB is low, and CSIB falling on a
-tick before the hold or while the reset lasts.
+tick before the hold or while the reset lasts. Two hold the `[CLA]` row
+(#1135): the frame FIFO pausing a clock once a refused beat is taken, every
+octet kept, which no other check of the leg fails, and `adp_tx_mux` ranking
+the control lane above class A.
 
 `make split-cdc` runs `split_cdc_check.py`. It elaborates `KL_mbx_cdc` with
 the primitives as blackboxes. Every flop's inputs, every output and every
@@ -1670,8 +1683,9 @@ writer that still has records, or the hold at the product's 3,500 ms. The
 `reboot_ctrl` bench grades all of these on the module alone.
 
 `tb_split_top` brings the datapath's CSR window (its AXI4-Lite port) out for
-that simulation; the split leg writes only the station MAC through it, for
-the `[TX]` checks.
+that simulation; the split leg writes the station MAC through it, for the
+`[TX]` checks, and `AAF_CTRL`'s enable and diagnostic bypass for the `[CLA]`
+row, which sets them back after it.
 
 ## The answer windows at their seam (`obj_qseam`, `obj_qseam8`, `obj_qseamgm`)
 
@@ -1874,11 +1888,16 @@ amend it.
   `CTRL_PLAT_MAAP_PREFERRED`. No product default changes.
 - **Both datapaths elaborate alike** apart from the placement: the receive
   filter pruned and the gPTP plane off, as `tb_split_top` has them. Neither
-  takes the broad legs' `-G` compressions.
+  takes the broad legs' `-G` compressions, and both keep the MAC's lower-frame
+  gate, each flipping the frame-end toggle on a frame's last beat.
 
 The split half's millisecond is one `KL_mbx` tick. The bench services the
 loop until it owes nothing, so the firmware is never late against its own
-clock. The two clocks are never compared.
+clock. The two clocks are never compared. A tick runs only as many datapath
+cycles as that service takes, and ends once the MAC is idle. So a frame held
+whole in the trunk's frame FIFO, or waiting out the gasket's gap, leaves in a
+later tick: the split's times are the loop's, not the RTL's (#1115 moved the
+first LeaveAll from 27510 to 27512 with the frames' bytes unchanged).
 
 ### The stimulus
 
@@ -1926,7 +1945,16 @@ item 6).
 Frames are compared as the wire carries them: one shorter than 60 bytes is
 padded with zeros to 60, as the SoC's MAC pads it (`LiteEthMACCore`
 `with_padding`, `milan_soc.py`). An ADP or MAAP frame one half sent after the
-other's last is not a difference while the other's next was not yet due.
+other's last is not a difference while the other's next was not yet due. The
+same holds for a CONTROLLER_AVAILABLE command to one controller: the next one
+comes 30 to 60 s after the last one's response (Milan v1.2 5.4.5.3), and the
+draw follows each half's own frame timing (#1115). Only such a command is
+excused, and only when it is the other half's last command to that
+controller again, `sequence_id` aside, and its own half's history allows it:
+at least 30 s after the controller's response to that half's previous
+command, whatever its status, since the firmware's monitor re-arms on any
+answer (`aecp.c`), or, when no response came, 250 ms after that command as
+its one retry, which carries that command's `sequence_id`.
 
 [`twin_decode.py`](twin_decode.py) reads the captures, and
 [`twin_grades.py`](twin_grades.py) grades each half on its own:
@@ -2081,7 +2109,7 @@ item 2).
 
 ### The plants
 
-`make twin-plants` runs sixteen plants. Each must be refused by its words
+`make twin-plants` runs twenty-one plants. Each must be refused by its words
 twice. Against the unplanted capture of the half it plants, every finding must
 be about the planted protocol. That control also counts each grade finding the
 plant adds to the planted half, or takes from it. Between the placements, the
@@ -2104,11 +2132,16 @@ or moved the traces of, the owed fabric defects #893's pin fixed.
 | `command-byte` | one byte other than `sequence_id` of the first CONTROLLER_AVAILABLE to the first controller | `AECP command 0 differs at byte 33` |
 | `command-sequence` | the second CONTROLLER_AVAILABLE to the second controller given the first's `sequence_id` | `the CONTROLLER_AVAILABLE commands to the second controller go from sequence_id 0 to 0` |
 | `response-sequence` | the first controller's answer to CONTROLLER_AVAILABLE one `sequence_id` higher | `the first controller's CONTROLLER_AVAILABLE response at ms 52806 carries sequence_id 2, its command's 1` |
+| `controller-available-repeats` | the split's last CONTROLLER_AVAILABLE to the second controller sent twice more, 1 and 2 ms later with the next `sequence_id`s, each answered | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-refused-repeats` | the second controller's answer to that command refused (NOT_IMPLEMENTED), and the command sent twice more, 250 and 500 ms later with the next `sequence_id`s, each refused: a refusal is a response | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-fresh-retry` | the answer to that command dropped, and the command sent again 250 ms later with the next `sequence_id`, unanswered: a retry carries its command's | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-destination` | that command's destination MAC with its last octet inverted | `AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-type` | that command sent as ENTITY_AVAILABLE (`command_type` 0x0002), a trailing command of another type | `[DIFF] the split sent and the fabric did not: AECP command command 0x0002 to the second controller` |
 | `table-10-3` | the split's second Domain New sent as JoinMt, as the fabric sends it | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 190 is not an Applicant's message: from AN, Table 10-3's tx! sends New` |
 | `received-join` | a peer's Domain JoinIn received at 30500 ms, so the Registrar goes IN | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing` |
 | `leave-all-declaration` | the split's Domain withdrawn after 30 s by a legal trace (Lv, then Mt) | `MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the split's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x1, {none} x3]` |
 | `talker-failed-back` | the split's Talker declared as Talker Failed again, as before #895: each Talker Advertise vector re-encoded in place as Talker Failed of the same StreamID and events, code 2 | `MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the split's [{Talker Failed stream_id 024b4c4b4c010000; Domain value 06030002} x1` |
-| `leave-all-omission` | the split's first MSRP LeaveAll frame after 20 s carrying the declared Domain, sent without the Domain's vector (its LeaveAll kept) | `[MRP] split MSRP Domain value 06030002: nothing at ms 27510 (a LeaveAll) is not an Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt` |
+| `leave-all-omission` | the split's first MSRP LeaveAll frame after 20 s carrying the declared Domain, sent without the Domain's vector (its LeaveAll kept) | `[MRP] split MSRP Domain value 06030002: nothing at ms 27512 (a LeaveAll) is not an Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt` |
 | `mvrp-join-in` | the split's second VID 2 message, a JoinMt with its Registrar MT, sent as JoinIn, as the fabric sends it | `[MRP] split MVRP VID 0002: JoinIn at ms 200 is not an Applicant's message: from AA, Table 10-3's tx! sends JoinMt` |
 | `mvrp-received-join` | a peer's VID 2 JoinIn received at 30500 ms, so MVRP's Registrar goes IN | `[MRP] split MVRP VID 0002: JoinMt at ms 31010 is not an Applicant's message: from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing` |
 
@@ -2511,8 +2544,9 @@ transmitters that take their source address from that pair (the processor's
 control lane, MAAP, the AAF talkers and the CRF talker) at frame start. It
 also stamps octets 6 to 11 of every control-lane frame from the pair. The stamp is needed because the
 processor builds a PDU into its TX slot before it offers it. The gPTP plane
-is not held: its program ROM carries the same station MAC, and its path to
-the MAC stays free of runtime gates.
+is not held: its program ROM carries the same station MAC, and no gate on its
+path to the MAC is the firmware's (its one gate is the MAC's autonomous
+lower-frame gate, #1118).
 
 The boot is the firmware's, not a copy of it. `gen_boot_fw.py` copies the
 CSR accessors, `configure_fabric()` and `entity_advertise()` out of
@@ -2723,6 +2757,91 @@ restored head must pass.
 
 Like linkreset, the leg is outside the hosted case inventory: run it by name.
 
+## The #1137 lower-frame gate through a link-guard reset (`obj_linkreset_gate1x1`)
+
+The MAC's lower-frame gate (`KL_mac_tx_gate`) admits a lower-class frame only
+while no other one is inside the MAC. A link-guard reset loses the frames the
+MAC holds, so the gate must not count one there: it holds the lower lanes
+closed for the whole reset and the two clocks the MAC's input crossing stays
+in reset after it, and restarts empty only from a reset of both MAC sides.
+
+`sim_link_reset.cpp --gate-reinit 1` runs on a 1x1/1if split model built with
+the shipping AX7101 MAC figures (`../adp_tx/gate_export.py`, without the live
+switch) and `MAC_GATE_P = 1`. The bench MAC loses every frame its eth side
+holds when `o_eth_rst` rises, and keeps them through a reset of the sys side
+alone. Its input crossing (`mac_tx_cdc`) resets with `o_mac_reinit` and
+releases two clocks after it falls (`i_mac_tx_xing_rst`): the beats it takes
+in reset are destroyed, and a frame that kept its last beat but lost another
+reaches the line malformed. Firmware frames are compared byte for byte, but
+for the source address the datapath writes. The firmware's frames enter on
+the control lane. The firmware publishes the link at 20 ms, and the arms then
+start the reset through `LINK_CTRL[1]` behind the `A_ETH_GUARD` key:
+
+- **HOLD**: a frame offered as `eth_rst` rises;
+- **SETTLE**: a frame offered about 600 clocks before the reset's release,
+  after `eth_rst` falls;
+- **FULL**: 40 frames offered as HOLD starts, more than the control lane's
+  frame FIFO holds, so `ctl_tx_mux` is refused through the reset too;
+- **LANE 6**: a frame whose end the MAC never reports, its late end, a
+  second such frame, a reset of the sys side alone (`LINK_CTRL[2]` set), then
+  a reset with the guard on;
+- **CLASS A**: the AAF talker opened by `AAF_CTRL[1]`, each episode started so
+  that a class A last beat lands on edge d of the release, d = -1 to +3
+  (each miss moves the next episode's start by its error), two firmware
+  frames behind it;
+- **QUARANTINE**, from the datapath's reset: the AAF talker on, a firmware
+  frame counted in the MAC whose end never comes, and `LINK_CTRL` 5, 7, 5, a
+  reset of the sys side alone, before the gate's timeout; two more firmware
+  frames offered, a second such reset a millisecond later, then a reset with
+  the guard on.
+
+In HOLD and SETTLE, no lower frame enters the MAC inside the reset, and the gate
+is closed on every clock of it and of the crossing's reset. The frame held
+through the reset leaves within 64 clocks of the release, whole. A second
+frame, offered 8 clocks after the release, leaves within the gasket's gap and
+its fill. In FULL, every frame leaves after the release. Then lane 6 of
+`A_TXARB_DIAG` reports neither the gate's timeout (bit 14) nor a stuck gate
+(bit 6), and no merge reports a stall (`[23:16]`). A lost end sets both bits;
+its late end clears bit 6 and leaves bit 14; a sys-only reset leaves a stuck
+gate stuck; a reset with the guard on clears bit 6, and a frame after it
+leaves within its gap. With class A ending on each edge, both firmware frames
+behind it leave and the gate is never left stuck. No lower frame reaches the
+line with a destroyed beat (class A frames do, with a count reported: the
+talkers are not held by the reset). The datapath's reset clears lane 6. In
+QUARANTINE, bits 6 and 14 read 1 as soon as the reset has ended, a
+millisecond on and after the second reset, although class A frames go on
+ending; no lower frame enters the MAC and no class A beat waits; the reset
+with the guard on clears bit 6 and the two held frames leave. Every CSR access
+is answered.
+
+At the #1137 head: 59 checks pass. Each held frame leaves 10 clocks after the
+release and the next one 522 clocks after its offer; 40 of 40 frames leave in
+FULL; `A_TXARB_DIAG` reads `0xa7000000`, then `0xa7004040` at a lost end,
+`0xa7004000` after its late end and after the recovery, and `0xa7004040` after
+the sys-only reset. Class A lands on each edge within four episodes, and the
+two firmware frames behind it leave 145 and 665 clocks after the release. In
+QUARANTINE it reads `0xa7004040` throughout while 16 class A frames leave, and
+the held frames leave 10 and 530 clocks after the recovery.
+
+`make gatereinit` builds the model and runs the leg. `make gatereinit-plants`
+runs `gatereinit_plants.py` in a clean checkout. It plants each defect in place,
+rebuilds the model, requires the named check to fail, then restores and
+verifies the source:
+
+| Plant | Defect | Caught by |
+|---|---|---|
+| `gate-recovery-unwired` | the gate is not held by the link guard's reset | `the gate is closed on every clock of the reset and its crossing's (HOLD)` |
+| `gate-xing-reset-unwired` | the gate is not told of the crossing's reset | `the gate is closed on every clock of the reset and its crossing's (HOLD)` |
+| `gate-forgets-on-sys-only-reset` | every reset is taken as an empty MAC | `a sys-only reset leaves the gate stuck (bit 6)` |
+| `lane6-lock-tied` | lane 6's lock bit tied to 0 | `a lost end: lane 6 reads the gate stuck (A_TXARB_DIAG bit 6)` |
+| `lane6-abort-tied` | lane 6's abort bit tied to 0 | `a lost end: lane 6 latches its timeout (A_TXARB_DIAG bit 14)` |
+| `gate-reinit-unwired` | the gate is not told of the guard's reset level | `quarantine: lane 6 closed and reported at once after a sys-only reset (bits 6 and 14)` |
+| `class-a-gated-while-stuck` | class A is held while lane 6 reads the gate closed | `quarantine: no class A beat waits` |
+| `gptp-ctl-watchdog-runs-through-reset` | `gptp_ctl_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
+| `ctl-tx-watchdog-runs-through-reset` | `ctl_tx_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
+
+Like linkreset, the leg is outside the hosted case inventory: run it by name.
+
 ## GM step re-base leg (#387)
 
 The true-ratio leg also commands an absolute software settime under the
@@ -2786,6 +2905,16 @@ accept phase. At head `471892a9`, both round-2 reviews measured 103 checks
 and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
 [R367-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861301512)).
 
+**A command the full receive FIFO drops is offered again.** The processor's
+receive tap stores every 0x22F0 frame, the peer's AAF PDUs too. It reads its
+FIFO one octet a cycle, so a 230-octet PDU costs it 259 cycles. At 2 MHz one
+arrives every 250 cycles: the FIFO stays full and drops a whole frame about
+every 5250 cycles. At 50 MHz a PDU arrives every 6250 cycles.
+An AECP command is dropped or not by its phase against that pattern.
+The harness reads the FIFO's own drop report and offers that command again.
+A command the processor took and did not answer is not offered again, so its checks fail.
+The run prints how many commands it offered again.
+
 **It runs in the default sweep, with its negative controls, in its own suite.**
 `run` here no longer runs it: the #621 phase made it this suite's costliest leg.
 The [`milan_dp_gm_steps`](../milan_dp_gm_steps) suite runs the clean leg once.
@@ -2817,15 +2946,16 @@ Each control must fail its named check:
 | PHC adjtime becomes an `mr` cause 256 cycles later | datapath | CLKV: PHC-only steps leave INTERNAL mr unchanged (#602) | `gmstep-mutants`, option-off leg |
 | a PHC step suppresses a coincident CRF restart | datapath | coincident: a PHC step does not suppress the CRF restart | `gmstep-mutants` |
 | the detector exempts this station's own boot identity | datapath | boot grandmaster: the detector pulsed once, at this station's own identity -> GM A | `gmstep-mutants` |
+| the processor's answers never reach the wire | datapath | media: SET_CLOCK_SOURCE to the CRF answers SUCCESS | `gmstep-mutants` |
 
 Each control costs one datapath elaboration.
 The sweep carries five controls named by the two acceptances.
 
-The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-one controls.
+The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-two controls.
 Each runs on the whole leg, the #621 phase included.
 The `CONTROLS` list in [`gmstep_mutants.py`](../milan_dp_gm_steps/gmstep_mutants.py) defines that inventory.
 
-It includes the eighteen tabulated above, plus three #545 controls.
+It includes the nineteen tabulated above, plus three #545 controls.
 The additions cover the policy level and applied-rate tail.
 
 See the [explicit-campaign rule](../../../docs/testing/TESTING.md#1-verilator-rtl-harnesses---tbverilator-the-live-regression).

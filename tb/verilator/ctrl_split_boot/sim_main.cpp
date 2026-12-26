@@ -124,6 +124,9 @@ private:
         ++bit_;
     }
     unsigned reg(unsigned r, bool addressed) {
+        // PHYSR, the RTL8211E's register 17: the link it resolved, 1000BASE-T full duplex while the link is up (the
+        // split poll publishes that resolution, ctrl_plat_phy.h THE RESOLUTION)
+        if (r == 17u) return up_ ? 0xac00u : 0u;
         if (r != 1u) return regs_[r];
         const bool latched = latched_ && addressed;
         if (latched) latched_ = false;

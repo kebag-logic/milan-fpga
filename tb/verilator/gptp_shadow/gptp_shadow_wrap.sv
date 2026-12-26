@@ -211,7 +211,11 @@ module gptp_shadow_wrap #(
     output wire        dbg_phc_slew_o,
     output wire        dbg_phc_step_v_o,
     output wire [15:0] dbg_txts_state_o,
-    output wire [15:0] dbg_txts_torn_o
+    output wire [15:0] dbg_txts_torn_o,
+    //! the departure fence, read where it decides: its hold request and
+    //! whether it is still open (#1137)
+    output wire        dbg_fence_hold_o,
+    output wire        dbg_fence_open_o
 );
 
   localparam int unsigned FO_DEPTH_C = 512;
@@ -748,6 +752,8 @@ module gptp_shadow_wrap #(
   assign dbg_eng_txts_type_o = u_shadow.eng_txts_type_w;
   assign dbg_eng_txts_ok_o   = u_shadow.eng_txts_ok_w;
   assign dbg_eng_txts_gen_o  = u_shadow.eng_txts_gen_w;
+  assign dbg_fence_hold_o    = u_shadow.egress_hold_w;
+  assign dbg_fence_open_o    = u_shadow.fn_S == 2'd0;  // FN_OPEN
 
   KL_ptp_clock_validity #(
       .QTICK_CYC_P   (64),

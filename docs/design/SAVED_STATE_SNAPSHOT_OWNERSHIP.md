@@ -1683,7 +1683,7 @@ The backend retains its nominal 50 ms hold.
 Its free-running millisecond tick gives a 49 ms guaranteed floor.
 The first tick can arrive immediately after ARM.
 The acceptance limit is therefore 24.5 ms, half that floor.
-**The worst 8x8 measurement is 14.53320 ms** (#584's receipt).
+**The worst 8x8 measurement is 14.53320 ms** (#584's receipt, measured again unchanged for #1135).
 Its floor ratio is 3.3716x.
 The margin to 24.5 ms is 9.96680 ms.
 Since #584 each 8x8 STREAM_PORT_INPUT owns one AUDIO_CLUSTER, so the 8x8 census is 172 records and 13,850 bytes.
@@ -1700,19 +1700,22 @@ The word-copy remedy gained 11.06894 ms of margin there.
 Since the #70 receipt the firmware changed in its PHY path only, which this SoC compiles out; `nvm_capture()`, the backend's capture hold and the census are unchanged.
 The census is 172 records and 13,850 bytes at 8x8 since #584, 54 and 3,290 at 1x1.
 The receipt binds the unchanged firmware and the 8x8's new census.
+#1135 changed the PHY path again, and all six arms were measured again, on Verilator 5.050 (the receipt before used 5.052).
+78 of 96 captures repeat #584's system-cycle counts, and every 8x8 maximum is unchanged.
+The 1x1 ON maximum moved from 3.96810 to 3.96816 ms, and the 100 MHz 8x8 OFF minimum from 10.92073 to 10.92242 ms.
 
 Each point contains 16 captures per traffic arm.
 The published maximum includes every capture in both arms.
-The 1x1 maximum is 3.96810 ms (12.3485x floor ratio).
+The 1x1 maximum is 3.96816 ms (12.3483x floor ratio).
 
 | Shape | CPU / system MHz, basis | Traffic | Elapsed ms, minimum to maximum | 49 ms / arm maximum |
 |---|---|---|---|---|
-| 1x1 | 50 / 100, contract | ON | 3.95802 to 3.96810 | 12.3485x |
+| 1x1 | 50 / 100, contract | ON | 3.95684 to 3.96816 | 12.3483x |
 | 1x1 | 50 / 100, contract | OFF | 3.90676 to 3.91180 | 12.5262x |
 | 8x8 | 50 / 100, contract | ON | 14.51936 to 14.53320 | 3.3716x |
 | 8x8 | 50 / 100, contract | OFF | 14.34008 to 14.34644 | 3.4155x |
 | 8x8 | 100 / 100, non-contract | ON | 10.93360 to 10.94370 | 4.4775x |
-| 8x8 | 100 / 100, non-contract | OFF | 10.92073 to 10.92626 | 4.4846x |
+| 8x8 | 100 / 100, non-contract | OFF | 10.92242 to 10.92626 | 4.4846x |
 
 Before #584 the 8x8 rows read 13.84694 to 13.86384 ms ON and 13.61714 to 13.67682 ms OFF.
 At 100 MHz they read 10.42120 to 10.43279 ms ON and 10.41591 to 10.41899 ms OFF.
@@ -1889,7 +1892,7 @@ Physical timing and memory ordering remain UNRESOLVED 6.
    The #621 receipt on dev measured 13.86318 ms, with a 10.63682 ms margin.
    At the previous census the word-copy remedy gained 11.06894 ms over historical byte copying.
    The unchanged nominal 50 ms hold is retained conditionally.
-   The 1x1 maximum is 3.96810 ms (12.3485x floor ratio).
+   The 1x1 maximum is 3.96816 ms (12.3483x floor ratio).
    Both intervals include the complete record walk and attestation.
    The 100 MHz 8x8 comparison is non-contract: 10.94370 ms maximum.
    [#565](https://github.com/kebag-logic/milan-fpga/issues/565) reconciles the configured clock with the contract.

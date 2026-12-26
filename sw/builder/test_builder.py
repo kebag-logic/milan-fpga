@@ -18278,6 +18278,81 @@ def test_reboot_egress_statement_gate_bites() -> None:
           f"{len(REBOOT_EGRESS_MUTATIONS)} cuts rejected, each naming its fact")
 
 
+def _mac_gate_crossing_findings(soc: str) -> list[str]:
+    """Gate 1g's findings over one spelling of sw/litex/milan_soc.py."""
+    bad = []
+    tree = ast.parse(soc)
+    mac = next((n for n in ast.walk(tree)
+                if isinstance(n, ast.ClassDef) and n.name == "MilanMAC"), None)
+    if mac is None:
+        return ["MilanMAC is not defined"]
+    resets = [ast.unparse(n.value) for n in ast.walk(mac) if isinstance(n, ast.Assign)
+              and [ast.unparse(t) for t in n.targets] == ["tx_xing_rst"]]
+    if resets != ["ResetSignal('macsys' if milan_cd == 'sys' else 'macdp')"]:
+        bad.append(f"tx_xing_rst is not the reset of the domain that takes the datapath's beats: {resets}")
+    boundary = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
+                and ast.unparse(n.func) == "_mac_tx_boundary"]
+    if boundary != ["_mac_tx_boundary(self, L, tx_dp.dp, milan_cd, tx_xing_rst)"]:
+        bad.append(f"the gmii_mii boundary does not flush on tx_xing_rst: {boundary}")
+    ports = [n for n in ast.walk(mac) if isinstance(n, ast.Call) and ast.unparse(n.func) == "dict"
+             and any(k.arg == "o_o_reboot_phy_hold" for k in n.keywords)]
+    wired = [ast.unparse(k.value) for c in ports for k in c.keywords if k.arg == "i_i_mac_tx_xing_rst"]
+    if wired != ["tx_xing_rst"]:
+        bad.append(f"the datapath's i_i_mac_tx_xing_rst is not tx_xing_rst: {wired}")
+    if not re.search(r"i_i_mac_tx_xing_rst\s*=\s*0\s*,", soc):
+        bad.append("the no-MAC stub does not tie i_i_mac_tx_xing_rst to zero")
+    for domain, origin in (("self.cd_macsys", "ResetSignal('sys')"), ("self.cd_macdp", "ResetSignal(milan_cd)")):
+        syncs = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) == "AsyncResetSynchronizer" and ast.unparse(n.args[0]) == domain]
+        if syncs != [f"AsyncResetSynchronizer({domain}, {origin} | self.reinit | self.mode_reinit)"]:
+            bad.append(f"{domain[8:]} does not reset with the guard's reinit, released on its own clock: {syncs}")
+    return bad
+
+
+def test_mac_gate_crossing_reset() -> None:
+    """Gate 1g: the datapath's lower-frame gate is told of the reset of the
+    crossing that takes its beats (issue #1137).
+
+    WHY. That crossing's write side resets with the link guard's reinit and
+    releases two clocks after it falls, through its own synchroniser, and it
+    destroys every beat it takes until then. KL_mac_tx_gate counts no frame
+    taken on those clocks and opens only after them, from
+    i_mac_tx_xing_rst. This gate holds the port to the reset of the domain
+    the datapath's beats enter, macsys when the datapath runs on sys and
+    macdp otherwise, the gmii_mii boundary to the same reset, both domains
+    to the guard's reinit, and the no-MAC stub to a zero. The behaviour is
+    the gatereinit leg's (tb/verilator/milan_dp)."""
+    bad = _mac_gate_crossing_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1g:\n  " + "\n  ".join(bad)
+    print("  [gate 1g] the lower-frame gate reads the reset of the crossing that takes the datapath's beats, on "
+          "both clock paths and the gmii_mii boundary; the no-MAC stub ties it off")
+
+
+#: Each cut moves one fact gate 1g holds; the gate must name it.
+MAC_GATE_CROSSING_MUTATIONS = (
+    ('tx_xing_rst = ResetSignal("macsys" if milan_cd == "sys" else "macdp")',
+     'tx_xing_rst = ResetSignal(milan_cd)', "tx_xing_rst is not"),
+    ("_mac_tx_boundary(self, L, tx_dp.dp, milan_cd, tx_xing_rst)",
+     '_mac_tx_boundary(self, L, tx_dp.dp, milan_cd, ResetSignal("macdp"))', "boundary"),
+    ("            i_i_mac_tx_xing_rst = tx_xing_rst,\n", "", "i_i_mac_tx_xing_rst is not"),
+    ("i_i_mac_tx_xing_rst = 0,", "", "no-MAC stub"),
+    ("self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)",
+     "self.cd_macdp, ResetSignal(milan_cd) | self.mode_reinit)", "macdp does not reset"),
+)
+
+
+def test_mac_gate_crossing_reset_gate_bites() -> None:
+    """Gate 1g negative controls: every cut turns it red and names its fact."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new, words in MAC_GATE_CROSSING_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1g mutation: anchor {old!r} moved"
+        bad = _mac_gate_crossing_findings(soc.replace(old, new))
+        assert any(words in line for line in bad), \
+            f"gate 1g accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
+    print(f"  [gate 1g mutation] {len(MAC_GATE_CROSSING_MUTATIONS)}/"
+          f"{len(MAC_GATE_CROSSING_MUTATIONS)} cuts rejected, each naming its fact")
+
+
 #: Gate 1h (#1032, THE 100 Mb/s PAIR): the wiring milan_soc.py must carry, each fragment once: the argv hands the
 #: SoC both values, the SoC hands them to the MAC, and the MAC states them to milan_datapath with the switch.
 MII_PAIR_WIRING = (

@@ -1015,6 +1015,31 @@ class GptpPlaneHarness {
     }
   }
 
+  // Lane 5's abort is the control lane's frame FIFO dropping a frame longer
+  // than it holds (#1115). No control source can offer one (the module's
+  // elaboration check), so adp_tx/sim_fifo.cpp drives the real drop; this
+  // white-box pulse of the FIFO's own overflow register proves the parent's
+  // bit mapping: bit 13 sticky, lane 5's lock and stall and lanes 7:6 zero,
+  // and the reset clears it. It runs last: the reset ends the leg.
+  void prove_the_control_fifo_drop_reaches_lane_five(Vmilan_datapath *dut) {
+    auto *root = dut->rootp;
+    uint32_t txdiag = axi_read(dut, 0x784);
+    expect("TXARB lane 5 abort reads zero before a drop", (txdiag >> 13) & 1, 0);
+    root->milan_datapath__DOT__ctl_tx_fifo__DOT__u_fifo__DOT__overflow_reg = 1;
+    tick(dut);                         // the sticky samples the pulse
+    tick(dut);
+    txdiag = axi_read(dut, 0x784);
+    expect("the control FIFO's drop is lane 5's abort, sticky", (txdiag >> 13) & 1, 1);
+    expect("TXARB lane 5 lock and stall and lanes 7:6 stay zero",
+           txdiag & 0x00E0C0E0u, 0);
+    dut->axis_resetn = 0;
+    run(dut, 8);
+    dut->axis_resetn = 1;
+    run(dut, 8);
+    txdiag = axi_read(dut, 0x784);
+    expect("the reset clears lane 5's abort", (txdiag >> 13) & 1, 0);
+  }
+
   void prove_each_trunk_input_carries_its_source(Vmilan_datapath *dut) {
     // The fabric MAAP sends its first PROBE when it is enabled (KL_maap,
     // IEEE 1722-2016 Table B.7 Begin!), so the leg's last step gives the
@@ -1034,7 +1059,7 @@ class GptpPlaneHarness {
 
   // A_TXARB_DIAG is a public ABI, not a comment about implementation names.
   // Exercise the real default-only gptp_ctl_mux and prove its three verdicts
-  // reach lane 4.  The counter preloads below shorten a 2^16 watchdog wait;
+  // reach lane 4.  The counter preloads below shorten a 2^18 watchdog wait;
   // adp_tx/sim_super is the behavioral source-abandonment oracle, while this
   // white-box stimulus proves the parent integration's bit mapping.
   void prove_the_gptp_merge_verdicts_reach_lane_four(Vmilan_datapath *dut) {
@@ -1053,7 +1078,7 @@ class GptpPlaneHarness {
     uint32_t txdiag = axi_read(dut, 0x784);
     expect("TXARB_DIAG presence tag", txdiag >> 24, 0xA7);
     expect("gPTP merge lock is lane 4", (txdiag >> 4) & 1, 1);
-    expect("TXARB lanes 7:5 structural zero", txdiag & 0x00E0E0E0u, 0);
+    expect("TXARB lanes 7:5 read zero (no oversize control frame)", txdiag & 0x00E0E0E0u, 0);
 
     // The byte-to-wide gPTP gearbox may take several clocks to assemble beat 1.
     // Expiring the watchdog in that inter-beat gap is correctly an abandoned-
@@ -1068,7 +1093,7 @@ class GptpPlaneHarness {
            root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__src_tvalid_w,
            1);
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__to_cnt_r
-        = 1u << 16;
+        = 1u << 18;
     tick(dut);                         // held-valid refusal -> stall pulse
     tick(dut);                         // CSR sticky samples the pulse
     txdiag = axi_read(dut, 0x784);
@@ -1083,7 +1108,7 @@ class GptpPlaneHarness {
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__sel_r = 1;
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__flush_r = 0;
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__to_cnt_r
-        = 1u << 16;
+        = 1u << 18;
     dut->eval();
     expect("abort preload selects an absent gPTP source",
            root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__src_tvalid_w,
@@ -2394,6 +2419,7 @@ int GptpPlaneHarness::run() {
   prove_the_cease_countdown_exit_is_unchanged(dut);
   prove_ascapable_falls_when_the_guard_loses_the_receive_clock(dut);
   prove_each_trunk_input_carries_its_source(dut);
+  prove_the_control_fifo_drop_reaches_lane_five(dut);
 
   return report();
 }

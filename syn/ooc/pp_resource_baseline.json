@@ -24,30 +24,30 @@
      ],
      "standalone_clock_ns": []
     },
-    "inputs_sha256": "8cffabadd014d22a8239bb8a5a8a173f40ddb3eee278354dd5a39697396da1a9",
+    "inputs_sha256": "ad847ab24d00a4922e9d7443ab1c35c3e4072309ec5a0486cf6efa7fe04ce403",
     "figures": {
-     "LUT": 54002,
-     "FF": 55203,
-     "SLICE": 15849,
-     "BRAM_TILE": 84.5,
-     "RAMB36": 71,
-     "RAMB18": 27,
-     "DSP": 15,
-     "WNS_ns": 0.194,
-     "WHS_ns": 0.017,
-     "CARRY4": 3760
+     "LUT": 54266,
+     "FF": 55375,
+     "SLICE": 15848,
+     "BRAM_TILE": 85,
+     "RAMB36": 72,
+     "RAMB18": 26,
+     "DSP": 17,
+     "WNS_ns": 0.082,
+     "WHS_ns": 0.011,
+     "CARRY4": 3784
     },
     "scopes": {
      "wrapper": {
-      "LUT": 25379,
-      "FF": 20096,
+      "LUT": 25317,
+      "FF": 20102,
       "RAMB36": 16,
       "RAMB18": 3,
       "DSP": 8,
-      "CARRY4": 1600
+      "CARRY4": 1598
      },
      "ctl_fifo": {
-      "LUT": 72,
+      "LUT": 75,
       "FF": 34,
       "RAMB36": 1,
       "RAMB18": 1,
@@ -55,7 +55,7 @@
       "CARRY4": 3
      },
      "u_nvm": {
-      "LUT": 639,
+      "LUT": 630,
       "FF": 476,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -63,15 +63,15 @@
       "CARRY4": 47
      },
      "u_pp": {
-      "LUT": 24658,
-      "FF": 19254,
+      "LUT": 24612,
+      "FF": 19261,
       "RAMB36": 15,
       "RAMB18": 2,
       "DSP": 4,
-      "CARRY4": 1544
+      "CARRY4": 1542
      },
      "u_pp/g_rx_pool[0].u_rx_slots": {
-      "LUT": 38,
+      "LUT": 39,
       "FF": 38,
       "RAMB36": 1,
       "RAMB18": 0,
@@ -119,15 +119,15 @@
       "CARRY4": 38
      },
      "u_pp/u_aecp": {
-      "LUT": 8154,
+      "LUT": 8136,
       "FF": 3596,
       "RAMB36": 6,
       "RAMB18": 0,
       "DSP": 1,
-      "CARRY4": 454
+      "CARRY4": 452
      },
      "u_pp/u_aecp/u_d3": {
-      "LUT": 2080,
+      "LUT": 2068,
       "FF": 580,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -135,15 +135,15 @@
       "CARRY4": 103
      },
      "u_pp/u_aecp/u_dyn": {
-      "LUT": 1250,
+      "LUT": 1289,
       "FF": 467,
       "RAMB36": 0,
       "RAMB18": 0,
       "DSP": 0,
-      "CARRY4": 46
+      "CARRY4": 44
      },
      "u_pp/u_aecp/u_resp": {
-      "LUT": 331,
+      "LUT": 340,
       "FF": 260,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -151,7 +151,7 @@
       "CARRY4": 16
      },
      "u_pp/u_aecp/u_store": {
-      "LUT": 972,
+      "LUT": 974,
       "FF": 694,
       "RAMB36": 2,
       "RAMB18": 0,
@@ -159,7 +159,7 @@
       "CARRY4": 106
      },
      "u_pp/u_aecp/u_ucpu": {
-      "LUT": 1753,
+      "LUT": 1744,
       "FF": 495,
       "RAMB36": 3,
       "RAMB18": 0,
@@ -183,7 +183,7 @@
       "CARRY4": 0
      },
      "u_pp/u_dispatch": {
-      "LUT": 732,
+      "LUT": 733,
       "FF": 635,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -191,7 +191,7 @@
       "CARRY4": 18
      },
      "u_pp/u_dispatch/u_acmp_q": {
-      "LUT": 226,
+      "LUT": 225,
       "FF": 204,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -207,7 +207,7 @@
       "CARRY4": 0
      },
      "u_pp/u_dispatch/u_aecp_q": {
-      "LUT": 396,
+      "LUT": 397,
       "FF": 287,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -231,7 +231,7 @@
       "CARRY4": 0
      },
      "u_pp/u_listener": {
-      "LUT": 1547,
+      "LUT": 1553,
       "FF": 1064,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -255,7 +255,7 @@
       "CARRY4": 17
      },
      "u_pp/u_normalizer": {
-      "LUT": 77,
+      "LUT": 78,
       "FF": 307,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -263,7 +263,7 @@
       "CARRY4": 6
      },
      "u_pp/u_notify": {
-      "LUT": 2142,
+      "LUT": 2143,
       "FF": 1310,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -287,7 +287,7 @@
       "CARRY4": 73
      },
      "u_pp/u_nvm_shadow": {
-      "LUT": 798,
+      "LUT": 803,
       "FF": 1118,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -295,7 +295,7 @@
       "CARRY4": 51
      },
      "u_pp/u_originator": {
-      "LUT": 603,
+      "LUT": 604,
       "FF": 885,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -319,7 +319,7 @@
       "CARRY4": 0
      },
      "u_pp/u_rx_validator": {
-      "LUT": 501,
+      "LUT": 499,
       "FF": 751,
       "RAMB36": 0,
       "RAMB18": 1,
@@ -327,7 +327,7 @@
       "CARRY4": 39
      },
      "u_pp/u_scoreboard": {
-      "LUT": 153,
+      "LUT": 152,
       "FF": 169,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -343,15 +343,15 @@
       "CARRY4": 0
      },
      "u_pp/u_srp": {
-      "LUT": 5137,
-      "FF": 4899,
+      "LUT": 5104,
+      "FF": 4902,
       "RAMB36": 0,
       "RAMB18": 1,
       "DSP": 2,
       "CARRY4": 337
      },
      "u_pp/u_srp/u_admission": {
-      "LUT": 238,
+      "LUT": 239,
       "FF": 143,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -359,7 +359,7 @@
       "CARRY4": 22
      },
      "u_pp/u_srp/u_decoder": {
-      "LUT": 1032,
+      "LUT": 1033,
       "FF": 630,
       "RAMB36": 0,
       "RAMB18": 1,
@@ -367,7 +367,7 @@
       "CARRY4": 115
      },
      "u_pp/u_srp/u_domain": {
-      "LUT": 104,
+      "LUT": 102,
       "FF": 120,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -375,7 +375,7 @@
       "CARRY4": 0
      },
      "u_pp/u_srp/u_encoder": {
-      "LUT": 1402,
+      "LUT": 1408,
       "FF": 1163,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -383,7 +383,7 @@
       "CARRY4": 114
      },
      "u_pp/u_srp/u_listener": {
-      "LUT": 1057,
+      "LUT": 1050,
       "FF": 1328,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -391,7 +391,7 @@
       "CARRY4": 64
      },
      "u_pp/u_srp/u_talker": {
-      "LUT": 798,
+      "LUT": 758,
       "FF": 859,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -399,7 +399,7 @@
       "CARRY4": 9
      },
      "u_pp/u_srp/u_vlan": {
-      "LUT": 298,
+      "LUT": 300,
       "FF": 143,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -407,7 +407,7 @@
       "CARRY4": 13
      },
      "u_pp/u_talker": {
-      "LUT": 851,
+      "LUT": 855,
       "FF": 663,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -431,7 +431,7 @@
       "CARRY4": 4
      },
      "u_pp/u_tx_arbiter": {
-      "LUT": 191,
+      "LUT": 190,
       "FF": 182,
       "RAMB36": 0,
       "RAMB18": 0,
@@ -439,8 +439,8 @@
       "CARRY4": 4
      },
      "u_pp/u_tx_slots": {
-      "LUT": 352,
-      "FF": 135,
+      "LUT": 354,
+      "FF": 138,
       "RAMB36": 1,
       "RAMB18": 0,
       "DSP": 0,
@@ -448,7 +448,7 @@
      }
     }
    },
-   "measured": "2026-11-18, #665 (rulings issuecomment-6979461559, issuecomment-6979996755 and issuecomment-6981065172; the growth is area debt on #640, not a floor exception): the flip train's final head 05dc1791, step 11 (#939's frozen 0297a19a, #927) merged on the step-10 candidate c8ff391a, processor pin 801ef228 and FPGA-gPTP pin 1616fc8f. Explicit synth.maxThreads 1, general.maxThreads 32; the recipe's three placement directives from one synthesis checkpoint, ExtraTimingOpt selected by the gate at WNS +0.194 ns over ExtraPostPlacementOpt +0.115 ns and AltSpreadLogic_high +0.053 ns. 1 of 15,850 slices remain. Against the previous record (#883's route, ExtraPostPlacementOpt) the route moved by +541 LUT (tolerance +500), +232 FF (+600) and 0 slices (80), RAMB36 74 to 71, RAMB18 and DSP unchanged, WNS -0.140 ns and WHS 0: the gate refused it on LUTs alone. Attribution, both on ExtraPostPlacementOpt: the train before #927 places 53,571 LUTs (c8ff391a), +110 over the record; #927 adds about +400 LUT, +262 FF and -3 RAMB36, by hierarchy the render crossing's storage (KL_tdm_render_master u_fcdc, DIST_RAM_P 1: 3 RAMB36 to 128 LUTRAMs, +192 FF), the AAF clock meter (+41 LUT, -18 FF), the EDIT-window claim registers (+96 FF) and about +230 LUT of synthesis and placement variation in unchanged modules. Re-recorded through pp_resource_gate.py record --write, the record only. Every tolerance, floor and ceiling unchanged.",
+   "measured": "2026-12-24, #1115 A1, the control path's frame FIFO, second round (the +1 RAMB36 accepted on #1115 as A1's; docs/design/AREA_BUDGET.md): commit 43ae0ac54ed2f8040cb79c1e6aa8fad30d676895, A1 on #1112's head 1de1cfde, which merges dev 6b996a74, processor pin 801ef228 and FPGA-gPTP pin 1616fc8f; it replaces the first round's record at 13ce42ec. Explicit synth.maxThreads 1, general.maxThreads 32; the recipe's three placement directives from one synthesis checkpoint, ExtraTimingOpt selected by the gate at WNS +0.082 ns over ExtraPostPlacementOpt +0.064 ns and AltSpreadLogic_high +0.053 ns. 2 of 15,850 slices remain. Against the previous record (#665's route, ExtraTimingOpt) the route moved by +264 LUT (tolerance +500), +172 FF (+600) and -1 slice (80), RAMB36 71 to 72, RAMB18 27 to 26, DSP 15 to 17, WNS -0.112 ns and WHS -0.006 ns: the gate refused it on RAMB36 and DSPs. Attribution: synthesis moves +163 LUTs, A1's own cells (ctl_tx_fifo 61, reboot_ctrl 53, the gptp_ctl_mux boundary) and the RAMB36. The DSP and RAMB18 moves are dev's, PR #988's merge 2509db68 (b670b961 and c4e6f7ed), measured without A1 at 47184b3a and recorded apart in AREA_BUDGET.md (#1132). Re-recorded through pp_resource_gate.py record --write, the record only. Every tolerance, floor and ceiling unchanged.",
    "tolerance": {
     "LUT": 500,
     "FF": 600,

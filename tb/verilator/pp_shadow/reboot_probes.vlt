@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
-// Read-only cycle probe for section [RB]: the processor's REBOOT request
-// where milan_datapath receives it (#787).
+// Read-only cycle probes for section [RB]: the processor's REBOOT request
+// where milan_datapath receives it, and the reset controller's phase (#787).
 `verilator_config
 public_flat_rd -module "milan_datapath" -var "pp_reboot_req_w"
+public_flat_rd -module "KL_reboot_ctrl" -var "state_r"

@@ -58,15 +58,15 @@ module tb_split_top
   output wire                     tx_tlast,
   input  wire                     tx_tready,
   input  wire                     link_up,
-  //! ---- the platform's reboot request, and what KL_reboot_ctrl does with it;
-  //! the toggle the MAC flips once each frame has left it
+  //! ---- the platform's reboot request, and what KL_reboot_ctrl does with it
   input  wire                     reboot_req,
-  input  wire                     txend_tgl,
   output wire                     phy_hold,
   output wire                     icap_csib,
+  input  wire  [1:0]              mac_speed,          //! the MAC's speed indication: 2 1000, 1 100 Mb/s
   //! ---- the datapath's CSR window (AXI4-Lite, on dp_clk): the platform
   //! firmware's ctrl_plat_io.h reaches it here in the two-placement
-  //! simulation (#665); sim_split.cpp writes only the station MAC (#839)
+  //! simulation (#665); sim_split.cpp writes the station MAC (#839) and,
+  //! for its class A row, AAF_CTRL (#1115)
   input  wire  [15:0]             s_axi_awaddr,
   input  wire                     s_axi_awvalid,
   output wire                     s_axi_awready,
@@ -109,6 +109,14 @@ module tb_split_top
   output wire  [15:0]             p_rx_frames,
   output wire  [7:0]              p_rx_drops,
   output wire  [15:0]             p_tx_frames,
+  //! ---- the MAC boundary (#1115): the class A lane at adp_tx_mux, the
+  //! control lane's frame FIFO refusing its input, and A_TXARB_DIAG's word
+  output wire                     p_cla_valid,
+  output wire                     p_cla_ready,
+  output wire                     p_cla_last,
+  output wire                     p_ctlf_refused,
+  output wire                     p_ctl_valid,        //! the lower lane offered at adp_tx_mux
+  output wire  [31:0]             p_txarb_diag,
   //! ---- the policer (#867): the stream gate the talkers' emission reads, the
   //! AAF talker's emission gate, and the CRF source's licence and emission terms
   output wire  [15:0]             p_stream_gate,
@@ -347,6 +355,11 @@ module tb_split_top
     .s_status_good_frame(), .m_status_depth(), .m_status_depth_commit(), .m_status_overflow(),
     .m_status_bad_frame(), .m_status_good_frame());
 
+  // ---- the MAC's frame-end toggle (#1118): the harness's MAC sends a frame as it
+  // takes its last beat, so it flips the toggle there, reset-less as the SoC's
+  logic txend_tgl_r = 1'b0;
+  always_ff @(posedge dp_clk) if (tx_tvalid && tx_tready && tx_tlast) txend_tgl_r <= !txend_tgl_r;
+
   // ---- the split datapath ----------------------------------------------------------
   milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0),
                    .REBOOT_HOLD_MS_P(REBOOT_HOLD_MS_P)) u_dp (
@@ -357,8 +370,10 @@ module tb_split_top
     .m_axis_mac_tx_tdata(tx_tdata), .m_axis_mac_tx_tkeep(tx_tkeep), .m_axis_mac_tx_tvalid(tx_tvalid),
     .m_axis_mac_tx_tlast(tx_tlast), .m_axis_mac_tx_tready(tx_tready),
     .i_mac_mii(1'b0), .i_mac_mode_request(1'b0), .o_mac_mode_grant(), .i_mac_tx_discard(1'b0),
-    .i_mac_speed(2'd2), .i_link_up(link_up), .i_full_duplex(1'b1),
-    .i_reboot_req(reboot_req), .i_ethtxend_tgl(txend_tgl), .o_reboot_phy_hold(phy_hold), .o_icap_csib(icap_csib),
+    .i_mac_tx_xing_rst(1'b0),
+    .i_ethtxend_tgl(txend_tgl_r),
+    .i_reboot_req(reboot_req), .o_reboot_phy_hold(phy_hold), .o_icap_csib(icap_csib),
+    .i_mac_speed(mac_speed), .i_link_up(link_up), .i_full_duplex(1'b1),
     .s_axi_awaddr, .s_axi_awvalid, .s_axi_awready, .s_axi_wdata, .s_axi_wstrb, .s_axi_wvalid, .s_axi_wready,
     .s_axi_bresp, .s_axi_bvalid, .s_axi_bready, .s_axi_araddr, .s_axi_arvalid, .s_axi_arready, .s_axi_rdata,
     .s_axi_rresp, .s_axi_rvalid, .s_axi_rready,
@@ -418,6 +433,12 @@ module tb_split_top
   assign p_rx_frames    = u_dp.pp_rx_frames_w;
   assign p_rx_drops     = u_dp.pp_rx_drops_w;
   assign p_tx_frames    = u_dp.pp_tx_frames_w;
+  assign p_cla_valid    = u_dp.dpcrf_tvalid;
+  assign p_cla_ready    = u_dp.dpcrf_tready;
+  assign p_cla_last     = u_dp.dpcrf_tlast;
+  assign p_ctlf_refused = u_dp.ctlh_tx_tvalid & ~u_dp.ctlh_tx_tready;
+  assign p_ctl_valid    = u_dp.ctlg3_tvalid;
+  assign p_txarb_diag   = u_dp.txarb_diag_w;
   assign p_stream_gate  = 16'(u_dp.lwsrp_stream_gate);
   assign p_aaf_gate     = u_dp.aaf_gate;
   assign p_crf_res_active = u_dp.crft_res_active_w;
