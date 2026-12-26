@@ -8,7 +8,7 @@ Why this exists. Rule 9 of the maintainability guide
 mechanical rules - and measure signal and false positives BEFORE gating, so a
 new baseline does not bury real findings or start a fight with the house style.
 
-WHAT IS MEASURED. Five adopted checks and one rejected candidate, over the
+WHAT IS MEASURED. Six adopted checks and one rejected candidate, over the
 first-party files of this superproject and both project-owned processor
 submodules: every tracked file with a suffix in SCANNED_SUFFIXES or a name in
 SCANNED_NAMES, outside EXCLUDED_PREFIXES, minus the generated files (below).
@@ -54,6 +54,12 @@ bites, so it cannot be an empty gate nobody notices. Makefiles and `.xdc`
 constraints are in the population for the four byte checks; the tab check
 looks only at .sv/.svh, because in a makefile a tab IS the syntax.
 
+A WORKFLOW LABEL IN A COMMENT says who did a change or in which review, not what
+the code does (#746): a lane, a review round, a reviewer's or a comment's ID.
+Issue numbers are the traceability and stay. The check judges .sv/.svh first;
+the firmware, the benches and the scripts carry such labels too, and join as
+they are cleaned.
+
 TRAILING WHITESPACE is a NON-BLANK line ending in spaces or tabs. A line that is
 only spaces or tabs is an indented blank line - layout, not debt - so it is
 neither counted nor repaired; this count and `git diff --check`, whose
@@ -95,7 +101,7 @@ Usage:
     python3 scripts/check_hygiene.py            # the findings, per population
     python3 scripts/check_hygiene.py --check    # the ratchets CI runs
     python3 scripts/check_hygiene.py --fix      # repair the mechanical ones
-    python3 scripts/check_hygiene.py --measure  # the six-candidate table
+    python3 scripts/check_hygiene.py --measure  # the seven-candidate table
     python3 scripts/check_hygiene.py --selftest # fixture arms
 
 Exit 0 = every population at or under its ratchets in scripts/hygiene.budget.
@@ -112,6 +118,7 @@ import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import NoReturn
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 BUDGET = Path(__file__).resolve().parent / "hygiene.budget"
@@ -121,6 +128,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 #: would be exactly the drift Rule 3 forbids
 from gen_toc import GENERATED_RE, GENERATED_SCAN_LINES
 from code_quality_scope import PROJECT_SUBMODULES, tracked
+from gen_hdl_reference_comments import strip_comments
 
 SCANNED_SUFFIXES = (".sv", ".svh", ".v", ".py", ".cpp", ".h", ".hpp", ".c",
                     ".sh", ".tcl", ".mk", ".xdc", ".yml", ".yaml")
@@ -140,10 +148,22 @@ CHECKS = (
     ("CRLF line ending", True, "a carriage return before a newline"),
     ("UTF-8 BOM", True, "a byte-order mark at the start of a source file"),
     ("tab in SystemVerilog", False, "a tab character in .sv/.svh (house style is 2 spaces)"),
+    ("workflow label in a comment", False,
+     "a lane, a review round, a reviewer's or a comment's ID in a .sv/.svh comment"),
 )
 CHECK_NAMES = tuple(name for name, _f, _d in CHECKS)
 
-#: The six candidates in the order the guide's table quotes them, with the
+#: Who did a change, and in which review, belongs to the pull request and docs/findings/ (#746). An issue number is
+#: no such label: it stays with the comment it backs. A lane is a letter and a number (`lane M7`, `bench lane B17`) or
+#: two groups of capitals (`lane F-INT`), so the byte lanes and lane counts of a bus do not match.
+WORKFLOW_LABEL_RE = re.compile(
+    r"\b[Ll]anes? (?:[A-Z]{1,2}\d+|[A-Z]+-[A-Z]+)\b"
+    r"|\bB\d{2}'s\b"
+    r"|\b[Rr]ound[- ]\d{1,2}\b(?! *[a-z]?s\b)"
+    r"|\bR\d{3}-\d"
+    r"|\bcomment \d{8,}|\bissuecomment-\d+")
+
+#: The seven candidates in the order the guide's table quotes them, with the
 #: verdict recorded when they were measured. Three were at zero before any
 #: repair; the line-length candidate is measured but not gated.
 CANDIDATES = (
@@ -153,6 +173,7 @@ CANDIDATES = (
     ("CRLF line ending", "adopted at zero"),
     ("UTF-8 BOM", "adopted at zero"),
     ("tab in SystemVerilog", "adopted at zero"),
+    ("workflow label in a comment", "adopted"),
 )
 
 #: A banner is a COMMENT line - shebang, `#`, `//`, `--`, `*`, `/*`, `<!--`,
@@ -240,9 +261,18 @@ def has_trailing_ws(line: bytes) -> bool:
     return bool(body.strip(b" \t")) and body != body.rstrip(b" \t")
 
 
-def judges_tabs(path: str) -> bool:
-    """Only SystemVerilog is held to spaces; in a makefile a tab IS the syntax."""
+def is_systemverilog(path: str) -> bool:
+    """Only SystemVerilog is held to spaces, for a tab IS the syntax of a makefile, and to comments without labels."""
     return path.endswith((".sv", ".svh"))
+
+
+def label_lines(text: str) -> int:
+    """How many lines carry a workflow label in a comment; one in code or in a string is not counted."""
+    if not WORKFLOW_LABEL_RE.search(text):
+        return 0
+    pairs = zip(text.split("\n"), strip_comments(text).split("\n"))
+    comments = ("".join(a if a != b else " " for a, b in zip(raw, bare)) for raw, bare in pairs)
+    return sum(1 for comment in comments if WORKFLOW_LABEL_RE.search(comment))
 
 
 def scan_bytes(raw: bytes, path: str = "x.sv") -> dict[str, int]:
@@ -255,8 +285,9 @@ def scan_bytes(raw: bytes, path: str = "x.sv") -> dict[str, int]:
     found["missing EOF newline"] = int(not raw.endswith(b"\n"))
     lines = raw.split(b"\n")
     found["trailing whitespace"] = sum(1 for l in lines if has_trailing_ws(l))
-    if judges_tabs(path):
+    if is_systemverilog(path):
         found["tab in SystemVerilog"] = sum(1 for l in lines if b"\t" in l)
+        found["workflow label in a comment"] = label_lines(raw.decode("utf-8", "replace"))
     return found
 
 
@@ -424,6 +455,24 @@ def partial(sizes: dict[str, int]) -> str | None:
         return (f"REFUSED: no first-party file in {', '.join(empty)} - a partial "
                 "population must never establish a baseline")
     return None
+
+
+def _label_arms(ck):
+    """The workflow-label arms: each kind caught, its look-alikes left alone, and the pattern shown to be what bites."""
+    def labels(text: str, path: str = "a.sv") -> int:
+        """The workflow labels the scanner counts in one source text."""
+        return scan_bytes(text.encode(), path)["workflow label in a comment"]
+
+    for label in ("(#640, lane M7)", "bench lane B17: the bind", "in each of B17's binds", "lane F-INT",
+                  "lanes F0 and F3", "round 4", "R432-1", "comment 6269988820", "issuecomment-5937449258"):
+        ck(f"the workflow label '{label}' is caught", labels(f"  //! {label}\n  x <= 1;\n") == 1)
+    for text in ("  // (#645)\n", "  // the byte lane COUNT, on the CONTROL lane ONLY\n", "  // round 1369 ns up\n",
+                 "  // round 12 ns up\n", "  // Wishbone B4\n", '  $error("lane M7"); // why\n'):
+        ck(f"no label is seen in {text.strip()!r}", labels(text) == 0)
+    ck("a label in a block comment is caught on its own line", labels("/* why\n * lane M7\n */\n") == 1)
+    ck("only SystemVerilog is judged for labels", labels("// lane M7\n", "a.cpp") == 0)
+    with mock.patch.dict(globals(), WORKFLOW_LABEL_RE=re.compile(r"(?!)")):
+        ck("with the pattern removed the planted label escapes", labels("// lane M7\n") == 0)
 
 
 def _scanner_arms(ck):
@@ -600,6 +649,7 @@ def selftest() -> int:
             print(f"[FAIL] {name}{': ' + detail if detail else ''}")
 
     _scanner_arms(ck)
+    _label_arms(ck)
     _generated_banner_arms(ck)
     _fixer_arms(ck)
     _ratchet_arms(ck)
@@ -618,7 +668,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="ratchet every check, per population")
     ap.add_argument("--fix", action="store_true", help="repair the mechanical findings")
     ap.add_argument("--measure", action="store_true",
-                    help="the six-candidate table, the rejected line-length one included")
+                    help="the seven-candidate table, the rejected line-length one included")
     ap.add_argument("--selftest", action="store_true", help="run the fixture arms")
     args = ap.parse_args()
 
