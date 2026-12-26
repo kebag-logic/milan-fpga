@@ -9,16 +9,16 @@
  * Input from its presentation timestamps (IEEE 1722-2016 4.3.2). The rate has
  * the unit of KL_crf_rx's, so KL_mmcm_drp_servo follows either.
  *
- * Consumed PDU: one of the followed listener, in the 48 kHz Base format of
- * Milan v1.2 6.2, with a valid timestamp and 6 samples. No other PDU counts.
+ * Consumed PDU: one of the followed listener: AAF, tv set, INT_32BIT, 48 kHz,
+ * sp clear, 6 samples. Neither the number of channels nor bit_depth is held to
+ * the Base formats, because the clock does not depend on them.
  *
  * Group: 16 PDUs, 2 ms, those whose sequence_num modulo 16 runs from 0 to 15.
  * Its pick is the mean of its timestamps, referred to its first PDU.
  *
  * History: the picks since the last restart. One group in 256 leaves a
- * snapshot. The rate is the difference across 8 snapshots, 4.096 s, and is
- * valid once the history is that long. A tu edge, or a timestamp or a pick
- * too far from its place, restarts the history.
+ * snapshot. The rate is the difference across 8 snapshots, 4.096 s. A tu edge,
+ * or a timestamp or a pick too far from its place, restarts the history.
  *
  * Lost PDU: it voids its group and restarts nothing. The next pick is checked
  * across the one missing group; two missing groups restart the history.
@@ -28,12 +28,12 @@
  * is selected, the followed listener changes or is bound, or no PDU was
  * consumed for 100 ms.
  *
- * Lock: 8 consumed PDUs in a row set it, 100 ms without one clears it. Only
- * that timeout is a disruption and pulses disrupt_p_o. A change of source
- * clears the lock without a pulse, because KL_media_clock_restart declares it.
+ * Lock: set by 8 consumed PDUs in sequence, not counting one that shows a gap.
+ * 100 ms without one clears it and pulses disrupt_p_o. A change of source
+ * clears it without a pulse, because KL_media_clock_restart declares that.
  *
  * Reasons and numbers: docs/design/MEDIA_CLOCK_FOLLOWING.md, "Measuring an AAF
- * stream's media clock" and "Lost PDUs" (#629).
+ * stream's media clock" (#629).
  */
 
 `default_nettype none
@@ -62,8 +62,8 @@ module KL_aaf_clock_meter
   input  wire [N_LISTENERS_P-1:0] stopped_i,
 
   //! the parsed PDU, valid with match_p_i
-  input  wire                     match_p_i,    //! matched stream frame
-  input  wire [IDXW_P-1:0]        match_idx_i,  //! matched listener
+  input  wire                     match_p_i,    //! one-cycle pulse for each frame of a bound stream
+  input  wire [IDXW_P-1:0]        match_idx_i,  //! listener the frame matched
   //! AVTP subtype; only AAF is consumed
   input  wire [7:0]               subtype_i,
   input  wire                     tv_i,         //! timestamp valid
@@ -74,12 +74,12 @@ module KL_aaf_clock_meter
   //! AAF format-specific header, octet 16 of the PDU in [63:56] (IEEE 1722-2016 Figure 26)
   input  wire [63:0]              fsh_i,
 
-  //! set by 8 consumed PDUs in a row, cleared by 100 ms without one
+  //! set by 8 consumed PDUs in sequence, cleared by 100 ms without one
   output logic                    locked_o,
-  //! gPTP ns that 512 ms of the talker's media time take, minus 512 ms;
-  //! the mean over 4.096 s
+  //! gPTP ns that 512 ms of the talker's media time take, minus 512 ms; the
+  //! mean over 4.096 s. Valid only with rate_valid_o: it holds the last value
   output logic signed [31:0]      rate_ns_o,
-  output wire                     rate_valid_o,
+  output wire                     rate_valid_o, //! the history is 4.096 s long
   //! one-cycle pulse: the 100 ms timeout cleared the lock
   output logic                    disrupt_p_o,
   //! one-cycle pulse: the received mr changed
@@ -87,8 +87,8 @@ module KL_aaf_clock_meter
   //! the largest deviation of a timestamp from its place in the group, in ns,
   //! up to 65535; cleared when an era starts
   output wire  [15:0]             max_dev_ns_o,
-  //! [15:8] history restarts the data caused, wrapping; [7:4] followed
-  //! listener; [2] selected; [1] rate valid; [0] locked
+  //! [15:8] history restarts by a tu edge, a timestamp or a pick, wrapping;
+  //! [7:4] followed listener; [2] selected; [1] rate valid; [0] locked
   output wire  [15:0]             status_o
 );
 
@@ -114,10 +114,12 @@ module KL_aaf_clock_meter
   localparam int unsigned RING_LOG2_C = 3;
   localparam logic [31:0] NOM_SNAP_NS_C = 32'(GRP_NS_C) << SNAP_LOG2_C;
   localparam logic [31:0] NOM_SPAN_NS_C = NOM_SNAP_NS_C << RING_LOG2_C;
-  // The jump bound: two picks, each off by up to TS_ERR_NS_C, and 300 ppm of
-  // rate over one group, rounded up to a power of two. TS_ERR_NS_C is 5 % of a
-  // sample period (IEEE 1722-2016 10.8, Equation (15)) and 384 ns for the CRF
-  // timing points the talker follows.
+  // The jump bound limits the distance of two picks, and each timestamp against
+  // its place in the group. It is two picks, each off by up to TS_ERR_NS_C, and
+  // the drift over one group at 200 ppm of trim of the local gPTP clock and
+  // 100 ppm of oscillator margin, rounded up to a power of two. TS_ERR_NS_C is
+  // 5 % of a sample period (IEEE 1722-2016 10.8, Equation (15)) and 384 ns for
+  // the CRF timing points the talker follows.
   localparam int unsigned EQ15_NS_C   = (1_000_000_000 / FS_HZ_C + 19) / 20;
   localparam int unsigned TS_ERR_NS_C = EQ15_NS_C + 384;
   localparam int unsigned DRIFT_NS_C  =
@@ -125,7 +127,9 @@ module KL_aaf_clock_meter
   localparam int unsigned JUMP_NS_C   =
     1 << $clog2(2 * TS_ERR_NS_C + DRIFT_NS_C);
   // the bound across one missing group: wide enough for the error above, and
-  // small enough to catch a step of half a sample; g_gap_window checks both
+  // small enough to catch a step of half a sample; g_gap_window checks both.
+  // In its message k is the number of groups between the picks, J is
+  // TS_ERR_NS_C and d is DRIFT_NS_C.
   localparam int unsigned GAP_NS_C    = 5120;
   localparam int unsigned HALF_SMP_NS_C = 1_000_000_000 / FS_HZ_C / 2;
   localparam int unsigned SETTLE_C    = 8;
@@ -194,8 +198,9 @@ module KL_aaf_clock_meter
             && fmt_ok_w && !era_start_w;
 
   // ---- Each PDU: S1 latch, S2 deviation, S3 state ----
-  // Two PDUs are at least 64 octets apart, longer than these stages take, and
-  // longer than the six of a group.
+  // Two PDUs must be at least 2 cycles apart: S2 compares with registers that
+  // S3 writes. The parser gives one pulse for each frame, 64 octets or more,
+  // which are 8 cycles.
   logic        s1_v_r, s2_v_r;
   logic [7:0]  s1_seq_r, s2_seq_r;
   logic [31:0] s1_ts_r,  s2_ts_r;
@@ -236,7 +241,9 @@ module KL_aaf_clock_meter
   wire        s2_tu_edge_w = tu_seeded_r && (s2_tu_r != prev_tu_r);
 
   // ---- Each group: G1 pick, G2 difference, G3 spacing, G4 snapshot, G5 and G6 rate ----
+  // Two complete groups are 16 PDUs apart, so these stages never overlap.
   logic        g1_v_r, g2_v_r, g3_v_r;
+  // public: the module's bench times each update of the rate by it
   logic        g5_v_r /* verilator public_flat_rd */;
   logic [31:0] g_pick_r;
   logic [3:0]  g_id_r;
@@ -303,6 +310,8 @@ module KL_aaf_clock_meter
     end
   end : ring_write
 
+  // The later of two assignments to one register wins, so the order counts: the
+  // stages, then a restart of the history, then a new era.
   always_ff @(posedge clk_i) begin : meter_engine
     if (!rst_n) begin
       en_q_r <= 1'b0; idx_q_r <= '0; tout_r <= '0;
@@ -334,7 +343,6 @@ module KL_aaf_clock_meter
       mr_toggle_p_o <= 1'b0;
       pdu_restart_r <= 1'b0;
 
-      // timeout
       if (!en_w || acc_w || era_start_w) tout_r <= '0;
       else                               tout_r <= tout_r + 1'b1;
 

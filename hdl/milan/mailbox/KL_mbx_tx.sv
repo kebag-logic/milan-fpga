@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// KL_mbx_tx.sv, Milan FPGA Platform (packet mailbox, #665 lane F0)
+// KL_mbx_tx.sv, Milan FPGA Platform (packet mailbox, #665)
 //
 // The TX merge: reads one record at a time out of the TX rings and streams its frame one byte per accepted
 // cycle with the frame's interface and channel. Records leave by strict priority, then in commit order (#1106,

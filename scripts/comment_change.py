@@ -1,160 +1,129 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Show that a pull request changed only comments in the HDL, and kept the ones that are not free text.
+"""Show that a pull request changed only free comments in the HDL files under hdl/.
 
-Why this exists. Rules A12 and A13 of the HDL simplification (docs/testing/REFACTOR_PROOFS.md, "Comments") take
-history, old measurements and repeated code out of the comments. Such a change must not touch the code, and three
-kinds of comment are not free text: a tool or a script reads two of them, and the port list is the module's contract.
+Why this exists. A change of comments (docs/testing/REFACTOR_PROOFS.md, "Readable modules") must not touch the code.
+Some comments are not free: a tool reads them.
 
-What it compares, for every `.sv`, `.svh` and `.v` file under hdl/ that differs from --base:
+A changed file passes when:
 
-1. The code. Both versions lose their comments, trailing blanks and empty lines; the rest must be equal, byte for
-   byte. A string that holds `//` is code.
-2. The comments a tool reads: Verilator, synthesis and vendor pragmas, coverage and lint waivers, and the licence
-   lines. They stay in the text of step 1, so one that is lost, changed or moved past a line of code is refused.
-3. The `//!` text of a port or a parameter. It may be reworded, and each rewording is printed for the reviewer, but
-   a port or parameter that had one must still have one. Any other `//!` is an ordinary comment.
-4. The readers of a comment. A mutation campaign finds its place by a line of source, now and then with its comment.
-   A line comment that is gone while a script that names the file still quotes it, or its first words, is refused.
-   A script that quotes it without naming the file is printed, for a person to judge. A pattern that would match the
-   comment is not seen: the gates of docs.yml and the suite of the module say that.
+1. The code is the same, word by word, without its free comments. A comment with a word of TOOL_WORDS is code here, so
+   it stays as it is and where it is. That also holds prose with such a word: a false refusal, on purpose.
+2. Verilator's preprocessor gives the same text for both. This judges the first step's reading of what a comment is.
+3. A `define over more than one line is the same, byte for byte: a comment line in it can end it.
 
-A file added, removed or renamed is refused: that is not a change of comments.
+Every `//!` line that changed is printed, because such a line can be the contract of a port: a person must read it.
 
 Usage:
 
     python3 scripts/comment_change.py --base origin/dev-soft-core
     python3 scripts/comment_change.py --selftest
 
-Exit 0 = only free comments changed; 1 = a file is refused; 2 = --base does not resolve.
+Exit 0 = only free comments changed; 1 = a file is refused; 2 = the base or Verilator cannot be read.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import re
 import subprocess
 import sys
+import tempfile
+from contextlib import redirect_stdout
+from difflib import unified_diff
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
-import sv_ports  # noqa: E402
+from hdl_size_ratchet import SUFFIXES  # noqa: E402
 from proof_selftest import Arms  # noqa: E402
 
-HDL_FILE = re.compile(r"^hdl/.*\.(?:sv|svh|v)$")
 #: A string, an escaped name, a line comment or a block comment. A `//` inside the first two is not a comment.
 PIECE = re.compile(r'"(?:\\.|[^"\\\n])*"|\\[!-~]+|//[^\n]*|/\*.*?\*/', re.S)
-#: A comment a tool reads, by its first word. Prose that starts with such a word is held too, which can only refuse.
-TOOL_COMMENT = re.compile(
-    r"(?://!?|/\*)[\s*]*(?:verilator|synthesis|synopsys|pragma|cadence|xilinx|altera|yosys|slang|coverage"
-    r"|verilog_lint|lint_\w+|translate_o\w+|SPDX-[\w-]+)\b")
+#: The words by which tools know a comment for theirs. No tool looks for "Vivado" or "Yosys", so those are free.
+TOOL_WORDS = re.compile(
+    r"verilator|synthesis|synopsys|spdx|pragma|lint|coverage|translate_o|xilinx|altera|cadence|ambit", re.I)
+CONTINUED_DEFINE = re.compile(r"^[^\n]*`define\b(?:[^\n]*\\\n)+[^\n]*", re.M)
 
 
-#: A line comment quoted in a script, up to the end of the string or an escape: `//` and at least four characters.
-QUOTED_COMMENT = re.compile(r"""//!?[ -]*\w[^"'\\\n]{3,}""")
-#: Where a script that looks for a line of source can stand.
-SCRIPT_FILES = ("*.py", "*.sh", "*.tcl", "*.vlt", "*.yml", "*Makefile", "*.mk", "*.json")
-
-
-def code_lines(text: str) -> list[str]:
-    """The lines of `text` without its free comments: code, and the comments a tool reads, in their places."""
+def code_words(text: str) -> list[str]:
+    """The code of `text`, cut at blanks, with each string and each comment a tool reads as one word."""
     def keep(match: re.Match[str]) -> str:
-        """A string and a tool's comment stay; a free comment goes, but not its line ends."""
+        """The piece with its blanks spelled out, or blanks in the place of a free comment."""
         piece = match.group(0)
-        if piece[0] in '"\\' or TOOL_COMMENT.match(piece):
-            return piece
-        if piece.startswith("//"):
-            # The backslash that carries a macro on to the next line is code, also behind a comment.
-            return "\\" if piece.endswith("\\") else ""
-        # A block comment between two words separates them, as a blank does.
+        if piece[0] in '"\\' or TOOL_WORDS.search(piece):
+            return re.sub(r"\s", lambda blank: f"<{ord(blank.group(0))}>", piece)
         return "\n" * piece.count("\n") or " "
-    return [line.rstrip() for line in PIECE.sub(keep, text).splitlines() if line.strip()]
+
+    words = []
+    for line in PIECE.sub(keep, text).split("\n"):
+        # A directive and some waivers hold for their line, so its start and end count too.
+        by_line = "`" in line or TOOL_WORDS.search(line)
+        words += ["<line>", *line.split(), "<end>"] if by_line else line.split()
+    return words
 
 
-def contracts(text: str) -> dict[tuple[str, str], str]:
-    """The `//!` text of every port and parameter that has one, by module and name."""
-    return {(module, name): " ".join(doc.split())
-            for module, name, doc, _multibit, _kind in sv_ports.declarations(text) if doc.strip()}
+def preprocessed(path: str, text: str, repo: Path) -> list[str]:
+    """The words Verilator's preprocessor leaves of `text`, the file at `path`; ValueError when it fails."""
+    headers = git(repo, "ls-files", "-z", "--", "hdl/*h").split("\0")[:-1]
+    folders = sorted({repo / Path(name).parent for name in (path, *headers)})
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / Path(path).name
+        copy.write_text(text, encoding="utf-8")
+        run = subprocess.run(["verilator", "-E", "-P", *(f"-I{folder}" for folder in folders), str(copy)],
+                             capture_output=True, encoding="utf-8", errors="replace", check=False)
+    if run.returncode:
+        raise ValueError(f"verilator -E fails on {path}: {run.stderr.strip().splitlines()[:1]}")
+    return run.stdout.split()
 
 
-def compare(before: str, after: str) -> tuple[list[str], list[str]]:
-    """(what refuses the change, the port and parameter texts that were reworded)."""
-    problems, reworded = [], []
-    old, new = code_lines(before), code_lines(after)
-    if old != new:
-        at = next((k for k, pair in enumerate(zip(old, new)) if pair[0] != pair[1]), min(len(old), len(new)))
-        was, now = (lines[at].strip() if at < len(lines) else "(the end of the file)" for lines in (old, new))
-        problems.append(f"the code or a comment a tool reads changed: '{was}' became '{now}'")
-    had, has = contracts(before), contracts(after)
-    for (module, name), text in had.items():
-        if (module, name) not in has:
-            problems.append(f"{module}: {name} lost its //! text: '{text}'")
-        elif has[module, name] != text:
-            reworded.append(f"{module}: {name}: '{text}' -> '{has[module, name]}'")
-    return problems, reworded
+def difference(old: list[str], new: list[str]) -> str:
+    """The first place where two lists of words part."""
+    at = next((k for k, pair in enumerate(zip(old, new)) if pair[0] != pair[1]), min(len(old), len(new)))
+    return f"'{' '.join(old[at:at + 6])}' became '{' '.join(new[at:at + 6])}'"
 
 
-def line_comments(text: str) -> set[str]:
-    """Every line comment of `text`, as written."""
-    return {piece.rstrip() for piece in PIECE.findall(text) if piece.startswith("//")}
+def port_lines(text: str) -> list[str]:
+    """Every `//!` comment of `text`, in order."""
+    return [" ".join(piece.split()) for piece in PIECE.findall(text) if piece.startswith("//!")]
 
 
-def readers(before: str, after: str, scripts: dict[str, str]) -> list[tuple[str, str]]:
-    """(script, quotation) for each quoted line comment of `before`, or its first words, that `after` lacks."""
-    still = line_comments(after)
-    lost = line_comments(before) - still
-    found = []
-    for path, text in scripts.items():
-        for quoted in sorted({match.strip() for match in QUOTED_COMMENT.findall(text)}):
-            if any(piece.startswith(quoted) for piece in lost) and not any(piece.startswith(quoted) for piece in still):
-                found.append((path, quoted))
-    return found
-
-
-def tracked_scripts() -> dict[str, str]:
-    """The text of every tracked file that could look for a line of source."""
-    paths = git("ls-files", "--", *SCRIPT_FILES).splitlines()
-    return {path: (REPO / path).read_text(encoding="utf-8", errors="replace") for path in paths}
-
-
-def git(*args: str) -> str:
-    """The output of one git command in this checkout."""
-    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=True).stdout
-
-
-def changed_files(base: str) -> list[tuple[str, str]]:
-    """(status, path) of every HDL file that differs between `base` and the work tree, a rename as two entries."""
-    rows = [line.split("\t") for line in git("diff", "--no-renames", "--name-status", base).splitlines()]
-    return [(status, path) for status, path in rows if HDL_FILE.match(path)]
-
-
-def judge(path: str, before: str, after: str, scripts: dict[str, str]) -> tuple[list[str], list[str]]:
-    """(what refuses the change of one file, what a person should look at)."""
-    problems, reworded = compare(before, after)
-    notes = [f"reworded: {line}" for line in reworded]
-    for script, quoted in readers(before, after, scripts):
-        found = f"{script} quotes a comment that is gone: '{quoted}'"
-        (problems if Path(path).name in scripts[script] else notes).append(found)
+def judge(path: str, before: str, after: str, repo: Path = REPO) -> tuple[list[str], list[str]]:
+    """(what refuses the change of one file, what a person must look at)."""
+    problems = []
+    for what, old, new in (("the code or a comment a tool reads", code_words(before), code_words(after)),
+                           ("Verilator's text", preprocessed(path, before, repo), preprocessed(path, after, repo))):
+        if old != new:
+            problems.append(f"{what} changed: {difference(old, new)}")
+    if CONTINUED_DEFINE.findall(before) != CONTINUED_DEFINE.findall(after):
+        problems.append("a `define over more than one line changed")
+    notes = [line for line in unified_diff(port_lines(before), port_lines(after), n=0, lineterm="")
+             if line[1:4] == "//!"]
     return problems, notes
 
 
-def check(base: str) -> int:
+def git(repo: Path, *args: str) -> str:
+    """The output of one git command in `repo`."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="replace",
+                          check=True).stdout
+
+
+def check(base: str, repo: Path = REPO) -> int:
     """Compare every changed HDL file with `base`; the exit status."""
+    fields = git(repo, "diff", "--no-renames", "--name-status", "-z", base).split("\0")
+    files = [(status, path) for status, path in zip(fields[::2], fields[1::2])
+             if path.startswith("hdl/") and path.endswith(SUFFIXES)]
     refused = 0
-    files, scripts = changed_files(base), tracked_scripts()
     for status, path in files:
-        problems, notes, size = [f"the file is not modified but {status}"], [], ""
+        problems, notes = [f"the file is not modified but {status}: that is no change of comments"], []
         if status == "M":
-            before, after = git("show", f"{base}:{path}"), (REPO / path).read_text(encoding="utf-8")
-            problems, notes = judge(path, before, after, scripts)
-            size = f", {len(before.splitlines())} to {len(after.splitlines())} lines"
-        print(f"{path}: {'REFUSED' if problems else 'only comments changed'}{size}")
-        for line in problems + notes:
-            print(f"  {line}")
+            after = (repo / path).read_text(encoding="utf-8", errors="replace")
+            problems, notes = judge(path, git(repo, "show", f"{base}:{path}"), after, repo)
+        print("\n  ".join([f"{path}: {'REFUSED' if problems else 'only comments changed'}", *problems, *notes]))
         refused += bool(problems)
     print(f"comment change: {len(files)} HDL file(s) differ from {base}, {refused} refused")
     return 1 if refused else 0
@@ -165,80 +134,102 @@ def check(base: str) -> int:
 SAMPLE = r'''// SPDX-License-Identifier: CERN-OHL-W-2.0
 `define NEXT(x) x + 1  // one more \
   + 0
-/* A meter. */
+/* A meter.
+ * SPDX-FileCopyrightText: 2026 Someone */
 module m #(
-  //! clock of the timeout
-  parameter int CLK_HZ_P = 1
+  parameter int CLK_HZ_P = 1  //! clock of the timeout
 )(
   input wire clk_i,  //! the clock
-  //! the sum, one cycle late
+  //! the sum, one cycle late;
+  //! never low for a stop
   output logic [3:0] y_o
 );
   // ---- Era control ----
-  //! the count
   logic [3:0] n_r /* verilator public_flat_rd */;
+  logic [3:0] z_r /* the last */;
   logic \a//b ;
-  /* verilator lint_off WIDTH */
+  /* Verilator lint_off WIDTH */
   always_ff @(posedge clk_i) n_r <= n_r + 1;  // one more
-  /* verilator lint_on WIDTH */
+  always_ff @(posedge clk_i) z_r <= n_r /* now */ + 1;  // one more
   // synthesis translate_off
-  initial $display("see // %d /* not a comment */", CLK_HZ_P);
+  initial $display("see // %d /* not  a comment */", CLK_HZ_P);
   // synthesis translate_on
+`define DRIVE \
+  assign y_o = 0;
   assign y_o = n_r;
 endmodule
 '''
-
+CODE, TOOL, DEFINE = "the code", "a comment a tool reads", "a `define over more than one line"
 #: (arm, text of the sample, its replacement, a text of the refusal, or None when the change must pass)
 CASES = (
     ("a heading reworded", "// ---- Era control ----", "// Measurement restart", None),
-    ("a free //! turned into //", "  //! the count\n", "  // the count\n", None),
-    ("a free //! removed", "  //! the count\n", "", None),
-    ("a trailing comment removed", "n_r + 1;  // one more", "n_r + 1;", None),
-    ("a block comment over more lines", "/* A meter. */", "/*\n * A meter\n * of cycles.\n */", None),
+    ("a comment removed at the end of a line", "n_r + 1;  // one more", "n_r + 1;", None),
+    ("a comment removed inside a line", "n_r /* now */ + 1", "n_r + 1", None),
     ("a port text reworded", "//! the clock\n", "//! the only clock\n", None),
-    ("a digit of the code changed", "n_r + 1", "n_r + 2", "the code"),
-    ("a line of code commented out", "  assign y_o", "  // assign y_o", "the code"),
-    ("a line of code put into a block comment", "  assign y_o = n_r;", "  /* assign y_o = n_r; */", "the code"),
-    ("the comment of a macro line removed", "  // one more \\\n", "  \\\n", None),
-    ("the comment of a macro line removed with its backslash", "  // one more \\\n", "\n", "the code"),
-    ("an escaped name that holds // changed", "\\a//b ", "\\a//c ", "the code"),
-    ("two words joined where a comment stood", "logic [3:0] n_r", "logic/**/[3:0]n_r", "the code"),
-    ("a comment inside a string changed", "see // %d", "see %d", "the code"),
-    ("a trailing port text removed", "  //! the clock", "", "clk_i lost its //! text"),
-    ("a port text turned into //", "  //! the sum", "  // the sum", "y_o lost its //! text"),
-    ("a parameter text removed", "  //! clock of the timeout\n", "", "CLK_HZ_P lost its //! text"),
-    ("a public pragma removed", " /* verilator public_flat_rd */", "", "a comment a tool reads"),
-    ("a public pragma changed", "public_flat_rd", "public_flat_rw", "a comment a tool reads"),
-    ("a lint waiver removed", "  /* verilator lint_off WIDTH */\n", "", "a comment a tool reads"),
-    ("a waiver of another warning", "lint_off WIDTH", "lint_off UNUSED", "a comment a tool reads"),
-    ("a waiver closed later", "  /* verilator lint_on WIDTH */\n  // synthesis translate_off\n",
-     "  // synthesis translate_off\n  /* verilator lint_on WIDTH */\n", "a comment a tool reads"),
-    ("a synthesis pragma removed", "  // synthesis translate_off\n", "", "a comment a tool reads"),
-    ("the licence line removed", "// SPDX-License-Identifier: CERN-OHL-W-2.0\n", "", "a comment a tool reads"),
+    ("a digit of the code changed", "n_r + 1", "n_r + 2", CODE),
+    ("a line of code commented out", "  assign y_o = n_r", "  // assign y_o = n_r", CODE),
+    ("a line of code put into a block comment", "  assign y_o = n_r;", "  /* assign y_o = n_r; */", "Verilator's text"),
+    ("an escaped name that holds // changed", "\\a//b ", "\\a//c ", CODE),
+    ("two words joined where a comment stood", "logic [3:0] n_r", "logic/**/[3:0]n_r", CODE),
+    ("a comment inside a string changed", "see // %d", "see %d", CODE),
+    ("a blank inside a string removed", "not  a", "not a", CODE),
+    ("a public pragma removed", " /* verilator public_flat_rd */", "", TOOL),
+    ("a public pragma changed", "public_flat_rd", "public_flat_rw", TOOL),
+    ("a free comment turned into a pragma", "/* the last */", "/* Verilator public_flat_rd */", TOOL),
+    ("a waiver with a capital letter removed", "  /* Verilator lint_off WIDTH */\n", "", TOOL),
+    ("a waiver of another warning", "lint_off WIDTH", "lint_off UNUSED", TOOL),
+    ("a waiver moved to the end of a line", "\\a//b ;\n  /* Ver", "\\a//b ;  /* Ver", TOOL),
+    ("a synthesis pragma removed", "  // synthesis translate_off\n", "", TOOL),
+    ("the licence line removed", "// SPDX-License-Identifier: CERN-OHL-W-2.0\n", "", TOOL),
+    ("a licence text inside a banner changed", "2026 Someone", "2026 Another", TOOL),
+    ("a comment line put into a `define", "`define DRIVE \\\n", "`define DRIVE \\\n// why\n", DEFINE),
+    ("a comment removed from a `define with its backslash", "  // one more \\\n", "\n", DEFINE),
 )
+def text_arms(arms: Arms) -> None:
+    """Each planted change of the sample is judged as its case says."""
+    arms.check("the unchanged sample passes with nothing to report", judge("hdl/m.sv", SAMPLE, SAMPLE) == ([], []))
+    for name, old, new, refusal in CASES:
+        after = SAMPLE.replace(old, new, 1)
+        problems, _ = judge("hdl/m.sv", SAMPLE, after)
+        judged = not problems if refusal is None else any(refusal in line for line in problems)
+        arms.check(f"{name}: {'passes' if refusal is None else 'refused'}", after != SAMPLE and judged, str(problems))
+    for name, old, new, lines in (
+            ("the second line of a port text reversed", "never low", "low",
+             ["-//! never low for a stop", "+//! low for a stop"]),
+            ("a port text removed", "  //! the clock\n", "\n", ["-//! the clock"]),
+            ("a port text turned into //", "  //! the clock\n", "  // the clock\n", ["-//! the clock"])):
+        arms.check(f"{name}: printed", judge("hdl/m.sv", SAMPLE, SAMPLE.replace(old, new)) == ([], lines))
+
+
+def file_arms(arms: Arms) -> None:
+    """Every changed HDL file is judged, whatever its name, and one that is new or gone is refused."""
+    with tempfile.TemporaryDirectory() as scratch, redirect_stdout(io.StringIO()):
+        repo, verdicts = Path(scratch), []
+        files = [repo / "hdl" / name for name in ("m.sv", "\u00b5.sv", "two words.v", "t.vh")]
+        files[0].parent.mkdir()
+        for file in files:
+            file.write_text("wire a = 1; // one\n", encoding="utf-8")
+        git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+        for file in files:
+            for text in ("wire a = 1; // the one\n", "wire a = 0; // one\n", "wire a = 1; // one\n"):
+                file.write_text(text, encoding="utf-8")
+                verdicts.append(check("HEAD", repo))
+        files[0].rename(repo / "hdl" / "n.sv")
+        git(repo, "add", "-A")
+        renamed = check("HEAD", repo)
+    arms.check("in each file a comment passes and code is refused, also in a .vh, a name with a blank or a letter "
+               "beyond ASCII", verdicts == [0, 1, 0] * len(files), str(verdicts))
+    arms.check("a file renamed: refused", renamed == 1)
 
 
 def selftest(require_tools: bool = False) -> int:
-    """Each planted change of a sample module is judged as its case says."""
+    """Each planted change is judged as its arm says."""
     arms = Arms("comment_change", require_tools)
-    arms.check("the unchanged sample passes with nothing to report", compare(SAMPLE, SAMPLE) == ([], []))
-    for name, old, new, refusal in CASES:
-        after = SAMPLE.replace(old, new, 1)
-        problems, _ = compare(SAMPLE, after)
-        judged = not problems if refusal is None else any(refusal in line for line in problems)
-        arms.check(f"{name}: {'passes' if refusal is None else 'refused'}", after != SAMPLE and judged, str(problems))
-    _, reworded = compare(SAMPLE, SAMPLE.replace("//! the clock\n", "//! the only clock\n"))
-    gone = SAMPLE.replace("  //! the count\n", "  // how many\n")
-    quoting = {"tb/whole.py": '("  //! the count\\n",)', "tb/start.py": 'm.sv ("//! the co",)',
-               "tb/code.py": '("n_r + 1;",)'}
-    named = [path for path, _ in readers(SAMPLE, gone, quoting)]
-    arms.check("a script that quotes a lost comment, or its start, is named", named == ["tb/whole.py", "tb/start.py"],
-               str(named))
-    problems, notes = judge("hdl/m.sv", SAMPLE, gone, quoting)
-    arms.check("only the script that also names the file refuses the change",
-               len(problems) == len(notes) == 1 and "start.py" in problems[0] and "whole.py" in notes[0])
-    arms.check("a script that quotes a comment still there is not", readers(SAMPLE, SAMPLE, quoting) == [])
-    arms.check("a reworded port text is printed", reworded == ["m: clk_i: 'the clock' -> 'the only clock'"])
+    if arms.needs("every arm", "verilator", "git"):
+        text_arms(arms)
+        file_arms(arms)
     return arms.report()
 
 
@@ -252,11 +243,11 @@ def main() -> int:
     if args.selftest:
         return selftest()
     try:
-        git("rev-parse", "--verify", "--quiet", f"{args.base}^{{commit}}")
-    except subprocess.CalledProcessError:
-        print(f"comment_change: '{args.base}' is not a commit of this checkout", file=sys.stderr)
+        git(REPO, "rev-parse", "--verify", "--quiet", f"{args.base}^{{commit}}")
+        return check(args.base)
+    except (subprocess.CalledProcessError, OSError, ValueError) as problem:
+        print(f"comment_change: {problem}", file=sys.stderr)
         return 2
-    return check(args.base)
 
 
 if __name__ == "__main__":

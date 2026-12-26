@@ -141,25 +141,41 @@ A generated file is not measured. One of its first twelve lines starts `// GENER
 
 The measure is what a new developer must hold in mind to change a module safely. It is not a count of lines: a shorter file with obscure names is no gain (#1170).
 
-- **Names** say what a signal is, in words a new reader knows. Ports, registers, probes and names used in constraints keep theirs.
+- **Names** say what a signal is, in words a new reader knows. Ports, software registers, probes and names used in constraints keep theirs; the name of an inner signal may change.
 - **Blocks** hold one idea each, and the name of the block says which.
 - **Comments** say what the code cannot.
 
 Each of the three is its own change, so that each has one proof: a change of comments has the check below, and a renamed signal or a divided block has its own pull request with the equivalence proof.
 
-A comment stays only if the reader needs it and the code cannot say it: the contract of the module, a reason that is not obvious, a clause of a standard, a unit or a limit, a hazard at a clock crossing or a reset, a tool pragma.
-An issue number or a requirement ID stays where it backs a comment that stays, in short form: `(#645)`. No comment exists only to carry a number.
-The story of an old change, workflow labels, old measurements and text that repeats the code go out. `scripts/check_hygiene.py` refuses a new label (a lane, a review round, the ID of a reviewer or of a comment). A reason that would be lost goes to `docs/design/` first.
-A heading says what the thing does in words a new reader knows: "Measurement restart", not "Era control". A project word that must stay is explained once, in the module's banner.
+**What stays.** A comment stays only if the reader needs it and the code cannot say it: the contract of the module, a reason that is not obvious, a clause of a standard, a unit or a limit, a hazard at a clock crossing or a reset, a tool pragma and why it is there.
+An issue number or a requirement ID stays where it backs such a comment, in short form: `(#645)`. No comment exists only to carry a number.
+A port text adds the meaning, the unit, the timing or the clause. Where the name says it all, a few words do: the port gate wants a text on every new port.
 
-`scripts/comment_change.py --base REV` shows that such a change touched nothing else. For every HDL file under `hdl/` that differs from REV it checks four things:
+**What goes.** The story of an old change, workflow labels, old measurements and text that repeats the code.
 
-- **The code is equal, byte for byte,** once comments, trailing blanks and empty lines are gone.
-- **A comment that a tool reads is unchanged and in its place:** Verilator, synthesis and vendor pragmas, coverage and lint waivers, and the licence lines.
-- **A port or parameter that had a `//!` text still has one.** The text may be reworded. Each rewording is printed, because the text is the contract and a person must judge it. A `//!` anywhere else is an ordinary comment.
-- **No script that names the file quotes a line comment that is gone,** in whole or by its first words. The lists of planted defects find their place by a line of source, and some take its comment along. A script that quotes one without naming the file is printed for a person to judge.
+**A reason that would be lost** goes to a page of `docs/design/` first. It is checked against the code before it moves: the old banner of the first module described a hazard that the code does not have. The banner then names the page and the section. A module without a page keeps its reasons in the banner, or gets a page when they do not fit.
 
-It reads text and elaborates nothing. A comment that a gate finds by a pattern, such as a section line in the datapath, is checked by that gate only, so run the commands of `docs.yml` as well.
+**Headings** say what the thing does in words a new reader knows: "Measurement restart", not "Era control". A project word that must stay is explained once, in the module's banner.
+
+`hdl/ieee1722/crf/KL_aaf_clock_meter.sv` is the example.
+
+#### The check of a change of comments
+
+`scripts/comment_change.py --base REV` compares every HDL file under `hdl/` that differs from REV:
+
+- **The code is equal, word by word,** without the free comments.
+- **Verilator agrees.** Its preprocessor (`verilator -E -P`) gives the same text for both, so the result does not rest on our own reading of what a comment is.
+- **A comment that a tool may read is unchanged and in its place.** That is every comment that holds a word such as `verilator`, `synthesis`, `lint`, `coverage`, `SPDX` or a vendor's word (`synopsys`, `xilinx`), in any case and anywhere in it. No tool looks for "Vivado" or "Yosys", so those two are free. Prose that only mentions one of the other words is refused too, on purpose: leave such a comment as it is, or change it in a commit of its own that a person judges.
+- **A `` `define `` over more than one line is unchanged,** because a comment line in it can end it.
+
+Every `//!` line that was changed, added or removed is printed. Such a line can be the contract of a port, so the author and the reviewer read the list.
+
+The check does not know who looks for a comment. Run the commands of `docs.yml`, for a gate can find its place by one, and the module's list of planted defects, which stops when a line it looks for is gone.
+
+#### No new workflow label
+
+A lane beside an issue number (`#640, lane M7`), a review round, the ID of a reviewer's finding or of a comment say who did the work, not what the code does (#746).
+`scripts/hdl_size_ratchet.py --base REV` refuses a comment line under `hdl/` that holds one and that REV does not have, so CI does too. A line that is reworded loses its label then. `scripts/comment_labels.py` holds the forms: only those that no hardware has, so `byte lane B0` and `round 8 bits` pass. Other forms are for the reviewer to see.
 
 ### Tools for levels E2 and E3
 
@@ -217,7 +233,8 @@ Run heavy jobs on the CPUs you were given, for example under `taskset -c 48-95 n
 - **Budget after a move.** `python3 scripts/hdl_size_ratchet.py --write-budget` records lower numbers and refuses to raise one. Add `--move FILE:BLOCK=FILE:BLOCK` for a block that moved verbatim.
 - **A block without a name.** Its entry holds its place among the file's unnamed blocks (`always_ff@10`), so it follows the place, not the code: naming, adding, removing or reordering one before it gives the entry to another block. Name a large block to end that, or carry the entry with `--write-budget --move FILE:always_ff@10=FILE:always_ff@9` and write its reason again, which the move replaces.
 - **A new reader of internal names.** `probe_paths.py` searches `ROOTS`; add a directory there. A new bench test double goes in `DOUBLES`, a generated module in `GENERATED` with its reason.
-- **A comment a tool reads.** `TOOL_COMMENT` in `comment_change.py` holds their first words. Add a planted case to `CASES` with a new one.
+- **A comment a tool reads.** `TOOL_WORDS` in `comment_change.py` holds the words. Add a planted case to `CASES` with a new one.
+- **A workflow label.** `LABEL` in `comment_labels.py` holds the forms. Add the new form to `label_arms`, and its nearest look-alike in hardware.
 - **A new kind of count.** Add a reader to `KINDS` in `compare_counts.py` with its self-test arm.
 - **What counts as noise in a name.** `RUNNING` in `compare_cells.py` finds the running numbers and the source places of Yosys's own names, `CALL` those of a function's call. A new form needs a planted case in `CHANGES`, so that it hides no real change.
 - **Tool pins.** `SBY_COMMIT` and `EQY_COMMIT` in `Containerfile.dev` follow `YOSYS_VERSION`. To move the package snapshot, change `ARCH_SNAPSHOT` and the four versions together, rebuild, and run the self-tests inside the image.
@@ -242,7 +259,7 @@ CI runs one of the seven, that of `hdl_size_ratchet.py`. For the other six, a pu
 | `region_coverage.py` | an `else` arm never taken, from a real coverage bench beside a reached line; a kind it does not know; a bench that exits 3 after writing; an empty region; a malformed file |
 | `compare_counts.py` | 65.5 to 66.0 RAMB36; a widened ledger entry; a missing, repeated, unknown or failed point; a FAIL summary or FINDING line anywhere; a malformed POINT line; empty or malformed plans, a key named twice; one LUT, CARRY4, RAMB18 or DSP; half a block RAM tile; a repeated row, a missing section or required row, a table cut inside its last section, a malformed Used cell; one Yosys cell, an AND swapped for an OR at the same total, an empty report |
 | `compare_cells.py` | beside a move: another cell, width, connection, numbered port, string, attribute or parameter hash in a module `--moved` does not name; a port named like a numbered call; a second instance of one; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; another sv2v; a cut or repeated file, also one cut between two modules; a workflow that pins no sv2v; a run that failed |
-| `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line |
-| `comment_change.py` | a digit of the code; a line of code put into a comment; two words joined where a comment stood; a string or an escaped name that holds `//`; a macro line that lost its backslash with its comment; a pragma, a waiver or the licence line removed, changed or moved; a port or parameter without its text; a script that names the file and still quotes a comment that is gone |
+| `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line; a workflow label that is new, that replaces another or that stands in a new file |
+| `comment_change.py` | a digit of the code; a line of code put into a comment; two words joined where a comment stood; a string or an escaped name that holds `//`; a comment line put into a `` `define ``, or its backslash lost; a pragma, a waiver or a licence line removed, changed, moved, written with a capital letter or added; a changed file with a name beyond ASCII or the suffix `.vh`; a new or renamed file |
 
 Reverting the pull request that added the kit removes it completely.

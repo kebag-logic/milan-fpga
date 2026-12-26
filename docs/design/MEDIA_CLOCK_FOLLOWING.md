@@ -469,6 +469,11 @@ The bound input's current format agrees on every shipping shape, because every
 advertised input format has 6 samples per PDU
 (`avdecc/aem_descriptors.py:133`). The meter therefore keeps no second check.
 
+The number of channels and `bit_depth` are not compared with the Base formats.
+Neither changes the media clock: the timestamps and the 6 samples per PDU give
+it alone. A stream whose channel count or depth is not the bound input's is
+found by the RX monitor's format compare, which checks both (#765).
+
 A PDU outside this format is not consumed. A stream of it never locks the
 meter, so the servo holds over rather than following a guess. Refused, and
 why:
@@ -977,7 +982,8 @@ STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
   (every k other than 1 and 2), and a failed check across a gap
   ([Lost PDUs](#lost-pdus)). Under E8 the rate is valid after 2,048 group
   intervals.
-- **Lock:** 8 clean consecutive accepted PDUs in, 100 ms without one out
+- **Lock:** 8 clean consecutive accepted PDUs in, not counting one that shows
+  a gap; 100 ms without one out
   (`hdl/ieee1722/crf/KL_crf_rx.sv:301-303`), the AAF media-lock contract
   `KL_crf_rx` mirrors. As there, a sequence gap breaks the settle run before
   lock and does not drop a lock already held (`:576-577`). The servo-with-meter
@@ -1017,11 +1023,13 @@ STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
 S3) and six for each complete group (G1 to G6). Four choices in it do not show
 in the code:
 
-- **No handshake between the sequences.** The parser fires at most once per
-  frame, and an Ethernet frame has at least 64 octets. So two parse pulses are
-  at least 64 / (`TDATA_WIDTH` / 8) cycles apart, longer than either sequence
-  takes. If a PDU did arrive while a group's sequence ran, it would count for
-  lock and `mr`, and its group would be voided.
+- **No handshake, but a spacing the parser keeps.** Two consumed PDUs must be
+  at least 2 cycles apart, because S2 compares a PDU with the last sequence
+  number and the group's reference, which S3 writes for the PDU before. The
+  parser fires at most once per frame, and an Ethernet frame has at least 64
+  octets, so its pulses are at least 64 / (`TDATA_WIDTH` / 8) cycles apart:
+  8 at 64 bits. Two complete groups are 16 PDUs apart, so the stages of two
+  groups never overlap.
 - **No DSP.** The expected `stream_data_length` is a product with a constant,
   written as shifts and adds. Yosys does not honour the `use_dsp` attribute
   that `KL_media_nco` uses for the same purpose.
