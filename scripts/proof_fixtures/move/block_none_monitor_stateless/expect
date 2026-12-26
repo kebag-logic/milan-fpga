@@ -1,0 +1,4 @@
+# the same with an instance that holds no state, so the state count says nothing of it
+status 2
+says --expect-child no, so the head must keep the instances of p; it adds: inv$p.u_spare
+args --instance g_here.u_c --param S=1 --expect-child no

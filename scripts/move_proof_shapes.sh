@@ -63,17 +63,17 @@ parse_args() {  # every option goes on to move_proof.sh except --table, --mutant
 # Every row named by --no-child-in is one of the table, and at least one row has the child: a run in which
 # none has it would prove nothing of the child.
 check_childless() {
-  local row names=" "
-  for row in "${ROWS[@]}"; do names+="${row%% *} "; done
+  local row
   for row in "${!CHILDLESS[@]}"; do
-    [[ $names == *" $row "* ]] || refuse "--no-child-in $row: the table has no such row"
+    [ -n "${ROW_NAMES[$row]:-}" ] || refuse "--no-child-in $row: the table has no such row"
   done
   [ "${#CHILDLESS[@]}" -lt "${#ROWS[@]}" ] || refuse "--no-child-in names every row, so no row would prove the child"
 }
 
-read_table() {  # ROWS: every row of the table, each checked; a last line without a newline is a row too
+# ROWS: every row of the table, each checked; a last line without a newline is a row too. ROW_NAMES: their names.
+read_table() {
   local line number=0 fields=()
-  declare -A seen=()
+  declare -gA ROW_NAMES=()
   ROWS=()
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
@@ -83,8 +83,8 @@ read_table() {  # ROWS: every row of the table, each checked; a last line withou
     [[ ${fields[0]} =~ $ROW_NAME_RE ]] || refuse "$TABLE:$number: '${fields[0]}' is not a row name"
     [[ ${fields[1]} =~ $HEADER_RE ]] || refuse "$TABLE:$number: '${fields[1]}' is not a header directory or -"
     [[ ${fields[2]} =~ $TIMEOUT_RE ]] || refuse "$TABLE:$number: '${fields[2]}' is not a timeout in seconds"
-    [ -z "${seen[${fields[0]}]:-}" ] || refuse "$TABLE:$number: the row ${fields[0]} appears twice"
-    seen["${fields[0]}"]=1
+    [ -z "${ROW_NAMES[${fields[0]}]:-}" ] || refuse "$TABLE:$number: the row ${fields[0]} appears twice"
+    ROW_NAMES["${fields[0]}"]=1
     ROWS+=("${fields[*]}")
   done < "$TABLE"
   [ "${#ROWS[@]}" -gt 0 ] || refuse "the shape table has no row"
@@ -112,12 +112,12 @@ solve_seconds() {  # the seconds each direction's solver ran in the last row, as
   sed -n 's/^solve: \([a-z]*\): the solver ran \([0-9]*\) s .*/\1 \2 s/p' "$ROW_LOG" | tr '\n' ' '
 }
 
-row_kind() {  # the kind of proof the last row was, as move_proof.sh prints it once the row is proven
-  sed -n 's/^kind: //p' "$ROW_LOG"
+row_kind() {  # the kind of proof the last row was: the end of move_proof.sh's PROVEN line
+  sed -n 's/^PROVEN: .*; //p' "$ROW_LOG"
 }
 
 main() {
-  local row number=0 fields=() results=()
+  local row number=0 childless=0 kind note="" fields=() results=()
   parse_args "$@"
   read_table
   check_childless
@@ -132,15 +132,17 @@ main() {
     read -r -a fields <<< "$row"
     number=$((number + 1))
     run_row "$number" "${fields[@]}"
+    kind="$(row_kind)"
+    [[ $kind != *", as the caller states" ]] || childless=$((childless + 1))
     results+=("$(printf '%-24s exit %s  solve %s(limit %s s)  %s' "${fields[0]}" "$ROW_STATUS" "$(solve_seconds)" \
-      "${fields[2]}" "$(row_kind)")")
+      "${fields[2]}" "$kind")")
     [ "$ROW_STATUS" = 0 ] || break
   done
   echo "== shapes of $TABLE"
   printf '  %s\n' "${results[@]}"
   if [ "$ROW_STATUS" = 0 ]; then
-    echo "ALL ROWS PROVEN: $number of ${#ROWS[@]}$([ "${#CHILDLESS[@]}" = 0 ] \
-      || echo ", ${#CHILDLESS[@]} of them without the child, as named")"
+    [ "$childless" = 0 ] || note=", $childless of them without the child, as named"
+    echo "ALL ROWS PROVEN: $number of ${#ROWS[@]}$note"
   fi
   exit "$ROW_STATUS"
 }
