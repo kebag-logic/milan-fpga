@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The RTL side of the register reference generator (#797).
 
-Reads `hdl/common/csr/milan_csr.sv`, its generated includes and the
-`milan_csr` instance in `hdl/milan/milan_datapath.sv`, and reads the SoC facts
-from a builder export. `scripts/gen_register_reference.py` is the entry point;
-this module only reads sources and evaluates their constant expressions.
+Reads `hdl/common/csr/milan_csr.sv`, the modules it instantiates, their
+generated includes and the `milan_csr` instance in
+`hdl/milan/milan_datapath.sv`, and reads the SoC facts from a builder export.
+`scripts/gen_register_reference.py` is the entry point; this module only reads
+sources and evaluates their constant expressions.
 """
 
 from __future__ import annotations
@@ -575,10 +576,164 @@ def constant_tables(text: str, sym: Symbols) -> None:
         sym.arrays[m.group(1)] = [const_vec(int(v.strip().replace("_", ""))) for v in m.group(2).split(",")]
 
 
-def load_rtl(root: Path, shape: str, overrides: dict[str, int]) -> RtlFacts:
-    """Read milan_csr.sv, its two generated includes and the parameters the
-    shipping build passes, into one set of facts."""
+# ---------------------------------------------------- the block and its children --
+#: Words that stand before a `(` in the block's body and name no module or instance.
+KEYWORDS = frozenset({
+    "always", "always_comb", "always_ff", "always_latch", "assign", "automatic", "begin", "bit", "case", "casez",
+    "else", "end", "for", "foreach", "function", "generate", "if", "inside", "int", "integer", "logic", "module",
+    "priority", "reg", "return", "signed", "unique", "unsigned", "while", "wire"})
+INSTANCE_RE = re.compile(r"\b([A-Za-z_]\w*)(?:\s*#\s*\(|\s+([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?\()")
+NAME_RE = re.compile(r"[A-Za-z_]\w*")
+#: A name in an expression: no field, literal digit, macro or system function.
+REFERENCE_RE = re.compile(r"(?<![\w.$`'])[A-Za-z_]\w*")
+FUNCTION_RE = re.compile(r"\bfunction\b.*?\bendfunction\b", re.S)
+#: A declaration whose names `local_names` cannot list.
+OTHER_DECLARATION_RE = re.compile(r"(?:^|;|\b(?:begin|end)\b(?:\s*:\s*\w+)?)\s*"
+                                  r"(import|typedef|enum|struct|bit|byte|int|integer|genvar|task|parameter)\b")
+
+
+@dataclass(frozen=True)
+class Instance:
+    """One instance in the CSR block: its connections and the text it spans."""
+    module: str
+    parameters: dict[str, str]
+    ports: dict[str, str]
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class Child:
+    """A module the CSR block instantiates, read from its own file."""
+    path: str
+    parameters: dict[str, tuple[str, str]]     # name -> (declaration, default)
+    ports: set[str]
+    body: str
+
+
+def connections(text: str, open_paren: int, where: str) -> dict[str, str]:
+    """`(.a(x), .b)` -> {"a": "x", "b": "b"}; any other form is refused."""
+    found = {}
+    for part in split_top(text[open_paren + 1:matching(text, open_paren, "(", ")")], ","):
+        m = re.fullmatch(r"\.(\w+)\s*(?:\((.*)\))?", part, re.S)
+        if not m:
+            raise Refusal(f"{where}: the connection {part!r} is not written .name(net)")
+        found[m.group(1)] = m.group(1) if m.group(2) is None else " ".join(m.group(2).split())
+    return found
+
+
+def instances(body: str, start: int = 0) -> list[Instance]:
+    """Every module instance from `start` on in a comment-stripped text, in order."""
+    found = []
+    for m in INSTANCE_RE.finditer(body, start):
+        module = m.group(1)
+        if module in KEYWORDS or m.group(2) in KEYWORDS:
+            continue
+        where, parameters, pos = f"{RTL}: the {module} instance", {}, m.end(1)
+        if m.group(2) is None:
+            pos = body.index("(", pos)
+            parameters = connections(body, pos, where)
+            pos = matching(body, pos, "(", ")") + 1
+        named = re.compile(r"\s*\w+\s*\(").match(body, pos)
+        close = matching(body, named.end() - 1, "(", ")") if named else 0
+        end = re.compile(r"\s*;").match(body, close + 1)
+        if not named or not end:
+            raise Refusal(f"{where} is not one named instance ending in a semicolon")
+        found.append(Instance(module, parameters, connections(body, named.end() - 1, where), m.start(), end.end()))
+    return found
+
+
+def declared_name(declaration: str) -> str:
+    """`parameter logic [6:0] X [0:3] = '{...}` -> `X`."""
+    m = re.search(r"(\w+)\s*(?:\[[^\]]*\]\s*)*(?:=.*)?$", declaration, re.S)
+    if not m:
+        raise Refusal(f"{declaration!r} declares no name")
+    return m.group(1)
+
+
+def read_child(root: Path, module: str) -> Child:
+    """The child `module`: a file of its own beside the CSR block, one module
+    in it, parameters and ports declared in its header."""
+    path = f"{CSR_INCLUDE_DIR}/{module}.sv"
+    if not (root / path).is_file():
+        raise Refusal(f"{RTL} instantiates {module}, and there is no {path}")
+    text = strip_comments(read_text(root, path))
+    header = re.search(r"\bmodule\s+" + module + r"\s*(#\s*)?\(", text)
+    if not header or len(re.findall(r"\bmodule\b", text)) != 1 or "endmodule" not in text:
+        raise Refusal(f"{path} is not the one module {module} with its parameters and ports in the header")
+    pos, parameters = header.end() - 1, {}
+    if header.group(1):
+        close = matching(text, pos, "(", ")")
+        for declaration in split_top(text[pos + 1:close], ","):
+            declared, _, default = declaration.partition("=")
+            parameters[declared_name(declared)] = (re.sub(r"^parameter\b", "", declared).strip(), default.strip())
+        pos = text.index("(", close + 1)
+    close = matching(text, pos, "(", ")")
+    ports = {declared_name(port) for port in split_top(text[pos + 1:close], ",")}
+    body = text[text.index(";", close) + 1:text.index("endmodule")]
+    if instances(body):
+        raise Refusal(f"{path} instantiates {instances(body)[0].module}; only {RTL} may hold instances")
+    other = OTHER_DECLARATION_RE.search(FUNCTION_RE.sub("", body))
+    if other:
+        raise Refusal(f"{path} holds a declaration with {other.group(1)!r}, which this generator cannot follow")
+    return Child(path, parameters, ports, body)
+
+
+def local_names(body: str) -> set[str]:
+    """The names a module body declares: functions, constants, signals and
+    named blocks. A function's own arguments and locals are left out."""
+    names = set(re.findall(r"\bfunction\b[^;(]*?(\w+)\s*\(", body))
+    outside = FUNCTION_RE.sub("", body)
+    for statement in re.findall(r"\blocalparam\b([^;]*);", outside):
+        names |= {declared_name(part) for part in split_top(statement, ",")}
+    return names | set(declared_signals(outside, Symbols())[0]) | set(re.findall(r"\bbegin\s*:\s*(\w+)", outside))
+
+
+def spliced(parent: str, instance: Instance, child: Child) -> str:
+    """The parent with the child's body in the instance's place: each port
+    becomes the net it is connected to, each parameter bound to another name
+    or value becomes a constant. Only a whole net can stand for a port."""
+    for kind, formal, actual in (("port", child.ports, instance.ports),
+                                 ("parameter", set(child.parameters), instance.parameters)):
+        if set(actual) - formal:
+            raise Refusal(f"{child.path} has no {kind} {sorted(set(actual) - formal)}, which {RTL} connects")
+    for port in sorted(child.ports):
+        if not NAME_RE.fullmatch(instance.ports.get(port, "")):
+            raise Refusal(f"{RTL}: port {port} of {instance.module} is connected to "
+                          f"{instance.ports.get(port, '')!r}, not to a whole net")
+    constants = {}
+    for name, (declaration, default) in child.parameters.items():
+        value = instance.parameters.get(name, default)
+        if not value:
+            raise Refusal(f"{RTL}: parameter {name} of {instance.module} has no value")
+        if value != name:
+            constants[name] = f"localparam {declaration} = {value};"
+    before, after = parent[:instance.start], parent[instance.end:]
+    clash = (local_names(child.body) | set(constants)) & set(REFERENCE_RE.findall(before + after))
+    if clash:
+        raise Refusal(f"{child.path} declares {sorted(clash)}, which {RTL} names too")
+    body = REFERENCE_RE.sub(lambda m: instance.ports.get(m.group(0), m.group(0)), child.body)
+    return before + " ".join(constants.values()) + body + after
+
+
+def csr_source(root: Path) -> tuple[str, list[str]]:
+    """The CSR block as one comment-stripped text, each child's body where its
+    instance stands, and the files that text comes from, the parent first."""
     text = strip_comments(read_text(root, RTL))
+    start = text.index(");", text.index("module milan_csr"))
+    paths = set()
+    for instance in reversed(instances(text, start)):
+        child = read_child(root, instance.module)
+        text = spliced(text, instance, child)
+        paths.add(child.path)
+    return text, [RTL, *sorted(paths)]
+
+
+def load_rtl(root: Path, shape: str, overrides: dict[str, int]) -> RtlFacts:
+    """Read milan_csr.sv, the children it instantiates, their generated
+    includes and the parameters the shipping build passes, into one set of
+    facts."""
+    text, _ = csr_source(root)
     sym = Symbols()
     define_constants(strip_comments(read_text(root, ETH_PKG)), sym)
     for inc in re.findall(r'`include\s+"([^"]+)"', text):

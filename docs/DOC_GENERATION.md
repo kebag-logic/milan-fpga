@@ -9,6 +9,7 @@ Then regenerate every committed output.
 - **[Source rules](#source-rules)** — Identify authoritative inputs.
 - **[Module documentation](#module-documentation)** — Regenerate traceability outputs.
 - **[Headless HDL reference](#headless-hdl-reference)** — Generate validated module pages.
+- **[Register reference](#register-reference)** — Read the CSR block and its child modules.
 - **[Drawio diagrams](#drawio-diagrams)** — Export and inspect editable masters.
 - **[Wavedrom timing](#wavedrom-timing)** — Render verified HDL timing.
 - **[Historical pages](#historical-pages)** — Preserve obsolete documentation safely.
@@ -157,6 +158,43 @@ Two legacy documenter views stay retired:
 - FSM extraction dropped additional module pages.
 - WaveDrom remains timing authority.
 - Draw.io remains architecture authority.
+
+## Register reference
+
+**Level: Developer.** This generator reads the CSR block's RTL.
+
+It writes [`REGISTER_MAP.md`](reference/REGISTER_MAP.md) and its diagrams.
+
+**How it works.**
+
+- `register_rtl.py` reads `milan_csr.sv` and finds its module instances.
+- Each module comes from `hdl/common/csr/<module>.sv`.
+- Its body takes the instance's place.
+- A port becomes its net, a parameter its value.
+- The digest file has one line per source.
+
+**How to modify.**
+
+Add the module's file and its instance.
+The reader keeps no list.
+
+- Put one module in each file.
+- Declare parameters and ports in the header.
+- Connect every port by name.
+- Connect each port to a whole net.
+- Declare no name that `milan_csr.sv` uses.
+- Put no instance inside the module.
+
+The reader refuses anything else by name.
+
+It does not compare port widths; lint does.
+
+**Impact and check.**
+
+A pure move changes only `rtl_fingerprint.txt`.
+A changed page means a changed register.
+
+`--selftest` rehearses such moves and plants defects.
 
 ## Drawio diagrams
 
