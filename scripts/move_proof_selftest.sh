@@ -466,7 +466,18 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     's/^    if cmp -s "\$WORK\/base\/\$copies.*$/    if true; then/' renumbered_constant 0
   tool_mutant "with canonical_names.py failing, the run is a tool failure, never a kept instance" \
     move_proof/canonical_names.py 's/^    written: list\[str\] = \[\]$/    raise ValueError("planted")/' renumbered 3 "planted"
+  child_mutants
   input_mutants
+}
+
+child_mutants() {  # which rows hold the child: the caller's statement, checked both ways
+  tool_mutant "with a missing child taken as right the unstated shape is PROVEN" move_proof.sh \
+    's/^    \[ "\$added" = "\$module" \] ||/    [ -z "$added" ] || &/; s/^  \[ "\$HAS_CHILD" = 1 \] || : > .*$/  : > "$WORK\/map.ys"/' \
+    block_none_unnamed 0
+  tool_mutant "with the stated shape's instances unchecked an added output-less instance is PROVEN" move_proof.sh \
+    's/^    same_instances "\$1" || fail 2 "identity: \$1: --expect-child no/    true || fail 2 "/' block_none_monitor 0
+  tool_mutant "with the path's end alone compared, another block's child is taken for the named one" move_proof.sh \
+    's/^    \[ "\$added" = "\$module" \] ||/    [ "${added##*.}" = "${module##*.}" ] ||/' block_wrong_path 2 "map, head: "
 }
 
 input_mutants() {  # what the readers take from the checkouts
@@ -570,9 +581,32 @@ table_arms() {  # the driver's own rules on its tables
   driver_arm "a change that keeps the design needs no control: every row proven" 0 "ALL ROWS PROVEN: 1 of 1"
 }
 
+block_arms() {  # a table of which one row has no child, named by the caller, then not named or wrongly
+  local there=(--instance g_here.u_c --no-child-in shape-there)
+  run_driver block_shapes table.blocks "${there[@]}"
+  driver_arm "a row named without the child, then one with it: both proven" 0 \
+    "ALL ROWS PROVEN: 2 of 2, 1 of them without the child, as named"
+  driver_arm "the named row's result says it is a kept design" 0 "s)  a kept design, no g_here.u_c in this shape"
+  driver_arm "the other row's result says it is a move" 0 "s)  a move, g_here.u_c of c in the top"
+  driver_arm "the control waits for the row that has the child" 0 "control: the solver refuses the mutant"
+  run_driver block_shapes table.blocks --instance g_here.u_c
+  driver_arm "the same table with no row named stops at the row without the child" 2 "it adds: none" "== row 2"
+  run_driver block_shapes table.blocks "${there[@]}" --no-child-in shape-here
+  driver_arm "every row named refuses the run: no row would prove the child" 2 "names every row" "== row 1"
+  run_driver block_shapes table.blocks --instance g_here.u_c --no-child-in shape-here
+  driver_arm "the wrong row named stops at the row without the child" 2 "it adds: none" "== row 2"
+  run_driver block_shapes table.reversed --instance g_here.u_c --no-child-in shape-here
+  driver_arm "a named row that has the child is refused" 2 "it adds: c\$p.g_here.u_c" "== row 2"
+  run_driver block_shapes table.blocks "${there[@]}" --no-child-in shape-ther
+  driver_arm "a named row the table lacks refuses the run" 2 "the table has no such row" "== row 1"
+  run_driver block_shapes table.blocks "${there[@]}" --expect-child no
+  driver_arm "the statement for every row at once is refused" 2 "name the rows without the child with --no-child-in" "== row 1"
+}
+
 driver_arms() {
   echo "== the driver and its tables"
   table_arms
+  block_arms
   # Every case runs every row: these two differ only in a later row, and a one-row run proves them.
   run_driver cfg_only8 table.proven
   driver_arm "cfg_only8 through its table: NOT PROVEN in the eight row" 1 "== row 2, shape-eight" "ALL ROWS PROVEN"
