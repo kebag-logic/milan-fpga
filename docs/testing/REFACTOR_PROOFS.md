@@ -8,7 +8,7 @@ Each one has a self-test that plants a defect and requires the tool to refuse it
 
 The kit adds no RTL and changes no gate. The pull requests that move logic use it, one module at a time.
 
-Region equivalence and comment-only proofs: P0a-2. The formal proof that a move left the parent the same circuit, and the proof that a comments-only change touched no code, come in the next pull request of the plan. Until it lands, no pull request that moves datapath logic can carry its formal proof.
+The formal proof that a move left the parent the same circuit, and the proof that a comments-only change touched no code, are in [MOVE_PROOF.md](MOVE_PROOF.md) (P0a-2).
 
 ## Contents
 
@@ -29,7 +29,7 @@ pp_ctr_rr_r             u_ctr_arb.pp_ctr_rr_r
 pp_ctr_event_pick.pick  u_ctr_arb.pp_ctr_event_pick.pick
 ```
 
-The probe-path check reads it with `--map`. The region-equivalence check of P0a-2 writes it from the move and checks it, so the file is reviewed once and used twice.
+The probe-path check reads it with `--map`. The move proof (`scripts/move_proof.sh`) reads the same file and checks every row, so the file is reviewed once and used twice.
 
 ### Probes that read internal names
 

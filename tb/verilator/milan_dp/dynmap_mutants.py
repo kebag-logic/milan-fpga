@@ -18,8 +18,9 @@ face's wait. Each is caught by the staged arm that places its stimulus on
 the clock the guard owns.
 
 Twenty-four more, the #637 controls, plant one defect each in the parent's
-channel-map record writer and restore (milan_datapath's amr_* blocks) or in
-the device-face arbiter KL_pp_shadow adds in front of the backend, and each
+channel-map record writer and restore (milan_datapath's amr_* blocks), in
+the device-face arbiter KL_pp_shadow adds in front of the backend, or in the
+format judge's wait, which moved to KL_stream_query, and each
 is caught by its named [MAPREC] check: the trigger, the debounce, the empty
 list read as an erased record (#763), every framed record refused, the
 crc16 ignored, both roll-backs, the faces' waits, the change qualification
@@ -116,9 +117,19 @@ HERE = Path(__file__).resolve().parent
 DP_RTL = HERE / "../../../hdl/milan/milan_datapath.sv"
 #: the #637 arbiter's file, planted through the suite's SHADOW_SRC
 SHADOW_RTL = HERE / "../../../hdl/milan/KL_pp_shadow.sv"
+#: the Milan-info answer face, moved out of the datapath verbatim, planted
+#: through the suite's STQ_SRC
+STQ_RTL = HERE / "../../../hdl/milan/query/KL_stream_query.sv"
+#: the GET_AUDIO_MAP answer face, moved out the same way, planted through the
+#: suite's MAPQ_SRC
+MAPQ_RTL = HERE / "../../../hdl/milan/query/KL_map_query.sv"
 #: the processor's hdl/ tree, copied whole for a "pp:<file>" arm and handed
 #: to the recipe as PP_DIR; the submodule checkout is never edited
 PP_HDL = HERE / "../../../protocol-processor/hdl"
+#: where a mutation's fifth element plants it: the make variable that points
+#: the leg's recipe at the planted copy, and the file copied; none is the datapath
+PLANT_SITES = {"shadow": ("SHADOW_SRC", SHADOW_RTL), "stq": ("STQ_SRC", STQ_RTL),
+               "mapq": ("MAPQ_SRC", MAPQ_RTL)}
 #: each leg's suite, build target, objdir variable, clean objdir, executable,
 #: the arguments it runs with and the generated inputs its build may not remake,
 #: which prepare() makes first
@@ -225,7 +236,7 @@ ROUND1_ORDER = [
 ]
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
-#  or a tuple of checks that must all fail)
+#  or a tuple of checks that must all fail[, where: "shadow", "stq", "mapq" or "pp:<file>"])
 MUTATIONS = [
     ("dynmap", "an empty reset: the power-on image holds no mapping", EMPTY,
      "[DYNMAP] power-on SPI 0: number_of_mappings"),
@@ -297,11 +308,11 @@ MUTATIONS = [
     ("dynmap", "GET_AUDIO_MAP does not wait for the map restore",
      [("                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
        "                          && !(amap_srv_r && amap_sel_match_w);")],
-     "[MAPREC] held GET: answered with the restored list"),
+     "[MAPREC] held GET: answered with the restored list", "mapq"),
     ("dynmap", "the format judge does not wait for the map restore",
      [("                             || (amr_rs_run_w && (pp_gsi_kind_w == 2'd0)",
        "                             || (1'b0 && (pp_gsi_kind_w == 2'd0)")],
-     "[MAPREC] held SET_STREAM_FORMAT: BAD_ARGUMENTS against the restored list"),
+     "[MAPREC] held SET_STREAM_FORMAT: BAD_ARGUMENTS against the restored list", "stq"),
     ("dynmap", "the entity enable does not wait for the map restore",
      [("      .enable_i          ((pp_enable_w | cfg_adp_enable) && !amr_rs_hold_r),",
        "      .enable_i          (pp_enable_w | cfg_adp_enable),")],
@@ -497,24 +508,20 @@ def prepare(leg: str) -> str | None:
     return None
 
 
-def build(leg: str, dp_path: Path, mdir: Path,
-          shadow_path: Path | None = None, log: list[str] | None = None,
-          pp_dir: Path | None = None) -> Path | None:
-    """Build `leg` against `dp_path` (and `shadow_path` for KL_pp_shadow and
-    `pp_dir` for the processor's hdl/ tree, the suite's own when None)
-    through its suite's own recipe; the executable, or None when the recipe
-    failed or left none, its output's tail then appended to `log`. The
-    generated inputs the leg reads are the clean build's: `-o` keeps them
-    unmade."""
+def build(leg: str, mdir: Path, log: list[str] | None = None,
+          planted: dict[str, Path] | None = None) -> Path | None:
+    """Build `leg` into `mdir` through its suite's own recipe, each make
+    variable `planted` names (DP_SRC, SHADOW_SRC, STQ_SRC, MAPQ_SRC, PP_DIR)
+    set to a planted copy, every other source the suite's own; the executable,
+    or None when the recipe failed or left none, its output's tail then
+    appended to `log`. The generated inputs the leg reads are the clean build's: `-o`
+    keeps them unmade."""
     suite, target, mvar, _clean, exe_name, _args, keep = LEGS[leg]
     cmd = ["make", "-s", "-C", str(suite)]
     for name in keep:
         cmd += ["-o", name]
-    cmd += [target, f"DP_SRC={dp_path}", f"{mvar}={mdir}"]
-    if shadow_path is not None:
-        cmd += [f"SHADOW_SRC={shadow_path}"]
-    if pp_dir is not None:
-        cmd += [f"PP_DIR={pp_dir}"]
+    cmd += [target, f"{mvar}={mdir}"]
+    cmd += [f"{var}={path}" for var, path in {"DP_SRC": DP_RTL, **(planted or {})}.items()]
     with BUILD_SLOTS:
         out = subprocess.run(cmd, capture_output=True, text=True, check=False)
     exe = mdir / exe_name
@@ -605,7 +612,7 @@ def verdict(rc: int, out: str, must_fail: str | tuple[str, ...] | None,
 def plant(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
           source: Path, log: list[str]) -> Path | None:
     """Write the mutant's copy of `source` (the datapath unless the arm names
-    KL_pp_shadow); None when a pattern no longer matches exactly once, so the
+    KL_pp_shadow or KL_stream_query); None when a pattern no longer matches exactly once, so the
     mutant would mutate nothing."""
     text = source.read_text()
     for pattern, replacement in edits:
@@ -638,25 +645,23 @@ def plant_pp(name: str, edits: list[tuple[str, str]], work: Path, tag: str,
 def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     """Plant one mutation, build and run its leg; (caught, the lines to
     print). A fifth element "shadow" plants it in KL_pp_shadow instead of
-    the datapath, and "pp:<file>" in that file of a processor copy."""
+    the datapath, "stq" in KL_stream_query, "mapq" in KL_map_query, and
+    "pp:<file>" in that file of a processor copy."""
     leg, name, edits, breaks = mutation[:4]
     where = mutation[4] if len(mutation) > 4 else ""
-    in_shadow = where == "shadow"
     tag = "".join(c if c.isalnum() else "_" for c in name)[:48]
     log: list[str] = []
     if where.startswith("pp:"):
         pp_dir = plant_pp(name, edits, work, tag, where[3:], log)
         if pp_dir is None:
             return False, log
-        exe = build(leg, DP_RTL, work / f"obj_{tag}", None, log, pp_dir)
+        exe = build(leg, work / f"obj_{tag}", log, {"PP_DIR": pp_dir})
     else:
-        planted = plant(name, edits, work, tag, SHADOW_RTL if in_shadow else DP_RTL, log)
+        var, source = PLANT_SITES.get(where, ("DP_SRC", DP_RTL))
+        planted = plant(name, edits, work, tag, source, log)
         if planted is None:
             return False, log
-        if in_shadow:
-            exe = build(leg, DP_RTL, work / f"obj_{tag}", planted, log)
-        else:
-            exe = build(leg, planted, work / f"obj_{tag}", None, log)
+        exe = build(leg, work / f"obj_{tag}", log, {var: planted})
     if exe is None:
         log.append(f"[FAIL] mutation {name!r} did not compile; a mutant that cannot build "
                    f"proves nothing about the leg")
@@ -790,8 +795,7 @@ def main() -> int:
                       f"meaningless")
                 continue
             clean = suite / clean_mdir / exe_name
-            exe = clean if clean.is_file() else build(leg, DP_RTL, work / f"obj_clean_{leg}",
-                                                      None, None)
+            exe = clean if clean.is_file() else build(leg, work / f"obj_clean_{leg}")
             answer = verdict(*run_leg(leg, exe), None) if exe else "did not compile"
             if answer == "pass":
                 passes += 1

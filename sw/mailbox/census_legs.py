@@ -24,7 +24,12 @@ from census_elab import REPO, WORK, toolchain
 sys.path.insert(0, str(REPO / "scripts"))
 from ci_case_receipts import source_identity  # noqa: E402
 
-LEGS = 5
+#: Leg 0 and the self-test's. A four-GiB job runs one census worker (ci_runtime_workflows.CENSUS_WORKER_BYTES),
+#: and each leg must end well inside the job's 30 minutes with one.
+LEGS = 9
+#: An arm that runs the full census takes about as long as this many arms that elaborate one shape: with one worker,
+#: 750 s against 33 s. It only levels the legs; a wrong figure makes a leg slower and leaves no arm out.
+FULL_CENSUS_COST = 22
 
 
 def inventory() -> list:
@@ -32,11 +37,19 @@ def inventory() -> list:
     return checks.jobs_for(pc.load(pc.DATAPATH, pc.WRAPPER_SV), pc.fields(pc.mailbox_model.load()))
 
 
+def cost(group: tuple) -> int:
+    """How long a host arm takes, in arms that elaborate one shape; its riders elaborate nothing."""
+    return FULL_CENSUS_COST if group[0].at == ("every",) else 1
+
+
 def selection(every: list, leg: int) -> list:
-    """Interleave complete execution groups; leg zero owns the whole shape comparison."""
+    """Deal each complete execution group to the leg with the least work; leg zero owns the whole shape comparison."""
     if type(leg) is not int or not 0 <= leg < LEGS:
         raise ValueError("unknown census leg")
-    return [] if leg == 0 else every[leg - 1::LEGS - 1]
+    dealt: list[list] = [[] for _ in range(LEGS - 1)]
+    for group in every:
+        min(dealt, key=lambda groups: sum(map(cost, groups))).append(group)
+    return [] if leg == 0 else dealt[leg - 1]
 
 
 def names(groups: list) -> list[str]:

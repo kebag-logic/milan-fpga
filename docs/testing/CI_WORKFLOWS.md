@@ -195,14 +195,14 @@ keep each complete command). Over the 20 successful hosted runs measured, the co
   legs together plant each defect of the phase once and that a dropped or a duplicated leg is refused.
 - `firmware-unit` runs three legs, each step whole and unchanged on one leg: the tally proof and the
   control-plane suites, the saved-state suites, and the coverage ratchet.
-- `publication-census-legs` runs five legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-4
-  the self-test's arms, each netlist rider beside its host (`sw/mailbox/census_legs.py`). Each leg uploads a
-  receipt of its source, inventory, selection and verdicts. `publication-census` then judges the union: every
-  arm exactly once and passing, the same source and inventory, and each rule's removal by the unchanged judge. A
-  planted failed, missing or duplicated leg, a changed head, tree, inventory or selection, and a rule removal
-  that escapes, are each refused. The legs restore the tree `yosys-tool` built (`fail-on-cache-miss`), so a
-  cache miss builds Yosys once, not in each leg; in 6 of the 20 runs that build took 732-838 s of the census
-  job's window.
+- `publication-census-legs` runs nine legs: leg 0 checks every shape (`publication_census.py --check`), legs 1-8
+  the self-test's arms, dealt by cost, each netlist rider beside its host (`sw/mailbox/census_legs.py`).
+  Each leg uploads a receipt of its source, inventory, selection and verdicts. `publication-census` then judges
+  the union: every arm exactly once and passing, the same source and inventory, and each rule's removal by the
+  unchanged judge. A planted failed, missing or duplicated leg, a changed head, tree, inventory or selection,
+  and a rule removal that escapes, are each refused. The legs restore the tree `yosys-tool` built
+  (`fail-on-cache-miss`), so a cache miss builds Yosys once, not in each leg; in 6 of the 20 runs that build took
+  732-838 s of the census job's window.
 Every matrix keeps GitHub's own `fail-fast: true`, so a failed leg cancels its siblings on every event, a
 fork's included, with no token, and the matrix result fails the aggregate. The aggregate also requires
 `publication-census-legs`, since a failed leg skips the judge. `ci_events.py` holds each matrix exactly,
@@ -538,8 +538,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 97 units on twenty-eight native matrix workers. The ordinary
-serial command still runs the original 68 suites. CI expands eight long suites
+Verilator schedules 98 units on twenty-eight native matrix workers. The ordinary
+serial command still runs the original 69 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -740,6 +740,9 @@ margin sets each named entry:
 | `reboot_ctrl` | 300 s | provisional at its own arm under the same new-suite steps |
 | `chi` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 113 s, about 160 s at the hosted factor of 1.41 |
 | `ctr_change_arb` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 139 s, about 196 s at the hosted factor of 1.41 |
+| `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
+| `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
+| `map_query` | 360 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs of a loaded host, its 29 mutants built four at a time, took 171 s, about 241 s at the hosted factor of 1.41 |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -2582,9 +2585,9 @@ gives each job whose steps name `CI_CENSUS_JOBS`, today only
 `publication-census`, a `Set memory-derived census workers` step after the
 CPU budget step. It takes the job's memory M as the smaller of `MemTotal`
 and every numeric `memory.max` from the job's own cgroup up to the root
-the job can see, so an act job container reads its eight-GiB limit and a
+the job can see, so an act job container reads its own limit and a
 hosted runner without a cgroup limit reads its RAM. It then sets
-`CI_CENSUS_JOBS` to `min(nproc, floor(2 * M / (3 * 1242214400)))`, and to
+`CI_CENSUS_JOBS` to `min(nproc, floor(2 * M / (3 * 2027560960)))`, and to
 one when that is zero. The constant is `CENSUS_WORKER_BYTES` in
 `scripts/ci_runtime_workflows.py`, the measured sv2v peak given below; the
 other third of M is headroom for the driver, the Yosys that follows each
@@ -2594,8 +2597,8 @@ or at any ancestor, fails the step before `CI_CENSUS_JOBS` is written, and
 so does a cgroup directory on the walk that cannot be searched. A
 non-numeric limit, a missing `MemTotal` or zero CPUs also fail the step.
 `scripts/ci_gate_workflows_selftest.py` executes the emitted shell over
-planted meminfo and cgroup files: four workers in an eight-GiB container at
-sixteen CPUs and on a four-CPU hosted runner, two under a lower ancestor
+planted meminfo and cgroup files: two workers in an eight-GiB container, one
+in a four-GiB one, four on a four-CPU hosted runner, two under a lower ancestor
 limit, two at two CPUs, one below one worker's memory, and sixteen with no
 memory controller. It refuses a mode-000 limit at the leaf and at an
 ancestor, a mode-000 ancestor cgroup, a limit that is a directory, and each
@@ -3152,9 +3155,19 @@ Resource bounds:
   141 Yosys runs, passed the same way. Of those sv2v runs, 10 exited nonzero,
   120 peaked at 1168056 to 1212036 KiB, and 20 were above 1205884 KiB.
   The largest of them, 1212036 KiB, was that run's largest process.
-  `CENSUS_WORKER_BYTES` is the larger of the two runs' largest processes,
+  `CENSUS_WORKER_BYTES` was then the larger of the two runs' largest processes,
   1213100 KiB or 1242214400 bytes. Yosys peaked at 380492 KiB, and the scope
   at 5569384448 bytes.
+- By `342d3359` the datapath's text had outgrown that figure. `/usr/bin/time`
+  around sv2v, over the six shapes in both placements, gives peaks of 1741976
+  to 1980040 KiB, and `CENSUS_WORKER_BYTES` is the largest, 2027560960 bytes.
+  With the old figure a four-GiB job container ran two workers, and leg 2 was
+  killed there. Without that limit, `census_legs.py run --leg 2 --jobs 2` peaked
+  at 8.5 GB: the self-test's arms that run the full census kept every shape's
+  netlist, up to 4.9 GB in one worker. Those arms now keep
+  their surveys, not their netlists, and a worker holds one netlist at a time.
+- Take the figure again when the datapath grows: it is the peak of one sv2v,
+  and an old figure shows first as a killed census leg, not as a slow one.
 - The same command at `--jobs 16` under the same cap reproduces #742: 113 of
   120 arms failed with sv2v `exit -9`, and the scope recorded 209 OOM kills,
   2298 OOM events and a peak at the cap. These are native measurements, not a
@@ -3699,32 +3712,32 @@ workers', which is #998's budget (below).
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
 | `verilator-shards 0/28` | 1275 | 1276 | 1 |
-| `verilator-shards 1/28` | 1210 | 1276 | 66 |
+| `verilator-shards 1/28` | 1254 | 1276 | 22 |
 | `verilator-shards 2/28` | 1267 | 1276 | 9 |
-| `verilator-shards 3/28` | 1169 | 1276 | 107 |
-| `verilator-shards 4/28` | 1217 | 1276 | 59 |
-| `verilator-shards 5/28` | 1197 | 1276 | 79 |
-| `verilator-shards 6/28` | 1177 | 1276 | 99 |
-| `verilator-shards 7/28` | 1173 | 1276 | 103 |
-| `verilator-shards 8/28` | 1168 | 1276 | 108 |
-| `verilator-shards 9/28` | 1167 | 1276 | 109 |
-| `verilator-shards 10/28` | 1165 | 1276 | 111 |
-| `verilator-shards 11/28` | 1209 | 1276 | 67 |
-| `verilator-shards 12/28` | 1202 | 1276 | 74 |
-| `verilator-shards 13/28` | 1215 | 1276 | 61 |
-| `verilator-shards 14/28` | 1205 | 1276 | 71 |
-| `verilator-shards 15/28` | 1164 | 1276 | 112 |
-| `verilator-shards 16/28` | 1166 | 1276 | 110 |
-| `verilator-shards 17/28` | 1163 | 1276 | 113 |
-| `verilator-shards 18/28` | 1166 | 1276 | 110 |
-| `verilator-shards 19/28` | 1164 | 1276 | 112 |
-| `verilator-shards 20/28` | 1166 | 1276 | 110 |
-| `verilator-shards 21/28` | 1210 | 1276 | 66 |
-| `verilator-shards 22/28` | 1213 | 1276 | 63 |
-| `verilator-shards 23/28` | 1227 | 1276 | 49 |
-| `verilator-shards 24/28` | 1164 | 1276 | 112 |
-| `verilator-shards 25/28` | 1163 | 1276 | 113 |
-| `verilator-shards 26/28` | 1163 | 1276 | 113 |
+| `verilator-shards 3/28` | 1240 | 1276 | 36 |
+| `verilator-shards 4/28` | 1238 | 1276 | 38 |
+| `verilator-shards 5/28` | 1237 | 1276 | 39 |
+| `verilator-shards 6/28` | 1240 | 1276 | 36 |
+| `verilator-shards 7/28` | 1237 | 1276 | 39 |
+| `verilator-shards 8/28` | 1237 | 1276 | 39 |
+| `verilator-shards 9/28` | 1268 | 1276 | 8 |
+| `verilator-shards 10/28` | 1255 | 1276 | 21 |
+| `verilator-shards 11/28` | 1246 | 1276 | 30 |
+| `verilator-shards 12/28` | 1239 | 1276 | 37 |
+| `verilator-shards 13/28` | 1236 | 1276 | 40 |
+| `verilator-shards 14/28` | 1236 | 1276 | 40 |
+| `verilator-shards 15/28` | 1238 | 1276 | 38 |
+| `verilator-shards 16/28` | 1236 | 1276 | 40 |
+| `verilator-shards 17/28` | 1235 | 1276 | 41 |
+| `verilator-shards 18/28` | 1235 | 1276 | 41 |
+| `verilator-shards 19/28` | 1236 | 1276 | 40 |
+| `verilator-shards 20/28` | 1237 | 1276 | 39 |
+| `verilator-shards 21/28` | 1238 | 1276 | 38 |
+| `verilator-shards 22/28` | 1263 | 1276 | 13 |
+| `verilator-shards 23/28` | 1262 | 1276 | 14 |
+| `verilator-shards 24/28` | 1271 | 1276 | 5 |
+| `verilator-shards 25/28` | 1274 | 1276 | 2 |
+| `verilator-shards 26/28` | 1275 | 1276 | 1 |
 | `verilator-shards 27/28` | 1530 | 2160 | 630 |
 
 Verilator figures already include their 122-second overhead allowance.
@@ -3740,6 +3753,7 @@ over the budget, up to 1306 seconds. They run on workers 14 and 15
 The twenty-eighth makes room for the `stream_query` bench's provisional 720-second
 figure: at twenty-seven workers it leaves seven regular workers over the budget,
 up to 1304 seconds ([provenance](TESTING.md)).
+The `map_query` bench's provisional 360-second figure needs no further worker.
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector

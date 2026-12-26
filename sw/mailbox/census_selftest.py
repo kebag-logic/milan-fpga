@@ -10,7 +10,11 @@ the census table:
                      wire: no finding
   each plant         a planted copy, elaborated in the shapes the plant names
                      (the recipe's unless it needs a branch only another
-                     shape builds), refused by a finding carrying its words
+                     shape builds, or every shape in both placements as
+                     --check is), refused by a finding carrying its words
+  held controls      census_plants.HELD_CONTROLS: a moved module only another
+                     shape or the split placement builds, run at the recipe
+                     alone and as the full census: no finding
   the table plants   a row naming a field the block does not define, and a
                      row no read matches
   the port arms      census_plants.port_arms(): the port table, the
@@ -50,12 +54,16 @@ import census_rules
 import census_split
 import publication_census as pc
 from census_elab import RECIPE, WORK, CensusError, Shape, shapes, toolchain
-from census_plants import PLANTS, apply, port_arms, split_arms
+from census_plants import HELD_CONTROLS, PLANTS, apply, port_arms, split_arms
 from census_rules import RULES
 
 HERE = Path(__file__).resolve().parent
 #: The rules whose removal changes the elaboration: an arm judged without one is elaborated again.
-ELABORATION = frozenset({"shapes", "shape-params", "shape-header", "opener-guard", "keep-names"})
+ELABORATION = frozenset({"shapes", "shape-params", "shape-header", "opener-guard", "keep-names",
+                         "moved-modules"})
+#: The rules that judge finished surveys (publication_census.verdict()): an arm judged without one of them
+#: is judged on the surveys it has, and nothing is elaborated or followed again.
+SURVEYS_ALONE = frozenset({"held-modules"})
 #: The modules whose live() tests are the census's rules.
 ENFORCERS = ("census_elab.py", "publication_census.py", "census_ports.py", "census_split.py")
 LIVE = re.compile(r'\blive\("([^"]+)"\)')
@@ -87,7 +95,7 @@ def arms(src: pc.Sources) -> list[Arm]:
            Arm("negative control, a class-D wire named in a comment", note, pc.CENSUS, None, None)]
     out += [Arm(p.what, apply(src, p), pc.CENSUS, p.word, p.rule, p.at,
                 p.edits[0] if p.where == "toolchain" else (), split=pc.SplitPlan() if p.split else None)
-            for p in PLANTS]
+            for p in (*PLANTS, *HELD_CONTROLS)]
     out.append(Arm("positive control, the tracked sources in both placements", src, pc.CENSUS, None, None,
                    split=pc.SplitPlan()))
     out += [Arm(f"split census: {a.what}", src, pc.CENSUS, a.word, a.rule, rides=True, split=pc.SplitPlan(a.ports))
@@ -105,10 +113,13 @@ def arms(src: pc.Sources) -> list[Arm]:
 
 
 def pick(at: tuple[Any, ...]) -> tuple[Shape, ...]:
-    """The shapes an arm is elaborated in: the recipe's, or the first shape the builder
-    builds that binds a parameter to at least a value."""
+    """The shapes an arm is elaborated in: the recipe's, every shape the builder builds,
+    or the first one it builds that binds a parameter to at least a value."""
     every, out = shapes(), []
     for want in at:
+        if want == "every":
+            out += every
+            continue
         hit = RECIPE if want == "recipe" else next((s for s in every if s.binds(*want)), None)
         if hit is None:
             raise CensusError(f"no shape the builder builds binds {want[0]} to {want[1]} or more")
@@ -135,12 +146,12 @@ def pinned(name: str, line: str) -> list[str]:
             os.environ[name.upper()] = saved
 
 
-def outcome(arm: Arm, known: set[str], nets: dict) -> list[str]:
+def outcome(arm: Arm, known: set[str], nets: dict | None, svs: list | None = None) -> list[str]:
     """Every finding the census makes on one arm; a refusal, or a failure, as one finding."""
     try:
         if arm.tool:
             return pinned(*arm.tool)
-        plan = pc.Plan(pick(arm.at), 1, nets, arm.ports, arm.excluded, arm.plant, arm.split)
+        plan = pc.Plan(pick(arm.at), 1, nets, arm.ports, arm.excluded, arm.plant, arm.split, svs)
         got, _ = pc.census(arm.src, arm.table, known, plan)
         return got
     except CensusError as exc:
@@ -160,10 +171,14 @@ def refused(arm: Arm, got: list[str]) -> tuple[bool, str]:
 
 def run_arm(job: tuple[Arm, set[str], tuple[Arm, ...]]) -> list[tuple[Arm, bool, str, bool | None]]:
     """One arm, then each arm riding on its netlist: (the arm, its verdict, its line,
-    whether removing its rule let it through; None when it names no rule)."""
+    whether removing its rule let it through; None when it names no rule). The worker
+    keeps no netlist between two jobs."""
     arm, known, riders = job
     nets: dict = {}
-    return [judge_arm(a, known, nets) for a in (arm, *riders)]
+    try:
+        return [judge_arm(a, known, nets) for a in (arm, *riders)]
+    finally:
+        pc.forget()
 
 
 def judge_arm(arm: Arm, known: set[str], nets: dict) -> tuple[Arm, bool, str, bool | None]:
@@ -181,13 +196,18 @@ def judge_arm(arm: Arm, known: set[str], nets: dict) -> tuple[Arm, bool, str, bo
                 planted[id(net)] = (net, plant(net))
             return planted[id(net)][1]
         arm = replace(arm, plant=once)
-    ok, why = refused(arm, outcome(arm, known, nets))
+    # an arm over every shape keeps none of its netlists: they are two for each shape, several GB
+    every = "every" in arm.at
+    svs: list = []
+    ok, why = refused(arm, outcome(arm, known, None if every else nets, svs))
     line = f"[{'ok' if ok else 'BAD'}] {'' if arm.word is None else 'planted '}{arm.what}: {why}"
     if arm.rule is None:
         return given, ok, line, None
     census_rules.OFF.add(arm.rule)
     try:
-        held, _ = refused(arm, outcome(arm, known, {} if arm.rule in ELABORATION else nets))
+        # an elaboration made without the rule is read once, so nothing keeps it either
+        held, _ = refused(arm, outcome(arm, known, None if every or arm.rule in ELABORATION else nets,
+                                       svs if arm.rule in SURVEYS_ALONE else None))
     finally:
         census_rules.OFF.discard(arm.rule)
     return given, ok, line, not held
@@ -221,8 +241,8 @@ def mutations(every: list[Arm], through: list[bool | None]) -> int:
 
 def jobs_for(src: pc.Sources, known: set[str]) -> list[tuple[Arm, set[str], tuple[Arm, ...]]]:
     """The complete execution inventory, with every rider bound to its original host (#1008)."""
-    every = arms(src)
-    every.sort(key=lambda a: -sum(w != "recipe" for w in a.at))       # stable: the larger shapes first
+    every, n = arms(src), len(shapes())
+    every.sort(key=lambda a: -reach(a.at, n))       # stable: the larger shapes first
     load: dict[int, tuple[Arm, ...]] = {}
     for both in (False, True):
         # a split arm rides on an arm that elaborated the tracked sources in both placements
@@ -234,8 +254,14 @@ def jobs_for(src: pc.Sources, known: set[str]) -> list[tuple[Arm, set[str], tupl
         load |= {id(h): tuple(riders[k::len(hosts)]) for k, h in enumerate(hosts)}
     jobs_list = [(a, known, load.get(id(a), ())) for a in every if not a.rides]
     # stable: the larger shapes first, then the hosts carrying port arms
-    jobs_list.sort(key=lambda j: (-sum(w != "recipe" for w in j[0].at), -len(j[2])))
+    jobs_list.sort(key=lambda j: (-reach(j[0].at, n), -len(j[2])))
     return jobs_list
+
+
+def reach(at: tuple[Any, ...], n: int) -> int:
+    """How many shapes beyond the recipe's an arm elaborates, of the n the builder builds: the
+    larger take longest, so they start first."""
+    return sum(n if w == "every" else w != "recipe" for w in at)
 
 
 def selftest(src: pc.Sources, known: set[str], jobs: int) -> int:

@@ -1,0 +1,3 @@
+# the base's parent releases its output in reset and the child drives 0: the base is refused as tri-state
+status 2
+says netlist, base: ERROR: Assertion failed: selection is not empty: t:$tribuf

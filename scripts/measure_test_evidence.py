@@ -670,19 +670,22 @@ def runner_contract(text: str) -> list[str]:
   case "$1" in
     capture_coherence) printf '%s\\n' "${SUITE_TIMEOUT:-2400}" ;;
     chi)               printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
+    counter_query)     printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     ctr_change_arb)    printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
+    map_query)         printf '%s\\n' "${SUITE_TIMEOUT:-360}" ;;
     milan_dp)          printf '%s\\n' "${SUITE_TIMEOUT:-4800}" ;;
     milan_dp_gptp)     printf '%s\\n' "${SUITE_TIMEOUT:-6900}" ;;
     milan_dp_mclk)     printf '%s\\n' "${SUITE_TIMEOUT:-3600}" ;;
     media_phase)       printf '%s\\n' "${SUITE_TIMEOUT:-1400}" ;;
     reboot_ctrl)       printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
+    stream_query)      printf '%s\\n' "${SUITE_TIMEOUT:-720}" ;;
     *)                 printf '%s\\n' "${SUITE_TIMEOUT:-1800}" ;;
   esac
 }'''
     if budget not in text or 'TMO=$(suite_timeout "$suite")' not in text:
-        problems.append("the declared 300/1400/1800/2400/3600/4800/6900-second suite budgets changed")
+        problems.append("the declared 300/360/1400/1800/2400/3600/4800/6900-second suite budgets changed")
     selection = ('selector=(python3 "$ROOT/scripts/suite_shards.py"',
                  '--suite-root "$ROOT/tb/verilator" --shard "$SHARD")',
                  '[ "$PHYSICAL_GPTP" = 1 ] && selector+=(--physical-gptp)',
