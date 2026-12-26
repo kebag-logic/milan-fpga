@@ -29,8 +29,8 @@
  * consumed for 100 ms.
  *
  * Lock: set by 8 consumed PDUs in sequence, not counting one that shows a gap.
- * 100 ms without one clears it and pulses disrupt_p_o. A change of source
- * clears it without a pulse, because KL_media_clock_restart declares that.
+ * 100 ms without a consumed PDU clears it, and only that pulses disrupt_p_o. A
+ * change of source clears it too; KL_media_clock_restart declares it.
  *
  * Reasons and numbers: docs/design/MEDIA_CLOCK_FOLLOWING.md, "Measuring an AAF
  * stream's media clock" (#629).
@@ -62,8 +62,8 @@ module KL_aaf_clock_meter
   input  wire [N_LISTENERS_P-1:0] stopped_i,
 
   //! the parsed PDU, valid with match_p_i
-  input  wire                     match_p_i,    //! one-cycle pulse for each frame of a bound stream
-  input  wire [IDXW_P-1:0]        match_idx_i,  //! listener the frame matched
+  input  wire                     match_p_i,    //! one-cycle pulse: a frame matched the listener match_idx_i
+  input  wire [IDXW_P-1:0]        match_idx_i,  //! the listener, valid with match_p_i
   //! AVTP subtype; only AAF is consumed
   input  wire [7:0]               subtype_i,
   input  wire                     tv_i,         //! timestamp valid
@@ -198,9 +198,7 @@ module KL_aaf_clock_meter
             && fmt_ok_w && !era_start_w;
 
   // ---- Each PDU: S1 latch, S2 deviation, S3 state ----
-  // Two PDUs must be at least 2 cycles apart: S2 compares with registers that
-  // S3 writes. The parser gives one pulse for each frame, 64 octets or more,
-  // which are 8 cycles.
+  // PDUs are at least 2 cycles apart: S2 compares with registers that S3 writes
   logic        s1_v_r, s2_v_r;
   logic [7:0]  s1_seq_r, s2_seq_r;
   logic [31:0] s1_ts_r,  s2_ts_r;

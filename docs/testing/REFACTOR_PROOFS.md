@@ -153,7 +153,7 @@ A port text adds the meaning, the unit, the timing or the clause. Where the name
 
 **What goes.** The story of an old change, workflow labels, old measurements and text that repeats the code.
 
-**A reason that would be lost** goes to a page of `docs/design/` first. It is checked against the code before it moves: the old banner of the first module described a hazard that the code does not have. The banner then names the page and the section. A module without a page keeps its reasons in the banner, or gets a page when they do not fit.
+**A reason that would be lost** goes to a page of `docs/design/` first. It is checked against the code before it moves. The banner then names the page and the section. A reason that protects one line stays at that line, in at most three lines; its derivation and the options that were refused go to the page. A module without a page keeps its reasons in the banner, or gets a page when they do not fit.
 
 **Headings** say what the thing does in words a new reader knows: "Measurement restart", not "Era control". A project word that must stay is explained once, in the module's banner.
 
@@ -167,15 +167,16 @@ A port text adds the meaning, the unit, the timing or the clause. Where the name
 - **Verilator agrees.** Its preprocessor (`verilator -E -P`) gives the same text for both, so the result does not rest on our own reading of what a comment is.
 - **A comment that a tool may read is unchanged and in its place.** That is every comment that holds a word such as `verilator`, `synthesis`, `lint`, `coverage`, `SPDX` or a vendor's word (`synopsys`, `xilinx`), in any case and anywhere in it. No tool looks for "Vivado" or "Yosys", so those two are free. Prose that only mentions one of the other words is refused too, on purpose: leave such a comment as it is, or change it in a commit of its own that a person judges.
 - **A `` `define `` over more than one line is unchanged,** because a comment line in it can end it.
+- **A file with a byte that tools read in two ways is refused:** a carriage return, a byte that is not UTF-8, or the token `` `" ``, which makes a string of a macro's argument with the comments in it. No HDL file has one today.
 
-Every `//!` line that was changed, added or removed is printed. Such a line can be the contract of a port, so the author and the reviewer read the list.
+Every `//!` line that was changed, added, removed or moved to another line of code is printed with that code. Such a line can be the contract of a port, so the author and the reviewer read the list.
 
 The check does not know who looks for a comment. Run the commands of `docs.yml`, for a gate can find its place by one, and the module's list of planted defects, which stops when a line it looks for is gone.
 
 #### No new workflow label
 
 A lane beside an issue number (`#640, lane M7`), a review round, the ID of a reviewer's finding or of a comment say who did the work, not what the code does (#746).
-`scripts/hdl_size_ratchet.py --base REV` refuses a comment line under `hdl/` that holds one and that REV does not have, so CI does too. A line that is reworded loses its label then. `scripts/comment_labels.py` holds the forms: only those that no hardware has, so `byte lane B0` and `round 8 bits` pass. Other forms are for the reviewer to see.
+`scripts/hdl_size_ratchet.py --base REV` refuses a comment line under `hdl/` that holds one and that REV does not have, so CI does too. A line that is reworded loses its label then. `scripts/comment_labels.py` holds the forms: only those that no hardware has, so `byte lane B0 of` and `round 8 bits` pass. A lane counts only with its issue number, also when the line ends between the two. Other forms are for the reviewer to see.
 
 ### Tools for levels E2 and E3
 

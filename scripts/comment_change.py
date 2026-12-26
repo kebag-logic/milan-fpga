@@ -12,8 +12,10 @@ A changed file passes when:
    it stays as it is and where it is. That also holds prose with such a word: a false refusal, on purpose.
 2. Verilator's preprocessor gives the same text for both. This judges the first step's reading of what a comment is.
 3. A `define over more than one line is the same, byte for byte: a comment line in it can end it.
+4. It holds no byte that the steps above and a tool could read apart (ODD_BYTES, or no UTF-8), before or after.
 
-Every `//!` line that changed is printed, because such a line can be the contract of a port: a person must read it.
+Every `//!` line that changed, or that now stands before another line of code, is printed with that code: it can be the
+contract of a port, so a person must read it.
 
 Usage:
 
@@ -48,28 +50,32 @@ PIECE = re.compile(r'"(?:\\.|[^"\\\n])*"|\\[!-~]+|//[^\n]*|/\*.*?\*/', re.S)
 TOOL_WORDS = re.compile(
     r"verilator|synthesis|synopsys|spdx|pragma|lint|coverage|translate_o|xilinx|altera|cadence|ambit", re.I)
 CONTINUED_DEFINE = re.compile(r"^[^\n]*`define\b(?:[^\n]*\\\n)+[^\n]*", re.M)
+#: A carriage return ends a line for some tools only; `" makes a string of a macro's argument, comments included.
+ODD_BYTES = re.compile(rb'\r|`"')
 
 
 def code_words(text: str) -> list[str]:
-    """The code of `text`, cut at blanks, with each string and each comment a tool reads as one word."""
-    def keep(match: re.Match[str]) -> str:
-        """The piece with its blanks spelled out, or blanks in the place of a free comment."""
+    """The code of `text`, cut at blanks, then each string and each comment a tool reads, as they stand."""
+    kept = []
+
+    def mark(match: re.Match[str]) -> str:
+        """A mark that code cannot hold in the place of a kept piece, blanks in the place of a free comment."""
         piece = match.group(0)
         if piece[0] in '"\\' or TOOL_WORDS.search(piece):
-            return re.sub(r"\s", lambda blank: f"<{ord(blank.group(0))}>", piece)
+            kept.append(piece)
+            return ' "" ' if piece[0] in '"\\' else " // "
         return "\n" * piece.count("\n") or " "
 
     words = []
-    for line in PIECE.sub(keep, text).split("\n"):
+    for line in PIECE.sub(mark, text).split("\n"):
         # A directive and some waivers hold for their line, so its start and end count too.
-        by_line = "`" in line or TOOL_WORDS.search(line)
-        words += ["<line>", *line.split(), "<end>"] if by_line else line.split()
-    return words
+        words += ["<line>", *line.split(), "<end>"] if "`" in line or "//" in line else line.split()
+    return words + kept
 
 
 def preprocessed(path: str, text: str, repo: Path) -> list[str]:
     """The words Verilator's preprocessor leaves of `text`, the file at `path`; ValueError when it fails."""
-    headers = git(repo, "ls-files", "-z", "--", "hdl/*h").split("\0")[:-1]
+    headers = git(repo, "ls-files", "-z", "--", "hdl/*h").decode().split("\0")[:-1]
     folders = sorted({repo / Path(name).parent for name in (path, *headers)})
     with tempfile.TemporaryDirectory() as scratch:
         copy = Path(scratch) / Path(path).name
@@ -87,13 +93,25 @@ def difference(old: list[str], new: list[str]) -> str:
     return f"'{' '.join(old[at:at + 6])}' became '{' '.join(new[at:at + 6])}'"
 
 
-def port_lines(text: str) -> list[str]:
-    """Every `//!` comment of `text`, in order."""
-    return [" ".join(piece.split()) for piece in PIECE.findall(text) if piece.startswith("//!")]
+def port_texts(text: str) -> list[str]:
+    """Every line with a `//!`, and behind a line of comment the line of code that follows it."""
+    found, behind = [], ""
+    for line in reversed(text.split("\n")):
+        code = " ".join(line.split("//")[0].split())
+        if "//!" in line:
+            found.append(" ".join(line.split()) + ("" if code else f"  [{behind}]"))
+        behind = code or behind
+    return found[::-1]
 
 
-def judge(path: str, before: str, after: str, repo: Path = REPO) -> tuple[list[str], list[str]]:
+def judge(path: str, old_bytes: bytes, new_bytes: bytes, repo: Path = REPO) -> tuple[list[str], list[str]]:
     """(what refuses the change of one file, what a person must look at)."""
+    try:
+        before, after, odd = old_bytes.decode(), new_bytes.decode(), ODD_BYTES.search(old_bytes + b"\n" + new_bytes)
+    except UnicodeDecodeError as error:
+        odd = error
+    if odd:
+        return [f"a byte that tools read in two ways, before or after: {odd}"], []
     problems = []
     for what, old, new in (("the code or a comment a tool reads", code_words(before), code_words(after)),
                            ("Verilator's text", preprocessed(path, before, repo), preprocessed(path, after, repo))):
@@ -101,28 +119,26 @@ def judge(path: str, before: str, after: str, repo: Path = REPO) -> tuple[list[s
             problems.append(f"{what} changed: {difference(old, new)}")
     if CONTINUED_DEFINE.findall(before) != CONTINUED_DEFINE.findall(after):
         problems.append("a `define over more than one line changed")
-    notes = [line for line in unified_diff(port_lines(before), port_lines(after), n=0, lineterm="")
-             if line[1:4] == "//!"]
+    notes = [line for line in unified_diff(port_texts(before), port_texts(after), n=0, lineterm="")
+             if line[0] in "+-" and line not in ("--- ", "+++ ")]
     return problems, notes
 
 
-def git(repo: Path, *args: str) -> str:
+def git(repo: Path, *args: str) -> bytes:
     """The output of one git command in `repo`."""
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="replace",
-                          check=True).stdout
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True).stdout
 
 
 def check(base: str, repo: Path = REPO) -> int:
     """Compare every changed HDL file with `base`; the exit status."""
-    fields = git(repo, "diff", "--no-renames", "--name-status", "-z", base).split("\0")
+    fields = git(repo, "diff", "--no-renames", "--name-status", "-z", base).decode().split("\0")
     files = [(status, path) for status, path in zip(fields[::2], fields[1::2])
              if path.startswith("hdl/") and path.endswith(SUFFIXES)]
     refused = 0
     for status, path in files:
         problems, notes = [f"the file is not modified but {status}: that is no change of comments"], []
         if status == "M":
-            after = (repo / path).read_text(encoding="utf-8", errors="replace")
-            problems, notes = judge(path, git(repo, "show", f"{base}:{path}"), after, repo)
+            problems, notes = judge(path, git(repo, "show", f"{base}:{path}"), (repo / path).read_bytes(), repo)
         print("\n  ".join([f"{path}: {'REFUSED' if problems else 'only comments changed'}", *problems, *notes]))
         refused += bool(problems)
     print(f"comment change: {len(files)} HDL file(s) differ from {base}, {refused} refused")
@@ -160,6 +176,8 @@ module m #(
 endmodule
 '''
 CODE, TOOL, DEFINE = "the code", "a comment a tool reads", "a `define over more than one line"
+ODD = "a byte that tools read in two ways"
+CLK, Y_O = "input wire clk_i,", "  [output logic [3:0] y_o]"
 #: (arm, text of the sample, its replacement, a text of the refusal, or None when the change must pass)
 CASES = (
     ("a heading reworded", "// ---- Era control ----", "// Measurement restart", None),
@@ -184,21 +202,37 @@ CASES = (
     ("a licence text inside a banner changed", "2026 Someone", "2026 Another", TOOL),
     ("a comment line put into a `define", "`define DRIVE \\\n", "`define DRIVE \\\n// why\n", DEFINE),
     ("a comment removed from a `define with its backslash", "  // one more \\\n", "\n", DEFINE),
+    ("a blank of a pragma turned into its code number", "synthesis translate_off", "synthesis<32>translate_off", TOOL),
+    ("a carriage return inside a comment", "// ---- Era", "// ----\r Era", ODD),
+    ("a macro that makes strings, its comments included", "// ---- Era control ----", '`define S(x) `"x`"', ODD),
 )
+
+
+def judged(after: str) -> tuple[list[str], list[str]]:
+    """The verdict on the sample changed to `after`."""
+    return judge("hdl/m.sv", SAMPLE.encode(), after.encode())
+
+
 def text_arms(arms: Arms) -> None:
     """Each planted change of the sample is judged as its case says."""
-    arms.check("the unchanged sample passes with nothing to report", judge("hdl/m.sv", SAMPLE, SAMPLE) == ([], []))
+    arms.check("the unchanged sample passes with nothing to report", judged(SAMPLE) == ([], []))
     for name, old, new, refusal in CASES:
         after = SAMPLE.replace(old, new, 1)
-        problems, _ = judge("hdl/m.sv", SAMPLE, after)
-        judged = not problems if refusal is None else any(refusal in line for line in problems)
-        arms.check(f"{name}: {'passes' if refusal is None else 'refused'}", after != SAMPLE and judged, str(problems))
+        problems, _ = judged(after)
+        right = not problems if refusal is None else any(refusal in line for line in problems)
+        arms.check(f"{name}: {'passes' if refusal is None else 'refused'}", after != SAMPLE and right, str(problems))
+    latin = judge("hdl/m.sv", SAMPLE.encode(), SAMPLE.replace("Era", "\u00c9ra").encode("latin-1"))[0]
+    arms.check("a byte that is not UTF-8: refused", any(ODD in line for line in latin), str(latin))
     for name, old, new, lines in (
             ("the second line of a port text reversed", "never low", "low",
-             ["-//! never low for a stop", "+//! low for a stop"]),
-            ("a port text removed", "  //! the clock\n", "\n", ["-//! the clock"]),
-            ("a port text turned into //", "  //! the clock\n", "  // the clock\n", ["-//! the clock"])):
-        arms.check(f"{name}: printed", judge("hdl/m.sv", SAMPLE, SAMPLE.replace(old, new)) == ([], lines))
+             [f"-//! never low for a stop{Y_O}", f"+//! low for a stop{Y_O}"]),
+            ("a port text removed", "  //! the clock\n", "\n", [f"-{CLK} //! the clock"]),
+            ("a port text turned into //", "  //! the clock\n", "  // the clock\n", [f"-{CLK} //! the clock"]),
+            ("a port text moved to another port", f"  {CLK}  //! the clock\n  //! the sum, one cycle late;\n",
+             f"  //! the sum, one cycle late;\n  {CLK}  //! the clock\n",
+             [f"+//! the sum, one cycle late;  [{CLK}]", f"-//! the sum, one cycle late;{Y_O}"])):
+        verdict = judged(SAMPLE.replace(old, new))
+        arms.check(f"{name}: printed with its code", verdict == ([], lines), str(verdict))
 
 
 def file_arms(arms: Arms) -> None:
