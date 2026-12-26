@@ -6,14 +6,15 @@ Then regenerate every committed output.
 
 ## Contents
 
-- **[Source rules](#source-rules)** — Identify authoritative inputs.
-- **[Module documentation](#module-documentation)** — Regenerate traceability outputs.
-- **[Headless HDL reference](#headless-hdl-reference)** — Generate validated module pages.
-- **[Drawio diagrams](#drawio-diagrams)** — Export and inspect editable masters.
-- **[Wavedrom timing](#wavedrom-timing)** — Render verified HDL timing.
-- **[Historical pages](#historical-pages)** — Preserve obsolete documentation safely.
-- **[Required gates](#required-gates)** — Reject stale documentation automatically.
-- **[Change checklist](#change-checklist)** — Match changes with commands.
+- **[Source rules](#source-rules)** -- Identify authoritative inputs.
+- **[Module documentation](#module-documentation)** -- Regenerate traceability outputs.
+- **[Headless HDL reference](#headless-hdl-reference)** -- Generate validated module pages.
+- **[Drawio diagrams](#drawio-diagrams)** -- Export and inspect editable masters.
+- **[Wavedrom timing](#wavedrom-timing)** -- Render verified HDL timing.
+- **[Historical pages](#historical-pages)** -- Preserve obsolete documentation safely.
+- **[Form of a rewritten page](#form-of-a-rewritten-page)** -- Name its level.
+- **[Required gates](#required-gates)** -- Reject stale documentation automatically.
+- **[Change checklist](#change-checklist)** -- Match changes with commands.
 
 ## Source rules
 
@@ -308,6 +309,25 @@ It remains available only in Git history.
 Never move that material under `docs/history/`.
 
 Preserve the archive for unrelated obsolete evidence.
+
+## Form of a rewritten page
+
+A rewritten page says who it is for.
+
+- Its first paragraph names the level.
+- A page with several levels names each part's level.
+- The levels are Entry, Medium and Developer.
+- `How it works` explains the thing.
+- `How to modify` names files and tests.
+- `What a change affects` names the consequences.
+- A paragraph holds at most 30 words.
+- Its sentences have no separate limit.
+
+`READER_PAGES` in `scripts/check_doc_style.py` lists these pages.
+
+Add a page there when you rewrite it.
+
+[Clock domains](litex/CLOCK_DOMAINS.md) is the first example.
 
 ## Required gates
 
