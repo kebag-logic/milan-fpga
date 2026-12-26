@@ -25,7 +25,7 @@ lane-per-worktree, every change grows the test suite, and nothing merges on
   a unit or limit, a hazard. No history and no workflow labels. An issue number
   stays, short like `(#645)`, where it backs such a comment. Headings and names
   say what the thing does. The rules and the check of a comment-only change are
-  in [REFACTOR_PROOFS.md](docs/testing/REFACTOR_PROOFS.md#comments).
+  in [REFACTOR_PROOFS.md](docs/testing/REFACTOR_PROOFS.md#readable-modules).
 - Naming: `_r` registered, `_w` wire/comb, `_p` one-cycle pulse, `_S` FSM
   states, `_C`/`_P` params. Named `always_ff`/`always_comb` blocks
   (`begin : name … end : name`). A boundary whose value has a unit carries it
