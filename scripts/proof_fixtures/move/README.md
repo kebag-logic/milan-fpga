@@ -2,13 +2,26 @@
 
 Each directory is one case: base/ and head/ are two checkouts, map is the name map of a move (a case without one is a change that keeps the design), head/mutant/c.sv is the control when there is one, late/ holds files the self-test puts into both checkouts after their commits, as files git does not track, outside/ holds a repository beside the two checkouts, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for syn/yosys/run.sh: the self-test copies it into both checkouts as gate, except into a head that holds a gate of its own, because its move changes the gate as a move may. No case holds a symbolic link. scripts/move_proof_selftest.sh runs every case.
 
-Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_identity.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
+Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_generate.py, move_cases_identity.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
 
 Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 
 | Case | Exit | Must say | What it plants |
 |---|---|---|---|
 | `attribute` | 0 | `PROVEN:` | a keep attribute on the new instance line, which cannot change what the circuit computes |
+| `block_child` | 0 | `kind: a move, g_here.u_c of c in the top` | a correct move into a child inside a generate block, named by its path, with its control |
+| `block_child_denied` | 2 | `--expect-child no, so the head must keep the instances of p; it adds: c$p.g_here.u_c` | the caller states a shape without the child, and the child is there |
+| `block_child_fault` | 1 | `NOT PROVEN:` | the same move with another constant in the child (5 for 3) |
+| `block_loop` | 2 | `has a generate index: a child inside a generate loop cannot be proven` | a correct move of each lane of a generate loop: an instance with an index is refused |
+| `block_none` | 0 | `kind: a kept design, no g_here.u_c in this shape, as the caller states` | the shape without the block, stated by the caller: the top keeps its circuit, no child |
+| `block_none_control` | 2 | `--mutant needs a shape that holds the child` | a mutant given for a shape stated to have no child, which would never read it |
+| `block_none_fault` | 1 | `NOT PROVEN:` | the shape without the child, stated, but the block it builds instead has changed |
+| `block_none_monitor` | 2 | `--expect-child no, so the head must keep the instances of p; it adds: box$p.u_spare` | the shape without the child, stated, but the head adds an instance no port shows |
+| `block_none_unnamed` | 2 | `the instances the head adds in p must be g_here.u_c of c alone; it adds: none` | the shape without the block, not stated: a missing child is never taken as right |
+| `block_second_child` | 2 | `the instances the head adds in p must be g_here.u_c of c alone` | the head builds the child twice, once outside the block |
+| `block_shapes` | 0 | `PROVEN:` | the driver's fixture of the two shapes, with a control (move_proof_selftest.sh) |
+| `block_statement` | 2 | `is neither yes nor no` | a statement that is neither yes nor no |
+| `block_wrong_path` | 2 | `the instances the head adds in p must be g_there.u_c of c alone; it adds: c$p.g_here.u_c` | the path names another block than the one the child is in |
 | `cfg_only8` | 0 | `PROVEN:` | Review B, round 2: the parent adds 1 only when the header's SRC_C is over 4, so only the eight row differs; in the record's own row, header one, it is proven |
 | `clock` | 1 | `NOT PROVEN:` | the child and an untouched register trade clocks: clocks are data, so the difference is seen |
 | `clock_ok` | 0 | `PROVEN:` | the child on its own clock is proven |
@@ -42,6 +55,7 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `images_twins` | 2 | `two image parameters of p read the same contents` | two bound images with the same contents, so a swap could not be seen |
 | `include_order` | 1 | `NOT PROVEN:` | the base adds KA (1) and the child KB (2), from the committed inc/k.svh; a stale rtl/k.svh that git ignores, with KB 1, sits beside the sources. The simulator takes inc/k.svh, and sv-elab, which would take the file beside the including one, reads a copy without it |
 | `inout_box` | 1 | `NOT PROVEN: inout ports` | an untouched instance reads its input through an inout port, and the head drives it with another sum: the pairing joins an inout and compares nothing there, so an inout port anywhere below the top is not proven |
+| `loop_neighbour` | 2 | `a module name the tool cannot hand Yosys: box$p.g_lane[0].u_box` | a change that keeps the design beside untouched instances in a generate loop: their names hold an index, which the tool does not hand Yosys |
 | `map_columns` | 2 | `a row is two names` | a map row with a third column |
 | `map_command` | 2 | `not a name` | a map row that carries a second command |
 | `map_comment` | 0 | `PROVEN:` | a map row with a trailing comment, as scripts/proof_name_map.py reads one, is proven |

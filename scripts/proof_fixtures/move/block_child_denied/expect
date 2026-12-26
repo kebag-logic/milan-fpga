@@ -1,0 +1,4 @@
+# the caller states a shape without the child, and the child is there
+status 2
+says --expect-child no, so the head must keep the instances of p; it adds: c$p.g_here.u_c
+args --instance g_here.u_c --expect-child no

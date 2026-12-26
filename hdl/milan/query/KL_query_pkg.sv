@@ -6,7 +6,8 @@
 //
 // The descriptor types of IEEE 1722.1-2021 Table 7-4 that the GET_COUNTERS
 // face (KL_counter_query) answers for and the change arbiter
-// (KL_ctr_change_arb, through the datapath's parameters) offers. They moved
+// (KL_ctr_change_arb, through the datapath's parameters) offers. The stream
+// face (KL_stream_query) answers for the first and the last. They moved
 // here from milan_datapath unchanged. A layout that one module alone uses
 // stays in that module. The page is doc/KL_counter_query.md.
 package KL_query_pkg;

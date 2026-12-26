@@ -212,7 +212,7 @@ jobs:
     needs: full-ci-gate
     if: ${{ needs.full-ci-gate.outputs.run_full == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.shard == 27 && 60 || 45 }}
+    timeout-minutes: ${{ matrix.shard == 28 && 60 || 45 }}
     strategy:
       fail-fast: true
       max-parallel: 6
@@ -245,8 +245,9 @@ jobs:
           - 25
           - 26
           - 27
-        total:
           - 28
+        total:
+          - 29
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -404,7 +405,7 @@ jobs:
     env:
       TSN_GEN_REV: deca300c9eb4863fa13383b45ba6cb6fd0828671
   verilator-netlist-shard:
-    name: Verilator shard 3/28
+    name: Verilator shard 3/29
     needs:
       - full-ci-gate
       - yosys-tool
@@ -494,7 +495,7 @@ jobs:
       - name: Prove specialized suite ownership
         env:
           SHARD: '3'
-          SHARDS: '28'
+          SHARDS: '29'
         run: |
           set -euo pipefail
           python3 scripts/suite_shards.py --selftest
@@ -568,7 +569,7 @@ jobs:
       - name: Run this exhaustive suite shard
         run: |
           scripts/run_all_suites.sh "$RUNNER_TEMP/suite-logs" \
-            --ci-pieces --no-preflight --shard "3/28"
+            --ci-pieces --no-preflight --shard "3/29"
         id: ci_step_18
       - name: Upload this shard's suite logs
         if: ${{ always() }}
@@ -809,7 +810,7 @@ jobs:
         run: |
           shopt -s nullglob
           roots=("$RUNNER_TEMP"/all-suite-logs/suite-logs-*)
-          python3 scripts/ci_events.py --require-target-sha --expect 28 \
+          python3 scripts/ci_events.py --require-target-sha --expect 29 \
             --sha gate="$GATE_SHA" --sha run="$GITHUB_SHA" \
             --sha checkout="$(git rev-parse HEAD)" -- "${roots[@]}"
         id: ci_step_5
