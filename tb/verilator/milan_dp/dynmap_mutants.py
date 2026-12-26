@@ -60,19 +60,21 @@ one clock of the record engine before the engine moves out of
 milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
 
-Twelve more, last, run on the drain leg (#1154), whose fabric clock gives the
-writer's, the processor's and the backend's milliseconds one length. Five
+Seventeen more, last, run on the drain leg (#1154), whose fabric clock gives
+the writer's, the processor's and the backend's milliseconds one length. Nine
 plant in the backend: its starved-write bound (T_WSTARVE_MS_P) removed, so a
-write the map writer abandons before its last byte holds the device face;
-the bound running while the memory owes a beat; the starved write ended with
-done, closing its half record; the err closing the record; and the input map
-record's whole-record WRITE leaving it open. Three plant in KL_pp_shadow: a
-second done, or none, for the processor's commands on a name record, and its
-request withdrawn in a drain before its grant. Four plant in the datapath:
-on the write the memory never answers, the alarm a pulse, the wait for a
-grant 1,400 ms and the back-off 900 ms; and the map writer's request
-withdrawn 20 ms into its wait for the grant. Each is caught by its own
-[DRAIN] check.
+write the map writer abandons before its last byte holds the device face; the
+bound running while the memory owes a beat; the starved write ended with done,
+closing its half record; the err closing the record; the input map record's
+whole-record WRITE leaving it open; the alarm left out of what revokes
+nvm_backed, or tied there to a heartbeat; the dirty output without the captured
+half; and a capture attested by the running commit. Three plant in
+KL_pp_shadow: a second done, or none, for the processor's commands on a name
+record, and its request withdrawn in a drain before its grant. Five plant in
+the datapath: on the write the memory never answers, the alarm a pulse, the
+wait for a grant 1,400 ms and the back-off 900 ms; the map writer's request
+withdrawn 20 ms into its wait for the grant; and the reboot controller's
+pending input tied low. Each is caught by its own [DRAIN] check.
 
 A seam row is caught only when the leg fails EXACTLY the checks its failure
 list holds (dynmap_seam_failures.py, or dynmap_seam_writer_failures.py for a
@@ -591,6 +593,28 @@ DRAIN_ROWS = [
       ("      .nvm_dev_req_o       (pp_dev_req_w),\n", "      .nvm_dev_req_o       (pp_dev_req_raw_w),\n")],
      "[DRAIN] the starved write ends: the processor's name request stood on every clock from its first "
      "ask in the drain to its grant", "shadow"),
+    ("drain", "the reboot controller does not see the pending bit",
+     [("      .nvm_pend_i      (pp_nvm_pend_w),\n", "      .nvm_pend_i      (1'b0),\n")],
+     "[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the second attempt's "
+     "done, and after it with the record written but not committed"),
+    ("drain", "the alarm does not revoke nvm_backed",
+     [("  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | alarm_i;\n",
+       "  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w;\n")],
+     "[DRAIN] a REBOOT after the give-up: the reload waited for nothing: its wait lasted one clock", "backend"),
+    ("drain", "the reboot controller sees no dirty record while a capture holds it",
+     [("  assign nvm_dirty_o   = dirty_img_w;\n", "  assign nvm_dirty_o   = dirty_live_r;\n")],
+     "[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the acknowledgement "
+     "that quotes the capture, which the backend accepted", "backend"),
+    ("drain", "the alarm revokes nvm_backed only on a heartbeat",
+     [("  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | alarm_i;\n",
+       "  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | (alarm_i & hb_kick_w);\n")],
+     "[DRAIN] a REBOOT after the give-up: the alarm alone makes the writer not live, before the next "
+     "heartbeat, and the record stays pending", "backend"),
+    ("drain", "a running commit attests its capture, the firmware's attestation does not",
+     [("                   : close_w ? 1'b0 : att_ok_w ? 1'b1 : cap_att_r;\n",
+       "                   : close_w ? 1'b0 : commit_busy_r ? 1'b1 : cap_att_r;\n")],
+     "[DRAIN] a REBOOT during the starved write: the capture attested and the record dirty before the "
+     "firmware starts the flash write", "backend"),
 ]
 #: the drain rows come after the seam rows, so every earlier row keeps its number
 MUTATIONS += DRAIN_ROWS
