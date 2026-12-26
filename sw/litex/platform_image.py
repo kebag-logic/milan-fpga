@@ -119,7 +119,7 @@ def check(argv: list[str]) -> None:
     split_config(config)
     why = differs(image, config)
     if why:
-        command = shlex.join(["python3", str(Path(__file__).resolve()), "build", str(config)])
+        command = shlex.join([sys.executable, str(Path(__file__).resolve()), "build", str(config)])
         raise Refusal(f"the platform image {image} {why}. Build it first: {command}")
 
 

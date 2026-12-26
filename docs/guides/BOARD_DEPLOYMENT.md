@@ -177,6 +177,8 @@ Install LiteX from the pins, never from upstream master.
 
 Upstream LiteX cannot build this design.
 
+Clone the repository, and run every command at its root.
+
 Create the LiteX virtual environment, then install into it:
 
 ```sh
@@ -185,6 +187,7 @@ python3 -m venv ~/litex-milan/venv
 python3 -m pip install -r sw/litex/litex_pins.txt -r sw/litex/platform_image_pins.txt
 python3 scripts/ci_litex_env.py
 sw/litex/patches/apply.sh
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host
 ```
 
@@ -212,13 +215,15 @@ List the cables with `openFPGALoader --scan-usb`.
 
 Copy `sw/litex/boards.local.sh.example` to `sw/litex/boards.local.sh`.
 
-Set `AX_FTDI` there to the AX7101 cable serial.
+Uncomment `AX_FTDI` there, and set the AX7101 cable serial.
 
 Never commit that file.
 
 ## Build an image set
 
 Build one image set per board.
+
+Keep the environment above active, or activate it again.
 
 1. Copy the shipping configuration:
 
@@ -255,7 +260,9 @@ Build one image set per board.
 
    The build prints its directory under `~/litex-milan/work/`.
 
-   Build the XC7A200T variant with `sw/litex/build.sh ax7a200t`.
+   For the XC7A200T variant, write `ax7a200t` for `ax7101` there.
+
+   Keep `BUILD_CFG` in front of it.
 5. Restore the shipping definition:
 
    ```sh

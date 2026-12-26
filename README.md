@@ -251,13 +251,13 @@ git submodule update --init third_party/verilog-axis protocol-processor gptp-pro
 sudo pacman -S --needed gcc make python python-yaml verilator git
 python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler
 
-# 3 · run a self-checking testbench — no vendor tools, exit 0 = PASS
+# 3 · run a self-checking testbench: no vendor tools, about two CPU hours, exit 0 = PASS
 make -C tb/verilator/milan_dp
 
-# 4 · run the repo gates — pure Python, seconds (the lint one wants verilator)
+# 4 · run the repo gates: no vendor tools (the lint one wants verilator)
 python3 scripts/docs_check.py
 python3 docs/traceability/gen_module_matrix.py --check
-python3 sw/builder/test_builder.py
+python3 sw/builder/test_builder.py       # compiles the firmware too: about 25 minutes
 python3 scripts/lint_rtl.py --check      # RTL lint over all of hdl/, ratcheted
 
 # 5 · build a real bitstream — needs the tier-3 toolchain + Vivado
@@ -270,7 +270,7 @@ python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml
 sw/litex/build.sh ax7101                            # Vivado: ~/Xilinx2/2026.1/Vivado/settings64.sh
 ```
 
-Every step starts at the root of the checkout.
+Every step starts at the root of the checkout. Step 5 needs neither 3 nor 4.
 
 > ⚠️ Run builds from **any directory except** the litex-repos parent, or `import litex` resolves
 > to the repo root (a namespace package) and `get_data_mod` fails.

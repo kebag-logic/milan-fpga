@@ -93,7 +93,8 @@ all, [`Containerfile.dev`](Containerfile.dev) is the exact, reproducible recipe
 ### 2.2 The three repo gates — pure Python, seconds
 
 These are the same gates CI runs. None of them needs a compiler, a simulator, or
-a board:
+a board. Once the RV32 compiler of [Section 6](#6-track-3--build-a-bitstream-vivado)
+is there, `test_builder.py` compiles the firmware too and takes about 25 minutes:
 
 ```sh
 python3 scripts/docs_check.py                        # link/wording/dead-ref gate

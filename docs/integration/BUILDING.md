@@ -95,7 +95,7 @@ cd sw/litex
 | `./build.sh ax7101` | one build of the AX7101 ship shape |
 | `./build.sh arty` | one build of the Arty A7-100 recipe (a retired DUT, section 2) |
 | `./build.sh ax7101 arty` | two recipes in parallel (90 s stagger); the bench has one DUT |
-| `./build.sh ax7101 --sweep` | 3 builds: the config x the place-directive sweep |
+| `./build.sh ax7101 --sweep` | 3 builds: the config x the place-directive sweep. Do not build the platform image while they start: a later job would read the new one |
 | `TAG=fold2 ./build.sh arty` | output dir `work/build_arty_fold2` (default TAG = mmddHHMM) |
 | `./build.sh arty -- --sys-clk-freq 90e6` | append/override milan_soc.py arguments. Not the clock of a split config: its image is linked for the config's own |
 | `./build.sh ... --dry-run` | print the exact launch commands, start no build. It still RUNS the builder for the bound config (section 2), so `sw/builder/out/<shape>/` is rewritten; a regeneration that would move a tracked generated file is put back and refused, and one that cannot copy a protected file aside or put it back refuses rather than run or claim it did. Only the entity-definition and platform-image refusals (section 2.1) are previewed rather than enforced |

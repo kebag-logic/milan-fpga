@@ -440,6 +440,16 @@ parse_args() {
     done
     [ ${#CONFIGS[@]} -gt 0 ] || { echo "usage: $0 <config> [<config> ...] [--sweep] [--dry-run] [-- extra args]" >&2; exit 2; }
     [ -z "${BUILD_CFG:-}" ] || [ ${#CONFIGS[@]} -eq 1 ] || { echo "BUILD_CFG rebinds ONE named recipe: name one config" >&2; exit 2; }
+    # The recipe binds the config, and with it the platform image: a second
+    # definition would launch one board's SoC with the other's firmware.
+    # argparse takes a flag's start for the flag, from --en on.
+    read -ra words <<< "${EXTRA[*]:-}"
+    for word in "${words[@]}"; do
+        word=${word%%=*}
+        if [ ${#word} -gt 3 ] && [[ --entity-gen-dir == "$word"* ]]; then
+            echo "refusing $word after --: name the config with BUILD_CFG=configs/<config>.yaml" >&2; exit 2
+        fi
+    done
 }
 
 check_entity_shapes() {
@@ -532,7 +542,8 @@ launch_log() {   # -> the launch log of job "$1"
 prepare_launch() {
     # ---- what a detached job needs, looked for while its error is still seen (#1178)
     [ "$DRY" = 1 ] && return 0
-    [ -r "$VIVADO_SETTINGS" ] || { echo "refusing to build: cannot read $VIVADO_SETTINGS; link the Vivado 2026.1 install there" >&2; exit 2; }
+    [ -f "$VIVADO_SETTINGS" ] && [ -r "$VIVADO_SETTINGS" ] || { echo "refusing to build: cannot read $VIVADO_SETTINGS; link the Vivado 2026.1 install there" >&2; exit 2; }
+    [ -x "$HOME/litex-milan/venv/bin/python3" ] || { echo "refusing to build: no LiteX environment at $HOME/litex-milan/venv" >&2; exit 2; }
     mkdir -p "$WORK" || { echo "refusing to build: cannot make the work directory $WORK" >&2; exit 2; }
     for job in "${JOBS[@]}"; do
         log=$(launch_log "${job%%|*}")
