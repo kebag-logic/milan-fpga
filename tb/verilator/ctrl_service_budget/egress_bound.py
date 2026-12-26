@@ -49,11 +49,8 @@ frame j + 1, but only while frame j's beats are still there, so its store starts
 record's store starts earlier, as the FIFO's frames leave: only what is left of it at the last one's last beat counts
 (store_left).
 
-It holds while: class A stays within CLASS_A_PCT of the rate the link runs, which the builder admits against the
-board's rate; the peer sends at most one Pdelay_Req in 125 ms (G); the mailbox's clock is at least 10/9 of the
-datapath's, so the packer sets the pace (checked, the configs' clocks); and no frame is lost, no link guard reset runs
-and the station MAC is written. Not in it, and not measured: the MAC's own delay from a frame's last beat to its first
-octet.
+What it assumes is one list, in FPGA_DESIGN.md beside the deadlines on the wire. The clocks' ratio in that list is
+checked here, in the configurations.
 
 usage: python3 -I egress_bound.py              exit 1 unless ctrl_loop.h states the bound at each rate
        python3 -I egress_bound.py --selftest   also refuse the controls and catch the mutants
