@@ -110,7 +110,7 @@ A verbatim move can change the parent's exact cell count, for two reasons. Yosys
 
 `scripts/compare_cells.py` synthesises both checkouts with `syn/yosys/run.sh` and judges the two kinds of module apart:
 
-- **Untouched modules** must be the same text on both sides just before gates are mapped, and must be used as many times. Only the running numbers and the source places in Yosys's own names are renamed, each in the order it appears. Declared names, ports, parameters, attributes and strings are compared as written.
+- **Untouched modules** must be the same text on both sides just before gates are mapped, and must be used as many times. Only the running numbers and the source places in Yosys's own names are renamed, each in the order it appears. Declared names, ports, parameters, attributes and strings are compared as written. Yosys names a function's locals after the call, with its place and number, and those two are renamed; a port with such a name is no evidence, exit 2.
 - **Touched modules**, those that `--moved` names, may differ by at most 0.1 % of the parent's whole count after mapping, all instances together.
 - **The tools** must be the sv2v and the Yosys that `rtl-fast.yml` pins, on both sides. `run.sh` puts `~/.local/bin` first in `PATH`, so another version is easily used.
 - **The files** must be whole. The design before mapping must hold every module of the statistics; one that does not is no evidence, exit 2.
@@ -144,7 +144,7 @@ Arch's Yosys ships no `yosys-abc`, so use the `smtbmc z3` engine in the image.
 
 The base image is pinned by its manifest digest, and its packages come from one dated snapshot of the Arch package archive (`ARCH_SNAPSHOT`), not from the live mirrors.
 The build then checks Yosys, Verilator, z3, python-click and sv2v against recorded versions, each compared as a whole string, and stops on a mismatch.
-The sv2v release archive is checked against its SHA-256. Release and digest are the ones CI installs, and `python3 scripts/ci_events.py --check` holds the two equal. It holds the image's install lines as text, and no other line of the image may name sv2v.
+The sv2v release archive is checked against its SHA-256. Release and digest are the ones CI installs, and `python3 scripts/ci_events.py --check` holds the two equal. It holds the image's install lines as text, and no other line of the image may name sv2v, nor may a name be parted by a continued line. It reads the text and expands no variable or quote.
 
 ## How to use it on a move
 
@@ -209,7 +209,7 @@ CI runs one of the six, that of `hdl_size_ratchet.py`. For the other five, a pul
 | `output_digest.py` | an event one clock edge early; a pulse seen only after a falling edge; the last element of a packed array; the high word of a wide port; an unpacked-array port; input-only and output-only array tops; a port line in an unknown form; a top with no output; a bench that fails after printing; logs that differ, lack a label or have no sample |
 | `region_coverage.py` | an `else` arm never taken, from a real coverage bench beside a reached line; a kind it does not know; a bench that exits 3 after writing; an empty region; a malformed file |
 | `compare_counts.py` | 65.5 to 66.0 RAMB36; a widened ledger entry; a missing, repeated, unknown or failed point; a FAIL summary or FINDING line anywhere; a malformed POINT line; empty or malformed plans, a key named twice; one LUT, CARRY4, RAMB18 or DSP; half a block RAM tile; a repeated row, a missing section or required row, a table cut inside its last section, a malformed Used cell; one Yosys cell, an AND swapped for an OR at the same total, an empty report |
-| `compare_cells.py` | beside a move: another cell, width, connection, numbered port, string, attribute or parameter hash in a module `--moved` does not name; a second instance of one; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; another sv2v; a cut or repeated file, also one cut between two modules; a workflow that pins no sv2v; a run that failed |
+| `compare_cells.py` | beside a move: another cell, width, connection, numbered port, string, attribute or parameter hash in a module `--moved` does not name; a port named like a numbered call; a second instance of one; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; another sv2v; a cut or repeated file, also one cut between two modules; a workflow that pins no sv2v; a run that failed |
 | `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line |
 
 Reverting the pull request that added the kit removes it completely.

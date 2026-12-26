@@ -256,8 +256,7 @@ lint_side() {  # <side>: the lint must pass, and lint.codes keeps the warnings t
   while IFS= read -r item; do args+=("$(source_path "$side" "$item")"); done < "$side/sources.lst"
   verilator "${args[@]}" > "$side/lint.log" 2>&1 \
     || fail 2 "lint: $1: the shape fails the simulator's lint: $(first_error "$side/lint.log")"
-  { grep -E "$LINT_CODES_RE" "$side/lint.log" || true; } | sed -E 's/: [^ ]+:[0-9]+:[0-9]+: /: /' | sort -u \
-    > "$side/lint.codes"
+  sed -nE "/$LINT_CODES_RE/{s/: [^ ]+:[0-9]+:[0-9]+: /: /;p}" "$side/lint.log" | sort -u > "$side/lint.codes"
 }
 
 refuse_new_lint() {  # a warning of LINT_CODES_RE the head has and the base does not
@@ -340,10 +339,11 @@ write_instances() {  # <side>
   if [ -s "$side/instances.lst" ]; then sed -i '/^autoidx [0-9]*$/d' "$side"/instance/*.il; fi
 }
 
-instance_file() {  # <side> <module>: the file write_instances wrote for it, or nothing
-  local number
-  number="$(grep -nxF -- "$2" "$WORK/$1/instances.lst" | cut -d: -f1 || true)"
-  [ -z "$number" ] || echo "$WORK/$1/instance/$number.il"
+instance_file() {  # <side> <module>: the file write_instances wrote for it, or nothing; another status when grep fails
+  local number status=0
+  number="$(grep -nxF -- "$2" "$WORK/$1/instances.lst")" || status=$?
+  if [ "$status" -gt 1 ]; then return "$status"; fi  # 1: there is no such line
+  [ -z "$number" ] || echo "$WORK/$1/instance/${number%%:*}.il"
 }
 
 canonical_file() {  # <n>.il, one netlist: <n>.canonical beside it, or no such file when two names cannot be told apart
@@ -385,15 +385,16 @@ match_renamed() {  # <side>: of differ.lst, renamed.lst, the same netlist under 
 }
 
 compare_instances() {  # <side>: the base's instances here: same.lst, byte for byte; differ.lst, other bytes; gone.lst, none
-  local side="$WORK/$1" module theirs
+  local side="$WORK/$1" module ours theirs
   : > "$side/gone.lst"
   : > "$side/same.lst"
   : > "$side/differ.lst"
   while IFS= read -r module; do
-    theirs="$(instance_file "$1" "$module")"
+    ours="$(instance_file base "$module")" && theirs="$(instance_file "$1" "$module")" \
+      || fail 2 "identity: $1: the instances of $TOP could not be compared with the base's"
     if [ -z "$theirs" ]; then
       echo "$module" >> "$side/gone.lst"
-    elif cmp -s "$(instance_file base "$module")" "$theirs"; then
+    elif cmp -s "$ours" "$theirs"; then
       echo "$module" >> "$side/same.lst"
     else
       echo "$module" >> "$side/differ.lst"

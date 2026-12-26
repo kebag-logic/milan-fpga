@@ -388,6 +388,13 @@ grep_fault() {  # <arm name> <case> <list> <other list>: grep prints its first l
 cut_reads() {  # a file read in part, or a report written in part, says less than there is
   grep_fault "an error while the added instances are listed is refused" block_second_child_stateless head base
   grep_fault "an error while the removed instances are listed is refused" block_none_removed base head
+  shim grep "case \"\$*\" in '-nxF -- '*/head/instances.lst) exit 2 ;; esac; exec $(command -v grep) \"\$@\""
+  PATH="$SHIMS:$PATH" run_fixture "$FIXTURES/ok"
+  answered "an error while an instance of the base is looked up is refused" 2 \
+    "the instances of p could not be compared with the base's" "$SCRATCH/last.out"
+  rm -f "$SHIMS"/*
+  shim sed "case \"\$*\" in */head/lint.log) exit 2 ;; esac; exec $(command -v sed) \"\$@\""
+  with_shims "an error while the head's lint is read is a tool failure" 3 "an unchecked command failed"
   shim yosys "$(command -v yosys) \"\$@\" || exit; case \"\$PWD \$*\" in
   */head*state.json*) head -n 4 state.json > cut; mv cut state.json ;; esac"
   with_shims "a state report cut after its first lines is a tool failure" 3 "state: head: not a whole report"
