@@ -67,6 +67,7 @@ STARTED_CONN = "      .aecp_strm_started_o (pp_aecp_strm_started_w),"
 IDENTIFY = "  assign o_identify = 1'b0;"
 STQ = "KL_stream_query"
 MAPQ = "KL_map_query"
+MAPR = "KL_map_records"
 FACE_END = "endmodule\n`default_nettype wire\n"
 STREAM_GATE = "           (acmp_talker_active_aaf_w[gs] & lwsrp_stream_gate[gs]));"
 #: The shapes a branch needs: more than one stream, the loopback lane.
@@ -125,6 +126,9 @@ BUF_MOD = "module KL_probe_buf (input logic [1:0] a, output logic y_o);\n  assig
 #: The edit feeding a status read into the moved map face, through the owner bits of its capture entries.
 MAPQ_FED = (MAPQ_OWNED, MAPQ_OWNED.replace("(amap_out_owner_v_r)",
                                            f"(amap_out_owner_v_r ^ {{AMAP_OUT_KEYS_C{{{TALKER_DECLARED}}}}})"))
+#: The edit feeding a status read into the moved map writer, through its roll-back input.
+MAPR_ROLL_BACK = "      .pp_restore_rb_w        (pp_restore_rb_w),"
+MAPR_FED = (MAPR_ROLL_BACK, MAPR_ROLL_BACK.replace("(pp_restore_rb_w)", f"(pp_restore_rb_w ^ {TALKER_DECLARED})"))
 #: The words of a form the front end refuses, and of one the elaborator refuses.
 SV2V = "the front end (sv2v) refused the datapath"
 YOSYS = "the elaborator (Yosys) refused the datapath"
@@ -548,6 +552,22 @@ PLANTS = (
     Plant("the map face's data, a status read in it, into another module's input", "datapath",
           (MAPQ_FED, (VLAN_EN, "    .vlan_en_i  (pp_amap_data_w[0]),")),
           reaches(TALKER_DECLARED, "crf_tx.vlan_en_i"), rule="off-wire"),
+    # The moved map writer reads no class-D net either, so each plant feeds it the same status read.
+    Plant("a status read fed into KL_map_records, followed through it to the wrapper", "datapath", (MAPR_FED,),
+          reaches(TALKER_DECLARED, "pp_shadow."), rule="moved-modules"),
+    Plant("inside the moved map writer, a status read printed", MAPR,
+          ((FACE_END, "  always @(posedge axis_clk) if (pp_restore_rb_w) $display(\"probe\");\n" + FACE_END),),
+          reaches(TALKER_DECLARED, "$print"), rule="no-output-end", also=(MAPR_FED,)),
+    Plant("inside the moved map writer, a status read into another module's input", MAPR,
+          ((FACE_END, "  KL_probe_sink u_probe_sink (.a_i({2{pp_restore_rb_w}}), .a_o(2'b00));\n"
+                      + FACE_END + SINK_MOD),),
+          reaches(TALKER_DECLARED, "u_map_records.u_probe_sink.a_i"), rule="off-wire", also=(MAPR_FED,)),
+    Plant("the map writer's output, a status read in it, driven to a datapath output", "datapath",
+          (MAPR_FED, (IDENTIFY, "  assign o_identify = amr_rb_r;")),
+          reaches(TALKER_DECLARED, "the datapath output o_identify"), rule="output-is-wire"),
+    Plant("the map writer's output, a status read in it, into another module's input", "datapath",
+          (MAPR_FED, (VLAN_EN, "    .vlan_en_i  (amr_rb_r),")),
+          reaches(TALKER_DECLARED, "crf_tx.vlan_en_i"), rule="off-wire"),
     # Only a full census concludes that no elaboration holds a module, so these
     # two are elaborated in every shape and both placements, as --check is.
     Plant("a moved module whose only instance is in a generate branch no shape builds", "datapath",
@@ -661,7 +681,8 @@ SPLIT_PLANTS = (
           "the split datapath holds KL_maap cell", rule="split-placement", split=True),
     Plant("the map writer left in the split", "datapath",
           ((SPLIT_AMR, "  generate if (CTRL_SPLIT_P >= 0) begin : g_af_amr"),),
-          ("the map writer's net amr_abort_r, which the all-fabric exclusion names, comes from", "not a constant"),
+          ("the map writer's net u_map_records.amr_abort_r, which the all-fabric exclusion names, comes from",
+           "not a constant"),
           rule="split-placement", split=True),
     Plant("a class-D consumer on a G tie-off", "datapath",
           ((SPLIT_DA_GATE, "    assign pp_cd_acmp_declaring_w     = '0;"),),
@@ -910,8 +931,9 @@ def port_arms(ports: dict, excluded: tuple[str, ...], row: Any) -> list[PortArm]
         PortArm("the exclusion emptied: the map writer's cones reach the wire",
                 "G port mrec_gnt_o reaches the wire at chan_map_capture", "g-on-wire", excluded=()),
         PortArm("the exclusion naming a net no G cone reaches",
-                "the exclusion names amr_probe_r, which no G cone of this shape reaches", "g-exclusion-stale",
-                excluded=(*excluded, "amr_probe_r")),
+                "the exclusion names u_map_records.amr_probe_r, which no G cone of this shape reaches",
+                "g-exclusion-stale",
+                excluded=(*excluded, "u_map_records.amr_probe_r")),
         PortArm("the exclusion naming a net outside the map writer",
                 "the exclusion names pp_amap_edit_req_w, which is not a net of the map writer", "g-exclusion-amr",
                 excluded=(*excluded, "pp_amap_edit_req_w")),

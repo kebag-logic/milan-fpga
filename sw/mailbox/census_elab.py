@@ -122,7 +122,7 @@ import endstation_builder as eb  # noqa: E402
 TOP = "milan_datapath"
 #: The modules a verbatim move took out of milan_datapath (hdl/milan/query/, hdl/milan/map/): elaborated and
 #: flattened with it, never blackboxes. A move PR adds its module here; removing one needs an architect's ruling.
-MOVED = ("KL_ctr_change_arb", "KL_counter_query", "KL_stream_query", "KL_map_query")
+MOVED = ("KL_ctr_change_arb", "KL_counter_query", "KL_stream_query", "KL_map_query", "KL_map_records")
 RUN_SH = REPO / "syn/yosys/run.sh"
 #: The workflow whose census job installs the pinned sv2v and Yosys.
 WORKFLOW = REPO / ".github/workflows/rtl-fast.yml"
@@ -151,7 +151,7 @@ TOOL_SECONDS = 900
 #: The all-fabric placement's generate scopes in milan_datapath.sv (CTRL_SPLIT_P == 0, #665): Yosys names a cell
 #: or net inside one ``g_af_<block>.<name>``, also after the ``\\`` of a name it made. The census reads each
 #: without the scope, so the wrapper cell is ``pp_shadow``, the shim ``pp_maap_shim`` and the map writer's locals
-#: ``amr_fsm.*``, as the all-fabric build names them; two names that would meet are refused.
+#: ``u_map_records.amr_fsm.*``, as the all-fabric build names them; two names that would meet are refused.
 FABRIC_SCOPE = re.compile(r"(^|\\)g_af_[a-z0-9]+\.")
 
 

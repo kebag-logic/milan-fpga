@@ -168,6 +168,9 @@ STQ_SRC ?= $(RTL_DIR)/milan/query/KL_stream_query.sv
 # its GET_AUDIO_MAP answer face, overridable so dynmap_mutants.py and
 # query_seam_plants.py elaborate a planted copy of it
 MAPQ_SRC ?= $(RTL_DIR)/milan/query/KL_map_query.sv
+# its channel-map records, overridable so dynmap_mutants.py elaborates a
+# planted copy of them
+MAPR_SRC ?= $(RTL_DIR)/milan/map/KL_map_records.sv
 # #443: selector controls mutate only a disposable CSR source.
 CSR_SRC ?= $(RTL_DIR)/common/csr/milan_csr.sv
 # #602: override only a disposable restart-engine copy for source-change mutants.
@@ -289,6 +292,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(STQ_SRC) \
        $(MAPQ_SRC) \
        $(CTRARB_SRC) \
+       $(MAPR_SRC) \
        $(DP_SRC)
 CPP  = sim_main.cpp
 

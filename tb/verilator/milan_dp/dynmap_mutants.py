@@ -18,7 +18,7 @@ face's wait. Each is caught by the staged arm that places its stimulus on
 the clock the guard owns.
 
 Twenty-four more, the #637 controls, plant one defect each in the parent's
-channel-map record writer and restore (milan_datapath's amr_* blocks), in
+channel-map record writer and restore (KL_map_records), in
 the device-face arbiter KL_pp_shadow adds in front of the backend, or in the
 format judge's wait, which moved to KL_stream_query, and each
 is caught by its named [MAPREC] check: the trigger, the debounce, the empty
@@ -56,8 +56,7 @@ leg is rebuilt against the copy (PP_DIR). Each is caught by its own
 [VOLATILE] check.
 
 Forty-two more guard the [MAPREC] seam checks, which put one stimulus on
-one clock of the record engine before the engine moves out of
-milan_datapath. They live in dynmap_seam_rows.py, whose docstring says what
+one clock of the record engine, KL_map_records. They live in dynmap_seam_rows.py, whose docstring says what
 each plants.
 
 Twelve more, last, run on the drain leg (#1154), whose fabric clock gives the
@@ -139,13 +138,17 @@ STQ_RTL = HERE / "../../../hdl/milan/query/KL_stream_query.sv"
 #: the GET_AUDIO_MAP answer face, moved out the same way, planted through the
 #: suite's MAPQ_SRC
 MAPQ_RTL = HERE / "../../../hdl/milan/query/KL_map_query.sv"
+#: the channel-map record writer and restore, moved out the same way, planted
+#: through the suite's MAPR_SRC
+MAPR_RTL = HERE / "../../../hdl/milan/map/KL_map_records.sv"
 #: the processor's hdl/ tree, copied whole for a "pp:<file>" arm and handed
 #: to the recipe as PP_DIR; the submodule checkout is never edited
 PP_HDL = HERE / "../../../protocol-processor/hdl"
 #: where a mutation's fifth element plants it: the make variable that points
 #: the leg's recipe at the planted copy, and the file copied; none is the datapath
 PLANT_SITES = {"shadow": ("SHADOW_SRC", SHADOW_RTL), "backend": ("BACKEND_SRC", BACKEND_RTL),
-               "stq": ("STQ_SRC", STQ_RTL), "mapq": ("MAPQ_SRC", MAPQ_RTL)}
+               "stq": ("STQ_SRC", STQ_RTL), "mapq": ("MAPQ_SRC", MAPQ_RTL),
+               "mapr": ("MAPR_SRC", MAPR_RTL)}
 #: each leg's suite, build target, objdir variable, clean objdir, executable,
 #: the arguments it runs with and the generated inputs its build may not remake,
 #: which prepare() makes first
@@ -254,7 +257,7 @@ ROUND1_ORDER = [
 ]
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
-#  or a tuple of checks that must all fail[, where: "shadow", "backend", "stq", "mapq" or "pp:<file>"])
+#  or a tuple of checks that must all fail[, where: a PLANT_SITES name or "pp:<file>"])
 MUTATIONS = [
     ("dynmap", "an empty reset: the power-on image holds no mapping", EMPTY,
      "[DYNMAP] power-on SPI 0: number_of_mappings"),
@@ -296,24 +299,24 @@ MUTATIONS = [
     ("dynmap", "the map writer never marks a record dirty",
      [("      amr_dirty_r <= amr_dirty_r | amr_set_w;\n",
        "      amr_dirty_r <= amr_dirty_r;\n")],
-     "[MAPREC] empty: the window holds the codec's records and the pend has fallen"),
+     "[MAPREC] empty: the window holds the codec's records and the pend has fallen", "mapr"),
     ("dynmap", "an empty saved list reads as an erased record (#763)",
      [("          if (!amr_hframe_r || !amr_hid_r || (amr_hcrc_r != amr_crc_r)\n",
        "          if (!amr_hframe_r || !((|amr_li_r) || (|amr_lo_r))\n"
        "              || !amr_hid_r || (amr_hcrc_r != amr_crc_r)\n")],
-     "[MAPREC] empty, after the power cycle: SPI 0: number_of_mappings"),
+     "[MAPREC] empty, after the power cycle: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "no first-dirty window: the change is written at the next tick",
      [("            if (amr_mscnt_r == 10'd500) begin", "            if (1'b1) begin")],
-     "[MAPREC] empty: the write waited out the 500 ms first-dirty window"),
+     "[MAPREC] empty: the write waited out the 500 ms first-dirty window", "mapr"),
     ("dynmap", "the restore refuses every framed record",
      [("              || amr_malformed_r || amr_refuse_r) begin", "              || 1'b1) begin")],
-     "[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings"),
+     "[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "the restore ignores the record's crc16",
      [("(amr_hcrc_r != amr_crc_r)", "1'b0")],
-     "[MAPREC] torn input record: SPI 0: number_of_mappings"),
+     "[MAPREC] torn input record: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "a failed walk rolls nothing back",
      [("          amr_rb_r      <= 1'b1;\n", "          amr_rb_r      <= 1'b0;\n")],
-     "[MAPREC] roll-back: SPI 0: number_of_mappings"),
+     "[MAPREC] roll-back: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "the roll-back sweeps the RAMs and leaves the stores",
      [("      if (amap_boot_r || amr_rb_r) begin", "      if (amap_boot_r) begin")],
      "[MAPREC] roll-back: SPI 0: number_of_mappings"),
@@ -322,7 +325,7 @@ MUTATIONS = [
      "[MAPREC] roll-back: render RAM keys 2..9 hold the input list"),
     ("dynmap", "the map restore runs over the D3 walk's roll-back",
      [("(pp_restore_rb_w || (pp_rs_cause_w != 3'd0))", "(pp_rs_cause_w != 3'd0)")],
-     "[MAPREC] D3 roll-back: SPI 0: number_of_mappings"),
+     "[MAPREC] D3 roll-back: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "GET_AUDIO_MAP does not wait for the map restore",
      [("                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
        "                          && !(amap_srv_r && amap_sel_match_w);")],
@@ -336,9 +339,11 @@ MUTATIONS = [
        "      .enable_i          (pp_enable_w | cfg_adp_enable),")],
      "[MAPREC] held GET: the entity enable waits for the map restore"),
     ("dynmap", "every phase-5 beat marks its record, changed or not (DR2b)",
-     [("      if (amap_edit_live_wr_p && (amap_edit_type_r == DESC_STREAM_PORT_IN_C)",
-       "      if (amap_edit_beat_w && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w\n"
-       "          && (amap_edit_type_r == DESC_STREAM_PORT_IN_C)")],
+     # at the engine's port, since it reads the change alone: an input's phase-5 beat, whatever it changed
+     [("      .amap_edit_live_wr_p    (amap_edit_live_wr_p),",
+       "      .amap_edit_live_wr_p    (amap_edit_live_wr_p\n"
+       "                               || (amap_edit_beat_w && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w\n"
+       "                                   && (amap_edit_type_r == DESC_STREAM_PORT_IN_C))),")],
      "[MAPREC] unchanged: no record write follows an unchanged edit"),
     ("dynmap", "a restore write counts as a change",
      [("  assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w && !amr_own_r",
@@ -346,25 +351,25 @@ MUTATIONS = [
      "[MAPREC] saved: the restore itself writes no record"),
     ("dynmap", "a change after the latch does not taint the write",
      [("      if (amr_set_r_w) amr_taint_r <= 1'b1;\n", "")],
-     "[MAPREC] taint: the window ends on the final list"),
+     "[MAPREC] taint: the window ends on the final list", "mapr"),
     ("dynmap", "a fourth attempt follows the third failure",
      [("          if (amr_fails_r == 2'd2) begin", "          if (amr_fails_r == 2'd3) begin")],
      ("[MAPREC] failing writes: three attempts, then no more",
-      "[MAPREC] failing writes, clock by clock: three attempts, then the alarm")),
+      "[MAPREC] failing writes, clock by clock: three attempts, then the alarm"), "mapr"),
     ("dynmap", "no backoff between attempts",
      [("            amr_st_r    <= AS_WBWAIT;", "            amr_st_r    <= AS_WLAT;")],
-     "[MAPREC] failing writes: the attempts are at least 500 ms apart"),
+     "[MAPREC] failing writes: the attempts are at least 500 ms apart", "mapr"),
     ("dynmap", "the last failed attempt raises no alarm",
      [("            amr_alarm_r <= 1'b1;", "            amr_alarm_r <= 1'b0;")],
      ("[MAPREC] failing writes: PP_STAT[4], the alarm, is raised",
-      "[MAPREC] failing writes, clock by clock: three attempts, then the alarm")),
+      "[MAPREC] failing writes, clock by clock: three attempts, then the alarm"), "mapr"),
     ("dynmap", "the map restore has no per-wait deadline",
      [("(amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P)",
        "(amr_rs_w ? 32'h7FFF_FFFF : AMR_MEM_TMO_MS_P)")],
-     "[MAPREC] silent memory: the walk ends at its per-wait deadline"),
+     "[MAPREC] silent memory: the walk ends at its per-wait deadline", "mapr"),
     ("dynmap", "the map restore has no aggregate deadline",
      [("          || (amr_rs_w && amr_agg_x_r));", "          || (1'b0 && amr_agg_x_r));")],
-     "[MAPREC] slow memory: SPI 0: number_of_mappings"),
+     "[MAPREC] slow memory: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "the arbiter does not drain a read the map writer abandoned",
      [("        da_drain_r <= 1'b1;\n", "        da_drain_r <= 1'b0;\n")],
      "[MAPREC] silent memory, late answer: a later change reaches the window", "shadow"),
@@ -412,28 +417,28 @@ MUTATIONS = [
      "restore holds"),
     ("dynmap", "the map restore takes every record it reads for a validated one",
      [(VALID, "          if (1'b1)\n")],
-     "[MAPREC] first boot: PP_STAT blank 1"),
+     "[MAPREC] first boot: PP_STAT blank 1", "mapr"),
     # ---- #637: the restore's value and recovery arms (D3 8.3, 18.4)
     ("dynmap", "a saved set the ADD rule refuses is never put back",
      [(PB_REFUSED, "")],
-     "[MAPREC] put-back: SPI 0: number_of_mappings"),
+     "[MAPREC] put-back: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "an erased or refused record's port is never put back",
      [(PB_RECORD, "")],
-     "[MAPREC] first boot: SPI 0: number_of_mappings"),
+     "[MAPREC] first boot: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "no hole rule: a mapping after an UNUSED entry is not refused",
      [("amr_malformed_r <= 1'b1;", "amr_malformed_r <= 1'b0;")],
      ("[MAPREC] hole, input: SPI 0: number_of_mappings",
-      "[MAPREC] hole, output: SPO 0: number_of_mappings")),
+      "[MAPREC] hole, output: SPO 0: number_of_mappings"), "mapr"),
     ("dynmap", "the layout version is not judged",
      [("11'd2: amr_hid_r    <= (mrec_rdata_w == AMR_LAYOUT_C);",
        "11'd2: amr_hid_r    <= 1'b1;")],
      ("[MAPREC] wrong layout, input: SPI 0: number_of_mappings",
-      "[MAPREC] wrong layout, output: SPO 0: number_of_mappings")),
+      "[MAPREC] wrong layout, output: SPO 0: number_of_mappings"), "mapr"),
     ("dynmap", "the record id is not judged",
      [("amr_hid_r    <= amr_hid_r && (mrec_rdata_w == amr_rid_w);",
        "amr_hid_r    <= amr_hid_r;")],
      ("[MAPREC] wrong id, input: SPI 0: number_of_mappings",
-      "[MAPREC] wrong id, output: SPO 0: number_of_mappings")),
+      "[MAPREC] wrong id, output: SPO 0: number_of_mappings"), "mapr"),
     ("dynmap", "a field outside every ADD range is dropped, not refused",
      [("                    //! outside every range an ADD accepts\n"
        "                    amr_refuse_r <= 1'b1;",
@@ -442,57 +447,57 @@ MUTATIONS = [
      ("[MAPREC] range, input stream channel: SPI 0: number_of_mappings",
       "[MAPREC] range, input cluster: SPI 0: number_of_mappings",
       "[MAPREC] range, output stream: SPO 0: number_of_mappings",
-      "[MAPREC] range, output cluster: SPO 0: number_of_mappings")),
+      "[MAPREC] range, output cluster: SPO 0: number_of_mappings"), "mapr"),
     ("dynmap", "one input cluster, two mappings: not refused",
      [("amr_refuse_r <= 1'b1;   //! one cluster, two mappings",
        "amr_refuse_r <= 1'b0;   //! one cluster, two mappings")],
-     "[MAPREC] conflicting keys, input: SPI 0: number_of_mappings"),
+     "[MAPREC] conflicting keys, input: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "one output stream channel, two clusters: not refused",
      [("amr_refuse_r <= 1'b1;   //! one stream channel, two clusters",
        "amr_refuse_r <= 1'b0;   //! one stream channel, two clusters")],
-     "[MAPREC] conflicting keys, output: SPO 0: number_of_mappings"),
+     "[MAPREC] conflicting keys, output: SPO 0: number_of_mappings", "mapr"),
     ("dynmap", "the map restore runs over a D3 abort in pass 0",
      [("(pp_restore_rb_w || (pp_rs_cause_w != 3'd0))", "(pp_restore_rb_w)")],
-     "[MAPREC] D3 pass-0 abort: SPI 0: number_of_mappings"),
+     "[MAPREC] D3 pass-0 abort: SPI 0: number_of_mappings", "mapr"),
     # ---- #637: across ports (the maprec8 and maprec4 legs) ---------------
     ("maprec8", "the round-1 ordering: a port's reset set comes down just before its saved set",
      ROUND1_ORDER,
      "[MAPREC] transfers, after the power cycle: port 0: the mappings are the "
-     "expected list"),
+     "expected list", "mapr"),
     ("maprec8", "a refused put-back does not roll back",
      [("            amr_st_r <= AS_RB;   //! a refused take-down or put-back",
        "            amr_r_r  <= amr_r_r + AMR_RW_C'(1);\n"
        "            amr_st_r <= AS_RNEXT;")],
-     "[MAPREC] refused put-back: port 7: number_of_mappings"),
+     "[MAPREC] refused put-back: port 7: number_of_mappings", "mapr"),
     ("maprec8", "the map restore's roll-back is not composed into PP_STAT fail, 8x8",
      [(STAT_FAIL, "  assign pp_stat_fail_w  = pp_restore_fail_w;")],
      "[MAPREC] refused put-back: PP_STAT fail 1"),
     ("maprec8", "an output port refused a key another port holds is never put back",
      [(PB_REFUSED, "")],
-     "[MAPREC] conflicting keys across ports: port 7: number_of_mappings"),
+     "[MAPREC] conflicting keys across ports: port 7: number_of_mappings", "mapr"),
     ("maprec8", "every output port writes and reads output port 0's record",
      [("        amr_rid_w  = 8'h70 + 8'(p);", "        amr_rid_w  = 8'h70;")],
      "[MAPREC] transfers, after the power cycle: port 7: the mappings are the "
-     "expected list"),
+     "expected list", "mapr"),
     ("maprec4", "every input port writes and reads input port 0's record",
      [("        amr_rid_w  = 8'h60 + 8'(p);", "        amr_rid_w  = 8'h60;")],
      ("[MAPREC] inputs: the window holds the codec's records and the pend has fallen",
       "[MAPREC] inputs, after the power cycle: port 0: the mappings are the "
-      "expected list")),
+      "expected list"), "mapr"),
     ("maprec4", "the last input port's refused saved set is never put back",
      [(PB_REFUSED, "")],
-     "[MAPREC] put-back, last port: port 3: number_of_mappings"),
+     "[MAPREC] put-back, last port: port 3: number_of_mappings", "mapr"),
     # ---- #637: the validated-record test behind PP_STAT blank, a term each
     ("dynmap", "the validated-record test ignores the crc16",
      [(VALID, "          if (amr_hframe_r && amr_hid_r)\n")],
-     "[MAPREC] lone crc-bad input record: PP_STAT blank 1"),
+     "[MAPREC] lone crc-bad input record: PP_STAT blank 1", "mapr"),
     ("dynmap", "the validated-record test ignores the layout and the id",
      [(VALID, "          if (amr_hframe_r && (amr_hcrc_r == amr_crc_r))\n")],
      ("[MAPREC] lone wrong-layout input record: PP_STAT blank 1",
-      "[MAPREC] lone wrong-id output record: PP_STAT blank 1")),
+      "[MAPREC] lone wrong-id output record: PP_STAT blank 1"), "mapr"),
     ("dynmap", "the validated-record test ignores the magic and the length",
      [(VALID, "          if (amr_hid_r && (amr_hcrc_r == amr_crc_r))\n")],
-     "[MAPREC] lone wrong-magic output record: PP_STAT blank 1"),
+     "[MAPREC] lone wrong-magic output record: PP_STAT blank 1", "mapr"),
     # ---- #70: the volatile set across the planted power cycle, a reset
     # term each deleted in a processor copy (Milan v1.2 5.3.4.1, 5.3.4.2, 5.3.12)
     ("dynmap", "the lock survives the power cycle",
@@ -560,17 +565,17 @@ DRAIN_ROWS = [
      [("      amr_dirty_r <= amr_dirty_r | amr_set_w;\n",
        "      amr_dirty_r <= amr_dirty_r | amr_set_w;\n      amr_alarm_r <= 1'b0;\n")],
      "[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and "
-     "no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt"),
+     "no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt", "mapr"),
     ("drain", "the wait for a grant expires after 1,400 ms",
      [("      && ((32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P))\n",
        "      && ((32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P\n"
        "                                     : ((amr_st_r == AS_WREQ) ? 1400 : AMR_MEM_TMO_MS_P)))\n")],
      "[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, "
-     "each a request never granted and ended by its expiry on the deadline clock of its own request"),
+     "each a request never granted and ended by its expiry on the deadline clock of its own request", "mapr"),
     ("drain", "the back-off after a failure lasts 900 ms",
      [("            if (amr_mscnt_r == 10'd500) amr_st_r <= AS_WLAT;\n",
        "            if (amr_mscnt_r == 10'd900) amr_st_r <= AS_WLAT;\n")],
-     "[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms"),
+     "[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms", "mapr"),
     ("drain", "the map writer withdraws its request 20 ms into its wait for the grant",
      [("        AS_WREQ: begin\n          if (mrec_gnt_w) begin\n",
        "        AS_WREQ: begin\n          if (amr_wd_r == 11'd20) amr_req_r <= 1'b0;\n"
@@ -578,7 +583,7 @@ DRAIN_ROWS = [
      ("[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, "
       "each a request never granted and ended by its expiry on the deadline clock of its own request",
       "[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one "
-      "request stood on every clock from its rise to its grant, with no failure")),
+      "request stood on every clock from its rise to its grant, with no failure"), "mapr"),
     ("drain", "in a drain the processor's request reaches the face for 1,023 clocks, then not until the "
      "drain falls",
      [("  logic        pp_dev_req_w, pp_dev_gnt_w, pp_dev_wvalid_w, pp_dev_wready_w;\n",
@@ -748,7 +753,8 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     """Plant one mutation, build and run its leg; (caught, the lines to
     print). A fifth element "shadow" plants it in KL_pp_shadow instead of
     the datapath, "backend" in KL_nvm_backend, "stq" in KL_stream_query,
-    "mapq" in KL_map_query, and "pp:<file>" in that file of a processor copy."""
+    "mapq" in KL_map_query, "mapr" in KL_map_records, and "pp:<file>" in that
+    file of a processor copy."""
     leg, name, edits, breaks = mutation[:4]
     where = mutation[4] if len(mutation) > 4 else ""
     tag = "".join(c if c.isalnum() else "_" for c in name)[:48]

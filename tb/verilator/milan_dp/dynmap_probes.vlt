@@ -33,7 +33,7 @@ public_flat_rd -module "milan_datapath" -var "amr_dirty_r"
 public_flat_rd -module "milan_datapath" -var "pp_restore_done_w"
 public_flat_rd -module "milan_datapath" -var "pp_amap_req_w"
 public_flat_rw -module "KL_aecp_nvm_writer" -var "rb_r"
-public_flat_rd -module "milan_datapath" -var "amr_taint_r"
+public_flat_rd -module "KL_map_records" -var "amr_taint_r"
 public_flat_rd -module "milan_datapath" -var "amr_req_r"
 public_flat_rd -module "KL_pp_shadow" -var "da_map_r"
 public_flat_rd -module "KL_pp_shadow" -var "nvm_busy_w"
@@ -41,16 +41,16 @@ public_flat_rd -module "KL_pp_shadow" -var "enable_i"
 public_flat_rd -module "milan_datapath" -var "pp_gsi_req_w"
 public_flat_rd -module "milan_datapath" -var "pp_gsi_kind_w"
 public_flat_rd -module "milan_datapath" -var "pp_gsi_sel_w"
-public_flat_rd -module "milan_datapath" -var "amr_stage_r"
-public_flat_rd -module "milan_datapath" -var "amr_st_r"
-public_flat_rd -module "milan_datapath" -var "amr_r_r"
+public_flat_rd -module "KL_map_records" -var "amr_stage_r"
+public_flat_rd -module "KL_map_records" -var "amr_st_r"
+public_flat_rd -module "KL_map_records" -var "amr_r_r"
 // The [MAPREC] seam checks place a stimulus on one clock of the record
 // engine: the wait count, the millisecond counter and the byte count say
 // which clock the deadline fires on; the tick, alarm and pend are what the
 // reboot controller and the backend see of the engine, graded clock by clock.
-public_flat_rd -module "milan_datapath" -var "amr_wd_r"
+public_flat_rd -module "KL_map_records" -var "amr_wd_r"
 public_flat_rd -module "milan_datapath" -var "amr_ms_r"
-public_flat_rd -module "milan_datapath" -var "amr_bi_r"
+public_flat_rd -module "KL_map_records" -var "amr_bi_r"
 public_flat_rd -module "milan_datapath" -var "amr_tick_r"
 // Each aimed case reads the event it aims at, not a state number alone:
 // the change that names a record and the record face's grant, byte, done,
@@ -58,7 +58,7 @@ public_flat_rd -module "milan_datapath" -var "amr_tick_r"
 // request, the edit server's open transaction and the walk's hold of the
 // edit face; the attempt count and the abort; and where the output records
 // start.
-public_flat_rd -module "milan_datapath" -var "amr_set_w"
+public_flat_rd -module "KL_map_records" -var "amr_set_w"
 public_flat_rd -module "milan_datapath" -var "mrec_gnt_w"
 public_flat_rd -module "milan_datapath" -var "mrec_rvalid_w"
 public_flat_rd -module "milan_datapath" -var "mrec_done_w"
@@ -67,7 +67,7 @@ public_flat_rd -module "milan_datapath" -var "mrec_err_w"
 public_flat_rd -module "milan_datapath" -var "amr_ed_req_r"
 public_flat_rd -module "milan_datapath" -var "amap_edit_txn_active_r"
 public_flat_rd -module "milan_datapath" -var "amr_own_r"
-public_flat_rd -module "milan_datapath" -var "amr_fails_r"
+public_flat_rd -module "KL_map_records" -var "amr_fails_r"
 public_flat_rd -module "milan_datapath" -var "amr_abort_r"
 public_flat_rd -module "milan_datapath" -var "AMR_NI_C"
 public_flat_rd -module "KL_reboot_ctrl" -var "ms_tick_i"

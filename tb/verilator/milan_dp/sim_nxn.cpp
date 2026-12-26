@@ -5676,7 +5676,8 @@ class NxnDatapathHarness {
         ck("[MAPREC] taint: REMOVE the second while the record is written SUCCESS",
            static_cast<unsigned long>(maprec_edit(0x002D, 0x000E, {{0, 0, 3, 0}})), 0);
         ck("[MAPREC] taint: the second change landed after the latch",
-           static_cast<unsigned long>(dut->rootp->milan_datapath__DOT__amr_taint_r), 1);
+           static_cast<unsigned long>(
+               dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_taint_r), 1);
         nm_wslow_lo = nm_wslow_hi = 0;
         nm_watch_addr = 0xFFFFFFFFu;
         const MapSet in_final = {{0, 1, 5, 0}};
@@ -6037,9 +6038,9 @@ class NxnDatapathHarness {
     static constexpr uint32_t kMemWaitMs = 1000;
 
     AmrSt amr_state() {
-        return static_cast<AmrSt>(dut->rootp->milan_datapath__DOT__amr_st_r);
+        return static_cast<AmrSt>(dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_st_r);
     }
-    uint32_t amr_wait_ms() { return dut->rootp->milan_datapath__DOT__amr_wd_r; }
+    uint32_t amr_wait_ms() { return dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_wd_r; }
     //! the walk presents its edit request (EP0 raises it, EEND drops it),
     //! and the edit server has not yet opened a transaction for it
     bool amr_edit_requested() {
@@ -6048,7 +6049,7 @@ class NxnDatapathHarness {
     }
     //! the change of this clock names record `bit` (amr_set_w)
     bool amr_change_names(unsigned bit) {
-        return (dut->rootp->milan_datapath__DOT__amr_set_w >> bit) & 1u;
+        return (dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_set_w >> bit) & 1u;
     }
     //! the output record's bit in amr_set_w: the records of the inputs come first
     unsigned amr_out_bit() { return dut->rootp->milan_datapath__DOT__AMR_NI_C; }
@@ -6062,12 +6063,13 @@ class NxnDatapathHarness {
     //! (amr_r_r numbers the records as amr_set_w's bits do)
     bool amr_write_done(unsigned bit) {
         return amr_state() == AmrSt::kWwait && dut->rootp->milan_datapath__DOT__mrec_done_w
-               && dut->rootp->milan_datapath__DOT__amr_r_r == bit;
+               && dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r == bit;
     }
     //! the engine gives record `bit` up on this clock: its third failure
     bool amr_given_up(unsigned bit) {
-        return amr_state() == AmrSt::kWback && dut->rootp->milan_datapath__DOT__amr_fails_r == 2
-               && dut->rootp->milan_datapath__DOT__amr_r_r == bit;
+        return amr_state() == AmrSt::kWback
+               && dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_fails_r == 2
+               && dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r == bit;
     }
     //! a clock as a distance from `ref`, or "not observed" for an event that did not come
     static std::string maprec_after(long at, long ref) {
@@ -6209,8 +6211,8 @@ class NxnDatapathHarness {
     //! beat, before a boot that skips the map restore. Each point is read
     //! off the signals it names, not off a state number alone
     void maprec_reset_inside_section(const MaprecCtx& x) {
-        auto stage = [this] { return dut->rootp->milan_datapath__DOT__amr_stage_r; };
-        auto rec = [this] { return dut->rootp->milan_datapath__DOT__amr_r_r; };
+        auto stage = [this] { return dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_stage_r; };
+        auto rec = [this] { return dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r; };
         maprec_reset_inside_case("a reset set's take-down requested", x,
                                  [&] { return stage() == 0 && amr_edit_requested(); });
         maprec_reset_inside_case("the input record's read, a burst in flight", x, [&] {
@@ -6507,7 +6509,7 @@ class NxnDatapathHarness {
                 r->release_at = now;
             }
             if (now == r->expire_at) {
-                r->bytes_on_d = dut->rootp->milan_datapath__DOT__amr_bi_r;
+                r->bytes_on_d = dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_bi_r;
                 r->wait_on_d = amr_wait_ms();
             }
             if (r->rvalid_at < 0 && dut->rootp->milan_datapath__DOT__mrec_rvalid_w) r->rvalid_at = now;
