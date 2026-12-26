@@ -363,92 +363,117 @@ jobs:
           python3 scripts/measure_fail_fast.py --check
           python3 scripts/measure_fail_fast.py --selftest
         id: gate_33
+      - name: HDL size ratchet
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request)
+              if [ -z "$PR_BASE_REF" ]; then
+                echo "the pull_request event names no base branch"; exit 2
+              fi
+              git fetch --quiet origin "$PR_BASE_REF"
+              base="$(git merge-base HEAD FETCH_HEAD || true)"
+              ;;
+            push) base="$PUSH_BEFORE_SHA" ;;
+            *) echo "a $EVENT_NAME event carries no base to judge from"; exit 2 ;;
+          esac
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            echo "the $EVENT_NAME event names no base commit"; exit 2
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$base"
+          python3 scripts/hdl_size_ratchet.py --base "$base"
+          python3 scripts/hdl_size_ratchet.py --selftest --require-tools
+        id: gate_34
       - name: TODO ownership gate
         run: |
           python3 scripts/check_todo_ownership.py
           python3 scripts/check_todo_ownership.py --selftest
-        id: gate_34
+        id: gate_35
       - name: Test-evidence ratchet
         run: |
           python3 scripts/measure_test_evidence.py --check
           python3 scripts/measure_test_evidence.py --selftest
-        id: gate_35
+        id: gate_36
       - name: Mechanical hygiene ratchet
         run: |
           python3 scripts/check_hygiene.py --check
           python3 scripts/check_hygiene.py --selftest
-        id: gate_36
+        id: gate_37
       - name: SystemVerilog idiom gate
         run: |
           python3 scripts/check_sv_idiom.py
           python3 scripts/check_sv_idiom.py --selftest
-        id: gate_37
+        id: gate_38
       - name: C and C++ idiom gate
         run: |
           python3 scripts/check_cpp_idiom.py
           python3 scripts/check_cpp_idiom.py --selftest
-        id: gate_38
+        id: gate_39
       - name: Python idiom gate
         run: |
           python3 scripts/check_py_idiom.py
           python3 scripts/check_py_idiom.py --selftest
-        id: gate_39
+        id: gate_40
       - name: Shell idiom gate
         run: |
           python3 scripts/check_sh_idiom.py
           python3 scripts/check_sh_idiom.py --selftest
-        id: gate_40
+        id: gate_41
       - name: Doc cited-path gate
         run: python3 scripts/check_doc_paths.py
-        id: gate_43
+        id: gate_44
       - name: Archive integrity gate
         run: |
           python3 scripts/check_archive.py
           python3 scripts/check_archive.py --selftest
-        id: gate_44
+        id: gate_45
       - name: Per-page contents gate
         run: |
           python3 scripts/gen_toc.py --selftest
           python3 scripts/gen_toc.py --verify-anchors
           python3 scripts/gen_toc.py --check
-        id: gate_45
+        id: gate_46
       - name: Documentation inventory freshness gate
         run: |
           python3 scripts/docs_inventory.py --check
           python3 scripts/docs_inventory.py --selftest
-        id: gate_46
+        id: gate_47
       - name: AEM store generator self-test
         run: python3 avdecc/gen_aem_store.py --self-test
-        id: gate_47
+        id: gate_48
       - name: Sweep/build shape gate
         run: python3 scripts/check_sweep_shape.py --self-test
-        id: gate_48
+        id: gate_49
       - name: Deploy shape gate
         run: python3 scripts/check_deploy_shape.py --self-test
-        id: gate_49
+        id: gate_50
       - name: Entity shape gate
         run: python3 scripts/check_entity_shape.py --self-test
-        id: gate_50
+        id: gate_51
       - name: Register reference freshness gate
         run: |
           python3 scripts/gen_register_reference.py --check
           python3 scripts/gen_register_reference.py --selftest
           python3 docs/diagrams/memory_map.gen.py --check
-        id: gate_51
+        id: gate_52
       - name: Control host interface contract gate
         run: |
           python3 sw/chi/gen_chi.py --check --crosscheck
           python3 sw/chi/gen_chi.py --selftest
-        id: gate_52
+        id: gate_53
       - name: Mailbox contract gate
         run: |
           python3 sw/mailbox/gen_mailbox.py --check --crosscheck
           python3 sw/mailbox/gen_mailbox.py --selftest
-        id: gate_53
+        id: gate_54
       - name: Fetch inventory dependencies
         run: |
           git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
-        id: ci_step_54
+        id: ci_step_55
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -467,7 +492,7 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
-        id: gate_54
+        id: gate_55
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -475,7 +500,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 0 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_56
+        id: ci_step_57
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -483,7 +508,7 @@ jobs:
           name: gate-docs-0-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
-        id: ci_step_57
+        id: ci_step_58
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -918,7 +943,7 @@ jobs:
         run: |
           python3 scripts/ci_events.py --check
           python3 scripts/ci_events.py --selftest
-        id: gate_41
+        id: gate_42
       - name: Local act runner contract gate
         run: |
           python3 scripts/act_ci.py --selftest
@@ -926,7 +951,7 @@ jobs:
           trap 'rm -rf "$install_dir"' EXIT
           install -m 0555 scripts/act_ci.py "$install_dir/act_ci.py"
           python3 -I "$install_dir/act_ci.py" --selftest --worktree "$GITHUB_WORKSPACE"
-        id: gate_42
+        id: gate_43
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:

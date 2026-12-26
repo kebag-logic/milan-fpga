@@ -1,58 +1,31 @@
-/*
- * SPDX-FileCopyrightText: 2026 Kebag Logic
- * SPDX-License-Identifier: CERN-OHL-W-2.0
- */
-//---------------------------------------------------------------------------//
-//  File        : adp_tx_arbiter.sv
-//  Project     : Milan ADP  (MAC TX integration)
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-//  Description : Two-input AXI4-Stream *packet* arbiter that merges two
-//                frame streams (`s_data`, `s_adp`) into one (`m`). It grants
-//                at frame boundaries and locks the granted source until its
-//                `tlast`, so **a frame is never interrupted mid-packet**: a
-//                frame from either input starts only at the other's frame
-//                boundary. milan_datapath uses it for every merge of the MAC
-//                TX trunk; each instance states which class each input
-//                carries and HI_SRC_P which of the two ranks first.
+// adp_tx_arbiter: merges two AXI4-Stream frame streams, s_data and s_adp, into
+// one. Every merge of milan_datapath's MAC TX trunk is one of these.
 //
-//                Arbitration is strict priority (IEEE 802.1Q-2022 8.6.8.1):
-//                when both sources present a first beat at a frame boundary,
-//                the source HI_SRC_P names is granted, every time. The other
-//                source is granted only at a boundary where the higher one
-//                presents nothing, so it waits for at most the frame in
-//                flight plus whatever the higher source sends back to back.
-//                The higher source's own bound is the frame in flight: no
-//                frame is cut for it.
+// It grants at a frame boundary and locks the granted source to its tlast, so
+// a frame is never interrupted. Strict priority (IEEE 802.1Q-2022 8.6.8.1):
+// when both present a first beat, the source HI_SRC_P names is granted, every
+// time. It waits for at most the frame in flight; the other source waits for
+// that frame and for whatever the higher one sends back to back.
 //
-//  Latency     : combinational grant (no start-of-frame bubble); fully
-//                back-pressure safe — `m.tready` is routed only to the granted
-//                source, the other source sees `tready = 0`.
+// Clock and reset: clk_i; rst_n, synchronous, active low.
+// Latency: the grant is combinational, with no bubble at the start of a frame.
+// Only the granted source sees m_tready; under DRAIN_ABORT_P a source whose
+// frame was closed here sees ready to its own tlast, and its beats are dropped.
 //
-//  Robustness  : the lock is supervised. A granted source that goes silent
-//                mid-frame (no beat for 2^TO_LOG2_P cycles with `tvalid` low)
-//                would otherwise hold the grant FOREVER and every source
-//                behind this mux is dead with it (four of these are cascaded
-//                into the one MAC TX trunk; the 07-29 silicon wedge
-//                class: all TX stops, RX perfect, no reset reaches the lock).
-//                On that timeout the arbiter closes the open frame itself
-//                (one injected zero-data `tlast` beat), releases the lock and
-//                pulses `abort_evt_o`. HONEST BOUND: the MAC recomputes a
-//                VALID CRC over the truncated bytes (with_preamble_crc=True),
-//                so the closed frame egresses as a well-formed L2 runt with a
-//                zeroed tail — one malformed-content frame per abort event
-//                (an AVTP listener sees a sequence step), traded against a
-//                permanently dead port. The same counter expiring with
-//                `tvalid` HIGH means the stall is downstream — nothing to
-//                release, so it only pulses `stall_evt_o`: the two pulses
-//                are the H1-vs-H2 verdict the wedge forensics lacked. A
-//                flush whose injected beat is itself refused for a further
-//                whole window reports `stall_evt_o` too — the block is
-//                below, and the abort verdict alone would misattribute it.
-//                Under `recovery_i` (a reset the datapath holds the MAC in)
-//                only the abort is timed: the stall verdict, an injected
-//                beat's included, is paused, and an abandoned frame is still
-//                closed inside the reset.
-//---------------------------------------------------------------------------//
+// THE LOCK IS SUPERVISED. A granted source silent mid-frame would hold every
+// source behind this mux for ever. After 2^TO_LOG2_P such clocks, the next
+// one pulses abort_evt_o and starts one injected zero-data tlast beat; the
+// lock is released when that beat is accepted. HONEST BOUND: in normal
+// transmit the MAC puts a valid CRC on the truncated frame, so one malformed
+// frame leaves per abort; under recovery the close can be discarded.
+// The same time with a beat presented and refused is a stall below this mux:
+// it pulses stall_evt_o and releases nothing.
+// Under recovery_i only the abort is timed.
+//
+// The two verdicts in full, and the margins: doc/adp_tx_arbiter.md.
 
 `default_nettype none
 

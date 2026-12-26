@@ -117,7 +117,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lint_rtl import LINT_EXCLUDE
 from code_quality_scope import tracked
 #: the ONE header parser: what ports a module declares, and which are documented
-from sv_ports import declarations, module_headers
+from sv_ports import declarations, module_headers, port_list
 
 TREES = ("hdl", "gptp-processor", "protocol-processor")
 
@@ -219,20 +219,7 @@ def non_ansi_headers(text: str) -> list[tuple[str, int]]:
     for module, header, line in module_headers(text):
         if module in with_ports:
             continue
-        end = header.rfind(")")
-        depth, start = 0, None
-        for i in range(end, -1, -1):
-            if header[i] == ")":
-                depth += 1
-            elif header[i] == "(":
-                depth -= 1
-                if depth == 0:
-                    start = i
-                    break
-        if start is None or header[:start].rstrip().endswith("#"):
-            continue                       # no port list, or only a parameter list
-        body = re.sub(r"//![^\n]*", " ", header[start + 1:end])
-        if re.search(r"[A-Za-z_]\w*", body):
+        if re.search(r"[A-Za-z_]\w*", port_list(header)):
             out.append((module, line))
     return out
 

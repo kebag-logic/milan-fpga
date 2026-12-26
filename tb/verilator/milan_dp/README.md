@@ -84,7 +84,7 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_dynmap` | `sim_nxn.cpp` (`DYNMAP_DEFAULT_TB`), `dynmap_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the `obj_ax1x1` geometry, direct option OFF | `[DYNMAP]` (#658): the power-on audio maps on STREAM_PORT_INPUT 0 and STREAM_PORT_OUTPUT 0, over the wire and in both crossbar RAMs; SET_STREAM_FORMAT under Milan 5.4.2.7; the output clip in the boot window; a restored 4-channel input format; the boot window's guard arms, each staged on its own clock. Then, on a fresh boot, `[762-DP]` (#762) on this shipping geometry, with the elaborated parameters logged. Then `[MAPREC]` (#637): the channel-map records written and restored across a planted power cycle, the EMPTY list in both directions included. Then `[VOLATILE]` (#70): the lock, the registered-controller list and IDENTIFY, each proved set first, do not survive a planted power cycle (Milan v1.2 5.3.4.1, 5.3.4.2, 5.3.12). Its planted controls are `make dynmap-mutants`; see [the section below](#the-658-power-on-audio-maps-obj_dynmap) |
 | `obj_maprec8` | `sim_nxn.cpp` (`MAPREC_MP_TB`), `dynmap_probes.vlt` | `endstation_ax7101_8x8`, eight dynamic output ports, direct option OFF | `[MAPREC]` (#637) across ports: a stream channel moved between output ports in both port orders and around a cycle, saved by the writer and restored, graded on GET_AUDIO_MAP, every key's owner and cluster, and the capture RAM; keys two records claim; a refused put-back that rolls every map back; PP_STAT's composed verdicts |
 | `obj_maprec4` | `sim_nxn.cpp` (`MAPREC_MP_TB`), `dynmap_probes.vlt` | `endstation_arty_4x4`, four dynamic input ports, direct option OFF | `[MAPREC]` (#637) across ports: the first and last input ports' records and an emptied port between them, saved and restored, graded on GET_AUDIO_MAP, the stores and the render RAM; the last port's put-back under a restored 2-channel format |
-| `obj_drain` | `sim_nxn.cpp` (`MAPREC_DRAIN_TB`), `dynmap_probes.vlt`, `drain_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the `obj_ax1x1` geometry, direct option OFF, a 2 MHz fabric clock with no millisecond compressed | `[DRAIN]` (#1154): a write the map writer abandons before its last byte, ended by `KL_nvm_backend`'s starved-write bound once the memory has answered, and held for ever when the memory never answers; see [the section below](#the-write-the-map-writer-abandons-obj_drain-1154) |
+| `obj_drain` | `sim_nxn.cpp` (`MAPREC_DRAIN_TB`), `dynmap_probes.vlt`, `drain_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the `obj_ax1x1` geometry, direct option OFF, a 2 MHz fabric clock with no millisecond compressed | `[DRAIN]` (#1154): a write the map writer abandons before its last byte, ended by `KL_nvm_backend`'s starved-write bound once the memory has answered, and held for ever when the memory never answers; and a REBOOT during such a write and after its give-up; see [the section below](#the-write-the-map-writer-abandons-obj_drain-1154) |
 | `obj_crflic` | `sim_crf_licence.cpp` | `endstation_ax7101_1x1_tdm8`, direct option OFF, the processor and `KL_maap` millisecond on one 100-cycle grid, a 2000 ms Table 5.4 interval | #530: nothing is emitted before a Listener Ready, the CRF and AAF gates require ACTIVE AND their per-source real grant every cycle (#551); changed-TSpec refusal keeps both licences closed with processor #112, and a bound CRF talker keeps its Talker Advertise through the Run B per-type LeaveAll exchange; and `[TSPEC]` (#774) grades every Talker Advertise the DUT declares against its own source's Milan v1.2 Table 4.4 TSpec and the AVTPDU that source emits; and `[ONEVEC]` (#851, processor #214) that every MSRP and MVRP MRPDU the DUT sends carries each attribute value at most once; and `[MRPAPP]` and `[MVRPLA]` (#883, processor #216) that a declaration sends New on two transmissions and then the Join its Registrar gives, and that with every declaration withdrawn MVRP still sends a LeaveAll every 9.5 to 15.5 s; its mutation campaign is `make crflic-mutants` |
 | `obj_tspec8` | `sim_crf_licence.cpp` (`TSPEC_ONLY_TB`) | `endstation_ax7101_8x8`, eight AAF talkers of 8 wire channels and the CRF Media Clock Output, the `obj_crflic` compressed grid | #774: `[TSPEC]` alone on the largest shape. Every source is probed once, MAAP grants nine addresses, and each of the nine sources' Talker Advertise values must carry its own format's Table 4.4 TSpec: 217 for each AAF talker, 29 for the CRF output, MaxIntervalFrames 1. Its planted control is in `make crflic-mutants` |
 | `obj_sidmove` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the shipping shape, AAF talker 0 and the CRF Media Clock Output, the `obj_crflic` compressed grid | processor #202: a peer takes the claimed MAAP block while the sources stream; each declaring source moves to a new Stream ID at its grant, and the AVTP stream_id on the wire, the PROBE_TX answer, GET_STREAM_INFO selector 2 and the Talker Advertise name each source's published `src_stream_id_o` before the move and after it. `make sidmove` runs it alone |
@@ -982,12 +982,10 @@ in `milan_dp_render`, ran the listener leg without them and failed its
 control.
 Each mutant must fail its named check, every one of them where a row names
 several, and each leg's clean build must still pass. `DYNMAP_MUTANT_JOBS`
-runs that many at once, at most two of them building. Measured on 2026-10-20
-UTC at four jobs, from a clean clone: 63 of 63 mutants caught, each clean
-leg passing. Rows 64 to 66 plant in a copy of the processor's `hdl/` tree
-instead (`PP_DIR`); measured on 2026-10-30 at three jobs: 3 of 3 caught, the
-clean dynmap leg passing at 711 checks. Rows 1 to 63 were measured before
-`[VOLATILE]` added its 25 checks, so their dynmap totals read 686.
+runs that many at once, at most two of them building. Rows 64 to 66 plant in a
+copy of the processor's `hdl/` tree instead (`PP_DIR`). The campaign prints
+each row's failures and checks; the exact lists are in the scripts below, so
+no count is kept here.
 
 Rows 67 to 108 guard the seam checks (below). So do rows 27 and 29, because
 the clock-by-clock case also catches a fourth attempt and a missing alarm.
@@ -1016,8 +1014,10 @@ Row 21 listed 144 such checks until #1135 and #1137. Its answer comes before
 the map restore has ended, so the bench cuts the power inside the restore. The
 cut fell on a clock where the backend's window read was asked for. The window
 model took that read on the last clock before the reset and owed its beat ever
-after, so no later restore ended. The answer now comes later, no read is asked
-for on the cut's clock, and only row 21's own case fails.
+after, so every later restore ended on its timeout, with nothing restored. The
+answer now comes later, no read is asked for on the cut's clock, and only row
+21's own case fails. Since #1164 the bench's memories drop what they owe at
+the reset, and the last case of the section cuts the power on such a read.
 
 On the four legs built from `sim_nxn.cpp` (dynmap, maprec8, maprec4 and drain), a
 catch also needs exit 1, the harness's own failing status. A signal, or any
@@ -1045,171 +1045,150 @@ re-initialises every register a record read uses before each request, so a
 reset term deleted there is equivalent. Row 82 names its quiet-window check,
 and its outcome checks are the other points' checks.
 
-These rows were measured on 2026-12-24 at 12 jobs, with every other row of
-the campaign beside them: 89 of 89 caught, the clean dynmap leg passing at
-882 checks. Later that day case 12 began clearing its ownership sample at the
-reset's release instead of after the reset's clocks, and row 90 was added.
-On that bench, row 90 and the rows that touch the ownership or the boot's
-reset (20, 25, 67 to 69, 82 and 88) were caught with their lists unchanged,
-the clean leg still at 882 checks. Before the change, row 90 passed.
+Cases 17 to 19 grade each attempt after a failure from a watch that `step()`
+keeps on every clock: each failure, relatch, request with the deadline clock
+of its own wait for the grant, and grant, and the edges that raise the alarm
+and clear the record's dirty bit. A grant on the deadline clock, taken as
+progress, has no row: in case 19 the face is never granted after the
+abandoned write, so a plant that stops a grant from counting passes. It needs
+a stimulus that offers a grant on the deadline clock.
 
-On 2026-12-25 the seam checks gained cases 13 and 16 on the output record
-and the writer's three expiry cases, the per-clock dirty bits of case 15,
-and rows 91 to 101. Each new row passed the dynmap, maprec8 and maprec4
-legs on the bench before it: rows 91 to 95 on the base, and rows 96 to 101
-on the first form of cases 17 and 18, which trusted the engine's own wait
-count and graded the levels at the end of the run. On the new bench every
-dynmap row was recorded again, and both tables were regenerated from those
-runs: 92 of 92 caught, the clean dynmap leg passing at 1007 checks with the
-digest unchanged, maprec8 at 219 and maprec4 at 137. Run whole at 10
-jobs, on this change merged with a base that also carries a mailbox
-transmit change, the campaign passed the rule, the five clean legs and 101
-of 101 rows.
+Rows 15 and 68 also fail the power cut on a window read (#1164): row 15
+brings no saved list back, and row 68's restores end on their timeout.
 
-Later that day cases 17 to 19 began grading each attempt after a failure,
-from a watch that `step()` keeps on every clock: each failure, relatch,
-request with the deadline clock of its own wait for the grant, and grant,
-and the edges that raise the alarm and clear the record's dirty bit. Rows
-102 to 108 were added. Rows 102 to 107 each passed the dynmap, maprec8 and
-maprec4 legs on the bench before it. Row 108 already failed its named check
-there: it is the control that check lacked. A grant on the deadline clock,
-taken as progress, has no row: in case 19 the face is never granted after
-the abandoned write, so a plant that stops a grant from counting passes. It
-needs a stimulus that offers a grant on the deadline clock. On the new bench
-every dynmap row was recorded again, and both tables were regenerated from
-those runs: 99 of 99 caught, the clean dynmap leg passing at 1010 checks
-with the digest unchanged, maprec8 at 219 and maprec4 at 137. Run whole at
-10 jobs, the campaign passed the rule, the five clean legs and 108 of 108
-rows.
-
-Rows 4, 12, 15, 28, 68, 73, 94, 96 and 101 report more than 1010
+Rows 4, 12, 15, 28, 68, 73, 94, 96 and 101 report more than the clean leg's
 checks, because under those defects an aim takes more tries, and each try
 adds a power cycle's checks. The leg needs the Verilator release CI builds
 (5.050). A later release optimises away top-level nets the bench reads, so
 the build fails.
 
-| # | Leg | Mutant | Named check that fails | Failures |
-|---:|---|---|---|---|
-| 1 | dynmap | an empty reset: the power-on image holds no mapping | `[DYNMAP] power-on SPI 0: number_of_mappings` | 166 of 686 |
-| 2 | dynmap | no clip after the restore: the window ignores a restored input format | `[DYNMAP] restored SPI 0: number_of_mappings` | 14 of 686 |
-| 3 | dynmap | no output clip: the window ignores a STREAM_OUTPUT row | `[DYNMAP] window, output row staged at 4 ch: capture RAM keys 0..7 hold the output map` | 2 of 686 |
-| 4 | dynmap | the boot writer never fills the crossbar RAMs | `[DYNMAP] power-on: render RAM keys 2..9 hold the input map` | 178 of 686 |
-| 5 | dynmap | the CSR writer is not held while the boot writer is busy | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` | 4 of 686 |
-| 6 | dynmap | the input store alone takes a CSR write while the writer is busy | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` | 2 of 686 |
-| 7 | dynmap | the output store alone takes a CSR write while the writer is busy | `[DYNMAP] CSR hold, output: no CSR write splits the store from the RAM` | 2 of 686 |
-| 8 | dynmap | the boot window ignores the CLOSED terminal | `[DYNMAP] CSR hold, input: CSR lands in both once the sweep after CLOSED has ended` | 2 of 686 |
-| 9 | dynmap | no sweep after the restore's terminal | `[DYNMAP] CLOSED on the roll-back's clock: render RAM keys 2..9 hold the input map` | 6 of 686 |
-| 10 | dynmap | no drain clock: busy ends while the last boot write is in flight | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` | 4 of 686 |
-| 11 | dynmap | the edit face never waits for the boot writer | `[DYNMAP] edit meets the sweep: the ADD is answered only after the sweep ends` | 2 of 686 |
-| 12 | dynmap | the map writer never marks a record dirty | `[MAPREC] empty: the window holds the codec's records and the pend has fallen` | 32 of 686 |
-| 13 | dynmap | an empty saved list reads as an erased record (#763) | `[MAPREC] empty, after the power cycle: SPI 0: number_of_mappings` | 17 of 686 |
-| 14 | dynmap | no first-dirty window: the change is written at the next tick | `[MAPREC] empty: the write waited out the 500 ms first-dirty window` | 2 of 686 |
-| 15 | dynmap | the restore refuses every framed record | `[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings` | 143 of 900 |
-| 16 | dynmap | the restore ignores the record's crc16 | `[MAPREC] torn input record: SPI 0: number_of_mappings` | 6 of 686 |
-| 17 | dynmap | a failed walk rolls nothing back | `[MAPREC] roll-back: SPI 0: number_of_mappings` | 26 of 686 |
-| 18 | dynmap | the roll-back sweeps the RAMs and leaves the stores | `[MAPREC] roll-back: SPI 0: number_of_mappings` | 26 of 686 |
-| 19 | dynmap | the roll-back puts the stores back and never sweeps the RAMs | `[MAPREC] roll-back: render RAM keys 2..9 hold the input list` | 8 of 686 |
-| 20 | dynmap | the map restore runs over the D3 walk's roll-back | `[MAPREC] D3 roll-back: SPI 0: number_of_mappings` | 6 of 686 |
-| 21 | dynmap | GET_AUDIO_MAP does not wait for the map restore | `[MAPREC] held GET: answered with the restored list` | 99 of 686 |
-| 22 | dynmap | the format judge does not wait for the map restore | `[MAPREC] held SET_STREAM_FORMAT: BAD_ARGUMENTS against the restored list` | 4 of 686 |
-| 23 | dynmap | the entity enable does not wait for the map restore | `[MAPREC] held GET: the entity enable waits for the map restore` | 1 of 686 |
-| 24 | dynmap | every phase-5 beat marks its record, changed or not (DR2b) | `[MAPREC] unchanged: no record write follows an unchanged edit` | 4 of 686 |
-| 25 | dynmap | a restore write counts as a change | `[MAPREC] saved: the restore itself writes no record` | 12 of 882 |
-| 26 | dynmap | a change after the latch does not taint the write | `[MAPREC] taint: the window ends on the final list` | 7 of 882 |
-| 27 | dynmap | a fourth attempt follows the third failure | `[MAPREC] failing writes: three attempts, then no more`; `[MAPREC] failing writes, clock by clock: three attempts, then the alarm` | 6 of 882 |
-| 28 | dynmap | no backoff between attempts | `[MAPREC] failing writes: the attempts are at least 500 ms apart` | 11 of 894 |
-| 29 | dynmap | the last failed attempt raises no alarm | `[MAPREC] failing writes: PP_STAT[4], the alarm, is raised`; `[MAPREC] failing writes, clock by clock: three attempts, then the alarm` | 6 of 882 |
-| 30 | dynmap | the map restore has no per-wait deadline | `[MAPREC] silent memory: the walk ends at its per-wait deadline` | 1 of 686 |
-| 31 | dynmap | the map restore has no aggregate deadline | `[MAPREC] slow memory: SPI 0: number_of_mappings` | 8 of 686 |
-| 32 | dynmap (arbiter, `KL_pp_shadow.sv`) | the arbiter does not drain a read the map writer abandoned | `[MAPREC] silent memory, late answer: a later change reaches the window` | 1 of 686 |
-| 33 | dynmap (arbiter, `KL_pp_shadow.sv`) | the arbiter's selection moves while the backend serves a command | `[MAPREC] shared face: both writers' records are in the window` | 1 of 686 |
-| 34 | dynmap (arbiter, `KL_pp_shadow.sv`) | the map writer's pending is not reported | `[MAPREC] empty: PP_STAT pend rises with the accepted change` | 1 of 686 |
-| 35 | dynmap (arbiter, `KL_pp_shadow.sv`) | the map writer's alarm does not reach nvm_alarm | `[MAPREC] failing writes: PP_STAT[4], the alarm, is raised` | 1 of 686 |
-| 36 | listener (`milan_dp_render`) | an empty reset, under the listener's end-to-end check | `T18 POWER-ON: with no map command since the reset, the lane renders injected events` | 8 of 264 |
-| 37 | talker (`capture_coherence`, `--quick`) | an empty reset, under the talker's end-to-end check | `[V] every requested column was decoded` | 20 of 134 |
-| 38 | dynmap | the map restore's roll-back is not composed into PP_STAT fail | `[MAPREC] roll-back: PP_STAT fail 1`; `[MAPREC] first-record device error: PP_STAT fail 1`; `[MAPREC] slow memory: PP_STAT fail 1`; `[MAPREC] silent memory: PP_STAT fail 1` | 4 of 686 |
-| 39 | dynmap | PP_STAT blank ignores a validated map record | `[MAPREC] saved, after the power cycle: PP_STAT blank 0`; `[MAPREC] empty, after the power cycle: PP_STAT blank 0` | 16 of 686 |
-| 40 | dynmap | PP_STAT blank ignores the map restore's failure | `[MAPREC] first-record device error: PP_STAT blank 0` | 1 of 686 |
-| 41 | dynmap | PP_STAT busy does not cover the map restore | `[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map restore holds` | 1 of 686 |
-| 42 | dynmap | PP_STAT done does not wait for the map restore | `[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map restore holds` | 1 of 686 |
-| 43 | dynmap | PP_STAT blank is published before the map restore ends | `[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map restore holds` | 1 of 686 |
-| 44 | dynmap | the map restore takes every record it reads for a validated one | `[MAPREC] first boot: PP_STAT blank 1` | 5 of 686 |
-| 45 | dynmap | a saved set the ADD rule refuses is never put back | `[MAPREC] put-back: SPI 0: number_of_mappings` | 3 of 686 |
-| 46 | dynmap | an erased or refused record's port is never put back | `[MAPREC] first boot: SPI 0: number_of_mappings` | 112 of 686 |
-| 47 | dynmap | no hole rule: a mapping after an UNUSED entry is not refused | `[MAPREC] hole, input: SPI 0: number_of_mappings`; `[MAPREC] hole, output: SPO 0: number_of_mappings` | 6 of 686 |
-| 48 | dynmap | the layout version is not judged | `[MAPREC] wrong layout, input: SPI 0: number_of_mappings`; `[MAPREC] wrong layout, output: SPO 0: number_of_mappings` | 10 of 686 |
-| 49 | dynmap | the record id is not judged | `[MAPREC] wrong id, input: SPI 0: number_of_mappings`; `[MAPREC] wrong id, output: SPO 0: number_of_mappings` | 10 of 686 |
-| 50 | dynmap | a field outside every ADD range is dropped, not refused | `[MAPREC] range, input stream channel: SPI 0: number_of_mappings`; `[MAPREC] range, input cluster: SPI 0: number_of_mappings`; `[MAPREC] range, output stream: SPO 0: number_of_mappings`; `[MAPREC] range, output cluster: SPO 0: number_of_mappings` | 12 of 686 |
-| 51 | dynmap | one input cluster, two mappings: not refused | `[MAPREC] conflicting keys, input: SPI 0: number_of_mappings` | 3 of 686 |
-| 52 | dynmap | one output stream channel, two clusters: not refused | `[MAPREC] conflicting keys, output: SPO 0: number_of_mappings` | 3 of 686 |
-| 53 | dynmap | the map restore runs over a D3 abort in pass 0 | `[MAPREC] D3 pass-0 abort: SPI 0: number_of_mappings` | 6 of 686 |
-| 54 | maprec8 | the round-1 ordering: a port's reset set comes down just before its saved set | `[MAPREC] transfers, after the power cycle: port 0: the mappings are the expected list` | 12 of 219 |
-| 55 | maprec8 | a refused put-back does not roll back | `[MAPREC] refused put-back: port 7: number_of_mappings` | 7 of 219 |
-| 56 | maprec8 | the map restore's roll-back is not composed into PP_STAT fail, 8x8 | `[MAPREC] refused put-back: PP_STAT fail 1` | 1 of 219 |
-| 57 | maprec8 | an output port refused a key another port holds is never put back | `[MAPREC] conflicting keys across ports: port 7: number_of_mappings` | 4 of 219 |
-| 58 | maprec8 | every output port writes and reads output port 0's record | `[MAPREC] transfers, after the power cycle: port 7: the mappings are the expected list` | 12 of 219 |
-| 59 | maprec4 | every input port writes and reads input port 0's record | `[MAPREC] inputs: the window holds the codec's records and the pend has fallen`; `[MAPREC] inputs, after the power cycle: port 0: the mappings are the expected list` | 8 of 137 |
-| 60 | maprec4 | the last input port's refused saved set is never put back | `[MAPREC] put-back, last port: port 3: number_of_mappings` | 3 of 137 |
-| 61 | dynmap | the validated-record test ignores the crc16 | `[MAPREC] lone crc-bad input record: PP_STAT blank 1` | 1 of 686 |
-| 62 | dynmap | the validated-record test ignores the layout and the id | `[MAPREC] lone wrong-layout input record: PP_STAT blank 1`; `[MAPREC] lone wrong-id output record: PP_STAT blank 1` | 2 of 686 |
-| 63 | dynmap | the validated-record test ignores the magic and the length | `[MAPREC] lone wrong-magic output record: PP_STAT blank 1` | 1 of 686 |
-| 64 | dynmap (processor copy, `KL_aecp_notify.sv`) | the lock survives the power cycle | `[VOLATILE] the lock is clear after the restore: SET_NAME from B is SUCCESS` | 3 of 711 |
-| 65 | dynmap (processor copy, `KL_aecp_notify.sv`) | the registered-controller list survives the power cycle | `[VOLATILE] the registry is empty after the restore: B's accepted change notifies no controller` | 1 of 711 |
-| 66 | dynmap (processor copy, `KL_aecp_dyn_state.sv`) | the IDENTIFY value survives the power cycle | `[VOLATILE] IDENTIFY reads 0 after the restore` | 1 of 711 |
-| 67 | dynmap | the walk's edit request survives a reset | `[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0`; `[MAPREC] reset inside the restore, the input record's ADD requested: PP_STAT fail 0` | 18 of 882 |
-| 68 | dynmap | the walk's record request survives a reset | `[MAPREC] reset inside the restore, the output record's request, not yet granted: PP_STAT fail 0` | 58 of 904 |
-| 69 | dynmap | the walk keeps the edit face across a reset | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face`; `...: a controller's REMOVE is SUCCESS` | 2 of 882 |
-| 70 | dynmap | the edit server's open transaction survives a reset | `[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input store` | 1 of 882 |
-| 71 | dynmap | the done clears a record that a change names on its clock | `[MAPREC] edit at write completion: the window ends on the saved list after every try` | 3 of 882 |
-| 72 | dynmap | a byte on the deadline's clock does not hold the deadline off | `[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings` | 7 of 882 |
-| 73 | dynmap | the restore's wait expires a millisecond early | `[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings` | 9 of 886 |
-| 74 | dynmap | the restore's wait expires a millisecond late | `[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings` | 8 of 882 |
-| 75 | dynmap | the reboot controller's tick is one clock late | `[MAPREC] failing writes, clock by clock: the reboot controller's tick is the writer's millisecond` | 1 of 882 |
-| 76 | dynmap | the alarm reaches the backend one clock late | `[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls` | 4 of 882 |
-| 77 | dynmap | the pend reaches the backend one clock late | `[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls` | 2 of 882 |
-| 78 | dynmap | a write error restarts the millisecond | `[MAPREC] failing writes, clock by clock: one tick every millisecond to the end, never moved by a failure` | 1 of 882 |
-| 79 | dynmap | a failed write rolls the maps back | `[MAPREC] failing writes, clock by clock: the maps hold the REMOVE through the three failures` | 9 of 882 |
-| 80 | dynmap | the done drops another record's change on its clock | `[MAPREC] edit at write completion, an output change: the window ends on both new lists` | 2 of 882 |
-| 81 | dynmap | the give-up drops another record's change on its clock | `[MAPREC] a change on the give-up clock: the changed record holds its new list` | 2 of 882 |
-| 82 | dynmap | a completed restore marks the output record dirty | `[MAPREC] reset inside the restore, the input record's read, a burst in flight: no record is dirty` | 10 of 882 |
-| 83 | dynmap | the alarm and the pend reach the backend one clock late together | `[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error` | 3 of 882 |
-| 84 | dynmap | the alarm drops at every tick | `[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error` | 1 of 882 |
-| 85 | dynmap | the ticks stop once the alarm is up | `[MAPREC] failing writes, clock by clock: one tick every millisecond to the end` | 1 of 882 |
-| 86 | dynmap | the done keeps its record dirty on another record's change | `[MAPREC] edit at write completion, an output change: every try writes the input record once` | 2 of 882 |
-| 87 | dynmap | the give-up keeps its record dirty on another record's change | `[MAPREC] a change on the give-up clock: the aimed try writes the input record three times` | 2 of 882 |
-| 88 | dynmap | a boot with nothing to restore takes the edit face for a clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` | 1 of 882 |
-| 89 | dynmap | the give-up drops a change that names its own record | `[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four times` | 3 of 882 |
-| 90 | dynmap | a reset gives the walk the edit face for its first clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` | 1 of 882 |
-| 91 | dynmap | the done tests an input change, not the record in hand | `[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty, and no other` | 5 of 1010 |
-| 92 | dynmap | the give-up tests an input change, not the record in hand | `[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four times, the last after the give-up` | 6 of 1010 |
-| 93 | dynmap | the writer's expiry wins over a done on the deadline clock | `[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one write of the new list and no alarm` | 3 of 1010 |
-| 94 | dynmap | the writer's wait expires a millisecond early | `[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one write of the new list and no alarm` | 16 of 1022 |
-| 95 | dynmap | the writer's expiry does not abandon the write | `[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no fourth` | 5 of 1010 |
-| 96 | dynmap | the writer's wait counts from one after a byte | `[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte` | 15 of 1022 |
-| 97 | dynmap | a done on the deadline clock still raises the abort | `[MAPREC] expiry at the record's last byte, on the deadline clock: its edge took the done as progress, to service with no abort, the record clean and no alarm` | 1 of 1010 |
-| 98 | dynmap | the second expiry raises the alarm | `[MAPREC] three writes ended by expiry: the record dirty without the alarm to the give-up's edge, then the alarm with nothing dirty, on every clock` | 2 of 1010 |
-| 99 | dynmap | the writer's bound grows by 300 ms after a failure | `[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte` | 7 of 1010 |
-| 100 | dynmap | a failure rotates the dirty bits onto another record | `[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the third error, then none, on every clock` | 3 of 1010 |
-| 101 | dynmap | a write byte's accept is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is progress, so no abort, one write of the new list and no alarm` | 15 of 1022 |
-| 102 | dynmap | an expiry before the last byte gives the record up at once | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 3 of 1010 |
-| 103 | dynmap | the first expiry of a wait for a grant gives the record up | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 3 of 1010 |
-| 104 | dynmap | an expiry before the last byte raises the alarm at once | `[MAPREC] expiry at the last byte's accept, one clock late: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm, nothing dirty, no fourth attempt and one write in all` | 1 of 1010 |
-| 105 | dynmap | the wait for a grant expires after 100 ms | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 1010 |
-| 106 | dynmap | the wait for a grant takes the restore's bound | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 1010 |
-| 107 | dynmap | the back-off after a whole record relatches before its last millisecond | `[MAPREC] three writes ended by expiry: each next attempt relatched 500 ms or more after the last expiry, with no request or grant before it` | 2 of 1010 |
-| 108 | dynmap | a byte accepted on the deadline clock is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired` | 3 of 1010 |
-| 109 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write is never ended: the backend holds the device face until reset | `[DRAIN] the starved write ends: the backend ended the write with one err` | 17 of 142 |
-| 110 | drain (backend copy, `KL_nvm_backend.sv`) | the starve bound runs while the memory owes a beat, and ends that wait | `[DRAIN] the memory never answers: the backend gave no terminal` | 7 of 142 |
-| 111 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write ends with done, closing its half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 6 of 142 |
-| 112 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write's err closes its record, so a capture could copy the half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 1 of 142 |
-| 113 | drain (backend copy, `KL_nvm_backend.sv`) | the input map record's whole-record WRITE leaves it open | `[DRAIN] the starved write ends: the second attempt's done closed the record` | 9 of 142 |
-| 114 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets a second done for each command on a name record | `[DRAIN] the starved write ends: no done reached the processor beyond one per grant` | 1 of 142 |
-| 115 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets no done for a command on a name record after the restore | `[DRAIN] the starved write ends: no grant of the processor's went without its done` | 14 of 142 |
-| 116 | drain | the alarm is a pulse: it falls on the clock after the give-up | `[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt` | 1 of 142 |
-| 117 | drain | the wait for a grant expires after 1,400 ms | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 142 |
-| 118 | drain | the back-off after a failure lasts 900 ms | `[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms` | 1 of 142 |
-| 119 | drain | the map writer withdraws its request 20 ms into its wait for the grant | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request`; `[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one request stood on every clock from its rise to its grant, with no failure` | 2 of 142 |
-| 120 | drain (shadow copy, `KL_pp_shadow.sv`) | in a drain the processor's request reaches the face for 1,023 clocks, then not until the drain falls | `[DRAIN] the starved write ends: the processor's name request stood on every clock from its first ask in the drain to its grant` | 1 of 142 |
+| # | Leg | Mutant | Named check that fails |
+|---:|---|---|---|
+| 1 | dynmap | an empty reset: the power-on image holds no mapping | `[DYNMAP] power-on SPI 0: number_of_mappings` |
+| 2 | dynmap | no clip after the restore: the window ignores a restored input format | `[DYNMAP] restored SPI 0: number_of_mappings` |
+| 3 | dynmap | no output clip: the window ignores a STREAM_OUTPUT row | `[DYNMAP] window, output row staged at 4 ch: capture RAM keys 0..7 hold the output map` |
+| 4 | dynmap | the boot writer never fills the crossbar RAMs | `[DYNMAP] power-on: render RAM keys 2..9 hold the input map` |
+| 5 | dynmap | the CSR writer is not held while the boot writer is busy | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` |
+| 6 | dynmap | the input store alone takes a CSR write while the writer is busy | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` |
+| 7 | dynmap | the output store alone takes a CSR write while the writer is busy | `[DYNMAP] CSR hold, output: no CSR write splits the store from the RAM` |
+| 8 | dynmap | the boot window ignores the CLOSED terminal | `[DYNMAP] CSR hold, input: CSR lands in both once the sweep after CLOSED has ended` |
+| 9 | dynmap | no sweep after the restore's terminal | `[DYNMAP] CLOSED on the roll-back's clock: render RAM keys 2..9 hold the input map` |
+| 10 | dynmap | no drain clock: busy ends while the last boot write is in flight | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` |
+| 11 | dynmap | the edit face never waits for the boot writer | `[DYNMAP] edit meets the sweep: the ADD is answered only after the sweep ends` |
+| 12 | dynmap | the map writer never marks a record dirty | `[MAPREC] empty: the window holds the codec's records and the pend has fallen` |
+| 13 | dynmap | an empty saved list reads as an erased record (#763) | `[MAPREC] empty, after the power cycle: SPI 0: number_of_mappings` |
+| 14 | dynmap | no first-dirty window: the change is written at the next tick | `[MAPREC] empty: the write waited out the 500 ms first-dirty window` |
+| 15 | dynmap | the restore refuses every framed record | `[MAPREC] saved, after the power cycle: SPI 0: number_of_mappings` |
+| 16 | dynmap | the restore ignores the record's crc16 | `[MAPREC] torn input record: SPI 0: number_of_mappings` |
+| 17 | dynmap | a failed walk rolls nothing back | `[MAPREC] roll-back: SPI 0: number_of_mappings` |
+| 18 | dynmap | the roll-back sweeps the RAMs and leaves the stores | `[MAPREC] roll-back: SPI 0: number_of_mappings` |
+| 19 | dynmap | the roll-back puts the stores back and never sweeps the RAMs | `[MAPREC] roll-back: render RAM keys 2..9 hold the input list` |
+| 20 | dynmap | the map restore runs over the D3 walk's roll-back | `[MAPREC] D3 roll-back: SPI 0: number_of_mappings` |
+| 21 | dynmap | GET_AUDIO_MAP does not wait for the map restore | `[MAPREC] held GET: answered with the restored list` |
+| 22 | dynmap | the format judge does not wait for the map restore | `[MAPREC] held SET_STREAM_FORMAT: BAD_ARGUMENTS against the restored list` |
+| 23 | dynmap | the entity enable does not wait for the map restore | `[MAPREC] held GET: the entity enable waits for the map restore` |
+| 24 | dynmap | every phase-5 beat marks its record, changed or not (DR2b) | `[MAPREC] unchanged: no record write follows an unchanged edit` |
+| 25 | dynmap | a restore write counts as a change | `[MAPREC] saved: the restore itself writes no record` |
+| 26 | dynmap | a change after the latch does not taint the write | `[MAPREC] taint: the window ends on the final list` |
+| 27 | dynmap | a fourth attempt follows the third failure | `[MAPREC] failing writes: three attempts, then no more`; `[MAPREC] failing writes, clock by clock: three attempts, then the alarm` |
+| 28 | dynmap | no backoff between attempts | `[MAPREC] failing writes: the attempts are at least 500 ms apart` |
+| 29 | dynmap | the last failed attempt raises no alarm | `[MAPREC] failing writes: PP_STAT[4], the alarm, is raised`; `[MAPREC] failing writes, clock by clock: three attempts, then the alarm` |
+| 30 | dynmap | the map restore has no per-wait deadline | `[MAPREC] silent memory: the walk ends at its per-wait deadline` |
+| 31 | dynmap | the map restore has no aggregate deadline | `[MAPREC] slow memory: SPI 0: number_of_mappings` |
+| 32 | dynmap (arbiter, `KL_pp_shadow.sv`) | the arbiter does not drain a read the map writer abandoned | `[MAPREC] silent memory, late answer: a later change reaches the window` |
+| 33 | dynmap (arbiter, `KL_pp_shadow.sv`) | the arbiter's selection moves while the backend serves a command | `[MAPREC] shared face: both writers' records are in the window` |
+| 34 | dynmap (arbiter, `KL_pp_shadow.sv`) | the map writer's pending is not reported | `[MAPREC] empty: PP_STAT pend rises with the accepted change` |
+| 35 | dynmap (arbiter, `KL_pp_shadow.sv`) | the map writer's alarm does not reach nvm_alarm | `[MAPREC] failing writes: PP_STAT[4], the alarm, is raised` |
+| 36 | listener (`milan_dp_render`) | an empty reset, under the listener's end-to-end check | `T18 POWER-ON: with no map command since the reset, the lane renders injected events` |
+| 37 | talker (`capture_coherence`, `--quick`) | an empty reset, under the talker's end-to-end check | `[V] every requested column was decoded` |
+| 38 | dynmap | the map restore's roll-back is not composed into PP_STAT fail | `[MAPREC] roll-back: PP_STAT fail 1`; `[MAPREC] first-record device error: PP_STAT fail 1`; `[MAPREC] slow memory: PP_STAT fail 1`; `[MAPREC] silent memory: PP_STAT fail 1` |
+| 39 | dynmap | PP_STAT blank ignores a validated map record | `[MAPREC] saved, after the power cycle: PP_STAT blank 0`; `[MAPREC] empty, after the power cycle: PP_STAT blank 0` |
+| 40 | dynmap | PP_STAT blank ignores the map restore's failure | `[MAPREC] first-record device error: PP_STAT blank 0` |
+| 41 | dynmap | PP_STAT busy does not cover the map restore | `[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map restore holds` |
+| 42 | dynmap | PP_STAT done does not wait for the map restore | `[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map restore holds` |
+| 43 | dynmap | PP_STAT blank is published before the map restore ends | `[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map restore holds` |
+| 44 | dynmap | the map restore takes every record it reads for a validated one | `[MAPREC] first boot: PP_STAT blank 1` |
+| 45 | dynmap | a saved set the ADD rule refuses is never put back | `[MAPREC] put-back: SPI 0: number_of_mappings` |
+| 46 | dynmap | an erased or refused record's port is never put back | `[MAPREC] first boot: SPI 0: number_of_mappings` |
+| 47 | dynmap | no hole rule: a mapping after an UNUSED entry is not refused | `[MAPREC] hole, input: SPI 0: number_of_mappings`; `[MAPREC] hole, output: SPO 0: number_of_mappings` |
+| 48 | dynmap | the layout version is not judged | `[MAPREC] wrong layout, input: SPI 0: number_of_mappings`; `[MAPREC] wrong layout, output: SPO 0: number_of_mappings` |
+| 49 | dynmap | the record id is not judged | `[MAPREC] wrong id, input: SPI 0: number_of_mappings`; `[MAPREC] wrong id, output: SPO 0: number_of_mappings` |
+| 50 | dynmap | a field outside every ADD range is dropped, not refused | `[MAPREC] range, input stream channel: SPI 0: number_of_mappings`; `[MAPREC] range, input cluster: SPI 0: number_of_mappings`; `[MAPREC] range, output stream: SPO 0: number_of_mappings`; `[MAPREC] range, output cluster: SPO 0: number_of_mappings` |
+| 51 | dynmap | one input cluster, two mappings: not refused | `[MAPREC] conflicting keys, input: SPI 0: number_of_mappings` |
+| 52 | dynmap | one output stream channel, two clusters: not refused | `[MAPREC] conflicting keys, output: SPO 0: number_of_mappings` |
+| 53 | dynmap | the map restore runs over a D3 abort in pass 0 | `[MAPREC] D3 pass-0 abort: SPI 0: number_of_mappings` |
+| 54 | maprec8 | the round-1 ordering: a port's reset set comes down just before its saved set | `[MAPREC] transfers, after the power cycle: port 0: the mappings are the expected list` |
+| 55 | maprec8 | a refused put-back does not roll back | `[MAPREC] refused put-back: port 7: number_of_mappings` |
+| 56 | maprec8 | the map restore's roll-back is not composed into PP_STAT fail, 8x8 | `[MAPREC] refused put-back: PP_STAT fail 1` |
+| 57 | maprec8 | an output port refused a key another port holds is never put back | `[MAPREC] conflicting keys across ports: port 7: number_of_mappings` |
+| 58 | maprec8 | every output port writes and reads output port 0's record | `[MAPREC] transfers, after the power cycle: port 7: the mappings are the expected list` |
+| 59 | maprec4 | every input port writes and reads input port 0's record | `[MAPREC] inputs: the window holds the codec's records and the pend has fallen`; `[MAPREC] inputs, after the power cycle: port 0: the mappings are the expected list` |
+| 60 | maprec4 | the last input port's refused saved set is never put back | `[MAPREC] put-back, last port: port 3: number_of_mappings` |
+| 61 | dynmap | the validated-record test ignores the crc16 | `[MAPREC] lone crc-bad input record: PP_STAT blank 1` |
+| 62 | dynmap | the validated-record test ignores the layout and the id | `[MAPREC] lone wrong-layout input record: PP_STAT blank 1`; `[MAPREC] lone wrong-id output record: PP_STAT blank 1` |
+| 63 | dynmap | the validated-record test ignores the magic and the length | `[MAPREC] lone wrong-magic output record: PP_STAT blank 1` |
+| 64 | dynmap (processor copy, `KL_aecp_notify.sv`) | the lock survives the power cycle | `[VOLATILE] the lock is clear after the restore: SET_NAME from B is SUCCESS` |
+| 65 | dynmap (processor copy, `KL_aecp_notify.sv`) | the registered-controller list survives the power cycle | `[VOLATILE] the registry is empty after the restore: B's accepted change notifies no controller` |
+| 66 | dynmap (processor copy, `KL_aecp_dyn_state.sv`) | the IDENTIFY value survives the power cycle | `[VOLATILE] IDENTIFY reads 0 after the restore` |
+| 67 | dynmap | the walk's edit request survives a reset | `[MAPREC] reset inside the restore, a reset set's take-down requested: PP_STAT fail 0`; `[MAPREC] reset inside the restore, the input record's ADD requested: PP_STAT fail 0` |
+| 68 | dynmap | the walk's record request survives a reset | `[MAPREC] reset inside the restore, the output record's request, not yet granted: PP_STAT fail 0` |
+| 69 | dynmap | the walk keeps the edit face across a reset | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face`; `...: a controller's REMOVE is SUCCESS` |
+| 70 | dynmap | the edit server's open transaction survives a reset | `[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input store` |
+| 71 | dynmap | the done clears a record that a change names on its clock | `[MAPREC] edit at write completion: the window ends on the saved list after every try` |
+| 72 | dynmap | a byte on the deadline's clock does not hold the deadline off | `[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings` |
+| 73 | dynmap | the restore's wait expires a millisecond early | `[MAPREC] expiry at the last beat, on the deadline clock: SPI 0: number_of_mappings` |
+| 74 | dynmap | the restore's wait expires a millisecond late | `[MAPREC] expiry at the last beat, one clock late: SPI 0: number_of_mappings` |
+| 75 | dynmap | the reboot controller's tick is one clock late | `[MAPREC] failing writes, clock by clock: the reboot controller's tick is the writer's millisecond` |
+| 76 | dynmap | the alarm reaches the backend one clock late | `[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls` |
+| 77 | dynmap | the pend reaches the backend one clock late | `[MAPREC] failing writes, clock by clock: the alarm reaches the backend on the clock the pend falls` |
+| 78 | dynmap | a write error restarts the millisecond | `[MAPREC] failing writes, clock by clock: one tick every millisecond to the end, never moved by a failure` |
+| 79 | dynmap | a failed write rolls the maps back | `[MAPREC] failing writes, clock by clock: the maps hold the REMOVE through the three failures` |
+| 80 | dynmap | the done drops another record's change on its clock | `[MAPREC] edit at write completion, an output change: the window ends on both new lists` |
+| 81 | dynmap | the give-up drops another record's change on its clock | `[MAPREC] a change on the give-up clock: the changed record holds its new list` |
+| 82 | dynmap | a completed restore marks the output record dirty | `[MAPREC] reset inside the restore, the input record's read, a burst in flight: no record is dirty` |
+| 83 | dynmap | the alarm and the pend reach the backend one clock late together | `[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error` |
+| 84 | dynmap | the alarm drops at every tick | `[MAPREC] failing writes, clock by clock: pend without the alarm to the second clock after the third error` |
+| 85 | dynmap | the ticks stop once the alarm is up | `[MAPREC] failing writes, clock by clock: one tick every millisecond to the end` |
+| 86 | dynmap | the done keeps its record dirty on another record's change | `[MAPREC] edit at write completion, an output change: every try writes the input record once` |
+| 87 | dynmap | the give-up keeps its record dirty on another record's change | `[MAPREC] a change on the give-up clock: the aimed try writes the input record three times` |
+| 88 | dynmap | a boot with nothing to restore takes the edit face for a clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` |
+| 89 | dynmap | the give-up drops a change that names its own record | `[MAPREC] a change on the give-up clock, an input change: the aimed try writes the input record four times` |
+| 90 | dynmap | a reset gives the walk the edit face for its first clock | `[MAPREC] reset inside the restore, then a boot with no map restore: the walk never took the edit face` |
+| 91 | dynmap | the done tests an input change, not the record in hand | `[MAPREC] edit at the output record's write completion: that clock's edge leaves the output record dirty, and no other` |
+| 92 | dynmap | the give-up tests an input change, not the record in hand | `[MAPREC] a change on the output record's give-up clock: the aimed try writes the output record four times, the last after the give-up` |
+| 93 | dynmap | the writer's expiry wins over a done on the deadline clock | `[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one write of the new list and no alarm` |
+| 94 | dynmap | the writer's wait expires a millisecond early | `[MAPREC] expiry at the record's last byte, on the deadline clock: the done is progress, so no abort, one write of the new list and no alarm` |
+| 95 | dynmap | the writer's expiry does not abandon the write | `[MAPREC] three writes ended by expiry: three attempts, each ended by its expiry, then the alarm and no fourth` |
+| 96 | dynmap | the writer's wait counts from one after a byte | `[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte` |
+| 97 | dynmap | a done on the deadline clock still raises the abort | `[MAPREC] expiry at the record's last byte, on the deadline clock: its edge took the done as progress, to service with no abort, the record clean and no alarm` |
+| 98 | dynmap | the second expiry raises the alarm | `[MAPREC] three writes ended by expiry: the record dirty without the alarm to the give-up's edge, then the alarm with nothing dirty, on every clock` |
+| 99 | dynmap | the writer's bound grows by 300 ms after a failure | `[MAPREC] three writes ended by expiry: each expiry on the deadline clock of its own write's last byte` |
+| 100 | dynmap | a failure rotates the dirty bits onto another record | `[MAPREC] failing writes, clock by clock: the input record alone is dirty to the second clock after the third error, then none, on every clock` |
+| 101 | dynmap | a write byte's accept is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the last byte's accept is progress, so no abort, one write of the new list and no alarm` |
+| 102 | dynmap | an expiry before the last byte gives the record up at once | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` |
+| 103 | dynmap | the first expiry of a wait for a grant gives the record up | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` |
+| 104 | dynmap | an expiry before the last byte raises the alarm at once | `[MAPREC] expiry at the last byte's accept, one clock late: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm, nothing dirty, no fourth attempt and one write in all` |
+| 105 | dynmap | the wait for a grant expires after 100 ms | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` |
+| 106 | dynmap | the wait for a grant takes the restore's bound | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` |
+| 107 | dynmap | the back-off after a whole record relatches before its last millisecond | `[MAPREC] three writes ended by expiry: each next attempt relatched 500 ms or more after the last expiry, with no request or grant before it` |
+| 108 | dynmap | a byte accepted on the deadline clock is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired` |
+| 109 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write is never ended: the backend holds the device face until reset | `[DRAIN] the starved write ends: the backend ended the write with one err` |
+| 110 | drain (backend copy, `KL_nvm_backend.sv`) | the starve bound runs while the memory owes a beat, and ends that wait | `[DRAIN] the memory never answers: the backend gave no terminal` |
+| 111 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write ends with done, closing its half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` |
+| 112 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write's err closes its record, so a capture could copy the half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` |
+| 113 | drain (backend copy, `KL_nvm_backend.sv`) | the input map record's whole-record WRITE leaves it open | `[DRAIN] the starved write ends: the second attempt's done closed the record` |
+| 114 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets a second done for each command on a name record | `[DRAIN] the starved write ends: no done reached the processor beyond one per grant` |
+| 115 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets no done for a command on a name record after the restore | `[DRAIN] the starved write ends: no grant of the processor's went without its done` |
+| 116 | drain | the alarm is a pulse: it falls on the clock after the give-up | `[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt` |
+| 117 | drain | the wait for a grant expires after 1,400 ms | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` |
+| 118 | drain | the back-off after a failure lasts 900 ms | `[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms` |
+| 119 | drain | the map writer withdraws its request 20 ms into its wait for the grant | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request`; `[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one request stood on every clock from its rise to its grant, with no failure` |
+| 120 | drain (shadow copy, `KL_pp_shadow.sv`) | in a drain the processor's request reaches the face for 1,023 clocks, then not until the drain falls | `[DRAIN] the starved write ends: the processor's name request stood on every clock from its first ask in the drain to its grant` |
+| 121 | drain | the reboot controller does not see the pending bit | `[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the second attempt's done, and after it with the record written but not committed` |
+| 122 | drain (backend copy, `KL_nvm_backend.sv`) | the alarm does not revoke nvm_backed | `[DRAIN] a REBOOT after the give-up: the reload waited for nothing: its wait lasted one clock` |
+| 123 | drain (backend copy, `KL_nvm_backend.sv`) | the reboot controller sees no dirty record while a capture holds it | `[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the acknowledgement that quotes the capture, which the backend accepted` |
+| 124 | drain (backend copy, `KL_nvm_backend.sv`) | the alarm revokes nvm_backed only on a heartbeat | `[DRAIN] a REBOOT after the give-up: the alarm alone makes the writer not live, before the next heartbeat, and the record stays pending` |
+| 125 | drain (backend copy, `KL_nvm_backend.sv`) | a running commit attests its capture, the firmware's attestation does not | `[DRAIN] a REBOOT during the starved write: the capture attested and the record dirty before the firmware starts the flash write` |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1449,6 +1428,15 @@ path. No folded signal moved. The case starts at the REMOVE's answer, which now
 reaches the bench 10 clocks later. The bench before them gives today's digest
 when its case starts 10 clocks after the answer.
 
+After the seam checks, one last case cuts the power on the clock the backend
+asks for a read of the window (#1164). The three memory models drop what they
+owe while the datapath is in reset, and take nothing. So the next boot's
+restore ends in the time an uncut one takes, 3,700 clocks after PP_CTRL[1],
+with both lists back. The models before it took that read on the reset's
+first clock and owed its beat for good: the next restore ended on its
+timeout, 4,000,008 clocks after PP_CTRL[1], with nothing restored, and 19
+checks failed.
+
 To modify a case, keep its premise check: a stimulus that misses its clock
 then fails the leg rather than passing on an easier clock. The window model's
 hooks (`nm_rslow`, `nm_whold_addr`, the write count `nm_wcount` and the
@@ -1510,12 +1498,13 @@ The leg empties both maps and saves a list across a power cycle, as the
 dynmap leg does. A watch that `step()` keeps on every clock records the
 drain, the backend's terminals, record 0x60's open bit, the processor's
 requests, grants and answers, its port's own terminals, the map writer's
-grants and dones, and the alarm. A request must stand from its rise to its
-grant, as the face's contract says, so the watches also note when each
-request falls. The first and last arms boot that window,
-hold the input record's write at its second-last byte's lane and remove one
-mapping. The writer's wait expires on its deadline clock with the lane still
-owed, and the watch of case 19's attempts runs from there.
+grants and dones, the alarm, the reboot controller's wait, and the firmware's
+capture of the window. A request must stand from its rise to its grant, as
+the face's contract says, so the watches also note when each request falls.
+Every arm except the port's two arms boots that window, holds the input
+record's write at its second-last byte's lane and removes one mapping. The
+writer's wait expires on its deadline clock with the lane still owed, and the
+watch of case 19's attempts runs from there.
 
 - **The starved write ends.** The memory answers 100 ms after the expiry.
   More than 50 ms after that answer, and within the millisecond after, the
@@ -1548,29 +1537,49 @@ owed, and the watch of case 19's attempts runs from there.
   failure gives the record up. The record stays dirty and the alarm low up
   to that edge; then the alarm holds on every clock of the 1,000 ms the arm
   runs on, nothing is dirty, and there is no fourth attempt.
+- **A REBOOT during the starved write.** The first arm again, with a live
+  writer: a heartbeat and a REBOOT come 100 ms before the expiry. The reload
+  waits through the abandoned write, its err and the back-off to the second
+  attempt's done, then through the firmware's commit of the window. The
+  firmware's acknowledgement comes more than 64 clocks after its start. The
+  capture must read attested and the record dirty before the start, and still
+  before the acknowledgement. The reload leaves on the acknowledgement that
+  quotes the capture, once the backend has accepted it, and not before. Only
+  when all of that holds does the next boot get the committed copy, and it
+  restores the edit.
+- **A REBOOT after the give-up.** The memory never answers and the heartbeats
+  go on. The abandoned record stays open, so `nvm_pend` stays 1 until a
+  reset. The alarm alone revokes `nvm_backed`: it reads 0 before the next
+  heartbeat, and that heartbeat does not bring it back. The reload waits for
+  nothing. The edit is lost, as the alarm has said, and the REBOOT is not
+  late.
 
-Measured on 2026-12-25: 142 checks, 0 failures, about 200 CPU seconds. In
-the first arm the err came 101,999 clocks (51 ms) after the answer, the
-record read open on every clock to the done and closed on the clock after
-it, and the processor asked for the face on 261,897 of the drain's 301,999
-clocks, every clock from its first ask, with no grant.
-In the port's two arms the err came 101,533 clocks after the answer. The
-map writer's request rose 1,001,605 clocks after the DEADLINE and fell on
-its grant: 3 clocks later when the memory answered at 100 ms, and 1,501,904
-clocks after the DEADLINE when it answered at 700 ms. In the last arm each
-relatch came 1,001,999 clocks after its failure, each request's wait
-expired 3,004,000 clocks after it, on the clock the request fell, and the
-alarm rose on the clock after the third failure and stayed up. On the first form of this leg
-a processor copy whose port deadline is 100 ms failed the name-commit check,
-with one port err, so that check reads the port's own terminals; that copy
-was a one-off control, not a row. Each of rows 109 to 120 was caught that
-day by its own check.
+Measured on 2026-12-26: in the first arm the err came 101,999 clocks (51 ms)
+after the answer, the record read open on every clock to the done and closed
+on the clock after it, and the processor asked for the face on 261,897 of the
+drain's 301,999 clocks, every clock from its first ask, with no grant. In the
+port's two arms the err came 101,533 clocks after the answer. The map
+writer's request rose 1,001,605 clocks after the DEADLINE and fell on its
+grant: 3 clocks later when the memory answered at 100 ms, and 1,501,904
+clocks after the DEADLINE when it answered at 700 ms. Where the memory never
+answers, each relatch came 1,001,999 clocks after its failure, each request's
+wait expired 3,004,000 clocks after it, on the clock the request fell, and
+the alarm rose on the clock after the third failure and stayed up. The REBOOT
+during the starved write began its wait 199,280 clocks before the expiry. The
+second attempt's done came 1,002,290 clocks after the expiry, the
+acknowledgement began 4,089 clocks after that done, and the wait ended 4,092
+after it, one clock after the capture closed. The REBOOT after the give-up
+waited one clock.
 
-Rows 109 to 120 of `make dynmap-mutants` run on this leg. Rows 109 to 113
-plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114, 115 and
-120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to 119 in
-the datapath. Each must fail its `[DRAIN]` check with the harness's failing
-exit:
+On the first form of this leg a processor copy whose port deadline is 100 ms
+failed the name-commit check, with one port err, so that check reads the
+port's own terminals; that copy was a one-off control, not a row.
+
+Rows 109 to 125 of `make dynmap-mutants` run on this leg. Rows 109 to 113 and
+122 to 125 plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114,
+115 and 120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to
+119 and 121 in the datapath. Each must fail its `[DRAIN]` check with the
+harness's failing exit:
 
 - 109: the bound removed, so the drain holds the face until reset;
 - 110: the bound running while the memory owes a beat, which ends that
@@ -1584,14 +1593,26 @@ exit:
 - 117: the wait for a grant expiring after 1,400 ms;
 - 118: the back-off lasting 900 ms;
 - 119: the map writer's request withdrawn 20 ms into its wait for the
-  grant, which the last arm and the port's 700 ms arm each refuse;
+  grant, which the arm whose memory never answers and the port's 700 ms arm each
+  refuse;
 - 120: the processor's request withdrawn in a drain after 1,023 clocks,
-  until the drain falls.
+  until the drain falls;
+- 121: the reboot controller's pending input tied low, so the reload leaves
+  before the edit is written;
+- 122: the alarm left out of what revokes `nvm_backed`, so a REBOOT after the
+  give-up waits for a record that can never close;
+- 123: the backend's dirty output without the captured half, so the reload
+  leaves as the firmware arms its capture, before the flash holds the edit;
+- 124: the alarm revokes `nvm_backed` only when a heartbeat comes with it, so
+  a REBOOT between the two would wait;
+- 125: the capture attested by the running commit, so the firmware writes the
+  flash from a copy that nothing has attested yet.
 
 To change the bound, change `T_WSTARVE_MS_P` in `KL_nvm_backend.sv`; the leg
 follows it. To change an arm, edit `maprec_drain_released_section`,
-`maprec_drain_port_section` or `maprec_drain_held_section` in `sim_nxn.cpp`,
-then rerun rows 109 to 120.
+`maprec_drain_port_section`, `maprec_drain_held_section`,
+`maprec_drain_reboot_section` or `maprec_drain_reboot_given_up_section` in
+`sim_nxn.cpp`, then rerun rows 109 to 125.
 
 ## The split placement's control path (`obj_split`, #665)
 
