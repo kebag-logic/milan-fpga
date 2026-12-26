@@ -119,7 +119,7 @@ ROWS: tuple[tuple[str | tuple[str, str], ...], ...] = (
      ('Core.HeldRetryIsAgedAtTheRoundsPaceWhenTheRoundCouldTakeIt',
       'no retry is aged while a response is owed')),
     ('retry-aged-without-the-pace', 'aecp.c',
-     ' || !due(now(a), a->retry_pace)',
+     ' || waits(now(a), a->retry_pace)',
      '',
      ('Core.HeldRetryIsAgedAtTheRoundsPaceWhenTheRoundCouldTakeIt',
       'an aged round sets the pace, which holds the next off')),
