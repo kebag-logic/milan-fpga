@@ -222,6 +222,11 @@ OUTSIDE = {
                                                    "delegates map images to ctrl_srp_image.py; it delegates every "
                                                    "platform compile of the firmware to ctrl_plat_image.py, unchanged, "
                                                    "and the runtime to runtime_ssp.py; it compiles nothing itself",
+    "sw/litex/platform_image.py": "the launch's platform image (#1178), which no hosted job can run (the CPU budget "
+                                  "harness's prerequisites): build.flash_map delegates map images to "
+                                  "ctrl_srp_image.py; it delegates the platform compile of the firmware to "
+                                  "ctrl_plat_image.py, unchanged, and the runtime to runtime_ssp.py; it compiles "
+                                  "nothing itself",
     "sw/firmware/ctrl_nvm/test/nvm_mutants.py": "the saved-state store campaign's planted defects, which "
                                                 "test_ctrl_nvm.py compiles; it compiles nothing",
     "scripts/nvm_layout3.py": "reads the split placement's record space from the F1 store's nvm_layout3.h (#823); "
