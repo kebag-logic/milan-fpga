@@ -250,7 +250,7 @@ git submodule update --init third_party/verilog-axis protocol-processor gptp-pro
 sudo pacman -S --needed gcc make python python-yaml verilator git
 
 # 3 · run a self-checking testbench — no vendor tools, exit 0 = PASS
-cd tb/verilator/milan_dp && make
+make -C tb/verilator/milan_dp
 
 # 4 · run the repo gates — pure Python, seconds (the lint one wants verilator)
 python3 scripts/docs_check.py
@@ -260,14 +260,17 @@ python3 scripts/lint_rtl.py --check      # RTL lint over all of hdl/, ratcheted
 
 # 5 · build a real bitstream — needs the tier-3 toolchain + Vivado
 python3 -m venv ~/litex-milan/venv && . ~/litex-milan/venv/bin/activate
-python3 -m pip install -r sw/litex/litex_pins.txt   # the pinned LiteX, not master
+python3 -m pip install -r sw/litex/litex_pins.txt -r sw/litex/platform_image_pins.txt   # pinned, not master
 python3 scripts/ci_litex_env.py                     # the VexiiRiscv source LiteX pins
 sw/litex/patches/apply.sh                           # the product patch series
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler, once
+git submodule update --init third_party/lwSRP third_party/tsn-c-stack
 python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml   # the control firmware
-cd sw/litex && ./build.sh ax7101
+sw/litex/build.sh ax7101                            # Vivado: ~/Xilinx2/2026.1/Vivado/settings64.sh
 ```
+
+Every step starts at the root of the checkout.
 
 > ⚠️ Run builds from **any directory except** the litex-repos parent, or `import litex` resolves
 > to the repo root (a namespace package) and `get_data_mod` fails.
@@ -300,8 +303,9 @@ direction-safe verified write order.
 `sw/litex/build.sh ax7101` builds the shipping split image (#665). Its launch
 needs the split's platform image at `sw/builder/out/<config>/ctrl_app.elf`.
 `python3 sw/litex/platform_image.py build configs/<config>.yaml` links it and
-puts it there; without it the launch is refused with that command. Build it
-again when the checkout moves: the launch does not see that an image is old.
+puts it there, with a record of the config and the commit it was made of. The
+launch is refused, with that command, when the image is missing or the record
+does not fit; it does not see firmware edits that are not committed.
 The split image boots its
 control firmware from ROM
 ([boot sequence](docs/ARCHITECTURE_HW_SW_SPLIT.md#2-boot-sequence)), and its

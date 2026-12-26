@@ -13,8 +13,9 @@
 #   TAG=myrun ./build.sh arty          # output dir suffix (default: date +%m%d%H%M)
 #   ./build.sh arty -- --sys-clk-freq 90e6   # append/override milan_soc.py args
 #   ./build.sh ax8x8 --dry-run           # print the launch line, start nothing.
-#                                      # The entity-definition refusal is PREVIEWED,
-#                                      # not enforced; every other refusal here is
+#                                      # The entity-definition and platform-image
+#                                      # refusals are PREVIEWED, not enforced, and
+#                                      # Vivado is not looked for; every other is
 #                                      # enforced in a dry run exactly as in a launch.
 #                                      # A dry run still RUNS THE BUILDER (design_argv):
 #                                      # it rewrites this config's artefacts under
@@ -33,7 +34,7 @@
 #                                      # ship the split placement, whose launch reads
 #                                      # the platform image the builder's argv names
 #                                      # (sw/builder/out/<config>/ctrl_app.elf,
-#                                      # built by platform_image.py); the
+#                                      # built by platform_image.py build); the
 #                                      # all-fabric build stays built and gated here.
 #
 # Discipline encoded here (docs/integration/BUILDING.md):
@@ -56,6 +57,7 @@
 
 set -euo pipefail
 WORK=$HOME/litex-milan/work
+VIVADO_SETTINGS=$HOME/Xilinx2/2026.1/Vivado/settings64.sh
 SOC_DIR="$(cd "$(dirname "$0")" && pwd)"
 TAG=${TAG:-$(date +%m%d%H%M)}
 STAGGER=90
@@ -470,8 +472,8 @@ check_entity_shapes() {
             # A dry run launches nothing, so it previews this refusal beside
             # the launch line instead of stopping: the shape gate reads every
             # recipe's argv out of its dry run, whichever config owns the
-            # tree (#402). Every OTHER refusal in this script is enforced in
-            # a dry run exactly as in a launch.
+            # tree (#402). So does the platform image's; every OTHER refusal
+            # of the shape is enforced in a dry run exactly as in a launch.
             if [ "$DRY" = 1 ]; then
                 echo "DRY [$c] a launch would be REFUSED: $why"
             else
@@ -507,7 +509,7 @@ expand_jobs() {
 }
 
 check_platform_images() {
-    # ---- a split launch reads a platform image: is it there? (#1178) ---------------
+    # ---- a split launch reads a platform image: is it this config's? (#1178) -------
     # Asked for every job before the first one starts, because milan_soc.py's
     # own error would land in a background log under a LAUNCHED line. A dry run
     # launches nothing, so it previews the refusal, as the shape gate does.
@@ -523,13 +525,28 @@ check_platform_images() {
     done
 }
 
+launch_log() {   # -> the launch log of job "$1"
+    echo "$WORK/build_$1_${TAG}.launch.log"
+}
+
+prepare_launch() {
+    # ---- what a detached job needs, looked for while its error is still seen (#1178)
+    [ "$DRY" = 1 ] && return 0
+    [ -r "$VIVADO_SETTINGS" ] || { echo "refusing to build: cannot read $VIVADO_SETTINGS; link the Vivado 2026.1 install there" >&2; exit 2; }
+    mkdir -p "$WORK" || { echo "refusing to build: cannot make the work directory $WORK" >&2; exit 2; }
+    for job in "${JOBS[@]}"; do
+        log=$(launch_log "${job%%|*}")
+        : > "$log" || { echo "refusing to build '${job%%|*}': cannot write $log" >&2; exit 2; }
+    done
+}
+
 launch_jobs() {
     # ---- launch ---------------------------------------------------------------------
     first=1
     for job in "${JOBS[@]}"; do
         name=${job%%|*}; args=${job#*|}
         out="$WORK/build_${name}_${TAG}"
-        cmd="cd $SOC_DIR && source $HOME/Xilinx2/2026.1/Vivado/settings64.sh && "
+        cmd="cd $SOC_DIR && source $VIVADO_SETTINGS && "
         cmd+="export PATH=$HOME/litex-milan/venv/bin:\$PATH && "
         # Same seed as sweep.sh: LiteX spells the CPU ISA argument from a
         # Python set, the netlist cache hashes that spelling, and an unpinned
@@ -542,8 +559,9 @@ launch_jobs() {
         fi
         [ "$first" = 1 ] || { echo "stagger ${STAGGER}s (shared pythondata checkout)"; sleep "$STAGGER"; }
         first=0
-        setsid nohup bash -c "$cmd" > "$WORK/build_${name}_${TAG}.launch.log" 2>&1 &
-        echo "LAUNCHED [$name] pid=$! out=$out log=$WORK/build_${name}_${TAG}.launch.log"
+        log=$(launch_log "$name")
+        setsid nohup bash -c "$cmd" > "$log" 2>&1 &
+        echo "LAUNCHED [$name] pid=$! out=$out log=$log"
     done
 }
 
@@ -558,6 +576,7 @@ main() {
     check_entity_shapes
     expand_jobs
     check_platform_images
+    prepare_launch
     launch_jobs
 }
 main "$@"

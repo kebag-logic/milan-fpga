@@ -182,9 +182,10 @@ Create the LiteX virtual environment, then install into it:
 ```sh
 python3 -m venv ~/litex-milan/venv
 . ~/litex-milan/venv/bin/activate
-python3 -m pip install -r sw/litex/litex_pins.txt
+python3 -m pip install -r sw/litex/litex_pins.txt -r sw/litex/platform_image_pins.txt
 python3 scripts/ci_litex_env.py
 sw/litex/patches/apply.sh
+python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host
 ```
 
 The [patch series README](../../sw/litex/patches/README.md) explains each patch.
@@ -202,7 +203,7 @@ Initialise the submodules the builder reads:
 
 ```sh
 git submodule update --init gptp-processor protocol-processor \
-    third_party/tsn-c-stack third_party/verilog-axis
+    third_party/lwSRP third_party/tsn-c-stack third_party/verilog-axis
 ```
 
 Name the JTAG cable before any flash write.
@@ -235,9 +236,11 @@ Build one image set per board.
    ```
 
    `build.sh` refuses the copy without this step.
-4. Build, which takes about one hour:
+4. Build the control firmware, then the bitstream, which takes about one hour:
 
    ```sh
+   python3 sw/litex/platform_image.py build \
+       configs/endstation_ax7101_1x1_tdm8_board2.yaml
    BUILD_CFG=configs/endstation_ax7101_1x1_tdm8_board2.yaml \
        sw/litex/build.sh ax7101
    ```
