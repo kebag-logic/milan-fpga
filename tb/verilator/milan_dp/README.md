@@ -971,9 +971,10 @@ channel c at TDM8 serial slot c. The talker: `tb/verilator/capture_coherence`,
 the `milan_datapath` leg, decodes TDM capture slot c in stream channel c.
 
 **Failing arms.** `make dynmap-mutants` runs `dynmap_mutants.py`. It plants
-each defect in a copy of `milan_datapath.sv`, of `KL_pp_shadow.sv` for the
-device-face arbiter, or of the processor's `hdl/` tree for the volatile set,
-and builds the named leg through its own suite's recipe.
+each defect in a copy of `milan_datapath.sv`, of `KL_map_records.sv` for the
+map records' writer and restore, of `KL_pp_shadow.sv` for the device-face
+arbiter, or of the processor's `hdl/` tree for the volatile set, and builds
+the named leg through its own suite's recipe.
 That recipe keeps the leg's generated inputs (its ROMs, microcode and entity
 image) with `-o`, so before the clean builds the campaign makes each selected
 leg's inputs through that suite's own rules, and refuses a leg whose inputs

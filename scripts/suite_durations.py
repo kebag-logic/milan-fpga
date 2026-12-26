@@ -60,6 +60,7 @@ SUITE_SECONDS = {
     "maap": 1375,
     "mac_rmon": 12,
     "map_query": 360,
+    "map_records": 360,
     "mbx": 299,
     "media_grid_align": 255,
     "media_nco": 17,
@@ -95,4 +96,5 @@ SUITE_SECONDS = {
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of suite_shards.py's new-suite steps).
 PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "counter_query", "ctr_change_arb", "input_loopback",
-                                                "input_loopback_dp", "map_query", "reboot_ctrl", "stream_query"})
+                                                "input_loopback_dp", "map_query", "map_records", "reboot_ctrl",
+                                                "stream_query"})

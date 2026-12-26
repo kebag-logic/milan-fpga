@@ -114,9 +114,10 @@ hdl/milan/mailbox/KL_mbx_evt.sv  module=KL_mbx_evt  banner=50
 hdl/milan/mailbox/KL_mbx_rx.sv  lines=807
 hdl/milan/mailbox/KL_mbx_rx.sv  module=KL_mbx_rx  banner=118
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=107
-hdl/milan/milan_datapath.sv  lines=9905 unnamed_blocks=1  # from 9684: the control frame FIFO and the MAC's lower-frame gate (#1115, #1118), 208 lines, and the guards on unequal stream counts, 13
+hdl/milan/map/KL_map_records.sv  lines=972  # one machine and the registers only it writes, moved verbatim from hdl/milan/milan_datapath.sv, whose count drops by 802
+hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
+hdl/milan/milan_datapath.sv  lines=9103 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=226 banner=63  # from 225 ports: i_mac_tx_xing_rst, the reset of the crossing into the MAC (#1118)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=163 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=187
-hdl/milan/milan_datapath.sv  block=amr_fsm  lines=474 depth=9
 hdl/milan/query/KL_counter_query.sv  unnamed_blocks=4  # moved verbatim from hdl/milan/milan_datapath.sv, whose count drops from 5 to 1
