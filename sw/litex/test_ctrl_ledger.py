@@ -18,9 +18,10 @@ LEDGER = Path(__file__).resolve().parents[2] / 'tb/verilator/ctrl_split_boot/pla
 
 
 def main() -> int:
-    """The ledger's exit status, its images built in a directory that ends with it."""
+    """The ledger's exit status, its images built in a directory that ends with it, and the runner's verdict line."""
     with tempfile.TemporaryDirectory(prefix='ctrl-ledger-') as out:
         done = subprocess.run([sys.executable, '-B', str(LEDGER), '--build-dir', out, '--self-test'], check=False)
+    print('RESULT: FAIL' if done.returncode else 'RESULT: PASS', flush=True)
     return done.returncode
 
 
