@@ -189,6 +189,11 @@ class NxnDatapathHarness {
     }
 
     void rmem_edge() {
+        if (!dut->axis_resetn) {                       // see nmem_edge
+            rm_busy = rm_wpend = false;
+            rm_left = 0;
+            return;
+        }
         if (!rm_answering) return;                     // accepts nothing either
         if (!rm_busy) {
             if (dut->o_resp_mem_req_valid && dut->i_resp_mem_req_ready) {
@@ -297,8 +302,18 @@ class NxnDatapathHarness {
                                     && nm_waddr < nm_werr_hi) ? 1 : 0;
     }
 
+    //! The three memories drop what they owe on every clock of the datapath's
+    //! reset and take nothing on it: their requester is gone, and a request
+    //! still up on the reset's first clock would otherwise be taken and its
+    //! beat owed for good (#1164). The bytes written stay.
     void nmem_edge() {
         nm_cycle++;
+        if (!dut->axis_resetn) {
+            nm_busy = nm_wpend = false;
+            nm_left = 0;
+            nm_wwait = nm_rwait = 0;
+            return;
+        }
         if (!nm_answering) return;
         if (!nm_busy) {
             if (dut->o_nvm_mem_req_valid && dut->i_nvm_mem_req_ready) {
@@ -426,6 +441,11 @@ class NxnDatapathHarness {
     }
 
     void dmem_edge() {
+        if (!dut->axis_resetn) {                       // see nmem_edge
+            dm_busy = false;
+            dm_left = dm_wait = 0;
+            return;
+        }
         if (!dm_answering) return;                    // offers nothing either
         if (!dm_busy) {
             if (dut->o_desc_mem_req_valid && dut->i_desc_mem_req_ready) {
@@ -5267,14 +5287,10 @@ class NxnDatapathHarness {
     }
 
     //! the reset half of a power cycle: the datapath reset, the window
-    //! memory's bytes KEPT and its bus state dropped (a burst or a write the
-    //! last boot left owed is gone with the power), then the firmware's load
+    //! memory's bytes KEPT and its bus state dropped (nmem_edge: a burst or a
+    //! write the last boot left owed is gone with the power), then the
+    //! firmware's load
     void maprec_cut_the_power() {
-        nm_busy = false;
-        nm_left = 0;
-        nm_wpend = false;
-        nm_wwait = 0;
-        nm_rwait = 0;
         bring_the_datapath_out_of_reset();
         axi_write(A_ADP_EIDHI, 0x020000FF);
         axi_write(A_ADP_EIDLO, 0xFE000001);
@@ -7411,6 +7427,27 @@ class NxnDatapathHarness {
                              {1u, 3, "three times, none after the give-up"}, in_framed);
     }
 
+    //! A POWER CUT ON A WINDOW READ (#1164): the datapath's reset lands on
+    //! the clock the backend first asks for a read of the window. The memory
+    //! drops that read with the power, so the next boot's restore ends in the
+    //! time an uncut one takes and both lists come back
+    void maprec_cut_on_a_read_section(const MaprecCtx& x) {
+        const std::string tag = "power cut on a window read";
+        nmem = x.area_saved;
+        maprec_power_cycle(tag.c_str(), false);
+        const long uncut = maprec_go_to_end;
+        maprec_cut_the_power();
+        axi_write(kPpCtrl, axi_read(kPpCtrl) | 0x2u);
+        const bool asked = maprec_clock_until([this] {
+            return dut->o_nvm_mem_req_valid && dut->i_nvm_mem_req_ready; }, 100000);
+        ck(("[MAPREC] " + tag + ": the cut lands on a clock the backend asks for a read (premise)").c_str(),
+           static_cast<unsigned long>(asked), 1);
+        maprec_power_cycle((tag + ", the next boot").c_str(), false);
+        ck(("[MAPREC] " + tag + ": the next boot's restore ends in an uncut one's time").c_str(),
+           static_cast<unsigned long>(maprec_go_to_end), static_cast<unsigned long>(uncut));
+        maprec_grade_both((tag + ", the next boot").c_str(), x.in_saved, x.out_saved);
+    }
+
     void maprec_seam_section(const MaprecCtx& x) {
         printf("-- [MAPREC] the seam checks: one stimulus on one clock of the record "
                "engine --\n");
@@ -7454,6 +7491,7 @@ class NxnDatapathHarness {
         ck("[MAPREC] every page ran (vacuity guard)",
            static_cast<unsigned long>(maprec_pages), 59);
         maprec_seam_section(x);
+        maprec_cut_on_a_read_section(x);
         bring_the_datapath_out_of_reset();
     }
 
