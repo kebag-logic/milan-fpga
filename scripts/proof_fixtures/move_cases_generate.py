@@ -9,7 +9,7 @@ statement, and one that is there against it.
 
 from __future__ import annotations
 
-from move_fixture_spec import BOX, Case, child
+from move_fixture_spec import BOX, Case, child, spare_register
 
 CASES: list[Case] = []
 
@@ -72,6 +72,11 @@ def head(instance: str = INSTANCE, other: str = OTHER_BLOCK, rest: str = REST, k
     return {"box.sv": BOX, "p.sv": PORTS + BLOCK + instance + other + rest, "c.sv": kid}
 
 
+def spare_box(text: str) -> str:
+    """The parent's text with one more instance, whose output nothing reads."""
+    return text.replace("  assign y", "  box u_spare(.clk(clk), .i(b), .o());\n  assign y")
+
+
 def generated(name: str, purpose: str, files: dict[str, str], expect: tuple[int, str], args: str = PATH,
               mutant: str | None = None) -> None:
     """Add one case on the common base, with the common map."""
@@ -79,25 +84,57 @@ def generated(name: str, purpose: str, files: dict[str, str], expect: tuple[int,
 
 
 generated("block_child", "a correct move into a child inside a generate block, named by its path, with its control",
-          head(), (0, "kind: a move, g_here.u_c of c in the top"), mutant=MUTANT)
+          head(), (0, "parameters none; a move, g_here.u_c of c in the top"), mutant=MUTANT)
 generated("block_child_fault", "the same move with another constant in the child (5 for 3)",
           head(kid=CHILD.replace("4'd3", "4'd5")), (1, "NOT PROVEN:"))
 generated("block_none", "the shape without the block, stated by the caller: the top keeps its circuit, no child",
-          head(), (0, "kind: a kept design, no g_here.u_c in this shape, as the caller states"), NONE_HERE)
+          head(), (0, "parameters S=1; a kept design, no g_here.u_c in this shape, as the caller states"), NONE_HERE)
 generated("block_none_fault", "the shape without the child, stated, but the block it builds instead has changed",
           head(other=OTHER_BLOCK.replace("s = b", "s = b ^ 4'd1")), (1, "NOT PROVEN:"), NONE_HERE)
 generated("block_none_unnamed", "the shape without the block, not stated: a missing child is never taken as right",
-          head(), (2, "the instances the head adds in p must be g_here.u_c of c alone; it adds: none"),
+          head(), (2, "the instances the head adds in p must be g_here.u_c of c alone; it adds: none; "
+                      "it removes: none"),
           PATH + " --param S=1")
 generated("block_child_denied", "the caller states a shape without the child, and the child is there",
           head(), (2, "--expect-child no, so the head must keep the instances of p; it adds: c$p.g_here.u_c"),
           PATH + " --expect-child no")
 generated("block_none_monitor", "the shape without the child, stated, but the head adds an instance no port shows",
-          head(rest=REST.replace("  assign y", "  box u_spare(.clk(clk), .i(a), .o());\n  assign y")),
+          head(rest=spare_box(REST)),
           (2, "--expect-child no, so the head must keep the instances of p; it adds: box$p.u_spare"), NONE_HERE)
+#: A module without state, and an instance of it whose output nothing reads, both in the head's parent file alone.
+STATELESS = REST.replace("  assign y", "  inv u_spare(.i(b), .o());\n  assign y") + (
+    "module inv(input wire [3:0] i, output wire [3:0] o);\n  assign o = ~i;\nendmodule\n")
+generated("block_none_monitor_stateless", "the same with an instance that holds no state, so the state count says "
+          "nothing of it", head(rest=STATELESS),
+          (2, "--expect-child no, so the head must keep the instances of p; it adds: inv$p.u_spare"), NONE_HERE)
+CASES.append(Case("block_none_removed", "the shape without the child, stated, but the head drops an instance no port "
+                  "shows",
+                  {"box.sv": BOX, "p.sv": PORTS + BLOCK + REGISTER + OTHER_BLOCK + spare_box(REST)}, head(),
+                  (2, "keep the instances of p; it adds: none; it removes: box$p.u_spare"), MAP, args=NONE_HERE))
+generated("block_child_state", "the correct move, but the head adds a register nobody reads, hidden from lint",
+          head(rest=spare_register(REST)),
+          (2, "state: the head holds 12 bits of registers and memories, the base 8"))
+generated("block_none_state", "the shape without the child, stated, but the head adds a register nobody reads",
+          head(rest=spare_register(REST)),
+          (2, "state: the head holds 8 bits of registers and memories, the base 4"), NONE_HERE)
 generated("block_second_child", "the head builds the child twice, once outside the block",
           head(rest=REST.replace("  assign y", "  c u_c(.clk(clk), .a(a), .b(b), .s());\n  assign y")),
           (2, "the instances the head adds in p must be g_here.u_c of c alone"))
+
+
+def stateless(text: str) -> str:
+    """The same logic without its register."""
+    return text.replace("always_ff @(posedge clk) r <= a ^ b;", "assign r = a ^ b ^ {4{clk}};")
+
+
+CASES.append(Case("block_second_child_stateless", "the same with a child that holds no state, so the state count says "
+                  "nothing of the second one",
+                  {"box.sv": BOX, "p.sv": stateless(BASE["p.sv"])},
+                  head(rest=REST.replace("  assign y", "  c u_c(.clk(clk), .a(a), .b(b), .s());\n  assign y"),
+                       kid=stateless(CHILD)),
+                  (2, "the instances the head adds in p must be g_here.u_c of c alone; it adds: c$p.g_here.u_c "
+                      "c$p.u_c"),
+                  MAP, args=PATH))
 CASES.append(Case("block_wrong_path", "the path names another block than the one the child is in", BASE, head(),
                   (2, "the instances the head adds in p must be g_there.u_c of c alone; it adds: c$p.g_here.u_c"),
                   MAP.replace("g_here.u_c.r", "g_there.u_c.r"), args="--instance g_there.u_c"))
@@ -109,6 +146,14 @@ CASES.append(Case("block_loop", "a correct move of each lane of a generate loop:
                   {"p.sv": LANES % LANE_REGISTER}, {"p.sv": LANES % LANE_INSTANCE, "c.sv": LANE_CHILD},
                   (2, "has a generate index: a child inside a generate loop cannot be proven"),
                   "g_lane[0].r  g_lane[0].u_c.r\n", args="--instance g_lane[0].u_c"))
+
+#: The block without a name of its own: the language calls it genblk1, and that name works as any other.
+UNNAMED = "  if (S == 0) begin\n"
+CASES.append(Case("block_default_name", "a correct move into a child inside a block without a name, by the default one",
+                  {"box.sv": BOX, "p.sv": PORTS + UNNAMED + REGISTER + OTHER_BLOCK + REST},
+                  {"box.sv": BOX, "p.sv": PORTS + UNNAMED + INSTANCE + OTHER_BLOCK + REST, "c.sv": CHILD},
+                  (0, "a move, genblk1.u_c of c in the top"), MAP.replace("g_here.", "genblk1."),
+                  args="--instance genblk1.u_c"))
 
 #: An untouched instance in each lane of a generate loop, and a register beside it whose lines the head rewords.
 LANE_BOXES = """module p(input wire clk, input wire [7:0] a, input wire [3:0] b,

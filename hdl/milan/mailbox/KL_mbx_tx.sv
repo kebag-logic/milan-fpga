@@ -1,44 +1,26 @@
-/*
- * SPDX-FileCopyrightText: 2026 Kebag Logic
- * SPDX-License-Identifier: CERN-OHL-W-2.0
- */
-//---------------------------------------------------------------------------//
-//  File        : KL_mbx_tx.sv
-//  Project     : Milan FPGA Platform (packet mailbox, #665 lane F0)
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-//  Description : The TX merge: reads one record at a time out of the TX
-//                rings and streams its frame one byte per accepted cycle
-//                with the frame's interface and channel. Records leave by
-//                strict priority, then in commit order (#1106, #1109): before
-//                each record a scan reads word 1 of the oldest record of
-//                every channel whose TX_HEAD has moved past TX_TAIL. The SRP
-//                channel's record is sent first, since MRP ranks above
-//                ATDECC and MAAP; among the other channels the one whose SEQ
-//                comes first modulo 2^16 is sent. The scan runs from channel
-//                0 and keeps the first of equal SEQs, so the channel index,
-//                never the channel served last, breaks a tie. A record is
-//                checked before a byte leaves: KIND is a TX frame, LEN is 14
-//                to the channel's max_frame_bytes, IF names an elaborated
-//                interface, word 1's reserved bits are zero and the whole
-//                record lies below TX_HEAD. A refused record counts in
-//                TX_ERR and flushes the ring to TX_HEAD, because a record
-//                whose length cannot be trusted leaves no next record to
-//                find. TX_TAIL moves past a record only after its last byte
-//                is taken, so the core reuses the space only once the frame
-//                has left.
+// KL_mbx_tx.sv, Milan FPGA Platform (packet mailbox, #665 lane F0)
 //
-//                The one decision that matters: one record at a time, one
-//                read port, MRP first and the rest in commit order. A
-//                channel's frame is never interleaved with another's or cut
-//                for one, and among ADP, ACMP, AECP and MAAP a record
-//                committed after another never leaves before it, so an ACMP
-//                response leaves before the AECP notification committed
-//                after it. The other channels pay for it: their records also
-//                wait for the SRP records committed while they wait. MRP's
-//                timers bound how many, not the SRP ring's depth, since a
-//                ring refilled as it drains would hold the others off (the
-//                per-rate egress bound is #1121's).
-//---------------------------------------------------------------------------//
+// The TX merge: reads one record at a time out of the TX rings and streams its frame one byte per accepted
+// cycle with the frame's interface and channel. Records leave by strict priority, then in commit order (#1106,
+// #1109): before each record a scan reads word 1 of the oldest record of every channel whose TX_HEAD has moved
+// past TX_TAIL. The SRP channel's record is sent first, since MRP ranks above ATDECC and MAAP; among the other
+// channels the one whose SEQ comes first modulo 2^16 is sent. The scan runs from channel 0 and keeps the first
+// of equal SEQs, so the channel index, never the channel served last, breaks a tie. A record is checked before
+// a byte leaves: KIND is a TX frame, LEN is 14 to the channel's max_frame_bytes, IF names an elaborated
+// interface, word 1's reserved bits are zero and the whole record lies below TX_HEAD. A refused record counts
+// in TX_ERR and flushes the ring to TX_HEAD, because a record whose length cannot be trusted leaves no next
+// record to find. TX_TAIL moves past a record only after its last byte is taken, so the core reuses the space
+// only once the frame has left.
+//
+// The one decision that matters: one record at a time, one read port, MRP first and the rest in commit order.
+// A channel's frame is never interleaved with another's or cut for one, and among ADP, ACMP, AECP and MAAP a
+// record committed after another never leaves before it, so an ACMP response leaves before the AECP
+// notification committed after it. The other channels pay for it: their records also wait for the SRP records
+// committed while they wait. MRP's timers bound how many, not the SRP ring's depth, since a ring refilled as
+// it drains would hold the others off (the per-rate egress bound is #1121's).
 
 `default_nettype none
 

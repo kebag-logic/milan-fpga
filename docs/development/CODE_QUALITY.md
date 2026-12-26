@@ -1844,7 +1844,7 @@ rejected.
 
 ### What was measured, and what was kept
 
-Five checks and one rejected candidate, over the first-party files of the
+Six checks and one rejected candidate, over the first-party files of the
 superproject and both project-owned processor submodules. The population is
 every tracked file with one of the suffixes `.sv .svh .v .py .cpp .h .hpp .c
 .sh .tcl .mk .xdc .yml .yaml` or the name `Makefile`, outside `third_party/`,
@@ -1870,6 +1870,10 @@ measured it, so runtime rejected nothing:
 | CRLF line ending | 0 | 0 | adopted at zero |
 | UTF-8 BOM | 0 | 0 | adopted at zero |
 | Tab in SystemVerilog | 0 | 0 | adopted at zero |
+| Workflow label in a comment | 24 | 16 | adopted |
+
+The last row was added later, for #746, and measured on the tree of its day
+(2425 files).
 
 Before the repair commits the same scanner counted 44 trailing-whitespace lines
 in 17 files (43 in 16 superproject files, 1 in protocol-processor) and 15 files
@@ -1904,6 +1908,24 @@ SystemVerilog are each caught in a fixture. Makefiles and `.xdc` constraints are
 in the population for the other four checks, and a tab in a **makefile** is
 deliberately not judged, because there a tab is the syntax — the arm that proves
 it uses a tracked Makefile's path, so it guards a real population.
+
+### No workflow label in a comment
+
+A comment says what the code does and why. Who did the work, and in which
+review, is history: it belongs to the pull request and `docs/findings/` (#746).
+The check counts the lines of `.sv` and `.svh` files whose **comment** holds one
+of these:
+
+- a lane: `lane M7`, `bench lane B17`, `lane F-INT`;
+- a review round: `round 4`, but not a time such as `round 12 ns`;
+- a reviewer's ID: `R432-1`;
+- the ID of a comment: `comment 6269988820`.
+
+An issue number such as `(#645)` and a requirement ID are the traceability, so
+they stay. A label in a string or in code is not counted, and neither are the
+byte lanes of a bus. The benches, the firmware and the scripts hold such labels
+too. They are not judged yet: each kind of file joins once it is cleaned. The
+label is not repaired by `--fix`, because the comment has to be rewritten.
 
 ### What "trailing whitespace" means here
 

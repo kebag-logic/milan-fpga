@@ -1011,6 +1011,29 @@ STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
   regularity. The largest deviation also holds the talker's rate offset
   across a group: about 190 ns at 100 ppm.
 
+#### Inside the module
+
+`KL_aaf_clock_meter` works in two sequences: three stages for each PDU (S1 to
+S3) and six for each complete group (G1 to G6). Four choices in it do not show
+in the code:
+
+- **No handshake between the sequences.** The parser fires at most once per
+  frame, and an Ethernet frame has at least 64 octets. So two parse pulses are
+  at least 64 / (`TDATA_WIDTH` / 8) cycles apart, longer than either sequence
+  takes. If a PDU did arrive while a group's sequence ran, it would count for
+  lock and `mr`, and its group would be voided.
+- **No DSP.** The expected `stream_data_length` is a product with a constant,
+  written as shifts and adds. Yosys does not honour the `use_dsp` attribute
+  that `KL_media_nco` uses for the same purpose.
+- **The group's reference goes through an adder.** The module holds the
+  timestamp the next PDU should have, not that of PDU 0. A copy of PDU 0's
+  timestamp from one register to another has no logic between them. When the
+  placer put the two in different clock regions, that path fell under the
+  required hold margin (#927).
+- **The snapshot ring has no reset.** It is distributed RAM, read and written
+  at one address in the same cycle: the old entry out, the new one in. The fill
+  count keeps an entry from use before it is written.
+
 ### Selection decode and gating
 
 `media_clk_resolve` (`hdl/milan/milan_datapath.sv:1560-1570`) keeps one

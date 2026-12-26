@@ -1,5 +1,5 @@
 # Rule 9 ratchets: one number per adopted check, per POPULATION. See
-# scripts/check_hygiene.py for the measurement that selected these five and
+# scripts/check_hygiene.py for the measurement that selected these six and
 # the recorded reason the line-length check was REJECTED. EVERY NUMBER MAY
 # ONLY GO DOWN; lowering one is a normal commit.
 #
@@ -21,6 +21,7 @@ missing EOF newline  = 0
 CRLF line ending     = 0
 UTF-8 BOM            = 0
 tab in SystemVerilog = 0
+workflow label in a comment = 22   # the N steps of #1170 take these out
 #
 # --- section protocol-processor ---
 trailing whitespace  = 1   # tb/nvm_port/measure_figures.py:206 at pin 3770ae02
@@ -28,6 +29,7 @@ missing EOF newline  = 0
 CRLF line ending     = 0
 UTF-8 BOM            = 0
 tab in SystemVerilog = 0
+workflow label in a comment = 1   # hdl/top/protocol_processor_top.sv:1674
 #
 # --- section gptp-processor ---
 trailing whitespace  = 0
@@ -35,3 +37,4 @@ missing EOF newline  = 0
 CRLF line ending     = 0
 UTF-8 BOM            = 0
 tab in SystemVerilog = 0
+workflow label in a comment = 1   # hdl/common/KL_gptp_timer.sv:77
