@@ -8,7 +8,8 @@ rows the flip check holds. The 8x8 rows are reported and not held (#872), and a 
 of the model builds is named as not proved.
 
 usage: python3 -I wire_rows.py [--write | --selftest]
-  (none)      exit 1 unless the page's table is the one the tree gives and every guaranteed row is within its bound
+  (none)      exit 1 unless the page's table is the one the tree gives, every guaranteed row is within its bound and
+              every deadline's sum on the wire is within its limit at each rate
   --write     write the page's table
   --selftest  plant each control and exit 1 unless every one is refused"""
 from __future__ import annotations
@@ -16,8 +17,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from typing import NamedTuple
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import paced_rows  # noqa: E402
 import rows_tiers  # noqa: E402
 import scenario  # noqa: E402
 import shape_costs  # noqa: E402
@@ -70,15 +73,41 @@ def solved(root: Path, texts: dict[str, str] | None = None) -> dict[str, dict[st
     return out
 
 
+def terms(d: Deadline, loop: str, bound: int, mbps: int) -> tuple[int, int, int]:
+    """A deadline's terms on the wire at a rate, in ms: the join time or T_ingress with a token, the bound at the commit
+    and T_egress."""
+    tx = 'tx' in d.rows
+    return (10 * join_cs(loop) if tx else allowance(loop, 'CTRL_LOOP_T_INGRESS_MS'), bound,
+            egress_at(loop, '' if tx else 'OTHER_')[mbps])
+
+
+def refill_ms(d: Deadline) -> int:
+    """What a held record's T_ingress adds, its channel's refill, or 0 where the deadline's command is not held."""
+    return next((ch.refill_ms for ch in scenario.CONTRACT.channels if ch.name == d.channel), 0)
+
+
+def summed(parts: tuple[int, ...]) -> str:
+    """Terms and their sum, in ms."""
+    return f"{' + '.join(map(str, parts))} = {sum(parts)} ms"
+
+
 def on_the_wire(d: Deadline, loop: str, bound: int, mbps: int) -> str:
     """What a deadline leaves at a rate: its terms where they are its whole budget, else the margin for the network."""
-    if d.channel is None:
-        first = 10 * join_cs(loop) if 'tx' in d.rows else allowance(loop, 'CTRL_LOOP_T_INGRESS_MS')
-        egress = egress_at(loop, '' if 'tx' in d.rows else 'OTHER_')[mbps]
-        return f'{first} + {bound} + {egress} = {first + bound + egress} ms'
-    left = d.ms - bound - egress_at(loop, 'OTHER_')[mbps] - allowance(loop, 'CTRL_LOOP_T_INGRESS_MS')
-    refill = next(ch.refill_ms for ch in scenario.CONTRACT.channels if ch.name == d.channel)
-    return f'{left} ms left with a token, {left - refill} ms held'
+    parts = terms(d, loop, bound, mbps)
+    left = d.ms - sum(parts)
+    return summed(parts) if d.channel is None else f'{left} ms left with a token, {left - refill_ms(d)} ms held'
+
+
+def late(loop: str, bounds: dict[str, int]) -> list[str]:
+    """The deadlines whose terms on the wire pass their limit, at each rate, bounds each deadline's at the commit by its
+    name. The table's text cannot show it: one written from a wrong allowance is the tree's own."""
+    out = []
+    for d in DEADLINES:
+        for mbps in RATES_MBPS:
+            parts = (*terms(d, loop, bounds[d.name], mbps), *filter(None, (refill_ms(d),)))
+            if sum(parts) > d.ms:
+                out.append(f'{PAGE}: {d.name} at {mbps} Mb/s takes {summed(parts)} on the wire, over its {d.ms} ms')
+    return out
 
 
 def table(root: Path, texts: dict[str, str] | None = None) -> str:
@@ -104,9 +133,11 @@ def findings(root: Path, texts: dict[str, str] | None = None) -> list[str]:
     page = (texts or {}).get(PAGE) or (root / PAGE).read_text()
     if page.count(START) != 1 or page.count(END) != 1:
         return [f'{PAGE}: no one table between {START.strip()} and {END.strip()}']
+    loop, at = (texts or {}).get(LOOP) or (root / LOOP).read_text(), solved(root, texts)[HELD]
     out = [f'{PAGE}: {HELD} is stated guaranteed, and its {row} row is '
            f'{"none" if w is None else f"{w:.2f} ms"}, over its bound of {bound:g} ms'
-           for row, (w, bound) in solved(root, texts)[HELD].items() if w is None or w > bound]
+           for row, (w, bound) in at.items() if w is None or w > bound]
+    out += late(loop, {d.name: at[d.rows[0]][1] for d in DEADLINES})
     if page.split(START)[1].split(END)[0] != table(root, texts):
         out.append(f'{PAGE}: the table of the deadlines on the wire is not the one the tree gives; run wire_rows.py '
                    '--write')
@@ -116,7 +147,8 @@ def findings(root: Path, texts: dict[str, str] | None = None) -> list[str]:
 #: The planted defects controls() plants, in its order.
 CONTROLS = ("the wire table with the service target in ACMP's bound", 'the wire table with a T_egress of 8 ms for AECP',
             'the wire table naming no shape as not proved', "the wire table's T_egress not regenerated",
-            'the wire table guaranteeing a row over its bound')
+            'the wire table guaranteeing a row over its bound',
+            "the wire table written again with 222 ms for R4L's bound")
 
 
 def controls(root: Path) -> list[str]:
@@ -137,8 +169,16 @@ def controls(root: Path) -> list[str]:
               {LOOP: loop.replace(f'_OTHER_100_MS {slowest}u', f'_OTHER_100_MS {slowest + 1}u')},
               {LOOP: shape_costs.planted_at(loop, shape, 'CTRL_LOOP_SLICE_US', 1600)})
     wanted = ('is not the one',) * 4 + ('over its bound',)
-    return [name for name, texts, words in zip(CONTROLS, plants, wanted)
-            if not any(words in f for f in findings(root, texts))]
+    escaped = [name for name, texts, words in zip(CONTROLS, plants, wanted)
+               if not any(words in f for f in findings(root, texts))]
+    # its page is the one the wrong bound gives, so the sum alone refuses it
+    with mock.patch.dict(paced_rows.PACED_BOUNDS, R4L=222):
+        written = page.split(START)[0] + START + table(root) + END + page.split(END)[1]
+        if findings(root, {PAGE: written}) != [
+                f'{PAGE}: AECP paced edit to response (R4L) at 100 Mb/s takes 1 + 222 + 18 = 241 ms on the wire, over '
+                'its 240 ms']:
+            escaped.append(CONTROLS[-1])
+    return escaped
 
 
 def main(argv: list[str]) -> int:

@@ -978,8 +978,9 @@ class TrunkBoundHarness {
     //! rings hold ahead of the graded one, then that one
     struct Behind { const char* name; const char* figure; std::vector<int> ahead; int own; };
 
-    //! M's two records, an SRP one and another channel's, from the firmware's
-    //! headers; none where a header does not state a value
+    //! M's records, an SRP one and another channel's in two orders of the
+    //! maximum frames, from the firmware's headers; none where a header does
+    //! not state a value
     static std::vector<Behind> egress_records(long least) {
         const char* const contract = "../../../sw/firmware/ctrl/mbx/mbx_contract.h";
         const std::string stack = "../../../third_party/tsn-c-stack/include/";
@@ -996,10 +997,6 @@ class TrunkBoundHarness {
         Behind mrpdu{"an SRP record", "CTRL_LOOP_T_EGRESS_", {}, int(least)};
         mrpdu.ahead.assign(fits(srp, least) - 1, int(least));
         Behind other{"another channel's record", "CTRL_LOOP_T_EGRESS_OTHER_", {}, 0};
-        //! each maximum frame behind a short one, the order egress_bound.py's
-        //! step makes the longest
-        for (size_t k = 0; k < kSrpCommits; k++) other.ahead.insert(other.ahead.end(), {int(least), kLongCtlBytes});
-        other.ahead.insert(other.ahead.end(), fits(srp, least) - kSrpCommits, int(least));
         for (const Ring& ring : others) {
             const long words = header_value(contract, ring.words);
             const long record = header_value(ring.header.c_str(), ring.record);
@@ -1008,7 +1005,21 @@ class TrunkBoundHarness {
         }
         other.own = other.ahead.back();
         other.ahead.pop_back();
-        return {mrpdu, other};
+        //! SRP's ring and its commits before them: the maximum frames all
+        //! together, and each behind a short one, the order egress_bound.py's
+        //! step makes the longest
+        const size_t shorts = fits(srp, least);
+        std::vector<int> together(kSrpCommits, kLongCtlBytes);
+        together.insert(together.end(), shorts, int(least));
+        std::vector<int> apart;
+        for (size_t k = 0; k < kSrpCommits; k++) apart.insert(apart.end(), {int(least), kLongCtlBytes});
+        apart.insert(apart.end(), shorts - kSrpCommits, int(least));
+        Behind spread = other;
+        spread.name = "another channel's record, the maximum frames apart";
+        other.name = "another channel's record, the maximum frames together";
+        other.ahead.insert(other.ahead.begin(), together.begin(), together.end());
+        spread.ahead.insert(spread.ahead.begin(), apart.begin(), apart.end());
+        return {mrpdu, other, spread};
     }
 
     //! M: the longest a record takes from its commit to its last octet on the
@@ -1017,7 +1028,7 @@ class TrunkBoundHarness {
         const long least = header_value("../../../sw/firmware/ctrl/mbx/mbx.h", "MBX_TX_LEAST_BYTES");
         const std::vector<Behind> records = egress_records(least);
         reset(r, "M");
-        ck_label(r, "the firmware's headers state the floor, the rings and the records", long(records.size()), 2);
+        ck_label(r, "the firmware's headers state the floor, the rings and the records", long(records.size()), 3);
         for (const Behind& b : records) grade_egress_of(r, b, int(fifo_record(least)));
     }
 

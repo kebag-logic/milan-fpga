@@ -464,7 +464,7 @@ MRP timer resolution is a separate precision requirement, not service allowance.
 
 Normative timer bounds include service and egress effects where applicable.
 At the 200 ms MRP default, 40 ms remains before 240 ms; at the split's 180 ms (above), 60 ms.
-At the split, THE TRANSMIT's MRPDU bound, 52 ms, and the image's `T_egress` below, 8 ms, take the whole 60 ms, so a requested opportunity is on the wire within Table 4.3's 240 ms ([#894's egress ruling of 2026-11-13](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6867990126), item 1; #1121's rulings of 2026-12-24); the MRP paths' service bound, T_svc's 20 ms, lies inside it.
+At the split, THE TRANSMIT's MRPDU bound, 52 ms, and the image's `T_egress` below, 8 ms, take the whole 60 ms, so at 1x1/1if a requested opportunity is on the wire within Table 4.3's 240 ms ([#894's egress ruling of 2026-11-13](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6867990126), item 1; #1121's rulings of 2026-12-24); the MRP paths' service bound, T_svc's 20 ms, lies inside it.
 A MAAP probe interval drawn within 20 ms of its 600 ms upper bound cannot absorb the 20 ms service bound blindly.
 Schedule with measured error margins while preserving randomization and strict bounds.
 No budget converts a minimum interval into a response deadline.
@@ -513,17 +513,17 @@ Neither fabric allowance is a measurement. Each is a bound the design gives:
   | Record | 1 Gb/s | 100 Mb/s | The image's |
   |---|---:|---:|---|
   | An SRP record | 5.222 ms, stated 6 | 7.749 ms, stated 8 | 8 ms, `CTRL_LOOP_T_EGRESS_MS` |
-  | An ADP, ACMP, MAAP or AECP record | 9.865 ms, stated 10 | 17.851 ms, stated 18 | 18 ms, `CTRL_LOOP_T_EGRESS_OTHER_MS`, which the margins above use |
+  | An ADP, ACMP, MAAP or AECP record | 9.865 ms, stated 10 | 17.854 ms, stated 18 | 18 ms, `CTRL_LOOP_T_EGRESS_OTHER_MS`, which the margins above use |
 
-  Ahead of an SRP record can be, all at once: the frames past the rings, 65 of the shortest, 64 in the control path's frame FIFO (#1115) and one in the packer or the clock crossing; the record being read, a maximum frame; and the SRP ring's own records, 55 of the shortest beside the record itself in 512 words.
-  Ahead of any other record can be those; every other channel's ring full of its engine's shortest record, its own included; and the SRP records committed while it waits, each a maximum frame: at most three a participant in any 270 ms (IEEE 802.1Q-2018 10.7.11, "not more than three"; `join_grade.py` holds every run to it and `srp_own_leaveall.cpp` the SRP adapter), so 12 for MSRP and MVRP at two interfaces.
+  Ahead of an SRP record can be, all at once: the frames past the rings, 65 and all but one of the shortest, 64 in the control path's frame FIFO (#1115) and one in the packer or the clock crossing; the record being read, a maximum frame; and the SRP ring's own records, 55 and all but one of the shortest, beside the record itself in 512 words.
+  Ahead of any other record can be those; every other channel's ring full, its own included, of its engine's records in the sizes that take longest together, most of them the shortest; and the SRP records committed while it waits, each a maximum frame: at most three a participant in any 270 ms (IEEE 802.1Q-2018 10.7.11, "not more than three"; `join_grade.py` holds every run to it and `srp_own_leaveall.cpp` the SRP adapter), so 12 for MSRP and MVRP at two interfaces.
   The mailbox driver refuses a record under 25 bytes (`MBX_TX_LEAST_BYTES`), the shortest MRPDU's frame, an MVRP LeaveAll with no value. It counts each refusal, and `milan_status` reports the count (`MBX_TX_REFUSED`). The other engines' shortest frames are 60 bytes (MAAP), 70 (ACMP), 82 (ADP) and 38 (AECP).
   Each frame ahead costs its beats, the longer of the gasket's 512 clocks and its own line time with the opening of the MAC's lower-frame gate (#1118), and what its own store in the FIFO takes past those 512 clocks. That sum holds in any order of the frames ahead, a maximum frame behind each short one included. Added to them are the lower frame in the MAC, the six gPTP frames the plane may send, the class A still queued from earlier intervals, and class A at 75 % of each 125 us interval.
   Leaving any one of these out moves a figure in us that `ctrl_loop.h` states, and `flip_grade.py --check` fails on it.
   An image does not state its link's rate to the firmware, so every image takes the 100 Mb/s figures, which hold at 1 Gb/s too. A shipping AX7101 image runs its link at 1 Gb/s alone, and an MII image at 100 Mb/s alone; 10 Mb/s is published as link down ([LINK_RATE_FLOOR.md](../limitations/LINK_RATE_FLOOR.md)).
   What the bounds assume is one list, beside [the deadlines on the wire](../fpga/FPGA_DESIGN.md#12-the-tx-arbiter-cascade-and-what-the-aecp-boundary-costs).
-  On the trunk's RTL, `sim_trunk.cpp`'s run M measures both waits at both rates and holds them to these figures. It takes one order of the frames, so it is a measurement and not a proof.
-  The 240 ms of Table 4.3 holds with no margin: 180 ms armed, THE TRANSMIT's 52 ms and 8 ms of `T_egress`.
+  On the trunk's RTL, `sim_trunk.cpp`'s run M measures both waits at both rates and holds them to these figures. For any other record it takes two orders of the maximum frames SRP commits, all together and each behind a short one. Two orders are a measurement and not a proof.
+  At 1x1/1if the 240 ms of Table 4.3 holds with no margin: 180 ms armed, THE TRANSMIT's 52 ms and 8 ms of `T_egress`.
 
 The datapath tap that carries both is open ([MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md#open-items)).
 An egress held longer than the allowance, as the composed owed row's 60 ms hold models, is outside this table and open under [tsn-c-stack #26](https://github.com/kebag-logic/tsn-c-stack/issues/26).

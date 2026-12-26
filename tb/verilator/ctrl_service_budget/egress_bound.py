@@ -19,6 +19,8 @@ Ahead of the record, all at once, the hardware's worst case:
 - an SRP record: the rest of the SRP ring;
 - another channel's record: the whole SRP ring; the SRP records committed while it waits, SRP_COMMITS; and every other
   ring full of its sender's records, its own included.
+Each ring, and the room past the rings, holds the records of its senders' sizes that take longest together (fill): one
+size alone can leave words over.
 In the split placement the mailbox is the FIFO's one writer (KL_ctrl_split; KL_maap is not built), and no record is
 shorter than its driver sends (mbx.h, MBX_TX_LEAST_BYTES).
 
@@ -63,7 +65,6 @@ import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -281,16 +282,20 @@ def spill(d: float, interval: float, admitted: float) -> float:
         c = nxt
 
 
+#: Records of several sizes: how many of each, by their octets.
+Mix = tuple[tuple[int, int], ...]
+
+
 @dataclass(frozen=True)
 class Bound:
     """A bound at one rate: its cycles and ms, the record's own octets, and the records ahead: outside the rings and in
-    them, by their octets."""
+    them."""
     mbps: int
     cycles: float
     ms: float
     own: int
-    outside: tuple[int, int]
-    rings: tuple[tuple[int, int], ...]
+    outside: Mix
+    rings: Mix
 
 
 class Line:
@@ -335,8 +340,36 @@ class Line:
         return count * self.turn(octets, self.store(octets))
 
 
+    def fill(self, room: int, takes: Callable[[int], int], low: int, high: int) -> list[tuple[float, Mix]]:
+        """The slowest records of low to high octets that fit in each room up to room, a record of n octets taking
+        takes(n) of it: their clocks and their sizes. A table over the room; a size is kept only where it beats what
+        the smaller ones make of the room it takes."""
+        alone: dict[int, tuple[float, int]] = {}
+        for n in range(low, high + 1):
+            alone[takes(n)] = max(alone.get(takes(n), (0.0, 0)), (self.queue(n, 1), -n))
+        kept: list[tuple[int, float, int]] = []
+        best: list[tuple[float, tuple[int, ...]]] = [(0.0, ())]
+        for r in range(1, room + 1):
+            last = max((best[r - w][0] + clocks, -w, n) for w, clocks, n in kept if w <= r) if kept else (0.0, 0, 0)
+            clocks, n = alone.get(r, (0.0, 0))
+            if clocks > last[0]:
+                kept.append((r, clocks, -n))
+                last = clocks, -r, -n
+            best.append((last[0], (*best[r + last[1]][1], last[2])) if last[0] > best[-1][0] else best[-1])
+        return [(clocks, tuple((held.count(n), n) for n in sorted(set(held)))) for clocks, held in best]
+
+    def past(self, outside: Mix) -> float:
+        """The clocks of the records past the rings, the shortest first: each pays the store of the one behind it, the
+        last what is left of a maximum record's (store_left, as if all were as short as the shortest)."""
+        held = [n for count, n in outside for _ in range(count)]
+        if not held:
+            return 0.0
+        left = self.store_left(self.hw.max_lower_bytes, held[0], len(held))
+        return sum(self.turn(n, store) for n, store in zip(held, [*map(self.store, held[1:]), left]))
+
+
 def sizes(least: int, most: int, minimum: int) -> list[int]:
-    """The record sizes a queue is swept over: every one from the least to a minimum frame's double, then steps to the
+    """The record sizes a wait is swept over: every one from the least to a minimum frame's double, then steps to the
     greatest."""
     steps = (n for n in (256, 512, 1024) if least <= n < most)
     return sorted({*range(least, min(most, 2 * minimum) + 1), *steps, most})
@@ -353,13 +386,10 @@ def clear(at: Line, ahead: float) -> float:
     return busy(spill(d, interval, admitted) + d + g + ahead, interval, admitted)
 
 
-def wait(at: Line, outside: tuple[int, int], rings: float, own: int) -> float:
-    """T in clocks: outside, a count of records of a size past the rings; the record being read; rings, the clocks of
-    those in them; and the record itself, own octets."""
-    octets, count = outside
-    reading = at.hw.max_lower_bytes
-    past = at.queue(octets, count - 1) + at.turn(octets, at.store_left(reading, octets, count)) if count else 0
-    return clear(at, past + at.turn(reading, at.store(own)) + rings + at.beats(own) + at.line(own))
+def wait(at: Line, past: float, rings: float, own: int) -> float:
+    """T in clocks: past and rings, the clocks of the records past the rings and of those in them; the record being
+    read; and the record itself, own octets."""
+    return clear(at, past + at.turn(at.hw.max_lower_bytes, at.store(own)) + rings + at.beats(own) + at.line(own))
 
 
 def bound(hw: Hardware, mbps: int, other: bool = False) -> Bound:
@@ -367,25 +397,23 @@ def bound(hw: Hardware, mbps: int, other: bool = False) -> Bound:
     the worst record. In a ring of its own the record leaves the others what it does not take."""
     at = Line(hw, mbps)
     least, most = hw.record_bytes
-
-    @cache
-    def full(words: int, low: int, high: int) -> tuple[float, int, int]:
-        """The slowest content of a ring's words: its clocks, its records and their octets, the shortest on a tie."""
-        counts = ((max(0, words) // at.words(n), n) for n in sizes(low, high, hw.min_octets))
-        return max(((at.queue(n, count), count, n) for count, n in counts), key=lambda c: (c[0], -c[2]))
-    # what is past the rings adds the same clocks whatever the record, so its worst is the worst at any
-    outside = max(((n, (hw.fifo_beats + hw.outside_beats) // at.beats(n) if hw.fifo_beats else 0)
-                   for n in sizes(least, most, hw.min_octets)), key=lambda past: wait(at, past, 0, most))
-    cases = []
+    srp, *channels = [at.fill(words, at.words, low, high)
+                      for words, low, high in ((hw.ring_words, least, most), *hw.others)]
+    # what is past the rings adds the same clocks whatever the record, so its worst is the worst at any: the slowest
+    # mix, or longer records of one size, behind which more is left of a maximum record's store
+    room = hw.fifo_beats + hw.outside_beats if hw.fifo_beats else 0
+    outside = max((((room // at.beats(n), n),) for n in sizes(least, most, hw.min_octets)), key=at.past)
+    outside = max(at.fill(room, at.beats, least, most)[-1][1], outside, key=at.past)
+    past, cases = at.past(outside), []
     for own_ring, (words, low, high) in enumerate(hw.others if other else ((hw.ring_words, least, most),)):
         for own in sizes(low, high, hw.min_octets):
-            rings = [full(words - at.words(own), low, high)]
+            rings = [(channels[own_ring] if other else srp)[max(0, words - at.words(own))]]
             if other:
-                rings += [full(hw.ring_words, least, most), (at.queue(most, hw.srp_commits), hw.srp_commits, most)]
-                rings += [full(*ring) for n, ring in enumerate(hw.others) if n != own_ring]
-            cycles = wait(at, outside, sum(clocks for clocks, _, _ in rings), own)
+                rings += [srp[-1], (at.queue(most, hw.srp_commits), ((hw.srp_commits, most),))]
+                rings += [ring[-1] for n, ring in enumerate(channels) if n != own_ring]
+            cycles = wait(at, past, sum(clocks for clocks, _ in rings), own)
             cases.append(Bound(mbps, cycles, cycles / hw.clock_hz * 1e3, own, outside,
-                               tuple((count, n) for _, count, n in rings)))
+                               tuple(size for _, mix in rings for size in mix)))
     return max(cases, key=lambda b: b.cycles)
 
 
@@ -397,9 +425,10 @@ def in_order(hw: Hardware, b: Bound, apart: int) -> float:
     records = [size for count, size in b.rings for _ in range(count)]
     short, long = [n for n in records if n != most], [n for n in records if n == most]
     behind = [n for pair in zip(short[1:], long[:apart]) for n in pair]
-    frames = [b.outside[0]] * b.outside[1] + [most] + short[:1] + long[apart:] + behind + short[1 + apart:] + [b.own]
+    outside = [size for count, size in b.outside for _ in range(count)]
+    frames = outside + [most] + short[:1] + long[apart:] + behind + short[1 + apart:] + [b.own]
     stores = [at.store(n) for n in frames[1:]]
-    stores[b.outside[1] - 1] = at.store_left(most, *b.outside)
+    stores[len(outside) - 1] = at.store_left(most, outside[0], len(outside))
     ahead = sum(at.beats(n) + max(hw.gap_cycles, at.line(n) + hw.opening_cycles, store)
                 for n, store in zip(frames, stores))
     return clear(at, ahead + at.beats(b.own) + at.line(b.own)) / hw.clock_hz * 1e3
@@ -429,9 +458,8 @@ def rounded(b: Bound) -> dict[str, int]:
 
 def shown(b: Bound) -> str:
     """A bound with what is ahead of its record."""
-    octets, count = b.outside
-    rings = ', '.join(f'{n} of {size} B' for n, size in b.rings if n)
-    return f'{b.ms:.3f} ms ({count} records of {octets} B past the rings; in them {rings or "none"})'
+    outside, rings = (', '.join(f'{n} of {size} B' for n, size in mix if n) or 'none' for mix in (b.outside, b.rings))
+    return f'{b.ms:.3f} ms (records past the rings: {outside}; in them: {rings})'
 
 
 def findings(t: dict[str, str], read: Callable[[dict[str, str]], Hardware] | None = None) -> list[str]:
@@ -496,6 +524,21 @@ def with_egress(t: dict[str, str], read: Callable[[dict[str, str]], Hardware]) -
     return {**t, LOOP: loop}
 
 
+def one_size(at: Line, room: int, takes: Callable[[int], int], low: int, high: int) -> list[tuple[float, Mix]]:
+    """Line.fill with the records of one size alone, and the words they leave over unused."""
+    def full(r: int, n: int) -> tuple[float, Mix]:
+        """A room of r full of records of n octets."""
+        return at.queue(n, r // takes(n)), ((r // takes(n), n),)
+    return [max((full(r, n) for n in sizes(low, high, at.hw.min_octets)), key=lambda c: c[0]) for r in range(room + 1)]
+
+
+def with_one_size(t: dict[str, str]) -> dict[str, str]:
+    """The tree with ctrl_loop.h stating the bound of rings that each hold one size."""
+    from unittest import mock
+    with mock.patch.object(Line, 'fill', one_size):
+        return with_egress(t, hardware)
+
+
 #: The terms of the bound, each with the constant that removes it: a check that lost one would state less than the
 #: trunk can take (sim_trunk.cpp, run M, measures it).
 TERMS = {
@@ -521,18 +564,19 @@ def lacking(name: str) -> Callable[[dict[str, str]], Hardware]:
 
 #: The controls, each a tree the check must refuse: a trunk without #1115's frame FIFO or #1118's gate, for which the
 #: bound is not derived; the driver sending the contract's least record, 14 bytes; a shape with an interface more than
-#: the SRP records are counted on; and one term's figures each.
+#: the SRP records are counted on; the figures of rings that each hold one size; and one term's figures each.
 WITHOUT_FIFO, WITHOUT_GATE = 'T_egress without the frame FIFO', 'T_egress without the MAC gate'
 LEAST = 'T_egress at 14-byte records'
 THIRD = 'T_egress at a shape of three interfaces'
+ONE_SIZE = 'T_egress with one size of record in each ring'
 COPIES = 'T_egress with each frame paying for a copy of itself behind it'
-CONTROLS = (WITHOUT_FIFO, WITHOUT_GATE, LEAST, THIRD, *TERMS)
+CONTROLS = (WITHOUT_FIFO, WITHOUT_GATE, LEAST, THIRD, ONE_SIZE, *TERMS)
 
 
 def escapes(t: dict[str, str]) -> list[tuple[str, str]]:
     """Each control the tree's check does not refuse, with why."""
     trees = {WITHOUT_FIFO: without(t, 'KL_ctl_tx_fifo'), WITHOUT_GATE: without(t, 'KL_mac_tx_gate'),
-             LEAST: with_least(t, 14), THIRD: with_interface(t),
+             LEAST: with_least(t, 14), THIRD: with_interface(t), ONE_SIZE: with_one_size(t),
              **{name: with_egress(t, lacking(name)) for name in TERMS}}
     return [(name, 'not refused') for name, tree in trees.items() if not findings(tree)]
 
@@ -554,6 +598,7 @@ def mutants(t: dict[str, str]) -> list[str]:
         LEAST: (with_least(t, 14),
                 mock.patch(f'{here}.hardware', lambda tree: replace(read(tree), record_bytes=least))),
         THIRD: (with_interface(t), mock.patch(f'{here}.interfaces', lambda tree: 2)),
+        ONE_SIZE: (with_one_size(t), mock.patch.object(Line, 'fill', one_size)),
         **{name: (with_egress(t, lacking(name)), mock.patch(f'{here}.hardware', lacking(name))) for name in TERMS},
     }
     out = []

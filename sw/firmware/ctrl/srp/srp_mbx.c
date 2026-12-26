@@ -67,6 +67,8 @@ _Static_assert(SRP_POOL_MEDIUM_BLOCKS + SRP_POOL_LARGE_BLOCKS <= 255u, "kept_cou
 _Static_assert(SRP_REDECLARE_CS >= 2u * SRP_LEAVEALL_CS + SRP_REDECLARE_SPREAD_CS &&
                    SRP_REDECLARE_CS + SRP_REDECLARE_SPREAD_CS <= 2u * SRP_LEAVEALL_LONGEST_CS,
                "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)");
+_Static_assert(10u * SRP_REDECLARE_SPREAD_CS >= 10u * SRP_JOIN_CS + CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS,
+               "the spread of the hold-off reserves a JoinTime, an MRPDU of THE TRANSMIT and T_egress (#1121)");
 // Each source's count (srp_mbx.h, held_cs) holds the whole hold-off.
 _Static_assert(SRP_REDECLARE_CS < 1ul << 8u * sizeof ((struct srp_mbx *)0)->held_cs[0], "held_cs holds the hold-off");
 // A participant's slot: MSRP then MVRP of each interface.

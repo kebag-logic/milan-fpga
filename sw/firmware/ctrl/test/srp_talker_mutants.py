@@ -89,10 +89,11 @@ DECLARES = ("        if (valid && !waits && (how != SRP_DECLARE_CHANGED || (i->t
 REDECLARE = ("#define SRP_REDECLARE_CS \\\n"
              "    (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - "
              "(CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u)\n")
-#: the spread both ends of the hold-off leave on the wire, as srp_mbx.c derives it, and both without T_egress.
+#: the spread both ends of the hold-off leave on the wire, as srp_mbx.c derives it, and both it and the hold-off with a
+#: T_egress of 0, which every compile-time check then agrees with.
 SPREAD = ("#define SRP_REDECLARE_SPREAD_CS "
           "(SRP_JOIN_CS + (CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u)\n")
-TO_THE_COMMIT = "#undef SRP_REDECLARE_CS\n" + (REDECLARE + SPREAD).replace(" + CTRL_LOOP_T_EGRESS_MS", "")
+TO_THE_COMMIT = SPREAD + "#undef CTRL_LOOP_T_EGRESS_MS\n#define CTRL_LOOP_T_EGRESS_MS 0u\n"
 #: #951's hold-off: both terms added past the two periods, about 30.2 s at one interface.
 ADDED = REDECLARE.replace(" - SRP_JOIN_CS - ", " + SRP_JOIN_CS + ")
 #: the hold-off before #951: two LeaveAllTime periods, the shortest two LeaveAll periods can be (10.7.4.3), and both
@@ -255,7 +256,10 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
         refused("talker-hold-off-drops-the-transmit-term",
                 REDECLARE.replace(" - (CTRL_LOOP_TX_MS + CTRL_LOOP_T_EGRESS_MS + 9u) / 10u)", ")")),
         refused("talker-hold-off-drops-the-egress-term", REDECLARE.replace(" + CTRL_LOOP_T_EGRESS_MS", "")),
-        # the hold-off to the commit, its spread agreeing, so that the assertion passes
+        d("talker-hold-off-spread-drops-the-egress-term", "Build.refused", SPREAD,
+          SPREAD.replace(" + CTRL_LOOP_T_EGRESS_MS", ""),
+          "the spread of the hold-off reserves a JoinTime, an MRPDU of THE TRANSMIT and T_egress (#1121)"),
+        # the hold-off to the commit, its spread and its reserve agreeing, so that the assertions pass
         d("talker-hold-off-ends-at-the-commit", RUNNING, SPREAD, TO_THE_COMMIT,
           "the changed destination reaches the wire no later than two of the longest LeaveAll periods after the "
           "withdrawal, at the latest"),
