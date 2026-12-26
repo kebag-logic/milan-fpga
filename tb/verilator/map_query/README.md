@@ -23,8 +23,8 @@ their benches are `milan_dp`'s. The path through the processor to the wire is `m
 ## What it drives
 
 The harness is the datapath around the module. It plays the processor, holding a request `{type, index, page,
-selector, record}` and `req`. It also holds the stores the face reads: the input map, the capture map's source words,
-the owner port and cluster of each capture key, and the map restore's hold. The module's parameters have no defaults,
+selector, record}` and `req`. It also holds the stores the face reads: the input map, the owner
+port and cluster of each capture key, and the map restore's hold. The module's parameters have no defaults,
 so the wrapper names every one. The descriptor types and the record's layout are written in `sim_main.cpp` as
 independent literals.
 

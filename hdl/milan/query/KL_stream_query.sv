@@ -17,8 +17,9 @@
 // registers on the first edge; the answer, computed from that copy, and the
 // first serve flag register on the second; the second flag on the third.
 // Wait is then low while the live request equals the copy, and a change
-// raises it on the clock the change appears. The verdict (kind 0, selector
-// 15) also waits while the map restore runs (amr_rs_run_w).
+// raises it on the clock the change appears. A repeat of the copied request,
+// after a clock without one, is taken on the third. The verdict (kind 0,
+// selector 15) also waits while the map restore runs (amr_rs_run_w).
 // Stores, owned here only: the request copy, the two serve flags, the answer
 // register, the AS path snapshot (taken at the first count request of a
 // GET_AS_PATH), the AVB snapshot (taken at the first request of a
@@ -109,6 +110,8 @@ module KL_stream_query #(
   input  wire  [3:0]                 asp_live_count_w,
   input  wire [7*64-1:0]             asp_live_path_w
 );
+  import KL_query_pkg::*;
+
   //! ELABORATION GUARDS. The CRF input is the row after the AAF inputs, so
   //! a shape has N_STREAMS input rows, or one more. N_STREAMS is the larger
   //! of the listener and talker counts: a shape with fewer listeners than
@@ -179,7 +182,8 @@ module KL_stream_query #(
   wire [GSI_SNK_W_C-1:0] gsi_six_w = pp_gsi_desc_index_w[GSI_SNK_W_C-1:0];
   //! REGISTERED ANSWER SERVER - the third face, same v48 cut. The info
   //! flags (Tables 5.9-5.12) and the iterated AVB/path records compute from
-  //! REGISTERED selectors into a register; wait holds two cycles per beat.
+  //! REGISTERED selectors into a register; wait holds each beat for the
+  //! clocks the header's Latency paragraph counts.
   logic  [1:0] gsiq_kind_r;
   logic [15:0] gsiq_type_r, gsiq_index_r;
   logic  [3:0] gsiq_sel_r;
@@ -263,9 +267,9 @@ module KL_stream_query #(
   end
 
   wire [GSI_SRC_W_C-1:0] gsi_oix_w = gsiq_index_r[GSI_SRC_W_C-1:0];
-  wire        gsi_in_w   = (gsiq_type_r == 16'h0005)
+  wire        gsi_in_w   = (gsiq_type_r == DESC_STREAM_INPUT_C)
                            && (32'(gsiq_index_r) < ACMP_SINKS_C);
-  wire        gsi_out_w  = (gsiq_type_r == 16'h0006)
+  wire        gsi_out_w  = (gsiq_type_r == DESC_STREAM_OUTPUT_C)
                            && (32'(gsiq_index_r) < ACMP_SRC_C);
   //! the CRF Media Clock Output's row (only where the shape has one: an
   //! index past the AAF talkers is gsi_out_w only then)
@@ -579,7 +583,7 @@ module KL_stream_query #(
     endcase
   end : gsi_answer
   assign pp_gsi_data_w = gsi_data_r;
-  //! live-match: see the counters face. The format judge (kind 0, selector
+  //! live-match: see KL_counter_query. The format judge (kind 0, selector
   //! 15) also waits while the #637 map restore runs (after the D3 terminal
   //! only, so the D3 walk's own judge is never held): a SET_STREAM_FORMAT
   //! dispatched at the terminal is judged against the restored maps, never

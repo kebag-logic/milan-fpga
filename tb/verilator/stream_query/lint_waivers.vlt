@@ -2,10 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// The one warning the moved text carries into this harness: the verdict's
+// Two causes, and every other warning stays fatal. The verdict's
 // need read indexes the N_STREAMS input needs with the input-side index,
 // which is one bit wider where the CRF input is the extra row. That row is
 // answered as needing nothing before the read is used (sfv_crf_row_w), and
-// the lint ratchet counts the same finding in the datapath's sweep. Every
-// other warning stays fatal.
+// the lint ratchet counts the same finding in the datapath's sweep.
+// The package also holds the two types only the counter face answers for,
+// which nothing reads in a build of this face alone.
 lint_off -rule WIDTHTRUNC -file "*/KL_stream_query.sv" -match "Bit extraction of array*requires * bit index, not * bits."
+lint_off -rule UNUSEDPARAM -file "*/KL_query_pkg.sv" -match "Parameter is not used: 'DESC_AVB_INTERFACE_C'*"
+lint_off -rule UNUSEDPARAM -file "*/KL_query_pkg.sv" -match "Parameter is not used: 'DESC_CLOCK_DOMAIN_C'*"

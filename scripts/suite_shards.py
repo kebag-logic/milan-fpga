@@ -25,7 +25,7 @@ Never hide a new suite by omitting it from selection. A changed count or
 timeout is read from the generated workflow, and omission, ownership, overflow
 and deterministic selection controls must still pass.
 
-    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/28
+    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/29
     python3 scripts/suite_shards.py --measure worker.log
     python3 scripts/suite_shards.py --selftest
 """
@@ -81,9 +81,9 @@ SUITE_SECONDS = SERIAL_DURATIONS.copy()
 
 #: Seconds of each worker's job outside its suite windows in the same dev run: checkout, the Verilator cache, tsn-gen
 #: on worker 1, Yosys and sv2v on worker 3, the ownership step and the sweep's preflight self-tests, then the tally.
-#: #781 and #799 add three regular 45-minute workers, #998 seven, #979 one and the stream_query bench one
-#: (CI_BUDGET_SECONDS, TESTING.md); all 28 carry 122 s.
-WORKER_OVERHEAD_SECONDS = (122,) * 28
+#: #781 and #799 add three regular 45-minute workers, #998 seven, #979 one, and the stream_query and map_records
+#: benches one each (CI_BUDGET_SECONDS, TESTING.md); all 29 carry 122 s.
+WORKER_OVERHEAD_SECONDS = (122,) * 29
 
 # Physical inventory stays available to the serial gate and log ownership.
 SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()

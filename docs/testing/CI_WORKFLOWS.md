@@ -446,14 +446,14 @@ the key, `rtl-fast`'s job cannot save, and its consumers then miss. Re-run all o
 - The compiler and image revisions are still not in the key, only the image label (above). On GitHub an image update
   can therefore reuse a tree from an older compiler, now in both workflows. A signed local run cannot: it starts with
   an empty cache.
-- The netlist-level Verilator worker, `Verilator shard 3/28`, is a job of its own, `verilator-netlist-shard`. It
+- The netlist-level Verilator worker, `Verilator shard 3/29`, is a job of its own, `verilator-netlist-shard`. It
   needs `yosys-tool` and unpacks that artifact, as the synthesis workers do. Inside the matrix it could not wait
   alone, because a job's `needs` holds every leg. It then built its own Yosys, for 9 min 40 s in one local run,
   whenever it started before the tool job had finished. Its index, name, suites and `suite-logs-3` artifact are
   unchanged; its execution receipt now carries the new job's name. `suite_shards.py` holds it to its own timeout and
   requires the matrix and this job together to own each index once. Every
   case union and `verilator-suites` need it, and are red unless it succeeded.
-- The other 27 workers do not wait and no longer carry a Yosys step.
+- The other 28 workers do not wait and no longer carry a Yosys step.
 - `split-cdc` restores `yosys-tool`'s tree like the census legs. Before, it built its own on a miss.
 
 `scripts/ci_one_tool_selftest.py` evaluates the key as a runner does, against a stand-in cache. The tree that either
@@ -579,12 +579,12 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 98 units on twenty-eight workers: twenty-seven matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 69 suites. CI expands eight long suites
+Verilator schedules 101 units on twenty-nine workers: twenty-eight matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 72 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
-the source drivers enumerate 26, 36, 43, 66, 4, 4, 3 and 18 units, respectively.
+the source drivers enumerate 31, 36, 43, 66, 4, 4, 3 and 18 units, respectively.
 A unit can carry several original checks; it is never split by
 resetting a carried history. No test predicate or per-suite timeout changes.
 
@@ -707,7 +707,7 @@ figure its worker would project 1922 seconds, over the 1620-second bound. The
 selector then placed it on worker 3, projected at 1538 seconds. The template keeps
 dev's six-worker matrix, its shard 5/6 `milan_dp` ownership arm and its
 `--expect 6`; the generator replaces the matrix and `--expect` with the
-twenty-eight workers and removes the arm; the selector's self-test proves that the
+twenty-nine workers and removes the arm; the selector's self-test proves that the
 last worker runs `milan_dp_mclk__0` alone.
 
 The selector refuses a missing or extra duration, duplicate ownership, a
@@ -749,7 +749,7 @@ current driver inventory, and requires every case exactly once. Dropping a
 case from every leg and every claimed inventory still fails against that fresh
 inventory. The union checks verdicts and checked-output digests, then assembles
 the original physical suite log. The final `verilator-suites` aggregate requires
-all twenty-eight workers and all eight unions. It rechecks raw case evidence against
+all twenty-nine workers and all eight unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
 skipped workers cannot release the protected context.
@@ -905,7 +905,7 @@ The `physical-gptp` job owns the physical-rate `milan_dp_gptp` suite.
 It runs nightly at 01:17 UTC and on manual dispatch.
 PR and push events exclude this job from execution.
 Physical regressions therefore report nightly, outside the required PR aggregate.
-The twenty-eight default workers retain every other suite.
+The twenty-nine default workers retain every other suite.
 
 The physical suite has a 6900-second build-and-run deadline.
 Its separate four-core `ubuntu-24.04` job permits 145 minutes total.
@@ -1747,7 +1747,7 @@ validates one tree. The workflow makes that explicit and machine-checked
   reads it;
 - both aggregates run `scripts/ci_events.py --require-target-sha` over the
   downloaded shards before they tally anything, passing `--expect` the
-  worker count (`--expect 28` for Verilator, `--expect 4` for Yosys)
+  worker count (`--expect 29` for Verilator, `--expect 4` for Yosys)
   and exactly three sources, `--sha gate="$GATE_SHA"`
   (the gate's `target_sha` through the step env), `--sha run="$GITHUB_SHA"`
   and `--sha checkout="$(git rev-parse HEAD)"`, and print the SHA in their
@@ -1762,8 +1762,8 @@ passes `--shard ${{ matrix.shard }}/${{ matrix.total }}` and names itself the
 same way. `--check` requires that singleton to equal the shard-list length and
 derives the aggregate's `--expect` from the list. It refuses a missing or stale
 total and any literal or `strategy.job-total` denominator in a script or job
-name. These rules hold the template. In the generated `rtl.yml` the Verilator list has twenty-seven entries under a
-total of twenty-eight, because worker 3 is `verilator-netlist-shard`. With a matrix of seven and a stale total of six, the check fails before
+name. These rules hold the template. In the generated `rtl.yml` the Verilator list has twenty-eight entries under a
+total of twenty-nine, because worker 3 is `verilator-netlist-shard`. With a matrix of seven and a stale total of six, the check fails before
 shard 6/7's suites or tops can be omitted while the artifact counts agree.
 
 The aggregates refuse, and the check fails rather than skips:
@@ -2697,11 +2697,11 @@ The trusted base's copy of the constant is the anchor, as for the rest of the ru
 
 A matrix leg is admitted like any other job, but act runs at most `max-parallel` legs of one matrix at once.
 A job that names none runs four (`ACT_DEFAULT_MAX_PARALLEL`).
-`verilator-shards` names six, so its twenty-seven legs can fill every range of a six-job geometry.
-The twenty-eighth worker, `verilator-netlist-shard`, is a job of its own and outside that cap.
+`verilator-shards` names six, so its twenty-eight legs can fill every range of a six-job geometry.
+The twenty-ninth worker, `verilator-netlist-shard`, is a job of its own and outside that cap.
 At act's default of four, a full replay at six jobs of eight CPUs can leave two ranges idle while legs wait.
 The cap is six rather than the leg count because a leg waiting for a range is admitted before the jobs that become ready after it.
-Twenty-seven waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
+Twenty-eight waiting legs would hold `rtl-fast`'s jobs back until most legs had started.
 Each leg keeps its range and the geometry's memory cap.
 In a measured full replay at five GiB per job, the largest leg's anonymous memory was 3,395 MiB, and the six largest together 17.2 GiB.
 On GitHub the same literal limits the matrix to six hosted runners at once, beside the netlist worker's one, so a hosted full run is slower.
@@ -2931,7 +2931,7 @@ Docker teardown remains paused until absence is actually established, with the
 PGID and operator recovery action printed. Docker-daemon-owned containers are
 independently contained by the same verified cleanup.
 
-The sharded exhaustive workers (twenty-eight Verilator, four Yosys) carry their
+The sharded exhaustive workers (twenty-nine Verilator, four Yosys) carry their
 checked denominator through the singleton `matrix.total` dimension.
 `scripts/ci_events.py` proves that value
 equals the template's `matrix.shard` list length and that every job name and shard command
@@ -3756,34 +3756,35 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
-| `verilator-shards 0/28` | 1275 | 1276 | 1 |
-| `verilator-shards 1/28` | 1254 | 1276 | 22 |
-| `verilator-shards 2/28` | 1267 | 1276 | 9 |
-| `verilator-netlist-shard` (3/28) | 1240 | 1276 | 36 |
-| `verilator-shards 4/28` | 1238 | 1276 | 38 |
-| `verilator-shards 5/28` | 1237 | 1276 | 39 |
-| `verilator-shards 6/28` | 1240 | 1276 | 36 |
-| `verilator-shards 7/28` | 1237 | 1276 | 39 |
-| `verilator-shards 8/28` | 1237 | 1276 | 39 |
-| `verilator-shards 9/28` | 1268 | 1276 | 8 |
-| `verilator-shards 10/28` | 1255 | 1276 | 21 |
-| `verilator-shards 11/28` | 1246 | 1276 | 30 |
-| `verilator-shards 12/28` | 1239 | 1276 | 37 |
-| `verilator-shards 13/28` | 1236 | 1276 | 40 |
-| `verilator-shards 14/28` | 1236 | 1276 | 40 |
-| `verilator-shards 15/28` | 1238 | 1276 | 38 |
-| `verilator-shards 16/28` | 1236 | 1276 | 40 |
-| `verilator-shards 17/28` | 1235 | 1276 | 41 |
-| `verilator-shards 18/28` | 1235 | 1276 | 41 |
-| `verilator-shards 19/28` | 1236 | 1276 | 40 |
-| `verilator-shards 20/28` | 1237 | 1276 | 39 |
-| `verilator-shards 21/28` | 1238 | 1276 | 38 |
-| `verilator-shards 22/28` | 1263 | 1276 | 13 |
-| `verilator-shards 23/28` | 1262 | 1276 | 14 |
-| `verilator-shards 24/28` | 1271 | 1276 | 5 |
-| `verilator-shards 25/28` | 1274 | 1276 | 2 |
-| `verilator-shards 26/28` | 1275 | 1276 | 1 |
-| `verilator-shards 27/28` | 1530 | 2160 | 630 |
+| `verilator-shards 0/29` | 1275 | 1276 | 1 |
+| `verilator-shards 1/29` | 1219 | 1276 | 57 |
+| `verilator-shards 2/29` | 1267 | 1276 | 9 |
+| `verilator-netlist-shard` (3/29) | 1194 | 1276 | 82 |
+| `verilator-shards 4/29` | 1217 | 1276 | 59 |
+| `verilator-shards 5/29` | 1197 | 1276 | 79 |
+| `verilator-shards 6/29` | 1192 | 1276 | 84 |
+| `verilator-shards 7/29` | 1191 | 1276 | 85 |
+| `verilator-shards 8/29` | 1191 | 1276 | 85 |
+| `verilator-shards 9/29` | 1192 | 1276 | 84 |
+| `verilator-shards 10/29` | 1191 | 1276 | 85 |
+| `verilator-shards 11/29` | 1209 | 1276 | 67 |
+| `verilator-shards 12/29` | 1202 | 1276 | 74 |
+| `verilator-shards 13/29` | 1215 | 1276 | 61 |
+| `verilator-shards 14/29` | 1205 | 1276 | 71 |
+| `verilator-shards 15/29` | 1194 | 1276 | 82 |
+| `verilator-shards 16/29` | 1190 | 1276 | 86 |
+| `verilator-shards 17/29` | 1191 | 1276 | 85 |
+| `verilator-shards 18/29` | 1192 | 1276 | 84 |
+| `verilator-shards 19/29` | 1194 | 1276 | 82 |
+| `verilator-shards 20/29` | 1191 | 1276 | 85 |
+| `verilator-shards 21/29` | 1192 | 1276 | 84 |
+| `verilator-shards 22/29` | 1234 | 1276 | 42 |
+| `verilator-shards 23/29` | 1216 | 1276 | 60 |
+| `verilator-shards 24/29` | 1227 | 1276 | 49 |
+| `verilator-shards 25/29` | 1191 | 1276 | 85 |
+| `verilator-shards 26/29` | 1238 | 1276 | 38 |
+| `verilator-shards 27/29` | 1220 | 1276 | 56 |
+| `verilator-shards 28/29` | 1530 | 2160 | 630 |
 
 Verilator figures already include their 122-second overhead allowance.
 A regular worker's bound is #998's 1276-second budget, below 60% of its
@@ -3799,6 +3800,8 @@ The twenty-eighth makes room for the `stream_query` bench's provisional 720-seco
 figure: at twenty-seven workers it leaves seven regular workers over the budget,
 up to 1304 seconds ([provenance](TESTING.md)).
 The `map_query` bench's provisional 360-second figure needs no further worker.
+The twenty-ninth makes room for the `map_records` bench's provisional 360-second figure: at twenty-eight workers it
+leaves two regular workers over the budget, at 1288 and 1299 seconds ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector

@@ -17,10 +17,17 @@ of the render lane cannot be observed on it at all:
     a key one past the block is a different defect class (out of range).
 
 This writes a second end-station config beside the shipping one, differing in
-exactly two declarations, and lets the REAL builder derive everything else:
+exactly three declarations, and lets the REAL builder derive everything else:
 
   streams.listeners            gains "Stream In 1", 8 channels, dynamic
+  streams.talkers              gains "Stream Out 1", 8 channels, dynamic
   cluster_mapping.policy       cluster-per-stream-channel
+
+The second talker keeps the shape one the datapath can serve. N_STREAMS counts
+both directions, and the CRF Media Clock Output's row is the one after
+N_STREAMS talkers; with one talker the entity puts that output at row 1, which
+the datapath gives to an audio stream, and gen_guard_aaf_source_rows refuses
+it. The leg reads no output.
 
 The policy swap is what makes the second port's clusters honestly VIRTUAL:
 under the wire-truth rule the physical render channels bind in order to the
@@ -57,8 +64,8 @@ OUT_YAML = OUT_DIR / "endstation_tdm8r_multi.yaml"
 
 
 def multi_stream_document() -> dict:
-    """The shipping TDM8 document with a second listener and the legacy
-    cluster policy, asserted to have actually changed both."""
+    """The shipping TDM8 document with a second listener, a second talker and
+    the legacy cluster policy, asserted to have actually changed each."""
     with (ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml").open() as fh:
         doc = yaml.safe_load(fh)
     listeners = doc["streams"]["listeners"]
@@ -67,6 +74,12 @@ def multi_stream_document() -> dict:
                          "one listener; this generator's premise is gone")
     listeners.append({"name": "Stream In 1", "channels": 8,
                       "map_mode": "dynamic"})
+    talkers = doc["streams"]["talkers"]
+    if len(talkers) != 1:
+        raise SystemExit("the shipping TDM8 config no longer declares exactly "
+                         "one talker; this generator's premise is gone")
+    talkers.append({"name": "Stream Out 1", "channels": 8,
+                    "map_mode": "dynamic"})
     mapping = doc["audio_interface"]["cluster_mapping"]
     mapping["policy"] = "cluster-per-stream-channel"
     #: both are role-pools-only settings; the builder refuses a config that

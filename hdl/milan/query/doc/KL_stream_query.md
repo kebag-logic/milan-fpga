@@ -75,7 +75,7 @@ The module takes thirteen parameters and gives none a default, so `milan_datapat
 |---|---|---|
 | `N_STREAMS` | the AAF inputs: the larger of the listener and talker counts | the datapath's parameter, from the builder |
 | `ACMP_SINKS_C` | the STREAM_INPUT rows, the CRF input included | the generated shape header |
-| `CRF_SNK_IDX_C` | the CRF input's index: `N_STREAMS` when `ACMP_SINKS_C > N_STREAMS`, otherwise 0. A shape with fewer listeners than talkers fails that comparison even with a CRF input | `milan_datapath`, from the two above |
+| `CRF_SNK_IDX_C` | the CRF input's index: `N_STREAMS` when `ACMP_SINKS_C > N_STREAMS`, otherwise 0. A shape with fewer listeners than talkers would fail that comparison even with a CRF input, so it does not elaborate | `milan_datapath`, from the two above |
 | `ACMP_SRC_C` | the STREAM_OUTPUT rows, the CRF output included | the generated shape header |
 | `CRF_TUID_C` | the CRF output's index, `N_STREAMS` | `milan_datapath` |
 | `ASP_SLOTS_C` | the path entries after the head | `milan_datapath`, from the CSR's path port width |

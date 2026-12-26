@@ -59,6 +59,15 @@ They cover valid boundaries, refused values, overrides and both modes.
 Deleting enforcement reproduces the false pass, including its cached form.
 Native `$error` and `$fatal` tasks remain unchanged.
 
+The self-test also runs `first_read.py`, which takes under a minute and runs alone too.
+Yosys first builds each module alone, before any instance sizes it.
+sv2v has then written 0 for every parameter without a default.
+A guard that refuses such a module stops every design that holds it.
+Verilator never asks that question, so `first_read.py` reads every source list of `run.sh`, with its options.
+It then reads the modules no list reaches, and fails when a module of `hdl/` was read in neither.
+A guard planted in one list must be refused, and the same guard with a condition the unsized child meets must pass.
+Write the guard so that a module without a size passes, as `KL_map_query` does.
+
 ## Tooling
 - `yosys` — **CI takes this gate's verdict with Yosys `v0.66`** (#287), declared
   once per workflow file as `YOSYS_VERSION` in

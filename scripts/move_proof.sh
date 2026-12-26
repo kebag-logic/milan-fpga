@@ -8,15 +8,19 @@
 # scripts/move_proof_shapes.sh runs it once for every row of the shape table.
 #
 #   scripts/move_proof.sh --base ROOT --head ROOT --top MODULE [--child MODULE --instance NAME --map FILE
-#       [--mutant FILE]] [--header DIRECTORY] [--param NAME=VALUE]... [--timeout SECONDS] [--work DIRECTORY]
-#       [--gate PATH]
+#       [--mutant FILE] [--expect-child yes|no]] [--header DIRECTORY] [--param NAME=VALUE]... [--timeout SECONDS]
+#       [--work DIRECTORY] [--gate PATH]
 #
 #   --base, --head  two clean git checkouts; the head's repository holds the base's commit
 #   --child, --instance, --map
 #                   a move: the head adds the child's file and an instance of it in the top; the map's rows,
 #                   "<name in the parent> <path under the instance>", name what the move renamed. Without
-#                   them the head must read the base's sources, and only modify files the row reads
+#                   them the head must read the base's sources, and only modify files the row reads. An
+#                   instance inside named generate blocks is given by its path, g_block.u_child
 #   --mutant        the child's file with one line changed: the solver must refuse it (the control)
+#   --expect-child  no: the caller states that this shape's generate condition leaves the child out. The row then
+#                   proves that the top kept its circuit without it. The tool never decides this: a child that is
+#                   missing from a row, or present in one stated to have none, is refused (default yes)
 #   --header        the shape's directory under configs/generated, put in the record's one header slot;
 #                   the images are then that configuration's own
 #   --param         a top parameter of the shape
@@ -45,6 +49,9 @@ MAP_NAME_RE='^[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])*(\.[A-Za-z_][A-Za-z0-9_$]*(\[[
 # A module sv-elab names for one instance, TYPE$top.path, that Yosys commands read literally: no space,
 # no slash and no wildcard character.
 NETLIST_MODULE_RE='^[A-Za-z_][A-Za-z0-9_$.]*$'
+# The child's instance: its name in the top, or the path to it through named generate blocks. Without an index:
+# Yosys reads `[` in a selection as a set of characters.
+INSTANCE_RE='^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$'
 PARAM_RE='^[A-Za-z_][A-Za-z0-9_]*=-?[0-9]+$'
 HEADER_RE='^[A-Za-z0-9_]+$'
 # The lint codes that say a net lost its driver or its reader: a kept check that reads a dead net.
@@ -82,7 +89,7 @@ usage() {  # the head of this file, its comment
 }
 
 parse_args() {
-  BASE_ROOT="" HEAD_ROOT="" TOP="" CHILD="" INSTANCE="" MAP="" MUTANT="" HEADER=""
+  BASE_ROOT="" HEAD_ROOT="" TOP="" CHILD="" INSTANCE="" MAP="" MUTANT="" HEADER="" EXPECT_CHILD=""
   TIMEOUT=6600 WORK_PARENT="${TMPDIR:-/tmp}" GATE="syn/yosys/run.sh"
   PARAMS=()
   case "${1:-}" in --help|-h) usage ;; esac
@@ -96,6 +103,7 @@ parse_args() {
       --instance) INSTANCE="$2" ;;
       --map) MAP="$2" ;;
       --mutant) MUTANT="$2" ;;
+      --expect-child) EXPECT_CHILD="$2" ;;
       --header) HEADER="$2" ;;
       --param) PARAMS+=("$2") ;;
       --timeout) TIMEOUT="$2" ;;
@@ -112,10 +120,11 @@ check_args() {
   local name param
   declare -A given=()
   check_mode
-  for name in TOP CHILD INSTANCE; do
+  for name in TOP CHILD; do
     [ "$name" = TOP ] || [ "$MOVE" = 1 ] || continue
     [[ ${!name} =~ $MODULE_NAME_RE ]] || fail 2 "--${name,,} '${!name}' is not a plain identifier"
   done
+  [ "$MOVE" = 0 ] || check_instance
   for param in "${PARAMS[@]}"; do
     [[ $param =~ $PARAM_RE ]] || fail 2 "--param '$param' is not NAME=INTEGER"
     [ -z "${given[${param%%=*}]:-}" ] || fail 2 "--param ${param%%=*} is given twice"
@@ -133,17 +142,36 @@ check_args() {
   [ -z "$MUTANT" ] || MUTANT="$(realpath "$MUTANT")"
 }
 
+check_instance() {
+  [[ $INSTANCE != *[][]* ]] \
+    || fail 2 "--instance '$INSTANCE' has a generate index: a child inside a generate loop cannot be proven"
+  [[ $INSTANCE =~ $INSTANCE_RE ]] || fail 2 "--instance '$INSTANCE' is not a name, or names joined by dots"
+}
+
 # MOVE: 1 for a move, 0 for a change that must keep the design. CHANGES: the kinds of change git may
-# report, A(dded) and M(odified) for a move, M alone otherwise.
+# report, A(dded) and M(odified) for a move, M alone otherwise. HAS_CHILD: 1 when the head's top must hold the
+# child in this shape, 0 when it must not.
 check_mode() {
   if [ -n "$CHILD$INSTANCE$MAP" ]; then
     [ -n "$CHILD" ] && [ -n "$INSTANCE" ] && [ -n "$MAP" ] \
       || fail 2 "a move needs --child, --instance and --map; a change that keeps the design takes none of them"
-    MOVE=1 CHANGES=AM
+    MOVE=1 CHANGES=AM HAS_CHILD=1
+    check_expect_child
   else
     [ -z "$MUTANT" ] || fail 2 "--mutant is the control of a move: it needs --child, --instance and --map"
-    MOVE=0 CHANGES=M
+    [ -z "$EXPECT_CHILD" ] || fail 2 "--expect-child is about a move: it needs --child, --instance and --map"
+    MOVE=0 CHANGES=M HAS_CHILD=0
   fi
+}
+
+check_expect_child() {
+  case "${EXPECT_CHILD:-yes}" in
+    yes) ;;
+    no) HAS_CHILD=0 ;;
+    *) fail 2 "--expect-child '$EXPECT_CHILD' is neither yes nor no" ;;
+  esac
+  [ "$HAS_CHILD" = 1 ] || [ -z "$MUTANT" ] \
+    || fail 2 "--mutant needs a shape that holds the child: without it the mutant is never read"
 }
 
 make_work() {
@@ -406,18 +434,26 @@ match_instances() {  # <side>
     "internal names ($side/identity.lst)"
 }
 
-# A move takes instances out of the top and adds one, the child's; a change that keeps the design adds
-# none. Any other new instance is refused, even one with no output, which no port would show.
+# A move takes instances out of the top and adds one, the child's. A change that keeps the design adds none,
+# and neither does a move in a shape stated to have no child. Any other new instance is refused, even one with
+# no output, which no port would show. The module's name holds the whole path, so one instance alone can match.
 check_new_instances() {  # <side>: the instances in the top that the base lacks
   local module="$CHILD\$$TOP.$INSTANCE" added
   added="$(grep -vxF -f "$WORK/base/instances.lst" "$WORK/$1/instances.lst" || true)"
-  if [ "$MOVE" = 1 ]; then
+  if [ "$HAS_CHILD" = 1 ]; then
     [ "$added" = "$module" ] || fail 2 "identity: $1: the instances the head adds in $TOP must be $INSTANCE of \
 $CHILD alone; it adds: $(tr '\n' ' ' <<< "${added:-none}")"
+  elif [ "$MOVE" = 1 ]; then
+    same_instances "$1" || fail 2 "identity: $1: --expect-child no, so the head must keep the instances of $TOP; \
+it adds: $(tr '\n' ' ' <<< "${added:-none}")"
   else
-    sort "$WORK/base/instances.lst" | cmp -s - <(sort "$WORK/$1/instances.lst") \
+    same_instances "$1" \
       || fail 2 "identity: $1: a change that keeps the design keeps the instances of $TOP; it adds: ${added:-none}"
   fi
+}
+
+same_instances() {  # <side>: the top holds the base's instances, no more and no fewer
+  sort "$WORK/base/instances.lst" | cmp -s - <(sort "$WORK/$1/instances.lst")
 }
 
 # The pairing joins the two sides' nets on an inout port of a black box and compares nothing there, and
@@ -456,7 +492,8 @@ cd $TOP; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil sid
 # ---- map: the names the move changed ----------------------------------------------------------------
 
 # Rows are in scripts/proof_name_map.py's order, "<parent name> <path under the instance>", the reverse of
-# the design's prototype; the rename runs from the second column to the first. No map, no row: not a move.
+# the design's prototype; the rename runs from the second column to the first. No map, no row: not a move. A
+# shape without the child has none of the names, so its rows are checked and none is written.
 write_map_script() {  # check every row of the map and write the rename lines; anything else is refused
   local line fields parent child where number=0
   declare -A seen=()
@@ -479,11 +516,12 @@ write_map_script() {  # check every row of the map and write the rename lines; a
     printf 'select -assert-none w:%s c:%s %%u\nrename %s %s\nsetparam -set MEMID "\\%s" t:$mem_v2 c:%s %%i\n' \
       "$parent" "$parent" "$child" "$parent" "$parent" "$parent" >> "$WORK/map.ys"
   done < "$MAP"
+  [ "$HAS_CHILD" = 1 ] || : > "$WORK/map.ys"
 }
 
 map_side() {  # <side>: the map on a head side; the hide line and the clean-up rebuild the aliases
   local hide=""
-  [ "$MOVE" = 0 ] || hide="rename -hide w:$INSTANCE.*; "
+  [ "$HAS_CHILD" = 0 ] || hide="rename -hide w:$INSTANCE.*; "
   yosys_in "$WORK/$1" 2 "map" -p "read_rtlil side.il; cd $TOP; script ../map.ys; ${hide}opt_clean; cd ..; \
 write_rtlil mapped.il"
   need_file "$WORK/$1/mapped.il" "map ($1)"
@@ -616,6 +654,13 @@ prove_sides() {  # elaboration, inout ports, identity, netlist, map and pairing,
   verdict reverse "reverse: "
 }
 
+proof_kind() {  # which proof this row is; move_proof_shapes.sh prints it in the row's result
+  if [ "$HAS_CHILD" = 1 ]; then echo "a move, $INSTANCE of $CHILD in the top"
+  elif [ "$MOVE" = 1 ]; then echo "a kept design, no $INSTANCE in this shape, as the caller states"
+  else echo "a kept design, no move"
+  fi
+}
+
 print_claim() {
   echo "tools: $(yosys -V | cut -d' ' -f1-2), sv-elab $(pinned sv-elab) with slang $(pinned slang)," \
     "plugin sha256 $(sha256sum "$SV_ELAB" | cut -d' ' -f1), $(verilator --version | cut -d' ' -f1-2)"
@@ -636,6 +681,7 @@ main() {
   prove_sides
   run_control
   print_claim
+  echo "kind: $(proof_kind)"
   echo "$(verdict_word 0) $(count_of "$WORK/proof/equiv.count") cells in both directions, top $TOP," \
     "header ${HEADER:-of the record}, parameters ${PARAMS[*]:-none}"
 }
