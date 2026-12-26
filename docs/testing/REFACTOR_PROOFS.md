@@ -106,13 +106,14 @@ A partial or failed run is refused, because two truncated files compare equal.
 
 ### Yosys cells of a move
 
-A verbatim move never gives the parent's exact cell count, for two reasons. Yosys shares no logic across a module boundary, so the new one costs a few cells. And its gate mapping gives one netlist another count when something else stands beside it: when `KL_map_records` left the datapath, 1,547 of the 1,855 new cells were in three modules the move did not touch.
+A verbatim move can change the parent's exact cell count, for two reasons. Yosys shares no logic across a module boundary, so the new one may cost a few cells. And its gate mapping gives one netlist another count when something else stands beside it: when `KL_map_records` left the datapath, 1,547 of the 1,855 new cells were in three modules the move did not touch.
 
 `scripts/compare_cells.py` synthesises both checkouts with `syn/yosys/run.sh` and judges the two kinds of module apart:
 
-- **Untouched modules** must be the same text on both sides just before gates are mapped. Only Yosys's running numbers and the source places in its names are renamed, each in the order it appears.
+- **Untouched modules** must be the same text on both sides just before gates are mapped, and must be used as many times. Only the running numbers and the source places in Yosys's own names are renamed, each in the order it appears. Declared names, ports, parameters, attributes and strings are compared as written.
 - **Touched modules**, those that `--moved` names, may differ by at most 0.1 % of the parent's whole count after mapping, all instances together.
 - **The tools** must be the sv2v and the Yosys that `rtl-fast.yml` pins, on both sides. `run.sh` puts `~/.local/bin` first in `PATH`, so another version is easily used.
+- **The files** must be whole. The design before mapping must hold every module of the statistics; one that does not is no evidence, exit 2.
 
 It also prints what it does not judge: the whole count, the change against the touched modules' own cells, the flip-flops, and each untouched module that was mapped to another count. Whether the design fits is decided by the FPGA build, not here.
 
@@ -143,7 +144,7 @@ Arch's Yosys ships no `yosys-abc`, so use the `smtbmc z3` engine in the image.
 
 The base image is pinned by its manifest digest, and its packages come from one dated snapshot of the Arch package archive (`ARCH_SNAPSHOT`), not from the live mirrors.
 The build then checks Yosys, Verilator, z3, python-click and sv2v against recorded versions, each compared as a whole string, and stops on a mismatch.
-The sv2v release archive is checked against its SHA-256. Release and digest are the ones CI installs, and `python3 scripts/ci_events.py --check` holds the two equal.
+The sv2v release archive is checked against its SHA-256. Release and digest are the ones CI installs, and `python3 scripts/ci_events.py --check` holds the two equal. It holds the image's install lines as text, and no other line of the image may name sv2v.
 
 ## How to use it on a move
 
@@ -186,7 +187,7 @@ Run heavy jobs on the CPUs you were given, for example under `taskset -c 48-95 n
 - **A block without a name.** Its entry holds its place among the file's unnamed blocks (`always_ff@10`), so it follows the place, not the code: naming, adding, removing or reordering one before it gives the entry to another block. Name a large block to end that, or carry the entry with `--write-budget --move FILE:always_ff@10=FILE:always_ff@9` and write its reason again, which the move replaces.
 - **A new reader of internal names.** `probe_paths.py` searches `ROOTS`; add a directory there. A new bench test double goes in `DOUBLES`, a generated module in `GENERATED` with its reason.
 - **A new kind of count.** Add a reader to `KINDS` in `compare_counts.py` with its self-test arm.
-- **What counts as noise in a name.** `RUNNING` in `compare_cells.py` finds the running numbers and the source places. A new form needs a planted case in `CHANGES`, so that it hides no real change.
+- **What counts as noise in a name.** `RUNNING` in `compare_cells.py` finds the running numbers and the source places of Yosys's own names, `CALL` those of a function's call. A new form needs a planted case in `CHANGES`, so that it hides no real change.
 - **Tool pins.** `SBY_COMMIT` and `EQY_COMMIT` in `Containerfile.dev` follow `YOSYS_VERSION`. To move the package snapshot, change `ARCH_SNAPSHOT` and the four versions together, rebuild, and run the self-tests inside the image.
 
 ## Impact and check
@@ -208,7 +209,7 @@ CI runs one of the six, that of `hdl_size_ratchet.py`. For the other five, a pul
 | `output_digest.py` | an event one clock edge early; a pulse seen only after a falling edge; the last element of a packed array; the high word of a wide port; an unpacked-array port; input-only and output-only array tops; a port line in an unknown form; a top with no output; a bench that fails after printing; logs that differ, lack a label or have no sample |
 | `region_coverage.py` | an `else` arm never taken, from a real coverage bench beside a reached line; a kind it does not know; a bench that exits 3 after writing; an empty region; a malformed file |
 | `compare_counts.py` | 65.5 to 66.0 RAMB36; a widened ledger entry; a missing, repeated, unknown or failed point; a FAIL summary or FINDING line anywhere; a malformed POINT line; empty or malformed plans, a key named twice; one LUT, CARRY4, RAMB18 or DSP; half a block RAM tile; a repeated row, a missing section or required row, a table cut inside its last section, a malformed Used cell; one Yosys cell, an AND swapped for an OR at the same total, an empty report |
-| `compare_cells.py` | beside a move: another cell, width, connection, attribute or parameter hash in a module `--moved` does not name; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; another sv2v; a cut or repeated file; a run that failed |
+| `compare_cells.py` | beside a move: another cell, width, connection, numbered port, string, attribute or parameter hash in a module `--moved` does not name; a second instance of one; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; another sv2v; a cut or repeated file, also one cut between two modules; a workflow that pins no sv2v; a run that failed |
 | `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line |
 
 Reverting the pull request that added the kit removes it completely.

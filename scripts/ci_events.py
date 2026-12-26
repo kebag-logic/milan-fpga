@@ -802,8 +802,21 @@ SV2V_INSTALL = (
     "sv2v --version",
 )
 #: The image for a host without the tools. It installs the same sv2v: another release converts the design in another
-#: way, so a local count or proof would not be CI's.
+#: way, so a local count or proof would not be CI's. These lines are the only ones of the image that may name sv2v,
+#: but for a comment or the label, and they stand together: ENV wins over ARG, and an instruction is read in small
+#: letters too, so a rule on the two pins alone lets another release in.
 DEV_IMAGE = "Containerfile.dev"
+DEV_SV2V_INSTALL = (
+    "ARG SV2V_VERSION=" + SV2V_INSTALL[1].removeprefix("ver="),
+    "ARG SV2V_SHA256=" + SV2V_INSTALL[2].removeprefix("sha256="),
+    "RUN curl -fsSL -o /tmp/sv2v.zip \\",
+    '      "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip" \\',
+    ' && echo "${SV2V_SHA256}  /tmp/sv2v.zip" | sha256sum -c --quiet \\',
+    " && unzip -q /tmp/sv2v.zip -d /tmp \\",
+    " && install -m0755 /tmp/sv2v-Linux/sv2v /usr/local/bin/sv2v \\",
+    " && rm -rf /tmp/sv2v.zip /tmp/sv2v-Linux \\",
+    ' && test "$(sv2v --version)" = "sv2v ${SV2V_VERSION}"',
+)
 #: THE GATE STEPS OF THE NON-RTL REQUIRED CONTEXTS (#295). PR #293 holds the
 #: four carrier JOBS to the no-neuter-key rule and binds each name to its
 #: id; the [R3] rounds on that PR then measured the same levers one level
@@ -4698,11 +4711,13 @@ def check(parsed: World) -> Contract:
 
 
 def check_dev_image(c: Contract, text: str) -> None:
-    """The development image names the sv2v release and the archive digest SV2V_INSTALL holds, each once."""
-    install = dict(line.split("=", 1) for line in SV2V_INSTALL if line.startswith(("ver=", "sha256=")))
-    for name, wanted in (("SV2V_VERSION", install["ver"]), ("SV2V_SHA256", install["sha256"])):
-        found = re.findall(rf"^\s*ARG\s+{name}\b(?:=(\S*))?", text, re.M)
-        c.item(found == [wanted], DEV_IMAGE, f"ARG {name} must be CI's {wanted}, once (found {found})")
+    """The development image installs the sv2v release CI does, from the same archive digest, and in no other line."""
+    lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    naming = [line for line in lines if "sv2v" in line.lower() and not line.startswith("LABEL ")]
+    other = [line for line in naming if line not in DEV_SV2V_INSTALL]
+    c.item(naming == list(DEV_SV2V_INSTALL) and "\n".join(DEV_SV2V_INSTALL) in "\n".join(lines), DEV_IMAGE,
+           f"must install sv2v by the {len(DEV_SV2V_INSTALL)} recorded lines (DEV_SV2V_INSTALL), together and once, "
+           f"and name it in no other; not one of them: {other or 'none, so a line is missing, moved or twice'}")
 
 
 # --------------------------------------------------------------------------
@@ -9374,13 +9389,26 @@ def _selftest_fast_legs(pristine: World) -> tuple[list[str], int]:
 
 
 def _selftest_dev_image(root: pathlib.Path) -> tuple[list[str], int]:
-    """The image as it is passes; another release, another digest, a missing pin and a second one are each refused."""
+    """The image as it is passes; each way to install another sv2v, or this one unchecked, is refused."""
     text = (root / DEV_IMAGE).read_text(encoding="utf-8")
-    version, digest = (re.search(rf"^ARG {name}=.*\n", text, re.M)[0] for name in ("SV2V_VERSION", "SV2V_SHA256"))
-    cases = (("as it is", text, 0), ("another release", text.replace(version, "ARG SV2V_VERSION=v0.0.13\n"), 1),
+    version, digest, run = DEV_SV2V_INSTALL[0] + "\n", DEV_SV2V_INSTALL[1] + "\n", DEV_SV2V_INSTALL[2]
+    install = "\n".join(DEV_SV2V_INSTALL[2:])
+    check = DEV_SV2V_INSTALL[4] + "\n"
+    planted_last = text + "RUN curl -o /usr/local/bin/sv2v https://example.invalid/sv2v\n"
+    cases = (("as it is", text, 0),
+             ("another release", text.replace(version, "ARG SV2V_VERSION=v0.0.13\n"), 1),
              ("another digest", text.replace(digest, "ARG SV2V_SHA256=" + "0" * 64 + "\n"), 1),
              ("no release", text.replace(version, ""), 1),
-             ("a second release after the first", text.replace(version, version + "ARG SV2V_VERSION=v0.0.13\n"), 1))
+             ("a second release after the first", text.replace(version, version + "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("a second release in small letters", text.replace(run, "arg SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release set by ENV, which wins over ARG", text.replace(run, "ENV SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release set as the second name of a line",
+              text.replace(run, "ARG X=1 SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("the pins without the install", text.replace(install, "RUN true"), 1),
+             ("another owner of the release", text.replace("zachjs/sv2v", "other/sv2v"), 1),
+             ("no digest check", text.replace(check, ""), 1),
+             ("a digest check whose failure is ignored", text.replace(check, check + " || true \\\n"), 1),
+             ("a second install at the end", planted_last, 1))
     problems = []
     for name, planted, wanted in cases:
         c = Contract()

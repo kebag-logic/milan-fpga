@@ -8,8 +8,8 @@ The text of each purpose is the line the self-test prints and the README's table
 
 from __future__ import annotations
 
-from move_fixture_spec import (BOX, OK_BASE, OK_BASE_FILES, OK_CHILD, OK_HEAD, OK_MAP, REG_CHILD, Case, child,
-                               ok_head)
+from move_fixture_spec import (BOX, OK_BASE, OK_BASE_FILES, OK_CHILD, OK_HEAD, OK_MAP, REG_CHILD, SPARE_REGISTER, Case,
+                               child, ok_head)
 
 CASES: list[Case] = []
 
@@ -303,6 +303,16 @@ CASES.append(Case("h5", "the output-less monitor moves into the child and a seco
                   {"mon.sv": MON, "p.sv": MON_BASE}, {"mon.sv": MON, "p.sv": MON_HEAD, "c.sv": MON_CHILD},
                   (2, "identity: head: the instances the head adds"), "u_mon  u_c.u_mon\n"))
 
+#: The same monitor without a register: no state for the tool to count.
+MON_STATELESS = """(* keep *) module mon(input wire clk, input wire [3:0] d);
+  (* keep *) wire [3:0] n = d ^ {4{clk}};
+endmodule
+"""
+CASES.append(Case("h5_stateless", "h5 with a monitor that holds no state, so the state count says nothing of it",
+                  {"mon.sv": MON_STATELESS, "p.sv": MON_BASE},
+                  {"mon.sv": MON_STATELESS, "p.sv": MON_HEAD, "c.sv": MON_CHILD},
+                  (2, "identity: head: the instances the head adds"), "u_mon  u_c.u_mon\n"))
+
 SYNC = """module sync(input wire clk, input wire d, output reg q);
   always @(posedge clk) q <= d;
 endmodule
@@ -555,6 +565,25 @@ CASES.append(Case("suffix_unpaired", "the RAM without its map row, under a name 
                   "# the row of mem_gate is missing\n"))
 CASES.append(Case("memory_nomap", "the same RAM without its map row: the memory cell is unpaired and named",
                   {"p.sv": RAM1_BASE}, {"p.sv": RAM1_HEAD, "c.sv": RAM1_CHILD}, (2, "pairing, proof"), ""))
+
+
+def marked(text: str) -> str:
+    """The RAM with the attribute pair.ys marks cells with, and a read the output does not depend on."""
+    return text.replace("  logic [3:0] mem", "  (* own_suffix = 1 *) logic [3:0] mem").replace(
+        "y <= mem[ra];", "y <= wd | (mem[ra] & 4'b0000);")
+
+
+CASES.append(Case("memory_nomap_marked", "the RAM without its map row, written inverted in the child; the sources set "
+                  "the attribute the pairing marks cells with, and no output shows the difference",
+                  {"p.sv": marked(RAM1_BASE)},
+                  {"p.sv": RAM1_HEAD, "c.sv": marked(RAM1_CHILD).replace("mem[wa] <= wd", "mem[wa] <= ~wd")},
+                  (2, "pairing, proof"), ""))
+CASES.append(Case("box_state", "the correct move, but an untouched module in the parent's file gains a register "
+                  "nobody reads, which the clean-up before the identity check would drop",
+                  {"p.sv": OK_BASE + BOX},
+                  {"p.sv": OK_HEAD + BOX.replace("endmodule", SPARE_REGISTER.replace("<= a", "<= i") + "endmodule"),
+                   "c.sv": OK_CHILD},
+                  (2, "state: the head holds 12 bits of registers and memories, the base 8"), OK_MAP))
 
 TABLE_LINES = """  localparam logic [3:0] TBL [0:7] = '{4'd3, 4'd9, 4'd1, 4'd14, 4'd7, 4'd0, 4'd12, 4'd5};
   assign t = TBL[a];
