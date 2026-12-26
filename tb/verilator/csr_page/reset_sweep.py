@@ -52,6 +52,8 @@ OWN = ("aclk", "aresetn", "s_axi_")
 #: Verilator's words for a port that does not fit its net. `-Wno-lint` turns them
 #: off, and only `-Wwarn` before `-Werror` turns them on again.
 PORT_WARNINGS = ("WIDTHTRUNC", "WIDTHEXPAND", "PINMISSING")
+#: The C++ build is not optimised: each model runs for a second, and the compiler's time is what counts.
+CHEAP_BUILD = ("OPT_FAST=-O0", "OPT_SLOW=-O0", "OPT_GLOBAL=-O0")
 SECTION = re.compile(r"### (\S+) registers? \(offset 0x([0-9A-F]+)(?: to 0x([0-9A-F]+), stride 0x([0-9A-F]+))?\) "
                      r"\[reset = (see table|0x[0-9A-FX]{8})\]")
 ELEMENT = re.compile(r"^\| \d+ \| `0x([0-9A-F]+)` \| `0x([0-9A-FX]{8})` \|$", re.M)
@@ -140,12 +142,12 @@ def build(root: Path, page: str, placement: str, work: Path) -> Path:
              "--x-initial", "unique", "--x-assign", "unique", "--top-module", "milan_csr",
              "-y", str(root / CSR_INCLUDE), f"+incdir+{root / CSR_INCLUDE}",
              f"+incdir+{root / SHAPE_INCLUDE['ship']}", "-CFLAGS", f"-std=c++17 -Wall -Wextra -I{HERE}",
-             "--Mdir", str(work), "-o", "Vcsr_page",
+             "--output-split", "0", "--Mdir", str(work), "-o", "Vcsr_page",
              *[f"-G{name}={value}" for name, value in parameters.items()],
              str(root / RTL), str(HERE / "sim_main.cpp")], f"{placement}: Verilator")
     header = (work / "Vmilan_csr.h").read_text(encoding="utf-8")
     (work / "inputs.h").write_text(inputs_header(header), encoding="utf-8")
-    command(["make", "-C", str(work), "-f", "Vmilan_csr.mk", "Vcsr_page"], f"{placement}: the C++ build")
+    command(["make", "-C", str(work), "-f", "Vmilan_csr.mk", *CHEAP_BUILD, "Vcsr_page"], f"{placement}: the C++ build")
     return work / "Vcsr_page"
 
 

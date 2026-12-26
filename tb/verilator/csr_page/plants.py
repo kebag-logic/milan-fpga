@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -82,11 +81,7 @@ def second_assignment(root: Path) -> None:
 def short_address(root: Path) -> None:
     """The store's write address loses its top bit, so two words share a place."""
     cut(root, SHADOW)
-    path = root / SHADOW.path
-    text, count = re.subn(r"\[8:0\](\s+sh_waddr)", r"[7:0]\1", path.read_text(encoding="utf-8"))
-    if count != 1:
-        raise AssertionError(f"the write address is declared {count} times")
-    path.write_text(text, encoding="utf-8")
+    swap(root, SHADOW.path, "shadow_ram[sh_waddr] <=", "shadow_ram[{1'b0, sh_waddr[7:0]}] <=")
 
 
 def sweep_never_starts(root: Path) -> None:

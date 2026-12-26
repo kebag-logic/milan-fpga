@@ -45,9 +45,9 @@ class Bench {
         idle();
         for (int n = 0; n < resets; n++) {
             dut().aresetn = 0;
-            clocks(RESET_CLOCKS);
+            ticks(RESET_CLOCKS);
             dut().aresetn = 1;
-            clocks(STORE_FILL_CLOCKS);
+            ticks(STORE_FILL_CLOCKS);
         }
     }
 
@@ -61,7 +61,7 @@ class Bench {
             if (edge == pulse) {
                 drive_inputs(dut(), [&] { return all_ones ? ~uint64_t{0} : values_(); });
             }
-            clock();
+            tick();
             idle_inputs();
             dut().s_axi_arvalid = 0;
             dut().eval();
@@ -69,9 +69,9 @@ class Bench {
         }
         const uint32_t word = dut().s_axi_rdata;
         dut().s_axi_rready = 1;
-        clock();
+        tick();
         dut().s_axi_rready = 0;
-        clock();
+        tick();
         return word;
     }
 
@@ -93,16 +93,16 @@ class Bench {
 
     Vmilan_csr& dut() { return *model_; }
 
-    void clock() {
+    void tick() {
         dut().aclk = 0;
         dut().eval();
         dut().aclk = 1;
         dut().eval();
     }
 
-    void clocks(int count) {
+    void ticks(int count) {
         for (int n = 0; n < count; n++) {
-            clock();
+            tick();
         }
     }
 
@@ -126,7 +126,7 @@ class Bench {
 
     void wait_for(const CData& ready, uint32_t address) {
         for (int n = 0; !ready; n++) {
-            clock();
+            tick();
             limit(n, address);
         }
     }

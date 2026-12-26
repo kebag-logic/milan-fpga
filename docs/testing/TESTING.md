@@ -500,6 +500,11 @@ At 360 s, twenty-eight workers leave two regular workers over the 1276 s budget,
 At twenty-nine every regular worker fits: the largest stays at 1275 s, and `map_records` lands on worker 22.
 The worker comes first, so the bench's own change registers the suite without touching the CI files.
 
+The `csr_page` bench is provisional under the same steps at 480 s, its `suite_timeout` arm.
+Its `make -C tb/verilator/csr_page` ran cold and without ccache, on four pinned CPUs that other builds shared.
+It took 325 s, about 458 s at the hosted factor of 1.41. Its CPU time was 259 s.
+Twenty-nine workers hold it: the largest regular worker stays at 1275 s, and `csr_page` lands on worker 19 at 1211 s.
+
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
 It was measured cold, back to back, on one four-CPU set with independent jobs on the host's other CPUs:

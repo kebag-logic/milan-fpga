@@ -130,7 +130,7 @@ DEFECTS: list[tuple[str, Move, list[tuple[str, str, str]], int, str]] = [
      private("wire planted_w = wr_fire && (wr_addr == 16'h0800);"), 2, "wire:planted_w"),
     ("child decodes the raw write address", SNAPSHOT,
      [*private("wire planted_w = (s_axi_awaddr == 16'h00FC);"), (RTL, CONNECTION, f"{CONNECTION},\n    {RAW_ADDRESS}"),
-      (SNAPSHOT.path, "  input wire aresetn", "  input wire [ADDR_WIDTH-1:0] s_axi_awaddr,\n  input wire aresetn")], 2,
+      (SNAPSHOT.path, "input wire aresetn", "input wire [ADDR_WIDTH-1:0] s_axi_awaddr,\ninput wire aresetn")], 2,
      "wire:planted_w"),
     # The instance.
     ("read address port on the write address", SHADOW, [(RTL, ".rd_addr (rd_addr)", ".rd_addr (wr_addr)")], 2, FORM),
