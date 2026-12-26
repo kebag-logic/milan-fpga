@@ -8,7 +8,7 @@ Each one has a self-test that plants a defect and requires the tool to refuse it
 
 The kit adds no RTL and changes no gate. The pull requests that move logic use it, one module at a time.
 
-The formal proof that a move left the parent the same circuit, and the proof that a comments-only change touched no code, are in [MOVE_PROOF.md](MOVE_PROOF.md) (P0a-2).
+The formal proof that a move left the parent the same circuit is in [MOVE_PROOF.md](MOVE_PROOF.md) (P0a-2). It also proves that a change of comments left a top the same circuit.
 
 ## Contents
 
@@ -20,6 +20,7 @@ The formal proof that a move left the parent the same circuit, and the proof tha
   - [Counts against a fresh parent](#counts-against-a-fresh-parent) -- Synthesis and memory counts, accepted only when equal.
   - [Yosys cells of a move](#yosys-cells-of-a-move) -- Touched modules by count within 0.1 % of the whole, untouched ones equal before mapping.
   - [Size limits](#size-limits) -- How long a file, a block and a banner may be, and how today's breaks shrink.
+  - [Comments](#comments) -- Which comments stay, and the check that a change of comments touched nothing else.
   - [Tools for levels E2 and E3](#tools-for-levels-e2-and-e3) -- The formal tools for memories and rewritten blocks, and their pins.
 - **[How to use it on a move](#how-to-use-it-on-a-move)** -- The commands of one move, from the record to the comparison of counts.
 - **[How to modify](#how-to-modify)** -- Where each limit, table and pin lives, and when a change takes effect.
@@ -134,6 +135,22 @@ A number there may only go down, and a number above what is measured is stale an
 A generated file is not measured. Its first twelve lines say `GENERATED ... DO NOT EDIT`, on one line or on two.
 `--write-budget` lowers a stale number and refuses growth; the two are kept apart, so a block called `stale_flag` that grew still fails. An unnamed block is told apart from a named one by the measurer's own label, so a block named `line_count` keeps its name.
 
+### Comments
+
+A comment stays only if the reader needs it and the code cannot say it: the contract of the module, a reason that is not obvious, a clause of a standard, a unit or a limit, a hazard at a clock crossing or a reset, a tool pragma.
+An issue number or a requirement ID stays where it backs a comment that stays, in short form: `(#645)`. No comment exists only to carry a number.
+History, workflow labels, old measurements and text that repeats the code go out. `scripts/check_hygiene.py` refuses a new label (a lane, a review round, the ID of a reviewer or of a comment). A reason that would be lost goes to `docs/design/` first.
+A heading says what the thing does in words a new reader knows: "Measurement restart", not "Era control". A project word that must stay is explained once, in the module's banner.
+
+`scripts/comment_change.py --base REV` shows that such a change touched nothing else. For every HDL file under `hdl/` that differs from REV it checks four things:
+
+- **The code is equal, byte for byte,** once comments, trailing blanks and empty lines are gone.
+- **A comment that a tool reads is unchanged and in its place:** Verilator, synthesis and vendor pragmas, coverage and lint waivers, and the licence lines.
+- **A port or parameter that had a `//!` text still has one.** The text may be reworded. Each rewording is printed, because the text is the contract and a person must judge it. A `//!` anywhere else is an ordinary comment.
+- **No script that names the file quotes a line comment that is gone,** in whole or by its first words. The lists of planted defects find their place by a line of source, and some take its comment along. A script that quotes one without naming the file is printed for a person to judge.
+
+It reads text and elaborates nothing. A comment that a gate finds by a pattern, such as a section line in the datapath, is checked by that gate only, so run the commands of `docs.yml` as well.
+
 ### Tools for levels E2 and E3
 
 `Containerfile.dev` installs SymbiYosys and eqy at the tag of the pinned Yosys release (`v0.66`), each checked against its commit, and the `z3` solver.
@@ -152,6 +169,12 @@ In the candidate checkout, write its record, then check every probe against it w
 syn/yosys/run.sh --emit milan_datapath > ../candidate.record
 python3 scripts/probe_paths.py --record ../candidate.record --config CTRL_SPLIT_P=1 --map ../ctr_arb.map
 python3 scripts/hdl_size_ratchet.py --base origin/dev-soft-core
+```
+
+For a change of comments, commit nothing else with it and run:
+
+```sh
+python3 scripts/comment_change.py --base origin/dev-soft-core
 ```
 
 For the counts, run each producer in both checkouts, then compare:
@@ -183,6 +206,7 @@ Run heavy jobs on the CPUs you were given, for example under `taskset -c 48-95 n
 - **Limits.** The constants at the head of `hdl_size_ratchet.py`. A raised limit takes effect at once for every file; a raised budget line needs a reason after `#` and a reviewer.
 - **Budget after a move.** `python3 scripts/hdl_size_ratchet.py --write-budget` records lower numbers and refuses to raise one. Add `--move FILE:BLOCK=FILE:BLOCK` for a block that moved verbatim.
 - **A new reader of internal names.** `probe_paths.py` searches `ROOTS`; add a directory there. A new bench test double goes in `DOUBLES`, a generated module in `GENERATED` with its reason.
+- **A comment a tool reads.** `TOOL_COMMENT` in `comment_change.py` holds their first words. Add a planted case to `CASES` with a new one.
 - **A new kind of count.** Add a reader to `KINDS` in `compare_counts.py` with its self-test arm.
 - **What counts as noise in a name.** `RUNNING` in `compare_cells.py` finds the running numbers and the source places. A new form needs a planted case in `CHANGES`, so that it hides no real change.
 - **Tool pins.** `SBY_COMMIT` and `EQY_COMMIT` in `Containerfile.dev` follow `YOSYS_VERSION`. To move the package snapshot, change `ARCH_SNAPSHOT` and the four versions together, rebuild, and run the self-tests inside the image.
@@ -197,8 +221,8 @@ The kit's risk is a tool that passes when it should not. Each self-test plants t
 python3 scripts/proof_selftest.py --require-tools
 ```
 
-That command runs all six self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
-CI runs one of the six, that of `hdl_size_ratchet.py`. For the other five, a pull request that uses the kit runs the command locally, and its review checks the output.
+That command runs all seven self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
+CI runs one of the seven, that of `hdl_size_ratchet.py`. For the other six, a pull request that uses the kit runs the command locally, and its review checks the output.
 
 | Tool | Planted defects it must refuse |
 |---|---|
@@ -208,5 +232,6 @@ CI runs one of the six, that of `hdl_size_ratchet.py`. For the other five, a pul
 | `compare_counts.py` | 65.5 to 66.0 RAMB36; a widened ledger entry; a missing, repeated, unknown or failed point; a FAIL summary or FINDING line anywhere; a malformed POINT line; empty or malformed plans, a key named twice; one LUT, CARRY4, RAMB18 or DSP; half a block RAM tile; a repeated row, a missing section or required row, a table cut inside its last section, a malformed Used cell; one Yosys cell, an AND swapped for an OR at the same total, an empty report |
 | `compare_cells.py` | beside a move: another cell, width, connection, attribute or parameter hash in a module `--moved` does not name; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; another sv2v; a cut or repeated file; a run that failed |
 | `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line |
+| `comment_change.py` | a digit of the code; a line of code put into a comment; two words joined where a comment stood; a string or an escaped name that holds `//`; a macro line that lost its backslash with its comment; a pragma, a waiver or the licence line removed, changed or moved; a port or parameter without its text; a script that names the file and still quotes a comment that is gone |
 
 Reverting the pull request that added the kit removes it completely.
