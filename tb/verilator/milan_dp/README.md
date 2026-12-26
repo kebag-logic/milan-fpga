@@ -1204,18 +1204,20 @@ the build fails.
 | 106 | dynmap | the wait for a grant takes the restore's bound | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 1010 |
 | 107 | dynmap | the back-off after a whole record relatches before its last millisecond | `[MAPREC] three writes ended by expiry: each next attempt relatched 500 ms or more after the last expiry, with no request or grant before it` | 2 of 1010 |
 | 108 | dynmap | a byte accepted on the deadline clock is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired` | 3 of 1010 |
-| 109 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write is never ended: the backend holds the device face until reset | `[DRAIN] the starved write ends: the backend ended the write with one err` | 17 of 142 |
-| 110 | drain (backend copy, `KL_nvm_backend.sv`) | the starve bound runs while the memory owes a beat, and ends that wait | `[DRAIN] the memory never answers: the backend gave no terminal` | 7 of 142 |
-| 111 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write ends with done, closing its half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 6 of 142 |
-| 112 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write's err closes its record, so a capture could copy the half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 1 of 142 |
-| 113 | drain (backend copy, `KL_nvm_backend.sv`) | the input map record's whole-record WRITE leaves it open | `[DRAIN] the starved write ends: the second attempt's done closed the record` | 9 of 142 |
-| 114 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets a second done for each command on a name record | `[DRAIN] the starved write ends: no done reached the processor beyond one per grant` | 1 of 142 |
-| 115 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets no done for a command on a name record after the restore | `[DRAIN] the starved write ends: no grant of the processor's went without its done` | 14 of 142 |
-| 116 | drain | the alarm is a pulse: it falls on the clock after the give-up | `[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt` | 1 of 142 |
-| 117 | drain | the wait for a grant expires after 1,400 ms | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 142 |
-| 118 | drain | the back-off after a failure lasts 900 ms | `[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms` | 1 of 142 |
-| 119 | drain | the map writer withdraws its request 20 ms into its wait for the grant | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request`; `[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one request stood on every clock from its rise to its grant, with no failure` | 2 of 142 |
-| 120 | drain (shadow copy, `KL_pp_shadow.sv`) | in a drain the processor's request reaches the face for 1,023 clocks, then not until the drain falls | `[DRAIN] the starved write ends: the processor's name request stood on every clock from its first ask in the drain to its grant` | 1 of 142 |
+| 109 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write is never ended: the backend holds the device face until reset | `[DRAIN] the starved write ends: the backend ended the write with one err` | 20 of 169 |
+| 110 | drain (backend copy, `KL_nvm_backend.sv`) | the starve bound runs while the memory owes a beat, and ends that wait | `[DRAIN] the memory never answers: the backend gave no terminal` | 7 of 169 |
+| 111 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write ends with done, closing its half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 7 of 169 |
+| 112 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write's err closes its record, so a capture could copy the half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 1 of 169 |
+| 113 | drain (backend copy, `KL_nvm_backend.sv`) | the input map record's whole-record WRITE leaves it open | `[DRAIN] the starved write ends: the second attempt's done closed the record` | 11 of 169 |
+| 114 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets a second done for each command on a name record | `[DRAIN] the starved write ends: no done reached the processor beyond one per grant` | 1 of 169 |
+| 115 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets no done for a command on a name record after the restore | `[DRAIN] the starved write ends: no grant of the processor's went without its done` | 14 of 169 |
+| 116 | drain | the alarm is a pulse: it falls on the clock after the give-up | `[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt` | 3 of 169 |
+| 117 | drain | the wait for a grant expires after 1,400 ms | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 169 |
+| 118 | drain | the back-off after a failure lasts 900 ms | `[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms` | 1 of 169 |
+| 119 | drain | the map writer withdraws its request 20 ms into its wait for the grant | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request`; `[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one request stood on every clock from its rise to its grant, with no failure` | 2 of 169 |
+| 120 | drain (shadow copy, `KL_pp_shadow.sv`) | in a drain the processor's request reaches the face for 1,023 clocks, then not until the drain falls | `[DRAIN] the starved write ends: the processor's name request stood on every clock from its first ask in the drain to its grant` | 1 of 169 |
+| 121 | drain | the reboot controller does not see the pending bit | `[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the second attempt's done, and after it with the record written but not committed` | 2 of 169 |
+| 122 | drain (backend copy, `KL_nvm_backend.sv`) | the alarm does not revoke nvm_backed | `[DRAIN] a REBOOT after the give-up: the reload waited for nothing: its wait lasted one clock` | 2 of 169 |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1455,8 +1457,6 @@ path. No folded signal moved. The case starts at the REMOVE's answer, which now
 reaches the bench 10 clocks later. The bench before them gives today's digest
 when its case starts 10 clocks after the answer.
 
-To modify a case, keep its premise check: a stimulus that misses its clock
-then fails the leg rather than passing on an easier clock. The window model's
 After the seam checks, one last case cuts the power on the clock the backend
 asks for a read of the window (#1164). The three memory models drop what they
 owe while the datapath is in reset, and take nothing. So the next boot's
@@ -1466,6 +1466,8 @@ first clock and owed its beat for good: the next restore ended on its
 timeout, 4,000,008 clocks after PP_CTRL[1], with nothing restored, and 19
 checks failed.
 
+To modify a case, keep its premise check: a stimulus that misses its clock
+then fails the leg rather than passing on an easier clock. The window model's
 hooks (`nm_rslow`, `nm_whold_addr`, the write count `nm_wcount` and the
 first-byte watch `nm_watch_addr`) are how a case holds one lane, counts the
 writes or counts a record's writes begun. A failing lane write answers its
@@ -1525,12 +1527,12 @@ The leg empties both maps and saves a list across a power cycle, as the
 dynmap leg does. A watch that `step()` keeps on every clock records the
 drain, the backend's terminals, record 0x60's open bit, the processor's
 requests, grants and answers, its port's own terminals, the map writer's
-grants and dones, and the alarm. A request must stand from its rise to its
-grant, as the face's contract says, so the watches also note when each
-request falls. The first and last arms boot that window,
-hold the input record's write at its second-last byte's lane and remove one
-mapping. The writer's wait expires on its deadline clock with the lane still
-owed, and the watch of case 19's attempts runs from there.
+grants and dones, the alarm, and the reboot controller's wait. A request must
+stand from its rise to its grant, as the face's contract says, so the watches
+also note when each request falls. Every arm but the port's two boots that
+window, holds the input record's write at its second-last byte's lane and
+removes one mapping. The writer's wait expires on its deadline clock with the
+lane still owed, and the watch of case 19's attempts runs from there.
 
 - **The starved write ends.** The memory answers 100 ms after the expiry.
   More than 50 ms after that answer, and within the millisecond after, the
@@ -1563,29 +1565,43 @@ owed, and the watch of case 19's attempts runs from there.
   failure gives the record up. The record stays dirty and the alarm low up
   to that edge; then the alarm holds on every clock of the 1,000 ms the arm
   runs on, nothing is dirty, and there is no fourth attempt.
+- **A REBOOT during the starved write.** The first arm again, with a live
+  writer: a heartbeat and a REBOOT come 100 ms before the expiry. The reload
+  waits through the abandoned write, its err and the back-off to the second
+  attempt's done, then for the firmware's commit of the window. The commit
+  ends the wait, and the next boot restores the edit from the committed copy.
+- **A REBOOT after the give-up.** The memory never answers and the heartbeats
+  go on. The abandoned record stays open, so `nvm_pend` stays 1 until a
+  reset. The alarm revokes `nvm_backed` for good, a later heartbeat does not
+  bring it back, and the reload waits for nothing. The edit is lost, as the
+  alarm has said, and the REBOOT is not late.
 
-Measured on 2026-12-25: 142 checks, 0 failures, about 200 CPU seconds. In
-the first arm the err came 101,999 clocks (51 ms) after the answer, the
-record read open on every clock to the done and closed on the clock after
-it, and the processor asked for the face on 261,897 of the drain's 301,999
-clocks, every clock from its first ask, with no grant.
-In the port's two arms the err came 101,533 clocks after the answer. The
-map writer's request rose 1,001,605 clocks after the DEADLINE and fell on
-its grant: 3 clocks later when the memory answered at 100 ms, and 1,501,904
-clocks after the DEADLINE when it answered at 700 ms. In the last arm each
-relatch came 1,001,999 clocks after its failure, each request's wait
-expired 3,004,000 clocks after it, on the clock the request fell, and the
-alarm rose on the clock after the third failure and stayed up. On the first form of this leg
-a processor copy whose port deadline is 100 ms failed the name-commit check,
-with one port err, so that check reads the port's own terminals; that copy
-was a one-off control, not a row. Each of rows 109 to 120 was caught that
-day by its own check.
+Measured on 2026-12-26: 169 checks, 0 failures. In the first arm the err came
+101,999 clocks (51 ms) after the answer, the record read open on every clock
+to the done and closed on the clock after it, and the processor asked for the
+face on 261,897 of the drain's 301,999 clocks, every clock from its first
+ask, with no grant. In the port's two arms the err came 101,533 clocks after
+the answer. The map writer's request rose 1,001,605 clocks after the DEADLINE
+and fell on its grant: 3 clocks later when the memory answered at 100 ms, and
+1,501,904 clocks after the DEADLINE when it answered at 700 ms. Where the
+memory never answers, each relatch came 1,001,999 clocks after its failure,
+each request's wait expired 3,004,000 clocks after it, on the clock the
+request fell, and the alarm rose on the clock after the third failure and
+stayed up. The REBOOT during the starved write began its wait 199,280 clocks
+before the expiry. The second attempt's done came 1,002,290 clocks after the
+expiry, and the wait ended with the commit, 4,020 clocks after that done. The
+REBOOT after the give-up waited one clock.
 
-Rows 109 to 120 of `make dynmap-mutants` run on this leg. Rows 109 to 113
-plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114, 115 and
-120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to 119 in
-the datapath. Each must fail its `[DRAIN]` check with the harness's failing
-exit:
+On the first form of this leg a processor copy whose port deadline is 100 ms
+failed the name-commit check, with one port err, so that check reads the
+port's own terminals; that copy was a one-off control, not a row. Each of
+rows 109 to 122 was caught on 2026-12-26 by its own check.
+
+Rows 109 to 122 of `make dynmap-mutants` run on this leg. Rows 109 to 113 and
+122 plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114, 115 and
+120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to 119 and
+121 in the datapath. Each must fail its `[DRAIN]` check with the harness's
+failing exit:
 
 - 109: the bound removed, so the drain holds the face until reset;
 - 110: the bound running while the memory owes a beat, which ends that
@@ -1599,14 +1615,20 @@ exit:
 - 117: the wait for a grant expiring after 1,400 ms;
 - 118: the back-off lasting 900 ms;
 - 119: the map writer's request withdrawn 20 ms into its wait for the
-  grant, which the last arm and the port's 700 ms arm each refuse;
+  grant, which the arm whose memory never answers and the port's 700 ms arm each
+  refuse;
 - 120: the processor's request withdrawn in a drain after 1,023 clocks,
-  until the drain falls.
+  until the drain falls;
+- 121: the reboot controller's pending input tied low, so the reload leaves
+  before the edit is written;
+- 122: the alarm left out of what revokes `nvm_backed`, so a REBOOT after the
+  give-up waits for a record that can never close.
 
 To change the bound, change `T_WSTARVE_MS_P` in `KL_nvm_backend.sv`; the leg
 follows it. To change an arm, edit `maprec_drain_released_section`,
-`maprec_drain_port_section` or `maprec_drain_held_section` in `sim_nxn.cpp`,
-then rerun rows 109 to 120.
+`maprec_drain_port_section`, `maprec_drain_held_section`,
+`maprec_drain_reboot_section` or `maprec_drain_reboot_given_up_section` in
+`sim_nxn.cpp`, then rerun rows 109 to 122.
 
 ## The split placement's control path (`obj_split`, #665)
 

@@ -3,7 +3,8 @@
 // The drain leg's own probes, beside dynmap_probes.vlt: KL_pp_shadow's
 // drain of an abandoned command, the backend's two terminals and the
 // processor port's side of them with its request and grant, the processor port's own op terminals (a
-// DEADLINE is one of its errs), and the backend's open vector. Read only;
+// DEADLINE is one of its errs), the backend's open vector, and the reboot
+// controller's state. Read only;
 // the dynmap leg does not take this file, so its build is unchanged.
 `verilator_config
 public_flat_rd -module "KL_pp_shadow" -var "da_drain_r"
@@ -16,3 +17,4 @@ public_flat_rd -module "KL_pp_shadow" -var "pp_dev_gnt_w"
 public_flat_rd -module "KL_pp_nvm_port" -var "nvm_err_o"
 public_flat_rd -module "KL_pp_nvm_port" -var "nvm_done_o"
 public_flat_rd -module "KL_nvm_backend" -var "open_r"
+public_flat_rd -module "KL_reboot_ctrl" -var "state_r"

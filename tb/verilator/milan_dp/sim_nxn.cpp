@@ -7646,6 +7646,8 @@ class NxnDatapathHarness {
     //! clocks between two events the bench and the watch see on the same
     //! edge: the watch reads after the edge, the cases before it
     static constexpr long kEdgeSlack = 3;
+    //! KL_reboot_ctrl's S_DRAIN: it waits for the saved state to settle
+    static constexpr unsigned kRebootDrain = 1;
 
     //! what the watch sees on every clock while it is armed: the drain's
     //! level, the backend's terminals, record 0x60's open bit from the
@@ -7653,7 +7655,8 @@ class NxnDatapathHarness {
     //! asks in the drain and whether its request stood from its first ask
     //! there to its grant, its grants and what reaches it, its port's own op errs
     //! (its DEADLINE among them) and dones, and the map writer's grants and
-    //! dones, each at its clock, and the clocks the alarm rose and fell
+    //! dones, each at its clock, the clocks the alarm rose and fell, and
+    //! the reboot controller's wait for the saved state
     struct MaprecDrainWatch {
         bool armed = false;
         long drain_rose_at = -1;
@@ -7676,6 +7679,8 @@ class NxnDatapathHarness {
         long done_at = -1;
         long alarm_at = -1;
         long alarm_fell_at = -1;
+        long reboot_at = -1;        //! the first clock the reboot controller waited for the saved state
+        long reboot_left_at = -1;   //! the first clock after it that it waited no more
     };
     MaprecDrainWatch maprec_drain_watch;
 
@@ -7701,6 +7706,15 @@ class NxnDatapathHarness {
         const bool alarm = amr_alarm_out();
         if (alarm && w.alarm_at < 0) w.alarm_at = nm_cycle;
         if (!alarm && w.alarm_at >= 0 && w.alarm_fell_at < 0) w.alarm_fell_at = nm_cycle;
+        maprec_drain_watch_reboot(&w);
+    }
+
+    //! the reboot controller's wait for the saved state, one clock long when
+    //! nothing holds it
+    void maprec_drain_watch_reboot(MaprecDrainWatch* w) {
+        const bool waits = dut->rootp->milan_datapath__DOT__reboot_ctrl__DOT__state_r == kRebootDrain;
+        if (waits && w->reboot_at < 0) w->reboot_at = nm_cycle;
+        if (!waits && w->reboot_at >= 0 && w->reboot_left_at < 0) w->reboot_left_at = nm_cycle;
     }
 
     //! the processor's side of the face: its asks in the drain, the first
@@ -8124,6 +8138,135 @@ class NxnDatapathHarness {
                                       && a.relatches.size() == 2 && w.grants.size() == 1), 1);
     }
 
+    //! the firmware's words to the backend (PP_NVM_STAT's strobes) and what
+    //! it reads there
+    static constexpr uint16_t kNvmStat = 0x93C;
+    static constexpr uint32_t kNvmHeartbeat = 1u << 0;
+    static constexpr uint32_t kNvmAck = 1u << 1;
+    static constexpr uint32_t kNvmStart = 1u << 2;
+    static constexpr uint32_t kNvmArm = 1u << 3;
+    static constexpr uint32_t kNvmAttest = 1u << 4;
+    static constexpr uint32_t kNvmBacked = 1u << 6;
+    static constexpr uint32_t kNvmDirty = 1u << 8;
+    static constexpr uint32_t kNvmPend = 1u << 22;
+
+    //! a REBOOT of the entity (IEEE 1722.1-2021 7.4.43), its payload the
+    //! ENTITY descriptor's type and index. The processor raises its request
+    //! while the answer is still in the datapath's frame store, and
+    //! await_aecp clocks the design without step(), so the watch reads the
+    //! reboot controller on each of its clocks
+    long maprec_reboot_entity() {
+        const std::vector<uint8_t> f = aecp_request(0x002A, dynmap_sq++, std::vector<uint8_t>(4, 0));
+        inject(f.data(), f.size(), 40);
+        const auto watch = [this](int) { maprec_drain_watch_reboot(&maprec_drain_watch); };
+        const long status = aecp_status(await_aecp(200000, watch));
+        watch(0);
+        return status;
+    }
+
+    //! the firmware's commit of the window: arm, copy, attest, start, and
+    //! the acknowledgement that quotes the capture. Returns the copy, what
+    //! the flash slot then holds
+    std::vector<uint8_t> maprec_commit_the_window() {
+        constexpr uint16_t kNvmSel = 0x934;
+        constexpr uint16_t kNvmData = 0x938;
+        axi_write(kNvmStat, kNvmArm);
+        const std::vector<uint8_t> slot = nmem;
+        axi_write(kNvmStat, kNvmAttest);
+        axi_write(kNvmStat, kNvmStart);
+        axi_write(kNvmSel, 5);
+        axi_write(kNvmStat, kNvmAck | (axi_read(kNvmData) << 16));
+        return slot;
+    }
+
+    //! [DRAIN] 4. A REBOOT DURING THE STARVED WRITE. The first arm again,
+    //! with a live writer and no SET_NAME: a heartbeat and a REBOOT come 100 ms
+    //! before the expiry, while the record's write is held. The reload waits
+    //! through the abandoned write, its err and the back-off to the second
+    //! attempt's done, then for the firmware's commit of the window, and no
+    //! longer: the slot it reloads from holds the edit
+    void maprec_drain_reboot_section(const MaprecCtx& x) {
+        const std::string p = "[DRAIN] a REBOOT during the starved write: ";
+        const MapSet in_left = maprec_without(x.in_saved, maprec_aim_mapping());
+        long status = -1;
+        const MaprecDrainRun d = maprec_drain_hold(x, "a REBOOT during the starved write", 100, [&] {
+            axi_write(kNvmStat, kNvmHeartbeat);
+            status = maprec_reboot_entity();
+        }, 100);
+        maprec_writes_to_quiet(4000);
+        for (long c = 0; c < 2 * kMapMs; c++) step();
+        const MaprecDrainWatch at_done = maprec_drain_watch;
+        const uint32_t stat = axi_read(kNvmStat);
+        const long commit_at = nm_cycle;
+        const std::vector<uint8_t> slot = maprec_commit_the_window();
+        for (long c = 0; c < kEdgeSlack; c++) step();
+        const long committed_at = nm_cycle;
+        const MaprecDrainWatch w = maprec_drain_watch;
+        maprec_drain_watch.armed = false;
+        maprec_attempts.armed = false;
+        printf("  [i]    %sthe reload began to wait %s after the expiry; the second attempt's done came %s after "
+               "it, the commit %s; the wait ended %s after the done\n", p.c_str(),
+               maprec_after(w.reboot_at, d.expired_at).c_str(), maprec_after(w.done_at, d.expired_at).c_str(),
+               maprec_after(commit_at, d.expired_at).c_str(), maprec_after(w.reboot_left_at, w.done_at).c_str());
+        ck((p + "the REBOOT SUCCESS, and the reload waiting before the writer's wait expired on its deadline "
+            "clock (premise)").c_str(),
+           static_cast<unsigned long>(status == 0 && d.expired_at >= 0 && d.expired_at == d.dl.d
+                                      && w.reboot_at >= 0 && w.reboot_at < d.expired_at), 1);
+        ck((p + "the backend ended the write and the second attempt wrote the record (premise)").c_str(),
+           static_cast<unsigned long>(w.be_errs.size() == 1 && w.dones == 1 && w.done_at > w.be_errs[0]
+                                      && w.alarm_at < 0), 1);
+        ck((p + "the reload waited on every clock to the second attempt's done, and after it with the record "
+            "written but not committed").c_str(),
+           static_cast<unsigned long>(at_done.done_at >= 0 && at_done.reboot_at >= 0 && at_done.reboot_left_at < 0
+                                      && (stat & (kNvmBacked | kNvmDirty | kNvmPend)) == (kNvmBacked | kNvmDirty)), 1);
+        ck((p + "the firmware's commit ended the wait").c_str(),
+           static_cast<unsigned long>(w.reboot_left_at > commit_at && w.reboot_left_at <= committed_at), 1);
+        nmem = slot;
+        maprec_power_cycle("a REBOOT during the starved write, the next boot", false);
+        maprec_grade_both("a REBOOT during the starved write, the next boot", in_left, x.out_saved);
+    }
+
+    //! [DRAIN] 5. A REBOOT AFTER THE GIVE-UP. The memory never answers, as in
+    //! arm 3, under a writer whose heartbeats go on. The record is
+    //! open for good, so nvm_pend stays 1 and nothing can clear it before a
+    //! reset. The alarm of the give-up revokes nvm_backed for as long as it
+    //! stands, whatever heartbeat follows, and the reload then waits for
+    //! nothing: the edit is lost, and a wait could not have saved it
+    void maprec_drain_reboot_given_up_section(const MaprecCtx& x) {
+        const std::string p = "[DRAIN] a REBOOT after the give-up: ";
+        const auto beat = [this] { axi_write(kNvmStat, kNvmHeartbeat); };
+        const MaprecDrainRun d = maprec_drain_hold(x, "a REBOOT after the give-up", -1, beat, 100);
+        const MaprecDrainWatch& live = maprec_drain_watch;
+        const uint32_t before = axi_read(kNvmStat);
+        for (int beats = 0; beats < 10 && live.alarm_at < 0; beats++) {
+            beat();
+            maprec_clock_until([&] { return live.alarm_at >= 0; }, 500 * kMapMs);
+        }
+        beat();
+        const uint32_t after = axi_read(kNvmStat);
+        const long status = maprec_reboot_entity();
+        maprec_clock_until([&] { return live.reboot_left_at >= 0; }, 100 * kMapMs);
+        maprec_drain_watch.armed = false;
+        maprec_attempts.armed = false;
+        const MaprecDrainWatch w = maprec_drain_watch;
+        nm_wwait = 0;
+        maprec_clock_until([this] { return !nm_wpend; }, 4 * kMapMs);
+        nm_watch_addr = 0xFFFFFFFFu;
+        printf("  [i]    %sREBOOT status %ld; the alarm rose %s after the expiry; the reload began to wait %s after "
+               "the alarm and ended its wait %s after that\n", p.c_str(), status,
+               maprec_after(w.alarm_at, d.expired_at).c_str(),
+               maprec_after(w.reboot_at, w.alarm_at).c_str(), maprec_after(w.reboot_left_at, w.reboot_at).c_str());
+        ck((p + "the writer live and the record pending before the give-up (premise)").c_str(),
+           static_cast<unsigned long>(d.expired_at >= 0
+                                      && (before & (kNvmBacked | kNvmPend)) == (kNvmBacked | kNvmPend)), 1);
+        ck((p + "the REBOOT SUCCESS, asked once the alarm stood (premise)").c_str(),
+           static_cast<unsigned long>(status == 0 && w.alarm_at >= 0 && w.reboot_at > w.alarm_at), 1);
+        ck((p + "the record stays pending, and a heartbeat after the alarm does not make the writer live "
+            "again").c_str(), static_cast<unsigned long>(after & (kNvmBacked | kNvmPend)), kNvmPend);
+        ck((p + "the reload waited for nothing: its wait lasted one clock").c_str(),
+           static_cast<unsigned long>(w.reboot_left_at < 0 ? 0 : w.reboot_left_at - w.reboot_at), 1);
+    }
+
     //! the saved lists are ADDed onto an empty map, as the dynmap leg's
     //! empty section leaves it: an ADD onto the power-on identity map
     //! answers BAD_ARGUMENTS. Its records are written before the saved
@@ -8149,6 +8292,8 @@ class NxnDatapathHarness {
         maprec_drain_port_section(x, 100);
         maprec_drain_port_section(x, 700);
         maprec_drain_held_section(x);
+        maprec_drain_reboot_section(x);
+        maprec_drain_reboot_given_up_section(x);
     }
     #endif
     #endif
