@@ -50,22 +50,22 @@ _Static_assert(SRP_POOL_MEDIUM_BLOCKS + SRP_POOL_LARGE_BLOCKS <= 255u, "kept_cou
 #define SRP_LEAVEALL_LONGEST_CS (SRP_LEAVEALL_CS + SRP_LEAVEALL_CS / 2u)
 // A withdrawn Talker's hold-off, in centiseconds, before its StreamID declares another FirstValue (#895). MSRP does not
 // support a changed FirstValue on a StreamID: at least two LeaveAllTime periods pass between the Leave and the new
-// declaration (IEEE 802.1Q-2018 35.2.2.8). The new declaration reaches the wire within two nominal longest periods,
-// 30 s, of the Leave's request, where the count starts (#951); two at Milan's tolerance edge reach 31 s. The count's
-// end leaves at most a JoinTime and THE TRANSMIT's MRPDU by every source before the declaration is on the wire (hold,
-// CTRL_LOOP_TX_MS, the built design's, held at or over its tx row at every shape by flip_grade.py --check:
-// rows_tiers.tx_statements, and tx_held at 8x8/1if), so both are counted inside the two periods: the declaration
-// comes no sooner than two longest periods less both terms and no later than 30 s (#956, the owner's decision of
-// 2026-11-21).
+// declaration (IEEE 802.1Q-2018 35.2.2.8). The new declaration is committed within two nominal longest periods,
+// 30 s, of the Leave's request, where the count starts (#951); two at Milan's tolerance edge reach 31 s. Its frame's
+// last octet is on the line up to CTRL_LOOP_T_EGRESS_MS later. The count's end leaves at most a JoinTime and THE
+// TRANSMIT's MRPDU by every source before the declaration is committed (hold, CTRL_LOOP_TX_MS, the built design's,
+// held at or over its tx row at every shape by flip_grade.py --check: rows_tiers.tx_statements, and tx_held at
+// 8x8/1if), so both are counted inside the two periods: the declaration comes no sooner than two longest periods less
+// both terms and no later than 30 s (#956, the owner's decision of 2026-11-21).
 #define SRP_REDECLARE_CS (2u * SRP_LEAVEALL_LONGEST_CS - SRP_JOIN_CS - (CTRL_LOOP_TX_MS + 9u) / 10u)
-// The spread both ends of the count leave on the wire: a JoinTime and THE TRANSMIT's MRPDU. The gap from the Leave on the
-// wire to the new declaration on the wire is the hold-off within it either way, so at every shape it stays at or over
-// 802.1Q's two LeaveAllTime periods, 20 s, and at or under two longest periods, 30 s (#951). The upper bound holds
+// The spread both ends of the count leave: a JoinTime and THE TRANSMIT's MRPDU. The gap from the Leave's commit to the
+// new declaration's is the hold-off within it either way, so at every shape it stays at or over 802.1Q's two
+// LeaveAllTime periods, 20 s, and at or under two longest periods, 30 s (#951). The upper bound holds
 // with equality today and guards the hold-off expression against edits.
 #define SRP_REDECLARE_SPREAD_CS (SRP_JOIN_CS + (CTRL_LOOP_TX_MS + 9u) / 10u)
 _Static_assert(SRP_REDECLARE_CS >= 2u * SRP_LEAVEALL_CS + SRP_REDECLARE_SPREAD_CS &&
                    SRP_REDECLARE_CS + SRP_REDECLARE_SPREAD_CS <= 2u * SRP_LEAVEALL_LONGEST_CS,
-               "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)");
+               "the Leave-to-declaration gap, commit to commit, stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)");
 // Each source's count (srp_mbx.h, held_cs) holds the whole hold-off.
 _Static_assert(SRP_REDECLARE_CS < 1ul << 8u * sizeof ((struct srp_mbx *)0)->held_cs[0], "held_cs holds the hold-off");
 // A participant's slot: MSRP then MVRP of each interface.

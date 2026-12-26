@@ -222,7 +222,7 @@ def hold_off_defects(kind: Callable[..., T]) -> tuple[T, ...]:
     def refused(name: str, new: str) -> T:
         """Grade an out-of-bounds hold-off by its own compile-time diagnostic."""
         return d(name, "Build.refused", REDECLARE, new,
-                 "the Leave-to-declaration gap on the wire stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)")
+                 "the Leave-to-declaration gap, commit to commit, stays within 20 s (802.1Q 35.2.2.8) and 30 s (#951)")
 
     return (
         d("talker-hold-off-skipped", CHANGED, "                m->held_cs[n] = SRP_REDECLARE_CS;\n",

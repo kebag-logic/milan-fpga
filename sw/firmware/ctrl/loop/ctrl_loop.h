@@ -543,7 +543,7 @@ extern "C" {
 // opportunities" in any 1.5 x JoinTime (10.7.11). So one interval between a
 // participant's MRPDUs on the wire may be under 180 ms; three in 270 ms may
 // not. At 19 cs (#894's contingent ruling of 2026-11-13, item 3) THE
-// TRANSMIT's bound left T_egress 1 ms, which held at 1 Gb/s only (#1121). #908
+// TRANSMIT's bound left T_egress 1 ms, which holds at neither rate (#1121). #908
 // stays open until 20 cs holds again.
 #define CTRL_LOOP_JOIN_CS 18u
 // The fabric's allowances in ms (FR_NFR.md 3.4.1, the numeric response

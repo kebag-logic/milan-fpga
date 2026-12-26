@@ -269,10 +269,11 @@ Leave is sent. MSRP does not support a changed FirstValue on a StreamID (IEEE
 declares at once, while a changed destination waits `SRP_REDECLARE_CS` after
 the Leave's request: two nominal longest LeaveAll periods less a JoinTime and
 THE TRANSMIT's MRPDU by every source, `CTRL_LOOP_TX_MS`, the most the count's
-end leaves before the declaration is on the wire. Both terms are counted inside
+end leaves before the declaration is committed. Both terms are counted inside
 the two periods (#956, the owner's decision of 2026-11-21), so the declaration
-is made two longest periods less both terms after the request and reaches the
-wire no later than 30 s after it. That is 2,978 cs at 1x1/1if (35 ms), 2,974 at
+is made two longest periods less both terms after the request and committed no
+later than 30 s after it; its frame's last octet is on the line up to
+`T_egress` later. That is 2,978 cs at 1x1/1if (35 ms), 2,974 at
 8x8/1if (80 ms) and 2,971 at two interfaces (105 ms), each figure stated for its
 shape (THE SHAPES, `ctrl_loop.h`) and held to its row by `flip_grade.py --check`
 (`rows_tiers.tx_statements`, and at 8x8/1if `tx_held`, apart from that point's
@@ -285,7 +286,7 @@ nominal periods span 20 to 30 s. The hold-off spans the nominal longest two,
 1.5 times the LeaveAllTime the participants are configured with
 (`SRP_LEAVEALL_CS`, 1000 cs, Table 10-7 and Milan v1.2 Table 4.3) each, 3,000 cs
 ([#665's ruling of 2026-11-19](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-7007273447),
-item 2; #951), from the request to the wire. #951 added both terms past the two
+item 2; #951), from the request to the commit. #951 added both terms past the two
 periods, 3,023 cs at 1x1/1if, so its declaration reached the wire about 30.26 s
 after the Leave at 8x8/1if on the flip bench (#956). Milan v1.2 Table 4.3 also
 tolerates a leavealltimer up to 15.5 s. The hold-off does not cover that

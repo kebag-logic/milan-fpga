@@ -180,10 +180,10 @@ record in flight is never cut: SRP waits for its last byte. The scan runs
 from channel 0, so the channel index, never the channel served last, breaks
 an equal SEQ. An ATDECC or MAAP record therefore also waits for the SRP
 records committed while it waits. How many is bounded by MRP's timers, which
-commit them, not by the SRP ring's depth. The 1 ms egress allowance assumes
-one backlog and counts neither these records, nor the control lane's gasket
-gap, nor its wait on the trunk; #1121 derives the bound per rate
-([FR_NFR.md 3.4.1](../reference/FR_NFR.md)).
+commit them, not by the SRP ring's depth. `T_egress` counts these records,
+the control lane's gasket gap and its wait on the trunk, in one figure for an
+SRP record and one for any other channel's (#1121;
+[FR_NFR.md 3.4.1](../reference/FR_NFR.md)).
 The driver stamps SEQ; the count
 belongs to one run of the firmware, since the transmit rings are not
 readable and a restart cannot resume it.
@@ -1348,7 +1348,7 @@ them:
   as the processor does (`KL_srp_talker_fsm.sv`, the record capture). A Leave
   lwSRP refuses (its participant holding an MRPDU the ring refused) keeps the
   bit set and the withdrawal owed until lwSRP takes it. A
-  changed destination reaches the wire within two nominal longest LeaveAll
+  changed destination is committed within two nominal longest LeaveAll
   periods, 1.5 LeaveAllTime each, of the Leave's request, its JoinTime and THE
   TRANSMIT's terms counted inside them (IEEE 802.1Q-2018 35.2.2.8, 10.7.4.3;
   #951, #956); Milan v1.2 Table 4.3's further tolerance, a leavealltimer up to

@@ -516,6 +516,16 @@ jobs:
           python3 sw/mailbox/gen_mailbox.py --check --crosscheck
           python3 sw/mailbox/gen_mailbox.py --selftest
 
+      # Transmit bound gate (#1121): ctrl_loop.h's T_egress figures, an SRP
+      # record's and any other channel's at each rate, are the bound derived from
+      # the datapath's, the mailbox's and the firmware's own constants.
+      # --selftest leaves out one term at a time and requires each to be refused.
+      # Reads files only, two submodules' among them: the generated job fetches
+      # them in the step before.
+      - name: Transmit bound gate
+        run: |
+          python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
