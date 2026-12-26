@@ -1432,9 +1432,14 @@ or grant after it, so an attempt that requests early fails even when its
 first byte is late.
 
 The clock-by-clock case prints a digest of what it folds, on every clock:
-`0x75a56ce8bbcf29b5 over 450000 clocks`, on the dynmap leg built with
+`0x46ec8358fe735685 over 450000 clocks`, on the dynmap leg built with
 Verilator 5.050. The change that moves the engine must reproduce it. If it
 cannot, it must say which folded signal moved and why.
+
+The digest was `0x75a56ce8bbcf29b5` until #1135 and #1137 changed the transmit
+path. No folded signal moved. The case starts at the REMOVE's answer, which now
+reaches the bench 10 clocks later. The bench before them gives today's digest
+when its case starts 10 clocks after the answer.
 
 To modify a case, keep its premise check: a stimulus that misses its clock
 then fails the leg rather than passing on an easier clock. The window model's
