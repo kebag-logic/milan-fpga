@@ -245,6 +245,9 @@ Build one image set per board.
        sw/litex/build.sh ax7101
    ```
 
+   After a change of `mac_address`, build the control firmware again: it holds
+   the address, and `build.sh` refuses the old one.
+
    The build prints its directory under `~/litex-milan/work/`.
 
    Build the XC7A200T variant with `sw/litex/build.sh ax7a200t`.
