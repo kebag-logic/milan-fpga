@@ -136,6 +136,9 @@ main() {
   check_shape
   entity_defs
   build_base
+  # A split launch reads a platform image; without it all three seeds would stop
+  # in their background logs (#1178). Asked before the old results are removed.
+  python3 "$R/sw/litex/platform_image.py" check $BASE || exit 2  # shellcheck disable=SC2086
   cd "$W"
   rm -rf build_${BOARD}_{asl,eto,eppo}_${TAG}
   launch asl AltSpreadLogic_high;  sleep 90
