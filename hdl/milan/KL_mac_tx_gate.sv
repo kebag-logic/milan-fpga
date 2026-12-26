@@ -60,10 +60,10 @@
 
                 A FRAME LOST WITHOUT A RESET (the MAC's loopback diverts it).
                 The gate cannot tell whose end it sees. After a lower frame
-                is lost, the next frame end of any class opens it, and each
-                lost frame leaves the count one high: every later lower frame
-                holds the gate that many ends beyond its own, until a
-                guard-on reset.
+                is lost, the next frame end, of any class, that finds zero
+                counted ahead opens it, and each lost frame leaves the count
+                one high: every later lower frame holds the gate that many
+                ends beyond its own, until a guard-on reset.
 
                 ITS TIMER NEVER OPENS IT. A lower frame normally leaves in
                 less than TO_CYC_P clocks: all the line time the MAC can owe

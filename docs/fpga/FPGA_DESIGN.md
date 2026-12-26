@@ -182,10 +182,10 @@ quarantine below); its locked bit (bit 6) reads 1 while the gate stays closed
 after either. The timer never opens the gate, and class A is never gated: only
 gPTP and control wait. A frame is lost without a reset when the MAC's loopback
 (`milan_mac_loopback`) diverts it. The gate cannot tell whose end it sees.
-After a lower frame is lost, the next frame end of any class opens it, and
-each lost frame leaves the count one high: every later lower frame holds the
-gate that many ends beyond its own, until a guard-on reset (LINK_CTRL[1] with
-LINK_CTRL[2] = 0). On the
+After a lower frame is lost, the next frame end, of any class, that finds
+zero counted ahead opens it, and each lost frame leaves the count one high:
+every later lower frame holds the gate that many ends beyond its own, until a
+guard-on reset (LINK_CTRL[1] with LINK_CTRL[2] = 0). On the
 Arty's MII MAC the timeout, 10.94 ms, is past the 2^18 windows of `gptp_ctl`
 and `ctl_tx` (5.24 ms): when a lower frame waits refused at one of those merges
 for a whole window, its stall bit sets before lane 6's abort and together they
