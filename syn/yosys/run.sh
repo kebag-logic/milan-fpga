@@ -602,6 +602,8 @@ run_tops() {
   # Named, because a wall-clock figure quoted from this output is only
   # reproducible if the allocator that produced it is on the record (#286).
   echo "   yosys allocator: ${MALLOC_LIB:-system}"
+  # ~/.local/bin comes first in PATH, so a local run may not use the release CI pins.
+  echo "   sv2v: $(sv2v --version) ($(command -v sv2v))"
   pass=0
   fail=0
   for name in "${selected_names[@]}"; do

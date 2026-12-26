@@ -10,6 +10,8 @@ import shlex
 import subprocess
 import tempfile
 
+import first_read
+
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / 'syn/yosys'
 
@@ -105,6 +107,7 @@ def main() -> None:
     """Temporary source fixtures never touch repository RTL or generated files."""
     with tempfile.TemporaryDirectory(prefix='elaboration-guards-') as directory:
         count = controls(Path(directory))
+    require(first_read.main() == 0, 'a module without defaults is refused before any instance sizes it')
     print(f'elaboration guard self-test: {count} controls passed')
 
 
