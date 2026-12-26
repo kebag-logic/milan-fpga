@@ -2917,15 +2917,11 @@ accept phase. At head `471892a9`, both round-2 reviews measured 103 checks
 and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
 [R367-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861301512)).
 
-**A command the full receive FIFO drops is offered again.** The processor's
-receive tap stores every 0x22F0 frame, the peer's AAF PDUs too. It reads its
-FIFO one octet a cycle, so a 230-octet PDU costs it 259 cycles. At 2 MHz one
-arrives every 250 cycles: the FIFO stays full and drops a whole frame about
-every 5250 cycles. At 50 MHz a PDU arrives every 6250 cycles.
-An AECP command is dropped or not by its phase against that pattern.
-The harness reads the FIFO's own drop report and offers that command again.
-A command the processor took and did not answer is not offered again, so its checks fail.
-The run prints how many commands it offered again.
+**The peer's streams are tagged.** Its AAF and CRF PDUs carry a VLAN tag, PCP 3
+and VID 2, as class A streams do on the wire. The processor's receive tap keeps
+the untagged 0x22F0 frames alone, so its FIFO holds the AECP commands and no
+stream PDU. Each command is sent once, and one that is not answered fails its
+checks (#1163).
 
 **It runs in the default sweep, with its negative controls, in its own suite.**
 `run` here no longer runs it: the #621 phase made it this suite's costliest leg.

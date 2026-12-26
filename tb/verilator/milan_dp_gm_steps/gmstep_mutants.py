@@ -269,10 +269,8 @@ CONTROLS = [
             "                         (gm_recentre_q_r != " + THIS_CLOCK + ");",
             "boot grandmaster: the detector pulsed once, at this station's own identity -> GM A",
             False, stays_clean=("baseline: the talker streams",)),
-    # The harness offers a command again only when the receive FIFO reports
-    # dropping it (sim_gmstep.cpp). A command the processor took, whose answer
-    # is lost, must still fail: the source changes and nothing answers. The
-    # processor's frames stop once the talker's gate opens: before that the
+    # A command the processor took, whose answer is lost, must fail: the source
+    # changes and nothing answers. The processor's frames stop once the talker's gate opens: before that the
     # peer answers a Pdelay_Req when the next frame leaves, often the
     # processor's, so without any the leg would not acquire.
     Control("the processor's answers never reach the wire", "datapath",

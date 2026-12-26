@@ -66,15 +66,10 @@
 // rate, no pause beyond four of its intervals, counting the silence from its
 // last PDU to the end of the graded window.
 //
-// AECP and a full receive FIFO: the processor's receive tap (KL_pp_shadow)
-// stores every 0x22F0 frame, the peer's AAF PDUs too, and reads its FIFO one
-// octet a cycle. A 230-octet PDU costs it 259 cycles and in this compressed
-// model one arrives every 250, so the FIFO stays full and drops a whole frame
-// about every 5250 cycles; at 50 MHz a PDU arrives every 6250 cycles. A
-// command is lost there or not by its phase against that pattern, so the
-// harness offers a command again when the FIFO reports dropping that command,
-// and only then. A command the processor took and did not answer stays
-// unanswered, and its checks fail.
+// The peer's AAF and CRF PDUs carry a VLAN tag, as class A streams do on the
+// wire. The processor's receive tap (KL_pp_shadow) keeps the untagged 0x22F0
+// frames alone, so its FIFO holds the AECP commands and no stream PDU. Each
+// command is sent once; one that is not answered fails its checks.
 //
 // Issue #621: after the GM change a further phase steps the grandmaster by
 // +10 ms and -10 ms under CRF and then INTERNAL selection, and grades
@@ -216,11 +211,15 @@ Frame follow_up(uint16_t seq, uint64_t origin) {
     return f;
 }
 
+//! a class A stream's VLAN tag: PCP 3, DEI 0 and VID 2, the entity's
+constexpr uint16_t kStreamTci = 0x6002;
+
 //! the peer talker's eight-channel PDU; the listener grades none of the
 //! samples here, only the accept instant
 Frame aaf_pdu(uint8_t seq, uint64_t gm_ns) {
     Frame f;
-    f.u48(0x91E0F0002A02ULL); f.u48(0x020000000002ULL); f.u16(0x22F0);
+    f.u48(0x91E0F0002A02ULL); f.u48(0x020000000002ULL);
+    f.u16(0x8100); f.u16(kStreamTci); f.u16(0x22F0);
     f.u8(0x02); f.u8(0x81); f.u8(seq); f.u8(0);
     f.u64(0x0200000000020000ULL);
     f.u32(static_cast<uint32_t>(gm_ns + kPresentationNs));
@@ -234,7 +233,8 @@ Frame aaf_pdu(uint8_t seq, uint64_t gm_ns) {
 
 Frame crf_pdu(uint8_t seq, uint64_t gm_ns, bool mr) {
     Frame f;
-    f.u48(0x91E0F0002A03ULL); f.u48(0x020000000002ULL); f.u16(0x22F0);
+    f.u48(0x91E0F0002A03ULL); f.u48(0x020000000002ULL);
+    f.u16(0x8100); f.u16(kStreamTci); f.u16(0x22F0);
     f.u8(0x04); f.u8(mr ? 0x88 : 0x80); f.u8(seq); f.u8(0x01);
     f.u64(0x0200000000020001ULL);
     f.u32(0x0000BB80); f.u16(8); f.u16(96);
@@ -403,9 +403,6 @@ class GmStepHarness {
     Outgoing rx_what_;
     size_t rx_off_ = 0;
     bool rx_busy_ = false;
-    Kind tap_last_ = Kind::Aaf;                //! the last 0x22F0 frame that went in
-    bool aecp_dropped_ = false;                //! the full receive FIFO dropped the command
-    unsigned aecp_offered_again_ = 0;
 
     // what the DUT sent
     std::vector<uint8_t> tx_cur_;
@@ -595,10 +592,6 @@ void GmStepHarness::observe() {
         trace_.step_pulse_cyc = cyc_;
     }
     if (root->milan_datapath__DOT__avtprx_accept_p) accepts_.push_back(cyc_);
-    //! the pulse follows the dropped frame's last beat before another 0x22F0
-    //! frame can end, so it names the last one that went in
-    if (root->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__drop_evt_w)
-        aecp_dropped_ = tap_last_ == Kind::Aecp;
     //! the render stage's read is its pairs' beats back to back, lane 0 on
     //! the first; its pulse says interface 0 was handed an event with a
     //! sample
@@ -786,10 +779,7 @@ void GmStepHarness::rx_accepted() {
             : gm_ns(cyc_) - static_cast<uint64_t>(kLinkNs);
         control_.push_back({Kind::FollowUp, rx_what_.seq, origin, {}, 0, cyc_ + 200});
     }
-    if (rx_off_ < rx_.size()) return;
-    rx_busy_ = false;
-    if (rx_what_.kind == Kind::Aaf || rx_what_.kind == Kind::Crf || rx_what_.kind == Kind::Aecp)
-        tap_last_ = rx_what_.kind;
+    if (rx_off_ >= rx_.size()) rx_busy_ = false;
 }
 
 void GmStepHarness::tx_edge() {
@@ -854,21 +844,13 @@ uint32_t GmStepHarness::read(uint16_t addr) {
     throw std::runtime_error("AXI read response timeout");
 }
 
-//! One command and its answer. Only the FIFO's own report that it dropped
-//! this command sends it again (the header says why).
+//! One command, sent once, and its answer.
 std::vector<uint8_t> GmStepHarness::aecp_transaction(uint16_t command, uint16_t seq,
                                                      const std::vector<uint8_t>& payload) {
     const size_t first = tx_frames_.size();
-    const Outgoing offer{Kind::Aecp, seq, 0, payload, command, cyc_};
-    aecp_dropped_ = false;
-    control_.push_back(offer);
+    control_.push_back({Kind::Aecp, seq, 0, payload, command, cyc_});
     for (uint64_t n = 0; n < 400000; ++n) {
         tick();
-        if (aecp_dropped_) {
-            aecp_dropped_ = false;
-            ++aecp_offered_again_;
-            control_.push_back(offer);
-        }
         for (size_t i = first; i < tx_frames_.size(); ++i) {
             const auto& f = tx_frames_[i];
             if (f.size() > 37 && be(f, 12, 2) == 0x22F0 && f[14] == 0xFB
@@ -1463,8 +1445,6 @@ int GmStepHarness::run() {
         check_.fail(e.what());
         printf("NOT RUN: the remaining phases after a bounded transport failure\n");
     }
-    printf("gmstep: %u AECP commands offered again after the full receive FIFO dropped them\n",
-           aecp_offered_again_);
     printf("simulated_cycles=%llu\n", static_cast<unsigned long long>(cyc_));
     return check_.report();
 }
