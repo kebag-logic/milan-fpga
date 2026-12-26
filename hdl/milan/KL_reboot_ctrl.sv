@@ -5,13 +5,15 @@
 // processor's held reboot_req_i into a configuration reload from flash, the
 // configuration a power-on runs (IEEE 1722.1-2021 7.4.43).
 //
-// Four phases, one millisecond counter:
+// Four phases, one millisecond counter. A deadline ends its phase on the tick
+// past it, so never before the deadline and at most one tick after it:
 //   DRAIN   the saved state settles: no live writer, or nothing accepted is
-//           outside a slot; at most T_DRAIN_MS_P.
+//           outside a slot; at most T_DRAIN_MS_P + 1 tick.
 //   EGRESS  the frames already given to the MAC reach the PHY, and the path
-//           stays quiet for a whole millisecond; at most T_EGRESS_MS_C.
+//           stays quiet for a whole millisecond; at most T_EGRESS_MS_C +
+//           1 tick, quiet or not.
 //   HOLD    phy_hold_o rises and stays up; T_HOLD_MS_P, at least the media's
-//           worst-case sector erase.
+//           worst-case sector erase, and at most 1 tick more.
 //   IPROG   eight words on the ICAPE2 X32 port, one per clock, the bits of
 //           every byte reversed; again after every further T_HOLD_MS_P.
 // The egress account runs from reset: the port's last beat counts a frame in,

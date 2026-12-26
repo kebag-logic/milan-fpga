@@ -41,9 +41,10 @@ boundaries and are never returned.
 
 import re
 
-_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
-_LINE_COMMENT = re.compile(r"//(?!!)[^\n]*")      # ordinary comments; `//!` kept
-_MODULE = re.compile(r"^\s*module\s+([A-Za-z_]\w*)", re.M)
+#: A comment or a string, whichever starts first: `// hdl/*.sv` opens no block comment, "//" no line comment.
+_NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
+#: `module` is a reserved word, so each one in code starts a header; group 1 is empty where no plain name follows.
+_MODULE = re.compile(r"\bmodule\b(?:\s+(?:automatic|static)\b)?(?:\s+([A-Za-z_]\w*))?")
 _DIRECTION = re.compile(r"\b(input|output|inout)\b")
 _PARAM_KW = re.compile(r"\b(?:parameter|localparam)\b")
 _TYPE_WORDS = {"wire", "logic", "reg", "var", "bit", "int", "integer", "byte",
@@ -58,15 +59,17 @@ def _blank_keep_newlines(m):
     return "".join(c if c == "\n" else " " for c in m.group(0))
 
 
-def module_headers(text: str) -> list[tuple[str, str, int]]:
-    """[(module_name, header_text, first_line_no)] for each module in `text`.
+def code_only(text: str, keep_docs: bool = False) -> str:
+    """`text` with its comments and strings blanked, every offset and line kept; `keep_docs` keeps `//!`."""
+    return _NOT_CODE.sub(lambda m: m.group(0) if keep_docs and m.group(0).startswith("//!")
+                         else _blank_keep_newlines(m), text)
 
-    The header runs from `module` to the `;` that ends the port list, with
-    block and ordinary line comments blanked and `//!` comments kept."""
-    code = _BLOCK_COMMENT.sub(_blank_keep_newlines, text)
-    code = _LINE_COMMENT.sub(_blank_keep_newlines, code)
+
+def _scan_headers(text: str) -> list[tuple[str, str, int]]:
+    """Every `module` keyword in code, as `module_headers` returns it; the name is "" where none can be read."""
+    code = code_only(text, keep_docs=True)
     out = []
-    for m in _MODULE.finditer(code):
+    for m in _MODULE.finditer(code_only(text)):
         i, depth, seen_paren = m.end(), 0, False
         while i < len(code):
             ch = code[i]
@@ -86,8 +89,36 @@ def module_headers(text: str) -> list[tuple[str, str, int]]:
                 i = len(code) if j < 0 else j
                 continue
             i += 1
-        out.append((m.group(1), code[m.start():i], code[:m.start()].count("\n") + 1))
+        out.append((m.group(1) or "", code[m.start():i], code[:m.start()].count("\n") + 1))
     return out
+
+
+def module_headers(text: str) -> list[tuple[str, str, int]]:
+    """[(module_name, header_text, line of its `module` keyword)] for each module in `text`.
+
+    The header runs from `module` to the `;` that ends the port list, with strings, block comments and
+    ordinary line comments blanked and `//!` comments kept. An attribute before the keyword, a lifetime
+    after it and a name on a later line are all read."""
+    return [header for header in _scan_headers(text) if header[0]]
+
+
+def _port_list(header: str) -> str:
+    """The text inside the last parentheses of a header, which hold its ports."""
+    code = code_only(header).rstrip()
+    depth = 0
+    for i in range(len(code) - 1, -1, -1) if code.endswith(")") else ():
+        depth += (code[i] == ")") - (code[i] == "(")
+        if depth == 0:
+            return code[i + 1:-1]
+    return ""
+
+
+def unreadable_headers(text: str) -> list[int]:
+    """The line of each `module` whose name or ports cannot be read: an escaped or macro name, or ports
+    that are only named in the header and declared in the body."""
+    return [line for name, header, line in _scan_headers(text)
+            if not name or (_port_list(header).strip()
+                            and not any(kind != "param" for kind, _ in _split_decls(header)[1]))]
 
 
 _IFACE_PORT = re.compile(r"^[ \t]*([A-Za-z_]\w*\.[A-Za-z_]\w*)[ \t]+[A-Za-z_]\w*", re.M)
