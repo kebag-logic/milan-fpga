@@ -97,7 +97,7 @@ module KL_chan_map_capture #(
   input  wire [3:0]   lb_tuser_i  = 4'd0, //! the received stream
   //! per stream: channels in its frames, 4 bits each; 0 means 2
   input  wire [N_LB_STREAMS_P*4-1:0] lb_wire_chans_i = '0,
-  //! per stream, pulse: it was bound or unbound. Its queues are emptied, so that no old sample is sent
+  //! per stream, pulse: it was bound or unbound. Its queues are emptied, so that no old samples are sent
   input  wire [N_LB_STREAMS_P-1:0] lb_flush_i = '0,
   //! per stream, pulse: bring its queues back to the middle at the next PDU (#645)
   input  wire [N_LB_STREAMS_P-1:0] lb_recentre_i = '0,

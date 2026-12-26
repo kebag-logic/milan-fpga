@@ -60,8 +60,8 @@ module KL_aaf_packetizer #(
   //! --- the pairs of samples ------------------------------------------------
   input  wire         pair_valid_i,      //! one-cycle pulse per pair
   input  wire [4:0]   pair_slot_i,       //! its pair slot, which names the talker and the channels
-  input  wire [23:0]  pair_l_i,
-  input  wire [23:0]  pair_r_i,
+  input  wire [23:0]  pair_l_i,          //! left sample, the even channel
+  input  wire [23:0]  pair_r_i,          //! right sample, the odd channel
 
   //! --- per talker: it may send ----------------------------------------------
   input  wire [N_TALKERS_P-1:0] stream_en_i,
@@ -83,8 +83,8 @@ module KL_aaf_packetizer #(
   //! tu: the time may not be gPTP time (IEEE 1722-2016 4.4.4.7, Milan v1.2 4.3.5.2). Taken when the
   //! frame starts and kept to its end
   input  wire         ts_uncertain_i,
-  //! per talker, mr: a level that toggles at a media clock restart (IEEE 1722-2016 4.4.4.3). Its
-  //! source, KL_media_clock_restart, holds each level for 8 PDUs. Taken when the frame starts
+  //! per talker, mr: a level that toggles at a media clock restart (IEEE 1722-2016 4.4.4.3).
+  //! KL_media_clock_restart holds each level for 8 PDUs. The header bytes take it as the frame starts
   input  wire [N_TALKERS_P-1:0] mr_i,
 
   //! --- software's window on the RAM -------------------------------------------

@@ -56,7 +56,7 @@ module KL_avtp_rx_monitor_ctx #(
   input  wire         ts_uncertain_i,    //! tu bit
   input  wire         ts_valid_i,        //! tv bit: avtp_ts_i has a meaning
   input  wire         media_restart_i,   //! mr bit, a level (IEEE 1722-2016 4.4.4.3); a toggle counts
-  input  wire [31:0]  avtp_ts_i,         //! presentation time, gPTP ns
+  input  wire [31:0]  avtp_ts_i,         //! avtp_timestamp, the presentation time
   input  wire [63:0]  fsh_i,             //! octets 16 to 23 of the PDU, the first in [63:56]
 
   //! --- the bindings, from KL_stream_table ---------------------------------
@@ -111,7 +111,7 @@ module KL_avtp_rx_monitor_ctx #(
   output wire [31:0] cnt_ts_not_valid_o,
   output logic        media_locked_o,    //! context 0 is locked
   //! per context, one cycle: one of its counters changed (Milan v1.2 5.4.5.2 Table 5.22). The
-  //! notification scheduler merges and spaces them (#726)
+  //! notification scheduler merges them and sends at most one a second (#726)
   output logic [N_LISTENERS_P-1:0] dirty_p_o,
   output logic        pdu_accept_p_o,    //! pulse: a context accepted a PDU
   output logic [3:0]  pdu_accept_idx_o,  //! that context
@@ -130,7 +130,7 @@ module KL_avtp_rx_monitor_ctx #(
   input  wire [3:0]                  diag_col_i,  //! the counter, 0 to 11
   output logic [31:0]                diag_q_o,    //! its value
   output logic [31:0] last_ts_o,         //! context 0: timestamp of the last accepted PDU
-  output logic [31:0] last_tsd_o         //! context 0: that timestamp minus the gPTP time, signed ns
+  output logic [31:0] last_tsd_o         //! context 0: that timestamp minus the gPTP time, signed
 );
 
   localparam int unsigned SETTLE_C             = 8;            //! PDUs after a lock in which no gap counts
