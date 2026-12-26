@@ -112,7 +112,7 @@ ADDED_ROWS = ('R4L', 'ACMP', 'ADP', 'MAAP', *TX_ROWS)
 #: The rows that charge each of AECP's owed frames the largest legal notice (LONG_NOTICE_US).
 LONG_ROWS = ('R4L', 'txL')
 #: The MRP timer budget's bound on THE TRANSMIT's MRPDU in ms, which CTRL_LOOP_TX_BOUND_MS states (#894's ruling of
-#: 2026-11-13, item 1): Table 4.3's 240 ms less the armed join time and T_egress (tier1_rows.tx_budget_ms), 49 ms.
+#: 2026-11-13, item 1): Table 4.3's 240 ms less the armed join time and T_egress (tier1_rows.tx_budget_ms), 52 ms.
 TX_BUDGET_MS = tx_budget_ms((ROOT / 'sw/firmware/ctrl/loop/ctrl_loop.h').read_text())
 TIER1_ROWS = ('R4', 'R4L', 'ACMP', 'ADP', 'MAAP', 'first')
 TIER1_ORDERS = ('turn', 'aecp-first', 'aecp-quota', 'wrr', 'others-first')
@@ -689,27 +689,28 @@ def least_margin(rows_at: dict[str, tuple[float | None, dict]], bounds: dict | N
 
 def slice_choice(root: Path, point: str = '1x1/1if') -> tuple[int, float]:
     """The slice of the built design's orders and rule with the largest least relative margin over TIER_ROWS and
-    SLICE_HELD at the point, on SLICE_GRID_US from the smallest the code could take to CTRL_LOOP_DRAIN_US, and that
-    margin; the shorter on a tie."""
+    SLICE_HELD at the point, on SLICE_GRID_US within RULED_RANGE_US from the smallest the code could take up to
+    CTRL_LOOP_DRAIN_US, and that margin; the shorter on a tie, the ruled slice where none could be taken."""
     i = point_inputs(root, point)
     bounds = bounds_at(i)
     six = {row: bounds[row] for row in (*TIER_ROWS, *SLICE_HELD)}
-    first = math.ceil(smallest_slice(i) / SLICE_GRID_US) * SLICE_GRID_US
-    best = None
-    for us in range(first, i.h['CTRL_LOOP_DRAIN_US'] + 1, SLICE_GRID_US):
+    first = math.ceil(max(smallest_slice(i), RULED_RANGE_US[0]) / SLICE_GRID_US) * SLICE_GRID_US
+    best = RULED_SLICE_US, -math.inf
+    for us in range(first, min(i.h['CTRL_LOOP_DRAIN_US'], RULED_RANGE_US[1]) + 1, SLICE_GRID_US):
         m = least_margin(rows(root, point, BUILT._replace(slice_us=us), i), six)
-        if best is None or m > best[1]:
+        if m > best[1]:
             best = (us, m)
     return best
 
 
 def ruled(root: Path) -> int:
-    """The slice the tree must state at 1x1/1if (#894's slice ruling of 2026-11-13): the rule's choice where it holds
-    every row by every source there and lies in RULED_RANGE_US, else RULED_SLICE_US."""
+    """The slice the tree must state at 1x1/1if (#894's slice ruling of 2026-11-13): the rule's choice within
+    RULED_RANGE_US (#895's ruling of 2026-11-15, item 1) where it holds every row by every source, else
+    RULED_SLICE_US."""
     us, margin = slice_choice(root)
     i = point_inputs(root, '1x1/1if')
     every = least_margin(rows(root, '1x1/1if', BUILT._replace(slice_us=us), i), bounds_at(i))
-    return us if margin >= 0 and every >= 0 and RULED_RANGE_US[0] <= us <= RULED_RANGE_US[1] else RULED_SLICE_US
+    return us if margin >= 0 and every >= 0 else RULED_SLICE_US
 #: The planted defects controls() plants beside each row's, in its order.
 CONTROLS = ('the as-built model not rows_grade.demand', 'the retained retry counted once a pass',
             "SRP's window cut by the AECP burst's whole work", 'a datapath source left out',
@@ -720,7 +721,8 @@ CONTROLS = ('the as-built model not rows_grade.demand', 'the retained retry coun
             'the slice length not read', 'the retry rule not read from the tree',
             "the built design's slice not the rule's", "the owed-notice queue's depth not counted",
             "R4L's owed frames not the largest legal notice", "txL's owed frames not the largest legal notice",
-            "a slice chosen at which txL is over its bound", "R4L's AECP records not the largest legal command's",
+            "a slice chosen at which txL is over its bound", "a slice chosen outside the ruled range",
+            "R4L's AECP records not the largest legal command's",
             "txL's AECP records not the largest legal command's", 'a channel the loop serves without its rows',
             "the tier-1 channels not the loop's", "THE TRANSMIT's stated figure under its row",
             "THE TRANSMIT's bound not the timer budget's", "a quota design over the pass's tier-1 time",

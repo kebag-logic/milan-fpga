@@ -262,6 +262,9 @@ It also compares the response-margin table of
 [FR_NFR.md 3.4.1](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing)
 with the ingress allowances and margins the contract gives (#917).
 The docs job's mailbox contract gate runs it and its `--selftest` (#922).
+`tb/verilator/ctrl_service_budget/egress_bound.py --selftest` holds the
+`T_egress` figures `ctrl_loop.h` states to the bound it derives from the
+hardware's constants. The docs job's transmit bound gate runs it (#1121).
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).

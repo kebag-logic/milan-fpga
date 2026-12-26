@@ -13,12 +13,13 @@ rows_tiers.LONG_ROWS, take at most one a pace:
         on, and the take is the next pass's tier 1), and is then the row of one such command by every source (r4l).
 
 The pace is the smallest that holds txL within the MRP timer budget at 1x1/1if and R4L within the response time of
-IEEE 1722.1-2021 9.3.2.6 less the fabric's allowances (choice, PACED_BOUNDS), at most PACE_MOST_MS; aecp_mbx.h must
-state it (controls refuses a tree that does not). A module of the model alone: rows_tiers reads the tree and solves the
-rows."""
+IEEE 1722.1-2021 9.3.2.6 less the fabric's allowances, and tx at 8x8/1if within the figure stated there
+(CTRL_LOOP_TX_MS, #1121) (choice, PACED_BOUNDS), at most PACE_MOST_MS; aecp_mbx.h must state it
+(controls refuses a tree that does not). A module of the model alone: rows_tiers reads the tree and solves the rows."""
 from __future__ import annotations
 
 import math
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -28,27 +29,29 @@ from tier1_rows import allowance
 if TYPE_CHECKING:
     from rows_tiers import Inputs
 
-#: The pace's ceiling in ms, the ruling's: 15 paces and a row of 20 ms within 240.
+#: The pace's ceiling in ms, the ruling's: 15 paces and a row of 20 ms, 215 ms, within R4L's 221 (PACED_BOUNDS).
 PACE_MOST_MS = 13
 #: The passes a paced record's take may wait past its pace: the pass in which the pace opens, whose poll moves the
 #: core's clock on, and the next, whose tier 1 takes it (ctrl_loop.c), each within THE SHARE.
 TAKE_PASSES = 2
 #: The response time a paced edit is answered within, in ms (IEEE 1722.1-2021 9.3.2.6; Milan v1.2 5.4.3.4).
 RESPONSE_MS = 240
-#: ctrl_loop.h, which states the fabric's allowances (CTRL_LOOP_T_INGRESS_MS, CTRL_LOOP_T_EGRESS_MS).
+#: ctrl_loop.h, which states the fabric's allowances (CTRL_LOOP_T_INGRESS_MS, CTRL_LOOP_T_EGRESS_OTHER_MS).
 LOOP = Path(__file__).resolve().parents[3] / 'sw/firmware/ctrl/loop/ctrl_loop.h'
 #: R4L's bound under the pace, in ms (#894's pace ruling of 2026-11-13, item 1): its commands are paced edits, each
-#: answered on the wire within the response time, so by every source at its commit within that less T_ingress and
-#: T_egress, 238 ms, derived (#894's egress ruling of 2026-11-13, item 1); AECP's ordinary rows keep tier 1's 20 ms.
+#: answered on the wire within the response time, so by every source at its commit within that less T_ingress and an
+#: AECP record's T_egress, 221 ms, derived (#894's egress ruling of 2026-11-13, item 1); AECP's ordinary rows keep
+#: tier 1's 20 ms.
 PACED_BOUNDS = {'R4L': RESPONSE_MS - sum(allowance(LOOP.read_text(), name)
-                                         for name in ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_MS'))}
+                                         for name in ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_OTHER_MS'))}
 #: The longest window count_findings holds edits to the gate over, in ms: past every txL window up to PACE_MOST_MS.
 COUNT_MS = 120
 #: AECP_PACE_MS's statement in aecp_mbx.h, which controls plants.
 HEADER = 'sw/firmware/ctrl/aecp/aecp_mbx.h'
 #: The planted defects controls() plants, in its order (rows_tiers.CONTROLS names them).
 CONTROLS = ("THE PACE not the model's", "txL's AECP records not paced", "R4L's burst without its paces",
-            "THE PACE's edits not the gate's count", "THE PACE's edits counted 1 + floor(w / P)")
+            "THE PACE's edits not the gate's count", "THE PACE's edits counted 1 + floor(w / P)",
+            "THE PACE by 1x1/1if's rows alone")
 
 
 def edits(w_ms: float, pace_ms: int) -> int:
@@ -119,15 +122,24 @@ def r4l(i: Inputs, solve: Callable, dropped: str | None = None) -> tuple[float |
     return (None if w is None else round(w + pace, 2)), {**terms, **({'pace': pace * 1000} if pace else {})}
 
 
+def eight_held(eight: Inputs, pace_ms: int) -> bool:
+    """Whether 8x8/1if's tx row at a pace is within the figure stated there (CTRL_LOOP_TX_MS, #1121)."""
+    import rows_tiers as rt
+    held = rt.solve('tx', eight._replace(pace_ms=pace_ms), rt.BUILT)[0]
+    return held is not None and held <= eight.tx_stated
+
+
 def choice(root: Path) -> int | None:
     """The pace the model takes: the smallest whole ms, from 1 to PACE_MOST_MS, at which txL holds its bound and R4L
-    its paced bound (PACED_BOUNDS) at 1x1/1if under the built design; None where none does."""
+    its paced bound (PACED_BOUNDS) at 1x1/1if, and tx the figure THE SHAPES state at 8x8/1if (CTRL_LOOP_TX_MS, which a
+    withdrawn Talker's hold-off counts; #1121), under the built design; None where none does."""
     import rows_tiers as rt
-    i = rt.point_inputs(root, '1x1/1if')
+    i, eight = rt.point_inputs(root, '1x1/1if'), rt.point_inputs(root, '8x8/1if')
     for pace in range(1, PACE_MOST_MS + 1):
         at = i._replace(pace_ms=pace)
         tx, r4 = rt.solve('txL', at, rt.BUILT)[0], rt.solve('R4L', at, rt.BUILT)[0]
-        if tx is not None and tx <= i.tx_bound and r4 is not None and r4 <= PACED_BOUNDS['R4L']:
+        if tx is not None and tx <= i.tx_bound and r4 is not None and r4 <= PACED_BOUNDS['R4L'] and \
+                eight_held(eight, pace):
             return pace
     return None
 
@@ -137,13 +149,14 @@ def statements(root: Path, texts: dict[str, str] | None = None) -> list[str]:
     import rows_tiers as rt
     stated, taken = rt.point_inputs(root, '1x1/1if', texts).pace_ms, choice(root)
     if taken is None:
-        return [f"no pace up to {PACE_MOST_MS} ms holds txL within its bound and R4L within {PACED_BOUNDS['R4L']} ms"]
+        return [f"no pace up to {PACE_MOST_MS} ms holds txL within its bound, R4L within {PACED_BOUNDS['R4L']} ms and "
+                "8x8/1if's tx within its stated figure"]
     return [] if stated == taken else [f'aecp_mbx.h states AECP_PACE_MS {stated} ms, not the model\'s {taken} ms']
 
 
 def controls(root: Path) -> list[str]:
     """Each planted defect of the pace not refused: a pace the tree states other than the model's, the pace left out
-    of txL's records, and R4L's burst without its paces."""
+    of txL's records, R4L's burst without its paces, and the pace 1x1/1if's rows alone would take (#1121)."""
     from unittest import mock
 
     import rows_tiers as rt
@@ -158,6 +171,12 @@ def controls(root: Path) -> list[str]:
             statements(root, {HEADER: text.replace(f'#define AECP_PACE_MS {taken}u\n', f'#define AECP_PACE_MS {p}u\n')})
             for p in (taken - 1, taken + 1)):
         escaped.append("THE PACE not the model's")
+    # the pace 1x1/1if's rows alone choose, stated by the tree: refused, since 8x8/1if's row passes its figure at it
+    with mock.patch.object(sys.modules[__name__], 'eight_held', lambda eight, pace_ms: True):
+        alone = choice(root)
+    if alone == taken or not statements(root, {HEADER: re.sub(r'(?m)^#define AECP_PACE_MS \d+u$',
+                                                              f'#define AECP_PACE_MS {alone}u', text)}):
+        escaped.append(CONTROLS[5])
     i = rt.point_inputs(root, '1x1/1if')
     unpaced = i._replace(pace_ms=0)
     tx, bare = rt.solve('txL', i, rt.BUILT)[0], rt.solve('txL', unpaced, rt.BUILT)[0]

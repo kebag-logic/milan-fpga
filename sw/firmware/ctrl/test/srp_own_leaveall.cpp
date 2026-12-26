@@ -9,13 +9,19 @@
 //   Table 4.3), the peer deregisters it on that Lv, and every input still bound stays registered.
 // - No withdrawal: across the board's LeaveAlls and the peer's, every Listener stays registered at the peer, with no
 //   Leave indication (IEEE 802.1Q-2018 10.8 NOTE 2: a LeaveAll precedes the messages of its MRPDU).
+// - Every input bound or unbound every 45 ms: neither participant, MSRP's or MVRP's, commits more than three MRPDUs in
+//   any 270 ms, 1.5 times the least JoinTime (IEEE 802.1Q-2018 10.7.11). T_egress of a record of another channel
+//   counts that many ahead of it (egress_bound.py, #1121).
 // Run at 8x8/1if, every input, and at 1x1/1if (test_ctrl_firmware.py).
 #include "srp_fixture.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdio>
 FW_TALLY_LABEL("ctrl SRP own LeaveAll");
 namespace {
 constexpr unsigned kLvBoundMs = 240;     // Milan v1.2 Table 4.3: joinTime at most 240 ms
+constexpr unsigned kCountMs = 270;       // IEEE 802.1Q-2018 10.7.11 at Table 4.3's least JoinTime:
+constexpr unsigned kCountMost = 3;       // no more transmit opportunities in 1.5 times it
 constexpr unsigned kEvJoinIn = 1, kEvJoinMt = 3, kEvLv = 5;   // IEEE 802.1Q-2018 10.8.2.5
 
 // Input k's stream, its Talker's destination and VID 2 (locally administered).
@@ -86,6 +92,7 @@ protected:
     mrp_app *peer = nullptr;
     uint32_t delivered = 0;                   // the board's next frame for the peer
     std::vector<BoardFrame> board;            // the board's MSRP frames, in order
+    std::array<std::vector<uint32_t>,2> commits;   // when interface 0 committed each MSRP and MVRP frame, ms
     unsigned peer_leave_alls = 0;
     std::array<uint8_t,1514> peer_frame{};
 
@@ -127,6 +134,24 @@ protected:
         EXPECT_EQ(ctrl_pool_in_use(&peer_pool),0u);
         Srp::TearDown();
     }
+    // The least MRPDU length a participant sends over its first two LeaveAlls, no attribute declared.
+    static int least_send(void *ctx, uint8_t, const uint8_t *, size_t len) {
+        auto *least = static_cast<size_t *>(ctx);
+        *least = std::min(*least,len);
+        return 0;
+    }
+    size_t least_mrpdu(mrp_app *app) {
+        size_t least = peer_frame.size();
+        EXPECT_NE(app,nullptr);
+        if (!app) return 0;
+        EXPECT_EQ(mrp_port_configure(app,0,20,500,1000,0x5eedu,true),0);
+        for (unsigned cs=0;cs<4000u;++cs) {
+            mrp_tick(app,0);
+            EXPECT_GE(mrp_transmit(app,0,peer_frame.data(),peer_frame.size(),least_send,&least),0);
+        }
+        mrp_app_destroy(app);
+        return least;
+    }
     static int peer_send(void *ctx, uint8_t, const uint8_t *pdu, size_t len) {
         auto *t = static_cast<OwnLeaveAll *>(ctx);
         std::vector<uint8_t> f(14+len);
@@ -144,7 +169,9 @@ protected:
         for (; delivered<model.tx_sent; ++delivered) {
             const auto *f = mbx_model_tx_frame(&model,delivered);
             ASSERT_NE(f,nullptr) << "the board's frame left the capture before the peer read it";
-            if (wire_be16(f->bytes+12)!=0x22ea) continue;
+            const unsigned type = wire_be16(f->bytes+12);
+            if (f->interface==0u && (type==0x22ea || type==0x88f5)) commits[type==0x88f5].push_back(f->now_ms);
+            if (type!=0x22ea) continue;
             board.push_back(read_board(f));
             as_peer([&] { EXPECT_EQ(mrp_rx(peer,0,f->bytes+14,f->len-14u),0); });
         }
@@ -214,10 +241,10 @@ TEST_P(OwnLeaveAllWithdrawal, TheLvGoesOutWithinJoinTimeOnEveryInput) {
                 if (board[n].listener[k]==static_cast<int>(kEvLv)) { sent = true; lv = board[n].ms; }
             }
         }
-        EXPECT_TRUE(sent) << "input " << k << ": no Lv within " << kLvBoundMs << " ms of a withdrawal " << offset
-                          << " ms after the board's LeaveAll";
+        EXPECT_TRUE(sent) << "input " << k << ": no Lv committed within " << kLvBoundMs << " ms of a withdrawal "
+                          << offset << " ms after the board's LeaveAll";
         if (sent) {
-            EXPECT_LE(lv-asked,kLvBoundMs) << "input " << k << ", offset " << offset;
+            EXPECT_LE(lv-asked,kLvBoundMs) << "input " << k << ", offset " << offset << ": the Lv's commit";
         }
         std::printf("OWN-LA input=%u offset_ms=%u leaveall_ms=%u withdrawn_ms=%u lv_ms=%s%u peer_left_ms=%u\n",
                     k,offset,leave_all,asked,sent ? "" : "none>",sent ? lv : asked+kLvBoundMs+50u,
@@ -237,14 +264,54 @@ TEST_P(OwnLeaveAllWithdrawal, TheLvGoesOutWithinJoinTimeOnEveryInput) {
     EXPECT_EQ(peer_record.registered,0u);
 }
 
-// 5 to 200 ms in 5 ms steps, the qualification's 129 ms, and either side of the board's 190 ms join timer.
+// 5 to 200 ms in 5 ms steps, the qualification's 129 ms, and either side of the board's join timer.
 std::vector<unsigned> offsets() {
     std::vector<unsigned> o;
     for (unsigned ms=5;ms<=200;ms+=5) o.push_back(ms);
-    for (unsigned ms : {129u,189u,191u}) o.push_back(ms);
+    for (unsigned ms : {129u,10u*CTRL_LOOP_JOIN_CS-1u,10u*CTRL_LOOP_JOIN_CS+1u}) o.push_back(ms);
     return o;
 }
 INSTANTIATE_TEST_SUITE_P(FiveTo200Ms, OwnLeaveAllWithdrawal, ::testing::ValuesIn(offsets()));
+
+// The mailbox driver's floor is the shortest MRPDU's frame (#1121): an MVRP LeaveAll with no value.
+TEST_F(OwnLeaveAll, TheShortestMrpduIsTheMailboxFloor) {
+    ASSERT_TRUE(ctrl_pool_init(&peer_pool,peer_arena,sizeof(peer_arena),srp_pool_classes,SRP_POOL_N_CLASSES));
+    as_peer([&] {
+        mvrp_ctx vlans{};
+        msrp_ctx streams{};
+        EXPECT_EQ(least_mrpdu(mvrp_app_create(1,&vlans))+14u,size_t{MBX_TX_LEAST_BYTES});
+        EXPECT_GT(least_mrpdu(msrp_app_create(1,&streams))+14u,size_t{MBX_TX_LEAST_BYTES});
+    });
+}
+
+// The most of `at` within any kCountMs.
+size_t most_in_a_count(const std::vector<uint32_t> &at) {
+    size_t most = 0;
+    for (size_t first=0,n=0;n<at.size();++n) {
+        while (at[n]-at[first]>=kCountMs) ++first;
+        most = std::max(most,n-first+1u);
+    }
+    return most;
+}
+
+TEST_F(OwnLeaveAll, NoParticipantCommitsMoreThanThreeMrpdusInOneAndAHalfJoinTimes) {
+    start_peer(1000);
+    settle();
+    // Every change of a binding, and of the VLAN with the last one, requests a transmit opportunity.
+    for (unsigned round=0;round<200u && !HasFatalFailure();++round) {
+        for (unsigned k=0;k<CTRL_SRP_SINKS && !HasFatalFailure();++k) {
+            if (round%2u==0u) bind(k); else unbind(k);
+        }
+        run_until(model.now_ms+45u);
+    }
+    for (const auto &at : commits) {
+        const char *who = &at==&commits[0] ? "MSRP" : "MVRP";
+        const size_t most = most_in_a_count(at);
+        std::printf("OWN-LA count %s: %zu MRPDUs, at most %zu within %u ms\n",who,at.size(),most,kCountMs);
+        EXPECT_GE(most,2u) << who << ": the changes keep the participant's join timer running";
+        EXPECT_LE(most,size_t{kCountMost}) << who << ": at most three MRPDUs of a participant within 270 ms";
+    }
+}
 
 TEST_F(OwnLeaveAll, EveryListenerStaysRegisteredAcrossBothStationsLeaveAlls) {
     // Both stations' LeaveAllTime is 10 s, so each sends LeaveAlls of its own (the other's restarts its timer).

@@ -2905,7 +2905,9 @@ No frame end opens the gate after one.
 
 The gate cannot tell whose end it sees.
 
-After a lost lower frame, any class's end opens it.
+After a loss, any class's end can open it.
+
+That end must find zero counted ahead.
 
 Each lost frame leaves the count one high.
 
@@ -4568,7 +4570,7 @@ LiteX assigns these banks; each spans one CSR page.
 | `0xF000180C` | `milan_mac_core_preamble_crc` | 1 | RO | LiteEth status, reset 1: the MAC core inserts and checks preamble and CRC. |
 | `0xF0001810` | `milan_mac_core_rx_datapath_preamble_errors` | 1 | RO | LiteEth RX preamble error count. |
 | `0xF0001814` | `milan_mac_core_rx_datapath_crc_errors` | 1 | RO | LiteEth RX CRC error count. |
-| `0xF0001818` | `milan_mac_loopback` | 1 | RW | 1 = internal MAC TX to MAC RX loopback. A lower frame it diverts never ends: the TX gate (`TXARB_DIAG` lane 6) has lost it. The gate cannot tell whose end it sees. After a lower frame is lost, the next frame end of any class opens it, and each lost frame leaves the count one high: every later lower frame holds the gate that many ends beyond its own, until a guard-on reset. That reset is `LINK_CTRL[1]` with `LINK_CTRL[2]` = 0. |
+| `0xF0001818` | `milan_mac_loopback` | 1 | RW | 1 = internal MAC TX to MAC RX loopback. A lower frame it diverts never ends: the TX gate (`TXARB_DIAG` lane 6) has lost it. The gate cannot tell whose end it sees. After a lower frame is lost, the next frame end, of any class, that finds zero counted ahead opens it, and each lost frame leaves the count one high: every later lower frame holds the gate that many ends beyond its own, until a guard-on reset. That reset is `LINK_CTRL[1]` with `LINK_CTRL[2]` = 0. |
 | `0xF000181C` | `milan_mac_link_status` | 1 | RW | Link, speed and duplex published by firmware; mirrored into `MAC_STATUS` (0x110). Reset: link up, 1000 Mb/s on GMII (100 on MII), full duplex; link down where firmware owns the PHY, the split placement with an MDIO pair (#972, `sw/litex/mac_link_status.py`). |
 | `0xF000F800` | `ppmem_desc_req` | 1 | RO | descriptor-image read bridge: `[31:16]` accesses **ISSUED** (one per bus access, counted at its start, not per held cycle), `[15:0]` accesses the bus **ACKED** without `err` |
 | `0xF000F804` | `ppmem_desc_fault` | 1 | RO | `[31:16]` accesses answered with **err**, `[15:0]` accesses the watchdog **abandoned** with no answer at all |

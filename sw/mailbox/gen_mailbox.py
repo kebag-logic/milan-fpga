@@ -12,9 +12,8 @@ the fabric and the control-plane firmware (#665 lane F0). This script writes:
   docs/reference/MAILBOX_CONTRACT.md   the reference page
 
 and keeps one table of a hand-written page: the written columns of
-docs/reference/FR_NFR.md 3.4.1's response margins, the ingress allowances and
-the margins they leave, from each row's channel's ``refill_ms``
-(mailbox_margins.py, #917).
+docs/reference/FR_NFR.md 3.4.1's response margins, from each row's channel's
+``refill_ms`` and the firmware's own bounds (mailbox_margins.py, #917, #1121).
 
 TWO CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS.
 
@@ -483,15 +482,17 @@ def _margin_plant(page: str, channel: str, cell: int, new: str) -> str:
     return page.replace(row, "| " + " | ".join(cells) + " |", 1)
 
 
-def _ms(cell: str, more: int = 0) -> str:
-    """A cell of whole milliseconds, moved by `more`."""
-    return f"{int(cell.split()[0]) + more} ms"
+def _held(cell: str, more: int) -> str:
+    """A `token / held` cell of whole milliseconds, its held figure moved by `more`."""
+    token, held, unit = cell.replace("/", " ").split()
+    return f"{token} / {int(held) + more} {unit}"
 
 
 def _margin_selftest(contract: Contract) -> int:
-    """FR_NFR.md 3.4.1's margin table (#917): the tracked page is clean; a hand edit of a written cell, a rate
-    change nobody regenerated, a margin that is not positive and a row naming no channel are each named; and
-    regenerating with aecp's refill_ms 5 ms longer moves aecp's held cells by those 5 ms and nothing else."""
+    """FR_NFR.md 3.4.1's margin table (#917, #1121): the tracked page is clean; a hand edit of a written cell or of
+    the header's T_egress, a rate change or a T_egress nobody regenerated, a margin that is not positive and a row
+    naming no channel are each named; and regenerating with aecp's refill_ms 5 ms longer moves aecp's held cells by
+    those 5 ms and nothing else."""
     page = (REPO / mailbox_margins.PAGE).read_text(encoding="utf-8")
     failures = 0
     clean = mailbox_margins.findings(contract, page)
@@ -501,8 +502,15 @@ def _margin_selftest(contract: Contract) -> int:
     aecp = _margin_rows(page, "aecp")
     refill = next(ch.refill_ms for ch in contract.channels if ch.name == "aecp")
     slow = _with_refill(contract, "aecp", refill + 5)
-    arms = (("a held allowance edited by hand", contract, _margin_plant(page, "aecp", 8, _ms(aecp[0][8], 1)),
+    acmp = _margin_rows(page, "acmp")[0]
+    egress = mailbox_margins.egress((REPO / mailbox_margins.LOOP).read_text(encoding="utf-8"))["In every image"]
+    arms = (("a held allowance edited by hand", contract, _margin_plant(page, "aecp", 5, _held(aecp[0][5], 1)),
              f"'{aecp[0][0]}' reads"),
+            ("the 20 ms service target in the tier-1 bound's place", contract, _margin_plant(page, "acmp", 4, acmp[3]),
+             f"'{acmp[0]}' reads"),
+            ("an SRP record's 8 ms of T_egress in another channel's place", contract,
+             page.replace(f"In every image, `T_egress` {egress} ms", "In every image, `T_egress` 8 ms"),
+             "the margin table's header is not"),
             ("aecp refill_ms 5 ms longer, not regenerated", slow, page, f"'{aecp[-1][0]}' reads"),
             ("a margin that is not positive", contract, _margin_plant(page, "acmp", 2, "25 ms"), "leaves no margin"),
             ("a row naming no channel", contract, _margin_plant(page, "acmp", 1, "`acmq`"), "names no channel"))
@@ -513,12 +521,27 @@ def _margin_selftest(contract: Contract) -> int:
         bit = bool(named)
         failures += not bit
     moved = mailbox_margins.splice(slow, page)
-    want = [r[:8] + [_ms(r[8], 5), _ms(r[9], -5), _ms(r[10], -5)] for r in aecp]
+    want = [r[:5] + [_held(r[5], 5), *(_held(cell, -5) for cell in r[6:])] for r in aecp]
     bit = (_margin_rows(moved, "aecp") == want and _margin_rows(moved, "acmp") == _margin_rows(page, "acmp")
            and not mailbox_margins.findings(slow, moved))
     print(f"[{'ok' if bit else 'FAIL'}] regenerated with aecp's refill_ms {refill + 5}: aecp's held cells "
-          f"{[' / '.join(r[8:]) for r in _margin_rows(moved, 'aecp')]}, acmp's unchanged, and clean")
+          f"{[', '.join(r[5:]) for r in _margin_rows(moved, 'aecp')]}, acmp's unchanged, and clean")
     failures += not bit
+    return failures + _egress_selftest(contract, page)
+
+
+def _egress_selftest(contract: Contract, page: str) -> int:
+    """The margin table against ctrl_loop.h's T_egress (#1121): each figure it states moved by 1 ms, not regenerated,
+    is named by the header and by every row."""
+    loop, failures = (REPO / mailbox_margins.LOOP).read_text(encoding="utf-8"), 0
+    for name in ("1000", "100"):
+        moved = re.sub(rf"^(#define CTRL_LOOP_T_EGRESS_OTHER_{name}_MS )(\d+)u$",
+                       lambda m: f"{m[1]}{int(m[2]) + 1}u", loop, flags=re.M)
+        found = mailbox_margins.findings(contract, page, moved)
+        bit = moved != loop and len(found) == 1 + len(mailbox_margins.split_page(page)[1][2:])
+        print(f"[{'ok' if bit else 'FAIL'}] margin arm T_egress at {name} Mb/s 1 ms longer, not regenerated: "
+              f"{(found or ['NOTHING FOUND'])[0]}")
+        failures += not bit
     return failures
 
 

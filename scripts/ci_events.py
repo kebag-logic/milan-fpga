@@ -1222,6 +1222,10 @@ CARRIER_STEP_LISTS = {
              'python3 sw/mailbox/gen_mailbox.py --check --crosscheck',
              'python3 sw/mailbox/gen_mailbox.py --selftest',
          )},
+        {"name": "Transmit bound gate",
+         "run": (
+             'python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest',
+         )},
         {"name": "CI scheduling and evidence controls",
          "run": (
              'python3 scripts/ci_gate_workflows.py --check',

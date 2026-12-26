@@ -39,6 +39,8 @@ DOCS_WORKERS = {"Compiler-absent firmware controls": 3, "Saved-state writer gate
 BUILDER_SPLIT = {"docs": "End-station builder gates", "elaborate": "Elaboration gates"}
 BUILDER_WORKERS = {"docs": (1, 2), "elaborate": (0, 1)}
 DRIVER_COMMAND = "python3 sw/builder/test_builder.py"
+#: The first docs step that reads a submodule the builder's checkout leaves out: the job fetches them before it.
+INVENTORY_READER = "Transmit bound gate"
 #: The template step whose standalone LiteX simulations are divided by their
 #: measured legs (scripts/ci_litex_legs.py), and the worker each leg runs on.
 #: Run whole after builder leg 1 on worker 1 they held that job within a
@@ -600,7 +602,7 @@ def gate_graph(name: str, template: dict) -> dict:
                 if "id" in kept:
                     raise ValueError(name + ": gate already has an output identifier")
                 kept["id"] = case["id"]
-            if step.get("name") == "CI scheduling and evidence controls":
+            if step.get("name") == INVENTORY_READER:
                 from ci_suite_workflows import inventory_dependencies
                 worker["steps"].append(inventory_dependencies())
             worker["steps"].append(kept)
