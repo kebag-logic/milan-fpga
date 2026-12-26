@@ -522,7 +522,7 @@ Neither fabric allowance is a measurement. Each is a bound the design gives:
   Leaving any one of these out moves a figure in us that `ctrl_loop.h` states, and `flip_grade.py --check` fails on it.
   An image does not state its link's rate to the firmware, so every image takes the 100 Mb/s figures, which hold at 1 Gb/s too. A shipping AX7101 image runs its link at 1 Gb/s alone, and an MII image at 100 Mb/s alone; 10 Mb/s is published as link down ([LINK_RATE_FLOOR.md](../limitations/LINK_RATE_FLOOR.md)).
   What the bounds assume is one list, beside [the deadlines on the wire](../fpga/FPGA_DESIGN.md#12-the-tx-arbiter-cascade-and-what-the-aecp-boundary-costs).
-  On the trunk's RTL the longest waits measured are 3.86 ms at 1 Gb/s and 6.55 ms at 100 Mb/s for an SRP record, and 6.69 and 14.79 ms for another channel's (`sim_trunk.cpp`, run M).
+  On the trunk's RTL, `sim_trunk.cpp`'s run M measures both waits at both rates and holds them to these figures. It takes one order of the frames, so it is a measurement and not a proof.
   The 240 ms of Table 4.3 holds with no margin: 180 ms armed, THE TRANSMIT's 52 ms and 8 ms of `T_egress`.
 
 The datapath tap that carries both is open ([MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md#open-items)).
