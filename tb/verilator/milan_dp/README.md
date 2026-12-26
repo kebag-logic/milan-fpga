@@ -1003,13 +1003,20 @@ missing one or a run with no tally refuses the row, so a seam row cannot pass
 on collateral damage. Rows 15, 25, 26 and 28 break seam checks as well as
 their own, so they are held to the same rule.
 
-Fifteen older rows (1, 4, 12, 14, 17 to 21, 24, 30, 32 and 38 to 40) break
+Fourteen older rows (1, 4, 12, 14, 17 to 20, 24, 30, 32 and 38 to 40) break
 seam checks on the way to their own, because a seam case boots, edits and
 writes records like every other case. Each lists exactly those seam checks
 in `dynmap_seam_collateral.py`, and its other failures stay under the
 ordinary rule. Any other row that fails a seam
 check is refused. So no seam failure goes unlisted, and none can vanish
 unseen.
+
+Row 21 listed 144 such checks until #1135 and #1137. Its answer comes before
+the map restore has ended, so the bench cuts the power inside the restore. The
+cut fell on a clock where the backend's window read was asked for. The window
+model took that read on the last clock before the reset and owed its beat ever
+after, so no later restore ended. The answer now comes later, no read is asked
+for on the cut's clock, and only row 21's own case fails.
 
 On the four legs built from `sim_nxn.cpp` (dynmap, maprec8, maprec4 and drain), a
 catch also needs exit 1, the harness's own failing status. A signal, or any
@@ -1074,7 +1081,7 @@ with the digest unchanged, maprec8 at 219 and maprec4 at 137. Run whole at
 10 jobs, the campaign passed the rule, the five clean legs and 108 of 108
 rows.
 
-Rows 4, 12, 15, 21, 28, 68, 73, 94, 96 and 101 report more than 1010
+Rows 4, 12, 15, 28, 68, 73, 94, 96 and 101 report more than 1010
 checks, because under those defects an aim takes more tries, and each try
 adds a power cycle's checks. The leg needs the Verilator release CI builds
 (5.050). A later release optimises away top-level nets the bench reads, so
