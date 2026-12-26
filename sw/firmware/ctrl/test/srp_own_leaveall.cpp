@@ -20,7 +20,8 @@
 FW_TALLY_LABEL("ctrl SRP own LeaveAll");
 namespace {
 constexpr unsigned kLvBoundMs = 240;     // Milan v1.2 Table 4.3: joinTime at most 240 ms
-constexpr unsigned kCountMs = 270, kCountMost = 3;   // IEEE 802.1Q-2018 10.7.11 at Table 4.3's least JoinTime
+constexpr unsigned kCountMs = 270;       // IEEE 802.1Q-2018 10.7.11 at Table 4.3's least JoinTime:
+constexpr unsigned kCountMost = 3;       // no more transmit opportunities in 1.5 times it
 constexpr unsigned kEvJoinIn = 1, kEvJoinMt = 3, kEvLv = 5;   // IEEE 802.1Q-2018 10.8.2.5
 
 // Input k's stream, its Talker's destination and VID 2 (locally administered).

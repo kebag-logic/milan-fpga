@@ -1024,13 +1024,18 @@ class TrunkBoundHarness {
                                          b.figure + std::to_string(r.mbps) + "_US");
         //! the last maximum frame outlasts the FIFO's fill behind it, or not
         const long in_mac = line_cyc(kLongCtlBytes, r) > double(kFifoBeats * kPackerCycPerBeat);
-        long worst = 0, held = kFifoBeats, lower = 1;
+        long worst = 0;
+        long held = kFifoBeats;
+        long lower = 1;
         quiet_ = true;
         for (long phase = 0; phase < kPhases; phase++) {
             reset(r, "M");
             src_[kC].paced_between = true;
             ctl_cutoff_ = kDrainCyc * 8;
-            long n = 0, commit = -1, refused = -1, left = -1;
+            long n = 0;
+            long commit = -1;
+            long refused = -1;
+            long left = -1;
             for (int k = 0; k < kLongFirst; k++) queue(kC, kLongCtlBytes, 0);
             while (cycle_ < ctl_cutoff_ && left < 0) {
                 if (cycle_ == n * kIntervalCyc + phase * kIntervalCyc / kPhases) {
