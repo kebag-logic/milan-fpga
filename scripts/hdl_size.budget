@@ -16,18 +16,16 @@ hdl/common/eth_event_counter/ethernet_events.sv  module=ethernet_events  banner=
 hdl/ieee1722/aaf/KL_aaf_latency_tap_bank.sv  module=KL_aaf_latency_tap_bank  banner=62
 hdl/ieee1722/aaf/KL_aaf_latency_taps.sv  module=KL_aaf_latency_chain  banner=64
 hdl/ieee1722/aaf/KL_aaf_latency_taps.sv  block=chain_fsm  depth=6
-hdl/ieee1722/aaf/KL_aaf_packetizer.sv  lines=697 unnamed_blocks=1
-hdl/ieee1722/aaf/KL_aaf_packetizer.sv  module=KL_aaf_packetizer  banner=92
-hdl/ieee1722/aaf/KL_aaf_packetizer.sv  block=pkt_engine  lines=186 depth=6
+hdl/ieee1722/aaf/KL_aaf_packetizer.sv  lines=638 unnamed_blocks=1
+hdl/ieee1722/aaf/KL_aaf_packetizer.sv  block=pkt_engine  lines=180 depth=6
 hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  lines=608
 hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  block=read_fsm  lines=103 depth=6
 hdl/ieee1722/aaf/KL_aes3_rx.sv  module=KL_aes3_rx  banner=103
 hdl/ieee1722/aaf/KL_aes3_rx.sv  block=t_recover  lines=175 depth=6
 hdl/ieee1722/aaf/KL_aes3_tx.sv  module=KL_aes3_tx  banner=80
-hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=1323
-hdl/ieee1722/aaf/KL_chan_map_capture.sv  module=KL_chan_map_capture  banner=378
+hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=942
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=emit_engine  depth=5
-hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=loop_queue_engine  lines=131
+hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=loop_queue_engine  lines=129
 hdl/ieee1722/aaf/KL_chan_map_render.sv  module=KL_chan_map_render  banner=80
 hdl/ieee1722/aaf/KL_i2s_feed_mux.sv  module=KL_i2s_feed_mux  banner=68
 hdl/ieee1722/aaf/KL_i2s_playback.sv  module=KL_i2s_playback  banner=47
@@ -49,7 +47,7 @@ hdl/ieee1722/aaf/KL_tone_gen.sv  module=KL_tone_gen  banner=41
 hdl/ieee1722/aaf/aaf_talker_i2s.sv  unnamed_blocks=5
 hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  module=KL_avtp_rx_monitor  banner=99
 hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  block=monitor_logic  lines=121 depth=5
-hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  lines=1099 unnamed_blocks=1
+hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  lines=1093 unnamed_blocks=1
 hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  block=ctx_walker  lines=414 depth=7
 hdl/ieee1722/avtp/KL_media_clock_restart.sv  module=KL_media_clock_restart  banner=158
 hdl/ieee1722/avtp/KL_stream_table.sv  module=KL_stream_table  banner=56

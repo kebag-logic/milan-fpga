@@ -4,89 +4,36 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_aaf_packetizer.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-07-22
-  Description : Shared NxN AAF talker packetizer (docs/fpga/FPGA_DESIGN.md
-                section 2): ONE framer/serializer, N talker
-                contexts in a BRAM-backed context RAM (TCTX) + a double-
-                banked sample staging RAM. Consumes the {slot, L, R} pair
-                stream from the physical capture front-end
-                (KL_aaf_capture_i2s today, item-4 TDM ser/des later) and
-                emits IEEE 1722 AAF-PCM class-A frames (VLAN-tagged, 6
-                samples/ch per PDU) on a 64-bit AXIS master.
-
-                TCTX record (spec §2.2, address {t[2:0], word[3:0]}):
-                  w0 CTRL   {en[0], chans[4:1], vlan_vid[16:5]}
-                  w1 DMAC_LO[31:0]
-                  w2 {UID[31:16], DMAC_HI[15:0]}   (stream_id = {mac, uid}
-                                                    with SID_PP_P = 0)
-                  w3 SEQ_TS  {sequence_num[7:0]}
-                  w4 TS      latched presentation time (ptp_ns + transit
-                             + the LEAD_P lead, at first-sample capture)
-                  w5 FRAMES  frames_sent counter
-
-                MULTI-CHANNEL (item-4): w0.chans = channels_per_frame,
-                CONSUMED for every talker (t0 included; reset default =
-                WIRE_CHANS_P, the build's wire-channel constant, itself
-                defaulting to 2 - never write it and the wire is
-                byte-identical to the stereo shape). Supported values:
-                even 2..8 (the pair stream is 2-channel-granular); a TCTX
-                WRITE clamps 0/1 to 2, odd to the next even and > 8 to 8,
-                but WIRE_CHANS_P is checked and rejected rather than
-                rounded - an elaboration value is a build decision, and
-                silently rounding one is how a declaration stops matching
-                the wire. A flop mirror snoops CTRL writes so
-                admission never waits on a BRAM read. The pair-slot space
-                is partitioned by a prefix sum of chans/2: talker t owns
-                pair slots [sum(chans/2 below t), +chans/2) - exactly the
-                slot k = talker k mapping when every talker is stereo.
-                Changing chans while a stream is enabled/mid-epoch is not
-                supported (reconfigure disabled).
-
-                Sample staging: double-banked RAM, 6 samples x up to 4
-                pairs per bank per stream, addressed {t, bank, sample[2:0],
-                chpair[1:0]} - channel alignment is slot-structural (an
-                overrun drop can never skew channels). The bank swap IS
-                the epoch boundary (spec §2.2). Scheduling = round-robin
-                over pending banks (spec §2.3's epoch walk; pairs of all
-                streams share the media clock, so pends land on the same
-                6-sample cadence).
-
-                Talker 0 aliases the legacy CSR config inputs (dest_mac /
-                vlan_vid / uid 0 / chans 2) - the no-regression axiom: at
-                N=1 the wire bytes equal aaf_talker_i2s's exactly (golden
-                byte-compare TB). Talkers > 0 read CFG from TCTX
-                (CSR-window-written, P11).
-
-                RAM house rules: each RAM has ONE sync write process and
-                ONE explicit sync read port (defect-4 lineage); the window
-                port shares TCTX's ports in idle slots.
-
-                AAF header math (IEEE 1722-2016, pdftotext-verified):
-                channels_per_frame is the 10-bit field of Figure 26
-                spanning fsd1 bytes {[1:0] high bits, byte 2} = frame
-                bytes 35/36 here (7.3.3: "the number of audio channels
-                represented in the audio sample frame"); payload =
-                6 samples x C channels x 4 octets (format INT_32BIT,
-                7.3.5 chronological interleave, network byte order), so
-                stream_data_length (4.4.4.10) = 24*C and the frame is
-                42 + 24*C bytes == 2 (mod 8): the last AXIS beat always
-                keeps exactly 2 bytes and the beat count is 3*C + 6.
-                C = 2 emits the historical 90-byte shape byte-identically
-                (golden byte-compare gated).
-
-  Company     : Kebag Logic
-  Project     : Milan AVTP
-------------------------------------------------------------------------------
-*/
-
-//! Shared NxN AAF packetizer (NXN §2.1-§2.3 / P4): one framer, N talker
-//! contexts (TCTX: seq/ts/frames + CFG for t>0), double-banked staging RAM,
-//! round-robin epoch scheduler, t0 = legacy CSR alias (bit-exact vs
-//! aaf_talker_i2s at N=1 - golden byte-compare gated).
+ * KL_aaf_packetizer: makes the AAF frames of every Stream Output from the pairs of samples that arrive.
+ *
+ * One engine serves N talkers. A frame has 6 samples of each channel, INT_32BIT at 48 kHz, behind a VLAN
+ * tag (IEEE 1722-2016 clause 7). With C channels it has 42 + 24*C octets; C is even, 2 to 8.
+ *
+ * Pair slot: each pair of samples comes with a slot number. Talker 0 owns the first C/2 slots, talker 1
+ * the next, and so on. A pair's place in the frame follows from its slot alone, so a lost pair can never
+ * move the channels.
+ *
+ * Bank: every talker has two banks of 6 samples. One fills while the other is sent. When a bank is full
+ * they change places and the frame is due. Due frames are sent in turn over the talkers.
+ *
+ * Presentation time: taken at the first pair of a bank, plus the lead (LEAD_P) and the talker's own
+ * transit time.
+ *
+ * TCTX, the record of a talker: words of a block RAM, address {talker[2:0], word[3:0]}.
+ *   w0  CTRL {vlan_vid[16:5], chans[4:1], en[0]}; en is not read
+ *   w1  DMAC_LO
+ *   w2  {unique_id[31:16], DMAC_HI[15:0]}
+ *   w3  sequence_num[7:0] of the next frame
+ *   w4  its presentation time
+ *   w5  number of frames sent
+ * Software writes w0 to w2. A written chans is brought to an even number from 2 to 8; change it only while
+ * the talker is disabled. Talker 0 takes its address and VLAN from ports, not from the record.
+ *
+ * The RAM has one write and one read port. The engine goes before software: a writer waits for
+ * tctx_wr_rdy_o, a reader holds tctx_rd_en_i until tctx_rd_valid_o.
+ *
+ * Reasons, and how to change it: docs/design/TALKER_PATH.md.
+ */
 
 `default_nettype none
 
@@ -589,13 +536,7 @@ module KL_aaf_packetizer #(
         end
 
         E_DRD_S : begin
-          //! Ordering: IDLE/E_CRD tail issued the SEQ read; fph0 captures
-          //! SEQ (rmux issues TS this cycle); fph1 captures TS and starts
-          //! the staging walk - one pair read per cycle in payload order
-          //! ({esmp, eo}, eo fastest), captures lagging one cycle
-          //! (eiss > ecap <=> stg_q_r holds pair ecap). C = 2 walks the
-          //! exact fph1..6-issue / fph2..7-capture cadence of the stereo
-          //! shape (golden byte-compare timing preserved).
+          //! step 0 takes w3, step 1 takes w4 and starts the walk over the samples
           if (fph_r == 4'd0)      eseq_r <= tram_q_r[7:0];
           else if (fph_r == 4'd1) ets_r  <= tram_q_r;
           if (fph_r != 4'd0) begin

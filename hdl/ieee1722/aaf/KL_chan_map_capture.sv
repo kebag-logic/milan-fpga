@@ -4,375 +4,36 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_chan_map_capture.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-07-23
-  Description : Per-pair-slot TX source multiplexer (docs/fpga/FPGA_DESIGN.md
-                section 2 capture family; the SW-defined end-station channel map).
-                Sits between the several pair-stream sources and the shared
-                KL_aaf_packetizer's pair-injection interface: for every one of
-                the N_SLOTS_P TX pair slots (the prefix-sum slot space; talker
-                t owns chans/2 consecutive slots - see the packetizer header)
-                a small map RAM selects which audio source feeds that slot.
-
-                8 talker streams x up to 8 channels = up to 32 stereo PAIR
-                slots, so the map is 32 entries deep and the emitted
-                pair_slot_o is the full 5-bit (0..31) space the packetizer now
-                accepts (the pair_slot widening).
-
-                MAP ENTRY (13 bits, ONE PER STREAM CHANNEL - 0x0027,
-                USER 2026-08-06 "one cluster == one audio channel"):
-                  {en[12], half[11], src[10:8], idxh[7:4], idx[3:0]}
-                  en   - 1 = this channel carries its mono cluster;
-                         0 = DIGITAL SILENCE. Either way the channel is
-                         injected every media tick: Milan v1.2 5.3.9.1
-                         lets a channel be "not mapped", 5.3.7.3 still
-                         requires the Stream Output to be streaming.
-                  half - WHICH half of the source pair is this channel's
-                         mono cluster (0 = L/even, 1 = R/odd). With it,
-                         ANY cluster lands on ANY channel: the old parity
-                         and pair-slot vendor rules (2 and 3) do not exist
-                         in this store - each channel is independent.
-                  src - the source bucket:
-                          0 ZERO    : digital silence (L=R=0)
-                          1 I2S_IN  : the stereo I2S capture pair (idx unused)
-                          2 TDM_IN  : TDM pair idx (0..N_TDM_P/2-1; slot pair
-                                      idx carries TDM slots {2*idx, 2*idx+1})
-                          3 RESERVED: no source; resolves to digital silence
-                          4 TONE    : the pilot tone on BOTH channels
-                          5 LOOP    : a RECEIVED AAF stream's channel pair -
-                                      the rx -> talker LOOPBACK (below)
-                        (6..7 reserved -> silence)
-                  idx  - the within-source pair index (see src).
-                  idxh - the within-source STREAM index. ONLY the LOOP bucket
-                         reads it; every other bucket ignores it, which is why
-                         it can sit above the legacy byte (see next para).
-
-                SOURCE BUCKETS (wire-truth, free-running): the I2S pair is
-                latched into a hold register the instant its pair_valid pulse
-                arrives, so the tick-time walk always injects the freshest
-                sample. The TDM bucket hands the walk whole FRAMES instead -
-                see TDM FRAME HANDOFF. The tone bucket is the live
-                tone_smp_i (both L/R). No CDC lives here - every source has
-                already crossed into clk_i. The LOOP bucket is the other
-                exception: it is a BURSTY source (a whole PDU of samples at
-                wire speed), so it is QUEUED, not held - see LOOP QUEUE.
-
-                TDM FRAME HANDOFF (#617). A TDM front end delivers one frame
-                as N_TDM_P/2 pair strobes spread across the frame (the TDM8
-                master strobes pair k at the end of slot 2k+1), and a walk
-                reads the bucket slot by slot. A per-pair latest-sample hold
-                therefore let one walk read some pairs of frame n and the
-                rest of frame n-1: on the #451 bench 67.5% of the talker's AAF
-                columns mixed two frames, pairs 1..3 one frame behind pair 0,
-                cycling once per 1.958 s beat. IEEE 1722-2016 7.3.5 makes the
-                channels of one sample event one instant, so the bucket hands
-                the walk whole frames through three banks:
-                  * STAGE tdm_stage_r: each pair strobe writes its own pair,
-                    exactly as the old hold did.
-                  * FRAME tdm_frame_r: the strobe of pair TDM_CLOSE_SLOT_P,
-                    the frame's last to arrive (TDM_FRAME_PAIRS_P-1 on a TDM
-                    bus, the I2S pair at slot 0 on the I2S blend), publishes
-                    that pair and the staged ones in one edge - the newest
-                    COMPLETE frame.
-                  * WALK tdm_walk_r: loaded from FRAME in the media tick's own
-                    cycle and held for the whole walk, so a frame closing
-                    mid-walk waits for the next tick instead of tearing this
-                    one. It takes the frame the tick takes: the newest closed
-                    before the tick cycle, or - with none pending - one
-                    closing on that cycle itself (loaded a cycle late).
-                The frame's instant at the media interface (tdm_close_ns_i,
-                #632) rides the FRAME and WALK banks beside it, so the AAF
-                talkers' time base (tdm_walk_ns_o) is the instant of the
-                frame the walk reads, by construction.
-                The walk bank is required, not a convenience: at the 8x8
-                shape a walk (866 cycles) outlasts the two TDM slots between
-                a frame's last pair and the next frame's first (260 cycles at
-                50 MHz), so a publish deferred to the walk's end would find
-                the stage already overwritten.
-                ONE CROSSING. The TDM frame and the packet grid now meet at
-                one instant, a frame's close against the tick cycle, and the
-                junction slip counters key on exactly that - the close
-                against the snapshot - so they count the talker's own
-                repeated and skipped frames. milan_datapath keys the grid
-                aligner on the same close, with the tick one cycle late and
-                a 256-cycle keep-off, so no settled CRF lock brings the close
-                onto it - measured converging to +/-100 ppm and recorded
-                converged to +/-150 ppm of relative rate, the TDM frame
-                against the local axis clock. Acquisition can: an
-                engagement landing on the crossing repeats and skips one
-                frame, net zero, by column 57 within +/-50 ppm, later as the
-                rate nears the 64 ppm pull; above nominal past about 67 ppm
-                a raced engagement (below nominal there is no sharp limit:
-                the pair only comes later), and past about 86 ppm an
-                unpulled one's transient, is carried across and back, one
-                repeat and one skip, both counted
-                (docs/design/TIME_SYNC.md, The guarded crossing). #617 round
-                2: keyed on the slot-0 strobe, a lock could sit on the
-                crossing, repeating and skipping frames while the counters
-                read static.
-                LATENCY. A walk reads the newest frame complete at its tick,
-                and no frame is complete before its last pair, so on a TDM
-                bus pair p is published (TDM_FRAME_PAIRS_P-1-p) pair periods
-                after it arrived: what atomicity costs. Reading at the tick rather than
-                at the walk's first inject costs LB_PAIRS_C + 1 cycles more,
-                the price of one crossing the aligner can guard. The slip
-                RATE is unchanged; a beat now slips one whole frame, counted
-                once, where it used to slip each pair at its own phase
-                (docs/design/TIME_SYNC.md, Talker capture handoff). The
-                render direction does not pass through this module.
-
-                LOOP BUCKET (rx -> talker loopback). The other multi-channel
-                sources are the board's physical capture front-ends, and the
-                tone is by construction the SAME value on L and R, so a
-                received AAF stream is a source of real, per-channel DISTINCT
-                audio: this bucket makes any (rx stream, channel pair) a
-                talker pair source.
-
-                CORRECTED 0x0042 - this paragraph used to say the AX7101 has
-                NO physical capture front end ("no pmoda -> i2s_sdout tied 0;
-                the TDM slave pins are tied 0 on every SoC"). That was written
-                before the item-4 TDM header existed and is now false twice
-                over: the AX7101 routes a TDM8 bus on J11.3-J11.8 and the
-                shipping shape drives it as a bus MASTER, which generates its
-                own bclk/fsync and is therefore a real front end with or
-                without a codec behind it. The claim about TDM SLAVE pins
-                remains true and is a different statement. The practical
-                consequence of the stale version was that the slot-indexed
-                TDM bucket below looked pointless, so milan_datapath tied
-                tdm_pair_valid_i to 1'b0 and every capture pair collapsed into
-                the single-pair I2S hold - see that port's comment.
-
-                It consumes the depacketizer payload AXIS exactly as
-                KL_chan_map_render does (that de-interleave is the proven
-                one and this is a deliberate mirror of it): 64-bit beats = 2
-                consecutive S32BE samples in wire order, one AXIS frame per
-                PDU, tuser = stream index. CLONE QUALIFIER: this tap never
-                backpressures (no tready), so lb_tvalid_i must be the
-                ACCEPTED-beat strobe (tvalid && tready) of the tapped link.
-
-                De-interleave per IEEE 1722-2016 7.3.5: an AAF-PCM payload
-                carries its sample events chronologically and, within one
-                event, one sample per channel in channel order, so payload
-                sample k belongs to wire channel k % channels_per_frame
-                (7.3.3, the count the RX monitors report on lb_wire_chans_i;
-                0 = pre-first-accept, treated as 2). The position counter
-                advances by wrap-compare (no modulo hardware) and restarts at
-                every tlast, so back-to-back PDUs of different streams /
-                channel counts stay aligned. Channels beyond N_LB_CH_P are
-                virtual: counted for the interleave, never queued.
-
-                PAIRING, and why L/R cannot cross: a pair p of the entry is
-                wire channels {2p, 2p+1} = {L, R} - the same pairing the
-                packetizer applies on the way out (pair slot p of a talker
-                emits its L into channel 2p and its R into 2p+1), so a pair
-                that goes round the loop keeps its channel identity. The
-                de-interleave assembles each sample EVENT's {L, R} by the
-                samples' own channel parity, never by arrival order, so an
-                odd-length beat boundary or a mid-frame stall cannot swap
-                them. An event whose R channel does not exist on the wire
-                (odd channels_per_frame: the dangling last channel, or the
-                1-channel mono wire) commits {L, 24'd0}.
-
-                LOOP QUEUE (paced sequence replay - the 0x0036 rework). The
-                pre-queue bucket was a latest-sample hold, the same slip
-                policy as the front-end buckets - CORRECT for once-per-sample
-                sources, WRONG for a source that bursts a 6-sample PDU at
-                wire speed: the walk read the block's last sample ~5 times
-                and skipped the rest, a dup+skip stair on the 8 kHz PDU
-                lattice (user audio capture 2026-08-09: 9895 glitches/s with
-                8000 +/- 1000 Hz sidebands; tb/verilator/milan_dp [T68]
-                measured 76 dup / 56 skip per 60 sent at the desk). That slip
-                law is SUPERSEDED for this bucket by a per-pair elastic
-                queue:
-
-                  * STORAGE: LB_PAIRS_C x LB_QDEPTH_C x 48 b, one flat
-                    single-write single-read array (512 x 48 at the 8x8 ship
-                    shape fits one RAMB36; 64 x 48 at 1x1; the array takes
-                    no reset - the per-pair pointers make unwritten words
-                    unreachable). LB_QDEPTH_C = 16 = one class-A PDU (6 sample
-                    events, Milan 6.3.5) + 10 events of arrival-jitter margin.
-                  * PUSH: the de-interleave commits one complete {L, R}
-                    sample event per pair as its samples arrive. A beat can
-                    carry TWO commits (the 1-channel mono wire puts both of
-                    its samples on pair 0; an odd-channel wire can close one
-                    event and end another in the same beat), so commits pass
-                    through a 4-deep skid that drains one push per cycle into
-                    the array. Wire beats are >= 8 clk_i apart (64-bit beats
-                    from the byte-serial MAC), so the skid cannot
-                    sustainably overflow; if a harness drives faster anyway
-                    the NEWEST commit is refused and counted on
-                    lb_skip_cnt_o. A skid entry is a commit DESCRIPTOR (its
-                    form and beat slot): both commits of a beat are
-                    arrangements of that beat's {stash-or-0, smp0, smp1},
-                    which a 4-slot beat bank holds once (#640 M6).
-                  * POP: each media tick runs a PRE-WALK of LB_PAIRS_C + 1
-                    cycles before the slot walk, popping exactly one event
-                    per non-empty pair into the lb_hold_r bank; the slot walk
-                    then reads the holds exactly as before. EVERY fed pair is
-                    popped, mapped or not, so a remap never replays samples
-                    that queued up while the pair was unmapped.
-                  * PRIME: a pair starts popping only after its stream's
-                    first complete PDU (the accepted tlast beat) - popping
-                    mid-first-burst would re-open the premature-read the
-                    queue exists to close. Priming is per stream, cleared
-                    only by reset/flush.
-                  * SLIP, HONEST AND BOUNDED: queue empty at a tick
-                    (upstream slower) = the hold repeats the last event, ONE
-                    dup, counted on lb_dup_cnt_o (primed AND fed pairs only,
-                    so an idle pair counts nothing). Queue full at a push
-                    (upstream faster) = the OLDEST event is dropped, ONE
-                    skip, counted on lb_skip_cnt_o. Both counters saturate
-                    at 16'hFFFF. With locked clocks both stay at ZERO - the
-                    acceptance state ([T68] LB_SEQ_FIXED).
-                  * FLUSH: lb_flush_i[s] (bind wipe / stream-table eviction)
-                    empties stream s's pair queues, un-primes and un-feeds
-                    them, kills its in-flight skid entries and assembly
-                    stash, and zeroes its holds - no stale samples replay on
-                    a rebind. loop_fed_r (the R5 capability rail) stays
-                    sticky since reset: it answers "does the tap reach this
-                    module at all", which a bind cycle does not change.
-                  * RECENTRE (#645): nothing else moves a queue's fill, so a
-                    stream that changed clocks keeps whatever phase the
-                    change left it, up to a tick from an edge. lb_recentre_i
-                    [s] (milan_datapath's settle recentre, once the media
-                    plane has settled) arms stream s. The target is
-                    LB_TARGET_C = (LB_QDEPTH_C + 6) / 2 = 11 at a class-A
-                    PDU end: five events of the previous PDU still queued
-                    when the next one's first event lands, so that event
-                    pops 5 to 6 ticks after it lands. The sixteen-event
-                    depth leaves about five ticks on either side, covering
-                    the ruled arrival envelope of 0 to 60 us lateness.
-                    As the stream's next PDU starts, the events its first
-                    pair has left decide for all its pairs alike: short
-                    of five, and the walks that start next hold each pair's
-                    pop, one walk per missing event; more than five, and
-                    the next walk drops each pair's excess events before
-                    the pop, reaching the target. Deciding at the start
-                    keeps a walk inside the PDU's own beats out of the count.
-                    Held pops reach the target, or (a walk between the PDU's
-                    first beat and its first event's landing) fall those few
-                    cycles short of it. All
-                    pairs act in the same walks, so they stay in lockstep
-                    and no frame is emitted half re-centred. It is a
-                    declared discontinuity, not a slip: neither counter
-                    moves. An unprimed stream ignores the pulse, a flush
-                    cancels it, and a pulse on the PDU's first beat arms
-                    for the next PDU.
-
-                MAPPED-BUT-UNFED (docs/testing/methodology.md R5): a loopback
-                slot with no payload behind it emits 24'd0 - the same bytes a
-                working, quiet slot emits. The map readback therefore carries
-                a two-bit CAPABILITY MASK (see map_rd_data_o) so "not
-                connected" and "connected and silent" are never the same
-                reading. This matters more than it looks: the AX7101 routes
-                no audio pins in either direction, so on that board EVERY
-                talker's audio comes through this bucket and a lying zero
-                here is a lying zero for the whole product.
-
-                VERIFICATION (methodology levels / oracles):
-                  L0 tb/verilator/chmap_capture - this module against the
-                     clause-derived expectation, per-channel DISTINCT values
-                     throughout (R4), with TWO negative controls: a
-                     single-parity inversion (11 failures) and a full L/R
-                     swap (17 failures, values perfectly transposed). The
-                     queue law's own legs: paced in-order replay (oldest
-                     first), empty-tick repeat counted, overflow drop-oldest
-                     counted, flush-on-rebind, the mono degenerate wire, and
-                     the all-32-pairs concurrent ramp; and the settle
-                     recentre's ([LRC]): hold, drop and no-op at the next
-                     PDU, lockstep across pairs, no counter moved, the
-                     unprimed, flushed and same-beat cases. The media plane's own
-                     settle drives it in tb/verilator/follow_ring.
-                  L2 the same harness runs the pairs through the REAL
-                     KL_aaf_packetizer and reads the emitted AVTPDU payload
-                     bytes - the oracle is the frame on the AXIS port, not
-                     an internal signal.
-                  L3 tests/features/chmap_capture_identity.feature - the
-                     clause itself (7.3.3 / 7.3.5 / 1722.1 7.2.19) restated
-                     as an independent model, so a model/RTL divergence is a
-                     disagreement rather than two copies of one mistake.
-                  L1 the milan_datapath binding is NOT provable from inside
-                     this file: the loopback pins are DEFAULTED, so an
-                     unwired integration elaborates, synthesises and passes
-                     every L0/L2 check while carrying no audio at all. That
-                     is exactly what the capability mask exists to catch -
-                     loop_mapped=1 with loop_fed=0 IS the unwired binding,
-                     and it is the first thing the silicon procedure reads.
-                     The paced-replay law at the datapath level is
-                     tb/verilator/milan_dp [T68]: zero dup / zero skip /
-                     zero alien against a paced ramp through the whole RX ->
-                     loop -> TX path.
-                  L1 the TDM frame handoff is tb/verilator/capture_coherence:
-                     the real TDM8 master, media NCO, grid aligner, this
-                     module and the packetizer at the 1x1 TDM8 shape, the
-                     #451 pattern on the data pin, every AAF column one TDM
-                     frame through INTERNAL drift sweeps and CRF locks, and
-                     the per-pair hold (the pre-#617 law) as a mutant that
-                     must fail.
-
-                EMIT (media sample tick): on tick_i the engine first runs the
-                LOOP pre-walk (pop one queued event per fed pair into
-                lb_hold_r), then walks the slot map low-to-high; EVERY slot
-                injects one pair (pair_valid_o one-cycle pulse + pair_slot_o
-                + pair_l_o/pair_r_o) then idles GAP_CYC_P cycles before the
-                next slot - the proven inject cadence the packetizer admits
-                (one pair per cycle with a settle gap, mirroring the golden
-                NxN TB's pair()). An unmapped slot injects silence rather
-                than being skipped: it is the packetizer's per-sample slot
-                coverage that decides whether a talker frames at all, and
-                while this crossbar is armed it OWNS that coverage -
-                milan_datapath muxes the KL_pair_zero_fill guard out of the
-                path. Skipping therefore cost the WHOLE talker its stream,
-                not one channel its audio (Milan v1.2 5.3.7.3). Six media
-                ticks (6 samples/ch) fill one AVTPDU per talker on the shared
-                6-sample cadence; a tick arriving mid-walk is queued one deep
-                (never dropped).
-
-                WALK BUDGET: the pre-walk costs LB_PAIRS_C + 1 cycles (one
-                pop issue per pair, one data-return drain), then a slot costs
-                one CM_STEP_S cycle plus the GAP_CYC_P+1 cycles CM_GAP_S
-                takes to count GAP_CYC_P down to zero AND advance, so the
-                walk is 1 + (LB_PAIRS_C + 1) + N_SLOTS_P *
-                (GAP_CYC_P + 2 + 2 * INPUT_LOOPBACK_P)
-                cycles including the CM_IDLE_S cycle that starts it, and it
-                must fit inside one media tick. At the shipping 8x8 that is
-                1 + 33 + 32*26 = 866 against MILAN_CLK_FREQ_HZ/48000 (2083
-                at 100 MHz, 1041 at 50 MHz - the worst-case budget).
-                Input loopback adds two synchronous-read cycles per slot:
-                930 cycles with 32 legacy pre-walk pairs; 899 when the
-                legacy bucket is disabled and has one pair. Covering
-                the unmapped slots does not raise that ceiling - a fully
-                mapped board already pays all 32, and the shipped 8x8 map is
-                fully mapped - it only stops a sparsely mapped board from
-                finishing early. tb/verilator/chmap_capture [A4] MEASURES
-                the walk against the budget rather than restating it, with
-                an all-unmapped map, which is now the worst case.
-
-  Company     : Kebag Logic
-  Project     : Milan AVTP
-------------------------------------------------------------------------------
-*/
-
-//! Per-pair-slot TX source mux (NXN §2.1 capture family): a 32-slot map RAM
-//! ({half, idxh, en, src, idx}) routes each packetizer pair slot to a source
-//! bucket, with a per-half enable so one stream channel of a slot can be
-//! mapped while its sibling stays silent
-//! (I2S capture / TDM / tone / RX-stream loopback / silence; source 3 is a
-//! reserved-zero ABI encoding);
-//! free-running source holds (the TDM bucket frame-atomic: whole frames are
-//! published at the frame's last pair and snapshotted at each walk's tick),
-//! per-tick low-to-high slot walk emitting the
-//! packetizer inject cadence (one pulse + GAP_CYC_P settle) on EVERY slot,
-//! unmapped ones carrying PCM silence so an unmapped channel never costs its
-//! talker the stream. The loopback bucket de-interleaves the depacketizer
-//! payload clone
-//! (IEEE 1722-2016 7.3.3/7.3.5) into per-(stream, channel pair) elastic
-//! queues (depth 16 = one PDU + margin) popped one event per media tick -
-//! paced in-order replay of a bursty source, dup-on-empty / drop-oldest-on-
-//! full counted honestly, flushed on bind wipe. Single clock, no CDC.
+ * KL_chan_map_capture: chooses for every channel of every talker which sound it sends.
+ *
+ * Map: one entry for each channel of the pair slots of KL_aaf_packetizer, two for a slot:
+ *   {en[12], half[11], src[10:8], idxh[7:4], idx[3:0]}
+ *   en    0: the channel is silent
+ *   src   0 silence, 1 the I2S pair, 2 the TDM pair idx, 4 the test tone, 5 the channel pair idx of the
+ *         received stream idxh, 6 the same from the input buffer (INPUT_LOOPBACK_P); any other: silence
+ *   half  0 the left sample of the pair, 1 the right one
+ *
+ * Walk: at every media tick, once per sample, the module goes through all slots and gives out one pair
+ * each. A silent channel is given out too: the packetizer sends no frame before all its pairs are there.
+ * The walk must end before the next tick. It takes 1 + (LB_PAIRS_C + 1) + N_SLOTS_P * (GAP_CYC_P + 2)
+ * cycles, and 2 more per slot with INPUT_LOOPBACK_P. That is 866 with 8 streams, of 1041 at 50 MHz.
+ *
+ * TDM: the pairs of a frame arrive one after the other, but all channels of a sample must be of one
+ * instant (IEEE 1722-2016 7.3.5). So a frame is gathered in tdm_stage_r, moved as a whole to tdm_frame_r
+ * when its last pair comes, and copied to tdm_walk_r at the tick (#617).
+ *
+ * LOOP, the way of a received stream back to a talker: a PDU brings six samples at once and the walk
+ * takes one at a tick, so each pair of channels has a queue of 16. An empty queue repeats its last sample
+ * (lb_dup_cnt_o), a full one loses its oldest (lb_skip_cnt_o). With locked clocks neither happens.
+ *
+ * Recentre: after a change of the clock a queue may stay nearly empty or nearly full. A pulse on
+ * lb_recentre_i brings it back to the middle at the next PDU (#645).
+ *
+ * There is one clock: every source has crossed into clk_i before.
+ *
+ * Reasons: docs/design/TALKER_PATH.md; for TDM also docs/design/TIME_SYNC.md, "Talker capture handoff",
+ * and for the recentre docs/design/MEDIA_CLOCK_FOLLOWING.md, "Settle recentre".
+ */
 
 `default_nettype none
 
@@ -631,19 +292,9 @@ module KL_chan_map_capture #(
   wire lb_w0_w = lb_ok_w && (32'(lb_ch0_w) < N_LB_CH_P);
   wire lb_w1_w = lb_ok_w && (32'(lb_ch1_w) < N_LB_CH_P);
 
-  //! ---- loopback indexing as PLAIN COMB WIRES (hazard-class hoist) --------
-  //! Hazard class: an `automatic` function temporary computed and consumed
-  //! INSIDE a clocked process, feeding a RAM write address / lane select /
-  //! source index. Vivado has bound such temporaries against a re-timed copy
-  //! of an advancing register while Verilator matched the RTL intent - the
-  //! VERSION 0x0030 seeder hoist in KL_aecp_response_builder (w_odsd_v /
-  //! w_odsd_t, the 0x002D silicon +1-key shift) is the precedent, and the
-  //! t532 capture-side find (silicon 2026-08-09: fabric-side map writes and
-  //! LOOP taps landing off-by-one against a byte-exact AECP store) is the
-  //! same signature on THIS path. lb_addr()/lb_chwrap() are evaluated here
-  //! at module scope; every clocked process below indexes ONLY through
-  //! these wires, so nothing is left for synthesis to re-time against the
-  //! position walk.
+  //! Every index into a memory is a wire out here. As a variable inside the clocked block, Vivado tied one
+  //! to a register's value of another cycle, though the simulation was right; on hardware the samples
+  //! then went to the channel beside.
   wire [LBPW_C-1:0] lb_a0_w  = lb_addr(lb_tuser_i, lb_ch0_w);
   wire [LBPW_C-1:0] lb_a1_w  = lb_addr(lb_tuser_i, lb_ch1_w);
   wire [3:0]        lb_nxt_w = lb_tlast_i ? 4'd0
@@ -916,10 +567,8 @@ module KL_chan_map_capture #(
       rc_arm_r       <= '0;
       rc_dec_r       <= '0;
       skid_v_r       <= '0;
-      //! functionally invisible (a descriptor is read only once written):
-      //! with the loopback feed tied off, these never-written arrays send
-      //! Verilator 5.050's gate optimiser into an internal error
-      //! (V3Gate.cpp:986) unless they take a reset
+      //! read only when written, so no reset is needed; but without one Verilator 5.050 fails with an
+      //! internal error (V3Gate.cpp:986) when LOOP is not connected
       for (int k = 0; k < int'(LB_SKID_C); k++) begin
         skid_form_r[k] <= '0;
         skid_beat_r[k] <= '0;
@@ -1036,40 +685,10 @@ module KL_chan_map_capture #(
   //! the frame is taken in the cycle of the tick; for a tick that came during a walk, when its own begins
   wire tdm_snap_w = (st_r == CM_IDLE_S) && (tick_pend_r ? tick_late_r : tick_i);
 
-  // ---------------------------------------------------------------------- //
-  // TDM junction slip counters: a frequency-phase detector on the frame     //
-  // bank's publishes (fsync grid) vs the walk's snapshots (media grid).     //
-  // The frame marker is the frame close, the publish itself, and the        //
-  // consume is the snapshot, so the pair counts the walk's own slips: a     //
-  // snapshot finding no frame published since the last is a dup (the walk  //
-  // repeats a frame), a publish landing on an unread one is a skip (no walk //
-  // read that frame). Rate accounting only - which slots a walk maps does   //
-  // not matter, so this stays honest for every map. Counts gate on          //
-  // tdm_fed_r so a bench with no TDM feed reads 0/0 rather than a dup per   //
-  // tick forever. Saturating like the LOOP counters; with aligned grids     //
-  // both stay at ZERO - the #74 acceptance state. Until #617 the marker was //
-  // the slot-0 write and the consume the tick: the same rate, at an instant //
-  // three TDM8 pair periods from the one the walk crosses, so a lock parked //
-  // on the walk's crossing repeated and skipped frames while the pair read  //
-  // static.                                                                 //
-  //                                                                         //
-  // COINCIDENCE (#74 item 2). A snapshot and a close in the same cycle: the //
-  // snapshot takes the frame published before, when there is one, and the  //
-  // coincident close pends in its place - which is what the walk bank does  //
-  // on that edge. The law until #74 item 2 cleared pend instead, dropping a //
-  // marker uncounted. A free-running grid dithering across the tick then    //
-  // counted about a dozen dups per real slip and read a skip-direction slip //
-  // as dups with no skip; a loop locked with the marker on the tick         //
-  // chattered thousands of dups per 0.2 s (PR #323 [R1]). Carried over, a   //
-  // passage whose marker dithers between two adjacent cycles counts once,   //
-  // in its direction (tb/verilator/media_grid_align [G9]); a wider dither   //
-  // on the way through adds balanced dup/skip pairs. What keeps the LOCK    //
-  // clean is the other half: milan_datapath hands KL_media_grid_align this  //
-  // same close as its frame marker and the tick one cycle late, and the     //
-  // aligner parks the lock a keep-off (256 cycles) either side of the       //
-  // walk's crossing, so a lock never dithers across it and a real step      //
-  // slip there counts exactly once ([G7]/[G8] grade the default keep-off).  //
-  // ---------------------------------------------------------------------- //
+  //! A frame that completes and one that is taken, each marks its side of the crossing between the bus
+  //! and the media clock. Taken twice is a repeat, completed twice is a loss. In the same cycle the
+  //! older frame is taken and the new one waits, so a phase that trembles around the tick counts nothing
+  //! (#74). Nothing counts before the first frame. docs/design/TIME_SYNC.md, "Talker capture handoff".
   logic tdm_fed_r        /* verilator public_flat_rd */;
   logic tdm_frame_pend_r /* verilator public_flat_rd */;
 

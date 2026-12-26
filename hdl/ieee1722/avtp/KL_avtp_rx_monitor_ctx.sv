@@ -229,9 +229,8 @@ module KL_avtp_rx_monitor_ctx #(
   logic [DEPKT_PEND_W_C-1:0] dpdu_pend_r  [N_LISTENERS_P];
   logic [DEPKT_PEND_W_C-1:0] ddrop_pend_r [N_LISTENERS_P];
 
-  //! Milan Table 5.6 interval machinery: per-stream seen-flag masks in
-  //! CNT-column format (only the six anomaly columns and FRAMES_RX are ever set, so
-  //! synthesis prunes the rest) + the per-stream commit-pending bit
+  //! what this interval has seen, one bit for each counter number, and whether its commit waits. Only
+  //! FRAMES_RX and the six counters of intervals are ever set
   logic [11:0]              iv_seen_r [N_LISTENERS_P];
   logic [N_LISTENERS_P-1:0] iv_pend_r;
   //! the rest of a walk over counters that a PDU has interrupted; it goes on after the PDU's own walk
@@ -642,14 +641,9 @@ module KL_avtp_rx_monitor_ctx #(
   wire [4:0]  leg_word_w = ram_waddr_w[4:0];
 
   //! The GET_COUNTERS table: every context's ten counters. It copies each write to the RAM, so the
-  //! RAM's read port stays the engine's.
-  //! NO reset ON PURPOSE: the mirror shadows a BRAM that has none either.
-  //! Both power up all-zero (Xilinx GSR / Verilator zero-init), and every
-  //! later word arrives by write-through, so a reset clause adds nothing -
-  //! except that it FORBIDS distributed-RAM inference and turns the array
-  //! into N x 10 x 32 fabric flops + a read mux (measured: +894 LUT /
-  //! +2,560 FF on the 8x8, the DRC UTLZ-1 round of 2026-07-28).
-  //! One write, and one read that names context and counter: all that a distributed RAM can do.
+  //! RAM's read port stays the engine's. One write, and one read that names context and counter: all that
+  //! a distributed RAM can do. It has no reset, or it would become flip-flops; the RAM has none either, and
+  //! both start at zero.
   wire cntw_hit_w = ram_we_w &&
                     (ram_waddr_w[4:0] >= W_CNT0_C) &&
                     (ram_waddr_w[4:0] < W_CNT0_C + 5'd10) &&
