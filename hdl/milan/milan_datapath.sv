@@ -1,62 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-//! # milan_datapath — Milan TSN fabric endpoint
-//!
-//! This is the single clean hardware boundary instantiated by the LiteX SoC. It
-//! contains the complete vendor-neutral protocol and media fabric and is fully
-//! open-toolchain verifiable (Verilator + Yosys). Its external boundaries are
-//! AXI-Lite control, protocol memory, MAC AXIS and physical audio.
-//!
-//! What it owns:
-//!   milan_csr · the PHC (timestamp_counter + ptp_csr_sync) ·
-//!   rx_mac_filter (TCAM) · the AVTP/AAF/CRF stream engines · KL_maap ·
-//!   adp_tx_arbiter · ethernet_events · **KL_pp_shadow**, the protocol
-//!   processor, which is this device's entire IEEE 1722.1 / SRP control plane.
-//!
-//! THE CONTROL PLANE IS THE PROTOCOL PROCESSOR, AND ONLY THAT (2026-08-13).
-//! This repository's own ADP advertiser, AECP/AEM engine, ACMP talker and
-//! listener, and lwSRP applicant are DELETED - no parameter, no fallback, no
-//! shadow arm (USER, explicit and repeated: "remove the old code AECP/ACMP/ADP
-//! the lwSRP shall be removed as well. Only use the uCPU code"; "do not leave
-//! the option, remove everything out of the code base that is legacy").
-//!
-//! WHAT A CONTROLLER GETS, STATED ONCE SO NO READER HAS TO DISCOVER IT:
-//! the entity DISCOVERS over ADP, connects over ACMP, reserves over SRP, and
-//! serves the protocol processor's implemented AECP inventory. That includes
-//! READ_DESCRIPTOR, solicited GET_COUNTERS, selected getters and setters,
-//! Identify control, the unsolicited registration pair,
-//! GET_AUDIO_MAP, GET_DYNAMIC_INFO, and Milan GET_MILAN_INFO. Unsupported operations receive the
-//! conformant NOT_IMPLEMENTED fallback. IDENTIFY_NOTIFICATION sent as a command
-//! is BAD_ARGUMENTS.
-//! AN ECHO IS NOT AN IMPLEMENTATION - and since 0x0002_0054 no MANDATORY
-//! command answers the echo: the stream setters landed at 0x0053 and name
-//! access at 0x0054, and 0x0055 wires the Table 5.22 observed triggers
-//! (the per-descriptor counter-change arbiter and the complete served-state
-//! comparators for GET_AVB_INFO and GET_AS_PATH) into the
-//! processor's notification scheduler beside the command-driven pushes
-//! and the 5.4.5.3 controller monitor. Live audio-map mutation is
-//! implemented, but saved-state persistence is absent. SET_CLOCK_SOURCE is
-//! stored by the processor AND consumed by the media plane (#74): the
-//! resolved selection gates the MMCM servo, the grid-align loop and the mr
-//! machinery - see the media-clock banner. If the descriptor image was never
-//! loaded at PP_DESC_BASE_P the
-//! range check fails before any locate runs, so an unloaded image answers
-//! BAD_ARGUMENTS - not NO_SUCH_DESCRIPTOR. That difference is the bench
-//! discriminator: BAD_ARGUMENTS everywhere = no image. Legacy CSR faces with no
-//! live processor output read STRUCTURAL ZEROS and are documented at their
-//! tie-offs. The current compliance blockers are recorded in
-//! docs/testing/MILAN_V12_AUDIT_2026-08-16.md.
-//! What moved OUT to the integration layer:
-//!   * the **1G RGMII MAC** → exposed as a **MAC-facing AXIS pair** + MAC cfg/status
-//!     ports, so the MAC is attached at the board layer (LiteEth `LiteEthMAC`, or
-//!     Forencich `eth_mac_1g_rgmii_fifo`). This keeps the wrapper synth/sim-clean.
-//!
-//! Boundary summary:
-//!   CPU  ── AXI4-Lite slave (s_axi_*, 16-bit offset) ─────► control plane
-//!   MAC  ── m_axis_mac_tx_* (→MAC) / s_axis_mac_rx_* (MAC→) + o_mac_* cfg / i_mac_* status
-//!   MEM  ── protocol-processor descriptor and response-buffer request/response faces
-//!   IRQ  ── o_irq_csr (diagnostic aggregate; the product firmware polls its CSR state)
+// milan_datapath: all hardware of the end station between the MAC, the audio pins and the CPU's bus.
+//
+// Inside:
+//   registers     milan_csr, through which software reaches everything here
+//   time          timestamp_counter is the device's clock, the PHC; KL_gptp_shadow steers it by gPTP
+//   control       KL_pp_shadow, the protocol processor: ADP, AECP, ACMP and SRP; KL_maap: the multicast
+//                 addresses. With CTRL_SPLIT_P = 1 the firmware does all five, over the i_ctl_* ports
+//   listener      avtp_stream_parser, KL_avtp_rx_monitor_ctx, KL_aaf_rx_depacketizer, KL_chan_map_render
+//   talker        KL_chan_map_capture, KL_aaf_packetizer
+//   media clock   KL_crf_rx, KL_crf_tx, KL_aaf_clock_meter, KL_mmcm_drp_servo
+//   transmit      adp_tx_arbiter puts streams, gPTP and control frames on the one way to the MAC
+//
+// Outside: the MAC, the PHY, the main memory and the clocks. sw/litex/milan_soc.py connects them.
+//
+// The builder sets the parameters from the end station's configuration (sw/builder/endstation_builder.py).
+// A set that contradicts itself is refused when the design is built.
+//
+// Reasons, the memory ports' contract and what is missing without each optional block:
+// docs/design/DATAPATH_FACE.md. One frame, hop by hop: docs/fpga/DATAPLANE_WALKTHROUGH.md.
 
 `default_nettype none
 `include "ethernet_events.svh"
@@ -68,8 +31,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // --- gPTP -----------------------------------------------------------------
   //! 1: KL_gptp_shadow runs gPTP and steers the PHC. 0: nobody does, and the time counts as uncertain
   parameter bit GPTP_PLANE_EN_P = 1'b1,
-  //! Absolute in SoC builds, relative in self-contained Verilator benches.
-  //! The image bakes in the config's station MAC, priority1 and fabric clock.
+  //! the gPTP program. The builder gives an absolute path; it holds the station's address and priority1
   parameter string GPTP_UCODE_HEX_P = "gptp_ucode.hex",
   //! nanoseconds that the PHC advances in a clock. 0: one period of MILAN_CLK_FREQ_HZ. Only a bench
   //! whose clock and PHC do not agree sets it (#360)
@@ -121,31 +83,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! a quarter of a second for KL_ptp_clock_validity, in clocks. It measures the 0.25 s after a new
   //! grandmaster (Milan v1.2 Annex B.1.1), which are real time
   parameter int CLKV_QTICK_CYC_P = MILAN_CLK_FREQ_HZ / 4,
-  // ==========================================================================
-  //  OPTIONAL-BLOCK PRUNE PARAMETERS (docs/design/AREA_BUDGET.md tier 1).
-  //  Every one of them DEFAULTS TO 1 = PRESENT, so a build that passes none
-  //  of them elaborates the exact shape that ships today - a parameter that
-  //  changed a shipping build merely by existing would be a behaviour change
-  //  in disguise. They are ELABORATION-TIME: 0 makes synthesis DROP the
-  //  instance, which a runtime CSR enable never does. Where a runtime enable
-  //  already exists the two compose - the parameter decides whether the logic
-  //  is BUILT, the CSR bit decides whether the built logic RUNS - and a
-  //  pruned block behaves exactly as its runtime-disabled self does today
-  //  (each tie-off below states the term-by-term equivalence).
-  //  sw/builder/endstation_builder.py refuses a config that asks for a
-  //  feature one of these pruned (board.features), so an absent block is
-  //  never silent.
-  // ==========================================================================
-  //! Media-clock servo (KL_mmcm_drp_servo, 933 LUT / 807 FF measured).
-  //! 0 prunes it and parks the MMCM control ports: no DRP access, no phase
-  //! step, MMCM never reset, A_MCSRV_STAT 0x8F8 reads 0. Legal ONLY when the
-  //! media clock is INTERNAL - the servo is the actuator for the CRF
-  //! selection (clock_source == AEM_CRF_CLKSRC_C; no stream-derived source
-  //! is advertised, #389), so a pruned build cannot discipline the audio
-  //! MMCM to a remote grandmaster at all. The builder gate keys on
-  //! clocking.media_clock_sources == [internal].
-  //! Milan Table 5.4 observation interval (KL_talker_diag_ctx), in datapath
-  //! clock cycles; the clause bounds it at <= 1 s. TBs shrink it.
+  //! the interval in which a Stream Output's counters are observed (Milan v1.2 Table 5.4), at most 1 s
   parameter int DIAG_TICK_CYC_P = MILAN_CLK_FREQ_HZ,
   //! the same for a Stream Input, AAF and CRF (Milan v1.2 Table 5.6)
   parameter int LDIAG_IVAL_CYC_P = MILAN_CLK_FREQ_HZ,
@@ -170,12 +108,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   parameter int RXFILT_P = 1,
   //! debug registers 0x8B4 to 0x8D0
   parameter int DPROBES_P = 1,
-  //! Protocol-processor timer compression for SIMULATION only (the
-  //! CLKV_QTICK_CYC_P precedent). Defaults are REAL time and are what silicon
-  //! builds use: at 100 MHz, 100 clk = 1 us and 1000 us = 1 ms. A harness
-  //! overrides them so a 5 s ADP cadence is reachable in a few thousand
-  //! cycles. THERE IS NO PP_PLANE_P: the processor is not optional, it is the
-  //! control plane (the legacy 1722.1/SRP plane is deleted, USER 2026-08-13).
+
+  // --- the control protocols -----------------------------------------------------
+  //! clocks in 1 us and microseconds in 1 ms, for the protocol processor's timers; a bench lowers them
   parameter int PP_TIM_DIV_US_P = MILAN_CLK_FREQ_HZ / 1_000_000,
   parameter int PP_TIM_DIV_MS_P = 1000,
   //! the writer of the channel maps into the saved state (#637): clocks in 1 ms of its timers, which are
@@ -208,13 +143,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   parameter int REBOOT_MAC_TX_OCTETS_P = 32_768,
   //! the slowest line rate of the MAC, in Mbps, for the same wait
   parameter int REBOOT_MAC_MIN_MBPS_P  = 10,
-  //! the idle clocks the control lane's gasket holds after every control
-  //! frame (ctl_ifg, the 2026-07-19 silicon workaround); 0 bypasses the
-  //! gasket. A parameter so the bench check that may shorten or retire it
-  //! (#1115) touches no RTL. The lower classes' bounds and the watchdog
-  //! margins at A_TXARB_DIAG are stated at 512, and tb/verilator/adp_tx
-  //! sim_trunk.cpp checks its gasket against this default; the REBOOT egress
-  //! bound is derived from the value built
+  //! clocks without a frame after each control frame; 0: none (#1115). The limits that A_TXARB_DIAG reports
+  //! hold for 512
   parameter int unsigned CTL_IFG_GAP_CYCLES_P = 512,
   //! 1: a gPTP or control frame starts only when the one before it has left the MAC, as i_ethtxend_tgl says
   //! (#1118). 0 for a MAC that does not flip that signal
