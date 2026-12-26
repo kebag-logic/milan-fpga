@@ -79,6 +79,15 @@
  *      lower frame's end never comes. The gate is closed on every clock of
  *      it, no lower frame starts in it, class A is not gated, and the gate
  *      opens on the clock after it with no frame end.
+ *   M  T_egress (#1121): an MRPDU committed behind everything that can be
+ *      ahead of it: the frame FIFO full of the shortest records the mailbox
+ *      driver sends, a maximum record in the packer and the SRP ring full of
+ *      the shortest; class A at every interval start, at five phases, and the
+ *      gPTP plane's six frames from the commit. The MRPDU's first beat must
+ *      reach the MAC within CTRL_LOOP_T_EGRESS_<rate>_US of the commit. The
+ *      ring, the driver's floor and the figure are read from the firmware's
+ *      headers. +fifo_record= fills the FIFO with shorter records, as if one
+ *      of its writers sent them.
  * Each gPTP and control frame waits from the cycle its first beat is valid at
  * gptp_ctl_mux (a control frame's at the gasket's output) to the cycle the
  * MAC takes that beat, and must start within
@@ -176,6 +185,8 @@ constexpr long kTraceFramesPerRelease = 4;
 constexpr int kTraceClassABytes = 234;
 //! V: the recovery's shortest length, 20 us
 constexpr long kRecoveryCyc = 1000;
+//! M: the class A phases it sweeps
+constexpr long kPhases = 5;
 
 //! E, _mac_tx_egress_octets(8, crossed): every beat the MAC's buffers hold
 //! (its datapath crossing, the store-and-forward FIFO and the core's crossing
@@ -279,6 +290,21 @@ std::string read_text(const char* path) {
     return ss.str();
 }
 
+//! an unsigned the firmware's header states, or -1
+long header_value(const char* path, const std::string& name) {
+    const std::string text = read_text(path);
+    std::smatch m;
+    return std::regex_search(text, m, std::regex("\n#define " + name + " (\\d+)u")) ? std::stol(m[1]) : -1;
+}
+
+//! the octets of the records that fill the frame FIFO in M: the driver's
+//! floor, or a shorter one of one writer's (+fifo_record=)
+long fifo_record(long least) {
+    const std::string arg = Verilated::commandArgsPlusMatch("fifo_record=");
+    const std::string key = "+fifo_record=";
+    return arg.rfind(key, 0) == 0 ? std::stol(arg.substr(key.size())) : least;
+}
+
 struct Frame { int id; int bytes; long release; };
 struct MacFrame { int bytes; bool complete; bool lower; long whole_at; };
 struct Shape { const char* name; int aaf; };
@@ -302,6 +328,7 @@ class TrunkBoundHarness {
             grade_ready_mac(r, "P", 1);
             grade_fill(r);
             grade_recovery(r);
+            grade_egress(r);
             for (const Shape& sh : kShapes) {
                 grade_burst(r, sh, kMacSlots);
                 grade_burst(r, sh, kStressSlots);
@@ -392,6 +419,8 @@ class TrunkBoundHarness {
         adv_left_ = 0;
         c_first_taken_ = -1;
         long_started_ = -1;
+        mrpdu_ = -1;
+        mrpdu_started_ = -1;
         ctl_since_ = -1;
         mac_always_ready_ = false;
         a_on_ctl_grant_ = false;
@@ -610,6 +639,7 @@ class TrunkBoundHarness {
             if (s == kA) a_taken_.push_back(cycle_);
             if (s == kC && c_first_taken_ < 0) c_first_taken_ = cycle_;
             if (s == kC && lens_[s][id] == kLongCtlBytes && long_started_ < 0) long_started_ = cycle_;
+            if (s == kC && id == mrpdu_) mrpdu_started_ = cycle_;
             //! a class A frame released the cycle after a control frame's grant
             if (a_on_ctl_grant_ && s == kC && src_[kA].q.empty()) queue(kA, kClassABytes, cycle_ + 1);
         }
@@ -927,6 +957,66 @@ class TrunkBoundHarness {
         ck_label(r, "the gate opens on the clock after it, with no frame end", rec_reopen_, 1);
     }
 
+    //! M: the longest an MRPDU waits from its commit (egress_bound.py's bound)
+    void grade_egress(const Rate& r) {
+        const char* const driver = "../../../sw/firmware/ctrl/mbx/mbx.h";
+        const char* const contract = "../../../sw/firmware/ctrl/mbx/mbx_contract.h";
+        const char* const loop = "../../../sw/firmware/ctrl/loop/ctrl_loop.h";
+        const long least = header_value(driver, "MBX_TX_LEAST_BYTES");
+        const long ring = header_value(contract, "MBX_CH_SRP_TX_WORDS");
+        const long header = header_value(contract, "MBX_TX_HDR_WORDS");
+        const long stated = header_value(loop, "CTRL_LOOP_T_EGRESS_" + std::to_string(r.mbps) + "_US");
+        if (least < 0 || ring < 0 || header < 0 || stated < 0) {
+            reset(r, "M");
+            ck_label(r, "the firmware's headers state the floor, the ring and T_egress", 0, 1);
+            return;
+        }
+        const int filler = int(fifo_record(least));
+        //! the records that fit the ring ahead of the MRPDU
+        const long ahead = ring / (header + (least + 3) / 4) - 1;
+        long worst = 0;
+        long held = kMacPayloadBeats;
+        for (long phase = 0; phase < kPhases; phase++) {
+            reset(r, "M");
+            src_[kC].paced_between = true;
+            ctl_cutoff_ = kDrainCyc * 4;
+            long n = 0;
+            long long_id = -1;
+            long commit = -1;
+            while (cycle_ < ctl_cutoff_ && mrpdu_started_ < 0) {
+                if (cycle_ == n * kIntervalCyc + phase * kIntervalCyc / kPhases) {
+                    for (long k = 0; k < a_frames(r); k++) queue(kA, kClassABytes, cycle_);
+                    n++;
+                }
+                //! the FIFO is filled until it refuses a beat, then the maximum
+                //! record goes to the packer; its first beat taken, the MRPDU
+                //! is committed behind the whole ring
+                if (long_id < 0 && src_[kC].q.empty()) {
+                    if (ctl_refused_ > 0) long_id = long(lens_[kC].size());
+                    queue(kC, long_id < 0 ? filler : kLongCtlBytes, cycle_);
+                }
+                if (commit < 0 && long_id >= 0 && started_[kC] > long_id) {
+                    commit = cycle_;
+                    held = std::min(held, long_id - long(delivered_[kC].size()));
+                    for (long k = 0; k < ahead; k++) queue(kC, int(least), cycle_);
+                    mrpdu_ = long(lens_[kC].size());
+                    queue(kC, int(least), cycle_);
+                    for (int k = 0; k < kGptpPerWait; k++) queue(kG, kGptpBytes, cycle_);
+                }
+                step();
+            }
+            worst = std::max(worst, mrpdu_started_ < 0 ? cycle_ : mrpdu_started_ - commit);
+            while (cycle_ < ctl_cutoff_ && !(src_[kA].q.empty() && closed() && path_empty())) step();
+            grade_path(r);
+            ck_label(r, "gPTP frames all delivered", long(delivered_[kG].size()), kGptpPerWait);
+        }
+        printf(" M %s: an MRPDU behind %ld frames of %d octets in the frame FIFO, a maximum one in the packer and %ld "
+               "of %ld in the ring starts %ld cycles (%ld us) after its commit, of %ld us\n",
+               r.name, held, filler, ahead, least, worst, worst / kCycPerUs, stated);
+        ck_label(r, "the frame FIFO is full at the commit", held >= 256 / beats_of(filler) - 1, 1);
+        ck_label(r, "the MRPDU starts within T_egress of its commit", worst <= stated * kCycPerUs, 1);
+    }
+
     //! the windows built against the product's and against the stretches
     void grade_windows() {
         run_ = "S";
@@ -1069,6 +1159,8 @@ class TrunkBoundHarness {
     long adv_interval_ = -1;
     long adv_left_ = 0;         //! O: the interval's admission still unused, in frames
     long c_first_taken_ = -1;   //! A: the cycle the lower frame's first beat was taken
+    long mrpdu_ = -1;           //! M: the MRPDU's frame, and the cycle the MAC takes its first beat
+    long mrpdu_started_ = -1;
     long long_started_ = -1;    //! W: the cycle the first long control frame started into the MAC
     long ctl_since_ = -1;       //! the cycle the gasket first offered the next control frame
     bool mac_always_ready_ = false;  //! R and P: the MAC takes every beat

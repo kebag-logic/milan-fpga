@@ -17,6 +17,8 @@ trunk_wrap.sv (a watchdog window shorter than the product's, the gate's
 timeout or recovery), the torn rows in a copy of torn_wrap.sv (the merge
 recovery's wiring, #1137), and the datapath rows in a copy of milan_datapath.sv
 the trunk or the torn harness reads (the gate's derivation, gptp_ctl_mux's drain).
+The run rows build nothing new: they pass the clean trunk harness an argument that
+breaks what its run M rests on (#1121).
 """
 
 import os
@@ -341,6 +343,13 @@ DATAPATH_MUTANTS = (
      {"torn": "S gptp_ctl_mux drains after an abort as milan_datapath's does"}),
 )
 
+#: the runs' rows: name, the argument the clean trunk harness is given, and the check it must then fail
+RUN_MUTANTS = (
+    # One writer of the frame FIFO sends the contract's least record, 14
+    # octets, under the driver's floor: twice the frames fit the FIFO (#1121).
+    ("egress_writer_under_the_floor", "+fifo_record=14", "M 1 Gb/s the MRPDU starts within T_egress of its commit"),
+)
+
 
 #: the make variable that names each mutable file, and its copy's suffix
 OVERRIDES = {"TRUNK_WRAP": "trunk_wrap.sv", "FIFO_RTL": "KL_ctl_tx_fifo.sv", "GATE_RTL": "KL_mac_tx_gate.sv",
@@ -486,8 +495,11 @@ def main() -> int:
             checks = check if isinstance(check, dict) else {"trunk": check}
             if run_case(work, name, source, checks, run_args=(f"+datapath={copy}",)):
                 killed += 1
+        for name, argument, check in RUN_MUTANTS:
+            if run_case(work, name, source, {"trunk": check}, run_args=(argument,)):
+                killed += 1
     total = (len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS) + len(TORN_MUTANTS)
-             + len(DATAPATH_MUTANTS))
+             + len(DATAPATH_MUTANTS) + len(RUN_MUTANTS))
     print(f"adp_tx mutants: {killed}/{total} killed")
     return 0 if killed == total else 1
 
