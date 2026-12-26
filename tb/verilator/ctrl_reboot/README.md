@@ -51,7 +51,7 @@ On the reset port's rise it runs `KL_reboot_ctrl`'s sequence ([`hdl/milan/KL_reb
 | Phase | Ends when | Here |
 |---|---|---|
 | DRAIN | F_NVM, as the firmware last committed it, says no live writer or nothing accepted outside a slot; else at 10,000 ms | also stopped at 1,000 ms; a write completes in about 400 ms |
-| EGRESS | on a tick once the mailbox has sent nothing since the previous tick; else at 3 ms | as the RTL |
+| EGRESS | on a tick once the mailbox has sent nothing since the previous tick; else at 5 ms | as the RTL |
 | HOLD | the PHY hold rises | 50 ms of the RTL's 3,500 ms, then the run ends at the reload and writes the journal |
 
 ## The runs
@@ -123,7 +123,7 @@ The five plants and the seven controls are each caught by their own finding's wo
 
 ## Limits
 
-- The datapath is not built. The mailbox's datapath side is the testbench, so "on the wire" is the mailbox's transmit face. From there the path to the MAC is cut-through, and `KL_reboot_ctrl`'s egress wait holds the PHY until every frame given to the MAC has left; `tb/verilator/reboot_ctrl` and `pp_shadow`'s `[RB]` grade it.
+- The datapath is not built. The mailbox's datapath side is the testbench, so "on the wire" is the mailbox's transmit face. From there the path is cut-through to the control frame FIFO, which stores each frame whole before the MAC port (#1115), and `KL_reboot_ctrl`'s egress wait holds the PHY until every frame in that FIFO and given to the MAC has left; `tb/verilator/reboot_ctrl` and `pp_shadow`'s `[RB]` grade it.
 - The PHY hold runs 50 ms of its 3,500 ms, and the IPROG word and the configuration load are not simulated. The ADP grade adds the RTL's hold and 3 ms to the measured times, and states the margin left for the configuration load.
 - The flash's erase and page times are shorter than the media's. A write spans fewer milliseconds than on the board, and the store's pace between pages is its own.
 - The GSI window's answers are a quiet datapath's, not the processor's gather words; they make the two SETs that read the window possible, and nothing else is graded from them.

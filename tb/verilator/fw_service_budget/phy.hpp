@@ -100,6 +100,9 @@ private:
         case 9: return 0x0300;
         case 10: return cycle < 240000000ULL ? 0x0c00 : 0;
         case 15: return 0x3000;
+        // PHYSR, the RTL8211E's register 17: the mode the pages above share, resolved while the link is up (the
+        // release's poll publishes only that resolution, milan_baremetal.c THE RESOLUTION)
+        case 17: return link ? (cycle < 240000000ULL ? 0xac00 : 0x6c00) : 0;
         default: return 0;
         }
     }

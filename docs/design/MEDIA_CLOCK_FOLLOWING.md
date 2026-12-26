@@ -1839,16 +1839,15 @@ ranks first at `adp_tx_mux`, and CRF ranks first at `crf_dp_mux`. So a PDU waits
 for the frame in flight at each, for as long as its source takes to feed it. At
 `crf_dp_mux` a CRF PDU waits for at most an 8-channel AAF PDU (30 beats) and an
 AAF PDU for at most one CRF PDU (8 beats; CRF sends one per 2 ms), each one beat
-a cycle. At `adp_tx_mux` the frame in flight is a gPTP frame, one beat a cycle,
-or a control frame, which its packer feeds one octet a cycle: a 1,518-octet
-frame holds the trunk 1,702 cycles, 34.0 us at 50 MHz. A PDU behind one waits
-about 1,710 (AAF) or 1,732 (CRF) cycles, more than every spare in the table (by
-up to 19.3 us, CRF at 8x8). Buffering control frames before they request the
-trunk, as the gPTP plane's frame FIFO does, brings that to one beat a cycle
-(#1115). A test shape whose fabric clock is compressed (`milan_dp_mclk`
-at 4 MHz, five periods) has less margin still: with that wait counted as a term,
-its derivation would pass 125 us and refuse to build, although it grades no
-stamp.
+a cycle. At `adp_tx_mux` the frame in flight is a gPTP frame, one beat a cycle
+from the plane's frame FIFO, or a control frame, one beat a cycle from the
+control lane's frame FIFO, which stores each frame whole before it requests the
+trunk (#1115): a 1,514-octet frame holds the trunk 190 cycles, 3.8 us at
+50 MHz. A PDU behind one waits about 198 (AAF) or 220 (CRF) cycles, 4.0 and
+4.4 us, inside every spare in the table. Unbuffered, the packer's one octet a
+cycle held the trunk 1,702 cycles, past every spare. A test shape whose fabric
+clock is compressed (`milan_dp_mclk` at 4 MHz, five periods) has less margin:
+there the 220 cycles are 55 us.
 
 The MAC's own backpressure is outside the datapath. Its figures at 1 Gb/s are
 derived, not measured. A maximum tagged frame holds the wire for 12,336 ns
@@ -1866,15 +1865,25 @@ derived, not measured. A maximum tagged frame holds the wire for 12,336 ns
   the 1x1 CRF output. The 8x8 CRF output's PDU leaves up to 2,714 ns after
   its timestamp less the applied offset. That is after the hand-over, which is
   Equation (1)'s TT, so it is transit that the stream's latency budget carries.
-  The control lane is not buffered yet: its packer takes 1,702 cycles for a
-  maximum frame, not 190, which adds 30,240 ns to each figure (46,448 and
-  48,280 ns), past every spare. Buffering it is #1115.
-- **Not covered.** More than one maximum frame ahead: the control lane's gasket
-  (512 cycles, 10.24 us) is shorter than one such frame on the wire, and the
-  MAC's first-in, first-out buffers can already owe 11,656 octets of line
-  time when the PDU arrives, 93 us at 1 Gb/s (#1118). The MAC's own crossing
-  and pipeline. 100 Mb/s, where one maximum frame holds the wire for
-  123,360 ns, more than any spare.
+  The control lane's frame FIFO (#1115) makes it such a source.
+- **At most one lower frame.** The MAC's lower-frame gate (#1118) starts a
+  gPTP or control frame only once the one before it has left the MAC, so a
+  PDU finds at most one lower frame ahead of it there, and never a MAC full of
+  them. The MAC refuses every beat while its ten frame slots hold whole
+  frames: LiteX's PacketFIFO keeps its param_depth of eight, one more, and
+  the buffered FIFO's output register. The 1x1 burst (two PDUs) and the 8x8
+  burst (nine PDUs) each fit them with the lower frame, so every PDU's
+  hand-over waits at most the lower frame's 190 beats at every rate: 188
+  cycles (3.8 us) past its uncontended hand-over
+  (`tb/verilator/adp_tx/sim_trunk.cpp`, run A; run K grades the ten slots
+  and the first refusal, on a frame's first beat). One slot fewer, the
+  bench's conservative stress case (run A9), the 8x8 burst's last AAF PDU
+  waits for the lower frame's slot: 586 cycles (11.7 us) at 1 Gb/s, inside
+  the 18.9 us AAF spare.
+- **Not covered.** The MAC's own crossing and pipeline. 100 Mb/s, where one
+  maximum frame holds the wire for 123,360 ns, more than any spare: an
+  isolated burst's hand-over there proves no sustained 8x8 guarantee, and in
+  the stress case the last AAF PDU waits 6,137 cycles (122.7 us).
 
 Equation (1)'s lower bound puts the hand-over after the timestamp less the
 offset less TUmax. With TUmax at the 125 us timing uncertainty Milan v1.2

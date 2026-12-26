@@ -13,11 +13,11 @@
 //   P3  a loss latched while the link was published up is published first,
 //       link down, and the second BMSR read publishes the current state in
 //       the same poll; a sustained loss publishes link down until it ends
-//   P4  the resolved mode: 1000BASE-T full, 100 and 10 full and half on a
-//       10/100 PHY, incomplete negotiation and a master-slave fault, each the
-//       release's word (the forced modes are P23's); 1000BASE-T half duplex,
-//       on a PHY the advertisement is for, is link down (THE FULL DUPLEX
-//       RULE, P35)
+//   P4  the resolved mode: 1000BASE-T full, 100BASE-TX full on a 10/100 PHY,
+//       incomplete negotiation and a master-slave fault, each the release's
+//       word (the forced modes are P23's); 1000BASE-T half duplex is link
+//       down (THE FULL DUPLEX RULE, P35), and so are 100BASE-TX half duplex and
+//       10 Mb/s on a 10/100 PHY (THE RATE FLOOR, P43)
 //   P5  an unacknowledged read, a NAKed register and an all-ones BMSR are
 //       link down, never a mode
 //   P6  every frame a Clause-22 read of the release's registers in its order,
@@ -34,9 +34,12 @@
 //       9, then 4, then 0, each property by its own name from start values
 //       in opposite states, autonegotiation restarted once after both, read
 //       back, and never again while the link stands
-//   P12 a 10/100 PHY, without BMSR's extended capability or without
-//       1000BASE-T full duplex ability, is never written, at boot or after a
-//       loss
+//   P12 THE RATE FLOOR (#1135): a 10/100 PHY, without BMSR's extended
+//       capability or without 1000BASE-T full duplex ability, as the Arty's,
+//       advertises 100BASE-TX full duplex alone: register 4 written without
+//       10BASE-T and 100BASE-TX half duplex, negotiation restarted, register 4
+//       read back, at boot and after a loss; registers 9 and 10 are never
+//       read or written
 //   P13 after every link loss the advertisement is written and read back
 //       again, with no restart where the PHY still held it, so a restart's
 //       own latched loss restarts nothing
@@ -45,7 +48,8 @@
 //       written and restarted once
 //   P15 an advertisement that does not read back stays owed, written again
 //       and negotiation restarted each poll, until it reads back
-//   P16 a read the advertisement needs unacknowledged writes nothing; the
+//   P16 a read the advertisement needs unacknowledged writes nothing, and a
+//       read-back unacknowledged verifies nothing, a 10/100 PHY's as well; the
 //       next poll retries
 //   P17 the abilities in force are the verified advertisement: with
 //       register 4's writes dropped through a try, at boot and after a loss,
@@ -56,8 +60,8 @@
 //       sharing no 1000BASE-T mode is published down and restarted by the next
 //       poll, counted (saturating), one restart a poll until one takes, so a
 //       100BASE-TX-only partner has no link at 100 Mb/s; none while the
-//       negotiation is incomplete, none at 1000BASE-T, none on a PHY the
-//       advertisement is not for
+//       negotiation is incomplete, none at 1000BASE-T, none on a 10/100 PHY's
+//       100BASE-TX full duplex link
 //   P19 the boot forms the link once (#972): a PHY that already holds the
 //       advertisement, its link up at 1000BASE-T before the boot, is written
 //       and read back and never restarted, its link published up by the first
@@ -82,8 +86,8 @@
 //       advertisement is for, a forced mode or isolate with no loss is
 //       published down by the poll that reads it and renegotiated by the next,
 //       counted; a boot restart the forced PHY lost leaves it published down
-//       until the next poll's restart takes; a PHY the advertisement is not for
-//       keeps the release's forced-mode words
+//       until the next poll's restart takes; a 10/100 PHY's forced modes, 10
+//       and 100 Mb/s, are published down as well (THE RATE FLOOR)
 //   P24 THE SPEEDS (#1032): where the MAC runs at 100 Mb/s too, THE
 //       ADVERTISEMENT writes register 4 with 100BASE-TX full duplex alone
 //       below 1000 Mb/s (Table 28B-1) and register 9 with 1000BASE-T full
@@ -124,7 +128,8 @@
 //   P34 THE REASON is DOWN where negotiation agreed and the link is not up
 //       yet: 100BASE-TX full duplex in both pages (Annex 28B.3), or
 //       1000BASE-T with both receivers OK (40.5.1.1, register 10 bits 13
-//       and 12); TRAINING only while a receiver is not OK
+//       and 12); TRAINING only while a receiver is not OK; on a 10/100 PHY,
+//       100BASE-TX full duplex in both pages at any MAC speed (THE RATE FLOOR)
 //   P35 THE FULL DUPLEX RULE (#1032; IEEE 802.1BA, IEEE 802.1AS-2020 clause
 //       11's full-duplex point-to-point link): the advertisement names full
 //       duplex alone, so a half-duplex link can only follow a write the PHY
@@ -160,7 +165,19 @@
 //       or 1, never 0 or 3, and a word published down carries none: the
 //       condition on which the gPTP plane's shape and the MAC's mode agree
 //       (docs/design/GMII_MII_MODE.md). Every read of registers 1 and 15
-//       returns that value here; one that does not is outside this test
+//       returns that value here; one that does not is P43's
+//   P43 THE RATE FLOOR (#1135; docs/limitations/LINK_RATE_FLOOR.md): on a
+//       10/100 PHY, without BMSR's extended capability or with an extended
+//       status without 1000BASE-T full duplex, over the sweep's values of
+//       registers 0 and 5 and whichever writes the PHY drops, every word
+//       published is 0 (link down) or 100BASE-TX full duplex, never a 10 Mb/s
+//       or half-duplex link, negotiated or forced, and 100BASE-TX full duplex
+//       only on a negotiation at that mode, from the PHY's reset page or an
+//       earlier image's 10 Mb/s page, its first restart lost or not (THE
+//       RESOLUTION); every write to register 4
+//       advertises 100BASE-TX full duplex alone below 1000 Mb/s; register 9 is
+//       never written and, without the extended capability, neither 9, 10 nor
+//       15 is read
 
 #ifndef PLAT_TEST_LINK_RESET
 #error "PLAT_TEST_LINK_RESET: milan_mac_link_status's reset, from sw/litex/mac_link_status.py (plat_arms.py)"
@@ -334,11 +351,12 @@ TEST_F(PlatPhy, P4ResolvedModesAreTheReleases) {
     peer.regs[10] = 0x0400u;
     next();
     EXPECT_EQ(peer.word, 0u) << "P4 1000BASE-T half duplex on a PHY the advertisement is for is link down (P35)";
-    // MII: no extended status register, the PHY's own advertisement (the boot wrote the gigabit PHY's)
+    // MII: no extended status register, the PHY's own advertisement, which the poll writes to 100BASE-TX full duplex
+    // alone (THE RATE FLOOR, P12): only that mode links
     peer.regs[1] = 0x0024u;
     peer.regs[4] = 0x01e1u;
     const std::uint16_t partner[4] = {0x0101u, 0x0081u, 0x0041u, 0x0021u};
-    const std::uint32_t want[4] = {kFull100, kHalf100, kFull10, kHalf10};
+    const std::uint32_t want[4] = {kFull100, 0u, 0u, 0u};
     for (unsigned k = 0; k < 4u; ++k) {
         peer.regs[5] = partner[k];
         next();
@@ -347,23 +365,34 @@ TEST_F(PlatPhy, P4ResolvedModesAreTheReleases) {
     peer.regs[5] = 0x0001u;
     next();
     EXPECT_EQ(peer.word, 0u) << "P4 no common mode is link down";
-    // the extended status without 1000BASE-T falls to 4 and 5
+    // the extended status without 1000BASE-T: the PHY resolves 100BASE-TX full duplex from 4 and 5
     peer.regs[1] = 0x0124u;
     peer.regs[15] = 0x0000u;
     peer.regs[5] = 0x0101u;
     std::size_t frames = peer.frames.size();
     next();
-    EXPECT_EQ(peer.word, kFull100) << "P4 an extended status without 1000BASE-T resolves from 4 and 5";
-    // the loss before it owes the advertisement: its ability read finds no 1000BASE-T full duplex and writes nothing
-    EXPECT_EQ(regs_since(frames), (std::vector<unsigned>{1, 15, 1, 0, 15, 4, 5})) << "P4 the release's registers in order";
-    // 1000BASE-T offered but not common: 4 and 5 after 9 and 10
+    EXPECT_EQ(peer.word, kFull100) << "P4 an extended status without 1000BASE-T resolves 100BASE-TX full duplex";
+    // THE OUTCOME before it owes the advertisement with its restart (no 100BASE-TX full duplex link): its ability read
+    // finds no 1000BASE-T full duplex, so register 4 alone, written, restarted and read back
+    EXPECT_EQ(regs_since(frames), (std::vector<unsigned>{1, 15, 4, 0, 4, 0, 4, 1, 17, 0, 15}))
+        << "P4 the release's registers in order, PHYSR after BMSR and no page read (THE RESOLUTION)";
+    // 1000BASE-T offered but not common: the PHY resolves 100BASE-TX full duplex from 4 and 5
     peer.regs[15] = 0x3000u;
     peer.regs[10] = 0x0000u;
     frames = peer.frames.size();
     next();
-    EXPECT_EQ(peer.word, kFull100) << "P4 1000BASE-T not common resolves from 4 and 5";
-    EXPECT_EQ(regs_since(frames), (std::vector<unsigned>{1, 0, 15, 9, 10, 4, 5}))
-        << "P4 the release's registers in order";
+    EXPECT_EQ(peer.word, kFull100) << "P4 1000BASE-T not common resolves 100BASE-TX full duplex";
+    EXPECT_EQ(regs_since(frames), (std::vector<unsigned>{1, 17, 0, 15}))
+        << "P4 the release's registers in order, PHYSR after BMSR and no page read (THE RESOLUTION)";
+    // a loss owes the advertisement, whose ability read makes it a gigabit PHY once more, so the fault below is judged
+    // on a PHY that advertises 1000BASE-T and not masked by THE RATE FLOOR; the write restarts negotiation once
+    peer.link(false);
+    next();
+    peer.link(true);
+    peer.regs[10] = 0x0c00u;
+    next();
+    next();
+    EXPECT_EQ(peer.word, kGigFull) << "P4 a PHY with 1000BASE-T again resolves 1000BASE-T full duplex";
     peer.regs[10] = 0x8c00u;
     next();
     EXPECT_EQ(peer.word, 0u) << "P4 a master-slave configuration fault is link down";
@@ -387,9 +416,9 @@ TEST_F(PlatPhy, P5ErrorsAreLinkDown) {
     peer.regs[10] = 0u;   // gigabit-capable PHY, partner offers only a base page
     peer.regs[4] = 0x01e1u;   // an MII PHY's own advertisement
     peer.regs[5] = 0x0101u;
-    peer.nak = 5u;
+    peer.nak = 17u;
     next();
-    EXPECT_EQ(peer.word, 0u) << "P5 a NAKed register is link down: 0xffff would resolve 100 full";
+    EXPECT_EQ(peer.word, 0u) << "P5 a NAKed PHYSR is link down: 0xffff would resolve a speed code of 3";
     peer.nak = 32u;
     next();
     EXPECT_EQ(peer.word, kFull100) << "P5 the register answering again resolves";
@@ -400,10 +429,10 @@ TEST_F(PlatPhy, P5ErrorsAreLinkDown) {
     peer.regs[1] = 0xffffu;
     next();
     EXPECT_EQ(peer.word, 0u) << "P5 an all-ones BMSR is link down";
-    // each later register unacknowledged: BMCR, the extended status and the 1000BASE-T pair on a gigabit PHY,
-    // the advertisement on an MII one
+    // each later register unacknowledged: BMCR and the extended status on a gigabit PHY (no page is read: THE
+    // RESOLUTION)
     peer.gigabit(7u);
-    for (const unsigned reg : {0u, 15u, 9u, 10u}) {
+    for (const unsigned reg : {0u, 15u}) {
         peer.nak = reg;
         next();
         EXPECT_EQ(peer.word, 0u) << "P5 an unacknowledged register " << reg << " is link down";
@@ -411,11 +440,6 @@ TEST_F(PlatPhy, P5ErrorsAreLinkDown) {
         next();
         EXPECT_EQ(peer.word, kGigFull) << "P5 the register answering again resolves";
     }
-    peer.regs[10] = 0u;   // gigabit-capable PHY, partner offers only a base page
-    peer.nak = 4u;
-    next();
-    EXPECT_EQ(peer.word, 0u) << "P5 an unacknowledged register 4 is link down";
-    peer.nak = 32u;
     // a PHY that never answers is probed forever, one address a call, link down meanwhile
     arm(kBus);
     peer.acknowledge = false;
@@ -450,9 +474,9 @@ TEST_F(PlatPhy, P7OneFrameACallWithItsRoom) {
         ++calls;
         if (!owed) break;
     }
-    EXPECT_EQ(calls, 7u + 1u + 6u + 9u)
-        << "P7 seven misses, the probe, then the first poll's six frames (BMSR twice: nothing published up yet) and "
-           "the boot's advertisement's nine";
+    EXPECT_EQ(calls, 7u + 1u + 5u + 9u)
+        << "P7 seven misses, the probe, then the first poll's five frames (BMSR twice: nothing published up yet; then "
+           "PHYSR, THE RESOLUTION, BMCR and the extended status) and the boot's advertisement's nine";
     now += CTRL_PLAT_PHY_POLL_US;
     std::size_t frames = peer.frames.size();
     EXPECT_TRUE(step(now, CTRL_PLAT_PHY_STEP_US - 1)) << "P7 a frame without its room is owed";
@@ -602,7 +626,23 @@ TEST_F(PlatPhy, P11TheBootAdvertisesGigabitOnly) {
         << "P11 a PHY that holds the advertisement at boot is written, registers 9 and 4, and nothing else";
 }
 
-TEST_F(PlatPhy, P12A10100PhyIsNeverWritten) {
+// The writes to register 0 from frame `k` on.
+unsigned restart_writes(const PlatPhy& f, std::size_t k) {
+    unsigned n = 0;
+    for (const auto& w : f.writes_since(k)) n += w.reg == 0u ? 1u : 0u;
+    return n;
+}
+
+// Register `reg`'s writes from frame `k` on, their values.
+std::vector<std::uint16_t> written(const PlatPhy& f, unsigned reg, std::size_t k) {
+    std::vector<std::uint16_t> out;
+    for (const auto& w : f.writes_since(k)) {
+        if (w.reg == reg) out.push_back(w.value);
+    }
+    return out;
+}
+
+TEST_F(PlatPhy, P12A10100PhyAdvertises100FullAlone) {
     // MII: BMSR without the extended capability, register 15 as a gigabit PHY's would read
     peer.gigabit(7u);
     peer.regs[1] = 0x002cu;
@@ -610,17 +650,26 @@ TEST_F(PlatPhy, P12A10100PhyIsNeverWritten) {
     arm_again();
     std::size_t from = peer.frames.size();
     (void)poll(now);
-    EXPECT_EQ(peer.word, kFull100) << "P12 an MII PHY resolves its own advertisement";
-    EXPECT_TRUE(writes_since(from).empty()) << "P12 a PHY without BMSR's extended capability is never written";
+    EXPECT_EQ(peer.word, kFull100) << "P12 an MII PHY resolves 100BASE-TX full duplex";
+    EXPECT_EQ(written(*this, 4u, from), (std::vector<std::uint16_t>{0x0101u}))
+        << "P12 a PHY without BMSR's extended capability writes register 4 with 100BASE-TX full duplex alone";
+    EXPECT_EQ(restart_writes(*this, from), 1u) << "P12 and restarts negotiation once";
     auto read = regs_since(from);
     read.erase(read.begin(), read.begin() + 8);   // the probe's PHYID1 reads, addresses 0 to 7
-    EXPECT_EQ(read, (std::vector<unsigned>{1, 1, 0, 4, 5})) << "P12 and its poll reads no ability";
+    EXPECT_EQ(read, (std::vector<unsigned>{1, 4, 0, 4, 0, 4, 1, 17, 0}))
+        << "P12 register 4 read, written and read back, register 0 restarted, PHYSR, and no ability read";
+    EXPECT_EQ(phy.adv, 0u) << "P12 the advertisement verified";
     peer.link(false);
     next();
     peer.link(true);
     peer.latched_down = true;
     next();
-    EXPECT_TRUE(writes_since(from).empty()) << "P12 a PHY without BMSR's extended capability is never written";
+    EXPECT_EQ(written(*this, 4u, from).size(), 2u) << "P12 a loss writes register 4 again";
+    EXPECT_EQ(restart_writes(*this, from), 1u) << "P12 and restarts nothing, the PHY holding it (P13)";
+    EXPECT_EQ(peer.word, kFull100) << "P12 the link back is published";
+    for (const unsigned r : regs_since(from)) {
+        EXPECT_TRUE(r != 9u && r != 10u && r != 15u) << "P12 a PHY without BMSR's extended capability: register " << r;
+    }
     // extended, without 1000BASE-T full duplex ability: half duplex alone
     peer.gigabit(7u);
     peer.regs[15] = 0x1000u;
@@ -628,14 +677,16 @@ TEST_F(PlatPhy, P12A10100PhyIsNeverWritten) {
     arm_again();
     from = peer.frames.size();
     (void)poll(now);
-    EXPECT_TRUE(writes_since(from).empty()) << "P12 a PHY without 1000BASE-T full duplex ability is never written";
+    EXPECT_EQ(written(*this, 4u, from), (std::vector<std::uint16_t>{0x0101u}))
+        << "P12 a PHY without 1000BASE-T full duplex ability writes register 4 with 100BASE-TX full duplex alone";
     peer.link(false);
     next();
     peer.link(true);
     next();
-    EXPECT_TRUE(writes_since(from).empty()) << "P12 a PHY without 1000BASE-T full duplex ability is never written";
-    EXPECT_EQ(peer.regs[4], 0x01e1u) << "P12 its advertisement is its own";
-    EXPECT_EQ(peer.regs[9], 0x0300u) << "P12 its advertisement is its own";
+    EXPECT_TRUE(written(*this, 9u, from).empty()) << "P12 a PHY without 1000BASE-T full duplex ability: no 9 written";
+    EXPECT_EQ(peer.regs[4], 0x0101u) << "P12 its advertisement is 100BASE-TX full duplex alone";
+    EXPECT_EQ(peer.regs[9], 0x0300u) << "P12 its register 9 is its own";
+    EXPECT_EQ(peer.word, kFull100) << "P12 and its link 100BASE-TX full duplex";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
@@ -779,6 +830,28 @@ TEST_F(PlatPhy, P16AnUnacknowledgedReadWritesNothing) {
         EXPECT_EQ(writes_since(again).size(), 2u)
             << "P16 a read-back unacknowledged leaves the advertisement owed: register " << reg;
     }
+    // a 10/100 PHY's one read-back, register 4's (THE RATE FLOOR), unacknowledged
+    peer.gigabit(7u);
+    peer.regs[1] = 0x002cu;
+    arm_again();
+    for (unsigned k = 0; k < 64u && !(!peer.frames.empty() && peer.frames.back().write &&
+                                      peer.frames.back().reg == 0u); ++k) {
+        (void)call(now);
+    }
+    ASSERT_EQ(phy.stage, CTRL_PLAT_PHY_ADV_CHECK_LOCAL) << "the next frame reads register 4 back";
+    peer.nak = 4u;
+    (void)call(now);
+    peer.nak = 32u;
+    (void)poll(now);
+    EXPECT_NE(phy.adv & CTRL_PLAT_PHY_ADV_OWED, 0u) << "P16 a 10/100 PHY's read-back unacknowledged verifies nothing";
+    const std::size_t again = peer.frames.size();
+    next();
+    const std::vector<phy_peer::Frame> writes = writes_since(again);
+    ASSERT_EQ(writes.size(), 1u) << "P16 the next poll writes a 10/100 PHY's register 4 again, and restarts nothing";
+    EXPECT_EQ(writes[0].reg, 4u) << "P16 the next poll writes a 10/100 PHY's register 4 again";
+    EXPECT_EQ(writes[0].value, 0x0101u) << "P16 with 100BASE-TX full duplex alone";
+    EXPECT_EQ(phy.adv, 0u) << "P16 and its read-back, acknowledged, verifies it";
+    EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
 // P17's oracle: after a repair, the registers, the verification and the abilities in force (phy_peer.hpp
@@ -863,13 +936,6 @@ std::vector<std::uint32_t> below_gigabit(const PlatPhy& f, std::size_t k) {
     return out;
 }
 
-// The writes to register 0 from frame `k` on.
-unsigned restart_writes(const PlatPhy& f, std::size_t k) {
-    unsigned n = 0;
-    for (const auto& w : f.writes_since(k)) n += w.reg == 0u ? 1u : 0u;
-    return n;
-}
-
 TEST_F(PlatPhy, P18TheRestartIsVerifiedByItsOutcome) {
     // the boot's restart write lost once: 4 and 9 read back, and the 100 Mb/s negotiation stays in force
     hundred_in_force(*this);
@@ -949,8 +1015,8 @@ TEST_F(PlatPhy, P18OnlyAMissingGigabitLinkOwesARestart) {
     next();
     EXPECT_EQ(peer.word, kGigFull) << "P18 a negotiation at 1000BASE-T is published";
     EXPECT_EQ(phy.renegotiations, 0u) << "P18 a negotiation at 1000BASE-T owes no restart";
-    // a PHY the advertisement is not for (1000BASE-T half duplex alone: never written): its 100 Mb/s link is the
-    // release's, and the outcome owes nothing
+    // a 10/100 PHY (1000BASE-T half duplex alone): register 4 alone, and its 100BASE-TX full duplex link is the
+    // advertisement's, so the outcome owes nothing (THE RATE FLOOR)
     hundred_in_force(*this);
     peer.regs[15] = 0x1000u;
     peer.regs[9] = 0x0100u;
@@ -958,9 +1024,9 @@ TEST_F(PlatPhy, P18OnlyAMissingGigabitLinkOwesARestart) {
     (void)poll(now);
     next();
     next();
-    EXPECT_TRUE(writes_since(0).empty()) << "P18 a PHY the advertisement is not for is never written";
-    EXPECT_EQ(peer.word, kFull100) << "P18 a PHY the advertisement is not for keeps the release's link";
-    EXPECT_EQ(phy.renegotiations, 0u) << "P18 a PHY the advertisement is not for owes no restart";
+    EXPECT_TRUE(written(*this, 9u, 0).empty()) << "P18 a 10/100 PHY's register 9 is never written";
+    EXPECT_EQ(peer.word, kFull100) << "P18 a 10/100 PHY's 100BASE-TX full duplex link is published";
+    EXPECT_EQ(phy.renegotiations, 0u) << "P18 a 10/100 PHY's 100BASE-TX full duplex link owes no restart";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
@@ -1123,21 +1189,28 @@ TEST_F(PlatPhy, P23AForcedModeIsNeverPublishedUp) {
     EXPECT_EQ(peer.restarts, 1u) << "P23 the next poll restarts it";
     EXPECT_EQ(peer.word, kGigFull) << "P23 and the link is the advertisement's";
     EXPECT_TRUE(below_gigabit(*this, 0).empty()) << "P23 no link below 1000BASE-T is ever published";
-    // a PHY the advertisement is not for (1000BASE-T half duplex alone, never written): the release's words
+    // a 10/100 PHY (1000BASE-T half duplex alone) forced to 100 Mb/s full duplex, 10 Mb/s full and half duplex: each
+    // published down and renegotiated (THE RATE FLOOR)
     held_advertisement(*this, 0x1000u);
     peer.regs[15] = 0x1000u;
     peer.regs[9] = 0x0100u;
+    peer.regs[10] = 0x0000u;   // no 1000BASE-T partner: a forced PHY resolves from registers 4 and 5
     arm_again();
     (void)poll(now);
-    const std::uint16_t forced[3] = {0x2100u, 0x0140u, 0x0000u};
-    const std::uint32_t mode[3] = {kFull100, kGigFull, kHalf10};
+    const std::size_t at = peer.published.size();
+    const std::uint16_t forced[3] = {0x2100u, 0x0100u, 0x0000u};
     for (unsigned k = 0; k < 3u; ++k) {
         peer.regs[0] = forced[k];
         next();
-        EXPECT_EQ(peer.word, mode[k]) << "P23 a PHY the advertisement is not for: the forced mode BMCR names, case "
-                                      << k;
+        EXPECT_EQ(peer.word, 0u) << "P23 a 10/100 PHY's forced mode is published down, case " << k;
+        restarts = peer.restarts;
+        next();
+        EXPECT_EQ(peer.restarts, restarts + 1u) << "P23 and the next poll restarts it, case " << k;
     }
-    EXPECT_TRUE(writes_since(0).empty()) << "P23 a PHY the advertisement is not for is never written";
+    for (const std::uint32_t w : words_since(at)) {
+        EXPECT_TRUE(w == 0u || w == kFull100) << "P23 a 10/100 PHY publishes no forced mode: " << hex(w, 1);
+    }
+    EXPECT_TRUE(written(*this, 9u, 0).empty()) << "P23 a 10/100 PHY's register 9 is never written";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
@@ -1300,7 +1373,7 @@ TEST_F(PlatPhy, P28TheReadoutReadsItsRegistersBetweenPolls) {
     EXPECT_TRUE(writes_since(frames).empty()) << "P28 reads only";
     EXPECT_EQ(phy.dumps, 1u) << "P28 completed once, counted";
     for (unsigned k = 0; k < CTRL_PLAT_PHY_DUMP_REGS; ++k) {
-        EXPECT_EQ(phy.dumped[k], peer.regs[ctrl_plat_phy_dump_regs[k]]) << "P28 each value read, index " << k;
+        EXPECT_EQ(phy.dumped[k], peer.read_register(ctrl_plat_phy_dump_regs[k])) << "P28 each value read, index " << k;
     }
     // a poll due goes first
     now += CTRL_PLAT_PHY_POLL_US;
@@ -1469,7 +1542,7 @@ TEST_F(PlatPhy, P33TheOutcomeJudgesOnlyWhatItRead) {
     EXPECT_NE(phy.adv, 0u) << "P33 the advertisement the PHY did not take stays unverified";
     EXPECT_EQ(peer.word, 0u) << "P33 no mode in common is no link";
     EXPECT_EQ(phy.renegotiations, 0u) << "P33 THE OUTCOME counts no restart on an unverified advertisement";
-    // the PHY takes it again; then a poll whose read of the partner's base page is not acknowledged
+    // the PHY takes it again; then a poll whose read of PHYSR is not acknowledged (THE RESOLUTION)
     peer.ignored = 32u;
     peer.regs[5] = 0x0101u;   // the partner: 100BASE-TX full duplex
     next();
@@ -1477,9 +1550,9 @@ TEST_F(PlatPhy, P33TheOutcomeJudgesOnlyWhatItRead) {
     ASSERT_EQ(phy.adv, 0u) << "the advertisement verified";
     ASSERT_EQ(peer.word, kFull100) << "the link at 100BASE-TX full duplex";
     const std::uint16_t renegotiations = phy.renegotiations;
-    peer.nak = 5u;
+    peer.nak = 17u;
     next();
-    EXPECT_EQ(peer.word, 0u) << "P33 a partner page the PHY does not acknowledge resolves no link";
+    EXPECT_EQ(peer.word, 0u) << "P33 a PHYSR the PHY does not acknowledge resolves no link";
     EXPECT_EQ(phy.renegotiations, renegotiations) << "P33 and owes no restart";
     peer.nak = 32u;
     next();
@@ -1515,6 +1588,25 @@ TEST_F(PlatPhy, P34TheReasonIsDownWhereNegotiationAgreed) {
         dump(*this);
         EXPECT_STREQ(ctrl_plat_phy_reason(&phy), c.why) << c.what;
     }
+    // a 10/100 PHY on a MAC that runs at 1000 Mb/s alone: 100BASE-TX full duplex is its advertisement's mode too
+    // (THE RATE FLOOR), so the partner's page decides between agreed and no mode in common
+    peer.gigabit(7u);
+    peer.regs[1] = 0x002cu;
+    peer.regs[9] = 0x0000u;
+    peer.regs[10] = 0x0000u;
+    arm(kBus);
+    (void)poll(now);
+    ASSERT_EQ(peer.word, kFull100) << "the 10/100 PHY's link";
+    ASSERT_EQ(peer.regs[4], 0x0101u) << "the 10/100 PHY's advertisement";
+    peer.link(false);
+    peer.latched_down = true;
+    next();
+    ASSERT_EQ(peer.word, 0u) << "the loss published";
+    dump(*this);
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "DOWN") << "P34 a 10/100 PHY, 100BASE-TX full duplex in both pages";
+    peer.regs[5] = 0x0041u;
+    dump(*this);
+    EXPECT_STREQ(ctrl_plat_phy_reason(&phy), "NOCOMMON") << "P34 a 10/100 PHY, the partner at 10 Mb/s alone";
     EXPECT_TRUE(peer.fault.empty()) << peer.fault;
 }
 
@@ -1769,6 +1861,173 @@ TEST_F(PlatPhy, P42OnlyTheNamedModesArePublishedUp) {
     }
 }
 
+TEST_F(PlatPhy, P43NoLinkBelow100MbsIsPublished) {
+    // A 10/100 PHY on the bus of a MAC without THE SPEEDS' constant, the Arty's: BMSR (1) without the extended
+    // capability, or with it and an extended status (15) without 1000BASE-T full duplex, its 1000BASE-T control and
+    // status (9, 10) half duplex alone where 15 offers that, else none (P18, P23). Its own register 4 every
+    // 10/100 mode, its reset value; register 0 negotiating, or forced at 10 and 100 Mb/s, each duplex; the partner's
+    // base page (5) with no offer, each 10/100 offer and all four; the PHY dropping the writes to 0 or 4 or none;
+    // negotiating on a restart or not, from a negotiation of its own register 4 (its reset value, or an earlier
+    // image's 10BASE-T full duplex alone), its first restart lost or not. Three polls each, every word published and
+    // every frame judged
+    const std::uint16_t bmcr[] = {0x1000u, 0x0000u, 0x0100u, 0x2000u, 0x2100u};
+    const std::uint16_t partner[] = {0x0001u, 0x0021u, 0x0041u, 0x0061u, 0x0081u, 0x0101u, 0x01e1u};
+    // registers 1, 15, 9 and 10
+    const std::uint16_t shape[][4] = {{0x002cu, 0x0000u, 0x0000u, 0x0000u}, {0x012cu, 0x1000u, 0x0100u, 0x0400u},
+                                      {0x012cu, 0x0000u, 0x0000u, 0x0000u}};
+    const unsigned drops[] = {0u, 4u, 32u};
+    unsigned cases = 0, other = 0, up_100 = 0, slow_offers = 0, reads = 0, wrong_rate = 0;
+    std::uint32_t first = 0;
+    std::string where;
+    for (const auto& sh : shape) for (const std::uint16_t r0 : bmcr) for (const std::uint16_t r5 : partner)
+    for (const unsigned d : drops) for (const bool negotiates : {false, true})
+    for (const std::uint16_t r4 : {std::uint16_t{0x01e1u}, std::uint16_t{0x0041u}}) for (const unsigned lost : {0u, 1u}) {
+        bus().reset();
+        peer = phy_peer::Peer{};
+        peer.w = kBus.mdio_w;
+        peer.r = kBus.mdio_r;
+        peer.status = kBus.link_status;
+        peer.word = PLAT_TEST_LINK_RESET;
+        peer.gigabit(7u);
+        peer.regs[1] = sh[0];
+        peer.regs[15] = sh[1];
+        peer.regs[9] = sh[2];
+        peer.regs[10] = sh[3];
+        peer.regs[0] = r0;
+        peer.regs[4] = r4;
+        peer.regs[5] = r5;
+        peer.ignored = d;
+        peer.negotiates = negotiates;
+        if (negotiates) peer.negotiate();
+        peer.drop_restarts = lost;
+        bus().phy = &peer;
+        phy = ctrl_plat_phy{};
+        now = 1000u;
+        arm(kBus);
+        (void)poll(now);
+        next();
+        next();
+        ++cases;
+        for (const phy_peer::Publication& p : peer.published) {
+            up_100 += p.word == kFull100;
+            wrong_rate += negotiates && p.word == kFull100 && p.active != 100u;
+            if (p.word != 0u && p.word != kFull100 && other++ == 0u) {
+                first = p.word;
+                where = "registers 1, 15, 0, 5: " + hex(sh[0]) + ", " + hex(sh[1]) + ", " + hex(r0) + ", " + hex(r5) +
+                        "; " + (d == 32u ? std::string("no write") : "the writes to register " + std::to_string(d)) +
+                        " dropped; " + (negotiates ? "negotiating on a restart" : "not negotiating");
+            }
+        }
+        for (const phy_peer::Frame& f : peer.frames) {
+            if (f.address != 7u) continue;
+            if (f.write && f.reg == 4u) slow_offers += (f.value & 0x03e0u) != 0x0100u;
+            if (f.write && f.reg == 9u) ++reads;
+            if (!f.write && (sh[0] & 0x0100u) == 0u && (f.reg == 9u || f.reg == 10u || f.reg == 15u)) ++reads;
+        }
+        ASSERT_TRUE(peer.fault.empty()) << peer.fault;
+    }
+    EXPECT_EQ(cases, 3u * 5u * 7u * 3u * 2u * 2u * 2u) << "P43 the sweep ran every case";
+    EXPECT_EQ(other, 0u) << "P43 every word published is link down (0) or 100BASE-TX full duplex, never "
+                         << hex(kFull10, 1) << ", " << hex(kHalf10, 1) << " or " << hex(kHalf100, 1) << ": " << other
+                         << " others, the first " << hex(first, 1) << " at " << where;
+    EXPECT_NE(up_100, 0u) << "P43 the sweep publishes 100BASE-TX full duplex up";
+    EXPECT_EQ(wrong_rate, 0u) << "P43 100BASE-TX full duplex is published only on a link negotiated at it";
+    EXPECT_EQ(slow_offers, 0u) << "P43 every write to register 4 advertises 100BASE-TX full duplex alone below 1000 Mb/s";
+    EXPECT_EQ(reads, 0u) << "P43 register 9 is never written, and without the extended capability neither 9, 10 nor "
+                            "15 is read";
+}
+
+TEST_F(PlatPhy, P44AnUnresolvedPhysrIsLinkDown) {
+    // THE RESOLUTION (#1135): the pages resolve 1000BASE-T full duplex throughout, and PHYSR (17), as the test sets
+    // it, reads that speed and full duplex with the resolved bit (11) or the link (10) clear, or as all ones (no
+    // register there), or resolves another mode, 1000BASE-T half or 100BASE-TX full duplex: each publishes the link
+    // down and owes the advertisement with its restart; PHYSR resolving 1000BASE-T full duplex again publishes it up
+    found();
+    peer.vendor_raw = true;
+    struct Read {
+        std::uint16_t physr;
+        const char* what;
+    };
+    const Read reads[] = {{0xa000u, "a PHYSR that has not resolved the link"},
+                          {0xa400u, "a PHYSR that has not resolved the link"},
+                          {0xa800u, "a PHYSR that has not resolved the link"},
+                          {0xffffu, "a PHYSR of all ones"},
+                          {0x8c00u, "a PHYSR resolving 1000BASE-T half duplex"},
+                          {0x6c00u, "a PHYSR resolving 100BASE-TX full duplex"}};
+    for (const Read& r : reads) {
+        peer.regs[17] = r.physr;
+        next();
+        EXPECT_EQ(peer.word, 0u) << "P44 " << r.what << " publishes it down (" << hex(r.physr) << ")";
+        EXPECT_NE(phy.adv & CTRL_PLAT_PHY_ADV_OWED, 0u) << "P44 " << r.what << " owes the advertisement";
+        peer.regs[17] = 0xac00u;
+        for (unsigned k = 0; k < 4u && peer.word != kGigFull; ++k) next();
+        EXPECT_EQ(peer.word, kGigFull) << "P44 after " << r.what << ", PHYSR resolving it publishes it up again";
+    }
+    ASSERT_TRUE(peer.fault.empty()) << peer.fault;
+}
+
+TEST_F(PlatPhy, P45TheCapabilityReadNowBoundsTheResolvedSpeed) {
+    // THE CAPABILITY (#1135): P43's 10/100 PHY on the bus of a MAC that runs at 1000 Mb/s alone, negotiating 10BASE-T
+    // full duplex from both base pages (registers 4 and 5 0x0041) and dropping the writes to register 4, its restart
+    // taken: BMSR (1) without the extended capability, or with it and an extended status (15) offering no 1000BASE-T
+    // or 1000BASE-T half duplex alone, registers 9 and 10 zero. For one poll PHYSR (17) reads 1000BASE-T full duplex
+    // resolved, as the test sets it, then the peer's own resolution again: no poll publishes 1000BASE-T full duplex,
+    // the capability as read rules it out. The control: the extended status offering 1000BASE-T full duplex
+    // publishes it on that poll
+    struct Shape {
+        std::uint16_t bmsr, estat;
+        const char* what;
+    };
+    const Shape shapes[] = {{0x002cu, 0x0000u, "without the extended capability"},
+                            {0x012cu, 0x0000u, "with an extended status offering no 1000BASE-T"},
+                            {0x012cu, 0x1000u, "with an extended status offering 1000BASE-T half duplex alone"},
+                            {0x012cu, 0x2000u, "with an extended status offering 1000BASE-T full duplex (the control)"}};
+    for (const Shape& sh : shapes) {
+        const bool able = (sh.estat & 0x2000u) != 0u;
+        bus().reset();
+        peer = phy_peer::Peer{};
+        peer.w = kBus.mdio_w;
+        peer.r = kBus.mdio_r;
+        peer.status = kBus.link_status;
+        peer.word = PLAT_TEST_LINK_RESET;
+        peer.gigabit(7u);
+        peer.regs[0] = 0x1000u;
+        peer.regs[1] = sh.bmsr;
+        peer.regs[15] = sh.estat;
+        peer.regs[9] = 0x0000u;
+        peer.regs[10] = 0x0000u;
+        peer.regs[4] = 0x0041u;
+        peer.regs[5] = 0x0041u;
+        peer.ignored = 4u;
+        peer.negotiates = true;
+        peer.negotiate();
+        bus().phy = &peer;
+        phy = ctrl_plat_phy{};
+        now = 1000u;
+        arm(kBus);
+        (void)poll(now);
+        next();
+        const std::size_t before = peer.published.size();
+        peer.vendor_raw = true;
+        peer.regs[17] = 0xac00u;
+        next();
+        const std::vector<std::uint32_t> injected = words_since(before);
+        peer.vendor_raw = false;
+        next();
+        next();
+        unsigned gig = 0;
+        for (const phy_peer::Publication& p : peer.published) gig += p.word == kGigFull;
+        if (able) {
+            EXPECT_EQ(injected, std::vector<std::uint32_t>{kGigFull})
+                << "P45 a PHYSR resolving 1000BASE-T full duplex is published " << sh.what;
+        } else {
+            EXPECT_EQ(gig, 0u) << "P45 1000BASE-T full duplex is never published on a PHY " << sh.what;
+            EXPECT_EQ(peer.word, 0u) << "P45 and the 10 Mb/s link stays down " << sh.what;
+        }
+        ASSERT_TRUE(peer.fault.empty()) << peer.fault;
+    }
+}
+
 TEST_F(PlatPhy, MissingBoardCapabilityKeepsLinkDown) {
     for (unsigned reg : {1u, 15u}) {
         peer.gigabit(7u);
@@ -1792,14 +2051,14 @@ TEST_F(PlatPhy, ChangedPagesRequireASecondResolution) {
     found();
     peer.regs[5] = 0x0101u;
     now += CTRL_PLAT_PHY_POLL_US;
-    for (unsigned i = 0; i < 32 && phy.stage != CTRL_PLAT_PHY_GIG_PEER; ++i) call(now);
-    ASSERT_EQ(phy.stage, CTRL_PLAT_PHY_GIG_PEER);
-    const auto gigabit = peer.regs[10];
-    peer.regs[10] = 0;  // only this read loses the partner's gigabit ability
+    for (unsigned i = 0; i < 32 && phy.stage != CTRL_PLAT_PHY_RESOLVED; ++i) call(now);
+    ASSERT_EQ(phy.stage, CTRL_PLAT_PHY_RESOLVED);
+    peer.vendor_raw = true;   // only this read of PHYSR resolves 100BASE-TX full duplex (THE RESOLUTION)
+    peer.regs[17] = 0x6c00u;
     call(now);
-    peer.regs[10] = gigabit;
+    peer.vendor_raw = false;
     (void)poll(now);
-    EXPECT_EQ(peer.word, kGigFull) << "one changed partner page cannot select the MAC speed";
+    EXPECT_EQ(peer.word, kGigFull) << "one changed resolution cannot select the MAC speed";
     next();
     EXPECT_EQ(peer.word, kGigFull);
 

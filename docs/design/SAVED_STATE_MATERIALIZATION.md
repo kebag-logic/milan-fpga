@@ -896,11 +896,20 @@ port's own deadline ends the drain and every later change is given up with
 `nvm_alarm` after its three attempts, never written (section 8.8 and
 section 15 item 4, amended). Nothing in this contract makes that port
 reusable before the device ends the operation; only its own terminal or a
-reset does. EXECUTED in section 8.8; D01_abandoned_read_not_drained withholds
-rready from the writer's drained read, the late response then wedges the
-port, and a later change never reaches a slot: "latest 0076adf1, newest
-verified slot 0016e360". B03_binding_abort_not_drained does the same to the
-binding manager's abandoned read, and W13c kills it with the same reading.
+reset does. EXECUTED in section 8.8; D01_abandoned_read_not_drained
+withholds rready from the writer's drained read, the late response then
+wedges the port, and a later change never reaches a slot: "latest 0076adf1,
+newest verified slot 0016e360". B03_binding_abort_not_drained does the same
+to the binding manager's abandoned read, and W13c kills it with the same
+reading.
+
+An abandoned WRITE whose memory has answered every byte it was given is
+owed nothing: the backend ends it with err after `T_WSTARVE_MS_P` (50 ms)
+with no byte, its own terminal, and that ends the parent arbiter's drain
+(#1154). While the memory owes a beat it is held as above. This is not part
+of section 8.8's campaign: the datapath's drain leg runs it for the map
+writer's and the processor port's abandoned writes, and the co-simulation's
+case B9 for a stream its bus model stops feeding.
 
 The evidence's first arbiter also held a binding request that met a taken
 port. That path was unreachable under the rule above, so its mutant could
@@ -1602,8 +1611,10 @@ port reusable before the device ends that read. Processor issue 15's
 reusable service, as its ruling reads it: busy falls at the err, and every
 later request is answered within the deadline, served once the device has
 ended the abandoned command and answered DEADLINE while it stays silent. A
-WRITE the port abandoned on a device that waits for its next byte for ever
-is contained the same way until a reset.
+WRITE the port abandoned is contained the same way while the memory owes it a
+beat. Once the memory has answered, the backend waits only for the next byte,
+and after `T_WSTARVE_MS_P` (50 ms) with none it ends the write with err, its
+own terminal, and leaves the record open (#1154).
 
 EXECUTED at 1x1, and the D3 cases at 8x8 as well, each on V1a's slots unless
 named, each followed by a controller's GET and SET:
@@ -2340,6 +2351,9 @@ Existing numbered references retain these dispositions:
    the device has ended the abandoned command, DEADLINE while it stays silent.
    The abandoned command stays owed until the device's own terminal or a reset:
    quarantine is never released by time alone, and an abandoned WRITE is contained.
+   A WRITE whose memory has answered and whose initiator sends no more bytes owes
+   nothing, and the backend ends it with err after `T_WSTARVE_MS_P` (#1154), so the
+   retry's whole-record WRITE is granted.
    A silent device therefore gives three failed attempts and `nvm_alarm`, which revokes
    `nvm_backed` and drops the change's pending bit (section 8.8, W13 amended).
    Quarantine still supplies containment, never evidence that reuse works.
@@ -2921,8 +2935,12 @@ runs on the 1x1 shape, with a planted power cycle that keeps the window
 memory across a reset. The maprec8 and maprec4 legs run across the 8x8
 shape's eight dynamic output ports and the 4x4 shape's four dynamic input
 ports: transfers in both port orders, a cyclic swap, keys two records
-claim, a refused put-back, and the first and last input ports. Their
-planted controls run in `make dynmap-mutants`. The board cold cycle, the
+claim, a refused put-back, and the first and last input ports. The drain
+leg runs a write the map writer abandons before its last byte, ended by
+the backend's starved-write bound once the memory has answered, and held
+while it never answers, and the processor port's own abandoned write,
+ended the same way (#1154). Their planted controls run in
+`make dynmap-mutants`. The board cold cycle, the
 measured DDR hold, the 8x8 hold against the gather watchdog and the 8x8
 post-place obligation above remain open.
 

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # nvm_backend -- the saved-state backing store, graded on bytes
 
-`make` - exit 0 = PASS. **525 checks at 8x8 and 208 at 1x1, zero failures**, plus four negative controls that must each go RED. The suite
+`make` - exit 0 = PASS. **584 checks at 8x8 and 229 at 1x1, zero failures**, plus ten negative controls that must each go RED. The suite
 carries no `-Wno-*` at all, not even `-Wno-fatal`, so any Verilator warning
 stops the build.
 
@@ -24,7 +24,8 @@ of the other.
 - **[What it drives](#what-it-drives)** -- The shipping module, at both shipped shapes, against an image the harness builds independently
 - **[The fixture, and what makes it byte-exact](#the-fixture-and-what-makes-it-byte-exact)** -- Two independent implementations of the same image, meeting at a CRC-32 before a clock is driven
 - **[The blank-flash behaviour, and the validity gate](#the-blank-flash-behaviour-and-the-validity-gate)** -- What the module answers before firmware has configured and validated an image
-- **[The four negative controls](#the-four-negative-controls)** -- The exact defects of review round 3 plus the one this module could newly commit, compiled back in one at a time
+- **[The starved write](#the-starved-write)** -- A WRITE whose initiator stops feeding it ends with err after T_WSTARVE_MS_P, and only then
+- **[The ten negative controls](#the-ten-negative-controls)** -- The exact defects of review round 3, the one this module could newly commit and six on the starved write, compiled back in one at a time
 - **[What this suite does NOT prove](#what-this-suite-does-not-prove)** -- The line between the backend and the firmware writer issue #70 still owes
 
 ## What it drives
@@ -107,7 +108,53 @@ it durable completes; a second loss; a commit that overruns its deadline; and
 one acknowledged in time. `(backed=1, dirty=0, stale=1)` is checked
 unreachable on every cycle of the stale test, not at sample points.
 
-## The four negative controls
+## The starved write
+
+An initiator that abandons a WRITE mid-record sends no more bytes: the map
+writer when its 1,000 ms bound expires, and the processor port's own abandon.
+Once the memory has answered the last byte, it owes the backend nothing, and
+the backend waits only for the next byte. `T_WSTARVE_MS_P` bounds that wait: after it, the backend
+ends the write with err, its own terminal, which both initiators already take.
+This suite builds with the bound at 5 ms (50 clocks), set once in the
+`Makefile` for the module and the harness.
+
+Nine cases drive it:
+
+- **Starved.** A whole-record WRITE fed half its bytes ends with one err, more
+  than the bound after the memory's last answer and at most a millisecond and
+  two clocks later. The memory holds exactly the fed bytes, nothing more is
+  written and no second terminal comes. The record stays open and the image is
+  not committable, and the next whole-record WRITE succeeds and closes it.
+- **Slow answer.** The memory takes longer than the bound to answer each byte.
+  The err still comes only after its answer to the last fed byte, because the
+  bound never runs while the memory owes a beat.
+- **Pause.** One byte comes a millisecond inside the bound, counted from the
+  memory's answer to the byte before it. It is taken, and the write completes
+  and closes the record.
+- **The edge, twice.** The paused byte comes on each clock from a millisecond
+  inside the bound to two past it, with an image configured and without one
+  (`S_WDISCARD`, where the pause counts from the byte's transfer). A byte the
+  handshake transfers wins over the expiry on its own clock, so every run ends
+  done with all its bytes, or err with the fed half and no later byte taken.
+  Every byte transferred reaches the memory (none when discarded), and the
+  window holds both outcomes, so it straddles the edge.
+- **Discarded pauses.** With no image configured the pump stays in
+  `S_WDISCARD` for the whole write, so only a byte restarts the count. Eight
+  bytes, each a millisecond inside the bound after the last, end done.
+- **Starved discard.** A discarded WRITE starved after two bytes ends with one
+  err in the same window from its last byte, writes nothing, and the next
+  command is served.
+- **Never fed.** A WRITE granted and abandoned before its first byte ends with
+  err, writes nothing and leaves the record open.
+- **Reset.** A reset a millisecond before the bound ends the wait with no
+  terminal and no busy face, and the next starved WRITE waits the whole bound.
+
+To change the bound, change `T_WSTARVE_MS` in the `Makefile`; the harness reads
+the same value. A bound of 0 would end a live write between two bytes, so the
+module refuses it at elaboration (`g_refuse_wstarve`), and `make lint` requires
+that refusal.
+
+## The ten negative controls
 
 Each is compiled from a COPY of the shipping source with one defect planted by
 `mutate.py`, which matches the shipping text exactly and refuses when a pattern
@@ -121,6 +168,12 @@ depends on breaks the build rather than passing vacuously. Each MUST fail;
 | `stride` | the output map group's base advances by a NOMINAL per-port stride | KLJ2 6.1 concatenates records with no padding; the base after the input group is the sum of the actual input record lengths |
 | `stale_mask` | round 3's recovery machine: the latch cleared only by reset, the published bit masked by `backed AND NOT dirty` | an ordinary change after a healed outage re-publishes `stale` = 1 with no new loss |
 | `blind_read` | a READ serves image bytes before firmware validated the image | a restore walk would put back bytes nobody vouched for |
+| `wstarve_off` | the starve bound's expiry removed | a starved WRITE holds the device face until reset |
+| `wstarve_owed` | the bound also runs, and ends the wait, while the memory owes a beat | the slow answer's write ends before its last byte is answered |
+| `wstarve_fin` | a starved WRITE ends with done | the half record is closed, so a capture would copy it |
+| `wstarve_discard` | the bound never runs in `S_WDISCARD` | a discarded WRITE paused past the bound still ends done: the edge sweep sees no err |
+| `wstarve_noreload` | the count reloads only when the pump leaves its waiting states | a byte inside `S_WDISCARD` does not restart the bound, so the discarded pauses end err |
+| `wstarve_late_byte` | on the expiry's clock the expiry wins over the byte offered with it | the handshake transfers that byte and the write ends err without it |
 
 ## What this suite does NOT prove
 

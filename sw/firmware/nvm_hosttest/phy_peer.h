@@ -36,6 +36,59 @@ static unsigned int restarts;
 /* #840: the reads addressed to this PHY, per register, so a register the
  * PHY init should read once per boot is graded against every later poll. */
 static unsigned int reads_of[32];
+/* THE RESOLUTION (#1135): the vendor status register reads the link the PHY
+ * resolved, as the RTL8211E's PHYSR (register 17, PHYID1 0x001c: speed
+ * 15:14, full duplex 13, resolved 11, link 10) or the DP83848's PHYSTS
+ * (register 16, PHYID1 0x2000: link 0, 10 Mb/s 1, full duplex 2): on a link
+ * up, BMCR's forced mode, or with negotiation complete the highest mode the
+ * pages in force share with the partner's (registers 5 and 10; 1000BASE-T
+ * only with BMSR's extended status, register 15's 1000BASE-T and no
+ * MASTER-SLAVE fault). A page written is in force once a restart is taken
+ * (28.2.4.1.3); the next `drop_restarts` restart writes are lost whole, so
+ * the pages before the write stay in force, and every write to register
+ * `drop_writes_of` is lost. Where `vendor_raw` registers 16 and 17 read as
+ * the test set them. */
+static int vendor_raw;
+static unsigned int drop_restarts;
+static unsigned int drop_writes_of = 32;
+static int page_pending;
+static uint16_t page_in_force[2];
+
+/* The mode the PHY resolved: 0 none, else 1 | the speed code (0 10, 1 100,
+ * 2 1000 Mb/s) << 1 | full duplex << 3, as the link-status word. */
+static unsigned int phy_peer_resolution(void)
+{
+	const unsigned int bmcr = registers[0];
+	const unsigned int local = page_pending ? page_in_force[0] : registers[4];
+	const unsigned int gig = page_pending ? page_in_force[1] : registers[9];
+	const unsigned int common = local & registers[5];
+	const unsigned int g = (gig << 2) & registers[10];
+
+	if (!(registers[1] & 4u))
+		return 0;
+	if (!(bmcr & 0x1000u))
+		return 1u | ((bmcr & 0x40u) ? 4u : (bmcr & 0x2000u) ? 2u : 0u) | ((bmcr & 0x100u) ? 8u : 0u);
+	if (!(registers[1] & 0x20u))
+		return 0;
+	if ((registers[1] & 0x100u) && (registers[15] & 0x3000u) && !(registers[10] & 0x8000u) && (g & 0xc00u))
+		return 5u | ((g & 0x800u) ? 8u : 0u);
+	return (common & 0x100u) ? 11u : (common & 0x80u) ? 3u : (common & 0x40u) ? 9u :
+		(common & 0x20u) ? 1u : 0u;
+}
+
+static unsigned int phy_peer_read(unsigned int reg)
+{
+	unsigned int r;
+
+	if (vendor_raw || !((reg == 17u && registers[2] == 0x001cu) || (reg == 16u && registers[2] == 0x2000u)))
+		return registers[reg];
+	r = phy_peer_resolution();
+	if (!r)
+		return 0;
+	if (reg == 16u)
+		return 1u | ((r & 6u) ? 0u : 2u) | ((r & 8u) ? 4u : 0u);
+	return ((r >> 1) & 3u) << 14 | ((r & 8u) ? 0x2000u : 0u) | 0x0c00u;
+}
 
 /* IEEE 802.3 22.2.4.5: a write's TA is 10 and its data follows, all driven
  * by the station. Bit 0.9 self-clears once the restart is taken. */
@@ -54,9 +107,21 @@ static void phy_peer_write_bit(uint32_t value)
 	written_register[writes] = reg;
 	written_value[writes] = write_bits & 0xffffu;
 	++writes;
+	if (reg == drop_writes_of)
+		return;
+	if (reg == 0u && (write_bits & 0x0200u) && drop_restarts) {
+		--drop_restarts;
+		return;
+	}
+	if ((reg == 4u || reg == 9u) && !page_pending) {
+		page_in_force[0] = registers[4];
+		page_in_force[1] = registers[9];
+		page_pending = 1;
+	}
 	registers[reg] = (uint16_t)(write_bits & 0xffffu);
 	if (reg == 0u && (registers[0] & 0x0200u)) {
 		++restarts;
+		page_pending = 0;
 		registers[0] &= (uint16_t)~0x0200u;
 	}
 }
@@ -83,7 +148,7 @@ void milan_mac_phy_mdio_w_write(uint32_t value)
 			if (clock_bit == 46u) {
 				unsigned int reg = command_bits & 31u;
 
-				input_word = registers[reg];
+				input_word = phy_peer_read(reg);
 				if (addressed)
 					++reads_of[reg];
 				if (reg == 1u && latched_down && addressed) {

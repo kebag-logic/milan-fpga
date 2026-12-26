@@ -26,13 +26,13 @@ elaborations (shapes 1 and 8, `uncertain` and `frames-only`) under `TMPDIR`,
 each printing `RESULT: PASS`.
 See [the stream counter measurements](../../../docs/testing/726_STREAM_COUNTERS.md).
 
-Eight `sim_nxn` legs write only unique `milan_nxn_*` scratch directories:
+Nine `sim_nxn` legs write only unique `milan_nxn_*` scratch directories:
 `obj_notify`, `obj_dynmap`, `obj_nxn`, `obj_nxndv`, `obj_nxn8`, `obj_nxn4c`,
-then `obj_maprec8` and `obj_maprec4`.
+then `obj_maprec8`, `obj_maprec4` and `obj_drain`.
 Each writes `generator.log`, `image.bin`, `image.json`, and eleven builder files.
 Those include the private `gen/adp_shape_defaults.svh` shape header.
-`obj_dynmap`, `obj_maprec8` and `obj_maprec4` also write one unique
-`milan_nvm_*` directory each: its saved-state window.
+`obj_dynmap`, `obj_maprec8`, `obj_maprec4` and `obj_drain` also write one
+unique `milan_nvm_*` directory each: its saved-state window.
 Timestamp and file-operation audits found no repository writes.
 The other six legs write no data files.
 All private write sets are disjoint; no exclusive marks remain.
@@ -84,6 +84,7 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_dynmap` | `sim_nxn.cpp` (`DYNMAP_DEFAULT_TB`), `dynmap_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the `obj_ax1x1` geometry, direct option OFF | `[DYNMAP]` (#658): the power-on audio maps on STREAM_PORT_INPUT 0 and STREAM_PORT_OUTPUT 0, over the wire and in both crossbar RAMs; SET_STREAM_FORMAT under Milan 5.4.2.7; the output clip in the boot window; a restored 4-channel input format; the boot window's guard arms, each staged on its own clock. Then, on a fresh boot, `[762-DP]` (#762) on this shipping geometry, with the elaborated parameters logged. Then `[MAPREC]` (#637): the channel-map records written and restored across a planted power cycle, the EMPTY list in both directions included. Then `[VOLATILE]` (#70): the lock, the registered-controller list and IDENTIFY, each proved set first, do not survive a planted power cycle (Milan v1.2 5.3.4.1, 5.3.4.2, 5.3.12). Its planted controls are `make dynmap-mutants`; see [the section below](#the-658-power-on-audio-maps-obj_dynmap) |
 | `obj_maprec8` | `sim_nxn.cpp` (`MAPREC_MP_TB`), `dynmap_probes.vlt` | `endstation_ax7101_8x8`, eight dynamic output ports, direct option OFF | `[MAPREC]` (#637) across ports: a stream channel moved between output ports in both port orders and around a cycle, saved by the writer and restored, graded on GET_AUDIO_MAP, every key's owner and cluster, and the capture RAM; keys two records claim; a refused put-back that rolls every map back; PP_STAT's composed verdicts |
 | `obj_maprec4` | `sim_nxn.cpp` (`MAPREC_MP_TB`), `dynmap_probes.vlt` | `endstation_arty_4x4`, four dynamic input ports, direct option OFF | `[MAPREC]` (#637) across ports: the first and last input ports' records and an emptied port between them, saved and restored, graded on GET_AUDIO_MAP, the stores and the render RAM; the last port's put-back under a restored 2-channel format |
+| `obj_drain` | `sim_nxn.cpp` (`MAPREC_DRAIN_TB`), `dynmap_probes.vlt`, `drain_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the `obj_ax1x1` geometry, direct option OFF, a 2 MHz fabric clock with no millisecond compressed | `[DRAIN]` (#1154): a write the map writer abandons before its last byte, ended by `KL_nvm_backend`'s starved-write bound once the memory has answered, and held for ever when the memory never answers; see [the section below](#the-write-the-map-writer-abandons-obj_drain-1154) |
 | `obj_crflic` | `sim_crf_licence.cpp` | `endstation_ax7101_1x1_tdm8`, direct option OFF, the processor and `KL_maap` millisecond on one 100-cycle grid, a 2000 ms Table 5.4 interval | #530: nothing is emitted before a Listener Ready, the CRF and AAF gates require ACTIVE AND their per-source real grant every cycle (#551); changed-TSpec refusal keeps both licences closed with processor #112, and a bound CRF talker keeps its Talker Advertise through the Run B per-type LeaveAll exchange; and `[TSPEC]` (#774) grades every Talker Advertise the DUT declares against its own source's Milan v1.2 Table 4.4 TSpec and the AVTPDU that source emits; and `[ONEVEC]` (#851, processor #214) that every MSRP and MVRP MRPDU the DUT sends carries each attribute value at most once; and `[MRPAPP]` and `[MVRPLA]` (#883, processor #216) that a declaration sends New on two transmissions and then the Join its Registrar gives, and that with every declaration withdrawn MVRP still sends a LeaveAll every 9.5 to 15.5 s; its mutation campaign is `make crflic-mutants` |
 | `obj_tspec8` | `sim_crf_licence.cpp` (`TSPEC_ONLY_TB`) | `endstation_ax7101_8x8`, eight AAF talkers of 8 wire channels and the CRF Media Clock Output, the `obj_crflic` compressed grid | #774: `[TSPEC]` alone on the largest shape. Every source is probed once, MAAP grants nine addresses, and each of the nine sources' Talker Advertise values must carry its own format's Table 4.4 TSpec: 217 for each AAF talker, 29 for the CRF output, MaxIntervalFrames 1. Its planted control is in `make crflic-mutants` |
 | `obj_sidmove` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the shipping shape, AAF talker 0 and the CRF Media Clock Output, the `obj_crflic` compressed grid | processor #202: a peer takes the claimed MAAP block while the sources stream; each declaring source moves to a new Stream ID at its grant, and the AVTP stream_id on the wire, the PROBE_TX answer, GET_STREAM_INFO selector 2 and the Talker Advertise name each source's published `src_stream_id_o` before the move and after it. `make sidmove` runs it alone |
@@ -110,15 +111,16 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #653 unbind order and Table 5.6 pair (the UNB section of obj_notify)](#the-653-unbind-order-and-table-56-pair-the-unb-section-of-obj_notify)** -- An unbind of each locked input, graded for the response-before-push order and the Table 5.6 pair, with its trace and its mutants
 - **[The #858 ENTITY available_index (the AIDX section of obj_notify)](#the-858-entity-available_index-the-aidx-section-of-obj_notify)** -- READ_DESCRIPTOR(ENTITY)'s available_index against the last ENTITY_AVAILABLE on the wire, through advertisements, a departure and a re-enable, with its four planted arms
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
-- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its forty-four planted defects and its make -j8 gate from a clean tree
+- **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its forty-seven planted defects and its make -j8 gate from a clean tree
 - **[The answer windows at their seam (obj_qseam, obj_qseam8, obj_qseamgm)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8-obj_qseamgm)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, a grandmaster change with the gPTP plane on, the window digest a move compares, and eighty planted defects
-- **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, fifteen plants and what it finds
+- **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, twenty-one plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
 - **[The split image's audio maps on the render store (obj_twin_maps, #923)](#the-split-images-audio-maps-on-the-render-store-obj_twin_maps-923)** -- The platform firmware's ADD and REMOVE_AUDIO_MAPPINGS on the render map store through the EDIT window, the format verdict that follows them, a saved map restored at the next boot, and the planted defect #923 found
 - **[One stream bound to several Stream Inputs on the split half (obj_twin8_\*, #948)](#one-stream-bound-to-several-stream-inputs-on-the-split-half-obj_twin8_-948)** -- The split half at the 8x8 shape with its own firmware: a controller binds two, then three Stream Inputs to one peer talker's stream over ACMP and unbinds one, each bound input counting and receiving every PDU, and the planted defect #948 found
 - **[The #839 station MAC from reset (obj_bootsa)](#the-839-station-mac-from-reset-obj_bootsa)** -- The boot leg that drives the firmware's own boot order and grades every frame's source address up to and past the first ENTITY_AVAILABLE, the early-enable boots that hold MAAP, AAF and CRF, the octet comparison across the stamp, what it does not grade, and its twelve planted controls
 - **[The #972 link from reset (obj_linkreset_\*)](#the-972-link-from-reset-obj_linkreset_)** -- The split datapath at 1x1/1if and 8x8/1if from reset with the PHY's link retained: no frame before the firmware's publication, the gPTP plane's frames after it, a refused boot that sends nothing, and a planted reset at link up caught
 - **[The #1032 speed switch (obj_linkreset_\*)](#the-1032-speed-switch-obj_linkreset_)** -- The plane's pair in force and the shadow's ingress correction after each published speed, the shape held across a link-down, and seven plants.
+- **[The #1137 lower-frame gate through a link-guard reset (obj_linkreset_gate1x1)](#the-1137-lower-frame-gate-through-a-link-guard-reset-obj_linkreset_gate1x1)** -- The MAC's lower-frame gate held closed through both phases of the guard's reset and a full control lane, every held frame leaving after it, no lost frame or stall reported, and three plants.
 - **[GM step re-base leg (#387)](#gm-step-re-base-leg-387)** -- A grandmaster change that steps the PHC under CRF selection, graded against the #387 render and #602 restart decisions, with negative controls
 - **[2026-08-13 — the control plane was SUBSTITUTED, and this suite was rewritten around it](#2026-08-13--the-control-plane-was-substituted-and-this-suite-was-rewritten-around-it)** -- What the legacy-plane deletion did to this suite: which checks were repointed to the protocol processor's class-D face and the 0x920 window, and which were deleted because their subject no longer exists
 - **[The device answers AECP now — and what this suite can and cannot see of it](#the-device-answers-aecp-now--and-what-this-suite-can-and-cannot-see-of-it)** -- What the AECP µCPU answers, why every leg here starts with no descriptor memory and AECP held until the restore, and the dynamic-output-map capability that the substitution cost
@@ -1001,7 +1003,7 @@ missing one or a run with no tally refuses the row, so a seam row cannot pass
 on collateral damage. Rows 15, 25, 26 and 28 break seam checks as well as
 their own, so they are held to the same rule.
 
-Fifteen older rows (1, 4, 12, 14, 17 to 21, 24, 30, 32 and 38 to 40) break
+Fourteen older rows (1, 4, 12, 14, 17 to 20, 24, 30, 32 and 38 to 40) break
 seam checks on the way to their own, because a seam case boots, edits and
 writes records like every other case. Each lists exactly those seam checks
 in `dynmap_seam_collateral.py`, and its other failures stay under the
@@ -1009,7 +1011,14 @@ ordinary rule. Any other row that fails a seam
 check is refused. So no seam failure goes unlisted, and none can vanish
 unseen.
 
-On the three legs built from `sim_nxn.cpp` (dynmap, maprec8 and maprec4), a
+Row 21 listed 144 such checks until #1135 and #1137. Its answer comes before
+the map restore has ended, so the bench cuts the power inside the restore. The
+cut fell on a clock where the backend's window read was asked for. The window
+model took that read on the last clock before the reset and owed its beat ever
+after, so no later restore ended. The answer now comes later, no read is asked
+for on the cut's clock, and only row 21's own case fails.
+
+On the four legs built from `sim_nxn.cpp` (dynmap, maprec8, maprec4 and drain), a
 catch also needs exit 1, the harness's own failing status. A signal, or any
 other exit, is an abort, whatever the log says.
 
@@ -1072,7 +1081,7 @@ with the digest unchanged, maprec8 at 219 and maprec4 at 137. Run whole at
 10 jobs, the campaign passed the rule, the five clean legs and 108 of 108
 rows.
 
-Rows 4, 12, 15, 21, 28, 68, 73, 94, 96 and 101 report more than 1010
+Rows 4, 12, 15, 28, 68, 73, 94, 96 and 101 report more than 1010
 checks, because under those defects an aim takes more tries, and each try
 adds a power cycle's checks. The leg needs the Verilator release CI builds
 (5.050). A later release optimises away top-level nets the bench reads, so
@@ -1188,6 +1197,18 @@ the build fails.
 | 106 | dynmap | the wait for a grant takes the restore's bound | `[MAPREC] expiry at the last byte's accept, one clock late: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 1010 |
 | 107 | dynmap | the back-off after a whole record relatches before its last millisecond | `[MAPREC] three writes ended by expiry: each next attempt relatched 500 ms or more after the last expiry, with no request or grant before it` | 2 of 1010 |
 | 108 | dynmap | a byte accepted on the deadline clock is not progress | `[MAPREC] expiry at the last byte's accept, on the deadline clock: the wait never expired` | 3 of 1010 |
+| 109 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write is never ended: the backend holds the device face until reset | `[DRAIN] the starved write ends: the backend ended the write with one err` | 17 of 142 |
+| 110 | drain (backend copy, `KL_nvm_backend.sv`) | the starve bound runs while the memory owes a beat, and ends that wait | `[DRAIN] the memory never answers: the backend gave no terminal` | 7 of 142 |
+| 111 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write ends with done, closing its half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 6 of 142 |
+| 112 | drain (backend copy, `KL_nvm_backend.sv`) | a starved write's err closes its record, so a capture could copy the half record | `[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to the second attempt's done` | 1 of 142 |
+| 113 | drain (backend copy, `KL_nvm_backend.sv`) | the input map record's whole-record WRITE leaves it open | `[DRAIN] the starved write ends: the second attempt's done closed the record` | 9 of 142 |
+| 114 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets a second done for each command on a name record | `[DRAIN] the starved write ends: no done reached the processor beyond one per grant` | 1 of 142 |
+| 115 | drain (shadow copy, `KL_pp_shadow.sv`) | the processor gets no done for a command on a name record after the restore | `[DRAIN] the starved write ends: no grant of the processor's went without its done` | 14 of 142 |
+| 116 | drain | the alarm is a pulse: it falls on the clock after the give-up | `[DRAIN] the memory never answers: the third failure gives the record up: the record dirty and no alarm to its edge, then the alarm on every clock to the end, nothing dirty and no fourth attempt` | 1 of 142 |
+| 117 | drain | the wait for a grant expires after 1,400 ms | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request` | 1 of 142 |
+| 118 | drain | the back-off after a failure lasts 900 ms | `[DRAIN] the memory never answers: each back-off ended within the millisecond after its 500 ms` | 1 of 142 |
+| 119 | drain | the map writer withdraws its request 20 ms into its wait for the grant | `[DRAIN] the memory never answers: the abandoned write holds the device face: two more attempts, each a request never granted and ended by its expiry on the deadline clock of its own request`; `[DRAIN] the port abandons its write, answered 700 ms after its DEADLINE: the map writer's one request stood on every clock from its rise to its grant, with no failure` | 2 of 142 |
+| 120 | drain (shadow copy, `KL_pp_shadow.sv`) | in a drain the processor's request reaches the face for 1,023 clocks, then not until the drain falls | `[DRAIN] the starved write ends: the processor's name request stood on every clock from its first ask in the drain to its grant` | 1 of 142 |
 
 **The hold's two RAM sites are equivalent on this shape.** The CSR writer's
 hold sits at four places: the input store, the output store and the two
@@ -1418,9 +1439,14 @@ or grant after it, so an attempt that requests early fails even when its
 first byte is late.
 
 The clock-by-clock case prints a digest of what it folds, on every clock:
-`0x75a56ce8bbcf29b5 over 450000 clocks`, on the dynmap leg built with
+`0x46ec8358fe735685 over 450000 clocks`, on the dynmap leg built with
 Verilator 5.050. The change that moves the engine must reproduce it. If it
 cannot, it must say which folded signal moved and why.
+
+The digest was `0x75a56ce8bbcf29b5` until #1135 and #1137 changed the transmit
+path. No folded signal moved. The case starts at the REMOVE's answer, which now
+reaches the bench 10 clocks later. The bench before them gives today's digest
+when its case starts 10 clocks after the answer.
 
 To modify a case, keep its premise check: a stimulus that misses its clock
 then fails the leg rather than passing on an easier clock. The window model's
@@ -1458,6 +1484,114 @@ reference boot over the format record alone. At 8x8 the three stages held
 the faces about 13,700 clocks, past the processor's 4,096-clock gather
 watchdog; that stays open with the other 8x8 obligations (D3 18.4).
 
+### The write the map writer abandons (`obj_drain`, #1154)
+
+Level: a reviewer of `KL_nvm_backend.sv`'s write states or of the device-face
+arbiter's drain in `KL_pp_shadow.sv`.
+
+When the map writer's 1,000 ms wait expires in the middle of a record, the
+writer abandons the write, and the arbiter's drain holds the device face
+until the backend ends it. The backend then waits for bytes nobody sends. Its
+starved-write bound, `T_WSTARVE_MS_P` (50 ms), ends that wait with an err
+once the memory owes the backend nothing. The processor port's own abandoned
+write ends the same way.
+
+`make drain` builds `sim_nxn.cpp` with `MAPREC_DRAIN_TB` and runs the
+`[DRAIN]` section alone, on its own boot. The fabric clock is 2 MHz and no
+millisecond is compressed, so the writer's, the processor's and the
+backend's milliseconds are all 2,000 clocks. The bound then meets the
+writer's waits at their shipped ratio. The dynmap leg compresses the
+writer's millisecond alone; there the bound would end a drain long after the
+writer gave up. The Makefile reads the bound from the backend's source, so
+the harness cannot drift from it.
+
+The leg empties both maps and saves a list across a power cycle, as the
+dynmap leg does. A watch that `step()` keeps on every clock records the
+drain, the backend's terminals, record 0x60's open bit, the processor's
+requests, grants and answers, its port's own terminals, the map writer's
+grants and dones, and the alarm. A request must stand from its rise to its
+grant, as the face's contract says, so the watches also note when each
+request falls. The first and last arms boot that window,
+hold the input record's write at its second-last byte's lane and remove one
+mapping. The writer's wait expires on its deadline clock with the lane still
+owed, and the watch of case 19's attempts runs from there.
+
+- **The starved write ends.** The memory answers 100 ms after the expiry.
+  More than 50 ms after that answer, and within the millisecond after, the
+  backend ends the write with one err. The drain falls on that clock. The
+  err reaches neither initiator. The record reads open on every clock from
+  the drain's rise to the second attempt's done, and that done closes it:
+  the record holds its new list, clean and closed, with no alarm. A SET_NAME
+  480 ms before the expiry makes the processor ask for the device during the
+  drain. Its request stands from that first ask to its grant, with no grant
+  or done in the drain, and after the drain
+  the name's ERASE and WRITE are each granted and answered by exactly one
+  done. The port finishes the commit once and gives no err, so no DEADLINE.
+- **The port abandons its write, twice.** A SET_NAME has the processor port
+  write the name record, and the memory withholds its answer to the
+  WRITE's second-last byte past the port's 1,000 ms DEADLINE. A REMOVE on
+  the DEADLINE has the map writer ask for the face meanwhile, and the watch
+  of its attempts runs from there. The memory answers 100 ms, then 700 ms,
+  after the DEADLINE. Each time the backend ends the abandoned write with
+  one err in the same window from the answer, the port's retry and the map
+  writer's write are each served once, the writer's one request standing
+  from its rise to its grant with no failure, both records end whole and
+  closed, and there is no alarm.
+- **The memory never answers.** The memory owes the backend its answer for
+  the whole run, so the bound never runs. The drain stays up and the
+  backend gives no terminal. The writer then fails as in case 19 one clock
+  late, graded by the same checks: each of the two later attempts relatches
+  500 ms after the last failure, within the millisecond after, requests,
+  holds the request up, is never granted, and ends on the deadline clock of
+  its own request, where the request falls. The third
+  failure gives the record up. The record stays dirty and the alarm low up
+  to that edge; then the alarm holds on every clock of the 1,000 ms the arm
+  runs on, nothing is dirty, and there is no fourth attempt.
+
+Measured on 2026-12-25: 142 checks, 0 failures, about 200 CPU seconds. In
+the first arm the err came 101,999 clocks (51 ms) after the answer, the
+record read open on every clock to the done and closed on the clock after
+it, and the processor asked for the face on 261,897 of the drain's 301,999
+clocks, every clock from its first ask, with no grant.
+In the port's two arms the err came 101,533 clocks after the answer. The
+map writer's request rose 1,001,605 clocks after the DEADLINE and fell on
+its grant: 3 clocks later when the memory answered at 100 ms, and 1,501,904
+clocks after the DEADLINE when it answered at 700 ms. In the last arm each
+relatch came 1,001,999 clocks after its failure, each request's wait
+expired 3,004,000 clocks after it, on the clock the request fell, and the
+alarm rose on the clock after the third failure and stayed up. On the first form of this leg
+a processor copy whose port deadline is 100 ms failed the name-commit check,
+with one port err, so that check reads the port's own terminals; that copy
+was a one-off control, not a row. Each of rows 109 to 120 was caught that
+day by its own check.
+
+Rows 109 to 120 of `make dynmap-mutants` run on this leg. Rows 109 to 113
+plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114, 115 and
+120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to 119 in
+the datapath. Each must fail its `[DRAIN]` check with the harness's failing
+exit:
+
+- 109: the bound removed, so the drain holds the face until reset;
+- 110: the bound running while the memory owes a beat, which ends that
+  wait too;
+- 111: the starved write ended with done, closing its half record;
+- 112: the err closes its record, which the retry then reopens;
+- 113: the input map record's whole-record WRITE leaves it open;
+- 114: a second done for each command on a name record;
+- 115: no done for a command on a name record once the restore walk is over;
+- 116: the alarm a pulse that falls on the clock after the give-up;
+- 117: the wait for a grant expiring after 1,400 ms;
+- 118: the back-off lasting 900 ms;
+- 119: the map writer's request withdrawn 20 ms into its wait for the
+  grant, which the last arm and the port's 700 ms arm each refuse;
+- 120: the processor's request withdrawn in a drain after 1,023 clocks,
+  until the drain falls.
+
+To change the bound, change `T_WSTARVE_MS_P` in `KL_nvm_backend.sv`; the leg
+follows it. To change an arm, edit `maprec_drain_released_section`,
+`maprec_drain_port_section` or `maprec_drain_held_section` in `sim_nxn.cpp`,
+then rerun rows 109 to 120.
+
 ## The split placement's control path (`obj_split`, #665)
 
 `make split` builds `tb_split_top.sv` and runs `sim_split.cpp`. The top
@@ -1470,6 +1604,13 @@ composes the split SoC's control path on two clocks:
 
 The receive filter is pruned (`RXFILT_P = 0`), the straight wire it is when
 promiscuous. The gPTP plane is off, as in the broad legs: no face here reads it.
+The bench's MAC sends each frame as it takes its last beat, so the top flips
+the datapath's frame-end toggle (`i_ethtxend_tgl`) there, and the MAC's
+lower-frame gate (#1118) runs as built. The broad legs elaborate
+`milan_datapath` with `MAC_GATE_P = 0`: their MAC never flips the toggle, so
+the gate would hold each lower frame to its timeout. The twin's all-fabric
+half flips it as this top does. `tb/verilator/adp_tx` grades the gate against
+a MAC with line time.
 
 Each check writes the contract's registers (`mbx_contract.h`) and reads the
 contract's registers or a datapath net its consumers read:
@@ -1481,8 +1622,9 @@ contract's registers or a datapath net its consumers read:
 | `[WIN]` | `CTR`, `AMAP` and `GSI` close `DONE` under their own tag; one request answered twice gives one non-empty word |
 | `[EDIT]` | the `EDIT` window on STREAM_PORT_OUTPUT 0 (#927), every beat closing `DONE` under its own tag. Phase 4 beat after beat, its records' cluster offsets alternating between one past the port's clusters (refused) and a mapping the live map holds (accepted): each verdict is its own record's. A REMOVE and an ADD through phases 0, 4, 1, 5 and 2 move channel 1 from cluster 1 to cluster 2, the live map then holding cluster 2's capture-source word, and two more put it back |
 | `[RX]` | an ADP frame reaches the adp ring whole; an AAF frame never reaches the mailbox; the datapath's drop count (`pp_rx_drops_w`, `PP_DIAG[15:8]`) reads 0, and a burst at the MAC past its tap's FIFO is counted there, each frame handed out or counted lost |
-| `[TX]` | a frame committed to the adp ring is held while the station MAC is unwritten and with its low half alone (#839's transmit gate, which holds the control lane in both placements), then leaves the MAC byte for byte once the bench writes both halves, as the platform's configure step does |
+| `[TX]` | a frame committed to the adp ring is held while the station MAC is unwritten and with its low half alone (#839's transmit gate, which holds the control lane in both placements), then leaves the MAC byte for byte once the bench writes both halves, as the platform's configure step does, its beats one a clock: the control lane's frame FIFO stores it whole ahead of the trunk (#1115) |
 | `[LINK]` | the effective link sets `LINK.UP`, its loss clears it, and its return sets it again |
+| `[CLA]` | at 1 Gb/s and at 100 Mb/s (the MAC's speed input and a MAC that takes beats at that line rate, with each frame's framing), the shape's AAF talker sending through `AAF_CTRL`'s diagnostic bypass (#1115): two maximum control frames are committed after a class A frame leaves; the MAC refuses once it has taken the first one's first beats, so that frame holds `adp_tx_mux` and the second fills the control lane's frame FIFO, which refuses its input, and a class A frame arrives during that refusal. Class A takes the boundary after the control frame in flight, its first beat within two of the MAC's ready clocks after that frame's last, and its wait from arrival is within the refusal left and one maximum control frame's line time. The MAC then refuses from the end of that class A frame until the second control frame is offered at `adp_tx_mux` and another class A frame arrives, and class A takes that contested boundary. The control frames' valid holds from the first beat to the last, a refused beat unchanged, and `A_TXARB_DIAG` reports no stall and no closed frame |
 | `[POL]` | for every talker of the shape, LICENCE bit s alone reaches ACTIVE, admitted and the stream gate every talker's emission reads as bit s alone; the CRF source's licence term reads the gate's top bit; a cleared LICENCE closes them all. The split's generate drives the two nets the processor drives in the all-fabric build, and the gate and every consumer after it are one RTL in both placements (#867) |
 | `[TAP]` | `u_tap` hands out ADP, AECP, ACMP and MAAP on 0x22F0, MSRP at 01-80-C2-00-00-0E and MVRP at 01-80-C2-00-00-21, each whole and counted; it refuses MSRP's and MVRP's EtherType at the other's group address, MSRP's at a unicast address, AAF and subtype 0xFD; a burst past its 4,096-byte FIFO filled to its last word counts each control frame it loses once and no refused frame or one-beat runt, and the count saturates at 255 |
 | `[RBT]` | last of all, the platform's reboot request, with the PHY hold and ICAPE2's CSIB looked at on every datapath clock. Without a request both stay idle over two millisecond ticks. A request holds the PHY on the second tick the controller can count, and it stays held until a reset. That reset comes off a tick; both pins are idle from its first clock to its last, it restarts the millisecond and it leaves nothing behind. A fresh request then runs to its reload: CSIB falls three milliseconds after the hold rises (`REBOOT_HOLD_MS_P` = 2 in this leg, and the tick that ends the last one), is low for eight clocks in a row, and the PHY stays held up to the next reset. In the split only `KL_reboot_ctrl` counts this millisecond |
@@ -1506,9 +1648,10 @@ starts long before the link.
 python3 tb/verilator/milan_dp/split_parallel.py --selftest
 ```
 
-`make split-mutants` runs `split_mutants.py`. It plants forty-four defects
+`make split-mutants` runs `split_mutants.py`. It plants forty-seven defects
 into copies of the datapath's split branch and the #839 transmit gate on its
-control lane, `KL_mbx_cdc`, its window and `KL_ctrl_split`. Each is built through the leg's recipe and must fail on the
+control lane, `KL_mbx_cdc`, its window, `KL_ctrl_split` and the control lane's
+frame FIFO (`KL_ctl_tx_fifo`, cut through, #1115). Each is built through the leg's recipe and must fail on the
 check it names, after a clean control passes. Eleven of them hold the Talker
 declaration's encoding, the tap's tuples and its drop count, and the
 datapath's own count wired to `PP_DIAG[15:8]`. Two hold the licence's path to
@@ -1523,7 +1666,10 @@ plant the millisecond: a tick that never comes, one a clock early, a period a
 clock short, and a divider no reset restarts. Three tie the platform's request
 off or on, or invert it. Five plant the controller's wiring: its reset tied off,
 the PHY released before the reset or while CSIB is low, and CSIB falling on a
-tick before the hold or while the reset lasts.
+tick before the hold or while the reset lasts. Two hold the `[CLA]` row
+(#1135): the frame FIFO pausing a clock once a refused beat is taken, every
+octet kept, which no other check of the leg fails, and `adp_tx_mux` ranking
+the control lane above class A.
 
 `make split-cdc` runs `split_cdc_check.py`. It elaborates `KL_mbx_cdc` with
 the primitives as blackboxes. Every flop's inputs, every output and every
@@ -1549,8 +1695,9 @@ writer that still has records, or the hold at the product's 3,500 ms. The
 `reboot_ctrl` bench grades all of these on the module alone.
 
 `tb_split_top` brings the datapath's CSR window (its AXI4-Lite port) out for
-that simulation; the split leg writes only the station MAC through it, for
-the `[TX]` checks.
+that simulation; the split leg writes the station MAC through it, for the
+`[TX]` checks, and `AAF_CTRL`'s enable and diagnostic bypass for the `[CLA]`
+row, which sets them back after it.
 
 ## The answer windows at their seam (`obj_qseam`, `obj_qseam8`, `obj_qseamgm`)
 
@@ -1753,11 +1900,16 @@ amend it.
   `CTRL_PLAT_MAAP_PREFERRED`. No product default changes.
 - **Both datapaths elaborate alike** apart from the placement: the receive
   filter pruned and the gPTP plane off, as `tb_split_top` has them. Neither
-  takes the broad legs' `-G` compressions.
+  takes the broad legs' `-G` compressions, and both keep the MAC's lower-frame
+  gate, each flipping the frame-end toggle on a frame's last beat.
 
 The split half's millisecond is one `KL_mbx` tick. The bench services the
 loop until it owes nothing, so the firmware is never late against its own
-clock. The two clocks are never compared.
+clock. The two clocks are never compared. A tick runs only as many datapath
+cycles as that service takes, and ends once the MAC is idle. So a frame held
+whole in the trunk's frame FIFO, or waiting out the gasket's gap, leaves in a
+later tick: the split's times are the loop's, not the RTL's (#1115 moved the
+first LeaveAll from 27510 to 27512 with the frames' bytes unchanged).
 
 ### The stimulus
 
@@ -1805,7 +1957,16 @@ item 6).
 Frames are compared as the wire carries them: one shorter than 60 bytes is
 padded with zeros to 60, as the SoC's MAC pads it (`LiteEthMACCore`
 `with_padding`, `milan_soc.py`). An ADP or MAAP frame one half sent after the
-other's last is not a difference while the other's next was not yet due.
+other's last is not a difference while the other's next was not yet due. The
+same holds for a CONTROLLER_AVAILABLE command to one controller: the next one
+comes 30 to 60 s after the last one's response (Milan v1.2 5.4.5.3), and the
+draw follows each half's own frame timing (#1115). Only such a command is
+excused, and only when it is the other half's last command to that
+controller again, `sequence_id` aside, and its own half's history allows it:
+at least 30 s after the controller's response to that half's previous
+command, whatever its status, since the firmware's monitor re-arms on any
+answer (`aecp.c`), or, when no response came, 250 ms after that command as
+its one retry, which carries that command's `sequence_id`.
 
 [`twin_decode.py`](twin_decode.py) reads the captures, and
 [`twin_grades.py`](twin_grades.py) grades each half on its own:
@@ -1960,7 +2121,7 @@ item 2).
 
 ### The plants
 
-`make twin-plants` runs sixteen plants. Each must be refused by its words
+`make twin-plants` runs twenty-one plants. Each must be refused by its words
 twice. Against the unplanted capture of the half it plants, every finding must
 be about the planted protocol. That control also counts each grade finding the
 plant adds to the planted half, or takes from it. Between the placements, the
@@ -1983,11 +2144,16 @@ or moved the traces of, the owed fabric defects #893's pin fixed.
 | `command-byte` | one byte other than `sequence_id` of the first CONTROLLER_AVAILABLE to the first controller | `AECP command 0 differs at byte 33` |
 | `command-sequence` | the second CONTROLLER_AVAILABLE to the second controller given the first's `sequence_id` | `the CONTROLLER_AVAILABLE commands to the second controller go from sequence_id 0 to 0` |
 | `response-sequence` | the first controller's answer to CONTROLLER_AVAILABLE one `sequence_id` higher | `the first controller's CONTROLLER_AVAILABLE response at ms 52806 carries sequence_id 2, its command's 1` |
+| `controller-available-repeats` | the split's last CONTROLLER_AVAILABLE to the second controller sent twice more, 1 and 2 ms later with the next `sequence_id`s, each answered | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-refused-repeats` | the second controller's answer to that command refused (NOT_IMPLEMENTED), and the command sent twice more, 250 and 500 ms later with the next `sequence_id`s, each refused: a refusal is a response | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-fresh-retry` | the answer to that command dropped, and the command sent again 250 ms later with the next `sequence_id`, unanswered: a retry carries its command's | `[DIFF] the split sent and the fabric did not: AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-destination` | that command's destination MAC with its last octet inverted | `AECP command CONTROLLER_AVAILABLE to the second controller` |
+| `controller-available-type` | that command sent as ENTITY_AVAILABLE (`command_type` 0x0002), a trailing command of another type | `[DIFF] the split sent and the fabric did not: AECP command command 0x0002 to the second controller` |
 | `table-10-3` | the split's second Domain New sent as JoinMt, as the fabric sends it | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 190 is not an Applicant's message: from AN, Table 10-3's tx! sends New` |
 | `received-join` | a peer's Domain JoinIn received at 30500 ms, so the Registrar goes IN | `[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing` |
 | `leave-all-declaration` | the split's Domain withdrawn after 30 s by a legal trace (Lv, then Mt) | `MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the split's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x1, {none} x3]` |
 | `talker-failed-back` | the split's Talker declared as Talker Failed again, as before #895: each Talker Advertise vector re-encoded in place as Talker Failed of the same StreamID and events, code 2 | `MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the split's [{Talker Failed stream_id 024b4c4b4c010000; Domain value 06030002} x1` |
-| `leave-all-omission` | the split's first MSRP LeaveAll frame after 20 s carrying the declared Domain, sent without the Domain's vector (its LeaveAll kept) | `[MRP] split MSRP Domain value 06030002: nothing at ms 27510 (a LeaveAll) is not an Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt` |
+| `leave-all-omission` | the split's first MSRP LeaveAll frame after 20 s carrying the declared Domain, sent without the Domain's vector (its LeaveAll kept) | `[MRP] split MSRP Domain value 06030002: nothing at ms 27512 (a LeaveAll) is not an Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt` |
 | `mvrp-join-in` | the split's second VID 2 message, a JoinMt with its Registrar MT, sent as JoinIn, as the fabric sends it | `[MRP] split MVRP VID 0002: JoinIn at ms 200 is not an Applicant's message: from AA, Table 10-3's tx! sends JoinMt` |
 | `mvrp-received-join` | a peer's VID 2 JoinIn received at 30500 ms, so MVRP's Registrar goes IN | `[MRP] split MVRP VID 0002: JoinMt at ms 31010 is not an Applicant's message: from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing` |
 
@@ -2390,8 +2556,9 @@ transmitters that take their source address from that pair (the processor's
 control lane, MAAP, the AAF talkers and the CRF talker) at frame start. It
 also stamps octets 6 to 11 of every control-lane frame from the pair. The stamp is needed because the
 processor builds a PDU into its TX slot before it offers it. The gPTP plane
-is not held: its program ROM carries the same station MAC, and its path to
-the MAC stays free of runtime gates.
+is not held: its program ROM carries the same station MAC, and no gate on its
+path to the MAC is the firmware's (its one gate is the MAC's autonomous
+lower-frame gate, #1118).
 
 The boot is the firmware's, not a copy of it. `gen_boot_fw.py` copies the
 CSR accessors, `configure_fabric()` and `entity_advertise()` out of
@@ -2602,6 +2769,91 @@ restored head must pass.
 
 Like linkreset, the leg is outside the hosted case inventory: run it by name.
 
+## The #1137 lower-frame gate through a link-guard reset (`obj_linkreset_gate1x1`)
+
+The MAC's lower-frame gate (`KL_mac_tx_gate`) admits a lower-class frame only
+while no other one is inside the MAC. A link-guard reset loses the frames the
+MAC holds, so the gate must not count one there: it holds the lower lanes
+closed for the whole reset and the two clocks the MAC's input crossing stays
+in reset after it, and restarts empty only from a reset of both MAC sides.
+
+`sim_link_reset.cpp --gate-reinit 1` runs on a 1x1/1if split model built with
+the shipping AX7101 MAC figures (`../adp_tx/gate_export.py`, without the live
+switch) and `MAC_GATE_P = 1`. The bench MAC loses every frame its eth side
+holds when `o_eth_rst` rises, and keeps them through a reset of the sys side
+alone. Its input crossing (`mac_tx_cdc`) resets with `o_mac_reinit` and
+releases two clocks after it falls (`i_mac_tx_xing_rst`): the beats it takes
+in reset are destroyed, and a frame that kept its last beat but lost another
+reaches the line malformed. Firmware frames are compared byte for byte, but
+for the source address the datapath writes. The firmware's frames enter on
+the control lane. The firmware publishes the link at 20 ms, and the arms then
+start the reset through `LINK_CTRL[1]` behind the `A_ETH_GUARD` key:
+
+- **HOLD**: a frame offered as `eth_rst` rises;
+- **SETTLE**: a frame offered about 600 clocks before the reset's release,
+  after `eth_rst` falls;
+- **FULL**: 40 frames offered as HOLD starts, more than the control lane's
+  frame FIFO holds, so `ctl_tx_mux` is refused through the reset too;
+- **LANE 6**: a frame whose end the MAC never reports, its late end, a
+  second such frame, a reset of the sys side alone (`LINK_CTRL[2]` set), then
+  a reset with the guard on;
+- **CLASS A**: the AAF talker opened by `AAF_CTRL[1]`, each episode started so
+  that a class A last beat lands on edge d of the release, d = -1 to +3
+  (each miss moves the next episode's start by its error), two firmware
+  frames behind it;
+- **QUARANTINE**, from the datapath's reset: the AAF talker on, a firmware
+  frame counted in the MAC whose end never comes, and `LINK_CTRL` 5, 7, 5, a
+  reset of the sys side alone, before the gate's timeout; two more firmware
+  frames offered, a second such reset a millisecond later, then a reset with
+  the guard on.
+
+In HOLD and SETTLE, no lower frame enters the MAC inside the reset, and the gate
+is closed on every clock of it and of the crossing's reset. The frame held
+through the reset leaves within 64 clocks of the release, whole. A second
+frame, offered 8 clocks after the release, leaves within the gasket's gap and
+its fill. In FULL, every frame leaves after the release. Then lane 6 of
+`A_TXARB_DIAG` reports neither the gate's timeout (bit 14) nor a stuck gate
+(bit 6), and no merge reports a stall (`[23:16]`). A lost end sets both bits;
+its late end clears bit 6 and leaves bit 14; a sys-only reset leaves a stuck
+gate stuck; a reset with the guard on clears bit 6, and a frame after it
+leaves within its gap. With class A ending on each edge, both firmware frames
+behind it leave and the gate is never left stuck. No lower frame reaches the
+line with a destroyed beat (class A frames do, with a count reported: the
+talkers are not held by the reset). The datapath's reset clears lane 6. In
+QUARANTINE, bits 6 and 14 read 1 as soon as the reset has ended, a
+millisecond on and after the second reset, although class A frames go on
+ending; no lower frame enters the MAC and no class A beat waits; the reset
+with the guard on clears bit 6 and the two held frames leave. Every CSR access
+is answered.
+
+At the #1137 head: 59 checks pass. Each held frame leaves 10 clocks after the
+release and the next one 522 clocks after its offer; 40 of 40 frames leave in
+FULL; `A_TXARB_DIAG` reads `0xa7000000`, then `0xa7004040` at a lost end,
+`0xa7004000` after its late end and after the recovery, and `0xa7004040` after
+the sys-only reset. Class A lands on each edge within four episodes, and the
+two firmware frames behind it leave 145 and 665 clocks after the release. In
+QUARANTINE it reads `0xa7004040` throughout while 16 class A frames leave, and
+the held frames leave 10 and 530 clocks after the recovery.
+
+`make gatereinit` builds the model and runs the leg. `make gatereinit-plants`
+runs `gatereinit_plants.py` in a clean checkout. It plants each defect in place,
+rebuilds the model, requires the named check to fail, then restores and
+verifies the source:
+
+| Plant | Defect | Caught by |
+|---|---|---|
+| `gate-recovery-unwired` | the gate is not held by the link guard's reset | `the gate is closed on every clock of the reset and its crossing's (HOLD)` |
+| `gate-xing-reset-unwired` | the gate is not told of the crossing's reset | `the gate is closed on every clock of the reset and its crossing's (HOLD)` |
+| `gate-forgets-on-sys-only-reset` | every reset is taken as an empty MAC | `a sys-only reset leaves the gate stuck (bit 6)` |
+| `lane6-lock-tied` | lane 6's lock bit tied to 0 | `a lost end: lane 6 reads the gate stuck (A_TXARB_DIAG bit 6)` |
+| `lane6-abort-tied` | lane 6's abort bit tied to 0 | `a lost end: lane 6 latches its timeout (A_TXARB_DIAG bit 14)` |
+| `gate-reinit-unwired` | the gate is not told of the guard's reset level | `quarantine: lane 6 closed and reported at once after a sys-only reset (bits 6 and 14)` |
+| `class-a-gated-while-stuck` | class A is held while lane 6 reads the gate closed | `quarantine: no class A beat waits` |
+| `gptp-ctl-watchdog-runs-through-reset` | `gptp_ctl_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
+| `ctl-tx-watchdog-runs-through-reset` | `ctl_tx_mux`'s watchdog runs through the reset except on the switch build | `no merge reports a stall through the resets` |
+
+Like linkreset, the leg is outside the hosted case inventory: run it by name.
+
 ## GM step re-base leg (#387)
 
 The true-ratio leg also commands an absolute software settime under the
@@ -2665,6 +2917,16 @@ accept phase. At head `471892a9`, both round-2 reviews measured 103 checks
 and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
 [R367-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861301512)).
 
+**A command the full receive FIFO drops is offered again.** The processor's
+receive tap stores every 0x22F0 frame, the peer's AAF PDUs too. It reads its
+FIFO one octet a cycle, so a 230-octet PDU costs it 259 cycles. At 2 MHz one
+arrives every 250 cycles: the FIFO stays full and drops a whole frame about
+every 5250 cycles. At 50 MHz a PDU arrives every 6250 cycles.
+An AECP command is dropped or not by its phase against that pattern.
+The harness reads the FIFO's own drop report and offers that command again.
+A command the processor took and did not answer is not offered again, so its checks fail.
+The run prints how many commands it offered again.
+
 **It runs in the default sweep, with its negative controls, in its own suite.**
 `run` here no longer runs it: the #621 phase made it this suite's costliest leg.
 The [`milan_dp_gm_steps`](../milan_dp_gm_steps) suite runs the clean leg once.
@@ -2696,15 +2958,16 @@ Each control must fail its named check:
 | PHC adjtime becomes an `mr` cause 256 cycles later | datapath | CLKV: PHC-only steps leave INTERNAL mr unchanged (#602) | `gmstep-mutants`, option-off leg |
 | a PHC step suppresses a coincident CRF restart | datapath | coincident: a PHC step does not suppress the CRF restart | `gmstep-mutants` |
 | the detector exempts this station's own boot identity | datapath | boot grandmaster: the detector pulsed once, at this station's own identity -> GM A | `gmstep-mutants` |
+| the processor's answers never reach the wire | datapath | media: SET_CLOCK_SOURCE to the CRF answers SUCCESS | `gmstep-mutants` |
 
 Each control costs one datapath elaboration.
 The sweep carries five controls named by the two acceptances.
 
-The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-one controls.
+The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-two controls.
 Each runs on the whole leg, the #621 phase included.
 The `CONTROLS` list in [`gmstep_mutants.py`](../milan_dp_gm_steps/gmstep_mutants.py) defines that inventory.
 
-It includes the eighteen tabulated above, plus three #545 controls.
+It includes the nineteen tabulated above, plus three #545 controls.
 The additions cover the policy level and applied-rate tail.
 
 See the [explicit-campaign rule](../../../docs/testing/TESTING.md#1-verilator-rtl-harnesses---tbverilator-the-live-regression).

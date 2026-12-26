@@ -26,11 +26,19 @@
 //           never reaches the mailbox; a burst at the MAC past the datapath's
 //           own tap FIFO is counted in the datapath's PP_DIAG[15:8] net
 //   [TX]    a frame committed to the adp ring is held until both halves of the
-//           station MAC are written (#839), then leaves the MAC byte for byte
+//           station MAC are written (#839), then leaves the MAC byte for byte,
+//           its beats one a clock: the control lane's frame FIFO stores it
+//           whole ahead of the trunk (#1115)
 //   [LINK]  the datapath's effective link sets LINK.UP, and its loss clears it
 //   [RBT]   the platform's reboot request, timed at the pins in the datapath's
 //           milliseconds: the PHY held once the MAC has been quiet for one, and
 //           the reload words after the hold's own count
+//   [CLA]   at 1 Gb/s and 100 Mb/s, with the shape's AAF talker sending: a
+//           class A frame arriving while a maximum control frame holds the
+//           MAC boundary and the control lane's frame FIFO refuses its input
+//           takes the next boundary within its hand-over, waits no more than
+//           that frame's line time and the refusal, and takes a contested
+//           boundary over the control lane (#1115)
 //   [TAP]   KL_ctrl_split alone (tb_split_top's u_tap): each tuple class it
 //           accepts is handed out whole and each it refuses is not; a burst
 //           past its FIFO loses frames, and each lost control frame is
@@ -41,6 +49,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -88,6 +97,12 @@ class Tb {
                 r_take_ = d_->s_axi_rvalid && d_->s_axi_rready;
                 r_data_ = d_->s_axi_rdata;
                 tx_take_ = d_->tx_tvalid && d_->tx_tready;
+                tx_valid_ = d_->tx_tvalid;
+                tx_ready_ = d_->tx_tready;
+                cla_valid_ = d_->p_cla_valid;
+                cla_take_ = d_->p_cla_valid && d_->p_cla_ready;
+                cla_last_ = d_->p_cla_last;
+                ctlf_refused_ = d_->p_ctlf_refused;
                 tx_data_ = d_->tx_tdata;
                 tx_keep_ = d_->tx_tkeep;
                 tx_last_ = d_->tx_tlast;
@@ -115,7 +130,7 @@ class Tb {
         d_->tx_tready = 1;
         d_->link_up = 1;
         d_->reboot_req = 0;
-        d_->txend_tgl = 0;
+        d_->mac_speed = 2;
         // the CSR window is idle but for csr_wr and csr_rd: no request, every response taken
         d_->s_axi_awvalid = 0;
         d_->s_axi_wvalid = 0;
@@ -219,7 +234,41 @@ class Tb {
     void tap_hold(bool hold) { d_->tap_ready = hold ? 0 : 1; }
     bool tap_idle() const { return tap_q_.empty() && !d_->tap_tvalid; }
 
+    //! The MAC's acceptance: with rate 0 it takes every beat; else at the line rate, in sixteenths of an octet a
+    //! datapath clock (40 at 1 Gb/s, 4 at 100 Mb/s, 50 MHz), each frame charged its octets and 24 more for its
+    //! FCS, preamble, start delimiter and gap. hold refuses every beat, a MAC with no room.
+    void line(unsigned rate) {
+        rate_ = rate;
+        credit_ = 0;
+    }
+    void mac_hold(bool hold) { hold_ = hold; }
+
+    //! A frame the MAC sent: the datapath clocks of its first and last beats, the clocks the MAC was ready until
+    //! each, an idle clock while the MAC was ready inside it, and a refused beat that changed before it was taken
+    struct Sent {
+        std::uint64_t first = 0;
+        std::uint64_t last = 0;
+        std::uint64_t ready_first = 0;
+        std::uint64_t ready_last = 0;
+        bool bubble = false;
+        bool unstable = false;
+    };
+    std::vector<Sent> sent;
+    //! A class A frame's first beat offered at adp_tx_mux: its clock, the control FIFO refusing its input then,
+    //! and the clock that beat was taken
+    struct Arrival {
+        std::uint64_t at = 0;
+        std::uint64_t taken = 0;
+        bool refused = false;
+    };
+    std::vector<Arrival> arrivals;
+    std::uint64_t dp_cycles() const { return dp_cycles_; }
+    bool ctlf_refused() const { return ctlf_refused_; }
+    //! the octets of the frame the MAC is taking
+    const std::vector<std::uint8_t>& tx_open() const { return tx_cur_; }
+
     std::vector<std::vector<std::uint8_t>> tx_frames;   //!< every frame the MAC sent
+    std::vector<bool> tx_spaced;                        //!< ...an idle cycle between two of its beats
     std::vector<std::vector<std::uint8_t>> tap_out;     //!< every frame u_tap handed out
     std::uint64_t sys_cycles() const { return sys_cycles_; }
     Vtb_split_top* dut() { return d_; }
@@ -298,16 +347,53 @@ class Tb {
             d_->rx_tkeep = rx_q_.front().keep;
             d_->rx_tlast = rx_q_.front().last;
         }
+        if (tx_ready_) ++ready_cycles_;
+        // inside a frame: an idle clock the MAC was ready, or a refused beat that changed before it was taken
+        if (!tx_cur_.empty() && tx_ready_ && !tx_valid_) sent_.bubble = true;
+        if (held_ && (!tx_valid_ || tx_data_ != held_data_ || tx_keep_ != held_keep_ || tx_last_ != held_last_)) {
+            sent_.unstable = true;
+        }
+        held_ = tx_valid_ && !tx_ready_;
+        held_data_ = tx_data_;
+        held_keep_ = tx_keep_;
+        held_last_ = tx_last_;
+        if (cla_valid_ && !cla_open_) {
+            arrivals.push_back({dp_cycles_, 0, ctlf_refused_});
+            cla_open_ = true;
+            cla_wait_ = true;
+        }
+        if (cla_take_ && cla_wait_) {
+            arrivals.back().taken = dp_cycles_;
+            cla_wait_ = false;
+        }
+        if (cla_take_ && cla_last_) cla_open_ = false;
+        if (tx_take_ && tx_cur_.empty()) {
+            sent_.first = dp_cycles_;
+            sent_.ready_first = ready_cycles_;
+        }
         if (tx_take_) {
+            //! a beat taken a cycle after the frame's previous one, the MAC always ready
+            if (!tx_cur_.empty() && dp_cycles_ != tx_prev_cycle_ + 1) tx_cur_spaced_ = true;
+            tx_prev_cycle_ = dp_cycles_;
             for (unsigned j = 0; j < 8; ++j) {
                 if (tx_keep_ & (1u << j)) tx_cur_.push_back(static_cast<std::uint8_t>(tx_data_ >> (8u * j)));
             }
             if (tx_last_) {
+                sent_.last = dp_cycles_;
+                sent_.ready_last = ready_cycles_;
+                sent.push_back(sent_);
+                sent_ = Sent{};
                 tx_frames.push_back(tx_cur_);
+                tx_spaced.push_back(tx_cur_spaced_);
                 tx_cur_.clear();
-                d_->txend_tgl = !d_->txend_tgl;  // this MAC sends each frame as soon as it has it
+                tx_cur_spaced_ = false;
             }
         }
+        if (rate_ != 0) {
+            if (tx_take_) credit_ -= 16 * __builtin_popcount(tx_keep_) + (tx_last_ ? 16 * 24 : 0);
+            credit_ = std::min<long>(credit_ + rate_, 127);
+        }
+        d_->tx_tready = !hold_ && (rate_ == 0 || credit_ >= 0);
     }
 
     Vtb_split_top* d_;
@@ -331,6 +417,25 @@ class Tb {
     std::uint64_t tx_data_ = 0;
     std::uint32_t tx_keep_ = 0;
     std::vector<std::uint8_t> tx_cur_;
+    bool tx_cur_spaced_ = false;
+    bool tx_valid_ = false;
+    bool tx_ready_ = false;
+    std::uint64_t ready_cycles_ = 0;
+    Sent sent_;
+    bool held_ = false;
+    std::uint64_t held_data_ = 0;
+    std::uint32_t held_keep_ = 0;
+    bool held_last_ = false;
+    bool cla_valid_ = false;
+    bool cla_take_ = false;
+    bool cla_last_ = false;
+    bool cla_open_ = false;
+    bool cla_wait_ = false;
+    bool ctlf_refused_ = false;
+    unsigned rate_ = 0;
+    long credit_ = 0;
+    bool hold_ = false;
+    std::uint64_t tx_prev_cycle_ = 0;
     std::deque<Beat> tap_q_;
     bool tap_beat_ = false;
     bool tap_take_ = false;
@@ -693,10 +798,173 @@ void check_tx(Tb& tb) {
     }
     if (!tb.tx_frames.empty()) {
         tb.check("[TX] ...byte for byte", tb.tx_frames.front() == f);
+        // #1115: the packer fills a beat in nine clocks; the control lane's frame FIFO stores the frame whole, so
+        // the MAC, always ready here, takes its beats one a clock
+        tb.check("[TX] ...its beats on consecutive cycles, stored whole ahead of the trunk (#1115)",
+                 !tb.tx_spaced.front());
         std::printf("[TX] commit to the MAC's last byte: %llu mailbox cycles, %zu bytes\n",
                     static_cast<unsigned long long>(took), tb.tx_frames.front().size());
     }
     tb.check_eq("[TX] the packer counts one frame", d->p_tx_frames, static_cast<std::uint16_t>(frames0 + 1));
+}
+
+//! Commit frame f to channel ch's mailbox transmit ring, as the firmware does: its record at TX_HEAD, then TX_HEAD past it.
+void commit(Tb& tb, unsigned ch, const std::vector<std::uint8_t>& f) {
+    static const std::uint32_t base[MBX_N_CH] = MBX_CH_TX_BASE_TBL;
+    static const std::uint32_t words[MBX_N_CH] = MBX_CH_TX_WORDS_TBL;
+    std::uint32_t head = tb.rd(ch_reg(ch, MBX_CH_REG_TX_HEAD));
+    auto put = [&](std::uint32_t i, std::uint32_t v) { tb.wr(base[ch] + 4u * ((head + i) & (words[ch] - 1u)), v); };
+    put(0, (static_cast<std::uint32_t>(f.size()) << MBX_TXREC_W0_LEN_LSB) | (MBX_TX_KIND << MBX_TXREC_W0_KIND_LSB));
+    put(1, 0u);
+    for (std::size_t k = 0; k < f.size(); k += 4) {
+        std::uint32_t w = 0;
+        for (std::size_t j = 0; j < 4 && k + j < f.size(); ++j) w |= static_cast<std::uint32_t>(f[k + j]) << (8u * j);
+        put(2u + static_cast<std::uint32_t>(k / 4), w);
+    }
+    head = (head + 2u + static_cast<std::uint32_t>((f.size() + 3u) / 4u)) & 0xFFFFu;
+    tb.wr(ch_reg(ch, MBX_CH_REG_TX_HEAD), head);
+}
+
+//! A maximum control frame (MBX_FRAME_BYTES_MAX octets): an ENTITY_AVAILABLE's addresses, its source the station
+//! MAC check_tx writes, EtherType 0x22F0 with AECP's subtype, then a pattern marked by tag at octet 15
+std::vector<std::uint8_t> max_control(std::uint8_t tag) {
+    std::vector<std::uint8_t> f(MBX_FRAME_BYTES_MAX);
+    const auto adp = mbx_tb::adpdu(0, kOwnEid);
+    std::copy(adp.begin(), adp.begin() + 12, f.begin());
+    f[12] = 0x22;
+    f[13] = 0xF0;
+    f[14] = 0xFB;
+    f[15] = tag;
+    for (std::size_t k = 16; k < f.size(); ++k) f[k] = static_cast<std::uint8_t>(k * 7u + tag);
+    return f;
+}
+
+//! A class A frame: an IEEE 1722-2016 AAF (subtype 0x02) or CRF (0x04) PDU, VLAN tagged or not
+bool class_a(const std::vector<std::uint8_t>& f) {
+    const std::size_t at = f.size() > 17 && f[12] == 0x81 && f[13] == 0x00 ? 16 : 12;
+    return f.size() > at + 2 && f[at] == 0x22 && f[at + 1] == 0xF0 && (f[at + 2] == 0x02 || f[at + 2] == 0x04);
+}
+
+//! [CLA]'s start: the MAC at its speed and line rate, the link up, the AAF talker sending through AAF_CTRL's
+//! enable and diagnostic bypass, and a class A frame just sent; AAF_CTRL's word before, to set back after.
+std::uint32_t start_class_a(Tb& tb, unsigned speed, unsigned rate, const std::string& at) {
+    tb.dut()->mac_speed = speed;
+    tb.line(rate);
+    (void)wait_for(tb, [&] { return (tb.rd(MBX_REG_LINK) >> MBX_LINK_UP_LSB) & 1u; }, 3000000);
+    const std::uint32_t aaf0 = tb.csr_rd(0x654);
+    tb.csr_wr(0x654, aaf0 | 3u);   // AAF_ENABLE and AAF_BYPASS
+    const std::size_t n0 = tb.tx_frames.size();
+    auto sent_a = [&](std::size_t k) {
+        std::size_t n = 0;
+        for (; k < tb.tx_frames.size(); ++k) n += class_a(tb.tx_frames[k]);
+        return n;
+    };
+    (void)wait_for(tb, [&] { return sent_a(n0) >= 2; }, 2000000);
+    tb.check((at + "the shape's AAF talker sends class A frames at the MAC").c_str(), sent_a(n0) >= 2);
+    const std::size_t n1 = tb.tx_frames.size();
+    (void)wait_for(tb, [&] { return tb.tx_frames.size() > n1 && class_a(tb.tx_frames.back()); }, 2000000);
+    return aaf0;
+}
+
+//! [CLA] (#1115) class A behind a maximum control grant, on the shipping AX7101 shape's datapath with its MAC at
+//! one line rate. The shape's AAF talker sends (AAF_CTRL's diagnostic bypass, so no reservation is needed). After
+//! a class A frame leaves, two maximum control frames are committed; once the MAC has taken the first one's first
+//! beats it refuses, so that frame holds adp_tx_mux and the second fills the control lane's frame FIFO, which
+//! refuses its input. A class A frame arrives during that refusal; the MAC then takes beats at the line rate.
+//! Class A must take the boundary after the control frame in flight, ahead of the one the FIFO holds, its first
+//! beat within two of the MAC's ready clocks after that frame's last (the hand-over), and its wait from arrival
+//! within the refusal left plus one maximum control frame's line time. The gasket's gap keeps the second control
+//! frame from that boundary, so the MAC then refuses from the end of that class A frame, while it still owes the
+//! frame's framing, until the second control frame is offered at adp_tx_mux and another class A frame arrives:
+//! class A must take that contested boundary. The control frames' valid holds from the first beat to the last, a
+//! refused beat unchanged, and no TX-trunk watchdog reports a stall or closes a frame.
+void check_class_a(Tb& tb, unsigned speed, unsigned rate, const char* name) {
+    auto* d = tb.dut();
+    const std::string at = std::string("[CLA] ") + name + ": ";
+    auto check = [&](const char* what, bool ok) { tb.check((at + what).c_str(), ok); };
+    const std::uint32_t aaf0 = start_class_a(tb, speed, rate, at);
+    const std::size_t from = tb.tx_frames.size();
+    const auto f1 = max_control(0xA1);
+    const auto f2 = max_control(0xA2);
+    commit(tb, MBX_CH_AECP, f1);
+    commit(tb, MBX_CH_SRP, f2);
+    (void)wait_for(tb, [&] {
+        const auto& o = tb.tx_open();
+        return o.size() >= 16 && o[14] == 0xFB && o[15] == 0xA1;
+    }, 400000);
+    tb.mac_hold(true);
+    const std::size_t a0 = tb.arrivals.size();
+    auto refused_arrival = [&]() -> const Tb::Arrival* {
+        for (std::size_t k = a0; k < tb.arrivals.size(); ++k) {
+            if (tb.arrivals[k].refused) return &tb.arrivals[k];
+        }
+        return nullptr;
+    };
+    (void)wait_for(tb, [&] { return refused_arrival() != nullptr; }, 400000);
+    check("a class A frame arrives while the control FIFO refuses its input", refused_arrival() != nullptr);
+    tb.sys(1000);   // the refusal outlasts the arrival
+    check("...and the FIFO still refuses when the MAC resumes", tb.ctlf_refused());
+    const std::uint64_t release = tb.dp_cycles();
+    tb.mac_hold(false);
+    // the contested boundary: refused from the end of the class A frame after the control frame in flight, while
+    // the MAC still owes that frame's framing
+    (void)wait_for(tb, [&] {
+        const std::size_t n = tb.tx_frames.size();
+        return n >= 2 && class_a(tb.tx_frames[n - 1]) && tb.tx_frames[n - 2] == f1;
+    }, 2000000);
+    tb.mac_hold(true);
+    const std::size_t a1 = tb.arrivals.size();
+    const std::uint64_t contest = wait_for(tb, [&] { return d->p_ctl_valid && tb.arrivals.size() > a1; }, 400000);
+    check("the second control frame and a class A frame are both offered at adp_tx_mux while the MAC refuses",
+          contest <= 400000);
+    std::printf("%sthe contested boundary formed %llu mailbox cycles into the refusal\n", at.c_str(),
+                static_cast<unsigned long long>(contest));
+    tb.sys(200);
+    tb.mac_hold(false);
+    auto index = [&](const std::vector<std::uint8_t>& f) {
+        for (std::size_t k = from; k < tb.tx_frames.size(); ++k) {
+            if (tb.tx_frames[k] == f) return k;
+        }
+        return tb.tx_frames.size();
+    };
+    (void)wait_for(tb, [&] { return index(f1) < tb.tx_frames.size() && index(f2) < tb.tx_frames.size(); }, 2000000);
+    const std::size_t i1 = index(f1);
+    const std::size_t i2 = index(f2);
+    const bool both = i1 < tb.tx_frames.size() && i2 < tb.tx_frames.size();
+    check("both control frames leave the MAC byte for byte", both);
+    const Tb::Arrival* arr = refused_arrival();
+    if (!both || arr == nullptr || i1 + 1 >= tb.tx_frames.size()) {
+        tb.csr_wr(0x654, aaf0);
+        tb.line(0);
+        return;
+    }
+    check("class A takes the boundary after the control frame in flight, ahead of the one the FIFO holds",
+          class_a(tb.tx_frames[i1 + 1]) && i1 + 1 < i2);
+    check("class A takes the contested boundary, ahead of the control frame the FIFO held",
+          i1 + 2 < i2 && class_a(tb.tx_frames[i1 + 2]));
+    const Tb::Sent& c = tb.sent[i1];
+    const Tb::Sent& a = tb.sent[i1 + 1];
+    const std::uint64_t handover = a.ready_first - c.ready_last;
+    check("the hand-over: class A's first beat within two of the MAC's ready clocks after the control frame's last",
+          handover <= 2);
+    // one maximum control frame's line time, its octets and framing, in datapath clocks at this rate
+    const std::uint64_t frame_cyc = ((MBX_FRAME_BYTES_MAX + 24u) * 16u + rate - 1u) / rate;
+    const std::uint64_t waited = arr->taken - arr->at;
+    const std::uint64_t bound = (release - arr->at) + frame_cyc + 4u;
+    check("class A's wait is the refusal left and one maximum control frame's line time at most",
+          arr->taken > arr->at && waited <= bound);
+    check("the control frame's valid holds from its first beat to its last, and its refused beat is unchanged",
+          !c.bubble && !c.unstable);
+    check("...and the one the FIFO held", !tb.sent[i2].bubble && !tb.sent[i2].unstable);
+    check("no TX-trunk watchdog reports a stall or closes a frame (A_TXARB_DIAG)", ((d->p_txarb_diag >> 8) & 0xFFFFu) == 0u);
+    std::printf("%sclass A waited %llu clocks (bound %llu: %llu refused, %llu a maximum control frame), hand-over %llu "
+                "ready clocks\n", at.c_str(), static_cast<unsigned long long>(waited),
+                static_cast<unsigned long long>(bound), static_cast<unsigned long long>(release - arr->at),
+                static_cast<unsigned long long>(frame_cyc), static_cast<unsigned long long>(handover));
+    tb.csr_wr(0x654, aaf0);
+    tb.sys(40000);
+    tb.line(0);
+    d->mac_speed = 2;
 }
 
 void check_link(Tb& tb) {
@@ -967,6 +1235,8 @@ int main(int argc, char** argv) {
     check_rx(tb);
     check_tx(tb);
     check_link(tb);
+    check_class_a(tb, 2, 40, "1 Gb/s");
+    check_class_a(tb, 1, 4, "100 Mb/s");
     check_tap(tb);
     check_tap_drops(tb);
     check_dp_drops(tb);

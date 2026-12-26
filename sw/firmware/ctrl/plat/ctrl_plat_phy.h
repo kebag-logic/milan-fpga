@@ -18,13 +18,26 @@
 // whose link status latches low (IEEE 802.3 22.2.4.2.13): a loss latched while
 // the link was published up is published first, link down, and a second BMSR
 // read then gives the current state, so a loss that recovered between two
-// polls publishes both edges; a link up is resolved from BMCR (register 0),
-// the forced mode when autonegotiation is off, else, once it is complete, the
-// 1000BASE-T control and status (9, 10) where the extended status (15) offers
-// 1000BASE-T, then the advertisement and the link partner's ability (4, 5),
-// the highest common mode; incomplete negotiation, an unacknowledged read and
-// a peer's master-slave fault stay link down. Registers are read in the
-// release's order, both of each pair before either is judged.
+// polls publishes both edges; a link up is the one the PHY resolved (THE
+// RESOLUTION): PHYSR (register 17), then BMCR (register 0), whose forced mode,
+// isolate or reset is link down, and once negotiation is complete the extended
+// status (15) where BMSR offers it; incomplete negotiation, an unacknowledged
+// read and a link PHYSR has not resolved stay link down.
+//
+// THE RESOLUTION (#1135). The word published is the link PHYSR, the RTL8211E's
+// PHY-specific status (register 17), resolved as this poll read it, its speed
+// (17.15:14) and duplex (17.13) where it resolved both (17.11) on a link up
+// (17.10), and THE FULL DUPLEX RULE names it; never a mode the pages share.
+// THE CAPABILITY: 1000BASE-T full duplex only where the extended status
+// (15.13, behind BMSR's extended capability, 1.8) as this poll read it offers
+// it, so a 10/100 PHY never publishes it. The poll reads registers 4 and 9 for
+// THE ADVERTISEMENT alone, and the partner's 5 and 10 only in THE READOUT:
+// where the PHY lost a restart, the new advertisement and the partner's page
+// share a mode while the wire runs the old negotiation's, and a link at 10
+// Mb/s read as one at 100. A link PHYSR does not resolve in a mode the
+// advertisement names, half duplex, 10 Mb/s or none, is published down and the
+// advertisement owed again with its restart; on a MAC that runs at 100 Mb/s
+// too a changed resolution is read again before it is published (THE SPEEDS).
 //
 // THE ADVERTISEMENT (#840, #1032), the release's PHY init: a PHY with
 // 1000BASE-T full duplex ability (the extended status, 22.2.4.4.3, behind
@@ -39,7 +52,14 @@
 // after a change. A partner with neither mode then gets no link, published
 // down, and a 1000 Mb/s-only MAC is never given a 100 Mb/s link it is silent
 // on. The switchable AX7101 requires gigabit ability on every resolution (#1054).
-// Other boards retain the read-only path for a 10/100 PHY. Setup runs
+// THE RATE FLOOR (#1135): no AVB below 100 Mb/s
+// (docs/limitations/LINK_RATE_FLOOR.md), so a 10/100 PHY (no extended
+// capability, or no 1000BASE-T full duplex ability), as the Arty's MII PHY,
+// advertises 100BASE-TX full duplex alone: register 4 written as above with
+// 100BASE-TX full duplex kept, register 9 never read or written, then
+// register 0, and register 4 read back. Its 10 Mb/s and half-duplex links,
+// negotiated or forced, are never published up (THE FULL DUPLEX RULE, THE
+// OUTCOME, and BMCR's rule below). Setup runs
 // in the poll's first frames after its first BMSR read, before the current
 // state is resolved, as the release's (so a link the PHY formed before the
 // restart is never published), at boot, after every loss of a published link
@@ -91,21 +111,21 @@
 // up, the only link such a board has, as the all-fabric placement's does.
 // An unacknowledged read writes nothing; the next poll retries.
 //
-// THE SPEEDS (#1032). The link resolves to the highest mode the pages share
-// (Annex 28B.3): 1000BASE-T full duplex, else 100BASE-TX full duplex under
-// THE SPEEDS, else none. THE OUTCOME below judges a negotiation at the
-// partner's base page where 100BASE-TX full duplex is advertised: a link up
-// in a mode other than the two is an earlier negotiation.
+// THE SPEEDS (#1032). The link PHYSR resolves is the highest mode the pages in
+// force share (Annex 28B.3); it is published where it is 1000BASE-T full
+// duplex, or 100BASE-TX full duplex under THE SPEEDS or on a 10/100 PHY. THE
+// OUTCOME below judges every other: a link up in another mode is an earlier
+// negotiation.
 //
 // THE OUTCOME. The restart's own write is never read back: its bit clears
 // itself (22.2.4.1.7), so a restart the PHY dropped leaves the negotiation
 // before it in force while 4 and 9 read back. So the restart is verified by
 // what it negotiates: a negotiation complete (BMSR's autonegotiation complete)
-// on a link up that shares no 1000BASE-T mode in 9 and 10 (40.5.1.1), while the
-// advertisement is verified, is that earlier negotiation. Its link resolves
-// from 4 and 5, which share no mode below 1000 Mb/s: published down, counted
-// (renegotiations), and owed again with its restart taken whatever the PHY
-// holds. On a link published up, the loss it publishes replaces that restart:
+// on a link up that PHYSR resolves in no mode the advertisement names, or in
+// none, while the advertisement is verified, is that earlier negotiation:
+// published down, counted (renegotiations), and owed again with its restart
+// taken whatever the PHY holds. A 1000BASE-T half-duplex link is THE FULL
+// DUPLEX RULE's alone, not counted. On a link published up, the loss it publishes replaces that restart:
 // as after any loss, negotiation restarts only where the PHY does not hold the
 // advertisement. A restart that took drops the link until the negotiation
 // completes, and the check waits for both: a poll that restarted negotiation
@@ -114,8 +134,8 @@
 // negotiation. BMCR not negotiating on a PHY the advertisement is for, a
 // forced mode, isolate or a reset, is no negotiation in force either: link
 // down, counted and owed as THE OUTCOME's, so a forced mode is never published
-// up (#840), a restart the PHY lost included. On a PHY the advertisement is not
-// for, a forced mode is published as the release publishes it.
+// up (#840), a restart the PHY lost included, on a 10/100 PHY as well (THE RATE
+// FLOOR).
 //
 // THE PACE. A poll starts CTRL_PLAT_PHY_POLL_US after the last one started,
 // the release's PHY_POLL_NS by its own derivation: half the writer's 250 ms
@@ -125,8 +145,9 @@
 // simulation"); the other half is the poll's own transactions. A probe that
 // misses is due again at once, as the release's.
 //
-// THE STEP (ctrl_loop.h). Resolution takes up to nine reads. Confirming a changed
-// AX7101 result adds up to seven (1, 0, 15, 9, 10, 4, 5). There are nine more
+// THE STEP (ctrl_loop.h). Resolution takes up to five reads (BMSR twice, PHYSR,
+// BMCR, the extended status). Confirming a changed AX7101 result adds up to
+// four (1, 17, 0, 15). There are nine more
 // frames where the advertisement is owed, six reads (15, 4, 9, 0, then 4 and 9
 // back) and three writes (9, 4, 0; the restart's write omitted where the PHY
 // still held the advertisement), each a whole Clause-22 frame of 64 bit periods
@@ -237,6 +258,12 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_RTL_RXERC 24u
 #define CTRL_PLAT_PHY_RTL_LDPSR 27u
 #define CTRL_PLAT_PHY_RTL_PAGSEL 31u
+// THE RESOLUTION keeps the RTL8211E's PHYSR (17) from bit 10 up: the speed (15:14, the published word's code) at
+// 5:4, full duplex (13) at 3, the published word's place for it, speed and duplex resolved (11) and the link (10) at
+// 1:0.
+#define CTRL_PLAT_PHY_RTL_KEPT_LSB 10u
+#define CTRL_PLAT_PHY_RTL_SPEED_SHIFT 3u   // the kept speed (5:4) down to the published word's (2:1)
+#define CTRL_PLAT_PHY_RTL_RESOLVED 0x03u   // resolved and the link, as kept
 #define CTRL_PLAT_PHY_ANER_PARTNER_ABLE 0x0001u   // 6.0: the link partner is auto-negotiation able
 #define CTRL_PLAT_PHY_ESTAT_1000T 0x3000u
 #define CTRL_PLAT_PHY_ESTAT_1000T_FULL 0x2000u
@@ -269,10 +296,9 @@ struct ctrl_plat_phy_bus {
 #define CTRL_PLAT_PHY_DATA_BITS 16u
 #define CTRL_PLAT_PHY_FRAME_BITS 64u
 // THE ADVERTISEMENT's state (struct ctrl_plat_phy's adv), 0 once verified: owed; owed with its restart taken
-// whatever the PHY holds (a check's), unless a published loss drops it; not the PHY's: a 10/100 PHY, never written.
+// whatever the PHY holds (a check's), unless a published loss drops it.
 #define CTRL_PLAT_PHY_ADV_OWED 0x1u
 #define CTRL_PLAT_PHY_ADV_RENEGOTIATE 0x2u
-#define CTRL_PLAT_PHY_ADV_NONE 0x4u
 #define CTRL_PLAT_PHY_ADDRESSES 32u
 // THE PREFERENCE before register 9 was first read: the port type is then the PHY's own.
 #define CTRL_PLAT_PHY_PORT_UNREAD 0xffu
@@ -312,12 +338,9 @@ enum ctrl_plat_phy_stage {
 	CTRL_PLAT_PHY_PROBE,       // PHYID1 at the address under test
 	CTRL_PLAT_PHY_STATUS,      // BMSR
 	CTRL_PLAT_PHY_CURRENT,     // BMSR again: the current state
+	CTRL_PLAT_PHY_RESOLVED,    // THE RESOLUTION: the RTL8211E's PHYSR
 	CTRL_PLAT_PHY_CONTROL,     // BMCR
 	CTRL_PLAT_PHY_EXTENDED,    // the extended status
-	CTRL_PLAT_PHY_GIG_LOCAL,   // the 1000BASE-T control
-	CTRL_PLAT_PHY_GIG_PEER,    // the 1000BASE-T status
-	CTRL_PLAT_PHY_LOCAL,       // the advertisement
-	CTRL_PLAT_PHY_PEER,        // the link partner's ability
 	// THE ADVERTISEMENT, after STATUS where it is owed, then the stage STATUS chose
 	CTRL_PLAT_PHY_ADV_ABILITY,      // the extended status: 1000BASE-T full duplex ability
 	CTRL_PLAT_PHY_ADV_LOCAL,        // register 4, as the PHY holds it
@@ -339,13 +362,15 @@ struct ctrl_plat_phy {
 	bool polled;            // a poll has started since the last probe that missed (the release's phy_last_poll)
 	uint8_t stage;          // enum ctrl_plat_phy_stage
 	uint8_t address;
-	uint8_t adv;            // THE ADVERTISEMENT: 0 verified, else CTRL_PLAT_PHY_ADV_* (owed, or not the PHY's)
+	uint8_t adv;            // THE ADVERTISEMENT: 0 verified, else CTRL_PLAT_PHY_ADV_* (owed)
+	bool gigabit;           // THE ADVERTISEMENT's last ability reads found 1000BASE-T full duplex, else a 10/100 PHY
 	uint8_t resume;         // the stage the poll takes after the advertisement
 	uint16_t renegotiations;   // judgements that owed a restart (THE OUTCOME's, THE PREFERENCE's), saturating
 	uint8_t multiport;      // THE PREFERENCE: register 9.10 written, 0 or CTRL_PLAT_PHY_PORT_UNREAD until 9 is read
 	uint8_t ms_faults;      // MASTER-SLAVE configuration faults read on a link down, saturating
 	bool fault_taken;       // a fault the dump's read of register 10 took (10.15 clears on a read), owed to the poll
 	bool fault_last;        // the last FAULT read acted on a fault: THE REASON names it while the link stays down
+	uint8_t resolving;      // THE RESOLUTION: PHYSR's bits from 10 up as this poll read them
 	uint32_t spin;          // the turns of a half period
 	uint32_t started;       // the clock as the last poll took its first frame, in microseconds
 	uint32_t candidate;     // nonzero while confirming a new AX7101 resolution
@@ -376,7 +401,8 @@ void ctrl_plat_phy_dump(struct ctrl_plat_phy *phy);
 //   MSFAULT   a MASTER-SLAVE configuration fault (10.15, 40.5.1.2)
 //   HALFDUPLEX negotiation complete on a half-duplex mode alone: a write of the advertisement the PHY dropped
 //             (THE FULL DUPLEX RULE)
-//   NOCOMMON  negotiation complete, no full-duplex mode shared with the partner's pages (5, 10; 28B.3)
+//   NOCOMMON  negotiation complete, no mode the advertisement names shared with the partner's pages (5, 10;
+//             28B.3): a 10 Mb/s one is none (THE RATE FLOOR)
 //   TRAINING  negotiation complete on 1000BASE-T and no link: a receiver not OK (10.13, 10.12; 40.4.2.4)
 //   DOWN      none of these: the link is coming up, or a register was unacknowledged
 const char *ctrl_plat_phy_reason(const struct ctrl_plat_phy *phy);

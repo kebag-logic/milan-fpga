@@ -162,9 +162,10 @@ def normal(parent: Path, mode: str, repeat: bool = False) -> None:
         if mode == "detect":
             for name, _path, _old, _new, expect in MUTATIONS:
                 assert f'{name}: caught by "{expect}"' in output, output
-            assert "controls: 16   failures: 0\nRESULT: PASS" in output, output
+            assert f"controls: {len(MUTATIONS)}   failures: 0\nRESULT: PASS" in output, output
         else:
-            assert "RESULT: PASS" not in output and "controls: 16   failures: 16" in output, output
+            assert "RESULT: PASS" not in output, output
+            assert f"controls: {len(MUTATIONS)}   failures: {len(MUTATIONS)}" in output, output
             assert ("no completed suite tally" if mode == "build" else "stayed green") in output, output
         probe.save(dict(exit=status, iteration=iteration, mutations=seen,
                         source_unchanged=True, scratch_removed=True))
@@ -192,10 +193,10 @@ def accepted(parent: Path, kind: str) -> None:
     before = snapshot(root)
     probe.start([sys.executable, str(root / DRIVER)])
     status, output = probe.finish()
-    assert status == 0 and "controls: 16   failures: 0\nRESULT: PASS" in output, output
+    assert status == 0 and f"controls: {len(MUTATIONS)}   failures: 0\nRESULT: PASS" in output, output
     assert snapshot(root) == before, "caller inputs changed"
     assert not Path((probe.control / "workspace").read_text()).exists(), "scratch survived"
-    probe.save(dict(exit=status, accepted=kind, controls=16, source_unchanged=True))
+    probe.save(dict(exit=status, accepted=kind, controls=len(MUTATIONS), source_unchanged=True))
 
 
 def interrupted(parent: Path, signum: int, unsafe: bool = False) -> None:

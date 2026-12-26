@@ -449,10 +449,12 @@ class PpShadowHarness {
         long early_hold = 0;
         long early_csib = 0;
         bool req_seen = false;
+        bool start_seen = false;    //! the reset controller left its idle phase
         bool hold_seen = false;
         bool hold_dropped = false;
         bool backed_at_req = true;
         uint64_t req_rise = 0;
+        uint64_t start_at = 0;
         uint64_t hold_rise = 0;
         std::vector<std::pair<uint64_t, uint32_t>> words;
     };
@@ -471,6 +473,10 @@ class PpShadowHarness {
             rb.req_seen = true;
             rb.req_rise = cycle_count;
             rb.backed_at_req = rp->milan_datapath__DOT__pp_nvm_backed_w;
+        }
+        if (!rb.start_seen && rp->milan_datapath__DOT__reboot_ctrl__DOT__state_r != 0) {
+            rb.start_seen = true;
+            rb.start_at = cycle_count;
         }
         if (!rb.hold_seen && hold) {
             rb.hold_seen = true;
@@ -4498,10 +4504,13 @@ class PpShadowHarness {
     // processor refuses must reset nothing.
     //! the documented hold (docs/design/REBOOT_RESET.md), an independent literal
     static constexpr uint64_t RB_HOLD_MS = 3500;
-    //! the egress bound milan_datapath's default MAC statement derives,
-    //! 32,768 octets at 10 Mb/s: 262,144 bits at 10,000 bits per millisecond
-    //! is 27 ms rounded up, plus the quiet millisecond (an independent literal)
-    static constexpr uint64_t RB_EGRESS_MS = 28;
+    //! the egress bound milan_datapath's default MAC statement derives with
+    //! its control frame FIFO (#1115), an independent literal: 32,768 octets
+    //! in the MAC and 25,344 ahead of it (256 beats, each 8 octets, an
+    //! 84-octet envelope and the gasket's 512 clocks at 100 MHz, 7 octet
+    //! times at 10 Mb/s) at 10 Mb/s: 464,896 bits at 10,000 bits per
+    //! millisecond is 47 ms rounded up, plus the quiet millisecond
+    static constexpr uint64_t RB_EGRESS_MS = 48;
     //! the model's line in [RB]: a control frame stays in the MAC for longer
     //! than the two ticks an egress wait that ignored the MAC would last
     static constexpr uint64_t RB_OCTET_CYCLES = 4;
@@ -4512,6 +4521,9 @@ class PpShadowHarness {
         0xFFFFFFFFu, 0x5599AA66u, 0x04000000u, 0x0C400080u,
         0x00000000u, 0x0C000180u, 0x000000F0u, 0x04000000u};
 
+    //! The processor raises its request once the response has left it, and the
+    //! control frame FIFO and the gasket's gap (#1115) can still hold the
+    //! response then: it is waited for at the port until the PHY hold.
     std::vector<uint8_t> reboot_command(uint16_t index, uint16_t seq) {
         uint8_t frame[96];
         uint8_t pl[4];
@@ -4520,7 +4532,7 @@ class PpShadowHarness {
         const size_t at = tx_frames.size();
         const size_t n = build_aecp(frame, 0, TEST_EID, 0x002A, seq, pl, sizeof pl);
         inject_rx(frame, n, 400);
-        for (int i = 0; i < 400 && !rb.req_seen; ++i) {
+        for (int i = 0; i < 400 && !rb.hold_seen; ++i) {
             run_idle(64);
             for (size_t k = at; k < tx_frames.size(); ++k)
                 if (classify(tx_frames[k]) == FR_AECP && tx_frames[k].bytes.size() >= 38
@@ -4572,6 +4584,11 @@ class PpShadowHarness {
         ck_true(w, rb.hold_seen, "o_reboot_phy_hold");
         snprintf(w, sizeof w, "RB %s: the PHY hold follows the processor's REBOOT request", tag);
         ck_true(w, rb.req_seen && rb.hold_seen && hold > rb.req_rise, "order");
+        //! the controller's request is the processor's, which rises once the
+        //! last frame has left the processor: its wait never starts earlier
+        snprintf(w, sizeof w, "RB %s: the reset controller starts on the processor's request, not before",
+                 tag);
+        ck_true(w, rb.req_seen && rb.start_seen && rb.start_at >= rb.req_rise, "order");
         snprintf(w, sizeof w, "RB %s: the SUCCESS response leaves the MAC whole before the PHY hold", tag);
         ck_true(w, r.resp_end != 0 && r.resp_end < hold, "on the wire");
         snprintf(w, sizeof w, "RB %s: the notification to the other registered controller "
@@ -4717,8 +4734,11 @@ class PpShadowHarness {
         ck_true("RB the processor raises its REBOOT request", rb.req_seen, "reboot_req_o");
         ck_true("RB at the port: the request follows the SUCCESS response's last byte",
                 resp_end != 0 && rb.req_rise > resp_end, "order");
-        ck_true("RB at the port: ENTITY_DEPARTING left before the request",
-                dep_end != 0 && dep_end < rb.req_rise, "order");
+        //! the request can rise while ENTITY_DEPARTING is still stored whole in
+        //! the control frame FIFO ahead of the port (#1115); the egress wait
+        //! counts it there, so it reaches the port before the hold
+        ck_true("RB at the port: ENTITY_DEPARTING leaves the port before the PHY hold",
+                dep_end != 0 && rb.hold_seen && dep_end < rb.hold_rise, "order");
         ck("RB no flash writer is live in this harness (nvm_backed 0)", rb.backed_at_req, 0u);
         grade_reboot_on_the_wire("advertising", reboot_wire(wire_at, 0x0B02), cut_at, lost_at,
                                  true);
@@ -4798,7 +4818,7 @@ class PpShadowHarness {
                "bound (%llu, %llu]\n", static_cast<unsigned long long>(waited),
                static_cast<unsigned long long>(RB_EGRESS_MS * PP_MS_CYCLES),
                static_cast<unsigned long long>((RB_EGRESS_MS + 1) * PP_MS_CYCLES + 4));
-        ck_true("RB dead transmit clock: ...more than the 28 ms egress bound after the request",
+        ck_true("RB dead transmit clock: ...more than the 48 ms egress bound after the request",
                 rb.hold_seen && waited > RB_EGRESS_MS * PP_MS_CYCLES, "the bound");
         ck_true("RB dead transmit clock: ...and at most one tick and four clocks more",
                 rb.hold_seen && waited <= (RB_EGRESS_MS + 1) * PP_MS_CYCLES + 4, "the bound");

@@ -1062,7 +1062,7 @@
     "milan_mac_core_preamble_crc": "LiteEth status, reset 1: the MAC core inserts and checks preamble and CRC.",
     "milan_mac_core_rx_datapath_preamble_errors": "LiteEth RX preamble error count.",
     "milan_mac_core_rx_datapath_crc_errors": "LiteEth RX CRC error count.",
-    "milan_mac_loopback": "1 = internal MAC TX to MAC RX loopback.",
+    "milan_mac_loopback": "1 = internal MAC TX to MAC RX loopback. A lower frame it diverts never ends: the TX gate (`TXARB_DIAG` lane 6) has lost it. The gate cannot tell whose end it sees. After a lower frame is lost, the next frame end of any class opens it, and each lost frame leaves the count one high: every later lower frame holds the gate that many ends beyond its own, until a guard-on reset. That reset is `LINK_CTRL[1]` with `LINK_CTRL[2]` = 0.",
     "milan_mac_link_status": "Link, speed and duplex published by firmware; mirrored into `MAC_STATUS` (0x110). Reset: link up, 1000 Mb/s on GMII (100 on MII), full duplex; link down where firmware owns the PHY, the split placement with an MDIO pair (#972, `sw/litex/mac_link_status.py`)."
   },
   "soc_notes": [
@@ -2620,7 +2620,7 @@
       "purpose": "Firmware link qualification and link-guard controls.",
       "fields": {
         "SW_LINK": "firmware link qualification (assumed up at reset)",
-        "MAC_REINIT": "manual mac_reinit (hold MAC sys-side in reset).",
+        "MAC_REINIT": "manual mac_reinit (hold MAC sys-side in reset). With the guard on it runs a full episode, both sides; with `LINKG_DIS` set it resets the sys side alone, which closes the TX gate for gPTP and control until a reset with the guard on (`TXARB_DIAG` lane 6).",
         "LINKG_DIS": "linkg_dis (1 = guard disabled)",
         "LINKG_FREEZE": "linkg_freeze (test hook: fake eth clock death drills the full FSM with no cable)"
       },
@@ -3015,7 +3015,27 @@
       "notes": [
         "Lanes, LSB first: 0 `ctl_tx`, 1 `aaf_final`, 2 `crf_dp`, 3 `adp_tx`, 4 `gptp_ctl_mux`.",
         "Lane 1 is a structural zero since `0x0056`.",
-        "Lane 4 is live with fabric gPTP only."
+        "Lane 4 is live with fabric gPTP only.",
+        "Lane 5 ABORT: control FIFO dropped an oversize frame (#1115).",
+        "Lane 6 ABORT: the MAC gate timed out (#1118).",
+        "Or a sys-only reset ended (#1137).",
+        "Lane 6 LOCKED: the gate stays closed after either.",
+        "Sys-only reset: `LINK_CTRL[1]` with `LINK_CTRL[2]` = 1.",
+        "No frame end opens the gate after one.",
+        "The gate cannot tell whose end it sees.",
+        "After a lost lower frame, any class's end opens it.",
+        "Each lost frame leaves the count one high.",
+        "Later lower frames then hold the gate longer.",
+        "The MAC loopback loses the frames it diverts.",
+        "Only a guard-on reset clears either state.",
+        "Remedy: `LINK_CTRL[1]` with `LINK_CTRL[2]` = 0.",
+        "Class A is never gated (#1137).",
+        "Arty: a whole-window refusal STALLs lane 0 or 4 first.",
+        "Then lane 6 ABORT sets: one lost frame.",
+        "Idle merges: only lane 6 reports it.",
+        "Lane 5 LOCKED and STALL are structural zeros.",
+        "Lane 6 STALL is a structural zero.",
+        "Lane 7 is a structural zero."
       ],
       "record": "txarb_diag-offset-0x784",
       "split": {

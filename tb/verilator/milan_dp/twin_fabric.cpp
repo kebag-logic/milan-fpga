@@ -192,6 +192,9 @@ void FabricHalf::tx_edge() {
         if (dut_->m_axis_mac_tx_tkeep & (1u << i))
             tx_cur_.push_back(static_cast<std::uint8_t>(dut_->m_axis_mac_tx_tdata >> (8 * i)));
     if (!dut_->m_axis_mac_tx_tlast) return;
+    //! the MAC sends the frame as it takes its last beat: its frame-end
+    //! toggle (#1118), as tb_split_top.sv flips it for the split half
+    dut_->i_ethtxend_tgl = !dut_->i_ethtxend_tgl;
     twin::Frame answer;
     const char* who = nullptr;
     if (cap_ != nullptr && twin::is_control(tx_cur_)) {

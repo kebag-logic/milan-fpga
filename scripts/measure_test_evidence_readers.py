@@ -26,6 +26,19 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign (#1106); it plants round robin and four other grant defects into copies of "
         "adp_tx_arbiter.sv and requires the named strict-priority checks to fail after a clean control; "
         "expected winners and bounds come from each case's scenario, never from the text",
+    "tb/verilator/adp_tx/sim_fifo.cpp":
+        "agreement check (#1135); F7 reads MBX_FRAME_BYTES_MAX_C from KL_mbx_pkg.sv and FRAME_OCTETS_MAX_P "
+        "from KL_ctl_tx_fifo.sv and requires the FIFO's limit to hold the mailbox's largest frame; every "
+        "beat, refusal and overflow it grades comes from the frames the harness offers, never from the text",
+    "tb/verilator/adp_tx/sim_torn.cpp":
+        "agreement check (#1137); S reads gptp_ctl_mux's DRAIN_ABORT_P from milan_datapath.sv, or "
+        "the copy mutants.py names, and requires it to be the bench wrapper's own; what that setting must do "
+        "is graded on the elaborated merges by E2, whose expected frames come from the bench's offers",
+    "tb/verilator/adp_tx/sim_trunk.cpp":
+        "agreement check (#1135); S reads the three TO_LOG2_P windows and CTL_IFG_GAP_CYCLES_P from "
+        "milan_datapath.sv and requires the trunk wrapper to be built with them; the bounds and the longest "
+        "stretches it grades them against are computed from the line rates and the MAC's buffers, never "
+        "from the text",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",
@@ -314,6 +327,13 @@ DUT_READER_DISPOSITIONS = {
         "rebuilds the 1x1 linkreset model and requires the check it names to fail, then restores and "
         "verifies the source; expected values come from the builder's export statement, never from the "
         "text it mutates",
+    "tb/verilator/milan_dp/gatereinit_plants.py":
+        "mutation campaign (#1137); it plants one of nine defects of the lower-frame gate's datapath "
+        "wiring (its recovery, crossing, whole-reset and reset-level inputs, lane 6's two bits, class A held "
+        "while it is stuck, either control merge's watchdog running through the link-guard reset) in place "
+        "in a clean checkout, rebuilds the gatereinit model and requires the "
+        "check it names to fail, then restores and verifies the source; expected values come from the "
+        "run's own frames and the reset's phases, never from the text it mutates",
     "tb/verilator/milan_dp/split_mutants.py":
         "mutation campaign; it plants one defect of the split placement's control path from its own "
         "table into an isolated copy and requires the check the arm names to fail in a completed run; "

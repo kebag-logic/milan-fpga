@@ -15,7 +15,8 @@
 // The harness is also the datapath and the MAC around the module. As the
 // datapath it hands the MAC frames at the MAC port. As the MAC it flips
 // mac_txend_tgl_i when a frame it was given reaches its PHY, and raises
-// mac_flush_i for a link-guard episode.
+// mac_flush_i for a link-guard episode. As the datapath's control frame FIFO
+// ahead of the port (#1115) it raises path_busy_i while it holds a frame.
 //
 // Graded, each by its own labelled checks:
 //   U0  idle: no request, no PHY hold, CSIB high and the dummy word, whatever
@@ -57,6 +58,9 @@
 //       that never commits and a MAC that never finishes
 //   U18 the quiet millisecond is continuous: a frame that comes and goes
 //       between two ticks restarts it
+//   U19 a frame stored ahead of the port when the wait starts, nothing yet
+//       taken at the port: no PHY hold while it is held there, and the hold
+//       waits for it to reach the PHY
 
 #include "VKL_reboot_ctrl.h"
 #include "verilated.h"
@@ -175,6 +179,7 @@ class RebootBench {
     void prove_a_stray_end_does_not_wrap();
     void prove_the_stated_bound();
     void prove_the_quiet_millisecond_is_continuous();
+    void prove_a_frame_ahead_of_the_port_is_waited_for();
 
     VKL_reboot_ctrl* dut = nullptr;
     milan::tb::Checker ck{"reboot_ctrl"};
@@ -196,6 +201,7 @@ void RebootBench::reset(unsigned phase) {
     dut->mac_tx_beat_i = 0;
     dut->mac_tx_frame_i = 0;
     dut->mac_flush_i = 0;
+    dut->path_busy_i = 0;
     status(false, false, false);
     run(4);
     dut->rst_n = 1;
@@ -599,6 +605,26 @@ void RebootBench::prove_the_quiet_millisecond_is_continuous() {
     grade_quiet("U18 from that frame's end", n, kSyncClocks + 2);
 }
 
+void RebootBench::prove_a_frame_ahead_of_the_port_is_waited_for() {
+    reset(3);
+    dut->path_busy_i = 1;               // the FIFO holds a whole frame
+    dut->reboot_req_i = 1;
+    run(20 * kMsCycles);                // no writer: the wait starts at once
+    ck.dec("U19 a frame held ahead of the port, none taken at it: no PHY hold 20 ms later",
+           dut->phy_hold_o, 0);
+    //! the port takes it as the FIFO empties
+    const bool first = offer_beat(false);
+    dut->path_busy_i = 0;
+    for (int b = 0; b < 3; ++b) offer_beat(b == 2);
+    run(5 * kMsCycles);
+    ck.that("U19 the port takes it", first);
+    ck.dec("U19 ...and it is in the MAC: no PHY hold", dut->phy_hold_o, 0);
+    wire_end();
+    const uint64_t n = (kSyncClocks + 1) + run_until([&] { return dut->phy_hold_o == 1; },
+                                                     4 * kMsCycles);
+    grade_quiet("U19 it reaches the PHY: from its end", n, kSyncClocks + 2);
+}
+
 int RebootBench::execute(bool egress_only) {
     const milan::tb::Model<VKL_reboot_ctrl> model;
     dut = model.get();
@@ -632,6 +658,7 @@ int RebootBench::execute(bool egress_only) {
     prove_a_stray_end_does_not_wrap();
     prove_the_stated_bound();
     prove_the_quiet_millisecond_is_continuous();
+    prove_a_frame_ahead_of_the_port_is_waited_for();
 
     return ck.report();
 }

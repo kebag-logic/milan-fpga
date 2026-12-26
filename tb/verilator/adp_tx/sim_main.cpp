@@ -99,7 +99,7 @@ class AdpTxArbiterHarness {
 
     void reset_dut() {
         dut->rst_n = 0;
-        dut->s_data_tvalid = dut->s_adp_tvalid = 0; dut->m_tready = 1;
+        dut->s_data_tvalid = dut->s_adp_tvalid = 0; dut->m_tready = 1; dut->lo_open_i = 1;
         for (int i = 0; i < kResetCycles; i++) { dut->clk_i = 0; dut->eval(); dut->clk_i = 1; dut->eval(); }
         dut->rst_n = 1;
     }

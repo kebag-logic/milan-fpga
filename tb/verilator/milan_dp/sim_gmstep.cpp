@@ -66,6 +66,16 @@
 // rate, no pause beyond four of its intervals, counting the silence from its
 // last PDU to the end of the graded window.
 //
+// AECP and a full receive FIFO: the processor's receive tap (KL_pp_shadow)
+// stores every 0x22F0 frame, the peer's AAF PDUs too, and reads its FIFO one
+// octet a cycle. A 230-octet PDU costs it 259 cycles and in this compressed
+// model one arrives every 250, so the FIFO stays full and drops a whole frame
+// about every 5250 cycles; at 50 MHz a PDU arrives every 6250 cycles. A
+// command is lost there or not by its phase against that pattern, so the
+// harness offers a command again when the FIFO reports dropping that command,
+// and only then. A command the processor took and did not answer stays
+// unanswered, and its checks fail.
+//
 // Issue #621: after the GM change a further phase steps the grandmaster by
 // +10 ms and -10 ms under CRF and then INTERNAL selection, and grades
 // asCapable, the published link delay, tu, the public counters and media
@@ -393,6 +403,9 @@ class GmStepHarness {
     Outgoing rx_what_;
     size_t rx_off_ = 0;
     bool rx_busy_ = false;
+    Kind tap_last_ = Kind::Aaf;                //! the last 0x22F0 frame that went in
+    bool aecp_dropped_ = false;                //! the full receive FIFO dropped the command
+    unsigned aecp_offered_again_ = 0;
 
     // what the DUT sent
     std::vector<uint8_t> tx_cur_;
@@ -582,6 +595,10 @@ void GmStepHarness::observe() {
         trace_.step_pulse_cyc = cyc_;
     }
     if (root->milan_datapath__DOT__avtprx_accept_p) accepts_.push_back(cyc_);
+    //! the pulse follows the dropped frame's last beat before another 0x22F0
+    //! frame can end, so it names the last one that went in
+    if (root->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__drop_evt_w)
+        aecp_dropped_ = tap_last_ == Kind::Aecp;
     //! the render stage's read is its pairs' beats back to back, lane 0 on
     //! the first; its pulse says interface 0 was handed an event with a
     //! sample
@@ -771,6 +788,8 @@ void GmStepHarness::rx_accepted() {
     }
     if (rx_off_ < rx_.size()) return;
     rx_busy_ = false;
+    if (rx_what_.kind == Kind::Aaf || rx_what_.kind == Kind::Crf || rx_what_.kind == Kind::Aecp)
+        tap_last_ = rx_what_.kind;
 }
 
 void GmStepHarness::tx_edge() {
@@ -835,12 +854,21 @@ uint32_t GmStepHarness::read(uint16_t addr) {
     throw std::runtime_error("AXI read response timeout");
 }
 
+//! One command and its answer. Only the FIFO's own report that it dropped
+//! this command sends it again (the header says why).
 std::vector<uint8_t> GmStepHarness::aecp_transaction(uint16_t command, uint16_t seq,
                                                      const std::vector<uint8_t>& payload) {
     const size_t first = tx_frames_.size();
-    control_.push_back({Kind::Aecp, seq, 0, payload, command, cyc_});
+    const Outgoing offer{Kind::Aecp, seq, 0, payload, command, cyc_};
+    aecp_dropped_ = false;
+    control_.push_back(offer);
     for (uint64_t n = 0; n < 400000; ++n) {
         tick();
+        if (aecp_dropped_) {
+            aecp_dropped_ = false;
+            ++aecp_offered_again_;
+            control_.push_back(offer);
+        }
         for (size_t i = first; i < tx_frames_.size(); ++i) {
             const auto& f = tx_frames_[i];
             if (f.size() > 37 && be(f, 12, 2) == 0x22F0 && f[14] == 0xFB
@@ -1435,6 +1463,8 @@ int GmStepHarness::run() {
         check_.fail(e.what());
         printf("NOT RUN: the remaining phases after a bounded transport failure\n");
     }
+    printf("gmstep: %u AECP commands offered again after the full receive FIFO dropped them\n",
+           aecp_offered_again_);
     printf("simulated_cycles=%llu\n", static_cast<unsigned long long>(cyc_));
     return check_.report();
 }
