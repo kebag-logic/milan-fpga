@@ -72,6 +72,8 @@ NAME = re.compile(r"[\\$]\S+")
 RUNNING = re.compile(r"(?<=\$)(?P<place>/[^\s$:]+:[\d.\-]+)|\$(?P<number>\d+)(?![0-9A-Za-z])")
 #: The same two where Yosys gives a function's locals a name for each call: `\\f$func$<place>$<number>.x`.
 CALL = re.compile(r"(?<=\$func\$)(?P<place>/[^\s$:]+:[\d.\-]+)\$(?P<number>\d+)(?=\.)")
+#: A declared port. One whose name looks like such a call is refused, for its number is a part of the name.
+DECLARED = re.compile(r"  wire .*\b(?:input|output|inout) \d+ (\\\S+)$")
 #: A line whose names stay as they are, and the port a cell's `connect` names. `\\MEMID` holds a memory's name.
 LITERAL = re.compile(r"\s*(?:attribute |parameter (?!\\MEMID ))")
 PORT = re.compile(r"    connect \S+ ")
@@ -144,6 +146,8 @@ def rtlil_modules(text: str, source: str) -> dict[str, str]:
             name = line.split(None, 1)[1].strip()
             if name in modules:
                 raise NoEvidence(f"{source}: module {name} twice")
+        elif (port := DECLARED.match(line)) and CALL.search(port[1]):
+            raise NoEvidence(f"{source}: module {name}: the port {port[1]} is named like a function's numbered call")
         elif name is not None or line.startswith("attribute "):
             body.append(line)
         elif line and not line.startswith(("#", "autoidx ")):
@@ -363,6 +367,12 @@ def with_leaf(text: str, port: str) -> str:
                                "  always @(posedge clk) y <= n & ~b;\n")
 
 
+def with_input(text: str, port: str) -> str:
+    """`text` with the input `a` of its `box` under the name `port`."""
+    return text.replace("a, b, output reg [W-1:0] y", f"{port}, b, output reg [W-1:0] y").replace(
+        "y <= a & ~b", f"y <= {port} & ~b").replace("u_box (.clk(clk), .a(a)", f"u_box (.clk(clk), .{port}(a)")
+
+
 #: run.sh as this tool uses it, for one Verilog file. STUB_SV2V is the version it says it used.
 STUB = """#!/usr/bin/env bash
 set -euo pipefail
@@ -456,6 +466,8 @@ def _run_arms(arms: Arms) -> None:
         return
     pinned, both = pins(), ["milan_datapath", "sum"]
     leaf = with_leaf(PARENT, "y$1")
+    # Numbers no cell here has: one that is also a cell's differs by that alone.
+    called = [with_input(text, f"\\f$func$/src/a.v:5${number}.a ") for number, text in ((901, PARENT), (902, MOVE))]
     cases = (("a move", PARENT, MOVE, both, pinned[0], 0),
              ("a move whose new child --moved leaves out", PARENT, MOVE, ["milan_datapath"], pinned[0], 1),
              ("a move that also changes a module beside it", PARENT, MOVE.replace("a & ~b", "a | ~b"), both,
@@ -466,6 +478,7 @@ def _run_arms(arms: Arms) -> None:
              ("a move beside a module with numbered ports", leaf, with_leaf(MOVE, "y$1"), both, pinned[0], 0),
              ("a move that also takes that module's other numbered port", leaf, with_leaf(MOVE, "y$2"), both, pinned[0],
               1),
+             ("a move with a port named like a numbered call", *called, both, pinned[0], 2),
              ("a move whose design before mapping is cut", PARENT, MOVE, both, pinned[0], 2),
              ("the move with another sv2v", PARENT, MOVE, both, pinned[0] + "0", 2),
              ("a head Yosys refuses", PARENT, MOVE + "module", both, pinned[0], 2))

@@ -4715,7 +4715,11 @@ def check_dev_image(c: Contract, text: str) -> None:
     lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
     naming = [line for line in lines if "sv2v" in line.lower() and not line.startswith("LABEL ")]
     other = [line for line in naming if line not in DEV_SV2V_INSTALL]
-    c.item(naming == list(DEV_SV2V_INSTALL) and "\n".join(DEV_SV2V_INSTALL) in "\n".join(lines), DEV_IMAGE,
+    code = "\n".join(lines)
+    # A continued line is joined to the next before a name is read, so no name may come into being there.
+    if re.sub(r"\\\s*\n\s*", "", code).lower().count("sv2v") != code.lower().count("sv2v"):
+        other.append("a name parted by a continued line")
+    c.item(naming == list(DEV_SV2V_INSTALL) and not other and "\n".join(DEV_SV2V_INSTALL) in code, DEV_IMAGE,
            f"must install sv2v by the {len(DEV_SV2V_INSTALL)} recorded lines (DEV_SV2V_INSTALL), together and once, "
            f"and name it in no other; not one of them: {other or 'none, so a line is missing, moved or twice'}")
 
@@ -9402,6 +9406,8 @@ def _selftest_dev_image(root: pathlib.Path) -> tuple[list[str], int]:
              ("a second release after the first", text.replace(version, version + "ARG SV2V_VERSION=v0.0.13\n"), 1),
              ("a second release in small letters", text.replace(run, "arg SV2V_VERSION=v0.0.13\n" + run), 1),
              ("a release set by ENV, which wins over ARG", text.replace(run, "ENV SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release whose name is parted by a continued line",
+              text.replace(version, "ENV SV2\\\nV_VERSION=v0.0.13\n" + version), 1),
              ("a release set as the second name of a line",
               text.replace(run, "ARG X=1 SV2V_VERSION=v0.0.13\n" + run), 1),
              ("the pins without the install", text.replace(install, "RUN true"), 1),
