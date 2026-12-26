@@ -1517,10 +1517,11 @@ exec-maprec4:
 
 # The shapes the datapath's row guards refuse, both on four streams: 3
 # listeners beside 4 talkers, and 4 listeners beside 3 talkers
-# (gen_uneven_shapes.py). Then a map writer deadline past its counter, in
-# each placement: the split one builds no map writer (KL_map_records), so
-# only the datapath's own guard can refuse there. The same flags as the
-# legs, so what refuses here refuses in every build of this suite.
+# (gen_uneven_shapes.py). Then a map record deadline past its counter: the
+# writer's in each placement, the restore's two in the split one. The split
+# placement builds no KL_map_records, so only the datapath's own guard can
+# refuse there. The same flags as the legs, so what refuses here refuses in
+# every build of this suite.
 define REFUSED_BUILD
 ! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 $(SRCS) sim_nxn.cpp \
   -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
@@ -1533,6 +1534,8 @@ build-refusals: stack-pin $(GEN_ALL)
 	$(call REFUSED_BUILD,aaf-source-rows,+incdir+obj_refusals/short_outputs)
 	$(call REFUSED_BUILD,map-deadline-fabric,$(SHAPE_4x4) -GCTRL_SPLIT_P=0 -GAMR_MEM_TMO_MS_P=2001)
 	$(call REFUSED_BUILD,map-deadline-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_MEM_TMO_MS_P=2001)
+	$(call REFUSED_BUILD,map-restore-wait-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_RS_TMO_MS_P=2001)
+	$(call REFUSED_BUILD,map-restore-whole-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_RS_AGG_MS_P=2001)
 
 exec-refusals:
 	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
@@ -1543,7 +1546,11 @@ exec-refusals:
 	@echo "[PASS] map-deadline-fabric: refused at elaboration by the datapath's guard"
 	grep -qF "$(MAP_GUARD)" obj_refusals/map-deadline-split.log
 	@echo "[PASS] map-deadline-split: refused at elaboration by the datapath's guard"
-	@echo "== milan_dp elaboration refusals: checks: 4   failures: 0 =="
+	grep -qF "$(MAP_GUARD)" obj_refusals/map-restore-wait-split.log
+	@echo "[PASS] map-restore-wait-split: refused at elaboration by the datapath's guard"
+	grep -qF "$(MAP_GUARD)" obj_refusals/map-restore-whole-split.log
+	@echo "[PASS] map-restore-whole-split: refused at elaboration by the datapath's guard"
+	@echo "== milan_dp elaboration refusals: checks: 6   failures: 0 =="
 
 build-render-mutants: build-aclk
 

@@ -137,9 +137,11 @@ class World {
         return done();
     }
 
-    //! Runs a restore to its end.
+    //! Runs a restore to its end, and one clock more: the rules see what the walk leaves behind.
     bool restore() {
-        return until([this] { return !holding(); }, 2 * kRestoreAll * kTick);
+        const bool ended = until([this] { return !holding(); }, 2 * kRestoreAll * kTick);
+        clock();
+        return ended;
     }
 
     //! Feeds one input cluster from another source, as only the CSR writer can.

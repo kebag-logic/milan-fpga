@@ -120,9 +120,9 @@ module KL_map_records #(
 
   //! wide enough to hold AMR_NR_C itself, the end of the walk
   localparam int AMR_RW_C = $clog2(AMR_NR_C + 1);
-  //! KL_acmp_nvm_shadow's LAYOUT_VER_P, which the D3 writer shares; the
-  //! record-space gate compares this literal with the donor's
-  //! (scripts/check_nvm_record_space.py, check 15)
+  //! the layout number of every record in the memory: the processor's
+  //! LAYOUT_VER_P in KL_acmp_nvm_shadow, which the record-space gate compares
+  //! with this one (scripts/check_nvm_record_space.py, check 15)
   localparam logic [7:0] AMR_LAYOUT_C = 8'h02;
 
   function automatic int amr_icl_max();
@@ -157,8 +157,8 @@ module KL_map_records #(
            || (owner_i[AMR_PWX_C-1:0] == port_i[AMR_PWX_C-1:0]);
   endfunction
 
-  //! The set always fits its record, so the over-capacity skip of D3 rule 9
-  //! has no case here: an input store holds one mapping per cluster and the
+  //! The set always fits its record, so nothing here skips a mapping that
+  //! has no room: an input store holds one mapping per cluster and the
   //! record one entry per cluster; an output store one per stream-channel
   //! key, N_STREAMS * 8, and the record max(clusters, STREAM_OUTPUT * 8).
   //! The cursors are eight bits wide.
@@ -250,7 +250,7 @@ module KL_map_records #(
 
   //! ---- the payload generator: the latch's mappings in key order, then
   //! UNUSED. amr_gk_r is where the next search starts, amr_ek_r the entry's
-  //! key and amr_eu_r an UNUSED entry; the byte is amr_pbyte_w.
+  //! key and amr_eu_r an UNUSED entry; the byte is amr_fbyte_w.
   logic  [7:0] amr_gk_r, amr_ek_r;
   logic        amr_eu_r;
   logic        amr_nxt_v_w;
@@ -309,7 +309,7 @@ module KL_map_records #(
   end : amr_frame_byte
 
   //! crc16 CCITT-FALSE, the byte step KL_aecp_nvm_writer and
-  //! KL_acmp_nvm_shadow take (07 §5.2)
+  //! KL_acmp_nvm_shadow take
   function automatic logic [15:0] amr_crc16(input logic [15:0] c,
                                             input logic [7:0] d);
     logic [15:0] x;
@@ -342,7 +342,7 @@ module KL_map_records #(
              amap_out_cluster_r[k*16 +: AMR_OCW_C]};
   end : amr_latch_live
 
-  //! ---- the live change that names a record (D3 3.1: group AND index) ---
+  //! ---- the live change that names a record: its type AND its index ---
   logic [AMR_NR_C-1:0] amr_set_w;
   always_comb begin : amr_set_decode
     amr_set_w = '0;
@@ -642,7 +642,7 @@ module KL_map_records #(
           end
         end
         AS_RJDG: begin
-          //! a framed, crc-clean record is a validated one (D3 8.7), whatever
+          //! a framed, crc-clean record is a validated one, whatever
           //! its value rule then says
           if (amr_hframe_r && amr_hid_r && (amr_hcrc_r == amr_crc_r))
             amr_rs_valid_r <= 1'b1;
@@ -875,7 +875,7 @@ module KL_map_records #(
         end
         AS_WWAIT: begin
           if (mrec_done_w) begin
-            //! the backend holds the record from this done (D3 7.1); an
+            //! the backend holds the record from this done; an
             //! untainted write clears it, a change on this edge wins
             if (!amr_taint_r && !amr_set_r_w)
               amr_dirty_r <= (amr_dirty_r | amr_set_w) & ~amr_rmask_w;
@@ -887,7 +887,7 @@ module KL_map_records #(
           end
         end
         AS_WBACK: begin
-          //! a failed attempt (DR2c): the third gives the record up with
+          //! a failed attempt: the third gives the record up with
           //! the alarm, the first two wait 500 ms and relatch
           if (amr_fails_r == 2'd2) begin
             if (!amr_set_r_w)

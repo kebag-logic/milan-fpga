@@ -139,6 +139,7 @@ class RecordsBench {
     void saved_sets();
     void erased_memory();
     void defects();
+    void defects_beside_good_records();
     void refused_sets();
     void broken_reads();
     void read_deadlines();
@@ -150,6 +151,7 @@ class RecordsBench {
     void change_during_write();
     void change_around_the_latch();
     void failing_writes();
+    void given_up_beside_a_change();
     void write_deadlines();
     void no_starvation();
     void power_cycles();
@@ -303,6 +305,25 @@ void RecordsBench::defects() {
         }
         check_.dec(defect.name, wrong, 0);
     }
+}
+
+//! B3: a spoiled record in a full memory, one port at a time: the records
+//! behind it are judged afresh. No reset set, so its port ends empty.
+void RecordsBench::defects_beside_good_records() {
+    long wrong = 0;
+    for (const Defect& defect : kDefects) {
+        for (const Port& p : dynamic_ports()) {
+            Bytes record = encode(p, {Mapping{p.output ? p.index % kStreams : (p.index + 1) % 8, 7, 0}});
+            if (!defect.spoil(p, record)) continue;
+            Maps saved = random_maps(100);
+            save(saved);
+            w_.memory.records[p.record_id()] = record;
+            replace_set(saved, p, {});
+            w_.power_up(Maps{});
+            wrong += !w_.restore() || !(w_.maps() == saved) || w_.failed();
+        }
+    }
+    check_.dec("B3 a record it must not apply leaves the good records of the other ports to be applied", wrong, 0);
 }
 
 //! A6 and A7: a good record whose set the datapath does not take.
@@ -602,6 +623,30 @@ void RecordsBench::failing_writes() {
     check_.dec("F4 a change on the clock a record is given up is written", late_change, 0);
 }
 
+//! F7: a record is given up while another port's change waits in the same
+//! burst, and that one's first attempt fails too.
+void RecordsBench::given_up_beside_a_change() {
+    long wrong = 0;
+    const std::vector<Port> ports = dynamic_ports();
+    for (std::size_t i = 0; i + 1 < ports.size(); ++i) {
+        const Port& given_up = ports[i];
+        const Port& other = ports.back();
+        boot_erased();
+        const std::size_t reads = w_.memory.commands.size();
+        w_.memory.plan = [&](const Command&, std::size_t n) {
+            return n < reads + 4 ? Fault{Fault::Kind::error, 5} : Fault{};
+        };
+        w_.change(given_up, random_set(w_.maps(), given_up, 60));
+        w_.change(other, random_set(w_.maps(), other, 60));
+        wrong += !quiet(8 * write_deadline()) || !w_.alarmed() || !settled(other)
+                 || w_.memory.commands.size() != reads + 5;
+        for (std::size_t n = reads; n < w_.memory.commands.size(); ++n)
+            wrong += w_.memory.command(n).id != (n < reads + 3 ? given_up : other).record_id();
+    }
+    w_.memory.plan = nullptr;
+    check_.dec("F7 a record given up leaves another port's change dirty, with three attempts of its own", wrong, 0);
+}
+
 //! F5 and F6: a memory that does not answer a write, and one that answers slowly.
 void RecordsBench::write_deadlines() {
     long wrong = 0;
@@ -748,6 +793,7 @@ int RecordsBench::execute() {
     erased_memory();
     refused_sets();
     defects();
+    defects_beside_good_records();
     broken_reads();
     read_deadlines();
     refused_edits_of_the_walk();
@@ -759,6 +805,7 @@ int RecordsBench::execute() {
     change_during_write();
     change_around_the_latch();
     failing_writes();
+    given_up_beside_a_change();
     write_deadlines();
     power_cycles();
     torn_record();

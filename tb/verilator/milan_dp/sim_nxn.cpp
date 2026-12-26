@@ -6021,7 +6021,7 @@ class NxnDatapathHarness {
     //  dynmap_probes.vlt, so each stimulus is aimed at a clock the bench
     //  computes, and each case checks that it landed there.
     // ------------------------------------------------------------------
-    //! the engine's states, in the order of amr_st_e (milan_datapath)
+    //! the engine's states, in the order of amr_st_e (KL_map_records)
     enum class AmrSt : uint8_t {
         kBoot, kRnext, kRreq, kRrd, kRjdg, kEcnt, kEp0, kEp0w, kEscan, kEbw,
         kEp1, kEp1w, kEp2, kEp3, kEend, kRb, kRb2, kSvc, kWlat, kWcrc, kWreq,

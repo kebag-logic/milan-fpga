@@ -5079,9 +5079,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! The map writer and restore are the wrapper's record face's (#637). The
   //! split placement builds neither (#665): its
   //! firmware's AECP owner holds the maps and their saved state, and applies
-  //! them through the EDIT window. Every register below then rests at its
-  //! reset value, but the restore's hold, which is 0: no restore runs, so
-  //! nothing holds the maps.
+  //! them through the EDIT window. The else branch then ties every output of
+  //! the module to 0, the restore's hold too: no restore runs, so nothing
+  //! holds the maps.
   generate if (CTRL_SPLIT_P == 0) begin : g_af_amr
   KL_map_records #(
       .AMR_NI_C               (AMR_NI_C),

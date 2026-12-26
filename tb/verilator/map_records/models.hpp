@@ -264,7 +264,7 @@ class EditServer {
         seen_ = e.req;
         if (!fresh) return;
         follow(e, agreed, idle_before);
-        if (e.phase == 5 && agreed) write_mapping(maps, port(e), mapping(e), e.remove);
+        if (e.phase == 5 && agreed && judged(e) && !failed_) write_mapping(maps, port(e), mapping(e), e.remove);
         last_ = e;
     }
 
@@ -278,6 +278,10 @@ class EditServer {
     bool in_context(const EditOut& e) const {
         return open_ && e.remove == first_.remove && e.type == first_.type && e.index == first_.index
                && e.count == first_.count;
+    }
+    //! The datapath writes only what phase 4 judged and phase 1 committed.
+    bool judged(const EditOut& e) const {
+        return committed_ && e.record < judged_.size() && e.mapping == judged_[e.record];
     }
     bool last_mapping(const EditOut& e) const { return !refusal->at_commit && e.record + 1u == e.count; }
     static bool acceptable(const EditOut& e, const Maps& maps) {
@@ -305,9 +309,7 @@ class EditServer {
             if (committed_ || judged_.size() != e.count) ++malformed;
             committed_ = true;
         } else if (e.phase == 5) {
-            if (!committed_ || e.record >= judged_.size() || e.record != written_.size()
-                || e.mapping != judged_[e.record])
-                ++malformed;
+            if (!judged(e) || e.record != written_.size()) ++malformed;
             written_.push_back(e.mapping);
             moved_.push_back(mapping(e));
         } else if (e.phase == 2 || e.phase == 3) {

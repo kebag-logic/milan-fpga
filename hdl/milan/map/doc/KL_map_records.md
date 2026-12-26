@@ -14,7 +14,7 @@ Its harness is [`tb/verilator/map_records`](../../../../tb/verilator/map_records
 
 - **[How it works](#how-it-works)** -- The record, the writer and the restore, each traced from its first event to its end.
 - **[How to modify](#how-to-modify)** -- The parameters, and what a longer record, another deadline or another step needs.
-- **[Impact and check](#impact-and-check)** -- What can break, the suites that would see it, and how to undo the move.
+- **[Impact and check](#impact-and-check)** -- What can break, and the suites that would see it.
 
 ## How it works
 
@@ -104,7 +104,7 @@ This module decides which audio routes an entity has after a power cycle.
 
 These suites would see it:
 - the module harness, `tb/verilator/map_records`: four shapes, nine defects of a record's header and eleven of its
-  entries, a memory that errs, stops or is slow, random power cycles and a record torn by one, and 82 planted defects.
+  entries, a memory that errs, stops or is slow, random power cycles and a record torn by one, and 85 planted defects.
   A second change comes before the write's first byte, after its sixth, before its last and on the clock of its done,
   and on each clock from before the latch to the request. The record ids and every byte are held here;
 - `milan_dp`. Its `dynmap`, `maprec8` and `maprec4` legs run the same paths from the controller's command to the
@@ -112,6 +112,3 @@ These suites would see it:
 - `scripts/check_nvm_record_space.py`, which reads one thing from this file, the layout number;
 - the publication census, `sw/mailbox/publication_census.py`, which reads this module with the datapath
   (`census_elab.MOVED`). Five planted defects hold that.
-
-The module's lines were moved out of `milan_datapath` verbatim. Reverting the pull request that made the module puts
-them back unchanged.

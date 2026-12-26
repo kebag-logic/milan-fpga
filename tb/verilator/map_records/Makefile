@@ -20,8 +20,7 @@
 #
 # The default leg is the AX7101 8x8 shape. KEYS_N is the input ports'
 # clusters together, which the harness checks at compile time. No -Wno-*:
-# warnings are fatal but the two lint_waivers.vlt names, which the moved text
-# carries.
+# warnings are fatal but the two that lint_waivers.vlt names.
 
 VERILATOR ?= verilator
 VERILATOR_JOBS ?= 0

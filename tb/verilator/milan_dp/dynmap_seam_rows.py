@@ -91,7 +91,7 @@ SEAM_RESTORED = ("              amr_own_r     <= 1'b0;\n"
 #: event that restarts the wait count
 SEAM_PROGRESS = "  wire amr_prog_w = mrec_gnt_w || mrec_done_w || mrec_err_w\n"
 SEAM_WWAIT = ("          if (mrec_done_w) begin\n"
-              "            //! the backend holds the record from this done (D3 7.1); an\n"
+              "            //! the backend holds the record from this done; an\n"
               "            //! untainted write clears it, a change on this edge wins\n"
               + SEAM_DONE +
               "            amr_r_r  <= (32'(amr_r_r) >= AMR_NR_C - 1) ? '0 : amr_r_r + AMR_RW_C'(1);\n"

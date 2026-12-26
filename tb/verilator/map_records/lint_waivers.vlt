@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// The two warnings the moved text carries into this harness. amr_owned
+// Two arguments of the module keep unread bits, and lint warns. amr_owned
 // compares the low bits that name a port, and an owner register or a port
 // number never holds a value above them; the module says why at AMR_PW_C.
 // The lint ratchet does not count this rule, so only this file names them.

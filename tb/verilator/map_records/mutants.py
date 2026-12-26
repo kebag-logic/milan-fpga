@@ -6,7 +6,8 @@
 A harness that cannot go red proves nothing. Each control below plants one
 defect in a private copy of hdl/milan/map/KL_map_records.sv, builds it at the
 shape the control names, runs the harness on it, and requires the run to fail
-on the control's OWN named check. The same defects of the restore and the
+on the control's OWN named check. A defect that makes the harness crash before
+it can report is caught as well. The same defects of the restore and the
 writer are planted in the datapath by tb/verilator/milan_dp/dynmap_mutants.py,
 and caught there at the processor's and the memory's far ends.
 
@@ -43,6 +44,7 @@ RESTORED = "A2 each port's map is its saved set, the empty one included"
 STEPS = "A3 every reset set is taken down first, then each record is read once and its set added"
 ERASED = "A5 an erased memory leaves the reset sets, and no record counts as validated"
 REFUSED_SET = "A6 a set the datapath refuses is aborted, and its port gets its reset set back"
+NEXT_RECORDS = "B3 a record it must not apply leaves the good records of the other ports to be applied"
 BROKEN = "C1 a device error or a short read rolls every map back to its reset set, once"
 NOT_ABANDONED = "C1 a command the memory ended is not abandoned"
 SILENT = "C2 a silent memory rolls every map back, and the command is abandoned once"
@@ -63,6 +65,7 @@ RETRIED = "F1 a write that fails once or twice is tried again, with no alarm"
 SPACED = "F1 two attempts are at least 500 ms apart"
 GIVEN_UP = "F2 the third failure gives the record up and raises the alarm"
 AT_GIVE_UP = "F4 a change on the clock a record is given up is written"
+OTHER_CHANGE = "F7 a record given up leaves another port's change dirty, with three attempts of its own"
 WRITE_WAIT = "F5 a write the memory leaves is abandoned once, and tried again"
 LONG_WRITE = "F6 a write that moves within each second is not abandoned, however long it takes"
 RESET = "R1 a reset clears every flag and request at once, and holds the maps"
@@ -92,8 +95,8 @@ EXPIRED = "      && ((32'(amr_wd_r) > (amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_
 LATCHES = "          if (!amap_edit_txn_active_r && !pp_amap_edit_req_w) begin"
 NEXT_RECORD = "            amr_r_r  <= (32'(amr_r_r) >= AMR_NR_C - 1) ? '0 : amr_r_r + AMR_RW_C'(1);\n"
 
-#: (name, old text, new text, the named check this must break, the leg's
-#: Makefile variables)
+#: (name, old text, new text, the named check this must break or a tuple of
+#: them, the leg's Makefile variables)
 MUTATIONS = [
     # the restore's start and its steps
     ("walks-over-the-processors-roll-back", NOT_COMPLETE, "(pp_rs_cause_w != 3'd0)", NO_WALK, UNEVEN),
@@ -129,8 +132,8 @@ MUTATIONS = [
      "B1 another length, high byte", UNEVEN),
     ("length-low-byte-not-judged", "amr_hframe_r && (mrec_rdata_w == amr_plen_w[7:0]);", "amr_hframe_r;",
      "B1 another length, low byte", UNEVEN),
-    ("crc-not-judged", REFUSED_RECORD, "          if (!amr_hframe_r || !amr_hid_r\n", "B1 a wrong crc, high byte",
-     UNEVEN),
+    ("crc-not-judged", REFUSED_RECORD, "          if (!amr_hframe_r || !amr_hid_r\n",
+     ("B1 a wrong crc, high byte", TORN), UNEVEN),
     ("crc-covers-its-own-bytes",
      "            if ((amr_bi_r < 11'd6) || (amr_bi_r >= 11'd8))\n              amr_crc_r <= amr_crc_nx_w;",
      "            amr_crc_r <= amr_crc_nx_w;", RESTORED, UNEVEN),
@@ -161,7 +164,9 @@ MUTATIONS = [
      "amr_refuse_r <= 1'b0;   //! one cluster, two mappings", "B2 one place with two mappings", UNEVEN),
     ("second-mapping-of-a-stream-channel-wins", "amr_refuse_r <= 1'b1;   //! one stream channel, two clusters",
      "amr_refuse_r <= 1'b0;   //! one stream channel, two clusters", "B2 one place with two mappings", UNEVEN),
-    ("torn-record-is-applied", REFUSED_RECORD, "          if (!amr_hframe_r || !amr_hid_r\n", TORN, UNEVEN),
+    ("malformed-mark-kept-for-the-next-record", "            amr_malformed_r <= 1'b0;\n            amr_refuse_r ",
+     "            amr_refuse_r ", NEXT_RECORDS, UNEVEN),
+    ("refused-mark-kept-for-the-next-record", "            amr_refuse_r    <= 1'b0;\n", "", NEXT_RECORDS, UNEVEN),
     # sets and steps the datapath refuses
     ("refused-record-is-not-put-back", "            amr_pb_r <= amr_pb_r | amr_rmask_w;\n", "", ERASED, UNEVEN),
     ("refused-set-is-not-put-back", "            if (!amr_ok_r) amr_pb_r <= amr_pb_r | amr_rmask_w;\n", "", REFUSED_SET,
@@ -260,6 +265,10 @@ MUTATIONS = [
      UNEVEN),
     ("fourth-attempt", "          if (amr_fails_r == 2'd2) begin", "          if (amr_fails_r == 2'd3) begin", GIVEN_UP,
      UNEVEN),
+    ("failures-counted-on-for-the-next-record", "              amr_fails_r <= 2'd0;\n", "", OTHER_CHANGE, UNEVEN),
+    ("give-up-forgets-every-change", "              amr_dirty_r <= (amr_dirty_r | amr_set_w) & ~amr_rmask_w;\n"
+     "            amr_alarm_r <= 1'b1;", "              amr_dirty_r <= amr_set_w;\n            amr_alarm_r <= 1'b1;",
+     OTHER_CHANGE, UNEVEN),
     ("no-alarm", "            amr_alarm_r <= 1'b1;", "            amr_alarm_r <= 1'b0;", GIVEN_UP, UNEVEN),
     ("change-at-the-give-up-is-forgotten",
      "            if (!amr_set_r_w)\n              amr_dirty_r <= (amr_dirty_r | amr_set_w) & ~amr_rmask_w;\n"
@@ -323,10 +332,29 @@ def caught_by(labels: list[str], check: str) -> bool:
     return any(label == check or label.startswith(check + " ") for label in labels)
 
 
+def verdict(status: int, text: str, built: bool, checks: tuple[str, ...]) -> tuple[bool, str]:
+    """(caught, why) for one control's run: its named checks failed, or the harness that was built never reached
+    its tally. A copy that does not build has shown nothing."""
+    labels = failed_checks(text)
+    if status != 0 and all(caught_by(labels, check) for check in checks):
+        return True, f"KILLED by its named check, {len(labels)} failing checks"
+    if status != 0 and built and "== map_records: checks:" not in text:
+        return True, "KILLED, the harness crashed on it"
+    return False, "SURVIVED, " + ("its named check passed" if built else "it built nothing to grade")
+
+
+#: What a run looks like, and whether its control is caught: the judge's own controls.
+TALLY = "== map_records: checks: 68   failures: 1 ==\n"
+VERDICTS = ((2, f"  [FAIL] {GIVEN_UP} got 1\n{TALLY}", True, True), (2, "make: Segmentation fault\n", True, True),
+            (2, f"  [FAIL] {RETRIED}\n{TALLY}", True, False), (0, TALLY, True, False),
+            (2, "%Error: syntax\n", False, False))
+
+
 def judge(root: Path, original: str, mutation: tuple) -> tuple[bool, list[str]]:
     """Plant one control in its own directory under root, build and run it;
     return (caught, the lines that report it)."""
-    name, old, new, check, leg = mutation
+    name, old, new, checks, leg = mutation
+    checks = checks if isinstance(checks, tuple) else (checks,)
     if original.count(old) != 1:
         return False, [f"{name}: REFUSED, its planted text occurs {original.count(old)} times"]
     work = root / name
@@ -335,12 +363,10 @@ def judge(root: Path, original: str, mutation: tuple) -> tuple[bool, list[str]]:
     mutant.write_text(original.replace(old, new))
     status, text = run_harness("run-planted", work, leg,
                                {"MAPR_SRC": mutant, "SHARED": golden_of(root, leg) / "obj"})
-    labels = failed_checks(text)
-    if status != 0 and caught_by(labels, check):
-        return True, [f"{name}: KILLED by its named check, {len(labels)} failing checks",
-                      f"  named check: {check}"]
-    reason = "it built nothing to grade" if status != 0 and not labels else "its named check passed"
-    return False, [f"{name}: SURVIVED, {reason} (exit {status})", *(f"  failing: {label}" for label in labels[:5])]
+    caught, why = verdict(status, text, (work / "obj" / "Vmap_records_sim").is_file(), checks)
+    if caught:
+        return True, [f"{name}: {why}", *(f"  named check: {check}" for check in checks)]
+    return False, [f"{name}: {why} (exit {status})", *(f"  failing: {label}" for label in failed_checks(text)[:5])]
 
 
 def main() -> int:
@@ -354,11 +380,13 @@ def main() -> int:
     if args.list:
         for name, _old, _new, check, leg in MUTATIONS:
             shape = " ".join(f"{var}={value}" for var, value in leg.items())
+            check = check if isinstance(check, str) else ", and ".join(check)
             print(f"{name}: {check}" + (f" ({shape})" if shape else ""))
         return 0
 
     original = SOURCE.read_text()
-    missed = []
+    missed = [f"the judge on {text!r}" for status, text, built, caught in VERDICTS
+              if verdict(status, text, built, (GIVEN_UP,))[0] != caught]
     with mutant_stage.directory("map_records_mut_") as scratch:
         root = Path(scratch)
         missed += [golden_of(root, leg).name for leg in GOLDEN if not golden_run(root, leg)]
