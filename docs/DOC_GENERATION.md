@@ -6,14 +6,15 @@ Then regenerate every committed output.
 
 ## Contents
 
-- **[Source rules](#source-rules)** — Identify authoritative inputs.
-- **[Module documentation](#module-documentation)** — Regenerate traceability outputs.
-- **[Headless HDL reference](#headless-hdl-reference)** — Generate validated module pages.
-- **[Drawio diagrams](#drawio-diagrams)** — Export and inspect editable masters.
-- **[Wavedrom timing](#wavedrom-timing)** — Render verified HDL timing.
-- **[Historical pages](#historical-pages)** — Preserve obsolete documentation safely.
-- **[Required gates](#required-gates)** — Reject stale documentation automatically.
-- **[Change checklist](#change-checklist)** — Match changes with commands.
+- **[Source rules](#source-rules)** -- Identify authoritative inputs.
+- **[Module documentation](#module-documentation)** -- Regenerate traceability outputs.
+- **[Headless HDL reference](#headless-hdl-reference)** -- Generate validated module pages.
+- **[Register reference](#register-reference)** -- Read the CSR block and its child modules.
+- **[Drawio diagrams](#drawio-diagrams)** -- Export and inspect editable masters.
+- **[Wavedrom timing](#wavedrom-timing)** -- Render verified HDL timing.
+- **[Historical pages](#historical-pages)** -- Preserve obsolete documentation safely.
+- **[Required gates](#required-gates)** -- Reject stale documentation automatically.
+- **[Change checklist](#change-checklist)** -- Match changes with commands.
 
 ## Source rules
 
@@ -157,6 +158,82 @@ Two legacy documenter views stay retired:
 - FSM extraction dropped additional module pages.
 - WaveDrom remains timing authority.
 - Draw.io remains architecture authority.
+
+## Register reference
+
+**Level: Developer.** This generator reads the CSR block's RTL.
+
+It writes [`REGISTER_MAP.md`](reference/REGISTER_MAP.md) and its diagrams.
+
+**How it works.**
+
+- `register_rtl.py` reads `milan_csr.sv` and finds its module instances.
+- Each module comes from `hdl/common/csr/<module>.sv`.
+- Its body takes the instance's place.
+- The digest file has one line per source.
+
+**How to modify.**
+
+Add the module's file and its instance.
+The reader keeps no list.
+
+Write both in this form:
+
+```systemverilog
+module KL_example #(
+  parameter int NUM_QUEUES = 5,
+  parameter logic [31:0] VERSION = 0
+) (
+  input  wire aclk,
+  input  wire aresetn,
+  input  wire [31:0] mac_ctrl,
+  output logic [31:0] example_q
+);
+  localparam logic [31:0] EXAMPLE_C = VERSION + NUM_QUEUES;
+
+  always_ff @(posedge aclk) begin : example_reg
+    if (!aresetn) example_q <= EXAMPLE_C;
+    else          example_q <= {31'h0, mac_ctrl[0]};
+  end
+endmodule
+```
+
+```systemverilog
+  KL_example #(
+    .NUM_QUEUES (NUM_QUEUES),
+    .VERSION (VERSION)
+  ) u_example (
+    .aclk (aclk),
+    .aresetn (aresetn),
+    .mac_ctrl (mac_ctrl),
+    .example_q (example_q)
+  );
+```
+
+- Write one parameter, port or connection a line.
+- Type a parameter `int` or `logic [N:0]`.
+- Give each port and parameter its net's name.
+- Give it its net's width too.
+- Declare signals as `logic` or `wire [N:0]`.
+- Write each reset as `if (!aresetn)`.
+- Give other names that `milan_csr.sv` does not use.
+- Put the instance outside every `generate` block.
+- Put no instance and no `generate` inside.
+- Decode the register bus in no new place.
+
+Any other line is refused with its number.
+
+**Impact and check.**
+
+A pure move changes only `rtl_fingerprint.txt`.
+
+A changed register description changes the page too.
+
+```sh
+python3 scripts/gen_register_reference.py --selftest
+```
+
+It rehearses such moves and plants defects.
 
 ## Drawio diagrams
 

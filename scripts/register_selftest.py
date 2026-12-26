@@ -24,9 +24,10 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from register_child_selftest import child_controls
 from register_diagrams import LINK_GUARD, SERVO
 from register_page import DESCRIPTIONS, DIAGRAM_DIR, PAGE, RECORD, SOC, read_rows
-from register_rtl import CSR_INCLUDE_DIR, DATAPATH, ETH_PKG, ROOT, RTL, SHAPE_INCLUDE_DIR
+from register_rtl import CSR_INCLUDE_DIR, DATAPATH, ETH_PKG, ROOT, RTL, SHAPE_INCLUDE_DIR, csr_source
 from register_sv import flatten, parse_expression, unparse
 
 LEDGER = "docs/reference/milan_feature_status.json"
@@ -141,6 +142,9 @@ TEXT_CONTROLS: list[tuple[str, list[Plant], int, str]] = [
      2, "cannot be called reserved"),
     ("CBS word moved in the shadow decode",
      [(RTL, "(a[4:0] == 5'h08)", "(a[4:0] == 5'h10)")], 2, "CBS window"),
+    ("defaults ROM serves a wrong VERSION",
+     [(RTL, "A_VERSION[10:0]:    csr_default = VERSION_C;", "A_VERSION[10:0]:    csr_default = 32'h0002_0061;")], 1,
+     STALE_PAGE),
     ("RTL field rename of a described field",
      [(RTL, "o_eth_guard", "o_eth_lock")], 2, "describes field ETH_GUARD.ETH_GUARD"),
     ("RTL field rename, with its description following",
@@ -148,7 +152,10 @@ TEXT_CONTROLS: list[tuple[str, list[Plant], int, str]] = [
     ("unlock key change in the ETH_GUARD write decode",
      [(RTL, "(s_axi_wdata != 32'h554E_4C4B)", "(s_axi_wdata != 32'h554E_4C4C)")], 1, STALE_PAGE),
     ("code change no page text shows",
-     [(RTL, "sweep_cnt", "sweep_count")], 1, f"STALE {FINGERPRINT}"),
+     [(RTL, "rd_pend2", "rd_pend_2")], 1, f"STALE {FINGERPRINT}"),
+    ("store of plain registers read at another address",
+     [(RTL, "shadow_q <= shadow_ram[rd_addr[10:2]];", "shadow_q <= shadow_ram[wr_addr[10:2]];")], 2,
+     "store of plain registers has"),
     ("comment-only RTL edit stays fresh",
      [(RTL, "  //! CHMAP_LOOP 0x914 read view.", "  //! CHMAP_LOOP 0x914 read view, edited.")], 0, "fresh"),
     ("mechanism diagram's state gone from its source",
@@ -171,7 +178,7 @@ TEXT_CONTROLS: list[tuple[str, list[Plant], int, str]] = [
 def copy_inputs(dst: Path) -> None:
     """The files the generator reads and writes, copied under `dst`."""
     shape = json.loads((ROOT / SOC).read_text(encoding="utf-8"))["shape"]
-    files = [RTL, DATAPATH, ETH_PKG, DESCRIPTIONS, SOC, LEDGER, PAGE, RECORD, LINK_GUARD, SERVO,
+    files = [*csr_source(ROOT)[1], DATAPATH, ETH_PKG, DESCRIPTIONS, SOC, LEDGER, PAGE, RECORD, LINK_GUARD, SERVO,
              "docs/diagrams/README.md"]
     for include_dir in (CSR_INCLUDE_DIR, SHAPE_INCLUDE_DIR.format(shape=shape)):
         files += [p.relative_to(ROOT).as_posix() for p in (ROOT / include_dir / "gen").glob("*.svh")]
@@ -346,7 +353,7 @@ def run(entry: Entry, root: Path) -> tuple[int, str]:
 def selftest(entry: Entry) -> int:
     """Run every control; 0 when each verdict is the expected one."""
     failures = 0
-    names = controls()
+    names = controls() + child_controls(entry)
     for name, plant, want_rc, want_text in names:
         with tempfile.TemporaryDirectory(prefix="regref-selftest-") as tmp:
             root = Path(tmp)

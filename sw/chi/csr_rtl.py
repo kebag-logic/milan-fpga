@@ -16,6 +16,8 @@ The RTL is read with the register reference's own reader
   VERSION major           `VERSION_C`, which a split image builds as
                           {VERSION_SPLIT_MAJOR, VERSION[n:0]}: the major sits
                           above bit n and is VERSION_SPLIT_MAJOR's width
+  VERSION as read         what a read at `A_VERSION` returns after reset, in
+                          both placements; it must be that word
   interrupt line          the expression `o_irq` is assigned
 """
 
@@ -74,6 +76,20 @@ class _Signals(register_sv.Scope):
         return register_sv.const_vec(self.values[name])
 
 
+def _require_version_served(root: Path, shape: str, overrides: dict[str, int], major_lsb: int) -> None:
+    """Refuse a CSR block that does not serve its VERSION at A_VERSION, all-fabric or split."""
+    for split in (0, 1):
+        facts = register_rtl.load_rtl(root, shape, {**overrides, "CTRL_SPLIT_P": split})
+        want = facts.sym.value("VERSION")
+        if split:
+            want = (facts.sym.value("VERSION_SPLIT_MAJOR") << major_lsb) | (want & ((1 << major_lsb) - 1))
+        got = register_decode.ReadModel(facts).reset(facts.addresses["A_VERSION"])
+        if not got.known or got.value != want:
+            read_word = f"0x{got.value:08X}" if got.known else "an unknown value"
+            raise RtlError(f"{register_rtl.RTL}: a read at A_VERSION returns {read_word} with CTRL_SPLIT_P = "
+                           f"{split}, and the VERSION is 0x{want:08X}")
+
+
 @functools.lru_cache(maxsize=None)
 def read(root: Path = REPO) -> CsrFacts:
     """The facts, read once per tree; RtlError when one cannot be read."""
@@ -92,6 +108,10 @@ def read(root: Path = REPO) -> CsrFacts:
     id_word = rom.rom_value(facts.addresses["A_ID"])
     if not id_word.known:
         raise RtlError(f"{register_rtl.RTL}: csr_default's word at A_ID is not a constant")
+    try:
+        _require_version_served(root, soc["shape"], overrides, int(slice_match[1]) + 1)
+    except register_sv.Refusal as exc:
+        raise RtlError(f"{register_rtl.RTL}: the word at A_VERSION cannot be read ({exc})") from exc
     return CsrFacts(id_offset=facts.addresses["A_ID"], id_value=id_word.value,
                     version_offset=facts.addresses["A_VERSION"], major_lsb=int(slice_match[1]) + 1,
                     major_width=int(decl_match[1]) + 1, irq=register_sv.unparse(facts.assigns["o_irq"]),

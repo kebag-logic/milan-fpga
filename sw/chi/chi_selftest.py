@@ -40,6 +40,9 @@ exits 1 when any arm failed.
                     syntax error, or one whose constant names collide, exits 2.
   layout arms       The window or the SoC moved off today's map; the layout
                     comparison must name the block.
+  VERSION arms      A copy of the CSR block that serves another word than its
+                    VERSION, in an all-fabric or only in a split image; the
+                    reader of the CSR facts must refuse it.
   directory walk    A host walks the directory model using only the constants
                     of the generated C header, for as many entries as
                     DIR_COUNT reads. It finds the mover gated by its feature
@@ -55,6 +58,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import io
+import json
 import re
 import shutil
 import tempfile
@@ -532,6 +536,46 @@ def _run_controls(contract: Contract) -> int:
                               f"mailbox memory, the gap after the MBX block is no block's")
 
 
+def _version_tree(root: Path) -> None:
+    """The sources csr_rtl.read() takes its facts from, copied under `root`."""
+    rtl = csr_rtl.register_rtl
+    shape = json.loads((REPO / csr_rtl.SOC_RECORD).read_text(encoding="utf-8"))["shape"]
+    folders = (rtl.CSR_INCLUDE_DIR, rtl.SHAPE_INCLUDE_DIR.format(shape=shape))
+    headers = [path.relative_to(REPO).as_posix() for folder in folders
+               for path in (REPO / folder / "gen").glob("*.svh")]
+    for rel in (*rtl.csr_source(REPO)[1], rtl.DATAPATH, rtl.ETH_PKG, csr_rtl.SOC_RECORD, *headers):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / rel, root / rel)
+
+
+def _run_version_arms() -> int:
+    """A CSR block that serves another word than its VERSION is refused (CHI-F05); return how many were not."""
+    arm_text, constant = "A_VERSION[10:0]:    csr_default = VERSION_C;", ": VERSION;"
+    arms = (("clean copy", arm_text, arm_text, ""),
+            ("VERSION reads 0", arm_text, arm_text.replace("VERSION_C", "32'h0"), "CTRL_SPLIT_P = 0"),
+            ("all-fabric image reads another word", constant, ": 32'h0002_0061;", "CTRL_SPLIT_P = 0"),
+            ("split image reads the all-fabric major", arm_text, arm_text.replace("VERSION_C", "VERSION"),
+             "CTRL_SPLIT_P = 1"),
+            ("VERSION reads an unknown value", arm_text, arm_text.replace("VERSION_C", "32'hx"), "an unknown value"),
+            ("VERSION reads an unknown name", arm_text, arm_text.replace("VERSION_C", "NOPE_C"), "cannot be read"))
+    failures = 0
+    for arm, old, new, needle in arms:
+        with tempfile.TemporaryDirectory(prefix="chi-version-") as tmp:
+            root = Path(tmp)
+            _version_tree(root)
+            source = root / csr_rtl.register_rtl.RTL
+            text = source.read_text(encoding="utf-8")
+            source.write_text(text.replace(old, new), encoding="utf-8")
+            try:
+                csr_rtl.read(root)
+                message = ""
+            except csr_rtl.RtlError as exc:
+                message = str(exc)
+        ok = text.count(old) == 1 and (needle in message if needle else not message)
+        failures += _report(ok, f"VERSION arm {arm}", message or "read")
+    return failures
+
+
 # ---- the directory walk ------------------------------------------------------------------------------------------
 
 def walk_directory(header: str, words: dict[int, int]) -> list[dict[str, int]]:
@@ -620,6 +664,6 @@ def selftest(contract: Contract) -> int:
     failures += _run_controls(contract) + _run_output_arms(contract) + _run_wrapper_arms(contract)
     failures += _run_contract_arms()
     failures += _run_drift_arms(contract, soc_text) + _run_command_arms(contract, soc_text)
-    failures += _run_layout_arms(contract, soc_text) + _run_walk(contract)
+    failures += _run_layout_arms(contract, soc_text) + _run_version_arms() + _run_walk(contract)
     print(f"selftest: {failures} arm(s) failed")
     return 1 if failures else 0
