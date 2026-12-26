@@ -54,9 +54,6 @@ While the map restore holds the maps (`amr_rs_hold_r`), no beat is taken, so a c
 half written. The walk itself is not repeated when the hold ends. The first request held is selector 0, which reads no
 map. The processor asks for the page only after it, so every word that depends on a map is walked after the restore.
 
-`cmap_flat_w`, each capture key's source word, reaches a register of the walk that no answer reads. The move kept it,
-because it kept every line; removing it is for a pull request that is not a move.
-
 The clock is `axis_clk`. `axis_resetn` is asynchronous and active low, and clears every register here: the request
 copy, the walk, the count, the record, the answer and the serve flag. The maps it reads stay in the datapath.
 

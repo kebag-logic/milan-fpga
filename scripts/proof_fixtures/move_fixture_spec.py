@@ -4,8 +4,8 @@
 
 A case is two small checkouts (base and head), a name map, an optional control (the author's mutant
 of the child) and what the tool must answer: an exit status and a text its output contains.
-make_move_fixtures.py writes every case of move_cases_circuit.py, move_cases_identity.py, move_cases_sources.py
-and move_cases_reviews.py.
+make_move_fixtures.py writes every case of move_cases_circuit.py, move_cases_generate.py, move_cases_identity.py,
+move_cases_sources.py and move_cases_reviews.py.
 """
 
 from __future__ import annotations

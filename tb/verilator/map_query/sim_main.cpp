@@ -105,9 +105,8 @@ struct Request {
     }
 };
 
-//! One capture entry: its source word, and the port and cluster that own it.
+//! One capture entry: the port and cluster that own it.
 struct Capture {
-    uint16_t word = 0;
     bool owned = false;
     uint16_t port = 0;
     uint16_t cluster = 0;
@@ -295,7 +294,6 @@ void MapBench::drive(bool req, const Request& r) {
     d.pp_amap_rec_w = r.rec;
     for (unsigned k = 0; k < kInKeys; ++k) put(d.amap_in_store_r, 8 * k, 8, s_.input[k]);
     for (unsigned k = 0; k < kOutKeys; ++k) {
-        put(d.cmap_flat_w, 13 * k, 13, s_.capture[k].word);
         put(d.amap_out_owner_v_r, k, 1, s_.capture[k].owned);
         put(d.amap_out_owner_r, 16 * k, 16, s_.capture[k].port);
         put(d.amap_out_cluster_r, 16 * k, 16, s_.capture[k].cluster);
@@ -338,7 +336,6 @@ void MapBench::randomise_entry(std::mt19937& rng) {
     const uint8_t e = static_cast<uint8_t>(rng());
     s_.input[rng() % kInKeys] = rng() % 3 != 0 ? static_cast<uint8_t>(0x80 | (e & 0x3F)) : e;
     Capture& c = s_.capture[rng() % kOutKeys];
-    c.word = rng() & 0x1FFF;
     c.owned = rng() % 4 != 0;
     c.port = static_cast<uint16_t>(rng() % (kOutPorts + 1));
     c.cluster = static_cast<uint16_t>(rng() % (out_clusters(kOutPorts - 1) + 2));
@@ -432,10 +429,10 @@ void MapBench::entries_not_mapped() {
         }
         const uint16_t own = p.index;
         const uint16_t end = static_cast<uint16_t>(out_clusters(own));
-        const std::array<Capture, 4> tries = {{{0x1FFF, true, own, static_cast<uint16_t>(end - 1)},
-                                               {0x1FFF, false, own, 0},
-                                               {0x1FFF, true, static_cast<uint16_t>(own + 1), 0},
-                                               {0x1FFF, true, own, end}}};
+        const std::array<Capture, 4> tries = {{{true, own, static_cast<uint16_t>(end - 1)},
+                                               {false, own, 0},
+                                               {true, static_cast<uint16_t>(own + 1), 0},
+                                               {true, own, end}}};
         for (unsigned t = 0; t < tries.size(); ++t) {
             s_.capture[kOutKeys - 1] = tries[t];
             ask(at(p, 0, 0));
@@ -459,7 +456,7 @@ void MapBench::no_mapping() {
     for (uint16_t t : {0x0000, 0x0005, 0x0006, 0x000D, 0x0010, 0xFFFF}) holes.push_back({t, 0, 0, 0, 0});
     long nonzero = 0;
     for (const Request& h : holes) {
-        for (Capture& c : s_.capture) c = {0x1FFF, true, h.index, 0};
+        for (Capture& c : s_.capture) c = {true, h.index, 0};
         for (unsigned sel = 0; sel < 4; ++sel)
             if (ask(at(h, 0, sel)) != 0) ++nonzero;
     }
@@ -467,7 +464,7 @@ void MapBench::no_mapping() {
     long unlisted = 0;
     for (const Request& p : dynamic_ports()) {
         const uint64_t maps = number_of_maps(p);
-        for (Capture& c : s_.capture) c = {0x1FFF, true, p.index, 0};
+        for (Capture& c : s_.capture) c = {true, p.index, 0};
         for (uint16_t page : {static_cast<uint16_t>(maps), static_cast<uint16_t>(maps + 1), uint16_t{0xFFFF}})
             if (ask(at(p, page, 1)) != maps << 16 || ask(at(p, page, 2)) != 0) ++past;
         if (ask(at(p, 0, 3)) != 0) ++unlisted;
@@ -536,7 +533,7 @@ void MapBench::slot_clocks() {
                 ask(at(p, 0, 0));
                 for (unsigned c = 0; c < n + 1 + late; ++c) clock(true, at(p, 0, 1));
                 if (in) s_.input[in_base(p.index) + n] = 0x80;
-                else s_.capture[n] = {0x1000, true, p.index, 0};
+                else s_.capture[n] = {true, p.index, 0};
                 const uint64_t count = ask(at(p, 0, 1)) & 0xFFFF;
                 if (count != (late ? 0 : 1)) ++wrong;
             }

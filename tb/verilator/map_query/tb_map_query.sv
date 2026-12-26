@@ -36,7 +36,6 @@ module tb_map_query #(
   output wire [63:0]                    pp_amap_data_w,
   output wire                           pp_amap_wait_w,
   input  wire [AMAP_IN_KEYS_C*8-1:0]    amap_in_store_r,
-  input  wire [AMAP_OUT_KEYS_C*13-1:0]  cmap_flat_w,
   input  wire [AMAP_OUT_KEYS_C-1:0]     amap_out_owner_v_r,
   input  wire [AMAP_OUT_KEYS_C*16-1:0]  amap_out_owner_r,
   input  wire [AMAP_OUT_KEYS_C*16-1:0]  amap_out_cluster_r,
