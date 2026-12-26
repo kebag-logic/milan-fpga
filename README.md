@@ -242,15 +242,17 @@ exactly: `podman build -t milan-fpga-dev -f Containerfile.dev . && podman run --
 ## Quickstart — copy/paste
 
 ```sh
-# 1. clone and initialize required RTL submodules
+# 1. clone and initialize required RTL and firmware submodules
 git clone https://github.com/kebag-logic/milan-fpga && cd milan-fpga
-git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+git submodule update --init third_party/verilog-axis protocol-processor gptp-processor \
+    third_party/lwSRP third_party/tsn-c-stack
 
 # 2 · tier-1 toolchain, once (Arch shown — see Prerequisites for your distro)
 sudo pacman -S --needed gcc make python python-yaml verilator git
+python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler
 
 # 3 · run a self-checking testbench — no vendor tools, exit 0 = PASS
-cd tb/verilator/milan_dp && make
+make -C tb/verilator/milan_dp
 
 # 4 · run the repo gates — pure Python, seconds (the lint one wants verilator)
 python3 scripts/docs_check.py
@@ -260,12 +262,15 @@ python3 scripts/lint_rtl.py --check      # RTL lint over all of hdl/, ratcheted
 
 # 5 · build a real bitstream — needs the tier-3 toolchain + Vivado
 python3 -m venv ~/litex-milan/venv && . ~/litex-milan/venv/bin/activate
-python3 -m pip install -r sw/litex/litex_pins.txt   # the pinned LiteX, not master
+python3 -m pip install -r sw/litex/litex_pins.txt -r sw/litex/platform_image_pins.txt   # pinned, not master
 python3 scripts/ci_litex_env.py                     # the VexiiRiscv source LiteX pins
 sw/litex/patches/apply.sh                           # the product patch series
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
-cd sw/litex && ./build.sh ax7101
+python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml   # the control firmware
+sw/litex/build.sh ax7101                            # Vivado: ~/Xilinx2/2026.1/Vivado/settings64.sh
 ```
+
+Every step starts at the root of the checkout.
 
 > ⚠️ Run builds from **any directory except** the litex-repos parent, or `import litex` resolves
 > to the repo root (a namespace package) and `get_data_mod` fails.
@@ -296,10 +301,12 @@ bitstream owner, preflights the complete target set, and selects the
 direction-safe verified write order.
 
 `sw/litex/build.sh ax7101` builds the shipping split image (#665). Its launch
-needs the split's platform image at `sw/builder/out/<config>/ctrl_app.elf`,
-built by the recipe in
-[sw/firmware/ctrl/plat/README.md](sw/firmware/ctrl/plat/README.md#generated-inputs);
-without it the launch stops and names that path. The split image boots its
+needs the split's platform image at `sw/builder/out/<config>/ctrl_app.elf`.
+`python3 sw/litex/platform_image.py build configs/<config>.yaml` links it and
+puts it there, with a record of the config and the commit it was made of. The
+launch is refused, with that command, when the image is missing or the record
+does not fit; it does not see firmware edits that are not committed.
+The split image boots its
 control firmware from ROM
 ([boot sequence](docs/ARCHITECTURE_HW_SW_SPLIT.md#2-boot-sequence)), and its
 UART reports VERSION `0x00030060`.

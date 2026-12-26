@@ -304,14 +304,27 @@ On top of track 1 you additionally need:
 - **Vivado 2026.1** with Artix-7 device support — proprietary, and the only
   closed-source step in the whole flow.
 
+At the root of the checkout:
+
 ```sh
 python3 -m venv ~/litex-milan/venv && . ~/litex-milan/venv/bin/activate
-python3 -m pip install -r sw/litex/litex_pins.txt   # the pinned LiteX, not master
+python3 -m pip install -r sw/litex/litex_pins.txt -r sw/litex/platform_image_pins.txt   # pinned, not master
 python3 scripts/ci_litex_env.py                     # the VexiiRiscv source LiteX pins
 sw/litex/patches/apply.sh                           # the product patch series
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
-cd sw/litex && ./build.sh ax7101          # or: ./build.sh arty
+python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler, once
+git submodule update --init third_party/lwSRP third_party/tsn-c-stack
+python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml   # the control firmware
+sw/litex/build.sh ax7101                  # or: sw/litex/build.sh arty
 ```
+
+The AX7101 ships the split placement, whose control firmware is part of the
+bitstream. So its image is built first, without Vivado: in about a minute, or
+longer the first time, when the CPU is generated too. Without it `build.sh`
+refuses and names the command. The Arty needs none.
+
+`build.sh` reads Vivado's `~/Xilinx2/2026.1/Vivado/settings64.sh`. Link your
+install there if it lives elsewhere.
 
 > Run builds from **any directory except** the litex-repos parent, or
 > `import litex` resolves to the repo root (a namespace package) and
