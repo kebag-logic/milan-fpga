@@ -1,58 +1,38 @@
 # Entity: KL_aaf_rx_depacketizer
+
 - **File:** `hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv`
-- **Spec:** IEEE 1722-2016 AAF (Section 7 / Table 18 layouts); Milan v1.2 base audio formats
+- **Spec:** IEEE 1722-2016 clause 7 (AAF); Milan v1.2 Table 6.1 and Table 6.2 (base audio formats)
 
-AAF RX payload extractor — the media half of the Milan listener. It taps the RX
-AXI-Stream without ever backpressuring the MAC path, buffers every frame through
-a drop-capable frame FIFO, and emits only the AAF sample payload (bytes O+24 ..
-O+24+data_len−1, wire byte order = S32BE interleaved PCM) as one AXIS frame per
-PDU toward the fabric route, render map and receive-to-talker loopback tap.
+**Level:** HDL developer. You should know what an AVTPDU, a Stream Input and an AXI stream are.
 
-The accept/kill verdict is not re-derived: `KL_avtp_rx_monitor_ctx.pdu_accept_p`
-(bound + stream_id + current-format match) arrives at parse-complete (frame byte
-48) — always before `tlast` of any real AAF PDU (≥ 230 B) — and clears the
-frame's bad-by-default marker before FIFO commit. The fabric payload output
-therefore carries exactly the PDUs FRAMES_RX counts.
+The depacketizer gives the samples of every accepted AAF PDU to the render path.
+It watches the receive stream and never holds it. It stores each frame whole and reads the payload out once for each Stream Input that accepted the PDU.
 
-Payload realignment strips 38 (untagged) or 42 (C-VLAN) header bytes via a hold-register rotation (rotate-2 / rotate-6); the read side re-parses the buffered header (VLAN flag from bytes 12..13, `data_len` from O+20..21). Output beats are always full 8-byte words — Milan base-format payloads are 8-byte multiples (192 B @48 kHz, 384 B @96 kHz, 768 B @192 kHz); a non-multiple `data_len` is zero-padded in the final beat.
+The ports and parameters have their texts in the module. This page does not repeat them.
 
----
+## How it works
 
-## Contents
+1. **Store.** The frame goes into a store of `FIFO_DEPTH_BYTES`, three cycles behind the stream. At its last beat it is kept only if the monitor has pulsed `pdu_enq_p_i` for it.
+2. **Verdict.** `KL_avtp_rx_monitor_ctx` judges the PDU. `pdu_done_p_i` and `pdu_done_mask_i` say which inputs accepted it. The depacketizer judges nothing itself.
+3. **Presentation time.** `hdr_p_o` gives the timestamp at least `PAY_LEAD_CYC_P` cycles before the samples.
+4. **Samples.** One AXI-Stream frame for each input, with the input's number in `m_axis_tuser`. The headers are cut off: 38 octets, or 42 behind a VLAN tag.
 
-- **[Generics](#generics)** — One parameter, the frame-FIFO depth, and what happens when it is too small: whole frames are dropped, and the count comes out on `drops_o`.
-- **[Ports](#ports)** — Note the shape, not just the names: the `s_*` side is a tap the module only *observes* (`s_tready_i` is an input it watches, never drives), the output `tkeep` is always `0xFF` because Milan base payloads are emitted as whole words, and the two counters are the halves of CSR `0x6C4`.
-- **[Integration](#integration)** — Where it sits beside the parser/monitor pair and how the accepted payload fans out to fabric render and loopback consumers.
+A frame that finds the store full, or that ends before its payload does, is lost whole. `drops_o` counts it.
 
-## Generics
+The reasons for this order are in [the listener's stream path](../../../../../docs/design/LISTENER_PATH.md).
 
-| Generic | Type | Default | Description |
-|---------|------|---------|-------------|
-| `FIFO_DEPTH_BYTES` | `int` | `2048` | Frame FIFO depth (BRAM); overflow drops whole frames, counted in `drops_o` |
+## How to modify
 
-## Ports
+- **Another register between the parser and the monitor** moves `pdu_enq_p_i`. `ENQ_LAT_C` must follow it.
+- **A larger frame** needs a larger store. `milan_datapath` sets it with `DPKT_FIFO_BYTES_C`.
+- **A new rule for what is accepted** belongs in the monitor, not here.
 
-| Port | Dir | Type | Description |
-|------|-----|------|-------------|
-| `clk_i` | in | `wire` | Global clock |
-| `rst_n` | in | `wire` | Active-low synchronous reset |
-| `s_tdata_i` | in | `wire [63:0]` | RX tap data (little lane order, observed only) |
-| `s_tkeep_i` | in | `wire [7:0]` | RX tap keep |
-| `s_tvalid_i` | in | `wire` | RX tap valid |
-| `s_tready_i` | in | `wire` | RX tap ready (observed) |
-| `s_tlast_i` | in | `wire` | RX tap last |
-| `pdu_accept_p_i` | in | `wire` | Commit verdict pulse from `KL_avtp_rx_monitor` |
-| `m_axis_tdata` | out | `logic [63:0]` | PCM payload beat (full 8 bytes, wire order) |
-| `m_axis_tkeep` | out | `logic [7:0]` | Always `0xFF` (whole-word base-format payload) |
-| `m_axis_tvalid` | out | `logic` | Payload beat valid |
-| `m_axis_tlast` | out | `logic` | One AXIS frame per AAF PDU |
-| `m_axis_tready` | in | `wire` | Fabric-consumer readiness (absorbed by the FIFO, never the RX tap) |
-| `pdus_o` | out | `logic [15:0]` | Payloads emitted to the fabric path (CSR 0x6C4 [15:0]) |
-| `drops_o` | out | `logic [15:0]` | Whole frames lost to FIFO overflow (CSR 0x6C4 [31:16]) |
+## Impact and check
 
-## Integration
+`milan_datapath` builds the module as `aaf_rx_depkt`. The samples go to the PCM route, and from there to `KL_chan_map_render`; the presentation time goes to `KL_render_queue`; `KL_chan_map_capture` watches the accepted beats for its LOOP source. `pdus_o` and `drops_o` are the two halves of the CSR word `0x6C4`.
 
-Instantiated in `milan_datapath` next to the parser/monitor pair on the RX tap.
-Its `m_axis_*` payload enters `KL_pcm_route`; accepted beats are also cloned,
-without backpressure, into `KL_chan_map_render` and the capture map's LOOP
-bucket. No listener sample interface leaves the datapath.
+```sh
+make -C tb/verilator/avtp_rxmon        # behind the monitor, with its planted defects
+make -C tb/verilator/aaf_audio_loop    # behind the monitor for one stream
+make -C tb/verilator/milan_dp          # in the datapath
+```
