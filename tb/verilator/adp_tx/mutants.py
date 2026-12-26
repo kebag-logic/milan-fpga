@@ -347,7 +347,10 @@ DATAPATH_MUTANTS = (
 RUN_MUTANTS = (
     # One writer of the frame FIFO sends the contract's least record, 14
     # octets, under the driver's floor: twice the frames fit the FIFO (#1121).
-    ("egress_writer_under_the_floor", "+fifo_record=14", "M 1 Gb/s the MRPDU starts within T_egress of its commit"),
+    ("egress_writer_under_the_floor_1000", "+fifo_record=14",
+     "M 1 Gb/s an SRP record leaves the line within T_egress of its commit"),
+    ("egress_writer_under_the_floor_100", "+fifo_record=14",
+     "M 100 Mb/s an SRP record leaves the line within T_egress of its commit"),
 )
 
 

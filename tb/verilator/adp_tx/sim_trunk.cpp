@@ -79,15 +79,22 @@
  *      lower frame's end never comes. The gate is closed on every clock of
  *      it, no lower frame starts in it, class A is not gated, and the gate
  *      opens on the clock after it with no frame end.
- *   M  T_egress (#1121): an MRPDU committed behind everything that can be
- *      ahead of it: the frame FIFO full of the shortest records the mailbox
- *      driver sends, a maximum record in the packer and the SRP ring full of
- *      the shortest; class A at every interval start, at five phases, and the
- *      gPTP plane's six frames from the commit. The MRPDU's first beat must
- *      reach the MAC within CTRL_LOOP_T_EGRESS_<rate>_US of the commit. The
- *      ring, the driver's floor and the figure are read from the firmware's
- *      headers. +fifo_record= fills the FIFO with shorter records, as if one
- *      of its writers sent them.
+ *   M  T_egress (#1121): a record committed behind everything that can be ahead
+ *      of it. First a run of maximum control frames, so that at 100 Mb/s the
+ *      last of them is in the MAC at the commit, behind class A; then the
+ *      frame FIFO full of the shortest records the mailbox driver sends, one
+ *      more it refuses, a maximum record behind that, and the rings: for an
+ *      SRP record the rest of its own ring in the shortest; for another
+ *      channel's, committed last, the whole SRP ring, the SRP records MRP
+ *      allows during the wait, each a maximum frame, and every other channel's
+ *      ring in its sender's shortest. Class A comes at every interval start,
+ *      in the frame size that fills its admission best, at 125 phases, and
+ *      the gPTP plane's six frames from the commit. The record's last octet
+ *      must leave the line within CTRL_LOOP_T_EGRESS_<rate>_US, or
+ *      CTRL_LOOP_T_EGRESS_OTHER_<rate>_US, of the commit. The rings, the
+ *      senders' shortest records and both figures are read from the
+ *      firmware's headers. +fifo_record= fills the FIFO with shorter records,
+ *      as if one of its writers sent them.
  * Each gPTP and control frame waits from the cycle its first beat is valid at
  * gptp_ctl_mux (a control frame's at the gasket's output) to the cycle the
  * MAC takes that beat, and must start within
@@ -185,8 +192,14 @@ constexpr long kTraceFramesPerRelease = 4;
 constexpr int kTraceClassABytes = 234;
 //! V: the recovery's shortest length, 20 us
 constexpr long kRecoveryCyc = 1000;
-//! M: the class A phases it sweeps
-constexpr long kPhases = 5;
+//! M: the class A phases it sweeps, the maximum control frames ahead of the
+//! FIFO's fill, the FIFO's beats, and the SRP records MRP allows in one wait
+//! (egress_bound.py, SRP_COMMITS: three a participant, two applications on two
+//! interfaces)
+constexpr long kPhases = 125;
+constexpr int kLongFirst = 8;
+constexpr long kFifoBeats = 256;
+constexpr size_t kSrpCommits = 12;
 
 //! E, _mac_tx_egress_octets(8, crossed): every beat the MAC's buffers hold
 //! (its datapath crossing, the store-and-forward FIFO and the core's crossing
@@ -203,8 +216,11 @@ constexpr long kBacklogOctets = (kCdcBeats + kSfBeats + kCoreBeats) * 8
                                 + kBacklogFrames * (60 + 4 + 8 + 12) + (2000 + 8 + 12);
 static_assert(kBacklogOctets == 11656, "E as milan_soc.py states it at 8-octet beats");
 
-struct Rate { const char* name; long units_per_cycle; long mbps; };
-constexpr Rate kRates[] = {{"1 Gb/s", 40, 1000}, {"100 Mb/s", 4, 100}};   //! 2.5 and 0.25 octets a cycle
+//! a rate's line in sixteenths of an octet a cycle (2.5 and 0.25 octets), and
+//! M's class A frame at it: whole frames of it come nearest the
+//! admission, and leave the gate the fewest openings
+struct Rate { const char* name; long units_per_cycle; long mbps; int a_bytes; };
+constexpr Rate kRates[] = {{"1 Gb/s", 40, 1000, kAafBytes}, {"100 Mb/s", 4, 100, 1147}};
 
 //! the rates a MAC runs, by its slowest: GMII's 1000 Mb/s alone, MII's 10 and
 //! 100, a crossed 10/100/1000 MAC's 100 and 1000 (milan_soc.py's
@@ -354,7 +370,7 @@ class TrunkBoundHarness {
     void ck(const char* what, long got, long exp) {
         checks_++;
         if (got != exp) { fails_++; printf("  [FAIL] %-72s got=%ld exp=%ld\n", what, got, exp); }
-        else            printf("  [ ok ] %-72s = %ld\n", what, got);
+        else if (!quiet_) printf("  [ ok ] %-72s = %ld\n", what, got);
     }
     void ck_label(const Rate& r, const char* what, long got, long exp) {
         char label[192];
@@ -707,8 +723,9 @@ class TrunkBoundHarness {
         ck_label(r, "the gate opens within its lag of a lower frame's end", worst_lag_ <= kGateLagCyc, 1);
         ck_label(r, "the gate never times out", gate_to_, 0);
         ck_label(r, "the gate is never stuck", gate_stuck_, 0);
-        printf(" %s %s: the longest a lower frame stayed in the MAC, whole to its end: %ld of the timeout's %u "
-               "cycles\n", run_, r.name, worst_stay_, unsigned(dut_->gate_to_cyc_o));
+        if (!quiet_)
+            printf(" %s %s: the longest a lower frame stayed in the MAC, whole to its end: %ld of the timeout's %u "
+                   "cycles\n", run_, r.name, worst_stay_, unsigned(dut_->gate_to_cyc_o));
         ck_label(r, "the timeout is over the longest a lower frame stays in the MAC",
                  worst_stay_ < long(dut_->gate_to_cyc_o), 1);
     }
@@ -957,64 +974,101 @@ class TrunkBoundHarness {
         ck_label(r, "the gate opens on the clock after it, with no frame end", rec_reopen_, 1);
     }
 
-    //! M: the longest an MRPDU waits from its commit (egress_bound.py's bound)
-    void grade_egress(const Rate& r) {
-        const char* const driver = "../../../sw/firmware/ctrl/mbx/mbx.h";
+    //! what M queues behind the maximum record in the packer: the records the
+    //! rings hold ahead of the graded one, then that one
+    struct Behind { const char* name; const char* figure; std::vector<int> ahead; int own; };
+
+    //! M's two records, an SRP one and another channel's, from the firmware's
+    //! headers; none where a header does not state a value
+    static std::vector<Behind> egress_records(long least) {
         const char* const contract = "../../../sw/firmware/ctrl/mbx/mbx_contract.h";
-        const char* const loop = "../../../sw/firmware/ctrl/loop/ctrl_loop.h";
-        const long least = header_value(driver, "MBX_TX_LEAST_BYTES");
-        const long ring = header_value(contract, "MBX_CH_SRP_TX_WORDS");
+        const std::string stack = "../../../third_party/tsn-c-stack/include/";
+        struct Ring { const char* words; std::string header; const char* record; };
+        const Ring others[] = {
+            {"MBX_CH_ACMP_TX_WORDS", stack + "acmp.h", "ACMP_FRAME_BYTES"},
+            {"MBX_CH_MAAP_TX_WORDS", stack + "maap.h", "MAAP_FRAME_BYTES"},
+            {"MBX_CH_ADP_TX_WORDS", stack + "adp.h", "ADP_FRAME_BYTES"},
+            {"MBX_CH_AECP_TX_WORDS", "../../../sw/firmware/ctrl/aecp/aecp_internal.h", "AECP_HEADER_BYTES"}};
         const long header = header_value(contract, "MBX_TX_HDR_WORDS");
-        const long stated = header_value(loop, "CTRL_LOOP_T_EGRESS_" + std::to_string(r.mbps) + "_US");
-        if (least < 0 || ring < 0 || header < 0 || stated < 0) {
-            reset(r, "M");
-            ck_label(r, "the firmware's headers state the floor, the ring and T_egress", 0, 1);
-            return;
+        const long srp = header_value(contract, "MBX_CH_SRP_TX_WORDS");
+        if (least < 0 || header < 0 || srp < 0) return {};
+        const auto fits = [&](long words, long bytes) { return size_t(words / (header + (bytes + 3) / 4)); };
+        Behind mrpdu{"an SRP record", "CTRL_LOOP_T_EGRESS_", {}, int(least)};
+        mrpdu.ahead.assign(fits(srp, least) - 1, int(least));
+        Behind other{"another channel's record", "CTRL_LOOP_T_EGRESS_OTHER_", {}, 0};
+        other.ahead.assign(fits(srp, least), int(least));
+        other.ahead.insert(other.ahead.end(), kSrpCommits, kLongCtlBytes);
+        for (const Ring& ring : others) {
+            const long words = header_value(contract, ring.words);
+            const long record = header_value(ring.header.c_str(), ring.record);
+            if (words < 0 || record < 0) return {};
+            other.ahead.insert(other.ahead.end(), fits(words, record), int(record));
         }
-        const int filler = int(fifo_record(least));
-        //! the records that fit the ring ahead of the MRPDU
-        const long ahead = ring / (header + (least + 3) / 4) - 1;
-        long worst = 0;
-        long held = kMacPayloadBeats;
+        other.own = other.ahead.back();
+        other.ahead.pop_back();
+        return {mrpdu, other};
+    }
+
+    //! M: the longest a record takes from its commit to its last octet on the
+    //! line (egress_bound.py's bounds)
+    void grade_egress(const Rate& r) {
+        const long least = header_value("../../../sw/firmware/ctrl/mbx/mbx.h", "MBX_TX_LEAST_BYTES");
+        const std::vector<Behind> records = egress_records(least);
+        reset(r, "M");
+        ck_label(r, "the firmware's headers state the floor, the rings and the records", long(records.size()), 2);
+        for (const Behind& b : records) grade_egress_of(r, b, int(fifo_record(least)));
+    }
+
+    void grade_egress_of(const Rate& r, const Behind& b, int filler) {
+        const long stated = header_value("../../../sw/firmware/ctrl/loop/ctrl_loop.h",
+                                         b.figure + std::to_string(r.mbps) + "_US");
+        //! the last maximum frame outlasts the FIFO's fill behind it, or not
+        const long in_mac = line_cyc(kLongCtlBytes, r) > double(kFifoBeats * kPackerCycPerBeat);
+        long worst = 0, held = kFifoBeats, lower = 1;
+        quiet_ = true;
         for (long phase = 0; phase < kPhases; phase++) {
             reset(r, "M");
             src_[kC].paced_between = true;
-            ctl_cutoff_ = kDrainCyc * 4;
-            long n = 0;
-            long long_id = -1;
-            long commit = -1;
-            while (cycle_ < ctl_cutoff_ && mrpdu_started_ < 0) {
+            ctl_cutoff_ = kDrainCyc * 8;
+            long n = 0, commit = -1, refused = -1, left = -1;
+            for (int k = 0; k < kLongFirst; k++) queue(kC, kLongCtlBytes, 0);
+            while (cycle_ < ctl_cutoff_ && left < 0) {
                 if (cycle_ == n * kIntervalCyc + phase * kIntervalCyc / kPhases) {
-                    for (long k = 0; k < a_frames(r); k++) queue(kA, kClassABytes, cycle_);
+                    for (long k = 0; k < a_frames(r, r.a_bytes); k++) queue(kA, r.a_bytes, cycle_);
                     n++;
                 }
-                //! the FIFO is filled until it refuses a beat, then the maximum
-                //! record goes to the packer; its first beat taken, the MRPDU
-                //! is committed behind the whole ring
-                if (long_id < 0 && src_[kC].q.empty()) {
-                    if (ctl_refused_ > 0) long_id = long(lens_[kC].size());
-                    queue(kC, long_id < 0 ? filler : kLongCtlBytes, cycle_);
-                }
-                if (commit < 0 && long_id >= 0 && started_[kC] > long_id) {
+                //! the maximum frames gone from it, the FIFO is filled until it
+                //! refuses a beat: the record is committed there
+                if (refused < 0 && long(delivered_[kC].size()) >= kLongFirst) refused = ctl_refused_;
+                if (commit < 0 && src_[kC].q.empty()) queue(kC, filler, cycle_);
+                if (commit < 0 && refused >= 0 && ctl_refused_ > refused) {
                     commit = cycle_;
-                    held = std::min(held, long_id - long(delivered_[kC].size()));
-                    for (long k = 0; k < ahead; k++) queue(kC, int(least), cycle_);
+                    held = std::min(held, long(dut_->depth_o));
+                    lower = std::min(lower, lower_in_mac());
+                    queue(kC, kLongCtlBytes, cycle_);
+                    for (const int bytes : b.ahead) queue(kC, bytes, cycle_);
                     mrpdu_ = long(lens_[kC].size());
-                    queue(kC, int(least), cycle_);
+                    queue(kC, b.own, cycle_);
                     for (int k = 0; k < kGptpPerWait; k++) queue(kG, kGptpBytes, cycle_);
                 }
                 step();
+                if (mrpdu_started_ >= 0 && lower_end_ > mrpdu_started_) left = lower_end_;
             }
-            worst = std::max(worst, mrpdu_started_ < 0 ? cycle_ : mrpdu_started_ - commit);
+            worst = std::max(worst, left < 0 ? cycle_ : left - commit);
             while (cycle_ < ctl_cutoff_ && !(src_[kA].q.empty() && closed() && path_empty())) step();
             grade_path(r);
             ck_label(r, "gPTP frames all delivered", long(delivered_[kG].size()), kGptpPerWait);
         }
-        printf(" M %s: an MRPDU behind %ld frames of %d octets in the frame FIFO, a maximum one in the packer and %ld "
-               "of %ld in the ring starts %ld cycles (%ld us) after its commit, of %ld us\n",
-               r.name, held, filler, ahead, least, worst, worst / kCycPerUs, stated);
-        ck_label(r, "the frame FIFO is full at the commit", held >= 256 / beats_of(filler) - 1, 1);
-        ck_label(r, "the MRPDU starts within T_egress of its commit", worst <= stated * kCycPerUs, 1);
+        quiet_ = false;
+        printf(" M %s: %s behind the frame FIFO's records of %d octets, a maximum one and %zu in the rings has left "
+               "the line %ld cycles (%ld us) after its commit, of %ld us; class A in frames of %d octets, %ld phases\n",
+               r.name, b.name, filler, b.ahead.size(), worst, worst / kCycPerUs, stated, r.a_bytes, kPhases);
+        const std::string who = b.name;
+        ck_label(r, (who + ": the frame FIFO is full at the commit").c_str(),
+                 held > kFifoBeats - beats_of(filler) - 1, 1);
+        ck_label(r, (who + ": a maximum frame is in the MAC at the commit, where it outlasts the fill").c_str(),
+                 lower >= in_mac, 1);
+        ck_label(r, (who + " leaves the line within T_egress of its commit").c_str(), worst <= stated * kCycPerUs, 1);
     }
 
     //! the windows built against the product's and against the stretches
@@ -1133,6 +1187,7 @@ class TrunkBoundHarness {
     long ctl_refused_run_max_ = 0;  //! ...in a row, the longest
     long max_lower_ = 0;        //! the most lower frames the MAC held at once
     long lower_end_ = -1;       //! the cycle the last lower frame's line time ended
+    bool quiet_ = false;        //! M's checks a phase print only where they fail
     long worst_lag_ = 0;        //! the gate's longest opening after a lower frame's end
     long early_open_ = 0;       //! openings with a lower frame still in the MAC
     long gate_to_ = 0;          //! the gate's timeouts

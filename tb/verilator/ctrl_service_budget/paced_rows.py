@@ -36,13 +36,14 @@ PACE_MOST_MS = 13
 TAKE_PASSES = 2
 #: The response time a paced edit is answered within, in ms (IEEE 1722.1-2021 9.3.2.6; Milan v1.2 5.4.3.4).
 RESPONSE_MS = 240
-#: ctrl_loop.h, which states the fabric's allowances (CTRL_LOOP_T_INGRESS_MS, CTRL_LOOP_T_EGRESS_MS).
+#: ctrl_loop.h, which states the fabric's allowances (CTRL_LOOP_T_INGRESS_MS, CTRL_LOOP_T_EGRESS_OTHER_MS).
 LOOP = Path(__file__).resolve().parents[3] / 'sw/firmware/ctrl/loop/ctrl_loop.h'
 #: R4L's bound under the pace, in ms (#894's pace ruling of 2026-11-13, item 1): its commands are paced edits, each
-#: answered on the wire within the response time, so by every source at its commit within that less T_ingress and
-#: T_egress, 231 ms, derived (#894's egress ruling of 2026-11-13, item 1); AECP's ordinary rows keep tier 1's 20 ms.
+#: answered on the wire within the response time, so by every source at its commit within that less T_ingress and an
+#: AECP record's T_egress, 222 ms, derived (#894's egress ruling of 2026-11-13, item 1); AECP's ordinary rows keep
+#: tier 1's 20 ms.
 PACED_BOUNDS = {'R4L': RESPONSE_MS - sum(allowance(LOOP.read_text(), name)
-                                         for name in ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_MS'))}
+                                         for name in ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_OTHER_MS'))}
 #: The longest window count_findings holds edits to the gate over, in ms: past every txL window up to PACE_MOST_MS.
 COUNT_MS = 120
 #: AECP_PACE_MS's statement in aecp_mbx.h, which controls plants.

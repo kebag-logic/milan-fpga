@@ -29,7 +29,7 @@ LONG_NOTICE_BYTES = 550
 #: of ACMP's 200 ms command timeout (Milan v1.2 5.5.2.3, Table 5.26), where neither ADP (a random 0 to 4 s delay before
 #: AVAILABLE, Milan v1.2 5.6.3.5.4) nor MAAP (500 to 600 ms between probes, IEEE 1722-2016 B.3.4.2) has a response
 #: deadline; and tier 1's 20 ms for AECP's with its largest legal notice, the one row that counts it, which THE PACE
-#: restates at the response time less the fabric's allowances, 231 ms (paced_rows.PACED_BOUNDS; #894's pace ruling of
+#: restates at the response time less the fabric's allowances, 222 ms (paced_rows.PACED_BOUNDS; #894's pace ruling of
 #: 2026-11-13, item 1, and its egress ruling, item 1).
 CHANNEL_BOUNDS = {'R4L': 20, 'ACMP': 30, 'ADP': 30, 'MAAP': 30}
 #: THE TRANSMIT's MRPDU rows: tx, and txL with every AECP notice the largest legal one (#894's ruling of 2026-11-13 on
@@ -226,11 +226,11 @@ def join_cs(text: str) -> int:
 
 
 #: The fabric's allowances ctrl_loop.h states, in ms (FR_NFR.md 3.4.1; #894's egress ruling of 2026-11-13, item 1).
-ALLOWANCES = ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_MS')
+ALLOWANCES = ('CTRL_LOOP_T_INGRESS_MS', 'CTRL_LOOP_T_EGRESS_MS', 'CTRL_LOOP_T_EGRESS_OTHER_MS')
 
 
-#: The port rates, in Mb/s, ctrl_loop.h states T_egress at (CTRL_LOOP_T_EGRESS_<rate>_MS, #1121): every rate a
-#: board's PHY can negotiate, the slowest last.
+#: The port rates, in Mb/s, ctrl_loop.h states T_egress at (CTRL_LOOP_T_EGRESS_<rate>_MS, #1121): every rate a link is
+#: published up at (LINK_RATE_FLOOR.md), the slowest last.
 RATES_MBPS = (1000, 100)
 
 

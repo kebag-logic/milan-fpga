@@ -549,26 +549,42 @@ extern "C" {
 // The fabric's allowances in ms (FR_NFR.md 3.4.1, the numeric response
 // deadlines' table): T_ingress, from a frame's last byte to its record's commit
 // (KL_mbx_rx), a bound the design gives, and T_egress, from a record's commit
-// to the wire (KL_mbx_tx), a bound at each port rate (#1121); neither is a
-// measurement. T_egress is egress_bound.py's bound, rounded up to the us and to
-// the ms, which refuses a tree that states another figure
-// (tb/verilator/ctrl_service_budget): ahead of an MRPDU, the frames already in
-// the control path's frame FIFO (#1115), the record in the packer and the whole
-// SRP ring, no record under MBX_TX_LEAST_BYTES, each held until the lower frame
-// before it has left the MAC (#1118), under gPTP and class A. The trunk's bench
-// holds its measured worst case to the us (tb/verilator/adp_tx, run M). An image
-// does not know the rate its PHY negotiated, and every board's PHY can run at
-// 100 Mb/s against a 100 Mb/s peer, so the image takes the slowest rate's,
-// which holds at every faster one (#1121's ruling of 2026-12-24). A bound held
-// at the commit that serves a deadline on the wire leaves them room (#894's
-// egress ruling of 2026-11-13, item 1): THE TRANSMIT's below, and R4L's by
-// every source, IEEE 1722.1-2021 9.3.2.6's 240 ms less both (paced_rows.py).
+// to its frame's last octet on the line, a bound at each port rate (#1121);
+// neither is a measurement. T_egress is egress_bound.py's bound
+// (tb/verilator/ctrl_service_budget, which states its terms and refuses a tree
+// that states another figure), rounded up to the us and to the ms. It has two
+// figures, because KL_mbx_tx sends the SRP ring first and the other channels in
+// commit order (#1109):
+// - an SRP record's, T_EGRESS: behind the frames past the rings, the record
+//   being read and the rest of the SRP ring;
+// - any other channel's, T_EGRESS_OTHER: behind those too, the SRP records
+//   committed while it waits (three a participant, 802.1Q-2018 10.7.11, which
+//   join_grade.py holds) and every other channel's ring, its own included.
+// No record is under MBX_TX_LEAST_BYTES. The trunk's bench measures the SRP
+// record's longest wait against its us (tb/verilator/adp_tx, run M).
+// The rates (docs/limitations/LINK_RATE_FLOOR.md): a shipping AX7101 image's
+// MAC runs 1000 Mb/s alone and an MII image's PHY links at 100 alone; only the
+// deferred live switch (#1058) runs both, and 10 Mb/s is published as link
+// down. An image does not state its rate here, so every image takes the slowest
+// rate's figure, which holds at the faster one (#1121's ruling of 2026-12-24).
+// The bounds hold while class A is within 75 % of the rate the link runs. The
+// builder admits it against the board's rate, so they do not hold for a live
+// switch image admitted for 1000 Mb/s on a 100 Mb/s link.
+// A bound held at the commit that serves a deadline on the wire leaves them
+// room (#894's egress ruling of 2026-11-13, item 1): THE TRANSMIT's below, less
+// T_EGRESS, and R4L's by every source, IEEE 1722.1-2021 9.3.2.6's 240 ms less
+// T_INGRESS and T_EGRESS_OTHER (paced_rows.py).
 #define CTRL_LOOP_T_INGRESS_MS 1u
-#define CTRL_LOOP_T_EGRESS_1000_US 5235u
-#define CTRL_LOOP_T_EGRESS_100_US 7850u
+#define CTRL_LOOP_T_EGRESS_1000_US 5222u
+#define CTRL_LOOP_T_EGRESS_100_US 7749u
 #define CTRL_LOOP_T_EGRESS_1000_MS 6u
 #define CTRL_LOOP_T_EGRESS_100_MS 8u
 #define CTRL_LOOP_T_EGRESS_MS CTRL_LOOP_T_EGRESS_100_MS
+#define CTRL_LOOP_T_EGRESS_OTHER_1000_US 9738u
+#define CTRL_LOOP_T_EGRESS_OTHER_100_US 16720u
+#define CTRL_LOOP_T_EGRESS_OTHER_1000_MS 10u
+#define CTRL_LOOP_T_EGRESS_OTHER_100_MS 17u
+#define CTRL_LOOP_T_EGRESS_OTHER_MS CTRL_LOOP_T_EGRESS_OTHER_100_MS
 // THE TRANSMIT's bound under THE TIERS, in ms from the centisecond that owes an
 // MRPDU to its commit: the most lateness the MRP timers keep their budget at
 // (#894's ruling of 2026-11-13, item 1: tier 2's 90 ms, or the tightest value

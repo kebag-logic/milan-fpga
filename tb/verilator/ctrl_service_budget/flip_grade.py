@@ -276,9 +276,9 @@ def channel_controls(root: Path) -> list[str]:
     if not all(held):
         escaped.append(CHANNEL_CONTROLS[1])
     # THE TRANSMIT's: Table 4.3's 240 ms less the armed join time, 18 cs, and T_egress; R4L's paced: 9.3.2.6's 240 ms
-    # less T_ingress and T_egress (#894's egress ruling of 2026-11-13, item 1; #1121's rulings of 2026-12-24)
+    # less T_ingress and T_egress, each the record's own (#894's egress ruling of 2026-11-13, item 1; #1121)
     if rows_tiers.CHANNEL_BOUNDS != {'R4L': 20, 'ACMP': 30, 'ADP': 30, 'MAAP': 30} or rows_tiers.TX_BUDGET_MS != 52 or \
-            paced_rows.PACED_BOUNDS != {'R4L': 231}:
+            paced_rows.PACED_BOUNDS != {'R4L': 222}:
         escaped.append(CHANNEL_CONTROLS[2])
     aecp = 'sw/firmware/ctrl/aecp/aecp.h'
     text, slot = (root / aecp).read_text(), '#define AECP_OWED_BYTES 552u'

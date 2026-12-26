@@ -1,35 +1,55 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""T_EGRESS (#1121): the longest an MRPDU's record waits from its commit in the SRP ring to the cycle the MAC takes its
-first beat, at each rate the port runs, derived from the hardware's own constants; ctrl_loop.h states each rounded up
-to the us (CTRL_LOOP_T_EGRESS_<rate>_US) and to the ms (_MS), and the image's, the slowest rate's (#1121). The us are
-there so that no term is small enough to be lost unseen: leaving any one out moves them.
+"""T_EGRESS (#1121): the longest a transmit record takes from its commit in its mailbox ring to its frame's last octet
+on the line, at each rate a port runs, derived from the hardware's own constants, in two figures: an SRP record's
+(CTRL_LOOP_T_EGRESS_<rate>_*) and any other channel's (CTRL_LOOP_T_EGRESS_OTHER_<rate>_*). ctrl_loop.h states each
+rounded up to the us (_US) and to the ms (_MS), and the image's, the slowest rate's. The us are there so that no term
+is small enough to be lost unseen: leaving any one out moves them.
 
-The path. KL_mbx_tx sends MRP's ring first (#1109). A packer feeds each record, PACKER_CYC_PER_BEAT clocks a beat, into
-the control path's frame FIFO (KL_ctl_tx_fifo, #1115), which hands each frame on whole, one beat a clock. The IFG gasket
-holds the path GAP clocks after each frame leaves it. gptp_ctl_mux and adp_tx_mux put the frame on the MAC under gPTP
-and class A (strict priority, #1106), and only once the lower frame before it has left the MAC (KL_mac_tx_gate, #1118).
+The path. KL_mbx_tx sends the SRP ring first and the other channels in commit order (#1109), one octet a clock through
+the clock crossing. A packer feeds each record, PACKER clocks a beat, into the control path's frame FIFO
+(KL_ctl_tx_fifo, #1115), which hands each frame on whole, one beat a clock. The IFG gasket holds the path GAP clocks
+after each frame leaves it. gptp_ctl_mux and adp_tx_mux put the frame on the MAC under gPTP and class A (strict
+priority, #1106), and only once the lower frame before it has left the MAC (KL_mac_tx_gate, #1118).
 
-Ahead of the MRPDU, all at once, the hardware's worst case: the frames the frame FIFO already holds, which have left
-their ring; the record in the packer (any channel's, a maximum frame); and the SRP ring's own records, the whole ring.
+Ahead of the record, all at once, the hardware's worst case:
+- the records that have left their ring whole: the frame FIFO's, and one more whose last octets are in the packer and
+  the crossing (outside);
+- the record KL_mbx_tx is reading, any channel's, a maximum frame;
+- an SRP record: the rest of the SRP ring;
+- another channel's record: the whole SRP ring; the SRP records committed while it waits, SRP_COMMITS; and every other
+  ring full of its sender's records, its own included.
 In the split placement the mailbox is the FIFO's one writer (KL_ctrl_split; KL_maap is not built), and no record is
 shorter than its driver sends (mbx.h, MBX_TX_LEAST_BYTES).
 
+SRP_COMMITS: IEEE 802.1Q-2018 10.7.11 gives a participant at most three transmit opportunities in any 1.5 x JoinTime,
+and THE TRANSMIT makes one MRPDU at each. Two tests hold the firmware to that count: join_grade.py every run of the
+budget harness, by COUNT_MOST in COUNT_MS, which this reads there, and srp_own_leaveall.cpp the SRP adapter. A wait is
+shorter than COUNT_MS, so it meets at most COUNT_MOST of each participant's, a participant being an MRP application on
+an interface, INTERFACES of them; each is counted as a maximum frame.
+
 THE BOUND, in clocks:
 
-    T = W(S + D + G + sum over the frames ahead of r_j)
-    r_j = b_j + max(GAP, L_j + O, PACKER_CYC_PER_BEAT b_(j+1))
+    T = W(S + D + G + sum over the frames ahead of r_j + b + L)
+    r_j = b_j + max(GAP, L_j + O, PACKER b_(j+1))
 
-with b_j a frame's beats, L_j its line time and W(x) the smallest w with w = x + (floor(w / I) + 1) A, I the class A
-interval and A the class A line time admitted in it. O is the gate's opening after a lower frame's last octet, the
-largest class A frame's fill into an empty MAC, and the grant. D is the lower frame inside the MAC when the wait
-starts, G the gPTP the plane may send, and S the class A still queued from earlier intervals: the terms
-milan_datapath.sv states (THE LOWER CLASSES' BOUND) and sim_trunk.cpp grades.
+with b_j a frame's beats, L_j its line time (b and L the record's own) and W(x) the smallest w with w = x + (floor(w /
+I) + 1) A, I the class A interval and A the class A line time admitted in it. O is the gate's opening after a lower
+frame's last octet, the largest class A frame's fill into an empty MAC, and the grant. D is the lower frame inside the
+MAC when the wait starts, G the gPTP the plane may send, and S the class A still queued from earlier intervals: the
+terms milan_datapath.sv states (THE LOWER CLASSES' BOUND) and sim_trunk.cpp grades.
 
 Why r_j is enough. Frame j + 1 starts once three things are past, all counted from frame j's last beat: the gasket's
 gap; frame j leaving the MAC, which is its own line time after the class A ahead of it (in W), then the opening; and
 its own store in the FIFO. The FIFO may refuse it, but only while frame j's beats are still there, so its store starts
-by frame j's last beat.
+by frame j's last beat. The maximum record's store starts earlier, as the FIFO's frames leave: only what is left of it
+at the last one's last beat counts (store_left).
+
+It holds while: class A stays within CLASS_A_PCT of the rate the link runs, which the builder admits against the
+board's rate; the peer sends at most one Pdelay_Req in 125 ms (G); the mailbox's clock is at least 10/9 of the
+datapath's, so the packer sets the pace (checked, the configs' clocks); and no frame is lost, no link guard reset runs
+and the station MAC is written. Not in it, and not measured: the MAC's own delay from a frame's last beat to its first
+octet.
 
 usage: python3 -I egress_bound.py              exit 1 unless ctrl_loop.h states the bound at each rate
        python3 -I egress_bound.py --selftest   also refuse the controls and catch the mutants
@@ -52,23 +72,38 @@ MAILBOX = 'sw/mailbox/mailbox.yaml'
 BUILDER = 'sw/builder/endstation_builder.py'
 DRIVER_H, DRIVER = 'sw/firmware/ctrl/mbx/mbx.h', 'sw/firmware/ctrl/mbx/mbx.c'
 TRUNK = 'tb/verilator/adp_tx/sim_trunk.cpp'
+SPLIT = 'hdl/milan/KL_ctrl_split.sv'
+JOINS = 'tb/verilator/ctrl_service_budget/join_grade.py'
+#: Each other channel's shortest record: its sender's constant, which the sender's own assertion or test holds.
+SENDERS = {'adp': ('third_party/tsn-c-stack/include/adp.h', 'ADP_FRAME_BYTES'),
+           'acmp': ('third_party/tsn-c-stack/include/acmp.h', 'ACMP_FRAME_BYTES'),
+           'maap': ('third_party/tsn-c-stack/include/maap.h', 'MAAP_FRAME_BYTES'),
+           'aecp': ('sw/firmware/ctrl/aecp/aecp_internal.h', 'AECP_HEADER_BYTES')}
+#: The AVB interfaces SRP_COMMITS counts participants on: the most any shape has (8x8/2if).
+INTERFACES = 2
+#: join_grade.py's window for a participant's commits, 1.5 x the least JoinTime, in ms.
+COUNT_MS = 270
 AXIS_FIFO = 'third_party/verilog-axis/rtl/axis_fifo.v'
 CONFIGS = 'configs'
-#: The port rates in Mb/s each board's PHY can run, the slowest last: the AX7101's RTL8211E negotiates 1000 and 100
-#: (#1121's ruling of 2026-12-24, 16:11); tier1_rows.RATES_MBPS reads the same statements.
+#: The port rates in Mb/s a link is published up at, the slowest last (LINK_RATE_FLOOR.md); tier1_rows.RATES_MBPS reads
+#: the same statements.
 RATES_MBPS = (1000, 100)
-#: A packer's cycles a beat: one octet a clock, eight a beat, and the hand-off (milan_datapath.sv, THE CONTROL LANE'S
-#: FRAME FIFO: "one octet a clock, nine clocks a beat"); read from that statement.
-PACKER_STATEMENT = re.compile(r'one octet a clock, (\w+) clocks a beat')
 #: The class A interval in us (IEEE 802.1Q-2022 34.4, SR class A's 125 us observation interval).
 CLASS_A_INTERVAL_US = 125
-#: The trunk's terms, from the datapath's statement of them (THE LOWER CLASSES' BOUND), its comment read as one line.
-GPTP_STATEMENT = re.compile(r'G is the gPTP a control frame lets past, (\w+) frames')
-OPENING_STATEMENT = re.compile(r"the gate's register \((\d+) cycles\), the fill of the largest class A frame "
-                               r'\(an 8-channel AAF PDU, (\d+) beats\) into an empty MAC, and the grant')
-MAXIMUM_STATEMENT = re.compile(r"a maximum frame's line time \(([\d,]+) octets with preamble and gap\), its fill, "
-                               r'one beat a cycle from its frame FIFO \((\d+) cycles\)')
+#: The trunk's terms milan_datapath.sv states in its comment (THE LOWER CLASSES' BOUND, read as one line), each with the
+#: bench's constant it must equal, which sim_trunk.cpp grades on the RTL (tied).
+TIED = {
+    'gptp_frames': (re.compile(r'G is the gPTP a control frame lets past, (\w+) frames'), 'kGptpPerWait', 1, 0),
+    'gate_lag': (re.compile(r"the gate's register \((\d+) cycles\)"), 'kGateLagCyc', 1, 0),
+    'fill': (re.compile(r'the fill of the largest class A frame \(an 8-channel AAF PDU, (\d+) beats\)'),
+             'kAafBytes', 8, 0),
+    'maximum_line': (re.compile(r"a maximum frame's line time \(([\d,]+) octets with preamble and gap\)"),
+                     'kMaxFrameBytes', 1, 24),
+    'maximum_beats': (re.compile(r'its fill, one beat a cycle from its frame FIFO \((\d+) cycles\)'),
+                      'kMaxFrameBytes', 8, 0),
+}
 WORDS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9}
+
 
 @dataclass(frozen=True)
 class Hardware:
@@ -80,9 +115,12 @@ class Hardware:
     gap_cycles: int
     packer_cyc_per_beat: int
     fifo_beats: int
+    outside_beats: int     # the packer's beat and the crossing's octets, past the FIFO
     ring_words: int
     header_words: int
     record_bytes: tuple[int, int]
+    others: tuple[tuple[int, int, int], ...]    # each other channel's ring words, least and greatest record
+    srp_commits: int
     max_lower_bytes: int
     maximum_line_octets: int
     maximum_beats: int
@@ -96,7 +134,8 @@ class Hardware:
 def texts(root: Path = ROOT) -> dict[str, str]:
     """The files the bound reads, by their tree path; the builder's admission ceiling and the configs' clocks too."""
     out = {name: (root / name).read_text() for name in (LOOP, SOC, DATAPATH, MAILBOX, BUILDER, DRIVER_H, DRIVER, TRUNK,
-                                                       AXIS_FIFO)}
+                                                       AXIS_FIFO, SPLIT, JOINS,
+                                                       *(path for path, _ in SENDERS.values()))}
     for path in sorted((root / CONFIGS).glob('endstation_*.yaml')):
         out[f'{CONFIGS}/{path.name}'] = path.read_text()
     return out
@@ -144,34 +183,68 @@ def find(pattern: str | re.Pattern, text: str, where: str, flags: int = 0) -> re
     return m
 
 
+def tied(t: dict[str, str]) -> dict[str, int]:
+    """TIED's figures as the datapath's comment states them, or Missing where one is not the bench's."""
+    prose = re.sub(r'\s*\n\s*//!?\s*', ' ', t[DATAPATH])
+    out = {}
+    for name, (pattern, constant, unit, extra) in TIED.items():
+        said = find(pattern, prose, DATAPATH)[1].replace(',', '')
+        out[name] = WORDS[said] if said in WORDS else int(said)
+        graded = int(find(rf'constexpr \w+ {constant} = (\d+);', t[TRUNK], TRUNK)[1])
+        if out[name] != -(-graded // unit) + extra:
+            raise Missing(f'{DATAPATH} states {out[name]} for {name}, {TRUNK} grades {constant} = {graded}')
+    return out
+
+
+def srp_commits(t: dict[str, str]) -> int:
+    """SRP_COMMITS: join_grade.py's count for a participant in a window longer than any wait here, times the
+    participants."""
+    most = int(find(r'^COUNT_MOST, COUNT_MS = (\d+), 1\.5 \* JOIN_TIME_MS\[0\]$', t[JOINS], JOINS, re.M)[1])
+    applications = find(r'^APPLICATIONS = \{(.*)\}$', t[JOINS], JOINS, re.M)[1].count(':')
+    commits = most * applications * INTERFACES
+    graded = int(find(r'constexpr size_t kSrpCommits = (\d+);', t[TRUNK], TRUNK)[1])
+    if graded != commits:
+        raise Missing(f'{TRUNK} commits {graded} SRP records during a wait, {JOINS} counts {commits}')
+    return commits
+
+
 def hardware(t: dict[str, str]) -> Hardware:
     """The constants, each from its statement in the tree; Missing where one is not there."""
     soc, dp, yaml = t[SOC], t[DATAPATH], t[MAILBOX]
     least, extra = framing(soc)
     clocks = {int(m) for name, text in t.items() if name.startswith(CONFIGS)
               for m in re.findall(r'^\s+milan_clk_hz:\s*(\d+)', text, re.M)}
+    cores = [int(m) for name, text in t.items() if name.startswith(CONFIGS)
+             for m in re.findall(r'^\s+sys_clk_hz:\s*(\d+)', text, re.M)]
     for module in ('KL_ctl_tx_fifo', 'KL_mac_tx_gate'):
         find(rf'^\s*{module}\s*#', dp, DATAPATH, re.M)
-    prose = re.sub(r'\s*\n\s*//!?\s*', ' ', dp)
-    lag, fill = find(OPENING_STATEMENT, prose, DATAPATH).groups()
-    maximum, maximum_beats = find(MAXIMUM_STATEMENT, prose, DATAPATH).groups()
+    terms, beat = tied(t), data_width(soc) // 8
+    # the packer takes an octet a clock and none while a whole beat waits, a clock where the FIFO takes it at once
+    find(r'^  assign tx_ready_o = ~txp_valid_r;$', t[SPLIT], SPLIT, re.M)
+    if 9 * min(cores) < 10 * max(clocks):
+        raise Missing(f"{CONFIGS}: a mailbox clock of {min(cores)} Hz is under 10/9 of the datapath's {max(clocks)} Hz")
+    crossing = int(find(r'^_AXIS_CDC_DEPTH = (\d+)$', soc, SOC, re.M)[1]) + 1      # and its output register
     srp_tx = re.search(r'words: (\d+)', channel_field(yaml, 'srp', 'tx'))[1]
     tx_frame = re.search(r'^  tx_frame:\n(.*?)(?=^  \w+:\n)', yaml, re.M | re.S)[1]
     maxes = [int(v) for v in re.findall(r'^    max_frame_bytes: (\d+)$', yaml, re.M)]
     find(r'len < MBX_TX_LEAST_BYTES', t[DRIVER], DRIVER)
     return Hardware(
-        clock_hz=min(clocks), min_octets=least, framing_octets=extra, beat_octets=data_width(soc) // 8,
+        clock_hz=min(clocks), min_octets=least, framing_octets=extra, beat_octets=beat,
         gap_cycles=int(find(r'parameter int unsigned CTL_IFG_GAP_CYCLES_P\s*=\s*(\d+)', dp, DATAPATH)[1]),
-        packer_cyc_per_beat=WORDS[find(PACKER_STATEMENT, prose, DATAPATH)[1]],
+        packer_cyc_per_beat=beat + 1,
         # the RAM's beats, and the FIFO's output registers behind them
         fifo_beats=int(find(r'CTL_TXF_BEATS_C\s*=\s*(\d+);', dp, DATAPATH)[1])
         + int(find(r'parameter RAM_PIPELINE = (\d+)', t[AXIS_FIFO], AXIS_FIFO)[1]) + 1,
+        outside_beats=1 + -(-crossing // beat),
         ring_words=int(srp_tx), header_words=tx_frame.count('- index:'),
         record_bytes=(int(find(r'^#define MBX_TX_LEAST_BYTES (\d+)u$', t[DRIVER_H], DRIVER_H, re.M)[1]),
                       int(channel_field(yaml, 'srp', 'max_frame_bytes'))),
-        max_lower_bytes=max(maxes),
-        maximum_line_octets=int(maximum.replace(',', '')), maximum_beats=int(maximum_beats),
-        opening_cycles=int(lag) + int(fill) + 1, gptp_frames=WORDS[find(GPTP_STATEMENT, prose, DATAPATH)[1]],
+        others=tuple((int(re.search(r'words: (\d+)', channel_field(yaml, ch, 'tx'))[1]),
+                      int(find(rf'^#define {name} (\d+)u', t[path], path, re.M)[1]),
+                      int(channel_field(yaml, ch, 'max_frame_bytes'))) for ch, (path, name) in SENDERS.items()),
+        srp_commits=srp_commits(t), max_lower_bytes=max(maxes),
+        maximum_line_octets=terms['maximum_line'], maximum_beats=terms['maximum_beats'],
+        opening_cycles=terms['gate_lag'] + terms['fill'] + 1, gptp_frames=terms['gptp_frames'],
         gptp_bytes=int(find(r'constexpr int kGptpBytes = (\d+);', t[TRUNK], TRUNK)[1]),
         class_a_pct=int(find(r'1 <= s\["bandwidth_limit_pct"\] <= (\d+)', t[BUILDER], BUILDER)[1]))
 
@@ -201,67 +274,116 @@ def spill(d: float, interval: float, admitted: float) -> float:
 
 @dataclass(frozen=True)
 class Bound:
-    """The bound at one rate: its cycles and ms, and the records ahead of the MRPDU in the ring and in the FIFO."""
+    """A bound at one rate: its cycles and ms, and the records ahead: outside the rings and in them, by their octets."""
     mbps: int
     cycles: float
     ms: float
-    ring_records: int
-    ring_bytes: int
-    fifo_records: int
-    fifo_bytes: int
+    outside: tuple[int, int]
+    rings: tuple[tuple[int, int], ...]
 
 
-def bound_at(hw: Hardware, mbps: int, ring_bytes: int, fifo_bytes: int, mrpdu_bytes: int) -> Bound:
-    """The bound at one rate: a ring of records of ring_bytes and a FIFO of frames of fifo_bytes ahead of an MRPDU of
-    mrpdu_bytes."""
-    per_cycle = mbps * 1e6 / 8 / hw.clock_hz                 # octets of line a cycle
+class Line:
+    """A rate's arithmetic: what one frame costs, in clocks."""
 
-    def beats(b: int) -> int:
+    def __init__(self, hw: Hardware, mbps: int) -> None:
+        self.hw, self.mbps, self.per_cycle = hw, mbps, mbps * 1e6 / 8 / hw.clock_hz    # octets of line a cycle
+
+    def beats(self, octets: int) -> int:
         """A frame's beats on the datapath."""
-        return -(-b // hw.beat_octets)
+        return -(-octets // self.hw.beat_octets)
 
-    def line(b: int) -> float:
+    def line(self, octets: int) -> float:
         """A frame's cycles on the line, padding and framing included."""
-        return hw.line_time * (max(b, hw.min_octets) + hw.framing_octets) / per_cycle
+        return self.hw.line_time * (max(octets, self.hw.min_octets) + self.hw.framing_octets) / self.per_cycle
 
-    def words(b: int) -> int:
+    def words(self, octets: int) -> int:
         """A record's ring words, its header included."""
-        return hw.header_words + -(-b // 4)
+        return self.hw.header_words + -(-octets // 4)
+
+    def turn(self, octets: int, store: float) -> float:
+        """r_j: a frame's beats, then the longest of the gap, its line time with the opening, and the next's store."""
+        return self.beats(octets) + max(self.hw.gap_cycles, self.line(octets) + self.hw.opening_cycles, store)
+
+    def store(self, octets: int) -> int:
+        """A frame's store in the FIFO at the packer's pace."""
+        return self.hw.packer_cyc_per_beat * self.beats(octets)
+
+    def store_left(self, octets: int, ahead: int, count: int) -> float:
+        """What is left of a frame's store at the last beat of the last of count frames of ahead octets in a full FIFO:
+        beat i of it waits for the frame whose leaving frees it, then the packer; the latest of those over the count's
+        ends, since both move evenly."""
+        freed, most, each = self.beats(ahead), self.beats(octets), self.turn(ahead, 0)
+        last = min(count, -(-most // freed)) - 1
+        return max(0.0, *(self.hw.packer_cyc_per_beat * (most - j * freed) - (count - j - 1) * each
+                          for j in (0, last)))
+
+    def queue(self, octets: int, count: int) -> float:
+        """count records of a size, one behind the other."""
+        return count * self.turn(octets, self.store(octets))
+
+
+def sizes(least: int, most: int, minimum: int) -> list[int]:
+    """The record sizes a queue is swept over: every one from the least to a minimum frame's double, then steps to the
+    greatest."""
+    steps = (n for n in (256, 512, 1024) if least <= n < most)
+    return sorted({*range(least, min(most, 2 * minimum) + 1), *steps, most})
+
+
+def wait(at: Line, outside: tuple[int, int], rings: float, own: int) -> float:
+    """T in clocks: outside, a count of records of a size past the rings; the record being read; rings, the clocks of
+    those in them; and the record itself, own octets."""
+    hw = at.hw
     interval = CLASS_A_INTERVAL_US * hw.clock_hz / 1e6
     admitted = interval * hw.class_a_pct / 100
-    in_ring = max(0, hw.ring_words - words(mrpdu_bytes)) // words(ring_bytes)
-    in_fifo = hw.fifo_beats // beats(fifo_bytes)
-    frames = ([fifo_bytes] * in_fifo + [hw.max_lower_bytes] + [ring_bytes] * in_ring + [mrpdu_bytes])
-    ahead = sum(beats(b) + max(hw.gap_cycles, line(b) + hw.opening_cycles, hw.packer_cyc_per_beat * beats(nxt))
-                for b, nxt in zip(frames, frames[1:]))
-    d = hw.line_time * hw.maximum_line_octets / per_cycle + hw.maximum_beats + hw.opening_cycles
-    g = hw.gptp_frames * (line(hw.gptp_bytes) + beats(hw.gptp_bytes) + hw.opening_cycles)
-    cycles = busy(spill(d, interval, admitted) + d + g + ahead, interval, admitted)
-    return Bound(mbps, cycles, cycles / hw.clock_hz * 1e3, in_ring, ring_bytes, in_fifo, fifo_bytes)
+    d = hw.line_time * hw.maximum_line_octets / at.per_cycle + hw.maximum_beats + hw.opening_cycles
+    g = hw.gptp_frames * (at.line(hw.gptp_bytes) + at.beats(hw.gptp_bytes) + hw.opening_cycles)
+    octets, count = outside
+    reading = hw.max_lower_bytes
+    ahead = (at.queue(octets, count - 1) + at.turn(octets, at.store_left(reading, octets, count)) if count else 0) \
+        + at.turn(reading, at.store(own)) + rings + at.beats(own) + at.line(own)
+    return busy(spill(d, interval, admitted) + d + g + ahead, interval, admitted)
 
 
-def sizes(hw: Hardware) -> list[int]:
-    """The record sizes the ring, the FIFO and the MRPDU are swept over: every one from the least to a minimum frame's
-    double, then steps to the greatest."""
+def bound(hw: Hardware, mbps: int, other: bool = False) -> Bound:
+    """The bound at one rate, an SRP record's or another channel's: the worst sizes outside the rings and in them, and
+    the worst record. In a ring of its own the record leaves the others what it does not take."""
+    at = Line(hw, mbps)
     least, most = hw.record_bytes
-    return sorted({*range(least, 2 * hw.min_octets + 1), 256, 512, 1024, most})
+
+    def full(words: int, low: int, high: int) -> tuple[float, int, int]:
+        """The slowest content of a ring's words: its clocks, its records and their octets, the shortest on a tie."""
+        counts = ((max(0, words) // at.words(n), n) for n in sizes(low, high, hw.min_octets))
+        return max(((at.queue(n, count), count, n) for count, n in counts), key=lambda c: (c[0], -c[2]))
+    past = [(n, (hw.fifo_beats + hw.outside_beats) // at.beats(n) if hw.fifo_beats else 0)
+            for n in sizes(least, most, hw.min_octets)]
+    cases = []
+    for own_ring, (words, low, high) in enumerate(hw.others if other else ((hw.ring_words, least, most),)):
+        for own in (low, high):
+            rings = [full(words - at.words(own), low, high)]
+            if other:
+                rings += [full(hw.ring_words, least, most), (at.queue(most, hw.srp_commits), hw.srp_commits, most)]
+                rings += [full(*ring) for n, ring in enumerate(hw.others) if n != own_ring]
+            for outside in past:
+                cycles = wait(at, outside, sum(clocks for clocks, _, _ in rings), own)
+                cases.append(Bound(mbps, cycles, cycles / hw.clock_hz * 1e3, outside,
+                                   tuple((count, n) for _, count, n in rings)))
+    return max(cases, key=lambda b: b.cycles)
 
 
-def bound(hw: Hardware, mbps: int) -> Bound:
-    """The bound at one rate: the worst ring, FIFO and MRPDU."""
-    ends = hw.record_bytes
-    return max((bound_at(hw, mbps, r, f, m) for r in sizes(hw) for f in sizes(hw) for m in ends),
-               key=lambda b: b.cycles)
+#: The two figures' names in ctrl_loop.h, by whether the record is another channel's than SRP's.
+FIGURES = {False: 'CTRL_LOOP_T_EGRESS', True: 'CTRL_LOOP_T_EGRESS_OTHER'}
 
 
-def stated(loop: str) -> dict[tuple[int, str], int]:
-    """T_egress as ctrl_loop.h states it, by rate and unit, and the image's under rate 0, in ms."""
+def stated(loop: str) -> dict[tuple[bool, int, str], int]:
+    """T_egress as ctrl_loop.h states it, by figure, rate and unit, and the image's under rate 0, in ms."""
     def value(name: str) -> int:
         """A macro's number, through the macro it names where it names one."""
         v = find(rf'^#define {name} (\w+)$', loop, LOOP, re.M)[1]
         return int(v[:-1]) if re.fullmatch(r'\d+u', v) else value(v)
-    out = {(mbps, unit): value(f'CTRL_LOOP_T_EGRESS_{mbps}_{unit}') for mbps in RATES_MBPS for unit in ('US', 'MS')}
-    out[0, 'MS'] = value('CTRL_LOOP_T_EGRESS_MS')
+    out = {}
+    for other, name in FIGURES.items():
+        out |= {(other, mbps, unit): value(f'{name}_{mbps}_{unit}') for mbps in RATES_MBPS for unit in ('US', 'MS')}
+        out[other, 0, 'MS'] = value(f'{name}_MS')
     return out
 
 
@@ -270,23 +392,33 @@ def rounded(b: Bound) -> dict[str, int]:
     return {'US': math.ceil(b.ms * 1e3), 'MS': math.ceil(b.ms)}
 
 
+def shown(b: Bound) -> str:
+    """A bound with what is ahead of its record."""
+    octets, count = b.outside
+    rings = ', '.join(f'{n} of {size} B' for n, size in b.rings if n)
+    return f'{b.ms:.3f} ms ({count} records of {octets} B past the rings; in them {rings or "none"})'
+
+
 def findings(t: dict[str, str], read: Callable[[dict[str, str]], Hardware] | None = None) -> list[str]:
-    """Where ctrl_loop.h's T_egress is not the bound rounded up at each rate, or the image's not the slowest rate's;
-    and a tree without a statement the bound reads. read replaces hardware (the controls')."""
+    """Where ctrl_loop.h's T_egress is not the bound rounded up at each rate, or the image's not the slowest rate's, or
+    a wait not shorter than the window its SRP commits are counted in; and a tree without a statement the bound reads.
+    read replaces hardware (the controls')."""
     try:
         hw = (read or hardware)(t)
         have = stated(t[LOOP])
     except Missing as missing:
         return [str(missing)]
     out = []
-    for mbps in RATES_MBPS:
-        b = bound(hw, mbps)
-        out += [f'ctrl_loop.h states T_egress {have[mbps, unit]} {unit.lower()} at {mbps} Mb/s, the bound is '
-                f'{b.ms:.3f} ms ({b.ring_records} records of {b.ring_bytes} B in the ring, {b.fifo_records} of '
-                f'{b.fifo_bytes} B in the frame FIFO)' for unit, want in rounded(b).items() if have[mbps, unit] != want]
-    if have[0, 'MS'] != have[RATES_MBPS[-1], 'MS']:
-        out.append(f"ctrl_loop.h's CTRL_LOOP_T_EGRESS_MS is {have[0, 'MS']} ms, not the slowest rate's, "
-                   f"{have[RATES_MBPS[-1], 'MS']} ms")
+    for other, name in FIGURES.items():
+        for mbps in RATES_MBPS:
+            b = bound(hw, mbps, other)
+            out += [f'ctrl_loop.h states {name}_{mbps}_{unit} {have[other, mbps, unit]}, the bound is {shown(b)}'
+                    for unit, want in rounded(b).items() if have[other, mbps, unit] != want]
+            if b.ms >= COUNT_MS:
+                out.append(f'{name} at {mbps} Mb/s is {b.ms:.3f} ms, not under the {COUNT_MS} ms SRP_COMMITS counts in')
+        slowest = have[other, RATES_MBPS[-1], 'MS']
+        if have[other, 0, 'MS'] != slowest:
+            out.append(f"ctrl_loop.h's {name}_MS is {have[other, 0, 'MS']} ms, not the slowest rate's, {slowest} ms")
     return out
 
 
@@ -303,9 +435,10 @@ def with_least(t: dict[str, str], least: int) -> dict[str, str]:
 def with_egress(t: dict[str, str], read: Callable[[dict[str, str]], Hardware]) -> dict[str, str]:
     """The tree with ctrl_loop.h stating the bound of the hardware read gives."""
     loop = t[LOOP]
-    for mbps in RATES_MBPS:
-        for unit, value in rounded(bound(read(t), mbps)).items():
-            loop = re.sub(rf'^(#define CTRL_LOOP_T_EGRESS_{mbps}_{unit} )\d+u$', rf'\g<1>{value}u', loop, flags=re.M)
+    for other, name in FIGURES.items():
+        for mbps in RATES_MBPS:
+            for unit, value in rounded(bound(read(t), mbps, other)).items():
+                loop = re.sub(rf'^(#define {name}_{mbps}_{unit} )\d+u$', rf'\g<1>{value}u', loop, flags=re.M)
     return {**t, LOOP: loop}
 
 
@@ -313,7 +446,10 @@ def with_egress(t: dict[str, str], read: Callable[[dict[str, str]], Hardware]) -
 #: trunk can take (sim_trunk.cpp, run M, measures it).
 TERMS = {
     "T_egress with the frame FIFO's frames uncounted": {'fifo_beats': 0},
-    "T_egress with the ring's records uncounted": {'ring_words': 0},
+    'T_egress with the record in the crossing and the packer uncounted': {'outside_beats': 0},
+    "T_egress with the SRP ring's records uncounted": {'ring_words': 0},
+    "T_egress with the other channels' rings uncounted": {'others': ((0, 38, 1514),)},
+    'T_egress with the SRP records committed during the wait uncounted': {'srp_commits': 0},
     "T_egress with the gasket's gap left out": {'gap_cycles': 0},
     "T_egress with the gate's opening left out": {'opening_cycles': 0},
     'T_egress with the line time left out': {'line_time': 0},
@@ -391,16 +527,11 @@ def controls(root: Path = ROOT) -> list[str]:
 
 
 def report(t: dict[str, str]) -> str:
-    """The bound at each rate, then with each control's change."""
+    """Each bound at each rate, then with each control's change."""
     trees = {'the tree': hardware(t), '14-byte records': hardware(with_least(t, 14)),
              **{name.removeprefix('T_egress with '): lacking(name)(t) for name in TERMS}}
-    lines = []
-    for name, hw in trees.items():
-        for mbps in RATES_MBPS:
-            b = bound(hw, mbps)
-            lines.append(f'{name}, {mbps} Mb/s: T_egress {b.ms:.3f} ms ({b.ring_records} records of {b.ring_bytes} B '
-                         f'in the ring, {b.fifo_records} of {b.fifo_bytes} B in the frame FIFO)')
-    return '\n'.join(lines)
+    return '\n'.join(f"{name}, {'another channel' if other else 'SRP'}, {mbps} Mb/s: {shown(bound(hw, mbps, other))}"
+                     for name, hw in trees.items() for other in FIGURES for mbps in RATES_MBPS)
 
 
 def main(argv: list[str]) -> int:

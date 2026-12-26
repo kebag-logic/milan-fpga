@@ -299,9 +299,9 @@ OUTSIDE = {
                                                       "sources and the "
                                                       "polls' stated costs from poll_grade.py; it compiles nothing",
     "tb/verilator/ctrl_service_budget/paced_rows.py": "THE PACE in the tier model: it reads ctrl_loop.h's "
-                                                      "CTRL_LOOP_T_INGRESS_MS and CTRL_LOOP_T_EGRESS_MS, and its "
-                                                      "controls plant aecp_mbx.h's AECP_PACE_MS in memory; it "
-                                                      "compiles nothing",
+                                                      "CTRL_LOOP_T_INGRESS_MS and "
+                                                      "CTRL_LOOP_T_EGRESS_OTHER_MS, and its controls plant "
+                                                      "aecp_mbx.h's AECP_PACE_MS in memory; it compiles nothing",
     "tb/verilator/ctrl_service_budget/join_grade.py": "grades a run's join intervals and reads ctrl_loop.h's "
                                                       "CTRL_LOOP_T_EGRESS_MS; it compiles nothing",
     "tb/verilator/ctrl_service_budget/mrpdu_grade.py": "grades a run's MRP timers' builds and reads ctrl_loop.h's "
@@ -314,7 +314,8 @@ OUTSIDE = {
                                                         "(CTRL_LOOP_QUEUED_MS), and its controls plant it in "
                                                         "memory; it compiles nothing",
     "tb/verilator/ctrl_service_budget/egress_bound.py": "T_egress at each rate from the hardware's constants "
-                                                        "(#1121): it reads ctrl_loop.h's CTRL_LOOP_T_EGRESS_*_MS, "
+                                                        "(#1121): it reads ctrl_loop.h's CTRL_LOOP_T_EGRESS_* "
+                                                        "figures and the mailbox's and the engines' headers, "
                                                         "and its controls plant them and the datapath in memory; "
                                                         "it compiles nothing",
     "tb/verilator/ctrl_service_budget/flip_grade.py": "the flip check, the rows rows_tiers.py solves, and its "
