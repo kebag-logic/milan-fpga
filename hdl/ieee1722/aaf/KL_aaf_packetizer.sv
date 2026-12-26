@@ -91,172 +91,97 @@
 `default_nettype none
 
 module KL_aaf_packetizer #(
-  parameter int unsigned N_TALKERS_P = 1,  //! talker stream contexts
-  //! THE WIRE CHANNEL CONSTANT (roadmap item 00). channels_per_frame this
-  //! framer puts in every talker's AAF PDU out of reset - the 7.3.3 field
-  //! AND the 24*C payload, i.e. what a listener actually receives. It is a
-  //! PARAMETER and not a literal so that the number the entity ADVERTISES
-  //! can be compared against it at build time; before this existed the
-  //! framer's stereo truth lived only in the `4'd2` below and the 8x8
-  //! talkers could advertise 8ch with every gate green (measured: 100 % of
-  //! 296,294 frames returned UNSUPPORTED_FORMAT by a Milan-validated
-  //! listener). Even 2..8, clamped like any TCTX write. Default 2 = the
-  //! byte-identical shipping shape.
+  parameter int unsigned N_TALKERS_P = 1,  //! number of talkers
+  //! channels per frame of every talker after reset; even, 2 to 8. It is a parameter so that the build
+  //! can hold it against the format that the entity advertises
   parameter int unsigned WIRE_CHANS_P = 2,
-  // THE STAMP'S LEAD (#773; Milan v1.2 5.3.7.6, IEEE 1722-2016 4.3.3).
-  // Off: avtp_timestamp = ptp_ns_i at the first pair + the offset, as before.
-  // On: ptp_ns_i is the media-interface instant of the PDU's first frame
-  // (milan_datapath's domain media event), long before the PDU can leave,
-  // so the stamp adds Milan's two terms first, each whole periods of
-  // FS_HZ_P (4.3.5): the Ingress Time Reference Plane crossing estimated as
-  // the end of the PDU's sample span, SAMPLES_PER_FRAME_C periods, and the
-  // fixed delay for that estimate's uncertainty, the fewest periods
-  // covering the worst hand-over after it (LATE_NS_C). The offset as set
-  // follows (5.4.2.9). A fixed delay past 125 us is refused at elaboration.
-  parameter bit          LEAD_P   = 1'b0,        //! the stamp's lead on (#773)
-  parameter int unsigned FS_HZ_P  = 48_000,      //! the media clock (Ps)
-  parameter int unsigned CLK_HZ_P = 50_000_000,  //! clk_i, for PIPE_CYC_C
-  //! the integration's term, ns: the end of the PDU's sample span at the
-  //! media interface to its last pair here, worst (negative when that pair
-  //! closes inside the span, as an inner TDM32 pair does)
+  //! 1: ptp_ns_i is the time at which the frame's first sample passed the media interface, and the
+  //! timestamp adds the lead of Milan v1.2 5.3.7.6 (#773). 0: ptp_ns_i is the time now, without a lead
+  parameter bit          LEAD_P   = 1'b0,
+  parameter int unsigned FS_HZ_P  = 48_000,      //! sample rate in Hz, for the lead
+  parameter int unsigned CLK_HZ_P = 50_000_000,  //! clk_i in Hz, for the lead
+  //! ns from the end of a PDU's samples at the media interface to its last pair here, at worst.
+  //! Negative when that pair comes before the end, as an inner pair of TDM32 does
   parameter int          IN_LATE_NS_P  = 0,
-  //! THE STREAM_ID SOURCE (protocol processor #202). 1: stream_id_i is the
-  //! protocol processor's current Stream ID per talker, its src_stream_id_o,
-  //! and is stamped as is on every talker, t0 included. The processor owns
-  //! the ID: it declares it, answers PROBE_TX and GET_STREAM_INFO with it
-  //! and moves it after a MAAP conflict, so no TCTX uid may name another
-  //! one, or a listener bound through PROBE_TX would register for an ID no
-  //! frame carries. 0, the default: the historical {station_mac, uid}
-  //! derivation below, with a non-zero TCTX uid naming the uid for t>0 (the
-  //! standalone framer benches, which have no processor).
+  //! 1: the stream_id is stream_id_i, the one the protocol processor declares; it changes after a MAAP
+  //! conflict (#202 of the processor). 0, for benches without a processor: {station_mac_i, unique_id}
   parameter bit          SID_PP_P      = 1'b0
 )(
-  input  wire         clk_i,             //! datapath clock
-  input  wire         rst_n,             //! active-low synchronous reset
+  input  wire         clk_i,             //! the only clock
+  input  wire         rst_n,             //! synchronous reset, active low; the RAMs have none
 
-  //! --- pair stream from the capture front-end (one crossing, all slots) -
-  input  wire         pair_valid_i,      //! one-cycle pulse per L/R pair
-  input  wire [4:0]   pair_slot_i,       //! pair slot 0..31 (talker t owns
-                                         //! chans/2 consecutive slots; 32-slot
-                                         //! space = 8 talkers x 4 pairs max -
-                                         //! see header. Physical capture drives
-                                         //! only 0..15; the chan-map mux uses
-                                         //! the full width)
+  //! --- the pairs of samples ------------------------------------------------
+  input  wire         pair_valid_i,      //! one-cycle pulse per pair
+  input  wire [4:0]   pair_slot_i,       //! its pair slot, which names the talker and the channels
   input  wire [23:0]  pair_l_i,
   input  wire [23:0]  pair_r_i,
 
-  //! --- per-talker admission gates (t0 = legacy aaf_gate) ----------------
+  //! --- per talker: it may send ----------------------------------------------
   input  wire [N_TALKERS_P-1:0] stream_en_i,
 
-  //! --- talker-0 legacy config aliases (no-regression axiom) -------------
-  input  wire [47:0]  dest_mac_i,        //! t0 stream DMAC
-  input  wire [47:0]  station_mac_i,     //! src MAC (all streams)
-  input  wire [11:0]  vlan_vid_i,        //! t0 SR class VID
-  //! C-TAG PCP for every talker (SR class A default 3; the datapath muxes
-  //! the OPERATIONAL Domain priority here when Milan 4.2.7.2.1 adoption is
-  //! in force, so tag and reservation agree)
-  input  wire [2:0]   vlan_pcp_i,
-  //! Domain-adopt override (Milan 4.2.7.2.1): while set, EVERY talker tags
-  //! with vlan_vid_i - the per-talker TCTX vid override is bypassed, because
-  //! the lwSRP rows all declare the adopted VID and a frame tagged anything
-  //! else would ride a VLAN its reservation does not cover. Tie 0 for the
-  //! historical per-talker law.
+  //! --- addresses and VLAN ----------------------------------------------------
+  input  wire [47:0]  dest_mac_i,        //! destination of talker 0; talker t has this plus t
+  input  wire [47:0]  station_mac_i,     //! source address of all talkers
+  input  wire [11:0]  vlan_vid_i,        //! VLAN of all talkers whose record names none
+  input  wire [2:0]   vlan_pcp_i,        //! priority of all talkers, in the VLAN tag
+  //! 1: every talker uses vlan_vid_i, whatever its record says. Set when the network's Domain is
+  //! adopted (Milan v1.2 4.2.7.2.1): the reservations are made for that VLAN
   input  wire         dom_ovr_i,
-  //! per-talker stream_id to stamp, flat [64*t +: 64], read only with
-  //! SID_PP_P = 1: the protocol processor's src_stream_id_o, which moves
-  //! after a MAAP conflict (processor #202)
+  //! per talker: its stream_id, with SID_PP_P = 1
   input  wire [N_TALKERS_P*64-1:0] stream_id_i = '0,
-  //! per-talker presentation offsets: entry t = the max transit time talker
-  //! t adds to ptp_ns at first-sample capture (AECP's per-STREAM_OUTPUT
-  //! file, SET/GET_MAX_TRANSIT_TIME / SET_STREAM_INFO ACC_LAT). Replicate
-  //! one value across the vector and the wire is byte-identical to the
-  //! historical single-offset shape.
+  //! per talker: ns from the first sample to its presentation, the talker's max transit time
   input  wire [N_TALKERS_P*32-1:0] transit_ns_i,
-  //! the stamp's time base, ns: the live PHC, or with LEAD_P the instant of
-  //! the frame the first pair belongs to
+  //! gPTP time in ns; LEAD_P says of which moment
   input  wire [63:0]  ptp_ns_i,
-  //! AVTP "tu" (timestamp uncertain) bit, IEEE 1722-2016 4.4.4.7 / Milan
-  //! v1.2 4.3.5.2. 1 = our presentation times may not correspond to gPTP
-  //! time. Latched per epoch alongside the sequence number so it cannot
-  //! change part-way through a frame. Engine-wide: one PHC, so the verdict
-  //! is the same for every talker context. Drive 0 and the wire bytes are
-  //! byte-identical to the pre-2026-07-27 shape.
+  //! tu: the time may not be gPTP time (IEEE 1722-2016 4.4.4.7, Milan v1.2 4.3.5.2). Taken when the
+  //! frame starts and kept to its end
   input  wire         ts_uncertain_i,
-  //! AVTP "mr" (media clock restart) level per talker, IEEE 1722-2016
-  //! 4.4.4.3: the Talker toggles it when the SOURCE of the media clock
-  //! changes, and it "stays at its new value until a new media clock restart
-  //! is needed" - so this is a LEVEL, not a pulse, and the >= 8-AVTPDU hold
-  //! the clause requires is enforced by its producer
-  //! (KL_media_clock_restart), which is what owns the per-stream PDU count.
-  //! Latched per epoch beside tu so it cannot change part-way through a
-  //! frame. Drive 0 and the wire bytes are byte-identical to the
-  //! pre-2026-07-30 shape.
+  //! per talker, mr: a level that toggles at a media clock restart (IEEE 1722-2016 4.4.4.3). Its
+  //! source, KL_media_clock_restart, holds each level for 8 PDUs. Taken when the frame starts
   input  wire [N_TALKERS_P-1:0] mr_i,
 
-  //! --- TCTX window port (P11 CSR window / TB; engine-arbitrated) --------
-  input  wire         tctx_wr_en_i,      //! write request (poll wr_rdy)
-  input  wire [6:0]   tctx_wr_addr_i,    //! {t[2:0], word[3:0]}
+  //! --- software's window on the RAM -------------------------------------------
+  input  wire         tctx_wr_en_i,      //! write request; hold it until tctx_wr_rdy_o
+  input  wire [6:0]   tctx_wr_addr_i,    //! {talker[2:0], word[3:0]}
   input  wire [31:0]  tctx_wr_data_i,
-  output logic        tctx_wr_rdy_o,     //! write accepted this cycle
-  input  wire         tctx_rd_en_i,      //! read request (hold until valid)
+  output logic        tctx_wr_rdy_o,     //! the write is taken in this cycle
+  input  wire         tctx_rd_en_i,      //! read request; hold it and the address until tctx_rd_valid_o
   input  wire [6:0]   tctx_rd_addr_i,
   output logic [31:0] tctx_rd_data_o,
   output logic        tctx_rd_valid_o,
 
-  //! --- AAF frames out (64b AXIS little lane, into the TX merge) ---------
+  //! --- the frames --------------------------------------------------------------
   output logic [63:0] m_axis_tdata,
   output logic [7:0]  m_axis_tkeep,
   output logic        m_axis_tvalid,
   output logic        m_axis_tlast,
   input  wire         m_axis_tready,
 
-  //! --- status ------------------------------------------------------------
-  output logic [31:0] frames_sent_o,     //! t0 frames (legacy CSR alias)
-  //! per-PDU completion strobe + its talker: the event feed for the Milan
-  //! Table 5.4 diagnostic counters (KL_talker_diag_ctx). FRAMES_TX counts each
-  //! transmitted PDU (#726) and the tu-qualified TIMESTAMP_UNCERTAIN is a
-  //! per-OBSERVATION-INTERVAL count over TRANSMITTED PDUs, so they need the
-  //! emission event, not a total
-  output logic        frame_p_o,         //! one-cycle pulse per emitted PDU
-  output logic [3:0]  frame_idx_o,       //! that PDU's talker index
-  //! the tu bit from the same completed PDU. This is the latched etu_r
-  //! value, not the live PHC verdict, so a validity transition after launch
-  //! cannot change which observation interval TIMESTAMP_UNCERTAIN records.
-  output logic        frame_tu_o,
-  //! the mr bit that PDU actually carried. Milan v1.2 Table 5.4 counts
-  //! intervals "during which the mr bit has been toggled in any of the
-  //! TRANSMITTED Stream Data AVTPDUs", so the counter is fed the wire's own
-  //! bit rather than an event strobe it could be tied off from.
-  output logic        frame_mr_o
+  //! --- for the counters of Milan v1.2 Table 5.4, in KL_talker_diag_ctx --------
+  output logic [31:0] frames_sent_o,     //! frames sent by talker 0
+  output logic        frame_p_o,         //! one-cycle pulse per frame sent
+  output logic [3:0]  frame_idx_o,       //! its talker
+  output logic        frame_tu_o,        //! the tu bit that it carried
+  output logic        frame_mr_o         //! the mr bit that it carried
 );
 
   localparam int unsigned SAMPLES_PER_FRAME_C = 6;
-  localparam int unsigned MAX_CHANS_C = 8;             //! even 2..8 supported
+  localparam int unsigned MAX_CHANS_C = 8;
   localparam int unsigned MAX_PAIRS_C = MAX_CHANS_C/2;
-  //! The wire constant, checked instead of clamped. A TCTX *write* clamps
-  //! (a runtime poke must never wedge the framer), but an ELABORATION value
-  //! is a build decision and silently rounding one is how a declaration
-  //! stops matching the wire in the first place - so a bad one fails the
-  //! build. Even 2..MAX_CHANS_C only.
+  //! refused, not rounded: a rounded number would no longer be the one that is advertised
   if (WIRE_CHANS_P < 2 || WIRE_CHANS_P > MAX_CHANS_C ||
       (WIRE_CHANS_P % 2) != 0)
     $error("KL_aaf_packetizer: WIRE_CHANS_P=%0d is not an even 2..%0d. This is the channels_per_frame the framer emits (IEEE 1722-2016 7.3.3); the pair stream is 2-channel-granular so odd widths cannot be produced.",
            WIRE_CHANS_P, MAX_CHANS_C);
   localparam logic [3:0] WIRE_CHANS_C = 4'(WIRE_CHANS_P);
-  //! frame sizing at the C = MAX ceiling (fb/beat mux); the live frame ends
-  //! at ebeats_w = np_w + 6 beats (42 + 8*np bytes, np = 3*C pairs)
-  localparam int unsigned FRAME_BYTES_C = 14 + 4 + 24 + 24*MAX_CHANS_C; //! 234
-  localparam int unsigned NUM_BEATS_C   = (FRAME_BYTES_C + 7) / 8;     //! 30
-  //! 42 + 24*C == 2 (mod 8) for every C: the last beat always keeps 2 bytes
+  //! the longest frame; the one being sent ends after ebeats_w beats
+  localparam int unsigned FRAME_BYTES_C = 14 + 4 + 24 + 24*MAX_CHANS_C;
+  localparam int unsigned NUM_BEATS_C   = (FRAME_BYTES_C + 7) / 8;
+  //! 42 + 24*C leaves 2 octets in the last beat for every C
   localparam int unsigned LAST_KEEP_C   = 2;
-  //! THE STAMP'S LEAD (LEAD_P). This engine's own term, PIPE_CYC_C: from a
-  //! PDU's last pair to its last beat, at the 8-channel ceiling (np pairs,
-  //! NUM_BEATS_C beats), 4 + np + NUM_BEATS_C - 1 cycles: the pend flop,
-  //! E_IDLE_S's grant, E_DRD_S's two context reads and np pair fetches,
-  //! then the beats; E_CRD_S's three CFG reads add 3 for a talker > 0. The
-  //! hand-over is the beat accepted with the MAC ready and no other frame
-  //! ahead; the whole periods' spare is what absorbs a frame ahead.
-  //! capture_coherence measures it to the cycle at 1x1 (57 cycles).
+  //! The lead (LEAD_P). PIPE_CYC_C is the time from a frame's last pair to its last beat, with 8 channels
+  //! and a MAC that is ready: 4 cycles to start, one for each pair, the beats, and 3 more for the
+  //! record of a talker other than 0. capture_coherence measures it.
   localparam int unsigned PIPE_CYC_C = 4 + ((N_TALKERS_P > 1) ? 3 : 0)
                                      + SAMPLES_PER_FRAME_C * MAX_PAIRS_C + NUM_BEATS_C - 1;
   localparam longint LATE_NS_C = longint'(IN_LATE_NS_P)
@@ -264,8 +189,7 @@ module KL_aaf_packetizer #(
                                  / 64'(CLK_HZ_P);
   localparam longint DELAY_PER_C = (!LEAD_P || LATE_NS_C <= 0) ? 64'd0
       : (LATE_NS_C * 64'(FS_HZ_P) + 64'd999_999_999) / 64'd1_000_000_000;
-  //! estimate + fixed delay, ns, rounded up once: 166,667 ns for 8 periods
-  //! at 48 kHz, 0.33 ns above them
+  //! the samples' own time plus the fixed delay, both whole sample periods, in ns, rounded up
   localparam longint unsigned LEAD_NS_C = !LEAD_P ? 64'd0
       : ((64'(SAMPLES_PER_FRAME_C) + 64'(DELAY_PER_C)) * 64'd1_000_000_000
          + 64'(FS_HZ_P) - 64'd1) / 64'(FS_HZ_P);
@@ -281,11 +205,11 @@ module KL_aaf_packetizer #(
 
   localparam int unsigned TIDXW_C = (N_TALKERS_P <= 1) ? 1
                                                        : $clog2(N_TALKERS_P);
-  localparam int unsigned TAW_C   = TIDXW_C + 4;      //! TCTX {t, word}
-  //! staging {t, bank, sample[2:0], chpair[1:0]}
+  localparam int unsigned TAW_C   = TIDXW_C + 4;      //! {talker, word}
+  //! {talker, bank, sample[2:0], pair of the frame[1:0]}
   localparam int unsigned SAW_C   = TIDXW_C + 1 + 3 + 2;
 
-  //! TCTX word indices (spec §2.2)
+  //! word numbers of the record
   localparam logic [3:0] TW_CTRL_C = 4'd0, TW_DML_C = 4'd1, TW_DMH_C = 4'd2,
                          TW_SEQ_C  = 4'd3, TW_TS_C  = 4'd4, TW_FRM_C = 4'd5;
 
@@ -294,7 +218,7 @@ module KL_aaf_packetizer #(
   endfunction
 
   // ======================================================================
-  //  TCTX RAM - one sync write process, ONE explicit sync read port
+  //  The records: one write port, one read port
   // ======================================================================
   logic [31:0]      tctx_r [(1 << TAW_C)];
   logic             tram_we_w;
@@ -311,7 +235,7 @@ module KL_aaf_packetizer #(
   end : tctx_read_port
 
   // ======================================================================
-  //  Sample staging RAM (double-banked, 6 pairs used of 8 per bank)
+  //  The banks of samples: one write port, one read port
   // ======================================================================
   logic [47:0]      stg_r [(1 << SAW_C)];
   logic             stg_we_w;
@@ -328,19 +252,16 @@ module KL_aaf_packetizer #(
   end : stg_read_port
 
   // ======================================================================
-  //  Per-stream capture state (scheduler flags stay in flops)
+  //  Pairs arrive
   // ======================================================================
-  logic [2:0] nsamp_r  [N_TALKERS_P];   //! samples accumulated in wr bank
-  logic       wbank_r  [N_TALKERS_P];   //! bank being filled
-  logic       pend_r   [N_TALKERS_P];   //! !wbank full, awaiting emission
-  //! After enable, wait for pair zero before collecting a sample frame.
-  //! Otherwise its last pair advances nsamp without capturing TCTX w4.
-  //! IEEE 1722-2016 7.5 requires the first sample's presentation time.
-  logic       started_r [N_TALKERS_P]; //! first pair accepted since enable
+  logic [2:0] nsamp_r  [N_TALKERS_P];   //! complete samples in the bank that fills
+  logic       wbank_r  [N_TALKERS_P];   //! the bank that fills
+  logic       pend_r   [N_TALKERS_P];   //! the other bank is full: a frame is due
+  //! An enabled talker starts with the first pair of a sample. Started with a later one, the frame
+  //! would have no presentation time of its first sample (IEEE 1722-2016 7.5)
+  logic       started_r [N_TALKERS_P];
 
-  //! channels_per_frame flop mirror of TCTX w0.chans (clamped even 2..8;
-  //! reset 2 = the byte-identical stereo default, t0 included). Snoops the
-  //! single TCTX write process so admission never reads the BRAM.
+  //! channels of each talker: a copy of w0, taken at every write, so that no pair waits for a RAM read
   function automatic [3:0] chn_clamp(input [3:0] c);
     chn_clamp = (c < 4'd2) ? 4'd2
               : (c >= 4'd8) ? 4'd8
@@ -349,8 +270,7 @@ module KL_aaf_packetizer #(
 
   logic [3:0] chans_r [N_TALKERS_P];
 
-  //! pair-slot partition: talker t owns pair slots [pbase_w[t], pbase_w[t+1])
-  //! (prefix sum of chans/2; the identity slot k = talker k when all-stereo)
+  //! the first pair slot of each talker: all channels of the talkers before it, by twos
   logic [5:0] pbase_w [N_TALKERS_P+1];
   always_comb begin : pair_base
     pbase_w[0] = '0;
@@ -358,10 +278,10 @@ module KL_aaf_packetizer #(
       pbase_w[t+1] = pbase_w[t] + 6'(chans_r[t][3:1]);
   end : pair_base
 
-  //! slot ownership decode (bases are disjoint: at most one talker matches)
+  //! the talker that owns the slot, at most one
   logic               pown_v_w;
   logic [TIDXW_C-1:0] pown_t_w;
-  logic [1:0]         pown_o_w;         //! channel-pair offset in the frame
+  logic [1:0]         pown_o_w;         //! number of the pair in the frame
   always_comb begin : slot_own
     pown_v_w = 1'b0;
     pown_t_w = '0;
@@ -375,11 +295,10 @@ module KL_aaf_packetizer #(
       end
   end : slot_own
 
-  wire [1:0] own_pairs_w = 2'(chans_r[pown_t_w][3:1] - 3'd1); //! pairs-1
-  wire       own_last_w  = (pown_o_w == own_pairs_w);   //! last pair of sample
-  //! accept a pair: stream enabled, slot owned, and not overrunning a
-  //! still-pending frame (the old MVP frame_pend drop, per bank; blocking
-  //! only the bank-completing pair keeps channel alignment slot-structural)
+  wire [1:0] own_pairs_w = 2'(chans_r[pown_t_w][3:1] - 3'd1); //! number of the last pair
+  wire       own_last_w  = (pown_o_w == own_pairs_w);
+  //! Is the pair taken? When both banks are full, only the pair that would complete the second is
+  //! refused: the bank stays open, and the channels stay in place
   wire pair_ok_w = pair_valid_i && pown_v_w && stream_en_i[pown_t_w] &&
                    (started_r[pown_t_w] || pown_o_w == '0) &&
                    !(pend_r[pown_t_w] && own_last_w &&
@@ -390,50 +309,43 @@ module KL_aaf_packetizer #(
                         nsamp_r[pown_t_w], pown_o_w};
   assign stg_wdata_w = {pair_l_i, pair_r_i};
 
-  //! first-pair timestamp capture -> TCTX w4 (pending reg absorbs write-
-  //! port contention; value latched AT the capture cycle, like the flat
-  //! talker's ts_r)
+  //! the presentation time waits here until the RAM's write port is free
   logic        tsw_pend_r;
   logic [TIDXW_C-1:0] tsw_t_r;
   logic [31:0] tsw_val_r;
 
   // ======================================================================
-  //  Emission engine
+  //  A frame is sent
   // ======================================================================
   typedef enum logic [2:0] {
-    E_IDLE_S,      //! round-robin pend scan
-    E_CRD_S,       //! t>0: CFG reads (w0/w1/w2)
-    E_DRD_S,       //! DYN + staging reads (w3, w4, 6 pairs)
-    E_SEND_S,      //! 12-beat serializer
-    E_WBR_S,       //! writeback: w3=seq+1 write + w5 read issue
-    E_WBW_S        //! writeback: w5 = q + 1
+    E_IDLE_S,      //! picks the next talker with a frame due
+    E_CRD_S,       //! talker > 0: reads w0, w1, w2
+    E_DRD_S,       //! reads w3, w4 and the samples
+    E_SEND_S,      //! the beats go out
+    E_WBR_S,       //! writes w3 plus one, reads w5
+    E_WBW_S        //! writes w5 plus one
   } estate_t;
 
   estate_t           est_r;
-  logic [TIDXW_C-1:0] et_r;             //! stream being emitted
-  logic               ebank_r;          //! bank being drained
-  logic [3:0]        fph_r;             //! fetch phase (saturates at 2)
+  logic [TIDXW_C-1:0] et_r;             //! the talker
+  logic               ebank_r;          //! the bank that is sent
+  logic [3:0]        fph_r;             //! step within E_CRD_S and E_DRD_S; stays at 2
   logic [4:0]        beat_r;
-  logic [TIDXW_C-1:0] rr_r;             //! round-robin pointer
+  logic [TIDXW_C-1:0] rr_r;             //! the talker served last
 
-  //! staging fetch walk (E_DRD_S): issues one pair read per cycle in
-  //! payload order ({sample, chpair}, chpair fastest); captures lag one
-  logic [4:0]        eiss_r;            //! pair reads issued
-  logic [4:0]        ecap_r;            //! pairs captured into buf
-  logic [2:0]        esmp_r;            //! issue sample index
-  logic [1:0]        eo_r;              //! issue channel-pair index
+  //! the walk over the samples, one pair a cycle in the order of the frame; a pair arrives one cycle
+  //! after its read
+  logic [4:0]        eiss_r;            //! pairs read
+  logic [4:0]        ecap_r;            //! pairs arrived
+  logic [2:0]        esmp_r;            //! sample of the next read
+  logic [1:0]        eo_r;              //! its pair
 
-  //! fetched context
+  //! what the frame carries
   logic [7:0]  eseq_r;
   logic [31:0] ets_r;
-  //! tu latched at the epoch grant - the LAST verdict before this frame
-  //! leaves. Sampling here rather than at sample-capture is deliberate: a
-  //! discontinuity between capture and transmit invalidates the timestamp
-  //! already computed, and the holdover (0.25 s) dwarfs the 125 us frame
-  //! period, so no arming edge can slip between the two points.
+  //! tu, taken when the frame starts and not at its first sample: a step of the gPTP time between the two
+  //! already spoils the timestamp
   logic        etu_r;
-  //! mr latched at the epoch grant, same reason as tu: the bit a listener
-  //! sees must be one consistent verdict for the whole frame
   logic        emr_r;
   logic [47:0] edmac_r;
   logic [15:0] euid_r;
@@ -441,13 +353,12 @@ module KL_aaf_packetizer #(
   logic [23:0] buf_l_r [SAMPLES_PER_FRAME_C*MAX_PAIRS_C];
   logic [23:0] buf_r_r [SAMPLES_PER_FRAME_C*MAX_PAIRS_C];
 
-  //! per-frame shape from the chans mirror (clamped even 2..8)
   wire [3:0] echn_w   = chans_r[et_r];
   wire [2:0] epairs_w = echn_w[3:1];
-  wire [4:0] np_w     = 5'(SAMPLES_PER_FRAME_C * 32'(epairs_w)); //! payload pairs
-  wire [4:0] ebeats_w = np_w + 5'd6;    //! (42 + 8*np + 7) / 8
+  wire [4:0] np_w     = 5'(SAMPLES_PER_FRAME_C * 32'(epairs_w)); //! pairs in the frame
+  wire [4:0] ebeats_w = np_w + 5'd6;    //! its beats: (42 + 8*np + 7) / 8
 
-  //! round-robin grant (lowest distance from rr_r)
+  //! the next talker after the last one served
   logic               grant_v_w;
   logic [TIDXW_C-1:0] grant_t_w;
   always_comb begin : rr_pick
@@ -464,57 +375,31 @@ module KL_aaf_packetizer #(
   end : rr_pick
 
   // ----------------------------------------------------------------------
-  //  Frame byte assembly (combinational over fetched/aliased fields)
+  //  The frame, octet by octet
   // ----------------------------------------------------------------------
-  //! WIRE IDENTITY FOR t>0 IS DERIVED, NOT WAITED FOR (2026-07-30).
-  //!
-  //! THE DEFECT. edmac_r/evid_r/euid_r come from TCTX w0/w1/w2, which ONLY
-  //! the 0x800 CSR window writes - and no board software drives that window
-  //! (the same discovery that killed the per-context enable bit). A talker
-  //! above 0 therefore framed with dmac 00:00:00:00:00:00, VID 0 (the
-  //! unshaped-flood trap) and stream_id {station_mac, uid 0} - COLLIDING
-  //! with t0's - while the lwSRP row for that same talker declared
-  //! {station_mac, uid t} and the ACMP answer promised dmac base+t. Three
-  //! sources of truth for one stream, two of them fabric-derived since
-  //! 0x001E and this one left behind, so a listener that bound talker t
-  //! registered a Listener Ready for a stream_id nothing ever emitted.
-  //!
-  //! THE RULE, identical to the SRP row's (milan_datapath srp_fab_sid_w /
-  //! srp_fab_dmac_w) and the ACMP answer's (acmp_src_dmac_w): dmac =
-  //! MAAP-block base + t, vid = the engine VID, unique_id = t. dest_mac_i is
-  //! already that base and vlan_vid_i already that VID, so the derivation
-  //! needs no new port and cannot drift from what the other two publish.
-  //!
-  //! SOFTWARE STILL WINS IF IT NAMES ONE - the CRFT_SID precedent (a
-  //! non-zero staged value beats the auto value) per field. The zero
-  //! sentinels are unambiguous for t>0: an all-zero DMAC is never a valid
-  //! destination, uid 0 belongs to t0 alone, and VID 0 is the priority-tag
-  //! value this engine must never emit on (VID lives in AAF_CTRL[27:16]).
+  //! Destination, VLAN and unique_id of talker t > 0 are dest_mac_i + t, vlan_vid_i and t, as the
+  //! reservation and ACMP also give them. A word that software has written goes before; zero means "not
+  //! written", for none of the three can be zero for such a talker.
   wire [47:0] eff_dmac_w = (et_r == '0) ? dest_mac_i
                          : (|edmac_r ? edmac_r : dest_mac_i + 48'(et_r));
-  //! dom_ovr_i (Milan 4.2.7.2.1 adoption) outranks the per-talker TCTX vid:
-  //! the adopted network has ONE SR VID and every row's reservation
-  //! declares it, so every frame must carry it too
   wire [11:0] eff_vid_w  = dom_ovr_i     ? vlan_vid_i
                          : (et_r == '0)  ? vlan_vid_i
                          : (|evid_r  ? evid_r  : vlan_vid_i);
   wire [15:0] eff_uid_w  = (et_r == '0) ? 16'd0
                          : (|euid_r  ? euid_r  : 16'(et_r));
-  //! the processor's ID outranks every TCTX field when it owns the ID
-  //! (SID_PP_P): a TCTX uid is read only by the standalone derivation
   wire [63:0] stream_id_w = SID_PP_P ? stream_id_i[64*32'(et_r) +: 64]
                                      : {station_mac_i, eff_uid_w};
 
   logic [7:0] fb [0:NUM_BEATS_C*8-1];
   always_comb begin : frame_bytes
     for (int k = 0; k < NUM_BEATS_C*8; k++) fb[k] = 8'h00;
-    // Ethernet + 802.1Q (PCP from vlan_pcp_i - SR class A default 3 - DEI 0)
+    // Ethernet and VLAN tag
     {fb[0],fb[1],fb[2],fb[3],fb[4],fb[5]} = eff_dmac_w;
     {fb[6],fb[7],fb[8],fb[9],fb[10],fb[11]} = station_mac_i;
     fb[12]=8'h81; fb[13]=8'h00;
     fb[14]={vlan_pcp_i, 1'b0, eff_vid_w[11:8]}; fb[15]=eff_vid_w[7:0];
     fb[16]=8'h22; fb[17]=8'hF0;
-    // AAF-PCM AVTPDU (IEEE 1722-2016 clause 7)
+    // AVTPDU (IEEE 1722-2016 clause 7)
     fb[18]=8'h02;                       // subtype AAF
     // sv=1, version=0, mr (4.4.4.3), reserved[1:0], tv=1
     fb[19]={1'b1, 3'b000, emr_r, 2'b00, 1'b1};
@@ -523,18 +408,15 @@ module KL_aaf_packetizer #(
     {fb[22],fb[23],fb[24],fb[25],fb[26],fb[27],fb[28],fb[29]} = stream_id_w;
     {fb[30],fb[31],fb[32],fb[33]} = ets_r;                 // avtp_timestamp
     fb[34]=8'h02;                       // format = INT_32BIT
-    // fsd1 (1722-2016 Fig 26): nsr[3:0]=5 (48 kHz, Table 11), rsv[1:0],
-    // channels_per_frame[9:0] (7.3.3) split over bytes 35/36
+    // nsr = 5: 48 kHz (Table 11); channels_per_frame has 10 bits, over octets 35 and 36 (7.3.3)
     fb[35]={4'h5, 2'b00, 2'b00};        // cpf[9:8] = 0 (C <= 8)
     fb[36]={4'h0, echn_w};              // cpf[7:0] = C (2 = legacy shape)
     fb[37]=8'h20;                       // bit_depth = 32 (7.3.4)
-    // stream_data_length (4.4.4.10) = payload octets = 6*C*4 = 8*np
+    // stream_data_length (4.4.4.10): 24*C octets
     fb[38]=8'h00; fb[39]={np_w, 3'b000};
     fb[40]=8'h00;                       // sp=0 (normal), evt=0
     fb[41]=8'h00;                       // reserved
-    // payload (7.3.5): 6 samples x C channels chronologically interleaved,
-    // INT32 left-justified (sample << 8), network byte order. buf holds the
-    // np pairs in payload order, so pair j always sits at bytes 42 + 8j.
+    // the samples (7.3.5): 24 bits, in the upper octets of 32; pair j at octets 42 + 8j
     for (int j = 0; j < int'(SAMPLES_PER_FRAME_C*MAX_PAIRS_C); j++)
       if (32'(j) < 32'(np_w)) begin
         fb[42+j*8+0]=buf_l_r[j][23:16]; fb[42+j*8+1]=buf_l_r[j][15:8];
@@ -555,11 +437,11 @@ module KL_aaf_packetizer #(
                          ? 8'((1 << LAST_KEEP_C) - 1) : 8'hFF;
 
   // ----------------------------------------------------------------------
-  //  TCTX write mux: ts capture (pend) > engine writeback > window port
+  //  The records' write port: a presentation time, then the engine, then software
   // ----------------------------------------------------------------------
   wire wb_seq_w = (est_r == E_WBR_S);
   wire wb_frm_w = (est_r == E_WBW_S);
-  //! writeback stalls while a ts capture drains (single write process)
+  //! the engine waits a cycle for a presentation time
   wire wb_stall_w = tsw_pend_r;
 
   always_comb begin : tctx_wmux
@@ -590,14 +472,12 @@ module KL_aaf_packetizer #(
     end
   end : tctx_wmux
 
-  //! window reads share the TCTX read port when the engine has no fetch
-  //! in flight (idle-without-grant / mid-serialize slots)
+  //! software reads when the engine does not: nothing is due, or the beats go out
   wire ext_trd_go_w = tctx_rd_en_i &&
                       ((est_r == E_IDLE_S && !grant_v_w) ||
                        (est_r == E_SEND_S));
 
-  //! TCTX read-address mux. The grant cycle already issues the first fetch
-  //! read (CTRL for t>0, SEQ for the t0 alias path).
+  //! the first read is already issued in the cycle of the pick
   always_comb begin : tctx_rmux
     tram_raddr_w = taddr(et_r, TW_SEQ_C);
     unique case (est_r)
@@ -607,7 +487,7 @@ module KL_aaf_packetizer #(
       E_DRD_S : tram_raddr_w = taddr(et_r, (fph_r == 4'd0) ? TW_TS_C
                                                            : TW_SEQ_C);
       E_WBR_S : tram_raddr_w = taddr(et_r, TW_FRM_C);
-      E_WBW_S : tram_raddr_w = taddr(et_r, TW_FRM_C);  //! hold across stalls
+      E_WBW_S : tram_raddr_w = taddr(et_r, TW_FRM_C);  //! held, as the write may wait
       default : tram_raddr_w = ext_trd_go_w
                   ? tctx_rd_addr_i[TAW_C-1:0]
                   : taddr(grant_t_w, (grant_t_w == '0) ? TW_SEQ_C
@@ -615,16 +495,15 @@ module KL_aaf_packetizer #(
     endcase
   end : tctx_rmux
 
-  //! staging read address (E_DRD_S issues pair reads on the {esmp, eo} walk)
   always_comb begin : stg_rmux
     stg_raddr_w = {et_r, ebank_r, esmp_r, eo_r};
     if (est_r != E_DRD_S) stg_raddr_w = {et_r, ebank_r, 3'd0, 2'd0};
   end : stg_rmux
 
   // ----------------------------------------------------------------------
-  //  Sequential: capture state + emission FSM + window read turnaround
+  //  The registers of all of it
   // ----------------------------------------------------------------------
-  logic ext_trd_q_r;                    //! window read issued last cycle
+  logic ext_trd_q_r;                    //! software's read was issued in the last cycle
 
   always_ff @(posedge clk_i) begin : pkt_engine
     if (!rst_n) begin
@@ -657,9 +536,6 @@ module KL_aaf_packetizer #(
         wbank_r[t] <= 1'b0;
         pend_r[t]  <= 1'b0;
         started_r[t] <= 1'b0;
-        //! the build constant IS the wire: reset every talker to the
-        //! channels_per_frame this fabric emits (WIRE_CHANS_P, default 2 =
-        //! the historical 4'd2 literal, byte for byte)
         chans_r[t] <= WIRE_CHANS_C;
       end
       frames_sent_o   <= '0;
@@ -673,10 +549,10 @@ module KL_aaf_packetizer #(
     end
     else begin
       tctx_rd_valid_o <= 1'b0;
-      frame_p_o       <= 1'b0;    //! one-cycle strobe (E_WBW_S re-asserts)
-      if (tsw_pend_r) tsw_pend_r <= 1'b0;   //! ts write wins the port now
+      frame_p_o       <= 1'b0;
+      if (tsw_pend_r) tsw_pend_r <= 1'b0;   //! it goes first, so it is written now
 
-      // ---- emission FSM --------------------------------------------------
+      // ---- a frame is sent ------------------------------------------------
       unique case (est_r)
         E_IDLE_S : begin
           fph_r  <= '0;
@@ -686,18 +562,17 @@ module KL_aaf_packetizer #(
           eo_r   <= '0;
           if (grant_v_w) begin
             et_r    <= grant_t_w;
-            etu_r   <= ts_uncertain_i;        //! frozen for the whole frame
-            emr_r   <= mr_i[grant_t_w];        //! ... and so is mr
-            ebank_r <= !wbank_r[grant_t_w];   //! the just-filled bank
+            etu_r   <= ts_uncertain_i;
+            emr_r   <= mr_i[grant_t_w];
+            ebank_r <= !wbank_r[grant_t_w];   //! the bank that filled last
             rr_r    <= grant_t_w;
-            //! t0 uses the legacy CFG aliases: skip the CFG reads.
-            //! (the CTRL read for t>0 was issued THIS cycle by tctx_rmux)
+            //! talker 0 has its address on ports
             est_r <= (grant_t_w == '0) ? E_DRD_S : E_CRD_S;
           end
         end
 
         E_CRD_S : begin
-          //! fph0: q=CTRL, issue DML; fph1: q=DML, issue DMH; fph2: q=DMH
+          //! each step takes the word that the step before has read: w0, w1, w2
           unique case (fph_r)
             4'd0 : evid_r <= tram_q_r[16:5];
             4'd1 : edmac_r[31:0] <= tram_q_r;
@@ -748,7 +623,7 @@ module KL_aaf_packetizer #(
         E_SEND_S : begin
           if (m_axis_tready) begin
             if (beat_r == ebeats_w - 5'd1) begin
-              pend_r[et_r] <= 1'b0;                  //! epoch drained
+              pend_r[et_r] <= 1'b0;
               est_r <= E_WBR_S;
             end
             else beat_r <= beat_r + 5'd1;
@@ -756,16 +631,12 @@ module KL_aaf_packetizer #(
         end
 
         E_WBR_S : begin
-          //! w3=seq+1 write + w5 read issue (skipped a cycle if the ts
-          //! capture holds the write port)
           if (!wb_stall_w) est_r <= E_WBW_S;
         end
 
         E_WBW_S : begin
-          //! w5 = q+1 write (tram_q_r = FRAMES read issued in E_WBR_S)
           if (!wb_stall_w) begin
             if (et_r == '0) frames_sent_o <= tram_q_r + 32'd1;
-            //! Table 5.4 event feed: this PDU is complete
             frame_p_o   <= 1'b1;
             frame_idx_o <= 4'(et_r);
             frame_tu_o  <= etu_r;
@@ -777,25 +648,21 @@ module KL_aaf_packetizer #(
         default : est_r <= E_IDLE_S;
       endcase
 
-      // ---- pair capture / bank swap (after the FSM so a same-cycle
-      //      new-epoch pend set wins over the drain clear) ----------------
+      // ---- a pair arrives. After the block above, so that a frame that falls due in the cycle in which
+      //      the last one ends stays due ------------------------------------
       if (pair_ok_w) begin
         started_r[pown_t_w] <= 1'b1;
-        //! the sample row advances on its LAST channel pair; the bank swap
-        //! on the last row's last pair (channel position is slot-addressed,
-        //! so drops can only repeat a row, never skew channels)
+        //! the last pair of a sample completes it, the last sample the bank
         if (own_last_w) begin
           if (32'(nsamp_r[pown_t_w]) == SAMPLES_PER_FRAME_C - 1) begin
             nsamp_r[pown_t_w] <= '0;
             wbank_r[pown_t_w] <= !wbank_r[pown_t_w];
-            pend_r[pown_t_w]  <= 1'b1;   //! bank swap = the epoch boundary
+            pend_r[pown_t_w]  <= 1'b1;
           end
           else nsamp_r[pown_t_w] <= nsamp_r[pown_t_w] + 3'd1;
         end
         if (nsamp_r[pown_t_w] == '0 && pown_o_w == '0) begin
-          //! first pair of the epoch: latch the presentation time with
-          //! THIS talker's own transit offset (per-context entry), after
-          //! the stamp's lead (LEAD_NS_C, a constant in the same adder)
+          //! the first pair of a bank: the frame's presentation time
           tsw_pend_r <= 1'b1;
           tsw_t_r    <= pown_t_w;
           tsw_val_r  <= ptp_ns_i[31:0]
@@ -803,10 +670,10 @@ module KL_aaf_packetizer #(
                         + 32'(LEAD_NS_C);
         end
       end
-      // ---- chans mirror: snoop the single TCTX write process -------------
+      // ---- the copy of chans ----------------------------------------------
       if (tram_we_w && (tram_waddr_w[3:0] == TW_CTRL_C))
         chans_r[TIDXW_C'(tram_waddr_w >> 4)] <= chn_clamp(tram_wdata_w[4:1]);
-      //! disabled stream: clear its accumulation (flat-talker semantics)
+      //! a disabled talker forgets what it has gathered
       for (int t = 0; t < N_TALKERS_P; t++) begin
         if (!stream_en_i[t]) begin
           started_r[t] <= 1'b0;
@@ -815,7 +682,8 @@ module KL_aaf_packetizer #(
         end
       end
 
-      // ---- window read turnaround ---------------------------------------
+      // ---- the answer to software's read ----------------------------------
+
       ext_trd_q_r <= ext_trd_go_w && !ext_trd_q_r;
       if (ext_trd_q_r) begin
         tctx_rd_data_o  <= tram_q_r;

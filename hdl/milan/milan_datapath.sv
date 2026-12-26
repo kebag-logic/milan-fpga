@@ -1566,8 +1566,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .i2s_pair_valid_i (aafcap_pv_w),
     .i2s_l_i (aafcap_l_w), .i2s_r_i (aafcap_r_w),
     //! THE SLOT-INDEXED PHYSICAL BUCKET. i2s_pair_valid_i above lands in a
-    //! SINGLE 48-bit hold (KL_chan_map_capture.sv:444 "the single stereo I2S
-    //! pair", read with the cluster's idx IGNORED), so it can only ever carry
+    //! SINGLE 48-bit hold (KL_chan_map_capture's i2s_hold_r,
+    //! read with the cluster's idx IGNORED), so it can only ever carry
     //! two channels - feed a 4-pair TDM8 master into it and all four slots
     //! collapse onto whichever pair was written last. The TDM bucket is the
     //! one sized for the job (N_TDM_P=8 -> 4 pairs, already elaborated),

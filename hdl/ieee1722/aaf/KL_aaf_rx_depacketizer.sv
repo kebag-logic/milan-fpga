@@ -4,177 +4,96 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_aaf_rx_depacketizer.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-07-17
-  Description : AAF RX payload extractor for the bound listener sink — the
-                media half of the Milan Listener fabric path.
-
-                Taps the RX AXI-Stream (never backpressures the datapath),
-                buffers every frame through a drop-capable frame FIFO, and
-                emits ONLY the AAF sample payload (bytes O+24 .. O+24+
-                data_len-1, wire byte order = S32BE interleaved PCM) as one
-                AXIS frame per PDU toward the route, render-map and loopback
-                consumers.
-
-                The accept verdicts are NOT re-derived here: the paired
-                monitor pulses pdu_enq_p when it queues a PDU (bound +
-                stream_id match), three cycles after the frame's eighth beat
-                on the tap, and later pdu_done_p with the inputs whose
-                current format the PDU matches, the ones it counts in
-                FRAMES_RX. The store takes the tap three cycles late, so even
-                a frame that ends on its eighth beat has its enqueue pulse in
-                time; a frame without one is dropped at its tlast. A
-                committed frame is read out once for each accepting input,
-                tuser that input, from its one stored copy, and not at all
-                when none accepted it, so each input receives exactly the
-                PDUs its FRAMES_RX counts (#948: one stream may be bound to
-                several inputs, IEEE 1722.1-2021 8.2).
-
-                Payload realignment: payload starts at frame byte 38
-                (untagged, rotate 2) or 42 (C-VLAN, rotate 6); the read side
-                re-parses the buffered header (VLAN flag from bytes 12..13,
-                data_len from O+20..21) and rotates through a hold register.
-                Output beats are always FULL 8-byte words: each PDU's output
-                frame is ceil(data_len/8) beats with tlast on the last, a
-                non-multiple data_len zero-padded in that beat. When the
-                payload's tail lies wholly in the hold register, the frame's
-                last stored word is popped with that final beat, so the pass
-                ends on the beat that carries tlast (#948). A frame that ends
-                short of its data_len is dropped whole at its tlast and
-                counted, never read out in part. (Milan base-format payloads
-                are 8-byte multiples: 48k 192 B, 96k 384 B, 192k 768 B.)
-
-                Presentation time (#632): the same header re-parse reads the
-                tv bit and avtp_timestamp (IEEE 1722-2016 4.4.4.9, 7.5) and
-                pulses hdr_p_o with them on the beat that completes the
-                timestamp, before the frame's payload. The payload's first
-                beat then waits until PAY_LEAD_CYC_P cycles after that pulse, so
-                a consumer can place the PDU by its timestamp before its
-                first sample arrives (KL_render_queue). PAY_LEAD_CYC_P = 0 adds
-                no wait.
-
-  Company     : Kebag Logic
-  Project     : Milan AVTP
-
-  Notes       :
-    - The write side runs three cycles behind the tap, the enqueue pulse's
-      latency after a frame's eighth beat, so every frame's queueing is known
-      by its tlast there, however short the frame; a frame whose PDU was not
-      queued is dropped at its tlast. The verdicts may come later, so the
-      read side waits for them before it reads the frame.
-    - Store overflow (downstream consumer stalled) drops WHOLE frames and counts
-      them in drops_o — the tap itself never stalls the RX datapath. A queued
-      PDU's frame short of its payload is dropped and counted the same way.
-------------------------------------------------------------------------------
-*/
-
-//! AAF RX payload extractor (listener media path): taps the RX AXI-Stream
-//! without ever backpressuring it, buffers frames through a drop-capable
-//! frame FIFO, and emits only the AAF sample payload (wire byte order =
-//! S32BE interleaved PCM) as one AXIS frame per PDU toward the fabric
-//! consumers. The monitor's enqueue pulse commits a frame and its done pulse
-//! names the inputs that accepted it (current-format match); the frame is
-//! read out once for each, tuser that input, so each receives exactly the
-//! PDUs its FRAMES_RX counts (#948). Payload realignment
-//! strips 38 (untagged) or 42 (C-VLAN) header bytes via a hold-register
-//! rotation; output beats are always full 8-byte words, ceil(data_len/8) of
-//! them per PDU with tlast on the last, zero-padded on a non-multiple tail.
+ * KL_aaf_rx_depacketizer: gives the samples of every accepted AAF PDU to the render path.
+ *
+ * It watches the receive stream and never holds it. A frame is stored whole; when the monitor has its
+ * verdicts, the payload is read out once for each Stream Input that accepted the PDU, so an input
+ * gets just the PDUs that its FRAMES_RX counts.
+ *
+ * Verdict: this module judges no PDU. KL_avtp_rx_monitor_ctx pulses pdu_enq_p_i when it has queued the
+ * PDU of a frame, and later pdu_done_p_i with the inputs that accepted it (#948).
+ *
+ * Drop: a frame whose PDU was not queued is forgotten at its last beat. A frame that finds the store
+ * full, or that ends before its payload does, is lost whole and counted in drops_o.
+ *
+ * Output: one AXI-Stream frame per PDU and input, tuser the input, samples in the order of the wire
+ * (big-endian, channels interleaved). Every beat has eight octets; the last is filled up with zeros.
+ * The payload starts at octet 38 of the frame, or 42 behind a VLAN tag, so each output beat is put
+ * together from two stored words: the end of the last one, held in hold_r, and the next.
+ *
+ * Presentation time: hdr_p_o gives the timestamp before the samples, at least PAY_LEAD_CYC_P cycles
+ * ahead, so that KL_render_queue can choose their place first (#632).
+ *
+ * Reasons, and how to change it: docs/design/LISTENER_PATH.md.
+ */
 
 `default_nettype none
 
 module KL_aaf_rx_depacketizer #(
-  parameter int N_STREAMS_P      = 1,     //! listener inputs (verdict mask width)
-  parameter int FIFO_DEPTH_BYTES = 2048,  //! frame FIFO depth (BRAM)
-  parameter int PAY_LEAD_CYC_P   = 0      //! cycles from hdr_p_o to the
-                                          //! frame's first payload beat,
-                                          //! at least (0: no wait)
+  parameter int N_STREAMS_P      = 1,     //! number of Stream Inputs
+  parameter int FIFO_DEPTH_BYTES = 2048,  //! size of the frame store in octets
+  parameter int PAY_LEAD_CYC_P   = 0      //! least number of cycles from hdr_p_o to the first
+                                          //! beat of the payload; 0: no wait
 )(
-  input  wire         clk_i,              //! Global clock
-  input  wire         rst_n,              //! Active-low synchronous reset
+  input  wire         clk_i,              //! the only clock
+  input  wire         rst_n,              //! synchronous reset, active low
 
-  //! --- monitored RX AXI-Stream (observed, never driven) ------------------
+  //! --- the receive stream, only watched ------------------------------------
   input  wire [63:0]  s_tdata_i,
   input  wire [7:0]   s_tkeep_i,
   input  wire         s_tvalid_i,
   input  wire         s_tready_i,
   input  wire         s_tlast_i,
 
-  //! --- verdicts from the monitor ------------------------------------------
-  input  wire         pdu_enq_p_i,        //! pulse: the PDU of the frame whose
-                                          //! eighth beat the tap carried three
-                                          //! cycles before was queued (bound +
-                                          //! sid match)
-  input  wire         pdu_done_p_i,       //! pulse: the oldest queued PDU's
-                                          //! verdicts are complete
-  input  wire [N_STREAMS_P-1:0] pdu_done_mask_i, //! with done: its accepting
-                                          //! inputs (format match, started)
+  //! --- verdicts from the monitor -------------------------------------------
+  input  wire         pdu_enq_p_i,        //! pulse, three cycles after a frame's eighth beat:
+                                          //! its PDU is in the monitor's queue
+  input  wire         pdu_done_p_i,       //! pulse: the oldest queued PDU has all its verdicts
+  input  wire [N_STREAMS_P-1:0] pdu_done_mask_i, //! the inputs that accepted it
 
-  //! --- PCM payload out (full 8-byte beats, wire byte order = S32BE) ------
+  //! --- the samples ----------------------------------------------------------
   output logic [63:0] m_axis_tdata,
   output logic [7:0]  m_axis_tkeep,
   output logic        m_axis_tvalid,
-  output logic        m_axis_tlast,       //! one AXIS frame per AAF PDU
+  output logic        m_axis_tlast,       //! last beat of a PDU
   // spec-fixed 4-bit stream index (upper bits structurally 0 below N=16)
   // verilator coverage_off
-  output logic [3:0]  m_axis_tuser,       //! stream index s of this PDU's
-                                          //! payload (NXN §1.2: {tuser=s}
-                                          //! rides each buffered frame)
+  output logic [3:0]  m_axis_tuser,       //! the input this PDU is for
   // verilator coverage_on
   input  wire         m_axis_tready,
 
-  //! --- the frame's presentation time (#632) -------------------------------
-  output logic        hdr_p_o,            //! one cycle: the frame's tv and
-                                          //! avtp_timestamp are on the next
-                                          //! two outputs; its payload
-                                          //! follows (m_axis_tuser valid)
-  output logic [31:0] hdr_ts_o,           //! avtp_timestamp (with hdr_p_o)
-  output logic        hdr_tv_o,           //! tv (with hdr_p_o)
+  //! --- the presentation time, before the samples (#632) ---------------------
+  output logic        hdr_p_o,            //! one cycle: the next two are valid, and
+                                          //! m_axis_tuser too
+  output logic [31:0] hdr_ts_o,           //! avtp_timestamp
+  output logic        hdr_tv_o,           //! tv: the timestamp has a meaning
 
-  //! --- observability ------------------------------------------------------
-  output logic [15:0] pdus_o,             //! payloads emitted to fabric render
-  output logic [15:0] drops_o,            //! whole frames lost: FIFO overflow,
-                                          //! or a queued PDU's frame short of
-                                          //! its payload
-  //! per-stream attribution pulses (LCTX w11 DEPKT_CNT, NXN §1.4)
-  output logic        pdu_out_p_o,        //! pulse per emitted payload PDU
+  //! --- counts ----------------------------------------------------------------
+  output logic [15:0] pdus_o,             //! payloads given out; one per input
+  output logic [15:0] drops_o,            //! frames lost: the store was full, or the frame
+                                          //! ended before its payload did
+  output logic        pdu_out_p_o,        //! pulse: a payload was given out
   // spec-fixed 4-bit stream index (upper bits structurally 0 below N=16)
   // verilator coverage_off
-  output logic [3:0]  pdu_out_idx_o,      //! its stream index
+  output logic [3:0]  pdu_out_idx_o,      //! the input it was for
   // verilator coverage_on
-  output logic        drop_p_o,           //! pulse per accepted frame the full
-                                          //! store dropped, or that ended
-                                          //! short of its payload
-  output logic [N_STREAMS_P-1:0] drop_mask_o //! its accepting inputs
+  output logic        drop_p_o,           //! pulse: a frame with an accepted PDU was lost
+  output logic [N_STREAMS_P-1:0] drop_mask_o //! the inputs that lost it
 );
 
   // ------------------------------------------------------------------ //
-  // Write side: every tapped frame enters the frame store and is kept     //
-  // only if the monitor queued its PDU (#948)                             //
+  // Which frame a verdict is for                                         //
   // ------------------------------------------------------------------ //
-  //! The tap as it comes: the verdicts' attribution counts its beats.
   wire tap_acc_w = s_tvalid_i && s_tready_i;
 
-  //! The monitor's enqueue pulse follows the parser's match, and the parser
-  //! matches on a frame's eighth beat (its 56-byte header buffer). The
-  //! parser's input register, its registered match and the monitor's
-  //! registered pulse put the pulse ENQ_LAT_C = 3 cycles after the tap
-  //! carries that beat, or nowhere (no bound entry holds the stream_id, or
-  //! the monitor's ring is full). A frame may end on that very beat: eight
-  //! beats are 57 to 64 octets, and one channel of 48 kHz Base AAF is 62
-  //! (Milan v1.2 Table 6.1, IEEE 1722-2016 7.3). So the tap's own beat count
-  //! names the pulse's frame, the one that passed its eighth beat last (the
-  //! next cannot reach its own eighth beat sooner than eight cycles on), and
-  //! the store's write side runs ENQ_LAT_C cycles behind the tap: each
-  //! frame's verdict is known when its eighth beat reaches the write side,
-  //! on or before its tlast, however short the frame (#948).
+  //! The parser matches on a frame's eighth beat, and pdu_enq_p_i follows 3 cycles after that beat. The
+  //! next frame's eighth beat is at least 8 cycles away, so the pulse is for the frame that passed its
+  //! own last. A frame may end on that beat (one channel at 48 kHz is 62 octets), so the store takes the
+  //! stream 3 cycles late: then it knows whether the PDU was queued before it takes the frame's end.
   localparam int ENQ_LAT_C = 3;
-  logic [3:0] tbc_r;                      //! the tap frame's beats, to 8
-  logic       taw_r;                      //! its PDU may still be queued
-  logic       tq_r;                       //! its PDU was queued
-  //! the tap's eighth beat, and a pulse for the frame that passed it
+  logic [3:0] tbc_r;                      //! beats of the frame on the stream, up to 8
+  logic       taw_r;                      //! its pulse may still come
+  logic       tq_r;                       //! its pulse has come
   wire        tp7_w     = tap_acc_w && (tbc_r == 4'd7);
   wire        enq_tap_w = pdu_enq_p_i && taw_r;
 
@@ -200,9 +119,8 @@ module KL_aaf_rx_depacketizer #(
     end
   end : tap_attrib
 
-  //! the tap ENQ_LAT_C cycles late, as the store's write side takes it. The
-  //! valid stages are reset; the data stages carry no reset ON PURPOSE (a
-  //! shift register): each is read only with its valid.
+  //! the stream, ENQ_LAT_C cycles late. The data has no reset, so that it can be a shift register: it
+  //! is read only with its valid bit
   logic [ENQ_LAT_C-1:0] dv_r;
   logic [ENQ_LAT_C-1:0] dl_r;
   logic [63:0]          dd_r [ENQ_LAT_C];
@@ -225,24 +143,20 @@ module KL_aaf_rx_depacketizer #(
   wire [7:0]  w_tkeep_w = dk_r[ENQ_LAT_C-1];
   wire        w_tlast_w = dl_r[ENQ_LAT_C-1];
 
-  logic [3:0] bc_r;                       //! the stored frame's beats, to 8
+  // ------------------------------------------------------------------ //
+  // Is the frame kept?                                                   //
+  // ------------------------------------------------------------------ //
+  logic [3:0] bc_r;                       //! beats of the frame at the store, up to 8
   logic       good_r;                     //! its PDU was queued
-  //! the stored frame's eighth beat, and its verdict: the pulse came by now,
-  //! in this very cycle at the latency ENQ_LAT_C
   wire        m7_w      = in_acc && (bc_r == 4'd7);
   wire        q7_w      = tq_r || enq_tap_w;
   wire        fw_good_w = good_r || (m7_w && q7_w);
 
-  //! A frame is kept only with its whole payload (#948): data_len octets
-  //! after the 24-octet AAF header, which starts at frame byte 14, or 18
-  //! behind a C-VLAN tag (IEEE 1722-2016 4.4.4.10). The VLAN flag is on
-  //! beat 1 and data_len on beat 4, so from beat 4 on wowe_r holds the
-  //! payload octets still to come; a frame whose last beat brings fewer is
-  //! dropped whole at its tlast, as the full store drops one, and the read
-  //! side only ever reads complete payloads. A frame with a queued PDU is
-  //! at least eight beats long, so its tlast is never before beat 4.
-  logic        wvlan_r;                   //! the in-flight frame is tagged
-  logic [16:0] wowe_r;                    //! its payload octets after these beats
+  //! A frame is kept only with its whole payload (#948). data_len follows the VLAN flag, in beat 4;
+  //! from there on wowe_r says how much is still to come. A frame with a queued PDU has at least eight
+  //! beats, so its end is never before beat 4.
+  logic        wvlan_r;                   //! the frame has a VLAN tag
+  logic [16:0] wowe_r;                    //! octets of payload after the beats seen so far
   wire  [3:0]  wkeep_n_w = 4'(w_tkeep_w[0]) + 4'(w_tkeep_w[1]) +
                            4'(w_tkeep_w[2]) + 4'(w_tkeep_w[3]) +
                            4'(w_tkeep_w[4]) + 4'(w_tkeep_w[5]) +
@@ -264,8 +178,7 @@ module KL_aaf_rx_depacketizer #(
         if (bc_r != 4'd8) bc_r <= bc_r + 4'd1;
         if (bc_r == 4'd1)
           wvlan_r <= (w_tdata_w[39:32] == 8'h81) && (w_tdata_w[47:40] == 8'h00);
-        //! beat 4 holds frame bytes 32..39: an untagged payload ends at
-        //! 38 + data_len, a tagged one at 42 + data_len
+        //! beat 4 has the octets 32 to 39 of the frame; the payload ends at 38 or 42 + data_len
         if (bc_r == 4'd4)
           wowe_r <= wvlan_r ? 17'(wlen_w) + 17'd2
                             : ((wlen_w > 16'd2) ? 17'(wlen_w) - 17'd2 : 17'd0);
@@ -282,32 +195,24 @@ module KL_aaf_rx_depacketizer #(
   end : write_verdict
 
   // ------------------------------------------------------------------ //
-  // The frame store: a frame FIFO whose head frame can be read again     //
+  // The frame store: a FIFO whose first frame can be read again          //
   // ------------------------------------------------------------------ //
-  //! A committed frame is read once for each input that accepted it, from
-  //! its one copy (#948): the head frame's space is freed when its last
-  //! input's pass ends, and between passes the read pointer returns to the
-  //! frame's start. A frame is dropped whole when the store fills, an
-  //! uncommitted one or one short of its payload at its tlast; the tap
-  //! itself never stalls. Words are {tlast, tdata}: the read side uses no
-  //! tkeep. The store, its read registers qa_r/qb_r and the two small queues
-  //! (rq_msk_r, idxq_r) carry no reset ON PURPOSE (RAM): a word or entry is
-  //! read only where a reset pointer or valid flag (wc_r, va_r/vb_r, rq_vp_r,
-  //! idxq_wp_r) says it was written since the reset.
+  //! After a pass the read pointer goes back to the frame's start; the last pass frees its space. A
+  //! word is {tlast, tdata}. The store, its read registers and the queues' masks have no reset, so that
+  //! they can be RAM: each is read only where a pointer or a valid bit, which have one, allows it.
   localparam int FW_C = $clog2(FIFO_DEPTH_BYTES / 8);   //! word address bits
   localparam int FD_C = 1 << FW_C;
   logic [64:0]   fmem_r [FD_C];
   logic [FW_C:0] wp_r;                    //! the next word written
-  logic [FW_C:0] wc_r;                    //! the committed frames' end
-  logic [FW_C:0] fs_r;                    //! the head frame's start
+  logic [FW_C:0] wc_r;                    //! end of the last frame that was kept
+  logic [FW_C:0] fs_r;                    //! start of the first frame
   logic [FW_C:0] rp_r;                    //! the next word read
-  logic [FW_C:0] pn_r;                    //! the head frame's words popped this pass
-  logic          drop_r;                  //! the in-flight frame is being dropped
+  logic [FW_C:0] pn_r;                    //! words taken in this pass
+  logic          drop_r;                  //! the frame that arrives is being dropped
   wire           full_w = (wp_r == {~fs_r[FW_C], fs_r[FW_C-1:0]});
   wire           wdrop_w = full_w || drop_r;
-  //! the in-flight frame's end: committed, dropped (store full) or discarded
   wire           tl_w    = in_acc && w_tlast_w;
-  //! a frame with a queued PDU that ends short of its payload (#948)
+  //! the PDU was queued and its payload is not whole
   wire           trunc_w = tl_w && fw_good_w && !wdrop_w && wshort_w;
   wire           ovf_w   = tl_w && (wdrop_w || trunc_w);
 
@@ -336,7 +241,7 @@ module KL_aaf_rx_depacketizer #(
     end
   end : store_write_ptr
 
-  //! read pipeline: the RAM's read register, then the output register
+  //! two registers behind the RAM: its own read register and the output's
   logic          ff_valid, ff_last, ff_ready;
   logic [63:0]   ff_data;
   logic [64:0]   qa_r, qb_r;
@@ -364,7 +269,6 @@ module KL_aaf_rx_depacketizer #(
       pn_r <= '0;
     end
     else if (rewind_w) begin
-      //! another input owes a pass: back to the frame's start
       va_r <= 1'b0;
       vb_r <= 1'b0;
       rp_r <= fs_r;
@@ -383,29 +287,27 @@ module KL_aaf_rx_depacketizer #(
   end : store_read_ptr
 
   // ------------------------------------------------------------------ //
-  // Verdict queue: each queued PDU, its frame's fate and its accepts     //
+  // The queue of verdicts                                                //
   // ------------------------------------------------------------------ //
-  //! One entry per enqueue pulse, in queue order, retired once both the
-  //! frame's fate and the monitor's done pulse are known. At most three
-  //! queued PDUs wait in the monitor (its ring) and one more entry can
-  //! wait for its retirement cycle, so four entries hold every case.
+  //! One entry for each pdu_enq_p_i, in that order. It is done when both are known: whether the store kept
+  //! the frame, and who accepted the PDU. The monitor has at most three PDUs without a verdict, and
+  //! one more entry can wait a cycle to leave, so four are enough.
   localparam int RQ_LOG2_C = 2;
-  logic [RQ_LOG2_C:0]       rq_ap_r, rq_vp_r, rq_rp_r;   //! alloc, done, retire
-  logic [(1 << RQ_LOG2_C)-1:0] rq_res_r;                 //! the frame's fate is known
-  logic [(1 << RQ_LOG2_C)-1:0] rq_com_r;                 //! ...committed
-  logic [(1 << RQ_LOG2_C)-1:0] rq_drp_r;                 //! ...dropped (store full)
-  logic [N_STREAMS_P-1:0]   rq_msk_r [1 << RQ_LOG2_C];   //! the accepting inputs
-  logic [RQ_LOG2_C:0]       te_r;                        //! the pulse's frame's entry
+  logic [RQ_LOG2_C:0]       rq_ap_r, rq_vp_r, rq_rp_r;   //! next to take, to get its mask, to leave
+  logic [(1 << RQ_LOG2_C)-1:0] rq_res_r;                 //! the store has decided
+  logic [(1 << RQ_LOG2_C)-1:0] rq_com_r;                 //! ...the frame was kept
+  logic [(1 << RQ_LOG2_C)-1:0] rq_drp_r;                 //! ...the frame was lost
+  logic [N_STREAMS_P-1:0]   rq_msk_r [1 << RQ_LOG2_C];   //! the inputs that accepted the PDU
+  logic [RQ_LOG2_C:0]       te_r;                        //! the entry of the last pulse
   wire [RQ_LOG2_C-1:0]      rq_a_w = rq_ap_r[RQ_LOG2_C-1:0];
   wire [RQ_LOG2_C-1:0]      rq_h_w = rq_rp_r[RQ_LOG2_C-1:0];
-  //! the stored frame ends with its PDU queued: its entry learns its fate
+  //! a frame with a queued PDU ends at the store
   wire                      fate_w = tl_w && fw_good_w;
   wire [RQ_LOG2_C-1:0]      fate_e_w = enq_tap_w ? rq_a_w : te_r[RQ_LOG2_C-1:0];
   wire                      retire_w = (rq_rp_r != rq_vp_r) && rq_res_r[rq_h_w];
 
-  //! the read side's queue: the accepting inputs of each committed frame, in
-  //! commit order; depth 64 covers the store's committed frames (a frame
-  //! with a queued PDU has at least eight beats, so the 2 KB store holds 32)
+  //! The inputs of every frame that was kept, in the order of the store. 64 entries are enough: such a
+  //! frame has at least eight beats, so 2048 octets hold 32
   localparam int IDXQ_LOG2_C = 6;
   logic [N_STREAMS_P-1:0]   idxq_r [(1 << IDXQ_LOG2_C)];
   logic [IDXQ_LOG2_C-1:0]   idxq_wp_r, idxq_rp_r;
@@ -427,10 +329,7 @@ module KL_aaf_rx_depacketizer #(
     end
     else begin
       drop_p_o <= 1'b0;
-      //! an enqueue pulse takes the next entry, the frame's that passed its
-      //! eighth beat last on the tap; its fate comes at that frame's tlast on
-      //! the write side. A pulse no frame awaits is defensive only: its PDU
-      //! is lost and its entry has its fate at once
+      //! a pulse without a frame cannot come from the monitor; its entry then leaves with nothing kept
       if (pdu_enq_p_i) begin
         rq_res_r[rq_a_w] <= !taw_r;
         rq_com_r[rq_a_w] <= 1'b0;
@@ -449,14 +348,11 @@ module KL_aaf_rx_depacketizer #(
       end
       if (retire_w) begin
         rq_rp_r <= rq_rp_r + 1'b1;
-        //! a committed frame's inputs go to the read side, none at all
-        //! included: the read side then passes over the frame
+        //! the mask may be empty: then the reader skips the frame
         if (rq_com_r[rq_h_w]) begin
           idxq_r[idxq_wp_r] <= rq_msk_r[rq_h_w];
           idxq_wp_r         <= idxq_wp_r + 1'b1;
         end
-        //! a frame lost to the full store, or short of its payload: its
-        //! accepting inputs' DEPKT drops
         if (rq_drp_r[rq_h_w] && (rq_msk_r[rq_h_w] != '0)) begin
           drop_p_o    <= 1'b1;
           drop_mask_o <= rq_msk_r[rq_h_w];
@@ -467,47 +363,41 @@ module KL_aaf_rx_depacketizer #(
   end : verdict_queue
 
   // ------------------------------------------------------------------ //
-  // Read side: re-parse the buffered header, strip 38/42 bytes via a     //
-  // hold-register rotation, emit exactly ceil(data_len/8) payload beats  //
+  // Reading a frame: header, payload, rest                               //
   // ------------------------------------------------------------------ //
   typedef enum logic [1:0] {
-    R_HDR_S,      //! beats 0..4/5: VLAN flag, data_len, prime the hold
-    R_PAY_S,      //! rotate + emit payload beats
-    R_FLUSH_S     //! swallow padding/tail beats to the frame's tlast
+    R_HDR_S,      //! up to the first octets of the payload
+    R_PAY_S,      //! gives out the payload
+    R_FLUSH_S     //! passes over the rest of the frame
   } rstate_t;
 
   rstate_t rstate_r;
 
-  logic [2:0]  rbeat_r;       //! header beat index (saturates at 7)
-  logic        vlan_r;        //! frame carries a C-VLAN tag
-  logic [15:0] remain_r;      //! payload bytes still to emit
-  logic [63:0] hold_r;        //! carried tail bytes (2 untagged / 6 tagged;
-                              //! 64-bit so the unrolled byte mux never
-                              //! part-selects out of range — Vivado 8-524)
+  logic [2:0]  rbeat_r;       //! beat of the header
+  logic        vlan_r;        //! the frame has a VLAN tag
+  logic [15:0] remain_r;      //! octets of payload still to give out
+  logic [63:0] hold_r;        //! the end of the last word, 2 octets or 6. 64 bits, or Vivado reports
+                              //! a select out of range (8-524)
 
-  //! rotation k: hold contributes bytes 0..k-1 of every output beat
+  //! so many octets of an output beat come from hold_r
   wire [2:0] k_w = vlan_r ? 3'd6 : 3'd2;
 
-  //! byte accessor into the little-lane FIFO word
+  //! octet j of a stored word
   function automatic [7:0] fbyte(input [63:0] w, input [2:0] j);
     fbyte = w[8*j +: 8];
   endfunction
 
-  //! final beat needs no FIFO word when the tail fits inside the hold
+  //! the last output beat needs no stored word: hold_r has all of it
   wire hold_only_w = (rstate_r == R_PAY_S) && (remain_r <= 16'(k_w));
-  //! the frame's last word leaves the payload's tail in the hold: it is not
-  //! popped with this beat but with the final, hold-only one, so the frame's
-  //! end, and the pass's (rewind or release), falls on the beat that carries
-  //! tlast (#948)
+  //! The frame's last word leaves the payload's end in hold_r. It is then taken not now but with that last
+  //! beat, so the pass always ends on the beat with tlast (#948)
   wire keep_w      = ff_last && (remain_r > 16'd8) &&
                      (remain_r <= 16'd8 + 16'(k_w));
-  //! the payload waits out PAY_LEAD_CYC_P cycles from the timestamp's pulse
   logic lead_ok_w;
   wire emit_w      = (rstate_r == R_PAY_S) && lead_ok_w && (hold_only_w || ff_valid);
   wire last_beat_w = (remain_r <= 16'd8);
 
-  //! assemble the output beat: hold bytes then FIFO lanes, zero-padded
-  //! past the payload tail
+  //! the output beat: hold_r first, then the stored word, then zeros
   always_comb begin : out_assemble
     for (int j = 0; j < 8; j++) begin
       logic [7:0] b;
@@ -522,11 +412,10 @@ module KL_aaf_rx_depacketizer #(
   assign m_axis_tlast  = emit_w && last_beat_w;
 
   // ------------------------------------------------------------------ //
-  // Passes (#948): the head frame is read once for each input that       //
-  // accepted it, lowest first, tuser that input                          //
+  // One pass for each input that accepted the frame, the lowest first    //
   // ------------------------------------------------------------------ //
-  logic                   pass_r;     //! the head frame's inputs are known
-  logic [N_STREAMS_P-1:0] rmask_r;    //! its inputs still owed, this pass's included
+  logic                   pass_r;     //! the frame's inputs are taken from the queue
+  logic [N_STREAMS_P-1:0] rmask_r;    //! the inputs still to serve, this one included
   logic [3:0]             rs_r;       //! this pass's input
   function automatic [3:0] lowest(input [N_STREAMS_P-1:0] v);
     lowest = '0;
@@ -534,10 +423,10 @@ module KL_aaf_rx_depacketizer #(
   endfunction
   wire [N_STREAMS_P-1:0]  sq_head_w = idxq_r[idxq_rp_r];
   wire                    sq_ne_w   = (idxq_wp_r != idxq_rp_r);
-  //! a frame's first word, when its inputs are taken from the queue
+  //! the frame's first word
   wire                    first_w   = (rstate_r == R_HDR_S) && (rbeat_r == '0) && !pass_r;
   wire [N_STREAMS_P-1:0]  rnext_w   = rmask_r & ~(N_STREAMS_P'(1) << rs_r);
-  //! the frame's last word: another pass, or the frame's space is freed
+  //! the frame's last word
   wire                    fend_w    = ff_valid && ff_ready && ff_last;
   assign rewind_w   = fend_w && (rnext_w != '0);
   assign release_w  = fend_w && (rnext_w == '0);
@@ -562,24 +451,21 @@ module KL_aaf_rx_depacketizer #(
     end
   end : pass_ctl
 
-  //! pop the FIFO word once its lanes are consumed (header beats once the
-  //! frame's inputs are known; payload beats when the emit is accepted, the
-  //! kept last word with the hold-only beat; flush beats always)
+  //! a stored word is taken: in the header when the frame's inputs are known, in the payload with its output
+  //! beat, afterwards always
   assign ff_ready = (rstate_r == R_HDR_S && (pass_r || sq_ne_w)) ||
                     (rstate_r == R_FLUSH_S) ||
                     (rstate_r == R_PAY_S && lead_ok_w && m_axis_tready &&
                      (hold_only_w ? ff_last : !keep_w));
 
   // ------------------------------------------------------------------ //
-  // The presentation time (#632): tv and avtp_timestamp from the header //
-  // the read side re-parses. Untagged, the AVTP header starts at frame   //
-  // byte 14: tv is byte 15 bit 0 (beat 1), the timestamp bytes 26..29    //
-  // (beat 3). Tagged it starts at 18: tv byte 19 (beat 2), the timestamp //
-  // bytes 30..33 (beat 3 lanes 6..7, beat 4 lanes 0..1).                 //
+  // The presentation time                                                //
   // ------------------------------------------------------------------ //
-  logic        tv_r;                  //! the frame's tv bit
-  logic [15:0] ts_hi_r;               //! a tagged frame's timestamp high half
-  //! beat 1's own VLAN test (vlan_r lands on its edge)
+  //! The AVTP header starts at octet 14 of the frame, or 18 behind a VLAN tag. tv is in its octet 1, the
+  //! timestamp in its octets 12 to 15 (IEEE 1722-2016 4.4.4), so a tag moves both by half a beat.
+  logic        tv_r;
+  logic [15:0] ts_hi_r;               //! with a tag: the timestamp's upper half, from the beat before
+  //! the VLAN flag in beat 1 itself; vlan_r has it one beat later
   wire vlan_b1_w = (fbyte(ff_data, 3'd4) == 8'h81) && (fbyte(ff_data, 3'd5) == 8'h00);
   wire hdr_beat_w = (rstate_r == R_HDR_S) && pop_w &&
                     (((rbeat_r == 3'd3) && !vlan_r) || ((rbeat_r == 3'd4) && vlan_r));
@@ -607,9 +493,7 @@ module KL_aaf_rx_depacketizer #(
       else if (hdr_beat_w)   lead_r <= LW_C'(PAY_LEAD_CYC_P - 1);
       else if (lead_r != '0) lead_r <= lead_r - 1'b1;
     end : lead_count
-    //! the pulse's own cycle counts as the first of the lead: the header
-    //! is still being read on it, so no payload beat can leave then, and
-    //! the gate reads the count alone (no path back through the pop)
+    //! no beat of the payload can leave in the cycle of hdr_p_o, so that cycle needs no gate
     assign lead_ok_w = (lead_r == '0);
   end else begin : g_no_lead
     assign lead_ok_w = 1'b1;
@@ -635,21 +519,21 @@ module KL_aaf_rx_depacketizer #(
         R_HDR_S : begin
           if (pop_w) begin
             rbeat_r <= (rbeat_r == 3'd7) ? 3'd7 : rbeat_r + 3'd1;
-            //! a frame no input accepted is passed over (#948)
+            //! no input accepted it
             if (first_w && (sq_head_w == '0)) rstate_r <= R_FLUSH_S;
             if (rbeat_r == 3'd1)
               vlan_r <= (fbyte(ff_data, 3'd4) == 8'h81) &&
                         (fbyte(ff_data, 3'd5) == 8'h00);
             if (rbeat_r == 3'd4) begin
               if (!vlan_r) begin
-                //! untagged: data_len at bytes 34..35, payload from byte 38
+                //! data_len in octets 34 and 35, payload from 38
                 remain_r <= {fbyte(ff_data, 3'd2), fbyte(ff_data, 3'd3)};
                 hold_r   <= {48'h0, fbyte(ff_data, 3'd7),
                                     fbyte(ff_data, 3'd6)};
                 rstate_r <= R_PAY_S;
               end
               else begin
-                //! tagged: data_len at bytes 38..39, payload from byte 42
+                //! data_len in octets 38 and 39, payload from 42
                 remain_r <= {fbyte(ff_data, 3'd6), fbyte(ff_data, 3'd7)};
               end
             end
@@ -660,9 +544,7 @@ module KL_aaf_rx_depacketizer #(
                            fbyte(ff_data, 3'd3), fbyte(ff_data, 3'd2)};
               rstate_r <= R_PAY_S;
             end
-            //! runt safety: a committed frame cannot end inside its header
-            //! (commit needs the parse-complete pulse at frame byte 48),
-            //! so this arm is defensive-only
+            //! cannot happen: a frame that was kept has at least eight beats
             // verilator coverage_off
             if (ff_last) begin
               rstate_r <= R_HDR_S;
@@ -674,7 +556,6 @@ module KL_aaf_rx_depacketizer #(
 
         R_PAY_S : begin
           if (emit_w && m_axis_tready) begin
-            //! carry the beat's tail lanes: hold byte j = lane j + (8-k)
             if (!hold_only_w)
               hold_r <= vlan_r
                 ? {16'h0,
@@ -688,19 +569,14 @@ module KL_aaf_rx_depacketizer #(
               pdu_out_idx_o <= rs_r;
               remain_r      <= '0;
               rbeat_r       <= '0;
-              //! the beat that completed the payload may also close the
-              //! frame (its last word popped with it, a hold-only beat's
-              //! kept word too); otherwise swallow padding/FCS-strip tail
-              //! beats
+              //! this beat may also have taken the frame's last word
               rstate_r <= (pop_w && ff_last) ? R_HDR_S : R_FLUSH_S;
             end
             else begin
               remain_r <= remain_r - 16'd8;
             end
           end
-          //! truncated frame: defensive only, the write side commits a
-          //! frame only with its whole payload (#948), so its last word is
-          //! popped with the beat that carries tlast
+          //! cannot happen: a frame is kept only with its whole payload
           // verilator coverage_off
           if (pop_w && ff_last && !(emit_w && m_axis_tready && last_beat_w)) begin
             rstate_r <= R_HDR_S;
@@ -716,6 +592,7 @@ module KL_aaf_rx_depacketizer #(
             rbeat_r  <= '0;
           end
         end
+
 
         // verilator coverage_off
         default : begin
