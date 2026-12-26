@@ -1,0 +1,4 @@
+# the correct move, but the head adds a register nobody reads, hidden from lint
+status 2
+says state: the head holds 12 bits of registers and memories, the base 8
+args --instance g_here.u_c

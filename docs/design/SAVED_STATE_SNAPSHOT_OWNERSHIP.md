@@ -1290,7 +1290,7 @@ The table includes subsequent D1, D2 and #502 reporting updates, and the
 scalar rows the D3 writer owns since processor pin `d352bbaa`.
 The device face has two initiators since #637: KL_pp_nvm_port, driven by
 KL_acmp_nvm_shadow and, since that pin, by the D3 writer through
-KL_pp_nvm_mgr_arb, and the parent's channel-map writer in milan_datapath.
+KL_pp_nvm_mgr_arb, and the parent's channel-map writer, KL_map_records.
 KL_pp_shadow arbitrates them in front of the backend, and each command stays
 with the side that issued it until its done or err. Both are under obligation
 O3. The firmware writes no record content (it copies whole containers).
@@ -1308,7 +1308,7 @@ Record ids are
 | 0x30 to 0x3F | stream format in | KL_aecp_dyn_state, selector 3 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 (E1, before that pin: two accepted format changes; the tracked and composite builds commit record 0x30 erased, and the prototype commits no slot at all, "record 0x30 in slot None") |
 | 0x40 to 0x4F | stream format out | KL_aecp_dyn_state, selector 4 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 |
 | 0x50 to 0x5F | presentation time offset | KL_aecp_dyn_state, selector 5 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 |
-| 0x60 to 0x7F | channel maps in and out | milan_datapath and KL_chan_map_capture | actual phase-5 map write enable (#502), then the map writer's per-record dirty bit on amap_unflushed_i, retired at the record's window write (#637) | the parent's map writer in milan_datapath, through KL_pp_shadow's device-face arbiter (since #637) | the whole contract, pending from the accepted write |
+| 0x60 to 0x7F | channel maps in and out | milan_datapath and KL_chan_map_capture | actual phase-5 map write enable (#502), then the map writer's per-record dirty bit on amap_unflushed_i, retired at the record's window write (#637) | the parent's map writer, KL_map_records, through KL_pp_shadow's device-face arbiter (since #637) | the whole contract, pending from the accepted write |
 | 0x80 to 0xFF | user names | KL_aecp_desc_store (SET_NAME) | accepted aecp_name_wr_o pulse (#502), sticky until reset in the parent | the D3 writer since processor pin `ead80360`, not adopted by the parent (lane 3) | reported from acceptance and never durable until reset, as the maps were before #637 (UNRESOLVED 1) |
 
 Acknowledgement identity repairs none of the NONE rows; what this contract

@@ -17,7 +17,7 @@
 > Amended by the processor's ruling on its issue 83 (2026-10-03): the channel
 > maps (stage 3) are the parent's to write, restore and roll back, and the
 > processor's roll-back resets its two stores only (section 15 item 2, amended).
-> #637 implements stage 3 in the parent (section 18.4): `milan_datapath.sv`
+> #637 implements stage 3 in the parent (section 18.4): `KL_map_records.sv`
 > writes records `0x60` and `0x70` from its own phase-5 change and restores
 > them after the D3 walk's COMPLETE terminal, through a device-face arbiter
 > `KL_pp_shadow.sv` adds beside the processor's port. The record format is
@@ -2866,7 +2866,7 @@ The 8x8 post-place obligation remains open and blocked, not waived.
 Lane 5 still owes the combined saved-set fault campaign.
 
 **Implementation (#637).** The parent writes and restores records `0x60`
-and `0x70` (`hdl/milan/milan_datapath.sv`, the `amr_*` blocks).
+and `0x70` (`hdl/milan/map/KL_map_records.sv`, instance `u_map_records`).
 
 - **Writer.** One dirty bit per dynamic port and direction is set by
   `amap_edit_live_wr_p`. A first-dirty window of 500 ms arms one burst.

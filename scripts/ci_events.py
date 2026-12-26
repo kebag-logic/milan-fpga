@@ -801,6 +801,22 @@ SV2V_INSTALL = (
     'sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" /usr/local/bin/sv2v',
     "sv2v --version",
 )
+#: The image for a host without the tools. It installs the same sv2v: another release converts the design in another
+#: way, so a local count or proof would not be CI's. These lines are the only ones of the image that may name sv2v,
+#: but for a comment or the label, and they stand together: ENV wins over ARG, and an instruction is read in small
+#: letters too, so a rule on the two pins alone lets another release in.
+DEV_IMAGE = "Containerfile.dev"
+DEV_SV2V_INSTALL = (
+    "ARG SV2V_VERSION=" + SV2V_INSTALL[1].removeprefix("ver="),
+    "ARG SV2V_SHA256=" + SV2V_INSTALL[2].removeprefix("sha256="),
+    "RUN curl -fsSL -o /tmp/sv2v.zip \\",
+    '      "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip" \\',
+    ' && echo "${SV2V_SHA256}  /tmp/sv2v.zip" | sha256sum -c --quiet \\',
+    " && unzip -q /tmp/sv2v.zip -d /tmp \\",
+    " && install -m0755 /tmp/sv2v-Linux/sv2v /usr/local/bin/sv2v \\",
+    " && rm -rf /tmp/sv2v.zip /tmp/sv2v-Linux \\",
+    ' && test "$(sv2v --version)" = "sv2v ${SV2V_VERSION}"',
+)
 #: THE GATE STEPS OF THE NON-RTL REQUIRED CONTEXTS (#295). PR #293 holds the
 #: four carrier JOBS to the no-neuter-key rule and binds each name to its
 #: id; the [R3] rounds on that PR then measured the same levers one level
@@ -836,7 +852,7 @@ CANONICAL_IMPORTED_GPTP_GATE_SCRIPT = (
 #: with the required context green ([R0] on PR #384).
 EM_DASH_GATE_CALL = 'python3 scripts/check_em_dash.py --base "$base"'
 EM_DASH_BASE_DERIVATION = 'base="$(git merge-base HEAD FETCH_HEAD || true)"'
-CANONICAL_EM_DASH_GATE_SCRIPT = (
+CANONICAL_BASE_DERIVATION = (
     'set -euo pipefail',
     'case "$EVENT_NAME" in',
     'pull_request)',
@@ -853,8 +869,16 @@ CANONICAL_EM_DASH_GATE_SCRIPT = (
     'echo "the $EVENT_NAME event names no base commit"; exit 2',
     'fi',
     'git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$base"',
-    'python3 scripts/check_em_dash.py --base "$base"',
 )
+CANONICAL_EM_DASH_GATE_SCRIPT = (*CANONICAL_BASE_DERIVATION, EM_DASH_GATE_CALL)
+#: #1166: the size ratchet judges a raised number against the same base, and
+#: is held the same way: without the base, a number raised with no reason
+#: beside it passes.
+HDL_SIZE_GATE_NAME = "HDL size ratchet"
+HDL_SIZE_GATE_CALL = 'python3 scripts/hdl_size_ratchet.py --base "$base"'
+CANONICAL_HDL_SIZE_GATE_SCRIPT = (
+    *CANONICAL_BASE_DERIVATION, HDL_SIZE_GATE_CALL,
+    'python3 scripts/hdl_size_ratchet.py --selftest --require-tools')
 WIRE_GATE_CALL = "python3 scripts/check_wire_accountability.py --self-test"
 CANONICAL_WIRE_GATE_SCRIPT = ("python3 -m pip install --quiet pyyaml",
                               WIRE_GATE_CALL)
@@ -911,7 +935,7 @@ CANONICAL_ELAB_SCOPE_SCRIPT = (
 #: PR #384; the same lesson as #292 for the local runner). An event name
 #: hard-coded to `pull_request` reads the wrong base on a push.
 EM_DASH_GATE_NAME = "Added-line em-dash gate"
-EM_DASH_STEP_ENV = {
+DERIVED_BASE_STEP_ENV = {
     "EVENT_NAME": "${{ github.event_name }}",
     "PR_BASE_REF": "${{ github.event.pull_request.base.ref }}",
     "PUSH_BEFORE_SHA": "${{ github.event.before }}",
@@ -982,7 +1006,7 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 scripts/docs_check.py',
          )},
-        {"name": EM_DASH_GATE_NAME, "env": EM_DASH_STEP_ENV,
+        {"name": EM_DASH_GATE_NAME, "env": DERIVED_BASE_STEP_ENV,
          "run": CANONICAL_EM_DASH_GATE_SCRIPT},
         {"name": "Concise audience documentation gate",
          "run": (
@@ -1105,6 +1129,8 @@ CARRIER_STEP_LISTS = {
              'python3 scripts/measure_fail_fast.py --check',
              'python3 scripts/measure_fail_fast.py --selftest',
          )},
+        {"name": HDL_SIZE_GATE_NAME, "env": DERIVED_BASE_STEP_ENV,
+         "run": CANONICAL_HDL_SIZE_GATE_SCRIPT},
         {"name": "TODO ownership gate",
          "run": (
              'python3 scripts/check_todo_ownership.py',
@@ -4497,6 +4523,10 @@ def check_docs(c: Contract, wf: YamlMap) -> None:
          "the base this step judges from and the exit status it returns "
          "are the whole gate: `--base HEAD` judges no line and a `|| true` "
          "reports none"))
+    check_named_carrier_gate_step(
+        c, DOCS, wf, "docs-check",
+        (HDL_SIZE_GATE_NAME, CANONICAL_HDL_SIZE_GATE_SCRIPT,
+         "without the derived base a number raised with no reason passes"))
     check_carrier_gate_step(c, DOCS, wf, "wire-accountability", GatePin(
         WIRE_GATE_CALL, CANONICAL_WIRE_GATE_SCRIPT,
         "this step is the whole item-00 record, so a line beside the call "
@@ -4678,6 +4708,20 @@ def check(parsed: World) -> Contract:
     # #1008: the generator makes these legs, so they are held in the generated file, which no template holds.
     check_fast_legs(c, parsed[RTL_FAST])
     return check_semantic(project_gate_templates(parsed, c), c)
+
+
+def check_dev_image(c: Contract, text: str) -> None:
+    """The development image installs the sv2v release CI does, from the same archive digest, and in no other line."""
+    lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    naming = [line for line in lines if "sv2v" in line.lower() and not line.startswith("LABEL ")]
+    other = [line for line in naming if line not in DEV_SV2V_INSTALL]
+    code = "\n".join(lines)
+    # A continued line is joined to the next before a name is read, so no name may come into being there.
+    if re.sub(r"\\\s*\n\s*", "", code).lower().count("sv2v") != code.lower().count("sv2v"):
+        other.append("a name parted by a continued line")
+    c.item(naming == list(DEV_SV2V_INSTALL) and not other and "\n".join(DEV_SV2V_INSTALL) in code, DEV_IMAGE,
+           f"must install sv2v by the {len(DEV_SV2V_INSTALL)} recorded lines (DEV_SV2V_INSTALL), together and once, "
+           f"and name it in no other; not one of them: {other or 'none, so a line is missing, moved or twice'}")
 
 
 # --------------------------------------------------------------------------
@@ -7616,52 +7660,48 @@ def _docs_check_gate_step_arms() -> list[Arm]:
     ]
 
 
-def _em_dash_gate_step_arms() -> list[Arm]:
-    """#378: the em-dash gate's body, bound to its published name ([R0] on
-    PR #384): the call replaced, the base rebound to HEAD, the exit status
-    swallowed, the event selection and the refusals rewritten, and the body
-    moved under another recorded name."""
+def _derived_base_gate_step_arms(label: str, name: str, script: str, call: str) -> list[Arm]:
+    """The body of a gate that derives its base, bound to its published name
+    (#378, [R0] on PR #384; #1166): the call replaced, the base rebound to
+    HEAD, the exit status swallowed, the event selection and the refusals
+    rewritten, and the body moved under another recorded name."""
+    refusal = f"step `{name}` script is not the canonical form"
+    edits = (
+        ("judges from HEAD", call + "\n", call.replace('"$base"', "HEAD") + "\n"),
+        ("swallows failure", call + "\n", call + " || true\n"),
+        ("judges from the frozen recorded base", EM_DASH_BASE_DERIVATION, 'base="$PR_BASE_SHA"'),
+        ("base branch fetch removed", 'git fetch --quiet origin "$PR_BASE_REF"\n', ""),
+        ("push base rewritten", 'push) base="$PUSH_BEFORE_SHA" ;;', 'push) base="$GITHUB_SHA" ;;'),
+        ("null-base refusal removed", '|| [ "$base" = 0000000000000000000000000000000000000000 ]', ""),
+        ("base fetch removed", ' || git fetch --quiet --depth=1 origin "$base"', ""),
+    )
     return [
-        ("#378 em-dash gate body replaced by true",
-         _m_named_gate_run(DOCS, "docs-check", EM_DASH_GATE_NAME, "true\n"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate judges from HEAD",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     EM_DASH_GATE_CALL + "\n",
-                     "python3 scripts/check_em_dash.py --base HEAD\n"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate swallows failure",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     EM_DASH_GATE_CALL + "\n",
-                     EM_DASH_GATE_CALL + " || true\n"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate judges from the frozen recorded base",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     EM_DASH_BASE_DERIVATION,
-                     'base="$PR_BASE_SHA"'),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate base branch fetch removed",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     'git fetch --quiet origin "$PR_BASE_REF"\n', ""),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate push base rewritten",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     'push) base="$PUSH_BEFORE_SHA" ;;',
-                     'push) base="$GITHUB_SHA" ;;'),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate null-base refusal removed",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     '|| [ "$base" = 0000000000000000000000000000000000000000 ]',
-                     ""),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate base fetch removed",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     ' || git fetch --quiet --depth=1 origin "$base"', ""),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate body moved under another name",
-         _m_move_named_gate_body(DOCS, "docs-check", EM_DASH_GATE_NAME,
-                                 "Concise audience documentation gate"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
+        (f"{label} gate body replaced by true",
+         _m_named_gate_run(DOCS, "docs-check", name, "true\n"), refusal),
+        *((f"{label} gate {edit}", _m_gate_line(DOCS, "docs-check", script, old, new), refusal)
+          for edit, old, new in edits),
+        (f"{label} gate body moved under another name",
+         _m_move_named_gate_body(DOCS, "docs-check", name, "Concise audience documentation gate"), refusal),
+    ]
+
+
+def _hdl_size_gate_step_arms() -> list[Arm]:
+    """#1166: the size ratchet's step without its base, without its tools, and
+    with its base bindings rewritten."""
+    refusal = f"step `{HDL_SIZE_GATE_NAME}` script is not the canonical form"
+    script = "hdl_size_ratchet.py"
+    return [
+        *_derived_base_gate_step_arms("#1166 size ratchet", HDL_SIZE_GATE_NAME, script, HDL_SIZE_GATE_CALL),
+        ("#1166 size ratchet gate runs without a base",
+         _m_gate_line(DOCS, "docs-check", script, ' --base "$base"', ""), refusal),
+        ("#1166 size ratchet self-test may skip its arms",
+         _m_gate_line(DOCS, "docs-check", script, " --require-tools", ""), refusal),
+        ("#1166 size ratchet step PR_BASE_REF rebound to the recorded oid",
+         _m_step_env(DOCS, "docs-check", script, "PR_BASE_REF", "${{ github.event.pull_request.base.sha }}"),
+         f"(`{HDL_SIZE_GATE_NAME}`) env must bind `PR_BASE_REF`"),
+        ("#1166 size ratchet step if: false",
+         _m_step_key_any(DOCS, "docs-check", script, "if", False),
+         f"(`{HDL_SIZE_GATE_NAME}`) must carry no `if`"),
     ]
 
 
@@ -7813,7 +7853,7 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#295 docs-check inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
-         "job `docs-check` must carry exactly 55 steps"),
+         "job `docs-check` must carry exactly 56 steps"),
         ("#295 docs-check-no-git inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check-no-git",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
@@ -7827,7 +7867,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `elaborate` must carry exactly 22 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
-         "job `docs-check` must carry exactly 55 steps"),
+         "job `docs-check` must carry exactly 56 steps"),
         ("#295 wire-accountability inserted step of benign content",
          _m_insert_step(DOCS, "wire-accountability", {"name": "tidy", "run": "true"}),
          "job `wire-accountability` must carry exactly 3 steps"),
@@ -7840,28 +7880,28 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
-         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
+         "job `docs-check` must carry exactly 56 steps, in the recorded order (found 55)"),
         ("#295 docs-check recognised step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_baremetal_only")),
-         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
+         "job `docs-check` must carry exactly 56 steps, in the recorded order (found 55)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
          "job `elaborate` must carry exactly 22 steps, in the recorded order (found 21)"),
         ("#295 docs-check recognised steps swapped",
-         _m_swap_steps(DOCS, "docs-check", 43, 44),
-         "job `docs-check` step 45 must be the step named `Archive integrity gate`"),
+         _m_swap_steps(DOCS, "docs-check", 44, 45),
+         "job `docs-check` step 46 must be the step named `Archive integrity gate`"),
         ("#295 elaborate scope and fetch steps swapped",
          _m_swap_steps(ELABORATE, "elaborate", 1, 2),
          "job `elaborate` step 2 must be the step named `Decide whether this head needs an elaboration`"),
         ("#295 docs-check recognised step renamed",
          _m_rename_step(DOCS, "docs-check", "Doc cited-path gate", "Cited-path gate"),
-         "job `docs-check` step 44 must be the step named `Doc cited-path gate`"),
+         "job `docs-check` step 45 must be the step named `Doc cited-path gate`"),
         ("#295 docs-check non-gate step if: false",
          _m_step_key_any(DOCS, "docs-check", "check_baremetal_only", "if", False),
          "(`Bare-metal scope gate`) must carry no `if`"),
         ("#559 capture measurement gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_nvm_capture.py")),
-         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
+         "job `docs-check` must carry exactly 56 steps, in the recorded order (found 55)"),
         ("#559 capture measurement gate reordered",
          _m_swap_steps(DOCS, "docs-check", 26, 27),
          "job `docs-check` step 28 must be the step named `Capture measurement census and clock gate`"),
@@ -7901,7 +7941,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          f"(`{EM_DASH_GATE_NAME}`) must carry no `if`"),
         ("#378 em-dash gate step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_em_dash.py")),
-         "job `docs-check` must carry exactly 55 steps, in the recorded order (found 54)"),
+         "job `docs-check` must carry exactly 56 steps, in the recorded order (found 55)"),
     ]
 
 
@@ -8445,7 +8485,7 @@ RV32_REQUIRED_STEPS = {
 def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
-    for path, jid, count in ((DOCS, "docs-check", 55),
+    for path, jid, count in ((DOCS, "docs-check", 56),
                              (ELABORATE, "elaborate", 22),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),
@@ -8777,7 +8817,8 @@ def _mutations(pristine: World) -> list[Arm]:
             + _key_allowlist_arms()
             + _recorded_writer_arms()
             + _docs_check_gate_step_arms()
-            + _em_dash_gate_step_arms()
+            + _derived_base_gate_step_arms("#378 em-dash", EM_DASH_GATE_NAME, "check_em_dash.py", EM_DASH_GATE_CALL)
+            + _hdl_size_gate_step_arms()
             + _carrier_gate_step_arms()
             + _elab_scope_and_presence_arms()
             + _carrier_step_list_arms()
@@ -9351,6 +9392,40 @@ def _selftest_fast_legs(pristine: World) -> tuple[list[str], int]:
     return problems, arms
 
 
+def _selftest_dev_image(root: pathlib.Path) -> tuple[list[str], int]:
+    """The image as it is passes; each way to install another sv2v, or this one unchecked, is refused."""
+    text = (root / DEV_IMAGE).read_text(encoding="utf-8")
+    version, digest, run = DEV_SV2V_INSTALL[0] + "\n", DEV_SV2V_INSTALL[1] + "\n", DEV_SV2V_INSTALL[2]
+    install = "\n".join(DEV_SV2V_INSTALL[2:])
+    check = DEV_SV2V_INSTALL[4] + "\n"
+    planted_last = text + "RUN curl -o /usr/local/bin/sv2v https://example.invalid/sv2v\n"
+    cases = (("as it is", text, 0),
+             ("another release", text.replace(version, "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("another digest", text.replace(digest, "ARG SV2V_SHA256=" + "0" * 64 + "\n"), 1),
+             ("no release", text.replace(version, ""), 1),
+             ("a second release after the first", text.replace(version, version + "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("a second release in small letters", text.replace(run, "arg SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release set by ENV, which wins over ARG", text.replace(run, "ENV SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release whose name is parted by a continued line",
+              text.replace(version, "ENV SV2\\\nV_VERSION=v0.0.13\n" + version), 1),
+             ("a release set as the second name of a line",
+              text.replace(run, "ARG X=1 SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("the pins without the install", text.replace(install, "RUN true"), 1),
+             ("another owner of the release", text.replace("zachjs/sv2v", "other/sv2v"), 1),
+             ("no digest check", text.replace(check, ""), 1),
+             ("a digest check whose failure is ignored", text.replace(check, check + " || true \\\n"), 1),
+             ("a second install at the end", planted_last, 1))
+    problems = []
+    for name, planted, wanted in cases:
+        c = Contract()
+        check_dev_image(c, planted)
+        if len(c.findings) == wanted:
+            print(f"  ok   development image: {name}")
+        else:
+            problems.append(f"development image: {name}: {wanted} finding(s) expected, got {c.findings}")
+    return problems, len(cases)
+
+
 def selftest(root: pathlib.Path) -> int:
     """`--selftest`: the gate's own proof, stage by stage in the order it
     prints. Returns the exit code: 0 when every arm bit, 1 when any did not,
@@ -9388,7 +9463,8 @@ def selftest(root: pathlib.Path) -> int:
                         _selftest_rtl_script_pins(pristine),
                         _selftest_whitespace(pristine),
                         _selftest_rtl_script_whitespace(pristine),
-                        _selftest_default_branch()):
+                        _selftest_default_branch(),
+                        _selftest_dev_image(root)):
         problems.extend(found)
         checked_arms += arms
 
@@ -9413,7 +9489,8 @@ def run_check(root: pathlib.Path) -> int:
     try:
         parsed = parse_world(read_tree(root))
         c = check(parsed)
-    except CannotRun as exc:
+        check_dev_image(c, (root / DEV_IMAGE).read_text(encoding="utf-8"))
+    except (CannotRun, OSError) as exc:
         print(f"ci_events: cannot run: {exc}")
         return RC_CANNOT_RUN
     for note in c.notes:

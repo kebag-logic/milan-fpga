@@ -185,7 +185,7 @@ Three things this arithmetic shows:
 
 - A compact name encoding cannot lower the worst case.
   Every writable name may hold all 64 octets (IEEE 1722.1-2021 SET_NAME), and Milan 5.3.13 persists each one.
-- A compact map encoding could: one owner per output key bounds all ports together to one port's keys (`owner register only ever holds` in `hdl/milan/milan_datapath.sv`).
+- A compact map encoding could: one owner per output key bounds all ports together to one port's keys (`owner register only ever holds` in `hdl/milan/map/KL_map_records.sv`).
   It would reverse #501's per-port capacity, so this page leaves it as an alternative (decision 3).
 
 The slot holds a base image and an append log (section 4).
@@ -450,7 +450,7 @@ The all-fabric rows are unchanged: that placement keeps KLJ2.
 | Backend decode | `hdl/milan/KL_nvm_backend.sv` | `logic [255:0]          open_r` | 256 ownership bits | unchanged: the all-fabric placement keeps KLJ2 |
 | Backend refusals | `hdl/milan/KL_nvm_backend.sv` | `N_NAME_MAX_C = 128` | 128 names | unchanged: the all-fabric placement keeps KLJ2 |
 | Backend refusals | `hdl/milan/KL_nvm_backend.sv` | `N_STREAM_IN_P > 16` | 16 streams per direction | unchanged: the all-fabric placement keeps KLJ2 |
-| Map writer | `hdl/milan/milan_datapath.sv` | `amr_rid_w  = 8'h60 + 8'(p)` | ids 96 + port | unchanged: the all-fabric placement keeps KLJ2 |
+| Map writer | `hdl/milan/map/KL_map_records.sv` | `amr_rid_w  = 8'h60 + 8'(p)` | ids 96 + port | unchanged: the all-fabric placement keeps KLJ2 |
 | Map writer | `hdl/milan/milan_datapath.sv` | `debounce (DR2a,` | 500 ms window | unchanged: the all-fabric placement keeps KLJ2 |
 | Firmware, shipping writer | `sw/firmware/milan_baremetal/milan_baremetal.c` | `NVM_ID_NAME  0x80u` | fixed id blocks | unchanged: the all-fabric placement keeps KLJ2 |
 | Firmware, shipping writer | `sw/firmware/milan_baremetal/milan_baremetal.c` | `NVM_SLOT_BYTES (MILAN_FLASH_JOURNAL_SIZE / 2u)` | two 64 KiB slots | unchanged: the all-fabric placement keeps KLJ2 |
