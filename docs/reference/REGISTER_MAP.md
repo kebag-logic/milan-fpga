@@ -4110,7 +4110,7 @@ At INTERNAL it stays idle and moves nothing.
 
 `MCSRV_STAT[2:0]` reports this state.
 
-Deselecting the source returns any state to `IDLE`.
+Deselecting the source returns any state to `IDLE`; `VERIFY` and `REPAIR` end first.
 
 ```mermaid
 stateDiagram-v2
@@ -4165,7 +4165,7 @@ RTL name: `A_MCSRV_CTRL`.
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
 | 31:2 | `RESERVED` | R/W | 0 | Reserved; stored and read back, drives nothing. |
-| 1 | `MCSRV_AUTO_REPAIR` | R/W | 0 | 1 allows the DRP divider repair path. 0, the reset, is verify-only. Set it only after the three checks in the design notes. A repair that has begun is finished, also when the source is deselected. |
+| 1 | `MCSRV_AUTO_REPAIR` | R/W | 0 | 1 allows the DRP divider repair path. 0, the reset, is verify-only. Set it only after the three checks in the design notes. A repair that has begun is finished, also when the source is deselected; a reset still cuts it. |
 | 0 | `MCSRV_PS_INVERT` | R/W | 0 | Flips the servo's fine-PS direction: a bench sign knob. |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#mcsrv_ctrl-offset-0x8fc).

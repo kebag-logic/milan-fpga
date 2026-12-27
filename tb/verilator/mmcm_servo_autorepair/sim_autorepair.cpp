@@ -39,9 +39,11 @@
 //   AR5  each bit of each correct word, wrong alone: the servo flags the
 //        divider's bits and no other, and a repair rewrites the divider's
 //        bits and keeps every other one as it was read (#1192).
-//   AR6  the source deselected on every clock of a repair, for good or for one
-//        clock: a repair that has started ends under reset and the MMCM locks
-//        again, and none starts after the deselection (#1198).
+//   AR6  the source deselected on every clock of a repair, for good or for 1,
+//        2 or 14 clocks: a repair that has started ends under reset and the
+//        MMCM locks again, and none starts after the deselection (#1198).
+//   AR7  the source deselected in a repair whose relock never comes: the words
+//        are right, the reset is released, and the state passes FAULT to IDLE.
 //
 //  The Makefile builds and runs the harness once per clock plan of
 //  sw/litex/milan_soc.py: DIVISION_TB is 43 or 44.
@@ -98,6 +100,8 @@ constexpr double IDLE_MS = 2;                 // time for the way back to IDLE
 constexpr double IDLE_SHORT_MS = 0.01;        // the same, where many selections follow each other
 constexpr int    WORD_BITS = 16;
 constexpr long   REPAIR_MAX_CLOCKS = 5000;    // far above a repair and its relock
+constexpr long   GAPS[] = {1, 2, 14};         // clocks without a source: in one DRP access, and past its end
+constexpr long   RELOCK_TIMEOUT_CLOCKS = 20000;   // RELOCK_TOUT_P in the Makefile
 
 // The DRP-slave model, the clock wheel that drives it and the cases.
 class AutoRepairHarness {
@@ -132,6 +136,7 @@ class AutoRepairHarness {
     void a_repaired_clock_follows_the_phase_steps();
     void each_bit_alone_is_the_dividers_or_is_kept();
     void a_deselection_waits_for_the_end_of_the_repair();
+    void a_relock_that_never_comes_ends_at_idle();
     void select_a_wrong_divider();
 
     VKL_mmcm_drp_servo* dut;
@@ -486,7 +491,7 @@ void AutoRepairHarness::a_deselection_waits_for_the_end_of_the_repair() {
     long late_start = 0;     // repairs that began after the deselection
     long unlocked = 0;
     long not_idle = 0;
-    long not_steering = 0;   // selected again after one clock, and not back in ACQUIRE with the right words
+    long not_steering = 0;   // selected again after a gap, and not back in ACQUIRE with the right words
     for (long at = 0; at < length; at++) {
         select_a_wrong_divider();
         run_clocks(at);
@@ -504,13 +509,16 @@ void AutoRepairHarness::a_deselection_waits_for_the_end_of_the_repair() {
         if (!mm.locked || dut->mmcm_rst_o) unlocked++;
         if (state() != 0) not_idle++;
 
-        select_a_wrong_divider();
-        run_clocks(at);
-        dut->sel_i = 0;
-        run_clocks(1);
-        dut->sel_i = 1;
-        clocks_until(3);
-        if (state() != 3 || !mm.locked || mm.regs[0x08] != EXP08 || mm.regs[0x09] != EXP09) not_steering++;
+        for (const long gap : GAPS) {
+            select_a_wrong_divider();
+            run_clocks(at);
+            dut->sel_i = 0;
+            run_clocks(gap);
+            dut->sel_i = 1;
+            run_clocks(1);
+            clocks_until(3);
+            if (state() != 3 || !mm.locked || mm.regs[0x08] != EXP08 || mm.regs[0x09] != EXP09) not_steering++;
+        }
     }
     printf("  %ld clocks: %ld deselected before the repair, %ld in it\n", length, untouched, repaired);
     ck ("[AR6] both cases are met",               untouched > 0 && repaired > 0, 1);
@@ -523,6 +531,31 @@ void AutoRepairHarness::a_deselection_waits_for_the_end_of_the_repair() {
     ck ("[AR6] selected again: not repaired and steering", not_steering, 0);
 }
 
+// ================================================================== //
+// AR7  a relock that never comes, without a source (#1198)            //
+// ================================================================== //
+void AutoRepairHarness::a_relock_that_never_comes_ends_at_idle() {
+    printf("[AR7] the source deselected in a repair whose relock never comes\n");
+    const int relock_lat = mm.relock_lat;
+    select_a_wrong_divider();
+    clocks_until(2);
+    mm.relock_lat = 0;       // the model then never locks
+    dut->sel_i = 0;
+    bool faulted = false;
+    for (long clocks = 0; clocks < RELOCK_TIMEOUT_CLOCKS + REPAIR_MAX_CLOCKS; clocks++) {
+        run_clocks(1);
+        faulted |= state() == 6;
+    }
+    ck ("[AR7] the relock timeout passes FAULT",  faulted, 1);
+    ck ("[AR7] IDLE at the end",                  state(), 0);
+    ckx("[AR7] reg 0x08 repaired",                mm.regs[0x08], EXP08);
+    ckx("[AR7] reg 0x09 repaired",                mm.regs[0x09], EXP09);
+    ck ("[AR7] MMCM reset released",              static_cast<long>(dut->mmcm_rst_o), 0);
+    ck ("[AR7] only status[5] tells it: not locked", (dut->status_o >> 5) & 1, 0);
+    mm.relock_lat = relock_lat;
+    mm.locked = true;
+}
+
 int AutoRepairHarness::run() {
     reset_and_defaults();
 
@@ -533,6 +566,7 @@ int AutoRepairHarness::run() {
     a_repaired_clock_follows_the_phase_steps();
     each_bit_alone_is_the_dividers_or_is_kept();
     a_deselection_waits_for_the_end_of_the_repair();
+    a_relock_that_never_comes_ends_at_idle();
 
     printf("======================================================================\n");
     printf("KL_mmcm_drp_servo auto_repair, division %d: %ld checks, %ld failures\n", DIVISION_TB, checks, fails);
