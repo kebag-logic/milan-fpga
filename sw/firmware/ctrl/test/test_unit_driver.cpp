@@ -169,7 +169,7 @@ TEST(DriverUnit, D15PayloadWordsAtEveryLengthAlignmentAndAcrossTheRingEnd) {
     const std::uint32_t rx_start = MBX_CH_ADP_RX_WORDS - 3u;
     alignas(4) static std::uint8_t source[MBX_CH_ADP_MAX_FRAME_BYTES + 4u];
     static mbx_frame got;
-    static const std::uint16_t lengths[] = {14, 15, 16, 17, 18, 19, 20, 21, 82, MBX_CH_ADP_MAX_FRAME_BYTES};
+    static const std::uint16_t lengths[] = {25, 26, 27, 28, 29, 30, 31, 32, 82, MBX_CH_ADP_MAX_FRAME_BYTES};
     for (const std::uint16_t len : lengths) {
         const std::size_t words = (len + 3u) / 4u;
         for (unsigned offset = 0; offset < 4u; ++offset) {
