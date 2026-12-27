@@ -11,8 +11,8 @@
  * earlier in the datapath is no use either: the queues of the MAC lie in between, and their delay is not constant.
  *
  * A report has
- *   oidx        the number of the frame, counted here. The other side counts the frames it hands over, so the two match
- *               by position.
+ *   oidx        the number of the frame, counted here. The other side expects the numbers one after the other and gives
+ *               each report to its oldest entry.
  *   gen         the generation last received; 0 until the first one came
  *   type, seq   from the frame, to check the match
  *   delta       transmit clocks from the first octet after the start-of-frame delimiter (IEEE 802.1AS-2020 11.3.9) to
@@ -46,7 +46,7 @@ module KL_gptp_gmii_launch #(
     parameter int unsigned TXTS_OIDX_W_P    = 12,
     parameter int unsigned TXTS_GEN_W_P     = 4,
     //! transmit-clock cycles without `valid` that end a frame. The legal gap between frames is longer, so a shorter
-    //! hole is one inside a frame: the frame stays open and delta shows the hole
+    //! hole is one inside a frame: the frame stays open. A hole in the part that delta measures shows in delta
     parameter int unsigned GAP_CLOSE_CYC_P  = 4
 ) (
     // ---- transmit domain (the MAC's eth_tx clock and its reset) ----------
@@ -68,14 +68,14 @@ module KL_gptp_gmii_launch #(
     output wire                      rec_kind_o,    //! 0 = frame, 1 = echo
     output wire [TXTS_OIDX_W_P-1:0]  rec_oidx_o,   //! observer position
     output wire  [TXTS_GEN_W_P-1:0]  rec_gen_o,    //! adopted generation
-    output wire                [3:0] rec_type_o,   //! messageType octet
+    output wire                [3:0] rec_type_o,   //! messageType, a nibble
     output wire               [15:0] rec_seq_o,    //! the frame's sequenceId
     output wire [TXTS_DELTA_W_P-1:0] rec_delta_o,  //! measured cycle distance
     output wire                      rec_abort_o,  //! no measurement here
 
     //! ---- a new generation ----
-    //! The other side repeats the request until the echo comes. seal_ack_o says that it has crossed, not that it was
-    //! taken
+    //! The other side repeats the request until the echo comes. Only the echo says that the generation was taken;
+    //! seal_ack_o does not
     input  wire                    seal_req_i,
     input  wire [TXTS_GEN_W_P-1:0] seal_gen_i,
     output wire                    seal_ack_o,
@@ -150,7 +150,7 @@ module KL_gptp_gmii_launch #(
   logic [REC_W_C-1:0]        rec_dest_w;
   logic                      seal_dest_req_w;
   logic [TXTS_GEN_W_P-1:0]   seal_gen_dest_w;
-  //! Generation 0 is not taken. It comes once after a reset of the other side, which clears its request and its data
+  //! Generation 0 is not taken. It can come after a reset of the other side, which clears its request and its data
   //! together. An echo with 0 would be refused there; the true generation is repeated until its echo comes.
   logic seal_take_w;
   assign seal_take_w = seal_dest_req_w & (seal_gen_dest_w != '0);
@@ -240,7 +240,7 @@ module KL_gptp_gmii_launch #(
     end else begin
       emit_pend_r <= 1'b0;
 
-      //! clocks, not octets, so that a hole in the frame shows
+      //! clocks, not octets, so that a hole between the two octets shows
       if (inf_r && ref_r && !done_r && (delta_r != DELTA_MAX_C))
         delta_r <= delta_r + TXTS_DELTA_W_P'(1);
 

@@ -92,22 +92,15 @@ Reset is synchronous and active-low.
 
 - A barrier can come while a frame leaves `KL_gptp_shadow`.
 - The fence then discards the rest of that frame.
-- `adp_tx_mux`, behind it, waits for the last beat.
-- Only its no-progress watchdog frees it.
-- That takes 2^18 `axis_clk` cycles.
-- It is 5.24 ms at 50 MHz.
-- It counts one abort.
-- The watchdog also runs during a MAC reset.
-- The mux does not drain after it.
-- So the next whole gPTP frame is kept.
-
-| After the tear | Cost |
-|---|---|
-| A completed episode of the link guard, 41.94 ms at 50 MHz | Nothing on the wire: the closing beat falls into the reset, and the MAC sends nothing of the torn frame |
-| A shorter reset: `LINK_CTRL[1]` with the guard off, or an episode cut by `LINK_CTRL[2]` | All transmit, class A included, waits up to 2^18 cycles from the tear. Then one all-zero frame of 60 octets leaves on the fixed-rate images, and `gmii_mii` discards it. The gate counts it |
-
-- `KL_gptp_txret` asks a disabled guard for no episode.
-- So gPTP stays held until the guard is on.
+- `gptp_ctl_mux`, the arbiter behind it, waits for the last beat.
+- `adp_tx_mux`, the next arbiter, waits with it. Class A waits too.
+- The watchdog of `gptp_ctl_mux` expires after 2^18 silent `axis_clk` cycles.
+- That is 5.24 ms at 50 MHz.
+- It also runs during a MAC reset.
+- It counts one abort. It offers a last beat of its own.
+- Both arbiters are free when that beat is taken.
+- `gptp_ctl_mux` does not drain. The next whole gPTP frame is kept.
+- [FPGA design](../fpga/FPGA_DESIGN.md) 1.2 gives the cost of each reset.
 - Retiring the torn frame in the plane is #1152.
 
 ### PHC and publication

@@ -10,18 +10,20 @@
  *              the frames that left the MAC, in the same order, because one FIFO path without a drop lies in between.
  *              So a report belongs to the oldest entry. Type and sequenceId only check that; two frames on their way
  *              can have the same ones.
- * The time     A report arrives a fixed number of clocks after its frame left (TXTS_CORR_NS_P). The time is the PHC at
- *              the arrival less that interval.
- * A barrier    comes when the MAC is reset or a report does not match: some frames may be lost, and nobody knows which.
- *              The module is then "sealed": nothing leaves, and no report counts, until
- *                1. the output stands at the end of a frame (the fence in KL_gptp_shadow), which fixes how many frames
- *                   the MAC has,
- *                2. the link guard has completed a recovery that began with the barrier or after it, so those frames
- *                   are destroyed; they get "no time",
- *                3. the observer has answered the new generation with an echo, so the next number is known.
+ * The time     is the PHC at the arrival of the report, less the interval since the frame left, plus the latency of the
+ *              board to the wire. GMII and MII each have their own interval and latency. Half a clock of the interval
+ *              is an estimate, because the report crosses between two clocks.
+ * A barrier    comes when a reset of the MAC begins or a report does not match: some frames may be lost, and nobody
+ *              knows which. The module is then "sealed": no report of a frame counts, the engine gets no credit, and
+ *              the fence in KL_gptp_shadow stops the output. The frames that the MAC already has get "no time", and
+ *              the seal is lifted, when all of this holds, in whatever order it comes:
+ *                - the output stands, so the number of those frames is known,
+ *                - the link guard has completed a recovery that began with the barrier or after it, and both resets of
+ *                  the MAC are over, so those frames are destroyed,
+ *                - the observer has answered the new generation with an echo, so the next number is known.
  *
- * An entry leaves the ledger only with its own report or in step 2, never by its age: a late frame could still leave,
- * and its report would then meet the entry of another one.
+ * An entry leaves the ledger only with its own report or as one of those frames, never by its age: a late frame could
+ * still leave, and its report would then meet the entry of another one.
  *
  * The time is that of the first symbol after the start-of-frame delimiter (IEEE 802.1AS-2020 11.3.9).
  * The error budget is in docs/design/GPTP_PLANE.md, the clocks are in docs/litex/CLOCK_DOMAINS.md.
@@ -57,9 +59,10 @@ module KL_gptp_txret #(
     //! frequency of this module's clock, Hz. The limit for the PHC's correction is computed from it in the same way as
     //! the limit of the engine's servo, so a steady rate that the servo may ask for is never refused here
     parameter int unsigned PHC_CLK_HZ_P     = 50_000_000,
-    //! age of the oldest entry, in clocks, that is counted as a stall; nothing else follows from it
+    //! clocks with an entry in the ledger and no report used that count as a stall; nothing else follows from it
     parameter int unsigned STALL_AGE_CYC_P  = 1_000_000,
-    //! clocks between two requests to the observer for a new generation. An observer in reset does not see a request
+    //! until the echo comes, the request to the observer changes its level each time this many clocks and one more have
+    //! passed, and each rising edge is a request. An observer in reset does not see one
     parameter int unsigned SEAL_RETRY_CYC_P = 256,
     //! latency of the board from the observed register to the wire, ns (#358). The frame reaches the wire that much
     //! later, so it is added
@@ -69,8 +72,8 @@ module KL_gptp_txret #(
     // expected delta doubles and EGRESS_LAT_MII_NS_P applies.
     parameter bit          MII_SWITCH_P     = 1'b0,
     parameter int unsigned EGRESS_LAT_MII_NS_P = 0,
-    //! clocks between two requests for a recovery. The guard takes a rising edge and may be busy or masked by the
-    //! firmware, so the request is repeated. That this time has passed proves nothing
+    //! clocks to wait after a request for a recovery before the next one. The guard takes a rising edge and may be busy
+    //! or masked by the firmware, so the request is repeated. That this time has passed proves nothing
     parameter int unsigned RECOV_RETRY_CYC_P = 1024
 ) (
     input  wire clk_i,                 //! plane clock (axis_clk)
@@ -103,7 +106,7 @@ module KL_gptp_txret #(
     input  wire                      rec_kind_i,   //! 0 = frame, 1 = echo
     input  wire [TXTS_OIDX_W_P-1:0]  rec_oidx_i,   //! observer position
     input  wire  [TXTS_GEN_W_P-1:0]  rec_gen_i,    //! adopted generation
-    input  wire                [3:0] rec_type_i,   //! messageType octet
+    input  wire                [3:0] rec_type_i,   //! messageType, a nibble
     input  wire               [15:0] rec_seq_i,    //! the frame's sequenceId
     input  wire [TXTS_DELTA_W_P-1:0] rec_delta_i,  //! measured cycle distance
     input  wire                      rec_abort_i,  //! no measurement here
@@ -114,12 +117,11 @@ module KL_gptp_txret #(
     output logic dep_take_o,
 
     //! ---- the fence in KL_gptp_shadow ----
-    //! egress_hold_o asks for a stop at the end of a frame, fence_held_i says that the output stands. A torn frame
-    //! counts as handed over
+    //! egress_hold_o stops the output, fence_held_i says that it stands. A torn frame counts as handed over
     output logic egress_hold_o,
     input  wire  fence_held_i,
 
-    //! ---- a new generation for the observer; seal_ack_i says only that it has crossed ----
+    //! ---- a new generation for the observer; only the echo says that it was taken, seal_ack_i does not ----
     output logic                    seal_req_o,
     output logic [TXTS_GEN_W_P-1:0] seal_gen_o,
     input  wire                     seal_ack_i,
@@ -132,8 +134,7 @@ module KL_gptp_txret #(
     input  wire epi_start_i,
     input  wire epi_done_i,
     input  wire epi_busy_i,
-    //! the guard is off and would refuse a request, which would only disturb the MAC. The module stays sealed until the
-    //! guard is on again
+    //! the guard is off. It would refuse a request, which would only disturb the MAC, so none is sent
     input  wire epi_dis_i,
     //! pulse: asks the guard for a recovery
     output logic recov_req_o,
@@ -147,7 +148,7 @@ module KL_gptp_txret #(
     output logic        txts_ok_o,
     output logic [TXTS_GEN_W_P-1:0] txts_gen_o,
 
-    //! sealed: the engine must not begin a frame
+    //! sealed: no credit for the engine. It stops only frames that ask for credit (KL_gptp_txticket)
     output wire  credit_hold_o,
     //! pulse: the engine took an answer
     output wire  res_accept_o,
@@ -158,13 +159,13 @@ module KL_gptp_txret #(
     output logic [15:0] dbg_disc_o,
     //! barriers
     output logic [15:0] dbg_barrier_o,
-    //! times that the oldest entry reached STALL_AGE_CYC_P
+    //! stalls; one that lasts is counted again and again
     output logic [15:0] dbg_stall_o,
     //! answers without a time because the PHC did not run evenly
     output logic [15:0] dbg_phc_lost_o,
     //! clocks for which the PHC still has to run evenly before a time can be given
     output wire   [7:0] dbg_phc_dirty_cyc_o,
-    //! {sealed, echo, recovery asked for, recovery done, generation, answers waiting, entries}
+    //! {sealed, echo, recovery owed, recovery done, generation, answers waiting, entries}; a count of 16 reads 0
     output wire  [15:0] dbg_state_o
 );
 
@@ -404,7 +405,7 @@ module KL_gptp_txret #(
 
   // ---- does the report belong to the oldest entry? ----
   //! The right generation, not 0 as after a reset of the observer; the next number; an entry whose frame has been
-  //! handed over; and the same type and sequenceId.
+  //! handed over; and the same type and sequenceId, unless the report has abort.
   logic gen_ok_w, oidx_ok_w, have_entry_w, departed_w, tag_ok_w;
   assign gen_ok_w     = (cap_gen_r != '0) && (cap_gen_r == gen_r);
   assign oidx_ok_w    = (cap_oidx_r == exp_oidx_r);
@@ -438,7 +439,8 @@ module KL_gptp_txret #(
   assign pre_resolve_w = seal_r & destroyed_w & (n_pre_r != OCC_W_C'(0)) &
                          have_entry_w & departed_w;
 
-  //! any other report is counted and not used; one that contradicts the order raises a barrier
+  //! Any other report is counted and not used; one of a frame that contradicts the order raises a barrier. An echo
+  //! while not sealed does not: a repeated request may still be on its way when the seal is lifted.
   logic disc_w, mismatch_w;
   assign disc_w     = cap_v_r & ~resolve_w & ~echo_take_w;
   assign mismatch_w = frame_rec_w & ~seal_r &
@@ -702,7 +704,7 @@ module KL_gptp_txret #(
   assign dbg_state_o = {seal_r, echo_ok_r, demand_r, destroyed_r, 4'(gen_r),
                         4'(n_res_r), 4'(n_led_r)};
 
-  //! read by benches only: that a generation has crossed is no answer; the echo is
+  //! not used: only the echo says that a generation was taken
   logic unused_w;
   assign unused_w = seal_ack_i;
 

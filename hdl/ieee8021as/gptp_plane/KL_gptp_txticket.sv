@@ -10,9 +10,9 @@
  * drop, so their order is fixed. The engine holds the last byte while it has to wait; only a byte that is taken counts,
  * or one frame would be noted twice.
  *
- * The engine asks for credit before it begins a frame. A frame that has begun is never held, because that would also
- * stop the part of the engine that takes the answers. Pdelay_Resp and the Follow_Up messages do not ask, so MAND_RSV_C
- * places are kept free for them.
+ * The engine asks for credit before it begins a Pdelay_Req, a Sync or an Announce. Pdelay_Resp and the Follow_Up
+ * messages do not ask, so they can begin without credit. Credit never stops a frame that has begun, because that would
+ * also stop the part of the engine that takes the answers.
  *
  * outstanding_o goes up with a note and down when the engine takes the answer. So it is always the number of entries in
  * the ledger and in the queue of answers together, and TXTS_CAP_N_P places are enough for each.
@@ -23,10 +23,10 @@
 module KL_gptp_txticket #(
     //! frames that may be on their way at once
     parameter int unsigned TXTS_CAP_N_P  = 8,
-    //! places kept for frames that do not ask: a Pdelay_Resp and two Follow_Up, and one frame that asked before those
-    //! three were counted
+    //! credit is given while at least this many places are free: one for the frame that gets it, and three for a
+    //! Pdelay_Resp and two Follow_Up, which do not ask
     parameter int unsigned MAND_RSV_C    = 4,
-    //! width of the number of the note, only for benches
+    //! width of the number of the note
     parameter int unsigned TXTS_AIDX_W_P = 12,
     //! octet offsets of messageType and sequenceId in the frame (802.1AS-2020 10.6.2)
     parameter int unsigned TYPE_IDX_P    = 14,
@@ -49,7 +49,7 @@ module KL_gptp_txticket #(
     output logic              [15:0] alloc_seq_o,
     //! 0: the frame ended before its sequenceId, which no gPTP frame does; it can only get "no time"
     output logic                     alloc_tagged_o,
-    //! the number of the note, only for benches
+    //! the number of the note; nothing reads it today
     output logic [TXTS_AIDX_W_P-1:0] alloc_aidx_o,
 
     //! pulse: the engine took an answer
@@ -57,7 +57,7 @@ module KL_gptp_txticket #(
     //! no credit: KL_gptp_txret is sealed
     input  wire  credit_hold_i,
 
-    //! the engine may begin a frame
+    //! the engine may begin a frame that asks for credit
     output wire  tx_credit_o,
     //! frames that have no answer yet
     output wire [$clog2(TXTS_CAP_N_P + 1):0] outstanding_o,

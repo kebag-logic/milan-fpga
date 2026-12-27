@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
 /*
- * KL_gptp_shadow: connects the gPTP processor (KL_gptp_engine, a submodule) to the datapath. "Shadow" is an old name:
- * the module acts.
+ * KL_gptp_shadow: connects the gPTP processor (KL_gptp_engine, a submodule) to the datapath.
  *
  *   receive    copies the gPTP frames (EtherType 0x88F7) out of the MAC's stream and feeds them to the engine byte by
  *              byte, each with the time at which its first beat came
@@ -43,7 +42,7 @@ module KL_gptp_shadow #(
     parameter int unsigned PHC_TICK_NS_P   = 0,
     //! Latency of the board's receive and transmit path, ns (#358). The receive time is late by the first, so it is
     //! subtracted; the send time is early by the second, so it is added. They are applied here only: the registers
-    //! PTP_INGRESS_LAT and PTP_EGRESS_LAT (0x540, 0x544) do nothing
+    //! PTP_INGRESS_LAT and PTP_EGRESS_LAT (0x540, 0x544) only read back what was written
     parameter int unsigned INGRESS_LAT_NS_P = 0,
     parameter int unsigned EGRESS_LAT_NS_P  = 0,
     //! 1: the MAC runs GMII or MII by the speed of the link (#1032), mii_i says which, and with MII the two latencies
@@ -80,8 +79,8 @@ module KL_gptp_shadow #(
     output logic signed [31:0] phc_adj_o,
     output logic               phc_step_we_o,
     output logic        [63:0] phc_step_o,
-    //! the engine slews: high from before the new rate until that rate is replaced. A consumer adds the delay of its
-    //! own pipeline
+    //! the engine slews. It rises before the new rate and falls one clock before phc_adj_o has the rate that ends it.
+    //! A consumer adds that clock and the delay of its own pipeline
     output wire                phc_slew_active_o,
 
     //! ---- frames to send, given out whole ----
@@ -96,13 +95,13 @@ module KL_gptp_shadow #(
     input  wire                      rec_kind_i,    //! 0 = frame, 1 = echo
     input  wire [TXTS_OIDX_W_P-1:0]  rec_oidx_i,   //! observer position
     input  wire  [TXTS_GEN_W_P-1:0]  rec_gen_i,    //! adopted generation
-    input  wire                [3:0] rec_type_i,   //! messageType octet
+    input  wire                [3:0] rec_type_i,   //! messageType, a nibble
     input  wire               [15:0] rec_seq_i,    //! the frame's sequenceId
     input  wire [TXTS_DELTA_W_P-1:0] rec_delta_i,  //! measured cycle distance
     input  wire                      rec_abort_i,  //! no measurement here
 
     //! ---- a new generation for the observer ----
-    //! seal_ack_i says that the request has crossed to it, not that it has taken it
+    //! only the echo says that it was taken; seal_ack_i does not
     output wire                     seal_req_o,
     output wire [TXTS_GEN_W_P-1:0]  seal_gen_o,
     input  wire                     seal_ack_i,
@@ -404,7 +403,7 @@ module KL_gptp_shadow #(
   assign dbg_tspush_o   = ts_arr_r;
   assign dbg_tspop_v_o  = tsf_pop_w;
 
-  // ---- bytes to the engine, one in a clock; the first byte takes the arrival time out ----
+  // ---- bytes to the engine, one word after the other; the first byte takes the arrival time out ----
   logic [TDATA_WIDTH_P-1:0] ser_data_r;
   logic [LANE_W_C-1:0]      ser_top_r;   //! the word's highest enabled lane
   logic                     ser_last_r, ser_busy_r, ser_sof_r;
@@ -701,20 +700,20 @@ module KL_gptp_shadow #(
 
   // ---- the fence ----
   //! A barrier (KL_gptp_txret) gives up the frames that the MAC already has, because a recovery of the MAC destroys
-  //! them. Those that are still in this module leave later. The fence draws the line between the two: it stops the
-  //! output at the end of a frame.
+  //! them. Those that are still in this module leave later. The fence draws the line between the two.
   //!
-  //! If a frame has begun to leave, its rest is discarded here and it counts as left. Waiting for the MAC to take the
-  //! rest could last for ever, since a stalled MAC is one of the reasons for a barrier.
+  //! Between two frames it stops the output. If a frame has begun to leave, its rest is discarded here and it counts as
+  //! left: a MAC in reset may never take the rest, and its reset may be what raised the barrier.
   //!
-  //! adp_tx_mux, behind this module, then has a frame without an end, and only its watchdog frees it. What that costs
-  //! is in GPTP_PLANE.md, "A torn frame" (#1152).
+  //! gptp_ctl_mux, behind this module, then has a frame without an end, and its watchdog closes it. What that costs is
+  //! in GPTP_PLANE.md, "A torn frame" (#1152).
   typedef enum logic [1:0] {FN_OPEN, FN_DISCARD, FN_HELD} fn_state_e;
   fn_state_e fn_S;
   logic fence_held_w;
   logic egress_hold_w;
 
-  //! after this clock the output stands between two frames; a beat taken in this clock counts
+  //! After this clock the output stands between two frames. A beat can still leave in the clock in which the hold
+  //! comes: a first beat then tears its frame, a last beat completes it.
   logic txo_sof_next_w;
   assign txo_sof_next_w = (txf_out_valid_w && txf_out_ready_w) ? txf_out_last_w : txo_sof_r;
 
@@ -864,7 +863,7 @@ module KL_gptp_shadow #(
       .dbg_state_o   (dbg_txts_state_o)
   );
 
-  //! only for benches, which read these nets by their path
+  //! nothing reads alloc_aidx_w and dbg_alloc_ovf_w today
   logic unused_w;
   assign unused_w = ^{alloc_aidx_w, dbg_alloc_ovf_w, txo_sof_r};
 
