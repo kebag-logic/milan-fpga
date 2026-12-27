@@ -290,11 +290,12 @@ def of_point(point: str, root: Path = ROOT) -> Shape:
 
 
 def findings(root: Path = ROOT, texts: dict[str, str] | None = None) -> list[str]:
-    """Each way the table breaks its rules: a slice over the cap or one that cannot hold a build of one or an SRP record
-    (ctrl_loop.c's _Static_assert), a build of both not over the slice that holds one build only or not under two builds
-    of one, a point whose shape is not listed, a listed shape whose polls poll_grade.py does not state, and a default
-    that is not the shipping configuration's streams; AECP_NOTICES_MOST (notice_findings); and the map edits' key
-    domain (key_findings)."""
+    """Each way the table breaks its rules: a slice over the cap or one that cannot hold a build of one or an SRP
+    record (ctrl_loop.c's _Static_assert), a build of both not over the slice that holds one build only or not under
+    two builds of one, a point whose shape is not listed, a listed shape with no point whose CTRL_LOOP_TX_MS is under
+    that of the points' shapes with its interfaces and at least its streams, a listed shape whose polls poll_grade.py
+    does not state, and a default that is not the shipping configuration's streams; AECP_NOTICES_MOST
+    (notice_findings); and the map edits' key domain (key_findings)."""
     text = text_of(root, texts)
     try:
         table = listed(text)
@@ -320,6 +321,13 @@ def findings(root: Path = ROOT, texts: dict[str, str] | None = None) -> list[str
         s = of_point(point, root)
         if s not in table:
             out.append(f'{point}: the builder states the shape {tuple(s)}, which ctrl_loop.h does not list')
+    rowed = {of_point(point, root) for point in BUILT}
+    for s in table.keys() - rowed:
+        wider = [w for w in rowed & table.keys() if w.interfaces == s.interfaces and w.sources >= s.sources
+                 and w.sinks >= s.sinks]
+        if table[s][TX] < max((table[w][TX] for w in wider), default=math.inf):
+            out.append(f'the shape {tuple(s)}: no point has its row, so its {TX}, {table[s][TX]} ms, may not be under '
+                       f'the figure of the shapes that hold it, {[(tuple(w), table[w][TX]) for w in wider]}')
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
     import run
@@ -515,6 +523,9 @@ def controls(root: Path = ROOT) -> list[str]:
         del poll_grade.STATED_US[of_point('8x8/1if', root)]
         if not any('poll_grade.py states the polls' in f for f in findings(root)):
             escaped.append('a listed shape whose polls are not stated')
+    # a shape no point's row covers, stated under the shape that holds it
+    if not any("no point has its row" in f for f in findings(root, {HEADER: planted_at(text, Shape(2, 2, 2), TX, 15)})):
+        escaped.append('a shape with no row at 15 ms of THE TRANSMIT')
     return escaped + notice_controls(root) + key_controls(root) + retry_controls(root)
 
 
@@ -644,7 +655,7 @@ CONTROLS = ('a shape the table does not list', 'a slice over the cap', 'a build 
             'the default streams not the shipping configuration\'s', 'a build of both at two builds of one',
             'the slice cap not the ruling\'s 1,600 us',
             'a model point built at another configuration than the harness\'s', 'a point whose shape is not listed',
-            'a listed shape whose polls are not stated',
+            'a listed shape whose polls are not stated', 'a shape with no row at 15 ms of THE TRANSMIT',
             'the notices most typed at the 1x1\'s 12 at one interface (earlier rule)',
             'an AVB interface\'s notices counted as two', 'two interfaces\' most under the 8x8\'s descriptors',
             'the notices with no shape header not the shipping configuration\'s',
