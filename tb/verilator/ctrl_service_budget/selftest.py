@@ -914,7 +914,7 @@ def cache_build_checks() -> list[Check]:
                 {k: v for k, v in runs['plain'][1].items() if k not in ('fetch_l1', 'xip')}))
             cases += [('no fetch L1 recorded', ('--fetch-l1', 'none'), True), ('no fetch L1 recorded', (), False)]
             got += [main_verdict(root / 'plain', '--reuse-build', *flags) for _, flags, _ in cases[-2:]]
-    refused = lambda verdict: verdict.startswith('exit 2:') and 'fetch L1 or arm' in verdict
+    refused = lambda verdict: verdict.startswith('exit 2:') and 'fetch L1, arm or glue' in verdict
     wrong = [f'{name} {" ".join(flags) or "(split)"}: {verdict}' for (name, flags, reuse), verdict in zip(cases, got)
              if not (verdict == 'reached' if reuse else refused(verdict))]
     out.append(('the run refuses a reused build of another fetch L1 or arm and reuses the selected one; '

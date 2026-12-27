@@ -312,7 +312,7 @@ packet grid.
 | CLOCK_DOMAIN LOCKED and UNLOCKED count edges of the gPTP clock-validity verdict that `tu` also carries, by a recorded rule | `hdl/milan/milan_datapath.sv:3469-3475`, `:3492` |
 | The RX parser hands every matched AVTPDU's listener index, timestamp, `tv`, `tu`, `mr`, sequence number and format header to the fabric | `hdl/milan/milan_datapath.sv:5418-5446` |
 | The format header holds AAF's format, `nsr`, `channels_per_frame`, `bit_depth`, `stream_data_length` and `sp`; the common-header `tu` is byte o+3 bit 0 | `hdl/ieee1722/avtp/avtp_stream_parser.sv:165-177` |
-| The AAF listener's format check compares the current format's subtype, format, `nsr`, depth and channel count, with `sp` clear (#765), and no samples-per-PDU check | `hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv:497-528` |
+| The AAF listener's format check compares the current format's subtype, format, `nsr`, depth and channel count, with `sp` clear (#765), and the frame size, so the samples per PDU (#948) | `fmt_ok_w` in `hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv` |
 | The RX monitor's media-lock ports for an external clock are wired but unused | `hdl/milan/milan_datapath.sv:5858-5865` (#74 ledger item 3) |
 | `PCMRX_TS` (`0x6C8`) is stream 0's last accepted timestamp, a CSR snapshot | `hdl/milan/milan_datapath.sv:2576`, `hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv:218`, `hdl/common/csr/milan_csr.sv:396` |
 | CSR words at or above `0x800` read zero unless the read window claims them | `hdl/common/csr/milan_csr.sv:2562-2581` |
@@ -463,11 +463,16 @@ AAF carries no samples-per-PDU field. The meter derives it from the PDU's own
 fields: `stream_data_length` must equal 6 x 4 x `channels_per_frame` octets,
 with `channels_per_frame` nonzero (IEEE 1722-2016 7.3.3, 7.3.5). Every PDU of a
 stream carries the same number of samples (7.3.5), so the check is stable for
-a stream. The RX monitor's format compare does not check the sample count
-(`hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv:512-528`), so the meter must.
-The bound input's current format agrees on every shipping shape, because every
-advertised input format has 6 samples per PDU
-(`avdecc/aem_descriptors.py:133`). The meter therefore keeps no second check.
+a stream. The RX monitor compares the frame size too (#948), but with the bound
+input's current format, and its verdict does not reach the meter
+(`fmt_ok_w` in `hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv`), so the meter has
+its own check. The two agree on every shipping shape, because every advertised
+input format has 6 samples per PDU (`avdecc/aem_descriptors.py:133`).
+
+The number of channels and `bit_depth` are not compared with the Base formats.
+Neither changes the media clock: the timestamps and the 6 samples per PDU give
+it alone. A stream whose channel count or depth is not the bound input's is
+found by the RX monitor's format compare, which checks both (#765).
 
 A PDU outside this format is not consumed. A stream of it never locks the
 meter, so the servo holds over rather than following a guess. Refused, and
@@ -977,7 +982,8 @@ STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
   (every k other than 1 and 2), and a failed check across a gap
   ([Lost PDUs](#lost-pdus)). Under E8 the rate is valid after 2,048 group
   intervals.
-- **Lock:** 8 clean consecutive accepted PDUs in, 100 ms without one out
+- **Lock:** 8 clean consecutive accepted PDUs in, not counting one that shows
+  a gap; 100 ms without one out
   (`hdl/ieee1722/crf/KL_crf_rx.sv:301-303`), the AAF media-lock contract
   `KL_crf_rx` mirrors. As there, a sequence gap breaks the settle run before
   lock and does not drop a lock already held (`:576-577`). The servo-with-meter
@@ -1010,6 +1016,31 @@ STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
   largest deviation are the bench's measurement of a talker's timestamp
   regularity. The largest deviation also holds the talker's rate offset
   across a group: about 190 ns at 100 ppm.
+
+#### Inside the module
+
+`KL_aaf_clock_meter` works in two sequences: three stages for each PDU (S1 to
+S3) and six for each complete group (G1 to G6). Four choices in it do not show
+in the code:
+
+- **No handshake, but a spacing the parser keeps.** Two consumed PDUs must be
+  at least 2 cycles apart, because S2 compares a PDU with the last sequence
+  number and the group's reference, which S3 writes for the PDU before. The
+  parser fires at most once per frame, and an Ethernet frame has at least 64
+  octets, so its pulses are at least 64 / (`TDATA_WIDTH` / 8) cycles apart:
+  8 at 64 bits. Two complete groups are 16 PDUs apart, so the stages of two
+  groups never overlap.
+- **No DSP.** The expected `stream_data_length` is a product with a constant,
+  written as shifts and adds. Yosys does not honour the `use_dsp` attribute
+  that `KL_media_nco` uses for the same purpose.
+- **The group's reference goes through an adder.** The module holds the
+  timestamp the next PDU should have, not that of PDU 0. A copy of PDU 0's
+  timestamp from one register to another has no logic between them. When the
+  placer put the two in different clock regions, that path fell under the
+  required hold margin (#927).
+- **The snapshot ring has no reset.** It is distributed RAM, read and written
+  at one address in the same cycle: the old entry out, the new one in. The fill
+  count keeps an entry from use before it is written.
 
 ### Selection decode and gating
 

@@ -126,7 +126,7 @@ LAYERS = (
     Anchor("Backend refusals", "hdl/milan/KL_nvm_backend.sv", "N_NAME_MAX_C = 128", "128 names", KEEP),
     Anchor("Backend refusals", "hdl/milan/KL_nvm_backend.sv", "N_STREAM_IN_P > 16",
            "16 streams per direction", KEEP),
-    Anchor("Map writer", "hdl/milan/milan_datapath.sv", "amr_rid_w  = 8'h60 + 8'(p)", "ids 96 + port", KEEP),
+    Anchor("Map writer", "hdl/milan/map/KL_map_records.sv", "amr_rid_w  = 8'h60 + 8'(p)", "ids 96 + port", KEEP),
     Anchor("Map writer", "hdl/milan/milan_datapath.sv", "debounce (DR2a,", "500 ms window", KEEP),
     Anchor("Firmware, shipping writer", "sw/firmware/milan_baremetal/milan_baremetal.c",
            "NVM_ID_NAME  0x80u", "fixed id blocks", KEEP),
@@ -147,7 +147,7 @@ LAYERS = (
 CITED = (
     Anchor("name count", "sw/builder/endstation_builder.py", "def aem_name_count(", "", ""),
     Anchor("capacity reader", "sw/builder/endstation_builder.py", "def nvm_name_capacity(", "", ""),
-    Anchor("key owner", "hdl/milan/milan_datapath.sv", "owner register only ever holds", "", ""),
+    Anchor("key owner", "hdl/milan/map/KL_map_records.sv", "owner register only ever holds", "", ""),
     Anchor("datasheet", "scripts/nvm_contract.py", "Micron N25Q128 Table 32", "", ""),
     Anchor("flash map", "sw/litex/milan_soc.py", '"journal_klj3": {"offset": 0xE4_0000', "", ""),
     Anchor("SPI clock", "sw/litex/milan_soc.py", "clk_freq=int(12.5e6)", "", ""),
