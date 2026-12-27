@@ -114,19 +114,19 @@ def single_checks(graded: Graded) -> tuple[list[Check], list[str]]:
     MRPDU parser; with the skipped and late findings named."""
     la, join = LA, JOIN
     out = []
-    # MSRP's commit at 1,000 ms arms its join timer, run out by the 19th TICK after its build, at 1,180 ms
-    first_rows, first = graded(((1_000, MSRP, False, 0), (1_181, MSRP, True, 0)),
+    # MSRP's commit at 1,010 ms arms its join timer, run out by the 18th TICK after its build, at 1,180 ms
+    first_rows, first = graded(((1_010, MSRP, False, 0), (1_181, MSRP, True, 0)),
                                ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP')))
     out.append(("a LeaveAll whose owner's join timer still runs is timed from that timer's run-out, its transmit "
                 "opportunity: 1 ms after the 1,180 ms TICK, though 131 ms after the run-out, and sent there",
-                mrpdu_grade.JOIN_CS == 19 and row(first_rows, 'leaveall') == 1.0 and by(first) == {'sent': 1}
+                mrpdu_grade.JOIN_CS == 18 and row(first_rows, 'leaveall') == 1.0 and by(first) == {'sent': 1}
                 and first['runs']['late'] == 0 and not first['failing'], str((first_rows, first))))
-    idle_rows, idle = graded(((1_000, MSRP, False, 0), (1_301, MSRP, True, 0)), ((1_300, la, 'if0 MSRP'),))
+    idle_rows, idle = graded(((1_010, MSRP, False, 0), (1_301, MSRP, True, 0)), ((1_300, la, 'if0 MSRP'),))
     out.append(("a LeaveAll whose owner's join timer has run out is timed from the run-out's own TICK and sent at once",
                 row(idle_rows, 'leaveall') == 1.0 and by(idle) == {'sent': 1}, str((idle_rows, idle))))
-    _, skipped = graded(((1_000, MSRP, False, 0), (1_181, MSRP, False, 0), (1_371, MSRP, True, 0)),
-                        ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP'), (1_370, join, 'if0 MSRP')))
-    _, late = graded(((1_000, MSRP, False, 0), (1_240, MSRP, True, 0)),
+    _, skipped = graded(((1_010, MSRP, False, 0), (1_181, MSRP, False, 0), (1_361, MSRP, True, 0)),
+                        ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP'), (1_360, join, 'if0 MSRP')))
+    _, late = graded(((1_010, MSRP, False, 0), (1_240, MSRP, True, 0)),
                      ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP')))
     one = named(s=skipped, l=late)
     out.append(("a LeaveAll its owner sends after an MRPDU without it, a transmit opportunity skipped, is named; one "
@@ -134,16 +134,16 @@ def single_checks(graded: Graded) -> tuple[list[Check], list[str]]:
                 by(late) == {'late': 1} and one == [
                     "s: the LeaveAll timer's run-out at 1050.001 ms (if0 MSRP): its first transmit opportunity at "
                     "1180.000 ms sent an MRPDU without the LeaveAll at 1181.000 ms, and the LeaveAll went at "
-                    "1371.000 ms, 191.000 ms after it (LeaveAll past its first transmit opportunity)",
+                    "1361.000 ms, 181.000 ms after it (LeaveAll past its first transmit opportunity)",
                     "l: the LeaveAll timer's run-out at 1050.001 ms (if0 MSRP): its LeaveAll at 1240.000 ms, 60.000 ms "
-                    "after its first transmit opportunity at 1180.000 ms, past THE TRANSMIT's 49 ms (LeaveAll late)"],
+                    "after its first transmit opportunity at 1180.000 ms, past THE TRANSMIT's 52 ms (LeaveAll late)"],
                 str(one)))
-    _, apart = graded(((1_000, MSRP, False, 0), (1_100, MVRP, False, 0), (1_181, MSRP, True, 0)),
+    _, apart = graded(((1_010, MSRP, False, 0), (1_100, MVRP, False, 0), (1_181, MSRP, True, 0)),
                       ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP')))
     out.append(("the LeaveAll is its owner's: another application's MRPDU before it skips nothing",
                 by(apart) == {'sent': 1}, str(apart)))
-    _, absent = graded(((1_000, MSRP, False, 0),), ((1_050, la, 'if0 MSRP'),), ordinary=(1_300,))
-    _, pending = graded(((1_000, MSRP, False, 0),), ((1_050, la, 'if0 MSRP'),), ordinary=(1_200,))
+    _, absent = graded(((1_010, MSRP, False, 0),), ((1_050, la, 'if0 MSRP'),), ordinary=(1_300,))
+    _, pending = graded(((1_010, MSRP, False, 0),), ((1_050, la, 'if0 MSRP'),), ordinary=(1_200,))
     gone = named(a=absent, u=pending)
     out.append(("no MRPDU of its owner after a run-out is absent and named where the log runs on past the owner's "
                 "opportunity and the bound, and unresolved, not named, where it ends first",
@@ -162,32 +162,32 @@ def overlap_checks(graded: Graded) -> list[Check]:
     la, join = LA, JOIN
     out = []
     # PR #934's overlap: MSRP's and MVRP's timers overlap, and MVRP's LeaveAll comes first after MSRP's expiry
-    _, swap = graded(((1_000, MSRP, False, 0), (1_040, MVRP, False, 0), (1_181, MSRP, False, 0),
-                      (1_221, MVRP, True, 0), (1_371, MSRP, True, 0)),
+    _, swap = graded(((1_010, MSRP, False, 0), (1_045, MVRP, False, 0), (1_181, MSRP, False, 0),
+                      (1_221, MVRP, True, 0), (1_361, MSRP, True, 0)),
                      ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP'), (1_190, la, 'if0 MVRP'),
-                      (1_220, join, 'if0 MVRP'), (1_370, join, 'if0 MSRP')))
+                      (1_220, join, 'if0 MVRP'), (1_360, join, 'if0 MSRP')))
     out.append(("two participants' timers overlapping: the MSRP owner's LeaveAll, which MVRP's at 1,221 ms precedes, "
-                "skipped MSRP's first opportunity at 1,180 ms and is named there, 191 ms late; MVRP's is sent",
+                "skipped MSRP's first opportunity at 1,180 ms and is named there, 181 ms late; MVRP's is sent",
                 by(swap) == {'sent': 1, 'skipped': 1} and named(o=swap) == [
                     "o: the LeaveAll timer's run-out at 1050.001 ms (if0 MSRP): its first transmit opportunity at "
                     "1180.000 ms sent an MRPDU without the LeaveAll at 1181.000 ms, and the LeaveAll went at "
-                    "1371.000 ms, 191.000 ms after it (LeaveAll past its first transmit opportunity)"], str(swap)))
-    _, clean = graded(((1_000, MSRP, False, 0), (1_040, MVRP, False, 0), (1_181, MSRP, True, 0),
+                    "1361.000 ms, 181.000 ms after it (LeaveAll past its first transmit opportunity)"], str(swap)))
+    _, clean = graded(((1_010, MSRP, False, 0), (1_045, MVRP, False, 0), (1_181, MSRP, True, 0),
                        (1_221, MVRP, True, 0)),
                       ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP'), (1_190, la, 'if0 MVRP'),
                        (1_220, join, 'if0 MVRP')))
-    _, reordered = graded(((900, MVRP, False, 0), (1_000, MSRP, False, 0), (1_101, MVRP, True, 0),
+    _, reordered = graded(((900, MVRP, False, 0), (1_010, MSRP, False, 0), (1_101, MVRP, True, 0),
                            (1_181, MSRP, True, 0)),
                           ((1_050, la, 'if0 MSRP'), (1_100, la, 'if0 MVRP'), (1_180, join, 'if0 MSRP')))
     out.append(("overlapping timers whose owners each send their LeaveAll at their own first opportunity pass, the "
                 "LeaveAlls in the expiries' order or in the reverse one (MVRP's at once, MSRP's at its join timer's "
                 "run-out)", by(clean) == {'sent': 2} and by(reordered) == {'sent': 2} and not clean['failing'] and
                 not reordered['failing'], str((clean, reordered))))
-    _, other_if = graded(((1_000, MVRP, False, 1), (1_181, MVRP, False, 1), (1_371, MVRP, True, 1)),
-                         ((1_050, la, 'if1 MVRP'), (1_180, join, 'if1 MVRP'), (1_370, join, 'if1 MVRP')))
-    _, late_if = graded(((1_000, MSRP, False, 1), (1_240, MSRP, True, 1)),
+    _, other_if = graded(((1_010, MVRP, False, 1), (1_181, MVRP, False, 1), (1_361, MVRP, True, 1)),
+                         ((1_050, la, 'if1 MVRP'), (1_180, join, 'if1 MVRP'), (1_360, join, 'if1 MVRP')))
+    _, late_if = graded(((1_010, MSRP, False, 1), (1_240, MSRP, True, 1)),
                         ((1_050, la, 'if1 MSRP'), (1_180, join, 'if1 MSRP')))
-    _, gone_mvrp = graded(((1_000, MVRP, False, 0),), ((1_050, la, 'if0 MVRP'),), ordinary=(1_300,))
+    _, gone_mvrp = graded(((1_010, MVRP, False, 0),), ((1_050, la, 'if0 MVRP'),), ordinary=(1_300,))
     four = named(a=other_if, b=late_if, c=gone_mvrp)
     out.append(("skipped, late and absent LeaveAlls are named for either application on either interface: MVRP's "
                 "skipped on interface 1, MSRP's late on interface 1, MVRP's absent on interface 0",
@@ -196,9 +196,9 @@ def overlap_checks(graded: Graded) -> list[Check]:
                 and four[1].startswith("b: the LeaveAll timer's run-out at 1050.001 ms (if1 MSRP)")
                 and four[2].startswith("c: the LeaveAll timer's run-out at 1050.001 ms (if0 MVRP): no MRPDU of its "
                                        "owner") and four[2].endswith('(LeaveAll absent)'), str(four)))
-    _, apart_if = graded(((1_000, MSRP, False, 0), (1_000, MSRP, False, 1), (1_181, MSRP, True, 1),
-                          (1_183, MSRP, False, 0), (1_373, MSRP, True, 0)),
-                         ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP'), (1_370, join, 'if0 MSRP')))
+    _, apart_if = graded(((1_010, MSRP, False, 0), (1_010, MSRP, False, 1), (1_181, MSRP, True, 1),
+                          (1_183, MSRP, False, 0), (1_363, MSRP, True, 0)),
+                         ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP'), (1_360, join, 'if0 MSRP')))
     out.append(("the owner is its interface's too: interface 1's MSRP LeaveAll does not answer interface 0's MSRP "
                 "run-out, whose own skipped its first opportunity", by(apart_if) == {'skipped': 1} and
                 [f['who'] for f in apart_if['leave_all']['failing']] == ['if0 MSRP'], str(apart_if)))
@@ -209,9 +209,9 @@ def record_checks(graded: Graded, one: list[str]) -> list[Check]:
     """A run-out whose owner the testbench recorded unresolved or did not record, and the run each finding fails."""
     la, join = LA, JOIN
     out = []
-    _, unresolved = graded(((1_000, MSRP, False, 0), (1_181, MSRP, True, 0)),
+    _, unresolved = graded(((1_010, MSRP, False, 0), (1_181, MSRP, True, 0)),
                            ((1_050, la, 'unresolved 0001a2b4'), (1_180, join, 'if0 MSRP')))
-    _, unrecorded = graded(((1_000, MSRP, False, 0), (1_181, MSRP, True, 0)), ((1_050, la, None),))
+    _, unrecorded = graded(((1_010, MSRP, False, 0), (1_181, MSRP, True, 0)), ((1_050, la, None),))
     lost = named(r=unresolved, n=unrecorded)
     out.append(("a LeaveAll timer's run-out with its owner recorded unresolved, or with no owner recorded, is unowned "
                 "and named, never bound to the LeaveAll that comes first", by(unresolved) == {'unowned': 1} and
@@ -237,25 +237,25 @@ def anchor_checks(graded: Graded) -> list[Check]:
     posted TICKs."""
     la, join, pt = LA, JOIN, 'on_pt_timer'
     # MVRP's LeaveAll timer runs out after MSRP's skipped opportunity, inside MSRP's join interval, and goes first
-    _, inside = graded(((1_000, MSRP, False, 0), (1_010, MVRP, False, 0), (1_181, MSRP, False, 0),
-                        (1_191, MVRP, True, 0), (1_371, MSRP, True, 0)),
+    _, inside = graded(((1_010, MSRP, False, 0), (1_020, MVRP, False, 0), (1_181, MSRP, False, 0),
+                        (1_191, MVRP, True, 0), (1_361, MSRP, True, 0)),
                        ((1_050, la, 'if0 MSRP'), (1_180, join, 'if0 MSRP'), (1_185, la, 'if0 MVRP'),
-                        (1_190, join, 'if0 MVRP'), (1_370, join, 'if0 MSRP')))
+                        (1_190, join, 'if0 MVRP'), (1_360, join, 'if0 MSRP')))
     out = [("a LeaveAll timer's run-out inside another participant's join interval, after its skipped opportunity, "
             "whose LeaveAll goes first: MSRP's is named skipped at its 1,180 ms opportunity, MVRP's is sent",
             by(inside) == {'sent': 1, 'skipped': 1} and named(b=inside) == [
                 "b: the LeaveAll timer's run-out at 1050.001 ms (if0 MSRP): its first transmit opportunity at "
-                "1180.000 ms sent an MRPDU without the LeaveAll at 1181.000 ms, and the LeaveAll went at 1371.000 ms, "
-                "191.000 ms after it (LeaveAll past its first transmit opportunity)"], str(inside))]
-    # the periodic timer's run-out at 1,300 ms; MSRP's join timer ran out at 1,180 ms, and a commit at 1,250 ms arms one
+                "1180.000 ms sent an MRPDU without the LeaveAll at 1181.000 ms, and the LeaveAll went at 1361.000 ms, "
+                "181.000 ms after it (LeaveAll past its first transmit opportunity)"], str(inside))]
+    # the periodic timer's run-out at 1,300 ms; MSRP's join timer ran out at 1,180 ms, and a commit at 1,260 ms arms one
     # to the 1,430 ms TICK; each build at 1,360 or 1,460 ms sends nothing
     cases = dict(
-        alone=graded(((1_000, MSRP, False, 0),), ((1_300, pt, 'if0 MSRP'),), (1_400,), ((1_360, 'if0 MSRP'),)),
-        callback=graded(((1_000, MSRP, False, 0),), ((1_300, pt, 'if0 MSRP'), (1_330, join, 'if0 MVRP')), (1_400,),
+        alone=graded(((1_010, MSRP, False, 0),), ((1_300, pt, 'if0 MSRP'),), (1_400,), ((1_360, 'if0 MSRP'),)),
+        callback=graded(((1_010, MSRP, False, 0),), ((1_300, pt, 'if0 MSRP'), (1_330, join, 'if0 MVRP')), (1_400,),
                         ((1_360, 'if0 MSRP'), (1_361, 'if0 MVRP'))),
-        own=graded(((1_000, MSRP, False, 0), (1_250, MSRP, False, 0)), ((1_300, pt, 'if0 MSRP'),), (),
+        own=graded(((1_010, MSRP, False, 0), (1_260, MSRP, False, 0)), ((1_300, pt, 'if0 MSRP'),), (),
                    ((1_460, 'if0 MSRP'),)),
-        other=graded(((1_000, MSRP, False, 0), (1_250, MVRP, False, 0)), ((1_300, pt, 'if0 MSRP'),), (),
+        other=graded(((1_010, MSRP, False, 0), (1_260, MVRP, False, 0)), ((1_300, pt, 'if0 MSRP'),), (),
                      ((1_460, 'if0 MSRP'),)))
     late = {k: ([(f['kind'], f['from_ms'], f['after_ms']) for f in h['failing']], h['runs']['empty'])
             for k, (_, h) in cases.items()}
@@ -267,7 +267,7 @@ def anchor_checks(graded: Graded) -> list[Check]:
                          'callback': ([('periodic', 1300.001, 59.979)], 1), 'own': ([], 1),
                          'other': ([('periodic', 1300.001, 159.979)], 0)} and said == [
                     "c: the periodic timer's run-out at 1300.001 ms (if0 MSRP): its owner's first frame or build "
-                    "59.979 ms after the owner's transmit opportunity at 1300.001 ms, past THE TRANSMIT's 49 ms "
+                    "59.979 ms after the owner's transmit opportunity at 1300.001 ms, past THE TRANSMIT's 52 ms "
                     "(late)"],
                 str((late, said))))
     return out + unowned_checks(graded)
@@ -280,13 +280,13 @@ def unowned_checks(graded: Graded) -> list[Check]:
     join, pt = JOIN, 'on_pt_timer'
     cases = dict(
         # no owner recorded; its build at 1,360 ms sends nothing, 59.979 ms after the run-out
-        none=graded(((1_000, MSRP, False, 0), (1_040, MVRP, False, 0)), ((1_300, pt, None), (1_330, join, 'if0 MVRP')),
+        none=graded(((1_010, MSRP, False, 0), (1_045, MVRP, False, 0)), ((1_300, pt, None), (1_330, join, 'if0 MVRP')),
                     (1_400,), ((1_360, 'if0 MVRP'),)),
-        # no owner recorded, and MVRP's join timer, armed at 1,250 ms, runs to the 1,430 ms TICK: the latest of the
+        # no owner recorded, and MVRP's join timer, armed at 1,260 ms, runs to the 1,430 ms TICK: the latest of the
         # participants' opportunities would hold the build at 1,460 ms
-        running=graded(((1_000, MSRP, False, 0), (1_250, MVRP, False, 0)), ((1_300, pt, None),), (), (1_460,)),
+        running=graded(((1_010, MSRP, False, 0), (1_260, MVRP, False, 0)), ((1_300, pt, None),), (), (1_460,)),
         # the owner recorded unresolved, and its build's MRPDU on time at 1,191 ms
-        unresolved=graded(((1_000, MSRP, False, 0), (1_191, MSRP, False, 0)), ((1_190, join, 'unresolved 0001a2b4'),)))
+        unresolved=graded(((1_020, MSRP, False, 0), (1_191, MSRP, False, 0)), ((1_190, join, 'unresolved 0001a2b4'),)))
     lost = {k: [(f['kind'], f['outcome'], f.get('recorded')) for f in h['failing']] for k, (_, h) in cases.items()}
     said = named_late(cases['none'][1]) + named_late(cases['unresolved'][1])
     args = argparse.Namespace(cpu_regions='cover', mutation='none', record_budget_findings=True,
@@ -312,13 +312,13 @@ def foreign_checks(graded: Graded) -> list[Check]:
     """A run-out judged on its owner alone (mrpdu_grade.horizon, served, start_of; PR #934): another participant's
     running join timer never defers its deadline, another participant's MRPDU never answers or times it, and its row
     starts at its owner's opportunity. Each for either application on either interface, the other participant the
-    other application on the other interface, its last commit at 1,250 ms arming its join timer to the 1,430 ms TICK."""
+    other application on the other interface, its last commit at 1,260 ms arming its join timer to the 1,430 ms TICK."""
     pt = 'on_pt_timer'
     combos = [(i, app, MVRP if app == MSRP else MSRP) for i in (0, 1) for app in (MSRP, MVRP)]
     missing, frames, starts = {}, {}, {}
     for i, app, other in combos:
         who = f'if{i} {mrpdu_grade.APPLICATIONS[app]}'
-        prior = ((1_000, app, False, i), (1_250, other, False, 1 - i))
+        prior = ((1_010, app, False, i), (1_260, other, False, 1 - i))
         timer = ((1_300, pt, who),)
         failing = lambda h: [(f['kind'], f['outcome'], f['who'], f['from_ms']) for f in h['failing']]
         _, peer = graded(prior, timer, (1_400,))
@@ -333,9 +333,9 @@ def foreign_checks(graded: Graded) -> list[Check]:
             out[case] = ([o for o, n in held['runs'].items() if n], failing(held),
                          {r['probe'].split('.mrpdu.')[1]: r['ms'] for r in rows})
         frames[who] = out
-        # the owner's join timer, armed at 1,250 ms, runs to the 1,430 ms TICK; the other participant's ran out at
+        # the owner's join timer, armed at 1,260 ms, runs to the 1,430 ms TICK; the other participant's ran out at
         # 1,180 ms; one TX_HEAD write at 1,440 ms commits both participants' MRPDUs on the owner's interface
-        rows, _ = graded(((1_000, other, False, i), (1_250, app, False, i), (1_440, app, False, i),
+        rows, _ = graded(((1_010, other, False, i), (1_260, app, False, i), (1_440, app, False, i),
                           (1_440, other, False, i)), timer)
         starts[who] = {r['probe'].split('.mrpdu.')[1]: r['ms'] for r in rows}
     name = {i_a: f'if{i_a[0]} {mrpdu_grade.APPLICATIONS[i_a[1]]}' for i_a in ((i, a) for i, a, _ in combos)}
@@ -362,7 +362,7 @@ def builder_checks(graded: Graded) -> list[Check]:
     """A run-out settled only by a build that can be its owner's (mrpdu_grade.settle, candidate; PR #934): the build's
     participant as the testbench records it at the build (srp_mbx.c's build_mrpdu builds one participant's MRPDU), for
     either application on either interface, the other participant the other application on the other interface. The
-    owner's opportunity is the run-out at 1,300.001 ms (its last commit at 1,000 ms) or, its join timer armed at 1,250
+    owner's opportunity is the run-out at 1,300.001 ms (its last commit at 1,010 ms) or, its join timer armed at 1,260
     ms, the 1,430 ms TICK; the owner's MRPDU comes at 1,431 ms."""
     pt = 'on_pt_timer'
     got = {}
@@ -371,13 +371,13 @@ def builder_checks(graded: Graded) -> list[Check]:
         mine = (1_431, app, False, i)
         cases = dict(
             # another participant's timely build and MRPDU, the owner's 131 ms later
-            other=(((1_000, app, False, i), (1_311, other, False, 1 - i), mine), ()),
+            other=(((1_010, app, False, i), (1_311, other, False, 1 - i), mine), ()),
             # a build at 1,311 ms whose participant the testbench did not record, sending nothing
-            unattributed=(((1_000, app, False, i), mine), (1_311,)),
+            unattributed=(((1_010, app, False, i), mine), (1_311,)),
             # the owner's own join timer running: its own build at 1,311 ms, before its opportunity, sends nothing
-            early=(((1_250, app, False, i), mine), ((1_311, who),)),
+            early=(((1_260, app, False, i), mine), ((1_311, who),)),
             # the owner's own join timer running, another participant's MRPDU at 1,311 ms
-            joined=(((1_250, app, False, i), (1_311, other, False, 1 - i), mine), ()))
+            joined=(((1_260, app, False, i), (1_311, other, False, 1 - i), mine), ()))
         for case, (sends, idle) in cases.items():
             rows, held = graded(sends, ((1_300, pt, who),), (1_500,), idle)
             got[(who, case)] = ([o for o, n in held['runs'].items() if n],
