@@ -28,7 +28,7 @@
       on its own tlast beat (3 beats at TDATA_WIDTH=64) is followed
       immediately by a correctly-parsed next frame. The pre-2026-07-05 code
       only re-armed on a tlast that arrived with header_ready and DID need
-      the idle beat; tb/verilator/classifier drives a zero-idle line-rate
+      the idle beat; the classifier bench drives a zero-idle line-rate
       burst of such frames and its rotated-model negative fails loudly on
       that shape.
 ------------------------------------------------------------------------------
@@ -75,7 +75,7 @@ module traffic_classifier #(
 axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) m_axis_fifo();
 //! Storing incoming packets in the fifo till headers parsing is completed.
 //! Open-core AXIS FIFO (Forencich verilog-axis), replacing xpm_fifo_axis — makes
-//! this module Verilator-simulatable and vendor-neutral (see docs/integration/PORTING_GUIDE.md).
+//! this module simulatable and vendor-neutral (see docs/integration/PORTING_GUIDE.md).
 //! Common-clock, non-packet (FRAME_FIFO=0), tkeep+tlast, no tid/tdest/tuser.
 axis_fifo #(
    .DEPTH(FIFO_DEPTH),

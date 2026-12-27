@@ -83,7 +83,7 @@ parameter int PCP_BIT_WIDTH = 3;
 //! is compact on purpose and there are no slices to pay for it.
 //!
 //! HOW MUCH THIS BUYS IS AN ESTIMATE, NOT A RESULT. No Vivado run has been made
-//! against this map. Open synthesis (yosys synth_xilinx xc7, 2026-07-27) puts
+//! against this map. An open tool (yosys, xc7, 2026-07-27) puts
 //! the whole milan_datapath saving at -812 LUT1..6 / -1224 including bare INV /
 //! -590 FF / -3 BRAM / -3 DSP, which converts to roughly 147..314 slices
 //! against the 282 the placer asked for - i.e. it may well still be short.
