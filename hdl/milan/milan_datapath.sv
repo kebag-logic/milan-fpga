@@ -2321,25 +2321,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign rx_axis_from_mac.tready  = rx_axis_fabric.tready;
   end endgenerate
 
-  // ==========================================================================
-  //  ADP — served by the protocol processor (KL_pp_shadow), not here
-  // ==========================================================================
-  //! adp_advertiser.sv, KL_adp_parser.sv and adp_pkg.sv are DELETED. The
-  //! processor's KL_adp_engine owns ENTITY_AVAILABLE/DEPARTING, the
-  //! ENTITY_DISCOVER answer and the available_index, off the SAME 0x600 CSR
-  //! identity group this file used to feed the advertiser from.
-  //!
-  //! WHAT MOVED, AND WHAT DIED WITH IT:
-  //!   - available_index: LIVE, published by the processor
-  //!     (adp_next_avail_index_o -> pp_cd_adp_avail_index_w).
-  //!   - the 1 Hz re-advertise tick, the link-edge -> advertise/depart pulses
-  //!     and the ENTITY_DISCOVER decode: INTERNAL to the processor now. It
-  //!     takes link_up_i as a LEVEL and runs its own timer service, so this
-  //!     file no longer synthesises an edge for it.
-  //!   - A_ADP_DIAG 0x668's depart/rearm/sent/discover-rx counters, the last
-  //!     message word and the advertiser state: STRUCTURAL ZERO. The
-  //!     processor publishes no equivalent through the class-D face, and a
-  //!     plausible-looking count here would be a mirror of nothing.
+  // ---- ADP ----
+  //! The processor advertises the entity. It publishes its available_index and no other count, so ADP_DIAG reads 0.
   assign adp_available_index = pp_cd_adp_avail_index_w;
   assign adp_depart_cnt = 8'd0;
   assign adp_rearm_cnt = 8'd0;
@@ -2442,9 +2425,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       else if (tkd_crf_p_w)           tkd_crf_pend_r <= 1'b0;
     end
   end : tkd_crf_evt
-  //! context vector: AAF talkers 0..N-1, CRF (when this shape has one) at N
-  //! (a generate, not a width-bending conditional: the two arms have
-  //! different exact widths and the ternary form lints as trunc+expand)
+  //! which rows are sending: the AAF talkers, then the CRF output if the shape has one
   wire [ACMP_SRC_C-1:0] tkd_streaming_w;
   generate if (ACMP_SRC_C > N_STREAMS) begin : g_tkd_crf
     assign tkd_streaming_w = {crft_emit_en_w, aaf_stream_en_w};
