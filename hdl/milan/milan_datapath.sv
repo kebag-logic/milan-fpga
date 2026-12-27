@@ -2379,7 +2379,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [63:0] pp_amap_edit_record_w, pp_amap_edit_value_w;
   logic [63:0] pp_amap_edit_data_w;
   wire        pp_amap_edit_wait_w;
-  //! the restore's side (block amr_fsm)
+  //! the restore's side, from KL_map_records
   logic        amr_own_r;
   //! hold_r: from the reset to the end of the maps' restore. run_w: the part of it after the processor's own restore.
   //! rb_r: for one cycle, every map goes back to its reset value
@@ -3750,7 +3750,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   // ---- AVTP receive monitor ----
   //! It reads the received frames beside their path and counts for the streams in the stream table. Software reads the
-  //! counters at 0x6B8, and a controller with GET_COUNTERS (#69).
+  //! counters in the window at 0x800, and those of input 0 from 0x6B8 on too. A controller reads them with GET_COUNTERS
+  //! (#69).
   localparam int NSIDX_W_C = (N_STREAMS <= 1) ? 1 : $clog2(N_STREAMS);
   //! public: a bench reads the table
   wire [64*N_STREAMS-1:0] strtbl_sid_w /* verilator public_flat_rd */;
@@ -4292,7 +4293,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [7:0] mon_wire_chans_w;
   wire [N_STREAMS*4-1:0] mon_wire_chans_all_w;   //! per-stream (follow-up 3)
 
-  //! One monitor for all AAF inputs. The registers at 0x6B8 show input 0, and the window at 0x800 shows each of them.
+  //! One monitor for all AAF inputs. The registers from 0x6B8 on show input 0, and the window at 0x800 shows each of
+  //! them.
   wire        avtprx_accept_p_w;
   wire [3:0]  avtprx_accept_idx_w;
   wire        pcmrx_pdu_p_w, pcmrx_drop_p_w;
@@ -4720,7 +4722,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [15:0]            rq_early_w      /* verilator public_flat_rd */;
   wire [15:0]            rq_untimed_w    /* verilator public_flat_rd */;
   wire [15:0]            rq_slips_w      /* verilator public_flat_rd */;
-  //! the PDUs dropped for one of these reasons; it stops at its top
+  //! the PDUs with a late or an early sample; it stops at its top
   wire [15:0]            rq_refused_w    /* verilator public_flat_rd */;
 
   for (genvar s = 0; s < N_STREAMS; s++) begin : g_render_status
@@ -5016,8 +5018,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   // ---- MAAP ----
   //! It claims the destination addresses of the streams (IEEE 1722-2016 Annex B). With MAAP_P = 0 they come from
-  //! AAF_DMAC in the CSR, and MAAP_STAT0/1 (0x6D0, 0x6D4) read 0. The split build has no engine either: the firmware
-  //! claims the addresses and writes them to AAF_DMAC (sw/firmware/ctrl/maap/README.md).
+  //! AAF_DMLO and AAF_DMHI in the CSR, and MAAP_STAT0/1 (0x6D0, 0x6D4) read 0. The split build has no engine either:
+  //! the firmware claims the addresses and writes them there (sw/firmware/ctrl/maap/README.md).
   generate if ((MAAP_P != 0) && (CTRL_SPLIT_P == 0)) begin : g_maap
   KL_maap #(.CLK_FREQ_HZ_P(MAAP_CLK_HZ_P)) maap_engine (
     .clk_i (axis_clk), .rst_n (axis_resetn),
