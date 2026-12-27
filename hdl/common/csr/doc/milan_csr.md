@@ -57,11 +57,13 @@ Only a value that software writes before the block it sets is started may carry 
 ## The window for one stream
 
 `STRM_SEL` names a stream, and the words from `0x810` on show it.
-For stream 0 these are the flat registers of older firmware under a second address.
+Some words of stream 0 are the flat registers of older firmware under a second address, such as talker 0's enable bit and address.
 
-The other streams live in the RAM of their engine: `KL_avtp_rx_monitor_ctx` for listeners, `KL_aaf_packetizer` for talkers.
+Other words live in the RAM of the stream's engine: `KL_avtp_rx_monitor_ctx` for listeners, `KL_aaf_packetizer` for talkers.
 That RAM has one read port, which the engine gives away only when it is idle. So the window waits for it.
-It also ignores an answer in the first 4 cycles, because that can still belong to the address before.
+It also ignores an answer in the first 3 cycles, because that can still belong to the address before.
+
+A listener's binding and the SRP words of the streams above 0 have no source today and read 0.
 
 `STRM_SNAP` collects a stream's state and its counters. Of stream 0 they are all from one cycle. Of any other stream they are read one after the other.
 
@@ -82,7 +84,7 @@ When a block goes, its settings still store and reach nothing, and its status wo
 | `0x668`, `0x674`, `0x650`, `0x6E8`, `0x6F4`, `0x768` to `0x770` | counters and states of the control protocols |
 
 The protocol processor does that work now. Its words start at `0x920`.
-In the module, the text of such a port says "no reader" or "no source".
+In the module, the text of such a port says so.
 
 ## A value that is not a measurement
 
@@ -90,7 +92,7 @@ A 0 can mean "nothing happened" or "nobody counted". Software must be able to te
 
 - `STATS_CAP` says which statistics counters have a source. `CHMAP_SNAP[9:8]` and `PTP_PPS_CTRL[16]` say the same for their blocks.
 - `CHMAP_SNAP` and `PP_STAT` carry a constant in their top byte. A 0 there means that the register does not exist.
-- `0xDEADDEAD` stands where no value can be given and 0 would look like one: the result of a channel-map read that did not happen, and the counters of a talker in the window.
+- `0xDEADDEAD` stands where no value can be given and 0 would look like one: the result of a channel-map read that did not happen, and the words that a talker does not have in the window.
 - `RST_EPOCH` counts resets. After a reset nobody noticed, the settings read their reset values, and only this count shows why.
 
 ## The Ethernet guard

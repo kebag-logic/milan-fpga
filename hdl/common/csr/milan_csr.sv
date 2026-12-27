@@ -22,7 +22,7 @@
  * into the RAM, and no access is taken meanwhile.
  *
  * Some words have outlived the hardware behind them. They keep their address: a setting still stores and
- * reaches nothing, a status reads 0, and that 0 is no measurement. Their ports say "no reader" or "no source".
+ * reaches nothing, a status reads 0, and that 0 is no measurement. Their ports say so.
  * What milan_datapath connects decides which these are.
  *
  * Reasons, and how to add a register: hdl/common/csr/doc/milan_csr.md.
@@ -94,7 +94,7 @@ module milan_csr #(
   input  wire                    i_full_duplex,  //! Full-duplex indication (MAC_STATUS[3])
 
   // ---- Statistics / RMON (REQ-MAC-04) ----
-  output wire                    o_stats_snapshot, //! 1-cycle pulse: latch live counters into the read window
+  output wire                    o_stats_snapshot, //! 1-cycle pulse: latch live counters into the read window; no reader
   output wire                    o_stats_reset,    //! 1-cycle pulse: clear the external event counters
   input  wire [32*9-1:0]         i_stats,          //! Live RMON counters, packed {STAT8,...,STAT0}, 9x32b
   //! which of the nine counters have a source in this build (STATS_CAP): bit n is counter n. Without it, "no errors"
@@ -305,7 +305,7 @@ module milan_csr #(
 
   // ---- the 0x800 window: RAMs of the stream engines, and per-stream control state ----
   // An engine's RAM has one read port, and the engine gives it away only when it is idle itself. Therefore:
-  //   read      rd_en stays up and rd_addr steady until rd_valid. A valid in the first 4 cycles is ignored: it can
+  //   read      rd_en stays up and rd_addr steady until rd_valid. A valid in the first 3 cycles is ignored: it can
   //             belong to the address before. rd_data keeps its value until the next valid.
   //   write     wr_p stays up, address and data steady, until wr_rdy. No AXI write is taken meanwhile.
   //   snapshot  snap_req stays up for as long as the snapshot reads.
@@ -315,7 +315,7 @@ module milan_csr #(
   output wire [7:0]              o_lctx_rd_addr,    //! {s[2:0], word[4:0]}
   input  wire [31:0]             i_lctx_rd_data,    //! held word (see contract)
   input  wire                    i_lctx_rd_valid,   //! rd_data is the answer
-  output wire                    o_lctx_snap_req,   //! coherent-burst request
+  output wire                    o_lctx_snap_req,   //! request of a snapshot; the datapath returns it as i_lctx_snap_ok
   input  wire                    i_lctx_snap_ok,    //! engine grant (level)
   output wire                    o_lctx_wr_p,       //! CFG-word write request (w0..w4; held until wr_rdy)
   output wire [7:0]              o_lctx_wr_addr,    //! {s[2:0], word[4:0]}
@@ -326,7 +326,7 @@ module milan_csr #(
   output wire [6:0]              o_tctx_rd_addr,    //! {t[2:0], word[3:0]}
   input  wire [31:0]             i_tctx_rd_data,
   input  wire                    i_tctx_rd_valid,
-  output wire                    o_tctx_snap_req,
+  output wire                    o_tctx_snap_req,    //! the same; returned as i_tctx_snap_ok
   input  wire                    i_tctx_snap_ok,
   output wire                    o_tctx_wr_p,       //! CFG-word write request (w0..w2; held until wr_rdy)
   output wire [6:0]              o_tctx_wr_addr,
@@ -366,7 +366,7 @@ module milan_csr #(
   // The path trace of the gPTP engine; 0 without the engine.
   output wire [7*64-1:0]         o_asp_path,          //! published pathTrace entries 1..7
   output wire [3:0]              o_asp_count,         //! published path length (entries incl entry 0)
-  output wire [3:0]              o_asp_gen,           //! generation (bumps when published path changes)
+  output wire [3:0]              o_asp_gen,           //! generation (bumps when published path changes); no reader
   // SRP rows of the window's streams. No grant ever comes, so a written row lands nowhere and a status reads 0.
   // Rows: listener stream i has row i, talker stream i has row N_LISTENERS_P - 1 + i. Stream 0 of both has no row
   // here, except a listener stream 0 with SRP_LSN0_ROW_P.
@@ -589,7 +589,7 @@ module milan_csr #(
   localparam logic [1:0] CHMAP_RDBK_C = 2'(CHMAP_RDBK_P);
   localparam logic [7:0] CHMAP_SNAP_TAG_C = 8'hC5;  //! CHMAP_SNAP[31:24], constant for the same reason
   localparam logic [31:0] CHMAP_LOOP_POISON_C = 32'hDEAD_DEAD;  //! "nothing was read": 0 would be a valid map entry
-  // The window: STRM_SEL names one stream, and the words from 0x810 on show it. For stream 0 they are the flat
+  // The window: STRM_SEL names one stream, and the words from 0x810 on show it. Some of stream 0's are the flat
   // registers of older firmware under a second address. A stream that does not exist reads 0 and ignores writes.
   localparam [ADDR_WIDTH-1:0] A_STRM_SEL     = 'h800; //! RW live: [3:0] idx, [8] dir (0=listener, 1=talker), [9] SRP row of listener stream 0 (see strm_lsn0_r)
   localparam [ADDR_WIDTH-1:0] A_STRM_SNAP    = 'h804; //! W1S [0]: latch STATE, CNT0..9 and PDUS together; R [0] busy
@@ -664,7 +664,7 @@ module milan_csr #(
         : ((strm_idx_r != 4'd0) &&
            (rd_addr == A_STRMW_CTRL || rd_addr == A_STRMW_DMAC_LO ||
             rd_addr == A_STRMW_DMAC_HI)));
-  // An engine's answer counts only after 4 cycles (see the ports)
+  // An engine's answer counts from the fourth cycle on (see the ports)
   wire rds_valid_w = rds_dir_r ? i_tctx_rd_valid : i_lctx_rd_valid;
   wire rds_done_w  = rds_busy_r && (rds_cyc_r == 2'd0) && rds_valid_w;
 
@@ -2124,7 +2124,7 @@ module milan_csr #(
           snap_st_r   <= SN_FETCH_C;
         end
         SN_FETCH_C: begin
-          // each word: 4 cycles, then the engine's valid
+          // each word: 3 cycles, then the engine's valid
           if (snap_cyc_r != 2'd0) snap_cyc_r <= snap_cyc_r - 2'd1;
           else if (!(snap_dir_r ? i_tctx_rd_valid : i_lctx_rd_valid)) begin
             //! engine busy: hold rd_en/addr, wait for its idle slot
