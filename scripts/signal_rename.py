@@ -16,15 +16,18 @@ What it checks, against --base:
 
 1. The text. Both versions are cut into tokens, without comments and white space. The old one with the new names must
    equal the new one. In `.cnt_r (cnt_r)` the left name belongs to the instance, so only the right one is renamed.
-2. The map. It is one to one. An old name is a signal of the module: a port, a parameter, a block or an instance is
-   refused, for its name is part of a contract or of a path. A new name is no keyword and no macro, does not stand in
-   the module, and is not visible there from an include file, a package or a module around it.
-3. What text cannot show. An old name in the arguments of a macro, in `.cnt_r` without parentheses, or beside `.*` is
-   refused. One in a string is printed for a person to judge.
+2. The map. It is one to one. The module declares an old name itself, as a net, a variable, a constant, a type or a
+   function. So a port, a parameter, a block, an instance, another module, a package or a compiler switch is refused.
+   A new name is no keyword and no macro, does not stand in the module, and is not visible there from an include file,
+   a package or a module around it.
+3. What text cannot show. A module with an `include` inside is refused, and an old name in a macro's arguments or in the
+   body of a macro, in `.cnt_r` without parentheses, and beside `.*`. One in a string is printed for a person to judge.
 4. The users. A comment of the module, or a tracked file that names the module or its instance, may not hold an old
-   name any more: a bench, a probe file, a constraint, a planted defect, a page. A register's `_reg` cell counts too.
-   Where such a name is another module's, an `elsewhere` row says so; a row that matches nothing is refused.
+   name any more: a bench, a probe file, a constraint, a planted defect, a page. In another HDL file only a path into
+   the module and what a `bind` on it reads count. Where a name is another module's, an `elsewhere` row says so; a row
+   that matches nothing is refused.
 
+It sees a whole word, the end of a `__DOT__` path and a register's cell `name_reg`. The page lists what it does not see.
 It elaborates nothing. Lint, the elaboration of both placements and compare_cells.py belong to the same change.
 
 Usage:
@@ -80,6 +83,13 @@ KEYWORDS = frozenset("""
     tagged task this throughout time timeprecision timeunit tran tranif0 tranif1 tri tri0 tri1 triand trior trireg
     type typedef union unique unique0 unsigned until until_with untyped use uwire var vectored virtual void wait
     wait_order wand weak weak0 weak1 while wildcard wire with within wor xnor xor""".split())
+
+#: The words that start a declaration. A port and a parameter are not among them inside a module's body.
+DECLARES = frozenset("""
+    automatic bit byte chandle const enum event function genvar inout input int integer localparam logic longint output
+    real realtime ref reg shortint shortreal static string struct task time tri triand trior typedef union uwire var
+    wand wire wor""".split())
+CLOSES = {"(": ")", "[": "]", "{": "}"}
 
 
 class MapError(ValueError):
@@ -157,9 +167,77 @@ def renamed(words: list[str], rename: Rename) -> list[str]:
     """The tokens with the new names, but for a name behind a dot or a package: that one is not the module's."""
     out = list(words)
     for at in module_span(words, rename.module):
-        if words[at - 1] not in (".", "::"):
+        if words[at - 1] not in (".", "::") and words[at + 1] != "::":
             out[at] = rename.names.get(words[at], words[at])
     return out
+
+
+def is_name(word: str) -> bool:
+    """Whether `word` is an identifier of the source and not a word of the language."""
+    return NAME.fullmatch(word) is not None and word not in KEYWORDS
+
+
+def closing(words: list[str], at: int) -> int:
+    """The place of the bracket that closes the one at `at`."""
+    depth = 0
+    for place in range(at, len(words)):
+        depth += (words[place] in CLOSES) - (words[place] in CLOSES.values())
+        if not depth:
+            return place
+    return len(words)
+
+
+def enum_names(words: list[str]) -> set[str]:
+    """The constants in the braces of an enumeration: the first word, and each one behind a comma outside brackets."""
+    names, at = set(words[:1]), 0
+    while at < len(words) - 1:
+        if words[at] in CLOSES:
+            at = closing(words, at)
+        elif words[at] == ",":
+            names.add(words[at + 1])
+        at += 1
+    return names
+
+
+def declaration(words: list[str], at: int) -> tuple[int, set[str]]:
+    """(the place behind it, the names it declares) for the text at `at`; no name where it is no declaration."""
+    start, names, last, in_value = at, set(), "", False
+    while at < len(words):
+        word, before = words[at], words[start:at]
+        if word in (",", ";", ")") or (word in ("=", "(") and not in_value):
+            if last and (word != "(" or "function" in before or "task" in before):
+                names.add(last)
+            last, in_value = "", word == "="
+            if word in (";", ")", "("):
+                return at + 1, names
+        elif word in CLOSES:
+            end = closing(words, at)
+            if word == "{" and "enum" in before and not in_value:
+                names |= enum_names(words[at + 1:end])
+            at = end
+        elif not in_value and is_name(word):
+            last = word
+        elif not in_value and word not in KEYWORDS and word != "::":
+            return at + 1, names
+        at += 1
+    return at, names
+
+
+def declared(words: list[str]) -> set[str]:
+    """The nets, variables, constants, types and functions that a module declares behind its header."""
+    names, at = set(), words.index(";") + 1
+    while at < len(words):
+        behind = at + 1
+        if words[at] in CLOSES and is_name(words[at - 1]):
+            behind = closing(words, at) + 1     # `my_type [3:0] x_r`
+        typed = is_name(words[at]) or words[at] == "["
+        labelled = words[at - 1] == ":"
+        if words[at] in DECLARES or (typed and not labelled and behind < len(words) and is_name(words[behind])):
+            at, found = declaration(words, at)
+            names |= found
+        else:
+            at += 1
+    return names
 
 
 def macro_arguments(words: list[str]) -> set[str]:
@@ -174,29 +252,38 @@ def macro_arguments(words: list[str]) -> set[str]:
 
 def path_names(words: list[str]) -> set[str]:
     """The names of blocks (`begin : name`) and instances (`type name (`): each is a step of a hierarchical path."""
-    names = set()
+    names, functions = set(), set()
+    for at, word in enumerate(words):
+        if word in ("function", "task"):    # `function my_type next_f (` has the shape of an instance
+            functions.add(words[next(k for k in range(at, len(words)) if words[k] in ("(", ";")) - 1])
     for one, two, three in zip(words, words[1:], words[2:]):
         block = two == ":" and one in ("begin", "fork")
         instance = three == "(" and NAME.fullmatch(two) and two not in KEYWORDS \
             and (one == ")" or (NAME.fullmatch(one) is not None and one not in KEYWORDS))
         if block or instance:
             names.add(three if block else two)
-    return names
+    return names - functions
 
 
-def text_problems(old: list[str], rename: Rename) -> list[str]:
-    """What the text comparison cannot show, in the module before the change."""
+def text_problems(old: list[str], rename: Rename, macros: dict[str, str]) -> list[str]:
+    """What the text comparison cannot show, in the module before the change; `macros` as macros_of gives them."""
     span = module_span(old, rename.module)
     words = [old[at] for at in span]
     problems = []
     if ".*" in words:
         problems.append("a '.*' connects by name, so a new name changes a connection")
-    in_macro, in_path = macro_arguments(words), path_names(words)
+    if "`include" in words:
+        problems.append("an `include inside the module: its text is not read")
+    in_macro, in_path, own = macro_arguments(words), path_names(words), declared(words)
     bare = {name for lead, dot, name, after in zip(words, words[1:], words[2:], words[3:])
             if dot == "." and lead in ("(", ",") and after in (",", ")")}
     for name in rename.names:
         if name not in words:
             problems.append(f"{name}: not a name of {rename.module}")
+        elif name not in own:
+            problems.append(f"{name}: {rename.module} does not declare it as a signal, constant, type or function")
+        problems += [f"{name}: in the body of the macro {macro}" for macro, body in macros.items()
+                     if re.search(rf"(?<![\w$]){name}(?![\w$])", body)]
         for where, held in (("in the arguments of a macro", in_macro), ("a block or an instance", in_path),
                             ("connected as '.name' without parentheses", bare)):
             if name in held:
@@ -204,27 +291,34 @@ def text_problems(old: list[str], rename: Rename) -> list[str]:
     return problems
 
 
-def around(module: str, words: list[str], hdl: dict[str, str]) -> tuple[dict[str, str], set[str]]:
-    """({name: the file it is visible from} for includes, packages and parents of the module, the macros)."""
+def macros_of(texts: list[str]) -> dict[str, str]:
+    """{name: the bodies} of the macros that the sources define."""
+    bodies: dict[str, str] = {}
+    for text in texts:
+        for name, body in re.findall(r"^\s*`define\s+(\w+)((?:.*\\\n)*.*)", "\n".join(code_lines(text)), re.M):
+            bodies[name] = bodies.get(name, "") + body
+    return bodies
+
+
+def around(module: str, words: list[str], hdl: dict[str, str]) -> dict[str, str]:
+    """{name: the file it is visible from} for the includes, the packages and the parents of the module."""
     seen: dict[str, str] = {}
     packages = {one for one, two in zip(words, words[1:]) if two == "::"}
     includes = {Path(two.strip('"')).name for one, two in zip(words, words[1:]) if one == "`include"}
-    macros = set()
     for path, text in hdl.items():
-        macros |= set(re.findall(r"^\s*`define\s+(\w+)", text, re.M))
         near = Path(path).name in includes or any(re.search(rf"\bpackage\s+(?:\w+\s+)?{p}\b", text) for p in packages) \
             or (re.search(rf"\b{module}\b", "\n".join(code_lines(text)))
                 and not re.search(rf"\bmodule\s+{module}\b", text))
         if near:
             seen.update({word: path for word in tokens(text) if NAME.fullmatch(word)})
-    return seen, macros
+    return seen
 
 
-def map_problems(text: str, rename: Rename, hdl: dict[str, str]) -> list[str]:
+def map_problems(text: str, rename: Rename, hdl: dict[str, str], macros: dict[str, str]) -> list[str]:
     """What is wrong with the names themselves."""
     words = tokens(text)
     contract = {name for module, name, *_ in sv_ports.declarations(text) if module == rename.module}
-    seen, macros = around(rename.module, words, hdl)
+    seen = around(rename.module, words, hdl)
     problems = [f"{name}: a port or a parameter" for name in rename.names if name in contract]
     for name in rename.names.values():
         for wrong, why in ((name in KEYWORDS, "a keyword"), (name in macros, "a macro"),
@@ -241,13 +335,30 @@ def uses(names: dict[str, str], text: str) -> set[str]:
     return set(re.findall(pattern, text))
 
 
+def reached(text: str, module: str, instances: set[str]) -> str:
+    """What a source says about the insides of the module: the steps of the paths into it, and what is bound to it."""
+    text, count = "\n".join(code_lines(text)), 1
+    owners = "|".join(sorted({module, *instances}))
+    bound = [re.sub(r"\.\s*\w+", "", part) for part in re.findall(r"\bbind\b[^;]*;", text)
+             if re.search(rf"\b(?:{owners})\b", part)]
+    while count:
+        text, count = re.subn(r"\s*\[[^\[\]]*\]", "", text)
+    paths = re.findall(rf"\b(?:{owners})((?:\s*\.\s*[\w$]+)+)", text)
+    return "\n".join(bound + paths).replace(".", "\n")
+
+
+def instances_of(module: str, texts: dict[str, str]) -> set[str]:
+    """The names under which the sources instantiate the module, alone or as an array."""
+    shape = rf"\b{module}\s*(?:#\s*\(.*?\)\s*)?(\w+)\s*(?:\[[^\]]*\]\s*)*\("
+    return {name for user, text in texts.items() if user.endswith((".sv", ".v")) and module in text
+            for name in re.findall(shape, "\n".join(code_lines(text)), re.S)}
+
+
 def user_problems(path: str, after: str, rename: Rename, texts: dict[str, str]) -> list[str]:
     """Every old name that is still used: in a comment of the module, or in a file that names it."""
     comments = "\n".join(piece for piece in PIECE.findall(after) if piece.startswith(("//", "/*")))
     problems = [f"{path}: a comment still says {name}" for name in sorted(uses(rename.names, comments))]
-    instances = {name for user, text in texts.items() if user.endswith((".sv", ".v")) and rename.module in text
-                 for name in re.findall(rf"\b{rename.module}\s*(?:#\s*\(.*?\)\s*)?(\w+)\s*\(",
-                                        "\n".join(code_lines(text)), re.S)}
+    instances = instances_of(rename.module, texts)
     spoken = "|".join([rename.module, *instances])
     speaks = re.compile(rf"\b(?:{spoken})\b|(?:{spoken})__DOT__")
     matched = set()
@@ -255,8 +366,7 @@ def user_problems(path: str, after: str, rename: Rename, texts: dict[str, str]) 
         if user == path or not speaks.search(text):
             continue
         if is_hdl(user) or user.endswith(".sv"):    # its own signals are its own: only a path reaches in
-            reached = re.findall(rf"\b(?:{'|'.join(instances) or rename.module})\.[\w.$]+", text)
-            text = "\n".join(reached).replace(".", "\n")
+            text = reached(text, rename.module, instances)
         for name in sorted(uses(rename.names, text)):
             if (user, name) in rename.elsewhere:
                 matched.add((user, name))
@@ -272,12 +382,14 @@ def judge(path: str, before: str, after: str, rename: Rename, texts: dict[str, s
         return ["a carriage return or a macro that makes strings: tools read these in two ways"], []
     old, new = tokens(before), tokens(after)
     wanted = renamed(old, rename)
-    problems = text_problems(old, rename)
+    hdl = {p: t for p, t in texts.items() if is_hdl(p) and p != path}
+    macros = macros_of([before, *hdl.values()])
+    problems = text_problems(old, rename, macros)
     if wanted != new:
         at = next((k for k, pair in enumerate(zip(wanted, new)) if pair[0] != pair[1]), min(len(wanted), len(new)))
         problems.append(f"more than the names changed: expected '{' '.join(wanted[at:at + 8])}', "
                         f"found '{' '.join(new[at:at + 8])}'")
-    problems += map_problems(before, rename, {p: t for p, t in texts.items() if is_hdl(p) and p != path})
+    problems += map_problems(before, rename, hdl, macros)
     problems += user_problems(path, after, rename, texts)
     notes = [f"a string says {name}: {word}" for word in new if word.startswith('"')
              for name in sorted(uses(rename.names, word))]
@@ -317,19 +429,32 @@ module m import p::*; #(parameter int N_P = 4) (
 );
   logic [3:0] cnt_r;  // cnt_r counts down
   logic       hit_w, odd_r;
+  localparam int DEPTH_C = 4, WIDTH_C = $clog2(DEPTH_C);
+  typedef enum logic { S_IDLE = 1'b0, S_RUN } state_t;
+  typedef struct packed { logic high; logic low; } pair_t;
+  state_t state_r;
+  p::row_t [1:0] row_r;
+  (* keep = "true" *) logic full_w;
+  function automatic state_t next_f(input state_t from_i);
+    return from_i == S_RUN ? S_IDLE : S_RUN;
+  endfunction
+`ifdef SIM_ONLY
+  assign full_w = `FULL;
+`endif
   assign hit_w = cnt_r == 4'd0 && !odd_r;
   always_ff @(posedge clk_i) begin : count
     cnt_r <= hit_w ? 4'(N_P) : cnt_r - 1'b1;
     odd_r <= `TICK(cnt_r[0]);
   end
   sub u_sub (.hit_w (hit_w), .y_o);
+  sub u_two [1:0] (.hit_w (odd_r));
   initial $display("hit_w %b", hit_w);
 endmodule
 '''
 AROUND = {
     "hdl/p.sv": "package p;\n  localparam int LIMIT_C = 3;\nendpackage\n",
     "hdl/top.sv": "module top;\n  logic near_w, hit_w;\n  m u_m (.clk_i(near_w), .y_o());\nendmodule\n",
-    "hdl/macros.svh": "`define WIDE 3\n",
+    "hdl/macros.svh": "`define WIDE 3\n`define FULL (full_w \\\n  && 1'b1)\n",
     "tb/m/sim.cpp": "top->rootp->top__DOT__u_m__DOT__zero_w;",
     "tb/other/sim.cpp": "int hit_w = 0;",
 }
@@ -348,6 +473,20 @@ CASES = (
     ("an instance", "module m\nu_sub u_child\n", (), {}, "u_sub: a block or an instance"),
     ("an argument of a macro", "module m\ncnt_r left_r\n", (), {}, "cnt_r: in the arguments of a macro"),
     ("a name connected without parentheses", "module m\ny_o sum_o\n", (), {}, "y_o: connected as '.name'"),
+    ("the module that is instantiated", "module m\nsub sub_fast\n", (), {}, "sub: m does not declare it"),
+    ("a package", "module m\np q\n", (), {}, "p: m does not declare it"),
+    ("a compiler switch", "module m\nSIM_ONLY SYNTH\n", (), {}, "SIM_ONLY: m does not declare it"),
+    ("an attribute", "module m\nkeep kept\n", (), {}, "keep: m does not declare it"),
+    ("an array of instances", "module m\nu_two u_pair\n", (), {}, "u_two: m does not declare it"),
+    ("a field of a type", "module m\nlow low_bits\n", (), {}, "low: m does not declare it"),
+    ("a macro's body", "module m\nfull_w is_full_w\n", (), {}, "full_w: in the body of the macro FULL"),
+    ("a type", "module m\nstate_t step_t\n", (), {}, None),
+    ("a state", "module m\nS_RUN S_WORK\n", (), {}, None),
+    ("a variable of a type", "module m\nstate_r step_r\n", (), {}, None),
+    ("a variable of a package's type", "module m\nrow_r line_r\n", (), {}, None),
+    ("a function", "module m\nnext_f after_f\n", (), {}, None),
+    ("a function's argument", "module m\nfrom_i start_i\n", (), {}, None),
+    ("the second constant of a line", "module m\nWIDTH_C BITS_C\n", (), {}, None),
     ("a name the module does not have", "module m\nnot_r zero_w\n", (), {}, "not_r: not a name of m"),
     ("a new name that is a keyword", "module m\nhit_w within\n", (), {}, "within: the new name is a keyword"),
     ("a new name that is a macro", "module m\nhit_w WIDE\n", (), {}, "WIDE: the new name is a macro"),
@@ -362,6 +501,15 @@ CASES = (
     ("a path in another module left behind", GOOD, (),
      {"hdl/top.sv": AROUND["hdl/top.sv"].replace("endmodule", "  assign near_w = u_m.hit_w;\nendmodule")},
      "hdl/top.sv still says hit_w"),
+    ("a path with an index left behind", GOOD, (),
+     {"tb/m/tb.sv": "module tb;\n  m u_m (.clk_i(c));\n  assign x = u_m.g_own[3].hit_w;\nendmodule\n"},
+     "tb/m/tb.sv still says hit_w"),
+    ("a path into an array of instances left behind", GOOD, (),
+     {"tb/m/tb.sv": "module tb;\n  m u_all [1:0] (.clk_i(c));\n  assign x = u_all[0].hit_w;\nendmodule\n"},
+     "tb/m/tb.sv still says hit_w"),
+    ("a bind left behind", GOOD, (), {"tb/m/bind.sv": "bind m chk u_chk (.a_i(hit_w));\n"},
+     "tb/m/bind.sv still says hit_w"),
+    ("a bind to a port of the same name", GOOD, (), {"tb/m/bind.sv": "bind m chk u_chk (.hit_w(zero_w));\n"}, None),
     ("a name that is another module's, with its row", GOOD + "elsewhere tb/m/sim.cpp hit_w\n", (),
      {"tb/m/sim.cpp": "u_m; hit_w"}, None),
     ("a row that matches nothing", GOOD + "elsewhere tb/m/sim.cpp hit_w\n", (), {}, "matches nothing"),
@@ -388,8 +536,11 @@ def selftest(require_tools: bool = False) -> int:
         judged = not problems if refusal is None else any(refusal in line for line in problems)
         arms.check(f"{name}: {'passes' if refusal is None else 'refused'}", judged, str(problems))
     wild = SAMPLE.replace(".y_o)", ".*)")
-    problems = text_problems(tokens(wild), read_map(GOOD))
+    problems = text_problems(tokens(wild), read_map(GOOD), {})
     arms.check("a module with '.*': refused", any("'.*'" in line for line in problems))
+    inside = SAMPLE.replace("`ifdef SIM_ONLY", '`include "pins.svh"\n`ifdef SIM_ONLY')
+    problems = text_problems(tokens(inside), read_map(GOOD), {})
+    arms.check("a module with an include inside: refused", any("`include" in line for line in problems), str(problems))
     after = re.sub(r"(?<!\.)\bhit_w\b(?! %b)", "zero_w", SAMPLE)
     _, notes = judge("hdl/m.sv", SAMPLE, after, read_map(GOOD), AROUND)
     arms.check("a string with the old name is printed", notes == ['a string says hit_w: "hit_w %b"'], str(notes))
