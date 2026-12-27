@@ -202,8 +202,9 @@ A window does not limit how long a frame may wait. Its counter starts again at
 every beat that the mux hands on, so it sees only a stretch without one. Each
 window is over the longest such stretch that legal traffic makes, with the MAC
 holding its whole buffer E when the stretch starts (93 us at 1 Gb/s, 932 us at
-100 Mb/s), so legal traffic sets no stall or abort bit (`tb/verilator/adp_tx/sim_trunk.cpp`
-grades this from the built windows):
+100 Mb/s), so legal traffic sets no stall or abort bit. `tb/verilator/adp_tx/sim_trunk.cpp`
+grades this from the built windows for `adp_tx`, `gptp_ctl` and `ctl_tx`, but
+not for `crf_dp`:
 
 | mux | window | stretch at 1 Gb/s | at 100 Mb/s | margin, 1 Gb/s / 100 Mb/s | what makes the stretch |
 |---|---:|---:|---:|---:|---|
@@ -286,8 +287,9 @@ A frame waits at most W, the smallest solution of
 | G | the gPTP frames that a control frame lets past | six frames of at most 90 octets, each with its line time, fill and opening |
 | S | the class A still queued from earlier intervals when the wait starts | C - 0.75 T, where C is the smallest solution of C = (floor((C + D) / T) + 1) x 0.75 T |
 
-The sizes of D and G are the constants that `tb/verilator/adp_tx/sim_trunk.cpp`
-grades on the RTL. `tb/verilator/ctrl_service_budget/egress_bound.py` reads them there.
+The sizes of D and G are constants of `tb/verilator/adp_tx/sim_trunk.cpp`. It
+makes its bounds from them and measures the waits on the RTL against those, with
+a model of the class A traffic. `tb/verilator/ctrl_service_budget/egress_bound.py` reads them there.
 Change this table with them.
 
 The six frames of G are what the plane sends in a span shorter than the 125 ms
