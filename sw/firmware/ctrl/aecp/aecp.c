@@ -48,6 +48,17 @@ static bool due(uint32_t time, uint32_t deadline)
 	return (uint32_t)(time - deadline) < 0x80000000u;
 }
 
+// Whether a wait of at most a second, until deadline, still holds. For a deadline that is kept after its wait is over:
+// due() takes one for a time to come again once it is 2^31 ms (24.8 days) old. Here one further ahead than two seconds
+// is an old one; the second above the longest wait is for one that starts after the time the core last read. In the two
+// seconds before an old deadline comes round again, once in 49.7 days, it holds once more: up to 2 s for each of the
+// two that are kept, counter_at and retry_pace, so 4 s together. A counter_at of 0, before the first notice, is no
+// exception.
+static bool waits(uint32_t time, uint32_t deadline)
+{
+	return (uint32_t)(time - deadline) >= 0u - 2000u;
+}
+
 _Static_assert(AECP_REGISTRATIONS == 16u, "16 per AVB Interface (Milan v1.2 5.3.4.2), a bit each in aecp.used");
 
 // Whether registry[i][n] is used, off aecp.used (#665).
@@ -235,7 +246,7 @@ static void arm(struct aecp *a)
 			}
 		}
 		if ((e->pending & 8u) != 0u && (e->retry_pending & 8u) == 0u && !e->awaiting_output) {
-			if (e->counter_sent && !due(a->now, e->counter_at)) {
+			if (waits(a->now, e->counter_at)) {
 				if (!armed || due(deadline, e->counter_at)) {
 					deadline = e->counter_at;
 					armed = true;
@@ -690,7 +701,6 @@ void aecp_tx_complete(struct aecp *a, uint32_t cookie, uint32_t departure_ms)
 		if (e->cookie == cookie) {
 			*link = e->awaited_next;
 			e->awaiting_output = false;
-			e->counter_sent = true;
 			e->counter_at = departure_ms + 1000u;
 			break;
 		}
@@ -999,7 +1009,7 @@ static bool scan(struct aecp *a)
 		for (unsigned bit = 0; bit < 4u; ++bit) {
 			if ((e->pending & (1u << bit)) == 0u ||
 			    (e->retry_pending & (1u << bit)) != 0u ||
-			    (bit == 3u && (e->awaiting_output || (e->counter_sent && !due(a->now, e->counter_at))))) {
+			    (bit == 3u && (e->awaiting_output || waits(a->now, e->counter_at)))) {
 				continue;
 			}
 			// A port that refused this round refuses the rest of it: one attempt a port (AECP_ROUND_PORTS), and what it
@@ -1181,7 +1191,7 @@ bool aecp_retry(struct aecp *a, unsigned notices, int32_t left_us)
 bool aecp_retry_aged(struct aecp *a, uint32_t pace_ms)
 {
 	// only a held notice, as arm left it, and only when the round would try it now
-	if (!aecp_enter(a) || !a->retry_held || round_waits(a) || !due(now(a), a->retry_pace)) {
+	if (!aecp_enter(a) || !a->retry_held || round_waits(a) || waits(now(a), a->retry_pace)) {
 		return false;
 	}
 	a->retry_pace = a->now + pace_ms;

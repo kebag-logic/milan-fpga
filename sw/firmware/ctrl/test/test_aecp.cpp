@@ -3241,6 +3241,125 @@ TEST_F(Core, HeldRetryIsAgedAtTheRoundsPaceWhenTheRoundCouldTakeIt)
     EXPECT_TRUE(aecp_retry_aged(&a,0u))<<"and aged at the pace";
 }
 
+// #1186: the core keeps the end of a counters notice's second (Milan v1.2 5.4.5.2, Table 5.22) and of a round's pace
+// for good, in 32 bits of milliseconds. Neither may hold anything back once it is over, however long ago that was, but
+// for the two seconds before it comes round again, once in 49.7 days: 4 s for the two together. Each must hold until it
+// is over, the clock's wrap between the two included.
+namespace {
+constexpr uint32_t DAY=86400000u;
+constexpr uint32_t ROUND_PACE=4u;
+// the clock at the last one: any, at 0, wrapping within the second after it, and at 0 as that second ends
+constexpr uint32_t LAST[]={5000u,0u,UINT32_MAX-400u,0u-1000u};
+struct OldWaits : Core {
+    // An entity that has served for a day, each frame of a notice in a round's pass (`hold`) or the poll's.
+    void serve(uint32_t at,bool hold) {
+        ms=at-DAY;ASSERT_TRUE(aecp_init(&a,&cfg,&ports));a.retry_hold=hold;aecp_open(&a);
+        ASSERT_EQ(change(ms),1u)<<"the first counters notice waits on none before it";
+    }
+    // The passes at this moment. A frame sent in them leaves `late` ms after the time the core last read.
+    unsigned passes(uint32_t late=0) {
+        sent.clear();
+        for(unsigned n=0;n<4;++n){
+            (void)aecp_poll(&a);
+            if(a.retry_hold&&aecp_retry_aged(&a,ROUND_PACE))(void)aecp_retry(&a,1u,1000000);
+            for(auto c:completions)aecp_tx_complete(&a,c,ms+late);
+            completions.clear();
+        }
+        return std::count_if(sent.begin(),sent.end(),[](auto &s){return get(s.second,36,2)==(0x8000u|41u);});
+    }
+    // STREAM_INPUT 0's counters change at `at`, a controller registered: how many counters notices go then.
+    unsigned change(uint32_t at,uint32_t late=0) {
+        ms=at;register_controller();aecp_changed(&a,5,0,8);return passes(late);
+    }
+    // How many milliseconds a change at `from` waits for its counters notice.
+    unsigned held(uint32_t from) {
+        unsigned n=0;
+        for(unsigned went=change(from);went==0u&&n<5000u;went=passes()){++n;++ms;}
+        return n;
+    }
+};
+}
+
+TEST_F(OldWaits, CountersNoticeGoesHoweverOldTheLastOneIs)
+{
+    for(bool hold:{false,true})for(uint32_t last:LAST)for(unsigned days:{1,20,26,45,49,51}){
+        serve(last,hold);ASSERT_EQ(change(last),1u);
+        EXPECT_EQ(change(last+days*DAY),1u)<<"a counters notice goes "<<days<<" days after the last, sent at "<<last
+                                          <<(hold?", in a round":", in the poll");
+    }
+}
+
+TEST_F(OldWaits, CountersNoticesKeepASecondAcrossTheClocksWrap)
+{
+    for(bool hold:{false,true})for(uint32_t last:LAST)for(uint32_t late:{0u,7u}){
+        serve(last,hold);ASSERT_EQ(change(last,late),1u);
+        const uint32_t end=last+late+1000u;
+        EXPECT_CALL(mock,Timer(_,_)).Times(testing::AnyNumber());
+        EXPECT_CALL(mock,Timer(true,end)).Times(testing::AtLeast(1));
+        EXPECT_EQ(change(last+ROUND_PACE+1u),0u)<<"a counters notice waits out the second after one that left "<<late
+                                                <<" ms late, at "<<last;
+        testing::Mock::VerifyAndClearExpectations(&mock);
+        ms=end-1u;EXPECT_EQ(passes(),0u)<<"to its last millisecond";
+        ms=end;EXPECT_EQ(passes(),1u)<<"and goes as the second ends";
+    }
+}
+
+TEST_F(OldWaits, RoundIsAgedHoweverOldTheLastOneIs)
+{
+    for(uint32_t last:LAST)for(unsigned days:{0,20,26,45,51}){
+        serve(last,true);ms=last;register_controller();aecp_changed(&a,5,0,8);(void)aecp_poll(&a);
+        ASSERT_TRUE(aecp_retry_aged(&a,ROUND_PACE));
+        ms=last+ROUND_PACE-1u;EXPECT_FALSE(aecp_retry_aged(&a,ROUND_PACE))<<"a round keeps the pace after one at "<<last;
+        ms=last+ROUND_PACE+days*DAY;
+        EXPECT_TRUE(aecp_retry_aged(&a,ROUND_PACE))<<"a round is aged "<<days<<" days after the last, at "<<last;
+    }
+}
+
+// Once in 49.7 days a kept deadline lies ahead again, at most two seconds of it taken for a wait.
+TEST_F(OldWaits, AnOldWaitHoldsForTwoSecondsBeforeItComesRoundAgain)
+{
+    for(uint32_t last:LAST){
+        const uint32_t second=last+1000u;
+        const uint32_t pace=last+ROUND_PACE;
+        serve(last,false);ASSERT_EQ(change(last),1u);
+        EXPECT_EQ(change(second-2001u),1u)<<"a counters notice whose old second is 2001 ms ahead is old, at "<<last;
+        serve(last,false);ASSERT_EQ(change(last),1u);
+        EXPECT_EQ(change(second-2000u),0u)<<"2000 ms ahead it waits";
+        ms=second-1u;EXPECT_EQ(passes(),0u);ms=second;EXPECT_EQ(passes(),1u)<<"until it comes round";
+        for(uint32_t ahead:{2001u,2000u}){
+            serve(last,true);ms=last;register_controller();aecp_changed(&a,5,0,8);(void)aecp_poll(&a);
+            ASSERT_TRUE(aecp_retry_aged(&a,ROUND_PACE));
+            ms=pace-ahead;EXPECT_EQ(aecp_retry_aged(&a,ROUND_PACE),ahead==2001u)<<"a pace "<<ahead<<" ms ahead";
+        }
+    }
+}
+
+// The two one after the other: the notice's old second, then the old pace of the round it needs.
+TEST_F(OldWaits, TwoOldWaitsHoldANoticeForFourSecondsAtMost)
+{
+    const uint32_t last=120000u;
+    const uint32_t round=last+3000u;
+    auto rounds=[&]{
+        serve(last,true);EXPECT_EQ(change(last),1u);
+        ms=round-ROUND_PACE;aecp_changed(&a,5,0,1);(void)passes();
+        EXPECT_EQ(a.retry_pace,round)<<"a round of another notice, its pace over as the second old wait begins";
+    };
+    rounds();EXPECT_EQ(held(round-4000u),4000u)<<"2000 ms for each old wait";
+    rounds();EXPECT_EQ(held(round-4001u),0u)<<"and no change is held for longer";
+}
+
+// Before a descriptor's first counters notice counter_at is 0, so the clock's wrap is the end of its old second.
+TEST_F(OldWaits, TheFirstNoticeWaitsAsLongAtTheClocksWrap)
+{
+    auto rounds=[&]{
+        ms=1000u;ASSERT_TRUE(aecp_init(&a,&cfg,&ports));a.retry_hold=true;aecp_open(&a);
+        ms=2000u-ROUND_PACE;register_controller();aecp_changed(&a,5,0,1);(void)passes();
+        ASSERT_EQ(a.retry_pace,2000u)<<"a round of another notice, its pace over 2000 ms after the wrap";
+    };
+    rounds();EXPECT_EQ(held(0u-2000u),4000u)<<"the first notice waits for 0, then for the old pace";
+    rounds();EXPECT_EQ(held(0u-2001u),0u)<<"and the first one for no longer";
+}
+
 // #665: the event and registry scans walk aecp.live and aecp.used only, so
 // each must hold exactly what the full scans visited: the events holding a
 // notice or a retry, in descriptor order, and the used registrations.
@@ -3573,7 +3692,7 @@ TEST_F(Core, ProbeIdentityAndSequenceMustBothMatch)
 TEST_F(Core, CounterTimerArmsOnlyEligibleCompletedSnapshots)
 {
     auto &e=events[&desc(5)-descriptors.data()];
-    e.pending=8;e.counter_sent=true;e.counter_at=1000;
+    e.pending=8;e.counter_at=1000;
     EXPECT_CALL(mock,Timer(true,1000)).Times(1);aecp_open(&a);
     testing::Mock::VerifyAndClearExpectations(&mock);
     a.locked=true;a.lock_deadline=500;
@@ -6173,6 +6292,7 @@ TEST_F(FaceLatency, EveryCommandThroughTheFaceKeepsTheServiceBudget)
 namespace {
 struct AppFace : Nvm {
     bool acknowledged=true;   // whether the datapath acknowledges the initial publication
+    bool proven=true;         // whether the entity model is proven; if not, the restore ends CLOSED
     mbx_model fabric{};
     Far far{};
     mbx_model_far side{&far,Far::answer,Far::commit};
@@ -6213,10 +6333,11 @@ struct AppFace : Nvm {
         EXPECT_FALSE(ctrl_app_aecp_attach_face(&bridge,&face))<<"one face";
         aecp_nvm_init(&owner,&adapter.core,runs,AECP_ENTITY_NAME_RUNS,scratch,AECP_ENTITY_MAP_MAX);
         acmp_nvm_init(&binding_owner,&application.acmp.acmp,NVM_G_BIND,&owner.port);
+        if(!proven)owner.port.model_ready=[](void*){return 0;};
         nvm_store_boot(&nvm_fmodel_port,&binding_owner.port);
         ASSERT_TRUE(ctrl_app_open(&application,&setup));
         far.ack=acknowledged;
-        ASSERT_EQ(ctrl_app_open_aecp(&bridge),acknowledged)<<"AECP opens only once the initial publication is acknowledged";
+        ASSERT_EQ(ctrl_app_open_aecp(&bridge),acknowledged&&proven)<<"AECP opens only once the initial publication is acknowledged";
     }
     void TearDown() override {mbx_host_trace(nullptr,nullptr);mbx_model_far_bind(&fabric,nullptr);Nvm::TearDown();}
     void service(unsigned count=20){for(unsigned i=0;i<count;++i)(void)ctrl_loop_service(&application.loop);}
@@ -6245,7 +6366,7 @@ TEST_F(AppFace, StoreStatusIsPublishedBeforeAecpOpensAndOnEveryChange)
     EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_BLANK_LSB,1),1u)<<"on a blank store";
     EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_FAIL_LSB,1),0u);
     EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_BACKED_LSB,1),1u);
-    EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_IMG_VALID_LSB,1),0u)<<"no slot is authoritative";
+    EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_IMG_VALID_LSB,1),1u)<<"the blank image is offered";
     EXPECT_TRUE(heads.empty())<<"no AECP frame before the publication";
     auto count=far.commits.size();
     Bytes f=target(5,0,12);put(f,4,get(desc(5).defaults+74,8),8);aem(8,f);
@@ -6329,9 +6450,10 @@ TEST_F(AppFace, StoreWordsCarryEveryTerminalAndFlag)
 {
     struct Row{nvm_terminal terminal;uint32_t done,fail,blank,closed,rb;};
     const Row rows[]={{NVM_T_NONE,0,0,0,0,0},{NVM_T_COMPLETE,1,0,0,0,0},{NVM_T_BLANK,1,0,1,0,0},
-                      {NVM_T_DEFAULTS,1,1,0,0,1},{NVM_T_CLOSED,1,1,0,1,0}};
+                      {NVM_T_DEFAULTS,1,1,0,0,1},{NVM_T_CLOSED,0,1,0,1,0}};
+    uint32_t restore=0,nvm=0;bool dirty=true;
     for(const Row &r:rows){
-        nvm_status s{};s.terminal=r.terminal;s.auth=-1;uint32_t restore=0,nvm=0;bool dirty=true;
+        nvm_status s{};s.terminal=r.terminal;
         ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
         EXPECT_EQ((restore>>MBX_F_RESTORE_DONE_LSB)&1u,r.done)<<"terminal "<<r.terminal;
         EXPECT_EQ((restore>>MBX_F_RESTORE_FAIL_LSB)&1u,r.fail)<<"terminal "<<r.terminal;
@@ -6340,17 +6462,71 @@ TEST_F(AppFace, StoreWordsCarryEveryTerminalAndFlag)
         EXPECT_EQ((restore>>MBX_F_RESTORE_RB_LSB)&1u,r.rb)<<"terminal "<<r.terminal;
         EXPECT_EQ((restore>>MBX_F_RESTORE_BUSY_LSB)&1u,0u);
         EXPECT_EQ((restore>>MBX_F_RESTORE_RS_CAUSE_LSB)&7u,0u);EXPECT_EQ((restore>>MBX_F_RESTORE_CAUSE_LSB)&3u,0u);
-        EXPECT_EQ((nvm>>MBX_F_NVM_BACKED_LSB)&1u,r.done);EXPECT_EQ(nvm&~(1u<<MBX_F_NVM_BACKED_LSB),0u);
         EXPECT_FALSE(dirty);
     }
-    nvm_status s{};s.terminal=NVM_T_COMPLETE;s.abandoned=1;s.stale=1;s.dirty=1;s.pending=1;s.auth=0;
-    s.last_verdict=NVM_VD_CRC;uint32_t restore=0,nvm=0;bool dirty=false;
-    ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
-    EXPECT_EQ(nvm,(1u<<MBX_F_NVM_BACKED_LSB)|(1u<<MBX_F_NVM_ALARM_LSB)|(1u<<MBX_F_NVM_DIRTY_LSB)|
-                  (1u<<MBX_F_NVM_STALE_LSB)|(1u<<MBX_F_NVM_PEND_LSB)|(1u<<MBX_F_NVM_IMG_VALID_LSB)|
-                  (uint32_t(NVM_VD_CRC)<<MBX_F_NVM_VERDICT_LSB));
-    EXPECT_TRUE(dirty);
-    s.dirty=0;ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);EXPECT_TRUE(dirty)<<"pending alone is not saved";
+    nvm_status bindings{};bindings.terminal=NVM_T_COMPLETE;bindings.bind_terminal=NVM_T_DEFAULTS;
+    ctrl_app_aecp_store_words(&bindings,&restore,&nvm,&dirty);
+    EXPECT_EQ(restore,(1u<<MBX_F_RESTORE_DONE_LSB)|(1u<<MBX_F_RESTORE_FAIL_LSB))<<"the binding walk's failure is reported";
+    nvm_status unread{};unread.terminal=NVM_T_BLANK;unread.unread=2;
+    ctrl_app_aecp_store_words(&unread,&restore,&nvm,&dirty);
+    EXPECT_EQ(restore,(1u<<MBX_F_RESTORE_DONE_LSB)|(1u<<MBX_F_RESTORE_BLANK_LSB)|(1u<<MBX_F_RESTORE_FAIL_LSB))
+        <<"an unread slot may hold the saved state";
+    unread.terminal=NVM_T_COMPLETE;ctrl_app_aecp_store_words(&unread,&restore,&nvm,&dirty);
+    EXPECT_EQ(restore,1u<<MBX_F_RESTORE_DONE_LSB)<<"the other slot was accepted";
+
+    // F_NVM (docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3)
+    const uint32_t backed=1u<<MBX_F_NVM_BACKED_LSB,alarm=1u<<MBX_F_NVM_ALARM_LSB,open=1u<<MBX_F_NVM_DIRTY_LSB,
+                   stale=1u<<MBX_F_NVM_STALE_LSB,pend=1u<<MBX_F_NVM_PEND_LSB,image=1u<<MBX_F_NVM_IMG_VALID_LSB;
+    for(int phase=NVM_P_OFF;phase<=NVM_P_HELD;++phase){
+        nvm_status s{};s.terminal=NVM_T_COMPLETE;s.phase=static_cast<nvm_phase>(phase);
+        ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
+        EXPECT_EQ(nvm,image|(phase!=NVM_P_OFF&&phase!=NVM_P_HELD?backed:0u))<<"phase "<<phase;
+    }
+    auto word=[&](int dirty_records,int pending,int failed,unsigned abandoned){
+        nvm_status s{};s.terminal=NVM_T_COMPLETE;s.phase=NVM_P_IDLE;
+        s.dirty=dirty_records;s.pending=pending;s.stale=failed;s.abandoned=abandoned;
+        ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
+        EXPECT_EQ(dirty,(nvm&open)!=0u);
+        return nvm;
+    };
+    EXPECT_EQ(word(1,0,0,0),image|backed|open)<<"changed, not captured";
+    EXPECT_EQ(word(0,1,0,0),image|backed|open)<<"captured, not in a verified slot";
+    EXPECT_EQ(word(0,1,1,0),image|backed|open|stale)<<"a failed save with attempts left";
+    EXPECT_EQ(word(0,1,1,1),image|alarm|open|stale)<<"abandoned";
+    EXPECT_EQ(word(0,0,0,1),image|alarm|stale)<<"a later save does not clear the alarm's loss";
+    nvm_status none{};none.terminal=NVM_T_DEFAULTS;none.cause=NVM_C_SHAPE;none.last_verdict=NVM_VD_CRC;
+    ctrl_app_aecp_store_words(&none,&restore,&nvm,&dirty);
+    EXPECT_EQ(nvm,pend|(uint32_t(NVM_VD_CRC)<<MBX_F_NVM_VERDICT_LSB))<<"no writer: no image, everything pending";
+    for(nvm_cause cause:{NVM_C_APPLY,NVM_C_SETTLE,NVM_C_MODEL,NVM_C_STAGE}){
+        nvm_status s{};s.terminal=NVM_T_DEFAULTS;s.phase=NVM_P_IDLE;s.cause=cause;
+        ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
+        EXPECT_EQ(nvm,image|backed)<<"cause "<<cause<<" leaves the writer its image";
+    }
+}
+
+// A CLOSED restore holds AECP until reset, and the datapath reads why, with
+// READY 0.
+namespace {
+struct AppFaceClosed : AppFace {
+    AppFaceClosed(){proven=false;}
+};
+}
+TEST_F(AppFaceClosed, AClosedRestoreIsPublishedAndAecpStaysHeld)
+{
+    EXPECT_FALSE(adapter.core.open);
+    EXPECT_TRUE(heads.empty());
+    ASSERT_FALSE(far.commits.empty())<<"the store's status is published";
+    unsigned published=0;
+    for(const auto &[interface,b]:far.commits){
+        published|=1u<<interface;
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_CTRL,MBX_F_CTRL_READY_LSB,1),0u)<<"no READY";
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_CLOSED_LSB,1),1u);
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_FAIL_LSB,1),1u);
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_DONE_LSB,1),0u);
+        EXPECT_EQ(b[MBX_FACE_REG_F_NVM/4u]&((1u<<MBX_F_NVM_BACKED_LSB)|(1u<<MBX_F_NVM_PEND_LSB)|(1u<<MBX_F_NVM_IMG_VALID_LSB)),
+                  1u<<MBX_F_NVM_IMG_VALID_LSB)<<"no writer, nothing pending, and its image beside CLOSED";
+    }
+    EXPECT_EQ(published,(1u<<MBX_N_IF)-1u)<<"on every interface";
 }
 
 // The initial publication not acknowledged: AECP stays closed, its interrupts

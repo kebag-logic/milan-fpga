@@ -414,8 +414,8 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #833 owned-process cleanup: every published mutant of `scripts/owned_process.py`, each against the control it must fail | `python3 scripts/test_suite_cancellation.py --mutants` | the change's own validation, and every reviewer of a change that touches `scripts/owned_process.py`, its owner controls in `scripts/test_suite_cancellation.py` or `MUTANTS` in `scripts/process_test_support.py` |
 | #665 packet mailbox, the full set of 246 defects; the default suite plants 14 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
 | #665 split placement's control path, forty-seven defects | `make -C tb/verilator/milan_dp split-mutants` | Authors and reviewers changing the split branch of `milan_datapath.sv`, `KL_mbx_cdc.sv`, its window, `KL_ctrl_split.sv`, the control lane's frame FIFO or the split leg |
-| #867 SRP transmit path of the split build, thirteen defects in the code | `make -C tb/verilator/milan_dp srptx-mutants` | Authors and reviewers changing `srp_mbx.c`, the MAAP adapter, the licence in `milan_datapath.sv`, the scenarios or `srptx_grade.py`, and an lwSRP pin |
-| #867 the grader of that path, twenty-seven changed recordings, with four controls inside their bounds and two off-grid ones | `make -C tb/verilator/milan_dp srptx-plants` | Authors and reviewers changing `srptx_grade.py`, `srptx_plants.py` or the scenarios |
+| #867 SRP transmit path of the split build, thirty defects in the code | `make -C tb/verilator/milan_dp srptx-mutants` | Authors and reviewers changing `srp_mbx.c`, the MAAP adapter, the licence in `milan_datapath.sv`, the scenarios, `srptx_capture.py`, `srptx_evidence.py` or `srptx_grade.py`, and an lwSRP pin |
+| #867 the grader of that path, seventy-four changed recordings, with six controls inside their bounds and two off-grid ones | `make -C tb/verilator/milan_dp srptx-plants` | Authors and reviewers changing `srptx_capture.py`, `srptx_evidence.py`, `srptx_grade.py`, `srptx_plants.py` or the scenarios |
 | #665 the two placements compared, twenty-one changed captures; #948 one stream to several inputs; #923 the split image's audio maps | `make -C tb/verilator/milan_dp twin-plants`; `make -C tb/verilator/milan_dp twin-fanout-plants`; `make -C tb/verilator/milan_dp twin-maps-plants` | Authors and reviewers changing `twin_compare.py`, `twin_mrp.py`, `twin_split.cpp`, `avtp_stream_parser.sv`'s match or the split image's map path |
 | #948 the stop gate of each stream input, two defects | `make -C tb/verilator/milan_dp fan-stop-plants` | Authors and reviewers changing the stop gate in `milan_datapath.sv` or the `[FAN]` legs of `sim_nxn.cpp` |
 | #726 stream counters, eleven defects at 1x1, one of them at 8x8 too, and three in the firmware's mailbox path | `make -C tb/verilator/milan_dp counters-mutants` | Authors and reviewers changing the counters of `KL_talker_diag_ctx.sv`, `KL_crf_rx.sv` or `KL_avtp_rx_monitor_ctx.sv`, their notices, or `stream_counters.hpp` |
@@ -501,43 +501,52 @@ That run built the case and ran it, with ci-prepare's three entity images.
 Its hosted window is owed by the first hosted run of a head that carries it.
 
 #979 adds two default suites, `input_loopback` and `input_loopback_dp`.
-Both are provisional under the new-suite steps in the selector's docstring: each figure in `scripts/suite_durations.py` is 300 s.
-That is the `suite_timeout` arm `scripts/run_all_suites.sh` gives each suite, as for `reboot_ctrl`.
-The `*` arm's 1800 s cannot be the figure, because no regular worker holds it within #998's 1276 s budget.
+Both entered at a provisional 300 s, the `suite_timeout` arm `scripts/run_all_suites.sh` gives each suite.
+The `*` arm's 1800 s could not be the figure, because no regular worker holds it within #998's 1276 s budget.
 The sweep's own `make -C tb/verilator/<suite>` command, run cold on four pinned CPUs, took at most 34.2 s and 98.0 s.
 Those runs were at a host load average near 206, so each arm keeps at least three times its slowest run.
-Measured hosted windows replace both figures after the first hosted run of a head that carries them.
-Hosted run 45469087943 at `1516b2ff` cancelled both owning workers before either suite ran, so neither window exists yet.
-With both 300 s figures, #998's twenty-six workers leave four regular workers over the 1276 s budget, up to 1306 s.
-Either figure alone leaves three over it.
-So #979 adds a twenty-seventh worker, as its N1 decision provides when the self-test requires one.
-The largest regular worker stays at 1275 s, and `input_loopback_dp` and `input_loopback` land on workers 14 and 15.
+With both 300 s figures, #998's twenty-six workers left four regular workers over the 1276 s budget, up to 1306 s.
+So #979 added a twenty-seventh worker, as its N1 decision provides when the self-test requires one.
 
-#1096 adds the default suite `chi`, provisional under the same steps at 240 s, its `suite_timeout` arm.
+#1096 adds the default suite `chi`, which entered at a provisional 240 s, its `suite_timeout` arm.
 Its `make -C tb/verilator/chi`, run cold on four pinned CPUs without ccache, took 113 s, about 160 s at the hosted factor of 1.41.
 The planted copies build unoptimised (the Makefile's `OPT`), since an arm only has to fail; the legs build at `-O2`.
-At 300 s one regular worker would project 1299 s, past the 1276 s budget; at 240 s every worker fits.
 
-A twenty-eighth worker makes room for the `stream_query` bench, whose 29 planted mutants stay in the sweep.
-Its suite took 415.6 s cold on four CPUs, about 586 s at the hosted factor of 1.41, so it registers a provisional 720 s.
-At 720 s, twenty-seven workers leave seven regular workers over the 1276 s budget, up to 1304 s.
-At twenty-eight every regular worker fits: the largest stays at 1275 s, and `stream_query` lands on worker 16 at 1200 s.
-The worker comes first, so the bench's own change registers the suite without touching the CI files.
+A twenty-eighth worker made room for the `stream_query` bench, whose 29 planted mutants stay in the sweep.
+Its suite took 415.6 s cold on four CPUs, about 586 s at the hosted factor of 1.41, so it entered at a provisional 720 s.
+At 720 s, twenty-seven workers left seven regular workers over the 1276 s budget, up to 1304 s.
 
-The `map_query` bench is provisional under the same steps at 360 s, its `suite_timeout` arm.
+The `map_query` bench entered at a provisional 360 s, its `suite_timeout` arm, and needed no further worker.
 Its `make -C tb/verilator/map_query`, run cold on four pinned CPUs of a loaded host without ccache, took 171 s, about 241 s at the hosted factor of 1.41.
-The twenty-eight workers hold it: the largest regular worker stays at 1275 s, and `map_query` lands on worker 21 at 1238 s. At 420 s one worker would go over the 1276 s budget.
 
 A twenty-ninth worker made room for the `map_records` bench, whose 85 planted mutants stay in the sweep, while its figure was a provisional 360 s.
 The `csr_page` bench fitted beside it at a provisional 720 s.
 Hosted [run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738) measured both: `csr_page` 125 s on shard 16/29 and `map_records` 145 s on shard 21/29.
 
 The same run measured `adp_tx` at 1105 s on shard 22/29. Its figure was 150 s, from #1106, before the gate's benches (#1118) and run M (#1174).
-With the three measured figures, twenty-nine workers leave two regular workers over the 1276 s budget, at 1288 s and 1299 s.
-Thirty hold them: the largest regular worker is 1275 s, and `adp_tx` runs on worker 4 at 1227 s.
+With these three figures alone, twenty-nine workers left two regular workers over the 1276 s budget, at 1288 s and 1299 s.
 
 The thirtieth worker came for the `mmcm_servo_autorepair` bench at 295 s (#1192): 209 s local, cold on four CPUs, at the hosted factor of 1.41.
-`mmcm_servo_autorepair` runs on worker 14 at 1218 s.
+The run measured that bench only before #1192's change, so this figure stays.
+
+The same run also measured the last eight provisional suites, and all of them now carry their hosted window:
+
+| Suite | Provisional | Hosted window |
+|---|---:|---:|
+| `chi` | 240 s | 137 s on shard 1/29 |
+| `counter_query` | 240 s | 117 s on shard 24/29 |
+| `ctr_change_arb` | 240 s | 94 s on shard 25/29 |
+| `input_loopback` | 300 s | 11 s on shard 15/29 |
+| `input_loopback_dp` | 300 s | 40 s on shard 14/29 |
+| `map_query` | 360 s | 143 s on shard 22/29 |
+| `reboot_ctrl` | 300 s | 174 s on shard 13/29 |
+| `stream_query` | 720 s | 123 s on shard 17/29 |
+
+Fifteen other figures were below their window in that run and now carry it ([the list](CI_WORKFLOWS.md)).
+With all of these figures the thirty workers hold every suite.
+The largest regular worker is 1275 s, 1 s inside the budget: it runs `milan_dp__1` alone, so no further worker lowers it.
+The next is 1267 s, 9 s inside, and each of the other 27 regular workers keeps at least 49 s.
+Twenty-nine workers would fit too, but 9 of their regular workers would keep less than 20 s; at thirty only 2 do.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.

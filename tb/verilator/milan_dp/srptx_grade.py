@@ -3,8 +3,12 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """srptx_grade.py - the split build's SRP transmit path, graded at the wire (#867, #665).
 
-Reads what twin_split.cpp --srptx records (srptx.hpp) and grades it:
+Reads what twin_split.cpp --srptx records (srptx.hpp) and grades it. srptx_capture.py matches each event to the
+frame that carries it; the rules on it stand here:
 
+  [BENCH] [RX] [TMR]  the capture holds its scenario's stimulus, the peer's MRPDUs as lwSRP took them, and every
+          participant's timers to the run's end (srptx_evidence.py): without them the rules below have nothing to
+          grade.
   [WIRE]  every MSRP and MVRP frame the MAC sent is a well-formed MRPDU (IEEE 802.1Q-2018 10.8.1, 10.8.2):
           ProtocolVersion, AttributeType and AttributeLength, AttributeListLength (MSRP, 35.2.2.x), each
           vector, each AttributeList EndMark and the PDU EndMark, at most 1,500 octets and the frame at most
@@ -19,11 +23,15 @@ Reads what twin_split.cpp --srptx records (srptx.hpp) and grades it:
           Milan v1.2 Table 4.3's values), each bound widened by the approved service allowance T_svc = 20 ms
           (#867 item 3; #665, the owner's ruling of 2026-11-06): no four in 1.5 x JoinTime less T_svc; each
           transmit opportunity a Join timer sends within JoinTime's range (180 to 240 ms) of the one before,
-          widened by T_svc on each side (160 to 260 ms; 10.7.4.1, 10.7.11), a Join timer's being what lwSRP
-          sent at its first transmit poll after that timer expired (srptx.hpp, poll()); each requested one,
-          sent while its Join timer was stopped, within JoinTime of the last poll at which lwSRP had nothing
-          to send (docs/reference/FR_NFR.md 3.4.1; Milan v1.2 4.2.7.1.1); after a New, or a declaration's
-          first message, the attribute's next message within JoinTime; each
+          widened by T_svc on each side (160 to 260 ms; 10.7.4.1, 10.7.11), a Join timer's being the one with
+          no request between that timer's expiry and it (mark_join); each request answered within JoinTime
+          (10.7.11, a point-to-point participant; Milan v1.2 4.2.7.1.1 and docs/reference/FR_NFR.md 3.4.1 for its
+          value) by a frame lwSRP built after it, a request being an expiry of lwSRP's periodic or LeaveAll timer,
+          or the arrival of a peer's LeaveAll (requests; it names those the capture does not date), counted from
+          the end of a hold that began within the bound, and built within JoinTime also in the hold, as long as the
+          adapter refuses nothing; the answer to the LeaveAll timer carrying the LeaveAll, and the one to a peer's
+          LeaveAll every value the application declares (Table 10-3, rLA!);
+          after a New, or a declaration's first message, the attribute's next message within JoinTime; each
           LeaveAll within LeaveAllTime to 1.5 x LeaveAllTime (10.7.4.3) of the last, or of a received one
           (rLA!, Table 10-5), the transmit opportunity's wait (JoinTime) added, and none missing at the
           run's end.
@@ -47,7 +55,8 @@ Measurements: the egress interval error per MRP timer (JoinTime, periodic, Leave
 licence scenario), in us, min/mean/max over N: each egress interval less the interval its timer was armed
 with, and each frame's egress after its timer's expiry; and the frames per transmit opportunity.
 
-  srptx_grade.py CAPTURE [--report OUT.json]          grade; exit 1 on any finding
+  srptx_grade.py CAPTURE [--ms N] [--report OUT.json]  grade; exit 1 on any finding, and on a run that is not as long
+                                                       as its scenario, or as N ms
   srptx_grade.py CAPTURE --make-plant NAME --out OUT   write a planted copy (srptx_plants.py)
   srptx_grade.py CAPTURE --plant NAME                  the planted capture must be refused by NAME's words,
                                                        or for a control (srptx_plants.WITHIN) graded clean
@@ -58,12 +67,15 @@ import argparse
 import json
 import statistics
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "sw/firmware/ctrl/test"))
 import srp_wire_compare as swc  # noqa: E402
+from srptx_capture import (  # noqa: E402
+    APPLICATIONS, DECLARING, Capture, Mrpdu, answer, applied_ms, asks_anew, declared_before, label, leave_alls_taken,
+    load, requests, walk)
+from srptx_evidence import missing  # noqa: E402
 
 #: the approved service allowance, T_svc = 20 ms, which widens every [TIME] bound and the [608] window (#867
 #: item 3; #665: the owner's ruling of 2026-11-06 sets the SRP/MRP bound to T_svc, no longer min(T_svc, 10 % of the
@@ -88,192 +100,10 @@ LEAVE_ALL_BOUNDS_MS = (LEAVE_ALL_MS - JOIN_MS - SVC_MS, 3 * LEAVE_ALL_MS // 2 + 
 MS_US = 1000.0
 MRPDU_MAX = 1500
 FRAME_MAX = 1500
-APPLICATIONS = {
-    "MSRP": {"ethertype": 0x22EA, "group": "0180c200000e", "types": {1: 25, 2: 34, 3: 8, 4: 4},
-             "list_length": True, "four_packed": {3}},
-    "MVRP": {"ethertype": 0x88F5, "group": "0180c2000021", "types": {1: 2}, "list_length": False,
-             "four_packed": set()},
-}
-MSRP_NAMES = {1: "Talker Advertise", 2: "Talker Failed", 3: "Listener", 4: "Domain"}
-EVENTS = ("New", "JoinIn", "In", "JoinMt", "Mt", "Lv")
-DECLARING = {"New", "JoinIn", "JoinMt"}
 #: how long after a periodic or LeaveAll timer's expiry its frame may leave and still be that timer's, which
-#: serves the measurement only; a Join timer's frame is the one lwSRP sent at its first poll after the expiry
+#: serves the measurement only
 ATTRIBUTE_MS = 100
 FIXTURE = " (the licence scenario's fixture: source 0 allocated at SRP creation)"
-
-
-class Malformed(ValueError):
-    """An MRPDU that 10.8 does not allow, named."""
-
-
-def need(condition: bool, reason: str) -> None:
-    """Refuse the MRPDU with the reason named."""
-    if not condition:
-        raise Malformed(reason)
-
-
-@dataclass
-class Vector:
-    leave_all: bool
-    first: bytes
-    events: list[str]
-    raw: bytes
-
-
-@dataclass
-class Message:
-    kind: int
-    vectors: list[Vector]
-
-
-@dataclass
-class Mrpdu:
-    proto: str
-    ms: int
-    us: float
-    frame: bytes
-    messages: list[Message] = field(default_factory=list)
-    error: str = ""
-    accepted_ms: int | None = None   # when the adapter accepted it from lwSRP, matched in order
-    # what the bench saw lwSRP do at the poll that sent it, from the matched record (srptx.hpp, poll()): the
-    # first poll after its Join timer expired, and, its Join timer stopped, the last poll that sent nothing
-    after_join: bool = False
-    idle_us: float | None = None
-
-    def values(self) -> list[tuple[int, str, str]]:
-        """Every (AttributeType, value, event) the MRPDU carries, FirstValue + k expanded (10.8.2.8)."""
-        found = []
-        fields = swc.MSRP if self.proto == "MSRP" else {1: swc.Attribute(2, False, ((0, 2),))}
-        for m in self.messages:
-            for v in m.vectors:
-                for k, e in enumerate(v.events):
-                    found.append((m.kind, swc.increment(v.first, k, fields[m.kind].increment_fields).hex(), e))
-        return found
-
-    def leave_all_types(self) -> set[int]:
-        """The AttributeTypes whose Message carries a LeaveAll vector."""
-        return {m.kind for m in self.messages if any(v.leave_all for v in m.vectors)}
-
-
-def walk(proto: str, pdu: bytes) -> tuple[list[Message], int]:
-    """The Messages of one MRPDU and its length to the PDU EndMark (IEEE 802.1Q-2018 10.8.1.2: ProtocolVersion,
-    Messages, EndMark; a Message is AttributeType, AttributeLength, the MSRP AttributeListLength, then
-    vectors to the AttributeList EndMark; a vector is its header, FirstValue, ThreePackedEvents and, for the
-    MSRP Listener, FourPackedEvents). Every rule is checked here, apart from the application's tables."""
-    app = APPLICATIONS[proto]
-    need(len(pdu) >= 3 and pdu[0] == 0, f"{proto} ProtocolVersion or a truncated MRPDU")
-    off, messages = 1, []
-    while True:
-        need(off + 2 <= len(pdu), f"{proto} missing PDU EndMark")
-        if pdu[off:off + 2] == b"\0\0":
-            off += 2
-            break
-        kind, length = pdu[off], pdu[off + 1]
-        need(kind in app["types"], f"{proto} unknown AttributeType {kind}")
-        need(length == app["types"][kind], f"{proto} AttributeType {kind}'s AttributeLength {length}")
-        off += 2
-        end = len(pdu)
-        if app["list_length"]:
-            need(off + 2 <= len(pdu), f"{proto} truncated Message header")
-            end = off + 2 + int.from_bytes(pdu[off:off + 2], "big")
-            off += 2
-            need(end <= len(pdu) - 2, f"{proto} AttributeListLength past the MRPDU")
-            need(pdu[end - 2:end] == b"\0\0",
-                 f"{proto} AttributeList EndMark missing where its AttributeListLength ends")
-        vectors = []
-        while True:
-            need(off + 2 <= end, f"{proto} missing AttributeList EndMark")
-            header = int.from_bytes(pdu[off:off + 2], "big")
-            off += 2
-            if header == 0:
-                need(not app["list_length"] or off == end,
-                     f"{proto} AttributeList EndMark before its AttributeListLength")
-                break
-            flag, count = divmod(header, 8192)
-            need(flag in (0, 1), f"{proto} reserved LeaveAllEvent")
-            need(flag == 1 or count > 0, f"{proto} empty vector without a LeaveAll")
-            three = (count + 2) // 3
-            four = (count + 3) // 4 if kind in app["four_packed"] else 0
-            stop = off + length + three + four
-            need(stop <= end - 2, f"{proto} truncated vector")
-            packed = pdu[off + length:off + length + three]
-            need(all(p < 216 for p in packed), f"{proto} reserved ThreePackedEvents")
-            unpacked = [x for p in packed for x in (p // 36, (p // 6) % 6, p % 6)]
-            need(not any(unpacked[count:]), f"{proto} nonzero ThreePacked padding")
-            vectors.append(Vector(bool(flag), bytes(pdu[off:off + length]), [EVENTS[e] for e in unpacked[:count]],
-                                  bytes(pdu[off - 2:stop])))
-            off = stop
-        need(vectors, f"{proto} empty AttributeList")
-        messages.append(Message(kind, vectors))
-    need(messages, f"{proto} empty MRPDU")
-    need(not any(pdu[off:]), f"{proto} nonzero bytes after the PDU EndMark")
-    return messages, off
-
-
-@dataclass
-class Capture:
-    path: Path
-    doc: dict
-    mrpdus: list[Mrpdu]
-
-    @property
-    def scenario(self) -> str:
-        """The scenario the capture ran."""
-        return self.doc["scenario"]
-
-    def received(self, proto: str) -> list[tuple[int, bool]]:
-        """The peer's MRPDUs of one application as applied: (ms, carried a LeaveAll)."""
-        found = []
-        for a in self.doc["applied"]:
-            data = bytes.fromhex(a["hex"])
-            if data[12:14].hex() == f"{APPLICATIONS[proto]['ethertype']:04x}":
-                try:
-                    messages, _ = walk(proto, data[14:])
-                except Malformed:
-                    continue
-                found.append((a["ms"], any(v.leave_all for m in messages for v in m.vectors)))
-        return found
-
-    def held(self, a: float, b: float) -> bool:
-        """Whether the span from a to b ms touches a window the MAC refused every beat in."""
-        return any(a < h[1] and b >= h[0] for h in self.doc["holds"])
-
-    def queued(self, f: Mrpdu) -> bool:
-        """Whether the frame waited behind a hold: from its acceptance to its egress the MAC was held."""
-        return self.held(f.ms if f.accepted_ms is None else f.accepted_ms, f.ms)
-
-
-def load(path: Path) -> Capture:
-    """Read a capture, each MRPDU walked and matched in order to the MRPDU the adapter accepted."""
-    doc = json.loads(path.read_text())
-    mrpdus = []
-    for m in doc["mac"]:
-        frame = bytes.fromhex(m["hex"])
-        kind = frame[12:14].hex()
-        proto = next((p for p, a in APPLICATIONS.items() if kind == f"{a['ethertype']:04x}"), None)
-        if proto is None:
-            continue
-        mrpdu = Mrpdu(proto, m["ms"], m["us"], frame)
-        try:
-            mrpdu.messages, _ = walk(proto, frame[14:])
-        except Malformed as error:
-            mrpdu.error = str(error)
-        mrpdus.append(mrpdu)
-    accepted = [entry for entry in doc["lib"] if entry["rc"] == 0]
-    for f, a in zip(mrpdus, accepted):
-        if f.frame[14:14 + len(a["hex"]) // 2].hex() == a["hex"]:
-            f.accepted_ms = a["ms"]
-            f.after_join = a["after_join"]
-            f.idle_us = a["idle_us"] if a["idle_us"] >= 0 else None
-    return Capture(path, doc, mrpdus)
-
-
-def label(proto: str, kind: int, value: str) -> str:
-    """An attribute as a finding names it: its application, type and stream_id or value."""
-    if proto == "MVRP":
-        return f"MVRP VID {value}"
-    return f"MSRP {MSRP_NAMES[kind]} {'stream_id ' + value[:16] if kind in (1, 2, 3) else 'value ' + value}"
 
 
 # ---- [WIRE] and [SA] --------------------------------------------------------------
@@ -329,11 +159,10 @@ def grade_source(cap: Capture) -> tuple[list[str], dict]:
 
 # ---- [TIME] ------------------------------------------------------------------------
 
-def grade_time(cap: Capture) -> list[str]:
+def grade_time(cap: Capture) -> tuple[list[str], dict]:
     """Each participant's transmit opportunities at egress against 10.7.4 and Table 10-7, each bound widened
-    by T_svc; a frame queued behind a hold is not graded."""
-    found = []
-    low, high = LEAVE_ALL_BOUNDS_MS
+    by T_svc, and what grade_requests measured. A frame queued behind a hold is graded only as a request's answer."""
+    found, requested = [], {}
     join_low, join_high = JOIN_BOUNDS_MS
     for proto in APPLICATIONS:
         frames = [f for f in cap.mrpdus if f.proto == proto and not f.error and not cap.queued(f)]
@@ -344,23 +173,15 @@ def grade_time(cap: Capture) -> list[str]:
                              "10.7.4.1)")
         # each transmit opportunity a Join timer sent, against the one before it (10.7.4.1: jointimer spaces
         # transmit opportunities)
-        for f, gap in join_intervals(cap, frames):
-            if not join_low <= gap / 1000 <= join_high:
+        anew = asks_anew(frames)
+        for k, gap in join_intervals(cap, frames):
+            f = frames[k]
+            if gap / 1000 < join_low or (gap / 1000 > join_high and k not in anew):
                 found.append(f"[TIME] {proto}: a Join timer's transmit opportunity at ms {f.ms}, {gap / 1000:.3f} ms "
                              f"after the one before, outside JoinTime's range widened by T_svc ({join_low} to "
                              f"{join_high} ms; IEEE 802.1Q-2018 10.7.4.1, 10.7.11, Table 10-7; Milan v1.2 Table 4.3)")
-        # each requested transmit opportunity, sent while its Join timer was stopped: lwSRP had nothing to send
-        # at its last poll before, so the request came after it, and the frame leaves within JoinTime of it
-        # (docs/reference/FR_NFR.md 3.4.1, Milan v1.2 4.2.7.1.1: a point-to-point requested transmit
-        # opportunity occurs within JoinTime)
-        for f in frames:
-            if f.idle_us is not None and not cap.held(f.idle_us / 1000, f.ms) \
-                    and (f.us - f.idle_us) / 1000 > JOIN_FOLLOW_MS:
-                found.append(f"[TIME] {proto}: a requested transmit opportunity at ms {f.ms}, "
-                             f"{(f.us - f.idle_us) / 1000:.3f} ms after lwSRP last had nothing to send, past "
-                             f"JoinTime + T_svc ({JOIN_FOLLOW_MS} ms; IEEE 802.1Q-2018 10.7.4.1; Milan v1.2 "
-                             "4.2.7.1.1: a point-to-point requested transmit opportunity occurs within JoinTime)")
-        received = cap.received(proto)
+        late, requested[proto] = grade_requests(cap, proto)
+        found += late
         # after a New, or a declaration's first message, the next message of the attribute (Table 10-3:
         # VN, AN, AA and VP each send again at the next transmit opportunity)
         history: dict[tuple[int, str], list[tuple[Mrpdu, str]]] = {}
@@ -374,30 +195,80 @@ def grade_time(cap: Capture) -> list[str]:
                     continue
                 later = msgs[k + 1][0] if k + 1 < len(msgs) else None
                 until = later.us / 1000 if later else cap.doc["run_ms"]
-                if any(f.ms <= r <= until for r, _ in received) or cap.held(f.ms, until):
-                    continue
-                if until - f.us / 1000 > JOIN_FOLLOW_MS:
+                if until - cap.counts_from(f.us / 1000, JOIN_FOLLOW_MS) > JOIN_FOLLOW_MS:
                     nxt = f"at ms {later.ms}" if later else "never"
                     found.append(f"[TIME] {label(proto, kind, value)}: its {event} at ms {f.ms} followed {nxt}, past "
                                  f"JoinTime + T_svc ({JOIN_FOLLOW_MS} ms; IEEE 802.1Q-2018 10.7.4.1, Table 10-3)")
-        # LeaveAll: from the last one sent or received (Table 10-5 restarts the timer at either), or reset
-        refs = [(0.0, "reset")] + [(r * 1000.0, "received") for r, la in received if la]
-        sent = [f for f in frames if f.leave_all_types()]
-        for f in sent + [None]:
-            at = f.us if f else cap.doc["run_ms"] * 1000.0
-            prior = [r for r in refs if r[0] < at]
-            ref, why = max(prior) if prior else (0.0, "reset")
-            gap = (at - ref) / 1000
-            if cap.held(ref / 1000, at / 1000):
-                pass
-            elif gap > high or (f is not None and gap < low):
-                what = f"its LeaveAll at ms {f.ms}" if f else f"the run's end at ms {cap.doc['run_ms']}"
-                found.append(f"[TIME] {proto}: {what} {gap:.3f} ms after the last LeaveAll ({why}), outside "
-                             f"{low} to {high} ms (IEEE 802.1Q-2018 10.7.4.3, Table 10-7, plus JoinTime and "
-                             "T_svc)")
-            if f:
-                refs.append((f.us, "sent"))
+        found += grade_leave_alls(cap, proto, [f for f in frames if f.leave_all_types()])
+    return found, requested
+
+
+def grade_leave_alls(cap: Capture, proto: str, sent: list[Mrpdu]) -> list[str]:
+    """Each LeaveAll within LeaveAllTime's bounds of the last one, sent or received (Table 10-5 restarts the timer at
+    either), or of reset. A peer's LeaveAll, or the run's end, that comes past the upper bound shows a LeaveAll the
+    participant owed before it."""
+    found = []
+    low, high = LEAVE_ALL_BOUNDS_MS
+    events = [(f.us, "sent", f"its LeaveAll at ms {f.ms}") for f in sent]
+    events += [(us, "received", f"the peer's LeaveAll at ms {us / 1000:.3f}") for us in leave_alls_taken(cap, proto)]
+    events.append((cap.doc["run_ms"] * 1000.0, "end", f"the run's end at ms {cap.doc['run_ms']}"))
+    last, why = 0.0, "reset"
+    for us, kind, what in sorted(events):
+        gap = us / 1000 - last
+        if us / 1000 - cap.counts_from(last, high) > high or (kind == "sent" and gap < low):
+            found.append(f"[TIME] {proto}: {what} {gap:.3f} ms after the last LeaveAll ({why}), outside {low} to "
+                         f"{high} ms (IEEE 802.1Q-2018 10.7.4.3, Table 10-7, plus JoinTime and T_svc)")
+        last, why = us / 1000, kind
     return found
+
+
+def grade_requests(cap: Capture, proto: str) -> tuple[list[str], dict]:
+    """Each request answered by a transmit opportunity within JoinTime: at the MAC, from the end of a hold that began
+    within it, and in lwSRP, which a hold does not stop (builds_from). The answer to a LeaveAll timer's expiry carries
+    the LeaveAll, unless a peer's came first and took it back (rLA!, Table 10-5); the answer to a peer's LeaveAll
+    declares every value the application then declares, or withdraws it: an In or an Mt does neither, as it reports the
+    Registrar's state alone (10.7.6.5). With how many were graded, how many of those from a hold's end, how many the
+    run's end cut off, and the longest answer no hold delayed."""
+    found = []
+    graded = held = cut_off = 0
+    longest = 0.0
+    peers = leave_alls_taken(cap, proto)
+    for r in requests(cap, proto):
+        f = answer(cap, proto, r)
+        until = f.us / 1000 if f else cap.doc["run_ms"]
+        came = r.us / 1000
+        start = cap.counts_from(came, JOIN_FOLLOW_MS)
+        if f is None and until - start <= JOIN_FOLLOW_MS:
+            cut_off += 1
+            continue
+        graded += 1
+        if start > came and until >= start:
+            held += 1
+        else:
+            longest = max(longest, until - came)
+        if until - start > JOIN_FOLLOW_MS:
+            then = f"followed at ms {f.ms}, {until - came:.3f} ms later" if f else "never followed"
+            found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was {then}, past JoinTime + T_svc "
+                         f"({JOIN_FOLLOW_MS} ms; IEEE 802.1Q-2018 10.7.11: a point-to-point participant's requested "
+                         "transmit opportunity occurs within JoinTime; Milan v1.2 4.2.7.1.1, Table 4.3)")
+        elif f and f.built_us / 1000 - cap.builds_from(came, JOIN_FOLLOW_MS) > JOIN_FOLLOW_MS:
+            found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was answered by an MRPDU lwSRP built at ms "
+                         f"{f.built_us / 1000:.3f}, past JoinTime + T_svc ({JOIN_FOLLOW_MS} ms) with room in the "
+                         "transmit ring (IEEE 802.1Q-2018 10.7.11)")
+        if r.owes_leave_all and f and not f.leave_all_types() and not any(r.us <= us <= f.built_us for us in peers):
+            found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was followed at ms {f.ms} by an MRPDU without "
+                         "its LeaveAll (IEEE 802.1Q-2018 Table 10-5: tx! in Active sends one)")
+        if r.owes_all and f and not f.error:
+            said = {(kind, value) for kind, value, event in f.values() if event in DECLARING or event == "Lv"}
+            left_out = declared_before(cap, proto, f.built_us) - said
+            if left_out:
+                found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was answered by an MRPDU that does not "
+                             f"declare {', '.join(label(proto, *v) for v in sorted(left_out))}, which the application "
+                             "declares (IEEE 802.1Q-2018 Table 10-3: rLA! has each such Applicant send again)")
+    if not graded:
+        found.append(f"[TIME] {proto}: no request to grade in {cap.doc['run_ms']} ms")
+    return found, {"graded": graded, "from_a_hold_s_end": held, "cut_off_at_the_end": cut_off,
+                   "longest_ms": round(longest, 3)}
 
 
 def stats(values: list[float]) -> dict:
@@ -410,9 +281,8 @@ def stats(values: list[float]) -> dict:
 
 def causes(cap: Capture, proto: str, frames: list[Mrpdu]) -> list[tuple[str, dict] | None]:
     """Each frame's timer and its expiry, or None. A LeaveAll frame's is its LeaveAll expiry within ATTRIBUTE_MS
-    before it. Any other frame lwSRP sent at its first transmit poll after its Join timer expired (after_join)
-    is that timer's, the transmit join_wait held, at the latest Join expiry before it: what lwSRP did decides
-    it, not a time window. Any other frame's is its latest periodic expiry within ATTRIBUTE_MS before it."""
+    before it. Any other frame the Join timer sent (mark_join) has the latest Join expiry before it. Any other
+    frame's is its latest periodic expiry within ATTRIBUTE_MS before it."""
     expiries = [t for t in cap.doc["timers"] if t["proto"] == proto and t["event"] == "expire"
                 and t["kind"] in ("join", "periodic", "leaveall")]
     cause: list[tuple[str, dict] | None] = []
@@ -424,10 +294,10 @@ def causes(cap: Capture, proto: str, frames: list[Mrpdu]) -> list[tuple[str, dic
     return cause
 
 
-def join_intervals(cap: Capture, frames: list[Mrpdu]) -> list[tuple[Mrpdu, float]]:
-    """Each frame lwSRP sent at its first transmit poll after its Join timer expired, a LeaveAll frame too, with
-    its egress interval in us from the frame before it, where no hold lies between."""
-    return [(frames[k], frames[k].us - frames[k - 1].us) for k in range(1, len(frames))
+def join_intervals(cap: Capture, frames: list[Mrpdu]) -> list[tuple[int, float]]:
+    """The index of each frame the Join timer sent, a LeaveAll frame too, with its egress interval in us from the
+    frame before it, where no hold lies between."""
+    return [(k, frames[k].us - frames[k - 1].us) for k in range(1, len(frames))
             if frames[k].after_join and not cap.held(frames[k - 1].ms, frames[k].ms)]
 
 
@@ -444,7 +314,7 @@ def measure_time(cap: Capture) -> dict:
         for f, c in zip(frames, cause):
             if c and not cap.held(c[1]["ms"], f.ms):
                 after[c[0]].append(f.us - c[1]["ms"] * 1000.0)
-        interval["join"] = [gap - JOIN_MS * 1000 for _, gap in join_intervals(cap, frames)]
+        interval["join"] = [gap - cap.doc["timers_cs"]["join"] * 10000 for _, gap in join_intervals(cap, frames)]
         for k in range(1, len(frames)):
             c, p = cause[k], cause[k - 1]
             if c is None or cap.held(frames[k - 1].ms, frames[k].ms):
@@ -482,9 +352,8 @@ def grade_tx(cap: Capture) -> tuple[list[str], dict]:
 
     def same(a: dict | None, f: Mrpdu | None) -> bool:
         """Whether the MAC frame is the accepted MRPDU: its application, its bytes and a time it could leave at."""
-        return a is not None and f is not None and f.proto == a["proto"] and \
-            f.frame[14:14 + len(a["hex"]) // 2].hex() == a["hex"] and \
-            a["ms"] <= f.ms and (f.ms - a["ms"] <= 1 or cap.held(a["ms"], f.ms))
+        return a is not None and f is not None and f.carries(a) and a["ms"] <= f.ms and \
+            (f.ms - a["ms"] <= 1 or cap.held(a["ms"], f.ms))
 
     def at(seq: list, k: int) -> object:
         """The k-th entry, or None past the end."""
@@ -532,11 +401,6 @@ def grade_tx(cap: Capture) -> tuple[list[str], dict]:
 
 # ---- [608] and [LIC] ---------------------------------------------------------------
 
-def applied_ms(cap: Capture, prefix: str) -> int | None:
-    """The millisecond the first stimulus frame named with this prefix was applied."""
-    return next((a["ms"] for a in cap.doc["applied"] if a["what"].startswith(prefix)), None)
-
-
 def gate_at(policer: list[dict], ms: int) -> int:
     """The stream gate as sampled at the end of millisecond ms."""
     value = 0
@@ -569,12 +433,12 @@ def grade_stream_id(cap: Capture) -> list[str]:
 def grade_licence(cap: Capture) -> tuple[list[str], dict]:
     """The licence scenario: the #608 stop at the LeaveAll's LeaveTime deadline, and the policer holding the
     licence written at every millisecond."""
-    if cap.scenario != "licence":
+    leave_all = applied_ms(cap, "MSRP LeaveAll, the peer, no re-declaration")
+    withdraw = applied_ms(cap, "MSRP Listener Ready Lv")
+    if cap.scenario != "licence" or leave_all is None or withdraw is None:   # srptx_evidence.py names what is missing
         return [], {}
     found: list[str] = []
     policer, writes = cap.doc["policer"], cap.doc["licence_writes"]
-    leave_all = applied_ms(cap, "MSRP LeaveAll, the peer, no re-declaration")
-    withdraw = applied_ms(cap, "MSRP Listener Ready Lv")
     on = next((p["ms"] for p in policer if p["gate"] & 1), None)
     if on is None or on > leave_all:
         found.append(f"[608] source 0 never held its licence before the peer's LeaveAll at ms {leave_all}" + FIXTURE)
@@ -629,11 +493,13 @@ def grade_licence(cap: Capture) -> tuple[list[str], dict]:
 
 # ---- the run -----------------------------------------------------------------------
 
-def grade(cap: Capture) -> tuple[list[str], dict]:
-    """Every grade of one capture, and what it measured."""
+def grade(cap: Capture, run_ms: int | None = None) -> tuple[list[str], dict]:
+    """Every grade of one capture, and what it measured. run_ms is the length the run was given, None for its
+    scenario's own."""
     found: list[str] = []
     measured: dict = {"scenario": cap.scenario, "run_ms": cap.doc["run_ms"], "fixture": cap.doc["fixture"],
                       "intra_ms_max_us": cap.doc["intra_ms_max_us"]}
+    found += missing(cap, run_ms)
     if cap.doc["layout_error"]:
         found.append(f"[BENCH] {cap.doc['layout_error']}")
     if cap.doc["intra_ms_max_us"] >= MS_US:
@@ -646,7 +512,8 @@ def grade(cap: Capture) -> tuple[list[str], dict]:
     f, m = grade_tx(cap)
     found += f
     measured["tx"] = m
-    found += grade_time(cap)
+    f, measured["requests"] = grade_time(cap)
+    found += f
     measured["timers"] = measure_time(cap)
     f, m = grade_licence(cap)
     found += f
@@ -660,6 +527,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("capture", type=Path)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--ms", type=int, help="the length the run was given, when it is not its scenario's own")
     parser.add_argument("--make-plant")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--plant")
@@ -672,7 +540,7 @@ def main() -> int:
         print(f"srptx_grade: planted {args.make_plant} into {args.out.name}")
         return 0
     cap = load(args.capture)
-    found, measured = grade(cap)
+    found, measured = grade(cap, args.ms)
     if args.report:
         args.report.write_text(json.dumps({"findings": found, "measured": measured}, indent=1) + "\n")
     if args.plant:
