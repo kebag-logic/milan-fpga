@@ -16,8 +16,8 @@ from unittest.mock import patch
 import ci_litex_legs
 from ci_litex_legs import LARGEST, LEG_BUDGET, LEGS, SECONDS, partition, union
 import ci_builder_legs
-from ci_gate_workflows import (BUILDER_CACHES, BUILDER_WORKERS, CARRIERS, LITEX_COMMAND, LITEX_SPLIT, LITEX_WORKERS,
-                               METADATA_STEPS, ROOT, VERILATOR_SETUP, builder_caches, gate_graph, generate,
+from ci_gate_workflows import (BUILDER_CACHES, BUILDER_WORKERS, CARRIERS, LITEX_COMMAND, LITEX_SETUP, LITEX_SPLIT,
+                               LITEX_WORKERS, METADATA_STEPS, ROOT, builder_caches, gate_graph, generate,
                                litex_leg_step, load_template, metadata_worker, worker_id)
 
 
@@ -157,7 +157,7 @@ def step_controls(name: str, case: dict, generated: dict, original: dict) -> Non
 
 
 def worker_controls(name: str, generated: dict, cases: list[dict], legs: list[int]) -> None:
-    """Exactly the workers that run a LiteX leg set up Verilator and retain the leg's receipt."""
+    """Exactly the workers that run a LiteX leg carry its setup and retain the leg's receipt."""
     owners = {case["leg"] for case in cases if "litex" in case}
     assert owners == set(LITEX_WORKERS.get(name, ())), (name, owners)
     for leg in legs:
@@ -170,8 +170,8 @@ def worker_controls(name: str, generated: dict, cases: list[dict], legs: list[in
             if leg in owners:
                 minutes = generated["jobs"][worker_id(name, leg)]["timeout-minutes"]
                 assert minutes * 60 == ci_litex_legs.JOB_LIMIT, (name, leg, minutes)
-            setup = {step.get("name") for step in steps} & VERILATOR_SETUP
-            assert setup == (VERILATOR_SETUP if leg in owners else set()), (name, leg, setup)
+            setup = {step.get("name") for step in steps} & LITEX_SETUP
+            assert setup == (LITEX_SETUP if leg in owners else set()), (name, leg, setup)
             # Only the builders restore and save their shared caches; a LiteX worker carries none, and only the
             # builder that generates the CPU metadata carries its cache and the step that fills it (#737).
             assert (set(BUILDER_CACHES[name]), METADATA_STEPS[name], metadata_worker(name)) == (
