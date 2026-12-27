@@ -1747,9 +1747,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int PP_SRC_IDX_W_C = (N_STREAMS > 1) ? $clog2(N_STREAMS) : 1;
   wire                       pp_maap_req_valid_w   /* verilator public_flat_rd */;
   wire                       pp_maap_req_ready_w   /* verilator public_flat_rd */;
-  //! observed by tb/verilator/pp_shadow: this shape pins every talker source
-  //! enabled, so the processor's RELEASE_DA arc is unreachable here and the
-  //! suite grades that as a fact rather than leaving it an untested gap.
+  //! never 1 here, because all sources are always enabled; the pp_shadow bench checks that
   wire                       pp_maap_req_release_w /* verilator public_flat_rd */;
   wire [PP_SRC_IDX_W_C-1:0]  pp_maap_req_src_w;
   wire                       pp_maap_rsp_valid_w   /* verilator public_flat_rd */;
