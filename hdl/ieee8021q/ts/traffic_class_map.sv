@@ -90,7 +90,7 @@ module traffic_class_map #(
 
   wire ctrl_reserved = dmac_ctrl;
 
-  // AECP has no group address: its frames go to the other station. So this is the one rule that rests on the EtherType.
+  // AECP has no group address: its frames go to the other station. So this is the one control rule that rests on the EtherType.
   // A forged frame gains little, the control queue stands below gPTP and the streams.
   wire ctrl_unicast = !dmac_group && (eth_type_i == ETH_TYPE_AVTP);
 

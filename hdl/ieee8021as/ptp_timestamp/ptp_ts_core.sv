@@ -19,8 +19,8 @@
  *          transmit it follows. lat_corr_i is that interval in ns, and the module subtracts or adds it. The interval
  *          is measured, nothing here can see the pins.
  * C-tag    A tagged gPTP frame counts too; its fields come four octets later.
- * Queue    Two records wait here, and a third would be lost. A record is two beats, less than a gPTP frame, so this
- *          is enough while the reader takes them.
+ * Queue    Two records can wait behind the one that is being sent. One more would be lost. A record is two beats,
+ *          less than a gPTP frame, so this is enough while the reader takes them.
  *
  * ts_in must belong to ts_dst_clk. The time is then taken with the frame's own first beat and cannot go to another
  * frame.
