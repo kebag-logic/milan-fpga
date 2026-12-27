@@ -42,6 +42,7 @@ SUITE_SECONDS = {
     "crf_rx": 832,
     "crf_tx": 6,
     "csr": 329,
+    "csr_page": 720,
     "ctr_change_arb": 240,
     "datapath": 6,
     "eth_tx_reset": 6,
@@ -95,6 +96,6 @@ SUITE_SECONDS = {
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of suite_shards.py's new-suite steps).
-PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "counter_query", "ctr_change_arb", "input_loopback",
-                                                "input_loopback_dp", "map_query", "map_records", "reboot_ctrl",
-                                                "stream_query"})
+PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "counter_query", "csr_page", "ctr_change_arb",
+                                                "input_loopback", "input_loopback_dp", "map_query", "map_records",
+                                                "reboot_ctrl", "stream_query"})

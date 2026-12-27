@@ -127,7 +127,8 @@ The published word reaches every consumer through the datapath's effective link 
 
 `sw/firmware/ctrl/test/ctrl_plat_image.py` links the image with both, through `ctrl_srp_image.py`'s link, audits and bank plan.
 It also takes the flash map, which puts the saved-state flash port on the split SoC's addresses.
-[`gen_flash_port.py`](../../ctrl_nvm/plat/gen_flash_port.py) writes that map from a split export: `milan_soc.py --ctrl-mailbox --ctrl-firmware` for the shape's config, here `$SOC`.
+For a shipping config [`platform_image.py`](../../../litex/platform_image.py)` build` runs all of this and puts the image where the launch reads it (#1178).
+By hand, [`gen_flash_port.py`](../../ctrl_nvm/plat/gen_flash_port.py) writes that map from a split export: `milan_soc.py --ctrl-mailbox --ctrl-firmware` for the shape's config, here `$SOC`.
 
 ```sh
 python3 sw/firmware/ctrl_nvm/plat/gen_flash_port.py --csr-csv "$SOC/csr.csv" \
