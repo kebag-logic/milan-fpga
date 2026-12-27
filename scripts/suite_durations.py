@@ -71,7 +71,7 @@ SUITE_SECONDS = {
     "milan_dp_mclk": 2038,
     "milan_dp_render": 1264,
     "mmcm_servo": 1145,
-    "mmcm_servo_autorepair": 6,
+    "mmcm_servo_autorepair": 295,  # #1192: 209 s local, cold on four CPUs, x the #998 factor 1.41, until hosted
     "nvm_backend": 38,
     "nvm_cosim": 801,
     "pair_fill": 6,

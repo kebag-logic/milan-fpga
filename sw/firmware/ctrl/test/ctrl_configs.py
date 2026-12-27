@@ -203,13 +203,13 @@ OUTSIDE = {
     "tb/verilator/chi/Makefile": "the control host interface wrapper's bench (#1096): its model includes the "
                                  "generated contract headers chi_contract.h and mbx_contract.h, constants alone, and "
                                  "compiles none of the firmware's sources",
-    "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job can run (the "
+    "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job runs (the "
                                            "CPU budget harness's prerequisites): build.flash_map delegates map images "
                                            "to ctrl_srp_image.py; it delegates every platform compile of the "
                                            "firmware to ctrl_plat_image.py, unchanged or given a planted copy of the "
                                            "firmware's tree outside the checkout, and the runtime to runtime_ssp.py; "
                                            "its own compiles build the boot SoC's Verilator model",
-    "tb/verilator/ctrl_reboot/run.py": "the AECP REBOOT simulation (#871), which no hosted job can run (the CPU "
+    "tb/verilator/ctrl_reboot/run.py": "the AECP REBOOT simulation (#871), which no hosted job runs (the CPU "
                                        "budget harness's prerequisites): build.flash_map delegates map images to "
                                        "ctrl_srp_image.py; through the split boot simulation's image() it delegates "
                                        "every platform compile of the firmware to ctrl_plat_image.py, unchanged or "
@@ -217,12 +217,13 @@ OUTSIDE = {
                                        "checkout, and the runtime to runtime_ssp.py; its own compiles build the "
                                        "REBOOT SoC's Verilator model, whose testbench reads the mailbox's register "
                                        "offsets from mbx_contract.h and compiles no firmware or stack source",
-    "tb/verilator/ctrl_split_boot/plat_ledger.py": "the platform image's ledger gate (#665), which no hosted job can "
-                                                   "run (the CPU budget harness's prerequisites): build.flash_map "
+    "tb/verilator/ctrl_split_boot/plat_ledger.py": "the ledger gate of the platform's and the size fixture's images "
+                                                   "(#665, #1171), which a hosted LiteX worker runs: build.flash_map "
                                                    "delegates map images to ctrl_srp_image.py; it delegates every "
-                                                   "platform compile of the firmware to ctrl_plat_image.py, unchanged, "
-                                                   "and the runtime to runtime_ssp.py; it compiles nothing itself",
-    "sw/litex/platform_image.py": "the launch's platform image (#1178), which no hosted job can run (the CPU budget "
+                                                   "platform compile of the firmware to ctrl_plat_image.py and every "
+                                                   "fixture compile to ctrl_srp_image.py, unchanged, and the runtime "
+                                                   "to runtime_ssp.py; it compiles nothing itself",
+    "sw/litex/platform_image.py": "the launch's platform image (#1178), which no hosted job runs (the CPU budget "
                                   "harness's prerequisites): build.flash_map delegates map images to "
                                   "ctrl_srp_image.py; it delegates the platform compile of the firmware to "
                                   "ctrl_plat_image.py, unchanged, and the runtime to runtime_ssp.py; it compiles "
@@ -264,7 +265,7 @@ OUTSIDE = {
                                         "netlists sv2v and Yosys elaborate (#665 F-INT); it compiles no C",
     "sw/mailbox/census_ports.py": "classifies every port of the processor wrapper in the census's netlists, naming "
                                   "the firmware that writes each face (#665 S1); it compiles nothing",
-    # the CPU budget harness (#665): no hosted job can run its build, which needs picolibc's and compiler-rt's
+    # the CPU budget harness (#665): no hosted job runs its build, which needs picolibc's and compiler-rt's
     # packages, the patched LiteX tree and Verilator together, so none of it is a known builder
     "tb/verilator/ctrl_service_budget/build.py": "delegates every compile of the firmware: its image to "
                                                  "ctrl_srp_image.py, run unchanged at the shapes, interface counts and "
@@ -404,7 +405,7 @@ SUITES = {
                                                       "CTRL_MBX_BASE flag, in ctrl_build's RV32 flags and its own, "
                                                       "at the product window's address (#1097, run.py --glue "
                                                       "product); it compiles nothing itself",
-    "tb/verilator/ctrl_chi_window/run.py": "the window simulation (#1097), which no hosted job can run (the CPU "
+    "tb/verilator/ctrl_chi_window/run.py": "the window simulation (#1097), which no hosted job runs (the CPU "
                                            "budget harness's prerequisites): it reads the generated contract headers "
                                            "chi_contract.h and mbx_contract.h, constants alone, and its own compiles "
                                            "build its probe (probe.S) with the RV32 compiler fw_rv32.py finds and the "
