@@ -279,8 +279,7 @@ and publishes `addr_valid_o` only while it is in ANNOUNCE (probed, and being
 defended). It has no notion of a source. The processor asks **per source**: a
 held valid/ready `ALLOC_DA` / `RELEASE_DA` naming one source index, answered
 by exactly one response carrying a 48-bit DA, plus a per-source conflict
-event. The shim is the whole of the translation, and its own header is
-authoritative; the four decisions worth knowing here:
+event. The shim is the whole of the translation. What it decides, and why:
 
 - **Source `s` gets `base + s`** — already this fabric's convention
   (`eff_aaf_dmac + j` for stream *j*, and the CRF talker on the same rule), so

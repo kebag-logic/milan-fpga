@@ -2,41 +2,16 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// KL_stream_query: the GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH answer
-// face of milan_datapath.
+// KL_stream_query: answers the processor's GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH reads, one 64-bit word at a
+// time, and judges the format of a SET_STREAM_FORMAT.
 //
-// The processor asks for one 64-bit word at a time: a kind (0 stream info,
-// 1 AVB info, 2 AS path), a descriptor {type, index}, a selector and an
-// ordinal. This block registers that request, computes the word from the
-// datapath's nets and registers the answer. Kind 0 selector 15 is the
-// SET_STREAM_FORMAT verdict on the proposed format the processor presents.
+// The processor gives a kind (0 stream info, 1 AVB info, 2 AS path), a descriptor {type, index}, a selector and an
+// ordinal. Kind 0, selector 15 is the verdict on the format in pp_gsi_prop_fmt_w. The values come from milan_datapath;
+// only the snapshots for GET_AVB_INFO and GET_AS_PATH are kept here.
 //
-// Clock and reset: axis_clk; axis_resetn, asynchronous, active low, clears
-// every register here.
-// Latency: a new request held with req is taken on the fourth clock. It
-// registers on the first edge; the answer, computed from that copy, and the
-// first serve flag register on the second; the second flag on the third.
-// Wait is then low while the live request equals the copy, and a change
-// raises it on the clock the change appears. A repeat of the copied request,
-// after a clock without one, is taken on the third. The verdict (kind 0,
-// selector 15) also waits while the map restore runs (amr_rs_run_w).
-// Stores, owned here only: the request copy, the two serve flags, the answer
-// register, the AS path snapshot (taken at the first count request of a
-// GET_AS_PATH), the AVB snapshot (taken at the first request of a
-// GET_AVB_INFO), and the verdict's rolling sweep of the input map. The
-// maps, formats and processor views it reads stay in the datapath.
-//
-// The parameters are the top's numbers and the ports the top's nets, each
-// under the top's name, so the moved text reads unchanged. N_STREAMS is the
-// AAF inputs, ACMP_SINKS_C the inputs with the CRF input, CRF_SNK_IDX_C its
-// index, ACMP_SRC_C the outputs, CRF_TUID_C the CRF output's index and
-// ASP_SLOTS_C the path entries after the head. The ADP_ numbers are the
-// shape header's: the input map's keys, each direction's declared formats
-// and the CRF formats. None has a default, so an instance must name every
-// one. Event generation (the Table 5.22 change strobes) stays in the
-// datapath. The file is longer than 500 lines because the face is one
-// request path: the flags, the verdict and the answer word read the same
-// registered request. The page is doc/KL_stream_query.md.
+// Timing: a new request is answered by its fourth clock; the verdict also waits for a running restore of the maps.
+// pp_gsi_wait_w is high until the answer is there.
+// The ports have the names of milan_datapath's nets. How it works: doc/KL_stream_query.md.
 module KL_stream_query #(
   parameter int          N_STREAMS,
   parameter int          ACMP_SRC_C,
@@ -112,10 +87,8 @@ module KL_stream_query #(
 );
   import KL_query_pkg::*;
 
-  //! ELABORATION GUARDS. The CRF input is the row after the AAF inputs, so
-  //! a shape has N_STREAMS input rows, or one more. N_STREAMS is the larger
-  //! of the listener and talker counts: a shape with fewer listeners than
-  //! talkers breaks this, and its CRF input would accept no format.
+  //! The CRF input is the row after the AAF inputs, so there are N_STREAMS rows or one more. N_STREAMS is the larger of
+  //! the listener and talker counts: with fewer listeners than talkers the CRF input would accept no format.
   //! One format string each: $error takes every later argument as a value.
   if (ACMP_SINKS_C != N_STREAMS && ACMP_SINKS_C != N_STREAMS + 1) begin : gen_guard_sink_rows
     $error("KL_stream_query: ACMP_SINKS_C=%0d is neither N_STREAMS (%0d) nor N_STREAMS+1, so the CRF input is not the row after the AAF inputs.",
@@ -126,53 +99,10 @@ module KL_stream_query #(
            CRF_SNK_IDX_C, N_STREAMS, ACMP_SINKS_C);
   end
 
-  //! ==== the Milan-info answer block (06 SS6.2/SS6.10) ====================
-  //! GET_STREAM_INFO / GET_AVB_INFO / GET_AS_PATH, one word at a time; the
-  //! processor lays the responses out and THIS fabric owns every value and
-  //! every validity flag it is asked for, because the truth lives here: the
-  //! pp's own class-D binding view and SRP registrars (read back on the same
-  //! nets every other consumer reads), the declared stream identities, the
-  //! gPTP CSR pair and the clock-validator's asCapable.
-  //!
-  //! THREE STREAM_INPUT FIELDS ARE THE PROCESSOR'S, NOT THIS FACE'S (#508,
-  //! processor issues 43 and 49). It never asks for a STREAM_INPUT's
-  //! selector 5 (msrp_failure_bridge_id, from its SRP registrar) or
-  //! selector 7 (probing_status and acmp_status, from its listener's
-  //! committed record), and it replaces selector 4's failure-code byte
-  //! [15:8] from the same registrar. This face therefore answers neither
-  //! selector for an input and leaves that byte zero: a second copy here
-  //! would be a second state owner, and it was one - a bound/settled
-  //! approximation of pbsta that never said ACTIVE, and a zero bridge id.
-  //! The MSRP_FAILURE_VALID and REGISTERING_FAILED flags stay this face's.
-  //!
-  //! HONESTY LEDGER (what this face says and why):
-  //!  - an input's stream_id, DA and VLAN and their STREAM_ID_VALID,
-  //!    STREAM_DEST_MAC_VALID and STREAM_VLAN_ID_VALID flags are valid only
-  //!    while the sink is settled, probing_status PROBING_COMPLETED (Milan
-  //!    v1.2 5.4.2.10.1, Table 5.9; 5.3.8.5, Table 5.5). This face cannot
-  //!    see probing_status, so the PROCESSOR applies that rule to the words
-  //!    below (processor #206, #790): while its committed status is not
-  //!    PROBING_COMPLETED it clears 0x52000000 in selector 0 and answers
-  //!    0 for selector 2 and selector 4 [63:16]. This face's own gate,
-  //!    gsi_setl_w (bound, and the binding view's stream_id nonzero), is
-  //!    wider: the view latches the identity at settle and zeroes it only
-  //!    at unbind, so a sink back in probing still reads "settled" here.
-  //!  - an output's stream_id is the processor's CURRENT ID for that
-  //!    source, src_stream_id_o (processor #202: moved after a MAAP
-  //!    conflict), the one its frames carry and PROBE_TX answers; IEEE
-  //!    1722.1-2021 7.4.16.2, "the current id of the stream".
-  //!  - stream_format at reset is the addressed ROW's generated declared
-  //!    format (ADP_STRIN_FMT_C / ADP_STROUT_FMT_C - the config accepts
-  //!    independent per-row format lists, so row 0's fact must never
-  //!    answer for row k), and a SET_STREAM_FORMAT setting overlays it
-  //!    through the processor's published rows.
-  //!  - a source's declared DA is the block-allocator law the maap shim
-  //!    already applies (blk_addr + source), valid while a claim is held.
-  //!  - propagation_delay is the fabric gPTP measurement when that owner is
-  //!    present, otherwise zero.
-  //!  - GET_AS_PATH answers one coherent selected-owner snapshot. Fabric mode
-  //!    serves the engine-selected full bounded PathTrace; option off serves
-  //!    an empty sequence.
+  //! ---- what the processor does itself for a STREAM_INPUT (#508, #708, #790) ----
+  //! It never asks for selector 5 (the bridge that failed) or 7 (probing and ACMP status). It puts in the failure code
+  //! of selector 4 and the VLAN of selector 6. A sink counts as settled here once its binding has a stream_id, also if
+  //! it is probing again; the processor then clears id, address, VLAN and their flags (Milan 5.4.2.10.1, Table 5.9).
 
   //! CLAMPED index widths - a 1-sink shape's 2-bit vectors must never be
   //! part-selected with a wider index (the lint ratchet's own catch)
@@ -180,21 +110,16 @@ module KL_stream_query #(
   localparam int GSI_SRC_W_C = (ACMP_SRC_C  > 1) ? $clog2(ACMP_SRC_C)  : 1;
   wire [3:0]             gsi_ix_w  = pp_gsi_desc_index_w[3:0];
   wire [GSI_SNK_W_C-1:0] gsi_six_w = pp_gsi_desc_index_w[GSI_SNK_W_C-1:0];
-  //! REGISTERED ANSWER SERVER - the third face, same v48 cut. The info
-  //! flags (Tables 5.9-5.12) and the iterated AVB/path records compute from
-  //! REGISTERED selectors into a register; wait holds each beat for the
-  //! clocks the header's Latency paragraph counts.
+  //! the copy of the request, the serve flags and the stored answer, as in KL_counter_query
   logic  [1:0] gsiq_kind_r;
   logic [15:0] gsiq_type_r, gsiq_index_r;
   logic  [3:0] gsiq_sel_r;
   logic  [7:0] gsiq_ord_r;
   logic        gsi_srv1_r, gsi_srv2_r;
   logic [63:0] gsi_data_r;
-  logic [63:0] gsi_ans_raw_w;   //! written by the answer comb block below
-  //! A GET_AS_PATH response gathers its count and then each entry on separate
-  //! requests. Snapshot the complete published path at the first count request
-  //! so a concurrent PUBLISH can select the next response but cannot splice
-  //! its bytes into one already in flight.
+  logic [63:0] gsi_ans_raw_w;   //! driven by gsi_answer below
+  //! Snapshots for GET_AVB_INFO and GET_AS_PATH. One response takes many requests; its values are captured at the first
+  //! one, so a change in between cannot mix two states.
   logic        gsi_req_q_r;
   logic [63:0] asp_resp_head_r;
   logic [3:0]  asp_resp_count_r;
@@ -205,17 +130,13 @@ module KL_stream_query #(
   logic        gsi_link_snap_r, gsi_ascap_snap_r;
   logic  [2:0] gsi_prio_snap_r;
   logic [11:0] gsi_vid_snap_r;
-  //! Public to the integration harness so it can place a PUBLISH on the exact
-  //! edge between the count capture and the remaining in-flight gathers.
+  //! public: a bench publishes a new path between this capture and the rest of the response
   wire asp_resp_capture_w /* verilator public_flat_rd */ =
        pp_gsi_req_w && !gsi_req_q_r && (pp_gsi_kind_w == 2'd2)
        && (pp_gsi_sel_w == 4'd0);
   wire gsi_avb_capture_w = pp_gsi_req_w && !gsi_req_q_r
        && (pp_gsi_kind_w == 2'd1) && (pp_gsi_sel_w == 4'd0);
-  //! The harness watches this independently of TX backpressure. Its in-flight
-  //! cut must complete PUBLISH after the count snapshot but before the first
-  //! path-entry request, otherwise an all-old response would be a false-green
-  //! consequence of publishing after the gather had already finished.
+  //! public, for the same test: the publish has to be over before the first entry is asked for
   wire asp_resp_entry_w /* verilator public_flat_rd */ =
        pp_gsi_req_w && (pp_gsi_kind_w == 2'd2) && (pp_gsi_sel_w == 4'd8);
   wire gsi_sel_match_w = (gsiq_kind_r  == pp_gsi_kind_w)
@@ -271,8 +192,7 @@ module KL_stream_query #(
                            && (32'(gsiq_index_r) < ACMP_SINKS_C);
   wire        gsi_out_w  = (gsiq_type_r == DESC_STREAM_OUTPUT_C)
                            && (32'(gsiq_index_r) < ACMP_SRC_C);
-  //! the CRF Media Clock Output's row (only where the shape has one: an
-  //! index past the AAF talkers is gsi_out_w only then)
+  //! the CRF output, where the shape has one
   wire        gsi_crf_out_w = gsi_out_w && (32'(gsiq_index_r) == CRF_TUID_C);
   wire        gsi_bnd_w  = gsi_in_w && pp_cd_acmp_bound_w[gsi_six_w];
   wire [63:0] gsi_sid_w  = pp_cd_acmp_bound_sid_w[64*gsi_six_w +: 64];
@@ -286,7 +206,7 @@ module KL_stream_query #(
   wire        gsi_oreging_w = gsi_decl_w && (gsi_lreg_w != 2'd0);
   wire        gsi_ofail_w   = gsi_out_w && (gsi_tkdcl_w == 2'd2);
 
-  //! Milan Tables 5.9/5.11 flags + Tables 5.10/5.12 flags_ex, per direction
+  //! flags: Milan Tables 5.9 (input) and 5.11 (output); flags_ex: Tables 5.10 and 5.12
   logic [31:0] gsi_flags_w, gsi_flags_ex_w;
   always_comb begin : gsi_flag_law
     gsi_flags_w    = 32'd0;
@@ -302,15 +222,7 @@ module KL_stream_query #(
                      18'd0,
                      gsi_tkfail_w,            // REGISTERING_FAILED
                      2'b0,
-                     //! Milan Table 5.9 bit 28: "0 if the Stream Input is
-                     //! bound and started, 1 if the Stream Input is bound and
-                     //! stopped, undefined if the Stream Input is not bound."
-                     //! This was a hardcoded 0 justified as "bound = started",
-                     //! which was true only while stopped was unreachable;
-                     //! with §5.4.2.20 served it would report a stopped sink
-                     //! as started. It reads the SAME bit the admission gate
-                     //! above does, so the answer and the behaviour cannot
-                     //! disagree.
+                     //! 1: bound and stopped, 0: bound and started (Table 5.9, bit 28)
                      gsi_bnd_w && !pp_aecp_strm_started_w[gsi_six_w],
                      gsi_bnd_w,               // SAVED_STATE (recommended)
                      gsi_bnd_w,               // FAST_CONNECT (= bound, T5.9)
@@ -331,41 +243,22 @@ module KL_stream_query #(
     end
   end : gsi_flag_law
 
+  //! an output's address, base plus index as KL_pp_maap_shim gives it, and its id, which changes after an address
+  //! conflict (1722.1-2021 7.4.16.2)
   wire [47:0] gsi_odmac_w = maap_addr + 48'(gsi_ix_w);
   wire [63:0] gsi_osid_w  = pp_cd_src_stream_id_w[64*gsi_oix_w +: 64];
 
-  //! ---- the SET_STREAM_FORMAT verdict (kind 0 selector 15, issue #67) ----
-  //! The processor presents the PROPOSED format on `pp_gsi_prop_fmt_w` and
-  //! asks this fabric to judge it: bit 0 = a format this build can serve for
-  //! the addressed stream, bit 1 = every channel an existing audio mapping
-  //! references still exists in it (Milan §5.4.2.7's SHALL). Anything less
-  //! than 3 refuses BAD_ARGUMENTS processor-side.
-  //!
-  //! SUPPORTED is a family decode, not a list walk: the descriptors
-  //! advertise the generated base (`ADP_STRIN0_FMT_C`) plus Milan §6.2's
-  //! 48 kHz channel family {1,2,4,6,8} through the ut-bit entry, so a
-  //! proposal is supported when it equals the base outside the
-  //! channels_per_frame field (qword [31:22]) with the ut bit CLEAR (a SET
-  //! names one concrete format, never a family string) and its channel
-  //! count is a family member. Inputs take the whole family - the RX
-  //! monitor already adapts to any wire count 1..8 under the declared base.
-  //! An OUTPUT is talker truth: the framer emits exactly the generated wire
-  //! shape, so only the base's own channel count is accepted until talker
-  //! adaptation exists. The CRF rows admit exactly the advertised CRF
-  //! format (`ADP_CRF_FMT_C`) - §5.3.3.4 keeps the AAF and CRF families
-  //! disjoint per stream.
-  //! channels_per_frame lives at qword [31:22] (the builder's aaf_pcm32
-  //! encoder is the gate-proven authority; the generated 2/4/8ch constants
-  //! differ ONLY there). The first cut read [47:38] - the format octet plus
-  //! bit_depth - which froze the family compare shut and the channel counts
-  //! at a constant 8; the review's mutation run is what caught it.
+  //! ---- the verdict on a SET_STREAM_FORMAT (Milan 5.4.2.7) ----
+  //! Bit 0: this build can serve the format. Bit 1: every channel that a mapping of the stream uses still exists in it.
+  //! The processor refuses the command unless both are 1.
+  //!   AAF input   its declared format, with 1, 2, 4, 6 or 8 channels
+  //!   AAF output  exactly its declared format, because the framer sends nothing else
+  //!   CRF         exactly its CRF format
+  //! channels_per_frame is at [31:22]. The ut bit, [52], must be clear: a command names one format, not a family.
   localparam logic [63:0] SFMT_VAR_MASK_C = (64'h3FF << 22) | (64'h1 << 52);
   wire [63:0] sfv_prop_w  = pp_gsi_prop_fmt_w;
   wire [9:0]  sfv_ch_w    = sfv_prop_w[31:22];
-  //! the addressed ROW's declared first format, per direction: the config
-  //! accepts independent per-row format lists, so row k's verdict base and
-  //! the current format its GET serves at reset are row k's OWN generated
-  //! fact, never row 0's. Out-of-range rows read zero and fail closed.
+  //! the declared format of the row that is asked for; zero for a row that does not exist
   logic [63:0] sfv_decl_in_w, sfv_decl_out_w;
   always_comb begin : sfv_decl_rows
     sfv_decl_in_w  = 64'd0;
@@ -390,21 +283,13 @@ module KL_stream_query #(
       sfv_crf_row_w ? (sfv_prop_w == (gsi_out_w ? ADP_CRF_OUT_FMT_C
                                                 : ADP_CRF_FMT_C))
     : gsi_in_w      ? (sfv_base_ok_w && sfv_fam_ch_w)
-    //! talker truth, per row: an output admits exactly the format its own
-    //! descriptor declares (base AND channel count) until talker adaptation
-    //! exists - the framer emits the declared wire shape and nothing else
     : gsi_out_w     ? (sfv_base_ok_w
                        && (sfv_ch_w == sfv_decl_w[31:22]))
                     : 1'b0;
-  //! sfv_need_in_r belongs to the INPUT-side reduction below; it is
-  //! declared here because sfv_need_w is its first reader (#193).
+  //! channels that the mappings of each input and output need; driven below, declared before their first reader (#193)
   logic [3:0] sfv_need_in_r [N_STREAMS];
-  //! sfv_need_out_w belongs to the OUTPUT-side reduction below; it is
-  //! declared here because sfv_need_w is its first reader (#193).
   logic [ACMP_SRC_C*4-1:0] sfv_need_out_w;
-  //! SURVIVES: the per-stream channels-required reductions below, judged
-  //! against the proposal's channel count. The CRF rows carry no audio
-  //! mappings, so they survive by construction.
+  //! a CRF row has no audio mappings, so it needs no channel
   wire [3:0] sfv_need_w = sfv_crf_row_w ? 4'd0
                         : gsi_in_w  ? sfv_need_in_r[gsi_six_w]
                         : gsi_out_w ? sfv_need_out_w[4*gsi_oix_w +: 4]
@@ -412,21 +297,13 @@ module KL_stream_query #(
   wire sfv_survives_w = 32'(sfv_need_w) <= 32'(sfv_ch_w);
   wire [63:0] sfv_verdict_w = {62'd0, sfv_survives_w, sfv_supported_w};
 
-  //! ---- channels-required reductions feeding the verdict ------------------
-  //! INPUT side: the render map is keyed by global cluster and its 8-bit
-  //! entries carry {en, src, stream[2:0], channel[2:0]}, so the per-stream
-  //! maximum needs a scan. One ROLLING key per cycle into per-stream
-  //! accumulators, published at each wrap: a full sweep is
-  //! ADP_DMAP_IN_KEYS_C cycles, far under any command's lifetime, and map
-  //! edits cannot race the verdict - the engine runs one AECP command at a
-  //! time, and the vendor-CSR chmap path is bring-up-only (state is set
-  //! over ATDECC). One shared read mux instead of per-stream trees: the
-  //! amap page walk's timing verdict priced parallel indexed reads out.
+  //! Inputs. The map is kept by cluster, so a scan looks at one key in a clock and keeps the highest channel of each
+  //! stream. The result is published after each pass, so a change of the map is in it after two passes at the latest.
+  //! An entry is {enable, source, stream[2:0], channel[2:0]}.
   localparam int SFV_KEYS_C = ADP_DMAP_IN_KEYS_C;
   localparam int SFV_KW_C = (SFV_KEYS_C <= 2) ? 1 : $clog2(SFV_KEYS_C);
   logic [SFV_KW_C-1:0] sfv_cur_r;
   logic [3:0] sfv_acc_r     [N_STREAMS];
-  //! (sfv_need_in_r is declared above sfv_need_w, its first reader, #193)
   logic [3:0] sfv_nxt_w     [N_STREAMS];
   wire  [7:0] sfv_ent_w = amap_in_store_r[32'(sfv_cur_r)*8 +: 8];
   wire  [3:0] sfv_ent_need_w = {1'b0, sfv_ent_w[2:0]} + 4'd1;
@@ -457,11 +334,7 @@ module KL_stream_query #(
         sfv_acc_r[s] <= sfv_nxt_w[s];
     end
   end
-  //! OUTPUT side: the capture map is ALREADY stream-channel keyed
-  //! (key = stream*8 + channel), so the requirement is a per-stream
-  //! priority over eight enable bits - combinational, no sweep. The CRF
-  //! row's nibble stays zero: no audio mapping can reference it.
-  //! (sfv_need_out_w is declared above sfv_need_w, its first reader, #193)
+  //! Outputs. The map is kept by stream and channel, so the highest enabled channel is read directly. A CRF row has 0.
   always_comb begin : sfv_out_need
     sfv_need_out_w = '0;
     for (int s = 0; s < N_STREAMS; s++)
@@ -470,13 +343,9 @@ module KL_stream_query #(
           sfv_need_out_w[4*s +: 4] = 4'(c + 1);
   end
 
-  //! ---- the served 802.1AS path (Milan 5.4.2.17 GET_AS_PATH) ----------
-  //! Entry 0, when count is nonzero, is the head of the selected owner's
-  //! pathTrace: the received head, never replaced by the grandmaster identity
-  //! (IEEE 802.1AS-2011 10.3.10.2.1 d), FPGA-gPTP #88), or thisClock; entries
-  //! 1.. follow it. No grandmaster is always empty. Option-off aliases are
-  //! structural zero, so software writes cannot create either a count or an
-  //! entry.
+  //! ---- GET_AS_PATH (Milan 5.4.2.24) ----
+  //! Entry 0 is the head of the path as it was received (802.1AS-2011 10.3.10.2.1 d)) or this clock itself, never the
+  //! grandmaster's identity put in its place.
   wire [3:0] asp_served_count_w = asp_resp_count_r;
   logic [63:0] asp_served_entry_w;
   always_comb begin : asp_entry_pick
@@ -496,9 +365,7 @@ module KL_stream_query #(
       2'd0: begin                            // ---- GET_STREAM_INFO ----
         unique case (gsiq_sel_r)
           4'd0: gsi_ans_raw_w = {32'd0, gsi_flags_w};
-          //! the CURRENT format: a valid settings row IS the current format
-          //! (SET_STREAM_FORMAT stored it); until then the generated base -
-          //! and the CRF rows report the CRF format, never the AAF base
+          //! the stored format if there is one, else the declared one; a CRF row has only the declared one
           4'd1: gsi_ans_raw_w =
                     gsi_in_w
                       ? (sfv_crf_row_w ? ADP_CRF_FMT_C
@@ -513,12 +380,8 @@ module KL_stream_query #(
                       : 64'd0;
           4'd2: gsi_ans_raw_w = gsi_in_w  ? gsi_sid_w
                               : gsi_decl_w ? gsi_osid_w : 64'd0;
-          //! an output's accumulated latency reads the SAME transit entry
-          //! its framer stamps, so the answer and the wire cannot disagree
-          //! (Milan v1.2 5.4.2.10.2, "the presentation time offset currently
-          //! used by the talker"): an AAF talker's row as set, the CRF
-          //! output's as applied, whole media clock periods by Eq. (14)
-          //! (#632), 0xFFFFFFFF once that passes 32 bits (pres_round)
+          //! an output's latency is the offset its framer adds now (Milan 5.4.2.10.2); the CRF output's is a whole
+          //! number of media clock periods (#632)
           4'd3: gsi_ans_raw_w = gsi_in_w
                               ? {32'd0, gsi_reging_w
                                  ? pp_cd_srp_acc_latency_w[32*gsi_six_w +: 32]
@@ -526,8 +389,7 @@ module KL_stream_query #(
                               : {32'd0, !gsi_out_w ? 32'd0
                                         : gsi_crf_out_w ? pres_crf_rb_ns_w
                                         : aecp_pres_offset[32*gsi_oix_w +: 32]};
-          //! an input's failure-code byte [15:8] is left zero: the
-          //! processor replaces it from its SRP registrar (#508)
+          //! [15:8] of an input: the processor puts the failure code in
           4'd4: gsi_ans_raw_w = gsi_setl_w
                               ? {pp_cd_acmp_bound_dmac_w[48*gsi_six_w +: 48],
                                  16'd0}
@@ -537,13 +399,11 @@ module KL_stream_query #(
                                  ? pp_cd_srp_src_fail_code_w[8*gsi_oix_w +: 8]
                                  : 8'd0, 8'd0}
                               : 64'd0;
-          //! a STREAM_OUTPUT's own FailureInformation; an input's selector 5
-          //! is never asked of this face (#508)
+          //! an output's own failure; never asked for an input
           4'd5: gsi_ans_raw_w = gsi_ofail_w
                               ? pp_cd_srp_src_fail_bridge_w[64*gsi_oix_w +: 64]
                               : 64'd0;
-          //! an input's stream_vlan_id [63:48] is unused: the processor
-          //! replaces it with all 16 received VLAN bits (#708)
+          //! [63:48] of an input: the processor puts the VLAN in, all 16 bits as received
           4'd6: gsi_ans_raw_w = {gsi_setl_w
                                  ? {4'd0, pp_cd_acmp_bound_vlan_w[12*gsi_six_w +: 12]}
                                  : gsi_decl_w
@@ -552,8 +412,7 @@ module KL_stream_query #(
                                  16'd0, gsi_flags_ex_w};
           //! SET_STREAM_FORMAT's verdict on the proposed format (issue #67)
           4'd15: gsi_ans_raw_w = sfv_verdict_w;
-          //! selector 7 lands here: an input's probing_status and acmp_status
-          //! are the processor's (#508), and an output's are zero
+          //! selector 7 too: never asked for an input, zero for an output
           default: gsi_ans_raw_w = 64'd0;
         endcase
       end
@@ -583,11 +442,8 @@ module KL_stream_query #(
     endcase
   end : gsi_answer
   assign pp_gsi_data_w = gsi_data_r;
-  //! live-match: see KL_counter_query. The format judge (kind 0, selector
-  //! 15) also waits while the #637 map restore runs (after the D3 terminal
-  //! only, so the D3 walk's own judge is never held): a SET_STREAM_FORMAT
-  //! dispatched at the terminal is judged against the restored maps, never
-  //! between a port's saved set and its reset set (D3 8.4).
+  //! The live request is compared too, for the reason in KL_counter_query. The verdict also waits for a running
+  //! restore of the maps (#637), so it is judged against what the restore leaves.
   assign pp_gsi_wait_w = pp_gsi_req_w
                          && (!(gsi_srv2_r && gsi_sel_match_w)
                              || (amr_rs_run_w && (pp_gsi_kind_w == 2'd0)
