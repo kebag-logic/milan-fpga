@@ -719,8 +719,8 @@ class Bench {
     //! moving by two.
     void watch_ring() {
         auto* r = dut->rootp;
-        const uint8_t wr = r->follow_ring_wrap__DOT__chan_map_capture__DOT__q_wr_r[0];
-        const uint8_t rd = r->follow_ring_wrap__DOT__chan_map_capture__DOT__q_rd_r[0];
+        const uint8_t wr = r->follow_ring_wrap__DOT__chan_map_capture__DOT__queue_wr_r[0];
+        const uint8_t rd = r->follow_ring_wrap__DOT__chan_map_capture__DOT__queue_rd_r[0];
         const uint16_t sk = dut->lb_skip_o;
         const uint16_t dp = dut->lb_dup_o;
         //! a bind fall on this edge emptied the queue and zeroed its pointers:

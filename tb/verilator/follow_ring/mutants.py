@@ -100,7 +100,7 @@ Plant = list[tuple[str, str]]
 Mutant = tuple[str, str | None, Plant, Plant, list[str], str | tuple[str, ...]]
 #: built and run through chmap_capture's recipe, not follow_ring's
 CAPTURE_SUITE = {"SINGLE-DROP", "HELD-DUP", "STARVED-HELD-DUP"}
-POP_DUP = "&& q_fed_r[pop_pair_w] && (pop_cnt_w == '0) && !pop_hold_w;"
+POP_DUP = "&& queue_fed_r[pop_pair_w] && (pop_count_w == '0) && !pop_repeat_w;"
 EARLY_HOLD = "LRC: that held walk on a still-empty pair counts no dup"
 LRC_DUPS = "LRC: no recentre moved the dup counter"
 MUTANTS: tuple[Mutant, ...] = (
@@ -124,14 +124,14 @@ MUTANTS: tuple[Mutant, ...] = (
      ["--case", "pullin", "--hold-us", "0", "--latency-us", "204.4", "--after-s", "1.5"],
      "[STEADY] INTERNAL without a hold has no pending settle"),
     ("SINGLE-DROP", None, [],
-     [("? LB_DROPW_C'(32'(rc_left_w) - LB_LEFT_C) : '0;",
-       "? LB_DROPW_C'(1) : '0;")], [],
+     [("? LB_DROP_W_C'(32'(leftover_w) - LB_LEFTOVER_AIM_C) : '0;",
+       "? LB_DROP_W_C'(1) : '0;")], [],
      "LRC: ten left drops five excess events on both pairs"),
     ("HELD-DUP", None, [],
-     [(POP_DUP, "&& q_fed_r[pop_pair_w] && ((pop_cnt_w == '0) || pop_hold_w);")], [],
+     [(POP_DUP, "&& queue_fed_r[pop_pair_w] && ((pop_count_w == '0) || pop_repeat_w);")], [],
      (EARLY_HOLD, LRC_DUPS, "SPAN: no action counted as a duplicate")),
     ("STARVED-HELD-DUP", None, [],
-     [(POP_DUP, "&& q_fed_r[pop_pair_w] && (pop_cnt_w == '0);")], [],
+     [(POP_DUP, "&& queue_fed_r[pop_pair_w] && (pop_count_w == '0);")], [],
      (EARLY_HOLD, LRC_DUPS)),
     ("NO-SETTLE", None,
      [("          settle_recentre_p_r <= 1'b1;\n", "          settle_recentre_p_r <= 1'b0;\n")], [],
@@ -149,8 +149,8 @@ MUTANTS: tuple[Mutant, ...] = (
      ["--case", "b8", "--dwell-s", "1.0", "--set-phase", "0.0", "--hold-s", "12", "--switch-hold-s", "9"],
      "[SW] AAF to CRF: the switch moved the loopback margin less than 0.1 tick before its settle"),
     ("OVERSHOOT", None, [],
-     [("  localparam int unsigned LB_TARGET_C  = (LB_QDEPTH_C + 6) / 2;\n",
-       "  localparam int unsigned LB_TARGET_C  = LB_QDEPTH_C + 1;\n")],
+     [("  localparam int unsigned LB_FILL_AIM_C      = (LB_QDEPTH_C + 6) / 2;\n",
+       "  localparam int unsigned LB_FILL_AIM_C      = LB_QDEPTH_C + 1;\n")],
      B8, "[B8] no loopback slip after the settle recentre"),
     ("NO-BIND-ARM", None,
      [("                      settle_bind_arm_w ||\n", "")], [],

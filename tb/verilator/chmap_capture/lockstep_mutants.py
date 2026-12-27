@@ -56,18 +56,18 @@ import mutant_stage  # noqa: E402
 MUTATIONS = [
     ("wrong row decode: a TDM entry ignores its half",
      "        SRC_TDM_C : source_row = (32'(idx_f) < N_TDM_PAIRS_C)\n"
-     "                                 ? CANDW_C'(CAND_TDM_C + 2 * 32'(idx_f)\n"
+     "                                 ? ROW_W_C'(ROW_TDM_C + 2 * 32'(idx_f)\n"
      "                                            + 32'(half_f))",
      "        SRC_TDM_C : source_row = (32'(idx_f) < N_TDM_PAIRS_C)\n"
-     "                                 ? CANDW_C'(CAND_TDM_C + 2 * 32'(idx_f))",
+     "                                 ? ROW_W_C'(ROW_TDM_C + 2 * 32'(idx_f))",
      "[ST] every channel entry resolves to its own source sample"),
     ("beat slot reused: the beat bank's write slot never advances",
-     "        beat_wp_r               <= beat_wp_r + 2'd1;",
-     "        beat_wp_r               <= beat_wp_r;",
+     "        beat_wr_r                 <= beat_wr_r + 2'd1;",
+     "        beat_wr_r                 <= beat_wr_r;",
      "[SK] mono wire, two commits per beat: every event replayed once, in order"),
     ("commit form swapped: a lone even channel commits the beat's first sample",
-     "  wire [1:0] cm1_form_w = lb_pair01_w ? CF_SMP0_SMP1_C : CF_SMP1_ZERO_C;",
-     "  wire [1:0] cm1_form_w = lb_pair01_w ? CF_SMP0_SMP1_C : CF_SMP0_ZERO_C;",
+     "  wire [1:0] pair1_form_w = smp0_smp1_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP1_ZERO_C;",
+     "  wire [1:0] pair1_form_w = smp0_smp1_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP0_ZERO_C;",
      "[SK] three-channel wire, stashed and lone channels: every event replayed once, in order"),
 ]
 

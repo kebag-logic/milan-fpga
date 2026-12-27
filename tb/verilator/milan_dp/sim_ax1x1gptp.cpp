@@ -701,11 +701,11 @@ void Harness::recentre_edge() {
             --recentre_slots_left;
         }
     }
-    if (r->milan_datapath__DOT__chan_map_capture__DOT__rc_pdu_start_w) {
+    if (r->milan_datapath__DOT__chan_map_capture__DOT__pdu_start_w) {
         ++input_pdus;
         if (recentre_armed) {
             recentre_armed = false;
-            const unsigned fill = r->milan_datapath__DOT__chan_map_capture__DOT__q_cnt_r[0];
+            const unsigned fill = r->milan_datapath__DOT__chan_map_capture__DOT__queue_count_r[0];
             int step = static_cast<int>(fill) - 5;
             if (test_control_ == TestControl::LargeStep && !order_control_planted && step < -1) {
                 // The real recentre is unchanged. Understate its declaration
@@ -730,7 +730,7 @@ void Harness::recentre_edge() {
     // A pulse on a PDU's first beat arms the next PDU, matching the public
     // contract. A simultaneous walk uses the previously made decision.
     if (r->milan_datapath__DOT__settle_recentre_p_r
-        && (r->milan_datapath__DOT__chan_map_capture__DOT__q_primed_r & 1))
+        && (r->milan_datapath__DOT__chan_map_capture__DOT__queue_primed_r & 1))
         recentre_armed = true;
     if (r->milan_datapath__DOT__chan_map_capture__DOT__lb_flush_i) {
         recentre_armed = false;

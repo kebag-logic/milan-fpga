@@ -13650,7 +13650,7 @@ class NxnDatapathHarness {
         //  (user audio capture 2026-08-09: direct reception clean at ppm-
         //  class, loop reception 9895 glitches/s on the 6-sample PDU lattice
         //  with 8000 +/- 1000 Hz sidebands). Mechanism, in this RTL: the LOOP
-        //  bucket is a LATEST-SAMPLE hold (lb_hold_r) - each received PDU
+        //  bucket is a LATEST-SAMPLE hold (loop_walk_r) - each received PDU
         //  bursts 6 samples per channel into it at wire speed, the media-tick
         //  walk then reads it 6 times before the next PDU, so the wire gets
         //  ~6 copies of each block's LAST sample and skips the other 5: a
