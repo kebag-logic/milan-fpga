@@ -9,7 +9,8 @@
 // milan_datapath keeps the maps. This module walks one, a slot in a clock, counts the mappings and keeps the one asked
 // for. A port or page that does not exist is empty.
 //
-// Timing: a new request is answered on clock S + 4. S is AMAP_OUT_KEYS_C for an output port and AMAP_PAGE_C otherwise.
+// Timing: a new request is answered on clock S + 4. S is AMAP_OUT_KEYS_C for a dynamic output port and AMAP_PAGE_C
+// otherwise.
 // pp_amap_wait_w is high until then, and while a restore holds the maps.
 // The ports have the names of milan_datapath's nets. How it works: doc/KL_map_query.md.
 module KL_map_query #(
@@ -49,8 +50,8 @@ module KL_map_query #(
   //! the map restore holds the maps, and so every answer
   input  wire                           amr_rs_hold_r
 );
-  //! AMAP_OUT_KEYS_C also sizes the walk's cursors, so the walk of a longer input page would never end. With too
-  //! narrow a key an output port would read another key's owner.
+  //! AMAP_OUT_KEYS_C also sizes the walk's cursors. The guard limits the input page to the output key count so its last
+  //! slot always fits. With too narrow a key an output port would read another key's owner.
   if (ADP_DMAP_IN_PAGE_C > AMAP_OUT_KEYS_C) begin : gen_guard_page_walk
     $error("KL_map_query: ADP_DMAP_IN_PAGE_C=%0d is longer than AMAP_OUT_KEYS_C (%0d), which sizes the walk's cursors: the walk of an input page would not end.",
            ADP_DMAP_IN_PAGE_C, AMAP_OUT_KEYS_C);

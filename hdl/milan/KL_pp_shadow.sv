@@ -12,7 +12,7 @@
  *
  * Most ports go straight through to the processor; the top of protocol_processor_top.sv describes them. This module
  * adds:
- *   receive      picks the control frames out of the MAC's stream and feeds them to the processor byte by byte
+ *   receive      picks frames by EtherType out of the MAC's stream and feeds them to the processor byte by byte
  *   send         packs the processor's bytes into words for the MAC
  *   saved state  puts KL_nvm_backend behind the processor's storage port and shares it with the map writer, the block
  *                in milan_datapath that saves the channel maps
@@ -89,13 +89,13 @@ module KL_pp_shadow #(
     //! bit s = 1: source s exists. With 0 it gets no address and never sends. milan_datapath derives the mask from the
     //! entity model's number of talker sources
     input  wire [N_STREAM_OUT_P-1:0]    cfg_src_en_i,
-    //! stream_id of source s at [64*s +: 64]: station MAC and unique id, the value the framers send too. After an
-    //! address conflict src_stream_id_o has the new one
+    //! stream_id of source s after reset, at [64*s +: 64]: station MAC and unique id; CRFT_SID can replace the CRF
+    //! source's. The current one is src_stream_id_o
     input  wire [N_STREAM_OUT_P*64-1:0] cfg_stream_id_i,
     //! TSpec MaxFrameSize of source s at [16*s +: 16] (802.1Q-2018 35.2.2.8.4, Milan 4.3.3.2). It follows the format:
-    //! 24*C + 25 for AAF with C channels, 29 for CRF (#774). A zero would reserve no bandwidth
+    //! 24*C + 25 for AAF with C channels, 29 for CRF (#774). Zero under-reserves an eight-channel AAF stream
     input  wire [N_STREAM_OUT_P*16-1:0] cfg_tspec_max_frame_i,
-    //! accumulated latency a Talker declaration starts with, ns (802.1Q 35.2.2.8.4)
+    //! accumulated latency a Talker declaration starts with, ns (802.1Q 35.2.2.8.6)
     input  wire [31:0]                  cfg_acc_lat_ns_i,
     //! rate of the port, bit/s; SRP grants 75 % of it at most (802.1Q 34.3.1)
     input  wire [31:0]                  port_rate_bps_i,
@@ -163,8 +163,9 @@ module KL_pp_shadow #(
 
     //! ---- records of the channel maps, saved by milan_datapath (#637) ----
     //! The storage port of KL_nvm_backend: the request is held until the grant, then the bytes go one by one, and one
-    //! done or err ends the command. mrec_abort_i gives the granted command up. What is left of a READ is taken here;
-    //! a WRITE gets no more bytes, and the backend ends it after T_WSTARVE_MS_P
+    //! done or err ends the command. mrec_abort_i gives the granted command up. What is left of a READ is taken here.
+    //! A WRITE gets no more bytes. Only a wait for another byte times out, after T_WSTARVE_MS_P: an outstanding memory
+    //! write can block both clients until reset
     input  wire         mrec_req_i,       //! command request, held until mrec_gnt_o
     output logic        mrec_gnt_o,       //! the backend accepted the command
     input  wire  [1:0]  mrec_op_i,        //! READ 0 / WRITE 1
@@ -200,8 +201,8 @@ module KL_pp_shadow #(
     input  wire  [63:0] gsi_data_i,         //! the word
     input  wire         gsi_wait_i,         //! HOLD the beat (not a ready)
     input  wire         gsi_avb_chg_i,      //! integrator-side AVB-info word changed
-    //! the answer to GET_AS_PATH changed: its grandmaster, its length or an entry. The processor has no other sign of
-    //! it, so milan_datapath compares the answer as a controller would get it
+    //! the answer to GET_AS_PATH changed: its head, which need not be the grandmaster, its count or its tail. The
+    //! processor has no other sign of it, so milan_datapath compares the answer as a controller would get it
     input  wire         gsi_asp_chg_i,
 
     //! ---- side port of the processor, for the registers: one access at a time ----
@@ -236,7 +237,7 @@ module KL_pp_shadow #(
 
     //! ---- buffer for AECP responses in main memory: one read and one write at a time ----
     //! - resp_mem_rsp_ready_o can be 0: hold the word until it is taken.
-    //! - A write is one word. Its first byte is [63:56] and has strobe 0; a byte without its strobe stays as it is.
+    //! - A write is one word. Strobe bit 0 enables its first byte, [63:56]; a byte without its strobe stays as it is.
     //! - resp_mem_wr_done_i is a pulse, together with resp_mem_wr_ready_i or later. The next write waits for it.
     //! - A read accepted after the pulse has to see what was written.
     output logic                       resp_mem_req_valid_o,
@@ -283,7 +284,7 @@ module KL_pp_shadow #(
     output logic [31:0]                nvm_csr_rdata_o,      //! read data, the same cycle
 
     //! ---- stream addresses for the talker sources ----
-    //! KL_pp_maap_shim answers here for KL_maap. A source without an address declares nothing and does not send
+    //! KL_pp_maap_shim answers here for KL_maap. A source without an address declares nothing
     output logic                       maap_req_valid_o,      //! ALLOC/RELEASE, held until ready
     input  wire                        maap_req_ready_i,      //! allocator accepts (0 = no allocator)
     output logic                       maap_req_release_o,    //! 0 = ALLOC_DA, 1 = RELEASE_DA
@@ -341,7 +342,7 @@ module KL_pp_shadow #(
     //! registered Listener attribute per source (802.1Q 35.2.2.7.4): 0 none, 1 AskingFailed, 2 Ready, 3 ReadyFailed
     output logic [N_STREAM_OUT_P*2-1:0]  srp_lstn_reg_state_o,
     //! the source is declared, a listener is ready and the VLAN is joined (Milan 4.3.2). The bandwidth may still be
-    //! under evaluation, so a source sends only with srp_sr_admitted_o too (#551)
+    //! under evaluation: normal reservation gating requires this and srp_sr_admitted_o (#551)
     output logic [N_STREAM_OUT_P-1:0]    srp_active_o,
     //! the bandwidth is granted. A new declaration takes the bit away until it is evaluated (processor #112)
     output logic [N_STREAM_OUT_P-1:0]    srp_sr_admitted_o,
@@ -358,9 +359,9 @@ module KL_pp_shadow #(
     output logic [N_STREAM_IN_P*8-1:0]   srp_snk_fail_code_o,     //! per-sink registered Failed code
 
     //! ---- state of ACMP and ADP ----
-    output logic [N_STREAM_OUT_P-1:0]    acmp_declaring_o,        //! per source, it has an address and may send
-    //! stream_id now: cfg_stream_id_i after reset, another one after an address conflict (processor #202). The
-    //! framers and GET_STREAM_INFO use it
+    output logic [N_STREAM_OUT_P-1:0]    acmp_declaring_o,        //! per source, has an address: one condition to send
+    //! stream_id now, which the framers and GET_STREAM_INFO use: cfg_stream_id_i after reset. A conflict or a disable
+    //! of a source whose ID has been declared schedules a move at the next grant (processor #202)
     output logic [N_STREAM_OUT_P*64-1:0] src_stream_id_o,
     output logic [N_STREAM_IN_P-1:0]     acmp_bound_o,            //! per sink, bound; no gap when it is replaced
     output logic [N_STREAM_IN_P*64-1:0]  acmp_bound_eid_o,        //! per-sink bound talker entity_id
@@ -371,7 +372,7 @@ module KL_pp_shadow #(
 
     //! ---- observability ----
     output logic       restore_busy_o,     //! the restore is running
-    output logic       restore_done_o,     //! the restore ended; that it was good is not said
+    output logic       restore_done_o,     //! the restore ended, good or not; stays 0 after CLOSED
     output logic       restore_fail_o,     //! the restore failed: an error, or no valid image to read
     output logic       nvm_backed_o,       //! a writer is there and answers in time (FASTCONNECT 9.2)
     output logic       restore_blank_o,    //! the restore ended without an error and found no valid record
@@ -387,8 +388,8 @@ module KL_pp_shadow #(
     output logic       nvm_pend_o,         //! a producer holds a change, or a record is open (SNAPSHOT_OWNERSHIP 6.1)
     output logic [3:0] nvm_verdict_o,      //! the firmware's last result (FASTCONNECT 6.2)
     output logic       nvm_img_valid_o,    //! the firmware marked the image valid
-    output logic [15:0] rx_frames_o,       //! control frames given to the processor
-    output logic [7:0] rx_drops_o,         //! control frames lost: FIFO full or frame too long; stops at 255
+    output logic [15:0] rx_frames_o,       //! frames given to the processor, streams (0x22F0) too
+    output logic [7:0] rx_drops_o,         //! accepted frames lost: FIFO full or too long; stops at 255
     output logic [15:0] tx_frames_o,       //! frames the processor sent
     output logic [31:0] dbg_now_ms_o       //! the processor's time, ms
 );
@@ -402,7 +403,7 @@ module KL_pp_shadow #(
   localparam logic [15:0] ET_MSRP_C = 16'h22EA;
   localparam logic [15:0] ET_MVRP_C = 16'h88F5;
 
-  // ---- receive: keep only control frames ----
+  // ---- receive: keep the frames with a control EtherType; the validator drops streams by their subtype ----
   //! a word counts only when the rest of the datapath takes it too (gh #65)
   logic beat_w;
   assign beat_w = rx_tvalid_i & rx_tready_i;
@@ -445,7 +446,7 @@ module KL_pp_shadow #(
       end
       FW_HEAD1: begin
         fw_valid_w = beat_w;
-        // no control frame: end it here as bad, and the FIFO forgets it
+        // not accepted: end it here as bad, and the FIFO forgets it
         if (!accept_w) begin
           fw_last_w = 1'b1;
           fw_user_w = 1'b1;
@@ -596,10 +597,11 @@ module KL_pp_shadow #(
   logic        nvm_backed_w, nvm_img_valid_w, nvm_pend_w, nvm_alarm_w;
   logic        restore_busy_q, walk_blind_r;
 
-  //! Pending: a change is accepted and not in the image yet. The processor's writers and the map writer drop their
-  //! part when the record is written. A name write stays pending until reset, because this device does not claim yet
-  //! that a name survives a power cycle (SAVED_STATE_MATERIALIZATION.md 18.3). amap_live_wr_i is for the cycle of the
-  //! change itself: amap_unflushed_i rises one cycle later
+  //! Pending combines the registered producer indication with any open record. Check backed and dirty too. A writer
+  //! drops its part when the record is written, and also when it gives up after the last attempt: then only the alarm
+  //! tells. A name write stays pending until reset, because this device does not claim yet that a name survives a power
+  //! cycle (SAVED_STATE_MATERIALIZATION.md 18.3). A producer must cover the change edge itself: amap_live_wr_i does,
+  //! because amap_unflushed_i rises one cycle later
   logic [N_STREAM_IN_P-1:0] nvm_unflushed_w;
   logic                     d3_unflushed_w;
   logic                     aecp_name_wr_w;
@@ -631,7 +633,8 @@ module KL_pp_shadow #(
   //! da_map_r = 1 selects the map writer. It changes only while the backend is free and the selected side does not
   //! ask. So a command belongs to one side to its end, and a side that keeps asking keeps the port: the processor's
   //! ERASE and WRITE of a record stay together. da_drain_r = 1: the map writer gave its command up. A READ's bytes
-  //! are taken here; a WRITE gets none, until the backend ends it. No new request passes before that end
+  //! are taken here; a WRITE gets none. No new request passes before the backend ends the command, which it cannot
+  //! do while the memory owes the answer to a write
   logic        pp_dev_req_w, pp_dev_gnt_w, pp_dev_wvalid_w, pp_dev_wready_w;
   logic        pp_dev_rvalid_w, pp_dev_rready_w, pp_dev_busy_w;
   logic        pp_dev_done_w, pp_dev_err_w;
@@ -1135,8 +1138,9 @@ module KL_pp_shadow #(
   end
 
   // ---- what a finished restore may claim (Milan 5.3.8.2, 5.3.8.3 and 5.3.8.7) ----
-  //! done says that the restore ended, not that it was good. milan_datapath restores the channel maps after it and puts
-  //! both results together for PP_STAT
+  //! done says that the restore ended, not that it was good; CLOSED leaves it low. Only a clean completion of the
+  //! settings starts the restore of the channel maps in milan_datapath; DEFAULTS leaves the reset maps. PP_STAT has
+  //! both results together
   assign restore_done_o  = pp_restore_done_w;
   assign nvm_backed_o    = nvm_backed_w;
   //! nothing failed in the processor, and no record was valid

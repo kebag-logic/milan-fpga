@@ -110,8 +110,8 @@ constexpr double kCrfNs = 2'000'000.0;            //! 96 samples at 48 kHz
 constexpr double kPresNs = 2'000'000.0;           //! presentation / max transit time
 constexpr int kChans = 4;                         //! the peer's stream
 constexpr int kBeats = 6 * kChans / 2;            //! 64-bit beats per PDU
-//! the payload clone's beat spacing on silicon: 8 axis cycles at 50 MHz
-//! (KL_chan_map_capture's banner), in this harness's cycles
+//! the payload clone's beat spacing on silicon: 8 axis cycles at 50 MHz,
+//! in this harness's cycles
 constexpr int kBeatCycRaw = static_cast<int>(CLK_HZ_TB * 160e-9 + 0.5);
 constexpr int kBeatCyc = kBeatCycRaw > 0 ? kBeatCycRaw : 1;
 constexpr int kStateLocked = 4;

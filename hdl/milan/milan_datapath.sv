@@ -2971,7 +2971,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   //! #839 THE STATION-MAC PAIR'S OWN SEQUENCING, observed on the CSR slave's
   //! write handshake. milan_csr commits a write on the edge its AWREADY is
-  //! high (combinational ready, single outstanding; its banner and
+  //! high (combinational ready, single outstanding;
   //! hdl/common/csr/doc/milan_csr.md), so AWVALID and AWREADY together with
   //! the pair's address are exactly that register's write enable. Each half
   //! records its first write since reset, and tx_sa_ok_w is 1 once both have
@@ -7978,8 +7978,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! applicant are DELETED from this repository (USER, explicit: "remove the
   //! old code AECP/ACMP/ADP the lwSRP shall be removed as well. Only use the
   //! uCPU code"), so there is nothing to fall back to and no option to leave.
-  //! KL_pp_shadow's banner carries the full rationale; the facts that matter
-  //! HERE are:
+  //! hdl/milan/doc/KL_pp_shadow.md says how the module works; the facts that
+  //! matter HERE are:
   //!
   //!   1. It taps rx_axis_fabric the same way every other plane does -
   //!      INPUT ONLY, qualified on tvalid && tready. The shared fabric tap is

@@ -6,8 +6,9 @@ THE ARMS. Two controls, every plant of census_plants.PLANTS and two plants of
 the census table:
 
   positive control   the tracked sources: no finding
-  negative control   a copy whose only change is a comment naming a class-D
-                     wire: no finding
+  negative control   a copy with only comments changed: one names a class-D
+                     wire, and no heading of the wrapper's port list says what
+                     is below it: no finding
   each plant         a planted copy, elaborated in the shapes the plant names
                      (the recipe's unless it needs a branch only another
                      shape builds, or every shape in both placements as
@@ -90,9 +91,10 @@ class Arm:
 def arms(src: pc.Sources) -> list[Arm]:
     """The controls, every plant, and the two table plants."""
     note = replace(src, datapath=src.datapath.replace(
-        "  wire crft_class_a_w =", "  // pp_cd_srp_over_limit_w is not read here\n  wire crft_class_a_w =", 1))
+        "  wire crft_class_a_w =", "  // pp_cd_srp_over_limit_w is not read here\n  wire crft_class_a_w =", 1),
+                   wrapper=re.sub(r"(?m)^( *//! ----).*$", r"\1 ports ----", src.wrapper))
     out = [Arm("positive control, the tracked sources", src, pc.CENSUS, None, "keep-names"),
-           Arm("negative control, a class-D wire named in a comment", note, pc.CENSUS, None, None)]
+           Arm("negative control, only comments changed", note, pc.CENSUS, None, None)]
     out += [Arm(p.what, apply(src, p), pc.CENSUS, p.word, p.rule, p.at,
                 p.edits[0] if p.where == "toolchain" else (), split=pc.SplitPlan() if p.split else None)
             for p in (*PLANTS, *HELD_CONTROLS)]
