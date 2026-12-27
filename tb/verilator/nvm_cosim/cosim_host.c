@@ -145,14 +145,13 @@ uintptr_t nvm_host_csr_base(void)
 
 static uint32_t pp_stat(void)
 {
-	/* A_PP_STAT in milan_csr.sv: {tag, 8'd0, verdict, 0, img_valid, stale,
-	 * dirty, blank, backed, sp_err, alarm, restore_fail, restore_done,
-	 * restore_busy, sp_busy} */
+	/* A_PP_STAT in milan_csr.sv: {tag, 0, restore results [22:16], verdict,
+	 * pend, img_valid, stale, dirty, blank, backed, sp_err, alarm,
+	 * restore_fail, restore_done, restore_busy, sp_busy}. This model leaves
+	 * the restore results and the two sp bits at 0 */
 	struct cosim_levels l;
 
 	cosim_rtl_levels(&l);
-	/* PROPOSED: [11] nvm_pend, the owner-decided pending bit (0 on the
-	 * tracked module, which has none) */
 	return 0x5b000000u | ((uint32_t)l.verdict << 12) | ((uint32_t)l.pend << 11) |
 	       ((uint32_t)l.img_valid << 10) | ((uint32_t)l.stale << 9) |
 	       ((uint32_t)l.dirty << 8) | ((uint32_t)l.blank << 7) |
