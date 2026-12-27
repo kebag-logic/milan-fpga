@@ -4394,9 +4394,9 @@ class PpShadowHarness {
 
     // ---- P3. THE DEVICE ERROR WIRE, WHICH ONLY THIS TOP CAN SEE -----------
     // KL_nvm_backend refuses a record that does not fit the CONFIGURED image
-    // span (KL_nvm_backend.sv:616 takes S_ERR when span_ok_w is low) and
+    // span (S_IDLE goes to S_ERR when span_ok_w is low) and
     // answers with dev_err_o. KL_pp_shadow carries that pulse on nvm_err_w
-    // (:937) into the processor's nvm_dev_err_i (:1147), and the port turns it
+    // into the processor's nvm_dev_err_i, and the port turns it
     // into the one terminal result the restore walk retires on.
     //
     // NOTHING ELSE GRADES THAT CONNECTION. The donor's tb/nvm_port drives a
