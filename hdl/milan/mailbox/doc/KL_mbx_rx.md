@@ -29,7 +29,7 @@ This page shows how the module does it.
 **Words are written before the verdict.** The module has no buffer for a whole frame, so the words go into the ring as they come.
 It writes only into space that the core has released. A frame that is dropped later leaves words in the ring, but the head does not move, so nobody reads them.
 
-**Two heads.** The core sees `rx_head_words_o`. The module writes from `wr_head_r`, which is ahead of it by the held record, if there is one.
+**Two heads.** The core sees `rx_head_words_o`. The module writes from `write_head_r`, which is ahead of it by the held record, if there is one.
 So the next frame lands behind the held one.
 
 **The core never reads a part of a record.** The write port has a register, so the last header word is in the ring two cycles after `HDR1_S`. The head that the core sees goes through two registers as well.

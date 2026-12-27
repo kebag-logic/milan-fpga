@@ -566,7 +566,7 @@ A table's verdict is **fits** within the budget, **MISS T_svc** over T_svc but w
 ### A held record
 
 A frame its channel's bucket had no token for is held (#917; [MAILBOX_SPLIT.md, The held frame](../../../docs/design/MAILBOX_SPLIT.md#the-held-frame)): `KL_mbx_rx` writes its record past RX_HEAD at its verdict and commits it at the channel's next refill.
-The testbench prints the hold as `RXH <cycle> <channel>`, in its commit's place, and the commit as `RXR <cycle> <channel>`, reading `hold_w` and `rel_w[c]` passively ([`observe.vlt`](observe.vlt)).
+The testbench prints the hold as `RXH <cycle> <channel>`, in its commit's place, and the commit as `RXR <cycle> <channel>`, reading `hold_w` and `commit_held_w[c]` passively ([`observe.vlt`](observe.vlt)).
 [`held.py`](held.py) credits the commit to the frame that channel holds: never to a frame ended since, which the filter or the bucket refused, nor to another channel's.
 A channel holding a record commits it first, after its hold: `KL_mbx_rx` refuses every passing frame of the channel at its verdict while one is held, and a refill commits only a record held in an earlier clock.
 So a held-record commit on a channel holding none, a second hold on a channel holding one, a commit later than the held allowance after the frame's last byte, a commit stamped at or before its hold, and any other commit (`RXC`) on the channel while it holds one, a later frame overtaking it, are refused; a held record never committed by the run's end is refused as not served.
