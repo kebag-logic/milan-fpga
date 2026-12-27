@@ -88,6 +88,7 @@ struct tx_ring {
 _Static_assert(MBX_TX_HDR_WORDS + (MBX_FRAME_BYTES_MAX + 3u) / 4u < TX_MOVED, "a record's words stay below TX_MOVED");
 static struct tx_ring tx[MBX_N_CH];
 static uint16_t tx_seq;
+static uint32_t tx_refused;
 static uint16_t evt_tail;
 
 static uint32_t ch_reg(unsigned ch, uint32_t reg)
@@ -140,6 +141,7 @@ bool mbx_open(void)
 		t->tail = counter(ch_reg(ch, MBX_CH_REG_TX_TAIL));
 	}
 	evt_tail = counter(MBX_REG_EVT_TAIL);
+	tx_refused = 0u;
 	return true;
 }
 
@@ -575,13 +577,11 @@ bool mbx_tx_commit(unsigned ch)
 
 enum mbx_status mbx_tx_begin(unsigned ch, unsigned interface, const uint8_t *frame, uint16_t len)
 {
-	if (ch >= MBX_N_CH) {
+	if (ch >= MBX_N_CH || interface >= MBX_N_IF || len < MBX_TX_LEAST_BYTES || len > tx[ch].max_frame) {
+		++tx_refused;
 		return MBX_STATUS_BAD;
 	}
 	struct tx_ring *t = &tx[ch];
-	if (interface >= MBX_N_IF || len < 14u || len > t->max_frame) {
-		return MBX_STATUS_BAD;
-	}
 	// the record before it, which also ends its move: a window access waits for a move, and that wait can hold the
 	// move up. A record whose move failed is reported for itself, and nothing is started after it (#665)
 	if (!tx_commit(ch)) {
@@ -623,6 +623,11 @@ enum mbx_status mbx_tx_begin(unsigned ch, unsigned interface, const uint8_t *fra
 #endif
 	t->moving = (uint16_t)moving;
 	return MBX_STATUS_OK;
+}
+
+uint32_t mbx_tx_refused(void)
+{
+	return tx_refused;
 }
 
 enum mbx_status mbx_tx_send(unsigned ch, unsigned interface, const uint8_t *frame, uint16_t len)

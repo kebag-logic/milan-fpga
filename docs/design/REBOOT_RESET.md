@@ -175,7 +175,7 @@ The PHY hold crosses into `sys` through a `MultiReg` and sets the PHY reset's CS
 A CPU write to that CSR in the same cycle can clear it for that one cycle, and the hold sets it again on the next.
 No firmware writes it.
 While the PHY is held its receive clock stops, so [`KL_link_guard`](../../hdl/common/KL_link_guard.sv) declares the
-clock dead and holds the MAC's resets, as for any link loss ([clock-domain guide](../litex/CLOCK_DOMAINS.md#reset-ownership)).
+clock dead and holds the MAC's resets, as for any link loss ([clock-domain guide](../litex/CLOCK_DOMAINS.md#resets)).
 The guard's toggles are reset-less observers outside the hold, so it cannot deadlock on it, and the reload follows
 before anything waits for the recovery.
 
