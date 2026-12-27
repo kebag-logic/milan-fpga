@@ -6,7 +6,7 @@
 Two modules turn received AAF frames into samples:
 
 - [`KL_avtp_rx_monitor_ctx`](../../hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv), here "the monitor", judges each PDU for each Stream Input and keeps the inputs' counters.
-- [`KL_aaf_rx_depacketizer`](../../hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv), here "the depacketizer", stores each frame and gives out the payload to the inputs that accepted it.
+- [`KL_aaf_rx_depacketizer`](../../hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv), here "the depacketizer", stores each frame and gives out the payload to the inputs that accepted it and are not stopped.
 
 This page holds the reasons behind both. What each port and register does stands in the modules.
 
@@ -26,7 +26,7 @@ This page holds the reasons behind both. What each port and register does stands
 1. The parser matches the frame's `stream_id` on its eighth beat and names every input bound to it. One stream may be bound to several inputs (IEEE 1722.1-2021 8.2).
 2. The monitor queues the PDU and pulses `pdu_enq_p_o`. At most two PDUs wait while a third is judged. A PDU that finds two waiting is not queued, so its frame is dropped.
 3. The monitor reads the input's record, judges the PDU and does the same for the next input. After the last one it pulses `pdu_done_p_o` with the inputs that accepted the PDU.
-4. The depacketizer has stored the frame meanwhile. It reads the frame out once for each of those inputs, from the one stored copy.
+4. The depacketizer has stored the frame meanwhile. It reads the frame out once for each of those inputs that is not stopped, from the one stored copy. A stopped input counts the PDU but gets no samples.
 
 The enqueue pulse comes three cycles after the eighth beat: the parser's input register, its registered match and the monitor's own register take one each.
 A frame can end on that beat. Eight beats are 57 to 64 octets, and one channel of 48 kHz AAF makes 62 (Milan v1.2 Table 6.1).
@@ -54,14 +54,14 @@ Milan v1.2 5.3.8.10, Table 5.6 has two kinds of counter. Three count events:
 |---|---|
 | MEDIA_LOCKED | the first accepted PDU after a bind or an unlock |
 | MEDIA_UNLOCKED | 100 ms without an accepted PDU, or an unbind of a locked input |
-| STREAM_INTERRUPTED | two or more PDUs lost in a row, or the 100 ms of silence |
+| STREAM_INTERRUPTED | two or more PDUs lost in a row, but not in the first eight PDUs after the lock; or the 100 ms of silence |
 
 - **The lock does not look at the clock.** It says that PDUs of the right format arrive, for every clock source alike. A media clock that has not converged, or a step of the gPTP time, unlocks no stream: Milan v1.2 4.4.2.3 lets the clock run free. The state of the clock is the clock domain's own LOCKED.
 - **Only an input that plays can be interrupted** (#762). A stopped input has no playback (5.3.8.7), so its gaps and its silence do not count. The state at the moment of the event decides: a stop or an unbind afterwards does not undo it.
 - **An unlock that is still waiting is dropped at the next bind.** The bind clears both lock counters. Counted afterwards, the old unlock would leave MEDIA_UNLOCKED above MEDIA_LOCKED, and Table 5.6 allows only equal numbers or one more lock.
 
 Six counters count the observation intervals in which something was seen: SEQ_NUM_MISMATCH, MEDIA_RESET, TIMESTAMP_UNCERTAIN, UNSUPPORTED_FORMAT, LATE_TIMESTAMP and EARLY_TIMESTAMP.
-A verdict only sets a mark. At the end of the interval, at most one second, each mark adds one.
+A verdict only sets a mark. At the end of the interval, at most one second, each mark adds one. A mark that comes before this is written can still join the interval that ended, so two events may count once.
 
 - **MEDIA_RESET counts a toggle of the `mr` bit.** The bit is a level that a talker holds for at least eight PDUs (IEEE 1722-2016 4.4.4.3). The first accepted PDU after a bind only gives the level to compare with: the level before it was another talker's.
 - **An overrun of the playback buffer is no MEDIA_RESET.** It is a local matter and has its own counts in the CSR block.
@@ -98,7 +98,7 @@ So the monitor copies every counter it writes into a second table.
 | 100 ms of silence | no STREAM_INTERRUPTED | counts it (#762) |
 | number of channels, frame size | not compared | compared (#765, #948) |
 | sequence number of a refused PDU | not kept | kept (#775) |
-| end of the silence | in the exact cycle | on a grid of 1 ms, 100 to 101 ms |
+| end of the silence | in the exact cycle | on a grid of 1 ms, 99 to 100 ms |
 
 ## How to modify
 

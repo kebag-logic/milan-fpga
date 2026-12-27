@@ -1037,8 +1037,8 @@ module KL_avtp_rx_monitor_ctx #(
       endcase
 
       // ---- the marks of the interval -------------------------------------
-      //! The only writer. A mark in the cycle of the tick counts in the interval that ends, one in the cycle
-      //! of the commit in the next. A bind clears the marks but keeps this cycle's own
+      //! The only writer. A mark from the tick until the cycle before the commit counts in the interval that
+      //! ends, one in the cycle of the commit in the next. A bind clears the marks but keeps this cycle's own
       for (int s = 0; s < N_LISTENERS_P; s++) begin
         if ((mst_r == M_BDEC_S) && (wrph_r == 4'd0) && (32'(ev_s_r) == s))
         begin
