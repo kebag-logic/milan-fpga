@@ -45,10 +45,10 @@ DUT_READER_DISPOSITIONS = {
         "from the text; M (#1121) reads the mailbox floor, the SRP ring's size and both T_egress "
         "figures from the firmware's headers and holds the waits it measures to them",
     "tb/verilator/ctrl_service_budget/egress_bound.py":
-        "structural/derived-bound check (#1121); it reads the trunk's stated gPTP and control bounds, the frame "
-        "FIFO's depth, the packers' frame limit, the mailbox rings, each engine's least record and the join "
-        "grader's count from the tree, derives both T_egress figures from them and requires ctrl_loop.h to "
-        "state them; the waits themselves are measured on the RTL by sim_trunk.cpp's run M",
+        "structural/derived-bound check (#1121); it reads the terms of the gPTP and control bounds that "
+        "sim_trunk.cpp grades, the frame FIFO's depth, the packers' frame limit, the mailbox rings, each engine's "
+        "least record and the join grader's count from the tree, derives both T_egress figures from them and requires "
+        "ctrl_loop.h to state them; the waits themselves are measured on the RTL by sim_trunk.cpp's run M",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",

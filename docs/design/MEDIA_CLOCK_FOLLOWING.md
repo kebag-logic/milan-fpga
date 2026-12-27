@@ -314,9 +314,9 @@ packet grid.
 | The format header holds AAF's format, `nsr`, `channels_per_frame`, `bit_depth`, `stream_data_length` and `sp`; the common-header `tu` is byte o+3 bit 0 | `hdl/ieee1722/avtp/avtp_stream_parser.sv:165-177` |
 | The AAF listener's format check compares the current format's subtype, format, `nsr`, depth and channel count, with `sp` clear (#765), and the frame size, so the samples per PDU (#948) | `fmt_ok_w` in `hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv` |
 | The RX monitor's media-lock ports for an external clock are wired but unused | `hdl/milan/milan_datapath.sv:5858-5865` (#74 ledger item 3) |
-| `PCMRX_TS` (`0x6C8`) is stream 0's last accepted timestamp, a CSR snapshot | `hdl/milan/milan_datapath.sv:2576`, `hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv:218`, `hdl/common/csr/milan_csr.sv:396` |
+| `PCMRX_TS` (`0x6C8`) is stream 0's last accepted timestamp, a CSR snapshot | `last_ts_o` of `hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv`, `avtprx_last_ts` in `hdl/milan/milan_datapath.sv`, `i_pcmrx_ts` of `hdl/common/csr/milan_csr.sv` |
 | CSR words at or above `0x800` read zero unless the read window claims them | `hdl/common/csr/milan_csr.sv:2562-2581` |
-| The AAF talker latches its presentation time on the packet grid | `hdl/ieee1722/aaf/KL_aaf_packetizer.sv:720-726` |
+| The AAF talker latches its presentation time on the packet grid | `tsw_val_r` in `hdl/ieee1722/aaf/KL_aaf_packetizer.sv` |
 
 ### The CRF output's clock (A2)
 
@@ -970,7 +970,7 @@ off after a gap.
 
 The meter counts no loss itself. The Stream Input's SEQ_NUM_MISMATCH and
 STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
-(`hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv:24-28`, `:173-174`).
+([The counters](LISTENER_PATH.md#the-counters)).
 
 #### History, lock, era and outputs
 
