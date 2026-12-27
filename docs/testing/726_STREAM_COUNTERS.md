@@ -88,7 +88,10 @@ It compares both verdicts at 1,000,001 cycle positions per row.
 This includes notification boundaries and the reviewer's sub-millisecond shifts.
 Changing measurement origin never changes the corrected verdict.
 The `fixed-grid` plant restores the superseded grader.
-It fails `PHASE` and escapes only with that check omitted.
+It must fail `PHASE`, and that check omitted, no other failure may be left but this one:
+`CADENCE` may fail in a row that has an empty second though every gap is within 1025 ms.
+There the old seconds are wrong from the first start on, and the product is right.
+Any other failure still stops the campaign (`stream_counters.py --selftest`).
 
 Round 2 also measures `frames-only` at both shapes.
 Its scratch parent clears uncertainty at both talker inputs.
@@ -195,7 +198,7 @@ No submodule source changes during these runs.
 | `egress-stall` | Parent holds eligible control frames for 900 ms | `CADENCE` |
 | `rate` | Parent supplies a timer divisor halved in error | `RATE` |
 | `tx-nodirty` | Output packet event removed under `frames-only` | `OUTPUT_CADENCE` |
-| `fixed-grid` | Superseded fixed-bin grader | `PHASE` |
+| `fixed-grid` | Superseded fixed-bin grader | `PHASE`; `CADENCE` beside it only as above |
 | Firmware `fixed-grid` | Fixed-bin mailbox grader | `PHASE` |
 | Firmware `late` | Completion deadline advances by 2000 ms | `CADENCE` |
 | Firmware `rate` | Completion deadline advances by 500 ms | `RATE` |

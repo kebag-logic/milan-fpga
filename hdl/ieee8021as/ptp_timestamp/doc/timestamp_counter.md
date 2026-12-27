@@ -1,40 +1,43 @@
+# Entity: timestamp_counter
 
-# Entity: timestamp_counter 
-- **File**: timestamp_counter.sv
+- **File:** `hdl/ieee8021as/ptp_timestamp/timestamp_counter.sv`
+
+**Level:** HDL developer. You should know what a PTP hardware clock is.
+
+This counter is the PTP hardware clock (PHC). It holds the time in nanoseconds, and the gPTP servo or software steers it.
+
+The ports and parameters have their texts in the module. This page does not repeat them.
 
 ## Contents
 
-- **[Diagram](#diagram)** — The rendered block diagram (`timestamp_counter.svg`).
-- **[Generics](#generics)** — `COUNTER_WIDTH` and `STEP_SIZE`. `STEP_SIZE` is the one that must match the clock — 8 ns per tick at 125 MHz — because it *is* the counter's resolution, not a scaling factor applied later.
-- **[Ports](#ports)** — Three signals: clock, synchronous active-low reset, and the free-running nanosecond count. There is no load or adjust port here; discipline happens elsewhere.
-- **[Signals](#signals)** — The single internal counter register.
-- **[Processes](#processes)** — One `always_ff`: add `STEP_SIZE` every cycle and wrap on overflow.
+- **[How it works](#how-it-works)** -- How the time runs, how it is set or stepped, and how the pulse per second stays exact.
+- **[How to modify](#how-to-modify)** -- What follows from another clock frequency or another width.
+- **[Impact and check](#impact-and-check)** -- Who reads the time, and the benches to run.
 
-## Diagram
-![Diagram](timestamp_counter.svg "Diagram")
-## Generics
+## How it works
 
-| Generic name  | Type | Value | Description                                                        |
-| ------------- | ---- | ----- | ------------------------------------------------------------------ |
-| COUNTER_WIDTH | int  | 64    | Width of the counter                                               |
-| STEP_SIZE     | int  | 8     | Step size per clock cycle (e.g., 8 for 125 MHz = 8 ns resolution). |
+**Rate.** Each clock adds `incr_i + adj_i`. Both have a fraction of a nanosecond, so the rate can change in very small steps. The first is the length of a clock, the second the correction.
 
-## Ports
+**Set and step.** `cmd_load_i` sets the time and drops the fraction. `cmd_adjust_i` adds an offset once. In the same clock, the set wins.
 
-| Port name     | Direction | Type                     | Description                             |
-| ------------- | --------- | ------------------------ | --------------------------------------- |
-| clk           | input     | wire                     | src clock input                         |
-| resetn        | input     | wire                     | Active low synchronous reset            |
-| timestamp_out | output    | wire [COUNTER_WIDTH-1:0] | Current timestamp output (nanoseconds). |
+**Pulse per second.** With `PPS_P`, `pps_o` rises when the time reaches a target.
 
-## Signals
+- Software writes the first target, a whole second.
+- Each edge then moves the target by exactly 1,000,000,000 ns.
+- The counter steps over the target, so an edge comes less than one step late, and one clock later at the pin. The error does not grow from edge to edge.
 
-| Name      | Type                      | Description               |
-| --------- | ------------------------- | ------------------------- |
-| timestamp | logic [COUNTER_WIDTH-1:0] | Internal counter register |
+## How to modify
 
-## Processes
-- timestamp_counter: ( @(posedge clk ) )
-  - **Type:** always_ff
-  - **Description**
-  Assign output.  Timestamp coutner logic: increment on each clock cycle and overflows. 
+- **Another clock** needs another `incr_i`, and another `PPS_WIDTH_CYC_P` for the same length of the pulse. `milan_datapath` computes the second.
+- **Another FRAC_WIDTH** changes the meaning of the registers `PTP_INCR` and `PTP_ADJ`, and of every number the servo writes.
+- **A new input** must cross into `clk` in `ptp_csr_sync`.
+
+## Impact and check
+
+`milan_datapath` builds the counter once. The gPTP plane and the media clocks read their time from it.
+
+```sh
+make -C tb/verilator/ptp             # rate, set, step and the pulse per second
+make -C tb/verilator/ptp_sync        # the crossing in front of it
+make -C tb/verilator/gptp_shadow     # under the gPTP engine
+```

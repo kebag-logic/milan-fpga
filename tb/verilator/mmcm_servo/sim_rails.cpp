@@ -98,7 +98,7 @@ class MmcmServoRailsHarness {
 
     void configure_model() {
         mm.step_fs = 169000.0;                    // 10x model step (see header)
-        mm.regs[0x08] = 0x0556; mm.regs[0x09] = 0x0080;
+        mm.regs[0x08] = 0x1556; mm.regs[0x09] = 0x0180;
     }
 
     void reset_dut(int clk_src) {

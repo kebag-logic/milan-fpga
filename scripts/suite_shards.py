@@ -90,12 +90,12 @@ SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()
 # Hosted leg windows, as SUITE_SECONDS' figures; #998's new legs scale their old leg's by local walls (CI_WORKFLOWS.md).
 # Keyed by leg index while the driver deals cases round-robin, so an inserted case re-targets them (#804).
 PIECE_SECONDS = {
-    "milan_dp": (637, 1153, 145, 220, 1019, 362, 150, 243),
+    "milan_dp": (637, 1153, 145, 228, 1019, 362, 740, 341),
     "milan_dp_mclk": (1408, 742, 1051, 488),
-    "capture_coherence": (1095, 890, 348, 411, 421, 430, 344, 453),
-    "maap": (377, 425, 317, 327),
+    "capture_coherence": (1095, 890, 348, 411, 421, 430, 353, 453),
+    "maap": (378, 425, 317, 327),
     "milan_dp_render": (620, 90, 812, 240),  # leg 3, #584's ship8: a scaled local run (TESTING.md)
-    "pp_shadow": (268, 292, 337, 435),
+    "pp_shadow": (399, 292, 337, 435),
     "follow_ring": (589, 1075),
     "media_phase": (489, 487, 524),
 }

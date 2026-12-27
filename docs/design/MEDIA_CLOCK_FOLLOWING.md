@@ -292,16 +292,16 @@ packet grid.
 | One registered compare makes `crf_clk_selected_r` (index equals `AEM_CRF_CLKSRC_C`) | `hdl/milan/milan_datapath.sv:1554-1570` |
 | CRF receiver: bound by the ACMP sink-1 bind or the CSR lever | `hdl/milan/milan_datapath.sv:5508-5572` (`:5537-5538`) |
 | Its `tu_i` takes the parser's `tv` net, because the CRF header carries `tu` where the common header carries `tv` | `hdl/milan/milan_datapath.sv:5530-5534` |
-| Its rate is a 256-PDU, 512 ms window of CRF timestamps, in ns per window | `hdl/ieee1722/crf/KL_crf_rx.sv:21-33`, `:280-282` |
-| Its jump bound is 2,048 ns, derived for a CRF talker inside the local PHC envelope with no arrival jitter | `hdl/ieee1722/crf/KL_crf_rx.sv:284-299` |
-| Its lock: 8 clean PDUs in; 100 ms of silence or an unbind out, each one unlock (#653) | `hdl/ieee1722/crf/KL_crf_rx.sv:34-38`, `:301-303`, `:627-631` |
-| Its rate history restarts on a `tu` edge, a timestamp jump, a sequence gap, the bind edge or silence | `hdl/ieee1722/crf/KL_crf_rx.sv:397-410` |
-| Its received-`mr` reference is seeded silently by an era's first accepted PDU; the bind edge and the silence re-seed | `hdl/ieee1722/crf/KL_crf_rx.sv:385`, `:593-594`, `:555-562`, `:641-646` |
-| Servo: frequency only; the error is local rate minus remote rate per 512 ms; CRF_DELTA is not a loop input | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:20-30` |
-| Servo select is `clk_src_i == crf_src_idx_i` | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:263-273`, `:411`; bound at `hdl/milan/milan_datapath.sv:5608-5612` |
-| The servo samples the reference rate once per 512 ms window, and runs PI only on a valid rate | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:609`, `:613-615` |
-| Lock qualification is an error under 1,024 ns per window (2 ppm) for four windows; one window outside drops LOCKED to ACQUIRE | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:232-233`, `:648`, `:567-568`, `:689-694` |
-| Servo IDLE clears the trim and integrator; HOLDOVER freezes the trim and re-enters ACQUIRE with a two-window skip | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:538-551`, `:571-579` |
+| Its rate is a 256-PDU, 512 ms window of CRF timestamps, in ns per window | `hdl/ieee1722/crf/KL_crf_rx.sv` `rate_o`, `RATE_LOG2_C` |
+| Its jump bound is 2,048 ns, derived for a CRF talker inside the local PHC envelope with no arrival jitter | `hdl/ieee1722/crf/KL_crf_rx.sv` `TS_JUMP_NS_C` |
+| Its lock: 8 clean PDUs in; 100 ms of silence or an unbind out, each one unlock (#653) | `hdl/ieee1722/crf/KL_crf_rx.sv` `SETTLE_C`, `TOUT_CYC_C`, `w_bind_fall_w` |
+| Its rate history restarts on a `tu` edge, a timestamp jump, a sequence gap, the bind edge or silence | `hdl/ieee1722/crf/KL_crf_rx.sv` `rate_break_w`, `rate_valid_o` |
+| Its received-`mr` reference is seeded silently by an era's first accepted PDU; the bind edge and the silence re-seed | `hdl/ieee1722/crf/KL_crf_rx.sv` `mr_seeded_r` |
+| Servo: frequency only; the error is local rate minus remote rate per 512 ms; CRF_DELTA is not a loop input | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `ew_r`, `u_cmd_r` |
+| Servo select is `clk_src_i == crf_src_idx_i` | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `sel_i`; bound at `hdl/milan/milan_datapath.sv:5608-5612` |
+| The servo samples the reference rate once per 512 ms window, and runs PI only on a valid rate | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `pp_rate_r`, `pp_run_r` |
+| Lock qualification is an error under 1,024 ns per window (2 ppm) for four windows; one window outside drops LOCKED to ACQUIRE | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `LOCK_THR_P`, `LOCK_WIN_P`, `lock_cnt_r` |
+| Servo IDLE clears the trim and integrator; HOLDOVER freezes the trim and re-enters ACQUIRE with a two-window skip | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `IDLE_S`, `HOLDOVER_S` |
 | Grid aligner and NCO steering engage only on `crf_clk_selected_r` | `hdl/milan/milan_datapath.sv:5733-5748` |
 | INTERNAL is a free-running packet grid by a recorded rule, slips accepted | `hdl/milan/milan_datapath.sv:5713-5718`, `hdl/ieee1722/crf/KL_media_grid_align.sv:38-41` |
 | The aligner disengages on a dead TDM feed | `hdl/ieee1722/crf/KL_media_grid_align.sv:95-100`, `:257-272` |
@@ -321,7 +321,7 @@ packet grid.
 ### The CRF output's clock (A2)
 
 `KL_crf_tx` divides `clk_audio_i` by 512 and stamps every 96th event
-(`hdl/ieee1722/crf/KL_crf_tx.sv:20-28`, bound at
+(`hdl/ieee1722/crf/KL_crf_tx.sv` `ev_ns_i`, bound at
 `hdl/milan/milan_datapath.sv:5756-5758`). So the CRF output carries the
 physical audio clock: 47,999.4893 Hz on the fixed MMCM plan. The AAF talker
 stamps on the packet grid, an exact 48,000.0000 Hz at INTERNAL
@@ -504,7 +504,7 @@ pick = ts_0 + (sum over i = 0..15 of (ts_i - ts_0 - i * 125,000 ns)) / 16
 ```
 
 125,000 ns is one PDU's 6 samples at 48 kHz, exactly. The arithmetic is exact
-modulo 2^32, like the ring's (`hdl/ieee1722/crf/KL_crf_rx.sv:325-334`). The
+modulo 2^32, like the ring's (`hdl/ieee1722/crf/KL_crf_rx.sv` `ts_hist_r`). The
 division floors, so each pick is low by less than 1 ns, by an amount that
 varies with its group's remainder. A rate difference therefore carries at most
 1 ns of it, inside the 1-LSB tolerance of the meter suite's first row. Every
@@ -526,7 +526,7 @@ ideal grid at the talker's own rate. The basis:
   timestamps stay within +/-5.0 % of a sample period of the received CRF timing
   points, +/-1,041.7 ns at 48 kHz. Those timing points carry the CRF talker's
   own error. `KL_crf_rx` assumes under 384 ns for it
-  (`hdl/ieee1722/crf/KL_crf_rx.sv:288-289`). The sum is about 1,426 ns.
+  (`hdl/ieee1722/crf/KL_crf_rx.sv` `TS_JUMP_NS_C`). The sum is about 1,426 ns.
 - **What a CRF listener must accept.** Equation (16): a listener slaving to CRF
   accepts streams within +/-25 % of a sample period (+/-5,208 ns), and "may
   interpret the stream as invalid" beyond. That bounds tolerance in the CRF
@@ -541,7 +541,7 @@ ideal grid at the talker's own rate. The basis:
 #### The jump bound
 
 The spacing of two adjacent picks may stray from 2 ms by at most 4,096 ns. The
-bound is derived the way `KL_crf_rx` derives its own (`hdl/ieee1722/crf/KL_crf_rx.sv:284-299`), with
+bound is derived the way `KL_crf_rx` derives its own (`hdl/ieee1722/crf/KL_crf_rx.sv` `TS_JUMP_NS_C`), with
 the 10.8 term in place of the local-PHC assumption:
 
 - two picks, each up to 1,426 ns off the grid: 2,852 ns;
@@ -583,7 +583,7 @@ Decision D8 is ruled E8
 **The test the rate must pass.** The servo samples the reference rate once per
 512 ms window and subtracts it from its own measurement of the audio clock
 over a window: `e = locerr - rate`
-(`hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:609`, `:643`). One window with `|e|`
+(`hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `pp_rate_r`, `ew_r`). One window with `|e|`
 at or above 1,024 ns, 2 ppm, drops LOCKED to ACQUIRE, and LOCKED needs four
 clean windows in a row (`:232-233`, `:648`, `:564-568`). Whatever error the
 meter's rate carries reaches `e`.
@@ -642,7 +642,7 @@ rate = (P_now - P_8_snapshots_ago - 8 * 512,000,000) >>> 3
 Every 256 group intervals the meter writes the current pick into an 8-entry
 ring and reads, at the same address, the snapshot it overwrites, which is 8
 snapshots old: `KL_crf_rx`'s read-old, write-new ring
-(`hdl/ieee1722/crf/KL_crf_rx.sv:325-330`) at 8 entries instead of 256. The
+(`hdl/ieee1722/crf/KL_crf_rx.sv` `ts_hist_r`) at 8 entries instead of 256. The
 difference is exact modulo 2^32 as the ring's is, because the deviation stays
 far inside +/-2^31 ns. The rate is valid once 2,048 group intervals have passed
 since the history last restarted, and it updates every 512 ms; between updates
@@ -769,7 +769,7 @@ media clock. The rule gives the meter the same property for isolated losses.
 1. **A loss void restarts nothing.** A sequence gap voids the group it falls
    in, whether the PDU was lost or not consumed (a clear `tv`, or another
    format). `KL_crf_rx` restarts its rate on any gap
-   (`hdl/ieee1722/crf/KL_crf_rx.sv:405-407`); the meter keeps its history.
+   (`hdl/ieee1722/crf/KL_crf_rx.sv` `rate_break_w`); the meter keeps its history.
    The deviation check still runs up to the gap. Each PDU is compared with
    the group's PDU 0 as it arrives, so a deviation before the gap restarts
    the history at once, as in a fully received group (rule 2). The PDUs after
@@ -857,7 +857,7 @@ J, the servo's window error stays under 2.125 x 2J / 8: 758 ns at
 come from a run of 17 or more lost PDUs, a shorter run that crosses a group
 boundary, or two losses in adjacent groups. A locked servo then holds its trim
 and stays LOCKED through the 4.096 s refill. The invalid rate holds the PI and
-the lock count (`hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:613-615`), and LOCKED
+the lock count (`hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `pp_run_r`), and LOCKED
 falls only on a lock count of zero (`:567-568`). The rate validates again once
 4.096 s pass without such a gap. Gaps that recur within every 4.1 s keep it
 invalid for good, as a 2-PDU run across a group boundary once a second does
@@ -984,12 +984,12 @@ STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
   intervals.
 - **Lock:** 8 clean consecutive accepted PDUs in, not counting one that shows
   a gap; 100 ms without one out
-  (`hdl/ieee1722/crf/KL_crf_rx.sv:301-303`), the AAF media-lock contract
+  (`hdl/ieee1722/crf/KL_crf_rx.sv` `SETTLE_C`), the AAF media-lock contract
   `KL_crf_rx` mirrors. As there, a sequence gap breaks the settle run before
   lock and does not drop a lock already held (`:576-577`). The servo-with-meter
   and counter rows of the test plan grade the second half: with a held lock
   cleared on a gap, every lost PDU would put the servo in HOLDOVER
-  (`hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:564`).
+  (`hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `HOLDOVER_S`).
 - **Enable.** The meter runs only while `aaf_clk_selected_r` is high. That is
   the one selection gate on its outputs, `mr` pulses included. While it is low
   the meter holds its era reset: no lock, no rate, no pulse.
@@ -1002,7 +1002,7 @@ STREAM_INTERRUPTED (Milan v1.2 Table 5.6) already count it in the RX monitor
 - **Lock falls, and which one is a disruption.** Only the meter's own 100 ms
   timeout is a disruption: it drops the lock and pulses `disrupt_p` once,
   as the CRF receiver's timeout drops its lock
-  (`hdl/ieee1722/crf/KL_crf_rx.sv:536-544`). A change of the followed listener,
+  (`hdl/ieee1722/crf/KL_crf_rx.sv` `tout_r`). A change of the followed listener,
   entry into AAF following and exit from it also clear the lock in one cycle,
   because the measurement no longer describes the stream now followed, but
   they pulse nothing. The bind edge clears no lock: an unbind is declared by
@@ -1078,7 +1078,7 @@ Decision D3 is ruled W2.
 
 | Option | Behaviour | For | Against |
 |---|---|---|---|
-| W1 | Every switch passes through servo IDLE | No servo change beyond the select | IDLE clears the trim (`KL_mmcm_drp_servo.sv:538-551`): each switch between two streams steps the audio clock back to the bare MMCM plan, then re-runs VERIFY and acquisition from zero |
+| W1 | Every switch passes through servo IDLE | No servo change beyond the select | IDLE clears the trim (`KL_mmcm_drp_servo.sv` `IDLE_S`): each switch between two streams steps the audio clock back to the bare MMCM plan, then re-runs VERIFY and acquisition from zero |
 | **W2, ruled** | A switch between two followed sources keeps `follow_sel_r` high. On every change of the followed source the root presents the reference as unlocked for at least one cycle, so the servo always passes HOLDOVER, trim frozen, into ACQUIRE with its two-window skip and its lock count cleared (`:571-579`) | The existing HOLDOVER path; no trim step; the aligner stays engaged, so the packet grid never re-engages | A switch onto a CRF input that is already locked would otherwise keep LOCKED across the change; the one-cycle presentation is what prevents it, so a test grades it |
 
 Under W2 a switch between two streams is declared by one `mr` toggle, a few
@@ -1107,7 +1107,7 @@ The loopback ring follows the
 16 entries, with its target derived as (depth + 6) / 2 = 11 events. It
 answers #645 and #647.
 
-**Why.** The servo locks frequency only (`KL_mmcm_drp_servo.sv:22-34`). A
+**Why.** The servo locks frequency only (`KL_mmcm_drp_servo.sv` `u_cmd_r`). A
 switch from INTERNAL starts from the INTERNAL-to-source offset, the meter's
 E8 rate is valid only 4.1 s after the set, and so the phase of every running
 stream walks about 0.24 tick per ppm of that offset before LOCKED (1.43 ticks
@@ -1429,7 +1429,7 @@ The same rules apply to either kind of followed source.
    MEDIA_UNLOCKED (#653); a followed AAF input's meter lock still falls at its
    own 100 ms timeout. HOLDOVER and the restart request follow either fall.
 2. **Holdover.** The servo enters HOLDOVER: the trim is frozen and the audio
-   clock keeps the last followed rate (`KL_mmcm_drp_servo.sv:166-170`). While
+   clock keeps the last followed rate (`KL_mmcm_drp_servo.sv` `HOLDOVER_S`). While
    the TDM feed is live, the aligner keeps the packet grid on the physical
    grid. On a dead feed its watchdog disengages it and the packet grid
    free-runs (`KL_media_grid_align.sv:95-100`). Holdover lasts until the
@@ -1444,7 +1444,7 @@ The same rules apply to either kind of followed source.
    rate is valid 512 ms later for CRF and 4.096 s later for AAF under E8. The
    servo re-enters ACQUIRE with its two-window
    skip, and reads LOCKED after four windows within 2 ppm
-   (`KL_mmcm_drp_servo.sv:232-233`). Each disruption toggles once. The
+   (`KL_mmcm_drp_servo.sv` `LOCK_WIN_P`). Each disruption toggles once. The
    return of a followed AAF stream raises no second toggle. The return of a
    followed CRF stream raises one at the sink's re-lock (#761), because the
    media clock's source changes from holdover back to the CRF (4.4.4.3).
@@ -1544,7 +1544,7 @@ source in holdover reads LOCKED.
 | Option | Locked level | For | Against |
 |---|---|---|---|
 | C0 | `~tu`, unchanged | One authority; the rule stands; no counter moves on a servo excursion | Holdover, and a following that never converges, both read LOCKED. The loss shows only in the Stream Input's MEDIA_UNLOCKED (Milan v1.2 Table 5.6) and in the servo status word `MCSRV_STAT` (`0x8F8`). |
-| **C1, ruled (with E8)** | `~tu`, and either INTERNAL selected or the servo in LOCKED | Counts what Table 5.7 names, "the media clock used in the Clock Domain", while following: LOCKED means frequency lock to the source. Equal to C0 at INTERNAL. | **Reverses the recorded rule while following:** during holdover the wire's `tu` reads 0 while the domain counts UNLOCKED. The counters also move when the servo drops from LOCKED to ACQUIRE on one window outside 2 ppm (`KL_mmcm_drp_servo.sv:567-568`, `:689-694`). Under E8 a talker inside the design assumption never causes that; it takes error beyond the assumption or a talker frequency step above about 8 ppm. Under E1, correlated error inside 10.8 causes it: 45 drops in 120 s in the desk model's 10 ms periodic row. LOCKED returns late, about 7 s after a return under E8. |
+| **C1, ruled (with E8)** | `~tu`, and either INTERNAL selected or the servo in LOCKED | Counts what Table 5.7 names, "the media clock used in the Clock Domain", while following: LOCKED means frequency lock to the source. Equal to C0 at INTERNAL. | **Reverses the recorded rule while following:** during holdover the wire's `tu` reads 0 while the domain counts UNLOCKED. The counters also move when the servo drops from LOCKED to ACQUIRE on one window outside 2 ppm (`KL_mmcm_drp_servo.sv` `lock_cnt_r`). Under E8 a talker inside the design assumption never causes that; it takes error beyond the assumption or a talker frequency step above about 8 ppm. Under E1, correlated error inside 10.8 causes it: 45 drops in 120 s in the desk model's 10 ms periodic row. LOCKED returns late, about 7 s after a return under E8. |
 | C2, not taken (the choice had D8 kept E1) | `~tu`, and either INTERNAL selected or the reference lock the servo sees: the followed measurement's lock (8 PDUs in, 100 ms out), held low one cycle at a switch | Counts the followed stream's loss and return exactly, and one pair per switch; never moves on a servo excursion; LOCKED returns 8 PDUs after a return | Reverses the rule the same way. Reads LOCKED while the servo is still acquiring, and when a following never converges. |
 | C3, not recommended | Keep one authority by also raising `tu` while a followed source is not locked | One level for both views | Widens `tu` beyond IEEE 1722-2016 4.4.4.7, which is about gPTP discontinuities, and tells every listener of this entity's streams to stop recovering its media clock (4.4.4.7 NOTE) |
 
@@ -2282,7 +2282,7 @@ placed report.
 | Generated | Every shape header and AEM image, by `sw/builder/endstation_builder.py` per configuration, and the tracked `hdl/common/gen` copy by its `--write-rtl` | `hdl/common/gen/adp_shape_defaults.svh`, `configs/generated/endstation_arty_4x4/gen/adp_shape_defaults.svh`, `configs/generated/endstation_arty_8ch/gen/adp_shape_defaults.svh`, `configs/generated/endstation_arty_current/gen/adp_shape_defaults.svh`, `configs/generated/endstation_ax7101_1x1_tdm8/gen/adp_shape_defaults.svh`, `configs/generated/endstation_ax7101_8x8/gen/adp_shape_defaults.svh` |
 | RTL, new | The M1 meter on `axis_clk`, as designed above: the format check, the group-mean pick, the 4,096 ns bound, the estimator D8 rules (E8: the 8-entry snapshot ring), the loss rule (a lost PDU voids its group only; the check across one voided group; the midpoint fill of a voided snapshot group), the enable, the era rules, `disrupt_p` and `mr_toggle_p`, and the status word. Generated only when the shape declares an AAF source. | beside `hdl/ieee1722/crf/KL_crf_rx.sv` |
 | RTL, root | The decode and its consumers, as in [Selection decode and gating](#selection-decode-and-gating), with the one-cycle unlocked presentation; the meter on the parser bundle, its `tu` from the common-header bit, its enable from `aaf_clk_selected_r`; the meter's two pulses ORed into the restart request, which gains a `public_flat_rd` tap like the nets at `:704-706`; A2-a (D4) and C1 (D5) as ruled; the banner at `:3469-3475` rewritten for C1; the three stale comments corrected | `hdl/milan/milan_datapath.sv:607`, `:1560-1570`, `:3112`, `:3155-3156`, `:3469-3475`, `:3492`, `:5576-5578`, `:5594-5627`, `:5740`, `:5748`, `:6091-6115`, `:6153` |
-| RTL, servo | `clk_src_i` and `crf_src_idx_i` become a one-bit `sel_i`; `crf_locked_i`, `crf_rate_i` and `crf_rate_valid_i` become `ref_*`. Behaviour is unchanged. The harnesses that bind these ports change with them. | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv:263-273`, `:411`; `tb/verilator/mmcm_servo/`, `tb/verilator/mmcm_servo_autorepair/sim_autorepair.cpp`, `tb/verilator/crf_rx/crf_talker_wrap.sv`, `tb/verilator/milan_dp/sim_main.cpp` |
+| RTL, servo | `clk_src_i` and `crf_src_idx_i` become a one-bit `sel_i`; `crf_locked_i`, `crf_rate_i` and `crf_rate_valid_i` become `ref_*`. Behaviour is unchanged. The harnesses that bind these ports change with them. | `hdl/ieee1722/crf/KL_mmcm_drp_servo.sv` `sel_i`; `tb/verilator/mmcm_servo/`, `tb/verilator/mmcm_servo_autorepair/sim_autorepair.cpp`, `tb/verilator/crf_rx/crf_talker_wrap.sv`, `tb/verilator/milan_dp/sim_main.cpp` |
 | RTL, unchanged | `KL_crf_rx`, `KL_crf_tx`, `KL_media_grid_align`, `KL_media_nco`, `KL_media_clock_restart` | |
 | Ports, pins, parameters | No new top-level port, pin, SoC change or root parameter. The meter's presence derives from the shape header, not a new knob. | |
 | Registers | Two read-only words in the unmapped `0x8E0` to `0x8F4` window beside `MCSRV_STAT`: the meter's status (locked, rate valid, the followed listener, the history-restart count, the largest timestamp deviation) and its rate in `CRF_RATE`'s units. Each needs its term in the CSR read window, or it reads zero: the trap that once hid `MCSRV_STAT`. VERSION moves. | [`REGISTER_MAP.md:1833`](../reference/REGISTER_MAP.md), `rd_in_window` in `hdl/common/csr/milan_csr.sv` |
@@ -2417,9 +2417,8 @@ walk, is retired with it.
   decays over some 10,000 ticks. The swing through zero spends just over
   2,048 ticks inside the settle band, so the declared report can be met at
   that crossing. The full leg reaches `[LAW]` long after it; the short
-  `--law-only` leg dwells past it, as `--crf-only` does. The settled-grid
-  trigger's comment in `milan_datapath.sv` calls the loop overdamped; this
-  overshoot is measured at the INTERNAL boot pull-in only.
+  `--law-only` leg dwells past it, as `--crf-only` does. This overshoot is
+  measured at the INTERNAL boot pull-in only.
 - **The shortened epoch history (#657).** `--epoch-only` skips `[SERIAL]`.
   It therefore takes `--crf-only`'s existing boot pull-in dwell.
   Its old 120 ms post-selection wait started during boot, and its four #386
@@ -2486,7 +2485,7 @@ ruling can change either.
 - **The CRF path has the same property.** `KL_crf_rx`'s 512 ms two-point rate
   meets the lock test under every error shape only for error under about
   255 ns per timestamp in closed loop (1,024 / 4.01); it assumes 384 ns
-  (`hdl/ieee1722/crf/KL_crf_rx.sv:288-289`). B6 found the CRF path locked on
+  (`hdl/ieee1722/crf/KL_crf_rx.sv` `TS_JUMP_NS_C`). B6 found the CRF path locked on
   the bench. The ruling keeps `KL_crf_rx` unchanged, so this is outside #629
   and is filed as [#633](https://github.com/kebag-logic/milan-fpga/issues/633).
   Its rate also restarts on any sequence gap (`:405-407`), which the loss rule

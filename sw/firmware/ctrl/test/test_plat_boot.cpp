@@ -92,6 +92,18 @@
 //       path_sequence its datapath serves through the GSI window, kind 2
 //       (IEEE 1722.1-2021 7.4.41, Milan v1.2 5.4.2.24; #897)
 //
+// THE SAVED STATE (#1197; docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3), F_NVM as the datapath holds it:
+//   B29 a blank boot reads backed; a change reads dirty until the save that
+//       holds it has ended
+//   B30 a failed save reads recovering while attempts are left, and not backed
+//       once the store abandoned the change; a REBOOT then does not wait
+//   B31 a later good save clears dirty, not the alarm's loss; the reset does
+//   B32 a writer held by an unread slot is not backed, with a change or
+//       without, and a REBOOT does not wait for it
+//   B33 after an abandoned change, a later change and a REBOOT: the store
+//       starts no flash write in the PHY hold, and the reload finds the flash
+//       idle
+//
 // THE PHY (#919), the Phy fixture's own tests (Phy.B11, Phy.B12, Phy.L1 to L6):
 //   B11 the PHY poll (#919, ctrl_plat_phy.h) is armed past the identity check:
 //       a foreign window's MDIO pins are never touched, so its word keeps
@@ -392,6 +404,45 @@ struct Boot : ::testing::Test {
         nvm_fmodel_advance_us(1000ull * ms);
         ctrl_plat_step();
         take_frames();
+    }
+    // F_NVM's flags as the datapath holds them, the same on every interface (docs/design/SAVED_STATE_FASTCONNECT.md 9.1)
+    static constexpr std::uint32_t kBacked = 1u << MBX_F_NVM_BACKED_LSB, kAlarm = 1u << MBX_F_NVM_ALARM_LSB,
+                                   kDirty = 1u << MBX_F_NVM_DIRTY_LSB, kStale = 1u << MBX_F_NVM_STALE_LSB,
+                                   kPend = 1u << MBX_F_NVM_PEND_LSB, kImage = 1u << MBX_F_NVM_IMG_VALID_LSB;
+    static std::uint32_t saved_state() {
+        mbx_model_face v{};
+        mbx_model_face_view(&fabric, 0, &v);
+        for (unsigned i = 1; i < MBX_N_IF; ++i) {
+            mbx_model_face other{};
+            mbx_model_face_view(&fabric, i, &other);
+            EXPECT_TRUE(other.nvm == v.nvm && other.restore == v.restore) << "every interface holds the same status";
+        }
+        return v.nvm & (kBacked | kAlarm | kDirty | kStale | kPend | kImage);
+    }
+    // KL_reboot_ctrl's drain: until no live writer or nothing accepted outside a slot, at most 10,000 ms
+    unsigned drain() {
+        unsigned ms = 0;
+        for (; ms < 10000u && (saved_state() & kBacked) != 0u && (saved_state() & (kDirty | kPend)) != 0u; ms += 10) {
+            pass_ms(10);
+        }
+        return ms;
+    }
+    // Passes until the store's status satisfies `reached`, and one more, which publishes it
+    template <typename Reached>
+    void pass_until(Reached reached, const char* what) {
+        unsigned ms = 0;
+        for (; ms < 12000u && !reached(*nvm_store_status()); ++ms) pass_ms();
+        ASSERT_LT(ms, 12000u) << what;
+        pass_ms();
+    }
+    // A change whose three attempts all fail at the flash: the store abandons it (D3 DR2c)
+    void abandon_a_change(const std::vector<std::uint8_t>& name) {
+        nvm_fmodel_fault(NVM_F_PROGRAM_REFUSE, 1000, 0);
+        aem(16, name, kCtl, kCtlMac);
+        pass_until([](const nvm_status& s) { return s.commits_failed == 1u; }, "the first attempt fails");
+        EXPECT_EQ(saved_state(), kImage | kBacked | kDirty | kStale) << "recovering while attempts are left";
+        pass_until([](const nvm_status& s) { return s.abandoned == 1u; }, "the third attempt fails");
+        EXPECT_EQ(saved_state(), kImage | kAlarm | kDirty | kStale) << "not backed once the store gave up";
     }
     // An AEM command from a controller, as the datapath delivers it (IEEE 1722.1-2021 9.2.1)
     void aem(std::uint16_t cmd, const std::vector<std::uint8_t>& body, std::uint64_t controller,
@@ -946,17 +997,7 @@ TEST_F(Boot, B16ARebootDuringTheJournalWriteKeepsTheChange) {
     aem(42, entity0(), kCtl, kCtlMac);
     for (unsigned k = 0; k < 500 && reboot_writes().empty(); ++k) pass_ms();
     ASSERT_EQ(reboot_writes().size(), 1u) << "B16 the REBOOT fires the reset port";
-    // KL_reboot_ctrl's drain: until no live writer or nothing accepted outside a slot, at most 10,000 ms
-    unsigned drained = 0;
-    auto settled = [] {
-        mbx_model_face v{};
-        mbx_model_face_view(&fabric, 0, &v);
-        const bool backed = (v.nvm >> MBX_F_NVM_BACKED_LSB) & 1u, dirty = (v.nvm >> MBX_F_NVM_DIRTY_LSB) & 1u,
-                   pend = (v.nvm >> MBX_F_NVM_PEND_LSB) & 1u;
-        return !backed || (!dirty && !pend);
-    };
-    for (; drained < 10000u && !settled(); drained += 10) pass_ms(10);
-    EXPECT_LT(drained, 10000u) << "B16 the drain ends because the write completed, not at its deadline";
+    EXPECT_LT(drain(), 10000u) << "B16 the drain ends because the write completed, not at its deadline";
     EXPECT_EQ(nvm_store_status()->commits_ok, commits + 1u) << "B16 the write in progress completes";
     nvm_fmodel_advance_us(3500000);
     reload();
@@ -1420,6 +1461,103 @@ TEST_F(Boot, B27ALinkUpReadsThePlatformsClockAtTheLinkUp) {
         EXPECT_TRUE(rose[0] != rose[1] && rose[1] != rose[2] && rose[0] != rose[2])
             << "B27 boots apart only in the clock at the LINK_UP draw apart (#970)";
     }
+}
+
+TEST_F(Boot, B29TheSavedStateFollowsASave) {
+    nvm_fmodel_times(200000, 2000);
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    pass_ms();
+    EXPECT_EQ(saved_state(), kImage | kBacked) << "B29 a blank store: a writer, and nothing to save";
+    aem(16, entity_name("saved"), kCtl, kCtlMac);
+    pass_ms(20);
+    pass_ms();
+    EXPECT_EQ(saved_state(), kImage | kBacked | kDirty) << "B29 a change waits for its save";
+    pass_until([](const nvm_status& s) { return s.phase == NVM_P_ERASE_WAIT; }, "B29 the save starts");
+    EXPECT_EQ(saved_state(), kImage | kBacked | kDirty) << "B29 the open save still holds the change";
+    pass_until([](const nvm_status& s) { return s.commits_ok == 1u; }, "B29 the save ends");
+    EXPECT_EQ(saved_state(), kImage | kBacked) << "B29 saved";
+    bind_rx();
+    pass_ms();
+    ASSERT_TRUE(bound());
+    EXPECT_EQ(saved_state(), kImage | kBacked | kDirty) << "B29 a binding is open from the pass that accepted it";
+}
+
+TEST_F(Boot, B30ARebootDoesNotWaitForAnAbandonedChange) {
+    env.reboot = kReboot;
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    abandon_a_change(entity_name("lost"));
+    aem(42, entity0(), kCtl, kCtlMac);
+    for (unsigned k = 0; k < 500 && reboot_writes().empty(); ++k) pass_ms();
+    ASSERT_EQ(reboot_writes().size(), 1u) << "B30 the REBOOT fires the reset port";
+    EXPECT_EQ(drain(), 0u) << "B30 no save will come, so the drain does not wait";
+}
+
+TEST_F(Boot, B31TheAlarmHoldsTheLossUntilReset) {
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    abandon_a_change(entity_name("lost"));
+    nvm_fmodel_fault(NVM_F_NONE, 0, 0);
+    aem(16, entity_name("written"), kCtl, kCtlMac);
+    pass_until([](const nvm_status& s) { return s.commits_ok == 1u; }, "B31 a later save ends");
+    EXPECT_EQ(saved_state(), kImage | kAlarm | kStale) << "B31 the slot holds everything, and the loss still stands";
+    reload();
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    pass_ms();
+    EXPECT_EQ(saved_state(), kImage | kBacked) << "B31 the reset clears it";
+}
+
+// A change accepted after the alarm, then a REBOOT: the drain does not wait, so nothing may start in the PHY hold, and
+// the flash is idle when the configuration logic reads it (docs/design/REBOOT_RESET.md section 4).
+TEST_F(Boot, B33AfterAnAbandonedChangeTheReloadFindsAnIdleFlash) {
+    constexpr unsigned kHoldMs = 3500u;
+    for (const bool failing : {false, true}) {
+        for (unsigned gap = 20; gap <= 2420u; gap += 100u) {
+            if (failing || gap != 20u) reload();
+            nvm_fmodel_blank();
+            nvm_fmodel_fault(NVM_F_NONE, 0, 0);
+            nvm_fmodel_times(1000, 100);
+            env.reboot = kReboot;
+            ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+            abandon_a_change(entity_name("lost"));
+            if (!failing) nvm_fmodel_fault(NVM_F_NONE, 0, 0);
+            nvm_fmodel_times(failing ? 700000u : 3000000u, 5000);
+            aem(16, entity_name("later"), kCtl, kCtlMac);
+            for (unsigned k = 0; k < gap; ++k) pass_ms();
+            aem(42, entity0(), kCtl, kCtlMac);
+            for (unsigned k = 0; k < 500 && reboot_writes().empty(); ++k) pass_ms();
+            ASSERT_EQ(reboot_writes().size(), 1u) << "B33 the REBOOT fires the reset port";
+            EXPECT_EQ(saved_state(), kImage | kAlarm | kDirty | kStale) << "B33 the open change is not called saved";
+            EXPECT_EQ(drain(), 0u) << "B33 the drain does not wait";
+            const auto before = *nvm_fmodel_count();
+            for (unsigned ms = 0; ms < kHoldMs; ms += 10) pass_ms(10);
+            const auto after = *nvm_fmodel_count();
+            EXPECT_TRUE(after.erases == before.erases && after.programs == before.programs)
+                << "B33 no flash write starts in the PHY hold, " << gap << " ms after the change";
+            EXPECT_EQ(nvm_fmodel_port.busy(nvm_fmodel_port.ctx), 0)
+                << "B33 the reload finds an idle flash, " << gap << " ms after the change";
+        }
+    }
+}
+
+TEST_F(Boot, B32AHeldWriterIsNotBackedAndARebootDoesNotWait) {
+    env.reboot = kReboot;
+    nvm_fmodel_fault_at(NVM_SLOT_A);
+    nvm_fmodel_fault(NVM_F_READ_FAIL_AT, 1000000, 0);
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+    ASSERT_EQ(nvm_store_status()->phase, NVM_P_HELD) << "B32 a slot never read holds the writer";
+    pass_ms();
+    EXPECT_EQ(saved_state(), kImage) << "B32 a held writer backs nothing";
+    mbx_model_face v{};
+    mbx_model_face_view(&fabric, 0, &v);
+    EXPECT_EQ(v.restore, 1u << MBX_F_RESTORE_DONE_LSB | 1u << MBX_F_RESTORE_BLANK_LSB | 1u << MBX_F_RESTORE_FAIL_LSB)
+        << "B32 blank, but not a clean blank flash";
+    aem(16, entity_name("lost"), kCtl, kCtlMac);
+    pass_ms(20);
+    pass_ms();
+    EXPECT_EQ(saved_state(), kImage | kDirty) << "B32 a change accepted, and nothing claims to save it";
+    aem(42, entity0(), kCtl, kCtlMac);
+    for (unsigned k = 0; k < 500 && reboot_writes().empty(); ++k) pass_ms();
+    ASSERT_EQ(reboot_writes().size(), 1u) << "B32 the REBOOT fires the reset port";
+    EXPECT_EQ(drain(), 0u) << "B32 no save will come, so the drain does not wait";
 }
 
 #if MBX_N_IF > 1
