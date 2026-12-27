@@ -104,8 +104,7 @@ module KL_stream_query #(
   //! of selector 4 and the VLAN of selector 6. A sink counts as settled here once its binding has a stream_id, also if
   //! it is probing again; the processor then clears id, address, VLAN and their flags (Milan 5.4.2.10.1, Table 5.9).
 
-  //! CLAMPED index widths - a 1-sink shape's 2-bit vectors must never be
-  //! part-selected with a wider index (the lint ratchet's own catch)
+  //! at least 1 bit wide, also with one stream
   localparam int GSI_SNK_W_C = (ACMP_SINKS_C > 1) ? $clog2(ACMP_SINKS_C) : 1;
   localparam int GSI_SRC_W_C = (ACMP_SRC_C  > 1) ? $clog2(ACMP_SRC_C)  : 1;
   wire [3:0]             gsi_ix_w  = pp_gsi_desc_index_w[3:0];
