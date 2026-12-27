@@ -26,7 +26,6 @@ hdl/ieee1722/aaf/KL_aes3_tx.sv  module=KL_aes3_tx  banner=80
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=942
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=emit_engine  depth=5
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=loop_queue_engine  lines=129
-hdl/ieee1722/aaf/KL_chan_map_render.sv  module=KL_chan_map_render  banner=80
 hdl/ieee1722/aaf/KL_i2s_feed_mux.sv  module=KL_i2s_feed_mux  banner=68
 hdl/ieee1722/aaf/KL_i2s_playback.sv  module=KL_i2s_playback  banner=47
 hdl/ieee1722/aaf/KL_lat_history_ring.sv  module=KL_lat_history_ring  banner=66
@@ -39,7 +38,6 @@ hdl/ieee1722/aaf/KL_render_queue.sv  module=KL_render_queue  banner=173
 hdl/ieee1722/aaf/KL_render_queue.sv  block=schedule  depth=6
 hdl/ieee1722/aaf/KL_tdm_capture.sv  module=KL_tdm_capture  banner=74
 hdl/ieee1722/aaf/KL_tdm_capture_master.sv  unnamed_blocks=1
-hdl/ieee1722/aaf/KL_tdm_capture_master.sv  module=KL_tdm_capture_master  banner=136
 hdl/ieee1722/aaf/KL_tdm_render.sv  module=KL_tdm_render  banner=78
 hdl/ieee1722/aaf/KL_tdm_render_master.sv  unnamed_blocks=1
 hdl/ieee1722/aaf/KL_tdm_render_master.sv  module=KL_tdm_render_master  banner=138
@@ -49,7 +47,6 @@ hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  module=KL_avtp_rx_monitor  banner=99
 hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  block=monitor_logic  lines=121 depth=5
 hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  lines=1093 unnamed_blocks=1
 hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  block=ctx_walker  lines=414 depth=7
-hdl/ieee1722/avtp/KL_media_clock_restart.sv  module=KL_media_clock_restart  banner=158
 hdl/ieee1722/avtp/KL_stream_table.sv  module=KL_stream_table  banner=56
 hdl/ieee1722/avtp/KL_talker_diag_ctx.sv  module=KL_talker_diag_ctx  banner=90
 hdl/ieee1722/avtp/avtp_stream_parser.sv  unnamed_blocks=1
@@ -61,7 +58,6 @@ hdl/ieee1722/crf/KL_crf_rx.sv  block=engine  lines=268
 hdl/ieee1722/crf/KL_crf_tx.sv  unnamed_blocks=1
 hdl/ieee1722/crf/KL_crf_tx.sv  module=KL_crf_tx  banner=132
 hdl/ieee1722/crf/KL_media_domain_event.sv  module=KL_media_domain_event  banner=62
-hdl/ieee1722/crf/KL_media_grid_align.sv  module=KL_media_grid_align  banner=113
 hdl/ieee1722/crf/KL_media_nco.sv  module=KL_media_nco  banner=72
 hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  lines=1405
 hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  module=KL_mmcm_drp_servo  banner=279
@@ -75,7 +71,6 @@ hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=871 unnamed_blocks=6  # the f
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=69
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=713
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=106
-hdl/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv  module=KL_ptp_clock_validity  banner=114
 hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  module=ptp_csr_sync  banner=59
 hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv  module=ptp_ts_core  banner=62
 hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv  block=timestamp_record_stream_logic  depth=5
