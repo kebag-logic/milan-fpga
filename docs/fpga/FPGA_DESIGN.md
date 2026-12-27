@@ -408,7 +408,7 @@ this table whenever `hdl/` changes shape.
 
 | module | description |
 |---|---|
-| `KL_link_guard` | L1/L2 link-bounce supervisor over the eth_tx/eth_rx clocks |
+| `KL_link_guard` | resets the Ethernet MAC when a clock of the PHY has stopped, and lets it go when both run again |
 | `axis_mux_rr_2in_1out` | round-robin 2-in/1-out AXIS mux |
 | `cdc_handshake` | open, FPGA-independent multi-bit value clock-domain crossing |
 | `cdc_pair_fifo` | gray-pointer dual-clock FIFO, WIDTH × 2^LOG2D; flags are conservative |
@@ -449,7 +449,7 @@ this table whenever `hdl/` changes shape.
 | `KL_chan_map_capture` | per-pair-slot TX source multiplexer (NxN capture mux); since #74 its `tdm_dup_cnt_o`/`tdm_skip_cnt_o` junction detector counts the grid slips at the capture holds, and since #617 its TDM bucket hands each walk one whole TDM frame, snapshotted in the media tick's cycle, and the detector counts that walk's own repeated and skipped frames |
 | `KL_chan_map_render` | connects any received stream channel to any physical output channel |
 | `KL_i2s_feed_mux` | DAC feed selector: the legacy listener render tap, or the render crossbar paced by the 48 kHz media tick |
-| `KL_i2s_playback` | I2S DAC serializer, clean-clocked (wire-order S32BE interleave) |
+| `KL_i2s_playback` | plays one received stream on an I2S converter, over a FIFO that takes up the difference of the clocks |
 | `KL_lat_history_ring` | per-stage AAF latency HISTORY ring (item-11, DDR3 arm) |
 | `KL_media_adv` | fractional-N advance strobe: `adv_o` duty = TICK_HZ / CLK_FREQ_HZ exactly |
 | `KL_pair_blend` | two-source capture pair-stream blend (the Arty I2S-beside-TDM shape) |
@@ -467,7 +467,7 @@ this table whenever `hdl/` changes shape.
 | module | description |
 |---|---|
 | `KL_avtp_common_parser` | AVTP common header extractor (big-endian wire order) |
-| `KL_avtp_rx_monitor` | single-sink STREAM_INPUT diagnostic-counter engine |
+| `KL_avtp_rx_monitor` | checks and counts the packets of one received stream, frame by frame; for the benches, the product has `KL_avtp_rx_monitor_ctx` |
 | `KL_avtp_rx_monitor_ctx` | shared NxN STREAM_INPUT diagnostic-counter engine, **live**, feeding the `0x6B8` `A_STRMW_CNT` window; each input judges a PDU against its own current format, its frame size included (`stream_data_length` = channels x samples_per_frame x sample octets, #948) |
 | `KL_media_clock_restart` | the AVTP bit `mr` (media clock restart) for every stream this end station sends |
 | `KL_stream_table` | NxN stream-table authority (classification, Section 1.1 of the NxN doc) |
@@ -527,7 +527,7 @@ this table whenever `hdl/` changes shape.
 |---|---|
 | `credit_based_shaper` | IEEE 802.1Q credit-based shaper for one queue; the product does not build it today |
 | `traffic_class_map` | chooses the egress queue of a frame by priority, or by the reserved address of a control protocol; the product does not build it today |
-| `traffic_classifier` | AXIS frame classifier extracting PCP / control-DMAC information |
+| `traffic_classifier` | gives each Ethernet frame the number of its egress queue; not in the product today |
 | `traffic_controller_802_1q` | classify → queues → shaper top level |
 | `traffic_queues` | per-queue packet buffering + one-hot grant |
 | `traffic_shaping_core` | the 802.1Qav shaping core |

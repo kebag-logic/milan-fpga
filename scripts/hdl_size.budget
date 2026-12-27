@@ -1,7 +1,6 @@
 # HDL size ratchet: every break of the limits in hand-written hdl/ files. EVERY NUMBER MAY ONLY GO DOWN.
 # Format and limits: scripts/hdl_size_ratchet.py. Rewrite with --write-budget, which refuses to raise
 # a number; a raised one, by hand, needs a new reason after '#', and so does a new entry.
-hdl/common/KL_link_guard.sv  module=KL_link_guard  banner=73
 hdl/common/KL_link_guard.sv  block=guard_fsm  depth=5
 hdl/common/cdc_handshake.sv  unnamed_blocks=4
 hdl/common/cdc_pulse.sv  unnamed_blocks=2
@@ -26,7 +25,6 @@ hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=942
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=emit_engine  depth=5
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=loop_queue_engine  lines=129
 hdl/ieee1722/aaf/KL_i2s_feed_mux.sv  module=KL_i2s_feed_mux  banner=68
-hdl/ieee1722/aaf/KL_i2s_playback.sv  module=KL_i2s_playback  banner=47
 hdl/ieee1722/aaf/KL_lat_history_ring.sv  module=KL_lat_history_ring  banner=66
 hdl/ieee1722/aaf/KL_lat_history_ring.sv  block=emitter  depth=5
 hdl/ieee1722/aaf/KL_pair_blend.sv  module=KL_pair_blend  banner=58
@@ -42,12 +40,10 @@ hdl/ieee1722/aaf/KL_tdm_render_master.sv  unnamed_blocks=1
 hdl/ieee1722/aaf/KL_tdm_render_master.sv  module=KL_tdm_render_master  banner=138
 hdl/ieee1722/aaf/KL_tone_gen.sv  module=KL_tone_gen  banner=41
 hdl/ieee1722/aaf/aaf_talker_i2s.sv  unnamed_blocks=5
-hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  module=KL_avtp_rx_monitor  banner=99
-hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  block=monitor_logic  lines=121 depth=5
+hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  block=monitor_logic  lines=107 depth=5
 hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  lines=1093 unnamed_blocks=1
 hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  block=ctx_walker  lines=414 depth=7
 hdl/ieee1722/avtp/KL_stream_table.sv  module=KL_stream_table  banner=56
-hdl/ieee1722/avtp/KL_talker_diag_ctx.sv  module=KL_talker_diag_ctx  banner=90
 hdl/ieee1722/avtp/avtp_stream_parser.sv  unnamed_blocks=1
 hdl/ieee1722/avtp/avtp_stream_parser.sv  module=avtp_stream_parser  banner=60
 hdl/ieee1722/crf/KL_aaf_clock_meter.sv  block=meter_engine  lines=187
@@ -75,7 +71,6 @@ hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=147
 hdl/ieee8021as/gptp_plane/KL_gptp_txticket.sv  module=KL_gptp_txticket  banner=72
 hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  module=ptp_csr_sync  banner=59
 hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv  block=timestamp_record_stream_logic  depth=5
-hdl/ieee8021q/ts/traffic_classifier.sv  module=traffic_classifier  banner=51
 hdl/ieee8021q/ts/traffic_queues.sv  unnamed_blocks=1
 hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2
 hdl/ieee8021q/ts/traffic_shaping_core.sv  module=traffic_shaping_core  banner=46
