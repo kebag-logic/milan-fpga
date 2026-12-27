@@ -228,8 +228,8 @@ MUTANTS = (
      (("  assign mark_ns_o = ptp_ns_i - 64'(MARK_LAT_NS_P);", "  assign mark_ns_o = ptp_ns_i;"),),
      "engage", "[engage] every DUT CRF timestamp is a frame instant of its own grid"),
     ("crf_output_off_grid", CRFTX,
-     (("        ts_r         <= ev_ns_i + 64'(mtt_ofs_r);",
-       "        ts_r         <= ev_ns_i + 64'(mtt_ofs_r) + 64'd9583;"),),
+     (("        ts_r         <= ev_ns_i + 64'(mtt_ofs_r) + TC_NS_C;",
+       "        ts_r         <= ev_ns_i + 64'(mtt_ofs_r) + TC_NS_C + 64'd9583;"),),
      "engage", "[engage] every DUT CRF timestamp is a frame instant of its own grid"),
     #: #632: the blend's frame closed on its last TDM pair again, its
     #: marker latency the TDM bus's: the I2S pair banked is a frame older

@@ -141,7 +141,8 @@ jobs:
         # polices submodule-rooted entries, the files must exist to be judged
         # present rather than STALE. The builder's dp_srcs.py self-test also
         # resolves the five verilog-axis leaves in the shipping OOC manifest.
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        # lwSRP is for the plant placement gate: srptx_mutants.py plants there.
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
       # The audience guides deep-link into the pinned gPTP documentation at
       # its exact gitlink, so the parent checker verifies every linked target
       # against the checkout just fetched, and the donor's own documentation
@@ -342,11 +343,15 @@ jobs:
           python3 scripts/check_todo_ownership.py --selftest
 
       # Rule 8: how much a passing suite proves. Suites without a mutation arm
-      # are ratcheted down; unseeded random draws are held at zero.
+      # are ratcheted down; unseeded random draws are held at zero. The last
+      # two lines place every planted defect of the campaigns that no job runs
+      # (#1202), so a source that moves away from one is refused here.
       - name: Test-evidence ratchet
         run: |
           python3 scripts/measure_test_evidence.py --check
           python3 scripts/measure_test_evidence.py --selftest
+          python3 scripts/check_plant_placement.py
+          python3 scripts/check_plant_placement.py --selftest
 
       # Rule 9: the five mechanical checks the measurement kept. Four are at
       # zero and stay there; the line-length candidate was rejected on the
