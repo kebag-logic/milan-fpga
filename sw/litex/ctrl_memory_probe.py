@@ -16,6 +16,14 @@ int main(void) { return counter + nvm_stage[counter]; }
 """
 
 
+def global_pointer(words: list[int]) -> int | None:
+    """Where the reset entry's second pair, auipc gp and addi gp, gp, points gp; None for any other pair."""
+    if words[2] & 0xFFF != 0x197 or words[3] & 0xFFFFF != 0x18193:
+        return None
+    low = words[3] >> 20
+    return 8 + (words[2] & 0xFFFFF000) + low - ((low & 0x800) << 1)
+
+
 def link(cc: str, tmp: Path, script: str) -> Path:
     """The probe linked by `script` behind the reset entry."""
     (tmp / "regions.ld").write_text(ctrl_memory.regions_ld())

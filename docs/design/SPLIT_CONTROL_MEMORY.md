@@ -78,7 +78,8 @@ Each of its two planted decodes, the single mask and the power-of-two cover, fai
 [`ctrl_split.ld`](../../sw/firmware/ctrl/plat/ctrl_split.ld) links the firmware into these regions.
 It includes `regions.ld`, which `ctrl_memory.py regions` writes.
 [`ctrl_split_start.S`](../../sw/firmware/ctrl/plat/ctrl_split_start.S) is the reset entry.
-It sets the stack, copies `.data` from its initial bytes in `rom` and clears `.bss`.
+It sets the stack and `gp`, copies `.data` from its initial bytes in `rom` and clears `.bss`.
+`gp` points 2 KiB past the start of `.data`, so the linker makes each access to the first 4 KiB of variables one instruction shorter.
 A CPU reset therefore re-enters with power-on state.
 
 ## 2. Block RAM from the image

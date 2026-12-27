@@ -324,6 +324,8 @@ SECTIONS
 	.data : ALIGN(4)
 	{
 		_fdata = .;
+		/* The linker shortens an access within 2 KiB of gp to one instruction. */
+		__global_pointer$ = _fdata + 0x800;
 		*(.data .data.* .sdata .sdata.*) *(.got .got.plt)
 		. = ALIGN(4);
 		_edata = .;
