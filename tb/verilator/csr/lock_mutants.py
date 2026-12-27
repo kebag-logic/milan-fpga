@@ -124,6 +124,7 @@ REFUSED = [
     ("the read data", (), "s_axi_rdata a reason\n", "s_axi_rdata belongs to the bus"),
     ("an address by its name", (), "A_SCRATCH a reason\n", "A_SCRATCH is listed, but is no new port"),
     ("an address inside a word", (), "0x00D a reason\n", "0x00D is not the address of a word"),
+    ("an address with a digit too many", (), "0x00121 a reason\n", "0x00121 is not an address like 0x120"),
     ("an entry without a reason", (), "0x00C\n", "0x00C is listed without a reason"),
     ("an entry that stands there twice", (), "0x00C one\n0x00c two\n", "0x00C is listed twice"),
     ("a port of another width", ((O_PHY, O_PHY.replace("wire      ", "wire [1:0]")),), "", "direction or width"),

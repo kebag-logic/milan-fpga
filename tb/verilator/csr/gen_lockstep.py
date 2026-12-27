@@ -80,7 +80,9 @@ def read_differences(text: str) -> list[str]:
         if not line.strip() or line.startswith("#"):
             continue
         name, *reason = line.split(None, 1)
-        if re.fullmatch(r"0x[0-9A-Fa-f]{1,4}", name):
+        if name.startswith("0x"):
+            if not re.fullmatch(r"0x[0-9A-Fa-f]{1,4}", name):
+                refuse(f"{name} is not an address like 0x120")
             if int(name, 16) % 4:
                 refuse(f"{name} is not the address of a word")
             name = f"0x{int(name, 16):03X}"
