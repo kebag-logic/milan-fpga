@@ -27,16 +27,16 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 223 |
+| current | 224 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **259** |
+| **total** | **260** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
-| design | 33 | 32 | 1 | 0 | 0 | 0 |
+| design | 34 | 33 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 115 | 115 | 0 | 0 | 0 | 0 |
 | overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
@@ -99,7 +99,7 @@ Areas follow the directory tree.
 - [.github](#github) (1)
 - [avdecc](#avdecc) (1)
 - [docs](#docs) (10)
-- [docs/design](#docsdesign) (23)
+- [docs/design](#docsdesign) (24)
 - [docs/development](#docsdevelopment) (1)
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
@@ -177,6 +177,7 @@ Areas follow the directory tree.
 | [docs/design/MARK_II_AREA_PLAN.md](design/MARK_II_AREA_PLAN.md) | maintainer | Mark II area plan | `syn/ooc`, `sw/litex`, `hdl/milan`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/MARK_II_STREAM_ENGINES.md](design/MARK_II_STREAM_ENGINES.md) | maintainer | Mark II stream engines at 32x32 | Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS, 802.1BA | current | no recorded contradiction | area lane | design |
 | [docs/design/MEDIA_CLOCK_FOLLOWING.md](design/MEDIA_CLOCK_FOLLOWING.md) | maintainer | Media-clock following: one selected AAF or CRF source | `hdl/ieee1722/crf`, `hdl/milan`, `sw/builder`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
+| [docs/design/MEDIA_CLOCK_PATH.md](design/MEDIA_CLOCK_PATH.md) | maintainer | The media clock's path: receiver, servo, sample grid, talker | `hdl/ieee1722/crf`, `tb/verilator/crf_rx`, `tb/verilator/crf_tx`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/PRESENTATION_TIME_WRAP.md](design/PRESENTATION_TIME_WRAP.md) | maintainer | Presentation time, the 4.295 s wrap, and why a far-off clock alternates | `hdl/ieee1722/aaf`, `hdl/ieee1722/avtp`, `hdl/milan`, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/REBOOT_RESET.md](design/REBOOT_RESET.md) | maintainer | The end-station reset on an AECP REBOOT | `sw/firmware/ctrl`, `sw/litex`, `tb/verilator/ctrl_service_budget`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/SAVED_STATE_FASTCONNECT.md](design/SAVED_STATE_FASTCONNECT.md) | maintainer | Saved state and fast connect - the backing store decision | `scripts`, `sw/litex`, `syn/yosys`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | design |
@@ -565,7 +566,7 @@ That command still names its line.
 | D0-020 | [docs/reference/FR_NFR.md](reference/FR_NFR.md) | on page | 802.1Q / 802.1Qav *(already in HW)* | Same as D0-019: the classifier and CBS are not instantiated in the shipping datapath | Drop the already-in-HW marker, or say the blocks are verified but not instantiated. |
 | D0-021 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 8.6.8.1 \| strict priority (non-CBS queues) \| fabric \| implemented | `docs/reference/EGRESS_QUEUE_MAP.md` lines 3-8: `milan_datapath` does not instantiate the shaper since 0x0056; the page describes the shipping image (line 3) | Mark the row as verified RTL that is not instantiated in the shipping image. |
 | D0-022 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 8.6.8.2 \| credit-based shaper: idleSlope/sendSlope, transmitAllowed | Same as D0-021 | Mark the row as verified RTL that is not instantiated in the shipping image. |
-| D0-029 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 9.4 / 9.6 \| C-TAG TPID 0x8100; TCI = PCP·DEI·VID \| fabric \| implemented | `hdl/milan/milan_datapath.sv` lines 684-694: the classifier the row cites as evidence is not instantiated since VERSION 0x0056; the shipping C-TAG is written by `KL_aaf_packetizer` (`hdl/ieee1722/aaf/KL_aaf_packetizer.sv` line 514) and `KL_crf_tx` (`hdl/ieee1722/crf/KL_crf_tx.sv` line 514) and read by `avtp_stream_parser` (`hdl/ieee1722/avtp/avtp_stream_parser.sv` line 159), all instantiated in `milan_datapath` | Cite the instantiated framers and stream parser as the evidence instead of the uninstantiated classifier. |
+| D0-029 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 9.4 / 9.6 \| C-TAG TPID 0x8100; TCI = PCP·DEI·VID \| fabric \| implemented | `hdl/milan/milan_datapath.sv` lines 684-694: the classifier the row cites as evidence is not instantiated since VERSION 0x0056; the shipping C-TAG is written by `KL_aaf_packetizer` (`hdl/ieee1722/aaf/KL_aaf_packetizer.sv` line 514) and `KL_crf_tx` (`hdl/ieee1722/crf/KL_crf_tx.sv` `frame_bytes`) and read by `avtp_stream_parser` (`hdl/ieee1722/avtp/avtp_stream_parser.sv` line 159), all instantiated in `milan_datapath` | Cite the instantiated framers and stream parser as the evidence instead of the uninstantiated classifier. |
 | D0-030 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 6.9.3 / 6.9.4 \| PCP encoding on transmit; priority regeneration on receive \| fabric \| implemented | `hdl/milan/milan_datapath.sv` lines 684-694: receive priority regeneration is the classifier's (`CLS_PRIO_REGEN`), which `milan_datapath` does not instantiate since VERSION 0x0056; `git grep` finds no instance of `traffic_classifier` outside its own sources | Keep the transmit half (AAF and CRF TCI bytes) as implemented and mark receive priority regeneration as verified RTL that is not instantiated in the shipping image. |
 | D0-031 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 8.6.6 + Table 8-4 \| queue per traffic class \| fabric \| implemented | Same as D0-030: no per-class queue bank (`traffic_queues`) is instantiated in `milan_datapath`, and `docs/reference/EGRESS_QUEUE_MAP.md` lines 3-8 say so | Mark the row as verified RTL that is not instantiated in the shipping image. |
 | D0-032 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | granted slope drives the class-A queue's idleSlope | `hdl/milan/milan_datapath.sv` lines 8583-8589: no shaper reads the slope or the verdict; the granted slope reaches only the `LWSRP_STATUS[9]` and `LWSRP_SLOPE` (0x698) diagnostics | Say that the granted slope reaches only the two diagnostics and that no shaper consumes it in the shipping image; keep the TSpec half. |
