@@ -474,24 +474,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) rx_axis_from_mac();
   axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) rx_axis_fabric();
 
-  //! NO GENERAL-DATA TX CHAIN. The 802.1Q classifier / per-queue FIFOs /
-  //! 802.1Qav CBS shaper (traffic_controller_802_1q) and the ptp_ts_top TX/RX
-  //! record stampers left this wrapper with the retired target (#259): removing
-  //! the retired transmit path left the shaper's ONLY input structurally idle, and
-  //! every product source - the AAF talkers, the CRF talker, MAAP, the
-  //! protocol processor and the fabric gPTP plane - joins the TX trunk in the
-  //! arbiter cascade below, AFTER the point the shaper occupied, so no frame
-  //! could ever reach it. An elaborated chain on a tied-off input is silicon
-  //! spent on nothing in a packing-bound build and a CSR face advertising a
-  //! shaper the product cannot exercise. The modules stay verified stand-alone
-  //! (tb/verilator/{classifier,queues,cbs,shaper_core,datapath,
-  //! controller_rate,ptp_ts}) as the building blocks of a class-A shaping lane
-  //! for the fabric's own streams, which is a separate lane. The CSR words
-  //! that configured the chain (0x300 CLS_*, 0x400 CBS_*) are WRITE-ONLY
-  //! SCRATCH. PTP_*_LAT (0x540/0x544) are readable, inert scratch: plain RW
-  //! with no timestamp-correction consumer at VERSION 0x0002_0057.
-  //! CAP.CBS / IRQ_STATUS[0] are
-  //! structural zero - docs/reference/REGISTER_MAP.md records each.
+  //! There is no 802.1Q classifier, no queue and no CBS shaper here (#259): each source joins the transmit path in the
+  //! arbiters below. The registers that set these up, CLS_* (0x300) and CBS_* (0x400), do nothing, and neither do
+  //! PTP_INGRESS_LAT and PTP_EGRESS_LAT (0x540, 0x544).
 
   //! KL_tone_gen and KL_i2s_playback still have this parameter and do not use it
   localparam int MCLK_DIV_LOG2_C = $clog2(MILAN_CLK_FREQ_HZ / 12_500_000);
@@ -537,18 +522,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .enable_i (cfg_tone_enable), .att_i (cfg_tone_att), .smp_o (tone_smp)
   );
 
-  //! ONE-GRID rule, arithmetic half: render, capture, and the mapped tone use
-  //! this SAME 48 kHz strobe. A second floored clk/48000 divider would drift
-  //! by 160 ppm at 100 MHz, recreating the producer/consumer mismatch above.
-  //!
-  //! The divider is KL_media_nco: same Bresenham, same remainder, same
-  //! denominator, plus a signed runtime trim. With mnco_trim_w tied to 0 it is
-  //! bit-for-bit the block it replaced (tb/verilator/media_nco pins that
-  //! tick-for-tick against a transcription of the old code), which is what
-  //! keeps clock_source = INTERNAL the free-running grid every bench number on
-  //! record was measured against.
-  //! public_flat_rd: the media-grid checks in tb/verilator/milan_dp sim_nxn
-  //! count this directly. The grid's rate is the one thing no CSR can show.
+  //! The 48 kHz strobe. Both channel maps and the tone for the capture map step with it: a second divider would drift,
+  //! and samples would repeat or drop. It runs free or follows the servo (KL_media_nco). Public: a bench counts it,
+  //! since no register shows its rate.
   wire        media_tick_p /* verilator public_flat_rd */;
   //! the phase of the strobe, only for benches: a change of the trim shows here in the next clock, and in the strobe
   //! much later
@@ -595,46 +571,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [3:0]  aafcap_slot_w;
   wire [23:0] aafcap_l_w, aafcap_r_w;
 
-  // ==========================================================================
-  //  WIRE-CHANNEL ACCOUNTABILITY GUARD (roadmap item 00).
-  //
-  //  TALKER_WIRE_CHANS_P says how many channels a talker's AAF PDU carries.
-  //  The pair stream is 2-channel-granular and the packetizer partitions its
-  //  pair-slot space by a prefix sum of chans/2, so ONE talker at C channels
-  //  needs C/2 pair slots fed with samples. The selected capture front-end is
-  //  what feeds them, and it supplies exactly:
-  //
-  //    AUDIO_IF_SLOTS_P == 0  KL_aaf_capture_i2s - ONE stereo pair, and it
-  //                           hardwires `pair_slot_o = 4'd0`, so slot 0 only
-  //    AUDIO_IF_SLOTS_P == S  KL_tdm_capture - S/2 pairs on slots 0..S/2-1
-  //
-  //  This is the check the repo did not have. Every other consistency gate
-  //  here compares a declaration against ANOTHER declaration (config ->
-  //  generated svh -> CSR -> descriptor counts); this one compares the
-  //  emitted width against the RTL that has to produce it, and it is why
-  //  TALKER_WIRE_CHANS_P cannot be raised to silence the build gate without
-  //  raising the framer first (roadmap item 5 owns that).
-  //
-  //  SCOPE, MEASURED FROM THE RTL RATHER THAN ASSUMED. The rule is per
-  //  TALKER, not N_STREAMS*C/2 for the whole engine. Historically a talker
-  //  whose pair slots were never driven never advanced nsamp_r, so pend_r
-  //  never set and it emitted NO FRAME AT ALL after answering ACMP SUCCESS -
-  //  the W3 finding, and a violation of Milan 5.3.7.3's first sentence for a
-  //  bound Stream Output. CLOSED 2026-07-28 by KL_pair_zero_fill (below the
-  //  capture/playback mux): every consumed pair slot now strobes at the
-  //  media rate, silence where no source feeds it, so an armed talker always
-  //  frames. What remains a REPORTED fact - by
-  //  scripts/check_wire_accountability.py, as information rather than a
-  //  compliance failure - is physical SOURCE COVERAGE: which of those slots
-  //  carry a real capture channel (AX7101: 16 of 32; Arty TDM8+I2S: 5 of 8),
-  //  a product truth that no clause turns into a defect. Making the width
-  //  rule an elaboration error stays correct (this guard); making COVERAGE
-  //  one would refuse every shipping shape over unpatched inputs - the
-  //  2026-07-27 wrong attempt (a) again.
-  //
-  //  ONE format string ($error takes later arguments as VALUES - a "wrapped"
-  //  message prints its continuation strings as integers).
-  // ==========================================================================
+  // ---- does the front end feed as many pairs as a talker sends? ----
+  //! A talker with C channels needs C / 2 pair slots. The I2S front end feeds slot 0, a TDM one with S slots feeds 0 to
+  //! S / 2 - 1, and both together feed one more. KL_pair_zero_fill sends silence for a slot without a source;
+  //! scripts/check_wire_accountability.py reports those. One format string each: $error takes every later argument as a
+  //! value.
   //! pairs that the front end feeds
   localparam int AIF_PAIRS_C = (AUDIO_IF_SLOTS_P == 0)
                              ? 1
@@ -661,8 +602,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int AIF_WORD_BITS_C = AUDIO_IF_WORD_BITS_P; //! bclks per TDM slot
   localparam int AIF_BCLK_HZ_C   = AUDIO_IF_SLOTS_P * AIF_WORD_BITS_C *
                                    AUDIO_IF_FS_HZ_P;
-  //! guarded against 0 so the DEFAULT (I2S, SLOTS 0) elaboration never divides
-  //! by zero - it is the shape every lint run and every shipping build uses.
+  //! 1 without a TDM bus, so that nothing is divided by 0
   localparam int AIF_BCLK_HALF_C = (AIF_BCLK_HZ_C <= 0) ? 1
                                  : AUDIO_IF_CLK_HZ_P / (2 * AIF_BCLK_HZ_C);
   if (AUDIO_IF_MASTER_P != 0 && AUDIO_IF_SLOTS_P == 0)
@@ -714,14 +654,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire                    aifm_bclk_fall_w;
   wire [AIF_FPOS_W_C-1:0] aifm_frame_pos_w;
 
-  //! item-4 front-end select: the pair-stream contract is identical, so only
-  //! the physical half swaps (I2S master / TDM slave / TDM master). The two
-  //! TDM roles are SIBLING MODULES rather than one module with a role
-  //! parameter because KL_tdm_capture genuinely clocks on `posedge
-  //! tdm_bclk_i` and a master cannot: it would have to synthesise a clock net
-  //! and close timing on it. The master runs in clk_tdm_i and treats bclk as
-  //! a generated SIGNAL with a rising-edge enable (the clean-clock discipline,
-  //! KL_aaf_capture_i2s 07-18 lineage), so the proven slave path is untouched.
+  //! The front end: I2S master, TDM master, both, or TDM slave, all with the same pair outputs. The TDM slave runs on
+  //! the bus's bit clock. The master makes that clock as a signal in clk_tdm_i, so it is a module of its own.
   generate if (AUDIO_IF_SLOTS_P == 0) begin : g_aif_i2s
     KL_aaf_capture_i2s aaf_capture (
       .clk_i (axis_clk), .rst_n (axis_resetn),
@@ -733,8 +667,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .pair_l_o (aafcap_l_w), .pair_r_o (aafcap_r_w),
       .pairs_captured_o (aaf_pairs_w)
     );
-    //! no TDM bus on this build: the master pins park (the SoC leaves them
-    //! open, so this constant costs nothing after synthesis)
+    //! no TDM bus
     assign tdm_bclk_o  = 1'b0;
     assign tdm_fsync_o = 1'b0;
     assign tdm_mclk_o  = 1'b0;
@@ -865,32 +798,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! channels of a received stream, for both channel maps
   localparam int RX_WIRE_CHANS_C = 8;
 
-  //! task #65 - the rx -> talker LOOPBACK feed. KL_chan_map_capture's LOOP
-  //! bucket (SRC_LOOP = 3'd5) has existed since 2026-07-28, and the AEM
-  //! advertises 8 loopback AUDIO_CLUSTERs per talker port - but these five
-  //! inputs were never connected here, so they took their `= 0` defaults and
-  //! EVERY loopback cluster selected silence. The clusters were an
-  //! advertisement the fabric could not back.
-  //!
-  //! LOOPBACK_P is what backs it, and it is OFF by default because the lane
-  //! is NOT free. Measured OOC on the leaf at the 8x8 ship shape (yosys
-  //! synth_xilinx xc7, N_LB_STREAMS_P=8 / N_LB_CH_P=8):
-  //!
-  //!     pre-queue driven (0x0030 era)  3735 LUT / 3021 FF
-  //!     0x0036 paced-replay driven     5874 LUT / 4172 FF / 1 RAMB36
-  //!
-  //! The 0x0036 delta is the audible-defect-C fix: the per-pair elastic
-  //! queues (256 x 48 b array = the RAMB36) plus their per-pair pointer
-  //! sets, the commit skid and the pre-walk pop engine (see the module's
-  //! LOOP QUEUE banner). The 32 x 48 b hold bank itself stays flops (it
-  //! takes a full-clear reset and the bind-wipe flush). At 61,039/63,400
-  //! LUT and packing-bound the ON lane does not fit today - hence the
-  //! lever, and hence the power-on mapper skipping this unbacked pool
-  //! (endstation_builder PRIMARY_ROLE_ORDER). OFF still prunes: the feed
-  //! strobe folds to constant 0, so queues, skid and holds never toggle
-  //! and synthesis sweeps the bucket. The two are driven by ONE declared
-  //! fact (cluster_mapping.fabric.loopback_lane), so the model can never
-  //! advertise a lane this parameter did not build.
+  //! LOOPBACK_P = 1 adds a lane from the received streams back to the talkers, source 5 of the capture map. It is
+  //! large, so it is off by default. The configuration's fabric.loopback_lane sets it and also what the entity model
+  //! claims.
   localparam int LB_STREAMS_C = (LOOPBACK_P != 0) ? N_STREAMS : 1;
   localparam int LB_CH_C      = (LOOPBACK_P != 0) ? RX_WIRE_CHANS_C : 2;
 
@@ -965,11 +875,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .GAP_CYC_P (CMAP_GAP_CYC_C),
     .TDM_FRAME_PAIRS_P (CMAP_TDM_FRAME_PAIRS_C),
     .TDM_CLOSE_SLOT_P  (CMAP_TDM_CLOSE_SLOT_C),
-    //! ON: sized to exactly what the AEM declares - talker t's loopback pool
-    //! is rx stream t's wire channels, so the bucket keeps every listener
-    //! stream at the full rx wire width. Anything smaller would re-open the
-    //! same gap for the streams it dropped. OFF: the smallest legal bucket,
-    //! with the feed tied off below, so synthesis prunes the bank entirely.
+    //! the lane keeps every channel of every received stream, as the entity model declares; without it, the least that
+    //! fits
     .N_LB_STREAMS_P (LB_STREAMS_C),
     .N_LB_CH_P      (LB_CH_C)
   ) chan_map_capture (
