@@ -6173,6 +6173,7 @@ TEST_F(FaceLatency, EveryCommandThroughTheFaceKeepsTheServiceBudget)
 namespace {
 struct AppFace : Nvm {
     bool acknowledged=true;   // whether the datapath acknowledges the initial publication
+    bool proven=true;         // whether the entity model is proven; if not, the restore ends CLOSED
     mbx_model fabric{};
     Far far{};
     mbx_model_far side{&far,Far::answer,Far::commit};
@@ -6213,10 +6214,11 @@ struct AppFace : Nvm {
         EXPECT_FALSE(ctrl_app_aecp_attach_face(&bridge,&face))<<"one face";
         aecp_nvm_init(&owner,&adapter.core,runs,AECP_ENTITY_NAME_RUNS,scratch,AECP_ENTITY_MAP_MAX);
         acmp_nvm_init(&binding_owner,&application.acmp.acmp,NVM_G_BIND,&owner.port);
+        if(!proven)owner.port.model_ready=[](void*){return 0;};
         nvm_store_boot(&nvm_fmodel_port,&binding_owner.port);
         ASSERT_TRUE(ctrl_app_open(&application,&setup));
         far.ack=acknowledged;
-        ASSERT_EQ(ctrl_app_open_aecp(&bridge),acknowledged)<<"AECP opens only once the initial publication is acknowledged";
+        ASSERT_EQ(ctrl_app_open_aecp(&bridge),acknowledged&&proven)<<"AECP opens only once the initial publication is acknowledged";
     }
     void TearDown() override {mbx_host_trace(nullptr,nullptr);mbx_model_far_bind(&fabric,nullptr);Nvm::TearDown();}
     void service(unsigned count=20){for(unsigned i=0;i<count;++i)(void)ctrl_loop_service(&application.loop);}
@@ -6245,7 +6247,7 @@ TEST_F(AppFace, StoreStatusIsPublishedBeforeAecpOpensAndOnEveryChange)
     EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_BLANK_LSB,1),1u)<<"on a blank store";
     EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_FAIL_LSB,1),0u);
     EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_BACKED_LSB,1),1u);
-    EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_IMG_VALID_LSB,1),0u)<<"no slot is authoritative";
+    EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_IMG_VALID_LSB,1),1u)<<"the blank image is offered";
     EXPECT_TRUE(heads.empty())<<"no AECP frame before the publication";
     auto count=far.commits.size();
     Bytes f=target(5,0,12);put(f,4,get(desc(5).defaults+74,8),8);aem(8,f);
@@ -6329,9 +6331,10 @@ TEST_F(AppFace, StoreWordsCarryEveryTerminalAndFlag)
 {
     struct Row{nvm_terminal terminal;uint32_t done,fail,blank,closed,rb;};
     const Row rows[]={{NVM_T_NONE,0,0,0,0,0},{NVM_T_COMPLETE,1,0,0,0,0},{NVM_T_BLANK,1,0,1,0,0},
-                      {NVM_T_DEFAULTS,1,1,0,0,1},{NVM_T_CLOSED,1,1,0,1,0}};
+                      {NVM_T_DEFAULTS,1,1,0,0,1},{NVM_T_CLOSED,0,1,0,1,0}};
+    uint32_t restore=0,nvm=0;bool dirty=true;
     for(const Row &r:rows){
-        nvm_status s{};s.terminal=r.terminal;s.auth=-1;uint32_t restore=0,nvm=0;bool dirty=true;
+        nvm_status s{};s.terminal=r.terminal;
         ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
         EXPECT_EQ((restore>>MBX_F_RESTORE_DONE_LSB)&1u,r.done)<<"terminal "<<r.terminal;
         EXPECT_EQ((restore>>MBX_F_RESTORE_FAIL_LSB)&1u,r.fail)<<"terminal "<<r.terminal;
@@ -6340,17 +6343,55 @@ TEST_F(AppFace, StoreWordsCarryEveryTerminalAndFlag)
         EXPECT_EQ((restore>>MBX_F_RESTORE_RB_LSB)&1u,r.rb)<<"terminal "<<r.terminal;
         EXPECT_EQ((restore>>MBX_F_RESTORE_BUSY_LSB)&1u,0u);
         EXPECT_EQ((restore>>MBX_F_RESTORE_RS_CAUSE_LSB)&7u,0u);EXPECT_EQ((restore>>MBX_F_RESTORE_CAUSE_LSB)&3u,0u);
-        EXPECT_EQ((nvm>>MBX_F_NVM_BACKED_LSB)&1u,r.done);EXPECT_EQ(nvm&~(1u<<MBX_F_NVM_BACKED_LSB),0u);
         EXPECT_FALSE(dirty);
     }
-    nvm_status s{};s.terminal=NVM_T_COMPLETE;s.abandoned=1;s.stale=1;s.dirty=1;s.pending=1;s.auth=0;
-    s.last_verdict=NVM_VD_CRC;uint32_t restore=0,nvm=0;bool dirty=false;
-    ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
-    EXPECT_EQ(nvm,(1u<<MBX_F_NVM_BACKED_LSB)|(1u<<MBX_F_NVM_ALARM_LSB)|(1u<<MBX_F_NVM_DIRTY_LSB)|
-                  (1u<<MBX_F_NVM_STALE_LSB)|(1u<<MBX_F_NVM_PEND_LSB)|(1u<<MBX_F_NVM_IMG_VALID_LSB)|
-                  (uint32_t(NVM_VD_CRC)<<MBX_F_NVM_VERDICT_LSB));
-    EXPECT_TRUE(dirty);
-    s.dirty=0;ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);EXPECT_TRUE(dirty)<<"pending alone is not saved";
+    nvm_status bindings{};bindings.terminal=NVM_T_COMPLETE;bindings.bind_terminal=NVM_T_DEFAULTS;
+    ctrl_app_aecp_store_words(&bindings,&restore,&nvm,&dirty);
+    EXPECT_EQ(restore,(1u<<MBX_F_RESTORE_DONE_LSB)|(1u<<MBX_F_RESTORE_FAIL_LSB))<<"the binding walk's failure is reported";
+
+    // F_NVM (docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3)
+    const uint32_t backed=1u<<MBX_F_NVM_BACKED_LSB,alarm=1u<<MBX_F_NVM_ALARM_LSB,open=1u<<MBX_F_NVM_DIRTY_LSB,
+                   stale=1u<<MBX_F_NVM_STALE_LSB,pend=1u<<MBX_F_NVM_PEND_LSB,image=1u<<MBX_F_NVM_IMG_VALID_LSB;
+    for(int phase=NVM_P_OFF;phase<=NVM_P_HELD;++phase){
+        nvm_status s{};s.terminal=NVM_T_COMPLETE;s.phase=static_cast<nvm_phase>(phase);
+        ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
+        EXPECT_EQ(nvm,image|(phase!=NVM_P_OFF&&phase!=NVM_P_HELD?backed:0u))<<"phase "<<phase;
+    }
+    auto word=[&](int dirty_records,int pending,int failed,unsigned abandoned){
+        nvm_status s{};s.terminal=NVM_T_COMPLETE;s.phase=NVM_P_IDLE;
+        s.dirty=dirty_records;s.pending=pending;s.stale=failed;s.abandoned=abandoned;
+        ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
+        EXPECT_EQ(dirty,(nvm&open)!=0u);
+        return nvm;
+    };
+    EXPECT_EQ(word(1,0,0,0),image|backed|open)<<"changed, not captured";
+    EXPECT_EQ(word(0,1,0,0),image|backed|open)<<"captured, not in a verified slot";
+    EXPECT_EQ(word(0,1,1,0),image|backed|open|stale)<<"a failed save with attempts left";
+    EXPECT_EQ(word(0,1,1,1),image|alarm|open|stale)<<"abandoned";
+    EXPECT_EQ(word(0,0,0,1),image|alarm|stale)<<"a later save does not clear the alarm's loss";
+    nvm_status none{};none.terminal=NVM_T_DEFAULTS;none.cause=NVM_C_SHAPE;none.last_verdict=NVM_VD_CRC;
+    ctrl_app_aecp_store_words(&none,&restore,&nvm,&dirty);
+    EXPECT_EQ(nvm,pend|(uint32_t(NVM_VD_CRC)<<MBX_F_NVM_VERDICT_LSB))<<"no writer: no image, everything pending";
+}
+
+// A CLOSED restore holds AECP until reset, and the datapath reads why, with
+// READY 0.
+namespace {
+struct AppFaceClosed : AppFace {
+    AppFaceClosed(){proven=false;}
+};
+}
+TEST_F(AppFaceClosed, AClosedRestoreIsPublishedAndAecpStaysHeld)
+{
+    EXPECT_FALSE(adapter.core.open);
+    EXPECT_TRUE(heads.empty());
+    ASSERT_FALSE(far.commits.empty())<<"the store's status is published";
+    const auto &b=far.commits.back().second;
+    EXPECT_EQ(at(b,MBX_FACE_REG_F_CTRL,MBX_F_CTRL_READY_LSB,1),0u)<<"no READY";
+    EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_CLOSED_LSB,1),1u);
+    EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_FAIL_LSB,1),1u);
+    EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_DONE_LSB,1),0u);
+    EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_BACKED_LSB,1),0u);
 }
 
 // The initial publication not acknowledged: AECP stays closed, its interrupts

@@ -1196,6 +1196,26 @@ Firmware loss alone can heal; producer abandonment keeps revocation until reset.
 The JEDEC cause still has no reporter:
 the writer performs no identity check.
 
+**In the split build** the firmware's store is both the writer and the
+producer, so it composes the bits from its own status (#1197):
+
+- `nvm_backed` is 1 while its writer runs and no change was abandoned. A writer
+  held by a slot that could not be read at boot, or absent because the record
+  set was refused, reads 0.
+- `nvm_dirty` is 1 from the accepted change until the verified save that holds
+  it. `nvm_pend` is 1 only when the record set was refused, with
+  `nvm_img_valid` 0.
+- A failed save with attempts left reads `(1,1,1)`, the recovering row of
+  section 9.3: the next attempt follows by itself. The all-fabric build reads
+  0 on `nvm_backed` until its next heartbeat; the split has no heartbeat.
+- The third failure abandons the change and raises `nvm_alarm`, a loss level
+  until reset: `nvm_backed` 0 and `nvm_stale` 1, also after a later good save.
+  Saving goes on after it, but a REBOOT no longer waits for an open save, as
+  in the all-fabric build, so a change accepted shortly before it can be lost.
+- When the record set is refused and the entity model is unproven as well, the
+  status names the model: `nvm_pend` reads 0 and `nvm_img_valid` 1 beside
+  CLOSED.
+
 **`nvm_stale` sets** whenever `nvm_backed` falls after having been 1 at any
 point since reset. It is not set by a build that never had a writer: that is
 the `(0,\*,0)` "never backed" state, which is a different and honest thing.

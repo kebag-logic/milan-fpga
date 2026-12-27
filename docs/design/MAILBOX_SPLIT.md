@@ -1637,9 +1637,12 @@ them:
 
 - `F_RESTORE.RS_CAUSE` and `F_RESTORE.CAUSE` are written 0: the store's
   terminal codes are not the processor's cause codes.
-- `F_NVM.BACKED` is set once the store's boot walk has ended,
-  `F_NVM.IMG_VALID` while it holds an authoritative image, and `VERDICT` is
-  its last verdict.
+- `F_NVM`'s flags keep the meaning
+  [SAVED_STATE_FASTCONNECT.md](SAVED_STATE_FASTCONNECT.md#91-the-bits) gives
+  them, composed from the store's status (its section 9.2 states how), and
+  `VERDICT` is the store's last verdict.
+- A restore that ends CLOSED publishes its status with `READY` 0: `DONE` 0,
+  `FAIL` 1 and `CLOSED` 1. AECP stays held until reset.
 - A STREAM_OUTPUT streams while the SRP owner holds its licence
   (`LICENCE.ACTIVE`; Milan v1.2 5.3.7.3).
 - `AMAP_LIVE_WRITE` is counted, not acted on: the core owns the maps.
