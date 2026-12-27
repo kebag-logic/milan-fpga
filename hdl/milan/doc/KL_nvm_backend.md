@@ -59,7 +59,7 @@ A flash write takes seconds, and records can change meanwhile. So the firmware f
 
 1. **ARM.** The capture gets a number. The module gives no grant to a WRITE or an ERASE from now on; the request waits. A READ goes on.
 2. **Copy.** The firmware reads the open bits once, right after the ARM, and copies the closed records. For an open one it keeps the bytes of its last good flash copy.
-3. **ATTEST.** It succeeds if no WRITE or ERASE was granted since the ARM. One that was granted before may still be writing; its record was open at the ARM, so it is not in the copy. Waiting requests are granted again.
+3. **ATTEST.** It succeeds if no WRITE or ERASE was granted since the ARM. One that was granted before may still be writing. Its record is open as long as it writes, so no half-written record is copied. Waiting requests are granted again.
 4. **ACK**, after the copy is in flash and read back. It quotes the number of the capture. Only what was complete at the ARM counts as saved.
 
 **The hold is bounded.** After `T_HOLD_MS_P` the waiting requests are granted even without an ATTEST. Once a WRITE or an ERASE that changes the image is granted then, the capture cannot be attested any more and the firmware starts again. If none came, a late ATTEST still succeeds.
@@ -81,7 +81,7 @@ The image is in use from the first operation that is granted while no clean load
 
 **After an accepted load** the firmware marks the image valid, and reads give its bytes. A new base or length takes the mark away.
 
-**After a refused load** the firmware can set everything again and repeat, as long as the image is not in use. Without an accepted load the module refuses every ARM until the reset. Changes then stay in memory only, and a power cut loses them. The older copy in flash stays, because the firmware writes only attested captures to it. `PP_NVM_STAT` shows this state in the bits `LOAD_ACCEPTED`, `LOAD_PENDING` and `RELOAD_REFUSED`.
+**After a refused load** the firmware can set everything again and repeat, as long as the image is not in use. Once the image is in use, no load is accepted until the reset. Without an accepted load the module refuses every ARM, so changes stay in memory only and a power cut loses them. The older copy in flash stays, because the firmware writes only attested captures to it. `PP_NVM_STAT` shows this state in the bits `LOAD_ACCEPTED`, `LOAD_PENDING` and `RELOAD_REFUSED`.
 
 The rules and their reasons are in [the ownership contract](../../../docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md), section 5.3.
 
