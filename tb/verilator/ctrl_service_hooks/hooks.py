@@ -224,7 +224,7 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
                  '\tif (e->type == MBX_EV_TYPE_COUNTERS_CHANGED && !e->every) {\n',
                  '\tif (e->type == MBX_EV_TYPE_COUNTERS_CHANGED && !e->every) {\n' + SPIN),),
                'hooks-counters', 'LATE H-COUNTERS', 'answering', 'counters.first.if0'),
-         Plant((('aecp/aecp.c', '(bit == 3u && (e->awaiting_output || (e->counter_sent && !due(a->now, '
+         Plant((('aecp/aecp.c', '(bit == 3u && (e->awaiting_output || (e->counter_sent && waits(a->now, '
                  'e->counter_at)))))', '(bit == 3u && e->awaiting_output))'),),
                'hooks-counters', 'ORDER H-COUNTERS', 'answering')),
     Hook('H-MAAP', ('maap',), 'IEEE 1722-2016 B.3.4.2, B.3.6.6, Table B.8; Milan v1.2 4.3.3.1',
