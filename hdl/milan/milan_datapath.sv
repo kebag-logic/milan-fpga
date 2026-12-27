@@ -2038,6 +2038,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_acmp_rest_flags  (),
     .i_acmp_rest_ack    (acmp_rest_ack_w),
     .i_acmp_rest_status (acmp_rest_status_w),
+    //! nothing stands behind the journal words 0x7B8 to 0x7C4: a write does nothing
     .o_jnl_start        (),
     .o_jnl_wr           (),
     .o_jnl_data         (),
@@ -2045,6 +2046,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_jnl_abort        (),
     .i_jnl_stat         (jnl_stat_w),
     .i_jnl_seq          (jnl_seq_w),
+    //! the same for the patch words of the entity model, 0x7C8 to 0x7D4
     .o_aemp_wdata       (),
     .o_aemp_sel_p       (),
     .o_aemp_field_p     (),
