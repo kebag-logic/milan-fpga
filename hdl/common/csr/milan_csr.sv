@@ -15,16 +15,16 @@
  *   live word        the registers and inputs themselves: read_mux, and strm_read_mux for the 0x800 window
  *   stream context   the RAM of a stream engine, for a few words of the 0x800 window: strm_slow_rd_S
  *
- * A write is taken in the cycle in which address and data are both valid. The byte strobes are ignored, so
- * a write is always a whole word. Every access answers OKAY, also one that does nothing.
+ * A write is taken in the cycle in which address and data are valid and both ready signals are 1. Hold them until then.
+ * The byte strobes are ignored: a write is a whole word. Every access answers OKAY, also one that does nothing.
  *
  * Reset: a block RAM has none. For 514 cycles after it shadow_sweep copies the reset values (csr_default)
  * into the RAM, and no access is taken meanwhile.
  *
- * Some words have outlived the hardware behind them. They keep their address: a setting still stores and
- * reaches nothing, a status reads 0, and that 0 is no measurement. Their ports say so.
- * What milan_datapath connects decides which these are.
+ * All ports belong to aclk. A reader in another clock synchronizes the value itself, with the strobe that applies it.
  *
+ * Some words have outlived the hardware behind them. They keep their address, but a write reaches nothing and what
+ * they read is no measurement. The text of such a port says "no reader" or "no source".
  * Reasons, and how to add a register: hdl/common/csr/doc/milan_csr.md.
  */
 
@@ -48,8 +48,8 @@ module milan_csr #(
   parameter bit PPS_P = 1'b0,
   //! width of that pulse in clock cycles, not seconds; PTP_PPS_WIDTH reports it
   parameter int unsigned PPS_WIDTH_CYC_P = 125_000,
-  //! the VERSION register: the upper two bytes count redesigns, the lower two every change of the registers'
-  //! meaning. CHANGELOG.md says what each brought. The firmware version that ATDECC controllers read is made from this number.
+  //! the VERSION register: the upper two bytes count redesigns, the lower two go up with a release that changed
+  //! registers. CHANGELOG.md says what each brought. The firmware version that ATDECC controllers read is made from this number.
   parameter logic [31:0] VERSION = 32'h0002_0060,
   //! VERSION[31:16] of an image whose firmware runs the control protocols (#665). VERSION[15:0] is common to both
   parameter logic [15:0] VERSION_SPLIT_MAJOR = 16'h0003,
@@ -178,7 +178,7 @@ module milan_csr #(
   output wire                    o_aaf_bypass,          //! AAF_CTRL[1]: 1 = send without waiting for a connected listener or a reservation
   output wire [47:0]             o_aaf_dest_mac,        //! AAF stream DMAC {DMHI[15:0],DMLO}
   output wire [11:0]             o_aaf_vid,             //! AAF SR VID (AAF_CTRL[27:16])
-  output wire                    o_acmp_lobs,           //! ACMP_LOBS[0]: 1 = act as if a listener had been seen
+  output wire                    o_acmp_lobs,           //! ACMP_LOBS[0]: 1 = the status shows a listener as seen; it starts no stream
   input  wire                    i_acmp_probe_armed,    //! a probe is open (ACMP_TALKER[0]); no source
   input  wire                    i_acmp_talker_active,  //! ACMP lets talker stream 0 send (ACMP_TALKER[1])
   // the next four: bit j is talker stream j, for the window's STATE word
@@ -191,8 +191,8 @@ module milan_csr #(
   input  wire [31:0]             i_aaf_pairs,           //! AAF I2S pairs captured (RO, 0x664)
 
   // ---- SRP settings and status (0x680) ----
-  output wire                    o_lwsrp_enable,        //! LWSRP_CTRL[0]: 1 = a talker sends only with a reservation
-  output wire                    o_lwsrp_talker_en,     //! LWSRP_CTRL[1]: with [0], the same for the CRF talker
+  output wire                    o_lwsrp_enable,        //! LWSRP_CTRL[0]: 1 = AAF talker 0 needs a reservation to send. The AAF talkers above 0 always do. AAF_CTRL[1] frees them all
+  output wire                    o_lwsrp_talker_en,     //! LWSRP_CTRL[1]: with [0], the CRF talker needs one too
   output wire                    o_lwsrp_decl_bypass,   //! LWSRP_CTRL[5]; no reader
   output wire [11:0]             o_lwsrp_vid,           //! LWSRP_VID[11:0] SR VID
   output wire [47:0]             o_lwsrp_dest_mac,      //! stream DMAC {DMHI[15:0], DMLO}; no reader
@@ -200,16 +200,16 @@ module milan_csr #(
   output wire [15:0]             o_lwsrp_interval,      //! LWSRP_TSPEC[31:16] MaxIntervalFrames; no reader
   output wire [31:0]             o_lwsrp_latency,       //! LWSRP_LATENCY AccumulatedLatency (ns)
   input  wire [31:0]             i_lwsrp_dom,           //! the SRP domain in use (LWSRP_DOM, Milan 4.2.7.2.1): {7'0, adopt_valid, op_prio[7:0], 4'0, op_vid[11:0]}
-  input  wire [31:0]             i_lwsrp_status,        //! packed SRP status (RO 0x694)
+  input  wire [31:0]             i_lwsrp_status,        //! packed SRP status (RO 0x694); [31:24] and [11] have no source
   input  wire [31:0]             i_lwsrp_slope,         //! granted idleSlope bps (RO 0x698)
-  input  wire [31:0]             i_lwsrp_cnt,           //! {rx_pdus[31:16], tx_pdus[15:0]} (RO 0x69C)
+  input  wire [31:0]             i_lwsrp_cnt,           //! {rx_pdus[31:16], tx_pdus[15:0]} (RO 0x69C); no source
 
   // ---- ACMP listener and stream receiver, Stream Input 0 (0x6A4) ----
-  input  wire [31:0]             i_acmpl_state,         //! packed listener status (RO 0x6A4)
-  input  wire [31:0]             i_acmpl_talker_lo,     //! bound talker EID (RO 0x6A8)
-  input  wire [31:0]             i_acmpl_talker_hi,     //! (RO 0x6AC)
-  input  wire [31:0]             i_acmpl_cnt,           //! {probes[31:16], cmds[15:0]} (RO 0x6B0)
-  input  wire [31:0]             i_acmpl_tuid,          //! {fail_code[23:16], tuid[15:0]} (RO 0x6B4)
+  input  wire [31:0]             i_acmpl_state,         //! packed listener status (RO 0x6A4); [15:8], [5] and [2:0] have no source
+  input  wire [31:0]             i_acmpl_talker_lo,     //! bound talker EID (RO 0x6A8); no source
+  input  wire [31:0]             i_acmpl_talker_hi,     //! (RO 0x6AC); no source
+  input  wire [31:0]             i_acmpl_cnt,           //! {probes[31:16], cmds[15:0]} (RO 0x6B0); no source
+  input  wire [31:0]             i_acmpl_tuid,          //! {fail_code[23:16], tuid[15:0]} (RO 0x6B4); only the code has a source
   input  wire [31:0]             i_avtprx_stat,         //! AVTP RX monitor status (RO 0x6B8)
   input  wire [31:0]             i_avtprx_frx,          //! STREAM_INPUT FRAMES_RX (RO 0x6BC)
   input  wire [31:0]             i_avtprx_err,          //! packed error counters (RO 0x6C0)
@@ -259,7 +259,7 @@ module milan_csr #(
   // read twice and take the difference
   input  wire [31:0]             i_slip_lb,           //! RO 0x8D4, at the loopback: {lb_skip16, lb_dup16}
   input  wire [31:0]             i_slip_tdm,          //! RO 0x8D8, at the TDM input: {tdm_skip16, tdm_dup16}
-  //! RO 0x8DC: the render state of each listener stream, {rails16, 6'd0, converged, prefill, fill_events8}
+  //! RO 0x8DC, for each listener stream: {refused16, 6'd0, converged, idle, lead8}; refused16 counts for all together
   input  wire [N_LISTENERS_P*32-1:0] i_render_status,
 
   // ---- channel-map RAMs (0x900, docs/CHANNEL_MAP_64.md section 6) ----
@@ -304,7 +304,7 @@ module milan_csr #(
   output wire [7:0]              o_tcam_wr_action,    //! action/tag (TCAM_ACTION[7:0])
 
   // ---- the 0x800 window: RAMs of the stream engines, and per-stream control state ----
-  // An engine's RAM has one read port, and the engine gives it away only when it is idle itself. Therefore:
+  // An engine's RAM has one read port, and the engine gives it away only when it does not read itself. Therefore:
   //   read      rd_en stays up and rd_addr steady until rd_valid. A valid in the first 3 cycles is ignored: it can
   //             belong to the address before. rd_data keeps its value until the next valid.
   //   write     wr_p stays up, address and data steady, until wr_rdy. No AXI write is taken meanwhile.
@@ -390,8 +390,8 @@ module milan_csr #(
   // ---- protocol-processor control plane (0x920 window) ----
   output wire                    o_pp_enable,       //! PP_CTRL[0]: start the entity
   output wire                    o_pp_restore_go,   //! PP_CTRL[1]: start to restore the saved state
-  // Access to the processor's own registers. One at a time: an AXI read must not wait for the processor, so
-  // software writes the address, polls PP_STAT[0] and then reads the word.
+  // Access to the processor's own registers, one at a time. Software waits for PP_STAT[0] = 0, writes the address,
+  // waits for 0 again, looks at the error bit, PP_STAT[5], and reads the word.
   output wire                    o_pp_req,          //! single-cycle request strobe
   output wire                    o_pp_we,           //! 1 = write
   output wire [19:0]             o_pp_addr,         //! 20-bit side-port WORD address
@@ -400,12 +400,16 @@ module milan_csr #(
   input  wire                    i_pp_ack,          //! completion strobe
   input  wire                    i_pp_err,          //! access refused (with ack)
   // Restoring the saved state (docs/design/SAVED_STATE_MATERIALIZATION.md). Busy, done, fail and blank cover the
-  // processor's restore and that of the channel maps (#637).
+  // processor's restore and that of the channel maps (#637). Backed, stale, fail and done differ by placement (#1197):
+  // - Hardware backend (KL_nvm_backend.sv): backed is the writer's health. A timeout, a reported failure or an alarm
+  //   after backing sets stale, until the writer is healthy and the image clean.
+  // - Split mode (sw/firmware/ctrl/app/ctrl_app_aecp.c): backed means that the restore reached a terminal state. A blank
+  //   store alone does not set fail. Stale means that a save failed and the changes have yet to be saved.
   input  wire                    i_pp_restore_busy,   //! it runs
-  input  wire                    i_pp_restore_done,   //! it ended, also when there was nothing to restore
-  input  wire                    i_pp_restore_fail,   //! it failed, or ran without a memory
-  input  wire                    i_pp_nvm_backed,     //! there is a memory for the saved state
-  input  wire                    i_pp_nvm_blank,      //! it holds no valid record
+  input  wire                    i_pp_restore_done,   //! it ended, also when there was nothing to restore; after a closed restore, in split mode only
+  input  wire                    i_pp_restore_fail,   //! it failed; with the hardware backend also when there was no valid image to read
+  input  wire                    i_pp_nvm_backed,     //! PP_STAT[6]: a writer is there, as the placement reports it (above)
+  input  wire                    i_pp_nvm_blank,      //! no record was found
   input  wire                    i_pp_restore_closed, //! PP_STAT[16]: given up; the entity stays off until a reset
   input  wire                    i_pp_restore_rb,     //! PP_STAT[17]: rolled back to the defaults
   input  wire [2:0]              i_pp_rs_cause,       //! PP_STAT[20:18]: why the restore of the settings failed
@@ -414,7 +418,7 @@ module milan_csr #(
   // Is the state saved? Yes, when backed is 1 and dirty, stale and pend are 0
   // (docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md section 6.1).
   input  wire                    i_pp_nvm_dirty,      //! PP_STAT[8]: the image in memory holds changes that the flash does not
-  input  wire                    i_pp_nvm_stale,      //! PP_STAT[9]: a lost write has not been made good
+  input  wire                    i_pp_nvm_stale,      //! PP_STAT[9]: a loss or a failed save is not made good yet (above)
   input  wire                    i_pp_nvm_img_valid,  //! PP_STAT[10]: the firmware has checked the image
   input  wire                    i_pp_nvm_pend,       //! PP_STAT[11]: an accepted change has not reached the image; 1 after reset until the image is loaded
   input  wire [3:0]              i_pp_nvm_verdict,    //! PP_STAT[15:12]
@@ -424,9 +428,9 @@ module milan_csr #(
   output wire [5:0]              o_pp_nvm_csr_addr,   //! the backend word index
   output wire [31:0]             o_pp_nvm_csr_wdata,  //! write data
   input  wire [31:0]             i_pp_nvm_csr_rdata,  //! read data, the same cycle
-  input  wire [15:0]             i_pp_rx_frames,    //! control frames handed to the PP
+  input  wire [15:0]             i_pp_rx_frames,    //! control frames given to the processor
   input  wire [7:0]              i_pp_rx_drops,     //! control frames lost to a full FIFO, or longer than the FIFO
-  input  wire [15:0]             i_pp_tx_frames,    //! frames the PP WOULD have sent
+  input  wire [15:0]             i_pp_tx_frames,    //! control frames sent
 
   // ---- interrupt (REQ-CSR-04). IRQ_STATUS[0] has no event and stays 0 ----
   input  wire                    i_evt_link_change,   //! Event: link/speed change (sets IRQ_STATUS[1])
@@ -533,9 +537,9 @@ module milan_csr #(
   localparam [ADDR_WIDTH-1:0] A_AEMP_FIELD = 'h7CC;  //! W: [2:0] 0 format, 1 sampling rate, 2 clock source
   localparam [ADDR_WIDTH-1:0] A_AEMP_DATA  = 'h7D0;  //! W: payload word, MSW first (write-only)
   localparam [ADDR_WIDTH-1:0] A_AEMP_CTRL  = 'h7D4;  //! W1S: [0] commit, [1] abort; R live: engine status/verdict
-  //! Ethernet guard. While [0] is 1, software cannot reset the PHY or the MAC and so cannot stop the streams by
-  //! accident. Writing 32'h554E_4C4B ("UNLK") opens it; any other write closes it. The hardware's own link guard
-  //! does not ask it.
+  //! Ethernet guard. While [0] is 1, PHY_RESET takes no write, and a write of LINK_CTRL clears its bit 1, the MAC
+  //! reset. It guards nothing else, not the streams either. Writing 32'h554E_4C4B ("UNLK") opens it; any other write
+  //! closes it. The hardware's own link guard does not ask it.
   localparam [ADDR_WIDTH-1:0] A_ETH_GUARD  = 'h7D8;
   // The path trace. Reads show count and generation; the two address words are kept and read 0
   localparam [ADDR_WIDTH-1:0] A_ASP_LO  = 'h7DC;
@@ -546,8 +550,8 @@ module milan_csr #(
   localparam [ADDR_WIDTH-1:0] A_GPTP_DROPE = 'h7EC;  //! RO live {txts_lost16, ev_drop16}
   localparam [ADDR_WIDTH-1:0] A_GPTP_LAT   = 'h7F0;  //! RO live {ingress_ns16, egress_ns16}: the corrections in force (#358)
 
-  // From 0x800 on a word has no copy in the block RAM, so a register needs an arm of its own in read_mux and a term
-  // in rd_in_window. Without the term it reads 0.
+  // From 0x800 on a word has no copy in the block RAM, so a register needs an arm of its own in read_mux and, behind
+  // the stream window, a term in rd_in_window. Without the term it reads 0.
   localparam [ADDR_WIDTH-1:0] A_MCSRV_STAT = 'h8F8;  //! RO live: media-clock servo {trim16, flags, state3}
   localparam [ADDR_WIDTH-1:0] A_MCSRV_CTRL = 'h8FC;  //! RW: [0] ps_invert, [1] auto_repair
   localparam [ADDR_WIDTH-1:0] A_LTAP_CTRL = 'h870;   //! RW: [1] enable (def 1); W1S [0] clear stats. RO: {stage/active status}
@@ -566,14 +570,14 @@ module milan_csr #(
   // Channel-map RAMs (docs/CHANNEL_MAP_64.md section 6)
   localparam [ADDR_WIDTH-1:0] A_CHMAP_CTRL = 'h900;  //! RW: [0] opens the write port
   localparam [ADDR_WIDTH-1:0] A_CHMAP_SEL  = 'h904;  //! RW: [5:0] entry idx, [8] side (0=render,1=capture)
-  localparam [ADDR_WIDTH-1:0] A_CHMAP_WORD = 'h908;  //! RW: [15:0] map word; a write goes into the RAM. A read gives the last word written here, not the RAM
+  localparam [ADDR_WIDTH-1:0] A_CHMAP_WORD = 'h908;  //! RW: [15:0] map word; a write goes into the RAM, if it is not refused. A read gives the last word taken, not the RAM
   localparam [ADDR_WIDTH-1:0] A_CHMAP_STAT = 'h90C;  //! RO: [15:0] commits, [23:16] refused
   localparam [ADDR_WIDTH-1:0] A_CHMAP_SNAP = 'h910;  //! W1S [0]: read the RAM's entry that SEL names; R: status
   localparam [ADDR_WIDTH-1:0] A_CHMAP_LOOP = 'h914;  //! RO: the entry that was read, or CHMAP_LOOP_POISON_C
   // The protocol processor. PP_STAT[31:24] is a constant, so a 0 there means that the block is not built
   localparam [ADDR_WIDTH-1:0] A_PP_CTRL   = 'h920;  //! RW: [0] enable (entity_enable), [1] restore_go
   localparam [ADDR_WIDTH-1:0] A_PP_STAT   = 'h924;
-  localparam [ADDR_WIDTH-1:0] A_PP_SPADDR = 'h928;  //! RW: [19:0] word address in the processor; a write starts a read of it
+  localparam [ADDR_WIDTH-1:0] A_PP_SPADDR = 'h928;  //! RW: [19:0] word address in the processor; a write starts a read of it. Only while PP_STAT[0] is 0
   localparam [ADDR_WIDTH-1:0] A_PP_SPDATA = 'h92C;  //! RW: read = what the last read brought; write = write to that address
   localparam [ADDR_WIDTH-1:0] A_PP_DIAG   = 'h930;  //! RO: {tx_frames[15:0], drops[7:0], rx_frames[7:0]}
   // The saved-state backend. docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md section 5.1 has its words
@@ -591,10 +595,10 @@ module milan_csr #(
   localparam logic [31:0] CHMAP_LOOP_POISON_C = 32'hDEAD_DEAD;  //! "nothing was read": 0 would be a valid map entry
   // The window: STRM_SEL names one stream, and the words from 0x810 on show it. Some of stream 0's are the flat
   // registers of older firmware under a second address. A stream that does not exist reads 0 and ignores writes.
-  localparam [ADDR_WIDTH-1:0] A_STRM_SEL     = 'h800; //! RW live: [3:0] idx, [8] dir (0=listener, 1=talker), [9] SRP row of listener stream 0 (see strm_lsn0_r)
+  localparam [ADDR_WIDTH-1:0] A_STRM_SEL     = 'h800; //! RW live: [3:0] idx, [8] dir (0=listener, 1=talker); [9] SRP row of listener stream 0, reads 0 (see strm_lsn0_r)
   localparam [ADDR_WIDTH-1:0] A_STRM_SNAP    = 'h804; //! W1S [0]: latch STATE, CNT0..9 and PDUS together; R [0] busy
-  localparam [ADDR_WIDTH-1:0] A_STRMW_CTRL   = 'h810; //! [0] en, [2:1] route (listener) / [0] en (talker, idx0 = AAF_CTRL[0] alias)
-  localparam [ADDR_WIDTH-1:0] A_STRMW_SID_LO = 'h814; //! stream_id (talker RW / listener-bound RO)
+  localparam [ADDR_WIDTH-1:0] A_STRMW_CTRL   = 'h810; //! listener: [0] en, [2] route, [1] stays 0. Talker 0: [0] = AAF_CTRL[0]. Other talkers: [0] reads back but does not enable transmission
+  localparam [ADDR_WIDTH-1:0] A_STRMW_SID_LO = 'h814; //! stream_id, to write. A read gives {MAC, 0} for talker 0, whatever was written, and 0 for the others
   localparam [ADDR_WIDTH-1:0] A_STRMW_SID_HI = 'h818;
   localparam [ADDR_WIDTH-1:0] A_STRMW_DMAC_LO= 'h81C; //! stream DMAC (talker idx0 = AAF_DMLO/HI alias)
   localparam [ADDR_WIDTH-1:0] A_STRMW_DMAC_HI= 'h820;
@@ -1080,7 +1084,7 @@ module milan_csr #(
             if (s_axi_wdata[1]) ptp_adj_p  <= 1'b1;
             if (s_axi_wdata[2]) ptp_snap_p <= 1'b1; // gettime; PTP_TOD_RD latched on i_ptp_tod_valid
           end
-          // [1] loads the target, [0] stays. Both may come in one write: the comparator waits for a target, so an
+          // [1] loads the target, [0] is the enable. Both may come in one write: the comparator waits for a target, so an
           // enable that arrives first makes no pulse.
           A_PPS_CTRL: begin
             pps_ctrl <= {s_axi_wdata[31:2], 1'b0, s_axi_wdata[0]};
@@ -1459,8 +1463,8 @@ module milan_csr #(
   // ==========================================================================
   //  The protocol processor's words (0x920)
   // ==========================================================================
-  // A request that comes while one is running is ignored, so software never takes the answer of one address for
-  // that of another.
+  // A request that comes while one is running is not sent, but PP_SPADDR takes the new address all the same. So
+  // software that does not wait for PP_STAT[0] = 0 gets the answer of the address before.
   logic [31:0] pp_rd_data_w;
   logic        pp_rd_hit_w;
 
@@ -2062,7 +2066,7 @@ module milan_csr #(
                          : (srp_fresh_r ? i_srp_ctx_rd_stat[8:0] : 9'd0);
 
   // A snapshot of STATE, the counters and PDUS. Stream 0 has them in registers, so they are of one cycle. Those of
-  // another stream come from the engine's RAM one after the other, each while the engine is idle.
+  // another listener stream come from the engine's RAM one after the other; of another talker only PDUS does.
   always_ff @(posedge aclk) begin : strm_snap_S
     if (!aresetn) begin
       snap_busy_r <= 1'b0; snap_st_r <= SN_IDLE_C;
