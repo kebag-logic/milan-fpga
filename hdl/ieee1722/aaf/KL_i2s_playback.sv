@@ -4,224 +4,140 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_i2s_playback.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-07-18 (clean-clock rework; original 2026-07-17)
-  Description : Zero-CPU I2S playback of the received AAF stream on the Pmod
-                I2S2 DAC (CS4344), CLEAN-CLOCK edition.
-
-                History: the first NCO design derived MCLK from a fractional
-                accumulator - true 48 kHz average but +-1 sys-cycle edge
-                jitter (~10 ns at 12.2 MHz, alternating 4/5-cycle periods).
-                The CS4344's delta-sigma core tolerates ~ps of MCLK jitter:
-                measured analog THD+N collapsed to -4.5 dB (H3 -7.7 dBc)
-                at ANY level. Fix: the serializer now lives in a dedicated
-                MMCM audio clock domain (clk_audio_i = 24.576 MHz nominal,
-                +-ppm): MCLK/SCLK/LRCK are plain registered dividers
-                (/2 /8 /512) = jitter-free; samples cross via a gray-pointer
-                dual-clock FIFO (cdc_pair_fifo).
-
-                Rate matching: the audio domain free-runs at the MMCM's ppm
-                offset vs the talker's 48 kHz (USER rule: internal media
-                clock = free-run, slips accepted). Underrun repeats the
-                last pair, overrun drops - both counted. The NCO trim servo
-                is retired (trim_o reads 0). Stream-derived clock recovery
-                is not provided and, since #389, not advertised: no AAF
-                listener carries a CLOCK_SOURCE, and the media clock follows
-                INTERNAL or the CRF sink through KL_mmcm_drp_servo.
-                converged_o keeps its fill-window semantics on the
-                producer-side FIFO.
-
-  Company     : Kebag Logic
-  Project     : Milan AVTP
-------------------------------------------------------------------------------
-*/
-
-//! I2S DAC serializer, clean-clocked: PCM tap (wire-order S32BE interleave,
-//! re-strided from the live channel count) -> pair FIFO (clk_i) ->
-//! cdc_pair_fifo -> audio-domain Philips I2S at 64 fs from plain dividers.
+ * KL_i2s_playback: plays two channels of the received audio on an I2S DAC (Pmod I2S2, CS4344), without the CPU.
+ *
+ *   clk_i         frames of 32-bit samples -> pairs (left, right) of 24 bits -> main FIFO -> cdc_pair_fifo
+ *   clk_audio_i   cdc_pair_fifo -> serializer, 64 bits a frame, 48 kHz
+ *
+ * It only watches the audio stream and never holds it up.
+ *
+ * Clock    MCLK, SCLK and LRCK are clk_audio_i divided by 2, 8 and 512. Do not make them with a fractional
+ *          accumulator: its edges move by a period of clk_i, and the DAC turned that into strong distortion
+ *          at every level (THD+N -4.5 dB).
+ * Fill     The main FIFO starts to give pairs when it holds SETPOINT_P of them. That fill is the module's delay. After
+ *          that the fill moves with the difference of the two clocks. Only these three correct it:
+ *            empty        the FIFO fills up to the target again before it gives the next pair. When cdc_pair_fifo is
+ *                         empty too, the DAC gets the last pair again and again, one underrun for each frame.
+ *            full         a new pair is lost, an overrun
+ *            recenter_p_i the fill is set to the target at once
+ */
 
 `default_nettype none
 
 module KL_i2s_playback #(
-  parameter int MCLK_DIV_LOG2 = 2,      //! legacy param (kept for the
-                                        //! instantiation interface; the
-                                        //! clean-clock path does not use it)
-  parameter int CLK_FREQ_HZ   = 50_000_000, //! clk_i frequency (kept: the
-                                        //! per-ms servo tick derives from it)
-  parameter int FIFO_LOG2     = 9,      //! sample-pair FIFO depth (2^N)
-  parameter int SETPOINT_P    = 0       //! steady-state fill = the constant
-                                        //! input->cluster latency (task #28);
-                                        //! 0 = legacy RAM midpoint
-                                        //! in pairs (0 = FIFO midpoint)
+  parameter int MCLK_DIV_LOG2 = 2,      //! not used; keeps the interface as it was
+  parameter int CLK_FREQ_HZ   = 50_000_000, //! frequency of clk_i, Hz; gives the millisecond of converged_o
+  parameter int FIFO_LOG2     = 9,      //! the main FIFO holds 2^FIFO_LOG2 pairs
+  parameter int SETPOINT_P    = 0       //! target fill of the main FIFO, pairs, below its size; 0: half of it
 )(
-  input  wire         clk_i,            //! datapath clock (PCM tap domain)
-  input  wire         rst_n,            //! active-low sync reset (clk_i)
-  input  wire         clk_audio_i,      //! CLEAN audio clock (MMCM, 24.576 MHz
-                                        //! nominal; MCLK = /2, fs = /512)
-  input  wire         servo_en_i,       //! USER rule hook: exact recovery
-                                        //! only for the CRF sink, the one
-                                        //! bound stream the media clock
-                                        //! follows (#389). No NCO actuator
-                                        //! remains here: the actuator is
-                                        //! KL_mmcm_drp_servo, driven from
-                                        //! crf_clk_selected_r; the
-                                        //! convergence observer still runs.
+  input  wire         clk_i,            //! clock of the audio stream, the FIFO and the status
+  input  wire         rst_n,            //! synchronous reset, active low, in clk_i
+  input  wire         clk_audio_i,      //! audio clock, 24.576 MHz from an MMCM
+  input  wire         servo_en_i,       //! not used: KL_mmcm_drp_servo steers the audio clock
 
-  //! --- PCM tap (depacketizer m_axis, observed transfers) -----------------
+  // ---- the audio stream, watched: a beat counts when valid and ready are 1 ----
+  //! two samples of 32 bits, first octet in the lowest byte; the upper 24 bits of a sample are played
   input  wire [63:0]  pcm_tdata_i,
   input  wire         pcm_tvalid_i,
   input  wire         pcm_tready_i,
-  input  wire         pcm_tlast_i,
-  //! serial-MAC LPF render source (KL_pcm_lpf): filtered pairs on their
-  //! own valid; active selects them over the raw AXIS tap
+  input  wire         pcm_tlast_i,       //! end of a packet, which holds whole frames
+  // ---- pairs from the low-pass filter (KL_pcm_lpf), in the same layout ----
   input  wire [63:0]  lpf_tdata_i,
   input  wire         lpf_tvalid_i,
-  input  wire         lpf_active_i,
-  input  wire [7:0]   wire_chans_i,      //! WIRE-truth channels/frame from
-                                         //! KL_avtp_rx_monitor (last accepted
-                                         //! PDU; 0 until first accept -> 2).
-                                         //! USER 1-to-1 rule: the physical
-                                         //! 2ch render maps stream ch0/ch1,
-                                         //! extra channels are virtual
-                                         //! (skipped), mono renders L + R=0
+  input  wire         lpf_active_i,      //! 1: play these pairs, not the audio stream
+  //! channels of a frame, 1 to 8; any other value counts as 2. Channel 0 is played left and channel 1 right, the others
+  //! are skipped. With one channel the right side is 0
+  input  wire [7:0]   wire_chans_i,
 
-  //! --- I2S DAC (Pmod I2S2 line-out) --------------------------------------
+  // ---- to the DAC, in the domain of clk_audio_i ----
   output logic        i2s_mclk_o,
   output logic        i2s_sclk_o,
   output logic        i2s_lrck_o,
-  output logic        i2s_sdin_o,        //! serial data to the CS4344
+  output logic        i2s_sdin_o,        //! serial data, highest bit first, one SCLK after LRCK
 
-  //! --- observability (CSR I2SPB_STAT / I2SPB_TRIM) ------------------------
-  input  wire         clr_under_i,       //! 1-cycle (clk_i): W1C restart of the
-                                         //! underrun rail (I2SPB_STAT[31:16]
-                                         //! write; crosses to audio via
-                                         //! cdc_pulse)
-  input  wire         clr_over_i,        //! 1-cycle (clk_i): W1C restart of the
-                                         //! overrun rail (I2SPB_STAT[15:0])
-  output logic [15:0] underruns_o,       //! audio frames padded (CDC empty)
-  output logic [15:0] overruns_o,        //! sample pairs dropped (FIFO full)
-  output logic signed [15:0] trim_o,     //! retired NCO trim - always 0
-  input  wire         recenter_p_i,      //! one-cycle: snap the FIFO fill to
-                                         //! MID (a GM/PHC step made the walk
-                                         //! back into the band a minutes-
-                                         //! scale grind - task #22; the snap
-                                         //! costs one audible discontinuity
-                                         //! and pulses media_reset_p_o
-                                         //! honestly)
-  output logic [15:0] fill_o,            //! producer FIFO fill (sample pairs)
-  output logic        media_reset_p_o,   //! rail event = media-clock reset
-  output logic        converged_o,       //! fill in MID±64 sustained 100 ms
-                                         //! (exit ±128) - the EXTERNAL
-                                         //! media-lock condition (USER rule)
-  output logic [31:0] dbg_frame_o        //! DAC-serial forensics: the exact
-                                         //! 32 bits shifted out in the last
-                                         //! LEFT half-frame. NOTE the window
-                                         //! is LRCK-aligned, so CORRECT
-                                         //! Philips data (1-bit delay) reads
-                                         //! sample = (word >> 7) & 0xFFFFFF
-                                         //! (loops i2s_sdin_o
-                                         //! back digitally - shows what the
-                                         //! CS4344 receives, no scope needed)
+  // ---- status, in the domain of clk_i (registers I2SPB_STAT, I2SPB_TRIM, I2SPB_DBG) ----
+  input  wire         clr_under_i,       //! pulse: underruns_o starts again
+  input  wire         clr_over_i,        //! pulse: overruns_o starts again
+  output logic [15:0] underruns_o,       //! audio frames without a new pair; stops at 0xFFFF
+  output logic [15:0] overruns_o,        //! clocks in which a pair was lost; stops at 0xFFFF
+  output logic signed [15:0] trim_o,     //! always 0; the register stays
+  //! pulse: set the fill to the target, for a step of the PHC. It is heard once; the slow way back would take minutes
+  input  wire         recenter_p_i,
+  output logic [15:0] fill_o,            //! pairs in the main FIFO
+  output logic        media_reset_p_o,   //! pulse: overrun, underrun or recentre
+  output logic        converged_o,       //! the fill was near the target for 100 ms; 0 again when it is far off
+  //! the 32 bits that went out in the last left half, to check the serial line without a scope. The sample is
+  //! (dbg_frame_o >> 7) & 0xFFFFFF, as I2S sends it one bit late
+  output logic [31:0] dbg_frame_o
 );
 
-  assign trim_o = 16'sd0;                //! NCO retired (clean-clock rework)
+  assign trim_o = 16'sd0;
 
-  // ------------------------------------------------------------------ //
-  // PCM tap: half-beat position walker (USER 1-to-1 mapping rule).       //
-  // A frame of C channels is exactly C half-beats (4-byte S32BE groups), //
-  // so one position counter mod C serves every C in 1..8: position 0     //
-  // latches ch0, position 1 completes the {L,R} pair. Even C = the old   //
-  // beat-aligned stride; odd C>=3 straddles ch1 into the next beat via   //
-  // the latch; C==1 pushes {s,0} per half-beat (two per beat) through    //
-  // the staging queue. tlast (PDU = whole frames) re-zeros the walk.     //
-  // ------------------------------------------------------------------ //
+  // ---- pairs out of the audio stream --------------------------------------------------------------------------------
+  // A beat holds two samples. pos_r counts the samples modulo the channels, so one counter serves every width from 1 to
+  // 8 (8 is 0 in three bits, and pos_r wraps there). With an odd number of channels, a frame can start in the upper
+  // half of a beat: lhold_r keeps that sample until the next beat brings channel 1. With one channel, a beat gives two
+  // pairs.
   wire        pcm_acc_w  = pcm_tvalid_i && pcm_tready_i;
   wire [2:0]  c_eff_w    = (wire_chans_i == 8'd0 || wire_chans_i > 8'd8)
                            ? 3'd2 : 3'(wire_chans_i);
-  logic [2:0] pos_r;                     //! half-beat position in frame
-  logic [23:0] lhold_r;                  //! ch0 awaiting a straddled ch1
+  logic [2:0] pos_r;                     //! channel of the lower sample
+  logic [23:0] lhold_r;                  //! channel 0, waits for channel 1
 
   wire [23:0] s0_w = {pcm_tdata_i[7:0],  pcm_tdata_i[15:8],
-                      pcm_tdata_i[23:16]};                    // lanes 0..3
+                      pcm_tdata_i[23:16]};  // lower sample
   wire [23:0] s1_w = {pcm_tdata_i[39:32], pcm_tdata_i[47:40],
-                      pcm_tdata_i[55:48]};                    // lanes 4..7
+                      pcm_tdata_i[55:48]};  // upper sample
 
+  // channel of the lower sample, of the upper one, and of the next beat's lower one
   wire [2:0] p0_w = pos_r;
   wire [2:0] p1_w = (pos_r + 3'd1 == c_eff_w) ? 3'd0 : pos_r + 3'd1;
   wire [2:0] pn_w = (p1_w  + 3'd1 == c_eff_w) ? 3'd0 : p1_w  + 3'd1;
 
-  //! LPF path pairs (wire order): only meaningful when lpf_active_i
   wire [23:0] lpf_l_w = {lpf_tdata_i[7:0],  lpf_tdata_i[15:8],
                          lpf_tdata_i[23:16]};
   wire [23:0] lpf_r_w = {lpf_tdata_i[39:32], lpf_tdata_i[47:40],
                          lpf_tdata_i[55:48]};
 
-  //! staging queue: up to 2 pair-writes per cycle (C==1), drained 1/cycle
-  //! into the producer FIFO - unifies raw walker + LPF sources
+  //! queue of four pairs in front of the main FIFO: up to two pairs come in a clock, one goes on
   logic [47:0] stg_r [0:3];
   logic [1:0]  stg_wp_r, stg_rp_r;
   logic [2:0]  stg_cnt_r;
 
-  // ------------------------------------------------------------------ //
-  // Producer-side sample-pair FIFO (clk_i)                               //
-  // ------------------------------------------------------------------ //
+  // ---- main FIFO and its target fill --------------------------------------------------------------------------------
   logic [47:0] fifo_r [0:(1<<FIFO_LOG2)-1];
   logic [FIFO_LOG2:0] wptr_r, rptr_r;
   wire  [FIFO_LOG2:0] fill_w  = wptr_r - rptr_r;
   wire                full_w  = fill_w[FIFO_LOG2];
   wire                empty_w = (fill_w == '0);
   localparam logic [FIFO_LOG2:0] MID_C = 1 << (FIFO_LOG2 - 1);
-  //! task #28 (USER: once locked, the input->cluster latency is a CONSTANT,
-  //! identical for every clock-domain source, and the system picks each
-  //! sample AS SOON AS POSSIBLE): the steady-state FILL of this FIFO IS
-  //! that latency, so it runs at a SETPOINT - the packetization floor the
-  //! integration passes in - instead of the RAM midpoint. The 2^FIFO_LOG2
-  //! RAM keeps its full depth as TRANSIENT margin above the setpoint;
-  //! nothing in this path varies with the clock source (source selection
-  //! changes who disciplines the media clock, never the delay).
-  //! SETPOINT_P = 0 keeps the legacy midpoint (bring-up shapes).
+  //! The target is low, so the delay is short. The rest of the FIFO takes the fill's movements.
   localparam logic [FIFO_LOG2:0] SETPOINT_C =
       (SETPOINT_P == 0) ? MID_C : (FIFO_LOG2+1)'(SETPOINT_P);
-  //! convergence/reset bands scale with the setpoint (a +/-64-of-512 band
-  //! is meaningless around a 16-sample floor): +/-6 pairs = 12 samples is
-  //! the USER wander budget, and the reset rail sits at twice that -
-  //! unless the legacy midpoint runs, which keeps its proven 64/128.
+  //! converged_o: 1 needs a fill within CONV_BAND_C pairs of the target, 0 one farther off than RESET_BAND_C
   localparam logic [FIFO_LOG2:0] CONV_BAND_C =
       (SETPOINT_P == 0) ? (FIFO_LOG2+1)'(64)  : (FIFO_LOG2+1)'(12);
   localparam logic [FIFO_LOG2:0] RESET_BAND_C =
       (SETPOINT_P == 0) ? (FIFO_LOG2+1)'(128) : (FIFO_LOG2+1)'(24);
-  //! lower rails clamp at zero rather than wrapping the unsigned math (a
-  //! 16-sample setpoint minus a 24-sample reset band is not a level, it is
-  //! "the underrun rail owns everything below") - the guard is structural,
-  //! any integration value is safe
+  //! 0 when the band reaches below an empty FIFO. RESET_LO_C = 0: no lower limit, as the FIFO runs empty first
   localparam logic [FIFO_LOG2:0] CONV_LO_C =
       (SETPOINT_C > CONV_BAND_C)  ? (SETPOINT_C - CONV_BAND_C)  : '0;
   localparam logic [FIFO_LOG2:0] RESET_LO_C =
       (SETPOINT_C > RESET_BAND_C) ? (SETPOINT_C - RESET_BAND_C) : '0;
-  //! the prefill / underrun-recenter release level IS the setpoint (#390
-  //! retired the bench override that shrank it: every suite grades the
-  //! shipped constant)
   localparam logic [FIFO_LOG2:0] PREFILL_LVL_C = SETPOINT_C;
   assign fill_o = 16'(fill_w);
 
-  //! feeder: keep the small CDC FIFO topped up from the main FIFO
+  //! write side of cdc_pair_fifo
   logic        cdc_wen_r;
   logic [47:0] cdc_wdata_r;
   wire         cdc_wfull_w;
 
-  //! per-ms tick for the convergence observer
   localparam int MS_DIV_C = CLK_FREQ_HZ / 1000;
   logic [$clog2(MS_DIV_C)-1:0] ms_div_r;
-  logic [6:0]  conv_ms_r;
-  logic        was_filled_r;   //! fill has been nonzero since last reset
+  logic [6:0]  conv_ms_r;      //! milliseconds near the target
+  logic        was_filled_r;   //! a pair came since the last overrun or underrun; without one, nothing is reported
 
-  //! walker push selection (comb; hoisted per the no-block-automatics rule)
-  //  C==1: two pushes {s,0}; C>=2: p0==0 -> {s0,s1} (ch1 same beat),
-  //  p0==1 -> {lhold, s0} (straddled ch1), p1==0 -> latch s1 (frame starts
-  //  in the upper half-beat; odd C only)
+  //! the pairs of this clock, A before B
   logic        pushA_w, pushB_w;
   logic [47:0] pairA_w, pairB_w;
 
@@ -253,9 +169,7 @@ module KL_i2s_playback #(
   wire [1:0]  stg_wr_n_w  = {1'b0, wA_ok_w} + {1'b0, wB_ok_w};
   wire        stg_drop_w  = (pushA_w && !wA_ok_w) || (pushB_w && !wB_ok_w);
 
-  logic prefill_r;   //! consumption held until fill >= MID_C (underrun rail
-                     //! recenter - one bounded gap instead of a per-sample
-                     //! repeat storm; also the clean power-up behavior)
+  logic prefill_r;   //! nothing leaves the main FIFO until it holds the target: one gap, not one at every sample
 
   always_ff @(posedge clk_i) begin : producer_side
     if (!rst_n) begin
@@ -269,13 +183,12 @@ module KL_i2s_playback #(
     else begin
       media_reset_p_o <= 1'b0;
 
-      // ---- walker state -----------------------------------------------
       if (pcm_acc_w) begin
         pos_r <= pcm_tlast_i ? 3'd0 : pn_w;
         if (p1_w == 3'd0 && c_eff_w != 3'd1) lhold_r <= s1_w;
       end
 
-      // ---- staging queue writes + drain into the producer FIFO --------
+      // into the queue, and from the queue into the main FIFO
       if (wA_ok_w) stg_r[stg_wp_r] <= pairA_w;
       if (wB_ok_w) stg_r[wA_ok_w ? 2'(stg_wp_r + 2'd1) : stg_wp_r] <= pairB_w;
       stg_wp_r  <= stg_wp_r + 2'(stg_wr_n_w);
@@ -286,18 +199,15 @@ module KL_i2s_playback #(
         wptr_r   <= wptr_r + 1'b1;
       end
       if (stg_drop_w) begin
-        media_reset_p_o <= was_filled_r;   //! overrun rail = media reset
+        media_reset_p_o <= was_filled_r;
         was_filled_r    <= 1'b0;
       end
-      //! overrun rail: saturating count, W1C restart (gaps 5b - a stuck
-      //! 0xFFFF rail was blind forever). A clear coincident with a drop
-      //! restarts at that drop's count so no event is lost.
+      // a clear in the clock of a loss starts at 1, so that this loss counts
       if (clr_over_i)      overruns_o <= stg_drop_w ? 16'd1 : 16'd0;
       else if (stg_drop_w) overruns_o <= (&overruns_o) ? overruns_o
                                                        : overruns_o + 16'd1;
       if (!empty_w) was_filled_r <= 1'b1;
 
-      // ---- underrun rail: enter prefill (one gap, then recenter) ------
       if (!prefill_r && empty_w && was_filled_r) begin
         prefill_r       <= 1'b1;
         media_reset_p_o <= 1'b1;
@@ -305,7 +215,7 @@ module KL_i2s_playback #(
       end
       else if (prefill_r && fill_w >= PREFILL_LVL_C) prefill_r <= 1'b0;
 
-      // ---- feeder into the CDC FIFO (held during prefill) -------------
+      // from the main FIFO into cdc_pair_fifo
       cdc_wen_r <= 1'b0;
       if (!empty_w && !prefill_r && !cdc_wfull_w && !cdc_wen_r) begin
         cdc_wdata_r <= fifo_r[rptr_r[FIFO_LOG2-1:0]];
@@ -313,7 +223,7 @@ module KL_i2s_playback #(
         cdc_wen_r   <= 1'b1;
       end
 
-      // ---- convergence observer (per ms) ------------------------------
+      // Once a millisecond. Between the two limits neither the count nor converged_o changes.
       ms_div_r <= (ms_div_r == MS_DIV_C - 1) ? '0 : ms_div_r + 1'b1;
       if (ms_div_r == MS_DIV_C - 1) begin
         if (fill_w > CONV_LO_C &&
@@ -328,14 +238,8 @@ module KL_i2s_playback #(
         end
       end
 
-      // ---- GM/PHC-step recenter (task #22): the observer would walk
-      //      back into MID±64 at the residual ppm - 133 s at 10 ppm -
-      //      while every frame in between misses presentation. Snapping
-      //      the read pointer puts fill at MID THIS cycle; convergence
-      //      then re-confirms in its normal 100 ms. Skipped during
-      //      prefill (nothing meaningful to recenter yet). LAST in the
-      //      block ON PURPOSE: this rptr_r assignment must win over the
-      //      feeder's same-cycle increment.
+      // This must stay last: its rptr_r wins over the step of the read above. In a prefill there is nothing to correct.
+      // converged_o stays as it is.
       if (recenter_p_i && !prefill_r && was_filled_r) begin
         rptr_r          <= wptr_r - SETPOINT_C;
         media_reset_p_o <= 1'b1;
@@ -344,10 +248,8 @@ module KL_i2s_playback #(
     end
   end : producer_side
 
-  // ------------------------------------------------------------------ //
-  // Clock-domain crossing                                                //
-  // ------------------------------------------------------------------ //
-  logic [1:0] arst_n_r;                  //! audio-domain reset sync
+  // ---- from clk_i to clk_audio_i ------------------------------------------------------------------------------------
+  logic [1:0] arst_n_r;                  //! rst_n in clk_audio_i
   wire        rd_empty_w;
   wire [47:0] rd_pair_w;
   logic       rd_en_r;
@@ -365,18 +267,11 @@ module KL_i2s_playback #(
     .rempty_o(rd_empty_w)
   );
 
-  // ------------------------------------------------------------------ //
-  // Audio domain: reset sync + clean dividers + Philips I2S serializer   //
-  //   clk_audio = 24.576 MHz: MCLK = /2 (12.288), SCLK = /8 (3.072,      //
-  //   64 fs), LRCK = /512 (48.000 kHz)                                   //
-  // ------------------------------------------------------------------ //
   always_ff @(posedge clk_audio_i) begin : audio_rst_sync
     arst_n_r <= {arst_n_r[0], rst_n};
   end : audio_rst_sync
 
-  //! W1C clear of the audio-domain underrun rail: CSR strobes are clk_i
-  //! pulses, the counter lives on clk_audio_i - cdc_pulse carries it over
-  //! (spacing is CSR-write-rate, far beyond the round-trip constraint)
+  //! clr_under_i in clk_audio_i
   wire clr_under_a_w;
 
   cdc_pulse u_clr_under_cdc (
@@ -388,19 +283,20 @@ module KL_i2s_playback #(
     .dest_pulse (clr_under_a_w)
   );
 
-  logic [8:0]  adiv_r;                   //! /512 master divider
+  // ---- the clocks of the DAC and the serializer, in clk_audio_i -----------------------------------------------------
+  logic [8:0]  adiv_r;                   //! counts one audio frame
   wire         mclk_w = adiv_r[0];
   wire         sclk_w = adiv_r[2];
   wire         lrck_w = adiv_r[8];
-  //! SCLK falling edge = data change point (Philips: MSB 1 SCLK after LRCK)
+  //! SCLK falls: the data changes
   wire         sclk_fall_w = (adiv_r[2:0] == 3'b111);
-  wire         frame_start_w = (adiv_r == 9'h1FF);   //! next cycle starts LEFT
+  wire         frame_start_w = (adiv_r == 9'h1FF);   //! last clock of a frame
 
-  logic [31:0] shift_r;
-  logic [31:0] dbg_sh_r, dbg_frame_a_r;  //! DAC-serial forensics (audio domain)
-  logic [23:0] pend_right_r;
-  logic [15:0] underrun_a_r;             //! audio-domain underrun count
-  logic [5:0]  bit_r;
+  logic [31:0] shift_r;                  //! bits still to send in this half
+  logic [31:0] dbg_sh_r, dbg_frame_a_r;  //! bits sent: collecting, and the last left half
+  logic [23:0] pend_right_r;             //! right sample of the frame
+  logic [15:0] underrun_a_r;             //! underruns, in clk_audio_i
+  logic [5:0]  bit_r;                    //! bits sent in this frame
 
   always_ff @(posedge clk_audio_i) begin : audio_engine
     if (!arst_n_r[1]) begin
@@ -418,38 +314,29 @@ module KL_i2s_playback #(
       i2s_lrck_o <= lrck_w;
       rd_en_r <= 1'b0;
 
-      //! underrun rail: saturating count, W1C restart (gaps 5b); a clear
-      //! coincident with an underrun frame restarts at that frame's count
+      // a clear in the clock of an underrun starts at 1, so that this frame counts
       if (clr_under_a_w)
         underrun_a_r <= (frame_start_w && rd_empty_w) ? 16'd1 : 16'd0;
       else if (frame_start_w && rd_empty_w)
         underrun_a_r <= (&underrun_a_r) ? underrun_a_r
                                         : underrun_a_r + 16'd1;
 
-      //! pop one pair per audio frame; on empty repeat the last pair
-      //! (slip-dup; the underrun rail above counts it)
+      // One pair for a frame. rd_pair_w keeps the last pair when the FIFO is empty, so the DAC gets it again.
       if (frame_start_w) begin
         if (!rd_empty_w) begin
-          rd_en_r <= 1'b1;               //! rdata registered -> use next frame
+          rd_en_r <= 1'b1;               // this pair goes out in the next frame
         end
-        //! load the serializer from the last popped data
-        shift_r  <= {rd_pair_w[47:24], 8'h00};   //! left, 24-in-32 justified
+        shift_r  <= {rd_pair_w[47:24], 8'h00};
         pend_right_r <= rd_pair_w[23:0];
         bit_r <= 6'd0;
       end
       else if (sclk_fall_w) begin
         bit_r <= bit_r + 6'd1;
-        //! forensics: record the serial bits of the LEFT half as sent
         if (bit_r < 6'd32) dbg_sh_r <= {dbg_sh_r[30:0], i2s_sdin_o};
         if (bit_r == 6'd32) dbg_frame_a_r <= dbg_sh_r;
-        //! Philips 1-bit delay comes from the OUTPUT REGISTER pipeline: sdin
-        //! set at fall N reaches the chip's rise N, and the fall at each LRCK
-        //! boundary is consumed by frame-start/reload - so the chip's delay
-        //! slot already carries the previous half's zero tail. Bit slot 0
-        //! must therefore send the MSB itself; an explicit pad here doubles
-        //! the delay and puts the sign bit at magnitude weight 2^22 (the
-        //! silicon level-independent sign-square, 2026-07-18).
-        if (bit_r == 6'd32) begin        //! RIGHT half: MSB + reload
+        // Send the highest bit at once. I2S wants it one SCLK after LRCK, and the output registers already give that
+        // delay. One more bit in front would put the sign where the next bit belongs.
+        if (bit_r == 6'd32) begin        // the right half starts
           i2s_sdin_o <= pend_right_r[23];
           shift_r    <= {pend_right_r[22:0], 9'h000};
         end
@@ -461,8 +348,8 @@ module KL_i2s_playback #(
     end
   end : audio_engine
 
-  //! underrun count into the clk_i CSR view (quasi-static, 2-FF sync per bit
-  //! is unnecessary - the count is monotonic and read for trends only)
+  // Each bit crosses to clk_i by itself, so a read can catch a value in the middle of a change. These two are for a
+  // person who looks at the trend, not for logic.
   logic [15:0] under_meta_r, under_sync_r;
   logic [31:0] dbgf_meta_r, dbgf_sync_r;
   always_ff @(posedge clk_i) begin : under_cdc
@@ -472,7 +359,6 @@ module KL_i2s_playback #(
   assign underruns_o = under_sync_r;
   assign dbg_frame_o = dbgf_sync_r;
 
-  //! keep the interface quiet about the unused legacy hooks
   wire _unused_ok = &{1'b0, servo_en_i, MCLK_DIV_LOG2[0], pcm_tlast_i, 1'b0};
 
 endmodule
