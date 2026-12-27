@@ -66,7 +66,7 @@ module rx_mac_filter #(
     input  wire                     m_tready,
 
     // ---- the frame that passes through now, from its first beat to its last; to observe, too late to stop it ----
-    output wire [ACTION_WIDTH-1:0]  frame_action_o, //! action of the entry it matched
+    output wire [ACTION_WIDTH-1:0]  frame_action_o, //! action of the entry it matched; bits 7:1 are to steer the frame
     output wire                     frame_match_o,  //! it matched an entry
     output wire                     frame_dropped_o //! it is dropped
 );

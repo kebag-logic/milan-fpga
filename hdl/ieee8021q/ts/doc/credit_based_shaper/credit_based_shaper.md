@@ -28,7 +28,7 @@ The queue has a credit in bytes. It may start a frame while the credit is 0 or m
 | is empty | goes to 0: at once from above, with idleSlope from below |
 | is not shaped (`shaped_i = 0`) | is 0, and the queue may always start |
 
-**The wire is slower than the module.** A beat of eight octets leaves in one clock, but the wire needs longer. `wire_debt_r` counts the octets that are still to go out, with preamble, FCS, gap and padding.
+**The wire is slower than the queue.** A beat of eight octets leaves the queue in one clock, but the wire needs longer. `wire_debt_r` counts the octets that are still to go out, with preamble, FCS, gap and padding.
 
 **The slopes** come from one serial divider. A pass takes 100 clocks and puts both results into use on the same clock. A new idleSlope or link rate counts after 200 clocks at most.
 

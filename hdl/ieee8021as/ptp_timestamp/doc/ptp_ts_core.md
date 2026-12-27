@@ -1,7 +1,7 @@
 # Entity: ptp_ts_core
 
 - **File:** `hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv`
-- **Spec:** IEEE 802.1AS-2020 8.4.3 (timestamps), 11.3.3 (gPTP frames with a tag); IEEE 1588-2019 Table 36 (message types)
+- **Spec:** IEEE 802.1AS-2020 8.4.3 (timestamps); IEEE 1588-2019 Table 36 (message types)
 
 **Level:** HDL developer. You should know what a gPTP event message and an AXI stream are.
 
@@ -28,6 +28,7 @@ The frame itself is never held or changed.
 ## How to modify
 
 - **The clock.** `ts_in` must belong to `ts_dst_clk`. A PHC in another clock needs a crossing for the whole number, because a time that comes late can go to the next frame.
+- **A time taken at the pins** needs a tap at the GMII/PHY boundary. The core sees only the AXI stream, so it can only add or subtract a measured interval.
 - **The width.** The offsets fit beats of eight octets only.
 - **The queue** must stay registers. As an array it became distributed RAM, with wrong connections.
 - **A new field** needs its beat and its octets among the constants, once without a tag and once with one.

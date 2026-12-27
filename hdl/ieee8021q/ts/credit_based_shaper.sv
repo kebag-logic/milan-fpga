@@ -16,7 +16,7 @@
  *   empty             a credit above 0 is lost, one below 0 grows back to 0
  * With shaped_i = 0 the queue may always start, and its credit and its debt to the wire stay 0.
  *
- * On the wire  A frame leaves this module faster than the wire carries it. wire_debt_r holds the bytes that the wire
+ * On the wire  A frame leaves the queue faster than the wire carries it. wire_debt_r holds the bytes that the wire
  *              has still to send, with preamble, FCS, gap and padding. Without it the queue would earn credit while
  *              its own frame is still being sent, and get more than idleSlope.
  * Slopes       One serial divider computes both from the configuration, over and over, in a pass of 100 clocks. A new
