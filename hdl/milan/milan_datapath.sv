@@ -3917,18 +3917,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     //! The bindings alone, without the stop: a rise here resets the input's counters (Milan v1.2 Table 5.6), and a fall
     //! clears the loopback queues. The stop acts later, on the accepted PDU.
     .bound0_i (acmpl_bound), .sid0_i (acmpl_sid),
-    //! task #32: every entry rides its own sink's bind level, so an UNBIND
-    //! evicts the classification entry and the departed stream's frames
-    //! become foreign at the parser (the AAF slice of the ACMP view - the
-    //! CRF sink classifies in its own path).
-    //!
-    //! It is the PURE bind level and deliberately NOT the started gate: this
-    //! port feeds `bind_rise_o`/`bind_fall_o`, and Milan Table 5.6 resets the
-    //! Stream Input counters "each time the Stream Input changes its state
-    //! from not bound to bound" - a STOP_STREAMING is not that. Gating here
-    //! synthesised a fake unbind/rebind pair around every stop/start, which
-    //! wiped all ten counters and flushed the loopback queues on a sink that
-    //! never left its binding. The started gate is on ACCEPT instead, below.
+    //! every AAF input; KL_crf_rx matches the CRF input by itself
     .bound_v_i (acmpl_bound_v_w[N_STREAMS-1:0]),
     .sid_v_i   (acmpl_sid_v_w[64*N_STREAMS-1:0]),
     .wr_en_i (wing_tbl_we_r), .wr_idx_i (wing_idx_r),
@@ -4164,25 +4153,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the last one before the tick (docs/design/TIME_SYNC.md, Talker capture handoff).
   assign aaf_tbase_w = dom_live_w ? {ptp_now_w[63:32], cmap_walk_ns_w[31:0]} : ptp_now_w;
 
-  // ==========================================================================
-  //  Media-clock recovery ACTUATOR (Milan 7.3.4): the audio-MMCM servo. It
-  //  follows the reference above while a CRF or AAF source is selected
-  //  (follow_sel_r, #74 and #629) and idles at INTERNAL. It steers the SoC
-  //  audio MMCM through the UG472 fine-phase-shift port
-  //  (ppm-fine, glitch-free) + the XAPP888 DRP engine (verified divider
-  //  reprogramming, reset-sequenced). auto_repair defaults OFF for silicon
-  //  bring-up (MCSRV_CTRL 0x8FC[1] resets 0): the DRP limb read-verifies but
-  //  never writes until the bench confirms the expected ClkReg encoding (see
-  //  the module header) and sets 0x8FC[1] = 1. TB: tb/verilator/
-  //  mmcm_servo_autorepair (47/47) proves the enabled repair path.
-  // ==========================================================================
-  //! MCSERVO_P = 0 prunes the servo (see the parameter note). The tie-off is
-  //! the servo's own IDLE state, term by term: it drives drp_en/we = 0 and
-  //! ps_en = 0 while CRF is unselected, and mmcm_rst_o is asserted only
-  //! inside a REPAIR sequence that a pruned build never enters. status_o = 0
-  //! makes A_MCSRV_STAT 0x8F8 a STRUCTURAL zero - REGISTER_MAP records that
-  //! this window already has a dead-read carve-out, so a reader cannot tell
-  //! "no servo built" from "servo idle" there and must not try.
+  // ---- the servo of the audio clock ----
+  //! It follows the reference above while a stream's clock is selected, and rests otherwise. It moves the audio MMCM by
+  //! fine steps of its phase, and checks the MMCM's dividers; it rewrites them only if MCSRV_CTRL (0x8FC) [1] is set,
+  //! which is 0 after a reset. MCSERVO_P = 0 builds nothing and gives the outputs of a servo at rest, so A_MCSRV_STAT
+  //! (0x8F8) does not tell the two apart.
   //! the servo measures over 2^9 of its ticks of 1 ms; the settle recentre below counts in these windows too (#645)
   localparam int unsigned MCSRV_WIN_LOG2_C = 9;
   generate if (MCSERVO_P != 0) begin : g_mmcm_servo
@@ -4237,96 +4212,17 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign mcsrv_ph_settled_w = 1'b0;
   end endgenerate
 
-  // --------------------------------------------------------------------------
-  //  ONE GRID, AS A CHAIN (#74 - the actuator seam, rewritten).
-  //
-  //  The previous wiring here handed the NCO the MMCM servo's own command
-  //  ("one error signal, two actuators"), which kept the two actuators from
-  //  diverging in RESPONSE but could never close their NOMINAL gap: the
-  //  physical grid is clk_tdm through an integer divider (47,999.4893 Hz on
-  //  the shipping plan) and the packet grid was an exact 48,000.0000 Hz, so
-  //  a shared command moved both by the same ppm and left the -10.64 ppm
-  //  difference - one slipped sample every 1.96 s at the capture holds -
-  //  fully intact. That residual is the "independent-divider drift" issue
-  //  #74 names, and its bounded-phase-alignment branch is what lands here.
-  //
-  //  The one-grid rule now holds in its strongest form, as a CHAIN with one
-  //  master per link: CRF -> KL_mmcm_drp_servo -> the physical audio clock
-  //  and its fsync grid -> KL_media_grid_align -> the packet grid. The MMCM
-  //  consumes the CRF rate error and publishes its command on
-  //  A_MCSRV_STAT[31:16] (that slice is the MMCM's alone now - the CRF arm
-  //  in tb/verilator/milan_dp grades it non-zero under CRF stimulus); the
-  //  align loop consumes the FRAME MARKER the front-end already delivers in
-  //  this clock domain and holds the packet grid inside a fraction of a
-  //  sample of the physical one - proven closed-loop at the true 391/1591
-  //  ratio in tb/verilator/media_grid_align, both rate directions, zero
-  //  junction slips.
-  //
-  //  THE ALIGNER SEES THE CAPTURE WALK'S CROSSING (#617). The crossbar
-  //  publishes a TDM frame whole at its close, the strobe of pair
-  //  CMAP_TDM_FRAME_PAIRS_C - 1, and each media-tick walk reads the frame the
-  //  close left: one closed by the tick cycle is that walk's, one closed
-  //  after it is the next walk's, and the junction counters count that same
-  //  crossing. So:
-  //   - the marker is the frame close (on the I2S shapes the frame is one
-  //     pair, so it is still the slot-0 strobe);
-  //   - the tick is media_tick_p one cycle late, which puts the aligner's
-  //     lock-target split (a capture just before its tick is pulled early,
-  //     one on it pulled late) on the walk's crossing, so no engagement is
-  //     pulled across it;
-  //   - the keep-off is MGA_KEEPOFF_CYC_C, which holds the close clear of
-  //     the crossing at every settled lock, and through acquisition inside
-  //     an envelope of RELATIVE rate: the TDM frame against the local axis
-  //     clock, which a +/-50 ppm Milan source does not bound (the local
-  //     oscillator may run +/-100 ppm off). The proportional term sits 4
-  //     cycles of phase per ppm of rate (u = 4 x err at 1/16 ppm per LSB,
-  //     at any clock), so a raced engagement, pulled at 64 ppm toward a
-  //     target a keep-off away, keeps 256 - 4 x the rate cycles of margin:
-  //     56 at 50 ppm, none at the pull (the on-crossing limit: measured at
-  //     about 67 ppm above nominal; below nominal there is none, the dwell
-  //     on the crossing only stretching with the rate). An unpulled
-  //     engagement's transient peaks at about 3 cycles per ppm, 149 at
-  //     50 ppm, measured at 50 MHz, and reaches 256 at about 86 ppm (the
-  //     transient limit). Past either limit an engagement is carried across
-  //     the crossing and back as it acquires - one repeat and one skip, both
-  //     counted - and the settled lock still holds, measured converging to
-  //     +/-100 ppm and recorded converged to +/-150 ppm
-  //     (docs/design/TIME_SYNC.md, The guarded crossing). The 1/128 sample
-  //     default (8 cycles at 50 MHz) protected a settled lock but not
-  //     acquisition: a CRF engagement within the transient's reach slipped
-  //     frames as its phase crossed, some of them inside the lock window
-  //     (tb/verilator/capture_coherence's mutation arm keeps that
-  //     measurable, and its junction leg binds this constant's own
-  //     declaration, copied out of this file, and refuses to build unless
-  //     the instance below binds it).
-  //  Keyed on the slot-0 strobe, as it was, the keep-off guarded an instant
-  //  three TDM8 pair periods from the crossing, and a lock could park the
-  //  close on the snapshot: whole-frame repeat/skip for as long as it held,
-  //  with the counters static. tb/verilator/capture_coherence sweeps the
-  //  CRF engagement phase through that band.
-  //
-  //  The cost of the wider keep-off is at engagement only: a capture within
-  //  256 cycles of the tick (half the phases at 50 MHz, a quarter at
-  //  100 MHz) is pulled out to it, at up to 64 ppm of NCO trim, and the
-  //  #645 settle recentre below waits for that pull as it waits for any
-  //  aligner movement. The lock itself is unchanged: bounded, slip-free.
-  //
-  //  INTERNAL (#629 D4 = A2-a, owner decision 2026-10-01). The align loop is
-  //  engaged at INTERNAL too, whenever the TDM feed is live, so the CRF
-  //  output (KL_crf_tx, which stamps the domain's frame grid), the AAF
-  //  streams (the packet grid) and the TDM I/O are one clock in every mode.
-  //  This REVERSES the recorded "internal media clock = free-run, slips
-  //  accepted" rule and #74's "preserve clean INTERNAL free-running" item:
-  //  at INTERNAL the media clock is now the MMCM plan (10.64 ppm under
-  //  nominal on plan A) plus the board oscillator's own error, inside Milan
-  //  v1.2 7.4's +/-50 ppm only for an oscillator grade of +/-39 ppm or
-  //  better - assumed, unconfirmed (the owner's known risk; the design's
-  //  Limits). On a dead feed the aligner's watchdog disengages it and the
-  //  packet grid free-runs at nominal, as before. A switch between INTERNAL
-  //  and a followed source keeps it engaged. The gate is "a source is
-  //  decoded": an index outside the table, which the processor cannot store,
-  //  still disengages it.
-  // --------------------------------------------------------------------------
+  // ---- one media clock for all outputs ----
+  //! A chain with one master for each link: the CRF or AAF stream -> KL_mmcm_drp_servo -> the audio clock and its
+  //! frames -> KL_media_grid_align -> media_tick_p, which paces the AAF talkers. The aligner works with the INTERNAL
+  //! source too, so the CRF output, the AAF talkers and the audio pins share one clock whatever the source (#74, #629).
+  //! At INTERNAL that is the audio clock as its dividers make it, with the oscillator's error. When the frames stop,
+  //! the aligner lets go and the packets run at the nominal rate.
+  //!
+  //! The aligner keeps the close of a frame (frame_mark_w) apart from the tick, which reads the frame that was closed
+  //! last. If the two meet, a frame is sent twice or is lost (#617). media_tick_q_r is one cycle late because a close
+  //! in the tick's own cycle still belongs to that tick. MGA_KEEPOFF_CYC_C is the distance; docs/design/TIME_SYNC.md,
+  //! "The guarded crossing", has the reason for its size and its limits.
   wire        mga_engaged_w /* verilator public_flat_rd */;
   wire signed [15:0] mga_err_w /* verilator public_flat_rd */;
   wire        mga_sel_w = int_clk_selected_r | follow_sel_r;
@@ -4405,21 +4301,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! For the depacketizer (#948): a PDU was queued while its frame came in, and then the inputs that accepted it.
   wire        avtprx_enq_p_w, avtprx_done_p_w;
   wire [N_STREAMS-1:0] avtprx_done_mask_w;
-  //! Milan v1.2 §5.3.8.7: "A PAAD-AE having a stopped Stream Input shall
-  //! DISCARD the Stream AVTPDUs it receives." The discard belongs HERE, on
-  //! the accept pulse that feeds the depacketizer, not on the classification
-  //! entry upstream - because the clause's own wording says a stopped input
-  //! RECEIVES. Table 5.6 defines FRAMES_RX, SEQ_NUM_MISMATCH, LATE/EARLY_
-  //! TIMESTAMP and the rest on frames "received on this Stream Input", so
-  //! they go on counting while the media path gets nothing;
-  //! `KL_avtp_rx_monitor_ctx` sits upstream of this gate for exactly that
-  //! reason. Gating the classifier instead ALSO forged a not-bound->bound
-  //! edge on the next start, and Table 5.6 makes that edge the counter-reset
-  //! event - so a stop/start pair wiped every counter on a sink that never
-  //! unbound.
-  //! selected without a variable bit-select: `avtprx_accept_idx_w` is four
-  //! bits and this vector is ACMP_SINKS_C wide, so indexing it directly is a
-  //! width truncation Verilator is right to flag.
+  //! A stopped input discards a PDU here, after the monitor: it still receives and counts it (Milan v1.2 5.3.8.7, Table
+  //! 5.6). A loop picks the bit, because the index has more values than the vector has bits.
   logic avtprx_stopped_w;
   always_comb begin : accept_stop_sel
     avtprx_stopped_w = 1'b0;
