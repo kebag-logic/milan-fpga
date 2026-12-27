@@ -17,7 +17,7 @@
  * Closing pair    The pair of a frame that reaches the crossbar last. On a TDM bus it is the last pair the crossbar
  *                 keeps, which on a wide bus stands inside the frame (pair 3 of 16 on TDM32). With an I2S pair
  *                 beside the bus (KL_pair_blend) it is the I2S pair, because KL_aaf_capture_i2s delivers a pair when
- *                 its frame has ended.
+ *                 its frame has ended. Closed on a TDM pair, the frame would hold the I2S pair of the frame before.
  * Capture         From the media tick to a pair's samples: the longest wait for the tick and the walk over the slots.
  *                 The talkers build their fixed delay from them (Milan v1.2 5.3.7.6; IEEE 1722-2016 10.7, Eq. 14).
  * Out-lead        The number of frames between a read for the render side and the frame that presents it at the pins.
@@ -67,7 +67,7 @@ package KL_media_if_latency_pkg;
   //!   mark_bits   pair_end_bits() of the closing pair
   //!   bit_hz      bit clock of the bus
   //!   wr_hz       clock that writes the front end's FIFO
-  //!   wr_cyc      its clocks from the last bit of a pair to the write
+  //!   wr_cyc      its clocks from the last bit of a pair to the write: 1 for a TDM front end, 5 for the I2S one
   //!   axis_hz     datapath clock, which reads the FIFO
   function automatic longint mark_lat_ns(input longint mark_bits, input longint bit_hz,
                                          input longint wr_hz, input longint wr_cyc,
@@ -89,7 +89,7 @@ package KL_media_if_latency_pkg;
   endfunction
 
   //! Longest wait of a closed frame for its media tick, in datapath clocks: the distance of two ticks, rounded up, and
-  //! one clock for its phase
+  //! one clock for its phase. A frame waits that long when it closes on a tick that takes an older frame
   function automatic longint age_max_cyc(input longint axis_hz, input longint fs_hz);
     return (axis_hz + fs_hz - 1) / fs_hz + 64'd1;
   endfunction

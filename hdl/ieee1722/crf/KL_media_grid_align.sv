@@ -14,8 +14,8 @@
  *           would put it before the tick or after it. So the reference stays LOCK_KEEPOFF_CYC_P away from both ticks,
  *           and the loop pulls a frame that came nearer.
  * Control   Proportional and integral part once a frame, both limited to U_LIM_PPM16_P.
- * Open loop Without a decoded clock source (sel_i = 0) or without audio frames, the trim is 0 and the NCO runs at its
- *           nominal rate. The next frame closes the loop with a new reference.
+ * Open loop With sel_i = 0 or without audio frames the trim is 0, and the NCO runs at its nominal rate. The next frame
+ *           closes the loop with a new reference. The loop is closed at INTERNAL too (#629).
  *
  * The chain: a followed clock source steers the audio clock (KL_mmcm_drp_servo), its frames steer the tick here.
  * Phase budget and measurements: docs/design/TIME_SYNC.md, "The guarded crossing".
@@ -37,7 +37,7 @@ module KL_media_grid_align #(
 )(
   input  wire                 clk_i,  //! datapath clock
   input  wire                 rst_n,  //! synchronous reset, active low
-  input  wire                 sel_i,     //! 1: a clock source is decoded, follow the audio frames
+  input  wire                 sel_i,     //! 1: follow the audio frames. 0 only for a clock source outside the table
   input  wire                 frame_ev_i,//! pulse: audio frame
   input  wire                 tick_i,    //! pulse: sample tick of KL_media_nco
   //! trim for KL_media_nco in the step of U_LIM_PPM16_P; positive makes the tick faster

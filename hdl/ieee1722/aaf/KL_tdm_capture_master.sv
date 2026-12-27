@@ -14,10 +14,11 @@
  * Data     Sampled on the rising edge, the most significant bit first. DATA_DELAY_P puts the first bit of slot 0 on
  *          the rising edge that sees fsync (0) or on the next one (1).
  * Output   Pair k holds slots 2k (left) and 2k + 1 (right), 24 bits each. cdc_pair_fifo carries it to clk_i.
- * Reset    bclk stays low and fsync high. The first rising edge afterwards is the first frame's sync.
+ * Reset    bclk stays low and fsync high. The first rising edge afterwards is the first frame's sync. A receiver that
+ *          waits for the edge of fsync starts one frame later.
  *
  * The render side of the same bus (KL_tdm_render_master) must not make a frame timing of its own. It takes this one
- * from bclk_rise_o, bclk_fall_o and frame_pos_o.
+ * from bclk_rise_o, bclk_fall_o and frame_pos_o. A bench that plays a receiver must read the pins instead.
  *
  * The slave with the same output, for a bus that a codec drives, is KL_tdm_capture. docs/CHANNEL_MAP_64.md describes
  * the timing at the pins.

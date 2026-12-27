@@ -8,7 +8,8 @@
  * mr is a level. A talker toggles it to tell its listeners that the media clock restarted, and then keeps the new
  * level for at least eight of its AVTPDUs (IEEE 1722-2016 4.4.4.3 for media streams, 10.4.3 for CRF streams).
  *
- * Requests     The media clock's source changes, or restart_p_i pulses. A request goes to all streams at once.
+ * Requests     The media clock's source changes, or restart_p_i pulses: the followed stream breaks off, comes back or
+ *              toggles its own mr (mcr_restart_p_w in milan_datapath). A request goes to all streams at once.
  * Per stream   Each stream has a target level, takes it when its last level has been out for HOLD_PDU_P PDUs, and
  *              counts only its own PDUs. A CRF stream sends 500 PDUs a second and an AAF stream 8000, so they toggle
  *              at different times, and their levels may differ. That is harmless: a listener watches one stream.
@@ -42,7 +43,8 @@ module KL_media_clock_restart #(
   //! stream t is sending
   input  wire [N_TALKERS_P-1:0]  streaming_i,
 
-  //! pulse: a PDU was sent, with its stream and the mr it carried
+  //! pulse: a PDU was sent, with its stream and the mr it carried. KL_talker_diag_ctx counts MEDIA_RESET from the same
+  //! three signals
   input  wire                    frame_p_i,
   input  wire [3:0]              frame_idx_i,
   input  wire                    frame_mr_i,

@@ -2417,9 +2417,8 @@ walk, is retired with it.
   decays over some 10,000 ticks. The swing through zero spends just over
   2,048 ticks inside the settle band, so the declared report can be met at
   that crossing. The full leg reaches `[LAW]` long after it; the short
-  `--law-only` leg dwells past it, as `--crf-only` does. The settled-grid
-  trigger's comment in `milan_datapath.sv` calls the loop overdamped; this
-  overshoot is measured at the INTERNAL boot pull-in only.
+  `--law-only` leg dwells past it, as `--crf-only` does. This overshoot is
+  measured at the INTERNAL boot pull-in only.
 - **The shortened epoch history (#657).** `--epoch-only` skips `[SERIAL]`.
   It therefore takes `--crf-only`'s existing boot pull-in dwell.
   Its old 120 ms post-selection wait started during boot, and its four #386
