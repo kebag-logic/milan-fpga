@@ -20,7 +20,7 @@
 
 **The image** is a stretch of main memory with all records, one after the other, without gaps.
 The id of a record gives its kind and its number. Most kinds have a fixed size, so their place is known when the hardware is built.
-A channel map has its own size at each port. The firmware writes these sizes into two tables, one for inputs and one for outputs, and the module derives the place of everything behind them.
+A channel map has its own size at each port. The firmware writes two tables, one for inputs and one for outputs. Each entry holds the size of a map and the sum of the sizes before it.
 
 **One operation** is a READ, a WRITE or an ERASE of one record or a part of it. The initiator holds its request until the grant.
 Then the bytes go one by one, and the operation ends with one pulse, `dev_done_o` or `dev_err_o`.
@@ -58,11 +58,11 @@ An ERASE, a WRITE of a part and a failed operation close nothing. Neither does t
 A flash write takes seconds, and records can change meanwhile. So the firmware first takes a copy:
 
 1. **ARM.** The capture gets a number. The module gives no grant to a WRITE or an ERASE from now on; the request waits. A READ goes on.
-2. **Copy.** The firmware copies the closed records. For an open one it keeps the bytes of its last good flash copy.
-3. **ATTEST.** The module says whether the image stayed as it was since the ARM. Waiting requests are granted again.
+2. **Copy.** The firmware reads the open bits once, right after the ARM, and copies the closed records. For an open one it keeps the bytes of its last good flash copy.
+3. **ATTEST.** It succeeds if no WRITE or ERASE was granted since the ARM. One that was granted before may still be writing; its record was open at the ARM, so it is not in the copy. Waiting requests are granted again.
 4. **ACK**, after the copy is in flash and read back. It quotes the number of the capture. Only what was complete at the ARM counts as saved.
 
-**The hold is bounded.** After `T_HOLD_MS_P` the waiting requests are granted even without an ATTEST. The capture can then not be attested any more, and the firmware starts again.
+**The hold is bounded.** After `T_HOLD_MS_P` the waiting requests are granted even without an ATTEST. Once a WRITE or an ERASE that changes the image is granted then, the capture cannot be attested any more and the firmware starts again. If none came, a late ATTEST still succeeds.
 A request that waited for one capture does not wait for a second: the next ARM is refused until the request is granted.
 
 **A refused ACK.** With the wrong number it changes nothing but the bit that says so. With the right number, but without an ATTEST that succeeded, it ends the capture and the records stay dirty.
@@ -79,7 +79,11 @@ The module accepts the claim only if
 
 The image is in use from the first operation that is granted while no clean load is under way. New changes can be in it then, and a RELOAD would mark them all as saved.
 
-Without an accepted load the module refuses every ARM. The firmware writes only attested captures to flash, so the older copy there stays.
+**After an accepted load** the firmware marks the image valid, and reads give its bytes. A new base or length takes the mark away.
+
+**After a refused load** the firmware can set everything again and repeat, as long as the image is not in use. Without an accepted load the module refuses every ARM until the reset. Changes then stay in memory only, and a power cut loses them. The older copy in flash stays, because the firmware writes only attested captures to it. `PP_NVM_STAT` shows this state in the bits `LOAD_ACCEPTED`, `LOAD_PENDING` and `RELOAD_REFUSED`.
+
+The rules and their reasons are in [the ownership contract](../../../docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md), section 5.3.
 
 ## What the status says
 
@@ -88,12 +92,14 @@ Without an accepted load the module refuses every ARM. The firmware writes only 
 | backed | a writer is there: its last heartbeat is not older than `T_ALIVE_MS_P`, and no loss came after it |
 | dirty | a completed record is not in an acknowledged flash copy yet |
 | stale | the writer was lost once, and since then it was never back with nothing dirty |
-| pending | a producer still holds a change, or a record is open |
+| pending | a producer still holds a change, or a record is open. A changed name keeps it at 1 until the reset, because no part of the design writes names into records yet |
 
-The state is safe in flash when backed is 1 and the other three are 0.
+The state is safe in flash when backed is 1 and the other three are 0. They are bits 6, 8, 9 and 11 of `PP_STAT`.
+This holds for the module. In split mode it is not built and the firmware drives these bits, with other meanings (#1197).
 
 **A loss** clears backed. Four events count as one: no heartbeat for `T_ALIVE_MS_P`; neither an accepted ACK nor a RELEASE within `T_COMMIT_MS_P` after a START; an erase, program or verify error that the firmware reports; `alarm_i`.
 `alarm_i` stays 1 until the reset, so backed stays 0 until then.
+The module goes on serving after a loss. A completed change makes the image dirty and stays so until a later ACK; a power cut before that loses it.
 
 A commit that took too long does not end its capture: the late ACK still counts for dirty. Only a new heartbeat brings backed back.
 
@@ -102,8 +108,8 @@ A commit that took too long does not end its capture: the late ACK still counts 
 **A new kind of record.** Add its first id, its size and its place in the image, an arm in the decode, and a line in `alloc_f`. Every kind behind it moves.
 The firmware and the tools lay out the same image, so [`check_nvm_record_space.py`](../../../scripts/check_nvm_record_space.py) and section 4.2 of the backing store decision change with it.
 
-**A time bound.** All bounds are in ms of one counter. It divides the clock by `CLK_HZ_P / 1000`, rounded down, so with a clock that is not a whole number of kHz all times come out a little shorter.
-`T_WSTARVE_MS_P` has to stay well above the longest pause of a healthy initiator, which was 1 cycle in simulation (2026-12-25).
+**A time bound.** All bounds are in ms of one counter. It divides the clock by `CLK_HZ_P / 1000`, rounded down, so with a clock that is not a whole number of kHz all times come out a little shorter. The counter runs freely, so the bounds of the hold, the heartbeat and the commit can end up to 1 ms early.
+`T_WSTARVE_MS_P` has to stay well above the longest pause of a healthy initiator. That was 1 cycle, measured on 2026-12-25 in `milan_dp` (`dynmap`, `maprec8`, `maprec4`) and with the real port in `nvm_cosim`: both initiators have all bytes before they ask. Pauses of 296 cycles in `nvm_cosim` come from its bus model. A new initiator needs its own measurement.
 `T_COMMIT_MS_P` depends on the flash device: section 9.4 of the backing store decision derives it.
 
 **A status bit.** The words are read through `PP_NVM_SEL`, `PP_NVM_DATA` and `PP_NVM_STAT`. Describe the bit in `scripts/register_descriptions.json`, and write the [register reference](../../../docs/reference/REGISTER_MAP.md) again.

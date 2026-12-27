@@ -175,7 +175,13 @@ A port text adds the meaning, the unit, the timing or the clause. Where the name
 
 Every `//!` line that was changed, added, removed or moved to another line of code is printed with that code. Such a line can be the contract of a port, so the author and the reviewer read the list.
 
-The check does not know who looks for a comment. Run the commands of `docs.yml`, for a gate can find its place by one, and the module's list of planted defects, which stops when a line it looks for is gone.
+The check does not know who looks for a comment. So a change of comments also runs:
+
+- **The commands of `docs.yml`,** all of them, for a gate can find its place by a comment.
+- **`sw/builder/test_builder.py`,** the whole of it. It is one of those commands, and it is long, so it is easily left to CI. It reads the text of the RTL.
+- **The module's list of planted defects,** which stops when a line it looks for is gone.
+
+A test must not wait for the words of a comment. Let it read the code that decides, and plant a wrong value that it refuses. A planted defect quotes the code of a line, without the comment at its end.
 
 #### No new workflow label
 
@@ -229,6 +235,7 @@ For a change of comments, commit nothing else with it and run:
 
 ```sh
 python3 scripts/comment_change.py --base origin/dev-soft-core
+python3 sw/builder/test_builder.py
 ```
 
 For the counts, run each producer in both checkouts, then compare:
