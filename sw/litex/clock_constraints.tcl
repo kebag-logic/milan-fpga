@@ -99,11 +99,59 @@ proc kl_servo_reset_sync_constraints {milan_net} {
     puts "CONSTRAINTS: servo reset synchronizer from=$src to=$dst cut=$pin"
 }
 
+# The clock starter runs on the configuration oscillator and holds the system PLL in reset until the board's clock
+# toggles. That level enters the PLL's reset chain, eight flops on the board's clock, and only the first of them
+# is a crossing. Refused if any other flop is reached.
+proc kl_boot_clock_constraints {boot_net clock_pad} {
+    set boot [kl_net_clock $boot_net]
+    set clock [get_clocks -of_objects [get_ports $clock_pad]]
+    set paths [get_timing_paths -from $boot -to $clock -max_paths 10]
+    set pin [lsort -unique [get_property ENDPOINT_PIN $paths]]
+    if {[llength $pin] != 1 || [get_property REF_NAME [get_cells -of_objects [get_pins $pin]]] ne "FDCE"} {
+        error "CONSTRAINTS: expected one reset chain from $boot to $clock, got $pin"
+    }
+    set_property ASYNC_REG TRUE [get_cells -of_objects [get_pins $pin]]
+    set_false_path -from $boot -to [get_pins $pin]
+    puts "CONSTRAINTS: clock starter from=$boot to=$clock cut=$pin"
+}
+
+# One RGMII port to a KSZ9031RNX at 1000 Mb/s: a bit every 4 ns, from the PHY datasheet's RGMII timing table.
+# RECEIVE: the PHY sends each clock edge 1.2 ns after its data, give or take 0.5 ns. So a bit is valid from
+# 0.7 ns before its edge to 2.3 ns after it.
+# TRANSMIT: at the PHY the clock edge must come 1.0 to 2.6 ns after its data: 1.0 ns of setup, 1.4 ns of hold.
+proc kl_rgmii_constraints {index} {
+    set rx [get_clocks -of_objects [get_ports eth_clocks${index}_rx]]
+    set in [get_ports [list eth${index}_rx_ctl eth${index}_rx_data[*]]]
+    set out [get_ports [list eth${index}_tx_ctl eth${index}_tx_data[*]]]
+    set pin [get_ports eth_clocks${index}_tx]
+    if {[llength $rx] != 1 || [llength $in] != 5 || [llength $out] != 5 || [llength $pin] != 1} {
+        error "CONSTRAINTS: RGMII port $index is not complete"
+    }
+    set_input_delay -clock $rx -max 3.300 $in
+    set_input_delay -clock $rx -min 2.300 $in
+    set_input_delay -clock $rx -max 3.300 -clock_fall -add_delay $in
+    set_input_delay -clock $rx -min 2.300 -clock_fall -add_delay $in
+
+    set buffer [get_cells -of_objects [get_nets -of_objects $pin]]
+    set forward [get_cells -of_objects [get_nets -of_objects \
+        [get_pins -of_objects $buffer -filter {DIRECTION == IN}]] -filter {REF_NAME == ODDR}]
+    if {[llength $forward] != 1} {error "CONSTRAINTS: no clock forwarding cell on $pin"}
+    create_generated_clock -name rgmii${index}_txc -divide_by 1 -source [get_pins $forward/C] $pin
+    set txc [get_clocks rgmii${index}_txc]
+    set_output_delay -clock $txc -max 1.000 $out
+    set_output_delay -clock $txc -min -1.400 $out
+    set_output_delay -clock $txc -max 1.000 -clock_fall -add_delay $out
+    set_output_delay -clock $txc -min -1.400 -clock_fall -add_delay $out
+    puts "CONSTRAINTS: RGMII port $index receive=$rx transmit=$txc"
+}
+
 proc milan_eth_constraints {eth_ports part_nets other_nets} {
-    # One clock a port: RXC, and TX_CLK where it clocks the transmit domain too (#1032)
+    # One clock a port: RXC, and TX_CLK where it clocks the transmit domain too (#1032).
+    # An RGMII transmit clock is no port's but a PLL's, so it is named by its net.
     set eth {}
     foreach eth_port $eth_ports {
-        set clock [get_clocks -of_objects [get_ports $eth_port]]
+        set port [get_ports -quiet $eth_port]
+        set clock [expr {[llength $port] ? [get_clocks -of_objects $port] : [kl_net_clock $eth_port]}]
         if {[llength $clock] != 1} {
             error "CONSTRAINTS: expected one clock on port $eth_port, got $clock"
         }

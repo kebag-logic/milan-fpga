@@ -77,6 +77,20 @@ def add_eth_constraints(platform: Any, crg: Any, eth_rx: Any, eth_tx: Any = None
         "report_exceptions -file {build_name}_exceptions.rpt")
 
 
+def add_rgmii_constraints(platform: Any, crg: Any, port: int) -> None:
+    """The pin timing of one RGMII port, and the bounded crossings of its receive and transmit clocks."""
+    clock_pads = platform.lookup_request("eth_clocks", port)
+    add_eth_constraints(platform, crg, clock_pads.rx, crg.rgmii_tx_pll_clk)
+    platform.toolchain.pre_optimize_commands.append(f"kl_rgmii_constraints {port}")
+
+
+def add_boot_clock_constraints(platform: Any, boot_net: Any, clock_pad: Any) -> None:
+    """Cut the clock starter's `running` where it enters the reset chain of the PLL that `clock_pad` feeds."""
+    _source_hooks(platform)
+    platform.toolchain.pre_optimize_commands.add(
+        "kl_boot_clock_constraints {boot} {pad}", boot=boot_net, pad=clock_pad)
+
+
 def check_implementation_log(path: Path) -> None:
     """Refuse missing logs and emitted constraint-application diagnostics on every board."""
     pattern = re.compile(r"^(?:CRITICAL WARNING|WARNING|ERROR):\s+"

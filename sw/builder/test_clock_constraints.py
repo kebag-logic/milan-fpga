@@ -115,10 +115,15 @@ def test_generated_constraints() -> None:
 STUB = r'''
 set emitted {}
 set qs {boot_setting}
-array set net_clock {system sys datapath milan audio audio}
+array set net_clock {system sys datapath milan audio audio tx_pll eth_tx}
 array set cell_clock {to_eth eth to_sys sys to_milan milan to_audio audio}
 proc get_nets {name} {return $name}
-proc get_ports {name} {return $name}
+# a name that is a net's is no port's
+proc get_ports {args} {
+    set name [lindex $args end]
+    if {[info exists ::net_clock($name)]} {return {}}
+    return $name
+}
 proc get_pins {args} {return [lindex $args 1]}
 proc get_clocks {args} {
     if {![llength $args]} {return {eth sys milan audio}}
@@ -171,6 +176,15 @@ foreach command {{milan_eth_constraints wrong_port {system datapath} {audio}}
                  {milan_eth_constraints rx {system datapath} {wrong_audio}}} {
     require {[catch $command message]} "missing clock accepted"
     require {[string match *expected*clock* $message]} "wrong refusal"
+}
+# an RGMII transmit clock, named by the net of its PLL, is bounded like the port's clock
+set emitted {}
+milan_eth_constraints {rx tx_pll} {system datapath} {audio}
+foreach clock {sys milan} {
+    foreach {from to} [list {eth eth_tx} $clock $clock {eth eth_tx}] {
+        set bound [list set_max_delay 8.000 -datapath_only -from $from -to $to]
+        require {[lsearch -exact $emitted $bound] >= 0} "transmit net bound missing"
+    }
 }
 set cell_clock(to_sys) {sys milan}
 require {[catch {milan_eth_constraints rx {system datapath} {audio}} message]} "ambiguous clock accepted"
