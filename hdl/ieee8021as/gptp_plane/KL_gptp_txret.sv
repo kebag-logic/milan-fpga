@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
 /*
- * KL_gptp_txret: tells the gPTP engine when each of its frames left. Every frame gets exactly one answer: a time, or
- * "no time".
+ * KL_gptp_txret: tells the gPTP engine when each of its frames left. Every frame gets exactly one answer, a time or
+ * "no time", unless a reset of this module comes first.
  *
  * The ledger   KL_gptp_txticket puts an entry in for each frame, in the order of sending. KL_gptp_gmii_launch reports
  *              the frames that left the MAC, in the same order, because one FIFO path without a drop lies in between.
@@ -16,8 +16,8 @@
  *              The module is then "sealed": nothing leaves, and no report counts, until
  *                1. the output stands at the end of a frame (the fence in KL_gptp_shadow), which fixes how many frames
  *                   the MAC has,
- *                2. the link guard has completed a recovery that began after that, so those frames are destroyed; they
- *                   get "no time",
+ *                2. the link guard has completed a recovery that began with the barrier or after it, so those frames
+ *                   are destroyed; they get "no time",
  *                3. the observer has answered the new generation with an echo, so the next number is known.
  *
  * An entry leaves the ledger only with its own report or in step 2, never by its age: a late frame could still leave,
@@ -428,7 +428,7 @@ module KL_gptp_txret #(
 
   //! The frames that the MAC had at the fence are answered with "no time", in order, once it is certain that they are
   //! destroyed:
-  //!  - a recovery that began after the fence has completed (destroyed_r),
+  //!  - a recovery that began with the barrier or after it has completed (destroyed_r),
   //!  - both resets are over; the firmware may still hold one with LINK_CTRL[1],
   //!  - the number of these frames is known,
   //!  - the observer has answered this generation.
@@ -598,7 +598,7 @@ module KL_gptp_txret #(
       // ---- the recovery ----
       //! an episode that ended without completing proves nothing. This line comes first, so that the two below win.
       if (!epi_busy_i && !epi_done_i)     epi_cover_r <= 1'b0;
-      //! only an episode that begins after the barrier counts; one that ran already may have reset the MAC too early
+      //! an episode counts if it begins with the barrier or after it; an older one may have reset the MAC too early
       if (epi_start_i && demand_r)        epi_cover_r <= 1'b1;
       if (epi_done_i && epi_cover_r) begin
         destroyed_r <= 1'b1;
