@@ -374,6 +374,14 @@ The `milan_dp` budget is no exception to it: it covers the unchanged suite on th
 Some rebuild the elaborated leg once per mutant; others repeat long phases.
 Neither the campaign nor any suite check is trimmed to fit a shard.
 
+Nobody runs these on every change, so a plant can lose its text unseen when a source moves (#1202).
+[`scripts/check_plant_placement.py`](../../scripts/check_plant_placement.py) looks for that on every change, in the `docs-check` job.
+It places every plant of the campaigns it can read, builds nothing, and takes about a second.
+It finds the scripts under `tb/verilator` that plant, and refuses one that its three tables do not name.
+It also refuses a campaign that has no row below. `--list` shows what it placed and what it cannot read.
+A placed plant can still escape its check: only a run of the campaign shows that.
+To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
+
 | Explicit campaign | Command | Who runs it |
 |---|---|---|
 | #502 live-write pending, late-mark control | `make -C tb/verilator/pp_shadow pending-mutant` | Authors and reviewers changing `KL_pp_shadow.sv`, the map-edit owner in `milan_datapath.sv`, the processor name-write export, or `tb/verilator/pp_shadow/{sim_main.cpp,pending_probes.vlt,pending_mutant.py,Makefile}` |
@@ -394,6 +402,21 @@ Neither the campaign nor any suite check is trimmed to fit a shard.
 | #632/#764 media phase: one planted defect per loop term, per hold condition, per detector behaviour, per interface constant, for the window cap, the CRF offset's rounding, its carry past 32 bits and its wiring, the AAF offsets stamped and read back rounded instead of as set, the blend's frame assembly, and the listener's presentation (an interface's out-lead dropped, the queue read untimed, a frame off, the late and the early rule removed), forty, each required to fail its named check, after the clean cases pass | `make -C tb/verilator/media_phase mutants MUTANT_JOBS=4` | the change's own validation, and every reviewer of a change that touches the phase path of `KL_mmcm_drp_servo.sv`, `KL_media_domain_event.sv`, `KL_media_if_latency_pkg.sv`, `KL_crf_tx.sv`'s event grid, `KL_mtt_round.sv`, `KL_aaf_capture_i2s.sv`'s pair output, `KL_render_queue.sv`, or this harness |
 | #545 servo slew: eight defects and two positive controls | `make -C tb/verilator/mmcm_servo slew-mutants` | the change's validation and reviewers whenever `KL_mmcm_drp_servo.sv`, `sim_main.cpp`, `sim_phc_step.cpp`, `slew_mutants.py` or the suite Makefile changes |
 | #833 owned-process cleanup: every published mutant of `scripts/owned_process.py`, each against the control it must fail | `python3 scripts/test_suite_cancellation.py --mutants` | the change's own validation, and every reviewer of a change that touches `scripts/owned_process.py`, its owner controls in `scripts/test_suite_cancellation.py` or `MUTANTS` in `scripts/process_test_support.py` |
+| #665 packet mailbox, the full set of 246 defects; the default suite plants 14 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
+| #665 split placement's control path, forty-seven defects | `make -C tb/verilator/milan_dp split-mutants` | Authors and reviewers changing the split branch of `milan_datapath.sv`, `KL_mbx_cdc.sv`, its window, `KL_ctrl_split.sv`, the control lane's frame FIFO or the split leg |
+| #867 SRP transmit path of the split build, thirteen defects in the code | `make -C tb/verilator/milan_dp srptx-mutants` | Authors and reviewers changing `srp_mbx.c`, the MAAP adapter, the licence in `milan_datapath.sv`, the scenarios or `srptx_grade.py`, and an lwSRP pin |
+| #867 the grader of that path, twenty-seven changed recordings, with four controls inside their bounds and two off-grid ones | `make -C tb/verilator/milan_dp srptx-plants` | Authors and reviewers changing `srptx_grade.py`, `srptx_plants.py` or the scenarios |
+| #665 the two placements compared, twenty-one changed captures; #948 one stream to several inputs; #923 the split image's audio maps | `make -C tb/verilator/milan_dp twin-plants`; `make -C tb/verilator/milan_dp twin-fanout-plants`; `make -C tb/verilator/milan_dp twin-maps-plants` | Authors and reviewers changing `twin_compare.py`, `twin_mrp.py`, `twin_split.cpp`, `avtp_stream_parser.sv`'s match or the split image's map path |
+| #948 the stop gate of each stream input, two defects | `make -C tb/verilator/milan_dp fan-stop-plants` | Authors and reviewers changing the stop gate in `milan_datapath.sv` or the `[FAN]` legs of `sim_nxn.cpp` |
+| #726 stream counters, eleven defects at 1x1, one of them at 8x8 too, and three in the firmware's mailbox path | `make -C tb/verilator/milan_dp counters-mutants` | Authors and reviewers changing the counters of `KL_talker_diag_ctx.sv`, `KL_crf_rx.sv` or `KL_avtp_rx_monitor_ctx.sv`, their notices, or `stream_counters.hpp` |
+| #972 the link before the firmware publishes it, one defect at two shapes | `make -C tb/verilator/milan_dp linkreset-plants` | Authors and reviewers changing `mac_link_status.py` or `sim_link_reset.cpp` |
+| #1032 the speed switch, seven defects, planted in the checkout itself | `make -C tb/verilator/milan_dp speedswitch-plants` | Authors and reviewers changing `GPTP_LAT`, the applied speed in `milan_datapath.sv`, `KL_gptp_shadow.sv`'s ingress correction or `sim_link_reset.cpp` |
+| #1137 the frame gate through a reset, nine defects, planted in the checkout itself | `make -C tb/verilator/milan_dp gatereinit-plants` | Authors and reviewers changing the gate's wiring in `milan_datapath.sv`, the link guard or `sim_link_reset.cpp` |
+| #1106 rank and connections of the four transmit merges, eight defects | `python3 tb/verilator/milan_dp/trunk_rank_mutants.py` | Authors and reviewers changing a transmit merge in `milan_datapath.sv` or its checks in the `gptp` leg |
+| The servo's phase runner at its seam, twenty-eight defects | `make -C tb/verilator/mmcm_servo ps-seam-plants` | Authors and reviewers changing `KL_mmcm_drp_servo.sv` or `sim_ps_seam.cpp` |
+| #854 the tap's drop count, eight defects; #787 the REBOOT's reset, seven defects | `make -C tb/verilator/pp_shadow drops-mutant`; `make -C tb/verilator/pp_shadow reboot-mutant` | Authors and reviewers changing the tap or its count in `KL_pp_shadow.sv`, `KL_reboot_ctrl.sv`, their wiring in `milan_datapath.sv`, or sections `[DR]` and `[RB]` |
+| #584 lane width of the TDM render master, five defects | `make -C tb/verilator/tdm_render master-mutants` | Authors and reviewers changing `KL_tdm_render_master.sv` or this bench |
+| The split CPU's harnesses, forty-seven defects planted in the control firmware | `tb/verilator/ctrl_split_boot/run.py --self-test`; `tb/verilator/ctrl_reboot/run.py --self-test`; `tb/verilator/ctrl_service_budget/run.py --mutation`; `tb/verilator/ctrl_service_hooks/run.py --plant` | Authors and reviewers changing the control firmware these harnesses time or boot. They need the RV32 compiler and LiteX; each harness's README has the full command |
 
 The default sweep still runs both render legs and the leg-side defect arms,
 which need no elaboration.

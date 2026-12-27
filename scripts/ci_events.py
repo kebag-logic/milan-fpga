@@ -740,7 +740,10 @@ BUILDER_SUBMODULES = (
     "protocol-processor",
     "gptp-processor",
 )
-BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
+#: per workflow: docs-check also reads lwSRP, in the plant placement gate (#1202)
+BUILDER_COMMANDS = {
+    path: "git submodule update --init " + " ".join((*BUILDER_SUBMODULES, *more))
+    for path, more in ((DOCS, ("third_party/lwSRP",)), (ELABORATE, ()))}
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
 SCALA_CACHE_PATHS = "~/.cache/milan-sbt\n"
@@ -1058,7 +1061,7 @@ CARRIER_STEP_LISTS = {
              'python3 docs/traceability/gen_module_matrix.py --check',
          )},
         {"name": "Fetch the builder source dependencies",
-         "run": (BUILDER_COMMAND,)},
+         "run": (BUILDER_COMMANDS[DOCS],)},
         {"name": IMPORTED_GPTP_GATE_NAME,
          "run": CANONICAL_IMPORTED_GPTP_GATE_SCRIPT},
         {"name": "Code-quality measurement self-tests",
@@ -1140,6 +1143,8 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 scripts/measure_test_evidence.py --check',
              'python3 scripts/measure_test_evidence.py --selftest',
+             'python3 scripts/check_plant_placement.py',
+             'python3 scripts/check_plant_placement.py --selftest',
          )},
         {"name": "Mechanical hygiene ratchet",
          "run": (
@@ -1272,7 +1277,7 @@ CARRIER_STEP_LISTS = {
          "run": CANONICAL_ELAB_SCOPE_SCRIPT},
         {"name": "Fetch the source dependencies the elaboration reads",
          "if": BUILDER_IF,
-         "run": (BUILDER_COMMAND,)},
+         "run": (BUILDER_COMMANDS[ELABORATE],)},
         {"name": "Install the pinned sv2v release", "if": BUILDER_IF,
          "run": SV2V_INSTALL},
         {"uses": "actions/setup-python@v5", "if": BUILDER_IF,
@@ -4164,8 +4169,8 @@ def check_builder_dependencies(c: Contract, path: str, wf: YamlMap,
     for submodule in BUILDER_SUBMODULES:
         c.item(submodule in run, path,
                f"job `{jid}` builder checkout must initialize `{submodule}`")
-    c.item(tuple(normalize_script(run)) == (BUILDER_COMMAND,), path,
-           f"job `{jid}` builder checkout must be exactly `{BUILDER_COMMAND}` "
+    c.item(tuple(normalize_script(run)) == (BUILDER_COMMANDS[path],), path,
+           f"job `{jid}` builder checkout must be exactly `{BUILDER_COMMANDS[path]}` "
            f"(found {normalize_script(run)})")
     keys = (("name", "if", "run") if path == ELABORATE
             else ("name", "run"))
