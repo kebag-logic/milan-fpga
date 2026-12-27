@@ -304,7 +304,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire        i_mac_tx_xing_rst,
   output wire        o_mac_reinit,     //! reset of the MAC's side in this clock: the link guard's, or LINK_CTRL[1]
   output wire        o_eth_rst,        //! reset of the MAC's Ethernet side; the SoC takes it into those clocks. Ends before o_mac_reinit
-  output wire        o_eth_guard,      //! ETH_GUARD (0x7D8): 1 = the SoC refuses the CPU's own reset of the PHY
+  output wire        o_eth_guard,      //! ETH_GUARD (0x7D8). The SoC takes it in and does nothing with it yet (#797)
   input  wire        i_full_duplex,    //! the link is full duplex
   //! an AECP REBOOT (#787, docs/design/REBOOT_RESET.md): 1 holds the PHY in reset, from when the saved state is
   //! written and the last frame has left, until the FPGA has loaded itself again through the ICAP port below
