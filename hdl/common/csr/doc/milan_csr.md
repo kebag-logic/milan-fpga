@@ -27,7 +27,7 @@ The current version is checked against the [feature status ledger](../../../../d
 
 ## How it works
 
-**A write** is taken in the cycle in which address and data are both valid. A master may drop both right after it.
+**A write** is taken in the cycle in which address and data are valid and both ready signals are 1. The master holds address, data and both valid signals until then.
 Every write is a whole word of 32 bits, and every access answers OKAY.
 
 **A read** takes one of three ways. The address decides.
@@ -60,12 +60,13 @@ Only a value that software writes before the block it sets is started may carry 
 Some words of stream 0 are the flat registers of older firmware under a second address, such as talker 0's enable bit and address.
 
 Other words live in the RAM of the stream's engine: `KL_avtp_rx_monitor_ctx` for listeners, `KL_aaf_packetizer` for talkers.
-That RAM has one read port, which the engine gives away only when it is idle. So the window waits for it.
+That RAM has one read port, which the engine gives away only when it does not read itself. So the window waits for it.
 It also ignores an answer in the first 3 cycles, because that can still belong to the address before.
 
 A listener's binding and the SRP words of the streams above 0 have no source today and read 0.
 
-`STRM_SNAP` collects a stream's state and its counters. Of stream 0 they are all from one cycle. Of any other stream they are read one after the other.
+`STRM_SNAP` collects a stream's state and its counters. Of stream 0 they are all from one cycle.
+Of any other listener stream they are read from the RAM one after the other. Of any other talker the RAM gives only the number of frames.
 
 `stream_id` and address are staged: a `STRMW_CTRL` write uses them only if they were staged for the selected stream.
 Without that rule a stream could start with the `stream_id` of another one.
@@ -73,7 +74,8 @@ Without that rule a stream could start with the `stream_id` of another one.
 ## Words without hardware
 
 Registers are never moved or removed, because firmware and test tools use their addresses.
-When a block goes, its settings still store and reach nothing, and its status words read 0.
+When a block goes, a write to its words reaches nothing. Most of its settings still read back; the others and the status words read 0.
+There is one exception: after a commit, `0x7B4` stays busy until the next reset, because nothing answers it.
 
 | Words | What was behind them |
 |---|---|
@@ -81,10 +83,12 @@ When a block goes, its settings still store and reach nothing, and its status wo
 | `0x540`, `0x544` | the correction of timestamps; the gPTP engine has its own, which `0x7F0` shows |
 | `0x778`, `0x7DC`, `0x7E0` | software's part in clock validity and path trace |
 | `0x7A0` to `0x7D4` | the restore of bindings and settings by software |
-| `0x668`, `0x674`, `0x650`, `0x6E8`, `0x6F4`, `0x768` to `0x770` | counters and states of the control protocols |
+| `0x650`, `0x668`, `0x674`, `0x69C`, `0x6A8` to `0x6B0`, `0x6E8`, `0x6F4`, `0x768` to `0x770`, and some bits of `0x694`, `0x6A4` and `0x6B4` | counters and states of the control protocols |
 
-The protocol processor does that work now. Its words start at `0x920`.
-In the module, the text of such a port says so.
+The protocol processor does the work of the last two rows now. Its words start at `0x920`.
+In an image with `CTRL_SPLIT_P = 1` the firmware does it: there every access through `PP_SPADDR` and `PP_SPDATA` ends with an error.
+
+In the module, the text of a port says "no reader" or "no source". `milan_datapath` connects the ports.
 
 ## A value that is not a measurement
 
@@ -97,8 +101,14 @@ A 0 can mean "nothing happened" or "nobody counted". Software must be able to te
 
 ## The Ethernet guard
 
-While `ETH_GUARD` is closed, which it is after a reset, a write to `PHY_RESET` does nothing and `LINK_CTRL[1]` stays 0.
-Faulty software then cannot stop the streams by accident. The hardware's link guard is not affected.
+While `ETH_GUARD` is closed, which it is after a reset, a write to `PHY_RESET` does nothing, and a write to `LINK_CTRL` clears bit 1, the MAC reset.
+The hardware's own link guard is not affected.
+
+It does not protect against everything:
+
+- A MAC reset that was set while the guard was open lasts until the next write of `LINK_CTRL`.
+- `LINK_CTRL[3]`, a test bit, still makes the link guard reset the MAC.
+- A talker still stops when `AAF_CTRL[0]` is written to 0.
 
 The state also leaves on `o_eth_guard`, for the SoC's own reset of the PHY. The SoC does not use it yet (#797).
 
@@ -119,16 +129,18 @@ The state also leaves on `o_eth_guard`, for the SoC's own reset of the PHY. The 
 2. Add it to `register_write`: the reset value and the write.
 3. Add the same reset value to `csr_default`, unless it is 0. The generator refuses a difference.
 4. Add it to `is_plain_rw`, so that the block RAM keeps the copy.
+5. Give it an `o_...` port with its text, and connect the port in `milan_datapath`. Without that the setting reaches nothing.
 
-**A new status word:** give it an address and an arm in `read_mux`. From `0x800` on it also needs a term in `rd_in_window`. Without the term it reads 0, on every build.
+**A new status word:** give it an `i_...` port, an address and an arm in `read_mux`. From `0x870` on, behind the stream window, it also needs a term in `rd_in_window`. Without the term it reads 0.
 
 **A setting that can be refused, or that has live bits,** is a status word for the read: do not put it into `is_plain_rw`.
 
 **Then, in each case:**
 
 1. Describe it in `scripts/register_descriptions.json` and write the reference again: `python3 scripts/gen_register_reference.py --write`.
-2. Extend [the bench](../../../../tb/verilator/csr/README.md).
-3. Add a line to [CHANGELOG.md](../../../../CHANGELOG.md). `VERSION` moves with a release, not with the register.
+2. Raise the rows of `milan_csr.sv` and `milan_datapath.sv` in `scripts/hdl_size.budget`, and give the reason there. Both files and `register_write` are at their limits, so one more line is refused without it.
+3. Extend [the bench](../../../../tb/verilator/csr/README.md). Its two lockstep legs compare the block with a frozen copy, and today they refuse every new address and port (#1195).
+4. Add a line to [CHANGELOG.md](../../../../CHANGELOG.md). `VERSION` moves with a release, not with the register.
 
 ## Impact and check
 

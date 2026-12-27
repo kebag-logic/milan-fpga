@@ -2043,11 +2043,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! FRAMER admission gate below reads it.
   wire [N_STREAMS-1:0]     acmp_talker_active_aaf_w =
                                acmp_talker_active_v[N_STREAMS-1:0];
-  //! A_ACMP_LOBS + the SRP Listener-Ready level: "a listener is observed for
-  //! talker j", composed from the manual socket and the reservation. Its one
-  //! reader is i_tlk_lobs_v, which is the 0x800 snapshot window's per-stream
-  //! talker STATE bit 2 (strm_snap_S in milan_csr) - NOT the 0x6E8 forensics
-  //! word this comment used to name, which is a structural zero.
+  //! a listener is seen for talker j: set by hand (ACMP_LOBS) or known from
+  //! its reservation. milan_csr shows it in STATE[2] of the talkers above 0
+  //! (strm_snap_S); for talker 0 it shows ACMP_LOBS[0] alone.
   wire [ACMP_SRC_C-1:0] acmp_lobs_v_w;
   generate
     for (genvar gj = 0; gj < ACMP_SRC_C; gj++) begin : g_acmp_lobs
