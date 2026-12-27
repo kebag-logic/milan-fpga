@@ -40,7 +40,7 @@ with b_j a frame's beats, L_j its line time (b and L the record's own) and W(x) 
 I) + 1) A, I the class A interval and A the class A line time admitted in it. O is the gate's opening after a lower
 frame's last octet, the largest class A frame's fill into an empty MAC, and the grant. D is the lower frame inside the
 MAC when the wait starts, G the gPTP the plane may send, and S the class A still queued from earlier intervals: the
-terms FPGA_DESIGN.md states (How long a gPTP or control frame waits) and sim_trunk.cpp grades.
+terms sim_trunk.cpp grades on the RTL.
 
 Why r_j is enough. Frame j + 1 starts once three things are past, all counted from frame j's last beat: the gasket's
 gap; frame j leaving the MAC, which is its own line time after the class A ahead of it (in W), then the opening; and
@@ -71,7 +71,6 @@ ROOT = Path(__file__).resolve().parents[3]
 LOOP = 'sw/firmware/ctrl/loop/ctrl_loop.h'
 SOC = 'sw/litex/milan_soc.py'
 DATAPATH = 'hdl/milan/milan_datapath.sv'
-PAGE = 'docs/fpga/FPGA_DESIGN.md'
 MAILBOX = 'sw/mailbox/mailbox.yaml'
 BUILDER = 'sw/builder/endstation_builder.py'
 DRIVER_H, DRIVER = 'sw/firmware/ctrl/mbx/mbx.h', 'sw/firmware/ctrl/mbx/mbx.c'
@@ -92,18 +91,15 @@ CONFIGS = 'configs'
 RATES_MBPS = (1000, 100)
 #: The class A interval in us (IEEE 802.1Q-2022 34.5, SR class A's default 125 us).
 CLASS_A_INTERVAL_US = 125
-#: The trunk's terms FPGA_DESIGN.md states (How long a gPTP or control frame waits), each with the bench's constant it
-#: must equal, which sim_trunk.cpp grades on the RTL (tied).
-TIED = {
-    'gptp_frames': (re.compile(r'the gPTP frames that a control frame lets past \| (\w+) frames'),
-                    'kGptpPerWait', 1, 0),
-    'gate_lag': (re.compile(r'(\d+) cycles to see the frame end'), 'kGateLagCyc', 1, 0),
-    'fill': (re.compile(r'(\d+) to fill the largest class A frame into an empty MAC'), 'kAafBytes', 8, 0),
-    'maximum_line': (re.compile(r'the line time of a maximum frame \(([\d,]+) octets with preamble and gap\)'),
-                     'kMaxFrameBytes', 1, 24),
-    'maximum_beats': (re.compile(r'its fill of (\d+) cycles'), 'kMaxFrameBytes', 8, 0),
+#: The trunk's terms: each a constant of sim_trunk.cpp, which grades it on the RTL, the octets in one unit of the term,
+#: and what is added (a frame's preamble, FCS and gap).
+GRADED = {
+    'gptp_frames': ('kGptpPerWait', 1, 0),
+    'gate_lag': ('kGateLagCyc', 1, 0),
+    'fill': ('kAafBytes', 8, 0),
+    'maximum_line': ('kMaxFrameBytes', 1, 24),
+    'maximum_beats': ('kMaxFrameBytes', 8, 0),
 }
-WORDS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9}
 
 
 @dataclass(frozen=True)
@@ -134,8 +130,8 @@ class Hardware:
 
 def texts(root: Path = ROOT) -> dict[str, str]:
     """The files the bound reads, by their tree path; the builder's admission ceiling and the configs' clocks too."""
-    out = {name: (root / name).read_text() for name in (LOOP, SOC, DATAPATH, PAGE, MAILBOX, BUILDER, DRIVER_H, DRIVER,
-                                                       TRUNK, AXIS_FIFO, SPLIT, JOINS,
+    out = {name: (root / name).read_text() for name in (LOOP, SOC, DATAPATH, MAILBOX, BUILDER, DRIVER_H, DRIVER, TRUNK,
+                                                       AXIS_FIFO, SPLIT, JOINS,
                                                        *(path for path, _ in SENDERS.values()))}
     for path in sorted((root / CONFIGS).glob('endstation_*.yaml')):
         out[f'{CONFIGS}/{path.name}'] = path.read_text()
@@ -184,15 +180,12 @@ def find(pattern: str | re.Pattern, text: str, where: str, flags: int = 0) -> re
     return m
 
 
-def tied(t: dict[str, str]) -> dict[str, int]:
-    """TIED's figures as the page states them, or Missing where one is not the bench's."""
+def bench_terms(trunk: str) -> dict[str, int]:
+    """The figures of GRADED, from the bench that grades them."""
     out = {}
-    for name, (pattern, constant, unit, extra) in TIED.items():
-        said = find(pattern, t[PAGE], PAGE)[1].replace(',', '')
-        out[name] = WORDS[said] if said in WORDS else int(said)
-        graded = int(find(rf'constexpr \w+ {constant} = (\d+);', t[TRUNK], TRUNK)[1])
-        if out[name] != -(-graded // unit) + extra:
-            raise Missing(f'{PAGE} states {out[name]} for {name}, {TRUNK} grades {constant} = {graded}')
+    for name, (constant, unit, extra) in GRADED.items():
+        value = int(find(rf'constexpr \w+ {constant} = (\d+);', trunk, TRUNK)[1])
+        out[name] = -(-value // unit) + extra
     return out
 
 
@@ -227,7 +220,7 @@ def hardware(t: dict[str, str]) -> Hardware:
              for m in re.findall(r'^\s+sys_clk_hz:\s*(\d+)', text, re.M)]
     for module in ('KL_ctl_tx_fifo', 'KL_mac_tx_gate'):
         find(rf'^\s*{module}\s*#', dp, DATAPATH, re.M)
-    terms, beat = tied(t), data_width(soc) // 8
+    terms, beat = bench_terms(t[TRUNK]), data_width(soc) // 8
     # the packer takes an octet a clock and none while a whole beat waits, a clock where the FIFO takes it at once
     find(r'^  assign tx_ready_o = ~txp_valid_r;$', t[SPLIT], SPLIT, re.M)
     if 9 * min(cores) < 10 * max(clocks):

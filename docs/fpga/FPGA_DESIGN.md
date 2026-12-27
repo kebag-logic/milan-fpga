@@ -286,8 +286,9 @@ A frame waits at most W, the smallest solution of
 | G | the gPTP frames that a control frame lets past | six frames of at most 90 octets, each with its line time, fill and opening |
 | S | the class A still queued from earlier intervals when the wait starts | C - 0.75 T, where C is the smallest solution of C = (floor((C + D) / T) + 1) x 0.75 T |
 
-`tb/verilator/ctrl_service_budget/egress_bound.py` reads the sizes of D and G from
-this table and refuses one that differs from what `sim_trunk.cpp` grades.
+The sizes of D and G are the constants that `tb/verilator/adp_tx/sim_trunk.cpp`
+grades on the RTL. `tb/verilator/ctrl_service_budget/egress_bound.py` reads them there.
+Change this table with them.
 
 The six frames of G are what the plane sends in a span shorter than the 125 ms
 Sync interval: one Sync, one Follow_Up, one Announce, one Pdelay_Req, and the

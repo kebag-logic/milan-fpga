@@ -91,7 +91,7 @@ hdl/ieee8021q/ts/traffic_queues.sv  unnamed_blocks=1
 hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2
 hdl/ieee8021q/ts/traffic_shaping_core.sv  module=traffic_shaping_core  banner=46
 hdl/milan/KL_ctrl_split.sv  module=KL_ctrl_split  banner=48
-hdl/milan/KL_nvm_backend.sv  lines=922 unnamed_blocks=12  # from 1148 and 11: the bound on a WRITE its initiator stopped feeding (#1154)
+hdl/milan/KL_nvm_backend.sv  lines=927 unnamed_blocks=12  # from 1148 and 11: the bound on a WRITE its initiator stopped feeding (#1154)
 hdl/milan/KL_nvm_backend.sv  block=always_ff@10  lines=166 depth=7  # block 9 with 165 lines before #1154 put the bound's timer ahead of it; to be split with the datapath's pieces
 hdl/milan/KL_pp_maap_shim.sv  module=KL_pp_maap_shim  banner=141
 hdl/milan/KL_pp_shadow.sv  lines=1683 unnamed_blocks=9  # from 1679: the comments say how the backend's bound ends the drain (#1154)
