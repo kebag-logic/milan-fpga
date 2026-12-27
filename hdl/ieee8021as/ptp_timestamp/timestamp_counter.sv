@@ -17,7 +17,8 @@
  * PPS      With PPS_P = 1, pps_o rises once a second, to compare this clock with another one on an oscilloscope
  *          (#260). Software writes the time of the first edge, a whole second, with pps_arm_i. Each edge moves the
  *          target on by exactly 1,000,000,000 ns, so an edge comes less than one step of the counter late and this
- *          error does not add up. The register at the pin adds one clock.
+ *          error does not add up. The register at the pin adds one clock. The gPTP engine must not make this pulse: its
+ *          program would add microseconds that change from edge to edge.
  *          A target in the past makes pps_o stay high until the target has caught up, a second on each clock.
  */
 

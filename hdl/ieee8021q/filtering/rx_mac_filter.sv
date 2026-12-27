@@ -65,7 +65,7 @@ module rx_mac_filter #(
     output wire                     m_tlast,
     input  wire                     m_tready,
 
-    // ---- the frame that passes through now, valid from its first beat to its last ----
+    // ---- the frame that passes through now, from its first beat to its last; to observe, too late to stop it ----
     output wire [ACTION_WIDTH-1:0]  frame_action_o, //! action of the entry it matched
     output wire                     frame_match_o,  //! it matched an entry
     output wire                     frame_dropped_o //! it is dropped

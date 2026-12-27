@@ -14,7 +14,7 @@
  *   waiting           the credit grows with idleSlope, also when the queue has the grant but the MAC is not ready;
  *                     not above hiCredit
  *   empty             a credit above 0 is lost, one below 0 grows back to 0
- * With shaped_i = 0 the queue may always start, and its credit stays 0.
+ * With shaped_i = 0 the queue may always start, and its credit and its debt to the wire stay 0.
  *
  * On the wire  A frame leaves this module faster than the wire carries it. wire_debt_r holds the bytes that the wire
  *              has still to send, with preamble, FCS, gap and padding. Without it the queue would earn credit while
@@ -86,7 +86,7 @@ module credit_based_shaper #(
   logic [30:0]        eng_rem;    //! remainder so far
   logic [47:0]        eng_quo;    //! quotient so far
   logic signed [47:0] eng_q1;     //! first result, waits for the second
-  logic [30:0]        eng_den;    //! divisor
+  logic [30:0]        eng_den;    //! divisor. Its width limits CLK_FREQ_HZ to 268 MHz
 
   // ---- bytes on the wire -------------------------------------------------------------------------------------------
   //! bytes the wire carries in a clock, at each rate

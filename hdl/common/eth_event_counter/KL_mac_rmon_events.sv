@@ -9,7 +9,8 @@
  *
  *   event                    comes from
  *   TX_FIFO_GOOD_FRAME       last beat of a frame that the MAC takes
- *   RX_FIFO_GOOD_FRAME       last beat of a received frame, without the MAC's error flag
+ *   RX_FIFO_GOOD_FRAME       last beat of a received frame, without the MAC's error flag; every frame, if the MAC has
+ *                            no such flag
  *   RX_FIFO_BAD_FRAME        the same, with the error flag         (HAS_RX_ERR_FLAG_P)
  *   RX_ERROR_BAD_FCS         the MAC's count of FCS errors rose    (HAS_FCS_CHECK_P)
  *   RX_ERROR_BAD_FRAME       its count of preamble errors rose     (HAS_ALIGN_CHECK_P)
@@ -21,8 +22,8 @@
  *
  * milan_datapath counts good frames at its own ports and ignores the two good-frame events from here.
  *
- * Each event crosses to dp_clk_i in a cdc_pulse of its own. That needs some clocks between two pulses, and frames are
- * far enough apart.
+ * Each event crosses to dp_clk_i in a cdc_pulse of its own. Two pulses must be about four clocks of dp_clk_i apart.
+ * There is at most one for a frame, and the shortest frame with its gap lasts ten beats of 64 bits.
  */
 
 `default_nettype none

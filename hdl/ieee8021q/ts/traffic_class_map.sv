@@ -7,7 +7,8 @@
  * traffic_class_map: chooses the egress queue of a frame. Combinational.
  *
  * The first rule that fits decides:
- *   1. gPTP     EtherType 0x88F7; with dmac_check_i also the address 01-80-C2-00-00-0E, which a forged frame may lack.
+ *   1. gPTP     EtherType 0x88F7, with or without a tag; with dmac_check_i also the address 01-80-C2-00-00-0E, which a
+ *               forged frame may lack.
  *   2. control  An untagged frame to a reserved group address of CTRL_DMAC_TBL, or an untagged AVTP frame to a single
  *               station, which is AECP. ctrl_class_en_i = 0 switches this rule off.
  *   3. tables   With use_pcp_i, as IEEE 802.1Q has it: the priority, or default_pcp_i without a tag, goes through the
