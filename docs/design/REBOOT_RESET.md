@@ -64,7 +64,7 @@ That is the class of state a power cut clears and a soft reset cannot be shown t
 | The persistence journal (the A/B slots) | Whatever the reset interrupts | Drained first (section 4); a commit in flight completes, one that cannot is abandoned at a command boundary | Torn wherever the cut lands; the A/B contract keeps the other slot ([SAVED_STATE_FASTCONNECT.md 7](SAVED_STATE_FASTCONNECT.md#7-durability-the-ab-contract)) |
 | The saved-state image in DRAM | Kept, with its validity | Not relied on: the DDR3 keeps power, but the boot path re-trains it and reloads the window from a validated slot | Lost |
 | The boot path | The core restarts from its reset vector with the fabric configuration retained, the restart [#366](https://github.com/kebag-logic/milan-fpga/issues/366) records after a flash ([BUILDING.md section 4](../integration/BUILDING.md#4-after-the-build-load-console-and-bench-roles)) | The full power-on path: bitstream, BIOS, SDRAM training and memtest, AEM copy and CRC, `nvm_boot()`, restore walk, entity enable | Same as (b) |
-| QSPI flash | Not affected | Keeps power; an operation started before the hold finishes during it | Unpowered |
+| QSPI flash | Not affected | Keeps power; the reload waits until the writer is done with it (section 4) | Unpowered |
 | `BOOTSTS` | Unchanged | `status_0` records the IPROG attempt and `status_1` the previous configuration | A fresh single configuration |
 
 The last row is the one visible difference of (b) at the device: a `BOOTSTS` read after a REBOOT shows IPROG set,
@@ -79,13 +79,15 @@ It counts the datapath's millisecond tick and runs four phases on the processor'
 |---|---|---|
 | DRAIN | `nvm_backed = 0`, or `nvm_dirty = 0` and `nvm_pend = 0`; otherwise at the deadline | at most `REBOOT_DRAIN_MS_P` = 10,000 ms + 1 tick |
 | EGRESS | ends on a tick once no frame is held in the control frame FIFO ahead of the MAC port, none is half taken at the port and none it handed over is still in the MAC, and the path has stayed so since the previous tick: a whole quiet millisecond after the last frame left the MAC's PHY interface; otherwise at the deadline | at most `T_EGRESS_MS_C` + 1 tick, derived from the MAC's statement and the FIFO's depth: 4 ms on the AX7101, 32 ms on the Arty, 48 ms at the datapath's default |
-| HOLD | `o_reboot_phy_hold` rises at its start and stays up; the phase lasts its bound | more than `REBOOT_HOLD_MS_P` = 3,500 ms, at most 1 tick more |
-| IPROG | eight clocks of ICAPE2 words, CSIB low | 8 clocks; then HOLD again, so the words repeat every 3,500 ms while the device still runs |
+| HOLD | `o_reboot_phy_hold` rises at its start and stays up; the phase ends on the first tick after `REBOOT_HOLD_MS_P` on which `nvm_owed = 0`, the writer owes the flash nothing more (section 4); otherwise at the limit | more than `REBOOT_HOLD_MS_P` = 3,500 ms; at most `T_HOLD_MAX_MS_P` = 12,000 ms + 1 tick |
+| IPROG | eight clocks of ICAPE2 words, CSIB low | 8 clocks; then HOLD again, by the same rule, so the words repeat while the device still runs |
 
 **The bound.** From `reboot_req_o` to the clock ICAPE2 takes the IPROG command word: at most
-`REBOOT_DRAIN_MS_P` + `T_EGRESS_MS_C` + `REBOOT_HOLD_MS_P` + 3 ms + 8 clocks. That is 13,507 ms and 8 clocks on the
-AX7101, 13,535 ms on the Arty and 13,551 ms at the datapath's default statement: the 13,502 ms stated before the
-egress wait, grown by its bound and its tick. When the saved state is already durable, the usual case on the bench, it is at most
+`REBOOT_DRAIN_MS_P` + `T_EGRESS_MS_C` + `T_HOLD_MAX_MS_P` + 3 ms + 8 clocks. That is 22,007 ms and 8 clocks on the
+AX7101, 22,035 ms on the Arty and 22,051 ms at the datapath's default statement. The hold passes its 3,500 ms only
+when the writer still owes the flash work by then, which takes a flash that is slow or has failed, or a change accepted
+after the alarm. When it owes none, `REBOOT_HOLD_MS_P` takes the limit's place: 13,507 ms, 13,535 ms and 13,551 ms.
+When the saved state is already durable, the usual case on the bench, it is at most
 `T_EGRESS_MS_C` + 3,502 ms and 8 clocks, 3,506 ms on the AX7101; the egress wait itself usually ends on its quiet tick,
 one to two milliseconds after the last frame left. The configuration load and the boot that follow are the power-on
 path's.
@@ -183,8 +185,9 @@ before anything waits for the recovery.
 fixed IPROG words to the primitive, and the MAC's frame-end toggle `i_ethtxend_tgl` with the two parameters by which
 the MAC states its transmit side.** No CSR, no register field and no processor port beyond #203's `reboot_req_o` is
 added. The [integration contract](../integration/INTEGRATION_GUIDE.md) lists the group. Leaving the outputs open and
-the toggle tied 0 is safe: a REBOOT then only takes the entity off the network until the next reset, as the processor
-documents, and its egress wait runs to its bound.
+the toggle tied 0 is safe with `MAC_GATE_P` = 0: a REBOOT then only takes the entity off the network until the next
+reset, as the processor documents, and its egress wait runs to its bound. With `MAC_GATE_P` = 1, the default, the
+toggle must come from the MAC: without it one gPTP or control frame leaves and no other (#1118).
 
 ## 4. A journal write in progress
 
@@ -199,17 +202,31 @@ A change a controller made just before the REBOOT is therefore kept: the produce
 1,000 ms debounce and T-NVM-COMMIT-TIMEOUT's 8,000 ms all fit inside the 10,000 ms drain
 ([SAVED_STATE_FASTCONNECT.md 9.4](SAVED_STATE_FASTCONNECT.md#94-the-deadlines)).
 
-**A commit that cannot complete is abandoned exactly as a cut would leave it.** With no live writer (never backed,
-held by an unread slot, or revoked by a lapsed deadline, a reported flash failure or the manager alarm), nothing can
-make the state durable, so the drain ends at once. A writer that heartbeats but never commits is stopped by the
-deadline. Either way the reload abandons the firmware's sequence at a command boundary, which is one of the instants
-a cut can land on; the A/B contract keeps the authoritative slot either way.
+**The drain does not wait for a loss.** With no live writer (never backed, held by an unread slot, or revoked by a
+lapsed deadline, a reported flash failure or the manager alarm), the state is already reported as not saved, so the
+drain ends at once. A writer that heartbeats but never commits is stopped by the deadline. The writer may go on saving
+after either.
 
-**The configuration logic never reads a busy flash.** A NOR flash busy with an erase or a program does not return
-array data, so a reload then would read no bitstream. The HOLD phase lasts longer than the media's worst-case 64 KiB
-sector erase, tSE(max) 3,000 ms, and equals the writer's own pinned erase wait. Any operation that started before the
-hold has finished before the IPROG word. A conformant writer starts none during it: it commits only work that is
-dirty, and the drain ended because none was. The words also repeat every 3,500 ms while the device is still running.
+**The reload waits for the writer.** A NOR flash busy with an erase or a program does not return array data, so a
+reload then would read no bitstream. The HOLD phase therefore lasts 3,500 ms, longer than the media's worst-case
+64 KiB sector erase (tSE(max) 3,000 ms), and then until the writer owes the flash nothing more, `nvm_owed = 0` (#1210).
+The rule is the same in both builds. Each says what is owed in its own way:
+
+| Build | `nvm_owed` is 1 | A failed attempt's retry |
+|---|---|---|
+| all-fabric | while a capture is open, from its ARM to its ACK, its RELEASE or a new image (`KL_nvm_backend`). The firmware sends the RELEASE of a failed write only once the flash answers idle | is not waited for: the capture closes between two attempts, so the reload may come before the retry, and that change is lost |
+| split | `F_NVM.OWED`: the store's writer runs, and it is in a save or holds a change it has not given up; or the flash answers busy | is waited for: a change stays owed until a slot holds it or its third attempt has failed |
+
+A writer that is held or off owes nothing, nor does a change given up, so such a device reloads after 3,500 ms.
+In the split build nothing new is accepted after the SUCCESS, so `nvm_owed` falls once and does not rise again before the reload.
+A change accepted after the alarm, for which the drain does not wait, is saved during the hold.
+
+**The hold has a limit, 12,000 ms, and the reload then comes even with a write open.** A REBOOT always ends in a
+reload. Two cases reach the limit: a flash that never answers idle, and, after the alarm, a flash so slow that the
+failed attempts of one change fill the 12,000 ms. In both the flash is at fault. A write cut there leaves the slot
+as a power cut would, and the A/B contract keeps the authoritative one.
+
+An erase the operator starts on the console (`milan_nvm wipe`) opens no capture. The hold covers it by its 3,500 ms only.
 
 ## 5. Why the JTAG-reload defect cannot recur
 
@@ -227,7 +244,7 @@ MMCMs relocking. What a JTAG reload does not do, and a power cut does, is outsid
 - **The image may not be the flash image.** A JTAG load writes a bitstream from the host into the configuration memory;
   [QSPI_FLASHBOOT.md](../integration/QSPI_FLASHBOOT.md) warns that a different build needs its own descriptor image.
 
-The chosen reset removes both. The PHY is held in reset for 3,500 ms before the reload, so the link drops at both ends
+The chosen reset removes both. The PHY is held in reset for at least 3,500 ms before the reload, so the link drops at both ends
 and the partner's gPTP port is disabled while it is down, so its peer-delay state machine starts again as after a
 cut (IEEE 802.1AS-2011 11.2.15; 11.2.2 determines asCapable through that mechanism). The image is the one
 the flash holds at offset 0, the one a power-on loads. What remains different from a cut is power to the PHY, the
@@ -252,7 +269,8 @@ the response (Milan v1.2 5.6.3.3, the SHUTDOWN event), and the DUT's link drops 
 egress bounds rounded up. The egress wait is what puts ENTITY_DEPARTING on the wire before the link drops. Before the
 reload the device has already left the network: ENTITY_DEPARTING tells every controller, and the processor serves no
 command after the response. The ADP budget is 20 s from T0. The reset spends about 3,503 ms of it on a durable state,
-and the rest is the power-on path's configuration and boot, as for a cut.
+and the rest is the power-on path's configuration and boot, as for a cut. A hold that waits for a slow or failing flash
+takes its time from the same 20 s, and at its limit the reset alone can pass them.
 
 The [UART smoke](../integration/BAREMETAL_FIRMWARE.md#uart-commands) grades the console a REBOOT leaves behind with
 `--after-reboot`: one BIOS pass, then the gPTP lock and the measured peer delay it grades after a flash.
@@ -261,9 +279,10 @@ The [UART smoke](../integration/BAREMETAL_FIRMWARE.md#uart-commands) grades the 
 
 | Evidence | What it proves |
 |---|---|
-| [`tb/verilator/reboot_ctrl`](../../tb/verilator/reboot_ctrl/README.md) | every drain exit; the egress account (frames in the MAC at the request, a frame in progress held back across ticks, a take on the clock of an end, a flush, a stray end, a frame between two ticks, a frame stored ahead of the port); every bound against the documented and derived values at three tick phases and at three statements, one with the path ahead of the port, with the stated bound from the request to the IPROG word; the eight words bit-reversed, the PHY hold held through and after them, the retry, a one-clock request, resets during the hold and the words; 32 planted mutants, each caught by its named check |
-| [`tb/verilator/pp_shadow`](../../tb/verilator/pp_shadow/README.md) section `[RB]` | the real wiring from an AECP REBOOT on the MAC RX port, graded at a MAC model's wire-side output: the hold after the processor's request, SUCCESS, the notification and ENTITY_DEPARTING whole and in order before the PHY hold, the hold more than a tick and at most two after the last frame, the words after the hold and their retry; without advertising, no DEPARTING and the hold after the last frame the port started; with a dead transmit clock, the hold at the egress bound; a refused REBOOT resets nothing; no cycle of the rest of the run holds the PHY or drops CSIB. `make reboot-mutant` plants seven arms, each caught by its named check: the request ignored, an early request, the PHY hold on the request alone, an egress wait that ignores the MAC FIFO, ignores the control frame FIFO ahead of the port or has no bound, and the toggle unwired |
+| [`tb/verilator/reboot_ctrl`](../../tb/verilator/reboot_ctrl/README.md) | every drain exit; the egress account (frames in the MAC at the request, a frame in progress held back across ticks, a take on the clock of an end, a flush, a stray end, a frame between two ticks, a frame stored ahead of the port); every bound against the documented and derived values at three tick phases and at three statements, one with the path ahead of the port, with the stated bound from the request to the IPROG word; the eight words bit-reversed, the PHY hold held through and after them, the retry, a one-clock request, resets during the hold and the words; the hold until the writer owes nothing, and its limit; 38 planted mutants, each caught by its named check |
+| [`tb/verilator/pp_shadow`](../../tb/verilator/pp_shadow/README.md) section `[RB]` | the real wiring from an AECP REBOOT on the MAC RX port, graded at a MAC model's wire-side output: the hold after the processor's request, SUCCESS, the notification and ENTITY_DEPARTING whole and in order before the PHY hold, the hold more than a tick and at most two after the last frame, the words after the hold and their retry; without advertising, no DEPARTING and the hold after the last frame the port started; with a dead transmit clock, the hold at the egress bound; a refused REBOOT resets nothing; no cycle of the rest of the run holds the PHY or drops CSIB; with a capture open, the reload only after its acknowledgement. `make reboot-mutant` plants eight arms, each caught by its named check: the request ignored, an early request, the PHY hold on the request alone, an egress wait that ignores the MAC FIFO, ignores the control frame FIFO ahead of the port or has no bound, the toggle unwired, and the open capture unwired |
 | `sw/builder/test_builder.py` gates 1f and 23m | the FIFOs built from the named depths, the statement from `_mac_tx_egress_octets` and the PHY table, the toggle reset-less in `eth_tx` on `phy.sink`'s last octet, the no-MAC stub's zero toggle, nine cuts each refused by name; every config's Instance binding exactly the builder's evaluated statement |
+| [`sw/firmware/nvm_hosttest/test_reboot_hold.py`](../../sw/firmware/nvm_hosttest/README.md#a-reboots-reload-finds-the-flash-idle) | the all-fabric firmware against this rule: at every 250 ms from a change to the REBOOT, with a good, a failing, two slow and a dead flash and the alarm down and up, the flash is idle at the reload, and only the dead one reaches the limit; three planted defects |
 | The shipping route | the resource gate on `route-1x1`, `ooc-1x1` and `ooc-8x8` ([SUBMODULES.md](../reference/SUBMODULES.md), the #787 adoption record) |
 | The bench | the #396 `power` area's 50 soft resets on the shipping image, the manager's step after merge |
 
@@ -306,9 +325,10 @@ A later write of 0 cancels nothing. No mailbox register changes; the split adds 
 
 **The journal.** From the loop's last pass the platform services the saved-state store on its own centisecond and its F_NVM, and, once every other ring has drained, ADP's poll until the port fires.
 So a write in progress completes, and the drain sees it complete.
-No frame or event is taken, so nothing new becomes dirty and no write starts during the PHY hold.
-A write that cannot complete is abandoned at a command boundary, as section 4 states.
-A store whose writer is held, or that abandoned a change since reset, reads not backed, so the drain ends at once, and such a store takes no further step: an erase started in the hold could still run at the reload ([section 9.2](SAVED_STATE_FASTCONNECT.md#92-when-it-sets-when-it-is-revoked-and-when-the-loss-is-forgiven)).
+No frame or event is taken, so nothing new becomes dirty.
+A store whose writer is held, or that abandoned a change since reset, reads not backed, so the drain ends at once.
+The store runs on through the hold, and `F_NVM.OWED` keeps the reload back until its last write or retry is done, as section 4 states.
+A CPU that stops leaves the bit as it was, so the hold ends at 3,500 ms or at its limit.
 
 **The bound.** The firmware stage has no bound while a mailbox ring is held.
 It waits for the SUCCESS, its notifications and every ring to drain, so a datapath that never takes a frame holds the reset port back.
@@ -325,6 +345,6 @@ A write in progress at the REBOOT, the KLJ3 journal's (#823), then kept the drai
 |---|---|
 | `sw/firmware/ctrl/test/test_aecp.cpp`, `Core.Reboot*` | each route, the index judged before the lock, the notification, the acceptance at the SUCCESS before any poll hands its frames over, no command after it, nor a probe or notification started by the poll or by THE RETRY's round, the reset due only once every frame has completed, and NOT_IMPLEMENTED without a port; fifteen planted defects in `aecp_reboot_mutants.py`, which `aecp_mutants.py` plants |
 | `sw/firmware/ctrl/test/test_plat_boot.cpp`, B11 to B23 | the order on the mailbox model, held and full rings included; each refusal in service; the reset and the boot after it; a REBOOT during a journal write; nothing taken or sent after the port; a frame on each of the ADP, ACMP, AECP, MAAP and SRP channels left in its ring after the SUCCESS and while its SUCCESS cannot be handed over, and a MAAP, an SRP and a second AECP frame queued with the REBOOT left in their rings in the pass that takes it; no ACMP, AECP, MAAP or SRP transmission after ENTITY_DEPARTING, which waits while the ACMP, MAAP or SRP ring holds a frame (AECP's holds only the REBOOT's own frames, which `aecp_reboot_due` waits for). AECP's check after the DEPARTING has no defect of its own, because AECP starts no frame after its SUCCESS. Its three layers each carry one: the loop's stop (`plat-reboot-transmits-after-the-departing`, on the ACMP, MAAP and SRP checks), the receive gate (`plat-reboot-takes-aecp-frames-after-the-success`) and AECP's own silence (`reboot-serves-after-its-success`, `reboot-probes-after-its-success` and `reboot-retries-after-its-success` in `aecp_reboot_mutants.py`, which `aecp_mutants.py` plants); twenty-two planted defects in `plat_mutants.py`, one per channel for the gate and one per ring for the wait |
-| [`tb/verilator/ctrl_reboot`](../../tb/verilator/ctrl_reboot/README.md) | the same on the split CPU, its flash kept across the reset: the #396 power-area checks, the order at the mailbox with an AEM command and a BIND_RX in the window, the refusals, a REBOOT inside a journal write and a cut one, with five planted images and seven grader controls, each caught by its own words |
+| [`tb/verilator/ctrl_reboot`](../../tb/verilator/ctrl_reboot/README.md) | the same on the split CPU, its flash kept across the reset: the #396 power-area checks, the order at the mailbox with an AEM command and a BIND_RX in the window, the refusals, a REBOOT inside a journal write, `F_NVM.OWED` up in it and low at the reload, and a cut one, with five planted images and nine grader controls, each caught by its own words |
 | [`tb/verilator/ctrl_service_budget`](../../tb/verilator/ctrl_service_budget/README.md#reboot), `aecp-reboot` | each REBOOT record, accepted and refused, at 1x1/1if and 8x8/2if, held as an ordinary AECP record by `record_classes.py`, which refuses a pass without either, with three planted controls |
 | `sw/mailbox/census_split.py`, `G_CARRIED` | the split's request net driven by `i_reboot_req` alone, with two planted edits |

@@ -3195,7 +3195,7 @@ CTRL_SPLIT_PORTS = (
     ("i_ctl_lock_held", 1, False), ("i_ctl_dyn_dirty", 1, False), ("i_ctl_pt_offset_ns", _E * 32, False),
     ("i_ctl_pt_offset_v", _E, False), ("i_ctl_fmt_out", _E * 64, False), ("i_ctl_fmt_out_v", _E, False),
     ("i_ctl_fmt_in", _E * 64, False), ("i_ctl_fmt_in_v", _E, False), ("i_ctl_restore", 6, False),
-    ("i_ctl_rs_cause", 3, False), ("i_ctl_restore_cause", 2, False), ("i_ctl_nvm", 6, False),
+    ("i_ctl_rs_cause", 3, False), ("i_ctl_restore_cause", 2, False), ("i_ctl_nvm", 7, False),
     ("i_ctl_nvm_verdict", 4, False),
     ("i_ctl_ctr_req", 1, False), ("i_ctl_ctr_type", 16, False), ("i_ctl_ctr_index", 16, False),
     ("i_ctl_ctr_word", 6, False), ("o_ctl_ctr_data", 32, True), ("o_ctl_ctr_wait", 1, True),
@@ -3276,7 +3276,7 @@ _CTRL_CDC_MBX = {
 _CTRL_CDC_RESTORE = ("fw_restore_busy_o", "fw_restore_done_o", "fw_restore_fail_o", "fw_restore_blank_o",
                      "fw_restore_closed_o", "fw_restore_rb_o")
 _CTRL_CDC_NVM = ("fw_nvm_backed_o", "fw_nvm_alarm_o", "fw_nvm_dirty_o", "fw_nvm_stale_o", "fw_nvm_pend_o",
-                 "fw_nvm_img_valid_o")
+                 "fw_nvm_img_valid_o", "fw_nvm_owed_o")
 
 
 def soc_ident(cpu_human: str, xlen: int, cpu_count: int, software_profile: str, split: bool) -> str:

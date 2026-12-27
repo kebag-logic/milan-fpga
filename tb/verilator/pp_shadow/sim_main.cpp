@@ -4486,7 +4486,7 @@ class PpShadowHarness {
     // milan_datapath; and KL_reboot_ctrl's PHY hold and IPROG words at the
     // datapath's own ports (docs/design/REBOOT_RESET.md). The frames are
     // graded where they leave the MAC model above, not at the datapath's
-    // port: each must be whole on the wire before the PHY hold. Three
+    // port: each must be whole on the wire before the PHY hold. Four
     // REBOOTs, each from reset:
     //   advertising, a second controller registered: the response, the
     //     notification and ENTITY_DEPARTING in that order, then the hold, the
@@ -4496,6 +4496,8 @@ class PpShadowHarness {
     //     frame the port started.
     //   a dead transmit clock: nothing leaves, and the hold still rises, at
     //     the egress bound.
+    //   an open capture: the firmware may be writing the flash, so the IPROG
+    //     words wait for the end of that capture (#1210).
     // This harness has no flash writer, so nvm_backed is 0 and the drain ends
     // at once; the drain's other arms are tb/verilator/reboot_ctrl's. The
     // waits are the shipping ones (3,500 ms of hold) at the harness
@@ -4674,11 +4676,12 @@ class PpShadowHarness {
 
     //! a fresh entity for each [RB] REBOOT: reset, identity, the boot restore
     //! walk, then the MAC model's [RB] line and a new observation
-    bool reboot_from_reset(const char* tag) {
+    bool reboot_from_reset(const char* tag, bool with_image = false) {
         do_reset();
         mac.octet_cycles = RB_OCTET_CYCLES;
         rb = RebootObs{};
         provision_the_identity_before_enable();
+        if (with_image) load_a_one_byte_image();
         const bool walk = restore_walk_completes();
         char w[160];
         snprintf(w, sizeof w, "RB %s: the boot restore walk ends, so AECP serves", tag);
@@ -4778,6 +4781,7 @@ class PpShadowHarness {
 
         grade_reboot_without_advertising();
         grade_reboot_with_a_dead_transmit_clock();
+        grade_reboot_during_a_save();
     }
 
     //! Milan v1.2 Table 5.51: an entity that does not advertise sends no
@@ -4851,6 +4855,44 @@ class PpShadowHarness {
                 rb.hold_seen && waited > RB_EGRESS_MS * PP_MS_CYCLES, "the bound");
         ck_true("RB dead transmit clock: ...and at most one tick and four clocks more",
                 rb.hold_seen && waited <= (RB_EGRESS_MS + 1) * PP_MS_CYCLES + 4, "the bound");
+    }
+
+    //! the writer's boot load, which a capture needs, over the smallest image:
+    //! every record the walk asks for is past its end, so nothing reaches the
+    //! memory face, which this harness does not model ([P3])
+    void load_a_one_byte_image() {
+        axi_write(A_PP_NVM_SEL, 0u);
+        axi_write(A_PP_NVM_DATA, 0x1000u);
+        axi_write(A_PP_NVM_SEL, 1u);
+        axi_write(A_PP_NVM_DATA, 1u);
+        axi_write(A_PP_NVM_SEL, 3u);
+        axi_write(A_PP_NVM_DATA, 1u << 4);               // the image is valid
+        axi_write(A_PP_NVM_STAT, 1u << 6);               // RELOAD
+    }
+
+    //! the writer holds a capture open while it writes the flash, and the
+    //! reload reads the flash: no IPROG word before the capture's end (#1210)
+    void grade_reboot_during_a_save() {
+        reboot_from_reset("open capture", true);
+        axi_write(A_PP_NVM_STAT, 1u << 3);               // ARM
+        ck("RB open capture: the backend holds it", (axi_read(A_PP_NVM_STAT) >> 16) & 1, 1u);
+        rb.armed = true;
+        const std::vector<uint8_t> resp = reboot_command(0, 0x0B41);
+        ck("RB open capture: REBOOT of ENTITY 0 is answered SUCCESS",
+           resp.size() >= 38 ? (resp[16] >> 3) & 31u : 255u, 0u);
+        const uint64_t limit = (RB_EGRESS_MS + 10) * PP_MS_CYCLES;
+        for (uint64_t c = 0; c < limit && !rb.hold_seen; c += 16) run_idle(16);
+        ck_true("RB open capture: the PHY hold rises", rb.hold_seen, "o_reboot_phy_hold");
+        run_idle((RB_HOLD_MS + 20) * PP_MS_CYCLES);
+        ck("RB open capture: no IPROG word 20 ms after the hold's 3,500 ms",
+           static_cast<uint32_t>(rb.words.size()), 0u);
+        axi_write(A_PP_NVM_STAT, 1u << 5);               // RELEASE
+        const uint64_t released = cycle_count;
+        run_idle(2 * PP_MS_CYCLES);
+        ck_true("RB open capture: its RELEASE lets the words go on the next tick",
+                rb.words.size() == 8 && rb.words[0].first <= released + PP_MS_CYCLES + 4,
+                "the next tick");
+        ck("RB open capture: the PHY hold stays up throughout", rb.hold_dropped, 0u);
     }
 };
 

@@ -119,7 +119,9 @@ module KL_nvm_backend #(
     output logic        img_valid_o,    //! the firmware marked the image valid
     //! an accepted change is in no completed record yet: pend_i, or a record is open
     output logic        nvm_pend_o,
-    output logic        nvm_unres_o     //! diagnostic: at least one record is open
+    output logic        nvm_unres_o,    //! diagnostic: at least one record is open
+    //! a capture is open: the firmware may be writing the flash. A REBOOT's reload waits for its end
+    output logic        nvm_owed_o
 );
 
   // operations of the device face; 2'b11 is reserved
@@ -598,6 +600,7 @@ module KL_nvm_backend #(
   assign img_valid_o   = img_valid_r;
   assign nvm_pend_o    = pending_w;
   assign nvm_unres_o   = any_open_w;
+  assign nvm_owed_o    = cap_open_r;
 
   // ---- the byte pump: device face to memory, one byte at a time ----
   typedef enum logic [3:0] {

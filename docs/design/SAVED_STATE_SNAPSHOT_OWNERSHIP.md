@@ -1102,7 +1102,9 @@ implements it:
 5. START, then erase, program and read back the non-authoritative slot FROM
    THE STAGE. On failure: publish the transaction verdict (which revokes
    nvm_backed), RELEASE, no ACK (F06_ack_after_failed_slot, an ACK after a
-   failed slot, is killed by F2).
+   failed slot, is killed by F2). A flash still busy with the write that ran
+   out of time holds the RELEASE back until it answers idle: the open capture
+   is what keeps a REBOOT's reload off the flash (#1210).
 6. On a verified slot: advance the sequence and the authoritative slot,
    publish VD_OK, ACK quoting the identity, read ack refused. If refused, the
    verified slot stands (its content is an attested capture) and the captured

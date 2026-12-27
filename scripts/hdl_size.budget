@@ -70,10 +70,10 @@ hdl/ieee8021q/ts/traffic_queues.sv  unnamed_blocks=1
 hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2
 hdl/ieee8021q/ts/traffic_shaping_core.sv  module=traffic_shaping_core  banner=46
 hdl/milan/KL_ctrl_split.sv  module=KL_ctrl_split  banner=48
-hdl/milan/KL_nvm_backend.sv  lines=927 unnamed_blocks=12  # from 1148 and 11: the bound on a WRITE its initiator stopped feeding (#1154)
+hdl/milan/KL_nvm_backend.sv  lines=930 unnamed_blocks=12  # from 927: nvm_owed_o, by which a REBOOT waits for the writer (#1210)
 hdl/milan/KL_nvm_backend.sv  block=always_ff@10  lines=166 depth=7  # block 9 with 165 lines before #1154 put the bound's timer ahead of it; to be split with the datapath's pieces
-hdl/milan/KL_pp_shadow.sv  lines=1156 unnamed_blocks=9  # the wrapper has 219 ports; the ports and their texts are most of the lines
-hdl/milan/KL_pp_shadow.sv  module=KL_pp_shadow  ports=219
+hdl/milan/KL_pp_shadow.sv  lines=1158 unnamed_blocks=9  # from 1156: nvm_owed_o (#1210). The wrapper has 220 ports; the ports and their texts are most of the lines
+hdl/milan/KL_pp_shadow.sv  module=KL_pp_shadow  ports=220  # from 219 ports: nvm_owed_o, the open capture a REBOOT waits for (#1210)
 hdl/milan/chi/KL_chi_core.sv  module=KL_chi_core  ports=108  # both bus slaves' faces, of which BUS_P builds one, with the CSR master's, the mailbox's and the mover's (#1096)
 hdl/milan/mailbox/KL_mbx_cdc.sv  module=KL_mbx_cdc  ports=158 banner=46
 hdl/milan/mailbox/KL_mbx_dma.sv  module=KL_mbx_dma  ports=62 banner=43
@@ -84,7 +84,7 @@ hdl/milan/mailbox/KL_mbx_rx.sv  module=KL_mbx_rx  banner=118
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=107
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=6239 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=6242 unnamed_blocks=1  # from 6239: the writer's nvm_owed to KL_reboot_ctrl (#1210). 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=226  # from 225 ports: i_mac_tx_xing_rst, the reset of the crossing into the MAC (#1118)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=159 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=181

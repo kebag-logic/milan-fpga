@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # reboot_ctrl -- the end-station reset on an AECP REBOOT
 
-`make` - exit 0 = PASS. It builds and runs the harness on three legs, **226 checks on the default leg, 46 on the
-1 Gb/s leg and 46 on the path leg, zero failures**, then `mutants.py`'s golden runs and **33 planted mutants, each caught by its own named
+`make` - exit 0 = PASS. It builds and runs the harness on three legs, **421 checks on the default leg, 46 on the
+1 Gb/s leg and 46 on the path leg, zero failures**, then `mutants.py`'s golden runs and **38 planted mutants, each caught by its own named
 check**. The suite carries no `-Wno-*`, so any Verilator warning stops the build.
 
 **What this suite owns.** [`KL_reboot_ctrl`](../../../hdl/milan/KL_reboot_ctrl.sv) as a module (issue #787): the
@@ -14,12 +14,12 @@ same outputs at `milan_datapath`'s ports is [`pp_shadow`](../pp_shadow/README.md
 ## Contents
 
 - **[What it drives](#what-it-drives)** -- The module at its shipping waits and three statements, with only the millisecond compressed
-- **[What it grades](#what-it-grades)** -- The twenty scenarios and the documented values each is held to
-- **[The planted mutants](#the-planted-mutants)** -- 33 defects, the request ignored first, each with the check it must break
+- **[What it grades](#what-it-grades)** -- The twenty-four scenarios and the documented values each is held to
+- **[The planted mutants](#the-planted-mutants)** -- 38 defects, the request ignored first, each with the check it must break
 
 ## What it drives
 
-The module is built at its **shipping** waits, 10,000 ms of drain and 3,500 ms of PHY hold. The harness drives
+The module is built at its **shipping** waits, 10,000 ms of drain, 3,500 ms of PHY hold and 12,000 ms of it at most. The harness drives
 `ms_tick_i` itself, one pulse every 8 clocks at a phase each scenario chooses, so a millisecond is 8 clocks and the
 bounds are counted in ticks. The harness is also the datapath and the MAC around the module: as the datapath it hands
 the MAC frames at the MAC port, and as the MAC it flips `mac_txend_tgl_i` when a frame it was given reaches its PHY
@@ -58,9 +58,13 @@ byte by the harness's own function before they are compared with the ICAPE2 bus.
 | U14 | a MAC that never finishes: the hold after more than the derived egress bound and at most one tick more, inside the stated durable bound |
 | U15 | a flush in the wait clears what the MAC held: the hold on the quiet tick, not at the bound |
 | U16 | two ends with nothing counted do not wrap the count: a frame taken after them is still waited for |
-| U17 | a writer that never commits and a MAC that never finishes, at two tick phases: the IPROG word inside `REBOOT_DRAIN_MS_P` + the egress bound + `REBOOT_HOLD_MS_P` + 3 ms + 8 clocks |
+| U17 | a writer that never commits nor ends its use of the flash and a MAC that never finishes, at two tick phases: the IPROG word inside `REBOOT_DRAIN_MS_P` + the egress bound + the hold's 12,000 ms + 3 ms + 8 clocks |
 | U18 | a frame that comes and goes between two ticks restarts the quiet millisecond: no hold at the next tick, the hold more than one tick after that frame's end |
 | U19 | a frame stored ahead of the port when the wait starts, nothing taken at the port: no hold for 20 ms while it is held, none while it is in the MAC, the hold more than one tick and at most two ticks and the crossing after its end |
+| U20 | the writer still needs the flash and is done before 3,500 ms of the hold: the hold is at most one tick longer than that |
+| U21 | it is done 7,000 ms into the hold, at each of the eight distances from a tick: no word before that, the words on the next tick |
+| U22 | it is never done: the hold more than 12,000 ms and at most one tick more, and the hold after the words the same |
+| U23 | it needs the flash in the hold after the words: no word for 5,000 ms, the words on the next tick once it is done |
 
 ## The planted mutants
 
@@ -79,6 +83,11 @@ is not caught by a check, so it fails the driver. Mutant logs stay in the privat
 | `drain-deadline-a-tick-early` | U5 a writer that never commits: the PHY hold more than 10,000 ms and two ticks after the request |
 | `hold-skipped`, `hold-a-tick-short` | U1 the hold is longer than 3,500 ms |
 | `hold-a-tick-long` | U1 the hold is at most one tick longer than 3,500 ms |
+| `hold-ignores-the-writer` | U21 clock 0 the writer needs the flash for 7,000 ms: no IPROG word |
+| `hold-asks-the-writer-once` | U21 clock 0 it is done: the words start on the next tick |
+| `hold-waits-without-a-limit` | U22 the first hold: CSIB falls for the IPROG words |
+| `hold-limit-a-tick-short` | U22 the first hold: longer than 12,000 ms |
+| `hold-limit-a-tick-long` | U22 the first hold: ...and at most one tick more |
 | `bits-not-reversed`, `wbstar-write-dropped`, `desync-for-iprog` | U1 eight consecutive clocks carry dummy, sync, NOOP, WBSTAR, 0, CMD, IPROG, NOOP, bits reversed per byte |
 | `words-repeat-without-a-hold` | U1 CSIB is high again after the eighth word |
 | `phy-hold-released-for-iprog` | U1 the PHY hold stays up through the IPROG words |

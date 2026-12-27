@@ -59,7 +59,8 @@ WHAT IT GRADES, per shipped shape, all on bytes:
      the writer was HELD, persisted nothing and named each unread slot and
      why; the reads and the hold are the model's (`read_fault_cases.expect`);
  14. a cleanly read but refused slot names no generation: with no slot
-     accepted, the first commit is at sequence 1.
+     accepted, the first commit is at sequence 1;
+ 15. a REBOOT's reload finds the flash idle (#1210, `test_reboot_hold.py`).
 
 NEGATIVE CONTROLS. `--self-test` plants twenty-three writer defects into a
 copy of the firmware, one at a time, and requires the suite to redden on
@@ -71,11 +72,7 @@ caught there by its own named finding (`read_fault_cases.READ_FAULT_MUTATIONS`
 says what each is; four drop one term each of `read_fault_cases.COMPARISON`,
 which must be the firmware's, each term with a class and a control).
 
-Usage:
-    sw/firmware/nvm_hosttest/test_nvm_firmware.py            # every shipped shape
-    sw/firmware/nvm_hosttest/test_nvm_firmware.py --self-test
-    sw/firmware/nvm_hosttest/test_nvm_firmware.py --config configs/endstation_ax7101_8x8.yaml
-    sw/firmware/nvm_hosttest/test_nvm_firmware.py --self-test --jobs 4
+Usage: sw/firmware/nvm_hosttest/test_nvm_firmware.py [--config YAML] [--self-test] [--jobs N]
 
 Exit 0 = every check passed (and every control reddened), 1 = a finding,
 2 = the harness could not be built or run.
@@ -960,6 +957,7 @@ def main() -> int:
     firmware_text = FIRMWARE.read_text()
     import test_boot_walk as bootwalk
     import test_disabled_writer as disabled
+    import test_reboot_hold as hold
 
     findings = []
     benches = []
@@ -973,6 +971,7 @@ def main() -> int:
             got = grade(bench) + comparison_findings(firmware_text, cases)
             got += disabled.grade(cfg, work / "disabled", firmware_text)
             got += bootwalk.grade(cfg, work / "boot-walk", firmware_text, bench)
+            got += hold.grade(bench)
             disabled.check_link_guard(bench)
             findings += got
             print(f"{cfg.stem:<28} records={len(bench.frames):3d} image={bench.img_len:5d} B "
@@ -985,6 +984,7 @@ def main() -> int:
             findings += comparison_self_test(firmware_text, cases)
             findings += disabled.self_test(cfgs[0], Path(tmp) / "disabled-mutant", firmware_text)
             findings += bootwalk.self_test(cfgs[0], Path(tmp) / "boot-walk-mutant", firmware_text)
+            findings += hold.self_test(benches[0], Path(tmp) / "hold-mutant", firmware_text)
             subprocess.run([sys.executable, str(HERE / "test_phy_firmware.py")],
                            check=True, timeout=180)
     for x in findings:

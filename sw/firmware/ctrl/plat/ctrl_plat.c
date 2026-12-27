@@ -513,15 +513,14 @@ enum ctrl_plat_stage ctrl_plat_boot(const struct ctrl_plat_env *env)
 }
 
 // Once the loop has stopped for a REBOOT, the store alone, on its own
-// centisecond, and its F_NVM, which the drain reads. No frame or event is
-// taken, so nothing becomes dirty and no journal write starts during the PHY
-// hold, when the reload may read the flash (docs/design/REBOOT_RESET.md
-// section 4; #871). After an abandoned change the drain does not wait, so the
-// store takes no step either.
+// centisecond, and its F_NVM, which the drain and the PHY hold read. No frame
+// or event is taken, so nothing new is owed. OWED holds the reload while the
+// store has a write or a retry to come, or the flash is still busy: the reload
+// reads the flash (docs/design/REBOOT_RESET.md section 4; #871, #1210).
 static void quiet(struct ctrl_plat *p)
 {
 	const uint32_t now = mbx_now_ms();
-	if (nvm_store_status()->abandoned == 0u && (uint32_t)(now - p->quiet_ms) >= 10u) {
+	if ((uint32_t)(now - p->quiet_ms) >= 10u) {
 		p->quiet_ms = now;
 		nvm_store_service();
 	}
@@ -529,6 +528,9 @@ static void quiet(struct ctrl_plat *p)
 	uint32_t nvm = 0;
 	bool dirty = false;
 	ctrl_app_aecp_store_words(nvm_store_status(), &restore, &nvm, &dirty);
+	if (p->env->flash->busy(p->env->flash->ctx) != 0) {
+		nvm |= 1u << MBX_F_NVM_OWED_LSB;
+	}
 	aecp_face_status(&p->face, restore, nvm, dirty);
 	(void)aecp_face_poll(&p->face);
 	(void)ctrl_plat_console_poll(&p->console);

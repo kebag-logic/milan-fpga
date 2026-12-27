@@ -6476,23 +6476,28 @@ TEST_F(AppFace, StoreWordsCarryEveryTerminalAndFlag)
 
     // F_NVM (docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3)
     const uint32_t backed=1u<<MBX_F_NVM_BACKED_LSB,alarm=1u<<MBX_F_NVM_ALARM_LSB,open=1u<<MBX_F_NVM_DIRTY_LSB,
-                   stale=1u<<MBX_F_NVM_STALE_LSB,pend=1u<<MBX_F_NVM_PEND_LSB,image=1u<<MBX_F_NVM_IMG_VALID_LSB;
+                   stale=1u<<MBX_F_NVM_STALE_LSB,pend=1u<<MBX_F_NVM_PEND_LSB,image=1u<<MBX_F_NVM_IMG_VALID_LSB,
+                   owed=1u<<MBX_F_NVM_OWED_LSB;
     for(int phase=NVM_P_OFF;phase<=NVM_P_HELD;++phase){
         nvm_status s{};s.terminal=NVM_T_COMPLETE;s.phase=static_cast<nvm_phase>(phase);
         ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
-        EXPECT_EQ(nvm,image|(phase!=NVM_P_OFF&&phase!=NVM_P_HELD?backed:0u))<<"phase "<<phase;
+        const bool runs=phase!=NVM_P_OFF&&phase!=NVM_P_HELD;
+        EXPECT_EQ(nvm,image|(runs?backed:0u)|(runs&&phase!=NVM_P_IDLE?owed:0u))<<"phase "<<phase;
+        s.dirty=1;ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
+        EXPECT_EQ(nvm&owed,runs?owed:0u)<<"a change is owed only by a writer that runs, phase "<<phase;
     }
     auto word=[&](int dirty_records,int pending,int failed,unsigned abandoned){
         nvm_status s{};s.terminal=NVM_T_COMPLETE;s.phase=NVM_P_IDLE;
-        s.dirty=dirty_records;s.pending=pending;s.stale=failed;s.abandoned=abandoned;
+        s.dirty=dirty_records;s.pending=pending;s.stale=failed;s.abandoned=abandoned;s.exhausted=abandoned!=0u&&pending;
         ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
         EXPECT_EQ(dirty,(nvm&open)!=0u);
         return nvm;
     };
-    EXPECT_EQ(word(1,0,0,0),image|backed|open)<<"changed, not captured";
-    EXPECT_EQ(word(0,1,0,0),image|backed|open)<<"captured, not in a verified slot";
-    EXPECT_EQ(word(0,1,1,0),image|backed|open|stale)<<"a failed save with attempts left";
-    EXPECT_EQ(word(0,1,1,1),image|alarm|open|stale)<<"abandoned";
+    EXPECT_EQ(word(1,0,0,0),image|backed|open|owed)<<"changed, not captured";
+    EXPECT_EQ(word(0,1,0,0),image|backed|open|owed)<<"captured, not in a verified slot";
+    EXPECT_EQ(word(0,1,1,0),image|backed|open|stale|owed)<<"a failed save with attempts left";
+    EXPECT_EQ(word(0,1,1,1),image|alarm|open|stale)<<"abandoned: nothing more is owed";
+    EXPECT_EQ(word(1,0,0,1),image|alarm|open|stale|owed)<<"a change after the abandoned one";
     EXPECT_EQ(word(0,0,0,1),image|alarm|stale)<<"a later save does not clear the alarm's loss";
     nvm_status none{};none.terminal=NVM_T_DEFAULTS;none.cause=NVM_C_SHAPE;none.last_verdict=NVM_VD_CRC;
     ctrl_app_aecp_store_words(&none,&restore,&nvm,&dirty);

@@ -458,6 +458,8 @@ static int nvm_ready;
  * 5.3, the terminal row). */
 static int nvm_retired;
 static int nvm_in_commit;
+/* a RELEASE that waits for the flash to end a write that ran out of time */
+static int nvm_release_due;
 static uint32_t nvm_seq;
 static uint32_t nvm_auth_slot = NVM_SLOT_NONE;
 static unsigned int nvm_verdict_a;
@@ -1382,6 +1384,19 @@ static char nvm_slot_letter(uint32_t slot)
 	return (slot == NVM_SLOT_B) ? 'B' : '-';
 }
 
+/*
+ * End a capture whose write failed. The open capture is what keeps a REBOOT
+ * from reloading the FPGA out of the flash (REBOOT_RESET.md section 4), so
+ * while the flash still works on an erase or a program that ran out of time
+ * the RELEASE stays due, and nvm_service() asks again.
+ */
+static void nvm_release(void)
+{
+	nvm_release_due = (nvm_flash_status() & NVM_SR_WIP) != 0;
+	if (!nvm_release_due)
+		milan_write(MILAN_PP_NVM_STAT, NVM_STROBE_RELEASE);
+}
+
 static uint32_t nvm_word_read(unsigned int word)
 {
 	milan_write(MILAN_PP_NVM_SEL, word);
@@ -1534,6 +1549,11 @@ static int nvm_commit(const char *why)
 	struct nvm_cap cap;
 	unsigned int vd;
 
+	if (nvm_release_due) {
+		printf("Milan NVM: commit (%s) deferred, the flash is still busy.\n",
+		       why);
+		return 0;
+	}
 	nvm_in_commit = 1;
 	cap = nvm_capture();
 	if (!cap.ok) {
@@ -1568,11 +1588,12 @@ static int nvm_commit(const char *why)
 	nvm_in_commit = 0;
 	if (vd != VD_OK) {
 		nvm_csr_write(NVM_W_STAT, NVM_STAT_VALID | vd);
-		milan_write(MILAN_PP_NVM_STAT, NVM_STROBE_RELEASE);
+		nvm_release();
 		nvm_commits_failed++;
-		printf("Milan NVM: commit (%s) seq %lu to slot %c FAILED: %s; released, not acknowledged.\n",
+		printf("Milan NVM: commit (%s) seq %lu to slot %c FAILED: %s; %s, not acknowledged.\n",
 		       why, (unsigned long)next, nvm_slot_letter(target),
-		       nvm_verdict_name[vd]);
+		       nvm_verdict_name[vd],
+		       nvm_release_due ? "the flash is still busy" : "released");
 		return 0;
 	}
 	nvm_seq = next;
@@ -1608,7 +1629,9 @@ static void nvm_service(void)
 	uint64_t now;
 
 	nvm_heartbeat_tick();
-	if (!nvm_ready || nvm_in_commit)
+	if (nvm_release_due)
+		nvm_release();
+	if (nvm_release_due || !nvm_ready || nvm_in_commit)
 		return;
 	stat = milan_read(MILAN_PP_NVM_STAT);
 	if (!(stat & NVM_RD_DIRTY)) {

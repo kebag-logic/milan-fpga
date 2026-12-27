@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
 - **[Unreleased - gPTP pin 20a12f58](#unreleased---gptp-pin-20a12f58)** -- Below -150 ns clears asCapable.
 - **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
@@ -69,6 +70,18 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - a REBOOT waits for the save
+
+- #1210, #1220: a REBOOT's reload could meet a busy flash.
+- It took a flash that failed or was slow.
+- The reload then reads no bitstream.
+- The PHY hold now waits for the saved-state writer.
+- With nothing owed it lasts 3,500 ms, as before.
+- At 12,000 ms the reload comes in any case.
+- The split keeps a change accepted after `nvm_alarm`.
+- The all-fabric build does not wait for a retry.
+- The mailbox contract is 2.5: `F_NVM.OWED`.
 
 ## Unreleased - counters notices after 25 days
 

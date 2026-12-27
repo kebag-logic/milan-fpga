@@ -100,9 +100,15 @@
 //   B31 a later good save clears dirty, not the alarm's loss; the reset does
 //   B32 a writer held by an unread slot is not backed, with a change or
 //       without, and a REBOOT does not wait for it
-//   B33 after an abandoned change, a later change and a REBOOT: the store
-//       starts no flash write in the PHY hold, and the reload finds the flash
-//       idle
+//   B33 a change and a REBOOT at any distance after it, the alarm up or not:
+//       the PHY hold waits while F_NVM.OWED is up, which never rises again in
+//       a REBOOT, so the reload finds the flash idle, before the hold's limit;
+//       a good flash holds the change by then
+//   B34 the same over the gap between a failed attempt and its retry: a flash
+//       that fails twice keeps the change, and one that always fails ends the
+//       wait when the store gives up
+//   B35 a flash still busy once the store gave up keeps the reload waiting,
+//       and one that never ends its erase does so up to the limit
 //
 // THE PHY (#919), the Phy fixture's own tests (Phy.B11, Phy.B12, Phy.L1 to L6):
 //   B11 the PHY poll (#919, ctrl_plat_phy.h) is armed past the identity check:
@@ -426,6 +432,42 @@ struct Boot : ::testing::Test {
             pass_ms(10);
         }
         return ms;
+    }
+    // F_NVM.OWED, a REBOOT's reload waiting on it, and how often it rose since the count was cleared
+    static bool owed() {
+        (void)saved_state();
+        mbx_model_face v{};
+        mbx_model_face_view(&fabric, 0, &v);
+        return (v.nvm >> MBX_F_NVM_OWED_LSB & 1u) != 0u;
+    }
+    static bool flash_busy() { return nvm_fmodel_port.busy(nvm_fmodel_port.ctx) != 0; }
+    // A REBOOT up to the IPROG word, as KL_reboot_ctrl times it: the drain, then the PHY hold, 3,500 ms and on while
+    // F_NVM.OWED is up, at most 12,000 ms (docs/design/REBOOT_RESET.md section 3). The flash is judged at that word
+    static constexpr unsigned kHoldMs = 3500u, kHoldMaxMs = 12000u;
+    struct Iprog {
+        unsigned drain_ms;
+        unsigned hold_ms;
+        unsigned rises;
+        bool busy;
+        bool kept;
+    };
+    Iprog reboot_to_iprog() {
+        aem(42, entity0(), kCtl, kCtlMac);
+        for (unsigned k = 0; k < 500 && reboot_writes().empty(); ++k) pass_ms();
+        EXPECT_EQ(reboot_writes().size(), 1u) << "the REBOOT fires the reset port";
+        Iprog at{};
+        bool was = owed();
+        const auto pass = [&] {
+            pass_ms(10);
+            at.rises += owed() && !was ? 1u : 0u;
+            was = owed();
+        };
+        for (; at.drain_ms < 10000u && (saved_state() & kBacked) != 0u && (saved_state() & kDirty) != 0u;
+             at.drain_ms += 10u) pass();
+        for (; at.hold_ms < kHoldMs || (was && at.hold_ms < kHoldMaxMs); at.hold_ms += 10u) pass();
+        at.busy = flash_busy();
+        at.kept = (saved_state() & kDirty) == 0u;
+        return at;
     }
     // Passes until the store's status satisfies `reached`, and one more, which publishes it
     template <typename Reached>
@@ -1505,35 +1547,112 @@ TEST_F(Boot, B31TheAlarmHoldsTheLossUntilReset) {
     EXPECT_EQ(saved_state(), kImage | kBacked) << "B31 the reset clears it";
 }
 
-// A change accepted after the alarm, then a REBOOT: the drain does not wait, so nothing may start in the PHY hold, and
-// the flash is idle when the configuration logic reads it (docs/design/REBOOT_RESET.md section 4).
-TEST_F(Boot, B33AfterAnAbandonedChangeTheReloadFindsAnIdleFlash) {
-    constexpr unsigned kHoldMs = 3500u;
-    for (const bool failing : {false, true}) {
-        for (unsigned gap = 20; gap <= 2420u; gap += 100u) {
-            if (failing || gap != 20u) reload();
+// A change, then a REBOOT: the reload reads the flash the store writes, so the PHY hold waits for the store
+// (docs/design/REBOOT_RESET.md section 4). With the alarm up the drain waits for nothing, and the hold alone does.
+TEST_F(Boot, B33TheReloadFindsAnIdleFlash) {
+    struct Flash {
+        const char* name;
+        nvm_fault fault;
+        unsigned erase_us;
+    };
+    const Flash flashes[] = {{"a good flash", NVM_F_NONE, 3000000u},
+                             {"an erase that leaves a byte", NVM_F_ERASE_STUCK, 700000u},
+                             {"a program that is lost", NVM_F_PROGRAM_DROP, 700000u}};
+    env.reboot = kReboot;
+    for (const Flash& f : flashes) {
+        for (const bool alarm : {false, true}) {
+            for (const unsigned gap : {20u, 500u, 900u, 1100u, 2000u, 3500u, 4200u, 6000u, 8500u}) {
+                reload();
+                nvm_fmodel_blank();
+                nvm_fmodel_fault(NVM_F_NONE, 0, 0);
+                nvm_fmodel_times(1000, 100);
+                ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+                if (alarm) abandon_a_change(entity_name("lost"));
+                nvm_fmodel_fault(f.fault, f.fault == NVM_F_NONE ? 0u : 1000u, 0);
+                nvm_fmodel_times(f.erase_us, 1000);
+                aem(16, entity_name("later"), kCtl, kCtlMac);
+                for (unsigned k = 0; k < gap; ++k) pass_ms();
+                const Iprog at = reboot_to_iprog();
+                const auto where = [&] {
+                    return ", " + std::string(f.name) + ", alarm " + (alarm ? "up" : "down") + ", " +
+                           std::to_string(gap) + " ms after the change: hold " + std::to_string(at.hold_ms) + " ms";
+                };
+                EXPECT_FALSE(at.busy) << "B33 the reload finds an idle flash" << where();
+                EXPECT_LT(at.hold_ms, kHoldMaxMs) << "B33 the hold ends before its limit" << where();
+                EXPECT_EQ(at.rises, 0u) << "B33 F_NVM.OWED does not rise again" << where();
+                if (alarm) {
+                    EXPECT_EQ(at.drain_ms, 0u) << "B33 the drain does not wait" << where();
+                }
+                if (f.fault == NVM_F_NONE) {
+                    EXPECT_TRUE(at.kept) << "B33 the change is in a slot" << where();
+                }
+            }
+        }
+    }
+    reload();
+    ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+}
+
+// The store is idle for a second between a failed attempt and its retry; the REBOOT's hold must not end there.
+TEST_F(Boot, B34TheReloadWaitsForARetry) {
+    env.reboot = kReboot;
+    for (const bool alarm : {false, true}) {
+        for (const bool recovers : {true, false}) {
+            reload();
             nvm_fmodel_blank();
             nvm_fmodel_fault(NVM_F_NONE, 0, 0);
             nvm_fmodel_times(1000, 100);
-            env.reboot = kReboot;
             ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
-            abandon_a_change(entity_name("lost"));
-            if (!failing) nvm_fmodel_fault(NVM_F_NONE, 0, 0);
-            nvm_fmodel_times(failing ? 700000u : 3000000u, 5000);
-            aem(16, entity_name("later"), kCtl, kCtlMac);
-            for (unsigned k = 0; k < gap; ++k) pass_ms();
-            aem(42, entity0(), kCtl, kCtlMac);
-            for (unsigned k = 0; k < 500 && reboot_writes().empty(); ++k) pass_ms();
-            ASSERT_EQ(reboot_writes().size(), 1u) << "B33 the REBOOT fires the reset port";
-            EXPECT_EQ(saved_state(), kImage | kAlarm | kDirty | kStale) << "B33 the open change is not called saved";
-            EXPECT_EQ(drain(), 0u) << "B33 the drain does not wait";
-            const auto before = *nvm_fmodel_count();
-            for (unsigned ms = 0; ms < kHoldMs; ms += 10) pass_ms(10);
-            const auto after = *nvm_fmodel_count();
-            EXPECT_TRUE(after.erases == before.erases && after.programs == before.programs)
-                << "B33 no flash write starts in the PHY hold, " << gap << " ms after the change";
-            EXPECT_EQ(nvm_fmodel_port.busy(nvm_fmodel_port.ctx), 0)
-                << "B33 the reload finds an idle flash, " << gap << " ms after the change";
+            if (alarm) abandon_a_change(entity_name("lost"));
+            // the attempts' erases leave a byte: two, or all
+            nvm_fmodel_fault(NVM_F_ERASE_STUCK, recovers ? 2u : 1000u, 0);
+            nvm_fmodel_times(alarm ? 1000000u : 3400000u, 1000);
+            aem(16, entity_name("retried"), kCtl, kCtlMac);
+            const Iprog at = reboot_to_iprog();
+            const std::string where = std::string(alarm ? ", alarm up" : ", alarm down") + ": drain " +
+                                      std::to_string(at.drain_ms) + " ms, hold " + std::to_string(at.hold_ms) + " ms";
+            EXPECT_EQ(at.drain_ms, alarm ? 0u : 10000u) << "B34 the hold meets the retries" << where;
+            EXPECT_FALSE(at.busy) << "B34 the reload finds an idle flash" << where;
+            EXPECT_EQ(at.rises, 0u) << "B34 F_NVM.OWED does not rise again" << where;
+            EXPECT_LT(at.hold_ms, kHoldMaxMs) << "B34 the hold ends before its limit" << where;
+            if (alarm) {
+                EXPECT_GT(at.hold_ms, kHoldMs) << "B34 the hold waits for the last attempt" << where;
+            }
+            EXPECT_EQ(at.kept, recovers) << "B34 the last attempt's change is in a slot" << where;
+            reload();
+            ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+            const std::size_t from = frames.size();
+            aem(17, std::vector<std::uint8_t>(8, 0), kCtl, kCtlMac);
+            for (unsigned k = 0; k < 50; ++k) pass_ms();
+            EXPECT_EQ(answered_name(frames, from) == "retried", recovers) << "B34 what the reset restores" << where;
+        }
+    }
+}
+
+TEST_F(Boot, B35TheReloadWaitsForTheFlashItselfUpToTheLimit) {
+    env.reboot = kReboot;
+    for (const bool ends : {true, false}) {
+        reload();
+        nvm_fmodel_blank();
+        nvm_fmodel_fault(NVM_F_NONE, 0, 0);
+        nvm_fmodel_times(1000, 100);
+        ASSERT_EQ(ctrl_plat_boot(&env), CTRL_PLAT_READY);
+        // the third attempt's erase runs past the store's own timeout, or never ends
+        nvm_fmodel_fault(NVM_F_PROGRAM_REFUSE, 2, 0);
+        aem(16, entity_name("lost"), kCtl, kCtlMac);
+        pass_until([](const nvm_status& s) { return s.commits_failed == 2u; }, "B35 two attempts fail");
+        nvm_fmodel_times(9000000, 1000);
+        if (!ends) nvm_fmodel_fault(NVM_F_ERASE_HANG, 1, 0);
+        pass_until([](const nvm_status& s) { return s.phase == NVM_P_ERASE_WAIT; }, "B35 the third erase starts");
+        const Iprog at = reboot_to_iprog();
+        EXPECT_EQ(nvm_store_status()->abandoned, 1u) << "B35 the store gave up";
+        EXPECT_LT(at.drain_ms, 10000u) << "B35 the drain ends as the store gives up";
+        EXPECT_EQ(at.busy, !ends) << "B35 the flash at the reload, hold " << at.hold_ms << " ms";
+        if (ends) {
+            EXPECT_GT(at.hold_ms, kHoldMs) << "B35 the hold waits for the erase to end";
+            EXPECT_LT(at.hold_ms, kHoldMaxMs) << "B35 and ends with it";
+        } else {
+            EXPECT_EQ(at.hold_ms, kHoldMaxMs) << "B35 a flash that never ends its erase: the reload comes all the same";
         }
     }
 }
@@ -1554,10 +1673,9 @@ TEST_F(Boot, B32AHeldWriterIsNotBackedAndARebootDoesNotWait) {
     pass_ms(20);
     pass_ms();
     EXPECT_EQ(saved_state(), kImage | kDirty) << "B32 a change accepted, and nothing claims to save it";
-    aem(42, entity0(), kCtl, kCtlMac);
-    for (unsigned k = 0; k < 500 && reboot_writes().empty(); ++k) pass_ms();
-    ASSERT_EQ(reboot_writes().size(), 1u) << "B32 the REBOOT fires the reset port";
-    EXPECT_EQ(drain(), 0u) << "B32 no save will come, so the drain does not wait";
+    const Iprog at = reboot_to_iprog();
+    EXPECT_EQ(at.drain_ms, 0u) << "B32 no save will come, so the drain does not wait";
+    EXPECT_EQ(at.hold_ms, kHoldMs) << "B32 nor does the PHY hold";
 }
 
 #if MBX_N_IF > 1

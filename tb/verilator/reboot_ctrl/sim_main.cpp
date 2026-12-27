@@ -61,6 +61,13 @@
 //   U19 a frame stored ahead of the port when the wait starts, nothing yet
 //       taken at the port: no PHY hold while it is held there, and the hold
 //       waits for it to reach the PHY
+//   U20 the writer still needs the flash and is done before 3,500 ms of the
+//       hold: the hold is not longer
+//   U21 it is done later, at several distances from a tick: no word before
+//       that, and the words from the next tick on
+//   U22 it is never done: the hold ends after more than 12,000 ms and at
+//       most one tick more, and so does the one after the words
+//   U23 it is done in the hold after the words: that hold ends as U21's
 
 #include "VKL_reboot_ctrl.h"
 #include "verilated.h"
@@ -82,6 +89,7 @@ constexpr uint64_t kMsCycles = 8;
 //! the documented waits (docs/design/REBOOT_RESET.md), independent literals
 constexpr uint64_t kDrainMs = 10000;
 constexpr uint64_t kHoldMs = 3500;
+constexpr uint64_t kHoldMaxMs = 12000;
 //! the egress bound of this leg's MAC statement, an independent literal
 constexpr uint64_t kEgressMs = EGRESS_MS;
 //! the stated bound beyond its milliseconds (KL_reboot_ctrl's banner)
@@ -180,6 +188,10 @@ class RebootBench {
     void prove_the_stated_bound();
     void prove_the_quiet_millisecond_is_continuous();
     void prove_a_frame_ahead_of_the_port_is_waited_for();
+    void prove_a_writer_done_early_costs_nothing();
+    void prove_the_reload_waits_for_the_writer();
+    void prove_the_wait_for_the_writer_ends();
+    void prove_the_next_hold_waits_too();
 
     VKL_reboot_ctrl* dut = nullptr;
     milan::tb::Checker ck{"reboot_ctrl"};
@@ -202,6 +214,7 @@ void RebootBench::reset(unsigned phase) {
     dut->mac_tx_frame_i = 0;
     dut->mac_flush_i = 0;
     dut->path_busy_i = 0;
+    dut->nvm_owed_i = 0;
     status(false, false, false);
     run(4);
     dut->rst_n = 1;
@@ -272,6 +285,7 @@ void RebootBench::prove_idle_is_inert() {
     bool inert = true;
     for (uint64_t i = 0; i < (kDrainMs + kHoldMs + kEgressMs + 4) * kMsCycles; ++i) {
         status((i >> 5) & 1, (i >> 7) & 1, (i >> 9) & 1);
+        dut->nvm_owed_i = (i >> 6) & 1;
         if ((i & 63) == 0) dut->mac_txend_tgl_i = !dut->mac_txend_tgl_i;
         dut->mac_flush_i = (i >> 11) & 1;
         step();
@@ -582,9 +596,10 @@ void RebootBench::prove_the_stated_bound() {
         const std::string tag = "U17 phase " + std::to_string(phase);
         offer_frame(2);                 // never sent
         status(true, true, true);       // never committed
+        dut->nvm_owed_i = 1;            // and never done with the flash
         const uint64_t n = request_to_hold((kDrainMs + kEgressMs + 8) * kMsCycles);
-        const uint64_t hold = grade_burst(tag, (kHoldMs + 4) * kMsCycles);
-        grade_bound(tag + " deadline and bound:", n + hold, kDrainMs + kEgressMs + kHoldMs + 3);
+        const uint64_t hold = grade_burst(tag, (kHoldMaxMs + 4) * kMsCycles);
+        grade_bound(tag + " deadline and bound:", n + hold, kDrainMs + kEgressMs + kHoldMaxMs + 3);
     }
 }
 
@@ -625,6 +640,63 @@ void RebootBench::prove_a_frame_ahead_of_the_port_is_waited_for() {
     grade_quiet("U19 it reaches the PHY: from its end", n, kSyncClocks + 2);
 }
 
+void RebootBench::prove_a_writer_done_early_costs_nothing() {
+    reset(2);
+    dut->nvm_owed_i = 1;                // its commit goes on without a live writer: the alarm is up
+    const uint64_t n = request_to_hold(4 * kMsCycles);
+    grade_quiet("U20 the writer needs the flash, nothing in the MAC: from the request", n, 2);
+    run((kHoldMs - 1) * kMsCycles);
+    ck.dec("U20 no IPROG word before 3,500 ms", dut->icap_csib_o, 1);
+    dut->nvm_owed_i = 0;
+    const uint64_t hold = (kHoldMs - 1) * kMsCycles + grade_burst("U20", 6 * kMsCycles);
+    ck.that("U20 a writer done before 3,500 ms: the hold is at most one tick longer than that",
+            hold > kHoldMs * kMsCycles && hold <= (kHoldMs + 1) * kMsCycles);
+}
+
+void RebootBench::prove_the_reload_waits_for_the_writer() {
+    //! done 7,000 ms into the hold, at every distance from a tick
+    for (uint64_t at = 0; at < kMsCycles; ++at) {
+        reset(2);
+        const std::string tag = "U21 clock " + std::to_string(at);
+        dut->nvm_owed_i = 1;
+        request_to_hold(4 * kMsCycles);
+        bool waits = true;
+        for (uint64_t i = 0; i < 7000 * kMsCycles + at; ++i) {
+            step();
+            waits = waits && dut->icap_csib_o == 1 && dut->phy_hold_o == 1;
+        }
+        ck.that(label(tag, "the writer needs the flash for 7,000 ms: no IPROG word").c_str(), waits);
+        dut->nvm_owed_i = 0;
+        const uint64_t n = grade_burst(tag, 4 * kMsCycles);
+        ck.that(label(tag, "it is done: the words start on the next tick").c_str(), n <= kMsCycles);
+    }
+}
+
+void RebootBench::prove_the_wait_for_the_writer_ends() {
+    reset(5);
+    dut->nvm_owed_i = 1;                // a flash that never ends its erase
+    request_to_hold(4 * kMsCycles);
+    for (const char* tag : {"U22 the first hold:", "U22 the hold after the words:"}) {
+        const uint64_t hold = grade_burst(tag, (kHoldMaxMs + 4) * kMsCycles);
+        std::printf("  [i] %s %llu clocks\n", tag, static_cast<unsigned long long>(hold));
+        ck.that(label(tag, "longer than 12,000 ms").c_str(), hold > kHoldMaxMs * kMsCycles);
+        ck.that(label(tag, "...and at most one tick more").c_str(), hold <= (kHoldMaxMs + 1) * kMsCycles);
+    }
+}
+
+void RebootBench::prove_the_next_hold_waits_too() {
+    reset(1);
+    request_to_hold(4 * kMsCycles);
+    grade_burst("U23 first", (kHoldMs + 4) * kMsCycles);
+    dut->nvm_owed_i = 1;
+    run(5000 * kMsCycles);
+    ck.dec("U23 the writer needs the flash in the hold after the words: no word for 5,000 ms",
+           dut->icap_csib_o, 1);
+    dut->nvm_owed_i = 0;
+    const uint64_t n = grade_burst("U23 second", 4 * kMsCycles);
+    ck.that("U23 it is done: the words start on the next tick", n <= kMsCycles);
+}
+
 int RebootBench::execute(bool egress_only) {
     const milan::tb::Model<VKL_reboot_ctrl> model;
     dut = model.get();
@@ -659,6 +731,10 @@ int RebootBench::execute(bool egress_only) {
     prove_the_stated_bound();
     prove_the_quiet_millisecond_is_continuous();
     prove_a_frame_ahead_of_the_port_is_waited_for();
+    prove_a_writer_done_early_costs_nothing();
+    prove_the_reload_waits_for_the_writer();
+    prove_the_wait_for_the_writer_ends();
+    prove_the_next_hold_waits_too();
 
     return ck.report();
 }

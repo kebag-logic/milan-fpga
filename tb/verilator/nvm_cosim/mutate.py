@@ -63,7 +63,7 @@ MUTANTS = {'A01_composite_durable_bit': ('rtl',
                                  '\t\treturn;\n')]),
  'F06_ack_after_failed_slot': ('fw',
                                [('\t\tnvm_csr_write(NVM_W_STAT, NVM_STAT_VALID | vd);\n'
-                                 '\t\tmilan_write(MILAN_PP_NVM_STAT, NVM_STROBE_RELEASE);\n',
+                                 '\t\tnvm_release();\n',
                                  '\t\tnvm_csr_write(NVM_W_STAT, NVM_STAT_VALID | vd);\n'
                                  '\t\tmilan_write(MILAN_PP_NVM_STAT, NVM_STROBE_ACK | (cap.id '
                                  '<< 16));\n')]),

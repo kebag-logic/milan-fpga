@@ -12,7 +12,7 @@ The flash keeps its journal across the reset, as the configuration reload boots 
 - **[The SoC and the testbench](#the-soc-and-the-testbench)** -- The split boot simulation's SoC with two pad groups more, and the reset sequence the testbench stands for.
 - **[The runs](#the-runs)** -- The four scripts, from a blank flash to the boot after the reset and the replay after a cut.
 - **[What is graded](#what-is-graded)** -- Each grade, its acceptance item and its clause.
-- **[Plants and controls](#plants-and-controls)** -- The five planted images and the seven grader controls, each caught by its own finding's words.
+- **[Plants and controls](#plants-and-controls)** -- The five planted images and the nine grader controls, each caught by its own finding's words.
 - **[Results](#results)** -- The order, the bound, the journal, the restore and the advertisement, as measured.
 - **[Limits](#limits)** -- What the simulation does not model.
 
@@ -52,7 +52,7 @@ On the reset port's rise it runs `KL_reboot_ctrl`'s sequence ([`hdl/milan/KL_reb
 |---|---|---|
 | DRAIN | F_NVM, as the firmware last committed it, says no live writer or nothing accepted outside a slot; else at 10,000 ms | also stopped at 1,000 ms; a write completes in about 400 ms |
 | EGRESS | on a tick once the mailbox has sent nothing since the previous tick; else at 5 ms | as the RTL |
-| HOLD | the PHY hold rises | 50 ms of the RTL's 3,500 ms, then the run ends at the reload and writes the journal |
+| HOLD | 3,500 ms after the PHY hold rises, or later when F_NVM.OWED is low; else at 12,000 ms | 50 ms for the 3,500 ms and 1,000 ms for the 12,000 ms, then the run ends at the reload and writes the journal |
 
 ## The runs
 
@@ -76,7 +76,7 @@ The shape has one configuration and one AUDIO_UNIT rate, so those two are read a
 | NATIVE | | each run's exit status and its checker's tally, read as the sweep reads a suite log |
 | REFUSE | 5 | each refused REBOOT answered as IEEE 1722.1-2021 7.4.43 states (BAD_ARGUMENTS, NOT_SUPPORTED twice, NO_SUCH_DESCRIPTOR) at cdl 16, no notification, no reset, and GET_CONFIGURATION answered after them |
 | ORDER | 2, 3 | the REBOOT of ENTITY 0 answered SUCCESS; that response, its one notification (7.5.2) and ENTITY_DEPARTING (Milan v1.2 5.6.3.3) leaving the mailbox before the reset port fires, in that order; the port firing at all. As the processor (REQ-FWX-001): the window's BIND_RX reaching the mailbox between the SUCCESS and the port, and neither it nor the window's AEM command answered; no frame but ADP's leaving after ENTITY_DEPARTING, and none after the port; no frame given after the port taken |
-| JOURNAL | 4 | the REBOOT inside the write (after its erase, before its last page); the drain ended because the state was durable; after the reset every item reads back as before it; the cut's replay reads one whole snapshot, the saved one or the cut write's |
+| JOURNAL | 4 | the REBOOT inside the write (after its erase, before its last page); the drain ended because the state was durable; F_NVM.OWED up in that write and low at the reload (#1210); after the reset every item reads back as before it; the cut's replay reads one whole snapshot, the saved one or the cut write's |
 | RESTORE | 1 | `check_release_state_restored` over the six settable items and the binding; the other two read back unchanged |
 | ADP | 1 | an ENTITY_AVAILABLE after the reset, and the REBOOT-to-advertisement time under 20,000 ms (valid_time 10, Milan v1.2 5.6.2) |
 | BOUND | | the measured cycles from the REBOOT command's last byte to the reset port, and on to the PHY hold |
@@ -101,6 +101,8 @@ Each grader control plants one edit into a clean run's log and must give a findi
 | `response-after-the-port` | the reset port's rise moved to the cycle after the REBOOT arrived | ORDER: the REBOOT's SUCCESS left the mailbox after the reset port fired |
 | `frame-after-the-departing` | an ACMP frame one cycle after the first ENTITY_DEPARTING | ORDER: a frame other than ADP's left the mailbox after ENTITY_DEPARTING |
 | `drain-at-its-cap` | the drain ended at its cap | JOURNAL: the drain ended cap |
+| `reload-in-the-write` | the reload with F_NVM.OWED up | JOURNAL: the reload came with F_NVM.OWED owed |
+| `need-never-said` | F_NVM.OWED cleared in every commit | JOURNAL: F_NVM.OWED was not up in the write |
 | `no-advertisement` | the boot's ADP frames deleted | ADP: no ENTITY_AVAILABLE after the reset |
 | `name-reverted` | the entity name read back changed | RESTORE: the #396 grader says FAIL, `entity_names` |
 | `binding-lost` | the binding's talker zeroed | RESTORE: the #396 grader says FAIL, `stream_binding` |

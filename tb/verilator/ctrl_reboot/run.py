@@ -35,7 +35,8 @@ Each is graded from its log:
            but ADP's leaves after ENTITY_DEPARTING, none leaves after the port,
            and no frame given after the port fired is taken;
   JOURNAL  (item 4) the REBOOT came inside the write, the drain ended because
-           the state was durable, and the write completed: after the reset
+           the state was durable, and the write completed, F_NVM.OWED up in
+           it and low at the reload: after the reset
            every item reads back as before it. The cut's replay reads back one
            whole snapshot, never a mix;
   RESTORE  (item 1) Milan's eight saved items and the binding, by the #396
@@ -96,8 +97,10 @@ JOBS = 4
 #: wait's bound with its tick (4 ms with the control frame FIFO's line time, #1115), and the PHY hold
 DRAIN_MS, EGRESS_MS, HOLD_MS = 10_000, 5, 3_500
 #: The simulation's own limits: the drain is stopped here (its write completes in milliseconds), and the hold runs
-#: this long before the run ends at the reload
-DRAIN_CAP_MS, HOLD_WINDOW_MS = 1_000, 50
+#: this long before the run ends at the reload, or this long while the writer still needs the flash
+DRAIN_CAP_MS, HOLD_WINDOW_MS, HOLD_CAP_MS = 1_000, 50, 1_000
+#: F_NVM.OWED, the writer's need of the flash (sw/mailbox/mailbox.yaml)
+OWED = 1 << 6
 #: The flash's erase and page program times, in milliseconds: a write spans ticks, so a REBOOT can land inside it
 ERASE_MS, PROGRAM_MS = 20, 0.5
 SIM_LIMIT_S = 8
@@ -334,6 +337,7 @@ def verilate(out: Path, spec: dict, flash_map: Path) -> Path:
         f'constexpr std::uint64_t program_cycles = {int(PROGRAM_MS * cyc)}ULL;',
         f'constexpr unsigned drain_ms = {DRAIN_MS}u, drain_cap_ms = {DRAIN_CAP_MS}u;',
         f'constexpr unsigned egress_ms = {EGRESS_MS}u, hold_window_ms = {HOLD_WINDOW_MS}u;',
+        f'constexpr unsigned hold_cap_ms = {HOLD_CAP_MS}u;',
         'inline const std::string ready_line = "Milan split control firmware: ready\\r\\n";', '']))
     flags = f'-O3 -std=c++17 -Wall -Wextra -I{ROOT}/tb/common -I{out} -I{SIBLING} -I{ROOT}/sw/firmware/ctrl/mbx'
     boot.run(['verilator', '--cc', '--exe', '-Wno-fatal', '-Werror-USERERROR', '-Wno-BLKANDNBLK', '-Wno-WIDTH',
@@ -593,6 +597,12 @@ def grade_reboot(log: Log, spec: dict, full: bool = True) -> tuple[list[str], li
         if drain is None or drain[1] != 'durable':
             findings.append(f'JOURNAL: the drain ended {drain[1] if drain else "never"}, not because the state was '
                             'durable: the write in progress did not complete')
+        reload_ = log.first('RELOAD')
+        if not any(int(r[1], 16) & OWED for r in log.events.get('NVM', []) if int(r[0]) < (reboot_at or 0)):
+            findings.append('JOURNAL: F_NVM.OWED was not up in the write the REBOOT came inside')
+        if reload_ is None or reload_[1] != 'idle':
+            findings.append(f'JOURNAL: the reload came with F_NVM.OWED {reload_[1] if reload_ else "never read"}, '
+                            'the writer still at the flash')
         report.append(f'JOURNAL the write\'s erase at {erases[0] if erases else None}, the REBOOT at {reboot_at}, '
                       f'{sum(p > (reboot_at or 0) for p in programs)} page program(s) after it; the drain '
                       f'{drain[1] if drain else None}')
@@ -753,6 +763,11 @@ CONTROLS: dict[str, tuple[str, Callable[[str], str], tuple[str, ...]]] = {
                                   ('ORDER: a frame other than ADP\'s left the mailbox after ENTITY_DEPARTING',)),
     'drain-at-its-cap': ('reboot', lambda t: re.sub(r'^DRAIN (\d+) durable$', r'DRAIN \1 cap', t, flags=re.M),
                          ('JOURNAL: the drain ended cap',)),
+    'reload-in-the-write': ('reboot', lambda t: re.sub(r'^RELOAD (\d+) idle$', r'RELOAD \1 owed', t, flags=re.M),
+                            ('JOURNAL: the reload came with F_NVM.OWED owed',)),
+    'need-never-said': ('reboot', lambda t: re.sub(r'^(NVM \d+) (\w+)$',
+                                                   lambda m: f'{m[1]} {int(m[2], 16) & ~OWED:08x}', t, flags=re.M),
+                        ('JOURNAL: F_NVM.OWED was not up in the write',)),
     'no-advertisement': ('after', lambda t: '\n'.join(ln for ln in t.splitlines()
                                                       if not re.match(r'TX \d+ \d+ 0 ', ln)) + '\n',
                          ('ADP: no ENTITY_AVAILABLE after the reset',)),
