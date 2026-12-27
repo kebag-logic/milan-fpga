@@ -2143,12 +2143,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   end : mac_addr_seq
   assign tx_sa_ok_w = mac_alo_wr_r & mac_ahi_wr_r;
 
-  // ==========================================================================
-  //  PTP hardware clock (CSR-configured)
-  // ==========================================================================
-  //! PHC knob ownership: the plane owns adjfine/adjtime when enabled
-  //! (constant-folds to the CSR face when the option is off); settime
-  //! (tod_wr/cmd_load) always stays with software -- boot sets the epoch.
+  // ---- the PTP hardware clock ----
+  //! with the gPTP engine built, it adjusts the clock's rate and offset; software always sets the time
   wire [31:0] eff_ptp_adj_w    = (GPTP_PLANE_EN_P != 1'b0)
                                ? unsigned'(gptp_adj_w)   : cfg_ptp_adj;
   wire [63:0] eff_ptp_offset_w = (GPTP_PLANE_EN_P != 1'b0)
@@ -2156,12 +2152,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire        eff_ptp_adjust_w = (GPTP_PLANE_EN_P != 1'b0)
                                ? gptp_step_we_w          : cfg_ptp_cmd_adjust;
 
-  //! #545: engine, shadow and servo run on axis_clk. As required by the
-  //! live PHC contract below, gtx_clk == axis_clk; this is pipeline
-  //! alignment, not an asynchronous crossing. Assert immediately, release
-  //! after the shadow addend latch, two ptp_sync flops and counter edge.
-  //! The servo stages this level beside ptp_now_w. A future independent
-  //! PHC clock needs a coherent time/control crossing for both signals.
+  //! The engine's slew level, held on for four more cycles: a changed rate takes that long through ptp_sync into the
+  //! counter. This counts on gtx_clk being axis_clk. A clock of its own for the PHC needs a real crossing here (#545).
   logic [3:0] gptp_slew_tail_r;
   wire gptp_slew_eff_w = gptp_slew_active_w || (|gptp_slew_tail_r);
   always_ff @(posedge axis_clk) begin : slew_rate_alignment
@@ -2169,27 +2161,18 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     else gptp_slew_tail_r <= {gptp_slew_tail_r[2:0], gptp_slew_active_w};
   end : slew_rate_alignment
 
-  //! The PHC is the counter and its CSR crossing, nothing else. ptp_ts_top's
-  //! TX/RX record stampers, their record FIFOs and the tx_ts_ready pulse left
-  //! with the general-data chain (see the TX-trunk note at the interface
-  //! declarations): the TX stamper only ever saw the shaper's idle output and
-  //! both directions' records drained into an always-ready sink, so
-  //! IRQ_STATUS[0] and PTP_INGRESS/EGRESS_LAT had no consumer. o_ptp_now is
-  //! what the AAF/CRF talkers, the latency taps and the fabric gPTP plane
-  //! read; the plane times its own frames, its ingress tap off
-  //! rx_axis_fabric and its egress reconstructed from a launch observation
-  //! at the MAC's own transmit stream rather than taken at this datapath's
-  //! MAC boundary, which sits upstream of the MAC's queueing (#360).
+  //! The PHC is the counter and the crossing from its registers. The gPTP engine takes the times of its own frames:
+  //! arrivals from rx_axis_fabric, departures at the MAC's output, behind the MAC's queues (#360).
   wire        phc_enable_ts_w;
   wire [31:0] phc_incr_ts_w, phc_adj_ts_w;
   wire [63:0] phc_tod_wr_ts_w, phc_offset_ts_w, phc_tod_snap_ts_w;
   wire        phc_load_ts_w, phc_adjust_ts_w, phc_snapshot_ts_w;
   wire        phc_tod_snap_valid_ts_w;
-  //! PPS alarm, PHC side (#260). All four are structural zero when PPS_P = 0.
+  //! the PPS output (#260); 0 if it is not built
   wire        phc_pps_enable_ts_w, phc_pps_arm_ts_w;
   wire [63:0] phc_pps_target_ns_ts_w, phc_pps_target_live_ns_ts_w;
 
-  //! CSR -> PHC clock-domain crossing (axis_clk -> gtx_clk + snapshot return).
+  //! registers to PHC, and the snapshot back
   ptp_csr_sync #(
     .TS_WIDTH   (64),
     .INCR_WIDTH (32),
@@ -2230,8 +2213,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .t_pps_target_live_ns    (phc_pps_target_live_ns_ts_w)
   );
 
-  //! the 64-bit PHC (REQ-PTP-01/02): gtx_clk == axis_clk in every real
-  //! instantiation, which is what lets ptp_now_w be read synchronously
+  //! gtx_clk is axis_clk in every build, so ptp_now_w is read without a crossing
   timestamp_counter #(
     .COUNTER_WIDTH (64),
     .INCR_WIDTH    (32),
@@ -2259,23 +2241,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .pps_target_ns_o         (phc_pps_target_live_ns_ts_w)
   );
 
-  // ==========================================================================
-  //  RX destination-MAC filter (TCAM, REQ-MAC-02)
-  // ==========================================================================
-  //! link guard: hardware eth-clock liveness -> automatic MAC reinit across
-  //! link bounces (the 2026-07-19 TX-wedge class), plus the first hardware
-  //! link estimate. LINK_CTRL[1] stays OR-ed in as a firmware fallback.
+  // ---- link guard and MAC reset ----
+  //! KL_link_guard sees from the PHY's clocks that the link went away and resets the MAC when it is back. Software can
+  //! ask for the same reset (LINK_CTRL[1]).
   wire [31:0] linkg_stat_w;
   wire        cfg_linkg_dis, cfg_linkg_freeze;
   wire        linkg_reinit_w, linkg_eth_rst_w, linkg_est_w;
   wire        linkg_epi_start_w, linkg_epi_done_w, linkg_epi_busy_w;
-  //! The gPTP plane's own recovery request (#360). When the plane fences
-  //! its egress it owes the frames it fenced off a recovery episode that
-  //! really destroys them, and it cannot wait for a cable to bounce: it
-  //! joins the EXISTING manual trigger instead, which runs the same
-  //! sequenced eth-then-sys reset the firmware's LINK_CTRL[1] does. No
-  //! reset source, net or topology is added by this - one more requester
-  //! on one existing trigger.
+  //! the gPTP engine asks for the same reset, to destroy the frames that it has withdrawn (#360)
   wire        gptp_recov_req_w;
 
   KL_link_guard link_guard (
@@ -2300,39 +2273,22 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   assign eff_link_w = i_link_up & cfg_sw_link &
                       (cfg_linkg_dis | linkg_est_w);
-  //! Counter-only link view: PHY + guard, without firmware qualification.
-  //! One physical flap = guard pair (DEAD_CYC_C = 4,096 axis_clk cycles to
-  //! detect, SETTLE_CYC_C = 2,097,152 to settle: 82 us and 41.94 ms at the
-  //! 50 MHz Milan clock of the AX7101 build, 41 us and 20.97 ms at 100 MHz)
-  //! + a second delayed firmware qualification pair (if any) -> the
-  //! Milan LINK_UP/LINK_DOWN counters read +2 per flap on eff_link. The
-  //! counters follow the physical event; eff_link keeps gating ADP/datapath.
+  //! the link without software's word. Nothing reads it: the counters of link changes use eff_link_w
   wire cnt_link_w;
   assign cnt_link_w = i_link_up & (cfg_linkg_dis | linkg_est_w);
   assign o_mac_reinit = linkg_reinit_w;
   assign o_eth_rst    = linkg_eth_rst_w;
 
-  //! REQ-MAC-02: the station-address filter inputs the CSR has exported since
-  //! 2026-07-01 (promisc/allmulti/MAC_ADDR/MC_HASH) go INTO the RX filter here;
-  //! before this they only left milan_datapath as ports for a MAC that does no
-  //! address filtering, so non-matching unicast was never dropped in HW.
-  //! Armed by TCAM_CTRL[1] (reset 0 = legacy default_pass miss policy).
-  //! RXFILT_P = 0 prunes the filter AND its TCAM (see the parameter note).
-  //! The tie-off is a straight wire, which is EXACTLY what the shipping
-  //! filter emits with promisc_i = 1: every beat forwarded, tready passed
-  //! back combinationally, no drop. The TCAM_* CSR window still accepts
-  //! writes; nothing reads them, so a pruned build is explicitly promiscuous.
+  // ---- receive filter by destination address ----
+  //! TCAM_CTRL[1] turns it on; before that the default of the table decides. RXFILT_P = 0 builds neither the filter nor
+  //! its table: every frame passes, and nothing reads the TCAM registers.
   generate if (RXFILT_P != 0) begin : g_rx_filter
   rx_mac_filter #(.TDATA_WIDTH(TDATA_WIDTH)) rx_filter (
     .clk_i(axis_clk), .rst_n(axis_resetn),
     .addr_filter_en_i(cfg_tcam_addr_filt_en),
     .promisc_i      (cfg_mac_promisc),
     .allmulti_i     (cfg_mac_allmulti),
-    //! BYTE ORDER: cfg_mac_addr = {MAC_ADDR_HI[15:0], MAC_ADDR_LO} holds the
-    //! station MAC LSB-first (wire byte 0 in [7:0], matching the CSR words);
-    //! rx_mac_filter compares MSB-first
-    //! against the wire, same as the TCAM key. Swap, exactly as the AAF talker
-    //! instantiation above does.
+    //! cfg_mac_addr has the first octet in [7:0], and the filter wants it at the top
     .station_mac_i  ({cfg_mac_addr[7:0],   cfg_mac_addr[15:8],
                       cfg_mac_addr[23:16], cfg_mac_addr[31:24],
                       cfg_mac_addr[39:32], cfg_mac_addr[47:40]}),
@@ -2354,9 +2310,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .m_tvalid(rx_axis_fabric.tvalid),
     .m_tlast (rx_axis_fabric.tlast),
     .m_tready(rx_axis_fabric.tready),
-    //! Verdict rails are observation-only levels (rx_mac_filter.sv contract);
-    //! nothing in this datapath consumes them, so they stay open rather than
-    //! being routed to a consumer that would ignore them.
+    //! open: nothing here needs the verdict
     .frame_action_o(), .frame_match_o(), .frame_dropped_o()
   );
   end else begin : g_no_rx_filter
@@ -2396,21 +2350,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign adp_state = 4'd0;
   assign adp_disc_seen_p = 1'b0;
 
-  // ==========================================================================
-  //  AECP / AEM listener (IEEE 1722.1 / Milan v1.2). The local legacy engine
-  //  is deleted; KL_pp_shadow below integrates the protocol processor's active
-  //  responder and its live gather faces.
-  // ==========================================================================
-
-  // ==========================================================================
-  //  Milan Table 5.4 diagnostic counters, one context per Stream Output
-  //  (AAF talkers + the CRF Media Clock Output). Serves AECP GET_COUNTERS
-  //  per index - 5.4.2.25 Table 5.17 "implement and return" - with the
-  //  clause's interval + reset-on-start semantics. The streaming level is
-  //  the COMPOSED per-talker admission gate; the CRF context's level is its
-  //  enable (a CRF output emits whenever enabled - the untagged fallback is
-  //  deliberately alive), and its PDU event derives from the tx counter.
-  // ==========================================================================
+  // ---- faces through which the processor asks for data ----
+  //! The counters of the Stream Outputs (Milan v1.2 Table 5.4), one row for each AAF talker and one for the CRF output.
+  //! A row starts anew when its stream starts.
   wire        aaf_frame_p_w;
   wire [3:0]  aaf_frame_idx_w;
   wire        aaf_frame_tu_w;
@@ -2419,14 +2361,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [3:0]  aecp_diag_idx_w;
   wire [5*32-1:0] tkdiag_cnt_w;
   wire [ACMP_SRC_C-1:0] tkd_dirty_p_w /* verilator public_flat_rd */;
-  //! the processor's GET_COUNTERS read face (served further down)
+  //! GET_COUNTERS
   wire        pp_ctr_req_w;
   wire [15:0] pp_ctr_desc_type_w;
   wire [15:0] pp_ctr_desc_index_w;
   wire  [5:0] pp_ctr_word_w;
   wire [31:0] pp_ctr_data_w;
   wire        pp_ctr_wait_w;
-  //! ...and its GET_AUDIO_MAP read face (served beside the counters mux)
+  //! GET_AUDIO_MAP
   wire        pp_amap_req_w;
   wire [15:0] pp_amap_desc_type_w;
   wire [15:0] pp_amap_desc_index_w;
@@ -2435,12 +2377,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire  [7:0] pp_amap_rec_w;
   logic [63:0] pp_amap_data_w;
   wire        pp_amap_wait_w;
-  //! ADD/REMOVE_AUDIO_MAPPINGS transaction face. The processor drives the
-  //! ppo_* nets; the transaction server below reads the pp_* ones, which are
-  //! the processor's beats except while the #637 map restore owns the face
-  //! (amr_own_r): the restore then applies a saved set through the same
-  //! validation and commit a controller's ADD/REMOVE takes (D3 15 item 7,
-  //! value-rule parity by reuse), while the processor's beats wait.
+  //! ADD_AUDIO_MAPPINGS and REMOVE_AUDIO_MAPPINGS. The processor drives the ppo_ signals, and the server below reads
+  //! the pp_ ones. While the restore of the saved maps has the face (amr_own_r), those come from it, and the processor
+  //! waits. So a saved map passes the same checks as one from a controller (#637).
   wire        ppo_amap_edit_req_w;
   wire  [2:0] ppo_amap_edit_phase_w;
   wire        ppo_amap_edit_remove_w;
@@ -2457,11 +2396,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [63:0] pp_amap_edit_record_w, pp_amap_edit_value_w;
   logic [63:0] pp_amap_edit_data_w;
   wire        pp_amap_edit_wait_w;
-  //! the map restore's beats (block amr_fsm), registered
+  //! the restore's side (block amr_fsm)
   logic        amr_own_r;
-  //! 1 from reset to the map restore's end (amap_boot_busy_w, the faces'
-  //! waits, the entity enable); amr_rs_run_w the part after the D3 terminal;
-  //! amr_rb_r the one-clock roll-back of every map to its reset set
+  //! hold_r: from the reset to the end of the maps' restore. run_w: the part of it after the processor's own restore.
+  //! rb_r: for one cycle, every map goes back to its reset value
   logic        amr_rs_hold_r;
   logic        amr_rs_run_w;
   logic        amr_rb_r;
@@ -2481,7 +2419,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign pp_amap_edit_count_w  = amr_own_r ? amr_ed_count_r : ppo_amap_edit_count_w;
   assign pp_amap_edit_rec_w    = amr_own_r ? amr_ed_rec_r : ppo_amap_edit_rec_w;
   assign pp_amap_edit_record_w = amr_own_r ? amr_ed_record_r : ppo_amap_edit_record_w;
-  // Milan-info gather face (GET_STREAM_INFO / GET_AVB_INFO / GET_AS_PATH)
+  // GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH
   wire        pp_gsi_req_w;
   wire  [1:0] pp_gsi_kind_w;
   wire [15:0] pp_gsi_desc_type_w, pp_gsi_desc_index_w;
@@ -2490,9 +2428,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [63:0] pp_gsi_prop_fmt_w;
   logic [63:0] pp_gsi_data_w;
   wire        pp_gsi_wait_w;
-  //! CRF PDU strobe from the tx counter delta; deferred one cycle when an
-  //! AAF frame pulse occupies the diag event port (events are ~8.5 k/s
-  //! against a 50+ MHz clock, so the skid never accumulates)
+  //! The CRF talker has sent a PDU. An AAF frame in the same cycle goes first, and this event waits for a free cycle.
   logic [31:0] tkd_crfq_r;
   logic        tkd_crf_pend_r;
   wire         tkd_crf_p_w = tkd_crf_pend_r & ~aaf_frame_p_w;
@@ -2515,130 +2451,48 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   end else begin : g_tkd_nocrf
     assign tkd_streaming_w = aaf_stream_en_w;
   end endgenerate
-  // --------------------------------------------------------------------------
-  //  IEEE 1722-2016 4.4.4.3: the mr (media clock restart) level. The clause
-  //  is a shall for a talker whose timestamps come from a received CRF
-  //  stream - "any streams deriving timestamps from the CRF stream shall
-  //  toggle the mr bit if a disruption of the CRF stream occurs" - and that
-  //  is exactly this fabric when clk_src selects the CRF media clock
-  //  (AEM_CRF_CLKSRC_C, index 1 on every shipping shape under #629's D1).
-  //  crf_locked_w falling IS the disruption: KL_crf_rx drops lock after
-  //  100 ms of CRF silence or at an unbind (#653), and needs 8 clean PDUs
-  //  to re-lock, so the edge is the debounced verdict, not a per-PDU twitch.
-  //  crf_locked_w RISING is the return (#761): the media clock moves from
-  //  holdover back onto the CRF, a change of its source that needs its own
-  //  restart (4.4.4.3), so either lock edge requests one.
-  //
-  //  The CRF requests are IGNORED unless the CRF clock is the one in use: on
-  //  an internal media clock there is no CRF stream to be disrupted, so
-  //  toggling mr would be a false alarm to every listener. A PHC-only
-  //  re-base is not a restart request (#602, below).
-  // --------------------------------------------------------------------------
-  //! IEEE 1722-2016 4.4.4.3 disruption pulse: crf_locked_w falls while CRF is
-  //! the selected media clock source, and the return pulse when it rises
-  //! again (#761). The clause's OTHER mandatory trigger, a
-  //! change of the media clock SOURCE (PICS Table F.7 AAF-5, AAF:M), is
-  //! detected INSIDE KL_media_clock_restart from clk_src_i, so all of 4.4.4.3
-  //! lives in the one module.
+  // ---- media clock restart: the mr bit ----
+  //! A talker toggles mr when the media clock that its timestamps come from is disrupted or changes (IEEE 1722-2016
+  //! 4.4.4.3, 10.4.3). mcr_restart_p_w asks for that on every output:
+  //!   the followed CRF stream   its receiver loses lock or gets it back (#761), or its own mr toggles
+  //!   the followed AAF stream   its meter times out after 100 ms of silence, or its mr toggles (#629)
+  //! KL_media_clock_restart sees a change of the source by itself. Only the stream that is followed counts, so the CRF
+  //! terms stand behind crf_clk_selected_r; the AAF meter runs only while its stream is selected. A step of the PHC
+  //! asks for no restart: it moves the presentation times and not the media clock, and tu reports it (#602).
+  //! docs/design/MEDIA_CLOCK_FOLLOWING.md, part (c), has the clauses.
   logic tkd_crflk_q_r;
   always_ff @(posedge axis_clk) begin : mcr_trigger
     if (!axis_resetn) tkd_crflk_q_r <= 1'b0;
     else              tkd_crflk_q_r <= crf_locked_w;
   end : mcr_trigger
-  //! ... and the THIRD trigger, the one 4.4.4.3 names beside the disruption:
-  //! "or if the mr bit in the CRF stream has been toggled". crf_mr_toggle_p_w
-  //! is that echo, straight off the accepted PDU (gh #62 H2a). It joins the
-  //! disruption pulse INSIDE the same clock-source gate, which is 10.4.3's
-  //! own scoping and not a convenience: "If a Listener is receiving both a
-  //! media stream and a CRF stream, only the mr bit from the stream being
-  //! used by the Listener for recovering the media clock is valid" - on an
-  //! internal media clock the received CRF bit governs nothing here, and
-  //! echoing it would restart every listener's clock over a stream this
-  //! device is not slaved to.
-  //! crf_clk_selected_r - the LIVE verdict (#74): with INTERNAL selected,
-  //! 4.4.4.3's "disruption of the CRF stream" is not a disruption of OUR
-  //! clock and must not toggle mr on our streams; with the CRF source
-  //! selected, it is exactly the mandatory trigger, now reachable.
-  //! #602 ruling 5859297355 supersedes #387's PHC-step restart cause.
-  //! A PHC-only re-base changes presentation time, not the INTERNAL/CRF
-  //! media-clock source. It keeps mr and MEDIA_RESET unchanged; tu and
-  //! its holdover still signal the gPTP discontinuity (4.4.4.7/10.4.5).
-  //! The render stage takes no re-base either (#632): it places every PDU
-  //! by its own timestamp against the domain event, which steps with the
-  //! PHC, and its frame count does not step (KL_render_queue, STEP). Real
-  //! source changes and selected-CRF disruption/mr propagation still
-  //! request a restart (4.4.4.3/10.4.3), even alongside a PHC step. The
-  //! restart engine retains its per-stream eight-PDU hold and pending merge.
-  //! #629: a followed AAF stream gains the same two triggers, from the AAF
-  //! clock meter: aafm_disrupt_p_w when the meter's OWN 100 ms timeout drops
-  //! its lock (never the raw lock-fall edge: a change of the followed
-  //! listener, entry and exit clear the meter's lock silently, so a switch
-  //! is declared by the source-change edge alone), and aafm_mr_toggle_p_w,
-  //! the followed stream's received toggle. The meter's enable,
-  //! aaf_clk_selected_r, is their ONE gate: it measures only the selected
-  //! input and holds its era reset otherwise (4.4.4.3 and 10.4.3, last
-  //! paragraphs: only the followed stream's mr counts). The 4.4.4.3 shall
-  //! names CRF; for a followed AAF stream this is the design's reading
-  //! (docs/design/MEDIA_CLOCK_FOLLOWING.md, (c) and `mr`).
-  //! public: the switch test's tap on the request (a harness probe on a
-  //! net, no port or register)
+  //! public: a bench watches the request
   wire mcr_restart_p_w /* verilator public_flat_rd */ =
        (crf_clk_selected_r
         & ((tkd_crflk_q_r ^ crf_locked_w) | crf_mr_toggle_p_w))
        | aafm_disrupt_p_w | aafm_mr_toggle_p_w;
 
-  //! the 4.4.4.3 / 10.4.3 level, for EVERY stream this fabric can emit -
-  //! the AAF talkers AND the CRF Media Clock Output, which is a Talker in
-  //! its own right (PICS Table F.16 CRF-3/CRF-5) and whose stream is exactly
-  //! the one 10.4.3 writes the clause for. One engine, because the REQUESTS
-  //! are a property of the media clock: every restart reaches every output.
-  //! The per-stream half - the ">= 8 AVTPDUs for a given continuous stream"
-  //! hold, and with it whether a request is still pending on that stream
-  //! (#387: a request landing on a pending one merges) - stays per context,
-  //! so the CRF output's 500 PDU/s hold and an AAF talker's 8 kPDU/s hold
-  //! run independently and neither can rush the other.
-  //!
-  //! THE WIDTH IS N_STREAMS + 1, NOT ACMP_SRC_C, and the difference is a
-  //! real one on a shape whose entity declares no CRF Stream Output
-  //! (ACMP_SRC_C == N_STREAMS - the tracked 1x1 config is one). KL_crf_tx is
-  //! instantiated UNCONDITIONALLY and still emits there under the bring-up
-  //! free-run escape (CRFT_CTRL 0x750 with lwSRP off), so it is a CRF Talker
-  //! on the wire whatever the AEM says. Sizing this by the descriptor count
-  //! would hand that talker a tied-off mr = 0 - a stream telling every
-  //! listener "the media clock never restarted" straight through a source
-  //! change, which is the exact defect this round closes. What the
-  //! descriptor count governs is the COUNTER block below (a Stream Output
-  //! that does not exist has no GET_COUNTERS row to serve), not the wire.
+  //! One level for each output. The CRF talker has one in every shape, because KL_crf_tx is always built and can send
+  //! even where the entity has no CRF output. Each stream holds a new value for eight PDUs of its own.
   localparam int MCR_CTX_C = N_STREAMS + 1;
   wire [MCR_CTX_C-1:0] mcr_streaming_w = {cfg_crft_en, aaf_stream_en_w};
   wire [MCR_CTX_C-1:0] mcr_mr_v_w;
   KL_media_clock_restart #(.N_TALKERS_P(MCR_CTX_C)) media_clock_restart (
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .restart_p_i (mcr_restart_p_w),
-    //! LIVE (#74): the 4.4.4.3 source-change trigger fires on a real
-    //! SET_CLOCK_SOURCE now - the module's clk_src_q_r edge detector was
-    //! built for this and spent its first months watching a constant
+    //! a change of it is a restart by itself (#74)
     .clk_src_i   (media_clk_src_r),
     .streaming_i (mcr_streaming_w),
-    //! the SAME muxed PDU feed KL_talker_diag_ctx takes below (AAF strobe or
-    //! the deferred CRF strobe, never both in a cycle) ...
+    //! each PDU that was sent, AAF or CRF, never both in one cycle
     .frame_p_i   (aaf_frame_p_w | tkd_crf_p_w),
     .frame_idx_i (aaf_frame_p_w ? aaf_frame_idx_w : 4'(N_STREAMS)),
-    //! ... and the mr bit the announced PDU really carried, per side: the
-    //! packetizer's stamped bit for an AAF frame, KL_crf_tx's mr_last_o for
-    //! the CRF PDU. Feeding the wire's own bit (not the granted level) is
-    //! what makes the hold count eight TRANSMITTED PDUs at the new value.
+    //! the mr bit that this PDU carried, so the hold counts eight PDUs sent with the new value
     .frame_mr_i  (aaf_frame_p_w ? aaf_frame_mr_w : crft_mr_last_w),
     .mr_o        (mcr_mr_v_w)
   );
   assign aaf_mr_w  = mcr_mr_v_w[N_STREAMS-1:0];
   assign crft_mr_w = mcr_mr_v_w[N_STREAMS];
 
-  //! Milan Table 5.4 per-Stream Output counters. The context count follows
-  //! the generated descriptor shape, not the unconditional CRF transmitter:
-  //! an output absent from AEM has no counter row to serve. AAF and CRF events
-  //! share the same feed as the media-clock-restart generator so MEDIA_RESET
-  //! observes the bit that actually reached the wire.
+  //! Milan v1.2 Table 5.4: the counters of each Stream Output that the entity has, from the same events
   KL_talker_diag_ctx #(
     .N_CTX_P    (ACMP_SRC_C),
     .TICK_CYC_P (DIAG_TICK_CYC_P)
@@ -2647,9 +2501,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .streaming_i (tkd_streaming_w),
     .frame_p_i   (aaf_frame_p_w | tkd_crf_p_w),
     .frame_idx_i (aaf_frame_p_w ? aaf_frame_idx_w : 4'(N_STREAMS)),
-    //! Match the completion strobe to the bit frozen into that PDU. The live
-    //! PHC verdict may change while an AAF frame is draining or while a CRF
-    //! completion event waits behind the AAF event port.
+    //! the tu bit that this PDU carried; the verdict may have changed since
     .tu_i        (aaf_frame_p_w ? aaf_frame_tu_w : crft_tu_last_w),
     .frame_mr_i  (aaf_frame_p_w ? aaf_frame_mr_w : crft_mr_last_w),
     .rd_idx_i    (ctrq_index_r[3:0]),
@@ -2658,46 +2510,25 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .rd_mreset_o (tkdiag_cnt_w[2*32 +: 32]),
     .rd_tu_o     (tkdiag_cnt_w[3*32 +: 32]),
     .rd_ftx_o    (tkdiag_cnt_w[4*32 +: 32]),
-    //! The lossless per-descriptor arbiter below consumes this pulse and
-    //! drives the processor's Table 5.22 GET_COUNTERS notification (#69).
+    //! a counter changed, so the processor sends the counters again (#69)
     .dirty_p_o   (tkd_dirty_p_w)
   );
 
-  //! gh #58 stream-command law truth vectors — the LIVE gates, never
-  //! mirrors. Outputs: aaf_stream_en_w IS the composed 5.3.7.3 wire gate
-  //! (talker_active & lwsrp_stream_gate, bypass/MAAP escapes included -
-  //! a cfg_aaf_bypass build truthfully counts its outputs as streaming,
-  //! so SET_CONFIG / SET_FMT(out) refuse there); the CRF Media Clock
-  //! Output (when this shape has one) contributes crft_emit_en_w, the
-  //! LICENCE-gated emission enable, not the bare CSR bit. A generate,
-  //! not a width-bending ternary (the tkd_streaming_w precedent).
-  //! (the composed per-source streaming truth the deleted AECP stream-command
-  //! law read; no reader remains)
+  //! nothing is left in these two blocks
   generate if (ACMP_SRC_C > N_STREAMS) begin : g_aecp_ostrm_crf
   end else begin : g_aecp_ostrm
   end endgenerate
 
-  //! ------------------------------------------------------------------------
-  //! The deleted local AECP plane has no fallback instance. KL_pp_shadow below
-  //! is the active processor responder and consumes the counter, audio-map, and
-  //! Milan-info gather faces in this file. The assignments below preserve only
-  //! legacy CSR ABI locations for state that has no root integration output.
-  //! Structural zero means "no connected source", not "an active engine is
-  //! idle".
+  // ---- registers of the former AECP engine ----
+  //! The processor serves AECP and has no output for these, so they read 0.
   assign aecp_bdbg0_w = 32'd0, aecp_bdbg1_w = 32'd0, aecp_bdbg2_w = 32'd0;
-  //! Driven by KL_pp_shadow below. This is the processor's authoritative
-  //! LOCK_ENTITY level and gates every local, non-ATDECC map writer.
   assign aecp_current_config = 16'd0;  //! exported config state is not wired into this legacy CSR
   assign aecp_cmd_count = 16'd0;
   assign aecp_resp_count = 16'd0;
-  //! STRUCTURAL ZERO: the deleted local monitor's counters have no source.
-  //! The processor monitor is live; this word cannot measure its activity.
   assign aecp_ctlr_diag = 32'd0;
   assign aemp_stat_w = 32'd0;  //! no AEM patch ingest
-  //! pp_aecp_pt_offset_*/pp_aecp_fmt_in_*/pp_aecp_fmt_out_*: the
-  //! processor per-row settings faces, declared ahead of the
-  //! aecp_in0_fmt fold, their first reader (#193); documented with the
-  //! KL_pp_shadow block below.
+  //! What a controller has set for each stream, with a valid bit: presentation offsets, input formats, output formats.
+  //! Declared ahead of the first reader (#193).
   logic [ACMP_SRC_C*32-1:0]   pp_aecp_pt_offset_w;
   logic [ACMP_SRC_C-1:0]      pp_aecp_pt_offset_v_w;
   logic [ACMP_SINKS_C*64-1:0] pp_aecp_fmt_in_w;
