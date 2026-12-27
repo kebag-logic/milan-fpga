@@ -5055,69 +5055,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign maap_defends    = 8'd0;
   end endgenerate
 
-  // ==========================================================================
-  //  SRP — served by the protocol processor, not by an lwSRP engine here
-  // ==========================================================================
-  //! hdl/ieee8021q/srp/ is DELETED in full - the applicant, the registrar, the
-  //! TA registrar, the walker, the ingress/rx path, the context table, the
-  //! MRPDU serializer, the timers and KL_lwsrp_bw_gate. The processor's SRP
-  //! engine declares Talker Advertise and Listener Ready, registers the
-  //! bridge's answers, adopts the Domain and publishes the result through the
-  //! class-D face.
+  // ---- SRP ----
+  //! The processor declares and registers. A source may send while two of its signals are up (#530, #551):
   //!
-  //! NO SHAPER READS THE SLOPE OR THE VERDICT HERE. The 802.1Qav chain is
-  //! not in this wrapper (NO GENERAL-DATA TX CHAIN at the top of the file,
-  //! HONEST BOUND at the CRF merge): no AAF or CRF frame is credit-shaped.
-  //! The grant OR and slope sum reach one diagnostic word each:
-  //! lwsrp_slope_en -> LWSRP_STATUS[9] and lwsrp_idle_slope -> LWSRP_SLOPE
-  //! 0x698. Licences also read the raw grant PER SOURCE, never that OR or
-  //! sum. No shaper consumes either diagnostic.
+  //!   active    Talker Advertise is declared, a listener is ready and the bandwidth is admitted (Milan v1.2
+  //!             5.3.7.3). After a new declaration it takes the admission for granted for a few rounds of the check.
+  //!   admitted  the bandwidth is granted for the frame size that is declared now. It does not follow the listener.
   //!
-  //! KL_lwsrp_bw_gate sequenced slope and gate with a settling HOLD between
-  //! them: on activation the stream's idleSlope joined the running Sigma,
-  //! then HOLD_CYCLES_C elapsed, then the gate opened; on teardown the gate
-  //! closed, then HOLD_CYCLES_C, then the slope left the Sigma. Its
-  //! invariant, "no stream ever transmits against a slope the shaper has
-  //! not budgeted", needs a shaper, and the only one is the retained,
-  //! uninstantiated chain. It has no object on this wire, and this wrapper
-  //! claims no slope/gate ordering.
-  //!
-  //! The processor has no hold. KL_srp_admission walks its sources and
-  //! latches grant_r, gslope_r and sum_r TOGETHER at the end of a PUBLISHED
-  //! round, one that saw every requesting source's current slope (processor
-  //! issue 112); the published sr_admitted_o is grant_r AND the live
-  //! request, and an accepted (re)declaration retires its source's grant
-  //! until its new slope is evaluated.
-  //!
-  //! THE LICENCE (#530, #551): ACTIVE AND the real per-source grant.
-  //! ACTIVE supplies the processor's complete Milan v1.2 5.3.7.3 verdict:
-  //! Talker Advertise, not failed, Listener Ready or Ready Failed, admitted.
-  //! Its admission term includes opt_r for three PUBLISHED admission rounds.
-  //! sr_admitted_o excludes opt_r. Processor #112 clears the declaring
-  //! source's grant until its current TSpec has been evaluated. Rounds that
-  //! meet a pending declaration publish nothing; other grants and the slope
-  //! sum hold. Requiring the real grant prevents optimistic admission alone
-  //! from licensing any CRF or AAF consumer, including changed TSpecs.
-  //!
-  //! OPENING EDGE - a declaration clears its Listener registrar. Normally
-  //! Listener Ready arrives after the real grant and adds no start delay.
-  //! A registering Listener event decoded inside the optimistic window can
-  //! raise ACTIVE earlier. The licence also requires the real grant.
-  //! The two-source fixture measures added delay for both TSpec histories;
-  //! see tb/verilator/milan_dp/README.md for the measured cycle counts.
-  //!
-  //! REFUSED - no real grant; ACTIVE may pulse but the licence stays closed.
-  //! No STREAM_START/STREAM_STOP pair, Table 5.4 counter reset or PDU follows.
-  //! ACTIVE falls when optimism expires; Talker Failed follows.
-  //! LWSRP_STATUS[6] remains raw |ACTIVE; source 0's gate bit [8] and
-  //! CRFT_CTRL[6]/[7] require the real grant as well.
-  //!
-  //! CLOSING EDGE - either ACTIVE or the real grant falling closes the gate.
-  //! The raw grant does not follow Listener withdrawal; ACTIVE does. The
-  //! grant drops with withdrawal or re-declaration until that is evaluated.
-  //! LWSRP_SLOPE is latched by PUBLISHED rounds and can retain a withdrawn
-  //! declaration's slope until the next publication. No shaper consumes it.
-  //! A future shaping lane must prove its own slope/gate ordering.
+  //! tb/verilator/milan_dp/README.md, "The #530 CRF talker licence leg", measures when they open and close. No shaper
+  //! stands behind them: nothing here limits the rate of AAF or CRF.
   assign lwsrp_stream_gate = pp_cd_srp_active_w[SRP_TALKERS_C-1:0] &
                              pp_cd_srp_sr_admitted_w[SRP_TALKERS_C-1:0];
   //! for the registers alone (LWSRP_STATUS [9], LWSRP_SLOPE 0x698): what is admitted, whether it may send or not
@@ -5139,25 +5085,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
                                 SRP_TK_REG_ADVERTISE_C);
   assign lwsrp_ta_failed     = |pp_cd_srp_snk_fail_code_w[7:0];
   assign lwsrp_ta_fail_code  = pp_cd_srp_snk_fail_code_w[7:0];
-  //! LWSRP_STATUS[3:0] DESCRIBES ONE SUBJECT, as it did before the lwSRP
-  //! engine was deleted (eff99a9c): the Listener attribute REGISTERED on
-  //! talker SOURCE 0. Its four-packed value is what the processor publishes
-  //! on lstn_reg_state (802.1Q 35.2.2.7.4 FourPackedEvents, encoded by
-  //! srp_pkg::srp_decl_e, which this file compares against by name rather
-  //! than by bit index). [1:0] is that value; [2] "registered" is any value
-  //! but Ignore, AskingFailed INCLUDED - that inclusion is the whole point
-  //! of the field: eff99a9c^:hdl/ieee8021q/srp/KL_lwsrp_top.sv:429 needed
-  //! listener_reg_o set for an AskingFailed Listener, and the talker term at
-  //! eff99a9c^:hdl/milan/milan_datapath.sv:3608-3614 took the registration
-  //! DELIBERATELY and not listener_ready, because an AskingFailed Listener
-  //! must still see our TalkerAdvertise or it can never become Ready. [3]
-  //! "ready" is the Ready/ReadyFailed pair of the same value. lstn_decl_state
-  //! - THIS station's own Listener declaration for sink 0 - is a different
-  //! subject and is not this word's. Nothing in this module reads it at this
-  //! head: the net stays plumbed from KL_pp_shadow for a future reader of the
-  //! sink's own declaration, and synthesis prunes it meanwhile. What the sink
-  //! side does publish is the REGISTERED Talker attribute, tk_reg_state, read
-  //! by the GET_STREAM_INFO path and by lwsrp_ta_registered, both above.
+  //! What a listener has registered for source 0 (802.1Q 35.2.2.7.4). Asking Failed counts as registered: such a
+  //! listener must go on seeing our declaration to become ready.
   wire [1:0]  lwsrp_lstn_reg0_w = pp_cd_srp_lstn_reg_state_w[1:0];
   assign lwsrp_listener_decl  = lwsrp_lstn_reg0_w;
   assign lwsrp_listener_reg   = (lwsrp_lstn_reg0_w != srp_pkg::SRP_DECL_IGNORE);
@@ -5175,72 +5104,21 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign srp_ctx_rd_sid_w  = 64'd0;
   assign srp_ctx_rd_stat_w = 16'd0;
 
-  //! A_TXARB_DIAG 0x784 lock supervision, one lane per TX-trunk arbiter.
+  // ---- the merges of the transmit path ----
+  //! A_TXARB_DIAG (0x784) has three bits for each merge: a frame is open now, an abandoned frame was closed, a beat was
+  //! refused for too long. The register map has the numbers, so they do not change:
   //!
-  //! THE LANE MAP RENUMBERED when the legacy 1722.1/SRP plane was deleted.
-  //! It used to be eight muxes - 0 aecp_acmp, 1 ctl_tx, 2 srp_ctl, 3 lstn_ctl,
-  //! 4 maap_ctl, 5 aaf_final, 6 crf_dp, 7 adp_tx - because five independent
-  //! control sources (AECP responses, ACMP talker answers, ADP advertisements,
-  //! lwSRP MRPDUs, ACMP listener probes) each needed a merge step. The
-  //! protocol processor emits ONE byte stream for every protocol it owns and
-  //! arbitrates internally, so four of those merges have no second source left
-  //! and are gone with the planes that fed them.
+  //!   0  ctl_tx    the processor and MAAP
+  //!   1            no merge any more
+  //!   2  crf_dp    AAF and CRF
+  //!   3  adp_tx    class A and the rest, at the MAC
+  //!   4  gptp_ctl  gPTP and the control lane; no merge in a build without gPTP
+  //!   5            the control lane's FIFO: it dropped a frame that is too long (#1115)
+  //!   6            the gate at the MAC (#1118): closed for too long, or by a reset of the MAC's sys side alone
   //!
-  //! Lane order (LSB first): 0 ctl_tx (processor + MAAP -> the control lane),
-  //! 1 none (aaf_final, retired, unrenumbered), 2 crf_dp, 3 adp_tx (= the
-  //! MAC boundary mux), 4 gptp_ctl (gPTP + the control lane, in builds with
-  //! the fabric gPTP plane). Lane 1, lane 4 without the plane, lane 5's lock
-  //! bit, the stall bits of lanes 5 and 6 and bit 7 read a STRUCTURAL ZERO -
-  //! there is no arbiter there to supervise, as opposed to arbiters that
-  //! happen never to have locked. Lane 5's abort is the control lane's frame FIFO's; lane
-  //! 6's abort and lock are the MAC's lower-frame gate's closure timeout and
-  //! its closure past it now (below).
-  //! Anything decoding 0x784 by the old lane numbers reads the WRONG mux.
-  //!
-  //! Watchdog windows stay STAGGERED shortest-upstream where two merges share
-  //! an open frame (the data merge 2^16 and the gPTP merge 2^18 below the MAC
-  //! boundary 2^19): an abandoned source starves every downstream mux on the
-  //! SAME cycle (the IFG gasket passes tvalid combinationally), so equal
-  //! windows would expire together and each level would inject its own close
-  //! beat - runts on the wire per event. With the stagger only the true origin
-  //! fires; its injected tlast propagates down as an accepted beat and clears
-  //! every downstream counter normally. The control merge (2^18) shares no
-  //! open frame: the frame FIFO passes a frame only once its last beat is in,
-  //! so while ctl_tx's frame is open gptp_ctl sees none of it, and a frame
-  //! ctl_tx closes reaches gptp_ctl whole, its beats and the injected closing
-  //! beat, one beat a cycle. Their windows may be equal.
-  //!
-  //! Each window is a NO-PROGRESS detector, not a latency bound: the counter
-  //! restarts on every beat the mux hands on, so it sees only a stretch with
-  //! no accepted beat. The longest stretch a legal load makes under strict
-  //! priority (#1106), with the MAC holding its whole buffer E when it starts
-  //! (the lower classes' bounds beside the talker terms), and the window's
-  //! margin over it:
-  //!              window     1 Gb/s  100 Mb/s  margin 1 Gb/s / 100 Mb/s
-  //!    adp_tx   10,486 us    93 us    932 us  10,392 / 9,553 us
-  //!                         the MAC refuses only while full; nothing
-  //!                         enters, E drains
-  //!    crf_dp    1,311 us   114 us  1,071 us   1,196 /   239 us
-  //!                         E, a maximum frame's line time, one CRF
-  //!                         frame, H
-  //!    gptp_ctl  5,243 us   111 us  2,097 us   5,132 / 3,146 us
-  //!                         a refused first beat: at most the gPTP
-  //!                         bound, since every frame it lets past is a
-  //!                         beat handed on
-  //!    ctl_tx    5,243 us   132 us  2,355 us   5,110 / 2,888 us
-  //!                         the frame FIFO full: the control bound of
-  //!                         the frame at its head and the gasket's 512
-  //!                         cycles
-  //! The last two count the class A work pending when the stretch starts. A
-  //! locked frame's stretch at the merges behind the FIFO is the MAC's
-  //! refusal, at most E (93 / 932 us), since every source there sends a frame
-  //! one beat a cycle; at ctl_tx it is the FIFO's refusal above, and a
-  //! packer's 8 idle cycles a beat. Every window is over its stretch at both
-  //! rates, so legal traffic sets no stall or abort bit at any supported rate
-  //! (tb/verilator/adp_tx sim_trunk.cpp grades each from the built windows).
-  //! The lower-frame gate (#1118) shortens the stretches and changes no
-  //! window. A refused beat keeps tvalid high, so a window closes a frame
-  //! only for a source silent mid-frame.
+  //! A merge closes the frame of a source that goes silent, after 2^TO_LOG2_P cycles without a beat.
+  //! docs/fpga/FPGA_DESIGN.md 1.2 says why these times differ and what margin they have over the longest wait that
+  //! legal traffic makes.
   wire [7:0] txarb_locked_w, txarb_abort_w, txarb_stall_w;
   //! what has no merge behind it
   logic mac_gate_open_w, mac_gate_to_w, mac_gate_stuck_w;  //! KL_mac_tx_gate, at the MAC port
@@ -5485,13 +5363,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .dbg_tspop_v_o   (),
         //! in GPTP_DROPE [31:16]
         .dbg_txts_lost_o (gptp_txts_lost_w),
-        //! Per-cause egress-timestamp forensics. They are module outputs
-        //! with no CSR of their own: the shipping build publishes the
-        //! aggregate above and the benches read these through the
-        //! hierarchy, which is the idiom tb/verilator/milan_dp already
-        //! uses for the plane's internals. Left open here deliberately -
-        //! a CSR per cause would take addresses the register map does not
-        //! have for a diagnostic only a bench reads.
+        //! one count for each cause. No register has them; a bench reads them inside the block
         .dbg_txts_disc_o (),
         .dbg_txts_barr_o (),
         .dbg_txts_stall_o(),
@@ -5750,16 +5622,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! through ctl_tx_mux. Its state comes back as pp_cd_* and pp_aecp_*. Answers that need the datapath's own values
   //! come from the blocks above.
 
-  //! The AECP settings face, republished by KL_pp_shadow (see the instance).
-  //! `public_flat_rd` because no consumer reads these yet: without a probe a
-  //! review found that `cur_config` and `clk_src_index` are both 16 bits, so
-  //! the two could be swapped at the port map and every suite would stay
-  //! green. The milan_dp bench now moves the clock-source and IDENTIFY faces
-  //! through real AECP commands and reads them back here, asserting the
-  //! configuration face does NOT move with them. It cannot move the
-  //! configuration face itself: the image declares one configuration, so the
-  //! only legal index is also the reset value — the bench prints that as an
-  //! explicit gap rather than implying coverage it does not have.
+  //! nothing reads these two here; public for a bench
   logic [15:0]              pp_aecp_cur_config_w /* verilator public_flat_rd */;
   logic  [7:0]              pp_aecp_identify_w /* verilator public_flat_rd */;
   logic                     pp_aecp_dyn_dirty_w;
