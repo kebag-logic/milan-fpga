@@ -173,7 +173,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! It reads as above, but a beat must be held until it is taken. It writes eight bytes at a time, at an
   //! address that is a multiple of 8. Bit n of the strobe is for the byte at address + n; a byte without its
   //! bit must keep its value. i_resp_mem_wr_done pulses after the cycle of i_resp_mem_wr_ready; a later read
-  //! must see the bytes. Without a memory, tie both ready inputs to 0: every AECP response is then lost
+  //! must see the bytes. Without a memory, tie both ready inputs to 0
   output wire        o_resp_mem_req_valid,
   input  wire        i_resp_mem_req_ready,
   output wire [31:0] o_resp_mem_req_addr,
@@ -312,7 +312,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        o_icap_csib,      //! ICAPE2 CSIB, active low
   output wire [31:0] o_icap_i,         //! ICAPE2 I, bits of each byte reversed
   //! in no clock of this module: flips at the last octet of each frame that the MAC gives the PHY. Without a
-  //! MAC tie it to 0; after the first frame a REBOOT then waits its full time
+  //! MAC tie it to 0; a REBOOT may then wait its full time
   input  wire        i_ethtxend_tgl,
   //! with CTRL_SPLIT_P = 1: the firmware asks for the REBOOT, a level until the FPGA loads itself again.
   //! Otherwise the protocol processor asks and this input is not read; tie it to 0
@@ -367,9 +367,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        o_mmcm_ps_incdec,
   input  wire        i_mmcm_ps_done,
   // --- the control protocols in firmware, CTRL_SPLIT_P = 1 (#665) ------------------------------
-  // KL_mbx_cdc takes every signal between the mailbox's clock and this one, in both directions. "Contract" is
-  // sw/mailbox/mailbox.yaml, explained in docs/design/MAILBOX_SPLIT.md. A bus for sources or sinks has
-  // CTRL_ENTRIES_P places; the first ACMP_SRC_C or ACMP_SINKS_C are used.
+  // Control frames cross between the mailbox's clock and this one in two FIFOs, its other signals in KL_mbx_cdc.
+  // "Contract" is sw/mailbox/mailbox.yaml, explained in docs/design/MAILBOX_SPLIT.md. A bus for sources or sinks
+  // has CTRL_ENTRIES_P places; the first ACMP_SRC_C or ACMP_SINKS_C are used.
   //! received control frames, one octet a beat, without the FCS; held until i_ctl_rx_ready
   output wire        o_ctl_rx_valid,
   output wire [7:0]  o_ctl_rx_data,

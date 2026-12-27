@@ -98,7 +98,7 @@ So the monitor copies every counter it writes into a second table.
 | 100 ms of silence | no STREAM_INTERRUPTED | counts it (#762) |
 | number of channels, frame size | not compared | compared (#765, #948) |
 | sequence number of a refused PDU | not kept | kept (#775) |
-| end of the silence | in the exact cycle | on a grid of 1 ms, 99 to 100 ms |
+| end of the silence | in the exact cycle | asked for at a tick of 1 ms, after 99 to 100 ms; the lock falls a little later, when the monitor serves the request |
 
 ## How to modify
 
