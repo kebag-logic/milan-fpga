@@ -26,7 +26,7 @@ The rest is the image's `main` and the platform it composes: the boot sequence, 
 
 | Step | What the platform does |
 |---|---|
-| 1 | The bitstream configured the FPGA; `ctrl_split_start.S` sets the stack, copies `.data` and clears `.bss`. |
+| 1 | The bitstream configured the FPGA; `ctrl_split_start.S` sets the stack and `gp`, copies `.data` and clears `.bss`. |
 | 2 | The CSR policy clears `ADP_CTRL[0]` and `PP_CTRL[0]`; the core's ADP and AECP are not started. |
 | 3 | The window's ID must be `MILN`; then the generated identity and static product policy are written. MAAP's allocation port then reports "no range", which clears the fabric allocator's enable and the talkers' admission, so the core's MAAP is the only owner from its start. |
 | 4 | `aecp_image_load` verifies the generated AEM image's CRC and form. |

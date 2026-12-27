@@ -122,13 +122,13 @@ Fresh leaf measurements are recorded on PR #987.
 
 ## Memory-port finding
 
-`KL_render_queue.sv:382-405` declares two sample/valid banks.
+`KL_render_queue.sv` declares, as `bank0_r` and `bank1_r`, two sample/valid banks.
 
 Each bank has a write port and synchronous read port.
 
-`write_ports`, lines 612-637, shares writes with row invalidation.
+`write_ports` shares writes with row invalidation.
 
-The read scheduler, lines 639-665, serves presentation frames.
+The read side, `schedule`, serves presentation frames.
 
 Neither bank has an unused physical port.
 

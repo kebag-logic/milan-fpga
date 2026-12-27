@@ -4367,6 +4367,12 @@ A device with no record reads `nvm_blank`. Read the verdict bits with it.
 
 `PP_NVM_*` is a control tuple, never a data window.
 
+In the split build the firmware's store sets these bits.
+
+It has no writer deadline. Both cause fields read 0.
+
+Read [the split build's rules](../design/SAVED_STATE_FASTCONNECT.md#92-when-it-sets-when-it-is-revoked-and-when-the-loss-is-forgiven).
+
 Read the restore verdict from three bits:
 
 | `nvm_backed` `[6]` | `nvm_blank` `[7]` | `restore_fail` `[3]` | Meaning |

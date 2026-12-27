@@ -1175,10 +1175,9 @@ escaped name as a comment and can drop a read without an error, so no file
 the front end can read may hold an escaped name containing either.
 
 The population is the set of nets the processor wrapper cell's class-D
-output ports drive. The census lists the class-D outputs of `KL_pp_shadow`,
-and that list must equal the outputs the wrapper declares under its class-D
-section headings (`hdl/milan/KL_pp_shadow.sv`): the elaborated wrapper names
-every output, and its port list places each under a heading. The started
+output ports drive. The census lists the class-D outputs of `KL_pp_shadow`
+(`hdl/milan/KL_pp_shadow.sv`), and the elaborated wrapper must have each of
+them. It reads no comment of the port list. The started
 level, `aecp_strm_started_o`, joins them by the round-3 ruling. The datapath
 must hold one `KL_pp_shadow` cell, named `pp_shadow`, and each of these
 fails:
@@ -1188,8 +1187,8 @@ fails:
 - two class-D ports that drive one net;
 - a second driver of a population net: an `assign`, a declaration's
   initialiser or another cell's output;
-- a class-D output the list does not name, or a listed one the wrapper's
-  class-D sections no longer declare.
+- a listed output that the wrapper no longer has, and any port of the
+  wrapper that no class of `census_ports.py` names.
 
 No bit of the datapath may have two drivers at all.
 
@@ -1637,9 +1636,12 @@ them:
 
 - `F_RESTORE.RS_CAUSE` and `F_RESTORE.CAUSE` are written 0: the store's
   terminal codes are not the processor's cause codes.
-- `F_NVM.BACKED` is set once the store's boot walk has ended,
-  `F_NVM.IMG_VALID` while it holds an authoritative image, and `VERDICT` is
-  its last verdict.
+- `F_NVM`'s flags keep the meaning
+  [SAVED_STATE_FASTCONNECT.md](SAVED_STATE_FASTCONNECT.md#91-the-bits) gives
+  them, but for the differences its section 9.2 lists, composed from the store's
+  status, and `VERDICT` is the store's last verdict.
+- A restore that ends CLOSED publishes its status with `READY` 0: `DONE` 0,
+  `FAIL` 1 and `CLOSED` 1. AECP stays held until reset.
 - A STREAM_OUTPUT streams while the SRP owner holds its licence
   (`LICENCE.ACTIVE`; Milan v1.2 5.3.7.3).
 - `AMAP_LIVE_WRITE` is counted, not acted on: the core owns the maps.

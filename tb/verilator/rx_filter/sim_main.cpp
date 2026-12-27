@@ -286,7 +286,7 @@ void RxMacFilterHarness::restore_legacy_miss_policy_when_disarmed() {
 //
 //  The three ARP shapes below are the desk half of that diagnosis: the
 //  filter CANNOT be the cause, because a broadcast ARP REQUEST is
-//  admitted on `dmac_bcast` (rx_mac_filter.sv:117) before the station
+//  admitted on `dmac_bcast` (rx_mac_filter, addr_pass) before the station
 //  compare is even consulted - so it passes whatever the station MAC
 //  holds. The negative control then proves the kl_open ordering is
 //  genuinely load-bearing for the UNICAST leg, and, decisively, that even

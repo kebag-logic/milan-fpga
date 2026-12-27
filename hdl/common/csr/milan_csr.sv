@@ -400,14 +400,14 @@ module milan_csr #(
   input  wire                    i_pp_ack,          //! completion strobe
   input  wire                    i_pp_err,          //! access refused (with ack)
   // Restoring the saved state (docs/design/SAVED_STATE_MATERIALIZATION.md). Busy, done, fail and blank cover the
-  // processor's restore and that of the channel maps (#637). Backed, stale, fail and done differ by placement (#1197):
+  // processor's restore and that of the channel maps (#637). What sets backed, stale and pend differs by placement:
   // - Hardware backend (KL_nvm_backend.sv): backed is the writer's health. A timeout, a reported failure or an alarm
   //   after backing sets stale, until the writer is healthy and the image clean.
-  // - Split mode (sw/firmware/ctrl/app/ctrl_app_aecp.c): backed means that the restore reached a terminal state. A blank
-  //   store alone does not set fail. Stale means that a save failed and the changes have yet to be saved.
+  // - Split mode (SAVED_STATE_FASTCONNECT.md 9.2): backed: the store can write and has given up no change. Stale: a save
+  //   failed and its changes are not saved, or, until a reset, a change was given up. Pend: its records were refused.
   input  wire                    i_pp_restore_busy,   //! it runs
-  input  wire                    i_pp_restore_done,   //! it ended, also when there was nothing to restore; after a closed restore, in split mode only
-  input  wire                    i_pp_restore_fail,   //! it failed; with the hardware backend also when there was no valid image to read
+  input  wire                    i_pp_restore_done,   //! it ended, also when there was nothing to restore; never after a closed restore
+  input  wire                    i_pp_restore_fail,   //! it failed; also when it had no valid image to read, or, in split mode, found nothing and could not read one slot
   input  wire                    i_pp_nvm_backed,     //! PP_STAT[6]: a writer is there, as the placement reports it (above)
   input  wire                    i_pp_nvm_blank,      //! no record was found
   input  wire                    i_pp_restore_closed, //! PP_STAT[16]: given up; the entity stays off until a reset

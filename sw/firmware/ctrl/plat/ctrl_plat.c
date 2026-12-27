@@ -516,11 +516,12 @@ enum ctrl_plat_stage ctrl_plat_boot(const struct ctrl_plat_env *env)
 // centisecond, and its F_NVM, which the drain reads. No frame or event is
 // taken, so nothing becomes dirty and no journal write starts during the PHY
 // hold, when the reload may read the flash (docs/design/REBOOT_RESET.md
-// section 4; #871).
+// section 4; #871). After an abandoned change the drain does not wait, so the
+// store takes no step either.
 static void quiet(struct ctrl_plat *p)
 {
 	const uint32_t now = mbx_now_ms();
-	if ((uint32_t)(now - p->quiet_ms) >= 10u) {
+	if (nvm_store_status()->abandoned == 0u && (uint32_t)(now - p->quiet_ms) >= 10u) {
 		p->quiet_ms = now;
 		nvm_store_service();
 	}

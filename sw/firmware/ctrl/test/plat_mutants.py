@@ -21,6 +21,8 @@ flash.
 """
 from __future__ import annotations
 
+import saved_state_mutants
+
 #: The test files whose every test a defect here must name.
 SOURCES = ("test_plat.cpp", "test_plat_mmio.cpp", "test_plat_boot.cpp", "test_plat_phy.cpp")
 CSR = "plat/ctrl_plat_csr.c"
@@ -203,7 +205,7 @@ def boot_mutants(mutant: type) -> tuple:
         m("plat-as-path-unavailable", FACE, AS_PATH_COUNT, AS_PATH_COUNT.replace("if (!gsi(", "if (f != NULL || !gsi("),
           "platboot1", "Boot.B24GetAsPathAnswersTheDatapathsSequence", "B24 GET_AS_PATH answers SUCCESS",
           also=(("platboot2", "Boot.B24GetAsPathAnswersTheDatapathsSequence", "B24 GET_AS_PATH answers SUCCESS"),)),
-    ) + reboot_mutants(mutant)
+    ) + saved_state_mutants.MUTANTS + reboot_mutants(mutant)
 
 
 #: The REBOOT's sequence in ctrl_plat.c (#871): its receive gate, the loop's stop, ADP's SHUTDOWN once every
