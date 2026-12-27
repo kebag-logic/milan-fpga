@@ -14,10 +14,9 @@
  *              board to the wire. GMII and MII each have their own interval and latency. Half a clock of the interval
  *              is an estimate, because the report crosses between two clocks.
  * A barrier    comes when a reset of the MAC begins or a report does not match: some frames may be lost, and nobody
- *              knows which. The module is then "sealed": a report of a frame still moves the expected position, but
- *              takes no entry from the ledger. The engine gets no credit, and the fence in KL_gptp_shadow stops the
- *              output. The frames that the MAC already has get "no time", and the seal is lifted, when all of this
- *              holds, in whatever order it comes:
+ *              knows which. The module is then "sealed": a report still moves the expected position, but takes no
+ *              entry from the ledger. The engine gets no credit, and the fence in KL_gptp_shadow stops the output. The
+ *              frames that the MAC already has get "no time" and the seal is lifted when all this holds, in any order:
  *                - the output stands, so the number of those frames is known,
  *                - the link guard has completed a recovery that began with the barrier or after it, and both resets of
  *                  the MAC are over, so those frames are destroyed,

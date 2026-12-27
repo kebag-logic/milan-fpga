@@ -73,7 +73,7 @@ hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=167 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=871 unnamed_blocks=6  # the fence decides on the boundary after the clock's transfer (#1115, #1118)
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=69
-hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=714
+hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=713
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=106
 hdl/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv  module=KL_ptp_clock_validity  banner=114
 hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  module=ptp_csr_sync  banner=59
@@ -102,7 +102,7 @@ hdl/milan/mailbox/KL_mbx_rx.sv  module=KL_mbx_rx  banner=118
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=107
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=6240 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=6239 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=226  # from 225 ports: i_mac_tx_xing_rst, the reset of the crossing into the MAC (#1118)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=159 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=181
