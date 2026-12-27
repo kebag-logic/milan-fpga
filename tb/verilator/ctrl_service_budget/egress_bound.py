@@ -40,7 +40,7 @@ with b_j a frame's beats, L_j its line time (b and L the record's own) and W(x) 
 I) + 1) A, I the class A interval and A the class A line time admitted in it. O is the gate's opening after a lower
 frame's last octet, the largest class A frame's fill into an empty MAC, and the grant. D is the lower frame inside the
 MAC when the wait starts, G the gPTP the plane may send, and S the class A still queued from earlier intervals: the
-terms milan_datapath.sv states (THE LOWER CLASSES' BOUND) and sim_trunk.cpp grades.
+terms FPGA_DESIGN.md states (How long a gPTP or control frame waits) and sim_trunk.cpp grades.
 
 Why r_j is enough. Frame j + 1 starts once three things are past, all counted from frame j's last beat: the gasket's
 gap; frame j leaving the MAC, which is its own line time after the class A ahead of it (in W), then the opening; and
@@ -71,6 +71,7 @@ ROOT = Path(__file__).resolve().parents[3]
 LOOP = 'sw/firmware/ctrl/loop/ctrl_loop.h'
 SOC = 'sw/litex/milan_soc.py'
 DATAPATH = 'hdl/milan/milan_datapath.sv'
+PAGE = 'docs/fpga/FPGA_DESIGN.md'
 MAILBOX = 'sw/mailbox/mailbox.yaml'
 BUILDER = 'sw/builder/endstation_builder.py'
 DRIVER_H, DRIVER = 'sw/firmware/ctrl/mbx/mbx.h', 'sw/firmware/ctrl/mbx/mbx.c'
@@ -91,17 +92,16 @@ CONFIGS = 'configs'
 RATES_MBPS = (1000, 100)
 #: The class A interval in us (IEEE 802.1Q-2022 34.5, SR class A's default 125 us).
 CLASS_A_INTERVAL_US = 125
-#: The trunk's terms milan_datapath.sv states in its comment (THE LOWER CLASSES' BOUND, read as one line), each with the
-#: bench's constant it must equal, which sim_trunk.cpp grades on the RTL (tied).
+#: The trunk's terms FPGA_DESIGN.md states (How long a gPTP or control frame waits), each with the bench's constant it
+#: must equal, which sim_trunk.cpp grades on the RTL (tied).
 TIED = {
-    'gptp_frames': (re.compile(r'G is the gPTP a control frame lets past, (\w+) frames'), 'kGptpPerWait', 1, 0),
-    'gate_lag': (re.compile(r"the gate's register \((\d+) cycles\)"), 'kGateLagCyc', 1, 0),
-    'fill': (re.compile(r'the fill of the largest class A frame \(an 8-channel AAF PDU, (\d+) beats\)'),
-             'kAafBytes', 8, 0),
-    'maximum_line': (re.compile(r"a maximum frame's line time \(([\d,]+) octets with preamble and gap\)"),
+    'gptp_frames': (re.compile(r'the gPTP frames that a control frame lets past \| (\w+) frames'),
+                    'kGptpPerWait', 1, 0),
+    'gate_lag': (re.compile(r'(\d+) cycles to see the frame end'), 'kGateLagCyc', 1, 0),
+    'fill': (re.compile(r'(\d+) to fill the largest class A frame into an empty MAC'), 'kAafBytes', 8, 0),
+    'maximum_line': (re.compile(r'the line time of a maximum frame \(([\d,]+) octets with preamble and gap\)'),
                      'kMaxFrameBytes', 1, 24),
-    'maximum_beats': (re.compile(r'its fill, one beat a cycle from its frame FIFO \((\d+) cycles\)'),
-                      'kMaxFrameBytes', 8, 0),
+    'maximum_beats': (re.compile(r'its fill of (\d+) cycles'), 'kMaxFrameBytes', 8, 0),
 }
 WORDS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9}
 
@@ -134,8 +134,8 @@ class Hardware:
 
 def texts(root: Path = ROOT) -> dict[str, str]:
     """The files the bound reads, by their tree path; the builder's admission ceiling and the configs' clocks too."""
-    out = {name: (root / name).read_text() for name in (LOOP, SOC, DATAPATH, MAILBOX, BUILDER, DRIVER_H, DRIVER, TRUNK,
-                                                       AXIS_FIFO, SPLIT, JOINS,
+    out = {name: (root / name).read_text() for name in (LOOP, SOC, DATAPATH, PAGE, MAILBOX, BUILDER, DRIVER_H, DRIVER,
+                                                       TRUNK, AXIS_FIFO, SPLIT, JOINS,
                                                        *(path for path, _ in SENDERS.values()))}
     for path in sorted((root / CONFIGS).glob('endstation_*.yaml')):
         out[f'{CONFIGS}/{path.name}'] = path.read_text()
@@ -185,15 +185,14 @@ def find(pattern: str | re.Pattern, text: str, where: str, flags: int = 0) -> re
 
 
 def tied(t: dict[str, str]) -> dict[str, int]:
-    """TIED's figures as the datapath's comment states them, or Missing where one is not the bench's."""
-    prose = re.sub(r'\s*\n\s*//!?\s*', ' ', t[DATAPATH])
+    """TIED's figures as the page states them, or Missing where one is not the bench's."""
     out = {}
     for name, (pattern, constant, unit, extra) in TIED.items():
-        said = find(pattern, prose, DATAPATH)[1].replace(',', '')
+        said = find(pattern, t[PAGE], PAGE)[1].replace(',', '')
         out[name] = WORDS[said] if said in WORDS else int(said)
         graded = int(find(rf'constexpr \w+ {constant} = (\d+);', t[TRUNK], TRUNK)[1])
         if out[name] != -(-graded // unit) + extra:
-            raise Missing(f'{DATAPATH} states {out[name]} for {name}, {TRUNK} grades {constant} = {graded}')
+            raise Missing(f'{PAGE} states {out[name]} for {name}, {TRUNK} grades {constant} = {graded}')
     return out
 
 
