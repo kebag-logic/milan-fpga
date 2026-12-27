@@ -5,7 +5,7 @@ hdl/common/KL_link_guard.sv  module=KL_link_guard  banner=73
 hdl/common/KL_link_guard.sv  block=guard_fsm  depth=5
 hdl/common/cdc_handshake.sv  unnamed_blocks=4
 hdl/common/cdc_pulse.sv  unnamed_blocks=2
-hdl/common/csr/milan_csr.sv  lines=2329
+hdl/common/csr/milan_csr.sv  lines=2333
 hdl/common/csr/milan_csr.sv  module=milan_csr  ports=302
 hdl/common/csr/milan_csr.sv  block=pp_regs  depth=5
 hdl/common/csr/milan_csr.sv  block=read_mux  lines=162
@@ -102,7 +102,7 @@ hdl/milan/mailbox/KL_mbx_rx.sv  module=KL_mbx_rx  banner=118
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=107
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=8732 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=8730 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=226  # from 225 ports: i_mac_tx_xing_rst, the reset of the crossing into the MAC (#1118)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=163 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=187

@@ -45,29 +45,29 @@ STARVING = "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_W
 
 MUTATIONS: dict[str, list[tuple[str, str]]] = {
     "alias": [
-        ("      rec_base_w  = map_out_base_w + 18'(map_out_prefix_r[map_out_port_w]);\n"
-         "      rec_len_w   = 12'(map_out_len_r[map_out_port_w]);\n",
-         "      rec_base_w  = map_out_base_w + 18'(map_in_prefix_r[MAP_IN_IDX_W_C'(map_out_port_w)]);\n"
-         "      rec_len_w   = 12'(map_in_len_r[MAP_IN_IDX_W_C'(map_out_port_w)]);\n"),
+        ("      rec_base_w      = map_out_base_w + 18'(map_out_prefix_r[map_out_port_w]);\n"
+         "      rec_len_w       = 12'(map_out_len_r[map_out_port_w]);\n",
+         "      rec_base_w      = map_out_base_w + 18'(map_in_prefix_r[MAP_IN_IDX_W_C'(map_out_port_w)]);\n"
+         "      rec_len_w       = 12'(map_in_len_r[MAP_IN_IDX_W_C'(map_out_port_w)]);\n"),
     ],
     "stride": [
-        ("  assign map_out_base_w = 18'(B_MAPI_C)\n"
+        ("  assign map_out_base_w = 18'(BASE_MAP_IN_C)\n"
          "                        + 18'(map_in_prefix_r[MAP_IN_IDX_W_C'(N_SPORT_IN_P  - 1)])\n"
          "                        + 18'(map_in_len_r   [MAP_IN_IDX_W_C'(N_SPORT_IN_P  - 1)]);\n",
-         "  assign map_out_base_w = 18'(B_MAPI_C) + 18'(N_SPORT_IN_P * (REC_HDR_C + 256));\n"),
+         "  assign map_out_base_w = 18'(BASE_MAP_IN_C) + 18'(N_SPORT_IN_P * (REC_HDR_C + 256));\n"),
     ],
     "stale_mask": [
-        ("  assign stale_next_w = loss_w                          ? 1'b1\n"
-         "                      : (backed_next_w & ~dirty_next_w) ? 1'b0\n"
-         "                                                        : stale_r;\n",
+        ("  assign stale_next_w = loss_w                              ? 1'b1\n"
+         "                      : (backed_next_w & ~dirty_img_next_w) ? 1'b0\n"
+         "                                                            : stale_r;\n",
          "  assign stale_next_w = loss_w ? 1'b1 : stale_r;\n"),
         # the recovery arm was the only reader of the composite next dirty,
         # so the mutant retires it too: this suite builds with -Wall and NO
         # -Wno-fatal, and a dangling signal would stop the build instead of
         # producing the red run the control exists to produce
-        ("  logic backed_next_w, stale_next_w, dirty_next_w;\n",
+        ("  logic backed_next_w, stale_next_w, dirty_img_next_w;\n",
          "  logic backed_next_w, stale_next_w;\n"),
-        ("  assign dirty_next_w = dirty_live_next_w | dirty_cap_next_w;\n", ""),
+        ("  assign dirty_img_next_w = dirty_live_next_w | dirty_cap_next_w;\n", ""),
         ("  assign nvm_stale_o   = stale_r;\n",
          "  assign nvm_stale_o   = stale_r & ~(backed_r & ~dirty_img_w);\n"),
     ],
@@ -115,18 +115,18 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
         (STARVING, "  assign starving_w       = (state_r == S_WTAKE) && !dev_wvalid_i;\n"),
     ],
     "wstarve_noreload": [
-        ("    if (!rst_n || !starving_w)               starve_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);\n",
+        ("    if (!rst_n || !starving_w)                    starve_left_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);\n",
          "    if (!rst_n || ((state_r != S_WTAKE) && (state_r != S_WDISCARD)))\n"
-         "      starve_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);\n"),
+         "      starve_left_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);\n"),
     ],
     "wstarve_late_byte": [
-        ("  assign starve_expired_w = starving_w && ms_tick_w && (starve_ms_r == '0);\n",
+        ("  assign starve_expired_w = starving_w && ms_tick_w && (starve_left_ms_r == '0);\n",
          "  assign starve_expired_w = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && ms_tick_w\n"
-         "                          && (starve_ms_r == '0);\n"),
+         "                          && (starve_left_ms_r == '0);\n"),
         ("          if (dev_wvalid_i) begin\n"
-         "            byte_r  <= dev_wdata_i;\n",
+         "            data_byte_r <= dev_wdata_i;\n",
          "          if (dev_wvalid_i && !starve_expired_w) begin\n"
-         "            byte_r  <= dev_wdata_i;\n"),
+         "            data_byte_r <= dev_wdata_i;\n"),
         ("          if (dev_wvalid_i) begin\n"
          "            if (bytes_left_r <= 16'd1) state_r <= S_FIN;\n",
          "          if (dev_wvalid_i && !starve_expired_w) begin\n"
