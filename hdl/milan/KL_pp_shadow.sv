@@ -93,7 +93,7 @@ module KL_pp_shadow #(
     //! source's. The current one is src_stream_id_o
     input  wire [N_STREAM_OUT_P*64-1:0] cfg_stream_id_i,
     //! TSpec MaxFrameSize of source s at [16*s +: 16] (802.1Q-2018 35.2.2.8.4, Milan 4.3.3.2). It follows the format:
-    //! 24*C + 25 for AAF with C channels, 29 for CRF (#774). Zero under-reserves an eight-channel AAF stream
+    //! 24*C + 25 for AAF with C channels, 29 for CRF (#774). Zero under-reserves every AAF stream
     input  wire [N_STREAM_OUT_P*16-1:0] cfg_tspec_max_frame_i,
     //! accumulated latency a Talker declaration starts with, ns (802.1Q 35.2.2.8.6)
     input  wire [31:0]                  cfg_acc_lat_ns_i,
@@ -388,7 +388,7 @@ module KL_pp_shadow #(
     output logic       nvm_pend_o,         //! a producer holds a change, or a record is open (SNAPSHOT_OWNERSHIP 6.1)
     output logic [3:0] nvm_verdict_o,      //! the firmware's last result (FASTCONNECT 6.2)
     output logic       nvm_img_valid_o,    //! the firmware marked the image valid
-    output logic [15:0] rx_frames_o,       //! frames given to the processor, streams (0x22F0) too
+    output logic [15:0] rx_frames_o,       //! frames given to the processor, untagged streams too
     output logic [7:0] rx_drops_o,         //! accepted frames lost: FIFO full or too long; stops at 255
     output logic [15:0] tx_frames_o,       //! frames the processor sent
     output logic [31:0] dbg_now_ms_o       //! the processor's time, ms
@@ -403,7 +403,7 @@ module KL_pp_shadow #(
   localparam logic [15:0] ET_MSRP_C = 16'h22EA;
   localparam logic [15:0] ET_MVRP_C = 16'h88F5;
 
-  // ---- receive: keep the frames with a control EtherType; the validator drops streams by their subtype ----
+  // ---- receive: keep the frames with a control EtherType; the validator can discard streams among them ----
   //! a word counts only when the rest of the datapath takes it too (gh #65)
   logic beat_w;
   assign beat_w = rx_tvalid_i & rx_tready_i;
@@ -598,10 +598,10 @@ module KL_pp_shadow #(
   logic        restore_busy_q, walk_blind_r;
 
   //! Pending combines the registered producer indication with any open record. Check backed and dirty too. A writer
-  //! drops its part when the record is written, and also when it gives up after the last attempt: then only the alarm
-  //! tells. A name write stays pending until reset, because this device does not claim yet that a name survives a power
-  //! cycle (SAVED_STATE_MATERIALIZATION.md 18.3). A producer must cover the change edge itself: amap_live_wr_i does,
-  //! because amap_unflushed_i rises one cycle later
+  //! may clear the record on success or give-up, and a give-up raises the alarm. A new change on that edge wins.
+  //! After a give-up pending stays 1 only if the record is still open. A name write stays pending until reset, because
+  //! this device does not claim yet that a name survives a power cycle (SAVED_STATE_MATERIALIZATION.md 18.3).
+  //! A producer must cover the change edge itself: amap_live_wr_i does, as amap_unflushed_i rises one cycle later
   logic [N_STREAM_IN_P-1:0] nvm_unflushed_w;
   logic                     d3_unflushed_w;
   logic                     aecp_name_wr_w;

@@ -3848,8 +3848,8 @@ class PpShadowHarness {
     //   * 96000, a listed rate: SUCCESS carrying 96000, GET 96000, and exactly
     //     one unsolicited SET_SAMPLING_RATE carrying 96000 at the second
     //     controller.
-    // And what the FABRIC does with either: nothing. No port of KL_pp_shadow
-    // carries a sampling rate (KL_aecp_dyn_state puts none out) and KL_media_nco is
+    // And what the FABRIC does with either: nothing. The fabric has no dedicated
+    // sampling-rate output from the processor, and KL_media_nco is
     // elaborated at FS_HZ_P = 48000, so the media grid on media_lrclk_o, the
     // one external view of it, is counted over the same window before and
     // after each SET and must not move. An accepted rate is therefore a claim

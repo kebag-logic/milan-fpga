@@ -76,6 +76,8 @@ LOOPBACK = ("LOOPBACK_P", 1)
 #: A class-D output in the wrapper: its declaration and the processor port that drives it.
 SHADOW_OVER_LIMIT = "    output logic                         srp_over_limit_o,"
 SHADOW_OVER_LIMIT_INNER = "      .srp_over_limit_o        (srp_over_limit_o),"
+SHADOW_BOUND_EID = "    output logic [N_STREAM_IN_P*64-1:0]  acmp_bound_eid_o,"
+SHADOW_BOUND_EID_INNER = "      .acmp_bound_eid_o        (acmp_bound_eid_o),"
 #: The instances of the moved modules (census_elab.MOVED): an input of each that a
 #: plant feeds a status read into, and the first and last lines of each instance.
 CTRQ_LINKUP = "      .ctr_linkup_r        (ctr_linkup_r),"
@@ -142,10 +144,11 @@ class Plant:
                                             # or a moved module's name
     edits: tuple[tuple[str, str], ...]
     word: str | tuple[str, ...] | None      # None: a control, which must give no finding
-    rule: str | None = None                 # None: refused by sv2v or Yosys, or a control
+    rule: str | None = None                 # None: refused by sv2v, Yosys or several rules, or a control
     at: tuple[Any, ...] = ("recipe",)       # "recipe", "every" shape, or (parameter, least) for the first binding it
     also: tuple[tuple[str, str], ...] = ()  # a wrapper plant's edits to the datapath
     split: bool = False                     # also censused in the split elaboration (census_split.py)
+    alone: bool = False                     # without its rule the plant must give no finding at all
 
     def __post_init__(self) -> None:
         if self.rule is not None and self.rule not in RULES:
@@ -479,8 +482,12 @@ PLANTS = (
     Plant("a class-D output renamed", "wrapper",
           ((SHADOW_OVER_LIMIT, SHADOW_OVER_LIMIT.replace("srp_over_limit_o", "srp_over_ceiling_o")),
            (SHADOW_OVER_LIMIT_INNER, "      .srp_over_limit_o        (srp_over_ceiling_o),")),
-          "CLASS_D_PORTS lists srp_over_limit_o, which is no output of the wrapper", rule="face-declared",
+          "CLASS_D_PORTS lists srp_over_limit_o, which is no output of the wrapper",
           also=((OVER_LIMIT, "      .srp_over_ceiling_o      (pp_cd_srp_over_limit_w),\n"),)),
+    Plant("a class-D output nobody reads made an input", "wrapper",
+          ((SHADOW_BOUND_EID, SHADOW_BOUND_EID.replace("output logic", "input  wire ")),
+           (SHADOW_BOUND_EID_INNER, "      .acmp_bound_eid_o        (),")),
+          "CLASS_D_PORTS lists acmp_bound_eid_o, which is no output of the wrapper", rule="face-declared", alone=True),
     # ---- forms the text census refused outright, now elaborated ------------
     Plant("a wildcard port connection", "datapath",
           routed("  wire probe_w;\n  KL_probe_all u_probe_all (.*);\n",
