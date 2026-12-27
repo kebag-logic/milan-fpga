@@ -71,6 +71,14 @@ class Mrpdu:
     accepted_ms: int | None = None   # when the adapter accepted it from lwSRP, matched in order
     built_us: float = 0.0            # its transmit opportunity: when lwSRP first offered it to the adapter
     after_join: bool = False         # the Join timer's (mark_join)
+    length: int = 0                  # the MRPDU's own octets, to its PDU EndMark, 0 where error names why not
+
+    def carries(self, record: dict) -> bool:
+        """Whether the frame's MRPDU is the one in this record of the adapter's, whole, with nothing after it but the
+        padding of a short frame."""
+        pdu, record_pdu = self.frame[14:], bytes.fromhex(record["hex"])
+        length = self.length or len(record_pdu)
+        return record["proto"] == self.proto and pdu[:length] == record_pdu and not any(pdu[length:])
 
     def values(self) -> list[tuple[int, str, str]]:
         """Every (AttributeType, value, event) the MRPDU carries, FirstValue + k expanded (10.8.2.8)."""
@@ -142,6 +150,11 @@ def walk(proto: str, pdu: bytes) -> tuple[list[Message], int]:
     return messages, off
 
 
+def after(spans: list, ms: float, bound: float) -> float:
+    """ms, or the end of a span of ms that began before the bound was over."""
+    return max([ms] + [end for start, end in spans if start <= ms + bound and ms < end])
+
+
 @dataclass
 class Capture:
     path: Path
@@ -160,7 +173,12 @@ class Capture:
     def counts_from(self, ms: float, bound: float) -> float:
         """From when a bound on what was asked at ms counts: from then, or from the end of a hold that began before
         the bound was over."""
-        return max([ms] + [h[1] for h in self.doc["holds"] if h[0] <= ms + bound and ms < h[1]])
+        return after(self.doc["holds"], ms, bound)
+
+    def builds_from(self, ms: float, bound: float) -> float:
+        """From when a bound on building what was asked at ms counts. A hold alone delays no MRPDU: lwSRP waits only
+        while the adapter refuses one, for want of room in the transmit ring."""
+        return after([(r["ms"], r["last_ms"]) for r in self.doc["lib"] if r["rc"] != 0], ms, bound)
 
     def queued(self, f: Mrpdu) -> bool:
         """Whether the frame waited behind a hold: from its acceptance to its egress the MAC was held."""
@@ -193,12 +211,12 @@ def load(path: Path) -> Capture:
             continue
         mrpdu = Mrpdu(proto, m["ms"], m["us"], frame, built_us=m["us"])
         try:
-            mrpdu.messages, _ = walk(proto, frame[14:])
+            mrpdu.messages, mrpdu.length = walk(proto, frame[14:])
         except Malformed as error:
             mrpdu.error = str(error)
         mrpdus.append(mrpdu)
     for f, (accepted, built_us) in zip(mrpdus, offers(doc["lib"])):
-        if f.frame[14:14 + len(accepted["hex"]) // 2].hex() == accepted["hex"]:
+        if f.carries(accepted):
             f.accepted_ms, f.built_us = accepted["ms"], built_us
     cap = Capture(path, doc, mrpdus)
     mark_join(cap)
@@ -224,7 +242,10 @@ def receipts(cap: Capture, proto: str) -> list[Receipt]:
         data = bytes.fromhex(a["hex"])
         if data[12:14].hex() != f"{APPLICATIONS[proto]['ethertype']:04x}":
             continue
-        messages, length = walk(proto, data[14:])
+        try:
+            messages, length = walk(proto, data[14:])
+        except Malformed:                          # srptx_evidence.py names it
+            messages, length = [], len(data) - 14
         receipt = Receipt(a["ms"], any(v.leave_all for m in messages for v in m.vectors))
         call = next(calls, None) if in_step else None
         in_step = call is not None and call["us"] >= a["ms"] * 1000.0 and \
@@ -235,6 +256,11 @@ def receipts(cap: Capture, proto: str) -> list[Receipt]:
     return found
 
 
+def leave_alls_taken(cap: Capture, proto: str) -> list[float]:
+    """When lwSRP took each of the peer's LeaveAlls of one application, in us."""
+    return [r.taken_us for r in receipts(cap, proto) if r.leave_all and r.taken_us is not None]
+
+
 @dataclass
 class Request:
     """What makes lwSRP owe a transmit opportunity."""
@@ -243,6 +269,7 @@ class Request:
     us: float                        # when it came: the timer's expiry, or the peer's MRPDU at the port
     taken_us: float | None           # when lwSRP had it, None if it never did
     owes_leave_all: bool = False     # the participant's own LeaveAll timer: the answer carries its LeaveAll
+    owes_all: bool = False           # a peer's LeaveAll: the answer carries every value the application declares
 
 
 def requests(cap: Capture, proto: str) -> list[Request]:
@@ -253,7 +280,7 @@ def requests(cap: Capture, proto: str) -> list[Request]:
     outside a periodic timer's expiry can be refused with no defect."""
     names = {"periodic": "the periodic timer's expiry", "leaveall": "the LeaveAll timer's expiry"}
     taken = receipts(cap, proto)
-    found = [Request("the peer's LeaveAll", r.ms * 1000.0, r.taken_us) for r in taken if r.leave_all]
+    found = [Request("the peer's LeaveAll", r.ms * 1000.0, r.taken_us, owes_all=True) for r in taken if r.leave_all]
     for t in cap.doc["timers"]:
         if t["proto"] == proto and t["event"] == "expire" and t["kind"] in names:
             found.append(Request(names[t["kind"]], t["us"], t["us"], t["kind"] == "leaveall"))
@@ -296,6 +323,16 @@ def asks_anew(frames: list[Mrpdu]) -> set[int]:
                 found.add(k)
             declared[(kind, value)] = now
     return found
+
+
+def declared_before(cap: Capture, proto: str, us: float) -> set[tuple[int, str]]:
+    """The values the application's frames built before us declared and did not withdraw since."""
+    declares: dict[tuple[int, str], bool] = {}
+    for f in cap.mrpdus:
+        if f.proto == proto and f.built_us < us:
+            declares.update({(kind, value): event in DECLARING for kind, value, event in f.values()
+                             if event not in ("In", "Mt")})
+    return {value for value, now in declares.items() if now}
 
 
 def label(proto: str, kind: int, value: str) -> str:

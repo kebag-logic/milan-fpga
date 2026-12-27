@@ -81,6 +81,9 @@ PLANTS = {
                             f"{FOLLOW_MS + 1:.3f} ms later, past JoinTime + T_svc ({FOLLOW_MS} ms"),
     "silent-before-hold": ("hold", "every MSRP MRPDU between ms 20600 and the hold gone, at the MAC and at the adapter",
                            "MSRP: the peer's LeaveAll at ms 20600.000 was followed at ms"),
+    "silent-in-hold": ("hold", "every MSRP MRPDU lwSRP built between ms 22200 and 23400, in the hold, gone, at the "
+                       "adapter and at the MAC, where the hold hides the silence",
+                       "MSRP: the peer's LeaveAll at ms 22200.000 was answered by an MRPDU lwSRP built at ms"),
     "request-unanswered": ("hold", "the peer's first MSRP LeaveAll never taken by lwSRP, nor a later MSRP MRPDU",
                            "MSRP: the peer's LeaveAll at ms 20000.000 was never followed, past JoinTime + T_svc"),
     "peer-answered-late": ("licence", "the MSRP frame that answers the peer's LeaveAll at ms 16000, its record and the "
@@ -88,6 +91,17 @@ PLANTS = {
                            "timer sent in the same millisecond, before lwSRP took the LeaveAll, answers nothing of it",
                            f"MSRP: the peer's LeaveAll at ms 16000.000 was followed at ms {16000 + FOLLOW_MS + 1}, "
                            f"{FOLLOW_MS + 1:.3f} ms later, past JoinTime + T_svc ({FOLLOW_MS} ms"),
+    "peer-answered-late-mvrp": ("hold", "peer-answered-late's move of the MVRP frame that answers the peer's MVRP "
+                                "LeaveAll at ms 20100, before the hold",
+                                "MVRP: the peer's LeaveAll at ms 20100.000 was followed at ms "
+                                f"{20100 + FOLLOW_MS + 1}, {FOLLOW_MS + 1:.3f} ms later, past JoinTime + T_svc "
+                                f"({FOLLOW_MS} ms"),
+    "peer-answered-in-part": ("licence", "the MSRP frame that answers the peer's LeaveAll at ms 16000, and its record, "
+                              "without the Talker Advertise",
+                              "MSRP: the peer's LeaveAll at ms 16000.000 was answered by an MRPDU without MSRP Talker "
+                              "Advertise stream_id 024b4c4b4c010000"),
+    "queue-late": ("hold", f"every frame from the hold's end on leaves {FOLLOW_MS} ms later, those the hold kept too",
+                   "MSRP: the peer's LeaveAll at ms 27600.000 was followed at ms"),
     "held-answered-late": ("hold", "the first MSRP frame lwSRP built after the hold, its record and the Join timer it "
                            f"armed, {FOLLOW_MS + 1} ms after the hold: the MRPDU that lwSRP first offered in the hold, "
                            "and those queued before it, leave after the periodic timer's expiry at the hold's end and "
@@ -104,30 +118,66 @@ PLANTS = {
                        "MSRP: the LeaveAll timer's expiry at ms 14030.001 was followed at ms 14180 by an MRPDU without "
                        "its LeaveAll"),
     # what a capture must hold
+    "leave-all-owed": ("licence", "a first LeaveAll timer of 1,700 cs: no LeaveAll of the split's, in frame, record or "
+                       "timer, before the peer's at ms 16000",
+                       "[TIME] MSRP: the peer's LeaveAll at ms 16001.043 16001.043 ms after the last LeaveAll (reset)"),
     "receive-lost": ("hold", "lwSRP's take of one of the peer's MSRP LeaveAlls, the one at ms 29000",
                      "[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 49"),
     "receive-mistaken": ("licence", "lwSRP's take of the peer's LeaveAll gone, and an MSRP MRPDU the peer did not send "
                          "taken 40 ms after it",
-                         "[RX] MSRP: the peer sent 5 MRPDUs and lwSRP took 5; the first it did not take in its turn "
-                         "came at ms 16000"),
+                         "[RX] MSRP: the peer sent 5 MRPDUs and lwSRP took 5; they part at MRPDU 4, sent at ms 16000"),
+    "receive-lost-mvrp": ("hold", "lwSRP's take of the peer's last MVRP LeaveAll",
+                          "[RX] MVRP: the peer sent 50 MRPDUs and lwSRP took 49"),
+    "receive-doubled": ("hold", "the peer's last MSRP LeaveAll taken by lwSRP twice",
+                        "[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 51"),
+    "receive-early": ("licence", "lwSRP's take of the peer's LeaveAll 10 ms before it came",
+                      "[RX] MSRP: the peer sent 5 MRPDUs and lwSRP took 5; they part at MRPDU 4, sent at ms 16000"),
     "expiries-unseen": ("wire", "no expiry of any timer recorded",
-                        "[TMR] MSRP: the periodic timer was armed at ms 1000 before its expiry, due at ms 1000"),
+                        "[TMR] MSRP: the periodic timer was armed at ms 1000 before its expiry"),
     "timers-unseen": ("wire", "no timer recorded", "[TMR] MSRP: the LeaveAll timer was not armed at reset"),
+    "timers-unseen-mvrp": ("wire", "no MVRP timer recorded", "[TMR] MVRP: the LeaveAll timer was not armed at reset"),
+    "join-stopped": ("wire", "the MSRP Join timer's third expiry gone, which no arm follows at once",
+                     "[TMR] MSRP: the Join timer was due at ms 540 and never expired"),
+    "leave-all-stopped": ("wire", "the MSRP LeaveAll timer's arms and expiries gone after its first expiry",
+                          "[TMR] MSRP: the LeaveAll timer was not armed after its expiry at ms 14030"),
+    "expiry-late": ("wire", "the MSRP periodic timer's second expiry, and the arm it makes, 10 ms late",
+                    "[TMR] MSRP: the periodic timer was due at ms 2000 and never expired"),
+    "expiry-early": ("wire", "the MSRP periodic timer's second expiry, and the arm it makes, 10 ms early",
+                     "[TMR] MSRP: the periodic timer expired at ms 1990, due at ms 2000"),
     "periodic-stopped": ("wire", "the MSRP periodic timer's arms and expiries gone after its second",
                          "[TMR] MSRP: the periodic timer was due at ms 3000 and never expired"),
     "periodic-once": ("wire", "an MSRP periodic timer that expires at ms 1000 and is never armed again",
                       "[TMR] MSRP: the periodic timer was not armed after its expiry at ms 1000"),
     "periodic-slow": ("wire", "an MSRP periodic timer of 3 s: two of three expiries gone, and each arm for 300 cs",
-                      "[TMR] MSRP: the periodic timer was armed at ms 1000 for 3000 ms, outside 900 to 1500 ms"),
+                      "[TMR] MSRP: the periodic timer had not expired by ms 2500, armed at ms 1000"),
+    "periodic-fast": ("wire", "an MSRP periodic timer that expires once at ms 1800 too, 800 ms after its arm for 80 cs",
+                      "[TMR] MSRP: the periodic timer ran 800 ms to ms 1800"),
+    "last-millisecond-lost": ("wire", "the last millisecond's frames, records and timers gone",
+                              "[TMR] MSRP: the periodic timer was due at ms 600000 and never expired"),
+    "leave-all-rearmed": ("wire", "the MSRP LeaveAll timer armed again at ms 3000, with no LeaveAll received",
+                          "[TMR] MSRP: the LeaveAll timer was armed at ms 3000 before its expiry, due at ms 14030"),
     "join-unseen": ("wire", "no MSRP Join timer recorded",
                     "[TMR] MSRP: 0 Join timer arms for 654 MRPDUs the adapter accepted"),
     "too-short": ("wire", "the first 900 ms alone, in which no timer that asks for a frame expires",
                   "[TIME] MSRP: no request to grade in 900 ms"),
+    "wire-cut": ("wire", "the first 3 s alone", "[BENCH] a wire run of 3000 ms, not 600000"),
+    "fixture-unseen": ("licence", "the licence fixture reported off",
+                       "[BENCH] the licence scenario ran without the licence fixture"),
+    "peer-leave-all-unseen": ("licence", "the peer's LeaveAll, which has no one time, never applied",
+                              "[BENCH] the licence scenario's MSRP LeaveAll, the peer, no re-declaration was never "
+                              "applied"),
+    "one-peer-unseen": ("hold", "one of the peer's fifty MSRP LeaveAlls never applied",
+                        "[BENCH] the hold scenario's MSRP LeaveAll, the peer due at ms 25000 was never applied"),
     "hold-unseen": ("hold", "the hold gone, as in a run that never held the MAC",
                     "[BENCH] the hold scenario held the MAC in [], not in [[22000, 29000]]"),
     "relabelled": ("wire", "the wire capture named hold", "[BENCH] a hold run of 600000 ms, not 40000"),
     "peer-unseen": ("hold", "no peer frame applied",
                     "[BENCH] the hold scenario's MSRP LeaveAll, the peer due at ms 20000 was never applied"),
+    "peer-empty": ("hold", "the peer's MRPDUs without their bytes, and none taken by lwSRP",
+                   "[BENCH] the hold scenario's MSRP LeaveAll, the peer at ms 20000 is no MRPDU, not MSRP LeaveAll"),
+    "withdrawal-elsewhere": ("licence", "the peer's withdrawal, sent and taken, for another stream",
+                             "[BENCH] the licence scenario's MSRP Listener Ready Lv at ms 18000 is MSRP Listener "
+                             "024b4c4b4c010001 Lv Ready, not MSRP Listener 024b4c4b4c010000 Lv Ready"),
     "stimulus-unseen": ("licence", "the peer's withdrawal never applied",
                         "[BENCH] the licence scenario's MSRP Listener Ready Lv due at ms 18000 was never applied"),
     "rate": ("wire", "the first MSRP frame sent again 1 and 2 ms after itself",
@@ -140,6 +190,10 @@ PLANTS = {
     "timer-layout": ("wire", "the bench's report of a Join timer arm outside its participant's state",
                      "[BENCH] a Join timer arm outside its participant's state"),
     # [TX], item 4
+    "records-empty": ("hold", "the adapter's records without their bytes",
+                      "[TX] the MSRP MRPDU the adapter accepted at ms 1 never left the MAC"),
+    "records-cut": ("hold", "the adapter's records without the PDU EndMark",
+                    "[TX] the MSRP MRPDU the adapter accepted at ms 1 never left the MAC"),
     "dropped-under-backpressure": ("hold", "the first MRPDU the hold kept, dropped at the MAC",
                                    "never left the MAC"),
     "reordered": ("hold", "the first two MRPDUs the hold kept, swapped", "out of the order accepted"),
@@ -183,9 +237,14 @@ REQUESTED = {
     "requested-late-mvrp": ("MVRP", "periodic", None, FOLLOW_MS + 1),
     "peer-answered-late": ("MSRP", "peer", 16000, FOLLOW_MS + 1),
     "peer-answered-within": ("MSRP", "peer", 16000, FOLLOW_MS - 1),
+    "peer-answered-late-mvrp": ("MVRP", "peer", 20100, FOLLOW_MS + 1),
     "held-answered-late": ("MSRP", "peer", 29000, FOLLOW_MS + 1),
     "held-answered-within": ("MSRP", "peer", 29000, FOLLOW_MS - 1),
 }
+#: name -> the ms from which and to which the adapter gets no MSRP MRPDU
+SILENT = {"silent-before-hold": (20600, 22000), "silent-in-hold": (22200, 23400)}
+#: the plants on the answers to several requests, or on what one carries (plant_answer)
+ANSWERS = (*SILENT, "peer-answered-in-part", "queue-late")
 #: make srptx's off-grid controls (#867): the licence scenario with the peer's MSRP LeaveAll at these ms, off the grid
 #: of lwSRP's periodic timer, which expires each 1,000 ms. lwSRP answers it after a Join expiry that found nothing to
 #: send, at once: a requested transmit opportunity, graded clean, which a time window would take for the Join timer's
@@ -300,8 +359,28 @@ def plant_requested(name: str, doc: dict) -> None:
     move(doc, sent[first:last + 1], start + ms * 1000.0 - sent[first]["us"], "after", proto)
 
 
+def plant_answer(name: str, doc: dict) -> None:
+    """An ANSWERS plant."""
+    msrp, records = frames(doc, "MSRP"), accepted(doc, "MSRP")
+    if name in SILENT:
+        start, end = SILENT[name]
+        gone = {id(entry) for m, r in zip(msrp, records) if start <= r["ms"] < end for entry in (m, r)}
+        for kind in ("mac", "lib"):
+            doc[kind] = [entry for entry in doc[kind] if id(entry) not in gone]
+    elif name == "peer-answered-in-part":
+        taken = next(r["us"] for r in doc["received"] if r["proto"] == "MSRP" and r["us"] >= 16000 * 1000.0)
+        k = next(k for k, r in enumerate(records) if r["us"] >= taken)
+        header, messages = parse(msrp[k])
+        msrp[k]["hex"] = encode(header, raw([m for m in messages if m.kind != 1]))
+        records[k]["hex"] = msrp[k]["hex"][28:]
+    else:
+        for m in doc["mac"]:
+            if m["ms"] >= doc["holds"][0][1]:
+                m["ms"], m["us"] = m["ms"] + FOLLOW_MS, m["us"] + FOLLOW_MS * 1000.0
+
+
 #: the plants on the split's first MSRP LeaveAll
-LEAVE_ALL = ("leave-all-wrong-type", "leave-all-missing", "leave-all-hidden", "leave-all-late")
+LEAVE_ALL = ("leave-all-wrong-type", "leave-all-missing", "leave-all-hidden", "leave-all-late", "leave-all-owed")
 
 
 def plant_leave_all(name: str, msrp: list[dict], doc: dict) -> None:
@@ -316,50 +395,121 @@ def plant_leave_all(name: str, msrp: list[dict], doc: dict) -> None:
     keep = (4,) if name == "leave-all-wrong-type" else ()
     msgs = [(m.kind, [v.raw for v in m.vectors if not v.leave_all or m.kind in keep]) for m in messages]
     msrp[k]["hex"] = encode(header, [m for m in msgs if m[1]])
-    if name == "leave-all-hidden":
+    if name == "leave-all-owed":
+        timer = [t for t in doc["timers"] if (t["proto"], t["kind"]) == ("MSRP", "leaveall")]
+        timer[0]["cs"] = 1700
+        doc["timers"] = [t for t in doc["timers"] if t not in timer[1:] or t["ms"] >= 16000]
+    if name in ("leave-all-hidden", "leave-all-owed"):
         records[k]["hex"] = msrp[k]["hex"][28:]
 
 
-#: the plants that take something from what a capture must hold (srptx_evidence.py)
-EVIDENCE = ("receive-lost", "receive-mistaken", "expiries-unseen", "timers-unseen", "periodic-stopped", "periodic-once",
-            "periodic-slow", "join-unseen", "too-short", "hold-unseen", "relabelled", "peer-unseen", "stimulus-unseen")
+def is_timer(t: dict, proto: str, kind: str) -> bool:
+    """Whether an entry of doc["timers"] is one of that participant's timers."""
+    return (t["proto"], t["kind"]) == (proto, kind)
+
+
+#: the plants that only take entries away from what a capture must hold (srptx_evidence.py): name -> (the lists they
+#: are in, which of them go)
+GONE = {
+    "expiries-unseen": (("timers",), lambda t: t["event"] == "expire"),
+    "timers-unseen": (("timers",), lambda t: True),
+    "timers-unseen-mvrp": (("timers",), lambda t: t["proto"] == "MVRP"),
+    "join-unseen": (("timers",), lambda t: is_timer(t, "MSRP", "join")),
+    "join-stopped": (("timers",), lambda t: is_timer(t, "MSRP", "join")
+                     and (t["event"], t["ms"]) == ("expire", 540)),
+    "leave-all-stopped": (("timers",), lambda t: is_timer(t, "MSRP", "leaveall") and t["ms"] > 0
+                          and (t["event"], t["ms"]) != ("expire", 14030)),
+    "periodic-stopped": (("timers",), lambda t: is_timer(t, "MSRP", "periodic") and t["ms"] > 2000),
+    "periodic-once": (("timers",), lambda t: is_timer(t, "MSRP", "periodic")
+                      and (t["event"], t["ms"]) != ("expire", 1000)),
+    "last-millisecond-lost": (("mac", "lib", "timers"), lambda entry: entry["ms"] == 600000),
+    "peer-unseen": (("applied",), lambda a: True),
+    "one-peer-unseen": (("applied",), lambda a: a["ms"] == 25000 and a["what"].startswith("MSRP LeaveAll")),
+    "peer-leave-all-unseen": (("applied",), lambda a: a["what"].startswith("MSRP LeaveAll")),
+    "stimulus-unseen": (("applied",), lambda a: a["what"].startswith("MSRP Listener Ready Lv")),
+    "backpressure-unseen": (("lib",), lambda entry: entry["rc"] != 0),
+}
+#: the plants that cut a run short: name -> its length in ms
+CUT = {"too-short": 900, "wire-cut": 3000}
+#: the other plants on what a capture must hold
+EVIDENCE = ("receive-lost", "receive-lost-mvrp", "receive-doubled", "receive-early", "receive-mistaken",
+            "periodic-slow", "periodic-fast", "expiry-late", "expiry-early", "leave-all-rearmed", "hold-unseen",
+            "relabelled", "fixture-unseen", "peer-empty", "withdrawal-elsewhere", "records-empty", "records-cut")
+
+
+def plant_gone(name: str, doc: dict) -> None:
+    """A GONE or a CUT plant."""
+    if name in CUT:
+        doc["run_ms"] = CUT[name]
+        lists, goes = ("applied", "mac", "lib", "timers"), lambda entry: entry["ms"] >= CUT[name]
+    else:
+        lists, goes = GONE[name]
+    for kind in lists:
+        doc[kind] = [entry for entry in doc[kind] if not goes(entry)]
+
+
+def plant_received(name: str, doc: dict) -> None:
+    """An EVIDENCE plant on what lwSRP took."""
+    received = doc["received"]
+    proto = "MVRP" if name == "receive-lost-mvrp" else "MSRP"
+    taken = [k for k, r in enumerate(received) if r["proto"] == proto and r["rc"] == 0]
+    if name == "receive-lost":
+        sent = [a["ms"] for a in doc["applied"] if a["hex"][24:28] == "22ea"]
+        del received[taken[sent.index(29000)]]
+    elif name == "receive-lost-mvrp":
+        del received[taken[-1]]
+    elif name == "receive-doubled":
+        received.append(dict(received[taken[-1]], us=received[taken[-1]]["us"] + 1000.0))
+    else:
+        k = next(k for k in taken if received[k]["us"] >= 16000 * 1000.0)
+        received[k] = dict(received[k], us=15990 * 1000.0) if name == "receive-early" else \
+            dict(received[k - 1], us=16040 * 1000.0, proto="MSRP")
+
+
+def plant_periodic(name: str, doc: dict) -> None:
+    """An EVIDENCE plant on the MSRP periodic timer's times."""
+    of = [t for t in doc["timers"] if is_timer(t, "MSRP", "periodic")]
+    if name == "periodic-slow":
+        doc["timers"] = [t for t in doc["timers"] if t not in of or t["ms"] % 3000 == 1000]
+        for t in of:
+            t["cs"] *= 3
+    elif name == "periodic-fast":
+        arm, expiry = (next(t for t in of if (t["event"], t["ms"]) == (event, 1000)) for event in ("arm", "expire"))
+        arm["cs"] = 80
+        doc["timers"] += [dict(expiry, ms=1800, us=1800000.81), dict(arm, ms=1800, us=1800000.81, cs=20)]
+    else:
+        shift = 10 if name == "expiry-late" else -10
+        for t in of:
+            if t["ms"] == 2000:
+                t["ms"], t["us"] = t["ms"] + shift, t["us"] + shift * 1000.0
 
 
 def plant_evidence(name: str, doc: dict) -> None:
     """An EVIDENCE plant."""
-    if name == "receive-lost":
-        doc["received"].remove(next(r for r in doc["received"] if r["proto"] == "MSRP" and r["us"] >= 29000 * 1000.0))
-    elif name == "receive-mistaken":
-        k = next(k for k, r in enumerate(doc["received"]) if r["proto"] == "MSRP" and r["us"] >= 16000 * 1000.0)
-        doc["received"][k] = dict(doc["received"][k - 1], us=16040 * 1000.0, proto="MSRP")
-    elif name == "expiries-unseen":
-        doc["timers"] = [t for t in doc["timers"] if t["event"] != "expire"]
-    elif name == "relabelled":
-        doc["scenario"] = "hold"
-    elif name == "peer-unseen":
-        doc["applied"] = []
-    elif name == "timers-unseen":
-        doc["timers"] = []
-    elif name == "periodic-stopped":
-        doc["timers"] = [t for t in doc["timers"]
-                         if (t["proto"], t["kind"]) != ("MSRP", "periodic") or t["ms"] <= 2000]
-    elif name == "periodic-once":
-        doc["timers"] = [t for t in doc["timers"] if (t["proto"], t["kind"]) != ("MSRP", "periodic")
-                         or (t["event"], t["ms"]) == ("expire", 1000)]
-    elif name == "periodic-slow":
-        doc["timers"] = [dict(t, cs=3 * t["cs"]) if (t["proto"], t["kind"]) == ("MSRP", "periodic") else t
-                         for t in doc["timers"]
-                         if (t["proto"], t["kind"]) != ("MSRP", "periodic") or t["ms"] % 3000 == 1000]
-    elif name == "join-unseen":
-        doc["timers"] = [t for t in doc["timers"] if (t["proto"], t["kind"]) != ("MSRP", "join")]
-    elif name == "too-short":
-        doc["run_ms"] = 900
-        for kind in ("applied", "mac", "lib", "timers"):
-            doc[kind] = [entry for entry in doc[kind] if entry["ms"] < 900]
+    if name.startswith("receive-"):
+        plant_received(name, doc)
+    elif name.startswith(("periodic-", "expiry-")):
+        plant_periodic(name, doc)
+    elif name == "leave-all-rearmed":
+        first = next(t for t in doc["timers"] if is_timer(t, "MSRP", "leaveall"))
+        doc["timers"].append(dict(first, ms=3000, us=3000001.0))
     elif name == "hold-unseen":
         doc["holds"] = []
+    elif name == "relabelled":
+        doc["scenario"] = "hold"
+    elif name == "fixture-unseen":
+        doc["fixture"] = False
+    elif name == "peer-empty":
+        doc["received"] = []
+        for entry in doc["applied"]:
+            entry["hex"] = "" if entry["hex"][24:28] in ("22ea", "88f5") else entry["hex"]
+    elif name == "withdrawal-elsewhere":
+        for entry in (next(a for a in doc["applied"] if a["what"].startswith("MSRP Listener Ready Lv")),
+                      doc["received"][-1]):
+            entry["hex"] = entry["hex"].replace(doc["talker_sid"], f"{int(doc['talker_sid'], 16) ^ 1:016x}")
     else:
-        doc["applied"] = [a for a in doc["applied"] if not a["what"].startswith("MSRP Listener Ready Lv")]
+        for entry in doc["lib"]:
+            entry["hex"] = "" if name == "records-empty" else entry["hex"][:-4]
 
 
 def off_grid(cap: capture.Capture, ms: int) -> tuple[capture.Mrpdu, float, float] | None:
@@ -400,8 +550,12 @@ def plant(name: str, doc: dict) -> None:
         plant_requested(name, doc)
     elif name == "request-unanswered":
         doc["received"] = [r for r in doc["received"] if r["proto"] != "MSRP"]
+    elif name in GONE or name in CUT:
+        plant_gone(name, doc)
     elif name in EVIDENCE:
         plant_evidence(name, doc)
+    elif name in ANSWERS:
+        plant_answer(name, doc)
     elif name == "malformed-endmark":
         data = bytearray(bytes.fromhex(first["hex"]))
         end = 14 + 5 + int.from_bytes(data[17:19], "big")
@@ -422,11 +576,6 @@ def plant(name: str, doc: dict) -> None:
         first["hex"] = encode(header, msgs)
     elif name in LEAVE_ALL:
         plant_leave_all(name, msrp, doc)
-    elif name == "silent-before-hold":
-        gone = [k for k, m in enumerate(msrp) if 20600 <= m["ms"] < doc["holds"][0][0]]
-        for entries, kind in ((msrp, "mac"), (accepted(doc, "MSRP"), "lib")):
-            lost = [id(entries[k]) for k in gone]
-            doc[kind] = [entry for entry in doc[kind] if id(entry) not in lost]
     elif name == "zero-source":
         first["hex"] = first["hex"][:12] + "0" * 12 + first["hex"][24:]
     elif name == "join-late":
@@ -445,8 +594,6 @@ def plant(name: str, doc: dict) -> None:
         k = first_queued(doc)
         later = next(j for j in range(k + 1, len(doc["mac"])) if doc["mac"][j]["hex"][24:28] in ("22ea", "88f5"))
         doc["mac"][k]["hex"], doc["mac"][later]["hex"] = doc["mac"][later]["hex"], doc["mac"][k]["hex"]
-    elif name == "backpressure-unseen":
-        doc["lib"] = [entry for entry in doc["lib"] if entry["rc"] == 0]
     elif name == "refused-with-room":
         next(entry for entry in doc["lib"] if entry["rc"] != 0)["ring_used"] = 100
     elif name == "retention-lost":

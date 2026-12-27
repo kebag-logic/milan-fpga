@@ -87,6 +87,21 @@ ARMS = (
      "    if (!slot && mbx_now_ms() >= 29180u && mbx_now_ms() <= 29220u) return 0;\n"
      "    int result = mrp_transmit(send.app,0,m->owed_frame + 14u,",
      "hold", 0, "MSRP: the peer's LeaveAll at ms 29000.000 was followed at ms 29360"),
+    ("no MSRP transmit opportunity for 1,200 ms once an MRPDU waits in the ring (#990)", ADAPTER,
+     "    int result = mrp_transmit(send.app,0,m->owed_frame + 14u,",
+     "    extern uint32_t mbx_hal_read32(uint32_t);\n    static uint32_t since;\n"
+     "    const uint32_t ring = MBX_CH_BASE + MBX_CH_STRIDE * MBX_CH_SRP;\n"
+     "    if (((mbx_hal_read32(ring + MBX_CH_REG_TX_HEAD) ^ mbx_hal_read32(ring + MBX_CH_REG_TX_TAIL)) & 0xFFFFu)"
+     " == 0u) {\n        since = 0u;\n    } else if (since == 0u) {\n        since = mbx_now_ms();\n    }\n"
+     "    if (!slot && since != 0u && mbx_now_ms() - since < 1200u) return 0;\n"
+     "    int result = mrp_transmit(send.app,0,m->owed_frame + 14u,",
+     "hold", 0, "MSRP: the peer's LeaveAll at ms 25000.000 was answered by an MRPDU lwSRP built at ms"),
+    ("a peer's LeaveAll that does not reach the Talker Advertises (#990)", MRP,
+     "        if (a->attr_type == attr_type) {\n"
+     "            deliver_event(rc->app, rc->ps, a, MRP_EVENT_RLA, rc->port_id);",
+     "        if (a->attr_type == attr_type && !(attr_type == 1u && rc->app->ops->ethertype == 0x22EAu)) {\n"
+     "            deliver_event(rc->app, rc->ps, a, MRP_EVENT_RLA, rc->port_id);",
+     "hold", 0, "was answered by an MRPDU without MSRP Talker Advertise stream_id"),
     ("a received MRPDU dropped before lwSRP (#990)", ADAPTER,
      "    int result = app ? mrp_rx(", "    int result = mbx_now_ms() == 29001u ? 0 : app ? mrp_rx(",
      "hold", 0, "[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 49"),
@@ -105,7 +120,21 @@ ARMS = (
     ("a periodic timer of 300 centiseconds (#990)", MRP,
      "            shlan_timer_arm(&ps->pt_timer, 100u); /* restart */",
      "            shlan_timer_arm(&ps->pt_timer, 300u);",
-     "wire", 3000, "[TMR] MSRP: the periodic timer was armed at ms 1000 for 3000 ms, outside 900 to 1500 ms"),
+     "wire", 3000, "[TMR] MSRP: the periodic timer had not expired by ms 2500, armed at ms 1000"),
+    ("a periodic timer of 151 centiseconds, armed with 150 (#990)", MRP,
+     "            shlan_timer_arm(&ps->pt_timer, 100u); /* restart */",
+     "            shlan_timer_arm(&ps->pt_timer, 150u); ++ps->pt_timer.cs;",
+     "wire", 3000, "[TMR] MSRP: the periodic timer was due at ms 2500 and never expired"),
+    ("a first LeaveAll drawn at 1,700 centiseconds (#990)", MRP,
+     "    ps->point_to_point = point_to_point;\n    shlan_timer_arm(&ps->la_timer, leaveall_draw(ps));",
+     "    ps->point_to_point = point_to_point;\n    shlan_timer_arm(&ps->la_timer, 1700u);",
+     "licence", 0, "[TIME] MSRP: the peer's LeaveAll at ms 16001.043 16001.043 ms after the last LeaveAll (reset)"),
+    ("a Listener's message that restarts the LeaveAll timer (#990)", MRP,
+     "    struct rx_ctx        *rc = (struct rx_ctx *)raw_ctx;\n    struct mrp_priv *priv = priv_of(rc->app);",
+     "    struct rx_ctx        *rc = (struct rx_ctx *)raw_ctx;\n"
+     "    if (attr_type == 3) shlan_timer_arm(&rc->ps->la_timer, 1450u);\n"
+     "    struct mrp_priv *priv = priv_of(rc->app);",
+     "licence", 0, "[TIME] MSRP: the peer's LeaveAll at ms 16001.043 16001.043 ms after the last LeaveAll (reset)"),
     ("a JoinTime off the firmware's constant (#990)", ADAPTER,
      JOIN_CS, "#define SRP_JOIN_CS 20u",
      "wire", 3000, "[BENCH] the adapter configures a JoinTime of 20 cs, and the firmware's constant is"),
@@ -145,6 +174,8 @@ def verdict(report: Path, status: int, scenario: str, run_ms: int) -> tuple[str,
         found, of = doc["findings"], (doc["measured"]["scenario"], doc["measured"]["run_ms"])
     except (OSError, ValueError, KeyError) as error:
         return f"the grader wrote no whole report ({error!r}), exit {status}", []
+    if not isinstance(found, list) or not all(isinstance(f, str) for f in found):
+        return "the report's findings are no list of texts", []
     if of != (scenario, run_ms):
         return f"the report is of {of[0]} to {of[1]} ms, not of {scenario} to {run_ms} ms", []
     if status != (1 if found else 0):
@@ -160,7 +191,8 @@ def verdict_errors(work: Path) -> list[str]:
              ("a grader that stopped before its report", None, 1, False),
              ("a report of findings with exit 0", refused, 0, False), ("a clean report with exit 1", grade, 1, False),
              ("a report of another run", dict(grade, measured={"scenario": "wire", "run_ms": 600000}), 0, False),
-             ("a report without its findings", {"measured": grade["measured"]}, 0, False))
+             ("a report without its findings", {"measured": grade["measured"]}, 0, False),
+             ("a report whose findings are null", dict(grade, findings=None), 0, False))
     errors = []
     for name, doc, status, whole in cases:
         report = work / "verdict.json"
@@ -184,8 +216,8 @@ def run(work: Path, scenario: str, ms: int) -> tuple[str, list[str], str]:
     ran = subprocess.run(cmd, capture_output=True, text=True, cwd=HERE)
     if ran.returncode != 0 or not capture.exists():
         return f"the simulation gave exit {ran.returncode}", [], ran.stdout + ran.stderr
-    graded = subprocess.run([sys.executable, "-B", str(HERE / "srptx_grade.py"), str(capture), "--report", str(report)],
-                            capture_output=True, text=True, cwd=HERE)
+    grade = [sys.executable, "-B", str(HERE / "srptx_grade.py"), str(capture), "--report", str(report)]
+    graded = subprocess.run(grade + (["--ms", str(ms)] if ms else []), capture_output=True, text=True, cwd=HERE)
     wrong, found = verdict(report, graded.returncode, scenario, ms or SCENARIOS[scenario].run_ms)
     return wrong, found, ran.stdout + ran.stderr + graded.stdout + graded.stderr
 

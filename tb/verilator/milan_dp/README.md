@@ -2294,14 +2294,14 @@ case is held in the split build only under the fixture.
 |---|---|---|
 | `[WIRE]` | every MSRP and MVRP frame is a well-formed MRPDU: ProtocolVersion, AttributeType and AttributeLength, the MSRP AttributeListLength with its AttributeList EndMark where it ends, each vector, each AttributeList EndMark and the PDU EndMark, nothing after it but zeros; at most 1,500 octets, and the frame at most 1,500 bytes; one Message per AttributeType; no attribute value twice in one MRPDU; a LeaveAll on every AttributeType of its application (MSRP 1 to 4, MVRP 1); the group address of its application. `srp_wire_compare.py`'s decoder also reads every MSRP frame | IEEE 802.1Q-2018 10.8.1, 10.8.2, 10.7.9, 10.8.2.6, 35.2.2.1/.2, 11.2.3.1.3; lwSRP PR #18; [issuecomment-6087462816](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6087462816) |
 | `[SA]` | every MRPDU's source address is the port's MAC, from the first frame after reset | #839; IEEE 802.1AC-2016 11.1 |
-| `[TIME]` | per participant, at egress, each bound widened by the approved service allowance, T_svc = 20 ms. No four transmit opportunities in 1.5 x JoinTime less T_svc (280 ms); each transmit opportunity a Join timer sent within JoinTime's range, 180 to 240 ms, of the one before, widened by T_svc on each side (160 to 260 ms); each request answered within JoinTime + T_svc (220 ms) by a frame lwSRP built after it, a request being an expiry of lwSRP's periodic or LeaveAll timer or the arrival of a peer's LeaveAll; the answer to the LeaveAll timer carries the LeaveAll, unless a peer's came first; after a New, or a declaration's first message, the attribute's next message within JoinTime + T_svc (220 ms); each LeaveAll within LeaveAllTime to 1.5 x LeaveAllTime of the last one sent or received, or of reset, with the transmit opportunity's wait (JoinTime) added (9,780 to 15,220 ms), and none missing at the run's end | IEEE 802.1Q-2018 10.7.4.1, 10.7.4.3, 10.7.11 (a point-to-point participant's requested transmit opportunity), Tables 10-3, 10-5 and 10-7; Milan v1.2 4.2.7.1.1 and Table 4.3 for the timer values ([FR_NFR](../../../docs/reference/FR_NFR.md) 3.4.1); #867 item 3; [issuecomment-6681686082](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6681686082), item 3 |
+| `[TIME]` | per participant, at egress, each bound widened by the approved service allowance, T_svc = 20 ms. No four transmit opportunities in 1.5 x JoinTime less T_svc (280 ms); each transmit opportunity a Join timer sent within JoinTime's range, 180 to 240 ms, of the one before, widened by T_svc on each side (160 to 260 ms); each request answered within JoinTime + T_svc (220 ms) by a frame lwSRP built after it, a request being an expiry of lwSRP's periodic or LeaveAll timer or the arrival of a peer's LeaveAll; that frame built within the same 220 ms, in a hold too, unless the adapter refused an MRPDU; the answer to the LeaveAll timer carries the LeaveAll, unless a peer's came first; the answer to a peer's LeaveAll carries every value the application declares; after a New, or a declaration's first message, the attribute's next message within JoinTime + T_svc (220 ms); each LeaveAll within LeaveAllTime to 1.5 x LeaveAllTime of the last one sent or received, or of reset, with the transmit opportunity's wait (JoinTime) added (9,780 to 15,220 ms), and none missing before a peer's LeaveAll or the run's end | IEEE 802.1Q-2018 10.7.4.1, 10.7.4.3, 10.7.11 (a point-to-point participant's requested transmit opportunity), Tables 10-3, 10-5 and 10-7; Milan v1.2 4.2.7.1.1 and Table 4.3 for the timer values ([FR_NFR](../../../docs/reference/FR_NFR.md) 3.4.1); #867 item 3; [issuecomment-6681686082](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6681686082), item 3 |
 | `[TX]` | every MRPDU the adapter accepted left the MAC, byte for byte, in the order accepted, and nothing else did; while the MAC was held, the adapter refused an MRPDU with the ring too full for its record, and the MRPDU it refused was the next one it sent | #867 item 4; the adapter's retention ([SRP README](../../../sw/firmware/ctrl/srp/README.md#protocol-commitments)) |
 | `[608]` | the talker held its licence before the peer's LeaveAll, and stopped at the LeaveTime deadline that LeaveAll started, within T_svc, not at one the withdrawal restarted; no stream frame left after the gate closed | #608; IEEE 802.1Q-2018 Table 10-4 (LV/rLv! is no transition); Milan v1.2 4.2.7.2.2 (only IN/rLv! changes) |
 | `[LIC]` | at every millisecond, the policer's ACTIVE, admitted and stream gate equal the `LICENCE` the firmware last wrote; the AAF talker's gate opens only under source 0's licence; the CRF source's term reads the top gate bit; no stream frame leaves while no source holds a licence | #867 item 6; Milan v1.2 5.3.7.3 |
 | `[SID]` | the licence scenario: a stream leaves, and every stream frame's AVTPDU stream_id is one a Talker Advertise the split declared on the wire carries: the datapath stamps `SRC_SID_HI:SRC_SID_LO`, which the MAAP adapter writes before the source's `DA_GATE` bit opens | #905; [`KL_mbx_pkg.sv`](../../../hdl/milan/mailbox/KL_mbx_pkg.sv) `SRC_SID_LO`; IEEE 1722-2016 4.4.4.8; Milan v1.2 5.3.7.5 |
-| `[BENCH]` | the bench's own assumptions: each modeled millisecond under 1 ms of RTL time, lwSRP's port timers where the bench finds them, and the adapter configuring lwSRP with the firmware's JoinTime constant; and the scenario itself: its hold, its fixture, its length, and each peer frame the rules need, applied when due | `srptx.hpp`, `srptx_evidence.py` |
+| `[BENCH]` | the bench's own assumptions: each modeled millisecond under 1 ms of RTL time, lwSRP's port timers where the bench finds them, and the adapter configuring lwSRP with the firmware's JoinTime constant; and the scenario itself: its hold, its fixture, its length (`wire` runs 600 s; the grader takes a shorter run only with `--ms`), and each peer frame the rules need, applied when due and saying what the scenario sends: its message, stream, event and state | `srptx.hpp`, `srptx_evidence.py` |
 | `[RX]` | lwSRP took the peer's MRPDUs one for one, in order and byte for byte | `srptx_evidence.py` |
-| `[TMR]` | each participant's timers, to the run's end: the periodic timer armed again at each expiry, for 900 to 1,500 ms; the LeaveAll timer armed from reset and again at each expiry; one Join timer arm for each MRPDU the adapter accepted; every arm followed by its expiry when it is due, or for the LeaveAll timer by a new arm | IEEE 802.1Q-2018 10.7.4.1, 10.7.4.3, 10.7.4.4; Milan v1.2 Table 4.3; `srptx_evidence.py` |
+| `[TMR]` | each participant's timers, to the run's end: every arm followed by its expiry in the centisecond it is due; the periodic timer running 900 to 1,500 ms and the LeaveAll timer 9,500 to 15,500 ms, each armed again at its expiry; the LeaveAll timer armed at reset, and armed again before its expiry only where lwSRP took a peer's LeaveAll; one Join timer arm for each MRPDU the adapter accepted | IEEE 802.1Q-2018 10.7.4.1, 10.7.4.3, 10.7.4.4; Milan v1.2 Table 4.3; `srptx_evidence.py` |
 
 **Three modules.** [`srptx_capture.py`](srptx_capture.py) reads a capture and
 matches each event to the frame that carries it.
@@ -2309,6 +2309,10 @@ matches each event to the frame that carries it.
 does not. [`srptx_grade.py`](srptx_grade.py) holds the rules on what is
 matched. A rule grades the events it finds, so a capture that lacks them proves
 nothing, and the second module refuses it.
+
+**What it is for.** The grade refuses a product that breaks a rule, and a
+capture that lost events or holds too few of them. It is not built to
+withstand a capture rewritten by hand.
 
 **A request is an event, not a poll.** Until #990 the grade dated a request
 from lwSRP's last transmit poll that sent nothing. The adapter polls lwSRP only
@@ -2326,14 +2330,20 @@ order the path keeps:
   the order. lwSRP built that MRPDU in the transmit opportunity where it first
   offered it. When the adapter refuses an MRPDU, lwSRP keeps it and offers the
   same one again, so it still belongs to its first offer. A frame that waited
-  behind a hold is therefore no answer to what came during the hold.
+  behind a hold is therefore no answer to what came after lwSRP built it.
 - A peer's LeaveAll reaches lwSRP in the call that took it. The bench records
   each received MRPDU the adapter hands lwSRP, its bytes and lwSRP's answer,
   and the k-th MRPDU of an application at the port is the k-th that lwSRP took.
 
 The answer is then timed at the MAC. Where a hold begins before the bound is
 over, the bound counts from the hold's end; a hold that begins later excuses
-nothing. The report gives, for each application, how many requests were
+nothing.
+
+A hold stops the MAC, not lwSRP. So the answer must also be built within the
+same bound, in a hold too. That bound moves only for a refusal: while the
+adapter has no room in the ring, it counts from the refusal's end.
+
+The report gives, for each application, how many requests were
 graded, how many of those from a hold's end, how many the run's end cut off,
 and the longest answer no hold delayed. An application with no request graded
 is a finding.
@@ -2423,7 +2433,8 @@ inside 160 to 260 ms. Frames that declare anew or withdraw stand apart: four of
 them left later, 240.002 to 601.051 ms, when the firmware asked for them.
 The grade dates 1,644 requests in the five runs, and the runs' ends cut off
 none. 84 of them, in `hold`, count from the hold's end. The other 1,560 were
-answered within 180.015 ms, inside 220 ms.
+answered within 180.015 ms, inside 220 ms. Every answer was built within
+181.003 ms of its request, or of the adapter's refusal.
 
 The Join bound is JoinTime's range, not the 180 ms the adapter configures
 (`CTRL_LOOP_JOIN_CS`), widened on each side. A frame delayed within T_svc
@@ -2461,28 +2472,52 @@ fails them.
 | `requested-late` (the MSRP frame that answers the periodic timer at ms 1000, its record and the Join timer it armed, 221 ms after that expiry) | wire | `MSRP: the periodic timer's expiry at ms 1000.001 was followed at ms 1221, 221.000 ms later, past JoinTime + T_svc (220 ms` |
 | `requested-late-mvrp` (the same move of the MVRP frame, the MSRP one in time) | wire | `MVRP: the periodic timer's expiry at ms 1000.001 was followed at ms 1221, 221.000 ms later, past JoinTime + T_svc (220 ms` |
 | `silent-before-hold` (no MSRP MRPDU from ms 20600 to the hold, at the MAC and at the adapter) | hold | `MSRP: the peer's LeaveAll at ms 20600.000 was followed at ms` |
+| `silent-in-hold` (no MSRP MRPDU built from ms 22200 to 23400, in the hold, which hides the silence at the MAC) | hold | `MSRP: the peer's LeaveAll at ms 22200.000 was answered by an MRPDU lwSRP built at ms` |
 | `request-unanswered` (no MSRP MRPDU taken by lwSRP) | hold | `MSRP: the peer's LeaveAll at ms 20000.000 was never followed, past JoinTime + T_svc` |
 | `peer-answered-late` (the MSRP frame that answers the peer's LeaveAll at ms 16000, its record and the Join timer it armed, 221 ms after it; the periodic timer's frame of the same millisecond was built before lwSRP took the LeaveAll) | licence | `MSRP: the peer's LeaveAll at ms 16000.000 was followed at ms 16221, 221.000 ms later, past JoinTime + T_svc (220 ms` |
+| `peer-answered-late-mvrp` (peer-answered-late's move of the MVRP frame that answers the peer's MVRP LeaveAll at ms 20100, before the hold) | hold | `MVRP: the peer's LeaveAll at ms 20100.000 was followed at ms 20321, 221.000 ms later, past JoinTime + T_svc (220 ms` |
+| `peer-answered-in-part` (the MSRP frame that answers the peer's LeaveAll at ms 16000, and its record, without the Talker Advertise) | licence | `MSRP: the peer's LeaveAll at ms 16000.000 was answered by an MRPDU without MSRP Talker Advertise stream_id 024b4c4b4c010000` |
+| `queue-late` (every frame from the hold's end on leaves 220 ms later, those the hold kept too) | hold | `MSRP: the peer's LeaveAll at ms 27600.000 was followed at ms` |
 | `held-answered-late` (the first MSRP frame lwSRP built after the hold, its record and the Join timer it armed, 221 ms after the hold's end, where the MRPDUs built before leave) | hold | `MSRP: the periodic timer's expiry at ms 29000.001 was followed at ms 29221, 220.999 ms later, past JoinTime + T_svc (220 ms` |
 | `leave-all-hidden` (the split's MSRP LeaveAll frame and its record without the LeaveAll, before the peer's LeaveAlls start) | hold | `MSRP: the LeaveAll timer's expiry at ms 14030.001 was followed at ms 14180 by an MRPDU without its LeaveAll` |
 | `leave-all-late` (the split's first MSRP LeaveAll in the next MSRP frame, 820 ms later) | wire | `MSRP: the LeaveAll timer's expiry at ms 14030.001 was followed at ms 14180 by an MRPDU without its LeaveAll` |
+| `leave-all-owed` (a first LeaveAll timer of 1,700 cs: no LeaveAll of the split's before the peer's at ms 16000) | licence | `[TIME] MSRP: the peer's LeaveAll at ms 16001.043 16001.043 ms after the last LeaveAll (reset)` |
 | `receive-lost` (lwSRP's take of one of the peer's MSRP LeaveAlls) | hold | `[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 49` |
-| `receive-mistaken` (lwSRP's take of the peer's LeaveAll gone, and an MRPDU the peer did not send taken 40 ms after it) | licence | `[RX] MSRP: the peer sent 5 MRPDUs and lwSRP took 5; the first it did not take in its turn came at ms 16000` |
-| `expiries-unseen` (no expiry recorded) | wire | `[TMR] MSRP: the periodic timer was armed at ms 1000 before its expiry, due at ms 1000` |
+| `receive-mistaken` (lwSRP's take of the peer's LeaveAll gone, and an MRPDU the peer did not send taken 40 ms after it) | licence | `[RX] MSRP: the peer sent 5 MRPDUs and lwSRP took 5; they part at MRPDU 4, sent at ms 16000` |
+| `receive-lost-mvrp` (lwSRP's take of the peer's last MVRP LeaveAll) | hold | `[RX] MVRP: the peer sent 50 MRPDUs and lwSRP took 49` |
+| `receive-doubled` (the peer's last MSRP LeaveAll taken by lwSRP twice) | hold | `[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 51` |
+| `receive-early` (lwSRP's take of the peer's LeaveAll 10 ms before it came) | licence | `[RX] MSRP: the peer sent 5 MRPDUs and lwSRP took 5; they part at MRPDU 4, sent at ms 16000` |
+| `expiries-unseen` (no expiry recorded) | wire | `[TMR] MSRP: the periodic timer was armed at ms 1000 before its expiry` |
 | `timers-unseen` (no timer recorded) | wire | `[TMR] MSRP: the LeaveAll timer was not armed at reset` |
+| `timers-unseen-mvrp` (no MVRP timer recorded) | wire | `[TMR] MVRP: the LeaveAll timer was not armed at reset` |
+| `join-stopped` (the MSRP Join timer's third expiry gone, which no arm follows at once) | wire | `[TMR] MSRP: the Join timer was due at ms 540 and never expired` |
+| `leave-all-stopped` (the MSRP LeaveAll timer's arms and expiries gone after its first expiry) | wire | `[TMR] MSRP: the LeaveAll timer was not armed after its expiry at ms 14030` |
+| `expiry-late` (the MSRP periodic timer's second expiry, and the arm it makes, 10 ms late) | wire | `[TMR] MSRP: the periodic timer was due at ms 2000 and never expired` |
+| `expiry-early` (the MSRP periodic timer's second expiry, and the arm it makes, 10 ms early) | wire | `[TMR] MSRP: the periodic timer expired at ms 1990, due at ms 2000` |
 | `periodic-stopped` (no MSRP periodic arm or expiry after the second) | wire | `[TMR] MSRP: the periodic timer was due at ms 3000 and never expired` |
 | `periodic-once` (an MSRP periodic timer never armed after its first expiry) | wire | `[TMR] MSRP: the periodic timer was not armed after its expiry at ms 1000` |
-| `periodic-slow` (an MSRP periodic timer of 3 s) | wire | `[TMR] MSRP: the periodic timer was armed at ms 1000 for 3000 ms, outside 900 to 1500 ms` |
+| `periodic-slow` (an MSRP periodic timer of 3 s) | wire | `[TMR] MSRP: the periodic timer had not expired by ms 2500, armed at ms 1000` |
+| `periodic-fast` (an MSRP periodic timer that runs 800 ms once) | wire | `[TMR] MSRP: the periodic timer ran 800 ms to ms 1800` |
+| `last-millisecond-lost` (the last millisecond's frames, records and timers gone) | wire | `[TMR] MSRP: the periodic timer was due at ms 600000 and never expired` |
+| `leave-all-rearmed` (the MSRP LeaveAll timer armed again with no LeaveAll received) | wire | `[TMR] MSRP: the LeaveAll timer was armed at ms 3000 before its expiry, due at ms 14030` |
 | `join-unseen` (no MSRP Join timer recorded) | wire | `[TMR] MSRP: 0 Join timer arms for 654 MRPDUs the adapter accepted` |
 | `too-short` (the first 900 ms alone) | wire | `[TIME] MSRP: no request to grade in 900 ms` |
+| `wire-cut` (the first 3 s alone) | wire | `[BENCH] a wire run of 3000 ms, not 600000` |
+| `fixture-unseen` (the licence fixture reported off) | licence | `[BENCH] the licence scenario ran without the licence fixture` |
+| `peer-leave-all-unseen` (the peer's LeaveAll, which has no one time, never applied) | licence | `[BENCH] the licence scenario's MSRP LeaveAll, the peer, no re-declaration was never applied` |
+| `one-peer-unseen` (one of the peer's fifty MSRP LeaveAlls never applied) | hold | `[BENCH] the hold scenario's MSRP LeaveAll, the peer due at ms 25000 was never applied` |
 | `relabelled` (the wire capture named hold) | wire | `[BENCH] a hold run of 600000 ms, not 40000` |
 | `peer-unseen` (no peer frame applied) | hold | `[BENCH] the hold scenario's MSRP LeaveAll, the peer due at ms 20000 was never applied` |
 | `hold-unseen` | hold | `[BENCH] the hold scenario held the MAC in [], not in [[22000, 29000]]` |
+| `peer-empty` (the peer's MRPDUs without their bytes, and none taken) | hold | `[BENCH] the hold scenario's MSRP LeaveAll, the peer at ms 20000 is no MRPDU, not MSRP LeaveAll` |
+| `withdrawal-elsewhere` (the peer's withdrawal for another stream) | licence | `[BENCH] the licence scenario's MSRP Listener Ready Lv at ms 18000 is MSRP Listener 024b4c4b4c010001 Lv Ready, not MSRP Listener 024b4c4b4c010000 Lv Ready` |
 | `stimulus-unseen` (the peer's withdrawal never applied) | licence | `[BENCH] the licence scenario's MSRP Listener Ready Lv due at ms 18000 was never applied` |
 | `rate` | wire | `four transmit opportunities in` |
 | `leave-all-missing` | wire | `after the last LeaveAll (reset), outside 9780 to 15220 ms` |
 | `bench-overrun` | wire | `[BENCH] a modeled millisecond took 1200.000 us of RTL time` |
 | `timer-layout` | wire | `[BENCH] a Join timer arm outside its participant's state` |
+| `records-empty` (the adapter's records without their bytes) | hold | `[TX] the MSRP MRPDU the adapter accepted at ms 1 never left the MAC` |
+| `records-cut` (the adapter's records without the PDU EndMark) | hold | `[TX] the MSRP MRPDU the adapter accepted at ms 1 never left the MAC` |
 | `dropped-under-backpressure` | hold | `never left the MAC` |
 | `reordered` | hold | `out of the order accepted` |
 | `backpressure-unseen` | hold | `never saw the SRP transmit ring full` |
@@ -2524,7 +2559,8 @@ words. A clean control first builds the tracked sources the same way, and
 each scenario an arm runs must grade with no finding. A build failure is never
 a catch, and only a whole grade counts, for a control and for an arm: the
 simulation exits 0, the grader writes a new report of that scenario and run
-length, and its exit status is 1 with findings and 0 without. Each defect stands where it reaches the wire. The adapter counts the
+length whose findings are a list of texts, and its exit status is 1 with
+findings and 0 without. Each defect stands where it reaches the wire. The adapter counts the
 JoinTime itself, so a shorter timer in lwSRP alone changes no frame, and the
 datapath stamps the station MAC (#839), so a wrong address from the firmware
 does not leave.
@@ -2543,11 +2579,16 @@ does not leave.
 | a withdrawal in LV that restarts LeaveTime (#608) | lwSRP's Registrar table | licence | `[608] the talker stopped at ms` |
 | a LeaveAll that waits for the next periodic transmission (#990) | the adapter's `tick` | wire, 29 s | `MSRP: the LeaveAll timer's expiry at ms 27510.001 was followed at ms 28000` |
 | a transmit opportunity passed over after the hold (#990) | the adapter's `build_mrpdu` | hold | `MSRP: the peer's LeaveAll at ms 29000.000 was followed at ms 29360` |
+| no MSRP transmit opportunity for 1,200 ms once an MRPDU waits in the ring (#990) | the adapter's `build_mrpdu` | hold | `MSRP: the peer's LeaveAll at ms 25000.000 was answered by an MRPDU lwSRP built at ms` |
+| a peer's LeaveAll that does not reach the Talker Advertises (#990) | lwSRP's `rx_on_leaveall` | hold | `was answered by an MRPDU without MSRP Talker Advertise stream_id` |
 | a received MRPDU dropped before lwSRP (#990) | the adapter's `apply_receive` | hold | `[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 49` |
 | every second MSRP MRPDU of the peer dropped before lwSRP (#990) | the adapter's `apply_receive` | hold | `[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 25` |
 | a Registrar's acknowledgement on a Join timer of 28 centiseconds (#990) | the adapter's `build_mrpdu` | licence | `MSRP: a Join timer's transmit opportunity at ms 14460, 279.997 ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
 | a periodic timer that runs once (#990) | lwSRP `pt_event` | wire, 3 s | `[TMR] MSRP: the periodic timer was not armed after its expiry at ms 1000` |
-| a periodic timer of 300 centiseconds (#990) | lwSRP `pt_event` | wire, 3 s | `[TMR] MSRP: the periodic timer was armed at ms 1000 for 3000 ms, outside 900 to 1500 ms` |
+| a periodic timer of 300 centiseconds (#990) | lwSRP `pt_event` | wire, 3 s | `[TMR] MSRP: the periodic timer had not expired by ms 2500, armed at ms 1000` |
+| a periodic timer of 151 centiseconds, armed with 150 (#990) | lwSRP `pt_event` | wire, 3 s | `[TMR] MSRP: the periodic timer was due at ms 2500 and never expired` |
+| a first LeaveAll drawn at 1,700 centiseconds (#990) | lwSRP `mrp_port_configure` | licence | `[TIME] MSRP: the peer's LeaveAll at ms 16001.043 16001.043 ms after the last LeaveAll (reset)` |
+| a Listener's message that restarts the LeaveAll timer (#990) | lwSRP `rx_on_attr` | licence | `[TIME] MSRP: the peer's LeaveAll at ms 16001.043 16001.043 ms after the last LeaveAll (reset)` |
 | a JoinTime off the firmware's constant (#990) | the adapter's `SRP_JOIN_CS` | wire, 3 s | `[BENCH] the adapter configures a JoinTime of 20 cs, and the firmware's constant is` |
 | a field before lwSRP's Join timer | lwSRP's port state | wire, 3 s | `[BENCH] a Join timer arm outside its participant's state` |
 | the split's ACTIVE term held open | `milan_datapath.sv` | licence | `[LIC] at ms 1 the policer reads active 0x3, admitted 0x0` |

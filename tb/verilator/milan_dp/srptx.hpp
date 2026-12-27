@@ -206,8 +206,9 @@ struct Timer {
     std::uintptr_t id;
 };
 
-//! One received MRPDU the adapter handed lwSRP, and lwSRP's answer: other than
-//! 0 it did not take it, and the adapter hands it the same MRPDU again.
+//! One received MRPDU the adapter handed lwSRP, and lwSRP's answer: 0, taken.
+//! On -SHLAN_ERROR_NO_MEMORY the adapter hands it the same MRPDU again, for
+//! SRP_RX_RETRY_MS; on any other error it drops it (srp_mbx.c, apply_receive).
 struct Received {
     double us;
     std::uint16_t ethertype;

@@ -28,7 +28,9 @@ frame that carries it; the rules on it stand here:
           (10.7.11, a point-to-point participant; Milan v1.2 4.2.7.1.1 and docs/reference/FR_NFR.md 3.4.1 for its
           value) by a frame lwSRP built after it, a request being an expiry of lwSRP's periodic or LeaveAll timer,
           or the arrival of a peer's LeaveAll (requests; it names those the capture does not date), counted from
-          the end of a hold that began within the bound; the answer to the LeaveAll timer carrying the LeaveAll;
+          the end of a hold that began within the bound, and built within JoinTime also in the hold, as long as the
+          adapter refuses nothing; the answer to the LeaveAll timer carrying the LeaveAll, and the one to a peer's
+          LeaveAll every value the application declares (Table 10-3, rLA!);
           after a New, or a declaration's first message, the attribute's next message within JoinTime; each
           LeaveAll within LeaveAllTime to 1.5 x LeaveAllTime (10.7.4.3) of the last, or of a received one
           (rLA!, Table 10-5), the transmit opportunity's wait (JoinTime) added, and none missing at the
@@ -53,7 +55,8 @@ Measurements: the egress interval error per MRP timer (JoinTime, periodic, Leave
 licence scenario), in us, min/mean/max over N: each egress interval less the interval its timer was armed
 with, and each frame's egress after its timer's expiry; and the frames per transmit opportunity.
 
-  srptx_grade.py CAPTURE [--report OUT.json]          grade; exit 1 on any finding
+  srptx_grade.py CAPTURE [--ms N] [--report OUT.json]  grade; exit 1 on any finding, and on a run that is not as long
+                                                       as its scenario, or as N ms
   srptx_grade.py CAPTURE --make-plant NAME --out OUT   write a planted copy (srptx_plants.py)
   srptx_grade.py CAPTURE --plant NAME                  the planted capture must be refused by NAME's words,
                                                        or for a control (srptx_plants.WITHIN) graded clean
@@ -70,7 +73,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "sw/firmware/ctrl/test"))
 import srp_wire_compare as swc  # noqa: E402
 from srptx_capture import (  # noqa: E402
-    APPLICATIONS, DECLARING, Capture, Mrpdu, answer, applied_ms, asks_anew, label, load, receipts, requests, walk)
+    APPLICATIONS, DECLARING, Capture, Mrpdu, answer, applied_ms, asks_anew, declared_before, label, leave_alls_taken,
+    load, requests, walk)
 from srptx_evidence import missing  # noqa: E402
 
 #: the approved service allowance, T_svc = 20 ms, which widens every [TIME] bound and the [608] window (#867
@@ -159,7 +163,6 @@ def grade_time(cap: Capture) -> tuple[list[str], dict]:
     """Each participant's transmit opportunities at egress against 10.7.4 and Table 10-7, each bound widened
     by T_svc, and what grade_requests measured. A frame queued behind a hold is graded only as a request's answer."""
     found, requested = [], {}
-    low, high = LEAVE_ALL_BOUNDS_MS
     join_low, join_high = JOIN_BOUNDS_MS
     for proto in APPLICATIONS:
         frames = [f for f in cap.mrpdus if f.proto == proto and not f.error and not cap.queued(f)]
@@ -196,40 +199,39 @@ def grade_time(cap: Capture) -> tuple[list[str], dict]:
                     nxt = f"at ms {later.ms}" if later else "never"
                     found.append(f"[TIME] {label(proto, kind, value)}: its {event} at ms {f.ms} followed {nxt}, past "
                                  f"JoinTime + T_svc ({JOIN_FOLLOW_MS} ms; IEEE 802.1Q-2018 10.7.4.1, Table 10-3)")
-        # LeaveAll: from the last one sent or received (Table 10-5 restarts the timer at either), or reset
-        refs = [(0.0, "reset")] + [(us, "received") for us in peers_leave_all(cap, proto)]
-        sent = [f for f in frames if f.leave_all_types()]
-        for f in sent + [None]:
-            at = f.us if f else cap.doc["run_ms"] * 1000.0
-            prior = [r for r in refs if r[0] < at]
-            ref, why = max(prior) if prior else (0.0, "reset")
-            gap = (at - ref) / 1000
-            if cap.held(ref / 1000, at / 1000):
-                pass
-            elif gap > high or (f is not None and gap < low):
-                what = f"its LeaveAll at ms {f.ms}" if f else f"the run's end at ms {cap.doc['run_ms']}"
-                found.append(f"[TIME] {proto}: {what} {gap:.3f} ms after the last LeaveAll ({why}), outside "
-                             f"{low} to {high} ms (IEEE 802.1Q-2018 10.7.4.3, Table 10-7, plus JoinTime and "
-                             "T_svc)")
-            if f:
-                refs.append((f.us, "sent"))
+        found += grade_leave_alls(cap, proto, [f for f in frames if f.leave_all_types()])
     return found, requested
 
 
-def peers_leave_all(cap: Capture, proto: str) -> list[float]:
-    """When lwSRP took each of the peer's LeaveAlls of one application, in us."""
-    return [r.taken_us for r in receipts(cap, proto) if r.leave_all and r.taken_us is not None]
+def grade_leave_alls(cap: Capture, proto: str, sent: list[Mrpdu]) -> list[str]:
+    """Each LeaveAll within LeaveAllTime's bounds of the last one, sent or received (Table 10-5 restarts the timer at
+    either), or of reset. A peer's LeaveAll, or the run's end, that comes past the upper bound shows a LeaveAll the
+    participant owed before it."""
+    found = []
+    low, high = LEAVE_ALL_BOUNDS_MS
+    events = [(f.us, "sent", f"its LeaveAll at ms {f.ms}") for f in sent]
+    events += [(us, "received", f"the peer's LeaveAll at ms {us / 1000:.3f}") for us in leave_alls_taken(cap, proto)]
+    events.append((cap.doc["run_ms"] * 1000.0, "end", f"the run's end at ms {cap.doc['run_ms']}"))
+    last, why = 0.0, "reset"
+    for us, kind, what in sorted(events):
+        gap = us / 1000 - last
+        if us / 1000 - cap.counts_from(last, high) > high or (kind == "sent" and gap < low):
+            found.append(f"[TIME] {proto}: {what} {gap:.3f} ms after the last LeaveAll ({why}), outside {low} to "
+                         f"{high} ms (IEEE 802.1Q-2018 10.7.4.3, Table 10-7, plus JoinTime and T_svc)")
+        last, why = us / 1000, kind
+    return found
 
 
 def grade_requests(cap: Capture, proto: str) -> tuple[list[str], dict]:
-    """Each request answered by a transmit opportunity within JoinTime, at the MAC, from the end of a hold that began
-    within it; and the answer to a LeaveAll timer's expiry carries the LeaveAll, unless a peer's came first and took
-    it back (rLA!, Table 10-5). With how many were graded, how many of those from a hold's end, how many the run's
-    end cut off, and the longest answer no hold delayed."""
+    """Each request answered by a transmit opportunity within JoinTime: at the MAC, from the end of a hold that began
+    within it, and in lwSRP, which a hold does not stop (builds_from). The answer to a LeaveAll timer's expiry carries
+    the LeaveAll, unless a peer's came first and took it back (rLA!, Table 10-5); the answer to a peer's LeaveAll
+    carries every value the application then declares. With how many were graded, how many
+    of those from a hold's end, how many the run's end cut off, and the longest answer no hold delayed."""
     found = []
     graded = held = cut_off = 0
     longest = 0.0
-    peers = peers_leave_all(cap, proto)
+    peers = leave_alls_taken(cap, proto)
     for r in requests(cap, proto):
         f = answer(cap, proto, r)
         until = f.us / 1000 if f else cap.doc["run_ms"]
@@ -248,9 +250,19 @@ def grade_requests(cap: Capture, proto: str) -> tuple[list[str], dict]:
             found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was {then}, past JoinTime + T_svc "
                          f"({JOIN_FOLLOW_MS} ms; IEEE 802.1Q-2018 10.7.11: a point-to-point participant's requested "
                          "transmit opportunity occurs within JoinTime; Milan v1.2 4.2.7.1.1, Table 4.3)")
+        elif f and f.built_us / 1000 - cap.builds_from(came, JOIN_FOLLOW_MS) > JOIN_FOLLOW_MS:
+            found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was answered by an MRPDU lwSRP built at ms "
+                         f"{f.built_us / 1000:.3f}, past JoinTime + T_svc ({JOIN_FOLLOW_MS} ms) with room in the "
+                         "transmit ring (IEEE 802.1Q-2018 10.7.11)")
         if r.owes_leave_all and f and not f.leave_all_types() and not any(r.us <= us <= f.built_us for us in peers):
             found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was followed at ms {f.ms} by an MRPDU without "
                          "its LeaveAll (IEEE 802.1Q-2018 Table 10-5: tx! in Active sends one)")
+        if r.owes_all and f and not f.error:
+            left_out = declared_before(cap, proto, f.built_us) - {(kind, value) for kind, value, _ in f.values()}
+            if left_out:
+                found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was answered by an MRPDU without "
+                             f"{', '.join(label(proto, *v) for v in sorted(left_out))}, which the application declares "
+                             "(IEEE 802.1Q-2018 Table 10-3: rLA! has each such Applicant send again)")
     if not graded:
         found.append(f"[TIME] {proto}: no request to grade in {cap.doc['run_ms']} ms")
     return found, {"graded": graded, "from_a_hold_s_end": held, "cut_off_at_the_end": cut_off,
@@ -338,9 +350,8 @@ def grade_tx(cap: Capture) -> tuple[list[str], dict]:
 
     def same(a: dict | None, f: Mrpdu | None) -> bool:
         """Whether the MAC frame is the accepted MRPDU: its application, its bytes and a time it could leave at."""
-        return a is not None and f is not None and f.proto == a["proto"] and \
-            f.frame[14:14 + len(a["hex"]) // 2].hex() == a["hex"] and \
-            a["ms"] <= f.ms and (f.ms - a["ms"] <= 1 or cap.held(a["ms"], f.ms))
+        return a is not None and f is not None and f.carries(a) and a["ms"] <= f.ms and \
+            (f.ms - a["ms"] <= 1 or cap.held(a["ms"], f.ms))
 
     def at(seq: list, k: int) -> object:
         """The k-th entry, or None past the end."""
@@ -480,12 +491,13 @@ def grade_licence(cap: Capture) -> tuple[list[str], dict]:
 
 # ---- the run -----------------------------------------------------------------------
 
-def grade(cap: Capture) -> tuple[list[str], dict]:
-    """Every grade of one capture, and what it measured."""
+def grade(cap: Capture, run_ms: int | None = None) -> tuple[list[str], dict]:
+    """Every grade of one capture, and what it measured. run_ms is the length the run was given, None for its
+    scenario's own."""
     found: list[str] = []
     measured: dict = {"scenario": cap.scenario, "run_ms": cap.doc["run_ms"], "fixture": cap.doc["fixture"],
                       "intra_ms_max_us": cap.doc["intra_ms_max_us"]}
-    found += missing(cap)
+    found += missing(cap, run_ms)
     if cap.doc["layout_error"]:
         found.append(f"[BENCH] {cap.doc['layout_error']}")
     if cap.doc["intra_ms_max_us"] >= MS_US:
@@ -513,6 +525,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("capture", type=Path)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--ms", type=int, help="the length the run was given, when it is not its scenario's own")
     parser.add_argument("--make-plant")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--plant")
@@ -525,7 +538,7 @@ def main() -> int:
         print(f"srptx_grade: planted {args.make_plant} into {args.out.name}")
         return 0
     cap = load(args.capture)
-    found, measured = grade(cap)
+    found, measured = grade(cap, args.ms)
     if args.report:
         args.report.write_text(json.dumps({"findings": found, "measured": measured}, indent=1) + "\n")
     if args.plant:
