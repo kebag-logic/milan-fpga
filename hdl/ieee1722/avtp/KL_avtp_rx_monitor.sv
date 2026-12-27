@@ -45,7 +45,7 @@
                     (AVB_STREAM_INTERRUPT_MIN_LOST).
                   - MEDIA_UNLOCKED: silence > 100 ms while locked
                     (MEDIA_UNLOCK_TIMEOUT_NS; the reference polls this at its
-                    GET_COUNTERS cadence — fabric watches it every cycle).
+                    GET_COUNTERS pace — fabric watches it every cycle).
                   - TIMESTAMP_UNCERTAIN: format-valid PDUs with tu=1 (the
                     reference exposes the counter as valid but never
                     increments it; the bit is on the wire, so fabric counts).
